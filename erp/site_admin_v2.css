@@ -1,0 +1,397 @@
+/* ERP Site Admin (#tab-site) Redesign v2.0.0 — screen-only palette-aware polish.
+ * Applies exclusively to #tab-site inside erp/admin_member.html.
+ *
+ * Zero-leak protection contract:
+ *   - No external webfonts; no rules on <body>; no changes to @media print.
+ *   - Never alters live homepage previews (.home-visual-stage, .home-preview-*,
+ *     .home-visual-legal-preview), template artwork (.home-template-preview),
+ *     font samples (.home-font-sample), about direct-edit preview (#about-settings-preview),
+ *     AI draft comparison previews (#about-design-current, #about-design-candidate,
+ *     #about-design-prompt), or any modal/dialog (.modal, dialog, .home-element-dialog).
+ *   - Preserves home_visual_editor.css layout geometry (grid/height/overflow/position)
+ *     and semantic status/warning accents (.border-warning, .site-history-linked-row).
+ */
+@media screen {
+  /* ── Canvas Background & Mobile Containment when #tab-site is Active ── */
+  body.erp-ui-v2.erp-page-admin-member .main-content:has(> #tab-site.active) {
+    background: var(--erp-ui-page-bg);
+  }
+
+  /* ── Header & Notices ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site > .content-header {
+    margin-bottom: 16px;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site > .content-header h3 {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #site-documents-moved-note,
+  body.erp-ui-v2.erp-page-admin-member #tab-site #externalNewsSyncStatus,
+  body.erp-ui-v2.erp-page-admin-member #tab-site #sub-docs > .alert-light {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border) !important;
+    border-radius: var(--erp-ui-radius-md);
+    color: var(--erp-ui-ink-soft);
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site :is(#sub-sections > .alert-info, #sub-certifications > .alert-info, #partner-manage-pane > .alert-primary) {
+    background: var(--erp-ui-accent-soft);
+    border: 1px solid var(--erp-ui-accent-line) !important;
+    border-radius: var(--erp-ui-radius-md);
+    color: var(--erp-ui-ink-soft);
+  }
+
+  /* ── Top Site Content Tabs (#site-content-tabs) ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px;
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-lg);
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs .nav-link {
+    border: 1px solid transparent !important;
+    border-radius: 9px;
+    padding: 8px 13px;
+    font-size: 0.86rem;
+    font-weight: 650;
+    color: var(--erp-ui-ink-soft) !important;
+    background: transparent !important;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs .nav-link:hover {
+    background: var(--erp-ui-surface-hover) !important;
+    color: var(--erp-ui-accent-deep) !important;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs .nav-link.active {
+    background: var(--erp-ui-accent) !important;
+    border-color: var(--erp-ui-accent) !important;
+    color: #ffffff !important;
+    font-weight: 750;
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs .nav-link:focus-visible {
+    outline: 2px solid var(--erp-ui-accent);
+    outline-offset: 2px;
+  }
+
+  /* ── Visual Editor ERP Chrome (Color & Border Alignment ONLY; Layout Geometry Unchanged) ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-home-mode-tabs {
+    border-bottom-color: var(--erp-ui-border);
+    background: var(--erp-ui-surface);
+    border-radius: var(--erp-ui-radius-md) var(--erp-ui-radius-md) 0 0;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-home-mode-tabs button:hover:not(:disabled) {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-home-mode-tabs button[aria-selected="true"] {
+    border-bottom-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-visual-toolbar {
+    border-color: var(--erp-ui-border);
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-ink);
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-visual-toolbar button[aria-pressed="true"] {
+    background: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-task-choices > .btn {
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 10px;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-task-choices > .btn:hover,
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-task-choices > .btn[aria-pressed="true"] {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-visual-inspector {
+    border-color: var(--erp-ui-border);
+    background: var(--erp-ui-surface);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-pane-switch .btn[aria-pressed="true"] {
+    background: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-photo-preview-banner:not([hidden]) {
+    border-color: var(--erp-ui-accent-line);
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-photo-preview-banner button {
+    color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-photo-preview-banner button:hover,
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-photo-preview-banner button:focus-visible {
+    background: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .mobile-banner-tools {
+    border-color: var(--erp-ui-border);
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .mobile-banner-photos [aria-pressed="true"] {
+    outline-color: var(--erp-ui-accent);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-legal-document-tabs button {
+    border-color: var(--erp-ui-border-strong);
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-ink-soft);
+    border-radius: 10px;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-legal-document-tabs button[aria-selected="true"] {
+    background: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-legal-placement {
+    border-color: var(--erp-ui-accent-line);
+    background: var(--erp-ui-accent-soft);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-legal-placement-entry {
+    border-color: var(--erp-ui-border);
+  }
+
+  /* ── Action Bars, Cards, Details & Selection Grids ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-editor-actionbar {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-md);
+    box-shadow: var(--erp-ui-shadow-sm);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .card:not(.border-warning):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border) !important;
+    border-radius: var(--erp-ui-radius-lg) !important;
+    box-shadow: var(--erp-ui-shadow-sm) !important;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .card:not(.border-warning):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) > .card-header {
+    background: var(--erp-ui-surface);
+    border-bottom: 1px solid var(--erp-ui-border);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-editor-details > summary {
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-template-card,
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-impact-mode-card {
+    border-color: var(--erp-ui-border);
+    background: var(--erp-ui-surface);
+    border-radius: var(--erp-ui-radius-lg);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-template-card:hover,
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-impact-mode-card:hover {
+    border-color: var(--erp-ui-accent-line);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-template-card:has(input:checked),
+  body.erp-ui-v2.erp-page-admin-member #tab-site .home-impact-mode-card:has(input:checked) {
+    border-color: var(--erp-ui-accent);
+    background: var(--erp-ui-accent-soft);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--erp-ui-accent) 14%, transparent);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #about-chatgpt-guide {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border) !important;
+    border-radius: var(--erp-ui-radius-md) !important;
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #faq-drafts-panel {
+    background: var(--erp-ui-accent-soft) !important;
+    border-color: var(--erp-ui-accent-line) !important;
+    border-radius: var(--erp-ui-radius-md) !important;
+  }
+
+  /* ── Power Generation KPI Summary Cards (#sub-generation) ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site .power-generation-summary-card {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-lg);
+    box-shadow: var(--erp-ui-shadow-sm);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .power-generation-summary-card .value {
+    color: var(--erp-ui-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Partners Inner Pills (#partnerInnerTabs) ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site #partnerInnerTabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: 11px;
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #partnerInnerTabs .nav-link {
+    border: 0;
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--erp-ui-ink-soft);
+    background: transparent;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #partnerInnerTabs .nav-link:hover {
+    background: var(--erp-ui-surface-hover);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site #partnerInnerTabs .nav-link.active {
+    background: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  /* ── Tables inside #tab-site (excluding previews/modals/dialogs) ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site .site-history-table-wrap {
+    border-color: var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-md) !important;
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+    border-color: var(--erp-ui-border);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) thead th {
+    background: var(--erp-ui-surface-subtle);
+    color: var(--erp-ui-ink-soft);
+    font-weight: 750;
+    font-size: 0.83rem;
+    border-bottom-color: var(--erp-ui-border);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) tbody td {
+    border-color: var(--erp-ui-border);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Buttons & Form Controls inside #tab-site (excluding previews/modals/dialogs) ── */
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+    border-radius: 9px;
+    font-weight: 700;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):hover:not(:disabled),
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):focus-visible {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+    color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent-line);
+    background-color: var(--erp-ui-surface);
+    border-radius: 9px;
+    font-weight: 700;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):hover:not(:disabled),
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):focus-visible {
+    background-color: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-secondary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *, .home-task-choices *, .home-visual-toolbar *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+    border-radius: 9px;
+    font-weight: 650;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-secondary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *, .home-task-choices *, .home-visual-toolbar *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-surface-hover);
+    border-color: var(--erp-ui-border-strong);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site :is(.form-control, .form-select):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 9px;
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site :is(.form-control, .form-select):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):focus {
+    border-color: var(--erp-ui-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
+  }
+
+  body.erp-ui-v2.erp-page-admin-member #tab-site .form-check-input:checked:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+  }
+
+  /* ── Mobile Containment for #tab-site (No Body Padding Override) ── */
+  @media (max-width: 991.98px) {
+    body.erp-ui-v2.erp-page-admin-member #main-system:has(.main-content > #tab-site.active),
+    body.erp-ui-v2.erp-page-admin-member .main-content:has(> #tab-site.active) {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+
+    body.erp-ui-v2.erp-page-admin-member #tab-site > .tab-content > :is(#sub-sections, #sub-plants, #sub-generation, #sub-activities, #sub-external-news, #sub-faqs, #sub-docs) {
+      overflow-x: auto;
+      max-width: 100%;
+    }
+  }
+}
