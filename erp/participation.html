@@ -2195,17 +2195,22 @@
     async function importHumanitiesAttendees() {
       if (!isEducationAttendance()||PARTICIPATION_COMMITTEE||humanitiesAttendeeImportRunning || !formState.eventId || humanitiesLinkState.link?.status !== 'ACTIVE') return;
       const form=formState,eventId=form.eventId,owner={...participationReadOwner},revision=eventOpenRevision;
-      const sameForm=()=>form===formState&&eventId===form.eventId&&participationReadStillCurrent(owner)&&isEducationAttendance();
-      const current=()=>sameForm()&&revision===eventOpenRevision&&!eventEditorClosing;
+      const sameOwner=()=>owner.userId===participationReadOwner.userId&&owner.coopId===participationReadOwner.coopId&&owner.revision===participationReadOwner.revision;
+      const sameForm=()=>form===formState&&eventId===form.eventId&&sameOwner()&&isEducationAttendance();
+      const current=()=>sameForm()&&revision===eventOpenRevision&&participationReadStillCurrent(owner)&&!eventEditorClosing;
       humanitiesAttendeeImportRunning = true;
       syncEducationMemberSearchVisibility();
+      const loadingMessage='모두의 인문학 참석자를 확인하고 있습니다. 창을 닫지 말아 주세요.';
       const controls=['saveEventBtn','deleteEventBtn'].map(id=>document.getElementById(id));
       const disabled=controls.map(button=>button.disabled);
       controls.forEach(button=>{button.disabled=true;});
       const release=()=>{
         if(releaseHumanitiesImportControls!==release)return;
         releaseHumanitiesImportControls=null;
-        if(sameForm())controls.forEach((button,index)=>{button.disabled=!!form.saving||disabled[index];});
+        if(sameForm()){
+          controls.forEach((button,index)=>{button.disabled=!!form.saving||disabled[index];});
+          if(document.getElementById('formAlert').textContent===loadingMessage)showAlert('formAlert','');
+        }
       };
       releaseHumanitiesImportControls=release;
       const includeManual = document.getElementById('includeHumanitiesManual').checked;
@@ -2213,7 +2218,7 @@
       let offset = 0;
       let total = 0;
       let completed = false;
-      showAlert('formAlert', '모두의 인문학 참석자를 확인하고 있습니다. 창을 닫지 말아 주세요.', 'info');
+      showAlert('formAlert', loadingMessage, 'info');
       try {
         for (let page = 0; page < 80; page += 1) {
           if(!current())return;
@@ -2247,7 +2252,7 @@
       } finally {
         humanitiesAttendeeImportRunning = false;
         release();
-        if(participationReadStillCurrent(owner))syncEducationMemberSearchVisibility();
+        if(sameOwner())syncEducationMemberSearchVisibility();
       }
     } // End of importHumanitiesAttendees
 
