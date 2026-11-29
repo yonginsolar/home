@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.281
-Change: 2026-11-24 - 조합원 포털 디지털 조합원증·4버튼 출자/신청·테마 리뉴얼 및 증명서 v1.2 연동.
+Version: v1.0.282
+Change: 2026-11-29 - 추가 출자 확인 창에 입금 계좌·모바일 토스 이동.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-11-24 - 조합원 포털 디지털 조합원증·4버튼 출자/신
 <script src="shared/member_portal_layout_v3.js" integrity="sha384-0LHGcdA1KWGdWOu8N8dlIu19fbPlIjeDV7IlOqHT130xWm0NHBEvrqlv3VV1lJVy" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.0.0" integrity="sha384-jtATHqquVpgAt53KhJw+rZZEvbTTxWp9g1PcJOi9qbwMkc53jicI7t6EUcW4bIN1" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.279 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.282 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -490,11 +490,11 @@ color: #14532d;
 .extra-capital-account-card .extra-capital-account-actions .btn { width: auto; }
 .extra-capital-account-label { font-size: .78rem; font-weight: 750; color: #15803d; }
 .extra-capital-account-value { margin-top: 3px; font-size: .96rem; line-height: 1.45; font-weight: 800; word-break: keep-all; overflow-wrap: anywhere; }
-.extra-capital-account-copy, .extra-capital-account-retry { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.extra-capital-account-copy { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
 .extra-capital-account-card { align-items: stretch; flex-direction: column; }
 .extra-capital-account-main { flex: 0 1 auto; }
-.extra-capital-account-copy, .extra-capital-account-retry { width: 100%; }
+.extra-capital-account-copy { width: 100%; }
 }
 
 /* [로딩] 오버레이 */
@@ -2104,8 +2104,6 @@ NO. <span id="infoMemberId">-</span>
 <button type="button" class="btn btn-sm btn-outline-success extra-capital-account-copy hidden" id="copyExtraCapitalAccountBtn" onclick="copyExtraCapitalDepositAccount()">
 <i class="bi bi-copy me-1"></i>계좌번호 복사
 </button>
-<button type="button" class="btn btn-sm btn-outline-primary extra-capital-account-copy hidden" id="extraCapitalTossBtn" onclick="openExtraCapitalToss()">토스로 보내기</button>
-<button type="button" class="btn btn-sm btn-outline-success extra-capital-account-retry hidden" id="retryExtraCapitalAccountBtn" aria-controls="extraCapitalAccountValue" onclick="retryExtraCapitalDepositAccount()">계좌 다시 확인</button>
 </div>
 </div>
 <div class="mb-3">
@@ -2325,6 +2323,19 @@ NO. <span id="infoMemberId">-</span>
 <div class="custom-modal-box">
 <div class="member-modal-notice-icon" style="font-size: 2rem; margin-bottom: 10px;" aria-hidden="true">📢</div>
 <p id="customModalMsg" style="white-space: pre-wrap; margin-bottom: 20px; font-weight: 500; font-size: 1.1rem; color:#333;"></p>
+<section id="extraCapitalConfirmAccount" hidden aria-label="추가 출자금 입금 계좌">
+<div class="extra-capital-account-card text-start">
+<div class="extra-capital-account-main">
+<div class="extra-capital-account-label"><i class="bi bi-bank me-1" aria-hidden="true"></i>추가 출자금 입금 계좌</div>
+<div class="extra-capital-account-value" id="extraCapitalConfirmAccountValue" role="status"></div>
+</div>
+<div class="extra-capital-account-actions">
+<button type="button" class="btn btn-sm btn-outline-success extra-capital-account-copy hidden" id="extraCapitalConfirmCopy" onclick="copyExtraCapitalConfirmationAccount()"><i class="bi bi-copy me-1" aria-hidden="true"></i>계좌번호 복사</button>
+<button type="button" class="btn btn-sm btn-outline-primary extra-capital-account-copy hidden" id="extraCapitalConfirmToss" onclick="openExtraCapitalToss()">토스로 보내기</button>
+</div>
+<div id="extraCapitalConfirmCopyStatus" class="small" role="status"></div>
+</div>
+</section>
 <div class="custom-modal-btn-group">
 <button id="btnModalNo" class="btn-modal btn-modal-no" onclick="closeCustomModal()">취소</button>
 <button id="btnModalYes" class="btn-modal btn-modal-yes">확인</button>
@@ -6300,6 +6311,7 @@ let coopRuntimeFormalName = '';
 let currentMemberCoopId = null;
 const EXTRA_CAPITAL_ACCOUNT_KEYS = ['member_capital_deposit_bank', 'member_capital_deposit_account', 'member_capital_deposit_holder'];
 let extraCapitalDepositAccountState = { owner:'', coopId:null, data:null, promise:null, run:null, status:'idle' };
+let extraCapitalConfirmation = null;
 const MEMBERMANAGE_BRANDING_CACHE_PREFIX = 'membermanage_branding_name_v2';
 const DEFAULT_MEMBERMANAGE_COOP_NAME = '용인모두의햇빛협동조합';
 const PARTICIPATION_FILES_BUCKET = 'participation-files';
@@ -9544,6 +9556,7 @@ if (currentPortalApplicationState(request.state)) showLoading(false);
 window.__memberAppLocks.submitApplication = false;
 }
 });
+if (type === 'extra') showExtraCapitalConfirmation(request, amount);
 }
 
 // [수정] 프로필 저장 (가족 간 전화번호 중복 허용 로직 추가)
@@ -9733,40 +9746,30 @@ run.cancel();run.controller.abort();
 if (restoreRetry) renderExtraCapitalDepositAccount(null,'timeout');
 }
 window.addEventListener('pagehide', invalidateExtraCapitalDepositAccountRead);
+function extraCapitalAccountStatus(status) {
+const messages = {
+loading:'계좌 정보를 불러오는 중…',
+timeout:'입금 계좌 조회 시간이 초과됐습니다.',
+failed:'입금 계좌를 불러오지 못했습니다.',
+denied:'현재 입금 계좌를 조회할 수 없습니다.',
+limited:'조회 요청이 많습니다. 잠시 후 다시 시도해 주세요.',
+missing:'입금 계좌가 아직 설정되지 않았습니다. 사무국에 문의해 주세요.'
+};
+return messages[status] || messages.failed;
+}
+function extraCapitalAccountLabel(account) {
+return `${account.bank} ${account.accountNumber} · 예금주 ${account.holder}`;
+}
 function renderExtraCapitalDepositAccount(account, status = 'missing') {
 const value = document.getElementById('extraCapitalAccountValue');
 const copyButton = document.getElementById('copyExtraCapitalAccountBtn');
-const retry = document.getElementById('retryExtraCapitalAccountBtn');
 if (!value || !copyButton) return;
-syncExtraCapitalTossButton(account);
 document.getElementById('extraCapitalAccountCard')?.setAttribute('aria-busy',String(status === 'loading'));
-if (retry) {
-if (status !== 'loading') retry.classList.remove('hidden');
-retry.disabled = false;retry.setAttribute('aria-disabled',String(status === 'loading'));
-retry.textContent = status === 'loading' ? '확인 중…' : '계좌 다시 확인';
-}
-if (!account) {
-const messages = {
-loading:'계좌 정보를 불러오는 중…',
-timeout:'입금 계좌 조회가 지연되고 있습니다. 다시 확인해 주세요.',
-failed:'입금 계좌를 불러오지 못했습니다. 다시 확인해 주세요.',
-denied:'현재 입금 계좌를 조회할 수 없습니다. 다시 로그인하거나 사무국에 문의해 주세요.',
-limited:'조회 요청이 많습니다. 잠시 후 다시 확인해 주세요.',
-missing:'입금 계좌가 아직 설정되지 않았습니다. 사무국에 문의해 주세요.'
-};
-value.textContent = messages[status] || messages.failed;
-copyButton.classList.add('hidden');
-return;
-}
-value.textContent = `${account.bank} ${account.accountNumber} · 예금주 ${account.holder}`;
-copyButton.classList.remove('hidden');
+value.textContent = account ? extraCapitalAccountLabel(account) : extraCapitalAccountStatus(status);
+copyButton.classList.toggle('hidden', !account);
 } // End of renderExtraCapitalDepositAccount
 
-function retryExtraCapitalDepositAccount() {
-if (!extraCapitalDepositAccountContext()) return;
-return loadExtraCapitalDepositAccount(true);
-}
-async function loadExtraCapitalDepositAccount(force = false) {
+async function loadExtraCapitalDepositAccount(retryFailed = false) {
 const context = extraCapitalDepositAccountContext();
 if (!context) return null;
 const coopId = String(currentMemberCoopId), owner = JSON.stringify([String(curAuth.id),coopId]);
@@ -9777,12 +9780,11 @@ state = extraCapitalDepositAccountState = {owner,coopId,data:null,promise:null,r
 }
 if (state.run?.context === context) return state.promise;
 if (state.run) invalidateExtraCapitalDepositAccountRead();
-if (!force && state.data && state.readyContext === context) { renderExtraCapitalDepositAccount(state.data,'ready');return state.data; }
-if (!force && ['timeout','failed','denied','limited','missing'].includes(state.status)) {
+if (state.data && state.readyContext === context) { renderExtraCapitalDepositAccount(state.data,'ready');return state.data; }
+if (!retryFailed && ['timeout','failed','denied','limited','missing'].includes(state.status)) {
 renderExtraCapitalDepositAccount(null,state.status);return null;
 }
-const retry = document.getElementById('retryExtraCapitalAccountBtn');
-const run = {context,subject:JSON.stringify([String(curAuth.id),coopId,String(curMem.id)]),controller:new AbortController(),cancel:null,focusRetry:document.activeElement === retry,timedOut:false};
+const run = {context,subject:JSON.stringify([String(curAuth.id),coopId,String(curMem.id)]),controller:new AbortController(),cancel:null,timedOut:false};
 const cancelled = new Promise(resolve => {run.cancel = () => resolve(null);});
 const current = () => state === extraCapitalDepositAccountState && state.run === run && context === extraCapitalDepositAccountContext();
 state.run = run;state.data = null;state.status = 'loading';
@@ -9819,11 +9821,7 @@ holder:info.member_capital_deposit_holder
 if (!account.bank || !account.accountNumber || !account.holder) {
 state.data = null;state.status = 'missing';renderExtraCapitalDepositAccount(null,'missing');return null;
 }
-const restore = run.focusRetry && document.activeElement === retry;
 state.data = account;state.readyContext = context;state.status = 'ready';renderExtraCapitalDepositAccount(account,'ready');
-const copy = document.getElementById('copyExtraCapitalAccountBtn'), bounds = copy?.getBoundingClientRect();
-if (restore && current() && !document.hidden && bounds?.width && bounds.bottom > 0 && bounds.top < window.innerHeight
-    && bounds.right > 0 && bounds.left < window.innerWidth) copy.focus({preventScroll:true});
 return account;
 } catch (error) {
 if (!current()) return null;
@@ -9866,29 +9864,68 @@ const {bank,accountNumber,holder}=state.data;
 const guide={bank,account:accountNumber,holder};
 return guide;
 }
-function syncExtraCapitalTossButton(account) {
-const button=document.getElementById('extraCapitalTossBtn');
-if(!button)return;
-const guide=account&&extraCapitalTossAccount(), api=window.CoopCapitalToss;
-button.classList.toggle('hidden',!api?.supportedAccount(guide));
-if(guide&&!api)void loadExtraCapitalToss().then(loaded=>{
-  button.classList.toggle('hidden',!loaded.supportedAccount(extraCapitalTossAccount()));
+function extraCapitalMobileDevice() {
+if (typeof navigator.userAgentData?.mobile === 'boolean' && navigator.userAgentData.mobile) return true;
+return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function extraCapitalConfirmationCurrent(selection) {
+return !!selection && extraCapitalConfirmation === selection &&
+    selection.context === extraCapitalDepositAccountContext() && !window.frameElement?.hidden &&
+    currentPortalApplicationRequest(selection.request) &&
+    document.getElementById('customModalOverlay')?.style.display === 'flex';
+}
+function extraCapitalConfirmationAccount(selection) {
+const state=extraCapitalDepositAccountState;
+return extraCapitalConfirmationCurrent(selection) && selection.account &&
+    state.status === 'ready' && state.readyContext === selection.context && state.data === selection.account
+    ? selection.account : null;
+}
+function clearExtraCapitalConfirmation() {
+if (!extraCapitalConfirmation) return;
+extraCapitalConfirmation = null;
+document.getElementById('extraCapitalConfirmAccount').hidden = true;
+document.getElementById('extraCapitalConfirmAccountValue').textContent = '';
+document.getElementById('extraCapitalConfirmCopyStatus').textContent = '';
+document.getElementById('extraCapitalConfirmCopy').classList.add('hidden');
+document.getElementById('extraCapitalConfirmToss').classList.add('hidden');
+}
+function showExtraCapitalConfirmation(request, amount) {
+const context=extraCapitalDepositAccountContext();
+if (!context || !currentPortalApplicationRequest(request)) return;
+const selection = extraCapitalConfirmation = {request,amount,context,account:null};
+const value = document.getElementById('extraCapitalConfirmAccountValue');
+document.getElementById('extraCapitalConfirmAccount').hidden = false;
+value.textContent = extraCapitalAccountStatus('loading');
+void loadExtraCapitalDepositAccount(true).then(account => {
+if (!extraCapitalConfirmationCurrent(selection)) return;
+selection.account = account;
+value.textContent = account ? extraCapitalAccountLabel(account) : extraCapitalAccountStatus(extraCapitalDepositAccountState.status);
+document.getElementById('extraCapitalConfirmCopy').classList.toggle('hidden', !account);
+if (!account || !extraCapitalMobileDevice() || !extraCapitalTossAccount()) return;
+void loadExtraCapitalToss().then(api => {
+if (extraCapitalConfirmationAccount(selection) && extraCapitalMobileDevice()) {
+const url = api.url(extraCapitalTossAccount(), selection.amount);
+document.getElementById('extraCapitalConfirmToss').classList.toggle('hidden', !url);
+}
 }).catch(()=>{});
+});
 }
 
 function openExtraCapitalToss() {
-const account=extraCapitalTossAccount(), rules=portalCapitalRules;
-const opener=document.getElementById('extraCapitalTossBtn');
-if(document.hidden || !window.CoopCapitalToss?.supportedAccount(account) || !opener || opener.classList.contains('hidden')) return;
-const input=document.getElementById('exAmount'), amount=input?.value || '';
-if(!rules) return showModal('출자 기준을 확인한 뒤 다시 시도해 주세요.',{compact:true,opener});
-const existing=Math.max(Number(curMem?.total_capital || 0),0);
-if(!CoopMemberCapital.valid(amount,rules,false) || !CoopMemberCapital.withinLimit(amount,rules,existing)){
-  return showModal('추가 출자 금액과 약정 기준을 먼저 확인해 주세요.',{compact:true,opener:input||opener});
+const selection=extraCapitalConfirmation, button=document.getElementById('extraCapitalConfirmToss');
+if(document.hidden || !extraCapitalMobileDevice() || !button || button.classList.contains('hidden') ||
+    !extraCapitalConfirmationAccount(selection)) return;
+const url=window.CoopCapitalToss?.url(extraCapitalTossAccount(),selection.amount);
+if(url) window.location.assign(url);
 }
-const url=window.CoopCapitalToss.url(account,amount);
-if(!url) return showModal('토스로 보낼 금액을 확인해 주세요.',{compact:true,opener});
-window.location.assign(url);
+function copyExtraCapitalConfirmationAccount() {
+const selection=extraCapitalConfirmation, account=extraCapitalConfirmationAccount(selection);
+if (!account || document.hidden) return;
+const current=()=>extraCapitalConfirmationAccount(selection) === account;
+return writeExtraCapitalAccountNumber(account,current,message=>{
+document.getElementById('extraCapitalConfirmCopyStatus').textContent=message;
+});
 }
 
 async function copyExtraCapitalDepositAccount() {
@@ -9901,6 +9938,10 @@ const opener = document.getElementById('copyExtraCapitalAccountBtn');
 const notifyCopy = message => showModal(message,{compact:true,opener});
 const account = await loadExtraCapitalDepositAccount();
 if (!account?.accountNumber || !current()) return;
+return writeExtraCapitalAccountNumber(account,current,notifyCopy);
+}
+async function writeExtraCapitalAccountNumber(account,current,notifyCopy) {
+if (!current()) return;
 try {
 if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
 await navigator.clipboard.writeText(account.accountNumber);
@@ -10006,7 +10047,7 @@ if(targetEl) targetEl.classList.remove('hidden');
 if(['extra','reduction','withdraw','cert'].includes(type)) window.MemberPortalPurposeController?.selectFund?.(type,{invoke:false});
 
 if(type === 'extra') {
-loadExtraCapitalDepositAccount();
+loadExtraCapitalDepositAccount(true);
 refreshPortalCapitalLimit();
 }
 
@@ -10332,6 +10373,7 @@ function setVal(id, val) { const el=document.getElementById(id); if(el) {el.valu
 
 // [추가] 모달 제어 함수
 function showModal(msg, options = {}) {
+clearExtraCapitalConfirmation();
 // Scope keyboard ownership to this information notice, not business confirmations.
 const previousFocus = showModal.noticeCleanup?.returnFocus?.();
 closePortalPartnerConfirmation(false);
@@ -10429,6 +10471,7 @@ else el.classList.remove('modal-depth-back');
 
 // 기존 showConfirmModal 수정 (Depth 적용)
 function showConfirmModal(msg, yesCallback) {
+clearExtraCapitalConfirmation();
 showModal.noticeCleanup?.(false);
 setModalDepth(true); // 기존 모달 뒤로 밀기
 document.getElementById('customModalMsg').innerText = msg;
@@ -10446,6 +10489,7 @@ document.getElementById('btnModalNo').onclick = closeCustomModal;
 }
 
 function closeCustomModal() {
+clearExtraCapitalConfirmation();
 showModal.noticeCleanup?.(true);
 const overlay = document.getElementById('customModalOverlay');
 overlay.style.display = 'none';
