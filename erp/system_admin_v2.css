@@ -1,0 +1,657 @@
+/* ERP System, Permissions, Setup, AI, Audit, Platform & Federation Suite v2.0.0
+ * Screen-only palette-aware refinement for:
+ *   1. erp/permissions.html              (body.erp-page-permissions.erp-ui-v2)
+ *   2. erp/initial_setup.html            (body.erp-page-initial-setup.erp-ui-v2)
+ *   3. erp/ai_connect.html               (body.erp-page-ai-connect.erp-ui-v2)
+ *   4. erp/audit_logs.html               (body.erp-page-audit.erp-ui-v2)
+ *   5. erp/platform_admin.html           (body.erp-page-platform.erp-ui-v2)
+ *   6. erp/federation.html               (body.erp-page-federation.erp-ui-v2)
+ *   7. erp/temporary_member_upload.html  (body.erp-page-temp-upload.erp-ui-v2)
+ *
+ * Zero-leak contract:
+ *   - No external webfonts.
+ *   - No inherited typography or padding overrides on <body>.
+ *   - All rules scoped strictly to @media screen and main content containers;
+ *     modals, native <dialog>s, and @media print outputs remain 100% untouched.
+ */
+@media screen {
+  /* ── Shared Mobile Containment for PC-Workspace Pages (No Body Padding Override) ── */
+  @media (max-width: 991.98px) {
+    body.erp-ui-v2.erp-page-permissions,
+    body.erp-ui-v2.erp-page-initial-setup,
+    body.erp-ui-v2.erp-page-platform {
+      min-width: 0 !important;
+      max-width: 100%;
+    }
+  }
+
+  /* =========================================================================
+   * 1. 권한 관리 (erp/permissions.html)
+   * ========================================================================= */
+  body.erp-page-permissions.erp-ui-v2 {
+    background: var(--erp-ui-page-bg) !important;
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: 16px;
+    box-shadow: var(--erp-ui-shadow-sm);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container > h1 {
+    color: var(--erp-ui-ink);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .permission-mode:not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 10px;
+    color: var(--erp-ui-ink-soft);
+    background: var(--erp-ui-surface);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .permission-mode[aria-pressed="true"]:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-accent) !important;
+    border-color: var(--erp-ui-accent) !important;
+    color: #ffffff !important;
+    box-shadow: inset 0 -3px 0 var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .permission-mode[aria-pressed="false"]:hover:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .permission-employee-picker:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface-subtle);
+    border-color: var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-md);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .permission-setting-row:not(:where(.modal *, dialog *)) {
+    border-bottom-color: var(--erp-ui-border);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .permission-quick-actions:not(:where(.modal *, dialog *)) {
+    border-bottom-color: var(--erp-ui-border);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .btn-primary:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .btn-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .btn-outline-primary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent-line);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .btn-outline-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container .btn-outline-secondary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 650;
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container :is(.form-control, .form-select):not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 10px;
+  }
+
+  body.erp-page-permissions.erp-ui-v2 main.main-container :is(.form-control, .form-select):not(:where(.modal *, dialog *)):focus {
+    border-color: var(--erp-ui-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
+  }
+
+  /* =========================================================================
+   * 2. 초기 설정 (erp/initial_setup.html)
+   * ========================================================================= */
+  body.erp-page-initial-setup.erp-ui-v2 {
+    background: var(--erp-ui-page-bg) !important;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap > h1 {
+    color: var(--erp-ui-ink);
+    letter-spacing: -0.025em;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .setup-tabs {
+    padding: 6px;
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-lg);
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .setup-tabs > :is(button, a) {
+    border-radius: 9px;
+    font-weight: 700;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .setup-tabs .active {
+    background: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .setup-checklist {
+    background: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent-line) !important;
+    border-radius: var(--erp-ui-radius-lg) !important;
+    color: var(--erp-ui-ink-soft);
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .setup-checklist h2 {
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap section:not(.setup-expired):not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-lg);
+    box-shadow: var(--erp-ui-shadow-sm);
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .btn-primary:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .btn-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .btn-outline-primary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent-line);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .btn-outline-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap .btn-outline-secondary:not(.active):not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 650;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap :is(.form-control, .form-select):not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 10px;
+  }
+
+  body.erp-page-initial-setup.erp-ui-v2 main.setup-wrap :is(.form-control, .form-select):not(:where(.modal *, dialog *)):focus {
+    border-color: var(--erp-ui-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
+  }
+
+  /* =========================================================================
+   * 3. AI 연결 (erp/ai_connect.html)
+   * ========================================================================= */
+  body.erp-page-ai-connect.erp-ui-v2 {
+    background: var(--erp-ui-page-bg) !important;
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot.ai-auth-shell {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border);
+    border-radius: 18px;
+    box-shadow: var(--erp-ui-shadow-md);
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot > h1 {
+    color: var(--erp-ui-ink);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot .ai-box:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent-line);
+    border-radius: var(--erp-ui-radius-md);
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot .ai-scope-grid label:not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border);
+    background: var(--erp-ui-surface-subtle);
+    border-radius: var(--erp-ui-radius-md);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot .ai-scope-grid label:has(input:checked):not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-accent);
+    background: var(--erp-ui-accent-soft);
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot .ai-scope-grid input:not(:where(.modal *, dialog *)) {
+    accent-color: var(--erp-ui-accent);
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot .btn-primary:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot .btn-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-ai-connect.erp-ui-v2 main#aiAuthRoot .btn-outline-secondary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 650;
+  }
+
+  /* =========================================================================
+   * 4. 감사 로그 (erp/audit_logs.html)
+   *    - #alertModal is a sibling of .main-container, guaranteeing zero leak.
+   * ========================================================================= */
+  body.erp-page-audit.erp-ui-v2 {
+    background: var(--erp-ui-page-bg) !important;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: 16px;
+    box-shadow: var(--erp-ui-shadow-sm);
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container h4 {
+    color: var(--erp-ui-ink);
+    letter-spacing: -0.025em;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container #auditSearchForm.card {
+    background: var(--erp-ui-surface-subtle);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-lg);
+    box-shadow: none;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container .audit-toolbar {
+    background: var(--erp-ui-surface-subtle);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-md);
+    padding: 8px 12px;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container .audit-view-button[aria-pressed="true"] {
+    background: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container #auditResults {
+    border: 1px solid var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-md);
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container #auditResults thead th {
+    background: var(--erp-ui-surface-subtle);
+    color: var(--erp-ui-ink-soft);
+    border-bottom-color: var(--erp-ui-border);
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container #auditResults td {
+    border-color: var(--erp-ui-border);
+    font-variant-numeric: tabular-nums;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container .btn-primary:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+    border-radius: 9px;
+    font-weight: 700;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container .btn-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container .btn-outline-primary:not([aria-pressed="true"]):not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent-line);
+    background-color: var(--erp-ui-surface);
+    border-radius: 9px;
+    font-weight: 700;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container .btn-outline-primary:not([aria-pressed="true"]):not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container .btn-outline-secondary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+    border-radius: 9px;
+    font-weight: 650;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container :is(.form-control, .form-select):not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 9px;
+  }
+
+  body.erp-page-audit.erp-ui-v2 .main-container :is(.form-control, .form-select):not(:where(.modal *, dialog *)):focus {
+    border-color: var(--erp-ui-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
+  }
+
+  /* =========================================================================
+   * 5. 통합 관리자 (erp/platform_admin.html)
+   *    - #coopManageModal is a sibling of .page-shell, guaranteeing zero leak.
+   *    - Preserves .bootstrap-panel amber warning, .status-chip.warn, and
+   *      semantic off/legacy/lite/unpriced/included badges.
+   * ========================================================================= */
+  body.erp-page-platform.erp-ui-v2 {
+    background: var(--erp-ui-page-bg) !important;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .hero-card,
+  body.erp-page-platform.erp-ui-v2 .page-shell .panel-card:not(.bootstrap-panel),
+  body.erp-page-platform.erp-ui-v2 .page-shell .manage-card {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: 16px;
+    box-shadow: var(--erp-ui-shadow-sm);
+    backdrop-filter: none;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .eyebrow {
+    color: var(--erp-ui-accent);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .headline {
+    color: var(--erp-ui-ink);
+    letter-spacing: -0.025em;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .subcopy {
+    color: var(--erp-ui-muted);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .status-chip:not(.warn) {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+    border: 1px solid var(--erp-ui-accent-line);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .badge-soft:not(.off):not(.profile-legacy):not(.profile-lite) {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .module-tile,
+  body.erp-page-platform.erp-ui-v2 .page-shell .pricing-card,
+  body.erp-page-platform.erp-ui-v2 .page-shell .admin-roster-item {
+    background: var(--erp-ui-surface-subtle);
+    border-color: var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-md);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .pricing-amount,
+  body.erp-page-platform.erp-ui-v2 .page-shell .billing-line-amount:not(.unpriced):not(.included) {
+    color: var(--erp-ui-accent-deep);
+    font-variant-numeric: tabular-nums;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .module-price-badge:not(.unpriced):not(.included) {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .table thead th {
+    background: var(--erp-ui-surface-subtle);
+    color: var(--erp-ui-muted);
+    border-bottom-color: var(--erp-ui-border);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .table td {
+    border-color: var(--erp-ui-border);
+    font-variant-numeric: tabular-nums;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .btn-primary:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .btn-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .btn-outline-primary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent-line);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell .btn-outline-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell :is(.btn-outline-secondary, .btn-outline-dark):not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 650;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell :is(.form-control, .form-select):not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 10px;
+  }
+
+  body.erp-page-platform.erp-ui-v2 .page-shell :is(.form-control, .form-select):not(:where(.modal *, dialog *)):focus {
+    border-color: var(--erp-ui-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
+  }
+
+  /* =========================================================================
+   * 6. 연합회 현황판 (erp/federation.html)
+   *    - Preserves #federationStatus[data-error="true"] and .review-note amber.
+   * ========================================================================= */
+  body.erp-page-federation.erp-ui-v2 {
+    background: var(--erp-ui-page-bg);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .eyebrow {
+    color: var(--erp-ui-accent);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp h1,
+  body.erp-page-federation.erp-ui-v2 main#federationApp h2,
+  body.erp-page-federation.erp-ui-v2 main#federationApp h3 {
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .pilot-note {
+    background: var(--erp-ui-accent-soft);
+    border: 1px solid var(--erp-ui-accent-line);
+    border-radius: var(--erp-ui-radius-md);
+    color: var(--erp-ui-ink-soft);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .tag {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-accent-line);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .purpose-tabs {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-lg);
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .purpose-tabs button {
+    color: var(--erp-ui-ink-soft);
+    border-radius: 9px;
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .purpose-tabs button[aria-selected="true"] {
+    background: var(--erp-ui-accent);
+    color: #ffffff;
+    box-shadow: var(--erp-ui-shadow-xs);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .surface,
+  body.erp-page-federation.erp-ui-v2 main#federationApp .metric {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border);
+    border-radius: var(--erp-ui-radius-lg);
+    box-shadow: var(--erp-ui-shadow-sm);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .metric .value,
+  body.erp-page-federation.erp-ui-v2 main#federationApp .fee-amount {
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp button:not(.quiet):not([role="tab"]),
+  body.erp-page-federation.erp-ui-v2 main#federationApp .button:not(.quiet) {
+    background: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp button:not(.quiet):not([role="tab"]):hover:not(:disabled),
+  body.erp-page-federation.erp-ui-v2 main#federationApp .button:not(.quiet):hover {
+    background: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .quiet {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border-strong);
+    color: var(--erp-ui-ink-soft);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .quiet:hover {
+    background: var(--erp-ui-surface-hover);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp :is(input, select) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 9px;
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-page-federation.erp-ui-v2 main#federationApp .stat-list > div,
+  body.erp-page-federation.erp-ui-v2 main#federationApp .month-list li,
+  body.erp-page-federation.erp-ui-v2 main#federationApp .review-item {
+    border-color: var(--erp-ui-border);
+  }
+
+  /* =========================================================================
+   * 7. 임시 회원 엑셀 등록 (erp/temporary_member_upload.html)
+   *    - Preserves dynamically appended #memberWorkbookModal 100% untouched.
+   * ========================================================================= */
+  body.erp-page-temp-upload.erp-ui-v2 {
+    background: var(--erp-ui-page-bg) !important;
+  }
+
+  body.erp-page-temp-upload.erp-ui-v2 main.main-card {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: 16px;
+    box-shadow: var(--erp-ui-shadow-sm);
+  }
+
+  body.erp-page-temp-upload.erp-ui-v2 main.main-card > h1 {
+    color: var(--erp-ui-ink);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  body.erp-page-temp-upload.erp-ui-v2 main.main-card .btn-primary:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-temp-upload.erp-ui-v2 main.main-card .btn-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-temp-upload.erp-ui-v2 main.main-card .btn-outline-primary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent-line);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-page-temp-upload.erp-ui-v2 main.main-card .btn-outline-primary:not(:where(.modal *, dialog *)):hover:not(:disabled) {
+    background-color: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-page-temp-upload.erp-ui-v2 main.main-card .btn-outline-secondary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+    border-radius: 10px;
+    font-weight: 650;
+  }
+}
