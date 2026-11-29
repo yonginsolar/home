@@ -1128,6 +1128,7 @@
                   <option value="원천세">원천세 (신고·납부)</option>
                   <option value="출자금반환">출자금 반환 (확정액 불러오기)</option>
                   <option value="배당금">배당금 (확정 회차 불러오기)</option>
+                  <option value="포인트정산" hidden disabled>포인트 정산 (확정 회차 불러오기)</option>
                 </select>
                 <div id="approvalExpenseReadStatus" class="small mt-1" hidden>
                   <span role="status"></span>
@@ -3975,13 +3976,15 @@ async function loadApprovalDraftFromServer(draftId) {
     let restoredExpenseCards = null;
     if ((storedForm.category || draftRow?.doc_type) === '지출결의') {
         const subtype = String(storedForm.fields?.expense_sub_type || '일반').trim();
-        const needsAccess = !['일반','4대보험'].includes(subtype);
+        const needsAccess = !['일반','4대보험','포인트정산'].includes(subtype);
         const needsCards = !!String(storedForm.fields?.expense_card_alias || '').trim();
         const access = needsAccess ? readApprovalFormResource('expense', loadApprovalExpenseServerAccess) : null;
         const cards = needsCards ? readApprovalFormResource('cards', loadApprovalCards) : null;
-        await Promise.all([access?.promise, cards?.promise]);
+        const points = subtype==='포인트정산' ? readApprovalFormResource('pointsPayout',signal=>readApprovalFormFlag('can_draft_points_payout_approval',signal)) : null;
+        await Promise.all([access?.promise, cards?.promise,points?.promise]);
         if (!isApprovalDraftLoadCurrent(intent)) return;
-        if ((needsAccess && access?.state !== 'ready') || (needsCards && cards?.state !== 'ready')) {
+        if ((needsAccess && access?.state !== 'ready') || (needsCards && cards?.state !== 'ready')
+            || (subtype==='포인트정산'&&points?.state!=='ready')) {
             showAlert('지출 항목이나 등록 카드를 확인하지 못했습니다. 현재 기안과 저장된 초안은 그대로입니다. 초안을 다시 열어 주세요.');
             return;
         }
@@ -8067,6 +8070,7 @@ function appendApprovalWithholdingSnapshotSection(container, doc) {
 function getApprovalPayoutKind(expenseSubType = document.getElementById('expenseSubType')?.value) {
     if (expenseSubType === '출자금반환') return 'withdrawal_refund';
     if (expenseSubType === '배당금') return 'dividend';
+    if (expenseSubType === '포인트정산') return 'activity_points';
     return '';
 }
 
@@ -8100,7 +8104,7 @@ function getSelectedApprovalPayoutRows() {
 function syncApprovalPayoutSelection(sourceId, checked) {
     const id = String(sourceId || '').trim();
     if (!id) return;
-    if (approvalPayoutState.kind === 'dividend') approvalPayoutState.selectedIds.clear();
+    if (approvalPayoutState.kind !== 'withdrawal_refund') approvalPayoutState.selectedIds.clear();
     if (checked) approvalPayoutState.selectedIds.add(id);
     else approvalPayoutState.selectedIds.delete(id);
     renderApprovalPayoutCandidates();
@@ -8122,7 +8126,7 @@ function renderApprovalPayoutCandidates() {
         return;
     }
     const scope = JSON.stringify([approvalExpenseAutomaticBodyOwner(), approvalDraftComposerEpoch, approvalPayoutState.kind]);
-    const signature = JSON.stringify(rows.map(row => [row.id,row.label,row.member_count,row.gross_amount,row.tax_amount,row.net_amount]));
+    const signature = JSON.stringify(rows.map(row => [row.id,row.label,row.member_count,row.gross_amount,row.tax_amount,row.net_amount,row.expense_account,row.period_start,row.period_end]));
     const cached = approvalPayoutRenderCache.get(container), inputs = [...container.querySelectorAll('input')];
     if(cached?.scope===scope && cached.signature===signature && inputs.length===rows.length
         && inputs.every((input,index)=>input.id===`approvalPayout_${String(rows[index].id)}`)){
@@ -8130,14 +8134,16 @@ function renderApprovalPayoutCandidates() {
         return;
     }
     const active=document.activeElement, returnId=cached?.scope===scope&&container.contains(active)?active.id:'';
-    const inputType = approvalPayoutState.kind === 'dividend' ? 'radio' : 'checkbox';
-    const inputName = approvalPayoutState.kind === 'dividend' ? 'approvalPayoutSource' : '';
+    const inputType = approvalPayoutState.kind === 'withdrawal_refund' ? 'checkbox' : 'radio';
+    const inputName = inputType === 'radio' ? 'approvalPayoutSource' : '';
     container.innerHTML = rows.map((row) => {
         const id = String(row.id || '');
         const checked = approvalPayoutState.selectedIds.has(id) ? ' checked' : '';
         const detail = approvalPayoutState.kind === 'dividend'
             ? `${Number(row.member_count || 0).toLocaleString('ko-KR')}명 · 총액 ${formatMoney(row.gross_amount)}원 · 원천세 ${formatMoney(row.tax_amount)}원`
-            : `총회 확정 ${formatMoney(row.gross_amount)}원 · 원천세 ${formatMoney(row.tax_amount)}원`;
+            : approvalPayoutState.kind === 'activity_points'
+                ? `${row.period_start || ''} ~ ${row.period_end || ''} · ${Number(row.member_count || 0).toLocaleString('ko-KR')}명 · ${row.expense_account || ''}`
+                : `총회 확정 ${formatMoney(row.gross_amount)}원 · 원천세 ${formatMoney(row.tax_amount)}원`;
         return `<label class="approval-payout-card border rounded-3 p-2 bg-light" for="approvalPayout_${escapeHtml(id)}">
           <input class="form-check-input mt-1" type="${inputType}" ${inputName ? `name="${inputName}"` : ''} id="approvalPayout_${escapeHtml(id)}"${checked} onchange="syncApprovalPayoutSelection('${escapeHtml(id)}', this.checked)">
           <span class="approval-payout-copy"><strong>${escapeHtml(row.label || '-')}</strong><br><span class="small text-muted">${escapeHtml(detail)}</span></span>
@@ -8222,7 +8228,7 @@ async function loadApprovalPayoutCandidates(showFailure = false) {
     state.hasList=true;state.needsVerification=false;
     if(!retain){
         if(kind==='withdrawal_refund')rows.forEach(row=>state.selectedIds.add(String(row.id)));
-        else if(rows[0])state.selectedIds.add(String(rows[0].id));
+        else if(kind==='dividend'&&rows[0])state.selectedIds.add(String(rows[0].id));
     }
     renderApprovalPayoutCandidates();
     syncApprovalPayoutAmountAndBody();
@@ -8242,6 +8248,7 @@ function buildApprovalPayoutSnapshot(expenseSubType) {
         throw new Error('결재에 올릴 확정 지급 대상을 선택하세요.');
     }
     if (kind === 'dividend' && selectedRows.length !== 1) throw new Error('배당 회차는 한 번에 하나만 선택하세요.');
+    if (kind === 'activity_points' && selectedRows.length !== 1) throw new Error('포인트 정산 회차를 하나 선택하세요.');
     const totalGross = Math.round(selectedRows.reduce((sum, row) => sum + Number(row.gross_amount || 0), 0));
     const totalTax = Math.round(selectedRows.reduce((sum, row) => sum + Number(row.tax_amount || 0), 0));
     const totalNet = Math.round(selectedRows.reduce((sum, row) => sum + Number(row.net_amount || 0), 0));
@@ -8249,12 +8256,12 @@ function buildApprovalPayoutSnapshot(expenseSubType) {
     return {
         kind,
         source_ids: selectedRows.map((row) => row.id),
-        source_id: kind === 'dividend' ? selectedRows[0].id : null,
+        source_id: kind !== 'withdrawal_refund' ? selectedRows[0].id : null,
         line_count: selectedRows.length,
         total_gross: totalGross,
         total_tax: totalTax,
         total_net: totalNet,
-        source_title: kind === 'dividend' ? String(selectedRows[0].label || '') : null,
+        source_title: kind !== 'withdrawal_refund' ? String(selectedRows[0].label || '') : null,
         lines: selectedRows.map((row) => ({
             id: row.id,
             label: String(row.label || ''),
@@ -8266,6 +8273,11 @@ function buildApprovalPayoutSnapshot(expenseSubType) {
 }
 
 function buildApprovalPayoutAppendText(payout) {
+    if(payout.kind==='activity_points')return [
+        '[포인트 정산 확정 내역]',
+        `- ${payout.source_title}: ${formatMoney(payout.total_net)}원`,
+        '- 결재 완료 후 회계관리에서 확정하면 지급 명단을 내려받을 수 있습니다.'
+    ].join('\n');
     const heading = payout.kind === 'dividend' ? '배당금 지급' : '출자금 반환';
     const lines = Array.isArray(payout.lines) ? payout.lines : [];
     return [
@@ -8580,7 +8592,7 @@ function buildApprovalExpenseSnapshot() {
     const expenseSubType = String(document.getElementById('expenseSubType')?.value || '일반').trim() || '일반';
     if (!canUseApprovalExpenseSubType(expenseSubType)) throw new Error('선택한 지출 상세를 사용할 권한이 없습니다.');
     if (expenseSubType === '급여') return null;
-    if (expenseSubType === '출자금반환' || expenseSubType === '배당금') {
+    if (getApprovalPayoutKind(expenseSubType)) {
         return {
             kind: 'expense',
             expense_sub_type: expenseSubType,
@@ -11630,6 +11642,7 @@ window.onload = async function() {
         clearApprovalInsuranceNoticeVisit();
         approvalInsuranceNoticeReader?.close();
         approvalFormReads.clear();
+        try{sessionStorage.removeItem('erp_points_payout_approval_intent_v1');}catch(_){}
         approvalExpenseServerAccess = {privileged:false, coopAdmin:false, dividend:false};
         approvalCardData = [];
         CoopPermissionRequest.adopt(null);
@@ -11647,6 +11660,7 @@ window.onload = async function() {
         refreshApprovalExpenseForm();
         refreshApprovalPermissionForm();
         refreshApprovalRetentionLink();
+        void consumeApprovalPointsPayoutIntent();
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
     approvalRuntimeProfile = String(approvalRuntimeGate.runtime?.runtime_profile || 'legacy_full');
     approvalBootstrapReady = true;
@@ -11667,6 +11681,7 @@ window.onload = async function() {
         void prepareApprovalDraftEntry();
         if(!userChangedTabDuringBoot)void openApprovalInstructorFromEducation();
     }
+    if(!openingBoard&&!userChangedTabDuringBoot)void consumeApprovalPointsPayoutIntent();
     const entryTabRevision=approvalEntryTabRevision;
     const entryList=(initialTab==='todo'?approvalEntryWorkflow:Promise.resolve()).then(()=>{
         if(!openingBoard&&entryTabRevision===approvalEntryTabRevision&&!window.frameElement?.hidden)return loadApprovalTabData(initialTab,{render:true});
@@ -12246,6 +12261,8 @@ function applyApprovalExpenseFormReads() {
 function refreshApprovalExpenseForm() {
     if (!approvalFormReadVisible('지출결의')) return;
     const reads = [readApprovalFormResource('expense', loadApprovalExpenseServerAccess), readApprovalFormResource('cards', loadApprovalCards)];
+    if(canPerform('approval.submit')&&(permissionSet.has('member.admin')||permissionSet.has('accounting.edit')))
+        reads.push(readApprovalFormResource('pointsPayout',signal=>readApprovalFormFlag('can_draft_points_payout_approval',signal)));
     applyApprovalExpenseFormReads();
     for (const entry of reads) {
         if (entry && !entry.listens) {
@@ -12315,6 +12332,7 @@ function canUseApprovalExpenseSubType(value) {
     if (type === '4대보험') return accounting;
     if (type === '출자금반환') return member && (access.coopAdmin || (approvalRuntimeProfile === 'site_member' && access.privileged));
     if (type === '배당금') return access.dividend && (member || accounting);
+    if (type === '포인트정산') return canPerform('approval.submit') && (member || accounting) && approvalFormReadEntry('pointsPayout')?.data === true;
     return false;
 } // End of canUseApprovalExpenseSubType
 
@@ -12458,6 +12476,55 @@ async function openApprovalInstructorFromEducation() {
         if(!widget?.addSelectedEducation(education)&&!widget?.snapshot()?.cases?.length)
             showAlert('강사비 양식에서 교육을 직접 불러올 수 있어요.');
     }catch(_){if(unchanged())showAlert('선택한 교육을 불러오지 못했어요. 강사비 양식에서 직접 입력할 수 있습니다.');}
+}
+
+async function consumeApprovalPointsPayoutIntent() {
+    const key='erp_points_payout_approval_intent_v1';
+    const owner=approvalFormReadOwner();
+    if(!owner||window.frameElement?.hidden||isMeetingApprovalRoute()||!canPerform('approval.submit'))return;
+    let intent;
+    try{
+        const raw=sessionStorage.getItem(key);if(!raw)return;
+        sessionStorage.removeItem(key);intent=JSON.parse(raw);
+    }catch(_){return;}
+    if(intent?.owner!==owner||!(intent.expires>Date.now()&&intent.expires<=Date.now()+300000)
+        ||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(intent.batchId))return;
+    if(activeApprovalTab!=='draft')switchTab('draft');
+    const tab=approvalEntryTabRevision;
+    const current=()=>owner===approvalFormReadOwner()&&tab===approvalEntryTabRevision&&activeApprovalTab==='draft'
+        &&!window.frameElement?.hidden&&!isMeetingApprovalRoute();
+    if(!await prepareApprovalDraftEntry()||!current())return;
+    const busy=()=>approvalDraftSaving||approvalSubmitAttempt||getApprovalDraftAttachmentRemoval();
+    if(busy())return;
+    const revision=approvalComposerInputRevision;
+    const epoch=approvalDraftComposerEpoch,draftId=currentApprovalDraftId;
+    const unchanged=()=>current()&&revision===approvalComposerInputRevision&&epoch===approvalDraftComposerEpoch
+        &&draftId===currentApprovalDraftId&&!busy();
+    const flags=readApprovalFormResource('pointsPayout',signal=>readApprovalFormFlag('can_draft_points_payout_approval',signal));
+    if(flags)await flags.promise;
+    if(!unchanged())return;
+    if(!canUseApprovalExpenseSubType('포인트정산'))return showAlert('포인트 정산 지출결의를 작성할 수 없습니다.');
+    if(hasMeaningfulApprovalDraftContentForReplacement()||document.getElementById('chkProxy')?.checked
+        ||getApprovalExpenseAdjustmentMode()!=='new'){
+        const {data,error}=await waitApprovalLegacyRead(_supabase.rpc('admin_list_payout_approval_candidates',{p_kind:'activity_points'}),new AbortController())
+            .catch(()=>({error:true}));
+        if(!unchanged())return;
+        if(error||!Array.isArray(data)||!data.some(row=>String(row.id)===intent.batchId))
+            return showAlert('선택한 정산을 불러오지 못했습니다. 작성 중인 결재는 그대로 두었습니다.');
+        const ok=await showConfirm('작성 중인 내용 대신 포인트 정산 지출결의를 불러올까요?',{okText:'불러오기'});
+        if(!ok||!unchanged()||!canUseApprovalExpenseSubType('포인트정산'))return;
+        resetApprovalComposerForm();
+    }
+    const category=document.getElementById('appCategory'),subtype=document.getElementById('expenseSubType');
+    if(!Array.from(category.options).some(o=>o.value==='지출결의'&&!o.disabled))return;
+    category.value='지출결의';handleCategoryChange();syncApprovalExpenseSubTypeOptions();
+    subtype.value='포인트정산';handleExpenseSubTypeChange({skipPayoutRead:true});
+    const fetchRevision=approvalComposerInputRevision;
+    await loadApprovalPayoutCandidates(false);
+    if(!current()||fetchRevision!==approvalComposerInputRevision||subtype.value!=='포인트정산')return;
+    if(approvalPayoutState.rows.some(row=>String(row.id)===intent.batchId)&&!approvalPayoutState.needsVerification)
+        syncApprovalPayoutSelection(intent.batchId,true);
+    else showAlert('선택한 정산을 불러오지 못했습니다. 확정된 정산 목록을 확인해 주세요.');
 }
 
 async function openApprovalInstructorBatch() {
@@ -12830,7 +12897,7 @@ function handleExpenseSubTypeChange(options = {}) {
     const payoutWrap = document.getElementById('divPayoutExpense');
     syncApprovalInventoryPurchaseVisibility();
 
-    if (mode === '출자금반환' || mode === '배당금') {
+    if (getApprovalPayoutKind(mode)) {
         salaryExpenseState = null;
         withholdingExpenseState = null;
         if (divMonth) divMonth.classList.add('hidden');
@@ -12848,8 +12915,8 @@ function handleExpenseSubTypeChange(options = {}) {
         }
         const payoutTitle = document.getElementById('payoutExpenseTitle');
         const payoutHelp = document.getElementById('payoutExpenseHelp');
-        if (payoutTitle) payoutTitle.textContent = mode === '배당금' ? '확정된 배당 회차 선택' : '확정된 출자금 반환 대상 선택';
-        if (payoutHelp) payoutHelp.textContent = mode === '배당금'
+        if (payoutTitle) payoutTitle.textContent = mode === '포인트정산' ? '확정된 포인트 정산 선택' : mode === '배당금' ? '확정된 배당 회차 선택' : '확정된 출자금 반환 대상 선택';
+        if (payoutHelp) payoutHelp.textContent = mode === '포인트정산' ? '포인트 관리에서 확정한 정산 회차를 하나 선택합니다.' : mode === '배당금'
             ? '배당 관리에서 확정한 회차를 하나 선택합니다.'
             : '총회 반환액과 의제배당 세무 검토가 끝난 대상을 한 번에 묶을 수 있습니다.';
         if (summary) {
@@ -12857,7 +12924,7 @@ function handleExpenseSubTypeChange(options = {}) {
             summary.textContent = '승인 완료 뒤 회계관리의 전자결재 연동을 실행해야 은행 지급파일을 만들 수 있습니다.';
         }
         if (replaceExpenseBody) {
-            setApprovalExpenseAutomaticBody(`${mode === '배당금' ? '확정 배당금 지급' : '총회에서 확정한 출자금 반환'}을 위해 지출결의를 상신합니다.`);
+            setApprovalExpenseAutomaticBody(`${mode === '포인트정산' ? '확정 포인트 지급' : mode === '배당금' ? '확정 배당금 지급' : '총회에서 확정한 출자금 반환'}을 위해 지출결의를 상신합니다.`);
         }
         if (!options.skipPayoutRead) void loadApprovalPayoutCandidates(false);
         updateJeongyeolUi();
@@ -13230,7 +13297,7 @@ function restoreApprovalProxyExpense(draft){
     document.getElementById('inventoryPurchaseFields')?.classList.toggle('hidden',!approvalInventoryWasEnabled);
     if(effectiveSubtype==='급여'&&evidence?.salary)salaryExpenseState={...evidence.salary,loaded:false};
     if(effectiveSubtype==='원천세'&&evidence?.withholding)withholdingExpenseState={...evidence.withholding,verified:false};
-    if(['출자금반환','배당금'].includes(effectiveSubtype)&&evidence?.payout?.kind){
+    if(getApprovalPayoutKind(effectiveSubtype)&&evidence?.payout?.kind){
         approvalPayoutState={kind:evidence.payout.kind,rows:evidence.payout.rows,selectedIds:new Set(evidence.payout.selectedIds),loading:false,needsVerification:true,
             hasList:true,epoch:approvalDraftComposerEpoch,source:document.getElementById('draftForm'),draftOwner:approvalExpenseAutomaticBodyOwner()};
         renderApprovalPayoutCandidates();
@@ -14094,6 +14161,7 @@ function buildApprovalGeneratedTitle(mainType) {
         }
         if (expenseMode === '출자금반환') return '출자금 반환 지출결의';
         if (expenseMode === '배당금') return '배당금 지출결의';
+        if (expenseMode === '포인트정산') return '포인트 정산 지출결의';
         return '지출결의';
     }
     if (safeType === '공문') {
@@ -14931,12 +14999,13 @@ function buildApprovalSubmitPreviewData() {
             title=getApprovalResolvedTitle(mainType,`원천세 신고·납부 (${tax.month} 지급분)`);
             finalAmt=tax.amount;
             appendDesc+=`\n\n${tax.text}`;
-        } else if (expenseSubType === '출자금반환' || expenseSubType === '배당금') {
+        } else if (getApprovalPayoutKind(expenseSubType)) {
             expenseSnapshotPayload = buildApprovalExpenseSnapshot();
             const payout = expenseSnapshotPayload?.payout;
             finalAmt = Number(payout?.total_net || 0);
-            subType = expenseSubType === '배당금' ? '지출결의(배당금)' : '지출결의(출자금반환)';
-            title = getApprovalResolvedTitle(mainType, expenseSubType === '배당금'
+            subType = `지출결의(${expenseSubType})`;
+            title = getApprovalResolvedTitle(mainType, expenseSubType === '포인트정산'
+                ? `포인트 정산 지출결의 (${payout.source_title || '확정 회차'})` : expenseSubType === '배당금'
                 ? `배당금 지출결의 (${payout.source_title || '확정 회차'})`
                 : `출자금 반환 지출결의 (${Number(payout.line_count || 0).toLocaleString('ko-KR')}건)`);
             appendDesc += `\n\n${buildApprovalPayoutAppendText(payout)}`;
@@ -16681,6 +16750,8 @@ async function handleDraftSubmit(e,recovery=null) {
         return showAlert('상신하기 버튼을 직접 눌러야 상신할 수 있습니다.');
     }
     if (!canPerform('approval.submit')) return showAlert("상신 권한이 없습니다.");
+    if(getCurrentDraftMainType()==='지출결의'&&getApprovalPayoutKind()==='activity_points'&&document.getElementById('chkProxy')?.checked)
+        return showAlert('포인트 정산은 담당자 본인 명의로 상신해 주세요.');
     const pending=peekOrdinaryApprovalSubmission();
     if(recovery&&pending?.id!==recovery.id)return;
     if(!recovery&&pending)return checkOrdinaryApprovalSubmission();
@@ -16915,13 +16986,14 @@ async function handleDraftSubmit(e,recovery=null) {
             title=getApprovalResolvedTitle(mainType,`원천세 신고·납부 (${tax.month} 지급분)`);
             finalAmt=tax.amount;
             appendDesc+=`\n\n${tax.text}`;
-        } else if (expenseSubType === '출자금반환' || expenseSubType === '배당금') {
+        } else if (getApprovalPayoutKind(expenseSubType)) {
             expenseSnapshotPayload = buildApprovalExpenseSnapshot();
             const payout = expenseSnapshotPayload?.payout;
             finalAmt = Number(payout?.total_net || 0);
             if (!(finalAmt > 0)) return showAlert('실지급 합계를 확인해주세요.');
-            subType = expenseSubType === '배당금' ? '지출결의(배당금)' : '지출결의(출자금반환)';
-            title = getApprovalResolvedTitle(mainType, expenseSubType === '배당금'
+            subType = `지출결의(${expenseSubType})`;
+            title = getApprovalResolvedTitle(mainType, expenseSubType === '포인트정산'
+                ? `포인트 정산 지출결의 (${payout.source_title || '확정 회차'})` : expenseSubType === '배당금'
                 ? `배당금 지출결의 (${payout.source_title || '확정 회차'})`
                 : `출자금 반환 지출결의 (${Number(payout.line_count || 0).toLocaleString('ko-KR')}건)`);
             appendDesc += `\n\n${buildApprovalPayoutAppendText(payout)}`;
@@ -19420,7 +19492,7 @@ async function processPhysicalComplete(op,view) {
     const resultOnly=op.phase==='unknown';
     const readDoc=async()=>{
         const result=await waitApprovalLegacyRead(_supabase.from('ref_approval')
-            .select('id,status,approval_line,title,drafter_id,processed_at,signed_doc_url,physical_approved_at,physical_approved_by,doc_type,related_doc_id')
+            .select('id,status,approval_line,title,drafter_id,processed_at,signed_doc_url,physical_approved_at,physical_approved_by,doc_type,related_doc_id,expense_snapshot')
             .eq('coop_id',op.coopId).eq('id',op.docId).single(),new AbortController());
         if(result.error)throw result.error;
         if(!result.data || Number(result.data.id)!==op.docId)throw Error('PHYSICAL_DOCUMENT_UNAVAILABLE');
@@ -19436,6 +19508,19 @@ async function processPhysicalComplete(op,view) {
                 showAlert('이미 처리되었거나 실물결재 대기 상태가 아닙니다. 목록을 다시 확인해 주세요.');return;
             }
             op.doc=doc;
+            if(doc.doc_type==='지출결의(포인트정산)'||doc.expense_snapshot?.payout?.kind==='activity_points'){
+                const prepared=await waitApprovalLegacyRead(_supabase.rpc('prepare_points_physical_signed_upload',{
+                    p_approval_id:op.docId,p_file_name:op.file.name
+                }),new AbortController());
+                if(!sameActor()||!current())return;
+                if(prepared.error)throw prepared.error;
+                const data=prepared.data;
+                if(data?.ok!==true||data.bucket!=='attachments'||data.ref!=='attachments/'+data.object_name
+                    ||!String(data.object_name).startsWith('points-physical-signed/'+op.coopId+'/'+op.docId+'/'))
+                    throw Error('POINTS_PHYSICAL_BINDING_INVALID');
+                op.safeName=data.object_name;
+                op.ref=data.ref+'?display_name='+encodeURIComponent(op.file.name);
+            }
             const {error}=await _supabase.storage.from('attachments').upload(op.safeName,op.file);
             if(error){
                 op.phase='failed';
