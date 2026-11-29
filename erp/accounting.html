@@ -76,6 +76,10 @@
     body.erp-page-accounting #accTab { flex-wrap: wrap; overflow: visible; gap: 4px; }
     body.erp-page-accounting #accTab .nav-item { flex: 0 1 auto; min-width: 0; }
     body.erp-page-accounting #accTab .nav-link { white-space: normal; word-break: keep-all; height: 100%; }
+    #accTab .nav-link:not(.active){box-shadow:inset 0 2px 0 var(--erp-border-strong,#cbd5e1)}
+    #accTab :is([data-bs-target="#tabHistory"],[data-bs-target="#tabStatements"]):not(.active){background:var(--erp-surface-soft,#f8fafc)}
+    #accTab :is([data-bs-target="#tabTaxes"],[data-bs-target="#tabTaxInvoice"],[data-bs-target="#tabGuide"]):not(.active){background:var(--erp-primary-soft,#eff6ff)}
+    #accTab :is([data-bs-target="#tabHistory"],[data-bs-target="#tabTaxes"]){border-inline-start:3px solid var(--erp-border-strong,#aab7c8)}
     body.erp-page-accounting .erp-local-navigation .sidebar-menu { flex-wrap: wrap; overflow: visible; }
 
     .stat-card { flex: 1; padding: 15px; border-radius: 12px; text-align: center; color: white; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
@@ -326,6 +330,7 @@
         </div>
 
         <div class="mb-3 p-3 border rounded bg-light">
+          <div class="d-none" aria-hidden="true">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <label class="small text-muted fw-bold">1. 거래 구분</label>
             <span class="badge bg-secondary" id="modeBadge">일반</span>
@@ -347,7 +352,7 @@
             </div>
           </div>
 
-          <hr class="my-2" style="border-top: 1px dashed #ccc;">
+          </div>
 
 <div class="d-flex justify-content-between align-items-center mb-2">
   <label class="small text-muted fw-bold">2. 계정 유형</label>
