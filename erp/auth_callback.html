@@ -73,11 +73,9 @@
 
         function pickErpDestCandidate() {
             const params = new URLSearchParams(window.location.search);
-            const candidates = [
-                params.get('next'),
-                localStorage.getItem(ERP_AUTH_DEST_KEY),
-                localStorage.getItem(LEGACY_AUTH_DEST_KEY)
-            ].map((value) => String(value || '').trim()).filter(Boolean);
+            const stored = (key) => { try { return localStorage.getItem(key); } catch (_) { return ''; } };
+            const candidates = [params.get('next'), stored(ERP_AUTH_DEST_KEY), stored(LEGACY_AUTH_DEST_KEY)]
+                .map((value) => String(value || '').trim()).filter(Boolean);
 
             return candidates.find((candidate) => {
                 try {
@@ -107,7 +105,7 @@
 
         function redirectTo(dest) {
             clearCallbackFallbackState();
-            localStorage.removeItem(ERP_AUTH_DEST_KEY);
+            try { localStorage.removeItem(ERP_AUTH_DEST_KEY); } catch (_) {}
             window.location.replace(dest);
         }
 
@@ -235,8 +233,9 @@
                     if (!error && data?.session) {
                         clearCallbackFallbackState();
                         await syncPhone(data.session.user);
+                        const destination = getDest();
                         history.replaceState({}, document.title, window.location.pathname);
-                        return redirectTo(getDest());
+                        return redirectTo(destination);
                     }
                 }
 
