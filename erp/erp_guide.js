@@ -171,7 +171,10 @@
       for(const step of data.quick.steps)list.append(textBlock('li',step));
       if(data.quick.summary)article.append(textBlock('p',data.quick.summary));
       article.append(list);
-      if(data.quick.pitfall)article.append(textBlock('p',data.quick.pitfall));
+      if(data.quick.pitfall){
+        const box=el('aside');box.className='erg-pitfall';box.setAttribute('aria-label','자주 하는 실수');
+        box.append(el('strong','자주 하는 실수'),textBlock('div',data.quick.pitfall));article.append(box);
+      }
       return article;
     }
     for(const detail of data.sections){
@@ -191,7 +194,12 @@
     previous.setAttribute('aria-disabled',String(index<=0));
     next.setAttribute('aria-disabled',String(index<0||index===catalog.length-1));
   }
-  async function open(key,target='',forcedMode){
+  function revealChapter(){
+    if(!matchMedia('(max-width:767.98px)').matches)return;
+    reader.style.setProperty('--erg-workspace-offset',window.frameElement?'64px':'0px');
+    reader.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+  async function open(key,target='',forcedMode,reveal=false){
     if(!owner||layout.hidden)return;
     viewController?.abort();
     const controller=viewController=new AbortController(), signal=controller.signal;
@@ -219,11 +227,16 @@
       const message=el('p','가이드를 불러오지 못했습니다.');message.role='alert';
       const retry=el('button','다시 불러오기');retry.type='button';retry.onclick=()=>void open(key,target,mode);
       body.replaceChildren(message,retry);
-    }finally{if(!signal.aborted)body.setAttribute('aria-busy','false');}
+    }finally{
+      if(!signal.aborted){
+        body.setAttribute('aria-busy','false');
+        if(reveal)revealChapter();
+      }
+    }
   }
   for(const data of catalog){
     const button=el('button',data.order+'장. '+data.title);button.type='button';button.dataset.chapter=data.id;
-    button.onclick=()=>void open(data.id);
+    button.onclick=()=>void open(data.id,'',undefined,true);
     catalogButtons.set(data.id,button);
     const row=el('li');row.append(button);$('guideChapters').append(row);
   }
@@ -236,7 +249,7 @@
   $('guideAll').onclick=()=>void open('all');
   function shift(step){
     const index=catalog.findIndex(item=>item.id===current);
-    if(index>=0&&catalog[index+step])void open(catalog[index+step].id);
+    if(index>=0&&catalog[index+step])void open(catalog[index+step].id,'',undefined,true);
   }
   previous.onclick=()=>shift(-1);
   next.onclick=()=>shift(1);

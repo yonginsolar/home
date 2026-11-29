@@ -3,7 +3,11 @@ body.erp-guide-page{margin:0;min-height:100vh}
 #erpGuide *{box-sizing:border-box}
 #erpGuide [hidden]{display:none!important}
 #erpGuide h1,#erpGuide h2,#erpGuide h3{margin-block:0 .65em;line-height:1.25}
-.erg-header h1{font-size:clamp(1.55rem,3vw,2.25rem)}
+.erg-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.55rem 1rem;margin-bottom:1rem}
+#erpGuide .erg-header h1{font-size:clamp(1.55rem,3vw,2.25rem);margin:0}
+.erg-header a{margin-inline-start:auto;flex-shrink:0;padding:.5rem .75rem;border:1px solid var(--erp-border-strong);border-radius:9px;background:var(--erp-surface);color:var(--erp-ink);text-decoration:none}
+.erg-header a:focus-visible,.erg-header a:hover{color:var(--erp-primary-strong);background:var(--erp-primary-soft)}
+#guideReader{scroll-margin-block-start:calc(12px + var(--erg-workspace-offset,0px))}
 #guideLayout{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:16px;align-items:start}
 .erg-search,.erg-catalog,#guideReader{padding:18px;background:var(--erp-surface);border:1px solid var(--erp-border);border-radius:var(--erp-radius-md);min-width:0}
 .erg-search{grid-column:1/-1}
@@ -25,6 +29,8 @@ body.erp-guide-page{margin:0;min-height:100vh}
 #guideBody ol,#guideBody ul{padding-inline-start:1.4rem}
 #guideBody blockquote{margin:.7rem 0;padding:.4rem .8rem;border-inline-start:3px solid var(--erp-border-strong);background:var(--erp-surface-soft)}
 #guideBody p{margin:.65rem 0}
+.erg-pitfall{margin-top:1rem;padding:.75rem .95rem;border:1px solid var(--erp-border-strong);border-inline-start:4px solid var(--erp-primary);border-radius:9px;background:var(--erp-primary-soft)}
+.erg-pitfall strong{display:block;margin-bottom:.25rem}
 #guideBody code{font-family:inherit;color:var(--erp-primary-strong)}
 .erg-table{max-width:100%;overflow:auto}
 .erg-table table{width:100%;border-collapse:collapse}
@@ -40,12 +46,13 @@ body.erp-guide-page{margin:0;min-height:100vh}
   #erpGuide{padding-block:18px}
   #guideLayout{grid-template-columns:minmax(0,1fr);gap:10px}
   .erg-search,.erg-catalog,#guideReader{padding:12px}
+  #guideReader{min-height:calc(100svh - var(--erg-workspace-offset,0px));overflow-anchor:none}
 }
 @media print{
   body.erp-guide-page{background:white!important}
   #erpGuide{max-width:none;margin:0;padding:0}
   #erpGuide #guideLayout{display:block}
-  #erpGuide .erg-search,#erpGuide .erg-catalog,#erpGuide .erg-modes,#erpGuide .erg-pager,#erpGuide #guideGate{display:none!important}
-  #guideReader{border:0;padding:0}
+  #erpGuide .erg-search,#erpGuide .erg-catalog,#erpGuide .erg-modes,#erpGuide .erg-pager,#erpGuide #guideGate,.erg-header a{display:none!important}
+  #guideReader{border:0;padding:0;min-height:0}
   figure,tr,h2,h3{break-inside:avoid}
 }
