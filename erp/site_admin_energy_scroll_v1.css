@@ -1,0 +1,23 @@
+/* Preserve the existing table layout except in a narrow ERP workspace. */
+#tab-site :is(#sub-plants, #sub-generation) > .site-energy-table-scroll {
+  display: contents;
+}
+
+@media screen and (max-width: 480px) {
+  body.erp-workspace.erp-ui-v2.erp-page-admin-member #tab-site > .tab-content > :is(#sub-plants, #sub-generation) {
+    overflow: visible;
+  }
+
+  body.erp-workspace #tab-site :is(#sub-plants, #sub-generation) > .site-energy-table-scroll {
+    display: block;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  body.erp-workspace #tab-site :is(#sub-plants, #sub-generation) > .site-energy-table-scroll:focus-visible {
+    outline: 2px solid var(--erp-ui-accent, #264d78);
+    outline-offset: -2px;
+  }
+}
