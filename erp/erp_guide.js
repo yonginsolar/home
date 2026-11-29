@@ -7,7 +7,7 @@
     return node;
   };
   const layout=$('guideLayout'), gate=$('guideGate'), body=$('guideBody'), reader=$('guideReader');
-  const search=$('guideSearch'), matches=$('guideMatches'), quickButton=$('guideQuick'), fullButton=$('guideFull');
+  const search=$('guideSearch'), matches=$('guideMatches'), titleBar=$('guideLocation'), toggleSteps=$('guideToggleSteps');
   const previous=$('guidePrevious'), next=$('guideNext');
   const catalog=window.ErpGuideIndex;
   const origin='https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -20,13 +20,13 @@
   const client=window.supabase.createClient(origin,publicKey,{global:{headers:{'x-erp-host':host}},auth:{detectSessionInUrl:false}});
   let owner='', coop='', token='', expiresAt=0, generation=0, expiryTimer, pendingAuth;
   let sessionController=new AbortController(), viewController=null;
-  let current=null, mode='quick', authCandidate='';
+  let current=null, authCandidate='', cards=[];
   const chapters=new Map(), pictures=new Map(), catalogButtons=new Map();
 
   function clear(message='로그인 상태를 확인하는 중입니다.'){
     generation++;clearTimeout(expiryTimer);clearTimeout(pendingAuth);
     sessionController.abort();viewController?.abort();sessionController=new AbortController();viewController=null;
-    owner=coop=token=authCandidate='';expiresAt=0;current=null;mode='quick';
+    owner=coop=token=authCandidate='';expiresAt=0;current=null;cards=[];
     chapters.clear();
     for(const url of pictures.values())URL.revokeObjectURL(url);
     pictures.clear();body.replaceChildren();reader.hidden=layout.hidden=true;
@@ -163,34 +163,82 @@
       default:return textBlock('p',value.text);
     }
   }
-  function render(data,mode,signals){
+  function cardData(data){
+    const splitId={ch1:'ch1-intro',ch7:'ch7-1'}[data.id];
+    const intro=[],steps=[];
+    for(const section of data.sections){
+      if(section.id===splitId){
+        const list=section.blocks.find(block=>block.type==='list'&&block.ordered);
+        const expected=data.id==='ch1'?4:6;
+        if(list?.items.length!==expected)throw Error('CONTENT');
+        intro.push(...section.blocks.filter(block=>block!==list));
+        for(const [i,item] of list.items.entries()){
+          steps.push({id:data.id+'-'+(i+1),heading:item.text,blocks:item.children});
+        }
+      }else if(section.heading)steps.push(section);
+      else intro.push(...section.blocks);
+    }
+    return {intro:intro.filter(block=>!(data.id==='ch1'&&block.type==='paragraph'&&block.text===data.quick.summary)),steps};
+  }
+  function render(data,visibleCards,signal){
     const article=el('article');article.className='erg-chapter';article.id=data.id;
-    article.append(el('h2',data.order+'장. '+(mode==='full'&&data.fullTitle||data.title)));
-    if(mode==='quick'){
-      const list=el('ol');
-      for(const step of data.quick.steps)list.append(textBlock('li',step));
-      if(data.quick.summary)article.append(textBlock('p',data.quick.summary));
-      article.append(list);
-      if(data.quick.pitfall){
-        const box=el('aside');box.className='erg-pitfall';box.setAttribute('aria-label','자주 하는 실수');
-        box.append(el('strong','자주 하는 실수'),textBlock('div',data.quick.pitfall));article.append(box);
-      }
-      return article;
+    article.append(el('h2',data.order+'장. '+(data.fullTitle||data.title)));
+    const {intro,steps}=cardData(data), leadImages=[];
+    if(data.quick.summary)article.append(textBlock('p',data.quick.summary));
+    for(const item of intro)article.append(block(item,leadImages));
+    if(data.quick.pitfall){
+      const box=el('aside');box.className='erg-pitfall';box.setAttribute('aria-label','자주 하는 실수');
+      box.append(el('strong','자주 하는 실수'),textBlock('div',data.quick.pitfall));article.append(box);
     }
-    for(const detail of data.sections){
-      const section=el('section');section.id=detail.id;section.tabIndex=-1;
-      if(detail.heading)section.append(textBlock('h3',detail.heading));
-      for(const item of detail.blocks)section.append(block(item,signals));
-      article.append(section);
+    // The published guide's figures live in steps, never in the chapter lead.
+    if(leadImages.length)throw Error('CONTENT');
+    const stepList=el('div');stepList.className='erg-steps';
+    for(const [i,detail] of steps.entries()){
+      const section=el('section');section.id=detail.id;section.className='erg-step';
+      const heading=el('h3'), button=el('button'), panel=el('div'), glyph=el('span','▾');
+      button.type='button';button.className='erg-step-button';button.id=detail.id+'-button';
+      const badge=el('span',String(i+1));badge.className='erg-step-badge';badge.setAttribute('aria-hidden','true');
+      glyph.className='erg-step-glyph';glyph.setAttribute('aria-hidden','true');
+      button.append(badge,textBlock('span',detail.heading.replace(/^\d+-\d+\.\s+/,'')),glyph);
+      panel.id=detail.id+'-detail';panel.className='erg-step-detail';panel.setAttribute('aria-labelledby',button.id);
+      button.setAttribute('aria-controls',panel.id);
+      heading.append(button);section.append(heading,panel);stepList.append(section);
+      const images=[];
+      for(const item of detail.blocks)panel.append(block(item,images));
+      let opening;
+      const card={section,button,open:false,set(expanded){
+        const changed=card.open!==expanded;
+        card.open=expanded;panel.hidden=!expanded;button.setAttribute('aria-expanded',String(expanded));
+        glyph.textContent=expanded?'▴':'▾';
+        if(!changed)return;
+        if(!expanded){opening?.abort();return;}
+        opening=new AbortController();
+        const mediaSignal=AbortSignal.any([opening.signal,signal]);
+        for(const [img,caption] of images){
+          caption.querySelector('button')?.remove();
+          if(!img.hasAttribute('src'))void loadPicture(img,caption,mediaSignal);
+        }
+      }};
+      card.set(false);
+      button.onclick=()=>{card.set(!card.open);updateToggle();};
+      visibleCards.push(card);
     }
+    article.append(stepList);
     return article;
+  }
+  function updateToggle(){
+    const expanded=cards.length>0&&cards.every(card=>card.open);
+    toggleSteps.disabled=current==='all'||!cards.length;
+    toggleSteps.setAttribute('aria-pressed',String(current!=='all'&&expanded));
+    toggleSteps.textContent=current!=='all'&&expanded?'요약만 보기':'모두 펼치기';
   }
   function updateControls(){
     const index=catalog.findIndex(item=>item.id===current);
     for(const [id,button] of catalogButtons)button.toggleAttribute('aria-current',id===current);
     if(current&&catalogButtons.has(current))catalogButtons.get(current).setAttribute('aria-current','true');
-    quickButton.setAttribute('aria-pressed',String(mode==='quick'));
-    fullButton.setAttribute('aria-pressed',String(mode==='full'));
+    titleBar.textContent=index<0?'전체 매뉴얼 (0~8장)':catalog[index].order+'장 · '+catalog[index].title;
+    titleBar.title=titleBar.textContent;
+    updateToggle();
     previous.setAttribute('aria-disabled',String(index<=0));
     next.setAttribute('aria-disabled',String(index<0||index===catalog.length-1));
   }
@@ -199,13 +247,11 @@
     reader.style.setProperty('--erg-workspace-offset',window.frameElement?'64px':'0px');
     reader.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
-  async function open(key,target='',forcedMode,reveal=false){
+  async function open(key,target='',reveal=false){
     if(!owner||layout.hidden)return;
     viewController?.abort();
     const controller=viewController=new AbortController(), signal=controller.signal;
-    current=key;
-    if(forcedMode)mode=forcedMode;
-    if(target||key==='all')mode='full';
+    current=key;cards=[];
     reader.hidden=false;updateControls();
     const keys=key==='all'?catalog.map(item=>item.id):[key];
     const busy=keys.some(id=>!chapters.has(id));
@@ -215,41 +261,46 @@
       const loaded=[];
       for(let i=0;i<keys.length;i+=3)loaded.push(...await Promise.all(keys.slice(i,i+3).map(id=>chapter(id,signal))));
       if(signal.aborted)return;
-      const images=[];
-      body.replaceChildren(...loaded.map(data=>render(data,mode,images)));
-      for(const [img,caption] of images)void loadPicture(img,caption,signal);
+      const visibleCards=[];
+      body.replaceChildren(...loaded.map(data=>render(data,visibleCards,signal)));
+      cards=visibleCards;
+      if(key==='all')for(const card of cards)card.set(true);
       if(target){
-        const node=document.getElementById(target);
-        if(node&&body.contains(node)){node.classList.add('erg-target');node.focus({preventScroll:true});node.scrollIntoView({block:'start'});}
+        const card=cards.find(item=>item.section.id===target);
+        if(card){
+          card.set(true);card.section.classList.add('erg-target');
+          card.button.focus({preventScroll:true});card.section.scrollIntoView({block:'start'});
+        }
       }
     }catch{
       if(signal.aborted)return;
       const message=el('p','가이드를 불러오지 못했습니다.');message.role='alert';
-      const retry=el('button','다시 불러오기');retry.type='button';retry.onclick=()=>void open(key,target,mode);
+      const retry=el('button','다시 불러오기');retry.type='button';retry.onclick=()=>void open(key,target,reveal);
       body.replaceChildren(message,retry);
     }finally{
       if(!signal.aborted){
         body.setAttribute('aria-busy','false');
+        updateToggle();
         if(reveal)revealChapter();
       }
     }
   }
   for(const data of catalog){
     const button=el('button',data.order+'장. '+data.title);button.type='button';button.dataset.chapter=data.id;
-    button.onclick=()=>void open(data.id,'',undefined,true);
+    button.onclick=()=>void open(data.id,'',true);
     catalogButtons.set(data.id,button);
     const row=el('li');row.append(button);$('guideChapters').append(row);
   }
-  function changeMode(nextMode){
-    if(mode===nextMode||!current)return;
-    void open(current==='all'&&nextMode==='quick'?'ch0':current,'',nextMode);
-  }
-  quickButton.onclick=()=>changeMode('quick');
-  fullButton.onclick=()=>changeMode('full');
-  $('guideAll').onclick=()=>void open('all');
+  toggleSteps.onclick=()=>{
+    if(toggleSteps.disabled)return;
+    const expanded=cards.some(card=>!card.open);
+    for(const card of cards)card.set(expanded);
+    updateToggle();
+  };
+  $('guideAll').onclick=()=>void open('all','',true);
   function shift(step){
     const index=catalog.findIndex(item=>item.id===current);
-    if(index>=0&&catalog[index+step])void open(catalog[index+step].id,'',undefined,true);
+    if(index>=0&&catalog[index+step])void open(catalog[index+step].id,'',true);
   }
   previous.onclick=()=>shift(-1);
   next.onclick=()=>shift(1);
