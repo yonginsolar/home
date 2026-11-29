@@ -74,6 +74,9 @@ allowKakaoApp: true
 <style>
 #signupCapitalLabel,#moneyHint{word-break:keep-all;overflow-wrap:break-word}
 .signup-consent-row{display:flex;align-items:flex-start;gap:.5rem;margin-bottom:.5rem}
+.signup-form-intro{margin:0 0 1rem;color:var(--bs-secondary-color);font-size:.925rem}
+.signup-form-heading{font-size:1rem;font-weight:700;border-block-start:1px solid var(--bs-border-color);padding-block-start:.75rem;margin:1.1rem 0 .55rem}
+.signup-form-heading--first{padding-block-start:0;border:0;margin-top:0}
 .signup-consent-choice{display:flex;align-items:flex-start;gap:.5rem;flex:1;min-width:0}
 .signup-consent-choice .form-check-input{float:none;flex:none;margin:13px 0 0;width:1.125rem;height:1.125rem}
 .signup-consent-choice label{display:flex;align-items:center;min-width:0;min-height:44px;cursor:pointer;word-break:keep-all;overflow-wrap:break-word}
@@ -275,6 +278,8 @@ gtag('config', 'G-TR217L7JN9');
 </div>
 
 <form id="joinForm" onsubmit="handleFormSubmit(event, this)" novalidate>
+<p class="signup-form-intro">약 2분 소요 · 출자금은 신청 완료 후 안내되는 계좌로 입금</p>
+<h5 class="signup-form-heading signup-form-heading--first">1. 기본정보</h5>
 
 <div class="col-12 mb-3" id="signup-email-field-row">
 <label class="form-label fw-bold small" id="lbl-email">이메일 (인증됨)</label>
@@ -399,6 +404,7 @@ onblur="checkPhoneDuplicateServer()">
 </div>
 
 <div class="col-12">
+<h5 class="signup-form-heading">2. 출자금·추천인</h5>
 <label class="form-label fw-bold small" for="recommender" id="signup-referral-label">추천인 (선택사항)</label>
 <div class="flex-wrap align-items-start gap-2" id="signup-referral-entry">
  <input type="text" id="recommender" class="form-control" style="flex:1 1 10rem;min-width:0;width:auto" placeholder="추천인 이름을 입력해주세요">
@@ -448,6 +454,7 @@ oninput="clearFieldWarning(this)">
 </div>
 
 <div class="mt-4">
+<h5 class="signup-form-heading">3. 약관 동의</h5>
 <div class="signup-consent-row">
 <div class="signup-consent-choice">
 <input class="form-check-input" type="checkbox" id="agree1" required>
