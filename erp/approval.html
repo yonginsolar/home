@@ -53,7 +53,6 @@
   <script src="leave_ledger.js?v=20261122-fifo-2"></script>
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
-  <script src="approval_insurance_notice_v1_3.js" integrity="sha384-x5/6vg6+q38DmS9asr9tX4qpnPF6pnF6zOYa+3lNozwVZCWJlysIigvXbJIIFORk" crossorigin="anonymous"></script>
   <script src="approval_permission_request.js?v=1.2.2"></script>
   <script src="workflow_assets_meeting_v2.js" integrity="sha384-jbde/W+QlONaternMBkgAfII+/zBbho44eBlSFOpxB+kvWsf1uMFiRyWBOcHWzcM" crossorigin="anonymous"></script>
   <style>.permission-request-mode #btnSaveApprovalDraft, .permission-request-mode #divProxyTarget { display:none; } #permissionRequestPanel { word-break:keep-all; overflow-wrap:break-word; } .permission-request-rights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; } @media(max-width:575.98px) { .permission-request-rights { grid-template-columns:1fr; } }</style>
@@ -1147,7 +1146,8 @@
                   <div class="mb-3">
                     <div class="fw-bold fs-6">4대보험 납부 내역</div>
                     <div class="text-muted mt-1">고지서 금액을 입력하면 지원금과 충당·수납액을 차감해 결재 금액을 자동 계산합니다.</div>
-                    <button type="button" class="btn btn-outline-primary mt-2" id="btnReadInsuranceNotice">📄 고지서 PDF 읽기</button>
+                    <button type="button" class="btn btn-outline-primary mt-2" id="btnReadInsuranceNotice" onclick="if(!approvalInsuranceNoticeReader)void prepareApprovalInsuranceNotice(true)">📄 고지서 PDF 읽기</button>
+                    <div id="insuranceNoticeAssetStatus" class="small text-muted mt-2" role="status" hidden></div>
                   </div>
                   <div class="approval-insurance-section">
                     <div class="approval-insurance-section-title">기본 정보</div>
@@ -3734,10 +3734,9 @@ function resetApprovalComposerForm(options = {}) {
     if(!options.keepProxyDrafts)approvalProxyDrafts.clear();
     invalidateApprovalWithholdingRead();
     if(approvalSubmitPreviewState)relViewModal?.hide();
-    if (window.CoopInsuranceNotice) {
-        approvalInsuranceNoticeReader?.close();
-        if (options.keepDraftIdentity !== true) approvalInsuranceNoticeEpoch++;
-    }
+    clearApprovalInsuranceNoticeVisit();
+    approvalInsuranceNoticeReader?.close();
+    if (options.keepDraftIdentity !== true) approvalInsuranceNoticeEpoch++;
     const keepDraftIdentity = options.keepDraftIdentity === true;
     const skipAutoRefresh = options.skipAutoRefresh === true;
     const form = document.getElementById('draftForm');
@@ -3927,6 +3926,18 @@ async function loadApprovalDraftFromServer(draftId) {
         draftRow = data;
     }
     if(!matchesMeetingApprovalDraft(draftRow))return showAlert('현재 회의의 공문 초안만 불러올 수 있어요.');
+    const storedForm = draftRow?.form_payload || {};
+    const insuranceDraft = (storedForm.category || draftRow?.doc_type) === '지출결의'
+        && String(storedForm.fields?.expense_sub_type || '').trim() === '4대보험';
+    if (insuranceDraft) {
+        if (!canUseApprovalExpenseSubType('4대보험')) return showAlert('저장된 초안의 지출 항목을 사용할 권한이 없습니다.');
+        try { await loadApprovalInsuranceNoticeScript(); }
+        catch (_) {
+            if (isApprovalDraftLoadCurrent(intent)) showAlert('고지서 도구를 불러오지 못했습니다. 현재 입력은 유지했습니다. 초안을 다시 열어 주세요.');
+            return;
+        }
+        if (!isApprovalDraftLoadCurrent(intent)) return;
+    }
 
     const draftModalEl = document.getElementById('approvalDraftModal');
     const confirmModalEl = document.getElementById('confirmModal');
@@ -3962,7 +3973,6 @@ async function loadApprovalDraftFromServer(draftId) {
     }
 
     let restoredExpenseCards = null;
-    const storedForm = draftRow?.form_payload || {};
     if ((storedForm.category || draftRow?.doc_type) === '지출결의') {
         const subtype = String(storedForm.fields?.expense_sub_type || '일반').trim();
         const needsAccess = !['일반','4대보험'].includes(subtype);
@@ -6925,16 +6935,69 @@ function buildApprovalBusinessTripSnapshot() {
     };
 } // End of buildApprovalBusinessTripSnapshot
 
+let approvalInsuranceNoticeLoad = null, approvalInsuranceNoticeVisit = null;
+function loadApprovalInsuranceNoticeScript() {
+    const ready = () => window.CoopInsuranceNotice?.version === '1.3.0';
+    if (ready()) return Promise.resolve();
+    if (!approvalInsuranceNoticeLoad) approvalInsuranceNoticeLoad = loadApprovalFeatureScript(
+        'approval_insurance_notice_v1_3.js', 'sha384-x5/6vg6+q38DmS9asr9tX4qpnPF6pnF6zOYa+3lNozwVZCWJlysIigvXbJIIFORk', ready
+    ).finally(() => { approvalInsuranceNoticeLoad = null; });
+    return approvalInsuranceNoticeLoad;
+}
+function approvalInsuranceNoticeAllowed() {
+    return !!myAuthUserId && !!getApprovalScopedCoopId() && !approvalFormReadInvalidated
+        && !isMeetingApprovalRoute() && canPerform('approval.submit') && canUseApprovalExpenseSubType('4대보험')
+        && activeApprovalTab === 'draft' && !window.frameElement?.hidden
+        && getCurrentDraftMainType() === '지출결의' && document.getElementById('expenseSubType')?.value === '4대보험'
+        && !document.getElementById('divInsuranceExpense')?.classList.contains('hidden');
+}
+function clearApprovalInsuranceNoticeVisit() {
+    approvalInsuranceNoticeVisit = null;
+    const button = document.getElementById('btnReadInsuranceNotice');
+    const status = document.getElementById('insuranceNoticeAssetStatus');
+    button?.removeAttribute('aria-busy');
+    if (status) { status.hidden = true; status.textContent = ''; }
+}
+async function prepareApprovalInsuranceNotice(open = false) {
+    if (approvalInsuranceNoticeReader || !approvalInsuranceNoticeAllowed()) return;
+    const owner = approvalSubmitOwner(), epoch = approvalDraftComposerEpoch;
+    if (approvalInsuranceNoticeVisit?.owner === owner && approvalInsuranceNoticeVisit.epoch === epoch) {
+        approvalInsuranceNoticeVisit.open ||= open;
+        return;
+    }
+    const intent = {owner, epoch, open};
+    approvalInsuranceNoticeVisit = intent;
+    const current = () => approvalInsuranceNoticeVisit === intent && approvalInsuranceNoticeAllowed()
+        && owner === approvalSubmitOwner() && epoch === approvalDraftComposerEpoch;
+    const button = document.getElementById('btnReadInsuranceNotice');
+    const status = document.getElementById('insuranceNoticeAssetStatus');
+    button.setAttribute('aria-busy', 'true');
+    status.hidden = false;
+    status.textContent = '고지서 도구를 불러오는 중입니다.';
+    try {
+        await loadApprovalInsuranceNoticeScript();
+        if (!current()) return;
+        initApprovalInsuranceNoticeReader();
+        status.hidden = true;
+        status.textContent = '';
+        if (intent.open) approvalInsuranceNoticeReader?.open();
+    } catch (_) {
+        if (current()) status.textContent = '고지서 도구를 불러오지 못했습니다. 고지서 PDF 읽기를 다시 눌러 주세요.';
+    } finally {
+        if (approvalInsuranceNoticeVisit === intent) {
+            button.removeAttribute('aria-busy');
+            if (!current()) status.hidden = true;
+            approvalInsuranceNoticeVisit = null;
+        }
+    }
+}
 function initApprovalInsuranceNoticeReader() {
     const button = document.getElementById('btnReadInsuranceNotice');
     if (!button || approvalInsuranceNoticeReader || !window.CoopInsuranceNotice) return;
     const context = () => ({
         owner: `${myAuthUserId}:${getApprovalScopedCoopId()}:${getCurrentDraftDrafterEmpId()}`,
         draft: currentApprovalDraftId ? `saved:${currentApprovalDraftId}` : `new:${approvalInsuranceNoticeEpoch}`,
-        allowed: !!myAuthUserId && !!getApprovalScopedCoopId() && canPerform('approval.submit')
-            && canUseApprovalExpenseSubType('4대보험') && !approvalDraftSaving && !approvalDraftSaveUncertain
-            && getCurrentDraftMainType() === '지출결의' && document.getElementById('expenseSubType')?.value === '4대보험'
-            && !document.getElementById('divInsuranceExpense')?.classList.contains('hidden'),
+        allowed: approvalInsuranceNoticeAllowed() && !approvalDraftSaving && !approvalDraftSaveUncertain,
         visible: activeApprovalTab === 'draft' && !window.frameElement?.hidden,
         businessNumber: approvalCompanyInfoRemoteConfirmed ? String(approvalCompanyInfo.bizNum || '') : ''
     });
@@ -11560,6 +11623,8 @@ window.onload = async function() {
     _supabase.auth.onAuthStateChange?.((event, session) => {
         if (event !== 'SIGNED_OUT' && (!session?.user?.id || session.user.id === myAuthUserId)) return;
         approvalFormReadInvalidated = true;
+        clearApprovalInsuranceNoticeVisit();
+        approvalInsuranceNoticeReader?.close();
         approvalFormReads.clear();
         approvalExpenseServerAccess = {privileged:false, coopAdmin:false, dividend:false};
         approvalCardData = [];
@@ -11569,13 +11634,16 @@ window.onload = async function() {
         syncApprovalExpenseSubTypeOptions();
         syncApprovalSubmitControls();
     });
-    if (window.frameElement) new MutationObserver(() => {
+    window.addEventListener('pagehide', clearApprovalInsuranceNoticeVisit);
+    if (window.frameElement) new MutationObserver(records => {
+        if (window.frameElement?.hidden || records.some(record => record.oldValue === null)) clearApprovalInsuranceNoticeVisit();
         if (window.frameElement?.hidden||document.body.dataset.boardApproval==='checking') return;
         if(activeApprovalTab==='draft')void prepareApprovalDraftEntry();
+        void prepareApprovalInsuranceNotice();
         refreshApprovalExpenseForm();
         refreshApprovalPermissionForm();
         refreshApprovalRetentionLink();
-    }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
+    }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
     approvalRuntimeProfile = String(approvalRuntimeGate.runtime?.runtime_profile || 'legacy_full');
     approvalBootstrapReady = true;
     if(!openingBoard)applyApprovalBootstrapSummary(bootstrapSummary);
@@ -11744,7 +11812,6 @@ function prepareApprovalDraftEntry(){
         entry.promise=Promise.all([approvalEntryCompany,ensureApprovalEntryEmployees(),approvalEntryWorkflow]).then(()=>{
             if(owner!==approvalFormReadOwner())return false;
             entry.ready=true;
-            if(!board)initApprovalInsuranceNoticeReader();
             return true;
         }).catch(()=>{if(approvalDraftEntry===entry)approvalDraftEntry=null;return false;});
     }
@@ -12326,17 +12393,17 @@ function restoreApprovalInstructorWork(fields) {
         setApprovalInstructorAmount();
     }
 }
-function loadApprovalInstructorScript(name, integrity, ready) {
+function loadApprovalFeatureScript(name, integrity, ready) {
     return new Promise((resolve,reject)=>{
         const script=document.createElement('script'), timeout=setTimeout(()=>finish(false),10000);
-        function finish(ok) {clearTimeout(timeout);if(ok)resolve();else{script.remove();reject(new Error('INSTRUCTOR_ASSET'));}}
+        function finish(ok) {clearTimeout(timeout);script.onload=script.onerror=null;if(ok)resolve();else{script.remove();reject(new Error('APPROVAL_FEATURE_ASSET'));}}
         script.integrity=integrity;script.crossOrigin='anonymous';script.src=new URL(name,document.baseURI).href;
         script.onload=()=>finish(ready());script.onerror=()=>finish(false);document.head.append(script);
     });
 }
 function loadApprovalInstructorCalculator() {
     if(window.ApprovalInstructorFee) return Promise.resolve();
-    if(!approvalInstructorCalculatorRead)approvalInstructorCalculatorRead=loadApprovalInstructorScript(
+    if(!approvalInstructorCalculatorRead)approvalInstructorCalculatorRead=loadApprovalFeatureScript(
         'approval_instructor_preview_v2.js','sha384-1S4B6jLqoMdt4OuRCbQosoKomCMiJgcUEKeSC3iSSihsO9Xcyc1KElJvK8b+ly5N',
         ()=>!!window.ApprovalInstructorFee).finally(()=>{approvalInstructorCalculatorRead=null;});
     return approvalInstructorCalculatorRead;
@@ -12394,7 +12461,7 @@ async function openApprovalInstructorBatch() {
     const s=getApprovalInstructorWork(), host=document.getElementById('approvalInstructorBatchEditor');
     if(s.widget)return;
     host.textContent='강사비 입력을 준비하고 있습니다…';
-    if(!window.ApprovalInstructorBatch&&!approvalInstructorBatchRead)approvalInstructorBatchRead=loadApprovalInstructorScript(
+    if(!window.ApprovalInstructorBatch&&!approvalInstructorBatchRead)approvalInstructorBatchRead=loadApprovalFeatureScript(
         'approval_instructor_batch_v3.js','sha384-edjPbRx0AE2VZxcIKsop5cUxyTvjThqJ+cERGGq6/Z0cb2YdSyr6kiTMbLBZXVpJ',()=>!!window.ApprovalInstructorBatch)
         .finally(()=>{approvalInstructorBatchRead=null;});
     try{
@@ -12742,6 +12809,7 @@ function handleExpenseSubTypeChange(options = {}) {
     syncApprovalExpenseDateUi();
     const mode = select?.value || '일반';
     if (mode !== '4대보험') {
+        clearApprovalInsuranceNoticeVisit();
         approvalInsuranceRecurringRead=null;
         const insuranceDate = document.getElementById('insuranceDueDate');
         if (insuranceDate) { insuranceDate.required = false; insuranceDate.disabled = true; }
@@ -12890,6 +12958,7 @@ function handleExpenseSubTypeChange(options = {}) {
         }
         syncApprovalInsuranceDefaultBody({force:replaceExpenseBody});
         syncApprovalInsuranceExpenseTotal();
+        void prepareApprovalInsuranceNotice();
         void loadApprovalPriorInsuranceDebit();
         updateJeongyeolUi();
         return;
@@ -13872,6 +13941,7 @@ function decorateTodoDelegation(doc) {
 
 function switchTab(tab, options = {}) {
     if(activeApprovalTab !== String(tab || 'draft').trim()){
+        clearApprovalInsuranceNoticeVisit();
         ++approvalEntryTabRevision;
         invalidateApprovalMeetingNoticeRequest();
         invalidateApprovalSalaryExpenseRead();
@@ -13891,6 +13961,7 @@ function switchTab(tab, options = {}) {
         if(document.body.dataset.boardApproval!=='checking'){
             refreshApprovalExpenseForm();
             refreshApprovalPermissionForm();
+            void prepareApprovalInsuranceNotice();
             if(shouldLoad&&approvalBootstrapReady){void prepareApprovalDraftEntry();warmApprovalDraftEditor();}
         }
     }
@@ -14236,6 +14307,7 @@ function handleCategoryChange() {
     }
     syncApprovalBusinessTripModeUi(resolveApprovalDraftMainType(rawType));
     let type = resolveApprovalDraftMainType(rawType);
+    if (type !== '지출결의') clearApprovalInsuranceNoticeVisit();
     const previousType = String(approvalLastCategory || '').trim();
     const typeChanged = previousType !== String(type || '').trim();
     const categoryBodyDraft = typeChanged ? prepareApprovalCategoryBodyChange(previousType, type) : null;

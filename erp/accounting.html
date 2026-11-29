@@ -14,8 +14,6 @@
   <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
   <script src="accounting_asset_review.js?v=1.0.1"></script>
   <script src="accounting_capital_links.js?v=1.0.1" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
-  <script src="accounting_report_save.js?v=1.0.0" integrity="sha384-AzLhwgwH2GCLUoGPmH84klNCeErIK1TS80qvB89ZFoXhSOEMec79STufobsxF1kw" crossorigin="anonymous"></script>
-  <script src="accounting_bank_compare_v1_2.js" integrity="sha384-+oNSxGYEzHB27HcYVRcvcVL2Ck3gOq/muhTR8vibdDbxt7ownOnbnRDyhr8BNO4A" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=1.1.0" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo.js?v=1.1.1" integrity="sha384-doIdycMuLRG8oxw5/ieVw8ij7JBthcg2jyqcg2RvEd0RUwE52IeizXx2N/WCPbRi" crossorigin="anonymous" defer></script>
   <script src="workflow_assets_tax_invoice_v4.js" integrity="sha384-yptt5aTuskTwtjXJBB5Prkctsb490aAy2q8CvA1BNVC9pk2AikVPNWm5mKNxVz94" crossorigin="anonymous"></script>
@@ -759,7 +757,7 @@
 	    <div class="tab-pane fade" id="tabHistory">
 	      <div class="d-flex justify-content-between align-items-center mb-2 history-ledger-toolbar">
 	          <h6 class="fw-bold m-0">전표 조회</h6>
-	          <div class="d-flex gap-2 history-ledger-toolbar-actions"><button type="button" class="btn btn-sm btn-primary" onclick="openBankCompare()">통장 파일 대조</button><button class="btn btn-sm btn-outline-primary" onclick="loadHistory()">🔄 새로고침</button></div>
+	          <div class="d-flex gap-2 history-ledger-toolbar-actions"><button type="button" class="btn btn-sm btn-primary" onclick="openBankCompare(this)">통장 파일 대조</button><button class="btn btn-sm btn-outline-primary" onclick="loadHistory()">🔄 새로고침</button></div>
 	      </div>
 	      <div class="d-flex flex-wrap gap-2 justify-content-end align-items-center mb-3">
 	          <div class="d-flex flex-wrap align-items-center gap-2 me-auto">
@@ -1534,6 +1532,8 @@ function openCapitalLinkReview(button) {
     capitalLinkUI.open(button);
 }
 function bindAccountingReadLifecycle() {
+    document.getElementById('accTab').addEventListener('hide.bs.tab', invalidateAccountingFeatureVisit);
+    window.addEventListener('pagehide', invalidateAccountingFeatureVisit);
     for(const id of CLOSING_EXPLICIT_INPUT_IDS)document.getElementById(id).addEventListener('input',()=>{
         const input=document.getElementById(id);
         if(!closingActiveYear||closingFormOwner!==accountingReadIdentity()||!accountingDataAuthorized||!canPerform('accounting.edit')||input.disabled||input.readOnly)return;
@@ -1553,6 +1553,7 @@ function bindAccountingReadLifecycle() {
     document.getElementById('reportModal').addEventListener('hidden.bs.modal',()=>accountingReportSaveUI?.leave());
     const frame=window.frameElement;
     if(frame)new MutationObserver(records=>{
+        if(frame.hidden||records.some(record=>record.oldValue===null))invalidateAccountingFeatureVisit();
         if(frame.hidden||records.some(record=>record.oldValue===null)){leaveAccountingApprovalSync();accountingGuideView?.leave();accountingTaxInvoiceView?.leave();}
         if(frame.hidden){closingActionRevision++;expireDiscards();}
         if(frame.hidden||records.some(record=>record.oldValue===null))cancelAccountingRead('master');
@@ -2422,6 +2423,7 @@ window.onload = async function() {
         opt.value = y; opt.text = y + "년"; yearSel.add(opt);
     }
     yearSel.addEventListener("change", () => {
+        invalidateAccountingFeatureVisit();
         cancelAccountingRead('report');
         accountingReportSaveUI?.leave();
         refreshDashboard();
@@ -10792,10 +10794,61 @@ function loadHistory(options = {}) {
         render:rows=>renderHistoryDouble(rows,true)});
 }
 
-function openBankCompare() {
+// As with the filing guide, share only requests for code, never users or business data.
+const accountingFeatureScripts = Object.freeze({
+    bank: ['accounting_bank_compare_v1_2.js', 'sha384-+oNSxGYEzHB27HcYVRcvcVL2Ck3gOq/muhTR8vibdDbxt7ownOnbnRDyhr8BNO4A', () => typeof window.CoopBankCompare?.open === 'function'],
+    report: ['accounting_report_save.js?v=1.0.0', 'sha384-AzLhwgwH2GCLUoGPmH84klNCeErIK1TS80qvB89ZFoXhSOEMec79STufobsxF1kw', () => window.AccountingReportSave?.version === '1.0.0']
+});
+const accountingFeatureReads = new Map();
+function loadAccountingFeature(name) {
+    const [path, integrity, ready] = accountingFeatureScripts[name];
+    if (ready()) return Promise.resolve();
+    if (accountingFeatureReads.has(name)) return accountingFeatureReads.get(name);
+    const request = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        const finish = ok => {
+            clearTimeout(timer);
+            script.onload = script.onerror = null;
+            if (ok) resolve();
+            else { script.remove(); reject(new Error('ACCOUNTING_FEATURE_ASSET')); }
+        };
+        const timer = setTimeout(() => finish(false), 15000);
+        script.src = new URL(path, document.baseURI).href;
+        script.integrity = integrity;
+        script.crossOrigin = 'anonymous';
+        script.onload = () => finish(ready());
+        script.onerror = () => finish(false);
+        document.head.append(script);
+    }).finally(() => accountingFeatureReads.delete(name));
+    accountingFeatureReads.set(name, request);
+    return request;
+}
+let accountingFeatureVisit = 0, accountingBankOpening = null;
+function invalidateAccountingFeatureVisit(event) {
+    if (!event?.defaultPrevented) ++accountingFeatureVisit;
+}
+async function openBankCompare(button) {
     if (!canPerform('accounting.view') && !canPerform('accounting.edit')) return showAlert('회계 조회 권한이 없습니다.');
-    window.CoopBankCompare.open({client:_supabase,context:()=>myInfo&&(canPerform('accounting.view')||canPerform('accounting.edit'))&&({coop_id:myInfo.coop_id,actor:String(myInfo.emp_id||myInfo.id||''),auth_user_id:myInfo.auth_user_id,year:Number(document.getElementById('reportYearSelect').value)||new Date().getFullYear()}),
-        canEdit:()=>canPerform('accounting.edit'),edit:async transId=>window.CoopPaymentDates.edit(_supabase,[transId],async()=>{await refreshDashboard();await loadHistory();})});
+    const visit = accountingFeatureVisit, yearField = document.getElementById('reportYearSelect'), year = yearField.value;
+    const scope = accountingReadScope('tabHistory', {valid: () => visit === accountingFeatureVisit && yearField.value === year});
+    const current = () => accountingReadScopeCurrent(scope);
+    if (!current() || accountingBankOpening?.current()) return;
+    const intent = {current};
+    accountingBankOpening = intent;
+    button?.setAttribute('aria-busy', 'true');
+    try {
+        await loadAccountingFeature('bank');
+        if (!current() || accountingBankOpening !== intent) return;
+        window.CoopBankCompare.open({client:_supabase,context:()=>myInfo&&accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit'))&&({coop_id:myInfo.coop_id,actor:String(myInfo.emp_id||myInfo.id||''),auth_user_id:myInfo.auth_user_id,year:Number(yearField.value)||new Date().getFullYear()}),
+            canEdit:()=>accountingDataAuthorized&&canPerform('accounting.edit'),edit:async transId=>window.CoopPaymentDates.edit(_supabase,[transId],async()=>{await refreshDashboard();await loadHistory();})});
+    } catch (_) {
+        if (current()) showAlert('통장 파일 대조', '통장 파일 대조를 불러오지 못했습니다. 버튼을 다시 눌러 주세요.');
+    } finally {
+        if (accountingBankOpening === intent) {
+            accountingBankOpening = null;
+            button?.removeAttribute('aria-busy');
+        }
+    }
 }
 
 let accountingLoanOpening=false,accountingLoanAsset=null;
@@ -11638,19 +11691,25 @@ async function printReport() {
     const year = Number(document.getElementById('reportYearSelect').value);
     const end = year === new Date().getFullYear() ? formatAccountingKstDate(new Date()) : `${year}-12-31`;
     const coop = String(myInfo?.coop_id || '').trim();
-    const revision = closingActionRevision;
-    const scope = accountingReadScope('', { valid: () => closingActionRevision === revision && Number(document.getElementById('reportYearSelect').value) === year });
+    const revision = closingActionRevision, visit = accountingFeatureVisit;
+    const scope = accountingReadScope('', { valid: () => visit === accountingFeatureVisit && closingActionRevision === revision && Number(document.getElementById('reportYearSelect').value) === year });
     if (!Number.isInteger(year) || !accountingReadScopeCurrent(scope)) return;
     if (accountingReportAction) return accountingReportAction.promise;
-    const saveUI = getAccountingReportSaveUI();
-    if (!saveUI) return showAlert('보고서 준비 필요', '보고서 저장 도구를 불러오지 못했습니다. 화면을 다시 열어 주세요.');
     const context = { coop, current: () => accountingReadScopeCurrent(scope) };
-    if (saveUI.openPending(year, context)) return;
     const action = { scope, year, end, coop, cancelled: false, promise: null };
     accountingReportAction = action;
     const button = document.getElementById('btnClosingReport'), caption = button?.innerHTML;
     action.current = () => !action.cancelled && accountingReportAction === action && accountingReadScopeCurrent(scope);
     action.promise = (async () => {
+        if (button) { button.disabled = true; button.textContent = '보고서 준비 중…'; }
+        try { await loadAccountingFeature('report'); }
+        catch (_) {
+            if (action.current()) showAlert('결산 보고서', '보고서 저장 도구를 불러오지 못했습니다. 결산 보고서 생성을 다시 눌러 주세요.');
+            return;
+        }
+        if (!action.current()) return;
+        const saveUI = getAccountingReportSaveUI();
+        if (saveUI.openPending(year, context)) return;
         if (button) { button.disabled = true; button.textContent = '전체 자료 확인 중…'; }
         let source;
         const loaded = await runAccountingRead('report', JSON.stringify([coop, year, end]), scope, async (read) => {

@@ -28,10 +28,6 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="number_input_v2.js" integrity="sha384-fID83igBzdkXCKo3AZ85CVEoQAtfgslvW4x0WcYPJLwaJ+RF/S/aBF0DQDdNTwr2" crossorigin="anonymous"></script>
-<script src="coop_certificate_setup.js?v=20261110-write-lock"></script>
-<script src="../shared/member_capital.js?v=20261008-3"></script>
-<script src="member_capital_settings.js?v=20261016-1"></script>
-<script src="member_admission_policy.js?v=1.1.2"></script>
   <script>
   window.__COOP_ROUTE_APP__ = 'erp';
   (function enforceErpPathPrefix() {
@@ -58,7 +54,6 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
 <link rel="stylesheet" href="annual_settings.css?v=1.3.0">
 <script src="annual_settings.js?v=1.3.1"></script>
 <script src="coop_settings_view.js?v=1.0.4"></script>
-<script src="coop_settings_groups.js?v=1.0.0"></script>
 <script src="initial_setup_access.js?v=1.1.8"></script>
 <script src="initial_setup_employee.js?v=1.0.1"></script>
 <script src="permission_help.js?v=1.0.0" integrity="sha384-2zqfj9JqbMoT6UJdiQ/DQ7D6WgQ4GmQavGcD8ZHX89634bbQCdHCsMllginiF8l/" crossorigin="anonymous"></script>
@@ -90,6 +85,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
     .erp-coop-settings .coop-settings-content { width: 100%; min-width: 0; }
     .erp-coop-settings #settingTab { position: sticky; top: 0; z-index: 2; background: #fff; margin-top: 0; padding-top: 8px; }
     #settingsModal[data-basic-first] #setCompany > .row > :not([data-first-profile]),
+    #settingsModal[data-basic-first] #settingTab,
     #settingsModal[data-basic-first] #coopSettingCategories [data-category="business"],
     #settingsModal[data-basic-first] #companySettingsFooter { display: none !important; }
     #settingTab .nav-item { flex: 1 1 0; }
@@ -3754,7 +3750,12 @@ const employeeFeatureAssets = (() => {
         CoopCompanySealUpload:'/shared/company_seal_upload.js?v=20261009-17',
         CoopLogoUpload:'/shared/coop_logo_upload.js?v=1.1.0',
         CoopFaviconField:'/shared/coop_favicon_field.js?v=1.0.1',
-        CoopLogoSettings:'coop_logo_settings.js?v=1.1.4'
+        CoopLogoSettings:'coop_logo_settings.js?v=1.1.4',
+        CoopCertificateSetup:'coop_certificate_setup.js?v=20261110-write-lock',
+        CoopMemberCapital:'/shared/member_capital.js?v=20261008-3',
+        openMemberCapitalSettings:'member_capital_settings.js?v=20261016-1',
+        MemberAdmissionPolicy:'member_admission_policy.js?v=1.1.2',
+        ERPCoopSettingsGroups:'coop_settings_groups.js?v=1.0.0'
     };
     const pending = new Map();
     const ready = name => name === 'PrintService' ? typeof PrintService === 'object'
@@ -3777,17 +3778,26 @@ const employeeFeatureAssets = (() => {
             script.onerror = () => finish(false);
             const path = modules[name];
             script.src = new URL(path.startsWith('/') ? path : '/erp/' + path,location.origin).href;
-            const printHashes = {
+            const integrityHashes = {
                 EmployeeCertificatePrint:'sha384-VV4AjJyvLbje4Pv0UAHHQMdmETxg0UA6R7O7+VH5zg8yjVBadZJXvIKaSRXcJFMF',
                 PayrollDurunuriModule:'sha384-0eYCt42e3z8HZAF0K6ZtF+Fq06PTeHPrq7i0BpiBAQHcWCFD0NlbGbWDf4yOecRm',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
                 ContractPayroll:'sha384-tR2DoWUs7ixdiPN4nkroGV20qgAGeYYTDr5WHWaYEnOie0mQhUzv1RcbU6Ks62s2',
                 PayrollImportGuard:'sha384-NeMI3/YBf0MhMQzReY6qSLRrFQRerOuim12y6V6PvCpFACyg8cea2hpOJUfwXWc8',
-                ErpWorkflowAssets:'sha384-Y1ouImMNdgejf/IoEufA9cl7zESy2MnClk81r+cNhtZG4JnjQq3QW7DEgdM5BI6U'
+                ErpWorkflowAssets:'sha384-Y1ouImMNdgejf/IoEufA9cl7zESy2MnClk81r+cNhtZG4JnjQq3QW7DEgdM5BI6U',
+                CoopCompanySealUpload:'sha384-3/E/tRdpidaFjxEd0SRgmXkTpWV9ogIl+rZrhWlkDP3gzZsNhykcXCsSBXUq2Icl',
+                CoopLogoUpload:'sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK',
+                CoopFaviconField:'sha384-AOj0Mu1FmXPLQf8LZQowTXOCIsE4s6g3PYVKGvWdRqEwMMMB9ORa+sQ1+lUTiwZl',
+                CoopLogoSettings:'sha384-uXRlmE088lk9e3VlGoDV7HWRdos0efhRj5k9Bfi8cpIpHZDi0wONQ7FaxOLNBHxv',
+                CoopCertificateSetup:'sha384-W/i2JfeNQciKntaDJa74EyjrlcMkJRww64yImqc4Fo0oxpMrizu1+J2Oc4RuWOEd',
+                CoopMemberCapital:'sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9',
+                openMemberCapitalSettings:'sha384-rPDME/N4c6/D8STcewodPerSWxoia7XpLse7jtcxMtmGhfJil4fOKkm2dc8sgzV3',
+                MemberAdmissionPolicy:'sha384-T2nyvP5ezWKPFNSXSqqwQIZBYJJK5LNstIw1K1d3d6rdtIhwbptVhbfqD2HwxIXA',
+                ERPCoopSettingsGroups:'sha384-bvBwdYiX543js2wbPxdelZ/E6e3TU7omfRRdgHd3obzsT1r5EnNS5x5bMW2Svae7'
             };
-            if (printHashes[name]) {
-                script.integrity = printHashes[name];
+            if (integrityHashes[name]) {
+                script.integrity = integrityHashes[name];
                 script.crossOrigin = 'anonymous';
             }
             document.head.appendChild(script);
@@ -6058,6 +6068,11 @@ function getHrSettingsOwner() {
     return hrSettingsAuthorized && myInfo?.coop_id
         ? `${String(myInfo.id || myInfo.emp_id || '')}|${String(myInfo.coop_id)}` : '';
 }
+let hrSettingsFeatureVisit = 0;
+window.addEventListener('pagehide', () => { ++hrSettingsFeatureVisit; });
+if (window.frameElement) new MutationObserver(records => {
+    if (window.frameElement.hidden || records.some(record => record.oldValue === null)) ++hrSettingsFeatureVisit;
+}).observe(window.frameElement, {attributes:true, attributeFilter:['hidden'], attributeOldValue:true});
 function isHrSettingsContextCurrent(owner) {
     return !!owner && owner === getHrSettingsOwner() && !window.frameElement?.hidden;
 }
@@ -6089,8 +6104,9 @@ function showHrSettingsReadRetry(message) {
     panel.hidden = false;
 }
 async function retryHrSettingsRead() {
-    const owner = getHrSettingsOwner();
-    if (!isHrSettingsContextCurrent(owner) || companySettingsSaveInFlight || coopProfileOperation) return;
+    const owner = getHrSettingsOwner(), visit = hrSettingsFeatureVisit;
+    const current = () => !coopProfileAuthInvalidated && visit === hrSettingsFeatureVisit && isHrSettingsContextCurrent(owner);
+    if (!current() || companySettingsSaveInFlight || coopProfileOperation) return;
     if (hrSettingsReadRetryPromise) return hrSettingsReadRetryPromise;
     if (hrSettingsAuxPending.size) return;
     const view = window.ERPEmployeeSettingsView;
@@ -6105,9 +6121,9 @@ async function retryHrSettingsRead() {
         try {
             // Run the original live runtime gate, not a cached browser permission flag.
             const gate = await window.ErpRuntimeGuard.enforce(_supabase, {moduleKey:'hr',moduleLabel:'조합 설정',alertFn:showAlert,redirectUrl:'index.html'});
-            if (!gate.ok || !isHrSettingsContextCurrent(owner)) return;
-            await loadCoopSettingsMainReads({isCurrent:() => isHrSettingsContextCurrent(owner)});
-            if (!isHrSettingsContextCurrent(owner)) return;
+            if (!gate.ok || !current()) return;
+            await loadCoopSettingsMainReads({isCurrent:current});
+            if (!current()) return;
             hrSettingsReadyOwner = owner;
             hrSettingsReadRetryRequired = false;
             const first = document.getElementById('settingsModal').hasAttribute('data-basic-first');
@@ -6117,6 +6133,7 @@ async function retryHrSettingsRead() {
             if (dirty) view.restore(draft);
             document.getElementById('hrSettingsReadRetry').hidden = true;
         } catch (error) {
+            if (!current()) return;
             view.restore(draft);
             showHrSettingsReadRetry('설정을 불러오지 못했습니다. 입력 내용은 유지됩니다. 다시 시도해 주세요.');
         } finally {
@@ -6236,8 +6253,9 @@ function bindHrCalendarResume() {
     }).observe(frame,{attributes:true,attributeFilter:['hidden']});
 }
 function openSettings() {
-    const owner = getHrSettingsOwner();
-    if (!isHrSettingsContextCurrent(owner) || companySettingsSaveInFlight) return;
+    const owner = getHrSettingsOwner(), visit = hrSettingsFeatureVisit;
+    const current = () => !coopProfileAuthInvalidated && visit === hrSettingsFeatureVisit && isHrSettingsContextCurrent(owner);
+    if (!current() || companySettingsSaveInFlight) return;
     if (hrSettingsOpenPromise) return hrSettingsOpenPromise;
     if (window.ERPAnnualSettings.isBusy()) return;
     if (hrSettingsReadyOwner === owner) { showHrSettingsModal(); return Promise.resolve(); }
@@ -6246,13 +6264,13 @@ function openSettings() {
     previous.forEach(({button}) => { button.disabled = true; button.textContent = '불러오는 중…'; });
     const pending = (async () => {
         try {
-            await loadSettings({ throwOnError:true, isCurrent:() => isHrSettingsContextCurrent(owner) });
-            if (!isHrSettingsContextCurrent(owner)) return;
+            await loadSettings({ throwOnError:true, isCurrent:current });
+            if (!current()) return;
             hrSettingsReadyOwner = owner;
             // Do not interrupt another dialog opened while the settings were loading.
             if (!document.querySelector('.modal.show, dialog[open]')) showHrSettingsModal();
         } catch (error) {
-            if (isHrSettingsContextCurrent(owner)) showAlert('설정을 불러오지 못했습니다. 다시 열어 주세요.');
+            if (current()) showAlert('설정을 불러오지 못했습니다. 다시 열어 주세요.');
         } finally {
             previous.forEach(({button,disabled,text}) => { button.disabled = disabled; button.textContent = text; });
             if (hrSettingsOpenPromise === pending) hrSettingsOpenPromise = null;
@@ -6350,9 +6368,12 @@ async function applyCoopSettingsProfileRead(pendingProfile) {
     }
 }
 async function loadSettings({ throwOnError = false, loadAuxiliary = false, isCurrent = () => true, annualSelection = null, preserveProfile = false, profileRead } = {}) {
+    const owner = getHrSettingsOwner(), visit = hrSettingsFeatureVisit, stillCurrent = isCurrent;
+    isCurrent = () => !coopProfileAuthInvalidated && owner === getHrSettingsOwner() && visit === hrSettingsFeatureVisit && stillCurrent();
     if (!isCurrent()) throw new Error('HR_SETTINGS_CONTEXT_CHANGED');
     ensureCoopProfileFields();
-    await employeeFeatureAssets('CoopCompanySealUpload','CoopLogoUpload','CoopFaviconField');
+    await employeeFeatureAssets('CoopCompanySealUpload','CoopLogoUpload','CoopFaviconField', 'CoopCertificateSetup',
+        'CoopMemberCapital', 'openMemberCapitalSettings', 'MemberAdmissionPolicy', 'ERPCoopSettingsGroups');
     if (!isCurrent()) throw new Error('HR_SETTINGS_CONTEXT_CHANGED');
     await employeeFeatureAssets('CoopLogoSettings'); // Its mount consumes the favicon controller.
     if (!isCurrent()) throw new Error('HR_SETTINGS_CONTEXT_CHANGED');
