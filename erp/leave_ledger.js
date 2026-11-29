@@ -1067,7 +1067,7 @@
           + '<span class="' + toneClass + ' fw-bold">[' + escapeHtml(item && item.adj_type || '') + ']</span> '
           + escapeHtml(item && item.reason || '')
           + ' (' + prefix + escapeHtml(formatReportAmount(minutes,Number(item?.basis_day_minutes)||480)) + ')'
-          + (item?.leave_kind==='extra'?'<div class="text-secondary small">추가 휴가 · 근로일 '+escapeHtml(item.work_date||'')+' · 근로 '+Number(item.worked_minutes||0)/60+'시간 · 부여 '+Number(item.granted_minutes||0)/60+'시간</div>':'') + '</li>';
+          + (item?.leave_kind==='extra'?'<div class="text-secondary small">추가 휴가 · 근로일 '+escapeHtml(Array.isArray(item.work_dates)&&item.work_dates.length?item.work_dates.join(', '):item.work_date||'')+' · 근로 '+Number(item.worked_minutes||0)/60+'시간 · 부여 '+Number(item.granted_minutes||0)/60+'시간</div>':'') + '</li>';
       });
     } else {
       html += '<li class="text-muted">- 없음 -</li>';
