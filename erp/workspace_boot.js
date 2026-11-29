@@ -42,5 +42,9 @@
   window.ErpWorkspaceRoute = {route, address, documentBox, isDocumentBox};
   if (window.top !== window.self || /\/erp\/workspace(?:\.html)?\/?$/.test(location.pathname)) return;
   const current = route(location.href);
-  if (current) location.replace(address(current));
+  if (current) {
+    const target=new URL(address(current));
+    target.searchParams.set('entry','standalone');
+    location.replace(target.href);
+  }
 })();

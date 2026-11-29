@@ -10,7 +10,7 @@ Change: 2026-04-22 - Align permission management with PC-first ERP workspace.
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-mPjL6U+9Mm8IIWn5L/W8tg7Yt0xU+tr3pYvWKbq9Rv31czcba3u5X+5aDjEqV+tO" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | permissions.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261010-9"></script>
+  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261010-9-uimodal-20261013-1"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
@@ -39,7 +39,7 @@ Change: 2026-04-22 - Align permission management with PC-first ERP workspace.
     }
   })();
 </script>
-  <script src="erp_runtime_guard.js?v=20261009-1"></script>
+  <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <style>
     body.erp-page-permissions { --erp-page-max-width: 1280px; }
     body { background-color: #f8f9fa; padding: 20px; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; }
@@ -66,7 +66,7 @@ let permissionController,permissionOwner='';
 window.onload=async()=>{
  try {
   const gate=await ErpRuntimeGuard.requireUser(client,{alertFn:CoopDialog.alert,redirectUrl:'index.html'});if(!gate.ok)return;
-  const allowed=await ErpRuntimeGuard.enforce(client,{moduleKey:'permission',moduleLabel:'권한 관리',alertFn:CoopDialog.alert,redirectUrl:'index.html'});if(!allowed.ok)return;
+  const allowed=await ErpRuntimeGuard.enforce(client,{moduleKey:'permission',workspaceStartup:ErpRuntimeGuard.workspaceIdentity(gate,{accepts:runtime=>runtime.runtime_profile!=='workforce_lite'&&runtime.effective_permissions.includes('permission.manage')}),moduleLabel:'권한 관리',alertFn:CoopDialog.alert,redirectUrl:'index.html'});if(!allowed.ok)return;
   if(allowed.runtime?.runtime_profile==='workforce_lite'){await CoopDialog.alert('현재 조합 구성에서는 권한 관리 화면을 사용하지 않습니다.');return;}
   permissionOwner=(gate.authUser?.id||'')+':'+allowed.runtime.coop_id;
   permissionController=ERPPermissionSettings.mount(client,document.getElementById('permissionSettingsRoot'),{owner:()=>permissionOwner});

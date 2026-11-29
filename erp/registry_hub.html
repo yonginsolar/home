@@ -7,11 +7,11 @@
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>등기·변경신고 · 경영공시</title>
   <script>window.__COOP_ROUTE_APP__='erp';</script>
-  <script src="/erp/workspace_boot.js?v=20261115-registry-guide-1"></script>
+  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
   <script src="/shared/route_guard.js?v=20260403-1"></script>
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-  <script src="/erp/erp_runtime_guard.js?v=20261009-1"></script>
+  <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261010-9-uimodal-20261013-1"></script>
   <script src="registry_model.js?v=0.6.1" integrity="sha384-le+aEBb7qgVm2ULQbEXcVdHF+ObQwqxpufQznwRt++WgfaDeVKBkPcfjS3VBStt/" crossorigin="anonymous"></script>
   <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
@@ -225,7 +225,7 @@
       client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||owner&&session?.user?.id&&session.user.id!==owner)hideWork('로그인을 다시 확인해 주세요.');});
       async function init(){
         const user=await window.ErpRuntimeGuard.requireUser(client,{redirectUrl:'index.html'});if(!user.ok)return;
-        const gate=await window.ErpRuntimeGuard.enforce(client,{moduleKey:'member_admin',moduleLabel:'등기·변경신고',redirectUrl:'index.html',alertFn:message=>{status.textContent=message;}});if(!gate.ok)return;
+        const gate=await window.ErpRuntimeGuard.enforce(client,{moduleKey:'member_admin',workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(user,{accepts:runtime=>window.CoopRegistryModel.access(runtime)}),moduleLabel:'등기·변경신고',redirectUrl:'index.html',alertFn:message=>{status.textContent=message;}});if(!gate.ok)return;
         const runtime=gate.runtime;if(!window.CoopRegistryModel.access(runtime)){status.textContent='현재 권한으로 등기·변경신고를 열 수 없습니다.';return;}
         coop=runtime.coop_id;owner=user.authUser.id;formalName=String(runtime.coop_name||'');authorized=true;cards.hidden=false;status.hidden=true;
         applyView();

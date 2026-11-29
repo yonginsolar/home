@@ -12405,9 +12405,16 @@ async function initializeAdminMember() {
         : (ADMIN_MEMBER_PAGE_SCOPE === 'site_admin'
             ? ['site_admin']
             : (ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin' ? ['documents'] : ['site_admin', 'member_admin']));
+    const scopedRights = ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' ? ['member.admin']
+        : ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin' ? ['documents.manage','member.admin','site.admin']
+        : ['member.admin','site.admin'];
     const memberRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
         moduleKey: runtimeModuleKeys.length === 1 ? runtimeModuleKeys[0] : '',
         moduleKeysAny: runtimeModuleKeys.length > 1 ? runtimeModuleKeys : [],
+        workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(memberUserGate,{
+            // Basic settings has its own narrow server authorization and does not borrow.
+            accepts:runtime=>!basicSettingsEntry && scopedRights.some(key=>runtime.effective_permissions.includes(key))
+        }),
         moduleLabel: ADMIN_MEMBER_PAGE_SCOPE === 'member_admin'
             ? '조합원 관리'
             : (ADMIN_MEMBER_PAGE_SCOPE === 'site_admin'
@@ -12438,9 +12445,6 @@ async function initializeAdminMember() {
         setAdminMemberBootMessage('조합 기본 설정을 열 권한이 없습니다.', true);
         return;
     }
-    const scopedRights = ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' ? ['member.admin']
-        : ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin' ? ['documents.manage','member.admin','site.admin']
-        : ['member.admin','site.admin'];
     const hasAssignedSiteMemberAccess = accessRuntime.runtime_profile === 'site_member' && cachedRoleIsAdmin
         && ['member_admin','site_admin'].includes(ADMIN_MEMBER_PAGE_SCOPE)
         && accessRuntime.module_access?.[ADMIN_MEMBER_PAGE_SCOPE] === true;

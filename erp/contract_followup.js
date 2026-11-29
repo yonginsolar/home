@@ -105,6 +105,7 @@
  }
  const ownRecords=()=>invalidOwners.has(lastOwner)?[]:[...drafts].filter(([key])=>key.startsWith(lastOwner+'|')).map(([,r])=>r);
  host.addEventListener('beforeunload',event=>{if(ownRecords().some(r=>dirty(r)||r.attempt)){event.preventDefault();event.returnValue='';}});
- host.addEventListener('unload',()=>bank.listeners.delete(update));
+ // Remove only the detached document's listener; a history-restored task keeps its draft.
+ host.addEventListener('pagehide',event=>{if(!event.persisted)bank.listeners.delete(update);});
  host.HrContractFollowup=Object.freeze({mount,suspend,invalidateOwner:owner=>{invalidOwners.add(owner);suspend();},dirty:()=>ownRecords().some(dirty)});
 })(window);

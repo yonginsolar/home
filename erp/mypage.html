@@ -7,7 +7,7 @@
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-mPjL6U+9Mm8IIWn5L/W8tg7Yt0xU+tr3pYvWKbq9Rv31czcba3u5X+5aDjEqV+tO" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | mypage.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261010-9"></script>
+  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261011-1-uimodal-20261013-1"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
@@ -37,7 +37,7 @@
     }
   })();
 </script>
-  <script src="erp_runtime_guard.js?v=20261009-1"></script>
+  <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
 <script src="/shared/route_guard.js?v=20260408-1" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous" defer></script>
 <script src="/shared/auth_broker_helper.js?v=20261006-2" integrity="sha384-/8JI2+nxbv1XO/GXhaXqI4G/yHgj0A11O4sjew3laiqzyhbMXWWmXT9M4UJWNTal" crossorigin="anonymous" defer></script>
 <script src="/erp/mypage_account_links.js" integrity="sha384-Q9nDqMCW/qqdXbmxZmMNu7mbxvjXcBf5XFpiq54BoUQz+mJxog3htRvkveXc89DU" crossorigin="anonymous" defer></script>
@@ -1749,21 +1749,36 @@ redirectUrl:'index.html'
 });
 if(!mypageUserGate.ok)return;
 myInfo=mypageUserGate.user;
-const villageWorkspace = await _supabase.rpc('sun_village_workspace_context');
-if (!villageWorkspace.error && villageWorkspace.data?.workspaces?.some(item => item?.is_current === true && item?.is_management_coop === false)) {
+const villageRead = Promise.resolve(_supabase.rpc('sun_village_workspace_context'));
+const permissionsRead = loadPermissions(myInfo);
+void permissionsRead.catch(()=>{}); // A village redirect takes priority over a permissions error.
+const mypageViewAllowed = rights => rights.size > 0 ? rights.has('mypage.view') : hasMypageRoleFallback();
+const isVillageOnly = reply => !reply.error && reply.data?.workspaces?.some(item => item?.is_current === true && item?.is_management_coop === false);
+const mypageRuntimeRead = window.ErpRuntimeGuard.beginRuntimeRead(_supabase,{
+    moduleKey:'mypage',
+    workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(mypageUserGate,{
+        permissions:permissionsRead,beforeReuse:async()=>!isVillageOnly(await villageRead),accepts:(_runtime,rights)=>mypageViewAllowed(rights)
+    })
+});
+const villageWorkspace = await villageRead;
+if (!mypageRuntimeRead.current()) return;
+if (isVillageOnly(villageWorkspace)) {
     location.replace('index.html');
     return;
 }
-permissionSet = await loadPermissions(myInfo);
+const loadedPermissions = await permissionsRead;
+if (!mypageRuntimeRead.current()) return;
+permissionSet = loadedPermissions;
 localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
-const hasMypageView = permissionSet.size > 0 ? permissionSet.has('mypage.view') : hasMypageRoleFallback();
+const hasMypageView = mypageViewAllowed(permissionSet);
 if (!hasMypageView) {
     showAlert("접근 권한이 없습니다.");
-    setTimeout(() => location.href = 'index.html', 1200);
+    setTimeout(() => { if(mypageRuntimeRead.current()) location.href = 'index.html'; }, 1200);
     return;
 }
 syncMypageCalendarSettingsCardVisibility();
 const mypageRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
+    runtimeRead:mypageRuntimeRead,
     moduleKey: 'mypage',
     moduleLabel: '마이페이지',
     alertFn: function(msg) { showAlert(msg); },

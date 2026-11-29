@@ -12,11 +12,11 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-mPjL6U+9Mm8IIWn5L/W8tg7Yt0xU+tr3pYvWKbq9Rv31czcba3u5X+5aDjEqV+tO" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_employee.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261010-9"></script>
+  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261107-first-ready-1"></script>
 <meta name="erp-security-revision" content="20261004.2">
   <script>console.log('[Version] v1.0.218 | admin_employee.html');</script>
-  <script src="contract_followup.js?v=1.0.3" defer></script>
+  <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -44,7 +44,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
     }
   })();
 </script>
-  <script src="erp_runtime_guard.js?v=20261122-hr-entry-1"></script>
+  <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
   <script src="leave_time.js?v=20261012-2"></script>
   <script src="leave_ledger.js?v=20261129-extra-dates-1"></script>
@@ -3979,7 +3979,7 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
     const hrRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
         moduleKey: 'hr',
         moduleLabel: '직원관리',
-        employeeStartup: {actorId:hrAuthorizedUserId,coopId:String(myInfo?.coop_id || '')},
+        employeeStartup: {actorId:hrAuthorizedUserId,coopId:String(myInfo?.coop_id || ''),permissions:Promise.resolve(permissionSet)},
         alertFn: function(msg) { showAlert(msg); },
         redirectUrl: 'index.html'
     });

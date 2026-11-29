@@ -1,5 +1,6 @@
+const erpRuntimeBootActors = new WeakMap();
 window.ErpRuntimeGuard = {
-  version: '1.4.3',
+  version: '1.5.0',
   showInlineAlert: function(message) {
     const text = String(message || '확인이 필요합니다.').trim() || '확인이 필요합니다.';
     try {
@@ -36,9 +37,71 @@ window.ErpRuntimeGuard = {
     }
   },
   getRuntime: async function(_supabase) {
+    const runtime = await window.ErpRuntimeGuard.readRuntime(_supabase);
+    return window.ErpRuntimeGuard.applyRuntime(_supabase, runtime);
+  },
+  readRuntime: async function(_supabase) {
     const { data, error } = await _supabase.rpc('get_my_erp_runtime');
     if (error) throw error;
-    return window.ErpRuntimeGuard.applyRuntime(_supabase, data || null);
+    return data || null;
+  },
+  workspaceIdentity: function(gate, options = {}) {
+    return {...options,actorId:String(gate?.authUser?.id || ''),coopId:String(gate?.user?.coop_id || '')};
+  },
+  beginRuntimeRead: function(_supabase, options = {}) {
+    const guard = window.ErpRuntimeGuard;
+    const legacyHr = options.moduleKey === 'hr' && !options.workspaceStartup;
+    const startup = options.workspaceStartup || (legacyHr ? options.employeeStartup : null);
+    const actor = startup?.actorId, coop = startup?.coopId;
+    let identity = erpRuntimeBootActors.get(_supabase);
+    if (actor && !identity) {
+      identity = {actor, revision:0};
+      erpRuntimeBootActors.set(_supabase,identity);
+      _supabase.auth?.onAuthStateChange?.((event,session) => {
+        const next = session?.user?.id || '';
+        if ((event==='SIGNED_OUT'||next) && next!==identity.actor) {
+          identity.actor=next; ++identity.revision;
+        }
+      });
+    }
+    const revision = identity?.revision;
+    const current = () => !actor || (identity.actor===actor && identity.revision===revision);
+    const afterLocalSignOut = () => current() || (identity.actor==='' && identity.revision===revision+1);
+    const eligible = (runtime, rights) => {
+      if (runtime?.coop_id !== coop || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) return false;
+      const keys = options.moduleKeysAny;
+      if (!guard.isModuleEnabled(runtime,options.moduleKey) || !guard.isModuleAssigned(runtime,options.moduleKey)
+          || !guard.isAnyModuleAssigned(runtime,keys)) return false;
+      if (rights) {
+        const fromRuntime = new Set(runtime.effective_permissions.map(x=>String(x||'').trim()).filter(Boolean));
+        if (fromRuntime.size!==rights.size || [...rights].some(key=>!fromRuntime.has(key))) return false;
+      }
+      return !startup.accepts || startup.accepts(runtime,rights)===true;
+    };
+    const promise = (async () => {
+      if (options.reuseWorkspace !== false && actor && coop && window.parent !== window) {
+        try {
+          const shell=window.parent.ErpWorkspaceShell;
+          if (shell?.hasInitialWorkspaceAccess?.(window,document)) {
+            // Keep the permission RPC independent; it must agree before reusing the snapshot.
+            const rights = startup.permissions ? await startup.permissions : null;
+            if (current() && (!startup.beforeReuse || await startup.beforeReuse()===true) && current()) {
+              const runtime=await shell.takeInitialWorkspaceAccess(window,document,actor,coop);
+              if (current() && eligible(runtime,rights)) return {runtime};
+            }
+          } else if (legacyHr && !shell?.takeInitialWorkspaceAccess && !window.performance.getEntriesByType('navigation').some(item=>item.type==='reload')) {
+            const rights = startup.permissions ? await startup.permissions : null;
+            if (!current()) return {runtime:null};
+            const runtime=shell?.takeInitialHrAccess?.(window,document,actor,coop);
+            if (current() && eligible(runtime,rights)) return {runtime};
+          }
+        } catch (_) {} // An unverifiable or mixed-version frame uses the existing server read.
+      }
+      if (!current()) return {runtime:null};
+      const runtime=await guard.requestWithRetry(()=>guard.readRuntime(_supabase), {attempts:2,delayMs:180});
+      return {runtime};
+    })().catch(error => ({error}));
+    return {promise,current,afterLocalSignOut,coop};
   },
   applyRuntime: function(_supabase, runtime) {
     // The layout reuses this server-owned answer; business/auth checks below are unchanged.
@@ -151,10 +214,10 @@ window.ErpRuntimeGuard = {
       return data || null;
     }, { attempts: 2, delayMs: 180 });
   },
-  redirectEndedService: async function(_supabase) {
+  redirectEndedService: async function(_supabase, isCurrent = () => true) {
     try {
       const { data, error } = await _supabase.rpc('erp_service_access_state');
-      if (!error && data?.closed === true) {
+      if (!error && isCurrent() && data?.closed === true) {
         location.replace('service_contracts.html');
         return true;
       }
@@ -285,22 +348,22 @@ window.ErpRuntimeGuard = {
           window.ErpRuntimeGuard.showInlineAlert(String(msg || '확인이 필요합니다.'));
         };
 
+    const read = opts.runtimeRead || window.ErpRuntimeGuard.beginRuntimeRead(_supabase,opts);
+    const obsolete = {ok:false,reason:'runtime_read_obsolete',runtime:null,error:null};
     let runtime = null;
     try {
-      const startup = moduleKey === 'hr' ? opts.employeeStartup : null;
-      if (startup?.actorId && startup?.coopId && window.parent !== window) {
-        try {
-          const sameOpen = window.parent.ErpWorkspaceShell?.takeInitialHrAccess?.(window,document,startup.actorId,startup.coopId);
-          if (sameOpen?.coop_id === startup.coopId && Array.isArray(sameOpen.effective_permissions)) {
-            runtime = window.ErpRuntimeGuard.applyRuntime(_supabase,sameOpen);
-          }
-        } catch (_) {} // Standalone, mixed-version and unverifiable opens use the existing server check.
+      const reply = await read.promise;
+      if (!read.current()) return obsolete;
+      if (reply.error) throw reply.error;
+      if (read.coop && reply.runtime?.coop_id && reply.runtime.coop_id!==read.coop) {
+        alertFn('현재 조합을 다시 확인한 뒤 이 화면을 열어 주세요.');
+        return obsolete;
       }
-      if (!runtime) runtime = await window.ErpRuntimeGuard.requestWithRetry(function() {
-        return window.ErpRuntimeGuard.getRuntime(_supabase);
-      }, { attempts: 2, delayMs: 180 });
+      runtime = window.ErpRuntimeGuard.applyRuntime(_supabase,reply.runtime);
     } catch (error) {
-      if (await window.ErpRuntimeGuard.redirectEndedService(_supabase)) return { ok: false, reason: 'service_ended', runtime: null };
+      if (!read.current()) return obsolete;
+      if (await window.ErpRuntimeGuard.redirectEndedService(_supabase,read.current)) return { ok: false, reason: 'service_ended', runtime: null };
+      if (!read.current()) return obsolete;
       console.error('ErpRuntimeGuard.getRuntime failed:', error);
       if (window.ErpRuntimeGuard.isAuthError(error)) {
         alertFn('로그인 세션이 만료되었습니다.\n다시 로그인해 주세요.');
@@ -328,7 +391,7 @@ window.ErpRuntimeGuard = {
         } catch (_) {}
       }
       setTimeout(function() {
-        location.href = redirectUrl;
+        if (signOutOnInactive ? read.afterLocalSignOut() : read.current()) location.href = redirectUrl;
       }, 1200);
       return { ok: false, reason: 'coop_inactive', runtime: runtime, error: null };
     }
@@ -336,7 +399,7 @@ window.ErpRuntimeGuard = {
     if (moduleKey && !window.ErpRuntimeGuard.isModuleEnabled(runtime, moduleKey)) {
       alertFn(moduleLabel + ' 모듈 사용이 중지되었습니다.\n통합 관리자에게 문의해주세요.');
       setTimeout(function() {
-        location.href = redirectUrl;
+        if (read.current()) location.href = redirectUrl;
       }, 1200);
       return { ok: false, reason: 'module_disabled', runtime: runtime, error: null };
     }
@@ -344,7 +407,7 @@ window.ErpRuntimeGuard = {
     if (moduleKey && !window.ErpRuntimeGuard.isModuleAssigned(runtime, moduleKey)) {
       alertFn(moduleLabel + ' 담당 관리자로 지정되지 않았습니다.\n통합 관리자에게 담당자 지정을 요청해주세요.');
       setTimeout(function() {
-        location.href = redirectUrl;
+        if (read.current()) location.href = redirectUrl;
       }, 1200);
       return { ok: false, reason: 'module_admin_required', runtime: runtime, error: null };
     }
@@ -352,7 +415,7 @@ window.ErpRuntimeGuard = {
     if (moduleKeysAny.length > 0 && !window.ErpRuntimeGuard.isAnyModuleEnabled(runtime, moduleKeysAny)) {
       alertFn(moduleLabel + ' 모듈 사용이 중지되었습니다.\n통합 관리자에게 문의해주세요.');
       setTimeout(function() {
-        location.href = redirectUrl;
+        if (read.current()) location.href = redirectUrl;
       }, 1200);
       return { ok: false, reason: 'module_group_disabled', runtime: runtime, error: null };
     }
@@ -360,7 +423,7 @@ window.ErpRuntimeGuard = {
     if (moduleKeysAny.length > 0 && !window.ErpRuntimeGuard.isAnyModuleAssigned(runtime, moduleKeysAny)) {
       alertFn(moduleLabel + ' 담당 관리자로 지정되지 않았습니다.\n통합 관리자에게 담당자 지정을 요청해주세요.');
       setTimeout(function() {
-        location.href = redirectUrl;
+        if (read.current()) location.href = redirectUrl;
       }, 1200);
       return { ok: false, reason: 'module_admin_required', runtime: runtime, error: null };
     }
@@ -368,3 +431,7 @@ window.ErpRuntimeGuard = {
     return { ok: true, reason: null, runtime: runtime, error: null };
   }
 };
+if (window.parent !== window) {
+  try { window.parent.ErpWorkspaceShell?.registerInitialWorkspaceDocument?.(window,document); }
+  catch (_) {} // Cross-origin frames have no handoff.
+}

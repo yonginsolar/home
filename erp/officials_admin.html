@@ -8,7 +8,7 @@
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-mPjL6U+9Mm8IIWn5L/W8tg7Yt0xU+tr3pYvWKbq9Rv31czcba3u5X+5aDjEqV+tO" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | officials_admin.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261010-9"></script>
+  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261011-1-uimodal-20261013-1"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
@@ -108,7 +108,7 @@
     }
   })();
 </script>
-  <script src="erp_runtime_guard.js?v=20261009-1"></script>
+  <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <meta name="erp-workspace-revision" content="20261010.9">
   <meta name="election-results-version" content="1.0.0">
@@ -1703,7 +1703,7 @@
       updateSelectedMemberBox();
     }
 
-    async function ensureAccess() {
+    async function ensureAccess(initial = false) {
       officialWriteAuthorized=false;officialExternalWriteAuthorized=false;
       const userGate = await window.ErpRuntimeGuard.requireUser(_supabase, {
         alertFn: function(message) { showAlert(message, 'warning'); },
@@ -1714,8 +1714,26 @@
       currentUser = user;
       committeeAuthId = userGate.authUser?.id || '';
 
-      permissionSet = await loadPermissions(user);
+      const permissionOkFor = rights => user.role==='admin' || user.role==='admin_all'
+        || rights.has('member.admin') || rights.has('signature.manage');
+      const hasOfficialModule = runtime => isModuleEnabled(runtime,'member_admin') || isModuleEnabled(runtime,'signature');
+      const denied = () => showAlert('임원·대의원 관리는 조합원 관리 권한과 전자서명 운영 범위에서 사용합니다.', 'warning');
+      const permissionsRead = loadPermissions(user);
+      const runtimeRead = window.ErpRuntimeGuard.beginRuntimeRead(_supabase,{
+        workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(userGate,{
+          permissions:permissionsRead, accepts:(runtime,rights)=>initial && permissionOkFor(rights) && hasOfficialModule(runtime)
+        }), reuseWorkspace:initial
+      });
+      const loadedPermissions = await permissionsRead;
+      if (!runtimeRead.current()) return false;
+      permissionSet = loadedPermissions;
+      if (!permissionOkFor(permissionSet)) {
+        denied();
+        setTimeout(() => { if (runtimeRead.current()) location.href = 'index.html'; },900);
+        return false;
+      }
       const runtimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
+        runtimeRead,
         moduleLabel: '임원·대의원 관리',
         alertFn: function(message) { showAlert(message, 'warning'); },
         redirectUrl: 'index.html'
@@ -1726,19 +1744,10 @@
       applyMemberSearchMode();
       updateSignatureManagementButton();
 
-      const hasAdminFallback = user.role === 'admin' || user.role === 'admin_all';
-      const canMemberAdmin = hasPermission(permissionSet, 'member.admin');
-      const canSignatureManage = hasPermission(permissionSet, 'signature.manage');
-
-      const moduleEnabled =
-        isModuleEnabled(currentRuntime, 'member_admin') ||
-        isModuleEnabled(currentRuntime, 'signature');
-      const permissionOk = hasAdminFallback || canMemberAdmin === true || canSignatureManage === true;
-
-      if (!moduleEnabled || !permissionOk) {
-        showAlert('임원·대의원 관리는 조합원 관리 권한과 전자서명 운영 범위에서 사용합니다.', 'warning');
+      if (!hasOfficialModule(currentRuntime)) {
+        denied();
         setTimeout(() => {
-          location.href = 'index.html';
+          if (runtimeRead.current()) location.href = 'index.html';
         }, 900);
         return false;
       }
@@ -2304,7 +2313,7 @@
     });
 
     async function init() {
-      const ok = await ensureAccess();
+      const ok = await ensureAccess(true);
       if (!ok) return;
       officialDataAuthorized = true;
       syncOfficialWriteControls();

@@ -12,8 +12,10 @@
   let current = '', requested = '', client, ready = false, leaving = false, timer, slowTimer, probeTimer;
   let activeEntry = {frame, route:'', fields:new Map()}, accessKey = '', accessCoop = '', userId = '', transition = 0;
   const retained = new Map(), attached = new WeakSet(), pendingReadyDocuments = new WeakSet();
+  const mountedStartupPages = new Set();
+  const startupPages = new Set(['accounting','approval','mypage','admin_member','governance','officials_admin','permissions','registry_hub','admin_employee']);
   const RETAIN_LIMIT = 6;
-  let accessPending = null, startupPending = null;
+  let accessPending = null, startupPending = null, startupAttempt = 0;
   let printableEntry = null, navigationPending = false, gateAbort = null, meetingRecheck = '';
   document.documentElement.setAttribute('data-erp-print-locked', '');
   function routeIntent(value){
@@ -199,9 +201,9 @@
     return runtime.initial_setup?.active===true && runtime.initial_setup?.areas?.site===true
       && runtime.effective_permissions.includes('site.admin');
   }
-  async function serverAccess() {
+  async function serverAccess(isolated = false) {
     const source = client;
-    if (accessPending?.client === source) return accessPending.promise;
+    if (!isolated && accessPending?.client === source) return accessPending.promise;
     const controller = new AbortController();
     let deadline;
     const work = Promise.resolve().then(async () => {
@@ -218,7 +220,7 @@
     job.promise = Promise.race([work, new Promise((_, reject) => {
       deadline = setTimeout(() => { reject(new Error('ERP_ACCESS_TIMEOUT')); controller.abort(); }, 15000);
     })]).finally(() => { clearTimeout(deadline); if (accessPending === job) accessPending = null; });
-    accessPending = job;
+    if (!isolated) accessPending = job;
     return job.promise; // Late getUser results cannot settle a timed-out attempt or unlock a task.
   }
   function cancelLoading() {
@@ -313,7 +315,7 @@
       status.hidden = true; error.hidden = false;
     }, 25000);
   }
-  function load(target, force = false, feature = '', firstAccess = null, keepMeetingStatus=false) {
+  function load(target, force = false, feature = '', firstAccess = null, keepMeetingStatus=false, freshNavigation=false) {
     const previous = activeEntry;
     // A retry of the visible prepared task must not manufacture a second context.
     const cached = force ? null : target === activeEntry.route && canRetain(activeEntry)
@@ -398,6 +400,11 @@
       })();
       return;
     }
+    const startupPage = reusableStartupPage(target);
+    if (startupPage && !mountedStartupPages.has(startupPage) && freshNavigation && !force) {
+      // Overlap a fresh parent authority check with iframe navigation, not with a second child runtime read.
+      firstAccess = serverAccess(true).catch(() => null);
+    }
     const flow=window.ErpBoardFlow, meeting=flow?.parse(target);
     if(!flow?.gated(meeting)){mount(target,feature,previous,ticket,firstAccess);return;}
     // A waiting stage does not require the document manager or any of its assets.
@@ -442,7 +449,11 @@
     setFeature(activeEntry,feature);
     const entry=activeEntry;
     if(meetingGate)entry.meetingGate={...meetingGate,ticket};
-    if (firstAccess && reusableHrRoute(target)) entry.firstHrAccess={access:firstAccess,ticket};
+    const startupPage = reusableStartupPage(target);
+    if (startupPage) {
+      if (firstAccess && !mountedStartupPages.has(startupPage)) entry.firstAccess={access:firstAccess,ticket,doc:null};
+      mountedStartupPages.add(startupPage);
+    }
     nextFrame.addEventListener('load',()=>frameLoaded(entry));
     // Mount with the allowed destination already set, without an intermediate
     // about:blank load event. Register the listener before the context is mounted.
@@ -480,7 +491,7 @@
       if (!allowed || !ready || leaving || entry !== activeEntry || ticket !== transition) return;
       if (isHome) { purge(); leaving=true; location.assign(target.href); return; }
       history.pushState({erpWorkspace:true}, '', routes.address(featureAddress(next,feature)));
-      load(next,false,feature); window.ErpWorkspace.closeDrawer();
+      load(next,false,feature,null,false,true); window.ErpWorkspace.closeDrawer();
     })().catch(() => { status.textContent='화면을 이동하지 못했습니다. 작성 중인 내용은 유지됩니다.';status.hidden=false; })
       .finally(() => { navigationPending=false; });
     // Claim the link synchronously; callers must prevent native navigation before awaiting a choice.
@@ -668,19 +679,53 @@
     return url.pathname==='/erp/admin_employee.html' && !url.hash
       && (!url.search || ([...params].length===1 && params.get('section')==='settings'));
   }
-  function takeInitialHrAccess(child, doc, actorId, coopId) {
-    const entry=activeEntry, grant=entry.firstHrAccess;
+  function reusableStartupPage(value) {
+    const url=new URL(value,location.origin);
+    const page=/^\/erp\/([a-z_]+)\.html$/.exec(url.pathname)?.[1];
+    if (!startupPages.has(page) || (page==='admin_employee' && !reusableHrRoute(value))) return '';
+    return page;
+  }
+  function initialWorkspaceGrant(child,doc) {
+    const entry=activeEntry, grant=entry.firstAccess;
     if (!grant) return null;
     try {
-      const {access,ticket}=grant, age=Date.now()-access.checkedAt;
-      if (!ready || leaving || ticket!==transition || !entry.frame.isConnected || entry.frame.hidden
+      if (!ready || leaving || grant.ticket!==transition || !entry.frame.isConnected || entry.frame.hidden
           || child!==entry.frame.contentWindow || doc!==entry.frame.contentDocument || entry.errorDocument
-          || routes.route(child.location.href)!==entry.route || !reusableHrRoute(entry.route)
-          || actorId!==userId || actorId!==access.id || coopId!==accessCoop || coopId!==access.runtime.coop_id
-          || !Number.isFinite(age) || age<0 || age>8000) return null;
-      entry.firstHrAccess=null; // One child boot only; retries and menu returns recheck as before.
+          || (requested||current)!==entry.route || routes.route(child.location.href)!==entry.route
+          || child.performance.getEntriesByType('navigation')[0]?.type!=='navigate'
+          || (grant.doc && grant.doc!==doc)) return null;
+      return grant;
+    } catch (_) { return null; }
+  }
+  function registerInitialWorkspaceDocument(child,doc) {
+    const grant=initialWorkspaceGrant(child,doc);
+    if (grant && !grant.doc) grant.doc=doc;
+    return !!grant;
+  }
+  function hasInitialWorkspaceAccess(child,doc) {
+    const grant=initialWorkspaceGrant(child,doc);
+    return !!grant && grant.doc===doc;
+  }
+  function consumeInitialWorkspaceAccess(child,doc,actorId,coopId,grant,access) {
+    try {
+      if (!access || initialWorkspaceGrant(child,doc)!==grant) return null;
+      const age=Date.now()-access.checkedAt;
+      if (!actorId || !coopId || actorId!==userId || actorId!==access.id || coopId!==accessCoop
+          || coopId!==access.runtime.coop_id || access.key!==accessKey || !Number.isFinite(age) || age<0 || age>8000) return null;
+      activeEntry.firstAccess=null; // Never carry a grant through a retry, reload, or retained-frame visit.
       return structuredClone(access.runtime);
     } catch (_) { return null; }
+  }
+  async function takeInitialWorkspaceAccess(child,doc,actorId,coopId) {
+    const grant=initialWorkspaceGrant(child,doc);
+    if (!grant || grant.doc!==doc || actorId!==userId || coopId!==accessCoop) return null;
+    const access=await grant.access;
+    return consumeInitialWorkspaceAccess(child,doc,actorId,coopId,grant,access);
+  }
+  function takeInitialHrAccess(child,doc,actorId,coopId) {
+    const grant=initialWorkspaceGrant(child,doc);
+    if (!grant || !reusableHrRoute(activeEntry.route) || typeof grant.access?.then==='function') return null;
+    return consumeInitialWorkspaceAccess(child,doc,actorId,coopId,grant,grant.access);
   }
   function takeMeetingGate(child,doc,actorId,coopId){
     const entry=activeEntry,gate=entry.meetingGate;
@@ -821,6 +866,7 @@
   };
   async function start(configuredClient) {
     if (startupPending) return startupPending;
+    const firstAttempt = ++startupAttempt === 1;
     client = configuredClient;
     const {route:target,feature}=addressView();
     if (!target) return home();
@@ -841,7 +887,9 @@
           ready=false; leaving=true; purge(); home(target);
         }
       });
-      load(target,false,feature,access);
+      const initialNavigation=performance.getEntriesByType('navigation')[0]?.type==='navigate';
+      const directEntry=new URLSearchParams(location.search).get('entry')==='standalone';
+      load(target,false,feature,firstAttempt&&initialNavigation&&!directEntry?access:null);
     } catch (cause) {
       const text = error.querySelector('p');
       const legal=legalSetupLink(target),needsLogin=cause?.message==='ERP_LOGIN_REQUIRED';
@@ -856,5 +904,5 @@
     try { await pending; }
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
-  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261127.3'};
+  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261129.4'};
 })();
