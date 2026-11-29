@@ -1750,8 +1750,10 @@
           <div id="linePreview" class="mb-2 text-muted small">결재자를 추가해주세요.</div>
           <div>
             <button type="button" class="btn btn-sm btn-outline-primary" id="btnSelectApprover" onclick="openUserModal('approver')">➕ 결재자 선택</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btnRecentApprovalLine" onclick="loadRecentApprovalLine()" disabled>최근 결재선 불러오기</button>
             <button type="button" class="btn btn-sm btn-outline-danger ms-1" id="btnResetApprover" onclick="resetLine('approver')">↺ 초기화</button>
           </div>
+          <div id="recentApprovalLineStatus" class="small text-muted" role="status"></div>
         </div>
       </div>
 
@@ -2014,6 +2016,8 @@ let delegationRpcWarned = false;
 let jeongyeolLineLocked = false;
 let savedApproversBeforeJeongyeol = [];
 let approvalLineTemplateAutoApplied = false;
+let recentApprovalLineRead = null;
+let recentApprovalLineStatusOwner = '';
 let manualJeongyeolSelected = false;
 let manualJeongyeolToggleTouched = false;
 let jeongyeolLockReasonLabel = '';
@@ -15261,6 +15265,7 @@ function getApprovalFormReadSubmitBlock() {
     return '';
 }
 function syncApprovalSubmitControls() {
+    syncRecentApprovalLine();
     const route=getMeetingApprovalRoute();
     const boardBlock=route
         &&(document.body.dataset.boardApproval!=='ready'||approvalMeetingNoticeLink?.packageId!==route.id||approvalMeetingNoticeLink?.coopId!==getApprovalScopedCoopId())
@@ -15968,7 +15973,84 @@ function confirmSelection() {
     modalInstance.hide();
 }
 
+function canLoadRecentApprovalLine() {
+    const type = getCurrentDraftMainType();
+    return !!type && !!myInfo?.emp_id && !!approvalWorkflowContext && !!approvalDraftEntryReady()
+        && activeApprovalTab === 'draft' && !window.frameElement?.hidden && canPerform('approval.submit')
+        && isApprovalDocEnabledForCurrentProfile(type) && type !== CoopPermissionRequest.TYPE
+        && !approvalProxyDraftIdentity().proxy && !approvalDraftSaving && !approvalDraftLoadIntent?.reading
+        && !approvalSubmitAttempt && !jeongyeolLineLocked && !isSunVillageApproval()
+        && !(isMainCoopMoneyChairRequired() && isApprovalMoneyRelatedType(type))
+        && !(type === '휴가' && isSecretaryGeneralUserInfo(getApprovalLineTargetEmpInfo()));
+}
+function syncRecentApprovalLine() {
+    const button = document.getElementById('btnRecentApprovalLine');
+    if (!button) return;
+    const owner = approvalSubmitOwner();
+    const allowed = canLoadRecentApprovalLine();
+    if (recentApprovalLineRead && (recentApprovalLineRead.owner !== owner || !allowed)) {
+        recentApprovalLineRead.controller.abort();
+        recentApprovalLineRead = null;
+    }
+    if ((!allowed || recentApprovalLineStatusOwner !== owner) && recentApprovalLineStatusOwner) {
+        document.getElementById('recentApprovalLineStatus').textContent = '';
+        recentApprovalLineStatusOwner = '';
+    }
+    button.disabled = !allowed || !!recentApprovalLineRead;
+}
+async function loadRecentApprovalLine() {
+    if (recentApprovalLineRead || !canLoadRecentApprovalLine()) return;
+    const type = getCurrentDraftMainType();
+    const selection = () => JSON.stringify([finalApprovers.map(u=>u.emp_id),finalRefs.map(u=>u.emp_id)]);
+    const op = {owner:approvalSubmitOwner(), revision:approvalComposerInputRevision, selection:selection(),
+        epoch:approvalDraftComposerEpoch, controller:new AbortController()};
+    recentApprovalLineRead = op;
+    const status = document.getElementById('recentApprovalLineStatus');
+    const setStatus = message => { recentApprovalLineStatusOwner = op.owner; status.textContent = message; };
+    const current = () => recentApprovalLineRead === op && op.owner === approvalSubmitOwner()
+        && op.epoch === approvalDraftComposerEpoch && op.revision === approvalComposerInputRevision
+        && op.selection === selection() && canLoadRecentApprovalLine();
+    syncRecentApprovalLine();
+    setStatus('최근 결재선을 불러오고 있습니다.');
+    try {
+        const {data,error} = await waitApprovalLegacyRead(
+            _supabase.rpc('erp_get_my_recent_approval_line',{p_category:type}), op.controller);
+        if (!current()) return;
+        if (error || typeof data?.found !== 'boolean' || !Array.isArray(data?.approver_ids)) throw new Error('RECENT_APPROVAL_LINE');
+        if (!data.found) return setStatus('이 문서 종류에 최근 상신한 결재선이 없습니다.');
+        const ids = [...new Set(data.approver_ids.filter(id=>typeof id==='string' && id))];
+        if (!ids.length) return setStatus('현재 지정할 수 있는 결재자가 없습니다.');
+        const directory = await waitApprovalLegacyRead(_supabase.rpc('erp_list_approval_employees'), op.controller);
+        if (!current()) return;
+        if (directory.error || !Array.isArray(directory.data)) throw new Error('RECENT_APPROVAL_DIRECTORY');
+        const employees = new Map(directory.data.map(row=>[String(row?.emp_id || ''),row]));
+        const line = normalizeApprovalSelectionUsers(ids.map(id=>employees.get(id))
+            .filter(row=>row && String(row.emp_id)!==String(myInfo.emp_id)
+                && row.auth_level!=null && Number(row.auth_level)<Number(myInfo.auth_level)));
+        if (!line.length) return setStatus('현재 지정할 수 있는 결재자가 없습니다.');
+        finalApprovers = line;
+        finalRefs = filterOutApprovalApproversFromRefs(finalRefs, line);
+        approvalLineTemplateAutoApplied = false;
+        approvalComposerInputRevision++;
+        renderLinePreview();
+        renderRefPreview();
+        syncApprovalDraftStatusText();
+        syncApprovalSubmitControls();
+        setStatus(data.excluded || line.length !== ids.length
+            ? '현재 결재할 수 없는 인원은 제외했습니다.' : '');
+    } catch (_) {
+        if (current()) setStatus('최근 결재선을 불러오지 못했습니다.');
+    } finally {
+        if (recentApprovalLineRead === op) {
+            if (!current() && (op.epoch !== approvalDraftComposerEpoch || status.textContent === '최근 결재선을 불러오고 있습니다.')) status.textContent = '';
+            recentApprovalLineRead = null;
+            syncRecentApprovalLine();
+        }
+    }
+}
+
 function renderLinePreview() {
+    syncRecentApprovalLine();
     const el = document.getElementById("linePreview");
     if(finalApprovers.length === 0) {
         el.innerText = isSunVillageApproval() ? getSunVillageApprovalNotReadyMessage() : "결재자를 추가해주세요.";
