@@ -84,6 +84,7 @@ Change: 2026-11-19 - 화성 메인 배너의 가입 연결만 회원 상태에 �
   <script src="shared/image_display.js?v=20261012-2"></script>
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preload" as="script" href="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous">
   <link rel="stylesheet" href="/shared/home_pretendard_variable_v1.css" integrity="sha384-nxMwwCwZt0f6l1k8fpOU8gQ/paEs0WWyhCCl4q3goSZ7Q6yhA23qAr5c6wUHaazz" crossorigin="anonymous">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
@@ -94,9 +95,11 @@ Change: 2026-11-19 - 화성 메인 배너의 가입 연결만 회원 상태에 �
   <link href="style.css?v=20261014-1" rel="stylesheet">
   <style>
 html:not([data-home-aos-ready]) [data-aos]{opacity:1!important;transform:none!important;transition:none!important;pointer-events:auto!important}
-html[data-coop-home-main="true"] #hero{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=1600&auto=format&fit=crop")}
-@media(max-width:991.98px){html[data-coop-home-main="true"] #hero{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=1024&auto=format&fit=crop")}}
-@media(max-width:575.98px){html[data-coop-home-main="true"] #hero{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=640&auto=format&fit=crop")}}
+html[data-coop-home-main="true"] #hero{--hero-background-image:none}
+html[data-coop-home-main="true"] #hero[data-home-hero-fallback]{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=1600&auto=format&fit=crop")}
+@media(max-width:991.98px){html[data-coop-home-main="true"] #hero[data-home-hero-fallback]{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=1024&auto=format&fit=crop")}}
+@media(max-width:575.98px){html[data-coop-home-main="true"] #hero[data-home-hero-fallback]{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=640&auto=format&fit=crop")}}
+@media(max-width:767.98px){html[data-coop-home-main="true"] #hero[data-home-hero-fallback][data-home-hero-mobile-only]{--hero-background-image:none}}
 @media(prefers-reduced-motion:reduce){[data-aos]{opacity:1!important;transform:none!important;transition:none!important;pointer-events:auto!important}}
 [data-home-signup-replaced]{display:none!important}.home-signup-closed{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.4;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.4rem;padding:.35rem .55rem}
     body {
@@ -2696,15 +2699,15 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
 
   <script src="footer.js?v=1.0.13"></script>
- <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
+ <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@srexi/purecounterjs@1.5.0/dist/purecounter_vanilla.js" integrity="sha384-v4ucdM+yXOiQCffr1eJAjJPUVaeCw/Zz4vIGVaqWKBQ+KKkG+QujWt9vHnLa7N3Y" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@srexi/purecounterjs@1.5.0/dist/purecounter_vanilla.js" integrity="sha384-v4ucdM+yXOiQCffr1eJAjJPUVaeCw/Zz4vIGVaqWKBQ+KKkG+QujWt9vHnLa7N3Y" crossorigin="anonymous" async></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-<script src="/shared/checked_upload.js?v=20261004-1"></script>
+<script src="/shared/checked_upload.js?v=20261004-1" defer></script>
   <script src="shared/route_guard.js?v=20260401-1"></script>
-  <script src="shared/public_power_monitor_v1_0_8.js?v=1.0.8" integrity="sha384-haO+BVLMbR8ZEw145Hnd5ZDRL478JE/i2BqaKeieiVd21umy2Y2wR+4KhSkw4x3z" crossorigin="anonymous"></script>
- <script src="/shared/daily_patch_notes.js?v=20261019-1" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous"></script>
- <script src="home_patch_note.js?v=20261019-archive-1"></script>
+  <script src="shared/public_power_monitor_v1_0_8.js?v=1.0.8" integrity="sha384-haO+BVLMbR8ZEw145Hnd5ZDRL478JE/i2BqaKeieiVd21umy2Y2wR+4KhSkw4x3z" crossorigin="anonymous" defer></script>
+ <script src="/shared/daily_patch_notes.js?v=20261019-1" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
+ <script src="home_patch_note.js?v=20261019-archive-1" integrity="sha384-qhFQPXBQ+Ygvsu0WYSjWUAWODQedztpFhfPJiIK+YGz9vafZ9g3IaKcHLdh9dwWB" crossorigin="anonymous" defer></script>
   <script>
 
     // =================================================================
@@ -3030,6 +3033,10 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         if (heroContent) heroContent.hidden = settings.hero_content_visible === false;
         const isOtherCoop = !!settings.coop_name && settings.coop_name !== '용인모두의햇빛협동조합';
         const usesBannerSlides = settings.hero_slides_enabled === true && Array.isArray(settings.hero_slides) && settings.hero_slides.some(s => s?.image_url);
+        const hasDesktopBanner = !!String(settings.hero_image_url || '').trim();
+        hero?.toggleAttribute('data-home-hero-fallback', !usesBannerSlides && !hasDesktopBanner);
+        hero?.toggleAttribute('data-home-hero-mobile-only', !!String(settings.hero_mobile_image_url || '').trim()
+            && settings.home_display_options?.hero?.mobile_image_source !== 'desktop');
         if (!usesBannerSlides) {
         if (settings.hero_title) setHighlightedHeading(heroTitle, settings.hero_title, settings.hero_highlight);
         else if (isOtherCoop) setHighlightedHeading(heroTitle, settings.coop_name, '');
@@ -3207,11 +3214,15 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
     let g_homePreviewDraftApplied = false;
     let g_homePreviewLayoutDraft = null;
+    // Start network reads after the parser reaches the main code, but apply the
+    // result only once the existing deferred design/preview dependencies are ready.
+    const homeVisualReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true}));
 
     async function hydratePublicHomeSettings() {
         try {
             const { data, error } = await _client.rpc('get_public_home_settings');
             if (error) throw error;
+            await homeVisualReady;
             if (isHomePreviewMode && g_homePreviewDraftApplied) return true;
             if (document.documentElement.hasAttribute('data-public-tenant-pending')
                 && normalizePublicCoopName(data?.coop_name) !== normalizePublicCoopName(window.CoopTenantHead?.coopName)) {
@@ -4112,7 +4123,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         // Auth does not wait for branding, public settings, photographs or lists.
         bindHomeAuthState();
         void refreshHomeAuthUi();
-        void bootPublicHome();
+        if (isHomePreviewMode) void bootPublicHome();
         printConsoleSignature();
     }, {once:true});
     if(window===window.top&&['hcrec.kr','www.hcrec.kr'].includes(location.hostname)&&!isHomePreviewMode) {
@@ -4219,6 +4230,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         } catch (error) {
             return false;
         }
+
+        await homeVisualReady;
 
         if (!sections || (document.documentElement.hasAttribute('data-public-tenant-pending') && !sections.length)) return false;
 
@@ -6039,25 +6052,51 @@ function renderMainNotices(items) {
 // 3. [더 보기 버튼] 클릭 시 -> 검색 모달 열기
 // Notice detail/search is owned by notice_modal.js so index/membermanage stay aligned.
 // If this shared flow changes, verify both pages rather than reintroducing local copies.
-function openNoticeSearchModal() {
-    if (window.NoticeModal && typeof window.NoticeModal.openList === 'function') {
-        return window.NoticeModal.openList();
+let homeNoticeAssets = null, homeNoticeVisit = 0;
+function loadHomeNoticeAssets() {
+    if (window.NoticeModal) return Promise.resolve();
+    if (!homeNoticeAssets) {
+        const load = (path, hash, ready) => {
+            if (ready()) return Promise.resolve();
+            return new Promise((resolve, reject) => {
+                const tag = document.createElement('script');
+                const finish = ok => {
+                    clearTimeout(timer);tag.onload=tag.onerror=null;
+                    if (ok) resolve(); else { tag.remove(); reject(Error('HOME_NOTICE_ASSET')); }
+                };
+                const timer = setTimeout(() => finish(false), 12000);
+                tag.src=path;tag.integrity=hash;tag.crossOrigin='anonymous';
+                tag.onload=()=>finish(ready());tag.onerror=()=>finish(false);document.head.append(tag);
+            });
+        };
+        homeNoticeAssets = load('/shared/notice_attachments.js?v=1.0.0',
+            'sha384-qufMNGIkPv+F0178zTCPgHBx24P7R5gsfCL+a+Ml2+MgcKzifQA/xR/0Ea7BWKp2', () => !!window.NoticeAttachments)
+            .then(() => load('/notice_modal.js?v=20261018-1',
+                'sha384-+hVSws1AapfVaEd+jvKe7s9kQCsbfzpmonxrPJq7lTgzTQSIPvgXcxrk6skkn3ja', () => !!window.NoticeModal))
+            .finally(() => { homeNoticeAssets = null; });
     }
-    console.warn('NoticeModal.openList is not ready.');
+    return homeNoticeAssets;
+}
+async function openHomeNotice(action, id) {
+    const visit = ++homeNoticeVisit;
+    try { await homeVisualReady; await loadHomeNoticeAssets(); }
+    catch (_) {
+        if (visit === homeNoticeVisit && !document.hidden) window.CoopDialog?.alert('공지사항을 불러오지 못했습니다. 다시 눌러 주세요.');
+        return;
+    }
+    if (visit === homeNoticeVisit && !document.hidden) return window.NoticeModal[action](id);
+}
+window.addEventListener('pagehide', () => { ++homeNoticeVisit; });
+function openNoticeSearchModal() {
+    return openHomeNotice('openList');
 }
 
 function filterNoticesInModal() {
-    if (window.NoticeModal && typeof window.NoticeModal.filterInModal === 'function') {
-        return window.NoticeModal.filterInModal();
-    }
-    console.warn('NoticeModal.filterInModal is not ready.');
+    return window.NoticeModal?.filterInModal();
 }
 
 function openNoticeDetail(id) {
-    if (window.NoticeModal && typeof window.NoticeModal.openDetail === 'function') {
-        return window.NoticeModal.openDetail(id);
-    }
-    console.warn('NoticeModal.openDetail is not ready.', id);
+    return openHomeNotice('openDetail', id);
 }
 
 
@@ -7448,6 +7487,7 @@ function openOpsContactModal() {
     if (!modalEl || !window.bootstrap?.Modal) return;
     window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
+if (!isHomePreviewMode) void bootPublicHome();
   </script>
   <div class="modal fade" id="activityDetailModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
@@ -7492,8 +7532,6 @@ function openOpsContactModal() {
       </div>
     </div>
   </div>
-  <script src="shared/notice_attachments.js?v=1.0.0"></script>
-  <script src="notice_modal.js?v=20261018-1"></script>
-<script src="shared/modal_layering_helper.js?v=20260326-1"></script>
+<script src="shared/modal_layering_helper.js?v=20260326-1" defer></script>
 </body>
 </html>

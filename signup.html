@@ -62,7 +62,6 @@ allowKakaoApp: true
 };
 </script>
 <script src="shared/browser_env_guard.js?v=20260421-3"></script>
-<script src="https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
 <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="shared/boot_guard.js?v=20260327-1"></script>
@@ -396,9 +395,10 @@ onblur="checkPhoneDuplicateServer()">
 <div class="col-12">
 <label class="form-label fw-bold small">주소</label>
 <div class="postcode-group mb-2">
-<input type="text" id="postcode" class="form-control bg-white" placeholder="우편번호" readonly onclick="openPostcodeSheet()" required style="cursor:pointer;">
-<button type="button" class="btn btn-secondary" onclick="openPostcodeSheet()">검색</button>
+<input type="text" id="postcode" class="form-control bg-white" placeholder="우편번호" readonly onclick="openPostcodeSheet(this)" required style="cursor:pointer;">
+<button type="button" class="btn btn-secondary" onclick="openPostcodeSheet(this)" aria-label="주소 검색">검색</button>
 </div>
+<p id="signupPostcodeStatus" class="form-text mt-0 mb-2" role="status" hidden></p>
 <input type="text" id="roadAddress" class="form-control mb-2 bg-light" readonly placeholder="기본 주소">
 <input type="text" id="detailAddress" class="form-control" placeholder="상세주소를 입력해주세요" required oninput="clearFieldWarning(this)">
 </div>
@@ -533,10 +533,10 @@ oninput="clearFieldWarning(this)">
 </div>
 
 <div id="sheet-postcode" class="bottom-sheet-overlay" onclick="closeSheet('sheet-postcode')">
-<div class="bottom-sheet" onclick="event.stopPropagation()" style="height: 70vh;">
+<div class="bottom-sheet" onclick="event.stopPropagation()" style="height: 70vh;" role="dialog" aria-modal="true" aria-labelledby="signupPostcodeTitle">
 <div class="sheet-header">
-<span class="sheet-title">주소 검색</span>
-<button type="button" class="btn-close" onclick="closeSheet('sheet-postcode')"></button>
+<span class="sheet-title" id="signupPostcodeTitle">주소 검색</span>
+<button type="button" class="btn-close" onclick="closeSheet('sheet-postcode')" aria-label="주소 검색 닫기"></button>
 </div>
 <div id="postcode-layer" style="width:100%; height:100%; -webkit-overflow-scrolling:touch;"></div>
 </div>
@@ -1526,6 +1526,9 @@ return !!context&&signupSheetContexts.get(context.id)===context&&isCurrentSignup
 }
 function clearSignupTransientUi() {
 releaseSignupTermFocus(signupTermFocusContext);
+signupPostcodeOpening = null;
+setSignupPostcodeStatus('');
+document.getElementById('postcode-layer')?.replaceChildren();
 currentTermType=null;
 signupLegalRetryTask=null;
 if(signupLegalRecovery)renderSignupLegalStatus();
@@ -1582,6 +1585,12 @@ setTimeout(() => {
  const returnFocus=valid&&isCurrentSignupIdentity(context.scope);
  overlay.style.display='none';
  if(id==='sheet-terms')releaseSignupTermFocus(context,returnFocus);
+ if(id==='sheet-postcode'){
+  document.getElementById('postcode-layer').replaceChildren();
+  const active=document.activeElement,opener=context.opener;
+  if(returnFocus&&!options.selected&&(active===document.body||overlay.contains(active))
+     &&opener?.isConnected&&!opener.disabled&&!opener.closest('[inert]')&&opener.getClientRects().length)opener.focus({preventScroll:true});
+ }
 },300);
 
 // Viewing or cancelling never changes consent. Only an explicit current-document
@@ -1610,10 +1619,42 @@ context.type=type;context.fingerprint=signupTermFingerprint(type);
 activateSignupTermFocus(context,opener);
 }
 
-function openPostcodeSheet() {
-const context=openSheet('sheet-postcode');
-const layer = document.getElementById('postcode-layer');
-new daum.Postcode({
+let signupPostcodeAsset = null, signupPostcodeOpening = null;
+const signupPostcodeConstructor = () => window.kakao?.Postcode || window.daum?.Postcode;
+function setSignupPostcodeStatus(message) {
+const row=document.getElementById('signupPostcodeStatus');
+row.textContent=message;row.hidden=!message;
+}
+function loadSignupPostcode() {
+if(typeof signupPostcodeConstructor()==='function')return Promise.resolve();
+if(!signupPostcodeAsset)signupPostcodeAsset=new Promise((resolve,reject)=>{
+ const script=document.createElement('script');
+ const finish=ok=>{clearTimeout(timer);script.onload=script.onerror=null;if(ok)resolve();else{script.remove();reject(new Error('SIGNUP_POSTCODE_UNAVAILABLE'));}};
+ const timer=setTimeout(()=>finish(false),12000);
+ // The approved Kakao HTTPS script is rolling and does not provide the CORS required for SRI.
+ script.src='https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+ script.onload=()=>finish(typeof signupPostcodeConstructor()==='function');script.onerror=()=>finish(false);
+ document.head.append(script);
+}).finally(()=>{signupPostcodeAsset=null;});
+return signupPostcodeAsset;
+}
+async function openPostcodeSheet(opener=document.activeElement) {
+const ownsForm=()=>document.getElementById('step-form').getClientRects().length>0
+ && !signupTermFocusContext&&!window.frameElement?.hidden;
+if(!ownsForm()||signupPostcodeOpening||signupSheetContexts.has('sheet-postcode'))return;
+const intent={scope:signupIdentityScope()};signupPostcodeOpening=intent;
+const current=()=>signupPostcodeOpening===intent&&isCurrentSignupIdentity(intent.scope)&&ownsForm();
+setSignupPostcodeStatus('주소 검색을 불러오는 중입니다.');
+let context;
+try {
+await loadSignupPostcode();
+if(!current())return;
+const Postcode=signupPostcodeConstructor();
+context=openSheet('sheet-postcode');context.opener=opener;
+const overlay=document.getElementById('sheet-postcode');
+const layer=document.getElementById('postcode-layer');layer.replaceChildren();
+overlay.querySelector('.btn-close').focus({preventScroll:true});
+new Postcode({
 oncomplete: function(data) {
 if(!isCurrentSignupSheet(context))return;
 const active=document.activeElement,moveFocus=active===document.body||document.getElementById('sheet-postcode').contains(active);
@@ -1621,12 +1662,22 @@ var addr = data.roadAddress;
 if(data.buildingName) addr += " ("+data.buildingName+")";
 document.getElementById('postcode').value = data.zonecode;
 document.getElementById('roadAddress').value = addr;
-closeSheet('sheet-postcode');
+closeSheet('sheet-postcode',{selected:true});
 if(moveFocus)document.getElementById('detailAddress').focus();
 },
 width: '100%', height: '100%'
 }).embed(layer);
+setSignupPostcodeStatus('');
+} catch (_) {
+if(!current())return;
+if(isCurrentSignupSheet(context))closeSheet('sheet-postcode');
+setSignupPostcodeStatus('주소 검색을 불러오지 못했습니다. 검색을 다시 눌러 주세요.');
+} finally {if(signupPostcodeOpening===intent){if(!current())setSignupPostcodeStatus('');signupPostcodeOpening=null;}}
 }
+document.addEventListener('keydown',event=>{
+if(event.key!=='Escape'||!isCurrentSignupSheet(signupSheetContexts.get('sheet-postcode')))return;
+event.preventDefault();closeSheet('sheet-postcode');
+});
 
 // [4] 로직: 개인/단체 토글
 let signupCorpValidationRevision = 0;

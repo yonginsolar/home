@@ -829,12 +829,12 @@ outline-offset: 3px;
 border-radius: 4px;
 }
 /* Incoming account requests share no styling with other alerts or editors. */
-#connectRequestAlert {
+:is(#connectRequestAlert,#connectRequestReadError) {
 background: #eaf3ff;
 border-color: #9fc1eb;
 color: #174978;
 }
-#connectRequestAlert .connect-request-heading { color: inherit; }
+:is(#connectRequestAlert,#connectRequestReadError) .connect-request-heading { color: inherit; }
 #connectRequestAlert .connect-request-row {
 display: flex;
 align-items: center;
@@ -853,7 +853,7 @@ flex-shrink: 0;
 gap: 8px;
 }
 #connectRequestAlert .connect-request-actions .btn { white-space: nowrap; }
-#connectRequestAlert .connect-request-status {
+:is(#connectRequestAlert,#connectRequestReadError) .connect-request-status {
 display: flex;
 align-items: center;
 justify-content: space-between;
@@ -862,9 +862,9 @@ gap: 8px 12px;
 word-break: keep-all;
 overflow-wrap: anywhere;
 }
-#connectRequestAlert .connect-request-status[hidden] { display: none; }
-#connectRequestAlert .connect-request-retry { flex-shrink: 0; white-space: nowrap; }
-html[data-theme="dark"] #connectRequestAlert {
+:is(#connectRequestAlert,#connectRequestReadError) .connect-request-status[hidden] { display: none; }
+:is(#connectRequestAlert,#connectRequestReadError) .connect-request-retry { flex-shrink: 0; white-space: nowrap; }
+html[data-theme="dark"] :is(#connectRequestAlert,#connectRequestReadError) {
 background: #14243a;
 border-color: #42658c;
 color: #b8d8ff;
@@ -3114,9 +3114,7 @@ return portalProfileFields().some(node => {
 function clearPortalProfileEdits() {
 loadMemberCapitalRules.cancel?.();
 window.PortalLoginToolRecovery?.cancel();
-portalIncomingConnectRequest?.cancelRead?.();
-portalIncomingConnectRequest = null;
-document.getElementById('connectRequestAlert')?.remove();
+invalidateIncomingConnects();
 if (typeof closeParticipationDocument === 'function') closeParticipationDocument(false);
 invalidatePortalAddressSearch();
 window.PortalChildPreparation?.invalidate();
@@ -12489,12 +12487,16 @@ request.container === document.getElementById('dashboardSection') && request.con
 function invalidateIncomingConnects() {
 portalIncomingConnectRequest?.cancelRead?.();
 portalIncomingConnectRequest = null;
-document.getElementById('connectRequestAlert')?.remove();
+getIncomingConnectPanel()?.remove();
+}
+
+function getIncomingConnectPanel() {
+return document.getElementById('connectRequestAlert') || document.getElementById('connectRequestReadError');
 }
 
 function syncIncomingConnectStatus(request, message = null) {
 if (!isCurrentIncomingConnectRequest(request)) return;
-const panel = document.getElementById('connectRequestAlert');
+const panel = getIncomingConnectPanel();
 if (!panel) return;
 const ready = request.phase === 'ready';
 panel.setAttribute('aria-busy', request.phase === 'loading' || request.phase === 'processing' ? 'true' : 'false');
@@ -12571,7 +12573,7 @@ if (active !== focus.trigger && !['BODY', 'HTML'].includes(active?.tagName)) ret
 const hostActive = focus.hostDocument.activeElement;
 if (focus.hostDocument !== document && hostActive !== window.frameElement && !['BODY', 'HTML'].includes(hostActive?.tagName)) return;
 if (focus.hostDocument.querySelector('dialog[open], .modal.show')) return;
-const panel = document.getElementById('connectRequestAlert');
+const panel = getIncomingConnectPanel();
 let target, revealZeroTarget = false;
 if (current.phase === 'failed') target = panel?.querySelector('.connect-request-retry');
 else if (current.ids.size) {
@@ -12596,7 +12598,7 @@ if (revealZeroTarget) target.scrollIntoView?.({block:'center',inline:'nearest',b
 
 async function retryIncomingConnects(request = portalIncomingConnectRequest) {
 if (!isCurrentIncomingConnectRequest(request) || request.phase !== 'failed' || portalIncomingConnectAnswer) return;
-const focus = captureIncomingConnectFocus(request, document.querySelector('#connectRequestAlert .connect-request-retry'));
+const focus = captureIncomingConnectFocus(request, getIncomingConnectPanel()?.querySelector('.connect-request-retry'));
 try { await checkIncomingConnects(); }
 finally { await restoreIncomingConnectFocus(focus); }
 }
@@ -12613,16 +12615,17 @@ phase: 'loading', ids: new Set(), confirming: false
 };
 portalIncomingConnectRequest = request;
 if (!container || !request.actor || !request.coop || !request.member || window.frameElement?.hidden) {
-document.getElementById('connectRequestAlert')?.remove();
+getIncomingConnectPanel()?.remove();
 return;
 }
-let alertDiv = document.getElementById('connectRequestAlert');
-if (alertDiv && (!previous || previous.actor !== request.actor || previous.coop !== request.coop || previous.member !== request.member)) {
+let alertDiv = getIncomingConnectPanel();
+if (alertDiv && (!previous || previous.actor !== request.actor || previous.coop !== request.coop || previous.member !== request.member
+    || previous.profileRevision !== request.profileRevision || previous.container !== container)) {
 alertDiv.remove(); alertDiv = null;
 }
+function connectPanel(hasRequests) {
 if (!alertDiv) {
 alertDiv = document.createElement('div');
-alertDiv.id = 'connectRequestAlert';
 alertDiv.className = 'alert d-flex flex-column gap-2 mb-4 shadow-sm';
 const header = document.createElement('div');
 header.className = 'connect-request-heading d-flex align-items-center fw-bold';
@@ -12643,14 +12646,8 @@ retry.textContent = '다시 확인';
 status.append(statusText, retry);
 alertDiv.appendChild(status);
 }
+if (hasRequests || !alertDiv.id) alertDiv.id = hasRequests ? 'connectRequestAlert' : 'connectRequestReadError';
 alertDiv.querySelector('.connect-request-retry').onclick = () => retryIncomingConnects(request);
-const controller = new AbortController();
-let timer, cancel;
-const cancelled = new Promise(resolve => { cancel = () => resolve(null); });
-request.readFinished = cancelled;
-request.cancelRead = () => { clearTimeout(timer); controller.abort(); cancel(); };
-try {
-// The birthday banner belongs to the summary pane, not the dashboard root.
 // Keep requests outside hidden panes and verify the reference's direct parent.
 if (!container.contains(alertDiv)) {
 const shell = container.querySelector('.portal-purpose-shell');
@@ -12658,7 +12655,15 @@ const nav = shell?.querySelector('.portal-purpose-nav');
 if (shell && nav?.parentNode === shell) shell.insertBefore(alertDiv, nav);
 else container.prepend(alertDiv);
 }
-syncIncomingConnectStatus(request, '연결 요청을 확인하고 있어요.');
+return alertDiv;
+}
+const controller = new AbortController();
+let timer, cancel;
+const cancelled = new Promise(resolve => { cancel = () => resolve(null); });
+request.readFinished = cancelled;
+request.cancelRead = () => { clearTimeout(timer); controller.abort(); cancel(); };
+try {
+if (alertDiv) syncIncomingConnectStatus(request, '연결 요청을 확인하고 있어요.');
 const timeout = new Promise((_, reject) => {
 timer = setTimeout(() => { controller.abort(); reject(new Error('INCOMING_CONNECT_READ_TIMEOUT')); }, 15000);
 });
@@ -12670,7 +12675,8 @@ if (error) throw error;
 if (!Array.isArray(requests) || requests.some(req => !Number.isSafeInteger(Number(req?.app_id)) || Number(req.app_id) <= 0)) throw new Error('INCOMING_CONNECT_READ_INVALID');
 request.phase = 'ready';
 request.ids = new Set(requests.map(req => Number(req.app_id)));
-if (requests.length === 0) { alertDiv.remove(); return; }
+if (requests.length === 0) { alertDiv?.remove(); return; }
+connectPanel(true);
 alertDiv.querySelectorAll('.connect-request-row').forEach(row => row.remove());
 alertDiv.querySelector('.connect-request-heading').lastChild.textContent = '계정 연결 요청이 도착했습니다!';
 requests.forEach(req => {
@@ -12712,8 +12718,8 @@ alertDiv.appendChild(requestRow);
 syncIncomingConnectStatus(request);
 } catch (error) {
 if (!isCurrentIncomingConnectRequest(request)) return;
-if (!container.contains(alertDiv)) container.prepend(alertDiv);
 request.phase = 'failed';
+connectPanel(false);
 syncIncomingConnectStatus(request, '연결 요청을 불러오지 못했습니다. 다시 확인해 주세요.');
 CoopSafeLog.error('연결 요청 조회 실패:', { code: error?.code || 'INCOMING_CONNECT_READ_FAILED' });
 } finally {

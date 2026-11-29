@@ -3,3 +3,33 @@
 
 /erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js
   Cache-Control: public, max-age=31536000, immutable
+
+# Append-only display families. Publish changed bytes under a new filename
+# (new version directory for home-wave1); never overwrite these URLs.
+/assets/image-display/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/home-wave1/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Only named, version-pinned vendor files. Unversioned PDF.js and its relative
+# dependencies under /shared/vendor/pdfjs keep normal revalidation.
+/erp/assets/vendor/html2pdf-0.10.1.bundle.min.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/erp/assets/vendor/pdf-fontkit-1.1.1.min.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/erp/assets/vendor/pdf-lib-1.17.1.min.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/shared/vendor/fullcalendar-ko-6.1.8.global.min.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/shared/vendor/xlsx-0.20.3.full.min.js
+  Cache-Control: public, max-age=31536000, immutable
+
+# This presentation-only bootstrap is not an SRI dependency. Keep other
+# in-place JS/CSS and all HTML on the default revalidation policy.
+/shared/coop_branding.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400

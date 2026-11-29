@@ -344,7 +344,10 @@ async function routeRequest(request,env,ctx){
   }
   if(url.pathname==='/coop-branding.json'){
     const value=await publicBrand(request,env);
-    return textResponse(request,JSON.stringify(value),'application/json; charset=utf-8',p.id==='unregistered'||p.id==='auth'?404:200);
+    const response=textResponse(request,JSON.stringify(value),'application/json; charset=utf-8',p.id==='unregistered'||p.id==='auth'?404:200);
+    // The tenant-keyed internal lookup cache is independent of client/API caching.
+    response.headers.set('Cache-Control','no-store');
+    return response;
   }
   if(['/coop-favicon.png','/coop-logo-icon.png','/favicon.ico','/apple-touch-icon.png'].includes(url.pathname)){
     const {value:branding}=await brandForHtml(request,env,ctx);
