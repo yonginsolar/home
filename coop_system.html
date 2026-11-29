@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.22
-Change: Introduce the village-cooperative demo in the public system overview.
+Version: v1.1.0
+Change: Show seven cooperative workflows with on-demand ERP screen captures.
 -->
 <html lang="ko">
 <head>
@@ -11,7 +11,7 @@ Change: Introduce the village-cooperative demo in the public system overview.
   <meta charset="utf-8">
   <meta content="width=device-width, initial-scale=1.0" name="viewport">
   <title>협동조합 운영 시스템 | 용인모두의햇빛협동조합</title>
-  <script>console.log('[Version] v1.0.22 | coop_system.html');</script>
+  <script>console.log('[Version] v1.1.0 | coop_system.html');</script>
   <link rel="canonical" href="https://www.yonginsolar.kr/coop_system">
   <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
   <meta name="description" content="조합원·출자금, 회계·전자결재, 총회·이사회·전자서명, 홈페이지와 참여 업무를 한곳에서 관리하는 협동조합 운영 시스템을 소개합니다.">
@@ -95,8 +95,6 @@ Change: Introduce the village-cooperative demo in the public system overview.
     .ops-panel p,
     .section-title p,
     .system-summary p,
-    .real-screen-note,
-    .real-screen-links a,
     .cta-panel p {
       color: var(--coop-muted);
       line-height: 1.85;
@@ -109,8 +107,7 @@ Change: Introduce the village-cooperative demo in the public system overview.
       margin-top: 24px;
     }
     .hero-actions .btn,
-    .cta-actions .btn,
-    .real-screen-links .btn {
+    .cta-actions .btn {
       border-radius: 10px;
       padding: 11px 18px;
       font-weight: 700;
@@ -204,73 +201,55 @@ Change: Introduce the village-cooperative demo in the public system overview.
     .feature-card.village-feature {
       grid-column: 1 / -1;
     }
-    .real-screen-panel + .real-screen-panel {
-      margin-top: 18px;
+    #screens .showcase-heading { margin-bottom: 18px; }
+    #screens .showcase-heading .eyebrow { margin-bottom: 12px; }
+    #screens .showcase-heading h2 { margin: 0 0 8px; font-size: clamp(1.3rem, 2.5vw, 1.9rem); line-height: 1.4; }
+    #screens .showcase-heading p { margin: 0; color: var(--coop-muted); }
+    #screens .showcase-tabs { display: flex; gap: 7px; overflow-x: auto; overscroll-behavior-x: contain; padding: 4px 4px 8px; margin-bottom: 12px; }
+    #screens .showcase-tab, #screens .showcase-control { border: 1px solid var(--coop-line); border-radius: 10px; background: #fff; color: var(--coop-ink); font: inherit; font-weight: 700; cursor: pointer; }
+    #screens .showcase-tab { flex: 0 0 auto; white-space: nowrap; padding: 10px 12px; font-size: .88rem; }
+    #screens .showcase-control { padding: 7px 12px; font-size: .84rem; min-height: 36px; }
+    #screens :is(.showcase-tab,.showcase-control):hover { border-color: var(--coop-green); }
+    #screens .showcase-tab[aria-selected="true"] { background: var(--coop-green); color: #fff; border-color: var(--coop-green); }
+    #screens :is(.showcase-tab,.showcase-control,.showcase-image):focus-visible { outline: 2px solid var(--coop-green); outline-offset: 2px; }
+    #screens .showcase-control:disabled { opacity: .55; cursor: default; }
+    #screens .showcase-frame, #screens .showcase-dialog { border: 1px solid var(--coop-line); border-radius: 16px; overflow: hidden; background: white; }
+    #screens :is(.showcase-bar,.showcase-dialog-bar) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid var(--coop-line); }
+    #screens .showcase-bar-label { flex: 1 1 220px; color: var(--coop-muted); font-size: .87rem; font-weight: 700; }
+    #screens .showcase-dots { display: flex; align-items: center; gap: 5px; }
+    #screens .showcase-dots i { width: 8px; height: 8px; border-radius: 50%; background: #e57373; }
+    #screens .showcase-dots i:nth-child(2) { background: #e9aa48; }
+    #screens .showcase-dots i:nth-child(3) { background: #65a76c; }
+    #screens .showcase-stage { position: relative; display: grid; place-items: center; aspect-ratio: 1366 / 820; background: #f1f5f4; }
+    #screens .showcase-image { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; padding: 0; background: transparent; cursor: zoom-in; }
+    #screens .showcase-image:focus-visible { outline-offset: -4px; }
+    #screens .showcase-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    #screens .showcase-status { padding: 8px 12px; text-align: center; font-size: .9rem; color: var(--coop-muted); }
+    #screens .showcase-status p { margin: 0; }
+    #screens .showcase-status button { margin-top: 8px; }
+    #screens .showcase-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; }
+    #screens .showcase-points li { padding: 15px; border: 1px solid var(--coop-line); border-radius: 13px; }
+    #screens .showcase-points b { display: grid; place-items: center; width: 25px; height: 25px; margin-bottom: 8px; border-radius: 50%; background: var(--coop-green); color: white; font-size: .8rem; }
+    #screens .showcase-points strong { display: block; margin-bottom: 4px; font-size: .94rem; }
+    #screens .showcase-points p { margin: 0; font-size: .86rem; color: var(--coop-muted); line-height: 1.6; }
+    #screens [hidden] { display: none !important; }
+    #screens .showcase-dialog { margin: auto; padding: 0; width: min(1440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+    #screens .showcase-dialog[open] { display: flex; flex-direction: column; }
+    #screens .showcase-dialog::backdrop { background: rgba(15, 23, 42, .72); }
+    #screens .showcase-dialog-bar { flex: 0 0 auto; justify-content: space-between; }
+    #screens .showcase-dialog-image { min-height: 0; overflow: auto; overscroll-behavior: contain; background: #f1f5f4; }
+    #screens .showcase-dialog-image img { display: block; width: 100%; min-width: 730px; height: auto; }
+    @media (min-width: 1200px) {
+      #screens .showcase-tab { flex: 1 1 auto; }
     }
-    .real-screen-head {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
-      align-items: flex-start;
+    @media (max-width: 767px) {
+      #screens .showcase-points { grid-template-columns: 1fr; }
     }
-    .real-screen-head h3 {
-      margin: 0 0 6px;
-      font-size: 1.14rem;
-      font-weight: 800;
-    }
-    .real-screen-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      border-radius: 999px;
-      padding: 6px 10px;
-      background: #edf7ee;
-      color: #1f7a33;
-      font-size: 0.82rem;
-      font-weight: 700;
-    }
-    .real-screen-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
-    }
-    .real-screen-card {
-      border: 1px solid var(--coop-line);
-      border-radius: 16px;
-      overflow: hidden;
-      background: #fff;
-    }
-    .real-screen-card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 12px 14px;
-      background: #f8fafc;
-      border-bottom: 1px solid var(--coop-line);
-    }
-    .real-screen-card-head strong {
-      font-size: 0.95rem;
-    }
-    .real-screen-card-head span {
-      font-size: 0.8rem;
-      color: var(--coop-muted);
-    }
-    .real-screen-frame {
-      background: #fff;
-      padding: 0;
-      height: 420px;
-    }
-    .real-screen-frame iframe {
-      width: 100%;
-      height: 100%;
-      border: 0;
-      background: #fff;
-    }
-    .real-screen-note {
-      margin-bottom: 18px;
+    @media (max-width: 575px) {
+      #screens .real-screen-panel { padding: 16px; }
+      #screens .showcase-control { min-height: 44px; }
+      #screens .showcase-stage { min-height: 155px; }
+      #screens .showcase-bar-label { flex-basis: 150px; }
     }
     .cta-panel h2 {
       font-size: 1.6rem;
@@ -298,8 +277,7 @@ Change: Introduce the village-cooperative demo in the public system overview.
         font-size: 18px;
       }
       .system-summary,
-      .feature-grid,
-      .real-screen-grid {
+      .feature-grid {
         grid-template-columns: 1fr;
       }
       .hero-shell,
@@ -313,9 +291,6 @@ Change: Introduce the village-cooperative demo in the public system overview.
         height: 52px;
         border-radius: 16px;
         font-size: 1.2rem;
-      }
-      .real-screen-frame {
-        height: 360px;
       }
     }
   </style>
@@ -453,96 +428,40 @@ Change: Introduce the village-cooperative demo in the public system overview.
 
     <section id="screens" class="section-space pt-0">
       <div class="container">
-  
-
         <div class="real-screen-panel">
-          <div class="real-screen-head">
-            <div>
-              <h3>조합원 관리와 선거</h3>
-              <div class="real-screen-badge"><i class="bi bi-eye"></i> 실제 운영 화면 예시</div>
+          <header class="showcase-heading">
+            <span class="eyebrow">실제 운영 화면 둘러보기</span>
+            <h2 id="showcase-heading">협동조합 1년 실무가 한 시스템에 다 들어 있습니다</h2>
+            <p>탭을 눌러 실제 ERP 화면을 확인하세요. 화면을 누르면 크게 확대해 볼 수 있습니다.</p>
+          </header>
+          <div class="showcase-tabs" role="tablist" aria-labelledby="showcase-heading"></div>
+          <div class="showcase-panels"></div>
+          <template id="showcase-panel-template">
+            <div role="tabpanel">
+              <div class="showcase-frame">
+                <div class="showcase-bar">
+                  <span class="showcase-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="showcase-bar-label"></span>
+                  <button type="button" class="showcase-control showcase-zoom" disabled>🔍 크게 보기</button>
+                </div>
+                <div class="showcase-stage">
+                  <button type="button" class="showcase-image" hidden><img width="1366" height="820" decoding="async" alt=""></button>
+                  <div class="showcase-status">
+                    <p role="status">화면을 불러오는 중입니다.</p>
+                    <button type="button" class="showcase-control showcase-retry" hidden>다시 시도</button>
+                  </div>
+                </div>
+              </div>
+              <ol class="showcase-points"></ol>
             </div>
-            <p class="real-screen-note mb-0">현재 운영 중인 조합원 관리 화면과 선거 운영 화면을 바탕으로, 실제 쓰는 흐름만 골라 정리했습니다.</p>
-          </div>
-          <div class="real-screen-grid">
-            <div class="real-screen-card">
-              <div class="real-screen-card-head">
-                <strong>조합원 관리</strong>
-                <span>상세보기 모달 포함</span>
-              </div>
-              <div class="real-screen-frame">
-                <iframe src="coop_system_member_preview.html" title="조합원 관리 예시 화면" loading="lazy"></iframe>
-              </div>
+          </template>
+          <dialog class="showcase-dialog" aria-labelledby="showcase-dialog-title">
+            <div class="showcase-dialog-bar">
+              <strong id="showcase-dialog-title"></strong>
+              <button type="button" class="showcase-control showcase-close" autofocus>닫기</button>
             </div>
-            <div class="real-screen-card">
-              <div class="real-screen-card-head">
-                <strong>선거 관리</strong>
-                <span>선거 설정·후보 운영 예시</span>
-              </div>
-              <div class="real-screen-frame">
-                <iframe src="coop_system_election_preview.html" title="선거 관리 예시 화면" loading="lazy"></iframe>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="real-screen-panel">
-          <div class="real-screen-head">
-            <div>
-              <h3>전자결재와 직원관리</h3>
-              <div class="real-screen-badge"><i class="bi bi-eye"></i> 실제 운영 화면 예시</div>
-            </div>
-            <p class="real-screen-note mb-0">운영 중인 전자결재 상신 화면과 직원 상세 관리 화면을 나눠 보여드리고, 실제로 쓰고 있는 결재 알림 흐름도 함께 소개합니다.</p>
-          </div>
-          <div class="real-screen-grid">
-            <div class="real-screen-card">
-              <div class="real-screen-card-head">
-                <strong>전자결재 상신</strong>
-                <span>기안 작성 화면 예시</span>
-              </div>
-              <div class="real-screen-frame">
-                <iframe src="coop_system_erp_preview.html" title="전자결재 상신 예시 화면" loading="lazy"></iframe>
-              </div>
-            </div>
-            <div class="real-screen-card">
-              <div class="real-screen-card-head">
-                <strong>직원 상세 관리</strong>
-                <span>상세 탭 화면 예시</span>
-              </div>
-              <div class="real-screen-frame">
-                <iframe src="coop_system_employee_preview.html" title="직원 상세 예시 화면" loading="lazy"></iframe>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="real-screen-panel">
-          <div class="real-screen-head">
-            <div>
-              <h3>의사록 관리와 전자서명</h3>
-              <div class="real-screen-badge"><i class="bi bi-eye"></i> 실제 운영 화면 예시</div>
-            </div>
-            <p class="real-screen-note mb-0">의사록 관리 화면과 전자서명 진행 화면을 나눠 보여드리고, 실제 서명 요청 알림 흐름도 함께 볼 수 있습니다.</p>
-          </div>
-          <div class="real-screen-grid">
-            <div class="real-screen-card">
-              <div class="real-screen-card-head">
-                <strong>의사록 관리</strong>
-                <span>서명 완료 문서 출력본 예시</span>
-              </div>
-              <div class="real-screen-frame">
-                <iframe src="coop_system_docs_preview.html" title="의사록 관리 예시 화면" loading="lazy"></iframe>
-              </div>
-            </div>
-            <div class="real-screen-card">
-              <div class="real-screen-card-head">
-                <strong>전자서명 진행</strong>
-                <span>서명 대기 화면 예시</span>
-              </div>
-              <div class="real-screen-frame">
-                <iframe src="coop_system_signature_preview.html" title="전자서명 진행 예시 화면" loading="lazy"></iframe>
-              </div>
-            </div>
-          </div>
+            <div class="showcase-dialog-image" tabindex="0" role="region" aria-label="확대한 ERP 화면"><img alt=""></div>
+          </dialog>
         </div>
       </div>
     </section>
@@ -596,6 +515,163 @@ Change: Introduce the village-cooperative demo in the public system overview.
   <script src="footer.js"></script>
   <script src="/shared/daily_patch_notes.js?v=20261019-1" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous"></script>
   <script src="home_patch_note.js?v=20261019-archive-1"></script>
+  <script>
+    (() => {
+      const tabs = [
+        {"name":"👥 조합원·출자","file":"01-members.webp","label":"조합원 관리 · 가입 신청 → 입금 매칭 → 정조합원 전환","alt":"가상 데이터로 구성한 협동조합 ERP 조합원 관리 및 출자금 현황 화면","points":[["가입부터 정조합원 전환·증명서까지 한 흐름","홈페이지 가입 신청과 통장 입금 내역을 매칭해 정조합원으로 전환하면, 조합원이 포털에서 출자증서를 직접 발급할 수 있습니다."],["배당·탈퇴·출자금 환급 관리","회차별 배당 계산과 총회 의결 반환액·지급일 기록까지 조합원 명부에서 이어서 관리합니다."],["개인·자녀·단체 명의 구분","자녀 계정과 협력 단체도 명의를 분리해 출자금과 증명서를 깔끔하게 관리합니다."]]},
+        {"name":"🗂️ 총회·전자서명","file":"02-meeting.webp","label":"회의·문서 · 감사보고서 · 소집 공고 · 총회 자료집 · 의사록 서명·공개","alt":"가상 데이터로 구성한 협동조합 ERP 회의 꾸러미 및 의사록 전자서명 화면","points":[["회의 꾸러미로 파일 분실 방지","일정·안건·감사보고서·소집공문·소집공고·총회 자료집·의사록을 회의 하나에 묶어 순서대로 준비합니다."],["종이 도장 없는 모바일 전자서명","임원·대의원에게 링크를 보내고 미서명 현황 확인과 리마인드까지 한 화면에서 진행합니다."],["단계별 실제 화면 가이드 내장","처음 총회를 맡은 실무자도 화면 안의 회의 업무 가이드를 보며 순서대로 따라 할 수 있습니다."]]},
+        {"name":"🏛️ 등기·경영공시","file":"03-registry.webp","label":"등기·변경신고 · 시청 서류 준비 → 변경등기 단계별 가이드 → 경영공시","alt":"가상 데이터로 구성한 협동조합 ERP 등기·변경신고 및 경영공시 화면","points":[["협동조합 법정 의무 전용 도구","일반 ERP에는 없는 시청 변경신고 서식 준비와 인터넷등기소 단계별 가이드를 제공합니다."],["변경 진행관리 & 후속 정정","등기 이후 놓치기 쉬운 발전소·기관 후속 변경까지 체크리스트로 챙깁니다."],["경영공시 확정값 항목별 복사","조합원 수·출자금·결산 지표를 확인한 확정값으로 모아 항목별로 복사해 공식 포털에 입력합니다."]]},
+        {"name":"☑️ 선거·임원","file":"04-election.webp","label":"선거·투표 관리 · 온라인 선거/투표 → 당선자 불러오기 · 임기 관리","alt":"가상 데이터로 구성한 협동조합 ERP 선거·투표 및 임원 관리 화면","points":[["선거와 일반 투표를 목적에 맞게","임원·대의원 선출(선거구·정원·명부)과 안건 의견 수렴(일반 투표)을 나눠 운영합니다."],["당선자 불러오기 → 직책·임기 확인 → 등록","투표가 종료되면 임원·위원회 관리에서 당선자를 불러와 직책과 임기를 확인한 뒤 등록합니다."],["임기 만료 사전 파악","임원별 임기 종료일과 등기 완료 여부를 한눈에 봐서 다음 선거·등기 시점을 놓치지 않습니다."]]},
+        {"name":"📒 회계·세무","file":"05-accounting.webp","label":"회계관리 · 승인 지출·입금 불러오기 → 통장 대조 → 신고·결산 매뉴얼","alt":"가상 데이터로 구성한 협동조합 ERP 회계 전표 입력 및 신고·결산 매뉴얼 화면","points":[["승인 지출·입금을 불러와 확인 후 전표 반영","승인된 지출결의와 조합원 입금 내역을 불러와 내용을 확인한 뒤 전표에 반영하고, 카드대금·캐시백·이체는 전용 양식으로 입력합니다."],["원천세·부가세 안내와 법인세 Smart A 안내 구분","원천세·부가세 신고 화면 안내와 연말결산·법인세 Smart A 안내를 나눠 조합 확정값을 대조하며 진행합니다."],["결산 보고서 생성 → 총회 연결","재무상태표·손익계산서를 생성해 감사 검토와 정기총회 자료집으로 이어 갑니다."]]},
+        {"name":"📝 결재·직원·급여","file":"06-approval.webp","label":"전자결재 · 휴가·지출·급여대장 연동 & 근로계약·4대보험·텔레그램 알림","alt":"가상 데이터로 구성한 협동조합 ERP 전자결재 작성 및 결재 대기 화면","points":[["승인 내역을 확인해 후속 업무로 연결","승인된 지출과 급여 내역은 회계에서 불러와 확인한 뒤 전표에 반영하고, 휴가는 연차·전사 일정과 이어집니다."],["근로계약·급여와 4대보험 서식 준비","확정 근로계약을 급여·시간제 연차에 반영하고, 직원관리에서 입·퇴사에 필요한 4대보험 신고 서식을 준비합니다."],["텔레그램 알림 & 결재 위임","연결한 텔레그램 계정에서 상신·승인 알림을 받고, 부재 중에는 결재 위임으로 업무를 이어 갑니다."]]},
+        {"name":"🌐 홈페이지·참여","file":"07-homepage.webp","label":"홈페이지·조합원 포털 · 디지털 조합원증 · 교육·퀴즈 · 발전소 현황","alt":"가상 데이터로 구성한 협동조합 조합원 포털 및 홈페이지 연동 화면","points":[["홈페이지와 ERP가 따로 놀지 않음","조합원 가입·공지·발전량·증명서가 ERP와 연결되어 같은 자료를 두 번 올리지 않습니다."],["외주 없이 직접 꾸미는 홈페이지","배너·소개·소식·FAQ·가입 약관을 미리보기로 확인하며 사무국에서 직접 수정합니다."],["교육·행사·퀴즈·발전소까지 한곳에","조합원 참여 활동과 발전소 운영 현황을 한눈에 집계해 조합 소통에 활용합니다."]]}
+      ];
+      const root = document.getElementById('screens');
+      const tablist = root.querySelector('.showcase-tabs');
+      const panels = root.querySelector('.showcase-panels');
+      const template = root.querySelector('#showcase-panel-template');
+      const dialog = root.querySelector('.showcase-dialog');
+      const dialogTitle = dialog.querySelector('strong');
+      const dialogImage = dialog.querySelector('img');
+      const zoomRegion = dialog.querySelector('.showcase-dialog-image');
+      let active = -1;
+      let zoomTrigger = null;
+      let backdropDown = false;
+
+      function openZoom(item, trigger) {
+        if (item.state !== 'ready' || dialog.open) return;
+        zoomTrigger = trigger;
+        dialogTitle.textContent = item.name;
+        dialogImage.alt = item.alt;
+        dialogImage.src = item.image.currentSrc || item.image.src;
+        backdropDown = false;
+        dialog.showModal();
+        zoomRegion.scrollTop = zoomRegion.scrollLeft = 0;
+      }
+
+      const entries = tabs.map((item, index) => {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'showcase-tab';
+        tab.id = 'showcase-tab-' + index;
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', 'false');
+        tab.tabIndex = -1;
+        tab.textContent = item.name;
+        const panel = template.content.firstElementChild.cloneNode(true);
+        panel.id = 'showcase-panel-' + index;
+        panel.setAttribute('aria-labelledby', tab.id);
+        panel.hidden = true;
+        tab.setAttribute('aria-controls', panel.id);
+        panel.querySelector('.showcase-bar-label').textContent = item.label;
+        const imageButton = panel.querySelector('.showcase-image');
+        const image = imageButton.querySelector('img');
+        image.alt = item.alt;
+        imageButton.setAttribute('aria-label', item.alt + ' 크게 보기');
+        const zoom = panel.querySelector('.showcase-zoom');
+        const status = panel.querySelector('.showcase-status');
+        const message = status.querySelector('p');
+        const retry = panel.querySelector('.showcase-retry');
+        const entry = { ...item, tab, panel, image, state: 'new' };
+
+        entry.load = (isRetry = false) => {
+          if ((!isRetry && entry.state !== 'new') || (isRetry && entry.state !== 'error')) return;
+          entry.state = 'loading';
+          if (isRetry) retry.setAttribute('aria-disabled', 'true');
+          message.textContent = '화면을 불러오는 중입니다.';
+          image.removeAttribute('src');
+          image.src = '/assets/coop-system-screens/' + item.file;
+        };
+        image.addEventListener('load', () => {
+          entry.state = 'ready';
+          const focusRetry = document.activeElement === retry;
+          imageButton.hidden = false;
+          zoom.disabled = false;
+          status.hidden = true;
+          if (focusRetry) imageButton.focus({ preventScroll: true });
+        });
+        image.addEventListener('error', () => {
+          entry.state = 'error';
+          message.textContent = '화면을 불러오지 못했습니다.';
+          retry.hidden = false;
+          retry.removeAttribute('aria-disabled');
+        });
+        retry.addEventListener('click', () => entry.load(true));
+        for (const trigger of [imageButton, zoom]) {
+          trigger.addEventListener('click', () => openZoom(entry, trigger));
+        }
+        const points = panel.querySelector('.showcase-points');
+        item.points.forEach(([title, description], i) => {
+          const card = document.createElement('li');
+          const number = document.createElement('b');
+          number.setAttribute('aria-hidden', 'true');
+          number.textContent = i + 1;
+          const heading = document.createElement('strong');
+          heading.textContent = title;
+          const body = document.createElement('p');
+          body.textContent = description;
+          card.append(number, heading, body);
+          points.append(card);
+        });
+        tab.addEventListener('click', () => select(index));
+        tab.addEventListener('keydown', event => {
+          const length = entries.length;
+          const next = event.key === 'ArrowRight' ? (index + 1) % length
+            : event.key === 'ArrowLeft' ? (index - 1 + length) % length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? length - 1 : -1;
+          if (next < 0) return;
+          event.preventDefault();
+          select(next, true);
+        });
+        tablist.append(tab);
+        panels.append(panel);
+        return entry;
+      });
+
+      function select(index, focus = false) {
+        const item = entries[index];
+        if (active !== index) {
+          if (active >= 0) {
+            const earlier = entries[active];
+            earlier.tab.setAttribute('aria-selected', 'false');
+            earlier.tab.tabIndex = -1;
+            earlier.panel.hidden = true;
+          }
+          active = index;
+          item.tab.setAttribute('aria-selected', 'true');
+          item.tab.tabIndex = 0;
+          item.panel.hidden = false;
+          item.load();
+        }
+        if (focus) item.tab.focus({ preventScroll: true });
+        if (tablist.scrollWidth > tablist.clientWidth) {
+          const area = tablist.getBoundingClientRect();
+          const tab = item.tab.getBoundingClientRect();
+          const left = tablist.scrollLeft + (tab.left - area.left) + (tab.width - area.width) / 2;
+          tablist.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
+      }
+
+      const outsideDialog = event => {
+        const rect = dialog.getBoundingClientRect();
+        return event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom;
+      };
+      dialog.addEventListener('pointerdown', event => {
+        backdropDown = event.target === dialog && outsideDialog(event);
+      });
+      dialog.addEventListener('click', event => {
+        if (backdropDown && event.target === dialog && outsideDialog(event)) dialog.close();
+        backdropDown = false;
+      });
+      dialog.addEventListener('close', () => {
+        zoomTrigger?.focus({ preventScroll: true });
+        zoomTrigger = null;
+        dialogImage.removeAttribute('src');
+      });
+      dialog.querySelector('.showcase-close').addEventListener('click', () => dialog.close());
+      select(0);
+    })();
+  </script>
   <script>
     function openCoopSystemContactModal() {
       const modalEl = document.getElementById('coopSystemContactModal');
