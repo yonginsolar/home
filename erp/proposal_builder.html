@@ -14,7 +14,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light">
   <title>제안서 만들기 | 협동조합 ERP</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
@@ -23,7 +23,7 @@
   <script src="erp_runtime_guard.js?v=20261009-1"></script>
   <style>
     :root {
-      color-scheme: light dark;
+      color-scheme: light;
       --bg: #eef4f0;
       --surface: #ffffff;
       --surface-soft: #f7faf8;
@@ -128,14 +128,12 @@
     .field input:disabled { opacity: .66; cursor: not-allowed; }
     .field select:disabled { opacity: 1; cursor: default; background: var(--surface-soft); color: var(--green); font-weight: 850; -webkit-text-fill-color: var(--green); }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* Preserve the preview canvas and iframe's original color scheme independently of the editor. */
+    body:not(.erp-workspace) .preview-pane { color-scheme: light dark; }
     @media (prefers-color-scheme: dark) {
-      :root { --bg:#0c1510; --surface:#132019; --surface-soft:#0f1b14; --line:#304237; --ink:#edf5ef; --muted:#b2c0b6; --green:#7bc887; --green-soft:#193322; --sun:#f4b84b; --danger:#ffabab; --shadow:0 18px 48px rgba(0,0,0,.28); }
-      .boot-error { background:#321b1d; }
-      .btn.primary { color:#102016; }
-      .btn.sunny { background:#3b2d10; color:#ffd78c; border-color:#795d25; }
-      .overlay-button-row .btn.active { background:#3b2d10; color:#ffd78c; border-color:#795d25; }
       .preview-status { background:#192227; border-color:#334047; color:#c3ced3; }
       .preview-pane { background:#222d32; }
+      body:not(.erp-workspace) .preview-pane { color:#edf5ef; }
     }
     @media (max-width: 920px) {
       .workspace { grid-template-columns: 1fr; }
@@ -165,7 +163,7 @@
   <script src="/erp/number_input_v2.js" integrity="sha384-fID83igBzdkXCKo3AZ85CVEoQAtfgslvW4x0WcYPJLwaJ+RF/S/aBF0DQDdNTwr2" crossorigin="anonymous"></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
-  <link rel="stylesheet" href="/erp/events_tools_v2.css?v=2.0.1" integrity="sha384-lfECU2eA95BC1u28LgU5KQ04EGbKC/tNi/UlESg4roUBX5ws1Ho8ncb+fcuRyhnI" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/proposal_editor_v1.css?v=1.0.0" integrity="sha384-Gic2RSihe06xHsNp2D15efDoD+qvBU3Z8u4t75tvQNObehzUvYA0DJtHxPSbWCEj" crossorigin="anonymous">
 </head>
 <body class="erp-page-proposal-builder erp-ui-v2">
   <section class="boot-panel" id="bootPanel" aria-live="polite">
