@@ -83,17 +83,21 @@ Change: 2026-11-19 - 화성 메인 배너의 가입 연결만 회원 상태에 �
   <script src="shared/public_image_index.js?v=20261012-1"></script>
   <script src="shared/image_display.js?v=20261012-2"></script>
 
-  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
-
- <link href="https://webfontworld.github.io/gmarket/GmarketSans.css" rel="stylesheet">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="/shared/home_pretendard_variable_v1.css" integrity="sha384-nxMwwCwZt0f6l1k8fpOU8gQ/paEs0WWyhCCl4q3goSZ7Q6yhA23qAr5c6wUHaazz" crossorigin="anonymous">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 
-  <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
+  <link id="homeAosStyle" href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet" media="print" integrity="sha384-/rJKQnzOkEo+daG0jMjU1IwwY9unxt1NBw3Ef2fmOJ3PW/TfAg2KXVoWwMZQZtw9" crossorigin="anonymous" onload="this.media='all'">
 
   <link href="style.css?v=20261014-1" rel="stylesheet">
   <style>
+html:not([data-home-aos-ready]) [data-aos]{opacity:1!important;transform:none!important;transition:none!important;pointer-events:auto!important}
+html[data-coop-home-main="true"] #hero{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=1600&auto=format&fit=crop")}
+@media(max-width:991.98px){html[data-coop-home-main="true"] #hero{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=1024&auto=format&fit=crop")}}
+@media(max-width:575.98px){html[data-coop-home-main="true"] #hero{--hero-background-image:url("https://images.unsplash.com/photo-1509391366360-2e959784a276?q=76&w=640&auto=format&fit=crop")}}
+@media(prefers-reduced-motion:reduce){[data-aos]{opacity:1!important;transform:none!important;transition:none!important;pointer-events:auto!important}}
 [data-home-signup-replaced]{display:none!important}.home-signup-closed{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.4;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.4rem;padding:.35rem .55rem}
     body {
       word-break: keep-all;
@@ -1936,7 +1940,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <script src="shared/home_display_options.js?v=1.3.1" defer></script>
 <script src="shared/site_inline_editor.js?v=20261119-about-paste-1" integrity="sha384-zyskNXnY/ck8kAFdE1rX+zEBAtRMSlR39d0gg53V8Ip85EzKWjW62iQT2I+dqRkt" crossorigin="anonymous" defer></script>
 <script src="shared/home_preview_editor.js?v=20261119-about-photo-1" integrity="sha384-d1wilBjSrJ1HYvThUdmDr7wGysBBNMV3N8kvxsEDr/QuPSupNEnHVkJAl1EwlA+F" crossorigin="anonymous" defer></script>
-<script src="shared/hero_banner.js?v=1.5.2" integrity="sha384-Mmb5kE9qC0Jg0O0Cxtwjn6KdDBfIaC4dyyCurHevBT5hsWGaRbF85HXhaW5PVRC7" crossorigin="anonymous" defer></script>
+<script src="shared/hero_banner_v1_6_0.js" integrity="sha384-o5oxnM5KvuHLxfq158TEPUm1UqUKGTvdpUV2RYVnff/sqnGseeOzvmeRZwCC2eXW" crossorigin="anonymous" defer></script>
 <script src="shared/home_signup_availability_v1_2.js?v=1.2.0" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
 <script src="shared/hero_layout.js?v=1.1.1" defer></script>
 <script src="shared/home_progressive.js?v=20261109-plant-focus-1" integrity="sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk" crossorigin="anonymous" defer></script>
@@ -2058,7 +2062,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
           </div>
 
           <div class="col-lg-6 pt-4 pt-lg-0" data-about-photo>
-             <img src="/assets/image-display/9ab212d2e86bc30e15173bdb-1600.webp" data-original-src="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/img/about.jpg" loading="lazy" class="img-fluid" alt="협동조합 소개 이미지" id="about-img-src" style="border-radius:8px; width:100%;">
+             <img src="/assets/home-wave1/about-768.webp" srcset="/assets/home-wave1/about-480.webp 480w, /assets/home-wave1/about-768.webp 768w, /assets/home-wave1/about-1200.webp 1200w" sizes="(min-width:1200px) 550px, (min-width:992px) 470px, (min-width:768px) 695px, calc(100vw - 32px)" data-original-src="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/img/about.jpg" width="1600" height="1199" loading="lazy" decoding="async" class="img-fluid" alt="협동조합 소개 이미지" id="about-img-src" style="border-radius:8px; width:100%;">
           </div>
         </div>
 
@@ -2693,9 +2697,9 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
   <script src="footer.js?v=1.0.13"></script>
  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-  <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
   <script src="https://cdn.jsdelivr.net/npm/@srexi/purecounterjs@1.5.0/dist/purecounter_vanilla.js" integrity="sha384-v4ucdM+yXOiQCffr1eJAjJPUVaeCw/Zz4vIGVaqWKBQ+KKkG+QujWt9vHnLa7N3Y" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
   <script src="shared/route_guard.js?v=20260401-1"></script>
   <script src="shared/public_power_monitor_v1_0_8.js?v=1.0.8" integrity="sha384-haO+BVLMbR8ZEw145Hnd5ZDRL478JE/i2BqaKeieiVd21umy2Y2wR+4KhSkw4x3z" crossorigin="anonymous"></script>
@@ -2744,7 +2748,18 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     /* =================================================================
        1. 디자인/애니메이션 초기화 (AOS, Counter, Scroll)
        ================================================================= */
-    AOS.init({ duration: 1000, easing: 'ease-in-out', once: true });
+    function initHomeAos() {
+        const style = document.getElementById('homeAosStyle'), root=document.documentElement;
+        if (!window.AOS || style?.media!=='all' || root.hasAttribute('data-home-aos-ready')
+            || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        try {
+            window.AOS.init({ duration:1000, easing:'ease-in-out', once:true });
+            window.AOS.refreshHard();
+            root.setAttribute('data-home-aos-ready','');
+        } catch (_) {} // Base visibility remains if either optional asset fails.
+    }
+    document.addEventListener('DOMContentLoaded',initHomeAos,{once:true});
+    document.getElementById('homeAosStyle')?.addEventListener('load',()=>queueMicrotask(initHomeAos),{once:true});
   //  new PureCounter();
 
     // 헤더 스크롤 효과
@@ -2977,6 +2992,33 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         appendText(safeTitle.slice(matchIndex + safeHighlight.length));
     }
 
+    window.CoopHomeWaveImages=(()=>{
+        const preview=new URLSearchParams(location.search).get('home_preview')==='1';
+        const aboutOriginal='https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/img/about.jpg';
+        const aboutDisplay='/assets/image-display/9ab212d2e86bc30e15173bdb-1600.webp';
+        const knownHero='https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/site-home/a4e65bb0-aa8e-4cef-a895-cd7865a67fef/1792024748607_4kobgo91.avif';
+        const sizes='(min-width:1200px) 550px, (min-width:992px) 470px, (min-width:768px) 695px, calc(100vw - 32px)';
+        function heroUrl(source) {
+            if (preview||source!==knownHero)return source;
+            const pixels=innerWidth*Math.min(devicePixelRatio||1,2);
+            const width=pixels<=480?480:pixels<=800?800:1280;
+            return '/assets/home-wave1/hero-'+width+'.webp';
+        }
+        function aboutUrl(img,source,display) {
+            const responsive=!preview&&(source===aboutOriginal||display===aboutDisplay);
+            if(responsive){
+                img.sizes=sizes;
+                img.srcset=[480,768,1200].map(width=>'/assets/home-wave1/about-'+width+'.webp '+width+'w').join(', ');
+                img.width=1600;img.height=1199;
+                return '/assets/home-wave1/about-768.webp';
+            }
+            img.removeAttribute('srcset');img.removeAttribute('sizes');
+            img.removeAttribute('width');img.removeAttribute('height');
+            return display;
+        }
+        return Object.freeze({heroUrl,aboutUrl});
+    })();
+
     function applyPublicHomeSettings(settings, { reorder = true } = {}) {
         if (!settings || typeof settings !== 'object') return;
         g_public_home_settings = settings;
@@ -2996,7 +3038,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             heroSubtitle.hidden = !heroSubtitle.textContent.trim();
         }
         if (hero && settings.hero_image_url) {
-            hero.style.setProperty('--hero-background-image', `url(${JSON.stringify(window.CoopDisplayImages?.display(settings.hero_image_url)||String(settings.hero_image_url))})`);
+            const display=window.CoopDisplayImages?.display(settings.hero_image_url)||String(settings.hero_image_url);
+            hero.style.setProperty('--hero-background-image', `url(${JSON.stringify(window.CoopHomeWaveImages.heroUrl(display))})`);
         } else if (hero) {
             hero.style.removeProperty('--hero-background-image');
         }
@@ -4083,7 +4126,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     // ★ [핵심 추가] 사진까지 다 뜨고 나서 "최종 재측량"
     // (이걸 넣어야 인터넷 느린 곳에서도 정확하게 작동합니다)
     window.addEventListener('load', () => {
-        AOS.refresh();
+        window.AOS?.refresh?.();
     });
 
     // [신규 기능] DB 설정에 따라 섹션과 메뉴를 끄고 켜는 함수
@@ -6670,7 +6713,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
             });
         }
         if (window.AOS && typeof AOS.refresh === 'function') {
-            setTimeout(function refreshProgressAos() { AOS.refresh(); }, 100);
+            setTimeout(function refreshProgressAos() { window.AOS?.refresh?.(); }, 100);
         }
     }
 
@@ -6873,7 +6916,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
                 // Unconfigured cooperatives must not borrow the main cooperative's introduction or photograph.
                 ['about-title', 'about-subtitle', 'about-content', 'about-list'].forEach((id) => document.getElementById(id)?.replaceChildren());
                 const image = document.getElementById('about-img-src');
-                if (image) { image.removeAttribute('src'); image.hidden = true; }
+                if (image) { window.CoopHomeWaveImages.aboutUrl(image,'',''); image.removeAttribute('src'); image.hidden = true; }
                 const helper=window.CoopHcrecAbout, columns=document.getElementById('about-content-columns');
                 if(columns&&helper?.matches(g_public_site_context.coop_id))helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),image,{},'');
                 window.CoopAboutDesign?.paint(columns,document.getElementById('about-content'),document.getElementById('about-list'),'',false);
@@ -6893,13 +6936,17 @@ function openPlantDetail(id, trigger = document.activeElement) {
         const supportsSavedStyle=helper?.supportsPresentation(g_public_site_context?.coop_id)&&Object.keys(helper.sanitize(defaultData.presentation)).length>0;
         if(imgEl&&columns&&(helper?.matches(g_public_site_context?.coop_id)||supportsSavedStyle)){
             const original=helper.imageUrl(defaultData.image_url,draft);
-            const shown=original?(helper.imageUrl(window.CoopDisplayImages?.display(original),draft)||original):'';
+            const display=original?(helper.imageUrl(window.CoopDisplayImages?.display(original),draft)||original):'';
+            const shown=window.CoopHomeWaveImages.aboutUrl(imgEl,original,display);
             if(original)imgEl.dataset.originalSrc=original;else delete imgEl.dataset.originalSrc;
             helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),imgEl,defaultData.presentation,shown);
             imgEl.style.display=shown?'block':'none';
         } else if(imgEl) {
-            if (defaultData.image_url) { imgEl.dataset.originalSrc = defaultData.image_url; imgEl.src = window.CoopDisplayImages?.display(defaultData.image_url)||defaultData.image_url; }
-            else imgEl.removeAttribute('src');
+            const source=defaultData.image_url||'';
+            const display=source?(window.CoopDisplayImages?.display(source)||source):'';
+            const shown=window.CoopHomeWaveImages.aboutUrl(imgEl,source,display);
+            if (shown) { imgEl.dataset.originalSrc = source; imgEl.src = shown; }
+            else { imgEl.removeAttribute('src');delete imgEl.dataset.originalSrc; }
             imgEl.hidden = !defaultData.image_url;
             imgEl.style.display = defaultData.image_url ? 'block' : 'none';
         }

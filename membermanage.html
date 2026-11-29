@@ -35,7 +35,6 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/tenant_head.js?v=20260916-1"></script>
 
 <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
-<link href="https://webfontworld.github.io/gmarket/GmarketSans.css" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
@@ -57,17 +56,12 @@ allowKakaoApp: true
 };
 </script>
 <script src="shared/browser_env_guard.js?v=20260421-3"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+<script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="/shared/public_image_index.js?v=20261012-1"></script>
 <script src="/shared/image_display.js?v=20261012-2"></script>
 <script src="/shared/participation_image_display.js?v=20261012-2"></script>
-<script src="/shared/certificate_template_v1_3.js" integrity="sha384-hbU+QQmJMPZbS/hfuJjPqyFjH2Wr0UDkNS1k8ixxnimFhSTaz+jqvDLuYSWwM5fF" crossorigin="anonymous"></script>
-<script src="cert_generator_print_v2.js" integrity="sha384-gkrKKIJ/NAACYBWbUOsLowl64dTt5QROXuexTr8XQm3Dn5zEPtquOh9q004B2GNU" crossorigin="anonymous"></script>
-<script src="shared/contribution_cert_preview_v1_3_1.js" integrity="sha384-3+wrLvO6Au8IDUCAH4fPFB2kmVd5Z965k8wFehCrXR3obPmEOKEXdLieF81+Zu1a" crossorigin="anonymous"></script>
 <script src="shared/member_confirmation.js?v=20261101-preparation-1"></script>
-<script src="https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js" integrity="sha384-xgNdoEQu0JeBEAN3/f7mrS+EPOsrmARCvhS7PEpk7QI2wvo4YOF3xY3EjQGKHAY9" crossorigin="anonymous"></script>
 <script src="badges.js?v=20260828-1"></script>
 <script src="telegram_bot.js"></script>
 <script src="shared/boot_guard.js?v=20260327-1"></script>
@@ -1977,8 +1971,8 @@ NO. <span id="infoMemberId">-</span>
 <div id="viewAddressBox" class="fw-bold p-1 border-bottom" style="min-height: 30px;"></div>
 <div id="editAddressBox" class="addr-edit-group" style="display:none;">
 <div class="d-flex gap-2 mb-2"> 
-<input type="text" id="editAddrMain" class="form-control" placeholder="주소 검색 버튼을 누르세요" readonly onclick="execDaumPostcode()" style="background-color:#fff;">
-<button class="btn btn-secondary" type="button" onclick="execDaumPostcode()" style="white-space:nowrap;">주소 검색</button>
+<input type="text" id="editAddrMain" class="form-control" placeholder="주소 검색 버튼을 누르세요" readonly onclick="execDaumPostcode(this)" style="background-color:#fff;">
+<button class="btn btn-secondary" type="button" onclick="execDaumPostcode(this)" style="white-space:nowrap;">주소 검색</button>
 </div>
 <input type="text" id="editAddrDetail" class="form-control" placeholder="상세 주소를 입력하세요" style="display:none;">
 </div>
@@ -2209,6 +2203,10 @@ NO. <span id="infoMemberId">-</span>
 <button id="memberContributionCertificateView" class="btn btn-outline-success w-100 fw-bold" onclick="downloadCert(this)">
 <i class="bi bi-file-earmark-text me-2"></i>출자증명서 보기
 </button>
+<div id="memberCertificateAssetStatus" class="small mt-2" hidden>
+  <span id="memberCertificateAssetMessage" role="status"></span>
+  <button type="button" class="btn btn-sm btn-outline-secondary ms-1" id="retryMemberCertificateAssets" hidden>다시 불러오기</button>
+</div>
 <hr class="my-4">
 <h6 class="fw-bold">조합원 확인서</h6>
 <p class="small text-muted">발급일 현재 조합원임을 확인하는 문서입니다.</p>
@@ -2718,7 +2716,7 @@ oninput="autoHyphen(this)">
 
 
 <div id="layer" style="display:none;position:fixed;overflow:hidden;z-index:9999;-webkit-overflow-scrolling:touch;">
-<img src="https://t1.kakaocdn.net/postcode/resource/images/close.png" id="btnCloseLayer" style="cursor:pointer;position:absolute;right:-3px;top:-3px;z-index:1" onclick="closeDaumPostcode()" alt="닫기 버튼">
+<button type="button" class="btn-close bg-white" id="btnCloseLayer" style="position:absolute;right:0;top:0;z-index:1" onclick="closeDaumPostcode()" aria-label="주소 검색 닫기"></button>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="footer.js?v=1.0.12"></script>
@@ -2977,7 +2975,55 @@ let portalProfileDirectoryRevision = 0;
 let portalProfileDirectoryPending = null;
 let portalProfileDirectoryFailure = null;
 let portalAddressSearch = null;
+let portalPublicBrandingRevision = 0;
+let portalCertificateAssetIntent = null;
+let portalConfettiPending = null;
+const portalFeatureAssets = (() => {
+const assets = {
+confetti: ['https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js','sha384-xgNdoEQu0JeBEAN3/f7mrS+EPOsrmARCvhS7PEpk7QI2wvo4YOF3xY3EjQGKHAY9',()=>typeof window.confetti==='function'],
+// The supported Kakao URL does not respond with CORS for a cross-origin SRI request.
+postcode: ['https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js','',()=>typeof (window.kakao?.Postcode||window.daum?.Postcode)==='function'],
+certificateTemplate: ['/shared/certificate_template_v1_3.js','sha384-hbU+QQmJMPZbS/hfuJjPqyFjH2Wr0UDkNS1k8ixxnimFhSTaz+jqvDLuYSWwM5fF',()=>typeof window.CoopCertificateTemplate?.paintContribution==='function'],
+certificateGenerator: ['/cert_generator_print_v2.js','sha384-gkrKKIJ/NAACYBWbUOsLowl64dTt5QROXuexTr8XQm3Dn5zEPtquOh9q004B2GNU',()=>typeof generateContributionCert==='function'&&typeof prepareContributionCertCompanyProfile==='function'],
+certificatePreview: ['/shared/contribution_cert_preview_v1_3_1.js','sha384-3+wrLvO6Au8IDUCAH4fPFB2kmVd5Z965k8wFehCrXR3obPmEOKEXdLieF81+Zu1a',()=>typeof window.ContributionCertPreview?.start==='function']
+};
+const pending = new Map();
+function load(name) {
+const [src,integrity,ready] = assets[name];
+if (ready()) return Promise.resolve();
+if (pending.has(name)) return pending.get(name);
+const task = new Promise((resolve,reject)=>{
+const script = document.createElement('script');
+const finish = ok=>{
+  clearTimeout(timer);
+  script.onload=script.onerror=null;
+  if (ok) resolve();
+  else { script.remove(); reject(new Error('PORTAL_ASSET_UNAVAILABLE')); }
+};
+const timer = setTimeout(()=>finish(false),15000);
+script.src=src;
+if (integrity) { script.integrity=integrity;script.crossOrigin='anonymous'; }
+script.onload=()=>finish(ready());
+script.onerror=()=>finish(false);
+document.head.append(script);
+}).finally(()=>pending.delete(name));
+pending.set(name,task);
+return task;
+}
+return {load,async certificate(){
+  for(const name of ['certificateTemplate','certificateGenerator','certificatePreview']) await load(name);
+}};
+})();
+function setPortalCertificateAssetStatus(message='', retry=null) {
+const status=document.getElementById('memberCertificateAssetStatus');
+const button=document.getElementById('retryMemberCertificateAssets');
+document.getElementById('memberCertificateAssetMessage').textContent=message;
+status.hidden=!message;
+button.hidden=!retry;
+button.onclick=retry;
+}
 function invalidatePortalAddressSearch() {
+portalAddressSearch?.opener?.removeAttribute('aria-busy');
 portalAddressSearch = null;
 const layer = document.getElementById('layer');
 if (layer) layer.style.display = 'none';
@@ -3085,6 +3131,8 @@ portalProfileDrafts.clear();
 portalProfileEditor = null;
 portalProfileDraftOwner = '';
 ++portalProfileLoadRevision;
+portalCertificateAssetIntent=null;
+setPortalCertificateAssetStatus();
 portalProfileReadFailure = null;
 ++portalProfileRetryRevision;
 invalidatePortalProfileDirectoryRead(true);
@@ -4480,12 +4528,22 @@ showModal("시스템 오류: DB 연결 실패");
 return;
 }
 
+const entryParams = new URLSearchParams(location.search);
+const educationEntry = ['education_checkin','humanities_handoff','humanities_qr','humanities_account_link','humanities_optional'].some(key=>entryParams.has(key));
+if (educationEntry) {
 await hydrateMembermanagePublicBranding();
 await initializeEducationQrEntry();
+} else {
+const revision=++portalPublicBrandingRevision;
+void hydrateMembermanagePublicBranding(()=>revision===portalPublicBrandingRevision&&!curAuth?.id&&!portalBootInProgress);
+void initializeEducationQrEntry();
+}
 
 // 3. 인증 상태 변경 감지
 _supabase.auth.onAuthStateChange(async (event, session) => {
 if (!session || (curAuth?.id && curAuth.id !== session.user?.id)) {
+portalCertificateAssetIntent=null;
+setPortalCertificateAssetStatus();
 hcrecReferralProfile?.clear();
 clearMemberReferralPanels();
 window.ContributionCertPreview?.clear({restoreFocus:false});
@@ -4497,6 +4555,7 @@ resetFamilyRegistrationDraft();
 if (typeof showLoading === 'function') showLoading(false);
 
 if (session) {
+++portalPublicBrandingRevision;
 sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
 hidePortalRetryState();
 curAuth = session.user || curAuth;
@@ -5164,6 +5223,7 @@ return dest.href;
 			});
 
 		async function handleLoginSuccess(user) {
+		if (user?.id) ++portalPublicBrandingRevision;
 		return runPortalBoot(user);
 		}
 
@@ -5877,6 +5937,8 @@ retainPortalConnectDraft();++portalConnectSearchRevision;cancelPortalFamilyList(
 portalConnectPending = null;
 ++portalApplicationGeneration;++portalApplicationRequest;
 const profileLoadRevision = ++portalProfileLoadRevision;
+portalCertificateAssetIntent=null;
+setPortalCertificateAssetStatus();
 const profileLoadActor = String(curAuth?.id || '');
 const currentProfileLoad = () => profileLoadRevision === portalProfileLoadRevision && profileLoadActor === String(curAuth?.id || '');
 invalidatePortalProfileDirectoryRead();
@@ -6570,10 +6632,11 @@ for (const name of templates) document.body.classList.toggle('home-template-' + 
 document.body.dataset.memberHomePaletteReady = 'true';
 }
 
-async function hydrateMembermanagePublicBranding() {
+async function hydrateMembermanagePublicBranding(isCurrent=()=>true) {
 if (!_supabase) return currentMemberCoopName;
 try {
 const { data, error } = await _supabase.rpc('get_public_site_context');
+if (!isCurrent()) return currentMemberCoopName;
 if (error) throw error;
 const context = Array.isArray(data) ? data[0] : data;
 const coopName = String(context?.coop_name || '').trim();
@@ -6582,6 +6645,7 @@ currentMemberCoopName = coopName;
 writeMembermanageBrandingCache(coopName, context?.coop_id || '');
 applyMembermanageBranding();
 const { data: footerSettings, error: footerSettingsError } = await _supabase.rpc('get_public_home_settings');
+if (!isCurrent()) return currentMemberCoopName;
 if (footerSettingsError) throw footerSettingsError;
 applyMembermanageHomepagePalette(footerSettings, coopName);
 if (typeof window.applyFooterSiteProfile === 'function') {
@@ -10164,11 +10228,34 @@ await window.MemberConfirmation.open({client:_supabase,memberId,coopId,isCurrent
 }
 async function downloadCert(triggerElement = null) {
 if (!curMem || !curAuth) return;
-if (!window.ContributionCertPreview) return showModal('증명서 미리보기를 불러오지 못했습니다. 화면을 새로고침해 주세요.');
 const openerFocus = (triggerElement && typeof triggerElement.focus === 'function' && triggerElement.isConnected)
   ? triggerElement
   : document.activeElement;
 const revision = portalProfileLoadRevision;
+const target = curMem.id, actor = curAuth.id, coopAtStart = currentMemberCoopId;
+const openerWasVisible=!!openerFocus?.getClientRects().length;
+const sameAssetContext = () => revision === portalProfileLoadRevision && curMem?.id === target && curAuth?.id === actor
+  && currentMemberCoopId === coopAtStart && (!openerWasVisible||!!openerFocus.getClientRects().length);
+if (!window.ContributionCertPreview) {
+if(portalCertificateAssetIntent?.current())return;
+const intent={current:sameAssetContext};
+portalCertificateAssetIntent=intent;
+setPortalCertificateAssetStatus('증명서 도구를 불러오고 있습니다.');
+try {
+await portalFeatureAssets.certificate();
+if (portalCertificateAssetIntent!==intent || !sameAssetContext()) return;
+setPortalCertificateAssetStatus();
+} catch (_) {
+if (portalCertificateAssetIntent===intent && sameAssetContext())
+setPortalCertificateAssetStatus('증명서 도구를 불러오지 못했습니다.',()=>downloadCert(openerFocus));
+return;
+} finally {
+if (portalCertificateAssetIntent===intent) {
+portalCertificateAssetIntent=null;
+if(!sameAssetContext())setPortalCertificateAssetStatus();
+}
+}
+}
 if (contributionCertificateBusy && contributionCertificateRun?.phase === 'preparation' && !contributionCertificateRun.preview?.isCurrent()) {
 const previous = contributionCertificateRun;previous.preview?.close();
 if (contributionCertificateRun === previous) { contributionCertificateRun = null;contributionCertificateBusy = false; }
@@ -10649,15 +10736,24 @@ document.getElementById('corpNoError').style.display = 'none';
 }
 
 // [수정] 다음 주소 찾기 (검색 완료 시 상세주소창 노출)
-function execDaumPostcode() {
+async function execDaumPostcode(opener = document.activeElement) {
 const editor = portalProfileEditor;
-if (!isCurrentPortalProfileEditor(editor) || !editor.editing || portalProfileSaving) return;
+if (!isCurrentPortalProfileEditor(editor) || !editor.editing || portalProfileSaving || portalAddressSearch) return;
 var element_layer = document.getElementById('layer');
 const main = document.getElementById('editAddrMain'), detail = document.getElementById('editAddrDetail');
-const request = {editor,revision:portalProfileLoadRevision,main:main.value,detail:detail.value};
+const request = {editor,revision:portalProfileLoadRevision,main:main.value,detail:detail.value,opener};
 portalAddressSearch = request;
+request.opener?.setAttribute('aria-busy','true');
 try {
-new daum.Postcode({
+await portalFeatureAssets.load('postcode');
+if (portalAddressSearch !== request) return;
+if (!isCurrentPortalProfileEditor(editor) || !editor.editing || portalProfileSaving
+    || request.revision !== portalProfileLoadRevision || main.value !== request.main || detail.value !== request.detail) {
+invalidatePortalAddressSearch();return;
+}
+request.opener?.removeAttribute('aria-busy');
+const Postcode=window.kakao?.Postcode||window.daum?.Postcode;
+new Postcode({
 oncomplete: function(data) {
 if (portalAddressSearch !== request || !isCurrentPortalProfileEditor(editor) || !editor.editing || portalProfileSaving
     || request.revision !== portalProfileLoadRevision || element_layer.style.display === 'none'
@@ -10699,7 +10795,7 @@ detailInput.focus();                 // 커서 이동
 element_layer.style.display = 'none';
 },
 onclose: function() {
-if (portalAddressSearch === request) invalidatePortalAddressSearch();
+if (portalAddressSearch === request) closeDaumPostcode();
 },
 width : '100%',
 height : '100%',
@@ -10708,6 +10804,7 @@ maxSuggestItems : 5
 
 element_layer.style.display = 'block';
 initLayerPosition();
+document.getElementById('btnCloseLayer')?.focus();
 } catch (_) {
 if (portalAddressSearch === request) {
 invalidatePortalAddressSearch();
@@ -10735,7 +10832,9 @@ element_layer.style.top = (((window.innerHeight || document.documentElement.clie
 
 // (보조) 닫기 버튼용 함수
 function closeDaumPostcode() {
+const opener=portalAddressSearch?.opener;
 invalidatePortalAddressSearch();
+if (opener?.isConnected) opener.focus();
 }
 
 // ==========================================
@@ -10749,20 +10848,23 @@ const dd = String(today.getDate()).padStart(2,'0');
 const userBirthMMDD = rrn.substring(2, 6); // 주민번호 3~6번째 (MMDD)
 
 if(userBirthMMDD === mm + dd) {
+const banner = document.getElementById('birthdayBanner');
+document.getElementById('birthdayMsgName').innerText = name;
+banner.style.display = 'block';
 // 세션 스토리지 체크 (새로고침 시 계속 터지는 것 방지)
 if(!sessionStorage.getItem('birthdayShown')) {
 fireConfetti();
 sessionStorage.setItem('birthdayShown', 'true');
 }
-const banner = document.getElementById('birthdayBanner');
-document.getElementById('birthdayMsgName').innerText = name;
-banner.style.display = 'block';
 }
 }
 function fireConfetti() {
-if(window.confetti) {
-confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
-}
+const banner=document.getElementById('birthdayBanner'), revision=portalProfileLoadRevision, actor=curAuth?.id, member=curMem?.id;
+if (!banner?.getClientRects().length || portalConfettiPending) return;
+portalConfettiPending=portalFeatureAssets.load('confetti').then(()=>{
+if (revision===portalProfileLoadRevision && actor===curAuth?.id && member===curMem?.id && banner.getClientRects().length)
+window.confetti({ particleCount:150, spread:70, origin:{y:0.6}, disableForReducedMotion:true });
+}).catch(()=>{}).finally(()=>{portalConfettiPending=null;});
 }
 
 // ==========================================
