@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.282
-Change: 2026-11-29 - 추가 출자 확인 창에 입금 계좌·모바일 토스 이동.
+Version: v1.0.283
+Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-11-29 - 추가 출자 확인 창에 입금 계좌·모바일 토스
 <script src="shared/member_portal_layout_v3.js" integrity="sha384-0LHGcdA1KWGdWOu8N8dlIu19fbPlIjeDV7IlOqHT130xWm0NHBEvrqlv3VV1lJVy" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.0.0" integrity="sha384-jtATHqquVpgAt53KhJw+rZZEvbTTxWp9g1PcJOi9qbwMkc53jicI7t6EUcW4bIN1" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.282 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.283 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -73,6 +73,7 @@ allowKakaoApp: true
 <script src="shared/boot_guard.js?v=20260327-1"></script>
 <script src="shared/route_guard.js?v=20260401-1"></script>
 <script src="shared/member_capital.js?v=1.1.0" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
+<script src="/erp/number_input_v2.js" integrity="sha384-fID83igBzdkXCKo3AZ85CVEoQAtfgslvW4x0WcYPJLwaJ+RF/S/aBF0DQDdNTwr2" crossorigin="anonymous" defer></script>
 <script src="shared/auth_email_helper.js?v=1.0.0"></script>
 <script src="shared/login_request_guard.js?v=20261027-2" integrity="sha384-cCS2ZhdA9A6u7aN6BvtdihFJhmnRbS6WorVVEHSr2SOk0EkPrCEfvKOOFaQkKBTC" crossorigin="anonymous"></script>
 <script src="shared/auth_broker_helper.js?v=20261006-2"></script>
@@ -2108,7 +2109,7 @@ NO. <span id="infoMemberId">-</span>
 </div>
 <div class="mb-3">
 <label class="form-label small" for="exAmount">약정 금액</label>
-<input type="number" id="exAmount" class="form-control" placeholder="금액 입력" oninput="refreshPortalCapitalLimit()" aria-describedby="extraCapitalLimitHint">
+<input type="text" inputmode="numeric" data-number-group id="exAmount" class="form-control" placeholder="금액 입력" oninput="refreshPortalCapitalLimit(true)" aria-describedby="extraCapitalLimitHint">
 <div id="extraCapitalLimitHint" class="form-text small" aria-live="polite"></div>
 </div>
 <button class="btn btn-success w-100 fw-bold" onclick="submitApplication('extra')">신청하기</button>
@@ -2123,7 +2124,7 @@ NO. <span id="infoMemberId">-</span>
 </div>
 <div class="mb-3">
 <label class="form-label small" for="redAmount">환급 요청액</label>
-<input type="number" id="redAmount" class="form-control" placeholder="금액 입력" aria-describedby="redLimitDisplay">
+<input type="text" inputmode="numeric" data-number-group id="redAmount" class="form-control" placeholder="금액 입력" aria-describedby="redLimitDisplay">
 <span id="redLimitDisplay" class="limit-text"></span>
 </div>
 <div class="form-check mb-3">
@@ -3275,7 +3276,16 @@ return ['exAmount','redAmount','checkRedAgree','wdReason','checkWdAgree']
     .map(id => document.getElementById(id)).filter(Boolean);
 }
 function portalApplicationSnapshot() {
-return portalApplicationFields().map(n => [n.id,n.type === 'checkbox' ? n.checked : n.value]);
+return portalApplicationFields().map(n => [n.id,portalApplicationFieldValue(n)]);
+}
+function portalApplicationFieldValue(input) {
+if (input.type === 'checkbox') return input.checked;
+if (input.hasAttribute('data-number-group')) return window.ERPNumberInput?.raw(input.value) ?? input.value;
+return input.value;
+}
+function portalContributionAmount(input) {
+const raw = portalApplicationFieldValue(input);
+return /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
 }
 function portalApplicationOwner(member = curMem) {
 const actor = String(curAuth?.id || ''), coop = String(currentMemberCoopId || member?.coop_id || '');
@@ -3304,6 +3314,7 @@ const owner = portalApplicationOwner(member);
 if (portalApplicationState && portalApplicationState.owner !== owner) clearPortalApplicationDrafts();
 const key = JSON.stringify([owner,String(member?.id || '')]);
 const draft = portalApplicationDrafts.get(key),values = new Map(draft?.values || []);
+window.ERPNumberInput?.refresh(document.getElementById('actionArea'));
 portalApplicationFields().forEach(n => { if(n.type === 'checkbox') n.checked = values.get(n.id) === true; else n.value = values.get(n.id) || ''; });
 const reduction = document.getElementById('redAmount');
 if (reduction) { reduction.disabled = false; reduction.oninput = null; reduction.placeholder = '금액 입력'; }
@@ -3330,7 +3341,7 @@ if (!request || !currentPortalApplicationState(request.state)) return;
 const submitted = new Map(JSON.parse(request.values));
 const ids = request.type === 'extra' ? ['exAmount'] : request.type === 'reduction' ? ['redAmount','checkRedAgree'] : ['wdReason','checkWdAgree'];
 portalApplicationFields().filter(n => ids.includes(n.id)).forEach(n => {
-const value = n.type === 'checkbox' ? n.checked : n.value;
+const value = portalApplicationFieldValue(n);
 if(value === submitted.get(n.id)) { if(n.type === 'checkbox') n.checked = false; else n.value = ''; }
 });
 retainPortalApplicationDraft();
@@ -6584,11 +6595,20 @@ return currentMemberCoopName;
 }
 
 let portalCapitalRules = null;
-function refreshPortalCapitalLimit() {
+function refreshPortalCapitalLimit(warn = false) {
 const rules = portalCapitalRules, hint = document.getElementById('extraCapitalLimitHint');
-if (!rules || !hint) return;
-const existing = Math.max(Number(curMem?.total_capital || 0),0), amount = document.getElementById('exAmount').value;
-const exceeded = amount && !CoopMemberCapital.withinLimit(amount,rules,existing);
+const input = document.getElementById('exAmount');
+if (!rules || !hint || !input) return;
+const existing = Math.max(Number(curMem?.total_capital || 0),0), amount = portalContributionAmount(input);
+const maximum = CoopMemberCapital.maximum(rules,existing);
+const exceeded = maximum !== null && amount > maximum;
+if (warn && exceeded) {
+input.value = maximum > 0 ? maximum : '';
+hint.textContent = CoopMemberCapital.limitGuidance(rules,existing,true);
+hint.classList.remove('text-danger');
+showModal(`최대 ${maximum.toLocaleString()}원까지만 가능합니다.`);
+return;
+}
 hint.textContent = exceeded ? CoopMemberCapital.limitWarning(rules,existing,true) : CoopMemberCapital.limitGuidance(rules,existing,true);
 hint.classList.toggle('text-danger',!!exceeded);
 }
@@ -9451,12 +9471,16 @@ catch (_) { if(currentPortalApplicationRequest(request)) showModal('출자 기�
 if (!currentPortalApplicationRequest(request)) return;
 
 if(type === 'extra') {
-amount = Number(document.getElementById('exAmount').value);
+const input = document.getElementById('exAmount');
+if (!input.reportValidity()) return;
+amount = portalContributionAmount(input);
 if(!CoopMemberCapital.valid(amount, rules, false)) return showModal(`${rules.unit.toLocaleString()}원 단위로 입력해주세요.`);
 if(!CoopMemberCapital.withinLimit(amount,rules,Math.max(totalCap,0))) return showModal(CoopMemberCapital.limitWarning(rules,Math.max(totalCap,0),true));
 } 
 else if(type === 'reduction') {
-amount = Number(document.getElementById('redAmount').value);
+const input = document.getElementById('redAmount');
+if (!input.reportValidity()) return;
+amount = portalContributionAmount(input);
 if(!CoopMemberCapital.valid(amount, rules, false)) return showModal(`${rules.unit.toLocaleString()}원 단위로 입력해주세요.`);
 if(totalCap - amount < rules.minimum) return showModal(`잔액 ${rules.minimum.toLocaleString()}원 이상 유지해야 합니다.
 (현재: ${totalCap.toLocaleString()}원)`);
@@ -10049,6 +10073,10 @@ if(['extra','reduction','withdraw','cert'].includes(type)) window.MemberPortalPu
 if(type === 'extra') {
 loadExtraCapitalDepositAccount(true);
 refreshPortalCapitalLimit();
+if (!portalCapitalRules) void loadMemberCapitalRules().then(()=>{
+const input = document.getElementById('exAmount');
+if (document.activeElement === input && !input.closest('.hidden')) refreshPortalCapitalLimit(true);
+}).catch(()=>{});
 }
 
 if(type === 'withdraw') {
@@ -10092,6 +10120,11 @@ if(directRetry){directRetry.setAttribute('aria-disabled','false');directRetry.te
 }
 }
 if(!currentReduction()) return;
+applyPortalReductionLimit(rules);
+}
+}
+
+function applyPortalReductionLimit(rules) {
 const total = Number(curMem.total_capital || 0);
 const limit = Math.floor((total - rules.minimum) / rules.unit) * rules.unit;
 const display = document.getElementById('redLimitDisplay');
@@ -10100,6 +10133,7 @@ const input = document.getElementById('redAmount');
 if(limit <= 0) {
 display.innerText = "현재 감자 신청 불가 (잔액 부족)";
 input.disabled = true;
+input.oninput = null;
 input.placeholder = "신청 불가";
 } else {
 display.innerText = `최대 신청 가능: ${limit.toLocaleString()}원`;
@@ -10107,12 +10141,11 @@ input.disabled = false;
 input.placeholder = `최대 ${limit.toLocaleString()}`;
 
 input.oninput = function() {
-if(Number(this.value) > limit) {
+if(portalContributionAmount(this) > limit) {
 this.value = limit;
 showModal(`최대 ${limit.toLocaleString()}원까지만 가능합니다.`); // alert -> showModal
 }
 };
-}
 }
 }
 
