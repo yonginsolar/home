@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.9 | 2026-11-22 · 활동 목록 바로가기 -->
+<!-- Version: v1.0.10 | 2026-11-29 · 조회 권한 거절 시 이전 집계 제거 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261010-9-uimodal-20261013-1"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.9 | participation_analytics.html');</script>
+  <script>console.log('[Version] v1.0.10 | participation_analytics.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -281,6 +281,12 @@
       document.getElementById('generatedAt').textContent = '';
     }
 
+    function analyticsAccessDenied(error) {
+      return ['401','403','42501','PGRST301','PGRST302','PT401','PT403','session_not_found','refresh_token_not_found','bad_jwt']
+        .some(code => code === String(error?.status) || code === String(error?.code))
+        || error?.name === 'AuthSessionMissingError';
+    }
+
     function analyticsReadCurrent(owner, sequence, from, to, allowHidden = false) {
       return owner.userId === analyticsReadOwner.userId && owner.coopId === analyticsReadOwner.coopId
         && owner.revision === analyticsReadOwner.revision && sequence === analyticsReadSequence
@@ -290,6 +296,7 @@
 
     async function analyticsReadAuthorized(owner) {
       const [auth, result] = await Promise.all([_supabase.auth.getUser(), _supabase.rpc('get_my_erp_runtime')]);
+      if (analyticsAccessDenied(auth.error) || analyticsAccessDenied(result.error)) return false;
       if (auth.error || result.error) throw auth.error || result.error;
       const runtime = result.data;
       return auth.data?.user?.id === owner.userId && runtime?.coop_id === owner.coopId
@@ -573,7 +580,11 @@
         document.getElementById('activityListJump').disabled = false;
       } catch (error) {
         if (!isCurrent()) return;
-        if (error?.code === '42501') clearAnalyticsResults();
+        if (analyticsAccessDenied(error)) {
+          clearAnalyticsResults();
+          showError('현재 조합과 조회 권한을 다시 확인해 주세요.');
+          return;
+        }
         showError(controller.signal.aborted ? '조회 시간이 길어지고 있습니다. 조회를 눌러 다시 확인해 주세요.' : '참여 현황을 불러오지 못했습니다. 조회를 눌러 다시 확인해 주세요.');
       } finally {
         clearTimeout(timer);
