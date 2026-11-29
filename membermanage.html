@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.283
+Version: v1.0.284
 Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내.
 -->
 <html lang="ko">
@@ -20,7 +20,7 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/member_portal_layout_v3.js" integrity="sha384-0LHGcdA1KWGdWOu8N8dlIu19fbPlIjeDV7IlOqHT130xWm0NHBEvrqlv3VV1lJVy" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.0.0" integrity="sha384-jtATHqquVpgAt53KhJw+rZZEvbTTxWp9g1PcJOi9qbwMkc53jicI7t6EUcW4bIN1" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.283 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.284 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -2844,6 +2844,7 @@ const activeFund = window.MemberPortalPurposeController?.getSelectedFund?.() || 
 if (current() && activeFund) await toggleTab(activeFund,null,{restore:true,direct:true});
 }
 } else if(key==='profile') {
+if(current())syncHcrecReferralProfile();
 setProfileDetailsExpanded(true);
 if(current()&&canUsePortalPartner())void toggleTab('partner',null,{restore:true});
 }
@@ -2883,6 +2884,8 @@ if(key!=='activity'||state.activity)return;
 state.activity=true;checkSolarMapVisibility(portalDocumentRoles);void loadQuizPilotEntry();void loadBoard('free',null,20);
 if(typeof Badges==='undefined')return;
 try {
+if(state.member===getRootMemberProfileId())await loginBadgeGrantRun?.promise;
+if(!current())return;
 await ensureProfileBadgesGranted(state.member);if(!current())return;
 const stage=document.createElement('div');stage.id='portalBadgeStage-'+state.revision;stage.hidden=true;stage.setAttribute('aria-hidden','true');state.badgeStage=stage;document.body.append(stage);
 try { await Badges.render(stage.id,state.member,_supabase);if(current())document.getElementById('badgeContainer').replaceChildren(...stage.childNodes); }
@@ -3711,6 +3714,7 @@ const portalBoardListState = { revision:0, pending:null, rows:[], offset:0, curs
 let suppressSessionExpiredHandling = false;
 let portalBootInProgress = false;
 let portalBootReadyUserId = '';
+let portalBootGeneration = 0, portalBootRun = null, loginBadgeGrantRun = null;
 let memberAccessContext = null;
 window.__memberAppLocks = { submitApplication: false, cancelApplication: false, modifyApplication: false, requestConnect: false, submitFamily: false, submitPost: false, disconnectRelation: false };
 const KST_TZ_MEMBER = 'Asia/Seoul';
@@ -4232,8 +4236,8 @@ if (error || !data?.session?.access_token) throw new Error('조합원 로그인�
 return data.session.access_token;
 } // End of currentCoopAccessToken
 
-async function handlePendingHumanitiesCourseCheckIn() {
-if (pendingHumanitiesCourseCheckIn) return;
+async function handlePendingHumanitiesCourseCheckIn(isCurrent = () => true) {
+if (pendingHumanitiesCourseCheckIn || !isCurrent()) return;
 const handoffToken = getHumanitiesHandoffToken();
 const humanitiesQr = getHumanitiesQrToken();
 if (!handoffToken || !humanitiesQr || !curAuth || !curMem) return;
@@ -4241,18 +4245,22 @@ pendingHumanitiesCourseCheckIn = true;
 showLoading(true, '연동 교육 출석을 확인하는 중...');
 try {
 const accessToken = await currentCoopAccessToken();
+if (!isCurrent()) return;
 const partner = await callEducationIntegration(HUMANITIES_INTEGRATION_URL, COOP_PUBLISHABLE_KEY, {
 action:'complete_authenticated_member_handoff', handoff_token:handoffToken
 }, accessToken);
+if (!isCurrent()) return;
 const humanitiesResult = await callEducationIntegration(HUMANITIES_CHECKIN_URL, HUMANITIES_PUBLISHABLE_KEY, {
 action:'partner_checkin', qr_token:humanitiesQr, partner_receipt:partner.receipt_token,
 age_confirmed:true, privacy_consent:true, terms_version:HUMANITIES_CHECKIN_TERMS_VERSION,
 optional_handoff_token:getHumanitiesOptionalToken() || null
 });
+if (!isCurrent()) return;
 window.location.replace(humanitiesReturnUrl({
 partner_status:'success', optional_warning:humanitiesResult?.optional_info_save_failed === true ? '1' : null
 }));
 } catch (error) {
+if (!isCurrent()) return;
 CoopSafeLog.error("authenticated humanities check-in failed:", error?.message || error);
 if (error?.fallback === true || error?.code === 'MEMBER_NOT_FOUND') {
 window.location.replace(humanitiesReturnUrl({
@@ -4263,7 +4271,7 @@ return;
 setEducationQrInlineStatus(error?.message || '연동 교육 출석을 완료하지 못했습니다. 잠시 후 다시 시도해주세요.', 'danger');
 } finally {
 pendingHumanitiesCourseCheckIn = false;
-showLoading(false);
+if (isCurrent()) showLoading(false);
 }
 } // End of handlePendingHumanitiesCourseCheckIn
 
@@ -4526,9 +4534,7 @@ showModal("시스템 오류: DB 연결 실패");
 return;
 }
 
-const entryParams = new URLSearchParams(location.search);
-const educationEntry = ['education_checkin','humanities_handoff','humanities_qr','humanities_account_link','humanities_optional'].some(key=>entryParams.has(key));
-if (educationEntry) {
+if (hasPortalHandoffEntry()) {
 await hydrateMembermanagePublicBranding();
 await initializeEducationQrEntry();
 } else {
@@ -4539,7 +4545,10 @@ void initializeEducationQrEntry();
 
 // 3. 인증 상태 변경 감지
 _supabase.auth.onAuthStateChange(async (event, session) => {
-if (!session || (curAuth?.id && curAuth.id !== session.user?.id)) {
+const changingAccount = !!(curAuth?.id && curAuth.id !== session?.user?.id);
+if (!session || changingAccount) {
+invalidatePortalBootIdentity();
+if (changingAccount && session) showOnly('loginSection');
 portalCertificateAssetIntent=null;
 setPortalCertificateAssetStatus();
 hcrecReferralProfile?.clear();
@@ -4549,9 +4558,6 @@ window.MemberTelegramConnection?.clear();
 clearPortalProfileEdits();
 resetFamilyRegistrationDraft();
 }
-// 로딩바 끄기 (결정 났음)
-if (typeof showLoading === 'function') showLoading(false);
-
 if (session) {
 ++portalPublicBrandingRevision;
 sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
@@ -4581,6 +4587,7 @@ return;
 handleLoginSuccess(session.user);
 } else {
 curAuth = null;
+showLoading(false);
 loginOtpFlow?.authChanged();
 portalBootReadyUserId = '';
 memberAccessContext = null;
@@ -4600,6 +4607,31 @@ showOnly('loginSection');
 }
 });
 });
+
+function hasPortalHandoffEntry() {
+const params = new URLSearchParams(location.search);
+return ['education_checkin','humanities_handoff','humanities_qr','humanities_account_link','humanities_optional'].some(key=>params.has(key));
+}
+
+function invalidatePortalBootIdentity() {
+++portalBootGeneration;
+++portalProfileLoadRevision;
+portalBootRun = null;
+portalBootInProgress = false;
+portalBootReadyUserId = '';
+loginBadgeGrantRun?.controller.abort();
+loginBadgeGrantRun = null;
+rootMemberProfileId = null;
+memberAccessContext = null;
+curMem = null;
+currentMemberCoopId = null;
+coopRuntimeModules = null;
+coopRuntimeProfile = '';
+coopRuntimeFormalName = '';
+loadMemberCapitalRules.cancel?.();
+invalidatePortalProfileDirectoryRead(true);
+invalidateIncomingConnects();
+}
 
 window.addEventListener('pageshow', async () => {
 if (portalBootInProgress || hasPortalAuthenticatedUser()) return;
@@ -5019,16 +5051,18 @@ return dest.href;
 
 		// [수정] 로그인 성공 후 처리 (세션 스토리지를 확인하여 마지막 프로필 유지)
 		// [신규] 로그인 시 뱃지 자동 지급 (서버에서 멱등 처리)
-		async function ensureLoginBadgesGranted() {
+		async function ensureLoginBadgesGranted(currentBoot, runtime, signal) {
 		  try {
-		    if (!_supabase || !curAuth || !curAuth.id) return;
-		    if (!coopRuntimeProfile) await loadCoopRuntimeModules();
-		    if (isSiteMemberPortalProfile()) return;
-
-	    const key = `login_badges_granted:${curAuth.id}`;
+		    const actor = String(curAuth?.id || '');
+		    if (!_supabase || !actor || !currentBoot()) return;
+		    const key = `login_badges_granted:${actor}`;
 	    if (sessionStorage.getItem(key) === '1') return;
+		    const scope = runtime === undefined ? await readCoopRuntimeModules() : runtime;
+		    if (!currentBoot() || String(curAuth?.id || '') !== actor || !scope || scope.runtime_profile === 'site_member') return;
 
-	    const { data, error } = await _supabase.rpc('grant_login_badges');
+	    const request = _supabase.rpc('grant_login_badges');
+	    const { data, error } = await (typeof request.abortSignal === 'function' ? request.abortSignal(signal) : request);
+	    if (!currentBoot() || String(curAuth?.id || '') !== actor) return;
 	    if (error) {
 	      CoopSafeLog.warn("grant_login_badges error:", error);
 	      return;
@@ -5041,8 +5075,16 @@ return dest.href;
 
 	    sessionStorage.setItem(key, '1');
 	  } catch (e) {
-	    CoopSafeLog.warn("ensureLoginBadgesGranted failed:", e);
+	    if (currentBoot()) CoopSafeLog.warn("ensureLoginBadgesGranted failed:", e);
 		  }
+		}
+
+		function startPortalLoginBadgeGrant(currentBoot, runtime) {
+		  const controller = new AbortController();
+		  const run = {controller,promise:ensureLoginBadgesGranted(currentBoot,runtime,controller.signal)};
+		  loginBadgeGrantRun = run;
+		  void run.promise.finally(() => { if (loginBadgeGrantRun === run) loginBadgeGrantRun = null; });
+		  return run.promise;
 		}
 
 		// [신규] 프로필 전환(단체/가족 등) 시에도 뱃지 자동 지급
@@ -5051,18 +5093,20 @@ return dest.href;
 		async function ensureProfileBadgesGranted(profileUid) {
 		  try {
 		    if (!_supabase || !curAuth || !curAuth.id || !profileUid) return;
-		    if (!coopRuntimeProfile) await loadCoopRuntimeModules();
-		    if (isSiteMemberPortalProfile()) return;
+		    const actor = curAuth.id, coop = currentMemberCoopId, revision = portalProfileLoadRevision;
+		    const current = () => curAuth?.id === actor && currentMemberCoopId === coop
+		      && portalProfileLoadRevision === revision && String(curMem?.id) === String(profileUid);
+		    if (!current() || profileUid === getRootMemberProfileId()) return;
+		    const runtime = coopRuntimeProfile || (await readCoopRuntimeModules())?.runtime_profile;
+		    if (!current() || !runtime || runtime === 'site_member') return;
 
-		    // 본인은 기존 로직(ensureLoginBadgesGranted)에서 처리
-		    if (profileUid === getRootMemberProfileId()) return;
-
-		    const key = `profile_badges_granted:${curAuth.id}:${profileUid}`;
+		    const key = `profile_badges_granted:${actor}:${profileUid}`;
 		    if (sessionStorage.getItem(key) === '1') return;
 
 		    const { data, error } = await _supabase.rpc('grant_login_badges_for_profile', {
 		      p_member_uid: profileUid
 		    });
+		    if (!current()) return;
 		    if (error) {
 		      CoopSafeLog.warn("grant_login_badges_for_profile error:", error);
 		      return;
@@ -5108,16 +5152,16 @@ return dest.href;
 			curMem = null;
 			}
 
-			async function loadDashboardDataWithProfileFallback(targetUuid, fallbackUuid) {
+			async function loadDashboardDataWithProfileFallback(targetUuid, fallbackUuid, options) {
 			const safeTargetUuid = normalizePortalProfileId(targetUuid);
 			const safeFallbackUuid = normalizePortalProfileId(fallbackUuid);
 			const firstUuid = safeTargetUuid || safeFallbackUuid;
 			if (!firstUuid) throw new Error('회원 정보를 불러올 수 없습니다.');
 
 			try {
-			await loadDashboardData(firstUuid, { rethrowOnError: true });
-			return;
+			return await loadDashboardData(firstUuid, { ...options, rethrowOnError: true });
 			} catch (error) {
+			if (!options.currentBoot()) return;
 			if (
 			safeFallbackUuid &&
 			firstUuid !== safeFallbackUuid &&
@@ -5125,24 +5169,44 @@ return dest.href;
 			) {
 			CoopSafeLog.warn("active profile is unavailable; falling back to root member profile:", error);
 			clearStaleActiveProfile(firstUuid);
-			await loadDashboardData(safeFallbackUuid, { rethrowOnError: true });
-			return;
+			return await loadDashboardData(safeFallbackUuid, { ...options, rethrowOnError: true });
 			}
 			throw error;
 			}
 			}
 
-			const runPortalBoot = BootGuard.createSingleFlightAction(async (user) => {
+			function runPortalBoot(user) {
+			const actor = String(user?.id || '').trim();
+			if (!actor) return;
+			if (portalBootRun?.actor === actor) return portalBootRun.promise;
+			if (curAuth?.id && curAuth.id !== actor) {
+			invalidatePortalBootIdentity();
+			showOnly('loginSection');
+			}
+			const generation = ++portalBootGeneration;
+			const run = {actor, promise:null};
+			portalBootRun = run;
 			portalBootInProgress = true;
 			curAuth = user;
+			const currentBoot = () => generation === portalBootGeneration && curAuth?.id === actor;
 			hidePortalRetryState();
 			showLoading(true, '정보 확인 중...');
 
+			run.promise = bootPortalForUser(user, currentBoot).finally(() => {
+			if (portalBootRun !== run) return;
+			portalBootRun = null;
+			portalBootInProgress = false;
+			if (currentBoot()) showLoading(false);
+			});
+			return run.promise;
+			}
+
+			async function bootPortalForUser(user, currentBoot) {
 		try {
 		if(existingMemberConnectRequested()){
 		const linked=await _supabase.rpc('get_my_member_access_context');
+		if(!currentBoot())return;
 		if(linked.error)throw linked.error;
-		if(curAuth?.id!==user?.id)return;
 		if(!linked.data?.found){
 		if(isDirectSocialPortalSession(user)&&!user.email_confirmed_at)openSocialEmailVerificationModal();
 		else{document.getElementById('manualMatchModal').style.display='none';openPortalIdentityClaim();}
@@ -5150,6 +5214,7 @@ return dest.href;
 		}
 		}
 		const { data: claimRes, error: claimErr } = await _supabase.rpc('claim_member_profile');
+		if (!currentBoot()) return;
 		if (claimErr) throw claimErr;
 
 		if (!claimRes || !claimRes.success) {
@@ -5166,12 +5231,14 @@ return dest.href;
 		try{sessionStorage.removeItem(EXISTING_MEMBER_CONNECT_INTENT);}catch(_){}
 
 		const { data: accessContext, error: accessContextError } = await _supabase.rpc('get_my_member_access_context');
+		if (!currentBoot()) return;
 		if (accessContextError) throw accessContextError;
 		memberAccessContext = accessContext || null;
 
 		if (['former', 'expelled'].includes(String(memberAccessContext?.access_mode || ''))) {
 		document.getElementById('headerLogoutBtn').classList.remove('hidden');
-		await renderFormerMemberPortal();
+		await renderFormerMemberPortal(currentBoot);
+		if (!currentBoot()) return;
 		portalBootReadyUserId = String(user?.id || '').trim();
 		return;
 		}
@@ -5180,9 +5247,15 @@ return dest.href;
 		throw new Error('현재 이용 가능한 조합원 상태를 확인하지 못했습니다. 사무국에 문의해주세요.');
 		}
 
-		await ensureLoginBadgesGranted();
+		// The access context already resolved this member inside the server's active tenant.
+		if (accessContext?.found === true && accessContext.coop_id) currentMemberCoopId = accessContext.coop_id;
 
 		const returnUrl = getSafeLoginReturnUrl();
+		const handoff = hasPortalHandoffEntry();
+		if (returnUrl || handoff) {
+		await startPortalLoginBadgeGrant(currentBoot);
+		if (!currentBoot()) return;
+		}
 		if (returnUrl) {
 		localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
 		const cleanUrl = window.location.origin + window.location.pathname;
@@ -5199,14 +5272,24 @@ return dest.href;
 			const useRoot=shortcut?.hasIntent()&&memberAccessContext.access_mode==='current'&&shortcut.isCoop(memberAccessContext.coop_id);
 			const targetUuid = useRoot ? rootProfileUuid : lastProfileId || rootProfileUuid;
 
-			await loadDashboardDataWithProfileFallback(targetUuid, rootProfileUuid);
+			const loaded = await loadDashboardDataWithProfileFallback(targetUuid, rootProfileUuid, {
+			currentBoot, releaseBootLoading: !handoff,
+			onRuntimeReady: handoff ? undefined : runtime => { if (currentBoot()) void startPortalLoginBadgeGrant(currentBoot,runtime); }
+			});
+			if (!currentBoot() || !loaded?.ok || loaded.revision !== portalProfileLoadRevision) return;
 			syncSocialLinkButtons();
 
 		if (typeof loadManagedProfiles === 'function') {
-		await loadManagedProfiles(rootMemberProfileId || claimRes.profile_id || user.id);
+		const directory = loadManagedProfiles(rootMemberProfileId || claimRes.profile_id || user.id);
+		if (handoff) await directory;
+		else void directory.catch(error => {
+		if (currentBoot()) CoopSafeLog.warn('Profile directory read failed:', error);
+		});
 		}
+		if (!currentBoot()) return;
 		portalBootReadyUserId = String(user?.id || '').trim();
 		} catch (error) {
+		if (!currentBoot()) return;
 		CoopSafeLog.error("handleLoginSuccess failed:", error);
 		const kind = classifyPortalBootError(error);
 		if (kind === 'fatal') {
@@ -5214,11 +5297,8 @@ return dest.href;
 		return;
 		}
 		showPortalRetryState('조합원 정보를 불러오지 못했습니다. 다시 시도해 주세요.');
-			} finally {
-			portalBootInProgress = false;
-			showLoading(false);
 			}
-			});
+			}
 
 		async function handleLoginSuccess(user) {
 		if (user?.id) ++portalPublicBrandingRevision;
@@ -5919,6 +5999,8 @@ if (typeof invalidateExtraCapitalDepositAccountRead === 'function') invalidateEx
 portalDashboardCardState = { state: 'loading', owner: '', hasCapital: false, hasDividend: false };
 window.MemberPortalPurposeController?.suspend();++portalDirectRevision;
 portalDeferredViews?.badgeStage?.remove();portalDeferredViews=null;
+document.getElementById('badgeContainer')?.replaceChildren();
+document.getElementById('birthdayBanner')?.style.removeProperty('display');
 if (typeof invalidateIncomingConnects === 'function') invalidateIncomingConnects();
 if (typeof closeParticipationDocument === 'function') closeParticipationDocument(false);
 invalidatePortalAddressSearch();
@@ -5938,7 +6020,8 @@ const profileLoadRevision = ++portalProfileLoadRevision;
 portalCertificateAssetIntent=null;
 setPortalCertificateAssetStatus();
 const profileLoadActor = String(curAuth?.id || '');
-const currentProfileLoad = () => profileLoadRevision === portalProfileLoadRevision && profileLoadActor === String(curAuth?.id || '');
+const currentProfileLoad = () => profileLoadRevision === portalProfileLoadRevision
+    && profileLoadActor === String(curAuth?.id || '') && (options.currentBoot?.() ?? true);
 invalidatePortalProfileDirectoryRead();
 portalProfileReadFailure = null;
 hidePortalRetryState();
@@ -5948,7 +6031,8 @@ try {
 sessionStorage.setItem('lastActiveProfile', uuid);
 
 // [2026-03-15] tenant hardening: 첫 프로필 조회 전에 coop_id를 먼저 확정한다.
-currentMemberCoopId = currentMemberCoopId || await getCurrentMemberCoopId();
+const profileCoopId = currentMemberCoopId || await getCurrentMemberCoopId();
+if (!currentProfileLoad()) return;
 
 // 1. 멤버 기본 정보 조회
 const { data: member, error: memErr } = await scopeMemberTenant(_supabase
@@ -5958,7 +6042,7 @@ const { data: member, error: memErr } = await scopeMemberTenant(_supabase
 .single();
 
 if (!currentProfileLoad()) return;
-	if (memErr || !member) {
+	if (memErr || !member || (member.coop_id && String(member.coop_id) !== String(profileCoopId))) {
 	CoopSafeLog.error("멤버 조회 실패:", memErr);
 	if (memErr && (memErr.code === 'PGRST301' || memErr.status === 403)) {
 	if (options && options.rethrowOnError) {
@@ -5984,25 +6068,36 @@ if (window.PortalChildDrafts) window.PortalChildDrafts.suspend();
 else resetFamilyRegistrationDraft();
 }
 curMem = member; 
-currentMemberCoopId = member.coop_id || await getCurrentMemberCoopId();
+currentMemberCoopId = profileCoopId;
 initializePortalApplicationDraft(member);
 initializePortalPartnerDraft(member);
 window.PortalBoardEditor?.ready();
-await loadMembermanageBranding();
-if (!currentProfileLoad()) return;
-applyMembermanageBranding();
-// [신규] 현재 로드하는 프로필 유형도 저장 (타 페이지 연동용)
-sessionStorage.setItem('activeMemberType', curMem.member_type);
-syncSocialLinkButtons();
-updateCurrentProfileSwitcherLabel(curMem);
 
-// 2. 정확한 누적 합계와 최근 이력을 tenant-scoped RPC 한 번으로 조회
-const { data: dashboardData, error: dashboardError } = await _supabase.rpc('get_member_portal_dashboard_data', {
+// All reads below depend on the verified profile/tenant, not on one another.
+const [coopName, {data:dashboardData,error:dashboardError}, {data:officials}, runtime] = await Promise.all([
+loadMembermanageBranding(profileCoopId,currentProfileLoad),
+_supabase.rpc('get_member_portal_dashboard_data', {
 p_member_uuid: uuid,
 p_history_limit: MEMBER_DASHBOARD_HISTORY_LIMIT
-});
+}),
+scopeMemberTenant(_supabase.from('coop_officials').select('id, category, status'))
+.eq('member_id', member.member_id).eq('status', 'active'),
+readCoopRuntimeModules(profileCoopId)
+]);
 if (!currentProfileLoad()) return;
 if (dashboardError) throw dashboardError;
+
+currentMemberCoopName = coopName;
+if (coopName) writeMembermanageBrandingCache(coopName,profileCoopId);
+applyMembermanageBranding();
+sessionStorage.setItem('activeMemberType', member.member_type);
+updateCurrentProfileSwitcherLabel(member);
+coopRuntimeModules = runtime?.modules && typeof runtime.modules === 'object' ? runtime.modules : runtime ? {} : null;
+coopRuntimeProfile = String(runtime?.runtime_profile || '').trim();
+coopRuntimeFormalName = String(runtime?.coop_name || '').trim();
+if (runtime) applyMemberPortalRuntimeUi();
+else syncSocialLinkButtons();
+options.onRuntimeReady?.(runtime);
 
 const recent = dashboardData?.recent || {};
 const ledger = Array.isArray(recent.ledger) ? recent.ledger : [];
@@ -6028,27 +6123,13 @@ const historyMeta = {
 limit: Number(dashboardData?.history_limit || MEMBER_DASHBOARD_HISTORY_LIMIT),
 counts: dashboardData?.counts || {}
 };
-curMem.total_capital = assets.total_capital; 
-
-// 4. 권한 로드
-curMem.total_capital = assets.total_capital; 
-
-// ▼▼▼ [확인] 선관위 권한 조회 로직 (SQL 대신 JS에서 처리하기 위해 조회) ▼▼▼
-// coop_officials 테이블에서 내 아이디(member_id)로 category를 조회합니다.
-const { data: officials } = await scopeMemberTenant(_supabase
-.from('coop_officials')
-.select('id, category, status'))
-.eq('member_id', curMem.member_id)
-.eq('status', 'active');
-if (!currentProfileLoad()) return;
+curMem.total_capital = assets.total_capital;
+refreshPortalCapitalLimit();
 
 // 결과 예시: ['election_comm', 'auditor'] 등
 const myRoles = officials ? officials.map(r => r.category) : [];
 const isOfficial = officials && officials.length > 0;
 const officialIds = officials ? officials.map(r => r.id).filter(Boolean) : [];
-
-await loadCoopRuntimeModules();
-if (!currentProfileLoad()) return;
 
 // 5. 렌더링 호출
 portalDeferredViews={owner:getFamilyRegistrationOwner(),member:String(uuid),revision:profileLoadRevision,profile:false,activity:false,badgeStage:null};
@@ -6059,23 +6140,26 @@ if (restoredApplicationTab && typeof toggleTab === 'function') void toggleTab(re
 
 // [부가 기능 로드]
 if(curMem.rrn_display) checkBirthday(curMem.rrn_display, curMem.name);
-checkElectionVisibility(curMem, myRoles);
+void checkElectionVisibility(curMem, myRoles, currentProfileLoad).catch(error => {
+if (currentProfileLoad()) CoopSafeLog.warn('checkElectionVisibility failed:', error);
+});
 
 if (!isSiteMemberPortalProfile() && typeof checkIncomingConnects === 'function') checkIncomingConnects();
 if(!window.MemberPortalPurposeController?.isDirect){void loadPortalPurposeExtras('profile');void loadPortalPurposeExtras('activity');}
 
 	showOnly('dashboardSection');
+	if (options.releaseBootLoading) showLoading(false);
 	void syncMemberEducationPilot(currentProfileLoad);
-	syncHcrecReferralProfile();
+	if (!window.MemberPortalPurposeController?.isDirect || window.MemberPortalPurposeController.getSelected() === 'profile') syncHcrecReferralProfile();
 	document.getElementById('portal-hwaseong-points').hidden=!portalHwaseongPointsIdentity();
 	document.getElementById('portal-hwaseong-points-toggle').textContent=portalActivityPointsProgram()==='yongin'?'내 포인트':'내 포인트·신청';
 	openPortalHwaseongOfficeLink();
 	if (typeof syncMemberReferralPanels === 'function') syncMemberReferralPanels(window.MemberPortalPurposeController?.getSelected() ?? 'profile');
 	openHcrecCapitalShortcut(currentProfileLoad);
-	if (!isSiteMemberPortalProfile()) await handlePendingEducationQrCheckIn(uuid);
-	if (!isSiteMemberPortalProfile()) {
-	await handlePendingHumanitiesCourseCheckIn();
-	await handlePendingHumanitiesAccountLink();
+	if (!isSiteMemberPortalProfile()) await handlePendingEducationQrCheckIn(uuid,currentProfileLoad);
+	if (currentProfileLoad() && !isSiteMemberPortalProfile()) {
+	await handlePendingHumanitiesCourseCheckIn(currentProfileLoad);
+	if (currentProfileLoad()) await handlePendingHumanitiesAccountLink();
 	}
 
 if (!currentProfileLoad()) return false;
@@ -6451,10 +6535,12 @@ btnEl.className = options.buttonClassName.trim();
 
 async function getCurrentMemberCoopId() {
 if (currentMemberCoopId) return currentMemberCoopId;
+const actor = curAuth?.id, generation = portalBootGeneration;
 try {
 const { data, error } = await _supabase.rpc('get_my_coop_id');
+if (curAuth?.id !== actor || generation !== portalBootGeneration) return null;
 if (error) throw error;
-currentMemberCoopId = data || null;
+currentMemberCoopId ||= data || null;
 return currentMemberCoopId;
 } catch (e) {
 CoopSafeLog.warn("getCurrentMemberCoopId failed:", e);
@@ -6579,18 +6665,24 @@ const next = typeof forceExpanded === 'boolean'
 setProfileDetailsExpanded(next);
 }
 
-async function loadMembermanageBranding() {
-try { await loadMemberCapitalRules(); } catch (_) { /* Relevant actions retry and fail closed. */ }
-const coopId = currentMemberCoopId || await getCurrentMemberCoopId();
-if (!coopId) return currentMemberCoopName;
+async function loadMembermanageBranding(coopId,currentProfileLoad) {
+const [,coopName] = await Promise.all([
+loadMemberCapitalRules().catch(() => { /* Relevant actions retry and fail closed. */ }),
+readMembermanageCoopName(coopId,currentProfileLoad)
+]);
+return coopName;
+}
+
+async function readMembermanageCoopName(coopId,currentProfileLoad) {
+if (!coopId) return '';
 const tenantCachedName = readMembermanageBrandingCache(coopId);
-if (tenantCachedName) currentMemberCoopName = tenantCachedName;
 try {
 const { data, error } = await _supabase
 .from('ref_company_info')
 .select('key,value')
 .eq('coop_id', coopId)
 .in('key', ['company_name', 'orgName']);
+if (!currentProfileLoad()) return '';
 if (error) throw error;
 const rows = Array.isArray(data) ? data : [];
 const infoMap = rows.reduce((acc, row) => {
@@ -6599,24 +6691,20 @@ if (!key) return acc;
 acc[key] = String(row?.value || '').trim();
 return acc;
 }, {});
-currentMemberCoopName = String(infoMap.company_name || infoMap.orgName || '').trim();
-if (!currentMemberCoopName) {
+const name = String(infoMap.company_name || infoMap.orgName || '').trim();
+if (name) return name;
 const { data: coopRow, error: coopError } = await _supabase
     .from('coops')
     .select('coop_name')
     .eq('id', coopId)
     .limit(1)
     .maybeSingle();
+if (!currentProfileLoad()) return '';
 if (coopError) throw coopError;
-currentMemberCoopName = String(coopRow?.coop_name || '').trim();
-}
-if (currentMemberCoopName) {
-writeMembermanageBrandingCache(currentMemberCoopName, coopId);
-}
-return currentMemberCoopName;
+return String(coopRow?.coop_name || '').trim();
 } catch (e) {
-CoopSafeLog.warn("loadMembermanageBranding failed:", e);
-return currentMemberCoopName;
+if (currentProfileLoad()) CoopSafeLog.warn("loadMembermanageBranding failed:", e);
+return tenantCachedName;
 }
 }
 
@@ -7123,21 +7211,14 @@ btnEl.textContent = config.buttonLabel || '투표소 입장';
 quickVoteActionUrl = config.actionUrl || 'vote/index.html?portal=1';
 }
 
-async function loadCoopRuntimeModules() {
+async function readCoopRuntimeModules(coopId = currentMemberCoopId) {
 try {
 const { data, error } = await _supabase.rpc('get_my_erp_runtime');
 if (error) throw error;
-const modules = data && data.modules && typeof data.modules === 'object' ? data.modules : {};
-coopRuntimeModules = modules;
-coopRuntimeProfile = String(data?.runtime_profile || '').trim();
-coopRuntimeFormalName = String(data?.coop_name || '').trim();
-applyMemberPortalRuntimeUi();
-return modules;
+if (coopId && data?.coop_id && String(data.coop_id) !== String(coopId)) return null;
+return data && typeof data === 'object' ? data : {};
 } catch (e) {
-CoopSafeLog.warn("loadCoopRuntimeModules failed:", e);
-coopRuntimeModules = null;
-coopRuntimeProfile = '';
-coopRuntimeFormalName = '';
+CoopSafeLog.warn("readCoopRuntimeModules failed:", e);
 return null;
 }
 }
@@ -7163,10 +7244,7 @@ if (certificateTitle) certificateTitle.textContent = siteMemberProfile ? '출자
 const element = document.getElementById(id);
 if (element) element.classList.toggle('hidden', siteMemberProfile);
 });
-['profileSwitcher'].forEach((id) => {
-const element = document.getElementById(id);
-if (element) element.classList.toggle('hidden', siteMemberProfile);
-});
+if (siteMemberProfile) document.getElementById('profileSwitcher')?.classList.add('hidden');
 const partnerMenu = document.getElementById('menuBtnPartner');
 if (partnerMenu && siteMemberProfile) partnerMenu.classList.add('hidden');
 document.querySelectorAll('.social-link-state').forEach((element) => {
@@ -7191,10 +7269,10 @@ return coopRuntimeModules[key] !== false;
 }
 
 // [수정] 선거 버튼 노출 여부 결정 함수 (DB 구조 반영)
-async function checkElectionVisibility(member, myRoles) {
+async function checkElectionVisibility(member, myRoles, currentProfileLoad) {
 const voteCard = document.getElementById('quickVoteCard');
 const voteBadge = document.getElementById('voteTodoBadge');
-if (!voteCard) return;
+if (!voteCard || !currentProfileLoad()) return;
 const setQuickCardVisible = (cardEl, visible) => {
     if (!cardEl) return;
     const wrapper = cardEl.parentElement;
@@ -7235,6 +7313,8 @@ setQuickCardTodoState(voteCard, voteBadge, false);
 return;
 }
 
+setQuickCardVisible(voteCard, false);
+setQuickCardTodoState(voteCard, voteBadge, false);
 const targetStatuses = ['NOMINATION', 'READY', 'OPEN', 'PAUSED', 'CLOSED', 'PUBLISHED', 'ENDED'];
 const [electionRes, preferencePolls] = await Promise.all([
 scopeMemberTenant(_supabase
@@ -7243,6 +7323,7 @@ scopeMemberTenant(_supabase
 .in('status', targetStatuses),
 listMemberPreferencePolls(memberUuid)
 ]);
+if (!currentProfileLoad()) return;
 
 const elections = electionRes?.error || !Array.isArray(electionRes?.data) ? [] : electionRes.data;
 if (electionRes?.error) {
@@ -7282,6 +7363,7 @@ if (visibleElections.length > 0 && visiblePreferencePolls.length > 0) {
 const primaryElection = pickPrimaryElection(visibleElections);
 const primaryPoll = pickPrimaryPreferencePoll(visiblePreferencePolls);
 const hasPendingVote = (!isPrivileged && memberUuid) ? await hasPendingVoteTasks(memberUuid) : false;
+if (!currentProfileLoad()) return;
 const hasPendingPoll = !isPrivileged && hasPendingPreferencePollTasks(visiblePreferencePolls);
 const metaLines = [`선거 ${visibleElections.length}건`, `선호도 투표 ${visiblePreferencePolls.length}건`];
 if (primaryElection?.title) metaLines.push(`대표 선거: ${primaryElection.title}`);
@@ -7388,16 +7470,16 @@ const singleElectionUrl = electionId ? `vote/vote_login.html?id=${electionId}` :
 const listUrl = portalUrl;
 const voteActionUrl = isMultiElection ? listUrl : singleElectionUrl;
 
-setQuickCardVisible(voteCard, true);
-
 if (!isPrivileged && memberUuid) {
 const hasPendingVote = await hasPendingVoteTasks(memberUuid);
+if (!currentProfileLoad()) return;
 setQuickCardTodoState(voteCard, voteBadge, hasPendingVote);
 } else {
 setQuickCardTodoState(voteCard, voteBadge, false);
 }
 
 if (isMultiElection) {
+setQuickCardVisible(voteCard, true);
 const multiMetaLines = [`현재 대상 선거 ${electionCount}건`];
 if (targetElection.title) multiMetaLines.push(`대표 선거: ${targetElection.title}`);
 setVoteQuickCardContent({
@@ -7413,7 +7495,10 @@ return;
 }
 
 const turnout = await fetchElectionTurnoutStats(electionId);
+if (!currentProfileLoad()) return;
 const myProgress = await getMyVoteProgress(memberUuid, electionId);
+if (!currentProfileLoad()) return;
+setQuickCardVisible(voteCard, true);
 const metaLines = [];
 
 const voteStart = toValidDate(targetElection.vote_start_at || targetElection.start_at);
@@ -7676,7 +7761,6 @@ assetRow.appendChild(div);
 
 // [신규] 퀵 링크 카드 렌더링 (선거/태양광/회의록)
 renderQuickLinks(member, myRoles, isOfficial, officialIds);
-if(!window.MemberPortalPurposeController?.isDirect)void loadQuizPilotEntry();
 
 // ----------------------------------------------------
 // [3] 타임라인 렌더링 (통합)
@@ -7934,6 +8018,9 @@ const card = document.getElementById('quickParticipationCard');
 const desc = document.getElementById('quickParticipationDesc');
 const meta = document.getElementById('quickParticipationMeta');
 if (!card || !desc || !meta || !memberUuid) return;
+const revision = portalProfileLoadRevision, actor = curAuth?.id, coop = currentMemberCoopId;
+const current = () => revision === portalProfileLoadRevision && actor === curAuth?.id
+    && coop === currentMemberCoopId && curMem?.id === memberUuid;
 if (isSiteMemberPortalProfile()) {
 card.classList.add('hidden');
 if (card.parentElement) card.parentElement.classList.add('hidden');
@@ -7948,6 +8035,7 @@ p_page_size: 1,
 p_before_starts_at: null,
 p_before_event_id: null
 });
+if (!current()) return;
 if (error) throw error;
 const total = Number(data?.total_count || 0);
 const attended = Number(data?.attended_count || 0);
@@ -7955,6 +8043,7 @@ desc.textContent = total > 0 ? `등록된 교육·회의 ${total}건` : '아직 
 meta.textContent = total > 0 ? `참석 ${attended}건 · 전체 ${total}건` : '';
 meta.classList.toggle('hidden', total === 0);
 } catch (error) {
+if (!current()) return;
 CoopSafeLog.warn("loadParticipationCardSummary failed:", error);
 desc.textContent = '회의·교육 참석 기록 확인';
 meta.classList.add('hidden');
@@ -8908,8 +8997,8 @@ window.history.replaceState({}, document.title, url.toString());
 } catch (_) {}
 } // End of clearPendingEducationQrToken
 
-async function handlePendingEducationQrCheckIn(memberUuid) {
-if (pendingEducationQrCheckIn) return;
+async function handlePendingEducationQrCheckIn(memberUuid, isCurrent = () => true) {
+if (pendingEducationQrCheckIn || !isCurrent()) return;
 const rawToken = (() => {
 try { return String(new URLSearchParams(window.location.search || '').get('education_checkin') || '').trim(); }
 catch (_) { return ''; }
@@ -8929,13 +9018,16 @@ const { data, error } = await _supabase.rpc('participation_member_education_qr_c
 p_qr_token: token,
 p_member_uuid: memberUuid
 });
+if (!isCurrent()) return;
 if (error) throw error;
 const result = data || {};
 const status = String(result.status || 'INVALID');
 if (status === 'CHECKED_IN' || status === 'ALREADY_ATTENDED') {
 clearPendingEducationQrToken();
 await loadParticipationCardSummary(memberUuid);
+if (!isCurrent()) return;
 if (typeof Badges !== 'undefined') await Badges.render('badgeContainer', memberUuid, _supabase);
+if (!isCurrent()) return;
 const title = String(result.title || '교육');
 showModal(status === 'ALREADY_ATTENDED'
 ? `“${title}” 교육에 이미 참석 등록되어 있습니다.`
@@ -8955,17 +9047,21 @@ return;
 clearPendingEducationQrToken();
 showModal('유효하지 않거나 새로 발급된 QR로 교체된 링크입니다.');
 } catch (error) {
+if (!isCurrent()) return;
 CoopSafeLog.error("education QR check-in failed:", error);
 showModal('교육 출석을 등록하지 못했습니다.\n연결 상태를 확인한 뒤 새로고침해 다시 시도해주세요.');
 } finally {
 pendingEducationQrCheckIn = false;
-showLoading(false);
+if (isCurrent()) showLoading(false);
 }
 } // End of handlePendingEducationQrCheckIn
 
 // [신규] 퀵 링크 카드 노출 제어
 function renderQuickLinks(member, myRoles, isOfficial, officialIds) {
 const isAdmin = isMemberPortalAdmin(member);
+const revision = portalProfileLoadRevision, actor = curAuth?.id, coop = currentMemberCoopId;
+const current = () => revision === portalProfileLoadRevision && actor === curAuth?.id
+    && coop === currentMemberCoopId && curMem?.id === member.id;
 
 const voteCard = document.getElementById('quickVoteCard');
 const solarCard = document.getElementById('quickSolarCard');
@@ -8981,7 +9077,7 @@ const documentBoxEntryEnabled = documentsEnabled || isCoopRuntimeModuleEnabled('
 const signatureEnabled = isCoopRuntimeModuleEnabled('signature');
 
 const setQuickCardVisible = (cardEl, visible) => {
-    if (!cardEl) return;
+    if (!cardEl || !current()) return;
     const wrapper = cardEl.parentElement;
     if (wrapper) wrapper.classList.toggle('hidden', !visible);
     cardEl.classList.toggle('hidden', !visible);
@@ -8994,7 +9090,12 @@ setQuickCardVisible(participationCard, !isSiteMemberPortalProfile());
 setQuickCardVisible(document.getElementById('quickAssemblyProxyCard'),minutesEnabled&&!isSiteMemberPortalProfile());
 setQuickCardVisible(auditCard, false);
 void loadAuditPortalEntry(member, auditCard, setQuickCardVisible);
-if (!isSiteMemberPortalProfile()) loadParticipationCardSummary(member?.id || curMem?.id);
+if (!isSiteMemberPortalProfile()) {
+const desc = document.getElementById('quickParticipationDesc'), meta = document.getElementById('quickParticipationMeta');
+if (desc) desc.textContent = '회의·교육 참석 기록 확인';
+if (meta) { meta.textContent = '';meta.classList.add('hidden'); }
+void loadParticipationCardSummary(member.id);
+}
 
 setQuickCardButtonState(minutesSignCard, {
 descText: '서명 요청 확인',
@@ -9031,11 +9132,13 @@ setQuickCardVisible(minutesSignCard, shouldShowModuleEntryToMember('signature', 
 setQuickCardVisible(minutesViewCard, documentBoxEntryEnabled || (!isSiteMemberPortalProfile() && isAdmin));
 if (minutesViewCard && docBadge) {
     hasUnreadDocumentBox(member?.id || curMem?.id).then(hasUnread => {
+        if (!current()) return;
         setQuickCardTodoState(minutesViewCard, docBadge, documentBoxEntryEnabled && hasUnread);
     });
 }
 if (signatureEnabled && minutesSignCard && officialIds && officialIds.length > 0) {
     hasPendingMinuteSigns(officialIds).then(hasPending => {
+        if (!current()) return;
         setQuickCardTodoState(minutesSignCard, signBadge, signatureEnabled && hasPending);
     });
 }
@@ -9044,11 +9147,13 @@ setQuickCardVisible(minutesViewCard, documentBoxEntryEnabled);
 setQuickCardVisible(minutesSignCard, false);
 if (minutesViewCard && docBadge) {
     hasUnreadDocumentBox(member?.id || curMem?.id).then(hasUnread => {
+        if (!current()) return;
         setQuickCardTodoState(minutesViewCard, docBadge, documentBoxEntryEnabled && hasUnread);
     });
 }
 if (signatureEnabled && minutesSignCard && officialIds && officialIds.length > 0) {
     hasPendingMinuteSigns(officialIds).then(hasPending => {
+        if (!current()) return;
         setQuickCardVisible(minutesSignCard, signatureEnabled && hasPending);
         setQuickCardTodoState(minutesSignCard, signBadge, signatureEnabled && hasPending);
     });
@@ -9059,6 +9164,7 @@ setQuickCardVisible(minutesSignCard, signatureEnabled&&!isSiteMemberPortalProfil
 setQuickCardTodoState(minutesSignCard, signBadge, false);
 if (minutesViewCard && docBadge) {
     hasUnreadDocumentBox(member?.id || curMem?.id).then(hasUnread => {
+        if (!current()) return;
         setQuickCardTodoState(minutesViewCard, docBadge, documentBoxEntryEnabled && hasUnread);
     });
 }
@@ -12853,8 +12959,9 @@ cancelled: '절차 취소'
 return labels[String(status || '')] || '처리 기록 확인 중';
 }
 
-async function renderFormerMemberPortal() {
+async function renderFormerMemberPortal(isCurrent = () => true) {
 const { data, error } = await _supabase.rpc('get_my_former_member_summary');
+if (!isCurrent()) return;
 if (error) throw error;
 
 const identity = document.getElementById('formerMemberIdentity');
