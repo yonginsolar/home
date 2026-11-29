@@ -1,4 +1,4 @@
-/* ERP Site Admin (#tab-site) Redesign v2.0.0 — screen-only palette-aware polish.
+/* ERP Site Admin (#tab-site) Redesign v2.0.1 — screen-only palette-aware polish.
  * Applies exclusively to #tab-site inside erp/admin_member.html.
  *
  * Zero-leak protection contract:
@@ -48,7 +48,7 @@
   }
 
   /* ── Top Site Content Tabs (#site-content-tabs) ── */
-  body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs {
+  body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs:not(.home-visual-original-tabs) {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
@@ -67,7 +67,6 @@
     font-weight: 650;
     color: var(--erp-ui-ink-soft) !important;
     background: transparent !important;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
 
   body.erp-ui-v2.erp-page-admin-member #tab-site #site-content-tabs .nav-link:hover {
@@ -183,15 +182,6 @@
     color: #ffffff;
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .site-legal-placement {
-    border-color: var(--erp-ui-accent-line);
-    background: var(--erp-ui-accent-soft);
-  }
-
-  body.erp-ui-v2.erp-page-admin-member #tab-site .site-legal-placement-entry {
-    border-color: var(--erp-ui-border);
-  }
-
   /* ── Action Bars, Cards, Details & Selection Grids ── */
   body.erp-ui-v2.erp-page-admin-member #tab-site .site-editor-actionbar {
     background: var(--erp-ui-surface);
@@ -201,14 +191,14 @@
     color: var(--erp-ui-ink);
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .card:not(.border-warning):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .card:not(.border-warning):not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) {
     background: var(--erp-ui-surface);
-    border: 1px solid var(--erp-ui-border) !important;
+    border-color: var(--erp-ui-border) !important;
     border-radius: var(--erp-ui-radius-lg) !important;
     box-shadow: var(--erp-ui-shadow-sm) !important;
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .card:not(.border-warning):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) > .card-header {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .card:not(.border-warning):not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) > .card-header {
     background: var(--erp-ui-surface);
     border-bottom: 1px solid var(--erp-ui-border);
     color: var(--erp-ui-ink);
@@ -302,25 +292,23 @@
     box-shadow: var(--erp-ui-shadow-xs);
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)):not(:where(#sub-history *)) {
     border-color: var(--erp-ui-border);
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) thead th {
+  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) thead th {
     background: var(--erp-ui-surface-subtle);
     color: var(--erp-ui-ink-soft);
-    font-weight: 750;
-    font-size: 0.83rem;
     border-bottom-color: var(--erp-ui-border);
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) tbody td {
+  body.erp-ui-v2.erp-page-admin-member #tab-site table.table:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) tbody td:not(:where(.site-history-linked-row *)) {
     border-color: var(--erp-ui-border);
     font-variant-numeric: tabular-nums;
   }
 
   /* ── Buttons & Form Controls inside #tab-site (excluding previews/modals/dialogs) ── */
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) {
     background-color: var(--erp-ui-accent);
     border-color: var(--erp-ui-accent);
     color: #ffffff;
@@ -328,14 +316,14 @@
     font-weight: 700;
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):hover:not(:disabled),
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):focus-visible {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)):hover:not(:disabled),
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-primary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)):focus-visible {
     background-color: var(--erp-ui-accent-deep);
     border-color: var(--erp-ui-accent-deep);
     color: #ffffff;
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) {
     color: var(--erp-ui-accent);
     border-color: var(--erp-ui-accent-line);
     background-color: var(--erp-ui-surface);
@@ -343,14 +331,14 @@
     font-weight: 700;
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):hover:not(:disabled),
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):focus-visible {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)):hover:not(:disabled),
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-primary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)):focus-visible {
     background-color: var(--erp-ui-accent-soft);
     border-color: var(--erp-ui-accent);
     color: var(--erp-ui-accent-deep);
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-secondary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *, .home-task-choices *, .home-visual-toolbar *)) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-secondary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *, .home-task-choices *, .home-visual-toolbar *)) {
     color: var(--erp-ui-ink-soft);
     border-color: var(--erp-ui-border-strong);
     background-color: var(--erp-ui-surface);
@@ -358,23 +346,23 @@
     font-weight: 650;
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-secondary:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *, .home-task-choices *, .home-visual-toolbar *)):hover:not(:disabled) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .btn-outline-secondary:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *, .home-task-choices *, .home-visual-toolbar *)):hover:not(:disabled) {
     background-color: var(--erp-ui-surface-hover);
     border-color: var(--erp-ui-border-strong);
     color: var(--erp-ui-ink);
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site :is(.form-control, .form-select):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site :is(.form-control, .form-select):not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) {
     border-color: var(--erp-ui-border-strong);
     border-radius: 9px;
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site :is(.form-control, .form-select):not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)):focus {
+  body.erp-ui-v2.erp-page-admin-member #tab-site :is(.form-control, .form-select):not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)):focus {
     border-color: var(--erp-ui-accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
   }
 
-  body.erp-ui-v2.erp-page-admin-member #tab-site .form-check-input:checked:not(:where(.modal *, dialog *, .home-visual-stage *, #about-settings-preview *, #about-design-current *, #about-design-candidate *)) {
+  body.erp-ui-v2.erp-page-admin-member #tab-site .form-check-input:checked:not(:where(:is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row), :is(.modal, dialog, .home-element-dialog, .home-visual-stage, .home-visual-legal-preview, [class*='home-preview-frame'], .home-template-preview, .home-font-sample, #about-settings-preview, #about-design-current, #about-design-candidate, #about-design-prompt, .border-warning, .site-history-linked-row) *)) {
     background-color: var(--erp-ui-accent);
     border-color: var(--erp-ui-accent);
   }
