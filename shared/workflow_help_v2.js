@@ -14,11 +14,11 @@
   ],
   "accounting": [
     "회계 관리",
-    "전자결재로 올린 지출과 조합원 입금은 '결재·입금 가져오기'에서 먼저 처리하세요. ('수입·지출 입력'에 또 넣으면 중복됩니다.)\n카드대금 출금·캐시백·이체는 '업무별 입력·카드 환급'을 쓰고, 원천세·부가세·결산은 '신고·결산 매뉴얼' 탭을 따라가면 됩니다."
+    "전자결재로 올린 지출과 조합원 입금은 '결재·입금 가져오기'에서 먼저 처리하세요. ('수입·지출 입력'에 또 넣으면 중복됩니다.) 배당·포인트 지급 완료 시 출금 전표도 자동 생성되므로 '수입·지출 입력'에 따로 넣지 마세요.\n카드대금 출금·캐시백·이체는 '업무별 입력·카드 환급'을 쓰고, 원천세·부가세·결산은 '신고·결산 매뉴얼' 탭을 따라가면 됩니다."
   ],
   "approval": [
     "전자결재",
-    "결재 구분부터 고르면 휴가·지출·급여·공문·회의 소집에 맞는 양식이 열립니다.\n승인이 끝나면 휴가는 연차·전사 일정에 자동 반영되고, 지출은 회계 '결재·입금 가져오기'로 넘어갑니다."
+    "결재 구분부터 고르면 휴가·지출·급여·공문·회의 소집에 맞는 양식이 열립니다.\n승인이 끝나면 휴가는 연차·전사 일정에 자동 반영되고, 지출은 회계 '결재·입금 가져오기'로 넘어갑니다.\n포인트 정산은 '지출결의 → 포인트 정산'에서 확정 배치를 불러와 올릴 수 있습니다."
   ],
   "mypage": [
     "마이페이지",
@@ -140,7 +140,7 @@
  const memberModes={
   "조합원 관리": [
     "조합원 관리",
-    "조합원 명부, 가입·탈퇴 신청, 출자금 입금 매칭과 환급을 처리하는 곳입니다.\n순서: 가입 신청 확인 → 입금 매칭 → 승인 완료되면 조합원이 출자증서를 바로 뽑을 수 있습니다."
+    "조합원 명부, 가입·탈퇴 신청, 출자금 입금 매칭과 환급을 처리하는 곳입니다.\n순서: 가입 신청 확인 → 입금 매칭 → 승인 완료되면 조합원이 출자증서를 바로 뽑을 수 있습니다.\n포인트 정산은 '정산 확정 → 지출결의 → 회계 확정(지급 준비) → 실제 입금 일괄 지급 완료' 순서로 처리합니다."
   ],
   "홈페이지 관리": [
     "홈페이지 관리",
@@ -445,6 +445,18 @@
   const toggle=doc.createElement('button');toggle.type='button';toggle.dataset.workflowHelpToggle='';toggle.setAttribute('aria-label','도움말 전체 표시');toggle.setAttribute('aria-pressed',String(enabled));toggle.textContent=enabled?'켜짐':'꺼짐';toggle.addEventListener('click',()=>setVisible(!enabled));section.append(text,toggle);
   if(pageKey()==='membermanage'){const heading=target.querySelector('.profile-action-bar');const row=heading?.closest('.d-flex.flex-column');if(row)row.after(section);else target.append(section);}else target.prepend(section);
  }
+ function decorateMemberPageHelp(){
+  const main=doc.querySelector('#main-system > .main-content'), info=pageInfo();
+  if(!main||!info)return;
+  const tab=main.querySelector(':scope > .tab-pane.active');
+  const heading=tab?.querySelector('.erp-page-title,#site-content-title')
+   ||main.querySelector('#memberBasicSettingsEntry:not(.hidden) h3');
+  if(!heading)return;
+  let help=main.querySelector('[data-workflow-page-help]');
+  if(help&&help.getAttribute('aria-label')!==info[0]+' 도움말'){help.remove();help=null;}
+  if(!help){help=button(info[0],info[1]);help.dataset.workflowPageHelp='';}
+  if(help.parentNode!==heading)heading.append(help);
+ }
  function decorate(container=doc){
   // The full-menu landing page is intentionally help-free; child task pages keep their help.
   if(pageKey()==='index')return;
@@ -453,6 +465,7 @@
    if(container.matches?.('label'))decorateLabel(container);
    container.querySelectorAll?.('label').forEach(decorateLabel);preference();
    decorateQuickTypes();
+   if(pageKey()==='admin_member'){decorateMemberPageHelp();return;}
    const info=pageInfo();if(info&&!doc.querySelector('[data-workflow-page-help]')){
     const selector=pageKey()==='minutes_view'?'.library-header-title':'h1,h2,h3,h4,h5,.page-title';
     const heading=[...doc.querySelectorAll(selector)].find(n=>!n.closest('.modal,dialog,'+excluded)&&!n.closest('#mypageLoadingScreen,#hrLoadingScreen,#adminLoadingScreen'));
@@ -470,6 +483,14 @@
    [data-workflow-help-off] label:has(+.${CLASS}){max-width:100%}
    @media print{.${CLASS},.home-field-help,#site-home-task-help,.coop-help-preference{display:none!important}}
   `;doc.head.append(style);apply(read());decorate();
+  if(pageKey()==='admin_member'){
+   const main=doc.querySelector('#main-system > .main-content');
+   if(main){
+    const tabs=new MutationObserver(decorateMemberPageHelp);
+    main.querySelectorAll(':scope > .tab-pane,:scope > #memberBasicSettingsEntry').forEach(tab=>
+     tabs.observe(tab,{attributes:true,attributeFilter:['class','hidden']}));
+   }
+  }
   // Only new subtrees/changed labels; never rescan the whole business form on every keystroke.
   const pending=new Set();let queued=false;
   new MutationObserver(records=>{for(const r of records){if(r.target.closest?.('.'+CLASS+',.coop-help-preference,.coop-dialog'))continue;for(const n of r.addedNodes)if(n.nodeType===1&&!n.matches('.'+CLASS+',.coop-help-preference,.coop-dialog')&&!n.closest('.'+CLASS+',.coop-help-preference,.coop-dialog'))pending.add(n);if(r.target.matches?.('label'))pending.add(r.target);}if(!pending.size||queued)return;queued=true;queueMicrotask(()=>{queued=false;const nodes=[...pending];pending.clear();nodes.forEach(decorate);});}).observe(doc.body,{subtree:true,childList:true});
