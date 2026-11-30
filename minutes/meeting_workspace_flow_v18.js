@@ -3895,6 +3895,14 @@ async function initializeMeetingPage(request) {
   window.ErpWorkspaceTask.requestPrint = () => { if (!meetingEntryReady||pendingSection('documents')) return; return state.current?.meeting_type === 'BOARD' ? reviewedMeetingAction(printActiveDocument) : window.print(); };
   const requestedAssembly=new URLSearchParams(location.search).get('assembly');
   const boardRoute=window.ErpBoardFlow?.parse(location.href);
+  if(!boardRoute&&window.CoopGovernanceTabs){
+    const active=()=>state.runtime?.coop_id===runtime.coop_id&&state.session?.user?.id===request.userId&&!window.frameElement?.hidden;
+    const caps=window.CoopGovernanceTabs.mount({page:'meeting',runtime,client:supabase,active});
+    if(caps.meetings){
+      const link=$('govMeetingMinutesLink');
+      if(link)link.hidden=false;
+    }
+  }
   const boardStatus=boardRoute?.kind==='BOARD'?await window.ErpBoardFlow.read(supabase,runtime.coop_id,boardRoute):null;
   if(!current())return;
   // Only cancellation needs the meeting list at entry. Scenario history

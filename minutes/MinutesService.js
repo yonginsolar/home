@@ -289,7 +289,7 @@ async function getMyOfficial(session) {
     };
 }
 
-async function getOfficials({ strict = false, signal } = {}) {
+async function getOfficials({ strict = false, signal, signatureOwnerAuthId } = {}) {
     const coopId = await getVisibleCoopId({ signal });
     let data = null;
     let error = null;
@@ -307,7 +307,7 @@ async function getOfficials({ strict = false, signal } = {}) {
     if (memberIds.length > 0) {
         const { data: members, error: memberError } = await minuteReadQuery(scopeByCoop(supabase
             .from('coop_members')
-            .select('member_id, name, member_type')
+            .select(signatureOwnerAuthId?'member_id,name,member_type,auth_user_id':'member_id,name,member_type')
             .in('member_id', memberIds), coopId), signal);
         if (memberError && strict) throw memberError;
         if (Array.isArray(members)) {
@@ -316,6 +316,7 @@ async function getOfficials({ strict = false, signal } = {}) {
     }
     return filtered.map(o => ({
         ...o,
+        ...(signatureOwnerAuthId && memberMap[o.member_id]?.auth_user_id===signatureOwnerAuthId ? {is_current_signature_owner:true} : {}),
         role: o.role || o.position || o.category || '',
         position: o.position || o.role || o.category || '',
         name: memberMap[o.member_id]?.name || o.name || '',
@@ -393,11 +394,11 @@ async function listMinutesAdmin(options = {}) {
     return { data: data || [], error };
 }
 
-async function listPublishedMinutes() {
+async function listPublishedMinutes({withDocumentNumber=false}={}) {
     const coopId = await getVisibleCoopId();
     const { data, error } = await scopeByCoop(supabase
         .from('minutes')
-        .select('id,title,created_at,doc_type,published_at,visibility,file_urls,signer_ids,meeting_outcome')
+        .select('id,title,created_at,doc_type,published_at,visibility,file_urls,signer_ids,meeting_outcome'+(withDocumentNumber?',doc_no':''))
         .not('published_at', 'is', null)
         .order('created_at', { ascending: false }), coopId);
     return { data: data || [], error };
@@ -416,10 +417,10 @@ async function getLatestPublishedMinuteAt() {
     return { data: latest, error: null };
 }
 
-async function listPublishedNotices() {
+async function listPublishedNotices({withAttachmentCount=false}={}) {
     const coopId = await getVisibleCoopId();
     const { data, error } = await scopeByCoop(supabase.from('coop_notices')
-        .select('id,title,category,status,is_members_only,created_at,updated_at')
+        .select('id,title,category,status,is_members_only,created_at,updated_at'+(withAttachmentCount?',file_url,file_urls':''))
         .eq('status', 'published').is('source_approval_id', null)
         .order('created_at', { ascending: false }).order('id', { ascending: false }), coopId);
     return { data: data || [], error };

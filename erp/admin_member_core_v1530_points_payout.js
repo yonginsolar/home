@@ -12559,6 +12559,14 @@ async function initializeAdminMember() {
         return;
     }
     applyAdminMemberRuntimeUi(memberRuntimeGate.runtime);
+    if(ADMIN_MEMBER_PAGE_SCOPE==='documents_admin'){
+        const runtime=memberRuntimeGate.runtime, actor=user?.id;
+        const active=()=>actor&&actor===adminCertificateAuthId&&g_adminMemberRuntime?.coop_id===runtime.coop_id
+            &&canAccessAdminMemberTab('site')&&!window.frameElement?.hidden;
+        void window.__GOVERNANCE_RULES_ASSETS__?.then(()=>{
+            if(active())window.CoopGovernanceTabs?.mount({page:'rules',runtime,client:_supabase,active});
+        });
+    }
     window.MemberNotificationAdmin?.configure(_supabase,memberRuntimeGate.runtime,user?.id);
     window.MemberExportPinUI?.init({client:_supabase,alert:myAlert});
 

@@ -40,6 +40,7 @@
   let submenu, submenuOwner, submenuRows = [], localNavigationRoots = [], submenuFrame;
   const hubDocuments = new Map(), rowButtons = new WeakMap(), rowExpansion = new WeakMap();
   const isDocumentBox = u => window.ErpWorkspaceRoute?.isDocumentBox?.(u) === true;
+  const isSignatureBox = u => window.ErpWorkspaceRoute?.isSignatureBox?.(u) === true;
   const hubBranches = {
     btnVoteHub: {root:'vote_hub',branches:[
       ['cardVoteCreate','새 선거 만들기',u=>/\/vote\/admin_setup(?:\.html)?\/?$/.test(u.pathname)&&u.searchParams.get('mode')==='create'],
@@ -108,7 +109,7 @@
     }
     if (leaf === 'registry_hub') return ['registry_hub', 'registry', 'registry_guide'].includes(path);
     if (menuId === 'btnGovernanceHub') return ['governance', 'meeting_workspace', 'admin_minutes', 'officials_signature_admin'].includes(path)
-      || isDocumentBox(pageUrl)
+      || isDocumentBox(pageUrl) || isSignatureBox(pageUrl)
       || (path === 'admin_member' && params.get('scope') === 'documents_admin')
       || (path === 'participation' && params.get('view') === 'meeting');
     if (leaf === 'participation') return path === leaf && (params.get('view') || 'education') === 'education';
@@ -119,6 +120,9 @@
   // Runtime and all capability answers come from existing authenticated, tenant-scoped RPCs.
   // This does not grant access: destination pages and servers retain their checks.
   const meetingsRoute = '/minutes/meeting_workspace.html';
+  const documentRoute = '/minutes/minutes_view.html?erpWorkspace=documents';
+  const minutesRoute = '/minutes/admin_minutes.html';
+  const signatureRoute = '/minutes/minutes_sign.html?erpWorkspace=signature';
   function governanceAccess(runtime) {
     const rights=permissions(runtime);
     const base=new Set(runtime.initial_setup?.active && Array.isArray(runtime.base_effective_permissions)?runtime.base_effective_permissions:rights);
@@ -132,13 +136,12 @@
   }
   function governanceRows(runtime) {
     const access=governanceAccess(runtime);
-    const signingOrigin=window.CoopRouteGuard?.buildSiteOrigins(location)?.publicOrigin||location.origin;
     return [
-      [access.meetings,'progress','회의 진행',meetingsRoute,path==='meeting_workspace'],
-      [access.meetings,'manage','문서 관리','/minutes/admin_minutes.html',path==='admin_minutes'],
-      [access.documents,'documents','문서함',window.ErpWorkspaceRoute?.documentBox||'/minutes/minutes_view.html?erpWorkspace=documents',isDocumentBox(pageUrl)],
-      [access.documentAdmin,'rules','규정·정관 관리','admin_member.html?scope=documents_admin&tab=site',path==='admin_member'&&params.get('scope')==='documents_admin'],
-      [access.signature,'sign','전자서명',new URL('/minutes/minutes_sign.html',signingOrigin).href,false]
+      [access.documents,'documents','📚 문서함',documentRoute,isDocumentBox(pageUrl)],
+      [access.meetings||access.signature,'manage',access.meetings?'📝 의사록·전자서명':'📝 전자서명',
+        access.meetings?minutesRoute:signatureRoute,path==='admin_minutes'||isSignatureBox(pageUrl)],
+      [access.meetings,'progress','🗓️ 회의 진행',meetingsRoute,path==='meeting_workspace'],
+      [access.documentAdmin,'rules','⚖️ 규정·정관','admin_member.html?scope=documents_admin&tab=site',path==='admin_member'&&params.get('scope')==='documents_admin']
     ].filter(([allowed])=>allowed).map(([,key,label,route,selected])=>({key:'governance:'+key,label,href:url(route),selected,parent:null,children:[]}));
   }
   function canOpenRegistryHub(runtime) {
@@ -155,9 +158,12 @@
       if (id === 'btnInitialSetup') return !!initialSetupRoute(runtime);
       if (id === 'btnRegistryHub') return !!runtime?.coop_id && runtime.is_active!==false;
       if (id === 'btnRegistryWork') return canOpenRegistryHub(runtime);
+      if (id === 'btnGovernanceHub') {
+        const access=governanceAccess(runtime);
+        return access.documents||access.signature||access.meetings||access.documentAdmin;
+      }
       if (!enabled(runtime, key) || !any(set, rights)) return false;
       if (runtime.initial_setup?.active && !any(baseSet, rights) && id !== 'btnSiteAdmin') return false;
-      if (id === 'btnGovernanceHub' && !['minutes', 'documents', 'signature'].some(k => enabled(runtime, k))) return false;
       if (id === 'btnOfficialsAdmin' && !['member_admin', 'signature'].some(k => enabled(runtime, k))) return false;
       if (id === 'btnPerm' && runtime.runtime_profile === 'workforce_lite') return false;
       if (narrow) {
@@ -167,7 +173,10 @@
       return true;
     }).map(item => {
       if (item[0] === 'btnCoopSettings') return [item[0], item[1], settingsRoute, ...item.slice(3)];
-      if (item[0] === 'btnGovernanceHub' && governanceAccess(runtime).meetings) return [item[0],item[1],meetingsRoute,...item.slice(3)];
+      if (item[0] === 'btnGovernanceHub') {
+        const access=governanceAccess(runtime);
+        return [item[0],item[1],access.documents?documentRoute:access.meetings?minutesRoute:access.signature?signatureRoute:item[2],...item.slice(3)];
+      }
       return item;
     });
     if (!narrow && runtime.initial_setup?.can_manage && !items.some(item=>item[0]==='btnAdmin')) items.push(['btnAdmin','직원 관리','admin_employee.html?section=initial_setup','',[],'♙']);

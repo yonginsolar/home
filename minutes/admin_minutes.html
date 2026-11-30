@@ -11,7 +11,7 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_minutes.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261020-1"></script>
   <script src="/shared/meeting_flow_v8.js" integrity="sha384-uGXHuRzBQZYoG4T5Dio6TTJpttNw4C7WOHXHpcOAXGvaamwPbvuZ1CExP+0hSvQ1" crossorigin="anonymous"></script>
     <meta charset="UTF-8">
@@ -320,12 +320,14 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
         .minute-preview-sign-note { max-width:130px; font-size:.75rem; color:#64748b; }
     </style>
   <meta name="erp-workspace-revision" content="20261010.9">
-  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261010-9">
-  <script src="/erp/workspace_nav_v1_9.js" defer integrity="sha384-SJrI87P7q65kyouyECuG7S87Je0uIlNj4RJ4YIl6LBD7lmXSQfeu3fDm4vN4gKz2" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
+  <script src="/erp/workspace_nav_v1_9.js?v=20261130-governance-1" defer integrity="sha384-XP8fHRvm9+4HE+X12CrDrWhtXgA1eDo5Tj2c2sB4RQW4FySSUhN+RVfJTwBQ6H4g" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
-  <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=1.0.0" integrity="sha384-510tRXL53xopglBg9Gd37PBGN1+spfOB3RqMIIpVPx53qGTLx5BnGLK7HPw6CYrt" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/governance_tabs_v1.css" integrity="sha384-DVFmSFwB9G0SCA3zKFlKgT/92Z3Ng7E2kOzm8GO6MjB3lwUhOVXiM5M88hYj4Ty0" crossorigin="anonymous">
+  <script src="/shared/governance_tabs_v1.js" integrity="sha384-CGbV6q55Jnyq5EkfVyzaW23NNYZSCyOsr7hc40+6kffEjhCPVXb2IDps+h/+f5Ya" crossorigin="anonymous"></script>
 </head>
 <body data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
     <script>
@@ -341,9 +343,14 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
         <div class="header" style="flex-wrap:wrap;gap:10px">
             <h2 id="page-title" style="margin:0;">문서 관리</h2>
             <script>if(document.body.hasAttribute('data-board-notice'))document.getElementById('page-title').textContent='소집 공고';</script>
-            <a class="btn btn-gray" href="/erp/document_retention.html?kind=minutes" target="_blank" rel="noopener">📁 보존·파기 검토 ↗</a>
+            <a class="btn btn-gray gov-legacy-tool" href="/erp/document_retention.html?kind=minutes" target="_blank" rel="noopener">📁 보존·파기 검토 ↗</a>
             <button onclick="location.href='/erp/'" class="btn btn-gray" data-erp-home-link>메인으로</button>
         </div>
+        <div data-governance-tabs hidden></div>
+        <aside id="govMySignature" class="gov-sign-strip" hidden>
+            <span id="govMySignatureCount"></span>
+            <a id="govMySignatureLink" class="btn btn-outline" href="/minutes/minutes_sign.html?erpWorkspace=signature">✍️ 내 전자서명 확인</a>
+        </aside>
 
         <div class="tabs">
             <button id="tab-btn-minutes" class="tab-btn active" onclick="switchTab('minutes')">의사록</button>
@@ -537,8 +544,12 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
             <h3 data-minute-admin-only style="margin-top:0;">📂 관리 목록</h3>
             <div data-minute-admin-only style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px;">
                 <button type="button" class="btn btn-gray" onclick="refreshMinutesManageList()">새로고침</button>
-                <button type="button" class="btn btn-gray" onclick="copySignatureLoginLink()">서명자 로그인 링크 복사</button>
-                <button type="button" class="btn btn-gray" id="signature-preview-backfill-btn" onclick="backfillSignaturePreviews()">서명 열람본 점검</button>
+                <button type="button" class="btn btn-gray gov-legacy-tool" onclick="copySignatureLoginLink()">서명자 로그인 링크 복사</button>
+                <button type="button" class="btn btn-gray gov-legacy-tool" id="signature-preview-backfill-btn" onclick="backfillSignaturePreviews()">서명 열람본 점검</button>
+            </div>
+            <div class="gov-minute-create" id="govMinutesCreate" hidden>
+                <button type="button" class="btn btn-blue" id="govNewMinute">＋ 새 의사록 작성</button>
+                <button type="button" class="btn btn-outline" id="govPastMinute">📥 지난 의사록 업로드</button>
             </div>
             <div id="signature-preview-backfill-status" class="text-muted" style="display:none; margin:-4px 0 12px; line-height:1.6;"></div>
             <div data-minute-admin-only style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
@@ -741,8 +752,9 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+    <link rel="modulepreload" href="./MinutesService.js?v=20261130-metadata-1" integrity="sha384-RfUjlPKbS+iLXym8jlFqcOrUqFdb2fY2Ugaha1xCH67QLLe3irMnXvOTffAquUVW" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.63';
+        import { MinutesService } from './MinutesService.js?v=20261130-metadata-1';
         import { supabase } from '../shared/supabase-client.js';
 
         const toolScripts=new Map();
@@ -4199,7 +4211,7 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
             toast.classList.add('show');
             setTimeout(() => toast.classList.remove('show'), 1800);
         }
-        function switchTab(name) {
+        function switchTab(name, {editorEntry=false}={}) {
             const minutesBtn = document.getElementById('tab-btn-minutes');
             const noticesBtn = document.getElementById('tab-btn-notices');
             const materialsBtn = document.getElementById('tab-btn-materials');
@@ -4222,7 +4234,7 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
             minutesPanel.classList.toggle('active', isMinutes);
             noticesPanel.classList.toggle('active', isNotices);
             materialsPanel.classList.toggle('active', isMaterials);
-            if (isMinutes) loadMinutes();
+            if (isMinutes&&!editorEntry) loadMinutes();
             if (isNotices) loadNotices();
             if (isMaterials) loadAssemblyMaterials();
         }
@@ -4277,6 +4289,32 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
             }
         }
         window.switchMinutesSubTab = switchMinutesSubTab;
+
+        async function openMinutesEditorEntry(focus) {
+            await switchMinutesSubTab('editor');
+            if(!document.getElementById('sub-panel-editor')?.classList.contains('active')||window.frameElement?.hidden)return;
+            const input=document.getElementById(focus==='past'?'past-title':'in-title');
+            input?.scrollIntoView({block:'center'});input?.focus({preventScroll:true});
+        }
+
+        function mountMinutesGovernance(runtime, actorId) {
+            const bar=window.CoopGovernanceTabs;
+            if(!bar?.eligible('minutes')||boardRoute)return;
+            const active=()=>currentUserId===actorId&&minutesListOwner.coopId===runtime.coop_id&&!window.frameElement?.hidden;
+            const caps=bar.mount({page:'minutes',runtime,client:supabase,active,onBackfill:()=>window.backfillSignaturePreviews?.()});
+            if(!document.body.dataset.governancePage)return;
+            document.getElementById('page-title').textContent='의사록·전자서명';
+            document.getElementById('tab-btn-notices').textContent='공문 게시·출력';
+            document.getElementById('tab-btn-materials').textContent='총회·회의 자료';
+            document.getElementById('govMinutesCreate').hidden=false;
+            document.getElementById('govNewMinute').onclick=()=>openMinutesEditorEntry('new');
+            document.getElementById('govPastMinute').onclick=()=>openMinutesEditorEntry('past');
+            if(caps.signature){
+                document.getElementById('govMySignature').hidden=false;
+                const link=document.getElementById('govMySignatureLink');
+                link.onclick=e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&bar.navigate(link.href))e.preventDefault();};
+            }
+        }
 
         function ensureMinutesEditor() {
             if (minutesEditorReady) return Promise.resolve(true);
@@ -4444,7 +4482,16 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
                 if(boardContext?.minuteId||!['minutes','notice'].includes(boardRoute.stage))
                     document.getElementById('sub-tab-editor').disabled=true;
             }
-            switchTab(ADMIN_MINUTES_SCOPE || 'minutes');
+            const entry = new URLSearchParams(location.search);
+            const tab = boardRoute ? (ADMIN_MINUTES_SCOPE || 'minutes') : sanitizeAdminMinutesTab(ADMIN_MINUTES_SCOPE||entry.get('tab')||'minutes');
+            if(!boardRoute)mountMinutesGovernance(runtimeCheck.runtime,session.user.id);
+            const editorEntry=!boardRoute&&tab==='minutes'&&entry.get('sub')==='editor';
+            switchTab(tab,{editorEntry});
+            if(editorEntry){
+                await openMinutesEditorEntry(entry.get('focus'));
+                if(revision!==minutesInitRevision)return;
+                if(!document.getElementById('sub-panel-editor')?.classList.contains('active'))loadMinutes();
+            }
             window.ErpWorkspaceResume.register({modules:['minutes'],authorize:async runtime=>{
                 invalidateMinutesList();
                 minuteNoticeImporter?.reset();
@@ -4473,6 +4520,12 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
         }
 
         async function readMinutesList(request) {
+            const mySignLink=document.getElementById('govMySignatureLink');
+            const mySignCount=document.getElementById('govMySignatureCount');
+            if(document.body.dataset.governancePage==='minutes'&&mySignLink&&mySignCount){
+                mySignCount.textContent='';
+                mySignLink.href='/minutes/minutes_sign.html?erpWorkspace=signature';
+            }
             const container = document.getElementById('list-area');
             const totalEl = document.getElementById('minutesSummaryTotal');
             const openEl = document.getElementById('minutesSummaryOpen');
@@ -4484,6 +4537,11 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
                 if (openEl) openEl.textContent = String(open);
                 if (waitingEl) waitingEl.textContent = String(waiting);
                 if (completedEl) completedEl.textContent = String(completed);
+                if(document.body.dataset.governancePage==='minutes'){
+                    for(const [key,label,count] of [['all','전체',total],['open','서명 진행 중',open],['waiting','열람·대기',waiting],['completed','전자서명 완료',completed]]){
+                        const chip=document.getElementById('minutes-filter-'+key);if(chip)chip.textContent=label+' '+count;
+                    }
+                }
             };
 
             const boardList=()=>boardContext?.minuteId
@@ -4499,7 +4557,8 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
             }
             const [{ data: minutes, error: listError }, officials, boardSignatures] = await Promise.all([
                 boardRoute?boardList():MinutesService.listMinutesAdmin({metadataOnly:true,docType:'MINUTES',signal:request.signal}),
-                publishState?Promise.resolve([]):MinutesService.getOfficials({strict:true,signal:request.signal}),
+                publishState?Promise.resolve([]):MinutesService.getOfficials({strict:true,signal:request.signal,
+                    signatureOwnerAuthId:!boardRoute&&!document.getElementById('govMySignature')?.hidden?request.owner.userId:undefined}),
                 publishState?{data:[],error:null}:linkedBoardMinute?MinutesService.listSignaturesForMinutes([linkedBoardMinute],{signal:request.signal}):null
             ]);
             if (!isMinutesListCurrent(request)) return;
@@ -4530,6 +4589,17 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
             if (!isMinutesListCurrent(request)) return;
             if (signatureError) throw signatureError;
             minutesCache = new Map((minutes || []).map(m => [m.id, m]));
+            if(document.body.dataset.governancePage==='minutes'&&!document.getElementById('govMySignature')?.hidden){
+                const ownIds=new Set((allOfficials||[]).filter(row=>row.is_current_signature_owner===true).map(row=>String(row.id)));
+                const already=new Set((sigList||[]).filter(row=>ownIds.has(String(row.official_id))).map(row=>String(row.minute_id)));
+                const mine=searchedMinutes.filter(doc=>doc.status==='OPEN'&&doc.requires_sign&&Array.isArray(doc.signer_ids)
+                    &&doc.signer_ids.some(id=>ownIds.has(String(id)))&&!already.has(String(doc.id)));
+                document.getElementById('govMySignatureCount').textContent=mine.length?'확인된 내 서명 대기 '+mine.length+'건':'';
+                const link=document.getElementById('govMySignatureLink'), target=new URL(link.href);
+                target.searchParams.delete('minuteId');
+                if(mine.length===1)target.searchParams.set('minuteId',mine[0].id);
+                link.href=target.href;
+            }
 
             const viewModels = searchedMinutes.map((m) => {
                 const memberProgress=boardContext?.minuteId===m.id&&boardContext.memberMinute===true?boardContext:null;
@@ -4599,11 +4669,12 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
                 return true;
             });
 
-            const openCount = filteredViewModels.filter((item) => item.isSignatureOpen).length;
-            const waitingCount = filteredViewModels.filter((item) => item.waitingViewMode).length;
-            const completedCount = filteredViewModels.filter((item) => item.isSignatureCompleted).length;
+            const summaryRows=document.body.dataset.governancePage==='minutes'?viewModels:filteredViewModels;
+            const openCount = summaryRows.filter((item) => item.isSignatureOpen).length;
+            const waitingCount = summaryRows.filter((item) => item.waitingViewMode).length;
+            const completedCount = summaryRows.filter((item) => item.isSignatureCompleted).length;
             setSummary({
-                total: filteredViewModels.length,
+                total: summaryRows.length,
                 open: openCount,
                 waiting: waitingCount,
                 completed: completedCount

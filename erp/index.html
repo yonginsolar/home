@@ -7,7 +7,7 @@
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[Version] v1.0.140 | index.html');</script>
@@ -150,12 +150,12 @@
   <meta name="erp-mobile-revision" content="20261007.2">
   <link rel="stylesheet" href="./mobile_tasks.css?v=1.0.1">
   <meta name="erp-workspace-revision" content="20261010.9">
-  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261010-9">
+  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/workspace_search.css?v=1.1.0" integrity="sha384-R1QuYviT8jsKnL3rk2jYWceSjWFb3M6z5/OycbUDkGMmq2yTxnfUGIVS/Wbj2cVd" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_palette.css?v=1.0.0" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_feature_tabs_v1_2.js" integrity="sha384-uOEJwCOHnWBItbUzGaFiMTGmFcFJyUy8NfVFLgWugEGyS2pQoyanIGMmfndzQRDS" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_v1_9.js" integrity="sha384-SJrI87P7q65kyouyECuG7S87Je0uIlNj4RJ4YIl6LBD7lmXSQfeu3fDm4vN4gKz2" crossorigin="anonymous" defer></script>
+  <script src="/erp/workspace_nav_v1_9.js?v=20261130-governance-1" defer integrity="sha384-XP8fHRvm9+4HE+X12CrDrWhtXgA1eDo5Tj2c2sB4RQW4FySSUhN+RVfJTwBQ6H4g" crossorigin="anonymous"></script>
   <script src="/erp/workspace_search_v1_2.js" integrity="sha384-9YNtKQkdZU5Svz8ZQlagAmXq2RfvwD2rH1s8pkNSGk8/SbzN7Y/8AU7EfhisdBsT" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./home_shell_v2.css?v=2.0.1" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
@@ -507,7 +507,7 @@ const MINUTES_ROUTE_TARGETS = Object.freeze({
     notices_admin: new URL('/minutes/notices_admin.html', `${ERP_PUBLIC_BASE_URL}/`).href,
     materials_admin: new URL('/minutes/materials_admin.html', `${ERP_PUBLIC_BASE_URL}/`).href,
     documents: new URL(window.ErpWorkspaceRoute?.documentBox || '/minutes/minutes_view.html?erpWorkspace=documents', window.location.origin).href,
-    signature: new URL('/minutes/minutes_sign.html', `${ERP_PUBLIC_BASE_URL}/`).href
+    signature: new URL('/minutes/minutes_sign.html?erpWorkspace=signature', window.location.origin).href
 });
 
 let myInfo = null;
@@ -1042,7 +1042,7 @@ async function buildMinutesRouteUrl(routeKey) {
 async function openMinutesRoute(routeKey) {
     try {
         const targetUrl = await buildMinutesRouteUrl(routeKey);
-        const documentTask = routeKey === 'documents' ? window.ErpWorkspaceRoute?.route(targetUrl) : null;
+        const documentTask = ['documents','signature'].includes(routeKey) ? window.ErpWorkspaceRoute?.route(targetUrl) : null;
         window.location.href = documentTask ? window.ErpWorkspaceRoute.address(documentTask) : targetUrl;
     } catch (error) {
         console.error('openMinutesRoute failed:', routeKey, error);
@@ -2784,10 +2784,14 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     governanceButtons.forEach(btn => btn?.classList.add('hidden'));
     const governanceHub=document.getElementById('btnGovernanceHub');
     governanceHub?.classList.add('hidden');
-    const showMeetingEntry=minutesEnabled&&(hasAdminRoleFallback||canMemberAdmin===true||canSiteAdmin===true||canMinutesAdmin===true);
+    const baseGovernanceRights=new Set(runtime.initial_setup?.active&&Array.isArray(runtime.base_effective_permissions)
+        ?runtime.base_effective_permissions:runtime.effective_permissions);
+    const showMeetingEntry=minutesEnabled&&['member.admin','site.admin','minutes.manage']
+        .some(key=>baseGovernanceRights.has(key)&&hasPermission(key)===true);
     if(governanceHub) {
-        const meeting='/minutes/meeting_workspace.html';
-        governanceHub.dataset.destination=showMeetingEntry?(window.ErpWorkspaceRoute?.address(meeting)||meeting):'governance.html';
+        const first=documentsEnabled?'/minutes/minutes_view.html?erpWorkspace=documents'
+            :showMeetingEntry?'/minutes/admin_minutes.html':signatureEnabled?'/minutes/minutes_sign.html?erpWorkspace=signature':'';
+        governanceHub.dataset.destination=first?(window.ErpWorkspaceRoute?.address(first)||first):'governance.html';
     }
     const availableGovernanceButtons = [];
     if (documentsEnabled) {

@@ -5,6 +5,25 @@ Change: Open the submitted closing materials before reviewing an audit report.
 -->
 <html lang="ko">
 <head>
+    <script>
+    (() => {
+        if (!new URLSearchParams(location.search).has('erpWorkspace')) return;
+        window.__COOP_ROUTE_APP__ = 'erp';
+        const load = (src, integrity, css=false) => new Promise((resolve,reject) => {
+            const el=document.createElement(css?'link':'script');
+            if(css){el.rel='stylesheet';el.href=src;}else el.src=src;
+            el.integrity=integrity;el.crossOrigin='anonymous';el.onload=resolve;el.onerror=reject;document.head.append(el);
+        });
+        window.__ERP_SIGNATURE_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261130-governance-1','sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV').then(async () => {
+            if (!window.ErpWorkspaceRoute.isSignatureBox(location.href) || window.parent===window) return false;
+            await Promise.allSettled([
+                load('/shared/governance_tabs_v1.js','sha384-CGbV6q55Jnyq5EkfVyzaW23NNYZSCyOsr7hc40+6kffEjhCPVXb2IDps+h/+f5Ya'),
+                load('/shared/governance_tabs_v1.css','sha384-DVFmSFwB9G0SCA3zKFlKgT/92Z3Ng7E2kOzm8GO6MjB3lwUhOVXiM5M88hYj4Ty0',true)
+            ]);
+            return true;
+        }).catch(() => false);
+    })();
+    </script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -342,6 +361,12 @@ Change: Open the submitted closing materials before reviewing an audit report.
         html[data-theme="dark"] .signatures-panel { border-color:var(--theme-border); }
         html[data-theme="dark"] .signatures-item { background:var(--theme-surface-alt); border-color:var(--theme-border); }
         html[data-theme="dark"] .signatures-status { color:var(--theme-muted); }
+        @media screen {
+            body { font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",sans-serif; }
+            .signature-options { padding:10px 14px; }
+            .signature-options summary { cursor:pointer;font-weight:700; }
+            .signature-options > div { margin-top:10px; }
+        }
         html[data-theme="dark"] .signature-preview-shell img { filter:invert(1) hue-rotate(180deg); }
         @media print { .signatures-name, .signatures-status, .inline-signature-status { font-size:11pt; } }
         #detail-content.audit-editing .audit-optional-opinion:empty::before {
@@ -361,15 +386,19 @@ Change: Open the submitted closing materials before reviewing an audit report.
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
-  <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=1.0.0" integrity="sha384-510tRXL53xopglBg9Gd37PBGN1+spfOB3RqMIIpVPx53qGTLx5BnGLK7HPw6CYrt" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
 </head>
 <body data-erp-workflow-theme="sign" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
     <div class="page-wrap">
-        <aside class="panel signature-privacy-panel" aria-label="전자서명 개인정보 안내">
-            서명 이미지와 서명시각은 현재 문서의 서명 증빙으로 저장되며 문서 보존기간 동안 함께 관리됩니다. 서명 요청 Telegram 알림 연결은 선택이며 언제든 해제할 수 있습니다.
-            <a href="../privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a>
-        </aside>
-        <div id="signature-telegram-panel" class="panel signature-telegram-panel hidden">
+        <div data-governance-tabs hidden></div>
+        <div id="list-panel" class="panel list-panel"></div>
+        <details class="panel signature-options signature-privacy-panel" aria-label="전자서명 개인정보 안내">
+            <summary>전자서명 개인정보 안내</summary>
+            <div>서명 이미지와 서명시각은 현재 문서의 서명 증빙으로 저장되며 문서 보존기간 동안 함께 관리됩니다. 서명 요청 Telegram 알림 연결은 선택이며 언제든 해제할 수 있습니다.
+            <a href="../privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a></div>
+        </details>
+        <details id="signature-telegram-panel" class="panel signature-telegram-panel signature-options hidden">
+            <summary>서명 요청 알림 설정</summary>
             <div class="signature-telegram-header">
                 <div class="signature-telegram-title">서명 요청 Telegram 알림</div>
                 <span id="signatureTelegramStatusBadge" class="signature-telegram-badge">미확인</span>
@@ -382,8 +411,7 @@ Change: Open the submitted closing materials before reviewing an audit report.
                 <button class="btn-outline" type="button" id="btnSignatureTelegramDisconnect" style="display:none;" onclick="disconnectSignatureTelegramLink()">연결 해제</button>
             </div>
             <div id="signatureTelegramMeta" class="signature-telegram-meta">처음 한 번만 연결해 두면 이후 새 서명 요청이 생길 때마다 Telegram으로 안내를 받을 수 있습니다.</div>
-        </div>
-        <div id="list-panel" class="panel list-panel"></div>
+        </details>
         <div id="detail-panel" class="panel hidden">
             <div class="detail-header">
                 <span id="detail-mode-pill" class="mode-pill">서명대기 · 열람중</span>
@@ -1412,8 +1440,8 @@ Change: Open the submitted closing materials before reviewing an audit report.
             }
         }
 
-        async function initSession() {
-            const session = await MinutesService.getSession();
+        async function initSession(verifiedSession) {
+            const session = verifiedSession || await MinutesService.getSession();
             if (!session) {
                 showToast('로그인이 필요합니다.');
                 const loginUrl = `sign_login.html?next=${encodeURIComponent(window.location.href)}`;
@@ -2171,10 +2199,22 @@ async function openDocumentById(id) {
 
         async function init() {
             try {
+                const boot=window.__ERP_SIGNATURE_BOX_BOOT__;
+                let scope,session;
+                if(boot){
+                    if(await boot)scope=await window.parent.ErpWorkspaceShell?.authorizeSignatureBox(window,document);
+                    if(scope?.isCurrent()){
+                        const verified=await Promise.all([MinutesService.getSession(),MinutesService.getVisibleCoopId()]);
+                        if(scope.isCurrent()&&verified[0]?.user?.id===scope.userId&&verified[1]===scope.coopId)session=verified[0];
+                    }
+                    if(!session){renderListError('이 조합 ERP의 전자서명 접근 권한을 확인하지 못했습니다.');return;}
+                    window.CoopGovernanceTabs?.mount({page:'sign',runtime:scope.runtime,client:supabase,active:scope.isCurrent});
+                }
                 await applyMinutesSignPageTitle();
-                const ok = await initSession();
+                if(scope&&!scope.isCurrent())return;
+                const ok = await initSession(session);
                 if (!ok) return;
-                if (!myOfficialRows.some(row => row?.is_external_director === true)) {
+                if (!scope && !myOfficialRows.some(row => row?.is_external_director === true)) {
                     const runtimeCheck = await window.ErpRuntimeGuard.enforce(supabase, {
                         moduleKey: 'signature',
                         moduleLabel: '전자서명',
@@ -2183,6 +2223,7 @@ async function openDocumentById(id) {
                     });
                     if (!runtimeCheck.ok) return;
                 }
+                if(scope&&!scope.isCurrent())return;
                 await loadSignList();
             } catch (err) {
                 console.error('minutes_sign init error:', err);

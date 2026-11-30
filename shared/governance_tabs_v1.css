@@ -1,0 +1,66 @@
+@media screen {
+  [data-governance-tabs][hidden] { display:none!important; }
+  [data-governance-tabs] { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:0 0 16px; padding:0; color:var(--erp-ink,#172b43); min-width:0; }
+  .gov-tabs { display:flex; flex:1 0 100%; min-width:0; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--erp-border,#d4deea); }
+  [data-governance-tabs] .gov-action { display:inline-flex; align-items:center; gap:.35em; color:inherit; background:var(--erp-card,#fff); border:1px solid var(--erp-border,#d4deea); border-radius:9px; padding:8px 12px; font:inherit;font-size:.9rem;font-weight:600;line-height:1.35; text-decoration:none; cursor:pointer; max-width:100%; text-align:left; }
+  [data-governance-tabs] .gov-tabs .gov-action { border:0; border-radius:7px 7px 0 0; border-bottom:3px solid transparent; padding:11px min(2.1vw,16px); background:transparent; }
+  [data-governance-tabs] .gov-action:hover, [data-governance-tabs] .gov-action[aria-selected="true"] { background:var(--erp-primary-soft,#eaf1fa); color:var(--erp-primary-strong,#203e60); }
+  [data-governance-tabs] .gov-tabs .gov-action[aria-selected="true"] { border-bottom-color:var(--erp-primary,#264d78); }
+  [data-governance-tabs] .gov-action:focus-visible { outline:2px solid var(--erp-primary,#264d78); outline-offset:2px; }
+  .gov-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .gov-actions:empty, .gov-status:empty { display:none; }
+  .gov-status { font-size:.85rem; }
+  .gov-menu { position:relative; }
+  .gov-menu summary { list-style:none; }
+  .gov-menu summary::-webkit-details-marker { display:none; }
+  .gov-menu summary::after { content:"▾"; }
+  .gov-menu-items { position:absolute; z-index:20; inset-inline-start:0; top:calc(100% + 5px); width:max-content; min-width:190px; max-width:min(300px,calc(100vw - 24px)); padding:5px; background:var(--erp-card,#fff); border:1px solid var(--erp-border,#d4deea); border-radius:11px; box-shadow:0 8px 22px #12283b26; }
+  .gov-menu-items .gov-action { display:flex; width:100%; border:0; }
+  @media(max-width:460px) {
+    [data-governance-tabs] .gov-tabs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
+    [data-governance-tabs] .gov-tabs .gov-action { font-size:.84rem; padding:9px 6px; }
+    .gov-menu-items { position:static; width:min(290px,calc(100vw - 45px)); }
+  }
+  body[data-governance-page] { font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",sans-serif; }
+  body[data-governance-page="minutes"] > .container { max-width:1500px; width:100%; box-sizing:border-box; }
+  body[data-governance-page="minutes"] > .container .header { background:transparent;border:0;color:var(--erp-ink,#172b43);padding:0; }
+  body[data-governance-page="minutes"] .list-scroll { max-height:none;overflow:visible;padding-right:0; }
+  body[data-governance-page="minutes"] :is(#minutesSummaryGrid,#meeting-package-link,.gov-legacy-tool) { display:none!important; }
+  .gov-minute-create { display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px; }
+  .gov-sign-strip { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px;padding:12px;border:1px solid var(--erp-border,#d4deea);border-radius:10px;background:var(--erp-primary-soft,#eaf1fa); }
+  .gov-sign-strip[hidden], .gov-minute-create[hidden] { display:none!important; }
+  body[data-governance-page="sign"] > .page-wrap, body[data-governance-page="box"] > .page-wrap { width:100%;max-width:1500px;box-sizing:border-box; }
+  body[data-governance-page="sign"] > .page-wrap > .panel { box-sizing:border-box; min-width:0; overflow-wrap:anywhere; }
+  body[data-governance-page="box"] > .page-wrap { display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);align-items:start; }
+  body[data-governance-page="box"] [data-governance-tabs] { grid-column:1/-1;margin-bottom:0; }
+  body[data-governance-page="box"] .list-panel,body[data-governance-page="box"] .detail-panel { min-width:0; padding:clamp(10px,1.7vw,20px); overflow-wrap:anywhere; }
+  body[data-governance-page="box"] table { display:block;max-width:100%;overflow-x:auto; }
+  body[data-governance-page="box"] .list-item[aria-current="true"] { border-color:var(--erp-primary,#264d78);background:var(--erp-primary-soft,#eaf1fa); }
+  .gov-doc-toolbar, .gov-document-actions, .gov-doc-meta, .gov-chip-row { display:flex; gap:8px; flex-wrap:wrap; }
+  .gov-doc-toolbar { margin:12px 0; }
+  .gov-doc-toolbar input, .gov-doc-toolbar select { box-sizing:border-box;min-width:0;max-width:100%;font:inherit;padding:7px 8px;border:1px solid var(--erp-border,#d4deea);border-radius:7px;background:var(--erp-card,#fff);color:inherit; }
+  .gov-doc-toolbar input { flex:1 1 160px; }
+  .gov-chip-row button[aria-pressed="true"] { background:var(--erp-primary-soft,#eaf1fa);color:var(--erp-primary-strong,#203e60);border-color:var(--erp-primary,#264d78); }
+  .gov-doc-meta { color:var(--erp-muted,#52667c);font-size:.8rem; }
+  .gov-box-list { display:grid;gap:8px; }
+  .gov-doc-badge { border-radius:999px;background:var(--erp-primary-soft,#eaf1fa);padding:2px 8px;font-size:.8rem; }
+  .gov-document-actions { margin:8px 0 14px; }
+  .gov-document-actions[hidden] { display:none; }
+  .gov-doc-output { min-height:0; }
+  body[data-governance-page="box"] .detail-header .btn-back { display:none; }
+  @media(max-width:1023px) {
+    body[data-governance-page="box"] > .page-wrap { display:flex; }
+    body[data-governance-page="box"] .detail-header .btn-back { display:inline-block; }
+    body[data-governance-page="box"]:not([data-governance-detail]) #detail-panel,
+    body[data-governance-page="box"][data-governance-detail] #list-panel { display:none!important; }
+  }
+  body[data-governance-page="rules"] #main-system > .sidebar,
+  body[data-governance-page="rules"] #tab-site > .content-header { display:none!important; }
+  body[data-governance-page="rules"] #main-system > .main-content { margin-inline-start:0;min-width:0; }
+  body[data-governance-page="rules"] #sub-docs > table { display:block;max-width:100%;overflow-x:auto; }
+  body[data-governance-page="meeting"] :is(#backToDocuments,#meetingWorkflowGuide) { display:none; }
+  #govMeetingMinutesLink[hidden] { display:none!important; }
+}
+@media print {
+  [data-governance-tabs], .gov-document-actions { display:none!important; }
+}

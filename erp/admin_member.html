@@ -13,7 +13,7 @@ Change: 2026-11-22 - 조합원 관리 권한 확인과 목록 갱신 분리.
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_member.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261129-boot-2" integrity="sha384-aqAhGSsmnk7U7IGRD1JERRmysT1/hSsriymls9gHhORAkqTrrX4/g9Jg8rZTbc/f" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261107-first-ready-1"></script>
 <meta name="erp-security-revision" content="20261005.1">
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
@@ -75,7 +75,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="admin_member_core_v1530_points_payout.js" as="script" fetchpriority="high" integrity="sha384-GBmfCIot2pcSRjyRZLhs008pEiAB5A1dymDop/Rx7YmL0DA2imW/NlEQoHzB2CDc" crossorigin="anonymous">
+<link rel="preload" href="admin_member_core_v1530_points_payout.js?v=20261130-governance-1" as="script" fetchpriority="high" integrity="sha384-sNajAWel9MGl7XvMz8iHMiyThXCg7m935sg4pr70b0tYSgyVI1ieEWz/gFwWdf0i" crossorigin="anonymous">
 <script src="member_admission_policy.js?v=1.1.2" defer></script>
 <script src="member_application_manage.js?v=1.3.0" defer></script>
 <script src="member_admission_admin.js?v=1.3.0" defer></script>
@@ -97,9 +97,22 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
   <link rel="stylesheet" href="./mobile_tasks.css?v=1.0.1">
   <script src="./mobile_tasks.js?v=1.0.0" defer></script>
   <meta name="erp-workspace-revision" content="20261010.9">
-  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261010-9">
-  <script src="/erp/workspace_nav_v1_9.js" defer integrity="sha384-SJrI87P7q65kyouyECuG7S87Je0uIlNj4RJ4YIl6LBD7lmXSQfeu3fDm4vN4gKz2" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
+  <script src="/erp/workspace_nav_v1_9.js?v=20261130-governance-1" defer integrity="sha384-XP8fHRvm9+4HE+X12CrDrWhtXgA1eDo5Tj2c2sB4RQW4FySSUhN+RVfJTwBQ6H4g" crossorigin="anonymous"></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
+  <script>
+    if(new URLSearchParams(location.search).get('scope')==='documents_admin'){
+        const load=(src,integrity,css=false)=>new Promise((resolve,reject)=>{
+            const el=document.createElement(css?'link':'script');
+            if(css){el.rel='stylesheet';el.href=src;}else el.src=src;
+            el.integrity=integrity;el.crossOrigin='anonymous';el.onload=resolve;el.onerror=reject;document.head.append(el);
+        });
+        window.__GOVERNANCE_RULES_ASSETS__=Promise.allSettled([
+            load('/shared/governance_tabs_v1.js','sha384-CGbV6q55Jnyq5EkfVyzaW23NNYZSCyOsr7hc40+6kffEjhCPVXb2IDps+h/+f5Ya'),
+            load('/shared/governance_tabs_v1.css','sha384-DVFmSFwB9G0SCA3zKFlKgT/92Z3Ng7E2kOzm8GO6MjB3lwUhOVXiM5M88hYj4Ty0',true)
+        ]);
+    }
+  </script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./admin_member_v2.css?v=2.0.0" integrity="sha384-AyXm5JQwvL9rDIv0jxtH8C+o2fLaQ7Ye0tF7/n63xo31mL9bijvRVHz7RkaCgaDN" crossorigin="anonymous">
   <link rel="stylesheet" href="./site_admin_v2.css?v=2.0.1" integrity="sha384-eZRetsavMUB23qf6dbg2HEwg/c4Isu4TeRDI03rS8YELa/QsPuu2EAImfgxFGM0o" crossorigin="anonymous">
@@ -251,6 +264,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 </script>
 
 <div class="main-content">
+    <div data-governance-tabs hidden></div>
     <section id="memberBasicSettingsEntry" class="hidden" aria-labelledby="memberBasicSettingsEntryTitle">
       <h3 id="memberBasicSettingsEntryTitle" class="fw-bold">조합 기본 설정</h3>
       <button type="button" class="btn btn-primary" onclick="openMemberCertificateSettingsModal()">기본 설정 열기</button>
@@ -4841,7 +4855,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 <script src="/shared/hcrec_about_presentation.js?v=1.1.0" integrity="sha384-FqmOZt29+jqQv0Zg6Hv0SxsHOxDnjV2S50Otuq6RerH4MYIxYOwah29rPwyEMsDQ" crossorigin="anonymous"></script>
 <script src="member_sms_export.js?v=1.0.0"></script>
 <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="admin_member_core_v1530_points_payout.js" fetchpriority="high" integrity="sha384-GBmfCIot2pcSRjyRZLhs008pEiAB5A1dymDop/Rx7YmL0DA2imW/NlEQoHzB2CDc" crossorigin="anonymous" onerror="AdminMemberAssets.showBootFailure()"></script>
+<script src="admin_member_core_v1530_points_payout.js?v=20261130-governance-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-sNajAWel9MGl7XvMz8iHMiyThXCg7m935sg4pr70b0tYSgyVI1ieEWz/gFwWdf0i" crossorigin="anonymous"></script>
 <script src="dividend_workflow.js?v=20261123-review-1" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-WPwGn7WbJfMiX0A3ZguyIEh0bELZow5hI5m+vUiEaAMj5zbz+aQRUpzhMMFutYnU" crossorigin="anonymous"></script>
 <script src="dividend_legacy_safety.js?v=1.0.2" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-Cc6gGADTKCTHS/hgV1vc7BaFptSY9wlIzlJHP4Lueym2Xd6Knye8o6QTH9LiXaH9" crossorigin="anonymous"></script>
 <script src="dividend_policy.js?v=1.0.0" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-5IWika7+CSj08VLzNWnCBnva1BFcnkKLVPpGoEbZij3dMuYg19Jc7na6bNrdzZ4t" crossorigin="anonymous"></script>

@@ -43,7 +43,8 @@
   };
   const home = target => {
     const next = new URL('/erp/', location.origin);
-    if (target) next.searchParams.set('next', routes.isDocumentBox?.(target) ? routes.address(target) : new URL(target, location.origin).href);
+    if (target) next.searchParams.set('next', routes.isDocumentBox?.(target) || routes.isSignatureBox?.(target)
+      ? routes.address(target) : new URL(target, location.origin).href);
     location.replace(next.href);
   };
   function changed(entry = activeEntry) {
@@ -739,23 +740,26 @@
       return structuredClone(gate.row);
     }catch(_){return null;}
   }
-  async function authorizeDocumentBox(child, doc) {
+  async function authorizeGovernanceBox(child, doc, routeCheck, moduleKey) {
     const entry = activeEntry, ticket = transition;
     const isCurrent = () => {
       try {
-        return ready && !leaving && ticket === transition && entry === activeEntry && entry.frame === frame
+        return ready && !leaving && entry === activeEntry && entry.frame === frame
           && frame.isConnected && !frame.hidden && frame.contentWindow === child && frame.contentDocument === doc
-          && (requested || current) === entry.route && routes.isDocumentBox(entry.route)
+          && (requested || current) === entry.route && routeCheck(entry.route)
           && routes.route(child.location.href) === entry.route;
       } catch (_) { return false; }
     };
-    if (!isCurrent()) return null;
+    if (ticket !== transition || !isCurrent()) return null;
     const access = await serverAccess();
-    if (!isCurrent() || !access || access.id !== userId || access.runtime.coop_id !== accessCoop
-      || !window.ErpRuntimeGuard.isModuleEnabled(access.runtime, 'documents')) return null;
-    return {userId:access.id, coopId:access.runtime.coop_id, isCurrent,
+    if (ticket !== transition || !isCurrent() || !access || access.id !== userId || access.runtime.coop_id !== accessCoop
+      || !window.ErpRuntimeGuard.isModuleEnabled(access.runtime, moduleKey)
+      || !window.ErpRuntimeGuard.isModuleAssigned(access.runtime, moduleKey)) return null;
+    return {userId:access.id, coopId:access.runtime.coop_id, runtime:access.runtime, isCurrent,
       goBack:() => { if (isCurrent()) history.back(); }};
   }
+  const authorizeDocumentBox = (child, doc) => authorizeGovernanceBox(child, doc, routes.isDocumentBox, 'documents');
+  const authorizeSignatureBox = (child, doc) => authorizeGovernanceBox(child, doc, routes.isSignatureBox, 'signature');
   function bindContractEmployee(child, employeeId) {
     const entry = activeEntry;
     try {
@@ -904,5 +908,5 @@
     try { await pending; }
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
-  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261129.4'};
+  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261130.1'};
 })();
