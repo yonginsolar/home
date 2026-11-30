@@ -5859,17 +5859,17 @@ function hidePortalHwaseongPoints(){
  const section=document.getElementById('portal-hwaseong-points');if(section)section.hidden=true;
 }
 function loadPortalHwaseongPointsAsset(){
- if(window.HwaseongActivityPoints?.version==='6.0.0')return Promise.resolve(window.HwaseongActivityPoints);
+ if(window.HwaseongActivityPoints?.version==='7.0.0')return Promise.resolve(window.HwaseongActivityPoints);
  if(portalHwaseongPointsAsset)return portalHwaseongPointsAsset;
  portalHwaseongPointsAsset=new Promise((resolve,reject)=>{
    const script=document.createElement('script');
    const finish=()=>{
      window.clearTimeout(timer);script.onload=script.onerror=null;
-     if(window.HwaseongActivityPoints?.version==='6.0.0')resolve(window.HwaseongActivityPoints);
+     if(window.HwaseongActivityPoints?.version==='7.0.0')resolve(window.HwaseongActivityPoints);
      else {script.remove();reject(Error('POINTS_LOAD_FAILED'));}
    };
    const timer=window.setTimeout(finish,15000);
-   script.src='/shared/activity_points_v6.js';script.integrity='sha384-zfkhtGV/5ybU1WWn4+xTqTAI70Btgddc2mUZKE9zww2uMA/OUtBfbdbTgK7c4BO4';
+   script.src='/shared/activity_points_v7.js';script.integrity='sha384-aL7INKczMA3UCesoammjgiwoxZOU2lh9xCQ9btMOEPp+dTHdYmGlB3arQLde7d7K';
    script.crossOrigin='anonymous';script.onload=finish;script.onerror=finish;document.head.append(script);
  }).catch(e=>{portalHwaseongPointsAsset=null;throw e;});
  return portalHwaseongPointsAsset;
