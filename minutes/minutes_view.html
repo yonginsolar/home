@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-		    Version: v1.0.82
-		    Change: 2026-11-19 - Retain the ERP sidebar for the ERP document box entry.
+		    Version: v1.0.83
+		    Change: 2026-11-30 - Share the published document viewer and count its attachment references.
 -->
 <html lang="ko">
 <head>
@@ -14,23 +14,25 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.81 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.83 | minutes_view.html');</script>
     <script>
         (() => {
             const params = new URLSearchParams(location.search);
-            if (!params.has('erpWorkspace') || params.has('portalEmbed')) return;
-            window.__COOP_ROUTE_APP__ = 'erp';
+            if (params.has('portalEmbed')) return;
             const load=(src,integrity,css=false)=>new Promise((resolve,reject)=>{
                 const el=document.createElement(css?'link':'script');
                 if(css){el.rel='stylesheet';el.href=src;}else el.src=src;
                 el.integrity=integrity;el.crossOrigin='anonymous';el.onload=resolve;el.onerror=reject;document.head.append(el);
             });
+            const loadViewerCss=()=>load('/shared/governance_tabs_v1.css','sha384-DVFmSFwB9G0SCA3zKFlKgT/92Z3Ng7E2kOzm8GO6MjB3lwUhOVXiM5M88hYj4Ty0',true);
+            if (!params.has('erpWorkspace')) { void loadViewerCss().catch(()=>{}); return; }
+            window.__COOP_ROUTE_APP__ = 'erp';
             window.__ERP_DOCUMENT_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261130-governance-1','sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV')
                 .then(async () => {
                     if(!window.ErpWorkspaceRoute.isDocumentBox(location.href)||window.parent===window)return false;
                     await Promise.allSettled([
                         load('/shared/governance_tabs_v1.js','sha384-CGbV6q55Jnyq5EkfVyzaW23NNYZSCyOsr7hc40+6kffEjhCPVXb2IDps+h/+f5Ya'),
-                        load('/shared/governance_tabs_v1.css','sha384-DVFmSFwB9G0SCA3zKFlKgT/92Z3Ng7E2kOzm8GO6MjB3lwUhOVXiM5M88hYj4Ty0',true)
+                        loadViewerCss()
                     ]);
                     return true;
                 })
@@ -780,31 +782,27 @@
             `;
         }
 
-        function normalizeUrls(raw) {
-            if (!raw) return [];
-            if (Array.isArray(raw)) return raw.filter(Boolean);
-            if (typeof raw === 'string') {
-                const trimmed = raw.trim();
-                if (!trimmed) return [];
-                if (trimmed.startsWith('[')) {
-                    try {
-                        const parsed = JSON.parse(trimmed);
-                        if (Array.isArray(parsed)) return parsed.filter(Boolean);
-                    } catch (e) { /* ignore */ }
-                }
-                return trimmed.split(',').map(s => s.trim()).filter(Boolean);
+        function normalizeAttachmentReferences(raw) {
+            if (Array.isArray(raw)) return raw;
+            if (typeof raw !== 'string' || !raw.trim()) return [];
+            const value = raw.trim();
+            if (/^[\[{"']/.test(value)) {
+                try {
+                    const decoded = JSON.parse(value);
+                    return Array.isArray(decoded) ? decoded : typeof decoded === 'string' ? [decoded] : [];
+                } catch (_) { return []; }
             }
-            return [];
+            if (/^(?:https?:)?\/\//i.test(value)) return [value];
+            return value.split(','); // Older relative lists may be comma-delimited.
         }
 
-        function uniqueUrls(urls) {
-            const seen = new Set();
-            return urls.filter(u => {
-                const key = String(u || '').trim();
-                if (!key || seen.has(key)) return false;
-                seen.add(key);
-                return true;
-            });
+        function getAttachmentReferences(doc) {
+            const refs=[...normalizeAttachmentReferences(doc?.file_urls),...normalizeAttachmentReferences(doc?.file_links),doc?.file_url];
+            return [...new Set(refs.filter(value=>typeof value==='string').map(value=>value.trim()).filter(value=>{
+                if(!value||/^(?:null|undefined|true|false)$/i.test(value)||/^[\[{}"']|[\x00-\x1f\x7f]/.test(value))return false;
+                if(/^[a-z][a-z\d+.-]*:/i.test(value))return !!window.NoticeAttachments.safeHttp(value);
+                return !value.startsWith('//') && !!value.split('?')[0].replace(/^\/+/, '');
+            }))];
         }
 
         function isPreviewableImageAttachment(url, name = '') {
@@ -851,7 +849,7 @@
             const trimmed = String(rawUrl).trim();
             if (!trimmed) return null;
 
-            if (trimmed.startsWith('http')) {
+            if (/^https?:\/\//i.test(trimmed)) {
                 const parsed = parseStorageUrl(trimmed);
                 if (parsed) {
                     const downloadName = getAttachmentDownloadNameFromReference(trimmed);
@@ -896,11 +894,7 @@
             const list = document.getElementById('ui-attachments');
             if (!wrap || !list) return;
 
-            let urls = [];
-            urls = urls.concat(normalizeUrls(doc?.file_urls));
-            urls = urls.concat(normalizeUrls(doc?.file_links));
-            if (doc?.file_url) urls.push(doc.file_url);
-            urls = uniqueUrls(urls);
+            const urls = getAttachmentReferences(doc);
 
             const names = Array.isArray(doc?.file_names) ? doc.file_names : [];
             if (urls.length === 0) {
@@ -953,6 +947,7 @@
         let currentDocumentListTab = 'ALL';
         let detailRequestVersion = 0;
         let noticesLoadFailed = false;
+        const portalEmbed = new URLSearchParams(window.location.search).has('portalEmbed');
         const requestedNoticeId = new URLSearchParams(window.location.search).get('noticeId');
         const requestedLibraryId = new URLSearchParams(window.location.search).get('libraryId');
         const requestedTab = new URLSearchParams(window.location.search).get('tab') || 'ALL';
@@ -1165,7 +1160,31 @@
         const detailMeta = document.getElementById('detail-meta');
         const detailContent = document.getElementById('detail-content');
         let documentListReturnFocus = null;
-        let erpBoxScope=null, erpBoxCaps={}, erpDocUi, activeErpDoc=null, erpDocLoadState='';
+        let erpBoxScope=null, erpBoxCaps={}, boxUi, activeDocument=null, boxLoadState='';
+        let documentBoxEnabled=false;
+        let documentIdentityChanged=false;
+        const documentBoxCurrent=()=>documentBoxEnabled&&!documentIdentityChanged&&(!erpBoxScope||erpBoxScope.isCurrent());
+
+        function watchPublicDocumentIdentity() {
+            const owner=cachedSession?.user?.id||null;
+            supabase.auth.onAuthStateChange((event,session)=>{
+                if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(event)||documentIdentityChanged||(session?.user?.id||null)===owner)return;
+                documentIdentityChanged=true;
+                publishedDocsCache=[];libraryDocsCache=[];
+                showList(false);
+                detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();
+                document.getElementById('signatures-list').replaceChildren();
+                document.getElementById('ui-attachments').replaceChildren();
+                const ui=ensureDocumentList();
+                ui.list.replaceChildren();
+                for(const chip of ui.tabs.children){
+                    chip.textContent=chip.dataset.label;chip.disabled=true;
+                }
+                ui.search.disabled=true;
+                ui.year.replaceChildren(new Option('전체 연도',''));ui.year.disabled=true;
+                ui.status.textContent='로그인 상태가 바뀌었습니다. 문서함을 다시 열어 주세요.';
+            });
+        }
 
         function bindDocumentCardAction(button, action) {
             button.addEventListener('click', () => {
@@ -1175,7 +1194,7 @@
         }
 
         function showDocumentDetail() {
-            if(erpBoxScope){
+            if(documentBoxEnabled){
                 detailPanel.classList.remove('hidden');
                 document.body.dataset.governanceDetail='';
                 if(matchMedia('(max-width:1023px)').matches)detailPanel.querySelector('.btn-back')?.focus();
@@ -1188,9 +1207,9 @@
 
         function showList(returnFocus=true) {
             detailRequestVersion += 1;
-            if(erpBoxScope){
+            if(documentBoxEnabled){
                 delete document.body.dataset.governanceDetail;
-                clearErpDocActions();
+                clearDocumentActions();
             }
             detailPanel.classList.add('hidden');
             listPanel.style.display = 'block';
@@ -1201,9 +1220,9 @@
         window.showList = showList;
 
         function showMessage(msg) {
-            if(erpBoxScope){
+            if(documentBoxEnabled){
                 showList(false);
-                ensureErpDocumentList().status.textContent=String(msg||'문서를 불러올 수 없습니다.');
+                ensureDocumentList().status.textContent=String(msg||'문서를 불러올 수 없습니다.');
                 return;
             }
             listPanel.style.display = 'block';
@@ -1635,7 +1654,7 @@
         }
 
         function renderDocumentListItems() {
-            if(erpBoxScope){renderErpDocumentList();return;}
+            if(documentBoxEnabled){renderUnifiedDocumentList();return;}
             listPanel.innerHTML = '';
             listPanel.appendChild(buildDocumentListHeader());
             listPanel.appendChild(buildDocumentListSummary());
@@ -1800,54 +1819,61 @@
         function setDocumentListTab(tabKey) {
             const safeKey = String(tabKey || '').toUpperCase();
             const exists = DOCUMENT_LIST_TABS.some((t) => t.key === safeKey);
-            currentDocumentListTab = exists ? safeKey : 'ALL';
+            currentDocumentListTab = noticeOnlyMode ? 'ANNOUNCEMENTS' : exists ? safeKey : 'ALL';
             renderDocumentListItems();
         }
         window.setDocumentListTab = setDocumentListTab;
 
-        function ensureErpDocumentList() {
-            if(erpDocUi)return erpDocUi;
+        function ensureDocumentList() {
+            if(boxUi)return boxUi;
             const section=document.createElement('div');
             const title=document.createElement('h1');title.className='library-header-title';title.textContent='문서함';
             const tabs=document.createElement('div');tabs.className='gov-chip-row';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','문서 종류');
-            const labels={ALL:'전체',MINUTES:'의사록',NOTICE:'공문',MATERIALS:'총회·회의자료',RULES:'정관·규정',ANNOUNCEMENTS:'공지'};
+            const labels=noticeOnlyMode?{ANNOUNCEMENTS:'공지'}:
+                {ALL:'전체',MINUTES:'의사록',NOTICE:'공문',MATERIALS:'총회·회의자료',RULES:'정관·규정',ANNOUNCEMENTS:'공지'};
             for(const [key,label] of Object.entries(labels)){
-                const b=document.createElement('button');b.type='button';b.className='btn-back';b.dataset.kind=key;b.textContent=label;
+                const b=document.createElement('button');b.type='button';b.className='btn-back';b.dataset.kind=key;b.dataset.label=label;b.textContent=label;
                 b.onclick=()=>{showList(false);setDocumentListTab(key);};tabs.append(b);
             }
             const toolbar=document.createElement('div');toolbar.className='gov-doc-toolbar';
             const year=document.createElement('select');year.setAttribute('aria-label','문서 연도');year.setAttribute('data-erp-query-control','');
             const search=document.createElement('input');search.type='search';search.placeholder='제목·문서번호·키워드';
             search.setAttribute('aria-label','문서 검색');search.setAttribute('data-erp-query-control','');
-            search.oninput=year.onchange=()=>{showList(false);renderErpDocumentList();};
+            search.oninput=year.onchange=()=>{showList(false);renderUnifiedDocumentList();};
             toolbar.append(search,year);
             const status=document.createElement('div');status.setAttribute('role','status');status.className='library-helper';
             const list=document.createElement('div');list.className='gov-box-list';
+            if(!erpBoxScope){
+                const back=document.createElement('button');back.type='button';back.className='btn-back';
+                back.textContent='← 뒤로가기';back.onclick=()=>history.back();section.append(back);
+            }
             section.append(title,tabs,toolbar,status,list);listPanel.replaceChildren(section);
-            return erpDocUi={tabs,year,search,status,list};
+            return boxUi={tabs,year,search,status,list};
         }
         const docYear=value=>{
             if(/^\d{4}-\d{2}-\d{2}$/.test(String(value||'')))return String(value).slice(0,4);
             const d=new Date(value);
             return value&&!Number.isNaN(d.getTime())?new Intl.DateTimeFormat('en',{timeZone:KST_TZ_MINUTES_VIEW,year:'numeric'}).format(d):'';
         };
-        function erpVisibleRows(){
-            const items=publishedDocsCache.filter(doc=>doc.published_at&&canOpenMinuteDoc(doc)).map(doc=>{
+        function documentBoxRows(includeRuleHistory=false){
+            const items=publishedDocsCache.filter(doc=>doc.published_at&&canOpenMinuteDoc(doc)
+                &&(!noticeOnlyMode||doc.doc_type==='ANNOUNCEMENT')).map(doc=>{
                 const kind=doc.doc_type==='ANNOUNCEMENT'?'ANNOUNCEMENTS':doc.doc_type==='NOTICE'?'NOTICE':doc.doc_type==='ASSEMBLY_MATERIAL'?'MATERIALS':'MINUTES';
                 return {doc,kind,id:String(kind==='ANNOUNCEMENTS'?doc.notice_id:doc.id),date:doc.created_at,
                     label:getDocTypeLabel(doc.doc_type),scope:getMinuteVisibilityLabel(doc)};
             });
-            for(const group of groupLibraryDocuments(libraryDocsCache.filter(canOpenLibraryDoc))){
-                for(const doc of [group.currentDoc,...(currentDocumentListTab==='RULES'?group.historyDocs:[])]){
+            for(const group of noticeOnlyMode?[]:groupLibraryDocuments(libraryDocsCache.filter(canOpenLibraryDoc))){
+                for(const doc of [group.currentDoc,...(includeRuleHistory?group.historyDocs:[])]){
                     if(doc)items.push({doc,kind:'RULES',id:String(doc.id),date:doc.event_date||doc.updated_at,
                         label:doc===group.currentDoc?'정관·규정':'정관·규정 · 이전 개정본',scope:getLibraryDocAccessLabel(doc)});
                 }
             }
             return items.filter(r=>r.id&&r.id!=='undefined').sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
         }
-        function renderErpDocumentList(){
-            if(!erpBoxScope?.isCurrent())return;
-            const ui=ensureErpDocumentList(), rows=erpVisibleRows(), value=ui.year.value;
+        function renderUnifiedDocumentList(){
+            if(!documentBoxCurrent())return;
+            const ui=ensureDocumentList(), currentRows=documentBoxRows();
+            const rows=currentDocumentListTab==='RULES'?documentBoxRows(true):currentRows, value=ui.year.value;
             const years=[...new Set(rows.map(row=>docYear(row.date)).filter(Boolean))].sort().reverse();
             if(ui.year.dataset.years!==years.join(',')){
                 ui.year.replaceChildren(new Option('전체 연도',''),...years.map(y=>new Option(y+'년',y)));
@@ -1857,9 +1883,9 @@
             for(const button of ui.tabs.children){
                 const key=button.dataset.kind;
                 button.setAttribute('aria-pressed',String(key===currentDocumentListTab));
-                const count=key==='ALL'?rows.length:rows.filter(row=>row.kind===key).length;
-                const title={ALL:'전체',MINUTES:'의사록',NOTICE:'공문',MATERIALS:'총회·회의자료',RULES:'정관·규정',ANNOUNCEMENTS:'공지'}[key];
-                button.textContent=erpDocLoadState?title:title+' '+count;
+                const count=key==='ALL'?currentRows.length:currentRows.filter(row=>row.kind===key).length;
+                const title=button.dataset.label;
+                button.textContent=boxLoadState?title:title+' '+count;
             }
             const words=ui.search.value.trim().normalize('NFC').toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean);
             const filtered=rows.filter(row=>(currentDocumentListTab==='ALL'||row.kind===currentDocumentListTab)
@@ -1867,11 +1893,11 @@
                 &&words.every(word=>[row.doc.title,row.doc.doc_no,row.label,row.doc.receiver,row.doc.category,row.doc.revision_summary]
                     .join(' ').normalize('NFC').toLocaleLowerCase('ko-KR').includes(word)));
             ui.status.replaceChildren();
-            if(erpDocLoadState==='loading')ui.status.textContent='문서 목록을 불러오는 중…';
-            else if(erpDocLoadState==='error'){
+            if(boxLoadState==='loading')ui.status.textContent='문서 목록을 불러오는 중…';
+            else if(boxLoadState==='error'){
                 ui.status.textContent=rows.length?'일부 문서 목록을 불러오지 못했습니다. ':'문서 목록을 불러오지 못했습니다. ';
                 const retry=document.createElement('button');retry.type='button';retry.className='btn-back';retry.textContent='다시 시도';
-                retry.onclick=()=>renderPublishedList(erpBoxScope.isCurrent);ui.status.append(retry);
+                retry.onclick=()=>renderPublishedList(documentBoxCurrent);ui.status.append(retry);
             }else ui.status.textContent=filtered.length?filtered.length+'건':'조건에 맞는 문서가 없습니다.';
             const elements=filtered.map(row=>{
                 const b=document.createElement('button');b.type='button';b.className='list-item';
@@ -1882,8 +1908,7 @@
                     const chip=document.createElement('span');chip.className='gov-doc-badge';chip.textContent=text;chips.append(chip);
                 }
                 const meta=document.createElement('span');meta.className='gov-doc-meta';
-                const files=new Set([row.doc.file_url,...(Array.isArray(row.doc.file_urls)?row.doc.file_urls:[])].filter(Boolean));
-                meta.textContent=[row.doc.doc_no,formatMinutesViewKstDate(row.date),'첨부 '+files.size+'건'].filter(Boolean).join(' · ');
+                meta.textContent=[row.doc.doc_no,formatMinutesViewKstDate(row.date),'첨부 '+getAttachmentReferences(row.doc).length+'건'].filter(Boolean).join(' · ');
                 const wrap=document.createElement('span');wrap.append(chips,title,meta);b.append(wrap);
                 bindDocumentCardAction(b,()=>{
                     for(const item of ui.list.querySelectorAll('[aria-current]'))item.removeAttribute('aria-current');
@@ -1896,34 +1921,58 @@
             });
             ui.list.replaceChildren(...elements);
         }
-        function clearErpDocActions(){
-            activeErpDoc=null;
+        function clearDocumentActions(){
+            activeDocument=null;
             const host=document.getElementById('governance-document-actions');host.hidden=true;host.replaceChildren();
         }
-        function showErpDocActions(doc,kind,id,revision){
-            if(!erpBoxScope?.isCurrent()||revision!==detailRequestVersion)return;
-            activeErpDoc={doc,kind,id,revision};
-            const current=()=>activeErpDoc?.revision===revision&&detailRequestVersion===revision&&erpBoxScope.isCurrent();
+        function showDocumentActions(doc,kind,id,revision){
+            if(!documentBoxCurrent()||revision!==detailRequestVersion)return;
+            // A legacy authorized draft preview remains a preview, not a printable or shareable publication.
+            if(kind==='RULES'?!canOpenLibraryDoc(doc):kind==='ANNOUNCEMENTS'?
+                doc.status!=='published'||(doc.is_members_only&&!canReadMembersOnlyDocuments()):!doc.published_at||!canOpenMinuteDoc(doc))return;
+            activeDocument={doc,kind,id,revision};
+            const current=()=>activeDocument?.revision===revision&&detailRequestVersion===revision&&documentBoxCurrent();
             const host=document.getElementById('governance-document-actions'), message=document.createElement('span');
             message.setAttribute('role','status');
             const add=(title,run)=>{const b=document.createElement('button');b.type='button';b.className='btn-back';b.textContent=title;b.onclick=run;host.append(b);};
-            add('🖨️ 출력·PDF',()=>printErpDocument(doc,kind,current,message));
+            add('🖨️ 출력·PDF',()=>printDocument(doc,kind,current,message));
             add('🔗 링크 복사',async()=>{
                 if(!current())return;
                 const scope=kind==='RULES'?getLibraryDocAccess(doc):kind==='ANNOUNCEMENTS'?(doc.is_members_only?'MEMBERS':'PUBLIC'):String(doc.visibility||'MEMBERS');
                 const url=new URL('/minutes/minutes_view.html',location.origin);
-                if(scope!=='PUBLIC')url.searchParams.set('erpWorkspace','documents');
+                if(erpBoxScope&&scope.toUpperCase()!=='PUBLIC')url.searchParams.set('erpWorkspace','documents');
                 url.searchParams.set(kind==='RULES'?'libraryId':kind==='ANNOUNCEMENTS'?'noticeId':'minuteId',id);
                 try{await navigator.clipboard.writeText(url.href);if(current())message.textContent='문서 열람 링크를 복사했습니다.';}
                 catch(_){if(current())message.textContent='링크를 복사하지 못했습니다.';}
             });
-            const route=kind==='RULES'&&erpBoxCaps.documentAdmin?'/erp/admin_member.html?scope=documents_admin&tab=site':
+            const route=!erpBoxScope?'':kind==='RULES'&&erpBoxCaps.documentAdmin?'/erp/admin_member.html?scope=documents_admin&tab=site':
                 erpBoxCaps.meetings&&kind!=='RULES'&&kind!=='ANNOUNCEMENTS'?'/minutes/admin_minutes.html?tab='+
                     (kind==='NOTICE'?'notices':kind==='MATERIALS'?'materials':'minutes'):'';
             if(route)add('✏️ 관리·편집',()=>{if(current()&&!window.CoopGovernanceTabs.navigate(route))location.href=route;});
             host.append(message);host.hidden=false;
         }
-        async function printErpDocument(doc,kind,current,message){
+        let noticePrintRequest;
+        function loadNoticePrintTemplate(){
+            if(window.CoopMinutesPrintTemplates)return Promise.resolve();
+            if(noticePrintRequest)return noticePrintRequest;
+            noticePrintRequest=new Promise((resolve,reject)=>{
+                const script=document.createElement('script');
+                script.src='/minutes/print_templates_v1_3.js';
+                script.integrity='sha384-WrmbNHXHBy6W50urdAzFSOXSxD7MDKFv3ZOZjaDz0gO0axw3oNI4qEep504pqoam';
+                script.crossOrigin='anonymous';
+                const finish=ok=>{
+                    clearTimeout(timer);
+                    script.onload=script.onerror=null;
+                    if(ok&&window.CoopMinutesPrintTemplates)resolve();
+                    else{script.remove();reject(new Error('NOTICE_PRINT_UNAVAILABLE'));}
+                };
+                const timer=setTimeout(()=>finish(false),12000);
+                script.onload=()=>finish(true);script.onerror=()=>finish(false);
+                document.head.append(script);
+            }).catch(error=>{noticePrintRequest=null;throw error;});
+            return noticePrintRequest;
+        }
+        async function printDocument(doc,kind,current,message){
             if(!current())return;
             const popup=window.open('','_blank');
             if(!popup){message.textContent='팝업을 허용한 뒤 다시 시도해 주세요.';return;}
@@ -1931,12 +1980,14 @@
             try{
                 popup.document.body.textContent='출력 화면을 준비하고 있습니다…';
                 if(kind==='NOTICE'){
-                    await window.CoopGovernanceTabs.asset('/minutes/print_templates_v1_3.js',
-                        'sha384-WrmbNHXHBy6W50urdAzFSOXSxD7MDKFv3ZOZjaDz0gO0axw3oNI4qEep504pqoam');
+                    await loadNoticePrintTemplate();
                     if(!current()||popup.closed){popup.close();return;}
-                    const templates=window.CoopMinutesPrintTemplates.create({MinutesService,allOfficials:[]});
+                    const templates=window.CoopMinutesPrintTemplates.create({MinutesService:{
+                        getCompanyInfo:async()=>({data:await loadNoticeCompanyInfo()}),
+                        getOfficialSealUrl:loadNoticeSealUrl
+                    },allOfficials:[]});
                     const title=[doc.doc_no,doc.title||'공문'].filter(Boolean).join('_').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_');
-                    const output=await templates.notice(doc,null,title);
+                    const output=await templates.notice(null,doc,title);
                     if(!current()||popup.closed){popup.close();return;}
                     popup.document.open();popup.document.write(output);popup.document.close();
                 }else{
@@ -1959,7 +2010,7 @@
             if (noticeOnlyMode) return;
             if (!targetId) return;
             const requestVersion = ++detailRequestVersion;
-            if(erpBoxScope)clearErpDocActions();
+            if(documentBoxEnabled)clearDocumentActions();
             const summaryDoc = (Array.isArray(libraryDocsCache) ? libraryDocsCache : []).find((item) => String(item?.id) === String(targetId));
             if (!summaryDoc) {
                 showMessage('문서를 찾을 수 없거나 권한이 없습니다.');
@@ -2008,14 +2059,14 @@
             detailTitle.textContent = doc.title ? `문서 · ${doc.title}` : '문서';
             detailMeta.textContent = getLibraryDocDetailMetaText(doc);
             detailContent.innerHTML = renderLibraryDocContent(doc.content) + buildLibraryDocRevisionFooter(doc);
-            showErpDocActions(doc,'RULES',targetId,requestVersion);
+            showDocumentActions(doc,'RULES',targetId,requestVersion);
             await renderAttachments(doc);
         }
 
         async function openPublishedNoticeById(targetId) {
             if (!targetId) return;
             const requestVersion = ++detailRequestVersion;
-            if(erpBoxScope)clearErpDocActions();
+            if(documentBoxEnabled)clearDocumentActions();
             document.getElementById('signatures-panel').style.display = 'none';
             document.getElementById('signatures-list').innerHTML = '';
             document.getElementById('doc-attachments').style.display = 'none';
@@ -2027,7 +2078,7 @@
             showDocumentDetail();
             const { data: notice, error } = await MinutesService.getPublishedNoticeById(targetId);
             if (requestVersion !== detailRequestVersion || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
-            if (error || !notice) {
+            if (error || !notice || (documentBoxEnabled&&notice.is_members_only&&!canReadMembersOnlyDocuments())) {
                 detailContent.innerHTML = '<p>공지를 찾을 수 없거나 열람 권한이 없습니다. 목록으로 돌아가 다시 확인해 주세요.</p>';
                 return;
             }
@@ -2036,7 +2087,7 @@
             const raw = String(notice.content || '');
             detailContent.innerHTML = /<\/?[a-z][^>]*>/i.test(raw)
                 ? sanitizeHtml(raw) : `<p>${escapeHtml(raw).replace(/\r?\n/g, '<br>')}</p>`;
-            showErpDocActions(notice,'ANNOUNCEMENTS',targetId,requestVersion);
+            showDocumentActions(notice,'ANNOUNCEMENTS',targetId,requestVersion);
             await renderAttachments(notice);
         }
 
@@ -2044,8 +2095,8 @@
             if (noticeOnlyMode) return;
             if (!targetId) return;
             const requestVersion = ++detailRequestVersion;
-            if(erpBoxScope){
-                clearErpDocActions();
+            if(documentBoxEnabled){
+                clearDocumentActions();
                 detailTitle.textContent='문서';
                 detailMeta.textContent='';
                 detailContent.textContent='문서 내용을 불러오는 중…';
@@ -2078,7 +2129,7 @@
 
             if (doc.doc_type === 'NOTICE') {
                 const content = await buildNoticeTemplateHtml(doc);
-                if (requestVersion !== detailRequestVersion) return;
+                if (requestVersion !== detailRequestVersion || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
                 detailContent.innerHTML = content;
             } else if (doc.content) {
                 detailContent.innerHTML = sanitizeHtml(doc.content || '');
@@ -2087,7 +2138,7 @@
             }
 
             showDocumentDetail();
-            showErpDocActions(doc,doc.doc_type==='NOTICE'?'NOTICE':doc.doc_type==='ASSEMBLY_MATERIAL'?'MATERIALS':'MINUTES',targetId,requestVersion);
+            showDocumentActions(doc,doc.doc_type==='NOTICE'?'NOTICE':doc.doc_type==='ASSEMBLY_MATERIAL'?'MATERIALS':'MINUTES',targetId,requestVersion);
             document.body.style.backgroundColor = '#f1f5f9';
 
             const signaturesTask = (async () => {
@@ -2136,16 +2187,16 @@
             listPanel.style.display = 'block';
             detailPanel.classList.add('hidden');
             document.body.style.backgroundColor = '#f1f5f9';
-            if(erpBoxScope){
+            if(documentBoxEnabled){
                 delete document.body.dataset.governanceDetail;
-                clearErpDocActions();erpDocLoadState='loading';renderErpDocumentList();
+                clearDocumentActions();boxLoadState='loading';renderUnifiedDocumentList();
             }
 
-            const read=fn=>Promise.resolve().then(fn).catch(error=>{if(erpBoxScope)return {data:[],error};throw error;});
+            const read=fn=>Promise.resolve().then(fn).catch(error=>{if(documentBoxEnabled)return {data:[],error};throw error;});
             const [{ data: docs,error:docsError }, { data: libraryDocs,error:libraryError }, { data: notices, error: noticesError }] = await Promise.all([
-                noticeOnlyMode ? Promise.resolve({data:[]}) : read(()=>MinutesService.listPublishedMinutes({withDocumentNumber:!!erpBoxScope})),
+                noticeOnlyMode ? Promise.resolve({data:[]}) : read(()=>MinutesService.listPublishedMinutes({withDocumentNumber:documentBoxEnabled})),
                 noticeOnlyMode ? Promise.resolve({data:[]}) : read(()=>MinutesService.listLibraryDocuments()),
-                read(()=>MinutesService.listPublishedNotices({withAttachmentCount:!!erpBoxScope}))
+                read(()=>MinutesService.listPublishedNotices({withAttachmentCount:documentBoxEnabled}))
             ]);
             if (!isCurrent() || requestVersion !== detailRequestVersion) return;
 
@@ -2157,9 +2208,9 @@
             publishedDocsCache = [...(Array.isArray(docs) ? docs : []), ...mappedNotices]
                 .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || String(b.id).localeCompare(String(a.id)));
             libraryDocsCache = Array.isArray(libraryDocs) ? libraryDocs : [];
-            if(erpBoxScope){
-                erpDocLoadState=docsError||libraryError||noticesError?'error':'';
-                renderErpDocumentList();return;
+            if(documentBoxEnabled){
+                boxLoadState=docsError||libraryError||noticesError?'error':'';
+                renderUnifiedDocumentList();return;
             }
 
             if (!noticesLoadFailed && publishedDocsCache.length === 0 && libraryDocsCache.length === 0) {
@@ -2194,13 +2245,12 @@
             }
             if (erpScope) {
                 returnFromErpDocumentBox = erpScope.goBack;
+                erpBoxScope=erpScope;
                 if(window.CoopGovernanceTabs){
-                    erpBoxScope=erpScope;
                     erpBoxCaps=window.CoopGovernanceTabs.mount({page:'box',runtime:erpScope.runtime,client:supabase,active:erpScope.isCurrent});
-                    ensureErpDocumentList();
                 }
             }
-            const isCurrent = () => !erpScope || erpScope.isCurrent();
+            const isCurrent = () => !documentIdentityChanged&&(!erpScope || erpScope.isCurrent());
             cachedSession = erpScope ? erpScope.session : await MinutesService.getSession();
             if (!isCurrent()) return;
             cachedDocumentBoxAccess = await MinutesService.getDocumentBoxAccess(cachedSession?.user?.id || null, cachedSession);
@@ -2222,7 +2272,12 @@
             }
             cachedIsAdmin = cachedSession ? await MinutesService.isAdmin(cachedSession.user.id, cachedSession.user.email) : false;
             if (!isCurrent()) return;
-            currentDocumentListTab = DOCUMENT_LIST_TABS.some(tab => tab.key === requestedTab) ? requestedTab : 'ALL';
+            currentDocumentListTab = noticeOnlyMode?'ANNOUNCEMENTS':DOCUMENT_LIST_TABS.some(tab => tab.key === requestedTab) ? requestedTab : 'ALL';
+            if(!portalEmbed){
+                documentBoxEnabled=true;
+                document.body.dataset.governancePage='box'; // Presentation only. ERP capabilities come from erpBoxScope.
+                if(!erpScope)watchPublicDocumentIdentity();
+            }
             await renderPublishedList(isCurrent);
             if (!isCurrent()) return;
             if (requestedNoticeId) await openPublishedNoticeById(requestedNoticeId);
