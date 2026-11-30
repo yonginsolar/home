@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.192 | 첨부 병합 원본 보존 -->
+<!-- Version: v1.2.193 | 첨부 진행과 승인 공문 출력 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v5.js" integrity="sha384-ydMSPe6aHgPvhsxHfGXz8Wpk8BbCnh/YXGh4bd8KhlvPlq61khxikSo6G5sVTRfz" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.192 | approval.html');</script>
+  <script>console.log('[Version] v1.2.193 | approval.html');</script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
@@ -54,8 +54,8 @@
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
   <script src="approval_permission_request.js?v=1.2.2"></script>
-  <script src="workflow_assets_meeting_v2.js" integrity="sha384-jbde/W+QlONaternMBkgAfII+/zBbho44eBlSFOpxB+kvWsf1uMFiRyWBOcHWzcM" crossorigin="anonymous"></script>
-  <style>.permission-request-mode #btnSaveApprovalDraft, .permission-request-mode #divProxyTarget { display:none; } #permissionRequestPanel { word-break:keep-all; overflow-wrap:break-word; } .permission-request-rights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; } @media(max-width:575.98px) { .permission-request-rights { grid-template-columns:1fr; } }</style>
+  <script src="workflow_assets_meeting_v3.js" integrity="sha384-k0uJGZ1YBvktTUKKytk1FQt918kcJvp8qFPjXZEax8EAqV/H5pox8FlFoIz707c/" crossorigin="anonymous"></script>
+  <style>.permission-request-mode #btnSaveApprovalDraft, .permission-request-mode #divProxyTarget { display:none; } #permissionRequestPanel { word-break:keep-all; overflow-wrap:break-word; } .permission-request-rights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; } #btnSubmit,#btnSubmitFromPreview { min-width:8rem; } @media(max-width:575.98px) { .permission-request-rights { grid-template-columns:1fr; } }</style>
 
   <style>
     body.erp-page-approval { --erp-page-max-width: 1180px; }
@@ -3697,31 +3697,82 @@ async function copyApprovalDraftAttachmentsForSubmit(items) {
     }
 } // End of copyApprovalDraftAttachmentsForSubmit
 
-async function prepareApprovalSubmitAttachments(prefix = '') {
-    const fileRefs = [], copiedObjects = [];
-    try {
-        for (const descriptor of getApprovalOrderedAttachmentDescriptors()) {
-            if (descriptor.kind === 'saved' && !prefix) {
-                const copied = await copyApprovalDraftAttachmentsForSubmit([descriptor.item]);
-                fileRefs.push(...copied.fileRefs); copiedObjects.push(...copied.copiedObjects); continue;
-            }
-            const displayName = descriptor.kind === 'local' ? descriptor.file.name : descriptor.item.displayName || 'attachment.pdf';
-            const finalPath = `${prefix}${crypto.randomUUID()}_${sanitizeApprovalDraftFileName(displayName)}`;
-            let result;
-            if (descriptor.kind === 'local') result = await _supabase.storage.from('attachments').upload(finalPath, descriptor.file);
-            else {
-                const ref = parseStorageObjectRef(descriptor.item.rawRef);
-                if (!ref || ref.bucket !== 'attachments') throw new Error('첨부파일을 다시 선택하세요.');
-                result = await _supabase.storage.from('attachments').copy(ref.path, finalPath);
-            }
-            if (result.error) throw result.error;
-            const rawRef = `attachments/${finalPath}?display_name=${encodeURIComponent(displayName)}`;
-            fileRefs.push(rawRef); copiedObjects.push({ rawRef });
+async function prepareApprovalSubmitAttachments(prefix = '', { onProgress, current = () => true } = {}) {
+    const descriptors = getApprovalOrderedAttachmentDescriptors();
+    const refs = new Array(descriptors.length), objects = new Array(descriptors.length);
+    let cursor = 0, done = 0, failure = null;
+    async function work() {
+        while (!failure && cursor < descriptors.length) {
+            if (!current()) { failure ??= new Error('상신 화면이 바뀌었습니다.'); return; }
+            const index = cursor++;
+            const descriptor = descriptors[index];
+            try {
+                if (descriptor.kind === 'saved' && !prefix) {
+                    const copied = await copyApprovalDraftAttachmentsForSubmit([descriptor.item]);
+                    refs[index] = copied.fileRefs; objects[index] = copied.copiedObjects;
+                } else {
+                    const displayName = descriptor.kind === 'local' ? descriptor.file.name : descriptor.item.displayName || 'attachment.pdf';
+                    const finalPath = `${prefix}${crypto.randomUUID()}_${sanitizeApprovalDraftFileName(displayName)}`;
+                    const bucket = _supabase.storage.from('attachments');
+                    let result;
+                    if (descriptor.kind === 'local') result = await bucket.upload(finalPath, descriptor.file);
+                    else {
+                        const ref = parseStorageObjectRef(descriptor.item.rawRef);
+                        if (!ref || ref.bucket !== 'attachments') throw new Error('첨부파일을 다시 선택하세요.');
+                        result = await bucket.copy(ref.path, finalPath);
+                    }
+                    if (result.error) throw result.error;
+                    const rawRef = `attachments/${finalPath}?display_name=${encodeURIComponent(displayName)}`;
+                    refs[index] = [rawRef]; objects[index] = [{ rawRef }];
+                }
+                done += 1;
+                if (!failure && current()) onProgress?.(done, descriptors.length,
+                    descriptor.kind === 'local' ? descriptor.file.name : descriptor.item.displayName);
+            } catch (error) { failure ??= error; }
         }
-        return { fileRefs, copiedObjects };
+    }
+    try {
+        await Promise.all(Array.from({ length: Math.min(3, descriptors.length) }, work));
+        if (failure) throw failure;
+        if (!current()) throw new Error('상신 화면이 바뀌었습니다.');
+        return { fileRefs: refs.flat(), copiedObjects: objects.flat() };
     } catch (error) {
-        try { await deleteDraftAttachmentObjects(copiedObjects); } catch (_) { /* Failed uploads are never submitted. */ }
+        try { await deleteDraftAttachmentObjects(objects.flat()); } catch (_) { /* Failed uploads are never submitted. */ }
         throw error;
+    }
+}
+
+function setApprovalSubmitProgress(attempt, phase, done = 0, total = 0, name = '') {
+    if (approvalSubmitAttempt !== attempt) return;
+    const visible = (phase === 'upload' || phase === 'save') && attempt.owner === approvalSubmitOwner()
+        && !window.frameElement?.hidden && activeApprovalTab === 'draft'
+        && (!attempt.preview || attempt.preview === approvalSubmitPreviewState);
+    for (const [id, host, applies] of [
+        ['approvalSubmitProgress', document.getElementById('btnSubmit')?.parentElement, !attempt.preview],
+        ['approvalPreviewSubmitProgress', document.getElementById('relViewModalFooter'), !!attempt.preview]
+    ]) {
+        let box = document.getElementById(id);
+        if (!box && host && visible && applies) {
+            box = document.createElement('div'); box.id = id; box.className = 'small w-100';
+            box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'polite');
+            box.innerHTML = '<span></span><div class="progress mt-1" style="height:4px"><div class="progress-bar"></div></div>';
+            host.prepend(box);
+        }
+        if (!box) continue;
+        if (phase === 'done' && applies) box.querySelector('.progress-bar').style.width = '100%';
+        box.hidden = !visible || !applies;
+        if (!box.hidden) {
+            box.firstElementChild.textContent = phase === 'save' ? '결재 문서 저장 중…'
+                : `첨부파일 검사·업로드 중… (${done}/${total}${name ? ' · '+name : ''})`;
+            box.querySelector('.progress-bar').style.width = `${phase === 'save' ? 85 : 10 + Math.round(60 * done / total)}%`;
+        }
+    }
+    attempt.progressLabel = !visible ? '' : phase === 'save' ? '저장 중…' : `업로드 중… (${done}/${total})`;
+    for (const id of ['btnSubmit','btnSubmitFromPreview']) {
+        const button = document.getElementById(id);
+        if (button && (id === 'btnSubmitFromPreview') === !!attempt.preview) {
+            button.textContent = attempt.progressLabel || '상신하기';
+        }
     }
 }
 
@@ -11639,6 +11690,9 @@ window.onload = async function() {
     _supabase.auth.onAuthStateChange?.((event, session) => {
         if (event !== 'SIGNED_OUT' && (!session?.user?.id || session.user.id === myAuthUserId)) return;
         approvalFormReadInvalidated = true;
+        delegatedNoticeReview.clear();
+        delegatedNoticeRequests.clear();
+        openingNoticePrint?.close();
         clearApprovalInsuranceNoticeVisit();
         approvalInsuranceNoticeReader?.close();
         approvalFormReads.clear();
@@ -11654,6 +11708,7 @@ window.onload = async function() {
     window.addEventListener('pagehide', clearApprovalInsuranceNoticeVisit);
     if (window.frameElement) new MutationObserver(records => {
         if (window.frameElement?.hidden || records.some(record => record.oldValue === null)) clearApprovalInsuranceNoticeVisit();
+        if (window.frameElement?.hidden && approvalSubmitAttempt) setApprovalSubmitProgress(approvalSubmitAttempt,'');
         if (window.frameElement?.hidden||document.body.dataset.boardApproval==='checking') return;
         if(activeApprovalTab==='draft')void prepareApprovalDraftEntry();
         void prepareApprovalInsuranceNotice();
@@ -12054,7 +12109,8 @@ function syncTodoTabVisibility() {
     if (!tabBtn || !navItem) return;
 
     const explicitTodo = new URLSearchParams(window.location.search).get('tab') === 'todo' && canProcessApprovals();
-    const canSeeTodo = Array.isArray(todoCache) && (todoCache.length > 0 || explicitTodo);
+    const resolvingAction = activeApprovalTab === 'todo' && processApprovalDoc._busy === true;
+    const canSeeTodo = Array.isArray(todoCache) && (todoCache.length > 0 || explicitTodo || resolvingAction);
     setApprovalTodoTabVisible(canSeeTodo);
     setApprovalTodoTabInteractive(approvalBootstrapReady && canProcessApprovals() && canSeeTodo);
 
@@ -13541,14 +13597,16 @@ function showConfirm(msg, options = {}) {
     const title = String(options?.title || '확인').trim() || '확인';
     const okText = String(options?.okText || '확인').trim() || '확인';
     const okClass = String(options?.okClass || 'btn-danger').trim() || 'btn-danger';
+    const cancelBtn = modalEl.querySelector('.modal-footer [data-bs-dismiss="modal"]');
 
     titleEl.textContent = title;
     bodyEl.textContent = String(msg || '');
+    if (cancelBtn) cancelBtn.textContent = String(options?.cancelText || '취소');
     okBtn.textContent = okText;
     okBtn.className = `btn ${okClass} btn-sm`;
 
     return new Promise((resolve) => {
-        let settled = false;
+        let settled = false, accepted = false;
         const finish = (result) => {
             if (settled) return;
             settled = true;
@@ -13557,11 +13615,14 @@ function showConfirm(msg, options = {}) {
             resolve(!!result);
         };
         const onConfirm = () => {
-            finish(true);
+            if(accepted)return;
+            accepted=true;
+            if(typeof options.onConfirm==='function')options.onConfirm();
+            if(options.waitForHidden!==true)finish(true);
             confirmModalInstance.hide();
         };
         const onHidden = () => {
-            finish(false);
+            finish(accepted);
         };
         okBtn.addEventListener('click', onConfirm);
         modalEl.addEventListener('hidden.bs.modal', onHidden, { once: true });
@@ -13737,6 +13798,150 @@ async function invokeApprovalEdgeFunction(functionName, body, options = {}) {
     return { data: retryResult.data, error: retryResult.error || null };
 } // End of invokeApprovalEdgeFunction
 
+
+const delegatedNoticeReview = new Map(), delegatedNoticeRequests = new Map();
+let openingNoticePrint = null;
+const approvalNoticeOwner=()=>approvalFormReadInvalidated?'':getApprovalActionOwner();
+const delegatedNoticeKey=id=>getApprovalActionOwner()+'|'+Number(id);
+async function readDelegatedNotice(id,signal) {
+    let q=_supabase.rpc('erp_get_delegated_pending_notice',{p_doc_id:id});
+    if(signal)q=q.abortSignal(signal);
+    const {data,error}=await q;
+    if(error||Number(data?.id)!==id||data?.coop_id!==getApprovalScopedCoopId()||!data.expected_version)
+        throw Error('DELEGATED_APPROVAL_ACCESS_DENIED');
+    return {...data,_delegated_notice_rpc:true};
+}
+async function fetchApprovalNoticeFile(fn,params) {
+    const token=await getApprovalFunctionAccessToken(false);
+    if(!token)throw Error('APPROVAL_ACCESS_DENIED');
+    const host=window.CoopRouteGuard?.getErpRuntimeHost(window.location)||location.hostname;
+    return fetch(new URL('/functions/v1/'+fn,SUPABASE_URL),{method:'POST',headers:{
+        Authorization:'Bearer '+token,apikey:SUPABASE_KEY,'Content-Type':'application/json','x-erp-host':host
+    },body:JSON.stringify(params),signal:AbortSignal.timeout(30000),cache:'no-store',redirect:'error'});
+}
+function delegatedNoticeReady(doc) {
+    return !doc?._delegated_notice_rpc || doc.attachment_count===0 ||
+        delegatedNoticeReview.get(delegatedNoticeKey(doc.id))===doc.expected_version;
+}
+function mountDelegatedNoticeAttachments(host,doc,current,urls,onChange) {
+    const key=delegatedNoticeKey(doc.id);
+    delegatedNoticeReview.delete(key);
+    const files=Array.isArray(doc.attachments)?doc.attachments:[], reviewed=new Set();
+    const section=document.createElement('section'),status=document.createElement('div');
+    section.className='mt-3 border-top pt-3';status.className='small';status.setAttribute('role','status');
+    section.append(status);host.append(section);
+    if(doc.attachment_count===0&&files.length===0){status.textContent='첨부 없음';return;}
+    if(!(doc.attachment_count>0)||files.length!==doc.attachment_count){
+        status.textContent='첨부 목록을 확인하지 못했습니다. 문서를 다시 열어 주세요.';return;
+    }
+    status.textContent='첨부를 모두 열면 승인할 수 있습니다.';
+    files.forEach((file,i)=>{
+        const button=document.createElement('button');button.type='button';button.className='btn btn-outline-secondary btn-sm me-2 my-1';
+        let display=String(file.name||('첨부 '+(i+1)));
+        if(file.display_name)try{display=decodeURIComponent(file.display_name).replace(/[\\/\u0000-\u001f\u007f]/g,'_')||display;}catch(_){}
+        if(file.extension&&/^\w{1,10}$/.test(file.extension)&&!display.toLowerCase().endsWith('.'+file.extension.toLowerCase()))
+            display+='.'+file.extension;
+        button.textContent=display;section.append(button);
+        button.addEventListener('click',async()=>{
+            if(!current())return;
+            button.disabled=true;
+            try{
+                const response=await fetchApprovalNoticeFile('erp-delegated-notice-attachment',{doc_id:Number(doc.id),index:file.index});
+                if(!response.ok||response.status===204)throw Error('ATTACHMENT_READ');
+                const blob=await response.blob();if(!blob.size)throw Error('ATTACHMENT_READ');
+                if(!current())return;
+                const href=URL.createObjectURL(blob);
+                if(Array.isArray(urls))urls.push(href);else urls?.add(href);
+                if(blob.type.startsWith('image/')){
+                    const image=new Image();image.src=href;
+                    try{await image.decode();}catch(e){URL.revokeObjectURL(href);throw e;}
+                }
+                if(!current()){URL.revokeObjectURL(href);return;}
+                const link=document.createElement('a');link.href=href;link.className='btn btn-outline-primary btn-sm me-2 my-1';
+                link.textContent=button.textContent+' 열기';link.target='_blank';link.rel='noopener noreferrer';
+                if(blob.type==='application/octet-stream')link.download=display;
+                button.replaceWith(link);
+                link.addEventListener('click',event=>{
+                    if(!current()){event.preventDefault();return;}
+                    reviewed.add(file.index);
+                    if(reviewed.size===files.length){
+                        delegatedNoticeReview.set(key,doc.expected_version);
+                        status.textContent='첨부를 모두 확인했습니다.';onChange?.();
+                    }
+                });
+                status.textContent='불러온 첨부를 열어 내용을 확인하세요.';
+            }catch(_){
+                if(current()){
+                    status.textContent='첨부를 열지 못했습니다. 승인하려면 첨부를 다시 확인해 주세요.';
+                    delegatedNoticeReview.delete(key);button.disabled=false;onChange?.();
+                }
+            }
+        });
+    });
+}
+async function listApprovedNotices(options={}) {
+    if(window.ExpoRuntimeBridge||!canPerform('approval.view'))return [];
+    try{
+        const {data,error}=await boundedApprovalAttachmentRead(signal=>_supabase.rpc('erp_list_my_approved_notices',options).abortSignal(signal));
+        return !error&&Array.isArray(data)?data:[];
+    }catch(_){return [];}
+}
+async function readApprovedNotice(id) {
+    const {data,error}=await boundedApprovalAttachmentRead(signal=>_supabase.rpc('erp_get_approved_notice_print_payload',{p_doc_id:id}).abortSignal(signal));
+    if(error||data?.ok!==true||Number(data.id)!==id)throw Error('APPROVED_NOTICE_PRINT_FORBIDDEN');
+    return {...data,content:data.public_body,_approvedNoticeSnapshotOnly:true};
+}
+async function offerApprovedNoticePrint(doc,fallback) {
+    const id=toPositiveDocId(doc?.id),owner=approvalNoticeOwner();
+    if(!owner)return;
+    if(!id||!String(doc?.doc_type||'').startsWith('공문')||window.ExpoRuntimeBridge){if(fallback)showAlert(fallback);return;}
+    const rows=await listApprovedNotices({p_doc_ids:[id],p_limit:1});
+    if(owner!==approvalNoticeOwner()||window.frameElement?.hidden)return;
+    if(!rows.some(row=>Number(row.id)===id)){if(fallback)showAlert(fallback);return;}
+    await showConfirm('공문 결재가 최종 완료되었습니다. 지금 전달용 공문(최종 승인 원본)을 출력할까요?',{
+        title:'공문 결재 완료',okText:'📄 공문 출력',okClass:'btn-primary',cancelText:'닫기',
+        onConfirm:()=>{if(owner===approvalNoticeOwner()&&!window.frameElement?.hidden)void openOfficialNoticePrint(id);}
+    });
+}
+async function openOfficialNoticePrint(docId) {
+    const id=toPositiveDocId(docId),owner=approvalNoticeOwner(),tab=activeApprovalTab;
+    if(!id||!owner||window.frameElement?.hidden||openingNoticePrint)return;
+    const win=window.open('','_blank');
+    if(!win)return showAlert('팝업을 허용한 뒤 다시 눌러 주세요.');
+    openingNoticePrint=win;win.opener=null;win.document.body.textContent='전달용 공문을 준비하고 있습니다…';
+    const current=()=>!win.closed&&owner===approvalNoticeOwner()&&tab===activeApprovalTab&&!window.frameElement?.hidden;
+    const close=()=>{try{win.close();}catch(_){}};
+    window.addEventListener('pagehide',close,{once:true});
+    try{
+        const [,doc]=await Promise.all([window.ErpWorkflowAssets.load('officialNoticePrint'),readApprovedNotice(id)]);
+        if(!current())return close();
+        if(!doc.public_body||/\[\[\/?APPROVAL_NOTE\]\]/.test(doc.public_body))throw Error('NOTICE_BODY');
+        const [{data:info,error},seal]=await Promise.all([
+            boundedApprovalAttachmentRead(signal=>_supabase.from('ref_company_info').select('key,value').eq('coop_id',getApprovalScopedCoopId())
+              .in('key',['orgName','company_name','chairman_name','ceoName','zip_code','address','homepage','email','phone']).abortSignal(signal)),
+            fetchApprovalNoticeFile('erp-approved-notice-seal',{doc_id:id})
+        ]);
+        if(error||!seal.ok||!current())throw Error('NOTICE_PRINT_ACCESS');
+        let image='';
+        if(seal.status!==204){
+            const blob=await seal.blob();if(!/^image\/(png|jpeg)$/.test(blob.type))throw Error('NOTICE_SEAL');
+            image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=reject;reader.readAsDataURL(blob);});
+        }
+        const templates=window.CoopMinutesPrintTemplates.create({allOfficials:[],MinutesService:{
+            getCompanyInfo:async()=>({data:Object.fromEntries((info||[]).map(row=>[row.key,row.value]))}),
+            getOfficialSealUrl:async()=>image,getEmployeePositionByEmpId:async()=>({data:doc.drafter_position||''})
+        }});
+        const html=await templates.notice(doc,null,OfficialNotice.filename(doc.doc_no,doc.title));
+        if(!current())return close();
+        win.document.open();win.document.write(html);win.document.close();
+        if(win.document.images.length)await Promise.race([Promise.all([...win.document.images].map(img=>img.decode())),
+            new Promise((_,reject)=>setTimeout(()=>reject(Error('NOTICE_IMAGE_TIMEOUT')),5000))]);
+        if(!current())return close();
+        win.focus();win.print();
+    }catch(_){close();if(owner===approvalNoticeOwner()&&tab===activeApprovalTab&&!window.frameElement?.hidden)showAlert('공문 출력을 준비하지 못했습니다. 다시 시도해 주세요.');}
+    finally{if(openingNoticePrint===win)openingNoticePrint=null;}
+}
+
 function getApprovalDocProcessContext(doc) {
     const approvalLine = Array.isArray(doc?.approval_line) ? doc.approval_line : [];
     const currentApproverEmpId = String(doc?.current_approver || '').trim();
@@ -13745,7 +13950,7 @@ function getApprovalDocProcessContext(doc) {
         return { canProcess: false, reason: '현재 순서의 지정된 결재자만 처리할 수 있습니다.', approvalLine, delegatedFrom: null, idx: -1 };
     }
     const delegatedFrom = (currentApproverEmpId && currentApproverEmpId !== actorEmpId)
-        ? delegationIncomingMap.get(currentApproverEmpId)
+        ? (doc?._delegated_notice_rpc ? doc._delegated_from : delegationIncomingMap.get(currentApproverEmpId))
         : null;
 
     if (!canPerform('approval.process') && !delegatedFrom) {
@@ -13883,7 +14088,9 @@ function syncRelViewActionArea(doc) {
     const actions = [];
     let hintText = '';
 
-    if (canViewApprovalArchiveDoc(doc)) {
+    if(doc.approved_notice_printable===true)
+        actions.push(`<button type="button" class="btn btn-primary btn-sm" title="최종 승인 원본 공문 출력 (별도 편집본은 의사록·자료집 관리에서 출력)" onclick="openOfficialNoticePrint(${Number(doc.id)})">📄 공문 출력</button>`);
+    if (!doc._approvedNoticeSnapshotOnly&&!doc._delegated_notice_rpc&&canViewApprovalArchiveDoc(doc)) {
         actions.push(`<button type="button" class="btn btn-outline-secondary btn-sm" onclick="printApprovalArchiveDoc(${Number(doc.id)})">🖨️ 문서 출력</button>`);
     }
     if (canStartBusinessTripCancelFromDoc(doc)) {
@@ -13894,7 +14101,7 @@ function syncRelViewActionArea(doc) {
         actions.push(`<button type="button" class="btn btn-outline-warning btn-sm" onclick="startApprovalExpenseAdjustmentFromDoc(${Number(doc.id)}, 'decrease')">－ 감액결의</button>`);
     }
 
-    const context = getApprovalDocProcessContext(doc);
+    const context = doc._approvedNoticeSnapshotOnly?{canProcess:false}:getApprovalDocProcessContext(doc);
     if (context.canProcess) {
         const isPhysicalPending = String(doc?.status || '') === '실물결재대기' || doc?._physical_pending;
         if (!(isPhysicalPending && !isChairmanApprovalUser())) {
@@ -13907,7 +14114,7 @@ function syncRelViewActionArea(doc) {
             }
 
             if (doc.approval_line?.[0]?.secretary_phone_only !== true) {
-                actions.push(`<button type="button" class="btn btn-success btn-sm" data-approval-positive onclick="procDoc(${Number(doc.id)}, '승인')">${getApprovalPositiveActionLabel()}</button>`);
+                actions.push(`<button type="button" class="btn btn-success btn-sm" data-approval-positive ${delegatedNoticeReady(doc)?'':'disabled'} onclick="procDoc(${Number(doc.id)}, '승인')">${getApprovalPositiveActionLabel()}</button>`);
             } else {
                 hintText = doc.drafter_id===myInfo?.emp_id ? '문서 상단에서 이사장 별도 승인을 기록할 수 있습니다.'
                     : '문서 상단에서 전결하거나 여기에서 반려할 수 있습니다.';
@@ -14023,6 +14230,7 @@ function switchTab(tab, options = {}) {
         leaveApprovalSubmitPreview();
     }
     activeApprovalTab = String(tab || 'draft').trim() || 'draft';
+    if (activeApprovalTab !== 'draft' && approvalSubmitAttempt) setApprovalSubmitProgress(approvalSubmitAttempt,'');
     document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
     document.querySelectorAll('.nav-link').forEach(el => el.classList.remove('active'));
     const shouldLoad = options?.skipLoad !== true;
@@ -15434,7 +15642,7 @@ function syncApprovalSubmitControls() {
     const preview=approvalSubmitPreviewState;
     const current=!!preview && isApprovalSubmitSnapshotCurrent(preview.snapshot);
     previewButton.disabled=!!approvalSubmitAttempt || pending || !preview?.ready || !current || !!submitBlock;
-    previewButton.textContent=approvalSubmitAttempt?'상신 준비 중…':'상신하기';
+    previewButton.textContent=approvalSubmitAttempt?(approvalSubmitAttempt.progressLabel||'상신 준비 중…'):'상신하기';
     if(preview){
         if(!current) preview.disposeAttachments?.();
         const hint=document.getElementById('relViewActionHint');
@@ -17160,6 +17368,8 @@ async function handleDraftSubmit(e,recovery=null) {
         ? renderApprovalContent(mergedBodyContent, true)
         : mergedBodyContent;
     if (isNoticeDraft) {
+        if ([rawBodyContent, noticeApprovalMemo].some(value => /\[\[\/?APPROVAL_NOTE\]\]/.test(String(value || ''))))
+            return showAlert('공문 본문과 내부 메모에서 결재 메모 구분자를 빼 주세요.');
         const mergedNoticeMemo = mergeSystemAppendContent(noticeApprovalMemo, appendDesc, false);
         savedBodyContent = composeNoticeApprovalContent(mergedBodyContent, mergedNoticeMemo);
     }
@@ -17231,7 +17441,11 @@ async function handleDraftSubmit(e,recovery=null) {
         try{await deleteDraftAttachmentObjects(items);}catch(_){/* Conservatively retain unused copies. */}
     };
     try{
-        const uploaded=await prepareApprovalSubmitAttachments();
+        const current=()=>isApprovalSubmitSnapshotCurrent(submissionReview)
+            && (!submitAttempt.preview || submitAttempt.preview===approvalSubmitPreviewState);
+        if (orderedAttachments.length) setApprovalSubmitProgress(submitAttempt,'upload',0,orderedAttachments.length);
+        const uploaded=await prepareApprovalSubmitAttachments('',{current,
+            onProgress:(done,total,name)=>setApprovalSubmitProgress(submitAttempt,'upload',done,total,name)});
         approvalInsertPayload.file_links=uploaded.fileRefs;uploadRollbackItems=uploaded.copiedObjects;
     }catch(error){
         const submitFileNames=orderedAttachments.map(d=>d.kind==='local'?d.file.name:d.item?.displayName).filter(Boolean);
@@ -17249,6 +17463,7 @@ async function handleDraftSubmit(e,recovery=null) {
         if(submitAttempt.preview && (approvalSubmitPreviewState!==submitAttempt.preview || !document.getElementById('relViewModal')?.classList.contains('show')))throw new Error('미리보기가 바뀌었습니다. 현재 내용을 다시 확인해 주세요.');
         if (isNoticeDraft && (JSON.stringify(meetingNoticeSubmissionLink) !== JSON.stringify(approvalMeetingNoticeLink)
             || meetingNoticeSubmissionOwner.coopId !== getApprovalScopedCoopId() || meetingNoticeSubmissionOwner.authId !== myAuthUserId)) throw new Error('연결된 회의나 로그인 계정이 바뀌었습니다. 현재 공문을 확인한 뒤 다시 상신해 주세요.');
+        setApprovalSubmitProgress(submitAttempt,'save');
         const insertResult = await insertApprovalWithDocNoRetry(approvalInsertPayload,()=>isApprovalSubmitSnapshotCurrent(submissionReview)
             &&(!submitAttempt.preview||approvalSubmitPreviewState===submitAttempt.preview&&document.getElementById('relViewModal')?.classList.contains('show')),
             {fingerprint,recovery,onUnused:removeUnusedUploads});
@@ -17308,11 +17523,12 @@ async function handleDraftSubmit(e,recovery=null) {
         return;
     }
 
+    setApprovalSubmitProgress(submitAttempt,'done');
     const docId = insertedDoc?.id;
     if(submitAttempt.actor!==approvalSubmitActor())return;
-    if(docId&&submissionReceipt){
-        insertedDoc._notificationResult=await dispatchOrdinaryApprovalNotification(insertedDoc);
-    }else if (docId) {
+    const notify = !docId ? Promise.resolve(null) : submissionReceipt
+        ? dispatchOrdinaryApprovalNotification(insertedDoc)
+        : (async()=>{
         await logAudit('approval.submit', docId, `${title} 상신`, {
             status: initialStatus,
             jeongyeol_mode: jeongyeolDecision.applied ? jeongyeolDecision.mode : null,
@@ -17320,9 +17536,9 @@ async function handleDraftSubmit(e,recovery=null) {
             submit_trigger: submitTrigger
         });
         if(submitAttempt.actor!==approvalSubmitActor())return;
-        const notificationResult = await createNotification(submittedFirstApprover.emp_id, submissionNotificationKind, `${title} 문서가 상신되었습니다.`, `approval.html?doc=${docId}`, { doc_id: docId });
-        insertedDoc._notificationResult = notificationResult;
-    }
+        return createNotification(submittedFirstApprover.emp_id, submissionNotificationKind, `${title} 문서가 상신되었습니다.`, `approval.html?doc=${docId}`, { doc_id: docId });
+    })();
+    const notificationResult = notify.catch(()=>null);
     const originalInputStillCurrent=isApprovalSubmitSnapshotCurrent(submissionReview);
     if(!originalInputStillCurrent){
         btn.innerText='상신하기';
@@ -17360,19 +17576,38 @@ async function handleDraftSubmit(e,recovery=null) {
     resetApprovalComposerForm({keepProxyDrafts:keepOtherDrafts});
     if(submissionReceipt)clearOrdinaryApprovalSubmission(submissionReceipt.key,submissionReceipt.id);
     btn.innerText = "상신하기";
-    const submitNotice = buildApprovalSubmitNotice(firstApproverName, insertedDoc?._notificationResult);
-    if(activeApprovalTab==='draft' && !window.frameElement?.hidden)showAlert(submitNotice, () => {
-        if(keepOtherDrafts)void loadApprovalTabData(activeApprovalTab,{force:true,render:true});
-        else window.location.reload();
-    });
+    approvalDataLoadedAt = {todo:0,history:0};
+    if(activeApprovalTab==='draft' && !window.frameElement?.hidden)
+        showApprovalSubmitCompleted(submitAttempt.actor,firstApproverName,submissionNotificationKind,notificationResult);
     } finally {
         if(approvalSubmitAttempt===submitAttempt){
+            setApprovalSubmitProgress(submitAttempt,'');
             approvalSubmitAttempt=null;
             const submitButton=document.getElementById('btnSubmit');
             if(submitButton?.textContent==='처리 중...')submitButton.textContent='상신하기';
             syncApprovalSubmitControls();restoreApprovalSubmitConfirmFocus(submitAttempt);
         }
     }
+}
+
+function showApprovalSubmitCompleted(actor,firstApproverName,kind,notificationResult) {
+    const modal=document.getElementById('alertModal');
+    showAlert(`상신이 완료되었습니다.\n첫 결재자: ${firstApproverName}`,()=>{
+        if(actor===approvalSubmitActor()&&!window.frameElement?.hidden)
+            void loadApprovalTabData(activeApprovalTab,{force:true,render:true});
+    });
+    const status=document.createElement('div');
+    status.dataset.submitNotifyStatus='';status.className='small text-muted mt-2';status.setAttribute('aria-live','polite');
+    status.textContent=window.ExpoRuntimeBridge?'🔔 시연 알림 · 이 단계에서 알림이 발송됩니다. 지금은 실제로 전송하지 않았어요.'
+        :'Telegram 결재 요청 알림을 전송하는 중입니다…';
+    document.getElementById('alertBody').append(status);
+    modal.addEventListener('hidden.bs.modal',()=>status.remove(),{once:true});
+    void notificationResult.then(result=>{
+        if(window.ExpoRuntimeBridge||actor!==approvalSubmitActor()||!status.isConnected||window.frameElement?.hidden)return;
+        status.textContent=result?.telegramSent===true?`Telegram ${kind} 알림을 전송했습니다.`
+            :result?.appNotificationSaved===true||result?.fallbackInserted===true
+                ?'Telegram 전송은 실패했고 앱 알림만 저장했습니다.':'알림 전송 상태를 확인하지 못했습니다.';
+    });
 }
 
 async function submitApprovalActionModal() {
@@ -17404,12 +17639,16 @@ async function submitApprovalActionModal() {
     const modalEl = document.getElementById('approvalActionModal');
     if (approvalActionModalInstance && modalEl && modalEl.classList.contains('show')) {
         modalEl.addEventListener('hidden.bs.modal', () => {
-            if (intent.owner===getApprovalActionOwner() && !window.frameElement?.hidden && !pendingApprovalAction) showAlert(finishNotice);
+            if(intent.owner===getApprovalActionOwner()&&!window.frameElement?.hidden&&!pendingApprovalAction){
+                if(result.printNoticeDoc)void offerApprovedNoticePrint(result.printNoticeDoc,finishNotice);
+                else showAlert(finishNotice);
+            }
         }, { once: true });
         approvalActionModalInstance.hide();
         return;
     }
-    showAlert(finishNotice);
+    if(result.printNoticeDoc)void offerApprovedNoticePrint(result.printNoticeDoc,finishNotice);
+    else showAlert(finishNotice);
 } // End of submitApprovalActionModal
 
 async function procDoc(docId, action) {
@@ -17438,6 +17677,7 @@ async function procDoc(docId, action) {
         openApprovalActionModal(safeDocId, safeAction);
         return;
     }
+    if (safeAction==='승인' && !delegatedNoticeReady(todoCache.find(row=>Number(row.id)===safeDocId))) return;
 
     relViewModal.hide();
     await waitForModalHidden(relViewModalEl);
@@ -17448,7 +17688,8 @@ async function procDoc(docId, action) {
         {
             title: safeAction === '반려' ? '문서 반려' : `문서 ${getApprovalPositiveActionLabel()}`,
             okText: safeAction === '반려' ? '반려' : getApprovalPositiveActionLabel(),
-            okClass: safeAction === '반려' ? 'btn-danger' : 'btn-success'
+            okClass: safeAction === '반려' ? 'btn-danger' : 'btn-success',
+            waitForHidden: true
         }
     );
 
@@ -17460,7 +17701,9 @@ async function procDoc(docId, action) {
 
     const result = await processApprovalDoc(safeDocId,safeAction,'',{isUiCurrent:isCurrent});
     if (result?.ok && isCurrent()) {
-        showAlert(String(result.notice || '처리되었습니다.'));
+        const notice=String(result.notice || '처리되었습니다.');
+        if(result.printNoticeDoc)void offerApprovedNoticePrint(result.printNoticeDoc,notice);
+        else showAlert(notice);
     }
 } // End of procDoc
 
@@ -17597,6 +17840,49 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         }
         // No completed receipt: only the exact original action may be retried.
         action=pending.action;reason=pending.reason;
+    }
+    const delegateKey=delegatedNoticeKey(docId);
+    let delegateRequest=delegatedNoticeRequests.get(delegateKey);
+    const delegateRow=todoCache.find(row=>Number(row.id)===Number(docId)&&row._delegated_notice_rpc);
+    const detail=Number(approvalSecretaryDetail?.id)===Number(docId)&&approvalSecretaryDetail?._delegated_notice_rpc
+        ?approvalSecretaryDetail:null;
+    if(!window.ExpoRuntimeBridge&&(delegateRequest||delegateRow||detail)){
+        let doc=delegateRequest?.doc||detail;
+        try {
+            if(!doc)doc=await readDelegatedNotice(Number(docId));
+            if(owner!==getApprovalActionOwner())return {ok:false};
+            if(!delegateRequest&&action==='승인'&&!delegatedNoticeReady(doc)){
+                showActionAlert('문서 상세에서 첨부를 모두 확인한 뒤 승인해 주세요.');return {ok:false};
+            }
+            const changed=!!delegateRequest&&(action!==delegateRequest.action||reason!==delegateRequest.reason);
+            delegateRequest??={doc,action,reason,key:crypto.randomUUID()};
+            delegatedNoticeRequests.set(delegateKey,delegateRequest);
+            const {data,error}=await boundedApprovalAttachmentRead(signal=>_supabase.rpc('erp_process_delegated_notice_approval',{
+                p_doc_id:Number(doc.id),p_action:delegateRequest.action,p_reason:delegateRequest.reason,
+                p_expected_version:doc.expected_version,p_request_key:delegateRequest.key
+            }).abortSignal(signal));
+            if(error){
+                if(['42501','22023','PT409'].includes(error.code))delegatedNoticeRequests.delete(delegateKey);
+                throw error;
+            }
+            if(data?.ok!==true||data?.verified!==true)throw Error('DELEGATED_APPROVAL_UNKNOWN');
+            delegatedNoticeRequests.delete(delegateKey);delegatedNoticeReview.delete(delegateKey);
+            if(owner!==getApprovalActionOwner())return {ok:true,keepActionMemo:true};
+            const recipient=data.status==='진행중'?data.current_approver:doc.drafter_id;
+            if(recipient&&!data.replayed)void createNotification(recipient,data.status==='완료'?'결재 완료':data.status==='반려'?'결재 반려':'결재 요청',
+                `${doc.title} 문서를 확인해 주세요.`,`approval.html?doc=${doc.id}`,{doc_id:doc.id}).catch(()=>{});
+            if(!data.replayed&&doc.current_approver)void createNotification(doc.current_approver,'대결재 처리 알림',
+                `${doc.title} 문서가 대결 처리되었습니다.`,`approval.html?doc=${doc.id}`,
+                {doc_id:doc.id,delegated_from:doc.current_approver,delegate_emp_id:myInfo?.emp_id}).catch(()=>{});
+            if(Number(currentViewingDocId)===Number(doc.id))relViewModal?.hide();
+            await Promise.allSettled([loadTodoList(),loadHistoryList()]);
+            return {ok:true,keepActionMemo:changed,notice:'대결 처리가 완료되었습니다.',printNoticeDoc:data.status==='완료'?doc:null};
+        }catch(error){
+            showActionAlert(error?.code==='42501'||error?.code==='PT409'||error?.message==='DELEGATED_APPROVAL_ACCESS_DENIED'
+                ?'위임, 결재 순서 또는 첨부가 바뀌었습니다. 문서를 다시 확인해 주세요.'
+                :'대결 결과를 확인하지 못했습니다. 같은 내용으로 다시 확인해 주세요.');
+            return {ok:false};
+        }
     }
     const { data: doc, error: docError } = await scopeApprovalTenant(_supabase.from('ref_approval').select('*')).eq('id', docId).single();
     if (owner!==getApprovalActionOwner()) return {ok:false};
@@ -17753,7 +18039,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     if (notificationResults.some(result => result?.simulation)) notices.push('🔔 시연 알림 · 이 단계에서 알림이 발송됩니다. 지금은 실제로 전송하지 않았어요.');
     return {
         ok: true,
-        keepActionMemo,
+        keepActionMemo,printNoticeDoc:newStatus==='완료'&&String(doc.doc_type||'').startsWith('공문')?doc:null,
         notice:[finalCancellation?'승인과 취소 반영을 확인했습니다.':'처리되었습니다.',...notices].join('\n')
     };
 } // End of processApprovalDoc
@@ -18372,7 +18658,7 @@ async function loadTodoList(options = {}) {
         return todoCache;
     }
     const coopId = String(myInfo?.coop_id || '').trim();
-    const [approvalRes, physicalRes] = await Promise.all([
+    const [approvalRes, physicalRes, delegatedRes] = await Promise.all([
         _supabase.from('ref_approval').select('*')
             .eq('coop_id', coopId)
             .in('status', ['진행중', '증빙확인중'])
@@ -18381,7 +18667,10 @@ async function loadTodoList(options = {}) {
         _supabase.from('ref_approval').select('*')
             .eq('coop_id', coopId)
             .eq('status', '실물결재대기')
-            .order('created_at', {ascending: false})
+            .order('created_at', {ascending: false}),
+        !window.ExpoRuntimeBridge&&delegatedApproverEmpIds.length
+            ? _supabase.rpc('erp_list_delegated_pending_notices')
+            : Promise.resolve({data:[]})
     ]);
     if (!isCurrent()) return null;
     if (approvalRes.error || physicalRes.error) {
@@ -18393,6 +18682,8 @@ async function loadTodoList(options = {}) {
     (Array.isArray(approvalRes.data) ? approvalRes.data : []).forEach((doc) => {
         todoMap.set(String(doc.id), decorateTodoDelegation(doc));
     });
+    if(!delegatedRes.error)for(const row of (Array.isArray(delegatedRes.data)?delegatedRes.data:[]))
+        if(row.coop_id===coopId&&toPositiveDocId(row.id))todoMap.set(String(row.id),{...row,_delegated_notice_rpc:true});
     (Array.isArray(physicalRes.data) ? physicalRes.data : [])
         .filter((doc) => hasPendingApprovalLineForEmpIds(doc, approverIds))
         .forEach((doc) => {
@@ -18440,6 +18731,7 @@ function renderApprovalTodo(target, list, state = 'ready') {
             }),
             read: async (docId, signal) => {
                 const coop = getApprovalCoopId();
+                if(todoCache.some(row=>Number(row.id)===docId&&row._delegated_notice_rpc))return readDelegatedNotice(docId,signal);
                 const {data,error} = await scopeApprovalTenant(_supabase.from('ref_approval').select('*'))
                     .eq('id',docId).abortSignal(signal).maybeSingle();
                 if (error || !data || toPositiveDocId(data.id) !== docId || String(data.coop_id || '').trim() !== coop) throw new Error('INBOX_READ_DENIED');
@@ -18447,6 +18739,10 @@ function renderApprovalTodo(target, list, state = 'ready') {
             },
             paint: async (content, doc, current, objectUrls) => {
                 renderApprovalReadOnlyDetail(content,doc);
+                if(doc._delegated_notice_rpc){
+                    mountDelegatedNoticeAttachments(content,doc,current,objectUrls);
+                    return;
+                }
                 await appendApprovalRelatedDocSection(content,doc,current);
                 if (!current()) return;
                 const viewer = await buildRelAttachmentViewer(getApprovalReadOnlyAttachmentRefs(doc),{current,objectUrls});
@@ -18462,8 +18758,11 @@ function renderApprovalTodo(target, list, state = 'ready') {
                 const physical = doc.status === '실물결재대기';
                 const pending = ['진행중','증빙확인중','실물결재대기'].includes(doc.status);
                 const canAct = () => pending && getApprovalDocProcessContext(doc).canProcess;
-                if (pending && context.canProcess) actions.push(
-                    {label:physical ? '전자 승인' : getApprovalPositiveActionLabel(),css:'btn-success',modal:'approvalActionModal',run:() => { if(canAct()) void procDoc(id,'승인'); }},
+                if (pending && context.canProcess && !doc._delegated_notice_rpc) actions.push(
+                    {label:physical ? '전자 승인' : getApprovalPositiveActionLabel(),css:'btn-success',modal:'approvalActionModal',run:() => {
+                        if(!canAct())return;
+                        void procDoc(id,'승인');
+                    }},
                     {label:physical ? '전자 반려' : '반려',css:'btn-outline-danger',modal:'approvalActionModal',run:() => { if(canAct()) void procDoc(id,'반려'); }}
                 );
                 const hint = !pending ? '더 이상 결재 대기 상태가 아닙니다.'
@@ -18624,6 +18923,7 @@ async function fetchHistoryArchiveDocs(options = {}) {
     const canViewWholeCoopHistory = isChairmanApprovalUser() && canPerform('approval.process');
     const recentSinceIso = String(options?.recentSinceIso || '').trim();
     const keyword = String(options?.keyword || '').trim();
+    const sealedNotices=listApprovedNotices({p_since:recentSinceIso||null,p_keyword:keyword||null});
 
     let draftDocs = [];
     let coopDocs = [];
@@ -18668,6 +18968,11 @@ async function fetchHistoryArchiveDocs(options = {}) {
             });
     }
 
+    for(const row of await sealedNotices){
+        if(!toPositiveDocId(row.id))continue;
+        const key=String(row.id), existing=rawMap.get(key);
+        rawMap.set(key,existing?{...existing,approved_notice_printable:true}:{...row,_approvedNoticeSnapshotOnly:true});
+    }
     const normalizedList = await normalizeHistoryDocsWithCancelReason(Array.from(rawMap.values()));
     return normalizedList.filter((doc) => !isSubmittedApprovalPending(doc));
 }
@@ -19037,7 +19342,9 @@ function renderDocs(target, list, isTodo) {
             if (titleDocId) {
                 todoActions.push(`<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="openRelView(${titleDocId})">👁️ 바로보기</button>`);
             }
-            if (physicalTodo) {
+            if (doc._delegated_notice_rpc) {
+                btnHtml = `${delegatedBadge}${todoActions.join('')}`;
+            } else if (physicalTodo) {
                 if (isChairmanApprovalUser() && canPerform('approval.process')) {
                     btnHtml = `${delegatedBadge}${todoActions.join('')}<button type="button" class="btn btn-sm btn-success me-1" onclick="procDoc(${doc.id},'승인')">전자 승인</button><button type="button" class="btn btn-sm btn-danger" onclick="procDoc(${doc.id},'반려')">전자 반려</button>`;
                     noticeHtml = '<div class="small text-muted">이사장은 실물결재대기 문서를 이 화면에서 전자 승인 또는 반려할 수 있습니다.</div>';
@@ -19058,6 +19365,7 @@ function renderDocs(target, list, isTodo) {
             const isCompletedDoc = ['완료', '실물결재완료'].includes(String(doc.status || ''));
             if (titleDocId) {
                 if (!archive) actions.push(`<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="openRelView(${titleDocId})">👁️ 바로보기</button>`);
+                if(doc.approved_notice_printable===true)actions.push(`<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="openOfficialNoticePrint(${titleDocId})">📄 공문 출력</button>`);
                 if (!isHistoryList && canViewApprovalArchiveDoc(doc)) {
                     actions.push(`<button type="button" class="btn btn-sm btn-outline-secondary me-1" onclick="printApprovalArchiveDoc(${titleDocId})">🖨️ 문서 출력</button>`);
                 }
@@ -19521,6 +19829,18 @@ async function processPhysicalComplete(op,view) {
                 op.safeName=data.object_name;
                 op.ref=data.ref+'?display_name='+encodeURIComponent(op.file.name);
             }
+            if(!window.ExpoRuntimeBridge&&String(doc.doc_type||'').startsWith('공문')){
+                const prepared=await waitApprovalLegacyRead(_supabase.rpc('prepare_notice_physical_signed_upload',{
+                    p_approval_id:op.docId,p_file_name:op.file.name
+                }),new AbortController());
+                if(!sameActor()||!current())return;
+                if(prepared.error)throw prepared.error;
+                const data=prepared.data;
+                if(data?.ok===true&&data.tracked===true&&data.bucket==='attachments'&&data.ref==='attachments/'+data.object_name
+                   &&String(data.object_name).startsWith('notice-physical-signed/'+op.coopId+'/'+op.docId+'/')){
+                    op.safeName=data.object_name;op.ref=data.ref+'?display_name='+encodeURIComponent(op.file.name);op.noticeBound=true;
+                }else if(data?.tracked!==false||data.code!=='NOTICE_REVISION_NOT_TRACKED')throw Error('NOTICE_PHYSICAL_BINDING_INVALID');
+            }
             const {error}=await _supabase.storage.from('attachments').upload(op.safeName,op.file);
             if(error){
                 op.phase='failed';
@@ -19545,6 +19865,7 @@ async function processPhysicalComplete(op,view) {
             }
             op.stamp=new Date().toISOString();
             op.line=(Array.isArray(doc.approval_line)?doc.approval_line:[]).map(l=>(l.position||'').includes('이사장')
+                &&(!op.noticeBound||l.status==='대기')
                 ? {...l,status:'승인',processed_at:op.stamp,comment:'실물결재 확인'}:l);
             let query=_supabase.from('ref_approval').update({status:'실물결재완료',signed_doc_url:op.ref,
                 physical_approved_at:op.stamp,physical_approved_by:op.empId,approval_line:op.line,current_approver:null,processed_at:op.stamp})
@@ -19590,7 +19911,9 @@ async function processPhysicalComplete(op,view) {
             pendingPhysicalDocId=null;
             const input=document.getElementById('signedDocInput');
             if(input?.files?.[0]===op.file)input.value='';
-            showAlert(cancellation?'실물결재와 취소 반영을 확인했습니다.':'실물결재가 완료되었습니다.');loadHistoryList();
+            if(op.noticeBound)void offerApprovedNoticePrint(op.doc,'실물결재가 완료되었습니다.');
+            else showAlert(cancellation?'실물결재와 취소 반영을 확인했습니다.':'실물결재가 완료되었습니다.');
+            loadHistoryList();
         }
     }catch(error){
         if(current())showAlert(op.phase==='unknown'
@@ -20366,11 +20689,29 @@ async function openRelView(docId) {
     syncRelViewActionArea(null);
     relViewModal.show();
 
-    const { data: rawDoc, error } = await scopeApprovalTenant(_supabase.from('ref_approval').select('*')).eq('id', safeDocId).maybeSingle();
+    let rawDoc=null,error=null;
+    const knownDelegate=todoCache.some(row=>Number(row.id)===safeDocId&&row._delegated_notice_rpc);
+    if(!knownDelegate)({data:rawDoc,error}=await scopeApprovalTenant(_supabase.from('ref_approval').select('*')).eq('id',safeDocId).maybeSingle());
+    if(!rawDoc&&(knownDelegate||delegatedApproverEmpIds.length)){
+        try{rawDoc=await readDelegatedNotice(safeDocId);error=null;}catch(_){}
+    }
+    if(!rawDoc&&!window.ExpoRuntimeBridge){
+        try{rawDoc=await readApprovedNotice(safeDocId);error=null;}catch(_){}
+    }
     if(!isCurrentView())return;
     if (error || !rawDoc) { contentEl.textContent = "문서를 불러올 수 없습니다."; return; }
+    if(rawDoc._approvedNoticeSnapshotOnly||rawDoc._delegated_notice_rpc){
+        renderApprovalReadOnlyDetail(contentEl,rawDoc);
+        if(rawDoc._delegated_notice_rpc)
+            mountDelegatedNoticeAttachments(contentEl,rawDoc,isCurrentView,relViewObjectUrls,()=>{if(isCurrentView())syncRelViewActionArea(rawDoc);});
+        syncRelViewActionArea(rawDoc);return;
+    }
     const [data] = await annotateApprovalBusinessTripCancelRequestState([rawDoc]);
     if(!isCurrentView())return;
+    if(String(data.doc_type||'').startsWith('공문')&&['완료','실물결재완료'].includes(data.status)){
+        data.approved_notice_printable=(await listApprovedNotices({p_doc_ids:[safeDocId],p_limit:1})).some(row=>Number(row.id)===safeDocId);
+        if(!isCurrentView())return;
+    }
 
     renderApprovalReadOnlyDetail(contentEl,data);
     await appendApprovalRelatedDocSection(contentEl, data,isCurrentView);
@@ -20710,6 +21051,7 @@ function showApprovalSecretaryChoice(doc,status,isCurrent) {
             completed=true;closeChoice();
             void Promise.allSettled([loadTodoList(),loadHistoryList()]);
             await openRelView(doc.id);
+            if(mode==='direct'&&String(doc.doc_type||'').startsWith('공문'))void offerApprovedNoticePrint(doc);
         } catch (error) {
             if(!current())return;
             if(['PT409','22023'].includes(error?.code))draft.request=null;
@@ -20851,6 +21193,7 @@ async function mountApprovalSecretaryDecision(content, doc, isCurrentView) {
                 void Promise.allSettled([loadTodoList(),loadHistoryList()]);
                 // Refresh this document only; do not reload the ERP tab.
                 if (isCurrentView()) await openRelView(doc.id);
+                if(mode==='direct'&&owner===getApprovalActionOwner()&&String(doc.doc_type||'').startsWith('공문'))void offerApprovedNoticePrint(doc);
             } catch (error) {
                 if (!current()) return;
                 if(['PT409','22023'].includes(error?.code))draft.request=null;
@@ -20959,6 +21302,7 @@ async function mountSeparateChairApproval(content, doc, current) {
             void Promise.allSettled([loadTodoList(),loadHistoryList()]);
             if (window.ErpBoardFlow?.parse(location.href)?.stage==='approval')void refreshBoardApprovalEntry();
             if(current())await openRelView(doc.id);
+            if(owner===getApprovalActionOwner()&&String(doc.doc_type||'').startsWith('공문'))void offerApprovedNoticePrint(doc);
         } catch (error) {
             if(!isOpen())return;
             if (['22023','PT409'].includes(error?.code))draft.request=null;
