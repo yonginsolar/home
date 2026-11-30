@@ -18,7 +18,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.100 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.101 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -757,9 +757,9 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=20261130-metadata-1" integrity="sha384-RfUjlPKbS+iLXym8jlFqcOrUqFdb2fY2Ugaha1xCH67QLLe3irMnXvOTffAquUVW" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=20261201-attachment-1" integrity="sha384-XO7aQK0oSFxgJ0pNBmqOHbeCPHqhOyILKoIAloI+rkK8wuw1DQDIyebNE7sfD9KB" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=20261130-metadata-1';
+        import { MinutesService } from './MinutesService.js?v=20261201-attachment-1';
         import { supabase } from '../shared/supabase-client.js';
 
         const toolScripts=new Map();
@@ -1182,6 +1182,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             window.addEventListener('pagehide', invalidateMinutesList);
             supabase.auth.onAuthStateChange((event, nextSession) => {
                 if (event === 'SIGNED_OUT' || (nextSession?.user?.id && nextSession.user.id !== currentUserId)) {
+                    invalidateMinuteAttachmentVisit();
                     clearNoticeEditDrafts();
                     invalidateMinuteOutput();
                     invalidateMinutesList();
@@ -1211,7 +1212,9 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
         let currentPreviewNoticeState = null;
 
         let minutesCache = new Map();
-        let attachTargetId = null;
+        let pendingAttachTarget = null;
+        let attachmentVisit = new AbortController();
+        const attachInFlightByMinute = new Map();
         let signerEditState = {
             minuteId: null,
             docType: 'MINUTES',
@@ -1625,27 +1628,95 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             finally { minuteEditSaving = false; }
         };
 
+        function invalidateMinuteAttachmentVisit() {
+            pendingAttachTarget = null;
+            attachmentVisit.abort();
+            attachmentVisit = new AbortController();
+        }
+
+        function minuteAttachmentTarget(id) {
+            const { userId, coopId, revision } = minutesListOwner;
+            if (!id || !isAdminUser || !userId || userId !== currentUserId || !coopId || !minutesListVisible()) return null;
+            return { minuteId: id, coopId, actorUid: userId, revision, signal: attachmentVisit.signal };
+        }
+
+        function minuteAttachmentCurrent(target) {
+            return !target.signal.aborted && isAdminUser && minutesListVisible()
+                && currentUserId === target.actorUid && minutesListOwner.userId === target.actorUid
+                && minutesListOwner.coopId === target.coopId && minutesListOwner.revision === target.revision;
+        }
+
+        function minuteAttachmentKey(target) {
+            return JSON.stringify([target.coopId, target.minuteId]);
+        }
+
         function openAttachPicker(id) {
-            attachTargetId = id;
+            const target = minuteAttachmentTarget(id);
             const input = document.getElementById('minute-attach-input');
-            if (input) input.click();
+            if (!input || !target) return;
+            if (attachInFlightByMinute.has(minuteAttachmentKey(target))) {
+                showToast('이 문서의 첨부 작업이 진행 중입니다.');
+                return;
+            }
+            pendingAttachTarget = target;
+            input.click();
         }
         window.openAttachPicker = openAttachPicker;
 
         window.clearAttachments = async (id) => {
+            const target = minuteAttachmentTarget(id);
+            if (!target) return;
+            const key = minuteAttachmentKey(target);
+            if (attachInFlightByMinute.has(key)) return showToast('이 문서의 첨부 작업이 진행 중입니다.');
             const ok = await showConfirm('첨부파일을 모두 초기화할까요?');
-            if (!ok) return;
-            const { error } = await MinutesService.updateMinuteAttachments(id, []);
-            if (error) showToast(error.message);
-            else {
+            const isCurrent = () => minuteAttachmentCurrent(target);
+            if (!ok || !isCurrent() || attachInFlightByMinute.has(key)) return;
+            attachInFlightByMinute.set(key, target);
+            try {
+                const { data, error: readError } = await MinutesService.readMinuteAttachmentState(id, target.coopId, target.signal);
+                if (!isCurrent()) return;
+                if (readError || !data) return showToast('기존 첨부를 확인하지 못했습니다.');
+                const { error } = await MinutesService.updateMinuteAttachments(id, [], {
+                    expectedCoopId: target.coopId, expectedActorUid: target.actorUid, expectedFileUrls: data.file_urls, signal: target.signal, isCurrent
+                });
+                if (!isCurrent()) return;
+                if (error) return showToast(error.message);
                 showToast('첨부파일을 초기화했습니다.');
-                loadMinutes();
-            }
+                void loadMinutes();
+            } catch (_) {
+                if (isCurrent()) showToast('첨부 초기화 결과를 확인할 수 없습니다. 목록에서 확인해 주세요.');
+            } finally { attachInFlightByMinute.delete(key); }
         };
 
-        function mergeUrls(base, added) {
-            const set = new Set([...(base || []), ...(added || [])]);
-            return Array.from(set).filter(Boolean);
+        function parseMinuteAttachmentRefsForSave(raw) {
+            if (raw == null || (typeof raw === 'string' && !raw.trim())) return { ok: true, refs: [] };
+            let refs = raw;
+            if (typeof raw === 'string') {
+                const value = raw.trim();
+                if (['[', '{', '"'].includes(value[0])) {
+                    try { refs = JSON.parse(value); } catch (_) { return { ok: false }; }
+                } else refs = value;
+                if (typeof refs === 'string') refs = [refs];
+            }
+            if (!Array.isArray(refs)) return { ok: false };
+            const normalized = [];
+            for (const ref of refs) {
+                if (typeof ref !== 'string') return { ok: false };
+                const value = ref.trim();
+                if (!value || /^(?:null|undefined|true|false|[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i.test(value)
+                    || /[\x00-\x1f\x7f\\<>]|^[\[\]{}"']/.test(value)) return { ok: false };
+                if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
+                    try {
+                        const url = new URL(value);
+                        if (!/^https?:\/\//i.test(value) || !url.hostname || url.username || url.password) return { ok: false };
+                    } catch (_) { return { ok: false }; }
+                } else {
+                    const path = value.split('?')[0].replace(/^\//, '');
+                    if (!path || value.startsWith('//') || /[#,]|(?:^|\/)\.{1,2}(?:\/|$)/.test(path)) return { ok: false };
+                }
+                normalized.push(value);
+            }
+            return { ok: true, refs: normalized };
         }
 
         // Display only; use the same reference formats as the public document box.
@@ -1678,27 +1749,45 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
         function bindAttachInput() {
             const attachInput = document.getElementById('minute-attach-input');
             if (!attachInput) return;
+            attachInput.addEventListener('cancel', () => { pendingAttachTarget = null; });
+            window.addEventListener('pagehide', invalidateMinuteAttachmentVisit);
+            document.addEventListener('visibilitychange', () => { if (document.hidden) invalidateMinuteAttachmentVisit(); });
+            if (window.frameElement) new MutationObserver(records => {
+                if (window.frameElement.hidden || records.some(record => record.oldValue === null)) invalidateMinuteAttachmentVisit();
+            }).observe(window.frameElement, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
             attachInput.addEventListener('change', async (e) => {
-                if (!attachTargetId) return;
+                const target = pendingAttachTarget;
+                pendingAttachTarget = null;
                 const files = Array.from(e.target.files || []);
                 e.target.value = '';
-                if (files.length === 0) return;
-
-                const { urls, error } = await MinutesService.uploadMinuteFiles(files);
-                if (error) {
-                    showToast(error.message || '첨부 업로드 실패');
-                    attachTargetId = null;
-                    return;
-                }
-                const current = minutesCache.get(attachTargetId) || {};
-                const merged = mergeUrls(current.file_urls, urls);
-                const { error: updateErr } = await MinutesService.updateMinuteAttachments(attachTargetId, merged);
-                if (updateErr) showToast(updateErr.message);
-                else {
+                if (!target || !files.length || !minuteAttachmentCurrent(target)) return;
+                const key = minuteAttachmentKey(target);
+                if (attachInFlightByMinute.has(key)) return showToast('이 문서의 첨부 작업이 진행 중입니다.');
+                attachInFlightByMinute.set(key, target);
+                const isCurrent = () => minuteAttachmentCurrent(target);
+                const guard = { expectedCoopId: target.coopId, expectedActorUid: target.actorUid, signal: target.signal, isCurrent };
+                try {
+                    const row = await MinutesService.readMinuteAttachmentState(target.minuteId, target.coopId, target.signal);
+                    if (!isCurrent()) return;
+                    if (row.error || !row.data) return showToast('기존 첨부를 확인하지 못했습니다.');
+                    const raw = row.data.file_urls;
+                    const parsed = parseMinuteAttachmentRefsForSave(raw);
+                    if (!parsed.ok) return showToast('기존 첨부 형식을 확인하지 못해 저장을 중단했습니다.');
+                    const { urls, error } = await MinutesService.uploadMinuteFiles(files, guard);
+                    if (!isCurrent()) return;
+                    if (error) return showToast(error.message || '첨부 업로드 실패');
+                    const added = parseMinuteAttachmentRefsForSave(urls);
+                    if (!added.ok || !added.refs.length) return showToast('새 첨부를 확인하지 못해 저장을 중단했습니다.');
+                    const merged = [...new Set([...parsed.refs, ...added.refs])];
+                    const { error: updateError } = await MinutesService.updateMinuteAttachments(target.minuteId, merged,
+                        { ...guard, expectedFileUrls: raw });
+                    if (!isCurrent()) return;
+                    if (updateError) return showToast(updateError.message);
                     showToast('첨부 업로드 완료');
-                    loadMinutes();
-                }
-                attachTargetId = null;
+                    void loadMinutes();
+                } catch (_) {
+                    if (isCurrent()) showToast('첨부 저장 결과를 확인할 수 없습니다. 목록에서 확인해 주세요.');
+                } finally { attachInFlightByMinute.delete(key); }
             });
         }
 
@@ -4256,6 +4345,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             const isNotices = safeName === 'notices';
             const isMaterials = safeName === 'materials';
             if (!isMinutes) {
+                invalidateMinuteAttachmentVisit();
                 invalidateMinutesList();
                 if (minutesPanel.classList.contains('active')) invalidateMinuteOutput();
             }
@@ -4308,6 +4398,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 btnManage?.classList.add('active');
                 loadMinutes();
             } else {
+                invalidateMinuteAttachmentVisit();
                 invalidateMinutesList();
                 invalidateMinuteOutput();
                 manage?.classList.remove('active');
@@ -4525,6 +4616,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 if(!document.getElementById('sub-panel-editor')?.classList.contains('active'))loadMinutes();
             }
             window.ErpWorkspaceResume.register({modules:['minutes'],authorize:async runtime=>{
+                invalidateMinuteAttachmentVisit();
                 invalidateMinutesList();
                 minuteNoticeImporter?.reset();
                 assemblyMinute?.hide();

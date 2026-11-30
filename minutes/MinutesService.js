@@ -1,15 +1,16 @@
 /*
-Version: v1.0.63
-Change: 2026-11-19 - Share the existing visible cooperative resolver with the ERP document box access check.
+Version: v1.0.64
+Change: 2026-12-01 - Guard document attachment writes with the selected owner and original references.
 */
 import { supabase } from '../shared/supabase-client.js';
 
 let cachedRuntimeCoopId = null;
 let cachedVisibleCoopId = undefined;
 
-async function getRuntimeCoopId() {
-    if (cachedRuntimeCoopId) return cachedRuntimeCoopId;
-    const { data, error } = await supabase.rpc('get_my_erp_runtime');
+async function getRuntimeCoopId({ fresh = false, signal } = {}) {
+    if (!fresh && cachedRuntimeCoopId) return cachedRuntimeCoopId;
+    const { data, error } = await minuteReadQuery(supabase.rpc('get_my_erp_runtime'), signal);
+    if (fresh) return !error && data?.is_active !== false ? data?.coop_id || null : null;
     if (!error && data?.coop_id) {
         cachedRuntimeCoopId = data.coop_id;
         return cachedRuntimeCoopId;
@@ -496,14 +497,18 @@ async function markDocumentBoxSeen(targetId = null, seenAt = null) {
     return { data: { member_id: memberId, seen_at: markAt }, error: null };
 }
 
-	async function uploadMinuteFiles(fileList) {
+	async function uploadMinuteFiles(fileList, guard = {}) {
 	    if (!fileList || fileList.length === 0) return { urls: [], error: null };
-	    const coopId = await getRuntimeCoopId();
+	    const { expectedCoopId, signal, isCurrent = () => true } = guard;
+	    if (expectedCoopId && !await minuteAttachmentActorMatches(guard)) return minuteAttachmentScopeError();
+	    const coopId = await getRuntimeCoopId({ fresh: !!expectedCoopId, signal });
+	    if (expectedCoopId && (coopId !== expectedCoopId || signal?.aborted || !isCurrent())) return minuteAttachmentScopeError();
 	    if (!coopId) {
 	        return { urls: [], error: { message: '조합 정보를 확인할 수 없어 첨부파일을 저장하지 못했습니다.' } };
 	    }
 	    const urls = [];
 	    for (const file of fileList) {
+	        if (signal?.aborted || !isCurrent()) return minuteAttachmentScopeError();
 	        const name = normalizeAttachmentFileName(file.name || '');
 	        const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
 	        if (ext !== 'pdf') {
@@ -519,11 +524,38 @@ async function markDocumentBoxSeen(targetId = null, seenAt = null) {
 	    return { urls, error: null };
 	}
 
-async function updateMinuteAttachments(id, fileUrls) {
-    const coopId = await getRuntimeCoopId();
-    let query = supabase.from('minutes').update(withTenantPayload({ file_urls: fileUrls }, coopId)).eq('id', id);
+function minuteAttachmentScopeError() {
+    return { urls: [], error: { message: '현재 조합이나 업무 화면이 바뀌어 첨부를 저장하지 않았습니다.' } };
+}
+async function minuteAttachmentActorMatches({ expectedActorUid, signal, isCurrent = () => true }) {
+    if (signal?.aborted || !isCurrent()) return false;
+    if (!expectedActorUid) return true;
+    const session = await getSession();
+    return session?.user?.id === expectedActorUid && !signal?.aborted && isCurrent();
+}
+
+async function readMinuteAttachmentState(id, expectedCoopId, signal) {
+    if (!id || !expectedCoopId) return minuteAttachmentScopeError();
+    return await minuteReadQuery(scopeByCoop(supabase.from('minutes').select('file_urls').eq('id', id), expectedCoopId).single(), signal);
+}
+
+async function updateMinuteAttachments(id, fileUrls, guard = {}) {
+    const { expectedCoopId, signal, isCurrent = () => true } = guard;
+    if (expectedCoopId && !await minuteAttachmentActorMatches(guard)) return minuteAttachmentScopeError();
+    const coopId = await getRuntimeCoopId({ fresh: !!expectedCoopId, signal });
+    if (expectedCoopId && (!id || coopId !== expectedCoopId || signal?.aborted || !isCurrent())) return minuteAttachmentScopeError();
+    let query = supabase.from('minutes').update(withTenantPayload({ file_urls: expectedCoopId ? JSON.stringify(fileUrls) : fileUrls }, coopId)).eq('id', id);
     query = scopeByCoop(query, coopId);
-    return await query;
+    if (!expectedCoopId) return await query;
+    if ('expectedFileUrls' in guard) {
+        const before = guard.expectedFileUrls;
+        query = before == null ? query.is('file_urls', null) : query.eq('file_urls', typeof before === 'string' ? before : JSON.stringify(before));
+    }
+    const result = await minuteReadQuery(query.select('id').maybeSingle(), signal);
+    if (!result.error && String(result.data?.id || '') !== String(id)) {
+        return { error: { message: '기존 첨부가 바뀌었거나 문서를 수정할 수 없습니다. 목록에서 확인해 주세요.' } };
+    }
+    return result;
 }
 
 async function listApprovalNoticeDrafts() {
@@ -841,6 +873,7 @@ export const MinutesService = {
     getApprovalsByIds,
     upsertNotice,
     uploadMinuteFiles,
+    readMinuteAttachmentState,
     updateMinuteAttachments,
     getMinuteById,
     listSignaturesForMinutes,

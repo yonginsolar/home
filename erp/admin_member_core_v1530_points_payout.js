@@ -6857,13 +6857,17 @@ pointsMenuNarrowViewport.addEventListener('change',()=>{
         switchTab('referrals');
     }
 });
+function hwaseongPointsIdentity(){
+    return canUseHwaseongActivityPoints() ? JSON.stringify([adminCertificateAuthId,g_adminMemberRuntime.coop_id]) : '';
+}
 function hwaseongPointsOwner(){
-    return canUseHwaseongActivityPoints()&&!window.frameElement?.hidden
+    return !window.frameElement?.hidden
       && document.getElementById('tab-funds-manage')?.classList.contains('active')
       && document.getElementById('sub-tab-hwaseong-points')?.classList.contains('active')
-      ? JSON.stringify([adminCertificateAuthId,g_adminMemberRuntime.coop_id]) : '';
+      ? hwaseongPointsIdentity() : '';
 }
 function leaveHwaseongActivityPoints(){
+    window.HwaseongActivityPoints?.clearPendingForOtherOwners?.(hwaseongPointsIdentity(),'admin');
     hwaseongPointsRequest=null;hwaseongPointsView?.leave();hwaseongPointsView=null;
     restoreReferralWorkspaceHome();
     document.getElementById('hwaseong-points-admin-panel')?.replaceChildren();
@@ -6890,7 +6894,7 @@ async function openHwaseongActivityPoints(options={}){
         try{
             const feature=await window.AdminMemberAssets.ensureHwaseongActivityPoints();
             if(hwaseongPointsRequest!==request||hwaseongPointsOwner()!==owner)return;
-            hwaseongPointsView=feature.mount({mode:'admin',program,client:_supabase,panel,owner:hwaseongPointsOwner,referralHost:pointsReferralHost,
+            hwaseongPointsView=feature.mount({mode:'admin',program,client:_supabase,panel,owner:hwaseongPointsOwner,scopeOwner:hwaseongPointsIdentity,referralHost:pointsReferralHost,
               approvalHost:{openPayoutDraft:openPointsPayoutDraft,spreadsheet:async()=>{await window.AdminMemberAssets.ensureSpreadsheet();return window.XLSX;}},
               confirm:message=>window.CoopDialog?.confirm(message)??Promise.resolve(window.confirm(message))});
         }catch(_){

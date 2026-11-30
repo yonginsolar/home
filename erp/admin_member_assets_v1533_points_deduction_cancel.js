@@ -134,8 +134,8 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
         return root.HcrecReferralWorkspace;
     }
     async function ensureHwaseongActivityPoints(){
-        await ensureAsset('HWASEONG_ACTIVITY_POINTS',{src:new URL('../shared/activity_points_v9.js',document.baseURI).href,
-            integrity:'sha384-nQ+5RWVl7Qlwqbak623V9buyjId2roo2/0lksZe/9pLdFKjeooB72gtMizfJLKry'},()=>root.HwaseongActivityPoints?.version==='9.0.0');
+        await ensureAsset('HWASEONG_ACTIVITY_POINTS',{src:new URL('../shared/activity_points_v9.js?v=20261201-audit-1',document.baseURI).href,
+            integrity:'sha384-mDYyMa0Tob4dGvyfCgW6qNcC0irp4unUcl6V+Vu0gEXG45cy955LkyD8edxwYtjX'},()=>root.HwaseongActivityPoints?.version==='9.0.1');
         return root.HwaseongActivityPoints;
     }
     async function ensurePointsQr(){

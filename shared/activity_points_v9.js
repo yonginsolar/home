@@ -169,78 +169,125 @@
     const total=chosen.size;
     return {chosen:new Map([...chosen].slice(0,300)),count,remaining:Math.max(0,total-300)};
   }
-  function mount({panel,client,owner,mode,confirm,initialActivity,program='hcrec',referralHost,approvalHost}){
+  const pendingByScope=new Map();
+  function clearPendingForOtherOwners(owner,mode){
+    for(const [key,attempt] of pendingByScope)
+      if((!mode||attempt.mode===mode)&&attempt.owner!==owner)pendingByScope.delete(key);
+  }
+  const pendingMessage='이전 요청의 결과를 확인하지 못했습니다. 처리 내역을 확인하거나 [이전 요청 확인]으로 같은 요청을 확인해 주세요.';
+  function mount({panel,client,owner,scopeOwner=owner,mode,confirm,initialActivity,program='hcrec',referralHost,approvalHost}){
     const admin=mode==='admin', yongin=program==='yongin';
     const rpc=(yongin?'yongin_points_':'hwaseong_points_')+(admin?'admin':'mine');
     const officeLink=(yongin?'https://www.yonginsolar.kr':'https://hcrec.kr')+'/membermanage?points=office';
-    let scope='',version=0,busy=false,active=false,meta=null,rates=new Map(),status=null,retry=null,pending=null;
-    let stopReads=new AbortController(),visited='',desiredView='',showAdminView=null,refreshSettlement=null;
+    let scope='',version=0,busy=false,active=false,meta=null,rates=new Map(),status=null,retry=null,refreshPending=null;
+    let stopReads=new AbortController(),viewAbort=new AbortController(),viewVersion=0,activePane=null;
+    let visited='',desiredView='',showAdminView=null,refreshSettlement=null,refreshActiveView=null,localReceipt=null;
     function cleanupActiveView(){
       if(visited==='referrals')referralHost?.unmount();
-      refreshSettlement=null;
+      viewAbort.abort();viewAbort=new AbortController();++viewVersion;
+      activePane=null;refreshSettlement=null;refreshActiveView=null;localReceipt=null;
     }
     const current=(v=version)=>!!scope&&active&&owner()===scope&&version===v;
+    const viewCurrent=(v=version,vg=viewVersion,pane=activePane)=>()=>current(v)&&viewVersion===vg&&(!pane||pane.isConnected);
     const check=()=>{if(!current())throw Error('STALE');};
+    const keyFor=(identity=scope)=>JSON.stringify([program,mode,identity]);
     function leave(){
-      if(scope && owner()!==scope)pending=null;
+      clearPendingForOtherOwners(scopeOwner(),mode);
       cleanupActiveView();showAdminView=null;desiredView='';
-      ++version;active=false;scope='';busy=false;meta=null;visited='';status=null;retry=null;
+      ++version;active=false;scope='';busy=false;meta=null;visited='';status=null;retry=null;refreshPending=null;
       stopReads.abort();stopReads=new AbortController();panel.replaceChildren();
     }
     function statusText(text,tone='muted'){
       if(!status)return;
       status.className='small my-2 text-'+tone;status.textContent=text;
     }
-    async function request(action,p_data={},p_request=null){
-      check();const v=version;
-      const query=client.rpc(rpc,{p_action:action,p_data,p_request});
-      const response=await (!p_request&&typeof query?.abortSignal==='function'?query.abortSignal(stopReads.signal):query);
-      if(!current(v))throw Error('STALE');
+    function checkResponse(response){
       if(response?.error)throw Object.assign(Error(response.error.message),{code:response.error.code});
-      if(!response?.data||typeof response.data!=='object')throw Error('POINTS_UNCONFIRMED');
+      if(!response?.data||typeof response.data!=='object'||Array.isArray(response.data))throw Error('POINTS_UNCONFIRMED');
       return response.data;
     }
+    async function request(action,p_data={}){
+      check();const live=viewCurrent(),signal=AbortSignal.any([stopReads.signal,viewAbort.signal]);
+      const query=client.rpc(rpc,{p_action:action,p_data,p_request:null});
+      const response=await (typeof query?.abortSignal==='function'?query.abortSignal(signal):query);
+      if(signal.aborted||!live())throw Error('STALE');
+      return checkResponse(response);
+    }
     const renderedError=e=>errors[e?.message]||(e?.message==='STALE'?'':'확인에 실패했어요. 다시 시도해 주세요.');
-    async function readBox(task,show){
-      const v=version;
-      try{const data=await task();if(current(v))show(data);}
-      catch(e){if(current(v))statusText(renderedError(e),'danger');}
+    async function readBox(task,show,latest=()=>true){
+      const live=viewCurrent();
+      try{const data=await task();if(live()&&latest())show(data);}
+      catch(e){if(live()&&latest()&&e?.message!=='STALE')statusText(renderedError(e),'danger');}
+    }
+    function syncPendingControls(){
+      if(!retry||!current())return;
+      const attempt=pendingByScope.get(keyFor());
+      retry.hidden=!attempt||!!attempt.inFlight;
+      refreshPending.hidden=!attempt;
+      if(attempt)statusText(attempt.inFlight?'이전 요청의 처리 결과를 기다리고 있어요.':pendingMessage,attempt.inFlight?'muted':'danger');
+    }
+    function observePending(attempt,live){
+      if(!attempt?.inFlight)return;
+      void attempt.inFlight.then(async outcome=>{
+        if(!live())return;
+        const activeVisit=viewCurrent();
+        if(outcome.type==='confirmed'){
+          retry.hidden=true;refreshPending.hidden=true;
+          await refreshActiveView?.();
+          if(activeVisit())statusText('이전 요청의 처리가 확인됐어요.','success');
+        }else if(outcome.type==='rejected'){
+          retry.hidden=true;refreshPending.hidden=true;
+          statusText(renderedError(outcome.error),'danger');
+        }else syncPendingControls();
+      });
     }
     async function write(action,data,message,after,question){
-      if(busy||!current())return;
-      const signature=JSON.stringify([action,data]), v=version;
-      if(pending&&pending.owner===scope&&pending.signature!==signature){
-        statusText('이전 요청의 결과를 먼저 확인해 주세요. 같은 내용으로 다시 눌러 주세요.','danger');return;
+      if(busy||!current()||scopeOwner()!==scope)return;
+      const key=keyFor(),signature=JSON.stringify([action,data]),v=version,live=viewCurrent();
+      const before=pendingByScope.get(key);
+      if(before&&before.signature!==signature){
+        statusText('이전 요청의 결과를 먼저 확인해 주세요.','danger');return;
       }
+      if(before?.inFlight)return syncPendingControls();
       busy=true;
       try{
         if(question&&!(await confirm(question)))return;
-        if(!current(v))return;
-        if(!pending||pending.owner!==scope)pending={owner:scope,signature,key:crypto.randomUUID(),action,data,message,after,view:visited};
-        retry.hidden=true;
-        const attempt=pending;
+        if(!live()||scopeOwner()!==scope||pendingByScope.get(key)!==before)return;
+        const attempt=before||{owner:scope,mode,signature,key:crypto.randomUUID(),action,data:JSON.parse(JSON.stringify(data)),view:visited,inFlight:null};
+        pendingByScope.set(key,attempt);
+        if(after)localReceipt={attempt,after,view:viewVersion};
+        retry.hidden=true;refreshPending.hidden=false;
         statusText('처리 중…');
-        let result;
-        try{result=await request(action,data,attempt.key);}
-        catch(e){
-          if(!current(v))return;
-          if(errors[e?.message]||/^(22|23|42)[A-Z0-9]{3}$/.test(e?.code||'')){
-            pending=null;retry.hidden=true;
+        const inFlight=attempt.inFlight=Promise.resolve().then(async()=>{
+          let outcome;
+          try{
+            if(pendingByScope.get(key)!==attempt||scopeOwner()!==attempt.owner)throw Error('STALE');
+            const result=checkResponse(await client.rpc(rpc,{p_action:attempt.action,p_data:attempt.data,p_request:attempt.key}));
+            outcome={type:'confirmed',result};
+          }catch(error){
+            outcome={type:(errors[error?.message]||/^(22|23|42)[A-Z0-9]{3}$/.test(error?.code||''))?'rejected':'unknown',error};
+          }
+          if(pendingByScope.get(key)===attempt&&outcome.type!=='unknown')pendingByScope.delete(key);
+          attempt.inFlight=null;
+          return outcome;
+        });
+        const outcome=await inFlight;
+        if(!live())return;
+        if(outcome.type==='unknown')return syncPendingControls();
+        retry.hidden=true;refreshPending.hidden=false;
+        if(outcome.type==='rejected'){
+            const e=outcome.error;
             if(visited==='settlement'&&['POINTS_BAD_PERIOD','POINTS_SETTLEMENT_CHANGED','POINTS_SETTLEMENT_CYCLE_CHANGED','POINTS_SETTLEMENT_CYCLE_LOCKED','POINTS_CYCLE_UNEXPECTED_SCHEDULE','POINTS_PAYOUT_WORKFLOW_NOT_ACTIVE','POINTS_PAYOUT_APPROVAL_REQUIRED'].includes(e?.message)){
               await refreshSettlement?.();
-              if(!current(v))return;
+              if(!live())return;
             }
             statusText(renderedError(e),'danger');
-          }else {
-            statusText('처리 결과를 확인하지 못했어요. 이전 요청을 확인해 주세요.','danger');
-            retry.hidden=false;
-          }
-          return;
+            return;
         }
-        pending=null;
-        if(after)await after(result);
-        if(current(v))statusText(typeof message==='function'?message(result):message,'success');
-      } finally {if(current(v))busy=false;}
+        if(after)await after(outcome.result);
+        else if(before)await refreshActiveView?.();
+        if(live())statusText(typeof message==='function'?message(outcome.result):message,'success');
+      } finally {if(current(v)){busy=false;if(refreshPending)refreshPending.hidden=!pendingByScope.get(key);}}
     }
     const label=code=>code==='yongin_direct'?'직접 입력':rates.get(code)?.label||'활동';
     function directCreditForm(){
@@ -319,6 +366,7 @@
           });
         });
       }
+      refreshActiveView=refresh;
       if(rates.size){
         const form=activityForm(initialActivity,!yongin);
         if(initialActivity==='office'&&rates.has('office'))
@@ -353,7 +401,7 @@
           if(ticket!==searchSequence||!result.isConnected)return;
           summaryList(result,d.rows,m=>button(person(m),()=>{if(members.size<300){members.set(m.id,m);selectedMembers();}},
             'btn btn-sm btn-outline-primary'));
-        });
+        },()=>ticket===searchSequence&&result.isConnected);
       };
       search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();find();}});
       search.addEventListener('input',()=>{++searchSequence;result.replaceChildren();});
@@ -437,14 +485,14 @@
         }
         return item;
       }
-      function readRecent(older=false){
-        if(busy||!recent.isConnected||older&&!recentCursor)return;
+      function readRecent(older=false,afterWrite=false){
+        if((busy&&!afterWrite)||!recent.isConnected||older&&!recentCursor)return;
         const term=older?recentTerm:recentSearch.value.trim();
         if(term&&term.length<2)return statusText(errors.POINTS_SEARCH_REQUIRED,'danger');
         const ticket=++recentSeq;
         getOlder.disabled=true;statusText('');
         const data={...(term?{term}:{}),...(older?recentCursor:{})};
-        void readBox(()=>request('recent',data),d=>{
+        return readBox(()=>request('recent',data),d=>{
           if(ticket!==recentSeq||!recent.isConnected)return;
           const rows=d.rows||[];
           const last=rows.at(-1);
@@ -457,8 +505,9 @@
             list=el('ul',null,'list-group');recent.append(list);
           }
           list.append(...rows.map(historyItem));
-        }).finally(()=>{if(ticket===recentSeq)getOlder.disabled=false;});
+        },()=>ticket===recentSeq&&recent.isConnected).finally(()=>{if(ticket===recentSeq&&recent.isConnected)getOlder.disabled=false;});
       }
+      refreshActiveView=()=>readRecent(false,true);
       recentSearch.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();readRecent();}});
       box.append(button('선택한 조합원 적립',()=>{
         const d=form.data(), ids=[...members.keys()].sort();
@@ -493,7 +542,7 @@
           };
           if(s==='pending'||s==='review')chosen=checklist(records,rows,detail);else summaryList(records,rows,detail);
           actions.hidden=!(rows.length&&(s==='pending'||s==='review'));
-        });
+        },()=>ticket===r&&records.isConnected);
       }
       const actions=group(reason,button('선택 승인',()=>{
         const ids=[...chosen].sort();
@@ -506,19 +555,22 @@
         if(!ids.length||!note)return statusText('반려할 신청과 이유를 입력해 주세요.','danger');
         void write('reject',{ids,reason:note},r=>num(r.count)+'건을 반려했어요.',async()=>{reason.value='';await load();},num(ids.length)+'건을 반려할까요?');
       }));
+      refreshActiveView=load;
       state.addEventListener('change',load);
       box.append(el('h3','신청 검토','h6'),group(field('상태',state)),records,actions);void load();
     }
     function settlementUi(box){
-      const v=version, generation=()=>current(v)&&visited==='settlement'&&box.isConnected;
+      const generation=viewCurrent(version,viewVersion,box);
       const fingerprint=m=>JSON.stringify([m.settlement_cycle,m.settlement_cycle_from,m.pending_settlement_cycle,
         m.pending_settlement_cycle_from,m.monthly_rollout_status,m.cycle_change_locked,
         m.monthly_activation_recovery_required,m.settlement_cycles,m.uses_full_payout_workflow,m.payout_workflow_mode]);
       let ticket=0, clear=()=>{}, loadActive=null;
       async function sync(){
+        if(!generation())return;
         clear();
-        try{const next=await request('overview');if(generation()){meta=next;render();}}
-        catch(e){if(generation())statusText(renderedError(e),'danger');}
+        const id=ticket;
+        try{const next=await request('overview');if(generation()&&id===ticket){meta=next;render();}}
+        catch(e){if(generation()&&id===ticket&&e?.message!=='STALE')statusText(renderedError(e),'danger');}
       }
       refreshSettlement=sync;
       function render(){
@@ -585,7 +637,7 @@
             selected=checklist(result,summary.rows,row=>el('span',person(row)+' · '+num(row.points)+'원','text-break'));
             buttonSet.hidden=!summary.due||!summary.count;
             summaryList(paid,actual.rows,row=>el('span',[row.effective_on,person(row),num(row.points)+'원','지급 완료'].join(' · ')));
-          });
+          },()=>generation()&&id===ticket);
         }
         const save=async next=>{
           if(!generation())return;
@@ -649,7 +701,7 @@
             batches.replaceChildren(el('h4','정산 진행·지급 현황','h6 mt-4'));
             if(!data.rows?.length){batches.append(el('p','확정된 정산이 없어요.','small text-muted'));return;}
             for(const b of data.rows)batches.append(payoutCard(b,used,()=>id===batchFetch&&generation()));
-          });
+          },()=>generation()&&id===batchFetch&&batches.isConnected);
         }
         function payoutCard(b,used,isCurrent){
           const card=el('div',null,'card p-3 mb-2');
@@ -738,6 +790,7 @@
           settings,period,total,result,buttonSet,batches,el('h4','지급 완료','h6 mt-4'),paid);
         periodFields();
         loadActive=load;
+        refreshActiveView=()=>Promise.all([load(),loadBatches()]);
         void loadBatches();
       }
       render();
@@ -759,17 +812,17 @@
       box.append(el('h3','사무실 방문 QR','h6'),
         el('p','방문자는 본인 포털에서 한국시간 기준 하루 한 번 신청할 수 있어요. 담당자가 승인하면 적립됩니다.','small text-muted'),
         link,qr,loading);
-      const v=version;
+      const live=viewCurrent(version,viewVersion,box);
       void (async()=>{
         try{
           const QRCode=await root.AdminMemberAssets.ensurePointsQr();
-          if(!current(v)||!qr.isConnected)return;
+          if(!live()||!qr.isConnected)return;
           new QRCode(qr,{text:officeLink,width:180,height:180,correctLevel:QRCode.CorrectLevel.M});
           qr.setAttribute('aria-label','사무실 방문 신청 QR');
           qr.className='my-3 p-4 bg-white d-table';
           loading.remove();
         }catch(_){
-          if(current(v)&&qr.isConnected)loading.textContent='QR을 불러오지 못했어요. 위 신청 주소는 사용할 수 있어요.';
+          if(live()&&qr.isConnected)loading.textContent='QR을 불러오지 못했어요. 위 신청 주소는 사용할 수 있어요.';
         }
       })();
     }
@@ -788,8 +841,10 @@
       const open=(id,builder)=>{
         if(busy||visited===id)return;
         cleanupActiveView();
-        visited=id;statusText('');body.replaceChildren();
-        nodes.forEach((node,key)=>node.setAttribute('aria-pressed',String(key===id)));builder(body);
+        const pane=activePane=el('div');
+        visited=id;statusText('');body.replaceChildren(pane);
+        nodes.forEach((node,key)=>node.setAttribute('aria-pressed',String(key===id)));builder(pane);
+        syncPendingControls();
       };
       for(const [id,title,builder] of choices){const b=button(title,()=>open(id,builder));nodes.set(id,b);tabs.append(b);}
       content.append(tabs,body);
@@ -798,26 +853,36 @@
     }
     async function enter({initialView=''}={}){
       const key=owner();
-      if(!key){leave();return;}
+      if(!key||key!==scopeOwner()){leave();return;}
       if(active&&scope===key){
         if(admin&&initialView){desiredView=initialView;showAdminView?.(initialView);}
         return;
       }
       leave();
       desiredView=initialView;
-      if(pending?.owner!==key)pending=null;
       scope=key;active=true;
       const v=version;
       panel.replaceChildren();
       status=el('p',null,'small my-2',{role:'status','aria-live':'polite'});
       const content=el('div');
       retry=button('이전 요청 확인',()=>{
-        if(!pending||pending.owner!==scope)return;
-        const p=pending;
-        void write(p.action,p.data,p.message,p.view===visited?p.after:null,'이전 요청을 같은 내용으로 확인할까요?');
+        const p=pendingByScope.get(keyFor());
+        if(!p)return;
+        const after=localReceipt?.attempt===p&&localReceipt.view===viewVersion?localReceipt.after:null;
+        void write(p.action,p.data,'이전 요청의 처리가 확인됐어요.',after,'이전 요청을 같은 내용으로 확인할까요?');
       });
-      retry.hidden=true;
-      panel.append(status,retry,content);statusText('포인트를 불러오는 중…');
+      refreshPending=button('처리 내역 새로고침',async()=>{
+        const live=viewCurrent();
+        if(!live()||!refreshActiveView||refreshPending.disabled)return;
+        const control=refreshPending;control.disabled=true;
+        try{await refreshActiveView();if(live())syncPendingControls();}
+        finally{if(control.isConnected)control.disabled=false;}
+      });
+      retry.hidden=refreshPending.hidden=true;
+      panel.append(status,retry,refreshPending,content);statusText('포인트를 불러오는 중…');
+      const pending=pendingByScope.get(keyFor());
+      syncPendingControls();
+      observePending(pending,()=>current(v));
       try{
         meta=await request('overview');
         if(!current(v))return;
@@ -832,6 +897,7 @@
           return;
         }
         admin?adminUi(content):memberUi(content);
+        syncPendingControls();
       }catch(e){
         if(current(v)){
           cleanupActiveView();
@@ -843,5 +909,5 @@
     }
     return Object.freeze({enter,leave});
   }
-  root.HwaseongActivityPoints=Object.freeze({version:'9.0.0',mount});
+  root.HwaseongActivityPoints=Object.freeze({version:'9.0.1',mount,clearPendingForOtherOwners});
 })(window);
