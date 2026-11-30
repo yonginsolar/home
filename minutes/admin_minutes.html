@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.99
-Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구는 사용할 때 로드.
+Version: v1.2.100
+Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 보완.
 -->
 <html lang="ko">
 <head>
@@ -18,7 +18,7 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.99 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.100 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -180,6 +180,11 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
             display: flex; flex-direction: column; gap: 10px;
         }
         .minute-header { display: flex; justify-content: space-between; align-items: flex-start; }
+        body:not([data-board-stage],[data-board-notice]) .minute-header { flex-wrap:wrap; gap:8px; }
+        body:not([data-board-stage],[data-board-notice]) .minute-header > div:first-child { min-width:0; }
+        body:not([data-board-stage],[data-board-notice]) .minute-header > div:first-child > div:first-child {
+            flex-wrap:wrap; min-width:0; overflow-wrap:anywhere;
+        }
         #tab-notices .minute-header > div { min-width: 0; }
         #tab-notices .minute-header > div > div { flex-wrap: wrap; word-break: keep-all; overflow-wrap: break-word; }
         
@@ -326,8 +331,8 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
-  <link rel="stylesheet" href="/shared/governance_tabs_v1.css" integrity="sha384-DVFmSFwB9G0SCA3zKFlKgT/92Z3Ng7E2kOzm8GO6MjB3lwUhOVXiM5M88hYj4Ty0" crossorigin="anonymous">
-  <script src="/shared/governance_tabs_v1.js" integrity="sha384-CGbV6q55Jnyq5EkfVyzaW23NNYZSCyOsr7hc40+6kffEjhCPVXb2IDps+h/+f5Ya" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261201-display-1" integrity="sha384-omi82RGnQ9lj5Yekb0DwejcepdcTFZyP8R4CooWo8IN1UQaJRJnGlDeOfEFGx+ak" crossorigin="anonymous">
+  <script src="/shared/governance_tabs_v1.js?v=20261201-display-1" integrity="sha384-wYN/LV5iFjdsvuUg4904c1APWuek61mDvM66ePwHCylgPE0RfXj/HgrTRdGH7O73" crossorigin="anonymous"></script>
 </head>
 <body data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
     <script>
@@ -1641,6 +1646,33 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
         function mergeUrls(base, added) {
             const set = new Set([...(base || []), ...(added || [])]);
             return Array.from(set).filter(Boolean);
+        }
+
+        // Display only; use the same reference formats as the public document box.
+        function countMinuteAttachments(raw) {
+            let refs = raw;
+            if (typeof raw === 'string') {
+                const value = raw.trim();
+                if (/^[\[{"']/.test(value)) {
+                    try {
+                        const decoded = JSON.parse(value);
+                        refs = typeof decoded === 'string' ? [decoded] : decoded;
+                    } catch (_) { return 0; }
+                } else {
+                    refs = /^(?:https?:)?\/\//i.test(value) ? [value] : value.split(',');
+                }
+            }
+            if (!Array.isArray(refs)) return 0;
+            return new Set(refs.filter(value => typeof value === 'string').map(value => value.trim()).filter(value => {
+                if (!value || /^(?:null|undefined|true|false)$/i.test(value) || /^[\[{}"']|[\x00-\x1f\x7f]/.test(value)) return false;
+                if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
+                    try {
+                        const url = new URL(value);
+                        return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
+                    } catch (_) { return false; }
+                }
+                return !value.startsWith('//') && !!value.split('?')[0].replace(/^\/+/, '');
+            })).size;
         }
 
         function bindAttachInput() {
@@ -4718,12 +4750,12 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
                                 <div style="display:flex; align-items:center; gap:8px;">
                                     ${badge}
                                     ${publishBadge}
-                                    <strong style="font-size:1.1rem;">${m.meeting_outcome === 'NOT_HELD' ? escapeHtml(m.title) : m.title}</strong>
-                                    ${m.doc_no ? `<span style="font-size:0.8rem; color:#64748b;">${m.doc_no}</span>` : ''}
+                                    <strong style="font-size:1.1rem;">${escapeHtml(m.title || '')}</strong>
+                                    ${m.doc_no ? `<span style="font-size:0.8rem; color:#64748b;">${escapeHtml(m.doc_no)}</span>` : ''}
                                     <span style="font-size:0.8rem; color:#94a3b8;">${getDocTypeLabel(m.doc_type)}</span>
                                 </div>
                                 <div style="font-size:0.8rem; color:#888; margin-top:4px;">
-                                    ${formatMinutesAdminKstDate(m.created_at)} 작성 | 첨부 ${Array.isArray(m.file_urls) ? m.file_urls.length : 0}건
+                                    ${formatMinutesAdminKstDate(m.created_at)} 작성 | 첨부 ${countMinuteAttachments(m.file_urls)}건
                                 </div>
                             </div>
                             ${!boardRoute&&m.meeting_outcome !== 'NOT_HELD' ? `<button onclick="deleteMinute('${m.id}')" class="btn btn-red">삭제</button>` : ''}
@@ -4756,7 +4788,6 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
                             ${publishing?(m.published_at
                                 ? `<button data-board-publish onclick="togglePublish('${m.id}', false)" class="btn btn-gray">🙈 공개 취소</button>`
                                 : `<button data-board-publish onclick="togglePublish('${m.id}', true, ${canPublish})" class="btn ${canPublish ? 'btn-blue' : 'btn-outline'}" ${canPublish ? '' : 'disabled'}>📢 공개하기</button>`):''}
-                            }
                         </div>
                     </div>
                 `;
@@ -4789,7 +4820,7 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
 
             container.innerHTML = '';
             filtered.forEach((m) => {
-                const fileCount = Array.isArray(m.file_urls) ? m.file_urls.length : 0;
+                const fileCount = countMinuteAttachments(m.file_urls);
                 const publishLabel = m.published_at ? '배포중' : '비공개';
                 const html = `
                     <div class="list-item">
@@ -4805,7 +4836,7 @@ Change: 2026-11-27 - 회의 단계에 필요한 자료만 읽고 출력 도구�
                                         ? `<button onclick="togglePublish('${m.id}', false)" class="btn btn-gray">배포 취소</button>`
                                         : `<button onclick="togglePublish('${m.id}', true, true)" class="btn btn-blue">배포하기</button>`}
                                     <button onclick="openMinutePreview('${m.id}')" class="btn btn-gray">미리보기</button>
-                                    <button onclick="deleteMinute('${m.id}')" class="btn btn-danger">삭제</button>
+                                    <button onclick="deleteMinute('${m.id}')" class="btn btn-red">삭제</button>
                                 </div>
                             </div>
                             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">

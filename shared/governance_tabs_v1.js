@@ -91,6 +91,8 @@
       items.forEach(el=>el.tabIndex=el===to?0:-1);to.focus();
     });
     const actions=make('div',null,'gov-actions'), status=make('span',null,'gov-status');
+    const localRuleCreate=page==='rules'&&caps.documentAdmin
+      ?document.querySelector('[data-governance-rule-create-row] [data-governance-rule-create]'):null;
     status.setAttribute('role','status');
     function menu(label,children) {
       const el=make('details',null,'gov-menu'), summary=make('summary',label,'gov-action');
@@ -103,7 +105,21 @@
       if(caps.meetings)items.push(link('📝 새 의사록 작성',route.minutes+'?tab=minutes&sub=editor'),
         link('📥 지난 의사록 업로드',route.minutes+'?tab=minutes&sub=editor&focus=past'),
         link('📦 총회·회의 자료 등록',route.minutes+'?tab=materials'));
-      if(caps.documentAdmin)items.push(link('⚖️ 정관·규정 등록·개정',route.rules));
+      if(localRuleCreate){
+        const create=make('button','⚖️ 정관·규정 새 문서 등록','gov-action');
+        create.type='button';
+        create.onclick=()=>{
+          if(!active()||!localRuleCreate.isConnected)return;
+          const menu=create.closest('details'), summary=menu.querySelector('summary');
+          menu.open=false;
+          summary.focus();
+          document.getElementById('docModal')?.addEventListener('hidden.bs.modal',()=>{
+            if(active()&&summary.isConnected)summary.focus();
+          },{once:true});
+          localRuleCreate.click();
+        };
+        items.push(create);
+      }else if(caps.documentAdmin)items.push(link('⚖️ 정관·규정 등록·개정',route.rules));
       menu('＋ 새 문서 등록',items);
     }
     if(caps.meetings){
@@ -149,6 +165,7 @@
     document.addEventListener('click',host._boundClose);
     host.replaceChildren(tabs,actions,status);host.hidden=false;
     document.body.dataset.governancePage=page;
+    if(localRuleCreate)localRuleCreate.closest('[data-governance-rule-create-row]').hidden=true;
     return caps;
   }
   window.CoopGovernanceTabs=Object.freeze({mount,access,route,navigate,asset,eligible});

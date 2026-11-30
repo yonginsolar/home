@@ -39,6 +39,11 @@
       #erpWorkspaceMeetingWaiting h2{display:inline-block;margin:0 0 8px;padding:4px 9px;border-radius:6px;background:var(--erp-primary-soft,#e3f3eb);color:var(--erp-primary-strong,#205840);font-size:.875rem;font-weight:700;line-height:1.4}
       #erpWorkspaceMeetingWaiting p{margin:0;line-height:1.65;font-size:1rem}
     }
+    @media screen and (max-width:991.98px) {
+      body.erp-workspace-host:has(#erpWorkspaceFrame:is([src*="/minutes/admin_minutes"],[src*="/minutes/meeting_workspace"]):not([src*="boardFlow="],[src*="assemblyFlow="])) .erp-workspace-mobile-bar{
+        box-sizing:border-box;padding-block:7px;
+      }
+    }
     #erpBoardFlowRail{flex:none;padding:10px 14px;color:var(--erp-ink,#142c25);background:var(--erp-card,#fff);border-bottom:1px solid var(--erp-border,#dae5df)}
     #erpBoardFlowRail strong{overflow-wrap:anywhere}
     #erpBoardFlowRail button{font:inherit;font-size:.82rem;padding:5px 7px;min-height:36px;border:1px solid var(--erp-border,#dae5df);border-radius:7px;background:var(--erp-surface,#fff);color:inherit}

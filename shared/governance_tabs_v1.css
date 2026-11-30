@@ -23,7 +23,9 @@
   }
   body[data-governance-page] { font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",sans-serif; }
   body[data-governance-page="minutes"] > .container { max-width:1500px; width:100%; box-sizing:border-box; }
-  body[data-governance-page="minutes"] > .container .header { background:transparent;border:0;color:var(--erp-ink,#172b43);padding:0; }
+  body[data-erp-workflow-theme="document-admin"]:not([data-board-stage],[data-board-notice]) > .container > .header {
+    background:transparent;border:0;color:var(--erp-ink,#172b43);padding:0;
+  }
   body[data-governance-page="minutes"] .list-scroll { max-height:none;overflow:visible;padding-right:0; }
   body[data-governance-page="minutes"] :is(#minutesSummaryGrid,#meeting-package-link,.gov-legacy-tool) { display:none!important; }
   .gov-minute-create { display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px; }
@@ -57,7 +59,16 @@
   body[data-governance-page="rules"] #main-system > .sidebar,
   body[data-governance-page="rules"] #tab-site > .content-header { display:none!important; }
   body[data-governance-page="rules"] #main-system > .main-content { margin-inline-start:0;min-width:0; }
-  body[data-governance-page="rules"] #sub-docs > table { display:block;max-width:100%;overflow-x:auto; }
+  body[data-governance-page="rules"] #sub-docs .gov-rules-table-scroll { width:100%;max-width:100%;overflow-x:auto; }
+  body[data-governance-page="rules"] #sub-docs .gov-rules-table-scroll:focus-visible {
+    outline:2px solid var(--erp-primary,#264d78);outline-offset:-2px;
+  }
+  body[data-governance-page="rules"] [data-governance-rule-create-row][hidden] { display:none!important; }
+  @media(max-width:991.98px) {
+    body[data-governance-page="rules"] #sub-docs .gov-rules-table-scroll > table { min-width:42rem; }
+    body.erp-workspace-embedded[data-erp-workflow-theme="document-admin"]:not([data-board-stage],[data-board-notice]) > .container,
+    body.erp-workspace-embedded[data-erp-workflow-theme="meeting"]:not([data-board-flow]) > .shell { padding-block-start:16px; }
+  }
   body[data-governance-page="meeting"] :is(#backToDocuments,#meetingWorkflowGuide) { display:none; }
   #govMeetingMinutesLink[hidden] { display:none!important; }
 }
