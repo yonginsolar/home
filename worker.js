@@ -328,11 +328,11 @@ async function coopcoRoute(request,env,url){
   const pages=['/','/coopco','/coopco/','/coopco/index','/coopco/index.html','/auth_callback'];
   if(url.pathname==='/robots.txt')return plain(PRIVATE_ROBOTS,200);
   if(!pages.includes(url.pathname)&&!COOPCO_ASSETS.has(url.pathname))return plain('Not Found\n',404);
-  if(url.hostname==='www.coopco.kr'){
+  if(url.hostname==='www.coopco.kr'||url.protocol!=='https:'){
     const target=new URL(url.href);target.hostname='coopco.kr';target.protocol='https:';
-    // Never forward a callback code from the noncanonical host.
-    target.search='';
-    return new Response(null,{status:301,headers:{...common,Location:target.href}});
+    // Never forward credentials from the noncanonical host or cleartext URL.
+    target.search='';target.port='';
+    return new Response(null,{status:url.hostname==='www.coopco.kr'?301:308,headers:{...common,Location:target.href}});
   }
   const page=pages.includes(url.pathname);
   const target=new URL(url.href);
