@@ -1,0 +1,13 @@
+.ext-grid{display:grid;gap:.75rem;min-width:0}
+.ext-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.65rem;margin:.75rem 0}
+.ext-fields label{display:grid;gap:.25rem;align-content:start;min-width:0}
+.ext-fields :is(select,input){width:100%;min-width:0;font:inherit;padding:.45rem;border:1px solid var(--line,#d7e2ee);border-radius:8px}
+.ext-fields input[type=file]{max-width:100%;box-sizing:border-box}
+.ext-review-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45rem;border-bottom:1px solid var(--line,#d7e2ee);padding:.6rem 0;overflow-wrap:anywhere}
+.ext-review-row .actions{justify-content:flex-end;align-self:start}
+.ext-grid code{overflow-wrap:anywhere}
+#ext-status:empty,#ext-edit-error:empty{display:none}
+#ext-edit-error,#ext-status[data-error=true]{color:#9d2424}
+#ext-results .ext-records{max-height:28rem;overflow:auto;overscroll-behavior:contain}
+#ext-edit,#ext-confirm{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto}
+@media(max-width:520px){.ext-review-row{grid-template-columns:1fr}.ext-review-row .actions{justify-content:start}}

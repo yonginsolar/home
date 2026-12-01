@@ -10,7 +10,10 @@ const COOPCO_ASSETS=new Set([
   '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
   '/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js',
+  '/coopco/external_upload.js','/coopco/external_upload.css','/coopco/external_workbook.js',
+  '/coopco/external_member.js','/shared/vendor/xlsx-0.20.3.full.min.js','/erp/number_input.js',
 ]);
+const COOPCO_ADMIN_PAGES=new Set(['/external-upload','/coopco/external_upload','/coopco/external_upload.html']);
 const SECURITY_VERSION='20261004-1';
 const BRAND_API='https://ifdqlwxgqgsvnawmhlfc.supabase.co/rest/v1/rpc/get_public_coop_branding';
 const BRAND_KEY='sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
@@ -346,23 +349,27 @@ async function coopcoRoute(request,env,url){
   if(!['GET','HEAD'].includes(request.method))return plain('Method Not Allowed\n',405);
   const pages=['/','/coopco','/coopco/','/coopco/index','/coopco/index.html','/auth_callback'];
   if(url.pathname==='/robots.txt')return plain(PRIVATE_ROBOTS,200);
-  if(!pages.includes(url.pathname)&&!COOPCO_ASSETS.has(url.pathname))return plain('Not Found\n',404);
+  if(!pages.includes(url.pathname)&&!COOPCO_ADMIN_PAGES.has(url.pathname)&&!COOPCO_ASSETS.has(url.pathname))return plain('Not Found\n',404);
   if(url.hostname==='www.coopco.kr'||url.protocol!=='https:'){
     const target=new URL(url.href);target.hostname='coopco.kr';target.protocol='https:';
     // Never forward credentials from the noncanonical host or cleartext URL.
     target.search='';target.port='';
     return new Response(null,{status:url.hostname==='www.coopco.kr'?301:308,headers:{...common,Location:target.href}});
   }
-  const page=pages.includes(url.pathname);
+  const adminPage=COOPCO_ADMIN_PAGES.has(url.pathname);
+  const page=pages.includes(url.pathname)||adminPage;
   const target=new URL(url.href);
-  if(page){target.pathname='/coopco/';target.search='';}
+  if(page){target.pathname=adminPage?'/coopco/external_upload':'/coopco/';target.search='';}
   const response=await env.ASSETS.fetch(new Request(target,{method:request.method}));
   if(!response.ok || (page && !(response.headers.get('Content-Type')||'').includes('text/html')))
     return plain('Not Found\n',404);
   const headers=new Headers(response.headers);
   for(const [key,value] of Object.entries(common))headers.set(key,value);
   if(url.pathname==='/coopco/sw.js')headers.set('Service-Worker-Allowed','/');
-  return new Response(response.body,{status:response.status,headers});
+  const shaped=new Response(response.body,{status:response.status,headers});
+  if(page&&!adminPage&&request.method==='GET'&&env.COOPCO_EXTERNAL_MEMBER_UI==='true')
+    return new HTMLRewriter().on('body',{element(e){e.setAttribute('data-external-coops','enabled');}}).transform(shaped);
+  return shaped;
 }
 
 async function coopcoHandoffRoute(request,env,url){
