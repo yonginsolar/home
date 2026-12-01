@@ -5,3 +5,15 @@ h1,h2,h3,p{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(1.55rem,4vw,2.3rem
 dialog{width:min(660px,100% - 2rem);max-height:calc(100dvh - 2rem);border:1px solid var(--line);border-radius:14px;padding:0;color:var(--ink);overflow:auto}dialog::backdrop{background:#16263870}.dialog-body{padding:1rem}.dialog-body>form:last-child{margin-top:.9rem}.report-controls form{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}#report-year{width:7rem}footer{border-top:1px solid var(--line);color:var(--muted);padding-block:1rem;font-size:.9rem}
 @media(max-width:650px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.coops{grid-template-columns:1fr}.head-row{gap:.45rem .75rem}.head-row .actions{width:100%;margin:0}.head-title{font-size:.92rem}.head-row .actions button,#activity-tabs button{font-size:.9rem}.panel{padding:.85rem}main{padding-top:1rem}}
 @media print{body:has(#report[open])>*:not(#report),#report .report-controls{display:none!important}#report[open]{position:static;width:100%;max-width:none;max-height:none;margin:0;border:0;overflow:visible}#report::backdrop{display:none}.record,.coop-card{break-inside:avoid}html,body{background:#fff}}
+#dashboard[data-scope-updating] [data-scope-result]{visibility:hidden}
+#scope-error{color:#902a2a}
+.financial-section + .financial-section{margin-block-start:.85rem}
+.notice-record{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,17rem) 5rem 5.5rem;align-items:start}
+.notice-state{white-space:nowrap}
+.notice-record>a{text-align:right;white-space:nowrap}
+@media(max-width:650px){.notice-record{grid-template-columns:minmax(0,1fr) 4.2rem 4.25rem;gap:.15rem .6rem}.notice-title{grid-column:1/-1}}
+@media screen{
+  #report{height:min(42rem,calc(100dvh - 2rem));overflow:hidden}
+  #report>.dialog-body{height:100%;display:flex;flex-direction:column}
+  #report-content{min-height:0;flex:1;overflow:auto;align-content:start}
+}

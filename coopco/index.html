@@ -10,9 +10,9 @@
   <link rel="manifest" href="/coopco/manifest.webmanifest?v=1">
   <link rel="apple-touch-icon" href="/coopco/icon-192.png?v=1">
   <link rel="icon" href="/coopco/icon-192.png?v=1">
-  <link rel="stylesheet" href="/coopco/coopco.css?v=1" integrity="sha384-QIOolKsLISxnHuWtlAbN2WbAZ4uTymyfjedqq/1VdDnx3zzabZOgmfjEv7U4UiYn" crossorigin="anonymous">
+  <link rel="stylesheet" href="/coopco/coopco.css?v=2" integrity="sha384-kzyotk2dQPc2oXO3X4f6hAswaxIv7E3qJdIsOf2QYLbH3n5HpIcJd0RbwARaOcAz" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_app.js?v=1" integrity="sha384-T+E17bhagAjsiiBZV3KNmm/c5KDaO1e9vKE4oQAYUdCaVwoPpg0002zBsFvWIclB" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_app.js?v=2" integrity="sha384-O9TW/FSq8jRg1FJoq0ILBaYvlNxo2Y7WYv0muK+uRGRRn+dXbem/anlls94NJqvE" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head">
@@ -53,15 +53,19 @@
     <div id="dashboard" hidden>
       <section class="intro">
         <div><p class="kicker">내 협동조합</p><h1>조합원 통합 조회</h1><p>연결한 협동조합의 자산과 활동을 한눈에 확인하세요.</p></div>
-        <label class="family"><input id="family" type="checkbox"> 가족 포함</label>
+        <div class="actions" role="group" aria-label="조회 범위">
+          <label class="family"><input id="family" type="checkbox"> 가족 포함</label>
+          <label class="family"><input id="organization" type="checkbox"> 단체 포함</label>
+        </div>
       </section>
-      <div id="metrics" class="metrics"></div>
+      <p id="scope-error" role="status" hidden></p>
+      <div id="metrics" class="metrics" data-scope-result></div>
       <section class="sun panel">
-        <div><p class="kicker">햇빛 기여도</p><h2>내 출자가 만든 햇빛</h2><p id="generation"></p></div>
+        <div><p class="kicker">햇빛 기여도</p><h2>내 출자가 만든 햇빛</h2><p id="generation" data-scope-result></p></div>
         <button id="report-open" type="button">연간 햇빛 리포트 보기</button>
       </section>
-      <section id="urgent" class="panel" hidden><h2>지금 확인할 필수 항목</h2><div id="urgent-list" class="record-list"></div></section>
-      <section><h2>내가 가입한 협동조합</h2><div id="coops" class="coops"></div></section>
+      <section id="urgent" class="panel" hidden><h2>지금 확인할 필수 항목</h2><div id="urgent-list" class="record-list" data-scope-result></div></section>
+      <section><h2>내가 가입한 협동조합</h2><div id="coops" class="coops" data-scope-result></div></section>
       <section class="panel" id="combined">
         <h2>통합 모아보기</h2>
         <div class="bar">
@@ -72,7 +76,7 @@
           </div>
           <label>조합 <select id="coop-filter"><option value="">전체</option></select></label>
         </div>
-        <div id="activity" class="record-list"></div>
+        <div id="activity" class="record-list" data-scope-result></div>
       </section>
     </div>
     <section id="partners" hidden><h2>함께하는 다른 햇빛협동조합</h2><div id="partners-list" class="coops"></div></section>

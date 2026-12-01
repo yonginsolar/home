@@ -44,6 +44,9 @@
     for (const id of ['metrics','urgent-list','coops','activity','details-title','details-content','report-content','partners-list','connection-list']) $(id).replaceChildren();
     $('partners').hidden=true;
     $('family').checked=false;
+    $('organization').checked=false;
+    setScopeBusy(false);
+    $('scope-error').hidden=true;
     view('');
   }
   async function read(name,args) {
@@ -78,13 +81,29 @@
     card.append(el('h2',title),el('div',value,'value'));
     return card;
   }
-  function financial(coop) {
+  function financialSection(title,items) {
+    const section=el('section',undefined,'financial-section');
+    const list=el('div',undefined,'record-list');
+    listInto(list,items,'표시할 내역이 없습니다.');
+    section.append(el('h3',title),list);
+    return section;
+  }
+  function financial(coops) {
     return [
-      ...(coop.capital_history||[]).map(r=>record('출자 '+n(r.amount,'원'),r.deposit_date||'일자 미기록')),
-      ...(coop.dividend_history||[]).map(r=>record('배당 '+n(r.net_amount,'원'),r.fiscal_year ? r.fiscal_year+'년 귀속' : '귀속연도 미기록'))
+      financialSection('출자 내역',coops.flatMap(coop=>(coop.capital_history||[]).map(r=>
+        record('출자 '+n(r.amount,'원'),coop.display_name+' · '+(r.deposit_date||'일자 미기록'))))),
+      financialSection('배당 내역',coops.flatMap(coop=>(coop.dividend_history||[]).map(r=>
+        record('배당 '+n(r.net_amount,'원'),coop.display_name+' · '+(r.fiscal_year ? r.fiscal_year+'년 귀속' : '귀속연도 미기록')))))
     ];
   }
+  function noticeRecord(coop,row) {
+    const item=el('div',undefined,'record notice-record');
+    item.append(el('strong',row.title,'notice-title'),el('p',coop.display_name,'notice-coop'),
+      el('p',row.pending_signature?'서명 대기':'공지','notice-state'),docLink(coop,row,'문서 보기'));
+    return item;
+  }
   function showActivity() {
+    if($('dashboard').hasAttribute('data-scope-updating')) return;
     const selected=$('coop-filter').value;
     const visible=rows.filter(x=>!selected||x.coop_id===selected);
     let items;
@@ -93,9 +112,8 @@
         .sort((a,b)=>a.row.event_date.localeCompare(b.row.event_date))
         .map(({coop,row})=>record(row.title,coop.display_name+' · '+row.category+' · '+row.event_date,docLink(coop,row,'공고 보기')));
     } else if (tab==='notices') {
-      items=visible.flatMap(coop=>(coop.notices||[]).map(row=>record(row.title,
-        coop.display_name+' · '+(row.pending_signature?'서명 대기':'공지'),docLink(coop,row,'문서 보기'))));
-    } else items=visible.flatMap(financial);
+      items=visible.flatMap(coop=>(coop.notices||[]).map(row=>noticeRecord(coop,row)));
+    } else items=financial(visible);
     listInto($('activity'),items,'표시할 내역이 없습니다.');
   }
   function draw() {
@@ -118,7 +136,7 @@
       const actions=el('div',undefined,'actions'), detail=el('button','요약 내역');
       detail.addEventListener('click',()=>{
         $('details-title').textContent=coop.display_name;
-        listInto($('details-content'),financial(coop),'표시할 내역이 없습니다.');
+        listInto($('details-content'),financial([coop]),'표시할 내역이 없습니다.');
         $('details').showModal();
       });
       actions.append(detail,link('포털 열기',coop.portal_origin,'/membermanage.html'));
@@ -157,8 +175,42 @@
     if (!items.length) $('connection-list').append(el('p','연결할 수 있는 승인 조합이 없습니다.'));
     view('connections');
   }
+  function scopeArgs() {
+    return {p_include_family:$('family').checked,p_include_organization:$('organization').checked};
+  }
+  function setScopeBusy(busy) {
+    $('dashboard').toggleAttribute('data-scope-updating',busy);
+    $('dashboard').setAttribute('aria-busy',String(busy));
+    $('report-open').disabled=busy;
+  }
+  async function refreshScope() {
+    if(!identity||$('dashboard').hidden) return;
+    const seq=++sequence;
+    $('scope-error').hidden=true;
+    setScopeBusy(true);
+    try {
+      const data=await read('coopco_get_my_dashboard',scopeArgs());
+      if(seq!==sequence) return;
+      rows=data;
+      if(!rows.length) {
+        const items=await read('coopco_discover_my_coops');
+        if(seq!==sequence) return;
+        setScopeBusy(false);
+        connections(items);
+        return;
+      }
+      setScopeBusy(false);
+      draw();
+    } catch {
+      if(seq!==sequence) return;
+      $('scope-error').textContent='조회 범위를 변경하지 못했습니다. 다시 선택해 주세요.';
+      $('scope-error').hidden=false;
+      $('dashboard').setAttribute('aria-busy','false');
+    }
+  }
   async function load(manage=false, supplied=null) {
     const seq=++sequence;
+    $('scope-error').hidden=true;
     $('app').setAttribute('aria-busy','true');
     status('불러오는 중입니다.');
     try {
@@ -168,7 +220,7 @@
       if (manage||!items.some(x=>x.consent_status==='active')) {
         rows=[]; connections(items); status(); return;
       }
-      const data=await read('coopco_get_my_dashboard',{p_include_family:$('family').checked});
+      const data=await read('coopco_get_my_dashboard',scopeArgs());
       if (seq!==sequence) return;
       rows=data;
       if (!rows.length) {
@@ -176,7 +228,7 @@
         if(seq===sequence){ connections(refreshed); status(); }
         return;
       }
-      draw(); view('dashboard'); status();
+      setScopeBusy(false); draw(); view('dashboard'); status();
     } catch {
       if (seq===sequence) {
         clearPrivate(); status('통합 조회를 불러오지 못했습니다. 연결·수신 관리에서 다시 시도해 주세요.',true);
@@ -247,7 +299,7 @@
     } catch { status('로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.',true); }
   });
   $('manage').addEventListener('click',()=>{if(identity) void load(true);});
-  $('family').addEventListener('change',()=>void load());
+  for(const id of ['family','organization']) $(id).addEventListener('change',()=>void refreshScope());
   $('coop-filter').addEventListener('change',showActivity);
   $('activity-tabs').addEventListener('click',e=>{
     const button=e.target.closest('button[data-tab]');
@@ -262,13 +314,13 @@
     $('report-content').replaceChildren(el('p','리포트를 불러오는 중입니다.'));
     try {
       const year=Number($('report-year').value);
-      const items=await read('coopco_get_annual_report',{p_fiscal_year:year,p_include_family:$('family').checked});
+      const items=await read('coopco_get_annual_report',{p_fiscal_year:year,...scopeArgs()});
       if(seq!==reportSequence||owner!==identity||!$('report').open) return;
       listInto($('report-content'),items.map(x=>{
         const card=el('section',undefined,'panel');
         card.append(el('h3',year+'년 · '+x.display_name),mini([
-          ['연말 출자금',n(x.capital_amount,'원')],['배당',n(x.dividend_amount,'원')],['참석',n(x.attended_count,'건')],
-          ['서명',n(x.signed_count,'건')],['추정 발전량',n(x.estimated_kwh,' kWh')],['추정 감축량',n(x.estimated_co2_kg,' kg')]
+          [year===nowYear?'현재 출자금':'연말 출자금',n(x.capital_amount,'원')],['배당',n(x.dividend_amount??0,'원')],['참석',n(x.attended_count,'건')],
+          ['서명',n(x.signed_count,'건')],['추정 발전량',n(x.estimated_kwh??0,' kWh')],['추정 감축량',n(x.estimated_co2_kg,' kg')]
         ])); return card;
       }),'표시할 리포트가 없습니다.');
       $('print').disabled=!items.length;
