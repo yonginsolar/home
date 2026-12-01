@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#1f4b7a">
+  <title>협동조합 통합 조회 | coopco.kr</title>
+  <link rel="manifest" href="/coopco/manifest.webmanifest?v=1">
+  <link rel="apple-touch-icon" href="/coopco/icon-192.png?v=1">
+  <link rel="icon" href="/coopco/icon-192.png?v=1">
+  <link rel="stylesheet" href="/coopco/coopco.css?v=1" integrity="sha384-QIOolKsLISxnHuWtlAbN2WbAZ4uTymyfjedqq/1VdDnx3zzabZOgmfjEv7U4UiYn" crossorigin="anonymous">
+  <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_app.js?v=1" integrity="sha384-T+E17bhagAjsiiBZV3KNmm/c5KDaO1e9vKE4oQAYUdCaVwoPpg0002zBsFvWIclB" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header class="site-head">
+    <div class="shell head-row">
+      <a class="wordmark" href="/">coopco<span>.kr</span></a>
+      <span class="head-title">협동조합 통합 조회</span>
+      <div id="session-tools" class="actions" hidden>
+        <button id="manage" type="button">연결·수신 관리</button>
+        <button id="logout" type="button">로그아웃</button>
+      </div>
+    </div>
+  </header>
+  <main id="app" class="shell" aria-busy="true">
+    <p id="status" role="status">연결 상태를 확인하고 있습니다.</p>
+    <section id="login" class="panel login" hidden>
+      <p class="kicker">조합원 통합 조회</p>
+      <h1>내 협동조합을 한곳에서</h1>
+      <p>가입한 협동조합의 출자·배당·활동포인트와 일정을 확인하세요.</p>
+      <form id="email-form">
+        <label for="email">이메일</label>
+        <input id="email" type="email" autocomplete="email" maxlength="254" required>
+        <button class="primary" type="submit">인증메일 받기</button>
+      </form>
+      <form id="code-form" hidden>
+        <label for="otp-code">이메일 인증코드</label>
+        <input id="otp-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
+        <button class="primary" type="submit">확인</button>
+      </form>
+      <div class="actions portals">
+        <a href="https://www.yonginsolar.kr/membermanage.html">용인 조합원 포털</a>
+        <a href="https://hcrec.kr/membermanage.html">화성 조합원 포털</a>
+      </div>
+    </section>
+    <section id="connections" class="panel login" hidden>
+      <h1>연결·수신 관리</h1>
+      <p>여기서 조회할 협동조합을 선택하세요.</p>
+      <form id="connections-form">
+        <fieldset><legend>가입한 협동조합</legend><div id="connection-list"></div></fieldset>
+        <button class="primary" id="save-connections" type="submit">선택 저장</button>
+      </form>
+    </section>
+    <div id="dashboard" hidden>
+      <section class="intro">
+        <div><p class="kicker">내 협동조합</p><h1>조합원 통합 조회</h1><p>연결한 협동조합의 자산과 활동을 한눈에 확인하세요.</p></div>
+        <label class="family"><input id="family" type="checkbox"> 가족 포함</label>
+      </section>
+      <div id="metrics" class="metrics"></div>
+      <section class="sun panel">
+        <div><p class="kicker">햇빛 기여도</p><h2>내 출자가 만든 햇빛</h2><p id="generation"></p></div>
+        <button id="report-open" type="button">연간 햇빛 리포트 보기</button>
+      </section>
+      <section id="urgent" class="panel" hidden><h2>지금 확인할 필수 항목</h2><div id="urgent-list" class="record-list"></div></section>
+      <section><h2>내가 가입한 협동조합</h2><div id="coops" class="coops"></div></section>
+      <section class="panel" id="combined">
+        <h2>통합 모아보기</h2>
+        <div class="bar">
+          <div class="actions" id="activity-tabs" role="group" aria-label="통합 조회 항목">
+            <button type="button" data-tab="schedule" aria-pressed="true">총회·교육 일정</button>
+            <button type="button" data-tab="history" aria-pressed="false">출자·배당 내역</button>
+            <button type="button" data-tab="notices" aria-pressed="false">필수 공지·서명</button>
+          </div>
+          <label>조합 <select id="coop-filter"><option value="">전체</option></select></label>
+        </div>
+        <div id="activity" class="record-list"></div>
+      </section>
+    </div>
+    <section id="partners" hidden><h2>함께하는 다른 햇빛협동조합</h2><div id="partners-list" class="coops"></div></section>
+    <section id="install-box" class="panel bar" hidden>
+      <div><h2>홈 화면에 추가</h2><p>조합원 통합 조회를 앱처럼 열 수 있습니다.</p></div>
+      <button id="install" type="button">홈 화면 추가</button>
+    </section>
+  </main>
+  <dialog id="details"><div class="dialog-body"><h2 id="details-title"></h2><div id="details-content" class="record-list"></div><form method="dialog"><button>닫기</button></form></div></dialog>
+  <dialog id="report"><div class="dialog-body">
+    <h2>연간 햇빛 리포트</h2>
+    <div class="bar report-controls">
+      <form id="report-form"><label for="report-year">회계연도</label><input id="report-year" type="number" min="1900" required><button type="submit">조회</button></form>
+      <button id="print" type="button" disabled>인쇄·PDF 저장</button>
+    </div>
+    <div id="report-content" class="record-list" aria-live="polite"></div>
+    <form method="dialog" class="report-controls"><button>닫기</button></form>
+  </div></dialog>
+  <dialog id="install-help"><div class="dialog-body"><h2>홈 화면 추가</h2><p>Safari에서 공유 버튼을 누른 뒤 ‘홈 화면에 추가’를 선택하세요.</p><form method="dialog"><button>닫기</button></form></div></dialog>
+  <footer class="shell">coopco.kr · 협동조합 통합 조회</footer>
+</body>
+</html>
