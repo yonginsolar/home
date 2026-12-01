@@ -16,7 +16,7 @@
   <script src="accounting_capital_links.js?v=1.0.1" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=1.1.0" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo.js?v=1.1.1" integrity="sha384-doIdycMuLRG8oxw5/ieVw8ij7JBthcg2jyqcg2RvEd0RUwE52IeizXx2N/WCPbRi" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_tax_invoice_v4.js" integrity="sha384-yptt5aTuskTwtjXJBB5Prkctsb490aAy2q8CvA1BNVC9pk2AikVPNWm5mKNxVz94" crossorigin="anonymous"></script>
+  <script src="workflow_assets_withholding_payment_v1.js" integrity="sha384-WsRe8oF9pP1a7M8VwaHuNq1sadX61+Ny1wejW5C3JBuKnTGvgqb9zhUTVsAZcwer" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -1549,6 +1549,7 @@ function bindAccountingReadLifecycle() {
         if (!event.defaultPrevented && event.target?.dataset.bsTarget==='#tabSync') leaveAccountingApprovalSync();
     });
     for(const name of ['hidden.bs.tab','shown.bs.tab'])document.getElementById('accTab').addEventListener(name,()=>{closingActionRevision++;if(name==='hidden.bs.tab')expireDiscards();cancelStale();});
+    document.getElementById('accTab').addEventListener('hidden.bs.tab',()=>accountingWithholdingPaymentReader?.close());
     document.getElementById('closingModal').addEventListener('hidden.bs.modal',()=>{rememberClosingDraft();closingPreparedScope=null;cancelAccountingRead('closing');});
     document.getElementById('reportModal').addEventListener('hidden.bs.modal',()=>accountingReportSaveUI?.leave());
     const frame=window.frameElement;
@@ -1560,9 +1561,11 @@ function bindAccountingReadLifecycle() {
         cancelStale();
         if(!frame.hidden)syncAccountingAddCategory();
     }).observe(frame,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+    if(frame)new MutationObserver(()=>{if(frame.hidden||frame.inert)accountingWithholdingPaymentReader?.close();}).observe(frame,{attributes:true,attributeFilter:['hidden','inert']});
     window.addEventListener('pagehide',event=>{invalidateAddResult(event);expireDiscards();accountingReportSaveUI?.leave();capitalLinkUI?.leave();for(const kind of [...accountingReadTasks.keys()])cancelAccountingRead(kind);});
     window.addEventListener('pagehide',leaveAccountingApprovalSync);
     window.addEventListener('pagehide',()=>accountingGuideView?.leave());
+    window.addEventListener('pagehide',()=>accountingWithholdingPaymentReader?.close());
     window.addEventListener('pagehide',()=>accountingTaxInvoiceView?.leave());
     window.addEventListener('beforeunload',event=>{
         if(capitalLinkUI?.isBusy()||accountingReportSaveUI?.hasUnresolved()||assetReviewUI?.isBusy()||approvalReclassBulkUI?.isBusy()||hasUnsavedClosingDraft()||[...document.querySelectorAll('[data-accounting-key]')].some(n=>n.dataset.accountingOwner===accountingReadIdentity()&&accountingRowDirty(n))){event.preventDefault();event.returnValue='';}
@@ -2379,6 +2382,7 @@ window.onload = async function() {
             syncAccountingPilotAccess();
             ++accountingCardsReadSequence;
             accountingGuideAuthInvalid=true;accountingGuideView?.destroy();accountingGuideView=null;
+            accountingWithholdingPaymentReader?.close();
         }
         if(event==='SIGNED_OUT'||(accountingReportActorUid&&actor&&accountingReportActorUid!==actor)) {
             accountingTaxInvoiceAuthInvalid=true;
@@ -2503,6 +2507,21 @@ function ensureAccountingEntryInputs(coopId,options={}){
 
 let accountingGuideLoading=null,accountingGuideView=null,accountingGuideScope=null,accountingGuideAuthInvalid=false;
 let accountingTaxController = null, accountingTaxLoading = null;
+let accountingWithholdingPaymentReader=null, accountingWithholdingPaymentOpening=false;
+async function openAccountingWithholdingPayment(trigger,pane) {
+    const scope=accountingReadScope(pane,{valid:()=>trigger.isConnected&&!trigger.closest('[hidden]')&&!window.frameElement?.inert});
+    const active=()=>!accountingGuideAuthInvalid&&accountingReadScopeCurrent(scope);
+    const coopId=scope.owner?.coop_id,actorId=accountingReportActorUid;
+    if(!coopId||!actorId||!active()||accountingWithholdingPaymentOpening)return;
+    accountingWithholdingPaymentOpening=true;
+    try {
+        await window.ErpWorkflowAssets.load('accountingWithholdingPaymentGuide');
+        if(!active())return;
+        accountingWithholdingPaymentReader??=window.AccountingWithholdingPaymentGuide.create(_supabase);
+        await accountingWithholdingPaymentReader.open({trigger,coopId,actorId,active});
+    }catch(_){if(active())showAlert('납부 안내를 불러오지 못했습니다. 다시 열어 주세요.');}
+    finally{accountingWithholdingPaymentOpening=false;}
+}
 async function openAccountingTaxTasks() {
     if (!accountingDataAuthorized || !myInfo?.coop_id || (!canPerform('accounting.view') && !canPerform('accounting.edit'))) return;
     if (accountingTaxController) return accountingTaxController.open();
@@ -2512,7 +2531,8 @@ async function openAccountingTaxTasks() {
     accountingTaxLoading=(async()=>{try{
         await window.ErpWorkflowAssets.load('accountingTax');
         if(myInfo!==owner || myInfo?.coop_id!==coop || !accountingDataAuthorized)return;
-        accountingTaxController=window.AccountingTaxTasks.create({element:panel,client:_supabase,getContext:()=>({
+        accountingTaxController=window.AccountingTaxTasks.create({element:panel,client:_supabase,
+          openWithholdingPayment:trigger=>openAccountingWithholdingPayment(trigger,'tabTaxes'),getContext:()=>({
             owner:myInfo?.coop_id?JSON.stringify([String(myInfo.auth_user_id||myInfo.id||myInfo.emp_id||''),myInfo.coop_id]):'',coopId:myInfo?.coop_id,
             allowed:accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit')),edit:accountingDataAuthorized&&canPerform('accounting.edit'),
             visible:document.getElementById('tabTaxes')?.classList.contains('active')&&!window.frameElement?.hidden
@@ -2566,7 +2586,8 @@ async function mountAccountingGuide() {
             const assets = window.ErpWorkflowAssets;
             await Promise.all([assets.load('accountingGuideStyle'),assets.load('accountingGuide')]);
             if (!isCurrent()) return;
-            accountingGuideView=window.CoopAccountingGuide.mount({root,client:_supabase,coopId,active:isCurrent,initialVat:accountingGuideEntry()});
+            accountingGuideView=window.CoopAccountingGuide.mount({root,client:_supabase,coopId,active:isCurrent,initialVat:accountingGuideEntry(),
+                openWithholdingPayment:trigger=>openAccountingWithholdingPayment(trigger,'tabGuide')});
             accountingGuideScope=scope;
         } catch (_) {
             if (!isCurrent()) return;
