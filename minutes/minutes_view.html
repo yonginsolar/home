@@ -24,14 +24,14 @@
                 if(css){el.rel='stylesheet';el.href=src;}else el.src=src;
                 el.integrity=integrity;el.crossOrigin='anonymous';el.onload=resolve;el.onerror=reject;document.head.append(el);
             });
-            const loadViewerCss=()=>load('/shared/governance_tabs_v1.css?v=20261201-display-1','sha384-omi82RGnQ9lj5Yekb0DwejcepdcTFZyP8R4CooWo8IN1UQaJRJnGlDeOfEFGx+ak',true);
+            const loadViewerCss=()=>load('/shared/governance_tabs_v1.css?v=20261201-rail-1','sha384-XT5X5LGzf2UswSfCKO6JrM3tODNmJK+OJwe+eEvqBbCFjpqQfHflQ8OlxPOdYPDv',true);
             if (!params.has('erpWorkspace')) { void loadViewerCss().catch(()=>{}); return; }
             window.__COOP_ROUTE_APP__ = 'erp';
             window.__ERP_DOCUMENT_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261130-governance-1','sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV')
                 .then(async () => {
                     if(!window.ErpWorkspaceRoute.isDocumentBox(location.href)||window.parent===window)return false;
                     await Promise.allSettled([
-                        load('/shared/governance_tabs_v1.js?v=20261201-display-1','sha384-wYN/LV5iFjdsvuUg4904c1APWuek61mDvM66ePwHCylgPE0RfXj/HgrTRdGH7O73'),
+                        load('/shared/governance_tabs_v1.js?v=20261201-rail-1','sha384-NDE2wN93BLyQMLmrL/An/Qwb3Ye947qtWLj4qODl7KPN2x7fdQnM91kAe70D39Xp'),
                         loadViewerCss()
                     ]);
                     return true;

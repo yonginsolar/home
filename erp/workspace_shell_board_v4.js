@@ -9,6 +9,9 @@
   const meetingStatusLabel = meetingWaiting.querySelector('h2');
   const meetingStatusText = meetingWaiting.querySelector('p');
   const routes = window.ErpWorkspaceRoute;
+  const governanceRail = document.getElementById('erpGovernanceTabsRail');
+  const governanceCompact = matchMedia('(max-width:991.98px)');
+  const governanceAssets = new Map(), governanceChildren = new WeakMap();
   let current = '', requested = '', client, ready = false, leaving = false, timer, slowTimer, probeTimer;
   let activeEntry = {frame, route:'', fields:new Map()}, accessKey = '', accessCoop = '', userId = '', transition = 0;
   const retained = new Map(), attached = new WeakSet(), pendingReadyDocuments = new WeakSet();
@@ -17,7 +20,150 @@
   const RETAIN_LIMIT = 6;
   let accessPending = null, startupPending = null, startupAttempt = 0;
   let printableEntry = null, navigationPending = false, gateAbort = null, meetingRecheck = '';
+  let verifiedRuntime = null, governanceBar = null, governanceBarKey = '', governanceTarget = '';
+  let governanceAssetsReady = false, governanceAssetFailure = -1, governanceExpiryTimer;
   document.documentElement.setAttribute('data-erp-print-locked', '');
+  function governancePage(target) {
+    if (!target || window.ErpBoardFlow?.parse(target)) return null;
+    const url = new URL(target, location.origin), path = url.pathname;
+    if (routes.isDocumentBox(target) && !url.searchParams.has('portalEmbed')) return 'box';
+    if (routes.isSignatureBox(target)) return 'sign';
+    if (path === '/minutes/admin_minutes.html') return 'minutes';
+    if (path === '/minutes/meeting_workspace.html') return 'meeting';
+    if (path === '/erp/admin_member.html' && url.searchParams.get('scope') === 'documents_admin') return 'rules';
+    return null;
+  }
+  function loadGovernanceAsset(path, integrity, css = false) {
+    if (governanceAssets.has(path)) return governanceAssets.get(path);
+    const task = new Promise((resolve,reject)=>{
+      const node = document.createElement(css?'link':'script');
+      if (css) { node.rel='stylesheet'; node.href=path; } else node.src=path;
+      node.integrity=integrity; node.crossOrigin='anonymous';
+      const done = ok => {
+        clearTimeout(timer);node.onload=node.onerror=null;
+        if(ok)resolve();else{node.remove();reject(Error('GOVERNANCE_RAIL_ASSET'));}
+      };
+      node.onload=()=>done(true);node.onerror=()=>done(false);
+      const timer=setTimeout(()=>done(false),12000);
+      document.head.append(node);
+    }).catch(cause=>{governanceAssets.delete(path);throw cause;});
+    governanceAssets.set(path,task);
+    return task;
+  }
+  function clearGovernanceRail() {
+    clearTimeout(governanceExpiryTimer);
+    governanceTarget='';governanceBarKey='';
+    governanceBar?.destroy();governanceBar=null;
+    if(governanceRail){governanceRail.hidden=true;governanceRail.replaceChildren();}
+  }
+  function revokeGovernanceRail() {
+    verifiedRuntime=null;
+    clearGovernanceRail();
+  }
+  function confirmGovernanceRail(target,access,ticket) {
+    if(!ready||leaving||ticket!==transition||target!==(requested||current))return;
+    if(!access||access.id!==userId||access.key!==accessKey||access.runtime.coop_id!==accessCoop
+      ||!initialOverlayAllows({route:target},access.runtime)){
+      revokeGovernanceRail();
+      return;
+    }
+    verifiedRuntime=access.runtime;
+    updateGovernanceRail(target);
+  }
+  function childGovernanceRegistration(child,doc) {
+    const entry=activeEntry, target=requested||current;
+    try{
+      if(!ready||leaving||entry.frame!==frame||!frame.isConnected||frame.hidden||entry.errorDocument
+        ||child!==frame.contentWindow||doc!==frame.contentDocument||routes.route(child.location.href)!==target
+        ||!governancePage(target))return null;
+      return governanceChildren.get(doc)||null;
+    }catch(_){return null;}
+  }
+  function visibleGovernanceChild(page) {
+    if(requested||activeEntry.frame.inert||governanceRail?.hidden||governancePage(current)!==page)return null;
+    try {
+      const registered=childGovernanceRegistration(frame.contentWindow,frame.contentDocument);
+      return registered?.page===page&&registered.active()===true?registered:null;
+    }catch(_){return null;}
+  }
+  function activeRuleAction() {
+    const registered=visibleGovernanceChild('rules'), show=registered?.rule();
+    return show?restore=>show(()=>{if(visibleGovernanceChild('rules')===registered)restore();}):null;
+  }
+  function activeBackfillAction() {
+    const registered=visibleGovernanceChild('minutes'), run=registered?.backfill();
+    return run?()=>{if(visibleGovernanceChild('minutes')===registered)run();}:null;
+  }
+  function syncGovernanceChild(hosted = true) {
+    if(hosted&&!hasGovernanceRail())return;
+    try {
+      const child=childGovernanceRegistration(frame.contentWindow,frame.contentDocument);
+      if(child?.active()===true)child.setHosted(hosted);
+    }catch(_){}
+    if(hosted)governanceBar.syncActions();
+  }
+  function registerGovernanceChild(child,doc,details) {
+    try{
+      const target=requested||current;
+      if(!ready||leaving||!details||details.page!==governancePage(target)||!details.page
+        ||activeEntry.frame!==frame||!frame.isConnected||frame.hidden||activeEntry.errorDocument
+        ||frame.contentWindow!==child||frame.contentDocument!==doc||routes.route(child.location.href)!==target
+        ||typeof details.active!=='function'||typeof details.setHosted!=='function'
+        ||typeof details.rule!=='function'||typeof details.backfill!=='function')return false;
+      governanceChildren.set(doc,details);
+      const hosted=hasGovernanceRail();
+      if(hosted)governanceBar.syncActions();
+      return hosted;
+    }catch(_){return false;}
+  }
+  function hasGovernanceRail() {
+    return !!governanceBar&&!governanceRail.hidden&&governanceTarget===(requested||current);
+  }
+  function updateGovernanceRail(target, begin = false) {
+    if(!governanceRail)return;
+    clearTimeout(governanceExpiryTimer);
+    const page=governancePage(target), snapshot=verifiedRuntime, ticket=transition;
+    let runtime=snapshot;
+    governanceTarget=page?target:'';
+    if(!page||!runtime||runtime.coop_id!==accessCoop){
+      governanceBar?.begin(null);governanceRail.hidden=true;return;
+    }
+    if(governanceCompact.matches&&page!=='box'&&page!=='sign'){
+      governanceBar?.begin(null);governanceRail.hidden=true;syncGovernanceChild(false);return;
+    }
+    const expires=Date.parse(snapshot.initial_setup?.expires_at||'');
+    if(snapshot.initial_setup?.active===true&&Array.isArray(snapshot.base_effective_permissions)&&Number.isFinite(expires)){
+      if(expires<=Date.now())runtime={...snapshot,effective_permissions:snapshot.base_effective_permissions,initial_setup:null};
+      else governanceExpiryTimer=setTimeout(()=>updateGovernanceRail(requested||current),Math.min(expires-Date.now()+1,2147483647));
+    }
+    if(!initialOverlayAllows({route:target},runtime)){clearGovernanceRail();return;}
+    const paint=()=>{
+      if(!ready||leaving||ticket!==transition||governanceTarget!==target||verifiedRuntime!==snapshot)return;
+      const api=window.CoopGovernanceTabs;
+      if(!api?.createBar)return;
+      const measured=api.access(runtime),compact=governanceCompact.matches;
+      const caps=compact?{...measured,meetings:false,documentAdmin:false,signerAdmin:false}:measured;
+      if(!caps.documents&&!caps.signature&&!caps.meetings&&!caps.documentAdmin){clearGovernanceRail();return;}
+      const key=JSON.stringify([userId,accessKey,caps]);
+      if(!governanceBar||key!==governanceBarKey){
+        governanceBar?.destroy();governanceBarKey=key;
+        governanceBar=api.createBar(governanceRail,{page,runtime,getRuntime:()=>verifiedRuntime,caps,client,go:navigate,
+          active:()=>hasGovernanceRail()&&ready&&!leaving&&governanceBarKey===key,
+          ruleAction:activeRuleAction,backfillAction:activeBackfillAction});
+      }else if(begin)governanceBar.begin(page);
+      governanceRail.hidden=false;
+      syncGovernanceChild();
+    };
+    if(governanceAssetsReady){paint();return;}
+    if(governanceAssetFailure===ticket)return;
+    void Promise.all([
+      loadGovernanceAsset('/shared/governance_tabs_v1.css?v=20261201-rail-1','sha384-XT5X5LGzf2UswSfCKO6JrM3tODNmJK+OJwe+eEvqBbCFjpqQfHflQ8OlxPOdYPDv',true),
+      loadGovernanceAsset('/shared/governance_tabs_v1.js?v=20261201-rail-1','sha384-NDE2wN93BLyQMLmrL/An/Qwb3Ye947qtWLj4qODl7KPN2x7fdQnM91kAe70D39Xp')
+    ]).then(()=>{governanceAssetsReady=true;paint();}).catch(()=>{
+      if(ticket===transition)governanceAssetFailure=ticket; // An authorized child retains its own tabs.
+    });
+  }
+  governanceCompact.addEventListener('change',()=>updateGovernanceRail(requested||current));
   function routeIntent(value){
     let target;try{target=new URL(value,location.origin);}catch(_){return {route:null,feature:''};}
     const tab=window.ErpWorkspaceFeatureTabs?.intent(target);
@@ -146,6 +292,7 @@
     entry.frame.remove(); entry.fields.clear();
   }
   function purge() {
+    revokeGovernanceRail();
     window.ErpBoardFlow?.sync(null);
     hideMeetingStatus();
     cancelLoading();
@@ -326,6 +473,7 @@
     window.ErpBoardFlow?.begin(target,accessCoop);
     loading(keepMeetingStatus);
     const ticket = ++transition;
+    updateGovernanceRail(target,true);
     if (cached?.frame.isConnected) {
       activeEntry = cached; setFeature(activeEntry,feature); frame = cached.frame; frame.id = 'erpWorkspaceFrame';
       // Never expose a held page using an old permission answer. A failed check leaves it locked.
@@ -339,6 +487,7 @@
               && retainedAdapter.authorizeAccess({runtime:access.runtime,actorId:access.id})!==true) {
             // A revoked member task stays hidden without discarding this owner's draft.
             window.ErpBoardFlow?.sync(null);
+            revokeGovernanceRail();
             cancelLoading();status.textContent='현재 권한으로 이 화면을 열 수 없습니다. 작성 내용은 보존됩니다.';
             status.hidden=false;error.hidden=false;return;
           }
@@ -349,10 +498,11 @@
               // demo permission change. Every return still runs its fresh task
               // authority check before the held frame becomes visible.
               accessKey=access.key;
+              revokeGovernanceRail();
               window.ErpWorkspace.clear();await window.ErpWorkspace.connect(client,access.runtime);
               if(ticket!==transition||!ready)return;
             } else {
-              purge(); accessKey=access.key;accessCoop=access.runtime.coop_id;
+              purge(); accessKey=access.key;accessCoop=access.runtime.coop_id;verifiedRuntime=access.runtime;
               const resetTicket=transition;
               window.ErpWorkspace.clear(); await window.ErpWorkspace.connect(client,access.runtime);
               if (!ready || resetTicket!==transition) return;
@@ -365,10 +515,12 @@
           if (!initialOverlayAllows(cached,access.runtime)) {
             // Keep this owner's held draft locked; other unchanged-authority tasks survive.
             window.ErpBoardFlow?.sync(null);
+            revokeGovernanceRail();
             cancelLoading(); // A definitive denial must not be overwritten by obsolete loading timers.
             status.textContent='초기 설정 권한이 종료되어 화면을 열 수 없습니다. 작성 내용은 보존됩니다.';
             status.hidden=false; error.hidden=false; return;
           }
+          confirmGovernanceRail(target,access,ticket);
           const adapter=task(cached);
           const context={runtime:access.runtime,actorId:access.id,dirty:changed(cached),routeChanged:cached.route!==target};
           const canRevealBeforeRead=typeof adapter.authorizeAccess==='function';
@@ -392,6 +544,7 @@
             const demo=window.ExpoRuntimeBridge?.status();
             if(demo?.verified&&!demo.stopped&&demo.workspace===window.ExpoImmutableWorkspace){
               window.ErpBoardFlow?.sync(null);
+              revokeGovernanceRail();
               cancelLoading();status.textContent='현재 권한으로 이 화면을 열 수 없습니다. 작성 내용은 보존됩니다.';status.hidden=false;error.hidden=false;return;
             }
             purge(); ready=false; leaving=true; home(target); return;
@@ -405,6 +558,12 @@
     if (startupPage && !mountedStartupPages.has(startupPage) && freshNavigation && !force) {
       // Overlap a fresh parent authority check with iframe navigation, not with a second child runtime read.
       firstAccess = serverAccess(true).catch(() => null);
+    }
+    if(governancePage(target)){
+      // Reuse the startup/child authority read when present. The rail does not
+      // consume the child's one-time grant or inherit any child-supplied rights.
+      const access=firstAccess||serverAccess().catch(()=>null);
+      void Promise.resolve(access).then(answer=>confirmGovernanceRail(target,answer,ticket));
     }
     const flow=window.ErpBoardFlow, meeting=flow?.parse(target);
     if(!flow?.gated(meeting)){mount(target,feature,previous,ticket,firstAccess);return;}
@@ -501,6 +660,7 @@
   function attachDocument(doc, entry = activeEntry) {
     if (attached.has(doc)) return;
     attached.add(doc); entry.fields = new Map();
+    doc.addEventListener('pointerdown',()=>{if(entry===activeEntry)governanceBar?.closeMenus();},true);
     const baselines = new WeakMap();
     const editable = event => {
       const node = event.target;
@@ -600,6 +760,7 @@
       frame.title = doc.title || 'ERP 업무 화면';
       window.ErpWorkspace.setDocument(doc, href);
       window.ErpBoardFlow?.sync(child,next,accessCoop);
+      updateGovernanceRail(next,governanceTarget!==next);
       deliverFeature(activeEntry);
       status.hidden = true; error.hidden = true; cancelLoading();
       return true;
@@ -673,6 +834,7 @@
       try { attachDocument(frame.contentDocument, entry); }
       catch (_) {}
       finally { entry.frame.inert = false; }
+      syncGovernanceChild();
     }
   }
   function reusableHrRoute(value) {
@@ -755,6 +917,7 @@
     if (ticket !== transition || !isCurrent() || !access || access.id !== userId || access.runtime.coop_id !== accessCoop
       || !window.ErpRuntimeGuard.isModuleEnabled(access.runtime, moduleKey)
       || !window.ErpRuntimeGuard.isModuleAssigned(access.runtime, moduleKey)) return null;
+    confirmGovernanceRail(entry.route,access,ticket);
     return {userId:access.id, coopId:access.runtime.coop_id, runtime:access.runtime, isCurrent,
       goBack:() => { if (isCurrent()) history.back(); }};
   }
@@ -786,6 +949,7 @@
     if (!anchor || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (navigate(anchor.href)) event.preventDefault();
   });
+  window.addEventListener('blur',()=>governanceBar?.closeMenus());
   window.addEventListener('popstate', async () => {
     const {route:next,feature} = addressView();
     if (!next) {
@@ -883,7 +1047,7 @@
     const pending = (async () => { try {
       const access = await serverAccess();
       if (!access) return home(target);
-      const runtime=access.runtime; userId=access.id; accessKey=access.key;accessCoop=runtime.coop_id;
+      const runtime=access.runtime; userId=access.id; accessKey=access.key;accessCoop=runtime.coop_id;verifiedRuntime=runtime;
       void window.ErpWorkspace.connect(client, runtime);
       ready = true;
       client.auth.onAuthStateChange((event,session) => {
@@ -908,5 +1072,5 @@
     try { await pending; }
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
-  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261130.1'};
+  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261201.1'};
 })();

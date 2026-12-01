@@ -34,6 +34,7 @@
   function mount({button,client,runtime,active=()=>true}) {
     if(!button||!allowed(runtime)||button.dataset.meetingManualBound||typeof client?.rpc!=='function')return;
     button.dataset.meetingManualBound='true';button.hidden=false;
+    const lifetime=new AbortController();
     const dialog=make('dialog',null,'meeting-manual meeting-manual-v12');dialog.setAttribute('aria-labelledby','meetingManualTitle');
     const heading=make('h2','회의 업무 가이드');heading.id='meetingManualTitle';
     const close=make('button','닫기');close.type='button';
@@ -63,10 +64,11 @@
     dialog.addEventListener('cancel',e=>{e.preventDefault();stop(true);});
     dialog.addEventListener('close',()=>{if(!dialog.open)clear();});
     const offscreen=()=>{if(!onScreen())stop();};
-    document.addEventListener('visibilitychange',offscreen);
-    window.addEventListener('pagehide',()=>stop());
-    if(window.frameElement)new MutationObserver(offscreen).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
-    client.auth?.onAuthStateChange?.((event,session)=>{
+    document.addEventListener('visibilitychange',offscreen,{signal:lifetime.signal});
+    window.addEventListener('pagehide',()=>stop(),{signal:lifetime.signal});
+    const observer=window.frameElement?new MutationObserver(offscreen):null;
+    observer?.observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
+    const auth=client.auth?.onAuthStateChange?.((event,session)=>{
       const actor=session?.user?.id||null;
       if(event==='SIGNED_OUT'||(actor&&identity&&actor!==identity)){invalid=true;button.hidden=true;stop();}
       identity=actor||identity;
@@ -207,6 +209,10 @@
       if(!onScreen()||dialog.open)return;
       dialog.showModal();close.focus({preventScroll:true});void load();
     };
+    return {close:()=>stop(),destroy(){
+      invalid=true;lifetime.abort();observer?.disconnect();auth?.data?.subscription?.unsubscribe?.();
+      stop();dialog.remove();button.onclick=null;delete button.dataset.meetingManualBound;
+    }};
   }
   window.ErpMeetingManual=Object.freeze({mount});
 })();

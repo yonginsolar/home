@@ -25,21 +25,22 @@
   <script src="/erp/workspace_feature_tabs_v1_2.js" integrity="sha384-uOEJwCOHnWBItbUzGaFiMTGmFcFJyUy8NfVFLgWugEGyS2pQoyanIGMmfndzQRDS" crossorigin="anonymous" defer></script>
   <script src="/erp/workspace_nav_v1_9.js?v=20261130-governance-1" defer integrity="sha384-XP8fHRvm9+4HE+X12CrDrWhtXgA1eDo5Tj2c2sB4RQW4FySSUhN+RVfJTwBQ6H4g" crossorigin="anonymous"></script>
   <script src="/shared/meeting_flow_v11.js" integrity="sha384-QWglDz6dBTQuiG09L+R4ddd+x2Z8rnrIoIZVERi3Wnf6QnL3CdG/6QvG5ZRC1Bx2" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_shell_board_v4.js?v=20261130-governance-1" defer integrity="sha384-FzEO0XmPZZRaElhSF9UZJ94ZMnq7T8U48Ww5ihLP8Rn4OFyxpKj/9zavAhtD8z3/" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_shell_board_v4.js?v=20261201-rail-1" defer integrity="sha384-iQm/jGJkHReZrjOVCGB/Dc5lQnPCDKxVzdtRvmEzSWzuHIWU4iGbKRBiaCKYeIId" crossorigin="anonymous"></script>
   <style>
     @media screen{
-      #erpWorkspaceContent:has(> #erpBoardFlowRail:not([hidden])){display:grid;grid-template: auto minmax(0,1fr) / minmax(0,1fr)}
-      #erpBoardFlowRail{grid-area:1 / 1}
-      #erpWorkspaceContent:has(> #erpBoardFlowRail:not([hidden])) > :is(iframe,#erpWorkspaceStatus,#erpWorkspaceError,#erpWorkspaceMeetingWaiting){grid-area:2 / 1}
-      #erpWorkspaceContent:has(> #erpBoardFlowRail:not([hidden])) > iframe{min-height:0}
-      #erpWorkspaceContent:has(> #erpBoardFlowRail:not([hidden])) > iframe[inert]{visibility:hidden}
-      #erpWorkspaceContent:has(> #erpBoardFlowRail:not([hidden])) > :is(#erpWorkspaceStatus,#erpWorkspaceError){position:relative;inset:auto;transform:none;align-self:start;margin:16px}
-      #erpWorkspaceContent:has(> #erpBoardFlowRail:not([hidden])) > #erpWorkspaceStatus{justify-self:center}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])){display:grid;grid-template: auto minmax(0,1fr) / minmax(0,1fr)}
+      #erpBoardFlowRail,#erpGovernanceTabsRail{grid-area:1 / 1}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > :is(iframe,#erpWorkspaceStatus,#erpWorkspaceError,#erpWorkspaceMeetingWaiting){grid-area:2 / 1}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > iframe{min-height:0}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > iframe[inert]{visibility:hidden}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > :is(#erpWorkspaceStatus,#erpWorkspaceError){position:relative;inset:auto;transform:none;align-self:start;margin:16px}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > #erpWorkspaceStatus{justify-self:center}
       #erpWorkspaceMeetingWaiting{box-sizing:border-box;align-self:start;justify-self:center;width:calc(100% - 2 * clamp(12px,2.5vw,24px));max-width:900px;margin-top:clamp(12px,2.5vw,24px);padding:clamp(16px,2.5vw,24px);border:1px solid var(--erp-border-strong,#cfdfd6);border-radius:12px;background:var(--erp-card,#fff);color:var(--erp-ink,#142c25);overflow-wrap:anywhere}
       #erpWorkspaceMeetingWaiting h2{display:inline-block;margin:0 0 8px;padding:4px 9px;border-radius:6px;background:var(--erp-primary-soft,#e3f3eb);color:var(--erp-primary-strong,#205840);font-size:.875rem;font-weight:700;line-height:1.4}
       #erpWorkspaceMeetingWaiting p{margin:0;line-height:1.65;font-size:1rem}
     }
     @media screen and (max-width:991.98px) {
+      body.erp-workspace-host:has(#erpGovernanceTabsRail:not([hidden])) .erp-workspace-mobile-bar,
       body.erp-workspace-host:has(#erpWorkspaceFrame:is([src*="/minutes/admin_minutes"],[src*="/minutes/meeting_workspace"]):not([src*="boardFlow="],[src*="assemblyFlow="])) .erp-workspace-mobile-bar{
         box-sizing:border-box;padding-block:7px;
       }
@@ -56,7 +57,7 @@
     #erpBoardFlowRail .erp-board-tabstrip button,#erpBoardFlowRail .erp-board-tabstrip [aria-current=step]{font-weight:600}
     #erpBoardFlowRail .erp-board-tabstrip button:focus-visible{outline:2px solid var(--erp-primary,#256f54);outline-offset:-2px}
     @media(max-width:520px){#erpBoardFlowRail{padding:8px}#erpBoardFlowRail button{padding:4px;overflow-wrap:anywhere}}
-    @media print{#erpBoardFlowRail,#erpWorkspaceMeetingWaiting{display:none!important}}
+    @media print{#erpBoardFlowRail,#erpGovernanceTabsRail,#erpWorkspaceMeetingWaiting{display:none!important}}
   </style>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./home_shell_v2.css?v=2.0.1" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
@@ -81,6 +82,7 @@
 <body class="erp-workspace-host erp-page-workspace erp-ui-v2">
   <main id="erpWorkspaceContent" aria-label="업무 화면">
     <nav id="erpBoardFlowRail" aria-label="회의 진행 단계" hidden></nav>
+    <div id="erpGovernanceTabsRail" data-governance-tabs data-governance-shell-rail hidden></div>
     <p id="erpWorkspaceStatus" role="status">권한을 확인하고 있습니다…</p>
     <iframe id="erpWorkspaceFrame" title="ERP 업무 화면" hidden></iframe>
     <section id="erpWorkspaceMeetingWaiting" aria-labelledby="erpWorkspaceMeetingStatusLabel" hidden>

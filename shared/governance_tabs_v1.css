@@ -1,6 +1,11 @@
 @media screen {
   [data-governance-tabs][hidden] { display:none!important; }
   [data-governance-tabs] { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:0 0 16px; padding:0; color:var(--erp-ink,#172b43); min-width:0; }
+  #erpGovernanceTabsRail { position:relative; z-index:30; overflow:visible; margin:0; padding:6px 14px 9px;
+    background:var(--erp-card,#fff); border-bottom:1px solid var(--erp-border,#dae5df); }
+  [data-governance-tabs] .gov-action[hidden] { display:none!important; }
+  #erpGovernanceTabsRail .gov-status { position:absolute; inset-inline-end:12px; inset-block-start:100%; z-index:21;
+    max-width:calc(100% - 24px); padding:5px 9px; background:var(--erp-card,#fff); border:1px solid var(--erp-border,#dae5df); border-radius:7px; }
   .gov-tabs { display:flex; flex:1 0 100%; min-width:0; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--erp-border,#d4deea); }
   [data-governance-tabs] .gov-action { display:inline-flex; align-items:center; gap:.35em; color:inherit; background:var(--erp-card,#fff); border:1px solid var(--erp-border,#d4deea); border-radius:9px; padding:8px 12px; font:inherit;font-size:.9rem;font-weight:600;line-height:1.35; text-decoration:none; cursor:pointer; max-width:100%; text-align:left; }
   [data-governance-tabs] .gov-tabs .gov-action { border:0; border-radius:7px 7px 0 0; border-bottom:3px solid transparent; padding:11px min(2.1vw,16px); background:transparent; }
@@ -17,6 +22,7 @@
   .gov-menu-items { position:absolute; z-index:20; inset-inline-start:0; top:calc(100% + 5px); width:max-content; min-width:190px; max-width:min(300px,calc(100vw - 24px)); padding:5px; background:var(--erp-card,#fff); border:1px solid var(--erp-border,#d4deea); border-radius:11px; box-shadow:0 8px 22px #12283b26; }
   .gov-menu-items .gov-action { display:flex; width:100%; border:0; }
   @media(max-width:460px) {
+    #erpGovernanceTabsRail { padding-inline:8px; }
     [data-governance-tabs] .gov-tabs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
     [data-governance-tabs] .gov-tabs .gov-action { font-size:.84rem; padding:9px 6px; }
     .gov-menu-items { position:static; width:min(290px,calc(100vw - 45px)); }

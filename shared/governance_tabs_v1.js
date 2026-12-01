@@ -29,12 +29,12 @@
     try { return (window.parent!==window && window.parent.ErpWorkspaceShell?.navigate(href)) || false; }
     catch (_) { window.CoopDialog?.alert('화면을 열지 못했습니다. 다시 시도해 주세요.');return true; }
   }
-  function link(label,href) {
+  function link(label,href,go=navigate) {
     const el=make('a',label,'gov-action');
     el.href=href;
     el.addEventListener('click',e=>{
       if(el.target||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
-      if(navigate(el.href))e.preventDefault();
+      if(go(el.href))e.preventDefault();
     });
     return el;
   }
@@ -62,11 +62,10 @@
     }).catch(error=>{assets.delete(absolute);throw error;});
     assets.set(absolute,promise);return promise;
   }
-  function mount({page,runtime,client,active=()=>true,onBackfill}={}) {
-    const host=document.querySelector('[data-governance-tabs]');
-    if(!host||!eligible(page)||!active())return {};
-    const caps=access(runtime);
-    if(!caps.documents&&!caps.signature&&!caps.meetings&&!caps.documentAdmin)return caps;
+  function createBar(host,{page,runtime,getRuntime=()=>runtime,caps,client,active=()=>true,go=navigate,ruleAction,backfillAction}) {
+    let currentPage=page, visit=0, manual=null, backfillButton=null;
+    const events=new AbortController();
+    const makeLink=(label,href)=>link(label,href,go);
     const tabs=make('nav',null,'gov-tabs');
     tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','회의·문서');
     const rows=[
@@ -77,12 +76,10 @@
     ];
     for(const [key,allowed,label,url] of rows){
       if(!allowed)continue;
-      const a=link(label,url), current=(page==='sign'?'minutes':page)===key;
-      a.setAttribute('role','tab');a.setAttribute('aria-selected',String(current));a.tabIndex=current?0:-1;
-      if(current)a.setAttribute('aria-current','page');
+      const a=makeLink(label,url);a.dataset.governanceKey=key;
+      a.setAttribute('role','tab');
       tabs.append(a);
     }
-    if(!tabs.querySelector('[aria-selected=true]')&&tabs.firstElementChild)tabs.firstElementChild.tabIndex=0;
     tabs.addEventListener('keydown',e=>{
       const items=[...tabs.children], at=items.indexOf(e.target);
       if(at<0||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
@@ -91,9 +88,25 @@
       items.forEach(el=>el.tabIndex=el===to?0:-1);to.focus();
     });
     const actions=make('div',null,'gov-actions'), status=make('span',null,'gov-status');
-    const localRuleCreate=page==='rules'&&caps.documentAdmin
-      ?document.querySelector('[data-governance-rule-create-row] [data-governance-rule-create]'):null;
     status.setAttribute('role','status');
+    const closeMenus=()=>{for(const el of actions.querySelectorAll('details[open]'))el.open=false;};
+    const syncActions=()=>{if(backfillButton)backfillButton.hidden=!backfillAction?.();};
+    function selectPage(next){
+      currentPage=next;
+      const selected=next==='sign'?'minutes':next;
+      const activeTab=[...tabs.children].find(node=>node.dataset.governanceKey===selected);
+      for(const node of tabs.children){
+        const isSelected=node===activeTab;
+        node.setAttribute('aria-selected',String(isSelected));
+        node.tabIndex=node===(activeTab||tabs.firstElementChild)?0:-1;
+        if(isSelected)node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');
+      }
+      syncActions();
+    }
+    const begin=next=>{
+      ++visit;closeMenus();manual?.close();status.textContent='';
+      selectPage(next);
+    };
     function menu(label,children) {
       const el=make('details',null,'gov-menu'), summary=make('summary',label,'gov-action');
       const inner=make('div',null,'gov-menu-items');inner.append(...children);el.append(summary,inner);actions.append(el);
@@ -102,71 +115,123 @@
     }
     if(caps.meetings||caps.documentAdmin){
       const items=[];
-      if(caps.meetings)items.push(link('📝 새 의사록 작성',route.minutes+'?tab=minutes&sub=editor'),
-        link('📥 지난 의사록 업로드',route.minutes+'?tab=minutes&sub=editor&focus=past'),
-        link('📦 총회·회의 자료 등록',route.minutes+'?tab=materials'));
-      if(localRuleCreate){
+      if(caps.meetings)items.push(makeLink('📝 새 의사록 작성',route.minutes+'?tab=minutes&sub=editor'),
+        makeLink('📥 지난 의사록 업로드',route.minutes+'?tab=minutes&sub=editor&focus=past'),
+        makeLink('📦 총회·회의 자료 등록',route.minutes+'?tab=materials'));
+      if(caps.documentAdmin&&ruleAction){
         const create=make('button','⚖️ 정관·규정 새 문서 등록','gov-action');
         create.type='button';
         create.onclick=()=>{
-          if(!active()||!localRuleCreate.isConnected)return;
+          if(!active())return;
           const menu=create.closest('details'), summary=menu.querySelector('summary');
           menu.open=false;
           summary.focus();
-          document.getElementById('docModal')?.addEventListener('hidden.bs.modal',()=>{
-            if(active()&&summary.isConnected)summary.focus();
-          },{once:true});
-          localRuleCreate.click();
+          const ticket=visit, close=()=>{if(ticket===visit&&active()&&summary.isConnected)summary.focus();};
+          const show=currentPage==='rules'&&ruleAction();
+          if(show)show(close);
+          else if(currentPage==='rules')status.textContent='화면이 준비된 뒤 다시 눌러 주세요.';
+          else if(!go(route.rules))location.assign(route.rules);
         };
         items.push(create);
-      }else if(caps.documentAdmin)items.push(link('⚖️ 정관·규정 등록·개정',route.rules));
+      }else if(caps.documentAdmin)items.push(makeLink('⚖️ 정관·규정 등록·개정',route.rules));
       menu('＋ 새 문서 등록',items);
     }
     if(caps.meetings){
       const tools=[];
-      if(caps.signerAdmin)tools.push(link('✍️ 서명자 준비','/erp/officials_signature_admin.html'));
+      if(caps.signerAdmin)tools.push(makeLink('✍️ 서명자 준비','/erp/officials_signature_admin.html'));
       if(caps.signature){
         const copy=make('button','🔗 외부 서명 링크 복사','gov-action');copy.type='button';
         copy.onclick=async()=>{
+          if(!active())return;
+          const ticket=visit;
           const origin=window.CoopRouteGuard?.buildSiteOrigins(location)?.publicOrigin||location.origin;
-          try{await navigator.clipboard.writeText(new URL('/minutes/sign_login.html',origin).href);if(active())status.textContent='외부 서명 링크를 복사했습니다.';}
-          catch(_){if(active())status.textContent='링크를 복사하지 못했습니다.';}
+          try{await navigator.clipboard.writeText(new URL('/minutes/sign_login.html',origin).href);if(ticket===visit&&active())status.textContent='외부 서명 링크를 복사했습니다.';}
+          catch(_){if(ticket===visit&&active())status.textContent='링크를 복사하지 못했습니다.';}
         };
         tools.push(copy);
       }
-      const retention=link('📁 보존·파기 검토','/erp/document_retention.html?kind=minutes');retention.target='_blank';retention.rel='noopener noreferrer';
-      tools.push(link('📋 회의 출석 관리','/erp/participation?view=meeting'),retention);
-      if(typeof onBackfill==='function'){
-        const b=make('button','서명 열람본 점검','gov-action');b.type='button';b.onclick=onBackfill;tools.push(b);
+      const retention=makeLink('📁 보존·파기 검토','/erp/document_retention.html?kind=minutes');retention.target='_blank';retention.rel='noopener noreferrer';
+      tools.push(makeLink('📋 회의 출석 관리','/erp/participation?view=meeting'),retention);
+      if(backfillAction){
+        const b=backfillButton=make('button','서명 열람본 점검','gov-action');
+        b.type='button';b.onclick=()=>{if(active())backfillAction()?.();};tools.push(b);
       }
       if(client){
         const guide=make('button','📖 회의 업무 가이드','gov-action');guide.type='button';
         guide.onclick=async()=>{
+          if(!active())return;
+          const ticket=visit;
           guide.disabled=true;
           try{
             const visible=()=>host.isConnected&&active()&&!window.frameElement?.hidden;
             await Promise.all([
               asset('/minutes/meeting_workflow_manual_v12.css','sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v',true),
-              window.ErpMeetingManual?null:asset('/minutes/meeting_workflow_manual_v12_labels.js','sha384-kyMJmSttyo+5MXeUg41T6OtOE7tF4YAEsbv5pLXloMYZ0wc5lws5Ga1XSgOTTHom')
+              window.ErpMeetingManual?null:asset('/minutes/meeting_workflow_manual_v12_labels.js?v=20261201-rail-1','sha384-4sy04ANVhxzgI3UdGvPnxIaWVwVsxqX00CdfI90R4kK4DOI30GBGAFfHp/HdmPn2')
             ]);
-            if(!visible())return;
-            guide.onclick=null;window.ErpMeetingManual?.mount({button:guide,client,runtime,active:visible});
+            if(ticket!==visit||!visible())return;
+            manual=window.ErpMeetingManual?.mount({button:guide,client,runtime:getRuntime(),active:visible});
             guide.disabled=false;
             if(guide.dataset.meetingManualBound)guide.click();
             else{status.textContent='현재 권한으로 회의 업무 가이드를 열 수 없습니다.';}
-          }catch(_){status.textContent='회의 업무 가이드를 열지 못했습니다. 다시 시도해 주세요.';}
+          }catch(_){if(ticket===visit&&active())status.textContent='회의 업무 가이드를 열지 못했습니다. 다시 시도해 주세요.';}
           finally{guide.disabled=false;}
         };tools.push(guide);
       }
       menu('⚙️ 관리 도구',tools);
     }
-    if(host._boundClose)document.removeEventListener('click',host._boundClose);
-    host._boundClose=e=>{for(const el of actions.querySelectorAll('details[open]'))if(!el.contains(e.target))el.open=false;};
-    document.addEventListener('click',host._boundClose);
+    document.addEventListener('click',e=>{
+      for(const el of actions.querySelectorAll('details[open]'))if(!el.contains(e.target))el.open=false;
+    },{signal:events.signal});
     host.replaceChildren(tabs,actions,status);host.hidden=false;
+    selectPage(page);
+    return {begin,selectPage,syncActions,closeMenus,destroy(){
+      ++visit;events.abort();manual?.destroy();host.replaceChildren();host.hidden=true;
+    }};
+  }
+  function ruleInDocument(button,doc=document){
+    if(!button?.isConnected||button.disabled)return null;
+    const dialog=doc.getElementById('docModal');
+    if(!dialog)return null;
+    return restore=>{
+      if(!button.isConnected||button.disabled)return;
+      dialog.addEventListener('hidden.bs.modal',()=>{
+        doc.defaultView.requestAnimationFrame(restore);
+      },{once:true});
+      button.click();
+    };
+  }
+  const childMounts=new WeakMap();
+  function mount({page,runtime,client,active=()=>true,onBackfill}={}) {
+    const host=document.querySelector('[data-governance-tabs]');
+    if(!host||!eligible(page)||!active())return {};
+    const caps=access(runtime);
+    if(!caps.documents&&!caps.signature&&!caps.meetings&&!caps.documentAdmin)return caps;
+    childMounts.get(host)?.destroy();
     document.body.dataset.governancePage=page;
-    if(localRuleCreate)localRuleCreate.closest('[data-governance-rule-create-row]').hidden=true;
+    const localRuleCreate=page==='rules'&&caps.documentAdmin
+      ?document.querySelector('[data-governance-rule-create-row] [data-governance-rule-create]'):null;
+    let localBar,disposed=false;
+    const setHosted=hosted=>{
+      if(disposed)return;
+      if(hosted){
+        localBar?.destroy();localBar=null;
+        host.replaceChildren();host.hidden=true;
+      }else if(!localBar){
+        localBar=createBar(host,{page,runtime,caps,client,active,
+          ruleAction:localRuleCreate?()=>ruleInDocument(localRuleCreate):null,
+          backfillAction:onBackfill?()=>page==='minutes'&&active()&&onBackfill:null});
+      }
+      if(localRuleCreate)localRuleCreate.closest('[data-governance-rule-create-row]').hidden=true;
+    };
+    childMounts.set(host,{destroy(){disposed=true;localBar?.destroy();}});
+    let hosted=false;
+    try {
+      hosted=window.parent!==window && window.parent.ErpWorkspaceShell?.registerGovernanceChild?.(window,document,
+        {page,active,setHosted,rule:()=>caps.documentAdmin&&ruleInDocument(localRuleCreate),
+          backfill:()=>caps.meetings&&typeof onBackfill==='function'?onBackfill:null})===true;
+    }catch(_){}
+    setHosted(hosted);
     return caps;
   }
-  window.CoopGovernanceTabs=Object.freeze({mount,access,route,navigate,asset,eligible});
+  window.CoopGovernanceTabs=Object.freeze({mount,createBar,access,route,navigate,asset,eligible});
 })();
