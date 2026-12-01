@@ -10,9 +10,10 @@
   <link rel="manifest" href="/coopco/manifest.webmanifest?v=1">
   <link rel="apple-touch-icon" href="/coopco/icon-192.png?v=1">
   <link rel="icon" href="/coopco/icon-192.png?v=1">
-  <link rel="stylesheet" href="/coopco/coopco.css?v=2" integrity="sha384-kzyotk2dQPc2oXO3X4f6hAswaxIv7E3qJdIsOf2QYLbH3n5HpIcJd0RbwARaOcAz" crossorigin="anonymous">
+  <link rel="stylesheet" href="/coopco/coopco.css?v=3" integrity="sha384-XbeoqRAxNca9XaRirZAdIQjcP3fxlMBLwrbAzARytFHC7MmCXz8vus2STbg+8mom" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_app.js?v=2" integrity="sha384-O9TW/FSq8jRg1FJoq0ILBaYvlNxo2Y7WYv0muK+uRGRRn+dXbem/anlls94NJqvE" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_handoff.js?v=1" integrity="sha384-5OPXsqbHKoN7Vizl8iC2mHpj4louSU7lauAHCHQpmrBX4IHCd90B+jfOyqNkqWKM" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_app.js?v=3" integrity="sha384-rDGiBeIpjprTcN9cAwe5xW7SXDq834AZfqLq+ty+A4Mstt2yHHUkeMXlaYpJfcEL" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head">
@@ -33,7 +34,7 @@
       <p>가입한 협동조합의 출자·배당·활동포인트와 일정을 확인하세요.</p>
       <form id="email-form">
         <label for="email">이메일</label>
-        <input id="email" type="email" autocomplete="email" maxlength="254" required>
+        <input id="email" type="email" autocomplete="email" maxlength="254" placeholder="example@email.com" required>
         <button class="primary" type="submit">인증메일 받기</button>
       </form>
       <form id="code-form" hidden>
@@ -41,6 +42,7 @@
         <input id="otp-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
         <button class="primary" type="submit">확인</button>
       </form>
+      <p id="handoff-login-hint" class="login-hint" hidden>기존 용인·화성 소셜 로그인 이용자는 각 조합 마이페이지에서 ‘coopco.kr 통합 조회 열기’로 들어올 수 있습니다.</p>
     </section>
     <section id="connections" class="panel login" hidden>
       <h1>연결·수신 관리</h1>
@@ -49,20 +51,23 @@
         <fieldset><legend>가입한 협동조합</legend><div id="connection-list"></div></fieldset>
         <button class="primary" id="save-connections" type="submit">선택 저장</button>
       </form>
+      <section id="promo-preference" class="promo-status" hidden aria-label="통합 소식·모집 수신 상태"></section>
     </section>
     <div id="dashboard" hidden>
-      <section class="intro">
+      <section class="panel summary-hero">
+        <div class="intro">
         <div><p class="kicker">내 협동조합</p><h1>조합원 통합 조회</h1><p>연결한 협동조합의 자산과 활동을 한눈에 확인하세요.</p></div>
         <div class="actions" role="group" aria-label="조회 범위">
           <label class="family"><input id="family" type="checkbox"> 가족 포함</label>
           <label class="family"><input id="organization" type="checkbox"> 단체 포함</label>
         </div>
+        </div>
+        <div id="metrics" class="metrics" data-scope-result></div>
       </section>
       <p id="scope-error" role="status" hidden></p>
-      <div id="metrics" class="metrics" data-scope-result></div>
       <section class="sun panel">
-        <div><p class="kicker">햇빛 기여도</p><h2>내 출자가 만든 햇빛</h2><p id="generation" data-scope-result></p></div>
-        <button id="report-open" type="button">연간 햇빛 리포트 보기</button>
+        <div><p class="kicker">햇빛 기여도</p><div id="generation" data-scope-result></div><p class="generation-since">2026-09-01 이후 일별 누적 기준</p></div>
+        <button id="report-open" class="solar-button" type="button">연간 햇빛 리포트 보기 →</button>
       </section>
       <section id="urgent" class="panel" hidden><h2>지금 확인할 필수 항목</h2><div id="urgent-list" class="record-list" data-scope-result></div></section>
       <section><h2>내가 가입한 협동조합</h2><div id="coops" class="coops" data-scope-result></div></section>
@@ -73,8 +78,9 @@
             <button type="button" data-tab="schedule" aria-pressed="true">총회·교육 일정</button>
             <button type="button" data-tab="history" aria-pressed="false">출자·배당 내역</button>
             <button type="button" data-tab="notices" aria-pressed="false">필수 공지·서명</button>
+            <button type="button" data-tab="promo" aria-pressed="false">통합 소식·모집 <span id="promo-badge" class="tab-tag" hidden></span></button>
           </div>
-          <label>조합 <select id="coop-filter"><option value="">전체</option></select></label>
+          <div id="coop-filter" class="filter-chips" role="group" aria-label="조합 필터"></div>
         </div>
         <div id="activity" class="record-list" data-scope-result></div>
       </section>

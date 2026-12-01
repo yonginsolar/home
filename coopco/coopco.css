@@ -17,3 +17,44 @@ dialog{width:min(660px,100% - 2rem);max-height:calc(100dvh - 2rem);border:1px so
   #report>.dialog-body{height:100%;display:flex;flex-direction:column}
   #report-content{min-height:0;flex:1;overflow:auto;align-content:start}
 }
+.summary-hero{border-color:#bfd4eb;padding:clamp(.9rem,3vw,1.45rem)}
+.summary-hero .intro{margin-bottom:1rem}
+.summary-hero .metric{background:#f8fafc;padding:clamp(.6rem,2vw,1rem)}
+.summary-hero .metric:first-child{background:#eaf2fb;border-color:#bfd4eb}
+.metric-sub,.coop-meta,.generation-since,.login-hint{font-size:.84rem}
+.generation-since{margin-top:.5rem}
+.login-hint{margin-top:1rem}
+#generation .mini{gap:clamp(.55rem,2vw,1.3rem)}
+#generation .mini div{display:flex;flex-direction:column-reverse}
+#generation .mini dd{font-size:clamp(1rem,2.3vw,1.4rem);color:var(--green)}
+.solar-button{background:#19684a;color:#fff;border-color:#19684a}
+.coop-card{border-top:4px solid #a4b8c9}
+.coop-card.yongin{border-top-color:#1f6a52}
+.coop-card.hwaseong{border-top-color:#1e5799}
+.coop-card-head{display:flex;gap:.5rem;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.badge.live{background:#ecfdf5;color:#17643d;border:1px solid #bbf7d0}
+.coop-card .mini{border:1px solid var(--line);border-radius:9px;background:#f8fafc;padding:.65rem}
+.mini-chip,.coop-tag,.day-badge,.tab-tag{width:fit-content;max-width:100%;border:1px solid var(--line);border-radius:999px;background:#f8fafc;padding:.12rem .46rem;font-size:.78rem;font-weight:700}
+.coop-tag.yongin,.tab-tag.on{background:#eaf5f0;color:#1f6a52;border-color:#bce0d2}
+.coop-tag.hwaseong,.day-badge{background:#eaf2fc;color:#184676;border-color:#bdd5f2}
+.tab-tag{margin-inline-start:.24rem;background:#f3f6fa;color:#163c65}
+.button-link{display:inline-flex;align-items:center;border:1px solid var(--navy);border-radius:9px;padding:.52rem .74rem;text-decoration:none;font-weight:700}
+.filter-chips{display:flex;flex-wrap:wrap;gap:.35rem;min-width:0}
+.filter-chip{border-radius:999px;padding:.33rem .65rem;font-size:.83rem;overflow-wrap:anywhere}
+.amount-plus{color:#15803d}
+.promo-gate{max-width:40rem;margin:.35rem auto;padding:clamp(.85rem,4vw,1.55rem);border:1px dashed #bfd4eb;background:#f8fafc;border-radius:12px;text-align:center}
+.promo-gate p{margin:.65rem 0}
+.promo-status{display:flex;justify-content:space-between;gap:.55rem;align-items:center;flex-wrap:wrap;background:#eaf2fb;padding:.65rem;border-radius:9px}
+.login .promo-status{margin-top:1rem}
+.promo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.promo-card{display:grid;gap:.4rem}
+.report-card{overflow:hidden;border:1px solid #b7e2cb;border-radius:15px;background:#fff}
+.report-hero{padding:clamp(.8rem,3vw,1.3rem);background:linear-gradient(135deg,#163659,#1f6a52);color:#fff}
+.report-hero p{color:#f0f7fc;font-size:.84rem}
+.report-hero h3{font-size:1.32rem;margin-block:.3rem}
+.report-sheet-body{padding:clamp(.65rem,3vw,1.15rem);display:grid;gap:.7rem}
+.report-sheet-body .mini{grid-template-columns:repeat(2,minmax(0,1fr))}
+.report-measures>div{padding:.55rem;border:1px solid var(--line);background:#f8fafc;border-radius:9px}
+.report-measures>div:nth-child(n+3){background:#edf8f1;border-color:#c3dfd1}
+@media(max-width:650px){.promo-grid{grid-template-columns:1fr}#generation .mini dt{font-size:.77rem}.coop-card .actions .button-link{flex:1;justify-content:center}}
+@media print{.report-card{break-inside:avoid;print-color-adjust:exact}#report .dialog-body{padding:0}#report-content{overflow:visible}}

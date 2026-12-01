@@ -4,8 +4,10 @@ const SUN_ICON='/shared/sun_favicon.svg?v=1.0.0';
 const NOINDEX='noindex, nofollow, noarchive, nosnippet';
 const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
+const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
+const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_ASSETS=new Set([
-  '/coopco/coopco_app.js','/coopco/coopco.css','/coopco/manifest.webmanifest',
+  '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
   '/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js',
 ]);
@@ -307,7 +309,7 @@ function secureResponse(request,response){
   const url=new URL(request.url),headers=new Headers(response.headers);
   headers.set('X-Content-Type-Options','nosniff');
   headers.set('X-Coop-Security-Version',SECURITY_VERSION);
-  const portal=COOPCO_HOSTS.has(url.hostname);
+  const portal=COOPCO_HOSTS.has(url.hostname)||url.pathname===COOPCO_CONNECT;
   const privatePath=portal||noIndex(getProfile(url.hostname),url.hostname,url.pathname)||url.pathname.startsWith('/ai/');
   headers.set('Referrer-Policy',privatePath?'no-referrer':'strict-origin-when-cross-origin');
   if(url.protocol==='https:')headers.set('Strict-Transport-Security','max-age=86400');
@@ -346,9 +348,29 @@ async function coopcoRoute(request,env,url){
   return new Response(response.body,{status:response.status,headers});
 }
 
+async function coopcoHandoffRoute(request,env,url){
+  const headers={'Cache-Control':'no-store','X-Robots-Tag':NOINDEX,'Referrer-Policy':'no-referrer'};
+  if(url.protocol!=='https:'||url.search||
+    (!COOPCO_PARTNER_HOSTS.has(url.hostname)&&url.hostname!=='coopco.kr')||
+    !['GET','HEAD'].includes(request.method))
+    return new Response('Not Found\n',{status:404,headers});
+  const html=url.pathname===COOPCO_CONNECT;
+  const asset=new URL(html?'/coopco/connect':url.pathname,url.origin);
+  const response=await env.ASSETS.fetch(new Request(asset,{method:request.method}));
+  if(!response.ok)return new Response('Not Found\n',{status:404,headers});
+  const merged=new Headers(response.headers);
+  for(const [name,value] of Object.entries(headers))merged.set(name,value);
+  return new Response(response.body,{status:response.status,headers:merged});
+}
+
 async function routeRequest(request,env,ctx){
   const url=new URL(request.url),hostname=host(url.hostname),p=getProfile(hostname);
+  if(url.pathname===COOPCO_CONNECT)return coopcoHandoffRoute(request,env,url);
   if(COOPCO_HOSTS.has(hostname))return coopcoRoute(request,env,url);
+  if(COOPCO_PARTNER_HOSTS.has(hostname)&&['/coopco/coopco_handoff.js','/coopco/coopco.css'].includes(url.pathname)){
+    const target=new URL(url);target.search='';
+    return coopcoHandoffRoute(request,env,target);
+  }
   if(/^\/coopco(?:\/|$)/.test(url.pathname))
     return new Response('Not Found\n',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':NOINDEX}});
   if(hostname==='www.hcrec.kr'){
@@ -515,8 +537,15 @@ async function routeRequest(request,env,ctx){
     }})
     .on('script[src*="tenant_head.js"]',{element(e){e.setAttribute('src','/shared/tenant_head.js?v=20261013-1');}})
     .on('[data-coopco-banner]',{element(e){
-      if(env.COOPCO_MEMBER_BANNER==='verified-20261201' && ['www.yonginsolar.kr','hcrec.kr'].includes(hostname)
+      if(env.COOPCO_MEMBER_BANNER==='verified-20261201' && COOPCO_PARTNER_HOSTS.has(hostname)
         && /^\/membermanage(?:\.html)?$/.test(url.pathname)) e.removeAttribute('hidden');
+    }})
+    .on('[data-coopco-banner] a',{element(e){
+      if(env.COOPCO_MEMBER_BANNER==='verified-20261201'&&COOPCO_PARTNER_HOSTS.has(hostname)
+        && /^\/membermanage(?:\.html)?$/.test(url.pathname)){
+        const fragment=new URLSearchParams({action:'start',source:url.origin,next:'/'});
+        e.setAttribute('href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);
+      }
     }})
     .on('#siteBrandName, #public-hero-title, #opsContactOrgName',{element(element){
       if(!p.passThrough)element.setInnerContent(p.name);
