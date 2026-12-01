@@ -317,10 +317,27 @@ function secureResponse(request,response){
     const parents=privatePath?"'self'":
       "'self' "+[...HOST_PROFILES.keys()].filter(h=>h!=='auth.coopco.kr').map(h=>'https://'+h).join(' ');
     headers.set('Content-Security-Policy',`base-uri 'self'; object-src 'none'; frame-ancestors ${parents}`);
-    if(portal)headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://ifdqlwxgqgsvnawmhlfc.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    if(portal){
+      headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://ifdqlwxgqgsvnawmhlfc.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+      headers.set('Cache-Control','no-store, no-transform');
+    }
     if(privatePath)headers.set('X-Frame-Options','SAMEORIGIN');
   }
   return new Response(request.method==='HEAD'?null:response.body,{status:response.status,statusText:response.statusText,headers});
+}
+
+function coopcoMemberBanner(request,response,env){
+  const url=new URL(request.url);
+  if(env.COOPCO_MEMBER_BANNER!=='verified-20261201'||url.protocol!=='https:'||
+    !COOPCO_PARTNER_HOSTS.has(url.hostname)||!/^\/membermanage(?:\.html)?$/.test(url.pathname)||
+    request.method!=='GET'||!response.ok||!(response.headers.get('content-type')||'').includes('text/html'))return response;
+  const fragment=new URLSearchParams({action:'start',source:url.origin,next:'/'});
+  const changed=new HTMLRewriter()
+    .on('[data-coopco-banner]',{element(e){e.removeAttribute('hidden');}})
+    .on('[data-coopco-banner] a',{element(e){e.setAttribute('href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);}})
+    .transform(response);
+  changed.headers.delete('etag');changed.headers.delete('content-length');
+  return changed;
 }
 
 async function coopcoRoute(request,env,url){
@@ -536,17 +553,6 @@ async function routeRequest(request,env,ctx){
       ].includes(name))element.remove();
     }})
     .on('script[src*="tenant_head.js"]',{element(e){e.setAttribute('src','/shared/tenant_head.js?v=20261013-1');}})
-    .on('[data-coopco-banner]',{element(e){
-      if(env.COOPCO_MEMBER_BANNER==='verified-20261201' && COOPCO_PARTNER_HOSTS.has(hostname)
-        && /^\/membermanage(?:\.html)?$/.test(url.pathname)) e.removeAttribute('hidden');
-    }})
-    .on('[data-coopco-banner] a',{element(e){
-      if(env.COOPCO_MEMBER_BANNER==='verified-20261201'&&COOPCO_PARTNER_HOSTS.has(hostname)
-        && /^\/membermanage(?:\.html)?$/.test(url.pathname)){
-        const fragment=new URLSearchParams({action:'start',source:url.origin,next:'/'});
-        e.setAttribute('href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);
-      }
-    }})
     .on('#siteBrandName, #public-hero-title, #opsContactOrgName',{element(element){
       if(!p.passThrough)element.setInnerContent(p.name);
     }})
@@ -572,5 +578,5 @@ async function routeRequest(request,env,ctx){
 }
 
 export default{async fetch(request,env,ctx){
-  return secureResponse(request,await routeRequest(request,env,ctx));
+  return secureResponse(request,coopcoMemberBanner(request,await routeRequest(request,env,ctx),env));
 }};
