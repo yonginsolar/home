@@ -24,7 +24,7 @@
       try{
         const [phone,coops]=await Promise.all([request('coopco_get_phone_verification_status'),request('coopco_discover_external_coops')]);
         if(!live())return;
-        if(!phone?.external_enabled||!phone.phone_otp_enabled){status.textContent='외부 조합 연동 준비 중';return;}
+        if(!phone?.external_enabled||!phone.phone_otp_enabled){status.textContent='조합 자료 조회 준비 중';return;}
         let challenge=null;
         if(phone.verified){
           box.append(E('p','인증된 휴대전화 · ***-'+phone.phone_last4),
@@ -64,32 +64,32 @@
         box.append(phoneForm,otpForm);
         if(coops.length){
           const f=E('form');
-          f.append(E('h3','외부 조합 자료 조회 동의'));
+          f.append(E('h3','조합이 올린 자료 조회'));
           for(const c of coops){
             const i=E('input');i.type='checkbox';i.name='external-coop';i.value=c.id;i.checked=c.consent_active;i.disabled=!phone.verified;
             f.append(label(c.name,i));
           }
-          const submit=E('button','외부 조합 선택 저장','primary');submit.disabled=!phone.verified;f.append(submit);
+          const submit=E('button','조회할 조합 저장','primary');submit.disabled=!phone.verified;f.append(submit);
           f.onsubmit=async e=>{
             e.preventDefault();if(!live()||!phone.verified)return;
             const save=f.querySelector('button');save.disabled=true;
             try{
               await request('coopco_save_external_coop_consents',{p_external_coop_ids:new FormData(f).getAll('external-coop')});
-              if(live())status.textContent='외부 조합 선택을 저장했습니다.';
-            }catch{if(live())status.textContent='외부 조합 선택을 저장하지 못했습니다.';}
+              if(live())status.textContent='조회할 조합을 저장했습니다.';
+            }catch{if(live())status.textContent='조회할 조합을 저장하지 못했습니다.';}
             finally{if(live())save.disabled=false;}
           };
           if(!phone.verified)f.append(E('p','휴대전화번호를 먼저 인증해 주세요.'));
           box.append(f);
         }
-      }catch{if(live())status.textContent='외부 조합 연결을 확인하지 못했습니다.';}
+      }catch{if(live())status.textContent='조합 자료 연결을 확인하지 못했습니다.';}
     }
     async function pending(box){
       try{
         const items=await request('coopco_list_pending_external_confirmations');
         if(!live())return;
         box.hidden=!items.length;
-        box.replaceChildren(...(items.length?[E('h2','외부 조합 자료 확인'),...items.map(item=>{
+        box.replaceChildren(...(items.length?[E('h2','조합 자료 확인'),...items.map(item=>{
           const section=E('article',null,'record'), status=E('p');status.setAttribute('role','status');
           section.append(E('h3',item.coop_name),E('p',item.coop_name+'에서 확인 요청한 요약 자료가 있습니다. 조합으로부터 안내받은 1회용 확인 코드를 입력해 주세요.'),status);
           const reject=btn('내 자료 아님',()=>void reply(false,reject));
@@ -131,7 +131,7 @@
           }
           return section;
         })]:[]));
-      }catch{if(live()){box.hidden=false;box.replaceChildren(E('p','외부 조합 자료 확인 상태를 불러오지 못했습니다.'));}}
+      }catch{if(live()){box.hidden=false;box.replaceChildren(E('p','조합 자료 확인 상태를 불러오지 못했습니다.'));}}
     }
     return {settings,pending,stop:()=>{stopped=true;}};
   }

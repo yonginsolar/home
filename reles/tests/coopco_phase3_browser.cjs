@@ -34,6 +34,7 @@ function SRI(){
   for(const [,p,h] of file('/coopco/external_upload.js').toString().matchAll(/'(\/[^'?]+)[^']*':'(sha384-[^']+)'/g))verify(p,h);
   const app=file('/coopco/coopco_app.js').toString();
   verify('/coopco/external_member.js',app.match(/s\.integrity='(sha384-[^']+)'/)[1]);
+  verify('/erp/number_input.js',app.match(/s\.src='\/erp\/number_input\.js[^']*';\s+s\.integrity='(sha384-[^']+)'/)[1]);
 }
 function workbook(rows,{name='fixture.xlsx',compression=true}={}){
   const b=XLSX.utils.book_new();XLSX.utils.book_append_sheet(b,XLSX.utils.aoa_to_sheet(rows),'합성');
@@ -224,7 +225,7 @@ async function member(browser,width,enable,signed=true){
       await settle(p.locator('#coops'),t=>t.includes('엑셀 · 2026-11-30 기준')&&t.includes('미기재'));
       await noOverflow(p);
       await p.locator('#manage').click();
-      await settle(p.locator('#external-settings'),t=>t.includes('인증된 휴대전화')&&t.includes('외부 조합 선택 저장'));
+      await settle(p.locator('#external-settings'),t=>t.includes('인증된 휴대전화')&&t.includes('조회할 조합 저장'));
       await p.evaluate(k=>{localStorage.removeItem(k);dispatchEvent(new Event('test-session'));},key);
       await p.locator('#login').waitFor();
       assert.equal(await p.locator('#external-settings').innerText(),'');
@@ -239,7 +240,7 @@ async function member(browser,width,enable,signed=true){
       await upload(browser,w);await member(browser,w,true);await member(browser,w,false);await member(browser,w,false,false);
       const c=await browser.newContext({viewport:{width:w,height:700}});
       const f=await mount(c,{signed:true});await f.page.goto(hub+'/external-upload');
-      await settle(f.page.locator('#ext-status'),t=>t.includes('관리할 수 있는 외부 조합이 없습니다.'));
+      await settle(f.page.locator('#ext-status'),t=>t.includes('관리할 수 있는 조합이 없습니다.'));
       assert.ok(!(await f.page.locator('#ext-admin').isVisible()));assert.ok(!f.assets.some(x=>x.includes('xlsx-')));
       await c.close();
       console.log(w+': upload modes, edit/remove, member code gate, reports, scopes, isolated admin and dark launch passed');

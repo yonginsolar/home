@@ -23,7 +23,10 @@ globalThis.supabase = { createClient(_url,_key,options={}) {
       storage.setItem(key,JSON.stringify({...tokens,user}));
       return {data:{user},error:null};
     },
-    onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),
+    onAuthStateChange:cb=>{
+      const changed=()=>cb('SIGNED_IN',get());addEventListener('test-account-change',changed);
+      return {data:{subscription:{unsubscribe(){removeEventListener('test-account-change',changed);}}}};
+    },
     signOut:async()=>{storage.removeItem(key);return {error:null};}
   }};
 }};
@@ -39,6 +42,9 @@ for(const f of ['coopco/index.html','coopco/connect.html']) {
 }
 function install(context, options) {
   let issued=null, opted=false;
+  const records=new Map();
+  let docState=!options.noSignatures;
+  options.setSignatureState=value=>{docState=value;};
   return context.route('**/*', async route=>{
     const req=route.request(), u=new URL(req.url());
     if(u.origin==='https://ifdqlwxgqgsvnawmhlfc.supabase.co'&&u.pathname.includes('coopco-session-handoff/')){
@@ -65,13 +71,24 @@ function install(context, options) {
     if(![hub,hs,yg].includes(u.origin))return route.abort('blockedbyclient');
     if(u.pathname.startsWith('/test-rpc/')){
       const name=u.pathname.split('/').at(-1), args=req.postDataJSON();
-      if(name==='coopco_discover_my_coops')return json(route,[{coop_id:coopId,display_name:'화성 합성 조합',consent_status:'active'}]);
+      if(name==='coopco_discover_my_coops')return json(route,options.noConnection?[]:[{coop_id:coopId,display_name:'화성 합성 조합',consent_status:'active'}]);
       if(name==='coopco_list_partner_coops')return json(route,[]);
+      if(name==='coopco_list_my_pending_signatures')return json(route,docState?[{coop_id:coopId,id:doc,
+        title:'본인만 볼 합성 서명',display_name:'화성 합성 조합',portal_origin:hs}]:[]);
+      if(name==='coopco_list_my_personal_records')return json(route,[...records.values()].filter(r=>r.owner===args.p_expected_user_id));
+      if(name==='coopco_save_my_personal_record'){
+        options.onSave?.(args);
+        const newRow={id:args.p_id,owner:args.p_expected_user_id,coop_name:args.p_coop_name,capital_amount:args.p_capital_amount,
+          joined_on:args.p_joined_on,as_of_date:args.p_as_of_date,updated_at:new Date().toISOString()};
+        records.set(args.p_id,newRow);return json(route,newRow);
+      }
+      if(name==='coopco_delete_my_personal_record'){records.delete(args.p_id);return json(route,true);}
       const report={coop_id:coopId,display_name:'화성 합성 조합',portal_origin:hs,member_number:'TEST-001',
-        join_date:'2026-09-01',capital_amount:100000,shares:1,points:null,dividend_amount:null,
+        join_date:'2026-09-01',capital_amount:100000+(args.p_include_family?2500:0)+(args.p_include_organization?5000:0),shares:1,points:null,dividend_amount:null,
         estimated_kwh:10+Number(args.p_include_family||false)*5+Number(args.p_include_organization||false)*2,
         estimated_co2_kg:4.59,estimated_trees:0.7,attended_count:1,signed_count:0,
-        notices:[{id:doc,title:'합성 회의 전자서명',pending_signature:true}],schedule:[]};
+        notices:[{id:doc,title:'가족에게 배정된 합성 서명',pending_signature:true,doc_type:'MINUTES'},
+          {id:coopId,title:'일반 합성 공지',pending_signature:false,doc_type:'NOTICE'}],schedule:[]};
       if(name==='coopco_get_my_dashboard'||name==='coopco_get_annual_report')return json(route,[report]);
       if(name==='coopco_set_promo_opt_in')opted=args.p_opt_in;
       const pref={opt_in:opted,consented_at:opted?'2026-12-01':null};
@@ -85,7 +102,7 @@ function install(context, options) {
     if(u.origin===hub&&u.pathname==='/')return route.fulfill({contentType:'text/html',body:html('coopco/index.html')});
     if(u.pathname==='/membermanage.html'||u.pathname==='/minutes/minutes_sign')
       return route.fulfill({contentType:'text/html',body:'<!doctype html><title>합성 화면</title><p id="arrival">합성 목적지</p>'});
-    if(['/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css'].includes(u.pathname))
+    if(['/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/erp/number_input.js'].includes(u.pathname))
       return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:file('.'+u.pathname)});
     return route.fulfill({status:200,body:''});
   });
@@ -102,7 +119,8 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
   try{
     for(const width of [1280,390]){
       const ctx=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'});
-      await install(ctx,{});
+      const saved=[],opts={onSave:row=>saved.push(row)};
+      await install(ctx,opts);
       await seed(ctx,{[hub]:[hostedKey,session(actor)]});
       const p=await ctx.newPage(), errors=[];
       p.on('pageerror',err=>errors.push(String(err)));
@@ -111,6 +129,53 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.locator('#dashboard').waitFor();
       assert.equal(await p.locator('#metrics .metric').count(),4);
       assert.match(await p.locator('#metrics').innerText(),/0원.*0P/s);
+      await p.locator('#my-signatures').waitFor();
+      assert.equal(await p.locator('#urgent').isVisible(),false);
+      assert.doesNotMatch(await p.locator('#dashboard').innerText(),/서명 대기|본인만 볼 합성 서명/);
+      await p.getByRole('button',{name:'필수 공지',exact:true}).click();
+      assert.match(await p.locator('#activity').innerText(),/일반 합성 공지/);
+      assert.doesNotMatch(await p.locator('#activity').innerText(),/가족에게 배정/);
+      await p.locator('#personal-add').click();
+      await p.locator('#personal-dialog').waitFor();
+      await p.locator('#personal-name').fill('화성 합성 조합');
+      await p.locator('#personal-amount').fill('12,345');
+      await p.locator('#personal-save').click();
+      await p.getByText('직접 기록한 출자금 12,345원').waitFor();
+      await p.getByText(/같은 이름이 있습니다/).waitFor();
+      const capital=p.locator('#capital-metric');
+      assert.equal(await capital.locator('.value').innerText(),'112,345원');
+      assert.match(await capital.innerText(),/조합 확인 100,000원[\s\S]*직접 기록 12,345원[\s\S]*중복될 수/);
+      await p.locator('#family').check();
+      await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='114,845원');
+      await p.locator('#organization').check();
+      await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='119,845원');
+      await p.locator('#family').uncheck();
+      await p.locator('#organization').uncheck();
+      await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='112,345원');
+      await p.locator('#report-open').click();
+      await p.locator('#report-content .report-card').waitFor();
+      assert.match(await p.locator('#report-content').innerText(),/100,000원/);
+      assert.doesNotMatch(await p.locator('#report-content').innerText(),/112,345원|12,345원|직접 기록/);
+      await p.locator('#report button').getByText('닫기').click();
+      await p.getByRole('button',{name:'화성 합성 조합 수정'}).click();
+      await p.locator('#personal-amount').fill('12345');
+      assert.equal(await p.locator('#personal-amount').inputValue(),'12,345');
+      await p.locator('#personal-save').click();
+      await p.locator('#personal-dialog').waitFor({state:'hidden'});
+      assert.equal(saved.length,2);
+      assert.deepEqual(saved.map(v=>v.p_capital_amount),[12345,12345]);
+      assert.equal(saved[0].p_id,saved[1].p_id);
+      await p.reload();
+      await p.getByText('직접 기록한 출자금 12,345원').waitFor();
+      await p.getByRole('button',{name:'화성 합성 조합 삭제'}).click();
+      await p.locator('#personal-delete-cancel').click();
+      await p.getByText('직접 기록한 출자금 12,345원').waitFor();
+      await p.getByRole('button',{name:'화성 합성 조합 삭제'}).click();
+      await p.locator('#personal-delete-confirm').click();
+      await p.getByText('직접 기록을 삭제했습니다.').waitFor();
+      assert.equal(await p.locator('#personal-summary').isVisible(),false);
+      assert.equal(await capital.locator('.value').innerText(),'100,000원');
+      assert.doesNotMatch(await capital.innerText(),/중복될 수/);
       await p.locator('#family').check();
       await p.waitForFunction(()=>document.querySelector('#generation').textContent.includes('15 kWh'));
       await p.locator('#organization').check();
@@ -134,14 +199,41 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       assert.equal(await p.getByText('SYNTHETIC PROMO').count(),0);
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
       assert.deepEqual(errors,[]);
-      const link=await p.locator('#urgent a').getAttribute('href');
+      await p.locator('#my-signatures').click();
+      await p.getByText('본인만 볼 합성 서명').waitFor();
+      const link=await p.locator('#signature-list a').getAttribute('href');
       assert.equal(new URLSearchParams(new URL(link).hash.slice(1)).get('next'),'/minutes/minutes_sign?minuteId='+doc);
-      await p.locator('#urgent a').click();
+      await p.locator('#signature-list a').click();
       await p.locator('#arrival').waitFor();
       assert.equal(path(p.url()),'/minutes/minutes_sign');
       assert.equal(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)).user.id,localKey),actor);
       await ctx.close();
       console.log(width+': dashboard, scope, single-page PDF, consent/revoke, signing handoff passed');
+    }
+    for(const width of [1280,390]){
+      const ctx=await browser.newContext({viewport:{width,height:780},serviceWorkers:'block'});
+      const opts={noSignatures:true,noConnection:true};
+      await install(ctx,opts);
+      await seed(ctx,{[hub]:[hostedKey,session(actor)]});
+      const p=await ctx.newPage();await p.goto(hub);
+      await p.locator('#personal-view').waitFor();
+      assert.equal(await p.locator('#my-signatures').isVisible(),false);
+      await p.locator('#personal-view').click();
+      await p.locator('#personal-add').click();
+      await p.locator('#personal-name').fill('연결되지 않은 가상 조합');
+      await p.locator('#personal-amount').fill('0');
+      await p.locator('#personal-save').click();
+      await p.getByText('직접 기록한 출자금 0원').waitFor();
+      assert.equal(await p.locator('#capital-metric .value').innerText(),'0원');
+      assert.equal(await p.locator('#metrics .metric:visible').count(),1);
+      await p.evaluate(([k,v])=>{localStorage.setItem(k,JSON.stringify(v));dispatchEvent(new Event('test-account-change'));},[hostedKey,session(other)]);
+      await p.locator('#personal-view').waitFor();
+      await p.locator('#personal-view').click();
+      await p.getByText('직접 기록한 조합이 없습니다.').waitFor();
+      assert.equal(await p.getByText('연결되지 않은 가상 조합').count(),0);
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+      await ctx.close();
+      console.log(width+': no-signature state, unlinked personal-only mode, zero amount and account switching passed');
     }
     for(const mode of ['existing','race','reverse']){
       const ctx=await browser.newContext({serviceWorkers:'block'});let concurrent;

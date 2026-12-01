@@ -50,7 +50,7 @@
     const out=await res.json();
     if(!res.ok||!out.ok)throw new Error(({COOPCO_SNAPSHOT_CHANGED:'반영 이력이 바뀌었습니다. 다시 대조해 주세요.',
       COOPCO_INVALID_TOKEN:'대조가 만료됐거나 연결 상태가 바뀌었습니다. 다시 대조해 주세요.',
-      COOPCO_EXTERNAL_NOT_ENABLED:'외부 조합 자료 관리는 아직 이용할 수 없습니다.',
+      COOPCO_EXTERNAL_NOT_ENABLED:'조합 자료 관리는 아직 이용할 수 없습니다.',
       COOPCO_ROLLBACK_NOT_AVAILABLE:'이미 되돌렸거나 최신 반영 이력이 아닙니다.'})[out.code]||'요청을 처리하지 못했습니다.');
     return out;
   }
@@ -81,7 +81,7 @@
     const turn=epoch;
     const {data,error}=await api.rpc('coopco_list_admin_external_coops');
     if(turn!==epoch)return;
-    if(error||!data?.length){text('관리할 수 있는 외부 조합이 없습니다.');return;}
+    if(error||!data?.length){text('관리할 수 있는 조합이 없습니다.');return;}
     $('coop').append(...data.map(c=>choice(c.name,c.id)));$('admin').hidden=false;text();void history();
   }
   function configure(){
