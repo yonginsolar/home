@@ -2025,7 +2025,7 @@ NO. <span id="infoMemberId">-</span>
     </div>
   </div>
   <div class="quick-col hidden">
-    <div id="quickMinutesSignCard" class="quick-card quick-purple">
+    <div id="quickMinutesSignCard" class="quick-card quick-purple hidden" hidden>
       <span id="signTodoBadge" class="quick-attention-badge hidden">!</span>
       <div class="quick-title"><i class="bi bi-pen me-1"></i>전자서명</div>
       <div class="quick-desc">서명 요청 확인</div>
@@ -2041,7 +2041,7 @@ NO. <span id="infoMemberId">-</span>
     </div>
   </div>
   <div class="quick-col hidden">
-    <div id="quickAssemblyProxyCard" class="quick-card quick-purple">
+    <div id="quickAssemblyProxyCard" class="quick-card quick-purple hidden" hidden>
       <div class="quick-title"><i class="bi bi-file-earmark-check me-1" aria-hidden="true"></i>총회 위임장</div>
       <a class="quick-btn btn btn-primary" href="minutes/assembly_proxy.html">위임장 열기</a>
     </div>
@@ -3123,6 +3123,7 @@ return portalProfileFields().some(node => {
 });
 }
 function clearPortalProfileEdits() {
+resetMeetingQuickCards();
 loadMemberCapitalRules.cancel?.();
 window.PortalLoginToolRecovery?.cancel();
 invalidateIncomingConnects();
@@ -4622,6 +4623,7 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 }
 
 function invalidatePortalBootIdentity() {
+resetMeetingQuickCards();
 ++portalBootGeneration;
 ++portalProfileLoadRevision;
 portalBootRun = null;
@@ -6002,6 +6004,7 @@ if (typeof clearMemberReferralPanels === 'function') clearMemberReferralPanels()
 window.PortalLoginToolRecovery?.cancel();
 portalIdentityClaim?.suspend();
 if (portalProfileSaving || portalApplicationWritePending || portalPartnerWritePending || window.PortalBoardEditor?.busy()) return false;
+resetMeetingQuickCards();
 invalidateMemberEducationPilot();
 loadMemberCapitalRules.cancel?.();
 if (typeof invalidateExtraCapitalDepositAccountRead === 'function') invalidateExtraCapitalDepositAccountRead();
@@ -6137,13 +6140,12 @@ refreshPortalCapitalLimit();
 
 // 결과 예시: ['election_comm', 'auditor'] 등
 const myRoles = officials ? officials.map(r => r.category) : [];
-const isOfficial = officials && officials.length > 0;
 const officialIds = officials ? officials.map(r => r.id).filter(Boolean) : [];
 
 // 5. 렌더링 호출
 portalDeferredViews={owner:getFamilyRegistrationOwner(),member:String(uuid),revision:profileLoadRevision,profile:false,activity:false,badgeStage:null};
 portalDashboardCardState={owner:getFamilyRegistrationOwner(),state:'ready',hasCapital:hasConfirmedCapital,hasDividend:hasConfirmedDividend};
-renderDashboard(curMem, apps, ledger, donations, points, dividends, assets, myRoles, isOfficial, officialIds, historyMeta);
+renderDashboard(curMem, apps, ledger, donations, points, dividends, assets, myRoles, officialIds, historyMeta);
 const restoredApplicationTab = ['extra','reduction','withdraw','cert'].find(type => !document.getElementById('tab'+type[0].toUpperCase()+type.slice(1))?.classList.contains('hidden'));
 if (restoredApplicationTab && typeof toggleTab === 'function') void toggleTab(restoredApplicationTab, null, {restore:true});
 
@@ -7605,7 +7607,7 @@ setVoteQuickCardContent({
 }
 
 // [수정] 대시보드 렌더링: 자산 카드 동적 생성 및 타임라인 통합 + 단체 정보 처리
-function renderDashboard(member, apps, ledger, donations, points, dividends, assets, myRoles, isOfficial, officialIds, historyMeta) {
+function renderDashboard(member, apps, ledger, donations, points, dividends, assets, myRoles, officialIds, historyMeta) {
 retainPortalProfileEdit();
 window.MemberTelegramConnection?.setContext(_supabase, {authUserId:curAuth?.id,coopId:currentMemberCoopId,
   profileId:member?.id,isOwn:!!member?.id && member.id===getRootMemberProfileId()});
@@ -7769,7 +7771,7 @@ assetRow.appendChild(div);
 });
 
 // [신규] 퀵 링크 카드 렌더링 (선거/태양광/회의록)
-renderQuickLinks(member, myRoles, isOfficial, officialIds);
+renderQuickLinks(member, officialIds);
 
 // ----------------------------------------------------
 // [3] 타임라인 렌더링 (통합)
@@ -7789,26 +7791,88 @@ window.MemberPortalPurposeController?.refresh();
 }
 
 // [신규] 전자서명 요청 존재 여부 확인 (임원용)
-async function hasPendingMinuteSigns(officialIds) {
+async function hasPendingMinuteSigns(officialIds, assignedIds, current) {
     try {
-        if (!officialIds || officialIds.length === 0) return false;
+        const myIds = new Set((officialIds || []).map(String).filter(id => /^\d+$/.test(id)));
+        const actor = curAuth?.id;
+        if (!myIds.size || !/^[0-9a-f-]{36}$/i.test(actor || '') || !current()) return false;
         const { data: minutes, error: minErr } = await scopeMemberTenant(_supabase
             .from('minutes')
-            .select('id'))
+            .select('id,signer_ids'))
             .eq('requires_sign', true)
             .eq('status', 'OPEN');
-        if (minErr || !minutes || minutes.length === 0) return false;
-        const minuteIds = minutes.map(m => m.id);
-        const { data: signed } = await scopeMemberTenant(_supabase
+        if (minErr || !current() || !Array.isArray(minutes)) return false;
+        const minuteIds = minutes.filter(m => !assignedIds.has(m.id)
+            && Array.isArray(m.signer_ids) && m.signer_ids.some(id => myIds.has(String(id)))).map(m => m.id);
+        if (!minuteIds.length) return false;
+        const { data: signed, error } = await scopeMemberTenant(_supabase
             .from('doc_signatures')
-            .select('minute_id, official_id'))
-            .in('official_id', officialIds)
+            .select('minute_id'))
+            .or(`official_id.in.(${[...myIds].join(',')}),member_uuid.eq.${actor}`)
             .in('minute_id', minuteIds);
-        const signedSet = new Set((signed || []).map(s => s.minute_id));
-        return minutes.some(m => !signedSet.has(m.id));
+        if (error || !current() || !Array.isArray(signed)) return false;
+        const signedSet = new Set(signed.map(s => s.minute_id));
+        return minuteIds.some(id => !signedSet.has(id));
     } catch (e) {
         return false;
     }
+}
+
+async function readMeetingQuickTask(action, id = null, fields = {}) {
+    try {
+        const { data, error } = await _supabase.rpc('meeting_member_portal', { p_action: action, p_id: id, p_fields: fields });
+        return error ? null : data;
+    } catch (_) {
+        return null;
+    }
+}
+
+async function hasPendingMeetingSign(officialIds, current) {
+    const rows = await readMeetingQuickTask('sign_list');
+    if (!current() || !Array.isArray(rows)) return false;
+    const assignedIds = new Set(rows.map(row => row.id));
+    for (const row of rows) {
+        if (!current()) return false;
+        if (row.requires_sign !== true || row.status !== 'OPEN' || row.member_signed !== false) continue;
+        // Prepare only checks eligibility/revision; it writes no signature. The
+        // list also includes assignments whose proxy blocks signing.
+        const eligible = await readMeetingQuickTask('sign_prepare', row.id);
+        if (current() && eligible?.person === curMem?.id && eligible.revision) return true;
+    }
+    return hasPendingMinuteSigns(officialIds, assignedIds, current);
+}
+
+async function hasCurrentAssemblyProxy(current) {
+    const rows = await readMeetingQuickTask('proxy_receipts');
+    if (!current() || !Array.isArray(rows)) return false;
+    for (const row of rows) {
+        if (!current()) return false;
+        // The picker also returns historical receipts. They are not a current
+        // action and must not keep this shortcut permanently visible.
+        if (row.status !== 'READY' || row.withdrawn === true) continue;
+        if (row.proof_id) {
+            const { proof } = (await readMeetingQuickTask('proxy_receipt_proof', row.id, { request: row.proof_id })) || {};
+            const meeting = proof?.meeting;
+            if (current() && proof && !proof.withdrawn_at && proof.meeting_status !== 'CANCELLED'
+                && Date.parse(`${meeting?.date}T${meeting?.start}+09:00`) > Date.now()) return true;
+        } else {
+            const context = await readMeetingQuickTask('proxy_receipt_context', row.id);
+            if (current() && context?.status === 'OPEN') return true;
+        }
+    }
+    return false;
+}
+
+function resetMeetingQuickCards() {
+    for (const id of ['quickMinutesSignCard', 'quickAssemblyProxyCard']) {
+        const card = document.getElementById(id);
+        if (!card) continue;
+        card.hidden = true;
+        card.classList.add('hidden');
+        card.parentElement?.classList.add('hidden');
+    }
+    setQuickCardTodoState(document.getElementById('quickMinutesSignCard'), document.getElementById('signTodoBadge'), false);
+    updateQuickLinksLayout();
 }
 
 function setQuickCardTodoState(cardEl, badgeEl, isOn) {
@@ -9066,7 +9130,7 @@ if (isCurrent()) showLoading(false);
 } // End of handlePendingEducationQrCheckIn
 
 // [신규] 퀵 링크 카드 노출 제어
-function renderQuickLinks(member, myRoles, isOfficial, officialIds) {
+function renderQuickLinks(member, officialIds) {
 const isAdmin = isMemberPortalAdmin(member);
 const revision = portalProfileLoadRevision, actor = curAuth?.id, coop = currentMemberCoopId;
 const current = () => revision === portalProfileLoadRevision && actor === curAuth?.id
@@ -9075,6 +9139,7 @@ const current = () => revision === portalProfileLoadRevision && actor === curAut
 const voteCard = document.getElementById('quickVoteCard');
 const solarCard = document.getElementById('quickSolarCard');
 const minutesSignCard = document.getElementById('quickMinutesSignCard');
+const proxyCard = document.getElementById('quickAssemblyProxyCard');
 const minutesViewCard = document.getElementById('quickMinutesViewCard');
 const auditCard = document.getElementById('quickAuditCard');
 const participationCard = document.getElementById('quickParticipationCard');
@@ -9089,14 +9154,14 @@ const setQuickCardVisible = (cardEl, visible) => {
     if (!cardEl || !current()) return;
     const wrapper = cardEl.parentElement;
     if (wrapper) wrapper.classList.toggle('hidden', !visible);
+    if (cardEl === minutesSignCard || cardEl === proxyCard) cardEl.hidden = !visible;
     cardEl.classList.toggle('hidden', !visible);
     updateQuickLinksLayout();
 };
 
-setQuickCardTodoState(minutesSignCard, signBadge, false);
+resetMeetingQuickCards();
 setQuickCardTodoState(minutesViewCard, docBadge, false);
 setQuickCardVisible(participationCard, !isSiteMemberPortalProfile());
-setQuickCardVisible(document.getElementById('quickAssemblyProxyCard'),minutesEnabled&&!isSiteMemberPortalProfile());
 setQuickCardVisible(auditCard, false);
 void loadAuditPortalEntry(member, auditCard, setQuickCardVisible);
 if (!isSiteMemberPortalProfile()) {
@@ -9126,18 +9191,7 @@ buttonClassName: 'quick-btn btn btn-outline-secondary'
 });
 }
 
-if (!isSiteMemberPortalProfile() && !signatureEnabled && isAdmin) {
-setQuickCardVisible(minutesSignCard, true);
-setQuickCardButtonState(minutesSignCard, {
-descText: '현재 조합에서 전자서명 모듈이 꺼져 있습니다.',
-buttonText: '모듈 상태 확인',
-buttonClassName: 'quick-btn btn btn-outline-secondary'
-});
-}
-
-// 회의록 카드: 관리자=전체, 임원=서명+문서함, 조합원=문서함
-if (isAdmin) {
-setQuickCardVisible(minutesSignCard, shouldShowModuleEntryToMember('signature', member));
+// Document box visibility is independent of the two actionable shortcuts.
 setQuickCardVisible(minutesViewCard, documentBoxEntryEnabled || (!isSiteMemberPortalProfile() && isAdmin));
 if (minutesViewCard && docBadge) {
     hasUnreadDocumentBox(member?.id || curMem?.id).then(hasUnread => {
@@ -9145,38 +9199,17 @@ if (minutesViewCard && docBadge) {
         setQuickCardTodoState(minutesViewCard, docBadge, documentBoxEntryEnabled && hasUnread);
     });
 }
-if (signatureEnabled && minutesSignCard && officialIds && officialIds.length > 0) {
-    hasPendingMinuteSigns(officialIds).then(hasPending => {
-        if (!current()) return;
-        setQuickCardTodoState(minutesSignCard, signBadge, signatureEnabled && hasPending);
+// Both destinations act as the signed-in member, not a selected family profile.
+const ownProfile = () => current() && !!actor && !!coop && getRootMemberProfileId() === member.id;
+if (ownProfile()) {
+    if (signatureEnabled && minutesSignCard) void hasPendingMeetingSign(officialIds, ownProfile).then(hasPending => {
+        if (!ownProfile() || !isCoopRuntimeModuleEnabled('signature')) return;
+        setQuickCardVisible(minutesSignCard, hasPending);
+        setQuickCardTodoState(minutesSignCard, signBadge, hasPending);
     });
-}
-} else if (isOfficial) {
-setQuickCardVisible(minutesViewCard, documentBoxEntryEnabled);
-setQuickCardVisible(minutesSignCard, false);
-if (minutesViewCard && docBadge) {
-    hasUnreadDocumentBox(member?.id || curMem?.id).then(hasUnread => {
-        if (!current()) return;
-        setQuickCardTodoState(minutesViewCard, docBadge, documentBoxEntryEnabled && hasUnread);
+    if (minutesEnabled && proxyCard) void hasCurrentAssemblyProxy(ownProfile).then(hasPending => {
+        if (ownProfile() && isCoopRuntimeModuleEnabled('minutes')) setQuickCardVisible(proxyCard, hasPending);
     });
-}
-if (signatureEnabled && minutesSignCard && officialIds && officialIds.length > 0) {
-    hasPendingMinuteSigns(officialIds).then(hasPending => {
-        if (!current()) return;
-        setQuickCardVisible(minutesSignCard, signatureEnabled && hasPending);
-        setQuickCardTodoState(minutesSignCard, signBadge, signatureEnabled && hasPending);
-    });
-}
-} else {
-setQuickCardVisible(minutesViewCard, documentBoxEntryEnabled);
-setQuickCardVisible(minutesSignCard, signatureEnabled&&!isSiteMemberPortalProfile());
-setQuickCardTodoState(minutesSignCard, signBadge, false);
-if (minutesViewCard && docBadge) {
-    hasUnreadDocumentBox(member?.id || curMem?.id).then(hasUnread => {
-        if (!current()) return;
-        setQuickCardTodoState(minutesViewCard, docBadge, documentBoxEntryEnabled && hasUnread);
-    });
-}
 }
 
 // 선거/태양광 노출은 기존 로직에서 제어 (카드 DOM만 여기서 초기화)
