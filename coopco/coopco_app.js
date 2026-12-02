@@ -1,9 +1,19 @@
-(() => {
+void (async () => {
   'use strict';
   const $ = id => document.getElementById(id);
   if (!['coopco.kr','127.0.0.1','localhost'].includes(location.hostname)) {
     $('status').textContent = 'coopco.kr에서 열어 주세요.';
     return;
+  }
+  if(location.pathname==='/coopco-connect'){
+    const ready=globalThis.CoopcoHandoff?.ready;
+    if(!ready){
+      $('status').textContent='연결 로그인을 완료하지 못했습니다. 기존 로그인 상태는 유지됩니다.';
+      $('connect-fallback').hidden=false;
+      $('app').setAttribute('aria-busy','false');
+      return;
+    }
+    if(!await ready)return;
   }
   const api = globalThis.supabase.createClient(
     'https://ifdqlwxgqgsvnawmhlfc.supabase.co',
@@ -15,7 +25,7 @@
   const number = new Intl.NumberFormat('ko-KR',{maximumFractionDigits:2});
   const nowYear = Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Seoul',year:'numeric'}).format());
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
-  let identity = null, sequence = 0, reportSequence = 0;
+  let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
   let authSubscription = null;
   let rows = [], tab = 'schedule', selectedCoop = '', requestedEmail = '', installPrompt = null;
   let displayedScope = {p_include_family:false,p_include_organization:false};
@@ -35,7 +45,7 @@
       .then(()=>window.CoopcoPromo).catch(error=>{promoAssets=null;throw error;});
     return promoAssets;
   }
-  let personalRows=[],personalOnly=false,personalEpoch=0,personalRequest=0,personalLoaded=false,personalFailed=false,personalBusy=false;
+  let personalRows=[],personalOnly=false,personalEpoch=0,personalRequest=0,personalInFlight=0,personalLoaded=false,personalFailed=false,personalBusy=false;
   let personalEdit=null,personalDelete=null,numberScript=null;
   let mySignatures=[],signatureRequest=0;
   const externalEnabled=document.body.dataset.externalCoops==='enabled';
@@ -97,7 +107,7 @@
     resetExternal();
     resetPersonal();
     signatureRequest++;setSignatures([]);
-    sequence++; reportSequence++; promoEpoch++; rows=[]; promo=null; promoItems=[]; promoBusy=false;manageConnections=false;
+    sequence++; reportSequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoItems=[]; promoBusy=false;manageConnections=false;
     tab='schedule'; selectedCoop=''; displayedScope={p_include_family:false,p_include_organization:false};
     for (const id of ['details','report']) if ($(id).open) $(id).close();
     for (const id of ['metrics','generation','urgent-list','coops','activity','coop-filter','details-title','details-content','report-content','partners-list','connection-list','promo-preference']) $(id).replaceChildren();
@@ -155,7 +165,7 @@
     const field=$(id);field.textContent=msg;field.hidden=!msg;field.dataset.error=String(error);
   }
   function resetPersonal(){
-    personalEpoch++;personalRequest++;personalRows=[];personalOnly=false;personalLoaded=false;personalFailed=false;personalBusy=false;
+    personalEpoch++;personalRequest++;personalInFlight=0;personalRows=[];personalOnly=false;personalLoaded=false;personalFailed=false;personalBusy=false;
     personalEdit=null;personalDelete=null;document.body.removeAttribute('data-personal-only');
     for(const id of ['personal-dialog','personal-delete-dialog'])if($(id).open)$(id).close();
     for(const id of ['personal-list','personal-summary','personal-delete-name','personal-dividend-rows'])$(id).replaceChildren();
@@ -197,6 +207,20 @@
     if(overlap)parts.push(el('span','같은 이름의 조합이 있어 출자금이 중복될 수 있어요.','personal-note'));
     detail.replaceChildren(...parts);
   }
+  function drawDividends(){
+    const value=$('dividend-metric')?.querySelector('.value');
+    if(!value)return;
+    if(!personalLoaded){
+      value.textContent=personalFailed?'조회 실패':'확인 중';
+      return;
+    }
+    const confirmed=rows.reduce((sum,coop)=>sum+(coop.source_type==='external_excel'?
+      externalDividends(coop).reduce((net,row)=>net+capitalMinor(row.net_amount),0n):
+      capitalMinor(coop.cumulative_dividend_amount)),0n);
+    const entered=personalRows.reduce((sum,coop)=>personalDividends(coop)
+      .reduce((total,row)=>total+BigInt(row.amount)*100n,sum),0n);
+    value.textContent=capitalText(confirmed+entered);
+  }
   const personalKey=row=>'personal:'+row.id;
   function comparePersonal(a,b){
     const first=x=>x.joined_on||'9999-12-31';
@@ -213,6 +237,7 @@
     summary.hidden=!personalRows.length;
     const sum=personalRows.reduce((s,row)=>s+BigInt(row.capital_amount),0n);
     drawCapital(sum,personalRows.some(row=>officialNames.has(comparableName(row.coop_name))));
+    drawDividends();
     summary.textContent=personalRows.length?'본인 입력 출자금 '+number.format(sum)+'원':'';
     list.replaceChildren(...personalRows.slice().sort(comparePersonal).map(row=>{
       const card=el('article',undefined,'panel coop-card');
@@ -249,8 +274,9 @@
   const personalDividends=row=>(Array.isArray(row?.dividends)?row.dividends:[]).filter(x=>x&&
     Number.isInteger(x.fiscal_year)&&x.fiscal_year>=1900&&x.fiscal_year<=nowYear&&/^\d{1,12}$/.test(String(x.amount)));
   async function loadPersonal(){
+    if(!identity||(personalInFlight&&personalInFlight===personalRequest))return;
     const owner=identity,epoch=personalEpoch,turn=++personalRequest;
-    if(!owner)return;
+    personalInFlight=turn;
     try{
       const items=await read('coopco_list_my_personal_records',{p_expected_user_id:owner});
       if(owner!==identity||epoch!==personalEpoch||turn!==personalRequest)return;
@@ -258,7 +284,7 @@
     }catch{if(owner===identity&&epoch===personalEpoch&&turn===personalRequest){
       personalFailed=true;personalMessage('personal-status','출자 기록을 불러오지 못했습니다.');
       drawPersonal();
-    }}
+    }}finally{if(personalInFlight===turn)personalInFlight=0;}
   }
   function showDashboard(){
     setScopeBusy(false);draw();view('dashboard');
@@ -440,10 +466,14 @@
     section.append(el('h3',title),list);
     return section;
   }
+  function externalDividends(coop){
+    const ledger=(coop.ledger_items||[]).filter(r=>r.category==='배당');
+    if(ledger.length)return ledger.map(r=>({net_amount:r.amount,tx_date:r.tx_date}));
+    return coop.dividend_amount!=null?[{net_amount:coop.dividend_amount,fiscal_year:coop.dividend_year}]:[];
+  }
   function financial(coops,personal=[],showCapital=true) {
     const verified=coops.flatMap(coop=>(coop.source_type==='external_excel'?
-      ((coop.ledger_items||[]).some(r=>r.category==='배당')?(coop.ledger_items||[]).filter(r=>r.category==='배당').map(r=>({net_amount:r.amount,tx_date:r.tx_date})):
-        coop.dividend_amount!=null?[{net_amount:coop.dividend_amount,fiscal_year:coop.dividend_year}]:[]):(coop.dividend_history||[]))
+      externalDividends(coop):(coop.dividend_history||[]))
       .map(row=>({...row,coop_name:coop.display_name})));
     const entered=personal.flatMap(coop=>personalDividends(coop).map(row=>(
       {fiscal_year:row.fiscal_year,net_amount:row.amount,coop_name:coop.coop_name,personal:true})));
@@ -499,8 +529,9 @@
     const count=new Set(rows.flatMap(coop=>(coop.schedule||[]).map(row=>coop.coop_id+':'+row.id))).size;
     const capital=metric('총 출자금','',' ');
     capital.id='capital-metric';
-    $('metrics').replaceChildren(capital,
-      metric('최근 배당',n(total(rows,'dividend_amount'),'원')),
+    const dividend=metric('누적 배당','');
+    dividend.id='dividend-metric';
+    $('metrics').replaceChildren(capital,dividend,
       metric('활동포인트',n(total(rows,'points'),'P')),metric('일정',n(count,'건')));
     $('generation').replaceChildren(mini([
       ['함께 만든 햇빛 전기',n(total(rows,'estimated_kwh'),' kWh')],
@@ -725,7 +756,7 @@
     }
   }
   async function load(manage=false, supplied=null) {
-    const seq=++sequence;
+    const seq=++sequence, partnerTurn=++partnerRequest, owner=identity;
     personalOnly=false;document.body.removeAttribute('data-personal-only');
     resetExternal();
     manageConnections=manage;
@@ -733,13 +764,16 @@
     $('app').setAttribute('aria-busy','true');
     status('불러오는 중입니다.');
     try {
-      const [items, partners]=await Promise.all([supplied??read('coopco_discover_my_coops'),read('coopco_list_partner_coops')]);
+      void read('coopco_list_partner_coops').then(partners=>{
+        if(partnerTurn===partnerRequest&&owner===identity)drawPartners(partners);
+      },()=>{});
+      const items=await (supplied??read('coopco_discover_my_coops'));
       if (seq!==sequence) return;
-      drawPartners(partners);
       if (manage||(!externalEnabled&&!items.some(x=>x.consent_status==='active'))) {
         rows=[]; connections(items); status(); return;
       }
       const scope=scopeArgs();
+      if(!personalLoaded)void loadPersonal();
       const [data,external]=await Promise.all([read('coopco_get_my_dashboard',scope),externalRows()]);
       if (seq!==sequence) return;
       rows=[...data,...external];

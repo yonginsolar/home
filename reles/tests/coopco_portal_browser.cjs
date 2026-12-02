@@ -72,6 +72,7 @@ function install(context, options) {
     if(![hub,hs,yg].includes(u.origin))return route.abort('blockedbyclient');
     if(u.pathname.startsWith('/test-rpc/')){
       const name=u.pathname.split('/').at(-1), args=req.postDataJSON();
+      if(options.beforeRpc)await options.beforeRpc(name);
       if(name==='coopco_discover_my_coops')return json(route,options.noConnection?[]:[{coop_id:coopId,display_name:'화성 합성 조합',consent_status:'active'}]);
       if(name==='coopco_list_partner_coops')return json(route,[]);
       if(name==='coopco_list_my_pending_signatures')return json(route,docState?[{coop_id:coopId,id:doc,
@@ -87,7 +88,8 @@ function install(context, options) {
       }
       if(name==='coopco_delete_my_personal_record'){records.delete(args.p_id);return json(route,true);}
       const report={coop_id:coopId,display_name:'화성 합성 조합',portal_origin:hs,member_number:'TEST-001',
-        join_date:'2026-09-01',capital_amount:100000+(args.p_include_family?2500:0)+(args.p_include_organization?5000:0),shares:1,points:54321,dividend_amount:null,
+        join_date:'2026-09-01',capital_amount:100000+(args.p_include_family?2500:0)+(args.p_include_organization?5000:0),shares:1,points:54321,dividend_amount:777,
+        cumulative_dividend_amount:String(1977+(args.p_include_family?50:0)+(args.p_include_organization?500:0)),
         estimated_kwh:10+Number(args.p_include_family||false)*5+Number(args.p_include_organization||false)*2,
         estimated_co2_kg:4.59,estimated_trees:0.7,attended_count:1,signed_count:0,
         dividend_history:[{fiscal_year:2023,net_amount:777,capital_dividend_gross:300,usage_dividend_gross:555}],
@@ -102,7 +104,7 @@ function install(context, options) {
       return json(route,{},404);
     }
     if(u.pathname.includes('supabase-js-'))return route.fulfill({contentType:'text/javascript',body:fixtureSdk});
-    if(u.pathname==='/coopco-connect')return route.fulfill({contentType:'text/html',body:html('coopco/connect.html')});
+    if(u.pathname==='/coopco-connect')return route.fulfill({contentType:'text/html',body:html(u.origin===hub?'coopco/index.html':'coopco/connect.html')});
     if(u.origin===hub&&u.pathname==='/')return route.fulfill({contentType:'text/html',body:html('coopco/index.html')});
     if(u.pathname==='/membermanage.html'||u.pathname==='/minutes/minutes_sign')
       return route.fulfill({contentType:'text/html',body:'<!doctype html><title>합성 화면</title><p id="arrival">합성 목적지</p>'});
@@ -133,7 +135,10 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.goto(hub);
       await p.locator('#dashboard').waitFor();
       assert.equal(await p.locator('#metrics .metric').count(),4);
-      assert.match(await p.locator('#metrics').innerText(),/0원.*54,321P/s);
+      const dividend=p.locator('#dividend-metric');
+      await dividend.getByText('1,977원',{exact:true}).waitFor();
+      assert.equal(await dividend.locator('h2').innerText(),'누적 배당');
+      assert.match(await p.locator('#metrics').innerText(),/54,321P/);
       await p.locator('#my-signatures').waitFor();
       assert.equal(await p.locator('#urgent').isVisible(),false);
       assert.doesNotMatch(await p.locator('#dashboard').innerText(),/서명 대기|본인만 볼 합성 서명/);
@@ -163,6 +168,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await dividendRows.nth(1).getByLabel('귀속연도').fill('2024');
       await p.locator('#personal-save').click();
       await p.getByText('본인 입력 출자금 12,345원').waitFor();
+      await dividend.getByText('6,277원',{exact:true}).waitFor();
       const accordion=p.locator('#personal-list .personal-dividend-history');
       assert.equal(await accordion.locator('summary').innerText(),'총배당 4,300원');
       assert.equal(await accordion.getByText('2025년 귀속 · 2,500원').isVisible(),false);
@@ -188,6 +194,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='114,845원');
       await p.locator('#organization').check();
       await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='119,845원');
+      assert.equal(await dividend.locator('.value').innerText(),'6,827원');
       await p.locator('#family').uncheck();
       await p.locator('#organization').uncheck();
       await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='112,345원');
@@ -205,6 +212,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await dividendRows.nth(1).getByRole('button',{name:'배당 항목 삭제'}).click();
       await p.locator('#personal-save').click();
       await p.locator('#personal-dialog').waitFor({state:'hidden'});
+      await dividend.getByText('5,477원',{exact:true}).waitFor();
       assert.equal(saved.length,2);
       assert.deepEqual(saved.map(v=>v.p_capital_amount),[12345,12345]);
       assert.equal(saved[0].p_id,saved[1].p_id);
@@ -221,6 +229,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.getByText('본인 입력 출자금 12,345원').waitFor();
       await p.getByRole('button',{name:'화성 합성 조합 삭제'}).click();
       await p.locator('#personal-delete-confirm').click();
+      await dividend.getByText('1,977원',{exact:true}).waitFor();
       await p.getByText('출자 기록을 삭제했습니다.').waitFor();
       assert.equal(await p.locator('#personal-summary').isVisible(),false);
       assert.equal(await capital.locator('.value').innerText(),'100,000원');
@@ -274,7 +283,8 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.locator('#personal-save').click();
       await p.getByText('본인 입력 출자금 0원').waitFor();
       assert.equal(await p.locator('#capital-metric .value').innerText(),'0원');
-      assert.equal(await p.locator('#metrics .metric:visible').count(),1);
+      assert.equal(await p.locator('#metrics .metric:visible').count(),2);
+      await p.locator('#dividend-metric').getByText('0원',{exact:true}).waitFor();
       async function add(name,joined,dividend){
         await p.locator('#personal-add').click();
         await p.locator('#personal-name').fill(name);await p.locator('#personal-amount').fill('0');
@@ -289,6 +299,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await add('가입일 최근 조합','2024-03-01',false);
       await add('두 번째 날짜 없는 조합',null,false);
       await add('가입일 오래된 조합','2017-03-01',true);
+      await p.locator('#dividend-metric').getByText('2,500원',{exact:true}).waitFor();
       const ordered=['가입일 오래된 조합','가입일 최근 조합','연결되지 않은 가상 조합','두 번째 날짜 없는 조합'];
       assert.deepEqual(await p.locator('#personal-list h3').allTextContents(),ordered);
       await p.getByRole('button',{name:'두 번째 날짜 없는 조합 수정'}).click();
@@ -306,23 +317,43 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.locator('#personal-view').click();
       await p.getByText('등록한 출자 기록이 없습니다.').waitFor();
       assert.equal(await p.getByText('연결되지 않은 가상 조합').count(),0);
+      await p.locator('#dividend-metric').getByText('0원',{exact:true}).waitFor();
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
       await ctx.close();
       console.log(width+': personal-only mode, join-date and entry-order sorting, dividends and account switching passed');
     }
-    for(const mode of ['existing','race','reverse']){
-      const ctx=await browser.newContext({serviceWorkers:'block'});let concurrent;
+    for(const mode of ['existing','race','reverse-1280','reverse-390','reverse-conflict']){
+      const inbound=mode.startsWith('reverse');
+      const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:mode==='reverse-390'?390:1280,height:850}});let concurrent,p;
+      let releasePartners;const partnerHold=new Promise(resolve=>{releasePartners=resolve;});
       await install(ctx,{duringExchange:mode==='race'?async()=>{
         await concurrent.evaluate(([k,v])=>localStorage.setItem(k,JSON.stringify(v)),[localKey,session(other)]);
-      }:null});
-      if(mode==='reverse')await seed(ctx,{[hs]:[localKey,session(actor)]});
+      }:inbound?async()=>{
+        await p.locator('header .head-title').waitFor();
+        assert.equal(await p.locator('header .head-title').textContent(),'협동조합 통합 조회');
+        assert.equal(await p.locator('#login').isVisible(),false);
+        assert.equal(await p.locator('#dashboard').isVisible(),false);
+        assert.equal(await p.locator('#connect-fallback').isVisible(),false);
+      }:null,beforeRpc:inbound?async name=>{if(name==='coopco_list_partner_coops')await partnerHold;}:null});
+      if(inbound)await seed(ctx,{[hs]:[localKey,session(actor)],...(mode==='reverse-conflict'?{[hub]:[hostedKey,session(other)]}:{})});
       else await seed(ctx,{[hub]:[hostedKey,session(actor)],...(mode==='existing'?{[hs]:[localKey,session(other)]}:{})});
-      const p=await ctx.newPage();
+      p=await ctx.newPage();
       if(mode==='race'){concurrent=await ctx.newPage();await concurrent.goto(hs+'/membermanage.html');}
-      if(mode==='reverse'){
+      if(inbound){
+        const documents=[];p.on('request',req=>{if(req.resourceType()==='document')documents.push(new URL(req.url()).pathname);});
         await p.goto(hub+'/coopco-connect#'+new URLSearchParams({action:'start',source:hs,next:'/'}));
-        await p.locator('#dashboard').waitFor();
-        assert.equal(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)).user.id,hostedKey),actor);
+        if(mode==='reverse-conflict'){
+          await p.locator('#connect-fallback').waitFor();
+          assert.equal(await p.locator('#login').isVisible(),false);
+          assert.equal(await p.locator('#dashboard').isVisible(),false);
+          assert.equal(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)).user.id,hostedKey),other);
+        }else{
+          await p.locator('#dashboard').waitFor();
+          releasePartners();
+          assert.equal(p.url(),hub+'/');
+          assert.equal(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)).user.id,hostedKey),actor);
+        }
+        assert.deepEqual(documents,['/coopco-connect','/coopco-connect','/coopco-connect']);
       }else{
         await p.goto(hub);
         await p.getByRole('link',{name:/포털 바로 열기/}).click();
@@ -330,6 +361,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
         assert.equal(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)).user.id,localKey),other);
         assert.equal(new URL(p.url()).hash,'');
       }
+      releasePartners();
       await ctx.close();console.log('handoff '+mode+' passed');
     }
   }finally{await browser.close();}

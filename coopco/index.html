@@ -7,13 +7,14 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#1f4b7a">
   <title>협동조합 통합 조회 | coopco.kr</title>
+  <link rel="preconnect" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co" crossorigin>
   <link rel="manifest" href="/coopco/manifest.webmanifest?v=1">
   <link rel="apple-touch-icon" href="/coopco/icon-192.png?v=1">
   <link rel="icon" href="/coopco/icon-192.png?v=1">
-  <link rel="stylesheet" href="/coopco/coopco.css?v=7" integrity="sha384-04WHC3aTxVkaLBWQRm5mg3hyDicLuFcyPJcGvjw3DP3XJ08y4tQJqPiziBVTpwzs" crossorigin="anonymous">
+  <link rel="stylesheet" href="/coopco/coopco.css?v=8" integrity="sha384-hlMiyuGpHOYO01LVWjmRtQnnXPwh+RexIMTSKLCIxqVg17D8NGIDQ+sXxVNIVTTg" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_handoff.js?v=2" integrity="sha384-RaK5xh3YWUlNENvg5u1azTgCjGL5+0KVYEwVbac58YkJXkHq3OR/bIUzNq0OJcqm" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_app.js?v=8" integrity="sha384-k+kEkj3X8IhnHfPkh42PqmWcZT2ypK035WMU4JOhSSw7DKc+HYvJ1BCmcLV/XrwW" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_handoff.js?v=3" integrity="sha384-QFQLSvDDqZJ+o4yJnkuoRttBEpP6p5YcXY0lYM6TevEuvg6Tp98kds+Ye0SMz5D4" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_app.js?v=9" integrity="sha384-98ZjcrFlGzCAjxHrHpRiwTnucn4RE5IYWbQs3Tk7tyIdqBtpB8UnFk3pgmchhWSN" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head">
@@ -29,6 +30,7 @@
   </header>
   <main id="app" class="shell" aria-busy="true">
     <p id="status" role="status">연결 상태를 확인하고 있습니다.</p>
+    <a id="connect-fallback" class="button-link primary" href="/" hidden>기존 로그인 화면으로 이동</a>
     <section id="login" class="panel login" hidden>
       <p class="kicker">조합원 통합 조회</p>
       <h1>내 협동조합을 한곳에서</h1>

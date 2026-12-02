@@ -6,6 +6,10 @@ const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
 const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
 const COOPCO_CONNECT='/coopco-connect';
+const COOPCO_BOOT_ASSETS=new Set(['/coopco/coopco_handoff.js?v=3','/coopco/coopco_app.js?v=9','/coopco/coopco.css?v=8']);
+const coopcoBootAsset=request=>{
+  const u=new URL(request.url);return COOPCO_BOOT_ASSETS.has(u.pathname+u.search);
+};
 const COOPCO_ASSETS=new Set([
   '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest','/coopco/coopco_promo.js',
   '/shared/coopco_promo_blocks.js','/shared/coopco_promo_blocks.css',
@@ -338,6 +342,7 @@ function coopcoMemberBanner(request,response,env){
     request.method!=='GET'||!response.ok||!(response.headers.get('content-type')||'').includes('text/html'))return response;
   const fragment=new URLSearchParams({action:'start',source:url.origin,next:'/'});
   const changed=new HTMLRewriter()
+    .on('head',{element(e){e.append('<link rel="preconnect" href="https://coopco.kr" crossorigin>',{html:true});}})
     .on('[data-coopco-banner]',{element(e){e.removeAttribute('hidden');}})
     .on('[data-coopco-banner] a',{element(e){e.setAttribute('href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);}})
     .transform(response);
@@ -367,6 +372,7 @@ async function coopcoRoute(request,env,url){
     return plain('Not Found\n',404);
   const headers=new Headers(response.headers);
   for(const [key,value] of Object.entries(common))headers.set(key,value);
+  if(!page&&coopcoBootAsset(request))headers.set('Cache-Control','public, max-age=300');
   if(url.pathname==='/coopco/sw.js')headers.set('Service-Worker-Allowed','/');
   const shaped=new Response(response.body,{status:response.status,headers});
   if(page&&!adminPage&&request.method==='GET'&&env.COOPCO_EXTERNAL_MEMBER_UI==='true')
@@ -381,12 +387,16 @@ async function coopcoHandoffRoute(request,env,url){
     !['GET','HEAD'].includes(request.method))
     return new Response('Not Found\n',{status:404,headers});
   const html=url.pathname===COOPCO_CONNECT;
-  const asset=new URL(html?'/coopco/connect':url.pathname,url.origin);
+  const hubPage=html&&url.hostname==='coopco.kr';
+  const asset=new URL(hubPage?'/coopco/':html?'/coopco/connect':url.pathname,url.origin);
   const response=await env.ASSETS.fetch(new Request(asset,{method:request.method}));
   if(!response.ok)return new Response('Not Found\n',{status:404,headers});
   const merged=new Headers(response.headers);
   for(const [name,value] of Object.entries(headers))merged.set(name,value);
-  return new Response(response.body,{status:response.status,headers:merged});
+  if(!html&&coopcoBootAsset(request))merged.set('Cache-Control','public, max-age=300');
+  const shaped=new Response(response.body,{status:response.status,headers:merged});
+  return hubPage&&request.method==='GET'&&env.COOPCO_EXTERNAL_MEMBER_UI==='true'?
+    new HTMLRewriter().on('body',{element(e){e.setAttribute('data-external-coops','enabled');}}).transform(shaped):shaped;
 }
 
 async function routeRequest(request,env,ctx){

@@ -12,8 +12,9 @@ dialog{width:min(660px,100% - 2rem);max-height:calc(100dvh - 2rem);border:1px so
 .notice-record{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,17rem) 5.5rem;align-items:start}
 .notice-record>a{text-align:right;white-space:nowrap}
 @media(max-width:650px){.notice-record{grid-template-columns:minmax(0,1fr) 4.25rem;gap:.15rem .6rem}.notice-title{grid-column:1/-1}}
-body[data-personal-only] :is(.summary-hero .intro .actions,#metrics .metric:not(#capital-metric),#scope-error,.sun,#urgent,#my-coops,#activity-tabs button:not([data-tab=history])){display:none!important}
-body[data-personal-only] #metrics{grid-template-columns:1fr}
+body[data-personal-only] :is(.summary-hero .intro .actions,#metrics .metric:not(#capital-metric,#dividend-metric),#scope-error,.sun,#urgent,#my-coops,#activity-tabs button:not([data-tab=history])){display:none!important}
+body[data-personal-only] #metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+#connect-status:not(:empty){margin-block-end:.65rem}
 #capital-metric .metric-sub{display:grid;gap:.12rem}
 #personal .bar h2{margin:0}
 #personal-list,#personal-summary,#personal-entry,#personal-status,#personal-delete-dialog .actions{margin-top:.7rem}

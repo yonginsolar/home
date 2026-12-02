@@ -25,19 +25,32 @@
   }
   const available=Boolean(globalThis.crypto?.subtle&&navigator.locks?.request&&
     (location.origin===hub||portals.has(location.origin)));
-  globalThis.CoopcoHandoff=Object.freeze({canStart:available,startURL});
-  if(location.pathname!==callback)return;
+  if(location.pathname!==callback){
+    globalThis.CoopcoHandoff=Object.freeze({canStart:available,startURL});
+    return;
+  }
 
+  const portalDocument=location.origin===hub&&Boolean(document.getElementById('app'));
   const raw=location.hash.slice(1);
   history.replaceState(null,'',callback);
   const fragment=new URLSearchParams(raw);
   const value=key=>fragment.getAll(key).length===1?fragment.get(key):'';
-  const say=t=>{document.getElementById('connect-status').textContent=t;};
+  const say=t=>{document.getElementById(portalDocument?'status':'connect-status').textContent=t;};
   const fallback=next=>{
     const a=document.getElementById('connect-fallback');
     a.href=path(location.origin,next)||home(location.origin);
     a.hidden=false;
     say('연결 로그인을 완료하지 못했습니다. 기존 로그인 상태는 유지됩니다.');
+    document.getElementById('app')?.setAttribute('aria-busy','false');
+    return false;
+  };
+  const finish=next=>{
+    if(portalDocument&&next==='/'){
+      history.replaceState(null,'',next);
+      return true;
+    }
+    location.replace(next);
+    return false;
   };
   const encoded=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
   const random=()=>encoded(crypto.getRandomValues(new Uint8Array(32)));
@@ -92,7 +105,7 @@
       pending.state!==state||Date.now()-pending.started>120000)return fallback();
     sessionStorage.removeItem(pendingKey);
     const next=path(location.origin,pending.next)||home(location.origin);
-    if(action==='fallback'){location.replace(next);return;}
+    if(action==='fallback')return finish(next);
     const code=value('code');
     if(!fixed.test(code)||!fixed.test(pending.verifier))return fallback(next);
     try {
@@ -124,8 +137,9 @@
         if(error||data.user?.id!==result.user_id||parsed(localStorage.getItem(storageKey))?.user?.id!==result.user_id)
           throw new Error('SESSION_CHANGED');
       });
-      location.replace(next);
-    } catch { fallback(next); }
+      return finish(next);
+    } catch { return fallback(next); }
   }
-  void start().catch(()=>fallback());
+  const ready=start().catch(()=>fallback());
+  globalThis.CoopcoHandoff=Object.freeze({canStart:available,startURL,ready});
 })();
