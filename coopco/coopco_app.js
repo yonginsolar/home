@@ -20,6 +20,21 @@
   let rows = [], tab = 'schedule', selectedCoop = '', requestedEmail = '', installPrompt = null;
   let displayedScope = {p_include_family:false,p_include_organization:false};
   let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, manageConnections = false;
+  let promoUI=null,promoAssets=null;
+  function loadPromoUI(){
+    if(promoAssets)return promoAssets;
+    const asset=(tag,url,sri)=>new Promise((resolve,reject)=>{
+      const n=document.createElement(tag);n.integrity=sri;n.crossOrigin='anonymous';
+      if(tag==='link'){n.rel='stylesheet';n.href=url;}else n.src=url;
+      n.onload=resolve;n.onerror=()=>{n.remove();reject(new Error('asset'));};document.head.append(n);
+    });
+    promoAssets=Promise.all([
+      asset('link','/shared/coopco_promo_blocks.css?v=1','sha384-nSHgVhJL9EKJszs604O3+P0YFHMDDHnFBCiHThn0e5kpZ74Pg1xqKHlHcMtLE/6N'),
+      asset('script','/shared/coopco_promo_blocks.js?v=1','sha384-LK4FcZkNTODDEF/i5Eg8njOX9qB1l78ehrg2xoJ0/IKhClUPzHKWfNK/fKUy9yEx')
+    ]).then(()=>asset('script','/coopco/coopco_promo.js?v=1','sha384-zqtxg7bq65NMpQVh+Qu9h7n9UyCFCaJtsWDSX8NnRVGfmmhuDMNuxa4/eVAnmzQZ'))
+      .then(()=>window.CoopcoPromo).catch(error=>{promoAssets=null;throw error;});
+    return promoAssets;
+  }
   let personalRows=[],personalOnly=false,personalEpoch=0,personalRequest=0,personalLoaded=false,personalFailed=false,personalBusy=false;
   let personalEdit=null,personalDelete=null,numberScript=null;
   let mySignatures=[],signatureRequest=0;
@@ -78,6 +93,7 @@
     $('app').setAttribute('aria-busy','false');
   }
   function clearPrivate() {
+    promoUI?.clear(true);promoUI=null;
     resetExternal();
     resetPersonal();
     signatureRequest++;setSignatures([]);
@@ -594,8 +610,9 @@
     const area=$('activity');
     if(tab!=='promo') return;
     $('coop-filter').hidden=!promo?.opt_in;
-    if(!promo) { area.replaceChildren();return; }
+    if(!promo) { promoUI?.clear();area.replaceChildren();return; }
     if(!promo.opt_in) {
+      promoUI?.clear();
       const card=el('div',undefined,'promo-gate');
       const allow=el('button','광고성 정보 수신에 동의하고 소식 보기','primary');
       allow.type='button';allow.disabled=promoBusy;allow.addEventListener('click',()=>void savePromo(true));
@@ -607,22 +624,20 @@
     const box=el('div',undefined,'promo-status'), revoke=el('button','수신 동의 해제');
     revoke.type='button';revoke.disabled=promoBusy;revoke.addEventListener('click',()=>void savePromo(false));
     box.append(el('p','수신 동의 중 · 동의일 '+dateOnly(promo.consented_at)),revoke);
-    const list=el('div',undefined,'promo-grid');
+    const list=el('div',undefined,'cp-promo-list');
     const items=promoItems.filter(r=>!selectedCoop||r.coop_id===selectedCoop||!r.coop_id);
-    listInto(list,items.map(r=>{
-      const card=el('article',undefined,'panel promo-card'), labels=el('div',undefined,'actions');
-      labels.append(el('span','홍보·모집','badge'),el('span',r.display_name||'공동 캠페인','coop-tag'));
-      card.append(labels,el('h3',r.title),el('p',r.summary));
-      if(r.starts_at||r.ends_at) card.append(el('p',[r.starts_at,r.ends_at].map(dateOnly).join(' ~ ')));
-      try {
-        const url=new URL(r.target_url);
-        if(url.protocol==='https:'&&!url.username&&!url.password) {
-          const a=el('a','자세히 보기 ↗');a.href=url.href;a.rel='noreferrer noopener';card.append(a);
-        }
-      } catch {}
-      return card;
-    }),'게시된 소식이 없습니다.');
     area.replaceChildren(box,list);
+    const owner=identity,active=()=>owner===identity&&tab==='promo'&&!!promo?.opt_in&&!$('dashboard').hidden;
+    const draw=module=>{
+      if(!active()||!list.isConnected)return;
+      if(!promoUI)promoUI=module.mount({api,rpc:request,active,portalLink,owner,onUpdate:()=>refreshPromo(true)});
+      promoUI.render(list,items);
+    };
+    if(promoUI)draw(window.CoopcoPromo);
+    else void loadPromoUI().then(draw).catch(()=>{if(active()&&list.isConnected){
+      const retry=el('button','다시 시도');retry.addEventListener('click',renderPromo);
+      list.replaceChildren(el('p','통합 소식·모집을 불러오지 못했습니다.'),retry);
+    }});
   }
   async function refreshPromo(withPosts) {
     if(!identity||promoBusy) return;
@@ -828,6 +843,7 @@
     showActivity();
   });
   function selectActivityTab(name){
+    if(name!=='promo'&&tab==='promo')promoUI?.clear();
     tab=name;
     $('coop-filter').hidden=tab==='promo'&&!promo?.opt_in;
     for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));

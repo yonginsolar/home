@@ -18,7 +18,7 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/member_login_methods.js?v=1.0.4" integrity="sha384-c+fIIKHWZfg7x+JQCV6eyOvf5KaxV6Po+WRAYwtMJPKJ5dKSyyTJxDFWAsonAyvS" crossorigin="anonymous" defer></script>
 <script src="shared/member_portal_documents.js?v=1.0.1" integrity="sha384-UepDAf1/qJe4T+vhs0dn+EslIddmapsLc5HzVyQi2oynfoP5QUEHzJRsxEyTW5fW" crossorigin="anonymous" defer></script>
 <script src="shared/member_portal_layout_v3.js" integrity="sha384-0LHGcdA1KWGdWOu8N8dlIu19fbPlIjeDV7IlOqHT130xWm0NHBEvrqlv3VV1lJVy" crossorigin="anonymous" defer></script>
-<script src="/shared/hcrec_capital_shortcut.js?v=1.0.0" integrity="sha384-jtATHqquVpgAt53KhJw+rZZEvbTTxWp9g1PcJOi9qbwMkc53jicI7t6EUcW4bIN1" crossorigin="anonymous" defer></script>
+<script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
     <script>console.log('[Version] v1.0.284 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
@@ -2427,6 +2427,10 @@ oninput="autoHyphen(this)"> </div>
 <label class="small text-muted" for="writeFile">첨부파일 (URL 입력)</label>
 <input type="text" id="writeFile" class="form-control form-control-sm" placeholder="https://...">
 </div>
+<div id="writePromoConsentRow" class="form-check mb-3" hidden>
+<input type="checkbox" id="writePromoConsent" class="form-check-input" disabled>
+<label for="writePromoConsent" class="form-check-label">이 글을 coopco.kr 통합 소식·모집에 소개하는 데 동의합니다.</label>
+</div>
 <div class="custom-modal-btn-group">
 <button type="button" class="btn-modal btn-modal-no" id="boardDraftDiscard" onclick="discardBoardDraft()">초안 버리기</button>
 <button type="button" class="btn-modal btn-modal-no" onclick="closeWriteModal()">닫기</button>
@@ -2860,7 +2864,7 @@ if(!shortcut?.hasIntent()||!controller?.isDirect||document.hidden||window.frameE
 const active=document.activeElement;
 const extraMenu=document.querySelector('.menu-btn[onclick*="toggleTab(\'extra\'"]');
 return shortcut.enter({actor:curAuth?.id,coop:currentMemberCoopId,member:curMem,rootProfile:getRootMemberProfileId(),mode:access?.access_mode,
-eligible:access?.found===true && String(access.profile_id)===String(curMem?.id) && shortcut.isCoop(access.coop_id)
+eligible:access?.found===true && String(access.profile_id)===String(curMem?.id) && shortcut.isPortalCoop(access.coop_id)
     && ['정상','active','normal'].includes(String(curMem?.status||'').trim().toLowerCase()) && !isSiteMemberPortalProfile()
     && !!extraMenu&&!extraMenu.hidden&&!extraMenu.classList.contains('hidden'),
 current:currentProfileLoad,
@@ -5273,7 +5277,7 @@ return dest.href;
 			const rootProfileUuid = normalizePortalProfileId(claimRes.profile_id || user.id);
 			const lastProfileId = normalizePortalProfileId(sessionStorage.getItem('lastActiveProfile'));
 			const shortcut=window.CoopHcrecCapitalShortcut;
-			const useRoot=shortcut?.hasIntent()&&memberAccessContext.access_mode==='current'&&shortcut.isCoop(memberAccessContext.coop_id);
+			const useRoot=shortcut?.hasIntent()&&memberAccessContext.access_mode==='current'&&shortcut.isPortalCoop(memberAccessContext.coop_id);
 			const targetUuid = useRoot ? rootProfileUuid : lastProfileId || rootProfileUuid;
 
 			const loaded = await loadDashboardDataWithProfileFallback(targetUuid, rootProfileUuid, {
@@ -12158,12 +12162,25 @@ function closeBoardPost(restoreFocus = true) { window.PortalBoardDetail?.close(r
 function retryBoardPost() { return window.PortalBoardDetail?.retry(); }
 
 /* BOARD_EDITOR_START — memory only; no independent Auth, network or storage. */
+async function canOfferBoardPromoConsent(coop, profile, category) {
+if(category!=='free'||!coop||!curAuth?.id||String(profile)!==String(getRootMemberProfileId())||
+   !['정상','active'].includes(String(curMem?.status||'')))return false;
+try {
+  const {data,error}=await _supabase.rpc('coopco_promo_board_consent_available',{p_coop:coop});
+  return !error&&data===true;
+} catch {return false;}
+}
 ;(function() {
 const drafts = new Map(), ids = ['writeTitle','writeContent','writeFile'];
 let owner = '', editor = null, ready = false, writing = false, discarding = false, revision = 0;
 const fields = () => ids.map(id => document.getElementById(id));
-const snapshot = () => fields().map(n => n.value);
-const apply = values => fields().forEach((n,i) => { n.value = values?.[i] || ''; });
+const consent=()=>document.getElementById('writePromoConsent');
+const consentRow=()=>document.getElementById('writePromoConsentRow');
+const snapshot = () => [...fields().map(n => n.value),consent().checked?'allow':''];
+const apply = values => {
+  fields().forEach((n,i) => { n.value = values?.[i] || ''; });
+  consent().checked=values?.[3]==='allow';
+};
 const modal = () => document.getElementById('writeModalOverlay');
 function context() {
 const actor = String(curAuth?.id || ''), coop = String(currentMemberCoopId || ''), member = String(curMem?.id || '');
@@ -12176,6 +12193,7 @@ function sync() {
 const status = document.getElementById('boardDraftStatus');
 if (status) status.textContent = writing ? '등록 중' : snapshot().some(Boolean) ? '작성 중' : '';
 fields().forEach(n => { n.disabled = writing; });
+consent().disabled=writing||consentRow().hidden;
 modal()?.querySelectorAll('button').forEach(n => { n.disabled = writing || (discarding && n.id === 'boardDraftDiscard'); });
 }
 function retain() {
@@ -12198,6 +12216,14 @@ const current = context(); if (!current) return;
 window.PortalBoardDetail?.close(false);
 retain(); ++revision;
 editor = {...current,trigger:document.activeElement}; apply(drafts.get(current.key)); sync();
+const token=revision,opened=editor;
+consentRow().hidden=true;sync();
+void canOfferBoardPromoConsent(current.coop,current.member,current.category).then(allowed=>{
+  if(editor!==opened||revision!==token||context()?.key!==opened.key||modal().style.display!=='flex')return;
+  consentRow().hidden=!allowed;
+  if(!allowed)consent().checked=false;
+  sync();
+});
 modal().classList.remove('modal-depth-back');
 modal().style.display = 'flex'; modal().setAttribute('aria-hidden','false'); fields()[0].focus();
 }
@@ -12205,7 +12231,7 @@ function capture() {
 const current = context();
 if (!ready || writing || discarding || !editor || editor.key !== current?.key || modal().style.display !== 'flex') return null;
 retain();
-return {...current,editor,revision,values:snapshot(),authorName:curMem.name};
+return {...current,editor,revision,values:snapshot(),authorName:curMem.name,promoConsent:!consent().disabled&&consent().checked};
 }
 function isCurrent(request,checkInput = true) {
 return !!request && ready && editor === request.editor && revision === request.revision && editor.key === context()?.key
@@ -12225,7 +12251,7 @@ drafts.delete(request.key); apply(); ++revision; sync(); fields()[0].focus({prev
 }
 function clear() {
 drafts.clear(); editor = null; owner = ''; ready = false; ++revision;
-apply(); modal().style.display = 'none'; modal().setAttribute('aria-hidden','true'); sync();
+apply(); consentRow().hidden=true;modal().style.display = 'none'; modal().setAttribute('aria-hidden','true'); sync();
 }
 window.PortalBoardEditor = {
 open,close,discard,clear,capture,current:isCurrent,
@@ -12243,7 +12269,7 @@ modal().style.display = 'none'; modal().setAttribute('aria-hidden','true'); ++re
 return true;
 }
 };
-document.addEventListener('input', event => { if (ids.includes(event.target.id)) retain(); });
+document.addEventListener('input', event => { if (ids.includes(event.target.id)||event.target.id==='writePromoConsent') retain(); });
 document.addEventListener('keydown', event => {
 if (modal().style.display !== 'flex' || window.CoopDialog?.hasPending() || document.getElementById('customModalOverlay')?.style.display === 'flex') return;
 if (event.key === 'Escape') { event.preventDefault(); close(); }
@@ -12323,7 +12349,8 @@ category: request.category, // 현재 보고 있는 탭의 카테고리 (free, e
 title: title,
 content: content,
 files: files,
-author_name: request.authorName // 작성자 이름 기록
+author_name: request.authorName, // 작성자 이름 기록
+...(request.promoConsent ? {promo_share_consent:true} : {})
 }));
 
 if(error) throw error;
@@ -12439,6 +12466,28 @@ html = `
            `;
 }
 btnGroup.innerHTML = html;
+if(category==='free'&&writerId===curAuth?.id){
+  const activeDetail=window.PortalBoardDetail;
+  void canOfferBoardPromoConsent(currentMemberCoopId,curMem?.id,category).then(allowed=>{
+    if(!allowed||!activeDetail.current(request))return;
+    const consentButton=document.createElement('button');
+    consentButton.className='btn btn-outline-secondary btn-sm me-1';
+    let shared=post.promo_share_consent===true;
+    const label=()=>{consentButton.textContent=shared?'통합 소식 소개 동의 철회':'통합 소식 소개 동의';};
+    label();
+    consentButton.addEventListener('click',async()=>{
+      if(!activeDetail.current(request)||!window.confirm(shared?'이 글의 통합 소식 소개 동의를 철회할까요?':'이 글을 coopco.kr 통합 소식·모집에 소개하는 데 동의할까요?'))return;
+      consentButton.disabled=true;
+      try{
+        const {data,error}=await _supabase.rpc('coopco_promo_board_set_consent',{p_post_id:request.id,p_allow:!shared});
+        if(error)throw error;
+        if(activeDetail.current(request)){shared=data===true;label();}
+      }catch{if(activeDetail.current(request))showModal('공유 동의를 바꾸지 못했습니다. 다시 시도해 주세요.');}
+      finally{if(consentButton.isConnected)consentButton.disabled=false;}
+    });
+    btnGroup.prepend(consentButton);
+  });
+}
 if (focusedClose) btnGroup.querySelector('[onclick="closeBoardPost()"]')?.focus({preventScroll:true});
 }
 

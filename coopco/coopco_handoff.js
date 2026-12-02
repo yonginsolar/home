@@ -13,6 +13,7 @@
   const route=(source,target)=>(source===hub&&portals.has(target))||(target===hub&&portals.has(source));
   const path=(origin,value)=>{
     if(value===home(origin))return value;
+    if(portals.has(origin)&&value==='/membermanage#extra-capital')return value;
     if(!portals.has(origin)||typeof value!=='string'||!value.startsWith('/minutes/minutes_sign?minuteId='))return null;
     const id=value.slice('/minutes/minutes_sign?minuteId='.length);
     return doc.test(id)?'/minutes/minutes_sign?minuteId='+id:null;

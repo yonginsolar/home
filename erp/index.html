@@ -363,6 +363,11 @@
           <span class="d-block small text-muted">중요 작업 기록 조회</span>
         </button>
 
+        <button type="button" class="btn btn-white btn-menu hidden" id="btnCoopcoPromo" onclick="location.href='coopco_promo_admin.html'">
+          📣 <strong>통합 소식·모집 관리</strong>
+          <span class="d-block small text-muted">coopco.kr 조합원 모집·출자·홍보 소식 작성과 게시 관리</span>
+        </button>
+
         <button class="btn btn-white btn-menu hidden" id="btnPerm" onclick="location.href='permissions.html'">
           🔐 <strong>권한 관리</strong>
           <span class="d-block small text-muted">역할/직급 권한 설정</span>
@@ -2515,6 +2520,17 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     applyMenuPermissions.checkVersion = menuCheck;
     const isCurrentMenuCheck = () => applyMenuPermissions.checkVersion === menuCheck;
     const isSiteMemberProfile = String(runtime?.runtime_profile || '') === 'site_member';
+    const promoEntry=document.getElementById('btnCoopcoPromo');
+    promoEntry?.classList.add('hidden');
+    const promoActor=currentAuthUser?.id;
+    if(promoActor&&runtime?.is_active!==false&&!isSiteMemberProfile
+      &&runtime?.runtime_profile!=='workforce_lite'&&!retiredGraceAccess
+      &&(platformCtx?.is_platform_admin===true||hasPermission('site.admin')!==false||hasPermission('member.admin')!==false)){
+        void _supabase.rpc('coopco_promo_admin_context').then(({data,error})=>{
+            if(!error&&data?.allowed===true&&promoActor===currentAuthUser?.id&&isCurrentMenuCheck()&&!retiredGraceAccess
+              &&(data.platform===true||data.current_coop===runtime?.coop_id))revealLandingMenuButton(promoEntry);
+        },()=>{});
+    }
     const settingsEntries = [['btnCoopSettings', 'coopSettingsRoute'], ['btnInitialSetup', 'initialSetupRoute']];
     const guideEntry = document.getElementById('btnRegistryHub');
     const registryEntry = document.getElementById('btnRegistryWork');
@@ -2925,6 +2941,7 @@ const ERP_MENU_BUTTON_ORDER_IDS = [
     'btnParticipationAnalytics',
     'btnEducationParticipants',
     'btnSiteAdmin',
+    'btnCoopcoPromo',
     'btnPowerMonitorAdmin',
     'btnQuizAdmin',
     'btnFestivalReceipts',

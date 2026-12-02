@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>통합 소식·모집 관리</title>
+  <link rel="stylesheet" href="/erp/erp_theme.css" integrity="sha384-Smjodb+ZmouE6hn/rW6sCcNImCapFvF2qf7KYyuXZk02dQIEPSiEEaGndQJfgYvX" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/coopco_promo_blocks.css?v=1" integrity="sha384-nSHgVhJL9EKJszs604O3+P0YFHMDDHnFBCiHThn0e5kpZ74Pg1xqKHlHcMtLE/6N" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/coopco_promo_admin.css?v=1" integrity="sha384-yshQ2KqSocz0JGkWF3TpdkUrpOEdirpAcNlmHqZG3UDT2jvoMvtIWkUaZvIAiI79" crossorigin="anonymous">
+  <script defer src="/erp/erp_palette.js" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
+  <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+  <script defer src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+  <script defer src="/erp/number_input.js?v=20261202-1" integrity="sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ" crossorigin="anonymous"></script>
+  <script defer src="/shared/coopco_promo_blocks.js?v=1" integrity="sha384-LK4FcZkNTODDEF/i5Eg8njOX9qB1l78ehrg2xoJ0/IKhClUPzHKWfNK/fKUy9yEx" crossorigin="anonymous"></script>
+  <script defer src="/erp/coopco_promo_admin.js?v=1" integrity="sha384-QWX1XT8BPJft1/P+x/EL1JdXk3FN3rnzaOS3qN6lBXuqM/kGLB5z56peLe7n6NBy" crossorigin="anonymous"></script>
+</head>
+<body class="erp-unified">
+  <main class="promo-shell">
+    <header class="pa-header"><div><h1>📣 통합 소식·모집 관리</h1><p>coopco.kr 조합원 모집·출자·홍보 소식 작성과 게시 관리</p></div><a href="/erp/" data-erp-home-link>전체 메뉴</a></header>
+    <p id="pa-gate" role="status">업무 권한을 확인하는 중입니다.</p>
+    <div id="pa-work" hidden>
+      <div class="pa-kpis" id="pa-kpis"></div>
+      <div class="pa-layout">
+        <section class="pa-panel">
+          <div class="pa-tabs" aria-label="관리 메뉴">
+            <button type="button" data-pa-tab="list">게시글 목록</button>
+            <button type="button" data-pa-tab="write">글쓰기 / 수정</button>
+            <button type="button" data-pa-tab="applications">신청자 명부</button>
+          </div>
+          <p id="pa-status" role="status" class="pa-status"></p>
+          <div id="pa-list-view">
+            <div class="pa-tools"><div id="pa-filter"></div><button type="button" class="pa-primary" id="pa-new">＋ 새 글 작성</button></div>
+            <div id="pa-posts"></div>
+          </div>
+          <form id="pa-editor" hidden>
+            <div class="pa-tools"><h2>게시 정보</h2><button type="button" id="pa-import">📥 기존 게시물·단체소식 불러오기</button></div>
+            <div class="pa-fields" id="pa-fields"></div>
+            <div id="pa-story" class="pa-fields"></div>
+            <div id="pa-publish" class="pa-options"></div>
+            <section class="pa-section"><h2>대표 이미지</h2><div id="pa-cover"></div></section>
+            <section class="pa-section"><h2>본문</h2><div id="pa-add-block" class="pa-options"></div><div id="pa-blocks"></div></section>
+            <section class="pa-section"><h2>간편 신청</h2><div id="pa-apply"></div></section>
+            <section class="pa-section"><h2>바로가기 버튼</h2><div id="pa-cta" class="pa-fields"></div></section>
+            <div class="pa-options pa-footer"><button type="button" id="pa-cancel">취소</button><button type="submit" class="pa-primary" id="pa-save">저장</button></div>
+          </form>
+          <section id="pa-applications-view" hidden>
+            <div class="pa-tools"><h2 id="pa-app-title">신청자 명부</h2><button id="pa-export" type="button" hidden>엑셀 내려받기</button></div>
+            <div class="pa-table-scroll" id="pa-apps"></div>
+          </section>
+        </section>
+        <aside class="pa-panel pa-preview" aria-labelledby="pa-preview-title">
+          <h2 id="pa-preview-title">미리보기</h2>
+          <div class="pa-tools">
+            <div class="pa-options"><button type="button" data-preview="card">목록 카드</button><button type="button" data-preview="detail">상세 화면</button></div>
+            <div class="pa-options"><button type="button" data-device="pc">PC</button><button type="button" data-device="mobile">모바일 390px</button></div>
+          </div>
+          <div id="pa-preview"></div>
+        </aside>
+      </div>
+    </div>
+  </main>
+  <dialog id="pa-import-dialog" aria-labelledby="pa-import-title">
+    <div class="pa-tools"><h2 id="pa-import-title">기존 게시물·단체소식 불러오기</h2><form method="dialog"><button>닫기</button></form></div>
+    <div id="pa-import-kinds" class="pa-options"></div>
+    <div id="pa-import-items"></div>
+  </dialog>
+</body>
+</html>

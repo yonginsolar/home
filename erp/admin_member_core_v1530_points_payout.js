@@ -3600,6 +3600,33 @@ async function ensureNoticeRichEditor() {
 }
 
 let g_noticeOpening = false;
+let noticeCoopcoOwner=null,noticeCoopcoRevision=0;
+function syncNoticeCoopcoOption(){
+    const row=document.getElementById('notice-coopco-option'),check=document.getElementById('notice-coopco-send');
+    if(!row||!check)return;
+    row.hidden=!noticeCoopcoOwner||noticeCoopcoOwner!==g_adminMemberRuntime;
+    check.disabled=row.hidden||!document.getElementById('notice-public').checked||document.getElementById('notice-status').value!=='published';
+    if(check.disabled)check.checked=false;
+}
+function checkNoticeCoopcoOption(modal) {
+    const revision=++noticeCoopcoRevision,owner=g_adminMemberRuntime;
+    noticeCoopcoOwner=null;
+    const check=document.getElementById('notice-coopco-send');
+    if(!check)return;
+    check.checked=false;syncNoticeCoopcoOption();
+    document.getElementById('notice-public').onchange=syncNoticeCoopcoOption;
+    document.getElementById('notice-status').onchange=syncNoticeCoopcoOption;
+    if(!owner?.coop_id)return;
+    modal.addEventListener('hide.bs.modal',()=>{
+        if(revision===noticeCoopcoRevision){noticeCoopcoRevision++;noticeCoopcoOwner=null;syncNoticeCoopcoOption();}
+    },{once:true});
+    void _supabase.rpc('coopco_promo_admin_context').then(({data,error})=>{
+        if(!error&&data?.can_enqueue===true&&data.current_coop===owner.coop_id&&revision===noticeCoopcoRevision
+          &&owner===g_adminMemberRuntime){
+            noticeCoopcoOwner=owner;syncNoticeCoopcoOption();
+        }
+    },()=>{});
+}
 let g_noticeSaving = false;
 let g_noticeRequest = null;
 let g_noticeUploadedFiles = new Map();
@@ -3670,6 +3697,7 @@ async function openNoticeModal(id) {
         g_noticeRequest = null;
         g_noticeUploadedFiles = new Map();
         bootstrap.Modal.getOrCreateInstance(modal).show();
+        checkNoticeCoopcoOption(modal);
     } catch (error) {
         CoopSafeLog.error('Notice detail unavailable:', error);
         if(current())myAlert('공지를 불러오지 못했습니다. 기존 작성 내용은 저장하거나 덮어쓰지 않았습니다. 잠시 후 다시 열어주세요.', 'error');
@@ -3715,6 +3743,9 @@ async function saveNotice() {
             p_file_names: null,
             p_is_members_only: !document.getElementById('notice-public').checked
         };
+        const coopcoOwner=noticeCoopcoOwner;
+        const enqueueCoopco=!!(coopcoOwner&&coopcoOwner===g_adminMemberRuntime&&!updates.p_is_members_only
+          &&updates.p_status==='published'&&document.getElementById('notice-coopco-send')?.checked);
         phase = 'upload';
         const migratedUrls = originalUrls.filter(url => g_noticeUploadedFiles.has(url));
         for (const file of files) {
@@ -3778,9 +3809,17 @@ async function saveNotice() {
             }
         }
         let refreshFailed = false;
+        let coopcoFailed = false;
+        if(enqueueCoopco&&coopcoOwner===g_adminMemberRuntime){
+            try{
+                const {error}=await _supabase.rpc('coopco_promo_admin_enqueue_from_notice',{p_notice_id:data.id});
+                coopcoFailed=!!error;
+            }catch{coopcoFailed=true;}
+        }
         try { refreshFailed = await fetchNotices() === false; }
         catch (error) { refreshFailed = true; CoopSafeLog.error('Notice saved; list refresh failed:', error); }
-        if (refreshFailed || cleanupFailed) {
+        if(coopcoFailed)myAlert('공지는 저장했습니다. 통합 소식 임시저장은 실패했습니다. 공지를 다시 열어 체크한 뒤 재시도해 주세요.','warning');
+        else if (refreshFailed || cleanupFailed) {
             myAlert('공지는 저장되었습니다. ' + (refreshFailed ? '목록은 잠시 후 다시 열어 확인해주세요. ' : '') +
                 (cleanupFailed ? '이전 첨부파일 정리가 완료되지 않았습니다. ' : '') + '다시 저장할 필요는 없습니다.', 'warning');
         } else myAlert('저장되었습니다.');

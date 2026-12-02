@@ -106,7 +106,8 @@ function install(context, options) {
     if(u.origin===hub&&u.pathname==='/')return route.fulfill({contentType:'text/html',body:html('coopco/index.html')});
     if(u.pathname==='/membermanage.html'||u.pathname==='/minutes/minutes_sign')
       return route.fulfill({contentType:'text/html',body:'<!doctype html><title>합성 화면</title><p id="arrival">합성 목적지</p>'});
-    if(['/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/erp/number_input.js'].includes(u.pathname))
+    if(['/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/erp/number_input.js',
+      '/coopco/coopco_promo.js','/shared/coopco_promo_blocks.css','/shared/coopco_promo_blocks.js'].includes(u.pathname))
       return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:file('.'+u.pathname)});
     return route.fulfill({status:200,body:''});
   });

@@ -7,7 +7,8 @@ const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
 const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
 const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_ASSETS=new Set([
-  '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest',
+  '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest','/coopco/coopco_promo.js',
+  '/shared/coopco_promo_blocks.js','/shared/coopco_promo_blocks.css',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
   '/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js',
   '/coopco/external_upload.js','/coopco/external_upload.css','/coopco/external_workbook.js',
@@ -321,7 +322,8 @@ function secureResponse(request,response){
       "'self' "+[...HOST_PROFILES.keys()].filter(h=>h!=='auth.coopco.kr').map(h=>'https://'+h).join(' ');
     headers.set('Content-Security-Policy',`base-uri 'self'; object-src 'none'; frame-ancestors ${parents}`);
     if(portal){
-      headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://ifdqlwxgqgsvnawmhlfc.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+      const images=COOPCO_HOSTS.has(url.hostname)?"'self' blob:":"'self'";
+      headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src "+images+"; connect-src 'self' https://ifdqlwxgqgsvnawmhlfc.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
       headers.set('Cache-Control','no-store, no-transform');
     }
     if(privatePath)headers.set('X-Frame-Options','SAMEORIGIN');
