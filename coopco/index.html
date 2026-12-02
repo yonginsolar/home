@@ -11,10 +11,10 @@
   <link rel="manifest" href="/coopco/manifest.webmanifest?v=1">
   <link rel="apple-touch-icon" href="/coopco/icon-192.png?v=1">
   <link rel="icon" href="/coopco/icon-192.png?v=1">
-  <link rel="stylesheet" href="/coopco/coopco.css?v=8" integrity="sha384-hlMiyuGpHOYO01LVWjmRtQnnXPwh+RexIMTSKLCIxqVg17D8NGIDQ+sXxVNIVTTg" crossorigin="anonymous">
+  <link rel="stylesheet" href="/coopco/coopco.css?v=9" integrity="sha384-fUQrW28bRQ+9mpzzdzdSdIB+ooNeFPfUqw3vSrGmEuERtNsqf/ZJo39Iuvb14LH6" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <script defer src="/coopco/coopco_handoff.js?v=3" integrity="sha384-QFQLSvDDqZJ+o4yJnkuoRttBEpP6p5YcXY0lYM6TevEuvg6Tp98kds+Ye0SMz5D4" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_app.js?v=9" integrity="sha384-98ZjcrFlGzCAjxHrHpRiwTnucn4RE5IYWbQs3Tk7tyIdqBtpB8UnFk3pgmchhWSN" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_app.js?v=10" integrity="sha384-nvG9aaIdvIdgkfq4AmSRlLtfHYhXiRvHbIBX97kEohB5oyiBqDUnH5DAc90khzgv" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head">
@@ -105,6 +105,12 @@
   </main>
   <dialog id="details"><div class="dialog-body"><h2 id="details-title"></h2><div id="details-content" class="record-list"></div><form method="dialog"><button>닫기</button></form></div></dialog>
   <dialog id="signature-dialog" aria-labelledby="signature-heading"><div class="dialog-body"><h2 id="signature-heading">서명할 문서</h2><div id="signature-list" class="record-list"></div><form method="dialog"><button>닫기</button></form></div></dialog>
+  <dialog id="my-promo-applications" aria-labelledby="my-promo-heading"><div class="dialog-body">
+    <h2 id="my-promo-heading">내 신청</h2>
+    <p id="my-promo-status" role="status"></p>
+    <div id="my-promo-list" class="record-list"></div>
+    <form method="dialog"><button>닫기</button></form>
+  </div></dialog>
   <dialog id="personal-dialog" aria-labelledby="personal-heading"><div class="dialog-body">
     <h2 id="personal-heading">조합 수기 입력</h2>
     <form id="personal-form" class="personal-fields">

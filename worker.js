@@ -6,7 +6,7 @@ const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
 const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
 const COOPCO_CONNECT='/coopco-connect';
-const COOPCO_BOOT_ASSETS=new Set(['/coopco/coopco_handoff.js?v=3','/coopco/coopco_app.js?v=9','/coopco/coopco.css?v=8']);
+const COOPCO_BOOT_ASSETS=new Set(['/coopco/coopco_handoff.js?v=3','/coopco/coopco_app.js?v=10','/coopco/coopco.css?v=9','/coopco/coopco_promo.js?v=2']);
 const coopcoBootAsset=request=>{
   const u=new URL(request.url);return COOPCO_BOOT_ASSETS.has(u.pathname+u.search);
 };

@@ -32,6 +32,7 @@ function eq(a,b,label){assert.equal(a,b,label);assertions++;}
 async function cases(browser,w){
   const c=await browser.newContext({viewport:{width:w,height:950},acceptDownloads:true,permissions:['clipboard-read','clipboard-write']});
   let root=true,opted=false,applied=false,joined=true,feePaid=false;
+  let published=true,question='추가 응답',postSummary='가상 요약',feeHistory=[];
   let posted=[],metrics=[],uploadCount=0,fetchImages=0,allRequests=[];
   const post={id:ID,coop_id:A,category:'조합원 소식',sub_tag:'인터뷰',title:'가상 조합 인터뷰',summary:'가상 요약',
     display_name:'가상 조합 A',status_label:'게시 중',is_published:true,updated_at:new Date().toISOString(),view_count:0,click_count:0,
@@ -56,20 +57,22 @@ async function cases(browser,w){
       const n=p.split('/').at(-1),args=req.postDataJSON();
       if(n==='coopco_promo_admin_context')return json({allowed:root!==null,platform:root,can_enqueue:root!==null,current_coop:A,
         coops:[{id:A,name:'가상 조합 A',events:[]}].concat(root?[{id:B,name:'가상 조합 B',events:[]}]:[])});
-      if(n==='coopco_promo_admin_list_posts')return json([post]);
+      if(n==='coopco_promo_admin_list_posts')return json([{...post,has_application_history:true,has_application_records:true}]);
       if(n==='coopco_promo_admin_save_post'){posted.push(args.p_payload);return json({...post,...args.p_payload});}
       if(n==='coopco_promo_admin_list_import_sources')return json([{source_kind:args.p_kind,source_ref_id:'1',coop_id:A,title:'가상 원본',summary:'가상 요약',body:'가상 본문'}]);
       if(n==='coopco_promo_admin_list_applications')return json([{id:ID,applicant_name:'가상 신청자',applicant_coop_name:'가상 조합 A',
-        applicant_phone:'010-0000-0001',extra_answer:'=2+3',fee_paid:feePaid,created_at:new Date().toISOString(),status:'applied'}]);
-      if(n==='coopco_promo_admin_set_fee_paid'){feePaid=args.p_paid;return json(true);}
+        applicant_phone:'010-0000-0001',extra_answer:'=2+3',fee_paid:feePaid,created_at:new Date().toISOString(),status:'applied',fee_history:feeHistory}]);
+      if(n==='coopco_promo_admin_set_fee_paid'){feePaid=args.p_paid;feeHistory=[{paid:feePaid,fee_amount:10000,changed_at:new Date().toISOString()}];return json(true);}
       if(n==='coopco_get_my_dashboard')return json([{coop_id:A,display_name:'가상 조합 A',portal_origin:'https://www.yonginsolar.kr',notices:[],schedule:[]}]);
       if(n==='coopco_discover_my_coops')return json([{coop_id:A,display_name:'가상 조합 A',consent_status:'active'}]);
       if(n==='coopco_set_promo_opt_in'){opted=args.p_opt_in;return json({opt_in:opted,consented_at:'2026-12-02'});}
       if(n==='coopco_get_promo_preference')return json({opt_in:opted,consented_at:'2026-12-02'});
       if(n==='coopco_list_promo_posts')return json({opt_in:opted,consented_at:'2026-12-02',
-        items:opted?[{...post,is_member_of_post_coop:joined,my_application:applied?{applied:true,fee_paid:false}:null}]:[]});
+        items:opted&&published?[{...post,summary:postSummary,apply_extra_question:question,
+          is_member_of_post_coop:joined,my_application:applied?{id:ID,applied:true,fee_paid:false}:null}]:[]});
       if(n==='coopco_submit_promo_application'){eq(args.p_info_consent,true,'explicit consent');applied=true;return json({applied});}
-      if(n==='coopco_cancel_promo_application'){applied=false;return json(true);}
+      if(n==='coopco_list_my_promo_applications')return json(applied?[{id:ID,title:post.title,fee_paid:false,created_at:'2026-12-02'}]:[]);
+      if(n==='coopco_cancel_my_promo_application'){eq(args.p_application_id,ID,'cancel by own application ID');applied=false;return json(true);}
       if(n==='coopco_record_promo_metric'){metrics.push(args.p_metric);return json(true);}
       return json([]);
     }
@@ -87,6 +90,8 @@ async function cases(browser,w){
   page.on('dialog',d=>d.accept());
   for(const isPlatform of [false,true]){
     root=isPlatform;await page.goto(admin+'/erp/coopco_promo_admin.html');
+    await page.getByRole('button',{name:'내리기',exact:true}).waitFor();
+    eq(await page.locator('#pa-posts').getByRole('button',{name:'삭제',exact:true}).count(),0,'no delete for application history');
     await page.getByRole('button',{name:'＋ 새 글 작성'}).click();
     eq(await page.locator('input[name=is_pinned]').count(),isPlatform?1:0,'pin DOM');
     eq(await page.locator('select[name=sub_tag] option').count(),5,'four member story tags');
@@ -120,6 +125,8 @@ async function cases(browser,w){
     await page.getByRole('button',{name:'신청자',exact:true}).click();
     await page.getByRole('button',{name:'납부 대기'}).click();
     await page.getByRole('button',{name:'납부 확인'}).waitFor();
+    await page.getByText('납부 이력',{exact:true}).click();
+    await page.getByText(/납부 확인 · 10,000원/).waitFor();
     const d=page.waitForEvent('download');
     await page.getByRole('button',{name:'엑셀 내려받기'}).click();
     const workbook=xlsx.read(file(await (await d).path()),{cellDates:true});
@@ -189,6 +196,18 @@ async function cases(browser,w){
   await page.getByRole('button',{name:'자세히 보기 · 신청'}).click();
   const detail=page.locator('dialog.cp-promo-dialog');
   eq(await detail.locator('strong').last().textContent(),'답변');eq(await detail.locator('em').count(),0,'HTML not interpreted');
+  await detail.getByRole('textbox',{name:'추가 응답'}).fill('임시 입력 내용');
+  await detail.getByRole('checkbox').check();
+  postSummary='수정된 가상 요약';
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await detail.getByText(postSummary,{exact:true}).waitFor();
+  eq(await detail.getByRole('textbox',{name:'추가 응답'}).inputValue(),'임시 입력 내용','draft survives recheck');
+  eq(await detail.getByRole('checkbox').isChecked(),true,'same terms retain consent');
+  question='변경된 질문';
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await detail.getByRole('textbox',{name:question}).waitFor();
+  eq(await detail.getByRole('textbox',{name:question}).inputValue(),'','changed questions discard incompatible answer');
+  eq(await detail.getByRole('checkbox').isChecked(),false,'changed question discards consent');
   await detail.getByRole('checkbox').check();
   await detail.getByRole('button',{name:'신청하기',exact:true}).click();
   await detail.getByText('신청 완료 · 납부 대기',{exact:true}).waitFor();
@@ -197,6 +216,21 @@ async function cases(browser,w){
   await detail.getByRole('button',{name:'닫기',exact:true}).click();
   await page.getByRole('button',{name:'자세히 보기 · 신청'}).click();
   eq(metrics.filter(x=>x==='view').length,1,'one view in session');
+  await detail.getByRole('checkbox').check();
+  await detail.getByRole('button',{name:'신청하기',exact:true}).click();
+  await detail.getByText('신청 완료 · 납부 대기',{exact:true}).waitFor();
+  published=false;
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await detail.waitFor({state:'hidden'});await page.getByText('게시된 소식이 없습니다.').waitFor();
+  await page.getByRole('button',{name:'수신 동의 해제',exact:true}).click();
+  await page.getByRole('button',{name:'내 신청',exact:true}).click();
+  const mine=page.locator('#my-promo-applications');
+  await mine.getByText(post.title,{exact:true}).waitFor();
+  await mine.getByRole('button',{name:'신청 취소',exact:true}).click();
+  await mine.getByText('신청 내역이 없습니다.',{exact:true}).waitFor();eq(applied,false);
+  await mine.getByRole('button',{name:'닫기',exact:true}).click();published=true;
+  await page.getByRole('button',{name:'광고성 정보 수신에 동의하고 소식 보기'}).click();
+  await page.getByRole('button',{name:'자세히 보기 · 신청'}).click();
   await detail.getByRole('button',{name:'닫기',exact:true}).click();
   joined=false;await page.reload();await page.getByRole('button',{name:/통합 소식·모집/}).click();
   await page.getByRole('button',{name:'가상 조합 A 가입 후 추가출자'}).click();

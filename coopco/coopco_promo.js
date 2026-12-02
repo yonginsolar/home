@@ -3,7 +3,7 @@
   const ui=window.CoopcoPromoBlocks;
   const {node,button,display,categories,number,safeHttps}=ui;
   const origins=new Set(['https://www.yonginsolar.kr','https://hcrec.kr']);
-  function mount({api,rpc,active,onUpdate,portalLink,owner}) {
+  function mount({api,rpc,active,canAct,onUpdate,portalLink,owner}) {
     const images=ui.imageLoader(api,'x-public-host',active);
     const viewKey='coopco-promo-views:'+owner;
     let savedViews=[];
@@ -23,10 +23,10 @@
       if(p.cta_preset==='extra_capital'&&origins.has(origin)){
         if(p.is_member_of_post_coop===true){
           const a=portalLink(label,origin,'/membermanage#extra-capital');
-          a.addEventListener('click',()=>{if(active())saveMetric(p,'click');});return a;
+          a.addEventListener('click',e=>{if(!canAct())e.preventDefault();else saveMetric(p,'click');});return a;
         }
         return button(label,()=>{
-          if(!active()||!window.confirm((p.display_name||'해당 조합')+'의 조합원이 된 뒤 추가출자를 신청할 수 있습니다. 가입 화면으로 이동할까요?'))return;
+          if(!canAct()||!window.confirm((p.display_name||'해당 조합')+'의 조합원이 된 뒤 추가출자를 신청할 수 있습니다. 가입 화면으로 이동할까요?'))return;
           saveMetric(p,'click');location.assign(origin+'/signup.html');
         });
       }
@@ -38,10 +38,10 @@
       }else if(p.cta_preset==='external')href=safeHttps(p.target_url)?.href;
       if(!href)return null;
       const a=node('a',label);a.href=href;a.rel='noreferrer noopener';
-      a.addEventListener('click',()=>{if(active())saveMetric(p,'click');});return a;
+      a.addEventListener('click',e=>{if(!canAct())e.preventDefault();else saveMetric(p,'click');});return a;
     }
     function showDialog(p,source){
-      if(!active())return;
+      if(!canAct())return;
       selected=p;trigger=source;
       if(!dialog){
         dialog=node('dialog',null,'cp-promo-dialog');
@@ -61,15 +61,23 @@
         }
       }
     }
-    function details(p){
+    function details(p,previous=null){
+      const priorAnswer=dialog.querySelector('[data-promo-answer]'),priorConsent=dialog.querySelector('[data-promo-consent]');
+      const sameQuestion=previous?.id===p.id&&previous.apply_extra_question===p.apply_extra_question;
+      const terms=x=>JSON.stringify([x?.coop_id,x?.display_name,x?.apply_fee_amount,x?.apply_fee_guide,x?.my_applicant_preview]);
+      const draft=sameQuestion?{answer:priorAnswer?.value,consent:terms(previous)===terms(p)&&priorConsent?.checked,
+        focus:document.activeElement===priorAnswer?'answer':document.activeElement===priorConsent?'consent':null}:null;
+      const scroll=dialog.scrollTop;
       const wrap=node('div',null,'dialog-body');
       const close=button('닫기',()=>dialog.close());close.autofocus=true;
       wrap.append(display(p,{detail:true,images,cta:cta(p)}));
-      if(p.apply_enabled||p.my_application?.applied)wrap.append(application(p));
+      if(p.apply_enabled||p.my_application?.applied)wrap.append(application(p,draft));
       const footer=node('div',null,'actions');footer.append(close);wrap.append(footer);
       dialog.replaceChildren(wrap);
+      dialog.scrollTop=scroll;
+      if(draft?.focus)wrap.querySelector('[data-promo-'+draft.focus+']')?.focus({preventScroll:true});
     }
-    function application(p){
+    function application(p,draft){
       const box=node('section',null,'cp-application'),form=node('form');
       box.append(node('h3','간편 신청'));
       const preview=p.my_applicant_preview, applied=p.my_application?.applied===true, free=p.apply_has_fee!==true;
@@ -83,11 +91,11 @@
       const feedback=node('p');feedback.setAttribute('role','status');feedback.hidden=true;
       const report=msg=>{feedback.textContent=msg;feedback.hidden=false;};
       async function send(cancel){
-        if(!active()||busy||selected?.id!==p.id)return;
+        if(!canAct()||busy||selected?.id!==p.id)return;
         const key=renderEpoch;busy=true;
         if(submit)submit.disabled=true;
         try {
-          if(cancel)await rpc('coopco_cancel_promo_application',{p_post_id:p.id});
+          if(cancel)await rpc('coopco_cancel_my_promo_application',{p_application_id:p.my_application.id});
           else await rpc('coopco_submit_promo_application',{p_post_id:p.id,p_info_consent:consent.checked,p_extra_answer:answer?.value||null});
           if(active()&&key===renderEpoch){report(cancel?'신청을 취소했습니다.':'신청했습니다.');await onUpdate();}
         }catch(e){if(active()&&key===renderEpoch)report(e?.message==='COOPCO_PROMO_FULL'?'모집 정원이 찼습니다.':'처리하지 못했습니다. 다시 시도해 주세요.');}
@@ -100,9 +108,11 @@
       else if(p.apply_capacity>0&&p.applied_count>=p.apply_capacity)box.append(node('p','모집 정원이 찼습니다.'));
       else{
         if(p.apply_extra_question){
-          const l=node('label',p.apply_extra_question);answer=node('textarea');answer.maxLength=300;l.append(answer);form.append(l);
+          const l=node('label',p.apply_extra_question);answer=node('textarea');answer.maxLength=300;
+          answer.dataset.promoAnswer='';answer.value=draft?.answer??'';l.append(answer);form.append(l);
         }
         const l=node('label');consent=node('input');consent.type='checkbox';consent.required=true;
+        consent.dataset.promoConsent='';consent.checked=!!draft?.consent;
         l.append(consent,document.createTextNode(' 성명·소속 조합·연락처를 '+(p.display_name||'공동 캠페인 담당자')+'에게 제공하는 데 동의합니다.'));
         submit=node('button','신청하기','primary');submit.type='submit';
         form.append(l,submit);
@@ -129,10 +139,25 @@
       rows();area.replaceChildren(filters,list);
       if(selected&&dialog?.open){
         const item=items.find(p=>p.id===selected.id);
-        if(!item)clear();else{selected=item;details(item);}
+        if(!item)clear();
+        else {
+          const prev=selected;selected=item;
+          if(JSON.stringify(prev)!==JSON.stringify(item))details(item,prev);
+        }
       }
     }
-    return {render,clear};
+    function showRecheckError(retry){
+      if(!dialog?.open)return false;
+      const old=dialog.querySelector('.cp-recheck-error');
+      if(old)return true;
+      const row=node('div',null,'dialog-body cp-recheck-error'),message=node('p','수신 상태를 확인하지 못했습니다.');
+      message.setAttribute('role','status');
+      row.append(message,button('다시 시도',()=>{row.remove();retry();}));
+      dialog.prepend(row);
+      return true;
+    }
+    function hideRecheckError(){dialog?.querySelector('.cp-recheck-error')?.remove();}
+    return {render,clear,showRecheckError,hideRecheckError};
   }
   window.CoopcoPromo=Object.freeze({mount});
 })();

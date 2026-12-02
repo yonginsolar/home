@@ -22,7 +22,8 @@
     '40001':'다른 화면에서 글을 수정했습니다. 작성 내용은 그대로 두었습니다.',
     '42501':'이 작업을 할 권한이 없습니다.',
     COOPCO_EVENT_NOT_AVAILABLE:'신청 가능한 행사를 다시 선택해 주세요.',
-    COOPCO_APPLICATIONS_EXIST:'이미 접수된 신청이 있어 회비나 정원을 이렇게 바꿀 수 없습니다.'
+    COOPCO_APPLICATIONS_EXIST:'이미 접수된 신청 또는 납부 확인이 있어 회비나 정원을 이렇게 바꿀 수 없습니다.',
+    COOPCO_APPLICATION_HISTORY_EXISTS:'신청 또는 납부 이력이 있는 글은 삭제할 수 없습니다. 게시를 내려 주세요.'
   }[error?.message]||({'40001':'다른 화면에서 글을 수정했습니다. 작성 내용은 그대로 두었습니다.','42501':'이 작업을 할 권한이 없습니다.'}[error?.code])||'작업을 완료하지 못했습니다. 입력 내용을 확인하고 다시 시도해 주세요.');
   async function rpc(name,args={}) {
     const {data,error}=await api.rpc('coopco_promo_'+name,args);
@@ -121,9 +122,10 @@
     const use=(label,fn,cls)=>button(label,()=>{if(hold())fn();},cls);
     const out=node('div',null,'pa-options');
     out.append(use('수정',()=>void openEditor(p)));
-    if(p.apply_enabled||p.applied_count)out.append(use('신청자',()=>{selected=p.id;switchTab('applications');}));
-    out.append(use(p.is_published?'내리기':'게시',()=>void changePost(p,false)),
-      use('삭제',()=>{if(window.confirm('이 글을 삭제할까요?'))void changePost(p,true);},'pa-danger'));
+    if(p.apply_enabled||p.applied_count||p.has_application_records)out.append(use('신청자',()=>{selected=p.id;switchTab('applications');}));
+    out.append(use(p.is_published?'내리기':'게시',()=>void changePost(p,false)));
+    if(!p.has_application_history&&!p.applied_count)
+      out.append(use('삭제',()=>{if(window.confirm('이 글을 삭제할까요?'))void changePost(p,true);},'pa-danger'));
     return out;
   }
   function renderList(){
@@ -398,12 +400,22 @@
       th.append(...columns.map(c=>node('th',c)));head.append(th);
       for(const a of apps){
         const r=node('tr');r.append(...rowValues(a).map(v=>node('td',v)));
-        if(a.status==='applied'&&a.fee_paid!==null)r.children[4].replaceChildren(button(feeStatus(a),async e=>{
+        if((a.status==='applied'&&a.fee_paid!==null)||(a.status==='cancelled'&&a.fee_paid===true))r.children[4].replaceChildren(button(feeStatus(a),async e=>{
+          if(a.fee_paid&&!window.confirm('납부 확인을 해제할까요?'))return;
           e.currentTarget.disabled=true;
           try{await rpc('admin_set_fee_paid',{p_application_id:a.id,p_paid:!a.fee_paid});if(current())void loadApplications();}
           catch(error){if(current())message(details(error),true);}
           finally{if(current())e.target.disabled=false;}
         }));
+        if(a.fee_history?.length){
+          const history=node('details'),summary=node('summary','납부 이력'),entries=node('ul');
+          for(const item of a.fee_history){
+            const amount=item.fee_amount==null?'':' · '+number.format(item.fee_amount)+'원';
+            const when=new Date(item.changed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+            entries.append(node('li',when+' · '+(item.paid?'납부 확인':'확인 해제')+amount));
+          }
+          history.append(summary,entries);r.children[4].append(history);
+        }
         body.append(r);
       }
       table.append(head,body);out.replaceChildren(table);$('export').hidden=false;

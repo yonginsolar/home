@@ -29,7 +29,8 @@ void (async () => {
   let authSubscription = null;
   let rows = [], tab = 'schedule', selectedCoop = '', requestedEmail = '', installPrompt = null;
   let displayedScope = {p_include_family:false,p_include_organization:false};
-  let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, manageConnections = false;
+  let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, promoChecking = false, manageConnections = false;
+  let myPromoRequest=0,myPromoChanging=false;
   let promoUI=null,promoAssets=null;
   function loadPromoUI(){
     if(promoAssets)return promoAssets;
@@ -41,7 +42,7 @@ void (async () => {
     promoAssets=Promise.all([
       asset('link','/shared/coopco_promo_blocks.css?v=1','sha384-nSHgVhJL9EKJszs604O3+P0YFHMDDHnFBCiHThn0e5kpZ74Pg1xqKHlHcMtLE/6N'),
       asset('script','/shared/coopco_promo_blocks.js?v=1','sha384-LK4FcZkNTODDEF/i5Eg8njOX9qB1l78ehrg2xoJ0/IKhClUPzHKWfNK/fKUy9yEx')
-    ]).then(()=>asset('script','/coopco/coopco_promo.js?v=1','sha384-zqtxg7bq65NMpQVh+Qu9h7n9UyCFCaJtsWDSX8NnRVGfmmhuDMNuxa4/eVAnmzQZ'))
+    ]).then(()=>asset('script','/coopco/coopco_promo.js?v=2','sha384-kTLiIEU49i3yr3htn4IZOMXKhMd2UtNxUnuXqUAabL4yP9sgljB0j+J8eRXTf9eR'))
       .then(()=>window.CoopcoPromo).catch(error=>{promoAssets=null;throw error;});
     return promoAssets;
   }
@@ -98,6 +99,7 @@ void (async () => {
     $('status').dataset.error=String(error);
   }
   function view(which) {
+    if(which!=='dashboard')closeMyPromo();
     for (const id of ['login','connections','dashboard']) $(id).hidden=which!==id;
     $('session-tools').hidden=!identity;
     $('app').setAttribute('aria-busy','false');
@@ -107,7 +109,7 @@ void (async () => {
     resetExternal();
     resetPersonal();
     signatureRequest++;setSignatures([]);
-    sequence++; reportSequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoItems=[]; promoBusy=false;manageConnections=false;
+    sequence++; reportSequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoItems=[]; promoBusy=false;promoChecking=false;manageConnections=false;
     tab='schedule'; selectedCoop=''; displayedScope={p_include_family:false,p_include_organization:false};
     for (const id of ['details','report']) if ($(id).open) $(id).close();
     for (const id of ['metrics','generation','urgent-list','coops','activity','coop-filter','details-title','details-content','report-content','partners-list','connection-list','promo-preference']) $(id).replaceChildren();
@@ -215,7 +217,8 @@ void (async () => {
       return;
     }
     const confirmed=rows.reduce((sum,coop)=>sum+(coop.source_type==='external_excel'?
-      externalDividends(coop).reduce((net,row)=>net+capitalMinor(row.net_amount),0n):
+      externalDividends(coop).filter(row=>row.tx_date&&row.tx_date<=today)
+        .reduce((net,row)=>net+capitalMinor(row.net_amount),0n):
       capitalMinor(coop.cumulative_dividend_amount)),0n);
     const entered=personalRows.reduce((sum,coop)=>personalDividends(coop)
       .reduce((total,row)=>total+BigInt(row.amount)*100n,sum),0n);
@@ -637,11 +640,62 @@ void (async () => {
     }
     if(!box.hidden&&!promo.opt_in) box.append(el('p','통합 소식·모집 미동의'));
   }
+  function myPromoButton(){
+    const b=el('button','내 신청');b.type='button';
+    b.addEventListener('click',()=>{
+      if(!identity||tab!=='promo'||$('dashboard').hidden||$('my-promo-applications').open)return;
+      $('my-promo-applications').showModal();void loadMyPromo();
+    });
+    return b;
+  }
+  function clearMyPromo(){
+    myPromoRequest++;myPromoChanging=false;
+    $('my-promo-status').textContent='';
+    $('my-promo-list').replaceChildren();
+  }
+  function closeMyPromo(){
+    const dialog=$('my-promo-applications');
+    if(dialog.open)dialog.close();
+    clearMyPromo();
+  }
+  $('my-promo-applications').addEventListener('close',()=>{if(!$('my-promo-applications').open)clearMyPromo();});
+  async function loadMyPromo(){
+    const owner=identity,turn=++myPromoRequest,area=$('my-promo-list'),message=$('my-promo-status');
+    const current=()=>!!owner&&owner===identity&&myPromoRequest===turn&&$('my-promo-applications').open;
+    message.textContent='신청 내역을 불러오는 중입니다.';
+    try{
+      const items=await read('coopco_list_my_promo_applications');
+      if(!current())return;
+      listInto(area,items.map(a=>{
+        const payment=a.fee_paid===true?'납부 확인':a.fee_paid===false?'납부 대기':'무료';
+        const cancel=el('button','신청 취소');cancel.type='button';
+        cancel.addEventListener('click',async()=>{
+          if(!current()||myPromoChanging||!window.confirm('신청을 취소할까요?'))return;
+          myPromoChanging=true;cancel.disabled=true;
+          try{
+            const ok=await request('coopco_cancel_my_promo_application',{p_application_id:a.id});
+            if(!current())return;
+            if(ok!==true)throw new Error();
+            myPromoChanging=false;
+            await loadMyPromo();
+            void refreshPromo(tab==='promo');
+          }catch{if(current())message.textContent='신청을 취소하지 못했습니다. 다시 시도해 주세요.';}
+          finally{if(current()){myPromoChanging=false;cancel.disabled=false;}}
+        });
+        return record(a.title,dateOnly(a.created_at)+' · '+payment,cancel);
+      }),'신청 내역이 없습니다.');
+      message.textContent='';
+    }catch{if(current()){
+      message.textContent='신청 내역을 불러오지 못했습니다.';
+      const retry=el('button','다시 시도');retry.type='button';retry.addEventListener('click',()=>void loadMyPromo());
+      area.replaceChildren(retry);
+    }}
+  }
   function renderPromo() {
     const area=$('activity');
     if(tab!=='promo') return;
     $('coop-filter').hidden=!promo?.opt_in;
-    if(!promo) { promoUI?.clear();area.replaceChildren();return; }
+    if(!promo) { promoUI?.clear();area.replaceChildren(myPromoButton());return; }
     if(!promo.opt_in) {
       promoUI?.clear();
       const card=el('div',undefined,'promo-gate');
@@ -649,19 +703,21 @@ void (async () => {
       allow.type='button';allow.disabled=promoBusy;allow.addEventListener('click',()=>void savePromo(true));
       card.append(el('h3','참여 협동조합의 모집·홍보 소식을 보시겠어요?'),
         el('p','조합원 모집, 신규 발전소 출자 안내, 공동 캠페인 등 광고성 소식을 볼 수 있습니다. 통합 소식·모집 또는 연결·수신 관리에서 언제든 해제할 수 있습니다.'),allow);
-      area.replaceChildren(card);
+      area.replaceChildren(myPromoButton(),card);
       return;
     }
     const box=el('div',undefined,'promo-status'), revoke=el('button','수신 동의 해제');
     revoke.type='button';revoke.disabled=promoBusy;revoke.addEventListener('click',()=>void savePromo(false));
-    box.append(el('p','수신 동의 중 · 동의일 '+dateOnly(promo.consented_at)),revoke);
+    const actions=el('div',undefined,'actions');actions.append(myPromoButton(),revoke);
+    box.append(el('p','수신 동의 중 · 동의일 '+dateOnly(promo.consented_at)),actions);
     const list=el('div',undefined,'cp-promo-list');
     const items=promoItems.filter(r=>!selectedCoop||r.coop_id===selectedCoop||!r.coop_id);
     area.replaceChildren(box,list);
     const owner=identity,active=()=>owner===identity&&tab==='promo'&&!!promo?.opt_in&&!$('dashboard').hidden;
     const draw=module=>{
       if(!active()||!list.isConnected)return;
-      if(!promoUI)promoUI=module.mount({api,rpc:request,active,portalLink,owner,onUpdate:()=>refreshPromo(true)});
+      if(!promoUI)promoUI=module.mount({api,rpc:request,active,canAct:()=>active()&&!promoChecking,
+        portalLink,owner,onUpdate:()=>refreshPromo(true)});
       promoUI.render(list,items);
     };
     if(promoUI)draw(window.CoopcoPromo);
@@ -673,22 +729,28 @@ void (async () => {
   async function refreshPromo(withPosts) {
     if(!identity||promoBusy) return;
     const current=++promoEpoch, owner=identity;
+    if(withPosts)promoChecking=true;
     try {
       const value=await request(withPosts?'coopco_list_promo_posts':'coopco_get_promo_preference');
       if(current!==promoEpoch||owner!==identity) return;
-      promo=value;
+      promoChecking=false;promoUI?.hideRecheckError();promo=value;
       if(withPosts||!value?.opt_in) promoItems=value?.opt_in&&Array.isArray(value.items)?value.items:[];
       renderPreference();renderPromo();
     } catch {
-      if(current===promoEpoch&&owner===identity&&withPosts&&tab==='promo')
-        $('activity').replaceChildren(el('p','통합 소식·모집을 불러오지 못했습니다.'));
+      if(current===promoEpoch&&owner===identity&&withPosts&&tab==='promo'){
+        const retry=()=>void refreshPromo(true);
+        if(!promoUI?.showRecheckError(retry)){
+          const b=el('button','다시 시도');b.type='button';b.addEventListener('click',retry);
+          $('activity').replaceChildren(myPromoButton(),el('p','통합 소식·모집을 불러오지 못했습니다.'),b);
+        }
+      }
     }
   }
   async function savePromo(on) {
     if(!identity||promoBusy) return;
     const current=++promoEpoch, owner=identity;
     promoBusy=true;
-    if(!on) {promoItems=[];promo={opt_in:false};}
+    if(!on) {promoChecking=false;promoItems=[];promo={opt_in:false};}
     renderPreference();renderPromo();
     try {
       const value=await request('coopco_set_promo_opt_in',{p_opt_in:on});
@@ -714,7 +776,7 @@ void (async () => {
   }
   if(prefsChannel) prefsChannel.onmessage=reloadConsent;
   document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='visible'&&(tab==='promo'||!$('connections').hidden)) reloadConsent();
+    if(document.visibilityState==='visible'&&(tab==='promo'||!$('connections').hidden)) void refreshPromo(tab==='promo');
     if(document.visibilityState==='visible'&&identity)void loadSignatures();
   });
   function scopeArgs() {
@@ -877,7 +939,7 @@ void (async () => {
     showActivity();
   });
   function selectActivityTab(name){
-    if(name!=='promo'&&tab==='promo')promoUI?.clear();
+    if(name!=='promo'&&tab==='promo'){promoUI?.clear();closeMyPromo();}
     tab=name;
     $('coop-filter').hidden=tab==='promo'&&!promo?.opt_in;
     for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
