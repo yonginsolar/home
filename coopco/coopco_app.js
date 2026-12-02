@@ -142,15 +142,16 @@
     personalEpoch++;personalRequest++;personalRows=[];personalOnly=false;personalLoaded=false;personalFailed=false;personalBusy=false;
     personalEdit=null;personalDelete=null;document.body.removeAttribute('data-personal-only');
     for(const id of ['personal-dialog','personal-delete-dialog'])if($(id).open)$(id).close();
-    for(const id of ['personal-list','personal-summary','personal-delete-name'])$(id).replaceChildren();
+    for(const id of ['personal-list','personal-summary','personal-delete-name','personal-dividend-rows'])$(id).replaceChildren();
     $('personal-summary').hidden=true;$('personal-add').disabled=false;
     $('personal-form').reset();personalControls(false);
     for(const id of ['personal-status','personal-form-status','personal-delete-status'])personalMessage(id);
   }
   function personalControls(busy){
     personalBusy=busy;
-    for(const id of ['personal-name','personal-amount','personal-joined','personal-as-of','personal-save','personal-cancel',
+    for(const id of ['personal-name','personal-amount','personal-joined','personal-dividend-add','personal-save','personal-cancel',
       'personal-delete-confirm','personal-delete-cancel'])$(id).disabled=busy;
+    for(const field of $('personal-dividend-rows').querySelectorAll('input,button'))field.disabled=busy;
   }
   const comparableName=value=>String(value||'').normalize('NFC').toLocaleLowerCase('ko').replace(/\s/g,'');
   function capitalMinor(value){
@@ -173,8 +174,8 @@
     const detail=card.querySelector('.metric-sub');
     const parts=[];
     if(!personalOnly)parts.push(el('span','조합 확인 '+capitalText(confirmed)));
-    if(personalLoaded||personalRows.length)parts.push(el('span','직접 기록 '+direct));
-    if(!personalLoaded)parts.push(el('span',personalFailed?'직접 기록 조회 실패':'직접 기록 확인 중'));
+    if(personalLoaded||personalRows.length)parts.push(el('span','본인 입력 '+direct));
+    if(!personalLoaded)parts.push(el('span',personalFailed?'본인 입력 조회 실패':'본인 입력 확인 중'));
     if(!personalOnly)parts.push(el('span','조합 확인 '+n(total(rows,'shares'),'좌')));
     if(overlap)parts.push(el('span','같은 이름의 조합이 있어 출자금이 중복될 수 있어요.','personal-note'));
     detail.replaceChildren(...parts);
@@ -186,14 +187,20 @@
     summary.hidden=!personalRows.length;
     const sum=personalRows.reduce((s,row)=>s+BigInt(row.capital_amount),0n);
     drawCapital(sum,personalRows.some(row=>officialNames.has(comparableName(row.coop_name))));
-    summary.textContent=personalRows.length?'직접 기록한 출자금 '+number.format(sum)+'원':'';
+    summary.textContent=personalRows.length?'본인 입력 출자금 '+number.format(sum)+'원':'';
     list.replaceChildren(...personalRows.map(row=>{
       const card=el('article',undefined,'panel coop-card');
       const head=el('div',undefined,'coop-card-head');
-      head.append(el('h3',row.coop_name),el('span','직접 기록','badge'));
+      head.append(el('h3',row.coop_name),el('span','본인 입력','badge'));
       card.append(head,el('p','현재 출자금 '+n(row.capital_amount,'원')));
-      const dates=[row.joined_on&&'가입일 '+dateOnly(row.joined_on),row.as_of_date&&'기준일 '+dateOnly(row.as_of_date)].filter(Boolean);
+      const dates=[row.joined_on&&'가입일 '+dateOnly(row.joined_on),row.as_of_date&&'출자금 기준일 '+dateOnly(row.as_of_date)].filter(Boolean);
       if(dates.length)card.append(el('p',dates.join(' · '),'coop-meta'));
+      const dividends=personalDividends(row);
+      if(dividends.length){
+        const history=el('div',undefined,'personal-dividend-history');
+        history.append(el('strong','배당'),...dividends.map(item=>el('p',item.fiscal_year+'년 귀속 · '+n(item.amount,'원'))));
+        card.append(history);
+      }
       if(officialNames.has(comparableName(row.coop_name)))card.append(el('p',
         '연결된 조합 자료에 같은 이름이 있습니다. 같은 조합이면 중복 합산되지 않도록 이 기록을 삭제해 주세요.','personal-note'));
       const actions=el('div',undefined,'actions');
@@ -203,11 +210,13 @@
       }
       card.append(actions);return card;
     }));
-    if(!personalRows.length&&personalLoaded)list.append(el('p','직접 기록한 조합이 없습니다.'));
+    if(!personalRows.length&&personalLoaded)list.append(el('p','등록한 출자 기록이 없습니다.'));
     if(active)[...list.querySelectorAll('button')].find(b=>b.dataset.personalAction===active)?.focus({preventScroll:true});
   }
   const cleanPersonalRows=items=>items.filter(row=>row&&typeof row.coop_name==='string'&&
     /^[0-9a-f-]{36}$/i.test(row.id)&&/^\d{1,12}$/.test(String(row.capital_amount))&&typeof row.updated_at==='string');
+  const personalDividends=row=>(Array.isArray(row?.dividends)?row.dividends:[]).filter(x=>x&&
+    Number.isInteger(x.fiscal_year)&&x.fiscal_year>=1900&&x.fiscal_year<=nowYear&&/^\d{1,12}$/.test(String(x.amount)));
   async function loadPersonal(){
     const owner=identity,epoch=personalEpoch,turn=++personalRequest;
     if(!owner)return;
@@ -216,7 +225,7 @@
       if(owner!==identity||epoch!==personalEpoch||turn!==personalRequest)return;
       personalRows=cleanPersonalRows(items);personalLoaded=true;personalFailed=false;personalMessage('personal-status');drawPersonal();
     }catch{if(owner===identity&&epoch===personalEpoch&&turn===personalRequest){
-      personalFailed=true;personalMessage('personal-status','직접 기록을 불러오지 못했습니다.');
+      personalFailed=true;personalMessage('personal-status','출자 기록을 불러오지 못했습니다.');
       drawPersonal();
     }}
   }
@@ -237,6 +246,39 @@
     }
     return numberScript;
   }
+  function addPersonalDividend(item,focus=false){
+    const row=el('div',undefined,'personal-dividend-row');
+    const year=el('input');year.type='number';year.min='1900';year.max=String(nowYear);year.step='1';
+    year.inputMode='numeric';year.dataset.dividendYear='';
+    const amount=el('input');amount.type='text';
+    amount.setAttribute('min','0');amount.setAttribute('max','999999999999');amount.setAttribute('step','1');
+    amount.inputMode='numeric';amount.dataset.numberGroup='';amount.dataset.dividendAmount='';
+    const yearLabel=el('label','귀속연도'),amountLabel=el('label','받은 금액 (원)');
+    yearLabel.append(year);amountLabel.append(amount);
+    const remove=el('button','삭제');remove.type='button';remove.setAttribute('aria-label','배당 항목 삭제');
+    remove.addEventListener('click',()=>{
+      const next=row.nextElementSibling?.querySelector('input')||$('personal-dividend-add');
+      row.remove();next.focus();
+    });
+    row.append(yearLabel,amountLabel,remove);$('personal-dividend-rows').append(row);
+    globalThis.ERPNumberInput.refresh(row);
+    year.value=item?.fiscal_year??'';amount.value=item?.amount??'';
+    if(focus)year.focus();
+  }
+  function readPersonalDividends(){
+    const dividends=[],years=new Set();
+    for(const row of $('personal-dividend-rows').children){
+      const year=row.querySelector('[data-dividend-year]').value;
+      const amount=globalThis.ERPNumberInput.raw(row.querySelector('[data-dividend-amount]').value);
+      if(!year&&!amount)continue;
+      if(!/^\d{4}$/.test(year)||Number(year)<1900||Number(year)>nowYear||!/^\d{1,12}$/.test(amount))
+        throw new Error('배당의 귀속연도와 받은 금액을 함께 입력해 주세요.');
+      const fiscal_year=Number(year);
+      if(years.has(fiscal_year))throw new Error('같은 귀속연도의 배당은 한 줄에 입력해 주세요.');
+      years.add(fiscal_year);dividends.push({fiscal_year,amount:Number(amount)});
+    }
+    return dividends;
+  }
   async function openPersonal(row=null){
     if(!identity||$('dashboard').hidden||$('personal-dialog').open||$('personal-add').disabled)return;
     const owner=identity,epoch=personalEpoch;
@@ -246,9 +288,11 @@
       if(owner!==identity||epoch!==personalEpoch||$('dashboard').hidden)return;
       input.refresh($('personal-form'));
       personalEdit={owner,epoch,id:row?.id||crypto.randomUUID(),revision:row?.updated_at||null};
-      $('personal-heading').textContent=row?'직접 기록 수정':'조합 직접 기록';
+      $('personal-heading').textContent=row?'출자 기록 수정':'조합 수기 입력';
       $('personal-name').value=row?.coop_name||'';$('personal-amount').value=row?.capital_amount??'';
-      $('personal-joined').value=row?.joined_on||'';$('personal-as-of').value=row?.as_of_date||'';
+      $('personal-joined').value=row?.joined_on||'';
+      $('personal-dividend-rows').replaceChildren();
+      for(const item of personalDividends(row))addPersonalDividend(item);
       personalMessage('personal-form-status');$('personal-dialog').showModal();$('personal-name').focus();
     }catch{if(owner===identity&&epoch===personalEpoch)personalMessage('personal-status','입력 화면을 불러오지 못했습니다.');}
     finally{if(owner===identity&&epoch===personalEpoch)$('personal-add').disabled=false;}
@@ -256,7 +300,7 @@
   function openPersonalDelete(row){
     if(!identity||$('dashboard').hidden)return;
     personalDelete={owner:identity,epoch:personalEpoch,id:row.id,revision:row.updated_at};
-    $('personal-delete-name').textContent=row.coop_name+' 직접 기록을 삭제할까요?';
+    $('personal-delete-name').textContent=row.coop_name+' 출자 기록을 삭제할까요?';
     personalMessage('personal-delete-status');$('personal-delete-dialog').showModal();
   }
   const personalCurrent=ctx=>ctx&&ctx.owner===identity&&ctx.epoch===personalEpoch;
@@ -265,14 +309,15 @@
     personalMessage(target,changed?'다른 화면에서 기록이 변경됐습니다. 이 창을 닫고 다시 선택해 주세요.':'요청을 처리하지 못했습니다. 다시 시도해 주세요.');
     if(changed)void loadPersonal();
   }
-  for(const id of ['personal-joined','personal-as-of'])$(id).max=today;
+  $('personal-joined').max=today;
+  $('personal-dividend-add').addEventListener('click',()=>{if(!personalBusy&&personalCurrent(personalEdit))addPersonalDividend(null,true);});
   $('personal-add').addEventListener('click',()=>void openPersonal());
   $('personal-cancel').addEventListener('click',()=>$('personal-dialog').close());
   $('personal-delete-cancel').addEventListener('click',()=>$('personal-delete-dialog').close());
   for(const id of ['personal-dialog','personal-delete-dialog'])$(id).addEventListener('cancel',e=>{if(personalBusy)e.preventDefault();});
   $('personal-dialog').addEventListener('close',()=>{
     if($('personal-dialog').open)return;
-    personalEdit=null;$('personal-form').reset();personalMessage('personal-form-status');
+    personalEdit=null;$('personal-form').reset();$('personal-dividend-rows').replaceChildren();personalMessage('personal-form-status');
   });
   $('personal-delete-dialog').addEventListener('close',()=>{
     if($('personal-delete-dialog').open)return;
@@ -283,20 +328,22 @@
     const ctx=personalEdit;
     if(personalBusy||!personalCurrent(ctx))return;
     const name=$('personal-name').value.trim(),raw=globalThis.ERPNumberInput.raw($('personal-amount').value);
-    const joined=$('personal-joined').value||null,asOf=$('personal-as-of').value||null;
+    const joined=$('personal-joined').value||null;
     if(!name||!/^\d{1,12}$/.test(raw)){
       personalMessage('personal-form-status','조합명과 현재 출자금을 확인해 주세요.');return;
     }
-    if(joined&&asOf&&joined>asOf){personalMessage('personal-form-status','금액 기준일은 가입일보다 빠를 수 없습니다.');return;}
+    let dividends;
+    try{dividends=readPersonalDividends();}
+    catch(err){personalMessage('personal-form-status',err.message);return;}
     personalControls(true);
     try{
-      const row=await request('coopco_save_my_personal_record',{p_expected_user_id:ctx.owner,p_id:ctx.id,p_updated_at:ctx.revision,
-        p_coop_name:name,p_capital_amount:Number(raw),p_joined_on:joined,p_as_of_date:asOf});
+      const row=await request('coopco_save_my_personal_record_v2',{p_expected_user_id:ctx.owner,p_id:ctx.id,p_updated_at:ctx.revision,
+        p_coop_name:name,p_capital_amount:Number(raw),p_joined_on:joined,p_dividends:dividends});
       if(!personalCurrent(ctx))return;
       if(!cleanPersonalRows([row]).length)throw new Error();
       personalRequest++;
       personalRows=[row,...personalRows.filter(x=>x.id!==row.id)];drawPersonal();
-      $('personal-dialog').close();personalMessage('personal-status','직접 기록을 저장했습니다.',false);
+      $('personal-dialog').close();personalMessage('personal-status','출자 기록을 저장했습니다.',false);
       $('personal-add').focus({preventScroll:true});
       if(!personalLoaded)void loadPersonal();
     }catch(err){if(personalCurrent(ctx))personalFailure(err,'personal-form-status');}
@@ -311,7 +358,7 @@
       if(!personalCurrent(ctx))return;
       if(ok!==true)throw new Error();
       personalRequest++;personalRows=personalRows.filter(row=>row.id!==ctx.id);drawPersonal();
-      $('personal-delete-dialog').close();personalMessage('personal-status','직접 기록을 삭제했습니다.',false);
+      $('personal-delete-dialog').close();personalMessage('personal-status','출자 기록을 삭제했습니다.',false);
       $('personal-add').focus({preventScroll:true});
     }catch(err){if(personalCurrent(ctx))personalFailure(err,'personal-delete-status');}
     finally{if(personalCurrent(ctx))personalControls(false);}

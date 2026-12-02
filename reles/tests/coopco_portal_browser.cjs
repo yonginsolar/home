@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs');
 const { createHash } = require('node:crypto');
 
 const hub='https://coopco.kr', hs='https://hcrec.kr', yg='https://www.yonginsolar.kr';
+const kstDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
 const actor='synthetic-a', other='synthetic-b';
 const session=id=>({access_token:'synthetic-'+id,refresh_token:'synthetic-refresh',user:{id}});
 const hostedKey='coopco-member-auth-v1', localKey='sb-ifdqlwxgqgsvnawmhlfc-auth-token';
@@ -76,10 +77,12 @@ function install(context, options) {
       if(name==='coopco_list_my_pending_signatures')return json(route,docState?[{coop_id:coopId,id:doc,
         title:'본인만 볼 합성 서명',display_name:'화성 합성 조합',portal_origin:hs}]:[]);
       if(name==='coopco_list_my_personal_records')return json(route,[...records.values()].filter(r=>r.owner===args.p_expected_user_id));
-      if(name==='coopco_save_my_personal_record'){
+      if(name==='coopco_save_my_personal_record_v2'){
         options.onSave?.(args);
+        const current=records.get(args.p_id);
         const newRow={id:args.p_id,owner:args.p_expected_user_id,coop_name:args.p_coop_name,capital_amount:args.p_capital_amount,
-          joined_on:args.p_joined_on,as_of_date:args.p_as_of_date,updated_at:new Date().toISOString()};
+          joined_on:args.p_joined_on,as_of_date:current?.capital_amount===args.p_capital_amount?current.as_of_date:kstDay,
+          dividends:args.p_dividends,updated_at:new Date().toISOString()};
         records.set(args.p_id,newRow);return json(route,newRow);
       }
       if(name==='coopco_delete_my_personal_record'){records.delete(args.p_id);return json(route,true);}
@@ -137,14 +140,33 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       assert.doesNotMatch(await p.locator('#activity').innerText(),/가족에게 배정/);
       await p.locator('#personal-add').click();
       await p.locator('#personal-dialog').waitFor();
+      assert.equal(await p.locator('#personal-heading').innerText(),'조합 수기 입력');
+      assert.equal(await p.locator('#personal-as-of').count(),0);
       await p.locator('#personal-name').fill('화성 합성 조합');
       await p.locator('#personal-amount').fill('12,345');
+      await p.locator('#personal-dividend-add').click();
+      let dividendRows=p.locator('.personal-dividend-row');
+      await dividendRows.nth(0).getByLabel('귀속연도').fill('2025');
       await p.locator('#personal-save').click();
-      await p.getByText('직접 기록한 출자금 12,345원').waitFor();
+      await p.getByText('배당의 귀속연도와 받은 금액을 함께 입력해 주세요.').waitFor();
+      assert.equal(saved.length,0);
+      await dividendRows.nth(0).getByLabel('받은 금액 (원)').fill('2,500');
+      await p.locator('#personal-dividend-add').click();
+      await dividendRows.nth(1).getByLabel('귀속연도').fill('2025');
+      await dividendRows.nth(1).getByLabel('받은 금액 (원)').fill('1800');
+      await p.locator('#personal-save').click();
+      await p.getByText('같은 귀속연도의 배당은 한 줄에 입력해 주세요.').waitFor();
+      assert.equal(saved.length,0);
+      await dividendRows.nth(1).getByLabel('귀속연도').fill('2024');
+      await p.locator('#personal-save').click();
+      await p.getByText('본인 입력 출자금 12,345원').waitFor();
+      await p.getByText('출자금 기준일 '+kstDay).waitFor();
+      await p.getByText('2025년 귀속 · 2,500원').waitFor();
+      await p.getByText('2024년 귀속 · 1,800원').waitFor();
       await p.getByText(/같은 이름이 있습니다/).waitFor();
       const capital=p.locator('#capital-metric');
       assert.equal(await capital.locator('.value').innerText(),'112,345원');
-      assert.match(await capital.innerText(),/조합 확인 100,000원[\s\S]*직접 기록 12,345원[\s\S]*중복될 수/);
+      assert.match(await capital.innerText(),/조합 확인 100,000원[\s\S]*본인 입력 12,345원[\s\S]*중복될 수/);
       await p.locator('#family').check();
       await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='114,845원');
       await p.locator('#organization').check();
@@ -155,24 +177,32 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.locator('#report-open').click();
       await p.locator('#report-content .report-card').waitFor();
       assert.match(await p.locator('#report-content').innerText(),/100,000원/);
-      assert.doesNotMatch(await p.locator('#report-content').innerText(),/112,345원|12,345원|직접 기록/);
+      assert.doesNotMatch(await p.locator('#report-content').innerText(),/112,345원|12,345원|2,500원|본인 입력/);
       await p.locator('#report button').getByText('닫기').click();
       await p.getByRole('button',{name:'화성 합성 조합 수정'}).click();
       await p.locator('#personal-amount').fill('12345');
       assert.equal(await p.locator('#personal-amount').inputValue(),'12,345');
+      await dividendRows.nth(0).getByLabel('받은 금액 (원)').fill('3500');
+      assert.equal(await dividendRows.nth(0).getByLabel('받은 금액 (원)').inputValue(),'3,500');
+      await dividendRows.nth(1).getByRole('button',{name:'배당 항목 삭제'}).click();
       await p.locator('#personal-save').click();
       await p.locator('#personal-dialog').waitFor({state:'hidden'});
       assert.equal(saved.length,2);
       assert.deepEqual(saved.map(v=>v.p_capital_amount),[12345,12345]);
       assert.equal(saved[0].p_id,saved[1].p_id);
+      assert.equal(Object.hasOwn(saved[0],'p_as_of_date'),false);
+      assert.deepEqual(saved[0].p_dividends,[{fiscal_year:2025,amount:2500},{fiscal_year:2024,amount:1800}]);
+      assert.deepEqual(saved[1].p_dividends,[{fiscal_year:2025,amount:3500}]);
       await p.reload();
-      await p.getByText('직접 기록한 출자금 12,345원').waitFor();
+      await p.getByText('본인 입력 출자금 12,345원').waitFor();
+      await p.getByText('2025년 귀속 · 3,500원').waitFor();
+      assert.equal(await p.getByText('2024년 귀속 · 1,800원').count(),0);
       await p.getByRole('button',{name:'화성 합성 조합 삭제'}).click();
       await p.locator('#personal-delete-cancel').click();
-      await p.getByText('직접 기록한 출자금 12,345원').waitFor();
+      await p.getByText('본인 입력 출자금 12,345원').waitFor();
       await p.getByRole('button',{name:'화성 합성 조합 삭제'}).click();
       await p.locator('#personal-delete-confirm').click();
-      await p.getByText('직접 기록을 삭제했습니다.').waitFor();
+      await p.getByText('출자 기록을 삭제했습니다.').waitFor();
       assert.equal(await p.locator('#personal-summary').isVisible(),false);
       assert.equal(await capital.locator('.value').innerText(),'100,000원');
       assert.doesNotMatch(await capital.innerText(),/중복될 수/);
@@ -223,13 +253,13 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.locator('#personal-name').fill('연결되지 않은 가상 조합');
       await p.locator('#personal-amount').fill('0');
       await p.locator('#personal-save').click();
-      await p.getByText('직접 기록한 출자금 0원').waitFor();
+      await p.getByText('본인 입력 출자금 0원').waitFor();
       assert.equal(await p.locator('#capital-metric .value').innerText(),'0원');
       assert.equal(await p.locator('#metrics .metric:visible').count(),1);
       await p.evaluate(([k,v])=>{localStorage.setItem(k,JSON.stringify(v));dispatchEvent(new Event('test-account-change'));},[hostedKey,session(other)]);
       await p.locator('#personal-view').waitFor();
       await p.locator('#personal-view').click();
-      await p.getByText('직접 기록한 조합이 없습니다.').waitFor();
+      await p.getByText('등록한 출자 기록이 없습니다.').waitFor();
       assert.equal(await p.getByText('연결되지 않은 가상 조합').count(),0);
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
       await ctx.close();

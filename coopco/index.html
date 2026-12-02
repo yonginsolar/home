@@ -10,10 +10,10 @@
   <link rel="manifest" href="/coopco/manifest.webmanifest?v=1">
   <link rel="apple-touch-icon" href="/coopco/icon-192.png?v=1">
   <link rel="icon" href="/coopco/icon-192.png?v=1">
-  <link rel="stylesheet" href="/coopco/coopco.css?v=4" integrity="sha384-76AZXMg9dLriOmxM9ekxE99t7JSXDp2AAKYhelmlYe8nGWRljs0ziRqyZz276oBQ" crossorigin="anonymous">
+  <link rel="stylesheet" href="/coopco/coopco.css?v=5" integrity="sha384-5q183OMFaBiaDlzXmRrc23zTNyspgmloPMASkCTSjPeUQtawTnOHpukukEvoft3N" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <script defer src="/coopco/coopco_handoff.js?v=1" integrity="sha384-5OPXsqbHKoN7Vizl8iC2mHpj4louSU7lauAHCHQpmrBX4IHCd90B+jfOyqNkqWKM" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_app.js?v=5" integrity="sha384-uhKUD8/6mEarT6OOR5dJZxlaoH3eQqXFazbcMoprMiZAwJaUl9D3wFRooNJFFd4u" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_app.js?v=6" integrity="sha384-A4/FNU2leDOCs9A7hPYY5/qRUOPJxGhl6rKS8EvAKOBf2DbcP1k1SbD9lvc1XKzS" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head">
@@ -54,7 +54,7 @@
       </form>
       <section id="promo-preference" class="promo-status" hidden aria-label="통합 소식·모집 수신 상태"></section>
       <section id="external-settings" class="promo-status" hidden aria-label="조합 자료 연결"></section>
-      <div class="actions" id="personal-entry" hidden><button id="personal-view" type="button">직접 기록 보기</button></div>
+      <div class="actions" id="personal-entry" hidden><button id="personal-view" type="button">내 출자 기록 보기</button></div>
     </section>
     <div id="dashboard" hidden>
       <section id="external-pending" class="panel" hidden aria-label="조합 자료 확인"></section>
@@ -76,7 +76,7 @@
       <section id="urgent" class="panel" hidden><h2>다가오는 총회</h2><div id="urgent-list" class="record-list" data-scope-result></div></section>
       <section id="my-coops"><h2>내가 가입한 협동조합</h2><div id="coops" class="coops" data-scope-result></div></section>
       <section class="panel" id="personal">
-        <div class="bar"><h2>직접 기록한 조합</h2><button id="personal-add" type="button">＋ 조합 직접 기록</button></div>
+        <div class="bar"><h2>내 출자 기록</h2><button id="personal-add" type="button">＋ 조합 수기 입력</button></div>
         <p id="personal-summary" hidden></p>
         <p id="personal-status" role="status" hidden></p>
         <div id="personal-list" class="coops"></div>
@@ -104,18 +104,22 @@
   <dialog id="details"><div class="dialog-body"><h2 id="details-title"></h2><div id="details-content" class="record-list"></div><form method="dialog"><button>닫기</button></form></div></dialog>
   <dialog id="signature-dialog" aria-labelledby="signature-heading"><div class="dialog-body"><h2 id="signature-heading">서명할 문서</h2><div id="signature-list" class="record-list"></div><form method="dialog"><button>닫기</button></form></div></dialog>
   <dialog id="personal-dialog" aria-labelledby="personal-heading"><div class="dialog-body">
-    <h2 id="personal-heading">조합 직접 기록</h2>
+    <h2 id="personal-heading">조합 수기 입력</h2>
     <form id="personal-form" class="personal-fields">
       <label for="personal-name">조합명</label><input id="personal-name" type="text" required maxlength="120" autocomplete="off">
       <label for="personal-amount">현재 출자금 (원)</label><input id="personal-amount" type="text" inputmode="numeric" data-number-group min="0" max="999999999999" step="1" required autocomplete="off">
       <label for="personal-joined">가입일 (선택)</label><input id="personal-joined" type="date" min="1900-01-01">
-      <label for="personal-as-of">금액 기준일 (선택)</label><input id="personal-as-of" type="date" min="1900-01-01">
+      <fieldset class="personal-dividends">
+        <legend>배당 (선택)</legend>
+        <div id="personal-dividend-rows"></div>
+        <button id="personal-dividend-add" type="button">＋ 배당 추가</button>
+      </fieldset>
       <p id="personal-form-status" role="status" hidden></p>
       <div class="actions"><button id="personal-cancel" type="button">취소</button><button id="personal-save" class="primary" type="submit">저장</button></div>
     </form>
   </div></dialog>
   <dialog id="personal-delete-dialog" aria-labelledby="personal-delete-heading"><div class="dialog-body">
-    <h2 id="personal-delete-heading">직접 기록 삭제</h2>
+    <h2 id="personal-delete-heading">출자 기록 삭제</h2>
     <p id="personal-delete-name"></p>
     <p id="personal-delete-status" role="status" hidden></p>
     <div class="actions"><button id="personal-delete-cancel" type="button" autofocus>취소</button><button id="personal-delete-confirm" type="button">삭제</button></div>

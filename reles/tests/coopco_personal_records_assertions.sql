@@ -87,7 +87,8 @@ begin
     raise exception 'stale delete';exception when raise_exception then assert sqlerrm='COOPCO_PERSONAL_RECORD_CHANGED';end;
   begin perform public.coopco_save_my_personal_record(a,candidate,changed,'가상',-10,null,null);
     raise exception 'negative amount';exception when invalid_parameter_value then null;end;
-  begin perform public.coopco_save_my_personal_record(a,candidate,changed,'가상',100,date '2026-12-01',date '2026-11-01');
+  begin perform public.coopco_save_my_personal_record(a,candidate,changed,'가상',100,
+    (now() at time zone 'Asia/Seoul')::date+1,null);
     raise exception 'bad date';exception when invalid_parameter_value then null;end;
   assert public.coopco_delete_my_personal_record(a,candidate,changed);
   assert public.coopco_list_my_personal_records(a)='[]';

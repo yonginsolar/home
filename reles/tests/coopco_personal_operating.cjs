@@ -7,6 +7,7 @@ const {readFileSync}=require('node:fs');
 const {chromium}=require(process.env.COOPCO_PLAYWRIGHT||'playwright');
 const hub='https://coopco.kr', api='https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const userId='11000000-0000-4000-a000-000000000001', coopId='22000000-0000-4000-a000-000000000002';
+const kstDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
 const documentId='33000000-0000-4000-a000-000000000003', owner={id:userId,email:'synthetic@example.invalid'};
 const sri=b=>createHash('sha384').update(b).digest('base64');
 const bytes=file=>readFileSync(file);
@@ -57,11 +58,14 @@ async function synthetic(context,withSignature){
     if(f==='coopco_list_my_personal_records'){
       assert.equal(a.p_expected_user_id,userId);return send([...items.values()]);
     }
-    if(f==='coopco_save_my_personal_record'){
+    if(f==='coopco_save_my_personal_record_v2'){
       assert.equal(a.p_expected_user_id,userId);
       assert.equal(a.p_updated_at,items.get(a.p_id)?.updated_at||null);
+      assert.equal(Object.hasOwn(a,'p_as_of_date'),false);
+      const current=items.get(a.p_id);
       const row={id:a.p_id,coop_name:a.p_coop_name,capital_amount:a.p_capital_amount,joined_on:a.p_joined_on,
-        as_of_date:a.p_as_of_date,updated_at:new Date(1800000000000+revision++).toISOString()};
+        as_of_date:current?.capital_amount===a.p_capital_amount?current.as_of_date:kstDay,
+        dividends:a.p_dividends,updated_at:new Date(1800000000000+revision++).toISOString()};
       items.set(row.id,row);return send(row);
     }
     if(f==='coopco_delete_my_personal_record'){
@@ -89,7 +93,7 @@ async function test(browser,width){
     const p=await ctx.newPage(),errors=[];
     p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
     await p.goto(hub);await p.locator('#dashboard').waitFor();
-    await p.getByText('직접 기록한 조합이 없습니다.').waitFor();
+    await p.getByText('등록한 출자 기록이 없습니다.').waitFor();
     if(width===1280){
       await p.locator('#my-signatures').click();
       await p.getByText('합성 서명 문서').waitFor();
@@ -97,11 +101,17 @@ async function test(browser,width){
     }else assert.equal(await p.locator('#my-signatures').isVisible(),false);
     assert.doesNotMatch(await p.locator('#dashboard').innerText(),/서명 대기|합성 서명 문서/);
     await p.locator('#personal-add').click();
+    assert.equal(await p.locator('#personal-as-of').count(),0);
     await p.locator('#personal-name').fill('합성 조합');
     await p.locator('#personal-amount').fill('12,345');
+    await p.locator('#personal-dividend-add').click();
+    await p.getByLabel('귀속연도').fill('2025');
+    await p.getByLabel('받은 금액 (원)').fill('2,500');
     await p.locator('#personal-save').click();
     const amount=p.locator('#capital-metric .value');
     await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='112,345원');
+    await p.getByText('출자금 기준일 '+kstDay).waitFor();
+    await p.getByText('2025년 귀속 · 2,500원').waitFor();
     assert.match(await p.locator('#capital-metric').innerText(),/중복될 수/);
     await p.getByRole('button',{name:'합성 조합 수정'}).click();
     await p.locator('#personal-amount').fill('20000');
@@ -109,7 +119,7 @@ async function test(browser,width){
     await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='120,000원');
     await p.getByRole('button',{name:'합성 조합 삭제'}).click();
     await p.locator('#personal-delete-confirm').click();
-    await p.getByText('직접 기록을 삭제했습니다.').waitFor();
+    await p.getByText('출자 기록을 삭제했습니다.').waitFor();
     assert.equal(await amount.innerText(),'100,000원');
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
     assert.deepEqual(errors,[]);
