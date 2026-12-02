@@ -82,14 +82,15 @@ function install(context, options) {
         const current=records.get(args.p_id);
         const newRow={id:args.p_id,owner:args.p_expected_user_id,coop_name:args.p_coop_name,capital_amount:args.p_capital_amount,
           joined_on:args.p_joined_on,as_of_date:current?.capital_amount===args.p_capital_amount?current.as_of_date:kstDay,
-          dividends:args.p_dividends,updated_at:new Date().toISOString()};
+          dividends:args.p_dividends,created_at:current?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};
         records.set(args.p_id,newRow);return json(route,newRow);
       }
       if(name==='coopco_delete_my_personal_record'){records.delete(args.p_id);return json(route,true);}
       const report={coop_id:coopId,display_name:'화성 합성 조합',portal_origin:hs,member_number:'TEST-001',
-        join_date:'2026-09-01',capital_amount:100000+(args.p_include_family?2500:0)+(args.p_include_organization?5000:0),shares:1,points:null,dividend_amount:null,
+        join_date:'2026-09-01',capital_amount:100000+(args.p_include_family?2500:0)+(args.p_include_organization?5000:0),shares:1,points:54321,dividend_amount:null,
         estimated_kwh:10+Number(args.p_include_family||false)*5+Number(args.p_include_organization||false)*2,
         estimated_co2_kg:4.59,estimated_trees:0.7,attended_count:1,signed_count:0,
+        dividend_history:[{fiscal_year:2023,net_amount:777,capital_dividend_gross:300,usage_dividend_gross:555}],
         notices:[{id:doc,title:'가족에게 배정된 합성 서명',pending_signature:true,doc_type:'MINUTES'},
           {id:coopId,title:'일반 합성 공지',pending_signature:false,doc_type:'NOTICE'}],schedule:[]};
       if(name==='coopco_get_my_dashboard'||name==='coopco_get_annual_report')return json(route,[report]);
@@ -131,7 +132,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.goto(hub);
       await p.locator('#dashboard').waitFor();
       assert.equal(await p.locator('#metrics .metric').count(),4);
-      assert.match(await p.locator('#metrics').innerText(),/0원.*0P/s);
+      assert.match(await p.locator('#metrics').innerText(),/0원.*54,321P/s);
       await p.locator('#my-signatures').waitFor();
       assert.equal(await p.locator('#urgent').isVisible(),false);
       assert.doesNotMatch(await p.locator('#dashboard').innerText(),/서명 대기|본인만 볼 합성 서명/);
@@ -140,6 +141,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       assert.doesNotMatch(await p.locator('#activity').innerText(),/가족에게 배정/);
       await p.locator('#personal-add').click();
       await p.locator('#personal-dialog').waitFor();
+      await p.getByText('받은 배당 (선택)',{exact:true}).waitFor();
       assert.equal(await p.locator('#personal-heading').innerText(),'조합 수기 입력');
       assert.equal(await p.locator('#personal-as-of').count(),0);
       await p.locator('#personal-name').fill('화성 합성 조합');
@@ -160,9 +162,23 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await dividendRows.nth(1).getByLabel('귀속연도').fill('2024');
       await p.locator('#personal-save').click();
       await p.getByText('본인 입력 출자금 12,345원').waitFor();
-      await p.getByText('출자금 기준일 '+kstDay).waitFor();
+      const accordion=p.locator('#personal-list .personal-dividend-history');
+      assert.equal(await accordion.locator('summary').innerText(),'총배당 4,300원');
+      assert.equal(await accordion.getByText('2025년 귀속 · 2,500원').isVisible(),false);
+      await accordion.locator('summary').click();
       await p.getByText('2025년 귀속 · 2,500원').waitFor();
       await p.getByText('2024년 귀속 · 1,800원').waitFor();
+      await accordion.locator('summary').click();
+      await p.locator('#activity-tabs [data-tab=history]').click();
+      const activity=p.locator('#activity');
+      assert.match(await activity.innerText(),/2025년 귀속 · 본인 입력[^]*\+2,500원/);
+      assert.match(await activity.innerText(),/2023년 귀속[^]*\+777원/);
+      assert.match(await activity.innerText(),/출자배당 300원 · 이용고배당 555원 \(세전\)/);
+      assert.doesNotMatch(await activity.innerText(),/54,321/);
+      assert.doesNotMatch(await p.locator('#personal-list').innerText(),/출자배당|이용고배당/);
+      await p.locator('#coop-filter').getByRole('button',{name:'화성 합성 조합 (본인 입력)',exact:true}).click();
+      assert.doesNotMatch(await activity.innerText(),/\+777원/);
+      await p.locator('#coop-filter').getByRole('button',{name:'전체'}).click();
       await p.getByText(/같은 이름이 있습니다/).waitFor();
       const capital=p.locator('#capital-metric');
       assert.equal(await capital.locator('.value').innerText(),'112,345원');
@@ -180,6 +196,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       assert.doesNotMatch(await p.locator('#report-content').innerText(),/112,345원|12,345원|2,500원|본인 입력/);
       await p.locator('#report button').getByText('닫기').click();
       await p.getByRole('button',{name:'화성 합성 조합 수정'}).click();
+      await p.getByText('출자금 기준일 '+kstDay).waitFor();
       await p.locator('#personal-amount').fill('12345');
       assert.equal(await p.locator('#personal-amount').inputValue(),'12,345');
       await dividendRows.nth(0).getByLabel('받은 금액 (원)').fill('3500');
@@ -195,6 +212,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       assert.deepEqual(saved[1].p_dividends,[{fiscal_year:2025,amount:3500}]);
       await p.reload();
       await p.getByText('본인 입력 출자금 12,345원').waitFor();
+      await p.locator('#personal-list .personal-dividend-history summary').click();
       await p.getByText('2025년 귀속 · 3,500원').waitFor();
       assert.equal(await p.getByText('2024년 귀속 · 1,800원').count(),0);
       await p.getByRole('button',{name:'화성 합성 조합 삭제'}).click();
@@ -256,6 +274,32 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.getByText('본인 입력 출자금 0원').waitFor();
       assert.equal(await p.locator('#capital-metric .value').innerText(),'0원');
       assert.equal(await p.locator('#metrics .metric:visible').count(),1);
+      async function add(name,joined,dividend){
+        await p.locator('#personal-add').click();
+        await p.locator('#personal-name').fill(name);await p.locator('#personal-amount').fill('0');
+        if(joined)await p.locator('#personal-joined').fill(joined);
+        if(dividend){
+          await p.locator('#personal-dividend-add').click();
+          await p.getByLabel('귀속연도').fill('2025');await p.getByLabel('받은 금액 (원)').fill('2500');
+        }
+        await p.locator('#personal-save').click();
+        await p.locator('#personal-list').getByRole('heading',{name,exact:true}).waitFor();
+      }
+      await add('가입일 최근 조합','2024-03-01',false);
+      await add('두 번째 날짜 없는 조합',null,false);
+      await add('가입일 오래된 조합','2017-03-01',true);
+      const ordered=['가입일 오래된 조합','가입일 최근 조합','연결되지 않은 가상 조합','두 번째 날짜 없는 조합'];
+      assert.deepEqual(await p.locator('#personal-list h3').allTextContents(),ordered);
+      await p.getByRole('button',{name:'두 번째 날짜 없는 조합 수정'}).click();
+      await p.locator('#personal-amount').fill('100');
+      await p.locator('#personal-save').click();
+      await p.locator('#personal-dialog').waitFor({state:'hidden'});
+      assert.deepEqual(await p.locator('#personal-list h3').allTextContents(),ordered);
+      await p.reload();
+      await p.locator('#personal-view').click();
+      await p.locator('#personal-list h3').last().waitFor();
+      assert.deepEqual(await p.locator('#personal-list h3').allTextContents(),ordered);
+      assert.match(await p.locator('#activity').innerText(),/가입일 오래된 조합 · 2025년 귀속 · 본인 입력/);
       await p.evaluate(([k,v])=>{localStorage.setItem(k,JSON.stringify(v));dispatchEvent(new Event('test-account-change'));},[hostedKey,session(other)]);
       await p.locator('#personal-view').waitFor();
       await p.locator('#personal-view').click();
@@ -263,7 +307,7 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       assert.equal(await p.getByText('연결되지 않은 가상 조합').count(),0);
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
       await ctx.close();
-      console.log(width+': no-signature state, unlinked personal-only mode, zero amount and account switching passed');
+      console.log(width+': personal-only mode, join-date and entry-order sorting, dividends and account switching passed');
     }
     for(const mode of ['existing','race','reverse']){
       const ctx=await browser.newContext({serviceWorkers:'block'});let concurrent;

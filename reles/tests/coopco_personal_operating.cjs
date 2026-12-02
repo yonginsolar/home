@@ -49,7 +49,9 @@ async function synthetic(context,withSignature){
     if(u.pathname==='/auth/v1/user')return send(owner);
     assert.match(u.pathname,/^\/rest\/v1\/rpc\//);
     const f=u.pathname.split('/').at(-1),a=req.postDataJSON()||{};
-    const coop={coop_id:coopId,display_name:'합성 조합',portal_origin:'https://hcrec.kr',capital_amount:100000,shares:1,schedule:[],notices:[]};
+    const coop={coop_id:coopId,display_name:'합성 조합',portal_origin:'https://hcrec.kr',capital_amount:100000,shares:1,points:54321,
+      dividend_history:[{fiscal_year:2024,net_amount:1500,capital_dividend_gross:800,usage_dividend_gross:900}],
+      schedule:[],notices:[]};
     if(f==='coopco_discover_my_coops')return send([{...coop,consent_status:'active'}]);
     if(f==='coopco_list_partner_coops')return send([]);
     if(f==='coopco_get_my_dashboard'||f==='coopco_get_annual_report')return send([coop]);
@@ -65,7 +67,8 @@ async function synthetic(context,withSignature){
       const current=items.get(a.p_id);
       const row={id:a.p_id,coop_name:a.p_coop_name,capital_amount:a.p_capital_amount,joined_on:a.p_joined_on,
         as_of_date:current?.capital_amount===a.p_capital_amount?current.as_of_date:kstDay,
-        dividends:a.p_dividends,updated_at:new Date(1800000000000+revision++).toISOString()};
+        dividends:a.p_dividends,created_at:current?.created_at||new Date().toISOString(),
+        updated_at:new Date(1800000000000+revision++).toISOString()};
       items.set(row.id,row);return send(row);
     }
     if(f==='coopco_delete_my_personal_record'){
@@ -110,10 +113,18 @@ async function test(browser,width){
     await p.locator('#personal-save').click();
     const amount=p.locator('#capital-metric .value');
     await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='112,345원');
-    await p.getByText('출자금 기준일 '+kstDay).waitFor();
+    const accordion=p.locator('#personal-list .personal-dividend-history');
+    assert.equal(await accordion.locator('summary').innerText(),'총배당 2,500원');
+    assert.equal(await accordion.getByText('2025년 귀속 · 2,500원').isVisible(),false);
+    await accordion.locator('summary').click();
     await p.getByText('2025년 귀속 · 2,500원').waitFor();
+    await p.locator('#activity-tabs [data-tab=history]').click();
+    assert.match(await p.locator('#activity').innerText(),/2025년 귀속 · 본인 입력/);
+    assert.match(await p.locator('#activity').innerText(),/출자배당 800원 · 이용고배당 900원 \(세전\)/);
+    assert.doesNotMatch(await p.locator('#activity').innerText(),/54,321/);
     assert.match(await p.locator('#capital-metric').innerText(),/중복될 수/);
     await p.getByRole('button',{name:'합성 조합 수정'}).click();
+    await p.getByText('출자금 기준일 '+kstDay).waitFor();
     await p.locator('#personal-amount').fill('20000');
     await p.locator('#personal-save').click();
     await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='120,000원');

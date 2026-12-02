@@ -8,10 +8,11 @@ dialog{width:min(660px,100% - 2rem);max-height:calc(100dvh - 2rem);border:1px so
 #dashboard[data-scope-updating] [data-scope-result]{visibility:hidden}
 #scope-error{color:#902a2a}
 .financial-section + .financial-section{margin-block-start:.85rem}
+.record .dividend-breakdown{flex-basis:100%;font-size:.86rem}
 .notice-record{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,17rem) 5.5rem;align-items:start}
 .notice-record>a{text-align:right;white-space:nowrap}
 @media(max-width:650px){.notice-record{grid-template-columns:minmax(0,1fr) 4.25rem;gap:.15rem .6rem}.notice-title{grid-column:1/-1}}
-body[data-personal-only] :is(.summary-hero .intro .actions,#metrics .metric:not(#capital-metric),#scope-error,.sun,#urgent,#my-coops,#combined){display:none!important}
+body[data-personal-only] :is(.summary-hero .intro .actions,#metrics .metric:not(#capital-metric),#scope-error,.sun,#urgent,#my-coops,#activity-tabs button:not([data-tab=history])){display:none!important}
 body[data-personal-only] #metrics{grid-template-columns:1fr}
 #capital-metric .metric-sub{display:grid;gap:.12rem}
 #personal .bar h2{margin:0}
@@ -23,7 +24,9 @@ body[data-personal-only] #metrics{grid-template-columns:1fr}
 .personal-dividend-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) auto;gap:.4rem;align-items:end;margin-bottom:.65rem}
 .personal-dividend-row label{display:grid;gap:.2rem;min-width:0}
 .personal-dividend-row input{width:100%;min-width:0}
-.personal-dividend-history{display:grid;gap:.2rem}
+.personal-dividend-history>summary{cursor:pointer;border-radius:6px;color:var(--navy);font-weight:700}
+.personal-dividend-history>summary:focus-visible{outline:3px solid #3286cf;outline-offset:3px}
+.personal-dividend-history>div{margin:.45rem 0 0 1.1rem;display:grid;gap:.2rem}
 .personal-note{font-size:.86rem;color:#694620}
 #personal-status[data-error=true],#personal-form-status,#personal-delete-status{color:#902a2a}
 @media screen{

@@ -144,6 +144,7 @@
     for(const id of ['personal-dialog','personal-delete-dialog'])if($(id).open)$(id).close();
     for(const id of ['personal-list','personal-summary','personal-delete-name','personal-dividend-rows'])$(id).replaceChildren();
     $('personal-summary').hidden=true;$('personal-add').disabled=false;
+    $('personal-recorded-date').hidden=true;$('personal-recorded-date').textContent='';
     $('personal-form').reset();personalControls(false);
     for(const id of ['personal-status','personal-form-status','personal-delete-status'])personalMessage(id);
   }
@@ -180,27 +181,40 @@
     if(overlap)parts.push(el('span','같은 이름의 조합이 있어 출자금이 중복될 수 있어요.','personal-note'));
     detail.replaceChildren(...parts);
   }
-  function drawPersonal(){
+  const personalKey=row=>'personal:'+row.id;
+  function comparePersonal(a,b){
+    const first=x=>x.joined_on||'9999-12-31';
+    const created=x=>Date.parse(x.created_at)||0;
+    const precise=x=>(String(x.created_at||'').match(/\.(\d+)/)?.[1]||'').padEnd(6,'0');
+    return first(a).localeCompare(first(b))||(created(a)-created(b))||
+      precise(a).localeCompare(precise(b))||a.id.localeCompare(b.id);
+  }
+  function drawPersonal(refreshHistory=true){
     const list=$('personal-list'),summary=$('personal-summary');
     const officialNames=new Set(rows.filter(c=>!c.source_type||c.source_type==='external_excel').map(c=>comparableName(c.display_name)));
     const active=list.contains(document.activeElement)?document.activeElement.dataset.personalAction:null;
+    const openDividends=new Set([...list.querySelectorAll('details[open]')].map(node=>node.dataset.personalId));
     summary.hidden=!personalRows.length;
     const sum=personalRows.reduce((s,row)=>s+BigInt(row.capital_amount),0n);
     drawCapital(sum,personalRows.some(row=>officialNames.has(comparableName(row.coop_name))));
     summary.textContent=personalRows.length?'본인 입력 출자금 '+number.format(sum)+'원':'';
-    list.replaceChildren(...personalRows.map(row=>{
+    list.replaceChildren(...personalRows.slice().sort(comparePersonal).map(row=>{
       const card=el('article',undefined,'panel coop-card');
       const head=el('div',undefined,'coop-card-head');
       head.append(el('h3',row.coop_name),el('span','본인 입력','badge'));
       card.append(head,el('p','현재 출자금 '+n(row.capital_amount,'원')));
-      const dates=[row.joined_on&&'가입일 '+dateOnly(row.joined_on),row.as_of_date&&'출자금 기준일 '+dateOnly(row.as_of_date)].filter(Boolean);
-      if(dates.length)card.append(el('p',dates.join(' · '),'coop-meta'));
       const dividends=personalDividends(row);
       if(dividends.length){
-        const history=el('div',undefined,'personal-dividend-history');
-        history.append(el('strong','배당'),...dividends.map(item=>el('p',item.fiscal_year+'년 귀속 · '+n(item.amount,'원'))));
+        const history=el('details',undefined,'personal-dividend-history'),entries=el('div');
+        history.dataset.personalId=row.id;history.open=openDividends.has(row.id);
+        const dividendTotal=dividends.reduce((acc,item)=>acc+BigInt(item.amount),0n);
+        const toggle=el('summary','총배당 '+capitalText(dividendTotal*100n));
+        toggle.dataset.personalAction=row.id+':dividends';
+        entries.append(...dividends.slice().sort((a,b)=>b.fiscal_year-a.fiscal_year)
+          .map(item=>el('p',item.fiscal_year+'년 귀속 · '+n(item.amount,'원'))));
+        history.append(toggle,entries);
         card.append(history);
-      }
+      } else card.append(el('p','총배당 미입력'));
       if(officialNames.has(comparableName(row.coop_name)))card.append(el('p',
         '연결된 조합 자료에 같은 이름이 있습니다. 같은 조합이면 중복 합산되지 않도록 이 기록을 삭제해 주세요.','personal-note'));
       const actions=el('div',undefined,'actions');
@@ -211,7 +225,8 @@
       card.append(actions);return card;
     }));
     if(!personalRows.length&&personalLoaded)list.append(el('p','등록한 출자 기록이 없습니다.'));
-    if(active)[...list.querySelectorAll('button')].find(b=>b.dataset.personalAction===active)?.focus({preventScroll:true});
+    if(active)[...list.querySelectorAll('[data-personal-action]')].find(b=>b.dataset.personalAction===active)?.focus({preventScroll:true});
+    if(refreshHistory&&tab==='history'){drawCoopFilter();showActivity();}
   }
   const cleanPersonalRows=items=>items.filter(row=>row&&typeof row.coop_name==='string'&&
     /^[0-9a-f-]{36}$/i.test(row.id)&&/^\d{1,12}$/.test(String(row.capital_amount))&&typeof row.updated_at==='string');
@@ -291,6 +306,8 @@
       $('personal-heading').textContent=row?'출자 기록 수정':'조합 수기 입력';
       $('personal-name').value=row?.coop_name||'';$('personal-amount').value=row?.capital_amount??'';
       $('personal-joined').value=row?.joined_on||'';
+      const recorded=$('personal-recorded-date');
+      recorded.hidden=!row?.as_of_date;recorded.textContent=row?.as_of_date?'출자금 기준일 '+dateOnly(row.as_of_date):'';
       $('personal-dividend-rows').replaceChildren();
       for(const item of personalDividends(row))addPersonalDividend(item);
       personalMessage('personal-form-status');$('personal-dialog').showModal();$('personal-name').focus();
@@ -317,7 +334,8 @@
   for(const id of ['personal-dialog','personal-delete-dialog'])$(id).addEventListener('cancel',e=>{if(personalBusy)e.preventDefault();});
   $('personal-dialog').addEventListener('close',()=>{
     if($('personal-dialog').open)return;
-    personalEdit=null;$('personal-form').reset();$('personal-dividend-rows').replaceChildren();personalMessage('personal-form-status');
+    personalEdit=null;$('personal-form').reset();$('personal-dividend-rows').replaceChildren();
+    $('personal-recorded-date').hidden=true;$('personal-recorded-date').textContent='';personalMessage('personal-form-status');
   });
   $('personal-delete-dialog').addEventListener('close',()=>{
     if($('personal-delete-dialog').open)return;
@@ -406,17 +424,32 @@
     section.append(el('h3',title),list);
     return section;
   }
-  function financial(coops) {
+  function financial(coops,personal=[],showCapital=true) {
+    const verified=coops.flatMap(coop=>(coop.source_type==='external_excel'?
+      ((coop.ledger_items||[]).some(r=>r.category==='배당')?(coop.ledger_items||[]).filter(r=>r.category==='배당').map(r=>({net_amount:r.amount,tx_date:r.tx_date})):
+        coop.dividend_amount!=null?[{net_amount:coop.dividend_amount,fiscal_year:coop.dividend_year}]:[]):(coop.dividend_history||[]))
+      .map(row=>({...row,coop_name:coop.display_name})));
+    const entered=personal.flatMap(coop=>personalDividends(coop).map(row=>(
+      {fiscal_year:row.fiscal_year,net_amount:row.amount,coop_name:coop.coop_name,personal:true})));
+    const chronology=r=>Number(r.fiscal_year||String(r.tx_date||'').slice(0,4))||0;
+    const dividendItems=[...verified,...entered].sort((a,b)=>chronology(b)-chronology(a)).map(r=>{
+      const label=r.coop_name+' · '+(r.tx_date||(r.fiscal_year ? r.fiscal_year+'년 귀속' : '귀속연도 미기록'))+
+        (r.personal?' · 본인 입력':'');
+      const item=record('배당',label,el('strong',(Number(r.net_amount)>0?'+':'')+n(r.net_amount,'원'),
+        Number(r.net_amount)>0?'amount-plus':''));
+      if(!r.personal){
+        const parts=[['출자배당',r.capital_dividend_gross],['이용고배당',r.usage_dividend_gross]]
+          .filter(([,value])=>value!=null&&value!==''&&Number.isFinite(Number(value)));
+        if(parts.length)item.append(el('p',parts.map(([name,value])=>name+' '+n(value,'원')).join(' · ')+' (세전)','dividend-breakdown'));
+      }
+      return item;
+    });
     return [
-      financialSection('출자 내역',coops.flatMap(coop=>coop.source_type==='external_excel'?
+      ...(showCapital?[financialSection('출자 내역',coops.flatMap(coop=>coop.source_type==='external_excel'?
         (coop.ledger_items||[]).filter(r=>['출자','증좌','감좌','환급'].includes(r.category)).map(r=>
           record(r.category+' '+n(r.amount,'원'),coop.display_name+' · '+r.tx_date)):
-        (coop.capital_history||[]).map(r=>record('출자 '+n(r.amount,'원'),coop.display_name+' · '+(r.deposit_date||'일자 미기록'))))),
-      financialSection('배당 내역',coops.flatMap(coop=>(coop.source_type==='external_excel'?
-        ((coop.ledger_items||[]).some(r=>r.category==='배당')?(coop.ledger_items||[]).filter(r=>r.category==='배당').map(r=>({net_amount:r.amount,tx_date:r.tx_date})):
-          coop.dividend_amount!=null?[{net_amount:coop.dividend_amount,fiscal_year:coop.dividend_year}]:[]):(coop.dividend_history||[])).map(r=>
-        record('배당',coop.display_name+' · '+(r.tx_date||(r.fiscal_year ? r.fiscal_year+'년 귀속' : '귀속연도 미기록')),
-          el('strong',(Number(r.net_amount)>0?'+':'')+n(r.net_amount,'원'),Number(r.net_amount)>0?'amount-plus':'')))))
+        (coop.capital_history||[]).map(r=>record('출자 '+n(r.amount,'원'),coop.display_name+' · '+(r.deposit_date||'일자 미기록')))))]:[]),
+      financialSection('배당 내역',dividendItems)
     ];
   }
   function noticeRecord(coop,row) {
@@ -442,7 +475,8 @@
         });
     } else if (tab==='notices') {
       items=visible.flatMap(coop=>(coop.notices||[]).filter(row=>row.doc_type==='NOTICE').map(row=>noticeRecord(coop,row)));
-    } else items=financial(visible);
+    } else items=financial(visible,personalRows.filter(row=>!selectedCoop||personalKey(row)===selectedCoop),
+      !personalOnly&&!selectedCoop.startsWith('personal:'));
     listInto($('activity'),items,'표시할 내역이 없습니다.');
   }
   function draw() {
@@ -492,16 +526,22 @@
       card.append(actions);
       return card;
     }));
-    if (!rows.some(x=>x.coop_id===selectedCoop)) selectedCoop='';
+    drawCoopFilter();
+    showActivity();
+    drawPersonal(false);
+  }
+  function drawCoopFilter(){
+    const choices=[...rows.map(x=>[x.coop_id,x.display_name]),...(tab==='history'?
+      personalRows.slice().sort(comparePersonal).map(row=>[personalKey(row),row.coop_name+' (본인 입력)']):[])];
+    if (selectedCoop&&!choices.some(([id])=>id===selectedCoop)) selectedCoop='';
     const filter=$('coop-filter'), restore=filter.contains(document.activeElement);
     const focused=restore?document.activeElement.dataset.coop:'';
-    filter.replaceChildren(...[['','전체'],...rows.map(x=>[x.coop_id,x.display_name])].map(([value,label])=>{
+    filter.replaceChildren(...[['','전체'],...choices].map(([value,label])=>{
       const b=el('button',label,'filter-chip'); b.type='button';b.dataset.coop=value;
       b.setAttribute('aria-pressed',String(selectedCoop===value));return b;
     }));
     if(restore) [...filter.children].find(b=>b.dataset.coop===focused)?.focus({preventScroll:true});
-    showActivity();
-    drawPersonal();
+    if(restore&&focused&&![...filter.children].some(b=>b.dataset.coop===focused))filter.firstElementChild?.focus({preventScroll:true});
   }
   function drawPartners(items) {
     $('partners').hidden=!items.length;
@@ -777,7 +817,7 @@
   $('personal-view').addEventListener('click',()=>{
     if(!identity||$('connections').hidden)return;
     sequence++;resetExternal();personalOnly=true;document.body.setAttribute('data-personal-only','');
-    rows=[];showDashboard();status();
+    rows=[];selectActivityTab('history');showDashboard();status();
   });
   for(const id of ['family','organization']) $(id).addEventListener('change',()=>void refreshScope());
   $('coop-filter').addEventListener('click',e=>{
@@ -787,14 +827,17 @@
     for(const b of $('coop-filter').children)b.setAttribute('aria-pressed',String(b===button));
     showActivity();
   });
-  $('activity-tabs').addEventListener('click',e=>{
-    const button=e.target.closest('button[data-tab]');
-    if (!button) return;
-    tab=button.dataset.tab;
+  function selectActivityTab(name){
+    tab=name;
     $('coop-filter').hidden=tab==='promo'&&!promo?.opt_in;
-    for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b===button));
+    for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+    drawCoopFilter();
     showActivity();
     if(tab==='promo') void refreshPromo(true);
+  }
+  $('activity-tabs').addEventListener('click',e=>{
+    const button=e.target.closest('button[data-tab]');
+    if(button&&!$('dashboard').hidden)selectActivityTab(button.dataset.tab);
   });
   async function report() {
     const seq=++reportSequence, owner=identity;
