@@ -14566,6 +14566,9 @@ function setApprovalMeetingNoticeLink(value) {
 
 function meetingNoticeFailureMessage(error, context = '') {
     const code = String(error?.message || '');
+    if (code.includes('MEETING_MATERIALS_REFRESH_REQUIRED')) return '저장된 회의자료에 최신 안건이 반영되지 않았습니다. 3. 회의자료에서 안건을 반영하고 저장해 주세요. 작성 중인 공문은 그대로입니다.';
+    if (code.includes('MEETING_MATERIALS_CONFIRM_BUSY')) return '회의자료를 편집하거나 저장하는 중입니다. 편집을 마친 뒤 다시 시도해 주세요.';
+    if (code.includes('MEETING_MATERIALS_CONFIRM_CHANGED')) return '회의자료 또는 공문 상태가 바뀌었습니다. 현재 회의와 자료를 다시 확인해 주세요. 작성 중인 공문은 그대로입니다.';
     if (code.includes('MEETING_AGENDA_CHANGED_RELOAD_NOTICE')) return context === 'submit'
         ? '회의 기본정보나 안건 제목이 변경되었습니다. 회의 내용을 다시 불러와 공문을 확인한 뒤 상신해 주세요.'
         : '공문 작성 후 회의 기본정보나 안건 제목이 변경되어 승인하지 않았습니다. 기안자에게 현재 내용으로 소집 공문을 확인해 달라고 요청해 주세요.';
@@ -14990,12 +14993,16 @@ async function refreshBoardApprovalEntry(){
         }
         if(document.body.dataset.boardApproval==='unavailable'){status.textContent='이 조합에서 공문 양식을 사용할 수 없어요.';return;}
         const waitingForMaterials=!state.agendaReady||!(assembly?state.materialsSaved:state.materialsReady);
+        const canConfirmMaterials=waitingForMaterials&&!assembly&&state.status==='DRAFT'&&state.agendaReady
+            &&state.materialsSaved&&!window.ExpoRuntimeBridge;
         if(!waitingForMaterials)document.body.dataset.boardApproval='ready';
+        else if(canConfirmMaterials)document.body.dataset.boardApproval='confirmable';
         startApprovalDraftSources();
         void prepareApprovalDraftEntry();
         syncApprovalSubmitControls();
         action.textContent='회의 내용 불러오기';action.hidden=false;action.disabled=assembly&&waitingForMaterials;
-        const waitingText=assembly?'안건 탭에서 안건을 확인하면 상신할 수 있어요.':'회의자료를 확정하면 상신할 수 있어요.';
+        const waitingText=assembly?'안건 탭에서 안건을 확인하면 상신할 수 있어요.'
+            :canConfirmMaterials?'자료 미확정 · 상신할 때 함께 확정할 수 있어요.':'회의자료를 확정하면 상신할 수 있어요.';
         status.textContent=waitingForMaterials?waitingText:state.title;
         action.onclick=async ()=>{
             if(!current()||action.disabled||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
@@ -15026,7 +15033,9 @@ async function refreshBoardApprovalEntry(){
                 document.getElementById('noticeSubject').value=draft.title;
                 document.getElementById('noticeReceiver').value=draft.receiver;
                 markApprovalTitleInputDirty('notice');setApprovalEditorContent(draft.content);
-                setApprovalMeetingNoticeLink({packageId:m.id,fingerprint,kind:context.kind,coopId,title:m.title});
+                const revision=source.data?.board_materials_revision;
+                setApprovalMeetingNoticeLink({packageId:m.id,fingerprint,kind:context.kind,coopId,title:m.title,
+                    ...(!assembly&&typeof revision==='string'&&/^[0-9a-f]{32}$/.test(revision)?{materialsRevision:revision}:{})});
                 syncApprovalDraftStatusText();
                 syncApprovalSubmitControls();
                 status.textContent=waitingForMaterials?waitingText:label+'에 저장된 안건을 연결했습니다.';
@@ -15655,12 +15664,24 @@ function getApprovalFormReadSubmitBlock() {
     }
     return '';
 }
+function approvalMeetingSubmitMode(route=getMeetingApprovalRoute()) {
+    if(!route)return 'ordinary';
+    const link=approvalMeetingNoticeLink;
+    if(getCurrentDraftMainType()!=='공문'||link?.packageId!==route.id||link?.kind!==route.kind
+        ||link?.coopId!==getApprovalScopedCoopId())return 'blocked';
+    const phase=document.body.dataset.boardApproval;
+    if(phase==='ready')return 'ready';
+    if(phase==='confirmable'&&route.kind==='BOARD'&&!window.ExpoRuntimeBridge
+        &&typeof link.materialsRevision==='string'&&/^[0-9a-f]{32}$/.test(link.materialsRevision))return 'confirm';
+    return 'blocked';
+}
 function syncApprovalSubmitControls() {
     syncRecentApprovalLine();
     const route=getMeetingApprovalRoute();
-    const boardBlock=route
-        &&(document.body.dataset.boardApproval!=='ready'||approvalMeetingNoticeLink?.packageId!==route.id||approvalMeetingNoticeLink?.coopId!==getApprovalScopedCoopId())
-        ?'현재 회의의 소집 공문을 불러온 뒤 상신할 수 있어요.':'';
+    const correctMeeting=approvalMeetingNoticeLink?.packageId===route?.id&&approvalMeetingNoticeLink?.kind===route?.kind;
+    const boardBlock=approvalMeetingSubmitMode(route)==='blocked'
+        ?correctMeeting&&document.body.dataset.boardApproval==='waiting'?'회의자료 준비 상태를 먼저 확인해 주세요.':'현재 회의의 소집 공문을 불러온 뒤 상신할 수 있어요.'
+        :'';
     const leaveBlock=getApprovalAnnualSubmitBlock() || getApprovalFormReadSubmitBlock() || (getApprovalDraftAttachmentRemoval()?'첨부 처리 결과를 먼저 확인해 주세요.':'');
     const submitBlock=boardBlock||leaveBlock;
     const pending=!!peekOrdinaryApprovalSubmission();
@@ -15739,15 +15760,17 @@ function bindApprovalSubmitPreviewControls() {
         }
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
 }
-async function confirmApprovalMeetingNoticeSubmission(snapshot,link) {
+async function confirmApprovalMeetingNoticeSubmission(snapshot,link,{confirmMaterials=false}={}) {
     if(link){
-        const message = link.kind === 'BOARD'
+        const message = confirmMaterials
+            ? '회의자료를 먼저 확정해야 합니다. 확정하겠습니까? 확인하면 이 공문도 함께 상신합니다.'
+            : link.kind === 'BOARD'
             ? '결재가 완료되면 소집 공문과 안건 제목·목록이 확정됩니다. 이 내용으로 상신할까요?'
             : link.kind === 'GENERAL_ASSEMBLY'
                 ? '결재가 완료되면 회의 기본정보와 안건 제목·구성을 수정할 수 없습니다. 이 내용으로 상신할까요?'
                 : '결재가 완료되면 소집 공문이 확정됩니다. 이 내용으로 상신할까요?';
         if(!await window.CoopDialog.confirm(message,
-            {confirmText:'상신하기',cancelText:'취소'})){
+            {confirmText:confirmMaterials?'확정 후 상신':'상신하기',cancelText:'취소'})){
             if(approvalSubmitAttempt)approvalSubmitAttempt.confirmCancelled=true;
             return false;
         }
@@ -16864,7 +16887,8 @@ async function insertApprovalWithDocNoRetry(basePayload, isCurrent, {fingerprint
     const run=async()=>{
         if(!current()||!coop||!basePayload.drafter_id)throw Error('상신 정보가 바뀌었습니다. 다시 확인해 주세요.');
         if(tracked){
-            const request=recovery||{id:crypto.randomUUID(),coop,auth:myAuthUserId,drafter:String(basePayload.drafter_id),fingerprint};
+            const request=recovery||{id:crypto.randomUUID(),coop,auth:myAuthUserId,drafter:String(basePayload.drafter_id),fingerprint,
+                ...(basePayload.confirm_board_materials_revision?{boardMaterialsRevision:basePayload.confirm_board_materials_revision}:{})};
             const previous=readOrdinaryApprovalSubmission(key);
             if(recovery?(previous?.id!==request.id||request.fingerprint!==fingerprint):!!previous)
                 throw Error('이전 상신 내용을 먼저 확인해 주세요.');
@@ -16981,12 +17005,11 @@ function getApprovalSubmitTrigger(e) {
 
 async function handleDraftSubmit(e,recovery=null) {
     e.preventDefault();
-    const boardRoute=window.ErpBoardFlow?.parse(location.href);
-    if(getMeetingApprovalRoute()&&document.body.dataset.boardApproval!=='ready')
-        return showAlert(boardRoute?.kind==='GENERAL_ASSEMBLY'?'안건 탭에서 안건을 확인하면 상신할 수 있어요.':'회의자료를 확정하면 상신할 수 있어요.');
-    if(boardRoute&&(getCurrentDraftMainType()!=='공문'||approvalMeetingNoticeLink?.kind!==boardRoute.kind
-        ||approvalMeetingNoticeLink?.packageId!==boardRoute.id||approvalMeetingNoticeLink?.coopId!==getApprovalScopedCoopId()))
-        return showAlert('현재 회의의 소집 공문을 연결한 뒤 상신해 주세요.');
+    const boardRoute=getMeetingApprovalRoute(), meetingMode=approvalMeetingSubmitMode(boardRoute);
+    if(meetingMode==='blocked')return showAlert('회의자료 준비 상태와 현재 회의에 연결된 소집 공문을 확인해 주세요.');
+    const confirmMaterialsRevision=meetingMode==='confirm' ? approvalMeetingNoticeLink.materialsRevision
+        : (boardRoute?.kind==='BOARD'&&recovery?.boardMaterialsRevision===approvalMeetingNoticeLink?.materialsRevision
+            ? recovery?.boardMaterialsRevision : null);
     if(getApprovalDraftAttachmentRemoval())return showAlert('첨부 처리 결과를 먼저 확인해 주세요. 현재 입력은 유지됩니다.');
     const submitTrigger = getApprovalSubmitTrigger(e);
     if (recovery?e.currentTarget?.id!=='btnApprovalSubmissionRetry':(submitTrigger.id !== 'btnSubmit' || submitTrigger.type !== 'submit')) {
@@ -17390,7 +17413,7 @@ async function handleDraftSubmit(e,recovery=null) {
     }
     const submissionReview=captureApprovalSubmitSnapshot();
     submitAttempt.review=submissionReview;
-    if(!await confirmApprovalMeetingNoticeSubmission(submissionReview,meetingNoticeSubmissionLink))return;
+    if(!await confirmApprovalMeetingNoticeSubmission(submissionReview,meetingNoticeSubmissionLink,{confirmMaterials:!!confirmMaterialsRevision}))return;
 
     const btn = document.getElementById("btnSubmit");
     btn.disabled = true; btn.innerText = "처리 중...";
@@ -17453,6 +17476,7 @@ async function handleDraftSubmit(e,recovery=null) {
             meeting_package_id:meetingNoticeSubmissionLink.packageId,
             meeting_agenda_fingerprint:meetingNoticeSubmissionLink.fingerprint
         } : {}),
+        ...(isNoticeDraft && confirmMaterialsRevision ? {confirm_board_materials_revision:confirmMaterialsRevision} : {}),
         ...(approvalLeaveSnapshotSupported && leaveSnapshotPayload ? { leave_snapshot: leaveSnapshotPayload } : {}),
         ...(approvalAttendanceSnapshotSupported && attendanceSnapshotPayload ? { attendance_snapshot: attendanceSnapshotPayload } : {}),
         ...(approvalBusinessTripSnapshotSupported && businessTripSnapshotPayload ? { business_trip_snapshot: businessTripSnapshotPayload } : {}),
