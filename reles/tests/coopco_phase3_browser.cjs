@@ -58,6 +58,11 @@ const ledgerRows=[
   ['가상정상','01090000002','2026-11-28','증좌',200,''],
   ['가상정상','01090000002','2026-11-29','감좌',30,''],
 ];
+const fundingRows=[
+  ['이름','휴대폰번호','펀드명','잔여원금','연이율(%)','만기일'],
+  ['가상정상',1090000002,'같은 가상 펀드','300,000','3.50','2030-01-01'],
+  ['가상정상','010-9000-0002','같은 가상 펀드','100000','4.50','2030-01-01'],
+];
 const dataFor=(p,row,amount)=>[
   {coop_id:'live-fixture',display_name:'기존 합성 조합',capital_amount:1000+(p.p_include_family?50:0)+(p.p_include_organization?100:0),estimated_kwh:10,portal_origin:'https://hcrec.kr'},
   ...(row?[{coop_id:coop,display_name:'가상 외부 조합',as_of_date:'2026-11-30',source_type:'external_excel',capital_amount:amount,
@@ -93,7 +98,7 @@ async function mount(context,{admin=false,enable=true,signed=true}={}){
     }
     if(u.pathname.startsWith('/test-rpc/')){
       const name=u.pathname.split('/').at(-1),p=req.postDataJSON();captures.push([name,p]);
-      if(name==='coopco_list_admin_external_coops')return send(admin?[{id:coop,name:'가상 외부 조합'}]:[]);
+      if(name==='coopco_list_admin_external_coops')return send(admin?[{id:coop,name:'가상 외부 조합',coop_legal_type:'social'}]:[]);
       if(name==='coopco_get_my_dashboard'||name==='coopco_get_annual_report')return send(dataFor(p,false,0));
       if(name==='coopco_get_my_external_snapshots')return send(dataFor(p,true,confirmed?4321:3333).slice(1));
       if(name==='coopco_discover_my_coops')return send([{coop_id:'live-fixture',display_name:'기존 합성 조합',consent_status:'active'}]);
@@ -134,7 +139,7 @@ async function upload(browser,width){
     await p.goto(hub+'/external-upload');await p.locator('#ext-admin').waitFor();
     assert.ok(!f.assets.some(x=>x.includes('xlsx-')));
     await noOverflow(p);
-    for(const mode of ['summary','ledger']){
+    for(const mode of ['summary','ledger','funding']){
       const download=p.waitForEvent('download');await p.locator('#ext-template-'+mode).click();
       assert.match((await download).suggestedFilename(),/\.xlsx$/);
     }
@@ -180,6 +185,21 @@ async function upload(browser,width){
     await settle(p.locator('#ext-status'),t=>t.includes('확정건을 반영했습니다.'));
     const ledger=f.captures.filter(r=>r[0]==='commit').at(-1)[1];
     assert.equal(ledger.exact_items[0].opening_capital_amount,'1000');assert.equal(ledger.exact_items[0].ledger_items.length,2);
+    await p.locator('#ext-mode').selectOption('funding');
+    await p.locator('#ext-file').setInputFiles(workbook(fundingRows));
+    await p.locator('#ext-mapping').waitFor();await p.locator('#ext-preview').click();
+    await settle(p.locator('#ext-results'),t=>t.includes('300,000원')&&t.includes('100,000원'));
+    await p.locator('#ext-results input').check();
+    await p.locator('#ext-commit').click();await p.locator('#ext-confirm').getByRole('button',{name:'확인',exact:true}).click();
+    await settle(p.locator('#ext-status'),t=>t.includes('확정건을 반영했습니다.'));
+    const fd=f.captures.filter(r=>r[0]==='commit').at(-1)[1],fp=f.captures.filter(r=>r[0]==='preview').at(-1)[1];
+    assert.equal(fp.upload_mode,'funding');
+    assert.equal(fp.rows.length,1);
+    assert.equal(fd.upload_mode,'funding');
+    assert.equal(fd.exact_items[0].funding_items.length,2);
+    assert.equal(fd.exact_items[0].funding_items[0].cumulative_interest_net,null);
+    assert.equal(fd.exact_items[0].funding_items[1].fiscal_year_interest_net,null);
+    assert.ok(!('capital_amount' in fd.exact_items[0]));
     // Mock an OLE/encrypted workbook (password protected Excel uses an OLE container instead of ZIP).
     await p.locator('#ext-file').setInputFiles({name:'encrypted.xlsx',mimeType:'application/octet-stream',
       buffer:Buffer.concat([Buffer.from('d0cf11e0a1b11ae1','hex'),Buffer.alloc(128)])});
