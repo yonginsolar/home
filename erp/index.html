@@ -16,6 +16,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>협동조합 ERP</title>
+  <script>
+    function markErpBrandLogo(event) {
+      const image = event.target;
+      if (!image.matches?.('#erpBrandTitle > img[data-coop-logo]')) return;
+      image.toggleAttribute('data-logo-ready', event.type === 'load' && image.naturalWidth > 0);
+    }
+    document.addEventListener('load', markErpBrandLogo, true);
+    document.addEventListener('error', markErpBrandLogo, true);
+  </script>
     <script src="/shared/tenant_head.js?v=20261013-1"></script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
@@ -72,7 +81,11 @@
     #erpBrandTitle { width: 100%; text-align: center; line-height: 1.4; word-break: keep-all; overflow-wrap: break-word; }
     #erpBrandTitle.coop-brand-logo-host { display: flex !important; flex-direction: column; align-items: center; gap: 12px; }
     #erpBrandTitle > img[data-coop-logo] { width: auto !important; max-width: min(280px, 100%) !important; height: auto !important; max-height: 84px; object-fit: contain; }
+    #erpBrandTitle > img[data-coop-logo]:not([data-logo-ready]) { display: none !important; }
     #erpBrandTitle > .coop-brand-logo-label { display: block; width: 100%; font-size: 1.35rem; }
+    #erpBrandTitle:has(> img[data-logo-ready]) > .coop-brand-logo-label {
+      position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+    }
     .btn-menu { position: relative; text-align: left; padding: 15px; margin-bottom: 10px; transition: transform 0.2s; border: 1px solid #eee; }
     .btn-menu:hover { transform: translateY(-3px); box-shadow: 0 4px 10px rgba(0,0,0,0.05); background-color: #f8f9fa; }
     .btn-menu.has-attention { border-color: rgba(220,53,69,.42); box-shadow: 0 0 0 2px rgba(220,53,69,.08); }
@@ -155,7 +168,7 @@
   <link rel="stylesheet" href="/erp/erp_palette.css?v=1.0.0" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_feature_tabs_v1_2.js" integrity="sha384-uOEJwCOHnWBItbUzGaFiMTGmFcFJyUy8NfVFLgWugEGyS2pQoyanIGMmfndzQRDS" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_v1_9.js?v=20261130-governance-1" defer integrity="sha384-XP8fHRvm9+4HE+X12CrDrWhtXgA1eDo5Tj2c2sB4RQW4FySSUhN+RVfJTwBQ6H4g" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js" defer integrity="sha384-ox1Sw1NYqB9KcxXGv5OKQL6yI6GAU4dYJL3Es01JOhudRI5S8Maw7DZcK8j/pF4e" crossorigin="anonymous"></script>
   <script src="/erp/workspace_search_v1_2.js" integrity="sha384-9YNtKQkdZU5Svz8ZQlagAmXq2RfvwD2rH1s8pkNSGk8/SbzN7Y/8AU7EfhisdBsT" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./home_shell_v2.css?v=2.0.1" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
@@ -558,7 +571,7 @@ function applyErpBranding(coopName) {
     const safeName = normalizeErpBrandName(coopName) || '협동조합';
     document.title = `${safeName} ERP`;
     const titleEl = document.getElementById('erpBrandTitle');
-    if (titleEl) titleEl.textContent = `⚡ ${safeName} ERP`;
+    if (titleEl) (titleEl.querySelector('.coop-brand-logo-label') || titleEl).textContent = `⚡ ${safeName} ERP`;
 } // End of applyErpBranding
 
 function normalizeWorkspaceOrigin(raw) {
