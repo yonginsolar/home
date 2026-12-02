@@ -932,7 +932,9 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                     const next=guidedAssembly()&&!row.materialsReady?'materials':'scenario';
                     action.hidden=false;action.textContent=next==='materials'?'총회 자료집 열기':'시나리오 만들기·인쇄';action.onclick=()=>open(next);
                 }
-                boardText(row.documentPublished?'소집 공문이 문서함에 게시됐습니다.':'결재 완료 · 소집 공문을 문서함에 게시하세요.');return;
+                boardText(row.documentPublished
+                    ? (row.noticeDate?'공고일 '+formatMinuteLocalDate(row.noticeDate)+' · 문서함 게시 완료':'소집 공문이 문서함에 게시됐습니다.')
+                    :'결재 완료 · 소집 공문을 문서함에 게시하세요.');return;
             }
             if(stage==='meeting'){boardText('이 회의의 의사록이 등록됐습니다.');return;}
             if(boardRoute.stage==='followups'){
@@ -952,6 +954,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             if(guidedAssembly()&&!row.materialsReady)return;
             await switchMinutesSubTab('editor');
             if(row!==boardContext||!document.getElementById('sub-panel-editor').classList.contains('active'))return;
+            document.getElementById('in-notice-date').readOnly=true;
             if(guidedAssembly()){
                 const type=document.getElementById('in-doc-type');
                 if(!boardDraftPrepared){type.value='GENERAL_ASSEMBLY';type.disabled=true;renderSignerOptions(allOfficials,'GENERAL_ASSEMBLY');}
@@ -4095,14 +4098,18 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             if(!documentOnly){
                 const { error: noticeError } = await syncNoticePortalChannel(approval, notice, noticeOn, fileUrls);
                 if (noticeError) {
-                    showToast(noticeError.message || '공지 채널 반영 실패');
+                    showToast(noticeError.message==='MEETING_NOTICE_TOO_LATE'
+                        ? '소집 공문은 회의일 7일 전까지 게시해 주세요.'
+                        : noticeError.message || '공지 채널 반영 실패');
                     return;
                 }
             }
 
             const { error: boxError } = await syncNoticeDocumentBoxChannel(approval, notice, documentOn, fileUrls);
             if (boxError) {
-                showToast(boxError.message || '문서함 채널 반영 실패');
+                showToast(boxError.message==='MEETING_NOTICE_TOO_LATE'
+                    ? '소집 공문은 회의일 7일 전까지 게시해 주세요.'
+                    : boxError.message || '문서함 채널 반영 실패');
                 return;
             }
 
