@@ -6,6 +6,9 @@
     latest_dividend_amount:'최근 배당',dividend_fiscal_year:'배당 귀속연도',
     estimated_kwh:'발전량',generation_fiscal_year:'발전량 집계연도',
     opening_capital_amount:'기초 출자금',tx_date:'거래일',category:'거래 구분',amount:'거래 금액',tx_shares:'거래 좌수',
+    product_name:'펀드명',remaining_principal:'잔여원금',annual_rate_pct:'연이율(%)',maturity_date:'만기일',
+    external_contract_key:'계약번호',repayment_method:'상환방식',status:'상태',cumulative_interest_net:'누적 수령이자(세후)',
+    fiscal_year_interest_net:'기준연도 수령이자(세후)',interest_fiscal_year:'이자 기준연도',
   };
   const labels={
     name:['이름','성명','조합원명'],phone:['휴대전화번호','휴대폰번호','전화번호','휴대전화','연락처'],
@@ -14,11 +17,16 @@
     estimated_kwh:['발전량','발전량kwh','햇빛기여도'],generation_fiscal_year:['발전량집계연도','발전집계연도'],
     opening_capital_amount:['기초출자금','기초출자잔액'],tx_date:['거래일','입금일','거래일자','입금일자','일자'],
     category:['거래구분','구분','거래유형'],amount:['거래금액','금액','입금액'],tx_shares:['거래좌수','변동좌수'],
+    product_name:['펀드명'],remaining_principal:['잔여원금'],annual_rate_pct:['연이율','연이율%'],maturity_date:['만기일'],
+    external_contract_key:['계약번호'],repayment_method:['상환방식'],status:['상태'],
+    cumulative_interest_net:['누적수령이자세후'],fiscal_year_interest_net:['기준연도수령이자세후'],interest_fiscal_year:['이자기준연도'],
   };
-  const order=(mode)=>mode==='ledger'
+  const fundingRequired=['name','phone','product_name','remaining_principal','annual_rate_pct','maturity_date'];
+  const order=(mode)=>mode==='funding'?[...fundingRequired,'external_contract_key','repayment_method','status',
+    'cumulative_interest_net','fiscal_year_interest_net','interest_fiscal_year']:mode==='ledger'
     ? ['name','phone','tx_date','category','amount','tx_shares','opening_capital_amount','shares','latest_dividend_amount','dividend_fiscal_year','estimated_kwh','generation_fiscal_year']
     : ['name','phone','capital_amount','shares','latest_dividend_amount','dividend_fiscal_year','estimated_kwh','generation_fiscal_year'];
-  const required=(mode,scope)=>mode==='ledger'
+  const required=(mode,scope)=>mode==='funding'?fundingRequired.slice():mode==='ledger'
     ? ['name','phone','tx_date','category','amount',...(scope==='partial'?['opening_capital_amount']:[])]
     : ['name','phone','capital_amount'];
   const validKinds=new Set(['출자','증좌','감좌','환급','배당','기타']);
@@ -160,7 +168,7 @@
     if(must.some(k=>!Number.isInteger(map[k])||map[k]<0)||new Set(Object.values(map).filter(v=>v>=0)).size!==Object.values(map).filter(v=>v>=0).length){
       failure('필수 열을 서로 다른 열에 지정해 주세요.');
     }
-    const grouped=new Map();let discarded=0;
+    const grouped=new Map(), contractKeys=new Set();let discarded=0;
     const val=(row,k)=>row[map[k]]??null;
     for(let r=header+1;r<matrix.length;r++){
       const a=matrix[r];if(a.every(x=>x==null||String(x).trim()===''))continue;
@@ -175,6 +183,27 @@
         if(source==null||String(source).trim()==='')return null;
         try{return numeric(source,scale,signed);}
         catch{g.issues.push({field:k,row:r+1});return null;}
+      }
+      if(mode==='funding'){
+        const field=k=>String(val(a,k)??'').trim();
+        const rowKey=field('external_contract_key');
+        if(rowKey&&contractKeys.has(rowKey))failure('파일에 동일한 계약번호가 있습니다.');
+        if(rowKey)contractKeys.add(rowKey);
+        const product=field('product_name'), term=dateOf(val(a,'maturity_date'),xlsx);
+        const rate=put('annual_rate_pct',2), balance=put('remaining_principal',0);
+        const cum=put('cumulative_interest_net',0), yearNet=put('fiscal_year_interest_net',0), year=put('interest_fiscal_year',0);
+        const method=field('repayment_method'), state=field('status');
+        const repay=({'만기일시':'bullet','원리금균등':'equal_pi','원금균등':'equal_p'})[method];
+        const status=({'진행 중':'active','만기 연장':'extended','상환 완료':'repaid','중도 해지':'cancelled'})[state]||'active';
+        if(!product||product.length>160||!term||rate===null||Number(rate)>20||balance===null||rowKey.length>100
+          ||(method&&!repay)||(state&&!['진행 중','만기 연장','상환 완료','중도 해지'].includes(state))
+          ||(['repaid','cancelled'].includes(status)&&Number(balance)!==0)||(yearNet===null)!==(year===null)
+          ||(year!==null&&(Number(year)<2000||Number(year)>Number(asOf.slice(0,4))))
+          ||(cum!==null&&yearNet!==null&&Number(yearNet)>Number(cum)))g.issues.push({field:'product_name',row:r+1});
+        (g.values.funding_items??=[]).push({row_no:r+1,external_contract_key:rowKey||null,product_name:product,
+          remaining_principal:balance,annual_rate_pct:rate,maturity_date:term,repayment_method:repay||null,status,
+          cumulative_interest_net:cum,fiscal_year_interest_net:yearNet,interest_fiscal_year:year});
+        continue;
       }
       for(const [k,precision] of [['shares',4],['latest_dividend_amount',2],['dividend_fiscal_year',0],['estimated_kwh',4],['generation_fiscal_year',0]]){
         const x=put(k,precision);
@@ -222,7 +251,7 @@
     // Blank typed inputs, no executable formulas and no production example data.
     sheet[xlsx.utils.encode_cell({r:1,c:1})]={t:'s',v:'',z:'@'};
     sheet['!ref']=xlsx.utils.encode_range({s:{r:0,c:0},e:{r:1,c:cols.length-1}});
-    xlsx.utils.book_append_sheet(book,sheet,mode==='ledger'?'입금 거래 내역표':'조합원별 요약표');
+    xlsx.utils.book_append_sheet(book,sheet,mode==='funding'?'펀딩':mode==='ledger'?'입금 거래 내역표':'조합원별 요약표');
     return book;
   }
   globalThis.CoopcoExternalWorkbook=Object.freeze({fields,order,required,checkedZip,readBook,readSheet,autoMap,normalPhone,

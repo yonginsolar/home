@@ -10,9 +10,9 @@
   const fields=['coop_id','category','sub_tag','member_intro_label','member_contact_note','is_pinned','cover_image_path',
     'body_blocks','cta_preset','cta_label','cta_event_id','target_url','apply_enabled','apply_has_fee','apply_fee_amount',
     'apply_fee_guide','apply_capacity','apply_deadline','apply_extra_question','title','summary','starts_at','ends_at',
-    'is_published','source_kind','source_ref_id'];
+    'is_published','source_kind','source_ref_id','funding_terms'];
   let ctx, owner, epoch=0, serial=0, selected, tab='list', filter='all', draft=null, dirty=false, busy=false,
-    posts=[], apps=[], preview='card', device='pc', importEpoch=0, appEpoch=0;
+    posts=[], apps=[], preview='card', device='pc', previewMember=false, importEpoch=0, appEpoch=0;
   const scripts=new Map();
   const images=ui.imageLoader(api,'x-erp-host',()=>!!owner);
   const allowed=()=>!!owner&&ctx?.allowed===true;
@@ -22,6 +22,8 @@
     '40001':'다른 화면에서 글을 수정했습니다. 작성 내용은 그대로 두었습니다.',
     '42501':'이 작업을 할 권한이 없습니다.',
     COOPCO_EVENT_NOT_AVAILABLE:'신청 가능한 행사를 다시 선택해 주세요.',
+    FUNDING_PUBLICATION_CONFIG_REQUIRED:'승인된 모집 근거와 가입·펀딩 참여 주소를 먼저 등록해 주세요.',
+    FUNDING_INVALID_TERMS:'펀딩 약정 조건을 확인해 주세요.',
     COOPCO_APPLICATIONS_EXIST:'이미 접수된 신청 또는 납부 확인이 있어 회비나 정원을 이렇게 바꿀 수 없습니다.',
     COOPCO_APPLICATION_HISTORY_EXISTS:'신청 또는 납부 이력이 있는 글은 삭제할 수 없습니다. 게시를 내려 주세요.'
   }[error?.message]||({'40001':'다른 화면에서 글을 수정했습니다. 작성 내용은 그대로 두었습니다.','42501':'이 작업을 할 권한이 없습니다.'}[error?.code])||'작업을 완료하지 못했습니다. 입력 내용을 확인하고 다시 시도해 주세요.');
@@ -44,6 +46,9 @@
     $('editor').inert=false;$('save').disabled=false;
     $('work').hidden=true;gate.hidden=false;
     if($('import-dialog').open)$('import-dialog').close();
+    if($('funding-approval').open)$('funding-approval').close();
+    $('funding-approval-form').reset();$('funding-approval-form').inert=false;
+    $('funding-config').hidden=true;
     for(const id of ['posts','apps','preview','fields','story','publish','cover','blocks','apply','cta','import-items','kpis'])$(id).replaceChildren();
   }
   async function boot() {
@@ -61,6 +66,7 @@
       if(key!==epoch)return;
       if(!result?.allowed){gate.textContent='이 업무에 접근할 권한이 없습니다.';return;}
       owner=auth.user.id;ctx=result;
+      $('funding-config').hidden=!(ctx.platform&&ctx.coops.some(c=>c.coop_legal_type==='social'));
       $('work').hidden=false;gate.hidden=true;switchTab('list');
       await loadList();
     }catch{if(key===epoch)gate.textContent='업무 권한을 확인하지 못했습니다. 전체 메뉴에서 다시 열어 주세요.';}
@@ -88,13 +94,19 @@
     if(b.dataset.preview)preview=b.dataset.preview;else device=b.dataset.device;
     renderPreview();
   });
+  for(const b of document.querySelectorAll('[data-funding-preview]'))b.addEventListener('click',()=>{
+    previewMember=b.dataset.fundingPreview==='member';renderPreview();
+  });
   function previewPost(){
     const p=tab==='write'?draft:posts.find(p=>p.id===selected);
     if(!p)return null;
-    return {...p,display_name:ctx?.coops?.find(c=>c.id===p.coop_id)?.name||p.display_name};
+    return {...p,is_approved_member:previewMember,display_name:ctx?.coops?.find(c=>c.id===p.coop_id)?.name||p.display_name};
   }
   function renderPreview(){
     const p=previewPost(),out=$('preview');out.dataset.device=device;
+    $('funding-preview').hidden=p?.category!=='시민펀딩 모집';
+    document.querySelectorAll('[data-funding-preview]').forEach(b=>
+      b.setAttribute('aria-pressed',String((b.dataset.fundingPreview==='member')===previewMember)));
     document.querySelectorAll('[data-preview],[data-device]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.preview===preview||b.dataset.device===device)));
     if(!p){out.replaceChildren(node('p','미리 볼 글을 선택해 주세요.'));return;}
     const cta=ui.ctaText(p);
@@ -123,7 +135,11 @@
     const out=node('div',null,'pa-options');
     out.append(use('수정',()=>void openEditor(p)));
     if(p.apply_enabled||p.applied_count||p.has_application_records)out.append(use('신청자',()=>{selected=p.id;switchTab('applications');}));
-    out.append(use(p.is_published?'내리기':'게시',()=>void changePost(p,false)));
+    const publish=use(p.is_published?'내리기':'게시',()=>void changePost(p,false));
+    if(!p.is_published&&p.category==='시민펀딩 모집'&&!ctx.coops.find(c=>c.id===p.coop_id)?.funding_publish_ready){
+      publish.disabled=true;out.append(node('span','모집 근거와 가입·참여 주소 등록 필요'));
+    }
+    out.append(publish);
     if(!p.has_application_history&&!p.applied_count)
       out.append(use('삭제',()=>{if(window.confirm('이 글을 삭제할까요?'))void changePost(p,true);},'pa-danger'));
     return out;
@@ -202,16 +218,42 @@
       draft.cover_image_path=null;
       draft.body_blocks=draft.body_blocks.filter(b=>b.type!=='image');
       draft.cta_event_id=null;draft.cta_preset='none';
-      if(!value)draft.category='공동 캠페인';paintForm();renderPreview();
+      if(!value)draft.category='공동 캠페인';
+      else if(draft.category==='시민펀딩 모집'&&ctx.coops.find(c=>c.id===value)?.coop_legal_type!=='social')draft.category='조합원 소식';
+      paintForm();renderPreview();
     }});
     party.querySelector('select').disabled=!ctx.platform||!!draft.id||!!draft.source_kind;
-    $('fields').replaceChildren(party,control('구분','category',{choices:(draft.coop_id?categories:['공동 캠페인']).map(c=>[c,c]),
-      repaint:()=>{if(draft.category!=='조합원 소식'){draft.sub_tag=null;draft.member_intro_label=null;draft.member_contact_note=null;}paintStory();}}),
+    const currentCoop=ctx.coops.find(c=>c.id===draft.coop_id), funding=draft.category==='시민펀딩 모집';
+    if(funding){draft.cta_preset='funding';draft.apply_enabled=false;draft.funding_terms??={repayment_method:'bullet',payout_cycle:'annual'};}
+    else if(draft.cta_preset==='funding'){draft.cta_preset='none';draft.funding_terms=null;}
+    $('fields').replaceChildren(party,control('구분','category',{choices:(draft.coop_id?categories.filter(c=>c!=='시민펀딩 모집'||currentCoop?.coop_legal_type==='social'):['공동 캠페인']).map(c=>[c,c]),
+      repaint:()=>{if(draft.category!=='조합원 소식'){draft.sub_tag=null;draft.member_intro_label=null;draft.member_contact_note=null;}
+        if(draft.category==='시민펀딩 모집')draft.is_published=false;paintForm();$('fields').querySelector('[name=category]')?.focus();renderPreview();}}),
       control('제목','title',{max:200,wide:true,required:true}),control('요약','summary',{type:'textarea',max:2000,wide:true,required:true}),
       control('게시 시작일','starts_at',{type:'date'}),control('게시 종료일','ends_at',{type:'date'}));
     $('publish').replaceChildren(toggle('즉시 게시 (해제 시 비공개 임시저장)','is_published'));
+    if(funding&&!currentCoop?.funding_publish_ready&&!draft.is_published){
+      $('publish').querySelector('input').disabled=true;
+      $('publish').append(node('span','모집 근거와 가입·참여 주소 등록 필요'));
+    }
     if(ctx.platform)$('publish').append(toggle('상단 고정','is_pinned'));
-    paintStory();paintCover();paintBlocks();paintApply();paintCta();
+    paintStory();paintTerms();paintCover();paintBlocks();paintApply();paintCta();
+  }
+  function paintTerms(){
+    const out=$('funding-terms'), t=draft.funding_terms;
+    out.replaceChildren();
+    if(draft.category!=='시민펀딩 모집')return;
+    const bounded=(title,key,min,max,step)=>{
+      const ctl=control(title,key,{type:'number',required:true,source:t}), input=ctl.querySelector('input');
+      input.min=String(min);input.max=String(max);input.step=String(step);return ctl;
+    };
+    const method=control('상환 방식','repayment_method',{choices:Object.entries(ui.fundingMethods),source:t,repaint:()=>{
+      if(t.repayment_method!=='bullet'&&t.payout_cycle==='maturity')t.payout_cycle='annual';
+      paintTerms();out.querySelector('[name=repayment_method]')?.focus();renderPreview();
+    }});
+    out.append(bounded('연 이율 (%)','annual_rate_pct',0,20,0.01),bounded('약정 기간 (년)','term_years',1,30,1),method,
+      control('지급 주기','payout_cycle',{source:t,choices:Object.entries(ui.fundingCycles).filter(([key])=>key!=='maturity'||t.repayment_method==='bullet')}),
+      control('참여 한도 안내 (선택)','limit_note',{source:t,max:180,wide:true}));
   }
   function paintStory(){
     $('story').replaceChildren();
@@ -268,6 +310,8 @@
     }));
   }
   function paintApply(){
+    $('apply-section').hidden=draft.category==='시민펀딩 모집';
+    if($('apply-section').hidden){$('apply').replaceChildren();return;}
     const wrap=$('apply');wrap.replaceChildren(toggle('이 글에서 간편 신청 받기','apply_enabled',paintApply));
     if(!draft.apply_enabled)return;
     const grid=node('div',null,'pa-fields');
@@ -290,6 +334,9 @@
   }
   function paintCta(){
     const wrap=$('cta');
+    if(draft.category==='시민펀딩 모집'){
+      wrap.replaceChildren(node('p','승인 조합원은 펀딩 참여로, 미가입자는 조합원 가입 안내로 연결합니다.'));return;
+    }
     wrap.replaceChildren(control('바로가기 종류','cta_preset',{choices:presets.filter(([k])=>draft.coop_id||['none','external'].includes(k)),
       repaint:()=>{draft.cta_label=null;draft.cta_event_id=null;draft.target_url=null;paintCta();}}));
     if(draft.cta_preset==='none')return;
@@ -328,6 +375,32 @@
     finally{if(key===epoch)busy=false;}
   }
   $('new').addEventListener('click',()=>openEditor());
+  $('funding-config').addEventListener('click',()=>{
+    if(!ctx?.platform||busy)return;
+    const form=$('funding-approval-form');form.reset();
+    form.elements.coop_id.replaceChildren(...ctx.coops.filter(c=>c.coop_legal_type==='social').map(c=>{
+      const item=node('option',c.name);item.value=c.id;return item;
+    }));
+    $('funding-approval-status').textContent='';$('funding-approval').showModal();
+  });
+  $('funding-approval-form').addEventListener('submit',async e=>{
+    e.preventDefault();if(!ctx?.platform||busy)return;
+    const form=e.currentTarget, key=epoch, values=new FormData(form);
+    const button=e.submitter, enable=button.value==='enable';
+    if(enable&&!form.reportValidity())return;
+    busy=true;form.inert=true;
+    try{
+      const {error}=await api.rpc('coop_funding_confirm_publication',{
+        p_coop_id:values.get('coop_id'),p_basis_note:values.get('basis_note'),p_member_join_url:values.get('member_join_url'),
+        p_funding_apply_url:values.get('funding_apply_url'),p_enabled:enable
+      });
+      if(error)throw error;
+      const result=await rpc('admin_context');
+      if(key!==epoch)return;
+      ctx=result;$('funding-approval').close();form.reset();await loadList();
+    }catch(e){if(key===epoch)$('funding-approval-status').textContent=details(e);}
+    finally{if(key===epoch){form.inert=false;busy=false;}}
+  });
   $('cancel').addEventListener('click',()=>{if(!busy&&safeDiscard()){draft=null;dirty=false;switchTab('list');}});
   $('editor').addEventListener('submit',async e=>{
     e.preventDefault();

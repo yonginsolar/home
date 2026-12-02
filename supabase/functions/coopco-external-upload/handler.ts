@@ -24,7 +24,8 @@ export function makeUploadHandler(env:Env,authenticate:(req:Request)=>Promise<Ac
         ...(passPepper?{p_pepper:pepper}:{})
       });
       if(action==="preview"){
-        if(!only(parsed,["external_coop_id","rows"])||!Array.isArray(parsed.rows)||parsed.rows.length>5000)return bad();
+        if(!only(parsed,["external_coop_id","rows","upload_mode"])||!Array.isArray(parsed.rows)||parsed.rows.length>5000||
+          (parsed.upload_mode!==undefined&&parsed.upload_mode!=="funding"))return bad();
         const seen=new Set<number>();
         for(const r of parsed.rows){
           if(!object(r)||!only(r,["row_index","phone_sha256","name_sha256"])||
@@ -39,7 +40,7 @@ export function makeUploadHandler(env:Env,authenticate:(req:Request)=>Promise<Ac
             row_index:r.row_index,phone_key:await sign(key,unhex(r.phone_sha256)),name_key:await sign(key,unhex(r.name_sha256))
           }))));
         }
-        const r=await rpc({rows},true);
+        const r=await rpc({rows,...(parsed.upload_mode==="funding"?{upload_mode:"funding"}:{})},true);
         return r.error?dbError(reply,r.error):reply(object(r.data)&&r.data.ok?200:429,object(r.data)?r.data:{ok:false});
       }
       if(action==="rollback"&&(!only(parsed,["external_coop_id","batch_id"])||!uuid.test(str(parsed.batch_id))))return bad();

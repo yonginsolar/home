@@ -2,7 +2,9 @@
   'use strict';
   const origin = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
   const publicKey = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
-  const categories = Object.freeze(['조합원 모집','추가출자 모집','교육·행사·견학','조합원 소식','공동 캠페인','홍보','기타']);
+  const categories = Object.freeze(['조합원 모집','추가출자 모집','교육·행사·견학','조합원 소식','공동 캠페인','홍보','기타','시민펀딩 모집']);
+  const fundingMethods=Object.freeze({bullet:'만기 일시상환',equal_pi:'원리금 균등분할상환',equal_p:'원금 균등분할상환'});
+  const fundingCycles=Object.freeze({annual:'연 1회',semiannual:'반기',monthly:'매월',maturity:'만기 일시'});
   const tags = Object.freeze(['인터뷰','가게·행사 홍보','경조사','나눔·소식']);
   const blockTypes = Object.freeze({qa:'Q&A (인터뷰)',heading:'소제목',paragraph:'본문 문단',callout:'강조 박스',
     list:'글머리 목록',image:'본문 이미지',divider:'구분선'});
@@ -121,6 +123,16 @@
     card.append(badges(p),node(detail?'h2':'h3',p.title||'제목'));
     if(p.member_intro_label)card.append(node('p',p.member_intro_label,'cp-intro'));
     if(p.summary)card.append(node('p',p.summary));
+    if(p.category==='시민펀딩 모집'&&p.funding_terms){
+      const t=p.funding_terms, terms=node('ul',null,'cp-callout');
+      for(const value of [
+        t.annual_rate_pct!=null&&'연 '+t.annual_rate_pct+'% 단리',
+        t.term_years!=null&&String(t.term_years).padStart(2,'0')+'년 약정',
+        [fundingMethods[t.repayment_method],fundingCycles[t.payout_cycle]].filter(Boolean).join(' · '),
+        t.limit_note&&'참여 한도 · '+t.limit_note
+      ])if(value)terms.append(node('li',value));
+      if(terms.childElementCount)card.append(terms);
+    }
     if(p.starts_at||p.ends_at)card.append(node('p',[p.starts_at,p.ends_at].filter(Boolean).join(' ~ '),'cp-meta'));
     if(detail){
       card.append(body(p.body_blocks,images));
@@ -133,6 +145,7 @@
     return card;
   }
   function ctaText(p) {
+    if(p.cta_preset==='funding')return p.is_approved_member===true?'시민펀딩 참여하기 ↗':'가입 및 펀딩 참여 ↗';
     if(p.cta_preset==='signup')return p.cta_label||'조합원 가입하기';
     if(p.cta_preset==='extra_capital')return p.is_member_of_post_coop===false
       ? (p.display_name||'해당 조합')+' 가입 후 추가출자' : p.cta_label||'추가출자 신청하기';
@@ -140,5 +153,5 @@
     if(p.cta_preset==='external')return p.cta_label||'자세히 보기';
     return '';
   }
-  window.CoopcoPromoBlocks=Object.freeze({categories,tags,blockTypes,node,number,text,button,safeHttps,imageLoader,body,display,ctaText});
+  window.CoopcoPromoBlocks=Object.freeze({categories,tags,blockTypes,node,number,text,button,safeHttps,imageLoader,body,display,ctaText,fundingMethods,fundingCycles});
 })();

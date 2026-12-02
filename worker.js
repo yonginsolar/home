@@ -6,7 +6,7 @@ const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
 const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
 const COOPCO_CONNECT='/coopco-connect';
-const COOPCO_BOOT_ASSETS=new Set(['/coopco/coopco_handoff.js?v=3','/coopco/coopco_app.js?v=10','/coopco/coopco.css?v=9','/coopco/coopco_promo.js?v=2']);
+const COOPCO_BOOT_ASSETS=new Set(['/coopco/coopco_handoff.js?v=3','/coopco/coopco_app.js?v=11','/coopco/coopco.css?v=10','/coopco/coopco_promo.js?v=3']);
 const coopcoBootAsset=request=>{
   const u=new URL(request.url);return COOPCO_BOOT_ASSETS.has(u.pathname+u.search);
 };
@@ -407,7 +407,8 @@ async function routeRequest(request,env,ctx){
     const target=new URL(url);target.search='';
     return coopcoHandoffRoute(request,env,target);
   }
-  if(/^\/coopco(?:\/|$)/.test(url.pathname))
+  // ERP and the isolated upload page share only the pure workbook parser.
+  if(/^\/coopco(?:\/|$)/.test(url.pathname)&&url.pathname!=='/coopco/external_workbook.js')
     return new Response('Not Found\n',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':NOINDEX}});
   if(hostname==='www.hcrec.kr'){
     const target=new URL(request.url);target.hostname='hcrec.kr';target.protocol='https:';

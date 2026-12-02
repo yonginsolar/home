@@ -6,10 +6,10 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
   <title>조합 자료 관리 | coopco.kr</title>
-  <link rel="stylesheet" href="/coopco/coopco.css?v=9" integrity="sha384-fUQrW28bRQ+9mpzzdzdSdIB+ooNeFPfUqw3vSrGmEuERtNsqf/ZJo39Iuvb14LH6" crossorigin="anonymous">
+  <link rel="stylesheet" href="/coopco/coopco.css?v=10" integrity="sha384-yeBv57T5vjkaCvAo6TR9Fou1/msLGNgAt+s1ufSG3UiqLVOrUuEo65/qNDbZPOwS" crossorigin="anonymous">
   <link rel="stylesheet" href="/coopco/external_upload.css?v=1" integrity="sha384-TYbQ4XuutPsVqMsHoyR1Wq68wE03FTlCZnH/ao+OYKC3MaX7Hj/Y11D9LdWCGa06" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-  <script defer src="/coopco/external_upload.js?v=2" integrity="sha384-je4i8Leo1eQMpi76d5F0p8FEHF5SCDCWP77MDamOenA/6x6uVDTGuMSz50SSP+cY" crossorigin="anonymous"></script>
+  <script defer src="/coopco/external_upload.js?v=3" integrity="sha384-IEeGtkPPnElW4JSov9AP4kKh5SZHUWrRp4z1yYwEtziGi6CRQIngaSTBvyThbBoj" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head"><div class="shell head-row"><a class="wordmark" href="/">coopco<span>.kr</span></a><span class="head-title">조합 자료 관리</span></div></header>
@@ -22,12 +22,12 @@
         <h2>엑셀 파일 선택</h2>
         <div class="ext-fields">
           <label>조합 <select id="ext-coop"></select></label>
-          <label>자료 종류 <select id="ext-mode"><option value="summary">조합원별 요약표</option><option value="ledger">입금·거래 내역표</option></select></label>
+          <label>자료 종류 <select id="ext-mode"><option value="summary">조합원별 요약표</option><option value="ledger">입금·거래 내역표</option><option value="funding">시민펀딩 조회용 스냅샷</option></select></label>
           <label id="ext-scope-field" hidden>거래 범위 <select id="ext-scope"><option value="full">전체 이력 포함</option><option value="partial">일부 기간만 포함(기초 출자금 기준)</option></select></label>
           <label>기준일 <input id="ext-date" type="date" min="2000-01-01" required></label>
           <label>엑셀 파일 <input id="ext-file" type="file" accept=".xlsx,.csv"></label>
         </div>
-        <div class="actions"><button type="button" id="ext-template-summary">요약표 서식 받기</button><button type="button" id="ext-template-ledger">거래 내역표 서식 받기</button></div>
+        <div class="actions"><button type="button" id="ext-template-summary">요약표 서식 받기</button><button type="button" id="ext-template-ledger">거래 내역표 서식 받기</button><button type="button" id="ext-template-funding">시민펀딩 조회용 서식 받기</button></div>
       </section>
       <section id="ext-mapping" class="panel" hidden>
         <h2>열 매핑 확인</h2>

@@ -65,6 +65,9 @@ Deno.test('preview transmits only digests; ACL errors and commit replay response
   equal(await lookup.json(),{ok:true,rows:[{row_index:2,status:'unmatched'}]});
   equal(captured[0].p_data,{rows:[{row_index:2,phone_key:await sign(await hmacKey(unhex(matchKey)),unhex(raw.phone_sha256)),
     name_key:await sign(await hmacKey(unhex(matchKey)),unhex(raw.name_sha256))}]});
+  equal((await handle(req('preview',{...data,upload_mode:'funding'}))).status,200);
+  equal(captured[1].p_data,{...(captured[0].p_data as Body),upload_mode:'funding'});
+  equal((await handle(req('preview',{...data,upload_mode:'invalid'}))).status,400);
   const plan={external_coop_id:coop,preview_id:crypto.randomUUID(),base_batch_id:null};
   equal((await handle(req('commit',plan))).status,409);
   denied=true;

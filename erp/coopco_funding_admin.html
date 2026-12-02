@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>시민펀딩 관리</title>
+  <link rel="stylesheet" href="/erp/erp_theme.css" integrity="sha384-Smjodb+ZmouE6hn/rW6sCcNImCapFvF2qf7KYyuXZk02dQIEPSiEEaGndQJfgYvX" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/coopco_promo_admin.css?v=1" integrity="sha384-yshQ2KqSocz0JGkWF3TpdkUrpOEdirpAcNlmHqZG3UDT2jvoMvtIWkUaZvIAiI79" crossorigin="anonymous">
+  <script defer src="/erp/erp_palette.js" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
+  <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+  <script defer src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+  <script defer src="/erp/number_input.js?v=20261202-1" integrity="sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ" crossorigin="anonymous"></script>
+  <script defer src="/erp/coopco_funding_admin.js?v=1" integrity="sha384-/AF5QUwwZEGlRPPqPZiXNqdcLkSyp2U5vEyBKNuzX+iVCC2bZPrnxgo+6w+m5LUo" crossorigin="anonymous"></script>
+  <style>
+    .fund-work{display:grid;gap:1rem}
+    .fund-work[hidden]{display:none}
+    .fund-work > *{min-width:0}
+    .fund-options{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+    .fund-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
+    .fund-grid .pa-field{min-width:0}
+    .fund-quote{padding:.75rem;margin-block:.75rem;background:var(--erp-primary-soft,#eaf1fa);color:var(--erp-ink,#172b4d);border-radius:8px}
+    .fund-ledger{overflow-x:auto}
+    .fund-ledger td,.fund-ledger th{white-space:nowrap}
+    .fund-entry{display:grid;gap:.6rem;max-height:75vh;overflow:auto}
+    dialog[open]{width:min(680px,calc(100vw - 24px));max-height:90vh}
+    @media(max-width:690px){.fund-grid{grid-template-columns:minmax(0,1fr)}}
+  </style>
+</head>
+<body class="erp-unified">
+  <main class="promo-shell">
+    <header class="pa-header"><h1>시민펀딩 관리</h1><a href="/erp/" data-erp-home-link>전체 메뉴</a></header>
+    <p id="fund-gate" role="status">업무 권한을 확인하는 중입니다.</p>
+    <div id="fund-work" class="fund-work" hidden>
+      <div class="pa-tabs">
+        <button id="fund-tab-ledger" type="button" aria-pressed="true">펀딩 원장</button>
+        <button id="fund-tab-import" type="button" aria-pressed="false">엑셀 일괄 등록</button>
+      </div>
+      <p id="fund-status" role="status" class="pa-status"></p>
+      <section id="fund-ledger" class="fund-work">
+        <section class="pa-panel" id="fund-register" hidden>
+          <div class="pa-tools"><h2>참여자 빠른 등록</h2><button type="button" id="fund-product">＋ 새 펀딩 회차</button></div>
+          <form id="fund-add">
+            <label class="pa-field">펀딩 회차<select name="product" required></select></label>
+            <div class="fund-grid">
+              <label class="pa-field">승인 조합원<input name="member" type="search" placeholder="이름 또는 조합원번호" required maxlength="80" autocomplete="off"><select id="fund-match" aria-label="승인 조합원 검색 결과" hidden></select></label>
+              <label class="pa-field">참여 금액 (원)<input name="amount" data-number-group inputmode="numeric" required min="1" autocomplete="off"></label>
+              <label class="pa-field">입금일<input name="start" type="date" required></label>
+            </div>
+            <p id="fund-estimate" class="fund-quote" hidden></p>
+            <button class="pa-primary">펀딩 약정 등록</button>
+          </form>
+        </section>
+        <section class="pa-panel">
+          <h2>등록된 펀딩 참여 현황</h2>
+          <p>실제 계좌 이체 완료 후 ERP 원장에 지급 사실을 기록합니다.</p>
+          <div id="fund-rows" class="fund-ledger"></div>
+          <button id="fund-more" type="button" hidden>다음 목록</button>
+        </section>
+      </section>
+      <section id="fund-import" class="pa-panel" hidden>
+        <h2>ERP 지급 원장 일괄 등록</h2>
+        <p>기존 회차의 약정 조건을 적용합니다. 외부 6열 조회용 파일은 이 원장에 등록할 수 없습니다.</p>
+        <form id="fund-import-form" class="fund-work">
+          <label class="pa-field">펀딩 회차<select name="product" required></select></label>
+          <label class="pa-field">약정 파일 (.xlsx 또는 .csv)<input name="file" type="file" accept=".xlsx,.csv" required></label>
+          <p>필수: 계약 고유번호, 조합원번호(또는 이름·휴대폰번호), 최초 약정 원금, 현재 잔여 원금, 입금일, 만기일, 상태.</p>
+          <p>이관 계약은 기지급 이력 시트 또는 개시 정보(기지급 회차, 마지막 지급일, 기지급 이자 세후, 개시 확인 근거)를 포함하세요.</p>
+          <label class="pa-field">기지급 이력의 약정·확정 세액 확인 근거<input name="history_basis" maxlength="1000"></label>
+          <div class="fund-options"><button type="submit" value="preview">검수</button><button type="submit" value="commit" class="pa-primary" id="fund-import-commit" disabled>검수된 계약 등록</button></div>
+          <div id="fund-import-results"></div>
+        </form>
+      </section>
+    </div>
+  </main>
+  <dialog id="fund-dialog" aria-labelledby="fund-dialog-title">
+    <h2 id="fund-dialog-title"></h2>
+    <form class="fund-entry" id="fund-dialog-form">
+      <div class="fund-work" id="fund-dialog-fields"></div>
+      <p id="fund-dialog-status" role="status" class="pa-status"></p>
+      <div class="fund-options"><button id="fund-close" type="button">닫기</button><button class="pa-primary" id="fund-save">기록</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

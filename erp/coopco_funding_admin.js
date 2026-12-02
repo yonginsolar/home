@@ -1,0 +1,337 @@
+(() => {
+  'use strict';
+  const methods={bullet:'만기 일시상환',equal_pi:'원리금 균등분할상환',equal_p:'원금 균등분할상환'};
+  const cycles={annual:'연 1회',semiannual:'반기',monthly:'매월',maturity:'만기 일시'};
+  const states={active:'진행 중',extended:'만기 연장',repaid:'상환 완료',cancelled:'중도 해지'};
+  const actions={interest:'이자 지급 기록',installment:'회차 상환 기록',principal:'원금 상환 기록',early_cancel:'중도해지 정산 기록',extension:'만기 연장 기록'};
+  function maturity(start,years) {
+    if(!start)return '';
+    const [y,m,d]=start.split('-').map(Number),endYear=y+years;
+    const day=Math.min(d,new Date(Date.UTC(endYear,m,0)).getUTCDate());
+    return new Date(Date.UTC(endYear,m-1,day-1)).toISOString().slice(0,10);
+  }
+  function estimate(p,amount) {
+    const principal=Number(amount),rate=Number(p?.annual_rate_pct)/100,years=Number(p?.term_years);
+    const steps={annual:1,semiannual:2,monthly:12,maturity:0}[p?.payout_cycle];
+    if(!Number.isSafeInteger(principal)||principal<=0||!years||!Number.isFinite(rate)||steps==null)return null;
+    const per=steps?rate/steps:rate*years,count=steps?steps*years:1;
+    const gross=Math.round(principal*per),tax=estimateTax(gross);
+    let paid=p.repayment_method==='bullet'?(count===1?principal:0):Math.min(principal,Math.round(principal/count));
+    if(p.repayment_method==='equal_pi'&&per>0&&count>1)
+      paid=Math.max(0,Math.min(principal,Math.round(principal*per/(-Math.expm1(-count*Math.log1p(per))))-gross));
+    return {gross,tax,paid,net:paid+gross-tax};
+  }
+  function estimateTax(gross){return Number(BigInt(gross)*275n/1000n);}
+  if(typeof document==='undefined'){globalThis.CoopFundingSchedule={maturity,estimate};return;}
+  const $=id=>document.getElementById('fund-'+id), make=(tag,text,cls)=>{
+    const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;
+  };
+  const btn=(label,fn)=>{const b=make('button',label);b.type='button';b.onclick=fn;return b;};
+  const opt=(value,text)=>{const o=make('option',text);o.value=value;return o;};
+  const won=x=>Number(x).toLocaleString('ko-KR')+'원';
+  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+  const guard=window.ErpRuntimeGuard, numeric=window.ERPNumberInput;
+  if(!guard||!numeric||!window.supabase){$('gate').textContent='업무 화면을 불러오지 못했습니다.';return;}
+  const api=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',
+    {global:{headers:{'x-erp-host':location.hostname}},auth:{detectSessionInUrl:false}});
+  const add=$('add'),upload=$('import-form'),dialog=$('dialog'),entry=$('dialog-form');
+  let epoch=0,owner=null,scope=null,products=[],items=[],busy=false,modal=null,searchNo=0,searchTimer=null,members=[],creation=null,prepared=null,importTurn=0;
+  const saveNotice='실제 계좌 이체 완료 후 ERP 원장에 지급 사실을 기록합니다.';
+  const status=(text='',target=$('status'))=>{target.textContent=text;};
+  const reason=e=>({
+    '42501':'현재 조합에서 이 작업을 할 권한이 없습니다.',
+    '40001':'계약이 바뀌었습니다. 닫은 뒤 최신 계약을 다시 열어 주세요.',
+    '23505':'이미 기록된 계약번호 또는 지급 회차입니다.',
+    FUNDING_MEMBER_NOT_UNIQUE:'승인 조합원 한 명으로 확인되지 않습니다.',
+    FUNDING_IMPORT_OPENING_REQUIRED:'기지급 이력 또는 개시 확인 정보가 필요합니다.',
+    FUNDING_PAYMENT_CONFIRMATION_REQUIRED:'약정과 확정 세액 확인 근거를 입력해 주세요.',
+    FUNDING_PRIOR_INTEREST_REQUIRED:'기지급 이자 정산 방식과 차감액을 확인해 주세요.',
+    FUNDING_INVALID_EXTENSION:'새 만기일은 기존 만기일보다 늦어야 합니다. 이율도 확인해 주세요.',
+    FUNDING_INVALID_INSTALLMENT:'현재 기록할 수 있는 지급 회차를 다시 확인해 주세요.',
+    FUNDING_INVALID_BALANCE_OR_DATE:'약정 잔여 원금과 실제 지급일을 확인해 주세요.'
+  }[e?.message]||({'42501':'현재 조합에서 이 작업을 할 권한이 없습니다.','40001':'계약이 바뀌었습니다. 닫은 뒤 최신 계약을 다시 열어 주세요.',
+    '23505':'이미 기록된 계약번호 또는 지급 회차입니다.'}[e?.code])||'입력값과 지급 근거를 확인해 주세요.');
+  async function rpc(name,args={}) {
+    const {data,error}=await api.rpc('coop_funding_'+name,args);if(error)throw error;return data;
+  }
+  const canEdit=()=>!!owner&&scope?.can_edit===true;
+  function clear(){
+    epoch++;searchNo++;importTurn++;owner=scope=modal=creation=prepared=null;products=[];items=[];members=[];busy=false;
+    clearTimeout(searchTimer);
+    for(const f of [add,upload,entry]){f.reset();f.inert=false;}
+    if(dialog.open)dialog.close();
+    for(const id of ['rows','dialog-fields','import-results','match'])$(id).replaceChildren();
+    $('match').hidden=true;$('work').hidden=true;$('gate').hidden=false;
+    tab(false);
+  }
+  function lock(value,form){
+    busy=value;form.inert=value;
+    for(const b of form.querySelectorAll('button[type=submit],button:not([type])'))b.disabled=value;
+    $('close').disabled=value;
+    if(form===upload)$('import-commit').disabled=value||!prepared?.valid;
+  }
+  const productOf=id=>products.find(p=>p.id===id);
+  function populate(){
+    for(const f of [add,upload]){
+      const select=f.elements.product,saved=select.value;
+      select.replaceChildren(...products.filter(p=>p.is_active).map(p=>opt(p.id,p.product_name)));
+      if(productOf(saved))select.value=saved;
+    }
+    showEstimate();
+  }
+  async function refresh(after=null) {
+    const key=epoch;
+    const rows=await rpc('list_contracts',after?{p_before:after.created_at,p_before_id:after.id}:{});
+    if(key!==epoch||!owner)return;
+    items=after?[...items,...rows]:rows;$('more').hidden=rows.length<100;render();
+  }
+  function render(){
+    const table=make('table'),head=table.createTHead().insertRow(), body=table.createTBody();
+    for(const key of ['조합원','펀딩 회차','약정 조건','잔여 원금','만기일','상태','원장 작업'])head.append(make('th',key));
+    for(const f of items){
+      const r=body.insertRow();
+      for(const value of [f.member_name+' · '+f.member_no,f.product_name,[methods[f.repayment_method],cycles[f.payout_cycle],
+        '연 '+f.annual_rate_pct+'%'].join(' · '),won(f.remaining_principal),f.maturity_date,states[f.status]])r.insertCell().textContent=value;
+      const cell=r.insertCell();
+      if(canEdit()&&['active','extended'].includes(f.status)){
+        const buttons=make('div',null,'fund-options');
+        for(const kind of [f.repayment_method==='bullet'?'interest':'installment','principal','extension','early_cancel'])
+          buttons.append(btn(actions[kind],()=>openEntry(kind,f)));
+        cell.append(buttons);
+      }
+    }
+    $('rows').replaceChildren(items.length?table:make('p','등록된 펀딩 약정이 없습니다.'));
+  }
+  async function boot(){
+    clear();const key=epoch;$('gate').textContent='업무 권한을 확인하는 중입니다.';
+    try{
+      const auth=await guard.getSessionState(api);
+      if(key!==epoch)return;
+      if(!auth.ok||!auth.user?.id){if(auth.reason==='auth_required')guard.redirectToLogin({redirectUrl:'index.html'});
+        else $('gate').textContent='로그인 상태를 확인하지 못했습니다.';return;}
+      const result=await rpc('list_products');
+      if(key!==epoch)return;
+      scope=result;products=result.items;owner=auth.user.id;
+      $('register').hidden=$('tab-import').hidden=!canEdit();
+      $('work').hidden=false;$('gate').hidden=true;add.elements.start.max=today();populate();await refresh();
+    }catch(e){if(key===epoch){$('gate').hidden=false;$('gate').textContent=reason(e);}}
+  }
+  api.auth.onAuthStateChange((event,session)=>{
+    if(event==='SIGNED_OUT'||(owner&&session?.user?.id!==owner)){clear();$('gate').textContent='다시 로그인해 주세요.';}
+  });
+  window.addEventListener('pagehide',clear);
+  window.addEventListener('pageshow',e=>{if(e.persisted)void boot();});
+  window.addEventListener('beforeunload',e=>{
+    if(busy||(modal?.dirty)||creation||prepared){e.preventDefault();e.returnValue='';}
+  });
+  function money(input){return String(numeric.raw(input.value));}
+  function showEstimate(){
+    const f=productOf(add.elements.product.value), quote=f&&estimate(f,money(add.elements.amount)),start=add.elements.start.value;
+    $('estimate').hidden=!(quote&&start);
+    if(quote&&start)$('estimate').textContent='만기일 '+maturity(start,Number(f.term_years))+' · 첫 지급 예상: 상환 원금 '+won(quote.paid)+
+      ' · 세전 이자 '+won(quote.gross)+' · 원천징수 예상(27.5%) '+won(quote.tax)+' · 예상 실수령 '+won(quote.net);
+  }
+  add.addEventListener('input',e=>{
+    showEstimate();
+    if(e.target!==add.elements.member)return;
+    clearTimeout(searchTimer);members=[];$('match').hidden=true;
+    const query=add.elements.member.value.trim(),turn=++searchNo,key=epoch;
+    if(!query||!canEdit())return;
+    searchTimer=setTimeout(async()=>{
+      try{
+        const list=await rpc('find_members',{p_search:query});if(turn!==searchNo||epoch!==key)return;
+        members=list;$('match').replaceChildren(opt('','조합원을 선택하세요'),...members.map(m=>opt(m.id,m.name+' · '+m.member_no)));
+        $('match').hidden=false;
+      }catch(e){if(epoch===key&&turn===searchNo)status(reason(e));}
+    },230);
+  });
+  add.addEventListener('change',showEstimate);
+  add.onsubmit=async(e)=>{
+    e.preventDefault();if(busy||!canEdit())return;
+    const args={p_product_id:add.elements.product.value,p_member_id:$('match').value,
+      p_principal_amount:money(add.elements.amount),p_start_date:add.elements.start.value};
+    if(!members.some(m=>m.id===args.p_member_id)||!args.p_principal_amount||Number(args.p_principal_amount)<1){status('승인 조합원을 선택하고 참여 금액을 입력해 주세요.');return;}
+    const key=epoch, stamp=JSON.stringify(args);
+    if(creation?.stamp!==stamp)creation={stamp,id:crypto.randomUUID()};
+    lock(true,add);
+    try{
+      await rpc('create_contract',{...args,p_request_id:creation.id});
+      if(epoch!==key)return;
+      creation=null;add.reset();$('match').hidden=true;members=[];showEstimate();status('펀딩 약정을 등록했습니다.');await refresh();
+    }catch(e){if(epoch===key)status(reason(e));}finally{if(epoch===key)lock(false,add);}
+  };
+  function field(label,name,{type='text',choices,value='',min,max,step,required=true,readOnly=false}={}){
+    const wrap=make('label',label,'pa-field'),input=make(choices?'select':'input');
+    if(choices)input.append(...choices.map(([k,v])=>opt(k,v)));else input.type=type==='money'?'text':type;
+    input.name=name;input.required=required;input.value=value;input.readOnly=readOnly;
+    if(min!=null)input.setAttribute('min',min);if(max!=null)input.setAttribute('max',max);if(step!=null)input.step=step;
+    if(type==='money'){input.dataset.numberGroup='';input.inputMode='numeric';input.setAttribute('min','0');input.value=value===''?'':numeric.format(value);}
+    if(type==='text'){input.maxLength=1000;input.autocomplete='off';}
+    wrap.append(input);return wrap;
+  }
+  function openEntry(kind,f){
+    if(!canEdit()||busy)return;
+    modal={kind,f,id:crypto.randomUUID(),dirty:false,submitted:null};
+    $('dialog-title').textContent=f?actions[kind]:'새 펀딩 회차';
+    const box=$('dialog-fields');box.replaceChildren();
+    if(kind==='product'){
+      const makeCycles=method=>Object.entries(cycles).filter(([key])=>key!=='maturity'||method==='bullet');
+      box.append(field('펀드명','product_name'),field('연 이율 (%)','annual_rate_pct',{type:'number',min:0,max:20,step:0.01}),
+        field('약정 기간 (년)','term_years',{type:'number',min:1,max:30,step:1}),
+        field('상환 방식','repayment_method',{choices:Object.entries(methods),value:'bullet'}),
+        field('지급 주기','payout_cycle',{choices:makeCycles('bullet'),value:'annual'}),
+        field('중도해지 약정 기준 (선택)','early_cancel_policy_note',{required:false}));
+      entry.elements.repayment_method.onchange=()=>{
+        const s=entry.elements.payout_cycle,before=s.value;
+        s.replaceChildren(...makeCycles(entry.elements.repayment_method.value).map(([k,v])=>opt(k,v)));
+        s.value=[...s.options].some(o=>o.value===before)?before:'annual';
+      };
+    }else if(kind==='extension'){
+      const next=new Date(f.maturity_date+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
+      box.append(make('p','기존 만기일 '+f.maturity_date),field('새 만기일','new_maturity_date',{type:'date',min:next.toISOString().slice(0,10)}),
+        field('적용 이율 (%)','applied_annual_rate_pct',{type:'number',value:f.annual_rate_pct,min:0,max:20,step:0.01}),
+        field('연장 근거','extension_basis_note'));
+    }else{
+      box.append(make('p',saveNotice),make('p','잔여 원금 '+won(f.remaining_principal)));
+      if(['interest','installment'].includes(kind))box.append(make('p',f.next_installment+'회차'));
+      const net=field('실제 지급액 (원)','net_amount',{type:'money'});
+      box.append(field(kind==='early_cancel'?'해지일':'지급일','payment_date',{type:'date',value:today(),max:today(),min:f.start_date}),
+        field('상환 원금 (원)','principal_paid',{type:'money',value:kind==='interest'?0:kind==='installment'?'':f.remaining_principal,readOnly:kind!=='installment'}),
+        field('확정 세전 이자 (원)','gross_interest',{type:'money'}),field('확정 국세 (원)','national_income_tax',{type:'money'}),
+        field('확정 지방소득세 (원)','local_income_tax',{type:'money'}),net,
+        make('p','','fund-quote'),field('약정 및 확정 세액 확인 근거','tax_confirmed_note'));
+      if(kind==='early_cancel'){
+        box.append(make('p','기지급 이자 · 세후 '+won(f.prior_net_interest)+(f.prior_gross_interest==null?'':' · 세전 '+won(f.prior_gross_interest))),
+          ...(f.early_cancel_policy_note?[make('p',f.early_cancel_policy_note)]:[]),
+          field('약정 적용 이율 (%)','early_cancel_rate_pct',{type:'number',min:0,max:20,step:0.01}),
+          field('기지급 이자 정산 방식','prior_interest_settlement',{choices:Number(f.prior_net_interest)>0?
+            [['','선택'],['keep_prior_pay_remaining','기지급 유지'],['deduct_excess_from_principal','원금에서 초과 이자 차감'],
+              ['separate_settlement','별도 정산']]:[['none','기지급 이자 없음']],value:Number(f.prior_net_interest)>0?'':'none'}),
+          field('원금에서 차감한 기지급 이자 (원)','prior_interest_deduction',{type:'money',required:false}),
+          field('별도 정산 근거','settlement_note',{required:false}),field('중도해지 약정 근거','basis_note'));
+      }
+    }
+    $('dialog-status').textContent='';$('save').textContent=kind==='product'?'회차 저장':'기록';
+    numeric.refresh(entry);dialog.showModal();
+  }
+  $('product').onclick=()=>openEntry('product',null);
+  entry.addEventListener('input',()=>{
+    if(!modal)return;modal.dirty=true;
+    const quote=entry.querySelector('.fund-quote'), input=entry.elements.gross_interest;
+    if(quote&&input){
+      const raw=money(input),value=Number(raw);
+      quote.textContent=!raw||!Number.isSafeInteger(value)||value<0?'':'원천징수 예상(27.5%) '+won(estimateTax(value));
+    }
+  });
+  function closeEntry(){
+    if(busy)return;
+    if(modal?.dirty&&!window.confirm('저장하지 않은 내용을 닫을까요?'))return;
+    modal=null;dialog.close();
+  }
+  $('close').onclick=closeEntry;
+  dialog.addEventListener('cancel',e=>{e.preventDefault();closeEntry();});
+  entry.onsubmit=async e=>{
+    e.preventDefault();if(!modal||busy||!canEdit())return;
+    const {f,kind,id}=modal,key=epoch,data=Object.fromEntries(new FormData(entry));
+    for(const input of entry.querySelectorAll('[data-number-group]'))data[input.name]=money(input);
+    for(const name of Object.keys(data))if(data[name]==='')delete data[name];
+    let path,args;
+    if(kind==='product'){path='save_product';args={p_data:data};}
+    else{
+      data.expected_updated_at=f.updated_at;
+      if(kind!=='extension'){
+        data.payment_kind=kind;data.agreement_confirmed=true;
+        if(['interest','installment'].includes(kind))data.installment_no=f.next_installment;
+        const result=Number(data.principal_paid)+Number(data.gross_interest)-Number(data.national_income_tax)
+          -Number(data.local_income_tax)-Number(data.prior_interest_deduction||0);
+        if(!Number.isSafeInteger(result)||result!==Number(data.net_amount)){status('상환 원금·세액·차감액과 실제 지급액을 확인해 주세요.',$('dialog-status'));return;}
+      }
+      path=kind==='extension'?'update_status':'record_payment';args={p_contract_id:f.id,p_idempotency_key:id,p_data:data};
+    }
+    if(modal.submitted&&modal.submitted!==JSON.stringify(args)){status('이전 요청의 결과를 먼저 확인해 주세요. 재시도할 때는 같은 입력을 사용합니다.',$('dialog-status'));return;}
+    modal.submitted=JSON.stringify(args);lock(true,entry);
+    try {
+      await rpc(path,args);if(key!==epoch)return;
+      modal=null;dialog.close();
+      if(kind==='product'){const current=await rpc('list_products');if(key!==epoch)return;products=current.items;populate();}
+      else await refresh();
+      if(epoch===key)status(kind==='product'?'펀딩 회차를 저장했습니다.':'원장에 기록했습니다.');
+    }catch(e){if(epoch===key){if(modal&&e?.code)modal.submitted=null;status(reason(e),$('dialog-status'));}}
+    finally{if(epoch===key)lock(false,entry);}
+  };
+  const workbookFiles={
+    '/shared/vendor/xlsx-0.20.3.full.min.js':'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT',
+    '/coopco/external_workbook.js?v=2':'sha384-S1sZ4F9yaCXr3uSUrYFgY//CdeOgDQ61c6XpnUHNz3/vE0+AU8YOzUhdkQDJC14f'
+  };
+  let loadingWorkbook;
+  function workbookTools(){
+    if(!loadingWorkbook){
+      loadingWorkbook=Promise.all(Object.entries(workbookFiles).map(([src,hash])=>new Promise((ok,no)=>{
+        const script=make('script');script.src=src;script.integrity=hash;script.crossOrigin='anonymous';
+        script.onload=ok;script.onerror=()=>{script.remove();no(new Error('asset'));};document.head.append(script);
+      })));
+      void loadingWorkbook.catch(()=>{loadingWorkbook=null;});
+    }
+    return loadingWorkbook;
+  }
+  const contractColumns={'계약 고유번호':'contract_code','조합원번호':'member_no','이름':'name','휴대폰번호':'phone',
+    '최초 약정 원금':'principal_amount','현재 잔여 원금':'remaining_principal','입금일':'start_date','만기일':'maturity_date','상태':'status',
+    '기지급 회차':'opening_paid_installments','마지막 지급일':'opening_last_payment_date','기지급 이자 세후':'opening_paid_interest_net',
+    '개시 확인 근거':'opening_verified_note'};
+  const historyColumns={'계약 고유번호':'contract_code','지급일':'payment_date','지급 구분':'payment_kind','회차':'installment_no',
+    '상환 원금':'principal_paid','세전 이자':'gross_interest','국세':'national_income_tax','지방소득세':'local_income_tax','실제 지급액':'net_amount',
+    '기지급 이자 차감':'prior_interest_deduction','중도해지 이율':'early_cancel_rate_pct','기지급 이자 정산 방식':'prior_interest_settlement',
+    '중도해지 약정 근거':'basis_note','별도 정산 근거':'settlement_note'};
+  function sheetRows(w,book,name,fields){
+    const [headers,...rows]=w.readSheet(book,name);
+    if(!headers)throw new Error('시트에 열 제목이 없습니다.');
+    if(new Set(headers.filter(x=>x!=null&&String(x).trim())).size!==headers.filter(x=>x!=null&&String(x).trim()).length)
+      throw new Error('같은 열 제목이 둘 이상 있습니다.');
+    const mapped=headers.map(h=>fields[String(h??'').trim()]);
+    return rows.filter(r=>r.some(cell=>String(cell??'').trim())).map((row,i)=>{
+      const result={};
+      for(const [pos,value] of row.entries()){
+        const field=mapped[pos], v=String(value??'').trim();if(!field||!v)continue;
+        if(field.endsWith('_date')){result[field]=w.dateOf(value,window.XLSX);if(!result[field])throw new Error((i+2)+'행 일자를 확인해 주세요.');}
+        else if(['principal_amount','remaining_principal','opening_paid_interest_net','principal_paid','gross_interest','national_income_tax',
+          'local_income_tax','net_amount','prior_interest_deduction'].includes(field))result[field]=w.numeric(value,0);
+        else result[field]=field==='status'?(Object.keys(states).find(key=>states[key]===v)||v):v;
+      }
+      return result;
+    });
+  }
+  upload.oninput=()=>{prepared=null;importTurn++;$('import-commit').disabled=true;$('import-results').replaceChildren();};
+  upload.onsubmit=async e=>{
+    e.preventDefault();if(busy||!canEdit())return;
+    const isPreview=e.submitter.value==='preview',key=epoch,turn=importTurn;
+    if(!isPreview&&!prepared?.valid)return;
+    lock(true,upload);
+    try {
+      let args;
+      if(isPreview){
+        await workbookTools();if(key!==epoch||turn!==importTurn)return;
+        const w=window.CoopcoExternalWorkbook, book=await w.readBook(upload.elements.file.files[0]);
+        if(key!==epoch||turn!==importTurn)return;
+        const sheet=book.SheetNames.find(n=>n!=='기지급 이력');
+        args={p_product_id:upload.elements.product.value,p_rows:sheetRows(w,book,sheet,contractColumns),
+          p_history:book.SheetNames.includes('기지급 이력')?sheetRows(w,book,'기지급 이력',historyColumns):[],
+          p_history_basis_note:upload.elements.history_basis.value.trim()||null};
+      }else args=prepared.args;
+      const result=await rpc('bulk_import',{...args,p_preview:isPreview});if(key!==epoch||turn!==importTurn)return;
+      const list=make('ul');
+      for(const row of result.rows)list.append(make('li',(row.row+1)+'행 · '+(row.status==='exists'?'이미 등록된 계약번호(건너뜀)':
+        row.status==='valid'?(isPreview?'등록 가능':'등록 완료'):reason({message:row.reason}))));
+      $('import-results').replaceChildren(list);
+      prepared=isPreview?{args,valid:result.rows.some(r=>r.status==='valid')&&!result.rows.some(r=>r.status==='invalid')}:null;
+      if(!isPreview){status(result.applied_count+'건을 등록했습니다.');await refresh();}
+    }catch(e){if(epoch===key)status(e instanceof Error?e.message:reason(e));}finally{if(epoch===key)lock(false,upload);}
+  };
+  $('more').onclick=()=>{if(!busy&&items.length)void refresh(items.at(-1)).catch(e=>status(reason(e)));};
+  function tab(isImport){
+    if(busy||isImport&&!canEdit())return;
+    $('ledger').hidden=isImport;$('import').hidden=!isImport;status();
+    $('tab-ledger').setAttribute('aria-pressed',String(!isImport));$('tab-import').setAttribute('aria-pressed',String(isImport));
+  }
+  $('tab-ledger').onclick=()=>tab(false);$('tab-import').onclick=()=>tab(true);
+  void boot();
+})();

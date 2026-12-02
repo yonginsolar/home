@@ -380,6 +380,10 @@
           📣 <strong>통합 소식·모집 관리</strong>
           <span class="d-block small text-muted">coopco.kr 조합원 모집·출자·홍보 소식 작성과 게시 관리</span>
         </button>
+        <button type="button" class="btn btn-white btn-menu hidden" id="btnCoopFunding" onclick="location.href='coopco_funding_admin.html'">
+          <strong>시민펀딩 관리</strong>
+          <span class="d-block small text-muted">펀딩 약정과 지급·상환 원장</span>
+        </button>
 
         <button class="btn btn-white btn-menu hidden" id="btnPerm" onclick="location.href='permissions.html'">
           🔐 <strong>권한 관리</strong>
@@ -2536,6 +2540,15 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     const promoEntry=document.getElementById('btnCoopcoPromo');
     promoEntry?.classList.add('hidden');
     const promoActor=currentAuthUser?.id;
+    const fundingEntry=document.getElementById('btnCoopFunding');
+    fundingEntry?.classList.add('hidden');
+    if(promoActor&&runtime?.coop_id&&runtime.is_active!==false&&!retiredGraceAccess&&runtime.modules?.accounting!==false
+      &&(hasPermission('accounting.view')||hasPermission('accounting.edit'))){
+        void _supabase.rpc('coop_funding_context').then(({data,error})=>{
+            if(!error&&data?.allowed===true&&data.coop_id===runtime.coop_id&&promoActor===currentAuthUser?.id
+              &&isCurrentMenuCheck()&&!retiredGraceAccess)revealLandingMenuButton(fundingEntry);
+        },()=>{});
+    }
     if(promoActor&&runtime?.is_active!==false&&!isSiteMemberProfile
       &&runtime?.runtime_profile!=='workforce_lite'&&!retiredGraceAccess
       &&(platformCtx?.is_platform_admin===true||hasPermission('site.admin')!==false||hasPermission('member.admin')!==false)){

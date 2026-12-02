@@ -104,7 +104,10 @@
           }
           if(item.code_verified&&item.amounts){
             const a=item.amounts;
-            section.append(E('p','기준일 '+item.as_of_date),E('p','출자금 '+amount(a.capital_amount,'원')+
+            section.append(E('p','기준일 '+item.as_of_date));
+            if(a.funding_items?.length){
+              for(const f of a.funding_items)section.append(E('p',f.product_name+' · 잔여 원금 '+amount(f.remaining_principal,'원')));
+            }else section.append(E('p','출자금 '+amount(a.capital_amount,'원')+
               ' · 배당 '+amount(a.latest_dividend_amount,'원')+' · 발전량 '+amount(a.estimated_kwh,' kWh')));
             const approve=btn('본인 자료 맞음',()=>void reply(true,approve));approve.className='primary';
             const row=E('div',null,'actions');row.append(approve,reject);section.append(row);

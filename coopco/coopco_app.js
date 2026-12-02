@@ -41,8 +41,8 @@ void (async () => {
     });
     promoAssets=Promise.all([
       asset('link','/shared/coopco_promo_blocks.css?v=1','sha384-nSHgVhJL9EKJszs604O3+P0YFHMDDHnFBCiHThn0e5kpZ74Pg1xqKHlHcMtLE/6N'),
-      asset('script','/shared/coopco_promo_blocks.js?v=1','sha384-LK4FcZkNTODDEF/i5Eg8njOX9qB1l78ehrg2xoJ0/IKhClUPzHKWfNK/fKUy9yEx')
-    ]).then(()=>asset('script','/coopco/coopco_promo.js?v=2','sha384-kTLiIEU49i3yr3htn4IZOMXKhMd2UtNxUnuXqUAabL4yP9sgljB0j+J8eRXTf9eR'))
+      asset('script','/shared/coopco_promo_blocks.js?v=2','sha384-fiIQ7qA76m15RMR+XtubsCmv2XPWZ8hbjYPU1GxCveMTIzCG+WAU6pqivNv3wOlr')
+    ]).then(()=>asset('script','/coopco/coopco_promo.js?v=3','sha384-cvXxlzDgOLmARL45dpuYIszsUZ31VYqlaTM7mjIifIQ5jV6cUUUADmF7fUHMVX48'))
       .then(()=>window.CoopcoPromo).catch(error=>{promoAssets=null;throw error;});
     return promoAssets;
   }
@@ -58,8 +58,8 @@ void (async () => {
   function externalModule(){
     if(!externalScript){
       externalScript=new Promise((resolve,reject)=>{
-        const s=document.createElement('script');s.src='/coopco/external_member.js?v=2';
-        s.integrity='sha384-pcpnRMmYejOMG0bxfvl2bF+VKGT3+jxjSa/lMaTDFt/INbqwda3QycVdEPj7O5zS';s.crossOrigin='anonymous';s.onload=()=>resolve(globalThis.CoopcoExternalMember);
+        const s=document.createElement('script');s.src='/coopco/external_member.js?v=3';
+        s.integrity='sha384-YAvNY8rXwpu6mT6KH2aessvGP/5WvCwFFs6YTej1V6xxcsOL94jKwetRnYzJZRMM';s.crossOrigin='anonymous';s.onload=()=>resolve(globalThis.CoopcoExternalMember);
         s.onerror=()=>{s.remove();reject(new Error('조합 자료 연결을 불러오지 못했습니다.'));};document.head.append(s);
       });
       void externalScript.catch(()=>{externalScript=null;});
@@ -194,18 +194,30 @@ void (async () => {
     const magnitude=minor<0n?-minor:minor,remainder=magnitude%100n;
     return (minor<0n?'−':'')+number.format(magnitude/100n)+(remainder?'.'+String(remainder).padStart(2,'0').replace(/0$/,''):'')+'원';
   }
+  const isSocial=coop=>coop.coop_legal_type==='social';
+  const known=(items,key)=>items.some(item=>item[key]!=null);
+  const knownMinor=(items,key)=>items.reduce((sum,item)=>sum+capitalMinor(item[key]),0n);
+  const fundingMoney=value=>capitalText(capitalMinor(value));
+  const fundingMethods={bullet:'만기 일시상환',equal_pi:'원리금 균등분할상환',equal_p:'원금 균등분할상환'};
+  const fundingCycles={annual:'연 1회',semiannual:'반기',monthly:'매월',maturity:'만기 일시'};
+  const fundingStatus={active:'진행 중',extended:'만기 연장',repaid:'상환 완료',cancelled:'중도 해지'};
   function drawCapital(personalSum,overlap){
     const card=$('capital-metric');
     if(!card)return;
     const confirmed=rows.reduce((sum,c)=>sum+capitalMinor(c.capital_amount),0n);
     const direct=capitalText(personalSum*100n);
-    card.querySelector('.value').textContent=capitalText(confirmed+personalSum*100n);
+    const social=rows.filter(isSocial),funding=knownMinor(social,'funding_balance');
+    card.querySelector('.value').textContent=capitalText(confirmed+personalSum*100n+funding);
     const detail=card.querySelector('.metric-sub');
     const parts=[];
     if(!personalOnly)parts.push(el('span','조합 확인 '+capitalText(confirmed)));
     if(personalLoaded||personalRows.length)parts.push(el('span','본인 입력 '+direct));
     if(!personalLoaded)parts.push(el('span',personalFailed?'본인 입력 조회 실패':'본인 입력 확인 중'));
-    if(!personalOnly)parts.push(el('span','조합 확인 '+n(total(rows,'shares'),'좌')));
+    if(social.length){
+      parts.unshift(el('span','출자금 '+capitalText(confirmed+personalSum*100n)));
+      if(known(social,'funding_balance'))parts.splice(1,0,el('span',
+        '펀딩 (유지 '+n(total(social,'active_funding_count'),'건')+') '+capitalText(funding),'funding-line'));
+    }
     if(overlap)parts.push(el('span','같은 이름의 조합이 있어 출자금이 중복될 수 있어요.','personal-note'));
     detail.replaceChildren(...parts);
   }
@@ -222,7 +234,14 @@ void (async () => {
       capitalMinor(coop.cumulative_dividend_amount)),0n);
     const entered=personalRows.reduce((sum,coop)=>personalDividends(coop)
       .reduce((total,row)=>total+BigInt(row.amount)*100n,sum),0n);
-    value.textContent=capitalText(confirmed+entered);
+    const social=rows.filter(isSocial);
+    const paidInterest=knownMinor(social,'funding_interest_net');
+    value.textContent=capitalText(confirmed+entered+paidInterest);
+    if(social.length){
+      const lines=[el('span','누적 배당 '+capitalText(confirmed+entered))];
+      if(known(social,'funding_interest_net'))lines.push(el('span','누적 펀딩 이자 '+capitalText(paidInterest),'funding-line'));
+      value.parentElement.querySelector('.metric-sub')?.replaceChildren(...lines);
+    }
   }
   const personalKey=row=>'personal:'+row.id;
   function comparePersonal(a,b){
@@ -498,8 +517,31 @@ void (async () => {
         (coop.ledger_items||[]).filter(r=>['출자','증좌','감좌','환급'].includes(r.category)).map(r=>
           record(r.category+' '+n(r.amount,'원'),coop.display_name+' · '+r.tx_date)):
         (coop.capital_history||[]).map(r=>record('출자 '+n(r.amount,'원'),coop.display_name+' · '+(r.deposit_date||'일자 미기록')))))]:[]),
-      financialSection('배당 내역',dividendItems)
+      financialSection('배당 내역',dividendItems),
+      ...fundingHistory(coops)
     ];
+  }
+  function fundingHistory(coops){
+    const social=coops.filter(isSocial);
+    if(!social.length)return [];
+    const contracts=social.flatMap(coop=>(coop.funding_contracts||[]).map(f=>{
+      const detail=[coop.display_name,fundingStatus[f.status],f.start_date&&'입금 '+f.start_date,
+        '만기 '+f.maturity_date,'연 '+n(f.annual_rate_pct,'%'),fundingMethods[f.repayment_method],fundingCycles[f.payout_cycle]].filter(Boolean);
+      const row=record(f.product_name,detail.join(' · '),el('strong','잔여 원금 '+fundingMoney(f.remaining_principal),'funding-line'));
+      if(f.cumulative_interest_net!=null)row.append(el('p','누적 수령이자 '+fundingMoney(f.cumulative_interest_net)));
+      if(f.fiscal_year_interest_net!=null&&f.interest_fiscal_year)row.append(el('p',f.interest_fiscal_year+'년 수령이자 '+fundingMoney(f.fiscal_year_interest_net)));
+      return row;
+    }));
+    const kinds={interest:'이자 지급',installment:'회차 상환',principal:'원금 상환',early_cancel:'중도해지 정산'};
+    const payments=social.flatMap(coop=>(coop.funding_payments||[]).map(p=>{
+      const row=record(kinds[p.payment_kind],coop.display_name+' · '+p.product_name+' · '+p.payment_date,
+        el('strong','실수령 '+fundingMoney(p.net_amount),'funding-line'));
+      row.append(el('p','원금 '+fundingMoney(p.principal_paid)+' · 세전 이자 '+fundingMoney(p.gross_interest)+
+        ' · 국세 '+fundingMoney(p.national_income_tax)+' · 지방소득세 '+fundingMoney(p.local_income_tax)+
+        (Number(p.prior_interest_deduction)>0?' · 기지급 이자 차감 '+fundingMoney(p.prior_interest_deduction):'')));
+      return row;
+    }));
+    return [financialSection('시민펀딩 약정',contracts),...(payments.length?[financialSection('시민펀딩 지급 내역',payments)]:[])];
   }
   function noticeRecord(coop,row) {
     const item=el('div',undefined,'record notice-record');
@@ -530,12 +572,13 @@ void (async () => {
   }
   function draw() {
     const count=new Set(rows.flatMap(coop=>(coop.schedule||[]).map(row=>coop.coop_id+':'+row.id))).size;
-    const capital=metric('총 출자금','',' ');
+    const mixed=rows.some(isSocial);
+    const capital=metric(mixed?'출자 · 펀딩':'총 출자금','',' ');
     capital.id='capital-metric';
-    const dividend=metric('누적 배당','');
+    const dividend=metric(mixed?'누적 배당 · 펀딩 이자':'누적 배당','',mixed?' ':null);
     dividend.id='dividend-metric';
     $('metrics').replaceChildren(capital,dividend,
-      metric('활동포인트',n(total(rows,'points'),'P')),metric('일정',n(count,'건')));
+      metric('활동포인트',n(total(rows,'points'),'P')),metric('일정 · 할 일',n(count,'건')));
     $('generation').replaceChildren(mini([
       ['함께 만든 햇빛 전기',n(total(rows,'estimated_kwh'),' kWh')],
       ['온실가스 감축',n(total(rows,'estimated_co2_kg'),' kg CO₂')],
@@ -561,17 +604,24 @@ void (async () => {
       if(!uploaded)actions.append(open);
       const head=el('div',undefined,'coop-card-head');
       head.append(el('h3',coop.display_name),el('span',uploaded?'엑셀 · '+coop.as_of_date+' 기준':'실시간 연동',uploaded?'badge':'badge live'));
+      if(isSocial(coop))head.append(el('span','배당 없음','badge funding-line'));
       const meta=[coop.member_number&&'조합원번호 '+coop.member_number,coop.join_date&&'가입 '+dateOnly(coop.join_date)].filter(Boolean);
       const chips=el('div',undefined,'actions');
       chips.append(el('span','햇빛 '+n(coop.estimated_kwh,' kWh'),'mini-chip'));
       card.append(head);
       if(meta.length) card.append(el('p',meta.join(' · '),'coop-meta'));
       if(uploaded)card.append(el('p',coop.as_of_date+' 기준 해당 조합이 등록한 요약 자료이며, 이후 변동은 해당 조합 사무국에 확인해 주세요.','coop-meta'));
-      card.append(mini([
-        ['출자금',n(coop.capital_amount,'원')+' · '+(uploaded&&coop.shares==null?'좌수 미기재':n(coop.shares,'좌'))],
+      card.append(mini(isSocial(coop)?[
+        ...(coop.capital_amount!=null?[['출자금',fundingMoney(coop.capital_amount)]]:[]),
+        ...(coop.funding_balance!=null?[['펀딩 잔여 원금',fundingMoney(coop.funding_balance)]]:[]),
+        ...(coop.funding_interest_net!=null?[['누적 펀딩 이자(세후)',fundingMoney(coop.funding_interest_net)]]:[])
+      ]:[
+        ['출자금',n(coop.capital_amount,'원')],
         ['최근 배당',uploaded&&coop.dividend_amount==null?'미기재':n(coop.dividend_amount,'원')],
         uploaded?['발전량',coop.estimated_kwh==null?'미기재':n(coop.estimated_kwh,' kWh')]:['활동포인트',n(coop.points,'P')]
       ]));
+      if(isSocial(coop)&&coop.funding_as_of_date&&coop.funding_as_of_date!==coop.as_of_date)
+        card.append(el('p','펀딩 · '+coop.funding_as_of_date+' 기준','coop-meta'));
       if(!uploaded)card.append(chips);
       card.append(actions);
       return card;
@@ -964,13 +1014,19 @@ void (async () => {
       header.append(el('p','coopco.kr · '+year+' 연간 햇빛 리포트'),el('h3',year+'년 내 햇빛 기록'),
         el('p',items.map(x=>x.display_name).join(' · ')));
       const body=el('div',undefined,'report-sheet-body');
+      const social=items.filter(isSocial);
       const measures=mini([
         [year===nowYear?'현재 출자금':'연말 출자금',n(total(items,'capital_amount'),'원')],
-        ['결산 배당금',n(total(items,'dividend_amount'),'원')],
+        ['선택 연도 배당 지급분',capitalText(items.filter(item=>!isSocial(item)).reduce((sum,item)=>sum+capitalMinor(item.dividend_amount),0n))],
+        ...(known(social,'funding_balance')?[[year===nowYear?'현재 펀딩 잔여 원금':'연말 펀딩 잔여 원금',capitalText(knownMinor(social,'funding_balance'))]]:[]),
+        ...(known(social,'funding_interest_net')?[['선택 연도 펀딩 이자 지급분(세후)',capitalText(knownMinor(social,'funding_interest_net'))]]:[]),
+        ...[['펀딩 이자 세전','funding_interest_gross'],['펀딩 이자 국세','funding_national_tax'],['펀딩 이자 지방소득세','funding_local_tax']]
+          .filter(([,key])=>known(social,key)).map(([label,key])=>[label,capitalText(knownMinor(social,key))]),
         ['함께 만든 햇빛 전기',n(total(items,'estimated_kwh'),' kWh')],
         ['온실가스 감축',n(total(items,'estimated_co2_kg'),' kg CO₂')+' · '+trees(total(items,'estimated_trees'))]
       ]);
       measures.classList.add('report-measures');
+      if(social.some(c=>c.funding_interest_year_incomplete))body.append(el('p','이관한 누적 이자 중 지급연도가 확인되지 않은 금액은 이 리포트에 포함되지 않습니다.'));
       body.append(measures,el('h3','협동조합 참여 발자취'),
         mini([['총회·교육 참석',n(total(items,'attended_count'),'건')],['서명 완료',n(total(items,'signed_count'),'건')]]),
         el('p','2026-09-01 이후 일별 누적 기준','generation-since'));

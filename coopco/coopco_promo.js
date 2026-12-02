@@ -9,17 +9,44 @@
     let savedViews=[];
     try{savedViews=JSON.parse(sessionStorage.getItem(viewKey)||'[]');}catch{}
     const views=new Set(Array.isArray(savedViews)?savedViews:[]);
-    let category='', selected=null, trigger=null, dialog=null, busy=false, renderEpoch=0;
+    let category='', selected=null, trigger=null, dialog=null, fundingJoin=null, busy=false, renderEpoch=0;
     function clear(resetCategory=false){
       renderEpoch++;selected=null;trigger=null;busy=false;images.reset();
       if(dialog?.open)dialog.close();
       dialog?.replaceChildren();
+      if(fundingJoin?.open)fundingJoin.close();
+      fundingJoin?.remove();fundingJoin=null;
       if(resetCategory){category='';views.clear();try{sessionStorage.removeItem(viewKey);}catch{}}
     }
     function saveMetric(p,kind){void rpc('coopco_record_promo_metric',{p_post_id:p.id,p_metric:kind}).catch(()=>{});}
     function cta(p){
       const label=ui.ctaText(p), origin=p.post_coop_portal_origin;
       if(!label)return null;
+      if(p.cta_preset==='funding'){
+        if(p.is_approved_member===true){
+          const url=safeHttps(p.funding_apply_url);
+          if(!url)return null;
+          const a=node('a',label);a.href=url.href;a.rel='noreferrer noopener';
+          a.addEventListener('click',e=>{if(!canAct())e.preventDefault();else saveMetric(p,'click');});
+          return a;
+        }
+        const join=safeHttps(p.member_join_url);
+        if(!join)return null;
+        return button(label,()=>{
+          if(!canAct()||fundingJoin?.open)return;
+          const d=node('dialog',null,'cp-promo-dialog'), content=node('div',null,'dialog-body');
+          fundingJoin=d;d.setAttribute('aria-label','가입 및 시민펀딩 참여 안내');
+          const steps=node('ol');
+          for(const title of ['조합원 가입 신청','조합 가입 승인','시민펀딩 참여 확정'])steps.append(node('li',title));
+          const actions=node('div',null,'actions'),link=node('a','조합원 가입 신청으로 이동 ↗');
+          link.href=join.href;link.rel='noreferrer noopener';
+          link.addEventListener('click',e=>{if(!canAct())e.preventDefault();else saveMetric(p,'click');});
+          actions.append(link,button('닫기',()=>d.close()));content.append(node('h2','가입 및 시민펀딩 참여 안내'),steps,actions);
+          d.append(content);document.body.append(d);
+          d.addEventListener('close',()=>{d.remove();if(fundingJoin===d)fundingJoin=null;},{once:true});
+          d.showModal();
+        },'primary');
+      }
       if(p.cta_preset==='extra_capital'&&origins.has(origin)){
         if(p.is_member_of_post_coop===true){
           const a=portalLink(label,origin,'/membermanage#extra-capital');

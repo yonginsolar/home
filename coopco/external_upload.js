@@ -13,7 +13,7 @@
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
   const scripts={
     '/shared/vendor/xlsx-0.20.3.full.min.js?v=0.20.3':'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT',
-    '/coopco/external_workbook.js?v=1':'sha384-pTyx57Kyg025fm8Nxp1T90ZsINsbWsBjQ1Px6LJrxP3/cyQ7WasRwCROPV/noFT7',
+    '/coopco/external_workbook.js?v=2':'sha384-S1sZ4F9yaCXr3uSUrYFgY//CdeOgDQ61c6XpnUHNz3/vE0+AU8YOzUhdkQDJC14f',
     '/erp/number_input.js?v=1':'sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ'
   };
   let owner=null,epoch=0,book=null,matrix=null,preview=null,matches=[],edit=null,busy=false;
@@ -115,7 +115,7 @@
     finally{if(turn===epoch){busy=false;controls();}}
   }
   function controls(){
-    for(const id of ['file','coop','mode','scope','date','template-summary','template-ledger'])$(id).disabled=busy;
+    for(const id of ['file','coop','mode','scope','date','template-summary','template-ledger','template-funding'])$(id).disabled=busy;
     $('preview').disabled=busy;
     const selected=matches.filter(m=>m.selected&&!m.deleted);
     $('commit').disabled=busy||!selected.length||selected.some(m=>m.group.issues.length>0);
@@ -129,7 +129,7 @@
     const groups=[[exact,'일치'],[partial,'부분 일치']];
     $('counts').textContent='일치 '+exact.length+'건 · 부분 일치 '+partial.length+'건 · 공용 번호 복수 후보 '+preview.shared+
       '건 — 확인 요청 불가 · 미매칭·빈 값 '+preview.discarded+'건 — 저장 0행 · 즉시 제외';
-    $('changes').textContent='신규 '+exact.filter(m=>m.selected&&m.before==null).length+'건 · 금액 변경 '+
+    $('changes').textContent=mode==='funding'?'선택한 조합원 기준으로 시민펀딩 조회 자료만 교체합니다.':'신규 '+exact.filter(m=>m.selected&&m.before==null).length+'건 · 금액 변경 '+
       exact.filter(m=>m.selected&&m.before!=null&&value(m.group)!=null&&Number(m.before)!==Number(value(m.group))).length+
       '건 · 이번 반영에 없는 기존 '+(preview.missing+matches.filter(m=>m.before!=null&&(!m.selected||m.deleted)).length)+'건';
     $('results').replaceChildren(...groups.map(([list,title])=>{
@@ -141,11 +141,14 @@
         checked.dataset.row=g.row_index;
         info.append(label(g.row_index+'행 · '+g.name.slice(0,1)+'** · ***-'+g.phone.slice(-4),checked));
         if(reasons[m.status])info.append(E('p',reasons[m.status]+' · 체크하면 당사자 확인을 요청합니다.'));
-        else if(value(g)!=null)info.append(E('p','출자금 '+fmt.format(Number(value(g)))+'원'));
+        else if(mode!=='funding'&&value(g)!=null)info.append(E('p','출자금 '+fmt.format(Number(value(g)))+'원'));
+        if(mode==='funding')for(const f of g.values.funding_items)info.append(E('p',f.product_name+
+          (f.remaining_principal==null?'':' · 잔여 원금 '+fmt.format(Number(f.remaining_principal))+'원')));
         if(g.adminEdited)info.append(E('span','수정됨','badge'));
         if(g.issues.length) info.append(E('p','확인 필요: '+[...new Set(g.issues.map(x=>w.fields[x.field]||'거래 내역'))].join(', ')));
         if(g.warnings.length) info.append(E('p',[...new Set(g.warnings)].join(' · ')));
-        buttons.append(btn('수정',()=>void openEdit(m)),btn(m.status==='exact'?'삭제':'버리기',()=>{
+        if(mode!=='funding')buttons.append(btn('수정',()=>void openEdit(m)));
+        buttons.append(btn(m.status==='exact'?'삭제':'버리기',()=>{
           m.deleted=true;m.selected=false;review();
         }));
         row.append(info,buttons);return row;
@@ -163,7 +166,7 @@
     const input=w.parseRows(matrix,Number($('header').value)-1,map,mode,scope,$('date').value);
     const digest=await w.previewRows(input.groups);
     if(turn!==epoch)return;
-    const result=await call('preview',{rows:digest},turn);
+    const result=await call('preview',{rows:digest,...(mode==='funding'?{upload_mode:'funding'}:{})},turn);
     if(turn!==epoch)return;
     const matched=new Map(result.rows.filter(m=>m.opaque_match_token).map(m=>[m.row_index,m]));
     const permitted=input.groups.filter(g=>matched.has(g.row_index));
@@ -263,9 +266,10 @@
     else{if(book&&!busy){clearReview();configure();}else clearWorkbook();}
     $('scope-field').hidden=$('mode').value!=='ledger';
   };
-  for(const mode of ['summary','ledger'])$('template-'+mode).onclick=()=>void task(async turn=>{
+  for(const mode of ['summary','ledger','funding'])$('template-'+mode).onclick=()=>void task(async turn=>{
     const w=await workbook();
-    if(turn===epoch)globalThis.XLSX.writeFile(w.template(mode),mode==='summary'?'조합원별_요약표.xlsx':'입금_거래_내역표.xlsx',{compression:true});
+    if(turn===epoch)globalThis.XLSX.writeFile(w.template(mode),({summary:'조합원별_요약표.xlsx',
+      ledger:'입금_거래_내역표.xlsx',funding:'시민펀딩_조회용.xlsx'})[mode],{compression:true});
   });
   $('preview').onclick=()=>void task(doPreview);
   $('commit').onclick=()=>confirm('선택한 일치 자료를 반영하고, 선택한 부분 일치 건은 당사자 확인을 요청합니다.',commit);

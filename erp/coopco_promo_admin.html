@@ -12,8 +12,8 @@
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <script defer src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <script defer src="/erp/number_input.js?v=20261202-1" integrity="sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ" crossorigin="anonymous"></script>
-  <script defer src="/shared/coopco_promo_blocks.js?v=1" integrity="sha384-LK4FcZkNTODDEF/i5Eg8njOX9qB1l78ehrg2xoJ0/IKhClUPzHKWfNK/fKUy9yEx" crossorigin="anonymous"></script>
-  <script defer src="/erp/coopco_promo_admin.js?v=2" integrity="sha384-uBfgQQ5WBqEaUZFg/1cZpcL+LJy4XDVdptDxQSxMhAUjl8KuxWisuTWnQJOVM7FH" crossorigin="anonymous"></script>
+  <script defer src="/shared/coopco_promo_blocks.js?v=2" integrity="sha384-fiIQ7qA76m15RMR+XtubsCmv2XPWZ8hbjYPU1GxCveMTIzCG+WAU6pqivNv3wOlr" crossorigin="anonymous"></script>
+  <script defer src="/erp/coopco_promo_admin.js?v=3" integrity="sha384-TPtxmTM41Cy58PUEidF9DnPUEoQcyhNKfEQGAs2nILob1kIL8Njvb9h0KzJQl/k3" crossorigin="anonymous"></script>
 </head>
 <body class="erp-unified">
   <main class="promo-shell">
@@ -30,17 +30,18 @@
           </div>
           <p id="pa-status" role="status" class="pa-status"></p>
           <div id="pa-list-view">
-            <div class="pa-tools"><div id="pa-filter"></div><button type="button" class="pa-primary" id="pa-new">＋ 새 글 작성</button></div>
+            <div class="pa-tools"><div id="pa-filter"></div><button type="button" id="pa-funding-config" hidden>시민펀딩 게시 승인</button><button type="button" class="pa-primary" id="pa-new">＋ 새 글 작성</button></div>
             <div id="pa-posts"></div>
           </div>
           <form id="pa-editor" hidden>
             <div class="pa-tools"><h2>게시 정보</h2><button type="button" id="pa-import">📥 기존 게시물·단체소식 불러오기</button></div>
             <div class="pa-fields" id="pa-fields"></div>
             <div id="pa-story" class="pa-fields"></div>
+            <div id="pa-funding-terms" class="pa-fields"></div>
             <div id="pa-publish" class="pa-options"></div>
             <section class="pa-section"><h2>대표 이미지</h2><div id="pa-cover"></div></section>
             <section class="pa-section"><h2>본문</h2><div id="pa-add-block" class="pa-options"></div><div id="pa-blocks"></div></section>
-            <section class="pa-section"><h2>간편 신청</h2><div id="pa-apply"></div></section>
+            <section class="pa-section" id="pa-apply-section"><h2>간편 신청</h2><div id="pa-apply"></div></section>
             <section class="pa-section"><h2>바로가기 버튼</h2><div id="pa-cta" class="pa-fields"></div></section>
             <div class="pa-options pa-footer"><button type="button" id="pa-cancel">취소</button><button type="submit" class="pa-primary" id="pa-save">저장</button></div>
           </form>
@@ -56,6 +57,7 @@
             <div class="pa-options"><button type="button" data-device="pc">PC</button><button type="button" data-device="mobile">모바일 390px</button></div>
           </div>
           <div id="pa-preview"></div>
+          <div class="pa-options" id="pa-funding-preview" hidden><button type="button" data-funding-preview="guest">미가입자 시점</button><button type="button" data-funding-preview="member">가입 조합원 시점</button></div>
         </aside>
       </div>
     </div>
@@ -64,6 +66,19 @@
     <div class="pa-tools"><h2 id="pa-import-title">기존 게시물·단체소식 불러오기</h2><form method="dialog"><button>닫기</button></form></div>
     <div id="pa-import-kinds" class="pa-options"></div>
     <div id="pa-import-items"></div>
+  </dialog>
+  <dialog id="pa-funding-approval" aria-labelledby="pa-funding-approval-title">
+    <div class="pa-tools"><h2 id="pa-funding-approval-title">시민펀딩 게시 승인</h2><form method="dialog"><button>닫기</button></form></div>
+    <form id="pa-funding-approval-form">
+      <div class="pa-fields">
+        <label class="pa-field"><span>조합</span><select name="coop_id" required></select></label>
+        <label class="pa-field pa-wide"><span>검토·승인 근거</span><textarea name="basis_note" maxlength="2000" required></textarea></label>
+        <label class="pa-field"><span>조합원 가입 주소 (HTTPS)</span><input type="url" name="member_join_url" required></label>
+        <label class="pa-field"><span>승인 조합원 펀딩 참여 주소 (HTTPS)</span><input type="url" name="funding_apply_url" required></label>
+      </div>
+      <p id="pa-funding-approval-status" role="status"></p>
+      <div class="pa-options"><button type="submit" value="disable" formnovalidate>게시 잠금</button><button type="submit" class="pa-primary" value="enable">승인 근거 등록</button></div>
+    </form>
   </dialog>
 </body>
 </html>
