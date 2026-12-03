@@ -35,7 +35,13 @@
   const api=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',
     {global:{headers:{'x-erp-host':location.hostname}},auth:{detectSessionInUrl:false}});
   const add=$('add'),upload=$('import-form'),dialog=$('dialog'),entry=$('dialog-form');
-  let epoch=0,owner=null,scope=null,products=[],items=[],busy=false,modal=null,searchNo=0,searchTimer=null,members=[],creation=null,prepared=null,importTurn=0;
+  let epoch=0,owner=null,scope=null,products=[],items=[],busy=false,modal=null,searchNo=0,searchTimer=null,members=[],creation=null,prepared=null,importTurn=0,ledgerRead=0;
+  const checkpoint=root=>window.ErpWorkspaceResume?.checkpoint?.(root);
+  function hasUnsavedDraft(){
+    return Boolean(owner&&(busy||modal?.dirty||creation||prepared
+      ||add.elements.amount.value.trim()||add.elements.start.value||members.some(m=>m.id===$('match').value)
+      ||upload.elements.file.files.length||upload.elements.history_basis.value.trim()));
+  }
   const saveNotice='실제 계좌 이체 완료 후 ERP 원장에 지급 사실을 기록합니다.';
   const status=(text='',target=$('status'))=>{target.textContent=text;};
   const reason=e=>({
@@ -80,9 +86,9 @@
     showEstimate();
   }
   async function refresh(after=null) {
-    const key=epoch;
+    const key=epoch, read=++ledgerRead;
     const rows=await rpc('list_contracts',after?{p_before:after.created_at,p_before_id:after.id}:{});
-    if(key!==epoch||!owner)return;
+    if(key!==epoch||read!==ledgerRead||!owner)return;
     items=after?[...items,...rows]:rows;$('more').hidden=rows.length<100;render();
   }
   function render(){
@@ -113,7 +119,19 @@
       if(key!==epoch)return;
       scope=result;products=result.items;owner=auth.user.id;
       $('register').hidden=$('tab-import').hidden=!canEdit();
-      $('work').hidden=false;$('gate').hidden=true;add.elements.start.max=today();populate();await refresh();
+      $('work').hidden=false;$('gate').hidden=true;add.elements.start.max=today();populate();
+      window.ErpWorkspaceResume?.register({
+        hasUnsavedDraft,busy:()=>busy,ownsReadRequests:true,
+        authorize:async runtime=>{
+          if(epoch!==key||!owner||scope?.coop_id!==runtime.coop_id)return false;
+          const check=await rpc('context');
+          if(epoch!==key||!owner)return false;
+          if(check?.allowed===true&&check.coop_id===scope.coop_id&&check.can_edit===scope.can_edit)return true;
+          clear();$('gate').textContent='현재 조합에서 이 작업을 할 권한이 없습니다.';return false;
+        },
+        refresh:async()=>{if(!$('ledger').hidden)await refresh();}
+      });
+      await refresh();
     }catch(e){if(key===epoch){$('gate').hidden=false;$('gate').textContent=reason(e);}}
   }
   api.auth.onAuthStateChange((event,session)=>{
@@ -122,7 +140,7 @@
   window.addEventListener('pagehide',clear);
   window.addEventListener('pageshow',e=>{if(e.persisted)void boot();});
   window.addEventListener('beforeunload',e=>{
-    if(busy||(modal?.dirty)||creation||prepared){e.preventDefault();e.returnValue='';}
+    if(hasUnsavedDraft()){e.preventDefault();e.returnValue='';}
   });
   function money(input){return String(numeric.raw(input.value));}
   function showEstimate(){
@@ -157,7 +175,8 @@
     try{
       await rpc('create_contract',{...args,p_request_id:creation.id});
       if(epoch!==key)return;
-      creation=null;add.reset();$('match').hidden=true;members=[];showEstimate();status('펀딩 약정을 등록했습니다.');await refresh();
+      creation=null;add.reset();$('match').hidden=true;members=[];++searchNo;clearTimeout(searchTimer);
+      showEstimate();checkpoint(add);status('펀딩 약정을 등록했습니다.');await refresh();
     }catch(e){if(epoch===key)status(reason(e));}finally{if(epoch===key)lock(false,add);}
   };
   function field(label,name,{type='text',choices,value='',min,max,step,required=true,readOnly=false}={}){
@@ -234,7 +253,7 @@
       }finally{closePending=false;}
     }
     if(busy||!dialog.open||key!==epoch||modal!==view||view?.editRevision!==revision)return;
-    modal=null;dialog.close();
+    modal=null;dialog.close();entry.reset();checkpoint(entry);
   }
   $('close').onclick=closeEntry;
   dialog.addEventListener('cancel',e=>{e.preventDefault();closeEntry();});
@@ -260,7 +279,7 @@
     modal.submitted=JSON.stringify(args);lock(true,entry);
     try {
       await rpc(path,args);if(key!==epoch)return;
-      modal=null;dialog.close();
+      modal=null;dialog.close();entry.reset();checkpoint(entry);
       if(kind==='product'){const current=await rpc('list_products');if(key!==epoch)return;products=current.items;populate();}
       else await refresh();
       if(epoch===key)status(kind==='product'?'펀딩 회차를 저장했습니다.':'원장에 기록했습니다.');
@@ -331,7 +350,11 @@
         row.status==='valid'?(isPreview?'등록 가능':'등록 완료'):reason({message:row.reason}))));
       $('import-results').replaceChildren(list);
       prepared=isPreview?{args,valid:result.rows.some(r=>r.status==='valid')&&!result.rows.some(r=>r.status==='invalid')}:null;
-      if(!isPreview){status(result.applied_count+'건을 등록했습니다.');await refresh();}
+      if(!isPreview){
+        const product=upload.elements.product.value;
+        upload.reset();upload.elements.product.value=product;checkpoint(upload);
+        status(result.applied_count+'건을 등록했습니다.');await refresh();
+      }
     }catch(e){if(epoch===key)status(e instanceof Error?e.message:reason(e));}finally{if(epoch===key)lock(false,upload);}
   };
   $('more').onclick=()=>{if(!busy&&items.length)void refresh(items.at(-1)).catch(e=>status(reason(e)));};

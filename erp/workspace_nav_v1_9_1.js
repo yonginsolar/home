@@ -3,7 +3,7 @@
   'use strict';
   // Embedded task panels keep their parent workspace navigation rather than nesting a second rail.
   if (window.top !== window.self) return;
-  const VERSION = '20261202.logo-only';
+  const VERSION = '20261204.menu-groups';
   const catalog = [
     ['btnApproval', '전자결재', 'approval.html', 'approval', ['approval.view'], '✍', true],
     ['btnMypage', '마이페이지', 'mypage.html', 'mypage', ['mypage.view'], '◎', true],
@@ -29,6 +29,13 @@
   const compare = (a,b) => a.localeCompare(b,'ko-KR') || (a<b?-1:a>b?1:0);
   const cleanOrder = order => [...new Set((Array.isArray(order)?order:[]).filter(id=>typeof id==='string' && /^btn[A-Za-z0-9_-]{1,80}$/.test(id)))];
   function defaultOrder(ids, fallback = id=>id) { return [...ids].sort((a,b)=>compare(labels.get(a)||fallback(a),labels.get(b)||fallback(b)) || compare(a,b)); }
+  const menuGroups = Object.freeze([
+    ['내 업무', ['btnApproval','btnMypage','btnDocuments','btnSignature']],
+    ['조합원 · 참여', ['btnMemberAdmin','btnEducationParticipants','btnQuizAdmin','btnParticipationAnalytics','btnVoteHub']],
+    ['회계 · 행정 · 총회', ['btnAccounting','btnVillageEnergy','btnGovernanceHub','btnOfficialsAdmin','btnRegistryWork','btnFestivalReceipts','btnServiceContracts']],
+    ['홈페이지 · 발전소 · 사업', ['btnSiteAdmin','btnPowerMonitorAdmin','btnProposalBuilder','btnSunVillageDemo','btnCoopcoPromo','btnCoopFunding']],
+    ['설정 · 시스템', ['btnAdmin','btnCoopSettings','btnInitialSetup','btnPerm','btnAudit','btnRegistryHub','btnPlatform']]
+  ].map(([title,ids])=>Object.freeze([title,Object.freeze(ids)])));
   let state = null, generation = 0, panel, list, brand, brandImage, brandSun, toggle, backdrop, returnFocus, orderButton, orderDialog, orderDraft, orderBusy=false;
   let connections = new WeakMap();
   const authBound = new WeakSet();
@@ -302,11 +309,31 @@
       const rank = id => { const n = state.order.indexOf(id); return n < 0 ? 1000 : n; };
       return rank(a[0]) - rank(b[0]) || compare(a[1],b[1]) || compare(a[0],b[0]);
     });
-    list.replaceChildren(link(['home', '전체 메뉴', 'index.html', '', [], '⌂', true]), ...ordered.map(link));
+    const focused = list.contains(document.activeElement) ? document.activeElement.closest('[data-menu-id]')?.dataset.menuId : null;
+    const home = link(['home', '전체 메뉴', 'index.html', '', [], '⌂', true]);
+    const items = new Map(ordered.map(item=>[item[0],item]));
+    const defaults = defaultOrder([...items.keys()]);
+    // A custom sequence can interleave groups; never silently change that sequence.
+    const custom = state.order.some(id=>items.has(id)) && ordered.some((item,index)=>item[0]!==defaults[index]);
+    const nodes = [];
+    if (!custom) {
+      for (const [title,ids] of menuGroups) {
+        const links = ids.filter(id=>items.has(id)).map(id=>{
+          const element = link(items.get(id)); items.delete(id); return element;
+        });
+        if (!links.length) continue;
+        const group = document.createElement('div');
+        group.className = 'erp-workspace-menu-group';
+        const heading = document.createElement('h2');
+        heading.textContent = title; group.append(heading,...links); nodes.push(group);
+      }
+    }
+    list.replaceChildren(home, ...nodes, ...[...items.values()].map(link));
     if (isIndex) list.firstElementChild.setAttribute('aria-current', 'page');
     document.body.classList.toggle('erp-workspace-election', state.items.some(item => item[0] === 'btnVoteHub'));
     orderButton.hidden = !(state.canOrder && state.orderLoaded && state.items.length > 1);
     syncSubmenu();
+    if (focused) [...list.querySelectorAll('[data-menu-id]')].find(anchor=>anchor.dataset.menuId===focused)?.focus({preventScroll:true});
   }
 
   function localVisible(node) {
@@ -906,7 +933,7 @@
     return promise;
   }
 
-  window.ErpWorkspace = { version: VERSION, connect, clear, defaultOrder, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
+  window.ErpWorkspace = { version: VERSION, connect, clear, defaultOrder, menuGroups, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
   window.addEventListener('focus', refreshSetupMenus);
   window.addEventListener('erp-workspace-runtime', event => { void connect(event.detail.client, event.detail.runtime); });
   // Used only by classic-script ERP pages with an already configured tenant-aware client.

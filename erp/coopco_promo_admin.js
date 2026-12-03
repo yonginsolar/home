@@ -16,6 +16,12 @@
   const scripts=new Map();
   const images=ui.imageLoader(api,'x-erp-host',()=>!!owner);
   const allowed=()=>!!owner&&ctx?.allowed===true;
+  const checkpoint=root=>window.ErpWorkspaceResume?.checkpoint?.(root);
+  function hasUnsavedDraft(){
+    const fields=$('funding-approval-form').elements;
+    return Boolean(allowed()&&(dirty||busy||($('funding-approval').open
+      && ['basis_note','member_join_url','funding_apply_url'].some(name=>fields[name].value.trim()))));
+  }
   const kst=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format();
   function message(value='',error=false){$('status').textContent=value;$('status').dataset.error=String(error);}
   const details=error=>({
@@ -68,6 +74,21 @@
       owner=auth.user.id;ctx=result;
       $('funding-config').hidden=!(ctx.platform&&ctx.coops.some(c=>c.coop_legal_type==='social'));
       $('work').hidden=false;gate.hidden=true;switchTab('list');
+      window.ErpWorkspaceResume?.register({
+        hasUnsavedDraft,busy:()=>busy,ownsReadRequests:true,
+        authorize:async runtime=>{
+          if(epoch!==key||!allowed()||ctx.current_coop!==runtime.coop_id)return false;
+          const next=await rpc('admin_context');
+          if(epoch!==key||!allowed())return false;
+          const access=c=>JSON.stringify([c.platform,c.coops.map(coop=>coop.id).sort()]);
+          if(next?.allowed!==true||next.current_coop!==runtime.coop_id||access(ctx)!==access(next)){
+            reset();gate.textContent='이 업무에 접근할 권한이 없습니다.';return false;
+          }
+          ctx=next;
+          return true;
+        },
+        refresh:async()=>{if(tab==='list')await loadList();else if(tab==='applications')await loadApplications();}
+      });
       await loadList();
     }catch{if(key===epoch)gate.textContent='업무 권한을 확인하지 못했습니다. 전체 메뉴에서 다시 열어 주세요.';}
   }
@@ -75,7 +96,7 @@
     if(event==='SIGNED_OUT'||(owner&&session?.user?.id!==owner)){reset();gate.textContent='다시 로그인해 주세요.';}
   });
   window.addEventListener('pagehide',()=>images.reset());
-  window.addEventListener('beforeunload',e=>{if(dirty||busy){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(hasUnsavedDraft()){e.preventDefault();e.returnValue='';}});
   let confirmationPending=false;
   async function confirmAction(text,current){
     if(confirmationPending||!current())return false;
@@ -191,7 +212,7 @@
     if(!allowed()||busy||!await safeDiscard()||(p&&!posts.includes(p)))return;
     draft=p?structuredClone(p):empty();dirty=false;
     if(p?.id)selected=p.id;
-    paintForm();preview='detail';switchTab('write');
+    paintForm();checkpoint($('editor'));preview='detail';switchTab('write');
   }
   function edit(key,value){
     if(!draft)return;draft[key]=value;dirty=true;renderPreview();
@@ -384,6 +405,7 @@
       if(key!==epoch)return;
       if(remove)releaseRemoved(p,null);
       if(!dirty&&draft?.id===p.id)draft=null;
+      checkpoint($('list-view'));
       await loadList();
     }catch(error){if(key===epoch)message(details(error),true);}
     finally{if(key===epoch)busy=false;}
@@ -411,11 +433,11 @@
       if(error)throw error;
       const result=await rpc('admin_context');
       if(key!==epoch)return;
-      ctx=result;$('funding-approval').close();form.reset();await loadList();
+      ctx=result;$('funding-approval').close();form.reset();checkpoint(form);await loadList();
     }catch(e){if(key===epoch)$('funding-approval-status').textContent=details(e);}
     finally{if(key===epoch){form.inert=false;busy=false;}}
   });
-  $('cancel').addEventListener('click',async()=>{if(!busy&&await safeDiscard()){draft=null;dirty=false;switchTab('list');}});
+  $('cancel').addEventListener('click',async()=>{if(!busy&&await safeDiscard()){draft=null;dirty=false;switchTab('list');checkpoint($('editor'));}});
   $('editor').addEventListener('submit',async e=>{
     e.preventDefault();
     if(!draft||busy||!allowed())return;
@@ -430,7 +452,8 @@
       if(key!==epoch)return;
       if(!result?.id)throw new Error('SAVE_RECEIPT');
       if(prior)releaseRemoved(prior,result);
-      selected=result.id;dirty=false;draft=null;switchTab('list');await loadList();if(key===epoch)message('저장했습니다.');
+      selected=result.id;dirty=false;draft=null;switchTab('list');checkpoint($('editor'));
+      await loadList();if(key===epoch)message('저장했습니다.');
     }catch(error){if(key===epoch)message(details(error),true);}
     finally{if(key===epoch){busy=false;$('save').disabled=false;$('editor').inert=false;}}
   });
@@ -454,7 +477,7 @@
         }));
         if(kind==='external_news')bar.append(button('임시저장으로 담기',async()=>{
           if(busy)return;busy=true;
-          try{await rpc('admin_save_post',{p_payload:payload(value)});if(key===epoch){$('import-dialog').close();await loadList();message('임시저장으로 담았습니다.');}}
+          try{await rpc('admin_save_post',{p_payload:payload(value)});if(key===epoch){$('import-dialog').close();checkpoint($('import-dialog'));await loadList();message('임시저장으로 담았습니다.');}}
           catch(error){if(key===epoch)out.prepend(node('p',details(error)));}
           finally{if(key===epoch)busy=false;}
         }));
@@ -495,7 +518,8 @@
             const actionable=()=>current()&&allowed()&&trigger.isConnected;
             if(a.fee_paid&&!await confirmAction('납부 확인을 해제할까요?',actionable))return;
             if(!actionable())return;
-            await rpc('admin_set_fee_paid',{p_application_id:a.id,p_paid:!a.fee_paid});if(current())void loadApplications();
+            await rpc('admin_set_fee_paid',{p_application_id:a.id,p_paid:!a.fee_paid});
+            if(current()){checkpoint($('apps'));void loadApplications();}
           }
           catch(error){if(current())message(details(error),true);}
           finally{if(current()&&trigger.isConnected)trigger.disabled=false;}

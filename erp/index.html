@@ -1,16 +1,16 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.140 | ERP 시작 메뉴 즐겨찾기 -->
+<!-- Version: v1.0.141 | ERP 업무 메뉴 그룹 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.140 | index.html');</script>
+  <script>console.log('[Version] v1.0.141 | index.html');</script>
 <script src="work_overview_v130.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -120,6 +120,11 @@
     body.erp-menu-screen #menuButtons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     body.erp-menu-screen .btn-menu { min-height: 92px; margin-bottom: 0; }
     #menuButtons > .erp-menu-tile { position: relative; min-width: 0; }
+    #menuButtons > .erp-home-menu-group {
+      grid-column: 1 / -1; margin: .85rem 0 .15rem; padding-top: .5rem; border-top: 1px solid var(--erp-border, #dce4ee);
+      color: var(--erp-muted, #526075); font-size: .9rem; font-weight: 700;
+    }
+    #menuButtons > .erp-home-menu-group[hidden] { display: none; }
     #menuButtons > .erp-menu-tile:has(> .btn-menu.hidden) { display: none; }
     #menuButtons .erp-menu-tile > .btn-menu { width: 100%; height: 100%; margin: 0; }
     #menuButtons .erp-menu-tile > .btn-menu:hover { transform: none; }
@@ -163,12 +168,12 @@
   <meta name="erp-mobile-revision" content="20261007.2">
   <link rel="stylesheet" href="./mobile_tasks.css?v=1.0.1">
   <meta name="erp-workspace-revision" content="20261010.9">
-  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261204-navigation-a" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/workspace_search.css?v=1.1.0" integrity="sha384-R1QuYviT8jsKnL3rk2jYWceSjWFb3M6z5/OycbUDkGMmq2yTxnfUGIVS/Wbj2cVd" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_palette.css?v=1.0.0" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_feature_tabs_v1_2.js" integrity="sha384-uOEJwCOHnWBItbUzGaFiMTGmFcFJyUy8NfVFLgWugEGyS2pQoyanIGMmfndzQRDS" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-scope-2" defer integrity="sha384-E6kqRqazIOCsmoXRlAr6HXXluudd+X+qBVJUhIjFXwzMHMs32xC4VrMCOcG63wtz" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js?v=20261204-navigation-a" defer integrity="sha384-yky0Vup2pNulQE9NyU//oUcivJbjjWz6h+0CtkPxigZDOYYV0tMZelvq4TPjppT3" crossorigin="anonymous"></script>
   <script src="/erp/workspace_search_v1_2.js" integrity="sha384-9YNtKQkdZU5Svz8ZQlagAmXq2RfvwD2rH1s8pkNSGk8/SbzN7Y/8AU7EfhisdBsT" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./home_shell_v2.css?v=2.0.1" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
@@ -376,11 +381,11 @@
           <span class="d-block small text-muted">중요 작업 기록 조회</span>
         </button>
 
-        <button type="button" class="btn btn-white btn-menu hidden" id="btnCoopcoPromo" onclick="location.href='coopco_promo_admin.html'">
+        <button type="button" class="btn btn-white btn-menu hidden" id="btnCoopcoPromo" onclick="openCommunityAdmin('coopco_promo_admin.html')">
           📣 <strong>통합 소식·모집 관리</strong>
           <span class="d-block small text-muted">coopco.kr 조합원 모집·출자·홍보 소식 작성과 게시 관리</span>
         </button>
-        <button type="button" class="btn btn-white btn-menu hidden" id="btnCoopFunding" onclick="location.href='coopco_funding_admin.html'">
+        <button type="button" class="btn btn-white btn-menu hidden" id="btnCoopFunding" onclick="openCommunityAdmin('coopco_funding_admin.html')">
           <strong>시민펀딩 관리</strong>
           <span class="d-block small text-muted">펀딩 약정과 지급·상환 원장</span>
         </button>
@@ -2177,6 +2182,28 @@ function moveLandingMenuNodes(container, nodes) {
     if (focused && focused !== document.activeElement) focused.focus({ preventScroll: true });
 }
 
+const landingMenuHeadings = new Map();
+const landingNarrowScreen = matchMedia('(max-width: 991.98px)');
+function syncLandingMenuHeadings() {
+    const groups = window.ErpWorkspace?.menuGroups || [];
+    for (const [title, ids] of groups) {
+        const heading = landingMenuHeadings.get(title);
+        if (!heading) continue;
+        heading.hidden = !heading.isConnected || !ids.some(id => {
+            const button = document.getElementById(id);
+            return button && !button.classList.contains('hidden') && !landingFavorites.tiles.get(id)?.tile.hasAttribute('data-favorite')
+                && (!landingNarrowScreen.matches || button.hasAttribute('data-mobile-task'));
+        });
+    }
+}
+landingNarrowScreen.addEventListener('change', syncLandingMenuHeadings);
+
+function openCommunityAdmin(page) {
+    const target = new URL('/erp/' + page, location.origin);
+    const route = window.ErpWorkspaceRoute?.route(target);
+    location.href = route ? window.ErpWorkspaceRoute.address(route) : target.href;
+}
+
 function toggleLandingFavorite(id) {
     const key = getLandingFavoritesKey();
     const entry = landingFavorites.tiles.get(id);
@@ -2412,39 +2439,59 @@ function applyMenuOrder() {
     const container = getMenuButtonsContainer();
     if (!container) return;
     initLandingFavorites(container);
-    const pinned = [], regular = [];
-    for (const id of readMenuOrder()) {
+    const pinned = [], regular = new Map();
+    const order = readMenuOrder();
+    const grouped = isSameMenuOrder(order, getDefaultMenuOrder());
+    // Funding was not part of the saved sort/favorites contract. Place the
+    // existing tile without changing any stored preference IDs.
+    for (const id of [...order, 'btnCoopFunding']) {
         const el = document.getElementById(id);
         if (!el) continue;
         const entry = landingFavorites.tiles.get(id);
         if (!entry) {
-            if (el.parentElement === container) regular.push(el);
+            if (el.parentElement === container) regular.set(id, el);
             continue;
         }
         const favorite = landingFavorites.ids.has(id);
         entry.tile.toggleAttribute('data-favorite', favorite);
         updateLandingStar(entry);
-        (favorite ? pinned : regular).push(entry.tile);
+        if (favorite) pinned.push(entry.tile);
+        else regular.set(id, entry.tile);
     }
-    moveLandingMenuNodes(container, landingFavorites.divider ? [...pinned, landingFavorites.divider, ...regular] : regular);
+    const nodes = landingFavorites.divider ? [...pinned, landingFavorites.divider] : [];
+    if (grouped) {
+        for (const [title, ids] of window.ErpWorkspace?.menuGroups || []) {
+            let heading = landingMenuHeadings.get(title);
+            if (!heading) {
+                heading = document.createElement('h3');
+                heading.className = 'erp-home-menu-group';
+                heading.textContent = title;
+                heading.hidden = true;
+                landingMenuHeadings.set(title, heading);
+            }
+            nodes.push(heading);
+            for (const id of ids) if (regular.has(id)) { nodes.push(regular.get(id)); regular.delete(id); }
+        }
+    } else {
+        for (const heading of landingMenuHeadings.values()) heading.remove();
+    }
+    moveLandingMenuNodes(container, [...nodes, ...regular.values()]);
+    syncLandingMenuHeadings();
 }
 
 function revealLandingMenuButton(button) {
     if (!button?.classList.contains('hidden')) return;
     const container = getMenuButtonsContainer();
     const entry = landingFavorites.tiles.get(button.id);
-    const tile = entry?.tile || button;
-    const pinned = !!entry && landingFavorites.ids.has(button.id);
     if (entry) updateLandingStar(entry);
-    // A late permission reply must not replace a tile already under the pointer.
-    if (tile.parentElement === container && !document.getElementById('menuArea').classList.contains('hidden')) {
-        if (pinned && isLandingMenuInUse(container)) {
-            landingFavorites.pending.set(button, { user: myInfo, auth: currentAuthUser?.id, check: applyMenuPermissions.checkVersion });
-            return;
-        }
-        container.insertBefore(tile, pinned ? landingFavorites.divider : null);
+    // The tile is already in its assigned group. Defer reveals that would move
+    // a menu currently under the pointer or keyboard focus.
+    if (landingFavorites.divider && !document.getElementById('menuArea').classList.contains('hidden') && isLandingMenuInUse(container)) {
+        landingFavorites.pending.set(button, { user: myInfo, auth: currentAuthUser?.id, check: applyMenuPermissions.checkVersion });
+        return;
     }
     button.classList.remove('hidden');
+    syncLandingMenuHeadings();
 }
 
 function getVisibleMenuButtonIds() {
@@ -2527,6 +2574,52 @@ window.addEventListener('erp-menu-order-saved',event=>{
 
 function canOpenRegistryHub(runtime) {
     return !!runtime?.coop_id&&runtime.is_active!==false&&runtime.modules?.member_admin!==false&&Array.isArray(runtime.effective_permissions)&&runtime.effective_permissions.includes('member.admin')&&(!Array.isArray(runtime.base_effective_permissions)||runtime.base_effective_permissions.includes('member.admin'))&&(runtime.runtime_profile!=='site_member'||runtime.module_access?.member_admin===true);
+}
+
+async function hasLandingSignatureWork(coopId, actor, current) {
+    const signal = AbortSignal.timeout(6500);
+    const read = async query => {
+        const {data,error} = await query.abortSignal(signal);
+        return !error && current() && Array.isArray(data) ? data : null;
+    };
+    const memberTasks = (action, id = null) => _supabase.rpc('meeting_member_portal', {p_action:action,p_id:id,p_fields:{}});
+    const assigned = await read(memberTasks('sign_list'));
+    if (!current()) return false;
+    const assignedIds = new Set((assigned || []).map(row=>row.id));
+    const memberWork = (async () => {
+        for (const row of assigned || []) {
+            if (!current()) return false;
+            if (row.requires_sign !== true || row.status !== 'OPEN' || row.member_signed !== false) continue;
+            // The existing member portal preparation read checks for a valid
+            // revision and proxies, without writing a signature.
+            const {data,error}=await memberTasks('sign_prepare',row.id).abortSignal(signal);
+            if (!error && current() && data?.revision) return true;
+        }
+        return false;
+    })();
+    const officialWork = (async () => {
+        const self = await read(_supabase.from('coop_members').select('member_id').eq('coop_id',coopId)
+            .or(`auth_user_id.eq.${actor},id.eq.${actor}`));
+        const members = (self || []).map(row=>row.member_id).filter(Boolean);
+        if (!members.length || !current()) return false;
+        const officials = await read(_supabase.from('coop_officials').select('id').eq('coop_id',coopId).eq('status','active').in('member_id',members));
+        const ids = (officials || []).map(row=>String(row.id)).filter(id=>/^\d+$/.test(id));
+        if (!ids.length || !current()) return false;
+        const minutes = await read(_supabase.from('minutes').select('id').eq('coop_id',coopId)
+            .eq('requires_sign',true).eq('status','OPEN').overlaps('signer_ids',ids));
+        const minuteIds = (minutes || []).map(row=>row.id).filter(id=>!assignedIds.has(id));
+        if (!minuteIds.length || !current()) return false;
+        const signed = await read(_supabase.from('doc_signatures').select('minute_id').eq('coop_id',coopId)
+            .or(`official_id.in.(${ids.join(',')}),member_uuid.eq.${actor}`).in('minute_id',minuteIds));
+        if (!signed) return false;
+        const done = new Set(signed.map(row=>row.minute_id));
+        return minuteIds.some(id=>!done.has(id));
+    })();
+    // Neither branch is allowed to fabricate a pending task when its read fails.
+    return Promise.any([memberWork,officialWork].map(async job=>{
+        if (await job) return true;
+        throw new Error('NO_CONFIRMED_SIGNATURE');
+    })).catch(()=>false);
 }
 
 function applyMenuPermissions(user, platformCtx, runtime) {
@@ -2850,10 +2943,22 @@ function applyMenuPermissions(user, platformCtx, runtime) {
         if (signatureEnabled) document.getElementById('btnMobileSignature')?.classList.remove('hidden');
     }
 
-    if (showMeetingEntry || availableGovernanceButtons.length > 1 || canDocumentAdmin) {
+    const showGovernanceHub = showMeetingEntry || availableGovernanceButtons.length > 1 || canDocumentAdmin;
+    const canManageGovernance = showMeetingEntry || canDocumentAdmin || (signatureEnabled && canSignatureAdmin === true);
+    if (showGovernanceHub) {
         governanceHub?.classList.remove('hidden');
-    } else {
+    }
+    if (!showGovernanceHub || !canManageGovernance) {
         availableGovernanceButtons.forEach(btn => btn?.classList.remove('hidden'));
+    } else {
+        const actor = currentAuthUser?.id, coopId = runtime?.coop_id;
+        if (signatureEnabled && coopId && /^[0-9a-f-]{36}$/i.test(actor || '')) {
+            const current = () => isCurrentMenuCheck() && currentAuthUser?.id === actor && myInfo?.coop_id === coopId
+                && !governanceHub.classList.contains('hidden') && !retiredGraceAccess;
+            void hasLandingSignatureWork(coopId,actor,current).then(pending=>{
+                if (pending && current()) availableGovernanceButtons.forEach(revealLandingMenuButton);
+            }).catch(()=>{ /* Existing signature entry remains available from the hub and mobile shortcut. */ });
+        }
     }
 
     if (!auditEnabled) {

@@ -30,6 +30,9 @@
     background: #fff; color: #475569; font-size: 23px; line-height: 1; cursor: pointer; padding: 0;
   }
   .erp-workspace-menu { display: block; padding: 16px 10px; margin: 0; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
+  .erp-workspace-menu-group { margin-block-start: .75rem; }
+  .erp-workspace-menu-group > h2 { margin: 0 .6rem .25rem; color: var(--erp-muted, #526075); font-size: .72rem; font-weight: 700; line-height: 1.4; }
+  .erp-workspace-collapsed .erp-workspace-menu-group > h2 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .erp-workspace-link {
     display: flex; gap: 9px; align-items: center; min-height: 44px; box-sizing: border-box;
     padding: 9px 10px; margin-bottom: 4px; border-radius: 8px; text-decoration: none;
@@ -130,6 +133,8 @@
     .erp-workspace-collapsed .erp-workspace-submenu { display: block; }
     .erp-workspace-collapsed .erp-workspace-link[data-has-submenu]::after { display: block; }
     .erp-workspace-menu [data-mobile="false"] { display: none; }
+    .erp-workspace-menu-group:not(:has(> [data-mobile="true"])) { display: none; }
+    .erp-workspace-collapsed .erp-workspace-menu-group > h2 { position: static; width: auto; height: auto; margin: 0 .6rem .25rem; overflow: visible; clip-path: none; white-space: normal; }
     .erp-workspace-order-button { display: none; }
     body.erp-workspace #main-system>.main-content { padding: 14px; }
     body.erp-workspace .erp-local-navigation .sidebar-menu>.nav-link { flex: 0 0 auto; }

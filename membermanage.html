@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.284
+Version: v1.0.285
 Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내.
 -->
 <html lang="ko">
@@ -20,7 +20,7 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/member_portal_layout_v3.js?v=2.1.1" integrity="sha384-Q6f0Rv1YDZDExitFTe2+0jTgukNJ5ahkbH9Vjk5zlcLFUr4aPkItpNfcKFtevLqu" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.284 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.285 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -5959,7 +5959,7 @@ async function togglePortalHwaseongPoints(){
    if(!valid())return;
    portalHwaseongPointsView=feature.mount({mode:'member',program,panel,client:_supabase,owner:portalHwaseongPointsOwner,
      initialActivity:portalHwaseongOfficeLink?'office':undefined,
-     confirm:message=>Promise.resolve(window.confirm(message))});
+     confirm:async message=>valid()&&await confirmPortalAction(message)&&valid()});
    await portalHwaseongPointsView.enter();
  }catch(_){if(valid())panel.textContent='포인트 화면을 불러오지 못했어요. 닫았다 다시 열어 주세요.';}
 }
@@ -12574,10 +12574,13 @@ if(category==='free'&&writerId===curAuth?.id){
     const label=()=>{consentButton.textContent=shared?'통합 소식 소개 동의 철회':'통합 소식 소개 동의';};
     label();
     consentButton.addEventListener('click',async()=>{
-      if(!activeDetail.current(request)||!window.confirm(shared?'이 글의 통합 소식 소개 동의를 철회할까요?':'이 글을 coopco.kr 통합 소식·모집에 소개하는 데 동의할까요?'))return;
+      if(consentButton.disabled||!activeDetail.current(request))return;
       consentButton.disabled=true;
+      const allow=!shared;
       try{
-        const {data,error}=await _supabase.rpc('coopco_promo_board_set_consent',{p_post_id:request.id,p_allow:!shared});
+        const accepted=await confirmPortalAction(shared?'이 글의 통합 소식 소개 동의를 철회할까요?':'이 글을 coopco.kr 통합 소식·모집에 소개하는 데 동의할까요?');
+        if(!accepted||!consentButton.isConnected||!activeDetail.current(request))return;
+        const {data,error}=await _supabase.rpc('coopco_promo_board_set_consent',{p_post_id:request.id,p_allow:allow});
         if(error)throw error;
         if(activeDetail.current(request)){shared=data===true;label();}
       }catch{if(activeDetail.current(request))showModal('공유 동의를 바꾸지 못했습니다. 다시 시도해 주세요.');}
@@ -12599,6 +12602,14 @@ return false;
 return request.promise;
 }
 // End of viewPost
+
+async function confirmPortalAction(message) {
+  if (!window.CoopDialog?.confirm) {
+    showModal('확인창을 열지 못했습니다. 다시 시도해 주세요.');
+    return false;
+  }
+  return await window.CoopDialog.confirm(message) === true;
+}
 
 // ==========================================
 // [신규 기능] 프로필 전환 (Context Switching)

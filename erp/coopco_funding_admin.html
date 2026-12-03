@@ -12,7 +12,9 @@
   <script defer src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <script defer src="/erp/number_input.js?v=20261202-1" integrity="sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ" crossorigin="anonymous"></script>
   <script defer src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
-  <script defer src="/erp/coopco_funding_admin.js?v=2" integrity="sha384-VOESW9vu3WrmA/MfKP89ShLfIalp3UmZfFqa55mgVDh7UqzQ2teGHYUwcpeNF5pB" crossorigin="anonymous"></script>
+  <meta name="erp-workspace-revision" content="20261204.navigation-a">
+  <script defer src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
+  <script defer src="/erp/coopco_funding_admin.js?v=3" integrity="sha384-kP7DJUhOm+J9n5bYxL07ShYZe3teGfCw6Vu+ynlr0euyGdMPfQIIcnq5Jog44BYa" crossorigin="anonymous"></script>
   <style>
     .fund-work{display:grid;gap:1rem}
     .fund-work[hidden]{display:none}
@@ -34,8 +36,8 @@
     <p id="fund-gate" role="status">업무 권한을 확인하는 중입니다.</p>
     <div id="fund-work" class="fund-work" hidden>
       <div class="pa-tabs">
-        <button id="fund-tab-ledger" type="button" aria-pressed="true">펀딩 원장</button>
-        <button id="fund-tab-import" type="button" aria-pressed="false">엑셀 일괄 등록</button>
+        <button id="fund-tab-ledger" type="button" aria-pressed="true" data-erp-query-control>펀딩 원장</button>
+        <button id="fund-tab-import" type="button" aria-pressed="false" data-erp-query-control>엑셀 일괄 등록</button>
       </div>
       <p id="fund-status" role="status" class="pa-status"></p>
       <section id="fund-ledger" class="fund-work">
@@ -44,7 +46,7 @@
           <form id="fund-add">
             <label class="pa-field">펀딩 회차<select name="product" required></select></label>
             <div class="fund-grid">
-              <label class="pa-field">승인 조합원<input name="member" type="search" placeholder="이름 또는 조합원번호" required maxlength="80" autocomplete="off"><select id="fund-match" aria-label="승인 조합원 검색 결과" hidden></select></label>
+              <label class="pa-field">승인 조합원<input name="member" type="search" placeholder="이름 또는 조합원번호" required maxlength="80" autocomplete="off" data-erp-query-control><select id="fund-match" aria-label="승인 조합원 검색 결과" hidden></select></label>
               <label class="pa-field">참여 금액 (원)<input name="amount" data-number-group inputmode="numeric" required min="1" autocomplete="off"></label>
               <label class="pa-field">입금일<input name="start" type="date" required></label>
             </div>
