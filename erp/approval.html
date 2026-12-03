@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.194 | 승인 공문 출력의 탭 전환 보호 -->
+<!-- Version: v1.2.195 | 연차 달력 한국 시간 기준 오늘 표시 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v5.js" integrity="sha384-ydMSPe6aHgPvhsxHfGXz8Wpk8BbCnh/YXGh4bd8KhlvPlq61khxikSo6G5sVTRfz" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.194 | approval.html');</script>
+  <script>console.log('[Version] v1.2.195 | approval.html');</script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
@@ -48,8 +48,8 @@
   <script src="payroll_durunuri_module_v3.js" integrity="sha384-0eYCt42e3z8HZAF0K6ZtF+Fq06PTeHPrq7i0BpiBAQHcWCFD0NlbGbWDf4yOecRm" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
   <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4"></script>
-  <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=1.7.1"></script>
-  <script src="approval_leave_document.js?v=1.1.1"></script>
+  <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=1.7.2" integrity="sha384-v4XeWkkQ7nIVN3oMK4zYhHGKJ2DEOd569nZNrflxWt0wTZHU1TJkOPTgJChuxhks" crossorigin="anonymous"></script>
+  <script src="approval_leave_document.js?v=1.1.2" integrity="sha384-Vzj+Z3VES4iRWubscYx0cAvD3Hmkms1edywJXLW0nJD4Z8/L577lalB6JazOIPYm" crossorigin="anonymous"></script>
   <script src="leave_ledger.js?v=20261122-fifo-2"></script>
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
@@ -116,6 +116,24 @@
     .approval-leave-date{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:2rem;line-height:1.25;border-radius:.4rem;white-space:nowrap}
     .leave-selected .approval-leave-date{background:var(--erp-primary,#176a46);color:#fff;font-weight:700;outline:1px solid currentColor;outline-offset:-2px}
     .approval-leave-date small{font-size:.7em;font-weight:500}
+    #mixedDayArea .leave-date-grid button[aria-current=date],
+    .approval-leave-month td[aria-current=date] .approval-leave-date {position:relative}
+    #mixedDayArea .leave-date-grid button[aria-current=date]::after,
+    .approval-leave-month td[aria-current=date] .approval-leave-date::after {
+      content:"";position:absolute;inset:3px;border:2px solid var(--erp-color-deep,var(--bs-primary-text-emphasis,#164a73));
+      border-radius:inherit;pointer-events:none
+    }
+    #mixedDayArea .leave-date-grid button[aria-current=date]:disabled {opacity:1}
+    #mixedDayArea .leave-date-grid button.btn-primary[aria-current=date][aria-pressed=true]:not([data-leave-day]):not(:disabled)::after,
+    .approval-leave-month td.leave-selected[aria-current=date] .approval-leave-date::after {
+      border-color:var(--bs-warning,#ffc107)
+    }
+    @media print {
+      #mixedDayArea .leave-date-grid button[aria-current=date]::after,
+      .approval-leave-month td[aria-current=date] .approval-leave-date::after {content:none}
+      #mixedDayArea .leave-date-grid button[aria-current=date]:disabled {opacity:.42}
+      #mixedDayArea .leave-date-grid button[data-leave-day][aria-current=date]:disabled {opacity:.8}
+    }
     @media(max-width:420px){.approval-leave-month{width:100%;padding:.25rem;border-spacing:1px}}
     #approvalAnnualClock .leave-clock-trigger{display:flex;align-items:center;gap:.55rem;width:100%;min-height:44px;text-align:start;white-space:normal;color:var(--bs-body-color,#212529)}
     #approvalAnnualClock .leave-clock-trigger:not(:disabled):is(:hover,[aria-expanded=true]){background:var(--bs-tertiary-bg,#f8f9fa);border-color:var(--bs-primary,#0d6efd);color:var(--bs-body-color,#212529)}
@@ -15529,7 +15547,7 @@ async function openApprovalSubmitPreview() {
         }
 
         contentEl.appendChild(document.createElement("hr"));
-        window.CoopApprovalLeaveDocument?.append(contentBox, previewDoc);
+        window.CoopApprovalLeaveDocument?.append(contentBox, {...previewDoc,status:'DRAFT'});
         contentEl.appendChild(contentBox);
         appendApprovalInsuranceSnapshotSection(contentEl, previewDoc);
         appendApprovalWithholdingSnapshotSection(contentEl, previewDoc);

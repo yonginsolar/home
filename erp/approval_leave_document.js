@@ -1,7 +1,8 @@
-/* v1.1.1 — 신청 시각, 순시간과 정산대기를 같은 내역에서 표시한다. */
+/* v1.1.2 — 결재가 열려 있을 때만 오늘을 표시한다. */
 (function(root){
  'use strict';
  const weekdays=['일','월','화','수','목','금','토'];
+ const todayStatuses=new Set(['대기','진행중','가승인','실물결재대기','DRAFT']);
  const mounted=new WeakMap();
  function date(value){
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
@@ -43,6 +44,7 @@
  }
  function calendar(doc,document=root.document){
   const items=snapshot(doc);if(!items)return null;
+  const today=todayStatuses.has(doc.status)?root.CoopLeaveTime?.kstClock()?.date:null;
   const selected=new Map(),months=new Set();
   for(const item of items){
    const iso=item.leave_date;months.add(iso.slice(0,7));
@@ -67,12 +69,14 @@
      if(day>=1&&day<=count.getUTCDate()){
       const iso=month+'-'+String(day).padStart(2,'0'),entries=selected.get(iso);
       const tile=make('span','approval-leave-date',String(day));cell.dataset.date=iso;
+      const isToday=iso===today;
+      if(isToday)cell.setAttribute('aria-current','date');
       if(entries){
        cell.classList.add('leave-selected');
        const labels=[...new Set(entries.map(label))],half=labels.length===1&&/^(오전|오후)( 반차)?$/.test(labels[0])?labels[0].slice(0,2):'';
        if(half)tile.append(make('small','',half));
-       cell.setAttribute('aria-label',`${iso} ${labels.join('·')}`);cell.title=detailText(entries).replace(/^- /gm,'');
-      }
+       cell.setAttribute('aria-label',`${iso}${isToday?' (오늘)':''} ${labels.join('·')}`);cell.title=detailText(entries).replace(/^- /gm,'');
+      }else if(isToday)cell.setAttribute('aria-label',`${iso} (오늘)`);
       cell.append(tile);
      }else cell.setAttribute('aria-hidden','true');
      row.append(cell);
@@ -89,5 +93,5 @@
   const view=calendar(doc,container.ownerDocument);container.classList.toggle('approval-leave-document',!!view);
   if(view){container.append(view);mounted.set(container,view);}else mounted.delete(container);
  }
- root.CoopApprovalLeaveDocument=Object.freeze({detailText,duration,calendar,append,version:'1.1.1'});
+ root.CoopApprovalLeaveDocument=Object.freeze({detailText,duration,calendar,append,version:'1.1.2'});
 })(window);

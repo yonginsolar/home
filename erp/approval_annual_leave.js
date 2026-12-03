@@ -98,14 +98,15 @@
         if(!open||!shown)return;
         refreshLeave.classList.toggle('hidden',!!model.snapshot?.workBasis&&model.clock?.state!=='error'&&!canRetryPersonal());
         refreshLeave.disabled=!!snapshotRetry||(!model.snapshot?.workBasis&&model.snapshotRead==='loading');
-        const year=Number(time.yearOf()),daysInMonth=new Date(Date.UTC(year,month,0)).getUTCDate();
+        const today=time.kstClock(ctx.now?.()).date;
+        const year=Number(today.slice(0,4)),daysInMonth=new Date(Date.UTC(year,month,0)).getUTCDate();
         const firstDay=new Date(Date.UTC(year,month-1,1)).getUTCDay();
         const entries=Array.from({length:daysInMonth},(_,i)=>{
           const date=`${year}-${String(month).padStart(2,'0')}-${String(i+1).padStart(2,'0')}`;
           const weekday=(firstDay+i)%7,kind=model.clock?.calendar?.has(date)?'holiday':weekday===0?'sunday':weekday===6?'saturday':'';
           return {date,kind,...dateStatus(date,model)};
         });
-        const key=JSON.stringify([year,month,field.value,entries]);
+        const key=JSON.stringify([year,month,field.value,today,entries]);
         if(key===lastKey)return;
         lastKey=key;previous.disabled=month<=1;next.disabled=month>=12;months.value=String(month);
         monthText.textContent=`${year}년`;
@@ -118,7 +119,9 @@
           if(kind)b.dataset.leaveDay=kind;
           const half=halfLabel(slot),detail=reason||(half?`${half}만 신청 가능`:'');
           if(half){b.dataset.leaveHalf=slot;b.append(make('small','leave-date-half',half));}
-          b.setAttribute('aria-label',detail?`${date}: ${detail}`:date);if(detail)b.title=detail;
+          const isToday=date===today,dateLabel=isToday?`${date} (오늘)`:date;
+          if(isToday)b.setAttribute('aria-current','date');
+          b.setAttribute('aria-label',detail?`${dateLabel}: ${detail}`:dateLabel);if(detail)b.title=detail;
           b.addEventListener('click',()=>{
             const blocked=dateStatus(date,calendarModel()).reason;
             if(blocked){refresh();hint.textContent=blocked;return;}
@@ -139,7 +142,8 @@
       trigger.addEventListener('click',()=>{
         if(open){close();return;}
         if(!shown)return;
-        month=Number((time.inYear(field.value)?field.value:time.kstClock(ctx.now?.()).date).slice(5,7));
+        const today=time.kstClock(ctx.now?.()).date;
+        month=Number((time.inYear(field.value,today.slice(0,4))?field.value:today).slice(5,7));
         open=true;lastKey='';panel.classList.remove('hidden');trigger.setAttribute('aria-expanded','true');refresh();
         (grid.querySelector('[tabindex="0"]')||months).focus();
       });
@@ -944,7 +948,7 @@
       return true;
     }
     putWork(null);syncDates();setMode('annual');
-    return {summary,exactSummary,annualCalendar,calculationBasis,getCorrection,correctionBlock,draft,restore,restoreDeferred,refresh,refreshDates,setMode,activate(){syncOwner();if(owner){ctx.loadClock(false);void readPreference();}},version:'1.7.1'};
+    return {summary,exactSummary,annualCalendar,calculationBasis,getCorrection,correctionBlock,draft,restore,restoreDeferred,refresh,refreshDates,setMode,activate(){syncOwner();if(owner){ctx.loadClock(false);void readPreference();}},version:'1.7.2'};
   }
   root.CoopApprovalAnnualLeave=Object.freeze({create,cleanSchedule,formatDeduction});
 })(window);
