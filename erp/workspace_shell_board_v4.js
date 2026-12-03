@@ -158,7 +158,7 @@
     if(governanceAssetFailure===ticket)return;
     void Promise.all([
       loadGovernanceAsset('/shared/governance_tabs_v1.css?v=20261201-rail-1','sha384-XT5X5LGzf2UswSfCKO6JrM3tODNmJK+OJwe+eEvqBbCFjpqQfHflQ8OlxPOdYPDv',true),
-      loadGovernanceAsset('/shared/governance_tabs_v1.js?v=20261203-notice-first-1','sha384-IrVN2H0VNCog6bBcUYWY/xkefv0eNionPDyt3ls8W4jiRFx0mGbZ+9VBbW9kNWIB')
+      loadGovernanceAsset('/shared/governance_tabs_v1.js?v=20261203-batch2-1','sha384-HUDACgA5ZZbGfoTyXKdN0kZloxc4R0MyaPwjzyFa1m6VP4mFxZyMQHqPcnLQL0pZ')
     ]).then(()=>{governanceAssetsReady=true;paint();}).catch(()=>{
       if(ticket===transition)governanceAssetFailure=ticket; // An authorized child retains its own tabs.
     });
@@ -166,6 +166,11 @@
   governanceCompact.addEventListener('change',()=>updateGovernanceRail(requested||current));
   function routeIntent(value){
     let target;try{target=new URL(value,location.origin);}catch(_){return {route:null,feature:''};}
+    if(target.origin===location.origin && !target.username && !target.password
+      && (/^\/erp\/officials_signature_admin(?:\.html)?\/?$/.test(target.pathname)
+        || (/^erp\./.test(location.hostname) && /^\/officials_signature_admin(?:\.html)?\/?$/.test(target.pathname)))) {
+      target=new URL('/erp/officials_admin.html?tab=signature',location.origin);
+    }
     const tab=window.ErpWorkspaceFeatureTabs?.intent(target);
     if(tab)return {route:routes.route(tab.route),feature:'tab:'+tab.key};
     const booklet=target.origin===location.origin&&/^\/minutes\/meeting_workspace(?:\.html)?\/?$/.test(target.pathname)

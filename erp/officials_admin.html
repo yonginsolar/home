@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.40 | 등기 임원 사임 신고서 연결 -->
+<!-- Version: v1.0.41 | 서명 준비 통합 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -19,12 +19,25 @@
   <title>임원·위원회 관리</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-<script src="/shared/checked_upload.js?v=20261004-1"></script>
+<script src="/shared/checked_upload.js?v=20261004-1" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
   <style>
     body { background:#f8f9fa; padding:24px; font-family:'Segoe UI','Malgun Gothic',sans-serif; }
     .wrap { max-width:1180px; margin:0 auto; }
     .panel { background:#fff; border-radius:16px; box-shadow:0 4px 20px rgba(0,0,0,.05); padding:24px; }
     .helper { color:#6b7280; font-size:.92rem; }
+    #officialRecordsArea[hidden],#signaturePreparationArea [hidden]{display:none!important}
+    #signaturePreparationArea{min-width:0}
+    #signaturePreparationArea .summary-card{height:100%;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px;background:var(--erp-color-surface,#fff)}
+    #signaturePreparationArea .summary-card .label{font-size:.82rem;font-weight:700;color:#475569}
+    #signaturePreparationArea .summary-card .value{font-size:1.5rem;font-weight:800}
+    #signaturePreparationArea .summary-card .desc{font-size:.82rem;color:#64748b}
+    #signaturePreparationArea .table td{vertical-align:middle}
+    #signaturePreparationArea .table input[type=file]{min-width:10rem}
+    #signaturePreparationArea .table td:last-child{white-space:nowrap}
+    #sealPreviewBody{min-height:160px;display:grid;place-items:center;background:#f8fafc;border-radius:12px;padding:12px}
+    #sealPreviewBody img{max-width:100%;max-height:420px;object-fit:contain}
+    #sealPreviewModal{width:min(600px,calc(100% - 32px));max-height:calc(100dvh - 32px);border:1px solid #e2e8f0;border-radius:14px;padding:16px;color:#172033;background:#fff}
+    #sealPreviewModal::backdrop{background:rgba(15,23,42,.45)}
     .member-result { border:1px solid #e5e7eb; border-radius:12px; padding:12px 14px; background:#fff; }
     .member-result + .member-result { margin-top:10px; }
     .member-result .name { font-weight:700; color:#111827; }
@@ -133,18 +146,108 @@
         </div>
         <div class="d-flex gap-2">
           <button class="btn btn-outline-secondary btn-sm" type="button" onclick="location.href='index.html'" data-erp-home-link>ERP 메인</button>
-          <button class="btn btn-outline-secondary btn-sm d-none" id="signatureManageBtn" type="button" onclick="openSignatureManagement()">서명 관리</button>
         </div>
       </div>
 
       <div id="pageAlert" class="alert d-none" role="alert"></div>
 
       <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="관리 대상">
-        <button type="button" class="btn btn-primary" id="officialRecordsTab" aria-pressed="true" onclick="selectOfficialArea(false)">임원·대의원·선관위원</button>
-        <button type="button" class="btn btn-outline-primary" id="committeeRecordsTab" aria-pressed="false" onclick="selectOfficialArea(true)" disabled>위원회</button>
+        <button type="button" class="btn btn-outline-primary" id="officialRecordsTab" aria-pressed="false" onclick="selectOfficialArea(false)" hidden>임원·대의원·선관위원</button>
+        <button type="button" class="btn btn-outline-primary" id="committeeRecordsTab" aria-pressed="false" onclick="selectOfficialArea(true)" hidden>위원회</button>
+        <button type="button" class="btn btn-outline-primary" id="signaturePreparationTab" aria-pressed="false" onclick="selectSignaturePreparation()" hidden>서명 준비</button>
       </div>
       <div id="committeeManagementArea" hidden></div>
-      <div class="row g-4" id="officialRecordsArea">
+      <div id="signaturePreparationArea" hidden></div>
+      <template id="signaturePreparationTemplate">
+      <div id="signaturePageAlert" class="alert d-none" role="alert"></div>
+
+      <div class="row g-3 mb-3" id="signatureSummaryRow">
+        <div class="col-sm-6 col-lg-3">
+          <div class="summary-card">
+            <div class="label">대상 인원</div>
+            <div class="value" id="signatureSummaryTotal">-</div>
+            <div class="desc">활성 임원·대의원·선관위원</div>
+          </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+          <div class="summary-card">
+            <div class="label">서명 등록</div>
+            <div class="value" id="signatureSummaryRegistered">-</div>
+            <div class="desc">서명 이미지가 등록된 인원</div>
+          </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+          <div class="summary-card">
+            <div class="label">미등록</div>
+            <div class="value" id="signatureSummaryMissing">-</div>
+            <div class="desc">업로드가 필요한 인원</div>
+          </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+          <div class="summary-card">
+            <div class="label">텔레그램 연결</div>
+            <div class="value" id="signatureSummary텔레그램">-</div>
+            <div class="desc">서명 리마인드 수신 가능 인원</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="signatureOpsBanner" class="alert alert-secondary d-none" role="status"></div>
+
+      <div class="card border-0 shadow-sm">
+        <div class="card-body">
+          <div class="toolbar mb-3">
+            <div>
+              <h2 class="h6 mb-1">현재 서명 등록 현황</h2>
+              <div class="helper">활성 임원·대의원·선관위원을 기준으로 1명당 1개의 서명 이미지를 관리합니다.</div>
+            </div>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+              <select data-erp-query-control id="signatureFilter" class="form-select form-select-sm" style="width:180px;">
+                <option value="all">전체</option>
+                <option value="missing">서명 미등록</option>
+                <option value="telegram_missing">텔레그램 미연결</option>
+              </select>
+              <button class="btn btn-outline-primary btn-sm" type="button" data-signature-copy>서명자 로그인 링크 복사</button>
+              <button class="btn btn-outline-secondary btn-sm" type="button" data-signature-refresh hidden>다시 시도</button>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>이름</th>
+                  <th>구분</th>
+                  <th>직책</th>
+                  <th>텔레그램</th>
+                  <th>미리보기</th>
+                  <th>업로드</th>
+                  <th class="text-end">관리</th>
+                </tr>
+              </thead>
+              <tbody id="officialSignBody">
+                <tr><td colspan="7" class="text-center text-muted py-4">데이터를 불러오는 중입니다...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+  <dialog id="sealPreviewModal" aria-labelledby="sealPreviewTitle">
+        <header class="d-flex justify-content-between align-items-start gap-3 mb-3">
+          <div>
+            <h6 class="modal-title fw-bold mb-1" id="sealPreviewTitle">서명 이미지 미리보기</h6>
+            <div class="small text-muted" id="sealPreviewMeta">등록된 서명 이미지를 화면 안에서 바로 확인합니다.</div>
+          </div>
+        </header>
+        <div>
+          <div class="seal-preview-modal-box" id="sealPreviewBody">이미지를 불러오는 중입니다...</div>
+        </div>
+        <form method="dialog" class="d-flex justify-content-end mt-3">
+          <button class="btn btn-outline-secondary btn-sm" autofocus>닫기</button>
+        </form>
+  </dialog>
+      </template>
+      <div class="row g-4" id="officialRecordsArea" hidden>
         <div class="col-lg-4">
           <div class="card border-0 shadow-sm mb-3">
             <div class="card-body">
@@ -539,7 +642,13 @@
     let officialVoidHistory = null;
     let committeeController=null,committeeLoading=null,committeeActive=false,committeeTabRevision=0,committeeAuthId='';
     let officialWorkbook, officialRegistrationChooser, individualRegistrationOpener;
-    function officialWriteAllowed(){return officialDataAuthorized && officialWriteAuthorized && !!currentCoopId && !!committeeAuthId && !window.frameElement?.hidden;}
+    let signatureActive=false,signatureController=null,signatureLoading=null,officialCatalogReady=false;
+    let officialScope='';
+    const requestedSignature = new URLSearchParams(location.search).get('tab') === 'signature';
+    function canUseOfficialRecords(user=currentUser,rights=permissionSet) {
+      return user?.role==='admin' || user?.role==='admin_all' || rights.has('member.admin');
+    }
+    function officialWriteAllowed(){return !signatureActive && officialDataAuthorized && officialWriteAuthorized && !!currentCoopId && !!committeeAuthId && !window.frameElement?.hidden;}
     function officialRecordContext(){return {allowed:officialWriteAllowed()&&!committeeActive,key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision])};}
     let portalResignationAdmin=null,portalResignationLoader=null;
     function portalResignationContext(){
@@ -638,9 +747,71 @@
       if(officialRegistrationChooser)officialRegistrationChooser.open(trigger,area,openIndividual);
       else openIndividual();
     }
+    function paintOfficialTabs(active) {
+      for (const [id,name] of [['officialRecordsTab','official'],['committeeRecordsTab','committee'],['signaturePreparationTab','signature']]) {
+        const button=document.getElementById(id),selected=name===active;
+        button.setAttribute('aria-pressed',String(selected));
+        button.classList.toggle('btn-primary',selected);
+        button.classList.toggle('btn-outline-primary',!selected);
+      }
+      document.getElementById('officialRecordsArea').hidden=active!=='official';
+      document.getElementById('committeeManagementArea').hidden=active!=='committee';
+      document.getElementById('signaturePreparationArea').hidden=active!=='signature';
+    }
+    function syncOfficialTabs() {
+      document.getElementById('officialRecordsTab').hidden=!officialDataAuthorized;
+      document.getElementById('committeeRecordsTab').hidden=!officialDataAuthorized;
+      document.getElementById('committeeRecordsTab').disabled=!committeeAllowed();
+      document.getElementById('signaturePreparationTab').hidden=!canUseStandaloneSignatureAdmin();
+    }
+    function loadSignaturePreparation() {
+      if (window.OfficialSignaturePreparation && window.CoopCheckedUploads) return Promise.resolve();
+      const loadAsset=(path,integrity,ready)=>ready()?Promise.resolve():new Promise((resolve,reject)=>{
+        const s=document.createElement('script');
+        const finish=(error)=>{clearTimeout(timer);s.onload=s.onerror=null;if(error){s.remove();reject(error);}else resolve();};
+        const timer=setTimeout(()=>finish(new Error('SIGNATURE_TOOL_TIMEOUT')),15000);
+        s.src=path;
+        s.integrity=integrity;
+        s.crossOrigin='anonymous';
+        s.onload=()=>finish(ready() ? null : new Error('SIGNATURE_TOOL_UNAVAILABLE'));
+        s.onerror=()=>finish(new Error('SIGNATURE_TOOL_UNAVAILABLE'));
+        document.head.append(s);
+      });
+      if (!signatureLoading)signatureLoading=Promise.allSettled([
+        loadAsset('/shared/checked_upload.js?v=20261004-1','sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv',()=>window.CoopCheckedUploads),
+        loadAsset('/erp/officials_signature_preparation_v1.js?v=20261203-batch2-1','sha384-yT8gNobCcSwRq2cyp4fi3RJ5y2rBHAye5amddexCpraEtZsrPwtT7wliE5MOJWCh',()=>window.OfficialSignaturePreparation)
+      ]).then(results=>{
+        if(results.some(result=>result.status==='rejected'))throw new Error('SIGNATURE_TOOL_UNAVAILABLE');
+      }).finally(()=>{signatureLoading=null;});
+      return signatureLoading;
+    }
+    async function selectSignaturePreparation(allowHidden=false){
+      if (!canUseStandaloneSignatureAdmin()) return;
+      const ticket=++committeeTabRevision, root=document.getElementById('signaturePreparationArea');
+      portalResignationAdmin?.close();
+      officialRecordEditor?.pause();officialRegistrationChooser?.pause();officialWorkbook?.pause();
+      committeeController?.pause();committeeActive=false;signatureActive=true;
+      paintOfficialTabs('signature');syncOfficialWriteControls();clearAlert();
+      if (!signatureController) root.textContent='서명 준비를 불러오는 중입니다.';
+      try {
+        await loadSignaturePreparation();
+        if (ticket!==committeeTabRevision || !signatureActive || !canUseStandaloneSignatureAdmin() || (!allowHidden && window.frameElement?.hidden)) return;
+        if (!signatureController) {
+          root.replaceChildren();
+          signatureController=window.OfficialSignaturePreparation(window.CoopCheckedUploads.install(_supabase),root);
+        }
+        await signatureController.activate({id:committeeAuthId},currentCoopId,allowHidden);
+      } catch (_) {
+        if (ticket===committeeTabRevision && signatureActive) {
+          if (!signatureController) root.replaceChildren();
+          showAlert('서명 준비를 열지 못했습니다. 탭을 다시 눌러 주세요.','warning');
+        }
+      }
+    }
     async function selectOfficialArea(useCommittee){
+      if(!officialDataAuthorized || (useCommittee && !committeeAllowed()))return;
       const ticket=++committeeTabRevision;
-      if(useCommittee && !committeeAllowed())return;
+      signatureController?.suspend();signatureActive=false;
       portalResignationAdmin?.close();
       officialRecordEditor?.pause();
       officialRegistrationChooser?.pause();
@@ -648,13 +819,17 @@
       committeeActive=useCommittee;
       syncOfficialWriteControls();
       committeeController?.pause();
-      document.getElementById('officialRecordsArea').hidden=useCommittee;
-      document.getElementById('committeeManagementArea').hidden=!useCommittee;
-      for(const [id,selected]of [['officialRecordsTab',!useCommittee],['committeeRecordsTab',useCommittee]]){
-        const button=document.getElementById(id);button.setAttribute('aria-pressed',String(selected));
-        button.classList.toggle('btn-primary',selected);button.classList.toggle('btn-outline-primary',!selected);
+      paintOfficialTabs(useCommittee?'committee':'official');
+      if(!useCommittee){
+        if(!officialCatalogReady){
+          await loadOfficialRoleCatalog();
+          if(ticket!==committeeTabRevision || !officialDataAuthorized)return;
+          officialCatalogReady=true;
+          resetOfficialForm();
+        }
+        if(ticket===committeeTabRevision)await loadOfficials();
+        return;
       }
-      if(!useCommittee)return;
       try{
         if(!window.CommitteeManagement && !committeeLoading)committeeLoading=new Promise((resolve,reject)=>{
           const s=document.createElement('script');let done=false;
@@ -898,12 +1073,14 @@
     }
 
     async function loadOfficialRoleCatalog() {
+      const scope=officialScope;
       const { data, error } = await scopeByTenant(_supabase
         .from('ref_company_info')
         .select('value')
         .eq('key', OFFICIAL_ROLE_CATALOG_KEY)
         .limit(1)
         .maybeSingle());
+      if (scope!==officialScope || !officialDataAuthorized) return;
       if (error && error.code !== 'PGRST116') throw error;
       officialRoleCatalog = parseOfficialRoleCatalog(data?.value || '');
       renderOfficialRoleCatalogRows();
@@ -924,6 +1101,7 @@
         if (error) throw error;
         officialRoleCatalog = nextCatalog;
         renderOfficialRoleCatalogRows();
+        window.ErpWorkspaceResume.checkpoint(document.getElementById('officialRoleCatalogList'));
         const currentRole = String(document.getElementById('officialRole')?.value || '').trim();
         populateOfficialRoleOptions(currentRole);
         showAlert('직책 설정이 저장되었습니다.', 'success');
@@ -1240,31 +1418,11 @@
     }
 
     function canUseStandaloneSignatureAdmin() {
-      if (!isModuleEnabled(currentRuntime, 'signature')) return false;
+      if (!currentUser || !currentRuntime || !currentCoopId || !committeeAuthId || !isModuleEnabled(currentRuntime, 'signature')) return false;
       const canMemberAdmin = hasPermission(permissionSet, 'member.admin');
       const canSiteAdmin = hasPermission(permissionSet, 'site.admin');
       const canSignatureManage = hasPermission(permissionSet, 'signature.manage');
       return isAdminFallbackUser() || canMemberAdmin === true || canSiteAdmin === true || canSignatureManage === true;
-    }
-
-    function updateSignatureManagementButton() {
-      const button = document.getElementById('signatureManageBtn');
-      if (!button) return;
-      const enabled = canUseStandaloneSignatureAdmin();
-      button.classList.toggle('d-none', !enabled);
-      if (!enabled) return;
-      button.textContent = '서명 관리';
-      button.classList.remove('btn-outline-secondary');
-      button.classList.add('btn-outline-primary');
-      button.title = '임원 관리 전용 서명 관리 화면을 엽니다.';
-    }
-
-    function openSignatureManagement() {
-      if (canUseStandaloneSignatureAdmin()) {
-        ErpWorkspaceResume.navigate('officials_signature_admin.html');
-        return;
-      }
-      showAlert('현재 조합에서는 서명 관리 화면을 사용할 수 없습니다.', 'warning');
     }
 
     function computeAutoTermEndDate(termStartDate) {
@@ -1760,6 +1918,7 @@
 
     async function ensureAccess(initial = false) {
       officialWriteAuthorized=false;officialExternalWriteAuthorized=false;
+      currentRuntime=null;
       const userGate = await window.ErpRuntimeGuard.requireUser(_supabase, {
         alertFn: function(message) { showAlert(message, 'warning'); },
         redirectUrl: 'index.html'
@@ -1769,14 +1928,16 @@
       currentUser = user;
       committeeAuthId = userGate.authUser?.id || '';
 
-      const permissionOkFor = rights => user.role==='admin' || user.role==='admin_all'
-        || rights.has('member.admin') || rights.has('signature.manage');
-      const hasOfficialModule = runtime => isModuleEnabled(runtime,'member_admin') || isModuleEnabled(runtime,'signature');
+      const permissionOkFor = rights => canUseOfficialRecords(user,rights)
+        || rights.has('site.admin') || rights.has('signature.manage');
+      const available = (runtime,rights) => (
+        canUseOfficialRecords(user,rights) && (isModuleEnabled(runtime,'member_admin') || isModuleEnabled(runtime,'signature'))
+      ) || (permissionOkFor(rights) && isModuleEnabled(runtime,'signature'));
       const denied = () => showAlert('임원·대의원 관리는 조합원 관리 권한과 전자서명 운영 범위에서 사용합니다.', 'warning');
       const permissionsRead = loadPermissions(user);
       const runtimeRead = window.ErpRuntimeGuard.beginRuntimeRead(_supabase,{
         workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(userGate,{
-          permissions:permissionsRead, accepts:(runtime,rights)=>initial && permissionOkFor(rights) && hasOfficialModule(runtime)
+          permissions:permissionsRead, accepts:(runtime,rights)=>initial && available(runtime,rights)
         }), reuseWorkspace:initial
       });
       const loadedPermissions = await permissionsRead;
@@ -1794,19 +1955,31 @@
         redirectUrl: 'index.html'
       });
       if (!runtimeGate.ok) return false;
+      if (!runtimeRead.current()) return false;
       currentRuntime = runtimeGate.runtime;
       currentCoopId = await getMyCoopId();
-      applyMemberSearchMode();
-      updateSignatureManagementButton();
-
-      if (!hasOfficialModule(currentRuntime)) {
+      if (!runtimeRead.current()) return false;
+      if (!available(currentRuntime,permissionSet) || !currentCoopId || !committeeAuthId) {
         denied();
         setTimeout(() => {
           if (runtimeRead.current()) location.href = 'index.html';
         }, 900);
         return false;
       }
-      await readOfficialWriteAccess();
+      const nextScope=JSON.stringify([committeeAuthId,currentCoopId]);
+      if (officialScope && officialScope!==nextScope) {
+        signatureController?.clear();
+        officialCatalogReady=false;officialRowsCache=[];
+        document.getElementById('officialListBody').replaceChildren();
+      }
+      officialScope=nextScope;
+      officialDataAuthorized=canUseOfficialRecords()
+        && (isModuleEnabled(currentRuntime,'member_admin') || isModuleEnabled(currentRuntime,'signature'));
+      if (officialDataAuthorized) {
+        applyMemberSearchMode();
+        await readOfficialWriteAccess();
+      }
+      if(!canUseStandaloneSignatureAdmin()) signatureController?.clear();
       return true;
     }
 
@@ -2298,7 +2471,9 @@
 
     async function loadOfficials() {
       const body = document.getElementById('officialListBody');
-      if (!body) return;
+      if (!body || !officialDataAuthorized || signatureActive) return;
+      const scope=officialScope,ticket=committeeTabRevision;
+      const isCurrent=()=>scope===officialScope && ticket===committeeTabRevision && officialDataAuthorized && !signatureActive;
       body.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">불러오는 중입니다...</td></tr>';
 
       const { data: officials, error } = await scopeByTenant(_supabase
@@ -2307,6 +2482,7 @@
         .in('category', ['delegate', 'executive', 'election_comm'])
         .order('status', { ascending: true })
         .order('term_start_date', { ascending: false }));
+      if(!isCurrent())return;
 
       if (error) {
         officialRowsCache = [];
@@ -2325,6 +2501,7 @@
           .from('coop_members')
           .select('member_id, name')
           .in('member_id', memberIds));
+        if(!isCurrent())return;
         (members || []).forEach((row) => {
           nameMap[row.member_id] = row.name;
         });
@@ -2371,34 +2548,44 @@
     async function init() {
       const ok = await ensureAccess(true);
       if (!ok) return;
-      officialDataAuthorized = true;
       syncOfficialWriteControls();
-      document.getElementById('committeeRecordsTab').disabled=!committeeAllowed();
-      await loadOfficialRoleCatalog();
-      resetOfficialForm();
-      await loadOfficials();
+      syncOfficialTabs();
+      const initialSignature=(requestedSignature || !officialDataAuthorized) && canUseStandaloneSignatureAdmin();
+      if(initialSignature) await selectSignaturePreparation();
+      else if(officialDataAuthorized) await selectOfficialArea(false);
       const requestId=new URLSearchParams(window.location.search).get('resignationRequest')||'';
       if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)&&portalResignationContext().allowed)
         await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId);
       const requestedElection = new URLSearchParams(window.location.search).get('election_id') || '';
-      if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedElection)) {
+      if (!initialSignature && officialDataAuthorized && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedElection)) {
         await openElectionImportModal(requestedElection);
       }
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountOfficialRegistration,{once:true});else mountOfficialRegistration();
-      window.ErpWorkspaceResume.register({modules:['member_admin','signature'],authorize:async()=>{
+      window.ErpWorkspaceResume.register({modules:['member_admin','signature'],
+        hasUnsavedDraft:()=>signatureController?.hasPendingSignatureUpload() ? true : undefined,
+        authorize:async()=>{
         officialDataAuthorized = false;
+        signatureController?.suspend();
+        paintOfficialTabs('');
         officialRecordEditor?.pause();
         syncOfficialWriteControls();
         officialRegistrationChooser?.pause();
         officialWorkbook?.pause();officialWorkbook?.sync();
         ++committeeTabRevision;committeeController?.pause();document.getElementById('committeeRecordsTab').disabled=true;
         const allowed = await ensureAccess();
-        officialDataAuthorized = allowed === true;
         syncOfficialWriteControls();
-        document.getElementById('committeeRecordsTab').disabled=!committeeAllowed();
+        if(allowed){
+          syncOfficialTabs();
+          const next=(signatureActive || !officialDataAuthorized) && canUseStandaloneSignatureAdmin()
+            ? 'signature' : committeeActive && committeeAllowed() ? 'committee' : 'official';
+          paintOfficialTabs(next);
+        }else signatureController?.clear();
         officialWorkbook?.sync();
         return allowed;
-      },refresh:async()=>{if(committeeActive && committeeAllowed())await selectOfficialArea(true);else await loadOfficials();}});
+      },refresh:async()=>{
+        if((signatureActive || !officialDataAuthorized) && canUseStandaloneSignatureAdmin()) await selectSignaturePreparation(true);
+        else if(officialDataAuthorized) await selectOfficialArea(committeeActive && committeeAllowed());
+      }});
     }
 
     init();

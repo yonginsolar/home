@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.13 -->
+<!-- Version: v1.0.14 -->
 <html lang="ko" data-election-ui="hub" data-election-role="admin">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -11,7 +11,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.13 | vote_hub.html');</script>
+  <script>console.log('[Version] v1.0.14 | vote_hub.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -64,7 +64,7 @@
     <div class="panel">
       <div class="d-flex justify-content-between align-items-center gap-3">
         <div>
-          <h1 class="h4 mb-1">선거/투표 관리</h1>
+          <h1 class="h4 mb-1">선거·투표 관리</h1>
           <div class="helper">임원·대의원 선거와 조합원 선호도 투표 운영 화면을 여기서 이어서 엽니다.</div>
         </div>
         <button class="btn btn-outline-secondary btn-sm" onclick="location.href='index.html'" data-erp-home-link>ERP 메인</button>
@@ -76,12 +76,12 @@
       </button>
 
       <button type="button" class="menu-card d-none" id="cardVoteSetup" data-workspace-submenu onclick="openVoteTarget('setup')">
-        <strong>선거 설정</strong>
+        <strong>선거 설정·명부</strong>
         <span>기존 선거의 설정을 이어서 수정하고 선거구/명부를 정리</span>
       </button>
 
       <button type="button" class="menu-card d-none" id="cardVoteAdmin" data-workspace-submenu onclick="openVoteTarget('admin')">
-        <strong>선거 관리</strong>
+        <strong>선거 진행·개표</strong>
         <span>후보 승인, 개표, 결과 확인과 운영 관리</span>
       </button>
 
@@ -177,9 +177,9 @@
             prefAdmin: '../vote/poll_admin.html'
 	          }
 	        : {
-	            create: new URL('/vote/admin_setup?mode=create', `${votePublicBaseUrl}/`).href,
-	            setup: new URL('/vote/admin_setup', `${votePublicBaseUrl}/`).href,
-	            admin: new URL('/vote/admin', `${votePublicBaseUrl}/`).href,
+	            create: '/vote/admin_setup.html?mode=create',
+            setup: '/vote/admin_setup.html',
+            admin: '/vote/admin.html',
 	            candidate: new URL('/vote?portal=1', `${votePublicBaseUrl}/`).href,
 	            portal: new URL('/vote?portal=1', `${votePublicBaseUrl}/`).href,
 	            prefCreate: new URL('/vote/poll_setup.html', `${votePublicBaseUrl}/`).href,

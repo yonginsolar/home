@@ -138,7 +138,7 @@
     }
     if(caps.meetings){
       const tools=[];
-      if(caps.signerAdmin)tools.push(makeLink('✍️ 서명자 준비','/erp/officials_signature_admin.html'));
+      if(caps.signerAdmin)tools.push(makeLink('✍️ 서명자 준비','/erp/officials_admin.html?tab=signature'));
       if(caps.signature){
         const copy=make('button','🔗 외부 서명 링크 복사','gov-action');copy.type='button';
         copy.onclick=async()=>{

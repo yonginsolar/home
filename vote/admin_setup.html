@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.25
-Change: 2026-10-29 - Preserve newer district input after delayed saves.
+Version: v1.0.26
+Change: 2026-12-03 - Open election setup and roster from the selected election.
 -->
 <html lang="ko" data-election-ui="admin_setup" data-election-role="admin">
 <head>
@@ -21,7 +21,7 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
     <meta name="election-term-version" content="1.1.0">
     <link rel="modulepreload" href="/vote/election_term.js?v=1.1.0" integrity="sha384-jO+llWE0vA0SmVki/uznt+LVFTYVYgDRHfP3nSN1GkYUnlgE39tn58cAsw58jLNt" crossorigin="anonymous">
     <link rel="modulepreload" href="/vote/election_term_planner.js?v=1.0.2" integrity="sha384-5ntbPvSwWChjLB0UPSeXH60paWFAK8CikRLl4+0DYbBm1yYNM33GmpFI1WVx3ogq" crossorigin="anonymous">
-    <script>console.log('[Version] v1.0.24 | admin_setup.html');</script>
+    <script>console.log('[Version] v1.0.26 | admin_setup.html');</script>
 
 <style>
     /* [기본 변수] */
@@ -172,12 +172,19 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
+  <link rel="stylesheet" href="/vote/admin_navigation_v1.css?v=20261203-batch2-1" integrity="sha384-9+WSUJQDh6s397Xe0PYlgGZun3Ahhfy+wMzVYAKXvm0C8Y0JgeLGwQS6e+dnA+FZ" crossorigin="anonymous">
+  <script src="/vote/admin_navigation_v1.js?v=20261203-batch2-1" integrity="sha384-enzJ7c5r5WTpUXxeJXcaT/frpxmGM9fxNem+PNbbvdrYlPUieRt7XfMegBk7gyB3" crossorigin="anonymous"></script>
 </head>
 
 <body data-erp-workflow-theme="election-setup" class="erp-workflow-v1 erp-ui-v2">
-    <header>
+    <header class="vote-admin-header">
+    <nav class="vote-admin-navigation" aria-label="선거 관리 화면">
+        <a href="/erp/vote_hub.html" data-vote-workspace-link>← 선거·투표 관리</a>
+        <span aria-current="page">선거 설정·명부</span>
+        <a href="/vote/admin.html" data-vote-workspace-link data-election-switch hidden>선거 진행·개표</a>
+    </nav>
         <div class="header-logo">
-            <span>🛡️ 선거 설정</span>
+            <span>선거 설정</span>
         </div>
 
     </header>
@@ -208,11 +215,11 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
 
         <div id="setup-section" style="display:none;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1rem;">
-                <h2 style="margin:0;">⚙️ 선거 생성</h2>
-                <button onclick="location.reload()" style="border:1px solid #ddd; background:#fff; padding:6px 12px; border-radius:4px; cursor:pointer;">취소</button>
+                <h2 id="election-setup-heading" style="margin:0;">선거 생성</h2>
+                <button onclick="location.reload()" data-election-edit-only style="border:1px solid #ddd; background:#fff; padding:6px 12px; border-radius:4px; cursor:pointer;">취소</button>
             </div>
 
-            <div class="admin-panel" style="padding:1.5rem; border:1px solid #ccc; border-radius:8px; margin-bottom:10px;">
+            <div class="admin-panel" id="election-setup-basics" style="padding:1.5rem; border:1px solid #ccc; border-radius:8px; margin-bottom:10px;">
     <h3>1. 기본 정보와 일정</h3>
 
     <div class="form-group">
@@ -248,23 +255,23 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
             <span class="form-label" style="margin:0;">당선인 임기</span>
             <button type="button" class="coop-workflow-help election-help" data-erp-query-control aria-label="당선인 임기 도움말" aria-haspopup="dialog" onclick="showElectionTermHelp(event)">?</button>
         </div>
-        <div id="new-term-planner"></div>
+        <div id="new-term-planner" data-election-edit-only></div>
         <div class="form-row">
             <div style="min-width:0;flex:1;"><label for="election-term-start" data-workflow-help-ignore>임기 시작일</label><input type="date" id="election-term-start" data-election-term-control class="form-input" min="0001-01-01" max="9999-12-31"></div>
             <div style="min-width:0;flex:1;"><label for="election-term-end" data-workflow-help-ignore>임기 종료일</label><input type="date" id="election-term-end" data-election-term-control class="form-input" min="0001-01-01" max="9999-12-31"></div>
         </div>
-        <button type="button" id="edit-draft-election-term" hidden style="margin-top:8px;">임기 설정</button>
+        <button type="button" id="edit-draft-election-term" data-election-edit-only hidden style="margin-top:8px;">임기 설정</button>
     </div>
-    <button id="btnCreateElection" onclick="createElection()" style="margin-top:1rem; padding:10px; background:var(--color-primary); color:white; border:none; width:100%; cursor:pointer; border-radius:6px; font-weight:bold;">설정 저장 후 다음</button>
+    <button id="btnCreateElection" data-election-edit-only onclick="createElection()" style="margin-top:1rem; padding:10px; background:var(--color-primary); color:white; border:none; width:100%; cursor:pointer; border-radius:6px; font-weight:bold;">설정 저장 후 다음</button>
 </div>
 
 <div id="step-2" style="display:none; margin-top:1rem; padding:1.5rem; border:1px solid #ccc; border-radius:8px;">
                 <h3>2. 선거구와 선출 인원</h3>
-                <p style="font-size:0.9rem; color:#666; margin-bottom:1rem;">
+                <p data-election-edit-only style="font-size:0.9rem; color:#666; margin-bottom:1rem;">
                     선거구를 등록하세요. '비례대표'는 모든 조합원이 포함될 수 있는 중복 허용 선거구입니다.
                 </p>
 
-                <div style="background:#f9fafb; padding:15px; border-radius:8px; margin-bottom:15px;">
+                <div id="election-district-editor" data-election-edit-only style="background:#f9fafb; padding:15px; border-radius:8px; margin-bottom:15px;">
                     <div class="form-row" style="align-items: flex-end;">
                         <div style="flex:2;">
                             <label class="form-helper">선거구명</label>
@@ -310,19 +317,19 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
                     <label style="font-size:1.1rem; font-weight:bold; color:#0369a1; display:block; margin-bottom:10px;">
                         📌 작업할 선거구를 먼저 선택해주세요
                     </label>
-                    <select id="target-district-select" onchange="loadDistrictVoters()" style="padding:10px; width:300px; font-size:1rem; border:2px solid var(--color-primary); border-radius:6px; font-weight:bold;">
+                    <select id="target-district-select" data-erp-query-control onchange="loadDistrictVoters()" style="padding:10px; width:300px; font-size:1rem; border:2px solid var(--color-primary); border-radius:6px; font-weight:bold;">
                         <option value="">선거구 목록 불러오는 중...</option>
                     </select>
                 </div>
 
                 <div id="manage-panel" style="display:none;">
                     <div class="split-container">
-                        <div class="panel">
+                        <div class="panel" data-election-edit-only>
                             <div class="panel-header">
                                 <span style="display:flex; align-items:center; gap:10px;">
                                     👥 대기 명단
                                     <label class="select-all-wrap">
-                                        <input type="checkbox" id="cb-select-all" onchange="toggleSelectAll(this.checked)"> 전체선택
+                                        <input type="checkbox" data-erp-query-control id="cb-select-all" onchange="toggleSelectAll(this.checked)"> 전체선택
                                     </label>
                                 </span>
                                 <span id="total-member-count" style="font-size:0.8rem; color:#666;">0명</span>
@@ -360,7 +367,7 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
                             <div class="px-3 pt-2"><span id="voter-list-status" role="status" aria-live="polite"></span> <button id="voter-list-retry" type="button" class="btn-control" onclick="loadDistrictVoters()" hidden>다시 확인</button></div>
                             <div id="target-list" class="panel-body"></div>
                             <div style="padding:10px; border-top:1px solid #eee;">
-                                <button id="btn-remove-selected" onclick="removeSelectedVoters()" style="width:100%; padding:10px; background:#fee2e2; color:#dc2626; border:1px solid #fca5a5; border-radius:4px; font-weight:bold;">
+                                <button id="btn-remove-selected" data-election-edit-only onclick="removeSelectedVoters()" style="width:100%; padding:10px; background:#fee2e2; color:#dc2626; border:1px solid #fca5a5; border-radius:4px; font-weight:bold;">
                                     < 선택 인원 제외 (삭제)
                                 </button>
                             </div>
@@ -369,7 +376,7 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
                 </div>
 
                 <div style="margin-top:20px; text-align:right;">
-                     <button onclick="finishSetup()" style="padding:12px 24px; background:#1f2937; color:white; border:none; border-radius:6px; font-size:1rem; font-weight:bold; cursor:pointer;">
+                     <button data-election-edit-only onclick="finishSetup()" style="padding:12px 24px; background:#1f2937; color:white; border:none; border-radius:6px; font-size:1rem; font-weight:bold; cursor:pointer;">
                         🎉 선거 설정 완료 (대시보드로)
                      </button>
                 </div>
@@ -391,13 +398,6 @@ Change: 2026-10-29 - Preserve newer district input after delayed saves.
             <div style="margin-top:20px; text-align:center;">
                 <button id="btn-go-result" class="btn-modal btn-confirm" style="width:100%;">상세 결과 보기 ></button>
             </div>
-        </div>
-    </div>
-
-    <div id="common-alert-modal" class="modal-overlay">
-        <div class="modal-content" style="max-width:350px; text-align:center;">
-            <p id="common-alert-msg" style="margin: 20px 0; font-size:1.05rem; color:#333; line-height:1.5;"></p>
-            <div id="common-alert-btns" class="alert-actions" style="justify-content:center;"></div>
         </div>
     </div>
 
@@ -481,6 +481,7 @@ function escapeJsString(value) {
 
     let newElectionId = null;
     let savedSetup = null;
+    const isReadOnlySetup = () => !!newElectionId && savedSetup?.status!=='DRAFT';
     let districtReadVersion = 0;
     let createdDistricts = {};
     const adminService = new AdminService();
@@ -534,7 +535,7 @@ function escapeJsString(value) {
             if(!checked.ok||checked.runtime?.coop_id!==currentCoopId||checked.runtime?.modules?.member_admin===false)return false;
             const result=await supabase.rpc('is_election_admin');return !result.error&&result.data===true;
         },
-        onSaved:row=>{if(row.id===newElectionId&&document.getElementById('election-term-start').disabled){if(savedSetup) savedSetup={...savedSetup,...row};bindElectionTermFields(row,true);}}
+        onSaved:row=>{if(row.id===newElectionId&&document.getElementById('election-term-start').disabled){if(savedSetup) savedSetup={...savedSetup,...row};bindElectionTermFields(row,true);window.ErpWorkspaceResume.checkpoint(document.getElementById('election-term-fields'));}}
     });
     function createTermPlanningProxy(){return {planner:options=>{
         const planner=getTermPlanning().planner(options);return planner;
@@ -649,6 +650,7 @@ function escapeJsString(value) {
 
     // 선거구 추가/수정 함수
     window.addDistrict = () => {
+        if(isReadOnlySetup())return;
         if(districtSavePending)return districtSavePending.promise;
         if(!newElectionId) return window.showAlert('먼저 선거 기본 설정을 저장해 주세요.');
         if (!ensureTenantContext('선거구 저장')) return;
@@ -704,6 +706,7 @@ function escapeJsString(value) {
         if(!current())return;
         if(sameInput()){
             if(target)clearDistrictInputs();
+            window.ErpWorkspaceResume.checkpoint(document.getElementById('election-district-editor'));
             document.getElementById('district-save-status').textContent='저장했어요.';
         }else if(target===editingDistrictId){
             document.getElementById('district-save-status').textContent='저장했어요. 이후에 수정한 내용은 아직 저장되지 않았어요.';
@@ -745,6 +748,7 @@ function escapeJsString(value) {
 
     // 삭제 버튼 클릭 시
     window.deleteDistrict = async (id) => {
+        if(isReadOnlySetup())return;
         if (!ensureTenantContext('선거구 삭제')) return;
         const ok = await window.showConfirmAsync('선거구를 삭제하시겠습니까?\n등록된 명부도 함께 삭제됩니다.');
         if(!ok) return;
@@ -791,7 +795,7 @@ function escapeJsString(value) {
             document.getElementById('step-3').style.display = 'block';
 
             // Step 3용 조합원 데이터 미리 로드 (없으면)
-            if(allMembersElectionId !== electionId) await fetchAllMembers();
+            if(!isReadOnlySetup() && allMembersElectionId !== electionId) await fetchAllMembers();
             if(!current()) return;
         } else {
              document.getElementById('step-3').style.display = 'none';
@@ -973,6 +977,7 @@ function escapeJsString(value) {
 
     let setupVoterAssignmentPending = false;
     window.addSelectedVoters = async () => {
+        if(isReadOnlySetup())return;
         if (setupVoterAssignmentPending) return;
         const voterVersion = voterReadVersion, voterKey = voterReadyKey;
         if (!districtVotersCurrent(voterVersion, voterKey)) return window.showAlert('선거구 명부를 다시 확인해 주세요.');
@@ -1037,6 +1042,7 @@ function escapeJsString(value) {
 
     // [수정] 유권자 삭제 (Confirm -> ShowConfirm)
     window.removeSelectedVoters = async () => {
+        if(isReadOnlySetup())return;
         const voterVersion = voterReadVersion, voterKey = voterReadyKey;
         if (!districtVotersCurrent(voterVersion, voterKey)) return window.showAlert('선거구 명부를 다시 확인해 주세요.');
         if(selectedVoterIds.size === 0) return window.showAlert('삭제할 인원을 선택하세요.');
@@ -1179,11 +1185,13 @@ function escapeJsString(value) {
         const container = document.getElementById('target-list');
         container.innerHTML = '';
         list.forEach(v => {
-            const div = document.createElement('button');
-            div.type = 'button';
-            div.setAttribute('aria-pressed', String(selectedVoterIds.has(v.id)));
+            const readOnly=isReadOnlySetup(),div=document.createElement(readOnly?'div':'button');
+            if(!readOnly){
+                div.type='button';
+                div.setAttribute('aria-pressed',String(selectedVoterIds.has(v.id)));
+                div.onclick=()=>toggleSelection(v.id,'target',div);
+            }
             div.className = `member-item ${selectedVoterIds.has(v.id) ? 'selected' : ''}`;
-            div.onclick = () => toggleSelection(v.id, 'target', div);
             const safeName = escapeHtml(v.member?.name || v.voter_name || '이름 미등록');
             const safeMemberId = escapeHtml(v.member?.member_id || v.member_no || v.voter_identity_code || '-');
             const safeMemberType = escapeHtml(v.member?.member_type || v.voter_type || '');
@@ -1212,6 +1220,7 @@ function escapeJsString(value) {
 
     // [편의 기능] 비례대표 전체 등록
     window.addAllMembersToCommon = async () => {
+        if(isReadOnlySetup())return;
         const voterVersion = voterReadVersion, voterKey = voterReadyKey;
         if (!districtVotersCurrent(voterVersion, voterKey)) return window.showAlert('선거구 명부를 다시 확인해 주세요.');
         if (!ensureTenantContext('비례 유권자 일괄 등록')) return;
@@ -1241,6 +1250,7 @@ function escapeJsString(value) {
 
 // [수정] 선거 설정 완료 처리 (DB 상태 변경 로직 추가)
 window.finishSetup = async () => {
+    if(isReadOnlySetup())return;
     // 1. 선거 ID 존재 여부 확인
     if (!newElectionId) return window.showAlert('진행 중인 선거 설정이 없습니다.');
     if (!ensureTenantContext('선거 설정 완료')) return;
@@ -1286,84 +1296,24 @@ window.finishSetup = async () => {
     // ----------------------------------------------------------------
     // [수정] 알럿 모달 띄우기
     let cancelSetupVoterConfirmation = null;
-    window.showAlert = (msg) => {
+    window.showAlert = msg => {
         cancelSetupVoterConfirmation?.();
-        const modal = document.getElementById('common-alert-modal');
-        const msgBox = document.getElementById('common-alert-msg');
-        const btnBox = document.getElementById('common-alert-btns');
-
-        // 메시지 줄바꿈 처리
-    msgBox.innerHTML = escapeHtml(msg).replace(/\n/g, '<br>');
-
-        // 확인 버튼 (중앙 정렬)
-        btnBox.innerHTML = `<button onclick="document.getElementById('common-alert-modal').style.display='none'" class="btn-modal btn-confirm">확인</button>`;
-        btnBox.style.justifyContent = 'center'; // 버튼 중앙 정렬
-
-        modal.style.display = 'flex'; // flex로 띄워야 중앙에 옴
+        return window.CoopDialog.alert(msg);
     };
-
-    window.showConfirm = (msg, yesCallback) => {
+    window.showConfirmAsync = async msg => {
         cancelSetupVoterConfirmation?.();
-        const modal = document.getElementById('common-alert-modal');
-        const msgBox = document.getElementById('common-alert-msg');
-        const btnBox = document.getElementById('common-alert-btns');
-
-    msgBox.innerHTML = escapeHtml(msg).replace(/\n/g, '<br>');
-
-        btnBox.innerHTML = '';
-
-        const cancelBtn = document.createElement('button');
-        cancelBtn.className = 'btn-modal btn-cancel';
-        cancelBtn.innerText = '취소';
-        cancelBtn.onclick = () => { modal.style.display = 'none'; };
-
-        const okBtn = document.createElement('button');
-        okBtn.className = 'btn-modal btn-confirm';
-        okBtn.innerText = '확인';
-        okBtn.onclick = () => {
-            modal.style.display = 'none';
-            if(yesCallback) yesCallback();
-        };
-
-        btnBox.appendChild(cancelBtn);
-        btnBox.appendChild(okBtn);
-        modal.style.display = 'flex';
+        const actor=districtSaveIdentity, coop=currentCoopId;
+        const cancel=()=>window.CoopDialog.cancelAll();
+        cancelSetupVoterConfirmation=cancel;
+        try {
+            const accepted=await window.CoopDialog.confirm(msg);
+            return accepted && cancelSetupVoterConfirmation===cancel && actor===districtSaveIdentity && coop===currentCoopId;
+        }finally{
+            if(cancelSetupVoterConfirmation===cancel)cancelSetupVoterConfirmation=null;
+        }
     };
-
-    window.showConfirmAsync = (msg) => {
-        cancelSetupVoterConfirmation?.();
-        return new Promise((resolve) => {
-            const modal = document.getElementById('common-alert-modal');
-            const msgBox = document.getElementById('common-alert-msg');
-            const btnBox = document.getElementById('common-alert-btns');
-
-            msgBox.innerHTML = escapeHtml(msg).replace(/\n/g, '<br>');
-            btnBox.innerHTML = '';
-
-            let settled = false;
-            const finish = (result) => {
-                if (settled) return;
-                settled = true;
-                cancelSetupVoterConfirmation = null;
-                modal.style.display = 'none';
-                resolve(!!result);
-            };
-            cancelSetupVoterConfirmation = () => finish(false);
-
-            const cancelBtn = document.createElement('button');
-            cancelBtn.className = 'btn-modal btn-cancel';
-            cancelBtn.innerText = '취소';
-            cancelBtn.onclick = () => finish(false);
-
-            const okBtn = document.createElement('button');
-            okBtn.className = 'btn-modal btn-confirm';
-            okBtn.innerText = '확인';
-            okBtn.onclick = () => finish(true);
-
-            btnBox.appendChild(cancelBtn);
-            btnBox.appendChild(okBtn);
-            modal.style.display = 'flex';
-        });
+    window.showConfirm = async (msg,yesCallback) => {
+        if(await window.showConfirmAsync(msg)) return yesCallback?.();
     };
 
     // ----------------------------------------------------------------
@@ -1429,7 +1379,7 @@ function updateStatusBadge(status) {
         return;
     }
     badge.style.display = 'inline-block';
-    badge.innerText = status === 'DRAFT' ? '작성 중' : status;
+    badge.innerText = window.VoteAdminNavigation.label(status);
 
     // 상태별 색상 적용
     if (status === 'DRAFT') {
@@ -1594,15 +1544,14 @@ function clearDistrictInputs() {
                 } else {
                     card.onclick = (e) => {
                         if(e.target.tagName === 'BUTTON') return;
-                        localStorage.setItem('target_election_id', el.id);
-                        window.location.href = `admin.html?id=${el.id}`;
+                        window.ErpWorkspaceResume.navigate(window.VoteAdminNavigation.href('admin',el.id));
                     };
                 }
 
                 // 날짜 포맷팅
                 const startStr = formatVoteSetupKstDate(el.vote_start_at);
                 const endStr = formatVoteSetupKstDate(el.vote_end_at);
-                const safeStatus = escapeHtml(el.status === 'DRAFT' ? '작성 중' : el.status);
+                const safeStatus = escapeHtml(window.VoteAdminNavigation.label(el.status));
                 const safeTitle = escapeHtml(el.title || '');
 
                 card.innerHTML = `
@@ -1666,8 +1615,13 @@ window.resumeSetup = async (el) => {
     // 2. 전역 변수 설정 및 스토리지 저장 (새로고침 방어)
     newElectionId = el.id;
     savedSetup = {...el};
-    localStorage.setItem('draft_election_id', newElectionId);
-    updateStatusBadge('작성 중');
+    const readOnly=isReadOnlySetup();
+    document.getElementById('setup-section').toggleAttribute('data-setup-readonly',readOnly);
+    document.getElementById('election-setup-heading').textContent=readOnly?'선거 설정·명부':'선거 설정';
+    for(const field of document.querySelectorAll('#election-setup-basics input:not([data-election-term-control])'))field.readOnly=readOnly;
+    if(!readOnly)localStorage.setItem('draft_election_id',newElectionId);
+    window.VoteAdminNavigation.select('admin',readOnly?newElectionId:null);
+    updateStatusBadge(el.status);
 
     // 3. Step 1 폼 데이터 채우기
     document.getElementById('election-title').value = el.title;
@@ -1676,15 +1630,14 @@ window.resumeSetup = async (el) => {
     /* election-term:end */
 
     // [추가] 공고일 바인딩 (데이터가 있을 경우에만)
-    if(el.announcement_date) {
-        document.getElementById('announcement-date').value = el.announcement_date;
-    }
+    document.getElementById('announcement-date').value = el.announcement_date || '';
 
     // 날짜 데이터 포맷팅 및 바인딩 (YYYY-MM-DDTHH:mm)
-    if(el.candidacy_start_at) document.getElementById('candidacy-start').value = toKstInputValue(el.candidacy_start_at);
-    if(el.candidacy_end_at) document.getElementById('candidacy-end').value = toKstInputValue(el.candidacy_end_at);
-    if(el.vote_start_at) document.getElementById('vote-start').value = toKstInputValue(el.vote_start_at);
-    if(el.vote_end_at) document.getElementById('vote-end').value = toKstInputValue(el.vote_end_at);
+    document.getElementById('candidacy-start').value = toKstInputValue(el.candidacy_start_at);
+    document.getElementById('candidacy-end').value = toKstInputValue(el.candidacy_end_at);
+    document.getElementById('vote-start').value = toKstInputValue(el.vote_start_at);
+    document.getElementById('vote-end').value = toKstInputValue(el.vote_end_at);
+    window.ErpWorkspaceResume.checkpoint(document.getElementById('election-setup-basics'));
 
     // Use the same cache, selector and retry path as newly configured districts.
     districtsCache=[];allMembers=[];allMembersElectionId=null;
@@ -1722,10 +1675,6 @@ window.resumeSetup = async (el) => {
         return /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
     }
 
-    function getErpVoteHubUrl() {
-        return isLocalVotePageHost() ? '../erp/vote_hub.html' : '/erp/vote_hub.html';
-    }
-
     function getErpIndexUrl(nextUrl) {
         if (isLocalVotePageHost()) {
             return `../erp/index.html?next=${encodeURIComponent(nextUrl || window.location.href)}`;
@@ -1734,7 +1683,7 @@ window.resumeSetup = async (el) => {
     }
 
     function goToErpVoteHub() {
-        window.location.href = getErpVoteHubUrl();
+        window.ErpWorkspaceResume.navigate('/erp/vote_hub.html');
     }
 
     function clearLegacyVoteSessionHash() {
@@ -1742,11 +1691,6 @@ window.resumeSetup = async (el) => {
         const cleanUrl = `${window.location.pathname}${window.location.search}`;
         window.history.replaceState({}, document.title, cleanUrl);
     }
-
-    window.handleLogout = async () => {
-        await supabase.auth.signOut();
-        goToErpVoteHub();
-    };
 
 
 // [수정] 초기화 함수: 로그인 창 없이 즉시 권한 체크
@@ -1844,7 +1788,15 @@ window.resumeSetup = async (el) => {
             }
 
             // 데이터 로드 시작
-            await loadDashboard();
+            const targetId=new URLSearchParams(location.search).get('id');
+            if(window.VoteAdminNavigation.validId(targetId)){
+                const {data,error}=await scopeByTenant(supabase.from('elections').select('*')).eq('id',targetId).maybeSingle();
+                if(data && !error)await window.resumeSetup(data);
+                else {
+                    window.showAlert('선거를 불러오지 못했습니다.');
+                    await loadDashboard();
+                }
+            }else await loadDashboard();
             window.ErpWorkspaceResume.register({modules:['vote'],authorize:async()=>{
                 const result=await supabase.rpc('is_election_admin');if(result.error)throw result.error;return result.data===true;
             },refresh:async()=>{
@@ -1865,6 +1817,7 @@ window.resumeSetup = async (el) => {
     };
 
 window.createElection = async () => {
+    if(isReadOnlySetup())return;
     if (createElectionInFlight) {
         return window.showAlert('이미 저장 중입니다. 잠시만 기다려주세요.');
     }
@@ -1917,6 +1870,11 @@ window.createElection = async () => {
             if(error)return window.showAlert('저장하지 못했습니다: '+error.message);
             if(!data)return window.showAlert('선거 설정이 변경되었습니다. 입력을 유지한 채 최신 상태를 다시 확인해 주세요.');
             savedSetup={...data};
+            if(document.getElementById('election-title').value===title &&
+                document.getElementById('announcement-date').value===announceDate &&
+                document.getElementById('candidacy-start').value===cS && document.getElementById('candidacy-end').value===cE &&
+                document.getElementById('vote-start').value===vS && document.getElementById('vote-end').value===vE)
+                window.ErpWorkspaceResume.checkpoint(document.getElementById('election-setup-basics'));
             window.showAlert('저장했습니다.');document.getElementById('step-2').style.display='block';
             return;
         }
@@ -1970,6 +1928,11 @@ window.createElection = async () => {
         savedSetup={...data};
         /* election-term:start */
         bindElectionTermFields(data,true);
+        if(document.getElementById('election-title').value===title &&
+            document.getElementById('announcement-date').value===announceDate &&
+            document.getElementById('candidacy-start').value===cS && document.getElementById('candidacy-end').value===cE &&
+            document.getElementById('vote-start').value===vS && document.getElementById('vote-end').value===vE)
+            window.ErpWorkspaceResume.checkpoint(document.getElementById('election-setup-basics'));
         /* election-term:end */
         window.showAlert('임시 저장되었습니다.\n선거구 설정을 계속해주세요.');
         document.getElementById('step-2').style.display = 'block';

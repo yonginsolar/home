@@ -1,0 +1,12 @@
+@media screen {
+  body > header.vote-admin-header{position:sticky;top:0;left:auto;width:100%;height:auto;min-height:60px;flex-wrap:wrap;gap:8px;padding:8px 16px}
+  .vote-admin-navigation{display:flex;flex:1 0 100%;flex-wrap:wrap;box-sizing:border-box;align-items:center;gap:8px;padding:0 0 8px;background:var(--erp-color-surface,#fff);border-bottom:1px solid var(--erp-color-line,#e2e8f0);font-size:.9rem}
+  body[data-erp-workflow-theme=election-setup] > .container{margin-top:24px!important}
+  .vote-admin-navigation a,.vote-admin-navigation [aria-current=page]{display:inline-flex;align-items:center;min-height:38px;padding:6px 12px;border:1px solid var(--erp-color-line,#cbd5e1);border-radius:8px;text-decoration:none;color:var(--erp-color-ink,#264d78);font-weight:650}
+  .vote-admin-navigation [aria-current=page]{background:var(--erp-color-soft,#eaf1fa)}
+  .vote-admin-navigation [hidden],#setup-section[data-setup-readonly] [data-election-edit-only],
+  #setup-section[data-setup-readonly] #step-2 .card-actions{display:none!important}
+  #setup-section #target-district-select{max-width:100%}
+  #setup-section[data-setup-readonly] .split-container{display:block}
+}
+@media print { .vote-admin-navigation{display:none!important} }
