@@ -90,7 +90,7 @@ begin
  return result;
 end;$function$;
 
-\ir ../../supabase/migrations/20261202235450_board_material_confirmation_on_submit.sql
+\ir ../../supabase/migrations/20261203010543_board_material_confirmation_on_submit.sql
 
 CREATE OR REPLACE FUNCTION public.erp_commit_ordinary_submission(p_request uuid, p_coop uuid, p_actor uuid, p_doc_no text)
  RETURNS jsonb
