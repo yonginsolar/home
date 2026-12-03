@@ -266,6 +266,13 @@
         entry.fieldBaselines?.delete(node);
       }
     }
+    // A focused field can emit a trusted change when it later blurs, even
+    // after a saved or discarded value has already been rendered in place.
+    const focused=root.ownerDocument.activeElement;
+    if(focused && (focused===root || root.contains(focused))
+      && focused.matches('input,textarea,select,[contenteditable="true"]') && !isQueryControl(focused)){
+      entry.fieldBaselines?.set(focused,fieldValue(focused));
+    }
     return true;
   }
   function activePrintState(entry = activeEntry) {

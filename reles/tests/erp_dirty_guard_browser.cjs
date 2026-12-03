@@ -34,6 +34,12 @@ const fixtureShell = shell.replace(/\n\}\)\(\);\s*$/, `
   window.fixture = {
     start(src) { ready=true;load(location.origin+src+'.html'); },
     dirty() { return changed(); },
+    diagnostics() {
+      return [...new Set([activeEntry,...retained.values()])].map(entry=>({
+        route:entry.route,dirty:changed(entry),error:!!entry.errorDocument,
+        fields:[...entry.fields].map(([node,value])=>({id:node.id,parked:entry.parkedFields?.has(node),same:value===fieldValue(node)}))
+      }));
+    },
     unload() { const event=new Event('beforeunload',{cancelable:true});dispatchEvent(event);return event.defaultPrevented; },
     pending() { return navigationPending || requested; }
   };
@@ -98,6 +104,26 @@ const dayField=(file,id)=>{
  if(open.startsWith('<select'))return open+source.slice(m.index+m[0].length,source.indexOf('</select>',m.index))+'</select>';
  return open+(open.startsWith('<textarea')?'</textarea>':'');
 };
+// Exercise the checked-in plant markup and entry scripts together. The old
+// fixture cut the HTML at an eager history script that is now loaded on demand.
+const plantPage=(file,setup,headAssets=[])=>{
+ const html=fs.readFileSync(file,'utf8');
+ const body=html.match(/<body\b([^>]*)>([\s\S]*?)<\/body>/i);
+ assert.ok(body,file+': missing page body');
+ const head=html.slice(0,body.index);
+ const selected=headAssets.map(asset=>{
+  const tag=[...head.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g)]
+   .find(([,url])=>url.split('?')[0]===asset);
+  assert.ok(tag,file+': missing '+asset);
+  return tag[0];
+ }).join('\n');
+ return common+selected+'<body'+body[1]+'><script>'+setup+'</script>'+body[2]+'</body>';
+};
+const plantAssets=new Set([
+ '/shared/plant_presentation_v1.js','/erp/power_plant_workspace_v2.js',
+ '/erp/power_monitor_import.js','/erp/platform_expo_list_visibility.js','/erp/plant_work_history.js',
+ '/shared/checked_upload.js','/shared/public_image_index.js','/shared/image_display.js',
+]);
 const writable={
  '/erp/taskSignList':common+`
  <div id="signList"></div><script>
@@ -280,32 +306,65 @@ const writable={
  addEventListener('beforeunload',e=>{if(hasUnsavedNormalBulkLeave())e.preventDefault();});
  ErpWorkspaceResume.register({refresh:async()=>{}});
  </script>`,
- '/erp/taskMonitor':common+markup('erp/power_monitor_admin.html','<main','<script src="plant_work_history')+`
- <script>
- let dashboard={id:'d1',coop_id:'c1',refresh_seconds:180,is_public:false,public_url:''},revision=1;
+ '/erp/taskMonitor':plantPage('erp/power_monitor_admin.html',`
+ let dashboards={
+  'coop:c1':{id:'d1',coop_id:'c1',refresh_seconds:180,is_public:false,public_url:''},
+  'coop:c2':{id:'d2',coop_id:'c2',refresh_seconds:300,is_public:false,public_url:'https://fixture.invalid/c2'}
+ },revision=1;
+ const scopes=Object.entries(dashboards).map(([key,d],i)=>({type:'coop',scope_key:key,key,dashboard_id:d.id,coop_id:d.coop_id,label:['합성 조합','합성 다른 조합'][i]}));
+ const contacts=[];
+ const homepagePlants=[
+  {id:'platform-p1',coop_id:'c1',name:'합성 발전소 A',status:'운영중',capacity_kw:20,progress_rate:100},
+  {id:'platform-p2',coop_id:'c1',name:'합성 발전소 B',status:'공사중',capacity_kw:30,progress_rate:60}
+ ];
  let blockSave=false,release=null;
- window.bootstrap={Modal:{getOrCreateInstance:()=>({})}};
+ window.monitorDiscardAllowed=false;
+ window.monitorDiscardPrompts=[];
+ window.CoopDialog={confirm:async message=>{monitorDiscardPrompts.push(message);return monitorDiscardAllowed;}};
+ const fakeModals=new WeakMap();
+ window.bootstrap={Modal:{getOrCreateInstance(el){
+  if(!fakeModals.has(el))fakeModals.set(el,{
+   show(){el.style.display='block';el.removeAttribute('aria-hidden');el.classList.add('show');el.dispatchEvent(new Event('shown.bs.modal'));},
+   hide(){el.dispatchEvent(new Event('hide.bs.modal'));el.style.display='none';el.classList.remove('show');el.setAttribute('aria-hidden','true');el.dispatchEvent(new Event('hidden.bs.modal'));},
+  });return fakeModals.get(el);
+ }}};
+ document.addEventListener('click',event=>{const button=event.target.closest('[data-bs-dismiss=modal]');if(button)fakeModals.get(button.closest('.modal'))?.hide();});
  window.delayMonitorSave=()=>{blockSave=true;};
  window.monitorSavePending=()=>!!release;
  window.releaseMonitorSave=()=>release?.();
+ window.monitorWrites=[];
  window.supabase={createClient:()=>({
  auth:{getUser:async()=>({data:{user:{id:'synthetic'}}}),onAuthStateChange(){}},
- from(){
-  const q={select:()=>q,eq:()=>q,is:()=>q,order:()=>q,then:resolve=>resolve({data:[]})};return q;
+ from(table){
+  assertFixture(table==='power_monitor_vendor_contacts');
+  let dashboardId,inserted;
+  const q={select:()=>q,eq:(key,value)=>{if(key==='dashboard_id')dashboardId=value;return q;},is:()=>q,order:()=>q,
+   insert:payload=>{inserted={...payload,id:'vendor'+(contacts.length+1)};return q;},
+   single(){assertFixture(inserted);contacts.push(inserted);return Promise.resolve({data:{id:inserted.id}});},
+   then:resolve=>resolve({data:contacts.filter(row=>row.dashboard_id===dashboardId)})};return q;
  },
  rpc:async(name,p)=>{
   if(name==='platform_get_context')return {data:{is_platform_admin:true}};
-  if(name==='platform_get_power_monitor_admin_v3')return {data:{dashboard:{...dashboard},settings_revision:revision,selected_scope_key:'coop:c1',
-   scopes:[{type:'coop',scope_key:'coop:c1',key:'coop:c1',dashboard_id:'d1',coop_id:'c1',label:'합성 조합'}],monitor_plants:[],homepage_plants:[]}};
+  if(name==='platform_get_power_monitor_admin_v3'){
+   const key=p.p_scope_key||'coop:c1',dashboard=dashboards[key];
+   if(!dashboard)throw Error('unexpected fixture scope '+key);
+   return {data:{dashboard:{...dashboard},settings_revision:revision,selected_scope_key:key,
+    scopes,monitor_plants:[],available_homepage_plants:homepagePlants}};
+  }
+  if(name==='platform_get_site_power_plant_editor')return {data:homepagePlants.find(row=>row.id===p.p_site_power_plant_id&&row.coop_id===p.p_coop_id)};
   if(name==='platform_save_power_monitor_admin_v3'){
+   monitorWrites.push(structuredClone(p));
    if(blockSave){await new Promise(resolve=>{release=resolve;});blockSave=false;release=null;}
-   dashboard={...dashboard,public_url:p.p_public_url,refresh_seconds:p.p_refresh_seconds,is_public:p.p_is_public};
-   return {data:{scope_key:'coop:c1',settings_revision:++revision}};
+   const key=scopes.find(scope=>scope.dashboard_id===p.p_dashboard_id)?.key;
+   if(!key)throw Error('unexpected fixture dashboard');
+   dashboards[key]={...dashboards[key],public_url:p.p_public_url,refresh_seconds:p.p_refresh_seconds,is_public:p.p_is_public};
+   return {data:{scope_key:key,settings_revision:++revision}};
   }
   throw Error(name);
  }
  })};
- </script>`+markup('erp/power_monitor_admin.html','  <script>\n    const SUPABASE_URL','</body>'),
+ function assertFixture(ok){if(!ok)throw Error('unexpected fixture table access');}
+ `,['/erp/number_input_v2.js']),
  '/erp/taskInsurance':common+markup('erp/hr_insurance.html','<main>', '<script src="hr_insurance.js')+`
  <script src="/erp/number_input_v2.js"></script><script>
  const employee={emp_id:'employee1',name:'합성 직원',hire_date:'2026-10-01'};
@@ -337,17 +396,18 @@ const writable={
   }
  })};
  </script><script src="/erp/service_contracts_v1_7.js"></script>`,
- '/erp/taskPlants': common+markup('erp/coop_power_plants.html','<main','<script src="/erp/power_monitor_import')+`
- <script src="/erp/coop_power_plants.js"></script><script>
+ '/erp/taskPlants': plantPage('erp/coop_power_plants.html',`
  let row={id:'p1',revision:1,name:'합성 발전소',status:'운영중',capacity:5};
  const client={auth:{getUser:async()=>({data:{user:{id:'synthetic'}}})},rpc:async(_name,{p_action:a,p_payload:p})=>{
+  if(a==='access')return {data:{allowed:true}};
   if(a==='list')return {data:{dashboard_id:'d1',coop_id:'c1',plants:[row],monitor:[]}};
   if(a==='read')return {data:{...row}};
   if(a==='save'){row={...row,...p,revision:row.revision+1};return {data:{id:row.id,revision:row.revision,changed:true}};}
   throw Error(a);
  }};
- CoopPowerPlants.mount({client,guard:{getRuntime:async()=>({coop_id:'c1',runtime_profile:'legacy_full'})}}).start();
- </script>`,
+ window.supabase={createClient:()=>client};
+ window.ErpRuntimeGuard={getRuntime:async()=>({coop_id:'c1',runtime_profile:'legacy_full'})};
+ `),
  '/erp/taskRegistry':common+markup('erp/registry_hub.html','<section id="registryCases"','</section>').replace('hidden aria-labelledby','aria-labelledby')+'</section>'+`
  <script src="/erp/registry_cases_v1.js"></script><script>
  const coop='synthetic';
@@ -388,13 +448,14 @@ async function main(){
   for(const width of [1280,390]){
    const page=await browser.newPage({viewport:{width,height:850},serviceWorkers:'block'});
    const faults=[];
+   const blockedRequests=[];
    page.on('pageerror',e=>faults.push(e.message));
    page.on('console',msg=>{if(msg.type()==='error')faults.push(msg.text());});
    await page.route('**/*',r=>{
     const url=new URL(r.request().url());
-    assert.equal(url.origin,origin,'No network outside fixture origin');
+    if(url.origin!==origin){blockedRequests.push(url.origin);return r.abort();}
     if(writable[url.pathname])return r.fulfill({body:writable[url.pathname],contentType:'text/html;charset=utf-8'});
-    if(['/erp/coop_power_plants.js','/erp/registry_cases_v1.js','/erp/permission_settings.js','/erp/number_input_v2.js','/erp/hr_insurance.js','/erp/service_contracts_v1_7.js','/erp/initial_setup_access.js','/erp/initial_setup.js'].includes(url.pathname))
+    if(plantAssets.has(url.pathname)||['/erp/coop_power_plants.js','/erp/registry_cases_v1.js','/erp/permission_settings.js','/erp/number_input_v2.js','/erp/hr_insurance.js','/erp/service_contracts_v1_7.js','/erp/initial_setup_access.js','/erp/initial_setup.js'].includes(url.pathname))
       return r.fulfill({body:fs.readFileSync('.'+url.pathname),contentType:'text/javascript;charset=utf-8'});
     const config={
      '/workspace':[shellHtml,'text/html'],
@@ -409,10 +470,15 @@ async function main(){
    const frame=page.frameLocator('#erpWorkspaceFrame'), a=()=>page.frames().find(f=>f.url().endsWith('/taskA'));
    const dirty=()=>page.evaluate(()=>fixture.dirty());
    const warnings=()=>page.evaluate(()=>window.warnings.length);
-   const begin=async(path='/erp/taskA',selector='#first')=>{await page.goto(origin+'/workspace');await page.evaluate(src=>fixture.start(src),path);await frame.locator(selector).waitFor();await page.waitForFunction(()=>!fixture.pending());};
+   const begin=async(path='/erp/taskA',selector='#first')=>{
+    await page.goto(origin+'/workspace');await page.evaluate(src=>fixture.start(src),path);
+    try{await frame.locator(selector).waitFor({timeout:12000});await page.waitForFunction(()=>!fixture.pending());}
+    catch(error){throw Error(path+' did not initialize'+(faults.length?': '+faults.join('; '):''),{cause:error});}
+   };
    const toB=async()=>{await page.locator('#taskB').click();await frame.getByText('조회 업무').waitFor();await page.waitForFunction(()=>!fixture.pending());};
    const assertHome=async shouldWarn=>{
-    assert.equal(await page.evaluate(()=>fixture.unload()),shouldWarn,'browser beforeunload aggregate');
+    const warned=await page.evaluate(()=>fixture.unload());
+    assert.equal(warned,shouldWarn,'browser beforeunload aggregate'+(warned!==shouldWarn?' '+JSON.stringify(await page.evaluate(()=>fixture.diagnostics())):''));
     await page.getByRole('link',{name:'전체 메뉴'}).click();
     if(shouldWarn){await page.waitForFunction(()=>window.warnings.length===1);assert.ok(!page.url().endsWith('/erp/'));}
     else await page.waitForURL(origin+'/erp/');
@@ -490,14 +556,14 @@ async function main(){
    assert.equal(await dirty(),false);
    await toB();
    await assertHome(false);
-   await begin('/erp/taskPlants','#coopPlantCards article');
+   await begin('/erp/taskPlants','#coopPlantCards [data-plant-row="p1"]');
    await frame.locator('[data-plant-tab="monitor"]').click();
    await frame.locator('[data-plant-tab="plants"]').click();
-   await frame.getByRole('button',{name:'기본정보 수정'}).click();
+   await frame.locator('#coopPlantCards').getByRole('button',{name:'관리 · 수정'}).click();
    await frame.locator('#plantName').waitFor();
    await frame.locator('#coopPlantClose').click();
    assert.equal(await dirty(),false);
-   await frame.getByRole('button',{name:'기본정보 수정'}).click();
+   await frame.locator('#coopPlantCards').getByRole('button',{name:'관리 · 수정'}).click();
    await frame.locator('#plantName').fill('합성 발전소 변경');
    assert.equal(await dirty(),true);
    await frame.locator('#coopPlantSave').click();
@@ -562,18 +628,61 @@ async function main(){
    await toB();
    await assertHome(false);
    await begin('/erp/taskMonitor','[data-plant-view="monitor"]');
+   await frame.locator('#plantContent [data-plant-row="platform-p1"]').getByRole('button',{name:'관리 · 수정'}).click();
+   await frame.locator('#plantEditorName').fill('저장하지 않을 발전소명');
+   assert.equal(await dirty(),true,'open plant editor protects user changes');
+   await frame.locator('#plantInfoModal button[data-bs-dismiss="modal"]').last().click();
+   assert.equal(await dirty(),false,'closing the plant editor discards its changes');
+   await frame.locator('#plantContent [data-plant-row="platform-p2"]').getByRole('button',{name:'관리 · 수정'}).click();
+   await frame.locator('#plantEditorName').waitFor();
+   assert.equal(await frame.locator('#plantEditorName').inputValue(),'합성 발전소 B');
+   assert.equal(await dirty(),false,'opening a different plant cannot revive the previous editor draft');
+   await frame.locator('#plantInfoModal button[data-bs-dismiss="modal"]').last().click();
    await frame.locator('[data-plant-view="monitor"]').click();
    await frame.locator('#scopeSelect option').filter({hasText:'합성 조합'}).waitFor({state:'attached'});
    assert.equal(await dirty(),false);
+   await frame.locator('#addVendorContactButton').click();
+   await frame.locator('#vendorCompany').fill('합성 수집업체');
+   await frame.locator('#vendorName').fill('합성 담당자');
+   await frame.locator('#vendorPhone').fill('010-0000-0000');
+   assert.equal(await dirty(),true);
+   await frame.locator('#saveVendorContactButton').click();
+   await frame.locator('#statusArea').getByText('업체 담당자 정보를 저장했습니다.').waitFor();
+   assert.equal(await dirty(),false);
+   await frame.locator('.vendor-contact-edit').click();
+   await frame.locator('#vendorCompany').waitFor();
+   assert.equal(await dirty(),false,'opening a saved vendor does not revive its old draft');
+   await frame.locator('#vendorContactModal button[data-bs-dismiss="modal"]').last().click();
+   await frame.locator('#refreshSelect').selectOption('300');
+   assert.equal(await dirty(),true,'a changed monitor setting is an actual draft');
+   await frame.locator('#refreshSelect').selectOption('180');
+   assert.equal(await dirty(),false,'restoring the saved setting clears the draft');
    await frame.locator('#publicUrlInput').fill('https://fixture.invalid/monitor');
    assert.equal(await dirty(),true);
    const monitorFrame=page.frames().find(f=>f.url().endsWith('/taskMonitor'));
    await monitorFrame.evaluate(()=>delayMonitorSave());
    await frame.locator('#saveButton').click();
    await monitorFrame.waitForFunction(()=>monitorSavePending());
+   assert.equal(await dirty(),true,'a changed setting is protected while the mocked write is pending');
+   await frame.locator('#publicUrlInput').focus();
+   await page.keyboard.press('End');
+   await page.keyboard.type('/late');
    await monitorFrame.evaluate(()=>releaseMonitorSave());
+   await frame.getByText('먼저 입력한 설정은 저장됐습니다. 이후 변경은 아직 저장되지 않았습니다.',{exact:true}).waitFor();
+   assert.equal(await dirty(),true,'the earlier save does not rebase the newer input');
+   assert.equal(await frame.locator('#publicUrlInput').inputValue(),'https://fixture.invalid/monitor/late');
+   await frame.locator('#saveButton').click();
    await frame.getByText('발전소 모니터링 설정을 저장했습니다.',{exact:true}).waitFor();
    assert.equal(await dirty(),false);
+   await frame.locator('#publicUrlInput').fill('https://fixture.invalid/discard');
+   await frame.locator('#scopeSelect').selectOption('coop:c2');
+   await monitorFrame.waitForFunction(()=>monitorDiscardPrompts.length===1&&document.querySelector('#scopeSelect').value==='coop:c1');
+   assert.equal(await dirty(),true,'cancel keeps the old cooperative draft');
+   await monitorFrame.evaluate(()=>{window.monitorDiscardAllowed=true;});
+   await frame.locator('#scopeSelect').selectOption('coop:c2');
+   await monitorFrame.waitForFunction(()=>document.querySelector('#publicUrlInput').value==='https://fixture.invalid/c2');
+   assert.equal(await dirty(),false,'an explicitly discarded cooperative draft cannot revive on another cooperative');
+   assert.equal(await monitorFrame.evaluate(()=>monitorWrites.length),2,'only the two mocked saves were called');
    await toB();
    await assertHome(false);
    await begin('/erp/taskAccounting','#inputDesc');
@@ -681,8 +790,9 @@ async function main(){
    assert.equal(await dirty(),false);
    await toB();
    await assertHome(false);
+   assert.deepEqual(blockedRequests,[],'No network outside fixture origin');
    assert.deepEqual(faults,[]);
-   console.log(width+'px: shared guard and 17 synthetic workflows passed');
+   console.log(width+'px: shared guard and '+(Object.keys(writable).length+1)+' synthetic workflows passed; 0 external requests');
    await page.close();
   }
  } finally {await browser.close();}
