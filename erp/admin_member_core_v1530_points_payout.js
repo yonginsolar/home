@@ -2105,6 +2105,7 @@ Object.entries(defaults).forEach(([id, value]) => {
     const el = document.getElementById(id);
     if (el) el.value = value;
 });
+updateDividendBusinessNumberHint(document.getElementById('create-group-biz-num'));
 const sameContact = document.getElementById('create-group-contact-same');
 if (sameContact) sameContact.checked = false;
 syncCreateGroupContactFromRepresentative();
@@ -2662,6 +2663,9 @@ if (!tbody || !preview || !count || !summary || !filter) return;
 const showReferral = canManageHcrecReferralWorkspace();
 const referralHead = document.getElementById('member-import-referral-head');
 if (referralHead) referralHead.hidden = !showReferral;
+const showGroupTax = g_member_import_rows.some(row => row.member_type === '단체');
+const withholdingHead = document.getElementById('member-import-withholding-head');
+if (withholdingHead) withholdingHead.hidden = !showGroupTax;
 
 const filteredRows = g_member_import_rows.filter((row) => {
   if (filter.value === 'valid') return row.valid;
@@ -2689,6 +2693,7 @@ filteredRows.slice(0, 10).forEach((row) => {
     <td>${escapeHtml(row.email || '-')}</td>
     <td>${escapeHtml(row.member_type || '-')}</td>
     <td>${escapeHtml(row.identifier_display || '-')}</td>
+    ${showGroupTax ? '<td class="small text-muted">' + (row.member_type === '단체' ? escapeHtml(dividendBusinessNumberHint(row.business_number)) : '—') + '</td>' : ''}
     <td>${row.member_type === '단체' ? `${escapeHtml(row.representative_name || '-')}<br><span class="small text-muted">${escapeHtml(row.contact_name || '-')} · ${escapeHtml(row.contact_position || '-')}</span>` : '-'}</td>
     <td>${escapeHtml(row.status || '-')}</td>
     <td>${escapeHtml(row.join_date || '-')}</td>
@@ -7049,7 +7054,10 @@ if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canManageHcrecRefe
 }
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !badgeWorkbenchOwner()) leaveBadgeWorkbench();
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canAccessAdminMemberTab('members')) invalidateMemberRosterRead();
-if (oldInformationScope !== g_adminMemberRuntime?.coop_id) invalidateMemberInformationList(true);
+if (oldInformationScope !== g_adminMemberRuntime?.coop_id) {
+    invalidateMemberInformationList(true);
+    window.DividendWorkflow?.invalidate(true);
+}
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canAccessAdminMemberTab('members')) window.MemberDemographics?.pauseOtherList(true);
 const isSiteMemberProfile = isAdminMemberSiteProfile();
 const pointsTab=document.getElementById('hwaseong-points-tab-item');
@@ -7132,7 +7140,7 @@ if (fundsTitle) fundsTitle.textContent = !dividendEnabled ? '💰 운영자금 �
   if (el) { el.classList.toggle('hidden', !dividendEnabled); if(!dividendEnabled)el.classList.remove('active','show'); }
 });
 if(!dividendEnabled){
-  window.DividendWorkflow?.invalidate();
+  window.DividendWorkflow?.invalidate(true);
   document.querySelectorAll('#tab-funds-manage [data-bs-target^="#sub-tab-dividend"]').forEach(n=>{n.classList.remove('active');n.setAttribute('aria-selected','false');});
   const fallback=document.querySelector('[data-bs-target="#sub-tab-donations"]');
   if(!document.querySelector('#tab-funds-manage .tab-pane.active')){fallback?.classList.add('active');fallback?.setAttribute('aria-selected','true');document.getElementById('sub-tab-donations')?.classList.add('active','show');}
@@ -9792,6 +9800,7 @@ async function openMemberDetail(id, entryIsCurrent = null) {
         document.getElementById('md-rrn-view').innerText = displayInfo;
         document.getElementById('md-rrn').value = '';
     }
+    updateDividendBusinessNumberHint(document.getElementById('md-biz-num'));
 
     // 4. SNS 연동 상태 표시 (기존 로직 유지)
     let snsHtml = '';
@@ -12288,6 +12297,7 @@ function autoHyphen(target) {
         if(val.length < 4) target.value = val;
         else if(val.length < 6) target.value = val.substr(0, 3) + '-' + val.substr(3);
         else target.value = val.substr(0, 3) + '-' + val.substr(3, 2) + '-' + val.substr(5);
+        updateDividendBusinessNumberHint(target);
     }
 }
 
@@ -13394,7 +13404,60 @@ function renderDividendManageBatches() {
     }).join('');
 } // End of renderDividendManageBatches
 
-function renderDividendBatchItemPreview(items, batchId) {
+const DIVIDEND_TAX_LABELS = Object.freeze({
+    individual: '개인', sole_proprietor: '개인사업자', unincorporated_group: '비법인단체',
+    domestic_for_profit_corp: '영리법인', nonprofit_or_deemed_corp: '비영리·법인으로 보는 단체',
+    government_entity: '국가·지자체', foreign_corp_review: '외국법인',
+    missing_or_invalid_biz_no: '사업자번호 미확인', nonresident_review: '비거주자'
+});
+const DIVIDEND_FULL_PAY_CLASSES = new Set(['domestic_for_profit_corp','nonprofit_or_deemed_corp','government_entity']);
+const DIVIDEND_SEPARATE_TAX_CLASSES = new Set(['foreign_corp_review','nonresident_review']);
+const DIVIDEND_WITHHOLDING_EDIT_STATES = new Set(['DRAFT','CALCULATED','REVIEW_READY','REVISION_REQUIRED','GENERAL_MEETING_APPROVED']);
+const DIVIDEND_WITHHOLDING_PREVIEW_COLS = 'id,member_no_snapshot,member_name_snapshot,capital_dividend_gross,usage_dividend_gross,gross_amount,income_tax_amount,local_income_tax_amount,net_amount,payment_status,member_type_snapshot,biz_middle_code_snapshot,tax_classification,withholding_required,withholding_review_required,withholding_override_applied,withholding_override_reason,withholding_small_amount';
+
+function dividendBusinessNumberHint(value) {
+    const raw = String(value ?? '').trim();
+    if (!/^(?:[0-9]{10}|[0-9]{3}-[0-9]{2}-[0-9]{5})$/.test(raw)) return '사업자번호 미확인 · 확인 필요';
+    const code = raw.replace(/-/g,'').slice(3,5), num = Number(code);
+    const type = code === '84' ? 'foreign_corp_review' : code === '82' ? 'nonprofit_or_deemed_corp'
+        : code === '83' ? 'government_entity' : ['81','85','86','87','88'].includes(code) ? 'domestic_for_profit_corp'
+        : ['80','89'].includes(code) ? 'unincorporated_group'
+        : ((num >= 1 && num <= 79) || num >= 90) ? 'sole_proprietor' : '';
+    if (!type) return '사업자번호 미확인 · 확인 필요';
+    const treatment = type === 'foreign_corp_review' ? '배당 시 별도 확인 필요'
+        : DIVIDEND_FULL_PAY_CLASSES.has(type) ? '배당 원천징수 제외 · 전액지급' : '배당 15.4% 원천징수 대상';
+    return `중간번호 ${code} → ${DIVIDEND_TAX_LABELS[type]} (${treatment})`;
+}
+function updateDividendBusinessNumberHint(input) {
+    if (!input) return;
+    const hint = document.getElementById(input.id + '-withholding');
+    if (hint) hint.textContent = input.value ? dividendBusinessNumberHint(input.value) : '';
+}
+function dividendTaxClassLabel(row) {
+    const label = DIVIDEND_TAX_LABELS[row.tax_classification];
+    const code = /^[0-9]{2}$/.test(row.biz_middle_code_snapshot ?? '') ? row.biz_middle_code_snapshot : '';
+    return label ? label + (code === '00' || !code ? '' : `(${code})`) : '기존 기록';
+}
+function dividendTaxDecisionLabel(row, rate) {
+    if (!row.tax_classification) return '기존 기록';
+    if (row.withholding_review_required || DIVIDEND_SEPARATE_TAX_CLASSES.has(row.tax_classification)) return '확인 필요';
+    if (row.withholding_small_amount) return '소액부징수';
+    if (row.withholding_required === false) return '전액지급';
+    return rate ? `원천징수 적용 (${rate})` : '원천징수 적용';
+}
+function dividendTaxClassCells(row) {
+    return [dividendTaxClassLabel(row), row.biz_middle_code_snapshot || '', dividendTaxDecisionLabel(row),
+        row.withholding_override_reason || ''];
+}
+function dividendTaxSummaryCells(row) {
+    const keys = ['withholding_recipient_count','withholding_gross_total','excluded_recipient_count','excluded_gross_total',
+        'small_amount_count','small_amount_gross_total','legacy_recipient_count','excluded_corporate_count','excluded_corporate_gross_total'];
+    return keys.map(key => row[key] == null ? '' : Math.trunc(normalizeDividendExportNumber(row[key])));
+}
+const DIVIDEND_TAX_OUTPUT_HEADINGS = ['과세구분(판별근거)','사업자번호 중간코드','원천징수 적용여부','수동지정 사유'];
+const DIVIDEND_TAX_SUMMARY_HEADINGS = ['원천징수 대상 인원','원천징수 대상 세전배당','원천징수 제외 인원','원천징수 제외 전액지급액',
+    '소액부징수 인원','소액부징수 전액지급액','기존 판별기록 없음','법인 등 전액지급 인원','법인 등 전액지급액'];
+function renderDividendBatchItemPreview(items, batchId, onlyReview = false) {
     const tbody = document.getElementById('dividendBatchItemPreviewBody');
     const metaEl = document.getElementById('dividendBatchItemPreviewMeta');
     if (!tbody) return;
@@ -13412,37 +13475,58 @@ function renderDividendBatchItemPreview(items, batchId) {
         return;
     }
 
+    const batch = getDividendManageSelectedBatch();
+    const writable = DIVIDEND_WITHHOLDING_EDIT_STATES.has(batch?.status);
+    const totalRate = (Number(batch?.income_tax_rate) + Number(batch?.local_income_tax_rate)) * 100;
+    const rateLabel = Number.isFinite(totalRate) ? totalRate.toLocaleString('ko-KR', {maximumFractionDigits: 3}) + '%' : '';
     let grossTotal = 0;
     let netTotal = 0;
     let taxTotal = 0;
-    tbody.innerHTML = rows.map((item) => {
+    const filtered = onlyReview ? rows.filter(item => item.withholding_review_required || (writable && !item.tax_classification)) : rows;
+    for (const item of rows) {
+        grossTotal += normalizeDividendExportNumber(item.gross_amount);
+        if (!item.withholding_review_required && !(writable && !item.tax_classification)) {
+            netTotal += normalizeDividendExportNumber(item.net_amount);
+            taxTotal += normalizeDividendExportNumber(item.income_tax_amount) + normalizeDividendExportNumber(item.local_income_tax_amount);
+        }
+    }
+    tbody.innerHTML = filtered.map((item) => {
         const incomeTax = normalizeDividendExportNumber(item.income_tax_amount);
         const localTax = normalizeDividendExportNumber(item.local_income_tax_amount);
         const rowTax = incomeTax + localTax;
         const gross = normalizeDividendExportNumber(item.gross_amount);
         const net = normalizeDividendExportNumber(item.net_amount);
-        grossTotal += gross;
-        netTotal += net;
-        taxTotal += rowTax;
+        const pending = item.withholding_review_required || (writable && !item.tax_classification);
+        const separate = DIVIDEND_SEPARATE_TAX_CLASSES.has(item.tax_classification);
+        const edit = writable && item.payment_status === 'NOT_READY' && item.tax_classification &&
+            item.tax_classification !== 'foreign_corp_review';
+        const label = pending && !item.tax_classification ? '다시 판별 필요' : dividendTaxDecisionLabel(item, rateLabel);
 
         return `
             <tr>
                 <td class="text-start">
                     <div class="fw-bold">${escapeHtml(item.member_name_snapshot || '-')}</div>
                     <small class="text-muted">${escapeHtml(item.member_no_snapshot || '-')}</small>
+                    <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                        <span class="badge ${pending ? 'text-bg-warning' : 'text-bg-light border'} text-wrap">${escapeHtml(dividendTaxClassLabel(item) + ' · ' + label)}</span>
+                        ${item.withholding_override_applied ? '<span class="badge text-bg-light border" title="' + escapeHtml(item.withholding_override_reason || '') + '">수동 지정</span>' : ''}
+                    </div>
+                    ${edit ? '<button type="button" class="btn btn-sm btn-outline-dark mt-1" data-dividend-withholding-item="' + escapeHtml(item.id) + '">' + (separate ? '거주 여부 정정' : '원천징수 변경') + '</button>' : ''}
                 </td>
                 <td class="text-end">${escapeHtml(formatDividendExportMoney(item.capital_dividend_gross))}</td>
                 <td class="text-end">${escapeHtml(formatDividendExportMoney(item.usage_dividend_gross))}</td>
                 <td class="text-end fw-bold">${escapeHtml(formatDividendExportMoney(gross))}</td>
-                <td class="text-end text-danger">${escapeHtml(formatDividendExportMoney(rowTax))}</td>
-                <td class="text-end fw-bold text-primary">${escapeHtml(formatDividendExportMoney(net))}</td>
+                <td class="text-end text-danger">${pending ? '미확정' : escapeHtml(formatDividendExportMoney(rowTax))}</td>
+                <td class="text-end fw-bold text-primary">${pending ? '미확정' : escapeHtml(formatDividendExportMoney(net))}</td>
                 <td>${getDividendExportStatusBadge(item.payment_status || 'NOT_READY')}</td>
             </tr>
         `;
-    }).join('');
+    }).join('') || '<tr><td colspan="7" class="py-4 text-muted">확인이 필요한 항목이 없습니다.</td></tr>';
 
     if (metaEl) {
-        metaEl.innerText = `${rows.length.toLocaleString('ko-KR')}명 · 세전 ${formatDividendExportMoney(grossTotal)} · 세금 ${formatDividendExportMoney(taxTotal)} · 세후 ${formatDividendExportMoney(netTotal)}`;
+        const pending = rows.some(item => item.withholding_review_required || (writable && !item.tax_classification));
+        metaEl.innerText = `${rows.length.toLocaleString('ko-KR')}명 · 세전 ${formatDividendExportMoney(grossTotal)}` +
+            (pending ? ' · 세액·실지급액 미확정' : ` · 세금 ${formatDividendExportMoney(taxTotal)} · 세후 ${formatDividendExportMoney(netTotal)}`);
     }
 } // End of renderDividendBatchItemPreview
 
@@ -13461,7 +13545,7 @@ async function fetchDividendBatchItemsPreview(batchId) {
 
     const { data, error } = await scopeAdminTenant(_supabase
         .from('coop_dividend_batch_items')
-        .select('member_no_snapshot,member_name_snapshot,capital_dividend_gross,usage_dividend_gross,gross_amount,income_tax_amount,local_income_tax_amount,net_amount,payment_status'))
+        .select(DIVIDEND_WITHHOLDING_PREVIEW_COLS))
         .eq('batch_id', safeBatchId)
         .order('member_no_snapshot', { ascending: true })
         .limit(500);
@@ -14533,7 +14617,13 @@ async function downloadDividendBankTransferXlsx() {
             ['계좌 마감', formatAdminMemberKstDateTime(run?.account_change_deadline)],
             ['이체 대상', rows.length],
             ['지급 보류', Number(run?.held_count || 0)],
-            ['생성 시각', formatAdminMemberKstDateTime(new Date())]
+            ['생성 시각', formatAdminMemberKstDateTime(new Date())],
+            [],
+            ['조합원번호', '세전배당', '소득세', '지방소득세', '이체액', ...DIVIDEND_TAX_OUTPUT_HEADINGS.slice(0,3)],
+            ...rows.map(row => [row.member_no || '', row.gross_amount == null ? '' : Number(row.gross_amount),
+                row.income_tax_amount == null ? '' : Number(row.income_tax_amount),
+                row.local_income_tax_amount == null ? '' : Number(row.local_income_tax_amount),
+                Number(row.transfer_amount), ...dividendTaxClassCells(row).slice(0,3)])
         ];
         const bankNameSheetRows = DIVIDEND_BANK_TRANSFER_SAMPLE_BANK_NAMES.map((bankName) => [bankName]);
         const workbook = XLSX.utils.book_new();
@@ -14542,7 +14632,7 @@ async function downloadDividendBankTransferXlsx() {
         const bankNameSheet = XLSX.utils.aoa_to_sheet(bankNameSheetRows);
 
         applyDividendExportSheetWidths(transferSheet, [16, 22, 14, 18, 18, 22]);
-        applyDividendExportSheetWidths(auditSheet, [20, 42]);
+        applyDividendExportSheetWidths(auditSheet, [20, 30, 14, 14, 14, 28, 20, 20]);
         applyDividendExportSheetWidths(bankNameSheet, [24]);
         XLSX.utils.book_append_sheet(workbook, transferSheet, '대량이체');
         XLSX.utils.book_append_sheet(workbook, auditSheet, '지급확정정보');
@@ -14751,6 +14841,7 @@ async function dispatchSelectedDividendNotifications(eventType) {
 } // End of dispatchSelectedDividendNotifications
 
 function getDividendTaxIdentifierReviewText(row) {
+    if (row?.recipient_identifier_status === 'BUSINESS_NUMBER_ON_FILE') return '사업자번호 등록';
     if (row?.recipient_identifier_status === 'ENCRYPTED_REFERENCE_PRESENT') return '암호화참조 있음 - 원문 확인 필요';
     return '주민/사업자번호 원문 확인 필요';
 } // End of getDividendTaxIdentifierReviewText
@@ -14772,7 +14863,7 @@ async function downloadDividendTaxLedgerXlsx() {
     }
 
     const ledgerSheetRows = [
-        ['귀속연도', '지급기준일', '지급예정일', '조합원번호', '성명', '식별번호 확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '지급상태', '회차'],
+        ['귀속연도', '지급기준일', '지급예정일', '조합원번호', '성명', '식별번호 확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '지급상태', '회차', ...DIVIDEND_TAX_OUTPUT_HEADINGS],
         ...taxRows.map((row) => [
             row.tax_year || '',
             formatDividendExportDateValue(row.payment_base_date, ''),
@@ -14787,12 +14878,13 @@ async function downloadDividendTaxLedgerXlsx() {
             Math.trunc(normalizeDividendExportNumber(row.capital_dividend_gross)),
             Math.trunc(normalizeDividendExportNumber(row.usage_dividend_gross)),
             row.payment_status || '',
-            row.batch_title || ''
+            row.batch_title || '',
+            ...dividendTaxClassCells(row)
         ])
     ];
 
     const summarySheetRows = [
-        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '원천세합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토'],
+        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '원천세합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토', ...DIVIDEND_TAX_SUMMARY_HEADINGS],
         ...summaryRows.map((row) => [
             row.payment_month || '',
             row.tax_year || '',
@@ -14803,7 +14895,8 @@ async function downloadDividendTaxLedgerXlsx() {
             Math.trunc(normalizeDividendExportNumber(row.tax_total)),
             Math.trunc(normalizeDividendExportNumber(row.net_total)),
             formatDividendExportDateValue(row.withholding_due_date, ''),
-            formatDividendExportDateValue(row.payment_statement_due_date, '')
+            formatDividendExportDateValue(row.payment_statement_due_date, ''),
+            ...dividendTaxSummaryCells(row)
         ])
     ];
 
@@ -14820,8 +14913,8 @@ async function downloadDividendTaxLedgerXlsx() {
     const summarySheet = XLSX.utils.aoa_to_sheet(summarySheetRows);
     const checkSheet = XLSX.utils.aoa_to_sheet(checkSheetRows);
 
-    applyDividendExportSheetWidths(ledgerSheet, [12, 12, 12, 16, 14, 30, 14, 12, 14, 14, 14, 14, 12, 24]);
-    applyDividendExportSheetWidths(summarySheet, [12, 12, 10, 16, 14, 16, 14, 16, 18, 22]);
+    applyDividendExportSheetWidths(ledgerSheet, [12, 12, 12, 16, 14, 30, 14, 12, 14, 14, 14, 14, 12, 24, 28, 20, 20, 36]);
+    applyDividendExportSheetWidths(summarySheet, [12, 12, 10, 16, 14, 16, 14, 16, 18, 22, ...DIVIDEND_TAX_SUMMARY_HEADINGS.map(() => 20)]);
     applyDividendExportSheetWidths(checkSheet, [18, 92]);
 
     XLSX.utils.book_append_sheet(workbook, ledgerSheet, '세무검토장부');
@@ -14831,7 +14924,8 @@ async function downloadDividendTaxLedgerXlsx() {
 } // End of downloadDividendTaxLedgerXlsx
 
 function toDividendCsvCell(value) {
-    const raw = String(value ?? '');
+    const input = String(value ?? '');
+    const raw = typeof value === 'string' && /^(?:\s*[=+\-@]|[\t\r\n])/.test(input) ? "'" + input : input;
     if (!/[",\r\n]/.test(raw)) return raw;
     return `"${raw.replace(/"/g, '""')}"`;
 } // End of toDividendCsvCell
@@ -14860,7 +14954,7 @@ async function downloadDividendHometaxPaymentStatementCsv() {
     }
 
     const csvRows = [
-        ['귀속연도', '지급기준일', '소득구분', '조합원번호', '성명', '식별번호확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '비고'],
+        ['귀속연도', '지급기준일', '소득구분', '조합원번호', '성명', '식별번호확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '비고', ...DIVIDEND_TAX_OUTPUT_HEADINGS.slice(0,3)],
         ...taxRows.map((row) => [
             row.tax_year || '',
             formatDividendExportDateValue(row.payment_base_date, ''),
@@ -14874,7 +14968,8 @@ async function downloadDividendHometaxPaymentStatementCsv() {
             Math.trunc(normalizeDividendExportNumber(row.net_amount)),
             Math.trunc(normalizeDividendExportNumber(row.capital_dividend_gross)),
             Math.trunc(normalizeDividendExportNumber(row.usage_dividend_gross)),
-            '홈택스 이자ㆍ배당소득 지급명세서 입력 보조용'
+            '홈택스 이자ㆍ배당소득 지급명세서 입력 보조용',
+            ...dividendTaxClassCells(row).slice(0,3)
         ])
     ];
 
@@ -14892,7 +14987,7 @@ async function downloadDividendWithholdingSummaryCsv() {
     }
 
     const csvRows = [
-        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '원천세합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토', '비고'],
+        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '원천세합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토', '비고', ...DIVIDEND_TAX_SUMMARY_HEADINGS],
         ...summaryRows.map((row) => [
             row.payment_month || '',
             row.tax_year || '',
@@ -14904,7 +14999,8 @@ async function downloadDividendWithholdingSummaryCsv() {
             Math.trunc(normalizeDividendExportNumber(row.net_total)),
             formatDividendExportDateValue(row.withholding_due_date, ''),
             formatDividendExportDateValue(row.payment_statement_due_date, ''),
-            '홈택스 원천세 신고 입력 보조용'
+            '홈택스 원천세 신고 입력 보조용',
+            ...dividendTaxSummaryCells(row)
         ])
     ];
 

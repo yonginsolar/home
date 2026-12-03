@@ -7,6 +7,8 @@
     const archiveAttempts = new Map();
     let epoch = 0, displayed = null, confirmation = null, createBusy = false, paymentBusy = false, createRevision = 0;
     let paymentReady = '', exportCache = null;
+    let withholdingPreview = null, withholdingOnlyReview = false, withholdingDialog = null;
+    let withholdingWrite = null;
     let observedActor = String(adminCertificateAuthId || ''), observedOwner = '';
     const saveRevisions = new Map();
     const el = id => document.getElementById(id);
@@ -29,11 +31,21 @@
             status('dividendDraftStatus',JSON.stringify(d.value) !== JSON.stringify(d.baseline) ? '저장하지 않은 입력을 이어서 작성 중입니다.' : '');
         }
     }
-    function invalidate() {
+    function invalidate(eraseItems = false) {
         remember(); rememberFailed(); ++epoch;
         if (confirmation) window.CoopDialog?.cancelAll?.(window);
         confirmation = null; paymentReady = ''; exportCache = null;
         reads.forEach(r => r.cancel()); reads.clear();
+        withholdingPreview = null; withholdingOnlyReview = false;
+        if (el('dividendWithholdingReview')) el('dividendWithholdingReview').hidden = true;
+        if (withholdingDialog?.open) withholdingDialog.close();
+        if (eraseItems === true) {
+            const body = el('dividendBatchItemPreviewBody');
+            if (body) delete body.dataset.dividendBatch;
+            renderDividendBatchItemPreview([], '');
+            status('dividendWithholdingSummary','');
+            status('dividendWithholdingMessage','');
+        }
         status('dividendArchiveStatus','');
         for (const id of ['dividendPaymentConfirmButton','dividendPaymentCancelButton']) if (el(id)) el(id).disabled = true;
     }
@@ -55,17 +67,17 @@
     window.addEventListener('beforeunload',event => {
         remember(); const o = owner(), baseline = createBaselines.get(o);
         const dirty = [...drafts.values()].some(d => d.owner === o && JSON.stringify(d.value) !== JSON.stringify(d.baseline));
-        if (dirty || createBusy || attempts.get(o)?.pending || (baseline && JSON.stringify(baseline) !== JSON.stringify(values(createIds)))) {
+        if (dirty || withholdingWrite?.owner === o || createBusy || attempts.get(o)?.pending || (baseline && JSON.stringify(baseline) !== JSON.stringify(values(createIds)))) {
             event.preventDefault(); event.returnValue = '';
         }
     });
     _supabase.auth?.onAuthStateChange?.((event,session) => {
-        if(event==='SIGNED_OUT'){observedActor='';observedOwner='';invalidate();return;}
+        if(event==='SIGNED_OUT'){observedActor='';observedOwner='';invalidate(true);return;}
         if(event==='SIGNED_IN'){
             const actor=String(session?.user?.id||'');
             const same=!!actor&&actor===observedActor&&actor===String(adminCertificateAuthId||'')&&!!owner()&&owner()===observedOwner;
             observedActor=actor;
-            if(!same){observedOwner='';invalidate();}
+            if(!same){observedOwner='';invalidate(true);}
         }
     });
     if (window.frameElement) new MutationObserver(records => {
@@ -105,6 +117,138 @@
         return run.promise;
     }
     const unwrap = result => { if (result.error) throw result.error; return result.data || []; };
+    function drawWithholdingPreview(repaint = true) {
+        const review = el('dividendWithholdingReview'), state = withholdingPreview;
+        if (!review || !state || !current(state.c)) return;
+        const batch = getDividendManageSelectedBatch();
+        const writable = DIVIDEND_WITHHOLDING_EDIT_STATES.has(batch?.status);
+        let applied = 0, corporate = 0, reviewCount = 0, small = 0, otherFull = 0, legacy = 0, separate = 0;
+        for (const row of state.rows) {
+            if (!row.tax_classification && !writable) legacy += 1;
+            else if (row.withholding_review_required || !row.tax_classification) {
+                reviewCount += 1;
+                if (DIVIDEND_SEPARATE_TAX_CLASSES.has(row.tax_classification)) separate += 1;
+            } else if (row.withholding_small_amount) small += 1;
+            else if (row.withholding_required) applied += 1;
+            else if (DIVIDEND_FULL_PAY_CLASSES.has(row.tax_classification)) corporate += 1;
+            else otherFull += 1;
+        }
+        const heads = [`원천징수 대상 ${applied}명`, `전액지급 법인 ${corporate}명`, `확인 필요 ${reviewCount}명`];
+        if (small) heads.push(`소액부징수 ${small}명`);
+        if (otherFull) heads.push(`그 밖의 전액지급 ${otherFull}명`);
+        if (legacy) heads.push(`기존 기록 ${legacy}명`);
+        review.hidden = !state.rows.length;
+        status('dividendWithholdingSummary',heads.join(' · '));
+        status('dividendWithholdingMessage',separate ? '외국법인·비거주자는 별도 처리 대상입니다.'
+            : reviewCount ? '확인이 필요한 항목이 있으면 배당을 확정할 수 없습니다.' : '');
+        const filter = el('dividendWithholdingFilter');
+        filter.hidden = reviewCount === 0;
+        if (!reviewCount) withholdingOnlyReview = false;
+        filter.setAttribute('aria-pressed', String(withholdingOnlyReview));
+        filter.textContent = withholdingOnlyReview ? '전체 보기' : '확인 필요만 보기';
+        const refresh = el('dividendWithholdingRefresh');
+        refresh.hidden = !writable || !state.rows.length || (!reviewCount &&
+            batch?.status !== 'GENERAL_MEETING_APPROVED');
+        refresh.disabled = withholdingWrite?.batch === state.c.batch;
+        if (repaint) renderDividendBatchItemPreview(state.rows,state.c.batch,withholdingOnlyReview);
+    }
+    el('dividendWithholdingFilter')?.addEventListener('click', () => {
+        withholdingOnlyReview = !withholdingOnlyReview;
+        drawWithholdingPreview();
+    });
+    async function writeWithholding(c, payload, onError = text => myAlert(text,'warning'), onSaved = () => {}) {
+        if (!current(c) || withholdingWrite?.owner === c.owner) return;
+        const token = {owner:c.owner,batch:c.batch}; withholdingWrite = token;
+        drawWithholdingPreview(false);
+        let saved = false;
+        try {
+            const {error} = await _supabase.rpc('set_dividend_item_withholding_override',{
+                p_batch_id:c.batch, p_item_id:null, p_withholding_required:null, p_reason:null, ...payload
+            });
+            if (error) throw error;
+            saved = true;
+        } catch (error) {
+            if (current(c)) onError(error?.message || '원천징수 정보를 저장하지 못했습니다.');
+        } finally {
+            if (withholdingWrite === token) withholdingWrite = null;
+            if (current(c)) {
+                if (saved) {
+                    onSaved();
+                    await fetchDividendBatchItemsPreview(c.batch);
+                    if (current(c)) void fetchDividendManageBatches();
+                }
+                drawWithholdingPreview(false);
+            }
+        }
+    }
+    el('dividendWithholdingRefresh')?.addEventListener('click', () => {
+        if (withholdingPreview) void writeWithholding(withholdingPreview.c,{});
+    });
+    el('dividendBatchItemPreviewBody')?.addEventListener('click', event => {
+        const trigger = event.target.closest('[data-dividend-withholding-item]'), state = withholdingPreview;
+        if (!trigger || !state || !current(state.c) || withholdingWrite?.owner === state.c.owner) return;
+        const item = state.rows.find(row => row.id === trigger.dataset.dividendWithholdingItem);
+        if (!item || item.tax_classification === 'foreign_corp_review') return;
+        const dialog = document.createElement('dialog');
+        withholdingDialog = dialog;
+        dialog.className = 'border rounded-3 shadow p-3';
+        dialog.style.cssText = 'width:min(28rem,calc(100vw - 1.5rem));max-width:100%;';
+        dialog.setAttribute('aria-labelledby','dividendWithholdingDialogTitle');
+        dialog.innerHTML = `<form id="dividendWithholdingForm">
+          <h6 id="dividendWithholdingDialogTitle" class="fw-bold">원천징수 변경</h6>
+          <p class="small text-muted mb-2" data-item-name></p>
+          <label class="form-label small" for="dividendWithholdingChoice">원천징수 처리</label>
+          <select id="dividendWithholdingChoice" class="form-select mb-2">
+            <option value="auto">자동 판별로 복귀</option>
+            <option value="apply">원천징수 적용</option><option value="exclude">전액지급(0원)</option>
+            <option value="nonresident">비거주자 확인 · 별도 처리</option><option value="resident">거주자로 정정 · 다시 판별</option>
+          </select>
+          <label class="form-label small" for="dividendWithholdingReason">사유</label>
+          <textarea id="dividendWithholdingReason" class="form-control" maxlength="300" rows="2"></textarea>
+          <p class="small text-danger mt-2 mb-0" role="alert"></p>
+          <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
+            <button class="btn btn-outline-secondary" type="button" data-close>닫기</button><button class="btn btn-primary" type="submit">저장</button>
+          </div>
+        </form>`;
+        const form = dialog.querySelector('form'), choice = dialog.querySelector('select'), reason = dialog.querySelector('textarea');
+        const submit = dialog.querySelector('button[type="submit"]'), cancel = dialog.querySelector('[data-close]');
+        const errorBox = dialog.querySelector('[role="alert"]');
+        dialog.querySelector('[data-item-name]').textContent = item.member_name_snapshot + ' · ' + dividendTaxClassLabel(item);
+        if (item.tax_classification === 'nonresident_review') {
+            for (const option of Array.from(choice.options)) if (option.value !== 'resident') option.remove();
+        } else {
+            choice.querySelector('option[value="resident"]').remove();
+            if (item.member_type_snapshot !== '개인') choice.querySelector('option[value="nonresident"]').remove();
+            choice.value = item.withholding_override_applied ? (item.withholding_required ? 'apply' : 'exclude') : 'auto';
+            reason.value = item.withholding_override_reason || '';
+        }
+        function syncReason() { reason.disabled = choice.value === 'auto'; }
+        choice.addEventListener('change',syncReason); syncReason();
+        dialog.addEventListener('close', () => { if (withholdingDialog === dialog) withholdingDialog = null; dialog.remove(); });
+        dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
+        cancel.addEventListener('click', () => dialog.close());
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (submit.disabled || !current(state.c)) return;
+            const decision = choice.value, memo = reason.value.trim();
+            if (decision !== 'auto' && memo.length < 2) {
+                errorBox.textContent = '사유를 2~300자로 입력해 주세요.'; reason.focus(); return;
+            }
+            choice.disabled = reason.disabled = submit.disabled = cancel.disabled = true;
+            errorBox.textContent = '';
+            await writeWithholding(state.c, {
+                p_item_id:item.id, p_withholding_required:decision === 'apply' ? true : decision === 'exclude' ? false : null,
+                p_reason:decision === 'auto' ? null : memo,
+                ...(['resident','nonresident'].includes(decision) ? {p_tax_residency:decision} : {})
+            }, message => { errorBox.textContent = message; }, () => {
+                window.ErpWorkspaceResume?.checkpoint?.(form);
+                dialog.close();
+            });
+            if (dialog.open) { choice.disabled = submit.disabled = cancel.disabled = false; syncReason(); }
+        });
+        document.body.append(dialog); dialog.showModal();
+        window.ErpWorkspaceResume?.checkpoint?.(form);
+    });
     const originalPanel = renderDividendBatchSelectedPanel;
     renderDividendBatchSelectedPanel = function(batch) {
         remember();
@@ -145,7 +289,7 @@
     const originalSelect = selectDividendManageBatch;
     selectDividendManageBatch = function(id) {
         if (!active('manage')) return;
-        remember(); if (String(id) !== selected('manage')) invalidate();
+        remember(); if (String(id) !== selected('manage')) invalidate(true);
         originalSelect(id);
     };
     fetchDividendBatchItemsPreview = function(id) {
@@ -158,8 +302,17 @@
             body.innerHTML = '<tr><td colspan="7" class="py-4 text-muted">선택한 회차의 산출 내역을 확인하고 있습니다.</td></tr>';
         }
         status('dividendBatchItemPreviewMeta','조합원별 산출 내역을 확인하고 있습니다.');
-        return read('items',c,'',async () => unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batch_items').select('member_no_snapshot,member_name_snapshot,capital_dividend_gross,usage_dividend_gross,gross_amount,income_tax_amount,local_income_tax_amount,net_amount,payment_status')).eq('batch_id',c.batch).order('member_no_snapshot',{ascending:true}).limit(500)),
-            data => renderDividendBatchItemPreview(data,c.batch),
+        return read('items',c,'',async () => {
+            const rows = [];
+            for (let offset = 0; current(c); offset += 500) {
+                const chunk = unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batch_items').select(DIVIDEND_WITHHOLDING_PREVIEW_COLS))
+                    .eq('batch_id',c.batch).order('member_no_snapshot',{ascending:true}).order('id',{ascending:true}).range(offset,offset+499));
+                rows.push(...chunk);
+                if (chunk.length < 500) return rows;
+            }
+            return [];
+        },
+            data => { withholdingPreview={c,rows:data}; drawWithholdingPreview(); },
             () => retry('dividendBatchItemPreviewMeta','산출 내역을 확인하지 못했습니다. 이전 목록은 유지됩니다.',() => fetchDividendBatchItemsPreview(c.batch)));
     };
     fetchDividendGeneralAssemblyMinutes = function() {
