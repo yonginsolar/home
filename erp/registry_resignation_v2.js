@@ -86,17 +86,22 @@
    if(org!==scope()){stop(true);org=scope();}
    const id=++revision,controller=new AbortController();request=controller;
    const current=()=>id===revision&&on();
+   let loaded=false;
    loading=true;redraw();$('resignationRetry').hidden=true;message('등기 임원을 불러오고 있습니다.');
    try{
     const data=await call('list',{signal:controller.signal});
     if(!current())return;
     if(!Array.isArray(data.officials))throw Error('RESULT_SCOPE');
-    items=data.officials;selected=true;drawList();message(items.length?'':'선택할 등기 임원이 없습니다.');
+    items=data.officials;selected=loaded=true;drawList();message(items.length?'':'선택할 등기 임원이 없습니다.');
    }catch(error){if(current()){$('resignationRetry').hidden=false;message(errors[error.message]||'등기 임원 목록을 불러오지 못했습니다.');}}
    finally{if(id===revision){request=null;loading=false;redraw();}}
-   const entry=config.requested?.();if(current()&&entry&&!select.value&&items.some(i=>key(i.id)===entry)){
-    select.value=entry;config.entryUsed?.();await choose();
+   const entry=config.requested?.();
+   if(!loaded||!current()||!entry||select.value)return;
+   if(!items.some(i=>key(i.id)===entry)){
+    message('선택한 임원을 현재 조합의 사임 대상 목록에서 찾지 못했습니다.');
+    return;
    }
+   select.value=entry;config.entryUsed?.();await choose();
   }
   function accept(data){
    row=data;effective.value=row.effective_on||'';reason.value=row.reason||'';

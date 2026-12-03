@@ -1,4 +1,4 @@
-/* 시청 변경신고 0.15.0: 사임 서식·변경 후 임원명부 및 의결 안내. */
+/* 시청 변경신고 0.16.1: 임원 관리에서 사임 대상 연결. */
 (function(){
  'use strict';
  const M=window.CoopRegistryModel,$=id=>document.getElementById(id),form=$('registryForm');
@@ -17,7 +17,7 @@
   section.hidden=!open;
   if(resignation){resignation.show(open);return;}
   if(!open||!authorized||!visible()||resignationLoad)return;
-  const s=document.createElement('script');s.src='registry_resignation_v2.js?v=20261203-city-v2';s.integrity='sha384-CR2vBS1NkP0au/OSCkepcUjiRIGSX3cJH5eZZAf5GHoMsBFx/C5isACMmVzXR7Fd';s.crossOrigin='anonymous';
+  const s=document.createElement('script');s.src='registry_resignation_v2.js?v=20261203-resignation-link-1';s.integrity='sha384-iuK3zegge0UgwCFOR3PD918NHzEUwc4QYJBgR7qDyEytexP1hwMfCY789teQ0/jN';s.crossOrigin='anonymous';
   resignationLoad=s;
   s.onload=()=>{
    resignation=window.CoopRegistryResignation.attach({client:()=>client,

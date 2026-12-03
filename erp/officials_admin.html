@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.39 | 임원 회차 수정 후보 -->
+<!-- Version: v1.0.40 | 등기 임원 사임 신고서 연결 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261011-1-uimodal-20261013-1"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.39 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.40 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1424,6 +1424,26 @@
       return String(official?.category || '') === 'executive' && official?.is_registered === true;
     }
 
+    let officialResignationConfirmation = false;
+    async function openRegisteredResignationReport(target) {
+      const context = officialRecordContext(), permissionRevision = officialWriteRevision;
+      const id = String(target.id || '');
+      if (!context.allowed || officialResignationConfirmation || !/^[1-9]\d*$/.test(id)) return;
+      officialResignationConfirmation = true;
+      try {
+        const name = target.display_name || target.name;
+        const label = name ? name + ' ' + roleLabel(target.role) : roleLabel(target.role);
+        if (!await window.CoopDialog.confirm(label + '의 사임 신고서를 작성할까요?')) return;
+        const checked = officialRecordContext();
+        if (!checked.allowed || checked.key !== context.key || permissionRevision !== officialWriteRevision) return;
+        if (!officialRowsCache.some(row => String(row.id) === id && row.status === 'active' && requiresResignationDocument(row))) return;
+        const params = new URLSearchParams({kind:'resignation', official:id});
+        window.ErpWorkspaceResume.navigate('/erp/registry.html?' + params);
+      } finally {
+        officialResignationConfirmation = false;
+      }
+    }
+
     function setOfficialEndModalError(message) {
       const errorEl = document.getElementById('officialEndError');
       if (!errorEl) return;
@@ -1439,12 +1459,15 @@
         showAlert('종료 처리할 활성 직책 정보를 찾지 못했습니다.', 'warning');
         return;
       }
+      if (requiresResignationDocument(target)) {
+        void openRegisteredResignationReport(target);
+        return;
+      }
       pendingEndOfficial = target;
       officialEndReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       officialEndPreviousBodyOverflow = document.body.style.overflow || '';
       setOfficialEndModalError('');
       const isExecutive = String(target.category || '') === 'executive';
-      const documentRequired = requiresResignationDocument(target);
       const titleEl = document.getElementById('officialEndTitle');
       const helperEl = document.getElementById('officialEndHelper');
       const contextEl = document.getElementById('officialEndContext');
@@ -1458,23 +1481,18 @@
       if (titleEl) titleEl.textContent = isExecutive ? '임원 사임 처리' : '직책 중도 종료';
       if (helperEl) {
         helperEl.textContent = isExecutive
-          ? '사임일과 사유를 기록합니다. 등기 임원은 사임서를 반드시 첨부해야 합니다.'
+          ? '사임일과 사유를 기록합니다.'
           : '실제 종료일과 중도 종료 사유를 기록합니다.';
       }
       if (contextEl) {
-        const registeredLabel = documentRequired ? ' · 등기 임원' : '';
-        contextEl.innerHTML = `<div class="fw-bold">${escapeHtml(target.display_name || target.name || target.member_id || '-')}</div><div class="small text-muted mt-1">${escapeHtml(roleLabel(target.role))}${escapeHtml(registeredLabel)} · ${escapeHtml(categoryLabel(target.category))} · ${escapeHtml(String(target.term_start_date || '-'))} ~ ${escapeHtml(String(target.term_end_date || '-'))}</div>`;
+        contextEl.innerHTML = `<div class="fw-bold">${escapeHtml(target.display_name || target.name || target.member_id || '-')}</div><div class="small text-muted mt-1">${escapeHtml(roleLabel(target.role))} · ${escapeHtml(categoryLabel(target.category))} · ${escapeHtml(String(target.term_start_date || '-'))} ~ ${escapeHtml(String(target.term_end_date || '-'))}</div>`;
       }
       if (dateEl) dateEl.value = getLocalDateInputValue(new Date());
       if (noteEl) noteEl.value = '';
       if (noteLabelEl) noteLabelEl.textContent = isExecutive ? '사임 사유' : '중도 종료 사유';
       if (documentWrapEl) documentWrapEl.classList.toggle('d-none', !isExecutive);
-      if (documentLabelEl) documentLabelEl.textContent = documentRequired ? '사임서 (필수)' : '사임서 (선택)';
-      if (documentHelperEl) {
-        documentHelperEl.textContent = documentRequired
-          ? '등기 임원은 PDF, JPG, PNG 사임서를 반드시 첨부해야 합니다. 최대 10MB.'
-          : 'PDF, JPG, PNG 파일을 첨부할 수 있습니다. 최대 10MB.';
-      }
+      if (documentLabelEl) documentLabelEl.textContent = '사임서 (선택)';
+      if (documentHelperEl) documentHelperEl.textContent = 'PDF, JPG, PNG 파일을 첨부할 수 있습니다. 최대 10MB.';
       if (submitEl) {
         submitEl.disabled = false;
         submitEl.textContent = isExecutive ? '사임 처리' : '중도 종료';
@@ -1580,7 +1598,7 @@
 
     async function confirmEndOfficial() {
       const target = pendingEndOfficial;
-      if (!target?.id) return;
+      if (!target?.id || !officialWriteAllowed() || requiresResignationDocument(target)) return;
       const isExecutive = String(target.category || '') === 'executive';
       const endReason = isExecutive ? 'resignation' : 'early_end';
       const endDate = String(document.getElementById('officialEndDate')?.value || '').trim();
@@ -1602,10 +1620,6 @@
       }
       if (!endNote) {
         setOfficialEndModalError(isExecutive ? '사임 사유를 입력해주세요.' : '중도 종료 사유를 입력해주세요.');
-        return;
-      }
-      if (requiresResignationDocument(target) && !file) {
-        setOfficialEndModalError('등기 임원은 사임서를 반드시 첨부해야 합니다.');
         return;
       }
       const validation = validateResignationDocument(file);
