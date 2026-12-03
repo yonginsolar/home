@@ -636,18 +636,43 @@
       border-radius: 4px;
     }
 
-    .decision-callout {
-      margin-top: 11px;
-      padding: 9px 13px;
-      border-radius: 8px;
-      background: var(--amber-bg);
-      border: 1px solid var(--amber-border);
-      font-size: 0.83rem;
-      color: #78350f;
-      line-height: 1.56;
+    .decision-callout,
+    .official-note {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 7px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-left: 3px solid #94a3b8;
+      font-size: 0.81rem;
+      color: #475569;
+      line-height: 1.55;
     }
 
-    .decision-callout strong { color: #92400e; }
+    .article-card.needs-decision .official-note {
+      background: var(--amber-bg);
+      border-color: var(--amber-border);
+      border-left-color: var(--amber-main);
+      color: #78350f;
+    }
+
+    .official-note .note-label {
+      font-weight: 800;
+      margin-right: 6px;
+      color: #334155;
+    }
+
+    .article-card.needs-decision .official-note .note-label {
+      color: #92400e;
+    }
+
+    .official-note ul {
+      margin: 3px 0 0;
+      padding-left: 16px;
+    }
+
+    .official-note li { margin-bottom: 2px; }
+    .official-note li:last-child { margin-bottom: 0; }
 
     /* 발기인 서명란 */
     .sign-box {
@@ -855,7 +880,7 @@
       .badge { font-size: 0.69rem; padding: 2px 8px; }
       .article-content { font-size: 0.92rem; line-height: 1.66; }
       .article-content ol { padding-left: 18px; }
-      .decision-callout { margin-top: 10px; padding: 9px 11px; font-size: 0.8rem; }
+      .decision-callout, .official-note { margin-top: 9px; padding: 8px 10px; font-size: 0.79rem; }
 
       .sign-box { padding: 16px 12px; }
       .scroll-hint { display: block; }
@@ -937,7 +962,8 @@
 
       body.print-articles-only #section-decisions { display: none !important; }
       body.print-articles-only #section-articles { page-break-before: auto; break-before: auto; }
-      body.print-articles-only .decision-callout { display: none !important; }
+      body.print-articles-only .decision-callout,
+      body.print-articles-only .official-note { display: none !important; }
 
       .chapter-title {
         font-size: 11.2pt;
@@ -980,7 +1006,7 @@
       .article-content p { margin-bottom: 3px; }
       .article-content ol { margin: 3px 0 4px; padding-left: 18px; }
       .article-content ol li { margin-bottom: 1.5px; }
-      .decision-callout { margin-top: 5px; padding: 5px 8px; font-size: 7.7pt; line-height: 1.44; border-radius: 5px; }
+      .decision-callout, .official-note { margin-top: 5px; padding: 5px 8px; font-size: 7.5pt; line-height: 1.42; border-radius: 5px; }
 
       .sign-box {
         border: 1px solid #cbd5e1;
@@ -1241,6 +1267,8 @@
         <div class="article-content">
           <p>이 연합회는 협동조합기본법에 의하여 설립하며, <span class="blank-mark">[용인시이종협동조합연합회]</span>라 한다.</p>
         </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>다른 협동조합(연합회)·사회적협동조합(연합회)·이종협동조합연합회와 구별되는 명칭을 사용하여야 함.</li><li>국가나 시·도(특별시·광역시·특별자치시·도·특별자치도) 명칭은 오인·혼동 금지(요건 충족 시 기획예산처장관 인가 필요).</li></ul></div>
       </article>
 
       <article id="art-2" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1253,9 +1281,8 @@
           <p class="corp-general-only">② 이 연합회는 협동조합기본법 제115조의8 제1항에 따른 법인으로 한다.</p>
           <p class="corp-nonprofit-only" style="display:none;">② 이 연합회는 협동조합기본법 제115조의8 제2항에 따른 법인으로 한다.</p>
         </div>
-        <div class="decision-callout">
-          등기 시 제2조(목적)와 제59조(사업의 종류)를 합쳐 등기부상 ‘목적’으로 신청합니다.
-        </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>연합회의 사업과 회원 유형에 맞는 설립목적을 구체적으로 기재.</li><li>법인등기부에는 ‘목적’만 등재되므로 등기 신청 시 제2조(목적)와 제59조(사업의 종류)를 통합해 신청.</li></ul></div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1277,6 +1304,8 @@
         <div class="article-content">
           <p>연합회의 주된 사무소는 <span class="blank-mark">[경기도 용인시]</span>에 두며, 이사회의 의결에 따라 필요한 곳에 지사무소를 둘 수 있다.</p>
         </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>상업등기법 제29조에 따라 행정구역을 특정할 수 있을 정도(시·군)까지 기재(‘경기도’만 기재 지양).</li><li>지사무소 설치 방법은 정관에 따라 규약·규정 등으로 위임 가능.</li></ul></div>
       </article>
 
       <article id="art-5" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1287,6 +1316,8 @@
         <div class="article-content">
           <p>연합회의 사업구역은 <span class="blank-mark">[경기도 용인시]</span>로 한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>여러 행정구역에 걸쳐 있는 경우 모두 기재. 사업 범위·내용에 따라 ‘전국’ 또는 ‘국내외’로 정할 수 있음.</div>
       </article>
 
       <article id="art-6" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1298,9 +1329,8 @@
           <p>① 연합회의 공고는 주된 사무소의 게시판(지사무소의 게시판을 포함한다) 또는 연합회의 인터넷 홈페이지(<span class="blank-mark">[www.○○○.kr]</span>)에 게시하고, 필요하다고 인정하는 때에는 경기도에서 발간되는 일간신문 및 중앙일간지에 게재할 수 있다.</p>
           <p>② 제1항의 공고기간은 7일 이상으로 하며, 회원의 이해에 중대한 영향을 미칠 수 있는 내용에 대하여는 공고와 함께 서면으로 회원에게 통지하여야 한다.</p>
         </div>
-        <div class="decision-callout">
-          홈페이지를 넣으려면 실제 URL을 명시해야 하며, 미개설 시 게시판·일간신문만 기재합니다.
-        </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>인터넷 홈페이지를 공고방법으로 규정하는 경우 정관에 사이트 주소(URL)까지 명시하여야 함(미개설 시 게시판·일간신문만 기재).</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1350,9 +1380,8 @@
             <li>「신용협동조합법」에 따라 설립된 신용협동조합</li>
           </ol>
         </div>
-        <div class="decision-callout">
-          사업구역·회원 구성 등을 고려해 정관으로 회원 자격을 제한할 수 있습니다.
-        </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>사업분야와 내용, 사업구역, 회원의 구성 등을 고려하여 설립 목적 및 특성에 부합되는 자로 정관으로 회원 자격을 제한할 수 있음.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1366,6 +1395,8 @@
           <p>③ 제2항의 규정에 따라 가입의 통지를 받은 자는 연합회에 가입할 자격을 가지며 납입하기로 한 출자좌수에 대한 금액을 지정한 기일 내에 연합회에 납부함으로써 회원이 된다.</p>
           <p>④ 연합회는 정당한 사유 없이 회원의 자격을 갖추고 있는 자에 대하여 가입을 거절하거나 가입에 관하여 다른 회원보다 불리한 조건을 붙일 수 없다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>출자금 납부 시기는 회원 자격과 연계되므로 정관에 명확히 규정하는 것이 바람직함.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1401,6 +1432,8 @@
             <li>해산 또는 파산한 경우</li>
           </ol>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>탈퇴 의사를 알리는 방법·형식 등은 정관에 따라 규정 등으로 정할 수 있으며, 제2항 당연탈퇴 사유를 추가할 수 있음.</div>
       </article>
 
       <article id="art-15" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1420,6 +1453,8 @@
           <p>③ 제2항에 따른 의견진술의 기회를 주지 아니하고 행한 총회의 제명 의결은 해당 회원에게 대항하지 못한다.</p>
           <p>④ 연합회는 제명결의가 있었을 때에 제명된 회원에게 제명이유를 서면으로 통지하여야 한다.</p>
         </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>제1항제2호 미이용 기간은 자율 규정하되 회원 권리보호 취지를 고려해 지나치게 단기간은 지양.</li><li>제1·2호 외의 제명 사유는 연합회에서 자율 결정 가능.</li></ul></div>
       </article>
 
       <article id="art-16" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1440,6 +1475,9 @@
           <p>③ 제1항에 따른 청구권은 탈퇴(제명을 포함한다. 이하 이 조와 제17조에서 같다) 당시의 회계연도의 다음 회계연도부터 청구할 수 있다.</p>
           <p>④ 제1항에 따른 청구권은 제3항에 따라 청구권을 행사할 수 있는 날부터 2년간 행사하지 아니하면 시효로 인하여 소멸된다.</p>
         </div>
+      
+        <div class="official-note corp-general-only"><span class="note-label">공식 권고·유의사항</span>탈퇴·제명 회원에 대한 지분 환급의 범위 및 행사방법은 정관으로 정하여야 함(행사시기는 다음 회계연도부터로 법령사항).</div>
+        <div class="official-note corp-nonprofit-only" style="display:none;"><span class="note-label">공식 권고·유의사항</span>출자금 환급 행사시기는 법령사항이나 행사방법은 정관으로 정하여야 함.</div>
       </article>
 
       <article id="art-17" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1452,6 +1490,8 @@
           <p class="corp-nonprofit-only" style="display:none;">① 연합회는 연합회의 재산으로 그 채무를 다 갚을 수 없는 경우에는 탈퇴 회원의 출자금의 환급분을 계산할 때, 탈퇴 회원이 부담하여야 할 손실액의 납입을 청구할 수 있다.</p>
           <p>② 제1항에 따른 손실액의 납입 청구에 관하여는 제16조제4항을 준용한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>탈퇴·제명 회원이 부담하여야 할 손실액의 납입 범위는 정관위임사항으로 연합회에서 결정하여 정할 수 있음.</div>
       </article>
 
       <!-- 제3장 출자와 경비부담 및 적립금 -->
@@ -1469,9 +1509,8 @@
           <p>④ 연합회에 납입할 출자금은 연합회에 대한 채권과 상계하지 못한다.</p>
           <p>⑤ 출자는 현물로도 할 수 있고, 현물출자의 경우 규약이 정하는 바에 따라 출자액을 계산한다. 이 경우 현물출자자는 출자의 납입기일에 출자의 목적인 재산의 전부를 연합회 또는 연합회에서 지정한 장소에 납입하여야 한다.</p>
         </div>
-        <div class="decision-callout">
-          납입기일을 구체적으로 적어야 하며, 분납 허용 시 횟수와 완료시기를 함께 명시해야 합니다.
-        </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>회원은 1좌 이상 출자, 1좌 금액은 균일하게 정하며 한 회원의 출자좌수는 총 출자좌수의 100분의 40 범위 내에서 정관으로 규정.</li><li>일시납 원칙(‘가입일부터 ○일 이내’ 구체 명시). 분납 허용 시 자격 취득 시기·분납 횟수·완료시기를 정관에 명시하여야 함.</li><li>현물출자는 정관에 따라 규약 등으로 정할 수 있음.</li></ul></div>
       </article>
 
       <article id="art-19" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1492,6 +1531,9 @@
           <p class="corp-general-only">② 연합회의 회장은 매년 정기총회 <span class="blank-mark">[○]</span>일 후까지 회원의 지분 변동상황을 회원에게 알려주어야 한다. 이 경우 우편, 전자통신매체 등을 이용하여 통지할 수 있다.</p>
           <p class="corp-nonprofit-only" style="display:none;">② 연합회의 회장은 매년 정기총회 <span class="blank-mark">[○]</span>일 후까지 회원의 출자금액 변동상황이 있는 경우에는 회원에게 알려주어야 한다. 이 경우 우편, 전자통신매체 등을 이용하여 통지할 수 있다.</p>
         </div>
+      
+        <div class="official-note corp-general-only"><span class="note-label">공식 권고·유의사항</span>지분변동상황은 회원 재산권과 관련되므로 신속히 통지(정기총회 후 7~10일 내 규정 권고).</div>
+        <div class="official-note corp-nonprofit-only" style="display:none;"><span class="note-label">공식 권고·유의사항</span>출자금 변동상황은 변동이 있는 경우에만 통지.</div>
       </article>
 
       <article id="art-20" class="article-card needs-decision searchable-item corp-general-only" data-decision="true">
@@ -1506,6 +1548,8 @@
             <li>매 회계연도 총회에서 지분으로 확정한 준비금 등</li>
           </ol>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>지분의 범위는 논란의 소지가 있으므로 정관에 명확히 규정.</div>
       </article>
 
       <article id="art-20-2" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1544,6 +1588,8 @@
           <p>④ 제3항에 따른 이의신청 기간은 30일 이상으로 한다.</p>
           <p>⑤ 그 밖의 출자감소의 절차와 방법에 관하여는 별도의 규약으로 정할 수 있다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>출자좌수 감소는 법령사항은 아니나 조합원 재산권 관련 중요사항이므로 총회 의결사항으로 정할 것을 권고.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1574,9 +1620,8 @@
           <p>③ 회원은 제1항에 따른 경비 및 사용료와 수수료를 납입할 때 연합회에 대한 채권과 상계할 수 없다.</p>
           <p>④ 제2항의 부과금에 있어서 회원 등에 대한 부과금액의 산정기준 사항에 변경이 있어도 이미 부과한 금액은 변경하지 못한다.</p>
         </div>
-        <div class="decision-callout">
-          징수 명목을 구체적으로 적어야 하며, 징수하지 않으면 조항을 삭제할 수 있습니다.
-        </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>징수하는 경우 명목을 구체적으로 명시하여야 하며, 징수하지 않는 경우 조항 삭제 가능.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1589,6 +1634,8 @@
           <p>② 회원은 제1항에 따른 과태금을 연합회에 대한 채권과 상계할 수 없다.</p>
           <p>③ 과태금의 금액 및 징수방법은 규약으로 정한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>징수 명목을 구체적으로 명시하여야 하며, 징수하지 않는 경우 삭제 가능. 금액은 규약, 징수방법은 규정으로 위임 가능.</div>
       </article>
 
       <article id="art-25" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1601,6 +1648,9 @@
           <p class="corp-nonprofit-only" style="display:none;">① 연합회는 매 회계연도 결산의 결과 잉여금이 있는 때에는 해당 회계연도 말 출자금 납입총액의 3배가 될 때까지 잉여금의 <strong>100분의 30 이상</strong>을 적립하여야 한다.</p>
           <p>② 제1항의 법정적립금은 손실금의 보전에 충당하거나 해산하는 경우 외에는 사용하여서는 아니 된다.</p>
         </div>
+      
+        <div class="official-note corp-general-only"><span class="note-label">공식 권고·유의사항</span>최저 적립비율은 100분의 10이나 정관으로 그 이상 설정 가능.</div>
+        <div class="official-note corp-nonprofit-only" style="display:none;"><span class="note-label">공식 권고·유의사항</span>최저 적립비율은 100분의 30이나 정관으로 그 이상 설정 가능.</div>
       </article>
 
       <article id="art-26" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1612,6 +1662,8 @@
           <p>① 연합회는 매 회계연도의 잉여금에서 제25조에 따른 법정적립금을 빼고 나머지가 있을 때에는 총회에서 결정하는 바에 따라 매 회계연도 잉여금의 100분의 <span class="blank-mark">[○○]</span> 이상을 임의적립금으로 적립할 수 있다.</p>
           <p>② 임의적립금은 총회에서 결정하는 바에 따라 사업준비금, 사업개발비, 교육 등 특수목적을 위하여 지출할 수 있다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>임의적립금의 적립범위는 정관에 정해야 하며, 사업준비금 외 다양한 목적을 정할 수 있음.</div>
       </article>
 
       <!-- 제4장 총회와 이사회 -->
@@ -1645,9 +1697,8 @@
           <p>⑧ 대의원총회에 관하여는 총회에 관한 사항을 준용하며, 이 경우 “회원”은 “대의원”으로 본다.</p>
           <p>⑨ 대의원총회는 연합회의 합병, 분할 및 해산에 관한 사항은 의결할 수 없다.</p>
         </div>
-        <div class="decision-callout">
-          대의원총회를 두지 않으면 제28조·제29조는 삭제할 수 있습니다.
-        </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>대의원총회를 두지 않기로 한 경우 제28조·제29조는 삭제 가능. 두는 경우 임기·선출방법·자격은 정관 규정 필수.</li><li>대의원 총수가 100명을 초과하는 경우 100명 또는 100명 이상으로 정할 수 있음.</li></ul></div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1664,6 +1715,8 @@
             <li>고의 또는 중대한 과실로 이 연합회의 명예 또는 신용을 훼손시킨 경우</li>
           </ol>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>대의원 의무·자격상실 등은 연합회 특성을 고려해 정관에 따라 규약·규정 등으로 위임 가능.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1703,6 +1756,8 @@
           <p>① 회장은 총회 개최 7일 전까지 회의목적·안건·일시 및 장소를 우편 또는 전자통신매체 등으로 각 회원에게 통지하여야 한다.</p>
           <p>② 회장이 궐위 또는 부득이한 사유로 총회를 소집할 수 없을 때에는 제51조에서 정하고 있는 순으로 이를 소집한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>통지방법은 상대방에게 도달했음이 입증 가능한 방법으로 정하며, 공고 제목에 주요 결정·공고 내용을 포함하는 것이 바람직함.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1736,6 +1791,8 @@
             <li>그 밖에 회장 또는 이사회가 필요하다고 인정하는 사항</li>
           </ol>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>기본자산의 취득·처분, 임원의 보수, 차입금 한도 결정, 중요 사업계획·예산 변경 등은 총회 의결사항에 추가하는 것이 바람직함.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1775,6 +1832,8 @@
           <p class="vote-equal-only">연합회의 회원은 출자좌수 및 조합원 수에 관계없이 회원당 <strong>1개</strong>의 의결권과 선거권을 갖는다.</p>
           <p class="vote-tiered-only" style="display:none;">연합회는 회원인 조합의 <span class="blank-mark">[조합원 수(또는 출자좌수, 연합회 사업참여량)]</span>에 따라 <span class="blank-mark">[○당 ○개]</span>의 의결권과 선거권을 갖는다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>회원 조합의 조합원 수, 출자좌수, 연합회 사업참여량 등에 따라 차등 부여 가능. 차등을 둘 경우 구체적 기준을 정관에 명시하여야 함.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1823,6 +1882,8 @@
           <p>⑥ 감사는 필요하면 회의의 목적사항과 소집이유를 서면에 적어 회장에게 제출하여 이사회 소집을 청구할 수 있다. 이 경우 감사가 청구를 하였는데도 회장이 지체 없이 이사회를 소집하지 아니하면 그 청구한 감사가 이사회를 소집절차를 밟아야 한다.</p>
           <p>⑦ 제5항과 제6항의 경우 회장이 의장의 직무를 행할 수 없을 경우에는 제51조에 정한 순서대로 회장의 직무를 대행할 이사가 그 직무를 대행한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>회원 10인 미만인 경우 총회 의결에 따라 이사회를 두지 않을 수 있음. 이사의 종류 및 명칭은 필요에 따라 달리 정할 수 있음.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1843,6 +1904,8 @@
           <p>② 이사회는 제59조 각 호의 사업을 수행하기 위하여 필요한 위원회를 설치 운영할 수 있다.</p>
           <p>③ 제2항의 위원회 구성 및 운영에 관하여는 별도 규정으로 정한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>법 제29조의 필요적 총회 의결사항은 이사회에 위임 불가. 제1항제5호(간부직원 임면 승인)는 권고사항.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1878,6 +1941,8 @@
           <p>① 연합회의 임원으로 회장 1명을 포함한 3명 이상 <span class="blank-mark">[○]</span>명 이내의 이사와 1명 이상 <span class="blank-mark">[○]</span>명 이내의 감사를 둔다.</p>
           <p>② 제1항의 임원 중 이사회의 호선에 의해 상임임원을 둘 수 있다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>법정 최소 정수(회장 1명 포함 이사 3명, 감사 1명)를 벗어나지 않는 범위에서 정관으로 규정.</div>
       </article>
 
       <article id="art-45" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1893,6 +1958,8 @@
           <p>⑤ 회원에 속한 법인 조합원이 연합회의 임원인 경우 그 법인 조합원은 임원의 직무를 수행할 사람을 선임하고, 그 선임한 사람의 성명과 주소를 조합원에게 통지하여야 한다.</p>
           <p>⑥ 제1항~제4항의 선거 방법, 절차 등에 관하여는 별도의 선거관리규정으로 정한다.</p>
         </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>임원은 회원에 속한 조합원 중에서 선출하며, 회장은 이사 중에서 선출(회장 외 이사의 명칭은 자율).</li><li>감사는 회계지식이 있고 중립적인 입장에서 직무를 수행할 수 있는 사람으로 선임.</li></ul></div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1924,6 +1991,8 @@
             <li>전화(문자메시지를 포함한다)·팩스·컴퓨터통신(전자우편을 포함한다)을 이용한 지지 호소</li>
           </ol>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>헌법재판소 위헌결정(2018헌가12) 취지를 반영해 선거운동 제한 기간을 ‘선거일 공고일부터 선거일까지의 기간’으로 명시할 것을 권고.</div>
       </article>
 
       <article id="art-47" class="article-card needs-decision searchable-item" data-decision="true">
@@ -1954,6 +2023,8 @@
           <p>⑧ 위원은 선거관리사무를 행함에 있어 공정을 기하여야 한다.</p>
           <p>⑨ 그 밖에 위원회의 기능·구성 및 운영 등에 관하여 필요한 사항은 선거관리규정으로 정할 수 있다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>선거관리위원회를 두지 않을 경우 해당 조항 삭제 가능. 위원 자격을 회원만으로 제한하거나 세부 운영을 규약·규정으로 위임 가능.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -1987,6 +2058,8 @@
           <p>② 임원은 연임할 수 있다. 다만, 회장은 두 차례만 연임할 수 있다.</p>
           <p>③ 결원으로 인하여 선출된 임원의 임기는 전임자의 임기종료일까지로 한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>임원의 임기는 4년 범위 안에서 정관으로 규정하여야 함.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2013,6 +2086,8 @@
           <p>③ 회장이 부득이한 사유로 직무를 수행할 수 없을 때에는 미리 이사회가 정한 순서대로 그 직무를 대행하고 해당자가 2인 이상일 경우에는 연장자 순으로 한다.</p>
           <p>④ 제3항의 경우와 회장이 권한을 위임한 경우를 제외하고는 회장이 아닌 이사는 연합회를 대표할 수 없다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>회장과 이사의 업무집행 내용은 정관으로 정하며, 직무대행 순서는 이사회 의결 또는 규정 등으로 정할 수 있음.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2050,6 +2125,8 @@
           <p>④ 감사는 총회 또는 이사회에 출석하여 의견을 진술할 수 있다.</p>
           <p>⑤ 제1항의 감사보고서 제출에 있어서 감사가 2인 이상인 경우 감사의 의견이 일치하지 아니할 경우에는 각각 의견을 제출할 수 있다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>연간 총회 개최계획 등 구체적 사정을 고려하여 감사의 총회 보고 횟수를 정관에 규율할 것을 권고.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2060,6 +2137,8 @@
         <div class="article-content">
           <p>연합회가 회장을 포함한 이사와 소송을 하는 때에는 감사가 연합회를 대표한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>회원 권리보호를 위해 이사와 연합회의 이해충돌 사안(계약 등)에 대해서도 감사의 대표권을 인정하는 것이 바람직함.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2100,6 +2179,8 @@
           <p>⑤ 임원의 해임을 의결하는 총회에서 해당 임원은 의결에 참가할 수 없다.</p>
           <p>⑥ 임원의 해임 사유, 해임 절차 등에 관하여 기타 필요한 사항은 규약으로 정한다.</p>
         </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>임원이 법정 의무·직무를 위반한 사유가 있을 때에 한해 요구 가능하며, 총회 의견 진술 기회는 반드시 부여.</li><li>해임 이유 통보방식·시기는 정관에 규정하고, 기타 해임사유·절차는 규약·규정으로 정할 것을 권고.</li></ul></div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2121,6 +2202,8 @@
             <li>사업결과 보고서</li>
           </ol>
         </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>결산보고서는 경영공시 필수자료이므로 공개사항으로 규정 권고. 임원 개인정보보호 등 정당한 사유 시 사본청구 제한 규정 가능.</li><li>사업결과 보고서에 제59조의 법정 필수사업(제3~5호)은 반드시 포함되어야 함.</li></ul></div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2157,9 +2240,8 @@
           <p>② 연합회의 사업은 관계 법령에서 정하는 목적·요건·절차·방법 등에 따라 적법하고 타당하게 시행되어야 한다.</p>
           <p>③ 제1항과 제2항에도 불구하고 연합회는 「통계법」 제22조제1항에 따라 <strong>국가데이터처장</strong>이 고시하는 한국표준산업분류에 의한 금융 및 보험업을 영위할 수 없다.</p>
         </div>
-        <div class="decision-callout">
-          제3~5호는 법정 필수이며, 공제사업은 설립인가 후 별도 인가 대상이라 설립 정관에서는 제외했습니다.
-        </div>
+      
+        <div class="official-note"><div class="note-label">공식 권고·유의사항</div><ul><li>제3호~제5호의 필수사업은 반드시 포함되어야 함.</li><li>공식 예시 제59조의2(공제사업)는 설립인가 후 별도 인가(회원 10인↑, 출자금 1억↑) 대상이므로 설립 신청 시 삭제.</li></ul></div>
       </article>
 
       <article id="art-60" class="article-card needs-decision searchable-item" data-decision="true">
@@ -2175,9 +2257,8 @@
           </ol>
           <p>② 회원인 협동조합의 조합원이 연합회의 사업을 이용하는 경우에는 이 연합회의 회원이 이용한 것으로 본다. 다만, 공제사업의 경우에는 그러하지 아니하다.</p>
         </div>
-        <div class="decision-callout">
-          비회원 이용을 허용하려면 조건을 각 호에 구체적으로 명시해야 합니다.
-        </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>회원이 아닌 자에게 사업을 이용하게 할 경우 정관에 그 조건을 구체적으로 명시하여야 함.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2192,6 +2273,8 @@
             <p>③ 이사회가 총회에서 확정된 사업계획과 예산을 변경한 때에는 차기 총회에서 사후 변경승인을 받아야 한다.</p>
           </div>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>사업계획 수립 주체와 기간을 정관에 규정할 것을 권고.</div>
       </article>
 
       <!-- 제7장 회계 -->
@@ -2230,6 +2313,8 @@
             <li><span class="blank-mark">[○○자금]</span></li>
           </ol>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>특정사업·특정자금을 일반회계와 구분 경리할 필요가 있을 때 설치하며, 필요하지 않을 경우 조항 삭제 가능.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2274,6 +2359,8 @@
           <p>③ 잉여금배당의 방법, 절차 등은 규약으로 정한다.</p>
           <p>④ 연합회는 제66조에 따른 손실금의 보전과 제25조 및 제26조에 따른 적립금 적립 및 제1항에 따른 배당을 실시한 후에 잔여가 있을 때에는 총회의 결의로 잉여금을 다음 회계연도에 이월할 수 있다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>배당 방법은 회원 재산권 관련 중요사항으로 총회 결의 권고. 이용실적·출자액 비율 외 추가 기준 설정 및 절차의 규약·규정 위임 가능.</div>
       </article>
 
       <!-- 제8장 합병·분할 및 해산 -->
@@ -2303,6 +2390,8 @@
           </ol>
           <p>② 회장은 연합회가 해산한 때에는 지체 없이 회원에게 통지하고 공고하여야 한다.</p>
         </div>
+      
+        <div class="official-note"><span class="note-label">공식 권고·유의사항</span>필요한 해산 사유를 추가로 정관으로 정할 수 있음.</div>
       </article>
 
       <article class="article-card searchable-item">
@@ -2340,6 +2429,9 @@
         <div class="decision-callout corp-nonprofit-only" style="display:none;">
           비영리법인형은 위 3곳 중 1곳을 정관에 특정해야 합니다.
         </div>
+      
+        <div class="official-note corp-general-only"><span class="note-label">공식 권고·유의사항</span>잔여재산 분배방법은 정관으로 정함.</div>
+        <div class="official-note corp-nonprofit-only" style="display:none;"><span class="note-label">공식 권고·유의사항</span>제1호~제3호(유사 목적 이종협동조합연합회, 비영리법인·공익법인, 국고) 중 하나를 정관으로 정하여야 함.</div>
       </article>
 
       <!-- 부칙 -->
