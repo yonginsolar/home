@@ -4906,7 +4906,6 @@ if (error || !data) throw error || new Error('PLANT_NOT_FOUND');
 	document.getElementById('plant-capacity').value = data.capacity;
 	document.getElementById('plant-order').value = data.display_order;
 	document.getElementById('plant-location').value = data.location || '';
-	document.getElementById('plant-area').value = data.area || '';
 	document.getElementById('plant-date').value = data.completion_date || '';
 	document.getElementById('plant-status').value = data.status;
 	document.getElementById('plant-url').value = data.monitor_url || '';
@@ -4940,7 +4939,7 @@ placeholder.style.display = 'block';
 	} else {
 	// 신규 모드
 	const maxOrder = g_plants.length > 0 ? Math.max(...g_plants.map(p => p.display_order)) : 0;
-	['plant-name','plant-capacity','plant-url','plant-location','plant-area','plant-date','plant-img-url','plant-img-original','plant-owner-name','plant-participation-capacity','plant-participation-share','plant-public-note'].forEach(id => document.getElementById(id).value = '');
+	['plant-name','plant-capacity','plant-url','plant-location','plant-date','plant-img-url','plant-img-original','plant-owner-name','plant-participation-capacity','plant-participation-share','plant-public-note'].forEach(id => document.getElementById(id).value = '');
 
 	document.getElementById('plant-project-type').value = 'direct';
 	document.getElementById('plant-participation-method').value = 'equity';
@@ -5028,7 +5027,7 @@ p_id: document.getElementById('plant-id').value || null,
 	p_display_order: order,
 p_progress: progress,
 p_location: document.getElementById('plant-location').value,
-p_area: document.getElementById('plant-area').value,
+p_area: null,
 p_completion_date: document.getElementById('plant-date').value || null,
 p_image_url: document.getElementById('plant-img-url').value,
 p_monitor_url: document.getElementById('plant-url').value || null,

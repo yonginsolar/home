@@ -832,7 +832,7 @@
       !narrow ? read(client, 'sun_village_total_manager_context') : null,
       !narrow && enabled(runtime, 'vote') ? read(client, 'is_election_admin') : null,
       state.items.some(item => item[0] === 'btnAdmin') ? read(client, 'sun_village_workspace_context') : null,
-      full && set.has('site.admin')
+      set.has('site.admin')
         ? read(client,'coop_power_plants',{p_action:'access'}) : null
     ]);
     if (ticket !== generation) return;
@@ -855,9 +855,9 @@
     }
     if (festival?.allowed === true) state.items.push(['btnFestivalReceipts', '매출·재고 관리', 'festival_receipts.html', '', [], '▦', true]);
     if (platform?.is_platform_admin === true) {
-      state.items.push(['btnPowerMonitorAdmin', '발전소 관리', 'power_monitor_admin.html', '', [], '☀', true]);
       state.items.push(['btnPlatform', '조합 생성·운영 제어', 'platform_admin.html', '', [], '⚒']);
-    } else if (coopPlant?.allowed === true) {
+    }
+    if (coopPlant?.allowed === true) {
       state.items.push(['btnPowerMonitorAdmin', '발전소 관리', 'coop_power_plants.html', '', [], '☀', true]);
     } else if (monitor?.allowed === true && safeMonitor(monitor.url)) {
       state.items.push(['btnPowerMonitorAdmin', '발전소 모니터링', safeMonitor(monitor.url), '', [], '☀', true]);

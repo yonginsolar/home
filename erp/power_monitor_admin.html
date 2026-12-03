@@ -16,7 +16,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
-  <title>발전소 관리</title>
+  <title>전 조합 모니터 연결 · 통합 관리자</title>
   <script src="/shared/tenant_head.js?v=20260916-1"></script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
@@ -157,7 +157,7 @@
   <link rel="stylesheet" href="./mobile_tasks.css?v=1.0.1">
   <meta name="erp-workspace-revision" content="20261010.9">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-workspace-1" defer integrity="sha384-MJlf+NZO6RfL+Gql+RWqdjAos9dJPfhi4CsPDYJF3kAZNZES325DPessHTV6DMEk" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-scope-2" defer integrity="sha384-E6kqRqazIOCsmoXRlAr6HXXluudd+X+qBVJUhIjFXwzMHMs32xC4VrMCOcG63wtz" crossorigin="anonymous"></script>
   <script src="/erp/number_input_v2.js" integrity="sha384-fID83igBzdkXCKo3AZ85CVEoQAtfgslvW4x0WcYPJLwaJ+RF/S/aBF0DQDdNTwr2" crossorigin="anonymous"></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link href="/shared/plant_presentation_v1.css?v=1.0.0" rel="stylesheet" integrity="sha384-IUwUZKGzDtOur7cSHBDobm+fHq/jyRERQ6QqcUFyX33fxvVEmzBjoCYhGmGn6s8b" crossorigin="anonymous">
@@ -171,11 +171,11 @@
     <section class="hero-card">
       <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
         <div>
-          <div class="eyebrow">INTEGRATED OPERATIONS</div>
-          <h1 class="page-title">발전소 관리</h1>
-          <p class="subcopy">발전소 기본정보와 점검·작업 이력, 모니터링을 한곳에서 확인합니다.</p>
+          <div class="eyebrow">통합 관리자 전용 · 전 조합 모니터 연결</div>
+          <h1 class="page-title">전 조합 모니터 연결</h1>
+          <p class="subcopy">모니터 초기 연결, 수집기 매핑과 업체 연락처를 관리합니다.</p>
         </div>
-        <button class="btn btn-outline-secondary btn-sm" type="button" onclick="location.href='index.html'" data-erp-home-link>ERP 홈</button>
+        <a class="btn btn-outline-secondary btn-sm" href="/erp/platform_admin.html">통합 관리자로 돌아가기</a>
       </div>
       <div class="scope-bar">
         <div>
@@ -315,11 +315,6 @@
         </div>
         <div class="modal-body p-4">
           <div class="alert hidden" id="plantEditorStatus" role="status" aria-live="polite"></div>
-          <div class="plant-filter-row" aria-label="발전소 관리 탭">
-            <button class="btn btn-sm btn-outline-secondary" type="button" id="plantInfoTab" aria-pressed="true">기본정보 · 모니터링</button>
-            <button class="btn btn-sm btn-outline-secondary" type="button" id="plantHistoryTab" aria-pressed="false">점검 · 작업 이력</button>
-          </div>
-          <div id="plantWorkContent" hidden></div>
           <div class="row g-4" id="plantInfoPane">
             <div class="col-lg-4">
               <div class="coop-plant-photo-frame plant-photo-editor" id="plantEditorPhotoBox">
@@ -346,10 +341,6 @@
                 <div class="col-md-8">
                   <label class="form-label fw-bold" for="plantEditorLocation">주소·설치 위치</label>
                   <input class="form-control" id="plantEditorLocation" maxlength="300">
-                </div>
-                <div class="col-md-4">
-                  <label class="form-label fw-bold" for="plantEditorArea">부지·설치 면적</label>
-                  <input class="form-control" id="plantEditorArea" maxlength="120" placeholder="예: 1,240㎡">
                 </div>
                 <div class="col-md-4">
                   <label class="form-label fw-bold" for="plantEditorCompletionDate">준공일</label>
@@ -491,7 +482,7 @@
   </div>
 
   <script src="/shared/plant_presentation_v1.js?v=1.0.0" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous"></script>
-  <script src="/erp/power_plant_workspace_v2.js?v=1.0.0" integrity="sha384-G8tEiIx4xyxVTfTiIAemMn6Bu585mgfd20aMDhsQm81mSJetplJBu7vZqSguZ107" crossorigin="anonymous"></script>
+  <script src="/erp/power_plant_workspace_v2.js?v=1.0.1" integrity="sha384-1qfCJPBSv83xoSJX60Vkc9oN5iGpzBR8XvReIjfAoBlN+q6IoCgFz52byQd0yFfc" crossorigin="anonymous"></script>
   <script src="power_monitor_import.js?v=1.0.0" integrity="sha384-/chJd9cvrGCVsSLQnEHYSmZmtmfiFOgQtYOc9dJgLNBx1wgP5rOU8Qq0dQVMkDuJ" crossorigin="anonymous"></script>
   <script src="platform_expo_list_visibility.js?v=1.0.0" integrity="sha384-jQfX74BjJ0bQC4PpPyaBxDVW4rttEgTzmEVSK8aTj3FM5kVJiOotLX2deehG3X1X" crossorigin="anonymous"></script>
   <script>
@@ -1238,7 +1229,6 @@
         setPlantEditorValue('plantEditorName', sitePlant?.name || monitorPlant?.full_name || monitorPlant?.short_name || '');
         setPlantEditorValue('plantEditorCapacity', sitePlant?.capacity_kw ?? monitorPlant?.capacity_kw ?? '');
         setPlantEditorValue('plantEditorLocation', sitePlant?.location || monitorPlant?.location_label || '');
-        setPlantEditorValue('plantEditorArea', sitePlant?.area || '');
         setPlantEditorValue('plantEditorCompletionDate', sitePlant?.completion_date || '');
         setPlantEditorSelectValue('plantEditorStatusSelect', plantEditorStatusValue(sitePlant,monitorPlant), '');
         setPlantEditorValue('plantEditorProgress', sitePlant?.progress_rate);
@@ -1252,8 +1242,6 @@
         meter.value=monitorPlant?.id||'';
         meter.disabled=!editingPlantContext.dashboardId;
         syncEditorVisibility(false);
-        setPlantEditorTab(false);
-        document.getElementById('plantHistoryTab').disabled=!sitePlant;
         setPlantEditorValue('plantEditorOrder', sitePlant?.display_order ?? monitorPlant?.display_order ?? 0);
         setPlantEditorValue('plantEditorMonitorUrl', sitePlant?.monitor_url || '');
         setPlantEditorValue('plantEditorNote', sitePlant?.public_note || '');
@@ -1365,7 +1353,7 @@
           display_order: Number(document.getElementById('plantEditorOrder').value || 0),
           progress_rate: progress,
           location: String(document.getElementById('plantEditorLocation').value || '').trim() || null,
-          area: String(document.getElementById('plantEditorArea').value || '').trim() || null,
+          area: null,
           completion_date: document.getElementById('plantEditorCompletionDate').value || null,
           image_url: imageUrl || null,
           image_fit:photo.fit,image_focus:photo.focus,monitor_revision:monitorData.settings_revision,
@@ -1569,50 +1557,7 @@
       }
     }
 
-    let plantWorkController=null,plantWorkAsset=null,plantView='plants';
-    function readPlantWorkAsset(){
-      if(window.PlantWorkHistory)return Promise.resolve(window.PlantWorkHistory);
-      if(plantWorkAsset)return plantWorkAsset;
-      plantWorkAsset=new Promise((resolve,reject)=>{
-        const script=document.createElement('script');
-        script.src='/erp/plant_work_history.js?v=1.0.2';script.crossOrigin='anonymous';
-        script.integrity='sha384-VMW6kKY3V5EWPzRbxaa6sdvq5oajCEuOoeWQ4Rru4FEyYRz16gFnqbvg7Y8FhB4d';
-        script.onload=()=>window.PlantWorkHistory?resolve(window.PlantWorkHistory):reject(new Error('PLANT_WORK_UNAVAILABLE'));
-        script.onerror=()=>reject(new Error('PLANT_WORK_UNAVAILABLE'));
-        document.head.append(script);
-      }).catch(error=>{plantWorkAsset=null;throw error;});
-      return plantWorkAsset;
-    }
-    function plantWorkContext(){
-      const coop=editingPlantContext?.coopId||String(monitorData?.dashboard?.coop_id||monitorData?.selected?.coop_id||'');
-      return {coopId:coop,actorId:monitorReadOwner.userId,allowed:!!monitorReadOwner.userId&&!!coop,
-        plants:getAvailableHomepagePlants(coop).filter(p=>p.id===editingPlantContext?.sitePowerPlantId)};
-    }
-    async function setPlantEditorTab(history){
-      document.getElementById('plantInfoPane').hidden=history;
-      document.getElementById('plantWorkContent').hidden=!history;
-      document.getElementById('savePlantInfoButton').hidden=history;
-      document.getElementById('plantInfoTab').setAttribute('aria-pressed',String(!history));
-      document.getElementById('plantHistoryTab').setAttribute('aria-pressed',String(history));
-      if(history&&!plantWorkController){
-        const editor=editingPlantContext,owner=monitorReadOwner,host=document.getElementById('plantWorkContent');
-        host.textContent='점검 · 작업 이력을 불러오는 중입니다.';
-        try{
-          const api=await readPlantWorkAsset();
-          if(host.hidden||editor!==editingPlantContext||owner!==monitorReadOwner||window.frameElement?.hidden)return;
-          if(!plantWorkController){
-            plantWorkController=api.create({client:_supabase,getContext:plantWorkContext,container:host,
-              basicContainer:document.createElement('div'),onEditPlant:()=>setPlantEditorTab(false)});
-            document.querySelectorAll('#plantWorkContent select,#plantWorkContent input').forEach(el=>el.setAttribute('data-erp-query-control',''));
-          }
-        }catch{
-          if(!host.hidden&&editor===editingPlantContext&&owner===monitorReadOwner)host.textContent='이력을 불러오지 못했습니다. 점검 · 작업 이력 탭을 다시 눌러 주세요.';
-          return;
-        }
-      }
-      if(history)plantWorkController?.sync();
-      plantWorkController?.activate(history);
-    }
+    let plantView='plants';
     function syncEditorVisibility(reset){
       const meter=findMonitorPlant(document.getElementById('plantEditorMeter').value);
       const operating=document.getElementById('plantEditorStatusSelect').value==='운영중';
@@ -1651,6 +1596,11 @@
           setTimeout(() => { location.href = 'index.html'; }, 1200);
           return;
         }
+        if(new URLSearchParams(location.search).get('from')!=='platform'){
+          window.ErpWorkspaceResume.navigate('/erp/platform_admin.html');
+          document.querySelector('.page-shell').hidden=true;
+          return;
+        }
         monitorReadOwner = { userId:userData.user.id, revision:monitorReadOwner.revision + 1 };
         _supabase.auth.onAuthStateChange((event, session) => {
           if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id !== monitorReadOwner.userId)) {
@@ -1659,7 +1609,6 @@
             monitorReadSequence++;
             monitorData = null; vendorContacts = [];
             plantImport?.pause();
-            plantWorkController?.pause();plantWorkController?.sync();
             plantInfoModal?.hide();vendorContactModal?.hide();
             document.querySelector('.page-shell').hidden = true;
           }
@@ -1669,7 +1618,7 @@
           const result=await _supabase.rpc('platform_get_context');
           if(result.error)throw result.error;
           return result.data?.is_platform_admin===true;
-        },busy:()=>isDirty||visibilityPending||!!editingPlantContext||plantWorkController?.hasDraft(),refresh:()=>loadData(currentScopeKey,true,{allowHidden:true})});
+        },busy:()=>isDirty||visibilityPending||!!editingPlantContext,refresh:()=>loadData(currentScopeKey,true,{allowHidden:true})});
         autoRefreshTimer = setInterval(() => {
           if (!isDirty && !document.hidden && !window.frameElement?.hidden) loadData(currentScopeKey, true);
         }, 180000);
@@ -1693,8 +1642,6 @@
         notify:part=>{if(part==='status')syncEditorVisibility(true);}
       });
       el('plantEditorMeter').addEventListener('change',()=>syncEditorVisibility(true));
-      el('plantInfoTab').onclick=()=>setPlantEditorTab(false);
-      el('plantHistoryTab').onclick=()=>setPlantEditorTab(true);
       el('copyMonitorLink').onclick=async()=>{
         const value=el('openMonitorLink').getAttribute('href');
         if(!value)return;
@@ -1754,7 +1701,6 @@
       });
       document.getElementById('savePlantInfoButton').addEventListener('click', savePlantInfo);
       plantInfoModalElement.addEventListener('hidden.bs.modal', () => {
-        setPlantEditorTab(false);
         plantBaseline=null;
         clearPlantPhotoObjectUrl();
         editingPlantContext = null;
@@ -1791,7 +1737,7 @@
         markDirty();
       });
       window.addEventListener('beforeunload', (event) => {
-        if (!isDirty && !settingsSavePending && !plantWorkController?.hasDraft() && !(editingPlantContext&&plantBaseline&&(
+        if (!isDirty && !settingsSavePending && !(editingPlantContext&&plantBaseline&&(
           editingPlantContext.imageUrl!==plantBaseline.image || plantBaseline.inputs.some(({node,value,checked,files})=>
             node.value!==value||node.checked!==checked||files.length!==(node.files?.length||0)||files.some((f,i)=>node.files[i]!==f))))) return;
         event.preventDefault();

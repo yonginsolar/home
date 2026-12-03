@@ -5,11 +5,24 @@
     const editor=el('coopPlantFormDialog'),form=el('coopPlantForm'),fields=el('coopPlantFields'),save=el('coopPlantSave');
     const retry=el('coopPlantRetry'),notice=el('coopPlantFormState');
     const drafts=new Map(),writes=new Map();
-    const keys=['name','status','capacity','progress','location','completion_date','area','note','image_url','image_fit','image_focus'];
+    const keys=['name','status','capacity','progress','location','completion_date','note','image_url','image_fit','image_focus',
+      'project_type','participation_method','project_owner_name','participation_capacity','participation_share_percent','generation_calc_method','display_order','monitor_url','monitor_id','monitor_public'];
+    const numerics=new Set(['capacity','progress','participation_capacity','participation_share_percent','display_order']);
+    const participation=new Set(['participation_method','project_owner_name','participation_capacity','participation_share_percent','generation_calc_method']);
+    const opsGroups=[
+      ['부지 · 임대차',[['landlord_name','임대기관/건물주명'],['landlord_contact','담당자·연락처'],['lease_start_date','임대차 시작일','date'],['lease_end_date','임대차 만료일','date'],['area','부지·설치 면적'],['lease_fee_note','연간 임대료·사용료 메모','textarea',500]]],
+      ['설비 제원 · 보증',[['install_type','설치 형태',['옥상형','지붕형','주차장형','나대지형','기타']],['module_spec','모듈 제조사·모델·장수','textarea',500],['inverter_spec','인버터 제조사·모델·대수','textarea',500],['inverter_warranty_end_date','인버터 무상보증 만료일','date']]],
+      ['안전관리 · 시공사 · 보험',[['safety_manager_company','전기안전관리 대행업체'],['safety_manager_contact','담당자·연락처'],['epc_om_company','시공사 / O&M 유지보수 업체'],['epc_om_contact','시공사 / O&M 연락처'],['insurance_company','보험사·상품명'],['insurance_end_date','보험 만기일','date']]],
+      ['행정 · 정산 번호 및 내부 메모',[['kepco_customer_no','한전 고객번호','copy'],['license_no','발전사업허가번호','copy'],['rec_facility_code','REC 설비코드','copy'],['internal_memo','내부 운영 메모','textarea',2000]]]
+    ];
+    const opsKeys=opsGroups.flatMap(([,group])=>group.map(([key])=>key)),opsDrafts=new Map(),opsWrites=new Map();
+    const opsForm=el('coopPlantOpsForm'),opsFields=el('coopPlantOpsFields'),opsSave=el('coopPlantOpsSave'),opsStatus=el('coopPlantOpsStatus'),opsRetry=el('coopPlantOpsRetry');
+    let detailTab='public',history=null,historyAsset=null,opsIntent=0,historyIntent=0,authorizedCoop='';
     const plantUI=global.CoopPlantWorkspace, photoEl=el('coopPlantPhoto'),fileEl=el('coopPlantImage');
     const input=name=>form.elements.namedItem(name);
     const controls=plantUI.bindEditor({status:input('status'),progress:input('progress'),stageHost:el('coopPlantStageChoices'),
-      fit:input('image_fit'),focus:input('image_focus'),photoHost:el('coopPlantPhotoOptions'),img:photoEl});
+      fit:input('image_fit'),focus:input('image_focus'),photoHost:el('coopPlantPhotoOptions'),img:photoEl,
+      notify:kind=>{if(kind==='status')syncMonitorControls(true);}});
     let actor='',scope=null,tab='plants',listRequest=null,selected=null,revision=0,ticket=0,verified=false,photoObject='',pendingToggle=null;
     const visible=()=>!root.hidden && !global.frameElement?.hidden;
     const rootStatus=message=>{el('plantStatus').textContent=message;};
@@ -17,10 +30,38 @@
     const active=op=>!!op && editor.open && selected===op && op.token===ticket && op.owner===actor && verified && visible();
     const normalized=status=>['건설중','건설 중','공사 중'].includes(String(status||'').trim())?'공사중':String(status||'').trim();
     const number=value=>value==null||value===''?null:Number(value);
-    const readFields=()=>Object.fromEntries(keys.map(key=>[key,['capacity','progress'].includes(key)?number(global.ERPNumberInput.raw(input(key).value)):input(key).value.trim()||null]));
+    const readFields=()=>Object.fromEntries(keys.map(key=>{
+      const n=input(key);
+      if(n.type==='checkbox')return [key,n.checked];
+      if(participation.has(key)&&input('project_type').value!=='participation')return [key,key==='generation_calc_method'?'direct_full':null];
+      const raw=(n.value||'').trim();
+      return [key,numerics.has(key)?number(global.ERPNumberInput.raw(raw)):raw||null];
+    }));
     const draftKey=(id,subject=actor)=>subject+':'+id;
     const snapshot=obj=>JSON.stringify(keys.map(k=>obj[k]??null));
     const file=()=>fileEl.files?.[0]||null;
+    const mk=(tag,txt,cls)=>{const n=root.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n;};
+    function syncParticipation(){
+      const on=input('project_type').value==='participation',box=el('coopParticipationFields');
+      box.hidden=!on;box.disabled=!on;
+      if(on&&!input('generation_calc_method').value)input('generation_calc_method').value='excluded';
+    }
+    function syncMonitorControls(automatic=false){
+      const can=!!selected?.row&&!!scope?.dashboard_id,chosen=input('monitor_id').value;
+      const b=input('monitor_public'),locked=!!chosen&&input('monitor_id').selectedOptions[0]?.disabled,available=can&&!!chosen&&!locked;
+      input('monitor_id').disabled=!can;
+      b.disabled=!available||normalized(input('status').value)!=='운영중';
+      if(b.disabled&&!locked)b.checked=false;
+      else if(automatic&&!b.disabled)b.checked=true;
+    }
+    function setMonitorChoices(row){
+      const select=input('monitor_id');
+      select.replaceChildren(new Option('연결 안 함',''));
+      for(const m of scope.monitor||[])if(!m.site_id||m.site_id===row.id)select.append(new Option(m.name||'수집 발전소',m.id));
+      if(row.monitor_id&&![...select.options].some(n=>n.value===row.monitor_id)){
+        const inactive=new Option('연결된 수집기 · 현재 선택 불가',row.monitor_id);inactive.disabled=true;select.append(inactive);
+      }
+    }
     function showPhoto(){
       if(photoObject)URL.revokeObjectURL(photoObject);
       photoObject=file()?URL.createObjectURL(file()):'';
@@ -37,9 +78,10 @@
       for(const key of keys){
         const node=form.elements.namedItem(key), value=key==='status'?normalized(row[key]):row[key];
         if(key==='status'&&value&&![...node.options].some(o=>o.value===value)){const option=root.createElement('option');option.value=option.textContent=value;node.append(option);}
-        node.value=value??'';
+        if(node.type==='checkbox')node.checked=value===true;
+        else node.value=value??(key==='project_type'?'direct':'');
       }
-      controls.set(row);showPhoto();
+      controls.set(row);syncParticipation();syncMonitorControls();global.ERPNumberInput.refresh(form);showPhoto();
     }
     function holdDraft(op=selected){
       if(!op?.row||!editor.open)return;
@@ -48,11 +90,49 @@
       else {
         const previous=drafts.get(draftKey(op.id,op.owner));
         drafts.set(draftKey(op.id,op.owner),{input,file:file(),base:op.conflict&&previous?.base?previous.base:op.base,
-          revision:op.conflict&&previous?previous.revision:op.row.revision});
+          revision:op.conflict&&previous?previous.revision:op.row.revision,
+          monitorExpected:op.conflict&&previous?previous.monitorExpected:op.monitorExpected});
       }
     }
     function close(){
-      holdDraft();selected=null;ticket++;if(editor.open)editor.close();restoreFile(null);
+      holdDraft();rememberOps();history?.pause();opsIntent++;historyIntent++;
+      selected=null;ticket++;if(editor.open)editor.close();restoreFile(null);el('coopPlantHistory').hidden=true;
+    }
+    function paintSummary(row,summary=row?.summary){
+      if(!row)return;
+      el('coopPlantFormHeading').textContent=row.name||'발전소 상세 · 관리';
+      const meter=scope?.monitor.find(m=>m.id===row.monitor_id||m.site_id===row.id),stage=global.CoopPlantPresentation.stage(row.progress);
+      const kW=plantUI.metric(meter,'current_kw'),text=[
+        row.capacity==null?'':plantUI.fmt(row.capacity)+' kW',
+        [plantUI.statusOf(row.status),stage?.currentTitle].filter(Boolean).join(' · '),
+        kW==null?'실시간 발전량 미확인':'현재 '+plantUI.fmt(kW)+' kW',
+        summary?.last_inspection?'최근 점검 '+summary.last_inspection:'최근 점검 기록 없음',
+        summary?.next_inspection?'다음 점검 '+summary.next_inspection:'다음 점검 미등록',
+        '미조치·진행 중 '+(summary?.open_count??0)+'건',
+        summary?.annual_cost==null?'올해 유지보수 비용 기록 없음':'올해 유지보수 '+plantUI.fmt(summary.annual_cost)+'원'
+      ].filter(Boolean);
+      el('coopPlantSummary').replaceChildren(...text.map(t=>mk('span',t)));
+    }
+    function acceptSummary(summary){
+      if(!summary||!selected?.row)return;
+      selected.row.summary=summary;
+      const item=scope.plants.find(p=>p.id===selected.id);if(item)item.summary=summary;
+      paintSummary(selected.row,summary);
+    }
+    function activateDetailTab(next,focus=false){
+      if(!['public','ops','history'].includes(next)||!selected)return;
+      if(next!==detailTab){
+        if(detailTab==='ops'){rememberOps();opsIntent++;}
+        if(detailTab==='history'){history?.pause();historyIntent++;}
+        detailTab=next;
+      }
+      root.querySelectorAll('[data-detail-tab]').forEach(b=>{
+        const on=b.dataset.detailTab===next;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;
+        el(b.getAttribute('aria-controls')).hidden=!on;
+        if(on&&focus)b.focus({preventScroll:true});
+      });
+      if(next==='ops'&&selected.row)void loadOps(selected);
+      if(next==='history'&&selected.row)void loadHistory(selected);
     }
     const scopeForImport=()=>{
       const allowed=verified && !!actor && !!scope?.dashboard_id && visible() && tab==='plants'
@@ -75,9 +155,21 @@
         b.setAttribute('aria-pressed',String(on));b.classList.toggle('btn-success',on);b.classList.toggle('btn-outline-success',!on);});
       importView?.sync();
     }
-    const filter=plantUI.bindFilter(el('coopPlantFilters'),()=>{if(scope)renderPlants();});
+    const signals=p=>{
+      const s=p.summary||{},d=s.inspection_days,m=[];
+      if(s.action_needed)m.push('조치 필요 '+s.action_needed+'건');
+      if(s.incidents)m.push('장애 대응 중');
+      if(d!=null)m.push(d<0?'점검 기한 초과':d===0?'점검 예정 D-day':'점검 예정 D-'+d);
+      if(s.lease_expiring)m.push('임대차 만료 임박');
+      if(s.insurance_expiring)m.push('보험 만기 임박');
+      if(s.warranty_expiring)m.push('인버터 보증 만료 임박');
+      return m;
+    };
+    const filter=plantUI.bindFilter(el('coopPlantFilters'),()=>{if(scope)renderPlants();},[['attention','조치·만료 확인 필요']]);
     function renderPlants(){
       plantUI.renderList(el('coopPlantCards'),{rows:scope.plants,meters:scope.monitor,filter:filter(),
+        extraFilter:(p,k)=>k==='attention'&&signals(p).length>0,editLabel:'상세 · 관리',
+        extraInfo:p=>{const labels=signals(p);if(!labels.length)return null;const out=mk('div',null,'plant-signal-row mt-1');out.append(...labels.map(s=>mk('span',s,'plant-signal')));return out;},
         onEdit:p=>{if(verified&&visible()&&!editor.open)void open(p.id);},onToggle:toggleMonitor,pending:()=>!!pendingToggle});
     }
     async function toggleMonitor({p,m,box,label}){
@@ -131,10 +223,15 @@
       if(!scope)rootStatus('발전소 목록을 불러오고 있습니다.');
       const work=within(Promise.resolve().then(()=>call('list'))).then(r=>{
         if(!current())return false;
-        if(r?.error?.code==='42501'){verified=false;scope=null;el('plantAuthorized').hidden=true;rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');return false;}
+        if(r?.error?.code==='42501'){invalidateScope();rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');return false;}
         if(!r||r.error||!Array.isArray(r.data?.plants)||!Array.isArray(r.data?.monitor))throw new Error();
+        if(r.data.coop_id!==authorizedCoop){invalidateScope();rootStatus('현재 조합을 다시 확인해 주세요.');return false;}
         scope=r.data;verified=true;
         renderPlants();showRows('coopMonitorCards',scope.monitor,true);
+        const link=el('coopMonitorPublicLink'),publicInfo=scope.dashboard_public;
+        const dashboardUrl=publicInfo?.visible===true?plantUI.source(publicInfo.url):'';
+        el('coopMonitorPublic').textContent=!scope.dashboard_id?'모니터 미연결':publicInfo?.visible?'공개 중':'비공개';
+        link.hidden=!dashboardUrl;if(dashboardUrl)link.href=dashboardUrl;else link.removeAttribute('href');
         el('plantAuthorized').hidden=false;rootStatus('');return true;
       }).catch(()=>{if(current()){el('plantReload').hidden=false;rootStatus('목록을 확인하지 못했습니다.');}return false;})
         .finally(()=>{if(listRequest===work)listRequest=null;importView?.sync();});
@@ -144,12 +241,18 @@
       if(!id||!verified)return;
       const op={id,owner:actor,token:++ticket,row:null};
       selected=op;fields.disabled=true;retry.hidden=true;save.disabled=true;form.reset();showPhoto();
-      notice.textContent='기본정보를 불러오고 있습니다.';if(!editor.open)editor.showModal();
+      setOps(null);opsFields.disabled=true;opsSave.disabled=true;opsRetry.hidden=true;opsStatus.textContent='';
+      el('coopPlantHistory').hidden=true;
+      el('coopPlantAdvanced').open=false;el('coopPlantLegacyMonitor').hidden=true;
+      paintSummary(scope.plants.find(p=>p.id===id));activateDetailTab('public');
+      notice.textContent='공개 정보를 불러오고 있습니다.';if(!editor.open)editor.showModal();
       try{
-        const r=await within(Promise.resolve().then(()=>call('read',{id})));
+        const r=await within(Promise.resolve().then(()=>call('read',{id,public_only:true})));
         if(!active(op))return;
         if(!r||r.error||r.data?.id!==id)throw r?.error||new Error();
-        op.row=r.data;setFields(op.row);op.base=readFields();op.baseline=snapshot(op.base);
+        op.row=r.data;setMonitorChoices(op.row);setFields(op.row);op.base=readFields();op.baseline=snapshot(op.base);
+        op.monitorExpected={id:op.row.monitor_id??null,visible:op.row.monitor_public===true};
+        paintSummary(op.row);el('coopPlantLegacyMonitor').hidden=!op.row.monitor_url;
         const key=draftKey(id),draft=drafts.get(key),writing=writes.get(key);
         if(writing?.unknown && snapshot(op.base)===snapshot(writing.sent)){
           writes.delete(key);
@@ -157,12 +260,13 @@
         }
         const newest=drafts.get(key);
         if(newest){setFields(newest.input);restoreFile(newest.file);}
-        op.conflict=!!newest && newest.revision!==op.row.revision;
+        op.conflict=!!newest && (newest.revision!==op.row.revision||JSON.stringify(newest.monitorExpected)!==JSON.stringify(op.monitorExpected));
         fields.disabled=false;save.disabled=op.conflict||writes.has(key);retry.hidden=!writes.get(key)?.unknown;
         notice.textContent=op.conflict?'다른 곳에서 기본정보가 변경됐습니다. 내 수정 내용은 남아 있습니다.'
           : writes.has(key)?'이전 저장 결과를 확인하고 있습니다.':newest?'작성 중이던 내용을 불러왔습니다.':'';
         if(op.conflict&&!writes.has(key)){retry.hidden=false;retry.textContent='최신 정보에 내 수정 다시 적용';}
         else retry.textContent='다시 확인';
+        if(detailTab!=='public')activateDetailTab(detailTab);
       }catch(error){if(active(op)){notice.textContent=error?.code==='42501'?'이 발전소를 볼 권한이 없습니다.':'정보를 확인하지 못했습니다.';
         retry.hidden=false;retry.textContent='다시 확인';}}
     }
@@ -185,7 +289,10 @@
           catch{await cleanup();return {uploadFailed:true};}
         }
         if(!active(op)||!sameInput()){await cleanup();return {cancelled:true};}
-        return call('save',{id:op.id,revision:op.row.revision,...request.sent});
+        const payload={id:op.id,revision:op.row.revision,...request.sent};
+        if(initial.monitor_id!==op.base.monitor_id||initial.monitor_public!==op.base.monitor_public)payload.monitor_expected=op.monitorExpected;
+        else {delete payload.monitor_id;delete payload.monitor_public;}
+        return call('save',payload);
       }).catch(()=>null);
       const finish=r=>{
         if(writes.get(key)!==request)return;
@@ -196,13 +303,15 @@
         if(!active(op)){
           const d=drafts.get(key);
           if(ok&&d&&snapshot(d.input)===snapshot(initial)&&d.file===chosenFile)drafts.delete(key);
-          else if(ok&&d)drafts.set(key,{input:d.input,file:d.file,base:sent,revision:r.data.revision});
+          else if(ok&&d)drafts.set(key,{input:d.input,file:d.file,base:sent,revision:r.data.revision,
+            monitorExpected:{id:sent.monitor_id,visible:sent.monitor_public}});
           if((ok||denied)&&selected?.id===op.id&&active(selected)&&snapshot(readFields())===selected.baseline)void open(op.id);
           return;
         }
         if(ok){
           const unchanged=sameInput();
           op.row.revision=r.data.revision;op.base=sent;op.baseline=snapshot(sent);
+          op.monitorExpected={id:sent.monitor_id,visible:sent.monitor_public};
           if(file()===chosenFile&&input('image_url').value===(initial.image_url||'')){
             input('image_url').value=sent.image_url||'';restoreFile(null);
           }
@@ -219,8 +328,170 @@
       const r=await within(result);finish(r);
       if(!r)void result.then(final=>{if(final)finish(final);});
     }
+    function setupOps(){
+      for(const [title,group] of opsGroups){
+        const card=mk('section',null,'plant-ops-card'),h=mk('h3',title,'h6'),grid=mk('div',null,'plant-grid');
+        card.append(h,grid);
+        for(const [key,label,type,max=200] of group){
+          const wrap=mk('div'),l=mk('label',label,'form-label mb-1');
+          const input=Array.isArray(type)?mk('select',null,'form-select'):type==='textarea'?mk('textarea',null,'form-control'):mk('input',null,'form-control');
+          if(Array.isArray(type))input.append(new Option('미입력',''),...type.map(v=>new Option(v,v)));
+          else if(type!=='textarea')input.type=type==='date'?'date':'text';
+          input.name=key;input.id='plantOps-'+key;l.htmlFor=input.id;
+          if(input.tagName!=='SELECT')input.maxLength=max;
+          if(type==='textarea')input.rows=2;
+          if(type==='copy'){
+            const controls=mk('div',null,'input-group'),button=mk('button','복사','btn btn-outline-secondary');
+            button.type='button';button.setAttribute('aria-label',label+' 복사');button.onclick=async()=>{
+              const o=selected,value=input.value;if(!active(o)||detailTab!=='ops'||!value)return;
+              try{await navigator.clipboard.writeText(value);if(active(o)&&detailTab==='ops')opsStatus.textContent='복사했습니다.';}
+              catch{if(active(o)&&detailTab==='ops')opsStatus.textContent='복사하지 못했습니다.';}
+            };
+            controls.append(input,button);wrap.append(l,controls);
+          }else wrap.append(l,input);
+          grid.append(wrap);
+        }
+        opsFields.append(card);
+      }
+    }
+    const opsValues=()=>Object.fromEntries(opsKeys.map(k=>[k,opsForm.elements.namedItem(k).value.trim()||null]));
+    const opsShape=v=>JSON.stringify(opsKeys.map(k=>v?.[k]??null));
+    function setOps(values){
+      for(const k of opsKeys){
+        const n=opsForm.elements.namedItem(k),v=values?.[k]||'';
+        if(n.tagName==='SELECT'){
+          for(const opt of [...n.options])if(opt.dataset.legacy)opt.remove();
+          if(v&&![...n.options].some(o=>o.value===v)){const o=new Option(v,v);o.dataset.legacy='1';n.append(o);}
+        }
+        n.value=v;
+      }
+    }
+    function rememberOps(){
+      const op=selected;
+      if(detailTab!=='ops'||!op?.ops||!editor.open)return;
+      const value=opsValues(),key=draftKey(op.id,op.owner),prior=opsDrafts.get(key);
+      if(opsShape(value)===opsShape(op.ops.base))opsDrafts.delete(key);
+      else opsDrafts.set(key,{value,base:op.ops.conflict&&prior?prior.base:op.ops.base,revision:op.ops.conflict&&prior?prior.revision:op.ops.revision});
+    }
+    async function loadOps(op,{force=false,rebase=false}={}){
+      if(!active(op)||detailTab!=='ops'||!op.row||(!force&&op.ops))return;
+      const seq=++opsIntent,key=draftKey(op.id,op.owner),same=()=>active(op)&&detailTab==='ops'&&opsIntent===seq;
+      opsFields.disabled=true;opsSave.disabled=true;opsRetry.hidden=true;setOps(null);
+      opsStatus.textContent='운영 정보를 불러오고 있습니다.';
+      try{
+        const r=await within(call('read',{id:op.id}));
+        if(!same())return;
+        if(!r||r.error||r.data?.id!==op.id||!r.data.ops||!Object.hasOwn(r.data,'ops_revision'))throw r?.error||Error('OPS');
+        const {ops,ops_revision:rv,summary}=r.data,saved=opsDrafts.get(key);
+        const base=Object.fromEntries(opsKeys.map(k=>[k,ops[k]??null]));
+        const changing=opsWrites.get(key);
+        if(changing?.unknown&&opsShape(base)===opsShape(changing.sent)){
+          opsWrites.delete(key);if(saved&&opsShape(saved.value)===opsShape(base))opsDrafts.delete(key);
+        }
+        const draft=opsDrafts.get(key);
+        op.ops={base,revision:rv,conflict:!!draft&&draft.revision!==rv&&!rebase};
+        if(draft&&rebase){
+          const merged={...base};
+          for(const k of opsKeys)if(draft.value[k]!==draft.base[k])merged[k]=draft.value[k];
+          setOps(merged);rememberOps();
+        }else setOps(draft?.value||base);
+        const write=opsWrites.get(key);
+        opsFields.disabled=false;opsSave.disabled=op.ops.conflict||!!write;
+        opsRetry.hidden=!op.ops.conflict&&!write?.unknown;
+        opsRetry.textContent=op.ops.conflict?'최신 정보에 내 수정 다시 적용':'다시 확인';
+        opsStatus.textContent=op.ops.conflict?'다른 곳에서 운영 정보가 변경됐습니다. 내 수정 내용은 남아 있습니다.'
+          :write?'이전 저장 결과를 확인하고 있습니다.':rebase?'최신 운영 정보에 내 수정 항목만 다시 넣었습니다.':draft?'작성 중이던 내용을 불러왔습니다.':'';
+        acceptSummary(summary);
+      }catch(e){
+        if(same()){opsRetry.hidden=false;opsRetry.textContent='다시 확인';opsStatus.textContent=e.code==='42501'?'운영 정보를 볼 권한이 없습니다.':'운영 정보를 불러오지 못했습니다.';}
+      }
+    }
+    async function submitOps(event){
+      event.preventDefault();
+      const op=selected;if(!active(op)||detailTab!=='ops'||!op.ops||op.ops.conflict||opsFields.disabled)return;
+      const key=draftKey(op.id,op.owner),sent=opsValues();if(opsWrites.has(key))return;
+      const write={sent,unknown:false};opsWrites.set(key,write);opsSave.disabled=true;opsRetry.hidden=true;rememberOps();
+      opsStatus.textContent='운영 정보를 저장하고 있습니다.';
+      const job=Promise.resolve().then(()=>active(op)&&detailTab==='ops'
+        ?call('save_ops',{id:op.id,ops_revision:op.ops.revision,ops:sent}):{cancelled:true}).catch(()=>null);
+      function finish(r){
+        if(opsWrites.get(key)!==write)return;
+        if(r?.cancelled){opsWrites.delete(key);return;}
+        const ok=r?.data?.id===op.id&&Object.hasOwn(r.data,'ops_revision'),denied=['42501','PT409','22023','23514','55P03'].includes(r?.error?.code);
+        if(ok||denied)opsWrites.delete(key);else write.unknown=true;
+        if(ok){
+          const cached=opsDrafts.get(key);
+          if(cached&&opsShape(cached.value)===opsShape(sent))opsDrafts.delete(key);
+          else if(cached)opsDrafts.set(key,{...cached,base:sent,revision:r.data.ops_revision});
+        }
+        if(!active(op)||detailTab!=='ops'){
+          if(ok&&active(op)){op.ops=null;acceptSummary(r.data.summary);}
+          return;
+        }
+        if(ok){
+          const same=opsShape(opsValues())===opsShape(sent);
+          op.ops={revision:r.data.ops_revision,base:sent,conflict:false};acceptSummary(r.data.summary);
+          if(same){checkpoint(opsForm);opsStatus.textContent='운영 정보를 저장했습니다.';}
+          else {rememberOps();opsStatus.textContent='먼저 입력한 내용은 저장됐습니다. 이후 변경은 아직 저장되지 않았습니다.';}
+          opsSave.disabled=false;opsRetry.hidden=true;
+        }else{
+          op.ops.conflict=r?.error?.code==='PT409';opsSave.disabled=op.ops.conflict||write.unknown||r?.error?.code==='42501';
+          opsRetry.hidden=!op.ops.conflict&&!write.unknown;opsRetry.textContent=op.ops.conflict?'최신 정보에 내 수정 다시 적용':'다시 확인';
+          opsStatus.textContent=write.unknown?'저장 결과를 확인하지 못했습니다. 다시 확인은 조회만 합니다.':op.ops.conflict?
+            '다른 곳에서 운영 정보가 변경됐습니다. 현재 입력은 그대로 있습니다.':'입력값과 현재 권한을 확인해 주세요.';
+        }
+      }
+      const result=await within(job);finish(result);if(!result)void job.then(late=>{if(late)finish(late);});
+    }
+    function checkpoint(node){resume?.checkpoint?.(node);}
+    function readHistoryAsset(){
+      if(global.CoopPlantHistory)return Promise.resolve(global.CoopPlantHistory);
+      if(historyAsset)return historyAsset;
+      historyAsset=new Promise((resolve,reject)=>{
+        const s=root.createElement('script');s.src='/erp/coop_plant_history.js?v=1.0.0';s.integrity='sha384-EhQOhfhK6OWFxZ5+/v/98lt2gmhKwBoCo3kYgoPzzCO1RB6UQ2NjzycI/cgtYlGP';s.crossOrigin='anonymous';
+        const fail=()=>{s.remove();reject(Error('PLANT_HISTORY_ASSET'));};
+        s.onerror=fail;s.onload=()=>global.CoopPlantHistory?resolve(global.CoopPlantHistory):fail();root.head.append(s);
+      }).catch(e=>{historyAsset=null;throw e;});
+      return historyAsset;
+    }
+    async function loadHistory(op){
+      if(!active(op)||detailTab!=='history')return;
+      const gen=++historyIntent,host=el('coopPlantHistory'),same=()=>active(op)&&detailTab==='history'&&historyIntent===gen;
+      if(!history){host.hidden=false;host.textContent='이력을 불러오고 있습니다.';}
+      try{
+        const api=await readHistoryAsset();if(!same())return;
+        history??=api.create({host,client,checkpoint,onSummary:acceptSummary,context:()=>({
+          actor,coop:scope?.coop_id,plant:selected?.row?.id,active:active(selected)&&detailTab==='history'
+        })});
+        history.activate();
+        host.hidden=false;
+      }catch{
+        if(same()){host.hidden=false;const b=mk('button','다시 확인','btn btn-sm btn-outline-secondary');b.type='button';b.onclick=()=>void loadHistory(op);
+          host.replaceChildren(mk('p','이력을 불러오지 못했습니다.'),b);}
+      }
+    }
     function pause(){
       close();revision++;listRequest=null;importView?.pause();
+    }
+    function invalidateScope(){
+      pause();verified=false;scope=null;drafts.clear();writes.clear();opsDrafts.clear();opsWrites.clear();history?.clear();
+      el('plantAuthorized').hidden=true;el('coopPlantCards').replaceChildren();el('coopMonitorCards').replaceChildren();setOps(null);
+    }
+    setupOps();
+    opsForm.addEventListener('input',rememberOps);opsForm.addEventListener('change',rememberOps);opsForm.addEventListener('submit',submitOps);
+    opsRetry.onclick=()=>{
+      if(!selected)return;rememberOps();
+      void loadOps(selected,{force:true,rebase:selected.ops?.conflict===true});
+    };
+    input('project_type').addEventListener('change',syncParticipation);
+    input('monitor_id').addEventListener('change',()=>syncMonitorControls(true));
+    for(const b of root.querySelectorAll('[data-detail-tab]')){
+      b.addEventListener('click',()=>activateDetailTab(b.dataset.detailTab));
+      b.addEventListener('keydown',e=>{
+        const tabs=['public','ops','history'],i=tabs.indexOf(b.dataset.detailTab);
+        const next={ArrowLeft:tabs[(i+2)%3],ArrowRight:tabs[(i+1)%3],Home:tabs[0],End:tabs[2]}[e.key];
+        if(next){e.preventDefault();activateDetailTab(next,true);}
+      });
     }
     el('coopPlantClose').addEventListener('click',close);
     fileEl.addEventListener('change',()=>{
@@ -245,7 +516,9 @@
     root.querySelectorAll('[data-plant-tab]').forEach(button=>button.addEventListener('click',()=>changeTab(button.dataset.plantTab)));
     global.addEventListener('pagehide',pause);
     global.addEventListener('beforeunload',event=>{
-      if(!drafts.size&&!(selected?.row&&(file()||snapshot(readFields())!==selected.baseline)))return;
+      rememberOps();
+      if(!drafts.size&&!writes.size&&!opsDrafts.size&&!opsWrites.size&&!history?.dirty()
+        &&!(selected?.row&&(file()||snapshot(readFields())!==selected.baseline)))return;
       event.preventDefault();event.returnValue='';
     });
     root.addEventListener('visibilitychange',()=>{if(!visible())pause();else void load();});
@@ -256,11 +529,13 @@
       if(error||!data?.user?.id){rootStatus('ERP에 로그인한 뒤 다시 열어 주세요.');return false;}
       actor=data.user.id;
       const runtime=await guard.getRuntime(client);
-      if(!runtime?.coop_id||runtime.runtime_profile!=='legacy_full'){rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');return false;}
+      if(!runtime?.coop_id||runtime.is_active===false){rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');return false;}
+      authorizedCoop=runtime.coop_id;
       client.auth.onAuthStateChange?.((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==actor)){
-        pause();actor='';verified=false;scope=null;drafts.clear();writes.clear();el('plantAuthorized').hidden=true;rootStatus('ERP에 다시 로그인해 주세요.');
+        invalidateScope();actor='';authorizedCoop='';rootStatus('ERP에 다시 로그인해 주세요.');
       }});
-      resume?.register?.({authorize:async()=>{const r=await call('access');return !r.error&&r.data?.allowed===true;},busy:()=>drafts.size>0||editor.open,refresh:load});
+      resume?.register?.({authorize:async()=>{const r=await call('access'),ok=!r.error&&r.data?.allowed===true&&r.data.coop_id===authorizedCoop;
+        if(!ok)invalidateScope();return ok;},busy:()=>writes.size>0||opsWrites.size>0||editor.open,refresh:load});
       return load();
     }
     return {start,load,pause};

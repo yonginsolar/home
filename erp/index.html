@@ -168,7 +168,7 @@
   <link rel="stylesheet" href="/erp/erp_palette.css?v=1.0.0" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_feature_tabs_v1_2.js" integrity="sha384-uOEJwCOHnWBItbUzGaFiMTGmFcFJyUy8NfVFLgWugEGyS2pQoyanIGMmfndzQRDS" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-workspace-1" defer integrity="sha384-MJlf+NZO6RfL+Gql+RWqdjAos9dJPfhi4CsPDYJF3kAZNZES325DPessHTV6DMEk" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-scope-2" defer integrity="sha384-E6kqRqazIOCsmoXRlAr6HXXluudd+X+qBVJUhIjFXwzMHMs32xC4VrMCOcG63wtz" crossorigin="anonymous"></script>
   <script src="/erp/workspace_search_v1_2.js" integrity="sha384-9YNtKQkdZU5Svz8ZQlagAmXq2RfvwD2rH1s8pkNSGk8/SbzN7Y/8AU7EfhisdBsT" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./home_shell_v2.css?v=2.0.1" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
@@ -311,7 +311,7 @@
             <span class="d-block small text-muted">공지, 사이트 컨텐츠, FAQ 운영</span>
         </button>
 
-        <button class="btn btn-white btn-menu hidden" id="btnPowerMonitorAdmin" data-mobile-task="monitor" onclick="location.href='power_monitor_admin.html'">
+        <button class="btn btn-white btn-menu hidden" id="btnPowerMonitorAdmin" data-mobile-task="monitor" onclick="location.href='coop_power_plants.html'">
             ⚡ <strong>발전소 관리</strong>
             <span class="d-block small text-muted">조합별 발전소 정보 연결과 현재·오늘·누적 발전량 확인</span>
         </button>
@@ -2626,19 +2626,19 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     const monitorMenu = document.getElementById('btnPowerMonitorAdmin');
     monitorMenu?.classList.add('hidden');
     if (monitorMenu) {
-        monitorMenu.onclick = () => { location.href = 'power_monitor_admin.html'; };
+        monitorMenu.onclick = () => { location.href = 'coop_power_plants.html'; };
         monitorMenu.querySelector('strong').textContent = '발전소 관리';
         monitorMenu.querySelector('.small').textContent = '발전소 정보·점검 및 작업 이력·모니터링';
     }
-    if (!platformCtx?.is_platform_admin && !retiredGraceAccess
-        && String(runtime?.runtime_profile || '') === 'legacy_full') {
+    if (!retiredGraceAccess) {
         const coopPlantCheck = Array.isArray(runtime.effective_permissions) && runtime.effective_permissions.includes('site.admin')
             ? _supabase.rpc('coop_power_plants',{p_action:'access'}).then(x=>!x.error&&x.data?.allowed===true,()=>false) : Promise.resolve(false);
-        Promise.all([_supabase.rpc('get_my_power_monitor_entry'),coopPlantCheck]).then(([result,coopPlant]) => {
+        const monitorCheck=String(runtime?.runtime_profile || '') === 'legacy_full' ? _supabase.rpc('get_my_power_monitor_entry') : Promise.resolve({});
+        Promise.all([monitorCheck,coopPlantCheck]).then(([result,coopPlant]) => {
             if (!isCurrentMenuCheck() || retiredGraceAccess || !monitorMenu) return;
             if (coopPlant) {
                 monitorMenu.querySelector('strong').textContent = '발전소 관리';
-                monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·모니터링 목록';
+                monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 공개 정보·운영 제원·점검 이력';
                 monitorMenu.onclick = () => { location.href = 'coop_power_plants.html'; };
                 revealLandingMenuButton(monitorMenu);
                 return;
@@ -2872,7 +2872,6 @@ function applyMenuPermissions(user, platformCtx, runtime) {
         document.getElementById('btnPerm')?.classList.remove('hidden');
     }
     if (platformCtx && platformCtx.is_platform_admin === true) {
-        document.getElementById('btnPowerMonitorAdmin')?.classList.remove('hidden');
         document.getElementById('btnPlatform')?.classList.remove('hidden');
     }
 

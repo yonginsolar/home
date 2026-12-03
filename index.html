@@ -4888,7 +4888,7 @@ async function getPublicHomeMonitor() {
           const site = id && g_plants_list.find(p => p.id === id && p.status === '운영중');
           openProgressPlantDetail(site ? {...plant, location:site.location || plant.location,
             image_url:site.image_url, image_fit:site.image_fit, image_focus:site.image_focus,
-            public_note:site.public_note, completion_date:site.completion_date, area:site.area} : plant,
+            public_note:site.public_note, completion_date:site.completion_date} : plant,
             trigger, 'monitor');
         }
       }) || null;
@@ -6161,7 +6161,7 @@ function openNoticeDetail(id) {
     try {
         const response = await executePublicReadWithRetry(async function () {
             return await readPublicHome(signal => readPublicHomeScoped(
-                _client.from('site_power_plants').select('*').order('display_order'), signal
+                _client.from('site_power_plants').select('id,name,location,capacity,status,monitor_url,display_order,progress_rate,completion_date,image_url,image_fit,image_focus,project_type,participation_method,project_owner_name,participation_capacity,participation_share_percent,generation_calc_method,public_note').order('display_order'), signal
             ), attempt);
         }, 'site_power_plants');
         data = response?.data || null;
@@ -6290,9 +6290,6 @@ function openPlantDetail(id, trigger = document.activeElement) {
                 }
             }
 
-    if (String(p.area ?? '').trim()) {
-        listHtml += `<li class="list-group-item d-flex justify-content-between"><span>면적</span> <strong>${escapeHtml(String(p.area))}</strong></li>`;
-    }
     // 완공일이 있으면 추가
     if(p.completion_date) {
         listHtml += `
@@ -6522,9 +6519,9 @@ function openPlantDetail(id, trigger = document.activeElement) {
             ...(showStages ? [['현재 단계', stage.currentTitle], ['다음 단계', stage.nextTitle]] : []),
             [type === 'participation' ? '전체 사업 예정 용량' : '예정 용량', getProgressPlantCapacity(plant)],
             ['위치', text(plant.location) || '미정'], ['준공 예정일', text(plant.completion_date) || '미정'],
-            ['면적', text(plant.area)], ['사업 유형', getPublicPlantTypeLabel(type)]
+            ['사업 유형', getPublicPlantTypeLabel(type)]
         ] : [['위치', text(plant.location) || '—'], ['준공일', text(plant.completion_date)],
-              ['면적', text(plant.area)], ['공개 설명', text(plant.public_note)], ...plant.metrics];
+              ['공개 설명', text(plant.public_note)], ...plant.metrics];
         if (construction && type === 'participation') rows.push(
             ['사업 주체', text(plant.project_owner_name)], ['조합 참여분', getPublicParticipationSummary(plant)], ['공개 설명', text(plant.public_note)]
         );
@@ -6635,7 +6632,6 @@ function openPlantDetail(id, trigger = document.activeElement) {
             const safeName = escapeHtml(p.name || '발전소');
 	            const safeStatus = escapeHtml(p.status || '');
 	            const safeLocation = escapeHtml(p.location || '미정');
-	            const safeArea = escapeHtml(String(p.area || '-'));
 	            const safeCapacity = escapeHtml(String(p.capacity ?? '-'));
 	            const safeCompletion = escapeHtml(String(p.completion_date || '미정'));
                     const projectType = normalizePublicPlantProjectType(p.project_type);
@@ -6664,7 +6660,6 @@ function openPlantDetail(id, trigger = document.activeElement) {
 
 	                          <ul class="list-unstyled text-muted small mb-3">
 	                              <li><i class="bi bi-geo-alt me-1"></i> 위치: ${safeLocation}</li>
-	                              <li><i class="bi bi-aspect-ratio me-1"></i> 면적: ${safeArea}</li>
 	                              <li><i class="bi bi-lightning-charge me-1"></i> ${projectType === 'participation' ? '전체 사업 용량' : '용량(예정)'}: ${safeCapacity}kW</li>
                                       ${projectType === 'participation' && safeOwnerName ? `<li><i class="bi bi-building me-1"></i> 사업 주체: ${safeOwnerName}</li>` : ''}
                                       ${projectType === 'participation' && participationSummary ? `<li><i class="bi bi-people me-1"></i> 조합 참여분: ${participationSummary}</li>` : ''}

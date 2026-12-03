@@ -73,7 +73,7 @@
     render();
     return {render,read,set};
   }
-  function renderList(host,{rows,meters,filter='all',onEdit,onToggle,pending=()=>false}){
+  function renderList(host,{rows,meters,filter='all',onEdit,onToggle,pending=()=>false,extraFilter=()=>false,extraInfo=()=>null,editLabel='관리 · 수정'}){
     if(!host)return;
     const bySite=new Map(meters.filter(m=>m.site_id&&m.is_active!==false).map(m=>[String(m.site_id),m]));
     const columns=['사진','발전소 · 위치','상태 · 건립 단계','실시간 수집','모니터 공개','관리'];
@@ -83,7 +83,7 @@
     rows.filter(p=>{
       const state=statusOf(p.status);
       return filter==='all'||filter==='operating'&&state==='운영중'||filter==='construction'&&['준비중','공사중'].includes(state)
-       ||filter==='unlinked'&&!bySite.has(String(p.id));
+       ||filter==='unlinked'&&!bySite.has(String(p.id))||extraFilter(p,filter);
     }).forEach(p=>{
       const m=bySite.get(String(p.id)),s=model.stage(p.progress);
       const tr=node('tr');tr.dataset.plantRow=p.id;
@@ -92,7 +92,8 @@
       if(src){const img=node('img');img.alt=p.name||'발전소 사진';img.loading='lazy';img.decoding='async';
        model.applyPhoto(img,p);img.src=root.CoopDisplayImages?.display(src,'small')||src;frame.append(img);}
       else frame.append(node('span','사진 없음','plant-photo-empty'));
-      cell(0,frame);cell(1,node('strong',p.name||'이름 없음'),node('small',`${p.location||'위치 미입력'} · ${fmt(p.capacity)} kW`));
+      cell(0,frame);const plantName=cell(1,node('strong',p.name||'이름 없음'),node('small',`${p.location||'위치 미입력'} · ${fmt(p.capacity)} kW`));
+      const info=extraInfo(p);if(info)plantName.append(info);
       const bar=node('progress');bar.max=6;bar.value=s?.position||0;bar.hidden=!s;bar.setAttribute('aria-label','홈페이지 건립 단계');
       cell(2,node('span',statusLabel(statusOf(p.status)),'plant-status-chip'),node('small',s?`${s.position}/6단계 · ${s.currentTitle} · ${p.progress}%`:'진행률 미입력'),bar);
       const readings=cell(3,m?node('div',`${fmt(metric(m,'current_kw'))} kW`,'fw-semibold'):node('small','모니터 미연결'),
@@ -105,15 +106,15 @@
         box.onchange=()=>void onToggle({p,m,box,label});
         label.append(box,node('span',box.checked?'공개':'숨김'));cell(4,label);
       }else cell(4,node('small',m?(m.completed===true?'공개':'숨김'):'연결 후 사용'));
-      cell(5,btn('관리 · 수정',e=>onEdit(p,m,e.currentTarget),'btn btn-sm btn-outline-primary'));
+      cell(5,btn(editLabel,e=>onEdit(p,m,e.currentTarget),'btn btn-sm btn-outline-primary'));
       tbody.append(tr);
     });
     if(tbody.children.length)host.replaceChildren(table);
     else host.replaceChildren(node('p','표시할 발전소가 없습니다.','plant-empty'));
   }
-  function bindFilter(host,onChange){
+  function bindFilter(host,onChange,extra=[]){
     let current='all';
-    const filters=[['all','전체'],['operating','운영 중'],['construction','준비·공사 중'],['unlinked','모니터 미연결']];
+    const filters=[['all','전체'],['operating','운영 중'],['construction','준비·공사 중'],['unlinked','모니터 미연결'],...extra];
     const buttons=filters.map(([value,label])=>{
       const b=btn(label,()=>{current=value;paint();onChange(value);},'btn btn-sm btn-outline-secondary');
       b.setAttribute('data-erp-query-control','');return b;

@@ -399,7 +399,7 @@
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <meta name="erp-workspace-revision" content="20261010.9">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-workspace-1" defer integrity="sha384-MJlf+NZO6RfL+Gql+RWqdjAos9dJPfhi4CsPDYJF3kAZNZES325DPessHTV6DMEk" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-scope-2" defer integrity="sha384-E6kqRqazIOCsmoXRlAr6HXXluudd+X+qBVJUhIjFXwzMHMs32xC4VrMCOcG63wtz" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
@@ -509,6 +509,12 @@
       <div class="panel-card mb-0">
         <div class="section-title mb-2">기능 사용 방식</div>
         <div class="form-hint">모듈 설정은 요금 옵션이 아니라 조합 화면을 단순하게 만드는 운영 설정입니다. 조합별로 필요한 메뉴를 켜고, 직원관리에서 사람마다 맡은 업무만 보이도록 권한을 나눌 수 있습니다.</div>
+      </div>
+    </section>
+    <section class="panel-card hidden" id="platformPowerMonitorPanel">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div><h2 class="h5 fw-bold mb-1">전 조합 모니터 연결</h2><p class="text-muted mb-0">모니터 초기 연결·수집기 매핑·업체 연락처</p></div>
+        <a class="btn btn-outline-primary" href="/erp/power_monitor_admin.html?from=platform">모니터 연결 열기</a>
       </div>
     </section>
 
@@ -1269,6 +1275,7 @@
       const telegramPanel = document.getElementById('telegramPanel');
       const listPanel = document.getElementById('listPanel');
       const isPlatformAdmin = platformContext?.is_platform_admin === true;
+      document.getElementById('platformPowerMonitorPanel').classList.toggle('hidden',!isPlatformAdmin);
       const isBootstrapMode = platformContext?.bootstrap_mode === true;
       const isClaimedByMe = platformContext?.claimed_by_me === true;
 

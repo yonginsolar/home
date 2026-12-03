@@ -126,7 +126,7 @@ const plantPage=(file,setup,headAssets=[])=>{
 const plantAssets=new Set([
  '/shared/plant_presentation_v1.js','/erp/power_plant_workspace_v2.js',
  '/erp/power_monitor_import.js','/erp/platform_expo_list_visibility.js','/erp/plant_work_history.js',
- '/shared/checked_upload.js','/shared/public_image_index.js','/shared/image_display.js',
+ '/shared/checked_upload.js','/shared/public_image_index.js','/shared/image_display.js','/shared/coop_dialog.js','/erp/coop_plant_history.js',
 ]);
 const writable={
  '/erp/taskSignList':common+`
@@ -319,6 +319,7 @@ const writable={
  ErpWorkspaceResume.register({refresh:async()=>{}});
  </script>`,
  '/erp/taskMonitor':plantPage('erp/power_monitor_admin.html',`
+ history.replaceState(null,'',location.pathname+'?from=platform');
  let dashboards={
   'coop:c1':{id:'d1',coop_id:'c1',refresh_seconds:180,is_public:false,public_url:''},
   'coop:c2':{id:'d2',coop_id:'c2',refresh_seconds:300,is_public:false,public_url:'https://fixture.invalid/c2'}
@@ -411,7 +412,7 @@ const writable={
  '/erp/taskPlants': plantPage('erp/coop_power_plants.html',`
  let row={id:'p1',revision:1,name:'합성 발전소',status:'운영중',capacity:5};
  const client={auth:{getUser:async()=>({data:{user:{id:'synthetic'}}})},rpc:async(_name,{p_action:a,p_payload:p})=>{
-  if(a==='access')return {data:{allowed:true}};
+  if(a==='access')return {data:{allowed:true,coop_id:'c1'}};
   if(a==='list')return {data:{dashboard_id:'d1',coop_id:'c1',plants:[row],monitor:[]}};
   if(a==='read')return {data:{...row}};
   if(a==='save'){row={...row,...p,revision:row.revision+1};return {data:{id:row.id,revision:row.revision,changed:true}};}
@@ -574,11 +575,11 @@ async function main(){
    await begin('/erp/taskPlants','#coopPlantCards [data-plant-row="p1"]');
    await frame.locator('[data-plant-tab="monitor"]').click();
    await frame.locator('[data-plant-tab="plants"]').click();
-   await frame.locator('#coopPlantCards').getByRole('button',{name:'관리 · 수정'}).click();
+   await frame.locator('#coopPlantCards').getByRole('button',{name:'상세 · 관리'}).click();
    await frame.locator('#plantName').waitFor();
    await frame.locator('#coopPlantClose').click();
    assert.equal(await dirty(),false);
-   await frame.locator('#coopPlantCards').getByRole('button',{name:'관리 · 수정'}).click();
+   await frame.locator('#coopPlantCards').getByRole('button',{name:'상세 · 관리'}).click();
    await frame.locator('#plantName').fill('합성 발전소 변경');
    assert.equal(await dirty(),true);
    await frame.locator('#coopPlantSave').click();
@@ -674,7 +675,7 @@ async function main(){
    assert.equal(await dirty(),false,'restoring the saved setting clears the draft');
    await frame.locator('#publicUrlInput').fill('https://fixture.invalid/monitor');
    assert.equal(await dirty(),true);
-   const monitorFrame=page.frames().find(f=>f.url().endsWith('/taskMonitor'));
+   const monitorFrame=page.frames().find(f=>new URL(f.url()).pathname.endsWith('/taskMonitor'));
    await monitorFrame.evaluate(()=>delayMonitorSave());
    await frame.locator('#saveButton').click();
    await monitorFrame.waitForFunction(()=>monitorSavePending());
