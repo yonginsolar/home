@@ -37,7 +37,7 @@ const json=(route,value,status=200,headers={})=>route.fulfill({status,contentTyp
 const code='C'.repeat(43), hash=s=>createHash('sha256').update(s).digest('base64url');
 const path=url=>new URL(url).pathname;
 const html=(f)=>file(f).toString().replace(/(src="[^"]*supabase-js[^"]*")[^>]*>/,'$1>');
-for(const f of ['coopco/index.html','coopco/connect.html']) {
+for(const f of ['coopco/index.html','coopco/connect.html','coopco/external_upload.html']) {
   for(const m of file(f).toString().matchAll(/(?:href|src)="(\/[^"?]+)[^"]*" integrity="sha384-([^"]+)"/g))
     assert.equal(createHash('sha384').update(file('.'+m[1])).digest('base64'),m[2],m[1]);
 }
@@ -72,7 +72,8 @@ function install(context, options) {
     if(![hub,hs,yg].includes(u.origin))return route.abort('blockedbyclient');
     if(u.pathname.startsWith('/test-rpc/')){
       const name=u.pathname.split('/').at(-1), args=req.postDataJSON();
-      if(options.beforeRpc)await options.beforeRpc(name);
+      if(options.beforeRpc)await options.beforeRpc(name,args);
+      if(options.failRpc?.(name,args))return json(route,{code:'SYNTHETIC_ERROR'},409);
       if(name==='coopco_discover_my_coops')return json(route,options.noConnection?[]:[{coop_id:coopId,display_name:'화성 합성 조합',consent_status:'active'}]);
       if(name==='coopco_list_partner_coops')return json(route,[]);
       if(name==='coopco_list_my_pending_signatures')return json(route,docState?[{coop_id:coopId,id:doc,
@@ -124,6 +125,78 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
 (async()=>{
   const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
   try{
+    for(const width of [1280,390]){
+      const ctx=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'});
+      let release,arrived,gate,received,fail=false;
+      const pauseFamily=()=>{gate=new Promise(r=>release=r);received=new Promise(r=>arrived=r);};
+      await install(ctx,{beforeRpc:async(name,args)=>{
+        if(name==='coopco_get_my_dashboard'&&args.p_include_family&&!args.p_include_organization&&gate){arrived();await gate;}
+      },failRpc:(name,args)=>fail&&name==='coopco_get_my_dashboard'&&args.p_include_organization});
+      await seed(ctx,{[hub]:[hostedKey,session(actor)]});
+      const p=await ctx.newPage(),errors=[];
+      p.on('pageerror',e=>errors.push(e.message));
+      await p.goto(hub);
+      const cap=()=>p.locator('#capital-metric .value');
+      const exact=amount=>p.waitForFunction(v=>document.querySelector('#capital-metric .value')?.textContent===v,amount);
+      await exact('100,000원');
+      await p.locator('#dividend-metric').getByText('1,977원',{exact:true}).waitFor();
+      assert.equal(await p.locator('.scope-reel').count(),0);
+      const snap=()=>p.evaluate(()=>({
+        y:scrollY,top:document.querySelector('#metrics').getBoundingClientRect().top,
+        generationTop:document.querySelector('#generation').getBoundingClientRect().top,
+        visible:[...document.querySelectorAll('[data-scope-result]')].every(n=>getComputedStyle(n).visibility==='visible'),
+        h:document.querySelector('#capital-metric .value').getBoundingClientRect().height,
+        status:document.querySelector('#status').textContent
+      }));
+      await p.evaluate(()=>{
+        window.originalNodes=['#capital-metric .value','#dividend-metric .value','#generation dd','#coops article'].map(s=>document.querySelector(s));
+        window.reels=[];window.rollPaints=[];const watch=document.querySelector('#capital-metric .value');
+        new MutationObserver(()=>{
+          const reel=watch.querySelector('.scope-reel'),windowBox=reel?.querySelector('.scope-reel-window');
+          if(!windowBox)return;
+          window.reels.push(reel.dataset.direction);
+          const value=document.createRange();value.selectNodeContents(watch);
+          window.rollPaints.push({amount:value.toString(),count:watch.querySelectorAll('.scope-reel').length,
+            animation:getComputedStyle(windowBox,'::before').animationName,clip:getComputedStyle(windowBox).overflow});
+        })
+          .observe(watch,{childList:true,subtree:true});
+      });
+      const before=await snap();
+      pauseFamily();await p.locator('#family').check();await received;
+      assert.equal(await p.locator('#dashboard').getAttribute('aria-busy'),'true');
+      assert.equal(await cap().textContent(),'100,000원');
+      assert.deepEqual(await snap(),before);
+      release();gate=null;
+      await exact('102,500원');
+      await p.waitForFunction(()=>window.reels.includes('up'));
+      assert.deepEqual(await p.evaluate(()=>window.rollPaints[0]),
+        {amount:'102,500원',count:2,animation:'scope-roll-in',clip:'clip'});
+      assert.deepEqual(await snap(),before);
+      assert.equal(await p.evaluate(()=>window.originalNodes.every(n=>n.isConnected)),true);
+      assert.equal(await p.locator('#family').evaluate(n=>n===document.activeElement),true);
+      await p.locator('#family').uncheck();
+      await exact('100,000원');
+      await p.waitForFunction(()=>window.reels.includes('down'));
+      await p.waitForFunction(()=>!document.querySelector('.scope-reel'));
+      assert.deepEqual(await snap(),before);
+      pauseFamily();await p.locator('#family').check();await received;
+      await p.locator('#organization').check();await exact('107,500원');
+      release();gate=null;
+      await p.locator('#organization').uncheck();await exact('102,500원');
+      await p.locator('#family').uncheck();await exact('100,000원');
+      await p.emulateMedia({reducedMotion:'reduce'});
+      await p.locator('#organization').check();await exact('105,000원');
+      assert.equal(await p.locator('.scope-reel').count(),0);
+      await p.locator('#organization').uncheck();await exact('100,000원');
+      fail=true;
+      await p.locator('#organization').check();await p.locator('#scope-error').waitFor();
+      assert.equal(await cap().textContent(),'100,000원');
+      assert.equal(await p.locator('#organization').isChecked(),false);
+      assert.equal(await p.locator('#dashboard').getAttribute('aria-busy'),'false');
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+      assert.deepEqual(errors,[]);
+      await ctx.close();console.log(width+': dashboard scopes held visible, stable DOM/positions, digit direction, rapid toggle, reduced motion and failure passed');
+    }
     for(const width of [1280,390]){
       const ctx=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'});
       const saved=[],opts={onSave:row=>saved.push(row)};
@@ -194,6 +267,8 @@ const seed=async(context,entries)=>context.addInitScript(({entries})=>{
       await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='114,845원');
       await p.locator('#organization').check();
       await p.waitForFunction(()=>document.querySelector('#capital-metric .value').textContent==='119,845원');
+      assert.equal(await dividend.locator('.value').textContent(),'6,827원');
+      await p.waitForFunction(()=>!document.querySelector('#dividend-metric .scope-reel'));
       assert.equal(await dividend.locator('.value').innerText(),'6,827원');
       await p.locator('#family').uncheck();
       await p.locator('#organization').uncheck();

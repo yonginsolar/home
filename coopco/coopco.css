@@ -5,7 +5,17 @@ h1,h2,h3,p{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(1.55rem,4vw,2.3rem
 dialog{width:min(660px,100% - 2rem);max-height:calc(100dvh - 2rem);border:1px solid var(--line);border-radius:14px;padding:0;color:var(--ink);overflow:auto}dialog::backdrop{background:#16263870}.dialog-body{padding:1rem}.dialog-body>form:last-child{margin-top:.9rem}.report-controls form{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}#report-year{width:7rem}footer{border-top:1px solid var(--line);color:var(--muted);padding-block:1rem;font-size:.9rem}
 @media(max-width:650px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.coops{grid-template-columns:1fr}.head-row{gap:.45rem .75rem}.head-row .actions{width:100%;margin:0}.head-title{font-size:.92rem}.head-row .actions button,#activity-tabs button{font-size:.9rem}.panel{padding:.85rem}main{padding-top:1rem}}
 @media print{body:has(#report[open])>*:not(#report),#report .report-controls{display:none!important}#report[open]{position:static;width:100%;max-width:none;max-height:none;margin:0;border:0;overflow:visible}#report::backdrop{display:none}.record,.coop-card{break-inside:avoid}html,body{background:#fff}}
-#dashboard[data-scope-updating] [data-scope-result]{visibility:hidden}
+#dashboard[aria-busy=true] #report-open:disabled{opacity:1}
+.scope-reel{position:relative}
+.scope-reel-text{color:transparent}
+.scope-reel-window{position:absolute;inset:-.08em 0;overflow:clip;user-select:none;pointer-events:none}
+.scope-reel-window::before,.scope-reel-window::after{position:absolute;inset:0;display:grid;align-content:center;animation:scope-roll-in .28s cubic-bezier(.2,.68,.22,1) both}
+.scope-reel-window::before{content:attr(data-enter)}
+.scope-reel-window::after{content:attr(data-exit);animation-name:scope-roll-out}
+.scope-reel[data-direction=down]{--roll-offset:-100%}
+@keyframes scope-roll-in{from{transform:translateY(var(--roll-offset,100%))}to{transform:translateY(0)}}
+@keyframes scope-roll-out{from{transform:translateY(0)}to{transform:translateY(calc(-1 * var(--roll-offset,100%)))}}
+@media print,(prefers-reduced-motion:reduce){.scope-reel-text{color:inherit}.scope-reel-window{display:none}}
 #scope-error{color:#902a2a}
 .financial-section + .financial-section{margin-block-start:.85rem}
 .record .dividend-breakdown{flex-basis:100%;font-size:.86rem}

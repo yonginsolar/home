@@ -6,9 +6,11 @@ const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
 const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
 const COOPCO_CONNECT='/coopco-connect';
-const COOPCO_BOOT_ASSETS=new Set(['/coopco/coopco_handoff.js?v=3','/coopco/coopco_app.js?v=11','/coopco/coopco.css?v=10','/coopco/coopco_promo.js?v=3']);
+const COOPCO_BOOT_ASSETS=new Set(['/coopco/coopco_handoff.js?v=3','/coopco/coopco_app.js?v=11','/coopco/coopco_app.js?v=12','/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3']);
 // A page opened before a release can still open its first lazy-loaded panel.
 const COOPCO_LAZY_LEGACY=new Map([
+  ['/coopco/coopco_app.js?v=11','/coopco/coopco_app_v11_legacy.js'],
+  ['/coopco/coopco.css?v=10','/coopco/coopco_v10_legacy.css'],
   ['/coopco/coopco_promo.js?v=2','/coopco/coopco_promo_v2_legacy.js'],
   ['/shared/coopco_promo_blocks.js?v=1','/shared/coopco_promo_blocks_v1_legacy.js'],
   ['/coopco/external_member.js?v=2','/coopco/external_member_v2_legacy.js'],
@@ -421,7 +423,9 @@ async function routeRequest(request,env,ctx){
     }
   }
   if(COOPCO_PARTNER_HOSTS.has(hostname)&&['/coopco/coopco_handoff.js','/coopco/coopco.css'].includes(url.pathname)){
-    const target=new URL(url);target.search='';
+    const target=new URL(url);
+    target.pathname=COOPCO_LAZY_LEGACY.get(url.pathname+url.search)||url.pathname;
+    target.search='';
     return coopcoHandoffRoute(request,env,target);
   }
   // ERP and the isolated upload page share only the pure workbook parser.

@@ -94,6 +94,48 @@ void (async () => {
   const n = (value,unit='') => number.format(Number.isFinite(Number(value))?Number(value):0)+unit;
   const total = (items,key) => items.reduce((sum,x)=>sum+(Number.isFinite(Number(x[key]))?Number(x[key]):0),0);
   const trees = value => (Number(value)>0?'약 ':'')+n(value,'그루');
+  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  function updateAmount(node,next,roll=false) {
+    const old=node.textContent;
+    if(old===next)return;
+    const formatted=/^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)([^\d].*|)$/;
+    const before=formatted.exec(old),after=formatted.exec(next);
+    if(!roll||reducedMotion.matches||!before||!after||before[1]!==after[1]||before[3]!==after[3]){
+      node.textContent=next;return;
+    }
+    const [wasInt,wasFraction='']=before[2].split('.');
+    const [nextInt,nextFraction='']=after[2].split('.');
+    const integerDigits=value=>value.replace(/\D/g,'');
+    const prior=integerDigits(wasInt),count=integerDigits(nextInt).length;
+    const direction=Number(after[2].replaceAll(',',''))<Number(before[2].replaceAll(',',''))?'down':'up';
+    let index=0;
+    const contents=document.createDocumentFragment();
+    const appendDigit=(digit,previous)=>{
+      if(digit===previous){contents.append(digit);return;}
+      const reel=el('span',undefined,'scope-reel');
+      reel.dataset.direction=direction;
+      const window=el('span',undefined,'scope-reel-window');
+      window.setAttribute('aria-hidden','true');
+      window.dataset.enter=digit;window.dataset.exit=previous||'';
+      reel.append(el('span',digit,'scope-reel-text'),window);
+      contents.append(reel);
+    };
+    contents.append(after[1]);
+    for(const digit of nextInt) {
+      if(/\d/.test(digit))appendDigit(digit,prior[prior.length-count+index++]);
+      else contents.append(digit);
+    }
+    if(nextFraction){
+      contents.append('.');
+      for(let i=0;i<nextFraction.length;i++)appendDigit(nextFraction[i],wasFraction[i]);
+    }
+    contents.append(after[3]);
+    node.replaceChildren(contents);
+    const firstReel=node.querySelector('.scope-reel');
+    if(firstReel)setTimeout(()=>{
+      if(node.contains(firstReel))node.textContent=next;
+    },360);
+  }
   function status(message='',error=false) {
     $('status').textContent=message;
     $('status').dataset.error=String(error);
@@ -201,13 +243,13 @@ void (async () => {
   const fundingMethods={bullet:'만기 일시상환',equal_pi:'원리금 균등분할상환',equal_p:'원금 균등분할상환'};
   const fundingCycles={annual:'연 1회',semiannual:'반기',monthly:'매월',maturity:'만기 일시'};
   const fundingStatus={active:'진행 중',extended:'만기 연장',repaid:'상환 완료',cancelled:'중도 해지'};
-  function drawCapital(personalSum,overlap){
+  function drawCapital(personalSum,overlap,roll){
     const card=$('capital-metric');
     if(!card)return;
     const confirmed=rows.reduce((sum,c)=>sum+capitalMinor(c.capital_amount),0n);
     const direct=capitalText(personalSum*100n);
     const social=rows.filter(isSocial),funding=knownMinor(social,'funding_balance');
-    card.querySelector('.value').textContent=capitalText(confirmed+personalSum*100n+funding);
+    updateAmount(card.querySelector('.value'),capitalText(confirmed+personalSum*100n+funding),roll);
     const detail=card.querySelector('.metric-sub');
     const parts=[];
     if(!personalOnly)parts.push(el('span','조합 확인 '+capitalText(confirmed)));
@@ -219,9 +261,14 @@ void (async () => {
         '펀딩 (유지 '+n(total(social,'active_funding_count'),'건')+') '+capitalText(funding),'funding-line'));
     }
     if(overlap)parts.push(el('span','같은 이름의 조합이 있어 출자금이 중복될 수 있어요.','personal-note'));
-    detail.replaceChildren(...parts);
+    updateSummaryLines(detail,parts,roll);
   }
-  function drawDividends(){
+  function updateSummaryLines(root,lines,roll) {
+    if(lines.length===root.childElementCount&&lines.every((line,i)=>line.className===root.children[i].className)){
+      lines.forEach((line,i)=>updateAmount(root.children[i],line.textContent,roll));
+    }else root.replaceChildren(...lines);
+  }
+  function drawDividends(roll){
     const value=$('dividend-metric')?.querySelector('.value');
     if(!value)return;
     if(!personalLoaded){
@@ -236,11 +283,11 @@ void (async () => {
       .reduce((total,row)=>total+BigInt(row.amount)*100n,sum),0n);
     const social=rows.filter(isSocial);
     const paidInterest=knownMinor(social,'funding_interest_net');
-    value.textContent=capitalText(confirmed+entered+paidInterest);
+    updateAmount(value,capitalText(confirmed+entered+paidInterest),roll);
     if(social.length){
       const lines=[el('span','누적 배당 '+capitalText(confirmed+entered))];
       if(known(social,'funding_interest_net'))lines.push(el('span','누적 펀딩 이자 '+capitalText(paidInterest),'funding-line'));
-      value.parentElement.querySelector('.metric-sub')?.replaceChildren(...lines);
+      updateSummaryLines(value.parentElement.querySelector('.metric-sub'),lines,roll);
     }
   }
   const personalKey=row=>'personal:'+row.id;
@@ -251,15 +298,15 @@ void (async () => {
     return first(a).localeCompare(first(b))||(created(a)-created(b))||
       precise(a).localeCompare(precise(b))||a.id.localeCompare(b.id);
   }
-  function drawPersonal(refreshHistory=true){
+  function drawPersonal(refreshHistory=true,roll=false){
     const list=$('personal-list'),summary=$('personal-summary');
     const officialNames=new Set(rows.filter(c=>!c.source_type||c.source_type==='external_excel').map(c=>comparableName(c.display_name)));
     const active=list.contains(document.activeElement)?document.activeElement.dataset.personalAction:null;
     const openDividends=new Set([...list.querySelectorAll('details[open]')].map(node=>node.dataset.personalId));
     summary.hidden=!personalRows.length;
     const sum=personalRows.reduce((s,row)=>s+BigInt(row.capital_amount),0n);
-    drawCapital(sum,personalRows.some(row=>officialNames.has(comparableName(row.coop_name))));
-    drawDividends();
+    drawCapital(sum,personalRows.some(row=>officialNames.has(comparableName(row.coop_name))),roll);
+    drawDividends(roll);
     summary.textContent=personalRows.length?'본인 입력 출자금 '+number.format(sum)+'원':'';
     list.replaceChildren(...personalRows.slice().sort(comparePersonal).map(row=>{
       const card=el('article',undefined,'panel coop-card');
@@ -468,6 +515,27 @@ void (async () => {
   function listInto(node,items,empty) {
     node.replaceChildren(...(items.length ? items : [el('p',empty)]));
   }
+  function keepEqualChildren(root,items) {
+    if(items.length===root.childElementCount&&items.every((node,i)=>node.isEqualNode(root.children[i])))return;
+    root.replaceChildren(...items);
+  }
+  function syncCoopCards(root,cards,roll) {
+    if(!roll){root.replaceChildren(...cards);return;}
+    const previous=new Map([...root.children].map(card=>[card.dataset.coopKey,card]));
+    const skeleton=card=>{
+      const clone=card.cloneNode(true);
+      clone.querySelectorAll('[data-scope-amount]').forEach(value=>value.replaceChildren());
+      return clone;
+    };
+    const current=cards.map(card=>{
+      const prior=previous.get(card.dataset.coopKey);
+      if(!prior||!skeleton(prior).isEqualNode(skeleton(card)))return card;
+      const fresh=card.querySelectorAll('[data-scope-amount]');
+      prior.querySelectorAll('[data-scope-amount]').forEach((amount,i)=>updateAmount(amount,fresh[i].textContent,true));
+      return prior;
+    });
+    if(current.length!==root.childElementCount||current.some((node,i)=>node!==root.children[i]))root.replaceChildren(...current);
+  }
   function mini(pairs) {
     const list=el('dl',undefined,'mini');
     for (const [label,value] of pairs) {
@@ -551,7 +619,6 @@ void (async () => {
   }
   function showActivity() {
     if(tab==='promo') return renderPromo();
-    if($('dashboard').hasAttribute('data-scope-updating')) return;
     const visible=rows.filter(x=>!selectedCoop||x.coop_id===selectedCoop);
     let items;
     if (tab==='schedule') {
@@ -568,33 +635,48 @@ void (async () => {
       items=visible.flatMap(coop=>(coop.notices||[]).filter(row=>row.doc_type==='NOTICE').map(row=>noticeRecord(coop,row)));
     } else items=financial(visible,personalRows.filter(row=>!selectedCoop||personalKey(row)===selectedCoop),
       !personalOnly&&!selectedCoop.startsWith('personal:'));
-    listInto($('activity'),items,'표시할 내역이 없습니다.');
+    keepEqualChildren($('activity'),items.length?items:[el('p','표시할 내역이 없습니다.')]);
   }
-  function draw() {
+  function draw({roll=false}={}) {
     const count=new Set(rows.flatMap(coop=>(coop.schedule||[]).map(row=>coop.coop_id+':'+row.id))).size;
     const mixed=rows.some(isSocial);
-    const capital=metric(mixed?'출자 · 펀딩':'총 출자금','',' ');
-    capital.id='capital-metric';
-    const dividend=metric(mixed?'누적 배당 · 펀딩 이자':'누적 배당','',mixed?' ':null);
-    dividend.id='dividend-metric';
-    $('metrics').replaceChildren(capital,dividend,
-      metric('활동포인트',n(total(rows,'points'),'P')),metric('일정 · 할 일',n(count,'건')));
-    $('generation').replaceChildren(mini([
+    const metricSpecs=[
+      ['capital-metric',mixed?'출자 · 펀딩':'총 출자금',null,true],
+      ['dividend-metric',mixed?'누적 배당 · 펀딩 이자':'누적 배당',null,mixed],
+      ['points-metric','활동포인트',n(total(rows,'points'),'P'),false],
+      ['schedule-metric','일정 · 할 일',n(count,'건'),false]
+    ];
+    for(const [id,title,value,showSub] of metricSpecs){
+      let card=$(id);
+      if(!card){card=metric(title,value??'',' ');card.id=id;$('metrics').append(card);}
+      const heading=card.querySelector('h2'),sub=card.querySelector('.metric-sub');
+      if(heading.textContent!==title)heading.textContent=title;
+      sub.hidden=!showSub;
+      if(!showSub)sub.replaceChildren();
+      if(value!==null)updateAmount(card.querySelector('.value'),value,roll);
+    }
+    const gen=[
       ['함께 만든 햇빛 전기',n(total(rows,'estimated_kwh'),' kWh')],
       ['온실가스 감축',n(total(rows,'estimated_co2_kg'),' kg CO₂')],
       ['소나무 식재 환산',trees(total(rows,'estimated_trees'))]
-    ]));
+    ];
+    const amounts=$('generation').querySelectorAll('dd');
+    if(amounts.length!==gen.length)$('generation').replaceChildren(mini(gen));
+    else gen.forEach(([,value],i)=>updateAmount(amounts[i],value,roll));
     const urgent=rows.flatMap(coop=>[
       ...(coop.schedule||[]).filter(x=>x.category==='총회').map(row=>record(row.title,row.event_date,docLink(coop,row,'소집 공고 보기')))
     ]);
     $('urgent').hidden=!urgent.length;
-    $('urgent-list').replaceChildren(...urgent);
-    $('coops').replaceChildren(...rows.map(coop=>{
+    keepEqualChildren($('urgent-list'),urgent);
+    syncCoopCards($('coops'),rows.map(coop=>{
       const card=el('article',undefined,'panel coop-card '+accent(coop.portal_origin));
+      card.dataset.coopKey=String(coop.coop_id);
       const actions=el('div',undefined,'actions'), detail=el('button','요약 내역');
       detail.addEventListener('click',()=>{
-        $('details-title').textContent=coop.display_name;
-        listInto($('details-content'),financial([coop]),'표시할 내역이 없습니다.');
+        const current=rows.find(item=>String(item.coop_id)===card.dataset.coopKey);
+        if(!current)return;
+        $('details-title').textContent=current.display_name;
+        listInto($('details-content'),financial([current]),'표시할 내역이 없습니다.');
         $('details').showModal();
       });
       const uploaded=coop.source_type==='external_excel';
@@ -608,6 +690,7 @@ void (async () => {
       const meta=[coop.member_number&&'조합원번호 '+coop.member_number,coop.join_date&&'가입 '+dateOnly(coop.join_date)].filter(Boolean);
       const chips=el('div',undefined,'actions');
       chips.append(el('span','햇빛 '+n(coop.estimated_kwh,' kWh'),'mini-chip'));
+      chips.firstElementChild.dataset.scopeAmount='';
       card.append(head);
       if(meta.length) card.append(el('p',meta.join(' · '),'coop-meta'));
       if(uploaded)card.append(el('p',coop.as_of_date+' 기준 해당 조합이 등록한 요약 자료이며, 이후 변동은 해당 조합 사무국에 확인해 주세요.','coop-meta'));
@@ -624,11 +707,12 @@ void (async () => {
         card.append(el('p','펀딩 · '+coop.funding_as_of_date+' 기준','coop-meta'));
       if(!uploaded)card.append(chips);
       card.append(actions);
+      card.querySelectorAll('dd').forEach(amount=>amount.dataset.scopeAmount='');
       return card;
-    }));
+    }),roll);
     drawCoopFilter();
-    showActivity();
-    drawPersonal(false);
+    if(!roll||tab!=='promo')showActivity();
+    drawPersonal(false,roll);
   }
   function drawCoopFilter(){
     const choices=[...rows.map(x=>[x.coop_id,x.display_name]),...(tab==='history'?
@@ -636,7 +720,7 @@ void (async () => {
     if (selectedCoop&&!choices.some(([id])=>id===selectedCoop)) selectedCoop='';
     const filter=$('coop-filter'), restore=filter.contains(document.activeElement);
     const focused=restore?document.activeElement.dataset.coop:'';
-    filter.replaceChildren(...[['','전체'],...choices].map(([value,label])=>{
+    keepEqualChildren(filter,[['','전체'],...choices].map(([value,label])=>{
       const b=el('button',label,'filter-chip'); b.type='button';b.dataset.coop=value;
       b.setAttribute('aria-pressed',String(selectedCoop===value));return b;
     }));
@@ -833,7 +917,6 @@ void (async () => {
     return {p_include_family:$('family').checked,p_include_organization:$('organization').checked};
   }
   function setScopeBusy(busy) {
-    $('dashboard').toggleAttribute('data-scope-updating',busy);
     $('dashboard').setAttribute('aria-busy',String(busy));
     $('report-open').disabled=busy;
   }
@@ -850,6 +933,9 @@ void (async () => {
       displayedScope=scope;
       if(!rows.length) {
         if(externalEnabled&&!$('external-pending').hidden){setScopeBusy(false);draw();return;}
+        // A successful empty response may mean access was withdrawn. Do not
+        // retain the previous results while the connections view is loading.
+        for(const id of ['metrics','generation','urgent-list','coops','activity','coop-filter'])$(id).replaceChildren();
         const items=await read('coopco_discover_my_coops');
         if(seq!==sequence) return;
         setScopeBusy(false);
@@ -857,7 +943,7 @@ void (async () => {
         return;
       }
       setScopeBusy(false);
-      draw();
+      draw({roll:true});
     } catch {
       if(seq!==sequence) return;
       $('family').checked=displayedScope.p_include_family;
