@@ -2187,7 +2187,8 @@
         const stateClass = active ? 'active' : 'inactive';
         const stateLabel = active
           ? '활성'
-          : row.status==='voided' ? '삭제됨' : (String(row.end_reason || '') === 'resignation' ? '사임' : '중도 종료');
+          : row.status==='resignation_pending' ? '사임 등록 · 등기 대기'
+            : row.status==='voided' ? '삭제됨' : (String(row.end_reason || '') === 'resignation' ? '사임' : '중도 종료');
         const signerLabel = row.seal_url ? 'O' : 'X';
         const signerStateLabel = row.seal_url ? '서명 등록' : '서명 미등록';
         const signerClass = row.seal_url ? 'registered' : 'unregistered';
