@@ -753,6 +753,8 @@
       border-radius: 999px;
       padding: 5px 12px;
       text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: all 0.15s ease;
     }
 
@@ -762,19 +764,452 @@
       background: var(--coop-green-soft);
     }
 
-    /* 반응형 */
-    @media (max-width: 760px) {
-      .compare-grid {
-        grid-template-columns: 1fr;
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .scroll-hint {
+      display: none;
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      text-align: right;
+      margin-bottom: 4px;
+    }
+
+    .chapter-title,
+    .article-card,
+    .addenda-title {
+      scroll-margin-top: 84px;
+    }
+
+    /* 맨 위로 플로팅 버튼 */
+    .back-to-top {
+      position: fixed;
+      right: 16px;
+      bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+      z-index: 90;
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 153, 97, 0.25);
+      background: rgba(0, 153, 97, 0.94);
+      color: #ffffff;
+      font-size: 1.15rem;
+      font-weight: 800;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .back-to-top.visible {
+      display: inline-flex;
+    }
+
+    .back-to-top:hover {
+      background: var(--coop-green-dark);
+      transform: translateY(-2px);
+    }
+
+    /* ============================================================
+       모바일 최적화 스타일 (화면 폭 760px 이하 전용 · A4 인쇄 영향 없음)
+       ============================================================ */
+    @media screen and (max-width: 760px) {
+      html,
+      body {
+        overflow-x: clip;
+        max-width: 100%;
       }
-      .article-card {
-        padding: 16px 16px;
+
+      .site-header {
+        position: static;
       }
-      .decision-board {
-        padding: 18px 16px;
+
+      .header-inner {
+        padding: 12px 14px;
+        gap: 10px;
       }
+
+      .brand-block {
+        width: 100%;
+      }
+
+      .brand-block h1 {
+        font-size: 1.04rem;
+        line-height: 1.35;
+      }
+
+      .brand-block .sub {
+        font-size: 0.75rem;
+      }
+
+      .header-actions {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+
+      .btn-header {
+        padding: 9px 8px;
+        font-size: 0.78rem;
+        text-align: center;
+      }
+
+      .page-wrap {
+        padding: 14px 12px 76px;
+      }
+
+      .control-panel {
+        padding: 14px 12px;
+        margin-bottom: 16px;
+        border-radius: 12px;
+      }
+
+      .control-top {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+
+      .pill-tabs {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        border-radius: 12px;
+      }
+
+      .pill-tab {
+        padding: 10px 4px;
+        font-size: 0.82rem;
+        text-align: center;
+      }
+
+      .search-box {
+        min-width: 0;
+        max-width: none;
+        width: 100%;
+      }
+
+      .search-box input {
+        font-size: 16px;
+        height: 42px;
+      }
+
+      .btn-clear {
+        height: 42px;
+      }
+
+      .control-options {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding-top: 12px;
+      }
+
+      .option-group {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 5px;
+      }
+
+      .option-label {
+        font-size: 0.79rem;
+      }
+
+      .seg-control {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        width: 100%;
+      }
+
+      .seg-btn {
+        min-height: 38px;
+        padding: 7px 6px;
+        font-size: 0.8rem;
+        text-align: center;
+      }
+
       .filter-toggle {
         margin-left: 0;
+        width: 100%;
+        justify-content: center;
+        min-height: 40px;
+        font-size: 0.83rem;
+      }
+
+      .doc-hero {
+        padding: 18px 14px 16px;
+        margin-bottom: 16px;
+        border-radius: 12px;
+      }
+
+      .doc-hero h2 {
+        font-size: 1.24rem;
+        line-height: 1.35;
+      }
+
+      .doc-hero .meta-line {
+        font-size: 0.8rem;
+      }
+
+      .active-mode-bar {
+        gap: 6px;
+        margin-top: 10px;
+      }
+
+      .mode-chip {
+        font-size: 0.74rem;
+        padding: 4px 8px;
+      }
+
+      .decision-board {
+        padding: 16px 12px;
+        margin-bottom: 18px;
+        border-radius: 12px;
+      }
+
+      .board-header {
+        padding-bottom: 10px;
+        margin-bottom: 12px;
+      }
+
+      .board-header h3 {
+        font-size: 1.08rem;
+      }
+
+      .board-header span {
+        font-size: 0.78rem;
+      }
+
+      .status-strip {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+
+      .status-box {
+        padding: 9px 10px;
+      }
+
+      .status-box .label {
+        font-size: 0.7rem;
+      }
+
+      .status-box .val {
+        font-size: 0.82rem;
+        line-height: 1.35;
+      }
+
+      /* 결정사항 5열 표 -> 모바일 카드 리스트 자동 변환 */
+      .decision-table,
+      .decision-table tbody {
+        display: block;
+        width: 100%;
+      }
+
+      .decision-table thead {
+        display: none;
+      }
+
+      .decision-table tr {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 6px 8px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-left: 3.5px solid var(--amber-main);
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 10px;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+      }
+
+      .decision-table tr:nth-child(even) td {
+        background: transparent;
+      }
+
+      .decision-table td {
+        display: block;
+        border: none;
+        padding: 0;
+      }
+
+      .decision-table td:nth-child(1) {
+        width: 24px;
+        height: 24px;
+        line-height: 24px;
+        border-radius: 999px;
+        background: var(--amber-badge);
+        color: var(--amber-text);
+        font-size: 0.78rem;
+        text-align: center !important;
+      }
+
+      .decision-table td:nth-child(2) {
+        font-size: 0.94rem;
+        color: var(--ink-title);
+      }
+
+      .decision-table td:nth-child(3) {
+        justify-self: end;
+      }
+
+      .decision-link {
+        display: inline-block;
+        font-size: 0.76rem;
+        background: var(--coop-green-soft);
+        border: 1px solid var(--coop-green-border);
+        border-radius: 999px;
+        padding: 2px 8px;
+      }
+
+      .decision-table td:nth-child(4) {
+        grid-column: 1 / -1;
+        padding-top: 8px;
+        margin-top: 2px;
+        border-top: 1px dashed #e2e8f0;
+        font-size: 0.84rem;
+        line-height: 1.55;
+      }
+
+      .decision-table td:nth-child(5) {
+        grid-column: 1 / -1;
+        background: #f8fafc !important;
+        border-radius: 6px;
+        padding: 7px 9px;
+        font-size: 0.79rem;
+        color: #475569;
+        line-height: 1.48;
+      }
+
+      .decision-table td:nth-child(5)::before {
+        content: "검토 메모 · ";
+        font-weight: 800;
+        color: #334155;
+      }
+
+      .chk-line {
+        margin-bottom: 5px;
+      }
+
+      .compare-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+
+      .compare-card {
+        padding: 12px 13px;
+      }
+
+      .legal-note {
+        padding: 10px 12px;
+        font-size: 0.8rem;
+      }
+
+      /* 목차 가로 스와이프 스티키 바 */
+      .toc-bar {
+        position: sticky;
+        top: 0;
+        z-index: 60;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        background: rgba(244, 246, 248, 0.95);
+        backdrop-filter: blur(6px);
+        margin: 0 -12px 14px;
+        padding: 8px 12px;
+        border-bottom: 1px solid #e2e8f0;
+      }
+
+      .toc-bar::-webkit-scrollbar {
+        display: none;
+      }
+
+      .toc-chip {
+        padding: 6px 12px;
+        font-size: 0.79rem;
+      }
+
+      .chapter-title,
+      .article-card,
+      .addenda-title {
+        scroll-margin-top: 56px;
+      }
+
+      .chapter-title {
+        font-size: 1.15rem;
+        margin-top: 24px;
+        margin-bottom: 12px;
+        padding: 11px 12px;
+      }
+
+      .section-title {
+        font-size: 1rem;
+        margin-top: 18px;
+        margin-bottom: 10px;
+        padding-left: 10px;
+      }
+
+      .addenda-title {
+        font-size: 1.1rem;
+        margin-top: 28px;
+        margin-bottom: 10px;
+      }
+
+      .article-card {
+        padding: 14px 14px;
+        margin-bottom: 10px;
+        border-radius: 10px;
+      }
+
+      .article-head {
+        gap: 6px;
+        margin-bottom: 7px;
+      }
+
+      .article-title {
+        font-size: 1.01rem;
+      }
+
+      .badge {
+        font-size: 0.7rem;
+        padding: 2px 8px;
+      }
+
+      .article-content {
+        font-size: 0.92rem;
+        line-height: 1.66;
+      }
+
+      .article-content ol {
+        padding-left: 18px;
+      }
+
+      .decision-callout {
+        margin-top: 10px;
+        padding: 9px 11px;
+        font-size: 0.8rem;
+      }
+
+      .sign-box {
+        padding: 16px 12px;
+      }
+
+      .scroll-hint {
+        display: block;
+      }
+
+      .sign-table {
+        min-width: 540px;
+        font-size: 0.8rem;
       }
     }
 
@@ -2250,25 +2685,28 @@
       <div class="sign-box searchable-item">
         <p>이 정관을 작성하고 창립총회의 의결을 거쳐 발기인 전원이 기명날인한다.</p>
         <p style="font-weight:700; color:var(--ink-title);">2026년 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;월 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;일</p>
-        <table class="sign-table">
-          <thead>
-            <tr>
-              <th style="width:7%;">연번</th>
-              <th style="width:27%;">발기인 조합명</th>
-              <th style="width:18%;">조합 유형</th>
-              <th style="width:24%;">주된 사무소 소재지</th>
-              <th style="width:14%;">대표자 성명</th>
-              <th style="width:10%;">날인</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td>1</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
-            <tr><td>2</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
-            <tr><td>3</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
-            <tr><td>4</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
-            <tr><td>5</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
-          </tbody>
-        </table>
+        <div class="scroll-hint no-print">← 좌우로 밀어 서명란 전체 보기 →</div>
+        <div class="table-scroll">
+          <table class="sign-table">
+            <thead>
+              <tr>
+                <th style="width:7%;">연번</th>
+                <th style="width:27%;">발기인 조합명</th>
+                <th style="width:18%;">조합 유형</th>
+                <th style="width:24%;">주된 사무소 소재지</th>
+                <th style="width:14%;">대표자 성명</th>
+                <th style="width:10%;">날인</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>1</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
+              <tr><td>2</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
+              <tr><td>3</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
+              <tr><td>4</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
+              <tr><td>5</td><td></td><td>협동 / 사협 / 생협 / 신협</td><td></td><td></td><td>(인)</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div id="emptyState" class="empty-state">
@@ -2280,6 +2718,8 @@
 
     </section>
   </main>
+
+  <button type="button" id="backToTopBtn" class="back-to-top no-print" aria-label="맨 위로 이동" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })">↑</button>
 
   <script>
     let currentView = 'all';
@@ -2404,6 +2844,25 @@
     });
 
     document.getElementById('searchInput').addEventListener('input', applyFilters);
+
+    // 결정사항 표의 조문 링크 클릭 시 '결정사항만' 탭이어도 자동으로 조문으로 이동
+    document.querySelectorAll('.decision-link').forEach(link => {
+      link.addEventListener('click', (e) => {
+        if (currentView === 'decisions') {
+          e.preventDefault();
+          const targetId = link.getAttribute('href').slice(1);
+          switchView('all');
+          const el = document.getElementById(targetId);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+
+    // 스크롤 시 '맨 위로' 버튼 표시
+    const backToTopBtn = document.getElementById('backToTopBtn');
+    window.addEventListener('scroll', () => {
+      backToTopBtn.classList.toggle('visible', window.scrollY > 320);
+    }, { passive: true });
   </script>
 </body>
 </html>
