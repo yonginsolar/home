@@ -5,9 +5,9 @@
   const phases=[
    ['prepare','회의 준비','/minutes/meeting_workspace.html',''],
    ['agenda','안건 작성','/minutes/meeting_workspace.html',''],
-   ['materials','회의자료 확인','/minutes/meeting_workspace.html',''],
    ['approval','소집 공문 결재','/erp/approval.html',''],
    ['notice','공문 게시·출력','/minutes/admin_minutes.html','notices'],
+   ['materials','회의자료 확인','/minutes/meeting_workspace.html',''],
    ['scenario','시나리오','/minutes/meeting_workspace.html',''],
    ['meeting','회의 결과','/minutes/admin_minutes.html','minutes'],
    ['minutes','의사록','/minutes/admin_minutes.html','minutes'],
@@ -16,10 +16,10 @@
   ];
   const assembly='GENERAL_ASSEMBLY';
   const stageTabs=[
-    ['prepare','기본정보'],['agenda','안건'],['materials','회의자료'],['approval','소집 공문 결재'],
-    ['notice','소집 공고'],['meeting','회의 결과·의사록'],['signature','서명'],['publish','의사록 공개']
+    ['prepare','기본정보'],['agenda','안건'],['approval','소집 공문 결재'],['notice','소집 공고'],
+    ['materials','회의자료'],['meeting','회의 결과·의사록'],['signature','서명'],['publish','의사록 공개']
   ];
-  const assemblyTabs=[...stageTabs.slice(0,2),['audit','감사보고서'],...stageTabs.slice(3,5),['materials','총회 자료집'],
+  const assemblyTabs=[...stageTabs.slice(0,2),['audit','감사보고서'],...stageTabs.slice(2,4),['materials','총회 자료집'],
     ...stageTabs.slice(5),['followups','의결 후 할 일']];
   const assemblyPhases=[
     ...phases.slice(0,2),['audit','감사 제출','/minutes/meeting_workspace.html',''],
@@ -86,13 +86,11 @@
     if(row.minuteId)return !signed(row)?'signature':!row.published||kind!==assembly?'publish':'followups';
     if(!basics(row))return 'prepare';
     if(!row.agendaReady)return 'agenda';
-    if(kind===assembly&&!row.materialsSaved&&!row.approvalId)return 'agenda';
-    if(kind!==assembly&&!row.materialsReady&&!approved(row.approvalStatus))return 'materials';
     if(!posted(row))return approved(row.approvalStatus)?'notice':'approval';
     if(!row.materialsReady)return 'materials';
-    return canRecord(row)?'meeting':kind==='BOARD'?'notice':'scenario';
+    return canRecord(row)?'meeting':'materials';
   }
-  const tabFor=stage=>stage==='scenario'?'notice':['outcome','minutes'].includes(stage)?'meeting':stage;
+  const tabFor=stage=>stage==='scenario'?'materials':['outcome','minutes'].includes(stage)?'meeting':stage;
   function meetingHeading(heading){
     const top=document.createElement('div');top.className='erp-board-heading';
     const index=document.createElement('button');
@@ -140,9 +138,9 @@
   function canVisit(stage,row){
     if(stage==='outcome')return row.status==='CANCELLED'||canRecord(row);
     if(row.status==='CANCELLED')return false;
-    if(stage==='approval')return row.materialsReady===true||!!row.approvalId;
+    if(stage==='approval')return row.agendaReady===true||!!row.approvalId;
     if(stage==='notice')return approved(row.approvalStatus);
-    if(stage==='scenario')return posted(row);
+    if(stage==='materials'||stage==='scenario')return basics(row)&&row.agendaReady===true;
     if(stage==='meeting')return canRecord(row)||!!row.minuteId;
     if(stage==='minutes')return !!row.minuteId||canRecord(row);
     if(stage==='signature'||stage==='publish'||stage==='followups')return !!row.minuteId;

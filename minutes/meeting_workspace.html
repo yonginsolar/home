@@ -10,14 +10,14 @@
   <script>console.log('[Version] ui.20261013.1 | meeting_workspace.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261010-9-uimodal-20261013-1"></script>
-  <script src="/shared/meeting_flow_v12.js" integrity="sha384-WF5aidkK3uvwF08Wmz7cHzHpkItHi9T4+gi6IvtPmRqxd2atq+7YJDRID9kjha8W" crossorigin="anonymous"></script>
+  <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>회의 진행</title>
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
-  <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261201-rail-1" integrity="sha384-4sy04ANVhxzgI3UdGvPnxIaWVwVsxqX00CdfI90R4kK4DOI30GBGAFfHp/HdmPn2" crossorigin="anonymous"></script>
+  <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261203-notice-first-1" integrity="sha384-NRDr/PS5aJ+reWkvYwQd02zBH7x5wQq8vk/o9DbhZ3+KSlMs+EuHZ9tHYk4odjaf" crossorigin="anonymous"></script>
   <script>console.log('[Version] v1.17.19 | meeting_workspace.html');</script>
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -37,12 +37,8 @@
     #boardMaterialToolsMenu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:460px;margin-top:5px;align-items:stretch}
     #boardMaterialToolsMenu .btn{width:100%;min-width:0;min-height:38px;white-space:normal}
     body[data-board-materials] #editDocumentButton{border-color:var(--line);background:var(--card);color:var(--ink)}
-    body[data-board-materials] .document-toolbar .draft-sync,
-    body[data-board-materials] #documentModeNotice,
-    body[data-board-materials] .doc-tabs,
     body[data-board-materials] #documentEditStatus[data-idle]{display:none}
-    body[data-guided-stage="outcome"] .step-panel,body[data-guided-stage="outcome"] #deletePackageButton,
-    body[data-guided-stage="scenario"] #assemblySourcePanel,body[data-guided-stage="scenario"] #bookPrintHelp{display:none!important}
+    body[data-guided-stage="outcome"] .step-panel,body[data-guided-stage="outcome"] #deletePackageButton{display:none!important}
     :root {
       color-scheme: light;
       --bg:#f4f7fb; --card:#fff; --line:#dbe3ee; --ink:#172033; --muted:#64748b;
@@ -381,6 +377,10 @@
       .official-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .chapter-layout { grid-template-columns:1fr; }
       .chapter-list { max-height:260px; }
+    }
+    @media screen and (max-width:680px) {
+      .rich-editor .assembly-cover,.rich-editor .assembly-back{padding-inline:clamp(12px,4vw,28px);grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+      .rich-editor .assembly-cover dl{padding-inline:12px;grid-template-columns:48px minmax(0,1fr);column-gap:8px}
     }
     @media (max-width:680px) {
       .shell { padding:13px; }
@@ -799,7 +799,7 @@
   <div class="toast" id="toast" role="status"></div>
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261201-rail-1" integrity="sha384-XT5X5LGzf2UswSfCKO6JrM3tODNmJK+OJwe+eEvqBbCFjpqQfHflQ8OlxPOdYPDv" crossorigin="anonymous">
-  <script src="/shared/governance_tabs_v1.js?v=20261201-rail-1" integrity="sha384-NDE2wN93BLyQMLmrL/An/Qwb3Ye947qtWLj4qODl7KPN2x7fdQnM91kAe70D39Xp" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v20.js?v=20261203-agenda-actions-1" integrity="sha384-t44MOa8iNJHf0Mx0VRuQqQMxDYwCyGL4Sg/AjpfrBh7b1lyK07ZWVAXJwzX9CG3+" crossorigin="anonymous"></script>
+  <script src="/shared/governance_tabs_v1.js?v=20261203-notice-first-1" integrity="sha384-IrVN2H0VNCog6bBcUYWY/xkefv0eNionPDyt3ls8W4jiRFx0mGbZ+9VBbW9kNWIB" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v20.js?v=20261203-notice-first-1" integrity="sha384-Y9fDrJaWjFDvGXdWCFhPBo3o7cpgE9uo6GhP2cvP0WY+nuX1GJfSXM4gOSjZTxlV" crossorigin="anonymous"></script>
 </body>
 </html>

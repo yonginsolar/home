@@ -10,7 +10,7 @@
   <script>console.log('[Version] ui.20261013.1 | approval.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261107-first-ready-1"></script>
-  <script src="/shared/meeting_flow_v5.js" integrity="sha384-ydMSPe6aHgPvhsxHfGXz8Wpk8BbCnh/YXGh4bd8KhlvPlq61khxikSo6G5sVTRfz" crossorigin="anonymous"></script>
+  <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
   <script>console.log('[Version] v1.2.197 | approval.html');</script>
@@ -14989,7 +14989,7 @@ async function refreshBoardApprovalEntry(){
         &&!approvalFormReadInvalidated
         &&window.ErpBoardFlow.parse(location.href)?.href===context.href;
     const shell=document.getElementById('boardApprovalEntry'),status=document.getElementById('boardApprovalStatus'),action=document.getElementById('boardApprovalAction');
-    shell.hidden=false;action.hidden=true;action.disabled=false;status.textContent='회의자료를 확인하는 중…';
+    shell.hidden=false;action.hidden=true;action.disabled=false;status.textContent='저장된 안건을 확인하는 중…';
     try {
         const state=await window.ErpBoardFlow.read(_supabase,coopId,context);
         if(!current())return;
@@ -15016,41 +15016,48 @@ async function refreshBoardApprovalEntry(){
             return;
         }
         if(document.body.dataset.boardApproval==='unavailable'){status.textContent='이 조합에서 공문 양식을 사용할 수 없어요.';return;}
-        const waitingForMaterials=!state.agendaReady||!(assembly?state.materialsSaved:state.materialsReady);
-        const canConfirmMaterials=waitingForMaterials&&!assembly&&state.status==='DRAFT'&&state.agendaReady
-            &&state.materialsSaved&&!window.ExpoRuntimeBridge;
-        if(!waitingForMaterials)document.body.dataset.boardApproval='ready';
-        else if(canConfirmMaterials)document.body.dataset.boardApproval='confirmable';
+        const waitingForAgenda=!state.agendaReady;
+        if(!waitingForAgenda)document.body.dataset.boardApproval='ready';
         startApprovalDraftSources();
         void prepareApprovalDraftEntry();
         syncApprovalSubmitControls();
-        action.textContent='회의 내용 불러오기';action.hidden=false;action.disabled=assembly&&waitingForMaterials;
-        const waitingText=assembly?'안건 탭에서 안건을 확인하면 상신할 수 있어요.'
-            :canConfirmMaterials?'자료 미확정 · 상신할 때 함께 확정할 수 있어요.':'회의자료를 확정하면 상신할 수 있어요.';
-        status.textContent=waitingForMaterials?waitingText:state.title;
+        action.textContent='회의 내용 불러오기';action.hidden=false;action.disabled=waitingForAgenda;
+        status.textContent=waitingForAgenda?'안건 탭에서 안건을 저장한 뒤 상신할 수 있어요.':state.title;
         action.onclick=async ()=>{
             if(!current()||action.disabled||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
-            if(!assembly&&!state.agendaReady){status.textContent='저장된 안건이 아직 없어요.';return;}
             const revision=approvalComposerInputRevision,epoch=approvalDraftComposerEpoch;
             const still=()=>current()&&activeApprovalTab==='draft'&&!window.frameElement?.hidden
                 &&revision===approvalComposerInputRevision&&epoch===approvalDraftComposerEpoch;
             action.disabled=true;
             try{
-                const [source,runtime]=await Promise.all([
-                    _supabase.rpc(assembly?'get_meeting_call_notice_source':'get_meeting_call_notice_source_v2',{p_package_id:context.id}),
+                const readNotice=()=>_supabase.rpc(assembly?'get_meeting_call_notice_source':'get_meeting_call_notice_source_v2',{p_package_id:context.id});
+                const [initial,runtime]=await Promise.all([
+                    readNotice(),
                     boardApprovalRuntime?.coop_id===coopId&&boardApprovalRuntime.coop_name
                         ?{data:boardApprovalRuntime}:_supabase.rpc('get_my_erp_runtime'),
                     window.ErpWorkflowAssets.load('meetingNotice')
                 ]);
                 if(!still())return;
-                const m=source.data?.meeting,fingerprint=source.data?.agenda_state?.fingerprint;
+                let source=initial;
+                const m=source.data?.meeting;
                 if(source.error||runtime.error||m?.id!==context.id||m?.meeting_type!==context.kind||m?.coop_id!==coopId
+                    ||runtime.data?.coop_id!==coopId)throw source.error||runtime.error||Error('저장한 회의를 확인해 주세요.');
+                if(hasMeaningfulApprovalDraftContentForReplacement()&&!await showConfirm('지금 작성 중인 내용 대신 '+label+' 공문을 불러올까요?'))return;
+                if(!still())return;
+                if(assembly&&!source.data?.content_html?.trim()){
+                    const {prepareAssemblyNoticeDraft}=await import('/minutes/assembly_notice_draft_v1.js');
+                    if(!still())return;
+                    await prepareAssemblyNoticeDraft({client:_supabase,packageId:context.id,coopId,userId:actor,coopName:runtime.data.coop_name,current:still});
+                    if(!still())return;
+                    source=await readNotice();
+                    if(!still())return;
+                }
+                const fingerprint=assembly?source.data?.agenda_state?.fingerprint:source.data?.notice_fingerprint;
+                if(source.error||source.data?.meeting?.id!==context.id||source.data?.meeting?.coop_id!==coopId
                     ||runtime.data?.coop_id!==coopId||!/^[0-9a-f]{64}$/.test(fingerprint||''))throw Error('저장한 회의와 안건을 확인해 주세요.');
                 const hasDelegates=assembly?await CoopMeetingNotice.readAssemblyDelegates(_supabase,coopId):undefined;
                 if(!still())return;
-                const draft=CoopMeetingNotice.build(m,source.data,runtime.data.coop_name,'공문',{hasDelegates});
-                if(hasMeaningfulApprovalDraftContentForReplacement()&&!await showConfirm('지금 작성 중인 내용 대신 '+label+' 공문을 불러올까요?'))return;
-                if(!still())return;
+                const draft=CoopMeetingNotice.build(source.data.meeting,source.data,runtime.data.coop_name,'공문',{hasDelegates});
                 const category=document.getElementById('appCategory');
                 if(!Array.from(category.options).some(option=>option.value==='공문'&&!option.disabled))return;
                 category.value='공문';handleCategoryChange();
@@ -15062,12 +15069,12 @@ async function refreshBoardApprovalEntry(){
                     ...(!assembly&&typeof revision==='string'&&/^[0-9a-f]{32}$/.test(revision)?{materialsRevision:revision}:{})});
                 syncApprovalDraftStatusText();
                 syncApprovalSubmitControls();
-                status.textContent=waitingForMaterials?waitingText:label+'에 저장된 안건을 연결했습니다.';
+                status.textContent=label+'에 저장된 안건을 연결했습니다.';
             }catch(error){if(current())status.textContent=error.message||'공문을 불러오지 못했습니다.';}
             finally{action.disabled=false;}
         };
         const autoOwner=JSON.stringify([actor,coopId,context.href]);
-        if(!waitingForMaterials&&autoPreparedMeetingDraft!==autoOwner&&activeApprovalTab==='draft'&&!window.frameElement?.hidden
+        if(!waitingForAgenda&&autoPreparedMeetingDraft!==autoOwner&&activeApprovalTab==='draft'&&!window.frameElement?.hidden
             &&!hasMeaningfulApprovalDraftContentForReplacement()){
             autoPreparedMeetingDraft=autoOwner;
             await action.onclick();
@@ -15695,8 +15702,6 @@ function approvalMeetingSubmitMode(route=getMeetingApprovalRoute()) {
         ||link?.coopId!==getApprovalScopedCoopId())return 'blocked';
     const phase=document.body.dataset.boardApproval;
     if(phase==='ready')return 'ready';
-    if(phase==='confirmable'&&route.kind==='BOARD'&&!window.ExpoRuntimeBridge
-        &&typeof link.materialsRevision==='string'&&/^[0-9a-f]{32}$/.test(link.materialsRevision))return 'confirm';
     return 'blocked';
 }
 function syncApprovalSubmitControls() {
@@ -15704,7 +15709,7 @@ function syncApprovalSubmitControls() {
     const route=getMeetingApprovalRoute();
     const correctMeeting=approvalMeetingNoticeLink?.packageId===route?.id&&approvalMeetingNoticeLink?.kind===route?.kind;
     const boardBlock=approvalMeetingSubmitMode(route)==='blocked'
-        ?correctMeeting&&document.body.dataset.boardApproval==='waiting'?'회의자료 준비 상태를 먼저 확인해 주세요.':'현재 회의의 소집 공문을 불러온 뒤 상신할 수 있어요.'
+        ?correctMeeting&&document.body.dataset.boardApproval==='waiting'?'저장된 안건을 먼저 확인해 주세요.':'현재 회의의 소집 공문을 불러온 뒤 상신할 수 있어요.'
         :'';
     const leaveBlock=getApprovalAnnualSubmitBlock() || getApprovalFormReadSubmitBlock() || (getApprovalDraftAttachmentRemoval()?'첨부 처리 결과를 먼저 확인해 주세요.':'');
     const submitBlock=boardBlock||leaveBlock;
@@ -17030,10 +17035,9 @@ function getApprovalSubmitTrigger(e) {
 async function handleDraftSubmit(e,recovery=null) {
     e.preventDefault();
     const boardRoute=getMeetingApprovalRoute(), meetingMode=approvalMeetingSubmitMode(boardRoute);
-    if(meetingMode==='blocked')return showAlert('회의자료 준비 상태와 현재 회의에 연결된 소집 공문을 확인해 주세요.');
-    const confirmMaterialsRevision=meetingMode==='confirm' ? approvalMeetingNoticeLink.materialsRevision
-        : (boardRoute?.kind==='BOARD'&&recovery?.boardMaterialsRevision===approvalMeetingNoticeLink?.materialsRevision
-            ? recovery?.boardMaterialsRevision : null);
+    if(meetingMode==='blocked')return showAlert('저장된 안건과 현재 회의에 연결된 소집 공문을 확인해 주세요.');
+    const confirmMaterialsRevision=boardRoute?.kind==='BOARD'&&recovery?.boardMaterialsRevision===approvalMeetingNoticeLink?.materialsRevision
+        ? recovery?.boardMaterialsRevision : null;
     if(getApprovalDraftAttachmentRemoval())return showAlert('첨부 처리 결과를 먼저 확인해 주세요. 현재 입력은 유지됩니다.');
     const submitTrigger = getApprovalSubmitTrigger(e);
     if (recovery?e.currentTarget?.id!=='btnApprovalSubmissionRetry':(submitTrigger.id !== 'btnSubmit' || submitTrigger.type !== 'submit')) {

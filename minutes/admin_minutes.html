@@ -13,7 +13,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
   <script>console.log('[Version] ui.20261013.1 | admin_minutes.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261020-1"></script>
-  <script src="/shared/meeting_flow_v8.js" integrity="sha384-uGXHuRzBQZYoG4T5Dio6TTJpttNw4C7WOHXHpcOAXGvaamwPbvuZ1CExP+0hSvQ1" crossorigin="anonymous"></script>
+  <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -332,7 +332,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261201-rail-1" integrity="sha384-XT5X5LGzf2UswSfCKO6JrM3tODNmJK+OJwe+eEvqBbCFjpqQfHflQ8OlxPOdYPDv" crossorigin="anonymous">
-  <script src="/shared/governance_tabs_v1.js?v=20261201-rail-1" integrity="sha384-NDE2wN93BLyQMLmrL/An/Qwb3Ye947qtWLj4qODl7KPN2x7fdQnM91kAe70D39Xp" crossorigin="anonymous"></script>
+  <script src="/shared/governance_tabs_v1.js?v=20261203-notice-first-1" integrity="sha384-IrVN2H0VNCog6bBcUYWY/xkefv0eNionPDyt3ls8W4jiRFx0mGbZ+9VBbW9kNWIB" crossorigin="anonymous"></script>
 </head>
 <body data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
     <script>
@@ -929,8 +929,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             if(!flow.approved(row.approvalStatus)){boardText('이 회의의 소집 공문 결재가 완료된 뒤 이용할 수 있어요.');return;}
             if(stage==='notice'){
                 if(flow.posted(row)){
-                    const next=guidedAssembly()&&!row.materialsReady?'materials':'scenario';
-                    action.hidden=false;action.textContent=next==='materials'?'총회 자료집 열기':'시나리오 만들기·인쇄';action.onclick=()=>open(next);
+                    action.hidden=false;action.textContent=guidedAssembly()?'총회 자료집 열기':'회의자료 열기';action.onclick=()=>open('materials');
                 }
                 boardText(row.documentPublished
                     ? (row.noticeDate?'공고일 '+formatMinuteLocalDate(row.noticeDate)+' · 문서함 게시 완료':'소집 공문이 문서함에 게시됐습니다.')

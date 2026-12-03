@@ -1,8 +1,8 @@
 (() => {
   'use strict';
   const keys=['minutes.manage','member.admin','site.admin'];
-  const guideRevision='2026-11-19.2';
-  const assemblyRevision='2026-11-26.1';
+  const guideRevision='2026-12-03.1';
+  const assemblyRevision='2026-12-03.1';
   const legacyLabels=['이사회 준비','총회 준비','결재·게시','의사록·서명'];
   const destinations=Object.freeze({
     prepare:['회의 꾸러미 열기','/minutes/meeting_workspace.html'],
@@ -121,6 +121,12 @@
         const a=make('a',destinations[key][0]);a.href=destinations[key][1];a.target='_blank';a.rel='noopener';links.append(a);
       }
       if(links.childElementCount){links.setAttribute('aria-label','업무 바로가기 · 새 탭');note.append(links);}
+      article.append(title,make('p',step.path,'meeting-manual-path'));
+      if(!step.screen){
+        article.append(note);
+        view.replaceChildren(stepPicker(focus),article);content.scrollTop=0;
+        return;
+      }
       const figure=make('figure',null,'meeting-manual-capture');
       const caption=make('figcaption','가상 자료로 찍은 ERP 화면');
       const scroll=make('div',null,'meeting-manual-figure');scroll.tabIndex=0;scroll.setAttribute('aria-label',`${step.title} 화면, 확대 시 좌우로 이동`);
@@ -143,20 +149,21 @@
       };
       img.src=jpeg(step.screen);scroll.append(layer);figure.append(caption,scroll,toggle);
       const grid=make('div',null,'meeting-manual-assembly-grid');grid.append(figure,note);
-      article.append(title,make('p',step.path,'meeting-manual-path'),grid);
+      article.append(grid);
       view.replaceChildren(stepPicker(focus),article);content.scrollTop=0;
     }
     const safeIndex=items=>Array.isArray(items)&&items.length>0&&items.length<=15
       &&new Set(items.map(x=>x?.id)).size===items.length
       &&items.every(x=>/^[a-z-]{2,35}$/.test(x?.id)&&typeof x.title==='string'&&x.title.length>0);
     function safeStep(step,id) {
-      return step?.id===id&&typeof step.title==='string'&&typeof step.path==='string'&&typeof step.alt==='string'
+      return step?.id===id&&typeof step.title==='string'&&typeof step.path==='string'
         &&Array.isArray(step.lines)&&step.lines.length>0&&step.lines.length<=5&&step.lines.every(line=>typeof line==='string')
         &&Array.isArray(step.links)&&step.links.every(k=>Object.hasOwn(destinations,k))
+        &&typeof step.tip==='string'&&(step.screen==null||typeof step.alt==='string'
         &&Number.isInteger(step.width)&&step.width>=350&&step.width<=1400&&Number.isInteger(step.height)&&step.height>=140&&step.height<=1300
-        &&typeof step.tip==='string'&&jpeg(step.screen)&&Array.isArray(step.marks)&&step.marks.length>0&&step.marks.length<=5
+        &&jpeg(step.screen)&&Array.isArray(step.marks)&&step.marks.length>0&&step.marks.length<=5
         &&step.marks.every(m=>['x','y','w','h'].every(k=>Number.isFinite(m?.[k])&&m[k]>=0&&m[k]<=100)
-          &&Number.isInteger(m.n)&&m.n>0&&m.n<=step.lines.length&&m.w>0&&m.h>0&&m.x+m.w<=100.01&&m.y+m.h<=100.01);
+          &&Number.isInteger(m.n)&&m.n>0&&m.n<=step.lines.length&&m.w>0&&m.h>0&&m.x+m.w<=100.01&&m.y+m.h<=100.01));
     }
     async function load(focus=false) {
       if(!onScreen()||!dialog.open)return;
@@ -178,7 +185,7 @@
       });
       try {
         const query=group ? client.rpc('erp_get_meeting_workflow_manual',{p_revision:guideRevision})
-          : client.rpc('erp_get_assembly_workflow_guide',{p_step:stepId||'start'});
+          : client.rpc('erp_get_assembly_workflow_guide',{p_step:assemblyRevision+':'+(stepId||'start')});
         const {data,error}=await Promise.race([query.abortSignal?.(controller.signal)||query,limit]);
         if(!current())return;
         if(error)throw error;

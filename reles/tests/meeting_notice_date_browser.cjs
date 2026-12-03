@@ -74,7 +74,7 @@ const formScripts = [
       assert.equal(result.hasMeeting,true);
       assert.equal('notice_date' in result.board,false);
       assert.equal(result.bad,'종료 시각은 시작 시각보다 늦어야 합니다.');
-      assert.equal(result.next,'agenda');
+      assert.equal(result.next,'approval');
       assert.equal(result.unposted,'notice');
       assert.equal('notice_date' in result.calls[0].basics,false);
       assert.equal(result.calls[1],'agendas');

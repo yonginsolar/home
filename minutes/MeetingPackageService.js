@@ -1,6 +1,6 @@
 /*
-Version: v1.9.3
-Change: 2026-11-27 - Use the existing cooperative-scoped readers only for the active meeting section.
+Version: v1.9.4
+Change: 2026-12-03 - Read materials and scenarios together only from the documents stage.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=1.0.3';
@@ -60,14 +60,19 @@ async function listMeetingHistory() {
   return { data: data || [], error };
 }
 
-async function readPackageSections(id, coopId, { section = 'full', includeAgendas = section !== 'prepare', signal } = {}) {
+async function readPackageSections(id, coopId, { section = 'full', includeAgendas = section !== 'prepare', scenarioKind, signal } = {}) {
   const query = table => scope(supabase.from(table).select('*').eq('package_id', id), coopId);
   const active = request => signal ? request.abortSignal(signal) : request;
   const materials = section === 'materials' || section === 'full';
   let documents = null;
   if (materials || section === 'scenario' || section === 'notice-draft') {
     documents = query('meeting_package_documents');
-    if (section === 'materials' || section === 'notice-draft') documents = documents.eq('document_type','MATERIALS');
+    if (section === 'materials') {
+      const types=scenarioKind==='BOARD'?['MATERIALS','SCENARIO','SCENARIO_SECRETARIAT']
+        :scenarioKind==='GENERAL_ASSEMBLY'?['MATERIALS','SCENARIO']:null;
+      documents=types?documents.in('document_type',types):documents.eq('document_type','MATERIALS');
+    }
+    if (section === 'notice-draft') documents = documents.eq('document_type','MATERIALS');
     if (section === 'scenario') documents = documents.in('document_type',['SCENARIO','SCENARIO_SECRETARIAT']);
   }
   const empty = { data: null, error:null };
