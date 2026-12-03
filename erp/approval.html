@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.198 | 활성 조합 강사비 결재 연결 -->
+<!-- Version: v1.2.199 | 결재 작성 조회와 버튼 정리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,13 +13,14 @@
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.198 | approval.html');</script>
+  <script>console.log('[Version] v1.2.199 | approval.html');</script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
-  <title>전자결재 (Final)</title>
+  <title>전자결재</title>
+  <script>document.title='전자결재';</script>
   <link rel="stylesheet" href="approval_payout_cards.css?v=20261112-1" integrity="sha384-Hd0rFfHxwcha0vxEg3dfJ93jJfVwvP9c8B3NF0CifBSWVa/0NobazCex0O5uHIBV" crossorigin="anonymous">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
@@ -521,6 +522,9 @@
     }
     #draftForm .approval-draft-status .actions .btn { min-block-size: 2.25rem; }
     #draftForm .approval-draft-actions .btn { min-block-size: 2.75rem; }
+    #draftForm .approval-lookup-tools { display:flex; justify-content:flex-end; align-items:flex-end; }
+    #draftForm .approval-lookup-choice { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+    #draftForm .approval-lookup-choice select { flex:1 1 12rem; min-width:0; }
     #draftForm .approval-draft-section-links {
       display: none;
       flex-wrap: wrap;
@@ -979,12 +983,12 @@
       <div class="approval-draft-status">
         <div class="meta workflow-status" id="approvalDraftStatusText" role="status" aria-live="polite">작성 중 · 아직 임시저장하지 않음</div>
         <div class="actions">
-          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetApprovalComposerWithConfirm()">📝 새 문서</button>
-          <button type="button" class="btn btn-outline-primary btn-sm" id="btnSaveApprovalDraft" onclick="saveApprovalDraft()">💾 임시저장</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetApprovalComposerWithConfirm()">새 문서</button>
+          <button type="button" class="btn btn-outline-primary btn-sm" id="btnSaveApprovalDraft" onclick="saveApprovalDraft()">임시저장</button>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="btnApprovalSubmissionResult" onclick="checkOrdinaryApprovalSubmission()" hidden>상신 결과 확인</button>
           <button type="button" class="btn btn-outline-primary btn-sm" id="btnApprovalSubmissionRetry" onclick="retryOrdinaryApprovalSubmission(event)" hidden>이전 상신 다시 시도</button>
           <button type="button" class="btn btn-link btn-sm" id="btnApprovalSubmissionDismiss" onclick="dismissOrdinaryApprovalSubmission()" hidden>이전 요청 종료</button>
-          <button type="button" class="btn btn-outline-dark btn-sm" onclick="openApprovalDraftManager()">📂 임시저장함</button>
+          <button type="button" class="btn btn-link text-secondary btn-sm" onclick="openApprovalDraftManager()">임시저장함</button>
         </div>
       </div>
 
@@ -1143,7 +1147,7 @@
             <div class="row g-2 approval-expense-fields">
               <div class="col-sm-4 approval-expense-choice">
                 <label class="small text-muted fw-bold" for="expenseSubType">지출 항목</label>
-                <select class="form-select form-select-sm" id="expenseSubType" onchange="handleExpenseSubTypeChange()">
+                <select class="form-select form-select-sm" id="expenseSubType" data-erp-query-control onchange="changeApprovalComposerLookup('expense')">
                   <option value="일반">일반 지출</option>
                   <option value="강사비" hidden disabled>강사비</option>
                   <option value="강사비 원천세" hidden disabled>강사비 원천세</option>
@@ -1161,17 +1165,17 @@
               </div>
               <div class="col-sm-4 hidden" id="divPayrollMonth">
                 <label class="small text-muted fw-bold mb-1" for="payrollMonth">급여 귀속월</label>
-                <input type="month" class="form-control form-control-sm" id="payrollMonth" onchange="handlePayrollMonthChange()">
+                <input type="month" class="form-control form-control-sm" id="payrollMonth" data-erp-query-control onchange="changeApprovalComposerLookup('급여')">
               </div>
-              <div class="col-sm-4 hidden" id="divPayrollLoad">
-                <button type="button" class="btn btn-sm btn-outline-primary w-100" id="btnLoadPayroll" onclick="loadSalaryLedgerForExpense()">📊 급여대장 불러오기</button>
+              <div class="col-sm-4 hidden approval-lookup-tools" id="divPayrollLoad">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="btnLoadPayroll" onclick="reloadApprovalComposerLookup('급여')">↻ 다시 불러오기</button>
               </div>
               <div class="col-12 hidden" id="divInsuranceExpense">
                 <div class="approval-insurance-panel">
                   <div class="mb-3">
                     <div class="fw-bold fs-6">4대보험 납부 내역</div>
                     <div class="text-muted mt-1">고지서 금액을 입력하면 지원금과 충당·수납액을 차감해 결재 금액을 자동 계산합니다.</div>
-                    <button type="button" class="btn btn-outline-primary mt-2" id="btnReadInsuranceNotice" onclick="if(!approvalInsuranceNoticeReader)void prepareApprovalInsuranceNotice(true)">📄 고지서 PDF 읽기</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="btnReadInsuranceNotice" onclick="if(!approvalInsuranceNoticeReader)void prepareApprovalInsuranceNotice(true)">고지서 PDF 읽기</button>
                     <div id="insuranceNoticeAssetStatus" class="small text-muted mt-2" role="status" hidden></div>
                   </div>
                   <div class="approval-insurance-section">
@@ -1179,7 +1183,9 @@
                     <div class="row g-3">
                       <div class="col-md-6">
                         <label class="text-muted fw-bold mb-1" for="insuranceBillingMonth">귀속월</label>
-                        <input type="month" class="form-control" id="insuranceBillingMonth" onchange="handleApprovalInsuranceBillingMonthChange()">
+                        <input type="month" class="form-control" id="insuranceBillingMonth" data-erp-query-control onchange="changeApprovalComposerLookup('4대보험')">
+                        <button type="button" class="btn btn-sm btn-outline-secondary mt-2" onclick="reloadApprovalComposerLookup('4대보험')">↻ 다시 불러오기</button>
+                        <div id="insurancePriorReadStatus" class="small text-muted mt-1" role="status"></div>
                       </div>
                       <div class="col-md-6">
                         <label class="text-muted fw-bold mb-1" for="insurancePaymentMethod">납부 방식</label>
@@ -1318,7 +1324,7 @@
                     <div class="row g-3 approval-period-fields">
                       <div class="col-md-4 approval-period-field">
                         <label class="text-muted fw-bold mb-1" for="withholdingFilingMonth">신고·납부월</label>
-                        <input type="month" class="form-control" id="withholdingFilingMonth" onchange="handleApprovalWithholdingMonthChange()">
+                        <input type="month" class="form-control" id="withholdingFilingMonth" data-erp-query-control onchange="changeApprovalComposerLookup('원천세')">
                       </div>
                       <div class="col-md-4 approval-period-field">
                         <label class="text-muted fw-bold mb-1">실제 지급월</label>
@@ -1332,8 +1338,8 @@
                         <label class="text-muted fw-bold mb-1" for="withholdingDueDate">납부 예정일</label>
                         <input type="date" class="form-control" id="withholdingDueDate" onchange="handleApprovalWithholdingManualChange()">
                       </div>
-                      <div class="col-md-8 approval-period-field">
-                        <button type="button" class="btn btn-outline-primary w-100" id="btnLoadWithholding" onclick="loadApprovalWithholdingExpense()">원천세 불러오기</button>
+                      <div class="col-md-8 approval-period-field approval-lookup-tools">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="btnLoadWithholding" onclick="reloadApprovalComposerLookup('원천세')">↻ 다시 불러오기</button>
                       </div>
                       <div class="col-12 form-text">납부할 예정인 날짜를 적어 주세요. 실제 납부일은 회계관리의 전자결재 연동에서 확인합니다.</div>
                     </div>
@@ -1388,7 +1394,7 @@
                       <div class="fw-bold" id="payoutExpenseTitle">지급 대상 불러오기</div>
                       <div class="small text-muted" id="payoutExpenseHelp">확정된 금액만 결재 문서에 묶습니다.</div>
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-primary" id="btnReloadPayoutCandidates" onclick="loadApprovalPayoutCandidates(true)">새로 불러오기</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="btnReloadPayoutCandidates" onclick="reloadApprovalComposerLookup('payout')">↻ 다시 불러오기</button>
                   </div>
                   <div id="payoutExpenseCandidates" class="vstack gap-2" aria-live="polite"></div>
                   <div id="payoutExpenseSummary" class="alert alert-light border mt-3 mb-0 py-2 small">대상을 불러오는 중입니다.</div>
@@ -1460,13 +1466,13 @@
         </div>
         <div class="col-12 hidden mb-3" id="divMeetingNotice">
           <label for="noticeMeetingKind" id="noticeMeetingKindLabel" class="small text-muted fw-bold">공문 종류</label>
-          <select class="form-select mb-2" id="noticeMeetingKind" onchange="changeApprovalMeetingNoticeKind()">
+          <select class="form-select mb-2" id="noticeMeetingKind" data-erp-query-control onchange="changeApprovalComposerLookup('meeting')">
             <option value="">일반 공문</option><option value="BOARD">이사회 소집</option><option value="GENERAL_ASSEMBLY">총회 소집</option>
           </select>
           <div id="noticeMeetingFields" class="hidden">
-            <div class="d-flex gap-2 mb-2"><select class="form-select" id="noticeMeetingSelect" onchange="invalidateApprovalMeetingNoticeRequest()"><option value="">회의꾸러미를 선택하세요</option></select>
-              <button type="button" class="btn btn-outline-secondary text-nowrap" id="noticeMeetingLoad" onclick="changeApprovalMeetingNoticeKind()">목록 갱신</button></div>
-            <button type="button" class="btn btn-outline-primary" id="noticeMeetingApply" onclick="applyApprovalMeetingNotice()">회의 내용 불러오기</button>
+            <div class="approval-lookup-choice mb-2"><select class="form-select" id="noticeMeetingSelect" data-erp-query-control onchange="invalidateApprovalMeetingNoticeRequest()"><option value="">회의꾸러미를 선택하세요</option></select>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="noticeMeetingLoad" onclick="reloadApprovalComposerLookup('meeting')">↻ 다시 불러오기</button></div>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="noticeMeetingApply" onclick="applyApprovalMeetingNotice()">회의 내용 불러오기</button>
             <p id="noticeMeetingStatus" class="small text-muted mt-2 mb-0" role="status"></p>
           </div>
           <p id="noticeMeetingLinkStatus" class="small text-muted mt-2 mb-0" role="status"></p>
@@ -3523,7 +3529,8 @@ function getApprovalWorkspaceComposerState({includeParked=true} = {}) {
     if (approvalWorkspaceLineBaseline !== null && approvalWorkspaceLineBaseline !== approvalWorkspaceLineSnapshot()) return 'dirty';
     // The custom picker sets its values via script after a real button click.
     const type=getCurrentDraftMainType();
-    if (type === '지출결의' && String(ERPNumberInput.raw(document.getElementById('appAmount')?.value)||'').trim()) return 'dirty';
+    const amount=String(ERPNumberInput.raw(document.getElementById('appAmount')?.value)||'').trim();
+    if (type === '지출결의' && amount && !isApprovalLookupAutomaticAmount(amount)) return 'dirty';
     if (type === '휴가'
         && ['leaveStart','leaveEnd','mixedLeaveStartDate','mixedLeaveEndDate','singleLeaveDate','halfDate']
             .some(id=>!!document.getElementById(id)?.value)) return 'dirty';
@@ -4379,6 +4386,7 @@ async function loadApprovalDraftFromServer(draftId) {
         switchTab('draft');
         if(getMeetingApprovalRoute())syncApprovalSubmitControls();
         if (String(fields.expense_sub_type || '').trim() === '원천세') void loadApprovalWithholdingExpense({keepDraftValues:true});
+        if (String(fields.expense_sub_type || '').trim() === '포인트정산') void loadApprovalPayoutCandidates(false,{listOnly:true});
     } catch (error) {
         if(!isApprovalDraftLoadCurrent(intent) && !(intent.restoring && approvalDraftLoadIntent===intent
             && intent.actor===approvalSubmitActor() && canPerform('approval.submit')
@@ -7210,14 +7218,16 @@ function getApprovalPriorInsuranceDebit(rows,previous,month){
     const day=Number(prior.payment_day||prior.due_date.slice(-2));
     return window.CoopInsurancePayment.defaultDate(paidMonth===previous?previous:month,day);
 }
-async function loadApprovalPriorInsuranceDebit(){
+async function loadApprovalPriorInsuranceDebit(options={}){
     const method=document.getElementById('insurancePaymentMethod'),date=document.getElementById('insuranceDueDate');
+    const status=document.getElementById('insurancePriorReadStatus');
     const month=document.getElementById('insuranceBillingMonth')?.value,previous=addApprovalMonths(month,-1);
     if(!method||!date||method.dataset.paymentEdited==='1'||!previous||!canUseApprovalExpenseSubType('4대보험'))return;
     const key=JSON.stringify([approvalSubmitOwner(),approvalDraftComposerEpoch,month]);
-    if(approvalInsuranceRecurringRead?.key===key)return;
-    const request={key,method:method.value,date:date.value};
+    if(approvalInsuranceRecurringRead?.key===key&&(approvalInsuranceRecurringRead.pending||!options.retry))return;
+    const request={key,method:method.value,date:date.value,pending:true};
     approvalInsuranceRecurringRead=request;
+    if(status)status.textContent='전월 자동이체 내역을 확인하고 있습니다.';
     try{
         const {data,error}=await boundedApprovalAttachmentRead(signal=>{
             const q=scopeApprovalTenant(_supabase.from('ref_approval').select('expense_snapshot')
@@ -7225,17 +7235,29 @@ async function loadApprovalPriorInsuranceDebit(){
                 .contains('expense_snapshot',{insurance:{billing_month:previous}}).order('id',{ascending:false}).limit(10));
             return typeof q.abortSignal==='function'?q.abortSignal(signal):q;
         });
-        if(error||approvalInsuranceRecurringRead!==request||method.dataset.paymentEdited==='1'||method.value!==request.method||date.value!==request.date
+        if(approvalInsuranceRecurringRead!==request||method.dataset.paymentEdited==='1'||method.value!==request.method||date.value!==request.date
             ||key!==JSON.stringify([approvalSubmitOwner(),approvalDraftComposerEpoch,document.getElementById('insuranceBillingMonth')?.value])
             ||activeApprovalTab!=='draft'||window.frameElement?.hidden||getCurrentDraftMainType()!=='지출결의'
             ||document.getElementById('expenseSubType')?.value!=='4대보험'||!canUseApprovalExpenseSubType('4대보험'))return;
+        if(options.accept&&!options.accept()){
+            if(status)status.textContent='작성 중인 입력을 유지했습니다.';return;
+        }
+        if(error)throw error;
         const due=getApprovalPriorInsuranceDebit(data,previous,month);
-        if(!due)return;
+        if(!due){if(status)status.textContent='확인된 전월 자동이체 내역이 없습니다.';return;}
         method.value='auto_debit';
         date.value=due;date.dataset.autoValue=due;
         syncApprovalInsuranceExpenseTotal();
+        if(options.automatic)rememberApprovalLookupAutomaticAmount();
+        if(status)status.textContent='전월 자동이체 내역을 반영했습니다.';
         document.getElementById('draftForm')?.dispatchEvent(new Event('change',{bubbles:true}));
-    }catch(_){if(approvalInsuranceRecurringRead===request)approvalInsuranceRecurringRead=null;}
+    }catch(_){
+        if(approvalInsuranceRecurringRead===request&&(!options.accept||options.accept())&&status)
+            status.textContent='전월 자동이체 내역을 불러오지 못했습니다. 다시 불러와 주세요.';
+    }finally{
+        request.pending=false;
+        if(approvalInsuranceRecurringRead===request&&status?.textContent==='전월 자동이체 내역을 확인하고 있습니다.')status.textContent='';
+    }
 }
 
 function syncApprovalInsurancePaymentUi() {
@@ -7473,7 +7495,7 @@ function syncApprovalInsuranceDefaultBody(options = {}) {
     return true;
 } // End of syncApprovalInsuranceDefaultBody
 
-function handleApprovalInsuranceBillingMonthChange() {
+function handleApprovalInsuranceBillingMonthChange(options = {}) {
     const date = document.getElementById('insuranceDueDate');
     if (date && (!date.value || date.value === date.dataset.autoValue)) {
         date.value = buildApprovalInsuranceDueDate(document.getElementById('insuranceBillingMonth')?.value);
@@ -7481,7 +7503,7 @@ function handleApprovalInsuranceBillingMonthChange() {
     }
     syncApprovalInsuranceExpenseTotal();
     syncApprovalInsuranceDefaultBody();
-    void loadApprovalPriorInsuranceDebit();
+    if(!options.deferLookup)scheduleApprovalComposerLookup('4대보험');
 } // End of handleApprovalInsuranceBillingMonthChange
 
 function resetApprovalInsuranceExpenseUi(clearValues = false) {
@@ -7729,7 +7751,10 @@ function resetApprovalWithholdingExpenseUi(keepMonth = true) {
 } // End of resetApprovalWithholdingExpenseUi
 
 function handleApprovalWithholdingMonthChange() {
+    const ids=['withholdingDueDate','withholdingNationalTax','withholdingLocalTax','withholdingAdjustmentReason'];
+    const retain=ids.filter(id=>approvalLookupManualInputs.has(id)).map(id=>[document.getElementById(id),document.getElementById(id)?.value]);
     resetApprovalWithholdingExpenseUi(true);
+    for(const [node,value] of retain)if(node)node.value=value;
     syncApprovalTitleInput('지출결의');
 } // End of handleApprovalWithholdingMonthChange
 
@@ -7768,7 +7793,7 @@ function syncApprovalWithholdingReadButton(busy = false, retry = false) {
     if (!button) return;
     button.disabled = busy;
     button.setAttribute('aria-busy', String(busy));
-    button.textContent = busy ? '불러오는 중…' : retry ? '다시 확인' : '원천세 불러오기';
+    button.textContent = busy ? '불러오는 중…' : '↻ 다시 불러오기';
 } // End of syncApprovalWithholdingReadButton
 
 function invalidateApprovalWithholdingRead(message = '') {
@@ -7859,7 +7884,7 @@ async function loadApprovalWithholdingExpense(options = {}) {
     const priorState = withholdingExpenseState;
     if (priorState) priorState.verified = false;
     const oldAmount=document.getElementById('appAmount');
-    if(oldAmount?.dataset.withholdingAutoAmount==='1')oldAmount.value='';
+    if(!options.accept&&oldAmount?.dataset.withholdingAutoAmount==='1')oldAmount.value='';
     const ids = ['withholdingNationalTax','withholdingLocalTax'];
     const initialValues = ids.map(id=>String(document.getElementById(id)?.value || ''));
     const preserveInitialValues = initialValues.map((value,index)=>!!options.keepDraftValues || (value !== ''
@@ -7915,6 +7940,10 @@ async function loadApprovalWithholdingExpense(options = {}) {
         })();
         const result = await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('WITHHOLDING_READ_TIMEOUT')),15000);}),new Promise(resolve=>{read.cancel=()=>resolve(null);})]);
         if (!result || !current()) return false;
+        if(options.accept&&!options.accept()){
+            document.getElementById('withholdingSummary').textContent='작성 중인 입력을 유지했습니다. 필요하면 다시 불러와 주세요.';
+            return false;
+        }
         const {sourceDoc,rows,calculatedIncome,calculatedLocal,adjustmentIncome,adjustmentLocal,proposedNational,proposedLocal,duplicateDoc,mayReadSalary,issuer,proof} = result;
         const paymentPosted = proof.confirmed, paymentDate = proof.date;
 
@@ -7966,6 +7995,7 @@ async function loadApprovalWithholdingExpense(options = {}) {
         document.getElementById('withholdingAmountSection')?.classList.toggle('hidden',!sourceDoc||!!duplicateDoc);
         approvalWithholdingRead = null;
         syncApprovalWithholdingExpenseTotal();
+        if(options.automatic)rememberApprovalLookupAutomaticAmount();
         syncApprovalWithholdingReadButton();
         return true;
     } catch (error) {
@@ -8292,7 +8322,7 @@ function syncApprovalPayoutAmountAndBody() {
     syncApprovalTitleInput('지출결의');
 }
 
-async function loadApprovalPayoutCandidates(showFailure = false) {
+async function loadApprovalPayoutCandidates(showFailure = false, options={}) {
     const expenseSubType = String(document.getElementById('expenseSubType')?.value || '').trim();
     const kind = getApprovalPayoutKind(expenseSubType);
     if (!kind) return resetApprovalPayoutState();
@@ -8333,6 +8363,12 @@ async function loadApprovalPayoutCandidates(showFailure = false) {
     state.promise = (async () => { try {
     const { data, error } = await _supabase.rpc('admin_list_payout_approval_candidates', { p_kind: kind });
     if (!current()) return;
+    if(options.accept&&!options.accept()){
+        state.loading=false;
+        renderApprovalPayoutCandidates();
+        if(summary)summary.textContent='작성 중인 입력을 유지했습니다. 필요하면 다시 불러와 주세요.';
+        return;
+    }
     if (error || !canUseApprovalExpenseSubType(expenseSubType)) return failure(error);
     if(!Array.isArray(data)||data.some(row=>!row||!['string','number'].includes(typeof row.id)||!String(row.id).trim())
         || new Set(data.map(row=>String(row.id))).size!==data.length)return failure(null);
@@ -8344,7 +8380,9 @@ async function loadApprovalPayoutCandidates(showFailure = false) {
         else if(kind==='dividend'&&rows[0])state.selectedIds.add(String(rows[0].id));
     }
     renderApprovalPayoutCandidates();
-    syncApprovalPayoutAmountAndBody();
+    if(options.listOnly){
+        if(summary)summary.textContent='결재에 올릴 확정 지급 대상을 선택하세요.';
+    }else syncApprovalPayoutAmountAndBody();
     if(retain && [...priorIds].some(id=>!available.has(id)) && summary)summary.append(document.createTextNode(' 일부 대상이 목록에서 제외되었습니다. 지급 대상을 확인해 주세요.'));
     } catch (error) {
         if (!current()) return;
@@ -12977,6 +13015,108 @@ function resetSalaryExpenseUi() {
     updateJeongyeolUi();
 } // End of resetSalaryExpenseUi
 
+const approvalLookupSources = Object.freeze({급여:'payrollMonth',원천세:'withholdingFilingMonth','4대보험':'insuranceBillingMonth',payout:'expenseSubType',meeting:'noticeMeetingKind'});
+const approvalLookupManualInputs=new Set(),approvalAutomaticLookupKeys=new Set();
+let approvalLookupScope='',approvalLookupIntent=0,approvalLookupConfirming=false,approvalLookupAmountOrigin=null;
+function syncApprovalLookupScope() {
+    const current=JSON.stringify([approvalSubmitOwner(),approvalDraftComposerEpoch]);
+    if(current===approvalLookupScope)return;
+    approvalLookupScope=current;
+    approvalLookupManualInputs.clear();approvalAutomaticLookupKeys.clear();approvalLookupIntent++;
+}
+function noteApprovalLookupEdit(event) {
+    const node=event.target;
+    if(!node?.matches?.('input,select,textarea,[contenteditable="true"]')
+        ||node.closest('[data-erp-query-control],[data-erp-query-root]')
+        ||Object.values(approvalLookupSources).includes(node.id)
+        ||node.id==='noticeMeetingSelect')return;
+    syncApprovalLookupScope();
+    approvalLookupManualInputs.add(node.id||node.name||'editor');
+}
+function approvalLookupHasEdits() {
+    syncApprovalLookupScope();
+    return approvalLookupManualInputs.size>0
+        || hasMeaningfulApprovalDraftContentForReplacement({ignoreAutomaticNoticeTitle:true})
+        || approvalWorkspaceLineBaseline!==null&&approvalWorkspaceLineBaseline!==approvalWorkspaceLineSnapshot()
+        || !!document.getElementById('chkProxy')?.checked
+        || !!approvalInsuranceNoticeReader?.hasCurrentDraft();
+}
+function approvalLookupAmountKey() {
+    return JSON.stringify([approvalSubmitOwner(),approvalDraftComposerEpoch,document.getElementById('expenseSubType')?.value]);
+}
+function rememberApprovalLookupAutomaticAmount() {
+    const value=String(ERPNumberInput.raw(document.getElementById('appAmount')?.value)||'').trim();
+    approvalLookupAmountOrigin={owner:approvalLookupAmountKey(),value};
+}
+function isApprovalLookupAutomaticAmount(amount) {
+    return approvalLookupAmountOrigin?.value===amount&&approvalLookupAmountOrigin.owner===approvalLookupAmountKey()
+        &&!approvalLookupHasEdits();
+}
+function approvalLookupKey(kind) {
+    return document.getElementById(approvalLookupSources[kind])?.value || '';
+}
+function captureApprovalLookupIntent(kind) {
+    const form=document.getElementById('draftForm'), owner=approvalSubmitOwner(), epoch=approvalDraftComposerEpoch;
+    const target=approvalLookupKey(kind),type=getCurrentDraftMainType(),subtype=document.getElementById('expenseSubType')?.value;
+    const revision=approvalComposerInputRevision;
+    return ()=>approvalBootstrapReady&&!approvalFormReadInvalidated&&!!form&&form===document.getElementById('draftForm')&&!!myAuthUserId&&!!getApprovalScopedCoopId()
+        &&canPerform('approval.submit')&&owner===approvalSubmitOwner()&&epoch===approvalDraftComposerEpoch
+        &&revision===approvalComposerInputRevision&&activeApprovalTab==='draft'&&!window.frameElement?.hidden
+        &&!approvalDraftSaving&&!approvalSubmitAttempt&&!approvalDraftLoadIntent?.reading
+        &&!!target&&target===approvalLookupKey(kind)&&type===getCurrentDraftMainType()
+        &&(kind==='meeting'?canImportApprovalMeeting(type):type==='지출결의'
+            &&subtype===document.getElementById('expenseSubType')?.value
+            &&(kind==='payout'?!!getApprovalPayoutKind(subtype):subtype===kind)
+            &&canUseApprovalExpenseSubType(subtype));
+}
+function runApprovalComposerLookup(kind,accept,automatic) {
+    if(kind==='급여')return loadSalaryLedgerForExpense({accept,automatic});
+    if(kind==='원천세')return loadApprovalWithholdingExpense({accept,automatic});
+    if(kind==='4대보험')return loadApprovalPriorInsuranceDebit({accept,automatic,retry:!automatic});
+    if(kind==='payout')return loadApprovalPayoutCandidates(!automatic,{accept});
+    if(kind==='meeting')return changeApprovalMeetingNoticeKind({read:true});
+}
+function scheduleApprovalComposerLookup(kind) {
+    if(!approvalLookupSources[kind])return;
+    syncApprovalLookupScope();
+    const ticket=++approvalLookupIntent;
+    // Use the next task: a native change can checkpoint microtasks between listeners.
+    setTimeout(()=>{
+        if(ticket!==approvalLookupIntent||approvalLookupHasEdits())return;
+        const accept=captureApprovalLookupIntent(kind),key=JSON.stringify([kind,approvalLookupKey(kind)]);
+        if(!accept()||approvalAutomaticLookupKeys.has(key))return;
+        approvalAutomaticLookupKeys.add(key);
+        void runApprovalComposerLookup(kind,accept,true);
+    },0);
+}
+function changeApprovalComposerLookup(kind) {
+    const alreadyEdited=approvalLookupHasEdits();
+    if(kind==='expense') {
+        handleExpenseSubTypeChange({deferLookup:true});
+        const selected=document.getElementById('expenseSubType')?.value;
+        kind=selected==='포인트정산'?'payout':selected;
+    } else if(kind==='급여')handlePayrollMonthChange();
+    else if(kind==='원천세')handleApprovalWithholdingMonthChange();
+    else if(kind==='4대보험')handleApprovalInsuranceBillingMonthChange({deferLookup:true});
+    else if(kind==='meeting'){
+        void changeApprovalMeetingNoticeKind({read:false});
+    }
+    if(!alreadyEdited)scheduleApprovalComposerLookup(kind);
+}
+async function reloadApprovalComposerLookup(kind) {
+    if(approvalLookupConfirming)return;
+    const accept=captureApprovalLookupIntent(kind);
+    if(!accept())return;
+    if(kind!=='meeting'&&approvalLookupHasEdits()){
+        approvalLookupConfirming=true;
+        try{
+            if(!await showConfirm('선택한 자료를 다시 불러올까요? 작성한 본문은 유지됩니다.'))return;
+        }finally{approvalLookupConfirming=false;}
+        if(!accept())return;
+    }
+    return runApprovalComposerLookup(kind,accept,false);
+}
+
 function handlePayrollMonthChange() {
     invalidateApprovalSalaryExpenseRead();
     salaryExpenseState = null;
@@ -13045,7 +13185,11 @@ function handleExpenseSubTypeChange(options = {}) {
         if (replaceExpenseBody) {
             setApprovalExpenseAutomaticBody(`${mode === '포인트정산' ? '확정 포인트 지급' : mode === '배당금' ? '확정 배당금 지급' : '총회에서 확정한 출자금 반환'}을 위해 지출결의를 상신합니다.`);
         }
-        if (!options.skipPayoutRead) void loadApprovalPayoutCandidates(false);
+        if (!options.skipPayoutRead) {
+            if(mode==='포인트정산') {
+                if(!options.deferLookup)scheduleApprovalComposerLookup('payout');
+            } else void loadApprovalPayoutCandidates(false);
+        }
         updateJeongyeolUi();
         syncApprovalTitleInput('지출결의');
         return;
@@ -13149,7 +13293,7 @@ function handleExpenseSubTypeChange(options = {}) {
         syncApprovalInsuranceDefaultBody({force:replaceExpenseBody});
         syncApprovalInsuranceExpenseTotal();
         void prepareApprovalInsuranceNotice();
-        void loadApprovalPriorInsuranceDebit();
+        if(!options.deferLookup)scheduleApprovalComposerLookup('4대보험');
         updateJeongyeolUi();
         return;
     }
@@ -13226,11 +13370,11 @@ function invalidateApprovalSalaryExpenseRead() {
     if (read?.amount && read.amount === document.getElementById('appAmount')) read.amount.readOnly = read.amountReadOnly;
     if (read?.button?.isConnected) {
         read.button.disabled = false;
-        read.button.textContent = '📊 급여대장 불러오기';
+        read.button.textContent = '↻ 다시 불러오기';
     }
 }
 
-async function loadSalaryLedgerForExpense() {
+async function loadSalaryLedgerForExpense(options={}) {
     if (!canUseSalaryExpense()) return showAlert("급여 연동 권한이 없습니다.");
     const monthInput = document.getElementById("payrollMonth");
     const ym = monthInput?.value || '';
@@ -13247,6 +13391,11 @@ async function loadSalaryLedgerForExpense() {
     const btn = document.getElementById("btnLoadPayroll");
     const amount = document.getElementById('appAmount');
     const read = {owner, epoch, month:ym, button:btn, amount, amountReadOnly:amount?.readOnly};
+    const showReadMessage=message=>{
+        const summary=document.getElementById('payrollSummary');
+        if(summary){summary.className='small text-muted';summary.textContent=message;}
+        if(!options.automatic)showAlert(message);
+    };
     const initialBody = normalizeApprovalExpenseAutomaticBody(getApprovalEditorContent());
     const replaceBody = !initialBody || isApprovalAutoGeneratedTemplateContent(getApprovalEditorContent());
     const flightKey = JSON.stringify([approvalSubmitActor(), ym]);
@@ -13268,9 +13417,14 @@ async function loadSalaryLedgerForExpense() {
     try { result = await operation; }
     finally { if (approvalSalaryExpenseFlights.get(flightKey) === operation) approvalSalaryExpenseFlights.delete(flightKey); }
     if (!current()) return;
+    if(options.accept&&!options.accept()){
+        const summary=document.getElementById('payrollSummary');
+        if(summary)summary.textContent='작성 중인 입력을 유지했습니다. 필요하면 다시 불러와 주세요.';
+        return;
+    }
     const { rows: normalizedRows, error: ledgerError } = result;
-    if (ledgerError) return showAlert("급여대장 조회 실패: " + ledgerError.message);
-    if (normalizedRows.length === 0) return showAlert("해당 월의 급여대장 데이터가 없습니다.");
+    if (ledgerError) return showReadMessage("급여대장 조회 실패: " + ledgerError.message);
+    if (normalizedRows.length === 0) return showReadMessage("해당 월의 급여대장 데이터가 없습니다.");
     const sumBy = (key) => normalizedRows.reduce((acc, row) => acc + Number(row?.[key] || 0), 0);
     const payTotal = Math.round(sumBy('pay_total'));
     const dedTotal = Math.round(sumBy('ded_total'));
@@ -13279,6 +13433,7 @@ async function loadSalaryLedgerForExpense() {
 
     salaryExpenseState = { loaded: true, yearMonth: ym, empCount, payTotal, dedTotal, netTotal, rows: normalizedRows };
     document.getElementById("appAmount").value = netTotal;
+    if(options.automatic)rememberApprovalLookupAutomaticAmount();
     updateJeongyeolUi();
 
     const ymLabel = formatYearMonthLabel(ym);
@@ -13299,7 +13454,7 @@ async function loadSalaryLedgerForExpense() {
         && normalizeApprovalExpenseAutomaticBody(getApprovalEditorContent()) === initialBody) {
         setApprovalExpenseAutomaticBody(`${ymLabel} 급여 지급을 위해 지출결의를 상신합니다.\n\n${autoBlock}`);
     }
-    } catch (error) { if (current()) showAlert('급여대장 조회 실패: ' + (error?.message || '다시 불러와 주세요.')); }
+    } catch (error) { if (current()&&(!options.accept||options.accept())) showReadMessage('급여대장 조회 실패: ' + (error?.message || '다시 불러와 주세요.')); }
     finally { if (approvalSalaryExpenseRead === read) invalidateApprovalSalaryExpenseRead(); }
     })();
     return read.promise;
@@ -14958,7 +15113,7 @@ function handleCategoryChange() {
     syncApprovalSubmitControls();
 }
 
-async function changeApprovalMeetingNoticeKind() {
+async function changeApprovalMeetingNoticeKind({read=true}={}) {
     invalidateApprovalMeetingNoticeRequest();
     const type = getCurrentDraftMainType();
     if (!canImportApprovalMeeting(type)) return;
@@ -14967,15 +15122,24 @@ async function changeApprovalMeetingNoticeKind() {
     // Merely browsing a different meeting never retargets the imported body.
     if (!kind) setApprovalMeetingNoticeLink(null);
     else syncApprovalNoticeUsage();
-    const {coopId,isCurrent} = captureApprovalMeetingImport(type,request,kind);
+    const {coopId,isCurrent:importCurrent} = captureApprovalMeetingImport(type,request,kind);
+    const isCurrent=()=>!approvalFormReadInvalidated&&importCurrent();
     if (!isCurrent()) return;
     document.getElementById('noticeMeetingFields').classList.toggle('hidden', !kind);
     if (!kind) return;
+    const status=document.getElementById('noticeMeetingStatus'),button=document.getElementById('noticeMeetingLoad');
+    if(!read){
+        document.getElementById('noticeMeetingSelect').replaceChildren(new Option('회의꾸러미를 선택하세요',''));
+        status.textContent='';
+        return;
+    }
+    button.disabled=true;
     try {
         await window.ErpWorkflowAssets.load('meetingNotice');
         if (!isCurrent()) return;
         await CoopMeetingNotice.load(_supabase, coopId, kind, isCurrent);
-    } catch (_) { if (isCurrent()) document.getElementById('noticeMeetingStatus').textContent = '회의자료 도구를 불러오지 못했습니다. 목록 갱신을 눌러 다시 시도해 주세요.'; }
+    } catch (_) { if (isCurrent()) status.textContent = '회의자료 도구를 불러오지 못했습니다. 다시 불러와 주세요.'; }
+    finally{if(isCurrent())button.disabled=false;}
 }
 
 async function applyApprovalMeetingNotice() {
@@ -15811,7 +15975,7 @@ function bindApprovalSubmitPreviewControls() {
     const form=document.getElementById('draftForm');
     if(!form || form.dataset.submitPreviewBound==='1')return;
     form.dataset.submitPreviewBound='1';
-    const changed=event=>{rememberApprovalExpenseManualBody(event);approvalComposerInputRevision++;syncApprovalSubmitControls();};
+    const changed=event=>{noteApprovalLookupEdit(event);rememberApprovalExpenseManualBody(event);approvalComposerInputRevision++;syncApprovalSubmitControls();};
     form.addEventListener('input',changed);form.addEventListener('change',changed);
     form.addEventListener('reset',()=>{approvalComposerInputRevision++;invalidateApprovalSubmitPreview();invalidateApprovalWithholdingRead();invalidateApprovalSalaryExpenseRead();if(approvalPayoutState.loading)resetApprovalPayoutState();approvalExpenseAutomaticBodies.delete(document.getElementById('appDesc'));approvalExpenseManualBodies.delete(document.getElementById('appDesc'));});
     window.addEventListener('pagehide',()=>{

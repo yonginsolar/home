@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.228 | 숨김 발급 화면의 거래처 사업자번호 선확인 -->
+<!-- Version: v1.0.229 | 회계 업무 그룹과 선급·미수 전환 정리 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -10,7 +10,7 @@
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.228 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.229 | accounting.html');</script>
   <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
   <script src="accounting_asset_review.js?v=1.0.1"></script>
   <script src="accounting_capital_links.js?v=1.0.1" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
@@ -71,13 +71,16 @@
     #capitalLinkModal .btn { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
     body { background-color: #f8f9fa; padding: 20px; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; }
     .main-container { max-width: 1380px; width: min(100%, 1380px); margin: 0 auto; background: white; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); padding: 25px; }
-    body.erp-page-accounting #accTab { flex-wrap: wrap; overflow: visible; gap: 4px; }
+    body.erp-ui-v2.erp-page-accounting #accTab { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,1.4fr) minmax(0,1.6fr); overflow:visible; gap:6px; }
     body.erp-page-accounting #accTab .nav-item { flex: 0 1 auto; min-width: 0; }
-    body.erp-page-accounting #accTab .nav-link { white-space: normal; word-break: keep-all; height: 100%; }
-    #accTab .nav-link:not(.active){box-shadow:inset 0 2px 0 var(--erp-border-strong,#cbd5e1)}
-    #accTab :is([data-bs-target="#tabHistory"],[data-bs-target="#tabStatements"]):not(.active){background:var(--erp-surface-soft,#f8fafc)}
-    #accTab :is([data-bs-target="#tabTaxes"],[data-bs-target="#tabTaxInvoice"],[data-bs-target="#tabGuide"]):not(.active){background:var(--erp-primary-soft,#eff6ff)}
-    #accTab :is([data-bs-target="#tabHistory"],[data-bs-target="#tabTaxes"]){border-inline-start:3px solid var(--erp-border-strong,#aab7c8)}
+    body.erp-ui-v2.erp-page-accounting #accTab .nav-link { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; height:100%; padding:5px 8px; text-align:start; }
+    #accTab .accounting-nav-group { min-width:0; padding:6px; background:var(--erp-ui-surface,#fff); border:1px solid var(--erp-ui-border,#dce4ed); border-radius:8px; }
+    #accTab .accounting-nav-label { display:block; padding:3px 8px; font-size:.78rem; font-weight:750; color:var(--erp-ui-ink-soft,#475569); }
+    #accTab .accounting-nav-links { display:flex; flex-wrap:wrap; list-style:none; margin:0; padding:0; gap:2px; }
+    #tabPrepay :is(#prepayModeTab,#receivableModeTab) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; width:min(100%,27rem); padding:3px; border:1px solid var(--erp-ui-border,#dce4ed); border-radius:9px; background:var(--erp-ui-surface-subtle,#f2f6fb); }
+    #tabPrepay :is(#prepayModeTab,#receivableModeTab) .nav-link { width:100%; height:100%; border-radius:6px; padding:6px 8px; white-space:normal; color:var(--erp-ui-ink-soft,#334155); }
+    #tabPrepay :is(#prepayModeTab,#receivableModeTab) .nav-link.active { color:var(--erp-ui-accent-deep,#1a3b61); background:var(--erp-ui-surface,#fff); font-weight:750; box-shadow:0 1px 3px rgba(15,23,42,.15); }
+    @media (max-width: 991.98px) { body.erp-ui-v2.erp-page-accounting #accTab { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     body.erp-page-accounting .erp-local-navigation .sidebar-menu { flex-wrap: wrap; overflow: visible; }
 
     .stat-card { flex: 1; padding: 15px; border-radius: 12px; text-align: center; color: white; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
@@ -249,16 +252,32 @@
   </div>
   </details>
 
-  <ul class="nav nav-tabs mb-4 no-print" id="accTab" role="tablist">
-    <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabForm">📝 수입·지출 입력</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMoney" onclick="AccountingMoney.open()">🔎 업무별 입력·카드 환급</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrepay">💳 선급·미수 관리</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAssets" onclick="loadAssetOverview()">📦 자산·재고</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync" onclick="loadApprovalUnclassifiedQueue()">🔄 결재·입금 가져오기</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory" onclick="loadHistory()">🕒 장부 찾아보기</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabStatements" onclick="openFinancialStatements()">📊 재무제표 등록·분석</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxes" onclick="openAccountingTaxTasks()">🗓️ 세무 할 일</button></li>
-    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGuide">ℹ️ 신고·결산 매뉴얼</button></li>
+  <ul class="nav nav-tabs mb-4 no-print" id="accTab" role="tablist" aria-label="회계 관리 업무">
+    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-entry">전표 입력</span>
+      <ul class="accounting-nav-links" id="accountingNav-entry" role="group" aria-labelledby="accountingGroup-entry">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabForm">수입·지출 입력</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync" onclick="loadApprovalUnclassifiedQueue()">결재·입금 가져오기</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMoney" onclick="AccountingMoney.open()">업무별 입력·카드 환급</button></li>
+      </ul>
+    </li>
+    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-ledger">장부 · 잔액</span>
+      <ul class="accounting-nav-links" id="accountingNav-ledger" role="group" aria-labelledby="accountingGroup-ledger">
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory" onclick="loadHistory()">장부 찾아보기</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrepay">선급·미수 관리</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAssets" onclick="loadAssetOverview()">자산·재고</button></li>
+      </ul>
+    </li>
+    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-statements">결산 · 재무</span>
+      <ul class="accounting-nav-links" id="accountingNav-statements" role="group" aria-labelledby="accountingGroup-statements">
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabStatements" onclick="openFinancialStatements()">재무제표 등록·분석</button></li>
+      </ul>
+    </li>
+    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-tax">세무 · 매뉴얼</span>
+      <ul class="accounting-nav-links" id="accountingNav-tax" role="group" aria-labelledby="accountingGroup-tax">
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxes" onclick="openAccountingTaxTasks()">세무 할 일</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGuide">신고·결산 매뉴얼</button></li>
+      </ul>
+    </li>
   </ul>
 
   <template id="accountingTaxInvoiceTemplate">
@@ -273,7 +292,7 @@
     <div class="tab-pane fade" id="tabAssets">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h5 class="fw-bold m-0">자산·재고 현황</h5>
-        <button type="button" class="btn btn-outline-primary btn-sm" onclick="loadAssetOverview(true)">새로고침</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="loadAssetOverview(true)">↻ 새로고침</button>
       </div>
       <p class="small text-muted" id="assetOverviewStatus" role="status">탭을 열면 현재 조합의 장부와 재고를 불러옵니다.</p>
       <div id="assetReviewRecovery" class="border rounded p-3 mb-3" aria-live="polite" hidden></div>
@@ -425,7 +444,7 @@
             <h6 class="fw-bold mb-1">선급·미수 관리</h6>
             <small class="text-muted">선급금과 미수금을 한 곳에서 입력/정산합니다.</small>
           </div>
-          <button class="btn btn-outline-secondary btn-sm" onclick="refreshPrepayTab()">새로고침</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="refreshPrepayTab()">↻ 새로고침</button>
         </div>
       </div>
 
@@ -451,12 +470,12 @@
           </div>
 
           <div class="mb-3">
-            <ul class="nav nav-pills small" id="prepayModeTab" role="tablist">
+            <ul class="nav nav-pills small accounting-balance-switch" id="prepayModeTab" role="tablist" aria-label="선급금 처리 방법">
               <li class="nav-item">
-                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#prepayInPane">선급금 입력</button>
+                <button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#prepayInPane" aria-controls="prepayInPane">입력</button>
               </li>
               <li class="nav-item">
-                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#prepayOutPane">선급금 차감</button>
+                <button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#prepayOutPane" aria-controls="prepayOutPane">차감</button>
               </li>
             </ul>
           </div>
@@ -554,12 +573,12 @@
           </div>
 
           <div class="mb-3">
-            <ul class="nav nav-pills small" id="receivableModeTab" role="tablist">
+            <ul class="nav nav-pills small accounting-balance-switch" id="receivableModeTab" role="tablist" aria-label="미수금 처리 방법">
               <li class="nav-item">
-                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#receivableInPane">미수금 발생</button>
+                <button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#receivableInPane" aria-controls="receivableInPane">발생</button>
               </li>
               <li class="nav-item">
-                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#receivableOutPane">미수금 회수</button>
+                <button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#receivableOutPane" aria-controls="receivableOutPane">회수</button>
               </li>
             </ul>
           </div>
@@ -757,7 +776,7 @@
 	    <div class="tab-pane fade" id="tabHistory">
 	      <div class="d-flex justify-content-between align-items-center mb-2 history-ledger-toolbar">
 	          <h6 class="fw-bold m-0">전표 조회</h6>
-	          <div class="d-flex gap-2 history-ledger-toolbar-actions"><button type="button" class="btn btn-sm btn-primary" onclick="openBankCompare(this)">통장 파일 대조</button><button class="btn btn-sm btn-outline-primary" onclick="loadHistory()">🔄 새로고침</button></div>
+	          <div class="d-flex gap-2 history-ledger-toolbar-actions"><button type="button" class="btn btn-sm btn-primary" onclick="openBankCompare(this)">통장 파일 대조</button><button class="btn btn-sm btn-outline-secondary" type="button" onclick="loadHistory()">↻ 새로고침</button></div>
 	      </div>
 	      <div class="d-flex flex-wrap gap-2 justify-content-end align-items-center mb-3">
 	          <div class="d-flex flex-wrap align-items-center gap-2 me-auto">
@@ -981,7 +1000,7 @@
             <input type="month" class="form-control form-control-sm bg-light" id="durunuriApplyMonth" readonly>
           </div>
           <div class="col-md-4 d-flex align-items-end">
-            <button class="btn btn-outline-secondary btn-sm w-100" type="button" onclick="refreshDurunuriSupportRows()">목록 불러오기</button>
+            <button class="btn btn-outline-secondary btn-sm ms-auto" type="button" onclick="refreshDurunuriSupportRows()">↻ 새로고침</button>
           </div>
         </div>
         <div class="small text-muted mb-2">
@@ -2625,7 +2644,7 @@ function syncAccountingTaxInvoiceAccess() {
     tab.addEventListener('hide.bs.tab',()=>accountingTaxInvoiceView?.leave());
     const reference=document.getElementById('tabTaxes');
     reference.after(pane);
-    document.querySelector('[data-bs-target="#tabTaxes"]').parentElement.after(newNav);
+    document.getElementById('accountingNav-entry').append(newNav);
 }
 async function mountAccountingTaxInvoice() {
     const scope=accountingReadScope('tabTaxInvoice',{valid:accountingTaxInvoiceAllowed});
@@ -7942,8 +7961,8 @@ function renderPrepayVendorSelect({preserveDraft=false}={}) {
 
 async function refreshPrepayTab() {
     await refreshDashboard();
-    renderPrepayVendorSelect();
-    renderReceivableVendorSelect();
+    renderPrepayVendorSelect({preserveDraft:true});
+    renderReceivableVendorSelect({preserveDraft:true});
 }
 
 function loadPrepayExpenseAccounts() {
@@ -8095,15 +8114,14 @@ async function applyPrepayDeduction() {
     }
     entries.push({ Date: fDate, Type: '자산', Account: '선급금', Description: taggedDesc, Debit: 0, Credit: total, Project: project, Operator: writer, Evidence_Type: useVat ? "세금계산서" : "기타(영수증)" });
 
+    const complete = captureAccountingBalanceWrite('prepayOutPane');
     applyTransId(entries);
     const { error } = await _supabase.from('ac_journal').insert(entries);
     if (error) return showAlert("오류", "저장 실패: " + error.message);
+    if (!complete(["prepaySupply","prepayVat","prepayDesc"])) return;
 
     showAlert("완료", `선급금 ${total.toLocaleString()}원 차감이 완료되었습니다.`);
-    document.getElementById("prepaySupply").value = "";
-    document.getElementById("prepayVat").value = "";
-    document.getElementById("prepayDesc").value = "";
-    prepayVatManual = false;
+    if (!document.getElementById('prepayVat').value) prepayVatManual = false;
     await refreshDashboard();
     renderPrepayVendorSelect();
 }
@@ -8143,13 +8161,13 @@ async function applyPrepayInput() {
         { Date: fDate, Type: '자산', Account: payAccount, Description: taggedDesc, Debit: 0, Credit: amount, Project: project, Operator: writer, Evidence_Type: '금융거래' }
     ];
 
+    const complete = captureAccountingBalanceWrite('prepayInPane');
     applyTransId(entries);
     const { error } = await _supabase.from('ac_journal').insert(entries);
     if (error) return showAlert("오류", "저장 실패: " + error.message);
+    if (!complete(["prepayInAmount","prepayInDesc"])) return;
 
     showAlert("완료", `선급금 ${amount.toLocaleString()}원 입력이 완료되었습니다.`);
-    document.getElementById("prepayInAmount").value = "";
-    document.getElementById("prepayInDesc").value = "";
     await refreshDashboard();
     renderPrepayVendorSelect();
 }
@@ -8446,15 +8464,14 @@ async function applyReceivableInput() {
     }
     entries.push({ Date: fDate, Type: '자산', Account: '미수금', Description: taggedDesc, Debit: total, Credit: 0, Project: project, Operator: writer, Evidence_Type: useVat ? '세금계산서' : '기타(영수증)' });
 
+    const complete = captureAccountingBalanceWrite('receivableInPane');
     applyTransId(entries);
     const { error } = await _supabase.from('ac_journal').insert(entries);
     if (error) return showAlert('오류', '저장 실패: ' + error.message);
+    if (!complete(["receivableSupply","receivableVat","receivableInDesc"])) return;
 
     showAlert('완료', `미수금 ${total.toLocaleString()}원 발생이 완료되었습니다.`);
-    document.getElementById('receivableSupply').value = '';
-    document.getElementById('receivableVat').value = '';
-    document.getElementById('receivableInDesc').value = '';
-    receivableVatManual = false;
+    if (!document.getElementById('receivableVat').value) receivableVatManual = false;
     await refreshDashboard();
     renderReceivableVendorSelect();
 }
@@ -8497,15 +8514,31 @@ async function applyReceivableCollection() {
         { Date: fDate, Type: '자산', Account: '미수금', Description: taggedDesc, Debit: 0, Credit: amount, Project: project, Operator: writer, Evidence_Type: '금융거래' }
     ];
 
+    const complete = captureAccountingBalanceWrite('receivableOutPane');
     applyTransId(entries);
     const { error } = await _supabase.from('ac_journal').insert(entries);
     if (error) return showAlert('오류', '저장 실패: ' + error.message);
+    if (!complete(["receivableOutAmount","receivableOutDesc"])) return;
 
     showAlert('완료', `미수금 ${amount.toLocaleString()}원 회수가 완료되었습니다.`);
-    document.getElementById('receivableOutAmount').value = '';
-    document.getElementById('receivableOutDesc').value = '';
     await refreshDashboard();
     renderReceivableVendorSelect();
+}
+
+function captureAccountingBalanceWrite(paneId) {
+    const owner=accountingReadIdentity(),pane=document.getElementById(paneId);
+    const shared=paneId.startsWith('prepay')?'prepay':'receivable';
+    const nodes=[...accountingEntryFields(pane),document.getElementById(shared+'VendorSelect'),document.getElementById(shared+'VendorInput')].filter(Boolean);
+    const submitted=new Map(nodes.map(node=>[node,accountingEntryFieldValue(node)]));
+    return clearIds=>{
+        if(!owner||owner!==accountingReadIdentity()||!accountingDataAuthorized)return false;
+        for(const [node,value] of submitted){
+            if(!node.isConnected||!accountingEntryFieldMatches(node,value))continue;
+            if(clearIds.includes(node.id))node.value='';
+            window.ErpWorkspaceResume?.checkpoint(node);
+        }
+        return true;
+    };
 }
 
 function accountingEntryFields(form) {
@@ -9453,6 +9486,15 @@ async function executeClosing(ctx, legal, vol, taxExpense, isCurrent=()=>true) {
                 return showAlert('결산 자료 변경','재계산을 눌러 바뀐 자료를 확인해 주세요.');
         }
         if(!error&&data?.coop_id===coop&&data.year===ctx.year&&data.state==='saved'&&data.rows===entries.length){
+            if(closingFormOwner===accountingReadIdentity()&&String(closingActiveYear)===String(ctx.year)){
+                closingFormBaseline=closingInputSnapshot();
+                closingBaselineYear=closingActiveYear;
+                closingYearDrafts.delete(closingActiveYear);
+                closingYearExplicitInputs.delete(closingActiveYear);
+                closingYearManualTaxes.delete(closingActiveYear);
+                closingTaxExpenseManual=false;
+                window.ErpWorkspaceResume?.checkpoint(document.getElementById('closingModal'));
+            }
             showAlert("완료", `결산 및 이익처분이 완료되었습니다.\n법인세 차감후 당기순손익: ${ctx.netIncome.toLocaleString()}원`);
             refreshDashboard();
         }else{
