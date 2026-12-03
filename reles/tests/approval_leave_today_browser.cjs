@@ -12,7 +12,7 @@ for(const tag of scripts.slice(1)){
 }
 assert.ok(html.includes("append(contentBox, {...previewDoc,status:'DRAFT'})"));
 const fixture='<!doctype html><html lang="ko"><head><meta name="viewport" content="width=device-width,initial-scale=1">'+
- '<style>body{margin:8px;font:16px sans-serif}.hidden{display:none!important}button{color:#263849;background:white;border:1px solid #9ca3af;border-radius:6px}.btn-primary{color:white;background:#0d6efd}</style>'+
+ '<style>body{margin:8px;font:16px sans-serif}.hidden{display:none!important}button{color:#263849;background:white;border:1px solid #9ca3af;border-radius:6px}.btn-primary{color:white;background:#0d6efd;border-color:#0d6efd}</style>'+
  styles[0][0]+scripts.join('')+'</head><body><div id="mixedDayArea"><input type="date" id="mixedLeaveStartDate">'+
  '<input type="date" id="mixedLeaveEndDate"><section id="approvalAnnualClock"></section></div><section id="detail"></section></body></html>';
 async function test(browser,width){
@@ -49,6 +49,11 @@ async function test(browser,width){
  const cell=page.locator('#detail td[aria-current=date]'),tile=cell.locator('span.approval-leave-date');
  const css=(el,part,key)=>el.evaluate((node,args)=>getComputedStyle(node,args[0])[args[1]],[part,key]);
  const size=el=>el.evaluate(node=>[node.offsetWidth,node.offsetHeight]);
+ const face=el=>el.evaluate(node=>{
+  const style=getComputedStyle(node);
+  return [style.backgroundColor,style.borderTopWidth,style.borderTopStyle,style.borderTopColor,style.outlineWidth,style.outlineStyle,style.outlineOffset];
+ });
+ const noTodayRing=async el=>assert.equal(await css(el,'::after','content'),'none');
  const ordered=async(el,day,half)=>{
   assert.equal(await el.locator('.leave-today-label').getAttribute('aria-hidden'),'true');
   assert.deepEqual(await el.evaluate(node=>{
@@ -69,13 +74,22 @@ async function test(browser,width){
  const detail=(status,dates,slot='am')=>page.evaluate(([s,d,h])=>showDetail(s,d,h),[status,dates,slot]);
  await pick.click();await current('2026-12-03');
  await ordered(btn,3);
- const pickerSize=await size(btn),pickerRing=await css(btn,'::after','borderTopColor');
- assert.equal(await css(btn,'::after','borderTopWidth'),'2px');
+ const pickerSize=await size(btn),tomorrow=page.locator('#mixedLeaveStartDateCalendar [data-leave-date="2026-12-04"]');
+ const defaultFace=await face(btn);
+ assert.equal(defaultFace[1],'1px');
+ assert.deepEqual(defaultFace,await face(tomorrow));
+ await noTodayRing(btn);
  assert.equal(await btn.getAttribute('aria-pressed'),'false');
  await btn.click();assert.equal(await page.locator('#mixedLeaveStartDate').inputValue(),'2026-12-03');
  await pick.click();await current('2026-12-03');
  assert.equal(await btn.getAttribute('aria-pressed'),'true');
- assert.notEqual(await css(btn,'::after','borderTopColor'),pickerRing);
+ await noTodayRing(btn);
+ const selectedFace=await face(btn);
+ assert.notEqual(selectedFace[0],defaultFace[0]);
+ await tomorrow.click();await pick.click();
+ assert.deepEqual(await face(tomorrow),selectedFace);
+ assert.deepEqual(await face(btn),defaultFace);
+ await btn.click();await pick.click();
  assert.deepEqual(await size(btn),pickerSize);
  for(const [booked,free] of [['pm','오전'],['am','오후']]){
   await page.evaluate(slot=>bookSlot(slot),booked);
@@ -85,7 +99,7 @@ async function test(browser,width){
  await page.evaluate(()=>bookSlot(''));
  await page.evaluate(()=>readDisabled(true));
  assert.equal(await btn.isDisabled(),true);assert.equal(await css(btn,null,'opacity'),'1');
- assert.equal(await css(btn,'::after','borderTopWidth'),'2px');assert.equal(await btn.getAttribute('aria-pressed'),'true');
+ await noTodayRing(btn);assert.equal(await btn.getAttribute('aria-pressed'),'true');
  await ordered(btn,3);
  await page.evaluate(()=>readDisabled(false));
  await detail('진행중',['2026-12-04','2027-01-05']);
@@ -94,12 +108,16 @@ async function test(browser,width){
  assert.equal(await cell.evaluate(el=>el.classList.contains('leave-selected')),false);
  await ordered(tile,3);
  const tileSize=await size(tile);
- await detail('진행중',['2026-12-03','2027-01-05']);
+ await detail('진행중',['2026-12-03','2026-12-04','2027-01-05']);
  assert.equal(await cell.evaluate(el=>el.classList.contains('leave-selected')),true);
  assert.match(await cell.getAttribute('aria-label'),/오늘.*오전/);
  const fill=await css(tile,null,'backgroundColor');
  assert.notEqual(fill,'rgba(0, 0, 0, 0)');
- assert.equal(await css(tile,'::after','borderTopWidth'),'2px');
+ await noTodayRing(tile);
+ const selectedDetailFace=await face(tile);
+ assert.equal(selectedDetailFace[4],'1px');
+ assert.equal(selectedDetailFace[5],'solid');
+ assert.deepEqual(await face(page.locator('#detail [data-date="2026-12-04"] .approval-leave-date')),selectedDetailFace);
  assert.deepEqual(await size(tile),tileSize);
  await ordered(tile,3,'오전');
  await detail('진행중',['2026-12-03'],'pm');
@@ -134,7 +152,7 @@ async function test(browser,width){
   await set(stamp);await page.evaluate(()=>refreshPicker());await current(date);
   assert.equal(await btn.getAttribute('data-leave-day'),kind);
   assert.equal(await btn.isDisabled(),!!kind);
-  assert.equal(await css(btn,'::after','borderTopWidth'),'2px');
+  await noTodayRing(btn);
   await ordered(btn,Number(date.slice(-2)));
   await detail('진행중',[date]);assert.equal(await cell.getAttribute('data-date'),date);
  }
@@ -143,7 +161,7 @@ async function test(browser,width){
  assert.equal(await btn.count(),0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
  assert.deepEqual(faults,[]);await page.close();
- console.log('PASS Chrome '+width+'px: today above date, AM/PM spacing, document statuses, print and Seoul midnight');
+ console.log('PASS Chrome '+width+'px: today label without ring, unchanged selection fill and base borders, print and Seoul midnight');
 }
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});

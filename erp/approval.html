@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.196 | 연차 달력 날짜 위 오늘 라벨 -->
+<!-- Version: v1.2.197 | 연차 달력 오늘 전용 테두리 제거 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v5.js" integrity="sha384-ydMSPe6aHgPvhsxHfGXz8Wpk8BbCnh/YXGh4bd8KhlvPlq61khxikSo6G5sVTRfz" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.196 | approval.html');</script>
+  <script>console.log('[Version] v1.2.197 | approval.html');</script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
@@ -116,26 +116,13 @@
     .approval-leave-date{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:2rem;line-height:1.25;border-radius:.4rem;white-space:nowrap}
     .leave-selected .approval-leave-date{background:var(--erp-primary,#176a46);color:#fff;font-weight:700;outline:1px solid currentColor;outline-offset:-2px}
     .approval-leave-date small{font-size:.7em;font-weight:500}
-    #mixedDayArea .leave-date-grid button[aria-current=date],
-    .approval-leave-month td[aria-current=date] .approval-leave-date {position:relative}
-    #mixedDayArea .leave-date-grid button[aria-current=date]::after,
-    .approval-leave-month td[aria-current=date] .approval-leave-date::after {
-      content:"";position:absolute;inset:3px;border:2px solid var(--erp-color-deep,var(--bs-primary-text-emphasis,#164a73));
-      border-radius:inherit;pointer-events:none
-    }
     #mixedDayArea .leave-date-grid button[aria-current=date]:disabled {opacity:1}
-    #mixedDayArea .leave-date-grid button.btn-primary[aria-current=date][aria-pressed=true]:not([data-leave-day]):not(:disabled)::after,
-    .approval-leave-month td.leave-selected[aria-current=date] .approval-leave-date::after {
-      border-color:var(--bs-warning,#ffc107)
-    }
     @media screen {
       #mixedDayArea .leave-date-grid button[aria-current=date],
       .approval-leave-month td[aria-current=date] .approval-leave-date {
         display:grid;grid-template-rows:10px 13px 10px;align-content:center;justify-items:center
       }
       .approval-leave-month td[aria-current=date] .approval-leave-date {min-height:2.2rem}
-      #mixedDayArea .leave-date-grid button[aria-current=date]::after,
-      .approval-leave-month td[aria-current=date] .approval-leave-date::after {inset:1px}
       #mixedDayArea .leave-date-grid button[aria-current=date] .leave-today-label,
       .approval-leave-month td[aria-current=date] .leave-today-label {
         grid-row:1;color:var(--erp-color-deep,var(--bs-primary-text-emphasis,#164a73));
@@ -150,8 +137,6 @@
     @media print {
       #mixedDayArea .leave-date-grid .leave-today-label,
       .approval-leave-month .leave-today-label {display:none}
-      #mixedDayArea .leave-date-grid button[aria-current=date]::after,
-      .approval-leave-month td[aria-current=date] .approval-leave-date::after {content:none}
       #mixedDayArea .leave-date-grid button[aria-current=date]:disabled {opacity:.42}
       #mixedDayArea .leave-date-grid button[data-leave-day][aria-current=date]:disabled {opacity:.8}
     }
