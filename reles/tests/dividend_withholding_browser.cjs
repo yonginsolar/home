@@ -58,6 +58,7 @@ const items=[
  {...base,id:'m',member_no_snapshot:'05',member_name_snapshot:'가상 확인',tax_classification:'missing_or_invalid_biz_no',withholding_review_required:true,net_amount:9000}
 ];
 const g_member_import_rows=[{rowNo:1,name:'합성 단체',member_type:'단체',business_number:'123-82-00002',errors:[],valid:true}];
+const g_member_import_state=null;
 const tax=()=>items.filter(x=>!x.withholding_review_required).map(i=>({...i,member_no:i.member_no_snapshot,member_name:i.member_name_snapshot,tax_year:2026,
  payment_base_date:'2026-04-10',payment_month:'2026-04',payment_due_date:'2026-04-10',batch_title:'합성',
  income_tax_amount:i.income_tax_amount||0,local_income_tax_amount:i.local_income_tax_amount||0,

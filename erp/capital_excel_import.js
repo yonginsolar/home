@@ -31,11 +31,13 @@
   const labels=data[head].map(text),columns=aliases.map(names=>labels.reduce((out,v,i)=>names.includes(v)?[...out,i]:out,[]));
   if(columns.some(c=>c.length>1))throw Error('같은 뜻의 열이 반복됩니다. 양식의 항목을 한 번씩만 사용해 주세요.');
   if(!columns[2].length||!columns[3].length||(!columns[0].length&&!columns[1].length))throw Error('조합원번호 또는 이름, 납입일, 금액 열이 필요합니다.');
-  const result=[];
+  const result=[], examples=[];
   for(let i=head+1;i<data.length;i++) {
    const source=data[i];if(!source.some(v=>text(v)))continue;
-   if(result.length===MAX_ROWS)throw Error('한 번에 500건까지 검사할 수 있습니다.');
    const values=columns.map(c=>c.length?source[c[0]]:'');
+   const sample=root.MemberImportExamples.describe({member_id:values[0],name:values[1]},i+1);
+   if(sample){examples.push(sample);continue;}
+   if(result.length===MAX_ROWS)throw Error('한 번에 500건까지 검사할 수 있습니다.');
    const row={row_no:i+1,member_id:text(values[0]),name:text(values[1]),date:parseDate(values[2],XLSX,wb.Workbook?.WBProps?.date1904===true),amount:parseAmount(values[3]),depositor:text(values[4]),note:text(values[5]),...(text(values[6])?{phone:text(values[6])}:{})};
    const formula=columns.some(c=>c.length&&sheet[XLSX.utils.encode_cell({r:i,c:c[0]})]?.f);
    let reason='';
@@ -47,8 +49,8 @@
    else if(row.member_id.length>100||row.name.length>100||row.depositor.length>100||row.note.length>2000)reason='조합원번호·이름·입금자명은 100자, 메모는 2,000자 이내로 입력해 주세요.';
    result.push({input:row,source:values.map(v=>v??''),status:reason?'error':'unchecked',reason,selected:false});
   }
-  if(!result.length)throw Error('입력된 내역이 없습니다.');
-  return result;
+  if(!result.length&&!examples.length)throw Error('입력된 내역이 없습니다.');
+  return Object.defineProperty(result,'examples',{value:examples});
  }
  function create(options) {
   const {client,getContext,ensureSpreadsheet,refresh}=options;
@@ -105,8 +107,11 @@
    exportButton.disabled=!s?.rows.length||reading||s?.phase==='saving';
    status.textContent=s?.message||'';status.className='small mb-2 '+(s?.phase==='error'?'text-danger':s?.phase==='saved'?'text-success':'text-muted');
    const total=selected.reduce((sum,r)=>sum+BigInt(r.input.amount),0n);
-   summary.textContent=s?.rows.length?`전체 ${s.rows.length}건 · 등록 가능 ${ready.length}건 · 선택 ${selected.length}건 / ${total.toLocaleString('ko-KR')}원`:'';
+   const examples=s?.rows.examples||[];
+   summary.textContent=[s?.rows.length?`전체 ${s.rows.length}건 · 등록 가능 ${ready.length}건 · 선택 ${selected.length}건 / ${total.toLocaleString('ko-KR')}원`:'',
+    examples.length?root.MemberImportExamples.summary(examples.length):''].filter(Boolean).join(' · ');
    tbody.replaceChildren();
+   if(filter.value==='all')root.MemberImportExamples?.append(tbody,examples,7);
    for(const row of s?.rows||[]) {
     if(filter.value==='ready'&&row.status!=='ready'||filter.value==='review'&&['ready','done'].includes(row.status))continue;
     const tr=document.createElement('tr'),td=document.createElement('td'),box=document.createElement('input');box.type='checkbox';box.className='form-check-input';box.dataset.erpQueryControl='';box.dataset.rowNo=String(row.input.row_no);box.setAttribute('aria-label',`${row.input.row_no}행 선택`);box.checked=!!row.selected;box.disabled=!can||s.phase!=='ready'||row.status!=='ready';box.onchange=()=>{if(!same(s)||!allowed(s)||s.phase!=='ready')return;row.selected=box.checked;render();};td.append(box);tr.append(td);
@@ -139,7 +144,9 @@
     await ensureSpreadsheet();if(!same(s)||!allowed(s)||s.epoch!==epoch||!visible())return;
     const bytes=await file.arrayBuffer();if(!same(s)||!allowed(s)||s.epoch!==epoch||!visible())return;
     const wb=root.XLSX.read(bytes,{type:'array',raw:true,cellFormula:true,cellDates:false,sheetRows:10002});
-    s.rows=normalizeWorkbook(wb,root.XLSX);s.choices={};s.matching=false;s.fallback=null;s.phase='needs_check';await checkRows(true);
+    s.rows=normalizeWorkbook(wb,root.XLSX);s.choices={};s.matching=false;s.fallback=null;
+    if(!s.rows.length){s.phase='ready';s.dirty=false;s.message='등록할 자료가 없습니다.';root.ErpWorkspaceResume?.checkpoint(input);render();return;}
+    s.phase='needs_check';await checkRows(true);
    } catch(error){if(same(s)&&s.epoch===epoch){if(s.fallback){Object.assign(s,s.fallback);s.fallback=null;restoreSelection(s.file);}else s.phase='error';s.message=/[가-힣]/.test(error.message||'')?error.message:'파일을 읽지 못했습니다. 양식과 파일을 확인하고 다시 선택해 주세요.';render();}}
   }
   async function checkRows(first=false) {

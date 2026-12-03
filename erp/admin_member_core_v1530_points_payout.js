@@ -2666,6 +2666,7 @@ if (referralHead) referralHead.hidden = !showReferral;
 const showGroupTax = g_member_import_rows.some(row => row.member_type === '단체');
 const withholdingHead = document.getElementById('member-import-withholding-head');
 if (withholdingHead) withholdingHead.hidden = !showGroupTax;
+const examples = g_member_import_state?.examples || [];
 
 const filteredRows = g_member_import_rows.filter((row) => {
   if (filter.value === 'valid') return row.valid;
@@ -2684,6 +2685,7 @@ const getMemberImportErrorBadgeClass = (message) => {
 };
 
 tbody.innerHTML = '';
+if (filter.value === 'all') window.MemberImportExamples?.append(tbody,examples,10+Number(showReferral)+Number(showGroupTax));
 filteredRows.slice(0, 10).forEach((row) => {
   const errorBadges = [...row.errors, ...(row.server_error ? [row.server_error] : [])].map((message) => `<span class="badge ${getMemberImportErrorBadgeClass(message)} me-1 mb-1">${escapeHtml(message)}</span>`).join('');
   const tr = document.createElement('tr');
@@ -2711,7 +2713,8 @@ const formatErrorCount = g_member_import_rows.filter((row) => row.errors.some((m
 const fileDupCount = g_member_import_rows.filter((row) => row.errors.some((msg) => String(msg).includes('(파일)'))).length;
 const dbDupCount = g_member_import_rows.filter((row) => row.errors.some((msg) => String(msg).includes('(DB)'))).length;
 count.textContent = `총 ${g_member_import_rows.length}건 / 등록 가능 ${validCount}건`;
-summary.textContent = `검사 요약: 필수 누락 ${requiredMissingCount}건 / 형식 오류 ${formatErrorCount}건 / 파일 중복 ${fileDupCount}건 / 기존 조합원 ${dbDupCount}건 / 오류·중복 ${invalidCount}건`;
+summary.textContent = `검사 요약: 필수 누락 ${requiredMissingCount}건 / 형식 오류 ${formatErrorCount}건 / 파일 중복 ${fileDupCount}건 / 기존 조합원 ${dbDupCount}건 / 오류·중복 ${invalidCount}건` +
+    (examples.length ? ' · ' + window.MemberImportExamples.summary(examples.length) : '');
 preview.style.display = 'block';
 syncMemberImportUi();
 }
@@ -2765,6 +2768,7 @@ if (!file || !isCurrentMemberImport(state, state?.revision, true)
 const revision = ++state.revision;
 state.file = file;
 state.phase = 'reading';
+state.examples = [];
 state.message = '파일을 읽고 있습니다.';
 state.attempt = null;
 g_member_import_rows = [];
@@ -2780,7 +2784,10 @@ const failed = message => {
     syncMemberImportUi();
 };
 try {
-if (!(await ensureAdminMemberSpreadsheetReady())) return failed('파일 도구를 불러오지 못했습니다. 다시 시도해 주세요.');
+const [spreadsheetReady] = await Promise.all([
+    ensureAdminMemberSpreadsheetReady(), window.AdminMemberAssets.ensureMemberImportExamples()
+]);
+if (!spreadsheetReady) return failed('파일 도구를 불러오지 못했습니다. 다시 시도해 주세요.');
 if (!current()) return;
 const reader = new FileReader();
 reader.onload = async function(e) {
@@ -2801,7 +2808,9 @@ reader.onload = async function(e) {
     if (sheet[XLSX.utils.encode_cell({r:range.s.r,c})]?.v === '추천인 조합원번호') referralColumns.push(c);
   }
   if (referralColumns.length > 1) return failed('추천인 조합원번호 열은 한 개만 사용하세요.');
-  g_member_import_rows = json.map((row, index) => {
+  const split = window.MemberImportExamples.split(json);
+  state.examples = split.samples;
+  g_member_import_rows = split.real.map((row, index) => {
     const normalized = normalizeMemberImportRow(row, index);
     if (referralColumns.length && sheet[XLSX.utils.encode_cell({r:normalized.rowNo-1,c:referralColumns[0]})]?.f) {
       normalized.errors.push('추천인 조합원번호는 수식 대신 값을 입력하세요.');
@@ -2810,7 +2819,14 @@ reader.onload = async function(e) {
     return normalized;
   })
     .filter(row => Object.values(row.source_row).some(value => String(value ?? '').trim() !== ''));
-  if (!g_member_import_rows.length) return failed('데이터가 없는 엑셀입니다. 다른 파일을 선택해 주세요.');
+  if (!g_member_import_rows.length) {
+    if (!state.examples.length) return failed('데이터가 없는 엑셀입니다. 다른 파일을 선택해 주세요.');
+    state.phase = 'ready';
+    state.message = '등록할 자료가 없습니다.';
+    state.file = null; input.value = '';
+    window.ErpWorkspaceResume?.checkpoint(input);
+    renderMemberImportPreview();return;
+  }
   await recheckMemberImportRows(state, revision);
   } catch (_) {
     failed('엑셀 파일을 읽지 못했습니다. 파일을 확인한 뒤 다시 시도해 주세요.');
@@ -13446,17 +13462,19 @@ function dividendTaxDecisionLabel(row, rate) {
     return rate ? `원천징수 적용 (${rate})` : '원천징수 적용';
 }
 function dividendTaxClassCells(row) {
-    return [dividendTaxClassLabel(row), row.biz_middle_code_snapshot || '', dividendTaxDecisionLabel(row),
+    return [dividendTaxClassLabel(row), row.biz_middle_code_snapshot || row.biz_middle_code || '', dividendTaxDecisionLabel(row),
         row.withholding_override_reason || ''];
 }
 function dividendTaxSummaryCells(row) {
     const keys = ['withholding_recipient_count','withholding_gross_total','excluded_recipient_count','excluded_gross_total',
-        'small_amount_count','small_amount_gross_total','legacy_recipient_count','excluded_corporate_count','excluded_corporate_gross_total'];
+        'small_amount_count','small_amount_gross_total','legacy_recipient_count','excluded_corporate_count','excluded_corporate_gross_total',
+        'exempt_corp_recipient_count','exempt_corp_gross_total'];
     return keys.map(key => row[key] == null ? '' : Math.trunc(normalizeDividendExportNumber(row[key])));
 }
 const DIVIDEND_TAX_OUTPUT_HEADINGS = ['과세구분(판별근거)','사업자번호 중간코드','원천징수 적용여부','수동지정 사유'];
-const DIVIDEND_TAX_SUMMARY_HEADINGS = ['원천징수 대상 인원','원천징수 대상 세전배당','원천징수 제외 인원','원천징수 제외 전액지급액',
-    '소액부징수 인원','소액부징수 전액지급액','기존 판별기록 없음','법인 등 전액지급 인원','법인 등 전액지급액'];
+const DIVIDEND_TAX_SUMMARY_HEADINGS = ['원천징수 대상 인원(다음 달 10일 신고)','원천징수 대상 세전배당(다음 달 10일 신고)','원천징수 제외 인원','원천징수 제외 전액지급액',
+    '소액부징수 인원','소액부징수 전액지급액','기존 판별기록 없음','법인 등 전액지급 인원','법인 등 전액지급액',
+    '원천징수 제외 내국법인 인원(다음 해 2월 말 지급명세서)','원천징수 제외 내국법인 전액지급액(다음 해 2월 말 지급명세서)'];
 function renderDividendBatchItemPreview(items, batchId, onlyReview = false) {
     const tbody = document.getElementById('dividendBatchItemPreviewBody');
     const metaEl = document.getElementById('dividendBatchItemPreviewMeta');
@@ -14841,7 +14859,8 @@ async function dispatchSelectedDividendNotifications(eventType) {
 } // End of dispatchSelectedDividendNotifications
 
 function getDividendTaxIdentifierReviewText(row) {
-    if (row?.recipient_identifier_status === 'BUSINESS_NUMBER_ON_FILE') return '사업자번호 등록';
+    if (row?.recipient_identifier_status === 'BUSINESS_NUMBER_ON_FILE') return '사업자(고유)등록번호 등록';
+    if (row?.member_type === '단체' || row?.member_type_snapshot === '단체' || row?.recipient_identifier_status === 'BUSINESS_NUMBER_CONFIRMATION_REQUIRED') return '사업자(고유)등록번호 확인 필요';
     if (row?.recipient_identifier_status === 'ENCRYPTED_REFERENCE_PRESENT') return '암호화참조 있음 - 원문 확인 필요';
     return '주민/사업자번호 원문 확인 필요';
 } // End of getDividendTaxIdentifierReviewText
@@ -14954,7 +14973,8 @@ async function downloadDividendHometaxPaymentStatementCsv() {
     }
 
     const csvRows = [
-        ['귀속연도', '지급기준일', '소득구분', '조합원번호', '성명', '식별번호확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '비고', ...DIVIDEND_TAX_OUTPUT_HEADINGS.slice(0,3)],
+        ['귀속연도', '지급기준일', '소득구분', '조합원번호', '성명', '식별번호확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '비고', ...DIVIDEND_TAX_OUTPUT_HEADINGS.slice(0,3),
+            '소득자구분(거주자/내국법인)', '사업자(고유)번호', '법인등록번호', '홈택스 과세구분 참고(일반/W)', '원천징수 여부'],
         ...taxRows.map((row) => [
             row.tax_year || '',
             formatDividendExportDateValue(row.payment_base_date, ''),
@@ -14969,7 +14989,12 @@ async function downloadDividendHometaxPaymentStatementCsv() {
             Math.trunc(normalizeDividendExportNumber(row.capital_dividend_gross)),
             Math.trunc(normalizeDividendExportNumber(row.usage_dividend_gross)),
             '홈택스 이자ㆍ배당소득 지급명세서 입력 보조용',
-            ...dividendTaxClassCells(row).slice(0,3)
+            ...dividendTaxClassCells(row).slice(0,3),
+            row.hometax_recipient_type || '',
+            row.business_number || '',
+            row.corp_number || '',
+            row.hometax_tax_code_guide || '',
+            row.withholding_required == null ? '확인 필요' : row.withholding_small_amount ? '소액부징수' : row.withholding_required ? '적용' : '제외'
         ])
     ];
 
@@ -14999,7 +15024,7 @@ async function downloadDividendWithholdingSummaryCsv() {
             Math.trunc(normalizeDividendExportNumber(row.net_total)),
             formatDividendExportDateValue(row.withholding_due_date, ''),
             formatDividendExportDateValue(row.payment_statement_due_date, ''),
-            '홈택스 원천세 신고 입력 보조용',
+            '원천세: 지급월 다음 달 10일 · 지급명세서(내국법인 포함): 지급연도 다음 해 2월 말',
             ...dividendTaxSummaryCells(row)
         ])
     ];

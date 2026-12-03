@@ -63,8 +63,11 @@
             throw Error("수식 대신 계산된 값을 붙여넣어 주세요.");
       return rows;
     };
-    const rawMembers = read(ms),
-      rawPayments = read(ps), legacyAccounts=read(bs), inlineAccounts=rawMembers.filter(r=>text(r["은행명"]||r["은행"])||text(r["계좌번호"])||text(r["예금주"])),
+    const memberRows = root.MemberImportExamples.split(read(ms)),
+      paymentRows = root.MemberImportExamples.split(read(ps)),
+      accountRows = root.MemberImportExamples.split(read(bs)),
+      rawMembers = memberRows.real, rawPayments = paymentRows.real, legacyAccounts = accountRows.real,
+      inlineAccounts=rawMembers.filter(r=>text(r["은행명"]||r["은행"])||text(r["계좌번호"])||text(r["예금주"])),
       rawAccounts=inlineAccounts.length?inlineAccounts:legacyAccounts,
       memberRaw=rawMembers.filter(r=>!inlineAccounts.includes(r)||text(r["유형"])||(!text(r["조합원번호"])&&!(text(r["이름"]||r["단체명"])&&text(r["연락처"]||r["전화번호"])))),
       members = memberRaw.map(r => normalizeMember(r, Number.isInteger(r.__rowNum__)?r.__rowNum__-1:rawMembers.indexOf(r))),
@@ -123,12 +126,13 @@
       if(row.phone&&!/^[0-9 ()+.-]+$/.test(row.phone))row._issues.push('전화번호 형식을 확인해 주세요.');
       return row;
     });
-    if (!payload.length && !payment.length && !rawAccounts.length)
+    const examples = {members:[...memberRows.samples,...accountRows.samples.map(row => ({...row,sheet:'계좌정보'}))],payments:paymentRows.samples};
+    if (!payload.length && !payment.length && !rawAccounts.length && !examples.members.length && !examples.payments.length)
       errors.push("등록할 내용이 없습니다. 조합원 또는 출자금 납입내역 시트에 작성한 행을 확인해 주세요.");
     const sources = {members: {}, payments: {}, date1904: wb.Workbook?.WBProps?.date1904 === true};
     for (const [key, raw, rows] of [["members",memberRaw,payload],["payments",rawPayments,payment]])
       rows.forEach((row,i) => { sources[key][row.row_no] = {...raw[i]}; });
-    return { data: { members: payload, payments: payment, mode: "groups", protocol: "existing-capital-1" }, errors, sources, accounts:rawAccounts, accountMembers:inlineAccounts.length>0 };
+    return { data: { members: payload, payments: payment, mode: "groups", protocol: "existing-capital-1" }, errors, sources, accounts:rawAccounts, accountMembers:inlineAccounts.length>0, examples };
   }
   function create({
     client,
@@ -332,6 +336,7 @@
               phase: state.phase,
               sources: state.sources,
               failures: state.failures,
+              examples: state.examples,
               accounts:state.accounts, accountMembers:state.accountMembers,
             }
           : null;
@@ -439,6 +444,7 @@
       head.append(hr);
       const rows = s?.data?.[tab] || [],
         results = new Map((s?.review?.[tab] || []).map((r) => [r.row_no, r]));
+      root.MemberImportExamples.append(body,s?.data ? s.examples?.[tab] || [] : [],hr.children.length);
       for (const row of rows) {
         const r = results.get(row.row_no),
           tr = el("tr");
@@ -592,7 +598,7 @@
       clear.disabled = !can || busy || !s.file;
       modal.querySelector('[data-export]').disabled = !can || busy || !(s?.data?.members.length || s?.data?.payments.length || s?.accounts?.length);
       submit.disabled = !can || (!ready(s) && s.phase !== "uncertain");
-      submit.hidden=!!s?.accounts?.length&&!s?.data?.members.length&&!s?.data?.payments.length;bankPane.hidden=tab!=='members'||!s?.accounts?.length||['reading','checking'].includes(s?.phase);table.parentElement.hidden=tab==='members'&&!s?.data?.members.length&&!!s?.accounts?.length;
+      submit.hidden=!!s?.accounts?.length&&!s?.data?.members.length&&!s?.data?.payments.length;bankPane.hidden=tab!=='members'||!s?.accounts?.length||['reading','checking'].includes(s?.phase);table.parentElement.hidden=tab==='members'&&!s?.data?.members.length&&!s?.examples?.members.length&&!!s?.accounts?.length;
       const counts=can&&s?.data?s.data:null;
       const accountCount=counts?(s.accounts?.length||0):0;
       for (const b of modal.querySelectorAll('[data-sheet]')) {
@@ -626,6 +632,8 @@
             .toLocaleString("ko-KR") +
           "원") + (existingMembers ? " · 기존 조합원 연결 " + existingMembers + "명" : "") + (skippedMembers + skippedPayments ? " · 이미 등록 " + (skippedMembers + skippedPayments) + "행 제외" : "") + (s.review ? " · 지금 등록 가능: 회원 " + eligibleMembers + "명·납입 " + eligiblePayments + "건" : "")
         : "";
+      const examples = counts ? (s.examples?.members.length || 0) + (s.examples?.payments.length || 0) : 0;
+      if (examples) summary.textContent += " · " + root.MemberImportExamples.summary(examples);
       if (rows) renderRows();
     }
     function restoreSelection(selected) {
@@ -657,7 +665,7 @@
           memberPayload,
         );
         if (s.selectInitialSheet) {
-          tab = parsed.data.members.length || !parsed.data.payments.length ? 'members' : 'payments';
+          tab = parsed.data.members.length || parsed.accounts.length || (!parsed.data.payments.length && !parsed.examples.payments.length) ? 'members' : 'payments';
           s.selectInitialSheet = false;
         }
         s.data = parsed.data;
@@ -665,7 +673,15 @@
         s.sources = parsed.sources;
         s.failures = null;
         s.fallback = null;
-        s.errors = parsed.errors;s.accounts=parsed.accounts;s.accountMembers=parsed.accountMembers;
+        s.errors = parsed.errors;s.accounts=parsed.accounts;s.accountMembers=parsed.accountMembers;s.examples=parsed.examples;
+        if (!s.data.members.length && !s.data.payments.length && !s.accounts.length &&
+            (s.examples.members.length || s.examples.payments.length)) {
+          s.phase = "needs_check"; s.dirty = false; s.message = "등록할 행이 없습니다.";
+          bankController?.resetDraft();
+          root.ErpWorkspaceResume?.checkpoint?.(file);
+          render();
+          return;
+        }
         s.phase = "needs_check";
         if (parsed.errors.length) {
           s.message = parsed.errors.join("\n");
@@ -709,7 +725,7 @@
     async function review() {
       const s = state;
       if (!s || !allowed(s) || locked(s) || !s.data || !visible()) return;
-      if(!s.data.members.length&&!s.data.payments.length){s.phase='ready';s.review=null;render();return;}
+      if(!s.data.members.length&&!s.data.payments.length){s.phase=s.accounts?.length?'ready':'needs_check';s.review=null;render();return;}
       if (s.errors?.length) {
         s.message = s.errors.join("\n");
         render();

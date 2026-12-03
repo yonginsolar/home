@@ -3000,7 +3000,7 @@ postcode: ['https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js
 certificateTemplate: ['/shared/certificate_template_v1_3.js','sha384-hbU+QQmJMPZbS/hfuJjPqyFjH2Wr0UDkNS1k8ixxnimFhSTaz+jqvDLuYSWwM5fF',()=>typeof window.CoopCertificateTemplate?.paintContribution==='function'],
 certificateGenerator: ['/cert_generator_print_v2.js','sha384-gkrKKIJ/NAACYBWbUOsLowl64dTt5QROXuexTr8XQm3Dn5zEPtquOh9q004B2GNU',()=>typeof generateContributionCert==='function'&&typeof prepareContributionCertCompanyProfile==='function'],
 certificatePreview: ['/shared/contribution_cert_preview_v1_3_1.js','sha384-3+wrLvO6Au8IDUCAH4fPFB2kmVd5Z965k8wFehCrXR3obPmEOKEXdLieF81+Zu1a',()=>typeof window.ContributionCertPreview?.start==='function'],
-officialPortal: ['/shared/member_official_portal_v1.js','sha384-/TFsEreAlGGtHDqnQ6c7U8dXEoubYB/Am1F/5BNET1VFWSkfnkSwB577515Xg0UT',()=>typeof window.MemberOfficialPortal?.attach==='function']
+officialPortal: ['/shared/member_official_portal_v1.js?v=20261203-dividend-corp-1','sha384-lG2WlwTKEIPOVvkG+sR90qcvW0nQmWXXT0xiRTRB5fsFlloeNqM7FxhmANt/BA3i',()=>typeof window.MemberOfficialPortal?.attach==='function']
 };
 const pending = new Map();
 function load(name) {
@@ -3032,9 +3032,10 @@ return {load,async certificate(){
 let portalOfficialUi=null,portalOfficialRows=[],portalOfficialOwner='',portalOfficialTab='';
 function portalOfficialContext(){
 const actor=curAuth?.id,member=curMem?.id,coop=currentMemberCoopId;
-if(!actor||!member||!coop||String(member)!==getRootMemberProfileId()||curMem.member_type!=='개인'
+if(!actor||!member||!coop||!['개인','단체'].includes(curMem.member_type)
  || !['정상','active'].includes(curMem.status))return null;
-return {actor,member,coop,key:JSON.stringify([actor,member,coop,portalProfileLoadRevision])};
+const official=curMem.member_type==='개인'&&String(member)===getRootMemberProfileId()&&!curMem.manager_id;
+return {actor,member,coop,official,key:JSON.stringify([actor,member,coop,portalProfileLoadRevision])};
 }
 function resetPortalOfficial(){
 portalOfficialUi?.clear();portalOfficialRows=[];portalOfficialOwner='';portalOfficialTab='';
@@ -3043,7 +3044,7 @@ if(button){button.hidden=true;button.classList.add('hidden');}
 document.getElementById('tabOfficial')?.classList.add('hidden');
 }
 function updatePortalOfficialRows(rows,key){
-const c=portalOfficialContext();if(c?.key!==key)return;
+const c=portalOfficialContext();if(c?.key!==key||!c.official)return;
 portalOfficialOwner=key;portalOfficialRows=Array.isArray(rows)?rows:[];
 const button=document.getElementById('menuBtnOfficial');
 button.hidden=!portalOfficialRows.length;button.classList.toggle('hidden',button.hidden);
@@ -3051,14 +3052,14 @@ window.MemberPortalPurposeController?.refresh();
 if(portalOfficialTab==='cert')portalOfficialUi?.activate(c,portalOfficialRows,'cert');
 }
 async function loadPortalOfficialMenu(){
-const c=portalOfficialContext();if(!c)return;
+const c=portalOfficialContext();if(!c?.official)return;
 const result=await _supabase.rpc('member_list_my_official_positions',{p_coop:c.coop,p_member:c.member});
 if(!result.error)updatePortalOfficialRows(result.data,c.key);
 }
 async function showPortalOfficialTab(type){
 portalOfficialTab=type;
 const c=portalOfficialContext();
-if(!c||!['official','cert'].includes(type)){portalOfficialUi?.leave();return;}
+if(!c||!['official','cert'].includes(type)||(type==='official'&&!c.official)){portalOfficialUi?.leave();return;}
 try{
  await portalFeatureAssets.load('officialPortal');
  if(portalOfficialContext()?.key!==c.key||portalOfficialTab!==type)return;

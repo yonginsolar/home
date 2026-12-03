@@ -77,17 +77,17 @@ export async function handle(req: Request): Promise<Response> {
     if(d.coop!==coop||d.member!==member)return reply("FORBIDDEN",403);
     async function artFor(p_kind: string) {
       const {data,error}=await admin.rpc("member_official_private_asset",{...ownerArgs,p_actor:actor,p_official:base.p_official,p_kind});
-      const dir=p_kind==="seal"?"company-seals":"official_seals", path=imagePath(data,dir);
-      if(error||!path)throw Error(p_kind==="seal"?"SEAL_UNAVAILABLE":"INVALID_SIGNATURE");
+      const isSeal=p_kind!=="signature", dir=isSeal?"company-seals":"official_seals", path=imagePath(data,dir);
+      if(error||!path)throw Error(isSeal?"SEAL_UNAVAILABLE":"INVALID_SIGNATURE");
       const found=await admin.storage.from("attachments").download(path);
-      if(found.error||!found.data?.size||found.data.size>5000000)throw Error(p_kind==="seal"?"SEAL_UNAVAILABLE":"INVALID_SIGNATURE");
+      if(found.error||!found.data?.size||found.data.size>5000000)throw Error(isSeal?"SEAL_UNAVAILABLE":"INVALID_SIGNATURE");
       const bytes=new Uint8Array(await found.data.arrayBuffer());
       if(bytes[0]!==137&&!(bytes[0]===255&&bytes[1]===216))throw Error("INVALID_ARTWORK");
       return bytes;
     }
     if(kind==="appointment"||kind==="dividend"){
       if(kind==="dividend"&&!d.rows?.length)return reply("NO_PAID_DIVIDEND",409);
-      const [face,art]=await Promise.all([font(),artFor("seal")]);
+      const [face,art]=await Promise.all([font(),artFor(kind==="dividend"?"dividend_seal":"seal")]);
       const bytes=await render(kind,d,face,art);
       const again=await client.rpc("member_get_official_document_payload",base);
       if(again.error||JSON.stringify(again.data)!==JSON.stringify(confirmed.data))return reply("UNAVAILABLE",409);

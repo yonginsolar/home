@@ -7,7 +7,10 @@ type Value = string | number | null | undefined;
 export type DocumentData = {
   coop: string; member: string; name: string; member_no: string; coop_name: string; today: string;
   role?: string; term_start?: string; term_end?: string; basis?: string; chair?: string; birth?: string;
-  rows?: { fiscal_year: number; paid_on: string; gross: number; tax: number; net: number }[];
+  member_type?: string; business_number?: string|null; corp_number?: string|null;
+  rows?: { fiscal_year: number; paid_on: string; gross: number; tax: number; net: number;
+    withholding_required?: boolean|null; tax_classification?: string|null; income_tax?: number|null;
+    local_tax?: number|null; domestic_corp_excluded?: boolean }[];
 };
 export type Resignation = { date: string; reason: string; scope?: string | null };
 
@@ -67,7 +70,9 @@ export async function render(kind: string,d: DocumentData,fontBytes: Uint8Array,
     const lines=wrap(value,321,12), h=Math.max(35,14+18*lines.length);
     page.drawRectangle({x:73,y:y-h,width:449,height:h,borderWidth:.65,borderColor:line});
     page.drawRectangle({x:73,y:y-h,width:114,height:h,color:fill,borderWidth:.65,borderColor:line});
-    write(label,84,y-23,11);
+    let labelSize=11;
+    while (labelSize>8&&font.widthOfTextAtSize(label,labelSize)>92) labelSize-=.5;
+    write(label,84,y-23,labelSize);
     lines.forEach((s,i)=>write(s,198,y-22-i*18));
     y-=h;
   }
@@ -97,27 +102,41 @@ export async function render(kind: string,d: DocumentData,fontBytes: Uint8Array,
   } else if(kind==="dividend"){
     const rows=d.rows||[];
     if(!rows.length)throw Error("NO_PAID_DIVIDEND");
+    const company=d.member_type==="단체";
     function heading(initial: boolean) {
       section(initial?"배당금 지급 확인서":"배당금 지급 확인서 · 계속");
-      pair("성명",`${d.name} (조합원번호 ${d.member_no})`);y-=21;
+      pair(company?"법인·단체명":"성명",`${d.name} (조합원번호 ${d.member_no})`);
+      if(company){
+        const biz=literal(d.business_number).replace(/^([0-9]{3})([0-9]{2})([0-9]{5})$/,"$1-$2-$3");
+        pair("사업자(고유)등록번호",biz||"미등록");
+        if(d.corp_number)pair("법인등록번호",literal(d.corp_number).replace(/^([0-9]{6})([0-9]{7})$/,"$1-$2"));
+      }
+      y-=21;
     }
     const widths=[70,95,91,101,92];
-    function divRow(cells: Value[],head=false){
+    function divRow(cells: Value[],head=false,corpFull=false){
       let x=73;
+      const h=corpFull?36:29;
       cells.forEach((value,i)=>{
-        page.drawRectangle({x,y:y-29,width:widths[i],height:29,borderWidth:.65,borderColor:line,
+        page.drawRectangle({x,y:y-h,width:widths[i],height:h,borderWidth:.65,borderColor:line,
           ...(head?{color:fill}:{})});
+        if(i===3&&corpFull){
+          write("원천징수 제외",x+7,y-15,9);
+          write("(내국법인 · 0원)",x+7,y-28,9);
+          x+=widths[i];return;
+        }
         let size=head?10:11;
         while(size>7&&font.widthOfTextAtSize(literal(value),size)>widths[i]-12)size-=.5;
         write(value,i<2||head?x+7:x+widths[i]-font.widthOfTextAtSize(literal(value),size)-7,y-19,size);
         x+=widths[i];
-      });y-=29;
+      });y-=h;
     }
     const header=()=>divRow(["귀속연도","지급일","세전 배당금","원천징수세액","실지급액"],true);
     heading(true);header();
     for(const r of rows){
       if(y<190){page=doc.addPage([W,H]);heading(false);header();}
-      divRow([r.fiscal_year+"년",r.paid_on,won(r.gross),won(r.tax),won(r.net)]);
+      divRow([r.fiscal_year+"년",r.paid_on,won(r.gross),won(r.tax),won(r.net)],false,
+        company&&r.domestic_corp_excluded===true&&r.tax===0);
     }
     if(y<240){page=doc.addPage([W,H]);heading(false);}
     y-=30;text("위와 같이 조합원 결산 배당금이 지급되었음을 확인합니다.");

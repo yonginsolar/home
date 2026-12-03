@@ -108,7 +108,7 @@
    for(const r of entries){
     const card=node('article',null,'border rounded-3 p-3 mb-2 text-start');
     const title=r.dividend?'배당금 지급 확인서':label(r.role)+' 위촉장';
-    card.append(node('h6',title,'fw-bold mb-2'),button('발급',()=>{
+    card.append(node('h6',title,'fw-bold mb-2'),button(r.dividend?'배당금 지급확인서 출력':'발급',()=>{
      if(r.dividend){const params={...contextBody(),kind:'dividend'};openDocument(title,()=>invoke(params));}
      else appointment(r);
     }));
@@ -227,8 +227,8 @@
   }
   function activate(ctx,rows,type){
    if(context?.key!==ctx.key){clear();context=ctx;}
-   tab=type;list=Array.isArray(rows)?rows:list;
-   if(type==='official')paintPositions();
+   tab=type;list=ctx.official===false?[]:Array.isArray(rows)?rows:list;
+   if(type==='official'&&ctx.official!==false)paintPositions();
    if(type==='cert'){
     paintCertificates();
     const token=seq;

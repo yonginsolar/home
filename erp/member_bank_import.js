@@ -5,17 +5,21 @@
  const accountReview='숫자형 계좌번호입니다. 원본의 앞자리 0까지 확인해 주세요.';
  const text=v=>String(v??'').trim();
  function parse(book,X,{integrated=false}={}){
-  const inline=integrated&&book.Sheets['조합원']&&X.utils.sheet_to_json(book.Sheets['조합원'],{raw:true}).some(r=>text(r['은행명']||r['은행'])||text(r['계좌번호'])||text(r['예금주']));
-  if(inline&&book.Sheets['계좌정보']&&X.utils.sheet_to_json(book.Sheets['계좌정보'],{raw:true}).length)throw Error('계좌정보가 두 시트에 있습니다. 조합원 시트 한 곳에 정리해 주세요.');
+  const read=name=>book.Sheets[name]?X.utils.sheet_to_json(book.Sheets[name],{raw:true}):[];
+  const hasBank=r=>text(r['은행명']||r['은행'])||text(r['계좌번호'])||text(r['예금주']);
+  const inline=integrated&&root.MemberImportExamples.split(read('조합원')).real.some(hasBank);
+  if(inline&&root.MemberImportExamples.split(read('계좌정보')).real.length)throw Error('계좌정보가 두 시트에 있습니다. 조합원 시트 한 곳에 정리해 주세요.');
   const name=inline?'조합원':book.Sheets['계좌정보']?'계좌정보':book.SheetNames[0],sheet=book.Sheets[name];
   if(!sheet)throw Error('계좌정보 시트를 확인해 주세요.');
-  for(const other of book.SheetNames)if(other!==name&&X.utils.sheet_to_json(book.Sheets[other],{raw:true}).length&&!(integrated&&['조합원','출자금 납입내역'].includes(other)))throw Error('통합 양식의 조합원·출자금 납입내역·계좌정보 시트를 사용해 주세요.');
+  for(const other of book.SheetNames)if(other!==name&&read(other).length&&!(integrated&&(['조합원','출자금 납입내역'].includes(other)||(other==='계좌정보'&&!root.MemberImportExamples.split(read(other)).real.length))))throw Error('통합 양식의 조합원·출자금 납입내역·계좌정보 시트를 사용해 주세요.');
   const bounds=X.utils.decode_range(sheet['!fullref']||sheet['!ref']||'A1');
   if(bounds.e.r>10000||bounds.e.c>100)throw Error('계좌정보는 500행 이내로 정리해 주세요.');
   for(const [key,cell]of Object.entries(sheet))if(!key.startsWith('!')&&cell?.f)throw Error('수식 대신 확인한 값을 붙여넣어 주세요.');
-  const source=X.utils.sheet_to_json(sheet,{raw:true,defval:''});if(source.length>500)throw Error('계좌정보는 500행까지 검사합니다.');const input=inline?source.filter(r=>text(r['은행명']||r['은행'])||text(r['계좌번호'])||text(r['예금주'])):source;
+  const source=X.utils.sheet_to_json(sheet,{raw:true,defval:''});if(source.length>500)throw Error('계좌정보는 500행까지 검사합니다.');const input=inline?source.filter(hasBank):source;
   if(!input.length||input.length>500)throw Error('계좌정보를 1~500행 입력해 주세요.');
-  return input.map((r,i)=>({row_no:Number.isInteger(r.__rowNum__)?r.__rowNum__+1:i+2,member_id:text(r['조합원번호']||r['회원번호']),name:text(r['이름·단체명']||(r['유형']==='단체'?r['단체명']||r['이름']:r['이름']||r['단체명'])||r['성명']),phone:text(r['전화번호']||r['연락처']||r['휴대전화']),bank_name:text(r['은행명']||r['은행']),bank_account:text(r['계좌번호']),account_holder:text(r['예금주']),_issues:typeof r['계좌번호']==='number'||text(r['계좌번호 원본확인'])==='필요'?[accountReview]:[]}));
+  const {real,samples}=root.MemberImportExamples.split(input);
+  const rows=real.map((r,i)=>({row_no:Number.isInteger(r.__rowNum__)?r.__rowNum__+1:i+2,member_id:text(r['조합원번호']||r['회원번호']),name:text(r['이름·단체명']||(r['유형']==='단체'?r['단체명']||r['이름']:r['이름']||r['단체명'])||r['성명']),phone:text(r['전화번호']||r['연락처']||r['휴대전화']),bank_name:text(r['은행명']||r['은행']),bank_account:text(r['계좌번호']),account_holder:text(r['예금주']),_issues:typeof r['계좌번호']==='number'||text(r['계좌번호 원본확인'])==='필요'?[accountReview]:[]}));
+  return Object.defineProperty(rows,'examples',{value:samples});
  }
  function create({client,getContext,ensureSpreadsheet,refresh,mount=null,onClose=()=>{},onStateChange=()=>{},onExport=null,fillOnly=true}){
   const rpcName=fillOnly?'member_bank_fill_admin':'member_bank_import_admin';
@@ -31,7 +35,8 @@
   const fresh=owner=>({owner,coop:ctx().coopId,actor:ctx().actorId,file:null,rows:[],review:null,status:'',results:new Map(),dirty:false,read:null,job:null});
   function render(){
    if(!state||!visible()||!current(state)){if(state&&current(state))onStateChange();return;}
-   const locked=!editable();status.textContent=state.status;filename.textContent=state.file?.name||'';input.disabled=locked||!!mount;
+   const examples=state.rows.examples||[];
+   const locked=!editable();status.textContent=[state.status,examples.length?root.MemberImportExamples.summary(examples.length):''].filter(Boolean).join(' · ');filename.textContent=state.file?.name||'';input.disabled=locked||!!mount;
    recheck.disabled=locked||!!state.read||!state.file;drop.disabled=locked||!!state.read||!state.file;download.disabled=!!state.read||!!state.job||!state.rows.length;
    apply.disabled=!!state.read||state.confirming||!ctx().allowed||(!state.job&&!state.review?.rows.some(r=>r.eligible&&!state.excluded?.has(r.row_no)));
    if(state.job){apply.textContent=state.job.unknown||state.job.index===state.job.chunks.length?'등록 결과 확인':'계속 반영';apply.disabled=!!state.job.running||state.confirming;}
@@ -39,6 +44,7 @@
    updateProgress(state);
    listRetry.hidden=!state.listFailed;listRetry.disabled=!!state.listBusy;
    onStateChange();body.replaceChildren();
+   root.MemberImportExamples?.append(body,examples,10);
    for(const r of state.rows){
     const v=state.review?.rows.find(x=>x.row_no===r.row_no),result=state.results.get(r.row_no),tr=document.createElement('tr');
     const cell=value=>{const td=document.createElement('td');td.textContent=value??'';tr.append(td);return td;};
@@ -94,7 +100,9 @@
    if(!s.file){s.read=null;return;}message(s,'파일과 연결 대상을 확인하고 있어요…');render();let timer,toolReady=false,rpcStarted=false;
    try{
     const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('timeout'));},15000);});
-    const result=await Promise.race([(async()=>{await ensureSpreadsheet();toolReady=true;if(!valid())return null;if(!s.rows.length){const bytes=await s.file.arrayBuffer();if(!valid())return null;s.rows=parse(root.XLSX.read(bytes,{type:'array',raw:true,cellDates:false,sheetRows:10002}),root.XLSX,{integrated:!!mount});}rpcStarted=true;let query=client.rpc(rpcName,{p_action:'preview',p_coop_id:s.coop,p_actor_uid:s.actor,p_rows:s.rows});if(query.abortSignal)query=query.abortSignal(controller.signal);const response=await query;if(response.error)throw response.error;return response.data;})(),timeout]);
+    const result=await Promise.race([(async()=>{await ensureSpreadsheet();toolReady=true;if(!valid())return null;if(!s.rows.length){const bytes=await s.file.arrayBuffer();if(!valid())return null;s.rows=parse(root.XLSX.read(bytes,{type:'array',raw:true,cellDates:false,sheetRows:10002}),root.XLSX,{integrated:!!mount});}
+      if(!s.rows.length){s.dirty=false;root.ErpWorkspaceResume?.checkpoint(input);message(s,'등록할 자료가 없습니다.');return null;}
+      rpcStarted=true;let query=client.rpc(rpcName,{p_action:'preview',p_coop_id:s.coop,p_actor_uid:s.actor,p_rows:s.rows});if(query.abortSignal)query=query.abortSignal(controller.signal);const response=await query;if(response.error)throw response.error;return response.data;})(),timeout]);
     if(!valid()||!result)return;if(!Array.isArray(result.rows)||result.rows.length!==s.rows.length||new Set(result.rows.map(r=>r.row_no)).size!==s.rows.length||result.rows.some(r=>!s.rows.some(x=>x.row_no===r.row_no)))throw Error('INVALID_PREVIEW');s.review=result;s.results.clear();s.dirty=result.rows.some(r=>!r.skipped);if(!s.dirty)root.ErpWorkspaceResume?.checkpoint(input);message(s,'반영 가능 '+result.rows.filter(x=>x.eligible).length+'행 · 확인 필요 '+result.rows.filter(x=>!x.eligible&&!x.skipped).length+'행. 연결 대상과 계좌를 검토한 뒤 반영해 주세요.');
    }catch(e){if(valid())message(s,e.code==='42501'?'현재 권한으로는 검사할 수 없습니다. 권한을 확인해 주세요.':e.message==='timeout'?'검사가 지연되고 있어요. 파일은 유지됩니다. 다시 검사해 주세요.':!toolReady?'파일 읽기 도구를 불러오지 못했어요. 파일을 유지한 채 다시 검사해 주세요.':rpcStarted?'연결 대상 조회에 실패했어요. 파일을 유지한 채 다시 검사해 주세요.':e.message||'파일을 확인하지 못했어요. 다시 검사해 주세요.');}
    finally{clearTimeout(timer);if(s.read===run){s.read=null;render();}}

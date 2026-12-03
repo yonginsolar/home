@@ -36,6 +36,7 @@
         if (confirmation) window.CoopDialog?.cancelAll?.(window);
         confirmation = null; paymentReady = ''; exportCache = null;
         reads.forEach(r => r.cancel()); reads.clear();
+        status('dividendExportReportingSummary','');
         withholdingPreview = null; withholdingOnlyReview = false;
         if (el('dividendWithholdingReview')) el('dividendWithholdingReview').hidden = true;
         if (withholdingDialog?.open) withholdingDialog.close();
@@ -430,6 +431,31 @@
         g_dividend_export_state.paymentRunItems = []; g_dividend_export_state.notificationSummary = [];
         renderDividendPaymentRunState(); renderDividendNotificationSummary();
     }
+    function renderReportingSummary(rows) {
+        const panel = el('dividendExportReportingSummary');
+        if (!panel) return;
+        panel.replaceChildren();
+        if (!rows.length) { panel.textContent = '이 회차에 신고 검토 대상이 없습니다.'; return; }
+        const format = n => n == null || !Number.isFinite(Number(n)) ? '확인 필요' : Number(n).toLocaleString('ko-KR');
+        const definitions = [
+            ['원천세 신고 · 다음 달 10일','withholding_due_date','withholding_recipient_count','withholding_gross_total','원천징수 대상'],
+            ['지급명세서 · 다음 해 2월 말','payment_statement_due_date','exempt_corp_recipient_count','exempt_corp_gross_total','원천징수 제외 내국법인 전액지급']
+        ];
+        for (const [title, due, count, total, label] of definitions) {
+            const group = document.createElement('div'), heading = document.createElement('strong');
+            heading.textContent = title; group.append(heading);
+            for (const row of rows) {
+                if (row[count] == null || row[total] == null) {
+                    const line = document.createElement('div'); line.textContent = '집계 확인 필요'; group.append(line); break;
+                }
+                const line = document.createElement('div');
+                const period = due === 'withholding_due_date' ? row.payment_month : row.payment_month + ' 지급분';
+                line.textContent = [period, label + ' ' + format(row[count]) + '명 / ' + format(row[total]) + '원', row[due] || ''].filter(Boolean).join(' · ');
+                group.append(line);
+            }
+            panel.append(group);
+        }
+    }
     selectDividendExportBatch = function(id) {
         if (!active('export')) return Promise.resolve();
         rememberFailed();
@@ -438,6 +464,8 @@
         exportCache = null; resetPayment();
         renderDividendExportBatches(); renderDividendExportSelectedBatch(getDividendExportSelectedBatch());
         status('dividendExportLastLoaded',id ? '선택한 회차의 최신 지급 내역을 확인하고 있습니다.' : '확정된 배당 회차가 없습니다. 회차를 확정하면 지급 내역을 확인할 수 있습니다.');
+        status('dividendExportReportingSummary',id ? '신고 집계를 확인하고 있습니다.' : '');
+        if (id) void loadDividendExportRows(false,'summary');
         return fetchDividendPaymentState();
     };
     fetchDividendPaymentState = function() {
@@ -496,8 +524,13 @@
                 needSummary ? _supabase.rpc('get_dividend_withholding_summary',{p_batch_id:c.batch}) : {data:[]}]);
             return {bankRows:unwrap(bank),taxRows:unwrap(tax),withholdingSummaryRows:unwrap(summary),batch};
         }, data => {
-            exportCache = {fingerprint,data}; status('dividendExportLastLoaded','현재 회차의 파일 데이터를 준비했습니다.');
-        }, () => retry('dividendExportLastLoaded','파일 자료를 확인하지 못했습니다. 다시 확인해 주세요.',() => loadDividendExportRows(true,sources)));
+            exportCache = {fingerprint,data};
+            if (needSummary) renderReportingSummary(data.withholdingSummaryRows);
+            if (force || sources!=='summary') status('dividendExportLastLoaded','현재 회차의 파일 데이터를 준비했습니다.');
+        }, () => {
+            if (needSummary && sources==='summary') retry('dividendExportReportingSummary','신고 집계를 확인하지 못했습니다.',() => loadDividendExportRows(true,'summary'));
+            else retry('dividendExportLastLoaded','파일 자료를 확인하지 못했습니다. 다시 확인해 주세요.',() => loadDividendExportRows(true,sources));
+        });
     };
     const originalFileName = makeDividendExportFileName;
     makeDividendExportFileName = function(suffix,extension,batch) {
