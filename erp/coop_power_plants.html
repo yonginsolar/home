@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 버전: 1.0.0 | 조합 발전소 관리 -->
+<!-- 버전: 1.1.0 | 조합 발전소 관리 -->
 <html lang="ko">
 <head>
   <meta charset="utf-8">
@@ -21,13 +21,15 @@
     .plant-panel{background:var(--erp-card-bg,#fff);border:1px solid var(--erp-border,#d9e6dd);border-radius:1rem;padding:clamp(.75rem,3vw,1.25rem)}
     .plant-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.6rem}
     .plant-grid>*{min-width:0}
-    dialog{border:1px solid var(--erp-border,#d9e6dd);border-radius:1rem;background:var(--erp-card-bg,#fff);color:inherit;max-width:none;max-height:none;width:min(40rem,calc(100% - 24px));height:min(37rem,calc(100dvh - 24px));padding:clamp(.75rem,3vw,1.25rem);box-sizing:border-box;overflow:auto;overscroll-behavior:contain}
+    dialog{border:1px solid var(--erp-border,#d9e6dd);border-radius:1rem;background:var(--erp-card-bg,#fff);color:inherit;max-width:none;max-height:none;width:min(58rem,calc(100% - 24px));height:min(49rem,calc(100dvh - 24px));padding:clamp(.75rem,3vw,1.25rem);box-sizing:border-box;overflow:auto;overscroll-behavior:contain}
     dialog::backdrop{background:#172f27a0}
     button{white-space:normal!important}
   </style>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./energy_village_v2.css?v=2.0.0" integrity="sha384-+T9r95LU7AY1Yz3UXg2Us6vGwdWVogljMX2xgUNxeYZbg3mHdjR+5WBtgwOHREgO" crossorigin="anonymous">
+  <link href="/shared/plant_presentation_v1.css?v=1.0.0" rel="stylesheet" integrity="sha384-IUwUZKGzDtOur7cSHBDobm+fHq/jyRERQ6QqcUFyX33fxvVEmzBjoCYhGmGn6s8b" crossorigin="anonymous">
+  <link href="/erp/power_plant_workspace_v2.css?v=1.0.0" rel="stylesheet" integrity="sha384-Xddip62WVPhqH0WGUA0SfoYRxeeXEWiClVl0R5qyj1avlc+MATB0VOysUF0KwDaM" crossorigin="anonymous">
 </head>
 <body class="erp-page-coop-plants erp-ui-v2">
 <main class="plant-shell">
@@ -43,14 +45,19 @@
   </div>
   <div id="plantAuthorized" hidden>
     <div class="d-flex gap-2 mt-3 flex-wrap" aria-label="발전소 보기">
-      <button type="button" class="btn btn-success" data-plant-tab="plants" aria-pressed="true">발전소 기본정보</button>
-      <button type="button" class="btn btn-outline-success" data-plant-tab="monitor" aria-pressed="false">모니터링 목록</button>
+      <button type="button" class="btn btn-success" data-plant-tab="plants" aria-pressed="true" data-erp-query-control>☀️ 발전소 목록</button>
+      <button type="button" class="btn btn-outline-success" data-plant-tab="monitor" aria-pressed="false" data-erp-query-control>⚡ 모니터링 · 공개 설정</button>
     </div>
-    <section class="plant-panel mt-2" id="coopPlantList" aria-label="발전소 기본정보"><div class="plant-grid" id="coopPlantCards"></div></section>
+    <section class="plant-panel mt-2" id="coopPlantList" aria-label="발전소 목록">
+      <div class="d-flex gap-2 flex-wrap align-items-center justify-content-between">
+        <div class="plant-filter-row" id="coopPlantFilters" data-erp-query-root></div>
+        <button type="button" id="coopMonitorImport" class="btn btn-outline-success" aria-haspopup="dialog" hidden>모니터 목록 일괄 가져오기</button>
+      </div>
+      <div id="coopPlantCards"></div>
+    </section>
     <section class="plant-panel mt-2" id="coopMonitorList" aria-label="모니터링 목록" hidden>
       <div class="d-flex gap-2 align-items-center justify-content-between flex-wrap mb-3">
         <h2 class="h5 m-0">모니터링 발전소</h2>
-        <button type="button" id="coopMonitorImport" class="btn btn-success" aria-haspopup="dialog" hidden>일괄 가져오기</button>
       </div>
       <div class="plant-grid" id="coopMonitorCards"></div>
     </section>
@@ -77,21 +84,37 @@
   <button type="button" id="coopPlantRetry" class="btn btn-sm btn-outline-secondary mb-2" hidden>다시 확인</button>
   <form id="coopPlantForm">
     <fieldset id="coopPlantFields" disabled>
-      <div class="row g-2">
+      <div class="plant-editor-grid">
+        <div>
+          <figure class="coop-plant-photo-frame"><img id="coopPlantPhoto" alt="발전소 사진 미리보기" hidden><span id="coopPlantPhotoEmpty" class="plant-photo-empty">사진 없음</span></figure>
+          <label for="coopPlantImage">현장 사진</label><input class="form-control" type="file" id="coopPlantImage" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">
+          <button class="btn btn-sm btn-outline-danger mt-2" type="button" id="coopPlantPhotoRemove">사진 표시 제거</button>
+          <input type="hidden" name="image_url"><input type="hidden" name="image_fit" value="cover"><input type="hidden" name="image_focus" value="center center">
+          <div id="coopPlantPhotoOptions"></div>
+        </div>
+        <div class="row g-2">
         <div class="col-12"><label for="plantName">발전소 이름</label><input class="form-control" id="plantName" name="name" maxlength="120" required></div>
         <div class="col-12 col-sm-6"><label for="plantPhase">상태</label><select class="form-select" id="plantPhase" name="status"><option value="">미입력</option><option value="준비중">준비 중</option><option value="공사중">공사 중</option><option value="운영중">운영 중</option><option value="중단">중단</option></select></div>
-        <div class="col-12 col-sm-6"><label for="plantCapacity">용량(kW)</label><input class="form-control" type="number" min="0" step="any" inputmode="decimal" id="plantCapacity" name="capacity"></div>
+        <div class="col-12 col-sm-6"><label for="plantCapacity">용량(kW)</label><input class="form-control" type="text" data-number-group min="0" step="any" inputmode="decimal" id="plantCapacity" name="capacity"></div>
         <div class="col-12 col-sm-6"><label for="plantProgress">공정률(%)</label><input class="form-control" type="number" min="0" step="1" max="100" id="plantProgress" name="progress" placeholder="미입력"></div>
+        <div class="col-12" id="coopPlantStageChoices"></div>
         <div class="col-12 col-sm-6"><label for="plantDate">준공일</label><input class="form-control" type="date" id="plantDate" name="completion_date"></div>
         <div class="col-12"><label for="plantLocation">공개 위치</label><input class="form-control" id="plantLocation" name="location" maxlength="300"></div>
         <div class="col-12"><label for="plantArea">면적</label><input class="form-control" id="plantArea" name="area" maxlength="120"></div>
         <div class="col-12"><label for="plantNote">공개 설명</label><textarea class="form-control" id="plantNote" name="note" rows="2" maxlength="2000"></textarea></div>
         <div class="col-12"><button type="submit" class="btn btn-success" id="coopPlantSave">저장</button></div>
+        </div>
       </div>
     </fieldset>
   </form>
 </dialog>
 <script src="/erp/power_monitor_import.js?v=1.0.0" integrity="sha384-/chJd9cvrGCVsSLQnEHYSmZmtmfiFOgQtYOc9dJgLNBx1wgP5rOU8Qq0dQVMkDuJ" crossorigin="anonymous"></script>
-<script src="/erp/coop_power_plants.js?v=20261203-dirty-guard-1" integrity="sha384-ttf7MOikd3hdpUPpV+mNNtCbro3IbXEGpOpAz0nIrhVkncDyHYQIfb7aNpN3waAU" crossorigin="anonymous"></script>
+<script src="/erp/number_input_v2.js?v=2.0.0" integrity="sha384-fID83igBzdkXCKo3AZ85CVEoQAtfgslvW4x0WcYPJLwaJ+RF/S/aBF0DQDdNTwr2" crossorigin="anonymous"></script>
+<script src="/shared/checked_upload.js?v=20261004-1" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
+<script src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
+<script src="/shared/image_display.js?v=20261012-2" integrity="sha384-O7HIt06kyCKFsh8yv7SlX2+mDp0Cif6KyzCnIfnSWZOB4pFxUqrdyaFY+jA9QMo/" crossorigin="anonymous"></script>
+<script src="/shared/plant_presentation_v1.js?v=1.0.0" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous"></script>
+<script src="/erp/power_plant_workspace_v2.js?v=1.0.0" integrity="sha384-G8tEiIx4xyxVTfTiIAemMn6Bu585mgfd20aMDhsQm81mSJetplJBu7vZqSguZ107" crossorigin="anonymous"></script>
+<script src="/erp/coop_power_plants.js?v=20261203-unified-1" integrity="sha384-BcuUW7xSfzlo53G+WtvtDPkLlBuAV0waud/WDXPCk9PaCzTRP1M4eYIR4NSsuhZ8" crossorigin="anonymous"></script>
 </body>
 </html>

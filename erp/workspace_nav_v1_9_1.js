@@ -832,7 +832,7 @@
       !narrow ? read(client, 'sun_village_total_manager_context') : null,
       !narrow && enabled(runtime, 'vote') ? read(client, 'is_election_admin') : null,
       state.items.some(item => item[0] === 'btnAdmin') ? read(client, 'sun_village_workspace_context') : null,
-      full && runtime.coop_id==='4e2b5e2a-79b1-4beb-a4ec-8797ebe23028' && set.has('site.admin')
+      full && set.has('site.admin')
         ? read(client,'coop_power_plants',{p_action:'access'}) : null
     ]);
     if (ticket !== generation) return;

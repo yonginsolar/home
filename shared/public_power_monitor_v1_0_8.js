@@ -1,4 +1,4 @@
-/* v1.0.8 — 월 누계와 발전소 공개 상세를 분리한다. */
+/* v1.0.9 — 월 누계와 발전소 공개 상세 및 공통 16:9 사진 표시. */
 (function (global) {
   'use strict';
 
@@ -128,6 +128,19 @@
       plants.forEach(plant => {
         const cell = element('div', 'col-lg-6 col-md-6 mb-4');
         const card = element('article', 'public-monitor-plant');
+        if (plant.image_url && global.CoopPlantPresentation) {
+          let url;
+          try { url = new URL(plant.image_url, global.location.origin); } catch (_) { /* Invalid legacy URL. */ }
+          if (url && ['http:','https:'].includes(url.protocol) && !url.username && !url.password) {
+            const frame = element('div','coop-plant-photo-frame mb-3');
+            const image = element('img','coop-plant-photo');
+            image.alt = plant.full_name || plant.short_name || '발전소 사진';
+            image.loading = 'lazy'; image.decoding = 'async';
+            global.CoopPlantPresentation.applyPhoto(image, plant);
+            image.src = global.CoopDisplayImages?.display(url.href,'small') || url.href;
+            frame.append(image);card.append(frame);
+          }
+        }
         const heading = element('div', 'public-monitor-plant-heading');
         const icon = element('i', 'bi bi-sun public-monitor-plant-icon');
         icon.setAttribute('aria-hidden', 'true');
@@ -167,7 +180,10 @@
             ['자료 기준', fetched ? `${fetched}${plant.data_state === 'stale' ? ' · 갱신 대기' : ''}` : '수집 대기 중']
           ];
           button.addEventListener('click', event => {
-            if (!event.defaultPrevented && button.isConnected) options.onPlantDetails({name,location,metrics,sitePlantId:plant.site_plant_id}, button);
+            if (!event.defaultPrevented && button.isConnected) options.onPlantDetails({
+              name,location,metrics,sitePlantId:plant.site_plant_id,
+              image_url:plant.image_url,image_fit:plant.image_fit,image_focus:plant.image_focus
+            }, button);
           });
           card.append(button);
         }
