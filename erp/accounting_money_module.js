@@ -1,4 +1,4 @@
-/* Version: 1.1.0 — scoped shared reads; retain lists and exact drafts on read failure. */
+/* Version: 1.1.1 — scoped reads and a compact list refresh action. */
 window.AccountingMoney = (() => {
     'use strict';
     let cases = [], saving = false, sourceSeq = 0, listSeq = 0, moneyCards = null, moneyAccounts = null;
@@ -75,7 +75,7 @@ window.AccountingMoney = (() => {
         const more=$('moneyMore');if(more)more.disabled=listPhase==='loading'||(!casesReady()&&!listAppendRetry);
         const sourceMore=$('moneySourceMore');if(sourceMore)sourceMore.disabled=activeEditor?.sourcePhase==='loading'||(!sourcesReady()&&!activeEditor?.sourceAppendRetry);
         const save=$('moneySave');if(save)save.disabled=saving||!allowed||!actionReady(activeEditor?.key==='cancel'?'cancel':activeEditor?.key==='receive'?'receive':'settle');
-        const retry=$('moneyReload');if(retry)retry.textContent=['error','stale'].includes(listPhase)?'다시 확인':'새로고침';
+        const retry=$('moneyReload');if(retry)retry.textContent='↻ 새로고침';
         const find=$('moneySourceFind');if(find)find.textContent=['error','stale'].includes(activeEditor?.sourcePhase)?'다시 확인':'찾기';
     }
     function suspendReads() {
@@ -98,7 +98,7 @@ window.AccountingMoney = (() => {
           <div class="row g-3 mb-4" id="moneyGuides"></div>
           <div class="money-drafts mb-3" aria-label="작성 중인 회계 작업"><strong id="moneyDraftCount" role="status">작성 중 0건</strong><div id="moneyDraftItems"></div></div>
           <div id="moneyEditor" class="money-panel mb-4" hidden></div>
-          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h5 class="m-0">취소·환급 및 착오입금 등록 내역</h5><button class="btn btn-outline-secondary" type="button" id="moneyReload">새로고침</button></div>
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h5 class="m-0">취소·환급 및 착오입금 등록 내역</h5><button class="btn btn-sm btn-outline-secondary ms-auto" type="button" id="moneyReload">↻ 새로고침</button></div>
           <div class="input-group mb-3"><input id="moneyCaseSearch" class="form-control" type="search" aria-label="등록 내역 검색" placeholder="입금자·취소 내용·카드 이름"><button class="btn btn-outline-secondary" id="moneyCaseFind" type="button">검색</button></div>
           <div id="moneyStatus" class="text-muted mb-2" role="status"></div><div id="moneyCases"></div><button class="btn btn-outline-secondary mt-2" type="button" id="moneyMore" hidden>이전 내역 더 보기</button>`;
         $('moneyGuideSearch').addEventListener('input', renderGuides);
