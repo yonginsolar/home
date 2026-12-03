@@ -86,21 +86,26 @@ async function testPdf(){
 
 async function testPage(browser,width){
  const p=await browser.newPage({viewport:{width,height:850},serviceWorkers:'block'}),errors=[],requests=[];
- const needed=/registry_(?:model_v062|v0150|documents_model_v064|documents_ui_v054|documents_secure_v034|documents_sources|documents_pdf_v041|checklist)\.js/;
+ const needed=/registry_(?:model_v062|v0150|pdf_20260624_v3|secure_preview|documents_model_v064|documents_ui_v054|documents_secure_v034|documents_sources|documents_pdf_v041|checklist)\.js/;
  const fixtureHtml=html.replace(/<script\b[^>]*src="[^"]+"[^>]*><\/script>/g,tag=>needed.test(tag)?tag:'');
  p.on('pageerror',e=>errors.push(e.message));
  await p.addInitScript(({coop,charter,day,officers})=>{
   const q=(data,count)=>({then(resolve){return Promise.resolve({data,count,error:null}).then(resolve);},
-   select(){return this;},eq(){return this;},limit(){return this;},order(){return this;},range(){return this;},in(){return this;},
+   select(){return this;},eq(key,val){if(key==='member_id'&&Array.isArray(data))data=data.filter(r=>r.member_id===val);return this;},limit(){return this;},order(){return this;},range(){return this;},in(key,vals){if(key==='member_id'&&Array.isArray(data))data=data.filter(r=>vals.includes(r.member_id));return this;},
    maybeSingle(){return this;},ilike(){return this;},abortSignal(){return this;}});
   const actor='browser-fixture';
   window.rpcNames=[];
+  const allMembers=officers.map(row=>({coop_id:coop,id:'member-'+row.id,member_id:row.member_id,name:row.name,member_type:'개인',
+    updated_at:'fixture',decrypted_rrn:'700101-1000001',phone:'010-0000-0000',address:'가상시 햇빛로 1'}));
   window.supabase={createClient:()=>({auth:{onAuthStateChange(){}},from(name){
    if(name==='site_documents')return q([{content:charter}],1);
    if(name==='coop_officials')return q(officers,officers.length);
+   if(name==='coop_members')return q(allMembers,allMembers.length);
    return q([],0);
   },rpc(name,args){
    rpcNames.push(name);
+   if(name==='member_export_secure_pin_status')return q(true);
+   if(name==='get_full_members_secure'&&args.p_pin==='fixture-only')return q(allMembers.map(x=>({...x})),allMembers.length);
    if(name==='erp_registry_resignation'&&args.p_action==='list')
     return q({coop_id:coop,officials:[{id:'7',name:'가상 임원',role:'이사',stage:'eligible'}]});
    if(name==='erp_registry_resignation'&&args.p_action==='get')
@@ -135,6 +140,19 @@ async function testPage(browser,width){
  await p.locator('#official_resignation').selectOption('7');
  await p.getByText(width===1280?/남는 이사 3명·감사 1명/:/보궐선거가 필요합니다/).waitFor();
  if(width===1280)assert.doesNotMatch(await p.locator('#resolutionStatus').textContent(),/보궐선거가 필요/);
+ assert.equal((await p.evaluate(()=>rpcNames)).includes('get_full_members_secure'),false);
+ await p.getByRole('button',{name:'제출용 임원명부 미리보기'}).click();
+ await p.getByRole('dialog',{name:'출력용 개인정보 확인'}).waitFor();
+ assert.equal((await p.evaluate(()=>rpcNames)).includes('get_full_members_secure'),false);
+ await p.getByLabel('보안명부 PIN').fill('fixture-only');
+ await p.getByRole('button',{name:'준비',exact:true}).click();
+ await p.getByTitle('변경 후 임원명부 · 보안 미리보기',{exact:true}).waitFor({state:'visible'});
+ assert.equal((await p.evaluate(()=>rpcNames)).filter(x=>x==='get_full_members_secure').length,1);
+ const packet=await p.evaluate(async()=>[...new Uint8Array(await (await fetch(document.getElementById('pdfPreview').src)).arrayBuffer())]);
+ assert.equal(Buffer.from(packet).subarray(0,5).toString(),'%PDF-');
+ if(process.env.OFFICIAL_TEST_ROSTER)fs.writeFileSync(process.env.OFFICIAL_TEST_ROSTER,Buffer.from(packet));
+ await p.getByRole('button',{name:'미리보기 닫기',exact:true}).click();
+ assert.equal(await p.locator('#pdfPreview').getAttribute('src'),null);
  const requestActions=await p.evaluate(()=>rpcNames.filter(name=>name==='erp_registry_resignation'));
  assert.equal(requestActions.length,2);
  await p.locator('[name=kind][value=appointment]').check();

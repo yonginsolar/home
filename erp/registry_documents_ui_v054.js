@@ -35,7 +35,10 @@
     if(req.mode==='external'){section.append(create('p','별도 원본 준비'));continue;}
     if(req.mode==='existing'){section.append(create('p','기존 시청용 출자자 명부'));continue;}
     if(req.mode==='resignation'){section.append(create('p','시청 제출용·등기 제출용 1부씩 출력'));continue;}
-    if(req.mode==='resignation_roster'){section.append(create('p','사임자를 제외한 변경 후 임원명부를 출력합니다.'));continue;}
+    if(req.mode==='resignation_roster'){
+     const output=create('button','제출용 임원명부 미리보기');output.type='button';output.onclick=()=>config.openOfficerRoster?.();
+     section.append(output,create('p','주민등록번호와 주소는 PIN 확인 후 제출용 명부에 표시됩니다.'));continue;
+    }
     if(req.mode==='secure'){section.append(create('p','신고 대상연도 말 기준으로 출력'));continue;}
     const label=create('label','ERP 문서'),select=create('select'),reviewLabel=create('label'),review=create('input'),fileLabel=create('label','PDF 선택'),file=create('input'),fileList=create('select'),excerpt=create('p');
     p.automatic=['assembly','board','notice'].includes(req.key);review.type='checkbox';reviewLabel.append(review,document.createTextNode('선택한 자료 확인'));label.append(select);file.type='file';file.accept='.pdf,application/pdf';fileLabel.append(file);fileList.setAttribute('aria-label',req.label+'의 PDF 원본');p.select=select;p.review=review;p.reviewLabel=reviewLabel;p.file=file;p.fileLabel=fileLabel;p.files=fileList;p.excerpt=excerpt;

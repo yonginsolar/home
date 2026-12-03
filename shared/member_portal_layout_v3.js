@@ -7,10 +7,11 @@
   const CARD_ALLOWLIST = Object.freeze(['forest', 'champagne', 'navy', 'terracotta']);
   const STYLE_SET = new Set(STYLE_ALLOWLIST);
   const CARD_SET = new Set(CARD_ALLOWLIST);
-  const FUND_ORDER = Object.freeze(['extra', 'reduction', 'cert', 'withdraw']);
+  const FUND_ORDER = Object.freeze(['extra', 'reduction', 'withdraw', 'official', 'cert']);
   const FUND_META = Object.freeze({
     extra: { label: '추가 출자', icon: 'plus-circle', tone: 'normal' },
     reduction: { label: '출자금 줄이기(감자)', icon: 'dash-circle', tone: 'normal' },
+    official: { label: '내 직책', icon: 'person-badge', tone: 'normal' },
     cert: { label: '증명서 발급', icon: 'file-earmark-text', tone: 'normal' },
     withdraw: { label: '탈퇴 신청', icon: 'exclamation-octagon', tone: 'danger' }
   });
@@ -825,7 +826,7 @@
       }
       @media (min-width: 42rem) {
         #dashboardSection.portal-purpose-layout .portal-fund-selector {
-          grid-template-columns: repeat(4, minmax(0, 1fr));
+          grid-template-columns: repeat(var(--portal-fund-columns, 4), minmax(0, 1fr));
         }
       }
       @media (max-width: 20.5rem) {
@@ -1641,6 +1642,7 @@
     redRetry.hidden = true;
     reductionCard.append(redRetry);
     directSection('withdraw', directGrid);
+    directSection('official', directGrid);
     directSection('cert', directGrid);
 
     /* Activity Panel */
@@ -2107,6 +2109,7 @@
       const activeFund = resolveActiveFund();
       const permittedCount = getPermittedFunds().length;
       fundSelector.hidden = !current() || permittedCount === 0;
+      fundSelector.style.setProperty('--portal-fund-columns', String(Math.max(1,permittedCount)));
 
       for (const [type, card] of sectionCards) {
         if (type === 'partner') {

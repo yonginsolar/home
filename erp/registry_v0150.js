@@ -147,6 +147,34 @@
  async function prepare(){
   if(busy||!authorized)return;invalidatePreview();preview={url:'',bytes:null,signature:signature(),owner,coop};await output('preview');
  }
+ async function openOfficerRoster(){
+  if(busy||!authorized||!visible())return;
+  const target=raw().resignationTarget,day=$('printDate').value;if(!target?.officialId||!M.date(day)){text('reviewStatus','사임할 임원과 작성일을 확인해 주세요.');return;}
+  invalidatePreview();busy=true;$('preview').disabled=true;
+  const stamp=signature(),v=visit,id=++task,controller=new AbortController();outputController=controller;
+  const current=()=>authorized&&task===id&&visit===v&&signature()===stamp&&!controller.signal.aborted&&visible();
+  let rows=[],pin='',bytes=null,url='';
+  const clean=()=>{for(const row of rows)for(const key of Object.keys(row))row[key]='';rows=[];pin='';bytes?.fill(0);bytes=null;if(url)URL.revokeObjectURL(url);url='';};
+  outputCleanup=clean;
+  try{
+   await access();if(!current())return;
+   const status=await read('secureStatus',async(op,isCurrent)=>{const r=await client.rpc('member_export_secure_pin_status').abortSignal(op.controller.signal);return isCurrent()?r:null;});
+   if(!current())return;if(status?.error||status?.data!==true)throw Error('보안명부 PIN 설정을 기존 명부 화면에서 확인해 주세요.');
+   pin=await askPin(current);if(pin===null||!current())return;
+   text('reviewStatus','제출용 임원명부를 준비하고 있습니다.');
+   rows=await window.CoopRegistryDocumentsSecure.load('officers',client,{coop,cutoff:day,pin,postChange:true,
+     excludeOfficialId:target.officialId,signal:controller.signal,current,verify:access});pin='';
+   if(!current())return;
+   bytes=await window.CoopRegistryPdf.createOfficers(rows,undefined,{coop,signal:controller.signal,current});
+   await access();if(!current())return;
+   url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));$('pdfPreview').title='변경 후 임원명부 · 보안 미리보기';
+   const out=window.CoopRegistrySecurePreview.attach({frame:$('pdfPreview'),button:$('printPrepared'),status:$('reviewStatus'),
+    hint:$('printHint'),url,bytes,live:()=>authorized&&task===id&&visit===v&&signature()===stamp&&visible(),verify:access,onClear:()=>outputs.delete(out)});
+   outputs.add(out);$('closePreview').hidden=false;url='';bytes=null;
+   $('pdfPreview').scrollIntoView({block:'nearest',behavior:'smooth'});
+  }catch(e){if(current())text('reviewStatus',/PIN|보안|임원명부|명부/.test(e.message||'')?e.message:'임원명부를 준비하지 못했습니다.');}
+  finally{clean();controller.abort();if(outputController===controller){outputController=null;outputCleanup=null;}if(task===id){busy=false;$('preview').disabled=false;}}
+ }
  function askPin(current){if(!current())return Promise.resolve(null);return new Promise(resolve=>{const dialog=$('secureOutputDialog');pinComposing=false;pinCommitting=false;text('securePinStatus','');$('securePinStatus').hidden=true;$('securePin').removeAttribute('aria-invalid');pinFinish=value=>{if(!pinFinish)return;pinFinish=null;$('securePin').value='';if(dialog.open){pinCloses++;dialog.close();}resolve(value);};try{dialog.showModal();$('securePin').focus({preventScroll:true});}catch(_){pinFinish(null);}});}
  $('secureOutputForm').addEventListener('submit',e=>{e.preventDefault();if(!pinFinish||pinComposing||pinCommitting||!$('secureOutputDialog').open)return;const pin=$('securePin').value;if(!pin.trim()){text('securePinStatus','핀번호를 입력해 주세요.');$('securePinStatus').hidden=false;$('securePin').setAttribute('aria-invalid','true');return;}pinFinish(pin);});
  $('securePin').addEventListener('compositionstart',()=>{pinComposing=true;});$('securePin').addEventListener('compositionend',()=>{pinComposing=false;});
@@ -214,7 +242,7 @@
  if(!reportedMembers){text('reportedMembersStatus','신고 인원 도구를 불러오지 못했습니다. 기존 입력은 유지됩니다.');$('saveReportedMembers').disabled=true;$('checkReportedMembers').disabled=true;}
  if($('registryDocuments')){
   if(!window.CoopRegistryDocumentsUi||!window.CoopRegistryDocumentsModel||!window.CoopRegistryDocumentsSecure){text('pageStatus','첨부서류 도구를 불러오지 못했습니다. 화면을 다시 열어 주세요.');return;}
-  registryDocuments=window.CoopRegistryDocumentsUi.attach({element:$('registryDocuments'),client:()=>client,input:()=>raw(false),context:()=>({owner,coop,authorized,visible:visible()}),verify:access,onChange:()=>{edited++;cancelSensitive();invalidatePreview();light();},invalidate:()=>{cancelSensitive();invalidatePreview();}});
+  registryDocuments=window.CoopRegistryDocumentsUi.attach({element:$('registryDocuments'),client:()=>client,input:()=>raw(false),context:()=>({owner,coop,authorized,visible:visible()}),verify:access,openOfficerRoster,onChange:()=>{edited++;cancelSensitive();invalidatePreview();light();},invalidate:()=>{cancelSensitive();invalidatePreview();}});
  }
  if(window.CoopRegistryChecklist)checklist=window.CoopRegistryChecklist.attach({element:$('registryChecklist'),context:()=>({key:owner+'|'+coop,authorized})});
  form.addEventListener('input',inputChanged);form.addEventListener('change',inputChanged);form.addEventListener('submit',e=>e.preventDefault());$('loadBasics').onclick=basics;$('loadSources').onclick=sources;$('loadCapital').onclick=annual;$('preview').onclick=prepare;$('download').onclick=()=>output('download');$('print').onclick=()=>output('print');$('closePreview').onclick=()=>{cancelSensitive();task++;busy=false;$('preview').disabled=false;invalidatePreview();text('reviewStatus','');};

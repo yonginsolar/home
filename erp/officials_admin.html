@@ -188,6 +188,8 @@
                 <button class="btn btn-outline-secondary d-none" type="button" id="officialRoleCatalogButton" onclick="openOfficialRoleCatalogModal()">직책 설정</button>
                 <button class="btn btn-outline-success d-none" type="button" id="importElectionWinnersBtn" onclick="openElectionImportModal()">당선자 가져오기</button>
                 <button class="btn btn-outline-primary d-none" type="button" id="loadElectionResultsBtn" onclick="openElectionManagement()">선거 관리 열기</button>
+                <button class="btn btn-outline-primary d-none" type="button" id="portalResignationQueue">사임 접수</button>
+                <button class="btn btn-outline-secondary d-none" type="button" id="officialActingChairOrder">이사회 직무대행 순서</button>
               </div>
               <div id="officialWriteAccessStatus" class="small text-muted mt-2" role="status"></div>
               <button type="button" id="officialWriteRetry" class="btn btn-sm btn-outline-primary mt-2" hidden>등록·수정 권한 다시 확인</button>
@@ -539,6 +541,36 @@
     let officialWorkbook, officialRegistrationChooser, individualRegistrationOpener;
     function officialWriteAllowed(){return officialDataAuthorized && officialWriteAuthorized && !!currentCoopId && !!committeeAuthId && !window.frameElement?.hidden;}
     function officialRecordContext(){return {allowed:officialWriteAllowed()&&!committeeActive,key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision])};}
+    let portalResignationAdmin=null,portalResignationLoader=null;
+    function portalResignationContext(){
+      const base=officialRecordContext(),role=currentUser?.role;
+      return {...base,coop:currentCoopId,allowed:base.allowed&&(role==='admin'||role==='admin_all'||permissionSet?.has('member.admin'))};
+    }
+    async function openPortalResignationAdmin(kind,trigger){
+      const c=portalResignationContext();if(!c.allowed||trigger.disabled)return;
+      trigger.disabled=true;
+      try{
+        if(!window.OfficialResignAdmin&&!portalResignationLoader)portalResignationLoader=new Promise((resolve,reject)=>{
+          const s=document.createElement('script');
+          const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok)resolve();else{s.remove();reject(Error('ASSET'));}};
+          const timer=setTimeout(()=>finish(false),10000);
+          s.src='/erp/official_resign_admin_v1.js';s.integrity='sha384-FpDBNfTyLARE+czz1NagpyMNOpFqPXHGXDHa8ywuMkxxz0CxEti/djFORTkS05Ho';s.crossOrigin='anonymous';
+          s.onload=()=>finish(!!window.OfficialResignAdmin);s.onerror=()=>finish(false);document.head.append(s);
+        }).finally(()=>{portalResignationLoader=null;});
+        if(portalResignationLoader)await portalResignationLoader;
+        if(!portalResignationContext().allowed||portalResignationContext().key!==c.key)return;
+        if(!portalResignationAdmin)portalResignationAdmin=window.OfficialResignAdmin.attach({
+          getContext:portalResignationContext,
+          rpc:async (name,args)=>{const {data,error}=await _supabase.rpc(name,args);if(error)throw error;return data;},
+          file:async path=>{const {data,error}=await _supabase.storage.from('official-documents').download(path);if(error)throw error;return data;},
+          updated:loadOfficials
+        });
+        await portalResignationAdmin[kind]();
+      }catch(_){if(portalResignationContext().key===c.key&&portalResignationContext().allowed)showAlert('사임 접수 화면을 불러오지 못했습니다.','warning');}
+      finally{trigger.disabled=false;}
+    }
+    for(const [id,kind] of [['portalResignationQueue','queue'],['officialActingChairOrder','acting']])
+      document.getElementById(id).onclick=event=>openPortalResignationAdmin(kind,event.currentTarget);
     function openOfficialRecordEditor(ids,trigger){
       if(!officialRecordContext().allowed || !window.OfficialRecordEdit)return;
       const dialog=document.getElementById('officialEditDialog');
@@ -558,6 +590,9 @@
       document.getElementById('officialRegistrationButton').disabled=!allowed;
       for(const [id,visible] of [['externalDirectorButton',allowed&&officialExternalWriteAuthorized],['openMemberSearchBtn',allowed&&memberSearchEnabled],['importElectionWinnersBtn',allowed&&voteImportEnabled],['officialRoleCatalogButton',allowed]])
         document.getElementById(id)?.classList.toggle('d-none',!visible);
+      for(const id of ['portalResignationQueue','officialActingChairOrder'])
+        document.getElementById(id)?.classList.toggle('d-none',!portalResignationContext().allowed);
+      if(!portalResignationContext().allowed)portalResignationAdmin?.close();
       document.getElementById('officialWriteAccessStatus').textContent=allowed?'':officialWriteAccessFailure?'등록·수정 권한을 확인하지 못했습니다.':'등록·수정 권한이 없는 계정입니다.';
       document.getElementById('officialWriteRetry').hidden=!officialWriteAccessFailure;
     }
@@ -577,7 +612,7 @@
       const btn=event.currentTarget;if(btn.disabled||!officialDataAuthorized)return;btn.disabled=true;
       try{await readOfficialWriteAccess();syncOfficialWriteControls();renderOfficialList();}finally{btn.disabled=false;}
     });
-    window.addEventListener('pagehide',()=>{++officialWriteRevision;officialRecordEditor?.pause();});
+    window.addEventListener('pagehide',()=>{++officialWriteRevision;officialRecordEditor?.pause();portalResignationAdmin?.close();});
     function committeeAllowed(){return !!committeeAuthId && officialDataAuthorized && isMemberAdminConnected() &&
       (hasPermission(permissionSet,'member.admin')===true || currentUser?.role==='admin' || currentUser?.role==='admin_all');}
     function officialRegistrationContext(area){
@@ -606,10 +641,12 @@
     async function selectOfficialArea(useCommittee){
       const ticket=++committeeTabRevision;
       if(useCommittee && !committeeAllowed())return;
+      portalResignationAdmin?.close();
       officialRecordEditor?.pause();
       officialRegistrationChooser?.pause();
       if(committeeActive!==useCommittee)officialWorkbook?.pause();
       committeeActive=useCommittee;
+      syncOfficialWriteControls();
       committeeController?.pause();
       document.getElementById('officialRecordsArea').hidden=useCommittee;
       document.getElementById('committeeManagementArea').hidden=!useCommittee;

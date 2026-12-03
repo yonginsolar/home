@@ -106,5 +106,15 @@
   for(const [i,pg]of doc.getPages().entries())if(i>=2)pg.drawText(String(i+1)+' / '+doc.getPageCount(),{x:500,y:30,size:11,font});
   check();doc.setTitle('시청 변경신고 작성자료');doc.setCreator('협동조합 운영시스템');const bytes=await doc.save();try{check();return bytes;}catch(e){bytes.fill(0);throw e;}
  }
- root.CoopRegistryPdf={create,wrap,tools,version:'0.8.0'};
+ async function createOfficers(rows,provided,scope){
+  const check=()=>{if(scope.signal?.aborted||!scope.current())throw Error('임원명부 준비가 취소되었습니다.');};
+  check();if(!scope.coop||!rows?.length||!root.CoopRegistryDocumentsPdf)throw Error('임원명부를 확인해 주세요.');
+  if(!provided)await tools();const lib=provided?.lib||root.PDFLib,kit=provided?.fontkit||root.fontkit;
+  const fontBytes=provided?.font||await load('/erp/assets/hr-forms/NanumGothic-Regular.ttf');
+  check();const doc=await lib.PDFDocument.create();doc.registerFontkit(kit);const font=await doc.embedFont(fontBytes,{subset:false});
+  await root.CoopRegistryDocumentsPdf.append(doc,{input:{coopId:scope.coop,documentBundle:{revision:0}}},
+   {coop:scope.coop,revision:0,verified:true,officers:rows},{lib,font,load,check,test:provided?.test,templates:provided?.templates});
+  check();doc.setTitle('변경 후 임원명부');const bytes=await doc.save();try{check();return bytes;}catch(e){bytes.fill(0);throw e;}
+ }
+ root.CoopRegistryPdf={create,createOfficers,wrap,tools,version:'0.8.1'};
 })(typeof window==='undefined'?globalThis:window);
