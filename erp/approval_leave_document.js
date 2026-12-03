@@ -1,4 +1,4 @@
-/* v1.1.2 — 결재가 열려 있을 때만 오늘을 표시한다. */
+/* v1.1.3 — 결재가 열려 있을 때만 날짜 위에 오늘을 표시한다. */
 (function(root){
  'use strict';
  const weekdays=['일','월','화','수','목','금','토'];
@@ -67,10 +67,12 @@
     for(let j=0;j<7;j++){
      const day=i+j-first.getUTCDay()+1,cell=make('td',j===0?'leave-sunday':j===6?'leave-saturday':'');
      if(day>=1&&day<=count.getUTCDate()){
-      const iso=month+'-'+String(day).padStart(2,'0'),entries=selected.get(iso);
-      const tile=make('span','approval-leave-date',String(day));cell.dataset.date=iso;
-      const isToday=iso===today;
-      if(isToday)cell.setAttribute('aria-current','date');
+      const iso=month+'-'+String(day).padStart(2,'0'),entries=selected.get(iso),isToday=iso===today;
+      const tile=make('span','approval-leave-date',isToday?'':String(day));cell.dataset.date=iso;
+      if(isToday){
+       const badge=make('span','leave-today-label','오늘');badge.setAttribute('aria-hidden','true');
+       cell.setAttribute('aria-current','date');tile.append(badge,make('span','leave-today-number',String(day)));
+      }
       if(entries){
        cell.classList.add('leave-selected');
        const labels=[...new Set(entries.map(label))],half=labels.length===1&&/^(오전|오후)( 반차)?$/.test(labels[0])?labels[0].slice(0,2):'';
@@ -93,5 +95,5 @@
   const view=calendar(doc,container.ownerDocument);container.classList.toggle('approval-leave-document',!!view);
   if(view){container.append(view);mounted.set(container,view);}else mounted.delete(container);
  }
- root.CoopApprovalLeaveDocument=Object.freeze({detailText,duration,calendar,append,version:'1.1.2'});
+ root.CoopApprovalLeaveDocument=Object.freeze({detailText,duration,calendar,append,version:'1.1.3'});
 })(window);

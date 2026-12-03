@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.195 | 연차 달력 한국 시간 기준 오늘 표시 -->
+<!-- Version: v1.2.196 | 연차 달력 날짜 위 오늘 라벨 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v5.js" integrity="sha384-ydMSPe6aHgPvhsxHfGXz8Wpk8BbCnh/YXGh4bd8KhlvPlq61khxikSo6G5sVTRfz" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.195 | approval.html');</script>
+  <script>console.log('[Version] v1.2.196 | approval.html');</script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
@@ -48,8 +48,8 @@
   <script src="payroll_durunuri_module_v3.js" integrity="sha384-0eYCt42e3z8HZAF0K6ZtF+Fq06PTeHPrq7i0BpiBAQHcWCFD0NlbGbWDf4yOecRm" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
   <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4"></script>
-  <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=1.7.2" integrity="sha384-v4XeWkkQ7nIVN3oMK4zYhHGKJ2DEOd569nZNrflxWt0wTZHU1TJkOPTgJChuxhks" crossorigin="anonymous"></script>
-  <script src="approval_leave_document.js?v=1.1.2" integrity="sha384-Vzj+Z3VES4iRWubscYx0cAvD3Hmkms1edywJXLW0nJD4Z8/L577lalB6JazOIPYm" crossorigin="anonymous"></script>
+  <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=1.7.3" integrity="sha384-GarqMhEgE8EcdxCifzF9vhsqcvA3glI1mjjXa+M2UxMGqmVM/bmmbA45mGxqI+r5" crossorigin="anonymous"></script>
+  <script src="approval_leave_document.js?v=1.1.3" integrity="sha384-ZfvgQvTsdlAIC8yY/mD9maNAbWScBUwJFjjFyHqAZK+k0hjI/oFaboxf36ie+Fs9" crossorigin="anonymous"></script>
   <script src="leave_ledger.js?v=20261122-fifo-2"></script>
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
@@ -128,7 +128,28 @@
     .approval-leave-month td.leave-selected[aria-current=date] .approval-leave-date::after {
       border-color:var(--bs-warning,#ffc107)
     }
+    @media screen {
+      #mixedDayArea .leave-date-grid button[aria-current=date],
+      .approval-leave-month td[aria-current=date] .approval-leave-date {
+        display:grid;grid-template-rows:10px 13px 10px;align-content:center;justify-items:center
+      }
+      .approval-leave-month td[aria-current=date] .approval-leave-date {min-height:2.2rem}
+      #mixedDayArea .leave-date-grid button[aria-current=date]::after,
+      .approval-leave-month td[aria-current=date] .approval-leave-date::after {inset:1px}
+      #mixedDayArea .leave-date-grid button[aria-current=date] .leave-today-label,
+      .approval-leave-month td[aria-current=date] .leave-today-label {
+        grid-row:1;color:var(--erp-color-deep,var(--bs-primary-text-emphasis,#164a73));
+        font-size:10px;font-weight:700;line-height:10px;white-space:nowrap
+      }
+      #mixedDayArea .leave-date-grid button.btn-primary[aria-current=date][aria-pressed=true]:not([data-leave-day]):not(:disabled) .leave-today-label,
+      .approval-leave-month td.leave-selected[aria-current=date] .leave-today-label {color:var(--bs-warning,#ffc107)}
+      .leave-today-number {grid-row:2;line-height:13px}
+      #mixedDayArea .leave-date-grid button[aria-current=date] .leave-date-half,
+      .approval-leave-month td[aria-current=date] .approval-leave-date small {grid-row:3;line-height:10px}
+    }
     @media print {
+      #mixedDayArea .leave-date-grid .leave-today-label,
+      .approval-leave-month .leave-today-label {display:none}
       #mixedDayArea .leave-date-grid button[aria-current=date]::after,
       .approval-leave-month td[aria-current=date] .approval-leave-date::after {content:none}
       #mixedDayArea .leave-date-grid button[aria-current=date]:disabled {opacity:.42}

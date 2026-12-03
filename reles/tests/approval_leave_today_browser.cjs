@@ -30,29 +30,45 @@ async function test(browser,width){
  await set('2026-12-03T14:59:59.999Z');
  await page.goto(origin+'/erp/approval.html');
  await page.evaluate(()=>{
-  let ready=true;
+  let ready=true,bookedSlot='';
   const holidays=new Set(['2026-12-25']),owner={coop:'fixture',emp:'fixture',self:false};
   const picker=CoopApprovalAnnualLeave.create({
-   document,owner:()=>owner,changed:()=>{},loadClock:()=>{},prior:()=>[],
+   document,owner:()=>owner,changed:()=>{},loadClock:()=>{},
+   prior:()=>bookedSlot?[{leave_date:'2026-12-03',slot:bookedSlot}]:[],
    snapshot:()=>ready?{workBasis:{},clockSchedule:{state:'ready',year:CoopLeaveTime.yearOf(),calendar:holidays,periods:[]}}:null,
    snapshotRead:()=>ready?'ready':'error'
   });
   window.refreshPicker=()=>picker.refreshDates();
   window.readDisabled=value=>{ready=!value;picker.refreshDates();};
-  window.showDetail=(status,leaveDates)=>CoopApprovalLeaveDocument.append(document.getElementById('detail'),{
-   id:123,status,doc_type:'휴가(연차)',leave_snapshot:{items:leaveDates.map(leave_date=>({leave_date,slot:'am',deducted_minutes:240}))}
+  window.bookSlot=slot=>{bookedSlot=slot;picker.refreshDates();};
+  window.showDetail=(status,leaveDates,slot)=>CoopApprovalLeaveDocument.append(document.getElementById('detail'),{
+   id:123,status,doc_type:'휴가(연차)',leave_snapshot:{items:leaveDates.map(leave_date=>({leave_date,slot,deducted_minutes:240}))}
   });
  });
  const pick=page.locator('#mixedLeaveStartDatePick'),btn=page.locator('#mixedLeaveStartDateCalendar button[aria-current=date]');
  const cell=page.locator('#detail td[aria-current=date]'),tile=cell.locator('span.approval-leave-date');
  const css=(el,part,key)=>el.evaluate((node,args)=>getComputedStyle(node,args[0])[args[1]],[part,key]);
  const size=el=>el.evaluate(node=>[node.offsetWidth,node.offsetHeight]);
+ const ordered=async(el,day,half)=>{
+  assert.equal(await el.locator('.leave-today-label').getAttribute('aria-hidden'),'true');
+  assert.deepEqual(await el.evaluate(node=>{
+   const cell=node.getBoundingClientRect();
+   const children=[...node.children].filter(e=>getComputedStyle(e).display!=='none');
+   const boxes=children.map(e=>e.getBoundingClientRect());
+   return {
+    labels:children.map(e=>e.textContent),
+    fits:boxes.every((r,i)=>r.left>=cell.left&&r.right<=cell.right&&r.top>=cell.top&&r.bottom<=cell.bottom&&
+      (!i||r.top>=boxes[i-1].bottom))
+   };
+  }), {labels:['오늘',String(day),...(half?[half]:[])],fits:true});
+ };
  const current=async date=>{
   assert.equal(await btn.count(),1);assert.equal(await btn.getAttribute('data-leave-date'),date);
   assert.ok((await btn.getAttribute('aria-label')).includes(date+' (오늘)'));
  };
- const detail=(status,dates)=>page.evaluate(([s,d])=>showDetail(s,d),[status,dates]);
+ const detail=(status,dates,slot='am')=>page.evaluate(([s,d,h])=>showDetail(s,d,h),[status,dates,slot]);
  await pick.click();await current('2026-12-03');
+ await ordered(btn,3);
  const pickerSize=await size(btn),pickerRing=await css(btn,'::after','borderTopColor');
  assert.equal(await css(btn,'::after','borderTopWidth'),'2px');
  assert.equal(await btn.getAttribute('aria-pressed'),'false');
@@ -61,14 +77,22 @@ async function test(browser,width){
  assert.equal(await btn.getAttribute('aria-pressed'),'true');
  assert.notEqual(await css(btn,'::after','borderTopColor'),pickerRing);
  assert.deepEqual(await size(btn),pickerSize);
+ for(const [booked,free] of [['pm','오전'],['am','오후']]){
+  await page.evaluate(slot=>bookSlot(slot),booked);
+  await ordered(btn,3,free);
+  assert.deepEqual(await size(btn),pickerSize);
+ }
+ await page.evaluate(()=>bookSlot(''));
  await page.evaluate(()=>readDisabled(true));
  assert.equal(await btn.isDisabled(),true);assert.equal(await css(btn,null,'opacity'),'1');
  assert.equal(await css(btn,'::after','borderTopWidth'),'2px');assert.equal(await btn.getAttribute('aria-pressed'),'true');
+ await ordered(btn,3);
  await page.evaluate(()=>readDisabled(false));
  await detail('진행중',['2026-12-04','2027-01-05']);
  assert.equal(await cell.getAttribute('data-date'),'2026-12-03');
  assert.match(await cell.getAttribute('aria-label'),/오늘/);
  assert.equal(await cell.evaluate(el=>el.classList.contains('leave-selected')),false);
+ await ordered(tile,3);
  const tileSize=await size(tile);
  await detail('진행중',['2026-12-03','2027-01-05']);
  assert.equal(await cell.evaluate(el=>el.classList.contains('leave-selected')),true);
@@ -77,18 +101,30 @@ async function test(browser,width){
  assert.notEqual(fill,'rgba(0, 0, 0, 0)');
  assert.equal(await css(tile,'::after','borderTopWidth'),'2px');
  assert.deepEqual(await size(tile),tileSize);
+ await ordered(tile,3,'오전');
+ await detail('진행중',['2026-12-03'],'pm');
+ await ordered(tile,3,'오후');
+ assert.deepEqual(await size(tile),tileSize);
  for(const status of ['대기','가승인','실물결재대기','DRAFT']){
   await detail(status,['2026-12-03']);assert.equal(await cell.count(),1,status);
  }
  for(const status of ['완료','실물결재완료','반려','CANCELLED','UNKNOWN',null]){
   await detail(status,['2026-12-03']);assert.equal(await cell.count(),0,String(status));
+  assert.equal(await page.locator('#detail .leave-today-label').count(),0,String(status));
   assert.equal(await page.locator('#detail .leave-selected').count(),1,String(status));
  }
  await detail('DRAFT',['2026-11-03']);assert.equal(await cell.count(),0);
  await detail('진행중',['2026-12-03']);
  await page.emulateMedia({media:'print'});
  assert.equal(await css(tile,'::after','content'),'none');assert.equal(await css(btn,'::after','content'),'none');
- assert.equal(await css(tile,null,'backgroundColor'),fill);assert.deepEqual(await size(tile),tileSize);
+ assert.equal(await tile.locator('.leave-today-label').isVisible(),false);
+ assert.equal(await btn.locator('.leave-today-label').isVisible(),false);
+ assert.equal(await css(tile,null,'backgroundColor'),fill);
+ assert.equal(await tile.locator('.leave-today-number').isVisible(),true);
+ assert.equal(await tile.locator('small').isVisible(),true);
+ const printSize=await size(tile);
+ await detail('완료',['2026-12-03']);
+ assert.deepEqual(await size(page.locator('#detail [data-date="2026-12-03"] .approval-leave-date')),printSize);
  await page.emulateMedia({media:'screen'});
  for(const [stamp,date,kind] of [
   ['2026-12-03T15:00:00.000Z','2026-12-04',null],
@@ -99,6 +135,7 @@ async function test(browser,width){
   assert.equal(await btn.getAttribute('data-leave-day'),kind);
   assert.equal(await btn.isDisabled(),!!kind);
   assert.equal(await css(btn,'::after','borderTopWidth'),'2px');
+  await ordered(btn,Number(date.slice(-2)));
   await detail('진행중',[date]);assert.equal(await cell.getAttribute('data-date'),date);
  }
  assert.match(await btn.getAttribute('aria-label'),/오늘.*공휴일/);
@@ -106,7 +143,7 @@ async function test(browser,width){
  assert.equal(await btn.count(),0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
  assert.deepEqual(faults,[]);await page.close();
- console.log('PASS Chrome '+width+'px: picker, document statuses, print invariance and Seoul midnight');
+ console.log('PASS Chrome '+width+'px: today above date, AM/PM spacing, document statuses, print and Seoul midnight');
 }
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});

@@ -114,13 +114,17 @@
         grid.replaceChildren(...Array.from({length:firstDay},()=>make('span')));
         const buttons=[];
         entries.forEach(({date,kind,reason,slot},i)=>{
-          const b=button(String(i+1),`btn btn-sm ${field.value===date?'btn-primary':'btn-outline-secondary'}`);
+          const day=String(i+1),isToday=date===today;
+          const b=button(isToday?'':day,`btn btn-sm ${field.value===date?'btn-primary':'btn-outline-secondary'}`);
           b.dataset.leaveDate=date;b.disabled=!!reason;b.tabIndex=-1;b.setAttribute('aria-pressed',String(field.value===date));
           if(kind)b.dataset.leaveDay=kind;
+          if(isToday){
+            const badge=make('span','leave-today-label','오늘');badge.setAttribute('aria-hidden','true');
+            b.setAttribute('aria-current','date');b.append(badge,make('span','leave-today-number',day));
+          }
           const half=halfLabel(slot),detail=reason||(half?`${half}만 신청 가능`:'');
           if(half){b.dataset.leaveHalf=slot;b.append(make('small','leave-date-half',half));}
-          const isToday=date===today,dateLabel=isToday?`${date} (오늘)`:date;
-          if(isToday)b.setAttribute('aria-current','date');
+          const dateLabel=isToday?`${date} (오늘)`:date;
           b.setAttribute('aria-label',detail?`${dateLabel}: ${detail}`:dateLabel);if(detail)b.title=detail;
           b.addEventListener('click',()=>{
             const blocked=dateStatus(date,calendarModel()).reason;
@@ -948,7 +952,7 @@
       return true;
     }
     putWork(null);syncDates();setMode('annual');
-    return {summary,exactSummary,annualCalendar,calculationBasis,getCorrection,correctionBlock,draft,restore,restoreDeferred,refresh,refreshDates,setMode,activate(){syncOwner();if(owner){ctx.loadClock(false);void readPreference();}},version:'1.7.2'};
+    return {summary,exactSummary,annualCalendar,calculationBasis,getCorrection,correctionBlock,draft,restore,restoreDeferred,refresh,refreshDates,setMode,activate(){syncOwner();if(owner){ctx.loadClock(false);void readPreference();}},version:'1.7.3'};
   }
   root.CoopApprovalAnnualLeave=Object.freeze({create,cleanSchedule,formatDeduction});
 })(window);
