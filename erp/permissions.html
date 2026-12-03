@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.16
-Change: 2026-04-22 - Align permission management with PC-first ERP workspace.
+Version: v2.0.0
+Change: 2026-12-04 - Staff and default rules in one permission hub.
 -->
 <html lang="ko">
 <head>
@@ -14,7 +14,7 @@ Change: 2026-04-22 - Align permission management with PC-first ERP workspace.
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.16 | permissions.html');</script>
+  <script>console.log('[Version] v2.0.0 | permissions.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -45,15 +45,14 @@ Change: 2026-04-22 - Align permission management with PC-first ERP workspace.
     body { background-color: #f8f9fa; padding: 20px; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; }
     .main-container { max-width: 1280px; width: min(100%, 1280px); margin: 0 auto; background: white; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); padding: 25px; }
     .hidden { display: none !important; }
-    #permissionEmployeeJump[hidden]{display:none!important}
   </style>
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <meta name="erp-workspace-revision" content="20261010.9">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
   <script src="/erp/workspace_nav_v1_9_1.js?v=20261203-plant-scope-2" defer integrity="sha384-E6kqRqazIOCsmoXRlAr6HXXluudd+X+qBVJUhIjFXwzMHMs32xC4VrMCOcG63wtz" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="permission_settings.css?v=1.2.0">
-<script src="permission_help.js?v=1.0.0" integrity="sha384-2zqfj9JqbMoT6UJdiQ/DQ7D6WgQ4GmQavGcD8ZHX89634bbQCdHCsMllginiF8l/" crossorigin="anonymous"></script>
-<script src="permission_settings.js?v=1.2.2" integrity="sha384-GqpnJrSPrKDu0w/U7srG6UyrpPQJ4WZ74Ptg3QanPKBuWjYJ9lZ22IbJ3A7BWvGF" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="permission_settings.css?v=2.0.0" integrity="sha384-1nMBNuavsOQUfDCEgo+LgQq89GjZxvapMO8zFGumo3PW/CHW+Qq8klr2prgLJP0v" crossorigin="anonymous">
+<script src="permission_help.js?v=1.1.0" integrity="sha384-yjyPPd59naYCk3fYI09YscfeIbmuLEdbNWsPdJKhtnq5lThPR3IkJz7OvUWp7YWS" crossorigin="anonymous"></script>
+<script src="permission_settings.js?v=2.0.0" integrity="sha384-8/QEdPYr6ExE6Gc3lQFl/YqYJhUA5HySgWpS5qX6WsuonXZ/ddv275fQsRWAOPlp" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
@@ -61,33 +60,25 @@ Change: 2026-04-22 - Align permission management with PC-first ERP workspace.
 </head>
 <body class="erp-unified erp-pc-workspace erp-page-permissions erp-ui-v2">
 <main class="main-container">
-  <header class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
-    <div><h1 class="h4 mb-1">업무 권한 관리</h1><p class="text-muted small mb-0">직급별 기본 업무 권한을 설정합니다.</p></div>
-    <a id="permissionEmployeeJump" class="btn btn-sm btn-outline-primary" href="/erp/admin_employee.html" hidden>직원별 개별 권한(직원 관리) 열기</a>
+  <header class="permission-hub-header">
+    <h1 class="h4 mb-1">권한 관리</h1>
+    <p class="text-muted small mb-0">우리 조합 직원의 업무 권한과 전체 관리자 지정을 한곳에서 관리합니다.</p>
   </header>
   <div id="permissionSettingsRoot"></div>
 </main>
 <script>
 const client=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':window.CoopRouteGuard?.getErpRuntimeHost(location)||location.hostname}}});
 let permissionController,permissionOwner='';
-const permissionEmployeeJump=document.getElementById('permissionEmployeeJump');
-permissionEmployeeJump.addEventListener('click',event=>{
-  if(event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
-  event.preventDefault();
-  if(!permissionEmployeeJump.hidden)ErpWorkspaceResume.navigate('admin_employee.html');
-});
 window.onload=async()=>{
  try {
   const gate=await ErpRuntimeGuard.requireUser(client,{alertFn:CoopDialog.alert,redirectUrl:'index.html'});if(!gate.ok)return;
   const allowed=await ErpRuntimeGuard.enforce(client,{moduleKey:'permission',workspaceStartup:ErpRuntimeGuard.workspaceIdentity(gate,{accepts:runtime=>runtime.runtime_profile!=='workforce_lite'&&runtime.effective_permissions.includes('permission.manage')}),moduleLabel:'권한 관리',alertFn:CoopDialog.alert,redirectUrl:'index.html'});if(!allowed.ok)return;
   if(allowed.runtime?.runtime_profile==='workforce_lite'){await CoopDialog.alert('현재 조합 구성에서는 권한 관리 화면을 사용하지 않습니다.');return;}
   permissionOwner=(gate.authUser?.id||'')+':'+allowed.runtime.coop_id;
-  const runtime=allowed.runtime;
-  permissionEmployeeJump.hidden=!(runtime.effective_permissions?.includes('hr.admin')
-    && (!runtime.initial_setup?.active || !Array.isArray(runtime.base_effective_permissions) || runtime.base_effective_permissions.includes('hr.admin'))
-    && ErpRuntimeGuard.isModuleEnabled(runtime,'hr') && ErpRuntimeGuard.isModuleAssigned(runtime,'hr'));
-  permissionController=ERPPermissionSettings.mount(client,document.getElementById('permissionSettingsRoot'),{owner:()=>permissionOwner});
-  client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==gate.authUser?.id)){permissionOwner='';permissionEmployeeJump.hidden=true;permissionController.invalidate();}});
+  permissionController=ERPPermissionSettings.mount(client,document.getElementById('permissionSettingsRoot'),{
+    owner:()=>permissionOwner,actorEmployeeId:gate.user?.emp_id,employeeId:new URLSearchParams(location.search).get('emp')||''
+  });
+  client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==gate.authUser?.id)){permissionOwner='';permissionController.invalidate();}});
   await permissionController.read();
   if(!permissionOwner)return;
   ErpWorkspaceResume.register({modules:['permission'],busy:permissionController.busy,hasUnsavedDraft:permissionController.needsLeaveProtection,refresh:()=>permissionController.read(true)});

@@ -531,6 +531,7 @@ async function routeRequest(request,env,ctx){
       '/erp/home_visual_editor.js?20261022-help-1':'/erp/home_visual_editor_20261022_help_legacy.js',
       '/erp/site_inline_editor.js?20261025-cert-intent-1':'/erp/site_inline_editor_20261025_cert_intent_legacy.js',
       '/erp/admin_member_core_v1518.js?20261122-demand-1':'/erp/admin_member_core_v1518_20261122_demand_legacy.js',
+      '/erp/permission_settings.js?1.2.2':'/erp/permission_settings_legacy_v1_2_2.js',
       '/erp/dividend_workflow.js?20261120-calculated-archive-1':'/erp/dividend_workflow_20261120_archive_legacy.js',
     }[url.pathname+'?'+version];
     if(retainedEditor){

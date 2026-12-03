@@ -441,10 +441,10 @@ const writable={
  </script>`,
  '/erp/taskPermissions':common+`
  <div id="permissionSettingsRoot"></div><script src="/erp/permission_settings.js"></script><script>
- let data={revision:1,can_defaults:true,can_bulk:true,employees:[],positions:[],rules:[],overrides:[],modules:[]};
+ let data={revision:'1',can_defaults:true,can_bulk:true,employees:[],positions:[],rules:[],overrides:[],modules:[]};
  const client={rpc:async(_name,p)=>{
   if(p.p_action==='defaults'){
-   data={...data,revision:data.revision+1,rules:Object.entries(p.p_rules).map(([permission,enabled])=>({permission,scope:p.p_scope,role:p.p_role,enabled}))};
+   data={...data,revision:String(Number(data.revision)+1),rules:Object.entries(p.p_rules).map(([permission,enabled])=>({permission,scope:p.p_scope,role:p.p_role,enabled}))};
   }
   return {data};
  }};
@@ -610,12 +610,13 @@ async function main(){
    assert.equal(await dirty(),false);
    await toB();
    await assertHome(false);
-   await begin('/erp/taskPermissions','#permission-default-approval-view');
-   await frame.getByRole('combobox',{name:'역할 선택'}).selectOption('staff');
+   await begin('/erp/taskPermissions','#permission-tab-defaults');
+   await frame.getByRole('tab',{name:'기본 권한 규칙'}).click();
+   await frame.getByRole('button',{name:'일반 직원',exact:true}).click();
    assert.equal(await dirty(),false);
-   await frame.locator('#permission-default-approval-view').selectOption('yes');
+   await frame.locator('#permission-default-approval-view').check();
    assert.equal(await dirty(),true);
-   await frame.getByRole('button',{name:'변경 내용 확인·저장'}).click();
+   await frame.getByRole('button',{name:'변경 내용 확인 · 저장'}).click();
    await frame.getByText('업무 권한을 저장했습니다.').waitFor();
    assert.equal(await dirty(),false);
    await toB();

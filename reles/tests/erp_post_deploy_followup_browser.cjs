@@ -9,7 +9,7 @@ const acc=read('erp/accounting.html'),off=read('erp/officials_admin.html'),home=
 const code=(h,...names)=>{
  const m=new Map();
  for(const [,attr,s]of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
-  if(!s.trim()||/\bsrc=|application\//.test(attr))continue;
+  if(!s.trim()||/\bsrc=|application\/|type=["']importmap/.test(attr))continue;
   function visit(x){
    if(!x||typeof x!=='object')return;
    if(x.type==='FunctionDeclaration')m.set(x.id.name,s.slice(x.start,x.end));
@@ -31,7 +31,11 @@ for(const f of changed)if(f.endsWith('.html')){
   if(sri(fs.readFileSync(local))===pin)checked++;
   else a.ok(old(f).includes(tag)&&!changed.includes(local),'new SRI mismatch: '+local);
  }
-}else if(f.endsWith('.js'))acorn.parse(read(f),{ecmaVersion:'latest'});
+}else if(f.endsWith('.js')){
+ const source=read(f);
+ try{acorn.parse(source,{ecmaVersion:'latest'});}
+ catch(_){acorn.parse(source,{ecmaVersion:'latest',sourceType:'module'});}
+}
 const pin=off.match(/s\.src='committee_management_v1_1\.js[^']*';s\.integrity='([^']+)'/)[1];
 a.equal(sri(fs.readFileSync('erp/committee_management_v1_1.js')),pin);
 a.equal(code(acc,'accountingTaxInvoiceAllowed','captureAccountingBalanceWrite','executeClosing'),code(old('erp/accounting.html'),'accountingTaxInvoiceAllowed','captureAccountingBalanceWrite','executeClosing'));
@@ -66,7 +70,7 @@ window.supabase={createClient:()=>({auth:{onAuthStateChange:cb=>callback=cb},rpc
  return {data};
 }})};`;
 const admin=file=>read(file).replace(/<script defer src="[^"]*(?:supabase-js|erp_runtime_guard)[^"]*"[^>]*><\/script>/g,'').replace('</head>',js(mockAdmin)+'</head>');
-const role=html('<div id="roles"></div>'+src('/erp/permission_settings.js')+js(`ERPPermissionSettings.mount({rpc:async()=>({data:{rules:["admin","admin_home","admin_accounting","admin_all","staff"].map(role=>({scope:"role",role})),employees:[],modules:[]}})},roles).read(true);`));
+const role=html('<div id="roles"></div>'+src('/erp/permission_settings.js')+js(`ERPPermissionSettings.mount({rpc:async()=>({data:{revision:"role-fixture",rules:["admin","admin_home","admin_accounting","admin_all","staff"].map(role=>({scope:"role",role})),employees:[],modules:[],overrides:[],positions:[]}})},roles).read(true);`));
 const proposal=html(src('/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js')+src('/erp/proposal_tenant.js')+
  js('window.loadTenant=()=>ProposalTenant.load(supabase.createClient(location.origin,"synthetic"),"coop-1");'));
 const markup=(file,id)=>{const m=file.match(new RegExp('<(input|select|textarea)\\b[^>]*\\bid="'+id+'"[^>]*>'));a.ok(m,id);
@@ -164,8 +168,10 @@ async function run(b,width){
   await go('/erp/proposal');a.equal(await p.evaluate(async()=>(await loadTenant()).homepage),'');
   hosts=[{hostname:'sample.example.com'}];
   a.equal(await p.evaluate(async()=>(await loadTenant()).homepage),'https://sample.example.com/');
-  await go('/erp/roles');await visible(p.getByLabel('역할 선택'));
-  const options=await p.getByLabel('역할 선택').locator('option').evaluateAll(ns=>Object.fromEntries(ns.map(n=>[n.value,n.text])));
+  await go('/erp/roles');await p.getByRole('tab',{name:'기본 권한 규칙'}).click();
+  await p.locator('summary').filter({hasText:'고급 규칙 보기'}).click();
+  await p.getByLabel('고급 규칙 구분').selectOption('role');
+  const options=await p.getByLabel('추가 역할 선택').locator('option').evaluateAll(ns=>Object.fromEntries(ns.map(n=>[n.value,n.text])));
   a.equal(options.admin_accounting,'회계 관리자');a.equal(options.admin_home,'홈페이지 관리자');a.ok(Object.values(options).every(s=>/[가-힣]/.test(s)));
   await go('/erp/accounting');
   const tabs=p.locator('#accTab [data-bs-target]');a.equal(await tabs.count(),10);

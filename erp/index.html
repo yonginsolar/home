@@ -279,7 +279,7 @@
         
         <button class="btn btn-white btn-menu hidden" id="btnAdmin" data-mobile-task="staff" onclick="location.href='admin_employee.html'">
           👥 <strong id="btnAdminTitle">직원 관리</strong>
-          <span class="d-block small text-muted" id="btnAdminDesc">직원 등록, 권한, 급여·근태 관리</span>
+          <span class="d-block small text-muted" id="btnAdminDesc">직원 등록, 급여·근태 관리</span>
         </button>
         <button class="btn btn-white btn-menu hidden" id="btnCoopSettings" data-mobile-task="coop-settings" type="button">
           ⚙️ <strong>조합 기본 설정</strong>
@@ -313,7 +313,7 @@
 
         <button class="btn btn-white btn-menu hidden" id="btnPowerMonitorAdmin" data-mobile-task="monitor" onclick="location.href='coop_power_plants.html'">
             ⚡ <strong>발전소 관리</strong>
-            <span class="d-block small text-muted">조합별 발전소 정보 연결과 현재·오늘·누적 발전량 확인</span>
+            <span class="d-block small text-muted">우리 조합 발전소 기본정보·점검 이력·모니터링</span>
         </button>
 
         <button class="btn btn-white btn-menu hidden" id="btnQuizAdmin" onclick="location.href='quiz_admin.html'">
@@ -387,7 +387,7 @@
 
         <button class="btn btn-white btn-menu hidden" id="btnPerm" onclick="location.href='permissions.html'">
           🔐 <strong>권한 관리</strong>
-          <span class="d-block small text-muted">역할/직급 권한 설정</span>
+          <span class="d-block small text-muted">직원별 업무 권한 · 관리자 지정</span>
         </button>
 
         <button class="btn btn-white btn-menu hidden" id="btnPlatform" onclick="location.href='platform_admin.html'">
@@ -2060,7 +2060,7 @@ function applyHrMenuLabel(runtime) {
     const titleEl = document.getElementById('btnAdminTitle');
     const descEl = document.getElementById('btnAdminDesc');
     if (titleEl) titleEl.textContent = '직원 관리';
-    if (descEl) descEl.textContent = isLite ? '직원 등록, 권한 관리' : '직원 등록, 권한, 급여·근태 관리';
+    if (descEl) descEl.textContent = isLite ? '직원 등록, 권한 관리' : '직원 등록, 급여·근태 관리';
 }
 
 async function loadSunVillageManagementEntry() {
@@ -2628,7 +2628,7 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     if (monitorMenu) {
         monitorMenu.onclick = () => { location.href = 'coop_power_plants.html'; };
         monitorMenu.querySelector('strong').textContent = '발전소 관리';
-        monitorMenu.querySelector('.small').textContent = '발전소 정보·점검 및 작업 이력·모니터링';
+        monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
     }
     if (!retiredGraceAccess) {
         const coopPlantCheck = Array.isArray(runtime.effective_permissions) && runtime.effective_permissions.includes('site.admin')
@@ -2638,7 +2638,7 @@ function applyMenuPermissions(user, platformCtx, runtime) {
             if (!isCurrentMenuCheck() || retiredGraceAccess || !monitorMenu) return;
             if (coopPlant) {
                 monitorMenu.querySelector('strong').textContent = '발전소 관리';
-                monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 공개 정보·운영 제원·점검 이력';
+                monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
                 monitorMenu.onclick = () => { location.href = 'coop_power_plants.html'; };
                 revealLandingMenuButton(monitorMenu);
                 return;

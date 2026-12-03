@@ -57,9 +57,8 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
 <script src="coop_settings_view.js?v=1.0.5" integrity="sha384-YJ0I7EokeVh/wxnVI9xeXlGkSlTnffIiuA6ING2yj5yIh2ZJn6UfyZdIKKVj3GcS" crossorigin="anonymous"></script>
 <script src="initial_setup_access.js?v=1.1.8"></script>
 <script src="initial_setup_employee.js?v=1.0.1"></script>
-<script src="permission_help.js?v=1.0.0" integrity="sha384-2zqfj9JqbMoT6UJdiQ/DQ7D6WgQ4GmQavGcD8ZHX89634bbQCdHCsMllginiF8l/" crossorigin="anonymous"></script>
-<script src="permission_settings.js?v=1.2.2" integrity="sha384-GqpnJrSPrKDu0w/U7srG6UyrpPQJ4WZ74Ptg3QanPKBuWjYJ9lZ22IbJ3A7BWvGF" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="permission_settings.css?v=1.2.0">
+<script src="permission_help.js?v=1.1.0" integrity="sha384-yjyPPd59naYCk3fYI09YscfeIbmuLEdbNWsPdJKhtnq5lThPR3IkJz7OvUWp7YWS" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="permission_settings.css?v=2.0.0" integrity="sha384-1nMBNuavsOQUfDCEgo+LgQq89GjZxvapMO8zFGumo3PW/CHW+Qq8klr2prgLJP0v" crossorigin="anonymous">
   <style>
     body.erp-page-employee { --erp-page-max-width: 1360px; }
     body { background-color: #f0f2f5; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; padding: 20px; }
@@ -172,7 +171,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
     @media (max-width: 767.98px) {
       .invite-module-grid { grid-template-columns: 1fr; }
     }
-    #employeeRolePermissionsJump[hidden],#employeeModuleAccessRefreshBtn[hidden]{display:none!important}
+    #employeeRolePermissionsJump[hidden],#employeeModuleAccessRefreshBtn[hidden],#employeeApprovedRightsSection[hidden]{display:none!important}
   </style>
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <link rel="stylesheet" href="/erp/erp_palette.css?v=1.0.0" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
@@ -718,31 +717,31 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
           </div>
           <div class="tab-content">
           <section id="tabModuleAccess" class="tab-pane active employee-detail-section" role="tabpanel" aria-labelledby="employeeModuleAccessTab">
-            <div class="alert alert-info small mb-3">
-              <strong>직원별 개별 권한</strong><br>
-              기본 권한 따름은 역할·직급 권한을 사용합니다. 사용은 업무 전체를 맡길 때, 사용 안 함은 기본 업무 권한을 닫을 때 선택하세요. 결재로 추가한 개별 권한은 아래에서 따로 확인하고 회수할 수 있습니다.
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <h3 class="h6 mb-0">현재 업무 권한</h3>
+              <a id="employeeRolePermissionsJump" class="btn btn-sm btn-outline-primary" href="permissions.html" hidden>권한 관리에서 변경</a>
             </div>
-            <a id="employeeRolePermissionsJump" class="btn btn-sm btn-outline-primary mb-3" href="/erp/permissions.html" hidden>직급별 기본 권한 관리 열기</a>
             <div id="employeeModuleAccessAdminNote" class="alert alert-warning small d-none"></div>
             <div id="employeeModuleAccessStatus" class="small text-muted text-center py-4">업무 권한을 불러오는 중입니다.</div>
-            <div class="mb-3">
-            <div class="employee-access-actions" role="group" aria-label="업무 권한 작업">
-              <button type="button" id="employeeModuleSelectAllBtn" class="btn btn-outline-primary" onclick="selectAllEmployeeModules()" hidden>전체 사용</button>
-              <button type="button" id="employeeModuleDisableAllBtn" class="btn btn-outline-secondary" onclick="disableAllEmployeeModules()" hidden>전체 사용 안 함</button>
-              <button type="button" id="employeeModuleAccessRefreshBtn" class="btn btn-outline-secondary" onclick="void refreshEmployeeModuleAccessKeepingDraft()" hidden>최신 권한 확인</button>
-              <button type="button" id="employeeModuleAccessSaveBtn" class="btn btn-primary" onclick="saveEmployeeModuleAccess()" disabled>업무 권한 저장</button>
-            </div>
-            <p id="employeeModuleAccessSaveNotice" class="employee-access-result small mt-2 mb-0" role="status" hidden></p>
-            </div>
+            <div id="employeeModuleLegacyActions"></div>
+            <template id="employeeModuleLegacyTemplate">
+              <div class="employee-access-actions mb-3" role="group" aria-label="업무 권한 작업">
+                <button type="button" id="employeeModuleSelectAllBtn" class="btn btn-outline-primary" onclick="selectAllEmployeeModules()" hidden>전체 사용</button>
+                <button type="button" id="employeeModuleDisableAllBtn" class="btn btn-outline-secondary" onclick="disableAllEmployeeModules()" hidden>전체 사용 안 함</button>
+                <button type="button" id="employeeModuleAccessRefreshBtn" class="btn btn-outline-secondary" onclick="void refreshEmployeeModuleAccessKeepingDraft()" hidden>최신 권한 확인</button>
+                <button type="button" id="employeeModuleAccessSaveBtn" class="btn btn-primary" onclick="saveEmployeeModuleAccess()" disabled>업무 권한 저장</button>
+                <p id="employeeModuleAccessSaveNotice" class="employee-access-result small mb-0" role="status" hidden></p>
+              </div>
+            </template>
             <div id="employeeModuleAccessList" class="d-none"></div>
-            <section id="employeeApprovedRightsSection" class="border-top mt-4 pt-3">
+            <div><section id="employeeApprovedRightsSection" class="border-top mt-4 pt-3" hidden>
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                <h3 class="h6 fw-bold mb-0">🔑 결재로 추가한 업무 권한</h3>
+                <h3 class="h6 fw-bold mb-0">결재로 받은 임시 권한</h3>
                 <button type="button" id="employeeApprovedRightsRetry" class="btn btn-sm btn-outline-secondary" style="min-height:44px" aria-controls="employeeApprovedRights" onclick="void resumeEmployeeApprovedRights(true)" onkeydown="if (event.key === 'Enter' &amp;&amp; event.repeat &amp;&amp; !event.isComposing) event.preventDefault()">목록 다시 확인</button>
               </div>
               <p id="employeeApprovedRightsNotice" class="small mb-2" role="status" hidden></p>
               <div id="employeeApprovedRights" class="text-muted" aria-live="polite">직원을 선택하면 확인할 수 있습니다.</div>
-            </section>
+            </section></div>
           </section>
           <section id="tabSunVillageTotalManager" class="tab-pane employee-detail-section" role="tabpanel" aria-labelledby="sunVillageTotalManagerAccessTab" hidden>
             <h2 id="sunVillageTotalManagerHeading" class="h6 fw-bold" tabindex="-1">햇빛소득마을 관리자 지정</h2>
@@ -1425,6 +1424,7 @@ let hrAuthorizedUserId = '';
 let closeEmployeeAiConnections = null;
 let permissionSet = new Set();
 let hrRuntimeProfile = 'legacy_full';
+let hrPermissionHubAvailable = false, hrPermissionTargetIsCurrent = false;
 let employeeModuleAccessSnapshot = null;
 let employeeModuleAccessSaveInFlight = false;
 let inviteModuleAccessCatalog = null;
@@ -1640,6 +1640,7 @@ async function verifyEmployeeDetailTabAccess(owner, readContext = null) {
         || !ErpRuntimeGuard.isModuleEnabled(runtime, 'hr') || !ErpRuntimeGuard.isModuleAssigned(runtime, 'hr')) {
         throw new Error('ERP_TASK_ACCESS_DENIED');
     }
+    if (readContext?.tabId === 'tabModuleAccess') updateEmployeePermissionEntry(runtime);
 }
 function renderEmployeeSalaryReadState(entry, state) {
     if (entry) entry.viewState = state;
@@ -3068,6 +3069,30 @@ function hasHrAdminRoleFallback() {
 function isHrWorkforceLiteProfile() {
     return hrRuntimeProfile === 'workforce_lite';
 }
+function employeeCanOpenPermissionHub(runtime, permissions = new Set(runtime?.effective_permissions || [])) {
+    return !!runtime?.coop_id && runtime.is_active !== false && !['workforce_lite','site_member'].includes(runtime.runtime_profile)
+        && permissions.has('permission.manage')
+        && (!runtime.initial_setup?.active || !Array.isArray(runtime.base_effective_permissions) || runtime.base_effective_permissions.includes('permission.manage'))
+        && window.ErpRuntimeGuard.isModuleEnabled(runtime,'permission') && window.ErpRuntimeGuard.isModuleAssigned(runtime,'permission');
+}
+function updateEmployeePermissionEntry(runtime, permissions) {
+    hrPermissionHubAvailable = employeeCanOpenPermissionHub(runtime, permissions);
+    const legacy = document.getElementById('employeeModuleLegacyActions');
+    if (hrPermissionHubAvailable) {
+        legacy.replaceChildren();
+        document.getElementById('coopPermissionDefaultsButton')?.closest('.coop-setting-panel')?.remove();
+        document.getElementById('employeeBulkPermissionsButton')?.remove();
+        document.getElementById('employeeBulkAdminsButton')?.remove();
+    }
+    else if (!legacy.firstElementChild) legacy.append(document.getElementById('employeeModuleLegacyTemplate').content.cloneNode(true));
+    updateEmployeePermissionTarget();
+}
+function updateEmployeePermissionTarget() {
+    const jump = document.getElementById('employeeRolePermissionsJump');
+    jump.hidden = !(hrPermissionHubAvailable && hrPermissionTargetIsCurrent && currentEmpId && !coopProfileAuthInvalidated);
+    if (!jump.hidden) jump.href = 'permissions.html?emp=' + encodeURIComponent(currentEmpId);
+    else jump.removeAttribute('href');
+}
 
 function parseAdminEmployeeBoolean(value, fallback = true) {
     if (value === null || value === undefined || value === '') return fallback;
@@ -3766,7 +3791,8 @@ const employeeFeatureAssets = (() => {
         CoopMemberCapital:'/shared/member_capital.js?v=20261008-3',
         openMemberCapitalSettings:'member_capital_settings.js?v=20261016-1',
         MemberAdmissionPolicy:'member_admission_policy.js?v=1.1.2',
-        ERPCoopSettingsGroups:'coop_settings_groups.js?v=1.0.0'
+        ERPCoopSettingsGroups:'coop_settings_groups.js?v=1.0.0',
+        ERPPermissionSettings:'permission_settings_legacy_v1_2_2.js?v=1.2.2'
     };
     const pending = new Map();
     const ready = name => name === 'PrintService' ? typeof PrintService === 'object'
@@ -3805,7 +3831,8 @@ const employeeFeatureAssets = (() => {
                 CoopMemberCapital:'sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9',
                 openMemberCapitalSettings:'sha384-rPDME/N4c6/D8STcewodPerSWxoia7XpLse7jtcxMtmGhfJil4fOKkm2dc8sgzV3',
                 MemberAdmissionPolicy:'sha384-T2nyvP5ezWKPFNSXSqqwQIZBYJJK5LNstIw1K1d3d6rdtIhwbptVhbfqD2HwxIXA',
-                ERPCoopSettingsGroups:'sha384-bvBwdYiX543js2wbPxdelZ/E6e3TU7omfRRdgHd3obzsT1r5EnNS5x5bMW2Svae7'
+                ERPCoopSettingsGroups:'sha384-bvBwdYiX543js2wbPxdelZ/E6e3TU7omfRRdgHd3obzsT1r5EnNS5x5bMW2Svae7',
+                ERPPermissionSettings:'sha384-GqpnJrSPrKDu0w/U7srG6UyrpPQJ4WZ74Ptg3QanPKBuWjYJ9lZ22IbJ3A7BWvGF'
             };
             if (integrityHashes[name]) {
                 script.integrity = integrityHashes[name];
@@ -4000,11 +4027,8 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
         return;
     }
     hrRuntimeProfile = String(hrRuntimeGate.runtime?.runtime_profile || 'legacy_full');
-    const rightsRuntime=hrRuntimeGate.runtime;
     const roleJump=document.getElementById('employeeRolePermissionsJump');
-    roleJump.hidden=!(hrRuntimeProfile!=='workforce_lite' && permissionSet.has('permission.manage')
-        && (!rightsRuntime.initial_setup?.active || !Array.isArray(rightsRuntime.base_effective_permissions) || rightsRuntime.base_effective_permissions.includes('permission.manage'))
-        && window.ErpRuntimeGuard.isModuleEnabled(rightsRuntime,'permission') && window.ErpRuntimeGuard.isModuleAssigned(rightsRuntime,'permission'));
+    updateEmployeePermissionEntry(hrRuntimeGate.runtime, permissionSet);
     for(const link of [roleJump,document.getElementById('employeeInsuranceManageLink')]){
         link.addEventListener('click',event=>{
             if(event.button!==0||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
@@ -6570,6 +6594,8 @@ function ensureCoopPermissionLaunchers() {
         document.getElementById('companyCapitalHeading')?.closest('section')?.querySelector('.coop-setting-body')?.append(b);
     }
     const policy=document.getElementById('coopAdmissionPolicyButton');if(policy)policy.hidden=!permissionSet.has('member.admin');
+    // An employee who can use the hub has no duplicate editor in this screen.
+    if (hrPermissionHubAvailable) return;
     const full = ['admin','admin_all'].includes(String(myInfo?.role||''));
     const canManage = full || permissionSet.has('permission.manage');
     if (!document.getElementById('coopPermissionDefaultsButton')) {
@@ -6577,20 +6603,27 @@ function ensureCoopPermissionLaunchers() {
         const h=document.createElement('h3');h.className='coop-setting-heading';h.textContent='🔐 기본 업무 권한';
         const body=document.createElement('div');body.className='coop-setting-body';
         const b=document.createElement('button');b.type='button';b.id='coopPermissionDefaultsButton';b.className='btn btn-outline-primary';b.textContent='역할·직급별 기본 권한';
-        b.onclick=()=>window.ERPPermissionSettings.dialog(_supabase,'defaults',getHrSettingsOwner);body.append(b);panel.append(h,body);
+        b.onclick=()=>void openEmployeeLegacyPermissionDialog('defaults');body.append(b);panel.append(h,body);
         document.getElementById('companyProfileDetails')?.after(panel);
     }
     const toolbar=document.querySelector('.hr-toolbar');
     if(toolbar&&!document.getElementById('employeeBulkPermissionsButton')) {
         const b=document.createElement('button');b.type='button';b.id='employeeBulkPermissionsButton';b.className='btn btn-outline-primary btn-sm btn-rounded';b.textContent='🔐 직원별 업무 권한';
-        b.onclick=()=>window.ERPPermissionSettings.dialog(_supabase,'bulk',getHrSettingsOwner);toolbar.append(b);
+        b.onclick=()=>void openEmployeeLegacyPermissionDialog('bulk');toolbar.append(b);
     }
     const bulk=document.getElementById('employeeBulkPermissionsButton');if(bulk)bulk.hidden=!canManage;
     if(toolbar&&!document.getElementById('employeeBulkAdminsButton')) {
         const b=document.createElement('button');b.type='button';b.id='employeeBulkAdminsButton';b.className='btn btn-outline-primary btn-sm btn-rounded';b.textContent='전체 관리자 일괄 지정';
-        b.onclick=()=>window.ERPPermissionSettings.dialog(_supabase,'admins',getHrSettingsOwner);toolbar.append(b);
+        b.onclick=()=>void openEmployeeLegacyPermissionDialog('admins');toolbar.append(b);
     }
     const admins=document.getElementById('employeeBulkAdminsButton');if(admins)admins.hidden=!full;
+}
+async function openEmployeeLegacyPermissionDialog(kind) {
+    const owner=getHrSettingsOwner();
+    const current=()=>!hrPermissionHubAvailable&&isHrSettingsContextCurrent(owner)&&!window.frameElement?.hidden;
+    if(!current())return;
+    try {await employeeFeatureAssets('ERPPermissionSettings');if(current())window.ERPPermissionSettings.dialog(_supabase,kind,getHrSettingsOwner);}
+    catch(_){if(current())showAlert('업무 권한 창을 불러오지 못했습니다. 다시 시도해 주세요.');}
 }
 function ensureCoopProfileFields() {
     window.ERPCorporateNumber?.bind(document.getElementById('set_corpNum'));
@@ -6826,6 +6859,7 @@ function resetEmployeeModuleAccessUi(message = '업무 권한을 불러오는 �
     for(const id of ['employeeModuleSelectAllBtn','employeeModuleDisableAllBtn']){const button=document.getElementById(id);if(button)button.hidden=true;}
     const rights = document.getElementById('employeeApprovedRights');
     if (rights) rights.textContent = '결재 권한을 확인하는 중입니다.';
+    document.getElementById('employeeApprovedRightsSection').hidden = true;
 } // End of resetEmployeeModuleAccessUi
 
 function getEmployeeModuleAccessSelectValue(value) {
@@ -6847,6 +6881,26 @@ function renderEmployeeModuleAccess(payload) {
     if (status) status.classList.add('d-none');
     if (!list) return;
     list.classList.remove('d-none');
+    if (hrPermissionHubAvailable) {
+        const rights = new Set(Array.isArray(payload?.effective_permissions) ? payload.effective_permissions : []);
+        const activeModules = modules.filter(module => module.organization_enabled !== false && [...rights].some(key => {
+            const prefix = key.split('.')[0];
+            return ({member:'member_admin',site:'site_admin'}[prefix]||prefix) === module.module_key;
+        }));
+        const names = document.createElement('div'); names.className = 'd-flex gap-2 flex-wrap mb-2';
+        for (const module of activeModules) {
+            const label = document.createElement('span'); label.className = 'badge bg-success-subtle text-success-emphasis text-wrap text-start';
+            label.textContent = module.module_name; names.append(label);
+        }
+        list.replaceChildren(names);
+        if (!activeModules.length) list.textContent = '현재 사용 중인 업무 권한이 없습니다.';
+        if (note && employee.is_super_admin === true) {
+            note.textContent = '전체 관리자의 복구 권한은 유지됩니다.';
+            note.classList.remove('d-none');
+        }
+        checkpointEmployeeDetailDraft(document.getElementById('tabModuleAccess'));
+        return;
+    }
     list.innerHTML = modules.map((module) => {
         const moduleKey = String(module?.module_key || '').trim();
         const moduleName = String(module?.module_name || moduleKey).trim();
@@ -7073,7 +7127,8 @@ function renderEmployeeApprovedRights(view, rights) {
     const list = document.getElementById('employeeApprovedRights');
     const operations = employeeApprovedRightsOperations(view.key);
     list.replaceChildren();
-    if (!rights.length) { list.textContent = '결재로 추가한 권한이 없습니다.'; return; }
+    document.getElementById('employeeApprovedRightsSection').hidden = rights.length === 0;
+    if (!rights.length) return;
     rights.forEach(right => {
         const row = document.createElement('div'); row.className = 'd-flex align-items-center justify-content-between border rounded p-2 mb-2 gap-2';
         const label = document.createElement('span'); label.textContent = right.label;
@@ -7260,12 +7315,13 @@ function loadEmployeeApprovedRights(empId = String(currentEmpId || '').trim(), {
 
 function setEmployeeAccessResult(id, message = '', isError = false) {
     const notice = document.getElementById(id);
+    if (!notice) return;
     notice.textContent = message;
     notice.classList.toggle('text-danger', isError);
     notice.hidden = !message;
 }
 async function saveEmployeeModuleAccess() {
-    if (employeeModuleAccessSaveInFlight || !isEmployeeDetailTabVisible('tabModuleAccess')) return;
+    if (hrPermissionHubAvailable || employeeModuleAccessSaveInFlight || !isEmployeeDetailTabVisible('tabModuleAccess')) return;
     const resultId = 'employeeModuleAccessSaveNotice';
     if (employeeModuleAccessSnapshot?.can_manage_access !== true) return setEmployeeAccessResult(resultId,'업무 권한 변경은 권한 관리자에게 요청해 주세요.',true);
     const empId = String(currentEmpId || '').trim();
@@ -7779,6 +7835,8 @@ async function openDetail(u, rosterOpener = null) {
     ++employeeDetailRevision;
     suspendEmployeeApprovedRights(true);
     currentEmpId = u.emp_id; currentEmpDisplayNo = getEmployeeDisplayNoValue(u); currentEmpName = u.emp_name;
+    hrPermissionTargetIsCurrent = u.is_active !== false && (!u.resign_date || u.resign_date >= formatAdminEmployeeKstDate(new Date()));
+    updateEmployeePermissionTarget();
     document.getElementById('tabInsuranceStatus').open = false;
     window.HrInsuranceStatus?.suspend(document.getElementById('employeeInsuranceStatus'));
     window.SunVillageTotalManagerAdmin?.select(currentEmpId);
@@ -7795,7 +7853,7 @@ async function openDetail(u, rosterOpener = null) {
     syncEmployeeBasicAccessUi();
     ['tabSalary','tabLog','tabModuleAccess','tabNotificationAccess'].forEach(tabId => setEmployeeDetailTabState(tabId, 'loading'));
     resetEmployeeModuleAccessUi();
-    document.getElementById('employeeModuleAccessRefreshBtn').hidden=true;
+    const legacyRefresh=document.getElementById('employeeModuleAccessRefreshBtn');if(legacyRefresh)legacyRefresh.hidden=true;
     resetEmployeeNotificationUi();
     employeeBasicBaseline = employeeBasicSnapshot(u);
     currentAnnualSalary = u.base_salary || 0;

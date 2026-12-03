@@ -1,90 +1,390 @@
-/* v1.2.2 — A permission read locks controls without counting as an unsaved edit. */
+/* ERP permission hub. The existing scoped RPC owns every write and permission decision. */
 (function(root){
  'use strict';
- const controllers=new Set(),catalog=[['approval.view','전자결재 조회'],['approval.submit','전자결재 기안'],['approval.process','전자결재 승인'],['approval.physical','실물결재 처리'],['mypage.view','마이페이지'],['accounting.view','회계 조회'],['accounting.edit','회계 등록·수정'],['hr.admin','직원·급여 관리'],['member.admin','조합원 관리'],['education.manage','교육·행사 관리'],['site.admin','홈페이지 관리'],['audit.view','감사 로그 조회'],['permission.manage','업무 권한 관리'],['minutes.manage','회의 관리'],['documents.manage','문서함 관리'],['signature.manage','전자서명 관리'],['vote.manage','선거·투표 관리']];
+ const controllers=new Set();
+ const groups=[
+  ['결재·개인 업무',[['approval.view','전자결재 조회'],['approval.submit','전자결재 기안'],['approval.process','전자결재 승인'],['approval.physical','실물결재 처리'],['mypage.view','마이페이지']]],
+  ['회계·조합원·직원',[['accounting.view','회계 조회'],['accounting.edit','회계 등록·수정'],['member.admin','조합원 관리'],['hr.admin','직원·급여 관리']]],
+  ['회의·문서·선거',[['minutes.manage','회의 관리'],['documents.manage','문서함 관리'],['signature.manage','전자서명 관리'],['vote.manage','선거·투표 관리']]],
+  ['홈페이지·교육·감사',[['site.admin','홈페이지·발전소 관리'],['education.manage','교육·행사 관리'],['audit.view','감사 로그 조회'],['permission.manage','업무 권한 관리']]]
+ ];
+ const catalog=groups.flatMap(group=>group[1]), labels=Object.fromEntries(catalog);
+ const coreRoles=['admin_all','admin','staff'], recoveryRoles=new Set(['admin_all','admin']);
  const roleNames=new Map(Object.entries({admin:'관리자',admin_all:'전체 관리자',admin_accounting:'회계 관리자',admin_home:'홈페이지 관리자',manager:'관리 담당자',staff:'일반 직원',chairman:'이사장'}));
- const labels=Object.fromEntries(catalog),roleLabel=v=>roleNames.get(v)||v,permissionModule=k=>({member:'member_admin',site:'site_admin'}[k.split('.')[0]]||k.split('.')[0]);
- const setting=v=>v===true?'사용':v===false?'사용 안 함':'기본 권한 따름';
- function node(tag,cls,text){const n=document.createElement(tag);n.className=cls||'';if(text)n.textContent=text;return n;}
- function select(values,label){const n=node('select','form-select');n.setAttribute('aria-label',label);for(const [value,text]of values){const o=node('option','',text);o.value=value;n.append(o);}return n;}
- function button(text,action){const n=node('button','btn btn-outline-primary btn-sm',text);n.type='button';n.onclick=action;return n;}
+ const roleLabel=v=>roleNames.get(v)||v||'직원';
+ const permissionModule=k=>({member:'member_admin',site:'site_admin'}[k.split('.')[0]]||k.split('.')[0]);
+ const legacyGrants=new Set(['education.manage','minutes.manage','documents.manage','signature.manage','vote.manage']);
+ const describe=(v,isDefault=false)=>v===true?'사용':v===false?'사용 안 함':isDefault?'미설정':'기본 따름';
+ const pair=(scope,role)=>JSON.stringify([scope,role]);
+ const has=(patch,k)=>patch?.has(k)===true;
+ const uniq=items=>[...new Set(items.filter(Boolean))];
+ function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
+ function button(text,action,focusKey,style='btn btn-outline-primary btn-sm'){
+  const b=node('button',style,text);b.type='button';b.onclick=action;
+  if(focusKey)b.dataset.permissionFocus=focusKey;
+  return b;
+ }
+ function queryControl(n){n.dataset.erpQueryControl='';n.dataset.permissionNav='';return n;}
+ function editControl(n,type,key=''){n.dataset.permissionEdit=type;n.dataset.permissionKey=key;return n;}
+ function select(values,label,focusKey){
+  const s=queryControl(node('select','form-select form-select-sm'));s.setAttribute('aria-label',label);s.dataset.permissionFocus=focusKey;
+  for(const [value,text]of values){const o=node('option','',text);o.value=value;s.append(o);}
+  return s;
+ }
  function mount(client,container,options={}){
   if(container.permissionController)return container.permissionController;
-  container.classList.add('permission-settings');
-  let data=null,busy=false,reading=false,known=false,confirming=false,editRevision=0,epoch=0,owner=options.owner?.()||'',kind=options.kind||'defaults',scope='role',role='',pending={},employeeDrafts=Object.create(null),employeeId='',chosen=new Set();
-  const access=()=>employeeDrafts[employeeId]||{},snapshot=()=>JSON.stringify([kind,scope,role,pending,employeeId,employeeDrafts,[...chosen].sort(),editRevision]),dirty=()=>Object.keys(pending).some(k=>Object.keys(pending[k]).length)||Object.values(employeeDrafts).some(p=>Object.keys(p).length)||(kind==='admins'&&chosen.size>0);
-  const status=node('p','text-secondary mb-3'),toolbar=node('div','permission-toolbar d-flex flex-wrap gap-2 mb-3'),body=node('div'),actions=node('div','d-flex flex-wrap gap-2 mt-3');container.append(status,toolbar,body,actions);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  const reload=button('최신 권한 확인',()=>void read(true)),save=button('변경 내용 확인·저장',()=>void commit());actions.append(reload,save);
-  container.addEventListener('change',()=>{editRevision++;});
-  const current=ticket=>ticket===epoch&&owner===(options.owner?.()||owner);
-  const mayChange=()=>known&&data&&(kind==='defaults'?data.can_defaults:kind==='admins'?data.can_admins:data.can_bulk)===true;
-  const activeEmployee=()=>data?.employees.find(e=>e.id===employeeId);
-  function lock(){const hasChanges=kind==='defaults'?Object.keys(pending[groupKey()]||{}).length>0:kind==='admins'?chosen.size>0:!!activeEmployee()&&Object.keys(access()).length>0;body.querySelectorAll('input,select,[data-permission-edit]').forEach(n=>{n.disabled=busy||reading||(n.id==='permission-employee'?!known:!mayChange())||n.dataset.coopDisabled==='true'||(n.hasAttribute('data-permission-edit')&&!activeEmployee());});toolbar.querySelectorAll('input,select,button').forEach(n=>n.disabled=busy||reading);save.disabled=busy||reading||!mayChange()||!hasChanges;reload.disabled=busy||reading;}
-  async function rpc(args,readOnly=false){let q=client.rpc('erp_permission_config',args);if(readOnly&&q.abortSignal)q=q.abortSignal(AbortSignal.timeout(15000));const r=await q;if(r.error)throw r.error;return r.data;}
-  function groupKey(){return scope+'\n'+role;}
-  function defaultValue(key){return data.rules.find(x=>x.scope===scope&&x.role===role&&x.permission===key)?.enabled??null;}
-  function employeeValue(id,key){return data.overrides.find(o=>o.id===id&&o.module===key)?.enabled??null;}
-  function titleWithHelp(label,control,text){const wrap=node('div','permission-setting-title'),title=node('label','form-label mb-0',label);title.htmlFor=control.id;wrap.append(title);const help=root.ERPPermissionHelp?.button(label,text);if(help)wrap.append(help);return wrap;}
-  function setEmployeeValue(key,value){const patch=employeeDrafts[employeeId]||={};if(value===employeeValue(employeeId,key))delete patch[key];else patch[key]=value;}
-  function setAllEmployeeValues(enabled){if(busy||reading||!mayChange()||!activeEmployee())return;for(const m of data.modules){if(enabled&&m.enabled===false)continue;setEmployeeValue(m.key,enabled);const s=body.querySelector('#permission-bulk-'+m.key);if(s){s.value=enabled?'yes':'no';s.dispatchEvent(new Event('change',{bubbles:true}));}}lock();}
-  function controlsCheckpoint(){if(!dirty())root.ErpWorkspaceResume?.checkpoint(container);}
+  container.classList.add('permission-settings','permission-hub');
+  let data=null, epoch=0, reading=false, writing=false, confirming=false, known=false, revisionConflict=false;
+  const ownerNow=()=>options.owner?String(options.owner()||''):'standalone';
+  let owner=ownerNow(), readAbort=null, grantRead=null;
+  let mode='staff', selectedRole='staff', selectedEmployee='', firstPick=true, advancedOpen=false, advancedScope='position', advancedTarget='';
+  const employeeChanges=new Map(), ruleChanges=new Map(), adminChanges=new Set(), grants=new Map();
+  const requested=String(options.employeeId??new URLSearchParams(root.location.search).get('emp')??'').trim();
+  const selected=()=>data?.employees.find(e=>e.id===selectedEmployee);
+  const count=()=>adminChanges.size+[...ruleChanges.values(),...employeeChanges.values()].reduce((n,p)=>n+p.size,0);
+  const dirty=()=>count()>0;
+  const blocked=()=>reading||writing||confirming;
+  const current=(ticket,actor=owner)=>ticket===epoch&&!!actor&&actor===owner&&ownerNow()===actor;
+  const permitted=type=>known&&!revisionConflict&&!!data&&data[type]===true;
+  const ruleOriginal=(scope,role,key)=>data?.rules.find(r=>r.scope===scope&&r.role===role&&r.permission===key)?.enabled??null;
+  const ruleValue=(scope,role,key,withDraft)=>withDraft&&has(ruleChanges.get(pair(scope,role)),key)?ruleChanges.get(pair(scope,role)).get(key):ruleOriginal(scope,role,key);
+  const employeeOriginal=(id,key)=>data?.overrides.find(r=>r.id===id&&r.module===key)?.enabled??null;
+  const employeeValue=(id,key,withDraft)=>withDraft&&has(employeeChanges.get(id),key)?employeeChanges.get(id).get(key):employeeOriginal(id,key);
+  const effective=(e,m)=>m.enabled!==false&&e.permissions?.some(k=>permissionModule(k)===m.key)===true;
+  function setPatch(map,id,key,value,original){
+   if(value===original){const p=map.get(id);p?.delete(key);if(!p?.size)map.delete(id);return;}
+   if(!map.has(id))map.set(id,new Map());
+   map.get(id).set(key,value);
+  }
+  const top=node('div','permission-hub-top'),status=node('p','permission-hub-status text-secondary mb-0'),tabs=node('div','permission-hub-tabs');
+  const reload=button('최신 권한 확인',()=>void read(true),'reload');
+  status.setAttribute('role','status');status.setAttribute('aria-live','polite');top.append(status,reload);
+  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','권한 관리 구분');
+  const staffPane=node('section','permission-hub-pane permission-hub-staff'),defaultsPane=node('section','permission-hub-pane');
+  const panels={staff:staffPane,defaults:defaultsPane}, tabButtons={};
+  for(const [key,title]of [['staff','직원별 권한 설정'],['defaults','기본 권한 규칙']]){
+   const b=queryControl(button(title,()=>setMode(key),'tab-'+key,'permission-hub-tab'));
+   b.id='permission-tab-'+key;b.setAttribute('role','tab');b.setAttribute('aria-controls','permission-pane-'+key);
+   panels[key].id='permission-pane-'+key;panels[key].setAttribute('role','tabpanel');panels[key].setAttribute('aria-labelledby',b.id);
+   tabButtons[key]=b;tabs.append(b);
+  }
+  tabs.addEventListener('keydown',e=>{
+   if(blocked()||!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
+   e.preventDefault();setMode(e.key==='Home'?'staff':e.key==='End'?'defaults':mode==='staff'?'defaults':'staff');
+   tabButtons[mode].focus({preventScroll:true});
+  });
+  const peopleWrap=node('div','permission-hub-people'),peopleHeading=node('div','permission-hub-list-heading'),peopleCount=node('span','text-secondary');
+  peopleHeading.append(node('h2','h6 mb-0','우리 조합 재직 직원'),peopleCount);
+  const people=node('div','permission-hub-roster');peopleWrap.append(peopleHeading,people);
+  const employeePanel=node('div','permission-hub-detail');staffPane.append(peopleWrap,employeePanel);
+  const rolePills=node('div','permission-hub-role-tabs'),defaultGrid=node('div','permission-hub-grid');
+  const defaultNote=node('p','small text-secondary','기본 권한 변경은 조합 전체 관리자만 할 수 있습니다.');
+  rolePills.setAttribute('role','group');rolePills.setAttribute('aria-label','기본 역할');
+  const advanced=node('details','permission-hub-advanced'),advancedSummary=queryControl(node('summary','','고급 규칙 보기'));
+  const advancedContents=node('div','permission-hub-advanced-content');
+  advanced.append(advancedSummary,advancedContents);
+  advancedSummary.onclick=e=>{if(blocked())e.preventDefault();};
+  advanced.addEventListener('toggle',()=>{advancedOpen=advanced.open;if(advancedOpen&&mode==='defaults')paint();});
+  defaultsPane.append(node('p','permission-hub-rule-intro text-secondary','역할과 직급의 기본 권한입니다. 직원별 설정과 결재로 받은 권한은 별도로 적용됩니다.'),rolePills,defaultNote,defaultGrid,advanced);
+  const bar=node('div','permission-hub-save'),summary=node('span'),barButtons=node('div','permission-hub-save-actions');
+  const undo=button('변경 취소',cancel,'cancel','btn btn-light btn-sm'),save=button('변경 내용 확인 · 저장',()=>void commit(),'save','btn btn-primary btn-sm');
+  summary.setAttribute('role','status');barButtons.append(undo,save);bar.append(summary,barButtons);
+  container.append(top,tabs,staffPane,defaultsPane,bar);
+  function setMode(key){
+   if(blocked()||mode===key)return;
+   if(key!=='staff')stopGrantRead();
+   mode=key;paint();
+  }
+  function lock(){
+   const lockAll=blocked();
+   tabs.setAttribute('aria-busy',String(reading));
+   for(const n of container.querySelectorAll('[data-permission-nav]')){
+    if(n.tagName==='SUMMARY')n.setAttribute('aria-disabled',String(lockAll));
+    else n.disabled=lockAll;
+   }
+   for(const n of container.querySelectorAll('[data-permission-edit]')){
+    const type=n.dataset.permissionEdit, employee=selected();
+    n.disabled=lockAll||!permitted(type)||n.dataset.permissionLocked==='true'||(type==='can_admins'&&employee?.can_admin_target!==true);
+   }
+   reload.disabled=lockAll;
+   undo.disabled=lockAll||!dirty();
+   save.disabled=lockAll||!dirty()||!known||revisionConflict;
+   bar.hidden=!dirty();
+   summary.textContent=dirty()?'저장 대기 중인 권한 변경 '+count()+'건':'';
+  }
+  function checkpoint(){if(!dirty())root.ErpWorkspaceResume?.checkpoint(container);}
+  function isDefaultYes(e,key,withDraft){
+   const r=withDraft&&adminChanges.has(e.id)?'admin_all':e.role;
+   return (recoveryRoles.has(r)?coreRoles.slice(0,2):[r]).some(k=>ruleValue('role',k,key,withDraft)===true)
+    ||ruleValue('position',e.position,key,withDraft)===true||(recoveryRoles.has(r)&&legacyGrants.has(key));
+  }
+  function draftModuleState(e,m){
+   if(m.enabled===false)return false;
+   const keys=catalog.filter(([k])=>permissionModule(k)===m.key).map(([k])=>k);
+   const before=employeeValue(e.id,m.key,false), after=employeeValue(e.id,m.key,true);
+   const old=keys.map(k=>before===true||(before!==false&&isDefaultYes(e,k,false)));
+   const next=keys.map(k=>after===true||(after!==false&&isDefaultYes(e,k,true)));
+   const saved=effective(e,m);
+   if(old.every((v,i)=>v===next[i]))return saved;
+   if(next.some(Boolean)||(!old.some(Boolean)&&saved))return true;
+   if(!saved)return false;
+   const checked=grants.get(e.id);
+   if(checked?.keys)return checked.keys.some(k=>permissionModule(k)===m.key);
+   return null;
+  }
+  function stopGrantRead(){grantRead?.abort.abort();grantRead=null;}
+  function readGrantsFor(e){
+   if(grants.has(e.id)||grantRead?.id===e.id||!known)return;
+   stopGrantRead();
+   const abort=new AbortController(), ticket=epoch, job={id:e.id,abort};grantRead=job;
+   const timer=setTimeout(()=>abort.abort(),12000);
+   void rpc('erp_admin_approved_permissions',{p_emp_id:e.id},abort.signal).then(list=>{
+    if(!current(ticket)||grantRead!==job)return;
+    grants.set(e.id,Array.isArray(list)?{keys:list.map(x=>x.key).filter(k=>typeof k==='string')}:{failed:true});
+   },()=>{if(current(ticket)&&grantRead===job)grants.set(e.id,{failed:true});}).finally(()=>{
+    clearTimeout(timer);
+    if(grantRead===job){grantRead=null;if(current(ticket)&&mode==='staff'&&selectedEmployee===e.id)paint();}
+   });
+  }
+  function badge(text,tone=''){return node('span','permission-hub-badge'+(tone?' '+tone:''),text);}
+  function drawPeople(){
+   const scroll=people.scrollTop;people.replaceChildren();peopleCount.textContent=data.employees.length+'명';
+   for(const e of data.employees){
+    const b=queryControl(button('',()=>{if(blocked()||e.id===selectedEmployee)return;stopGrantRead();selectedEmployee=e.id;paint();},'emp:'+e.id,'permission-hub-person'));
+    b.dataset.permissionEmployee=e.id;b.setAttribute('aria-pressed',String(selectedEmployee===e.id));
+    const heading=node('span','permission-hub-person-head'), identity=node('span','permission-hub-identity');
+    identity.append(node('strong','',e.name),node('span','text-secondary',e.position||''),badge(roleLabel(e.role),recoveryRoles.has(e.role)?'is-on':''));
+    if(adminChanges.has(e.id)||employeeChanges.has(e.id))identity.append(badge('수정 중','is-dirty'));
+    heading.append(identity);b.append(heading);
+    const tags=node('span','permission-hub-tags'),usable=data.modules.filter(m=>effective(e,m));
+    for(const m of usable.slice(0,4))tags.append(node('span','permission-hub-tag',m.label));
+    if(usable.length>4)tags.append(node('span','permission-hub-tag','+'+(usable.length-4)));
+    if(tags.childNodes.length)b.append(tags);people.append(b);
+   }
+   people.scrollTop=scroll;
+  }
+  function drawEmployee(){
+   employeePanel.replaceChildren();
+   const e=selected();
+   if(!e){employeePanel.append(node('p','text-secondary mb-0',requested?'선택한 직원을 현재 재직 직원 목록에서 찾을 수 없습니다.':'권한을 설정할 직원을 선택해 주세요.'));return;}
+   const header=node('div','permission-hub-detail-head'), info=node('div');
+   info.append(node('h2','h5 mb-1',e.name+(e.position?' · '+e.position:'')),node('p','small text-secondary mb-0','기본 역할: '+roleLabel(e.role)));
+   const actions=node('div','permission-hub-inline-actions');
+   for(const [v,label]of [[true,'전체 켜기'],[null,'기본값으로']]){
+    actions.append(editControl(button(label,()=>{if(blocked()||!permitted('can_bulk'))return;
+     for(const m of data.modules){if(v===true&&m.enabled===false)continue;setPatch(employeeChanges,e.id,m.key,v,employeeOriginal(e.id,m.key));}paint();checkpoint();
+    },'quick:'+label),'can_bulk'));
+   }
+   header.append(info,actions);employeePanel.append(header);
+   const admin=node('div','permission-hub-admin'),adminState=node('div','permission-hub-identity');
+   adminState.append(node('strong','','전체 관리자 지정'),badge(recoveryRoles.has(e.role)?'지정됨':adminChanges.has(e.id)?'지정 대기':'미지정',recoveryRoles.has(e.role)?'is-on':adminChanges.has(e.id)?'is-dirty':''));
+   admin.append(adminState);
+   if(!recoveryRoles.has(e.role)){
+    const promote=editControl(button(adminChanges.has(e.id)?'전체 관리자 지정 취소':'전체 관리자로 지정',()=>{
+     if(blocked()||!permitted('can_admins')||e.can_admin_target!==true)return;
+     adminChanges.has(e.id)?adminChanges.delete(e.id):adminChanges.add(e.id);paint();checkpoint();
+    },'admin:'+e.id),'can_admins');promote.setAttribute('aria-pressed',String(adminChanges.has(e.id)));admin.append(promote);
+   }else{adminState.append(node('span','small text-secondary','전체 관리자의 복구 권한은 유지됩니다.'));}
+   employeePanel.append(admin);
+   if(data.can_bulk!==true)employeePanel.append(node('p','small text-secondary','직원별 업무 권한 변경은 권한 관리자에게 요청해 주세요.'));
+   const grid=node('div','permission-hub-grid');let unknown=false;
+   for(const m of data.modules){
+    const val=employeeValue(e.id,m.key,true), changed=val!==employeeOriginal(e.id,m.key);
+    const result=draftModuleState(e,m);
+    const card=node('article','permission-hub-module');card.dataset.permissionModule=m.key;
+    if(changed)card.classList.add('is-changed');
+    const own=node('div','permission-hub-module-head'), title=node('div','permission-hub-identity');
+    title.append(node('h3','h6 mb-0',m.label));
+    const help=root.ERPPermissionHelp?.button(m.label,root.ERPPermissionHelp?.moduleText(m.key));
+    if(help){help.dataset.permissionFocus='help:'+m.key;title.append(help);}
+    own.append(title,badge(result===true?'사용 중':result===false?'미사용':grants.get(e.id)?.failed?'변경 결과 확인 필요':'변경 결과 확인 중',result===true?'is-on':''));
+    if(result==null)unknown=true;
+    card.append(own,node('p','permission-hub-module-desc',root.ERPPermissionHelp?.moduleSummary?.(m.key)||''));
+    const segments=node('div','permission-hub-segments');segments.setAttribute('role','group');segments.setAttribute('aria-label',m.label+' 직원 권한');
+    for(const [v,key]of [[null,'inherit'],[true,'yes'],[false,'no']]){
+     const b=editControl(button(describe(v),()=>{
+      if(blocked()||!permitted('can_bulk')||(v===true&&m.enabled===false))return;
+      setPatch(employeeChanges,e.id,m.key,v,employeeOriginal(e.id,m.key));paint();checkpoint();
+     },'module:'+m.key+':'+key,'permission-hub-segment'),'can_bulk',m.key);
+     b.dataset.permissionValue=key;b.setAttribute('aria-pressed',String(val===v));if(v===true&&m.enabled===false)b.dataset.permissionLocked='true';segments.append(b);
+    }
+    card.append(segments);
+    if(m.enabled===false)card.append(node('p','permission-hub-module-desc','조합 사용 중지'));
+    grid.append(card);
+   }
+   employeePanel.append(grid);
+   if(unknown)readGrantsFor(e);
+  }
+  function drawRules(host,scope,role,focusPrefix){
+   host.replaceChildren();
+   for(const [heading,items]of groups){
+    const card=node('section','permission-hub-group');card.append(node('h3','h6',heading));
+    for(const [key,label]of items){
+     const row=node('div','permission-hub-rule'),title=node('div','permission-hub-identity'),controls=node('div','permission-hub-rule-actions');
+     const id='permission-'+focusPrefix+'-'+key.replaceAll('.','-'),v=ruleValue(scope,role,key,true);
+     const titleLabel=node('label','',label);titleLabel.htmlFor=id;
+     title.append(titleLabel);const help=root.ERPPermissionHelp?.button(label,root.ERPPermissionHelp?.permissionText(key));if(help)title.append(help);
+     const disabledModule=data.modules.find(m=>m.key===permissionModule(key))?.enabled===false;
+     const checked=editControl(node('input','form-check-input'),'can_defaults',key);checked.type='checkbox';checked.id=id;checked.checked=v===true;checked.dataset.permissionFocus=id;
+     if(disabledModule&&v!==true)checked.dataset.permissionLocked='true';
+     const toggle=val=>{
+      if(blocked()||!permitted('can_defaults')||(val===true&&disabledModule))return;
+      setPatch(ruleChanges,pair(scope,role),key,val,ruleOriginal(scope,role,key));paint();checkpoint();
+     };
+     checked.onchange=()=>toggle(checked.checked);
+     const switchLabel=node('label','form-check form-switch permission-hub-rule-toggle');
+     switchLabel.append(checked,node('span','',describe(v,true)));controls.append(switchLabel);
+     if(v!==null)controls.append(editControl(button('미설정으로',()=>toggle(null),id+'-clear','btn btn-outline-secondary btn-sm'),'can_defaults',key));
+     if(disabledModule)title.append(badge('조합 사용 중지'));
+     row.append(title,controls);card.append(row);
+    }
+    host.append(card);
+   }
+  }
+  function drawDefaults(){
+   rolePills.replaceChildren();
+   defaultNote.hidden=data.can_defaults===true;
+   for(const role of coreRoles){
+    const b=queryControl(button(roleLabel(role),()=>{if(!blocked()){selectedRole=role;paint();}},'role:'+role,'permission-hub-role'));
+    b.setAttribute('aria-pressed',String(selectedRole===role));rolePills.append(b);
+   }
+   drawRules(defaultGrid,'role',selectedRole,'default');
+   advancedContents.replaceChildren();
+   if(!advancedOpen)return;
+   const toolbar=node('div','permission-hub-inline-actions'),scope=select([['position','직급별 예외 규칙'],['role','추가 역할']],'고급 규칙 구분','advanced-scope');
+   scope.value=advancedScope;scope.onchange=()=>{advancedScope=scope.value;advancedTarget='';paint();};toolbar.append(scope);
+   const keys=uniq([...(advancedScope==='position'?data.positions: ['manager','chairman']),
+    ...data.employees.map(e=>advancedScope==='role'?e.role:e.position),...data.rules.filter(r=>r.scope===advancedScope).map(r=>r.role)])
+    .filter(k=>advancedScope!=='role'||!coreRoles.includes(k)).sort((a,b)=>a.localeCompare(b,'ko'));
+   if(!keys.includes(advancedTarget))advancedTarget=keys[0]||'';
+   if(advancedTarget){
+    const which=select(keys.map(k=>[k,advancedScope==='role'?roleLabel(k):k]),advancedScope==='role'?'추가 역할 선택':'직급 선택','advanced-target');
+    which.value=advancedTarget;which.onchange=()=>{advancedTarget=which.value;paint();};toolbar.append(which);
+   }
+   advancedContents.append(toolbar);
+   if(!advancedTarget){advancedContents.append(node('p','text-secondary mb-0','등록된 직급이 없습니다.'));return;}
+   const grid=node('div','permission-hub-grid');advancedContents.append(grid);drawRules(grid,advancedScope,advancedTarget,'advanced');
+  }
   function paint(){
-   if(!data)return;toolbar.replaceChildren();body.replaceChildren();
-   if(!options.kind){for(const [k,label]of[['defaults','조합 기본 권한'],['bulk','직원별 업무 권한']]){const b=button(label,()=>{if(busy||reading)return;editRevision++;kind=k;paint();});b.classList.toggle('btn-primary',kind===k);b.classList.toggle('btn-outline-primary',kind!==k);b.classList.add('permission-mode');b.setAttribute('aria-pressed',String(kind===k));toolbar.append(b);}}
-   if(kind==='defaults'){
-    const scopeSelect=select([['role','역할별'],['position','직급별']],'기본 권한 기준');scopeSelect.value=scope;scopeSelect.dataset.erpQueryControl='';scopeSelect.onchange=()=>{scope=scopeSelect.value;role='';paint();};toolbar.append(scopeSelect);
-    const keys=[...new Set([...data.employees.map(x=>scope==='role'?x.role:x.position),...data.rules.filter(x=>x.scope===scope).map(x=>x.role),...(scope==='role'?['staff','manager','chairman','admin','admin_all']:data.positions||[])])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ko'));
-    if(!keys.includes(role))role=keys[0]||'';const roleSelect=select(keys.map(k=>[k,scope==='role'?roleLabel(k):k]),scope==='role'?'역할 선택':'직급 선택');roleSelect.value=role;roleSelect.dataset.erpQueryControl='';roleSelect.onchange=()=>{role=roleSelect.value;paint();};toolbar.append(roleSelect);
-    if(!role){body.append(node('p','text-secondary','먼저 조합 설정에서 직급을 등록해 주세요.'));lock();return;}
-    const help=node('p','text-secondary','역할·직급의 기본 권한을 정합니다. 직원별 사용·사용 안 함 설정과 결재로 받은 권한은 유지됩니다. 전체 관리자의 복구 권한은 별도로 유지됩니다.');body.append(help);
-    for(const [key,label]of catalog){const row=node('div','permission-setting-row'),s=select([['unset','미설정'],['yes','사용'],['no','사용 안 함']],label+' 기본 권한');s.id='permission-default-'+key.replaceAll('.','-');const base=defaultValue(key),patch=pending[groupKey()]?.[key];s.value=(patch===undefined?base:patch)===true?'yes':(patch===undefined?base:patch)===false?'no':'unset';
-     const module=data.modules.find(m=>m.key===permissionModule(key));if(module?.enabled===false){s.querySelector('option[value="yes"]').disabled=true;row.append(node('span','badge text-bg-secondary','조합 사용 중지'));}
-     s.onchange=()=>{const value=s.value==='yes'?true:s.value==='no'?false:null,k=groupKey();pending[k]||={};if(value===base)delete pending[k][key];else pending[k][key]=value;lock();};row.prepend(titleWithHelp(label,s,root.ERPPermissionHelp?.permissionText(key)),s);body.append(row);}
-    if(!data.can_defaults)body.prepend(node('p','alert alert-info','기본 권한 변경은 조합 전체 관리자만 할 수 있습니다. 현재 기준은 조회할 수 있습니다.'));
-   }else if(kind==='bulk'){
-    body.append(node('p','text-secondary','직원을 고른 뒤 업무를 한 번에 사용하거나 사용 안 함으로 바꿀 수 있습니다. 확인·저장을 눌러야 적용됩니다.'));
-    const people=select([['','직원 선택'],...data.employees.map(e=>[e.id,e.name+(e.position?' · '+e.position:'')+' · '+roleLabel(e.role)])],'업무 권한을 변경할 직원');people.id='permission-employee';people.dataset.erpQueryControl='';people.value=employeeId;people.onchange=()=>{employeeId=people.value;paint();};
-    const picker=node('div','permission-employee-picker');picker.append(titleWithHelp('직원 선택',people,'한 사람씩 업무 범위를 정합니다. 다른 직원을 골랐다 돌아오면 아직 저장하지 않은 설정을 이어서 확인할 수 있습니다. 저장은 현재 선택한 직원에게만 적용됩니다.'),people);body.append(picker);
-    if(!activeEmployee()){body.append(node('p','text-secondary mt-3',employeeId?'이 직원은 현재 변경 대상에서 확인되지 않습니다. 최신 권한 확인 후 대상을 다시 선택해 주세요.':'권한을 설정할 직원을 선택해 주세요.'));lock();controlsCheckpoint();return;}
-    const quick=node('div','permission-quick-actions d-flex flex-wrap align-items-center gap-2 my-3'),enable=button('모두 사용',()=>setAllEmployeeValues(true)),disable=button('모두 사용 안 함',()=>setAllEmployeeValues(false));enable.dataset.permissionEdit='';disable.dataset.permissionEdit='';quick.append(enable,disable);
-    const quickHelp=root.ERPPermissionHelp?.button('업무 권한 한 번에 선택','모두 사용은 이 조합에서 사용 중인 업무를 한꺼번에 사용으로 선택합니다. 회계·인사·권한 관리도 포함되므로 모든 업무를 맡길 직원인지 먼저 확인하세요.\n\n모두 사용 안 함은 직원별 업무 설정을 모두 사용 안 함으로 선택합니다. 필요한 업무만 아래에서 다시 조정할 수도 있습니다.\n\n전체 관리자 역할을 지정·해제하는 기능과는 다릅니다. 전체 관리자의 복구 권한이나 결재로 따로 받은 권한은 별도 관리하며, 결재·서명·투표는 문서별 담당자와 업무 상태도 확인합니다.');if(quickHelp)quick.append(quickHelp);body.append(quick);
-    for(const m of data.modules){const row=node('div','permission-setting-row'),s=select([['inherit','기본 권한 따름'],['yes','사용'],['no','사용 안 함']],m.label+' 직원 권한');s.id='permission-bulk-'+m.key;const value=Object.hasOwn(access(),m.key)?access()[m.key]:employeeValue(employeeId,m.key);s.value=value===true?'yes':value===false?'no':'inherit';if(!m.enabled)s.querySelector('option[value="yes"]').disabled=true;s.onchange=()=>{setEmployeeValue(m.key,s.value==='yes'?true:s.value==='no'?false:null);lock();};row.append(titleWithHelp(m.label,s,root.ERPPermissionHelp?.moduleText(m.key)),s);if(!m.enabled)row.append(node('span','badge text-bg-secondary','조합 사용 중지'));body.append(row);}
-    if(!data.can_bulk)body.prepend(node('p','alert alert-info','직원별 업무 권한 변경은 권한 관리자에게 요청해 주세요.'));
+   const previous=document.activeElement?.dataset.permissionFocus;
+   for(const [k,pane]of Object.entries(panels)){
+    const on=k===mode;pane.hidden=!on||!data;
+    tabButtons[k].setAttribute('aria-selected',String(on));tabButtons[k].tabIndex=on?0:-1;
+   }
+   if(data){
+    if(mode==='staff'){drawPeople();drawEmployee();}
+    else drawDefaults();
    }else{
-    const admins=kind==='admins';
-    if(admins&&data.can_admins!==true){body.append(node('p','alert alert-info','전체 관리자 지정은 같은 조합의 전체 관리자만 할 수 있습니다.'));lock();return;}
-    body.append(node('p',admins?'alert alert-warning':'text-secondary',admins?'선택한 사람을 이 조합의 전체 관리자로 지정합니다. 조합 전체 업무와 권한 설정을 관리할 수 있으므로 필요한 사람만 선택하세요. 한 명이라도 처리할 수 없으면 모두 취소됩니다.':'변경할 사람과 업무만 선택하세요. 한 명이라도 저장할 수 없으면 모두 취소됩니다.'));
-    const people=node('fieldset','permission-people'),legend=node('legend','h6','권한 받을 사람');people.append(legend);
-    const eligible=data.employees.filter(e=>!admins||e.can_admin_target===true);
-    for(const e of eligible){const l=node('label','form-check border rounded p-2'),check=node('input','form-check-input ms-0 me-2');check.type='checkbox';check.dataset.permissionTarget=e.id;check.checked=chosen.has(e.id);check.onchange=()=>{check.checked?chosen.add(e.id):chosen.delete(e.id);lock();};l.append(check,document.createTextNode(e.name+(e.position?' · '+e.position:'')+' · '+roleLabel(e.role)));people.append(l);}body.append(people);
-    if(!eligible.length)body.append(node('p','text-secondary','지정할 수 있는 사람이 없습니다.'));
-   }lock();controlsCheckpoint();
+    people.replaceChildren();employeePanel.replaceChildren();rolePills.replaceChildren();defaultGrid.replaceChildren();advancedContents.replaceChildren();
+   }
+   lock();
+   if(previous){
+    const next=[...container.querySelectorAll('[data-permission-focus]')].find(n=>n.dataset.permissionFocus===previous&&n.getClientRects().length&&!n.disabled);
+    if(next&&next!==document.activeElement)next.focus({preventScroll:true});
+   }
   }
-  async function read(merge=false){if(busy||reading)return;const ticket=++epoch,readOwner=options.owner?.()||owner;if(readOwner!==owner){owner=readOwner;known=false;data=null;pending={};employeeDrafts=Object.create(null);employeeId='';chosen.clear();body.replaceChildren();body.hidden=true;status.textContent='현재 조합 권한을 다시 확인해 주세요.';lock();return;}reading=true;lock();status.textContent='현재 권한을 확인하고 있습니다.';
-   try{const next=await rpc({p_action:'get'},true);if(!current(ticket))return;data=next;known=true;body.hidden=false;
-    if(merge){for(const [group,patch]of Object.entries(pending)){const [s,r]=group.split('\n');for(const [key,v]of Object.entries(patch)){const base=data.rules.find(x=>x.scope===s&&x.role===r&&x.permission===key)?.enabled??null;if(base===v)delete patch[key];}}for(const [id,patch]of Object.entries(employeeDrafts)){if(!data.employees.some(e=>e.id===id))continue;for(const [key,value]of Object.entries(patch))if(employeeValue(id,key)===value)delete patch[key];}chosen=new Set([...chosen].filter(id=>data.employees.some(e=>e.id===id&&(kind!=='admins'||e.can_admin_target===true))));}
-    status.textContent=dirty()?'입력 내용은 유지했습니다. 변경 내용을 확인한 뒤 저장하세요.':'최신 권한을 불러왔습니다.';paint();
-   }catch(_){if(current(ticket)){known=false;status.textContent='권한을 확인하지 못했습니다. 입력 내용은 유지됩니다. 최신 권한 확인을 눌러 다시 시도해 주세요.';}}
-   finally{if(current(ticket)){reading=false;lock();}}
+  async function rpc(name,args,signal){
+   let q=client.rpc(name,args);if(signal&&typeof q.abortSignal==='function')q=q.abortSignal(signal);
+   const r=await q;if(r.error)throw r.error;return r.data;
   }
-  async function commit(){if(busy||reading||confirming||!mayChange()||!dirty())return;const initial=snapshot(),ticket=epoch;let args,message;
-   if(kind==='defaults'){const patch=pending[groupKey()];if(!patch||!Object.keys(patch).length)return;args={p_action:'defaults',p_scope:scope,p_role:role,p_rules:{...patch},p_revision:data.revision};message=(scope==='role'?roleLabel(role):role)+'의 기본 권한을 변경할까요?\n'+Object.entries(patch).map(([k,v])=>(labels[k]||'업무')+': '+(defaultValue(k)===null?'미설정':setting(defaultValue(k)))+' → '+(v===null?'미설정':setting(v))).join('\n');
-   }else if(kind==='admins'){
-    if(!chosen.size||[...chosen].some(id=>!data.employees.some(e=>e.id===id&&e.can_admin_target===true)))return;
-    args={p_action:'admins',p_targets:[...chosen],p_revision:data.revision};
-    message=[...chosen].map(id=>{const e=data.employees.find(x=>x.id===id);return e.name+(e.position?' · '+e.position:'')+': '+roleLabel(e.role)+' → 전체 관리자';}).join('\n')+'\n\n선택한 사람에게 이 조합의 전체 관리자 권한을 부여할까요?';
-   }else{const employee=activeEmployee();if(!employee||!Object.keys(access()).length)return;args={p_action:'bulk',p_targets:[employeeId],p_access:{...access()},p_revision:data.revision};message=employee.name+'\n'+Object.entries(access()).map(([k,v])=>'  '+(data.modules.find(m=>m.key===k)?.label||'업무')+': '+setting(employeeValue(employeeId,k))+' → '+setting(v)).join('\n')+'\n\n이 직원의 업무 권한을 변경할까요?';}
-   let confirmed=false;confirming=true;try{confirmed=await root.CoopDialog.confirm(message);}finally{confirming=false;}if(!confirmed||!current(ticket)||snapshot()!==initial)return;
-   busy=true;lock();try{const next=await rpc(args);if(!current(ticket))return;data=next;if(kind==='defaults')delete pending[groupKey()];else if(kind==='bulk')delete employeeDrafts[employeeId];else chosen.clear();status.textContent=kind==='admins'?'전체 관리자로 지정했습니다.':'업무 권한을 저장했습니다.';paint();await root.CoopDialog.alert(status.textContent);}
-   catch(e){if(current(ticket))status.textContent=e?.code==='PT409'?'다른 담당자가 권한을 변경했습니다. 입력 내용은 유지됩니다. 최신 권한 확인 후 다시 검토하세요.':'저장 결과를 확인하지 못했습니다. 입력 내용은 유지됩니다. 최신 권한 확인으로 상태를 확인해 주세요.';}
-   finally{if(current(ticket)){busy=false;lock();}}
+  function checkedConfig(value){
+   if(!value||typeof value.revision!=='string'||!value.revision||!['rules','employees','modules','overrides'].every(k=>Array.isArray(value[k])))throw Error('PERMISSION_CONFIG_INVALID');
+   return {...value,positions:Array.isArray(value.positions)?value.positions:[]};
   }
-  const controller={read,dirty,writing:()=>busy||reading,busy:()=>busy||reading||dirty(),needsLeaveProtection:()=>busy||dirty(),invalidate(){epoch++;known=false;reading=false;busy=false;data=null;pending={};employeeDrafts=Object.create(null);employeeId='';chosen.clear();body.replaceChildren();body.hidden=true;status.textContent='현재 계정의 권한을 다시 확인해 주세요.';lock();}};container.permissionController=controller;controllers.add(controller);return controller;
+  function rebase(){
+   for(const [id,patch]of employeeChanges){for(const [key,v]of patch)if(v===employeeOriginal(id,key))patch.delete(key);if(!patch.size)employeeChanges.delete(id);}
+   for(const [g,patch]of ruleChanges){const [scope,role]=JSON.parse(g);for(const [key,v]of patch)if(v===ruleOriginal(scope,role,key))patch.delete(key);if(!patch.size)ruleChanges.delete(g);}
+   for(const id of adminChanges){const e=data.employees.find(x=>x.id===id);if(e&&recoveryRoles.has(e.role))adminChanges.delete(id);}
+  }
+  async function read(merge=false){
+   if(blocked()||!ownerNow())return;
+   if(ownerNow()!==owner){invalidate();owner=ownerNow();}
+   const ticket=++epoch;const ctl=new AbortController();readAbort=ctl;stopGrantRead();grants.clear();
+   reading=true;lock();status.textContent='현재 권한을 확인하고 있습니다.';
+   const timer=setTimeout(()=>ctl.abort(),15000);
+   try{
+    const next=checkedConfig(await rpc('erp_permission_config',{p_action:'get'},ctl.signal));
+    if(!current(ticket))return;
+    data=next;known=true;revisionConflict=false;
+    if(merge)rebase();
+    if(firstPick){selectedEmployee=requested?data.employees.find(e=>e.id===requested)?.id||'':data.employees[0]?.id||'';firstPick=false;}
+    else if(selectedEmployee&&!selected())selectedEmployee='';
+    status.textContent=dirty()?'작성 중인 변경은 유지했습니다.':'최신 권한을 불러왔습니다.';
+   }catch(error){if(current(ticket)){
+    if(error?.code==='42501'){invalidate();status.textContent='현재 권한 관리 화면을 사용할 수 없습니다.';}
+    else{known=false;status.textContent='권한을 확인하지 못했습니다. 최신 권한 확인을 눌러 다시 시도해 주세요.';}
+   }}
+   finally{clearTimeout(timer);if(current(ticket)){readAbort=null;reading=false;paint();checkpoint();}}
+  }
+  function cancel(){
+   if(blocked()||!dirty())return;
+   employeeChanges.clear();ruleChanges.clear();adminChanges.clear();
+   status.textContent=revisionConflict?'변경을 취소했습니다. 최신 권한을 다시 확인해 주세요.':'변경을 취소했습니다.';
+   paint();checkpoint();
+  }
+  function plan(){
+   const jobs=[];
+   const targets=[...adminChanges].sort();
+   if(targets.length&&(!permitted('can_admins')||targets.some(id=>!data.employees.find(e=>e.id===id&&e.can_admin_target===true))))throw Error('TARGET_CHANGED');
+   for(let i=0;i<targets.length;i+=100){
+    const ids=targets.slice(i,i+100);
+    jobs.push({op:{p_action:'admins',p_targets:ids},amount:ids.length,deleteApplied:()=>ids.forEach(id=>adminChanges.delete(id)),
+     lines:ids.map(id=>data.employees.find(e=>e.id===id).name+': 전체 관리자로 지정')});
+   }
+   for(const [g,patch]of ruleChanges){
+    const [scope,role]=JSON.parse(g);
+    if(!permitted('can_defaults')||[...patch].some(([key,v])=>v===true&&data.modules.find(m=>m.key===permissionModule(key))?.enabled===false))throw Error('TARGET_CHANGED');
+    jobs.push({op:{p_action:'defaults',p_scope:scope,p_role:role,p_rules:Object.fromEntries(patch)},amount:patch.size,deleteApplied:()=>ruleChanges.delete(g),
+     lines:[(scope==='role'?roleLabel(role):role)+' 기본 권한',...[...patch].map(([k,v])=>(labels[k]||k)+': '+describe(ruleOriginal(scope,role,k),true)+' → '+describe(v,true))]});
+   }
+   const employeeId=String(options.actorEmployeeId||'');
+   const changedEmployees=[...employeeChanges].sort(([a],[b])=>Number(a===employeeId)-Number(b===employeeId));
+   for(const [id,patch]of changedEmployees){
+    const employee=data.employees.find(e=>e.id===id);
+    if(!permitted('can_bulk')||!employee||[...patch].some(([k,v])=>!data.modules.some(m=>m.key===k&&(v!==true||m.enabled!==false))))throw Error('TARGET_CHANGED');
+    jobs.push({op:{p_action:'bulk',p_targets:[id],p_access:Object.fromEntries(patch)},amount:patch.size,deleteApplied:()=>employeeChanges.delete(id),
+     lines:[employee.name+' 직원별 권한',...[...patch].map(([k,v])=>(data.modules.find(m=>m.key===k)?.label||k)+': '+describe(employeeOriginal(id,k))+' → '+describe(v))]});
+   }
+   return jobs;
+  }
+  async function commit(){
+   if(blocked()||!known||revisionConflict||!dirty())return;
+   const ticket=epoch;let jobs;
+   try{jobs=plan();}catch(_){status.textContent='변경 권한 또는 대상이 달라졌습니다. 최신 권한을 확인한 뒤 다시 검토해 주세요.';return;}
+   let accept=false;confirming=true;lock();
+   try{accept=await root.CoopDialog.confirm('아래 권한 변경을 저장할까요?\n\n'+jobs.map(job=>job.lines.join('\n')).join('\n\n'));}
+   catch(_){if(current(ticket))status.textContent='변경 내용을 확인하지 못했습니다.';}
+   finally{if(current(ticket)){confirming=false;lock();}}
+   if(!accept||!current(ticket))return;
+   writing=true;lock();stopGrantRead();grants.clear();
+   status.textContent='변경한 권한을 저장하고 있습니다.';
+   let applied=0;
+   try{
+    for(const job of jobs){
+     if(!current(ticket))return;
+     const next=checkedConfig(await rpc('erp_permission_config',{...job.op,p_revision:data.revision}));
+     if(!current(ticket))return;
+     data=next;job.deleteApplied();applied+=job.amount;
+    }
+    status.textContent='업무 권한을 저장했습니다.';
+   }catch(e){
+    if(current(ticket)){
+     known=false;revisionConflict=e?.code==='PT409';
+     const prefix=applied?applied+'건은 저장됐습니다. ':'';
+     status.textContent=prefix+(revisionConflict?'다른 담당자가 권한을 변경했습니다. 남은 입력은 유지됩니다. 최신 권한을 확인한 뒤 다시 검토해 주세요.':
+      '저장 결과를 확인하지 못했습니다. 남은 입력은 유지됩니다. 최신 권한 확인으로 상태를 확인해 주세요.');
+    }
+   }finally{if(current(ticket)){writing=false;paint();checkpoint();}}
+  }
+  function invalidate(){
+   ++epoch;readAbort?.abort();readAbort=null;stopGrantRead();grants.clear();known=false;data=null;reading=false;writing=false;confirming=false;revisionConflict=false;
+   employeeChanges.clear();ruleChanges.clear();adminChanges.clear();firstPick=true;selectedEmployee='';advancedOpen=false;advanced.open=false;
+   status.textContent='현재 계정의 권한을 다시 확인해 주세요.';paint();
+  }
+  const controller={read,dirty,writing:()=>reading||writing,busy:()=>reading||writing||dirty(),needsLeaveProtection:()=>writing||dirty(),invalidate};
+  container.permissionController=controller;controllers.add(controller);paint();
+  return controller;
  }
- function dialog(client,kind,owner){if(!['defaults','bulk','admins'].includes(kind))return;const title={defaults:'조합 기본 업무 권한',bulk:'직원별 업무 권한',admins:'전체 관리자 일괄 지정'}[kind];let modal=document.querySelector('dialog[data-permission-editor="'+kind+'"]');if(!modal){modal=node('dialog','permission-settings-dialog');modal.dataset.permissionEditor=kind;modal.setAttribute('aria-label',title);const heading=node('div','d-flex align-items-center justify-content-between mb-3');heading.append(node('h2','h4 mb-0',title));heading.append(button('닫기',()=>{if(modal.permissionController?.writing())return;modal.close();}));modal.append(heading);document.body.append(modal);mount(client,modal,{kind,owner});modal.addEventListener('cancel',e=>{if(modal.permissionController.writing())e.preventDefault();});}
-  modal.showModal();void modal.permissionController.read(true);return modal.permissionController;
- }
- // Resume and dialog controls still wait for reads. Only drafts and saves protect leaving.
  root.addEventListener('beforeunload',e=>{if([...controllers].some(c=>c.needsLeaveProtection())){e.preventDefault();e.returnValue='';}});
- root.ERPPermissionSettings=Object.freeze({mount,dialog,busy:()=>[...controllers].some(c=>c.busy()),invalidate:()=>controllers.forEach(c=>c.invalidate()),catalog,permissionModule,version:'1.2.2'});
+ root.ERPPermissionSettings=Object.freeze({mount,busy:()=>[...controllers].some(c=>c.busy()),invalidate:()=>controllers.forEach(c=>c.invalidate()),catalog,permissionModule,version:'2.0.0'});
 })(window);

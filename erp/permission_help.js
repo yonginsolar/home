@@ -1,4 +1,4 @@
-/* Permission help 1.0.0 — explanations only; no authority or business requests. */
+/* Permission help 1.1.0 — explanations only; no authority or business requests. */
 (function(root){
  'use strict';
  const modules=Object.freeze({
@@ -25,8 +25,24 @@
   'accounting.view':'장부·전표와 회계 현황을 조회하는 권한입니다. 확인·검토만 맡길 때 사용하고, 거래를 등록·수정하려면 회계 등록·수정 권한을 따로 설정하세요.',
   'accounting.edit':'거래·전표 등 회계 내역을 등록·수정하는 권한입니다. 회계 조회와 함께 실제 담당자에게만 사용을 권합니다. 마감·연동 내역의 기존 수정 제한은 그대로 적용됩니다.'
  });
+ const summaries=Object.freeze({
+  approval:'품의·지출결의·휴가·공문 기안 및 결재',
+  mypage:'개인 급여명세·휴가·계약서·증명서 확인',
+  accounting:'장부·전표·결산과 세무 업무',
+  hr:'직원 등록, 급여·근태 관리',
+  site_admin:'홈페이지 콘텐츠와 우리 조합 발전소 관리',
+  member_admin:'조합원 명부, 출자금·배당·포인트 관리',
+  education:'교육·행사 등록, 참가·출석 관리',
+  audit:'주요 변경·발급·삭제 작업 이력 조회',
+  permission:'직원별 업무 권한 · 관리자 지정',
+  minutes:'이사회·총회 진행 및 회의 자료 관리',
+  documents:'정관·규정·공문과 의사록 관리',
+  signature:'서명 대상과 서명 진행 상태 관리',
+  vote:'후보·선거권자·투표·개표 관리'
+ });
+ function moduleSummary(key){return summaries[key]||'';}
  function moduleText(key){const v=modules[key];return v?'무슨 업무인가요?\n'+v[0]+'\n\n사용하면\n'+v[1]+'\n\n사용 안 함이면\n'+v[2]:'';}
  function permissionText(key){const moduleKey={member:'member_admin',site:'site_admin'}[key.split('.')[0]]||key.split('.')[0],text=permissions[key]||modules[moduleKey]?.[0];return text?text+'\n\n어느 범위에 적용되나요?\n선택한 역할 또는 직급의 기준만 정합니다. 사용 안 함은 이 기준에서 권한을 주지 않는 설정이고, 미설정은 별도 지정이 없는 상태입니다. 다른 역할·직급의 허용이나 직원별 사용 설정·결재로 받은 권한이 있으면 최종 권한이 달라질 수 있습니다.':'';}
  function helpButton(title,text){if(!text)return null;const b=document.createElement('button');b.type='button';b.className='coop-workflow-help permission-help';b.textContent='?';b.dataset.workflowHelpOptional='';b.setAttribute('aria-label',title+' 도움말');b.setAttribute('title',title+' 도움말');b.setAttribute('aria-haspopup','dialog');b.onclick=event=>{event.preventDefault();event.stopPropagation();if(root.CoopWorkflowHelp?.visible()===false)return;b.focus({preventScroll:true});void root.CoopDialog?.alert(text,{title:title+' 도움말'});};return b;}
- root.ERPPermissionHelp=Object.freeze({moduleText,permissionText,button:helpButton,version:'1.0.0'});
+ root.ERPPermissionHelp=Object.freeze({moduleText,moduleSummary,permissionText,button:helpButton,version:'1.1.0'});
 })(window);
