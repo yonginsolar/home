@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: v1.3.12 | 2026-11-24 — Modern Navy contract document layout with full hash preservation. */
+/* Version: v1.3.13 | 2026-12-03 — 인사 문서 내비게이션과 이력 재시도. */
 'use strict';
 
 const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -214,15 +214,24 @@ function requestContractTransition(action) {
 
 function returnToContractOwner() {
   if (state.busy || state.transitionPending) return;
-  const target = new URL(state.admin && !state.forceSelf ? 'admin_employee.html' : 'mypage.html', location.href).href;
+  const target = new URL(state.admin && !state.forceSelf ? 'admin_employee.html' : 'mypage.html', location.href);
+  if (state.admin && !state.forceSelf && state.employee?.emp_id) target.searchParams.set('employee', state.employee.emp_id);
+  navigateContractTask(target.href);
+}
+
+function navigateContractTask(target) {
+  if (state.busy || state.transitionPending) return;
   try {
     // The workspace owns retained drafts and revalidates access before revealing them.
-    if (window.parent !== window && window.parent.ErpWorkspaceShell?.navigate(target)) return;
+    if (window.parent !== window && window.parent.ErpWorkspaceShell?.navigate) return window.ErpWorkspaceResume.navigate(target);
   } catch (_) {
     showAlert('이전 화면으로 이동하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     return;
   }
-  requestContractTransition(() => { resetContractEditTracking(); location.href = target; });
+  requestContractTransition(() => {
+    resetContractEditTracking();
+    window.ErpWorkspaceResume.navigate(target);
+  });
 }
 
 function finishContractTransition(discard) {
@@ -249,6 +258,7 @@ function switchContractEmployee(select) {
     state.detailRevision++;
     state.employee = target;
     select.value = target.emp_id;
+    updateContractHrNav?.();
     state.editing = null;
     state.amendmentBaseTerms = null;
     state.customTerms = [];
@@ -514,13 +524,14 @@ function renderHistory() {
   const heading = document.getElementById('historyHeading');
   const list = document.getElementById('historyList');
   const legacyWrap = document.getElementById('legacyContractWrap');
+  document.getElementById('refreshButton').hidden = !state.contractLoadError;
   updateContractReadActions();
   heading.textContent = `${state.employee?.emp_name || '직원'} 계약 이력`;
   const unverified = !state.contractsLoaded;
   const notice = state.contractsLoading
     ? '<div class="small text-muted py-3" role="status">계약 이력을 불러오고 있습니다.</div>'
     : state.contractLoadError
-      ? `<div class="small text-danger py-3" role="alert">계약 이력을 불러오지 못했습니다.${state.contracts.length ? ' 이전 목록을 표시합니다.' : ''} 새로고침 버튼으로 다시 확인해 주세요.</div>` : '';
+      ? `<div class="small text-danger py-3" role="alert">계약 이력을 불러오지 못했습니다.${state.contracts.length ? ' 이전 목록을 표시합니다.' : ''}</div>` : '';
   list.innerHTML = notice + (state.contracts.length ? state.contracts.map((contract) => `
       <button type="button" class="history-item w-100 text-start" data-contract-id="${escapeHtml(contract.id)}" ${unverified ? 'disabled' : ''}>
         <div class="d-flex justify-content-between gap-2 align-items-start">
@@ -1576,6 +1587,7 @@ async function saveDraft(submitAfter, button) {
     state.editing = saved;
     state.editorBaseline = contractEditorSnapshot();
     state.previewDirty = false;
+    window.ErpWorkspaceResume?.checkpoint(document.getElementById('workspace'));
     if (submitAfter) {
       const { data: submitted, error: submitError } = await db.rpc('erp_submit_employment_contract', { p_contract_id: saved.id });
       if (submitError) throw submitError;
@@ -2161,6 +2173,7 @@ async function registerUpload(event) {
       p_terms: terms
     });
     if (error) throw error;
+    window.ErpWorkspaceResume?.checkpoint(document.getElementById('uploadModal'));
     resetContractEditTracking();
     state.editing = null;
     state.uploadAttempt = null;
@@ -2191,6 +2204,7 @@ function observeContractAttachmentContext() {
   }).observe(window.frameElement, {attributes:true,attributeOldValue:true,attributeFilter:['hidden']});
 }
 
+let updateContractHrNav=null;
 async function boot() {
   observeContractAttachmentContext();
   alertModal = new bootstrap.Modal(document.getElementById('alertModal'));
@@ -2229,6 +2243,12 @@ async function boot() {
     await loadEmployees();
     renderEmployeeSelect();
     if (bindInitialContractEmployee()) return;
+    if (state.admin && !state.forceSelf && window.HrWorkflowNav && !window.ExpoRuntimeBridge) {
+      updateContractHrNav=window.HrWorkflowNav.mount(document.getElementById('contractHrNav'),{
+        employee:()=>state.employee?.emp_id,navigate:navigateContractTask
+      });
+      document.getElementById('backButton').hidden=true;
+    }
     await loadContracts();
     document.getElementById('backButton').textContent = state.admin && !state.forceSelf ? '직원관리로' : '마이페이지로';
     document.getElementById('backButton').addEventListener('click', returnToContractOwner);

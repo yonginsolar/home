@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: v1.3.12 | Change: 2026-11-08 - Current history verification and self retry. -->
+<!-- Version: v1.3.13 | 인사 문서 내비게이션 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -117,6 +117,7 @@
     @media print{
       @page{size:A4;margin:14mm}body{background:#fff!important;padding:0!important}.no-print,#appShell,#loadingScreen,.modal{display:none!important}#printRoot{display:block!important}.document-paper{border:0;box-shadow:none;max-width:none;padding:0;font-size:10.5pt}.document-paper h1{font-size:20pt}.document-paper h2{font-size:11.5pt}.document-paper table,.document-paper th,.document-paper td{font-size:10.2pt}.document-paper .hash-note,.document-paper .integrity-note{font-size:9.5pt}
     }
+    #backButton[hidden],#refreshButton[hidden]{display:none!important}
   </style>
   <meta name="erp-workspace-revision" content="20261010.9">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261130-governance-1" integrity="sha384-QX+A69n9hgtT0Mxs+oidSuadliDrA75mbt3B452wNIHfp8PfjjSu/8VC/55uHT64" crossorigin="anonymous">
@@ -125,6 +126,8 @@
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./admin_employee_v2.css?v=2.0.1" integrity="sha384-sP8zTfR/53IcKQfFl+VrwMpBg7LZ+Mlbz+brH3+Vav/8evyazFeTKs+HoUeXEei8" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/hr_workflow_nav.css?v=20261203-batch3-1" integrity="sha384-yRQXUn/+wtQdOIJQKTQeoOhZ7djAL0nTTJ7+PMy1+B6W6ZqrNETIOx/CSHnBiXA/" crossorigin="anonymous">
+  <script src="/erp/hr_workflow_nav.js?v=20261203-batch3-1" integrity="sha384-vC3cpDl8cf4r5sbAM1djq3oQr4JGRsgeCa8wTmCTSUAJ7TIPal5P6Y2THMhlSd6T" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 <body class="erp-unified erp-page-contracts erp-ui-v2">
@@ -136,6 +139,11 @@
 
   <main id="appShell" class="page-shell hidden">
     <section class="surface">
+      <nav class="hr-workflow-nav no-print" id="contractHrNav" aria-label="인사 업무" hidden>
+        <a data-hr-route="employees" href="/erp/admin_employee.html">← 직원 관리</a>
+        <span aria-current="page">근로계약서</span>
+        <a data-hr-route="insurance" href="/erp/hr_insurance.html">입사·퇴사 4대보험</a>
+      </nav>
       <header class="page-header">
         <div>
           <h1 class="page-title fs-3">📄 근로계약서 관리</h1>
@@ -170,7 +178,7 @@
         <aside class="contract-sidebar">
           <div class="d-flex justify-content-between align-items-center mb-3">
             <h2 class="h6 fw-bold mb-0" id="historyHeading">계약 이력</h2>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="refreshButton" aria-label="계약 이력 새로고침"><i class="bi bi-arrow-clockwise"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="refreshButton" hidden>다시 확인</button>
           </div>
           <div id="historyList"></div>
           <div id="legacyContractWrap" class="mt-3 hidden"></div>
@@ -217,6 +225,6 @@
       <div class="modal-footer"><button type="button" class="btn btn-primary" data-bs-dismiss="modal">계속 작성</button><button type="button" class="btn btn-outline-danger" id="discardContractButton">변경사항 버리고 이동</button></div>
     </div></div>
   </div>
-  <script src="employment_contracts_wage_v6.js" integrity="sha384-79v6vj6eJ5e7frXmJFup00X9OsB5bbHf90LsDOah1N6tMGz3W2N0TOAD1qb0HDgm" crossorigin="anonymous"></script>
+  <script src="employment_contracts_wage_v6.js?v=20261203-batch3-1" integrity="sha384-EWGVgXPuRwFF0Ed1g1+IYDNQCuKlt/AsuIx3BD3Eflm9uOuXy+k3nx098Uvmm15h" crossorigin="anonymous"></script>
 </body>
 </html>

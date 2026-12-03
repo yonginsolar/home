@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.197 | 연차 달력 오늘 전용 테두리 제거 -->
+<!-- Version: v1.2.198 | 활성 조합 강사비 결재 연결 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.197 | approval.html');</script>
+  <script>console.log('[Version] v1.2.198 | approval.html');</script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
@@ -12458,12 +12458,12 @@ function canUseApprovalExpenseSubType(value) {
 
 let approvalInstructorWork=null, approvalInstructorBatchRead=null, approvalInstructorCalculatorRead=null, approvalInstructorTaxRead=null;
 const approvalInstructorReceiptIds=new WeakMap();
-function approvalInstructorYongin() {
+function approvalInstructorAvailable() {
     return approvalBootstrapReady && !approvalFormReadInvalidated && !window.ExpoRuntimeBridge && !isSunVillageApproval()
-        && getApprovalScopedCoopId()==='a4e65bb0-aa8e-4cef-a895-cd7865a67fef' && canPerform('approval.view');
+        && Boolean(getApprovalScopedCoopId()) && canPerform('approval.view');
 }
 function approvalInstructorWritable() {
-    return approvalInstructorYongin() && approvalExpenseSnapshotSupported
+    return approvalInstructorAvailable() && approvalExpenseSnapshotSupported
         && canPerform('approval.submit') && permissionSet instanceof Set && permissionSet.has('accounting.edit');
 }
 function approvalInstructorMode() {
@@ -20866,7 +20866,7 @@ async function openRelView(docId) {
 }
 
 async function mountApprovalInstructorDetail(host,doc,current) {
-    if(doc.doc_type!=='강사비 지급결의'||!approvalInstructorYongin())return;
+    if(doc.doc_type!=='강사비 지급결의'||!approvalInstructorAvailable())return;
     const batch=doc.expense_snapshot?.instructor_batch?.payload;
     if(!Array.isArray(batch?.payees)||!Array.isArray(batch?.cases))return;
     const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
@@ -20874,7 +20874,7 @@ async function mountApprovalInstructorDetail(host,doc,current) {
     status.setAttribute('role','status');
     panel.append(el('h3','강사별 증빙과 지급 확인','h6'),content,status);
     host.append(panel);
-    const canBook=()=>current()&&approvalInstructorYongin()&&permissionSet instanceof Set
+    const canBook=()=>current()&&approvalInstructorAvailable()&&permissionSet instanceof Set
         && permissionSet.has('accounting.edit')&&['완료','실물결재완료'].includes(doc.status);
     const read=async()=>{
         const [a,b]=await Promise.all([_supabase.rpc('erp_instructor_evidence_for_doc',{p_document_id:doc.id}),

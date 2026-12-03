@@ -1,4 +1,4 @@
-/* v1.0.4 — Retained settings with narrow checklist destinations. */
+/* v1.0.5 — Retained settings with the dedicated page title. */
 (function (global) {
   'use strict';
   const isPage = new URLSearchParams(global.location.search).get('section') === 'settings';
@@ -66,7 +66,7 @@
     root.querySelector('.modal-title').id = 'coopSettingsPageTitle';
     root.querySelector('.modal-body').className = 'coop-settings-body';
     document.body.classList.add('erp-page-coop-settings');
-    document.title = '조합 설정';
+    document.title = '조합 기본 설정';
     const loadingTitle = document.querySelector('#hrLoadingScreen .fw-bold');
     if (loadingTitle) loadingTitle.textContent = '조합 설정을 준비하고 있습니다';
   }

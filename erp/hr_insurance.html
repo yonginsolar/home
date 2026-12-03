@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: 1.1.11 | 2026-11-16 Preserve the selected employee after list refresh -->
+<!-- Version: 1.1.12 | 인사 문서 내비게이션 -->
 <html lang="ko" data-bs-theme="light">
 <head>
  <meta name="erp-input-labels-revision" content="20261115.1">
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <meta name="robots" content="noindex,nofollow,noarchive"><meta name="erp-hr-insurance-version" content="1.1.11">
+ <meta name="robots" content="noindex,nofollow,noarchive"><meta name="erp-hr-insurance-version" content="1.1.12">
  <title>입사·퇴사 신고 서류</title>
  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
@@ -21,6 +21,7 @@
  <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
  <style>
   :root{color-scheme:light}body{background:#eef2f7;color:#172033;font-family:system-ui,'Malgun Gothic',sans-serif;word-break:keep-all;padding:24px}main{max-width:1280px;margin:auto}.surface{background:white;border:1px solid #dae1eb;border-radius:18px;padding:24px;margin-bottom:18px}.layout{display:grid;grid-template-columns:290px 1fr;gap:18px}.field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}label{font-weight:650;margin-bottom:6px}input,select,textarea{color:#172033!important;background:#fff!important}h1{font-size:1.6rem}h2{font-size:1.2rem;margin:22px 0 16px}.hint{color:#526075;line-height:1.6}.task{width:100%;text-align:left;border:1px solid #d6dfeb;border-radius:10px;background:white;padding:12px;margin-top:8px}.task.active{background:#eaf2ff;border-color:#6998df}.task small{display:block;color:#526075;margin-top:5px}#message{white-space:pre-line}#preview{width:100%;height:700px;border:1px solid #cbd5e1}.table-wrap{overflow:auto}table{min-width:570px}table input{min-width:80px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}.hidden{display:none!important}summary{font-weight:650;cursor:pointer}details{border:1px solid #dbe3ee;border-radius:10px;padding:14px;margin:16px 0}a{overflow-wrap:break-word}@media(max-width:850px){body{padding:12px}.layout{grid-template-columns:1fr}.field-grid{grid-template-columns:1fr}.surface{padding:16px}}@media print{body{font-size:11pt}.no-print{display:none!important}#preview{height:100vh;border:0}}
+  #insuranceEmployeeBack[hidden]{display:none!important}
  </style>
  <style>
   .calendar-head{display:flex;align-items:center;justify-content:space-between;margin:16px 0 10px}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.calendar-grid button{border:1px solid transparent;border-radius:8px;background:#f3f6fa;color:#172033;padding:6px;min-height:36px!important}.calendar-grid button:hover:not(:disabled){border-color:#4782ce;background:#eaf2ff}.calendar-grid button[aria-pressed="true"]{background:#2264ab;color:#fff}.calendar-grid button:disabled{color:#a4adba;background:#fafbfc}.calendar-weekdays{text-align:center;color:#526075;font-size:.88rem;margin-bottom:4px}.calendar-head button{min-width:40px}.calendar-head strong{font-size:1.05rem}
@@ -35,15 +36,22 @@
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./admin_employee_v2.css?v=2.0.1" integrity="sha384-sP8zTfR/53IcKQfFl+VrwMpBg7LZ+Mlbz+brH3+Vav/8evyazFeTKs+HoUeXEei8" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/hr_workflow_nav.css?v=20261203-batch3-1" integrity="sha384-yRQXUn/+wtQdOIJQKTQeoOhZ7djAL0nTTJ7+PMy1+B6W6ZqrNETIOx/CSHnBiXA/" crossorigin="anonymous">
+  <script src="/erp/hr_workflow_nav.js?v=20261203-batch3-1" integrity="sha384-vC3cpDl8cf4r5sbAM1djq3oQr4JGRsgeCa8wTmCTSUAJ7TIPal5P6Y2THMhlSd6T" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head><body class="erp-unified erp-page-hr-insurance erp-ui-v2">
 <main>
  <header class="surface d-flex justify-content-between flex-wrap gap-3">
   <div><h1>🧾 입사·퇴사 신고 서류</h1><p class="hint mb-0">직원 정보를 불러와 공식 서식을 준비하고, 제출·처리 여부를 기록합니다.</p></div>
-  <a class="btn btn-outline-secondary align-self-start" href="admin_employee.html">직원관리로</a>
+  <a class="btn btn-outline-secondary align-self-start" id="insuranceEmployeeBack" href="admin_employee.html">← 직원 관리</a>
  </header>
  <div id="message" class="alert alert-info" role="status">인사 권한을 확인하고 있습니다.</div>
  <div id="app" class="hidden">
+  <nav class="hr-workflow-nav" id="insuranceHrNav" aria-label="인사 업무" hidden>
+   <a data-hr-route="employees" href="/erp/admin_employee.html">← 직원 관리</a>
+   <a data-hr-route="contracts" href="/erp/employment_contracts.html">근로계약서</a>
+   <span aria-current="page">입사·퇴사 4대보험</span>
+  </nav>
   <section class="surface">
    <div class="field-grid"><div><label for="employee">직원·대표자</label><select id="employee" class="form-select" data-erp-query-control></select></div><div><label for="kind">준비할 서류</label><select id="kind" class="form-select" data-erp-query-control><option value="acquisition">4대보험 자격취득 신고서</option><option value="loss">4대보험 자격상실 신고서</option><option value="separation">이직확인서</option><option value="unpaid_confirmation">대표자 무보수 확인서 제출 기록</option></select></div></div>
    <button id="prepare" class="btn btn-primary mt-3">서류 준비하기</button>
@@ -65,5 +73,5 @@
   <div class="actions"><button type="button" id="statusCancel" class="btn btn-outline-secondary">취소</button><button type="submit" id="statusConfirm" class="btn btn-success">확인하고 기록</button></div>
  </form>
 </dialog>
-<script src="hr_insurance.js?v=20261203-dirty-guard-1" integrity="sha384-1oJwVICZnUVWt2LflCIKw1znWSEueDGNqQ31POUMOz57JvhgZQ0qdIs1eiA4G4G1" crossorigin="anonymous"></script>
+<script src="hr_insurance.js?v=20261203-batch3-1" integrity="sha384-iT5BPupunnLlbToOLptYWjXP5GyhXLZAbhfVXB+87//YdB/WydYYI7jfZNDp0IDw" crossorigin="anonymous"></script>
 </body></html>

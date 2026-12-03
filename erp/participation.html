@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.4 | 교육 명단과 초안 보호 -->
+<!-- Version: v1.6.5 | 교육·회의 메뉴 정리 및 활성 조합 강사비 연결 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -12,11 +12,12 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.6.4 | participation.html');</script>
+  <script>console.log('[Version] v1.6.5 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
-  <title>회의·교육 참여 관리</title>
+  <title>교육·행사 관리</title>
+  <script>if(new URLSearchParams(location.search).get('view')==='meeting')document.title='회의 출석 관리';</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
@@ -339,7 +340,6 @@
           <option value="EDUCATION" selected>교육</option>
         </select>
         <input data-erp-query-control type="search" class="form-control" id="eventSearch" aria-label="교육·회의 목록 검색" placeholder="교육명·장소·외부 참가자 검색">
-        <button type="button" class="btn btn-outline-secondary" id="refreshBtn">새로고침</button>
         <button type="button" class="btn btn-outline-secondary" id="educationDeleteReviewsBtn" hidden>교육 삭제 요청</button>
         <button type="button" class="btn btn-primary" id="newEventBtn">신규 교육 입력</button>
       </div>
@@ -528,8 +528,8 @@
           <div class="border rounded-3 p-3 mb-3 d-none" id="educationTemplatePanel">
             <label class="form-label fw-bold" for="educationTemplateSource">양식 복사</label>
             <div class="input-group">
-              <select class="form-select" id="educationTemplateSource"></select>
-              <button type="button" class="btn btn-outline-primary" id="copyEducationTemplateBtn" disabled>불러오기</button>
+              <select class="form-select" id="educationTemplateSource" data-erp-query-control></select>
+              <button type="button" class="btn btn-outline-primary d-none" id="copyEducationTemplateBtn">다시 불러오기</button>
             </div>
             <div class="form-text" id="educationTemplateStatus" role="status"></div>
           </div>
@@ -615,7 +615,7 @@
             </div>
             <div id="educationMemberSearch" class="d-none">
               <div class="input-group mb-2">
-                <input type="search" class="form-control" id="memberSearchInput" aria-label="참가 조합원 검색" placeholder="정상 조합원명·조합원번호 검색">
+                <input type="search" class="form-control" id="memberSearchInput" aria-label="참가 조합원 검색" placeholder="정상 조합원명·조합원번호 검색" data-erp-query-control>
                 <button type="button" class="btn btn-outline-primary" id="memberSearchTargetBtn">참석자로 추가</button>
                 <button type="button" class="btn btn-outline-secondary" id="memberSearchObserverBtn">배석자로 추가</button>
               </div>
@@ -662,7 +662,7 @@
                 <button type="button" class="btn btn-sm btn-outline-success" id="searchSiteActivityPhotosBtn">추천 소식 찾기</button>
               </div>
               <div class="input-group input-group-sm mt-3">
-                <input type="search" class="form-control" id="siteActivityPhotoSearch" aria-label="소식 사진 검색" maxlength="80" placeholder="소식 제목 검색 (비우면 날짜·행사명으로 추천)">
+                <input type="search" class="form-control" id="siteActivityPhotoSearch" aria-label="소식 사진 검색" maxlength="80" placeholder="소식 제목 검색 (비우면 날짜·행사명으로 추천)" data-erp-query-control>
                 <button type="button" class="btn btn-outline-secondary" id="searchSiteActivityPhotosTextBtn">검색</button>
               </div>
               <div class="mt-3" id="siteActivityPhotoCandidates"><div class="text-muted small">저장된 행사에서 추천 소식을 찾을 수 있습니다.</div></div>
@@ -959,7 +959,7 @@
     let eventEditorClosing = false;
     let eventEditorReopen = null;
     let eventEditorTrigger = null;
-    let educationTemplateRevision = 0;
+    let educationTemplateRevision = 0, participationListRevision = 0, participationCoopName = '';
     let educationInstructorAllowed=false;
     const educationStageHomes=new Map();
 
@@ -1114,9 +1114,23 @@
       if(draft!==activeEventDraft||draft.owner!==eventDraftOwner()||formState.saving||revision!==eventOpenRevision||visit!==eventDraftVisit||window.frameElement?.hidden)return;
       if(signature!==eventDraftSignature(draft)||eventDraftFileFields.some(id=>draft.files[id].length!==files[id].length||draft.files[id].some((file,i)=>file!==files[id][i])))return;
       const id=draft.form.eventId;
-      if(id){draft.discarding=true;try{await openEditEvent(id,null,draft.form.editorView,null,draft.form.educationStage||'');}finally{draft.discarding=false;}return;}
+      if(id){
+        draft.discarding=true;
+        try{
+          await openEditEvent(id,null,draft.form.editorView,null,draft.form.educationStage||'');
+          if(eventOpenRevision===revision+1&&eventDraftVisit===visit&&activeEventDraft?.owner===draft.owner
+            &&activeEventDraft.form.eventId===id&&!eventDraftDirty(activeEventDraft)){
+            window.ErpWorkspaceResume?.checkpoint(document.getElementById('eventModal'));
+          }
+        }finally{draft.discarding=false;}
+        return;
+      }
       for(const [key,value]of eventDrafts)if(value===draft)eventDrafts.delete(key);
       activeEventDraft=null;await openNewEvent();
+      if(eventOpenRevision===revision+1&&eventDraftVisit===visit&&activeEventDraft?.owner===draft.owner
+        &&!activeEventDraft.form.eventId&&!eventDraftDirty(activeEventDraft)){
+        window.ErpWorkspaceResume?.checkpoint(document.getElementById('eventModal'));
+      }
     }
     function finishEventDraftSave(draft,sent,eventId) {
       if(!draft)return false;
@@ -1195,8 +1209,13 @@
         : 999;
       const eventRound = String(event?.title || '').match(/제\s*(\d+)\s*차/)?.[1] || '';
       const rowRound = String(row?.title || '').match(/제\s*(\d+)\s*차/)?.[1] || '';
-      const normalizedEventTitle = String(event?.title || '').replace(/\[[^\]]+\]/g, ' ').replace(/용인모두의햇빛협동조합/g, ' ').replace(/\s+/g, ' ').trim();
-      const normalizedRowTitle = String(row?.title || '').replace(/\[[^\]]+\]/g, ' ').replace(/용인모두의햇빛협동조합/g, ' ').replace(/\s+/g, ' ').trim();
+      const normalizeTitle = value => {
+        let title=String(value || '').replace(/\[[^\]]+\]/g, ' ');
+        if(participationCoopName)title=title.split(participationCoopName).join(' ');
+        return title.replace(/\s+/g, ' ').trim();
+      };
+      const normalizedEventTitle = normalizeTitle(event?.title);
+      const normalizedRowTitle = normalizeTitle(row?.title);
       const typeMatch = event?.event_type === 'BOARD'
         ? /이사회/.test(String(row?.title || '')) && eventRound && eventRound === rowRound
         : event?.event_type === 'DELEGATE_ASSEMBLY'
@@ -2901,7 +2920,7 @@
         ...rows.map(row=>new Option((row.title||'교육')+' · '+formatKstDateTime(row.starts_at),row.id)));
       if(rows.some(row=>String(row.id)===choice))select.value=choice;
       select.disabled=!rows.length;
-      document.getElementById('copyEducationTemplateBtn').disabled=!select.value;
+      document.getElementById('copyEducationTemplateBtn').classList.add('d-none');
       document.getElementById('educationTemplateStatus').textContent='';
       document.getElementById('educationTemplatePanel').classList.toggle('d-none',!!formState.eventId);
     }
@@ -2916,7 +2935,7 @@
       const revision=++educationTemplateRevision;
       const current=()=>revision===educationTemplateRevision&&open===eventOpenRevision&&form===formState&&draft===activeEventDraft
         &&participationReadStillCurrent(owner)&&document.getElementById('eventModal').classList.contains('show');
-      button.disabled=true;status.textContent='양식을 불러오는 중입니다.';
+      button.classList.add('d-none');status.textContent='양식을 불러오는 중입니다.';
       try{
         if(humanitiesImportState.selectedCourseId){status.textContent='외부 교육을 불러온 초안에는 다른 양식을 덮어쓸 수 없습니다.';return;}
         const {data,error}=await (PARTICIPATION_COMMITTEE ? educationCommitteeRpc('get',eventId)
@@ -2927,20 +2946,25 @@
         const copied=[e.title,e.location,e.education_content,e.instructor,e.education_address_detail,e.education_instructor_profile].map(value=>value||'');
         if(snapshot.some((value,i)=>value.trim()&&value!==copied[i])){
           if(!(await window.CoopDialog.confirm('지금 입력한 교육 기본정보를 선택한 양식으로 바꿀까요?'))){
-            if(current())status.textContent='';return;
+            if(current()&&select.value===eventId){status.textContent='';select.value='';}return;
           }
         }
         if(!current()||select.value!==eventId)return;
         if(form.saving||humanitiesImportState.selectedCourseId||fields.some((field,i)=>field.value!==snapshot[i])){
-          status.textContent='입력 중인 내용을 유지했습니다. 양식을 다시 불러와 주세요.';return;
+          status.textContent='입력 중인 내용을 유지했습니다. 양식을 다시 불러와 주세요.';
+          button.classList.remove('d-none');return;
         }
         fields.forEach((field,i)=>{field.value=copied[i];});
         closeEducationPostcode();
         rememberEventDraft();
         status.textContent='양식을 불러왔습니다.';
         fields[0].focus();
-      }catch(_){if(current())status.textContent='지난 교육 양식을 불러오지 못했습니다.';}
-      finally{if(current())button.disabled=!select.value;}
+      }catch(_){
+        if(current()&&select.value===eventId){
+          status.textContent='지난 교육 양식을 불러오지 못했습니다.';
+          button.classList.remove('d-none');
+        }
+      }
     }
 
     function participationAttendeeRows(data) {
@@ -4293,6 +4317,14 @@
         ?'이 교육을 삭제할까요? 신청·출석·피드백이나 첨부가 있으면 담당 직원에게 삭제를 요청합니다.'
         :'이 회의·교육 기록을 삭제할까요? 참석 이력과 첨부파일도 함께 삭제됩니다.';
       if (!(await window.CoopDialog.confirm(message))||!current()) return;
+      const ownerKey=eventDraftOwner(), targetPhotoPaths=[...linkedPhotoPaths];
+      const checkpointDeletedEvent=()=>{
+        for(const [key,draft] of eventDrafts){
+          if(draft.owner===ownerKey&&draft.form.eventId===targetForm.eventId)eventDrafts.delete(key);
+        }
+        if(activeEventDraft?.owner===ownerKey&&activeEventDraft.form.eventId===targetForm.eventId)activeEventDraft=null;
+        window.ErpWorkspaceResume?.checkpoint(document.getElementById('eventModal'));
+      };
       formState.saving = true;
       document.getElementById('saveEventBtn').disabled = true;
       document.getElementById('deleteEventBtn').disabled = true;
@@ -4300,48 +4332,50 @@
       try {
         const { data, error } = await (PARTICIPATION_COMMITTEE
           ?educationCommitteeRpc('remove',targetForm.eventId,{expected:targetForm.flowInfo?.revision})
-          :_supabase.rpc('participation_admin_delete_event', { p_event_id:formState.eventId }));
+          :_supabase.rpc('participation_admin_delete_event', { p_event_id:targetForm.eventId }));
         if (error) throw error;
         if(PARTICIPATION_COMMITTEE) {
           if(!current())return;
           if(!['pending','deleted'].includes(data?.state))throw new Error();
           const pending=data.state==='pending';
-          if(!pending&&activeEventDraft){
-            for(const [key,draft] of eventDrafts){if(draft===activeEventDraft)eventDrafts.delete(key);}
-            activeEventDraft=null;
-          }
+          if(!pending)checkpointDeletedEvent();
           eventModalInstance.hide();await loadDashboard(false);
-          showAlert('pageAlert',pending?'교육 삭제를 요청했습니다.':'교육을 삭제했습니다.', 'success');
+          if(participationReadStillCurrent(targetOwner))showAlert('pageAlert',pending?'교육 삭제를 요청했습니다.':'교육을 삭제했습니다.', 'success');
           return;
         }
-        const storagePaths = [...(Array.isArray(data?.storage_paths) ? data.storage_paths.filter(Boolean).flatMap(function(path){return path.includes('/photo/')?[path,...CoopParticipationImages.paths(path)]:[path];}) : []),...linkedPhotoPaths];
+        const storagePaths = [...(Array.isArray(data?.storage_paths) ? data.storage_paths.filter(Boolean).flatMap(function(path){return path.includes('/photo/')?[path,...CoopParticipationImages.paths(path)]:[path];}) : []),...targetPhotoPaths];
         let storageWarning = '';
         if (storagePaths.length > 0) {
           const { error:storageError } = await _supabase.storage.from(PARTICIPATION_BUCKET).remove(storagePaths);
           if (storageError) storageWarning = ' 첨부파일 정리는 완료하지 못했으니 관리자에게 확인해 주세요.';
         }
+        if(!current())return;
+        checkpointDeletedEvent();
         eventModalInstance.hide();
         await loadDashboard(false);
-        showAlert('pageAlert', `회의·교육 기록을 삭제했습니다.${storageWarning}`, storageWarning ? 'warning' : 'success');
+        if(participationReadStillCurrent(targetOwner))showAlert('pageAlert', `회의·교육 기록을 삭제했습니다.${storageWarning}`, storageWarning ? 'warning' : 'success');
       } catch (error) {
-        showAlert('formAlert', error?.message || '삭제하지 못했습니다.');
+        if(current())showAlert('formAlert', error?.message || '삭제하지 못했습니다.');
       } finally {
-        formState.saving = false;
-        document.getElementById('saveEventBtn').disabled = false;
-        document.getElementById('deleteEventBtn').disabled = false;
-        showLoading(false);
+        targetForm.saving = false;
+        if(formState===targetForm){
+          document.getElementById('saveEventBtn').disabled = false;
+          document.getElementById('deleteEventBtn').disabled = false;
+          showLoading(false);
+        }
       }
     } // End of deleteEvent
 
-    async function loadDashboard(showCover = true) {
-      if (showCover) showLoading(true, '참여 현황을 불러오는 중...');
-      if (showCover) document.getElementById('eventList').innerHTML = '<div class="empty-state" role="status">목록을 불러오는 중…</div>';
+    async function loadDashboard(showListStatus = true) {
+      const owner={...participationReadOwner},revision=++participationListRevision;
+      const current=()=>revision===participationListRevision&&participationReadStillCurrent(owner);
+      if(!owner.userId||!owner.coopId||!current())return;
+      if (showListStatus) document.getElementById('eventList').innerHTML = '<div class="empty-state" role="status">목록을 불러오는 중…</div>';
       showAlert('pageAlert', '');
       try {
-        const owner = { ...participationReadOwner };
         const { data, error } = await (PARTICIPATION_COMMITTEE?educationCommitteeRpc('list'):_supabase.rpc('participation_admin_list_events'));
         if (error) throw error;
-        if (!participationReadStillCurrent(owner)) return;
+        if (!current()) return;
         if (data?.coop_id !== owner.coopId) throw new Error('현재 조합을 다시 확인해 주세요.');
         meetingContextRevision++;
         meetingContextPending = null;
@@ -4355,10 +4389,16 @@
         renderSummary();
         renderEvents();
       } catch (error) {
+        if(!current())return;
         showAlert('pageAlert', error?.message || '참여 현황을 불러오지 못했습니다.');
-        document.getElementById('eventList').innerHTML = '<div class="empty-state text-danger">데이터를 불러오지 못했습니다.</div>';
-      } finally {
-        if (showCover) showLoading(false);
+        const failure=document.createElement('div');
+        failure.className='empty-state text-danger';
+        failure.textContent='데이터를 불러오지 못했습니다. ';
+        const retry=document.createElement('button');
+        retry.type='button';retry.className='btn btn-sm btn-outline-secondary';retry.textContent='다시 불러오기';
+        retry.onclick=()=>void loadDashboard();
+        failure.append(retry);
+        document.getElementById('eventList').replaceChildren(failure);
       }
     } // End of loadDashboard
 
@@ -4444,10 +4484,11 @@
         if (trigger?.isConnected && !window.frameElement?.hidden) trigger.focus();
       });
       document.getElementById('newEventBtn').addEventListener('click', openNewEvent);
-      document.getElementById('educationTemplateSource').addEventListener('change',()=>{
+      document.getElementById('educationTemplateSource').addEventListener('change',event=>{
         educationTemplateRevision++;
-        document.getElementById('copyEducationTemplateBtn').disabled=!document.getElementById('educationTemplateSource').value;
+        document.getElementById('copyEducationTemplateBtn').classList.add('d-none');
         document.getElementById('educationTemplateStatus').textContent='';
+        if(event.target.value)void copyEducationTemplate();
       });
       document.getElementById('copyEducationTemplateBtn').addEventListener('click',copyEducationTemplate);
       document.getElementById('discardEventDraftBtn').classList.toggle('d-none',!PARTICIPATION_EDUCATION_VIEW);
@@ -4464,7 +4505,6 @@
       document.getElementById('humanitiesImportSearch').addEventListener('keydown', function(event) {
         if (event.key === 'Enter') { event.preventDefault(); searchHumanitiesImport(); }
       });
-      document.getElementById('refreshBtn').addEventListener('click', function() { loadDashboard(true); });
       document.getElementById('eventTypeFilter').addEventListener('change', renderEvents);
       document.getElementById('eventSearch').addEventListener('input', renderEvents);
       document.getElementById('eventType').addEventListener('change', function(event) {
@@ -4581,7 +4621,9 @@
         if (!guard.ok) return;
         verifiedCoop=guard.runtime.coop_id;
         const rights=guard.runtime.effective_permissions;
-        educationInstructorAllowed=verifiedCoop===YONGIN_COOP_ID && Array.isArray(rights)
+        participationCoopName=String(guard.runtime.coop_name || '').trim();
+        educationInstructorAllowed=PARTICIPATION_EDUCATION_VIEW && !!verifiedCoop && !window.ExpoRuntimeBridge
+          && Array.isArray(rights)
           && ['approval.view','approval.submit','accounting.edit'].every(key=>rights.includes(key));
       }
       participationReadOwner = { userId:session.user.id, coopId:verifiedCoop, revision:participationReadOwner.revision + 1 };
@@ -4602,7 +4644,10 @@
           rememberEventDraft();eventDraftVisit++;
           eventModalInstance?.hide();
           participationReadOwner = { userId:null, coopId:null, revision:participationReadOwner.revision + 1 };
+          participationListRevision++;
+          showLoading(false);
           educationInstructorAllowed=false;
+          participationCoopName='';
           humanitiesSourceState.enabled=false;humanitiesSourceState.owner='';humanitiesSourceState.revision++;humanitiesSourceState.pending=null;humanitiesImportReadRevision++;renderHumanitiesSourceControls();
           meetingContextRevision++;
           meetingContextReady = false;
@@ -4615,6 +4660,7 @@
       });
       document.getElementById('eventTypeFilter').value = PARTICIPATION_EDUCATION_VIEW ? 'EDUCATION' : 'ALL';
       await loadDashboard(true);
+      if(!participationReadOwner.userId||!participationReadOwner.coopId)return;
       if(PARTICIPATION_EDUCATION_VIEW)void loadHumanitiesSource();
       if(!PARTICIPATION_COMMITTEE) window.ErpWorkspaceResume.register({modules:[PARTICIPATION_EDUCATION_VIEW?'education':'minutes'],busy:()=>formState.saving,refresh:()=>{if(PARTICIPATION_EDUCATION_VIEW)void loadHumanitiesSource();return loadDashboard(false);}});
       const linkedEvent = new URLSearchParams(window.location.search).get('event') || '';
