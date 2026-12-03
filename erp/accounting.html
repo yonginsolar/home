@@ -8,7 +8,7 @@
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | accounting.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261020-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
   <script>console.log('[Version] v1.0.228 | accounting.html');</script>
   <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
@@ -771,7 +771,7 @@
 	          </div>
 	          <small class="text-muted" id="historyMeta"></small>
 	      </div>
-          <form id="journalHistorySearch" class="row g-2 align-items-end mb-3" onsubmit="event.preventDefault();loadHistory();">
+          <form id="journalHistorySearch" class="row g-2 align-items-end mb-3" onsubmit="event.preventDefault();loadHistory();" data-erp-query-root>
             <div class="col-sm-3"><label class="form-label" for="journalHistoryFrom">시작일</label><input data-erp-query-control type="date" class="form-control" id="journalHistoryFrom"></div>
             <div class="col-sm-3"><label class="form-label" for="journalHistoryTo">종료일</label><input data-erp-query-control type="date" class="form-control" id="journalHistoryTo"></div>
             <div class="col-sm-4"><label class="form-label" for="journalHistoryKeyword">장부 검색</label><input data-erp-query-control type="search" maxlength="200" class="form-control" id="journalHistoryKeyword" placeholder="적요·계정과목·사업·작성자"></div>
@@ -821,7 +821,7 @@
       </div>
       <div class="modal-body text-center py-3">
         <div class="small text-muted mb-2" id="yearModalDesc">연도를 입력하세요.</div>
-        <input type="number" class="form-control text-center" id="yearModalInput" min="1900" max="2100">
+        <input type="number" class="form-control text-center" id="yearModalInput" min="1900" max="2100" data-erp-query-control>
       </div>
       <div class="modal-footer border-0 pt-0 justify-content-center gap-2">
         <button type="button" class="btn btn-secondary btn-sm w-40" data-bs-dismiss="modal">취소</button>
@@ -7693,9 +7693,9 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
 
                 <div class="input-group input-group-sm mb-2">
                     <span class="input-group-text">귀속월</span>
-                    <input type="month" class="form-control" id="payTargetMonthStart" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()">
+                    <input type="month" class="form-control" id="payTargetMonthStart" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()" data-erp-query-control>
                     <span class="input-group-text">~</span>
-                    <input type="month" class="form-control" id="payTargetMonthEnd" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()">
+                    <input type="month" class="form-control" id="payTargetMonthEnd" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()" data-erp-query-control>
                     <button class="btn btn-dark" type="button" onclick="fetchLiabilitySum()">장부 조회</button>
                 </div>
                 <div class="x-small text-muted mb-2">한 달만 조회할 때는 시작/종료를 같게 두면 됩니다.</div>

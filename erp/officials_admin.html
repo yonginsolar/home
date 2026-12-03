@@ -9,7 +9,7 @@
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261011-1-uimodal-20261013-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[버전] v1.0.40 | 임원 관리');</script>
@@ -1048,6 +1048,7 @@
     function closeElectionImportModal() {
       document.getElementById('electionImportModal')?.classList.add('d-none');
       resetElectionImportUi();
+      window.ErpWorkspaceResume?.checkpoint(document.getElementById('electionImportModal'));
     }
 
     function electionImportError(error) {
@@ -1394,6 +1395,7 @@
         });
         if (error) throw error;
         document.getElementById('externalDirectorForm').reset();
+        window.ErpWorkspaceResume?.checkpoint(document.getElementById('externalDirectorForm'));
         closeExternalDirectorModal();
         showAlert('비조합원 이사를 등록했습니다. 본인 인증 이메일로 로그인한 뒤 서명할 수 있습니다.', 'success');
         await loadOfficials();
@@ -1499,6 +1501,7 @@
       }
       const fileEl = document.getElementById('officialResignationDocument');
       if (fileEl) fileEl.value = '';
+      window.ErpWorkspaceResume?.checkpoint(document.getElementById('officialEndModal'));
       document.getElementById('officialEndModal')?.classList.remove('d-none');
       document.body.style.overflow = 'hidden';
       setTimeout(() => dateEl?.focus(), 0);
@@ -1704,6 +1707,7 @@
       document.getElementById('officialIsRegistered').checked = false;
       syncOfficialRegisteredField('', false);
       toggleManualOfficialIdentityFields();
+      window.ErpWorkspaceResume?.checkpoint(document.getElementById('officialFormModal'));
     }
 
     function toggleManualOfficialInput() {

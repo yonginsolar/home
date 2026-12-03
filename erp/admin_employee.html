@@ -13,7 +13,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_employee.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261107-first-ready-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
   <script>console.log('[Version] v1.0.218 | admin_employee.html');</script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
@@ -272,7 +272,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
             <label class="small" for="settingTargetYear">다른 연도</label><select data-erp-query-control id="settingTargetYear" data-annual-nav class="form-select form-select-sm w-auto"></select>
             <strong id="annualYearLabel" class="small"></strong>
             <label class="small ms-auto" for="annualPeriod">적용 시작</label><select data-erp-query-control id="annualPeriod" data-annual-nav class="form-select form-select-sm w-auto"></select>
-            <span class="d-flex gap-1"><select id="annualMonth" data-annual-nav aria-label="새 적용 월" class="form-select form-select-sm w-auto"></select><button id="annualAddPeriod" data-annual-nav type="button" class="btn btn-outline-secondary btn-sm">기간 추가</button></span>
+            <span class="d-flex gap-1"><select id="annualMonth" data-annual-nav aria-label="새 적용 월" class="form-select form-select-sm w-auto" data-erp-query-control></select><button id="annualAddPeriod" data-annual-nav type="button" class="btn btn-outline-secondary btn-sm">기간 추가</button></span>
             <button id="annualPastEdit" data-annual-nav type="button" class="btn btn-outline-secondary btn-sm" hidden>과거 기준 수정</button>
           </div><div id="annualSettingsStatus" class="small mt-2" role="status" aria-live="polite"></div>
         </div>
@@ -834,7 +834,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
           <div class="small fw-bold text-secondary" id="bulkLeaveSelectedSummary">선택 0명</div>
           <div class="d-flex flex-wrap gap-2">
-            <select id="bulkLeaveDepartmentSelect" class="form-select form-select-sm w-auto" aria-label="팀별 선택">
+            <select id="bulkLeaveDepartmentSelect" class="form-select form-select-sm w-auto" aria-label="팀별 선택" data-erp-query-control>
               <option value="">팀/부서 선택</option>
             </select>
             <button type="button" class="btn btn-outline-primary btn-sm" onclick="setBulkLeaveSelectionByDepartment()">해당 팀 선택</button>
@@ -846,7 +846,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
           <table class="table table-sm table-hover align-middle bulk-leave-table">
             <thead class="table-light text-secondary small">
               <tr>
-                <th style="width: 46px;"><input type="checkbox" class="form-check-input" id="bulkLeaveSelectAll" onchange="setBulkLeaveSelection(this.checked ? 'all' : 'none')"></th>
+                <th style="width: 46px;"><input type="checkbox" class="form-check-input" id="bulkLeaveSelectAll" onchange="setBulkLeaveSelection(this.checked ? 'all' : 'none')" data-erp-query-control></th>
                 <th>사번</th>
                 <th>이름 / 부서</th>
                 <th>직급</th>
@@ -9531,7 +9531,7 @@ function snapshotNormalBulkLeaveDraft() {
 function hasUnsavedNormalBulkLeave() {
     if (window.ExpoRuntimeBridge || !normalBulkLeaveState.owner || normalBulkLeaveState.owner!==getHrSettingsOwner()) return false;
     const d=snapshotNormalBulkLeaveDraft();
-    return !!(normalBulkLeaveState.pending || applyBulkLeaveAdjustment._inFlight || d.days || d.reason || d.type!=='지급' || d.selected.length);
+    return !!(normalBulkLeaveState.pending || applyBulkLeaveAdjustment._inFlight || d.days || d.reason || d.type!=='지급');
 }
 function preserveNormalBulkLeaveDraft() {
     if (window.ExpoRuntimeBridge || !normalBulkLeaveState.owner) return;
@@ -9650,7 +9650,7 @@ function renderBulkLeaveEmployeeRows() {
         const safeDeptKey = escapeHtml(getBulkLeaveDepartmentKey(employee));
         const safePosition = escapeHtml(employee.position || '-');
         tr.innerHTML = `
-            <td><input type="checkbox" class="form-check-input bulk-leave-employee-check" id="${checkboxId}" data-emp-id="${safeEmpId}" data-dept-key="${safeDeptKey}" onchange="updateBulkLeaveSelectionSummary()"></td>
+            <td><input type="checkbox" class="form-check-input bulk-leave-employee-check" data-erp-query-control id="${checkboxId}" data-emp-id="${safeEmpId}" data-dept-key="${safeDeptKey}" onchange="updateBulkLeaveSelectionSummary()"></td>
             <td class="fw-bold text-secondary">${safeDisplayNo}</td>
             <td><div class="fw-bold">${safeName}</div><div class="small text-muted">${safeDept}</div></td>
             <td>${safePosition}</td>
@@ -9796,7 +9796,11 @@ function prepareNormalBulkLeaveAdjustment() {
             if (owner!==getHrSettingsOwner() || normalBulkLeaveState.pending!==pending) return;
             normalBulkLeaveState.pending=null;
             const unchanged=JSON.stringify(pending.form)===JSON.stringify(snapshotNormalBulkLeaveDraft());
-            if (unchanged) { normalBulkLeaveState.draft=null; resetBulkLeaveForm(); }
+            if (unchanged) {
+                normalBulkLeaveState.draft=null;
+                resetBulkLeaveForm();
+                window.ErpWorkspaceResume?.checkpoint(document.getElementById('bulkLeaveModal'));
+            }
             else { preserveNormalBulkLeaveDraft(); normalBulkLeaveState.notice='이전 요청의 반영을 확인했습니다. 현재 입력은 작성 중입니다.'; }
             if (unchanged && epoch===normalBulkLeaveState.epoch) bulkLeaveModal?.hide();
             if (currentEmpId && pending.rows.some(row=>row.emp_id===String(currentEmpId))) {

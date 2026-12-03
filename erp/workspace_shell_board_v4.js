@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Persistent ERP workspace v1.2.17 */
+/* Persistent ERP workspace v1.2.18 */
 (() => {
   'use strict';
   let frame = document.getElementById('erpWorkspaceFrame');
@@ -193,6 +193,21 @@
       ? routes.address(target) : new URL(target, location.origin).href);
     location.replace(next.href);
   };
+  function isQueryControl(node) {
+    return node.type === 'search' || node.hasAttribute('data-erp-query-control')
+      || !!node.closest('[data-erp-query-root], [role="search"], [data-coop-dialog]');
+  }
+  function isHiddenInDocument(node) {
+    if (node.closest('dialog:not([open]), [hidden]')) return true;
+    // Legacy overlays sometimes use .modal with their own visible CSS.
+    if (node.closest('.modal:not(.show):is(.fade,[aria-hidden="true"])')) return true;
+    const modal = node.closest('.modal:not(.show), .d-none, .hidden');
+    return !!modal && (modal.style.display === 'none' || node.ownerDocument.defaultView.getComputedStyle(modal).display === 'none');
+  }
+  function visibleDraftField(node) {
+    return node.isConnected && !isQueryControl(node) && !isHiddenInDocument(node) && node.getClientRects().length > 0;
+  }
+  const unknownFieldBaseline = Symbol('workspace field has no pre-input baseline');
   function changed(entry = activeEntry) {
     if (!entry?.frame.contentWindow || !entry.route) return false;
     // A later error document cannot say whether its previous editor was dirty.
@@ -202,20 +217,25 @@
       const event = new child.Event('beforeunload', {cancelable:true});
       child.dispatchEvent(event);
       if (event.defaultPrevented) return true;
+      // Whole-page opt-in replaces only generic DOM tracking, not a page's
+      // independent native guards. Missing/failed contracts fall back safely.
+      try {
+        const declared = task(entry)?.hasUnsavedDraft?.();
+        if (typeof declared === 'boolean') return declared;
+      } catch (_) {}
       // Reuse the approval editor's saved snapshot instead of treating search/filter changes as edits.
-      const draftStatus = child.document.getElementById('approvalDraftStatusText')?.dataset.state;
+      const approvalState = child.getApprovalWorkspaceComposerState?.();
+      const draftStatus = approvalState ?? child.document.getElementById('approvalDraftStatusText')?.dataset.state;
       if (draftStatus === 'saving' || draftStatus === 'error') return true;
-      if (draftStatus === 'dirty' && typeof child.hasMeaningfulApprovalDraftContentForReplacement === 'function'
-        && child.hasMeaningfulApprovalDraftContentForReplacement()) return true;
+      if (draftStatus === 'dirty' && (approvalState === 'dirty' || child.hasMeaningfulApprovalDraftContentForReplacement?.())) return true;
       for (const [node, original] of entry.fields) {
-        if (!node.isConnected || (!entry.frame.hidden && !node.getClientRects().length)) continue;
-        // Explicitly marked read-only filters are context, not business edits.
-        // Unmarked inputs and the task's own unsaved guard remain protected.
-        if (node.hasAttribute('data-erp-query-control')) continue;
+        if (entry.frame.hidden) {
+          if (!entry.parkedFields?.has(node) || !node.isConnected || isQueryControl(node) || isHiddenInDocument(node)) continue;
+        } else if (!visibleDraftField(node)) continue;
         // The composer already compares its current payload with the last successful save.
         // Keep the generic guard for other open dialogs, not for a saved composer.
         if (draftStatus === 'saved' && node.closest('#draftForm')) continue;
-        if (fieldValue(node) !== original) return true;
+        if (original === unknownFieldBaseline || fieldValue(node) !== original) return true;
       }
     } catch (_) {
       return !(entry.initialFrameFailed && !entry.openedDocument && entry.frame.inert && entry.fields.size === 0);
@@ -235,7 +255,11 @@
       .find(item => item.frame.isConnected && item.frame.contentDocument === root.ownerDocument);
     if (!entry) return false;
     for (const node of entry.fields.keys()) {
-      if (node === root || root.contains(node)) entry.fields.delete(node);
+      if (node === root || root.contains(node)) {
+        entry.fields.delete(node);
+        entry.parkedFields?.delete(node);
+        entry.fieldBaselines?.delete(node);
+      }
     }
     return true;
   }
@@ -312,6 +336,10 @@
       }
       retained.delete(activeEntry.route); retained.set(activeEntry.route, activeEntry);
       try { window.CoopDialog.cancelAll(activeEntry.frame.contentWindow); } catch (_) {}
+      // The frame itself will soon have no layout. Preserve only fields that
+      // were eligible while it still had a layout, not closed panels.
+      try { activeEntry.parkedFields = new Set([...activeEntry.fields.keys()].filter(visibleDraftField)); }
+      catch (_) { activeEntry.parkedFields = new Set(activeEntry.fields.keys()); }
       activeEntry.frame.hidden = true; activeEntry.frame.removeAttribute('id');
     } else removeEntry(activeEntry);
   }
@@ -661,12 +689,12 @@
     if (attached.has(doc)) return;
     attached.add(doc); entry.fields = new Map();
     doc.addEventListener('pointerdown',()=>{if(entry===activeEntry)governanceBar?.closeMenus();},true);
-    const baselines = new WeakMap();
+    const baselines = entry.fieldBaselines = new WeakMap();
     const editable = event => {
-      const node = event.target;
+      const target = event.target, node = target?.closest?.('input,textarea,select,[contenteditable="true"]') || target?.closest?.('label')?.control;
       if (!event.isTrusted || !node?.matches?.('input,textarea,select,[contenteditable="true"]')) return null;
       // Also protect editors built without a form wrapper (proposals, meeting text, website fields).
-      if (node.disabled || node.readOnly || node.type === 'hidden' || node.hasAttribute('data-erp-query-control') || node.closest('[data-coop-dialog]') || node.type === 'search') return null;
+      if (node.disabled || node.readOnly || node.type === 'hidden' || isQueryControl(node)) return null;
       return node;
     };
     const remember = event => {
@@ -680,9 +708,9 @@
     const edited = event => {
       const node = editable(event);
       if (!node || entry.fields.has(node)) return;
-      if (baselines.has(node)) entry.fields.set(node, baselines.get(node));
+      entry.fields.set(node, baselines.has(node) ? baselines.get(node) : unknownFieldBaseline);
     };
-    for (const name of ['focusin','beforeinput','pointerdown']) doc.addEventListener(name, remember, true);
+    for (const name of ['focusin','beforeinput','pointerdown','keydown']) doc.addEventListener(name, remember, true);
     for (const name of ['input','change']) doc.addEventListener(name, edited, true);
     doc.addEventListener('click', event => {
       if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -1072,5 +1100,5 @@
     try { await pending; }
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
-  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261201.1'};
+  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage, version:'20261203.1'};
 })();

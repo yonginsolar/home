@@ -2452,11 +2452,15 @@ function collectPackagePayload() {
 
 async function saveInfo({ quiet = false } = {}) {
   if (!state.current) return false;
+  const owner=pdfActionOwner();
   const payload = collectPackagePayload();
-  const { data, error } = await MeetingPackageService.updatePackage(state.current.id, payload);
+  const { data, error } = await MeetingPackageService.updatePackage(owner.packageId, payload);
   if (error) throw error;
+  if(!pdfActionStillCurrent(owner))return false;
+  const infoChanged=JSON.stringify(collectPackageDraftPayload())!==JSON.stringify(payload);
   state.current = data;
-  state.infoDirty = false;
+  state.infoDirty = infoChanged;
+  if(!infoChanged)window.ErpWorkspaceResume?.checkpoint(document.querySelector('[data-panel="info"]'));
   syncSavedMeetingProgress();
   const index = state.packages.findIndex(row => row.id === data.id);
   if (index >= 0) state.packages[index] = { ...state.packages[index], ...data };
@@ -2665,6 +2669,7 @@ async function saveAgendas({ quiet = false } = {}) {
   if (state.agendaLock?.board_plan_review) refreshSavedBoardPlan();
   if (!quiet) showToast(state.current.meeting_type === 'GENERAL_ASSEMBLY' && state.current.assembly_kind !== 'EXTRAORDINARY' ? '안건과 자료집 입력을 저장했습니다.' : '안건을 저장했습니다.');
   state.agendaDirty = false;
+  window.ErpWorkspaceResume?.checkpoint(document.querySelector('[data-panel="agendas"]'));
   syncSavedMeetingProgress({agendaReady:state.agendas.some(a=>!!a.title?.trim())||state.current.assembly_booklet_data?.assembly_agendas_confirmed===true});
   return true;
 }
@@ -3014,6 +3019,9 @@ async function saveActiveDocument({ quiet = false } = {}) {
   if(!pdfActionStillCurrent(owner))return;
   if(state.documentDirty)rememberActiveDocument();
   applySavedDocuments(owner,documents||[data]);
+  if(state.activeDocument===type&&!state.documentDirty&&!state.pendingDocuments.has(type)){
+    for(const id of ['documentTitle','documentEditor','chapterTitle','chapterEditor'])window.ErpWorkspaceResume?.checkpoint($(id));
+  }
   if (!quiet && state.activeDocument===type) showToast(`${DOC_LABEL[type]}을 저장했습니다.`);
 }
 

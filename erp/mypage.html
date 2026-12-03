@@ -8,7 +8,7 @@
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | mypage.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261011-1-uimodal-20261013-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>console.log('[Version] v1.1.10 | mypage.html');</script>
@@ -554,7 +554,7 @@ let mypageProfileBaseline='',mypageProfileRestoring=false;
 let mypageInfoFieldsOwner='';
 let mypageSalaryLatest=null,mypageSalaryAutoOwner='',mypageSalaryMonthChosen=false,mypageSalaryRequest=null,mypageSalarySessionValid=true;
 function mypageProfileValues(){return JSON.stringify({fields:['myMemberId','myPhone','myEmail','myAddress','myBank','myAccount'].map(id=>document.getElementById(id)?.value||''),contacts:tempEmergencyList,contactDrafts:[...document.querySelectorAll('#emergencyListBody tr[data-emergency-draft]')].map(row=>[...row.querySelectorAll('input')].map(input=>input.value)).filter(values=>values.some(value=>value!==''))});}
-window.addEventListener('beforeunload',event=>{if(mypageProfileRestoring||(!document.getElementById('btnSaveInfo')?.classList.contains('hidden')&&mypageProfileBaseline&&mypageProfileValues()!==mypageProfileBaseline)){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(!document.getElementById('btnSaveInfo')?.classList.contains('hidden')&&mypageProfileBaseline&&mypageProfileValues()!==mypageProfileBaseline){event.preventDefault();event.returnValue='';}});
 const mypageSectionLoads=new Map();
 function getMypageDataOwner(){return `${String(myInfo?.coop_id||'')}|${String(myInfo?.emp_id||'')}`;}
 function isMypageDataVisible(){return !document.getElementById('mypagePageShell')?.classList.contains('hidden')&&(!window.frameElement?.hidden||mypageRefreshing);}
@@ -2027,8 +2027,10 @@ fields.forEach(node=>{node.classList.toggle('readonly-field',!e);node.classList.
 document.getElementById('btnEditInfo').classList.toggle('hidden',e);
 for(const id of ['btnCancelInfo','btnSaveInfo','btnAddrSearch','btnAddEm'])document.getElementById(id).classList.toggle('hidden',!e);
 if(!e){
+mypageProfileBaseline='';
+for(const id of ['myMemberId','myPhone','myEmail','myAddress','myBank','myAccount','emergencyListBody'])window.ErpWorkspaceResume?.checkpoint(document.getElementById(id));
 mypageProfileRestoring=true;document.getElementById('btnEditInfo').disabled=true;
-try{const results=await Promise.all([loadProfile(),loadEmergencyList()]);if(results[1]!==false){mypageProfileBaseline='';window.ErpWorkspaceResume?.checkpoint(document.getElementById('tabInfo'));document.getElementById('btnEditInfo').disabled=false;}}
+try{const results=await Promise.all([loadProfile(),loadEmergencyList()]);if(results[1]!==false)document.getElementById('btnEditInfo').disabled=false;}
 catch{showAlert('정보를 다시 불러오지 못했습니다. 다시 시도해 주세요.');}
 finally{mypageProfileRestoring=false;}
 }

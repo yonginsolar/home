@@ -8244,7 +8244,7 @@ function donationGrantFields() {
     return ['dn-member-id','dn-member-name','dn-date','dn-amount','dn-method','dn-note'].map(id=>document.getElementById(id)).filter(Boolean);
 }
 function donationGrantSnapshot() {
-    return JSON.stringify(donationGrantFields().map(node=>[node.id,node.id==='dn-amount'?String(node.value).replace(/,/g,''):node.value]));
+    return JSON.stringify(donationGrantFields().filter(node=>node.id!=='dn-member-name').map(node=>[node.id,node.id==='dn-amount'?String(node.value).replace(/,/g,''):node.value]));
 }
 function isCurrentDonationGrant(state=donationGrantState) {
     return !!state && state===donationGrantState && state.owner===memberDetailOwner()

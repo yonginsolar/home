@@ -10,7 +10,7 @@
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | hr_insurance.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261011-1-uimodal-20261013-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="erp-hr-insurance-version" content="1.1.11">
  <title>입사·퇴사 신고 서류</title>
@@ -45,7 +45,7 @@
  <div id="message" class="alert alert-info" role="status">인사 권한을 확인하고 있습니다.</div>
  <div id="app" class="hidden">
   <section class="surface">
-   <div class="field-grid"><div><label for="employee">직원·대표자</label><select id="employee" class="form-select"></select></div><div><label for="kind">준비할 서류</label><select id="kind" class="form-select"><option value="acquisition">4대보험 자격취득 신고서</option><option value="loss">4대보험 자격상실 신고서</option><option value="separation">이직확인서</option><option value="unpaid_confirmation">대표자 무보수 확인서 제출 기록</option></select></div></div>
+   <div class="field-grid"><div><label for="employee">직원·대표자</label><select id="employee" class="form-select" data-erp-query-control></select></div><div><label for="kind">준비할 서류</label><select id="kind" class="form-select" data-erp-query-control><option value="acquisition">4대보험 자격취득 신고서</option><option value="loss">4대보험 자격상실 신고서</option><option value="separation">이직확인서</option><option value="unpaid_confirmation">대표자 무보수 확인서 제출 기록</option></select></div></div>
    <button id="prepare" class="btn btn-primary mt-3">서류 준비하기</button>
    <p class="hint mt-3 mb-0" id="recipientNotice"></p>
   </section>
@@ -65,5 +65,5 @@
   <div class="actions"><button type="button" id="statusCancel" class="btn btn-outline-secondary">취소</button><button type="submit" id="statusConfirm" class="btn btn-success">확인하고 기록</button></div>
  </form>
 </dialog>
-<script src="hr_insurance.js?v=1.1.11"></script>
+<script src="hr_insurance.js?v=20261203-dirty-guard-1" integrity="sha384-1oJwVICZnUVWt2LflCIKw1znWSEueDGNqQ31POUMOz57JvhgZQ0qdIs1eiA4G4G1" crossorigin="anonymous"></script>
 </body></html>

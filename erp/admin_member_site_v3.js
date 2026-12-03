@@ -857,7 +857,14 @@ g_siteEditorFieldLocks.delete(kind);
 }
 if (kind === 'home' && state.loaded) window.CoopHeroSlides?.refresh();
 });
-const acceptedController=Object.freeze({...controller,accept(snapshot){const state=controller.accept(snapshot);window.CoopHomeEditorTools?.accepted(kind,snapshot);return state;}});
+const acceptedController=Object.freeze({...controller,accept(snapshot){
+const state=controller.accept(snapshot);
+if(state.loaded&&!state.dirty){
+  window.ErpWorkspaceResume?.checkpoint(formPane);
+  for(const field of document.querySelectorAll(`[data-inline-original-root="${rootId}"]`))window.ErpWorkspaceResume?.checkpoint(field);
+}
+window.CoopHomeEditorTools?.accepted(kind,snapshot);return state;
+}});
 g_siteEditorDrafts.set(kind, acceptedController);
 ['input','change','click'].forEach(type => formPane?.addEventListener(type, () => Promise.resolve().then(() => controller.refresh())));
 controller.refresh();

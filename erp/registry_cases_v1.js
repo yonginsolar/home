@@ -91,7 +91,9 @@
    saving=true;save.disabled=true;message('저장하고 있습니다.');
    try{await authorize();if(!current(t))return;const row=await call('save',id,detail,rev);if(!current(t)||selected?.id!==id)return;
     if(row.id!==id||!row.revision)throw Error();
-    rows=[row,...rows.filter(r=>r.id!==id)];selected=row;baseline=JSON.stringify(detail);allowReplace=false;drawRows();message('저장했습니다.');
+    rows=[row,...rows.filter(r=>r.id!==id)];selected=row;baseline=JSON.stringify(detail);allowReplace=false;
+    if(!dirty())root.ErpWorkspaceResume?.checkpoint(form);
+    drawRows();message('저장했습니다.');
    }catch(e){if(current(t))message(e?.code==='40001'?'다른 창에서 먼저 저장했습니다. 입력은 그대로 있어요. 다시 확인해 주세요.':'저장하지 못했습니다. 입력을 확인하고 다시 저장해 주세요.');}
    finally{if(t[0]===gen){saving=false;save.disabled=false;}}
   };

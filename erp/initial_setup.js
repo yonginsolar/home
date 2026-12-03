@@ -205,7 +205,7 @@
   $('setupAccessRetry').addEventListener('click',()=>void checkAccessAndOpen());
   for(const [key,prefix] of Object.entries(panels))$(prefix+'ReadRetry').addEventListener('click',()=>void retryConfig(key));
   for(const id of ['setupMinimum','setupUnit'])$(id).addEventListener('input',()=>{$(id).value=$(id).value.replace(/[^0-9]/g,'').replace(/\B(?=(\d{3})+(?!\d))/g,',');});
-  root.ErpWorkspaceResume.register({authorize:async()=>{await refreshAccess();return accessKnown;},busy:()=>changed()||certificateSetup?.busy()||brandingRetryBusy||!!brandingPending,refresh:async()=>{if(!configReview.has(area))await load(area,{refresh:true});}});
+  root.ErpWorkspaceResume.register({authorize:async()=>{await refreshAccess();return accessKnown;},hasUnsavedDraft:()=>!!changed(),busy:()=>changed()||certificateSetup?.busy()||brandingRetryBusy||!!brandingPending,refresh:async()=>{if(!configReview.has(area))await load(area,{refresh:true});}});
   const frame=root.frameElement;
   if(frame){
    const observer=new MutationObserver(()=>{if(!frame.hidden)openCertificateShortcut();});

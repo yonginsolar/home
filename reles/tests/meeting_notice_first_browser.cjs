@@ -139,6 +139,7 @@ async function exerciseRail(context,kind){
 async function exerciseDocuments(context,kind,stage){
   const page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const draftState=()=>{const event=new Event('beforeunload',{cancelable:true});dispatchEvent(event);return event.defaultPrevented;};
   await page.goto(openStage(kind,stage));
   await page.locator('#materialsTab').waitFor({state:'visible',timeout:5000});
   const docs=page.locator('.doc-tab:visible');
@@ -161,8 +162,10 @@ async function exerciseDocuments(context,kind,stage){
     await page.waitForFunction(type=>!!window.fixture.docs[type],type);
     const marker='가상 시나리오 보완 '+i;
     await page.locator('#documentTitle').fill(marker);
+    assert.equal(await page.evaluate(draftState),true);
     await page.locator('#saveCurrentDocumentButton').click();
     await page.waitForFunction(({type,marker})=>window.fixture.docs[type].title===marker,{type,marker});
+    assert.equal(await page.evaluate(draftState),false);
     const [popup]=await Promise.all([page.waitForEvent('popup'),page.locator('#printDocumentButton').click()]);
     assert.equal(await popup.title(),marker);
     await popup.waitForFunction(()=>window.__didPrint===true);
@@ -171,8 +174,10 @@ async function exerciseDocuments(context,kind,stage){
   await page.locator('#materialsTab').click();
   if(await page.locator('#editDocumentButton').isVisible())await page.locator('#editDocumentButton').click();
   await page.locator('#documentTitle').fill('가상 자료 다시 저장');
+  assert.equal(await page.evaluate(draftState),true);
   await page.locator('#saveCurrentDocumentButton').click();
   await page.waitForFunction(()=>window.fixture.docs.MATERIALS.title==='가상 자료 다시 저장');
+  assert.equal(await page.evaluate(draftState),false);
   assert.equal(await expectNoOverflow(page),true,JSON.stringify(await page.evaluate(()=>
     [...document.querySelectorAll('body *')].filter(n=>n.getBoundingClientRect().right>innerWidth+1&&n.getBoundingClientRect().width>0)
       .slice(0,10).map(n=>[n.id,n.className,Math.round(n.getBoundingClientRect().right)]))));

@@ -1,11 +1,13 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* ERP task resume v1.0.3: explicitly opted-in read-only panels may refresh beside retained drafts. */
+/* ERP task resume v1.0.4: an editor may declare its complete unsaved-state predicate. */
 (() => {
   'use strict';
   function register(options = {}) {
     if (typeof options.refresh !== 'function') throw new Error('ERP_TASK_REFRESH_REQUIRED');
     let pending;
-    window.ErpWorkspaceTask = {ready:true, refresh:async function(context = {}) {
+    window.ErpWorkspaceTask = {ready:true,
+      ...(typeof options.hasUnsavedDraft === 'function' ? {hasUnsavedDraft:options.hasUnsavedDraft} : {}),
+      refresh:async function(context = {}) {
       const runtime = context.runtime;
       if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) {
         throw new Error('ERP_TASK_ACCESS_DENIED');

@@ -141,7 +141,7 @@
         if(ok){
           op.row.revision=r.data.revision;op.base=input;op.baseline=snapshot(input);
           holdDraft(op);
-          if(snapshot(readFields())===snapshot(input)){close();void load();}
+          if(snapshot(readFields())===snapshot(input)){global.ErpWorkspaceResume?.checkpoint(form);close();void load();}
           else {save.disabled=false;notice.textContent='먼저 입력한 내용은 저장됐습니다. 그 뒤에 바꾼 내용은 아직 저장되지 않았습니다.';}
         }else if(denied){
           op.conflict=r.error.code==='PT409';

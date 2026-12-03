@@ -12,7 +12,7 @@
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261010-9-uimodal-20261013-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="registry_model.js?v=0.6.1" integrity="sha384-le+aEBb7qgVm2ULQbEXcVdHF+ObQwqxpufQznwRt++WgfaDeVKBkPcfjS3VBStt/" crossorigin="anonymous"></script>
   <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_theme.css?v=1.1.1">
@@ -170,7 +170,7 @@
         const retry=document.getElementById('caseTrackingReload');
         caseStatus.textContent='변경 업무를 열고 있습니다.';
         const script=document.createElement('script');
-        script.src='registry_cases_v1.js?v=20261203-city-v2';script.integrity='sha384-AqtH7ed/CW/NT+6d2RdYfUtvNd2lsq60eO0VtOen/7bThZxbpTe50sFC8SbaFMxd';script.crossOrigin='anonymous';
+        script.src='registry_cases_v1.js?v=20261203-dirty-guard-1';script.integrity='sha384-2AmTua/Q91eY4tiCqfNof+MfZQ+pSeJ3S204vYu2dAnfa7RY/aAukotor3m8ldJu';script.crossOrigin='anonymous';
         script.onload=()=>{caseLoader=null;cases=window.CoopRegistryCases.attach({element:casePanel,client,context:()=>({authorized,coop,key:owner+'|'+coop}),authorize:checkCases,
          go:async target=>{if(cases.dirty()&&!await window.CoopDialog?.confirm('저장하지 않은 진행상태가 있어요. 다른 화면을 열까요?'))return;window.ErpWorkspaceResume.navigate(target);}});
          if(authorized&&!casePanel.hidden)cases.open();};

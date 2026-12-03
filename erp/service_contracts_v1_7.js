@@ -112,7 +112,7 @@
    const saved=await rpc('save',payload,id);
    const confirmedRevision=Number(saved?.revision);
    const usable=saved?.id===id&&Number.isSafeInteger(confirmedRevision)&&confirmedRevision>Number(payload.revision);
-   if(usable){current={...current,...saved,title:saved.title??payload.title,terms:saved.terms??payload.terms,body:saved.body??payload.body};editBaseline=draftSnapshot();updateDraftStatus();}
+   if(usable){current={...current,...saved,title:saved.title??payload.title,terms:saved.terms??payload.terms,body:saved.body??payload.body};editBaseline=draftSnapshot();window.ErpWorkspaceResume?.checkpoint(form);updateDraftStatus();}
    else savedDraftReloadRequired=true;
    try{await open(id,{discard:true});}
    catch(_){showSavedDraftReloadWarning(id);return !savedDraftReloadRequired;}
@@ -189,10 +189,10 @@
   if(returnKey&&Date.now()<returnKeyUntil)return returnKey;
   if(pinPromise)return pinPromise;
   const {data:state,error}=await db.rpc('erp_service_return_unlock',{});if(error)throw error;
-  $('returnPinForm').reset();$('returnPinError').textContent='';$('initialPinFields').hidden=state.configured;$('returnPinConfirm').required=!state.configured;$('returnPinLabel').textContent=state.configured?'보안 다운로드 PIN':'처음 사용할 다운로드 PIN';
+  $('returnPinForm').reset();$('returnPin').toggleAttribute('data-erp-query-control',state.configured===true);$('returnPinError').textContent='';$('initialPinFields').hidden=state.configured;$('returnPinConfirm').required=!state.configured;$('returnPinLabel').textContent=state.configured?'보안 다운로드 PIN':'처음 사용할 다운로드 PIN';
   pinPromise=new Promise((resolve,reject)=>{
    const dialog=$('returnPinDialog'),button=$('confirmReturnPin');let pending=false;
-   const finish=(key)=>{dialog.close();$('returnPinForm').reset();dialog.oncancel=null;$('cancelReturnPin').onclick=null;pinPromise=null;key?resolve(key):reject(Error('RETURN_CANCELLED'));};
+   const finish=(key)=>{dialog.close();$('returnPinForm').reset();window.ErpWorkspaceResume?.checkpoint($('returnPinForm'));dialog.oncancel=null;$('cancelReturnPin').onclick=null;pinPromise=null;key?resolve(key):reject(Error('RETURN_CANCELLED'));};
    $('cancelReturnPin').onclick=()=>{if(!pending)finish(null);};dialog.oncancel=e=>{e.preventDefault();if(!pending)finish(null);};
    $('returnPinForm').onsubmit=async e=>{e.preventDefault();if(pending)return;
     if(!state.configured&&$('returnPin').value!==$('returnPinConfirm').value){$('returnPinError').textContent='두 PIN이 일치하지 않습니다.';return;}

@@ -9,7 +9,7 @@
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | approval.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261107-first-ready-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
@@ -992,7 +992,7 @@
         <summary>대리 상신</summary>
       <div class="d-flex justify-content-end mb-2" id="permissionRequestProxy">
         <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" id="chkProxy" onchange="toggleProxyMode({switchDraft:true})">
+            <input class="form-check-input" type="checkbox" id="chkProxy" data-erp-query-control onchange="toggleProxyMode({switchDraft:true})">
             <label class="form-check-label small fw-bold text-primary" for="chkProxy">🔄 대리 상신 모드</label>
         </div>
       </div>
@@ -1000,7 +1000,7 @@
 
       <div class="mb-3 hidden" id="divProxyTarget">
         <label class="small text-muted fw-bold">기안 대상자 (하급자)</label>
-        <select class="form-select" id="proxyTargetSelect" onchange="handleApprovalProxyTargetChange()">
+        <select class="form-select" id="proxyTargetSelect" data-erp-query-control onchange="handleApprovalProxyTargetChange()">
             </select>
       </div>
 
@@ -1026,7 +1026,7 @@
         <div class="col-12 mb-3" id="approvalDraftBasics" data-approval-draft-section tabindex="-1" role="group" aria-label="기본 정보">
           <label for="appCategory" class="small text-muted fw-bold">결재 구분</label>
           <div id="approvalQuickTypes" class="workflow-quick-types" role="group" aria-label="자주 쓰는 양식"></div>
-          <select class="form-select" id="appCategory" onchange="handleCategoryChange()">
+          <select class="form-select" id="appCategory" data-erp-query-control onchange="handleCategoryChange()">
             <optgroup label="회계/지출">
                 <option value="일반품의">📄 일반품의서</option>
                 <option value="지출결의">💰 지출결의서</option>
@@ -1952,6 +1952,7 @@ let approvalDraftCache = [];
 let currentApprovalDraftId = null;
 let approvalInsuranceNoticeReader = null, approvalInsuranceNoticeEpoch = 0;
 let approvalDraftSavedState = '', approvalDraftSaving = false, approvalDraftLastSaveFailed = false, approvalDraftSaveUncertain = false;
+let approvalDraftWriteConfirmed = false;
 let approvalDraftComposerEpoch = 0;
 let currentApprovalDraftUpdatedAt = '';
 let approvalDraftAttachmentRefs = [];
@@ -3500,10 +3501,43 @@ function isApprovalComposerDirty() {
 function getApprovalDraftStatusState(payload = collectApprovalDraftFormPayload(), attachments = approvalDraftAttachmentRefs) {
     return JSON.stringify([payload, attachments.map(item => item.rawRef || item.raw_ref || '')]);
 }
+let approvalWorkspaceLineBaseline = null;
+function approvalWorkspaceLineSnapshot() {
+    return JSON.stringify([finalApprovers.map(x=>String(x.emp_id||'')),finalRefs.map(x=>String(x.emp_id||''))]);
+}
+function rememberApprovalWorkspaceLineEdit() {
+    approvalWorkspaceLineBaseline ??= approvalWorkspaceLineSnapshot();
+}
+function isApprovalWorkspaceComposerSaved() {
+    return !!currentApprovalDraftId && !!approvalDraftSavedState
+        && approvalDraftSavedState === getApprovalDraftStatusState()
+        && !document.getElementById('attachFile')?.files?.length
+        && !approvalInsuranceNoticeReader?.hasCurrentDraft();
+}
+function getApprovalWorkspaceComposerState({includeParked=true} = {}) {
+    if (approvalDraftSaving && !approvalDraftWriteConfirmed) return 'saving';
+    if (approvalDraftSaveUncertain || approvalDraftLastSaveFailed) return 'error';
+    if (includeParked && [...approvalProxyDrafts.values()].some(d=>d.workspaceDirty)) return 'dirty';
+    if (isApprovalWorkspaceComposerSaved()) return 'saved';
+    if (hasMeaningfulApprovalDraftContentForReplacement({ignoreAutomaticNoticeTitle:true,includeParked:false})) return 'dirty';
+    if (approvalWorkspaceLineBaseline !== null && approvalWorkspaceLineBaseline !== approvalWorkspaceLineSnapshot()) return 'dirty';
+    // The custom picker sets its values via script after a real button click.
+    const type=getCurrentDraftMainType();
+    if (type === '지출결의' && String(ERPNumberInput.raw(document.getElementById('appAmount')?.value)||'').trim()) return 'dirty';
+    if (type === '휴가'
+        && ['leaveStart','leaveEnd','mixedLeaveStartDate','mixedLeaveEndDate','singleLeaveDate','halfDate']
+            .some(id=>!!document.getElementById(id)?.value)) return 'dirty';
+    if (type === '휴가' && (collectApprovalLeaveMixedDraftItems().some(item=>!!item.leave_date)
+        || !!getApprovalPendingClockDraft()?.start_date)) return 'dirty';
+    // Trust the shell's actual field edits for the rest of the form: a blank
+    // title/body alone does not make a typed amount or other field disposable.
+    return 'unclassified';
+}
 function rememberApprovalDraftStatusState(payload = collectApprovalDraftFormPayload(), attachments = approvalDraftAttachmentRefs) {
     approvalDraftSavedState = getApprovalDraftStatusState(payload, attachments);
     approvalDraftLastSaveFailed = false;
     approvalDraftSaveUncertain = false;
+    if (isApprovalWorkspaceComposerSaved()) window.ErpWorkspaceResume?.checkpoint(document.getElementById('draftForm'));
 }
 function syncApprovalDraftStatusText() {
     const statusEl = document.getElementById('approvalDraftStatusText');
@@ -3802,6 +3836,7 @@ function setApprovalSubmitProgress(attempt, phase, done = 0, total = 0, name = '
 
 function resetApprovalComposerForm(options = {}) {
     approvalDraftComposerEpoch++;
+    approvalWorkspaceLineBaseline = null;
     resetApprovalInstructorWork();
     invalidateApprovalSalaryExpenseRead();
     approvalExpenseAutomaticBodies.delete(document.getElementById('appDesc'));
@@ -3892,6 +3927,7 @@ function resetApprovalComposerForm(options = {}) {
         restoreApprovalProxyDraft(parked,files);
     }
     syncApprovalDraftStatusText();
+    window.ErpWorkspaceResume?.checkpoint(form);
 } // End of resetApprovalComposerForm
 
 async function resetApprovalComposerWithConfirm() {
@@ -4396,7 +4432,7 @@ async function saveApprovalDraft() {
         && context.epoch === approvalDraftComposerEpoch && context.draftId === (Number(currentApprovalDraftId || 0) || null)
         && context.type === getCurrentDraftMainType() && canPerform('approval.submit');
     const visible = () => current() && activeApprovalTab === 'draft' && !window.frameElement?.hidden;
-    approvalDraftSaving = true; approvalDraftLastSaveFailed = false; approvalDraftSaveUncertain = false;
+    approvalDraftSaving = true; approvalDraftWriteConfirmed = false; approvalDraftLastSaveFailed = false; approvalDraftSaveUncertain = false;
     syncApprovalDraftStatusText();
     const saveBtn = document.getElementById('btnSaveApprovalDraft');
     if (saveBtn) {
@@ -4481,6 +4517,7 @@ async function saveApprovalDraft() {
         reconcileApprovalDraftSavedAttachments(orderedAttachments, mergedAttachments, savedItems);
         currentApprovalDraftUpdatedAt = savedDraft.updated_at || savedDraft.created_at || '';
         rememberApprovalDraftStatusState(payload, savedItems);
+        approvalDraftWriteConfirmed = true;
         updateFileList();
         await fetchApprovalDraftList();
         if (!current()) return;
@@ -4500,6 +4537,7 @@ async function saveApprovalDraft() {
         }
     } finally {
         approvalDraftSaving = false;
+        approvalDraftWriteConfirmed = false;
         if (saveBtn) {
             saveBtn.disabled = false;
             saveBtn.textContent = '💾 임시저장';
@@ -13334,6 +13372,8 @@ function captureApprovalProxyDraft(){
         inventoryManual:approvalInventoryFinalAmountManual
     }:null;
     return {category:payload.category,body:payload.body,fields:payload.fields,categoryBodies,expenseEvidence,
+        workspaceDirty:['dirty','saving','error'].includes(getApprovalWorkspaceComposerState({includeParked:false})),
+        workspaceLineBaseline:approvalWorkspaceLineBaseline,
         meetingLink:notice&&approvalMeetingNoticeLink?{...approvalMeetingNoticeLink}:null,
         approvers:finalApprovers.map(x=>({...x})),refs:finalRefs.map(x=>({...x})),
         files:Array.from(document.getElementById('attachFile')?.files||[]),saved:approvalDraftAttachmentRefs.slice(),
@@ -13394,6 +13434,7 @@ function restoreApprovalProxyExpense(draft){
     const amount=document.getElementById('appAmount');if(amount)amount.value=String(f.amount??'');
 }
 function restoreApprovalProxyDraft(draft,files){
+    approvalWorkspaceLineBaseline=draft?.workspaceLineBaseline??null;
     const f=draft?.fields||{},type=getCurrentDraftMainType();
     const value=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
     leaveSnapshotState=null;
@@ -16403,6 +16444,7 @@ function toggleSelect(user) {
 }
 
 function confirmSelection() {
+    rememberApprovalWorkspaceLineEdit();
     if (modalType === 'approver') {
         finalApprovers = sortApprovalApproverSelection(tempSelection);
         finalRefs = filterOutApprovalApproversFromRefs(finalRefs, finalApprovers);
@@ -16471,6 +16513,7 @@ async function loadRecentApprovalLine() {
             .filter(row=>row && String(row.emp_id)!==String(myInfo.emp_id)
                 && row.auth_level!=null && Number(row.auth_level)<Number(myInfo.auth_level)));
         if (!line.length) return setStatus('현재 지정할 수 있는 결재자가 없습니다.');
+        rememberApprovalWorkspaceLineEdit();
         finalApprovers = line;
         finalRefs = filterOutApprovalApproversFromRefs(finalRefs, line);
         approvalLineTemplateAutoApplied = false;
@@ -16520,11 +16563,13 @@ function resetLine(type) {
             showAlert('전결 적용 중에는 결재선을 초기화할 수 없습니다.');
             return;
         }
+        rememberApprovalWorkspaceLineEdit();
         finalApprovers = [];
         approvalLineTemplateAutoApplied = false;
         renderLinePreview();
         return;
     }
+    rememberApprovalWorkspaceLineEdit();
     finalRefs = [];
     renderRefPreview();
 }
@@ -18314,8 +18359,8 @@ async function updateApprovalFromExpected(doc,payload) {
     return data[0];
 }
 
-function hasMeaningfulApprovalDraftContentForReplacement() {
-    if (hasParkedApprovalProxyDrafts()) return true;
+function hasMeaningfulApprovalDraftContentForReplacement({ignoreAutomaticNoticeTitle=false,includeParked=true} = {}) {
+    if (includeParked && hasParkedApprovalProxyDrafts()) return true;
     if (currentApprovalDraftId) return true;
     if (approvalDraftAttachmentRefs.length > 0) return true;
     if (Array.from(document.getElementById('attachFile')?.files || []).length > 0) return true;
@@ -18324,8 +18369,8 @@ function hasMeaningfulApprovalDraftContentForReplacement() {
     const proposalSubjectEl = document.getElementById('proposalSubject');
     const proposalSubject = String(proposalSubjectEl?.value || '').trim();
     if (proposalSubject && proposalSubjectEl?.dataset?.autoGenerated !== '1') return true;
-    const noticeSubject = String(document.getElementById('noticeSubject')?.value || '').trim();
-    return !!noticeSubject;
+    const noticeSubject = document.getElementById('noticeSubject');
+    return !!String(noticeSubject?.value || '').trim() && (!ignoreAutomaticNoticeTitle || noticeSubject?.dataset.autoGenerated !== '1');
 } // End of hasMeaningfulApprovalDraftContentForReplacement
 
 async function startApprovalExpenseAdjustmentFromDoc(docId, adjustmentMode) {

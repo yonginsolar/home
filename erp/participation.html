@@ -9,7 +9,7 @@
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | participation.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261010-9-uimodal-20261013-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[Version] v1.6.4 | participation.html');</script>
@@ -416,7 +416,7 @@
   <dialog id="archiveChecklistCopy" class="archive-preview archive-check-dialog" aria-labelledby="archiveChecklistCopyTitle">
     <div class="archive-bar"><h2 class="h5 mb-0" id="archiveChecklistCopyTitle">다른 행사 체크리스트 가져오기</h2><button id="archiveChecklistCopyClose" type="button" class="btn btn-outline-secondary">닫기</button></div>
     <p id="archiveChecklistCopyInto" class="mt-2"></p>
-    <label class="d-block">가져올 행사<select id="archiveChecklistSource" class="form-select"></select></label>
+    <label class="d-block">가져올 행사<select id="archiveChecklistSource" class="form-select" data-erp-query-control></select></label>
     <p id="archiveChecklistCopyStatus" role="status" class="mt-2"></p>
     <ol id="archiveChecklistSourceItems" class="archive-check-items"></ol>
     <div class="archive-bar"><button id="archiveChecklistCopyRetry" type="button" class="btn btn-outline-secondary" hidden>다시 확인</button><button id="archiveChecklistCopyConfirm" type="button" class="btn btn-primary" disabled>가져오기</button></div>
@@ -447,7 +447,7 @@
         <button type="button" class="btn btn-outline-secondary" id="boothGuestbookNo">취소</button>
         <button type="button" class="btn btn-danger" id="boothGuestbookYes">확인</button>
       </div>
-      <form id="boothGuestbookSearchForm" class="booth-guestbook-actions booth-guestbook-search mb-2">
+      <form id="boothGuestbookSearchForm" class="booth-guestbook-actions booth-guestbook-search mb-2" data-erp-query-root>
         <input id="boothGuestbookSearch" type="search" class="form-control" maxlength="100" aria-label="방명록 검색" placeholder="이름·소속·연락처 검색">
         <button class="btn btn-outline-primary" type="submit">검색</button>
         <button type="button" class="btn btn-outline-secondary" id="boothGuestbookDownload">엑셀 다운로드</button>
@@ -4084,6 +4084,10 @@
         if(!current())return;
         form.saving=false;
         rememberEventDraft();
+        if(draft&&!eventDraftDirty(draft)){
+          window.ErpWorkspaceResume?.checkpoint(panel);
+          window.ErpWorkspaceResume?.checkpoint(filesInput);
+        }
         await reopenParticipationRecord(eventId);
         if(participationReadStillCurrent(owner)&&formState.eventId===eventId&&isEducationAttendance())
           showAlert('formAlert','출석 변경을 저장했습니다.','success');
@@ -4212,6 +4216,7 @@
         }
         const changedAfterSave=savingDraft?finishEventDraftSave(savingDraft,sentDraft,eventId):false;
         if(PARTICIPATION_EDUCATION_VIEW&&(savingOwner!==eventDraftOwner()||savingVisit!==eventDraftVisit||window.frameElement?.hidden))return;
+        if(savingDraft&&!changedAfterSave)window.ErpWorkspaceResume?.checkpoint(document.getElementById('eventModal'));
         await loadDashboard(false);
         if(PARTICIPATION_EDUCATION_VIEW&&(savingOwner!==eventDraftOwner()||savingVisit!==eventDraftVisit||window.frameElement?.hidden))return;
         if (values.type === 'EDUCATION') {
@@ -4222,6 +4227,7 @@
             : '교육을 저장했습니다.', 'success');
         } else {
           eventModalInstance.hide();
+          window.ErpWorkspaceResume?.checkpoint(document.getElementById('eventModal'));
           showAlert('pageAlert', '회의 참여 이력을 저장했습니다.', 'success');
         }
       } catch (error) {

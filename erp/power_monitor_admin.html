@@ -9,7 +9,7 @@
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | power_monitor_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261010-9-uimodal-20261013-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[버전] v1.4.3 | 발전소 관리');</script>
@@ -1417,6 +1417,7 @@
     async function saveSettings() {
       const dashboard = monitorData?.dashboard;
       if (!dashboard || isLoading) return;
+      const savedRevision = monitorEditRevision;
       const mappingById = new Map();
       const completionById = new Map();
       document.querySelectorAll('.plant-mapping-select').forEach((select) => {
@@ -1451,6 +1452,14 @@
           p_expected_revision: monitorData.settings_revision
         });
         if (error) throw error;
+        if (monitorEditRevision !== savedRevision) {
+          monitorData.settings_revision = data?.settings_revision ?? monitorData.settings_revision;
+          setStatus('먼저 입력한 설정은 저장됐습니다. 이후 변경은 아직 저장되지 않았습니다.', 'alert-warning');
+          return;
+        }
+        for (const node of document.querySelectorAll('#coopLinkSelect,#publicToggle,#refreshSelect,#publicUrlInput,.plant-mapping-select,.plant-completion-checkbox')) {
+          window.ErpWorkspaceResume?.checkpoint(node);
+        }
         isDirty = false;
         isLoading = false;
         document.body.classList.remove('saving-shield');

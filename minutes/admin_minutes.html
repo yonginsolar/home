@@ -12,7 +12,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_minutes.html');</script>
   <script src="/erp/workspace_boot.js?v=20261130-governance-1" integrity="sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261020-1"></script>
+  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -423,7 +423,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 <section id="assembly-minute-import" hidden style="margin-bottom:12px">
                     <button type="button" class="btn btn-gray" id="assembly-minute-open" aria-expanded="false" aria-controls="assembly-minute-panel">준비한 총회 불러오기</button>
                     <div id="assembly-minute-panel" hidden style="padding:10px 0 0">
-                        <div class="input-group"><label for="assembly-minute-choice">준비한 총회</label><select class="form-control" id="assembly-minute-choice" disabled></select></div>
+                        <div class="input-group"><label for="assembly-minute-choice">준비한 총회</label><select class="form-control" id="assembly-minute-choice" disabled data-erp-query-control></select></div>
                         <div style="display:flex;flex-wrap:wrap;gap:8px">
                             <button type="button" class="btn btn-blue" id="assembly-minute-apply" disabled>선택한 총회 불러오기</button>
                             <button type="button" class="btn btn-gray" id="assembly-minute-close">닫기</button>
@@ -1522,7 +1522,10 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 if (noticeEditDrafts.get(key)?.values === snapshot) noticeEditDrafts.delete(key);
                 if (request !== noticeEditRequest || target !== editTargetId) return;
                 noticeEditBaseline = snapshot;
-                if (noticeEditSnapshot() === snapshot) window.closeEdit();
+                if (noticeEditSnapshot() === snapshot) {
+                    window.ErpWorkspaceResume?.checkpoint(document.getElementById('editModal'));
+                    window.closeEdit();
+                }
                 else rememberNoticeEditDraft();
                 if (!window.frameElement?.hidden) { showToast('저장했습니다.'); void loadNotices(); }
             } catch (error) {
