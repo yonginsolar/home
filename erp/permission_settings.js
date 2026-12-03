@@ -1,8 +1,9 @@
-/* v1.2.1 — A permission read locks controls without counting as an unsaved edit. */
+/* v1.2.2 — A permission read locks controls without counting as an unsaved edit. */
 (function(root){
  'use strict';
  const controllers=new Set(),catalog=[['approval.view','전자결재 조회'],['approval.submit','전자결재 기안'],['approval.process','전자결재 승인'],['approval.physical','실물결재 처리'],['mypage.view','마이페이지'],['accounting.view','회계 조회'],['accounting.edit','회계 등록·수정'],['hr.admin','직원·급여 관리'],['member.admin','조합원 관리'],['education.manage','교육·행사 관리'],['site.admin','홈페이지 관리'],['audit.view','감사 로그 조회'],['permission.manage','업무 권한 관리'],['minutes.manage','회의 관리'],['documents.manage','문서함 관리'],['signature.manage','전자서명 관리'],['vote.manage','선거·투표 관리']];
- const labels=Object.fromEntries(catalog),roleLabel=v=>({admin:'관리자',admin_all:'전체 관리자',manager:'관리 담당자',staff:'일반 직원',chairman:'이사장'}[v]||v),permissionModule=k=>({member:'member_admin',site:'site_admin'}[k.split('.')[0]]||k.split('.')[0]);
+ const roleNames=new Map(Object.entries({admin:'관리자',admin_all:'전체 관리자',admin_accounting:'회계 관리자',admin_home:'홈페이지 관리자',manager:'관리 담당자',staff:'일반 직원',chairman:'이사장'}));
+ const labels=Object.fromEntries(catalog),roleLabel=v=>roleNames.get(v)||v,permissionModule=k=>({member:'member_admin',site:'site_admin'}[k.split('.')[0]]||k.split('.')[0]);
  const setting=v=>v===true?'사용':v===false?'사용 안 함':'기본 권한 따름';
  function node(tag,cls,text){const n=document.createElement(tag);n.className=cls||'';if(text)n.textContent=text;return n;}
  function select(values,label){const n=node('select','form-select');n.setAttribute('aria-label',label);for(const [value,text]of values){const o=node('option','',text);o.value=value;n.append(o);}return n;}
@@ -85,5 +86,5 @@
  }
  // Resume and dialog controls still wait for reads. Only drafts and saves protect leaving.
  root.addEventListener('beforeunload',e=>{if([...controllers].some(c=>c.needsLeaveProtection())){e.preventDefault();e.returnValue='';}});
- root.ERPPermissionSettings=Object.freeze({mount,dialog,busy:()=>[...controllers].some(c=>c.busy()),invalidate:()=>controllers.forEach(c=>c.invalidate()),catalog,permissionModule,version:'1.2.1'});
+ root.ERPPermissionSettings=Object.freeze({mount,dialog,busy:()=>[...controllers].some(c=>c.busy()),invalidate:()=>controllers.forEach(c=>c.invalidate()),catalog,permissionModule,version:'1.2.2'});
 })(window);

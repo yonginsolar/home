@@ -256,12 +256,20 @@ const writable={
  ${dayField('erp/accounting.html','inputDesc')}${dayField('erp/accounting.html','inputAmount')}
  ${dayField('erp/accounting.html','payTargetMonthStart')}${dayField('erp/accounting.html','payTargetMonthEnd')}
  <button type="submit">가상 전표 저장</button></form>
+ ${['accountingBusinessSearch','journalHistoryKeyword','vatPeriodMode','closingPretaxIncome','prepayInAmount','receivableSupply'].map(id=>dayField('erp/accounting.html',id)).join('')}
+ ${fs.readFileSync('erp/accounting_money_module.js','utf8').match(/<input[^>]*id="money(?:Guide|Case)Search"[^>]*>/g).join('')}
+ <div id="accountingGuide"></div>
  <div id="accountingEntrySaveStatus"></div><script src="/erp/number_input_v2.js"></script><script>
  let accountingEntrySaveContext=null,accountingEntryRetainedDraft=null,accountingDataAuthorized=true;
+ let accountingGuideReadMarkers=null;
  const myInfo={coop_id:'c1',auth_user_id:'fixture'};
  const accountingReadIdentity=()=>JSON.stringify([myInfo.auth_user_id,myInfo.coop_id]),canPerform=()=>true;
  const resetAccountingFormAfterSave=()=>document.querySelector('#erpForm').reset();
  ${markup('erp/accounting.html','function accountingEntryFields(','function resetAccountingFormAfterSave(')}
+ ${markup('erp/accounting.html','function markAccountingGuideQueries(','let accountingTaxController')}
+ const guide=document.querySelector('#accountingGuide');markAccountingGuideQueries(guide);
+ guide.innerHTML='<label>거래 연도 <input id="agVatYear" value="2026"></label><label>거래 기간 <select id="agVatPeriod"><option>1~3월</option><option>4~6월</option></select></label>';
+ document.querySelector('#closingPretaxIncome').value='50,000';
  bindAccountingEntryDraftProtection();
  ErpWorkspaceResume.register({refresh:async()=>{}});
  document.querySelector('form').onsubmit=e=>{e.preventDefault();const ctx=captureAccountingEntrySave();finishAccountingEntrySave(ctx);accountingEntrySaveContext=null;};
@@ -695,7 +703,21 @@ async function main(){
    await begin('/erp/taskAccounting','#inputDesc');
    await frame.locator('#payTargetMonthStart').fill('2026-11');
    await frame.locator('#payTargetMonthEnd').fill('2026-12');
+   for (const id of ['accountingBusinessSearch','journalHistoryKeyword','moneyGuideSearch','moneyCaseSearch']) await frame.locator('#'+id).fill('조회만');
+   await frame.locator('#vatPeriodMode').selectOption({index:1});
+   await frame.locator('#agVatYear').fill('2027');
+   await frame.locator('#agVatPeriod').selectOption({index:1});
    assert.equal(await dirty(),false);
+   assert.equal(await page.evaluate(()=>fixture.unload()),false);
+   await toB();
+   await assertHome(false);
+   await begin('/erp/taskAccounting','#inputDesc');
+   for(const id of ['prepayInAmount','receivableSupply']){
+     await frame.locator('#'+id).fill('1000');
+     assert.equal(await dirty(),true,'actual accounting amount is protected: '+id);
+     await frame.locator('#'+id).fill('');
+     assert.equal(await dirty(),false);
+   }
    await frame.locator('#inputDesc').fill('합성 전표');
    await frame.locator('#inputAmount').fill('15000');
    assert.equal(await dirty(),true);

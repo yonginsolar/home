@@ -58,7 +58,7 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
 <script src="initial_setup_access.js?v=1.1.8"></script>
 <script src="initial_setup_employee.js?v=1.0.1"></script>
 <script src="permission_help.js?v=1.0.0" integrity="sha384-2zqfj9JqbMoT6UJdiQ/DQ7D6WgQ4GmQavGcD8ZHX89634bbQCdHCsMllginiF8l/" crossorigin="anonymous"></script>
-<script src="permission_settings.js?v=1.2.1" integrity="sha384-8uBbYmWXuU25amL43F4RttHZfoX7J9dD1J471uKcEEB1lTzIMXVqsO5qgQEjNE3b" crossorigin="anonymous"></script>
+<script src="permission_settings.js?v=1.2.2" integrity="sha384-GqpnJrSPrKDu0w/U7srG6UyrpPQJ4WZ74Ptg3QanPKBuWjYJ9lZ22IbJ3A7BWvGF" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="permission_settings.css?v=1.2.0">
   <style>
     body.erp-page-employee { --erp-page-max-width: 1360px; }
@@ -4734,7 +4734,7 @@ function buildEmployeeTelegramStatusHtml(empId) {
     const linkedAtLabel = formatAdminEmployeeTelegramLinkedAt(status.linked_at);
     return `
         <div class="d-flex flex-column gap-1">
-            <span class="badge bg-success">연결됨</span>
+            <span class="badge bg-success align-self-start">연결됨</span>
             ${linkedAtLabel ? `<div class="small text-muted">${escapeHtml(linkedAtLabel)}</div>` : ''}
         </div>
     `;

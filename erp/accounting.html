@@ -330,7 +330,7 @@
         <div class="workflow-entry">
           <label for="accountingBusinessSearch">업무로 찾기</label>
           <div class="input-group">
-            <input id="accountingBusinessSearch" class="form-control" type="search" placeholder="예: 통장 이자, 착오입금, 카드 취소">
+            <input id="accountingBusinessSearch" class="form-control" type="search" data-erp-query-control placeholder="예: 통장 이자, 착오입금, 카드 취소">
             <button type="button" class="btn btn-primary" onclick="openAccountingBusinessFinder(document.getElementById('accountingBusinessSearch').value.trim())">찾기</button>
           </div>
         </div>
@@ -497,7 +497,7 @@
                 <div class="row g-2 mb-2">
                   <div class="col-6">
                     <label class="small text-muted">출금 계정</label>
-                    <input type="text" class="form-control bg-light" id="prepayInAccount" value="보통예금" readonly>
+                    <input type="text" class="form-control bg-light" id="prepayInAccount" value="보통예금" readonly data-erp-query-control>
                   </div>
                   <div class="col-6">
                     <label class="small text-muted">적요</label>
@@ -866,11 +866,11 @@
         <p class="small text-muted" id="closingReadStatus" role="status"></p>
         <div class="mb-2">
           <label class="small text-muted">법인세 차감전 당기순이익</label>
-          <input type="text" class="form-control bg-light" id="closingPretaxIncome" readonly>
+          <input type="text" class="form-control bg-light" id="closingPretaxIncome" readonly data-erp-query-control>
         </div>
         <div class="mb-2">
           <label class="small text-muted">법인세 차감후 당기순손익</label>
-          <input type="text" class="form-control bg-light" id="closingNetIncome" readonly>
+          <input type="text" class="form-control bg-light" id="closingNetIncome" readonly data-erp-query-control>
         </div>
         <div class="alert alert-warning small p-2 mb-2">
           결산 연도에 맞는 일반 법인세율로 추정 계산합니다. 법인지방소득세는 과세표준에 지방세법 표준세율을 별도로 적용하며 세액공제·감면 입력값은 국세에만 차감합니다.
@@ -878,11 +878,11 @@
         <div class="row g-2 mb-2">
           <div class="col-6">
             <label class="small text-muted">추정 과세표준</label>
-            <input type="text" class="form-control bg-light" id="closingTaxBase" readonly>
+            <input type="text" class="form-control bg-light" id="closingTaxBase" readonly data-erp-query-control>
           </div>
           <div class="col-6">
             <label class="small text-muted">추정 법인세(국세, 공제후)</label>
-            <input type="text" class="form-control bg-light" id="closingEstimatedCorporateTax" readonly>
+            <input type="text" class="form-control bg-light" id="closingEstimatedCorporateTax" readonly data-erp-query-control>
           </div>
         </div>
         <div class="row g-2 mb-2">
@@ -892,7 +892,7 @@
           </div>
           <div class="col-6">
             <label class="small text-muted">추정 법인지방소득세</label>
-            <input type="text" class="form-control bg-light" id="closingEstimatedLocalTax" readonly>
+            <input type="text" class="form-control bg-light" id="closingEstimatedLocalTax" readonly data-erp-query-control>
           </div>
         </div>
         <div class="mb-2">
@@ -914,16 +914,16 @@
         <div class="row g-2 mb-2">
           <div class="col-6">
             <label class="small text-muted">예상 국세 납부액</label>
-            <input type="text" class="form-control bg-light" id="closingExpectedNationalTaxPayable" readonly>
+            <input type="text" class="form-control bg-light" id="closingExpectedNationalTaxPayable" readonly data-erp-query-control>
           </div>
           <div class="col-6">
             <label class="small text-muted">예상 지방세 납부액</label>
-            <input type="text" class="form-control bg-light" id="closingExpectedLocalTaxPayable" readonly>
+            <input type="text" class="form-control bg-light" id="closingExpectedLocalTaxPayable" readonly data-erp-query-control>
           </div>
         </div>
         <div class="mb-2">
           <label class="small text-muted">예상 합계 납부세액</label>
-          <input type="text" class="form-control bg-light" id="closingExpectedTaxPayable" readonly>
+          <input type="text" class="form-control bg-light" id="closingExpectedTaxPayable" readonly data-erp-query-control>
         </div>
         <div class="small text-muted mb-2" id="closingCapitalInfo">출자금/법정적립금 정보를 계산 중입니다.</div>
         <div class="alert alert-info small p-2" id="closingReserveRule"></div>
@@ -997,7 +997,7 @@
           </div>
           <div class="col-md-4">
             <label class="small text-muted">급여 반영월(같은 귀속월)</label>
-            <input type="month" class="form-control form-control-sm bg-light" id="durunuriApplyMonth" readonly>
+            <input type="month" class="form-control form-control-sm bg-light" id="durunuriApplyMonth" readonly data-erp-query-control>
           </div>
           <div class="col-md-4 d-flex align-items-end">
             <button class="btn btn-outline-secondary btn-sm ms-auto" type="button" onclick="refreshDurunuriSupportRows()">↻ 새로고침</button>
@@ -1099,7 +1099,7 @@
         </div>
         <div class="mb-2">
           <label class="small text-muted">수익 계정</label>
-          <input type="text" class="form-control bg-light" id="cashbackIncomeAccount" readonly>
+          <input type="text" class="form-control bg-light" id="cashbackIncomeAccount" readonly data-erp-query-control>
           <div class="small text-muted mt-1" id="cashbackIncomeHint">영업외수익/잡이익 계정을 자동 선택합니다.</div>
         </div>
         <div class="mb-0">
@@ -1263,24 +1263,24 @@ function toggleLabor(target) {
         <form id="infoForm">
           <div class="mb-2">
             <label class="small text-muted">조합명</label>
-            <input type="text" class="form-control bg-light" id="orgName" readonly>
+            <input type="text" class="form-control bg-light" id="orgName" readonly data-erp-query-control>
           </div>
           <div class="mb-2">
             <label class="small text-muted">대표자명</label>
-            <input type="text" class="form-control bg-light" id="ceoName" readonly>
+            <input type="text" class="form-control bg-light" id="ceoName" readonly data-erp-query-control>
           </div>
           <div class="mb-2">
             <label class="small text-muted">사업자등록번호</label>
-            <input type="text" class="form-control bg-light" id="bizNum" readonly>
+            <input type="text" class="form-control bg-light" id="bizNum" readonly data-erp-query-control>
           </div>
 
           <div class="mb-3">
             <label class="small text-muted">설립일</label>
-            <input type="date" class="form-control bg-light" id="estDate" readonly>
+            <input type="date" class="form-control bg-light" id="estDate" readonly data-erp-query-control>
           </div>
           <div class="mb-3">
             <label class="small text-muted">현재 출자금 총액</label>
-            <input type="text" class="form-control bg-light" id="totalCap" readonly>
+            <input type="text" class="form-control bg-light" id="totalCap" readonly data-erp-query-control>
           </div>
         </form>
       </div>
@@ -2525,6 +2525,16 @@ function ensureAccountingEntryInputs(coopId,options={}){
 }
 
 let accountingGuideLoading=null,accountingGuideView=null,accountingGuideScope=null,accountingGuideAuthInvalid=false;
+let accountingGuideReadMarkers=null;
+function markAccountingGuideQueries(root) {
+    // The deferred guide also contains editable amount checks. Only tag lookup controls.
+    const mark=()=>root.querySelectorAll('#agPaymentMonth,#agVatYear,#agVatPeriod').forEach(input=>input.dataset.erpQueryControl='');
+    if(!accountingGuideReadMarkers){
+        accountingGuideReadMarkers=new MutationObserver(mark);
+        accountingGuideReadMarkers.observe(root,{subtree:true,childList:true});
+    }
+    mark();
+}
 let accountingTaxController = null, accountingTaxLoading = null;
 let accountingWithholdingPaymentReader=null, accountingWithholdingPaymentOpening=false;
 async function openAccountingWithholdingPayment(trigger,pane) {
@@ -2607,6 +2617,7 @@ async function mountAccountingGuide() {
             if (!isCurrent()) return;
             accountingGuideView=window.CoopAccountingGuide.mount({root,client:_supabase,coopId,active:isCurrent,initialVat:accountingGuideEntry(),
                 openWithholdingPayment:trigger=>openAccountingWithholdingPayment(trigger,'tabGuide')});
+            markAccountingGuideQueries(root);
             accountingGuideScope=scope;
         } catch (_) {
             if (!isCurrent()) return;
@@ -7682,7 +7693,7 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
                     </div>
                     <div class="col-12">
                         <label class="small text-muted">실제 통장 입금액</label>
-                        <input data-number-group type="number" class="form-control bg-light fw-bold" id="interestNetAmount" value="0" readonly>
+                        <input data-number-group type="number" class="form-control bg-light fw-bold" id="interestNetAmount" value="0" readonly data-erp-query-control>
                     </div>
                 </div>
                 <div class="d-grid mt-2">
@@ -7742,7 +7753,7 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
                     <div class="x-small text-muted mb-2">고용보험 250원 + 산재보험 250원, 매회 총 500원을 감액합니다.</div>
                     <div class="d-flex justify-content-between align-items-center">
                         <span class="small">예상 실제 통장 출금액</span>
-                        <input data-number-group type="number" class="form-control form-control-sm bg-light fw-bold text-end" id="insuranceAutoDebitCashAmount" value="" readonly style="max-width:160px;">
+                        <input data-number-group type="number" class="form-control form-control-sm bg-light fw-bold text-end" id="insuranceAutoDebitCashAmount" value="" readonly data-erp-query-control style="max-width:160px;">
                     </div>
                     <div class="x-small text-muted mt-1" id="insuranceAutoDebitAmountHint">고지·결재 금액을 입력하면 실출금액을 계산합니다.</div>
                     <div class="x-small text-muted mt-1" id="insuranceAutoDebitDiscountStatus">설정 상태를 확인하는 중입니다.</div>
@@ -12444,7 +12455,7 @@ function fetchLiabilitySum() {
   </div>
  </div>
 </div>
-<script src="accounting_money_module.js?v=1.1.1" integrity="sha384-2W/58dXyL7evUG46w+NHPCi1aFu1tExzI7tW/FWcYcSx5+e7gpqibURXChbjh+/n" crossorigin="anonymous"></script>
+<script src="accounting_money_module.js?v=1.1.2" integrity="sha384-FdlEcLFQw3RYPcAlZD9j6oi6jfcfuyWioX7sbqyHXLhRVfm4vkJuiUvp9W7+lDxo" crossorigin="anonymous"></script>
 <script src="accounting_history.js?v=1.0.3"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 </body>

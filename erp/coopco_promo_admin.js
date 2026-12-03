@@ -76,7 +76,18 @@
   });
   window.addEventListener('pagehide',()=>images.reset());
   window.addEventListener('beforeunload',e=>{if(dirty||busy){e.preventDefault();e.returnValue='';}});
-  function safeDiscard(){return !dirty||window.confirm('저장하지 않은 작성 내용을 버릴까요?');}
+  let confirmationPending=false;
+  async function confirmAction(text,current){
+    if(confirmationPending||!current())return false;
+    confirmationPending=true;
+    try{return !!await window.CoopDialog.confirm(text)&&current();}
+    finally{confirmationPending=false;}
+  }
+  async function safeDiscard(){
+    const key=epoch,view=tab,previous=draft,snapshot=JSON.stringify(draft);
+    const current=()=>key===epoch&&view===tab&&allowed()&&!busy&&draft===previous&&JSON.stringify(draft)===snapshot;
+    return current()&&(!dirty||await confirmAction('저장하지 않은 작성 내용을 버릴까요?',current));
+  }
   function switchTab(next) {
     tab=next;message();
     $('list-view').hidden=next!=='list';$('editor').hidden=next!=='write';$('applications-view').hidden=next!=='applications';
@@ -141,7 +152,10 @@
     }
     out.append(publish);
     if(!p.has_application_history&&!p.applied_count)
-      out.append(use('삭제',()=>{if(window.confirm('이 글을 삭제할까요?'))void changePost(p,true);},'pa-danger'));
+      out.append(use('삭제',async()=>{
+        const key=epoch,view=tab;
+        if(await confirmAction('이 글을 삭제할까요?',()=>key===epoch&&view===tab&&hold()&&posts.includes(p)))await changePost(p,true);
+      },'pa-danger'));
     return out;
   }
   function renderList(){
@@ -173,8 +187,8 @@
     return {coop_id:coop,category:coop?'조합원 소식':'공동 캠페인',title:'',summary:'',starts_at:kst(),ends_at:null,
       body_blocks:[],cta_preset:'none',is_published:false,apply_enabled:false,apply_has_fee:false,apply_capacity:0};
   }
-  function openEditor(p){
-    if(!allowed()||busy||!safeDiscard())return;
+  async function openEditor(p){
+    if(!allowed()||busy||!await safeDiscard()||(p&&!posts.includes(p)))return;
     draft=p?structuredClone(p):empty();dirty=false;
     if(p?.id)selected=p.id;
     paintForm();preview='detail';switchTab('write');
@@ -401,7 +415,7 @@
     }catch(e){if(key===epoch)$('funding-approval-status').textContent=details(e);}
     finally{if(key===epoch){form.inert=false;busy=false;}}
   });
-  $('cancel').addEventListener('click',()=>{if(!busy&&safeDiscard()){draft=null;dirty=false;switchTab('list');}});
+  $('cancel').addEventListener('click',async()=>{if(!busy&&await safeDiscard()){draft=null;dirty=false;switchTab('list');}});
   $('editor').addEventListener('submit',async e=>{
     e.preventDefault();
     if(!draft||busy||!allowed())return;
@@ -434,8 +448,9 @@
           source_kind:item.source_kind,source_ref_id:item.source_ref_id,title:item.title,summary:item.summary||item.title,
           body_blocks:[{type:'paragraph',text:item.body||''}],cta_preset:cleanUrl?'external':'none',
           target_url:cleanUrl?.href??null,is_published:false};
-        bar.append(button('초안으로 불러오기',()=>{
-          if(!safeDiscard())return;draft=value;dirty=true;paintForm();$('import-dialog').close();renderPreview();
+        bar.append(button('초안으로 불러오기',async()=>{
+          if(!await safeDiscard()||key!==epoch||turn!==importEpoch||!$('import-dialog').open)return;
+          draft=value;dirty=true;paintForm();$('import-dialog').close();renderPreview();
         }));
         if(kind==='external_news')bar.append(button('임시저장으로 담기',async()=>{
           if(busy)return;busy=true;
@@ -474,11 +489,16 @@
       for(const a of apps){
         const r=node('tr');r.append(...rowValues(a).map(v=>node('td',v)));
         if((a.status==='applied'&&a.fee_paid!==null)||(a.status==='cancelled'&&a.fee_paid===true))r.children[4].replaceChildren(button(feeStatus(a),async e=>{
-          if(a.fee_paid&&!window.confirm('납부 확인을 해제할까요?'))return;
-          e.currentTarget.disabled=true;
-          try{await rpc('admin_set_fee_paid',{p_application_id:a.id,p_paid:!a.fee_paid});if(current())void loadApplications();}
+          const trigger=e.currentTarget;
+          trigger.disabled=true;
+          try{
+            const actionable=()=>current()&&allowed()&&trigger.isConnected;
+            if(a.fee_paid&&!await confirmAction('납부 확인을 해제할까요?',actionable))return;
+            if(!actionable())return;
+            await rpc('admin_set_fee_paid',{p_application_id:a.id,p_paid:!a.fee_paid});if(current())void loadApplications();
+          }
           catch(error){if(current())message(details(error),true);}
-          finally{if(current())e.target.disabled=false;}
+          finally{if(current()&&trigger.isConnected)trigger.disabled=false;}
         }));
         if(a.fee_history?.length){
           const history=node('details'),summary=node('summary','납부 이력'),entries=node('ul');

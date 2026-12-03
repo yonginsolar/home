@@ -1,4 +1,4 @@
-/* v1.0.0 — Own-cooperative proposal identity; saved legacy documents remain explicit. */
+/* v1.0.1 — Own-cooperative proposal identity; saved legacy documents remain explicit. */
 (function(root){
  'use strict';
  const MAIN='a4e65bb0-aa8e-4cef-a895-cd7865a67fef', OLD='용인모두의햇빛협동조합';
@@ -14,7 +14,7 @@
    client.from('coops').select('id,coop_name').eq('id',coopId).single(),
    client.from('ref_company_info').select('key,value').eq('coop_id',coopId).in('key',['company_name','orgName','chairman_name','ceoName','company_address','company_contact','company_contact_name','company_contact_phone']),
    client.rpc('get_public_coop_branding'),
-   client.from('coop_domain_routes').select('hostname').eq('coop_id',coopId).eq('is_primary',true).eq('is_active',true).single()
+   client.from('coop_domain_routes').select('hostname').eq('coop_id',coopId).eq('is_primary',true).eq('is_active',true).maybeSingle()
   ]);
   if(coop.error||info.error||!coop.data||coop.data.id!==coopId)throw new Error('제안서에 넣을 조합 기본정보를 불러오지 못했습니다. 다시 시도해 주세요.');
   const i=Object.fromEntries((info.data||[]).map(row=>[row.key,row.value]));

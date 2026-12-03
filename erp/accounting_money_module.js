@@ -1,4 +1,4 @@
-/* Version: 1.1.1 — scoped reads and a compact list refresh action. */
+/* Version: 1.1.2 — mark both search controls as read-only queries for workspace draft tracking. */
 window.AccountingMoney = (() => {
     'use strict';
     let cases = [], saving = false, sourceSeq = 0, listSeq = 0, moneyCards = null, moneyAccounts = null;
@@ -94,12 +94,12 @@ window.AccountingMoney = (() => {
         $('accountingMoneyPanel').innerHTML = `
           <h5 class="fw-bold">🔎 어떤 업무를 처리하시나요?</h5>
           <label class="form-label" for="moneyGuideSearch">업무 이름이나 계정과목 검색</label>
-          <input class="form-control mb-3" id="moneyGuideSearch" type="search" placeholder="예: 착오입금, 잘못 들어온 돈, 카드 취소, 가수금">
+          <input class="form-control mb-3" id="moneyGuideSearch" type="search" data-erp-query-control placeholder="예: 착오입금, 잘못 들어온 돈, 카드 취소, 가수금">
           <div class="row g-3 mb-4" id="moneyGuides"></div>
           <div class="money-drafts mb-3" aria-label="작성 중인 회계 작업"><strong id="moneyDraftCount" role="status">작성 중 0건</strong><div id="moneyDraftItems"></div></div>
           <div id="moneyEditor" class="money-panel mb-4" hidden></div>
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h5 class="m-0">취소·환급 및 착오입금 등록 내역</h5><button class="btn btn-sm btn-outline-secondary ms-auto" type="button" id="moneyReload">↻ 새로고침</button></div>
-          <div class="input-group mb-3"><input id="moneyCaseSearch" class="form-control" type="search" aria-label="등록 내역 검색" placeholder="입금자·취소 내용·카드 이름"><button class="btn btn-outline-secondary" id="moneyCaseFind" type="button">검색</button></div>
+          <div class="input-group mb-3"><input id="moneyCaseSearch" class="form-control" type="search" data-erp-query-control aria-label="등록 내역 검색" placeholder="입금자·취소 내용·카드 이름"><button class="btn btn-outline-secondary" id="moneyCaseFind" type="button">검색</button></div>
           <div id="moneyStatus" class="text-muted mb-2" role="status"></div><div id="moneyCases"></div><button class="btn btn-outline-secondary mt-2" type="button" id="moneyMore" hidden>이전 내역 더 보기</button>`;
         $('moneyGuideSearch').addEventListener('input', renderGuides);
         $('accountingMoneyPanel').addEventListener('input', renderDraftState);
@@ -400,5 +400,5 @@ window.AccountingMoney = (() => {
     async function open(query = '') {
         mount(); $('moneyGuideSearch').value = query; renderGuides(); await loadCases();
     }
-    return { open, refresh, errorText, version:'1.1.0' };
+    return { open, refresh, errorText, version:'1.1.2' };
 })();

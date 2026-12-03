@@ -146,6 +146,7 @@
         entryDrafts.set(key,draft);
       }else entryFields.forEach(field=>{if(field==='settlementConfirmed')$(field).checked=draft.value[field];else $(field).value=draft.value[field];});
       currentEntryDraft=draft;currentId=draft.id;
+      if(!entryDirty(draft)) window.ErpWorkspaceResume?.checkpoint?.($('entryForm'));
       $('formTitle').textContent=currentId?'월간 기록 수정':'월간 기록';
       syncEntryControls();
     }
@@ -166,6 +167,8 @@
         recordsLoaded=true;renderRows();
       }
       if(currentEntryDraft===draft&&sameRecordContext(request.context)) {
+        const current=entrySnapshot();
+        for(const id of entryFields)if(current[id]===request.snapshot[id])window.ErpWorkspaceResume?.checkpoint?.($(id));
         currentId=id;$('formTitle').textContent='월간 기록 수정';syncEntryControls();
       }
     }
@@ -196,7 +199,7 @@
       $('plantCapacity').value=plant?.capacity??'';$('plantStatus').value=['준비중','공사중','운영중'].includes(plant?.status)?plant.status:'준비중';
       $('plantForm').classList.remove('d-none');$('plantName').focus();
     }
-    function closePlant() {++plantEditorEpoch;editingPlantId='';$('plantForm').reset();$('plantForm').classList.add('d-none');}
+    function closePlant() {++plantEditorEpoch;editingPlantId='';$('plantForm').reset();window.ErpWorkspaceResume?.checkpoint?.($('plantForm'));$('plantForm').classList.add('d-none');}
     function invalidatePlantReads() {
       if(pendingPlantRead)$('plantReloadButton').classList.remove('d-none');
       ++plantReadSequence;pendingPlantRead?.controller.abort();pendingPlantRead?.cancel?.();pendingPlantRead=null;
@@ -354,6 +357,7 @@
       if(saving||!sameRecordContext(context)||currentEntryDraft!==draft||editorEpoch!==epoch||entryInputRevision!==revision||!sameEntry(snapshot,entrySnapshot()))return;
       draft.value={...draft.baseline};
       entryFields.forEach(field=>{if(field==='settlementConfirmed')$(field).checked=draft.value[field];else $(field).value=draft.value[field];});
+      window.ErpWorkspaceResume?.checkpoint?.($('entryForm'));
       ++editorEpoch;syncEntryControls();
     });
     window.addEventListener('beforeunload',event=>{

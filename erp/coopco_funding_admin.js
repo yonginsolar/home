@@ -216,16 +216,24 @@
   }
   $('product').onclick=()=>openEntry('product',null);
   entry.addEventListener('input',()=>{
-    if(!modal)return;modal.dirty=true;
+    if(!modal)return;modal.dirty=true;modal.editRevision=(modal.editRevision||0)+1;
     const quote=entry.querySelector('.fund-quote'), input=entry.elements.gross_interest;
     if(quote&&input){
       const raw=money(input),value=Number(raw);
       quote.textContent=!raw||!Number.isSafeInteger(value)||value<0?'':'원천징수 예상(27.5%) '+won(estimateTax(value));
     }
   });
-  function closeEntry(){
-    if(busy)return;
-    if(modal?.dirty&&!window.confirm('저장하지 않은 내용을 닫을까요?'))return;
+  let closePending=false;
+  async function closeEntry(){
+    if(busy||closePending||!dialog.open)return;
+    const view=modal,key=epoch,revision=view?.editRevision;
+    if(view?.dirty){
+      closePending=true;
+      try{
+        if(!await window.CoopDialog.confirm('저장하지 않은 내용을 닫을까요?'))return;
+      }finally{closePending=false;}
+    }
+    if(busy||!dialog.open||key!==epoch||modal!==view||view?.editRevision!==revision)return;
     modal=null;dialog.close();
   }
   $('close').onclick=closeEntry;
