@@ -133,5 +133,6 @@ end $$;
 select 'PASS portal scope, immutable snapshots, verified acting order, paid-only dividends, chair-only atomic continuity, signers, authorized end and private PDF';
 `;
 assert.ok(process.env.PGHOST&&process.env.PGHOST.startsWith('/')&&process.env.PGPORT&&/^test_[a-z_]+$/.test(process.env.PGDATABASE||''),'isolated local unix-socket test database required');
-const ret=spawnSync('psql',['-X','-q','-v','ON_ERROR_STOP=1'],{input:[before,setup,registry,data,newMigration,scenarios].join('\n'),encoding:'utf8'});
+const extra=process.env.REGISTRY_CITY_V2_SQL?readFileSync(process.env.REGISTRY_CITY_V2_SQL,'utf8'):'';
+const ret=spawnSync('psql',['-X','-q','-v','ON_ERROR_STOP=1'],{input:[before,setup,registry,data,newMigration,scenarios,extra].join('\n'),encoding:'utf8'});
 process.stdout.write(ret.stdout||'');process.stderr.write(ret.stderr||'');process.exit(ret.status??1);

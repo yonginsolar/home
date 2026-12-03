@@ -35,3 +35,33 @@
 #registryDocuments fieldset{background:var(--erp-surface-soft,#f8fbff);border-color:var(--erp-border,#d7dfe7);padding:18px;border-radius:12px}
 #secureOutputDialog{color:var(--erp-ink,#0f172a);background:var(--erp-surface,#fff);border-color:var(--erp-border-strong,#c4cfda)}
 @media(max-width:700px){#registryApp{padding:16px}#registryApp .registry-return{margin-bottom:18px;padding-bottom:14px}#registryApp header{gap:10px;margin-bottom:18px}#registryForm>section{padding:18px;margin:16px 0}#registryApp .capital-row{gap:12px}#registryApp .actions>button{flex:1 1 145px}#registryApp .grid{gap:14px}}
+
+#registryApp [hidden]{display:none!important}
+#registryApp .registry-title-row,#registryApp .registry-inline,#registryApp .registry-page-header>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+#registryApp .registry-title-row{justify-content:space-between}
+#registryApp .registry-title-row h2,#registryApp .registry-title-row h3{margin:0}
+#registryApp .registry-page-header{gap:12px;margin-bottom:12px}
+#registryApp .registry-basics,#registryApp .registry-subpanel{padding:12px 16px;border:1px solid var(--erp-border,#d7dfe7);border-radius:12px;background:var(--erp-surface-soft,#f8fbff)}
+#registryApp .registry-basics output{margin-left:.5em;color:var(--erp-ink-soft,#475569)}
+#registryApp .registry-basics p:not(:empty),#registryApp .registry-subpanel p:not(:empty){margin:.5em 0}
+#registryApp .registry-coop-tag,#registryApp .registry-external{border-radius:10px;background:var(--erp-surface-soft,#f8fbff);padding:8px 12px}
+#registryApp .registry-period-grid{margin-top:14px}
+#registryApp #changeKinds{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#registryApp #changeKinds label{display:inline-flex;gap:6px;align-items:center;padding:5px 10px;border:1px solid var(--erp-border,#d7dfe7);border-radius:8px}
+#registryApp #changeKinds label:has(:checked),#registryApp .registry-segment button[aria-pressed=true]{background:var(--erp-primary-soft,#eaf1ff);color:var(--erp-primary-strong,#1d4ed8);border-color:var(--erp-primary,#2563eb)}
+#registryApp .registry-segment{display:flex;flex-wrap:wrap;gap:5px}
+#registryApp .registry-stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;padding:0;gap:7px}
+#registryApp .registry-stepper li{border:1px solid var(--erp-border,#d7dfe7);padding:6px 8px;border-radius:8px;color:var(--erp-muted,#64748b)}
+#registryApp .registry-stepper li[aria-current=step]{font-weight:700;background:var(--erp-primary-soft,#eaf1ff);border-color:var(--erp-primary,#2563eb);color:var(--erp-primary-strong,#1d4ed8)}
+#registryApp .registry-stepper li[data-stage=done]{color:var(--erp-ink,#0f172a)}
+#registryApp #resignationAttachment,#registryApp #resignationCompletion{margin-top:8px}
+#registryApp .registry-notice{padding:8px 12px;border-radius:10px;background:var(--erp-primary-soft,#eaf1ff);border:1px solid var(--erp-border,#d7dfe7)}
+#registryApp .registry-notice[data-tone=warn]{color:#78350f;background:#fffbeb;border-color:#fde68a}
+#registryApp .registry-external{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+#registryApp button.registry-primary,#registryApp button#download:not(:disabled){background:var(--erp-primary,#2563eb);border-color:var(--erp-primary,#2563eb);color:#fff}
+#registryApp #resignationCancel{border-color:#fca5a5;color:#991b1b}
+#registryApp .capital-row{display:grid;grid-template-columns:minmax(76px,.6fr) repeat(3,minmax(0,1fr));align-items:center}
+#registryApp #registryPreviewSheets{display:grid;justify-content:center;gap:16px;margin-top:12px;padding:12px;background:var(--erp-surface-soft,#f8fbff);overflow:auto;max-height:76dvh}
+#registryApp #registryPreviewSheets canvas{width:min(760px,100%);max-width:100%;height:auto;border:1px solid var(--erp-border,#d7dfe7);box-sizing:border-box}
+#registryApp #pdfPreview{position:fixed;top:0;left:-10000px;width:800px;height:1000px;border:0}
+@media(max-width:540px){#registryApp .capital-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}#registryApp .capital-row strong{grid-column:1/-1}#registryApp .capital-row input{padding:7px}#registryApp .registry-stepper{font-size:.85rem}}

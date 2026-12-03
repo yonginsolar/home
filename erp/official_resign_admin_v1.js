@@ -29,14 +29,14 @@
    dialog.oncancel=e=>{e.preventDefault();if(!busy)close();};
    return {c,current,field:panel,message:status};
   }
-  async function queue(){
+  async function queue(requestId){
    const op=open('사임 접수');if(!op)return;
    const {c,current,field,message}=op;message.textContent='접수 목록을 확인하고 있습니다.';
    try{
     const rows=await rpc('erp_list_official_resignation_requests',{p_coop:c.coop});
     if(!current())return;
     if(!Array.isArray(rows)||!rows.length){message.textContent='수리 대기 중인 사임서가 없습니다.';return;}
-    message.textContent='';
+    message.textContent='';const target=rows.find(r=>r.id===requestId);
     for(const row of rows){
      const card=node('article',null,'p-3 mb-2 rounded-3 border');
      card.append(node('h3',row.name+' · '+row.role,'h6 fw-bold mb-1'),node('p','희망일 '+row.requested_on,'small text-secondary mb-2'));
@@ -55,7 +55,7 @@
      });
      const approve=button(row.registered?'사임 등기 절차로 연결':'수리',()=>editRequest(row,false));
      controls.append(view,approve,button('반려',()=>editRequest(row,true),'btn btn-sm btn-outline-secondary'));
-     card.append(controls);field.append(card);
+     card.append(controls);field.append(card);if(target===row){card.scrollIntoView({block:'nearest'});approve.focus({preventScroll:true});}
     }
    }catch(e){if(current())message.textContent=err(e.message);}
   }
@@ -69,12 +69,11 @@
     if(row.scope!=='chair_only'&&Number(row.boundary?.min_count)>0&&Number(row.boundary?.active_count)<=Number(row.boundary?.min_count))
      field.append(node('p',`현재 재임 ${row.boundary.active_count}명(최소 ${row.boundary.min_count}명)입니다.`,'alert alert-warning py-2'));
     if(row.election_open)field.append(node('p','진행 중인 선거가 있습니다. 후임 위촉 일정과 퇴임일을 확인해 주세요.','alert alert-warning py-2'));
-    if(row.registered)field.append(node('p',row.scope==='chair_only'?'이사장 자격만 중지하며 이사 자격은 유지합니다.':
-      '등록 즉시 해당 임원 자격이 중지됩니다.','small text-secondary'));
+    if(row.registered&&row.scope==='chair_only')field.append(node('p','이사장 자격만 중지하며 이사 자격은 유지합니다.','small text-secondary'));
    }
    const date=node('input',null,'form-control'),reason=node('textarea',null,'form-control');
    const fieldLabel=node('label',reject?'반려 사유':'사임 효력일','d-block fw-bold');
-   if(!reject){date.type='date';date.max=today();date.value=row.requested_on<=date.max?row.requested_on:'';date.required=true;fieldLabel.append(date);}
+   if(!reject){date.type='date';date.min=row.term_start_date||'';date.max=row.term_end_date||today();date.value=row.requested_on>=date.min&&row.requested_on<=date.max?row.requested_on:'';date.required=true;fieldLabel.append(date);}
    else{reason.rows=3;reason.required=true;reason.maxLength=300;fieldLabel.append(reason);}
    field.append(fieldLabel);
    const controls=node('div',null,'d-flex flex-wrap justify-content-end gap-2 mt-3');
@@ -90,7 +89,7 @@
      message.textContent=reject?'반려했습니다.':row.registered?'기존 사임 등기 절차에 연결했습니다.':'사임서를 수리했습니다.';
      field.replaceChildren(button('접수 목록으로',queue));
      if(row.registered&&!reject){
-      const link=node('a','등기·변경신고 열기','btn btn-sm btn-primary ms-2');link.href='/erp/registry.html';field.append(link);
+      const link=node('a','등기·변경신고 열기','btn btn-sm btn-primary ms-2');link.href='/erp/registry.html?kind=resignation&official='+encodeURIComponent(row.official);field.append(link);
      }
      void updated?.();
     }catch(e){if(current())message.textContent=err(e.message);}

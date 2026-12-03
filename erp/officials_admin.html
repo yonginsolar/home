@@ -546,7 +546,7 @@
       const base=officialRecordContext(),role=currentUser?.role;
       return {...base,coop:currentCoopId,allowed:base.allowed&&(role==='admin'||role==='admin_all'||permissionSet?.has('member.admin'))};
     }
-    async function openPortalResignationAdmin(kind,trigger){
+    async function openPortalResignationAdmin(kind,trigger,requestId){
       const c=portalResignationContext();if(!c.allowed||trigger.disabled)return;
       trigger.disabled=true;
       try{
@@ -554,7 +554,7 @@
           const s=document.createElement('script');
           const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok)resolve();else{s.remove();reject(Error('ASSET'));}};
           const timer=setTimeout(()=>finish(false),10000);
-          s.src='/erp/official_resign_admin_v1.js';s.integrity='sha384-FpDBNfTyLARE+czz1NagpyMNOpFqPXHGXDHa8ywuMkxxz0CxEti/djFORTkS05Ho';s.crossOrigin='anonymous';
+          s.src='/erp/official_resign_admin_v1.js?v=20261203-city-v2';s.integrity='sha384-m2c6eVyf1kMsx73YvgDYY6jDmMmserVvFqlRcbopJOanllLLqYiyK+66EkeyWkHL';s.crossOrigin='anonymous';
           s.onload=()=>finish(!!window.OfficialResignAdmin);s.onerror=()=>finish(false);document.head.append(s);
         }).finally(()=>{portalResignationLoader=null;});
         if(portalResignationLoader)await portalResignationLoader;
@@ -565,7 +565,7 @@
           file:async path=>{const {data,error}=await _supabase.storage.from('official-documents').download(path);if(error)throw error;return data;},
           updated:loadOfficials
         });
-        await portalResignationAdmin[kind]();
+        await portalResignationAdmin[kind](requestId);
       }catch(_){if(portalResignationContext().key===c.key&&portalResignationContext().allowed)showAlert('사임 접수 화면을 불러오지 못했습니다.','warning');}
       finally{trigger.disabled=false;}
     }
@@ -2359,6 +2359,9 @@
       await loadOfficialRoleCatalog();
       resetOfficialForm();
       await loadOfficials();
+      const requestId=new URLSearchParams(window.location.search).get('resignationRequest')||'';
+      if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)&&portalResignationContext().allowed)
+        await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId);
       const requestedElection = new URLSearchParams(window.location.search).get('election_id') || '';
       if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedElection)) {
         await openElectionImportModal(requestedElection);

@@ -60,7 +60,7 @@
   function newPage(title){current=doc.addPage([595,842]);stamp(current);const change=title.startsWith('변경하려는 내용을 적은 서류'),size=change?15:17;if(change)changePages.push(current);y=change?715:775;current.drawText(title,{x:change?(595-font.widthOfTextAtSize(title,size))/2:45,y,size,font});y=change?657:739;}
   newPage('변경하려는 내용을 적은 서류');
   function changeTable(){const width=231.6;function row(cells,heading=false){const lines=cells.map(s=>wrap(s,font,11,width-16)),count=Math.max(...lines.map(a=>a.length));let offset=0;do{if(y<155){newPage('변경하려는 내용을 적은 서류 · 계속');row(['변경전','변경후'],true);}const take=Math.min(count-offset,Math.max(1,Math.floor((y-128)/18))),height=Math.max(30,take*18+14);for(let i=0;i<2;i++){const x=66.1+i*width;current.drawRectangle({x,y:y-height,width,height,borderWidth:.5,borderColor:lib.rgb(.5,.5,.5)});lines[i].slice(offset,offset+take).forEach((s,j)=>current.drawText(s,{x:heading?x+(width-font.widthOfTextAtSize(s,11))/2:x+8,y:y-19-j*18,size:11,font}));}y-=height;offset+=take;}while(offset<count);}
-   row(['변경전','변경후'],true);for(const r of model.rows){const cells=[r.before,r.after].map(v=>r.key==='resignation'?D(v):r.key==='capital'?D(v)+'원':r.key==='members'?'조합원\n'+D(v)+'명':r.label+'\n'+D(v));row(cells);}}
+   row(['변경전','변경후'],true);for(const r of model.rows){const cells=[r.before,r.after].map(v=>r.key==='resignation'?'임원 사임\n'+D(v)+(v===r.after&&model.input.resignationCase?.effectiveOn?'\n사임일 '+model.input.resignationCase.effectiveOn:''):r.key==='capital'?D(v)+'원':r.key==='members'?'조합원\n'+D(v)+'명':r.label+'\n'+D(v));row(cells);}}
   changeTable();const companyLines=wrap(d.companyName||'',font,11,463.2);if(companyLines.length>2)throw Error('조합명이 변경사항 문서 하단 칸보다 깁니다.');for(const pg of changePages){const date=String(d.printDate||'').replaceAll('-','.');pg.drawText(date,{x:(595-font.widthOfTextAtSize(date,11))/2,y:91,size:11,font});companyLines.forEach((line,i)=>pg.drawText(line,{x:(595-font.widthOfTextAtSize(line,11))/2,y:73-i*14,size:11,font}));}
   if(overflow.length){
    newPage('신고서 입력란 별지');
@@ -116,5 +116,14 @@
    {coop:scope.coop,revision:0,verified:true,officers:rows},{lib,font,load,check,test:provided?.test,templates:provided?.templates});
   check();doc.setTitle('변경 후 임원명부');const bytes=await doc.save();try{check();return bytes;}catch(e){bytes.fill(0);throw e;}
  }
- root.CoopRegistryPdf={create,createOfficers,wrap,tools,version:'0.8.1'};
+ async function createResignationCopies(input,scope){
+  const check=()=>{if(scope.signal.aborted||!scope.current())throw Error('사임서 준비가 취소되었습니다.');};
+  check();if(!input.coopId||!input.companyName||!input.resignationCase)throw Error('사임 등록과 조합명을 확인해 주세요.');
+  await tools();const lib=root.PDFLib,doc=await lib.PDFDocument.create();doc.registerFontkit(root.fontkit);
+  const font=await doc.embedFont(await load('/erp/assets/hr-forms/NanumGothic-Regular.ttf'),{subset:false});check();
+  await root.CoopRegistryDocumentsPdf.append(doc,{input:{...input,documentBundle:{revision:0}}},
+   {coop:input.coopId,revision:0,verified:true,resignation:input.resignationCase},{lib,font,load,check});
+  check();const bytes=await doc.save();try{check();return bytes;}catch(e){bytes.fill(0);throw e;}
+ }
+ root.CoopRegistryPdf={create,createOfficers,createResignationCopies,wrap,tools,version:'0.9.0'};
 })(typeof window==='undefined'?globalThis:window);

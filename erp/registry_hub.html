@@ -170,7 +170,7 @@
         const retry=document.getElementById('caseTrackingReload');
         caseStatus.textContent='변경 업무를 열고 있습니다.';
         const script=document.createElement('script');
-        script.src='registry_cases_v1.js';script.integrity='sha384-RTX5BWtGWQm9WLbbaBF/nahLbSqFkYbqjM7+UKq7GsGC5oayIAlxIIDgq1pVFhh+';script.crossOrigin='anonymous';
+        script.src='registry_cases_v1.js?v=20261203-city-v2';script.integrity='sha384-AqtH7ed/CW/NT+6d2RdYfUtvNd2lsq60eO0VtOen/7bThZxbpTe50sFC8SbaFMxd';script.crossOrigin='anonymous';
         script.onload=()=>{caseLoader=null;cases=window.CoopRegistryCases.attach({element:casePanel,client,context:()=>({authorized,coop,key:owner+'|'+coop}),authorize:checkCases,
          go:async target=>{if(cases.dirty()&&!await window.CoopDialog?.confirm('저장하지 않은 진행상태가 있어요. 다른 화면을 열까요?'))return;window.ErpWorkspaceResume.navigate(target);}});
          if(authorized&&!casePanel.hidden)cases.open();};

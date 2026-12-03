@@ -18,7 +18,7 @@
  }
  function reportedCapitalAt(rows,p,unit,coop,beforeDate){const valid=date(beforeDate)&&beforeDate<=p.end;const values=capitalAt(rows,valid?{...p,before:beforeDate}:p,unit,coop);values.beforeCapital=null;values.beforeShares=null;if(!valid)for(const key of ['increaseCapital','decreaseCapital','increaseShares','decreaseShares'])values[key]=null;return values;}
  function birthFromRrn(value,day){const s=String(value||'').replace('-', '');if(!/^\d{13}$/.test(s))throw Error('이사장 주민번호의 생년월일 형식을 확인해 주세요.');const century=({1:1900,2:1900,3:2000,4:2000,5:1900,6:1900,7:2000,8:2000,9:1800,0:1800})[s[6]],birth=String(century+Number(s.slice(0,2)))+'-'+s.slice(2,4)+'-'+s.slice(4,6),today=day||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());if(!date(birth)||birth>today)throw Error('이사장 주민번호의 생년월일을 확인해 주세요.');return birth;}
- function originalCharter(coop,rows){return coop==='a4e65bb0-aa8e-4cef-a895-cd7865a67fef'&&rows.length===1&&rows[0].is_current===true;}
+ function originalCharter(coop,rows){return !!coop&&rows.length===1&&rows[0].is_current===true;}
  function deadline(end){if(!date(end))return '';const [y,m,d]=end.split('-').map(Number),target=new Date(Date.UTC(y,m+2,1)),last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();target.setUTCDate(Math.min(d,last));return target.toISOString().slice(0,10);}
  function access(runtime){return !!runtime?.coop_id&&runtime.is_active!==false&&runtime.modules?.member_admin!==false&&Array.isArray(runtime.effective_permissions)&&runtime.effective_permissions.includes('member.admin')&&(!Array.isArray(runtime.base_effective_permissions)||runtime.base_effective_permissions.includes('member.admin'))&&(runtime.runtime_profile!=='site_member'||runtime.module_access?.member_admin===true);}
  function needsLegacySources(input){
@@ -61,7 +61,7 @@
   const chairs=remaining.filter(r=>r.role==='이사장').length;
   const auditors=remaining.filter(r=>r.role==='감사').length,directors=remaining.length-auditors;
   if(chairs>1)return null;
-  return {directors,auditors,requiresElection:chairs!==1||directors<minimum.directors||auditors<minimum.auditors,minimum};
+  return {directors,auditors,requiresElection:directors<minimum.directors||auditors<minimum.auditors,minimum};
  }
  function changeScope(input){const k=new Set((input.kinds||[]).filter(x=>Object.hasOwn(kinds,x))),resolution=cityResolution(input);return {unitReduced:k.has('capital')&&!!input.unitReduced,unitIncreased:k.has('capital')&&!!input.unitIncreased,businessAccountingChanged:(k.has('purpose')||k.has('articles'))&&!!input.businessAccountingChanged,resolutionRequired:resolution.mode==='required'||resolution.mode==='manual'&&!!input.resolutionRequired};}
  // 저장한 직전 기말 신고 인원과 대상연도 말 인원을 비교한다. 원장 집계는 별도로 보존한다.
@@ -114,9 +114,6 @@
    let p;try{p=period(input.reportYear);}catch(_){missing.push('신고연도');}if(p&&(input.fiscalEnd!==p.end))missing.push('신고연도에 맞는 대상연도·기준일');if(selected.has('capital')&&String(input.capitalSourceYear)!==String(input.reportYear))missing.push('대상연도의 ERP 출자금 조회');
    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());if(input.fiscalEnd>today)missing.push('아직 종료되지 않은 회계연도');if(date(input.beforeDate)&&input.beforeDate>input.fiscalEnd)warnings.push('변경 전 기준일이 기말 기준일보다 늦습니다.');
   }
-  if(annual&&input.reportedBaselineState&&input.reportedBaselineState!=='ready')missing.push('과거 신고 인원 다시 확인');
-  if(annual&&input.reportedBaseline&&!hasReportedBaseline(input))missing.push('과거 신고 인원 근거 확인');
-  if(annual&&input.reportedBaselineDirty)missing.push('과거 신고 인원 저장 결과 확인');
   if(managed)for(const[key,value]of Object.entries(managed.erp||{}))if(Object.hasOwn(erpValues,key))erpValues[key]=number(value);
   const attachments=[{group:'법정 서식',text:'별지 제7호 변경신고서'}];
   if(annual)attachments.push({group:'출자금·인원 변경',text:'출자자 명부·출자금 변동내역 확인서'});
@@ -139,14 +136,14 @@
  }
  function membershipAt(rows){
   if(!Array.isArray(rows))throw Error('연말 인원 응답을 확인하지 못했습니다.');
-  const seen=new Set(),excluded=new Set(['07e99e55-bc64-432c-828d-66817d80c0d6','e4a11490-7c88-43ff-9c6b-b010a98f65dc']);let count=0,review=0;
+  const seen=new Set(),excluded={has:id=>root.CoopRegistryRosterMath?.isTestMemberId(id)===true};let count=0,review=0;
   for(const r of rows){if(!r||typeof r.member_uid!=='string'||!r.member_uid||seen.has(r.member_uid)||!Array.isArray(r.review_codes)||r.review_codes.some(c=>typeof c!=='string')||![true,false,null].includes(r.is_member_on_cutoff)||!r.member_updated_at||!Number.isFinite(Date.parse(r.member_updated_at)))throw Error('연말 인원 응답이 불완전하거나 중복되었습니다.');seen.add(r.member_uid);if(excluded.has(r.member_uid.toLowerCase()))continue;if(r.is_member_on_cutoff===null||r.review_codes.length)review++;else if(r.is_member_on_cutoff)count++;}
   return{count:review?null:count,confirmed:count,review,revision:JSON.stringify(rows.map(r=>[r.member_uid,r.is_member_on_cutoff,r.review_codes,r.member_updated_at]).sort((a,b)=>a[0].localeCompare(b[0])))};
  }
  function registeredOfficer(r){return r?.category==='executive'&&r.is_registered===true&&['이사장','이사','감사'].includes(str(r.role));}
  function officialOptions(kind,records){return records.filter(r=>registeredOfficer(r)&&!officialChange(kind,r.id,records).error);}
  function officialSummary(r){return [r.name,r.role,r.term_count?'제'+r.term_count+'기':''].filter(Boolean).join(' · ')+'\n임기 '+(r.term_start_date||'미등록')+' ~ '+(r.term_end_date||'미등록');}
- function officialChange(kind,id,records){const row=records.find(r=>String(r.id)===String(id)&&registeredOfficer(r));if(!row)return{before:'',after:'',error:'ERP에 등록된 등기 이사·감사를 선택해 주세요.'};if(!row.name||!row.role||!date(row.term_start_date)||!date(row.term_end_date))return{before:'',after:'',error:'임원 성명·직책·임기를 ERP에서 확인해 주세요.'};
+ function officialChange(kind,id,records){const row=records.find(r=>String(r.id)===String(id)&&registeredOfficer(r));if(!row)return{before:'',after:'',error:'ERP에 등록된 등기 이사·감사를 선택해 주세요.'};if(kind==='appointment'&&row.isContinuingDirector)return{before:'',after:'',error:'이사장 사임 후 이사 자격 유지 기록입니다.'};if(!row.name||!row.role||!date(row.term_start_date)||!date(row.term_end_date))return{before:'',after:'',error:'임원 성명·직책·임기를 ERP에서 확인해 주세요.'};
   if(row.term_end_date<row.term_start_date)return{before:'',after:'',error:'ERP 임기 순서를 확인해 주세요.'};
   if(kind==='appointment')return Number(row.term_count)===1?{before:'없음',after:officialSummary(row)}:{before:'',after:'',error:'취임은 ERP의 최초 임기 이력을 선택해 주세요.'};
   if(kind==='renewal'){if(!row.member_id||!Number.isSafeInteger(Number(row.term_count))||Number(row.term_count)<2)return{before:'',after:'',error:'중임 회원 연결·기수를 확인해 주세요.'};const previous=records.filter(r=>registeredOfficer(r)&&r.id!==row.id&&r.member_id===row.member_id&&r.role===row.role&&r.category===row.category&&Number(r.term_count)===Number(row.term_count)-1&&date(r.term_start_date)&&date(r.term_end_date)&&r.term_end_date>=r.term_start_date&&r.term_start_date<row.term_start_date&&r.term_end_date<row.term_start_date);return previous.length===1?{before:officialSummary(previous[0]),after:officialSummary(row)}:{before:'',after:officialSummary(row),error:'중임 전 임기를 ERP 이력에서 하나로 확인하지 못했습니다.'};}

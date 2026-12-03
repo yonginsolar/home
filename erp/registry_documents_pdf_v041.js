@@ -39,7 +39,7 @@
     check();const p=doc.addPage([595,842]);
     p.drawText(title,{x:(595-font.widthOfTextAtSize(title,24))/2,y:722,size:24,font,color:black});
     text(p,use,435,78,103,26);
-    const rows=[['조합명',model.input.companyName],['성명',r.name],['직책',r.role],['사임 효력일',r.effectiveOn],['사임 사유',r.reason]];
+    const rows=[['조합명',model.input.companyName],['성명',r.name],['직책',r.chairScope==='chair_only'?'이사장 (이사 유지)':r.chairScope==='chair_and_director'?'이사장 · 이사':r.role],['사임 효력일',r.effectiveOn],['사임 사유',r.reason]];
     let top=175;
     for(const [label,value] of rows){
      const lines=root.CoopRegistryPdf.wrap(String(value||''),font,11,320),height=Math.max(33,lines.length*14+16);
@@ -49,8 +49,9 @@
      text(p,label,83,top+9,85,height-9);text(p,value,194,top+9,320,height-9);top+=height;
     }
     text(p,'위와 같이 임원직을 사임합니다.',72,top+34,450,24);
-    text(p,'작성일:             년          월          일',286,592,238,20);
-    text(p,'사임인: '+r.name,261,633,205,36);
+    const day=model.input.printDate,parts=root.CoopRegistryModel.date(day)?day.split('-').map(Number):null;
+    text(p,parts?'작성일: '+parts[0]+'년 '+parts[1]+'월 '+parts[2]+'일':'작성일:             년          월          일',286,592,238,20);
+    text(p,'사임인: '+r.name,261,633,160,64);
     text(p,'(서명 또는 날인)',429,633,100,20);
     text(p,model.input.companyName+' 귀중',72,721,450,48);
     if(test)text(p,'합성 검증용 · 제출 금지',58,28,460,20);

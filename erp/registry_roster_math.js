@@ -1,5 +1,10 @@
 /* 0.2.13 · 기존 시청용 명부 계산14함수·미가입 승인대기 서버판정 호환. */
 (function(root){'use strict';
+const testExportIdentities = [
+        ['07e99e55-bc64-432c-828d-66817d80c0d6', 'QA-ELECT-20261019-C'],
+        ['e4a11490-7c88-43ff-9c6b-b010a98f65dc', 'QA-ELECT-20261019-B']
+    ];
+
 function normalizeMemberExportShareUnitAmount(value) {
     const numeric = Number(value);
     if (!Number.isFinite(numeric) || numeric <= 0) return null;
@@ -73,18 +78,14 @@ function normalizeMemberExportDateValue(value) {
 
 function isTestMemberExport(record, confirmedTestNumbers) {
     // Confirmed election rehearsal identities only; never infer from names, blanks or capital.
-    const identities = [
-        ['07e99e55-bc64-432c-828d-66817d80c0d6', 'QA-ELECT-20261019-C'],
-        ['e4a11490-7c88-43ff-9c6b-b010a98f65dc', 'QA-ELECT-20261019-B']
-    ];
     const id = String(record?.id || '').trim().toLowerCase();
-    if (id) return identities.some(([testId]) => id === testId);
+    if (id) return testExportIdentities.some(([testId]) => id === testId);
     // Use current numbers from the already-authorized UUID roster, including an empty set.
     if (confirmedTestNumbers && typeof confirmedTestNumbers.has === 'function') return confirmedTestNumbers.has(String(record?.member_id || '').trim());
     // The existing PIN-protected export returns member numbers, not UUIDs.
     const coopId = String(record?.coop_id || (typeof g_adminMemberRuntime === 'object' ? g_adminMemberRuntime?.coop_id : '') || '').trim();
     return coopId === 'a4e65bb0-aa8e-4cef-a895-cd7865a67fef'
-        && identities.some(([, number]) => String(record?.member_id || '').trim() === number);
+        && testExportIdentities.some(([, number]) => String(record?.member_id || '').trim() === number);
 }
 
 function isWithdrawnMemberExport(record) {
@@ -275,5 +276,5 @@ const currentPreview=(records,options)=>{
         '30% 초과 여부':r['30% 초과 여부']
     }))};
 };
-root.CoopRegistryRosterMath=Object.freeze({build:buildMemberExportRows,validate:validateCityReportMembership,currentPreview});
+root.CoopRegistryRosterMath=Object.freeze({build:buildMemberExportRows,validate:validateCityReportMembership,currentPreview,isTestMemberId:id=>testExportIdentities.some(([testId])=>testId===String(id||'').trim().toLowerCase())});
 })(typeof window==='undefined'?globalThis:window);

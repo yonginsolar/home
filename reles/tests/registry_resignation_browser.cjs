@@ -35,7 +35,7 @@ async function testRulesAndRoster(){
  const all=[executive(1,'이사장','가상 이사장'),executive(2,'이사','다른 이사'),executive(3,'이사','정상 이사'),executive(4,'감사','가상 감사'),executive(7,'이사','사임 예정')];
  assert.equal(M.resignationElection(all,day,'7',coop,minimum).requiresElection,false);
  assert.equal(M.resignationElection(all.filter(x=>x.id!==3),day,'7',coop,minimum).requiresElection,true);
- assert.equal(M.resignationElection(all,day,'1',coop,minimum).requiresElection,true);
+ assert.equal(M.resignationElection(all,day,'1',coop,minimum).requiresElection,false);
  assert.equal(M.resignationElection(all,day,'4',coop,minimum).requiresElection,true);
  assert.ok(D.sameOfficerName('홍 길동','홍길동'));
  assert.equal(D.sameOfficerName('홍길동','황길동'),false);
@@ -84,37 +84,47 @@ async function testPdf(){
  console.log('PASS official PDF front/back, change attachment, officer roster, two resignation sheets (6 pages)');
 }
 
-async function testPage(browser,width){
+async function testPage(browser,width,chairFlow=false){
  const p=await browser.newPage({viewport:{width,height:850},serviceWorkers:'block'}),errors=[],requests=[];
- const needed=/registry_(?:model_v062|v0150|pdf_20260624_v3|secure_preview|documents_model_v064|documents_ui_v054|documents_secure_v034|documents_sources|documents_pdf_v041|checklist)\.js/;
+ const needed=/registry_(?:model_v062|v0150|pdf_20260624_v3|preview_sheets_v1|roster_math|documents_model_v064|documents_ui_v054|documents_secure_v034|documents_sources|documents_pdf_v041|checklist)\.js|number_input.js/;
  const fixtureHtml=html.replace(/<script\b[^>]*src="[^"]+"[^>]*><\/script>/g,tag=>needed.test(tag)?tag:'');
  p.on('pageerror',e=>errors.push(e.message));
- await p.addInitScript(({coop,charter,day,officers})=>{
-  const q=(data,count)=>({then(resolve){return Promise.resolve({data,count,error:null}).then(resolve);},
-   select(){return this;},eq(key,val){if(key==='member_id'&&Array.isArray(data))data=data.filter(r=>r.member_id===val);return this;},limit(){return this;},order(){return this;},range(){return this;},in(key,vals){if(key==='member_id'&&Array.isArray(data))data=data.filter(r=>vals.includes(r.member_id));return this;},
+ await p.addInitScript(({coop,charter,day,officers,chairFlow})=>{
+  const q=(data,count)=>({then(resolve){return Promise.resolve({data,count:Array.isArray(data)?data.length:count,error:null}).then(resolve);},
+   select(){return this;},eq(key,val){if(Array.isArray(data))data=data.filter(r=>r[key]===val);return this;},limit(){return this;},order(){return this;},range(){return this;},in(key,vals){if(Array.isArray(data))data=data.filter(r=>vals.includes(r[key]));return this;},
    maybeSingle(){return this;},ilike(){return this;},abortSignal(){return this;}});
   const actor='browser-fixture';
-  window.rpcNames=[];
+  window.rpcNames=[];window.actions=[];window.printInvoked=false;window.syntheticPrint=false;const createBlobURL=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>window.syntheticPrint&&blob.type==='application/pdf'?createBlobURL(new Blob(['<!doctype html><script>window.print=()=>{parent.printInvoked=true;window.dispatchEvent(new Event("afterprint"));};<\/script>'],{type:'text/html'})):createBlobURL(blob);window.CoopDialog={confirm:async()=>true};let registration=null,lockDenied=true;window.allowOutput=()=>{lockDenied=false;};let successorActive=false;window.activateSuccessor=()=>{successorActive=true;officers.find(x=>x.id===1).status='active';officers.find(x=>x.id===7).status='resignation_pending';};
   const allMembers=officers.map(row=>({coop_id:coop,id:'member-'+row.id,member_id:row.member_id,name:row.name,member_type:'개인',
     updated_at:'fixture',decrypted_rrn:'700101-1000001',phone:'010-0000-0000',address:'가상시 햇빛로 1'}));
   window.supabase={createClient:()=>({auth:{onAuthStateChange(){}},from(name){
-   if(name==='site_documents')return q([{content:charter}],1);
+   if(name==='site_documents')return q([{id:'charter',coop_id:coop,category:'doc',is_active:true,is_current:true,title:'정관',content:charter}],1);
    if(name==='coop_officials')return q(officers,officers.length);
    if(name==='coop_members')return q(allMembers,allMembers.length);
+   if(name==='ref_company_info')return q([{coop_id:coop,key:'company_name',value:'가상 협동조합'},{coop_id:coop,key:'company_address',value:'가상시 햇빛로 1'}]);
    return q([],0);
   },rpc(name,args){
    rpcNames.push(name);
+   if(name==='erp_registry_source_continuation_ids')return q([]);
+   if(name==='erp_list_approval_employees')return q([]);
    if(name==='member_export_secure_pin_status')return q(true);
    if(name==='get_full_members_secure'&&args.p_pin==='fixture-only')return q(allMembers.map(x=>({...x})),allMembers.length);
    if(name==='erp_registry_resignation'&&args.p_action==='list')
-    return q({coop_id:coop,officials:[{id:'7',name:'가상 임원',role:'이사',stage:'eligible'}]});
-   if(name==='erp_registry_resignation'&&args.p_action==='get')
-    return q({coop_id:coop,official_id:'7',eligible:true,name:'가상 임원',role:'이사',term_start_date:day,term_end_date:'2099-12-31'});
+    return q({coop_id:coop,officials:[{id:'7',name:chairFlow?'가상 전임':'가상 임원',role:chairFlow?'이사장':'이사',stage:'eligible'}]});
+   if(name==='erp_registry_resignation'){
+    const act=args.p_action;actions.push(act);
+    if(act==='register')registration={revision:'fixture-director-revision',...args.p_values,officer_status:'resignation_pending'};
+    if(act==='lock_output'){
+     if(lockDenied||chairFlow&&args.p_values.successor_id!=='1')return {then(resolve){return Promise.resolve({error:{message:'REGISTRY_RESIGNATION_CHANGED'}}).then(resolve);},abortSignal(){return this;}};
+     registration={...registration,document_output_at:day};
+    }
+    return q({coop_id:coop,official_id:'7',eligible:true,name:chairFlow?'가상 전임':'가상 임원',role:chairFlow?'이사장':'이사',term_start_date:day,term_end_date:'2099-12-31',...registration,...(chairFlow?{officer_status:successorActive?'resignation_pending':'active',successor_required:!successorActive,successor_id:successorActive?'1':null,cancel_blocked:successorActive}:{})});
+   }
    return q(null,0);
   }})};
   window.ErpRuntimeGuard={requireUser:async()=>({ok:true,authUser:{id:actor}}),enforce:async()=>({ok:true,runtime:{coop_id:coop,modules:{member_admin:true},effective_permissions:['member.admin']}})};
   window.ErpWorkspaceResume={register(){},checkpoint(){},navigate(){}};
- },{coop,charter,day,officers:[executive(1,'이사장'),executive(2,'이사'),executive(4,'감사'),executive(7,'이사'),
+ },{coop,charter,day,chairFlow,officers:[{...executive(1,'이사장',chairFlow?'가상 후임':'가상 임원'),status:chairFlow?'inactive':'active'},executive(2,'이사'),executive(4,'감사'),executive(7,chairFlow?'이사장':'이사',chairFlow?'가상 전임':'가상 임원'),
   ...(width===1280?[executive(3,'이사')]:[])]});
  await p.route('**/*',route=>{
   const u=new URL(route.request().url());requests.push(u.pathname);
@@ -122,16 +132,45 @@ async function testPage(browser,width){
   if(u.pathname==='/erp/registry.html')return route.fulfill({body:fixtureHtml,contentType:'text/html'});
   const local=path.join(process.cwd(),u.pathname);
   if(!local.startsWith(process.cwd()+'/')||!fs.existsSync(local))return route.fulfill({status:404});
-  return route.fulfill({path:local});
+  return route.fulfill({path:local,...(u.pathname.endsWith('.mjs')?{contentType:'text/javascript'}:{})});
  });
- await p.goto('https://registry-fixture.invalid/erp/registry.html');
+ await p.goto('https://registry-fixture.invalid/erp/registry.html'+(chairFlow?'?kind=resignation&official=7':''));
  await p.locator('#registryForm').waitFor();
+ if(chairFlow){
+  await p.locator('#resignationSuccessor').waitFor();
+  assert.match(await p.locator('#resignationSuccessor').textContent(),/후임 이사장/);
+  assert.equal(await p.locator('#official_resignation').inputValue(),'7');
+  await p.locator('#resignationEffective').fill(day);await p.locator('#resignationReason').fill('가상 후임 처리');
+  await p.locator('#resignationSave').click();await p.locator('#resignationCopies').waitFor();
+  await p.locator('#preview').click();assert.equal(await p.locator('#secureOutputDialog').isVisible(),false);
+  await p.evaluate(()=>activateSuccessor());await p.locator('#loadBasics').click();
+  await p.waitForFunction(()=>document.getElementById('reporterName').textContent==='가상 후임');
+  await p.waitForFunction(()=>document.getElementById('resignationSuccessor').hidden);
+  await p.locator('[name=kind][value=chair]').check();
+  await p.waitForFunction(()=>document.getElementById('chairBefore').value==='가상 전임'&&document.getElementById('chairAfter').value==='가상 후임');
+  await p.locator('[name=kind][value=chair]').uncheck();
+  await p.locator('#preview').click();await p.getByLabel('보안명부 PIN').fill('fixture-only');await p.getByRole('button',{name:'준비',exact:true}).click();
+  await p.locator('#registryPreviewSheets canvas').nth(5).waitFor({timeout:20000});
+  assert.equal(await p.locator('#download').isEnabled(),true);
+  await p.evaluate(()=>allowOutput());const downloaded=p.waitForEvent('download',{timeout:25000});
+  await p.locator('#download').click();await p.getByLabel('보안명부 PIN').fill('fixture-only');await p.getByRole('button',{name:'준비',exact:true}).click();
+  assert.equal((await downloaded).suggestedFilename(),'시청_변경신고_작성자료.pdf');
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+  assert.deepEqual(errors,[]);await p.close();console.log('PASS Chrome',width,'deep link, successor gate, new declarant, full locked PDF');return;
+ }
  assert.equal(requests.filter(r=>r.includes('registry_resignation_v2.js')).length,0);
- await p.locator('#submissionMode').selectOption('proxy');
+ assert.equal(await p.locator('[name=kind]:checked').count(),0);
+ assert.equal(await p.locator('#annualPeriodBox').isVisible(),false);
+ assert.equal(await p.locator('#registryBasicsDetail').isVisible(),false);
+ await p.locator('#registryBasicsToggle').click();
+ assert.equal(await p.locator('#registryBasicsDetail').isVisible(),true);
+ await p.locator('#registryBasicsToggle').click();
+ await p.locator('#modeProxy').click();
  assert.equal(await p.locator('#proxyFields').isVisible(),true);
+ await p.waitForFunction(()=>rpcNames.includes('erp_list_approval_employees'));
  assert.equal(await p.getByText('대리 제출자 구분').count(),0);
  assert.equal(await p.locator('#applicantBirth').count(),1);
- await p.locator('#submissionMode').selectOption('chair');
+ await p.locator('#modeChair').click();
  assert.equal(await p.locator('#proxyFields').isVisible(),false);
  await p.locator('[name=kind][value=resignation]').check();
  await p.getByText('가상 임원 · 이사',{exact:true}).waitFor({state:'attached'});
@@ -141,16 +180,14 @@ async function testPage(browser,width){
  await p.getByText(width===1280?/남는 이사 3명·감사 1명/:/보궐선거가 필요합니다/).waitFor();
  if(width===1280)assert.doesNotMatch(await p.locator('#resolutionStatus').textContent(),/보궐선거가 필요/);
  assert.equal((await p.evaluate(()=>rpcNames)).includes('get_full_members_secure'),false);
- await p.getByRole('button',{name:'제출용 임원명부 미리보기'}).click();
+ await p.getByRole('button',{name:'임원명부 미리보기'}).click();
  await p.getByRole('dialog',{name:'출력용 개인정보 확인'}).waitFor();
  assert.equal((await p.evaluate(()=>rpcNames)).includes('get_full_members_secure'),false);
  await p.getByLabel('보안명부 PIN').fill('fixture-only');
  await p.getByRole('button',{name:'준비',exact:true}).click();
- await p.getByTitle('변경 후 임원명부 · 보안 미리보기',{exact:true}).waitFor({state:'visible'});
+ await p.locator('#registryPreviewSheets canvas').first().waitFor({state:'visible',timeout:15000});
  assert.equal((await p.evaluate(()=>rpcNames)).filter(x=>x==='get_full_members_secure').length,1);
- const packet=await p.evaluate(async()=>[...new Uint8Array(await (await fetch(document.getElementById('pdfPreview').src)).arrayBuffer())]);
- assert.equal(Buffer.from(packet).subarray(0,5).toString(),'%PDF-');
- if(process.env.OFFICIAL_TEST_ROSTER)fs.writeFileSync(process.env.OFFICIAL_TEST_ROSTER,Buffer.from(packet));
+ assert.equal(await p.locator('#pdfPreview').getAttribute('src'),null);
  await p.getByRole('button',{name:'미리보기 닫기',exact:true}).click();
  assert.equal(await p.locator('#pdfPreview').getAttribute('src'),null);
  const requestActions=await p.evaluate(()=>rpcNames.filter(name=>name==='erp_registry_resignation'));
@@ -160,6 +197,38 @@ async function testPage(browser,width){
  assert.match(await p.locator('#resolutionStatus').textContent(),/총회 의결이 필요/);
  assert.equal(requests.filter(r=>r.includes('registry_resignation_v2.js')).length,1);
  assert.equal((await p.evaluate(()=>rpcNames)).filter(name=>name==='erp_registry_resignation').length,2);
+ await p.locator('[name=kind][value=appointment]').uncheck();
+ await p.locator('#resignationEffective').fill(day);
+ await p.locator('#resignationReason').fill('합성 사임 사유');
+ await p.locator('#resignationSave').click();
+ await p.locator('#resignationCancel').waitFor();
+ await p.locator('#preview').click();await p.getByLabel('보안명부 PIN').fill('fixture-only');await p.getByRole('button',{name:'준비',exact:true}).click();
+ await p.locator('#registryPreviewSheets canvas').nth(5).waitFor({timeout:20000});
+ assert.equal((await p.evaluate(()=>actions.filter(x=>x==='lock_output'))).length,0);
+ assert.equal(await p.locator('#download').isEnabled(),true);
+ await p.locator('#download').click();await p.getByLabel('보안명부 PIN').fill('fixture-only');await p.getByRole('button',{name:'준비',exact:true}).click();
+ await p.waitForFunction(()=>actions.includes('lock_output'));
+ await p.waitForFunction(()=>!document.getElementById('preview').disabled);
+ assert.equal(await p.locator('#resignationCancel').isVisible(),true);
+ await p.evaluate(()=>allowOutput());
+ const download=p.waitForEvent('download',{timeout:25000});
+ await p.locator('#download').click();await p.getByLabel('보안명부 PIN').fill('fixture-only');await p.getByRole('button',{name:'준비',exact:true}).click();
+ const file=await download;assert.equal(file.suggestedFilename(),'시청_변경신고_작성자료.pdf');
+ const reader=fs.readFileSync(await file.path());assert.equal(reader.subarray(0,5).toString(),'%PDF-');
+ assert.equal(await p.locator('#resignationCancel').isVisible(),false);
+ assert.equal(await p.locator('#resignationEffective').isEditable(),false);
+ if(width===1280){
+  await p.evaluate(()=>{window.syntheticPrint=true;});
+  await p.locator('#print').click();await p.getByLabel('보안명부 PIN').fill('fixture-only');await p.getByRole('button',{name:'준비',exact:true}).click();
+  await p.waitForFunction(()=>window.printInvoked);
+  assert.equal(await p.locator('#pdfPreview').getAttribute('src'),null);
+ }
+ await p.locator('[name=kind][value=capital]').check();
+ assert.equal(await p.locator('#annualPeriodBox').isVisible(),true);
+ await p.locator('#unit').fill('12345');assert.equal(await p.locator('#unit').inputValue(),'12,345');
+ const unformatted=await p.locator('#unit').evaluate(e=>window.ERPNumberInput.raw(e.value));
+ await p.locator('#unit').fill('12,345');assert.equal(await p.locator('#unit').evaluate(e=>window.ERPNumberInput.raw(e.value)),unformatted);
+ await p.locator('[name=kind][value=capital]').uncheck();assert.equal(await p.locator('#annualPeriodBox').isVisible(),false);
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
  assert.deepEqual(errors,[]);
  await p.close();
@@ -174,6 +243,7 @@ async function testPage(browser,width){
  const start=html.indexOf('<section id="registryResignation"'),end=html.indexOf('</section>',start)+10;
  for(const width of [1280,390]){
   await testPage(browser,width);
+  await testPage(browser,width,true);
   const p=await browser.newPage({viewport:{width,height:850}}),errors=[];
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('https://registry-fixture.invalid/',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Registry fixture</title>'}));
@@ -218,8 +288,8 @@ async function testPage(browser,width){
   assert.equal(await p.locator('#resignationCompletion').isVisible(),false);
   await p.evaluate(()=>cases.confirmation(true));
   await p.getByRole('button',{name:'사임 등록',exact:true}).click();
-  await p.getByText(/ERP 임원 자격을 중지/).waitFor();
-  assert.equal(await p.locator('#resignationEffective').isEditable(),false);
+  await p.getByText('사임을 등록했습니다.',{exact:true}).waitFor({timeout:6000});
+  assert.equal(await p.locator('#resignationEffective').isEditable(),true);
   assert.equal(await p.locator('#resignationCompletion').isVisible(),false);
   const registered=await p.evaluate(()=>{
    const s=panel.snapshot(),M=window.CoopRegistryDocumentsModel;

@@ -95,7 +95,7 @@
    }catch(e){if(current(t))message(e?.code==='40001'?'다른 창에서 먼저 저장했습니다. 입력은 그대로 있어요. 다시 확인해 주세요.':'저장하지 못했습니다. 입력을 확인하고 다시 저장해 주세요.');}
    finally{if(t[0]===gen){saving=false;save.disabled=false;}}
   };
-  $('caseTrackingCity').onclick=()=>go('registry.html');$('caseTrackingGuide').onclick=()=>go('registry_guide.html');
+  $('caseTrackingCity').onclick=()=>{const type=selected?.detail?.kind;go('registry.html'+(Object.hasOwn(kinds,type)?'?kind='+encodeURIComponent(type):''));};$('caseTrackingGuide').onclick=()=>go('registry_guide.html');
   return {open(){if(open)return;open=true;gen++;refresh(true);},leave(clear=false){const wasOpen=open;if(wasOpen){gen++;open=false;checking=false;saving=false;suggestions=false;$('caseTrackingSave').disabled=$('caseTrackingLoadPlants').disabled=$('caseTrackingLoadMinutes').disabled=false;}
    if(clear){rows=[];selected=null;baseline='';list.replaceChildren();plants.replaceChildren();plantNames.replaceChildren();form.hidden=true;message('');}
   },dirty:()=>open&&(saving||dirty()),refresh};

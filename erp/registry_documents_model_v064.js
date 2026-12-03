@@ -68,7 +68,7 @@
   const needs=requirements(input),rows=[],missing=[];
    if((input.kinds||[]).includes('office')&&!['board','assembly','both'].includes(input.officeDecision))missing.push('사무소 이전 의결 문서 종류');
   for(const req of needs){
-   if(req.mode==='resignation_roster'){rows.push({...req,state:'generated'});continue;}
+   if(req.mode==='resignation_roster'){const selected=selection[req.key];const source=catalog.find(d=>d.key===selected?.sourceKey&&d.coop_id===input.coopId&&d.rosterOfficial===String(input.resignationTarget?.officialId)&&d.revision===selected.revision&&d.local);rows.push({...req,state:source?'selected':'generated'});continue;}
    if(req.mode==='resignation'){
     const r=input.resignationCase,valid=r&&String(r.officialId)===String(input.official_resignation)&&
       typeof r.revision==='string'&&r.name&&r.role&&root.CoopRegistryModel.date(r.effectiveOn)&&r.reason;
@@ -87,10 +87,11 @@
   }
   return{rows,missing};
  }
- function officersAt(records,day,coop,postChange=false,excludeId=''){
+ function officersAt(records,day,coop,postChange=false,excludeId='',continuationIds=[]){
   if(!root.CoopRegistryModel.date(day)||records.some(r=>r.coop_id!==coop))throw Error('임원명부의 조합·기준일을 확인해 주세요.');
   if(records.some(r=>root.CoopRegistryModel.registeredOfficer(r)&&r.status==='active'&&(!root.CoopRegistryModel.date(r.term_start_date)||!root.CoopRegistryModel.date(r.term_end_date)||r.real_end_date&&!root.CoopRegistryModel.date(r.real_end_date))))throw Error('현재 임원의 임기 날짜를 확인해 주세요.');
   const rows=records.filter(r=>r.coop_id===coop&&root.CoopRegistryModel.registeredOfficer(r)&&r.status!=='voided'&&String(r.id)!==excludeId&&r.term_start_date<=day&&(!r.real_end_date||r.real_end_date>day)&&r.term_end_date>=day&&(!postChange||r.status!=='resignation_pending'));
+  if(!postChange&&continuationIds.length){const verified=new Set(continuationIds.map(String));for(let i=rows.length-1;i>=0;i--){const r=rows[i];if(r.status==='resignation_pending'&&r.role==='이사장'&&r.member_id&&rows.some(d=>d.member_id===r.member_id&&d.role==='이사'&&d.status==='active'&&verified.has(String(d.id))))rows.splice(i,1);}}
   const keys=new Set();for(const r of rows){const key=r.member_id||'external:'+r.id;if(keys.has(key))throw Error('같은 임원의 임기 이력이 겹칩니다.');keys.add(key);}
   if(!rows.length||rows.filter(r=>r.role==='이사장').length!==1)throw Error('신고 기준일의 이사장·등기 임원을 확인해 주세요.');
   return rows.sort((a,b)=>['이사장','이사','감사'].indexOf(a.role)-['이사장','이사','감사'].indexOf(b.role)||text(a.name).localeCompare(text(b.name),'ko'));

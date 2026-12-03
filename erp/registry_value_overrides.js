@@ -3,7 +3,7 @@
  'use strict';
  const ids=['unit',...['before','increase','decrease','after'].flatMap(p=>['Members','Capital','Shares'].map(s=>p+s))],has=(o,k)=>Object.hasOwn(o,k),uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
  const stable=o=>JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a],[b])=>a.localeCompare(b))));
- function number(raw,id){const text=String(raw??'').trim();if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text))throw Error('수정값은 0 이상의 정수로 입력해 주세요.');const v=Number(text.replace(/,/g,''));if(!Number.isSafeInteger(v)||v<0||id.endsWith('Members')&&v>2147483647||id==='unit'&&v===0)throw Error('수정값의 범위를 확인해 주세요.');return v;}
+ function number(raw,id){const text=String(raw??'').trim();if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text))throw Error('수정값은 0 이상의 정수로 입력해 주세요.');const v=Number(root.ERPNumberInput?.raw(text)??text.replace(/,/g,''));if(!Number.isSafeInteger(v)||v<0||id.endsWith('Members')&&v>2147483647||id==='unit'&&v===0)throw Error('수정값의 범위를 확인해 주세요.');return v;}
  function valuesValid(o){return !!o&&typeof o==='object'&&!Array.isArray(o)&&Object.entries(o).every(([k,v])=>ids.includes(k)&&typeof v==='number'&&number(v,k)===v);}
  function attach({fields,save,check,reset,status,context,rpc,onChange,storage,preserveAfter=false}){
   const states=new Map();let active=null,generation=0,suspended=false;const prefix='erp.registry.number-draft.v1:';
