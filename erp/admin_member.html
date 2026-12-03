@@ -41,11 +41,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 <title>조합원 관리</title>
 <script>
   const requestedAdminScope = new URLSearchParams(location.search).get('scope');
+  document.title = requestedAdminScope === 'documents_admin' ? '정관·규정 관리'
+    : requestedAdminScope === 'site_admin' ? '홈페이지 관리' : '조합원 관리';
   if (requestedAdminScope === 'site_admin') {
-    document.title = '홈페이지 관리';
     document.documentElement.dataset.adminSiteScope = 'true';
   }
-  if (requestedAdminScope === 'documents_admin') document.title = '정관·규정 관리';
 </script>
 <script src="/erp/corporate_number_input.js?v=20261114-registry-2" integrity="sha384-/UVCDxd+ZB9pae+tQdWiaX6joFu56Z8p58bQ3VP2yzzZHN6VUBgWIu2f+/itVwaQ" crossorigin="anonymous"></script>
 <script src="/shared/tenant_head.js?v=20260916-1"></script>
