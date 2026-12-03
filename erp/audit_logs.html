@@ -59,6 +59,8 @@ Change: 2026-11-22 - 모바일 검색 조건 접기 및 적용 조건 표시.
     .audit-simple-actor { width: 23%; }
     .audit-when span { display: block; }
     .audit-action-note { display: block; white-space: pre-line; margin-top: .2rem; font-size: .875em; }
+    .audit-area-filter {display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+    .audit-area-filter select {width:auto;max-width:100%}
     #auditFilterDisclosure { display: none; }
     @media (max-width: 575px) {
       body.erp-page-audit { padding: 8px; }
@@ -123,6 +125,14 @@ Change: 2026-11-22 - 모바일 검색 조건 접기 및 적용 조건 표시.
       </div>
       <div class="small text-muted mt-2" id="sourceHint"></div>
     </form>
+    <div class="audit-area-filter mb-2">
+      <label for="filterArea" class="small fw-semibold">업무 영역</label>
+      <select class="form-select form-select-sm" id="filterArea" data-erp-query-control><option value="">전체</option></select>
+      <div class="form-check ms-sm-2">
+        <input class="form-check-input" id="filterHideSystem" type="checkbox" data-erp-query-control checked>
+        <label class="form-check-label small" for="filterHideSystem">시스템 점검 로그 숨기기</label>
+      </div>
+    </div>
     <div class="audit-toolbar d-flex flex-wrap align-items-center gap-2 mb-2" id="auditToolbar">
       <div class="d-flex flex-wrap gap-1 me-auto" role="group" aria-label="감사 로그 보기">
         <button type="button" class="btn btn-outline-primary btn-sm audit-view-button" id="auditSimpleView" aria-pressed="true">간단히 보기</button>
@@ -142,7 +152,7 @@ Change: 2026-11-22 - 모바일 검색 조건 접기 및 적용 조건 표시.
             <th scope="col" class="audit-detail-only">로그 구분</th>
             <th scope="col" class="audit-detail-only">일시</th>
             <th scope="col" class="audit-detail-only">실행자</th>
-            <th scope="col" class="audit-detail-only">작업 코드</th>
+            <th scope="col" class="audit-detail-only">작업</th>
             <th scope="col" class="audit-detail-only">요약</th>
             <th scope="col" class="audit-detail-only">대상</th>
             <th scope="col" class="audit-detail-only">대상 ID</th>
@@ -168,6 +178,7 @@ Change: 2026-11-22 - 모바일 검색 조건 접기 및 적용 조건 표시.
     </div>
   </div>
 
+<script src="/erp/audit_labels_v1.js?v=1.0.0" integrity="sha384-0cwkKiSyiiNLIfJTELpE6h+w0uyVamJAnrsXNx4NN+wdaNoCOV1tsT8hJIkOtaYB" crossorigin="anonymous"></script>
 <script>
 const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
@@ -202,6 +213,7 @@ let myInfo = null;
 let permissionSet = new Set();
 let currentPage = 0;
 let pageSize = 50;
+let auditNextOffset = 0;
 let cachedLogs = [];
 let auditReadOwner = { userId:null, coopId:null, permissions:'', revision:0 };
 let auditReadSequence = 0;
@@ -278,17 +290,18 @@ async function auditReadResult(query, request) {
 }
 
 function auditFilterValues() {
-  return ['filterSource','filterStart','filterEnd','filterAction','filterActor']
-    .map(id => document.getElementById(id).value);
+  return ['filterSource','filterStart','filterEnd','filterAction','filterActor','filterArea']
+    .map(id => document.getElementById(id).value).concat(document.getElementById('filterHideSystem').checked);
 }
 
 function updateAuditFilterSummary() {
   const summary = document.getElementById('auditFilterSummary');
   if (!auditAppliedFilter) { summary.textContent = ''; summary.hidden = true; return; }
-  const [source, start, end, action, actor] = JSON.parse(auditAppliedFilter);
+  const [source, start, end, action, actor, area] = JSON.parse(auditAppliedFilter);
   const label = {erp:'ERP 로그',admin:'플랫폼 변경',all:'전체 로그'}[source] || '전체 로그';
   const period = start || end ? `${start || '처음'} ~ ${end || '현재'}` : '';
-  summary.textContent = [label, period, action.trim() && '작업 ' + action.trim(), actor.trim() && '실행자 ' + actor.trim()].filter(Boolean).join(' · ');
+  const areaLabel = ErpAuditLabels.areas.find(([id]) => id === area)?.[1];
+  summary.textContent = [label, areaLabel, period, action.trim() && '작업 ' + action.trim(), actor.trim() && '실행자 ' + actor.trim()].filter(Boolean).join(' · ');
   summary.hidden = false;
 }
 
@@ -428,6 +441,13 @@ function auditFiltersChanged() {
 }
 document.getElementById('auditSearchForm').addEventListener('input', auditFiltersChanged);
 document.getElementById('auditSearchForm').addEventListener('change', auditFiltersChanged);
+for (const [key,label] of ErpAuditLabels.areas) document.getElementById('filterArea').add(new Option(label,key));
+for (const id of ['filterArea','filterHideSystem']) {
+  document.getElementById(id).addEventListener('change', () => {
+    auditFiltersChanged();
+    if (auditBootReady) void loadLogs(true);
+  });
+}
 document.getElementById('filterSource').addEventListener('change', () => {updateSourceHint();if(auditBootReady)void loadLogs(true);});
 document.getElementById('auditRetryButton').addEventListener('click', () => {if(auditBootReady)void loadLogs(auditRetryReset);else void startAudit();});
 document.addEventListener('visibilitychange', () => {
@@ -458,6 +478,8 @@ function resetFilters() {
   document.getElementById('filterEnd').value = '';
   document.getElementById('filterAction').value = '';
   document.getElementById('filterActor').value = '';
+  document.getElementById('filterArea').value = '';
+  document.getElementById('filterHideSystem').checked = true;
   updateSourceHint();
   auditFiltersChanged();
 } // End of resetFilters
@@ -471,7 +493,7 @@ function loadLogs(reset, options = {}) {
   }
   const filterKey = JSON.stringify(auditFilterValues());
   reset = Boolean(reset || filterKey !== auditAppliedFilter);
-  const offset = reset ? 0 : currentPage * pageSize;
+  const offset = reset ? 0 : auditNextOffset;
   const key = JSON.stringify([auditReadOwner.revision, filterKey, offset, allowHidden]);
   if (auditReadPending?.key === key) return auditReadPending.promise;
   interruptAuditRead();
@@ -496,20 +518,41 @@ function loadLogs(reset, options = {}) {
   return request;
 }
 
+async function readAuditChunk(params, owner, request, isCurrent) {
+  let result = await auditReadResult(_supabase.rpc('erp_get_audit_logs_named_v1', params), request);
+  if (!isCurrent()) return [];
+  if (result.error?.code === 'PGRST202') result = await auditReadResult(_supabase.rpc('erp_get_audit_logs_unified', params), request);
+  if (!isCurrent()) return [];
+  if (!result.error) return Array.isArray(result.data) ? result.data : [];
+  const error = result.error;
+  if (error.code === '42501') throw error;
+  if (error.code !== 'PGRST202' && !String(error.message || '').includes('erp_get_audit_logs_unified')) throw error;
+  if (params.p_source === 'admin') throw new Error('AUDIT_UNIFIED_READ_UNAVAILABLE');
+  if (!await auditReadAuthorized(owner, request)) throw {code:'42501'};
+  if (!isCurrent()) return [];
+  let query = _supabase.from('erp_audit_logs').select('*').eq('coop_id', owner.coopId)
+    .order('created_at', {ascending:false}).order('id', {ascending:false});
+  if (params.p_start) query = query.gte('created_at', params.p_start);
+  if (params.p_end) query = query.lte('created_at', params.p_end);
+  if (params.p_action) query = query.ilike('action', `%${params.p_action}%`);
+  if (params.p_actor) query = query.or(`actor_name.ilike.%${params.p_actor}%,actor_emp_id.ilike.%${params.p_actor}%`);
+  const {data,error:legacyError} = await auditReadResult(query.range(params.p_offset,params.p_offset+params.p_limit-1),request);
+  if (legacyError) throw legacyError;
+  return (Array.isArray(data)?data:[]).map(r=>({source:'ERP',created_at:r.created_at||null,
+    actor:`${r.actor_name||''}${r.actor_emp_id?` (${r.actor_emp_id})`:''}`.trim(),
+    action:r.action||'',summary:r.summary||'',entity_type:r.entity_type||'',entity_id:r.entity_id||'',ip_address:''}));
+}
+
 async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHidden, request) {
   const isCurrent = () => auditReadCurrent(owner, sequence, filterKey, allowHidden);
   document.getElementById('btnMore').disabled = true;
   document.getElementById('logBody').setAttribute('aria-busy','true');
   try {
-  const source = String(document.getElementById('filterSource').value || 'all').toLowerCase();
-  const start = document.getElementById('filterStart').value;
-  const end = document.getElementById('filterEnd').value;
+  const [source, start, end, action, actor, area, hideSystem] = JSON.parse(filterKey);
   if (start && end && start > end) {
     auditReadState('종료일은 시작일과 같거나 이후여야 합니다.');
     return;
   }
-  const action = document.getElementById('filterAction').value.trim();
-  const actor = document.getElementById('filterActor').value.trim();
 
   const safeAction = sanitizeOrKeyword(action);
   const safeActor = sanitizeOrKeyword(actor);
@@ -522,41 +565,19 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
     p_offset: offset,
     p_limit: pageSize
   };
-  let result = await auditReadResult(_supabase.rpc('erp_get_audit_logs_named_v1', params), request);
-  if (!isCurrent()) return;
-  if (result.error?.code === 'PGRST202') {
-    result = await auditReadResult(_supabase.rpc('erp_get_audit_logs_unified', params), request);
-  }
-  if (!isCurrent()) return;
-  const { data, error } = result;
-  let list = Array.isArray(data) ? data : [];
-  if (error) {
-    if (error.code === '42501') throw error;
-    const msg = String(error?.message || '');
-    const missingRpc = error?.code === 'PGRST202' || msg.includes('erp_get_audit_logs_unified');
-    if (!missingRpc) throw error;
-    if (source === 'admin') {
-      throw new Error('AUDIT_UNIFIED_READ_UNAVAILABLE');
+  const list = [];
+  let cursor = offset, hasMore = true;
+  // The existing RPC has no category argument. Count scanned source rows, not rendered rows.
+  for(let scans=0;scans<4&&hasMore&&list.length<pageSize;scans++){
+    const chunk=await readAuditChunk({...params,p_offset:cursor},owner,request,isCurrent);
+    if(!isCurrent())return;
+    let consumed=0;
+    while(consumed<chunk.length&&list.length<pageSize){
+      const row=chunk[consumed++];
+      if(ErpAuditLabels.matches(row,area,hideSystem))list.push(row);
     }
-    if (!await auditReadAuthorized(owner, request)) throw {code:'42501'};
-    if (!isCurrent()) return;
-    let legacyQuery = _supabase.from('erp_audit_logs').select('*').eq('coop_id', owner.coopId).order('created_at', { ascending: false });
-    if (params.p_start) legacyQuery = legacyQuery.gte('created_at', params.p_start);
-    if (params.p_end) legacyQuery = legacyQuery.lte('created_at', params.p_end);
-    if (safeAction) legacyQuery = legacyQuery.ilike('action', `%${safeAction}%`);
-    if (safeActor) legacyQuery = legacyQuery.or(`actor_name.ilike.%${safeActor}%,actor_emp_id.ilike.%${safeActor}%`);
-    const { data: legacyRows, error: legacyError } = await auditReadResult(legacyQuery.range(offset, offset + pageSize - 1), request);
-    if (legacyError) throw legacyError;
-    list = (Array.isArray(legacyRows) ? legacyRows : []).map((r) => ({
-      source: 'ERP',
-      created_at: r.created_at || null,
-      actor: `${r.actor_name || ''}${r.actor_emp_id ? ` (${r.actor_emp_id})` : ''}`.trim(),
-      action: r.action || '',
-      summary: r.summary || '',
-      entity_type: r.entity_type || '',
-      entity_id: r.entity_id || '',
-      ip_address: ''
-    }));
+    cursor+=consumed;
+    hasMore=consumed<chunk.length||chunk.length>=pageSize;
   }
   if (!isCurrent()) return;
   if (!await auditReadAuthorized(owner, request)) {
@@ -576,10 +597,11 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
   auditAppliedFilter = filterKey;
   updateAuditFilterSummary();
   renderLogs(list, reset);
-  currentPage = offset / pageSize + 1;
+  currentPage = reset ? 1 : currentPage+1;
+  auditNextOffset = cursor;
   auditReadRefreshNeeded = false;
-  auditHasMore = list.length >= pageSize;
-  auditReadState(`${cachedLogs.length}건 표시`);
+  auditHasMore = hasMore;
+  auditReadState(!cachedLogs.length&&hasMore?'확인한 기록에 일치하는 항목이 없습니다. 더보기로 이어서 확인할 수 있습니다.':`${cachedLogs.length}건 표시`);
   } catch (error) {
     if (!isCurrent()) return;
     if (error?.code === '42501') {
@@ -599,9 +621,10 @@ function renderLogs(list, reset) {
   const body = document.getElementById('logBody');
   if (reset) body.innerHTML = '';
   if (!list || list.length === 0) {
-    if (reset) body.innerHTML = '<tr><td colspan="3" class="audit-simple-only text-center text-muted p-4">데이터가 없습니다.</td><td colspan="7" class="audit-detail-only text-center text-muted p-4">데이터가 없습니다.</td></tr>';
+    if (reset) body.innerHTML = '<tr data-audit-empty><td colspan="3" class="audit-simple-only text-center text-muted p-4">표시할 기록이 없습니다.</td><td colspan="7" class="audit-detail-only text-center text-muted p-4">표시할 기록이 없습니다.</td></tr>';
     return;
   }
+  body.querySelector('[data-audit-empty]')?.remove();
   list.forEach(log => {
     const tr = document.createElement('tr');
     const sourceRaw = String(log.source || '').toUpperCase();
@@ -615,14 +638,14 @@ function renderLogs(list, reset) {
     const summary = String(log.summary || '').trim();
     const entityType = String(log.entity_type || '').trim();
     const entityId = String(log.entity_id || '').trim();
-    appendAuditSimpleCells(tr, created, actor, action, summary, sourceRaw, log.display_actor_name);
+    appendAuditSimpleCells(tr, created, actor, action, summary, sourceRaw, log.display_actor_name, entityType);
     const cells = [
       sourceLabel,
       created,
       actor,
-      action,
+      ErpAuditLabels.describeAction(action,entityType),
       summary,
-      entityType,
+      ErpAuditLabels.describeEntity(entityType,action),
       entityId
     ];
     cells.forEach((value, idx) => {
@@ -630,36 +653,18 @@ function renderLogs(list, reset) {
       td.className = 'audit-detail-only';
       if (idx === 0) td.innerHTML = sourceBadge;
       else td.textContent = value;
+      if (idx === 3 && action) td.title = action;
+      if (idx === 5 && entityType) td.title = entityType;
       tr.appendChild(td);
     });
     body.appendChild(tr);
   });
 }
 
-// Translate only actions confirmed in existing log writers. Other rows keep their recorded description.
-const auditActionLabels = new Map([
-  ['approval.submit', '결재 문서를 올렸어요'],
-  ['approval.submit_blocked', '결재 제출을 차단했어요'],
-  ['approval.process', '결재 문서를 처리했어요'],
-  ['approval.cancel', '결재 취소를 처리했어요'],
-  ['approval.delete', '취소된 결재 문서를 삭제했어요'],
-  ['approval.evidence', '결재 증빙을 제출했어요'],
-  ['approval.physical_print', '실물결재 문서를 출력했어요'],
-  ['approval.physical_complete', '실물결재를 완료했어요'],
-  ['approval.physical_reject', '실물결재를 반려했어요'],
-  ['accounting.submit', '전표를 저장했어요'],
-  ['accounting.delete', '전표를 삭제했어요'],
-  ['accounting.bank_interest.submit', '은행 이자수익 전표를 저장했어요'],
-  ['accounting.card_cashback', '체크카드 캐시백을 저장했어요'],
-  ['accounting.insurance_pending_settle', '대기 중인 4대보험 정산을 처리했어요'],
-  ['hr.durunuri.eligibility_update', '두루누리 지원 설정을 변경했어요'],
-  ['hr.employee.delete_permanent', '직원 정보를 영구 삭제했어요'],
-  ['coop.certificate.setup', '출자금 납입 안내와 직인 설정을 변경했어요']
-]);
 const auditActionsWithNote = new Set(['approval.submit','approval.process','approval.cancel','accounting.delete',
   'hr.durunuri.eligibility_update','hr.employee.delete_permanent']);
 
-function appendAuditSimpleCells(row, created, actor, action, summary, source, displayActorName) {
+function appendAuditSimpleCells(row, created, actor, action, summary, source, displayActorName, entity) {
   const cell = () => {
     const td = document.createElement('td');
     td.className = 'audit-simple-only';
@@ -682,9 +687,17 @@ function appendAuditSimpleCells(row, created, actor, action, summary, source, di
     : actor;
   cell().textContent = person || (actor ? '이름 미기록' : '실행자 미기록');
   const work = cell();
-  const label = auditActionLabels.get(action);
-  work.textContent = label || summary || action || '작업 내용 미기록';
-  if (label && summary && auditActionsWithNote.has(action)) {
+  const label = ErpAuditLabels.describeAction(action,entity);
+  work.textContent = label;
+  if(action)work.title=action;
+  if(entity){
+    const target=document.createElement('span');
+    target.className='audit-action-note text-muted';
+    target.textContent=ErpAuditLabels.describeEntity(entity,action);
+    target.title=entity;
+    work.appendChild(target);
+  }
+  if (summary && (auditActionsWithNote.has(action)||label=== '기타 작업')) {
     const note = document.createElement('span');
     note.className = 'audit-action-note text-muted';
     note.textContent = action === 'approval.submit' ? summary.replace(/\s+상신$/, '') : summary;

@@ -4537,6 +4537,7 @@ function ensureAdminMemberSiteReady() {
                 return false;
             }
             site.initialize();
+            window.ErpSiteAdminGroups?.mount();
             setAdminMemberSiteLoading('ready');
             return true;
         } catch (_) {
@@ -4555,6 +4556,69 @@ async function openAdminMemberSiteEditor() {
     return true;
 }
 /* ADMIN_SITE_BOOT_END */
+
+let sitePlantAccess = null;
+function clearAdminMemberPlantPane() {
+    document.getElementById('site-plant-legacy-editor').hidden=true;
+    document.getElementById('site-plant-management-handoff').hidden=true;
+    document.getElementById('site-plant-access-state').hidden=true;
+    document.getElementById('openSitePlantManagement').onclick=null;
+}
+async function openAdminMemberPlantPane() {
+    const runtime=g_adminMemberRuntime, authId=adminCertificateAuthId;
+    if (!canInitializeAdminMemberSite(runtime,authId)) return;
+    if (sitePlantAccess?.runtime!==runtime || sitePlantAccess.authId!==authId) sitePlantAccess=null;
+    const owner=()=>canInitializeAdminMemberSite(runtime,authId) && !window.frameElement?.hidden;
+    const handoff=document.getElementById('site-plant-management-handoff'), legacy=document.getElementById('site-plant-legacy-editor');
+    const status=document.getElementById('site-plant-access-state'), message=document.getElementById('site-plant-access-message');
+    const retry=document.getElementById('retrySitePlantAccess'), link=document.getElementById('openSitePlantManagement');
+    if (!sitePlantAccess) {
+        clearAdminMemberPlantPane();status.hidden=false;retry.hidden=true;message.textContent='발전소 관리 권한을 확인하고 있습니다.';
+        const attempt={runtime,authId};
+        sitePlantAccess=attempt;
+        const deadline=new AbortController();
+        let timer;
+        const read=name=>{
+            let query=name==='coop_power_plants'?_supabase.rpc(name,{p_action:'access'}):_supabase.rpc(name);
+            if(query.abortSignal)query=query.abortSignal(deadline.signal);
+            return Promise.resolve(query).catch(()=>({error:true}));
+        };
+        attempt.promise=Promise.race([Promise.all([
+            read('platform_get_context'),
+            runtime.runtime_profile==='legacy_full'&&runtime.effective_permissions?.includes('site.admin')
+                ? read('coop_power_plants') : Promise.resolve({data:{allowed:false}})
+        ]),new Promise(resolve=>{timer=setTimeout(()=>{deadline.abort();resolve([{error:true},{error:true}]);},10000);})])
+            .then(([platform,staff])=>!platform.error&&platform.data?.is_platform_admin===true?'power_monitor_admin.html'
+                :!staff.error&&staff.data?.allowed===true?'coop_power_plants.html'
+                :platform.error||staff.error?null:'').finally(()=>clearTimeout(timer));
+    }
+    const attempt=sitePlantAccess;
+    const route=await attempt.promise;
+    if (!owner() || sitePlantAccess!==attempt) {
+        if(sitePlantAccess===attempt&&!canInitializeAdminMemberSite(runtime,authId))clearAdminMemberPlantPane();
+        return;
+    }
+    if (route===null) {
+        sitePlantAccess=null;retry.hidden=false;message.textContent='발전소 관리 권한을 확인하지 못했습니다.';return;
+    }
+    status.hidden=true;
+    if (route) {
+        legacy.hidden=true;handoff.hidden=false;
+        link.onclick=()=>{if(owner()&&sitePlantAccess===attempt)ErpWorkspaceResume.navigate(route);};
+    } else {
+        handoff.hidden=true;legacy.hidden=false;
+        await fetchPlants();
+    }
+}
+
+async function fetchSiteCertificationsForTab() {
+    const runtime=g_adminMemberRuntime, authId=adminCertificateAuthId;
+    const retry=document.getElementById('retrySiteCertifications');
+    if(!canInitializeAdminMemberSite(runtime,authId))return;
+    retry.hidden=true;
+    const loaded=await fetchSiteCertifications();
+    if(canInitializeAdminMemberSite(runtime,authId))retry.hidden=loaded===true;
+}
 
 let g_homeSettingsSaving = false;
 let g_homeSettingsRecord = {};
@@ -5544,6 +5608,8 @@ tbody.innerHTML += `
 }
 
 async function fetchPowerGenerationLogs() {
+const retry=document.getElementById('retrySiteGeneration');
+if(retry)retry.hidden=true;
 if (!Array.isArray(g_plants) || g_plants.length === 0) {
 await fetchPlants();
 }
@@ -5573,6 +5639,7 @@ if (plantId) query = query.eq('plant_id', plantId);
 
 const { data, error } = await query;
 if (error) {
+if(retry)retry.hidden=false;
 CoopSafeLog.error("[fetchPowerGenerationLogs] failed:", error);
 myAlert('발전량 기록을 불러오지 못했습니다: ' + error.message, 'error');
 return;
@@ -6858,6 +6925,9 @@ selectAdminMemberSiteSubTab('sub-docs');
 const activePane = document.querySelector('#tab-site .tab-content > .tab-pane.show.active');
 if (activePane?.id === 'sub-docs') selectAdminMemberSiteSubTab('sub-sections');
 }
+if(sitePlantAccess&&(sitePlantAccess.runtime!==g_adminMemberRuntime||sitePlantAccess.authId!==adminCertificateAuthId)){
+    sitePlantAccess=null;clearAdminMemberPlantPane();
+}
 }
 
 let hwaseongPointsView=null,hwaseongPointsRequest=null;
@@ -7157,8 +7227,8 @@ myAlert('우리 소식 작성 화면을 열지 못했습니다: ' + (error?.mess
 async function openAdminMemberSiteSubDeepLink() {
 try {
 const params = new URLSearchParams(window.location.search || '');
-if (getInitialAdminMemberTab() !== 'site') return;
-const requestedSub = String(params.get('sub') || '').trim();
+if (getInitialAdminMemberTab() !== 'site' || ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin') return;
+const requestedSub = String(params.get('sub') || '').trim().replace(/^sub-/,'');
 if (requestedSub === 'legal' && hasAdminMemberScopePermission('site_admin') && isAdminMemberRuntimeModuleEnabled('site_admin')) {
 if (!(await ensureAdminMemberSiteReady())) return;
 selectAdminMemberSiteSubTab('sub-legal');
@@ -7171,7 +7241,12 @@ if (requestedSub === 'plants') {
 if (!(await ensureAdminMemberSiteReady())) return;
 selectAdminMemberSiteSubTab('sub-plants');
 CoopHomeVisualEditor.select('progress', false);
-await fetchPlants();
+window.ErpSiteAdminGroups?.mount()?.sync();
+await openAdminMemberPlantPane();
+}
+if (['sections','home-settings','about','certifications','generation','external-news','docs','history','partners','faqs'].includes(requestedSub)) {
+if (!(await ensureAdminMemberSiteReady())) return;
+window.ErpSiteAdminGroups?.mount()?.select(requestedSub);
 }
 } catch (error) {
 CoopSafeLog.error("[openAdminMemberSiteSubDeepLink] failed:", error);

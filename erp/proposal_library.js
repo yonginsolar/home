@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: v1.5.5 | Independent general proposal creation and restored document kinds. */
+/* Version: v1.5.6 | Direct proposal selection and editor checkpoints. */
 (() => {
   'use strict';
   const TABLE = 'erp_proposals';
@@ -13,6 +13,7 @@
     const save = byId('saveSiteButton'), copy = byId('copySiteButton');
     const form = byId('proposalForm');
     let current = null, rows = [], busy = false, dirty = false, pending = null, available = false;
+    let committedSelection = '';
     const kind = value => ['school','general'].includes(value) ? value : 'public';
     let presetFilter = kind(hooks.getFacilityType?.());
     // localStorage holds only the server ID. Explicit apply drafts use account-scoped IndexedDB.
@@ -51,7 +52,7 @@
       await clearLocalDraft();
       current = null; pending = null; dirty = false; resumeId = ''; remember('');
       save.disabled = false; copy.disabled = true; byId('printTopButton').disabled = false;
-      name.value = ''; save.textContent = '💾 새 이름으로 저장'; select.value = '';
+      name.value = ''; save.textContent = '새 이름으로 저장'; select.value = committedSelection = '';
     }
     function options() {
       const selected = select.value;
@@ -77,8 +78,8 @@
       }
       byId('proposalSiteSelectLabel').textContent = presetFilter === 'general' ? '저장한 제안서'
         : presetFilter === 'school' ? '학교 기본 대상지 또는 저장한 제안서' : '공공기관 기본 대상지 또는 저장한 제안서';
-      byId('newSiteButton').textContent = presetFilter === 'general' ? '+ 새 범용 제안서' : presetFilter === 'school' ? '+ 새 학교 추가' : '+ 새 공공시설 추가';
-      if (resetSelection) select.value = '';
+      byId('newSiteButton').textContent = presetFilter === 'general' ? '새 범용 제안서' : presetFilter === 'school' ? '새 학교 추가' : '새 공공시설 추가';
+      if (resetSelection) select.value = committedSelection = '';
       options();
       if (syncDocument && hooks.setFacilityType?.(presetFilter)) markDirty();
     }
@@ -115,9 +116,7 @@
       if (bytes.byteLength > 20 * 1024 * 1024 || await hash(bytes) !== row.sha256) throw new Error('저장 파일의 무결성 확인에 실패했습니다. 현재 내용을 유지합니다.');
       return JSON.parse(new TextDecoder().decode(bytes));
     }
-    async function load() {
-      const value = select.value;
-      if (!value) { say('먼저 불러올 대상지를 선택해 주세요.'); return; }
+    async function load(value) {
       if (!(await mayReplace())) return;
       if (value.startsWith('preset:')) {
         const preset = window.ProposalPresets.items.find((site) => `preset:${site.id}` === value);
@@ -125,6 +124,7 @@
         await hooks.newSite(preset);
         setPresetFilter(preset.fields.facilityType, { syncDocument: false, resetSelection: false });
         await detach(); name.value = preset.name; dirty = true;
+        select.value = committedSelection = value;
         say('기본 대상지를 불러왔습니다. 주소·사진·설치 계획을 보완하고 이름을 정해 저장하세요.');
         return;
       }
@@ -140,8 +140,9 @@
       setPresetFilter(snapshot?.fields?.facilityType, { syncDocument: false, resetSelection: false });
       await clearLocalDraft();
       current = row; pending = null; dirty = false; name.value = row.name;
-      resumeId = ''; remember(row.id); options(); select.value = `saved:${row.id}`;
-      copy.disabled = false; save.textContent = '💾 변경 내용 저장';
+      resumeId = ''; remember(row.id); options(); select.value = committedSelection = `saved:${row.id}`;
+      copy.disabled = false; save.textContent = '변경 내용 저장';
+      window.ErpWorkspaceResume?.checkpoint(form);
       say(hooks.hasRestoreMismatch?.()
         ? `「${row.name}」의 입력값·사진·표시 영역을 불러왔습니다. 현재 서식과 맞지 않는 옛 수정 문구가 있어 저장·출력은 중지했습니다. 「문구 확인」을 누르면 사진과 표시 영역을 유지한 채 최신 서식으로 전환할 수 있습니다.${rememberNotice()}`
         : `「${row.name}」을 사진·표시 영역·수정 문구와 함께 불러왔습니다.${rememberNotice()}`);
@@ -187,10 +188,11 @@
       // Verify the committed file too; metadata success alone is not sufficient.
       await readSnapshot(row);
       await clearLocalDraft();
-      current = row; pending = null; dirty = false; copy.disabled = false; save.textContent = '💾 변경 내용 저장';
+      current = row; pending = null; dirty = false; copy.disabled = false; save.textContent = '변경 내용 저장';
       remember(row.id);
       rows = [row, ...rows.filter((item) => item.id !== row.id)].slice(0, 200);
-      options(); select.value = `saved:${row.id}`;
+      options(); select.value = committedSelection = `saved:${row.id}`;
+      window.ErpWorkspaceResume?.checkpoint(form);
       say(`「${title}」 저장 완료. 새로고침해도 사진과 수정 내용이 함께 열립니다.${rememberNotice()}`);
     }
     async function startNew(next) {
@@ -208,7 +210,15 @@
       if (next === 'general' || presetFilter === 'general') return run(() => startNew(next));
       setPresetFilter(next);
     });
-    byId('loadSiteButton').addEventListener('click', () => run(load));
+    select.addEventListener('change', () => {
+      const selected = select.value;
+      if(!selected||busy||selected===committedSelection) {select.value=committedSelection;return;}
+      const returnFocus = document.activeElement===select;
+      void run(async () => {
+        try { await load(selected); }
+        finally { select.value=committedSelection; }
+      }).finally(()=>{if(returnFocus&&document.activeElement===document.body)select.focus({preventScroll:true});});
+    });
     byId('newSiteButton').addEventListener('click', () => run(() => startNew(presetFilter)));
     save.addEventListener('click', () => run(() => persist(false)));
     copy.addEventListener('click', () => run(() => persist(true)));
@@ -230,8 +240,8 @@
       setPresetFilter(draft.snapshot?.fields?.facilityType, { syncDocument: false, resetSelection: false });
       current = draft.current || null; name.value = String(draft.name || '').slice(0, 100);
       pending = null; dirty = true; hadLocalDraft = true; localRestorePending = false; resumeId = '';
-      remember(current?.id || ''); options(); select.value = current ? `saved:${current.id}` : '';
-      save.textContent = current ? '💾 변경 내용 저장' : '💾 새 이름으로 저장';
+      remember(current?.id || ''); options(); select.value = committedSelection = current ? `saved:${current.id}` : '';
+      save.textContent = current ? '변경 내용 저장' : '새 이름으로 저장';
       say('이 브라우저에서 마지막으로 반영한 입력값·사진·표시 영역을 복원했습니다. ERP 보관함 저장과는 별도입니다.' + (serverChanged ? ' 다른 컴퓨터에서 ERP 저장본이 바뀌었습니다. 현재 내용을 보관하려면 이름을 바꿔 「사본으로 저장」하세요.' : ''));
     }
     const applyLocally = (render) => run(async () => {
@@ -255,13 +265,14 @@
       if (resumeId) { if (!(await mayReplace())) return; await loadSaved(resumeId); }
       const message = status.textContent;
       await refresh();
-      if ((current && !dirty) || (hadLocalDraft && localDraftPresent)) { select.value = current ? `saved:${current.id}` : ''; say(message); }
+      if ((current && !dirty) || (hadLocalDraft && localDraftPresent)) { select.value = committedSelection = current ? `saved:${current.id}` : ''; say(message); }
     };
     byId('refreshSitesButton').addEventListener('click', () => run(refreshAndResume));
     name.addEventListener('input', markDirty);
     window.addEventListener('beforeunload', (event) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
     const ready = run(refreshAndResume);
     return { markDirty, detach, ready, hadSavedSession, assertRestored, applyLocally,
+      hasUnsavedDraft: () => dirty || hooks.isDirty(),
       resetLocally: (reset) => run(async () => { await detach(); await reset(); }),
       get hadLocalDraft() { return hadLocalDraft; } };
   }

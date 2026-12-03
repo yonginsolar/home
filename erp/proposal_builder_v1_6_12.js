@@ -849,10 +849,10 @@
         node.setAttribute('spellcheck', 'true');
         node.setAttribute('data-proposal-editable', 'true');
       });
-      el.editButton.textContent = '✅ 문구 수정 마치기';
+      el.editButton.textContent = '문구 수정 마치기';
       setStatus('수정할 문장을 미리보기에서 눌러 직접 고치세요. 수정 내용은 PDF와 HTML에 그대로 반영됩니다.', true);
     } else {
-      el.editButton.textContent = '✍️ 최종 문구 수정';
+      el.editButton.textContent = '최종 문구 수정';
       setStatus(state.manualDirty ? '직접 고친 문구가 미리보기에 남아 있습니다. PDF 또는 HTML로 저장할 수 있습니다.' : textValue('facilityType') === 'general' ? '입력한 내용을 미리보기에 반영했습니다.' : '입력값과 자동 계산을 반영했습니다.');
     }
   }
@@ -2143,11 +2143,11 @@
         snapshot: captureSnapshot, restore: restoreSnapshot, newSite: startSite,
         hasRestoreMismatch: () => state.copyRestoreMismatch,
         getFacilityType: () => textValue('facilityType'), setFacilityType: setFacilityTypeFromPicker,
-        isDirty: () => state.manualDirty || Boolean(state.siteImageDataUrl), fields: DRAFT_FIELDS });
+        isDirty: () => state.formPending || state.generalPhotoPending, fields: DRAFT_FIELDS });
       await state.library.ready;
       if (!hadDraft && !state.library.hadSavedSession && !state.library.hadLocalDraft) void refreshCoopStats();
       // The proposal itself is an editor: never replace its text, image or geometry on return.
-      window.ErpWorkspaceResume.register({modules:['site_admin'],refresh:async()=>{}});
+      window.ErpWorkspaceResume.register({modules:['site_admin'],hasUnsavedDraft:()=>state.library?.hasUnsavedDraft()===true,refresh:async()=>{}});
     } catch (error) {
       console.error(`[proposal-builder ${VERSION}] boot failed`, error);
       if (error?.code === 'PROPOSAL_BUILDER_REQUEST_TIMEOUT') {

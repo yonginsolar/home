@@ -89,7 +89,7 @@
   if(photoName?.nextElementSibling?.classList.contains('help'))photoName.nextElementSibling.textContent='사진은 미리보기와 PDF·HTML에 포함됩니다. 제안서를 저장하면 사진도 비공개 보관함에 함께 저장됩니다.';
   doc.getElementById('keepNamsaOverlay')?.closest('label')?.setAttribute('hidden','');
   const savedName=doc.getElementById('proposalSaveName');if(savedName)savedName.placeholder='제안서를 구분할 이름';
-  const reset=doc.getElementById('resetButton');if(reset)reset.textContent='↩️ 새 제안서로 초기화';
+  const reset=doc.getElementById('resetButton');if(reset)reset.textContent='새 제안서로 초기화';
  }
  root.ProposalTenant=Object.freeze({load,clean,restored,generic,apply,presets,initializeForm,mainId:MAIN});
 })(window);

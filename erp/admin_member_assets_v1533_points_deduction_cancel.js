@@ -56,7 +56,8 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
         Object.freeze({src: new URL('hero_slides_editor.js?v=1.5.3', document.baseURI).href, integrity: 'sha384-t+IG1KlF1kRcvXRJA8svWoUkloWPqMP8xnpDnp4vyHV1nt14PhhIEkvbPUNupz6X', ready: () => typeof root.CoopHeroSlides?.mount === 'function'}),
         Object.freeze({src: new URL('home_editor_tools.js?v=20261022-help-2', document.baseURI).href, integrity: 'sha384-GKeyhK4B1lBTcORPn8hDRKE46i7r6wPHl92XpZ3UVmRsq9aNjEzWuPOZ+BnZZH9D', ready: () => root.CoopHomeEditorTools?.version === '1.0.3'}),
         Object.freeze({src: new URL('hero_slides_visual.js?v=2.3.0', document.baseURI).href, integrity: 'sha384-kdrAacTDpQksE8o505Ita3wA16yx8OS876aDkytwejSlqxg6gqhJTHPyw18B4cQi', ready: () => root.CoopHeroVisual?.version === '2.3.0'}),
-        Object.freeze({src: new URL('site_legal_editor.js?v=20261028-legal-checkpoint-1', document.baseURI).href, integrity: 'sha384-Gn0xag52N5qBMQzSHnZX03Fjh+hngWiSf5G+ctDV9z6Vvvq5dJep7JmjaOHc6hjQ', ready: () => typeof root.CoopSiteLegalEditor?.refreshPreview === 'function'})
+        Object.freeze({src: new URL('site_legal_editor.js?v=20261028-legal-checkpoint-1', document.baseURI).href, integrity: 'sha384-Gn0xag52N5qBMQzSHnZX03Fjh+hngWiSf5G+ctDV9z6Vvvq5dJep7JmjaOHc6hjQ', ready: () => typeof root.CoopSiteLegalEditor?.refreshPreview === 'function'}),
+        Object.freeze({src: new URL('site_admin_groups_v1.js?v=1.0.0', document.baseURI).href, integrity: 'sha384-EYB1acOiW6M1aoCx+1gibetA1KTJE/Cm3/UEeJ+EpJP+0/pCWU9CR3lciAdF+I+S', ready: () => typeof root.ErpSiteAdminGroups?.mount === 'function'})
     ]);
     const mediaAssets = Object.freeze([
         Object.freeze({src:new URL("../shared/coop_logo_upload.js?v=1.1.0",document.baseURI).href,integrity:"sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK",ready:()=>typeof root.CoopLogoUpload?.saveSelection==='function'}),

@@ -63,7 +63,9 @@
     .btn, .back-link { display: inline-flex; min-height: 40px; padding: 0 14px; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: var(--surface); font-weight: 800; text-decoration: none; cursor: pointer; }
     .btn:hover, .back-link:hover { border-color: #9ebca7; }
     .btn.primary { border-color: var(--green); background: var(--green); color: #fff; }
-    .btn.sunny { border-color: #e8b85a; background: #fff2cd; color: #704400; }
+    .btn.danger { border-color:#f0c7c7;color:#9f2424;background:var(--surface,#fff); }
+    .btn.danger:hover:not(:disabled) { background:#fff2f2; }
+    #refreshSitesButton { min-height:32px;border-color:transparent;background:transparent;color:var(--muted); }
     .workspace { display: grid; min-height: 0; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); }
     .editor { min-height: 0; padding: 16px; overflow: auto; border-right: 1px solid var(--line); background: var(--surface-soft); }
     .intro { margin-bottom: 14px; padding: 14px 15px; border: 1px solid #cfe2d4; border-radius: 15px; background: var(--green-soft); color: var(--muted); font-size: 13px; line-height: 1.6; }
@@ -187,7 +189,7 @@
         <span>공공기관·주차장용, 학교용 또는 범용 제안서를 만듭니다.</span>
       </div>
       <div class="top-actions">
-        <button class="btn" id="printTopButton" type="button">🖨️ PDF 저장</button>
+        <button class="btn" id="printTopButton" type="button">PDF 저장</button>
         <a class="back-link" href="index.html" data-erp-home-link>← ERP 메인</a>
       </div>
     </header>
@@ -203,24 +205,23 @@
         <section class="section" data-library-controls>
           <h2>📂 제안서 선택·저장</h2>
           <div class="proposal-kind-picker" aria-label="새 제안서 유형 선택">
-            <button class="proposal-kind-button active" id="publicProposalKindButton" type="button">🏛️ 공공기관·주차장용<span>의무용량·차양·주민편익 중심</span></button>
-            <button class="proposal-kind-button" id="schoolProposalKindButton" type="button">🏫 학교용<span>학교 환원·교육·설치비 부담 없음</span></button>
-            <button class="proposal-kind-button" id="generalProposalKindButton" type="button" aria-pressed="false">📝 범용 제안서<span>사업·협력·행사 등 자유 제안</span></button>
+            <button class="proposal-kind-button active" id="publicProposalKindButton" type="button">공공기관·주차장용<span>의무용량·차양·주민편익 중심</span></button>
+            <button class="proposal-kind-button" id="schoolProposalKindButton" type="button">학교용<span>학교 환원·교육·설치비 부담 없음</span></button>
+            <button class="proposal-kind-button" id="generalProposalKindButton" type="button" aria-pressed="false">범용 제안서<span>사업·협력·행사 등 자유 제안</span></button>
           </div>
           <div class="field">
             <label for="proposalSiteSelect" id="proposalSiteSelectLabel">공공기관 기본 대상지 또는 저장한 제안서</label>
-            <select id="proposalSiteSelect"><option value="">선택해 주세요</option></select>
+            <select id="proposalSiteSelect" data-erp-query-control><option value="">선택해 주세요</option></select>
           </div>
           <div class="overlay-button-row">
-            <button class="btn" id="loadSiteButton" type="button">선택한 내용 불러오기</button>
-            <button class="btn" id="newSiteButton" type="button">+ 새 공공시설 추가</button>
+            <button class="btn" id="newSiteButton" type="button">새 공공시설 추가</button>
           </div>
           <div class="field" style="margin-top:12px">
             <label for="savedProposalName">저장할 이름</label>
             <input id="savedProposalName" type="text" maxlength="100" placeholder="예: 모현 복지관 1차 제안">
           </div>
           <div class="overlay-button-row">
-            <button class="btn primary" id="saveSiteButton" type="button">💾 새 이름으로 저장</button>
+            <button class="btn primary" id="saveSiteButton" type="button">새 이름으로 저장</button>
             <button class="btn" id="copySiteButton" type="button" disabled>사본으로 저장</button>
             <button class="btn" id="refreshSitesButton" type="button">목록 새로고침</button>
           </div>
@@ -295,8 +296,8 @@
               </div>
               <div class="overlay-button-row">
                 <button class="btn" id="addOverlayButton" type="button">+ 대상지 영역 추가</button>
-                <button class="btn" id="deleteOverlayButton" type="button" disabled>선택 영역 삭제</button>
-                <button class="btn" id="clearOverlayButton" type="button" disabled>모두 지우기</button>
+                <button class="btn danger" id="deleteOverlayButton" type="button" disabled>선택 영역 삭제</button>
+                <button class="btn danger" id="clearOverlayButton" type="button" disabled>모두 지우기</button>
                 <span class="overlay-count" id="overlayCount">0개 표시</span>
               </div>
               <div class="field" style="margin-top:9px">
@@ -441,7 +442,7 @@
         <details class="section" data-solar-only>
           <summary><span id="operationsSectionNumber">4.</span> 일정·조합 현황·연락처</summary>
           <div class="details-body">
-            <button class="btn" type="button" id="refreshCoopStatsButton">🔄 최신 조합 현황 불러오기</button>
+            <button class="btn" type="button" id="refreshCoopStatsButton">최신 조합 현황 불러오기</button>
             <p class="help" id="coopStatsStatus" role="status">홈페이지와 같은 집계값을 불러옵니다. 저장한 제안서는 저장 당시 숫자를 유지합니다.</p>
             <input type="hidden" id="statsAsOf" value="">
             <div class="grid-2">
@@ -508,7 +509,7 @@
               <div class="companion-list" id="visitCompanionRows" aria-label="동행자 이름과 연락처"></div>
               <div class="overlay-button-row">
                 <button class="btn" type="button" id="addVisitCompanionButton">+ 다른 동행자 추가</button>
-                <button class="btn" type="button" id="refreshDirectorPhonesButton" disabled>🔄 선택한 이사 등록 번호 다시 불러오기</button>
+                <button class="btn" type="button" id="refreshDirectorPhonesButton" disabled>선택한 이사 등록 번호 다시 불러오기</button>
               </div>
               <p class="help" id="directorPhoneStatus" role="status" aria-live="polite">이사를 체크하면 ERP에 등록된 연락처를 자동 입력합니다. 이사가 아닌 동행자는 이름과 전화번호를 직접 추가할 수 있습니다.</p>
               <p class="help">보관한 제안서를 열 때는 당시 번호를 유지합니다. ‘다시 불러오기’를 누르면 선택한 이사의 등록 번호만 갱신하며, 임원·조합원 원장은 수정하지 않습니다.</p>
@@ -523,11 +524,11 @@
         </label>
 
         <div class="editor-actions">
-          <button class="btn primary" id="applyButton" type="submit">✅ 문구 확인 · 제안서에 반영</button>
-          <button class="btn sunny" id="editButton" type="button">✍️ 최종 문구 수정</button>
-          <button class="btn" id="printButton" type="button">🖨️ PDF 저장</button>
-          <button class="btn" id="downloadButton" type="button">⬇️ HTML 저장</button>
-          <button class="btn" id="resetButton" type="button">↩️ 남사 예시로 초기화</button>
+          <button class="btn primary" id="applyButton" type="submit">문구 확인 · 제안서에 반영</button>
+          <button class="btn" id="editButton" type="button">최종 문구 수정</button>
+          <button class="btn" id="printButton" type="button">PDF 저장</button>
+          <button class="btn" id="downloadButton" type="button">HTML 저장</button>
+          <button class="btn danger" id="resetButton" type="button">남사 예시로 초기화</button>
         </div>
         <p class="help">반영한 입력값·사진·표시 영역은 이 브라우저에 임시 보관합니다. 다른 컴퓨터에서도 쓰려면 위에서 이름을 붙여 ERP에 저장해 주세요.</p>
       </form>
@@ -544,9 +545,9 @@
 
   <script src="proposal_presets.js?v=1.6.0"></script>
   <script src="proposal_drafts.js?v=1.4.5"></script>
-  <script src="proposal_library.js?v=1.5.5" integrity="sha384-GBfrTvtQKL/7GoZj54pDyqqHaB+HadzeoOguSgncOcxSAn//CDkYfw9C2LG82++c" crossorigin="anonymous"></script>
-  <script src="proposal_tenant.js?v=1.0.0" integrity="sha384-ADHZOO5PinKUO7MhzqKpMd3lceCAnXqlCRD9mD4z/fTyaIUg3OjbNwO91ZGCs1hn" crossorigin="anonymous"></script>
+  <script src="proposal_library.js?v=20261203-legacy-batch1" integrity="sha384-us/LehtPNFVuRBiYCGmK1ZB02wlxkiNNSufLH0olsGDMVuUsM8324Ip+GZk/hqAu" crossorigin="anonymous"></script>
+  <script src="proposal_tenant.js?v=20261203-legacy-batch1" integrity="sha384-W7ZDF0wCyUQwS/KD9A080HL7Fr5/G0IbfGySoYBDepYKFwiexCB9OVjWAqFUbd0+" crossorigin="anonymous"></script>
   <script src="proposal_sections.js?v=1.6.2" integrity="sha384-tHF85SmxDf/029IX3GJ7S2x8P4H943dgofn2mNnGYyh8kL5pfZ3NjJRfhA0vP2km" crossorigin="anonymous"></script>
-  <script src="proposal_builder_v1_6_12.js" integrity="sha384-7aLZ+tXgsCm2F+/AcvDpgLHvJFD9n1SMJpY4QupTS4/J1E/rPC6h9ac4Njff+stz" crossorigin="anonymous"></script>
+  <script src="proposal_builder_v1_6_12.js?v=20261203-legacy-batch1" integrity="sha384-xiwiD0txMMBiavvXrwb5PgM0w0l8weAhscwvheitKPK80rdtUkgFGHIy9SfgW06E" crossorigin="anonymous"></script>
 </body>
 </html>
