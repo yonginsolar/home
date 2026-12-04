@@ -466,6 +466,7 @@
   const example=root.CoopRegistrySubmissionExample.attach({context});
   function stageOne(){
    const category=topic==='batch'?'여러 등기사항의 일괄 변경':types[topic].category;
+   if(resignation())note('법인 등기를 신청하면 처리 중에는 법인인감증명서 발급이 안 되므로, 필요한 법인인감증명서가 있다면 반드시 먼저 발급받은 뒤에 등기를 신청하세요.');
    if(topic==='office'){note('종전·새 주소의 관할을 확인하고 인터넷등기소에서 주사무소이전의 관할 내·외 유형을 고릅니다. 주사무소 이전은 21일 이내에 종전 소재지 또는 새 소재지에서 등기합니다.');}
    const list=texts([
     '인터넷등기소 로그인 → 법인등기 신청 → 신규작성. 작성하던 신청서는 목록의 수정으로 이어 씁니다.',
@@ -572,6 +573,7 @@
    let documents;
    if(resignation()){
     note('신청서 사이 간인 · 신청서와 위임장의 법인인감도장 · 사임 임원의 개인인감도장과 개인인감증명서를 확인합니다.');
+    note('법인 등기를 접수하면 처리 중에는 법인인감증명서 발급이 안 되므로, 다른 업무에 필요한 법인인감증명서가 있다면 등기 접수 전에 먼저 발급받으세요. (사임 등기 접수 자체에는 법인인감증명서가 필요 없습니다.)');
     const calc=amounts(),count=realOfficers('officers').filter(o=>state().selected.has(String(o.id))).length;
     documents=[
      ['fee','1. 등기신청수수료 전자납부 영수필확인서 (법원제출용'+(calc.fee?', '+won(calc.fee):'')+') 1부'],
@@ -651,5 +653,5 @@
   return {leave,resume,topic:()=>topic};
  }
 
- root.CoopRegistryGuideV6=Object.freeze({mount,causeFor,particle,version:'6.0.0'});
+ root.CoopRegistryGuideV6=Object.freeze({mount,causeFor,particle,version:'6.0.1'});
 })(typeof window==='undefined'?globalThis:window);
