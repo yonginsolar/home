@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v2.11.0 — Pair replacement receipts with defect records. */
+/* v2.11.1 — Show exchange actions only for verified movement history. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -33,7 +33,7 @@
   let extraPaymentContext = { items: [] };
   let voucherContext = { items: [] };
   let purchaseReceiptContext = { items: [] };
-  let exchangeLinks = [], exchangeWork = null, exchangeRead = 0, exchangeLinkError = false;
+  let exchangeLinks = [], exchangeWork = null, exchangeStatus = null, exchangeStatusRequest = null;
   let editable = false;
   let paymentGuideBase = '';
   let operationBusy = false;
@@ -751,8 +751,9 @@
     });
   }
 
-  async function exchangeRpc(action, data) {
-    const {data: result,error} = await client.rpc('festival_inventory_exchange',{p_action:action,p_data:data});
+  async function exchangeRpc(action, data, signal) {
+    const request = client.rpc('festival_inventory_exchange',{p_action:action,p_data:data});
+    const {data: result,error} = await (signal && request.abortSignal ? request.abortSignal(signal) : request);
     if (error) throw new Error(error.message);
     return result;
   }
@@ -760,7 +761,10 @@
   const exchangeEditor = $('exchangeEditor'), exchangeForm = $('exchangeForm');
   const exchangeAdjustment = $('exchangeAdjustment'), exchangeDate = $('exchangeDate');
   const exchangeSubmit = $('exchangeSubmit');
-  const exchangeCurrent = work => work && work === exchangeWork && work.identity === identityRevision && tabsReady && editable;
+  const exchangeVerified = movement => exchangeStatus?.owner === inventory && exchangeStatus.identity === identityRevision
+    && $('movementHistory').open && exchangeStatus.ids.has(movement.id);
+  const exchangeCurrent = work => work && work === exchangeWork && work.identity === identityRevision
+    && tabsReady && editable && work.status === exchangeStatus;
 
   function closeExchange(restoreFocus = true) {
     const work = exchangeWork;
@@ -789,8 +793,8 @@
   }
 
   async function openExchange(movement, trigger, linked) {
-    if (!editable || !tabsReady || operationBusy || exchangeWork) return;
-    const work = {identity:identityRevision,movement,trigger,review:Boolean(linked),preview:null};
+    if (!editable || !tabsReady || operationBusy || exchangeWork || !trigger.isConnected || !exchangeVerified(movement)) return;
+    const work = {identity:identityRevision,status:exchangeStatus,movement,trigger,review:Boolean(linked),preview:null};
     exchangeWork = work;
     setExchangeModes(work.review);
     exchangeEditor.hidden = false;
@@ -828,7 +832,7 @@
   exchangeForm.addEventListener('submit',async event=>{
     event.preventDefault();
     const work = exchangeWork;
-    if (!exchangeCurrent(work) || operationBusy || (!work.review && !work.preview)) return;
+    if (!exchangeCurrent(work) || !exchangeVerified(work.movement) || operationBusy || (!work.review && !work.preview)) return;
     const data = {defect_id:work.movement.id};
     if (work.review) {
       data.legacy_lot_cost = String(ERPNumberInput.raw($('exchangeCost').value)).trim();
@@ -848,7 +852,7 @@
     try {
       if (data.replace_adjustment_id) {
         if (!(await window.CoopDialog.confirm(`${data.receipt_date} 실사 증가를 교환 입고로 바꿀까요?`))) return;
-        if (!exchangeCurrent(work) || window.frameElement?.hidden) return;
+        if (!exchangeCurrent(work) || !exchangeVerified(work.movement) || window.frameElement?.hidden) return;
       }
       const result = await exchangeRpc(work.review?'confirm_cost':'complete',data);
       saved = true;
@@ -857,6 +861,8 @@
         : work.review ? `교환 입고 원가 ${money(result.cost)}을 저장했습니다.`
         : `교환 완료로 기록했습니다. 취득원가 ${money(result.cost)}`;
       closeExchange(false);
+      clearExchangeStatus();
+      renderMovements();
       $('exchangeResultStatus').textContent = msg;
       $('movementHistory').querySelector('summary').focus({preventScroll:true});
       await loadInventoryBase();
@@ -868,32 +874,60 @@
       operationBusy = false;
       $('exchangeCancel').disabled = false;
       if (exchangeCurrent(work)) exchangeSubmit.disabled = false;
+      if (!$('movementHistory').open) {
+        clearExchangeStatus();
+        if (exchangeWork === work) closeExchange(false);
+      }
     }
   });
 
+  function clearExchangeStatus() {
+    exchangeStatusRequest?.abort();
+    exchangeStatusRequest = exchangeStatus = null;
+    exchangeLinks = [];
+    $('exchangeHistoryStatus').textContent = '';
+  }
+
   async function loadExchangeLinks() {
+    clearExchangeStatus();
+    renderMovements();
     if (!$('movementHistory').open) return;
-    const movements = inventory.movements || [];
-    const ids = movements.slice(0,100).map(m=>m.id);
+    // Bootstrap and the status RPC both cap the history at 100. Only queried IDs become actionable.
+    const ids = (inventory.movements || []).slice(0,100).map(m=>m.id);
     if (!ids.length) return;
-    const own = identityRevision, read = ++exchangeRead;
-    exchangeLinkError = false;
+    const owner = inventory, identity = identityRevision;
+    const request = exchangeStatusRequest = new AbortController();
+    const current = () => exchangeStatusRequest === request && inventory === owner
+      && identity === identityRevision && $('movementHistory').open;
     $('exchangeHistoryStatus').textContent = '교환 내역을 불러오는 중입니다.';
+    let timer;
     try {
-      const result = await exchangeRpc('status',{ids});
-      if (read !== exchangeRead || own !== identityRevision || !$('movementHistory').open) return;
-      exchangeLinks = Array.isArray(result?.links) ? result.links : [];
+      const deadline = new Promise((_,reject) => {
+        timer = setTimeout(() => { reject(new Error('EXCHANGE_STATUS_TIMEOUT')); request.abort(); }, 8000);
+      });
+      const result = await Promise.race([deadline, exchangeRpc('status',{ids},request.signal)]);
+      if (!current()) return;
+      if (!Array.isArray(result?.links) || result.links.some(link =>
+        typeof link?.defect_id !== 'string' || typeof link.receipt_id !== 'string'))
+        throw new Error('EXCHANGE_STATUS_UNVERIFIED');
+      exchangeStatus = {owner,identity,ids:new Set(ids)};
+      exchangeLinks = result.links;
       $('exchangeHistoryStatus').textContent = '';
     } catch {
-      if (read !== exchangeRead || own !== identityRevision || !$('movementHistory').open) return;
-      exchangeLinkError = true;
+      if (!current()) return;
       $('exchangeHistoryStatus').textContent = '교환 내역을 불러오지 못했습니다. 목록을 닫았다 다시 열어 주세요.';
+    } finally {
+      clearTimeout(timer);
     }
     renderMovements();
   }
   $('movementHistory').addEventListener('toggle',()=>{
+    if (exchangeWork && operationBusy) return;
     if ($('movementHistory').open) void loadExchangeLinks();
-    else {exchangeRead++; if (exchangeWork && !operationBusy) closeExchange(false);}
+    else if (!operationBusy) {
+      clearExchangeStatus();
+      if (exchangeWork) closeExchange(false);
+    }
   });
 
   function renderMovements() {
@@ -907,7 +941,7 @@
       const row = document.createElement('tr');
       const receipt = byReceipt.get(movement.id), defect = byDefect.get(movement.id);
       const kind = makeCell(receipt ? '교환 입고' : defect ? '불량 · 교환 완료' : movementLabels[movement.movement_type] || movement.movement_type);
-      if (editable && !exchangeLinkError && movement.is_active && movement.movement_type==='defect'
+      if (editable && exchangeVerified(movement) && movement.is_active && movement.movement_type==='defect'
         && (!defect || defect.legacy_review_available)) {
         const action = document.createElement('button');
         action.type = 'button';
@@ -1344,8 +1378,8 @@
     inventory.movements = (inventory.movements || []).filter((row) => !receivingIds.has(row.id));
     renderInventory();
     renderPurchaseReceipts();
-    renderMovements();
     if ($('movementHistory').open) void loadExchangeLinks();
+    else { clearExchangeStatus(); renderMovements(); }
     workspaceTools?.refreshItems();
   }
 
@@ -1837,7 +1871,7 @@
     if (event === 'SIGNED_OUT' || (session?.user?.id && taskUserId && session.user.id !== taskUserId)) {
       identityRevision++; scopeRevision++; tabsReady = false; loadedPanels.clear();
       areaDraftFields.clear();
-      exchangeRead++; exchangeLinks = [];
+      clearExchangeStatus();
       closeExchange(false);
       $('exchangeResultStatus').textContent = $('exchangeHistoryStatus').textContent = '';
       cancelConfirmedEventRead(); newEventWork = null;

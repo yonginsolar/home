@@ -1,9 +1,9 @@
-/* ERP workspace navigation v1.9.1 — show the loaded logo in place of the coop name. */
+/* ERP workspace navigation v1.9.2 — render independently confirmed menu entries. */
 (() => {
   'use strict';
   // Embedded task panels keep their parent workspace navigation rather than nesting a second rail.
   if (window.top !== window.self) return;
-  const VERSION = '20261204.menu-groups';
+  const VERSION = '20261204.verified-menus';
   const catalog = [
     ['btnApproval', '전자결재', 'approval.html', 'approval', ['approval.view'], '✍', true],
     ['btnMypage', '마이페이지', 'mypage.html', 'mypage', ['mypage.view'], '◎', true],
@@ -219,17 +219,21 @@
     clearTimeout(setupExpiryTimer);
     if (!state) return;
     const runtime=setupMenuRuntime(state.runtime);
-    const signature=JSON.stringify([runtime.initial_setup,runtime.effective_permissions]);
+    const signature=JSON.stringify([runtime.initial_setup,runtime.effective_permissions,state.staffScope]);
     if (state.setupMenuSignature !== signature) {
       const allowed=new Map(allowedItems(runtime).map(item=>[item[0],item]));
-      if (state.villageWorkspace) {
+      const staffUnconfirmed = ['pending','unverified'].includes(state.staffScope);
+      if (state.staffScope === 'village' || staffUnconfirmed) {
         allowed.delete('btnCoopSettings');
         allowed.delete('btnInitialSetup');
       }
+      if (staffUnconfirmed) allowed.delete('btnAdmin');
+      else if (state.staffScope === 'village' && allowed.has('btnAdmin')) {
+        const item = allowed.get('btnAdmin');
+        allowed.set('btnAdmin',[item[0],'마을 기본정보','village_company_info.html',...item.slice(3)]);
+      }
       const catalogIds=new Set(catalog.map(item=>item[0]));
-      state.items=state.items.filter(item=>!catalogIds.has(item[0]) || allowed.has(item[0]))
-        .map(item=>['btnCoopSettings','btnGovernanceHub'].includes(item[0]) ? allowed.get(item[0]) : item);
-      for (const [id,item] of allowed) if (!state.items.some(existing=>existing[0]===id)) state.items.push(item);
+      state.items=[...allowed.values(),...state.items.filter(item=>!catalogIds.has(item[0]))];
       const couldOrder=state.canOrder,rights=permissions(runtime);
       state.canOrder=runtime.runtime_profile!=='site_member'
         && (state.platformAdmin===true || rights.has('member.admin') || rights.has('site.admin'));
@@ -818,10 +822,13 @@
 
   async function read(client, name, args, result=false) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    let timer;
     try {
+      const deadline = new Promise((_,reject) => {
+        timer = setTimeout(() => { reject(new Error('ERP_MENU_TIMEOUT')); controller.abort(); }, 8000);
+      });
       const request = client.rpc(name, args);
-      const { data, error } = await (request.abortSignal ? request.abortSignal(controller.signal) : request);
+      const { data, error } = await Promise.race([deadline,request.abortSignal ? request.abortSignal(controller.signal) : request]);
       return result ? {ok:!error,data:error?null:data} : error ? null : data;
     }
     catch (_) { return result ? {ok:false,data:null} : null; } // Never expose unconfirmed capabilities or interrupt the current task.
@@ -841,59 +848,89 @@
   async function hydrate(client, runtime) {
     const ticket = ++generation;
     if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) { clear(); return; }
-    state = { runtime, client, items: allowedItems(runtime), order: [],orderLoaded:false,canOrder:false };
+    const needsStaffScope = allowedItems(runtime).some(item=>item[0]==='btnAdmin');
+    const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,
+      staffScope:needsStaffScope?'pending':'unneeded'};
+    const current = () => ticket === generation && state === context;
     document.querySelector('link[data-erp-brand-icon]')?.remove();
     if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
-    if (ticket !== generation) return;
-    mount(); render(); refreshSetupMenus();
-    refreshBrand(client,ticket,runtime.coop_id).catch(()=>{});
+    if (!current()) return;
     const narrow = runtime.runtime_profile === 'site_member';
     const full = runtime.runtime_profile === 'legacy_full';
     const set = permissions(runtime);
-    const [order, platform, service, festival, monitor, villages, election, workspace, coopPlant] = await Promise.all([
-      read(client, 'erp_get_menu_order',undefined,true),
-      !narrow ? read(client, 'platform_get_context') : null,
-      !narrow ? read(client, 'erp_service_contract', { p_action: 'context' }) : null,
-      full && enabled(runtime, 'accounting') && set.has('accounting.view') ? read(client, 'festival_receipts_admin', { p_action: 'access', p_data: {} }) : null,
-      full ? read(client, 'get_my_power_monitor_entry') : null,
-      !narrow ? read(client, 'sun_village_total_manager_context') : null,
-      !narrow && enabled(runtime, 'vote') ? read(client, 'is_election_admin') : null,
-      state.items.some(item => item[0] === 'btnAdmin') ? read(client, 'sun_village_workspace_context') : null,
-      set.has('site.admin')
-        ? read(client,'coop_power_plants',{p_action:'access'}) : null
-    ]);
-    if (ticket !== generation) return;
-    const currentVillage = workspace?.current_coop_id === runtime.coop_id
-      && workspace.workspaces?.some(item => item.is_current === true
-        && item.coop_id === runtime.coop_id && item.is_management_coop === false);
-    state.villageWorkspace=!!currentVillage;
-    if (currentVillage) {
-      // Only relabel the already-authorized HR entry. Do not add staff or settings rights.
-      state.items = state.items.filter(item => !['btnCoopSettings', 'btnInitialSetup'].includes(item[0])).map(item =>
-        item[0] === 'btnAdmin' ? [item[0], '마을 기본정보', 'village_company_info.html', ...item.slice(3)] : item);
-    }
-    state.orderLoaded=order.ok;state.order=cleanOrder(order.data);
-    state.platformAdmin=platform?.is_platform_admin===true;
-    const currentRights=permissions(setupMenuRuntime(state.runtime));
-    state.canOrder=!narrow && (state.platformAdmin || currentRights.has('member.admin') || currentRights.has('site.admin'));
-    if (election === true) state.items.push(['btnVoteHub', '선거·투표 관리', 'vote_hub.html', '', [], '☑']);
-    if (service && (service.admin || service.platform || service.representative || service.draft_reviewer)) {
-      state.items.push(['btnServiceContracts', '이용계약·청구서', 'service_contracts.html', '', [], '▢']);
-    }
-    if (festival?.allowed === true) state.items.push(['btnFestivalReceipts', '매출·재고 관리', 'festival_receipts.html', '', [], '▦', true]);
-    if (platform?.is_platform_admin === true) {
-      state.items.push(['btnPlatform', '조합 생성·운영 제어', 'platform_admin.html', '', [], '⚒']);
-    }
-    if (coopPlant?.allowed === true) {
-      state.items.push(['btnPowerMonitorAdmin', '발전소 관리', 'coop_power_plants.html', '', [], '☀', true]);
-    } else if (monitor?.allowed === true && safeMonitor(monitor.url)) {
-      state.items.push(['btnPowerMonitorAdmin', '발전소 모니터링', safeMonitor(monitor.url), '', [], '☀', true]);
-    }
-    if (villages?.enabled === true && villages?.is_total_manager === true) state.items.push(['btnSunVillageDemo', '햇빛소득마을', 'sun_income_village.html', '', [], '⌑']);
     if (!narrow && enabled(runtime, 'accounting') && set.has('accounting.view') && /^village_/.test(path)) {
-      state.items.push(['btnVillageEnergy', '발전·정산 현황', 'village_energy_monthly.html', '', [], '☀']);
+      context.items.push(['btnVillageEnergy', '발전·정산 현황', 'village_energy_monthly.html', '', [], '☀']);
     }
-    render(); refreshSetupMenus();
+    mount(); refreshSetupMenus();
+    void refreshBrand(client,ticket,runtime.coop_id).catch(()=>{});
+    let paintQueued = false;
+    function queuePaint() {
+      if (paintQueued) return;
+      paintQueued = true;
+      requestAnimationFrame(() => {
+        paintQueued = false;
+        if (current()) render();
+      });
+    }
+    function add(id,label,route,icon,mobile) {
+      context.items.push([id,label,route,'',[],icon,mobile]);
+      queuePaint();
+    }
+    function check(name,args,apply,result=false) {
+      return read(client,name,args,result).then(value => { if (current()) apply(value); });
+    }
+    async function verifyPlant() {
+      if (set.has('site.admin')) {
+        const plant = await read(client,'coop_power_plants',{p_action:'access'});
+        if (!current()) return;
+        if (plant?.allowed === true && plant.coop_id === runtime.coop_id
+          && permissions(setupMenuRuntime(context.runtime)).has('site.admin')) {
+          add('btnPowerMonitorAdmin','발전소 관리','coop_power_plants.html','☀',true);
+          return;
+        }
+      }
+      if (!full) return;
+      await check('get_my_power_monitor_entry', undefined, monitor => {
+        const route = monitor?.allowed === true && safeMonitor(monitor.url);
+        if (route) add('btnPowerMonitorAdmin','발전소 모니터링',route,'☀',true);
+      });
+    }
+    await Promise.allSettled([
+      check('erp_get_menu_order',undefined,order => {
+        context.orderLoaded=order.ok; context.order=cleanOrder(order.data); queuePaint();
+      },true),
+      !narrow && check('platform_get_context',undefined,platform => {
+        if (platform?.is_platform_admin !== true) return;
+        context.platformAdmin = true;
+        context.canOrder = true;
+        add('btnPlatform','조합 생성·운영 제어','platform_admin.html','⚒');
+      }),
+      !narrow && check('erp_service_contract',{p_action:'context'},service => {
+        if (service?.admin || service?.platform || service?.representative || service?.draft_reviewer)
+          add('btnServiceContracts','이용계약·청구서','service_contracts.html','▢');
+      }),
+      full && enabled(runtime,'accounting') && set.has('accounting.view')
+        && check('festival_receipts_admin',{p_action:'access',p_data:{}},festival => {
+          if (festival?.allowed === true) add('btnFestivalReceipts','매출·재고 관리','festival_receipts.html','▦',true);
+        }),
+      !narrow && check('sun_village_total_manager_context',undefined,villages => {
+        if (villages?.enabled === true && villages.is_total_manager === true)
+          add('btnSunVillageDemo','햇빛소득마을','sun_income_village.html','⌑');
+      }),
+      !narrow && enabled(runtime,'vote') && check('is_election_admin',undefined,election => {
+        if (election === true) add('btnVoteHub','선거·투표 관리','vote_hub.html','☑');
+      }),
+      needsStaffScope && check('sun_village_workspace_context',undefined,workspace => {
+        const workspaces = workspace.data?.workspaces;
+        const verified = workspace.ok && (!workspace.data?.current_coop_id || workspace.data.current_coop_id === runtime.coop_id)
+          && (workspaces == null || Array.isArray(workspaces));
+        const village = verified && workspaces?.some(item => item.is_current === true
+          && item.coop_id === runtime.coop_id && item.is_management_coop === false);
+        context.staffScope = !verified ? 'unverified' : village ? 'village' : 'ordinary';
+        refreshSetupMenus();
+      },true),
+      verifyPlant()
+    ]);
   }
 
   function clear() {
@@ -919,7 +956,14 @@
     if (!client?.rpc) return Promise.resolve();
     if (!authBound.has(client) && client.auth?.onAuthStateChange) {
       authBound.add(client);
-      client.auth.onAuthStateChange(event => { if (event === 'SIGNED_OUT') clear(); });
+      let actorId;
+      client.auth.onAuthStateChange((event,session) => {
+        const nextId=session?.user?.id;
+        if (event === 'SIGNED_OUT' || (actorId && nextId && actorId!==nextId)) {
+          if (!state || state.client===client) clear();
+        }
+        if (event === 'SIGNED_OUT' || nextId) actorId=nextId;
+      });
     }
     if (runtime) {
       // A page may enforce several modules. One current-page client shares one menu fetch.

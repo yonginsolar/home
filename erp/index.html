@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.141 | ERP 업무 메뉴 그룹 -->
+<!-- Version: v1.0.142 | ERP 홈 접속 재시도 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -10,7 +10,7 @@
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.141 | index.html');</script>
+  <script>console.log('[Version] v1.0.142 | index.html');</script>
 <script src="work_overview_v130.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -173,7 +173,7 @@
   <link rel="stylesheet" href="/erp/erp_palette.css?v=1.0.0" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_feature_tabs_v1_2.js?v=20261204-heavy-ux-b" integrity="sha384-5NnskRvorVhKiJMHiHhWC/IuYqbrs+C0+iVCJEFVtZ9gnEIRaubyq2erZECaXz/E" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261204-navigation-a" defer integrity="sha384-yky0Vup2pNulQE9NyU//oUcivJbjjWz6h+0CtkPxigZDOYYV0tMZelvq4TPjppT3" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js?v=20261204-verified-menus" defer integrity="sha384-bs+XHu/1fBr+niy/xvbrEi1nh3Q+dd6ktb8ON78iMvmh9jQZGayqHtrFoyU327Je" crossorigin="anonymous"></script>
   <script src="/erp/workspace_search_v1_2.js" integrity="sha384-9YNtKQkdZU5Svz8ZQlagAmXq2RfvwD2rH1s8pkNSGk8/SbzN7Y/8AU7EfhisdBsT" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./home_shell_v2.css?v=2.0.1" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
@@ -185,8 +185,9 @@
     <h3 class="fw-bold mb-4" id="erpBrandTitle">⚡ 협동조합 ERP</h3>
 
     <div id="loadingScreen">
-      <div class="spinner-border text-primary mb-3" role="status"></div>
-      <p class="text-muted small">접속 정보를 확인 중입니다...</p>
+      <div id="erpEntrySpinner" class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+      <p id="erpEntryStatus" class="text-muted small" role="status">접속 정보를 확인 중입니다...</p>
+      <button id="erpEntryRetry" type="button" class="btn btn-outline-primary btn-sm" hidden>다시 시도</button>
     </div>
     
     <div id="loginForm" class="hidden">
@@ -869,20 +870,6 @@ function renderWorkspaceSwitcher(context) {
     wrapper.classList.remove('hidden');
     handleWorkspaceSelectionChange();
 } // End of renderWorkspaceSwitcher
-
-async function readWorkspaceSwitchContext() {
-    try {
-        const { data, error } = await _supabase.rpc('sun_village_workspace_context');
-        if (error) throw error;
-        return data || null;
-    } catch (error) {
-        console.warn('sun_village_workspace_context unavailable:', String(error?.code || error?.message || error || 'unknown'));
-        return null;
-    }
-}
-async function loadWorkspaceSwitchContext() {
-    renderWorkspaceSwitcher(await readWorkspaceSwitchContext());
-} // End of loadWorkspaceSwitchContext
 
 function validatePreparedWorkspace(prepared, selected) {
     try {
@@ -1633,47 +1620,81 @@ async function recoverFromExpiredSession() {
 workspaceHandoffReceiverActive = installWorkspaceHandoffReceiver();
 
 let erpEntryStarted = false;
-window.onload = async function() {
-    if (erpEntryStarted) return;
-    erpEntryStarted = true;
-    if (workspaceHandoffReceiverActive) {
-        showScreen('loadingScreen');
-        const loadingText = document.querySelector('#loadingScreen p');
-        if (loadingText) loadingText.textContent = '선택한 마을의 로그인 상태를 연결하고 있습니다...';
-        return;
+let erpEntryInFlight = null;
+let erpLandingAuthBound = false;
+const ERP_ENTRY_READ_TIMEOUT_MS = 8000;
+async function readErpEntry(operation) {
+    const controller = new AbortController();
+    let timer;
+    try {
+        const deadline = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+                reject(new Error('ERP_ENTRY_TIMEOUT'));
+                controller.abort();
+            }, ERP_ENTRY_READ_TIMEOUT_MS);
+        });
+        return await Promise.race([deadline, operation(controller.signal)]);
+    } finally {
+        clearTimeout(timer);
     }
-    loginFormOpenedAt = Date.now();
-    const hadAuthCache = hasSupabaseAuthCache();
-    const sessionState = await window.ErpRuntimeGuard.getSessionState(_supabase);
+}
+function erpEntryRpc(name, args, signal) {
+    const request = _supabase.rpc(name, args);
+    return signal && request.abortSignal ? request.abortSignal(signal) : request;
+}
+function showErpEntryStatus(message, retry = false) {
+    showScreen('loadingScreen');
+    document.getElementById('erpEntryStatus').textContent = message;
+    document.getElementById('erpEntrySpinner').hidden = retry;
+    document.getElementById('erpEntryRetry').hidden = !retry;
+}
+function startErpEntry(resumeNext = false) {
+    if (erpEntryInFlight) return erpEntryInFlight;
+    showErpEntryStatus('접속 정보를 확인 중입니다...');
+    const owner = landingLoadSequence;
+    const pending = (async () => {
+        const hadAuthCache = hasSupabaseAuthCache();
+        const sessionState = await readErpEntry(() => window.ErpRuntimeGuard.getSessionState(_supabase));
+        if (landingLoadSequence !== owner) return;
+        if (sessionState.reason === 'auth_required' && hadAuthCache) {
+            await recoverFromExpiredSession();
+            return;
+        }
+        if (sessionState.reason === 'auth_unavailable') throw sessionState.error || new Error('ERP_SESSION_UNAVAILABLE');
+        if (sessionState.user) {
+            currentAuthUser = sessionState.user;
+            bindErpLandingAuth();
+            sessionStorage.removeItem(ERP_SESSION_EXPIRED_NOTICE_KEY);
+            if (await loadUserInfo(sessionState.user) && resumeNext && currentAuthUser?.id === sessionState.user.id) {
+                const next = getRequestedErpNextTarget();
+                if (next && next !== ERP_INDEX_URL && next !== getCanonicalErpCurrentUrl()) location.replace(next);
+            }
+        } else {
+            currentAuthUser = null;
+            showScreen('loginForm');
+            bindErpLandingAuth();
+        }
+    })().catch(error => {
+        if (landingLoadSequence !== owner) return;
+        console.warn('ERP initial session check failed:', error);
+        showErpEntryStatus('로그인 상태를 확인하지 못했습니다. 다시 시도해 주세요.', true);
+    }).finally(() => { if (erpEntryInFlight === pending) erpEntryInFlight = null; });
+    return erpEntryInFlight = pending;
+}
 
-    if (!sessionState.ok && sessionState.reason === 'auth_required' && hadAuthCache) {
-        await recoverFromExpiredSession();
-        return;
-    }
-
-    if (!sessionState.ok && sessionState.reason === 'auth_unavailable') {
-        console.error('ERP initial session check failed:', sessionState.error);
-        showScreen('loadingScreen');
-        const loadingText = document.querySelector('#loadingScreen p');
-        if (loadingText) loadingText.textContent = '로그인 상태를 확인하지 못했습니다. 연결 상태를 확인한 뒤 새로고침해 주세요.';
-        showAlert('로그인 상태를 확인하지 못했습니다.\n연결 상태를 확인한 뒤 새로고침해 주세요.');
-        return;
-    }
-
-    if (sessionState.user) {
-        currentAuthUser = sessionState.user;
-        sessionStorage.removeItem(ERP_SESSION_EXPIRED_NOTICE_KEY);
-        await loadUserInfo(sessionState.user);
-    } else {
-        currentAuthUser = null;
-        showScreen('loginForm');
-        applyMagicLinkCooldown();
-    }
-
+function bindErpLandingAuth() {
+    if (erpLandingAuthBound) return;
+    erpLandingAuthBound = true;
     _supabase.auth.onAuthStateChange(async (event, session) => {
         const previousId=currentAuthUser?.id,nextId=session?.user?.id;
-        const landingWasVisible=previousId&&verifiedWorkOverviewOwner?.auth===previousId
-            &&!document.getElementById('menuArea')?.classList.contains('hidden');
+        const landingWasVisible=!document.getElementById('menuArea')?.classList.contains('hidden');
+        const landingWasLoading=!document.getElementById('loadingScreen')?.classList.contains('hidden');
+        const replacedActor=Boolean(previousId&&nextId!==previousId);
+        if (replacedActor || event === 'SIGNED_OUT') {
+            erpEntryInFlight = null;
+            ++landingLoadSequence;
+            applyMenuPermissions.checkVersion = (applyMenuPermissions.checkVersion || 0) + 1;
+        }
         if (nextId !== previousId) {
             landingFeatureSearchActor=null;
             verifiedWorkOverviewOwner=null;
@@ -1689,8 +1710,9 @@ window.onload = async function() {
             landingFeatureSearch?.refresh();
             loginOtpFlow?.authChanged();
             sessionStorage.removeItem(ERP_SESSION_EXPIRED_NOTICE_KEY);
-            if(landingWasVisible&&nextId&&nextId!==previousId){
+            if(replacedActor&&(landingWasVisible||landingWasLoading)){
                 // Leave the Auth callback before running the original entry checks.
+                showErpEntryStatus('접속 정보를 확인 중입니다...');
                 const nextUser=session.user;
                 setTimeout(()=>{if(currentAuthUser?.id===nextId&&!verifiedWorkOverviewOwner)void loadUserInfo(nextUser);},0);
             }
@@ -1705,103 +1727,100 @@ window.onload = async function() {
             (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') &&
             hasSupabaseAuthCache();
         if (shouldRecover) await recoverFromExpiredSession();
+        else if (!suppressSessionExpiredHandling && replacedActor) showScreen('loginForm');
     });
+}
+window.onload = function() {
+    if (erpEntryStarted) return;
+    erpEntryStarted = true;
+    if (workspaceHandoffReceiverActive) {
+        showErpEntryStatus('선택한 마을의 로그인 상태를 연결하고 있습니다...');
+        return;
+    }
+    document.getElementById('erpEntryRetry').addEventListener('click', () => { void startErpEntry(true); });
+    return startErpEntry();
 };
 // Required scripts are ready at DOMContentLoaded; photographs must not delay Auth.
 // The retained load handler is guarded so a later window.load cannot start twice.
 document.addEventListener('DOMContentLoaded', () => { void window.onload(); }, {once:true});
 
 async function loadUserInfo(user) {
+    if (currentAuthUser?.id && currentAuthUser.id !== user?.id) return;
     const landingLoad = ++landingLoadSequence;
-    cancelLandingOrderPaint?.();
-    const serviceAccess = await _supabase.rpc('erp_service_access_state');
-    if (landingLoad !== landingLoadSequence || (currentAuthUser?.id && currentAuthUser.id !== user?.id)) return;
-    if (!serviceAccess.error && serviceAccess.data?.closed === true) {
-        location.replace('service_contracts.html');
-        return;
+    currentAuthUser = user || null;
+    const current = () => landingLoad === landingLoadSequence && currentAuthUser?.id === user?.id;
+    applyMenuPermissions.checkVersion = (applyMenuPermissions.checkVersion || 0) + 1;
+    verifiedWorkOverviewOwner = null;
+    showErpEntryStatus('접속 정보를 확인 중입니다...');
+    try {
+        return await loadVerifiedUserInfo(user, current);
+    } catch (error) {
+        if (!current()) return;
+        if (window.ErpRuntimeGuard.isAuthError(error)) {
+            await recoverFromExpiredSession();
+            return;
+        }
+        console.warn('ERP entry check failed:', error);
+        showErpEntryStatus('업무 메뉴를 불러오지 못했습니다. 다시 시도해 주세요.', true);
     }
-    currentAuthUser = user || currentAuthUser || null;
-    const authUserId = user?.id || null;
+}
+async function loadVerifiedUserInfo(user, current) {
+    const authUserId = user?.id;
     if (!authUserId) {
         showAlert("로그인 사용자 식별값이 없습니다.\n다시 로그인해주세요.");
         await signOutSilently(_supabase);
         showScreen('loginForm'); 
         return;
     }
-    let data = null;
-    let error = null;
-    try {
-        const boundEmployeeResult = await window.ErpRuntimeGuard.requestWithRetry(async function() {
-            const result = await _supabase.rpc('erp_get_bound_login_employee');
-            if (result?.error) throw result.error;
-            return result;
-        }, { attempts: 2, delayMs: 180 });
-        data = boundEmployeeResult?.data || null;
-        error = boundEmployeeResult?.error || null;
-    } catch (boundEmployeeException) {
-        error = boundEmployeeException;
-    }
-
-    if (error && !window.ErpRuntimeGuard.isAuthError(error)) {
-        console.error('erp_get_bound_login_employee unavailable:', error);
-        showScreen('loadingScreen');
-        const loadingText = document.querySelector('#loadingScreen p');
-        if (loadingText) loadingText.textContent = '직원 정보를 확인하지 못했습니다. 연결 상태를 확인한 뒤 새로고침해 주세요.';
-        showAlert('직원 정보를 확인하지 못했습니다.\n연결 상태를 확인한 뒤 새로고침해 주세요.');
+    const serviceAccess = await readErpEntry(signal => erpEntryRpc('erp_service_access_state', undefined, signal));
+    if (!current()) return;
+    if (serviceAccess.error) throw serviceAccess.error;
+    if (serviceAccess.data?.closed === true) {
+        location.replace('service_contracts.html');
         return;
     }
-    if (error && window.ErpRuntimeGuard.isAuthError(error)) {
-        await recoverFromExpiredSession();
-        return;
-    }
+    const readEmployee = () => readErpEntry(async signal => {
+        if (!current()) return null;
+        const result = await erpEntryRpc('erp_get_bound_login_employee', undefined, signal);
+        if (result.error) throw result.error;
+        return result;
+    });
+    const boundEmployeeResult = await window.ErpRuntimeGuard.requestWithRetry(readEmployee, { attempts: 2, delayMs: 180 });
+    if (!current()) return;
+    let data = boundEmployeeResult?.data || null;
 
     if (!data && isSocialLoginUser(user)) {
         await handleDirectSocialLoginPolicy(user);
         return;
     }
 
-    if (error || !data) {
-        try {
-            const recoveryResult = await window.ErpRuntimeGuard.requestWithRetry(async function() {
-                const result = await _supabase.rpc('erp_resolve_login_employee');
-                if (result?.error) throw result.error;
-                return result;
-            }, { attempts: 2, delayMs: 180 });
-            const recoveryData = recoveryResult?.data || null;
-            const recoveryError = recoveryResult?.error || null;
-            if (!recoveryError && recoveryData?.ok === true) {
-                const retry = await window.ErpRuntimeGuard.requestWithRetry(async function() {
-                    const result = await _supabase.rpc('erp_get_bound_login_employee');
-                    if (result?.error) throw result.error;
-                    return result;
-                }, { attempts: 2, delayMs: 180 });
-                data = retry.data || null;
-                error = retry.error || null;
-            } else if (await handleSocialLoginRecoveryFailure(user, recoveryData)) {
-                return;
-            } else if (recoveryData?.code === 'MULTIPLE_EMPLOYEE_MATCH') {
-                console.error("접근 권한 없음: 같은 이메일이 여러 직원 row와 연결되어 있습니다.");
-                showAlert("접근 권한 없음\n같은 이메일이 여러 직원 정보에 연결되어 있습니다.\n관리자에게 직원 이메일 정리를 요청해 주세요.");
-                await signOutSilently(_supabase);
-                showScreen('loginForm');
-                return;
-            }
-        } catch (recoveryException) {
-            console.error('erp_resolve_login_employee exception:', recoveryException);
-            if (!window.ErpRuntimeGuard.isAuthError(recoveryException)) {
-                showScreen('loadingScreen');
-                const loadingText = document.querySelector('#loadingScreen p');
-                if (loadingText) loadingText.textContent = '직원 연결 정보를 확인하지 못했습니다. 연결 상태를 확인한 뒤 새로고침해 주세요.';
-                showAlert('직원 연결 정보를 확인하지 못했습니다.\n연결 상태를 확인한 뒤 새로고침해 주세요.');
-                return;
-            }
-            await recoverFromExpiredSession();
+    if (!data) {
+        const recoveryResult = await window.ErpRuntimeGuard.requestWithRetry(() => readErpEntry(async signal => {
+            if (!current()) return null;
+            const result = await erpEntryRpc('erp_resolve_login_employee', undefined, signal);
+            if (result.error) throw result.error;
+            return result;
+        }), { attempts: 2, delayMs: 180 });
+        if (!current()) return;
+        const recoveryData = recoveryResult?.data;
+        if (recoveryData?.ok === true) {
+            const retry = await window.ErpRuntimeGuard.requestWithRetry(readEmployee, { attempts: 2, delayMs: 180 });
+            if (!current()) return;
+            data = retry?.data || null;
+        } else if (await handleSocialLoginRecoveryFailure(user, recoveryData)) {
+            return;
+        } else if (current() && recoveryData?.code === 'MULTIPLE_EMPLOYEE_MATCH') {
+            console.error("접근 권한 없음: 같은 이메일이 여러 직원 row와 연결되어 있습니다.");
+            showAlert("접근 권한 없음\n같은 이메일이 여러 직원 정보에 연결되어 있습니다.\n관리자에게 직원 이메일 정리를 요청해 주세요.");
+            await signOutSilently(_supabase);
+            showScreen('loginForm');
             return;
         }
     }
 
+    if (!current()) return;
     // [복구 완료] 국장님이 요청하신 모달/로그 처리 로직 그대로 복구
-    if (error || !data) {
+    if (!data) {
         console.error("접근 권한 없음: 직원 명부에 없는 계정입니다.");
         const providerLabel = getSocialProviderLabel(user);
         const blockedMessage = providerLabel === '카카오'
@@ -1838,22 +1857,17 @@ async function loadUserInfo(user) {
         retiredGraceAccess = true;
     }
 
-    if (landingLoad !== landingLoadSequence || currentAuthUser?.id !== authUserId) return;
-    myInfo = data;
-    localStorage.setItem('erp_user', JSON.stringify(data));
-    // This read also classifies headquarters vs. village. Keep that gate, but
-    // run it alongside the other verified entry reads instead of after them.
-    const workspaceContextRead = readWorkspaceSwitchContext();
-    const [permissions, nextPlatform, landingContext] = await Promise.all([
-        loadPermissions(data), loadPlatformContext(), loadCoopRuntime()
-    ]);
-    const current = () => landingLoad === landingLoadSequence && currentAuthUser?.id === authUserId && myInfo === data;
     if (!current()) return;
-    [permissionSet, platformContext, coopRuntime] = [permissions, nextPlatform, landingContext?.runtime || null];
-    applyErpBranding(coopRuntime?.coop_name || '');
-    localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
-
-    if (coopRuntime && coopRuntime.is_active === false) {
+    // Classification and runtime are both needed before displaying tenant menus.
+    // The runtime includes the same effective-permissions RPC result.
+    const workspaceRead = readErpEntry(signal => erpEntryRpc('sun_village_workspace_context', undefined, signal))
+        .catch(error => ({error}));
+    const platformRead = loadPlatformContext();
+    const landingContext = await readErpEntry(loadCoopRuntime);
+    if (!current()) return;
+    const runtime = landingContext.runtime;
+    if (!runtime?.coop_id || (data.coop_id && runtime.coop_id !== data.coop_id)) throw new Error('ERP_RUNTIME_SCOPE_UNVERIFIED');
+    if (runtime.is_active === false) {
         showAlert("현재 조합 ERP 사용이 중지되었습니다.\n통합 관리자에게 문의해주세요.");
         localStorage.removeItem('erp_user');
         localStorage.removeItem('erp_permissions');
@@ -1861,11 +1875,19 @@ async function loadUserInfo(user) {
         showScreen('loginForm');
         return;
     }
-
-
-    const order = loadSharedMenuOrder(canCustomizeMenuOrder(data, platformContext), current);
-    const workspaceContext = await workspaceContextRead;
+    if (!Array.isArray(runtime.effective_permissions)) throw new Error('ERP_PERMISSIONS_UNVERIFIED');
+    const [workspaceResult,nextPlatform] = await Promise.all([workspaceRead,platformRead]);
     if (!current()) return;
+    if (workspaceResult.error) throw workspaceResult.error;
+    const workspaceContext = workspaceResult.data;
+    if (workspaceContext?.current_coop_id && workspaceContext.current_coop_id !== runtime.coop_id)
+        throw new Error('ERP_WORKSPACE_SCOPE_UNVERIFIED');
+    permissionSet = new Set(runtime.effective_permissions.map(key => String(key || '').trim()).filter(Boolean));
+    [myInfo, platformContext, coopRuntime] = [data, nextPlatform, runtime];
+    applyErpBranding(runtime.coop_name || '');
+    localStorage.setItem('erp_user', JSON.stringify(data));
+    localStorage.setItem('erp_permissions', JSON.stringify([...permissionSet]));
+    const order = loadSharedMenuOrder(canCustomizeMenuOrder(data, platformContext), current);
     landingFeatureSearchActor = currentAuthUser?.id === authUserId ? authUserId : null;
     bindLandingFavorites(landingContext?.favorites);
     applyMenuPermissions(data, platformContext, coopRuntime);
@@ -1879,43 +1901,28 @@ async function loadUserInfo(user) {
     void order.then(changed => {
         if (changed && current()) paintVerifiedMenuOrder(current);
     });
-}
-
-async function loadPermissions(user) {
-    const result = new Set();
-    if (!user) return result;
-    const data = await window.ErpRuntimeGuard.getEffectivePermissions(_supabase);
-    data.forEach((permissionKey) => result.add(permissionKey));
-    return result;
+    return true;
 }
 
 async function loadPlatformContext() {
     try {
-        const { data, error } = await _supabase.rpc('platform_get_context');
-        if (error) {
-            console.error('platform_get_context failed:', error);
-            return null;
-        }
+        const { data, error } = await readErpEntry(signal => erpEntryRpc('platform_get_context', undefined, signal));
+        if (error) throw error;
         return data || null;
-    } catch (err) {
-        console.error('platform_get_context exception:', err);
+    } catch (error) {
+        console.warn('platform_get_context unavailable:', error);
         return null;
     }
 }
 
-async function loadCoopRuntime() {
-    try {
-        const { data, error } = await _supabase.rpc('erp_get_landing_runtime');
-        if (!error && data && Object.hasOwn(data, 'runtime')) return data;
-        // Keep the old menu usable while the new RPC is absent or not yet in the schema cache.
-        if (!['PGRST202', '42883'].includes(error?.code)) throw error || new Error('LANDING_RUNTIME_UNAVAILABLE');
-        const fallback = await _supabase.rpc('get_my_erp_runtime');
-        if (fallback.error) throw fallback.error;
-        return { runtime: fallback.data || null, favorites: null };
-    } catch (err) {
-        console.error('get_my_erp_runtime exception:', err);
-        return null;
-    }
+async function loadCoopRuntime(signal) {
+    const { data, error } = await erpEntryRpc('erp_get_landing_runtime', undefined, signal);
+    if (!error && data && Object.hasOwn(data, 'runtime')) return data;
+    // The legacy RPC is a compatibility fallback, never a fallback for a failed permission check.
+    if (!['PGRST202', '42883'].includes(error?.code)) throw error || new Error('LANDING_RUNTIME_UNAVAILABLE');
+    const fallback = await erpEntryRpc('get_my_erp_runtime', undefined, signal);
+    if (fallback.error) throw fallback.error;
+    return { runtime: fallback.data, favorites: null };
 }
 
 const menuTaskStates = new Map();
@@ -2623,9 +2630,10 @@ async function hasLandingSignatureWork(coopId, actor, current) {
 }
 
 function applyMenuPermissions(user, platformCtx, runtime) {
+    ERP_MENU_BUTTON_ORDER_IDS.forEach(id => document.getElementById(id)?.classList.toggle('hidden', !['btnApproval','btnMypage'].includes(id)));
     const hasKnownBasePermissions = Array.isArray(runtime?.base_effective_permissions);
     const menuPermissions = hasKnownBasePermissions ? new Set(runtime.base_effective_permissions) : permissionSet;
-    function hasPermission(key) { return hasKnownBasePermissions || menuPermissions?.size ? menuPermissions.has(key) : null; }
+    function hasPermission(key) { return Array.isArray(runtime.effective_permissions) ? menuPermissions.has(key) : null; }
     const menuCheck = (applyMenuPermissions.checkVersion || 0) + 1;
     applyMenuPermissions.checkVersion = menuCheck;
     const isCurrentMenuCheck = () => applyMenuPermissions.checkVersion === menuCheck;
@@ -2724,10 +2732,10 @@ function applyMenuPermissions(user, platformCtx, runtime) {
         monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
     }
     if (!retiredGraceAccess) {
-        const coopPlantCheck = Array.isArray(runtime.effective_permissions) && runtime.effective_permissions.includes('site.admin')
-            ? _supabase.rpc('coop_power_plants',{p_action:'access'}).then(x=>!x.error&&x.data?.allowed===true,()=>false) : Promise.resolve(false);
-        const monitorCheck=String(runtime?.runtime_profile || '') === 'legacy_full' ? _supabase.rpc('get_my_power_monitor_entry') : Promise.resolve({});
-        Promise.all([monitorCheck,coopPlantCheck]).then(([result,coopPlant]) => {
+        const coopPlantCheck = runtime.effective_permissions.includes('site.admin')
+            ? readErpEntry(signal => erpEntryRpc('coop_power_plants', {p_action:'access'}, signal))
+                .then(({data,error}) => !error && data?.allowed===true && data.coop_id===runtime.coop_id, () => false) : Promise.resolve(false);
+        void coopPlantCheck.then(async coopPlant => {
             if (!isCurrentMenuCheck() || retiredGraceAccess || !monitorMenu) return;
             if (coopPlant) {
                 monitorMenu.querySelector('strong').textContent = '발전소 관리';
@@ -2736,8 +2744,9 @@ function applyMenuPermissions(user, platformCtx, runtime) {
                 revealLandingMenuButton(monitorMenu);
                 return;
             }
-            const {data,error}=result;
-            if (error || !data?.allowed) return;
+            if (runtime.runtime_profile !== 'legacy_full') return;
+            const {data,error} = await readErpEntry(signal => erpEntryRpc('get_my_power_monitor_entry', undefined, signal));
+            if (!isCurrentMenuCheck() || retiredGraceAccess || error || !data?.allowed) return;
             let target;
             try { target = new URL(data.url); } catch (_) { return; }
             if (target.protocol !== 'https:' || target.username || target.password || target.search || target.hash) return;
@@ -3128,8 +3137,7 @@ function getLoginOtpFlow() {
         readSession: () => _supabase.auth.getSession(),
         onResume: () => { document.getElementById('otpArea').classList.remove('hidden'); },
         onVerified: async (user, isCurrent) => {
-            showScreen('loadingScreen'); await loadUserInfo(user);
-            if (!isCurrent()) return;
+            if (!(await loadUserInfo(user)) || !isCurrent()) return;
             const next = getRequestedErpNextTarget();
             if (next && next !== ERP_INDEX_URL && next !== getCanonicalErpCurrentUrl()) window.location.replace(next);
         },
@@ -3254,9 +3262,7 @@ async function verifyEmailOtp() {
         }
         if (!flow.verified(request, user)) return;
         try { sessionStorage.removeItem(ERP_SESSION_EXPIRED_NOTICE_KEY); } catch (_) {}
-        showScreen('loadingScreen');
-        await loadUserInfo(user);
-        if (!flow.current(request, user)) return;
+        if (!(await loadUserInfo(user)) || !flow.current(request, user)) return;
         const nextTarget = getRequestedErpNextTarget();
         const currentUrl = getCanonicalErpCurrentUrl();
         if (nextTarget && nextTarget !== ERP_INDEX_URL && nextTarget !== currentUrl) {
