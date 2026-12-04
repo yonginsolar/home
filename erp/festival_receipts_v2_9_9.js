@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v2.9.9 — Advance a list page only when its response is displayed. */
+/* v2.11.0 — Pair replacement receipts with defect records. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -33,6 +33,7 @@
   let extraPaymentContext = { items: [] };
   let voucherContext = { items: [] };
   let purchaseReceiptContext = { items: [] };
+  let exchangeLinks = [], exchangeWork = null, exchangeRead = 0, exchangeLinkError = false;
   let editable = false;
   let paymentGuideBase = '';
   let operationBusy = false;
@@ -160,7 +161,7 @@
     return () => scope === scopeRevision && identity === identityRevision && start === input();
   }
   function hasInlineEditor() {
-    return Boolean(document.querySelector('.inline-action,.income-editor'));
+    return Boolean(exchangeWork || document.querySelector('.inline-action,.income-editor'));
   }
   async function ensurePanel(panelId, force = false) {
     const kind = panelKind[panelId];
@@ -450,6 +451,13 @@
 
   function readableError(error) {
     const message = String(error?.message || error || '처리하지 못했습니다.');
+    if (message.includes('EXCHANGE_INVALID_DATE')) return '교환 입고일은 불량 처리일부터 오늘까지 선택해 주세요.';
+    if (message.includes('EXCHANGE_CHOOSE_ADJUSTMENT')) return '같은 날에 기록된 실사 증가를 선택해 주세요.';
+    if (message.includes('EXCHANGE_CLOSING_BUSY')) return '결산 처리 중입니다. 완료된 뒤 다시 저장해 주세요.';
+    if (message.includes('EXCHANGE_HISTORY_INCONSISTENT') || message.includes('INVENTORY_HISTORY_INCONSISTENT')) return '재고 변동 순서와 수량이 맞지 않습니다. 입출고 기록을 확인해 주세요.';
+    if (message.includes('EXCHANGE_ALREADY_COMPLETED')) return '이미 교환 완료로 기록된 불량입니다.';
+    if (message.includes('EXCHANGE_INVALID_COST') || message.includes('EXCHANGE_EVIDENCE_REQUIRED')) return '증빙에서 확인한 입고분 전체 취득원가와 근거를 입력해 주세요.';
+    if (message.includes('EXCHANGE_')) return '재고 기록이 달라졌습니다. 기록을 다시 열어 확인해 주세요.';
     if (message.includes('ADMIN_REQUIRED')) return '관리 권한이 없습니다.';
     if (message.includes('EDIT_REQUIRED')) return '회계 등록 권한이 없습니다.';
     if (message.includes('EVENT_CHANGED') || message.includes('RECEIPT_CHANGED')) return '다른 화면에서 변경된 기록입니다. 새로고침한 뒤 남은 수량과 내용을 확인해 주세요.';
@@ -743,18 +751,179 @@
     });
   }
 
+  async function exchangeRpc(action, data) {
+    const {data: result,error} = await client.rpc('festival_inventory_exchange',{p_action:action,p_data:data});
+    if (error) throw new Error(error.message);
+    return result;
+  }
+
+  const exchangeEditor = $('exchangeEditor'), exchangeForm = $('exchangeForm');
+  const exchangeAdjustment = $('exchangeAdjustment'), exchangeDate = $('exchangeDate');
+  const exchangeSubmit = $('exchangeSubmit');
+  const exchangeCurrent = work => work && work === exchangeWork && work.identity === identityRevision && tabsReady && editable;
+
+  function closeExchange(restoreFocus = true) {
+    const work = exchangeWork;
+    exchangeWork = null;
+    exchangeEditor.hidden = true;
+    exchangeForm.reset();
+    exchangeAdjustment.replaceChildren();
+    exchangeDate.readOnly = false;
+    $('exchangeBasis').textContent = '';
+    checkpointFestivalArea(exchangeForm);
+    if (restoreFocus && work?.trigger?.isConnected) work.trigger.focus({preventScroll:true});
+  }
+
+  function setExchangeModes(review) {
+    $('exchangeAdjustmentField').hidden = $('exchangeDateField').hidden = review;
+    $('exchangeCostField').hidden = $('exchangeEvidenceField').hidden = !review;
+    exchangeDate.required = !review;
+    $('exchangeCost').required = $('exchangeEvidence').required = review;
+    $('exchangeTitle').textContent = review ? '교환 입고 원가 확인' : '교환 완료 등록';
+    exchangeSubmit.textContent = review ? '원가 확인 저장' : '교환 완료 기록';
+    exchangeSubmit.disabled = true;
+  }
+
+  function describeExchangeBasis(lots) {
+    return lots.map(lot => `${lot.received_date} 입고 ${Number(lot.lot_quantity).toLocaleString('ko-KR')}개`).join(' · ');
+  }
+
+  async function openExchange(movement, trigger, linked) {
+    if (!editable || !tabsReady || operationBusy || exchangeWork) return;
+    const work = {identity:identityRevision,movement,trigger,review:Boolean(linked),preview:null};
+    exchangeWork = work;
+    setExchangeModes(work.review);
+    exchangeEditor.hidden = false;
+    $('exchangeResultStatus').textContent = '';
+    $('exchangeTitle').focus();
+    if (work.review) {
+      $('exchangeBasis').textContent = `${movement.item_name} · ${describeExchangeBasis(linked.basis)} · ${linked.receipt_date} 교환 입고`;
+      exchangeSubmit.disabled = false;
+      return;
+    }
+    $('exchangeBasis').textContent = '불량과 원래 입고 기록을 확인하는 중입니다.';
+    try {
+      const preview = await exchangeRpc('preview',{defect_id:movement.id});
+      if (!exchangeCurrent(work)) return;
+      work.preview = preview;
+      $('exchangeBasis').textContent = `${preview.item_name} ${preview.quantity}개 · ${preview.defect_date} 불량 · ${describeExchangeBasis(preview.basis)}`;
+      exchangeAdjustment.replaceChildren(new Option('연결할 실사 증가 없음',''));
+      for (const a of preview.adjustments) exchangeAdjustment.add(new Option(`${a.movement_date} · ${a.note || '실사 증가'}`,a.id));
+      exchangeDate.min = preview.defect_date;
+      exchangeDate.max = kstToday();
+      exchangeDate.value = kstToday();
+      exchangeSubmit.disabled = false;
+      checkpointFestivalArea(exchangeForm);
+    } catch (error) {
+      if (exchangeCurrent(work)) $('exchangeBasis').textContent = readableError(error);
+    }
+  }
+
+  exchangeAdjustment.addEventListener('change',()=>{
+    const selected = exchangeWork?.preview?.adjustments.find(a=>a.id===exchangeAdjustment.value);
+    exchangeDate.readOnly = Boolean(selected);
+    if (selected) exchangeDate.value = selected.movement_date;
+  });
+  $('exchangeCancel').addEventListener('click',()=>{if(!operationBusy)closeExchange();});
+  exchangeForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const work = exchangeWork;
+    if (!exchangeCurrent(work) || operationBusy || (!work.review && !work.preview)) return;
+    const data = {defect_id:work.movement.id};
+    if (work.review) {
+      data.legacy_lot_cost = String(ERPNumberInput.raw($('exchangeCost').value)).trim();
+      data.evidence = $('exchangeEvidence').value.trim();
+      if (!/^(0|[1-9][0-9]{0,11})$/.test(data.legacy_lot_cost) || !data.evidence) {
+        $('exchangeResultStatus').textContent = '증빙에서 확인한 입고분 전체 취득원가와 근거를 입력해 주세요.';
+        return;
+      }
+    } else {
+      data.receipt_date = exchangeDate.value;
+      data.replace_adjustment_id = exchangeAdjustment.value || null;
+      data.expected_basis = work.preview.basis;
+    }
+    operationBusy = true;
+    exchangeSubmit.disabled = $('exchangeCancel').disabled = true;
+    let saved = false;
+    try {
+      if (data.replace_adjustment_id) {
+        if (!(await window.CoopDialog.confirm(`${data.receipt_date} 실사 증가를 교환 입고로 바꿀까요?`))) return;
+        if (!exchangeCurrent(work) || window.frameElement?.hidden) return;
+      }
+      const result = await exchangeRpc(work.review?'confirm_cost':'complete',data);
+      saved = true;
+      if (!exchangeCurrent(work)) return;
+      const msg = result.cost == null ? '교환 완료로 기록했습니다. 입고 원가는 확인이 필요합니다.'
+        : work.review ? `교환 입고 원가 ${money(result.cost)}을 저장했습니다.`
+        : `교환 완료로 기록했습니다. 취득원가 ${money(result.cost)}`;
+      closeExchange(false);
+      $('exchangeResultStatus').textContent = msg;
+      $('movementHistory').querySelector('summary').focus({preventScroll:true});
+      await loadInventoryBase();
+    } catch (error) {
+      if (exchangeCurrent(work)) $('exchangeResultStatus').textContent = readableError(error);
+      else if (saved && work.identity === identityRevision)
+        $('exchangeResultStatus').textContent += ' 재고 목록을 다시 열어 주세요.';
+    } finally {
+      operationBusy = false;
+      $('exchangeCancel').disabled = false;
+      if (exchangeCurrent(work)) exchangeSubmit.disabled = false;
+    }
+  });
+
+  async function loadExchangeLinks() {
+    if (!$('movementHistory').open) return;
+    const movements = inventory.movements || [];
+    const ids = movements.slice(0,100).map(m=>m.id);
+    if (!ids.length) return;
+    const own = identityRevision, read = ++exchangeRead;
+    exchangeLinkError = false;
+    $('exchangeHistoryStatus').textContent = '교환 내역을 불러오는 중입니다.';
+    try {
+      const result = await exchangeRpc('status',{ids});
+      if (read !== exchangeRead || own !== identityRevision || !$('movementHistory').open) return;
+      exchangeLinks = Array.isArray(result?.links) ? result.links : [];
+      $('exchangeHistoryStatus').textContent = '';
+    } catch {
+      if (read !== exchangeRead || own !== identityRevision || !$('movementHistory').open) return;
+      exchangeLinkError = true;
+      $('exchangeHistoryStatus').textContent = '교환 내역을 불러오지 못했습니다. 목록을 닫았다 다시 열어 주세요.';
+    }
+    renderMovements();
+  }
+  $('movementHistory').addEventListener('toggle',()=>{
+    if ($('movementHistory').open) void loadExchangeLinks();
+    else {exchangeRead++; if (exchangeWork && !operationBusy) closeExchange(false);}
+  });
+
   function renderMovements() {
     const rows = $('movementRows');
     rows.replaceChildren();
-    const movements = Array.isArray(inventory.movements) ? inventory.movements : [];
+    const byDefect = new Map(exchangeLinks.map(x=>[x.defect_id,x]));
+    const byReceipt = new Map(exchangeLinks.map(x=>[x.receipt_id,x]));
+    const superseded = new Set(exchangeLinks.map(x=>x.replaced_adjustment_id));
+    const movements = (Array.isArray(inventory.movements) ? inventory.movements : []).filter(m=>!superseded.has(m.id));
     movements.forEach((movement) => {
       const row = document.createElement('tr');
+      const receipt = byReceipt.get(movement.id), defect = byDefect.get(movement.id);
+      const kind = makeCell(receipt ? '교환 입고' : defect ? '불량 · 교환 완료' : movementLabels[movement.movement_type] || movement.movement_type);
+      if (editable && !exchangeLinkError && movement.is_active && movement.movement_type==='defect'
+        && (!defect || defect.legacy_review_available)) {
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'secondary compact movement-exchange-action';
+        action.textContent = defect ? '원가 확인' : '교환 완료 등록';
+        action.addEventListener('click',()=>void openExchange(movement,action,defect));
+        kind.append(action);
+      }
       row.append(
         makeCell(movement.movement_date),
         makeCell(movement.item_name),
-        makeCell(movementLabels[movement.movement_type] || movement.movement_type),
+        kind,
         makeCell(`${Number(movement.quantity_delta) > 0 ? '+' : ''}${Number(movement.quantity_delta).toLocaleString('ko-KR')}`),
-        makeCell(movement.is_active ? (movement.note || '-') : '결재 취소로 입고 제외')
+        makeCell(receipt ? `${receipt.defect_date} 불량 교환 · ${receipt.cost == null ? '원가 미확인' : money(receipt.cost)}`
+          : defect ? `${defect.receipt_date} 교환 입고`
+          : movement.is_active ? (movement.note || '-') : movement.movement_type==='purchase' ? '결재 취소로 입고 제외' : '재고 집계 제외')
       );
       if (Number(movement.quantity_delta) < 0) row.classList.add('stock-out');
       if (!movement.is_active) row.classList.add('muted-row');
@@ -1176,6 +1345,7 @@
     renderInventory();
     renderPurchaseReceipts();
     renderMovements();
+    if ($('movementHistory').open) void loadExchangeLinks();
     workspaceTools?.refreshItems();
   }
 
@@ -1667,6 +1837,9 @@
     if (event === 'SIGNED_OUT' || (session?.user?.id && taskUserId && session.user.id !== taskUserId)) {
       identityRevision++; scopeRevision++; tabsReady = false; loadedPanels.clear();
       areaDraftFields.clear();
+      exchangeRead++; exchangeLinks = [];
+      closeExchange(false);
+      $('exchangeResultStatus').textContent = $('exchangeHistoryStatus').textContent = '';
       cancelConfirmedEventRead(); newEventWork = null;
       newEventResult = null; newEventCreatePending = false; newEventError = '';
       syncNewEventStatus();
