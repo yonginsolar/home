@@ -693,6 +693,12 @@
               <button type="button" class="btn" id="printDocumentButton">인쇄·PDF 저장</button>
               <details id="boardMaterialTools" hidden><summary>기타 도구</summary><div id="boardMaterialToolsMenu"></div></details>
             </div>
+            <div class="document-toolbar" id="boardPublicationBar" aria-label="이사회 회의자료 문서함 공개" hidden>
+              <span id="boardPublicationStatus" role="status"></span>
+              <button type="button" class="btn btn-brand" id="previewBoardPublication">문서함에 회의자료 공개</button>
+              <button type="button" class="btn" id="openBoardPublication" hidden>문서함에서 보기</button>
+              <button type="button" class="btn" id="withdrawBoardPublication" hidden>공개 내리기</button>
+            </div>
             <div class="help" id="bookPrintHelp" style="margin:-4px 0 12px;">총회 자료집 PDF는 표지 뒤 3쪽과 뒷표지 앞 최소 2쪽을 제본 여백으로 둡니다. 여백에는 번호를 넣지 않고 실제 자료 첫 쪽부터 하단 번호를 연속 표시하며, 전체 물리 쪽수는 짝수가 되도록 자동 보정합니다. 인쇄 창에서 브라우저 머리글·바닥글은 끄고 양면·긴 변 넘김 또는 인쇄소의 책자 설정을 사용하세요.</div>
             <div class="doc-tabs">
               <button type="button" class="doc-tab active" data-document="MATERIALS" id="materialsTab">📄 이사회 회의자료</button>
@@ -775,6 +781,14 @@
     </div>
   </main>
 
+  <dialog class="erp-business-preview" id="boardPublicationPreview" aria-labelledby="boardPublicationPreviewTitle">
+    <form method="dialog">
+      <header><h2 id="boardPublicationPreviewTitle">이사회 회의자료 공개 미리보기</h2><p>임원진과 회의 관리자에게만 공개됩니다.</p></header>
+      <div class="erp-business-preview-content" id="boardPublicationPreviewContent" tabindex="0"></div>
+      <footer><button type="submit" class="btn" id="closeBoardPublicationPreview">닫기</button>
+        <button type="button" class="btn btn-primary" id="confirmBoardPublication">공개하기</button></footer>
+    </form>
+  </dialog>
   <dialog class="erp-business-preview" id="auditPacketPreview" aria-labelledby="auditPacketPreviewTitle">
     <form method="dialog">
       <header><h2 id="auditPacketPreviewTitle">감사 제출자료 미리보기</h2></header>
@@ -798,8 +812,8 @@
   </div>
   <div class="toast" id="toast" role="status"></div>
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
-  <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261201-rail-1" integrity="sha384-XT5X5LGzf2UswSfCKO6JrM3tODNmJK+OJwe+eEvqBbCFjpqQfHflQ8OlxPOdYPDv" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v1.js?v=20261203-batch2-1" integrity="sha384-HUDACgA5ZZbGfoTyXKdN0kZloxc4R0MyaPwjzyFa1m6VP4mFxZyMQHqPcnLQL0pZ" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v20.js?v=20261203-dirty-guard-1" integrity="sha384-TTgw2jFWa//BPbsSl93PDBkJUcIKOmC3/OQ6QObYHfS6Du+uL8GfbCQCINVOxuI6" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v20.js?v=20261204-board-materials-1" integrity="sha384-HmufAdl9AuPI1fGIs8b3gegeiEc8jhfJAraF7VprRrPpF7YJd0sISTlLfOB9rlh0" crossorigin="anonymous"></script>
 </body>
 </html>

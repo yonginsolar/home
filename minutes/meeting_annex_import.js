@@ -2,6 +2,27 @@
 const topAnnexes = root => [...root.querySelectorAll('.board-text-annex,.board-pdf-annex')]
   .filter(node => !node.parentElement.closest('.board-text-annex,.board-pdf-annex'));
 
+// Files without an HTML position are visible immediately; their position is
+// only stored in the document after a user edits the related agenda or order.
+export function syncBoardPdfMarkers(root, pdfs, agendas) {
+  const document=root.ownerDocument, files=new Map(pdfs.map(row=>[row.id,row]));
+  let changed=false;
+  const present=new Set();
+  for(const node of topAnnexes(root).filter(n=>n.matches('.board-pdf-annex'))){
+    if(!files.has(node.dataset.boardPdfId)||present.has(node.dataset.boardPdfId)){node.remove();changed=true;}
+    else present.add(node.dataset.boardPdfId);
+  }
+  for(const [id,row] of files){
+    if(present.has(id))continue;
+    const node=document.createElement('section'), header=document.createElement('header'), title=document.createElement('h1');
+    node.className='board-pdf-annex';node.contentEditable='false';node.dataset.boardPdfId=id;
+    node.dataset.boardAnnexId='pdf:'+id;node.dataset.boardPdfVirtual='';
+    header.className='board-annex-heading';title.textContent=row.title||row.original_filename||'첨부 PDF';
+    header.append(title);node.append(header);root.append(node);changed=true;
+  }
+  if(changed)orderMeetingAnnexes(root,agendas);
+}
+
 export function orderMeetingAnnexes(root, agendas = []) {
   const nodes = topAnnexes(root), positions = new Map(agendas.map((a, i) => [a.id, i]));
   const group = node => positions.has(node.dataset.boardAgendaId) ? positions.get(node.dataset.boardAgendaId)

@@ -42,7 +42,7 @@ const readDocs=(options={})=>{
   const material=section==='materials'||section==='full'||section==='notice-draft';
   const scenario=section==='materials'||section==='full'||section==='scenario';
   return {data:{agendas:options.includeAgendas===false?[]:f.agendas,documents:Object.values(f.docs).filter(x=>x.document_type==='MATERIALS'?material:scenario),
-    pdfAttachments:[],notHeld:null}};
+    pdfAttachments:material?f.pdfs:[],notHeld:null}};
 };
 const edits=createMeetingDocumentEdits((name,args)=>Promise.resolve().then(()=>f.rpc(name,args)));
 export const MeetingPackageService={
@@ -51,6 +51,7 @@ export const MeetingPackageService={
   getPackageSections:async(_id,options)=>readDocs(options),
   getAgendaState:async()=>({data:{locked:f.posted}}),
   pendingPdfCleanups:()=>[],
+  createPdfAttachmentSignedUrl:async path=>({data:{signedUrl:location.origin+path}}),
   listAuditChangeRequests:async()=>({data:[]}),
   updatePackage:async(_id,payload)=>({data:Object.assign(f.package,payload)}),
   saveAgendas:async(_id,rows)=>({data:(f.agendas=rows)}),
@@ -69,7 +70,8 @@ function initFixture({kind,posted=true}) {
     id,coop,user,posted,package:packageRow,runtime:{coop_id:coop,coop_name:'가상 조합',is_active:true,
       modules:{minutes:true},base_effective_permissions:['minutes.manage'],effective_permissions:['minutes.manage']},
     agendas:[{id:'33333333-3333-4333-8333-333333333333',agenda_kind:'DECISION',title:'가상 의안',sort_order:0}],
-    docs:{},navigation:[],reads:[],writes:[],lease:{},printed:[],queries:[]
+    docs:{},navigation:[],reads:[],writes:[],lease:{},printed:[],queries:[],pdfs:[],
+    publication:null,publicationWrites:0,publicationRefreshes:0,previewRevision:0
   };
   return 'window.fixture='+JSON.stringify(setup)+';\n'+String.raw`
   const f=window.fixture;
@@ -79,6 +81,16 @@ function initFixture({kind,posted=true}) {
   f.rpc=(name,args)=>{f.queries.push(name);switch(name){
     case 'meeting_guided_state':return {data:f.flowState()};
     case 'get_assembly_agenda_context':return {data:{}};
+    case 'preview_board_meeting_materials':return {data:{title:f.docs.MATERIALS.title,content:f.docs.MATERIALS.content_html,
+      files:f.pdfs,revision:String(f.previewRevision)}};
+    case 'publish_board_meeting_materials':{
+      if(args.p_preview_revision!==String(f.previewRevision))return {error:{code:'PT409'}};
+      f.publicationWrites++;
+      f.publication={minute_id:'59999999-9999-4999-8999-999999999999',published_at:'2026-12-04T00:00:00Z',editable:true};
+      return {data:f.publication};
+    }
+    case 'unpublish_board_meeting_materials':f.publication={...f.publication,published_at:null};return {data:f.publication};
+    case 'board_meeting_material_publication':return {data:f.publication};
     case 'manage_meeting_document_edit':{
       const {p_action:action,p_type:type,p_lease_key:key}=args;
       if(action==='acquire')f.lease[type]=key;
@@ -88,6 +100,7 @@ function initFixture({kind,posted=true}) {
     case 'save_meeting_documents_checked':return {data:{verified:true,documents:args.p_rows.map(({document_type:t,payload,lease_key:key})=>{
       if(f.lease[t]!==key)throw Error('invalid fixture edit lease');
       const row=f.docs[t]={id:t,document_type:t,...payload,revision:(f.docs[t]?.revision||0)+1};
+      if(t==='MATERIALS'){f.previewRevision++;if(f.publication?.published_at)f.publicationRefreshes++;}
       f.writes.push(t);return {id:row.id,document_type:t,revision:row.revision};
     })}};
     default:throw Error('Unexpected fixture RPC: '+name);
@@ -99,7 +112,7 @@ function openStage(kind,stage){
   const key=kind==='BOARD'?'boardFlow':'assemblyFlow';
   return origin+'/'+workspace+'?'+key+'='+id+'&stage='+stage;
 }
-async function routeFixture(context,kind,stage){
+async function routeFixture(context,kind,stage,preloadPdfs=false){
   await context.route('**/*', route=>{
     const url=new URL(route.request().url());
     assert.equal(url.origin,origin,'fixture must not call production or third-party endpoints');
@@ -107,7 +120,12 @@ async function routeFixture(context,kind,stage){
     const js=path==='shared/supabase-client.js'?interceptScript:path===packService?service:path==='minutes/MinutesService.js'?minutesService:null;
     if(js)return route.fulfill({contentType:'text/javascript',body:js});
     if(path===workspace)return route.fulfill({contentType:'text/html',body:clean(workspace).replace('</body>',
-      inlineScript(initFixture({kind,posted:['materials','scenario'].includes(stage)})+fixtureSetup)
+      inlineScript(initFixture({kind,posted:['materials','scenario'].includes(stage)})+fixtureSetup+(preloadPdfs?`
+        window.fixture.pdfs=[{id:'a1111111-1111-4111-8111-111111111111',title:'PDF 첫째',sort_order:0,
+          insert_after_chapter_id:'board-materials',storage_path:'/fixture-prior.pdf'},
+          {id:'a2222222-2222-4222-8222-222222222222',title:'PDF 둘째',sort_order:1,
+          insert_after_chapter_id:'board-materials',storage_path:'/fixture-prior.pdf'}];
+      `:''))
       +'<script src="/'+flow+'"></script><script src="/'+manual+'"></script><script type="module" src="/'+modulePath+'"></script></body>')});
     if(path==='rail.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<div id="erpBoardFlowRail" hidden></div><script src="/'+flow+'"></script>'});
     if(!fs.existsSync(path))return route.fulfill({status:404,body:''});
@@ -115,6 +133,61 @@ async function routeFixture(context,kind,stage){
   });
 }
 const expectNoOverflow=page=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
+async function exerciseBoardPublication(context,width){
+  const page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+  await page.goto(openStage('BOARD','materials'));
+  await page.locator('#boardMaterialTools summary').click();
+  await page.locator('#generateAllButton').click();
+  await page.locator('#previewBoardPublication').waitFor({state:'visible'});
+  assert.equal(await page.locator('#documentEditor .board-pdf-annex').count(),2);
+  assert.equal(await page.locator('#documentEditor [data-show-board-pdf]').count(),2);
+  const positions=()=>page.locator('#documentEditor .board-pdf-annex').evaluateAll(rows=>rows.map(row=>row.querySelector('h1').textContent));
+  const first='PDF 첫째',second='PDF 둘째';
+  assert.deepEqual(await positions(),[first,second]);
+  await page.getByRole('button',{name:first+' 아래로',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#documentEditor .board-pdf-annex h1')?.textContent==='PDF 둘째');
+  assert.deepEqual(await positions(),[second,first]);
+  await page.getByRole('button',{name:first+' 위로',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#documentEditor .board-pdf-annex h1')?.textContent==='PDF 첫째');
+  const agenda=await page.evaluate(()=>fixture.agendas[0].id);
+  await page.getByLabel(second+' 관련 안건').selectOption(agenda);
+  await page.waitForFunction(agenda=>document.querySelector('#documentEditor .board-pdf-annex')?.dataset.boardAgendaId===agenda,agenda);
+  assert.deepEqual(await positions(),[second,first]);
+  await page.locator('#previewBoardPublication').click();
+  assert.match(await page.locator('#toast').innerText(),/먼저 저장/);
+  assert.equal(await page.locator('#boardPublicationPreview').isVisible(),false);
+  await page.locator('#saveCurrentDocumentButton').click();
+  await page.waitForFunction(()=>fixture.docs.MATERIALS.content_html.includes('data-board-agenda-id'));
+  await page.locator('#previewBoardPublication').click();
+  await page.locator('#boardPublicationPreview[open]').waitFor();
+  assert.equal(await page.locator('#boardPublicationPreview .board-reader-file').count(),2);
+  assert.match(await page.locator('#boardPublicationPreview .board-reader-file').first().innerText(),/PDF 둘째/);
+  assert.equal(await page.evaluate(()=>fixture.publicationWrites),0);
+  assert.ok(await expectNoOverflow(page));
+  await page.locator('#closeBoardPublicationPreview').click();
+  assert.equal(await page.evaluate(()=>fixture.publicationWrites),0);
+  await page.locator('#previewBoardPublication').click();
+  await page.locator('#boardPublicationPreview[open]').waitFor();
+  await page.evaluate(()=>fixture.previewRevision++);
+  await page.locator('#confirmBoardPublication').click();
+  await page.locator('#previewBoardPublication').waitFor({state:'visible'});
+  assert.match(await page.locator('#toast').innerText(),/다시 미리보기/);
+  await page.locator('#previewBoardPublication').click();
+  await page.locator('#confirmBoardPublication').click();
+  await page.locator('#withdrawBoardPublication').waitFor({state:'visible'});
+  assert.match(await page.locator('#boardPublicationStatus').innerText(),/임원진 열람 가능/);
+  await page.locator('#documentTitle').fill('공개 자료 수정');
+  await page.locator('#saveCurrentDocumentButton').click();
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('문서함 공개본도'));
+  assert.deepEqual(await page.evaluate(()=>[fixture.publicationWrites,fixture.publicationRefreshes]),[1,1]);
+  await page.locator('#withdrawBoardPublication').click();
+  await page.locator('#previewBoardPublication').waitFor({state:'visible'});
+  assert.match(await page.locator('#boardPublicationStatus').innerText(),/미공개/);
+  assert.deepEqual(errors,[]);
+  await page.close();console.log('PASS Chrome',width,'PDF 표시·관련 안건·위/아래, 미리보기 취소·버전 변경·공개·갱신·내리기');
+}
 async function exerciseRail(context,kind){
   const page=await context.newPage();
   await page.goto(origin+'/rail.html');
@@ -297,6 +370,10 @@ async function exerciseGuides(context,chapter,modal){
       await c.close();
       console.log('PASS Chrome',width,kind,'rail, materials create and save, status, scenarios, print HTML');
       if(kind==='BOARD'){
+        const publication=await browser.newContext({viewport:{width,height:900}});
+        await routeFixture(publication,kind,'materials',true);
+        await exerciseBoardPublication(publication,width);
+        await publication.close();
         const legacy=await browser.newContext({viewport:{width,height:900}});
         await routeFixture(legacy,kind,'scenario');
         await exerciseDocuments(legacy,kind,'scenario');

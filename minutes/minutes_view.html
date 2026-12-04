@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-		    Version: v1.0.83
-		    Change: 2026-11-30 - Share the published document viewer and count its attachment references.
+		    Version: v1.0.84
+		    Change: 2026-12-04 - Read published board materials and their protected attachments.
 -->
 <html lang="ko">
 <head>
@@ -14,7 +14,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.83 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.84 | minutes_view.html');</script>
     <script>
         (() => {
             const params = new URLSearchParams(location.search);
@@ -24,10 +24,16 @@
                 if(css){el.rel='stylesheet';el.href=src;}else el.src=src;
                 el.integrity=integrity;el.crossOrigin='anonymous';el.onload=resolve;el.onerror=reject;document.head.append(el);
             });
-            const loadViewerCss=()=>load('/shared/governance_tabs_v1.css?v=20261201-rail-1','sha384-XT5X5LGzf2UswSfCKO6JrM3tODNmJK+OJwe+eEvqBbCFjpqQfHflQ8OlxPOdYPDv',true);
+            const loadViewerCss=()=>load('/shared/governance_tabs_v1.css?v=20261204-board-materials-1','sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE',true);
             if (!params.has('erpWorkspace')) { void loadViewerCss().catch(()=>{}); return; }
             window.__COOP_ROUTE_APP__ = 'erp';
-            window.__ERP_DOCUMENT_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261130-governance-1','sha384-ASO3EAOTk4Drvnv2tgNuHq1bLRErsbofTgesP3dJgy7WAzLYEo90Bxbi+gwsaGAV')
+            if(window.top===window.self && location.hash==='#board-material' &&
+               params.get('erpWorkspace')==='documents' && params.size===2 &&
+               /^[a-f\d-]{36}$/i.test(params.get('minuteId')||'')){
+                window.__BOARD_MATERIAL_STANDALONE__=true;
+                void loadViewerCss().catch(()=>{});return;
+            }
+            window.__ERP_DOCUMENT_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261204-navigation-a','sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM')
                 .then(async () => {
                     if(!window.ErpWorkspaceRoute.isDocumentBox(location.href)||window.parent===window)return false;
                     await Promise.allSettled([
@@ -80,6 +86,9 @@
             .detail-header .btn-back { flex-shrink:0; }
             .detail-title { min-width:0; word-break:keep-all; overflow-wrap:break-word; }
             .detail-content[data-document-type="ANNOUNCEMENT"] { overflow-x:auto; }
+            body[data-governance-page="box"][data-board-material-reader] > .page-wrap { display:flex; max-width:980px; }
+            body[data-governance-page="box"][data-board-material-reader] .detail-header .btn-back { display:inline-block; }
+            body[data-board-material-reader][data-governance-detail] #list-panel { display:none; }
         }
         .detail-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
         .btn-back {
@@ -495,9 +504,9 @@
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
     <script src="../shared/notice_attachments.js?v=1.0.0"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=20261201-attachment-1" integrity="sha384-XO7aQK0oSFxgJ0pNBmqOHbeCPHqhOyILKoIAloI+rkK8wuw1DQDIyebNE7sfD9KB" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=20261204-board-materials-1" integrity="sha384-BP1C3BRCI1R1teUYolgm9i/IQDtGnud6bm6yS5Hv69OnwcUHR6gDJ7r1CRm3AMTW" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=20261201-attachment-1';
+        import { MinutesService } from './MinutesService.js?v=20261204-board-materials-1';
         import { SIGNATURE_PREVIEW_BUCKET, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
         import { supabase } from '../shared/supabase-client.js';
 
@@ -526,6 +535,7 @@
             if (docType === 'ANNOUNCEMENT') return '공지';
             if (docType === 'NOTICE') return '공문';
             if (docType === 'ASSEMBLY_MATERIAL') return '총회 자료';
+            if (docType === 'BOARD_MATERIAL') return '이사회 자료';
             if (docType === 'GENERAL_ASSEMBLY') return '의사록';
             if (docType === 'PAST_MINUTES') return '의사록';
             if (docType === 'MINUTES') return '의사록';
@@ -537,7 +547,7 @@
             { key: 'ANNOUNCEMENTS', label: '공지' },
             { key: 'MINUTES', label: '의사록' },
             { key: 'NOTICE', label: '공문' },
-            { key: 'MATERIALS', label: '총회 자료' },
+            { key: 'MATERIALS', label: '총회·회의자료' },
             { key: 'RULES', label: '규정' }
         ];
         const APPROVAL_NOTICE_MEMO_START = '[[APPROVAL_NOTE]]';
@@ -545,6 +555,27 @@
         let noticeCompanyInfo = null;
         let noticeSealUrl = null;
         let cachedDocumentBoxAccess = null;
+        let cachedCanReadBoardMaterials=false, boardReaderRequest;
+        const standaloneBoardReader=!!window.__BOARD_MATERIAL_STANDALONE__;
+        const BOARD_READER_DENIED='이 문서는 이사·감사 등 임원진만 열람할 수 있습니다.';
+        const isBoardMaterial=doc=>doc?.doc_type==='BOARD_MATERIAL'||doc?.visibility==='EXECUTIVES';
+        const isMeetingMaterial=doc=>doc?.doc_type==='ASSEMBLY_MATERIAL'||isBoardMaterial(doc);
+        function preloadBoardReader(path,integrity){
+            return new Promise((resolve,reject)=>{
+                const link=document.createElement('link');link.rel='modulepreload';link.href=path;
+                link.integrity=integrity;link.crossOrigin='anonymous';link.onload=resolve;
+                link.onerror=()=>{link.remove();reject(Error('BOARD_MATERIAL_READER'))};document.head.append(link);
+            }).then(()=>import(path));
+        }
+        const boardReader=()=>boardReaderRequest ||= preloadBoardReader('./board_material_reader.js?v=20261204-board-materials-1','sha384-adVUajICBzgYtAJ7kzQ5XIvn+X1t9at2Bk3tVwD+yACbVj37IhsAg2ecBkGmLOPr')
+            .catch(error=>{boardReaderRequest=null;throw error;});
+        async function canReadExecutivesOnlyDocuments(){
+            if(!cachedSession)return false;
+            const coopId=await MinutesService.getVisibleCoopId();
+            if(!coopId)return false;
+            const {data,error}=await supabase.rpc('can_read_board_materials',{p_coop_id:coopId,p_published_at:'1970-01-01T00:00:00Z'});
+            return !error&&data===true;
+        }
 
         function safeUrl(url) {
             if (!url) return '';
@@ -1163,6 +1194,11 @@
         let erpBoxScope=null, erpBoxCaps={}, boxUi, activeDocument=null, boxLoadState='';
         let documentBoxEnabled=false;
         let documentIdentityChanged=false;
+        const boardFileUrls=new Set();
+        function revokeBoardFileUrls(){
+            for(const url of boardFileUrls)URL.revokeObjectURL(url);
+            boardFileUrls.clear();
+        }
         const documentBoxCurrent=()=>documentBoxEnabled&&!documentIdentityChanged&&(!erpBoxScope||erpBoxScope.isCurrent());
 
         function watchPublicDocumentIdentity() {
@@ -1170,7 +1206,7 @@
             supabase.auth.onAuthStateChange((event,session)=>{
                 if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(event)||documentIdentityChanged||(session?.user?.id||null)===owner)return;
                 documentIdentityChanged=true;
-                publishedDocsCache=[];libraryDocsCache=[];
+                publishedDocsCache=[];libraryDocsCache=[];cachedCanReadBoardMaterials=false;revokeBoardFileUrls();
                 showList(false);
                 detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();
                 document.getElementById('signatures-list').replaceChildren();
@@ -1217,7 +1253,7 @@
             document.body.style.backgroundColor = '#f1f5f9';
             if (returnFocus!==false&&documentListReturnFocus?.isConnected) documentListReturnFocus.focus();
         }
-        window.showList = showList;
+        window.showList = ()=>standaloneBoardReader?location.assign('/minutes/minutes_view.html'):showList();
 
         function showMessage(msg) {
             if(documentBoxEnabled){
@@ -1360,12 +1396,14 @@
 
         function getMinuteVisibilityLabel(doc) {
             const visibility = String(doc?.visibility || 'MEMBERS').toUpperCase();
+            if (isBoardMaterial(doc)) return '임원진 공개';
             if (visibility === 'PUBLIC') return '전체 공개';
             if (visibility === 'OFFICIALS') return '대의원·임원 공개';
             return '조합원 공개';
         }
 
         function canOpenMinuteDoc(doc) {
+            if (isBoardMaterial(doc)) return !!doc?.published_at&&cachedCanReadBoardMaterials;
             if (!doc?.published_at && !cachedIsAdmin) return false;
             const visibility = String(doc?.visibility || 'MEMBERS').toUpperCase();
             if (visibility === 'PUBLIC') return true;
@@ -1643,11 +1681,11 @@
             const safeTab = String(tabKey || '').toUpperCase();
             if (safeTab === 'ANNOUNCEMENTS') return docs.filter(d => d.doc_type === 'ANNOUNCEMENT');
             if (safeTab === 'NOTICE') return docs.filter((d) => String(d?.doc_type || '') === 'NOTICE');
-            if (safeTab === 'MATERIALS') return docs.filter((d) => String(d?.doc_type || '') === 'ASSEMBLY_MATERIAL');
+            if (safeTab === 'MATERIALS') return docs.filter(isMeetingMaterial);
             if (safeTab === 'MINUTES') {
                 return docs.filter((d) => {
                     const type = String(d?.doc_type || '');
-                    return type !== 'NOTICE' && type !== 'ASSEMBLY_MATERIAL' && type !== 'ANNOUNCEMENT';
+                    return type !== 'NOTICE' && !isMeetingMaterial(d) && type !== 'ANNOUNCEMENT';
                 });
             }
             return docs;
@@ -1858,7 +1896,7 @@
         function documentBoxRows(includeRuleHistory=false){
             const items=publishedDocsCache.filter(doc=>doc.published_at&&canOpenMinuteDoc(doc)
                 &&(!noticeOnlyMode||doc.doc_type==='ANNOUNCEMENT')).map(doc=>{
-                const kind=doc.doc_type==='ANNOUNCEMENT'?'ANNOUNCEMENTS':doc.doc_type==='NOTICE'?'NOTICE':doc.doc_type==='ASSEMBLY_MATERIAL'?'MATERIALS':'MINUTES';
+                const kind=doc.doc_type==='ANNOUNCEMENT'?'ANNOUNCEMENTS':doc.doc_type==='NOTICE'?'NOTICE':isMeetingMaterial(doc)?'MATERIALS':'MINUTES';
                 return {doc,kind,id:String(kind==='ANNOUNCEMENTS'?doc.notice_id:doc.id),date:doc.created_at,
                     label:getDocTypeLabel(doc.doc_type),scope:getMinuteVisibilityLabel(doc)};
             });
@@ -1923,6 +1961,7 @@
         }
         function clearDocumentActions(){
             activeDocument=null;
+            revokeBoardFileUrls();
             const host=document.getElementById('governance-document-actions');host.hidden=true;host.replaceChildren();
         }
         function showDocumentActions(doc,kind,id,revision){
@@ -1939,13 +1978,16 @@
             add('🔗 링크 복사',async()=>{
                 if(!current())return;
                 const scope=kind==='RULES'?getLibraryDocAccess(doc):kind==='ANNOUNCEMENTS'?(doc.is_members_only?'MEMBERS':'PUBLIC'):String(doc.visibility||'MEMBERS');
-                const url=new URL('/minutes/minutes_view.html',location.origin);
-                if(erpBoxScope&&scope.toUpperCase()!=='PUBLIC')url.searchParams.set('erpWorkspace','documents');
+                const shareOrigin=isBoardMaterial(doc)&&erpBoxScope
+                    ? window.parent.CoopRouteGuard?.buildSiteOrigins(location)?.publicOrigin||location.origin : location.origin;
+                const url=new URL('/minutes/minutes_view.html',shareOrigin);
+                if(isBoardMaterial(doc)||erpBoxScope&&scope.toUpperCase()!=='PUBLIC')url.searchParams.set('erpWorkspace','documents');
                 url.searchParams.set(kind==='RULES'?'libraryId':kind==='ANNOUNCEMENTS'?'noticeId':'minuteId',id);
+                if(isBoardMaterial(doc))url.hash='board-material';
                 try{await navigator.clipboard.writeText(url.href);if(current())message.textContent='문서 열람 링크를 복사했습니다.';}
                 catch(_){if(current())message.textContent='링크를 복사하지 못했습니다.';}
             });
-            const route=!erpBoxScope?'':kind==='RULES'&&erpBoxCaps.documentAdmin?'/erp/admin_member.html?scope=documents_admin&tab=site':
+            const route=!erpBoxScope||isBoardMaterial(doc)?'':kind==='RULES'&&erpBoxCaps.documentAdmin?'/erp/admin_member.html?scope=documents_admin&tab=site':
                 erpBoxCaps.meetings&&kind!=='RULES'&&kind!=='ANNOUNCEMENTS'?'/minutes/admin_minutes.html?tab='+
                     (kind==='NOTICE'?'notices':kind==='MATERIALS'?'materials':'minutes'):'';
             if(route)add('✏️ 관리·편집',()=>{if(current()&&!window.CoopGovernanceTabs.navigate(route))location.href=route;});
@@ -1990,6 +2032,18 @@
                     const output=await templates.notice(null,doc,title);
                     if(!current()||popup.closed){popup.close();return;}
                     popup.document.open();popup.document.write(output);popup.document.close();
+                }else if(isBoardMaterial(doc)){
+                    const [{data:fresh},{data:files,error},reader]=await Promise.all([
+                        MinutesService.getMinuteById(doc.id),
+                        supabase.rpc('get_board_meeting_material_files',{p_minute_id:doc.id}),boardReader()
+                    ]);
+                    if(!current()||popup.closed){popup.close();return;}
+                    if(!fresh?.published_at||!isBoardMaterial(fresh)||error||!Array.isArray(files))throw Error('BOARD_NOT_VISIBLE');
+                    popup.document.title=fresh.title||'이사회 자료';
+                    const heading=popup.document.createElement('h1'),body=popup.document.createElement('div');
+                    const style=popup.document.createElement('style');style.textContent=reader.boardMaterialPrintCss;
+                    heading.textContent=popup.document.title;reader.renderBoardMaterial(body,{content:fresh.content,files});
+                    popup.document.body.replaceChildren(style,heading,body);
                 }else{
                     popup.document.title=doc.title||'문서';
                     const heading=popup.document.createElement('h1');heading.textContent=popup.document.title;
@@ -2091,6 +2145,46 @@
             await renderAttachments(notice);
         }
 
+        async function serveBoardPdf(doc,file,current,reader,download=false) {
+            if(!current())return;
+            const popup=download?null:reader.prepareBoardPdfOpen();
+            try{
+                const {data,error}=await supabase.functions.invoke('erp-board-material-pdf',{
+                    body:{minute_id:doc.id,attachment_id:file.id}
+                });
+                if(!current()||popup?.closed){popup?.close();return;}
+                if(error||!(data instanceof Blob)||data.type!=='application/pdf'||!data.size)throw Error('PDF');
+                const url=URL.createObjectURL(data);boardFileUrls.add(url);
+                setTimeout(()=>{URL.revokeObjectURL(url);boardFileUrls.delete(url);},120000);
+                if(popup){popup.location.replace(url);return;}
+                const a=document.createElement('a');a.href=url;
+                a.download=String(file.original_filename||file.title||'별첨').replace(/[\\/\u0000-\u001f]/g,'_');
+                if(!a.download.toLowerCase().endsWith('.pdf'))a.download+='.pdf';
+                a.click();
+            }catch(error){popup?.close();throw error;}
+        }
+
+        async function openBoardMaterial(doc,targetId,requestVersion){
+            const current=()=>requestVersion===detailRequestVersion&&documentBoxCurrent();
+            try{
+                const [{data:files,error},reader]=await Promise.all([
+                    supabase.rpc('get_board_meeting_material_files',{p_minute_id:targetId}),boardReader()
+                ]);
+                if(!current())return;
+                if(error||!Array.isArray(files)){showMessage(BOARD_READER_DENIED);return;}
+                const style=document.createElement('style'),body=document.createElement('div');
+                style.textContent=reader.boardMaterialPrintCss;
+                reader.renderBoardMaterial(body,{content:doc.content,files,current,
+                    openPdf:file=>serveBoardPdf(doc,file,current,reader),
+                    downloadPdf:file=>serveBoardPdf(doc,file,current,reader,true)});
+                detailContent.replaceChildren(style,body);
+                detailContent.dataset.documentType='BOARD_MATERIAL';
+                detailTitle.textContent=`이사회 자료 · ${doc.title||''}`;
+                detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: 임원진 공개`;
+                showDocumentDetail();showDocumentActions(doc,'MATERIALS',targetId,requestVersion);
+            }catch(_){if(current())showMessage('이사회 자료를 불러오지 못했습니다.');}
+        }
+
         async function openDocumentById(targetId) {
             if (noticeOnlyMode) return;
             if (!targetId) return;
@@ -2105,10 +2199,15 @@
                 showDocumentDetail();
             }
             const { data: doc, error } = await MinutesService.getMinuteById(targetId);
-            if (requestVersion !== detailRequestVersion || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
+            if (requestVersion !== detailRequestVersion || documentIdentityChanged || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
             if (error || !doc) {
-                showMessage('문서를 찾을 수 없거나 권한이 없습니다.');
+                showMessage(standaloneBoardReader?BOARD_READER_DENIED:'문서를 찾을 수 없거나 권한이 없습니다.');
                 return;
+            }
+            if(standaloneBoardReader&&!isBoardMaterial(doc)){showMessage(BOARD_READER_DENIED);return;}
+            if(isBoardMaterial(doc)){
+                if(!canOpenMinuteDoc(doc)||!documentBoxEnabled){showMessage(BOARD_READER_DENIED);return;}
+                await openBoardMaterial(doc,targetId,requestVersion);return;
             }
             if (!doc.published_at && !cachedIsAdmin) {
                 showMessage('아직 공개되지 않은 문서입니다.');
@@ -2199,6 +2298,10 @@
                 read(()=>MinutesService.listPublishedNotices({withAttachmentCount:documentBoxEnabled}))
             ]);
             if (!isCurrent() || requestVersion !== detailRequestVersion) return;
+            if(docs?.some(isBoardMaterial)&&documentBoxEnabled){
+                try{cachedCanReadBoardMaterials=await canReadExecutivesOnlyDocuments();}catch(_){cachedCanReadBoardMaterials=false;}
+                if(!isCurrent()||requestVersion!==detailRequestVersion)return;
+            }
 
             noticesLoadFailed = !!noticesError;
             const mappedNotices = (Array.isArray(notices) ? notices : []).map(notice => ({
@@ -2237,6 +2340,16 @@
         }
 
         async function init() {
+            if(standaloneBoardReader){
+                documentBoxEnabled=true;
+                document.body.dataset.governancePage='box';document.body.dataset.boardMaterialReader='';
+                cachedSession=await MinutesService.getSession();
+                watchPublicDocumentIdentity();
+                try{cachedCanReadBoardMaterials=await canReadExecutivesOnlyDocuments();}catch(_){}
+                if(!documentBoxCurrent())return;
+                if(!cachedCanReadBoardMaterials){showMessage(BOARD_READER_DENIED);return;}
+                await openDocumentById(requestedDocumentId);return;
+            }
             const erpBoot = window.__ERP_DOCUMENT_BOX_BOOT__;
             const erpScope = erpBoot ? await authorizeErpDocumentBox(erpBoot) : null;
             if (erpBoot && !erpScope) {
@@ -2298,6 +2411,13 @@
             }
         }
 
+        window.addEventListener('pagehide',()=>{
+            revokeBoardFileUrls();
+            if(detailContent.dataset.documentType==='BOARD_MATERIAL'){
+                detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();showList(false);
+            }
+        });
+        window.addEventListener('pageshow',event=>{if(event.persisted&&standaloneBoardReader&&!documentIdentityChanged)void openDocumentById(requestedDocumentId);});
         init();
     </script>
 </body>

@@ -381,7 +381,7 @@ async function listMinutesAdmin(options = {}) {
         for(let offset=0;;offset+=500){
             let query=scopeByCoop(supabase.from('minutes').select(columns),coopId);
             if(options.docType==='ASSEMBLY_MATERIAL')query=query.eq('doc_type','ASSEMBLY_MATERIAL');
-            else if(options.docType==='MINUTES')query=query.or('doc_type.is.null,and(doc_type.neq.NOTICE,doc_type.neq.ASSEMBLY_MATERIAL)');
+            else if(options.docType==='MINUTES')query=query.or('doc_type.is.null,and(doc_type.neq.NOTICE,doc_type.neq.ASSEMBLY_MATERIAL,doc_type.neq.BOARD_MATERIAL)');
             const {data,error}=await minuteReadQuery(query.order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499),options.signal);
             if(error)return {data:[],error};
             rows.push(...(data||[]));

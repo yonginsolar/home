@@ -533,6 +533,11 @@ async function routeRequest(request,env,ctx){
       '/erp/admin_member_core_v1518.js?20261122-demand-1':'/erp/admin_member_core_v1518_20261122_demand_legacy.js',
       '/erp/permission_settings.js?1.2.2':'/erp/permission_settings_legacy_v1_2_2.js',
       '/erp/dividend_workflow.js?20261120-calculated-archive-1':'/erp/dividend_workflow_20261120_archive_legacy.js',
+      // Exact historical bytes for pinned pre-template-hardening clients; current URLs are unchanged.
+      '/erp/capital_excel_import.js?1.1.0':'/erp/capital_excel_import_1_1_0_legacy.js',
+      '/erp/member_bank_import.js?1.2.1':'/erp/member_bank_import_1_2_1_legacy.js',
+      '/erp/member_capital_workbook_v158.js?1.5.8':'/erp/member_capital_workbook_1_5_8_legacy.js',
+      '/erp/member_capital_workbook_v159.js?1.5.9':'/erp/member_capital_workbook_1_5_9_legacy.js',
     }[url.pathname+'?'+version];
     if(retainedEditor){
       const target=new URL(request.url);target.pathname=retainedEditor;target.search='';

@@ -29,10 +29,11 @@ const makePaper=(titles,manual='')=>'<article class="board-one-paper" data-chapt
      const documentSavedRows=new Map(),documentConflicts=new Set(),documentEditStates=new Map(),documentEditEpoch=1,agendasLoaded=true;
      const owner={packageId:'fixture'},guidedRoute=()=>({kind:'BOARD',stage:'materials',href:'materials'});
      const pdfActionOwner=()=>owner,pdfActionStillCurrent=()=>fixture.matches;
-     const documentEditKey=t=>t,pendingSection=()=>false,documentEditingAllowed=()=>false;
+     const documentEditKey=t=>t,pendingSection=()=>false,documentEditingAllowed=()=>false,isScenarioDocument=()=>false;
      const sanitizeHtml=v=>v,agendaTypes=v=>v,renderAgendaList=()=>{},renderActiveDocument=()=>renderBoardAgendaState();
      const generatedDocumentRows=()=>[{type:'MATERIALS',title:'generated',content:fixture.generated}];
      const rememberActiveDocument=()=>{fixture.remembered=true;},showToast=v=>fixture.toast=v;
+     const boardPublicationSaved=async v=>showToast(v);
      const documentValue=v=>JSON.stringify([v?.title||'',v?.content_html||'']);
      const lease={owned:false};
      const acquireDocumentSet=async()=>{fixture.edits++;lease.owned=true;},applySavedDocuments=(_,rows)=>documentSavedRows.set('MATERIALS',rows[0]);
