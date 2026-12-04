@@ -16,8 +16,8 @@
     ['mypage','mypage-work','근무·휴가','#tab-work-btn',['내 근무','연차','시간차','휴가']],
     ['mypage','mypage-pay','급여','#tab-salary-btn',['급여명세','월별 명세서']],
     ['mypage','mypage-docs','증명서·계약','#tab-cert-btn',['내 근로계약서','재직증명서']],
-    ['mypage','mypage-info','내 정보','#tab-info-btn',['개인정보','직원 내정보']],
-    ['mypage','mypage-preferences','알림·설정','#tab-ai-btn',['AI 연결','내 AI','디자인 설정']],
+    ['mypage','mypage-info','내 정보 · 알림 설정','#tab-info-btn',['개인정보','직원 내정보','알림·설정','AI 연결','내 AI','디자인 설정']],
+    ['mypage','mypage-preferences','내 정보 · 알림 설정','#tab-info-btn',[]],
     ['mypage','mypage-calendar','전사 일정','#tab-calendar-btn',['달력','공용 일정']],
     ['mypage','mypage-notices','공지사항','#tab-notice-btn',['공지']],
     ['accounting','accounting-entry','수입·지출 입력','#accTab button[data-bs-target="#tabForm"]',['전표 입력'],'accounting.edit'],
@@ -81,7 +81,7 @@
   }
   const owns=(tab,menus)=>menus.has(tab.menu) && (tab.menu!=='btnGovernanceHub'||menus.get(tab.menu)==='회의·문서');
   function entries(runtime,menus,current,run){
-    return items.filter(t=>usable(t,runtime)&&owns(t,menus)
+    return items.filter(t=>t.key!=='mypage-preferences'&&usable(t,runtime)&&owns(t,menus)
       &&(!current||!sameRoute(t,current.defaultView?.location.href)||!!visibleControl(t,current)))
       .map(t=>({key:'tab:'+t.key,label:t.label,section:menus.get(t.menu),aliases:t.aliases,
         run:()=>run(t.group==='governance'?'/minutes/meeting_workspace.html':href(t.route,t.key))}));

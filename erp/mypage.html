@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.9 | 증명서·보험·AI 도구를 필요한 탭에서 준비 -->
+<!-- Version: v1.1.11 | 내 정보 · 알림 설정 통합 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -11,7 +11,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.10 | mypage.html');</script>
+<script>console.log('[Version] v1.1.11 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -92,6 +92,7 @@ body{background-color:#f0f2f5;padding:28px 20px 40px;font-family:'Malgun Gothic'
 #mypagePageShell #myTab{display:flex;flex-wrap:wrap;gap:.25rem .4rem;border-color:var(--erp-border)}
 #mypagePageShell #myTab .nav-link{padding:.55rem .65rem;min-height:44px;text-align:center;overflow-wrap:anywhere}
 #mypagePageShell #myTab .mypage-secondary-tab{margin-inline-start:auto}
+#mypagePageShell #tabAi{margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--erp-border,#dbe4ed);scroll-margin-block-start:4.5rem}
 #mypagePageShell .tab-content{min-width:0;box-shadow:none;padding:clamp(.6rem,2vw,1.25rem);border:0}
 .mypage-work-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
 .mypage-work-grid > *{min-width:0}
@@ -223,10 +224,9 @@ body{padding:18px 14px 28px}
 <li class="nav-item"><button type="button" class="nav-link active" id="tab-work-btn" data-bs-toggle="tab" data-bs-target="#tabWork">근무·휴가</button></li>
 <li class="nav-item"><button type="button" class="nav-link" id="tab-salary-btn" data-bs-toggle="tab" data-bs-target="#tabSalary">급여</button></li>
 <li class="nav-item"><button type="button" class="nav-link" id="tab-cert-btn" data-bs-toggle="tab" data-bs-target="#tabCert">증명서·계약</button></li>
-<li class="nav-item"><button type="button" class="nav-link" id="tab-info-btn" data-bs-toggle="tab" data-bs-target="#tabInfo">내 정보</button></li>
-<li class="nav-item"><button type="button" class="nav-link" id="tab-ai-btn" data-bs-toggle="tab" data-bs-target="#tabAi">알림·설정</button></li>
 <li class="nav-item mypage-secondary-tab"><button type="button" class="nav-link" id="tab-calendar-btn" data-bs-toggle="tab" data-bs-target="#tabCalendar">전사 일정</button></li>
 <li class="nav-item"><button type="button" class="nav-link" id="tab-notice-btn" data-bs-toggle="tab" data-bs-target="#tabNotice">공지사항</button></li>
+<li class="nav-item"><button type="button" class="nav-link" id="tab-info-btn" data-bs-toggle="tab" data-bs-target="#tabInfo">내 정보 · 알림 설정</button></li>
 </ul>
 <div class="tab-content">
 <div class="tab-pane fade show active" id="tabWork">
@@ -249,7 +249,7 @@ body{padding:18px 14px 28px}
 <div id="mypageWorkOvertime"></div>
 </div>
 </div>
-<div class="tab-pane fade" id="tabInfo">
+<div class="tab-pane fade" id="tabInfo" tabindex="-1">
 <section id="mypageAccountLinks" class="mb-4 pb-3 border-bottom" aria-labelledby="mypageAccountLinksTitle" hidden>
 <h6 id="mypageAccountLinksTitle" class="fw-bold mb-2">로그인 계정 연결</h6>
 <div class="d-flex flex-wrap gap-2">
@@ -292,8 +292,9 @@ body{padding:18px 14px 28px}
 </table>
 </div>
 </div>
-</div>
-<div class="tab-pane fade" id="tabAi">
+<button type="button" id="tab-ai-btn" hidden>알림 설정</button>
+<section id="tabAi" tabindex="-1" aria-labelledby="mypageNotificationTitle">
+<h2 id="mypageNotificationTitle" class="h6 fw-bold mb-3">알림 설정</h2>
 <section class="mypage-section-card mb-3" aria-labelledby="mypageColorTitle">
 <h2 class="h6 fw-bold mb-1" id="mypageColorTitle">ERP 화면 색</h2>
 <p class="small text-muted">이 브라우저에서만 메뉴와 업무 화면에 적용돼요.</p>
@@ -307,6 +308,7 @@ body{padding:18px 14px 28px}
 </section>
 <div id="mypageTelegramRoot"></div>
 <div id="aiConnectionsRoot" class="mt-3"></div>
+</section>
 </div>
 <div class="tab-pane fade" id="tabCalendar">
 <div class="mypage-calendar-actions"><button class="btn btn-sm btn-primary" type="button" id="btnMypageCalendarGuide" onclick="openMypageCalendarGuide()">캘린더 자동 구독</button><button class="btn btn-sm btn-outline-secondary hidden" type="button" id="btnOpenMypageCalendarSettings" onclick="openMypageCalendarSubscriptionModal()">구독 설정</button></div>
@@ -583,10 +585,11 @@ const pane=document.querySelector('.tab-content > .tab-pane.active')?.id;
 if(pane==='tabSalary')return loadMypageSalaryTab();
 if(pane==='tabNotice')return ensureMypageSection('notices');
 if(pane==='tabWork')return Promise.all([ensureMypageSection('leave'),ensureMypageSection('overtime'),ensureMypageSection('contractHours')]);
-if(pane==='tabAi')return ensureMypageSection('telegram');
-if(pane==='tabInfo'&&mypageDataAuthorized&&isMypageDataVisible()&&!isMypageProfileEditing()&&!mypageProfileRestoring){
+if(pane==='tabInfo'&&mypageDataAuthorized&&isMypageDataVisible()){
+ const telegram=ensureMypageSection('telegram');
+ if(isMypageProfileEditing()||mypageProfileRestoring)return telegram;
  if(mypageInfoFieldsOwner!==getMypageDataOwner())renderMypageProfileFields();
- return ensureMypageSection('emergency');
+ return Promise.all([telegram,ensureMypageSection('emergency')]);
 }
 return Promise.resolve();
 }
@@ -1814,7 +1817,7 @@ if(window.frameElement?.hidden||records.some(r=>r.oldValue===null))leaveMypageCa
 if(!window.frameElement?.hidden)startDisplayedMypageMemberBirthdays();
 }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
 const myAiRoot = document.getElementById('aiConnectionsRoot');
-const myAiTab = document.getElementById('tab-ai-btn');
+const myAiTab = document.getElementById('tab-info-btn');
 let aiToolSequence=0;
 const pauseAiTools=()=>{++aiToolSequence;myAiRoot.aiPause?.();};
 const showAiTools=async()=>{
@@ -1857,6 +1860,23 @@ if(window.frameElement)new MutationObserver(records=>{
     if(window.frameElement?.hidden||records.some(record=>record.oldValue===null))cancelMypageCertificateIntent();
 }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
 document.getElementById('myTab').addEventListener('shown.bs.tab',()=>{void loadMypageVisibleSections();});
+function openMypageProfileSection(section) {
+    if(!mypageDataAuthorized||!isMypageDataVisible())return;
+    const owner=getMypageDataOwner();
+    const target=document.getElementById(section==='settings'?'tabAi':'tabInfo');
+    const move=()=>requestAnimationFrame(()=>{
+        if(!mypageDataAuthorized||!isMypageDataVisible()||owner!==getMypageDataOwner()||!myAiTab.classList.contains('active'))return;
+        target.scrollIntoView({block:'start'});
+        target.focus({preventScroll:true});
+    });
+    if(myAiTab.classList.contains('active'))move();
+    else {
+        myAiTab.addEventListener('shown.bs.tab',move,{once:true});
+        bootstrap.Tab.getOrCreateInstance(myAiTab).show();
+    }
+}
+document.addEventListener('erp-mypage-open-settings',()=>openMypageProfileSection('settings'));
+document.getElementById('tab-ai-btn').addEventListener('click',()=>openMypageProfileSection('settings'));
 renderMypageIdentity();
 bindMypagePalette();
 document.querySelectorAll('.readonly-field').forEach(node=>{node.readOnly=true;});
@@ -1870,6 +1890,9 @@ window.ErpMypageAccountLinks?.mount({
     showInfo:()=>bootstrap.Tab.getOrCreateInstance(document.getElementById('tab-info-btn')).show()
 });
 void loadMypageVisibleSections();
+const entry=new URL(location.href),profileTab=entry.searchParams.get('tab')?.toLowerCase(),profileHash=entry.hash.toLowerCase();
+if(['ai','tabai'].includes(profileTab)||['#tabai','#erp-feature-mypage-preferences'].includes(profileHash))openMypageProfileSection('settings');
+else if(['info','tabinfo'].includes(profileTab)||['#tabinfo','#erp-feature-mypage-info'].includes(profileHash))openMypageProfileSection('info');
 bindMypageContractHoursResume();
 window.ErpWorkspaceResume.register({modules:['mypage'],refreshWhenDirty:isMypageProfileEditing,refresh:refreshMypageDataForResume});
 }catch(error){

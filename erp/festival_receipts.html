@@ -10,7 +10,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <!-- Version: v2.9.9 | Keep the list on the last displayed page -->
+  <!-- Version: v2.10.0 | 현장 매출과 재고 업무 구분 -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
@@ -33,9 +33,26 @@
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/events_tools_v2.css?v=2.0.1" integrity="sha384-lfECU2eA95BC1u28LgU5KQ04EGbKC/tNi/UlESg4roUBX5ws1Ho8ncb+fcuRyhnI" crossorigin="anonymous">
+  <style>
+    @media screen {
+      .festival-area-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;padding:.3rem;margin:1rem 0;
+        border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:10px;background:var(--erp-ui-surface-soft,#f4f7fb)}
+      .festival-area-tabs > button {margin:0;min-height:44px;padding:.5rem;border:1px solid transparent;border-radius:7px;
+        background:transparent;color:var(--erp-ui-ink,#0f172a);overflow-wrap:anywhere}
+      .festival-area-tabs > button[aria-selected="true"] {background:var(--erp-ui-accent,#264d78);color:#fff;font-weight:700}
+      .festival-area-view {min-width:0}
+      .festival-area-view[hidden] {display:none!important}
+      #revenueDashboard #dashboardCards {display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(9rem,1fr);
+        overflow-x:auto;overscroll-behavior-x:contain}
+      #revenueDashboard #dashboardCards .summary-card {min-width:0;padding:.6rem .7rem}
+      #revenueDashboard #dashboardCards .summary-card h3 {font-size:.85rem}
+      #revenueDashboard #dashboardCards .summary-card strong {font-size:1.08rem}
+      #revenueDashboard #dashboardCards .summary-card p:last-child {margin-bottom:0}
+    }
+  </style>
 </head>
 <body class="erp-page-festival erp-ui-v2" data-erp-mobile-task="festival">
-  <main class="festival-page admin" data-version="2.9.8">
+  <main class="festival-page admin" data-version="2.10.0">
   <header>
     <span class="eyebrow" id="coopName"></span>
     <h1>축제 현금매출·재고·현금영수증 관리</h1>
@@ -54,6 +71,34 @@
 
   <section id="adminPanel" hidden>
     <p id="operationStatus" class="status" role="status"></p>
+    <section class="card event-picker" aria-labelledby="eventPickerTitle">
+      <h2 id="eventPickerTitle">축제 선택</h2>
+      <label>관리할 축제<select id="saleEvent" data-erp-query-control><option value="">행사를 선택해 주세요</option></select></label>
+      <p id="eventSelectionStatus" class="status" role="status"></p>
+      <button id="editEvent" type="button" class="secondary compact" hidden>축제명·체험·인쇄 안내 수정</button>
+      <div id="eventPosters" class="toolbar" hidden></div>
+    </section>
+
+    <section class="card" id="revenueDashboard">
+      <h2>전체 축제 매출</h2>
+      <div id="dashboardCards" class="summary-grid" tabindex="0" role="region" aria-label="매출 요약" aria-live="polite"></div>
+      <details class="sub-panel"><summary>축제별 매출 보기 · 부가세 제외</summary>
+      <form id="dashboardFilter" class="toolbar period-filter">
+        <div class="dashboard-filter-field"><div class="dashboard-filter-label"><label for="dashboardPeriod">조회 범위</label></div><select id="dashboardPeriod" data-erp-query-control><option value="all">누적 전체</option><option value="year">올해</option><option value="month">이번 달</option><option value="custom">기간 지정</option></select></div>
+        <div class="dashboard-filter-field dashboard-date" hidden><div class="dashboard-filter-label"><label for="dashboardFrom" data-workflow-help-ignore>시작일</label></div><input id="dashboardFrom" type="date" data-erp-query-control></div>
+        <div class="dashboard-filter-field dashboard-date" hidden><div class="dashboard-filter-label"><label for="dashboardTo" data-workflow-help-ignore>종료일</label></div><input id="dashboardTo" type="date" data-erp-query-control></div>
+        <button type="submit" class="secondary compact">조회</button>
+      </form>
+      <p id="dashboardVat" class="small muted" aria-live="polite"></p>
+      <p class="small muted">매출은 부가세를 제외한 공급가액입니다. 실제 수납액은 부가세를 포함해 받은 금액입니다. 체험비는 판매일 기준으로 쿠폰 정산 예정액을 포함하며, 재료비는 실제 입금일 기준입니다. 현금을 통장에 옮긴 금액은 다시 매출로 세지 않습니다.</p>
+      <div class="table-wrap"><table><thead><tr><th>축제</th><th>재료비 매출</th><th>체험비·추가 입금</th><th>반환 공급가액</th><th>매출 합계</th><th>유료·무료 체험</th></tr></thead><tbody id="dashboardRows"></tbody></table></div></details>
+      <p id="dashboardStatus" class="status" role="status"></p>
+    </section>
+    <div class="festival-area-tabs" id="festivalAreaTabs" role="tablist" aria-label="축제 업무 구분">
+      <button type="button" role="tab" id="festival-area-sales" aria-controls="festival-sales-view" aria-selected="true" data-erp-query-control>현장 매출 · 쿠폰 · 영수증</button>
+      <button type="button" role="tab" id="festival-area-inventory" aria-controls="festival-inventory-view" aria-selected="false" tabindex="-1" data-erp-query-control>재고 · 입고 검수</button>
+    </div>
+    <section id="festival-sales-view" class="festival-area-view" role="tabpanel" aria-labelledby="festival-area-sales">
     <details class="card" id="paymentAccountSettings">
       <summary>행사 입금 안내 계좌</summary>
       <form id="paymentAccountForm" class="form-grid compact-form">
@@ -64,80 +109,9 @@
       </form>
       <p id="paymentAccountStatus" class="status" role="status"></p>
     </details>
-    <section class="card" id="revenueDashboard">
-      <h2>📊 전체 축제 매출</h2>
-      <form id="dashboardFilter" class="toolbar period-filter">
-        <div class="dashboard-filter-field"><div class="dashboard-filter-label"><label for="dashboardPeriod">조회 범위</label></div><select id="dashboardPeriod" data-erp-query-control><option value="all">누적 전체</option><option value="year">올해</option><option value="month">이번 달</option><option value="custom">기간 지정</option></select></div>
-        <div class="dashboard-filter-field dashboard-date" hidden><div class="dashboard-filter-label"><label for="dashboardFrom" data-workflow-help-ignore>시작일</label></div><input id="dashboardFrom" type="date" data-erp-query-control></div>
-        <div class="dashboard-filter-field dashboard-date" hidden><div class="dashboard-filter-label"><label for="dashboardTo" data-workflow-help-ignore>종료일</label></div><input id="dashboardTo" type="date" data-erp-query-control></div>
-        <button type="submit" class="secondary compact">조회</button>
-      </form>
-      <div id="dashboardCards" class="summary-grid" aria-live="polite"></div>
-      <p id="dashboardVat" class="small muted" aria-live="polite"></p>
-      <p class="small muted">매출은 부가세를 제외한 공급가액입니다. 실제 수납액은 부가세를 포함해 받은 금액입니다. 체험비는 판매일 기준으로 쿠폰 정산 예정액을 포함하며, 재료비는 실제 입금일 기준입니다. 현금을 통장에 옮긴 금액은 다시 매출로 세지 않습니다.</p>
-      <details class="sub-panel"><summary>축제별 매출 보기 · 부가세 제외</summary><div class="table-wrap"><table><thead><tr><th>축제</th><th>재료비 매출</th><th>체험비·추가 입금</th><th>반환 공급가액</th><th>매출 합계</th><th>유료·무료 체험</th></tr></thead><tbody id="dashboardRows"></tbody></table></div></details>
-      <p id="dashboardStatus" class="status" role="status"></p>
-    </section>
-    <div class="card" id="inventoryPanel">
-      <div class="section-heading">
-        <div><h2>📦 재고 현황</h2><p class="muted">구매 결재가 완료되면 입고 대기로 표시됩니다. 물품을 수령한 뒤 아래에서 검수한 수량만 현재고에 반영됩니다.</p></div>
-        <button type="button" id="refresh" class="secondary compact">새로고침</button>
-      </div>
-      <div id="inventoryCards" class="summary-grid" aria-live="polite"></div>
-      <h3>🚚 입고 대기·검수</h3>
-      <p class="small muted">실제로 받은 수량만 검수해 주세요. ‘부분입고’를 선택하면 나머지는 입고 대기로 남습니다. 더 받을 물품이 없다면 최종 검수로 마무리합니다.</p>
-      <div id="purchaseReceiptRows" aria-live="polite"></div>
-      <details class="sub-panel">
-        <summary>새 물품 등록</summary>
-        <form id="itemForm" class="form-grid compact-form">
-          <label>물품명<input id="newItemName" maxlength="100" placeholder="예: 태양광 선풍기 키트" required></label>
-          <label>단위<input id="newItemUnit" maxlength="20" value="개" required></label>
-          <button type="submit">물품 등록</button>
-        </form>
-      </details>
-      <details class="sub-panel">
-        <summary>무료 사용·불량·실사 조정 기록</summary>
-        <form id="movementForm" class="form-grid">
-          <label>날짜<input type="date" id="movementDate" required></label>
-          <label>물품<select id="movementItem" required></select></label>
-          <label>구분<select id="movementType" required><option value="event_use">무료 체험·행사 사용</option><option value="defect">불량·폐기</option><option value="adjustment_in">실사 증가</option><option value="adjustment_out">실사 감소</option></select></label>
-          <label>수량<input data-number-group type="number" min="1" step="1" inputmode="numeric" id="movementQuantity" required></label>
-          <label class="wide">메모<input id="movementNote" maxlength="500" placeholder="어느 행사에서 사용했는지 또는 조정 사유"></label>
-          <button type="submit">재고 변동 저장</button>
-        </form>
-      </details>
-    </div>
-
-    <details class="card inventory-history" id="movementHistory">
-      <summary>🔎 최근 재고 변동</summary>
-      <div class="table-wrap"><table><thead><tr><th>날짜</th><th>물품</th><th>구분</th><th>수량</th><th>메모</th></tr></thead><tbody id="movementRows"></tbody></table></div>
-    </details>
-
-    <section class="card event-picker" aria-labelledby="eventPickerTitle">
-      <h2 id="eventPickerTitle">🗓️ 축제 선택</h2>
-      <label>관리할 축제<select id="saleEvent" data-erp-query-control><option value="">행사를 선택해 주세요</option></select></label>
-      <p id="eventSelectionStatus" class="status" role="status"></p>
-      <button id="editEvent" type="button" class="secondary compact" hidden>축제명·체험·인쇄 안내 수정</button>
-      <div id="eventPosters" class="toolbar" hidden></div>
-    </section>
-
     <section id="eventWorkspace" aria-labelledby="selectedEventTitle" hidden>
       <h2 id="selectedEventTitle" class="workspace-title">축제 현황</h2>
       <section id="festivalIncomeRoot" aria-label="받을 재료비 관리"></section>
-      <details id="eventInventory" class="card"><summary>📦 이 축제의 재고 사용</summary>
-        <div id="eventInventorySummary" class="calculation"></div>
-        <form id="eventUseForm" class="form-grid">
-          <label>사용일<input id="eventUseDate" type="date" required></label>
-          <label>물품<select id="eventUseItem" required></select></label>
-          <label>구분<select id="eventUseType"><option value="event_use">무료 체험·행사 사용</option><option value="defect">불량·폐기</option></select></label>
-          <label>사용 수량<input data-number-group id="eventUseQuantity" type="number" min="1" max="100000" step="1" required></label>
-          <label class="wide">메모<input id="eventUseNote" maxlength="500"></label>
-          <p class="small muted wide">무료 체험은 사용 수량만 기록합니다. 주관사에서 받은 재료비는 위 재료비 기록에서 관리하고, 여기서 매출을 다시 만들지 않습니다.</p>
-          <button type="submit">사용 수량 저장</button>
-        </form>
-        <div class="table-wrap"><table><thead><tr><th>사용일</th><th>물품</th><th>구분</th><th>수량</th><th>메모</th></tr></thead><tbody id="eventInventoryRows"></tbody></table></div>
-        <div class="toolbar"><button id="eventInventoryPrevious" type="button" class="secondary compact" hidden>이전 100건</button><button id="eventInventoryNext" type="button" class="secondary compact" hidden>다음 100건</button></div>
-      </details>
       <div class="festival-tabs" role="tablist" aria-label="축제 업무">
         <button id="tab-sale" type="button" role="tab" aria-selected="true" aria-controls="salePanel" data-panel="salePanel">현금매출 등록</button>
         <button id="tab-sales" type="button" role="tab" aria-selected="false" aria-controls="salesPanel" data-panel="salesPanel" tabindex="-1">등록된 매출</button>
@@ -145,7 +119,7 @@
         <button id="tab-receipts" type="button" role="tab" aria-selected="false" aria-controls="receiptsPanel" data-panel="receiptsPanel" tabindex="-1">현금영수증</button>
       </div>
     <div class="card" id="salePanel" role="tabpanel" aria-labelledby="tab-sale">
-      <h2>💵 현금매출 등록</h2>
+      <h2>현금매출 등록</h2>
       <p id="saleDraftStatus" class="muted" role="status" aria-live="polite" hidden></p>
       <p class="muted">선택한 축제의 판매 수량·판매가를 입력하세요. 행사 쿠폰을 받았다면 주관사에서 나중에 받을 금액도 함께 기록합니다. 계좌 수납액을 적으면 현장 현금은 자동 계산됩니다.</p>
       <form id="saleForm" class="form-grid">
@@ -171,7 +145,7 @@
     </div>
 
     <div class="card" id="salesPanel" role="tabpanel" aria-labelledby="tab-sales" hidden>
-      <h2>📒 등록된 매출</h2>
+      <h2>등록된 매출</h2>
       <p class="small muted">현장 현금을 통장에 입금한 뒤에만 `현금 통장입금 처리`를 누르세요. 추가 입금은 판매수량과 재고에 섞지 않으며, 실제 돈을 돌려준 뒤에만 `반환 확인`을 누르세요.</p>
       <div class="table-wrap"><table><thead><tr><th>판매일</th><th>행사·물품</th><th>수량×판매가</th><th>수납</th><th>현금영수증</th><th>추가 입금·반환</th><th>현금 입금</th></tr></thead><tbody id="salesRows"></tbody></table></div>
       <p id="salesStatus" class="status" role="status"></p>
@@ -179,7 +153,7 @@
     </div>
 
     <div class="card" id="voucherPanel" role="tabpanel" aria-labelledby="tab-vouchers" hidden>
-      <h2>🎟️ 주관사 쿠폰 정산</h2>
+      <h2>주관사 쿠폰 정산</h2>
       <p class="small muted">쿠폰은 할인이나 별도 매출이 아닙니다. 주관사가 실제로 정산금을 입금한 뒤에만 ‘입금 확인’을 누르세요. 부분 입금도 기록할 수 있습니다.</p>
       <div class="table-wrap"><table><thead><tr><th>판매일·행사</th><th>정산처</th><th>쿠폰</th><th>입금·미정산</th><th>정산 처리</th></tr></thead><tbody id="voucherRows"></tbody></table></div>
       <p id="vouchersStatus" class="status" role="status"></p>
@@ -195,6 +169,58 @@
       <div class="table-wrap"><table><thead><tr><th>신청 일시</th><th>행사</th><th>입금자명</th><th>입금액</th><th>전화번호</th><th>처리</th></tr></thead><tbody id="receiptRows"></tbody></table></div>
       <div class="toolbar"><button type="button" class="secondary compact" id="previous" hidden>이전 100건</button><button type="button" class="secondary compact" id="next" hidden>다음 100건</button></div>
     </div>
+    </section>
+    </section>
+    <section id="festival-inventory-view" class="festival-area-view" role="tabpanel" aria-labelledby="festival-area-inventory" hidden>
+    <div class="card" id="inventoryPanel">
+      <div class="section-heading">
+        <div><h2>재고 현황</h2><p class="muted">구매 결재가 완료되면 입고 대기로 표시됩니다. 물품을 수령한 뒤 아래에서 검수한 수량만 현재고에 반영됩니다.</p></div>
+        <button type="button" id="refresh" class="secondary compact">새로고침</button>
+      </div>
+      <div id="inventoryCards" class="summary-grid" aria-live="polite"></div>
+      <h3>입고 대기·검수</h3>
+      <p class="small muted">실제로 받은 수량만 검수해 주세요. ‘부분입고’를 선택하면 나머지는 입고 대기로 남습니다. 더 받을 물품이 없다면 최종 검수로 마무리합니다.</p>
+      <div id="purchaseReceiptRows" aria-live="polite"></div>
+      <details class="sub-panel">
+        <summary>새 물품 등록</summary>
+        <form id="itemForm" class="form-grid compact-form">
+          <label>물품명<input id="newItemName" maxlength="100" placeholder="예: 태양광 선풍기 키트" required></label>
+          <label>단위<input id="newItemUnit" maxlength="20" value="개" required></label>
+          <button type="submit">물품 등록</button>
+        </form>
+      </details>
+      <details class="sub-panel">
+        <summary>무료 사용·불량·실사 조정 기록</summary>
+        <form id="movementForm" class="form-grid">
+          <label>날짜<input type="date" id="movementDate" required></label>
+          <label>물품<select id="movementItem" required></select></label>
+          <label>구분<select id="movementType" required><option value="event_use">무료 체험·행사 사용</option><option value="defect">불량·폐기</option><option value="adjustment_in">실사 증가</option><option value="adjustment_out">실사 감소</option></select></label>
+          <label>수량<input data-number-group type="number" min="1" step="1" inputmode="numeric" id="movementQuantity" required></label>
+          <label class="wide">메모<input id="movementNote" maxlength="500" placeholder="어느 행사에서 사용했는지 또는 조정 사유"></label>
+          <button type="submit">재고 변동 저장</button>
+        </form>
+      </details>
+    </div>
+
+    <details class="card inventory-history" id="movementHistory">
+      <summary>최근 재고 변동</summary>
+      <div class="table-wrap"><table><thead><tr><th>날짜</th><th>물품</th><th>구분</th><th>수량</th><th>메모</th></tr></thead><tbody id="movementRows"></tbody></table></div>
+    </details>
+
+      <details id="eventInventory" class="card"><summary>이 축제의 재고 사용</summary>
+        <div id="eventInventorySummary" class="calculation"></div>
+        <form id="eventUseForm" class="form-grid">
+          <label>사용일<input id="eventUseDate" type="date" required></label>
+          <label>물품<select id="eventUseItem" required></select></label>
+          <label>구분<select id="eventUseType"><option value="event_use">무료 체험·행사 사용</option><option value="defect">불량·폐기</option></select></label>
+          <label>사용 수량<input data-number-group id="eventUseQuantity" type="number" min="1" max="100000" step="1" required></label>
+          <label class="wide">메모<input id="eventUseNote" maxlength="500"></label>
+          <p class="small muted wide">무료 체험은 사용 수량만 기록합니다. 주관사에서 받은 재료비는 위 재료비 기록에서 관리하고, 여기서 매출을 다시 만들지 않습니다.</p>
+          <button type="submit">사용 수량 저장</button>
+        </form>
+        <div class="table-wrap"><table><thead><tr><th>사용일</th><th>물품</th><th>구분</th><th>수량</th><th>메모</th></tr></thead><tbody id="eventInventoryRows"></tbody></table></div>
+        <div class="toolbar"><button id="eventInventoryPrevious" type="button" class="secondary compact" hidden>이전 100건</button><button id="eventInventoryNext" type="button" class="secondary compact" hidden>다음 100건</button></div>
+      </details>
     </section>
   </section>
   <dialog id="eventDialog" aria-labelledby="eventDialogTitle">
@@ -227,6 +253,6 @@
 </dialog>
 <script src="festival_income.js?v=1.3.1-confirm-scope-20261115" defer></script>
 <script src="festival_workspace_tools.js?v=1.3.0" integrity="sha384-mXBj7LKPWZjDXUsbp7ckTiBLS17O3VKVO9Awd2LW2eeQsJ2fyDPdLoEINmgvYWRw" crossorigin="anonymous" defer></script>
-<script src="festival_receipts_v2_9_9.js" integrity="sha384-f/RuEzcSBkmAAKDEhHrQWah7nA29TqRXH0l85lPSXe6rt43FwomPkRCmmlPmUcMq" crossorigin="anonymous" defer></script>
+<script src="festival_receipts_v2_9_9.js?v=20261204-heavy-ux-b" integrity="sha384-4HHx2KesOokwKdRpWFE3pY/hZiwlQvaVR1grtzfM/gRjHBY6DdLR4rEfQ6o4ZBXF" crossorigin="anonymous" defer></script>
 </body>
 </html>

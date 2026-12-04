@@ -82,10 +82,65 @@
   }
   $('saleForm').addEventListener('input', recordSaleEdit);
   $('saleForm').addEventListener('change', recordSaleEdit);
+  const areaDraftFields = new Map();
+  const areaDraftScope = node => node.closest('#eventUseForm') ? selectedEventId : 'shared';
+  const areaValue = node => ['checkbox','radio'].includes(node.type) ? node.checked
+    : node.hasAttribute('data-number-group') ? ERPNumberInput.raw(node.value) : node.value;
+  function rememberAreaDraftField(event) {
+    const node=event.target;
+    if(!tabsReady||!editable||!node.matches?.('input:not([type=hidden]):not([type=search]),select,textarea')
+      ||!node.closest('.festival-area-view')||node.closest('#saleForm,[data-erp-query-control],[data-erp-query-root]')
+      ||node.disabled||node.readOnly)return;
+    const scope=areaDraftScope(node);
+    if(!scope)return;
+    if(!areaDraftFields.has(node))areaDraftFields.set(node,new Map());
+    const records=areaDraftFields.get(node), current=records.get(scope);
+    if(event.type==='input'||event.type==='change'){
+      if(current){current.value=areaValue(node);current.edited=current.value!==current.base;}
+    }else if(!current?.edited){
+      const value=areaValue(node);records.set(scope,{base:value,value,edited:false});
+    }
+  }
+  for(const name of ['focusin','pointerdown','keydown','beforeinput','input','change'])
+    $('adminPanel').addEventListener(name,rememberAreaDraftField,true);
+  function checkpointFestivalArea(root) {
+    if(!root)return;
+    for(const [node,records] of areaDraftFields){
+      if(root.contains(node))records.delete(areaDraftScope(node));
+      if(!node.isConnected||!records.size)areaDraftFields.delete(node);
+    }
+    window.ErpWorkspaceResume?.checkpoint?.(root);
+  }
+  function hasFestivalAreaDraft() {
+    for(const [node,records] of areaDraftFields){
+      if(!node.isConnected){areaDraftFields.delete(node);continue;}
+      for(const [scope,record] of records)if(record.edited
+        &&(scope===areaDraftScope(node)?areaValue(node):record.value)!==record.base)return true;
+    }
+    return false;
+  }
   window.addEventListener('beforeunload', event => {
-    if (tabsReady && (newEventDraftChanged() || [...new Set([selectedEventId, ...saleDrafts.keys()])].some(id => saleDraftChanged(id)))) {
+    if (tabsReady && (newEventDraftChanged() || hasFestivalAreaDraft() || [...new Set([selectedEventId, ...saleDrafts.keys()])].some(id => saleDraftChanged(id)))) {
       event.preventDefault(); event.returnValue = '';
     }
+  });
+  const festivalAreas = [...$('festivalAreaTabs').querySelectorAll('[role=tab]')];
+  function showFestivalArea(target, focus=false) {
+    for(const button of festivalAreas){
+      const selected=button===target;
+      button.setAttribute('aria-selected',String(selected));
+      button.tabIndex=selected?0:-1;
+      $(button.getAttribute('aria-controls')).hidden=!selected;
+      if(selected&&focus)button.focus({preventScroll:true});
+    }
+  }
+  festivalAreas.forEach((button,index)=>{
+    button.addEventListener('click',()=>showFestivalArea(button));
+    button.addEventListener('keydown',event=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      event.preventDefault();
+      showFestivalArea(festivalAreas[event.key==='Home'?0:event.key==='End'?festivalAreas.length-1:(index+1)%festivalAreas.length],true);
+    });
   });
   const tabButtons = Array.from(document.querySelectorAll('.festival-tabs [role="tab"]'));
   const scopeData = (id = selectedEventId) => id === unassigned ? { unassigned: true } : { event_id: id };
@@ -649,6 +704,7 @@
         const fingerprint=JSON.stringify(data);
         if(inspectionRequest?.fingerprint!==fingerprint)inspectionRequest={fingerprint,key:crypto.randomUUID()};
         const result = await purchaseReceiptRpc('confirm', {...data,request_key:inspectionRequest.key});
+        checkpointFestivalArea(form);
         setOperationStatus(`${purchase.item_name} 이번 ${result.quantity}${purchase.unit} 입고 · 누적 ${result.total_received}${purchase.unit}${result.remaining_quantity ? ` · 남은 입고 대기 ${result.remaining_quantity}${purchase.unit}` : ' · 검수 완료'}`);
         await loadInventory();
       } catch (error) {
@@ -750,6 +806,7 @@
           request_key: crypto.randomUUID(), sale_id: sale.id,
           deposit_date: dateInput.value, amount
         });
+        checkpointFestivalArea(wrap);
         setOperationStatus(`${money(amount)}을 시재금에서 보통예금으로 옮겨 기록했습니다.`);
         await loadInventory();
       } catch (error) {
@@ -1079,6 +1136,7 @@
           request_key: requestKey, sale_id: item.sale_id,
           settlement_date: dateInput.value, amount
         });
+        checkpointFestivalArea(wrap);
         setOperationStatus(`${money(amount)} 정산 입금을 저장했습니다. 새 매출은 만들지 않았습니다.`);
         await loadInventory();
       } catch (error) {
@@ -1329,6 +1387,7 @@
       await rpc('create_item', { name: $('newItemName').value.trim(), unit: $('newItemUnit').value.trim() });
       setOperationStatus('물품을 등록했습니다. 다음 지출결의부터 입고 물품으로 선택할 수 있습니다.');
       $('newItemName').value = '';
+      checkpointFestivalArea($('itemForm'));
       await loadInventory();
     } catch (error) {
       setOperationStatus(readableError(error), true);
@@ -1353,6 +1412,7 @@
       setOperationStatus('재고 변동을 저장했습니다.');
       $('movementQuantity').value = '';
       $('movementNote').value = '';
+      checkpointFestivalArea($('movementForm'));
       await loadInventory();
     } catch (error) {
       setOperationStatus(readableError(error), true);
@@ -1598,6 +1658,7 @@
         bank_name:$('paymentBank').value.trim(),account_number:$('paymentAccount').value.trim(),account_holder:$('paymentHolder').value.trim()
       }});
       if(error)throw new Error(error.message);
+      checkpointFestivalArea($('paymentAccountForm'));
       $('paymentAccountStatus').textContent='입금 안내 계좌를 저장했습니다.';$('paymentAccountSettings').open=false;
     }catch(error){$('paymentAccountStatus').textContent=readableError(error);}
     finally{operationBusy=false;button.disabled=!editable;}
@@ -1605,6 +1666,7 @@
   client.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' || (session?.user?.id && taskUserId && session.user.id !== taskUserId)) {
       identityRevision++; scopeRevision++; tabsReady = false; loadedPanels.clear();
+      areaDraftFields.clear();
       cancelConfirmedEventRead(); newEventWork = null;
       newEventResult = null; newEventCreatePending = false; newEventError = '';
       syncNewEventStatus();
@@ -1658,7 +1720,8 @@
         beginRead,getOwner:()=>tabsReady?taskUserId+':'+identityRevision:'',
         isBusy:()=>operationBusy||eventBusy||receiptBusy||incomeController?.isBusy(),
         onChanged:async id=>{await loadEventContext(id);await selectEvent(id,true);await workspaceTools.reloadDashboard();},
-        onStockChanged:loadInventory,readable:readableError,status:setOperationStatus,today:kstToday});
+        onStockChanged:()=>{checkpointFestivalArea($('eventUseForm'));return loadInventory();},
+        readable:readableError,status:setOperationStatus,today:kstToday});
       incomeController = window.FestivalIncome.init({
         root: $('festivalIncomeRoot'),
         editable,
@@ -1676,6 +1739,7 @@
       await incomeController.ready;
       tabsReady = true;
       const workEntry = new URLSearchParams(location.search), eventEntry = workEntry.get('event');
+      if(workEntry.get('work')==='inventory')showFestivalArea($('festival-area-inventory'));
       const validEvent = eventEntry === unassigned || eventContext.events.some(event=>event.id===eventEntry);
       if (validEvent) $('saleEvent').value = eventEntry;
       await Promise.all([selectEvent($('saleEvent').value), workspaceTools.reloadDashboard()]);
@@ -1683,7 +1747,7 @@
       const entryTarget = workEntry.get('work') === 'inventory' ? $('purchaseReceiptRows')
         : validEvent && workEntry.get('work') === 'material' ? $('festivalIncomeRoot') : null;
       entryTarget?.scrollIntoView({block:'start',behavior:'auto'});
-      window.ErpWorkspaceResume.register({busy:()=>operationBusy||eventBusy||receiptBusy||incomeController?.isBusy()||workspaceTools?.isBusy()||workspaceTools?.hasUnsavedSettings()||hasInlineEditor(),
+      window.ErpWorkspaceResume.register({busy:()=>operationBusy||eventBusy||receiptBusy||incomeController?.isBusy()||workspaceTools?.isBusy()||workspaceTools?.hasUnsavedSettings()||hasInlineEditor()||hasFestivalAreaDraft(),
         authorize:async()=>{const access=await rpc('access');return access.allowed===true&&access.editable===editable;},
         refresh:async()=>{
           loadedPanels.clear();

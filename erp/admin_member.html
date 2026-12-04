@@ -19,7 +19,7 @@ Change: 2026-11-22 - 조합원 관리 권한 확인과 목록 갱신 분리.
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.523';
+window.ADMIN_MEMBER_VERSION = 'v1.0.524';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -146,6 +146,31 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
       html[data-admin-site-scope="true"] #tab-site :is(#site-plant-legacy-editor,#sub-generation) > .site-energy-table-scroll{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
     }
   </style>
+  <style>
+    @media screen {
+      #member-local-menu > .member-work-group:not(:has(> .nav-link:not(.hidden,.d-none,[hidden]))) {display:none}
+      #member-local-menu .member-work-group + .member-work-group {margin-block-start:.8rem}
+      #member-local-menu .member-work-group > .menu-category {margin-block:.2rem}
+      #member-local-menu #nav-referrals {width:100%}
+      #member-local-menu .member-work-group:not(:has(#nav-notifications:not(.hidden))) > .member-notification-heading,
+      #member-local-menu .member-work-group:has(#nav-notifications:not(.hidden)) > #siteOpsCategory {display:none}
+      body.erp-workspace .erp-local-navigation #member-local-menu > .member-work-group {display:flex;align-items:center;gap:2px;flex:0 0 auto;margin:0;padding-inline:.35rem;border-inline-end:1px solid var(--erp-ui-border,#dbe4ed)}
+      body.erp-workspace .erp-local-navigation #member-local-menu > .member-work-group:not(:has(> .nav-link:not(.hidden,.d-none,[hidden]))) {display:none}
+      body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .nav-link {width:auto;flex:0 0 auto}
+      body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .menu-category {display:block;padding-inline:.35rem;font-size:.72rem;color:var(--erp-ui-ink-soft,#46556c);white-space:nowrap}
+      body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:not(:has(#nav-notifications:not(.hidden))) > .member-notification-heading,
+      body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:has(#nav-notifications:not(.hidden)) > #siteOpsCategory {display:none}
+      #tab-applications .member-return-view-action {display:none}
+      #main-system:has(#nav-applications.active):has(#app-type-governance.active) #member-to-capital-returns,
+      #main-system:has(#nav-capital-returns.active) #member-to-return-applications {display:inline-flex;align-items:center;margin-bottom:.5rem}
+      #member-funds-work-tabs {gap:.35rem .5rem}
+      #member-funds-work-tabs > .member-funds-group {flex-basis:100%;font-size:.82rem;font-weight:700;color:var(--erp-ui-ink-soft,#46556c);padding:.4rem 0 .05rem}
+      #member-funds-work-tabs > .member-funds-group:not(:first-child) {margin-top:.2rem;border-top:1px solid var(--erp-ui-border,#dbe4ed)}
+      .member-entry-segments {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:3px;margin:1rem 1rem 0;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:.65rem;background:var(--erp-ui-surface-soft,#f4f7fb)}
+      .member-entry-segments > .nav-item > button {display:block;width:100%;min-height:44px;border:0;border-radius:.5rem;margin:0;overflow-wrap:anywhere;color:var(--erp-ui-ink,#0f172a)}
+      .member-entry-segments > .nav-item > button.active {background:var(--erp-ui-accent,#264d78);color:#fff;font-weight:700}
+    }
+  </style>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 
@@ -187,11 +212,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 </div>
 
 <div class="sidebar-menu" id="member-local-menu">
+<div class="member-work-group" role="group" aria-label="조합원 현황">
+<div class="menu-category" id="memberAdminCategory">조합원 현황</div>
 <a class="nav-link active" onclick="switchTab('dashboard')" id="nav-dashboard" style="cursor:pointer;">
 <i class="bi bi-grid-fill"></i> 대시보드
 </a>
-
-<div class="menu-category mt-3" id="memberAdminCategory">회원 및 자금</div>
 
 <a class="nav-link" onclick="switchTab('members')" id="nav-members" style="cursor:pointer;">
 <i class="bi bi-people-fill"></i> 조합원 명부
@@ -202,9 +227,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 <a class="nav-link hidden" onclick="switchTab('badges')" id="nav-badges" style="cursor:pointer;">
 <i class="bi bi-award"></i> 뱃지 관리
 </a>
-<a class="nav-link" onclick="switchTab('funds-manage')" id="nav-funds-manage" style="cursor:pointer;">
-    <i class="bi bi-piggy-bank-fill"></i> 자금 및 이용고 배당 관리
-</a>
+</div>
+<div class="member-work-group" role="group" aria-label="입출자·배당">
+<div class="menu-category">입출자·배당</div>
     <a class="nav-link" onclick="switchTab('applications')" id="nav-applications" style="cursor:pointer;">
     <i class="bi bi-inbox-fill"></i> 업무 신청 관리
     <span id="sidebar-app-badge" class="badge bg-danger ms-auto hidden">0</span>
@@ -220,18 +245,29 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 <a class="nav-link" onclick="switchTab('deposit')" id="nav-deposit" style="cursor:pointer;">
 <i class="bi bi-cash-coin"></i> 입금 매칭
 </a>
+<a class="nav-link" onclick="switchTab('funds-manage')" id="nav-funds-manage" style="cursor:pointer;">
+    <i class="bi bi-piggy-bank-fill"></i> 자금 및 이용고 배당 관리
+</a>
+</div>
+<div class="member-work-group" role="group" aria-label="소통">
+<div class="menu-category member-notification-heading">소통</div>
 <a class="nav-link hidden" onclick="switchTab('notifications')" id="nav-notifications" style="cursor:pointer;"><i class="bi bi-bell"></i> 알림 관리</a>
 
 <div class="menu-category" id="siteOpsCategory">운영 관리</div>
 <a class="nav-link" onclick="switchTab('notices')" id="nav-notices" style="cursor:pointer;">
 <i class="bi bi-megaphone"></i> 공지사항 관리
 </a>
+</div>
 
+<div class="member-work-group" role="group" aria-label="홈페이지 관리">
 <div class="menu-category" id="siteAdminCategory">홈페이지 관리</div>
 <a class="nav-link" onclick="switchTab('site')" id="nav-site" style="cursor:pointer;">
 <i class="bi bi-window-sidebar"></i> 홈페이지 내용·화면
 </a>
+</div>
 
+<div class="member-work-group" role="group" aria-label="연관 업무 바로가기">
+<div class="menu-category">연관 업무 바로가기</div>
 <a class="nav-link" onclick="ErpWorkspaceResume.navigate('participation?view=meeting')" id="nav-meeting-participation" data-related-page style="cursor:pointer;">
 <i class="bi bi-calendar2-check-fill"></i> 이사회·총회 참석 관리
 </a>
@@ -241,6 +277,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
 <a class="nav-link" onclick="ErpWorkspaceResume.navigate('admin_member.html?scope=documents_admin&tab=site')" id="nav-documents-admin" data-related-page style="cursor:pointer;">
 <i class="bi bi-folder2-open"></i> 규정·정관 관리
 </a>
+</div>
 
 <div class="mt-4 pt-4 border-top border-secondary">
 <a class="nav-link text-warning" href="index.html" data-erp-home-link>
@@ -533,6 +570,10 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
             </button>
         </div>
 
+        <button type="button" class="btn btn-sm btn-outline-secondary member-return-view-action" data-erp-query-control
+            id="member-to-capital-returns" onclick="openCapitalReturnManagement();document.getElementById('member-to-return-applications').focus({preventScroll:true})">처리 중 반환액 확인(감자·탈퇴 관리) →</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary member-return-view-action" data-erp-query-control
+            id="member-to-return-applications" onclick="filterAppType('governance');switchTab('applications');document.getElementById('member-to-capital-returns').focus({preventScroll:true})">감자·탈퇴 신청 접수 목록 ←</button>
         <div class="erp-apps-toolbar">
             <ul class="nav nav-pills erp-seg-tabs" id="app-type-tabs">
                 <li class="nav-item">
@@ -999,20 +1040,8 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
         <h3 class="erp-page-title" id="funds-manage-title">💰 운영자금 및 배당 관리</h3>
     </div>
 
-    <ul class="nav nav-tabs erp-subtabs mb-4">
-        <li class="nav-item">
-            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sub-tab-donations" type="button" onclick="fetchGlobalDonations()">
-                🎁 자산수증이익 (운영기금)
-            </button>
-        </li>
-        <li class="nav-item" id="hwaseong-points-tab-item" hidden>
-            <button class="nav-link" id="hwaseong-points-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-hwaseong-points" type="button">포인트 관리</button>
-        </li>
-        <li class="nav-item">
-            <button class="nav-link" id="funds-usage-ledger-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividends" type="button" onclick="fetchGlobalDividends()">
-                📈 이용실적 보상 원장
-            </button>
-        </li>
+    <ul class="nav nav-tabs erp-subtabs mb-4" id="member-funds-work-tabs" role="tablist" aria-label="운영자금 및 배당 관리">
+        <li class="member-funds-group" role="presentation">배당 관리</li>
         <li class="nav-item">
             <button class="nav-link" id="funds-dividend-batches-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividend-batches" type="button" onclick="initializeDividendBatchTab()">
                 <i class="bi bi-diagram-3 me-1"></i> 배당 회차 관리
@@ -1022,6 +1051,16 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
             <button class="nav-link" id="funds-dividend-exports-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividend-exports" type="button" onclick="initializeDividendExportTab()">
                 <i class="bi bi-download me-1"></i> 확정 배당 파일
             </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" id="funds-usage-ledger-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividends" type="button" onclick="fetchGlobalDividends()">이용실적 보상 원장</button>
+        </li>
+        <li class="member-funds-group" role="presentation">운영기금 · 포인트</li>
+        <li class="nav-item">
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sub-tab-donations" type="button" onclick="fetchGlobalDonations()">자산수증이익</button>
+        </li>
+        <li class="nav-item" id="hwaseong-points-tab-item" hidden>
+            <button class="nav-link" id="hwaseong-points-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-hwaseong-points" type="button">포인트 관리</button>
         </li>
     </ul>
 
@@ -1594,12 +1633,12 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
             </div>
 
             <div class="modal-body p-0">
-                <ul class="nav nav-tabs nav-justified" id="dividendTab" role="tablist">
+                <ul class="nav member-entry-segments" id="dividendTab" role="tablist" aria-label="이용실적 보상 지급 방식">
                     <li class="nav-item">
-                        <button class="nav-link active rounded-0" data-bs-toggle="tab" data-bs-target="#tab-div-single" type="button">👤 개별 지급</button>
+                        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-div-single" type="button">개별 지급</button>
                     </li>
                     <li class="nav-item">
-                        <button class="nav-link rounded-0" data-bs-toggle="tab" data-bs-target="#tab-div-batch" type="button">📊 엑셀 일괄 지급</button>
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-div-batch" type="button">엑셀 일괄 지급</button>
                     </li>
                 </ul>
 
@@ -1673,12 +1712,12 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.523';
             </div>
 
             <div class="modal-body p-0">
-                <ul class="nav nav-tabs nav-justified" id="donationTab" role="tablist">
+                <ul class="nav member-entry-segments" id="donationTab" role="tablist" aria-label="자산수증이익 등록 방식">
                     <li class="nav-item">
-                        <button class="nav-link active rounded-0" data-bs-toggle="tab" data-bs-target="#tab-don-single" type="button">👤 개별 등록</button>
+                        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-don-single" type="button">개별 등록</button>
                     </li>
                     <li class="nav-item">
-                        <button class="nav-link rounded-0" data-bs-toggle="tab" data-bs-target="#tab-don-batch" type="button">📊 엑셀 일괄 등록</button>
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-don-batch" type="button">엑셀 일괄 등록</button>
                     </li>
                 </ul>
 

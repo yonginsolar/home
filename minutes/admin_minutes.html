@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.100
-Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 보완.
+Version: v1.2.101
+Change: 2026-12-04 - 일반 문서 관리 목록 우선 보기.
 -->
 <html lang="ko">
 <head>
@@ -74,6 +74,31 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
         .sub-tabs .tab-btn { padding:8px 12px; font-size:0.9rem; }
         .sub-panel { display:none; }
         .sub-panel.active { display:block; }
+        @media screen {
+            body[data-minutes-list-first] .sub-tabs { display:none; }
+            body[data-minutes-list-first] :is(.minutes-context,.minutes-list-heading) {
+                display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem;
+            }
+            body[data-minutes-list-first] .minutes-context {
+                margin:0 0 1rem;padding:.65rem .85rem;border:1px solid var(--erp-ui-border,#dbe4ed);
+                border-radius:10px;background:var(--erp-ui-surface-soft,#f3f6fa);color:var(--erp-ui-ink-soft,#46556c);
+            }
+            body[data-minutes-list-first] .minutes-context #meeting-package-link {
+                display:inline-flex!important;align-items:center;margin:0;padding:.4rem .7rem;border:1px solid var(--erp-ui-border,#dbe4ed);
+                border-radius:8px;background:var(--erp-ui-surface,#fff);color:var(--erp-ui-accent,#264d78);
+            }
+            body[data-minutes-list-first] .minutes-list-heading {margin-bottom:.7rem}
+            body[data-minutes-list-first] .minutes-list-heading h3 {margin:0}
+            body[data-minutes-list-first] .gov-minute-create {margin:0}
+            body[data-minutes-list-first] :is(#minutes-new-editor,#minutes-past-editor,#minutes-material-editor) {scroll-margin-block-start:5rem}
+            body[data-minutes-list-first] :is(#minutes-new-editor,#minutes-past-editor,#minutes-material-editor)[hidden] {display:none!important}
+            body[data-minutes-list-first] :is(#tab-minutes,#tab-materials) :is(.btn-gray,.btn-blue,.btn-outline) {
+                border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:8px;background:var(--erp-ui-surface,#fff);
+                color:var(--erp-ui-accent-deep,#1c3a60);box-shadow:none;
+            }
+            body[data-minutes-list-first] :is(#govNewMinute,#minutesOpenMaterial)[aria-expanded="true"],
+            body[data-minutes-list-first] #govPastMinute[aria-expanded="true"] {background:var(--erp-ui-accent-soft,#eaf1fa);border-color:var(--erp-ui-accent-line,#b8cce2)}
+        }
         .list-scroll { max-height: 560px; overflow: auto; padding-right: 6px; }
 
         /* 카드 공통 */
@@ -352,6 +377,9 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             <button onclick="location.href='/erp/'" class="btn btn-gray" data-erp-home-link>메인으로</button>
         </div>
         <div data-governance-tabs hidden></div>
+        <aside id="minutesContext" class="minutes-context" hidden>
+            <span>정기 이사회·총회는 '회의 진행'에서 소집 공문부터 의사록까지 순서대로 이어서 작성하세요.</span>
+        </aside>
         <aside id="govMySignature" class="gov-sign-strip" hidden>
             <span id="govMySignatureCount"></span>
             <a id="govMySignatureLink" class="btn btn-outline" href="/minutes/minutes_sign.html?erpWorkspace=signature">✍️ 내 전자서명 확인</a>
@@ -391,8 +419,8 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
         </div>
 
         <div id="sub-panel-editor" class="sub-panel">
-        <div class="card">
-            <h3 style="margin-top:0;">📝 신규 의사록 작성</h3>
+        <div class="card" id="minutes-new-editor">
+            <h3 style="margin-top:0;">신규 의사록 작성</h3>
             <div class="input-group">
                 <label>문서 유형</label>
                 <select id="in-doc-type" class="form-control">
@@ -516,8 +544,8 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             </details>
         </div>
 
-        <div class="card">
-            <h3 style="margin-top:0;">📥 지난 의사록 업로드</h3>
+        <div class="card" id="minutes-past-editor">
+            <h3 style="margin-top:0;">지난 의사록 업로드</h3>
             <div class="input-group">
                 <label>제목</label>
                 <input type="text" id="past-title" class="form-control" placeholder="예: 2024년 제1차 정기총회 의사록">
@@ -546,15 +574,17 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
 
         <div id="sub-panel-manage" class="sub-panel active">
         <div class="card">
-            <h3 data-minute-admin-only style="margin-top:0;">📂 관리 목록</h3>
+            <div class="minutes-list-heading" data-minute-admin-only>
+                <h3 style="margin-top:0;">관리 목록</h3>
+                <div class="gov-minute-create" id="govMinutesCreate" hidden>
+                    <button type="button" class="btn btn-blue" id="govNewMinute" aria-controls="minutes-new-editor" aria-expanded="false">+ 신규 의사록 작성</button>
+                    <button type="button" class="btn btn-outline" id="govPastMinute" aria-controls="minutes-past-editor" aria-expanded="false">지난 의사록 업로드</button>
+                </div>
+            </div>
             <div data-minute-admin-only style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px;">
                 <button type="button" class="btn btn-gray" onclick="refreshMinutesManageList()">새로고침</button>
                 <button type="button" class="btn btn-gray gov-legacy-tool" onclick="copySignatureLoginLink()">서명자 로그인 링크 복사</button>
                 <button type="button" class="btn btn-gray gov-legacy-tool" id="signature-preview-backfill-btn" onclick="backfillSignaturePreviews()">서명 열람본 점검</button>
-            </div>
-            <div class="gov-minute-create" id="govMinutesCreate" hidden>
-                <button type="button" class="btn btn-blue" id="govNewMinute">＋ 새 의사록 작성</button>
-                <button type="button" class="btn btn-outline" id="govPastMinute">📥 지난 의사록 업로드</button>
             </div>
             <div id="signature-preview-backfill-status" class="text-muted" style="display:none; margin:-4px 0 12px; line-height:1.6;"></div>
             <div data-minute-admin-only style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
@@ -609,8 +639,8 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
         </div>
 
         <div id="tab-materials" class="tab-panel">
-        <div class="card">
-            <h3 style="margin-top:0;">📚 총회 자료 업로드</h3>
+        <div class="card" id="minutes-material-editor">
+            <h3 style="margin-top:0;">총회 자료 업로드</h3>
             <div class="input-group">
                 <label>자료집 제목</label>
                 <input type="text" id="material-title" class="form-control" placeholder="예: 2026년 정기총회 자료집">
@@ -641,8 +671,11 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             </div>
         </div>
 
-        <div class="card">
-            <h3 style="margin-top:0;">📂 총회 자료 목록</h3>
+        <div class="card" id="minutes-material-list">
+            <div class="minutes-list-heading">
+                <h3 style="margin-top:0;">총회 자료 목록</h3>
+                <button type="button" class="btn btn-blue" id="minutesOpenMaterial" aria-controls="minutes-material-editor" aria-expanded="false" hidden>+ 총회 자료 업로드</button>
+            </div>
             <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
                 <input data-erp-query-control type="text" id="materials-search" class="form-control" placeholder="제목/문서번호 검색">
                 <button class="btn btn-gray" onclick="loadAssemblyMaterials()">검색</button>
@@ -1186,6 +1219,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 if (event === 'SIGNED_OUT' || (nextSession?.user?.id && nextSession.user.id !== currentUserId)) {
                     invalidateMinuteAttachmentVisit();
                     clearNoticeEditDrafts();
+                    retireMinutesListFirstEditors();
                     invalidateMinuteOutput();
                     invalidateMinutesList();
                     minuteNoticeImporter?.reset();
@@ -4341,6 +4375,109 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             toast.classList.add('show');
             setTimeout(() => toast.classList.remove('show'), 1800);
         }
+        const minutesWriteSections = {
+            new: ['minutes-new-editor', 'govNewMinute', 'in-title'],
+            past: ['minutes-past-editor', 'govPastMinute', 'past-title'],
+            material: ['minutes-material-editor', 'minutesOpenMaterial', 'material-title']
+        };
+        const minutesWriteBaselines = new Map();
+        const minutesListFirst = () => document.body.hasAttribute('data-minutes-list-first');
+        const minutesWriter = () => JSON.stringify([currentUserId, minutesListOwner.coopId]);
+        function minutesWriteSnapshot(kind) {
+            const root = document.getElementById(minutesWriteSections[kind][0]);
+            return JSON.stringify([...root.querySelectorAll('input,textarea,select,[contenteditable="true"]')]
+                .filter(node => !node.matches('[type=hidden],[type=search],[data-erp-query-control]')
+                    && !node.closest('#minute-notice-panel,#assembly-minute-panel,[data-erp-query-root]'))
+                .map(node => [node.id || node.name, node.type === 'file'
+                    ? [...node.files].map(f=>[f.name,f.size,f.lastModified])
+                    : node.matches('[type=checkbox],[type=radio]') ? [node.value,node.checked]
+                    : node.isContentEditable ? node.innerHTML : node.value]));
+        }
+        function checkpointMinutesWrite(kind) {
+            if (!minutesListFirst()) return;
+            minutesWriteBaselines.set(kind, {owner:minutesWriter(), value:minutesWriteSnapshot(kind)});
+            window.ErpWorkspaceResume?.checkpoint(document.getElementById(minutesWriteSections[kind][0]));
+        }
+        function hasMinutesListFirstDraft() {
+            return minutesListFirst() && isAdminUser && (minuteCreatePending || [...minutesWriteBaselines]
+                .some(([kind,baseline])=>baseline.owner===minutesWriter() && baseline.value!==minutesWriteSnapshot(kind)));
+        }
+        function paintMinutesWriteSection(kind, open) {
+            const [panel, button] = minutesWriteSections[kind];
+            document.getElementById(panel).hidden = !open;
+            document.getElementById(button).setAttribute('aria-expanded', String(open));
+        }
+        function retireMinutesListFirstEditors() {
+            if(!minutesListFirst())return;
+            ++minutesSubTabRevision;
+            minutesWriteBaselines.clear();
+            for(const [kind,[,button]] of Object.entries(minutesWriteSections)){
+                paintMinutesWriteSection(kind,false);
+                const action=document.getElementById(button);
+                action.disabled=true;
+                action.removeAttribute('aria-busy');
+            }
+            document.getElementById('sub-panel-editor').classList.remove('active');
+        }
+        async function toggleMinutesWriteSection(kind, {forceOpen=false}={}) {
+            if (!minutesListFirst() || !isAdminUser || window.frameElement?.hidden) return;
+            const tab = kind==='material'?'tab-materials':'tab-minutes';
+            if (!document.getElementById(tab).classList.contains('active')) return;
+            const [panel, button, field] = minutesWriteSections[kind];
+            const root = document.getElementById(panel), trigger = document.getElementById(button);
+            const open = forceOpen || root.hidden;
+            const revision = ++minutesSubTabRevision, owner = minutesWriter();
+            if (kind==='new' && open) {
+                trigger.setAttribute('aria-busy','true');
+                const ready = await ensureMinutesEditor();
+                if (revision === minutesSubTabRevision) trigger.removeAttribute('aria-busy');
+                if (!ready || revision !== minutesSubTabRevision || owner !== minutesWriter()
+                    || window.frameElement?.hidden || !document.getElementById(tab).classList.contains('active')) return;
+            }
+            if (kind!=='material') {
+                document.getElementById('govNewMinute').removeAttribute('aria-busy');
+                paintMinutesWriteSection('new',kind==='new'&&open);
+                paintMinutesWriteSection('past',kind==='past'&&open);
+                document.getElementById('sub-panel-editor').classList.toggle('active',open);
+                if (kind!=='new' || !open) {
+                    minuteNoticeImporter?.reset();
+                    assemblyMinute?.hide();
+                    window.CoopChatGptEditGuide?.setVisible(document.getElementById('minutes-chatgpt-guide'),false);
+                } else {
+                    void loadEditorGuide().then(()=>{
+                        if(revision===minutesSubTabRevision && !root.hidden)
+                            window.CoopChatGptEditGuide?.setVisible(document.getElementById('minutes-chatgpt-guide'),true);
+                    }).catch(()=>{});
+                }
+            } else paintMinutesWriteSection(kind,open);
+            if (open) {
+                if (minutesWriteBaselines.get(kind)?.owner!==owner) checkpointMinutesWrite(kind);
+                const input=document.getElementById(field);
+                input?.scrollIntoView({block:'center'});
+                input?.focus({preventScroll:true});
+            } else trigger.focus({preventScroll:true});
+        }
+        function installMinutesListFirst() {
+            if (boardRoute || document.body.matches('[data-board-stage],[data-board-notice]') || minutesListFirst()) return;
+            document.body.setAttribute('data-minutes-list-first','');
+            document.getElementById('sub-panel-editor').before(document.getElementById('sub-panel-manage'));
+            document.getElementById('minutes-material-editor').before(document.getElementById('minutes-material-list'));
+            const guide=document.getElementById('minutesContext'), meeting=document.getElementById('meeting-package-link');
+            meeting.textContent='회의 진행 열기';
+            guide.append(meeting);
+            guide.hidden=false;
+            document.getElementById('govMinutesCreate').hidden=false;
+            document.getElementById('minutesOpenMaterial').hidden=false;
+            for (const [kind,[,button]] of Object.entries(minutesWriteSections)) {
+                paintMinutesWriteSection(kind,false);
+                document.getElementById(button).onclick=()=>void toggleMinutesWriteSection(kind);
+            }
+            window.addEventListener('beforeunload', event => {
+                if (!hasMinutesListFirstDraft()) return;
+                event.preventDefault(); event.returnValue = '';
+            });
+        }
+
         function switchTab(name, {editorEntry=false}={}) {
             const minutesBtn = document.getElementById('tab-btn-minutes');
             const noticesBtn = document.getElementById('tab-btn-notices');
@@ -4358,14 +4495,20 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 invalidateMinutesList();
                 if (minutesPanel.classList.contains('active')) invalidateMinuteOutput();
             }
-            if (!isMinutes) minuteNoticeImporter?.reset();
+            if (!isMinutes) {
+                minuteNoticeImporter?.reset();
+                if (minutesListFirst()) {
+                    ++minutesSubTabRevision;
+                    document.getElementById('govNewMinute').removeAttribute('aria-busy');
+                }
+            }
             minutesBtn.classList.toggle('active', isMinutes);
             noticesBtn.classList.toggle('active', isNotices);
             materialsBtn.classList.toggle('active', isMaterials);
             minutesPanel.classList.toggle('active', isMinutes);
             noticesPanel.classList.toggle('active', isNotices);
             materialsPanel.classList.toggle('active', isMaterials);
-            if (isMinutes&&!editorEntry) loadMinutes();
+            if (isMinutes&&(!editorEntry||minutesListFirst())) loadMinutes();
             if (isNotices) loadNotices();
             if (isMaterials) loadAssemblyMaterials();
         }
@@ -4389,6 +4532,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
         window.setMinutesStatusFilter = setMinutesStatusFilter;
 
         async function switchMinutesSubTab(tab) {
+            if (minutesListFirst()) return tab==='manage' ? loadMinutes() : toggleMinutesWriteSection('new',{forceOpen:true});
             const revision = ++minutesSubTabRevision;
             if (tab !== 'manage') {
                 if (!await ensureMinutesEditor() || revision !== minutesSubTabRevision || window.frameElement?.hidden) return;
@@ -4423,6 +4567,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
         window.switchMinutesSubTab = switchMinutesSubTab;
 
         async function openMinutesEditorEntry(focus) {
+            if (minutesListFirst()) return toggleMinutesWriteSection(focus==='past'?'past':'new',{forceOpen:true});
             await switchMinutesSubTab('editor');
             if(!document.getElementById('sub-panel-editor')?.classList.contains('active')||window.frameElement?.hidden)return;
             const input=document.getElementById(focus==='past'?'past-title':'in-title');
@@ -4617,12 +4762,16 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             const entry = new URLSearchParams(location.search);
             const tab = boardRoute ? (ADMIN_MINUTES_SCOPE || 'minutes') : sanitizeAdminMinutesTab(ADMIN_MINUTES_SCOPE||entry.get('tab')||'minutes');
             if(!boardRoute)mountMinutesGovernance(runtimeCheck.runtime,session.user.id);
-            const editorEntry=!boardRoute&&tab==='minutes'&&entry.get('sub')==='editor';
+            installMinutesListFirst();
+            const editorEntry=!boardRoute&&tab==='minutes'&&(entry.get('sub')==='editor'||entry.get('editorEntry')==='true');
             switchTab(tab,{editorEntry});
             if(editorEntry){
                 await openMinutesEditorEntry(entry.get('focus'));
                 if(revision!==minutesInitRevision)return;
-                if(!document.getElementById('sub-panel-editor')?.classList.contains('active'))loadMinutes();
+                if(!minutesListFirst()&&!document.getElementById('sub-panel-editor')?.classList.contains('active'))loadMinutes();
+            } else if(minutesListFirst()&&tab==='materials'&&(entry.get('sub')==='editor'||entry.get('editorEntry')==='true')){
+                await toggleMinutesWriteSection('material',{forceOpen:true});
+                if(revision!==minutesInitRevision)return;
             }
             window.ErpWorkspaceResume.register({modules:['minutes'],authorize:async runtime=>{
                 invalidateMinuteAttachmentVisit();
@@ -4631,6 +4780,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 assemblyMinute?.hide();
                 if (minutesListOwner.coopId && minutesListOwner.coopId !== runtime.coop_id) {
                     clearNoticeEditDrafts();
+                    retireMinutesListFirstEditors();
                     invalidateMinuteOutput();
                     resetAssemblyMinute();
                 }
@@ -5048,6 +5198,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 renderSignerOptions(allOfficials, document.getElementById('in-doc-type')?.value || 'MINUTES');
                 const fileInput = document.getElementById('in-files');
                 if (fileInput) fileInput.value = '';
+                checkpointMinutesWrite('new');
                 loadMinutes();
                 if(ownBoard)await switchMinutesSubTab('manage');else loadNotices();
             }
@@ -5104,6 +5255,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
                 document.getElementById('past-content').value = '';
                 document.getElementById('past-date').value = '';
                 if (fileInput) fileInput.value = '';
+                checkpointMinutesWrite('past');
                 loadMinutes();
             }
         };
@@ -5162,6 +5314,7 @@ Change: 2026-12-01 - 문서 관리 목록의 첨부 건수와 모바일 표시 �
             document.getElementById('material-date').value = '';
             document.getElementById('material-visibility').value = 'OFFICIALS';
             if (fileInput) fileInput.value = '';
+            checkpointMinutesWrite('material');
             loadAssemblyMaterials();
         };
 

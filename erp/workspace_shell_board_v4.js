@@ -847,7 +847,10 @@
         const allowed=access?.id===userId&&access.key===accessKey&&access.runtime.coop_id===accessCoop&&tabs.usable(tab,access.runtime);
         const control=allowed&&tabs.visibleControl(tab,entry.frame.contentDocument);
         if(!control){blocked();return;}
-        if(finish()&&!control.matches('.active,[aria-selected="true"]'))control.click();
+        if(finish()){
+          if(tab.key==='mypage-preferences')targetDoc.dispatchEvent(new targetDoc.defaultView.CustomEvent('erp-mypage-open-settings'));
+          else if(!control.matches('.active,[aria-selected="true"]'))control.click();
+        }
       }).catch(blocked).finally(()=>{
         targetDoc?.removeEventListener('pointerdown',interrupted,true);
         targetDoc?.removeEventListener('keydown',interrupted,true);
