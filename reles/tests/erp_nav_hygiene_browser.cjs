@@ -56,7 +56,7 @@ const client={auth,from(tableName){return {...table,abortSignal:()=>asRead(mode=
     return asRead(true);
   }
   return asRead(({get_my_erp_runtime:runtime,erp_get_menu_order:[],erp_service_contract:{admin:true},is_election_admin:true,
-    festival_receipts_admin:{allowed:true},platform_get_context:{is_platform_admin:true},coop_power_plants:{allowed:true},
+    festival_receipts_admin:{allowed:true},platform_get_context:{is_platform_admin:true},coop_power_plants:{allowed:true,coop_id:coop},
     coop_funding_context:{allowed:true,coop_id:coop,can_edit:true},coop_funding_list_products:{coop_id:coop,can_edit:true,items:[product]},
     coop_funding_find_members:[{id:'m1',name:'가상 조합원',member_no:'001'}],coop_funding_list_contracts:[],
     coopco_promo_admin_context:{allowed:true,current_coop:coop,platform:false,coops:[{id:coop,name:'가상 조합',coop_legal_type:'general'}]},
@@ -76,11 +76,13 @@ let myInfo,currentAuthUser,permissionSet,coopRuntime,retiredGraceAccess=false,me
 const landingFavorites={key:null,ids:new Set(),confirmed:new Set(),saves:new Map(),pending:new Map(),tiles:new Map(),divider:null};
 const _supabase=client,canCustomizeMenuOrder=()=>true;
 ${orderIds}
+${home.match(/const ERP_ENTRY_READ_TIMEOUT_MS = \d+;/)[0]}
 ${snippet(home,'const landingMenuHeadings =','function toggleLandingFavorite(')}
 ${homeCode('getMenuButtonsContainer','initLandingFavorites','moveLandingMenuNodes','isLandingMenuInUse','updateLandingStar',
   'getDefaultMenuOrder','getMenuButtonLabel','getMenuOrderStorageKey','normalizeMenuOrder','isSameMenuOrder','readLegacyMenuOrder',
   'readMenuOrder','applyMenuOrder','revealLandingMenuButton','getVisibleMenuButtonIds','updateMenuOrderButtonVisibility',
-  'isModuleEnabled','applyHrMenuLabel','canOpenRegistryHub','hasLandingSignatureWork','applyMenuPermissions','updateLandingFeatureSearch')}
+  'isModuleEnabled','applyHrMenuLabel','canOpenRegistryHub','hasLandingSignatureWork','readErpEntry','erpEntryRpc',
+  'applyMenuPermissions','updateLandingFeatureSearch')}
 function setup(kind){
   runtime=structuredClone(baseline);
   if(kind==='staff'||kind==='limited'){
