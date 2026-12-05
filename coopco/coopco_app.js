@@ -35,6 +35,7 @@ void (async () => {
   let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
   let authSubscription = null, sessionRead=null, sessionTurn=0;
   let portalRead=null, bootRetry=null, scopeRetry=null, connectionsRead=null, connectionsBack=null;
+  let connectionRevision=0, connectionAmountsMasked=false;
   let reportRead=null, reportInput='', printableReportYear=null;
   let rows = [], tab = 'schedule', selectedCoop = '', detailsCoop = '', requestedEmail = '', installPrompt = null;
   let installWorkerQueued=false;
@@ -186,6 +187,32 @@ void (async () => {
   function clearScopeRetry() {
     scopeRetry=null;
     $('scope-error').hidden=true;
+    $('scope-retry').hidden=false;
+  }
+  function maskConnectionAmounts(masked) {
+    if(connectionAmountsMasked===masked)return;
+    connectionAmountsMasked=masked;
+    for(const block of $('dashboard').querySelectorAll('[data-scope-result]')){
+      block.inert=masked;
+      block.style.visibility=masked?'hidden':'';
+    }
+    $('coop-filter').inert=masked;
+  }
+  function refreshConnectedDashboard() {
+    const closeReport=$('report').open, closeDetails=$('details').open;
+    const focus=document.activeElement;
+    const lostFocus=closeReport||closeDetails||focus?.closest('[data-scope-result],#coop-filter');
+    // The other tab has committed a connection change. Hide before awaiting
+    // anything, including an already-open summary or printable report.
+    maskConnectionAmounts(true);
+    rows=[];
+    closeCoopDetails();
+    stopReportRead();
+    $('report-content').replaceChildren();
+    if(closeReport)$('report').close();
+    if(lostFocus)$('manage').focus({preventScroll:true});
+    if($('app').getAttribute('aria-busy')==='true'&&portalRead)void load();
+    else void refreshScope();
   }
   function readWindow() {
     const controller=new AbortController(), signal=controller.signal;
@@ -246,6 +273,7 @@ void (async () => {
       stopPersonalOpening();
     }
     for (const id of ['login','connections','dashboard']) $(id).hidden=which!==id;
+    if(which!=='dashboard')maskConnectionAmounts(false);
     $('session-tools').hidden=!identity;
     $('app').setAttribute('aria-busy','false');
     if(which)deferInstallWorker();
@@ -262,6 +290,7 @@ void (async () => {
     closeCoopDetails();
     if($('report').open)$('report').close();
     for (const id of ['metrics','generation','urgent-list','coops','activity','coop-filter','details-title','details-content','report-content','partners-list','connection-list','promo-preference']) $(id).replaceChildren();
+    maskConnectionAmounts(false);
     $('promo-preference').hidden=true;
     $('promo-badge').hidden=true;
     for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
@@ -352,9 +381,14 @@ void (async () => {
     void loadSignatures();
   }
   if(connectionChannel)connectionChannel.onmessage=event=>{
-    if(event.data!=='changed'||!identity||signatureScopeChange)return;
+    if(event.data!=='changed'||!identity)return;
+    connectionRevision++;
+    if(signatureScopeChange)return; // The submitting view does not show dashboard data.
     resetSignatures();
     void loadSignatures();
+    if(personalOnly)return;
+    if(!$('dashboard').hidden)refreshConnectedDashboard();
+    else if($('connections').hidden&&portalRead)void load();
   };
   $('my-signatures').addEventListener('click',()=>{
     if(identity&&(mySignatures.length||signatureState==='error'))$('signature-dialog').showModal();
@@ -540,6 +574,7 @@ void (async () => {
   }
   function showDashboard(){
     setScopeBusy(false);draw();view('dashboard');
+    maskConnectionAmounts(false);
     if(!personalLoaded&&!personalReadError)void loadPersonal();
   }
   for(const id of ['personal-read-retry','history-personal-read-retry'])$(id).addEventListener('click',()=>{
@@ -965,11 +1000,12 @@ void (async () => {
       card.querySelectorAll('dd').forEach(amount=>amount.dataset.scopeAmount='');
       return card;
     }),roll);
-    drawCoopFilter();
+    drawCoopFilter(true);
     if(!roll||tab!=='promo')showActivity();
     drawPersonal(false,roll);
   }
-  function drawCoopFilter(){
+  function drawCoopFilter(confirmed=false){
+    if(connectionAmountsMasked&&!confirmed)return;
     const choices=[...rows.map(x=>[x.coop_id,x.display_name]),...(tab==='history'?
       personalRows.slice().sort(comparePersonal).map(row=>[personalKey(row),row.coop_name+' (본인 입력)']):[])];
     if (selectedCoop&&!choices.some(([id])=>id===selectedCoop)) selectedCoop='';
@@ -1075,15 +1111,19 @@ void (async () => {
     try{
       let data=[];
       if(!back.personalOnly){
-        const [internal,external]=await run.wait(signal=>Promise.all([
-          request('coopco_get_my_dashboard',back.scope,signal),externalRows(null,signal)
-        ]));
-        if(!current())return;
-        if(!Array.isArray(internal))throw new Error('PORTAL_DASHBOARD_RESPONSE');
-        data=[...internal,...external];
-        if(!data.length){
-          const items=await run.wait(readConnections);
+        let revision,items;
+        do {
+          revision=connectionRevision;
+          const [internal,external]=await run.wait(signal=>Promise.all([
+            request('coopco_get_my_dashboard',back.scope,signal),externalRows(null,signal)
+          ]));
           if(!current())return;
+          if(!Array.isArray(internal))throw new Error('PORTAL_DASHBOARD_RESPONSE');
+          data=[...internal,...external];
+          items=data.length?null:await run.wait(readConnections);
+          if(!current())return;
+        } while(revision!==connectionRevision);
+        if(items){
           connectionsBack=null;manageConnections=false;resetExternal();
           connections(items);status();return;
         }
@@ -1428,6 +1468,11 @@ void (async () => {
     if(!identity||$('dashboard').hidden||personalOnly) return;
     const seq=++sequence, owner=identity, run=newPortalRead();
     clearScopeRetry();
+    if(connectionAmountsMasked){
+      $('scope-error-message').textContent='조합 연결 변경을 확인하고 있습니다.';
+      $('scope-retry').hidden=true;
+      $('scope-error').hidden=false;
+    }
     applyScope(scope);
     setScopeBusy(true);
     try {
@@ -1436,7 +1481,9 @@ void (async () => {
       rows=[...data,...external];
       displayedScope=scope;
       if(!rows.length) {
-        if(externalEnabled&&!$('external-pending').hidden){setScopeBusy(false);draw();return;}
+        if(externalEnabled&&!$('external-pending').hidden){
+          setScopeBusy(false);draw();clearScopeRetry();maskConnectionAmounts(false);return;
+        }
         // A successful empty response may mean access was withdrawn. Do not
         // retain the previous results while the connections view is loading.
         closeCoopDetails();
@@ -1448,12 +1495,15 @@ void (async () => {
         return;
       }
       setScopeBusy(false);
-      draw({roll:true});
+      draw({roll:!connectionAmountsMasked});
+      clearScopeRetry();
+      maskConnectionAmounts(false);
     } catch(error) {
       if(seq!==sequence||owner!==identity) return;
       applyScope(displayedScope);
       scopeRetry=scope;
       $('scope-error-message').textContent=error?.name==='TimeoutError'?'조회 범위를 불러오는 시간이 초과됐습니다.':'조회 범위를 변경하지 못했습니다.';
+      $('scope-retry').hidden=false;
       $('scope-error').hidden=false;
       setScopeBusy(false);
       if(!rows.length&&$('external-pending').hidden)$('report-open').disabled=true;
