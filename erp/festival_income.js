@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v1.3.2 — Keep material-fee rows and their actions scoped to the selected festival. */
+/* v1.3.3 — Protect open editors from list reloads within the same festival. */
 (() => {
   'use strict';
   const money = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
@@ -82,7 +82,7 @@
       const header = node('div', undefined, 'section-heading');
       const heading = node('div'); heading.append(node('h2', '🧾 재료비'),
         node('p', '행사 주관사에서 받을 재료비를 적어 두고, 실제 입금 후 확인해 주세요. 입금 확인을 누르면 회계 전표도 함께 기록됩니다.', 'muted'));
-      const refresh = button('새로고침', () => { if(!busy&&!read)void reload({page:retryOffset}); }, true);
+      const refresh = button('새로고침', () => { if(!busy&&!read)void reloadVisibleList(retryOffset); }, true);
       let retryOffset=0;
       header.append(heading, refresh);
       const summary = node('div', undefined, 'income-summary');
@@ -96,18 +96,24 @@
       const list = node('div', undefined, 'income-list');
       const pageInfo = node('p', '', 'income-page-info');
       const pager = node('div', undefined, 'toolbar');
-      const previous = button('이전 30건', () => { if(canUseRows())void reload({page:Math.max(0,offset-30)}); }, true);
-      const next = button('다음 30건', () => { if(canUseRows())void reload({page:offset+30}); }, true);
+      const previous = button('이전 30건', () => { if(canUseRows())void reloadVisibleList(Math.max(0,offset-30)); }, true);
+      const next = button('다음 30건', () => { if(canUseRows())void reloadVisibleList(offset+30); }, true);
       pager.append(previous,next);
       previous.hidden=next.hidden=true;
       root.replaceChildren(header,summary,createDetails,status,list,pageInfo,pager);
 
+      const finishEditMessage='편집 중인 내용을 저장하거나 닫은 뒤 다시 조회해 주세요.';
+      const hasOpenEditor=()=>Boolean(list.querySelector('.income-editor'));
       function setStatus(text, error=false) { status.textContent=text;status.classList.toggle('error',error); }
+      function reloadVisibleList(page) {
+        if(hasOpenEditor()) { setStatus(finishEditMessage);return Promise.resolve(false); }
+        return reload({preserveEdits:true,page});
+      }
       function canUseRows() { return !busy && listReady && !read && listedEvent !== null && listedEvent===eventKey(); }
       function syncBusy() {
         root.querySelectorAll('button,input,select').forEach(el => {
           el.disabled=busy||el.dataset.readonly==='true'||(el===refresh&&!!read)||
-            ((list.contains(el)||pager.contains(el))&&!canUseRows());
+            ((list.contains(el)||pager.contains(el))&&!el.matches('.income-editor .cancel')&&!canUseRows());
         });
       }
       async function run(fn) {
@@ -161,7 +167,10 @@
       function showEditor(card, title, form) {
         card.querySelector('.income-editor')?.remove();
         const editor=node('div',undefined,'income-editor');editor.append(node('h4',title),form);
-        const cancel=button('닫기',()=>{editor.remove();},true);cancel.classList.add('cancel');form.append(cancel);card.append(editor);
+        const cancel=button('닫기',()=>{
+          editor.remove();
+          if(!hasOpenEditor()&&status.textContent===finishEditMessage)setStatus('');
+        },true);cancel.classList.add('cancel');form.append(cancel);card.append(editor);
       }
       function receiptEditor(card,plan) {
         const form=node('form',undefined,'form-grid income-form');
@@ -242,7 +251,7 @@
       }
       async function reload({preserveEdits=false,page=offset}={}) {
         const event=getSelectedEvent?.(),key=eventKey(),isCurrent=currentRead('festivalIncome');
-        if(!key||!isCurrent()||(preserveEdits&&list.querySelector('.income-editor')))return false;
+        if(!key||!isCurrent()||(preserveEdits&&hasOpenEditor()))return false;
         read?.controller.abort();
         const request={controller:new AbortController()};read=request;listReady=false;retryOffset=page;
         const current=()=>read===request&&key===eventKey()&&isCurrent();
@@ -251,7 +260,7 @@
         try {
           const data=await window.ERPReadDeadline.run(signal=>rpc('list',{filter:'all',offset:page,...(event?{event_id:event.id}:{})},{signal}),
             {timeoutMs:8000,signal:request.controller.signal});
-          if(!current()||(preserveEdits&&list.querySelector('.income-editor')))return false;
+          if(!current()||(preserveEdits&&hasOpenEditor()))return false;
           if(!Array.isArray(data?.items))throw new Error('FESTIVAL_INCOME_READ');
           if(page>0&&!data.items.length)return reload({preserveEdits,page:Math.max(0,page-30)});
           items=data.items;total=Number(data.total||0);offset=retryOffset=page;listedEvent=key;listReady=true;
@@ -285,9 +294,9 @@
         }
         createDetails.hidden=!editable||(!key||(getSelectedEvent&&!getSelectedEvent()?.is_active));
         if(!key){setStatus('');syncBusy();return Promise.resolve(false);}
-        return reload();
+        return reload({preserveEdits:true});
       }
-      const controller={reload:()=>reload({page:retryOffset}),refresh:()=>reload({preserveEdits:true}),refreshEvents:()=>eventSelects.forEach(select=>fillEvents(select)),isBusy:()=>busy,selectEvent,
+      const controller={reload:()=>reloadVisibleList(retryOffset),refresh:()=>reload({preserveEdits:true}),refreshEvents:()=>eventSelects.forEach(select=>fillEvents(select)),isBusy:()=>busy,selectEvent,
         close:()=>{leave();clearRows();registrationEventId=null;createDrafts.clear();requestKeys.clear();createForm.form.reset();},ready:selectEvent()};
       return controller;
     }

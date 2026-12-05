@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v1.3.1 — Keep inventory results and retry scoped to the selected event. */
+/* v1.3.2 — Keep sales results scoped to the selected period. */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -7,7 +7,7 @@
   const count = value => Number(value || 0).toLocaleString('ko-KR');
   const node = (tag,text,cls) => {const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
   window.FestivalWorkspaceTools = { init({rpc,getEvent,getItems,editable,isBusy,onChanged,onStockChanged,readable,status,today,beginRead=()=>()=>true,getOwner=()=> 'workspace'}) {
-    let busy=false,inventoryOffset=0,inventoryRevision=0,dashboardRevision=0,pendingUsage=null,settingsEvent=null;
+    let busy=false,inventoryOffset=0,inventoryRevision=0,pendingUsage=null,settingsEvent=null;
     let inventoryDraftEventId=null, inventoryRead=null, inventoryRetryOffset=0;
     const inventoryDrafts=new Map();
     const draftFields=['eventUseItem','eventUseDate','eventUseType','eventUseQuantity','eventUseNote'];
@@ -93,25 +93,73 @@
       if(mode==='custom')return {from:$('dashboardFrom').value||null,to:$('dashboardTo').value||null};
       return {};
     }
-    $('dashboardPeriod').addEventListener('change',()=>{document.querySelectorAll('.dashboard-date').forEach(e=>{e.hidden=$('dashboardPeriod').value!=='custom';});});
+    const dashboardCards=$('dashboardCards'),dashboardRows=$('dashboardRows'),dashboardStatus=$('dashboardStatus');
+    const dashboardValues=[['전체 매출','부가세 제외'],['재료비 매출','부가세 제외'],
+      ['체험비·추가 입금','부가세 제외'],['실제 수납액','부가세 포함']].map(([label,basis])=>{
+        const card=node('article',undefined,'summary-card'),amount=node('strong','—');
+        card.append(node('h3',label),amount,node('p',basis,'small muted'));
+        dashboardCards.append(card);return amount;
+      });
+    const dashboardKey=({from,to}=dates())=>JSON.stringify([$('dashboardPeriod').value,from??null,to??null]);
+    let dashboardRead=null,dashboardResult=null,selectedDashboardKey=dashboardKey();
+    function setDashboardStatus(text,error=false) {
+      dashboardStatus.textContent=text;dashboardStatus.classList.toggle('error',error);
+    }
+    function cancelDashboardRead() {
+      dashboardRead?.controller.abort();dashboardRead=null;dashboardCards.removeAttribute('aria-busy');
+    }
+    function clearDashboardResults() {
+      dashboardResult=null;
+      dashboardValues.forEach(amount=>{amount.textContent='—';});
+      $('dashboardVat').textContent='';dashboardRows.replaceChildren();
+    }
+    function dashboardFilterChanged() {
+      document.querySelectorAll('.dashboard-date').forEach(e=>{e.hidden=$('dashboardPeriod').value!=='custom';});
+      const key=dashboardKey();
+      if(key===selectedDashboardKey)return;
+      selectedDashboardKey=key;cancelDashboardRead();clearDashboardResults();
+      setDashboardStatus('선택한 기간을 아직 조회하지 않았습니다.');
+    }
+    $('dashboardFilter').addEventListener('change',dashboardFilterChanged);
     $('dashboardFilter').addEventListener('submit',e=>{e.preventDefault();void reloadDashboard();});
     async function reloadDashboard({strict=false}={}) {
-      const revision=++dashboardRevision,data=dates(),isCurrent=beginRead();
-      if(data.from&&data.to&&data.from>data.to){$('dashboardStatus').textContent='시작일이 종료일보다 늦습니다.';return;}
-      $('dashboardStatus').textContent='매출을 집계하고 있습니다.';
+      const data=dates(),key=dashboardKey(data),owner=getOwner(),isCurrent=beginRead('revenueDashboard');
+      cancelDashboardRead();selectedDashboardKey=key;
+      if(!owner||dashboardResult?.key!==key||dashboardResult?.owner!==owner)clearDashboardResults();
+      if(!owner)return;
+      if(data.from&&data.to&&data.from>data.to){clearDashboardResults();setDashboardStatus('시작일이 종료일보다 늦습니다.',true);return;}
+      const request={controller:new AbortController()};dashboardRead=request;
+      const current=()=>dashboardRead===request&&owner===getOwner()&&key===dashboardKey()&&isCurrent();
+      dashboardCards.setAttribute('aria-busy','true');
+      setDashboardStatus('매출을 집계하고 있습니다.');
       try {
-        const result=await rpc('dashboard',data);if(revision!==dashboardRevision||!isCurrent())return;
-        if(result.amount_basis!=='stored_supply_v1')throw new Error('매출 집계 기준을 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.');
-        const s=result.summary||{};$('dashboardCards').replaceChildren();
-        [['전체 매출',s.total_supply,'부가세 제외'],['재료비 매출',s.material_supply,'부가세 제외'],['체험비·추가 입금',Number(s.experience_supply||0)+Number(s.extra_supply||0),'부가세 제외'],['실제 수납액',s.received_amount,'부가세 포함']].forEach(([label,value,basis])=>{
-          const card=node('article',undefined,'summary-card');card.append(node('h3',label),node('strong',money(value)),node('p',basis,'small muted'));$('dashboardCards').append(card);
+        const result=await window.ERPReadDeadline.run(signal=>rpc('dashboard',data,{signal}),{timeoutMs:8000,signal:request.controller.signal});
+        if(!current())return;
+        if(result?.amount_basis!=='stored_supply_v1')throw new Error('매출 집계 기준을 확인하지 못했습니다. 잠시 후 다시 조회해 주세요.');
+        const s=result.summary||{};
+        const experience=s.experience_supply==null&&s.extra_supply==null?null:Number(s.experience_supply||0)+Number(s.extra_supply||0);
+        [s.total_supply,s.material_supply,experience,s.received_amount].forEach((value,index)=>{
+          dashboardValues[index].textContent=value==null?'—':money(value);
         });
-        $('dashboardVat').textContent=`집계된 매출의 부가세: ${money(s.vat_amount)}`;
-        $('dashboardRows').replaceChildren();
-        (result.items||[]).forEach(item=>{const row=node('tr');[item.event_name,money(item.material_supply),money(Number(item.experience_supply)+Number(item.extra_supply)),money(item.refund_supply),money(item.total_supply),`유료 ${count(item.sold_quantity)} · 무료 ${count(item.free_quantity)}`].forEach(text=>row.append(node('td',text)));$('dashboardRows').append(row);});
-        if(!(result.items||[]).length){const row=node('tr'),cell=node('td','이 기간에 기록된 매출이나 무료 체험이 없습니다.');cell.colSpan=6;row.append(cell);$('dashboardRows').append(row);}
-        $('dashboardStatus').textContent=Number(s.refund_amount)?`반환한 ${money(s.refund_amount)} 중 공급가액 ${money(s.refund_supply)}을 매출 합계에서 뺐습니다.`:'';
-      }catch(e){if(revision===dashboardRevision&&isCurrent()){if(strict)throw e;showError('dashboardStatus',e);}}
+        $('dashboardVat').textContent=s.vat_amount==null?'':`집계된 매출의 부가세: ${money(s.vat_amount)}`;
+        dashboardRows.replaceChildren();
+        (result.items||[]).forEach(item=>{const row=node('tr');[item.event_name,money(item.material_supply),money(Number(item.experience_supply)+Number(item.extra_supply)),money(item.refund_supply),money(item.total_supply),`유료 ${count(item.sold_quantity)} · 무료 ${count(item.free_quantity)}`].forEach(text=>row.append(node('td',text)));dashboardRows.append(row);});
+        if(!(result.items||[]).length){const row=node('tr'),cell=node('td','이 기간에 기록된 매출이나 무료 체험이 없습니다.');cell.colSpan=6;row.append(cell);dashboardRows.append(row);}
+        dashboardResult={key,owner};
+        setDashboardStatus(Number(s.refund_amount)?`반환한 ${money(s.refund_amount)} 중 공급가액 ${money(s.refund_supply)}을 매출 합계에서 뺐습니다.`:'');
+      }catch(error){
+        if(!current())return;
+        clearDashboardResults();
+        setDashboardStatus(error?.code==='ERP_READ_TIMEOUT'?'매출 조회가 지연되었습니다. 다시 조회해 주세요.':'매출을 불러오지 못했습니다. 다시 조회해 주세요.',true);
+        if(strict)throw error;
+      }finally{
+        if(dashboardRead===request){
+          if(!current()&&owner===getOwner()){
+            clearDashboardResults();setDashboardStatus('매출 조회가 중단됐습니다. 다시 조회해 주세요.');
+          }
+          dashboardRead=null;dashboardCards.removeAttribute('aria-busy');
+        }
+      }
     }
     function refreshItems() {
       const old=$('eventUseItem').value;$('eventUseItem').replaceChildren();
@@ -198,6 +246,7 @@
       run(async()=>{await rpc('movement',{...data,request_key:pendingUsage.key});pendingUsage=null;$('eventUseQuantity').value='';$('eventUseNote').value='';await onStockChanged();status('이 축제의 사용 수량과 재고를 저장했습니다. 매출을 추가로 만들지 않았습니다.');},'operationStatus');
     });
     return {isBusy:()=>busy,hasUnsavedSettings:()=>{rememberSettings();return settingsDrafts.size>0;},reloadDashboard,reloadInventory,refreshItems,selectEvent:()=>reloadInventory(true),close:()=>{
+      cancelDashboardRead();clearDashboardResults();setDashboardStatus('');
       inventoryRead?.abort();inventoryRead=null;++inventoryRevision;
       inventoryDrafts.clear();inventoryDraftEventId=null;pendingUsage=null;clearInventoryResults();
       settingsDrafts.clear();settingsRow=null;settingsOwner='';if(dialog.open&&!busy)dialog.close();
