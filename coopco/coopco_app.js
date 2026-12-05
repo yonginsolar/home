@@ -26,6 +26,9 @@ void (async () => {
   const nowYear = Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Seoul',year:'numeric'}).format());
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
   const readWaitMs=10000;
+  // Local-only measurements on an explicitly requested direct visit.
+  const measureBoot=location.pathname==='/'&&location.search==='?bootTiming=1';
+  let bootTiming=null;
   let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
   let authSubscription = null, sessionRead=null, sessionTurn=0;
   let portalRead=null, bootRetry=null, scopeRetry=null;
@@ -1006,6 +1009,16 @@ void (async () => {
     $('dashboard').setAttribute('aria-busy',String(busy));
     $('report-open').disabled=busy;
   }
+  function finishBootTiming(timing) {
+    if(!timing)return;
+    const end=performance.now();
+    Object.assign($('app').dataset,{
+      bootPageMs:Math.round(timing.start),
+      bootSessionMs:Math.round(timing.end-timing.start),
+      bootDataMs:Math.round(end-timing.end),
+      bootTotalMs:Math.round(end)
+    });
+  }
   async function refreshScope(scope=scopeArgs()) {
     if(!identity||$('dashboard').hidden||personalOnly) return;
     if(manageConnections&&$('app').getAttribute('aria-busy')==='true'){
@@ -1046,6 +1059,9 @@ void (async () => {
   }
   async function load(manage=false, supplied=null) {
     const seq=++sequence, partnerTurn=++partnerRequest, owner=identity, run=newPortalRead();
+    const bootScope=!manage&&supplied===null&&!externalEnabled?scopeArgs():null;
+    const timing=bootScope?bootTiming:null;
+    bootTiming=null;
     personalOnly=false;document.body.removeAttribute('data-personal-only');
     resetExternal();
     manageConnections=manage;
@@ -1057,15 +1073,24 @@ void (async () => {
       void read('coopco_list_partner_coops').then(partners=>{
         if(partnerTurn===partnerRequest&&owner===identity)drawPartners(partners);
       },()=>{});
-      const items=supplied??await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
-      if (seq!==sequence) return;
+      let items=supplied, dashboard=null;
+      if(bootScope){
+        const result=await run.wait(signal=>request('coopco_get_portal_bootstrap',bootScope,signal));
+        if(seq!==sequence||owner!==identity)return;
+        if(!Array.isArray(result?.connections)||!Array.isArray(result?.dashboard))
+          throw new Error('PORTAL_BOOTSTRAP_RESPONSE');
+        ({connections:items,dashboard}=result);
+      }else if(items===null)items=await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
+      if (seq!==sequence||owner!==identity) return;
       if (manage||(!externalEnabled&&!items.some(x=>x.consent_status==='active'))) {
-        rows=[]; connections(items); status(); return;
+        rows=[]; connections(items); status(); finishBootTiming(timing); return;
       }
-      const scope=scopeArgs();
+      const scope=bootScope??scopeArgs();
       if(!personalLoaded)void loadPersonal();
-      const [data,external]=await run.wait(signal=>Promise.all([read('coopco_get_my_dashboard',scope,signal),externalRows(null,signal)]));
-      if (seq!==sequence) return;
+      const [data,external]=dashboard===null
+        ?await run.wait(signal=>Promise.all([read('coopco_get_my_dashboard',scope,signal),externalRows(null,signal)]))
+        :[dashboard,[]];
+      if (seq!==sequence||owner!==identity) return;
       rows=[...data,...external];
       displayedScope=scope;
       if (!rows.length) {
@@ -1076,11 +1101,11 @@ void (async () => {
             showDashboard();status();void showExternal(false,seq);return;
           }
         }
-        const refreshed=await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
-        if(seq===sequence){ connections(refreshed); status(); }
+        const refreshed=dashboard===null?await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal)):items;
+        if(seq===sequence&&owner===identity){ connections(refreshed); status(); finishBootTiming(timing); }
         return;
       }
-      showDashboard(); status();
+      showDashboard(); status(); finishBootTiming(timing);
       if(externalEnabled)void showExternal(false,seq);
       void refreshPromo(tab==='promo');
     } catch(error) {
@@ -1121,9 +1146,11 @@ void (async () => {
           if(error) { view('login'); status('메일의 인증을 완료할 수 없습니다. 인증메일을 다시 받아 주세요.',true); return; }
         }
       }
+      const timingStart=measureBoot&&turn===1?performance.now():null;
       const {data,error}=await run.wait(()=>api.auth.getSession());
       if(turn!==sessionTurn)return;
       if(error)throw error;
+      if(timingStart!==null&&data.session?.user?.id)bootTiming={start:timingStart,end:performance.now()};
       acceptSession(data.session);
       authSubscription=api.auth.onAuthStateChange((event,session)=>{
         if (event!=='TOKEN_REFRESHED' || session?.user?.id!==identity)
