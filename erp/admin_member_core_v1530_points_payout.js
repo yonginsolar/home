@@ -1100,6 +1100,12 @@ function retryMemberRosterRead() {
     if (!read || read.pending || !read.failed || !read.retryable || !isCurrentMemberRosterRead(read)) return Promise.resolve(false);
     return fetchMembers({ retry: true });
 }
+function clearMemberRosterRows() {
+    document.getElementById('memberListBody')?.replaceChildren();
+    document.getElementById('memberListPagination')?.style.setProperty('display','none','important');
+    const meta = document.getElementById('memberListMeta');
+    if (meta) meta.textContent = '';
+}
 const ADMIN_MEMBER_SELECT_COLUMNS = [
     'id',
     'member_id',
@@ -3368,23 +3374,71 @@ reader.readAsArrayBuffer(file);
 // [기능 3] 공지사항 관리
 // ================================================================
 // 직접 작성한 공지만 불러옵니다. 전자결재에서 승인된 공문은 공문 관리에서 다룹니다.
+// List reads own their tenant, visible pane and cancellation independently of editor drafts.
+const adminSiteListReads = new Map();
+function adminSiteListOwner(paneId) {
+    if (!adminCertificateAuthId || !g_adminMemberRuntime?.coop_id || g_adminMemberRuntime.is_active === false
+        || window.frameElement?.hidden || document.getElementById('main-system')?.classList.contains('hidden')) return '';
+    const notice = paneId === 'tab-notices';
+    const mainId = notice ? paneId : 'tab-site';
+    const scope = notice ? 'notices' : 'site';
+    if (!canAccessAdminMemberTab(scope) || !document.getElementById(mainId)?.classList.contains('active')
+        || !document.getElementById(paneId)?.classList.contains('active')) return '';
+    return JSON.stringify([adminCertificateAuthId,g_adminMemberRuntime.coop_id,paneId]);
+}
+function cancelAdminSiteListReads(predicate = () => true) {
+    for (const [key,read] of adminSiteListReads) if (predicate(read)) {
+        adminSiteListReads.delete(key);
+        read.controller.abort();
+    }
+}
+function beginAdminSiteListRead(key, paneId) {
+    const owner = adminSiteListOwner(paneId);
+    if (!owner) return null;
+    cancelAdminSiteListReads(read => read.key === key);
+    const read = {key,paneId,owner,runtime:g_adminMemberRuntime,controller:new AbortController()};
+    adminSiteListReads.set(key,read);
+    return read;
+}
+function isAdminSiteListReadCurrent(read) {
+    return adminSiteListReads.get(read.key) === read && read.runtime === g_adminMemberRuntime
+        && read.owner === adminSiteListOwner(read.paneId);
+}
+function finishAdminSiteListRead(read) {
+    if (adminSiteListReads.get(read.key) === read) adminSiteListReads.delete(read.key);
+}
+function runAdminMemberRead(makeQuery, signal, timeoutMs = 10000) {
+    return window.ERPReadDeadline.run(inner => window.ERPReadDeadline.query(makeQuery(), inner), {signal,timeoutMs});
+}
+function setAdminListStatus(id, phase, message = '') {
+    const status = document.getElementById(id);
+    if (!status) return;
+    status.dataset.readState = phase;
+    status.textContent = message;
+    status.classList.toggle('text-danger',phase === 'error');
+    status.classList.toggle('text-muted',phase !== 'error');
+}
+
 async function fetchNotices() {
-    const tbody = document.getElementById('noticeListBody');
-    if (!tbody) return false;
-    const status = document.getElementById('notice-list-status');
-    if (status) status.textContent = '공지사항을 불러오는 중입니다…';
+    const tbody = document.getElementById('noticeListBody'), read = beginAdminSiteListRead('notices','tab-notices');
+    if (!tbody || !read) return false;
+    tbody.replaceChildren();
+    tbody.setAttribute('aria-busy','true');
+    setAdminListStatus('notice-list-status','loading','공지사항을 불러오는 중입니다…');
     try {
-    const { data, error } = await scopeAdminTenant(
+    const { data, error } = await runAdminMemberRead(() => scopeAdminTenant(
         _supabase
             .from('coop_notices')
             .select('id,title,category,status,is_members_only,created_at')
             .is('source_approval_id', null)
-    ).order('created_at', { ascending: false });
+    ).order('created_at', { ascending: false }), read.controller.signal);
 
+    if (!isAdminSiteListReadCurrent(read)) return false;
     if (error) throw error;
-    if (status) status.textContent = '';
+    if (!Array.isArray(data)) throw new Error('NOTICE_LIST_INVALID');
+    setAdminListStatus('notice-list-status','ready');
 
-    if(!data || data.length===0) {
+    if(data.length===0) {
         tbody.innerHTML='<tr><td colspan="6" class="text-center py-3">글이 없습니다.</td></tr>';
         return true;
     }
@@ -3419,9 +3473,15 @@ async function fetchNotices() {
     });
     return true;
     } catch (error) {
+        if (!isAdminSiteListReadCurrent(read)) return false;
         CoopSafeLog.error('공지사항 목록 로딩 실패:', error);
-        if (status) status.textContent = '최신 공지 목록을 불러오지 못했습니다. 잠시 후 공지사항 탭을 다시 눌러주세요.';
+        setAdminListStatus('notice-list-status','error',error?.code === 'ERP_READ_TIMEOUT'
+            ? '공지 조회가 지연되고 있습니다. 공지사항 탭을 다시 눌러 주세요.'
+            : '공지사항을 불러오지 못했습니다. 공지사항 탭을 다시 눌러 주세요.');
         return false;
+    } finally {
+        if (isAdminSiteListReadCurrent(read)) tbody.setAttribute('aria-busy','false');
+        finishAdminSiteListRead(read);
     }
 }
 
@@ -3954,7 +4014,6 @@ tbody.innerHTML = '';
 if(error || !data) {
 if (error) CoopSafeLog.error("[fetchPlants] failed:", error);
 g_plants = []; // 데이터 없으면 빈 배열
-updatePowerGenerationPlantOptions();
 return;
 }
 
@@ -3962,7 +4021,6 @@ g_plants = data; // ★ 핵심: 목록을 전역 변수에 저장 (나중에 순
 
 if(data.length === 0) {
 tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">등록된 발전소가 없습니다.</td></tr>';
-updatePowerGenerationPlantOptions();
 return;
 }
 
@@ -3988,7 +4046,6 @@ tbody.innerHTML += `<tr>
                    </td>
                </tr>`;
 });
-updatePowerGenerationPlantOptions();
 }
 // [수정] 발전소 모달 열기 (순서 자동 계산)
 // [수정 2] 발전소 모달 열기 (순서 자동 계산 + 빈칸 0 처리)
@@ -3999,18 +4056,21 @@ updatePowerGenerationPlantOptions();
 // --- 연혁 ---
 // 독립 연혁과 우리 소식에서 재사용하는 주요 연혁을 함께 불러온다.
 async function fetchHistory() {
-const { data, error } = await scopeAdminTenant(_supabase.from('site_documents').select('*'))
+const read = beginAdminSiteListRead('history','sub-history');
+const tbody = document.getElementById('historyListBody');
+if (!tbody || !read) return false;
+tbody.replaceChildren();
+tbody.setAttribute('aria-busy','true');
+setAdminListStatus('history-list-status','loading','연혁을 불러오는 중입니다…');
+try {
+const { data, error } = await runAdminMemberRead(() => scopeAdminTenant(_supabase.from('site_documents').select('*'))
   .in('category', ['history', 'activity'])
   .order('event_date', {ascending:false})
-  .order('updated_at', {ascending:false});
-const tbody = document.getElementById('historyListBody');
-tbody.innerHTML = '';
-if (error) {
-CoopSafeLog.error("[fetchHistory] failed:", error);
-tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-danger">연혁을 불러오지 못했습니다.</td></tr>';
-return false;
-}
-const historyRows = (Array.isArray(data) ? data : []).filter((row) => row.category === 'history' || row.is_history_milestone === true);
+  .order('updated_at', {ascending:false}),read.controller.signal);
+if (!isAdminSiteListReadCurrent(read)) return false;
+if (error || !Array.isArray(data)) throw error || new Error('HISTORY_READ_INVALID');
+setAdminListStatus('history-list-status','ready');
+const historyRows = data.filter((row) => row.category === 'history' || row.is_history_milestone === true);
 if (historyRows.length === 0) {
 tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">등록된 연혁이 없습니다.</td></tr>';
 return true;
@@ -4036,6 +4096,17 @@ tbody.innerHTML += `<tr class="${isLinkedActivity ? 'site-history-linked-row' : 
                </tr>`;
 });
 return true;
+} catch (error) {
+if (!isAdminSiteListReadCurrent(read)) return false;
+CoopSafeLog.error("[fetchHistory] failed:", error);
+setAdminListStatus('history-list-status','error',error?.code === 'ERP_READ_TIMEOUT'
+    ? '연혁 조회가 지연되고 있습니다. 연혁 탭을 다시 눌러 주세요.'
+    : '연혁을 불러오지 못했습니다. 연혁 탭을 다시 눌러 주세요.');
+return false;
+} finally {
+if (isAdminSiteListReadCurrent(read)) tbody.setAttribute('aria-busy','false');
+finishAdminSiteListRead(read);
+}
 }
 let globalHistoryData = {
     ledger: [],
@@ -4571,12 +4642,59 @@ function ensureAdminMemberSiteReady() {
     return g_siteCodeRequest;
 }
 async function openAdminMemberSiteEditor() {
+    const wasReady = window.AdminMemberSite?.isInitialized();
     if (!(await ensureAdminMemberSiteReady())) return false;
     if (document.getElementById('tab-site')?.style.display === 'none') return true;
-    await loadInitialSiteSections();
+    const currentPane = wasReady && (adminSiteListOwner('sub-legal') ? openAdminMemberLegalPane() : refreshVisibleAdminMemberSiteList());
+    if (!currentPane) await loadInitialSiteSections();
     return true;
 }
 /* ADMIN_SITE_BOOT_END */
+
+function refreshVisibleAdminMemberSiteList() {
+    if (adminSiteListOwner('sub-history')) return fetchHistory();
+    if (adminSiteListOwner('sub-generation')) return fetchPowerGenerationLogs();
+    if (adminSiteListOwner('sub-faqs')) return window.fetchFaqs?.();
+    if (adminSiteListOwner('sub-partners')) return window.refreshSitePartnerPane?.();
+    return null;
+}
+
+let adminSiteLegalLoad = null;
+function syncAdminMemberLegalAssetsStatus() {
+    const status = document.getElementById('site-legal-assets-status');
+    const owner = adminSiteListOwner('sub-legal');
+    if (adminSiteLegalLoad && owner !== adminSiteLegalLoad.owner) adminSiteLegalLoad = null;
+    if (status) status.hidden = !owner || !['loading','error'].includes(status.dataset.readState);
+}
+async function openAdminMemberLegalPane(kind = '') {
+    const owner = adminSiteListOwner('sub-legal');
+    if (!owner) return false;
+    const read = {owner,runtime:g_adminMemberRuntime};
+    adminSiteLegalLoad = read;
+    const current = () => adminSiteLegalLoad === read && read.runtime === g_adminMemberRuntime
+        && owner === adminSiteListOwner('sub-legal');
+    if (!window.CoopSiteLegalEditor || !window.CoopSiteLegalSamples) {
+        setAdminListStatus('site-legal-assets-status','loading','가입 안내·약관 도구를 준비하고 있습니다…');
+    }
+    syncAdminMemberLegalAssetsStatus();
+    try {
+        const editor = await window.AdminMemberAssets.ensureSiteLegal();
+        if (!current()) return false;
+        editor.mount();
+        if (['signup_purpose','signup_privacy','terms','privacy'].includes(kind)) editor.select(kind);
+        setAdminListStatus('site-legal-assets-status','ready');
+        syncAdminMemberLegalAssetsStatus();
+        return await window.fetchSiteLegalDocuments();
+    } catch (error) {
+        if (!current()) return false;
+        CoopSafeLog.error('가입 안내·약관 도구 준비 실패:',error);
+        setAdminListStatus('site-legal-assets-status','error','가입 안내·약관 도구를 불러오지 못했습니다. 이 탭을 다시 눌러 주세요.');
+        syncAdminMemberLegalAssetsStatus();
+        return false;
+    } finally {
+        if (adminSiteLegalLoad === read) adminSiteLegalLoad = null;
+    }
+}
 
 let sitePlantAccess = null;
 function clearAdminMemberPlantPane() {
@@ -5127,22 +5245,25 @@ return `${year}-${month}`;
 function ensurePowerGenerationFiltersReady() {
 const monthInput = document.getElementById('power-generation-month');
 if (monthInput && !monthInput.value) monthInput.value = getCurrentKstMonthString();
-updatePowerGenerationPlantOptions();
 }
 
-function updatePowerGenerationPlantOptions() {
+function updatePowerGenerationPlantOptions({filterOnly = false} = {}) {
 const options = (Array.isArray(g_plants) ? g_plants : [])
 .slice()
 .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0) || String(a.name || '').localeCompare(String(b.name || '')));
 
 const filterEl = document.getElementById('power-generation-plant-filter');
 const modalEl = document.getElementById('power-generation-plant');
-if (filterEl) {
+if (filterOnly && filterEl) {
 const current = filterEl.value;
+const retainedLabel = filterEl.selectedOptions[0]?.textContent;
 filterEl.innerHTML = '<option value="">전체 발전소</option>' + options.map((plant) => `<option value="${escapeHtml(String(plant.id || ''))}">${escapeHtml(getPowerGenerationPlantOptionLabel(plant))}</option>`).join('');
-if (current && options.some((plant) => String(plant.id) === current)) filterEl.value = current;
+if (current) {
+    if (!options.some((plant) => String(plant.id) === current)) filterEl.add(new Option(retainedLabel || '선택한 발전소',current));
+    filterEl.value = current;
 }
-if (modalEl) {
+}
+if (!filterOnly && modalEl) {
 const current = modalEl.value;
 modalEl.innerHTML = options.map((plant) => `<option value="${escapeHtml(String(plant.id || ''))}">${escapeHtml(getPowerGenerationPlantOptionLabel(plant))}</option>`).join('');
 if (current && options.some((plant) => String(plant.id) === current)) modalEl.value = current;
@@ -5570,15 +5691,41 @@ document.getElementById('btn-real-delete').onclick = confirmDelete;
 new bootstrap.Modal(document.getElementById('deleteConfirmModal')).show();
 }
 
-async function fetchPowerGenerationStats() {
-const { data, error } = await _supabase.rpc('get_my_power_generation_stats');
-if (error) {
-CoopSafeLog.error("[fetchPowerGenerationStats] failed:", error);
-document.getElementById('power-generation-summary-note').innerText = '발전량 집계를 불러오지 못했습니다.';
-return;
+function syncPowerGenerationRetry() {
+    const retry = document.getElementById('retrySiteGeneration');
+    if (retry) retry.hidden = !['power-generation-summary-note','power-generation-list-status','power-generation-plant-status']
+        .some(id => document.getElementById(id)?.dataset.readState === 'error');
 }
 
-const stats = data || {};
+async function readPowerGenerationPart(key, id, makeQuery, apply, {pending,failed}) {
+    const read = beginAdminSiteListRead(key,'sub-generation');
+    if (!read) return false;
+    setAdminListStatus(id,'loading',pending);
+    syncPowerGenerationRetry();
+    try {
+        const {data,error} = await runAdminMemberRead(makeQuery,read.controller.signal);
+        if (!isAdminSiteListReadCurrent(read)) return false;
+        if (error) throw error;
+        setAdminListStatus(id,'ready');
+        apply(data);
+        return true;
+    } catch (error) {
+        if (!isAdminSiteListReadCurrent(read)) return false;
+        CoopSafeLog.error('[erp/admin_member] '+key+' unavailable',error);
+        setAdminListStatus(id,'error',error?.code === 'ERP_READ_TIMEOUT' ? '조회가 지연되고 있습니다. 다시 확인해 주세요.' : failed);
+        return false;
+    } finally {
+        if (isAdminSiteListReadCurrent(read)) syncPowerGenerationRetry();
+        finishAdminSiteListRead(read);
+    }
+}
+
+function fetchPowerGenerationStats() {
+for (const id of ['power-generation-latest-day','power-generation-month-total','power-generation-cumulative','power-generation-operating-count',
+  'power-generation-latest-date','power-generation-last-updated']) setText(id,'—');
+return readPowerGenerationPart('generation-stats','power-generation-summary-note',
+    () => _supabase.rpc('get_my_power_generation_stats'), stats => {
+if (!stats || typeof stats !== 'object' || Array.isArray(stats)) throw new Error('GENERATION_STATS_INVALID');
 document.getElementById('power-generation-latest-day').innerText = formatPowerGenerationKwh(stats.latest_day_total_kwh || 0);
 document.getElementById('power-generation-month-total').innerText = formatPowerGenerationKwh(stats.current_month_total_kwh || 0);
 document.getElementById('power-generation-cumulative').innerText = formatPowerGenerationKwh(stats.cumulative_total_kwh || 0);
@@ -5593,12 +5740,29 @@ const participationCount = Number(stats.participating_project_count || 0);
 document.getElementById('power-generation-summary-note').innerText = stats.latest_generation_date
 ? `홈페이지 발전 현황은 ${formatPowerGenerationDate(stats.latest_generation_date)} 입력값까지 집계합니다.${participationCount > 0 ? ' 참여 발전형은 설정된 반영 기준으로 계산됩니다.' : ''}`
 : '발전량을 입력하면 홈페이지 발전 현황이 이 데이터를 기준으로 집계됩니다.';
+}, {pending:'발전량 집계를 불러오는 중입니다…',failed:'발전량 집계를 불러오지 못했습니다.'});
+}
+
+function powerGenerationPlantNames() {
+    return new Map((Array.isArray(g_plants) ? g_plants : []).map(p => [String(p.id),p.name]));
+}
+function fetchPowerGenerationOptions() {
+return readPowerGenerationPart('generation-plants','power-generation-plant-status',
+    () => scopeAdminTenant(_supabase.from('site_power_plants').select('*')).order('display_order'), data => {
+    if (!Array.isArray(data)) throw new Error('GENERATION_PLANTS_INVALID');
+    g_plants = data;
+    updatePowerGenerationPlantOptions({filterOnly:true});
+    const names = powerGenerationPlantNames();
+    document.querySelectorAll('#powerGenerationListBody [data-generation-plant]').forEach(cell => {
+        cell.textContent = names.get(cell.dataset.generationPlant) || '—';
+    });
+}, {pending:'발전소 목록을 불러오는 중입니다…',failed:'발전소 목록을 불러오지 못했습니다.'});
 }
 
 function renderPowerGenerationRows(rows) {
 const tbody = document.getElementById('powerGenerationListBody');
 if (!tbody) return;
-const plantMap = new Map((Array.isArray(g_plants) ? g_plants : []).map((plant) => [String(plant.id), plant]));
+const plantMap = powerGenerationPlantNames();
 tbody.innerHTML = '';
 
 if (!Array.isArray(rows) || rows.length === 0) {
@@ -5607,15 +5771,15 @@ return;
 }
 
 rows.forEach((row) => {
-const plant = plantMap.get(String(row.plant_id || ''));
-const plantName = plant?.name || '-';
+const plantId = String(row.plant_id || '');
+const plantName = plantMap.get(plantId) || '—';
 const sourceLabel = String(row.source_type || '').toLowerCase() === 'api'
 ? '<span class="badge bg-info-subtle text-info border border-info-subtle">API</span>'
 : '<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">수동</span>';
 tbody.innerHTML += `
 <tr>
 <td class="text-center">${formatPowerGenerationDate(row.generation_date)}</td>
-<td>${escapeHtml(plantName)}</td>
+<td data-generation-plant="${escapeHtml(plantId)}">${escapeHtml(plantName)}</td>
 <td class="text-end fw-bold">${formatPowerGenerationKwh(row.generated_kwh)} kWh</td>
 <td class="text-center">${sourceLabel}</td>
 <td>${escapeHtml(row.note || '-')}</td>
@@ -5627,23 +5791,19 @@ tbody.innerHTML += `
 });
 }
 
-async function fetchPowerGenerationLogs() {
-const retry=document.getElementById('retrySiteGeneration');
-if(retry)retry.hidden=true;
-if (!Array.isArray(g_plants) || g_plants.length === 0) {
-await fetchPlants();
-}
+async function fetchPowerGenerationLogs({filtersOnly = false} = {}) {
+if (!adminSiteListOwner('sub-generation')) return false;
+const tbody = document.getElementById('powerGenerationListBody');
+if (!tbody) return false;
 ensurePowerGenerationFiltersReady();
-await fetchPowerGenerationStats();
-
-let query = scopeAdminTenant(_supabase
-.from('site_power_generation_logs')
-.select('*'))
-.order('generation_date', { ascending: false })
-.order('updated_at', { ascending: false })
-.limit(120);
-
 const monthValue = String(document.getElementById('power-generation-month')?.value || '').trim();
+const plantId = String(document.getElementById('power-generation-plant-filter')?.value || '').trim();
+tbody.replaceChildren();
+tbody.setAttribute('aria-busy','true');
+g_powerGenerationLogs = [];
+const rows = readPowerGenerationPart('generation-list','power-generation-list-status',() => {
+let query = scopeAdminTenant(_supabase.from('site_power_generation_logs').select('*'))
+    .order('generation_date', { ascending: false }).order('updated_at', { ascending: false }).limit(120);
 if (monthValue) {
 const [year, month] = monthValue.split('-').map((v) => Number(v));
 if (Number.isFinite(year) && Number.isFinite(month)) {
@@ -5653,20 +5813,20 @@ const monthEnd = `${year}-${String(month).padStart(2, '0')}-${String(monthEndDat
 query = query.gte('generation_date', monthStart).lte('generation_date', monthEnd);
 }
 }
-
-const plantId = String(document.getElementById('power-generation-plant-filter')?.value || '').trim();
 if (plantId) query = query.eq('plant_id', plantId);
-
-const { data, error } = await query;
-if (error) {
-if(retry)retry.hidden=false;
-CoopSafeLog.error("[fetchPowerGenerationLogs] failed:", error);
-myAlert('발전량 기록을 불러오지 못했습니다: ' + error.message, 'error');
-return;
-}
-
-g_powerGenerationLogs = Array.isArray(data) ? data : [];
+return query;
+}, data => {
+if (!Array.isArray(data)) throw new Error('GENERATION_LOGS_INVALID');
+g_powerGenerationLogs = data;
 renderPowerGenerationRows(g_powerGenerationLogs);
+}, {pending:'발전량 기록을 불러오는 중입니다…',failed:'발전량 기록을 불러오지 못했습니다.'});
+// A filter change must not restart the two independent reads, or delay the table.
+if (!filtersOnly) { void fetchPowerGenerationOptions(); void fetchPowerGenerationStats(); }
+try {
+    return await rows;
+} finally {
+    if (!adminSiteListReads.has('generation-list')) tbody.setAttribute('aria-busy','false');
+}
 }
 
 async function openPowerGenerationModal(id) {
@@ -7095,6 +7255,10 @@ function applyAdminMemberRuntimeUi(runtime) {
 if (g_adminMemberRuntime !== runtime) cancelMemberExportPreparation();
 const oldInformationScope = g_adminMemberRuntime?.coop_id;
 g_adminMemberRuntime = runtime && typeof runtime === 'object' ? runtime : null;
+if (oldInformationScope !== g_adminMemberRuntime?.coop_id) {
+    cancelAdminSiteListReads();
+    g_plants = [];
+}
 const donationRegisterAction = document.getElementById('donation-register-action');
 if (donationRegisterAction) donationRegisterAction.hidden = !canRegisterAdminMemberDonation();
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canManageHcrecReferralWorkspace()) {
@@ -7291,9 +7455,7 @@ if (requestedSub === 'legal' && hasAdminMemberScopePermission('site_admin') && i
 if (!(await ensureAdminMemberSiteReady())) return;
 selectAdminMemberSiteSubTab('sub-legal');
 CoopHomeVisualEditor.select('legal', false);
-await fetchSiteLegalDocuments();
-const kind = params.get('document');
-if (['signup_purpose','signup_privacy','terms','privacy'].includes(kind)) CoopSiteLegalEditor.select(kind);
+await openAdminMemberLegalPane(params.get('document'));
 }
 if (requestedSub === 'plants') {
 if (!(await ensureAdminMemberSiteReady())) return;
@@ -7374,7 +7536,9 @@ function switchTab(tabName, options = {}) {
 
     if ((tabName === 'members' || tabName === 'referrals') && document.getElementById('tab-' + tabName)?.classList.contains('active')) return;
     if (tabName!=='notices') ++memberNoticeIntent;
+    cancelAdminSiteListReads(read => read.paneId === 'tab-notices' ? tabName !== 'notices' : tabName !== 'site');
     if (tabName!=='site') window.AdminMemberSite?.cancelPendingPhoto?.();
+    if (tabName!=='site') adminSiteLegalLoad = null;
     if (tabName !== 'referrals') pauseHcrecReferralWorkspace();
     if (tabName !== 'funds-manage') {pendingPointsView='';leaveHwaseongActivityPoints();}
     if (tabName !== 'members') memberBankImportController?.pause();
@@ -7542,11 +7706,11 @@ function fetchMemberReturnSummary() {
         return Promise.resolve(null);
     }
     if (memberReturnSummaryRequest?.pending && isCurrentMemberReturnSummaryRead(memberReturnSummaryRequest)) return memberReturnSummaryRequest.promise;
-    const request = {owner,revision:++memberReturnSummaryRevision,pending:true,promise:null};
+    const request = {owner,revision:++memberReturnSummaryRevision,controller:new AbortController(),pending:true,promise:null};
     memberReturnSummaryRequest = request;
     request.promise = (async () => {
         try {
-            const { data, error } = await _supabase.rpc('admin_get_member_return_summary');
+            const { data, error } = await runAdminMemberRead(() => _supabase.rpc('admin_get_member_return_summary'),request.controller.signal);
             if (!isCurrentMemberReturnSummaryRead(request)) return null;
             if (error) throw error;
             if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('INVALID_MEMBER_RETURN_SUMMARY');
@@ -7589,18 +7753,22 @@ async function loadDashboard() {
         return;
     }
     if (adminDashboardRequest?.pending && isCurrentAdminDashboardRead(adminDashboardRequest)) return adminDashboardRequest.promise;
-    const request = {owner,runtime:g_adminMemberRuntime,identity:adminCertificateAuthId,revision:++adminDashboardRevision,applicationRevision:applicationListRevision,pending:true,promise:null};
+    const request = {owner,runtime:g_adminMemberRuntime,identity:adminCertificateAuthId,revision:++adminDashboardRevision,applicationRevision:applicationListRevision,controller:new AbortController(),pending:true,promise:null};
     adminDashboardRequest = request;
+    setAdminListStatus('admin-dashboard-read-status','loading','조합원 현황을 불러오는 중입니다…');
+    document.getElementById('admin-dashboard-read-retry')?.setAttribute('hidden','');
     request.promise = (async () => { try {
         const dashboard = await window.AdminMemberAssets.ensureDashboard();
         if (!isCurrentAdminDashboardRead(request)) return;
         return await dashboard.load({
+            signal: request.controller.signal,
             isCurrent: () => isCurrentAdminDashboardRead(request),
             isPendingCountCurrent: () => isCurrentAdminDashboardRead(request) && request.applicationRevision === applicationListRevision
         });
     } catch (_) {
         if (!isCurrentAdminDashboardRead(request)) return;
-        myAlert('대시보드를 불러오지 못했습니다. 입력한 내용은 유지됩니다. 잠시 후 다시 시도해 주세요.', 'error');
+        setAdminListStatus('admin-dashboard-read-status','error','대시보드를 불러오지 못했습니다.');
+        document.getElementById('admin-dashboard-read-retry')?.removeAttribute('hidden');
     } finally { request.pending = false; } })();
     return request.promise;
 }
@@ -7819,6 +7987,7 @@ async function fetchMembers(options = {}) {
     invalidateMemberRosterRead(options.retry === true);
     const read = { actor, coop, pane, queryKey, revision: ++g_member_fetch_revision, controller: new AbortController(), pending: true, failed: false, retryable: false, message: '', timer: null, cancelWait: null, promise: null };
     memberRosterRead = read;
+    clearMemberRosterRows();
     setMemberRosterReadBusy(true, '', options.retry === true);
     read.promise = (async () => {
     try {
@@ -7835,8 +8004,12 @@ async function fetchMembers(options = {}) {
         if (!isCurrentMemberRosterRead(read)) return false;
         if (error) throw Object.assign(new Error(error.message || 'ROSTER_READ_FAILED'), { code: error.code, status: status || error.status });
 
-        const list = Array.isArray(data?.rows) ? data.rows : [];
-        g_member_total_count = Number(data?.total_count || 0);
+        const list = data?.rows;
+        const count = Number(data?.total_count);
+        if (!Array.isArray(list) || data?.total_count == null || !Number.isFinite(count) || count < 0) {
+            throw new Error('ROSTER_READ_INVALID');
+        }
+        g_member_total_count = count;
         if (g_member_page > 0 && list.length === 0 && g_member_total_count > 0) {
             g_member_page = Math.max(0, Math.ceil(g_member_total_count / g_member_page_size) - 1);
             return fetchMembers();
@@ -8126,6 +8299,7 @@ let adminDashboardResume = null;
 
 function invalidateAdminDashboardRead() {
     adminDashboardRevision++;
+    adminDashboardRequest?.controller.abort();
     adminDashboardRequest = null;
     adminDashboardResume = null;
 }
@@ -8135,12 +8309,14 @@ function isCurrentAdminDashboardRead(request) {
         && request.runtime === g_adminMemberRuntime && request.identity === adminCertificateAuthId
         && !!owner && request.owner === owner && canAccessAdminMemberTab('dashboard')
         && isAdminMemberRuntimeModuleEnabled('member_admin') && !window.frameElement?.hidden
+        && document.getElementById('tab-dashboard')?.classList.contains('active')
         && !document.getElementById('main-system')?.classList.contains('hidden');
 }
 window.addEventListener('pagehide', invalidateAdminDashboardRead);
 
 function invalidateMemberReturnSummaryRead() {
     memberReturnSummaryRevision++;
+    memberReturnSummaryRequest?.controller.abort();
     memberReturnSummaryRequest = null;
     memberReturnSummaryResume = null;
 }
@@ -8242,6 +8418,7 @@ function isCurrentUsageLedgerRead(request) {
 }
 function invalidateApplicationListRead() {
     applicationListRevision++;
+    applicationListRequest?.controller.abort();
     applicationListRequest = null;
     applicationListResume = null;
 }
@@ -10111,6 +10288,15 @@ function bindAdminCertificateContext(authId) {
             invalidateAdminCertificatePreparation();
             invalidateMemberRosterRead();
             adminCertificateAuthId = '';
+            cancelAdminSiteListReads();
+            g_plants = [];
+            invalidateApplicationListRead();
+            invalidateMemberReturnSummaryRead();
+            invalidateAdminDashboardRead();
+            clearMemberRosterRows();
+            for (const id of ['noticeListBody','appListBody','powerGenerationListBody','historyListBody','partnerActiveBody','partnerPendingBody','faqListBody']) {
+                document.getElementById(id)?.replaceChildren();
+            }
             adminRulesResume=null;cancelAdminRulesRead();
             document.getElementById('docListBody')?.replaceChildren();
             pendingPointsView='';
@@ -10137,6 +10323,8 @@ function bindAdminCertificateContext(authId) {
             if (frame.hidden || records.some(record => record.oldValue === null)) {
                 ++memberNoticeIntent;
                 window.AdminMemberSite?.cancelPendingPhoto?.();
+                adminSiteLegalLoad = null;
+                cancelAdminSiteListReads();
                 invalidateAdminCertificatePreparation();
                 cancelMemberConsultRead();
                 cancelMemberFamilyRead();
@@ -10185,7 +10373,7 @@ function bindAdminCertificateContext(authId) {
         observer.observe(frame, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
         window.addEventListener('pagehide', () => {invalidateMemberRosterRead();observer.disconnect();memberFundListResume=null;memberFundRefreshSequence++;}, { once: true });
     }
-    window.addEventListener('pagehide', () => { adminRulesResume=null;cancelAdminRulesRead();++memberNoticeIntent;window.AdminMemberSite?.cancelPendingPhoto?.();cancelMemberFamilyRead(); cancelMemberConsultRead(); invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); });
+    window.addEventListener('pagehide', () => { adminRulesResume=null;cancelAdminRulesRead();++memberNoticeIntent;cancelAdminSiteListReads();window.AdminMemberSite?.cancelPendingPhoto?.();cancelMemberFamilyRead(); cancelMemberConsultRead(); invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); clearMemberReferralDetail(); } else { void openMemberReferralDetail(); } });
 }
 
@@ -12772,7 +12960,7 @@ async function initializeAdminMember() {
     // This settings read does not depend on the roster or other deep-link loaders.
     void openAdminMemberAdmissionPolicyDeepLink(new URLSearchParams(window.location.search));
     await openAdminMemberActivityDeepLink();
-    await openAdminMemberSiteSubDeepLink();
+    void openAdminMemberSiteSubDeepLink();
     if (ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' && canAccessAdminMemberTab('members') && hasAdminMemberScopePermission('member_admin') && isAdminMemberRuntimeModuleEnabled('member_admin') && workEntry.get('sub') === 'signup-pending') {
         goToPendingMembers();
     }
@@ -12862,6 +13050,26 @@ async function initializeAdminMember() {
             else if (pane === 'tab-applications') await Promise.all([requestApplicationListRefresh(sequence),fetchMemberReturnSummary()]);
             else if (pane === 'tab-funds-manage') await Promise.all([requestMemberFundListRefresh(sequence),canAccessAdminMemberTab('applications')?fetchMemberReturnSummary():null]);
         }};
+        window.ErpWorkspaceResume?.notifyReady?.();
+    } else if (ADMIN_MEMBER_PAGE_SCOPE === 'site_admin') {
+        const guard = window.ErpRuntimeGuard;
+        window.ErpWorkspaceTask = {
+            ready:true,
+            authorizeAccess({runtime,actorId}) {
+                return !!actorId && actorId === adminCertificateAuthId && !!runtime?.coop_id && runtime.coop_id === g_adminMemberRuntime?.coop_id
+                    && runtime.is_active !== false && guard.isModuleEnabled(runtime,'site_admin') && guard.isModuleAssigned(runtime,'site_admin')
+                    && Array.isArray(runtime.effective_permissions) && runtime.effective_permissions.some(key=>key==='site.admin'||key==='member.admin')
+                    && canAccessAdminMemberTab('site');
+            },
+            async refresh(context = {}) {
+                if (!this.authorizeAccess(context)) throw new Error('ERP_TASK_ACCESS_DENIED');
+                if (context.dirty || document.querySelector('.modal.show,dialog[open]')) return;
+                if (adminSiteListOwner('tab-notices')) return fetchNotices();
+                if (adminSiteListOwner('sub-legal')) return openAdminMemberLegalPane();
+                // Do not reload settings, stored editor drafts or their selected files.
+                return refreshVisibleAdminMemberSiteList();
+            }
+        };
         window.ErpWorkspaceResume?.notifyReady?.();
     } else {
         window.ErpWorkspaceResume.register({modules:runtimeModuleKeys,refresh:async()=>{
@@ -15788,9 +15996,10 @@ let g_application_member_request_sequence = 0;
 let g_application_rejection_context = null;
 let g_application_rejection_in_flight = false;
 
-async function listProxyMemberExitWorkflows() {
-    const result = await _supabase.rpc('admin_list_proxy_member_exit_workflows');
-    if (result.error?.code === 'PGRST202') return _supabase.rpc('admin_list_member_exit_workflows');
+async function listProxyMemberExitWorkflows(signal) {
+    const request = name => window.ERPReadDeadline.query(_supabase.rpc(name),signal);
+    const result = await request('admin_list_proxy_member_exit_workflows');
+    if (result.error?.code === 'PGRST202' && !signal?.aborted) return request('admin_list_member_exit_workflows');
     return result;
 }
 
@@ -15803,9 +16012,10 @@ function fetchApplications() {
     if (!tbody || !owner || !canAccessAdminMemberTab('applications') || window.frameElement?.hidden
         || !(pane?.classList.contains('active') || pane?.style.display === 'block')) return Promise.resolve();
     if (applicationListRequest?.pending && isCurrentApplicationListRead(applicationListRequest)) return applicationListRequest.promise;
-    const request = {owner,revision:++applicationListRevision,pending:true,promise:null};
+    const request = {owner,revision:++applicationListRevision,controller:new AbortController(),phase:'loading',pending:true,promise:null};
     applicationListRequest = request;
-    tbody.innerHTML = '<tr><td colspan="7" class="py-5"><div class="spinner-border spinner-border-sm text-primary"></div> 로딩중...</td></tr>';
+    renderAppList();
+    updateAppTypeCounts(false);
     request.promise = (async () => {
         try {
             // Start together so workspace/list callers share one in-flight summary,
@@ -15813,11 +16023,11 @@ function fetchApplications() {
             void Promise.resolve(fetchMemberReturnSummary()).catch(error => {
                 if (isCurrentApplicationListRead(request)) CoopSafeLog.error('[erp/admin_member] application summary failed', error);
             });
-            const [applicationsResult, withdrawalResult] = await Promise.all([
-                scopeAdminTenant(_supabase.from('coop_applications').select('*'))
-                    .order('created_at', { ascending: false }).limit(100),
-                listProxyMemberExitWorkflows()
-            ]);
+            const [applicationsResult, withdrawalResult] = await window.ERPReadDeadline.run(signal => Promise.all([
+                window.ERPReadDeadline.query(scopeAdminTenant(_supabase.from('coop_applications').select('*'))
+                    .order('created_at', { ascending: false }).limit(100), signal),
+                listProxyMemberExitWorkflows(signal)
+            ]), {signal:request.controller.signal});
             if (!isCurrentApplicationListRead(request)) return;
             if (applicationsResult.error) throw applicationsResult.error;
             if (withdrawalResult.error) throw withdrawalResult.error;
@@ -15825,12 +16035,14 @@ function fetchApplications() {
             const workflows = new Map(withdrawalResult.data.map(row => [String(row.application_id),row]));
             g_apps = applicationsResult.data;
             g_withdrawal_workflows = workflows;
+            request.phase = 'ready';
             renderAppList();
             updateAppBadges();
         } catch (error) {
             if (!isCurrentApplicationListRead(request)) return;
             CoopSafeLog.error('[erp/admin_member] application list failed', error);
-            tbody.innerHTML = '<tr><td colspan="7" class="text-danger py-4">신청 내역을 불러오지 못했습니다. <button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="fetchApplications()">다시 조회</button></td></tr>';
+            request.phase = error?.code === 'ERP_READ_TIMEOUT' ? 'timeout' : 'error';
+            renderAppList();
         } finally {
             request.pending = false;
         }
@@ -15849,7 +16061,24 @@ function isApplicationWorkPending(app) {
 // 2. 화면 렌더링 (필터 적용)
 function renderAppList() {
     const tbody = document.getElementById('appListBody');
-    tbody.innerHTML = '';
+    if (!tbody) return;
+    const read = applicationListRequest;
+    if (!isCurrentApplicationListRead(read)) return;
+    if (read.phase !== 'ready') {
+        const loading = read.phase === 'loading';
+        // The local filters may change while loading or failed, but never redraw the prior rows.
+        if (tbody.dataset.applicationPhase !== read.phase) {
+            const message = loading ? '신청 내역을 불러오는 중입니다…' : read.phase === 'timeout'
+                ? '신청 내역 조회가 지연되고 있습니다.' : '신청 내역을 불러오지 못했습니다.';
+            tbody.innerHTML = `<tr><td colspan="7" class="py-4 ${loading?'text-muted':'text-danger'}"><span role="status">${message}</span>${loading?'':' <button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="void fetchApplications()">다시 조회</button>'}</td></tr>`;
+        }
+        tbody.dataset.applicationPhase = read.phase;
+        tbody.setAttribute('aria-busy',String(loading));
+        return;
+    }
+    tbody.dataset.applicationPhase = 'ready';
+    tbody.setAttribute('aria-busy','false');
+    tbody.replaceChildren();
 
     // 탭 필터링
     const list = g_apps.filter(item => {
@@ -16888,14 +17117,18 @@ function updateAppBadges(pendingCountOverride = null) {
         else sideEl.classList.add('hidden');
     }
 
+    updateAppTypeCounts(applicationListRequest?.phase === 'ready' && isCurrentApplicationListRead(applicationListRequest));
+} // End of updateAppBadges
+
+function updateAppTypeCounts(ready) {
     const setTypeCount = (id, count) => {
         const el = document.getElementById(id);
-        if (el) el.innerText = count;
+        if (el) el.innerText = ready ? count : '—';
     };
     setTypeCount('app-type-extra-count', g_apps.filter(a => a.type === 'extra' && isApplicationWorkPending(a)).length);
     setTypeCount('app-type-governance-count', g_apps.filter(a => ['reduction', 'withdraw', 'rejoin'].includes(a.type) && isApplicationWorkPending(a)).length);
     setTypeCount('app-type-all-count', g_apps.filter(isApplicationWorkPending).length);
-} // End of updateAppBadges
+}
 
 // ================================================================
 // [신규 기능] 대리 접수 (Proxy)

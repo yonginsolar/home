@@ -61,7 +61,9 @@
       if(id==='docs'){lastPane=activePane();docsSelected=true;}
       else{
         docsSelected=false;lastByGroup.set(groupFor(id)[0],id);
-        if(id!==activePane())link(id).click();
+        const status = {history:'history-list-status',partners:'partner-list-status',legal:'site-legal-assets-status'}[id];
+        // A click on a selected list tab only repeats a failed read, never pulls a confirmed editor draft again.
+        if(id!==activePane() || (status && document.getElementById(status)?.dataset.readState==='error')) link(id).click();
       }
       sync();return true;
     }
