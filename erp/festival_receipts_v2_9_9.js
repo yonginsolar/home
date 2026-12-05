@@ -187,8 +187,9 @@
     return tabButtons.find(tab => tab.getAttribute('aria-selected') === 'true')?.dataset.panel;
   }
 
-  async function recordsRpc(action, data = {}) {
-    const result = await client.rpc('festival_event_records', { p_action: action, p_data: data });
+  async function recordsRpc(action, data = {}, {signal} = {}) {
+    const request=client.rpc('festival_event_records',{p_action:action,p_data:data});
+    const result=await (signal?window.ERPReadDeadline.query(request,signal):request);
     if (result.error) throw new Error(result.error.message);
     return result.data;
   }
@@ -304,6 +305,8 @@
     syncSaleDraftStatus();
     if (!previousCanSell && eventById(id)?.is_active) showTab('salePanel');
     renderSales(); renderVouchers(); renderReceipts();
+    // Material fees own their read state and must not lock the festival picker.
+    void incomeController?.selectEvent();
     if (!id) { $('eventWorkspace').setAttribute('aria-busy', 'false'); return; }
     eventBusy = true; $('saleEvent').disabled = true;
     $('eventWorkspace').setAttribute('aria-busy', 'true');
@@ -311,7 +314,7 @@
     try {
       const panels = eventById(id)?.no_cash_sales
         ? ['salesPanel','voucherPanel','receiptsPanel'] : [activePanelId()];
-      await Promise.all([...panels.map(panel => ensurePanel(panel)), incomeController?.selectEvent(),workspaceTools?.selectEvent()]);
+      await Promise.all([...panels.map(panel => ensurePanel(panel)),workspaceTools?.selectEvent()]);
       if (revision === scopeRevision) syncEventHeading();
       if (revision === scopeRevision) await ensurePanel(activePanelId());
     } catch (error) {
@@ -1882,6 +1885,7 @@
       $('openEventDialog').disabled = true;
       if (eventDialog.open) eventDialog.close();
       workspaceTools?.close();
+      incomeController?.close();
       $('accessStatus').textContent = '로그아웃되었습니다. 다시 로그인해 주세요.';
     }
   });
@@ -1936,8 +1940,8 @@
         beginRead,
         getEvents: () => eventContext.events || [],
         getSelectedEvent: () => eventById(selectedEventId),
-        rpc: async (action, data) => {
-          if (action === 'list') return recordsRpc('income', data);
+        rpc: async (action, data, options) => {
+          if (action === 'list') return recordsRpc('income', data, options);
           const result = await client.rpc('festival_income_admin', { p_action: action, p_data: data });
           if (result.error) throw new Error(result.error.message);
           await workspaceTools.reloadDashboard();

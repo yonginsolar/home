@@ -18,7 +18,7 @@ const events=[{id:'event-a',event_name:'합성 축제 A',event_date:'2026-11-25'
 const withheld={code:'SYNTHETIC_READ_ERROR',message:'격리 조회 실패'};
 const before=process.argv.includes('--before');
 const base='6fba6742c0f5414296636d5c1248ee0e9ada1110';
-const targets=new Set(['erp/approval.html','erp/accounting.html','erp/admin_employee.html','erp/festival_receipts.html','erp/festival_workspace_tools.js','erp/festival_receipts_v2_9_9.js']);
+const targets=new Set(['erp/workspace.html','erp/approval.html','erp/accounting.html','erp/admin_employee.html','erp/festival_receipts.html','erp/festival_workspace_tools.js','erp/festival_receipts_v2_9_9.js']);
 function bytes(file){
  if(before&&targets.has(file))return require('node:child_process').execFileSync('git',['show',base+':'+file],{cwd:root,maxBuffer:12<<20});
  return fs.readFileSync(path.join(root,file));
@@ -30,7 +30,7 @@ function install(opts){
    position:'직원',role:'admin',is_active:true,hire_date:'2025-01-01',display_emp_no:'001'};
  const permissions=opts.permissions||['approval.view','approval.process','approval.submit','accounting.view','accounting.edit','hr.admin','hr.view'];
  const runtime={coop_id:coop,coop_name:'합성 조합',coop_code:'fixture',is_active:true,runtime_profile:'legacy_full',modules:{},initial_setup:{},base_effective_permissions:permissions,effective_permissions:permissions};
- const calls=[],writes=[],listeners=[],held=[],holds=new Set(opts.hold||[]);
+ const calls=[],requests=[],writes=[],listeners=[],held=[],holds=new Set(opts.hold||[]);
  const response=(key,data)=>{
    calls.push(key);
    let pending;
@@ -58,6 +58,7 @@ function install(opts){
  };
  function recordTable(table,single,filters){
     if(table==='ref_approval'){
+       if(single&&Number.isSafeInteger(filters.id))return response('approval:detail:'+filters.id,null);
        if(filters.or?.includes('%무급%'))return response('approval:unpaid',[]);
        if(filters.columns!=='*')return response('approval:leave',[]);
        if(filters.status==='실물결재대기'||Array.isArray(filters.current_approver))return response('approval:todo',[]);
@@ -80,8 +81,11 @@ function install(opts){
    },
    rpc(name,args){
      const key=name+(args?.p_action?':'+args.p_action:'');
-     if(/(?:^|:|_)(?:save|complete|register|update|insert|delete|publish|submit|movement|send)(?:$|:|_)/.test(key)
-       && !/list|preview|summary|_permissions|^erp_get_|^accounting_history_page$/.test(key)){writes.push(key);throw Error('Business RPC '+key+' is disabled in the fixture');}
+     requests.push({key,args});
+     if((/(?:^|:|_)(?:save|complete|register|update|insert|delete|publish|submit|movement|send)(?:$|:|_)/.test(key)
+       && !/list|preview|summary|_permissions|^erp_get_|^accounting_history_page$/.test(key))
+       ||(name==='festival_income_admin'&&args?.p_action!=='journals')
+       ||(name==='erp_service_contract'&&!['get','context'].includes(args?.p_action))){writes.push(key);throw Error('Business RPC '+key+' is disabled in the fixture');}
      if(name==='erp_hr_list_employees'&&args?.p_choices_only===true)return response('roster:choices',[employee]);
      return response(key,model[key]??[]);
    },
@@ -109,7 +113,7 @@ function install(opts){
    functions:{invoke(name){writes.push(name);throw Error('Edge invocation is disabled in the fixture');}}
  };
  window.supabase={createClient:()=>client};
- window.fixture={calls,writes,coop,rights:permissions,employee,client,hold:key=>holds.add(key),
+ window.fixture={calls,requests,writes,coop,rights:permissions,employee,runtime,client,hold:key=>holds.add(key),
    waiting:key=>held.some(item=>item.key===key&&!item.settled),aborted:key=>held.some(item=>item.key===key&&item.aborted),
    release(key,data,error=null){
      const request=held.find(item=>item.key===key&&!item.settled);
@@ -138,7 +142,8 @@ async function setup(browser,width,opts={}){
    }
    // Keep the page's relative asset base, with an unregistered leaf so the
    // real workspace boot script does not redirect the standalone fixture.
-   const f=url.pathname.slice(1).replace(/_fixture\.html$/,'.html');
+   const f=url.pathname.slice(1).replace(/^(erp\/(?:approval|accounting|workspace))$/,'$1.html').replace(/_fixture\.html$/,'.html');
+   if(opts.workspace&&f==='shared/supabase-client.js')return route.fulfill({contentType:'text/javascript',body:'export const supabase = window.fixture.client;'});
    if(url.pathname==='/coop-branding.json')return route.fulfill({json:{coop_name:'합성 조합'}});
    if(f==='erp/village_company_info.html'||f==='erp/index.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>격리 목적지</title><p id="safeDestination">격리 목적지</p>'});
    if(!fs.existsSync(path.join(root,f))||!fs.statSync(path.join(root,f)).isFile())return route.fulfill({status:204});
@@ -374,7 +379,7 @@ async function festival(b,w){
  }catch(error){console.error('festival fixture',w,f.faults,await p.evaluate(()=>fixture.calls).catch(()=>[]));throw error;}
  finally{await f.context.close();}
 }
-(async()=>{
+if(require.main===module)(async()=>{
  const b=await chromium.launch({channel:'chrome',headless:true});
  try{
    const tasks=(process.env.ERP_LOAD_CASE||(before?'approval,accounting,employee,festival':'approval,accounting,employee,village,festival')).split(',');
@@ -385,3 +390,4 @@ async function festival(b,w){
    }
  }finally{await b.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
+module.exports={chromium,setup,origin,events,withheld,wait,hold,release,count,shown,absent,status};

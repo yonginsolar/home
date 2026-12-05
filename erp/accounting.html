@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.231 | 첫 장부 진입 및 회계 조회 지연 복구 -->
+<!-- Version: v1.0.232 | 회계 재진입 화면 표시와 조회 분리 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -10,7 +10,7 @@
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.231 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.232 | accounting.html');</script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
   <script src="accounting_asset_review.js?v=1.0.1"></script>
@@ -2499,16 +2499,26 @@ window.onload = async function() {
     requestAnimationFrame(()=>{if(accountingDataAuthorized&&!window.frameElement?.hidden)void refreshDashboard().catch(()=>{});});
     window.ErpWorkspaceResume.register({modules:['accounting'], refreshWhenDirty:()=>['tabHistory','tabStatements','tabTaxes','tabMoney'].some(id=>document.getElementById(id)?.classList.contains('active')), refresh:async () => {
         const pane = document.querySelector('.tab-content.no-print > .tab-pane.active')?.id;
-        if (pane === 'tabHistory') await loadHistory({allowHidden:true});
-        else if (pane === 'tabStatements') await openFinancialStatements({allowHidden:true});
+        if (pane === 'tabHistory') await loadHistory();
+        else if (pane === 'tabStatements') await openFinancialStatements();
         else if (pane === 'tabTaxes') await openAccountingTaxTasks();
-        else if (pane === 'tabMoney') await AccountingMoney.refresh({allowHidden:true});
-        else if (pane === 'tabAssets') await loadAssetOverview({allowHidden:true});
-        else if (pane === 'tabSync') await loadApprovalUnclassifiedQueue({allowHidden:true});
+        else if (pane === 'tabMoney') await AccountingMoney.refresh();
+        else if (pane === 'tabAssets') await loadAssetOverview();
+        else if (pane === 'tabSync') await loadApprovalUnclassifiedQueue();
         else if (pane === 'tabForm' || !pane) {
-            await Promise.all([ensureAccountingEntryInputs(accountingRuntimeGate.runtime.coop_id,{allowHidden:true}),refreshDashboard()]);
+            await Promise.all([ensureAccountingEntryInputs(accountingRuntimeGate.runtime.coop_id),refreshDashboard()]);
         }
     }});
+    // The parent supplies fresh server-verified access. Only reads below this
+    // boundary run after revealing the held frame; identity checks never do.
+    window.ErpWorkspaceTask.authorizeAccess=({runtime,actorId}={})=>{
+        const guard=window.ErpRuntimeGuard;
+        return accountingDataAuthorized&&!!actorId&&actorId===accountingReportActorUid
+            &&runtime?.coop_id===accountingRuntimeGate.runtime.coop_id&&myInfo?.coop_id===runtime.coop_id
+            &&runtime.is_active!==false&&Array.isArray(runtime.effective_permissions)
+            &&guard.isModuleEnabled(runtime,'accounting')&&guard.isModuleAssigned(runtime,'accounting')
+            &&accountingViewAllowed(new Set(runtime.effective_permissions));
+    };
 };
 document.addEventListener('DOMContentLoaded',()=>{void window.onload();},{once:true});
 

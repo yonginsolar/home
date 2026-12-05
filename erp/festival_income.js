@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v1.3.1 — 메뉴·행사 이동 후 옛 확인 차단 및 확인 대기 중 중복 방지. */
+/* v1.3.2 — Keep material-fee rows and their actions scoped to the selected festival. */
 (() => {
   'use strict';
   const money = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
@@ -61,14 +61,20 @@
   window.FestivalIncome = {
     init({ root, rpc, getEvents, getSelectedEvent, editable, beginRead = () => () => true }) {
       let busy = false, offset = 0, total = 0, items = [];
-      let loadRevision = 0;
-      let lifecycleRevision = 0;
-      const leave=()=>{lifecycleRevision++;loadRevision++;};
-      const currentRead=()=>{const revision=lifecycleRevision,check=beginRead();return()=>revision===lifecycleRevision&&!document.hidden&&!window.frameElement?.hidden&&check();};
+      let lifecycleRevision = 0, read = null, listedEvent = null, listReady = false;
+      const eventKey=()=>getSelectedEvent ? getSelectedEvent()?.id || null : 'all';
+      const currentRead=panel=>{const revision=lifecycleRevision,check=beginRead(panel);return()=>revision===lifecycleRevision&&!document.hidden&&!window.frameElement?.hidden&&check();};
+      const leave=()=>{
+        lifecycleRevision++;
+        if(!read)return;
+        const interrupted=read;read=null;interrupted.controller.abort();
+        list.removeAttribute('aria-busy');
+        setStatus('재료비 조회가 중단됐습니다. 새로고침으로 다시 확인해 주세요.',true);syncBusy();
+      };
       window.addEventListener?.('pagehide',leave);
       document.addEventListener?.('visibilitychange',()=>{if(document.hidden)leave();});
       if(window.frameElement&&typeof MutationObserver==='function')new MutationObserver(()=>{if(window.frameElement.hidden)leave();}).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
-      let registrationEventId = null;
+      let registrationEventId = null, decideRegistrationOpen = false;
       const createDrafts = new Map();
       const eventSelects = new Set();
       const requestKeys = new Map();
@@ -76,7 +82,8 @@
       const header = node('div', undefined, 'section-heading');
       const heading = node('div'); heading.append(node('h2', '🧾 재료비'),
         node('p', '행사 주관사에서 받을 재료비를 적어 두고, 실제 입금 후 확인해 주세요. 입금 확인을 누르면 회계 전표도 함께 기록됩니다.', 'muted'));
-      const refresh = button('새로고침', () => run(() => reload()), true);
+      const refresh = button('새로고침', () => { if(!busy&&!read)void reload({page:retryOffset}); }, true);
+      let retryOffset=0;
       header.append(heading, refresh);
       const summary = node('div', undefined, 'income-summary');
       const status = node('p', '', 'status'); status.setAttribute('role', 'status');
@@ -89,14 +96,19 @@
       const list = node('div', undefined, 'income-list');
       const pageInfo = node('p', '', 'income-page-info');
       const pager = node('div', undefined, 'toolbar');
-      const previous = button('이전 30건', () => run(async () => { offset=Math.max(0,offset-30);await reload(); }), true);
-      const next = button('다음 30건', () => run(async () => { offset+=30;await reload(); }), true);
+      const previous = button('이전 30건', () => { if(canUseRows())void reload({page:Math.max(0,offset-30)}); }, true);
+      const next = button('다음 30건', () => { if(canUseRows())void reload({page:offset+30}); }, true);
       pager.append(previous,next);
+      previous.hidden=next.hidden=true;
       root.replaceChildren(header,summary,createDetails,status,list,pageInfo,pager);
 
       function setStatus(text, error=false) { status.textContent=text;status.classList.toggle('error',error); }
+      function canUseRows() { return !busy && listReady && !read && listedEvent !== null && listedEvent===eventKey(); }
       function syncBusy() {
-        root.querySelectorAll('button,input,select').forEach(el => { el.disabled = busy || el.dataset.readonly === 'true'; });
+        root.querySelectorAll('button,input,select').forEach(el => {
+          el.disabled=busy||el.dataset.readonly==='true'||(el===refresh&&!!read)||
+            ((list.contains(el)||pager.contains(el))&&!canUseRows());
+        });
       }
       async function run(fn) {
         if (busy) return;
@@ -130,7 +142,7 @@
         const invoice=plan?null:check(form,'세금계산서 발행 완료',false);
         const submit=node('button',plan?'수정 저장':'받을 재료비 등록');submit.type='submit';form.append(submit);
         form.addEventListener('submit',e=>{
-          e.preventDefault();if(!editable || busy || !form.reportValidity())return;
+          e.preventDefault();if(!editable || busy || !root.contains(form) || (plan&&!canUseRows()) || !form.reportValidity())return;
           const data=Object.fromEntries(new FormData(form));data.expected_amount=Number(ERPNumberInput.raw(data.expected_amount));
           if(getSelectedEvent)data.event_id=getSelectedEvent()?.id;
           const selected=getEvents().find(item=>item.id===data.event_id);
@@ -141,7 +153,7 @@
           run(async()=>{
             if(plan) {data.id=plan.id;data.version=plan.version;await rpc('update',data);}
             else {const key=`create:${data.event_id}`;await rpc('create',keyed(key,data));requestKeys.delete(key);createDrafts.delete(data.event_id);form.reset();if(event)fillEvents(event);createDetails.open=false;}
-            await reload();setStatus(plan?'예정 내역을 수정했습니다.':'받을 재료비를 등록했습니다. 실제 입금 후 입금 확인을 눌러 주세요.');
+            if(await reload())setStatus(plan?'예정 내역을 수정했습니다.':'받을 재료비를 등록했습니다. 실제 입금 후 입금 확인을 눌러 주세요.');
           });
         });
         return {form,event};
@@ -157,13 +169,13 @@
         const amount=field(form,'실제 받은 금액','amount','number',plan.outstanding_amount,{required:true,max:plan.outstanding_amount});
         const submit=node('button','입금 확인·회계 기록');submit.type='submit';form.append(submit);let confirming=false;
         form.addEventListener('submit',async e=>{
-          e.preventDefault();if(!editable || !form.reportValidity() || busy || confirming)return;
+          e.preventDefault();if(!editable || !root.contains(form) || !canUseRows() || !form.reportValidity() || confirming)return;
           const data={id:plan.id,version:plan.version,received_date:date.value,amount:Number(ERPNumberInput.raw(amount.value))};
           const isCurrent=currentRead(),eventId=getSelectedEvent?.()?.id;confirming=true;submit.disabled=true;
           try{
             if(!(await window.CoopDialog.confirm(`${plan.payer_name}에서 ${money(data.amount)}을 실제로 받으셨나요?\n입금 확인과 회계 전표를 함께 저장합니다. 이미 회계에 입력했다면 취소하고 ‘기존 전표 연결’을 이용해 주세요.`)))return;
-            if(!isCurrent()||!root.contains(form)||busy||getSelectedEvent&&getSelectedEvent()?.id!==eventId)return;
-            await run(async()=>{await rpc('receive',keyed(`receive:${plan.id}`,data));requestKeys.delete(`receive:${plan.id}`);if(!isCurrent())return;await reload();if(isCurrent())setStatus('입금 확인과 회계 전표 저장을 완료했습니다.');});
+            if(!isCurrent()||!root.contains(form)||!canUseRows()||getSelectedEvent&&getSelectedEvent()?.id!==eventId)return;
+            await run(async()=>{await rpc('receive',keyed(`receive:${plan.id}`,data));requestKeys.delete(`receive:${plan.id}`);if(!isCurrent())return;if(await reload()&&isCurrent())setStatus('입금 확인과 회계 전표 저장을 완료했습니다.');});
           }finally{confirming=false;submit.disabled=busy||!editable;}
         });
         showEditor(card,'실제 입금 확인',form);
@@ -182,13 +194,13 @@
         select.addEventListener('change',()=>{const j=journals[Number(select.value)];info.textContent=select.value!==''&&j?`${j.received_date} · ${money(j.amount)} 입금에 연결합니다. 새 전표는 만들지 않습니다.`:'선택한 기존 전표에 연결합니다. 새 전표는 만들지 않습니다.';});
         const submit=node('button','기존 전표 연결');submit.type='submit';form.append(submit);let confirming=false;
         form.addEventListener('submit',async e=>{
-          e.preventDefault();if(!editable || !form.reportValidity() || busy || confirming)return;
+          e.preventDefault();if(!editable || !root.contains(form) || !canUseRows() || !form.reportValidity() || confirming)return;
           const j=journals[Number(select.value)];if(!j || select.value==='')return;
           const isCurrent=currentRead(),eventId=getSelectedEvent?.()?.id;confirming=true;submit.disabled=true;
           try{
             if(!(await window.CoopDialog.confirm(`${j.received_date} · ${money(j.amount)}\n${j.description || ''}\n이 기존 전표에 연결할까요? 회계 금액을 다시 입력하지 않습니다.`)))return;
-            if(!isCurrent()||!root.contains(form)||busy||getSelectedEvent&&getSelectedEvent()?.id!==eventId)return;
-            await run(async()=>{await rpc('link',keyed(`link:${plan.id}`,{id:plan.id,version:plan.version,received_date:j.received_date,amount:Number(j.amount),journal_trans_id:j.journal_trans_id}));requestKeys.delete(`link:${plan.id}`);if(!isCurrent())return;await reload();if(isCurrent())setStatus('기존 전표에 연결했습니다. 새 회계 전표는 만들지 않았습니다.');});
+            if(!isCurrent()||!root.contains(form)||!canUseRows()||getSelectedEvent&&getSelectedEvent()?.id!==eventId)return;
+            await run(async()=>{await rpc('link',keyed(`link:${plan.id}`,{id:plan.id,version:plan.version,received_date:j.received_date,amount:Number(j.amount),journal_trans_id:j.journal_trans_id}));requestKeys.delete(`link:${plan.id}`);if(!isCurrent())return;if(await reload()&&isCurrent())setStatus('기존 전표에 연결했습니다. 새 회계 전표는 만들지 않았습니다.');});
           }finally{confirming=false;submit.disabled=busy||!editable;}
         });
         showEditor(card,'기존 회계 전표 연결',form);setStatus('연결할 기존 전표를 선택해 주세요.');
@@ -206,14 +218,15 @@
           [['예정 금액',plan.expected_amount],['받은 금액',plan.received_amount],['남은 금액',plan.outstanding_amount]].forEach(([label,value])=>{const cell=node('div');cell.append(node('span',label),node('strong',money(value)));amounts.append(cell);});card.append(amounts);
           const invoice=check(card,'세금계산서 발행 완료',plan.invoice_issued);invoice.dataset.readonly=String(!editable);
           invoice.addEventListener('change',()=>{
-            if(busy){invoice.checked=plan.invoice_issued;return;}
+            if(!canUseRows()||!list.contains(card)){invoice.checked=plan.invoice_issued;return;}
             const value=invoice.checked;
-            run(async()=>{try{await rpc('invoice',{id:plan.id,version:plan.version,invoice_issued:value});await reload();setStatus(value?'세금계산서 발행 완료로 표시했습니다.':'세금계산서 발행 표시를 해제했습니다.');}catch(e){invoice.checked=plan.invoice_issued;throw e;}});
+            run(async()=>{try{await rpc('invoice',{id:plan.id,version:plan.version,invoice_issued:value});if(await reload())setStatus(value?'세금계산서 발행 완료로 표시했습니다.':'세금계산서 발행 표시를 해제했습니다.');}catch(e){invoice.checked=plan.invoice_issued;throw e;}});
           });
           if(plan.note)card.append(node('p',plan.note,'income-note'));
           if(editable){const actions=node('div',undefined,'income-actions');
-            if(!paid)actions.append(button('입금 확인',()=>receiptEditor(card,plan)),button('기존 전표 연결',()=>run(()=>linkEditor(card,plan)),true));
-            if(!getSelectedEvent || getSelectedEvent()?.is_active)actions.append(button('예정 내역 수정',()=>{const edit=makePlanForm(plan);showEditor(card,'예정 내역 수정',edit.form);},true));card.append(actions);}
+            const rowAction=act=>()=>{if(canUseRows()&&list.contains(card))act();};
+            if(!paid)actions.append(button('입금 확인',rowAction(()=>receiptEditor(card,plan))),button('기존 전표 연결',rowAction(()=>run(()=>linkEditor(card,plan))),true));
+            if(!getSelectedEvent || getSelectedEvent()?.is_active)actions.append(button('예정 내역 수정',rowAction(()=>{const edit=makePlanForm(plan);showEditor(card,'예정 내역 수정',edit.form);}),true));card.append(actions);}
           if(plan.receipts?.length){const history=node('details',undefined,'income-history');history.append(node('summary',`입금 기록 ${plan.receipts.length}건`));const ul=node('ul');
             plan.receipts.forEach(r=>ul.append(node('li',`${r.received_date} · ${money(r.amount)} · ${r.source==='linked'?'기존 전표 연결':'회계 자동 기록'}${r.journal_exists?'':' · 회계 전표 확인 필요'}`)));history.append(ul);card.append(history);}
           list.append(card);
@@ -222,33 +235,60 @@
         previous.hidden=offset===0;next.hidden=offset+30>=total;
         syncBusy();
       }
-      async function reload({ preserveEdits = false } = {}) {
-        const revision = ++loadRevision, isCurrent = currentRead();
-        const event=getSelectedEvent?.();
-        if(getSelectedEvent&&!event){items=[];total=0;list.replaceChildren();summary.replaceChildren();return;}
-        const data=await rpc('list',{filter:'all',offset,...(event?{event_id:event.id}:{})});
-        if (revision !== loadRevision || !isCurrent() || (getSelectedEvent && getSelectedEvent()?.id !== event?.id)
-          || (preserveEdits && list.querySelector('.income-editor'))) return;
-        if(offset>0 && !(data.items||[]).length){offset=Math.max(0,offset-30);return reload({preserveEdits});}
-        items=data.items || [];total=Number(data.total||0);
-        summary.replaceChildren();
-        summary.hidden=Number(data.summary?.outstanding_amount||0)===0;
-        if(!summary.hidden){const cell=node('div');cell.append(node('span','아직 받을 재료비'),node('strong',money(data.summary?.outstanding_amount)));summary.append(cell);}
-        const eventId=event?.id || 'all';
-        if(registrationEventId!==eventId){createDetails.open=Number(data.summary?.plan_count ?? data.total ?? 0)===0;registrationEventId=eventId;}
-        createDetails.hidden=!editable || Boolean(event&&!event.is_active);
-        render();setStatus('');
+      function clearRows() {
+        listedEvent=null;listReady=false;items=[];total=0;offset=retryOffset=0;
+        list.replaceChildren();summary.replaceChildren();summary.hidden=true;
+        pageInfo.textContent='';previous.hidden=next.hidden=true;
       }
-      const controller={reload:()=>run(()=>reload()),refresh:()=>reload({preserveEdits:true}),refreshEvents:()=>eventSelects.forEach(select=>fillEvents(select)),isBusy:()=>busy,
-        selectEvent:()=>run(async()=>{
-          if(registrationEventId)createDrafts.set(registrationEventId,Array.from(createForm.form.querySelectorAll('input,select')).map(el=>({value:el.value,checked:el.checked})));
-          offset=0;registrationEventId=null;createForm.form.reset();
-          const draft=createDrafts.get(getSelectedEvent?.()?.id);
-          if(draft)Array.from(createForm.form.querySelectorAll('input,select')).forEach((el,i)=>{el.value=draft[i].value;el.checked=draft[i].checked;});
-          await reload();
-        }),ready:null};
-      controller.ready=run(async()=>{await reload();});
-      // A failed initial load can be retried without rebuilding or losing drafts.
+      async function reload({preserveEdits=false,page=offset}={}) {
+        const event=getSelectedEvent?.(),key=eventKey(),isCurrent=currentRead('festivalIncome');
+        if(!key||!isCurrent()||(preserveEdits&&list.querySelector('.income-editor')))return false;
+        read?.controller.abort();
+        const request={controller:new AbortController()};read=request;listReady=false;retryOffset=page;
+        const current=()=>read===request&&key===eventKey()&&isCurrent();
+        list.setAttribute('aria-busy','true');
+        setStatus('선택한 축제의 재료비를 불러오고 있습니다.');syncBusy();
+        try {
+          const data=await window.ERPReadDeadline.run(signal=>rpc('list',{filter:'all',offset:page,...(event?{event_id:event.id}:{})},{signal}),
+            {timeoutMs:8000,signal:request.controller.signal});
+          if(!current()||(preserveEdits&&list.querySelector('.income-editor')))return false;
+          if(!Array.isArray(data?.items))throw new Error('FESTIVAL_INCOME_READ');
+          if(page>0&&!data.items.length)return reload({preserveEdits,page:Math.max(0,page-30)});
+          items=data.items;total=Number(data.total||0);offset=retryOffset=page;listedEvent=key;listReady=true;
+          summary.replaceChildren();
+          summary.hidden=Number(data.summary?.outstanding_amount||0)===0;
+          if(!summary.hidden){const cell=node('div');cell.append(node('span','아직 받을 재료비'),node('strong',money(data.summary?.outstanding_amount)));summary.append(cell);}
+          if(decideRegistrationOpen){
+            decideRegistrationOpen=false;
+            if(!Array.from(createForm.form.elements).some(el=>el.name&&el.value))
+              createDetails.open=Number(data.summary?.plan_count ?? data.total ?? 0)===0;
+          }
+          render();setStatus('');return true;
+        }catch(error){
+          if(current())setStatus((error?.code==='ERP_READ_TIMEOUT'?'재료비 조회가 지연되었습니다.':'재료비를 불러오지 못했습니다.')+' 새로고침으로 다시 확인해 주세요.',true);
+          return false;
+        }finally{
+          if(read===request){read=null;list.removeAttribute('aria-busy');syncBusy();}
+        }
+      }
+      function selectEvent() {
+        const key=eventKey();
+        if(registrationEventId!==key){
+          const fields=Array.from(createForm.form.querySelectorAll('input,select'));
+          if(registrationEventId)createDrafts.set(registrationEventId,{open:createDetails.open,fields:fields.map(el=>({value:el.value,checked:el.checked}))});
+          read?.controller.abort();read=null;list.removeAttribute('aria-busy');clearRows();
+          registrationEventId=key;createForm.form.reset();
+          const draft=createDrafts.get(key);
+          if(draft)fields.forEach((el,i)=>{el.value=draft.fields[i].value;el.checked=draft.fields[i].checked;});
+          createDetails.open=draft?.open??true;
+          decideRegistrationOpen=!draft;
+        }
+        createDetails.hidden=!editable||(!key||(getSelectedEvent&&!getSelectedEvent()?.is_active));
+        if(!key){setStatus('');syncBusy();return Promise.resolve(false);}
+        return reload();
+      }
+      const controller={reload:()=>reload({page:retryOffset}),refresh:()=>reload({preserveEdits:true}),refreshEvents:()=>eventSelects.forEach(select=>fillEvents(select)),isBusy:()=>busy,selectEvent,
+        close:()=>{leave();clearRows();registrationEventId=null;createDrafts.clear();requestKeys.clear();createForm.form.reset();},ready:selectEvent()};
       return controller;
     }
   };
