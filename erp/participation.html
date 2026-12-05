@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.6 | 교육·회의 메뉴 정리 및 활성 조합 강사비 연결 -->
+<!-- Version: v1.6.7 | 교육·회의 목록 조회 상태와 다시 불러오기 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -12,7 +12,8 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.6.6 | participation.html');</script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
+  <script>console.log('[Version] v1.6.7 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -342,6 +343,10 @@
         <input data-erp-query-control type="search" class="form-control" id="eventSearch" aria-label="교육·회의 목록 검색" placeholder="교육명·장소·외부 참가자 검색">
         <button type="button" class="btn btn-outline-secondary" id="educationDeleteReviewsBtn" hidden>교육 삭제 요청</button>
         <button type="button" class="btn btn-primary" id="newEventBtn">신규 교육 입력</button>
+      </div>
+      <div id="participationListStatus" class="empty-state" hidden>
+        <span id="participationListMessage" role="status"></span>
+        <button id="participationListRetry" type="button" class="btn btn-sm btn-outline-secondary ms-2" hidden>다시 불러오기</button>
       </div>
       <div class="event-list" id="eventList"></div>
     </section>
@@ -959,7 +964,8 @@
     let eventEditorClosing = false;
     let eventEditorReopen = null;
     let eventEditorTrigger = null;
-    let educationTemplateRevision = 0, participationListRevision = 0, participationCoopName = '';
+    let educationTemplateRevision = 0, participationCoopName = '';
+    let participationListReady = false, participationListRequest = null;
     let educationInstructorAllowed=false;
     const educationStageHomes=new Map();
 
@@ -1786,6 +1792,7 @@
     } // End of renderSummary
 
     function renderEvents() {
+      if (!participationListReady) return;
       const list = document.getElementById('eventList');
       const type = document.getElementById('eventTypeFilter').value;
       const query = String(document.getElementById('eventSearch').value || '').trim().toLowerCase();
@@ -4366,40 +4373,85 @@
       }
     } // End of deleteEvent
 
-    async function loadDashboard(showListStatus = true) {
-      const owner={...participationReadOwner},revision=++participationListRevision;
-      const current=()=>revision===participationListRevision&&participationReadStillCurrent(owner);
-      if(!owner.userId||!owner.coopId||!current())return;
-      if (showListStatus) document.getElementById('eventList').innerHTML = '<div class="empty-state" role="status">목록을 불러오는 중…</div>';
-      showAlert('pageAlert', '');
-      try {
-        const { data, error } = await (PARTICIPATION_COMMITTEE?educationCommitteeRpc('list'):_supabase.rpc('participation_admin_list_events'));
-        if (error) throw error;
-        if (!current()) return;
-        if (data?.coop_id !== owner.coopId) throw new Error('현재 조합을 다시 확인해 주세요.');
-        meetingContextRevision++;
-        meetingContextPending = null;
-        meetingContextReady = false;
-        dashboardData = {
-          coop_id:data?.coop_id || null,
-          events:Array.isArray(data?.events) ? data.events : [],
-          sources:[],
-          officials:[]
-        };
-        renderSummary();
-        renderEvents();
-      } catch (error) {
-        if(!current())return;
-        showAlert('pageAlert', error?.message || '참여 현황을 불러오지 못했습니다.');
-        const failure=document.createElement('div');
-        failure.className='empty-state text-danger';
-        failure.textContent='데이터를 불러오지 못했습니다. ';
-        const retry=document.createElement('button');
-        retry.type='button';retry.className='btn btn-sm btn-outline-secondary';retry.textContent='다시 불러오기';
-        retry.onclick=()=>void loadDashboard();
-        failure.append(retry);
-        document.getElementById('eventList').replaceChildren(failure);
+    function showParticipationListStatus(text, retry = false) {
+      const panel = document.getElementById('participationListStatus');
+      const message = document.getElementById('participationListMessage');
+      message.textContent = text;
+      message.classList.toggle('text-danger', retry);
+      document.getElementById('participationListRetry').hidden = !retry;
+      panel.hidden = !text;
+    }
+
+    function clearParticipationList() {
+      participationListReady = false;
+      dashboardData.events = [];
+      document.getElementById('eventList').replaceChildren();
+      for (const id of ['summaryTotal','summaryBoard','summaryDelegate','summaryEducation','summaryMeetingRate']) {
+        const value = document.getElementById(id);
+        value.textContent = '-';
+        value.removeAttribute('title');
+        value.removeAttribute('aria-label');
       }
+    }
+
+    function cancelParticipationList(interrupted = false) {
+      const request = participationListRequest;
+      if (!request) return;
+      participationListRequest = null;
+      request.controller.abort();
+      document.getElementById('eventList').removeAttribute('aria-busy');
+      if (interrupted) {
+        clearParticipationList();
+        showParticipationListStatus('목록 조회가 중단되었습니다.', true);
+      }
+    }
+
+    function loadDashboard(showListStatus = true, {share = showListStatus} = {}) {
+      const owner = {...participationReadOwner};
+      if (!owner.userId || !owner.coopId || !participationReadStillCurrent(owner) || document.hidden) return Promise.resolve(false);
+      if (share && participationListRequest?.owner.revision === owner.revision) return participationListRequest.promise;
+      cancelParticipationList();
+      const request = {owner, controller:new AbortController()};
+      participationListRequest = request;
+      const list = document.getElementById('eventList');
+      const current = () => participationListRequest === request && participationReadStillCurrent(owner) && !document.hidden;
+      if (showListStatus || !participationListReady) {
+        clearParticipationList();
+        showParticipationListStatus('목록을 불러오는 중…');
+      }
+      participationListReady = false;
+      list.setAttribute('aria-busy','true');
+      request.promise = (async () => {
+        try {
+          const {data, error} = await window.ERPReadDeadline.run(signal => window.ERPReadDeadline.query(
+            PARTICIPATION_COMMITTEE ? educationCommitteeRpc('list') : _supabase.rpc('participation_admin_list_events'), signal
+          ), {timeoutMs:10000, signal:request.controller.signal});
+          if (!current()) return false;
+          if (error) throw error;
+          if (data?.coop_id !== owner.coopId || !Array.isArray(data.events)) throw new Error('PARTICIPATION_LIST_UNAVAILABLE');
+          meetingContextRevision++;
+          meetingContextPending = null;
+          meetingContextReady = false;
+          dashboardData = {coop_id:data.coop_id, events:data.events, sources:[], officials:[]};
+          participationListReady = true;
+          showParticipationListStatus('');
+          renderSummary();
+          renderEvents();
+          return true;
+        } catch (error) {
+          if (!current()) return false;
+          clearParticipationList();
+          showParticipationListStatus(error?.code === 'ERP_READ_TIMEOUT'
+            ? '목록 조회가 지연되었습니다.' : '목록을 불러오지 못했습니다.', true);
+          return false;
+        } finally {
+          if (participationListRequest === request) {
+            participationListRequest = null;
+            list.removeAttribute('aria-busy');
+          }
+        }
+      })();
+      return request.promise;
     } // End of loadDashboard
 
     async function initParticipationPage() {
@@ -4507,6 +4559,7 @@
       });
       document.getElementById('eventTypeFilter').addEventListener('change', renderEvents);
       document.getElementById('eventSearch').addEventListener('input', renderEvents);
+      document.getElementById('participationListRetry').addEventListener('click', () => void loadDashboard());
       document.getElementById('eventType').addEventListener('change', function(event) {
         sourceReadRevision++;
         document.getElementById('saveEventBtn').disabled = formState.saving;
@@ -4627,6 +4680,7 @@
           && ['approval.view','approval.submit','accounting.edit'].every(key=>rights.includes(key));
       }
       participationReadOwner = { userId:session.user.id, coopId:verifiedCoop, revision:participationReadOwner.revision + 1 };
+      dashboardData.coop_id = verifiedCoop;
       const reviewButton=document.getElementById('educationDeleteReviewsBtn');
       reviewButton.hidden=!PARTICIPATION_EDUCATION_VIEW || PARTICIPATION_COMMITTEE;
       reviewButton.onclick=()=>openEducationDeleteReviews(reviewButton);
@@ -4644,7 +4698,10 @@
           rememberEventDraft();eventDraftVisit++;
           eventModalInstance?.hide();
           participationReadOwner = { userId:null, coopId:null, revision:participationReadOwner.revision + 1 };
-          participationListRevision++;
+          cancelParticipationList();
+          clearParticipationList();
+          dashboardData = {coop_id:null, events:[], sources:[], officials:[]};
+          showParticipationListStatus('');
           showLoading(false);
           educationInstructorAllowed=false;
           participationCoopName='';
@@ -4658,11 +4715,26 @@
           bootstrap.Modal.getInstance(document.getElementById('educationDetailModal'))?.hide();
         }
       });
+      window.addEventListener('pagehide', () => cancelParticipationList(true));
+      document.addEventListener('visibilitychange', () => { if (document.hidden) cancelParticipationList(true); });
+      if (window.frameElement) new MutationObserver(() => {
+        if (window.frameElement?.hidden) cancelParticipationList(true);
+      }).observe(window.frameElement, {attributes:true, attributeFilter:['hidden']});
       document.getElementById('eventTypeFilter').value = PARTICIPATION_EDUCATION_VIEW ? 'EDUCATION' : 'ALL';
+      if (!PARTICIPATION_COMMITTEE) {
+        const moduleKey = PARTICIPATION_EDUCATION_VIEW ? 'education' : 'minutes';
+        window.ErpWorkspaceResume.register({modules:[moduleKey], ownsReadRequests:true, busy:()=>formState.saving, refresh:()=>{
+          if (PARTICIPATION_EDUCATION_VIEW) void loadHumanitiesSource();
+          return loadDashboard(false, {share:true});
+        }});
+        if (window.ErpWorkspaceTask) window.ErpWorkspaceTask.authorizeAccess = ({runtime, actorId} = {}) =>
+          !!actorId && actorId === participationReadOwner.userId && runtime?.coop_id === participationReadOwner.coopId
+          && runtime.is_active !== false && Array.isArray(runtime.effective_permissions)
+          && window.ErpRuntimeGuard.isModuleEnabled(runtime, moduleKey) && window.ErpRuntimeGuard.isModuleAssigned(runtime, moduleKey);
+      }
       await loadDashboard(true);
       if(!participationReadOwner.userId||!participationReadOwner.coopId)return;
       if(PARTICIPATION_EDUCATION_VIEW)void loadHumanitiesSource();
-      if(!PARTICIPATION_COMMITTEE) window.ErpWorkspaceResume.register({modules:[PARTICIPATION_EDUCATION_VIEW?'education':'minutes'],busy:()=>formState.saving,refresh:()=>{if(PARTICIPATION_EDUCATION_VIEW)void loadHumanitiesSource();return loadDashboard(false);}});
       const linkedEvent = new URLSearchParams(window.location.search).get('event') || '';
       if (PARTICIPATION_EDUCATION_VIEW && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(linkedEvent)) {
         await openEducationDetail(linkedEvent);

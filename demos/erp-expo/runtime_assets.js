@@ -112,6 +112,7 @@ export const runtimeAssets = new Set([
  "erp/coop_settings_view.js",
  "erp/employment_contracts.html",
  "erp/employment_contracts.js",
+ "erp/erp_read_deadline.js",
  "erp/erp_runtime_guard.js",
  "erp/erp_theme.css",
  "erp/expo_employee_certificate.js",
