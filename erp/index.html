@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.142 | ERP 홈 접속 재시도 -->
+<!-- Version: v1.0.143 | ERP 홈 즐겨찾기 별 아이콘 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -10,7 +10,7 @@
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.142 | index.html');</script>
+  <script>console.log('[Version] v1.0.143 | index.html');</script>
 <script src="work_overview_v130.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -135,12 +135,14 @@
       display: none; position: absolute; inset-inline-end: .35rem; top: calc(50% - 22px);
       place-items: center; width: 44px; height: 44px; padding: 0; z-index: 1;
       border: 0; border-radius: 8px; background: transparent; color: var(--erp-muted, #526075);
-      font: 1.35rem/1 system-ui, sans-serif;
     }
     #menuButtons[data-personal-menu] .erp-menu-star { display: grid; }
-    #menuButtons .erp-menu-star::before { content: "☆"; }
+    #menuButtons .erp-menu-star > svg {
+      display: block; width: 1.35rem; height: 1.35rem; pointer-events: none;
+      fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round;
+    }
     #menuButtons .erp-menu-star[aria-pressed="true"] { color: #8a5a00; }
-    #menuButtons .erp-menu-star[aria-pressed="true"]::before { content: "★"; }
+    #menuButtons .erp-menu-star[aria-pressed="true"] > svg { fill: currentColor; }
     #menuButtons .erp-menu-star:hover { background: var(--erp-primary-soft, #eef4fa); }
     #menuButtons .erp-menu-star:focus-visible { outline: 2px solid var(--erp-primary, #264d78); outline-offset: -2px; }
     #menuButtons > .erp-menu-divider { display: none; grid-column: 1 / -1; margin-block: .2rem; border-top: 1px solid var(--erp-border, #dce4ee); }
@@ -2154,6 +2156,14 @@ function initLandingFavorites(container) {
         const star = document.createElement('button');
         star.type = 'button';
         star.className = 'erp-menu-star';
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        icon.setAttribute('viewBox', '0 0 24 24');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.setAttribute('focusable', 'false');
+        const outline = document.createElementNS(icon.namespaceURI, 'path');
+        outline.setAttribute('d', 'M12 2.8l2.78 5.63 6.22.91-4.5 4.38 1.06 6.19L12 16.99l-5.56 2.92 1.06-6.19L3 9.34l6.22-.91L12 2.8Z');
+        icon.append(outline);
+        star.append(icon);
         star.addEventListener('click', () => toggleLandingFavorite(id));
         button.replaceWith(tile);
         tile.append(button, star);
