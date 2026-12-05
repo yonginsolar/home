@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co" crossorigin>
   <link rel="stylesheet" href="/coopco/coopco.css?v=11" integrity="sha384-MEDU2ZB4tnR0RWmv+v5KqvNkBZ8YKzi32udKdkETTFlFj2+hTFB9U0mTVm50aWlz" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_handoff.js?v=3" integrity="sha384-QFQLSvDDqZJ+o4yJnkuoRttBEpP6p5YcXY0lYM6TevEuvg6Tp98kds+Ye0SMz5D4" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_handoff.js?v=4" integrity="sha384-TcT0ln0O8Ayn94C+lndbG8Ab6860aSqGADYwUQYhs6F0rUeVM1g4iC95aZ2NvfXb" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head">
@@ -21,7 +21,10 @@
   </header>
   <main class="shell">
     <p id="connect-status" role="status">연결 상태를 확인하고 있습니다.</p>
-    <a id="connect-fallback" class="button-link primary" href="/" hidden>기존 로그인 화면으로 이동</a>
+    <div class="actions">
+      <button id="connect-retry" class="primary" type="button" hidden>연결 다시 시도</button>
+      <a id="connect-fallback" class="button-link" href="/" hidden>기존 로그인 화면으로 이동</a>
+    </div>
   </main>
   <footer class="shell">coopco.kr · 협동조합 통합 조회</footer>
 </body>

@@ -25,8 +25,10 @@ void (async () => {
   const number = new Intl.NumberFormat('ko-KR',{maximumFractionDigits:2});
   const nowYear = Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Seoul',year:'numeric'}).format());
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+  const readWaitMs=10000;
   let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
-  let authSubscription = null;
+  let authSubscription = null, sessionRead=null, sessionTurn=0;
+  let portalRead=null, bootRetry=null, scopeRetry=null;
   let rows = [], tab = 'schedule', selectedCoop = '', requestedEmail = '', installPrompt = null;
   let displayedScope = {p_include_family:false,p_include_organization:false};
   let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, promoChecking = false, manageConnections = false;
@@ -80,9 +82,9 @@ void (async () => {
       const box=$(manage?'external-settings':'external-pending');box.hidden=false;box.textContent='조합 자료 연결을 불러오지 못했습니다.';
     }}
   }
-  async function externalRows(year=null){
+  async function externalRows(year=null,signal){
     if(!externalEnabled)return [];
-    return read('coopco_get_my_external_snapshots',{p_fiscal_year:year});
+    return read('coopco_get_my_external_snapshots',{p_fiscal_year:year},signal);
   }
   const prefsChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('coopco-promo-v1') : null;
   const el = (tag,text,cls) => {
@@ -140,6 +142,45 @@ void (async () => {
     $('status').textContent=message;
     $('status').dataset.error=String(error);
   }
+  function offerBootRetry(run=null) {
+    bootRetry=run;
+    $('boot-retry').hidden=!run;
+  }
+  function clearScopeRetry() {
+    scopeRetry=null;
+    $('scope-error').hidden=true;
+  }
+  function readWindow() {
+    const controller=new AbortController(), signal=controller.signal;
+    const timer=setTimeout(()=>controller.abort(new DOMException('PORTAL_READ_TIMEOUT','TimeoutError')),readWaitMs);
+    return {
+      wait(task) {
+        if(signal.aborted)return Promise.reject(signal.reason);
+        return new Promise((resolve,reject)=>{
+          const abort=()=>reject(signal.reason);
+          signal.addEventListener('abort',abort,{once:true});
+          const end=(settle,result)=>{signal.removeEventListener('abort',abort);settle(result);};
+          Promise.resolve().then(()=>{
+            if(signal.aborted)throw signal.reason;
+            return task(signal);
+          }).then(result=>end(resolve,result),error=>end(reject,error));
+        });
+      },
+      close(){clearTimeout(timer);controller.abort();}
+    };
+  }
+  function stopPortalRead() {
+    portalRead?.close();
+    portalRead=null;
+  }
+  function newPortalRead() {
+    stopPortalRead();
+    return portalRead=readWindow();
+  }
+  function closePortalRead(run) {
+    run.close();
+    if(portalRead===run)portalRead=null;
+  }
   function view(which) {
     if(which!=='dashboard')closeMyPromo();
     for (const id of ['login','connections','dashboard']) $(id).hidden=which!==id;
@@ -152,6 +193,7 @@ void (async () => {
     resetPersonal();
     signatureRequest++;setSignatures([]);
     sequence++; reportSequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoItems=[]; promoBusy=false;promoChecking=false;manageConnections=false;
+    stopPortalRead();offerBootRetry();clearScopeRetry();
     tab='schedule'; selectedCoop=''; displayedScope={p_include_family:false,p_include_organization:false};
     for (const id of ['details','report']) if ($(id).open) $(id).close();
     for (const id of ['metrics','generation','urgent-list','coops','activity','coop-filter','details-title','details-content','report-content','partners-list','connection-list','promo-preference']) $(id).replaceChildren();
@@ -162,16 +204,16 @@ void (async () => {
     $('family').checked=false;
     $('organization').checked=false;
     setScopeBusy(false);
-    $('scope-error').hidden=true;
     view('');
   }
-  async function request(name,args) {
-    const {data,error}=await api.rpc(name,args);
+  async function request(name,args,signal) {
+    const query=api.rpc(name,args);
+    const {data,error}=await (signal&&typeof query.abortSignal==='function'?query.abortSignal(signal):query);
     if (error) throw error;
     return data;
   }
-  async function read(name,args) {
-    const data=await request(name,args);
+  async function read(name,args,signal) {
+    const data=await request(name,args,signal);
     return Array.isArray(data) ? data : [];
   }
   function link(text,origin,path) {
@@ -916,19 +958,27 @@ void (async () => {
   function scopeArgs() {
     return {p_include_family:$('family').checked,p_include_organization:$('organization').checked};
   }
+  function applyScope(scope) {
+    $('family').checked=scope.p_include_family;
+    $('organization').checked=scope.p_include_organization;
+  }
   function setScopeBusy(busy) {
     $('dashboard').setAttribute('aria-busy',String(busy));
     $('report-open').disabled=busy;
   }
-  async function refreshScope() {
+  async function refreshScope(scope=scopeArgs()) {
     if(!identity||$('dashboard').hidden||personalOnly) return;
-    const seq=++sequence;
-    $('scope-error').hidden=true;
+    if(manageConnections&&$('app').getAttribute('aria-busy')==='true'){
+      applyScope(displayedScope);
+      return;
+    }
+    const seq=++sequence, owner=identity, run=newPortalRead();
+    clearScopeRetry();
+    applyScope(scope);
     setScopeBusy(true);
     try {
-      const scope=scopeArgs();
-      const [data,external]=await Promise.all([read('coopco_get_my_dashboard',scope),externalRows()]);
-      if(seq!==sequence) return;
+      const [data,external]=await run.wait(signal=>Promise.all([read('coopco_get_my_dashboard',scope,signal),externalRows(null,signal)]));
+      if(seq!==sequence||owner!==identity) return;
       rows=[...data,...external];
       displayedScope=scope;
       if(!rows.length) {
@@ -936,66 +986,70 @@ void (async () => {
         // A successful empty response may mean access was withdrawn. Do not
         // retain the previous results while the connections view is loading.
         for(const id of ['metrics','generation','urgent-list','coops','activity','coop-filter'])$(id).replaceChildren();
-        const items=await read('coopco_discover_my_coops');
-        if(seq!==sequence) return;
+        const items=await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
+        if(seq!==sequence||owner!==identity) return;
         setScopeBusy(false);
         connections(items);
         return;
       }
       setScopeBusy(false);
       draw({roll:true});
-    } catch {
-      if(seq!==sequence) return;
-      $('family').checked=displayedScope.p_include_family;
-      $('organization').checked=displayedScope.p_include_organization;
+    } catch(error) {
+      if(seq!==sequence||owner!==identity) return;
+      applyScope(displayedScope);
       setScopeBusy(false);
-      $('scope-error').textContent='조회 범위를 변경하지 못했습니다. 다시 선택해 주세요.';
+      if(!rows.length&&$('external-pending').hidden)$('report-open').disabled=true;
+      scopeRetry=scope;
+      $('scope-error-message').textContent=error?.name==='TimeoutError'?'조회 범위를 불러오는 시간이 초과됐습니다.':'조회 범위를 변경하지 못했습니다.';
       $('scope-error').hidden=false;
-    }
+    } finally { closePortalRead(run); }
   }
   async function load(manage=false, supplied=null) {
-    const seq=++sequence, partnerTurn=++partnerRequest, owner=identity;
+    const seq=++sequence, partnerTurn=++partnerRequest, owner=identity, run=newPortalRead();
     personalOnly=false;document.body.removeAttribute('data-personal-only');
     resetExternal();
     manageConnections=manage;
-    $('scope-error').hidden=true;
+    clearScopeRetry();
+    offerBootRetry();
     $('app').setAttribute('aria-busy','true');
     status('불러오는 중입니다.');
     try {
       void read('coopco_list_partner_coops').then(partners=>{
         if(partnerTurn===partnerRequest&&owner===identity)drawPartners(partners);
       },()=>{});
-      const items=await (supplied??read('coopco_discover_my_coops'));
+      const items=supplied??await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
       if (seq!==sequence) return;
       if (manage||(!externalEnabled&&!items.some(x=>x.consent_status==='active'))) {
         rows=[]; connections(items); status(); return;
       }
       const scope=scopeArgs();
       if(!personalLoaded)void loadPersonal();
-      const [data,external]=await Promise.all([read('coopco_get_my_dashboard',scope),externalRows()]);
+      const [data,external]=await run.wait(signal=>Promise.all([read('coopco_get_my_dashboard',scope,signal),externalRows(null,signal)]));
       if (seq!==sequence) return;
       rows=[...data,...external];
       displayedScope=scope;
       if (!rows.length) {
         if(externalEnabled){
-          const waiting=await read('coopco_list_pending_external_confirmations');
+          const waiting=await run.wait(signal=>read('coopco_list_pending_external_confirmations',undefined,signal));
           if(seq!==sequence)return;
           if(waiting.length){
             showDashboard();status();void showExternal(false,seq);return;
           }
         }
-        const refreshed=await read('coopco_discover_my_coops');
+        const refreshed=await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
         if(seq===sequence){ connections(refreshed); status(); }
         return;
       }
       showDashboard(); status();
       if(externalEnabled)void showExternal(false,seq);
       void refreshPromo(tab==='promo');
-    } catch {
-      if (seq===sequence) {
-        clearPrivate(); status('통합 조회를 불러오지 못했습니다. 연결·수신 관리에서 다시 시도해 주세요.',true);
+    } catch(error) {
+      if (seq===sequence&&owner===identity) {
+        clearPrivate();
+        status(error?.name==='TimeoutError'?'통합 조회를 불러오는 시간이 초과됐습니다.':'통합 조회를 불러오지 못했습니다.',true);
+        offerBootRetry(()=>{if(owner===identity)void load(manage);});
       }
-    }
+    } finally { closePortalRead(run); }
   }
   function acceptSession(session) {
     const id=session?.user?.id||null;
@@ -1006,23 +1060,51 @@ void (async () => {
     else { view('login'); status(); }
   }
   async function start() {
+    const turn=++sessionTurn;
+    sessionRead?.close();
+    const run=sessionRead=readWindow();
+    authSubscription?.unsubscribe();
+    authSubscription=null;
+    offerBootRetry();
+    $('app').setAttribute('aria-busy','true');
+    status('연결 상태를 확인하고 있습니다.');
     const code=location.pathname==='/auth_callback'?new URL(location.href).searchParams.get('code'):null;
     if(location.pathname==='/auth_callback') history.replaceState(null,'','/');
-    if (code) {
-      const {data:existing}=await api.auth.getSession();
-      if (!existing.session) {
-        const {error}=await api.auth.exchangeCodeForSession(code);
-        if(error) { view('login'); status('메일의 인증을 완료할 수 없습니다. 인증메일을 다시 받아 주세요.',true); return; }
+    try {
+      if (code) {
+        const {data:existing,error:sessionError}=await run.wait(()=>api.auth.getSession());
+        if(turn!==sessionTurn)return;
+        if(sessionError)throw sessionError;
+        if (!existing.session) {
+          const {error}=await run.wait(()=>api.auth.exchangeCodeForSession(code));
+          if(turn!==sessionTurn)return;
+          if(error) { view('login'); status('메일의 인증을 완료할 수 없습니다. 인증메일을 다시 받아 주세요.',true); return; }
+        }
       }
+      const {data,error}=await run.wait(()=>api.auth.getSession());
+      if(turn!==sessionTurn)return;
+      if(error)throw error;
+      acceptSession(data.session);
+      authSubscription=api.auth.onAuthStateChange((event,session)=>{
+        if (event!=='TOKEN_REFRESHED' || session?.user?.id!==identity)
+          setTimeout(()=>{if(turn===sessionTurn)acceptSession(session);},0);
+      }).data.subscription;
+    } catch(error) {
+      if(turn!==sessionTurn)return;
+      view('login');
+      status(error?.name==='TimeoutError'?'로그인 상태 확인 시간이 초과됐습니다.':'로그인 상태를 불러오지 못했습니다.',true);
+      offerBootRetry(start);
+    } finally {
+      run.close();
+      if(sessionRead===run)sessionRead=null;
     }
-    const {data,error}=await api.auth.getSession();
-    if(error) throw error;
-    acceptSession(data.session);
-    authSubscription?.unsubscribe();
-    authSubscription=api.auth.onAuthStateChange((event,session)=>{
-      if (event!=='TOKEN_REFRESHED' || session?.user?.id!==identity) setTimeout(()=>acceptSession(session),0);
-    }).data.subscription;
   }
+  $('boot-retry').addEventListener('click',()=>{
+    const retry=bootRetry;
+    if(!retry)return;
+    offerBootRetry();
+    void retry();
+  });
   $('email-form').addEventListener('submit',async e=>{
     e.preventDefault(); requestedEmail=$('email').value.trim(); const button=e.submitter;
     button.disabled=true;
@@ -1063,10 +1145,18 @@ void (async () => {
   $('manage').addEventListener('click',()=>{if(identity) void load(true);});
   $('personal-view').addEventListener('click',()=>{
     if(!identity||$('connections').hidden)return;
-    sequence++;resetExternal();personalOnly=true;document.body.setAttribute('data-personal-only','');
+    sequence++;stopPortalRead();offerBootRetry();clearScopeRetry();
+    resetExternal();personalOnly=true;document.body.setAttribute('data-personal-only','');
     rows=[];selectActivityTab('history');showDashboard();status();
   });
   for(const id of ['family','organization']) $(id).addEventListener('change',()=>void refreshScope());
+  $('scope-retry').addEventListener('click',()=>{
+    if(!scopeRetry)return;
+    const focus=document.activeElement===$('scope-retry')?
+      $(scopeRetry.p_include_family!==displayedScope.p_include_family?'family':'organization'):null;
+    void refreshScope(scopeRetry);
+    focus?.focus({preventScroll:true});
+  });
   $('coop-filter').addEventListener('click',e=>{
     const button=e.target.closest('button[data-coop]');
     if(!button)return;
@@ -1127,8 +1217,12 @@ void (async () => {
   $('report-form').addEventListener('submit',e=>{e.preventDefault();void report();});
   $('report').addEventListener('close',()=>{reportSequence++;$('report-content').replaceChildren();});
   $('print').addEventListener('click',()=>{if($('report').open&&!$('print').disabled) window.print();});
-  window.addEventListener('pageshow',e=>{if(e.persisted){ clearPrivate();identity=null;void start().catch(failed); }});
-  window.addEventListener('pagehide',clearPrivate);
+  window.addEventListener('pageshow',e=>{if(e.persisted){ clearPrivate();identity=null;void start(); }});
+  window.addEventListener('pagehide',()=>{
+    sessionTurn++;sessionRead?.close();sessionRead=null;
+    authSubscription?.unsubscribe();authSubscription=null;
+    clearPrivate();
+  });
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install-box').hidden=false;});
   $('install').addEventListener('click',async()=>{
     if(installPrompt){ const prompt=installPrompt;installPrompt=null;await prompt.prompt();$('install-box').hidden=true; }
@@ -1136,7 +1230,6 @@ void (async () => {
   });
   if(/iPad|iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone) $('install-box').hidden=false;
   if('serviceWorker' in navigator && location.hostname==='coopco.kr') void navigator.serviceWorker.register('/coopco/sw.js?v=1',{scope:'/'}).catch(()=>{});
-  function failed(){view('login');status('로그인 상태를 불러오지 못했습니다. 새로고침해 주세요.',true);}
   $('handoff-login-hint').hidden=!globalThis.CoopcoHandoff?.canStart;
-  void start().catch(failed);
+  void start();
 })();
