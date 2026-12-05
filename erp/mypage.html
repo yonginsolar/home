@@ -11,7 +11,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.11 | mypage.html');</script>
+<script>console.log('[Version] v1.1.12 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -320,6 +320,10 @@ body{padding:18px 14px 28px}
     <p class="form-text mb-0" id="mypageMemberBirthdaySettingHelp">이 브라우저의 내 ERP 달력에만 적용됩니다.</p>
   </div>
 </details>
+<div id="mypageCalendarNotice" class="small text-body-secondary mb-2" hidden>
+  <span id="mypageCalendarNoticeText" role="status" tabindex="-1"></span>
+  <button type="button" id="mypageCalendarRetry" class="btn btn-sm btn-outline-secondary ms-1" hidden onclick="renderCalendar()">다시 조회</button>
+</div>
 <div id="mypageMemberBirthdayNotice" class="small text-body-secondary mb-2" hidden>
   <span id="mypageMemberBirthdayNoticeText" role="status"></span>
   <button type="button" id="mypageMemberBirthdayRetry" class="btn btn-sm btn-outline-secondary ms-1" hidden>다시 불러오기</button>
@@ -2159,27 +2163,57 @@ extendedProps:{origin:{title:event.title,start_date:event.start,end_date:event.a
 type:'business_trip',visibility:'company',cal_memo:event.description}}
 }));
 }
-async function loadMypageCalendarSourceData(scope='erp'){
-if(!await ensureMypageSection('company'))throw new Error('회사 설정을 불러오지 못했습니다. 다시 시도해 주세요.');
+function waitMypageCalendarRead(signal,load){
+if(signal.aborted)return Promise.reject(signal.reason);
+return new Promise((resolve,reject)=>{
+const abort=()=>reject(signal.reason);
+const settle=(end,result)=>{signal.removeEventListener('abort',abort);end(result);};
+signal.addEventListener('abort',abort,{once:true});
+Promise.resolve().then(()=>{if(signal.aborted)throw signal.reason;return load();})
+.then(value=>settle(resolve,value),error=>settle(reject,error));
+});
+}
+async function loadMypageCalendarSourceData(scope='erp',signal=null){
 const safeScope=scope==='google_ics'?'google_ics':'erp';
 const coopId=String(myInfo?.coop_id||'').trim();
 if(!coopId)throw new Error('현재 조합을 다시 확인해 주세요.');
-const leaveQuery=shouldIncludeMypageCalendarSource(safeScope,'leave')?window.CoopLeaveCalendar.load(_supabase,coopId):Promise.resolve([]);
-const tripQuery=shouldIncludeMypageCalendarSource(safeScope,'business_trip')?window.CoopLeaveCalendar.loadBusinessTrips(_supabase,coopId):Promise.resolve([]);
-const employeePromise=(() => {
+const company=ensureMypageSection('company');
+const wait=load=>signal?waitMypageCalendarRead(signal,load):load();
+try{
+if(!await wait(()=>company))throw new Error('회사 설정을 불러오지 못했습니다. 다시 시도해 주세요.');
+}catch(error){
+if(error?.name==='TimeoutError'&&mypageSectionLoads.get('company')?.pending===company)mypageSectionLoads.delete('company');
+throw error;
+}
+const withSignal=query=>signal&&typeof query.abortSignal==='function'?query.abortSignal(signal):query;
+// Keep the shared browser/Edge calendar projection and its paging unchanged.
+const projectionClient=signal?{from:table=>({select:(...args)=>{
+if(signal.aborted)throw signal.reason;
+return withSignal(_supabase.from(table).select(...args));
+}})}:_supabase;
+const readRows=async query=>{
+const {data,error}=await withSignal(query);
+if(error||!Array.isArray(data))throw error||new Error('CALENDAR_SOURCE_RESPONSE');
+return data;
+};
 const birthdays=shouldIncludeMypageCalendarSource(safeScope,'birthdays');
-return _supabase.from('ref_employees').select('coop_id,emp_id,display_emp_no,emp_name,department,hire_date,resign_date'+(birthdays?',birth_date':'')).eq('coop_id',coopId);
-})();
-let calendarQuery=_supabase.from('ref_calendar').select('*');
-if(coopId) calendarQuery=calendarQuery.eq('coop_id', coopId);
-const officialHolidayPromise=_supabase.from('ref_public_holidays')
-.select('holiday_date,name,source')
-.order('holiday_date',{ascending:true})
-.order('name',{ascending:true});
-const [l,bt,{data:e,error:employeeReadError},{data:c},{data:officialHolidays,error:officialHolidayError}]=await Promise.all([leaveQuery,tripQuery,employeePromise,calendarQuery,officialHolidayPromise]);
-if(officialHolidayError) CoopSafeLog.error("official holiday load failed", officialHolidayError);
 const workSettings=Object.fromEntries(window.CoopLeaveCalendar.workSettingKeys.map(key=>[key,companyInfo[key]]));
-return {coopId,workSettings,leaveDocs:Array.isArray(l)?l:[],businessTripDocs:Array.isArray(bt)?bt:[],employeeRows:(safeScope==='google_ics'||!employeeReadError)&&Array.isArray(e)?e:[],calendarRows:Array.isArray(c)?c:[],officialHolidayRows:Array.isArray(officialHolidays)?officialHolidays:[]};
+const sources=[
+['leaveDocs','휴가',()=>shouldIncludeMypageCalendarSource(safeScope,'leave')?window.CoopLeaveCalendar.load(projectionClient,coopId):[]],
+['businessTripDocs','출장',()=>shouldIncludeMypageCalendarSource(safeScope,'business_trip')?window.CoopLeaveCalendar.loadBusinessTrips(projectionClient,coopId):[]],
+['employeeRows','직원 기념일',()=>readRows(_supabase.from('ref_employees').select('coop_id,emp_id,display_emp_no,emp_name,department,hire_date,resign_date'+(birthdays?',birth_date':'')).eq('coop_id',coopId))],
+['calendarRows','등록 일정',()=>readRows(_supabase.from('ref_calendar').select('*').eq('coop_id',coopId))],
+['officialHolidayRows','공휴일',()=>readRows(_supabase.from('ref_public_holidays').select('holiday_date,name,source').order('holiday_date',{ascending:true}).order('name',{ascending:true}))]
+];
+const results=await Promise.all(sources.map(async ([key,label,load])=>{
+try{return {key,rows:await wait(load)};}
+catch(error){
+if(safeScope==='google_ics'&&['leaveDocs','businessTripDocs'].includes(key))throw error;
+return {key,rows:[],label};
+}
+}));
+return {coopId,workSettings,...Object.fromEntries(results.map(result=>[result.key,result.rows])),
+failedReads:results.flatMap(result=>result.label?[result.label]:[])};
 }
 function getMypageBirthdayDates(value,fromYear,toYear=fromYear){
 const raw=typeof value==='string'?value.trim():'';
@@ -2389,6 +2423,7 @@ showAlert('달력 파일을 내려받았습니다. Apple 또는 Google 캘린더
 finally{if(mypageCalendarDownload===run)mypageCalendarDownload=null;}
 } // End of downloadGoogleCalendarIcs
 let mypageCalendarInstance=null, mypageCalendarSequence=0,mypageCalendarVisit=0,mypageCalendarDownload=null;
+let mypageCalendarRead=null,mypageCalendarOwner='';
 let mypageMemberBirthdayRequest=null,mypageMemberBirthdayContext=null;
 let mypageMemberBirthdaySessionValid=true;
 let mypageMemberBirthdayPreference={key:'',visible:true};
@@ -2495,7 +2530,25 @@ async function loadMypageMemberBirthdayEvents(calendar,isCurrent,staffBirthdays)
   }catch(_){failed();}
   finally{clearTimeout(timer);if(mypageMemberBirthdayRequest===request)mypageMemberBirthdayRequest=null;}
 }
-function invalidateMypageCalendarVisit(){mypageCalendarVisit++;mypageCalendarDownload=null;invalidateMypageMemberBirthdayContext();}
+function setMypageCalendarNotice(message='',retry=false,loading=false){
+const notice=document.getElementById('mypageCalendarNotice');
+const text=document.getElementById('mypageCalendarNoticeText');
+const button=document.getElementById('mypageCalendarRetry');
+notice.hidden=!message;
+text.textContent=message;
+if(loading&&document.activeElement===button)text.focus({preventScroll:true});
+button.hidden=!retry;
+document.getElementById('calendar').setAttribute('aria-busy',String(loading));
+}
+function stopMypageCalendarRead(){
+const run=mypageCalendarRead;
+mypageCalendarRead=null;
+run?.abort();
+}
+function invalidateMypageCalendarVisit(){
+mypageCalendarVisit++;mypageCalendarDownload=null;
+stopMypageCalendarRead();setMypageCalendarNotice();invalidateMypageMemberBirthdayContext();
+}
 function leaveMypageCalendar(){
 invalidateMypageCalendarVisit();
 const guide=mypageCalendarGuideRun?.dialog;
@@ -2505,30 +2558,47 @@ if(guide?.open)guide.close();
 if(mypageEventDialog){mypageEventDialog=null;eventModal?.hide();}
 }
 async function renderCalendar(){
+if(!mypageDataAuthorized||!isMypageDataVisible()||!document.getElementById('tabCalendar')?.classList.contains('active'))return;
+stopMypageCalendarRead();
 invalidateMypageMemberBirthdayContext();
 syncMypageMemberBirthdaySetting();
-const request=++mypageCalendarSequence, owner=myInfo;
-const visit=mypageCalendarVisit;
+const request=++mypageCalendarSequence, owner=myInfo, ownerKey=getMypageDataOwner(), visit=mypageCalendarVisit;
+const run=mypageCalendarRead=new AbortController(), signal=run.signal;
 const isCurrent=()=>request===mypageCalendarSequence&&owner===myInfo
-&&visit===mypageCalendarVisit
+&&ownerKey===getMypageDataOwner()&&visit===mypageCalendarVisit&&mypageDataAuthorized
 &&isMypageDataVisible()&&document.getElementById('tabCalendar')?.classList.contains('active');
+if(mypageCalendarInstance&&mypageCalendarOwner!==ownerKey){mypageCalendarInstance.destroy();mypageCalendarInstance=null;}
+setMypageCalendarNotice('전사 일정을 불러오는 중입니다.',false,true);
+const timer=setTimeout(()=>run.abort(new DOMException('MYPAGE_CALENDAR_TIMEOUT','TimeoutError')),10000);
 try{
-await window.ErpWorkflowAssets.load('calendar');
-if(!isCurrent())return;
-await window.ErpWorkflowAssets.load('calendarKo');
-if(!isCurrent())return;
-const source=await loadMypageCalendarSourceData('erp');
+const assets=window.ErpWorkflowAssets.load('calendar').then(()=>isCurrent()?window.ErpWorkflowAssets.load('calendarKo'):null);
+const [source]=await Promise.all([loadMypageCalendarSourceData('erp',signal).finally(()=>clearTimeout(timer)),assets]);
 if(!isCurrent())return;
 const evts=buildMypageCalendarDisplayEvents(source,'erp');
 const staffBirthdays=collectDisplayedStaffBirthdays(evts);
 const el=document.getElementById('calendar');
-if(mypageCalendarInstance){mypageCalendarInstance.getEventSources().forEach(source=>source.remove());mypageCalendarInstance.addEventSource(evts);}
+if(mypageCalendarInstance) mypageCalendarInstance.batchRendering(()=>{
+mypageCalendarInstance.getEventSources().forEach(source=>source.remove());
+mypageCalendarInstance.addEventSource(evts);
+});
 else mypageCalendarInstance=new FullCalendar.Calendar(el,{initialView:'dayGridMonth',locale:'ko',height:600,headerToolbar:{left:'prev,next today',center:'title',right:'dayGridMonth,listMonth'},buttonText:{month:'월간',list:'일정 목록'},buttonHints:{prev:'이전 달',next:'다음 달',today:'이번 달'},viewHint:'$0 보기',navLinkHint:'$0로 이동',closeHint:'닫기',timeHint:'시간',eventHint:'일정',moreLinkHint:'일정 $0개 더 보기',dayMaxEvents:true,
 displayEventEnd:true,eventTimeFormat:{hour:'2-digit',minute:'2-digit',hour12:false},events:evts,selectable:true,dateClick:function(i){openEventModal(null,i.dateStr)},eventClick:function(i){const props=i.event.extendedProps;if(props.origin){openEventModal(props.origin,null,props.manualOccurrence)}}});
+mypageCalendarOwner=ownerKey;
 mypageCalendarInstance.render();
+setMypageCalendarNotice(source.failedReads.length?
+source.failedReads.join(' · ')+(signal.aborted?' 조회 시간이 초과됐습니다.':' 조회에 실패했습니다.'):'',source.failedReads.length>0);
 mypageMemberBirthdayContext={calendar:mypageCalendarInstance,isCurrent,staffBirthdays};
 startDisplayedMypageMemberBirthdays();
-}catch(_){if(isCurrent())showAlert('달력을 불러오지 못했습니다. 다른 탭으로 이동한 뒤 다시 열어 주세요.');}
+}catch(error){
+if(isCurrent()){
+mypageCalendarInstance?.removeAllEvents();
+setMypageCalendarNotice(error?.name==='TimeoutError'?'전사 일정 조회 시간이 초과됐습니다.':'전사 일정을 불러오지 못했습니다.',true);
+}
+}finally{
+clearTimeout(timer);
+if(mypageCalendarRead===run)mypageCalendarRead=null;
+run.abort();
+}
 }
 function renderLeaveBadge(snapshot){
 document.getElementById("lvRemain").innerText=window.LeaveLedger?.formatLeaveBalance?.(

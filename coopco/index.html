@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/coopco/coopco.css?v=11" integrity="sha384-MEDU2ZB4tnR0RWmv+v5KqvNkBZ8YKzi32udKdkETTFlFj2+hTFB9U0mTVm50aWlz" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <template data-coopco-connect-script><script defer src="/coopco/coopco_handoff.js?v=4" integrity="sha384-TcT0ln0O8Ayn94C+lndbG8Ab6860aSqGADYwUQYhs6F0rUeVM1g4iC95aZ2NvfXb" crossorigin="anonymous"></script></template>
-  <script defer src="/coopco/coopco_app.js?v=18" integrity="sha384-ZyS1Mxe+1E1BQcqVW+aSsVzK2RWdWFPdjm9VaLDm3cf/RNNEoC3watbzqiB2a9LI" crossorigin="anonymous" data-coopco-portal-app></script>
+  <script defer src="/coopco/coopco_app.js?v=19" integrity="sha384-pO4sIjLqp6QkfIJFSksSCnlcCgKfXm85oq0pib2bORr0IYFHKH2Kbf5iSPXoqsCQ" crossorigin="anonymous" data-coopco-portal-app></script>
 </head>
 <body>
   <header class="site-head">
@@ -60,7 +60,10 @@
       <p>여기서 조회할 협동조합을 선택하세요.</p>
       <form id="connections-form">
         <fieldset><legend>가입한 협동조합</legend><div id="connection-list"></div></fieldset>
-        <button class="primary" id="save-connections" type="submit">선택 저장</button>
+        <div class="actions">
+          <button class="primary" id="save-connections" type="submit">선택 저장</button>
+          <button id="connections-back" type="button" aria-controls="dashboard" hidden>돌아가기</button>
+        </div>
       </form>
       <section id="promo-preference" class="promo-status" hidden aria-label="통합 소식·모집 수신 상태"></section>
       <section id="external-settings" class="promo-status" hidden aria-label="조합 자료 연결"></section>
@@ -126,7 +129,7 @@
       <button id="install" type="button">홈 화면 추가</button>
     </section>
   </main>
-  <dialog id="details"><div class="dialog-body"><h2 id="details-title"></h2><div id="details-content" class="record-list"></div><form method="dialog"><button>닫기</button></form></div></dialog>
+  <dialog id="details" aria-labelledby="details-title"><div class="dialog-body"><h2 id="details-title"></h2><div id="details-content" class="record-list"></div><form method="dialog"><button>닫기</button></form></div></dialog>
   <dialog id="signature-dialog" aria-labelledby="signature-heading"><div class="dialog-body">
     <h2 id="signature-heading">서명할 문서</h2>
     <div class="bar"><p id="signature-status" role="status" hidden></p><button id="signature-retry" type="button" hidden>다시 조회</button></div>
