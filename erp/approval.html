@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.199 | 결재 작성 조회와 버튼 정리 -->
+<!-- Version: v1.2.200 | 초기 탭 표시와 승인 대기 조회 분리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,8 @@
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.199 | approval.html');</script>
+  <script>console.log('[Version] v1.2.200 | approval.html');</script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
@@ -1969,10 +1970,12 @@ let approvalAttachmentLocalIdSequence = 0;
 const approvalAttachmentLocalIds = new WeakMap();
 let myAuthUserId = '';
 let activeApprovalTab = 'draft';
-let approvalDataLoadedAt = { todo: 0, history: 0 };
+let approvalDataLoadedAt = { todo: 0, pending: 0, history: 0 };
 const approvalListRequests = new Map();
+let approvalPendingReadRevision = 0, approvalHistoryReadRevision = 0, approvalTodoReadRevision = 0;
 let approvalBootstrapSummary = null;
 let approvalBootstrapSummaryVerified = false;
+let approvalSummaryReadRevision = 0;
 let approvalBootstrapReady = false;
 let approvalRichEditorLoaderPromise = null;
 let approvalHtml2PdfLoaderPromise = null;
@@ -6520,7 +6523,9 @@ function getApprovalScopedCoopId() {
 
 async function loadApprovalWorkflowContext() {
     const owner=approvalFormReadOwner();
-    const {data,error}=await Promise.resolve(_supabase.rpc('erp_approval_workflow_context')).catch(error=>({error}));
+    if(!owner)return null;
+    const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+        _supabase.rpc('erp_approval_workflow_context'),signal)).catch(error=>({error}));
     if(!owner||owner!==approvalFormReadOwner())return null;
     if (error || !data || typeof data !== 'object') {
         CoopSafeLog.warn("approval workflow context unavailable", error);
@@ -11341,6 +11346,8 @@ function bindModalStackingBehavior() {
 
 async function loadDelegationContext(options = {}) {
     const refreshTodo = !!options.refreshTodo;
+    const owner=approvalFormReadOwner();
+    if(!owner)return;
     if (delegationRpcUnavailable) {
         delegationOutgoing = null;
         delegationIncoming = [];
@@ -11352,7 +11359,9 @@ async function loadDelegationContext(options = {}) {
         return;
     }
     try {
-        const { data, error } = await _supabase.rpc('erp_get_approval_delegation_context');
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+            _supabase.rpc('erp_get_approval_delegation_context'),signal));
+        if(owner!==approvalFormReadOwner())return;
         if (error) throw error;
         delegationRpcUnavailable = false;
         const payload = data || {};
@@ -11369,6 +11378,7 @@ async function loadDelegationContext(options = {}) {
                 .filter(Boolean)
         ));
     } catch (e) {
+        if(owner!==approvalFormReadOwner())return;
         delegationOutgoing = null;
         delegationIncoming = [];
         delegationIncomingMap = new Map();
@@ -11766,12 +11776,12 @@ window.onload = async function() {
         alertFn: function(msg) { showAlert(msg); },
         redirectUrl: 'index.html'
     });
-    const bootstrapSummaryPromise = openingBoard?null:fetchApprovalBootstrapSummary(cachedApprovalSummary);
+    let firstSummary = null;
+    const bootstrapSummaryPromise = openingBoard?null:fetchApprovalBootstrapSummary(cachedApprovalSummary).then(result=>firstSummary=result);
 
-    const [loadedPermissionSet, approvalRuntimeGate, bootstrapSummary] = await Promise.all([
+    const [loadedPermissionSet, approvalRuntimeGate] = await Promise.all([
         permissionsPromise,
-        runtimeGatePromise,
-        bootstrapSummaryPromise
+        runtimeGatePromise
     ]);
     permissionSet = loadedPermissionSet;
     localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
@@ -11790,6 +11800,8 @@ window.onload = async function() {
     _supabase.auth.onAuthStateChange?.((event, session) => {
         if (event !== 'SIGNED_OUT' && (!session?.user?.id || session.user.id === myAuthUserId)) return;
         approvalFormReadInvalidated = true;
+        ++approvalSummaryReadRevision;
+        approvalListRequests.clear();
         delegatedNoticeReview.clear();
         delegatedNoticeRequests.clear();
         invalidateApprovedNoticePrintVisit();
@@ -11820,26 +11832,44 @@ window.onload = async function() {
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
     approvalRuntimeProfile = String(approvalRuntimeGate.runtime?.runtime_profile || 'legacy_full');
     approvalBootstrapReady = true;
-    if(!openingBoard)applyApprovalBootstrapSummary(bootstrapSummary);
+    if(!openingBoard){
+        if(firstSummary)applyApprovalBootstrapRead(firstSummary);
+        else {
+            setApprovalTodoTabBootState(null);
+            setApprovalTabBootMaskVisible(false);
+        }
+    }
     applyApprovalRuntimeProfileUi();
 
-    // Even a read-only inbox uses the verified village/normal approval semantics.
-    if(!openingBoard)startApprovalDraftSources();
     applyApprovalSchemaFeatureState(APPROVAL_VERIFIED_SCHEMA_FEATURES);
 
     const userChangedTabDuringBoot = approvalEntryTabRevision !== bootInitialTabRevision;
     const resolvedInitialTab = userChangedTabDuringBoot
         ? (activeApprovalTab === 'todo' && !canProcessApprovals() ? 'draft' : activeApprovalTab)
-        : getApprovalEntryDefaultTab();
+        : (activeApprovalTab==='draft'&&hasMeaningfulApprovalDraftContentForReplacement()?'draft':getApprovalEntryDefaultTab());
     const initialTab = getApprovalInitialTab(window.ErpBoardFlow?.parse(location.href) ? 'draft' : resolvedInitialTab);
     if (!userChangedTabDuringBoot || initialTab !== activeApprovalTab) switchTab(initialTab, { skipLoad:true,skipCacheWrite:openingBoard });
+    if(!openingBoard&&!firstSummary){
+        const owner=approvalFormReadOwner(),entryRevision=approvalEntryTabRevision;
+        const events=['pointerdown','keydown','click','input','change'];
+        let interacted=false;
+        const remember=()=>{interacted=true;};
+        for(const type of events)document.addEventListener(type,remember,{capture:true,once:true});
+        void bootstrapSummaryPromise.then(result=>{
+            for(const type of events)document.removeEventListener(type,remember,true);
+            if(!owner||owner!==approvalFormReadOwner()||!applyApprovalBootstrapRead(result))return;
+            if(interacted||entryRevision!==approvalEntryTabRevision||activeApprovalTab!=='draft'||window.frameElement?.hidden
+                ||hasMeaningfulApprovalDraftContentForReplacement()||getApprovalDocIdFromLocation())return;
+            if(getApprovalEntryDefaultTab()==='todo')switchTab('todo');
+        });
+    }
     if(initialTab==='draft'&&!openingBoard){
         void prepareApprovalDraftEntry();
         if(!userChangedTabDuringBoot)void openApprovalInstructorFromEducation();
     }
     if(!openingBoard&&!userChangedTabDuringBoot)void consumeApprovalPointsPayoutIntent();
     const entryTabRevision=approvalEntryTabRevision;
-    const entryList=(initialTab==='todo'?approvalEntryWorkflow:Promise.resolve()).then(()=>{
+    const entryList=Promise.resolve().then(()=>{
         if(!openingBoard&&entryTabRevision===approvalEntryTabRevision&&!window.frameElement?.hidden)return loadApprovalTabData(initialTab,{render:true});
     });
     if(!openingBoard)scheduleApprovalBackgroundRefresh(initialTab);
@@ -11938,10 +11968,15 @@ window.onload = async function() {
     normalizeApprovalInitialComposerTitle();
     syncApprovalDraftStatusText();
     updateFileList();
-    await entryList;
-    if(!openingBoard){
-        await openApprovalDocFromLocationIfNeeded();
-        await window.ServiceContractApproval.load(_supabase);
+    // Preserve the explicit document/contract handoff sequence. Ordinary
+    // visits do not need to wait for a list to be ready before attaching.
+    if(!openingBoard&&(getApprovalDocIdFromLocation()||new URLSearchParams(location.search).get('service_contract'))){
+        await entryList;
+        const owner=approvalFormReadOwner();
+        if(owner){
+            await openApprovalDocFromLocationIfNeeded();
+            if(owner===approvalFormReadOwner())await window.ServiceContractApproval.load(_supabase);
+        }
     }
     // Hold the existing composer in memory; resume refreshes reads, never rebuilds the form.
     window.ErpWorkspaceTask = {ready:true, refresh:async function() {
@@ -11958,10 +11993,14 @@ window.onload = async function() {
         const gate = await window.ErpRuntimeGuard.enforce(_supabase, {moduleKey:'approval',moduleLabel:'전자결재',redirectUrl:'index.html'});
         if (!gate.ok) throw new Error('ERP_TASK_ACCESS_DENIED');
         if(openingBoard){boardApprovalRuntime=gate.runtime;await refreshBoardApprovalEntry();return;}
-        const summary = await _supabase.rpc('erp_get_approval_bootstrap_summary');
-        if (summary.error) throw new Error('ERP_TASK_REFRESH_FAILED');
-        applyApprovalBootstrapSummary(summary.data);
-        await loadApprovalTabData(activeApprovalTab, {force:true,render:true,allowHidden:true});
+        const owner=approvalFormReadOwner(), tab=activeApprovalTab;
+        const refreshSummary=fetchApprovalBootstrapSummary(approvalBootstrapSummary).then(result=>{
+            if(owner&&owner===approvalFormReadOwner())applyApprovalBootstrapRead(result);
+        });
+        // A delegated-only inbox rechecks the current delegation before loading its list.
+        if(tab==='todo'&&!canPerform('approval.process'))await refreshSummary;
+        if(owner&&owner===approvalFormReadOwner()&&tab===activeApprovalTab)
+            await loadApprovalTabData(tab, {force:true,render:true,allowHidden:true});
         if(window.ErpBoardFlow?.parse(location.href))await refreshBoardApprovalEntry();
     }};
     if(openingBoard)await refreshBoardApprovalEntry();
@@ -11974,13 +12013,22 @@ let approvalEntryWorkflow,approvalEntryCompany,approvalDraftEntry,approvalEntryT
 const getMeetingApprovalRoute=()=>{const route=window.ErpBoardFlow?.parse(location.href);return route?.stage==='approval'?route:null;};
 const isMeetingApprovalRoute=()=>!!getMeetingApprovalRoute();
 function startApprovalDraftSources(){
-    approvalEntryWorkflow??=loadApprovalWorkflowContext();
+    ensureApprovalEntryWorkflow();
     approvalEntryCompany??=loadApprovalCompanyInfo();
+}
+function ensureApprovalEntryWorkflow(){
+    if(!approvalEntryWorkflow){
+        const read=loadApprovalWorkflowContext();
+        approvalEntryWorkflow=read;
+        void read.then(result=>{if(!result&&approvalEntryWorkflow===read)approvalEntryWorkflow=null;});
+    }
+    return approvalEntryWorkflow;
 }
 function prepareApprovalDraftEntry(){
     const owner=approvalFormReadOwner();
     const board=isMeetingApprovalRoute();
     if(!owner||activeApprovalTab!=='draft'||window.frameElement?.hidden||(board&&!approvalEntryWorkflow))return Promise.resolve(false);
+    if(!board)startApprovalDraftSources();
     if(!approvalDraftEntry||approvalDraftEntry.owner!==owner){
         const entry={owner,ready:false,applied:false,promise:null};
         approvalDraftEntry=entry;
@@ -12139,7 +12187,10 @@ function setApprovalTabBootMaskVisible(isVisible) {
     const skeleton = document.getElementById('approvalTabBootSkeleton');
     const nav = document.getElementById('approvalTabNav');
     if (skeleton) skeleton.classList.toggle('hidden', !isVisible);
-    if (nav) nav.classList.toggle('hidden', isVisible);
+    if (nav) {
+        nav.hidden=isVisible;
+        nav.classList.toggle('hidden',isVisible);
+    }
 } // End of setApprovalTabBootMaskVisible
 
 function setApprovalTodoTabBootState(summary = null, options = {}) {
@@ -12147,7 +12198,10 @@ function setApprovalTodoTabBootState(summary = null, options = {}) {
     const isPending = options.pending === true;
     const preserveVisibleWhilePending = options.preserveVisibleWhilePending === true;
     const hasTodo = safeSummary.todo_count > 0;
-    const shouldShow = preserveVisibleWhilePending ? (hasTodo || activeApprovalTab === 'todo') : hasTodo;
+    const explicitTodo = new URLSearchParams(location.search).get('tab') === 'todo';
+    const shouldShow = approvalBootstrapReady
+        ? canProcessApprovals() && (hasTodo || explicitTodo || activeApprovalTab==='todo' || !approvalBootstrapSummaryVerified)
+        : (preserveVisibleWhilePending ? (hasTodo || activeApprovalTab === 'todo') : hasTodo);
     setApprovalTodoTabVisible(shouldShow);
     setApprovalTodoTabInteractive(!isPending && shouldShow, isPending ? '결재 대기 문서를 확인하는 중입니다.' : '');
 } // End of setApprovalTodoTabBootState
@@ -12179,22 +12233,29 @@ function markApprovalDataLoaded(kind) {
 
 async function fetchApprovalBootstrapSummary(fallbackSummary = null) {
     const fallback = normalizeApprovalBootstrapSummary(fallbackSummary);
-    approvalBootstrapSummaryVerified = false;
+    const revision=++approvalSummaryReadRevision;
     try {
-        const { data, error } = await _supabase.rpc('erp_get_approval_bootstrap_summary');
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+            _supabase.rpc('erp_get_approval_bootstrap_summary'),signal),{timeoutMs:8000});
         if (error) throw error;
         const count = data?.todo_count;
-        approvalBootstrapSummaryVerified = /^(0|[1-9]\d*)$/.test(String(count ?? '')) && Number.isSafeInteger(Number(count));
-        return normalizeApprovalBootstrapSummary(data, fallback);
+        const verified=/^(0|[1-9]\d*)$/.test(String(count ?? ''))&&Number.isSafeInteger(Number(count));
+        return {summary:normalizeApprovalBootstrapSummary(verified?data:null,fallback),verified,revision};
     } catch (error) {
         CoopSafeLog.warn("approval bootstrap summary fallback", error);
-        return fallback;
+        return {summary:fallback,verified:false,revision};
     }
 } // End of fetchApprovalBootstrapSummary
 
+function applyApprovalBootstrapRead(result){
+    if(!result||result.revision!==approvalSummaryReadRevision||!approvalFormReadOwner())return false;
+    approvalBootstrapSummaryVerified=result.verified;
+    applyApprovalBootstrapSummary(result.summary);
+    return true;
+}
 function applyApprovalBootstrapSummary(summary = null) {
     approvalBootstrapSummary = normalizeApprovalBootstrapSummary(summary);
-    delegatedApproverEmpIds = approvalBootstrapSummary.delegated_approver_emp_ids.slice();
+    if(approvalBootstrapSummaryVerified)delegatedApproverEmpIds = approvalBootstrapSummary.delegated_approver_emp_ids.slice();
     setApprovalTodoTabBootState(approvalBootstrapSummary, { pending: !approvalBootstrapReady, preserveVisibleWhilePending: true });
     setApprovalTabBootMaskVisible(!approvalBootstrapReady);
     writeApprovalSummaryCache({
@@ -12259,7 +12320,7 @@ async function ensureTodoListLoaded(options = {}) {
         }
         return todoCache;
     }
-    return shareApprovalListRequest('todo', () => loadTodoList(options));
+    return shareApprovalListRequest('todo', () => loadTodoList(options),options);
 } // End of ensureTodoListLoaded
 
 async function ensureHistoryListLoaded(options = {}) {
@@ -12268,7 +12329,6 @@ async function ensureHistoryListLoaded(options = {}) {
     const force = options?.force === true;
     if (!force && hasFreshApprovalData('history')) {
         if (shouldRender) {
-            renderPendingList();
             renderFilteredHistoryList();
         }
         return {
@@ -12276,22 +12336,31 @@ async function ensureHistoryListLoaded(options = {}) {
             historyCache
         };
     }
-    return shareApprovalListRequest('history', () => loadHistoryList(options));
+    return shareApprovalListRequest('history', () => loadHistoryList({...options,includePending:false}),options);
 } // End of ensureHistoryListLoaded
 
+function ensurePendingSubmissionListLoaded(options = {}){
+    if(!getApprovalListContext(options)())return Promise.resolve(null);
+    if(!options.force&&hasFreshApprovalData('pending')){
+        if(options.render!==false)renderPendingList();
+        return Promise.resolve(pendingSubmissionCache);
+    }
+    return shareApprovalListRequest('pending',()=>loadPendingSubmissionList(options),options);
+}
 function getApprovalListContext(options = {}) {
-    const owner = myInfo, coopId = String(myInfo?.coop_id || '').trim();
-    return () => approvalBootstrapReady && !!coopId && owner === myInfo
+    const owner = myInfo, coopId = String(myInfo?.coop_id || '').trim(), authOwner = approvalFormReadOwner();
+    return () => !!authOwner && authOwner===approvalFormReadOwner() && !!coopId && owner === myInfo
         && coopId === String(myInfo?.coop_id || '').trim()
         && (options.allowHidden === true || !window.frameElement?.hidden);
 }
 
-function shareApprovalListRequest(kind, read) {
+function shareApprovalListRequest(kind, read, options = {}) {
     if (!approvalBootstrapReady || !myInfo?.coop_id) return Promise.resolve(null);
     const coopId = String(myInfo.coop_id).trim();
     const current = approvalListRequests.get(kind);
-    if (current?.owner === myInfo && current.coopId === coopId) return current.promise;
-    const request = {owner:myInfo, coopId, promise:null};
+    const allowHidden=options.allowHidden===true;
+    if(current?.owner===myInfo&&current.coopId===coopId&&current.allowHidden===allowHidden)return current.promise;
+    const request = {owner:myInfo, coopId, allowHidden, promise:null};
     request.promise = Promise.resolve().then(read).finally(() => {
         if (approvalListRequests.get(kind) === request) approvalListRequests.delete(kind);
     });
@@ -12303,9 +12372,8 @@ async function loadApprovalTabData(tab, options = {}) {
     if (tab === 'todo') {
         return ensureTodoListLoaded(options);
     }
-    if (tab === 'pending' || tab === 'history') {
-        return ensureHistoryListLoaded(options);
-    }
+    if (tab === 'pending') return ensurePendingSubmissionListLoaded(options);
+    if (tab === 'history') return ensureHistoryListLoaded(options);
     return null;
 } // End of loadApprovalTabData
 
@@ -12318,6 +12386,7 @@ function scheduleApprovalBackgroundRefresh(initialTab) {
                 if ((delegationIncoming.length === 0 || delegationOutgoing === null) && !delegationRpcUnavailable) {
                     await loadDelegationContext({ refreshTodo: false });
                 }
+                if(isCurrent()&&!approvalBootstrapSummaryVerified)setApprovalTodoTabBootState(approvalBootstrapSummary);
                 // Delegation banner belongs to this screen; unopened document lists do not.
             } catch (error) {
                 CoopSafeLog.warn("approval background refresh failed", error);
@@ -14526,7 +14595,6 @@ function switchTab(tab, options = {}) {
 
 async function loadApprovalOpenedList(tab){
     const revision=approvalEntryTabRevision,owner=approvalFormReadOwner();
-    if(tab==='todo')await approvalEntryWorkflow;
     if(owner&&owner===approvalFormReadOwner()&&tab===activeApprovalTab&&revision===approvalEntryTabRevision&&!window.frameElement?.hidden)
         return loadApprovalTabData(tab);
 }
@@ -15208,8 +15276,7 @@ async function refreshBoardApprovalEntry(){
                 if(!current()||action.disabled||window.frameElement?.hidden)return;
                 action.disabled=true;
                 try{
-                    approvalEntryWorkflow??=loadApprovalWorkflowContext();
-                    await Promise.all([approvalEntryWorkflow,loadDelegationContext({refreshTodo:false})]);
+                    await Promise.all([ensureApprovalEntryWorkflow(),loadDelegationContext({refreshTodo:false})]);
                     if(current()&&!window.frameElement?.hidden)await openRelView(existing);
                 }catch(_){if(current())status.textContent='연결 공문을 불러오지 못했어요. 다시 눌러 주세요.';}
                 finally{action.disabled=false;}
@@ -18936,11 +19003,13 @@ async function applyApprovalAttendanceSettlement(doc, newStatus) {
 }
 
 async function loadTodoList(options = {}) {
-    const isCurrent = getApprovalListContext(options);
+    const owns=getApprovalListContext(options),revision=++approvalTodoReadRevision;
+    const isCurrent=()=>owns()&&revision===approvalTodoReadRevision;
     if (!isCurrent()) return null;
     const el = document.getElementById("todoList");
     const shouldRender = options?.render !== false;
     if (el && shouldRender) renderApprovalTodo(el, [], 'loading');
+    const workflowRead=ensureApprovalEntryWorkflow();
     if (!canPerform('approval.process') && delegatedApproverEmpIds.length === 0) {
         await loadDelegationContext({ refreshTodo: false });
     }
@@ -18959,22 +19028,29 @@ async function loadTodoList(options = {}) {
         return todoCache;
     }
     const coopId = String(myInfo?.coop_id || '').trim();
-    const [approvalRes, physicalRes, delegatedRes] = await Promise.all([
-        _supabase.from('ref_approval').select('*')
+    let approvalRes,physicalRes,delegatedRes,workflow;
+    try {
+        const read=window.ERPReadDeadline;
+        [[approvalRes,physicalRes,delegatedRes],workflow]=await Promise.all([
+        read.run(signal=>Promise.all([
+        read.query(_supabase.from('ref_approval').select('*')
             .eq('coop_id', coopId)
             .in('status', ['진행중', '증빙확인중'])
             .in('current_approver', approverIds)
-            .order('created_at', {ascending: false}),
-        _supabase.from('ref_approval').select('*')
+            .order('created_at', {ascending: false}),signal),
+        read.query(_supabase.from('ref_approval').select('*')
             .eq('coop_id', coopId)
             .eq('status', '실물결재대기')
-            .order('created_at', {ascending: false}),
+            .order('created_at', {ascending: false}),signal),
         !window.ExpoRuntimeBridge&&delegatedApproverEmpIds.length
-            ? _supabase.rpc('erp_list_delegated_pending_notices')
+            ? read.query(_supabase.rpc('erp_list_delegated_pending_notices'),signal)
             : Promise.resolve({data:[]})
-    ]);
-    if (!isCurrent()) return null;
-    if (approvalRes.error || physicalRes.error) {
+        ]),{timeoutMs:12000}),workflowRead
+        ]);
+        if (!isCurrent()) return null;
+        if(approvalRes.error||physicalRes.error||!['standard','sun_village'].includes(workflow?.mode))throw new Error('APPROVAL_TODO_UNAVAILABLE');
+    } catch (_) {
+        if(!isCurrent())return null;
         approvalDataLoadedAt.todo = 0;
         if (el && shouldRender) renderApprovalTodo(el, [], 'error');
         return null;
@@ -19182,13 +19258,14 @@ function buildApprovalCoopHistoryQuery(coopId, recentSinceIso = '') {
     return query;
 }
 
-async function fetchApprovalHistorySearchMatches(queryFactory, keyword) {
+async function fetchApprovalHistorySearchMatches(queryFactory, keyword, signal) {
     const safeKeyword = String(keyword || '').trim();
     if (!safeKeyword) return [];
     const pattern = `%${safeKeyword}%`;
+    const read=request=>window.ERPReadDeadline.query(request,signal);
     const [titleRes, contentRes] = await Promise.all([
-        queryFactory().ilike('title', pattern).order('created_at', { ascending: false }),
-        queryFactory().ilike('content', pattern).order('created_at', { ascending: false })
+        read(queryFactory().ilike('title', pattern).order('created_at', { ascending: false })),
+        read(queryFactory().ilike('content', pattern).order('created_at', { ascending: false }))
     ]);
     if (titleRes.error) throw titleRes.error;
     if (contentRes.error) throw contentRes.error;
@@ -19206,16 +19283,41 @@ async function normalizeHistoryDocsWithCancelReason(rawList) {
     return annotateApprovalBusinessTripCancelRequestState(docsWithCancelReason);
 }
 
-async function fetchPendingSubmissionDocs() {
-    const { data, error } = await _supabase
+async function fetchPendingSubmissionDocs(signal) {
+    const request = _supabase
         .from('ref_approval')
         .select('*')
         .eq('coop_id', getApprovalScopedCoopId())
         .eq('drafter_id', myInfo.emp_id)
         .in('status', HISTORY_STATUS_GROUPS.PENDING)
         .order('created_at', { ascending: false });
+    const {data,error}=await window.ERPReadDeadline.query(request,signal);
     if (error) throw error;
+    if(!Array.isArray(data))throw new Error('APPROVAL_PENDING_UNAVAILABLE');
     return sortApprovalDocsByCreatedAt(data);
+}
+
+async function loadPendingSubmissionList(options = {}){
+    const owns=getApprovalListContext(options), revision=++approvalPendingReadRevision;
+    const current=()=>revision===approvalPendingReadRevision&&owns();
+    if(!current())return null;
+    const target=document.getElementById('pendingList');
+    const render=options.render!==false;
+    if(render&&target)target.textContent='승인 대기 문서를 불러오는 중입니다.';
+    try{
+        const docs=await window.ERPReadDeadline.run(fetchPendingSubmissionDocs,{timeoutMs:12000});
+        if(!current())return null;
+        pendingSubmissionCache=docs;
+        markApprovalDataLoaded('pending');
+        writeApprovalSummaryCache({pending_count:docs.length});
+        if(render)renderPendingList();
+        return docs;
+    }catch(_){
+        if(!current())return null;
+        approvalDataLoadedAt.pending=0;
+        if(render&&target)target.textContent='승인 대기 문서를 불러오지 못했습니다. 승인 대기 탭을 다시 눌러 주세요.';
+        return null;
+    }
 }
 
 async function fetchHistoryArchiveDocs(options = {}) {
@@ -19224,27 +19326,29 @@ async function fetchHistoryArchiveDocs(options = {}) {
     const canViewWholeCoopHistory = isChairmanApprovalUser() && canPerform('approval.process');
     const recentSinceIso = String(options?.recentSinceIso || '').trim();
     const keyword = String(options?.keyword || '').trim();
-    const sealedNotices=listApprovedNotices({p_since:recentSinceIso||null,p_keyword:keyword||null});
+    const signal=options.signal;
+    const read=query=>window.ERPReadDeadline.query(query,signal);
+    const sealedNotices=listApprovedNotices({p_since:recentSinceIso||null,p_keyword:keyword||null},signal);
 
     let draftDocs = [];
     let coopDocs = [];
 
     if (keyword) {
         const tasks = [
-            fetchApprovalHistorySearchMatches(() => buildApprovalDraftHistoryQuery(''), keyword)
+            fetchApprovalHistorySearchMatches(() => buildApprovalDraftHistoryQuery(''), keyword,signal)
         ];
         if (coopId) {
-            tasks.push(fetchApprovalHistorySearchMatches(() => buildApprovalCoopHistoryQuery(coopId, ''), keyword));
+            tasks.push(fetchApprovalHistorySearchMatches(() => buildApprovalCoopHistoryQuery(coopId, ''), keyword,signal));
         }
         const [draftMatches, coopMatches = []] = await Promise.all(tasks);
         draftDocs = draftMatches;
         coopDocs = coopMatches;
     } else {
         const tasks = [
-            buildApprovalDraftHistoryQuery(recentSinceIso).order('created_at', { ascending: false })
+            read(buildApprovalDraftHistoryQuery(recentSinceIso).order('created_at', { ascending: false }))
         ];
         if (coopId) {
-            tasks.push(buildApprovalCoopHistoryQuery(coopId, recentSinceIso).order('created_at', { ascending: false }));
+            tasks.push(read(buildApprovalCoopHistoryQuery(coopId, recentSinceIso).order('created_at', { ascending: false })));
         }
         const [draftRes, coopRes = { data: [], error: null }] = await Promise.all(tasks);
         if (draftRes.error) throw draftRes.error;
@@ -19274,6 +19378,7 @@ async function fetchHistoryArchiveDocs(options = {}) {
         const key=String(row.id), existing=rawMap.get(key);
         rawMap.set(key,existing?{...existing,approved_notice_printable:true}:{...row,_approvedNoticeSnapshotOnly:true});
     }
+    if(signal?.aborted)throw new Error('APPROVAL_HISTORY_CANCELLED');
     const normalizedList = await normalizeHistoryDocsWithCancelReason(Array.from(rawMap.values()));
     return normalizedList.filter((doc) => !isSubmittedApprovalPending(doc));
 }
@@ -19289,16 +19394,17 @@ async function runHistorySearch(keyword, options = {}) {
     }
 
     const requestSeq = ++historySearchRequestSeq;
+    const current=getApprovalListContext(options);
     if (shouldRender) setHistoryListLoading('검색 중...');
     try {
-        const searchDocs = await fetchHistoryArchiveDocs({ keyword: safeKeyword });
-        if (requestSeq !== historySearchRequestSeq) return { historySearchCache };
+        const searchDocs=await window.ERPReadDeadline.run(signal=>fetchHistoryArchiveDocs({keyword:safeKeyword,signal}),{timeoutMs:12000});
+        if(requestSeq!==historySearchRequestSeq||!current())return {historySearchCache};
         historySearchCache = searchDocs;
         historySearchActive = true;
         if (shouldRender) renderFilteredHistoryList();
         return { historySearchCache };
     } catch (error) {
-        if (requestSeq !== historySearchRequestSeq) return { historySearchCache };
+        if(requestSeq!==historySearchRequestSeq||!current())return {historySearchCache};
         historySearchActive = false;
         historySearchCache = [];
         if (shouldRender) renderFilteredHistoryList();
@@ -19308,42 +19414,39 @@ async function runHistorySearch(keyword, options = {}) {
 }
 
 async function loadHistoryList(options = {}) {
-    const isCurrent = getApprovalListContext(options);
+    const owns=getApprovalListContext(options), revision=++approvalHistoryReadRevision;
+    const isCurrent=()=>owns()&&revision===approvalHistoryReadRevision;
     if (!isCurrent()) return null;
+    const pendingRead = options.includePending===false?null:loadPendingSubmissionList(options);
     const shouldRender = options?.render !== false;
     if (shouldRender) setHistoryListLoading('loading...');
     const keyword = getHistorySearchKeyword();
     const recentSinceIso = getHistoryArchiveCutoffIso(HISTORY_ARCHIVE_DEFAULT_DAYS);
     try {
-        const [pendingDocs, recentHistoryDocs] = await Promise.all([
-            fetchPendingSubmissionDocs(),
-            fetchHistoryArchiveDocs({ recentSinceIso })
-        ]);
+        const recentHistoryDocs=await window.ERPReadDeadline.run(signal=>fetchHistoryArchiveDocs({recentSinceIso,signal}),{timeoutMs:12000});
         if (!isCurrent()) return null;
-        pendingSubmissionCache = pendingDocs;
         historyCache = recentHistoryDocs;
         markApprovalDataLoaded('history');
         writeApprovalSummaryCache({
-            pending_count: pendingDocs.length,
             history_count: recentHistoryDocs.length
         });
     } catch (error) {
         if (!isCurrent()) return null;
         approvalDataLoadedAt.history = 0;
-        if (shouldRender) setHistoryListLoading('불러오기 실패');
-        showAlert("문서 보관함 조회 실패: " + (error?.message || error));
+        if(shouldRender)setHistoryListLoading('결재 이력을 불러오지 못했습니다. 결재 이력 탭을 다시 눌러 주세요.');
+        await pendingRead;
         return { pendingSubmissionCache, historyCache };
     }
 
-    renderPendingList();
     if (keyword) {
-        await runHistorySearch(keyword, { render: shouldRender });
+        await runHistorySearch(keyword,{...options,render:shouldRender});
     } else {
         historySearchRequestSeq += 1;
         historySearchActive = false;
         historySearchCache = [];
         if (shouldRender) renderFilteredHistoryList();
     }
+    await pendingRead;
     return { pendingSubmissionCache, historyCache };
 }
 

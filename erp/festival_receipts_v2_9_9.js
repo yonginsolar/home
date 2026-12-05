@@ -192,8 +192,9 @@
     if (result.error) throw new Error(result.error.message);
     return result.data;
   }
-  async function operationsRpc(action, data = {}) {
-    const result = await client.rpc('festival_operations_admin', {p_action: action, p_data: data});
+  async function operationsRpc(action, data = {}, {signal} = {}) {
+    const request = client.rpc('festival_operations_admin', {p_action: action, p_data: data});
+    const result = await (signal ? window.ERPReadDeadline.query(request,signal) : request);
     if (result.error) throw new Error(result.error.message);
     return result.data;
   }

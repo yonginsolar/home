@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.220
-Change: 2026-11-25 - 두루누리 동일 조건 배분.
+Version: v1.0.221
+Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
 -->
 <html>
 <head>
@@ -15,7 +15,8 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.218 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.221 | admin_employee.html');</script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
   <meta charset="UTF-8">
@@ -192,9 +193,10 @@ Change: 2026-11-25 - 두루누리 동일 조건 배분.
 <body class="erp-unified erp-pc-workspace erp-page-employee erp-ui-v2">
 
 <div id="hrLoadingScreen" class="hr-loading-shell">
-  <div class="spinner-border text-primary mb-3" role="status"></div>
+  <div id="hrLoadingSpinner" class="spinner-border text-primary mb-3" role="status"></div>
   <div class="fw-bold mb-1">직원관리 화면을 준비하고 있습니다</div>
-  <div class="small text-muted">권한을 확인한 뒤 화면을 표시합니다.</div>
+  <div id="hrLoadingStatus" class="small text-muted" role="status">권한을 확인한 뒤 화면을 표시합니다.</div>
+  <button id="hrAccessRetry" class="btn btn-sm btn-outline-primary mt-2 hidden" type="button" onclick="location.reload()">다시 확인</button>
 </div>
 
 <div id="hrInitialSetupOnly" class="main-card hidden"><h1 class="h4 fw-bold">직원 관리 · 초기 설정 권한</h1><div id="hrInitialSetupOnlyAccess"></div></div>
@@ -3765,8 +3767,15 @@ function applyHrRuntimeProfileUi() {
 function setHrBootStateReady() {
     const loadingEl = document.getElementById('hrLoadingScreen');
     const shellEl = document.getElementById('hrPageShell');
-    if (loadingEl) loadingEl.classList.add('hidden');
+    if (loadingEl && loadingEl.dataset.hrAccessState !== 'error') loadingEl.classList.add('hidden');
     if (shellEl && hrSettingsAuthorized && !coopProfileAuthInvalidated && !window.ERPEmployeeSettingsView.isPage) shellEl.classList.remove('hidden');
+}
+
+function showHrAccessReadFailure() {
+    document.getElementById('hrLoadingScreen').dataset.hrAccessState='error';
+    document.getElementById('hrLoadingSpinner').classList.add('hidden');
+    document.getElementById('hrLoadingStatus').textContent='조합과 직원 관리 권한을 확인하지 못했습니다.';
+    document.getElementById('hrAccessRetry').classList.remove('hidden');
 }
 
 // Load feature code, not user data; in-flight loads are shared and failures can be retried.
@@ -3880,7 +3889,7 @@ function loadEmployeeCompanyEntry() {
     if (!owner || coopProfileAuthInvalidated || employeeCompanyEntryReady) return Promise.resolve();
     if (employeeCompanyEntryFlight) return employeeCompanyEntryFlight;
     paintEmployeeCompanyEntry(false);
-    employeeCompanyEntryFlight = loadCompanyInfo({throwOnError:true}).then(() => {
+    employeeCompanyEntryFlight = loadCompanyInfo({throwOnError:true,bounded:true}).then(() => {
         if (coopProfileAuthInvalidated || owner !== getHrSettingsOwner()) return;
         employeeCompanyEntryReady = true;
         paintEmployeeCompanyEntry(true);
@@ -3994,18 +4003,35 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
     if (!hrUserGate.ok) return;
     myInfo = hrUserGate.user;
     hrAuthorizedUserId = String(hrUserGate.authUser?.id || '');
-    _supabase.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==hrAuthorizedUserId)){coopProfileAuthInvalidated=true;document.getElementById('employeeRolePermissionsJump').hidden=true;extraLeaveRequests.clear();extraLeaveAccess=false;syncEmployeeLeaveApplyState();clearCompanySealPreview();document.getElementById('employeeAiConnections').hidden=true;closeEmployeeAiConnections?.();interruptEmployeeAuxReads('',true);window.HrContractFollowup?.invalidateOwner(getHrSettingsOwner());window.ERPPermissionSettings?.invalidate();window.MemberAdmissionPolicy?.clear();}});
-    // The village classification does not depend on the existing permission lookup.
-    const permissionsRead = loadPermissions(myInfo).then(permissions => ({permissions}), error => ({error}));
-    const villageWorkspace = await _supabase.rpc('sun_village_workspace_context');
+    _supabase.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==hrAuthorizedUserId)){coopProfileAuthInvalidated=true;document.getElementById('employeeRolePermissionsJump').hidden=true;extraLeaveRequests.clear();extraLeaveAccess=false;syncEmployeeLeaveApplyState();clearCompanySealPreview();document.getElementById('employeeAiConnections').hidden=true;closeEmployeeAiConnections?.();interruptEmployeeAuxReads('',true);window.HrContractFollowup?.invalidateOwner(getHrSettingsOwner());window.ERPPermissionSettings?.invalidate();window.MemberAdmissionPolicy?.clear();hrSettingsAuthorized=false;document.getElementById('hrPageShell').classList.add('hidden');}});
+    const read=window.ERPReadDeadline;
+    const permissionsRead=read.run(()=>loadPermissions(myInfo),{timeoutMs:8000});
+    const permissionAnswer=permissionsRead.then(permissions=>({permissions}),error=>({error}));
+    const villageRead=read.run(signal=>read.query(_supabase.rpc('sun_village_workspace_context'),signal),{timeoutMs:8000})
+        .then(({data,error})=>{
+            if(error||!Array.isArray(data?.workspaces))return 'unavailable';
+            return data.workspaces.some(item=>item?.is_current===true&&item?.is_management_coop===false)?'village':'hr';
+        },()=> 'unavailable');
+    const hrRuntimeRead=window.ErpRuntimeGuard.beginRuntimeRead(_supabase,{
+        moduleKey:'hr',
+        workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(hrUserGate,{
+            permissions:permissionsRead,
+            beforeReuse:async()=>await villageRead==='hr',
+            accepts:(_runtime,rights)=>rights.size>0?rights.has('hr.admin'):hasHrAdminRoleFallback()
+        })
+    });
+    const runtimeReadAnswer=read.run(()=>hrRuntimeRead.promise,{timeoutMs:8000}).catch(()=>null);
+    // Classified village routing wins over any permission/runtime reply.
+    const villageWorkspace = await villageRead;
     if (coopProfileAuthInvalidated) return;
-    if (!villageWorkspace.error && villageWorkspace.data?.workspaces?.some(item => item?.is_current === true && item?.is_management_coop === false)) {
+    if (villageWorkspace === 'village') {
         location.replace('village_company_info.html');
         return;
     }
-    const permissions = await permissionsRead;
+    if(villageWorkspace!=='hr')return showHrAccessReadFailure();
+    const permissions = await permissionAnswer;
     if (coopProfileAuthInvalidated) return;
-    if (permissions.error) throw permissions.error;
+    if(permissions.error)return showHrAccessReadFailure();
     permissionSet = permissions.permissions;
     localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
     const hasHrAdmin = permissionSet.size > 0 ? permissionSet.has('hr.admin') : hasHrAdminRoleFallback();
@@ -4014,10 +4040,13 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
         setTimeout(() => location.href = 'index.html', 1200);
         return;
     }
+    const runtimeAnswer=await runtimeReadAnswer;
+    if(coopProfileAuthInvalidated||!hrRuntimeRead.current())return;
+    if(!runtimeAnswer)return showHrAccessReadFailure();
     const hrRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
         moduleKey: 'hr',
         moduleLabel: '직원관리',
-        employeeStartup: {actorId:hrAuthorizedUserId,coopId:String(myInfo?.coop_id || ''),permissions:Promise.resolve(permissionSet)},
+        runtimeRead:{...hrRuntimeRead,promise:Promise.resolve(runtimeAnswer)},
         alertFn: function(msg) { showAlert(msg); },
         redirectUrl: 'index.html'
     });
@@ -5593,7 +5622,9 @@ async function loadList() {
     tbody.removeAttribute('data-roster-ready');
     document.getElementById('employeeRosterCount').textContent = '';
     tbody.innerHTML = '<tr><td colspan="6" class="text-center p-4">로딩 중...</td></tr>';
-    const { data: list, error } = await _supabase.rpc('erp_hr_list_employees', {p_choices_only:false});
+    const read=window.ERPReadDeadline;
+    const {data:list,error}=await read.run(signal=>read.query(
+        _supabase.rpc('erp_hr_list_employees',{p_choices_only:false}),signal)).catch(error=>({error}));
     if (!isCurrentList()) return;
     if (error || !Array.isArray(list)) {
         tbody.innerHTML = '<tr><td colspan="6" class="text-center">직원 목록을 불러오지 못했습니다. <button class="btn btn-outline-primary btn-sm" onclick="loadList().catch(() => {})">다시 불러오기</button></td></tr>';
@@ -5643,7 +5674,7 @@ async function loadList() {
     }
 }
 
-async function loadCompanyInfo({ throwOnError = false, refreshUi = true, keepBasic = false } = {}) {
+async function loadCompanyInfo({ throwOnError = false, refreshUi = true, keepBasic = false, bounded = false } = {}) {
     const coopId = String(myInfo?.coop_id || '').trim();
     const owner = getHrSettingsOwner();
     if (!coopId) {
@@ -5656,7 +5687,9 @@ async function loadCompanyInfo({ throwOnError = false, refreshUi = true, keepBas
         return;
     }
 
-    const { data, error } = await _supabase.from('ref_company_info').select('key,value').eq('coop_id', coopId);
+    const request=_supabase.from('ref_company_info').select('key,value').eq('coop_id',coopId);
+    const read=window.ERPReadDeadline;
+    const {data,error}=await (bounded?read.run(signal=>read.query(request,signal)):request);
     if (coopProfileAuthInvalidated || owner !== getHrSettingsOwner()) throw new Error('HR_SETTINGS_CONTEXT_CHANGED');
     if (error) { if (throwOnError) throw error; return; }
     companyInfo = {};
@@ -8692,53 +8725,12 @@ async function loadSalaryData({readContext} = {}) {
         return;
     }
 
-    try {
-        await employeeFeatureAssets('ContractPayroll','PayrollTaxTable',...(!isHrWorkforceLiteProfile() ? ['PayrollDurunuriModule'] : []));
-    } catch (error) {
-        if (!isCurrent()) return false;
-        if (readContext) throw error;
-        setEmployeeDetailTabState('tabSalary','error');
-        return false;
-    }
-    if (!isCurrent() || !draftUntouched()) return false;
-    let saved = null, salaryError = null;
-    try { saved = (await getAdminEmployeePayrollRows(empId, month, month, readContext))[0] || null; }
-    catch (error) { salaryError = error; }
-    if (!isCurrent() || !draftUntouched()) return false;
-    if (salaryError) { if (readContext) throw salaryError; setEmployeeDetailTabState('tabSalary', 'error'); return false; }
-    let contractBasis = saved?.contract_snapshot || null;
-    if (!saved) {
-        const query = _supabase.rpc('erp_contract_payroll_basis', {p_emp_id:String(empId),p_year_month:month});
-        const result = await (readContext && typeof query.abortSignal === 'function' ? query.abortSignal(readContext.signal) : query);
-        if (!isCurrent() || !draftUntouched()) return false;
-        if (result.error || !Array.isArray(result.data?.segments) || !result.data?.basis_key) {
-            document.getElementById('salaryContractBasis').textContent = '계약 기준을 불러오지 못했습니다. 다시 조회해 주세요.';
-            if (readContext) throw new Error('EMPLOYEE_SALARY_BASIS_UNAVAILABLE');
-            setEmployeeDetailTabState('tabSalary', 'error'); return false;
-        }
-        contractBasis = result.data;
-    }
-    const contractDefaults = ContractPayroll.defaults(contractBasis);
-    let workMetaDefaults = { baseWeekdays: 0, holidayDays: 0, leaveDays: 0, workDays: 0, workHours: 0 };
-    let workMetaDefaultsAvailable = true;
-    try {
-        if (!saved) workMetaDefaults = await buildAdminEmployeeSalaryWorkMetaDefaults(month);
-        if (!isCurrent()) return;
-    } catch (workMetaError) {
-        if (!isCurrent()) return;
-        workMetaDefaultsAvailable = false;
-        console.warn('Salary work meta default load failed:', workMetaError?.message || workMetaError);
-        setSalaryWorkMetaHelpText('근로일수 기본값을 계산하지 못했습니다. 직접 입력 후 저장할 수 있습니다.');
-    }
-    const recentWorkDescription = saved ? '' : await getAdminEmployeeRecentWorkDescription(empId, month);
-    if (!isCurrent()) return;
-
-    // --- (기존 로직: 무급휴가 감지 부분은 그대로 유지) ---
+    // The selected employee/month's payroll row and unpaid leave do not depend on asset loading.
     const startDate = `${month}-01`;
     const [y, m] = month.split('-').map(Number);
     const lastDay = new Date(y, m, 0).getDate();
     const endDate = `${month}-${String(lastDay).padStart(2, '0')}`;
-    const { data: unpaidDocs, error: unpaidError } = await _supabase.from('ref_approval')
+    const unpaidQuery = _supabase.from('ref_approval')
         .select('amount, doc_type, status')
         .eq('coop_id', getAdminEmployeeScopedCoopId())
         .eq('drafter_id', empId)
@@ -8746,8 +8738,55 @@ async function loadSalaryData({readContext} = {}) {
         .or('doc_type.ilike.%무급%,doc_type.ilike.%생리%,doc_type.ilike.%결근%')
         .gte('created_at', startDate)
         .lte('created_at', endDate);
-    if (!isCurrent()) return;
-    if (unpaidError) { if (readContext) throw unpaidError; setEmployeeDetailTabState('tabSalary', 'error'); return false; }
+    const scoped=request=>window.ERPReadDeadline.query(request,readContext?.signal);
+    let saved,unpaidDocs,contractBasis,contractDefaults,recentWorkDescription,previousMeal,adjustedSalary,supportRead;
+    let workMetaDefaults={baseWeekdays:0,holidayDays:0,leaveDays:0,workDays:0,workHours:0},workMetaDefaultsAvailable=true;
+    try{
+        const [,payroll,unpaid]=await Promise.all([
+            employeeFeatureAssets('ContractPayroll','PayrollTaxTable',...(!isHrWorkforceLiteProfile()?['PayrollDurunuriModule']:[])),
+            getAdminEmployeePayrollRows(empId,month,month,readContext),scoped(unpaidQuery)
+        ]);
+        if(!isCurrent()||!draftUntouched())return false;
+        if(unpaid.error)throw unpaid.error;
+        saved=payroll[0]||null;
+        unpaidDocs=unpaid.data;
+        const basisRead=(async()=>{
+            if(saved)return saved.contract_snapshot||null;
+            const {data,error}=await scoped(_supabase.rpc('erp_contract_payroll_basis',{p_emp_id:String(empId),p_year_month:month}));
+            if(error||!Array.isArray(data?.segments)||!data?.basis_key)throw new Error('EMPLOYEE_SALARY_BASIS_UNAVAILABLE');
+            return data;
+        })();
+        const termsRead=basisRead.then(async basis=>{
+            if(!isCurrent()||!draftUntouched())return null;
+            const defaults=ContractPayroll.defaults(basis);
+            const meal=!saved&&!defaults.linked?await getAdminEmployeePreviousMonthMeal(empId,month,readContext):{found:false,amount:0};
+            return {basis,defaults,meal};
+        });
+        const supportModule=getDurunuriModuleAdmin();
+        supportRead=supportModule?supportModule.getSupportMap(_supabase,month):null;
+        supportRead?.catch(()=>{});
+        const [terms,workMeta,description,adjusted]=await Promise.all([
+            termsRead,
+            saved?null:buildAdminEmployeeSalaryWorkMetaDefaults(month,readContext).then(data=>({data}),error=>({error})),
+            saved?'':getAdminEmployeeRecentWorkDescription(empId,month,readContext),
+            saved?getAdjustedSalaryRowWithDurunuri({...saved,year_month:month},month,supportRead):null
+        ]);
+        if(!isCurrent()||!draftUntouched()||!terms)return false;
+        ({basis:contractBasis,defaults:contractDefaults,meal:previousMeal}=terms);
+        recentWorkDescription=description;
+        adjustedSalary=adjusted;
+        if(workMeta?.data)workMetaDefaults=workMeta.data;
+        if(workMeta?.error){
+            workMetaDefaultsAvailable=false;
+            setSalaryWorkMetaHelpText('근로일수 기본값을 계산하지 못했습니다. 직접 입력 후 저장할 수 있습니다.');
+        }
+    }catch(error){
+        if(!isCurrent()||!draftUntouched())return false;
+        if(error?.message==='EMPLOYEE_SALARY_BASIS_UNAVAILABLE')
+            document.getElementById('salaryContractBasis').textContent='계약 기준을 불러오지 못했습니다. 다시 조회해 주세요.';
+        if(readContext)throw error;
+        setEmployeeDetailTabState('tabSalary','error');return false;
+    }
 
     if (unpaidDocs && unpaidDocs.length > 0) {
         let totalUnpaidDays = 0;
@@ -8762,17 +8801,6 @@ async function loadSalaryData({readContext} = {}) {
             </div>`;
         alertBox.classList.remove("d-none");
     }
-    // -----------------------------------------------------
-
-    const previousMeal = !saved && !contractDefaults.linked ? await getAdminEmployeePreviousMonthMeal(empId, month) : {found:false,amount:0};
-    if (!isCurrent()) return false;
-    // One invocation owns one support read. A refresh, month or owner change
-    // gets a new invocation rather than reusing an account-wide cache.
-    const supportModule=getDurunuriModuleAdmin();
-    const supportRead=supportModule ? supportModule.getSupportMap(_supabase,month) : null;
-    supportRead?.catch(()=>{}); // Unsaved salary rows consume it later in the UI.
-    const adjustedSalary = saved ? await getAdjustedSalaryRowWithDurunuri({...saved,year_month:month},month,supportRead) : null;
-    if (!isCurrent() || !draftUntouched()) return false;
     currentPayrollContractContext = {basis:contractBasis,defaults:contractDefaults,saved:!!saved,savedRow:saved,empId:String(empId),month,owner};
     ContractPayroll.render(document.getElementById('salaryContractBasis'),contractBasis,!!saved);
     document.getElementById('salaryContractReviewBox').hidden = !!saved || !contractDefaults.linked;
@@ -8976,11 +9004,11 @@ function handleSalaryMealInput() {
     recalcSalaryComponents();
 }
 
-async function getAdminEmployeePreviousMonthMeal(empId, month) {
+async function getAdminEmployeePreviousMonthMeal(empId, month, readContext = null) {
     const sourceMonth = addAdminEmployeeSalaryMonths(month, -1);
     const safeEmpId = String(empId || '').trim();
     if (!safeEmpId || !sourceMonth) return { found: false, sourceMonth, amount: 0 };
-    const data = (await getAdminEmployeePayrollRows(safeEmpId,sourceMonth,sourceMonth))[0] || null;
+    const data = (await getAdminEmployeePayrollRows(safeEmpId,sourceMonth,sourceMonth,readContext))[0] || null;
     return {
         found: !!data,
         sourceMonth,
@@ -9191,7 +9219,7 @@ function calculateAdminEmployeeLeaveDaysInMonth(doc, monthRange) {
     return 0;
 }
 
-async function buildAdminEmployeeSalaryWorkMetaDefaults(yearMonth) {
+async function buildAdminEmployeeSalaryWorkMetaDefaults(yearMonth, readContext = null) {
     const monthRange = getAdminEmployeeMonthDateRange(yearMonth);
     if (!monthRange || !currentEmpId) {
         return { baseWeekdays: 0, holidayDays: 0, leaveDays: 0, workDays: 0, workHours: 0 };
@@ -9209,17 +9237,18 @@ async function buildAdminEmployeeSalaryWorkMetaDefaults(yearMonth) {
         return { baseWeekdays: 0, holidayDays: 0, leaveDays: 0, workDays: 0, workHours: 0 };
     }
 
+    const scoped=request=>readContext?window.ERPReadDeadline.query(request,readContext.signal):request;
     const [holidayRes, officialHolidayRes, leaveDocs] = await Promise.all([
-        scopeEmployeeTenant(_supabase.from('ref_calendar').select('id,start_date,end_date,recurrence,type'))
-            .eq('type', 'holiday'),
-        _supabase.from('ref_public_holidays')
+        scoped(scopeEmployeeTenant(_supabase.from('ref_calendar').select('id,start_date,end_date,recurrence,type'))
+            .eq('type', 'holiday')),
+        scoped(_supabase.from('ref_public_holidays')
             .select('id,holiday_date')
             .gte('holiday_date', formatAdminEmployeeIsoDateFromParts(monthRange.start))
-            .lte('holiday_date', formatAdminEmployeeIsoDateFromParts(monthRange.end)),
+            .lte('holiday_date', formatAdminEmployeeIsoDateFromParts(monthRange.end))),
         window.LeaveLedger.fetchLeaveApprovals(_supabase, currentEmpId, {
             statuses: ['완료', '가승인', '증빙확인중', '실물결재대기', '실물결재완료'],
             columns: 'id,doc_type,title,content,amount,status,drafter_id,leave_snapshot',
-            coopId: getAdminEmployeeScopedCoopId()
+            coopId: getAdminEmployeeScopedCoopId(),signal:readContext?.signal
         })
     ]);
 
@@ -9267,11 +9296,11 @@ function resolveAdminEmployeeSavedWorkHours(savedHours, workDays) {
     return workDays * 8;
 }
 
-async function getAdminEmployeeRecentWorkDescription(empId, month) {
+async function getAdminEmployeeRecentWorkDescription(empId, month, readContext = null) {
     const safeEmpId = String(empId || '').trim();
     const safeMonth = String(month || '').trim();
     if (!safeEmpId || !safeMonth) return '';
-    const data = await getAdminEmployeePayrollRows(safeEmpId,addAdminEmployeeSalaryMonths(safeMonth,-119),addAdminEmployeeSalaryMonths(safeMonth,-1));
+    const data = await getAdminEmployeePayrollRows(safeEmpId,addAdminEmployeeSalaryMonths(safeMonth,-119),addAdminEmployeeSalaryMonths(safeMonth,-1),readContext);
 
     const recentRow = (data || []).find((row) => String(row?.work_description || '').trim());
     return recentRow ? String(recentRow.work_description || '').trim() : '';

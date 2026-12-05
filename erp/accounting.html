@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.230 | 회계 업무 그룹과 새로고침 버튼 통일 -->
+<!-- Version: v1.0.231 | 첫 장부 진입 및 회계 조회 지연 복구 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -10,7 +10,8 @@
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.230 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.231 | accounting.html');</script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
   <script src="accounting_asset_review.js?v=1.0.1"></script>
   <script src="accounting_capital_links.js?v=1.0.1" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
@@ -180,6 +181,7 @@
     .acc-item-std { font-size: 0.85rem; color: #888; }
 
     .hidden { display: none !important; }
+    #accountingDashboardRetry[hidden] { display: none !important; }
     .ime-kr { ime-mode: active; }
     .asset-overview-panel { background: var(--erp-surface-soft, #f8fbff); border: 1px solid var(--erp-border, #dde4ed); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
     .asset-overview-panel h5 { font-weight: 700; margin-bottom: 12px; }
@@ -216,15 +218,15 @@
     </div>
   </div>
   <div class="accounting-stat-grid mb-2 no-print">
-    <div class="stat-card bg-rev"><div>매출</div><div class="fw-bold" id="valRev">0</div></div>
-    <div class="stat-card bg-other-rev" title="선택 연도의 영업외수익 합계입니다. 취소·감액을 차감하고 손익마감 전표는 제외합니다."><div>영업외수익</div><div class="fw-bold" id="valOtherRev" aria-live="polite">조회 중</div></div>
-    <div class="stat-card bg-exp"><div>비용</div><div class="fw-bold" id="valExp">0</div></div>
-    <div class="stat-card bg-ast"><div>오늘 기준 총자산</div><div class="fw-bold" id="valAst">0</div></div>
+    <div class="stat-card bg-rev"><div>매출</div><div class="fw-bold" id="valRev">—</div></div>
+    <div class="stat-card bg-other-rev" title="선택 연도의 영업외수익 합계입니다. 취소·감액을 차감하고 손익마감 전표는 제외합니다."><div>영업외수익</div><div class="fw-bold" id="valOtherRev" role="status">조회 중</div><button id="accountingDashboardRetry" type="button" class="btn btn-link btn-sm p-0" onclick="void refreshDashboard()" hidden>요약 다시 조회</button></div>
+    <div class="stat-card bg-exp"><div>비용</div><div class="fw-bold" id="valExp">—</div></div>
+    <div class="stat-card bg-ast"><div>오늘 기준 총자산</div><div class="fw-bold" id="valAst">—</div></div>
   </div>
   <div class="d-flex gap-2 mb-4 no-print accounting-balance-grid">
     <div class="sub-card">
         <div>💰 통장 잔고 (보통예금)</div>
-        <div class="text-cash fs-5" id="valCash">0</div>
+        <div class="text-cash fs-5" id="valCash">—</div>
     </div>
     <div class="sub-card" id="vatSummaryCard">
         <div class="vat-summary-heading">
@@ -256,13 +258,13 @@
     <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-entry">전표 입력</span>
       <ul class="accounting-nav-links" id="accountingNav-entry" role="group" aria-labelledby="accountingGroup-entry">
         <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabForm">수입·지출 입력</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync" onclick="loadApprovalUnclassifiedQueue()">결재·입금 가져오기</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync">결재·입금 가져오기</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMoney" onclick="AccountingMoney.open()">업무별 입력·카드 환급</button></li>
       </ul>
     </li>
     <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-ledger">장부 · 잔액</span>
       <ul class="accounting-nav-links" id="accountingNav-ledger" role="group" aria-labelledby="accountingGroup-ledger">
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory" onclick="loadHistory()">장부 찾아보기</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory">장부 찾아보기</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrepay">선급·미수 관리</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAssets" onclick="loadAssetOverview()">자산·재고</button></li>
       </ul>
@@ -1331,6 +1333,7 @@ let vatSummaryState = null;
 let vatSummaryMode = 'half_year';
 let accountingDashboardRefreshPromise = null;
 let accountingDashboardRefreshQueued = false;
+let accountingDashboardRead = null, accountingDashboardDisplayedKey = '';
 let accountingDataAuthorized = false;
 let accountingFormalName = '';
 let accountingEntrySaveContext = null, accountingEntryRetainedDraft = null;
@@ -2397,6 +2400,7 @@ window.onload = async function() {
         const actor=session?.user?.id||'';
         if(event==='SIGNED_OUT'||(guideAuthActor&&actor&&guideAuthActor!==actor)){
             accountingDataAuthorized=false;
+            accountingDashboardRead?.abort();
             financialStatementsController?.sync();
             syncAccountingPilotAccess();
             ++accountingCardsReadSequence;
@@ -2456,6 +2460,7 @@ window.onload = async function() {
         invalidateAccountingFeatureVisit();
         cancelAccountingRead('report');
         accountingReportSaveUI?.leave();
+        accountingDashboardRead?.abort();
         refreshDashboard();
     });
 
@@ -2468,22 +2473,27 @@ window.onload = async function() {
     window.addEventListener('storage', event => {
         if (event.key === null || event.key.startsWith('coop.accounting.payroll.result.v1:')) renderAccountingPayrollResult();
     });
-    document.getElementById('accTab').addEventListener('shown.bs.tab',event=>{
-        const pane=event.target?.dataset.bsTarget;
-        if(pane==='#tabForm'||pane==='#tabPrepay'){
+    const loadEntryPane = pane => {
+        if(!pane||pane==='#tabForm'||pane==='#tabPrepay'){
             void ensureAccountingEntryInputs(accountingRuntimeGate.runtime.coop_id);
             if(pane==='#tabForm'&&document.getElementById('payMethod').checked)void toggleCard();
             if(pane==='#tabPrepay')paintAccountingPrepayBalances();
+        } else if(pane==='#tabHistory'){
+            void loadHistory();
+        } else if(pane==='#tabSync'){
+            void ensureAccountingMaster();
+            void loadApprovalUnclassifiedQueue();
         }
-        else if(pane==='#tabSync')void ensureAccountingMaster();
+    };
+    document.getElementById('accTab').addEventListener('shown.bs.tab',event=>{
+        loadEntryPane(event.target?.dataset.bsTarget);
     });
     if (new URLSearchParams(location.search).get('work') === 'taxes') {
         bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#tabTaxes"]')).show();
         void openAccountingTaxTasks();
     } else {
         const pane=document.querySelector('.tab-content.no-print > .tab-pane.active')?.id;
-        if(!pane||pane==='tabForm'||pane==='tabPrepay')void ensureAccountingEntryInputs(accountingRuntimeGate.runtime.coop_id);
-        else if(pane==='tabSync'){void ensureAccountingMaster();void loadApprovalUnclassifiedQueue();}
+        loadEntryPane(pane ? '#'+pane : '');
     }
     // The overview is visible, but never holds the entry form or the requested tax panel.
     requestAnimationFrame(()=>{if(accountingDataAuthorized&&!window.frameElement?.hidden)void refreshDashboard().catch(()=>{});});
@@ -3657,7 +3667,7 @@ function loadApprovalUnclassifiedQueue(options = {}) {
     const scope=accountingReadScope('tabSync',options);
     const status=document.getElementById('approvalQueueStatus'),retry=document.getElementById('approvalQueueRetry');
     return runAccountingRead('queue',scope.identity,scope,async read=>{
-    const { data: rawRows, error: fetchError } = await _supabase
+    const unclassified = _supabase
         .from('ac_journal')
         .select('Date,Trans_ID,Description,Debit,Credit,Project,Operator')
         .eq('Account', '미분류비용')
@@ -3665,17 +3675,16 @@ function loadApprovalUnclassifiedQueue(options = {}) {
         .like('Trans_ID', 'APR-%')
         .order('Date', { ascending: false })
         .limit(200).abortSignal(read.controller.signal);
-    if (fetchError) throw fetchError;
-    if(!read.current())return {cancelled:true};
-
-    const { data: doneRows, error: doneError } = await _supabase
+    const classified = _supabase
         .from('ac_journal')
         .select('Trans_ID')
         .eq('Account', '미분류비용')
         .gt('Credit', 0)
         .like('Trans_ID', 'APR-RCLS-%')
         .limit(500).abortSignal(read.controller.signal);
-    if (doneError) throw doneError;
+    const [{data:rawRows,error:fetchError},{data:doneRows,error:doneError}]=await Promise.all([unclassified,classified]);
+    if(!read.current())return {cancelled:true};
+    if (fetchError || doneError) throw fetchError || doneError;
     if(!Array.isArray(rawRows)||!Array.isArray(doneRows))throw Error('INVALID_QUEUE_RESULT');
 
     const doneSourceIds = new Set(
@@ -7372,21 +7381,41 @@ async function refreshAccountingDashboardOnce() {
     const todayKst = formatAccountingKstDate(now);
     const selectedYear = getDashboardYear();
     const owner=accountingReadIdentity();
+    if (!owner || !accountingDataAuthorized) return false;
+    const key=JSON.stringify([owner,selectedYear]);
+    const controller=new AbortController();
+    accountingDashboardRead=controller;
     const otherRevenueEl = document.getElementById("valOtherRev");
+    const retry=document.getElementById('accountingDashboardRetry');
+    const current=()=>selectedYear===getDashboardYear()&&owner===accountingReadIdentity()&&accountingDataAuthorized&&!controller.signal.aborted;
+    if(accountingDashboardDisplayedKey!==key){
+        for(const id of ['valRev','valExp','valAst','valCash'])document.getElementById(id).textContent='—';
+        vatSummaryState=null;
+        document.getElementById('valVat').textContent='—';
+        document.getElementById('valVatHint').textContent='부가세 요약 확인 중';
+    }
+    retry.hidden=true;
     if (otherRevenueEl) otherRevenueEl.innerText = '조회 중';
-    const { data, error } = await _supabase.rpc('get_accounting_dashboard_summary', {
-        p_selected_year: selectedYear,
-        p_as_of_date: todayKst
-    });
-
-    if (selectedYear !== getDashboardYear()||!owner||owner!==accountingReadIdentity()||!accountingDataAuthorized) return;
-    if (error) {
-        if (otherRevenueEl) otherRevenueEl.innerText = '조회 실패';
-        console.error('회계 대시보드 집계 조회 실패:', error);
+    let summary;
+    try {
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+            _supabase.rpc('get_accounting_dashboard_summary',{p_selected_year:selectedYear,p_as_of_date:todayKst}),signal),
+            {signal:controller.signal});
+        if (!current()) return false;
+        if (error || !data || typeof data!=='object' || Array.isArray(data)) throw error || new Error('DASHBOARD_SUMMARY_UNAVAILABLE');
+        summary=data;
+    } catch (error) {
+        if (current()) {
+            otherRevenueEl.textContent=error?.code==='ERP_READ_TIMEOUT'?'조회 지연':'조회 실패';
+            if(!vatSummaryState)document.getElementById('valVatHint').textContent='부가세 요약 확인 필요';
+            retry.hidden=false;
+        }
         return false;
+    } finally {
+        if(accountingDashboardRead===controller)accountingDashboardRead=null;
     }
 
-    const summary = data && typeof data === 'object' ? data : {};
+    accountingDashboardDisplayedKey=key;
     const cacheRows = Array.isArray(summary.cache_rows) ? summary.cache_rows : [];
     buildPrepayCache(cacheRows);
     buildReceivableCache(cacheRows);

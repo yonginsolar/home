@@ -8,6 +8,7 @@
   <script>console.log('[Version] ui.20261013.1 | festival_receipts.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
   <!-- Version: v2.11.1 | 재고 불량 교환 -->
@@ -50,6 +51,7 @@
       #revenueDashboard #dashboardCards .summary-card p:last-child {margin-bottom:0}
       #exchangeEditor {margin:0 0 1rem;min-width:0}
       #exchangeEditor[hidden],#exchangeEditor [hidden] {display:none!important}
+      #eventInventoryRetry[hidden],#eventInventory [hidden] {display:none!important}
       #exchangeEditor h3 {margin:0 0 .5rem}
       #exchangeEditor .form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
       #exchangeEditor .form-grid label {min-width:0}
@@ -236,7 +238,8 @@
     </details>
 
       <details id="eventInventory" class="card"><summary>이 축제의 재고 사용</summary>
-        <div id="eventInventorySummary" class="calculation"></div>
+        <div id="eventInventorySummary" class="calculation" role="status"></div>
+        <button id="eventInventoryRetry" type="button" class="secondary compact" hidden>다시 조회</button>
         <form id="eventUseForm" class="form-grid">
           <label>사용일<input id="eventUseDate" type="date" required></label>
           <label>물품<select id="eventUseItem" required></select></label>
@@ -280,7 +283,7 @@
   </form><p id="eventSettingsDraftStatus" class="status" role="status"></p><p id="eventSettingsStatus" class="status" role="status"></p>
 </dialog>
 <script src="festival_income.js?v=1.3.1-confirm-scope-20261115" defer></script>
-<script src="festival_workspace_tools.js?v=1.3.0" integrity="sha384-mXBj7LKPWZjDXUsbp7ckTiBLS17O3VKVO9Awd2LW2eeQsJ2fyDPdLoEINmgvYWRw" crossorigin="anonymous" defer></script>
-<script src="festival_receipts_v2_9_9.js?v=20261204-exchange-status" integrity="sha384-sGFymYHSJpqrbgu1BX+CL3/ZTPbXAjlC5R9Skr62qAH++Gzyw/r4rTRZYt5HMIaB" crossorigin="anonymous" defer></script>
+<script src="festival_workspace_tools.js?v=1.3.1" integrity="sha384-mPpWFQanzxyaAPVt/SRCfIQ91w9J+sb7gDQL7e6PfbwFvEQ8cWzlChHebinIYHcW" crossorigin="anonymous" defer></script>
+<script src="festival_receipts_v2_9_9.js?v=20261205-scoped-inventory" integrity="sha384-rLoX73aS05gw5z08LPpTs3OhJKLyl+KrNagzKpGzx52FSN9jhbl1+sWSN4aSu8W1" crossorigin="anonymous" defer></script>
 </body>
 </html>

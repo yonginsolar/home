@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v1.3.0 — Keep event-setting drafts until explicit save or discard. */
+/* v1.3.1 — Keep inventory results and retry scoped to the selected event. */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -8,7 +8,7 @@
   const node = (tag,text,cls) => {const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
   window.FestivalWorkspaceTools = { init({rpc,getEvent,getItems,editable,isBusy,onChanged,onStockChanged,readable,status,today,beginRead=()=>()=>true,getOwner=()=> 'workspace'}) {
     let busy=false,inventoryOffset=0,inventoryRevision=0,dashboardRevision=0,pendingUsage=null,settingsEvent=null;
-    let inventoryDraftEventId=null;
+    let inventoryDraftEventId=null, inventoryRead=null, inventoryRetryOffset=0;
     const inventoryDrafts=new Map();
     const draftFields=['eventUseItem','eventUseDate','eventUseType','eventUseQuantity','eventUseNote'];
     function rememberInventoryDraft() {
@@ -118,35 +118,78 @@
       getItems().filter(i=>i.is_active).forEach(i=>{const option=node('option',`${i.item_name} · 재고 ${count(i.stock_quantity)}${i.unit}`);option.value=i.id;$('eventUseItem').append(option);});
       if([...$('eventUseItem').options].some(o=>o.value===old))$('eventUseItem').value=old;
     }
-    async function reloadInventory(reset=false,{strict=false}={}) {
-      if(reset)inventoryOffset=0;
-      const event=getEvent(),revision=++inventoryRevision,isCurrent=beginRead();
+    function clearInventoryResults() {
+      $('eventInventorySummary').textContent='';
+      $('eventInventoryRows').replaceChildren();
+      $('eventInventoryPrevious').hidden=true;
+      $('eventInventoryNext').hidden=true;
+      $('eventInventoryRetry').hidden=true;
+      $('eventInventoryRows').removeAttribute('aria-busy');
+    }
+    async function reloadInventory(reset=false,{strict=false,offset=inventoryOffset}={}) {
+      const event=getEvent(),owner=getOwner(),revision=++inventoryRevision,isCurrent=beginRead('eventInventory');
       const nextId=event?.id||null;
       if(nextId!==inventoryDraftEventId) {
         rememberInventoryDraft();
         inventoryDraftEventId=nextId;
+        inventoryOffset=0;
+        offset=0;
+        clearInventoryResults();
         const draft=inventoryDrafts.get(nextId);
         draftFields.forEach(id=>{$(id).value=draft?.values[id]??(id==='eventUseDate'?today():id==='eventUseType'?'event_use':'');});
         pendingUsage=draft?.pendingUsage||null;
       }
-      $('eventInventory').hidden=!event;if(!event)return;
+      if(reset)offset=0;
+      inventoryRead?.abort();
+      inventoryRead=null;
+      $('eventInventory').hidden=!event;
+      if(!event||!owner)return;
       refreshItems();
       $('eventUseDate').value=$('eventUseDate').value||today();$('eventUseDate').max=today();
       $('eventUseForm').hidden=!editable||!event.is_active;
       if(event.no_cash_sales)$('eventInventory').open=true;
+      const controller=new AbortController();
+      inventoryRead=controller;
+      const current=()=>revision===inventoryRevision&&getEvent()?.id===event.id&&owner===getOwner()&&isCurrent();
+      const rows=$('eventInventoryRows'), summary=$('eventInventorySummary'), retry=$('eventInventoryRetry');
+      rows.setAttribute('aria-busy','true');
+      retry.disabled=true;
+      $('eventInventoryPrevious').disabled=true;
+      $('eventInventoryNext').disabled=true;
+      summary.textContent='이 축제의 재고 사용 내역을 불러오는 중입니다.';
       try {
-        const result=await rpc('inventory',{event_id:event.id,offset:inventoryOffset});if(revision!==inventoryRevision||getEvent()?.id!==event.id||!isCurrent())return;
+        const result=await window.ERPReadDeadline.run(signal=>rpc('inventory',{event_id:event.id,offset},{signal}),{timeoutMs:8000,signal:controller.signal});
+        if(!current())return;
+        if(!Array.isArray(result?.items))throw new Error('FESTIVAL_INVENTORY_UNAVAILABLE');
+        inventoryOffset=offset;
         const s=result.summary||{};
-        $('eventInventorySummary').textContent=`유료 체험 ${count(s.sold_quantity)}개 · 무료 체험·행사 사용 ${count(s.free_quantity)}개 · 불량·폐기 ${count(s.defect_quantity)}개`;
-        $('eventInventoryRows').replaceChildren();
+        summary.textContent=`유료 체험 ${count(s.sold_quantity)}개 · 무료 체험·행사 사용 ${count(s.free_quantity)}개 · 불량·폐기 ${count(s.defect_quantity)}개`;
+        rows.replaceChildren();
+        retry.hidden=true;
         const labels={sale:'유료 체험',event_use:'무료 체험·행사 사용',defect:'불량·폐기',purchase:'입고',adjustment_in:'실사 증가',adjustment_out:'실사 감소'};
         (result.items||[]).forEach(m=>{const row=node('tr');[m.movement_date,m.item_name,labels[m.movement_type]||'재고 조정',`${count(Math.abs(m.quantity_delta))}${m.unit}`,m.note||''].forEach(text=>row.append(node('td',text)));$('eventInventoryRows').append(row);});
         if(!(result.items||[]).length){const row=node('tr'),cell=node('td','이 축제의 재고 사용 기록이 없습니다.');cell.colSpan=5;row.append(cell);$('eventInventoryRows').append(row);}
         $('eventInventoryPrevious').hidden=inventoryOffset===0;$('eventInventoryNext').hidden=inventoryOffset+100>=Number(result.total||0);
-      }catch(e){if(revision===inventoryRevision&&isCurrent()){if(strict)throw e;status(readable(e),true);}}
+      }catch(error){
+        if(!current())return;
+        inventoryRetryOffset=offset;
+        summary.textContent=error?.code==='ERP_READ_TIMEOUT'
+          ? '재고 사용 내역 조회가 지연되었습니다.' : '이 축제의 재고 사용 내역을 불러오지 못했습니다.';
+        retry.hidden=false;
+        if(strict)throw error;
+      }finally{
+        if(inventoryRead===controller){
+          inventoryRead=null;
+          rows.removeAttribute('aria-busy');
+          retry.disabled=false;
+          $('eventInventoryPrevious').disabled=false;
+          $('eventInventoryNext').disabled=false;
+        }
+      }
     }
-    $('eventInventoryPrevious').addEventListener('click',()=>{inventoryOffset=Math.max(0,inventoryOffset-100);void reloadInventory();});
-    $('eventInventoryNext').addEventListener('click',()=>{inventoryOffset+=100;void reloadInventory();});
+    $('eventInventoryPrevious').addEventListener('click',()=>void reloadInventory(false,{offset:Math.max(0,inventoryOffset-100)}));
+    $('eventInventoryNext').addEventListener('click',()=>void reloadInventory(false,{offset:inventoryOffset+100}));
+    $('eventInventoryRetry').addEventListener('click',()=>void reloadInventory(false,{offset:inventoryRetryOffset}));
     $('eventUseForm').addEventListener('submit',async e=>{
       e.preventDefault();const event=getEvent();if(!editable||!event||busy||isBusy()||!e.currentTarget.reportValidity())return;
       const data={event_id:event.id,item_id:$('eventUseItem').value,movement_date:$('eventUseDate').value,movement_type:$('eventUseType').value,quantity:Number(ERPNumberInput.raw($('eventUseQuantity').value)),note:$('eventUseNote').value.trim()};
@@ -154,6 +197,10 @@
       if(!(await window.CoopDialog.confirm(`${event.event_name}\n${data.quantity}개를 사용한 기록을 저장할까요? 재고가 줄어들고 매출 전표는 만들지 않습니다.`)))return;
       run(async()=>{await rpc('movement',{...data,request_key:pendingUsage.key});pendingUsage=null;$('eventUseQuantity').value='';$('eventUseNote').value='';await onStockChanged();status('이 축제의 사용 수량과 재고를 저장했습니다. 매출을 추가로 만들지 않았습니다.');},'operationStatus');
     });
-    return {isBusy:()=>busy,hasUnsavedSettings:()=>{rememberSettings();return settingsDrafts.size>0;},reloadDashboard,reloadInventory,refreshItems,selectEvent:()=>reloadInventory(true),close:()=>{settingsDrafts.clear();settingsRow=null;settingsOwner='';if(dialog.open&&!busy)dialog.close();}};
+    return {isBusy:()=>busy,hasUnsavedSettings:()=>{rememberSettings();return settingsDrafts.size>0;},reloadDashboard,reloadInventory,refreshItems,selectEvent:()=>reloadInventory(true),close:()=>{
+      inventoryRead?.abort();inventoryRead=null;++inventoryRevision;
+      inventoryDrafts.clear();inventoryDraftEventId=null;pendingUsage=null;clearInventoryResults();
+      settingsDrafts.clear();settingsRow=null;settingsOwner='';if(dialog.open&&!busy)dialog.close();
+    }};
   }};
 })();
