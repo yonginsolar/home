@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/coopco/coopco.css?v=11" integrity="sha384-MEDU2ZB4tnR0RWmv+v5KqvNkBZ8YKzi32udKdkETTFlFj2+hTFB9U0mTVm50aWlz" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <template data-coopco-connect-script><script defer src="/coopco/coopco_handoff.js?v=4" integrity="sha384-TcT0ln0O8Ayn94C+lndbG8Ab6860aSqGADYwUQYhs6F0rUeVM1g4iC95aZ2NvfXb" crossorigin="anonymous"></script></template>
-  <script defer src="/coopco/coopco_app.js?v=17" integrity="sha384-EVPnYFC8UVqFmrqsGpkOgEYq5pyug2KkTmYmLMXFTPLLRuafYJlRTu7AsbTeCBnG" crossorigin="anonymous" data-coopco-portal-app></script>
+  <script defer src="/coopco/coopco_app.js?v=18" integrity="sha384-ZyS1Mxe+1E1BQcqVW+aSsVzK2RWdWFPdjm9VaLDm3cf/RNNEoC3watbzqiB2a9LI" crossorigin="anonymous" data-coopco-portal-app></script>
 </head>
 <body>
   <header class="site-head">
@@ -51,6 +51,10 @@
       </form>
       <p id="handoff-login-hint" class="login-hint" hidden>기존 용인·화성 소셜 로그인 이용자는 각 조합 마이페이지에서 ‘coopco.kr 통합 조회 열기’로 들어올 수 있습니다.</p>
     </section>
+    <div id="connections-read" class="bar" hidden>
+      <p id="connections-read-message" role="status"></p>
+      <button id="connections-read-retry" type="button" hidden>다시 조회</button>
+    </div>
     <section id="connections" class="panel login" hidden>
       <h1>연결·수신 관리</h1>
       <p>여기서 조회할 협동조합을 선택하세요.</p>
@@ -88,6 +92,10 @@
         <div class="bar"><h2>내 출자 기록</h2><button id="personal-add" type="button">＋ 조합 수기 입력</button></div>
         <p id="personal-summary" hidden></p>
         <p id="personal-status" role="status" hidden></p>
+        <div id="personal-editor-read" class="bar" hidden>
+          <p id="personal-editor-message" role="status"></p>
+          <button id="personal-editor-retry" type="button" hidden>다시 시도</button>
+        </div>
         <div id="personal-read" class="bar" hidden>
           <p id="personal-read-message" class="personal-note" role="status"></p>
           <button id="personal-read-retry" type="button" hidden>다시 조회</button>
