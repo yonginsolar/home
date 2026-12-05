@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.85
-			    Change: 2026-12-05 - Keep document list reads separate from the filter and detail view.
+			    Version: v1.0.86
+			    Change: 2026-12-05 - Load linked minutes independently with a bounded, view-scoped detail read.
 -->
 <html lang="ko">
 <head>
@@ -14,7 +14,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.85 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.86 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script>
         (() => {
@@ -99,6 +99,7 @@
         .detail-title { font-size: 1.4rem; font-weight: 800; color: #0f172a; }
         .detail-meta { color: #64748b; font-size: 0.9rem; margin-bottom: 16px; }
         .detail-content { line-height: 1.8; color: #1f2937; }
+        .minute-detail-state:not([hidden]) { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 10px; }
         .detail-content[data-document-type="ANNOUNCEMENT"] { word-break: keep-all; overflow-wrap: break-word; }
         .detail-content[data-document-type="ANNOUNCEMENT"] img { max-width:100%; height:auto; border-radius:12px; }
         .detail-content[data-document-type="ANNOUNCEMENT"] table { max-width:100%; border-collapse:collapse; }
@@ -487,10 +488,14 @@
         <div id="detail-panel" class="detail-panel hidden">
             <div class="detail-header">
                 <button class="btn-back" onclick="showList()">← 목록</button>
-                <div class="detail-title" id="detail-title">-</div>
+                <div class="detail-title" id="detail-title" tabindex="-1">-</div>
             </div>
             <div class="detail-meta" id="detail-meta">-</div>
             <div id="governance-document-actions" class="gov-document-actions" hidden></div>
+            <div id="minute-detail-state" class="library-helper minute-detail-state" hidden>
+                <span id="minute-detail-status" role="status"></span>
+                <button type="button" id="minute-detail-retry" class="btn-back" hidden>다시 시도</button>
+            </div>
             <div class="detail-content" id="detail-content"></div>
             <div class="signatures-panel" id="signatures-panel" style="display:none;">
                 <div class="signatures-title">서명 현황</div>
@@ -553,8 +558,6 @@
         ];
         const APPROVAL_NOTICE_MEMO_START = '[[APPROVAL_NOTE]]';
         const APPROVAL_NOTICE_MEMO_END = '[[/APPROVAL_NOTE]]';
-        let noticeCompanyInfo = null;
-        let noticeSealUrl = null;
         let cachedDocumentBoxAccess = null;
         let cachedCanReadBoardMaterials=false, boardReaderRequest;
         const standaloneBoardReader=!!window.__BOARD_MATERIAL_STANDALONE__;
@@ -753,21 +756,26 @@
             }).format(d);
         }
 
-        async function loadNoticeCompanyInfo() {
-            if (noticeCompanyInfo) return noticeCompanyInfo;
-            const { data } = await MinutesService.getCompanyInfo();
-            noticeCompanyInfo = data || {};
-            return noticeCompanyInfo;
+        const isDetailPermissionError = (error, status = error?.status ?? error?.statusCode) =>
+            error?.code === '42501' || [401, 403].includes(Number(status));
+
+        async function readNoticePresentation(signal) {
+            const { data, error } = await MinutesService.getCompanyInfo();
+            signal.throwIfAborted();
+            if (error && !isDetailPermissionError(error)) throw error;
+            const info = data || {};
+            const path = error ? '' : String(info.seal_url || '').trim();
+            if (!path || /^https:\/\//i.test(path)) return { info, sealUrl: path };
+            const { data: seal, error: sealError } = await MinutesService.createSignedUrl('attachments', path, 3600);
+            signal.throwIfAborted();
+            // A public reader may see the notice but not the stored seal. Keep that existing fallback.
+            if (sealError && !isDetailPermissionError(sealError) &&
+                Number(sealError.status ?? sealError.statusCode) !== 404 &&
+                !/object not found/i.test(String(sealError.message || ''))) throw sealError;
+            return { info, sealUrl: sealError ? '' : seal?.signedUrl || '' };
         }
 
-        async function loadNoticeSealUrl() {
-            if (noticeSealUrl !== null) return noticeSealUrl || '';
-            const sealUrl = await MinutesService.getOfficialSealUrl();
-            noticeSealUrl = sealUrl || '';
-            return noticeSealUrl;
-        }
-
-        async function buildNoticeTemplateHtml(doc) {
+        function buildNoticeTemplateHtml(doc, { info, sealUrl }) {
             const parsed = parseNoticeContent(doc?.content || '');
             const docNo = String(doc?.doc_no || parsed.docNo || '').trim();
             const receiver = String(doc?.receiver || parsed.receiver || '-').trim() || '-';
@@ -775,8 +783,6 @@
             const title = String(doc?.title || parsed.title || '공문').trim() || '공문';
             const bodyRaw = parsed.bodyLines.join('\n').trim() || parsed.publicBody || '';
             const body = renderNoticeBodyHtml(bodyRaw);
-            const info = await loadNoticeCompanyInfo();
-            const sealUrl = await loadNoticeSealUrl();
             const orgNameRaw = info?.orgName || info?.company_name || '조합명 확인 필요';
             const chairmanRaw = info?.chairman_name || info?.ceoName || '대표자 확인 필요';
             const orgName = escapeHtml(orgNameRaw);
@@ -1193,9 +1199,13 @@
         const detailTitle = document.getElementById('detail-title');
         const detailMeta = document.getElementById('detail-meta');
         const detailContent = document.getElementById('detail-content');
+        const minuteDetailState = document.getElementById('minute-detail-state');
+        const minuteDetailStatus = document.getElementById('minute-detail-status');
+        const minuteDetailRetry = document.getElementById('minute-detail-retry');
         let documentListReturnFocus = null;
         let erpBoxScope=null, erpBoxCaps={}, boxUi, activeDocument=null, boxLoadState='';
         let boxListRead=null, boxReadDelayed=false;
+        let minuteDetailRead=null, resumeMinuteDetailId=null, documentPageLeaving=false;
         let documentBoxEnabled=false;
         let documentIdentityChanged=false;
         const boardFileUrls=new Set();
@@ -1203,9 +1213,28 @@
             for(const url of boardFileUrls)URL.revokeObjectURL(url);
             boardFileUrls.clear();
         }
-        const documentBoxCurrent=()=>documentBoxEnabled&&!documentIdentityChanged&&!window.frameElement?.hidden&&(!erpBoxScope||erpBoxScope.isCurrent());
+        const documentReaderCurrent=()=>!documentPageLeaving&&!documentIdentityChanged&&!window.frameElement?.hidden&&(!erpBoxScope||erpBoxScope.isCurrent());
+        const documentBoxCurrent=()=>documentBoxEnabled&&documentReaderCurrent();
+        const detailCurrent=version=>version===detailRequestVersion&&documentReaderCurrent();
         function cancelBoxListRead(){
             const request=boxListRead;boxListRead=null;request?.abort();
+        }
+
+        function setMinuteDetailState(message='', retry=null){
+            minuteDetailState.hidden=!message;
+            minuteDetailStatus.textContent=message;
+            minuteDetailRetry.hidden=!retry;
+            minuteDetailRetry.onclick=retry;
+        }
+
+        function nextDetailRequest(){
+            const old=minuteDetailRead;
+            minuteDetailRead=null;
+            detailRequestVersion+=1;
+            old?.controller.abort();
+            detailContent.removeAttribute('aria-busy');
+            setMinuteDetailState();
+            return detailRequestVersion;
         }
 
         function watchPublicDocumentIdentity() {
@@ -1249,7 +1278,7 @@
         }
 
         function showList(returnFocus=true) {
-            detailRequestVersion += 1;
+            nextDetailRequest();
             if(documentBoxEnabled){
                 delete document.body.dataset.governanceDetail;
                 clearDocumentActions();
@@ -1889,7 +1918,7 @@
             const status=document.createElement('div');status.className='library-helper';
             const statusText=document.createElement('span');statusText.setAttribute('role','status');
             const retry=document.createElement('button');retry.type='button';retry.className='btn-back ms-2';retry.textContent='다시 시도';retry.hidden=true;
-            retry.onclick=()=>void renderPublishedList(documentBoxCurrent);
+            retry.onclick=()=>void renderPublishedList(documentBoxCurrent,{preserveDetail:true});
             status.append(statusText,retry);
             const list=document.createElement('div');list.className='gov-box-list';
             if(!erpBoxScope){
@@ -1978,7 +2007,7 @@
             revokeBoardFileUrls();
             const host=document.getElementById('governance-document-actions');host.hidden=true;host.replaceChildren();
         }
-        function showDocumentActions(doc,kind,id,revision){
+        function showDocumentActions(doc,kind,id,revision,noticePresentation){
             if(!documentBoxCurrent()||revision!==detailRequestVersion)return;
             // A legacy authorized draft preview remains a preview, not a printable or shareable publication.
             if(kind==='RULES'?!canOpenLibraryDoc(doc):kind==='ANNOUNCEMENTS'?
@@ -1988,7 +2017,7 @@
             const host=document.getElementById('governance-document-actions'), message=document.createElement('span');
             message.setAttribute('role','status');
             const add=(title,run)=>{const b=document.createElement('button');b.type='button';b.className='btn-back';b.textContent=title;b.onclick=run;host.append(b);};
-            add('🖨️ 출력·PDF',()=>printDocument(doc,kind,current,message));
+            add('🖨️ 출력·PDF',()=>printDocument(doc,kind,current,message,noticePresentation));
             add('🔗 링크 복사',async()=>{
                 if(!current())return;
                 const scope=kind==='RULES'?getLibraryDocAccess(doc):kind==='ANNOUNCEMENTS'?(doc.is_members_only?'MEMBERS':'PUBLIC'):String(doc.visibility||'MEMBERS');
@@ -2028,7 +2057,7 @@
             }).catch(error=>{noticePrintRequest=null;throw error;});
             return noticePrintRequest;
         }
-        async function printDocument(doc,kind,current,message){
+        async function printDocument(doc,kind,current,message,noticePresentation){
             if(!current())return;
             const popup=window.open('','_blank');
             if(!popup){message.textContent='팝업을 허용한 뒤 다시 시도해 주세요.';return;}
@@ -2039,8 +2068,8 @@
                     await loadNoticePrintTemplate();
                     if(!current()||popup.closed){popup.close();return;}
                     const templates=window.CoopMinutesPrintTemplates.create({MinutesService:{
-                        getCompanyInfo:async()=>({data:await loadNoticeCompanyInfo()}),
-                        getOfficialSealUrl:loadNoticeSealUrl
+                        getCompanyInfo:async()=>({data:noticePresentation.info}),
+                        getOfficialSealUrl:async()=>noticePresentation.sealUrl
                     },allOfficials:[]});
                     const title=[doc.doc_no,doc.title||'공문'].filter(Boolean).join('_').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_');
                     const output=await templates.notice(null,doc,title);
@@ -2077,7 +2106,7 @@
         async function openLibraryDocumentById(targetId) {
             if (noticeOnlyMode) return;
             if (!targetId) return;
-            const requestVersion = ++detailRequestVersion;
+            const requestVersion = nextDetailRequest();
             if(documentBoxEnabled)clearDocumentActions();
             const summaryDoc = (Array.isArray(libraryDocsCache) ? libraryDocsCache : []).find((item) => String(item?.id) === String(targetId));
             if (!summaryDoc) {
@@ -2133,7 +2162,7 @@
 
         async function openPublishedNoticeById(targetId) {
             if (!targetId) return;
-            const requestVersion = ++detailRequestVersion;
+            const requestVersion = nextDetailRequest();
             if(documentBoxEnabled)clearDocumentActions();
             document.getElementById('signatures-panel').style.display = 'none';
             document.getElementById('signatures-list').innerHTML = '';
@@ -2195,71 +2224,122 @@
                 detailContent.dataset.documentType='BOARD_MATERIAL';
                 detailTitle.textContent=`이사회 자료 · ${doc.title||''}`;
                 detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: 임원진 공개`;
-                showDocumentDetail();showDocumentActions(doc,'MATERIALS',targetId,requestVersion);
+                setMinuteDetailState();
+                showDocumentActions(doc,'MATERIALS',targetId,requestVersion);
             }catch(_){if(current())showMessage('이사회 자료를 불러오지 못했습니다.');}
         }
 
-        async function openDocumentById(targetId) {
-            if (noticeOnlyMode) return;
-            if (!targetId) return;
-            const requestVersion = ++detailRequestVersion;
-            if(documentBoxEnabled){
-                clearDocumentActions();
-                detailTitle.textContent='문서';
-                detailMeta.textContent='';
-                detailContent.textContent='문서 내용을 불러오는 중…';
-                document.getElementById('signatures-panel').style.display='none';
-                document.getElementById('doc-attachments').style.display='none';
-                showDocumentDetail();
+        const unreadableMinute='문서를 찾을 수 없거나 열람 권한이 없습니다.';
+        async function readMinuteDetail(targetId, signal){
+            const blocked=message=>({blocked:message|| (standaloneBoardReader?BOARD_READER_DENIED:unreadableMinute)});
+            const coopId=await MinutesService.getVisibleCoopId({signal});
+            signal.throwIfAborted();
+            if(!coopId)return blocked();
+            // Keep the document ID and tenant predicates. RLS-hidden and missing rows look identical.
+            const {data:doc,error,status}=await supabase.from('minutes').select('*')
+                .eq('id',targetId).eq('coop_id',coopId).abortSignal(signal).maybeSingle();
+            signal.throwIfAborted();
+            if(error){
+                if(isDetailPermissionError(error,status))return blocked();
+                throw error;
             }
-            const { data: doc, error } = await MinutesService.getMinuteById(targetId);
-            if (requestVersion !== detailRequestVersion || documentIdentityChanged || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
-            if (error || !doc) {
-                showMessage(standaloneBoardReader?BOARD_READER_DENIED:'문서를 찾을 수 없거나 권한이 없습니다.');
-                return;
-            }
-            if(standaloneBoardReader&&!isBoardMaterial(doc)){showMessage(BOARD_READER_DENIED);return;}
+            if(!doc||String(doc.coop_id)!==String(coopId))return blocked();
+            if(standaloneBoardReader&&!isBoardMaterial(doc))return blocked(BOARD_READER_DENIED);
             if(isBoardMaterial(doc)){
-                if(!canOpenMinuteDoc(doc)||!documentBoxEnabled){showMessage(BOARD_READER_DENIED);return;}
-                await openBoardMaterial(doc,targetId,requestVersion);return;
+                // A linked board document must not depend on the list having populated this access flag.
+                const allowed=doc.published_at&&documentBoxEnabled&&
+                    (cachedCanReadBoardMaterials||await canReadExecutivesOnlyDocuments(signal));
+                return allowed?{doc}:blocked(BOARD_READER_DENIED);
             }
             if (!doc.published_at && !cachedIsAdmin) {
-                showMessage('아직 공개되지 않은 문서입니다.');
-                return;
+                return blocked('아직 공개되지 않은 문서입니다.');
             }
             if (!canOpenMinuteDoc(doc) || (erpBoxScope&&!doc.published_at)) {
                 const visibility = String(doc.visibility || 'MEMBERS').toUpperCase();
-                showMessage(visibility === 'OFFICIALS'
+                return blocked(visibility === 'OFFICIALS'
                     ? '이 문서는 대의원, 이사, 감사만 열람할 수 있습니다.'
                     : '로그인이 필요합니다.');
-                return;
             }
+            return {doc,noticePresentation:doc.doc_type==='NOTICE'?await readNoticePresentation(signal):null};
+        }
 
+        async function openDocumentById(targetId) {
+            if (noticeOnlyMode||!targetId||!documentReaderCurrent()) return;
+            const requestVersion=nextDetailRequest();
+            const request={id:targetId,controller:new AbortController()};
+            minuteDetailRead=request;
+            const current=()=>detailCurrent(requestVersion);
+            if(documentBoxEnabled)clearDocumentActions();
+            detailTitle.textContent='문서';
+            detailMeta.textContent='';
+            delete detailContent.dataset.documentType;
+            detailContent.replaceChildren();
+            detailContent.setAttribute('aria-busy','true');
+            document.getElementById('signatures-panel').style.display='none';
+            document.getElementById('signatures-list').replaceChildren();
+            document.getElementById('doc-attachments').style.display='none';
+            document.getElementById('ui-attachments').replaceChildren();
+            setMinuteDetailState('문서 내용을 불러오는 중…');
+            showDocumentDetail();
+            try{
+                const {doc,blocked,noticePresentation}=await window.ERPReadDeadline.run(signal=>readMinuteDetail(targetId,signal),{signal:request.controller.signal});
+                if(!current())return;
+                if(blocked){setMinuteDetailState(blocked);return;}
+                if(isBoardMaterial(doc)){
+                    cachedCanReadBoardMaterials=true;
+                    await openBoardMaterial(doc,targetId,requestVersion);
+                    return;
+                }
+                renderMinuteDetail(doc,noticePresentation,targetId,requestVersion);
+                await renderMinuteSideContent(doc,targetId,requestVersion);
+            }catch(error){
+                if(!current())return;
+                if(isDetailPermissionError(error)){
+                    setMinuteDetailState(standaloneBoardReader?BOARD_READER_DENIED:unreadableMinute);
+                }else{
+                    setMinuteDetailState(error?.code==='ERP_READ_TIMEOUT'
+                        ? '문서 상세 조회가 지연되었습니다.' : '문서 상세를 불러오지 못했습니다.',()=>{
+                        if(!current())return;
+                        void openDocumentById(targetId);
+                        detailTitle.focus({preventScroll:true});
+                    });
+                }
+            }finally{
+                if(minuteDetailRead===request){
+                    minuteDetailRead=null;
+                    detailContent.removeAttribute('aria-busy');
+                }
+            }
+        }
+
+        function renderMinuteDetail(doc,noticePresentation,targetId,requestVersion){
             const label = getDocTypeLabel(doc.doc_type);
             detailContent.dataset.documentType = String(doc.doc_type || 'MINUTES').toUpperCase();
             detailTitle.textContent = doc.title ? `${label} · ${doc.title}` : label;
             detailMeta.textContent = `작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: ${getMinuteVisibilityLabel(doc)}${doc.meeting_outcome === 'NOT_HELD' ? ' · 회의 무산 · 서명 없음' : ''}`;
 
             if (doc.doc_type === 'NOTICE') {
-                const content = await buildNoticeTemplateHtml(doc);
-                if (requestVersion !== detailRequestVersion || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
-                detailContent.innerHTML = content;
+                detailContent.innerHTML = buildNoticeTemplateHtml(doc,noticePresentation);
             } else if (doc.content) {
                 detailContent.innerHTML = sanitizeHtml(doc.content || '');
             } else {
                 detailContent.innerHTML = '<div style="color:#94a3b8;">내용이 없습니다.</div>';
             }
 
-            showDocumentDetail();
-            showDocumentActions(doc,doc.doc_type==='NOTICE'?'NOTICE':doc.doc_type==='ASSEMBLY_MATERIAL'?'MATERIALS':'MINUTES',targetId,requestVersion);
+            setMinuteDetailState();
+            detailContent.removeAttribute('aria-busy');
+            showDocumentActions(doc,doc.doc_type==='NOTICE'?'NOTICE':doc.doc_type==='ASSEMBLY_MATERIAL'?'MATERIALS':'MINUTES',targetId,requestVersion,noticePresentation);
             document.body.style.backgroundColor = '#f1f5f9';
+        }
 
+        async function renderMinuteSideContent(doc,targetId,requestVersion){
             const signaturesTask = (async () => {
+                if(doc.doc_type==='NOTICE')return;
                 if(doc.doc_type==='GENERAL_ASSEMBLY'&&doc.requires_sign&&!doc.signer_ids?.length){
                     const {data,error}=await supabase.rpc('meeting_member_portal',{
                         p_action:'published_signers',p_id:targetId,p_fields:{}
                     });
-                    if(requestVersion!==detailRequestVersion)return;
+                    if(!detailCurrent(requestVersion))return;
                     if(!error&&Array.isArray(data)&&data.length>0){
                         const panel=document.getElementById('signatures-panel'),list=document.getElementById('signatures-list');
                         list.replaceChildren(...data.map(row=>{
@@ -2276,11 +2356,11 @@
                     MinutesService.listSignatureStatusesByMinuteId(targetId),
                     MinutesService.getOfficials()
                 ]);
-                if (requestVersion !== detailRequestVersion) return;
-                if (doc.doc_type !== 'NOTICE' && doc.content) {
+                if (!detailCurrent(requestVersion)) return;
+                if (doc.content) {
                     const sanitizedContent = sanitizeHtml(doc.content || '');
                     const inlineResult = await injectInlineSignaturePreviews(sanitizedContent, doc, officials || [], signatures || []);
-                    if (requestVersion !== detailRequestVersion) return;
+                    if (!detailCurrent(requestVersion)) return;
                     detailContent.innerHTML = inlineResult.html || '<div style="color:#94a3b8;">내용이 없습니다.</div>';
                     await renderSignatures(doc, officials || [], signatures || []);
                 } else {
@@ -2290,14 +2370,15 @@
 
             const attachmentsTask = renderAttachments(doc);
             const settled = await Promise.allSettled([signaturesTask, attachmentsTask]);
+            if(!detailCurrent(requestVersion))return;
             settled.forEach((result) => {
                 if (result.status === 'rejected') console.warn('document detail side content failed:', result.reason);
             });
         }
 
-        async function readDocumentBoxList(isCurrent){
+        async function readDocumentBoxList(isCurrent,{preserveDetail=false}={}){
             if(!documentBoxCurrent()||!isCurrent()||boxListRead)return;
-            showList(false);
+            if(!preserveDetail)showList(false);
             const request=new AbortController();
             boxListRead=request;
             const current=()=>boxListRead===request&&!request.signal.aborted&&isCurrent()&&documentBoxCurrent();
@@ -2352,9 +2433,9 @@
             }
         }
 
-        async function renderPublishedList(isCurrent = () => true) {
-            if(documentBoxEnabled)return readDocumentBoxList(isCurrent);
-            const requestVersion = ++detailRequestVersion;
+        async function renderPublishedList(isCurrent = () => true, options) {
+            if(documentBoxEnabled)return readDocumentBoxList(isCurrent,options);
+            const requestVersion = nextDetailRequest();
             listPanel.style.display = 'block';
             detailPanel.classList.add('hidden');
             document.body.style.backgroundColor = '#f1f5f9';
@@ -2421,7 +2502,7 @@
                     erpBoxCaps=window.CoopGovernanceTabs.mount({page:'box',runtime:erpScope.runtime,client:supabase,active:erpScope.isCurrent});
                 }
             }
-            const isCurrent = () => !documentIdentityChanged&&(!erpScope || erpScope.isCurrent());
+            const isCurrent = documentReaderCurrent;
             cachedSession = erpScope ? erpScope.session : await MinutesService.getSession();
             if (!isCurrent()) return;
             cachedDocumentBoxAccess = await MinutesService.getDocumentBoxAccess(cachedSession?.user?.id || null, cachedSession);
@@ -2449,10 +2530,15 @@
                 document.body.dataset.governancePage='box'; // Presentation only. ERP capabilities come from erpBoxScope.
                 watchPublicDocumentIdentity();
             }
-            const initialList=renderPublishedList(isCurrent), detailAtEntry=detailRequestVersion;
+            // CoopCo links carry a minutes ID. Start that authorized read before unrelated list requests.
+            const directMinute=documentBoxEnabled&&!noticeOnlyMode&&requestedDocumentId&&!requestedNoticeId&&!requestedLibraryId;
+            const initialDetail=directMinute?openDocumentById(requestedDocumentId):null;
+            const initialList=renderPublishedList(isCurrent,{preserveDetail:!!initialDetail});
+            const detailAtEntry=detailRequestVersion;
             await initialList;
             if (!isCurrent()) return;
-            if(!documentBoxEnabled||detailAtEntry===detailRequestVersion){
+            if(initialDetail)await initialDetail;
+            else if(!documentBoxEnabled||detailAtEntry===detailRequestVersion){
                 if (requestedNoticeId) await openPublishedNoticeById(requestedNoticeId);
                 if (!isCurrent()) return;
                 if (requestedDocumentId) await openDocumentById(requestedDocumentId);
@@ -2473,16 +2559,25 @@
         }
 
         window.addEventListener('pagehide',()=>{
+            documentPageLeaving=true;
             cancelBoxListRead();
             revokeBoardFileUrls();
+            resumeMinuteDetailId=minuteDetailRead?.id||null;
+            if(resumeMinuteDetailId)nextDetailRequest();
             if(detailContent.dataset.documentType==='BOARD_MATERIAL'){
                 detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();showList(false);
             }
         });
         window.addEventListener('pageshow',event=>{
-            if(!event.persisted||!documentBoxCurrent())return;
+            documentPageLeaving=false;
+            if(!event.persisted||!documentReaderCurrent())return;
+            const detailId=resumeMinuteDetailId;
+            resumeMinuteDetailId=null;
             if(standaloneBoardReader)void openDocumentById(requestedDocumentId);
-            else if(boxLoadState==='loading')void renderPublishedList(documentBoxCurrent);
+            else{
+                if(detailId)void openDocumentById(detailId);
+                if(boxLoadState==='loading')void renderPublishedList(documentBoxCurrent,{preserveDetail:true});
+            }
         });
         init();
     </script>
