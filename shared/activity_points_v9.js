@@ -206,14 +206,20 @@
       if(!response?.data||typeof response.data!=='object'||Array.isArray(response.data))throw Error('POINTS_UNCONFIRMED');
       return response.data;
     }
-    async function request(action,p_data={}){
-      check();const live=viewCurrent(),signal=AbortSignal.any([stopReads.signal,viewAbort.signal]);
-      const query=client.rpc(rpc,{p_action:action,p_data,p_request:null});
-      const response=await (typeof query?.abortSignal==='function'?query.abortSignal(signal):query);
-      if(signal.aborted||!live())throw Error('STALE');
-      return checkResponse(response);
+    async function request(action,p_data={},periodSignal){
+      check();const live=viewCurrent(),signal=AbortSignal.any([stopReads.signal,viewAbort.signal,...(periodSignal?[periodSignal]:[])]);
+      const read=inner=>{
+        const query=client.rpc(rpc,{p_action:action,p_data,p_request:null});
+        return typeof query?.abortSignal==='function'?query.abortSignal(inner):query;
+      };
+      try{
+        const response=admin?await root.ERPReadDeadline.run(read,{signal}):await read(signal);
+        if(signal.aborted||!live())throw Error('STALE');
+        return checkResponse(response);
+      }catch(e){if(signal.aborted||!live())throw Error('STALE');throw e;}
     }
-    const renderedError=e=>errors[e?.message]||(e?.message==='STALE'?'':'확인에 실패했어요. 다시 시도해 주세요.');
+    const renderedError=e=>errors[e?.message]||(e?.message==='STALE'?'':e?.code==='ERP_READ_TIMEOUT'
+      ?'조회 응답이 지연되고 있어요. 다시 확인해 주세요.':'확인에 실패했어요. 다시 시도해 주세요.');
     async function readBox(task,show,latest=()=>true){
       const live=viewCurrent();
       try{const data=await task();if(live()&&latest())show(data);}
@@ -564,32 +570,50 @@
       const fingerprint=m=>JSON.stringify([m.settlement_cycle,m.settlement_cycle_from,m.pending_settlement_cycle,
         m.pending_settlement_cycle_from,m.monthly_rollout_status,m.cycle_change_locked,
         m.monthly_activation_recovery_required,m.settlement_cycles,m.uses_full_payout_workflow,m.payout_workflow_mode]);
-      let ticket=0, clear=()=>{}, loadActive=null;
+      const samePeriod=(a,b)=>!!a&&!!b&&a.cycle===b.cycle&&a.period_start===b.period_start;
+      const changedPeriodMessage='정산 주기나 적용 구간이 바뀌었어요. 선택한 기간을 다시 확인해 주세요.';
+      let ticket=0, clear=()=>{}, loadActive=null, readSelection=()=>null, periodMessage=()=>{};
       async function sync(){
         if(!generation())return;
+        const selection=readSelection();
         clear();
         const id=ticket;
-        try{const next=await request('overview');if(generation()&&id===ticket){meta=next;render();}}
+        try{const next=await request('overview');if(generation()&&id===ticket){meta=next;render(selection);}}
         catch(e){if(generation()&&id===ticket&&e?.message!=='STALE')statusText(renderedError(e),'danger');}
       }
       refreshSettlement=sync;
-      function render(){
-        ++ticket;box.replaceChildren();
+      function render(savedSelection=readSelection()){
+        const wasQuery=box.contains(doc.activeElement)&&doc.activeElement?.hasAttribute('data-points-period-query');
+        clear();box.replaceChildren();
         const settings=el('div'), period=el('div'), result=el('div'), paid=el('div');
         const batches=el('div'), full=meta.uses_full_payout_workflow===true;
         const total=el('p',null,'fw-semibold'), buttonSet=el('div');
+        const feedback=kind=>el('p',null,'small text-muted mb-2',{role:'status','data-points-read':kind});
+        const periodStatus=feedback('period'), unpaidStatus=feedback('unpaid'), paidStatus=feedback('paid');
+        periodMessage=(message,tone='muted')=>showStatus(periodStatus,message,tone);
+        function showStatus(node,message,tone='muted'){
+          node.textContent=message;node.hidden=!message;
+          node.classList.toggle('text-muted',tone==='muted');node.classList.toggle('text-danger',tone==='danger');
+        }
         const paidOn=input('date',{max:meta.today,'aria-label':'실제 지급일'});
         paidOn.value=meta.today;
-        let quote=null,selected=new Set(),readPeriod=()=>null;
-        clear=()=>{++ticket;quote=null;selected.clear();total.textContent='';buttonSet.hidden=true;result.replaceChildren();paid.replaceChildren();};
+        let quote=null,selected=new Set(),readPeriod=()=>null,readController=null,queryControl=null;
+        clear=()=>{
+          ++ticket;readController?.abort();readController=null;
+          quote=null;selected.clear();total.textContent='';buttonSet.hidden=true;result.replaceChildren();paid.replaceChildren();
+          for(const node of [periodStatus,unpaidStatus,paidStatus])showStatus(node,'');
+        };
         const active=meta.settlement_cycle;
         const history=(meta.settlement_cycles||[]).filter(s=>s.effective_from<=meta.today);
+        const selectedSegment=history.find(s=>s.effective_from===savedSelection?.from&&s.cycle===savedSelection?.cycle);
+        const preservedSegment=savedSelection&&history.find(s=>s.cycle===savedSelection.cycle&&s.effective_from<=savedSelection.start
+          && !(meta.settlement_cycles||[]).some(later=>later.effective_from>s.effective_from&&later.effective_from<=savedSelection.start));
         const segment=select(history.map(s=>[s.effective_from,s.effective_from+' · '+cycles[s.cycle]]));
-        segment.value=meta.settlement_cycle_from||'';
-        function periodFields(){
+        segment.value=(preservedSegment||selectedSegment)?.effective_from||meta.settlement_cycle_from||'';
+        function periodFields(keep){
           clear();
           const chosen=history.find(s=>s.effective_from===segment.value)||{cycle:active,effective_from:meta.settlement_cycle_from};
-          if(!chosen.cycle||!chosen.effective_from){period.replaceChildren();readPeriod=()=>null;return;}
+          if(!chosen.cycle||!chosen.effective_from){period.replaceChildren();readPeriod=readSelection=()=>null;return;}
           const end=(meta.settlement_cycles||[]).find(s=>s.effective_from>chosen.effective_from)?.effective_from;
           const currentMonth=meta.today.slice(0,7)+'-01';
           const m=new Date((end&&end<=currentMonth?end:currentMonth)+'T00:00:00Z');
@@ -607,37 +631,77 @@
             :chosen.cycle==='semiannual'?[['01','상반기'],['07','하반기']]:[];
           const month=select(months);
           month.value=chosen.cycle==='monthly'?part:(part<'07'?'01':'07');
+          if(keep){
+            year.value=keep.year;
+            if(months.some(([value])=>value===keep.month))month.value=keep.month;
+          }
           const start=()=>year.value+'-'+(chosen.cycle==='yearly'?'01':month.value)+'-01';
+          readSelection=()=>({cycle:chosen.cycle,from:chosen.effective_from,start:start(),year:year.value,month:month.value});
           readPeriod=()=>year.value&&year.checkValidity()&&start()>=chosen.effective_from&&(!end||start()<end)
             ?{cycle:chosen.cycle,period_start:start()}:null;
           month.addEventListener('change',clear);year.addEventListener('input',clear);
+          queryControl=button('조회',()=>void load());queryControl.setAttribute('data-points-period-query','');
           period.replaceChildren(controlRow(...(history.length>1?[inlineField('적용 구간',segment)]:[]),
             inlineField('정산 연도',year),...(months.length?[inlineField(active==='monthly'&&chosen.cycle==='monthly'?'월':'기간',month)]:[]),
-            button('조회',load)));
+            queryControl));
         }
-        segment.addEventListener('change',periodFields);
-        async function load(){
+        segment.addEventListener('change',()=>periodFields());
+        async function load({verifiedPeriod=null}={}){
           clear();
-          const id=ticket, before=fingerprint(meta);statusText('');
-          await readBox(async()=>{
-            const latest=await request('overview');
-            if(!generation()||id!==ticket)throw Error('STALE');
-            meta=latest;
-            if(fingerprint(latest)!==before){render();await loadActive?.();return null;}
-            const data=readPeriod();
-            if(!data)throw Error('POINTS_BAD_PERIOD');
-            const [summary,actual]=await Promise.all([request('settlement',data),request('paid',data)]);
-            if(!generation()||id!==ticket)throw Error('STALE');
-            return {summary,actual};
-          },data=>{
-            if(!data)return;
-            const {summary,actual}=data;
-            quote=summary;paidOn.min=summary.due_on;
-            total.textContent=summary.due?'미지급 '+num(summary.count)+'명 · '+num(summary.total)+'원':'지급 시작일 '+summary.due_on;
-            selected=checklist(result,summary.rows,row=>el('span',person(row)+' · '+num(row.points)+'원','text-break'));
-            buttonSet.hidden=!summary.due||!summary.count;
-            summaryList(paid,actual.rows,row=>el('span',[row.effective_on,person(row),num(row.points)+'원','지급 완료'].join(' · ')));
-          },()=>generation()&&id===ticket);
+          const requested=readPeriod(), selection=readSelection();
+          if(verifiedPeriod&&!samePeriod(verifiedPeriod,requested)){
+            periodMessage(changedPeriodMessage,'danger');return;
+          }
+          if(!requested){periodMessage(errors.POINTS_BAD_PERIOD,'danger');return;}
+          const id=ticket, controller=readController=new AbortController();
+          const live=()=>generation()&&id===ticket&&!controller.signal.aborted;
+          const before=fingerprint(meta);
+          try{
+            if(!verifiedPeriod){
+              periodMessage('정산 기준을 확인하는 중…');
+              const latest=await request('overview',{},controller.signal);
+              if(!live())return;
+              meta=latest;
+              if(fingerprint(latest)!==before){
+                render(selection);
+                return await loadActive({verifiedPeriod:requested});
+              }
+            }
+            periodMessage('');
+            showStatus(unpaidStatus,'미지급 내역을 불러오는 중…');
+            showStatus(paidStatus,'지급 완료 내역을 불러오는 중…');
+            let summary=null, paidReady=false;
+            const syncActions=()=>{
+              // Preserve the old fail-closed contract: payment actions need both current responses.
+              quote=paidReady&&summary ? summary : null;
+              buttonSet.hidden=!quote?.due||!quote?.count;
+            };
+            async function readSection(action,node,apply){
+              try{
+                const data=await request(action,requested,controller.signal);
+                if(!live())return;
+                apply(data);showStatus(node,'');syncActions();
+              }catch(e){if(live()&&e?.message!=='STALE'){
+                const label=action==='settlement'?'미지급':'지급 완료';
+                showStatus(node,label+(e?.code==='ERP_READ_TIMEOUT'
+                  ?' 내역 조회가 지연되고 있어요. 조회 버튼으로 다시 확인해 주세요.'
+                  :' 내역을 불러오지 못했어요. 조회 버튼으로 다시 확인해 주세요.'),'danger');
+              }}
+            }
+            await Promise.all([
+              readSection('settlement',unpaidStatus,data=>{
+                paidOn.min=data.due_on;
+                total.textContent=data.due?'미지급 '+num(data.count)+'명 · '+num(data.total)+'원':'지급 시작일 '+data.due_on;
+                selected=checklist(result,data.rows,row=>el('span',person(row)+' · '+num(row.points)+'원','text-break'));
+                summary=data;
+              }),
+              readSection('paid',paidStatus,data=>{
+                summaryList(paid,data.rows,row=>el('span',[row.effective_on,person(row),num(row.points)+'원','지급 완료'].join(' · ')));
+                paidReady=true;
+              })
+            ]);
+          }catch(e){if(live()&&e?.message!=='STALE')periodMessage(renderedError(e),'danger');}
+          finally{if(readController===controller)readController=null;}
         }
         const save=async next=>{
           if(!generation())return;
@@ -695,13 +759,22 @@
         async function loadBatches(){
           if(!full||!generation())return;
           const id=++batchFetch;
-          await readBox(()=>request('settlement_batches'),data=>{
-            if(!generation()||id!==batchFetch||!batches.isConnected)return;
+          const live=()=>generation()&&id===batchFetch&&batches.isConnected;
+          const heading=el('h4','정산 진행·지급 현황','h6 mt-4');
+          const batchStatus=feedback('batches');
+          batches.replaceChildren(heading,batchStatus);
+          showStatus(batchStatus,'정산 진행·지급 현황을 불러오는 중…');
+          try{
+            const data=await request('settlement_batches');
+            if(!live())return;
             const used=new Set((data.used_bank_tx_refs||[]).map(String));
-            batches.replaceChildren(el('h4','정산 진행·지급 현황','h6 mt-4'));
+            batches.replaceChildren(heading);
             if(!data.rows?.length){batches.append(el('p','확정된 정산이 없어요.','small text-muted'));return;}
-            for(const b of data.rows)batches.append(payoutCard(b,used,()=>id===batchFetch&&generation()));
-          },()=>generation()&&id===batchFetch&&batches.isConnected);
+            for(const b of data.rows)batches.append(payoutCard(b,used,live));
+          }catch(e){if(live()&&e?.message!=='STALE'){
+            showStatus(batchStatus,renderedError(e),'danger');
+            batches.replaceChildren(heading,batchStatus,button('다시 확인',()=>void loadBatches()));
+          }}
         }
         function payoutCard(b,used,isCurrent){
           const card=el('div',null,'card p-3 mb-2');
@@ -787,8 +860,9 @@
         }
         buttonSet.hidden=true;
         box.append(el('h3','정산','h6'),el('p','현재 정산 주기: '+(active==='monthly'?'월간 (기본)':cycles[active]||'미설정'),'fw-semibold'),
-          settings,period,total,result,buttonSet,batches,el('h4','지급 완료','h6 mt-4'),paid);
-        periodFields();
+          settings,period,periodStatus,total,unpaidStatus,result,buttonSet,batches,el('h4','지급 완료','h6 mt-4'),paidStatus,paid);
+        periodFields(savedSelection);
+        if(wasQuery)queryControl?.focus({preventScroll:true});
         loadActive=load;
         refreshActiveView=()=>Promise.all([load(),loadBatches()]);
         void loadBatches();
@@ -909,5 +983,5 @@
     }
     return Object.freeze({enter,leave});
   }
-  root.HwaseongActivityPoints=Object.freeze({version:'9.0.1',mount,clearPendingForOtherOwners});
+  root.HwaseongActivityPoints=Object.freeze({version:'9.0.2',mount,clearPendingForOtherOwners});
 })(window);

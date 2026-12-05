@@ -7409,6 +7409,8 @@ if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !badgeWorkbenchOwne
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canAccessAdminMemberTab('members')) invalidateMemberRosterRead();
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id) {
     invalidateMemberInformationList(true);
+    cancelDividendSetupReads();
+    cancelWithdrawalDeemedDividendRead();
     window.DividendWorkflow?.invalidate(true);
 }
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canAccessAdminMemberTab('members')) window.MemberDemographics?.pauseOtherList(true);
@@ -7493,6 +7495,8 @@ if (fundsTitle) fundsTitle.textContent = !dividendEnabled ? '💰 운영자금 �
   if (el) { el.classList.toggle('hidden', !dividendEnabled); if(!dividendEnabled)el.classList.remove('active','show'); }
 });
 if(!dividendEnabled){
+  cancelDividendSetupReads();
+  cancelWithdrawalDeemedDividendRead();
   window.DividendWorkflow?.invalidate(true);
   document.querySelectorAll('#tab-funds-manage [data-bs-target^="#sub-tab-dividend"]').forEach(n=>{n.classList.remove('active');n.setAttribute('aria-selected','false');});
   const fallback=document.querySelector('[data-bs-target="#sub-tab-donations"]');
@@ -13557,7 +13561,26 @@ function fetchGlobalDividends(append = false) {
 }
 
 const DIVIDEND_CAPITAL_STATUSES = Object.freeze(['완료', '전표완료']);
-let g_dividend_capital_preview_token = 0;
+
+function dividendReadScope(pane) {
+    const actor = adminCertificateAuthId, coop = g_adminMemberRuntime?.coop_id;
+    if (!actor || !coop || g_adminMemberRuntime.is_active === false || window.frameElement?.hidden
+        || document.getElementById('main-system')?.classList.contains('hidden')) return '';
+    if (pane === 'tab-applications') {
+        if (!canAccessAdminMemberTab('applications')) return '';
+    } else if (!canUseAdminMemberDividends() || !document.getElementById('tab-funds-manage')?.classList.contains('active')) {
+        return '';
+    }
+    return document.getElementById(pane)?.classList.contains('active') ? JSON.stringify([actor, coop, pane]) : '';
+}
+
+function showDividendReadRetry(node, message, retry) {
+    if (!node) return;
+    const button = document.createElement('button');
+    button.className = 'btn btn-sm btn-outline-primary ms-2'; button.type = 'button'; button.textContent = '다시 확인';
+    button.addEventListener('click', retry);
+    node.replaceChildren(document.createTextNode(message), button);
+}
 
 const g_dividend_batch_state = {
     initialized: false,
@@ -13572,43 +13595,80 @@ function getDividendManageSelectedBatch() {
 } // End of getDividendManageSelectedBatch
 
 let g_dividend_calculation_settings = null;
-let g_dividend_settings_request = 0;
+let dividendSettingsRead = null, dividendBasisRead = null, dividendBasisNeedsRead = false;
+let dividendSettingsOwner = '';
 let g_dividend_settings_saving = false;
 let g_dividend_settings_baseline = null;
+
+function cancelDividendSetupReads() {
+    dividendSettingsRead?.controller.abort();
+    if (dividendBasisRead) {
+        dividendBasisNeedsRead = true;
+        dividendBasisRead.controller.abort();
+    }
+    dividendSettingsRead = dividendBasisRead = null;
+}
+
+function hasLoadedDividendCalculationSettings() {
+    return !!g_dividend_calculation_settings && !!dividendSettingsOwner
+        && dividendSettingsOwner === dividendReadScope('sub-tab-dividend-batches');
+}
 
 function dividendMethodLabel(method) {
     return ({ MONTH_END_SHARES: '월말 출자잔액의 월 좌수 합계', MONTH_END_BALANCE: '월말 출자잔액 합계', DAILY_BALANCE: '입금일별 보유일수' })[method] || '산출 방법 미등록';
 }
 
 async function loadDividendCalculationSettings(preserveDraft = false) {
-    const request = ++g_dividend_settings_request;
+    const pane = 'sub-tab-dividend-batches', owner = dividendReadScope(pane);
+    if (!owner) return;
+    dividendSettingsRead?.controller.abort();
+    const read = dividendSettingsRead = {owner,controller:new AbortController()};
+    const current = () => dividendSettingsRead === read && owner === dividendReadScope(pane);
     const methodEl = document.getElementById('dividendCalculationMethod');
     const ruleEl = document.getElementById('dividendCalculationRule');
-    const before = JSON.stringify([methodEl?.value, ruleEl?.value]);
-    const { data, error } = await _supabase.rpc('dividend_calculation_settings');
-    if (request !== g_dividend_settings_request) return;
     const status = document.getElementById('dividendCalculationSettingStatus');
-    if (error) { if (status) status.innerText = '산출 방법을 불러오지 못했습니다. 배당 회차 탭을 다시 열어 주세요.'; return; }
-    g_dividend_calculation_settings = data;
-    if (!preserveDraft && (g_dividend_settings_baseline === null || before === g_dividend_settings_baseline)
-        && before === JSON.stringify([methodEl?.value, ruleEl?.value])) {
-        if (methodEl) methodEl.value = data?.method || '';
-        if (ruleEl) ruleEl.value = data?.rule_basis || '';
-        g_dividend_settings_baseline = JSON.stringify([methodEl?.value, ruleEl?.value]);
+    if (dividendSettingsOwner !== owner) {
+        if (dividendSettingsOwner) {
+            if (methodEl) methodEl.value = '';
+            if (ruleEl) ruleEl.value = '';
+        }
+        g_dividend_calculation_settings = g_dividend_settings_baseline = null;
+        dividendSettingsOwner = owner;
     }
-    if (status) status.innerText = data?.configured
-        ? `${dividendMethodLabel(data.method)} · 출자 1좌 ${formatDividendExportMoney(data.unit)}`
-        : '이 조합의 규약에 맞는 산출 방법을 선택하고 저장해 주세요.';
-    const help = document.getElementById('dividendCapitalMethodHelp');
-    if (help) help.innerText = data?.method === 'MONTH_END_SHARES'
-        ? '매월 말 출자잔액을 1좌 금액으로 나누고 소수점 이하를 버린 월 좌수를 합산합니다.'
-        : data?.method === 'MONTH_END_BALANCE' ? '매월 말 출자잔액을 합산하여 계산합니다.'
-        : data?.method === 'DAILY_BALANCE' ? '입금일별 보유일수를 연도별 실제 일수로 나누어 계산합니다.' : '산출 방법을 먼저 등록해 주세요.';
+    const before = JSON.stringify([methodEl?.value, ruleEl?.value]);
+    if (g_dividend_settings_baseline === null) g_dividend_settings_baseline = before;
+    if (status) status.textContent = '산출 방법을 불러오는 중입니다.';
+    try {
+        const { data,error } = await runAdminMemberRead(() => _supabase.rpc('dividend_calculation_settings'),read.controller.signal);
+        if (!current()) return;
+        if (error || !data || typeof data.configured !== 'boolean') throw error || new Error('DIVIDEND_SETTINGS_READ_INVALID');
+        g_dividend_calculation_settings = data;
+        if (!preserveDraft && before === g_dividend_settings_baseline
+            && before === JSON.stringify([methodEl?.value, ruleEl?.value])) {
+            if (methodEl) methodEl.value = data.method || '';
+            if (ruleEl) ruleEl.value = data.rule_basis || '';
+            g_dividend_settings_baseline = JSON.stringify([methodEl?.value, ruleEl?.value]);
+        }
+        if (status) status.textContent = data.configured
+            ? `${dividendMethodLabel(data.method)} · 출자 1좌 ${formatDividendExportMoney(data.unit)}`
+            : '이 조합의 규약에 맞는 산출 방법을 선택하고 저장해 주세요.';
+        const help = document.getElementById('dividendCapitalMethodHelp');
+        if (help) help.innerText = data.method === 'MONTH_END_SHARES'
+            ? '매월 말 출자잔액을 1좌 금액으로 나누고 소수점 이하를 버린 월 좌수를 합산합니다.'
+            : data.method === 'MONTH_END_BALANCE' ? '매월 말 출자잔액을 합산하여 계산합니다.'
+            : data.method === 'DAILY_BALANCE' ? '입금일별 보유일수를 연도별 실제 일수로 나누어 계산합니다.' : '산출 방법을 먼저 등록해 주세요.';
+    } catch (error) {
+        if (current()) showDividendReadRetry(status,error?.code==='ERP_READ_TIMEOUT'
+            ? '산출 방법 조회 응답이 지연되고 있습니다.' : '산출 방법을 불러오지 못했습니다.',
+            () => void loadDividendCalculationSettings(preserveDraft));
+    } finally {
+        if (dividendSettingsRead === read) dividendSettingsRead = null;
+    }
 }
 
 async function saveDividendCalculationSettings() {
     if (g_dividend_settings_saving) return;
-    if (!g_dividend_calculation_settings) { await loadDividendCalculationSettings(); return; }
+    if (!hasLoadedDividendCalculationSettings()) { await loadDividendCalculationSettings(); return; }
     const method = getDividendBatchFormValue('dividendCalculationMethod');
     const rule = getDividendBatchFormValue('dividendCalculationRule');
     if (!method || !rule) return myAlert('산출 방법과 규약 근거를 입력해 주세요.', 'warning');
@@ -13646,21 +13706,22 @@ function calculateDividendCapitalPoolFromRate(capitalAnnualRateBasisTotal, capit
     return Math.trunc(basisTotal * (rate / 100));
 } // End of calculateDividendCapitalPoolFromRate
 
-async function fetchDividendCapitalBasisSummary(capitalStart, capitalEnd) {
+async function fetchDividendCapitalBasisSummary(capitalStart, capitalEnd, {coop = '',signal} = {}) {
     const safeCapitalStart = String(capitalStart || '').trim();
     const safeCapitalEnd = String(capitalEnd || '').trim();
     if (!safeCapitalStart || !safeCapitalEnd) {
         return { paidTotal: 0, weightedTotal: 0, averageTotal: 0, annualRateBasisTotal: 0, memberCount: 0 };
     }
 
-    const coopId = await getAdminMemberCoopId();
+    const coopId = coop || await getAdminMemberCoopId();
     if (!coopId) throw new Error('현재 조합을 확인할 수 없습니다.');
 
-    const { data, error } = await _supabase.rpc('dividend_capital_basis_summary', {
+    const query = () => _supabase.rpc('dividend_capital_basis_summary', {
         p_coop_id: coopId,
         p_basis_start: safeCapitalStart,
         p_basis_end: safeCapitalEnd
     });
+    const { data,error } = await (signal ? runAdminMemberRead(query,signal) : query());
 
     if (error) throw error;
 
@@ -13669,11 +13730,13 @@ async function fetchDividendCapitalBasisSummary(capitalStart, capitalEnd) {
 } // End of fetchDividendCapitalBasisSummary
 
 async function refreshDividendCapitalPoolPreview() {
+    const pane = 'sub-tab-dividend-batches', owner = dividendReadScope(pane);
     const previewEl = document.getElementById('dividendBatchCapitalPoolPreview');
     const basisEl = document.getElementById('dividendBatchCapitalBasisPreview');
-    if (!previewEl || !basisEl) return;
+    if (!owner || !previewEl || !basisEl) return;
 
-    const token = ++g_dividend_capital_preview_token;
+    dividendBasisRead?.controller.abort();
+    dividendBasisRead = null; dividendBasisNeedsRead = false;
     const capitalStart = getDividendBatchFormValue('dividendBatchCapitalStart');
     const capitalEnd = getDividendBatchFormValue('dividendBatchCapitalEnd');
     const rate = normalizeDividendBatchRate('dividendBatchCapitalRate');
@@ -13690,18 +13753,23 @@ async function refreshDividendCapitalPoolPreview() {
         return;
     }
 
-    basisEl.innerText = '기준 출자금 계산 중...';
+    const read = dividendBasisRead = {owner,controller:new AbortController()};
+    const current = () => dividendBasisRead === read && owner === dividendReadScope(pane);
+    previewEl.textContent = '—';
+    basisEl.textContent = '기준 출자금 계산 중...';
     try {
-        const capitalBasis = await fetchDividendCapitalBasisSummary(capitalStart, capitalEnd);
-        if (token !== g_dividend_capital_preview_token) return;
+        const capitalBasis = await fetchDividendCapitalBasisSummary(capitalStart,capitalEnd,
+            {coop:g_adminMemberRuntime.coop_id,signal:read.controller.signal});
+        if (!current()) return;
         const capitalPool = calculateDividendCapitalPoolFromRate(capitalBasis.annualRateBasisTotal, rate);
         previewEl.innerText = formatDividendExportMoney(capitalPool);
         basisEl.innerText = `${dividendMethodLabel(capitalBasis.method)} · 연 요율 적용 기준액 ${formatDividendExportMoney(capitalBasis.annualRateBasisTotal)} × 연 ${rate}% · 대상 ${Number(capitalBasis.memberCount).toLocaleString('ko-KR')}명`;
     } catch (error) {
-        if (token !== g_dividend_capital_preview_token) return;
-        CoopSafeLog.warn("출자금 배당 재원 미리보기 실패:", error);
-        previewEl.innerText = '계산 실패';
-        basisEl.innerText = error.message || '기준 출자금을 불러오지 못했습니다.';
+        if (current()) showDividendReadRetry(basisEl,error?.code==='ERP_READ_TIMEOUT'
+            ? '기준 출자금 조회 응답이 지연되고 있습니다.' : '기준 출자금을 불러오지 못했습니다.',
+            () => void refreshDividendCapitalPoolPreview());
+    } finally {
+        if (dividendBasisRead === read) dividendBasisRead = null;
     }
 } // End of refreshDividendCapitalPoolPreview
 
@@ -14458,20 +14526,60 @@ function renderWithdrawalDeemedDividendReviews() {
     }).join('');
 }
 
-async function fetchWithdrawalDeemedDividendReviews(showToast = false) {
+let withdrawalDeemedRead = null;
+
+function cancelWithdrawalDeemedDividendRead() {
+    withdrawalDeemedRead?.controller.abort();
+    withdrawalDeemedRead = null;
+    g_dividend_export_state.initialized = false;
+    g_dividend_export_state.withdrawalDeemedDividendRows = [];
     const body = document.getElementById('withdrawalDeemedDividendBody');
-    if (!body) return [];
-    body.innerHTML = '<tr><td colspan="8" class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary"></div></td></tr>';
-    const { data, error } = await _supabase.rpc('admin_list_withdrawal_deemed_dividend_reviews');
-    if (error) {
-        body.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">${escapeHtml(error.message || '조회 실패')}</td></tr>`;
-        if (showToast) myAlert('탈퇴 지분환급 의제배당 조회 실패: ' + (error.message || error), 'error');
-        return [];
+    body?.replaceChildren();
+    body?.removeAttribute('aria-busy');
+}
+
+async function fetchWithdrawalDeemedDividendReviews(showToast = false) {
+    const exportPane = 'sub-tab-dividend-exports';
+    const pane = dividendReadScope(exportPane) ? exportPane : 'tab-applications';
+    const owner = dividendReadScope(pane);
+    if (!owner) return [];
+    // The application shortcut uses the same server read, but does not paint the hidden export table.
+    const body = pane === exportPane ? document.getElementById('withdrawalDeemedDividendBody') : null;
+    withdrawalDeemedRead?.controller.abort();
+    const read = withdrawalDeemedRead = {owner, controller:new AbortController()};
+    const current = () => withdrawalDeemedRead === read && owner === dividendReadScope(pane);
+    g_dividend_export_state.withdrawalDeemedDividendRows = [];
+    let feedback = null;
+    if (body) {
+        body.setAttribute('aria-busy','true');
+        const row = document.createElement('tr');
+        feedback = document.createElement('td'); feedback.colSpan = 8;
+        feedback.className = 'text-center text-muted py-4';
+        feedback.setAttribute('role','status');
+        feedback.textContent = '탈퇴 지분환급 의제배당을 불러오는 중…';
+        row.append(feedback); body.replaceChildren(row);
     }
-    g_dividend_export_state.withdrawalDeemedDividendRows = Array.isArray(data) ? data : [];
-    renderWithdrawalDeemedDividendReviews();
-    if (showToast) myAlert('탈퇴 지분환급 의제배당 목록을 새로 불러왔습니다.');
-    return g_dividend_export_state.withdrawalDeemedDividendRows;
+    try {
+        const {data,error} = await runAdminMemberRead(() => _supabase.rpc('admin_list_withdrawal_deemed_dividend_reviews'), read.controller.signal);
+        if (!current()) return [];
+        if (error || !Array.isArray(data)) throw error || new Error('DIVIDEND_WITHDRAWAL_READ_INVALID');
+        g_dividend_export_state.withdrawalDeemedDividendRows = data;
+        if (body) renderWithdrawalDeemedDividendReviews();
+        if (showToast) myAlert('탈퇴 지분환급 의제배당 목록을 새로 불러왔습니다.');
+        return data;
+    } catch (error) {
+        if (current() && feedback) {
+            feedback.classList.replace('text-muted','text-danger');
+            showDividendReadRetry(feedback,error?.code==='ERP_READ_TIMEOUT'
+                ? '의제배당 조회 응답이 지연되고 있습니다.' : '의제배당 목록을 불러오지 못했습니다.',
+                () => void fetchWithdrawalDeemedDividendReviews());
+        }
+        return [];
+    } finally {
+        if (withdrawalDeemedRead === read) {
+            withdrawalDeemedRead = null; body?.removeAttribute('aria-busy');
+        }
+    }
 }
 
 function syncWithdrawalDeemedDividendTaxNet() {
@@ -14525,9 +14633,12 @@ function openWithdrawalDeemedDividendTaxModal(withdrawalId) {
 }
 
 async function openWithdrawalDeemedDividendTaxFromApplication(withdrawalId) {
+    const owner = dividendReadScope('tab-applications');
+    if (!owner) return;
     showLoading(true);
     try {
         const rows = await fetchWithdrawalDeemedDividendReviews(false);
+        if (owner !== dividendReadScope('tab-applications')) return;
         const row = Array.isArray(rows)
             ? rows.find((item) => String(item?.withdrawal_id) === String(withdrawalId))
             : null;

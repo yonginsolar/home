@@ -55,16 +55,26 @@
         if (!run || paymentReady !== selected('export')) return;
         failedSelections.set(key(owner(),run),Array.from(document.querySelectorAll('.dividend-payment-failed-check:checked')).map(n => n.value));
     }
+    const cancelPanelReads = () => {
+        cancelDividendSetupReads();
+        cancelWithdrawalDeemedDividendRead();
+    };
     // A same-turn leave/return still invalidates pending work, without removing input nodes.
     const originalSwitch = switchTab;
     switchTab = function(name, ...args) {
-        if (canAccessAdminMemberTab(name) && (name !== 'funds-manage' || !el('tab-funds-manage')?.classList.contains('active'))) invalidate();
+        if (canAccessAdminMemberTab(name) && (name !== 'funds-manage' || !el('tab-funds-manage')?.classList.contains('active'))) {
+            if (!el('tab-' + name)?.classList.contains('active')) cancelPanelReads();
+            invalidate();
+        }
         return originalSwitch.call(this,name,...args);
     };
     document.addEventListener('show.bs.tab', event => {
-        if (event.target?.closest('#tab-funds-manage')) invalidate();
+        if (event.target?.closest('#tab-funds-manage')) {
+            cancelPanelReads();
+            invalidate();
+        }
     });
-    window.addEventListener('pagehide', invalidate);
+    window.addEventListener('pagehide', () => {cancelPanelReads();invalidate();});
     window.addEventListener('beforeunload',event => {
         remember(); const o = owner(), baseline = createBaselines.get(o);
         const dirty = [...drafts.values()].some(d => d.owner === o && JSON.stringify(d.value) !== JSON.stringify(d.baseline));
@@ -73,16 +83,16 @@
         }
     });
     _supabase.auth?.onAuthStateChange?.((event,session) => {
-        if(event==='SIGNED_OUT'){observedActor='';observedOwner='';invalidate(true);return;}
+        if(event==='SIGNED_OUT'){observedActor='';observedOwner='';cancelPanelReads();invalidate(true);return;}
         if(event==='SIGNED_IN'){
             const actor=String(session?.user?.id||'');
             const same=!!actor&&actor===observedActor&&actor===String(adminCertificateAuthId||'')&&!!owner()&&owner()===observedOwner;
             observedActor=actor;
-            if(!same){observedOwner='';invalidate(true);}
+            if(!same){observedOwner='';cancelPanelReads();invalidate(true);}
         }
     });
     if (window.frameElement) new MutationObserver(records => {
-        if (window.frameElement.hidden || records.some(r => r.oldValue === null)) invalidate();
+        if (window.frameElement.hidden || records.some(r => r.oldValue === null)) {cancelPanelReads();invalidate();}
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
     document.addEventListener('input', event => { if (draftIds.includes(event.target.id)) remember(); });
     document.addEventListener('change', event => { if (draftIds.includes(event.target.id)) remember(); });
@@ -324,6 +334,8 @@
     };
     fetchDividendManageBatches = function() {
         const c = context('manage','');
+        if (!current(c)) return Promise.resolve(null);
+        status('dividendManageReadStatus','배당 회차 목록을 불러오는 중…');
         return read('batches',c,'',async () => {
             const rows = unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batches').select('id,fiscal_year,title,period_start,period_end,is_first_dividend,capital_basis_start,capital_basis_end,usage_basis_start,usage_basis_end,capital_dividend_pool,usage_dividend_pool,total_gross_amount,income_tax_rate,local_income_tax_rate,status,minutes_doc_id,general_meeting_date,general_meeting_agenda,general_meeting_resolution_result,payment_due_date,account_change_deadline,payment_accounts_locked_at,capital_calculation_method,capital_share_unit_snapshot,created_at,updated_at')).is('draft_archived_at',null).order('fiscal_year',{ascending:false}).order('created_at',{ascending:false}).limit(100));
             if (!rows.length) return rows;
@@ -417,14 +429,17 @@
     initializeDividendBatchTab = async function() {
         await Promise.resolve(); if (!active('manage')) return;
         if (!g_dividend_batch_state.initialized) { g_dividend_batch_state.initialized = true; resetDividendBatchCreateForm(); }
+        else if (dividendBasisNeedsRead) void refreshDividendCapitalPoolPreview();
         if (!createBaselines.has(owner())) createBaselines.set(owner(),values(createIds));
         const c = context('manage','');
         const unresolved=ownerArchiveAttempt(c.owner);
         if (unresolved) renderArchiveAttempt(unresolved,c);
-        if (!g_dividend_calculation_settings) await loadDividendCalculationSettings();
-        if (!current(c)) return;
-        await Promise.all([fetchDividendGeneralAssemblyMinutes(),fetchDividendManageBatches()]);
-        if (current(c) && el('dividendArchivedDetails')?.open) void refreshArchivedBatches();
+        // A batch or its minutes can be read without waiting for an editor's calculation settings.
+        await Promise.all([
+            !hasLoadedDividendCalculationSettings() && !dividendSettingsRead ? loadDividendCalculationSettings() : null,
+            fetchDividendGeneralAssemblyMinutes(),fetchDividendManageBatches(),
+            current(c) && el('dividendArchivedDetails')?.open ? refreshArchivedBatches() : null
+        ]);
     };
     function resetPayment() {
         paymentReady = ''; g_dividend_export_state.paymentRuns = []; g_dividend_export_state.selectedPaymentRunId = '';
@@ -506,8 +521,9 @@
     };
     initializeDividendExportTab = async function() {
         await Promise.resolve(); if (!active('export')) return;
-        await fetchDividendExportBatches();
-        if (active('export') && !g_dividend_export_state.initialized) { g_dividend_export_state.initialized = true; void fetchWithdrawalDeemedDividendReviews(false); }
+        const withdrawal = !g_dividend_export_state.initialized;
+        g_dividend_export_state.initialized = true;
+        await Promise.all([fetchDividendExportBatches(),withdrawal ? fetchWithdrawalDeemedDividendReviews(false) : null]);
     };
     loadDividendExportRows = function(force = false, sources = 'all') {
         const c = context('export'); if (!c.batch || !current(c)) return Promise.resolve(null);

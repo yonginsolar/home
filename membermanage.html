@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.285
+Version: v1.0.286
 Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내.
 -->
 <html lang="ko">
@@ -20,7 +20,7 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/member_portal_layout_v3.js?v=2.1.1" integrity="sha384-Q6f0Rv1YDZDExitFTe2+0jTgukNJ5ahkbH9Vjk5zlcLFUr4aPkItpNfcKFtevLqu" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.285 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.286 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -1543,6 +1543,8 @@ z-index: 5;
 .portal-education-workbench::backdrop{background:rgba(0,0,0,.5)}
 .portal-education-workbench iframe{flex:1;width:100%;min-height:0;border:0}
 .portal-education-workbench iframe[hidden]{display:none!important}
+.coopco-portal-link:hover{border-color:var(--bs-primary,#0d6efd)!important}
+.coopco-portal-link:focus-visible{outline:2px solid var(--bs-primary,#0d6efd);outline-offset:2px}
 </style>
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-TR217L7JN9"></script>
@@ -1825,9 +1827,11 @@ gtag('config', 'G-TR217L7JN9');
 <span id="memberStatusBadge" class="badge rounded-pill bg-secondary">-</span>
 </div>
 
-<aside data-coopco-banner hidden class="alert alert-light border mb-3" aria-label="협동조합 통합 조회">
-<a href="https://coopco.kr/" rel="noreferrer" class="fw-bold">coopco.kr 통합 조회 열기</a>
-<div class="small text-secondary">가입한 협동조합의 출자·배당·포인트와 일정을 한곳에서 확인하세요.</div>
+<aside data-coopco-banner hidden class="mb-3" aria-label="협동조합 통합 조회">
+<a href="https://coopco.kr/" rel="noreferrer" class="coopco-portal-link d-block alert alert-light border mb-0 text-decoration-none" aria-labelledby="coopco-portal-link-title" aria-describedby="coopco-portal-link-desc">
+<span id="coopco-portal-link-title" class="d-block fw-bold text-decoration-underline">coopco.kr 통합 조회 열기</span>
+<span id="coopco-portal-link-desc" class="d-block small text-secondary">가입한 협동조합의 출자·배당·포인트와 일정을 한곳에서 확인하세요.</span>
+</a>
 </aside>
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3">
@@ -5931,17 +5935,17 @@ function hidePortalHwaseongPoints(){
  const section=document.getElementById('portal-hwaseong-points');if(section)section.hidden=true;
 }
 function loadPortalHwaseongPointsAsset(){
- if(window.HwaseongActivityPoints?.version==='9.0.1')return Promise.resolve(window.HwaseongActivityPoints);
+ if(window.HwaseongActivityPoints?.version==='9.0.2')return Promise.resolve(window.HwaseongActivityPoints);
  if(portalHwaseongPointsAsset)return portalHwaseongPointsAsset;
  portalHwaseongPointsAsset=new Promise((resolve,reject)=>{
    const script=document.createElement('script');
    const finish=()=>{
      window.clearTimeout(timer);script.onload=script.onerror=null;
-     if(window.HwaseongActivityPoints?.version==='9.0.1')resolve(window.HwaseongActivityPoints);
+     if(window.HwaseongActivityPoints?.version==='9.0.2')resolve(window.HwaseongActivityPoints);
      else {script.remove();reject(Error('POINTS_LOAD_FAILED'));}
    };
    const timer=window.setTimeout(finish,15000);
-   script.src='/shared/activity_points_v9.js?v=20261201-audit-1';script.integrity='sha384-mDYyMa0Tob4dGvyfCgW6qNcC0irp4unUcl6V+Vu0gEXG45cy955LkyD8edxwYtjX';
+   script.src='/shared/activity_points_v9.js?v=20261205-fund-reads-1';script.integrity='sha384-L3nme6s4c1e7PyhKlBDvvFDFZFRaDtBztJAuOoYz1RSMN4jxQpE1uEKk9/P8Wsv9';
    script.crossOrigin='anonymous';script.onload=finish;script.onerror=finish;document.head.append(script);
  }).catch(e=>{portalHwaseongPointsAsset=null;throw e;});
  return portalHwaseongPointsAsset;

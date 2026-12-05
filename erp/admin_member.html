@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.525
-Change: 2026-12-05 - 공지 관리 및 발전량 비고 조회 권한 분리.
+Version: v1.0.526
+Change: 2026-12-05 - 포인트 정산과 배당 조회 복구.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-12-05 - 공지 관리 및 발전량 비고 조회 권한 분리.
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.525';
+window.ADMIN_MEMBER_VERSION = 'v1.0.526';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -84,7 +84,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.525';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="admin_member_core_v1530_points_payout.js?v=20261205-site-read-access-1" as="script" fetchpriority="high" integrity="sha384-320BpeiVPp+HaN+Ys9RNfvq9Z6hk8pxpSPImr8DuYj079iUa5NYjE+byWTuLZReF" crossorigin="anonymous">
+<link rel="preload" href="admin_member_core_v1530_points_payout.js?v=20261205-fund-reads-1" as="script" fetchpriority="high" integrity="sha384-QZQoTOm2EXTqlkR4UunX3h7OCB3TYgNn3U1kcdmkCNd5UZ8zRlYpktE6XWJc77yn" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -1200,7 +1200,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.525';
                                     </select>
                                     <label class="small mt-2" for="dividendCalculationRule">규약 근거와 산출 방법</label>
                                     <textarea class="form-control form-control-sm" id="dividendCalculationRule" rows="3" maxlength="3000"></textarea>
-                                    <div class="small text-muted mt-2" id="dividendCalculationSettingStatus">산출 방법을 불러오는 중입니다.</div>
+                                    <div class="small text-muted mt-2" id="dividendCalculationSettingStatus" role="status">산출 방법을 불러오는 중입니다.</div>
                                     <button class="btn btn-sm btn-outline-primary mt-2" type="button" onclick="saveDividendCalculationSettings()">산출 방법 저장</button>
                                 </details>
                             </div>
@@ -1247,7 +1247,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.525';
                             <div class="col-md-6">
                                 <label class="small fw-bold text-muted">예상 출자금 배당 총액</label>
                                 <div class="form-control form-control-sm text-end bg-light fw-bold" id="dividendBatchCapitalPoolPreview">0원</div>
-                                <div class="small text-muted mt-1" id="dividendBatchCapitalBasisPreview">기준 출자금 0원</div>
+                                <div class="small text-muted mt-1" id="dividendBatchCapitalBasisPreview" role="status">기준 출자금 0원</div>
                             </div>
                             <div class="col-12">
                                 <div class="alert alert-light border small mb-0">
@@ -4962,15 +4962,15 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.525';
 
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="admin_member_assets_v1533_points_deduction_cancel.js?v=20261205-member-site-reads-1" integrity="sha384-ZiSsJQ1ERD340taUGtoEL2Y++OUraa1R9KrTLd8C/LOSNNPeVRyxIgI+Bd5YaUP3" crossorigin="anonymous"></script>
+<script src="admin_member_assets_v1533_points_deduction_cancel.js?v=20261205-fund-reads-1" integrity="sha384-a16mdL8U6xYmYsNhYR8lPDqWT51KLqPuTa3MAfXnpC7YRGzPulrhwfmjeRgBJq+I" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="/shared/about_design_layout_v3.css" integrity="sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa" crossorigin="anonymous">
 <script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="/shared/hcrec_about_presentation.css?v=1.1.0" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
 <script src="/shared/hcrec_about_presentation.js?v=1.1.0" integrity="sha384-FqmOZt29+jqQv0Zg6Hv0SxsHOxDnjV2S50Otuq6RerH4MYIxYOwah29rPwyEMsDQ" crossorigin="anonymous"></script>
 <script src="member_sms_export.js?v=1.0.0"></script>
 <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="admin_member_core_v1530_points_payout.js?v=20261205-site-read-access-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-320BpeiVPp+HaN+Ys9RNfvq9Z6hk8pxpSPImr8DuYj079iUa5NYjE+byWTuLZReF" crossorigin="anonymous"></script>
-<script src="dividend_workflow.js?v=20261203-dividend-corp-1" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-d9fPfpaft+r+8Z7h6QEMReQcKPG+TbASrtOkVZhuJqbuHi1ypH0I1QObkDEta/pA" crossorigin="anonymous"></script>
+<script src="admin_member_core_v1530_points_payout.js?v=20261205-fund-reads-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-QZQoTOm2EXTqlkR4UunX3h7OCB3TYgNn3U1kcdmkCNd5UZ8zRlYpktE6XWJc77yn" crossorigin="anonymous"></script>
+<script src="dividend_workflow.js?v=20261205-fund-reads-1" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-U7TDqcLTn3ZbsGLWm+aQKNizvIQuRe+BKCDCHChJCgun8NvTDR3zaXyXrAF5/jkd" crossorigin="anonymous"></script>
 <script src="dividend_legacy_safety.js?v=1.0.2" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-Cc6gGADTKCTHS/hgV1vc7BaFptSY9wlIzlJHP4Lueym2Xd6Knye8o6QTH9LiXaH9" crossorigin="anonymous"></script>
 <script src="dividend_policy.js?v=1.0.0" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-5IWika7+CSj08VLzNWnCBnva1BFcnkKLVPpGoEbZij3dMuYg19Jc7na6bNrdzZ4t" crossorigin="anonymous"></script>
 <script src="dividend_next_action.js?v=20261120-hwaseong-guide-1" integrity="sha384-gtOQC4xmB6vEYEBCvtfIDemyc9tZFpwxUn7DWU7PMTTvaC2lH5qQirzvJoDiQsFg" crossorigin="anonymous"></script>
