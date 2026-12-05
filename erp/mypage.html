@@ -11,7 +11,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.13 | mypage.html');</script>
+<script>console.log('[Version] v1.1.14 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -324,6 +324,10 @@ body{padding:18px 14px 28px}
   <span id="mypageCalendarNoticeText" role="status" tabindex="-1"></span>
   <button type="button" id="mypageCalendarRetry" class="btn btn-sm btn-outline-secondary ms-1" hidden onclick="renderCalendar()">다시 조회</button>
 </div>
+<div id="mypageCalendarWriteNotice" class="small text-body-secondary mb-2" hidden>
+  <span id="mypageCalendarWriteText" role="status"></span>
+  <button type="button" id="mypageCalendarWriteCheck" class="btn btn-sm btn-outline-secondary ms-1" hidden onclick="confirmMypageCalendarWrite()">다시 확인</button>
+</div>
 <div id="mypageMemberBirthdayNotice" class="small text-body-secondary mb-2" hidden>
   <span id="mypageMemberBirthdayNoticeText" role="status"></span>
   <button type="button" id="mypageMemberBirthdayRetry" class="btn btn-sm btn-outline-secondary ms-1" hidden>다시 불러오기</button>
@@ -419,7 +423,7 @@ body{padding:18px 14px 28px}
   <input type="hidden" id="evtId">
 <div class="mb-2"><label class="small text-muted mb-1">일정명</label><input type="text" id="evtTitle" class="form-control" placeholder="일정 제목"></div>
 <div class="mb-2"><label class="small text-muted mb-1">공개 범위</label><select id="evtVisibility" class="form-select"><option value="company">🏢 전체 공개 (전직원)</option><option value="admin">🔒 관리자 전용 (세무/행정)</option><option value="private">👤 나만 보기 (개인 일정)</option></select></div>
-<div class="mb-2"><p id="evtOccurrence" class="small text-muted mb-1" hidden></p><div class="mypage-event-times"><div><label class="small text-muted" for="evtDate">시작일</label><input type="date" id="evtDate" class="form-control" required></div><div><label class="small text-muted" for="evtTime">시작 시간</label><input type="time" id="evtTime" class="form-control" step="1"></div></div><div id="evtEndInputs" class="mt-2" hidden><div class="mypage-event-times"><div><label class="small text-muted" for="evtEndDate">종료일</label><input type="date" id="evtEndDate" class="form-control"></div><div><label class="small text-muted" for="evtEndTime">종료 시간</label><input type="time" id="evtEndTime" class="form-control" step="1"></div></div><p class="form-text mb-0" id="evtRangeHelp">시간을 비우면 종일 일정으로 표시돼요.</p></div><p id="evtEndSummary" class="form-text mb-0" hidden></p><p id="evtRangeError" class="text-danger small mb-0" role="alert"></p></div>
+<div class="mb-2"><p id="evtOccurrence" class="small text-muted mb-1" hidden></p><div class="mypage-event-times"><div><label class="small text-muted" for="evtDate">시작일</label><input type="date" id="evtDate" class="form-control" required></div><div><label class="small text-muted" for="evtTime">시작 시간</label><input type="time" id="evtTime" class="form-control" step="1"></div></div><div id="evtEndInputs" class="mt-2" hidden><div class="mypage-event-times"><div><label class="small text-muted" for="evtEndDate">종료일</label><input type="date" id="evtEndDate" class="form-control"></div><div><label class="small text-muted" for="evtEndTime">종료 시간</label><input type="time" id="evtEndTime" class="form-control" step="1"></div></div><p class="form-text mb-0" id="evtRangeHelp">시간을 비우면 종일 일정으로 표시돼요.</p></div><p id="evtEndSummary" class="form-text mb-0" hidden></p><p id="evtRangeError" class="text-danger small mb-0" role="alert"></p><button type="button" id="evtWriteCheck" class="btn btn-sm btn-outline-secondary mt-1" hidden onclick="confirmMypageCalendarWrite()">다시 확인</button></div>
 <div class="mb-2"><label class="small text-muted mb-1">반복 설정</label><select id="evtRecure" class="form-select"><option value="none">반복 없음</option><option value="yearly">매년 반복</option><option value="monthly">매월 반복</option></select></div>
 <div class="mb-3"><label class="small text-muted mb-1">메모</label><textarea id="evtMemo" class="form-control" rows="4" placeholder="상세 내용 입력..."></textarea></div>
 <div class="form-check"><input class="form-check-input" type="checkbox" id="evtIsHoliday"><label class="form-check-label small" for="evtIsHoliday">공휴일 (빨간날 표시)</label></div>
@@ -2559,6 +2563,7 @@ if(mypageEventDialog){mypageEventDialog=null;eventModal?.hide();}
 }
 async function renderCalendar(){
 if(!mypageDataAuthorized||!isMypageDataVisible()||!document.getElementById('tabCalendar')?.classList.contains('active'))return;
+syncMypageCalendarWriteNotice();
 stopMypageCalendarRead();
 invalidateMypageMemberBirthdayContext();
 syncMypageMemberBirthdaySetting();
@@ -2663,6 +2668,34 @@ bd.innerHTML='<div class="text-danger small" role="status">연차 상세를 확�
 }
 } // End of showLeaveDetail
 let mypageEventDialog=null,mypageEventWrite=null;
+const mypageCalendarWriteKey=owner=>'erp-calendar-write:v1:'+owner;
+function pendingMypageCalendarWrite(){
+const owner=getMypageDataOwner();
+if(!mypageDataAuthorized||!myInfo?.coop_id||!myInfo?.emp_id)return null;
+if(mypageEventWrite?.owner===owner)return mypageEventWrite;
+let id;
+try{id=sessionStorage.getItem(mypageCalendarWriteKey(owner));}catch(_){}
+if(!id||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return null;
+return mypageEventWrite={id,owner,phase:'unknown',view:null,action:null};
+}
+function paintMypageCalendarWrite(owner,message='',retry=false){
+if(owner!==getMypageDataOwner()||!mypageDataAuthorized)return;
+const box=document.getElementById('mypageCalendarWriteNotice');
+box.dataset.owner=owner;
+box.hidden=!message;
+document.getElementById('mypageCalendarWriteText').textContent=message;
+document.getElementById('mypageCalendarWriteCheck').hidden=!retry;
+const view=mypageEventWrite?.view;
+const inline=document.getElementById('evtWriteCheck');
+inline.hidden=!(retry&&view&&isMypageEventDialogCurrent(view));
+if(view&&isMypageEventDialogCurrent(view))document.getElementById('evtRangeError').textContent=message;
+}
+function syncMypageCalendarWriteNotice(){
+const owner=getMypageDataOwner(),pending=pendingMypageCalendarWrite();
+if(pending)paintMypageCalendarWrite(owner,pending.phase==='saving'?'일정을 저장하는 중입니다.':
+pending.phase==='checking'?'이전 일정 처리 결과를 확인하는 중입니다.':'이전 일정 처리 결과를 먼저 확인해 주세요.',pending.phase==='unknown');
+else if(document.getElementById('mypageCalendarWriteNotice').dataset.owner!==owner)paintMypageCalendarWrite(owner);
+}
 function canEditMypageCalendarEvent(record){
 const {coop_id,emp_id,role}=myInfo;
 return !!(coop_id&&emp_id&&(!record||record.coop_id===coop_id&&record.id!=null
@@ -2673,11 +2706,13 @@ return mypageEventDialog===view&&view.owner===getMypageDataOwner()&&view.actor==
 &&mypageDataAuthorized&&isMypageDataVisible()&&document.getElementById('tabCalendar')?.classList.contains('active');
 }
 function openEventModal(e,d,occurrence){
-if(mypageEventWrite||!mypageDataAuthorized||!isMypageDataVisible())return;
+if(!mypageDataAuthorized||!isMypageDataVisible())return;
+const pending=pendingMypageCalendarWrite();
+if(pending&&!e){syncMypageCalendarWriteNotice();return;}
 const b=document.getElementById("btnDelEvent"),s=document.getElementById("btnSaveEvent");
 const isManual=!!occurrence&&e?.coop_id===myInfo.coop_id;
 const original=isManual?window.CoopLeaveCalendar.manualRecord(e):null;
-const canEdit=(!e||isManual)&&canEditMypageCalendarEvent(e);
+const canEdit=!pending&&(!e||isManual)&&canEditMypageCalendarEvent(e);
 const start=getMypageKstDateParts(e?.start_date),end=getMypageKstDateParts(e?.end_date);
 const endSummary=document.getElementById('evtEndSummary');
 const endLabel=isManual?(occurrence.lastDate?(occurrence.lastDate===occurrence.first?'':occurrence.lastDate+' ')+(occurrence.allDay?'종일':occurrence.end.slice(11,16)):''):(end.date?(end.date===start.date?'':end.date+' ')+(end.time||'종일'):'');
@@ -2697,12 +2732,13 @@ set('evtEndDate',original?.last);set('evtEndTime',original?.endTime);set('evtMem
 document.getElementById('evtIsHoliday').checked=e?.type==='holiday';
 document.getElementById('evtEndInputs').hidden=!canEdit;
 document.getElementById('evtRangeError').textContent='';
+document.getElementById('evtWriteCheck').hidden=true;
 mypageEventDialog={actor:myInfo,owner:getMypageDataOwner(),visit:mypageCalendarVisit,coop:myInfo.coop_id,record:isManual?e:null,original,canEdit};
 eventModal.show();
 }
 async function saveEvent(){
 const view=mypageEventDialog;
-if(!view?.canEdit||!isMypageEventDialogCurrent(view)||!canEditMypageCalendarEvent(view.record)||mypageEventWrite)return;
+if(!view?.canEdit||view.conflicted||!isMypageEventDialogCurrent(view)||!canEditMypageCalendarEvent(view.record)||pendingMypageCalendarWrite())return;
 const get=id=>document.getElementById(id).value,errorEl=document.getElementById('evtRangeError');
 const title=get('evtTitle').trim();
 const range=window.CoopLeaveCalendar.manualInput({startDate:get('evtDate'),startTime:get('evtTime'),endDate:get('evtEndDate'),endTime:get('evtEndTime')},view.original);
@@ -2712,23 +2748,83 @@ const payload={...range.data,title,visibility:get('evtVisibility'),recurrence:ge
 await writeMypageCalendarEvent(view,payload);
 }
 async function writeMypageCalendarEvent(view,payload){
-if(!view?.canEdit||!isMypageEventDialogCurrent(view)||!canEditMypageCalendarEvent(view.record)||mypageEventWrite||(!payload&&!view.record))return;
+if(!view?.canEdit||view.conflicted||!isMypageEventDialogCurrent(view)||!canEditMypageCalendarEvent(view.record)||
+pendingMypageCalendarWrite()||(!payload&&!view.record))return;
+const revision=view.record?Number(view.record.erp_edit_revision):null;
+if(view.record&&(!Number.isSafeInteger(revision)||revision<1)){
+document.getElementById('evtRangeError').textContent='최신 일정을 다시 조회한 뒤 수정해 주세요.';return;
+}
 const s=document.getElementById('btnSaveEvent'),b=document.getElementById('btnDelEvent');
-mypageEventWrite=view;s.disabled=true;b.disabled=true;
+const operation={id:crypto.randomUUID(),owner:view.owner,phase:'saving',view,action:!view.record?'insert':payload?'update':'delete'};
+mypageEventWrite=operation;s.disabled=true;b.disabled=true;
+try{sessionStorage.setItem(mypageCalendarWriteKey(view.owner),operation.id);}catch(_){}
+syncMypageCalendarWriteNotice();
 try{
-const table=_supabase.from('ref_calendar');
-const query=view.record?(payload?table.update(payload):table.delete()).eq('id',view.record.id).eq('coop_id',view.coop)
-:table.insert({...payload,coop_id:view.coop,created_by:view.actor.emp_id});
-const {data,error}=await query.select('id').maybeSingle();
-if(!isMypageEventDialogCurrent(view))return;
-if(error||!data?.id){document.getElementById('evtRangeError').textContent=payload?'저장하지 못했습니다.':'삭제하지 못했습니다.';return;}
-eventModal.hide();renderCalendar();showAlert(payload?'저장했습니다.':'삭제했습니다.');
-}catch(_){if(isMypageEventDialogCurrent(view))document.getElementById('evtRangeError').textContent='처리 결과를 확인하지 못했습니다. 달력에서 이 일정을 먼저 확인해 주세요.';}
-finally{if(mypageEventWrite===view)mypageEventWrite=null;if(mypageEventDialog===view){s.disabled=false;b.disabled=false;}}
+const receipt=await requestMypageCalendarWrite('erp_apply_calendar_write',{
+p_request_id:operation.id,p_action:operation.action,p_event_id:view.record?.id??null,p_expected_revision:revision,p_event:payload
+});
+finishMypageCalendarWrite(operation,receipt);
+}catch(_){
+operation.phase='unknown';
+if(mypageEventWrite===operation&&operation.owner===getMypageDataOwner()&&mypageDataAuthorized)
+await confirmMypageCalendarWrite();
+}
+}
+async function requestMypageCalendarWrite(rpc,args){
+const run=new AbortController(),signal=run.signal;
+const timer=setTimeout(()=>run.abort(new DOMException('ERP_CALENDAR_WRITE_TIMEOUT','TimeoutError')),10000);
+try{
+const {data,error}=await waitMypageCalendarRead(signal,()=>{
+const query=_supabase.rpc(rpc,args);
+return typeof query.abortSignal==='function'?query.abortSignal(signal):query;
+});
+if(error||!['applied','conflict','not_applied'].includes(data?.state)||
+(data.state==='applied'&&data.event_id==null))throw error||new Error('ERP_CALENDAR_RECEIPT_RESPONSE');
+return data;
+}finally{clearTimeout(timer);}
+}
+async function confirmMypageCalendarWrite(){
+const operation=pendingMypageCalendarWrite();
+if(!operation||operation.phase!=='unknown')return;
+operation.phase='checking';syncMypageCalendarWriteNotice();
+try{
+const receipt=await requestMypageCalendarWrite('erp_resolve_calendar_write',{p_request_id:operation.id});
+finishMypageCalendarWrite(operation,receipt);
+}catch(_){
+operation.phase='unknown';
+if(mypageEventWrite!==operation)return;
+paintMypageCalendarWrite(operation.owner,'아직 일정 처리 결과를 확인하지 못했습니다.',true);
+}
+}
+function finishMypageCalendarWrite(operation,receipt){
+const key=mypageCalendarWriteKey(operation.owner);
+try{if(sessionStorage.getItem(key)===operation.id)sessionStorage.removeItem(key);}catch(_){}
+if(mypageEventWrite!==operation)return;
+mypageEventWrite=null;
+if(operation.owner!==getMypageDataOwner()||!mypageDataAuthorized)return;
+const view=operation.view, dialogCurrent=!!view&&isMypageEventDialogCurrent(view);
+if(receipt.state==='applied'){
+const message=operation.action==='delete'?'삭제했습니다.':operation.action?'저장했습니다.':'이전 일정 처리가 반영됐습니다.';
+if(dialogCurrent){eventModal.hide();showAlert(message);paintMypageCalendarWrite(operation.owner);}
+else paintMypageCalendarWrite(operation.owner,message);
+void renderCalendar();
+return;
+}
+const conflict=receipt.state==='conflict';
+const message=conflict?'일정이 바뀌었거나 현재 수정할 수 없습니다. 최신 일정을 다시 열어 확인해 주세요.':
+'이전 요청은 반영되지 않았습니다. 내용을 확인하고 다시 시도해 주세요.';
+paintMypageCalendarWrite(operation.owner,message);
+if(dialogCurrent){
+view.conflicted=conflict;
+document.getElementById('evtRangeError').textContent=message;
+document.getElementById('btnSaveEvent').disabled=conflict;
+document.getElementById('btnDelEvent').disabled=conflict;
+}
+if(conflict)void renderCalendar();
 }
 function deleteEvent(){
 const view=mypageEventDialog;
-if(!view?.record||!view.canEdit||!isMypageEventDialogCurrent(view)||mypageEventWrite)return;
+if(!view?.record||!view.canEdit||view.conflicted||!isMypageEventDialogCurrent(view)||pendingMypageCalendarWrite())return;
 openConfirmModal('정말 삭제하시겠습니까?\n(반복 일정은 전체 삭제됩니다)',()=>writeMypageCalendarEvent(view,null));
 }
 function toggleMypageSalaryTotalReveal(){
