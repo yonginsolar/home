@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/coopco/coopco.css?v=11" integrity="sha384-MEDU2ZB4tnR0RWmv+v5KqvNkBZ8YKzi32udKdkETTFlFj2+hTFB9U0mTVm50aWlz" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <script defer src="/coopco/coopco_handoff.js?v=4" integrity="sha384-TcT0ln0O8Ayn94C+lndbG8Ab6860aSqGADYwUQYhs6F0rUeVM1g4iC95aZ2NvfXb" crossorigin="anonymous"></script>
-  <script defer src="/coopco/coopco_app.js?v=13" integrity="sha384-08T0f3Ol0zIbqN72qHaqNXPANqNNyN5y0QyuWkHTzl1Yr58HWtGArzxRkLZjwhRI" crossorigin="anonymous"></script>
+  <script defer src="/coopco/coopco_app.js?v=14" integrity="sha384-CCIDZ/g+EeezC4jd4bxtGE+eqQom0r4jwyFuRgKeQrHwkxYBfdxJKH44W8rdaDYP" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="site-head">
@@ -88,6 +88,10 @@
         <div class="bar"><h2>내 출자 기록</h2><button id="personal-add" type="button">＋ 조합 수기 입력</button></div>
         <p id="personal-summary" hidden></p>
         <p id="personal-status" role="status" hidden></p>
+        <div id="personal-read" class="bar" hidden>
+          <p id="personal-read-message" class="personal-note" role="status"></p>
+          <button id="personal-read-retry" type="button" hidden>다시 조회</button>
+        </div>
         <div id="personal-list" class="coops"></div>
       </section>
       <section class="panel" id="combined">
@@ -100,6 +104,10 @@
             <button type="button" data-tab="promo" aria-pressed="false">통합 소식·모집 <span id="promo-badge" class="tab-tag" hidden></span></button>
           </div>
           <div id="coop-filter" class="filter-chips" role="group" aria-label="조합 필터"></div>
+        </div>
+        <div id="history-personal-read" class="bar" hidden>
+          <p id="history-personal-read-message" class="personal-note" role="status"></p>
+          <button id="history-personal-read-retry" type="button" hidden>다시 조회</button>
         </div>
         <div id="activity" class="record-list" data-scope-result></div>
       </section>

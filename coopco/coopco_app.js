@@ -29,6 +29,7 @@ void (async () => {
   let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
   let authSubscription = null, sessionRead=null, sessionTurn=0;
   let portalRead=null, bootRetry=null, scopeRetry=null;
+  let reportRead=null, reportInput='', printableReportYear=null;
   let rows = [], tab = 'schedule', selectedCoop = '', requestedEmail = '', installPrompt = null;
   let displayedScope = {p_include_family:false,p_include_organization:false};
   let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, promoChecking = false, manageConnections = false;
@@ -48,7 +49,8 @@ void (async () => {
       .then(()=>window.CoopcoPromo).catch(error=>{promoAssets=null;throw error;});
     return promoAssets;
   }
-  let personalRows=[],personalOnly=false,personalEpoch=0,personalRequest=0,personalInFlight=0,personalLoaded=false,personalFailed=false,personalBusy=false;
+  let personalRows=[],personalOnly=false,personalEpoch=0,personalRequest=0,personalInFlight=0,personalLoaded=false,personalBusy=false;
+  let personalRead=null,personalReadError='';
   let personalEdit=null,personalDelete=null,numberScript=null;
   let mySignatures=[],signatureRequest=0;
   const externalEnabled=document.body.dataset.externalCoops==='enabled';
@@ -181,6 +183,13 @@ void (async () => {
     run.close();
     if(portalRead===run)portalRead=null;
   }
+  function stopReportRead() {
+    reportSequence++;
+    reportRead?.close();
+    reportRead=null;
+    printableReportYear=null;
+    $('print').disabled=true;
+  }
   function view(which) {
     if(which!=='dashboard')closeMyPromo();
     for (const id of ['login','connections','dashboard']) $(id).hidden=which!==id;
@@ -192,8 +201,8 @@ void (async () => {
     resetExternal();
     resetPersonal();
     signatureRequest++;setSignatures([]);
-    sequence++; reportSequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoItems=[]; promoBusy=false;promoChecking=false;manageConnections=false;
-    stopPortalRead();offerBootRetry();clearScopeRetry();
+    sequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoItems=[]; promoBusy=false;promoChecking=false;manageConnections=false;
+    stopPortalRead();stopReportRead();offerBootRetry();clearScopeRetry();
     tab='schedule'; selectedCoop=''; displayedScope={p_include_family:false,p_include_organization:false};
     for (const id of ['details','report']) if ($(id).open) $(id).close();
     for (const id of ['metrics','generation','urgent-list','coops','activity','coop-filter','details-title','details-content','report-content','partners-list','connection-list','promo-preference']) $(id).replaceChildren();
@@ -250,8 +259,25 @@ void (async () => {
   function personalMessage(id,msg='',error=true){
     const field=$(id);field.textContent=msg;field.hidden=!msg;field.dataset.error=String(error);
   }
+  function stopPersonalRead() {
+    personalRead?.close();
+    personalRead=null;
+    personalInFlight=0;
+  }
+  function renderPersonalRead() {
+    const reading=Boolean(personalInFlight&&personalInFlight===personalRequest);
+    const inHistory=tab==='history'&&(!selectedCoop||selectedCoop.startsWith('personal:'));
+    const message=reading?'수기 출자·배당 내역을 불러오는 중입니다.':personalReadError;
+    for(const [id,active] of [['personal-read',!inHistory],['history-personal-read',inHistory]]){
+      $(id).hidden=!active||!message;
+      const field=$(id+'-message');
+      if(field.textContent!==message)field.textContent=message;
+      $(id+'-retry').hidden=reading||!personalReadError;
+    }
+  }
   function resetPersonal(){
-    personalEpoch++;personalRequest++;personalInFlight=0;personalRows=[];personalOnly=false;personalLoaded=false;personalFailed=false;personalBusy=false;
+    personalEpoch++;personalRequest++;stopPersonalRead();
+    personalRows=[];personalOnly=false;personalLoaded=false;personalReadError='';personalBusy=false;
     personalEdit=null;personalDelete=null;document.body.removeAttribute('data-personal-only');
     for(const id of ['personal-dialog','personal-delete-dialog'])if($(id).open)$(id).close();
     for(const id of ['personal-list','personal-summary','personal-delete-name','personal-dividend-rows'])$(id).replaceChildren();
@@ -259,6 +285,7 @@ void (async () => {
     $('personal-recorded-date').hidden=true;$('personal-recorded-date').textContent='';
     $('personal-form').reset();personalControls(false);
     for(const id of ['personal-status','personal-form-status','personal-delete-status'])personalMessage(id);
+    renderPersonalRead();
   }
   function personalControls(busy){
     personalBusy=busy;
@@ -296,7 +323,7 @@ void (async () => {
     const parts=[];
     if(!personalOnly)parts.push(el('span','조합 확인 '+capitalText(confirmed)));
     if(personalLoaded||personalRows.length)parts.push(el('span','본인 입력 '+direct));
-    if(!personalLoaded)parts.push(el('span',personalFailed?'본인 입력 조회 실패':'본인 입력 확인 중'));
+    if(!personalLoaded)parts.push(el('span',personalReadError?'본인 입력 조회 실패':'본인 입력 확인 중'));
     if(social.length){
       parts.unshift(el('span','출자금 '+capitalText(confirmed+personalSum*100n)));
       if(known(social,'funding_balance'))parts.splice(1,0,el('span',
@@ -314,7 +341,7 @@ void (async () => {
     const value=$('dividend-metric')?.querySelector('.value');
     if(!value)return;
     if(!personalLoaded){
-      value.textContent=personalFailed?'조회 실패':'확인 중';
+      value.textContent=personalReadError?'조회 실패':'확인 중';
       return;
     }
     const confirmed=rows.reduce((sum,coop)=>sum+(coop.source_type==='external_excel'?
@@ -386,21 +413,32 @@ void (async () => {
     Number.isInteger(x.fiscal_year)&&x.fiscal_year>=1900&&x.fiscal_year<=nowYear&&/^\d{1,12}$/.test(String(x.amount)));
   async function loadPersonal(){
     if(!identity||(personalInFlight&&personalInFlight===personalRequest))return;
-    const owner=identity,epoch=personalEpoch,turn=++personalRequest;
+    const owner=identity,epoch=personalEpoch,turn=++personalRequest,run=readWindow();
+    stopPersonalRead();
+    personalRead=run;
     personalInFlight=turn;
+    personalReadError='';
+    renderPersonalRead();
+    drawDividends(false);
     try{
-      const items=await read('coopco_list_my_personal_records',{p_expected_user_id:owner});
+      const items=await run.wait(signal=>read('coopco_list_my_personal_records',{p_expected_user_id:owner},signal));
       if(owner!==identity||epoch!==personalEpoch||turn!==personalRequest)return;
-      personalRows=cleanPersonalRows(items);personalLoaded=true;personalFailed=false;personalMessage('personal-status');drawPersonal();
-    }catch{if(owner===identity&&epoch===personalEpoch&&turn===personalRequest){
-      personalFailed=true;personalMessage('personal-status','출자 기록을 불러오지 못했습니다.');
+      personalRows=cleanPersonalRows(items);personalLoaded=true;personalMessage('personal-status');drawPersonal();
+    }catch(error){if(owner===identity&&epoch===personalEpoch&&turn===personalRequest){
+      personalReadError=error?.name==='TimeoutError'?'수기 출자·배당 조회 시간이 초과됐습니다.':'수기 출자·배당 내역을 불러오지 못했습니다.';
       drawPersonal();
-    }}finally{if(personalInFlight===turn)personalInFlight=0;}
+    }}finally{
+      run.close();
+      if(personalRead===run){personalRead=null;personalInFlight=0;renderPersonalRead();}
+    }
   }
   function showDashboard(){
     setScopeBusy(false);draw();view('dashboard');
-    if(!personalLoaded)void loadPersonal();
+    if(!personalLoaded&&!personalReadError)void loadPersonal();
   }
+  for(const id of ['personal-read-retry','history-personal-read-retry'])$(id).addEventListener('click',()=>{
+    if(personalReadError&&!$('dashboard').hidden)void loadPersonal();
+  });
   function amountTool(){
     if(globalThis.ERPNumberInput)return Promise.resolve(globalThis.ERPNumberInput);
     if(!numberScript){
@@ -512,7 +550,7 @@ void (async () => {
         p_coop_name:name,p_capital_amount:Number(raw),p_joined_on:joined,p_dividends:dividends});
       if(!personalCurrent(ctx))return;
       if(!cleanPersonalRows([row]).length)throw new Error();
-      personalRequest++;
+      personalRequest++;stopPersonalRead();renderPersonalRead();
       personalRows=[row,...personalRows.filter(x=>x.id!==row.id)];drawPersonal();
       $('personal-dialog').close();personalMessage('personal-status','출자 기록을 저장했습니다.',false);
       $('personal-add').focus({preventScroll:true});
@@ -528,7 +566,8 @@ void (async () => {
       const ok=await request('coopco_delete_my_personal_record',{p_expected_user_id:ctx.owner,p_id:ctx.id,p_updated_at:ctx.revision});
       if(!personalCurrent(ctx))return;
       if(ok!==true)throw new Error();
-      personalRequest++;personalRows=personalRows.filter(row=>row.id!==ctx.id);drawPersonal();
+      personalRequest++;stopPersonalRead();renderPersonalRead();
+      personalRows=personalRows.filter(row=>row.id!==ctx.id);drawPersonal();
       $('personal-delete-dialog').close();personalMessage('personal-status','출자 기록을 삭제했습니다.',false);
       $('personal-add').focus({preventScroll:true});
     }catch(err){if(personalCurrent(ctx))personalFailure(err,'personal-delete-status');}
@@ -660,6 +699,7 @@ void (async () => {
     return item;
   }
   function showActivity() {
+    renderPersonalRead();
     if(tab==='promo') return renderPromo();
     const visible=rows.filter(x=>!selectedCoop||x.coop_id===selectedCoop);
     let items;
@@ -1177,15 +1217,34 @@ void (async () => {
     const button=e.target.closest('button[data-tab]');
     if(button&&!$('dashboard').hidden)selectActivityTab(button.dataset.tab);
   });
+  function selectedReportYear() {
+    const year=$('report-year').valueAsNumber;
+    return Number.isInteger(year)&&year>=1900&&year<=nowYear?year:null;
+  }
+  function reportYearChanged() {
+    if(!$('report').open||reportInput===$('report-year').value)return;
+    reportInput=$('report-year').value;
+    stopReportRead();
+    $('report-content').replaceChildren(el('p','회계연도를 확인하고 조회를 눌러 주세요.'));
+  }
   async function report() {
-    const seq=++reportSequence, owner=identity;
-    $('print').disabled=true;
+    if(!identity||$('dashboard').hidden||!$('report').open)return;
+    reportInput=$('report-year').value;
+    stopReportRead();
+    const seq=reportSequence, owner=identity, year=selectedReportYear();
+    if(year===null){
+      $('report-content').replaceChildren(el('p','회계연도를 확인하고 조회를 눌러 주세요.'));
+      return;
+    }
+    const scope=scopeArgs(), run=reportRead=readWindow();
+    const current=()=>seq===reportSequence&&owner===identity&&$('report').open&&year===selectedReportYear();
     $('report-content').replaceChildren(el('p','리포트를 불러오는 중입니다.'));
     try {
-      const year=Number($('report-year').value);
-      const [internal,external]=await Promise.all([read('coopco_get_annual_report',{p_fiscal_year:year,...scopeArgs()}),externalRows(year)]);
+      const [internal,external]=await run.wait(signal=>Promise.all([
+        read('coopco_get_annual_report',{p_fiscal_year:year,...scope},signal),externalRows(year,signal)
+      ]));
       const items=[...internal,...external];
-      if(seq!==reportSequence||owner!==identity||!$('report').open) return;
+      if(!current())return;
       const card=el('article',undefined,'report-card'), header=el('header',undefined,'report-hero');
       header.append(el('p','coopco.kr · '+year+' 연간 햇빛 리포트'),el('h3',year+'년 내 햇빛 기록'),
         el('p',items.map(x=>x.display_name).join(' · ')));
@@ -1208,15 +1267,31 @@ void (async () => {
         el('p','2026-09-01 이후 일별 누적 기준','generation-since'));
       card.append(header,body);
       listInto($('report-content'),items.length?[card]:[],'표시할 리포트가 없습니다.');
+      printableReportYear=items.length?year:null;
       $('print').disabled=!items.length;
-    } catch { if(seq===reportSequence&&owner===identity) $('report-content').replaceChildren(el('p','리포트를 불러오지 못했습니다.')); }
+    } catch(error) {
+      if(current())$('report-content').replaceChildren(el('p',error?.name==='TimeoutError'?
+        '리포트 조회 시간이 초과됐습니다. 조회를 눌러 다시 시도해 주세요.':'리포트를 불러오지 못했습니다. 조회를 눌러 다시 시도해 주세요.'));
+    } finally {
+      run.close();
+      if(reportRead===run)reportRead=null;
+    }
   }
   $('report-year').max=String(nowYear);
   $('report-year').value=String(nowYear);
+  for(const event of ['input','change'])$('report-year').addEventListener(event,reportYearChanged);
   $('report-open').addEventListener('click',()=>{ $('report').showModal();void report(); });
   $('report-form').addEventListener('submit',e=>{e.preventDefault();void report();});
-  $('report').addEventListener('close',()=>{reportSequence++;$('report-content').replaceChildren();});
-  $('print').addEventListener('click',()=>{if($('report').open&&!$('print').disabled) window.print();});
+  $('report').addEventListener('close',()=>{
+    if($('report').open)return;
+    stopReportRead();
+    $('report-content').replaceChildren();
+  });
+  $('print').addEventListener('click',()=>{
+    if(!identity||$('dashboard').hidden||!$('report').open||$('print').disabled||
+      printableReportYear===null||printableReportYear!==selectedReportYear())return;
+    window.print();
+  });
   window.addEventListener('pageshow',e=>{if(e.persisted){ clearPrivate();identity=null;void start(); }});
   window.addEventListener('pagehide',()=>{
     sessionTurn++;sessionRead?.close();sessionRead=null;

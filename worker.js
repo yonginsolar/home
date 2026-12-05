@@ -9,12 +9,14 @@ const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_BOOT_ASSETS=new Set([
   '/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff.js?v=4',
   '/coopco/coopco_app.js?v=11','/coopco/coopco_app.js?v=12','/coopco/coopco_app.js?v=13',
+  '/coopco/coopco_app.js?v=14',
   '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3'
 ]);
 // A page opened before a release can still open its first lazy-loaded panel.
 const COOPCO_LAZY_LEGACY=new Map([
   ['/coopco/coopco_app.js?v=11','/coopco/coopco_app_v11_legacy.js'],
   ['/coopco/coopco_app.js?v=12','/coopco/coopco_app_v12_legacy.js'],
+  ['/coopco/coopco_app.js?v=13','/coopco/coopco_app_v13_legacy.js'],
   ['/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff_v3_legacy.js'],
   ['/coopco/coopco.css?v=10','/coopco/coopco_v10_legacy.css'],
   ['/coopco/coopco_promo.js?v=2','/coopco/coopco_promo_v2_legacy.js'],
