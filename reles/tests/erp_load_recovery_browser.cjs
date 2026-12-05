@@ -142,7 +142,7 @@ async function setup(browser,width,opts={}){
    }
    // Keep the page's relative asset base, with an unregistered leaf so the
    // real workspace boot script does not redirect the standalone fixture.
-   const f=url.pathname.slice(1).replace(/^(erp\/(?:approval|accounting|workspace))$/,'$1.html').replace(/_fixture\.html$/,'.html');
+   const f=url.pathname.slice(1).replace(/^(erp\/(?:approval|accounting|workspace|admin_employee))$/,'$1.html').replace(/_fixture\.html$/,'.html');
    if(opts.workspace&&f==='shared/supabase-client.js')return route.fulfill({contentType:'text/javascript',body:'export const supabase = window.fixture.client;'});
    if(url.pathname==='/coop-branding.json')return route.fulfill({json:{coop_name:'합성 조합'}});
    if(f==='erp/village_company_info.html'||f==='erp/index.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>격리 목적지</title><p id="safeDestination">격리 목적지</p>'});

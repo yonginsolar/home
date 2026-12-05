@@ -12,7 +12,7 @@ const read = file => fs.readFileSync(path.join(root,file),'utf8');
 const workspace = read('erp/workspace.html');
 const fixtureNav = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
   + workspace.match(/<link[^>]*\/erp\/workspace_nav_v1_6_1\.css[^>]*>/)[0]
-  + workspace.match(/<script[^>]*\/erp\/workspace_nav_v1_9_1\.js[^>]*><\/script>/)[0] + '<main>합성 업무 화면</main>';
+  + workspace.match(/<script[^>]*src="\/erp\/workspace_nav_v\d+_\d+_\d+\.js[^"]*"[^>]*><\/script>/)[0] + '<main>합성 업무 화면</main>';
 const pages = {
   '/erp/':read('erp/index.html'),
   '/erp/inventory_fixture.html':read('erp/festival_receipts.html'),

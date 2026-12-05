@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {chromium} = require(process.env.ERP_PLAYWRIGHT || process.env.COOPCO_PLAYWRIGHT || 'playwright');
 const origin = 'https://erp-dirty-fixture.invalid';
-const shell = fs.readFileSync('erp/workspace_shell_board_v4.js', 'utf8');
+const mountedShell = fs.readFileSync('erp/workspace.html','utf8').match(/src="\/(erp\/workspace_shell_board_v\d+\.js)[?"]/);
+assert.ok(mountedShell,'workspace shell is pinned by the current entry');
+const shell = fs.readFileSync(mountedShell[1], 'utf8');
 const resume = fs.readFileSync('erp/workspace_resume.js', 'utf8');
 const approval = fs.readFileSync('erp/approval.html', 'utf8');
 const field = id => {
@@ -130,11 +132,13 @@ const plantAssets=new Set([
 ]);
 const writable={
  '/erp/taskSignList':common+`
- <div id="signList"></div><script>
- let signListFilter='all';
- const loadSignList=()=>document.querySelector('#signList').replaceChildren(buildListToolbar());
- ${markup('minutes/minutes_sign.html','function buildListToolbar(','function renderListError(')}
- loadSignList();
+ <div id="signList"><div id="list-panel"></div></div><script>
+ let signListFilter='all',signListUi=null;
+ const myAuthId='fixture',auditReportList=false,signListState='ready',signListRows=[];
+ const loadSignList=()=>renderSignList();
+ ${markup('minutes/minutes_sign.html','function buildListHeader(','function renderListError(')}
+ ${markup('minutes/minutes_sign.html','function ensureSignList(){','function stopSignListRead(){')}
+ renderSignList();
  ErpWorkspaceResume.register({refresh:async()=>{}});
  </script>`,
  '/erp/taskProfile':common+`
@@ -379,11 +383,11 @@ const writable={
  function assertFixture(ok){if(!ok)throw Error('unexpected fixture table access');}
  `,['/erp/number_input_v2.js']),
  '/erp/taskInsurance':common+markup('erp/hr_insurance.html','<main>', '<script src="hr_insurance.js')+`
- <script src="/erp/number_input_v2.js"></script><script>
+ <script src="/erp/number_input_v2.js"></script><script src="/erp/erp_read_deadline.js"></script><script>
  const employee={emp_id:'employee1',name:'합성 직원',hire_date:'2026-10-01'};
  let row={id:'insurance1',emp_id:employee.emp_id,status:'draft',kind:'unpaid_confirmation',revision:1,form_data:{}};
  const payload=()=>({case:{...row},employee,company:{}});
- window.ErpRuntimeGuard={requireUser:async()=>({ok:true}),enforce:async()=>({ok:true})};
+ window.ErpRuntimeGuard={requireUser:async()=>({ok:true,authUser:{id:'fixture'}}),enforce:async()=>({ok:true,runtime:{coop_id:'c1'}})};
  window.supabase={createClient:()=>({rpc:async(_name,p)=>{
   if(p.p_action==='list')return {data:{employees:[employee],cases:[row]}};
   if(p.p_action==='get'||p.p_action==='prepare')return {data:payload()};
@@ -468,7 +472,7 @@ async function main(){
     const url=new URL(r.request().url());
     if(url.origin!==origin){blockedRequests.push(url.origin);return r.abort();}
     if(writable[url.pathname])return r.fulfill({body:writable[url.pathname],contentType:'text/html;charset=utf-8'});
-    if(plantAssets.has(url.pathname)||['/erp/coop_power_plants.js','/erp/registry_cases_v1.js','/erp/permission_settings.js','/erp/number_input_v2.js','/erp/hr_insurance.js','/erp/service_contracts_v1_7.js','/erp/initial_setup_access.js','/erp/initial_setup.js'].includes(url.pathname))
+    if(plantAssets.has(url.pathname)||['/erp/coop_power_plants.js','/erp/registry_cases_v1.js','/erp/permission_settings.js','/erp/number_input_v2.js','/erp/hr_insurance.js','/erp/erp_read_deadline.js','/erp/service_contracts_v1_7.js','/erp/initial_setup_access.js','/erp/initial_setup.js'].includes(url.pathname))
       return r.fulfill({body:fs.readFileSync('.'+url.pathname),contentType:'text/javascript;charset=utf-8'});
     const config={
      '/workspace':[shellHtml,'text/html'],
@@ -818,6 +822,7 @@ async function main(){
    await assertHome(false);
    await begin('/erp/taskSignList','#signList .list-filter-row');
    await frame.getByRole('button',{name:'서명 완료',exact:true}).click();
+   assert.equal(await frame.getByRole('button',{name:'서명 완료',exact:true}).getAttribute('aria-pressed'),'true');
    assert.equal(await dirty(),false);
    await toB();
    await assertHome(false);
