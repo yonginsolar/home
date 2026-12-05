@@ -3376,6 +3376,106 @@ reader.readAsArrayBuffer(file);
 // 직접 작성한 공지만 불러옵니다. 전자결재에서 승인된 공문은 공문 관리에서 다룹니다.
 // List reads own their tenant, visible pane and cancellation independently of editor drafts.
 const adminSiteListReads = new Map();
+let adminSiteReadAccess = null, adminSiteReadAccessRequest = null;
+
+function adminSiteReadAccessOwner() {
+    const coop = g_adminMemberRuntime?.coop_id;
+    return adminCertificateAuthId && coop && g_adminMemberRuntime.is_active !== false
+        && ADMIN_MEMBER_PAGE_SCOPE !== 'documents_admin' && canAccessAdminMemberTab('site')
+        && !window.frameElement?.hidden ? JSON.stringify([adminCertificateAuthId, coop]) : '';
+}
+
+function hasAdminSiteReadAccess(key) {
+    return adminSiteReadAccess?.owner === adminSiteReadAccessOwner() && adminSiteReadAccess[key] === true;
+}
+
+function syncAdminSiteReadAccessUi() {
+    const notices = hasAdminSiteReadAccess('notices'), notes = hasAdminSiteReadAccess('generation_notes');
+    document.getElementById('nav-notices')?.classList.toggle('hidden', !notices);
+    if (ADMIN_MEMBER_PAGE_SCOPE !== 'documents_admin') {
+        document.getElementById('siteOpsCategory')?.classList.toggle('hidden', !notices);
+    }
+    const retry = document.getElementById('retrySiteNoticeAccess');
+    if (retry) retry.hidden = !adminSiteReadAccessOwner() || adminSiteReadAccess?.failed !== true;
+    for (const selector of ['[data-notice-admin]', '[data-power-generation-admin]']) {
+        const allowed = selector === '[data-notice-admin]' ? notices : notes;
+        document.querySelectorAll(selector).forEach(el => { el.hidden = !allowed; });
+    }
+    for (const [id, allowed] of [['noticeModal', notices], ['powerGenerationModal', notes]]) {
+        document.querySelectorAll('#' + id + ' .modal-content > .modal-body, #' + id + ' .modal-content > .modal-footer')
+            .forEach(el => el.toggleAttribute('inert', !allowed));
+    }
+    if (!notices) {
+        cancelAdminSiteListReads(read => read.paneId === 'tab-notices');
+        const list = document.getElementById('noticeListBody');
+        list?.replaceChildren();
+        list?.setAttribute('aria-busy', 'false');
+        if (document.getElementById('tab-notices')?.classList.contains('active')) {
+            setAdminListStatus('notice-list-status', adminSiteReadAccess ? 'error' : 'loading',
+                adminSiteReadAccess?.failed ? '공지 열람 권한을 확인하지 못했습니다.'
+                    : adminSiteReadAccess ? '미게시 공지를 열람할 권한이 없습니다.' : '공지 열람 권한을 확인하는 중입니다…');
+        }
+    }
+    if (!notes) {
+        cancelAdminSiteListReads(read => ['generation-notes', 'generation-detail'].includes(read.key));
+        document.querySelectorAll('[data-generation-note]').forEach(el => { el.textContent = ''; });
+        setAdminListStatus('power-generation-note-status', 'ready');
+        syncPowerGenerationRetry();
+    }
+    const empty = document.querySelector('#powerGenerationListBody [data-generation-empty]');
+    if (empty) empty.colSpan = notes ? 6 : 4;
+}
+
+function clearAdminSiteReadAccess() {
+    adminSiteReadAccessRequest?.controller.abort();
+    adminSiteReadAccessRequest = adminSiteReadAccess = null;
+    ++memberNoticeIntent;
+    syncAdminSiteReadAccessUi();
+}
+
+function verifyAdminSiteReadAccess() {
+    const owner = adminSiteReadAccessOwner();
+    if (!owner) return Promise.resolve(false);
+    if (adminSiteReadAccessRequest?.owner === owner) return adminSiteReadAccessRequest.promise;
+    if (adminSiteReadAccess?.owner === owner && !adminSiteReadAccess.failed) return Promise.resolve(true);
+    const request = {owner, controller:new AbortController()};
+    const coop = g_adminMemberRuntime.coop_id;
+    const current = () => adminSiteReadAccessRequest === request && adminSiteReadAccessOwner() === owner;
+    adminSiteReadAccessRequest?.controller.abort();
+    adminSiteReadAccessRequest = request;
+    request.promise = (async () => {
+        try {
+            const {data,error} = await runAdminMemberRead(
+                () => _supabase.rpc('erp_get_site_admin_read_access', {p_coop_id:coop}), request.controller.signal, 6000);
+            if (!current()) return false;
+            if (error || typeof data?.notices !== 'boolean' || typeof data?.generation_notes !== 'boolean') {
+                throw error || new Error('SITE_READ_ACCESS_INVALID');
+            }
+            adminSiteReadAccess = {owner, notices:data.notices, generation_notes:data.generation_notes};
+            syncAdminSiteReadAccessUi();
+            if (data.generation_notes && !adminSiteListReads.has('generation-list')) void fetchAdminPowerGenerationNotes();
+            return true;
+        } catch (_) {
+            if (!current()) return false;
+            adminSiteReadAccess = {owner, failed:true};
+            syncAdminSiteReadAccessUi();
+            return false;
+        } finally {
+            if (adminSiteReadAccessRequest === request) adminSiteReadAccessRequest = null;
+        }
+    })();
+    return request.promise;
+}
+
+async function retryAdminSiteReadAccess() {
+    const retry = document.getElementById('retrySiteNoticeAccess');
+    if (!retry || retry.disabled) return;
+    retry.disabled = true;
+    try {
+        if (await verifyAdminSiteReadAccess() && adminSiteListOwner('tab-notices')) await fetchNotices();
+    } finally { retry.disabled = false; }
+}
+
 function adminSiteListOwner(paneId) {
     if (!adminCertificateAuthId || !g_adminMemberRuntime?.coop_id || g_adminMemberRuntime.is_active === false
         || window.frameElement?.hidden || document.getElementById('main-system')?.classList.contains('hidden')) return '';
@@ -3487,9 +3587,12 @@ async function fetchNotices() {
 
     // [신규] 공지사항 삭제 요청 함수
 function askDeleteNotice(id) {
-    if (!id || g_siteDeleting) return;
+    if (!id || g_siteDeleting || !adminSiteListOwner('tab-notices')) return;
 
+    const owner = adminSiteListOwner('tab-notices');
+    const intent = memberNoticeIntent;
     myConfirm("정말 이 공지사항을 삭제하시겠습니까?\n복구할 수 없습니다.", async () => {
+        if (owner !== adminSiteListOwner('tab-notices') || intent !== memberNoticeIntent) return;
         await runSiteDelete('notice', id);
     });
 }
@@ -3790,7 +3893,7 @@ async function openNoticeModal(id) {
 // A single authorized RPC stores body, files and visibility in one transaction.
 // The private request receipt makes an identical lost-response retry safe.
 async function saveNotice() {
-    if (g_noticeSaving || g_noticeOpening) return;
+    if (g_noticeSaving || g_noticeOpening || !adminSiteListOwner('tab-notices')) return;
     const title = document.getElementById('notice-title').value;
     if (!title.trim()) return myAlert('제목을 입력해주세요.', 'warning');
     g_noticeSaving = true;
@@ -5693,7 +5796,7 @@ new bootstrap.Modal(document.getElementById('deleteConfirmModal')).show();
 
 function syncPowerGenerationRetry() {
     const retry = document.getElementById('retrySiteGeneration');
-    if (retry) retry.hidden = !['power-generation-summary-note','power-generation-list-status','power-generation-plant-status']
+    if (retry) retry.hidden = !['power-generation-summary-note','power-generation-list-status','power-generation-plant-status','power-generation-note-status']
         .some(id => document.getElementById(id)?.dataset.readState === 'error');
 }
 
@@ -5763,10 +5866,12 @@ function renderPowerGenerationRows(rows) {
 const tbody = document.getElementById('powerGenerationListBody');
 if (!tbody) return;
 const plantMap = powerGenerationPlantNames();
+const canReadNotes = hasAdminSiteReadAccess('generation_notes');
+const adminHidden = canReadNotes ? '' : ' hidden';
 tbody.innerHTML = '';
 
 if (!Array.isArray(rows) || rows.length === 0) {
-tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">입력된 발전량 기록이 없습니다.</td></tr>';
+tbody.innerHTML = `<tr><td data-generation-empty colspan="${canReadNotes ? 6 : 4}" class="text-center text-muted py-4">입력된 발전량 기록이 없습니다.</td></tr>`;
 return;
 }
 
@@ -5782,13 +5887,33 @@ tbody.innerHTML += `
 <td data-generation-plant="${escapeHtml(plantId)}">${escapeHtml(plantName)}</td>
 <td class="text-end fw-bold">${formatPowerGenerationKwh(row.generated_kwh)} kWh</td>
 <td class="text-center">${sourceLabel}</td>
-<td>${escapeHtml(row.note || '-')}</td>
-<td class="text-center">
+<td data-power-generation-admin data-generation-note="${escapeHtml(String(row.id || ''))}"${adminHidden}></td>
+<td class="text-center" data-power-generation-admin${adminHidden}>
 <button class="btn btn-sm btn-light" onclick="openPowerGenerationModal('${escapeJsString(String(row.id || ''))}')">수정</button>
 <button class="btn btn-sm btn-outline-danger ms-1" onclick="askDeletePowerGenerationLog('${escapeJsString(String(row.id || ''))}')">삭제</button>
 </td>
 </tr>`;
 });
+}
+
+const powerGenerationListFields = 'id,plant_id,generation_date,generated_kwh,source_type';
+function requestPowerGenerationNotes(coopId, ids) {
+    return _supabase.rpc('erp_get_power_generation_notes', {p_coop_id:coopId,p_log_ids:ids});
+}
+
+function fetchAdminPowerGenerationNotes() {
+    if (!hasAdminSiteReadAccess('generation_notes') || !adminSiteListOwner('sub-generation') || !g_powerGenerationLogs.length) return;
+    const rows = g_powerGenerationLogs, coopId = g_adminMemberRuntime.coop_id;
+    const ids = rows.map(row => row.id);
+    return readPowerGenerationPart('generation-notes', 'power-generation-note-status',
+        () => requestPowerGenerationNotes(coopId, ids), data => {
+            if (g_powerGenerationLogs !== rows || !hasAdminSiteReadAccess('generation_notes')) return;
+            if (!Array.isArray(data)) throw new Error('GENERATION_NOTES_INVALID');
+            const notes = new Map(data.map(row => [row.id, row.note]));
+            document.querySelectorAll('#powerGenerationListBody [data-generation-note]').forEach(el => {
+                el.textContent = notes.has(el.dataset.generationNote) ? notes.get(el.dataset.generationNote) || '-' : '';
+            });
+        }, {pending:'관리자 비고를 불러오는 중입니다…',failed:'비고를 불러오지 못했습니다. 다시 확인해 주세요.'});
 }
 
 async function fetchPowerGenerationLogs({filtersOnly = false} = {}) {
@@ -5798,11 +5923,13 @@ if (!tbody) return false;
 ensurePowerGenerationFiltersReady();
 const monthValue = String(document.getElementById('power-generation-month')?.value || '').trim();
 const plantId = String(document.getElementById('power-generation-plant-filter')?.value || '').trim();
+cancelAdminSiteListReads(read => read.key === 'generation-notes');
+setAdminListStatus('power-generation-note-status','ready');
 tbody.replaceChildren();
 tbody.setAttribute('aria-busy','true');
 g_powerGenerationLogs = [];
 const rows = readPowerGenerationPart('generation-list','power-generation-list-status',() => {
-let query = scopeAdminTenant(_supabase.from('site_power_generation_logs').select('*'))
+let query = scopeAdminTenant(_supabase.from('site_power_generation_logs').select(powerGenerationListFields))
     .order('generation_date', { ascending: false }).order('updated_at', { ascending: false }).limit(120);
 if (monthValue) {
 const [year, month] = monthValue.split('-').map((v) => Number(v));
@@ -5819,6 +5946,7 @@ return query;
 if (!Array.isArray(data)) throw new Error('GENERATION_LOGS_INVALID');
 g_powerGenerationLogs = data;
 renderPowerGenerationRows(g_powerGenerationLogs);
+void fetchAdminPowerGenerationNotes();
 }, {pending:'발전량 기록을 불러오는 중입니다…',failed:'발전량 기록을 불러오지 못했습니다.'});
 // A filter change must not restart the two independent reads, or delay the table.
 if (!filtersOnly) { void fetchPowerGenerationOptions(); void fetchPowerGenerationStats(); }
@@ -5830,38 +5958,42 @@ try {
 }
 
 async function openPowerGenerationModal(id) {
-if (!Array.isArray(g_plants) || g_plants.length === 0) {
-await fetchPlants();
-}
-updatePowerGenerationPlantOptions();
-if (!Array.isArray(g_plants) || g_plants.length === 0) {
-myAlert('먼저 발전소를 등록해주세요.', 'warning');
-return;
-}
-
-document.getElementById('power-generation-id').value = id || '';
-document.getElementById('power-generation-note').value = '';
-document.getElementById('power-generation-kwh').value = '';
-document.getElementById('power-generation-date').value = getAdminMemberKstDateString();
-
-if (id) {
-const { data, error } = await scopeAdminTenant(_supabase.from('site_power_generation_logs').select('*')).eq('id', id).single();
-if (error) {
-myAlert('발전량 기록을 불러오지 못했습니다: ' + error.message, 'error');
-return;
-}
-document.getElementById('power-generation-plant').value = data.plant_id || '';
-document.getElementById('power-generation-date').value = data.generation_date || getAdminMemberKstDateString();
-document.getElementById('power-generation-kwh').value = data.generated_kwh ?? '';
-document.getElementById('power-generation-note').value = data.note || '';
-} else {
-document.getElementById('power-generation-plant').value = String(g_plants[0]?.id || '');
-}
-
-bootstrap.Modal.getOrCreateInstance(document.getElementById('powerGenerationModal')).show();
+    const modal = document.getElementById('powerGenerationModal');
+    if (!hasAdminSiteReadAccess('generation_notes') || modal?.classList.contains('show')) return;
+    const read = beginAdminSiteListRead('generation-detail', 'sub-generation');
+    if (!read || !modal) return;
+    const current = () => isAdminSiteListReadCurrent(read) && hasAdminSiteReadAccess('generation_notes');
+    const signal = read.controller.signal;
+    try {
+        const [detail, notes, plantsReady] = await Promise.all([
+            id ? runAdminMemberRead(() => scopeAdminTenant(_supabase.from('site_power_generation_logs')
+                .select(powerGenerationListFields)).eq('id', id).single(), signal) : null,
+            id ? runAdminMemberRead(() => requestPowerGenerationNotes(read.runtime.coop_id, [id]), signal) : null,
+            Array.isArray(g_plants) && g_plants.length ? true : fetchPowerGenerationOptions()
+        ]);
+        if (!current()) return;
+        const row = detail?.data;
+        const storedNote = Array.isArray(notes?.data) ? notes.data.find(row => row.id === id) : null;
+        // A failed or incomplete note lookup must not turn an existing note into an editable blank.
+        if (id && (detail?.error || notes?.error || row?.id !== id || !storedNote)) {
+            throw new Error('GENERATION_DETAIL_UNAVAILABLE');
+        }
+        if (!plantsReady) return myAlert('발전소 목록을 불러오지 못했습니다. 다시 확인해 주세요.', 'error');
+        if (!g_plants.length) return myAlert('먼저 발전소를 등록해주세요.', 'warning');
+        updatePowerGenerationPlantOptions();
+        document.getElementById('power-generation-id').value = id || '';
+        document.getElementById('power-generation-plant').value = String(row?.plant_id || g_plants[0]?.id || '');
+        document.getElementById('power-generation-date').value = row?.generation_date || getAdminMemberKstDateString();
+        document.getElementById('power-generation-kwh').value = row?.generated_kwh ?? '';
+        document.getElementById('power-generation-note').value = storedNote?.note ?? '';
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+    } catch (_) {
+        if (current()) myAlert('발전량 기록과 비고를 불러오지 못했습니다. 다시 확인해 주세요.', 'error');
+    } finally { finishAdminSiteListRead(read); }
 }
 
 async function savePowerGenerationLog() {
+if (!hasAdminSiteReadAccess('generation_notes') || !adminSiteListOwner('sub-generation')) return;
 const plantId = String(document.getElementById('power-generation-plant').value || '').trim();
 const generationDate = String(document.getElementById('power-generation-date').value || '').trim();
 const generatedKwh = Number(document.getElementById('power-generation-kwh').value || 0);
@@ -5894,6 +6026,7 @@ myAlert('발전량 기록이 저장되었습니다.');
 }
 
 function askDeletePowerGenerationLog(id) {
+if (!hasAdminSiteReadAccess('generation_notes') || !adminSiteListOwner('sub-generation')) return;
 deleteType = 'power-generation';
 document.getElementById('delete-target-id').value = id;
 document.getElementById('btn-real-delete').onclick = confirmDelete;
@@ -5901,6 +6034,7 @@ new bootstrap.Modal(document.getElementById('deleteConfirmModal')).show();
 }
 
 async function openPowerGenerationAdvancedModal() {
+if (!hasAdminSiteReadAccess('generation_notes') || !adminSiteListOwner('sub-generation')) return;
 await fetchPowerGenerationIntegrations(true);
 resetPowerGenerationIntegrationForm();
 bootstrap.Modal.getOrCreateInstance(document.getElementById('powerGenerationAdvancedModal')).show();
@@ -7095,6 +7229,7 @@ if (ADMIN_MEMBER_PAGE_SCOPE === 'site_admin' && ADMIN_MEMBER_TABS.member_admin.i
 if (safeTab === 'dashboard') return ADMIN_MEMBER_PAGE_SCOPE !== 'site_admin' && ADMIN_MEMBER_PAGE_SCOPE !== 'documents_admin';
 if (ADMIN_MEMBER_TABS.member_admin.includes(safeTab)) return isAdminMemberRuntimeModuleEnabled('member_admin') && hasAdminMemberScopePermission('member_admin');
 if (ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin' && ADMIN_MEMBER_TABS.documents_admin.includes(safeTab)) return isAdminMemberRuntimeModuleEnabled('documents') && hasAdminMemberScopePermission('documents_admin');
+if (safeTab === 'notices') return hasAdminSiteReadAccess('notices');
 if (ADMIN_MEMBER_TABS.site_admin.includes(safeTab)) return isAdminMemberRuntimeModuleEnabled('site_admin') && hasAdminMemberScopePermission('site_admin');
 return true;
 }
@@ -7256,8 +7391,11 @@ if (g_adminMemberRuntime !== runtime) cancelMemberExportPreparation();
 const oldInformationScope = g_adminMemberRuntime?.coop_id;
 g_adminMemberRuntime = runtime && typeof runtime === 'object' ? runtime : null;
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id) {
+    clearAdminSiteReadAccess();
     cancelAdminSiteListReads();
     g_plants = [];
+    g_powerGenerationLogs = [];
+    document.getElementById('powerGenerationListBody')?.replaceChildren();
 }
 const donationRegisterAction = document.getElementById('donation-register-action');
 if (donationRegisterAction) donationRegisterAction.hidden = !canRegisterAdminMemberDonation();
@@ -7309,8 +7447,8 @@ const dashboardEnabled = ADMIN_MEMBER_PAGE_SCOPE !== 'site_admin' && ADMIN_MEMBE
 ['nav-deposit', memberAdminEnabled],
 ['nav-notifications', memberAdminEnabled],
 ['nav-vote-hub', voteEnabled],
-['siteOpsCategory', siteAdminEnabled || (documentsAdminEnabled && ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin')],
-['nav-notices', siteAdminEnabled],
+['siteOpsCategory', (siteAdminEnabled && hasAdminSiteReadAccess('notices')) || (documentsAdminEnabled && ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin')],
+['nav-notices', siteAdminEnabled && hasAdminSiteReadAccess('notices')],
 ['nav-documents-admin', documentsAdminEnabled && ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin'],
 ['siteAdminCategory', siteAdminEnabled],
 ['nav-site', siteAdminEnabled]
@@ -7516,7 +7654,7 @@ requestAnimationFrame(update);
 let memberNoticeIntent=0;
 function switchTab(tabName, options = {}) {
     if (!canAccessAdminMemberTab(tabName)) {
-        const message = ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin'
+        const message = tabName === 'notices' ? '미게시 공지를 열람할 권한이 없습니다.' : ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin'
             ? '문서관리 모듈 사용이 중지되었습니다.'
             : (ADMIN_MEMBER_TABS.member_admin.includes(tabName)
                 ? '조합원 관리 모듈 사용이 중지되었습니다.'
@@ -10288,8 +10426,10 @@ function bindAdminCertificateContext(authId) {
             invalidateAdminCertificatePreparation();
             invalidateMemberRosterRead();
             adminCertificateAuthId = '';
+            clearAdminSiteReadAccess();
             cancelAdminSiteListReads();
             g_plants = [];
+            g_powerGenerationLogs = [];
             invalidateApplicationListRead();
             invalidateMemberReturnSummaryRead();
             invalidateAdminDashboardRead();
@@ -10321,7 +10461,7 @@ function bindAdminCertificateContext(authId) {
         const observer = new MutationObserver(records => {
             // A hide/return in one turn must still cancel the original preparation.
             if (frame.hidden || records.some(record => record.oldValue === null)) {
-                ++memberNoticeIntent;
+                clearAdminSiteReadAccess();
                 window.AdminMemberSite?.cancelPendingPhoto?.();
                 adminSiteLegalLoad = null;
                 cancelAdminSiteListReads();
@@ -10345,6 +10485,7 @@ function bindAdminCertificateContext(authId) {
                 window.ContributionCertPreview?.clear();
                 if (typeof pauseMemberImportRead === 'function') pauseMemberImportRead();
             } else {
+                void verifyAdminSiteReadAccess();
                 const rules=adminRulesResume;adminRulesResume=null;
                 if(rules&&rules===adminRulesOwner())void fetchDocs();
                 void openMemberReferralDetail();
@@ -10373,7 +10514,13 @@ function bindAdminCertificateContext(authId) {
         observer.observe(frame, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
         window.addEventListener('pagehide', () => {invalidateMemberRosterRead();observer.disconnect();memberFundListResume=null;memberFundRefreshSequence++;}, { once: true });
     }
-    window.addEventListener('pagehide', () => { adminRulesResume=null;cancelAdminRulesRead();++memberNoticeIntent;cancelAdminSiteListReads();window.AdminMemberSite?.cancelPendingPhoto?.();cancelMemberFamilyRead(); cancelMemberConsultRead(); invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); });
+    window.addEventListener('pagehide', () => { adminRulesResume=null;cancelAdminRulesRead();clearAdminSiteReadAccess();cancelAdminSiteListReads();window.AdminMemberSite?.cancelPendingPhoto?.();cancelMemberFamilyRead(); cancelMemberConsultRead(); invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); });
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted) return;
+        void verifyAdminSiteReadAccess().then(ok => {
+            if (ok && adminSiteListOwner('tab-notices')) return fetchNotices();
+        });
+    });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); clearMemberReferralDetail(); } else { void openMemberReferralDetail(); } });
 }
 
@@ -12930,6 +13077,9 @@ async function initializeAdminMember() {
         return;
     }
     applyAdminMemberRuntimeUi(memberRuntimeGate.runtime);
+    const siteAccess = verifyAdminSiteReadAccess();
+    // Only the explicit notices entry depends on this check. Normal website tabs can open now.
+    if (workEntry.get('tab') === 'notices') await siteAccess;
     if(ADMIN_MEMBER_PAGE_SCOPE==='documents_admin'){
         const runtime=memberRuntimeGate.runtime, actor=user?.id;
         const active=()=>actor&&actor===adminCertificateAuthId&&g_adminMemberRuntime?.coop_id===runtime.coop_id
@@ -13062,9 +13212,16 @@ async function initializeAdminMember() {
                     && canAccessAdminMemberTab('site');
             },
             async refresh(context = {}) {
-                if (!this.authorizeAccess(context)) throw new Error('ERP_TASK_ACCESS_DENIED');
+                if (!this.authorizeAccess(context)) {
+                    clearAdminSiteReadAccess();
+                    throw new Error('ERP_TASK_ACCESS_DENIED');
+                }
+                if (document.getElementById('tab-notices')?.classList.contains('active')) {
+                    if (await verifyAdminSiteReadAccess() && adminSiteListOwner('tab-notices')) return fetchNotices();
+                    return;
+                }
+                void verifyAdminSiteReadAccess();
                 if (context.dirty || document.querySelector('.modal.show,dialog[open]')) return;
-                if (adminSiteListOwner('tab-notices')) return fetchNotices();
                 if (adminSiteListOwner('sub-legal')) return openAdminMemberLegalPane();
                 // Do not reload settings, stored editor drafts or their selected files.
                 return refreshVisibleAdminMemberSiteList();
@@ -13074,7 +13231,7 @@ async function initializeAdminMember() {
     } else {
         window.ErpWorkspaceResume.register({modules:runtimeModuleKeys,refresh:async()=>{
             const pane=document.querySelector('.main-content > .tab-pane.active')?.id;
-            if(pane==='tab-notices')await fetchNotices();
+            if(pane==='tab-notices' && await verifyAdminSiteReadAccess())await fetchNotices();
             else if(ADMIN_MEMBER_PAGE_SCOPE==='documents_admin'&&pane==='tab-site')resumeAdminRulesRead();
             // Website settings and their live preview are editors, not refreshable lists.
         }});

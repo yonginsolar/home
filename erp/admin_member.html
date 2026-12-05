@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.519
-Change: 2026-11-22 - 조합원 관리 권한 확인과 목록 갱신 분리.
+Version: v1.0.525
+Change: 2026-12-05 - 공지 관리 및 발전량 비고 조회 권한 분리.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-11-22 - 조합원 관리 권한 확인과 목록 갱신 분리.
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.524';
+window.ADMIN_MEMBER_VERSION = 'v1.0.525';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -84,7 +84,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="admin_member_core_v1530_points_payout.js?v=20261205-member-site-reads-1" as="script" fetchpriority="high" integrity="sha384-GOLpstuNqlBSgnO1lz6awc0qjfJxjpD0CRTrCrfm99Kk8jA9MvyKYcxw5ETW3oV4" crossorigin="anonymous">
+<link rel="preload" href="admin_member_core_v1530_points_payout.js?v=20261205-site-read-access-1" as="script" fetchpriority="high" integrity="sha384-320BpeiVPp+HaN+Ys9RNfvq9Z6hk8pxpSPImr8DuYj079iUa5NYjE+byWTuLZReF" crossorigin="anonymous">
+<style>
+  [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
+  #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
+</style>
 <script src="member_admission_policy.js?v=1.1.2" defer></script>
 <script src="member_application_manage.js?v=1.3.0" defer></script>
 <script src="member_admission_admin.js?v=1.3.0" defer></script>
@@ -254,8 +258,8 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <div class="menu-category member-notification-heading">소통</div>
 <a class="nav-link hidden" onclick="switchTab('notifications')" id="nav-notifications" style="cursor:pointer;"><i class="bi bi-bell"></i> 알림 관리</a>
 
-<div class="menu-category" id="siteOpsCategory">운영 관리</div>
-<a class="nav-link" onclick="switchTab('notices')" id="nav-notices" style="cursor:pointer;">
+<div class="menu-category hidden" id="siteOpsCategory">운영 관리</div>
+<a class="nav-link hidden" onclick="switchTab('notices')" id="nav-notices" style="cursor:pointer;">
 <i class="bi bi-megaphone"></i> 공지사항 관리
 </a>
 </div>
@@ -265,6 +269,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <a class="nav-link" onclick="switchTab('site')" id="nav-site" style="cursor:pointer;">
 <i class="bi bi-window-sidebar"></i> 홈페이지 내용·화면
 </a>
+<button class="btn btn-sm btn-outline-secondary" id="retrySiteNoticeAccess" type="button" onclick="retryAdminSiteReadAccess()" hidden>공지 권한 다시 확인</button>
 </div>
 
 <div class="member-work-group" role="group" aria-label="연관 업무 바로가기">
@@ -561,7 +566,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
     <div class="card border-0 shadow-sm p-4 mb-3">
         <h5 class="fw-bold mb-3">바로가기</h5>
         <div class="erp-dash-shortcut-bar">
-            <button class="btn btn-outline-dark" onclick="openNoticeModal()">📢 공지사항 쓰기</button>
+            <button class="btn btn-outline-dark" onclick="openNoticeModal()" data-notice-admin hidden>📢 공지사항 쓰기</button>
             <button class="btn btn-outline-success" onclick="document.getElementById('nav-members').click()">👥 조합원 검색</button>
             <button class="btn btn-outline-secondary" onclick="openAdminLogModal()">🛡️ 관리자 로그</button>
         </div>
@@ -1848,10 +1853,10 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <div id="tab-notices" class="tab-pane">
 <div class="erp-page-head">
 <h3 class="erp-page-title">📢 공지사항 관리</h3>
-<button class="btn btn-primary btn-sm px-3" onclick="openNoticeModal()"><i class="bi bi-pencil me-1"></i>공지 작성</button>
+<button class="btn btn-primary btn-sm px-3" onclick="openNoticeModal()" data-notice-admin hidden><i class="bi bi-pencil me-1"></i>공지 작성</button>
 </div>
 <div id="notice-list-status" class="small text-muted mb-2" role="status"></div>
-<div class="card border-0 shadow-sm">
+<div class="card border-0 shadow-sm" data-notice-admin hidden>
 <div class="table-responsive">
 <table class="table table-hover mb-0">
 <thead><tr><th>날짜</th><th>분류</th><th>제목</th><th>공개</th><th>상태</th><th>관리</th></tr></thead>
@@ -2436,7 +2441,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <div class="small text-muted">
 발전소별 발전일과 발전량을 직접 입력하면 홈페이지 <strong>발전 현황</strong> 섹션에 집계되어 반영됩니다.
 </div>
-<div class="d-flex gap-2">
+<div class="d-flex gap-2" data-power-generation-admin hidden>
 <button class="btn btn-sm btn-outline-primary" onclick="openPowerGenerationModal()">+ 발전량 입력</button>
 <button class="btn btn-sm btn-outline-secondary" onclick="openPowerGenerationAdvancedModal()">고급 연동</button>
 </div>
@@ -2493,6 +2498,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 </div>
 <div id="power-generation-plant-status" class="small text-muted" role="status"></div>
 <div id="power-generation-list-status" class="small text-muted mb-2" role="status"></div>
+<div id="power-generation-note-status" class="small text-muted mb-2" role="status" data-power-generation-admin hidden></div>
 
 <div class="site-energy-table-scroll" role="region" tabindex="0" aria-label="발전량 목록">
 <table class="table table-bordered bg-white align-middle">
@@ -2502,8 +2508,8 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <th>발전소명</th>
 <th style="width:140px;">발전량(kWh)</th>
 <th style="width:110px;">입력방식</th>
-<th>비고</th>
-<th style="width:140px;">관리</th>
+<th data-power-generation-admin hidden>비고</th>
+<th style="width:140px;" data-power-generation-admin hidden>관리</th>
 </tr>
 </thead>
 <tbody id="powerGenerationListBody"></tbody>
@@ -4963,7 +4969,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <script src="/shared/hcrec_about_presentation.js?v=1.1.0" integrity="sha384-FqmOZt29+jqQv0Zg6Hv0SxsHOxDnjV2S50Otuq6RerH4MYIxYOwah29rPwyEMsDQ" crossorigin="anonymous"></script>
 <script src="member_sms_export.js?v=1.0.0"></script>
 <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="admin_member_core_v1530_points_payout.js?v=20261205-member-site-reads-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-GOLpstuNqlBSgnO1lz6awc0qjfJxjpD0CRTrCrfm99Kk8jA9MvyKYcxw5ETW3oV4" crossorigin="anonymous"></script>
+<script src="admin_member_core_v1530_points_payout.js?v=20261205-site-read-access-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-320BpeiVPp+HaN+Ys9RNfvq9Z6hk8pxpSPImr8DuYj079iUa5NYjE+byWTuLZReF" crossorigin="anonymous"></script>
 <script src="dividend_workflow.js?v=20261203-dividend-corp-1" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-d9fPfpaft+r+8Z7h6QEMReQcKPG+TbASrtOkVZhuJqbuHi1ypH0I1QObkDEta/pA" crossorigin="anonymous"></script>
 <script src="dividend_legacy_safety.js?v=1.0.2" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-Cc6gGADTKCTHS/hgV1vc7BaFptSY9wlIzlJHP4Lueym2Xd6Knye8o6QTH9LiXaH9" crossorigin="anonymous"></script>
 <script src="dividend_policy.js?v=1.0.0" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-5IWika7+CSj08VLzNWnCBnva1BFcnkKLVPpGoEbZij3dMuYg19Jc7na6bNrdzZ4t" crossorigin="anonymous"></script>
