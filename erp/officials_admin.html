@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.41 | 서명 준비 통합 -->
+<!-- Version: v1.0.42 | 임원·위원회·서명 준비 조회 복구 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -10,9 +10,10 @@
   <script>console.log('[Version] ui.20261013.1 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.40 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.42 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -160,6 +161,7 @@
       <div id="signaturePreparationArea" hidden></div>
       <template id="signaturePreparationTemplate">
       <div id="signaturePageAlert" class="alert d-none" role="alert"></div>
+      <p data-signature-read-status class="small text-muted" role="status" hidden></p>
 
       <div class="row g-3 mb-3" id="signatureSummaryRow">
         <div class="col-sm-6 col-lg-3">
@@ -309,7 +311,7 @@
                   <h2 class="h6 mb-1">등록 목록</h2>
                   <div class="helper">현재 조합에 등록된 임원·대의원·선관위원을 구분별로 확인합니다.</div>
                 </div>
-                <button class="btn btn-outline-secondary btn-sm" type="button" onclick="loadOfficials()">새로고침</button>
+                <button id="officialListReload" class="btn btn-outline-secondary btn-sm" type="button">새로고침</button>
               </div>
               <div class="d-flex flex-wrap gap-2 mb-3">
                 <button class="btn btn-sm btn-outline-secondary official-filter-btn active" id="officialTabAll" type="button" onclick="setOfficialCategoryFilter('all')">전체 <span class="badge text-bg-light ms-1" id="officialTabCountAll">0</span></button>
@@ -318,6 +320,8 @@
                 <button class="btn btn-sm btn-outline-secondary official-filter-btn" id="officialTabElection" type="button" onclick="setOfficialCategoryFilter('election_comm')">선관위 <span class="badge text-bg-light ms-1" id="officialTabCountElection">0</span></button>
                 <label id="officialShowVoidedLabel" class="small align-self-center" hidden><input type="checkbox" id="officialShowVoided"> 삭제 기록 포함</label>
               </div>
+              <p id="officialRosterStatus" class="small text-muted mb-2" role="status" hidden></p>
+              <p id="officialCatalogStatus" class="small text-muted mb-2" role="status" hidden></p>
               <div id="officialVoidHistoryStatus" class="small text-muted mb-2" role="status" hidden></div>
               <button type="button" id="officialVoidHistoryMore" class="btn btn-sm btn-outline-secondary mb-2" hidden>삭제 기록 더 보기</button>
               <div class="table-responsive">
@@ -644,6 +648,7 @@
     let officialWorkbook, officialRegistrationChooser, individualRegistrationOpener;
     let signatureActive=false,signatureController=null,signatureLoading=null,officialCatalogReady=false;
     let officialScope='';
+    let officialRosterReady=false,officialRosterRead=null,officialCatalogRead=null,officialResumeObserver=null;
     const requestedSignature = new URLSearchParams(location.search).get('tab') === 'signature';
     function canUseOfficialRecords(user=currentUser,rights=permissionSet) {
       return user?.role==='admin' || user?.role==='admin_all' || rights.has('member.admin');
@@ -696,7 +701,8 @@
         const label=document.getElementById('officialShowVoidedLabel');if(label)label.hidden=true;
         syncOfficialVoidHistory();
       }
-      document.getElementById('officialRegistrationButton').disabled=!allowed;
+      document.getElementById('officialRegistrationButton').disabled=!allowed||!officialCatalogReady;
+      document.getElementById('officialRoleCatalogButton').disabled=!allowed||!officialCatalogReady;
       for(const [id,visible] of [['externalDirectorButton',allowed&&officialExternalWriteAuthorized],['openMemberSearchBtn',allowed&&memberSearchEnabled],['importElectionWinnersBtn',allowed&&voteImportEnabled],['officialRoleCatalogButton',allowed]])
         document.getElementById(id)?.classList.toggle('d-none',!visible);
       for(const id of ['portalResignationQueue','officialActingChairOrder'])
@@ -721,11 +727,11 @@
       const btn=event.currentTarget;if(btn.disabled||!officialDataAuthorized)return;btn.disabled=true;
       try{await readOfficialWriteAccess();syncOfficialWriteControls();renderOfficialList();}finally{btn.disabled=false;}
     });
-    window.addEventListener('pagehide',()=>{++officialWriteRevision;officialRecordEditor?.pause();portalResignationAdmin?.close();});
+    window.addEventListener('pagehide',()=>{++officialWriteRevision;cancelOfficialReads();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();});
     function committeeAllowed(){return !!committeeAuthId && officialDataAuthorized && isMemberAdminConnected() &&
       (hasPermission(permissionSet,'member.admin')===true || currentUser?.role==='admin' || currentUser?.role==='admin_all');}
     function officialRegistrationContext(area){
-      if(!officialDataAuthorized||area!==(committeeActive?'committee':'official')||(committeeActive?!committeeAllowed():!officialWriteAllowed()))return null;
+      if(!officialDataAuthorized||area!==(committeeActive?'committee':'official')||(committeeActive?!committeeAllowed():!officialWriteAllowed()||!officialCatalogReady))return null;
       return {key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision,area]),excel:!!officialWorkbook&&committeeAllowed()};
     }
     function mountOfficialRegistration(){
@@ -779,7 +785,7 @@
       });
       if (!signatureLoading)signatureLoading=Promise.allSettled([
         loadAsset('/shared/checked_upload.js?v=20261004-1','sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv',()=>window.CoopCheckedUploads),
-        loadAsset('/erp/officials_signature_preparation_v1.js?v=20261203-batch2-1','sha384-yT8gNobCcSwRq2cyp4fi3RJ5y2rBHAye5amddexCpraEtZsrPwtT7wliE5MOJWCh',()=>window.OfficialSignaturePreparation)
+        loadAsset('/erp/officials_signature_preparation_v1.js?v=20261205-signature-read-1','sha384-F7CbRIHm792oJTv4cId6x8honJShp49YAdNniFO12WXRoCuNWqdHK/Q/ZaeNvCr+',()=>window.OfficialSignaturePreparation)
       ]).then(results=>{
         if(results.some(result=>result.status==='rejected'))throw new Error('SIGNATURE_TOOL_UNAVAILABLE');
       }).finally(()=>{signatureLoading=null;});
@@ -788,6 +794,7 @@
     async function selectSignaturePreparation(allowHidden=false){
       if (!canUseStandaloneSignatureAdmin()) return;
       const ticket=++committeeTabRevision, root=document.getElementById('signaturePreparationArea');
+      cancelOfficialReads();
       portalResignationAdmin?.close();
       officialRecordEditor?.pause();officialRegistrationChooser?.pause();officialWorkbook?.pause();
       committeeController?.pause();committeeActive=false;signatureActive=true;
@@ -811,6 +818,7 @@
     async function selectOfficialArea(useCommittee){
       if(!officialDataAuthorized || (useCommittee && !committeeAllowed()))return;
       const ticket=++committeeTabRevision;
+      cancelOfficialReads();
       signatureController?.suspend();signatureActive=false;
       portalResignationAdmin?.close();
       officialRecordEditor?.pause();
@@ -821,32 +829,34 @@
       committeeController?.pause();
       paintOfficialTabs(useCommittee?'committee':'official');
       if(!useCommittee){
-        if(!officialCatalogReady){
-          await loadOfficialRoleCatalog();
-          if(ticket!==committeeTabRevision || !officialDataAuthorized)return;
-          officialCatalogReady=true;
-          resetOfficialForm();
-        }
-        if(ticket===committeeTabRevision)await loadOfficials();
+        await refreshOfficialRoster();
         return;
       }
+      const area=document.getElementById('committeeManagementArea');
+      if(!committeeController)area.textContent='위원회 화면을 불러오는 중입니다.';
       try{
-        const committeeReady=()=>window.CommitteeManagement?.version==='1.1.0'&&typeof window.CommitteeManagement.create==='function';
+        const committeeReady=()=>window.CommitteeManagement?.version==='1.1.1'&&typeof window.CommitteeManagement.create==='function';
         if(!committeeReady() && !committeeLoading)committeeLoading=new Promise((resolve,reject)=>{
           const s=document.createElement('script');let done=false;
           const finish=error=>{if(done)return;done=true;clearTimeout(timer);s.onload=s.onerror=null;if(error){s.remove();reject(error);}else resolve();};
           const timer=setTimeout(()=>finish(new Error('COMMITTEE_TOOL_TIMEOUT')),15000);
-          s.src='committee_management_v1_1.js?v=1.1.0';s.integrity='sha384-jd3rdX43JNjBuYSqssIyXqJfhcRzAhG8D30cO9p1WTPtMIwnLjV7S3VAFMCDGa1u';s.crossOrigin='anonymous';
+          s.src='committee_management_v1_1.js?v=1.1.1';s.integrity='sha384-vRo1ZysFQPQ2l7hrcXEIOfpC+UN6dTxJr3OnLc/8qw/pBtvA1FGcpTGIXD31u1YH';s.crossOrigin='anonymous';
           s.onload=()=>finish(committeeReady()?null:new Error('COMMITTEE_TOOL_UNAVAILABLE'));
           s.onerror=()=>finish(new Error('COMMITTEE_TOOL_UNAVAILABLE'));document.head.append(s);
         }).catch(error=>{committeeLoading=null;throw error;});
         if(committeeLoading)await committeeLoading;
         if(ticket!==committeeTabRevision || !committeeActive || !committeeAllowed() || window.frameElement?.hidden)return;
-        if(!committeeController)committeeController=window.CommitteeManagement.create({client:_supabase,container:document.getElementById('committeeManagementArea'),
-          getContext:()=>({actorId:committeeAuthId,coopId:currentCoopId,allowed:committeeAllowed()}),
-          chooseRegistration:(trigger,openIndividual)=>openOfficialRegistrationChoice(trigger,'committee',openIndividual)});
+        if(!committeeController){
+          area.replaceChildren();
+          committeeController=window.CommitteeManagement.create({client:_supabase,container:area,
+            getContext:()=>({actorId:committeeAuthId,coopId:currentCoopId,allowed:committeeAllowed()}),
+            chooseRegistration:(trigger,openIndividual)=>openOfficialRegistrationChoice(trigger,'committee',openIndividual)});
+        }
         clearAlert();committeeController.activate();
-      }catch(error){if(ticket===committeeTabRevision && committeeActive)showAlert('위원회 화면을 준비하지 못했습니다. 위원회를 다시 눌러 주세요.','warning');}
+      }catch(error){if(ticket===committeeTabRevision && committeeActive){
+        if(!committeeController)area.replaceChildren();
+        showAlert('위원회 화면을 준비하지 못했습니다. 위원회를 다시 눌러 주세요.','warning');
+      }}
     }
     let memberSearchSeq = 0;
     let memberSearchRequest = null;
@@ -1073,18 +1083,16 @@
       })));
     }
 
-    async function loadOfficialRoleCatalog() {
-      const scope=officialScope;
-      const { data, error } = await scopeByTenant(_supabase
+    async function readOfficialRoleCatalog(signal) {
+      const query=scopeByTenant(_supabase
         .from('ref_company_info')
         .select('value')
         .eq('key', OFFICIAL_ROLE_CATALOG_KEY)
         .limit(1)
         .maybeSingle());
-      if (scope!==officialScope || !officialDataAuthorized) return;
+      const {data,error}=await window.ERPReadDeadline.query(query,signal);
       if (error && error.code !== 'PGRST116') throw error;
-      officialRoleCatalog = parseOfficialRoleCatalog(data?.value || '');
-      renderOfficialRoleCatalogRows();
+      return parseOfficialRoleCatalog(data?.value || '');
     }
 
     async function saveOfficialRoleCatalog() {
@@ -1567,6 +1575,7 @@
     });
 
     function openOfficialRoleCatalogModal() {
+      if(!officialCatalogReady||!officialWriteAllowed())return;
       document.getElementById('officialRoleCatalogModal')?.classList.remove('d-none');
     }
 
@@ -1970,7 +1979,7 @@
       const nextScope=JSON.stringify([committeeAuthId,currentCoopId]);
       if (officialScope && officialScope!==nextScope) {
         signatureController?.clear();
-        officialCatalogReady=false;officialRowsCache=[];
+        officialCatalogReady=false;clearOfficialRoster();
         document.getElementById('officialListBody').replaceChildren();
       }
       officialScope=nextScope;
@@ -2323,14 +2332,15 @@
     }
     async function loadOfficialVoidHistory(reset=false){
       const context=officialRecordContext();
-      if(!context.allowed||!document.getElementById('officialShowVoided')?.checked)return;
+      if(!officialRosterReady||!context.allowed||!document.getElementById('officialShowVoided')?.checked)return;
       if(reset||officialVoidHistory?.owner!==context.key)
         officialVoidHistory={owner:context.key,rows:[],next:null,loaded:false,busy:false,error:false};
       const h=officialVoidHistory;
       if(h.busy||(h.loaded&&!h.next&&!h.error))return;
       h.busy=true;h.error=false;syncOfficialVoidHistory();
       try{
-        const {data,error}=await _supabase.rpc('list_voided_official_records',{p_before_id:h.next});
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+          _supabase.rpc('list_voided_official_records',{p_before_id:h.next}),signal));
         if(currentOfficialVoidHistory()!==h)return;
         if(error||!Array.isArray(data?.items)||data.items.some(r=>r?.status!=='voided')
             || data.items.length>50
@@ -2404,7 +2414,7 @@
 
     function renderOfficialList() {
       const body = document.getElementById('officialListBody');
-      if (!body) return;
+      if (!body || !officialRosterReady) return;
       const filteredRows = getFilteredOfficialRows();
       if (filteredRows.length === 0) {
         body.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">표시할 직책 정보가 없습니다.</td></tr>';
@@ -2470,53 +2480,114 @@
       });
     }
 
-    async function loadOfficials() {
-      const body = document.getElementById('officialListBody');
-      if (!body || !officialDataAuthorized || signatureActive) return;
-      const scope=officialScope,ticket=committeeTabRevision;
-      const isCurrent=()=>scope===officialScope && ticket===committeeTabRevision && officialDataAuthorized && !signatureActive;
-      body.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">불러오는 중입니다...</td></tr>';
+    function rosterVisible(){
+      return officialDataAuthorized&&!signatureActive&&!committeeActive&&!!officialScope&&!window.frameElement?.hidden;
+    }
+    function setOfficialRosterStatus(text='',retry=false){
+      const status=document.getElementById('officialRosterStatus'),button=document.getElementById('officialListReload');
+      status.textContent=text;status.hidden=!text;status.classList.toggle('text-danger',retry);
+      button.textContent=retry?'다시 불러오기':'새로고침';button.disabled=!!officialRosterRead&&!retry;
+      document.getElementById('officialListBody').setAttribute('aria-busy',String(!!officialRosterRead&&!retry));
+    }
+    function clearOfficialRoster(){
+      officialRosterReady=false;officialRowsCache=[];officialVoidHistory=null;syncOfficialVoidHistory();
+      document.getElementById('officialListBody').replaceChildren();
+      for(const suffix of ['SummaryTotal','SummaryExecutive','SummaryDelegate','SummaryElection','TabCountAll','TabCountExecutive','TabCountDelegate','TabCountElection'])
+        document.getElementById('official'+suffix).textContent='—';
+    }
+    function cancelOfficialReads(){
+      officialResumeObserver?.disconnect();officialResumeObserver=null;
+      const roster=officialRosterRead,catalog=officialCatalogRead;
+      officialRosterRead=null;officialCatalogRead=null;
+      roster?.abort();catalog?.controller.abort();
+    }
 
-      const { data: officials, error } = await scopeByTenant(_supabase
-        .from('coop_officials')
-        .select('id, member_id, category, role, term_start_date, term_end_date, real_end_date, term_count, is_registered, status, seal_url, name, official_member_type, official_identity_code, official_identity_kind, end_reason, resignation_document_path,record_name_overridden')
-        .in('category', ['delegate', 'executive', 'election_comm'])
-        .order('status', { ascending: true })
-        .order('term_start_date', { ascending: false }));
-      if(!isCurrent())return;
-
-      if (error) {
-        officialRowsCache = [];
-        updateOfficialSummary([]);
-        updateOfficialCategoryTabs([]);
-        body.innerHTML = '<tr><td colspan="6" class="text-center text-danger py-4">임원 정보를 불러오지 못했습니다.</td></tr>';
-        showAlert('임원 목록 로드 실패: ' + error.message, 'danger');
-        return;
+    async function loadOfficials(){
+      if(!rosterVisible()||officialRosterRead)return;
+      clearOfficialRoster();
+      const request=new AbortController(),scope=officialScope,ticket=committeeTabRevision;
+      officialRosterRead=request;
+      const current=()=>officialRosterRead===request&&scope===officialScope&&ticket===committeeTabRevision&&rosterVisible();
+      setOfficialRosterStatus('임원 목록을 불러오는 중…');
+      try{
+        const rows=await window.ERPReadDeadline.run(async signal=>{
+          const query=scopeByTenant(_supabase.from('coop_officials')
+            .select('id, member_id, category, role, term_start_date, term_end_date, real_end_date, term_count, is_registered, status, seal_url, name, official_member_type, official_identity_code, official_identity_kind, end_reason, resignation_document_path,record_name_overridden')
+            .in('category',['delegate','executive','election_comm']).order('status',{ascending:true}).order('term_start_date',{ascending:false}));
+          const {data,error}=await window.ERPReadDeadline.query(query,signal);
+          if(error||!Array.isArray(data))throw error||Error('OFFICIAL_ROSTER_UNAVAILABLE');
+          if(signal.aborted)return [];
+          const ids=[...new Set(data.map(row=>row.member_id).filter(Boolean))];
+          const names=new Map();
+          if(ids.length){
+            const namesQuery=scopeByTenant(_supabase.from('coop_members').select('member_id, name').in('member_id',ids));
+            const {data:members,error:memberError}=await window.ERPReadDeadline.query(namesQuery,signal);
+            if(memberError)throw memberError;
+            for(const member of (members||[]))names.set(member.member_id,member.name);
+          }
+          return data.map(row=>({...row,display_name:(row.record_name_overridden?row.name:names.get(row.member_id))||row.name||row.member_id||'-'}));
+        },{signal:request.signal});
+        if(!current())return;
+        officialRosterReady=true;officialRowsCache=rows;
+        updateOfficialSummary(rows);updateOfficialCategoryTabs(rows);syncOfficialFilterButtons();renderOfficialList();
+        setOfficialRosterStatus();
+        if(document.getElementById('officialShowVoided').checked)void loadOfficialVoidHistory(true);
+      }catch(error){
+        if(current()){
+          clearOfficialRoster();
+          setOfficialRosterStatus(error?.code==='ERP_READ_TIMEOUT'?'임원 목록 조회가 지연되었습니다.':'임원 목록을 불러오지 못했습니다.',true);
+        }
+      }finally{
+        if(officialRosterRead===request){
+          officialRosterRead=null;
+          document.getElementById('officialListReload').disabled=false;
+          document.getElementById('officialListBody').removeAttribute('aria-busy');
+        }
       }
+    }
 
-      const safeOfficials = Array.isArray(officials) ? officials : [];
-      const memberIds = [...new Set(safeOfficials.map((row) => row.member_id).filter(Boolean))];
-      const nameMap = {};
-      if (memberIds.length > 0) {
-        const { data: members } = await scopeByTenant(_supabase
-          .from('coop_members')
-          .select('member_id, name')
-          .in('member_id', memberIds));
-        if(!isCurrent())return;
-        (members || []).forEach((row) => {
-          nameMap[row.member_id] = row.name;
-        });
+    function ensureOfficialRoleCatalog(){
+      if(!rosterVisible()||officialCatalogReady)return Promise.resolve();
+      if(officialCatalogRead)return officialCatalogRead.promise;
+      const status=document.getElementById('officialCatalogStatus'),scope=officialScope,ticket=committeeTabRevision;
+      const request={controller:new AbortController()};officialCatalogRead=request;
+      const current=()=>officialCatalogRead===request&&scope===officialScope&&ticket===committeeTabRevision&&rosterVisible();
+      status.hidden=false;status.textContent='직책 설정을 불러오는 중…';
+      request.promise=window.ERPReadDeadline.run(readOfficialRoleCatalog,{signal:request.controller.signal}).then(rows=>{
+        if(!current())return;
+        officialRoleCatalog=rows;officialCatalogReady=true;
+        renderOfficialRoleCatalogRows();
+        if(document.getElementById('officialFormModal')?.classList.contains('d-none'))resetOfficialForm();
+        status.hidden=true;syncOfficialWriteControls();
+      }).catch(()=>{
+        if(current())status.textContent='직책 설정을 불러오지 못했습니다. 새로고침으로 다시 확인해 주세요.';
+      }).finally(()=>{if(officialCatalogRead===request)officialCatalogRead=null;});
+      return request.promise;
+    }
+
+    function refreshOfficialRoster(){
+      return Promise.all([loadOfficials(),ensureOfficialRoleCatalog()]);
+    }
+    document.getElementById('officialListReload').onclick=()=>void refreshOfficialRoster();
+
+    function resumeOfficialTab(){
+      const scope=officialScope,frame=window.frameElement,ticket=committeeTabRevision;
+      const show=()=>{
+        if(scope!==officialScope||ticket!==committeeTabRevision)return;
+        if((signatureActive||!officialDataAuthorized)&&canUseStandaloneSignatureAdmin())void selectSignaturePreparation();
+        else if(officialDataAuthorized)void selectOfficialArea(committeeActive&&committeeAllowed());
+      };
+      if(!frame?.hidden){show();return;}
+      if(!signatureActive&&!committeeActive&&officialDataAuthorized){
+        clearOfficialRoster();setOfficialRosterStatus('임원 목록을 불러오는 중…');
       }
-
-      officialRowsCache = safeOfficials.map((row) => ({
-        ...row,
-        display_name: (row.record_name_overridden ? row.name : nameMap[row.member_id]) || row.name || row.member_id || '-'
-      }));
-      updateOfficialSummary(officialRowsCache);
-      updateOfficialCategoryTabs(officialRowsCache);
-      syncOfficialFilterButtons();
-      renderOfficialList();
-      if(currentOfficialVoidHistory())void loadOfficialVoidHistory(true);
+      officialResumeObserver?.disconnect();
+      officialResumeObserver=new MutationObserver(()=>{
+        if(frame.hidden)return;
+        officialResumeObserver?.disconnect();officialResumeObserver=null;
+        show();
+      });
+      officialResumeObserver.observe(frame,{attributes:true,attributeFilter:['hidden']});
     }
 
     document.getElementById('officialRole')?.addEventListener('change', (event) => {
@@ -2552,20 +2623,24 @@
       syncOfficialWriteControls();
       syncOfficialTabs();
       const initialSignature=(requestedSignature || !officialDataAuthorized) && canUseStandaloneSignatureAdmin();
-      if(initialSignature) await selectSignaturePreparation();
-      else if(officialDataAuthorized) await selectOfficialArea(false);
-      const requestId=new URLSearchParams(window.location.search).get('resignationRequest')||'';
-      if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)&&portalResignationContext().allowed)
-        await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId);
-      const requestedElection = new URLSearchParams(window.location.search).get('election_id') || '';
-      if (!initialSignature && officialDataAuthorized && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedElection)) {
-        await openElectionImportModal(requestedElection);
-      }
+      const initialRead=initialSignature?selectSignaturePreparation():officialDataAuthorized?selectOfficialArea(false):null;
+      const initialTab=committeeTabRevision;
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountOfficialRegistration,{once:true});else mountOfficialRegistration();
+      if(window.frameElement)new MutationObserver(()=>{
+        if(window.frameElement?.hidden){cancelOfficialReads();signatureController?.suspend();}
+      }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
+      _supabase.auth.onAuthStateChange((event,session)=>{
+        if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
+        ++committeeTabRevision;++officialWriteRevision;
+        officialDataAuthorized=false;officialScope='';committeeAuthId='';
+        cancelOfficialReads();clearOfficialRoster();signatureController?.clear();committeeController?.pause();
+        paintOfficialTabs('');syncOfficialTabs();
+      });
       window.ErpWorkspaceResume.register({modules:['member_admin','signature'],
+        ownsReadRequests:true,
         hasUnsavedDraft:()=>signatureController?.hasPendingSignatureUpload() ? true : undefined,
         authorize:async()=>{
-        officialDataAuthorized = false;
+        officialDataAuthorized = false;cancelOfficialReads();
         signatureController?.suspend();
         paintOfficialTabs('');
         officialRecordEditor?.pause();
@@ -2583,10 +2658,16 @@
         }else signatureController?.clear();
         officialWorkbook?.sync();
         return allowed;
-      },refresh:async()=>{
-        if((signatureActive || !officialDataAuthorized) && canUseStandaloneSignatureAdmin()) await selectSignaturePreparation(true);
-        else if(officialDataAuthorized) await selectOfficialArea(committeeActive && committeeAllowed());
-      }});
+      },refresh:resumeOfficialTab});
+      await initialRead;
+      if(initialTab!==committeeTabRevision||!rosterVisible())return;
+      const requestId=new URLSearchParams(window.location.search).get('resignationRequest')||'';
+      if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)&&portalResignationContext().allowed)
+        await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId);
+      const requestedElection = new URLSearchParams(window.location.search).get('election_id') || '';
+      if (initialTab===committeeTabRevision && rosterVisible() && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedElection)) {
+        await openElectionImportModal(requestedElection);
+      }
     }
 
     init();

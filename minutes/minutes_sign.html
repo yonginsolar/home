@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.42
-Change: Open the submitted closing materials before reviewing an audit report.
+Version: v1.2.43
+Change: Keep signature filters available while verifying a retryable list read.
 -->
 <html lang="ko">
 <head>
@@ -29,7 +29,8 @@ Change: Open the submitted closing materials before reviewing an audit report.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명</title>
-    <script>console.log('[Version] v1.2.42 | minutes_sign.html');</script>
+    <script>console.log('[Version] v1.2.43 | minutes_sign.html');</script>
+    <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
     <style>
@@ -470,7 +471,7 @@ Change: Open the submitted closing materials before reviewing an audit report.
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=20261204-board-materials-1';
+        import { MinutesService } from './MinutesService.js?v=1.0.65';
         import { SIGNATURE_PREVIEW_BUCKET, createSignaturePreviewBlob, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
         import { buildSignatureDisplay } from './signature_display.js?v=1.0.1';
         import { createSignatureChoice, signatureSnapshot } from './signature_choice_v2.js';
@@ -629,7 +630,8 @@ Change: Open the submitted closing materials before reviewing an audit report.
         })();
         let autoOpenedRequestedMinute = false;
         let myAssignedMemberDocuments = new Map();
-        let signListRevision=0;
+        let signListRead=null, signListUi=null, signListRows=[], signListState='loading';
+        let signListAccessCurrent=()=>true, telegramLinkRead=0;
         const memberPortal=(p_action,p_id=null,p_fields={})=>supabase.rpc('meeting_member_portal',{p_action,p_id,p_fields});
         const memberSigningId=context=>`member-${context.memberPerson}`;
 
@@ -719,6 +721,11 @@ Change: Open the submitted closing materials before reviewing an audit report.
         supabase.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT' || (myAuthId && session?.user?.id !== myAuthId)) {
                 signatureChoice.clear(); myAuthId=null; detailRequestVersion++;
+                stopSignListRead();telegramLinkRead++;
+                signListRows=[];myAssignedMemberDocuments.clear();
+                document.getElementById('detail-panel').classList.add('hidden');
+                document.getElementById('list-panel').style.display='block';
+                renderListError('로그인 상태가 바뀌었습니다. 전자서명함을 다시 열어 주세요.');
             }
         });
 
@@ -1187,11 +1194,16 @@ Change: Open the submitted closing materials before reviewing an audit report.
                 renderSignatureTelegramLinkStatus({ enabled: false, linked: false });
                 return;
             }
+            const owner=myAuthId, ticket=++telegramLinkRead;
+            const current=()=>ticket===telegramLinkRead&&owner&&owner===myAuthId&&signListAccessCurrent()&&!window.frameElement?.hidden;
             try {
-                const { data, error } = await supabase.rpc('signature_get_telegram_link_status');
+                const { data, error } = await window.ERPReadDeadline.run(signal=>
+                    window.ERPReadDeadline.query(supabase.rpc('signature_get_telegram_link_status'),signal));
+                if(!current())return;
                 if (error) throw error;
                 renderSignatureTelegramLinkStatus(data || {});
             } catch (error) {
+                if(!current())return;
                 console.warn('signature telegram link status load failed:', error?.message || error);
                 renderSignatureTelegramLinkStatus({ enabled: false, linked: false });
             }
@@ -1295,37 +1307,37 @@ Change: Open the submitted closing materials before reviewing an audit report.
             header.appendChild(title);
             return header;
         }
-        function buildListToolbar(summary = { total: 0, pending: 0, completed: 0, readonly: 0 }) {
+        function buildListToolbar() {
             const wrap = document.createElement('div');
             wrap.className = 'list-toolbar';
             wrap.innerHTML = `
                 <div class="list-summary-grid">
                     <div class="list-summary-card">
                         <div class="list-summary-label">대상 문서</div>
-                        <div class="list-summary-value">${Number(summary.total || 0)}</div>
+                        <div class="list-summary-value" data-sign-summary="all">—</div>
                         <div class="list-summary-desc">현재 열람 가능한 전체 문서</div>
                     </div>
                     <div class="list-summary-card">
                         <div class="list-summary-label">내 서명 필요</div>
-                        <div class="list-summary-value">${Number(summary.pending || 0)}</div>
+                        <div class="list-summary-value" data-sign-summary="pending">—</div>
                         <div class="list-summary-desc">지금 바로 처리할 문서</div>
                     </div>
                     <div class="list-summary-card">
                         <div class="list-summary-label">서명 완료</div>
-                        <div class="list-summary-value">${Number(summary.completed || 0)}</div>
+                        <div class="list-summary-value" data-sign-summary="completed">—</div>
                         <div class="list-summary-desc">이미 서명한 문서</div>
                     </div>
                     <div class="list-summary-card">
                         <div class="list-summary-label">열람 전용</div>
-                        <div class="list-summary-value">${Number(summary.readonly || 0)}</div>
+                        <div class="list-summary-value" data-sign-summary="readonly">—</div>
                         <div class="list-summary-desc">마감되었거나 열람만 가능한 문서</div>
                     </div>
                 </div>
                 <div class="list-filter-row">
-                    <button type="button" class="list-filter-chip ${signListFilter === 'all' ? 'active' : ''}" onclick="setSignListFilter('all')">전체</button>
-                    <button type="button" class="list-filter-chip ${signListFilter === 'pending' ? 'active' : ''}" onclick="setSignListFilter('pending')">내 서명 필요</button>
-                    <button type="button" class="list-filter-chip ${signListFilter === 'completed' ? 'active' : ''}" onclick="setSignListFilter('completed')">서명 완료</button>
-                    <button type="button" class="list-filter-chip ${signListFilter === 'readonly' ? 'active' : ''}" onclick="setSignListFilter('readonly')">열람 전용</button>
+                    <button type="button" class="list-filter-chip" data-sign-filter="all" onclick="setSignListFilter('all')">전체</button>
+                    <button type="button" class="list-filter-chip" data-sign-filter="pending" onclick="setSignListFilter('pending')">내 서명 필요</button>
+                    <button type="button" class="list-filter-chip" data-sign-filter="completed" onclick="setSignListFilter('completed')">서명 완료</button>
+                    <button type="button" class="list-filter-chip" data-sign-filter="readonly" onclick="setSignListFilter('readonly')">열람 전용</button>
                 </div>
             `;
             return wrap;
@@ -1341,11 +1353,12 @@ Change: Open the submitted closing materials before reviewing an audit report.
             signListFilter = ['all', 'pending', 'completed', 'readonly'].includes(String(nextFilter || ''))
                 ? String(nextFilter)
                 : 'all';
-            loadSignList();
+            if(signListUi&&myAuthId)renderSignList();
         };
         function renderListError(message = '문서를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.') {
             const listPanel = document.getElementById('list-panel');
             if (!listPanel) return;
+            signListUi=null;
             listPanel.innerHTML = '';
             listPanel.appendChild(buildListHeader());
             appendListMessage(listPanel, message, '#b91c1c');
@@ -1469,142 +1482,146 @@ Change: Open the submitted closing materials before reviewing an audit report.
                 myOfficialId = official.id;
                 mySealUrl = official.seal_url || (myOfficialRows.find(row => row?.seal_url)?.seal_url || null);
             }
-            if (!myOfficialRows.some(row => row?.is_external_director === true)) await loadSignatureTelegramLinkStatus();
+            if (!myOfficialRows.some(row => row?.is_external_director === true)) void loadSignatureTelegramLinkStatus();
             return true;
         }
 
-        async function loadSignList() {
-            const listPanel = document.getElementById('list-panel');
-            const generation=++signListRevision, owner=myAuthId;
-            listPanel.innerHTML = '';
-            listPanel.appendChild(buildListHeader());
+        function ensureSignList(){
+            if(signListUi)return signListUi;
+            const panel=document.getElementById('list-panel'), toolbar=buildListToolbar();
+            const notice=document.createElement('div');notice.style.margin='12px 0';
+            const status=document.createElement('span');status.id='signListStatus';status.setAttribute('role','status');
+            const retry=document.createElement('button');retry.id='signListRetry';retry.type='button';retry.className='btn-back';
+            retry.textContent='다시 불러오기';retry.style.marginInlineStart='8px';retry.hidden=true;
+            retry.onclick=()=>void loadSignList();
+            notice.append(status,retry);
+            const rows=document.createElement('div');rows.id='signListRows';
+            panel.replaceChildren(buildListHeader(),toolbar,notice,rows);
+            return signListUi={toolbar,status,retry,rows};
+        }
 
-            try {
-                const [legacy, member] = await Promise.all([
-                    myOfficialIds.length || isAdminUser ? MinutesService.listSignModeMinutes():Promise.resolve({data:[]}),
-                    auditReportList || window.ExpoRuntimeBridge ? Promise.resolve({data:[]}):
-                        Promise.resolve(memberPortal('sign_list')).catch(()=>({data:[]}))
+        function renderSignList(){
+            const ui=ensureSignList();
+            const allReady=signListState==='ready';
+            const failed=signListState==='error'||signListState==='delayed';
+            const matches=(row,filter)=>filter==='all'||row.signProgress.className===filter;
+            for(const chip of ui.toolbar.querySelectorAll('[data-sign-filter]')){
+                const selected=chip.dataset.signFilter===signListFilter;
+                chip.classList.toggle('active',selected);
+                chip.setAttribute('aria-pressed',String(selected));
+            }
+            for(const value of ui.toolbar.querySelectorAll('[data-sign-summary]')){
+                value.textContent=allReady?String(signListRows.filter(row=>matches(row,value.dataset.signSummary)).length):'—';
+            }
+
+            const filtered=signListRows.filter(row=>matches(row,signListFilter));
+            ui.retry.hidden=!failed;
+            ui.rows.setAttribute('aria-busy',String(signListState==='loading'));
+            ui.status.style.color=failed?'#b91c1c':'#64748b';
+            if(signListState==='loading')ui.status.textContent='서명 문서 목록을 불러오는 중…';
+            else if(failed)ui.status.textContent=signListState==='delayed'
+                ?'서명 문서 조회가 지연되었습니다.'
+                :(signListRows.length?'일부 서명 문서 목록을 불러오지 못했습니다.':'서명 문서 목록을 불러오지 못했습니다.');
+            else if(!filtered.length)ui.status.textContent=(
+                signListFilter==='pending'?'현재 바로 서명할 문서가 없습니다.':
+                signListFilter==='completed'?'서명 완료 문서가 없습니다.':
+                signListFilter==='readonly'?'열람 전용 문서가 없습니다.':
+                auditReportList?'현재 열람하거나 서명할 감사보고서가 없습니다.':'현재 열람/서명 가능한 문서가 없습니다.');
+            else ui.status.textContent='';
+
+            ui.rows.replaceChildren(...filtered.map(({minute:m,signProgress,modeLabel})=>{
+                const item=document.createElement('div');item.className='list-item';
+                const wrap=document.createElement('div'),title=document.createElement('div'),date=document.createElement('div');
+                title.className='list-title';
+                const label=getDocTypeLabel(m.doc_type);
+                title.textContent=m.title?label+' · '+m.title:label;
+                date.className='list-sub';
+                date.textContent=formatMinutesSignKstDate(m.created_at)+' | '+modeLabel+' | '+signProgress.label;
+                wrap.append(title,date);
+                const badge=document.createElement('span');badge.className='list-status-badge '+signProgress.className;
+                badge.textContent=signProgress.label;
+                item.append(wrap,badge);
+                item.addEventListener('click',()=>openDocumentById(m.id));
+                return item;
+            }));
+        }
+
+        function stopSignListRead(){
+            const request=signListRead;signListRead=null;request?.abort();
+        }
+
+        async function loadSignList(){
+            const owner=myAuthId;
+            if(!owner||!signListAccessCurrent()||window.frameElement?.hidden)return;
+            stopSignListRead();
+            const request=new AbortController(), detailAtEntry=detailRequestVersion;
+            signListRead=request;signListRows=[];signListState='loading';myAssignedMemberDocuments=new Map();
+            const current=()=>signListRead===request&&owner===myAuthId&&signListAccessCurrent()&&!window.frameElement?.hidden;
+            renderSignList();
+            const read=work=>window.ERPReadDeadline.run(work,{signal:request.signal});
+            const array=({data,error})=>{
+                if(error||!Array.isArray(data))throw error||Error('SIGN_LIST_UNAVAILABLE');
+                return data;
+            };
+            try{
+                const [legacy,member]=await Promise.allSettled([
+                    myOfficialIds.length||isAdminUser?read(async signal=>{
+                        let docs=array(await MinutesService.listSignModeMinutes({signal}));
+                        if(auditReportList)docs=docs.filter(doc=>doc?.doc_type==='AUDIT_REPORT');
+                        if(!docs.length||!myOfficialIds.length)return {docs,signed:[]};
+                        const officials=await MinutesService.getOfficials({signal,strict:true});
+                        docs=docs.filter(doc=>{
+                            const signerIds=resolveSignerIdsForDoc(doc,officials);
+                            const relevantIds=normalizeOfficialIds(getAllMyOfficialIdsForDocFallback(doc));
+                            return signerIds.length===0||signerIds.some(id=>relevantIds.includes(String(id)));
+                        });
+                        const signed=array(await MinutesService.listSignaturesForMinutes(docs.map(doc=>doc.id),{signal}));
+                        return {docs,signed};
+                    }):Promise.resolve({docs:[],signed:[]}),
+                    auditReportList||window.ExpoRuntimeBridge?Promise.resolve([]):read(async signal=>
+                        array(await window.ERPReadDeadline.query(memberPortal('sign_list'),signal)))
                 ]);
-                if(generation!==signListRevision||owner!==myAuthId)return;
-                myAssignedMemberDocuments=new Map((Array.isArray(member.data)?member.data:[]).map(item=>[item.id,item]));
-                const signModeMinutes = legacy.data || [];
-                let targets = Array.isArray(signModeMinutes) ? signModeMinutes : [];
-                if(auditReportList)targets=targets.filter(doc=>doc?.doc_type==='AUDIT_REPORT');
-
-                if (myOfficialIds.length > 0) {
-                    const officials = await MinutesService.getOfficials();
-                    targets = targets.filter(t => {
-                        const signerIds = resolveSignerIdsForDoc(t, officials);
-                        const relevantIds = normalizeOfficialIds(getAllMyOfficialIdsForDocFallback(t));
-                        return signerIds.length === 0 || signerIds.some(id => relevantIds.includes(String(id)));
-                    });
-                }
-                targets=targets.filter(row=>!myAssignedMemberDocuments.has(row.id)).concat([...myAssignedMemberDocuments.values()]);
-
-                if (targets.length === 0) {
-                    if (requestedMinuteId && !autoOpenedRequestedMinute) {
-                        autoOpenedRequestedMinute = true;
-                        showToast('해당 문서를 찾을 수 없습니다.');
-                    }
-                    appendListMessage(listPanel, auditReportList?'현재 열람하거나 서명할 감사보고서가 없습니다.':'현재 열람/서명 가능한 문서가 없습니다.');
-                    return;
-                }
-
-                const minuteIds = targets.filter(m=>!myAssignedMemberDocuments.has(m.id)).map(m => m.id);
-                const { data: sigList } = minuteIds.length?await MinutesService.listSignaturesForMinutes(minuteIds):{data:[]};
-                if(generation!==signListRevision||owner!==myAuthId)return;
-                const signedMap = new Map((sigList || []).map(s => [String(s.minute_id) + ':' + String(s.official_id), true]));
-                const viewModels = targets.map((m) => {
-                    const isSigned = myAssignedMemberDocuments.has(m.id)?m.member_signed===true||isLocallySigned(m.id):myOfficialIds.length > 0
-                        ? (myOfficialIds.some(officialId => signedMap.get(String(m.id) + ':' + String(officialId))) || isLocallySigned(m.id))
-                        : false;
-                    const signProgress = getDocumentSignProgress(m, isSigned);
-                    const modeLabel = m.status === 'OPEN' ? '서명모드' : '열람모드';
-                    return {
-                        minute: m,
-                        isSigned,
-                        signProgress,
-                        modeLabel,
-                        isPending: signProgress.className === 'pending',
-                        isCompleted: signProgress.className === 'completed',
-                        isReadonly: signProgress.className === 'readonly'
-                    };
-                }).sort((a, b) => {
-                    const priority = (item) => item.isPending ? 0 : item.isCompleted ? 1 : 2;
-                    const prioDiff = priority(a) - priority(b);
-                    if (prioDiff !== 0) return prioDiff;
-                    const aTime = new Date(a.minute?.created_at || 0).getTime();
-                    const bTime = new Date(b.minute?.created_at || 0).getTime();
-                    return bTime - aTime;
+                if(!current())return;
+                const assigned=member.status==='fulfilled'?member.value:[];
+                myAssignedMemberDocuments=new Map(assigned.map(row=>[row.id,row]));
+                const docs=legacy.status==='fulfilled'?legacy.value.docs:[];
+                const signed=legacy.status==='fulfilled'?legacy.value.signed:[];
+                const signedMap=new Set(signed.map(row=>String(row.minute_id)+':'+String(row.official_id)));
+                const targets=docs.filter(row=>!myAssignedMemberDocuments.has(row.id)).concat(assigned);
+                signListRows=targets.map(minute=>{
+                    const isSigned=myAssignedMemberDocuments.has(minute.id)
+                        ? minute.member_signed===true||isLocallySigned(minute.id)
+                        : myOfficialIds.length>0&&(myOfficialIds.some(id=>signedMap.has(String(minute.id)+':'+String(id)))||isLocallySigned(minute.id));
+                    return {minute,signProgress:getDocumentSignProgress(minute,isSigned),modeLabel:minute.status==='OPEN'?'서명모드':'열람모드'};
+                }).sort((a,b)=>{
+                    const rank={pending:0,completed:1,readonly:2};
+                    return rank[a.signProgress.className]-rank[b.signProgress.className]
+                        || (Date.parse(b.minute.created_at)||0)-(Date.parse(a.minute.created_at)||0);
                 });
-
-                const summary = {
-                    total: viewModels.length,
-                    pending: viewModels.filter((item) => item.isPending).length,
-                    completed: viewModels.filter((item) => item.isCompleted).length,
-                    readonly: viewModels.filter((item) => item.isReadonly).length
-                };
-                listPanel.appendChild(buildListToolbar(summary));
-
-                const filteredViewModels = viewModels.filter((item) => {
-                    if (signListFilter === 'pending') return item.isPending;
-                    if (signListFilter === 'completed') return item.isCompleted;
-                    if (signListFilter === 'readonly') return item.isReadonly;
-                    return true;
-                });
-
-                if (filteredViewModels.length === 0) {
-                    const emptyMessage = signListFilter === 'pending'
-                        ? '현재 바로 서명할 문서가 없습니다.'
-                        : signListFilter === 'completed'
-                            ? '서명 완료 문서가 없습니다.'
-                            : signListFilter === 'readonly'
-                                ? '열람 전용 문서가 없습니다.'
-                                : '현재 열람/서명 가능한 문서가 없습니다.';
-                    appendListMessage(listPanel, emptyMessage);
-                    return;
-                }
-
-                filteredViewModels.forEach(({ minute: m, signProgress, modeLabel }) => {
-                    const item = document.createElement('div');
-                    item.className = 'list-item';
-
-                    const textWrap = document.createElement('div');
-                    const titleEl = document.createElement('div');
-                    titleEl.className = 'list-title';
-                    const label = getDocTypeLabel(m.doc_type);
-                    titleEl.textContent = m.title ? `${label} · ${m.title}` : label;
-
-                    const dateEl = document.createElement('div');
-                    dateEl.className = 'list-sub';
-                    dateEl.textContent = `${formatMinutesSignKstDate(m.created_at)} | ${modeLabel} | ${signProgress.label}`;
-
-                    textWrap.appendChild(titleEl);
-                    textWrap.appendChild(dateEl);
-
-                    item.appendChild(textWrap);
-                    const badgeEl = document.createElement('span');
-                    badgeEl.className = `list-status-badge ${signProgress.className}`;
-                    badgeEl.textContent = signProgress.label;
-                    item.appendChild(badgeEl);
-                    item.addEventListener('click', () => openDocumentById(m.id));
-                    listPanel.appendChild(item);
-                });
-
-                if (requestedMinuteId && !autoOpenedRequestedMinute) {
-                    autoOpenedRequestedMinute = true;
-                    const matched = targets.find((target) => String(target?.id || '') === requestedMinuteId);
-                    if (matched?.id) {
-                        await openDocumentById(matched.id);
-                    } else {
-                        showToast('해당 문서를 찾을 수 없습니다.');
+                const failures=[legacy,member].filter(part=>part.status==='rejected');
+                signListState=failures.some(part=>part.reason?.code==='ERP_READ_TIMEOUT')?'delayed':failures.length?'error':'ready';
+                renderSignList();
+                if (requestedMinuteId&&!autoOpenedRequestedMinute&&detailRequestVersion===detailAtEntry){
+                    const match=targets.find(target=>String(target?.id||'')===requestedMinuteId);
+                    if(match||signListState==='ready'){
+                        autoOpenedRequestedMinute=true;
+                        if(match?.id)await openDocumentById(match.id);
+                        else showToast('해당 문서를 찾을 수 없습니다.');
                     }
                 }
-            } catch (err) {
-                console.error('minutes_sign loadSignList error:', err);
-                renderListError('서명 문서 목록을 불러오지 못했습니다. 새로고침 후 다시 시도해주세요.');
+            }catch(_){
+                if(current()){
+                    signListRows=[];myAssignedMemberDocuments.clear();signListState='error';renderSignList();
+                }
+            }finally{
+                if(signListRead===request)signListRead=null;
             }
         }
+
+        window.addEventListener('pagehide',()=>{stopSignListRead();telegramLinkRead++;});
+        window.addEventListener('pageshow',event=>{
+            if(event.persisted&&signListState==='loading')void loadSignList();
+        });
 
         function captureMinuteDetail() {
             return { authId:myAuthId, minuteId:currentMinuteId, coopId:currentMinuteDoc?.coop_id, version:detailRequestVersion };
@@ -2210,7 +2227,8 @@ async function openDocumentById(id) {
                     if(!session){renderListError('이 조합 ERP의 전자서명 접근 권한을 확인하지 못했습니다.');return;}
                     window.CoopGovernanceTabs?.mount({page:'sign',runtime:scope.runtime,client:supabase,active:scope.isCurrent});
                 }
-                await applyMinutesSignPageTitle();
+                signListAccessCurrent=scope?scope.isCurrent:()=>true;
+                void applyMinutesSignPageTitle();
                 if(scope&&!scope.isCurrent())return;
                 const ok = await initSession(session);
                 if (!ok) return;

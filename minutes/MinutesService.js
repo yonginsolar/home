@@ -1,6 +1,6 @@
 /*
-Version: v1.0.64
-Change: 2026-12-01 - Guard document attachment writes with the selected owner and original references.
+Version: v1.0.65
+Change: 2026-12-05 - Allow scoped document and signature list reads to be cancelled.
 */
 import { supabase } from '../shared/supabase-client.js';
 
@@ -395,13 +395,13 @@ async function listMinutesAdmin(options = {}) {
     return { data: data || [], error };
 }
 
-async function listPublishedMinutes({withDocumentNumber=false}={}) {
-    const coopId = await getVisibleCoopId();
-    const { data, error } = await scopeByCoop(supabase
+async function listPublishedMinutes({withDocumentNumber=false,signal}={}) {
+    const coopId = await getVisibleCoopId({signal});
+    const { data, error } = await minuteReadQuery(scopeByCoop(supabase
         .from('minutes')
         .select('id,title,created_at,doc_type,published_at,visibility,file_urls,signer_ids,meeting_outcome'+(withDocumentNumber?',doc_no':''))
         .not('published_at', 'is', null)
-        .order('created_at', { ascending: false }), coopId);
+        .order('created_at', { ascending: false }), coopId),signal);
     return { data: data || [], error };
 }
 
@@ -418,12 +418,12 @@ async function getLatestPublishedMinuteAt() {
     return { data: latest, error: null };
 }
 
-async function listPublishedNotices({withAttachmentCount=false}={}) {
-    const coopId = await getVisibleCoopId();
-    const { data, error } = await scopeByCoop(supabase.from('coop_notices')
+async function listPublishedNotices({withAttachmentCount=false,signal}={}) {
+    const coopId = await getVisibleCoopId({signal});
+    const { data, error } = await minuteReadQuery(scopeByCoop(supabase.from('coop_notices')
         .select('id,title,category,status,is_members_only,created_at,updated_at'+(withAttachmentCount?',file_url,file_urls':''))
         .eq('status', 'published').is('source_approval_id', null)
-        .order('created_at', { ascending: false }).order('id', { ascending: false }), coopId);
+        .order('created_at', { ascending: false }).order('id', { ascending: false }), coopId),signal);
     return { data: data || [], error };
 }
 
@@ -442,13 +442,13 @@ function inferDocumentAccessScope(title) {
     return 'MEMBERS';
 }
 
-async function listLibraryDocuments() {
-    const coopId = await getVisibleCoopId();
-    const { data, error } = await scopeByCoop(supabase
+async function listLibraryDocuments({signal}={}) {
+    const coopId = await getVisibleCoopId({signal});
+    const { data, error } = await minuteReadQuery(scopeByCoop(supabase
         .from('site_documents')
         .select('id,title,event_date,version,is_current,file_url,category,access_scope,updated_at,document_group_id,revision_summary')
         .eq('category', 'doc')
-        .order('event_date', { ascending: false }), coopId);
+        .order('event_date', { ascending: false }), coopId),signal);
     const rows = Array.isArray(data) ? data : [];
     const mapped = rows.map((row) => ({
         ...row,
@@ -846,14 +846,14 @@ export const MinutesService = {
             .order('created_at', { ascending: false }), coopId);
         return { data: data || [], error };
     },
-    async listSignModeMinutes() {
-        const coopId = await getVisibleCoopId();
-        const { data, error } = await scopeByCoop(supabase
+    async listSignModeMinutes({signal}={}) {
+        const coopId = await getVisibleCoopId({signal});
+        const { data, error } = await minuteReadQuery(scopeByCoop(supabase
             .from('minutes')
             .select('id,title,created_at,status,requires_sign,signer_ids,doc_type')
             .eq('requires_sign', true)
             .in('status', ['OPEN', 'CLOSED'])
-            .order('created_at', { ascending: false }), coopId);
+            .order('created_at', { ascending: false }), coopId),signal);
         return { data: data || [], error };
     },
     listMinutesAdmin,

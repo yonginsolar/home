@@ -1,6 +1,6 @@
 /*
-Version: v1.9.4
-Change: 2026-12-03 - Read materials and scenarios together only from the documents stage.
+Version: v1.9.5
+Change: 2026-12-05 - Pass a cancellation signal to optional picker reads.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=1.0.3';
@@ -36,14 +36,15 @@ function withCoop(payload, coopId) {
   return { ...(payload || {}), coop_id: coopId };
 }
 
-async function listPackages() {
+async function listPackages({signal}={}) {
   const { coop_id: coopId } = await getRuntime();
-  const { data, error } = await scope(
+  const query = scope(
     supabase
       .from('meeting_packages')
       .select('id,meeting_type,assembly_kind,fiscal_year,title,meeting_number,meeting_date,location,status,published_minute_id,created_at,updated_at'),
     coopId
   ).order('updated_at', { ascending: false });
+  const {data,error}=await (signal?query.abortSignal(signal):query);
   return { data: data || [], error };
 }
 

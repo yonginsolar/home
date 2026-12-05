@@ -1,11 +1,11 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.20.11
-Change: 2026-12-03 - 소집 공문 뒤 회의자료, 회의자료 안에서 진행 시나리오.
+Version: v1.20.12
+Change: 2026-12-05 - 회의 목록 재진입에서 화면 안에 조회 상태와 재시도를 표시.
 */
 import { supabase } from '../shared/supabase-client.js';
-import { MinutesService } from './MinutesService.js?v=20261204-board-materials-1';
-import { MeetingPackageService } from './MeetingPackageService.js?v=1.9.4';
+import { MinutesService } from './MinutesService.js?v=1.0.65';
+import { MeetingPackageService } from './MeetingPackageService.js?v=1.9.5';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
@@ -382,6 +382,7 @@ let meetingHistoryPending = null;
 let meetingHistoryReady = false;
 let meetingDefaultsRevision = 0;
 let meetingEntryPending = null, meetingEntryRevision = 0, meetingEntryReady = false;
+let meetingPickerRead=null,meetingPickerResume=null,meetingPickerListReady=true;
 let meetingEventsBound = false, meetingLifecycleBound = false;
 let meetingDetailRead = null, meetingDetailRevision = 0, meetingDetailRetry = null;
 let agendasLoaded = false, documentsSection = '', sectionRequest = null;
@@ -1002,6 +1003,7 @@ function packageItemHtml(row) {
 }
 
 function renderPackages() {
+  if(!meetingPickerListReady)return;
   const past = state.packages.filter(isArchivedPackage)
     .sort((a, b) => String(b.meeting_date).localeCompare(String(a.meeting_date))
       || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
@@ -1034,8 +1036,64 @@ async function loadPackages(selectId = null) {
   const { data, error } = await MeetingPackageService.listPackages();
   if (error) throw error;
   state.packages = data;
+  if(!meetingPickerRead&&!meetingPickerResume){
+    meetingPickerListReady=true;
+    setMeetingPickerReadStatus();
+  }
   renderPackages();
   if (selectId) await openPackage(selectId, { internal: true });
+}
+
+function setMeetingPickerReadStatus(message='',retry=false){
+  $('meetingPickerReadStatus').hidden=!message;
+  $('meetingPickerReadMessage').textContent=message;
+  $('retryMeetingPicker').hidden=!retry;
+  $('packageList').setAttribute('aria-busy',String(!!meetingPickerRead&&!retry));
+}
+
+function clearMeetingPickerRows(){
+  meetingPickerListReady=false;
+  $('packageList').replaceChildren();$('pastPackageList').replaceChildren();
+  $('pastMeetingCount').textContent='—';
+}
+
+function cancelMeetingPickerRead(message=''){
+  meetingPickerResume?.disconnect();meetingPickerResume=null;
+  const request=meetingPickerRead;meetingPickerRead=null;
+  request?.abort();
+  if(request&&message)setMeetingPickerReadStatus(message,true);
+}
+
+async function readMeetingPicker(){
+  if(!meetingEntryReady||meetingPickerRead||guidedRoute()||window.frameElement?.hidden)return;
+  const owner=meetingDetailOwner(),request=new AbortController();
+  meetingPickerRead=request;
+  const current=()=>meetingPickerRead===request&&owner===meetingDetailOwner()&&meetingEntryReady&&!guidedRoute()&&!window.frameElement?.hidden;
+  clearMeetingPickerRows();setMeetingPickerReadStatus('회의 목록을 불러오는 중…');
+  try{
+    const {data,error}=await window.ERPReadDeadline.run(signal=>MeetingPackageService.listPackages({signal}),{signal:request.signal});
+    if(!current())return;
+    if(error||!Array.isArray(data))throw error||Error('MEETING_LIST_UNAVAILABLE');
+    state.packages=data;meetingPickerListReady=true;
+    setMeetingPickerReadStatus();renderPackages();
+  }catch(error){
+    if(current())setMeetingPickerReadStatus(error?.code==='ERP_READ_TIMEOUT'?'회의 목록 조회가 지연되었습니다.':'회의 목록을 불러오지 못했습니다.',true);
+  }finally{
+    if(meetingPickerRead===request){meetingPickerRead=null;$('packageList').removeAttribute('aria-busy');}
+  }
+}
+
+function resumeMeetingPicker(){
+  const frame=window.frameElement,owner=meetingDetailOwner();
+  cancelMeetingPickerRead();
+  clearMeetingPickerRows();setMeetingPickerReadStatus('회의 목록을 불러오는 중…');
+  if(!frame?.hidden){void readMeetingPicker();return;}
+  meetingPickerResume=new MutationObserver(()=>{
+    if(frame.hidden)return;
+    meetingPickerResume?.disconnect();meetingPickerResume=null;
+    if(owner===meetingDetailOwner())void readMeetingPicker();
+  });
+  meetingPickerResume.observe(frame,{attributes:true,attributeFilter:['hidden']});
 }
 
 function renderEditorHeader() {
@@ -3854,6 +3912,7 @@ function bindEvents() {
   $('backToDocuments').addEventListener('click', () => { location.href = '../erp/governance.html'; });
   $('newPackageButton').addEventListener('click', () => { if (meetingEntryReady) void runAction(openNewPackage); });
   $('retryMeetingEntry').addEventListener('click', () => { void init(); });
+  $('retryMeetingPicker').addEventListener('click',()=>void readMeetingPicker());
   $('newPackageModal').addEventListener('keydown', event => {
     const modal = $('newPackageModal');
     if (!modal.classList.contains('show') || window.frameElement?.hidden || event.defaultPrevented
@@ -4140,12 +4199,13 @@ function bindMeetingLifecycle() {
   if(window.frameElement)new MutationObserver(records=>{
     if(window.frameElement.hidden || records.some(record=>record.oldValue===null)){invalidateNewPackagePreparation();invalidateMeetingDetailRead();}
     if(window.frameElement.hidden){
+      cancelMeetingPickerRead('회의 목록 조회가 중단되었습니다.');
       cancelSectionRead();
       if(meetingEntryReady&&!guidedRoute())$('meetingPicker').hidden=false;
       clearAssemblyBookletRequest();freezeDocumentEditing();
     }else {if(pendingSection(state.currentStep))switchStep(state.currentStep);void refreshDocumentEditState();}
   }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
-  window.addEventListener('pagehide',()=>{invalidateNewPackagePreparation();invalidateMeetingDetailRead();cancelSectionRead();freezeDocumentEditing();});
+  window.addEventListener('pagehide',()=>{cancelMeetingPickerRead('회의 목록 조회가 중단되었습니다.');invalidateNewPackagePreparation();invalidateMeetingDetailRead();cancelSectionRead();freezeDocumentEditing();});
   window.addEventListener('pageshow',event=>{
     if(event.persisted&&meetingEntryReady&&!guidedRoute())$('meetingPicker').hidden=false;
   });
@@ -4162,6 +4222,7 @@ function bindMeetingEntry() {
     if (event === 'SIGNED_OUT' || (session?.user?.id && expected && session.user.id !== expected)) {
       clearAssemblyBookletRequest();
       meetingEntryRevision++; meetingEntryReady = false;
+      cancelMeetingPickerRead();clearMeetingPickerRows();setMeetingPickerReadStatus();
       $('meetingPicker').hidden=true;
       setMeetingEntryStatus('로그인 상태가 바뀌었습니다. 다시 불러오기를 눌러 주세요.', true);
       invalidateNewPackagePreparation();
@@ -4246,7 +4307,8 @@ async function initializeMeetingPage(request) {
       if(owner===meetingDetailOwner()&&guidedRoute()?.href===route.href){window.ErpBoardFlow.adopt(status);renderEditorHeader();}
       return;
     }
-    await loadPackages();
+    if(!route){resumeMeetingPicker();return;}
+    await boundedMeetingRead(()=>loadPackages());
   }});
   window.ErpWorkspaceTask.requestPrint = () => { if (!meetingEntryReady||pendingSection('documents')) return; return state.current?.meeting_type === 'BOARD' ? reviewedMeetingAction(printActiveDocument) : window.print(); };
   const requestedAssembly=new URLSearchParams(location.search).get('assembly');
@@ -4268,6 +4330,7 @@ async function initializeMeetingPage(request) {
     if(!current())return;
     if(packageResult.error)throw packageResult.error;
     state.packages=packageResult.data||[];
+    meetingPickerListReady=true;setMeetingPickerReadStatus();
     renderPackages();
   }
   bindMeetingLifecycle();

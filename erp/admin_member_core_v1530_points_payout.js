@@ -5889,20 +5889,55 @@ return `<tr>
 }).join('');
 }
 
-// 1. 문서 목록 불러오기
-async function fetchDocs() {
-const { data, error } = await scopeAdminTenant(_supabase.from('site_documents').select('*'))
-  .eq('category', 'doc')
-  .order('event_date', { ascending: false })
-  .order('updated_at', { ascending: false });
-const tbody = document.getElementById('docListBody');
-tbody.innerHTML = '';
-
-if (error) {
-CoopSafeLog.error("[fetchDocs] failed:", error);
-tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-danger">문서를 불러오지 못했습니다.</td></tr>';
-return;
+let adminRulesRead=null, adminRulesResume=null;
+function adminRulesOwner(){
+    return JSON.stringify([adminCertificateAuthId,g_adminMemberRuntime?.coop_id]);
 }
+function adminRulesVisible(){
+    return !!adminCertificateAuthId&&!!g_adminMemberRuntime?.coop_id&&g_adminMemberRuntime.is_active!==false
+        &&canAccessAdminMemberTab('site')&&document.getElementById('tab-site')?.classList.contains('active')
+        &&document.getElementById('sub-docs')?.classList.contains('active')&&!window.frameElement?.hidden;
+}
+function setAdminRulesStatus(message='',retry=false){
+    const notice=document.getElementById('adminRulesReadNotice'),status=document.getElementById('adminRulesReadStatus');
+    status.textContent=message;notice.hidden=!message;status.classList.toggle('text-danger',retry);
+    document.getElementById('adminRulesReadRetry').hidden=!retry;
+}
+function cancelAdminRulesRead(){
+    const request=adminRulesRead;adminRulesRead=null;request?.abort();
+    document.getElementById('docListBody')?.removeAttribute('aria-busy');
+}
+
+async function fetchDocs({replace=false}={}){
+    if(!adminRulesVisible()||(adminRulesRead&&!replace))return;
+    cancelAdminRulesRead();
+    const owner=adminRulesOwner(),request=new AbortController(),tbody=document.getElementById('docListBody');
+    adminRulesRead=request;tbody.replaceChildren();tbody.setAttribute('aria-busy','true');
+    const current=()=>adminRulesRead===request&&owner===adminRulesOwner()&&adminRulesVisible();
+    setAdminRulesStatus('규정·정관 목록을 불러오는 중…');
+    try{
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+            scopeAdminTenant(_supabase.from('site_documents').select('*')).eq('category','doc')
+                .order('event_date',{ascending:false}).order('updated_at',{ascending:false}),signal),{signal:request.signal});
+        if(!current())return;
+        if(error||!Array.isArray(data))throw error||Error('RULES_LIST_UNAVAILABLE');
+        renderAdminRuleList(tbody,data);setAdminRulesStatus();
+    }catch(error){
+        if(current())setAdminRulesStatus(error?.code==='ERP_READ_TIMEOUT'?'규정·정관 목록 조회가 지연되었습니다.':'규정·정관 목록을 불러오지 못했습니다.',true);
+    }finally{
+        if(adminRulesRead===request){adminRulesRead=null;tbody.removeAttribute('aria-busy');}
+    }
+}
+function resumeAdminRulesRead(){
+    if(!window.frameElement?.hidden){void fetchDocs();return;}
+    cancelAdminRulesRead();
+    adminRulesResume=adminRulesOwner();
+    document.getElementById('docListBody').replaceChildren();
+    setAdminRulesStatus('규정·정관 목록을 불러오는 중…');
+}
+document.getElementById('adminRulesReadRetry')?.addEventListener('click',()=>void fetchDocs());
+
+function renderAdminRuleList(tbody,data){
 
 if(!data || data.length === 0) {
 tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-muted">등록된 문서가 없습니다.</td></tr>';
@@ -6123,7 +6158,7 @@ async function saveDoc() {
         if (error) myAlert('저장 실패: ' + error.message, 'error');
         else {
             bootstrap.Modal.getInstance(document.getElementById('docModal'))?.hide();
-            fetchDocs();
+            void fetchDocs({replace:true});
         }
     } catch (_) {
         if (current()) myAlert('저장 결과를 확인하지 못했습니다. 목록을 확인해 주세요.', 'error');
@@ -10076,6 +10111,8 @@ function bindAdminCertificateContext(authId) {
             invalidateAdminCertificatePreparation();
             invalidateMemberRosterRead();
             adminCertificateAuthId = '';
+            adminRulesResume=null;cancelAdminRulesRead();
+            document.getElementById('docListBody')?.replaceChildren();
             pendingPointsView='';
             try{sessionStorage.removeItem(pointsPayoutIntentKey);}catch(_){}
             pauseHcrecReferralWorkspace();
@@ -10109,6 +10146,7 @@ function bindAdminCertificateContext(authId) {
             invalidateMemberRosterRead();
             window.MemberDemographics?.pauseOtherList(true);
             if (frame.hidden) {
+                adminRulesResume=null;cancelAdminRulesRead();
                 invalidateDonationListRead();
                 invalidateMemberInformationList();
                 invalidateUsageLedgerRead();
@@ -10119,6 +10157,8 @@ function bindAdminCertificateContext(authId) {
                 window.ContributionCertPreview?.clear();
                 if (typeof pauseMemberImportRead === 'function') pauseMemberImportRead();
             } else {
+                const rules=adminRulesResume;adminRulesResume=null;
+                if(rules&&rules===adminRulesOwner())void fetchDocs();
                 void openMemberReferralDetail();
                 const dashboard = adminDashboardResume;
                 adminDashboardResume = null;
@@ -10145,7 +10185,7 @@ function bindAdminCertificateContext(authId) {
         observer.observe(frame, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
         window.addEventListener('pagehide', () => {invalidateMemberRosterRead();observer.disconnect();memberFundListResume=null;memberFundRefreshSequence++;}, { once: true });
     }
-    window.addEventListener('pagehide', () => { ++memberNoticeIntent;window.AdminMemberSite?.cancelPendingPhoto?.();cancelMemberFamilyRead(); cancelMemberConsultRead(); invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); });
+    window.addEventListener('pagehide', () => { adminRulesResume=null;cancelAdminRulesRead();++memberNoticeIntent;window.AdminMemberSite?.cancelPendingPhoto?.();cancelMemberFamilyRead(); cancelMemberConsultRead(); invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); clearMemberReferralDetail(); } else { void openMemberReferralDetail(); } });
 }
 
@@ -12827,7 +12867,7 @@ async function initializeAdminMember() {
         window.ErpWorkspaceResume.register({modules:runtimeModuleKeys,refresh:async()=>{
             const pane=document.querySelector('.main-content > .tab-pane.active')?.id;
             if(pane==='tab-notices')await fetchNotices();
-            else if(ADMIN_MEMBER_PAGE_SCOPE==='documents_admin'&&pane==='tab-site')await fetchDocs();
+            else if(ADMIN_MEMBER_PAGE_SCOPE==='documents_admin'&&pane==='tab-site')resumeAdminRulesRead();
             // Website settings and their live preview are editors, not refreshable lists.
         }});
     }

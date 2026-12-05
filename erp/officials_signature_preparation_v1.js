@@ -6,6 +6,7 @@
     let officialSignGroups = {}, signatureTelegramStatusMap = {};
     let sealPreviewModal;
     let currentSignatureFilter = 'all', signatureListRequest = null, signatureListSequence = 0;
+    let signatureRosterState='idle', telegramState='idle', telegramRead=null;
     const sealUploads = new Map();
     let sealPreviewSequence = 0, expoExampleBusy = false;
     const expoExamplePending = new Map();
@@ -70,12 +71,39 @@
       });
     }
 
-    async function loadSignatureTelegramStatusMap(isCurrent = () => true) {
-      const nextMap = {};
+    function syncReadStatus(){
+      const status=root.querySelector('[data-signature-read-status]'),retry=root.querySelector('[data-signature-refresh]');
+      const rosterError=['error','delayed'].includes(signatureRosterState);
+      const telegramError=['error','delayed'].includes(telegramState);
+      const text=signatureRosterState==='loading'?'서명 준비 목록을 불러오는 중…'
+        :signatureRosterState==='delayed'?'서명 준비 목록 조회가 지연되었습니다.'
+        :signatureRosterState==='error'?'서명 준비 목록을 불러오지 못했습니다.'
+        :telegramState==='loading'?'Telegram 연결 상태를 확인 중입니다.'
+        :telegramState==='delayed'?'Telegram 연결 상태 조회가 지연되었습니다.'
+        :telegramError?'Telegram 연결 상태를 확인하지 못했습니다.':'';
+      status.textContent=text;status.hidden=!text;status.classList.toggle('text-danger',rosterError||telegramError);
+      retry.hidden=!(rosterError||telegramError);
+    }
+
+    function syncTelegramCells(){
+      root.querySelectorAll('#officialSignBody tr[data-signature-key]').forEach(row=>{
+        const group=officialSignGroups[row.dataset.signatureKey];
+        if(group&&!group.is_external)row.querySelector('[data-signature-telegram]').innerHTML=buildSignatureTelegramStatusHtml(group.member_id);
+      });
+      updateSignatureSummary(officialSignGroups);applySignatureFilter();syncReadStatus();
+    }
+    async function loadSignatureTelegramStatusMap(){
+      if(!isVisible()||telegramRead||signatureRosterState!=='ready')return;
+      const owner=currentUser,coop=currentCoopId,seq=signatureListSequence,request=new AbortController();
+      telegramRead=request;telegramState='loading';signatureTelegramStatusMap={};syncTelegramCells();
+      const current=()=>telegramRead===request&&owner===currentUser&&coop===currentCoopId&&seq===signatureListSequence&&isVisible();
       try {
-        const { data, error } = await _supabase.rpc('signature_admin_list_telegram_link_statuses');
-        if (error) throw error;
-        (Array.isArray(data) ? data : []).forEach((row) => {
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+          _supabase.rpc('signature_admin_list_telegram_link_statuses'),signal),{signal:request.signal});
+        if(!current())return;
+        if(error||!Array.isArray(data))throw error||Error('SIGNATURE_TELEGRAM_STATUS_UNAVAILABLE');
+        const nextMap={};
+        data.forEach((row) => {
           const memberId = String(row?.member_id || '').trim();
           if (!memberId) return;
           nextMap[memberId] = {
@@ -83,10 +111,12 @@
             linked_at: String(row?.linked_at || '').trim()
           };
         });
-      } catch (error) {
-        console.warn('signature telegram admin status load failed:', error?.message || error);
+        signatureTelegramStatusMap=nextMap;telegramState='ready';syncTelegramCells();
+      }catch(error){
+        if(current()){telegramState=error?.code==='ERP_READ_TIMEOUT'?'delayed':'error';syncTelegramCells();}
+      }finally{
+        if(telegramRead===request)telegramRead=null;
       }
-      if (isCurrent()) signatureTelegramStatusMap = nextMap;
     }
 
     function buildSignatureTelegramStatusHtml(memberId) {
@@ -94,6 +124,8 @@
       if (!safeMemberId) {
         return '<span class="text-muted small">대상 없음</span>';
       }
+      if(telegramState!=='ready')return telegramState==='loading'||telegramState==='idle'
+        ?'<span class="text-muted small">확인 중</span>':'<span class="text-muted small">확인하지 못함</span>';
       const status = signatureTelegramStatusMap[safeMemberId];
       if (!status?.linked) {
         return '<span class="badge bg-secondary">미연결</span>';
@@ -121,36 +153,39 @@
       const totalEl = document.getElementById('signatureSummaryTotal');
       const registeredEl = document.getElementById('signatureSummaryRegistered');
       const missingEl = document.getElementById('signatureSummaryMissing');
-      const telegramEl = document.getElementById('signatureSummaryTelegram');
+      const telegramEl = document.getElementById('signatureSummary텔레그램');
       const bannerEl = document.getElementById('signatureOpsBanner');
-      if (totalEl) totalEl.textContent = String(total);
-      if (registeredEl) registeredEl.textContent = String(registered);
-      if (missingEl) missingEl.textContent = String(missing);
-      if (telegramEl) telegramEl.textContent = String(telegramLinked);
+      const ready=signatureRosterState==='ready', telegramKnown=telegramState==='ready';
+      if (totalEl) totalEl.textContent = ready?String(total):'—';
+      if (registeredEl) registeredEl.textContent = ready?String(registered):'—';
+      if (missingEl) missingEl.textContent = ready?String(missing):'—';
+      if (telegramEl) telegramEl.textContent = ready&&telegramKnown?String(telegramLinked):'—';
 
       if (bannerEl) {
+        if(!ready){bannerEl.classList.add('d-none');bannerEl.replaceChildren();return;}
         if (window.ExpoRuntimeBridge) {
           bannerEl.className = 'alert alert-info';
           bannerEl.textContent = '🖊️ 체험용 예시 서명을 준비해 보세요. 알림은 시연 표시로 확인할 수 있어요.';
           bannerEl.classList.remove('d-none');
           return;
         }
+        if(!telegramKnown&&!missing){bannerEl.classList.add('d-none');bannerEl.replaceChildren();return;}
         const telegramMissing = Math.max(0, telegramEligible.length - telegramLinked);
         const actionButtons = [];
         if (missing > 0) {
           actionButtons.push('<button type="button" class="btn btn-sm btn-outline-primary" data-signature-filter="missing">미등록자 보기</button>');
         }
-        if (telegramMissing > 0) {
+        if (telegramKnown&&telegramMissing > 0) {
           actionButtons.push('<button type="button" class="btn btn-sm btn-outline-primary" data-signature-filter="telegram_missing">Telegram 미연결 보기</button>');
         }
-        if (missing === 0 && telegramMissing === 0) {
+        if (missing === 0 && telegramKnown && telegramMissing === 0) {
           bannerEl.className = 'alert alert-success';
           bannerEl.innerHTML = '서명 이미지와 Telegram 연결이 필요한 대상의 준비가 완료되었습니다. 비조합원 이사는 본인 인증 후 서명 링크로 참여합니다.';
         } else {
           bannerEl.className = 'alert alert-warning';
           bannerEl.innerHTML = `
             <div class="fw-bold mb-1">서명 운영 전 확인이 필요한 항목이 있습니다.</div>
-            <div class="small mb-2">서명 이미지 미등록 ${missing}명 / Telegram 미연결 ${telegramMissing}명</div>
+            <div class="small mb-2">서명 이미지 미등록 ${missing}명${telegramKnown?' / Telegram 미연결 '+telegramMissing+'명':''}</div>
             <div class="d-flex gap-2 flex-wrap">${actionButtons.join('')}</div>
           `;
         }
@@ -187,6 +222,7 @@
         return entries.filter((group) => !!group?.seal_url);
       }
       if (filter === 'telegram_missing') {
+        if(telegramState!=='ready')return [];
         return entries.filter((group) => {
           if (group?.is_external) return false;
           const memberId = String(group?.member_id || '').trim();
@@ -260,22 +296,31 @@
 
     async function loadOfficialSignatures(allowHidden=false) {
       if (root.hidden || !currentUser || !currentCoopId || (!allowHidden && !isVisible())) return;
-      root.querySelector('[data-signature-refresh]').hidden = true;
       const body = document.getElementById('officialSignBody');
       if (!body) return;
       // Filtering never destroys file input nodes. A refresh must also preserve a selected upload.
-      if (hasPendingSignatureUpload()) { applySignatureFilter(); return; }
-      if (signatureListRequest) return signatureListRequest;
+      if (hasPendingSignatureUpload()) {
+        applySignatureFilter();
+        if(signatureRosterState==='ready'&&(telegramState==='loading'||telegramState==='idle'))void loadSignatureTelegramStatusMap();
+        return;
+      }
+      if (signatureListRequest) return signatureListRequest.promise;
       const owner = currentUser, coopId = currentCoopId, sequence = ++signatureListSequence;
       const isCurrent = () => owner === currentUser && coopId === currentCoopId && sequence === signatureListSequence && !root.hidden && (allowHidden || isVisible());
-      const request = loadSignatureRows(body, isCurrent).catch(() => {
+      telegramRead?.abort();telegramRead=null;telegramState='idle';signatureTelegramStatusMap={};
+      signatureRosterState='loading';officialSignGroups={};
+      body.replaceChildren();body.setAttribute('aria-busy','true');updateSignatureSummary({});syncReadStatus();
+      const request={controller:new AbortController()};
+      signatureListRequest=request;
+      request.promise = loadSignatureRows(body, isCurrent,request.controller.signal).catch(error => {
         if (isCurrent()) {
-          showAlert('서명 목록을 불러오지 못했습니다.', 'danger');
-          root.querySelector('[data-signature-refresh]').hidden = false;
+          signatureRosterState=error?.code==='ERP_READ_TIMEOUT'?'delayed':'error';
+          officialSignGroups={};body.replaceChildren();updateSignatureSummary({});syncReadStatus();
         }
-      }).finally(() => { if (signatureListRequest === request) signatureListRequest = null; });
-      signatureListRequest = request;
-      return signatureListRequest;
+      }).finally(() => {
+        if(signatureListRequest===request){signatureListRequest=null;body.removeAttribute('aria-busy');}
+      });
+      return request.promise;
     }
 
     function hasPendingSignatureUpload() {
@@ -288,52 +333,41 @@
         row.hidden = !visible.has(row.dataset.signatureKey);
       });
       const empty = document.getElementById('signatureFilterEmpty');
-      if (empty) empty.hidden = visible.size > 0;
+      if (empty) empty.hidden = signatureRosterState!=='ready'||visible.size > 0
+        || (currentSignatureFilter==='telegram_missing'&&telegramState!=='ready');
     }
 
-    async function loadSignatureRows(body, isCurrent) {
-      body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">불러오는 중입니다...</td></tr>';
-
-      const { data: officials, error } = await scopeByTenant(_supabase
-        .from('coop_officials')
-        .select('id, member_id, name, role, category, seal_url, status')
-        .or('status.eq.active,status.is.null,status.eq.""')
-        .in('category', ['delegate', 'executive', 'election_comm'])
-        .order('status', { ascending: true })
-        .order('role', { ascending: true }));
-      if (!isCurrent() || hasPendingSignatureUpload()) return;
-
-      if (error || !Array.isArray(officials)) {
-        root.querySelector('[data-signature-refresh]').hidden = false;
-        body.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">임원 정보를 불러오지 못했습니다.</td></tr>';
-        showAlert('서명 목록 로드 실패: ' + (error?.message || 'Unknown error'), 'danger');
-        return;
-      }
-
-      const filtered = officials.filter((row) => !row.status || row.status === 'active');
+    async function loadSignatureRows(body,isCurrent,parentSignal) {
+      const {filtered,memberMap}=await window.ERPReadDeadline.run(async signal=>{
+        const query=scopeByTenant(_supabase.from('coop_officials')
+          .select('id, member_id, name, role, category, seal_url, status')
+          .or('status.eq.active,status.is.null,status.eq.""')
+          .in('category',['delegate','executive','election_comm']).order('status',{ascending:true}).order('role',{ascending:true}));
+        const {data,error}=await window.ERPReadDeadline.query(query,signal);
+        if(error||!Array.isArray(data))throw error||Error('SIGNATURE_ROSTER_UNAVAILABLE');
+        const filtered=data.filter(row=>!row.status||row.status==='active');
+        const ids=[...new Set(filtered.map(row=>row.member_id).filter(id=>id&&!String(id).startsWith('external:')))];
+        const memberMap=new Map();
+        if(signal.aborted)return {filtered:[],memberMap};
+        if(ids.length){
+          const names=scopeByTenant(_supabase.from('coop_members').select('member_id, name').in('member_id',ids));
+          const {data:members,error:memberError}=await window.ERPReadDeadline.query(names,signal);
+          if(memberError)throw memberError;
+          for(const member of (members||[]))memberMap.set(member.member_id,member.name);
+        }
+        return {filtered,memberMap};
+      },{signal:parentSignal});
+      if(!isCurrent()||hasPendingSignatureUpload())return;
+      signatureRosterState='ready';
+      telegramState=filtered.some(row=>row.member_id&&!String(row.member_id).startsWith('external:'))?'idle':'ready';
       if (filtered.length === 0) {
         body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">등록된 활성 임원 정보가 없습니다.</td></tr>';
         officialSignGroups = {};
         signatureTelegramStatusMap = {};
         updateSignatureSummary({});
+        syncReadStatus();
         return;
       }
-
-      await loadSignatureTelegramStatusMap(isCurrent);
-      if (!isCurrent()) return;
-
-      const memberIds = [...new Set(filtered.map((row) => row.member_id).filter((id) => id && !String(id).startsWith('external:')))];
-      let memberMap = {};
-      if (memberIds.length > 0) {
-        const { data: members } = await scopeByTenant(_supabase
-          .from('coop_members')
-          .select('member_id, name')
-          .in('member_id', memberIds));
-        (members || []).forEach((row) => {
-          memberMap[row.member_id] = row.name;
-        });
-      }
-      if (!isCurrent() || hasPendingSignatureUpload()) return;
 
       const groups = {};
       const groupKeys = [];
@@ -362,8 +396,8 @@
           groups[key].seal_url = row.seal_url;
           groups[key].sealRows.push([row.id,row.seal_url]);
         }
-        if (!groups[key].display_name && (memberMap[row.member_id] || row.name)) {
-          groups[key].display_name = memberMap[row.member_id] || row.name;
+        if (!groups[key].display_name && (memberMap.get(row.member_id) || row.name)) {
+          groups[key].display_name = memberMap.get(row.member_id) || row.name;
         }
       });
       officialSignGroups = groups;
@@ -411,7 +445,7 @@
             </td>
             <td>${escapeHtml(displayCategory)}</td>
             <td>${roleText}</td>
-            <td>${telegramStatus}</td>
+            <td data-signature-telegram>${telegramStatus}</td>
             <td>
               <div class="d-flex flex-column gap-2">
                 <div>${sealStatus}</div>
@@ -436,6 +470,8 @@
       body.querySelectorAll('button[data-preview-key]').forEach((btn) => {
         btn.addEventListener('click', () => previewOfficialSeal(btn.getAttribute('data-preview-key')));
       });
+      syncReadStatus();
+      if(telegramState==='idle')void loadSignatureTelegramStatusMap();
     }
 
     async function deleteOfficialSeal(groupKey, button) {
@@ -682,7 +718,10 @@
         const button = event.target.closest('button');
         if (!button || !isVisible()) return;
         if (button.hasAttribute('data-signature-copy')) copySignatureLoginLink();
-        if (button.hasAttribute('data-signature-refresh')) loadOfficialSignatures();
+        if (button.hasAttribute('data-signature-refresh')) {
+          if(signatureRosterState==='ready')void loadSignatureTelegramStatusMap();
+          else void loadOfficialSignatures();
+        }
         if (button.dataset.signatureFilter) setSignatureFilter(button.dataset.signatureFilter);
         if (button.dataset.deleteKey) deleteOfficialSeal(button.dataset.deleteKey,button);
       });
@@ -690,7 +729,11 @@
     function suspend() {
       ++sealPreviewSequence;
       ++signatureListSequence;
+      const haltedTelegram=!!telegramRead;
+      signatureListRequest?.controller.abort();telegramRead?.abort();telegramRead=null;
       signatureListRequest = null;
+      if(haltedTelegram){telegramState='error';syncTelegramCells();}
+      document.getElementById('officialSignBody')?.removeAttribute('aria-busy');
       if(sealPreviewModal?.open)sealPreviewModal.close();
     }
     function clear() {
@@ -699,10 +742,12 @@
       currentCoopId = '';
       officialSignGroups = {};
       signatureTelegramStatusMap = {};
+      signatureRosterState='idle';telegramState='idle';
       expoExamplePending.clear();
       currentSignatureFilter = 'all';
       clearAlert();
       updateSignatureSummary({});
+      syncReadStatus();
       document.getElementById('officialSignBody').replaceChildren();
       document.getElementById('sealPreviewBody').replaceChildren();
       document.getElementById('signatureFilter').value = 'all';

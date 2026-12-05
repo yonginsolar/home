@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.17.19 | 감사 발송일 재조회 -->
+<!-- Version: v1.17.20 | 회의 목록 재진입 조회 복구 -->
 <html lang="ko">
 <head>
   <script>window.__COOP_ROUTE_APP__ = 'erp';</script>
@@ -10,6 +10,7 @@
   <script>console.log('[Version] ui.20261013.1 | meeting_workspace.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -18,7 +19,7 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261203-notice-first-1" integrity="sha384-NRDr/PS5aJ+reWkvYwQd02zBH7x5wQq8vk/o9DbhZ3+KSlMs+EuHZ9tHYk4odjaf" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.17.19 | meeting_workspace.html');</script>
+  <script>console.log('[Version] v1.17.20 | meeting_workspace.html');</script>
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
@@ -445,6 +446,10 @@
       <aside class="panel sidebar" id="meetingPicker" hidden aria-labelledby="meetingPickerTitle">
         <div class="panel-head"><h2 id="meetingPickerTitle">진행 중인 회의</h2></div>
         <p class="notice" id="assemblyBookletJumpHint" hidden>자료집을 볼 정기총회를 선택하세요.</p>
+        <div id="meetingPickerReadStatus" class="notice" hidden>
+          <span id="meetingPickerReadMessage" role="status"></span>
+          <button id="retryMeetingPicker" type="button" class="btn" hidden>다시 불러오기</button>
+        </div>
         <div class="package-list" id="packageList"></div>
         <details class="past-meetings" id="pastMeetings">
           <summary>지난 회의 <span id="pastMeetingCount">0</span></summary>
@@ -814,6 +819,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v1.js?v=20261203-batch2-1" integrity="sha384-HUDACgA5ZZbGfoTyXKdN0kZloxc4R0MyaPwjzyFa1m6VP4mFxZyMQHqPcnLQL0pZ" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v20.js?v=20261204-board-materials-1" integrity="sha384-HmufAdl9AuPI1fGIs8b3gegeiEc8jhfJAraF7VprRrPpF7YJd0sISTlLfOB9rlh0" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v20.js?v=1.20.12" integrity="sha384-x8iNMWo8jVevxaeckLJCLwxFoxsCDRbQtZmNBv6SzA10ALXC3s87gfPiL9WeAuo5" crossorigin="anonymous"></script>
 </body>
 </html>

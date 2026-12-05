@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.517
+Version: v1.0.518
 Change: 2026-11-22 - 조합원 관리 권한 확인과 목록 갱신 분리.
 -->
 <html lang="ko">
@@ -15,6 +15,7 @@ Change: 2026-11-22 - 조합원 관리 권한 확인과 목록 갱신 분리.
   <script>console.log('[Version] ui.20261013.1 | admin_member.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261005.1">
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
@@ -83,7 +84,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="admin_member_core_v1530_points_payout.js?v=20261203-dividend-corp-1" as="script" fetchpriority="high" integrity="sha384-7Z6QJhV69FvVu3yZqqucYTm3QDq0aPvRsWDV1rN2iOIWXmBUa0OeYIW1X0Nvw93v" crossorigin="anonymous">
+<link rel="preload" href="admin_member_core_v1530_points_payout.js?v=20261205-rules-read-1" as="script" fetchpriority="high" integrity="sha384-tcL1PEfqxlPNqBAVjGZpthqzmwVXFUtf+TMfvCr4lk1Kw5X2kwN3tMaDdnCfOVVH" crossorigin="anonymous">
 <script src="member_admission_policy.js?v=1.1.2" defer></script>
 <script src="member_application_manage.js?v=1.3.0" defer></script>
 <script src="member_admission_admin.js?v=1.3.0" defer></script>
@@ -2700,6 +2701,10 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <tbody id="docListBody"></tbody>
 </table>
 </div>
+<div id="adminRulesReadNotice" class="small text-muted my-2" hidden>
+<span id="adminRulesReadStatus" role="status"></span>
+<button id="adminRulesReadRetry" class="btn btn-sm btn-outline-secondary ms-2" type="button" hidden>다시 불러오기</button>
+</div>
 </div>
 
 
@@ -4949,7 +4954,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.524';
 <script src="/shared/hcrec_about_presentation.js?v=1.1.0" integrity="sha384-FqmOZt29+jqQv0Zg6Hv0SxsHOxDnjV2S50Otuq6RerH4MYIxYOwah29rPwyEMsDQ" crossorigin="anonymous"></script>
 <script src="member_sms_export.js?v=1.0.0"></script>
 <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="admin_member_core_v1530_points_payout.js?v=20261203-dividend-corp-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-7Z6QJhV69FvVu3yZqqucYTm3QDq0aPvRsWDV1rN2iOIWXmBUa0OeYIW1X0Nvw93v" crossorigin="anonymous"></script>
+<script src="admin_member_core_v1530_points_payout.js?v=20261205-rules-read-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-tcL1PEfqxlPNqBAVjGZpthqzmwVXFUtf+TMfvCr4lk1Kw5X2kwN3tMaDdnCfOVVH" crossorigin="anonymous"></script>
 <script src="dividend_workflow.js?v=20261203-dividend-corp-1" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-d9fPfpaft+r+8Z7h6QEMReQcKPG+TbASrtOkVZhuJqbuHi1ypH0I1QObkDEta/pA" crossorigin="anonymous"></script>
 <script src="dividend_legacy_safety.js?v=1.0.2" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-Cc6gGADTKCTHS/hgV1vc7BaFptSY9wlIzlJHP4Lueym2Xd6Knye8o6QTH9LiXaH9" crossorigin="anonymous"></script>
 <script src="dividend_policy.js?v=1.0.0" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-5IWika7+CSj08VLzNWnCBnva1BFcnkKLVPpGoEbZij3dMuYg19Jc7na6bNrdzZ4t" crossorigin="anonymous"></script>
