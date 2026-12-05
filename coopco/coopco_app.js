@@ -22,6 +22,9 @@ void (async () => {
       global:{headers:{'x-public-host':location.hostname}}}
   );
   const allowedOrigins = new Set(['https://www.yonginsolar.kr','https://hcrec.kr']);
+  const canStartHandoff=Boolean(location.origin==='https://coopco.kr'&&globalThis.crypto?.subtle&&navigator.locks?.request);
+  const signaturePath='/minutes/minutes_sign?minuteId=';
+  const signatureId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const number = new Intl.NumberFormat('ko-KR',{maximumFractionDigits:2});
   const nowYear = Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Seoul',year:'numeric'}).format());
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
@@ -34,6 +37,7 @@ void (async () => {
   let portalRead=null, bootRetry=null, scopeRetry=null;
   let reportRead=null, reportInput='', printableReportYear=null;
   let rows = [], tab = 'schedule', selectedCoop = '', requestedEmail = '', installPrompt = null;
+  let installWorkerQueued=false;
   let displayedScope = {p_include_family:false,p_include_organization:false};
   let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, promoChecking = false, manageConnections = false;
   let myPromoRequest=0,myPromoChanging=false;
@@ -193,11 +197,23 @@ void (async () => {
     printableReportYear=null;
     $('print').disabled=true;
   }
+  function deferInstallWorker() {
+    if(installWorkerQueued||location.hostname!=='coopco.kr'||!('serviceWorker' in navigator))return;
+    installWorkerQueued=true;
+    const schedule=()=>{
+      const register=()=>void navigator.serviceWorker.register('/coopco/sw.js?v=1',{scope:'/'}).catch(()=>{});
+      if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(register,{timeout:1500});
+      else setTimeout(register,0);
+    };
+    if(document.readyState==='complete')schedule();
+    else window.addEventListener('load',schedule,{once:true});
+  }
   function view(which) {
     if(which!=='dashboard')closeMyPromo();
     for (const id of ['login','connections','dashboard']) $(id).hidden=which!==id;
     $('session-tools').hidden=!identity;
     $('app').setAttribute('aria-busy','false');
+    if(which)deferInstallWorker();
   }
   function clearPrivate() {
     promoUI?.clear(true);promoUI=null;
@@ -237,7 +253,13 @@ void (async () => {
   }
   function portalLink(text,origin,path) {
     const a=link(text,origin,path);
-    if(a.tagName==='A'&&globalThis.CoopcoHandoff?.canStart) a.href=globalThis.CoopcoHandoff.startURL(origin,path);
+    if(a.tagName==='A'&&canStartHandoff){
+      // Match the hub's outbound paths in the dedicated handoff script.
+      const allowed=path==='/membermanage.html'||path==='/membermanage#extra-capital'||
+        (path.startsWith(signaturePath)&&signatureId.test(path.slice(signaturePath.length)));
+      a.href=allowed?origin+'/coopco-connect#'+new URLSearchParams({action:'start',source:location.origin,next:path}):
+        origin+'/membermanage.html';
+    }
     return a;
   }
   function signLink(coop,row) {
@@ -1012,12 +1034,30 @@ void (async () => {
   function finishBootTiming(timing) {
     if(!timing)return;
     const end=performance.now();
-    Object.assign($('app').dataset,{
+    const marks=$('app').dataset;
+    Object.assign(marks,{
       bootPageMs:Math.round(timing.start),
       bootSessionMs:Math.round(timing.end-timing.start),
       bootDataMs:Math.round(end-timing.end),
       bootTotalMs:Math.round(end)
     });
+    const navigation=performance.getEntriesByType('navigation')[0];
+    if(navigation){
+      marks.bootHtmlFirstByteMs=Math.round(navigation.responseStart);
+      marks.bootHtmlMs=Math.round(navigation.responseEnd);
+    }
+    for(const [name,selector] of [
+      ['Css','link[href^="/coopco/coopco.css?"]'],
+      ['Sdk','script[src^="/erp/assets/vendor/supabase-js-"]'],
+      ['App','script[data-coopco-portal-app]']
+    ]){
+      const element=document.querySelector(selector);
+      const entry=element&&performance.getEntriesByName(element.src||element.href,'resource').at(-1);
+      if(!entry)continue;
+      marks['boot'+name+'Ms']=Math.round(entry.duration);
+      marks['boot'+name+'EndMs']=Math.round(entry.responseEnd);
+      marks['boot'+name+'Transfer']=entry.transferSize;
+    }
   }
   async function refreshScope(scope=scopeArgs()) {
     if(!identity||$('dashboard').hidden||personalOnly) return;
@@ -1331,7 +1371,6 @@ void (async () => {
     else $('install-help').showModal();
   });
   if(/iPad|iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone) $('install-box').hidden=false;
-  if('serviceWorker' in navigator && location.hostname==='coopco.kr') void navigator.serviceWorker.register('/coopco/sw.js?v=1',{scope:'/'}).catch(()=>{});
-  $('handoff-login-hint').hidden=!globalThis.CoopcoHandoff?.canStart;
+  $('handoff-login-hint').hidden=!canStartHandoff;
   void start();
 })();

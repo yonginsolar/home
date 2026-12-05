@@ -6,10 +6,12 @@ const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
 const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
 const COOPCO_CONNECT='/coopco-connect';
+const COOPCO_SDK='/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js';
+const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
 const COOPCO_BOOT_ASSETS=new Set([
   '/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff.js?v=4',
   '/coopco/coopco_app.js?v=11','/coopco/coopco_app.js?v=12','/coopco/coopco_app.js?v=13',
-  '/coopco/coopco_app.js?v=14','/coopco/coopco_app.js?v=15',
+  '/coopco/coopco_app.js?v=14','/coopco/coopco_app.js?v=15','/coopco/coopco_app.js?v=16',
   '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3'
 ]);
 // A page opened before a release can still open its first lazy-loaded panel.
@@ -18,6 +20,7 @@ const COOPCO_LAZY_LEGACY=new Map([
   ['/coopco/coopco_app.js?v=12','/coopco/coopco_app_v12_legacy.js'],
   ['/coopco/coopco_app.js?v=13','/coopco/coopco_app_v13_legacy.js'],
   ['/coopco/coopco_app.js?v=14','/coopco/coopco_app_v14_legacy.js'],
+  ['/coopco/coopco_app.js?v=15','/coopco/coopco_app_v15_legacy.js'],
   ['/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff_v3_legacy.js'],
   ['/coopco/coopco.css?v=10','/coopco/coopco_v10_legacy.css'],
   ['/coopco/coopco_promo.js?v=2','/coopco/coopco_promo_v2_legacy.js'],
@@ -32,7 +35,7 @@ const COOPCO_ASSETS=new Set([
   '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest','/coopco/coopco_promo.js',
   '/shared/coopco_promo_blocks.js','/shared/coopco_promo_blocks.css',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
-  '/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js',
+  COOPCO_SDK,
   '/coopco/external_upload.js','/coopco/external_upload.css','/coopco/external_workbook.js',
   '/coopco/external_member.js','/shared/vendor/xlsx-0.20.3.full.min.js','/erp/number_input.js',
 ]);
@@ -394,6 +397,9 @@ async function coopcoRoute(request,env,url){
   const headers=new Headers(response.headers);
   for(const [key,value] of Object.entries(common))headers.set(key,value);
   if(!page&&coopcoBootAsset(request))headers.set('Cache-Control','public, max-age=300');
+  // Cache only the exact, fingerprinted, public SDK; not HTML or any data.
+  if(url.pathname+url.search===COOPCO_SDK_PIN&&/javascript/i.test(headers.get('Content-Type')||''))
+    headers.set('Cache-Control','public, max-age=86400, immutable');
   if(url.pathname==='/coopco/sw.js')headers.set('Service-Worker-Allowed','/');
   const shaped=new Response(response.body,{status:response.status,headers});
   if(page&&!adminPage&&request.method==='GET'&&env.COOPCO_EXTERNAL_MEMBER_UI==='true')
@@ -416,8 +422,17 @@ async function coopcoHandoffRoute(request,env,url){
   for(const [name,value] of Object.entries(headers))merged.set(name,value);
   if(!html&&coopcoBootAsset(request))merged.set('Cache-Control','public, max-age=300');
   const shaped=new Response(response.body,{status:response.status,headers:merged});
-  return hubPage&&request.method==='GET'&&env.COOPCO_EXTERNAL_MEMBER_UI==='true'?
-    new HTMLRewriter().on('body',{element(e){e.setAttribute('data-external-coops','enabled');}}).transform(shaped):shaped;
+  if(!hubPage||request.method!=='GET')return shaped;
+  // Activate the inert script only for this entry, before the deferred app.
+  const rewriter=new HTMLRewriter().on('head template[data-coopco-connect-script]',{
+    element(e){e.removeAndKeepContent();}
+  });
+  if(env.COOPCO_EXTERNAL_MEMBER_UI==='true')
+    rewriter.on('body',{element(e){e.setAttribute('data-external-coops','enabled');}});
+  const changed=rewriter.transform(shaped);
+  changed.headers.delete('etag');
+  changed.headers.delete('content-length');
+  return changed;
 }
 
 async function routeRequest(request,env,ctx){
