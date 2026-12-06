@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.6 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.7 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -131,7 +131,7 @@
   <link rel="stylesheet" href="/erp/official_workbook.css?v=1.0.0" integrity="sha384-uJh6mMHkeBKCKiEWOWyr70TVLtzZlrTdYbHDAB6F+oQLGcC/25LHTQ5yLEh8Db1q" crossorigin="anonymous">
   <script src="/erp/official_workbook.js?v=1.0.3" integrity="sha384-BmF4DbGBcNDsa6GAEApjULIwXtjjlgKFn4f+by0DCQ06BUwZShFPbWvrsrzNyRir" crossorigin="anonymous" defer></script>
   <script src="/erp/official_registration_choice.js?v=1.0.0" integrity="sha384-N8L1FCUP4CrHrjVJEhIs9IILpWgZoS6hwvwEFi8y8FT9eyEjoXKzpRDGStWSOpR+" crossorigin="anonymous" defer></script>
-  <script src="/erp/official_record_edit_v1_1_0.js" integrity="sha384-scAs+495sziS0mcG9UioHWWD1LwuSCf3UyNTnsi3TG5TG0o9G0+kIRTXO8HVGQbW" crossorigin="anonymous" defer></script>
+  <script src="/erp/official_record_edit_v1_2_0.js" integrity="sha384-kde+4lxPnTOaQHXIaQt0DlPPgTF5tkwOZWsFiQg17iY2E7qNhCQak9LVgsXa0tOk" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./governance_suite_v2.css?v=2.0.1" integrity="sha384-rUHuMccQE4YBrbcZvlBIpq/r0SwDOgaZxoaDXfa+NwVFifnw+twp7q1BFQHiPK0m" crossorigin="anonymous">
@@ -254,6 +254,12 @@
           <div class="alert alert-info mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2" id="individualOfficialOutcomePanel">
             <p class="mb-0" id="individualOfficialOutcomeText" role="status"></p>
             <button class="btn btn-sm btn-outline-primary" id="individualOfficialListCheck" type="button" hidden>결과 다시 확인</button>
+          </div>
+        </div>
+        <div class="col-12" id="officialEditReceiptOutside" hidden>
+          <div class="alert alert-light border mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <p class="mb-0" data-edit-receipt-status role="status"></p>
+            <button class="btn btn-sm btn-outline-primary" type="button" data-edit-receipt-check hidden>결과 다시 확인</button>
           </div>
         </div>
         <div class="col-lg-4">
@@ -400,6 +406,10 @@
       <button type="button" class="btn btn-sm btn-outline-secondary" data-official-edit="delete_cancel">취소</button>
       <button type="submit" class="btn btn-sm btn-danger" data-official-edit="delete_confirm">삭제 확정</button>
     </form>
+    <div class="alert alert-light border mt-2 mb-1 py-2" data-official-edit="receipt" hidden>
+      <p class="mb-0" data-edit-receipt-status role="status"></p>
+      <button class="btn btn-sm btn-outline-primary mt-2" type="button" data-edit-receipt-check hidden>결과 다시 확인</button>
+    </div>
     <div class="small mt-2" data-official-edit="status" role="status" aria-live="polite"></div>
     <button type="button" class="btn btn-sm btn-outline-primary mt-1" data-official-edit="retry" hidden>다시 확인</button>
     <section class="border-top pt-3 mt-3" aria-labelledby="officialEditHistoryTitle">
@@ -702,13 +712,30 @@
     }
     for(const [id,kind] of [['portalResignationQueue','queue'],['officialActingChairOrder','acting']])
       document.getElementById(id).onclick=event=>openPortalResignationAdmin(kind,event.currentTarget);
-    function openOfficialRecordEditor(ids,trigger){
-      if(!officialRecordContext().allowed || !window.OfficialRecordEdit)return;
+    function officialRecordEditorContext(){
+      const base=officialRecordContext();
+      return {...base,allowed:base.allowed&&!individualReceiptPageHidden,actorId:committeeAuthId,coopId:currentCoopId};
+    }
+    function ensureOfficialRecordEditor(){
+      if(!officialRecordEditorContext().allowed || !window.OfficialRecordEdit)return null;
       const dialog=document.getElementById('officialEditDialog');
-      if(!officialRecordEditor && typeof dialog?.showModal==='function') officialRecordEditor=window.OfficialRecordEdit.create({client:_supabase,dialog,getContext:officialRecordContext,refresh:loadOfficials,
+      if(!officialRecordEditor && typeof dialog?.showModal==='function') officialRecordEditor=window.OfficialRecordEdit.create({
+        client:_supabase,dialog,receiptOutside:document.getElementById('officialEditReceiptOutside'),
+        getContext:officialRecordEditorContext,refresh:loadOfficials,refreshAfterEdit:()=>{
+          if(!rosterVisible())return;
+          const roster=officialRosterRead;officialRosterRead=null;roster?.abort();
+          void loadOfficials();
+        },
         findReturnFocus:ids=>Array.from(document.querySelectorAll('#officialListBody [data-edit-ids]')).find(btn=>btn.dataset.editIds.split(',').some(id=>ids.includes(id)))
           ||document.getElementById('officialTabAll')});
-      officialRecordEditor?.open(rosterRows(officialRowsCache).filter(row=>ids.includes(String(row.id))),trigger);
+      return officialRecordEditor;
+    }
+    function syncOfficialRecordEditor(){
+      if(!officialRecordEditorContext().allowed){officialRecordEditor?.pause();return;}
+      ensureOfficialRecordEditor()?.updateAccess();
+    }
+    function openOfficialRecordEditor(ids,trigger){
+      ensureOfficialRecordEditor()?.open(rosterRows(officialRowsCache).filter(row=>ids.includes(String(row.id))),trigger);
     }
     function syncOfficialWriteControls(){
       const allowed=officialWriteAllowed();
@@ -727,6 +754,7 @@
       if(!portalResignationContext().allowed)portalResignationAdmin?.close();
       syncIndividualOfficialReceipt();
       syncExternalDirectorContext();
+      syncOfficialRecordEditor();
       document.getElementById('officialWriteAccessStatus').textContent=allowed?'':officialWriteAccessFailure?'등록·수정 권한을 확인하지 못했습니다.':'등록·수정 권한이 없는 계정입니다.';
       document.getElementById('officialWriteRetry').hidden=!officialWriteAccessFailure;
     }
@@ -751,7 +779,7 @@
       ++officialWriteRevision;cancelOfficialReads();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();
     });
     window.addEventListener('pageshow',()=>{
-      if(individualReceiptPageHidden){individualReceiptPageHidden=false;syncIndividualOfficialReceipt();}
+      if(individualReceiptPageHidden){individualReceiptPageHidden=false;syncIndividualOfficialReceipt();syncOfficialRecordEditor();}
     });
     function committeeAllowed(){return !!committeeAuthId && officialDataAuthorized && isMemberAdminConnected() &&
       (hasPermission(permissionSet,'member.admin')===true || currentUser?.role==='admin' || currentUser?.role==='admin_all');}
@@ -2851,9 +2879,9 @@
       const initialSignature=(requestedSignature || !officialDataAuthorized) && canUseStandaloneSignatureAdmin();
       const initialRead=initialSignature?selectSignaturePreparation():officialDataAuthorized?selectOfficialArea(false):null;
       const initialTab=committeeTabRevision;
-      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountOfficialRegistration,{once:true});else mountOfficialRegistration();
+      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{mountOfficialRegistration();syncOfficialRecordEditor();},{once:true});else mountOfficialRegistration();
       if(window.frameElement)new MutationObserver(()=>{
-        if(window.frameElement?.hidden){cancelOfficialReads();suspendIndividualOfficialReceipt();suspendExternalDirector();signatureController?.suspend();}
+        if(window.frameElement?.hidden){cancelOfficialReads();suspendIndividualOfficialReceipt();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();}
       }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
       _supabase.auth.onAuthStateChange((event,session)=>{
         if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
@@ -2861,6 +2889,7 @@
         officialDataAuthorized=false;officialScope='';committeeAuthId='';
         syncIndividualOfficialReceipt();
         syncExternalDirectorContext();
+        officialRecordEditor?.pause();
         cancelOfficialReads();clearOfficialRoster();signatureController?.clear();committeeController?.pause();
         paintOfficialTabs('');syncOfficialTabs();
       });
