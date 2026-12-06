@@ -1,0 +1,11 @@
+/* Only the portal's lazy promo images use this frame. */
+.cp-image-slot{position:relative;min-width:0;width:100%;border-radius:12px;overflow:hidden}
+.cp-image-slot.is-cover{aspect-ratio:2/1;max-height:320px}
+.cp-image-slot.is-cover>img{width:100%;height:100%;object-fit:cover}
+.cp-image-slot:not([data-photo-state=ready]){aspect-ratio:2/1;background:var(--erp-color-page,#f2f6fb)}
+.cp-image-slot:not([data-photo-state=ready])>img{position:absolute;inset:0;visibility:hidden}
+.cp-image-feedback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.35rem;padding:.35rem;text-align:center;color:#334155;font-size:.84rem}
+.cp-image-feedback button{padding:.28rem .6rem;white-space:normal}
+.cp-image-feedback button[aria-disabled=true]{opacity:.72}
+.cp-image-feedback[hidden],.cp-image-slot[hidden]{display:none}
+.cp-image-slot:focus-visible{outline:2px solid var(--erp-color-ink,#264d78);outline-offset:2px}

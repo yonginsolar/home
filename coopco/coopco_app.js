@@ -79,7 +79,8 @@ void (async () => {
       });
       await Promise.all([
         asset('link','/shared/coopco_promo_blocks.css?v=1','sha384-nSHgVhJL9EKJszs604O3+P0YFHMDDHnFBCiHThn0e5kpZ74Pg1xqKHlHcMtLE/6N'),
-        asset('script','/shared/coopco_promo_blocks.js?v=2','sha384-fiIQ7qA76m15RMR+XtubsCmv2XPWZ8hbjYPU1GxCveMTIzCG+WAU6pqivNv3wOlr',
+        asset('link','/coopco/coopco_promo_images.css?v=1','sha384-rTqVOov3KMG5gashrawqgkRa0v+TSUiyJkxkDbaiuB0lVgAaq0+Lf+0J7iIAgnC6'),
+        asset('script','/shared/coopco_promo_blocks_v3.js?v=3','sha384-Icw7JkGdVb350NH7/7aLX4OBWVdHaJRCwSKp24fhjVQmecu4JRUE2qz1nJqEZSzM',
           ()=>typeof window.CoopcoPromoBlocks?.display==='function')
       ]);
       await asset('script','/coopco/coopco_promo_v5.js?v=5','sha384-hpJnZdasf87kJAjN2Bp5NmjGoTlIIKiDusD7HHDeC/O+johlzAQ410wd8uGjnM7g',
