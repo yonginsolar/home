@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/coopco/coopco.css?v=11" integrity="sha384-MEDU2ZB4tnR0RWmv+v5KqvNkBZ8YKzi32udKdkETTFlFj2+hTFB9U0mTVm50aWlz" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <template data-coopco-connect-script><script defer src="/coopco/coopco_handoff.js?v=4" integrity="sha384-TcT0ln0O8Ayn94C+lndbG8Ab6860aSqGADYwUQYhs6F0rUeVM1g4iC95aZ2NvfXb" crossorigin="anonymous"></script></template>
-  <script defer src="/coopco/coopco_app.js?v=23" integrity="sha384-45v2JXhHf+mgZQ1/2cm/tr8cMqkN8Mp0jobXN0MiIpmn10KeQ+g5ht6ddWadQxlX" crossorigin="anonymous" data-coopco-portal-app></script>
+  <script defer src="/coopco/coopco_app.js?v=24" integrity="sha384-gsczmHga2V5exNdZBqguhRlZK6zb1dGKRVHxch0xcyiYlRMe8VcueRgjwAM87C7P" crossorigin="anonymous" data-coopco-portal-app></script>
 </head>
 <body>
   <header class="site-head">
@@ -30,6 +30,7 @@
   </header>
   <main id="app" class="shell" aria-busy="true">
     <p id="status" role="status">연결 상태를 확인하고 있습니다.</p>
+    <div id="promo-write-notice" class="bar promo-status" hidden></div>
     <div class="actions">
       <button id="connect-retry" class="primary" type="button" hidden>연결 다시 시도</button>
       <a id="connect-fallback" class="button-link" href="/" hidden>기존 로그인 화면으로 이동</a>
@@ -143,6 +144,7 @@
   <dialog id="my-promo-applications" aria-labelledby="my-promo-heading"><div class="dialog-body">
     <h2 id="my-promo-heading">내 신청</h2>
     <p id="my-promo-status" role="status"></p>
+    <div id="my-promo-write-notice" class="bar" hidden></div>
     <div id="my-promo-list" class="record-list"></div>
     <form method="dialog"><button>닫기</button></form>
   </div></dialog>

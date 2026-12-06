@@ -41,11 +41,14 @@ void (async () => {
   let rows = [], tab = 'schedule', selectedCoop = '', detailsCoop = '', requestedEmail = '', installPrompt = null;
   let installWorkerQueued=false;
   let displayedScope = {p_include_family:false,p_include_organization:false};
-  let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, manageConnections = false;
+  let promo = null, promoItems = [], promoEpoch = 0, manageConnections = false;
   let promoRead=null,promoListState='idle',promoListError='';
   let preferenceRead=null,preferenceState='idle',preferenceError='';
-  let myPromoRequest=0,myPromoChanging=false,myPromoRead=null,myPromoTrigger=null;
+  let myPromoRequest=0,myPromoRead=null,myPromoTrigger=null;
   let promoUI=null,promoAssets=null,promoAssetAttempt=0;
+  let promoWrite=null,promoWriteNotice='';
+  const promoWriteKey=owner=>'coopco-promo-write:v1:'+owner;
+  const pendingPreference=()=>promoWrite?.action==='preference';
   const promoLoadedAssets=new Set();
   function loadPromoUI(){
     if(promoAssets)return promoAssets;
@@ -79,7 +82,7 @@ void (async () => {
         asset('script','/shared/coopco_promo_blocks.js?v=2','sha384-fiIQ7qA76m15RMR+XtubsCmv2XPWZ8hbjYPU1GxCveMTIzCG+WAU6pqivNv3wOlr',
           ()=>typeof window.CoopcoPromoBlocks?.display==='function')
       ]);
-      await asset('script','/coopco/coopco_promo_v4.js?v=4','sha384-47nd8RncjRJHpbgckSIv9EAdEEJIR7PgBZKJCmSzsjOQ5Hp9XZiBKavLhyo+Fvhi',
+      await asset('script','/coopco/coopco_promo_v5.js?v=5','sha384-hpJnZdasf87kJAjN2Bp5NmjGoTlIIKiDusD7HHDeC/O+johlzAQ410wd8uGjnM7g',
         ()=>typeof window.CoopcoPromo?.mount==='function');
       return window.CoopcoPromo;
     }).finally(()=>run.close()).catch(error=>{promoAssets=null;throw error;});
@@ -279,6 +282,7 @@ void (async () => {
     if(which!=='dashboard')maskConnectionAmounts(false);
     $('session-tools').hidden=!identity;
     $('app').setAttribute('aria-busy','false');
+    paintPromoWrite();
     if(which)deferInstallWorker();
   }
   function clearPrivate() {
@@ -287,12 +291,15 @@ void (async () => {
     pending?.run?.close();
     setConnectionWriteLock(false);
     connectionForm=null;
+    const pendingPromo=promoWrite;
+    promoWrite=null;promoWriteNotice='';
+    pendingPromo?.run?.close();
     promoUI?.clear(true);promoUI=null;
     resetExternal();
     resetPersonal();
     signatureScopeChange=null;resetSignatures();
     stopPromoRead();resetPromoList();
-    sequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoBusy=false;manageConnections=false;
+    sequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null;manageConnections=false;
     stopPortalRead();stopReportRead();offerBootRetry();clearScopeRetry();
     tab='schedule'; selectedCoop=''; displayedScope={p_include_family:false,p_include_organization:false};
     closeCoopDetails();
@@ -1297,7 +1304,8 @@ void (async () => {
     if (!items.length) $('connection-list').append(el('p','연결할 수 있는 승인 조합이 없습니다.'));
     view('connections');
     if(changes?.size)showConnectionsRead('최신 연결 상태를 불러왔습니다. 선택 내용을 확인해 주세요.');
-    void refreshPromo(false);
+    if(pendingPreference())renderPreference();
+    else void refreshPromo(false);
     if(manageConnections){
       if(externalEnabled)void showExternal(true,sequence);
       else {
@@ -1314,7 +1322,7 @@ void (async () => {
     }
     const back=connectionsBack, button=$('connections-back'), save=$('save-connections');
     if(!identity||back?.owner!==identity||$('connections').hidden||
-      $('app').getAttribute('aria-busy')==='true'||signatureScopeChange||promoBusy)return;
+      $('app').getAttribute('aria-busy')==='true'||signatureScopeChange)return;
     stopConnectionsRead();
     const run=connectionsRead=readWindow(), saveWasDisabled=save.disabled, restoreFocus=document.activeElement===button;
     const current=()=>connectionsBack===back&&back.owner===identity&&connectionsRead===run&&!$('connections').hidden;
@@ -1377,17 +1385,20 @@ void (async () => {
   function renderPreference() {
     const badge=$('promo-badge'), box=$('promo-preference');
     const pageBusy=$('app').getAttribute('aria-busy')==='true';
-    $('connections-back').disabled=pageBusy||promoBusy||!!signatureScopeChange;
-    badge.hidden=!promo;
+    $('connections-back').disabled=pageBusy||!!signatureScopeChange;
+    badge.hidden=!promo||pendingPreference();
     if(promo) { badge.textContent=promo.opt_in?'수신 ON':'미동의';badge.classList.toggle('on',promo.opt_in); }
     box.hidden=!preferenceOpen();
     box.replaceChildren();
     if(box.hidden)return;
-    if(promoBusy||preferenceState!=='ready'){
-      const message=el('p',promoBusy?'수신 설정을 저장하는 중입니다.':preferenceError||'수신 상태를 불러오는 중입니다.');
+    box.append(promoWriteSlot());
+    paintPromoWrite();
+    if(pendingPreference())return;
+    if(preferenceState!=='ready'){
+      const message=el('p',preferenceError||'수신 상태를 불러오는 중입니다.');
       message.setAttribute('role','status');
       box.append(message);
-      if(!promoBusy&&preferenceState==='error'){
+      if(preferenceState==='error'){
         const retry=el('button','다시 조회');retry.type='button';
         retry.addEventListener('click',()=>void refreshPromo(false));
         box.append(retry);
@@ -1396,7 +1407,8 @@ void (async () => {
     }
     if(promo?.opt_in) {
       const revoke=el('button','수신 동의 해제');revoke.type='button';
-      revoke.disabled=pageBusy;
+      revoke.disabled=pageBusy||!!promoWrite;
+      revoke.dataset.promoPreferenceAction='';
       revoke.addEventListener('click',()=>void savePromo(false));
       box.append(el('p','통합 소식·모집 수신 동의 중 · '+dateOnly(promo.consented_at)),revoke);
     }
@@ -1417,7 +1429,7 @@ void (async () => {
     myPromoRead=null;
   }
   function clearMyPromo(){
-    myPromoRequest++;myPromoChanging=false;
+    myPromoRequest++;
     stopMyPromoRead();
     $('my-promo-status').textContent='';
     $('my-promo-list').replaceChildren();
@@ -1427,8 +1439,9 @@ void (async () => {
     const dialog=$('my-promo-applications');
     if(dialog.open)dialog.close();
     clearMyPromo();
+    paintPromoWrite();
   }
-  $('my-promo-applications').addEventListener('close',()=>{if(!$('my-promo-applications').open)clearMyPromo();});
+  $('my-promo-applications').addEventListener('close',()=>{if(!$('my-promo-applications').open){clearMyPromo();paintPromoWrite();}});
   async function loadMyPromo(notice=''){
     if(!identity||!$('my-promo-applications').open)return;
     stopMyPromoRead();
@@ -1438,6 +1451,7 @@ void (async () => {
     message.textContent='신청 내역을 불러오는 중입니다.';
     area.replaceChildren();
     area.setAttribute('aria-busy','true');
+    paintPromoWrite();
     try{
       const items=await run.wait(signal=>request('coopco_list_my_promo_applications',undefined,signal));
       if(!current())return;
@@ -1445,26 +1459,10 @@ void (async () => {
       listInto(area,items.map(a=>{
         const payment=a.fee_paid===true?'납부 확인':a.fee_paid===false?'납부 대기':'무료';
         const cancel=el('button','신청 취소');cancel.type='button';
-        cancel.addEventListener('click',async()=>{
-          if(!current()||myPromoChanging||!window.confirm('신청을 취소할까요?'))return;
-          myPromoChanging=true;cancel.disabled=true;
-          try{
-            if(!a.created_at)throw new Error('COOPCO_PROMO_APPLICATION_REFRESH_REQUIRED');
-            const ok=await request('coopco_cancel_my_promo_application_v2',{p_application_id:a.id,p_expected_created_at:a.created_at});
-            if(!current())return;
-            if(ok!==true)throw new Error();
-            myPromoChanging=false;
-            await loadMyPromo();
-            void refreshPromo(tab==='promo');
-          }catch(error){
-            if(!current())return;
-            if(/^COOPCO_PROMO_APPLICATION_(CHANGED|REFRESH_REQUIRED)$/.test(error?.message||'')){
-              myPromoChanging=false;
-              await loadMyPromo('신청 정보가 바뀌었습니다. 최신 신청을 확인해 주세요.');
-              if(owner===identity&&$('my-promo-applications').open)void refreshPromo(tab==='promo');
-            }else message.textContent='신청을 취소하지 못했습니다. 다시 시도해 주세요.';
-          }
-          finally{if(current()){myPromoChanging=false;cancel.disabled=false;}}
+        cancel.dataset.promoOwnCancel='';cancel.disabled=!!promoWrite;
+        cancel.addEventListener('click',()=>{
+          if(!current()||promoWrite||!window.confirm('신청을 취소할까요?'))return;
+          void beginPromoWrite('cancel',{p_application_id:a.id,p_expected_created_at:a.created_at});
         });
         return record(a.title,dateOnly(a.created_at)+' · '+payment,cancel);
       }),'신청 내역이 없습니다.');
@@ -1510,23 +1508,27 @@ void (async () => {
     if(!promoTabOpen())return;
     const restoreFocus=myPromoTrigger&&document.activeElement===myPromoTrigger;
     const render=(...children)=>{
-      area.replaceChildren(...children);
+      area.replaceChildren(promoWriteSlot(),...children);
       if(restoreFocus)myPromoTrigger.focus({preventScroll:true});
+      paintPromoWrite();
     };
     $('coop-filter').hidden=!promo?.opt_in;
+    if(pendingPreference()){promoUI?.clear();render(myPromoButton());return;}
     if(!promo){promoUI?.clear();render(myPromoButton(),...promoListNotice());return;}
     if(!promo.opt_in) {
       promoUI?.clear();
       const card=el('div',undefined,'promo-gate');
       const allow=el('button','광고성 정보 수신에 동의하고 소식 보기','primary');
-      allow.type='button';allow.disabled=promoBusy;allow.addEventListener('click',()=>void savePromo(true));
+      allow.type='button';allow.disabled=!!promoWrite;allow.dataset.promoPreferenceAction='';
+      allow.addEventListener('click',()=>void savePromo(true));
       card.append(el('h3','참여 협동조합의 모집·홍보 소식을 보시겠어요?'),
         el('p','조합원 모집, 신규 발전소 출자 안내, 공동 캠페인 등 광고성 소식을 볼 수 있습니다. 통합 소식·모집 또는 연결·수신 관리에서 언제든 해제할 수 있습니다.'),allow);
       render(myPromoButton(),...promoListNotice(),card);
       return;
     }
     const box=el('div',undefined,'promo-status'), revoke=el('button','수신 동의 해제');
-    revoke.type='button';revoke.disabled=promoBusy;revoke.addEventListener('click',()=>void savePromo(false));
+    revoke.type='button';revoke.disabled=!!promoWrite;revoke.dataset.promoPreferenceAction='';
+    revoke.addEventListener('click',()=>void savePromo(false));
     const actions=el('div',undefined,'actions');actions.append(myPromoButton(),revoke);
     box.append(el('p','수신 동의 중 · 동의일 '+dateOnly(promo.consented_at)),actions);
     const list=el('div',undefined,'cp-promo-list');
@@ -1541,8 +1543,9 @@ void (async () => {
     const draw=module=>{
       if(!active()||promoListState!=='ready'||!list.isConnected)return;
       list.removeAttribute('aria-busy');
-      if(!promoUI)promoUI=module.mount({api,rpc:request,active,canAct:()=>active()&&promoListState==='ready'&&!promoBusy,
-        portalLink,owner,onUpdate:()=>refreshPromo(true)});
+      if(!promoUI)promoUI=module.mount({api,rpc:request,active,canAct:()=>active()&&promoListState==='ready',
+        canWrite:()=>!promoWrite,onWrite:beginPromoWrite,paintFeedback:fillPromoWriteFeedback,
+        onSurfaceChange:paintPromoWrite,portalLink,owner});
       promoUI.render(list,items);
     };
     if(promoUI)draw(window.CoopcoPromo);
@@ -1561,7 +1564,7 @@ void (async () => {
     }
   }
   async function refreshPromo(withPosts) {
-    if(!identity||promoBusy) return;
+    if(!identity||pendingPreference()) return;
     withPosts=withPosts||promoTabOpen();
     const forPreference=!withPosts&&preferenceOpen();
     const current=++promoEpoch, owner=identity;
@@ -1611,32 +1614,127 @@ void (async () => {
       if(preferenceRead===run)preferenceRead=null;
     }
   }
-  async function savePromo(on) {
-    if(!identity||promoBusy||(manageConnections&&$('app').getAttribute('aria-busy')==='true')) return;
-    const current=++promoEpoch, owner=identity;
-    stopPromoRead();
-    resetPromoList();
-    promoBusy=true;
-    if(!on)promo={opt_in:false};
-    renderPreference();renderPromo();
-    try {
-      const value=await request('coopco_set_promo_opt_in',{p_opt_in:on});
-      if(current!==promoEpoch||owner!==identity) return;
-      promo=value;
-      prefsChannel?.postMessage('refresh');
-      promoBusy=false;
-      if(on) await refreshPromo(promoTabOpen());
-      else {promoListState='ready';renderPreference();renderPromo();}
-    } catch {
-      if(current===promoEpoch&&owner===identity){
-        promoBusy=false;
-        await refreshPromo(false);
-        status('수신 설정을 저장하지 못했습니다. 다시 시도해 주세요.',true);
-      }
+  const promoWriteActions=['preference','apply','cancel'];
+  const promoWriteCurrent=op=>promoWrite===op&&op.owner===identity;
+  function promoWriteSlot(){
+    const slot=el('div',undefined,'bar');
+    slot.dataset.promoInlineWrite='';slot.hidden=true;
+    return slot;
+  }
+  function fillPromoWriteFeedback(box,visible=true) {
+    if(!box)return;
+    const op=promoWrite,kind=op?.action==='preference'?'수신 설정':'신청';
+    const message=visible&&identity?(op?
+      (op.phase==='applying'?(op.action==='preference'?'수신 설정을 저장하는 중입니다.':op.action==='cancel'?'신청을 취소하는 중입니다.':'신청을 접수하는 중입니다.'):
+        op.phase==='checking'?kind+' 처리 결과를 확인하는 중입니다.':kind+' 처리 결과를 아직 확인하지 못했습니다.')
+      :promoWriteNotice):'';
+    box.hidden=!message;
+    if(!message)return;
+    let text=box.firstElementChild, retry=text?.nextElementSibling;
+    if(!text){
+      text=el('p');text.setAttribute('role','status');text.tabIndex=-1;
+      retry=el('button','결과 다시 확인');retry.type='button';retry.hidden=true;
+      retry.addEventListener('click',()=>{if(promoWrite)void confirmPromoWrite(promoWrite);});
+      box.append(text,retry);
+    }
+    if(text.textContent!==message)text.textContent=message;
+    if(op?.phase!=='unknown'&&document.activeElement===retry)text.focus({preventScroll:true});
+    retry.hidden=op?.phase!=='unknown';
+  }
+  function paintPromoWrite(){
+    const own=$('my-promo-applications').open, detail=promoUI?.paintWrite();
+    const inline=(preferenceOpen()?$('promo-preference'):promoTabOpen()?$('activity'):null)?.querySelector('[data-promo-inline-write]');
+    fillPromoWriteFeedback($('my-promo-write-notice'),own);
+    fillPromoWriteFeedback(inline,!own&&!detail);
+    fillPromoWriteFeedback($('promo-write-notice'),!own&&!detail&&!inline&&!!(promoWrite||promoWriteNotice));
+    for(const b of $('my-promo-list').querySelectorAll('[data-promo-own-cancel]'))b.disabled=!!promoWrite;
+    for(const b of document.querySelectorAll('[data-promo-preference-action]'))
+      b.disabled=!!promoWrite||!!b.closest('#promo-preference')&&$('app').getAttribute('aria-busy')==='true';
+  }
+  async function requestPromoWrite(op,rpc,args={}){
+    const run=op.run=readWindow();
+    try{
+      const result=await run.wait(signal=>request(rpc,{p_request_id:op.id,p_expected_user_id:op.owner,...args},signal));
+      if(!['applied','rejected','not_applied'].includes(result?.state)||
+        (result.state==='not_applied'?result.action!==null:result.action!==op.action)||
+        (result.state==='rejected'&&!['full','changed','not_allowed'].includes(result.reason)))
+        throw new Error('PROMO_WRITE_RESPONSE');
+      return result;
+    }finally{
+      run.close();
+      if(op.run===run)op.run=null;
     }
   }
+  function refreshAfterPromoWrite(action){
+    // Read current state, not a historical copy from the receipt.
+    if($('my-promo-applications').open&&action!=='preference')void loadMyPromo();
+    if(promoTabOpen()||preferenceOpen()||action==='preference')void refreshPromo(promoTabOpen());
+    paintPromoWrite();
+  }
+  function finishPromoWrite(op,result){
+    if(!promoWriteCurrent(op))return;
+    try{
+      const key=promoWriteKey(op.owner);
+      if(JSON.parse(sessionStorage.getItem(key)||'null')?.id===op.id)sessionStorage.removeItem(key);
+    }catch{}
+    promoWrite=null;
+    if(result.state==='applied'){
+      promoWriteNotice=op.action==='preference'?'수신 설정을 저장했습니다.':op.action==='cancel'?'신청을 취소했습니다.':'신청했습니다.';
+      if(op.action==='preference')prefsChannel?.postMessage('refresh');
+    }else if(result.reason==='changed')promoWriteNotice='신청 정보가 바뀌었습니다. 최신 신청을 확인해 주세요.';
+    else if(result.reason==='full')promoWriteNotice='모집 정원이 찼습니다.';
+    else if(result.reason==='not_allowed')promoWriteNotice='지금은 이 요청을 처리할 수 없습니다. 현재 상태를 확인해 주세요.';
+    else promoWriteNotice='이전 요청은 반영되지 않았습니다. 현재 상태를 확인하고 다시 시도해 주세요.';
+    refreshAfterPromoWrite(op.action);
+  }
+  async function confirmPromoWrite(op){
+    if(!promoWriteCurrent(op)||op.phase!=='unknown')return;
+    op.phase='checking';paintPromoWrite();
+    try{
+      finishPromoWrite(op,await requestPromoWrite(op,'coopco_check_promo_write'));
+    }catch(_){
+      if(!promoWriteCurrent(op))return;
+      op.phase='unknown';paintPromoWrite();
+    }
+  }
+  function resumePromoWrite(){
+    if(!identity||promoWrite)return;
+    let saved;
+    try{saved=JSON.parse(sessionStorage.getItem(promoWriteKey(identity))||'null');}catch{}
+    if(!signatureId.test(saved?.id||'')||!promoWriteActions.includes(saved.action))return;
+    const op=promoWrite={id:saved.id,owner:identity,action:saved.action,phase:'unknown',run:null};
+    void confirmPromoWrite(op);
+  }
+  async function beginPromoWrite(action,args) {
+    if(!identity||promoWrite||!promoWriteActions.includes(action))return;
+    if(action==='cancel'&&!args.p_expected_created_at){
+      promoWriteNotice='신청 정보가 바뀌었습니다. 최신 신청을 확인해 주세요.';
+      refreshAfterPromoWrite(action);
+      return;
+    }
+    const op=promoWrite={id:crypto.randomUUID(),owner:identity,action,phase:'applying',run:null};
+    promoWriteNotice='';
+    try{sessionStorage.setItem(promoWriteKey(op.owner),JSON.stringify({id:op.id,action}));}catch{}
+    if(action==='preference'){
+      promoEpoch++;stopPromoRead();resetPromoList();
+      // Unknown is not opted-out. Hide both the badge and protected posts.
+      promo=null;renderPreference();renderPromo();
+    }
+    paintPromoWrite();
+    try {
+      finishPromoWrite(op,await requestPromoWrite(op,'coopco_apply_promo_write',{p_action:action,...args}));
+    } catch(_) {
+      if(!promoWriteCurrent(op))return;
+      op.phase='unknown';
+      void confirmPromoWrite(op);
+    }
+  }
+  function savePromo(on) {
+    if(manageConnections&&$('app').getAttribute('aria-busy')==='true')return;
+    return beginPromoWrite('preference',{p_opt_in:on});
+  }
   function reloadConsent() {
-    if(!identity||promoBusy) return;
+    if(!identity||pendingPreference()) return;
     promo=null;resetPromoList();
     renderPreference();renderPromo();
     void refreshPromo(promoTabOpen());
@@ -1795,7 +1893,7 @@ void (async () => {
     if (id===identity && id) return;
     clearPrivate(); identity=id; requestedEmail='';
     $('email-form').reset(); $('code-form').reset(); $('code-form').hidden=true;
-    if (id) {if(!resumeConnectionWrite()){void load();void loadSignatures();}resumePersonalWrite();}
+    if (id) {resumePromoWrite();if(!resumeConnectionWrite()){void load();void loadSignatures();}resumePersonalWrite();}
     else { view('login'); status(); }
   }
   async function start() {
@@ -1924,13 +2022,15 @@ void (async () => {
     showActivity();
   });
   function selectActivityTab(name){
-    if(name!=='promo'&&tab==='promo')leavePromoView();
+    const leaving=name!=='promo'&&tab==='promo';
     tab=name;
+    if(leaving){promoWriteNotice='';leavePromoView();}
     $('coop-filter').hidden=tab==='promo'&&!promo?.opt_in;
     for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
     drawCoopFilter();
-    if(tab==='promo'&&!promoBusy){renderPersonalRead();void refreshPromo(true);}
+    if(tab==='promo'&&!pendingPreference()){renderPersonalRead();void refreshPromo(true);}
     else showActivity();
+    paintPromoWrite();
   }
   $('activity-tabs').addEventListener('click',e=>{
     const button=e.target.closest('button[data-tab]');
