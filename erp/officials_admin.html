@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.10 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.11 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -691,12 +691,12 @@
       const c=portalResignationContext();if(!c.allowed||trigger.disabled)return;
       trigger.disabled=true;
       try{
-        const ready=()=>window.OfficialResignAdmin?.version==='1.3.0'&&typeof window.OfficialResignAdmin.attach==='function';
+        const ready=()=>window.OfficialResignAdmin?.version==='1.4.0'&&typeof window.OfficialResignAdmin.attach==='function';
         if(!ready()&&!portalResignationLoader)portalResignationLoader=new Promise((resolve,reject)=>{
           const s=document.createElement('script');
           const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok)resolve();else{s.remove();reject(Error('ASSET'));}};
           const timer=setTimeout(()=>finish(false),10000);
-          s.src='/erp/official_resign_admin_v1_3.js?v=1.3.0';s.integrity='sha384-4s3Gwqozp3NcBIJhUchR0Fk1eox02ybsGEDlX7008sQ4k6XxDZ4Q/6A84Vky0i0V';s.crossOrigin='anonymous';
+          s.src='/erp/official_resign_admin_v1_4.js?v=1.4.0';s.integrity='sha384-Qdm+2cMMjzYI84jt9plSNU0zRXrfnBW/sNegqMeScfwwlAi/bBDhMtYxZs4j89C9';s.crossOrigin='anonymous';
           s.onload=()=>finish(ready());s.onerror=()=>finish(false);document.head.append(s);
         }).finally(()=>{portalResignationLoader=null;});
         if(portalResignationLoader)await portalResignationLoader;
