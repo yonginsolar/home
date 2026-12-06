@@ -75,11 +75,11 @@
     }
     async function checkProof(v,job,signal){
       const path=proofPath(v,job),p=job.proof;
-      const {data,error}=await root.ERPReadDeadline.run(()=>client.storage.from(bucket).info(path),{signal,timeoutMs:expiry});
-      if(error||!data)return false;
-      const size=data.metadata?.size??data.size, mime=data.metadata?.mimetype??data.contentType??data.mimetype;
-      const owner=data.ownerId??data.owner_id??data.owner;
-      return size!=null&&Number(size)===p.size&&(!mime||mime===mimeFor(p.ext))&&(!owner||owner===v.actor);
+      const {data,error}=await root.ERPReadDeadline.run(activeSignal=>root.ERPReadDeadline.query(client.rpc('erp_resolve_official_upload_attempt',{
+        p_coop:v.coop,p_actor:v.actor,p_bucket:bucket,p_path:path,p_bytes:p.size,p_mime:mimeFor(p.ext),p_revision:job.revision
+      }),activeSignal),{signal,timeoutMs:expiry});
+      if(error)throw error;
+      return data?.outcome;
     }
     function validDay(v){return dayPattern.test(day.value)&&day.value>=v.row.effective_on&&day.value<=today();}
     function sync(v){
@@ -177,8 +177,8 @@
           status.textContent='사임서가 아직 전송되지 않았습니다. 같은 파일로 이어서 진행해 주세요.';return;
         }
         status.textContent='사임서 저장 결과를 확인하고 있습니다.';
-        let saved=false;
-        try{saved=await checkProof(v,job,controller.signal);}
+        let outcome;
+        try{outcome=await checkProof(v,job,controller.signal);}
         catch(error){
           if(current(v))status.textContent=error?.code==='ERP_READ_TIMEOUT'
             ?'사임서 저장 결과 조회 시간이 초과되었습니다. 다시 확인해 주세요.':'사임서 저장 결과를 확인하지 못했습니다. 다시 확인해 주세요.';
@@ -189,7 +189,16 @@
         if(newest?.id!==job.id){
           status.textContent='다른 탭에서 요청 상태가 바뀌었습니다. 반영 결과를 다시 확인해 주세요.';return;
         }
-        if(!saved){
+        if(outcome==='not_applied'){
+          if(!putReceipt(v,null))throw Error('RECEIPT_STORAGE');
+          v.job=null;v.check=false;v.retryReady=false;
+          status.textContent='사임서가 저장되지 않았습니다. 파일을 다시 올리거나 첨부 없이 진행할 수 있습니다.';return;
+        }
+        if(outcome==='changed'){
+          v.check=true;
+          status.textContent='사임 건이 바뀌었습니다. 최신 상태를 다시 확인해 주세요.';return;
+        }
+        if(outcome!=='stored'){
           status.textContent='사임서 저장을 아직 확인하지 못했습니다. 파일을 다시 올리지 않고 결과만 확인합니다.';return;
         }
         v.job=newest.proof?.state==='stored'?newest:updateProof(v,job,'sent','stored');

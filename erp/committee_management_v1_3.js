@@ -5,7 +5,7 @@
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  function create({client,container,getContext,chooseRegistration}){
   let active=false,scope='',seq=0,detailSeq=0,authorized=false,reading=false,readingQuery=null,appliedQuery=null,rows=[],cursor=null,moreAvailable=false,editing=null,opener=null,epoch=0,listRead=null,receiptDenied=false;
-  let historyRead=null,memberRead=null;
+  let historyRead=null,memberRead=null,detailRead=null,conflictRead=null;
   const drafts=new Map(),receipts=new Map(),context=()=>getContext()||{},owner=()=>JSON.stringify([context().actorId,context().coopId]);
   const receiptKey=s=>'erp:committee-write-receipt:v1:'+s;
   const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
@@ -79,7 +79,7 @@
    if(!active||!allowed())return;const s=owner();if(s!==scope){suspendReceipt();clearRows();scope=s;authorized=false;receiptDenied=false;}
    const query=search.value.trim();if(append&&(appliedQuery===null||query!==appliedQuery||!moreAvailable)){syncMore();if(query!==appliedQuery)status.textContent=queryHint;return;}
    if(!append&&reading&&readingQuery===query)return;
-   cancelList();if(!append){clearRows();++detailSeq;}
+   cancelList();if(!append){cancelDetailRead();clearRows();++detailSeq;}
    const t=++seq,request=new AbortController();listRead=request;reading=true;readingQuery=query;retry.disabled=false;syncMore();add.disabled=true;
    list.setAttribute('aria-busy','true');status.textContent='위원회를 불러오고 있습니다.';
    try{const data=await rpc('list',{query,cursor:append?cursor:null},null,true,null,request.signal);if(!current(s,t)||search.value.trim()!==query)return;
@@ -92,13 +92,33 @@
   }
   function renderRoster(){roster.replaceChildren();for(const m of editing.values.roster){const row=node('div');row.className='committee-roster-row';row.append(node('span',`${m.name||'이름 미설정'} · ${m.number||'번호 미설정'}`));const role=node('select');role.className='form-select';role.setAttribute('aria-label',(m.name||'구성원')+' 역할');for(const[v,t]of Object.entries(roles)){const o=node('option',t);o.value=v;role.append(o);}role.value=m.role;role.onchange=()=>{m.role=role.value;epoch++;};const remove=node('button','제외');remove.type='button';remove.className='btn btn-outline-secondary';remove.onclick=()=>{editing.values.roster=editing.values.roster.filter(x=>x.id!==m.id);epoch++;renderRoster();memberSearch.focus({preventScroll:true});};row.append(role,remove);roster.append(row);}}
   function updateButtons(){if(!editing)return;const op=currentReceipt()?.op;save.disabled=op?op.phase!=='waiting':!authorized||!!editing.confirming||!!editing.conflict;save.textContent=op?'저장 결과 확인':'저장';discard.disabled=!!editing.job||!!editing.confirming;history.disabled=!editing.revision;latest.hidden=!editing.conflict;}
-  function show(d,button){if(!current())return;cancelEditorReads();++detailSeq;if(!reading&&status.textContent==='위원회 내용을 불러오고 있습니다.')status.textContent='';editing=d;opener=button;epoch++;for(const k of fields){if(k==='education_enabled')form.elements[k].checked=d.values[k]===true;else form.elements[k].value=d.values[k];}memberSearch.value='';found.replaceChildren();memberStatus.textContent='';message.textContent=dirty(d)?'작성 중인 내용을 이어서 표시합니다.':'';historyBox.hidden=true;historyBox.replaceChildren();renderRoster();overlay.hidden=false;paintReceipt();form.elements.title.focus({preventScroll:true});}
-  async function openRecord(id,button){
-   if(!current()||!authorized)return;capture();const t=++detailSeq,s=scope,focus=document.activeElement;let d=drafts.get(key(id));if(d&&(dirty(d)||d.conflict)){show(d,button);return;}
-   status.textContent='위원회 내용을 불러오고 있습니다.';
-   try{const data=await rpc('get',{id},null,true,null);if(!current(s)||t!==detailSeq)return;d=fresh(id,data.record);drafts.set(key(id),d);if(document.activeElement!==focus&&document.activeElement!==document.body){status.textContent='내용을 준비했습니다. 확인·수정을 눌러 열어 주세요.';return;}show(d,button);status.textContent='';}catch(e){if(current(s)&&t===detailSeq)status.textContent=explain(e);}
+  function cancelDetailRead(){
+   const request=detailRead;detailRead=null;request?.control.abort();
+   request?.button.removeAttribute('aria-busy');request?.button.removeAttribute('aria-disabled');
   }
-  function closeEditor(focus=true){cancelEditorReads();if(overlay.hidden)return;capture();const owned=overlay.contains(document.activeElement);overlay.hidden=true;epoch++;detailSeq++;const button=opener;opener=null;paintReceipt();if(focus&&owned&&current()&&button?.isConnected&&button.getClientRects().length)button.focus({preventScroll:true});}
+  function show(d,button){if(!current())return;cancelDetailRead();cancelEditorReads();++detailSeq;if(!reading&&status.textContent==='위원회 내용을 불러오고 있습니다.')status.textContent='';editing=d;opener=button;epoch++;for(const k of fields){if(k==='education_enabled')form.elements[k].checked=d.values[k]===true;else form.elements[k].value=d.values[k];}memberSearch.value='';found.replaceChildren();memberStatus.textContent='';message.textContent=dirty(d)?'작성 중인 내용을 이어서 표시합니다.':'';historyBox.hidden=true;historyBox.replaceChildren();renderRoster();overlay.hidden=false;paintReceipt();form.elements.title.focus({preventScroll:true});}
+  async function openRecord(id,button){
+   if(!current()||!authorized||detailRead?.id===id)return;
+   capture();cancelDetailRead();
+   const t=++detailSeq,s=scope,focus=document.activeElement;
+   let d=drafts.get(key(id));if(d&&(dirty(d)||d.conflict)){show(d,button);return;}
+   const request={id,button,control:new AbortController()};detailRead=request;
+   const freshRequest=()=>current(s)&&t===detailSeq&&detailRead===request;
+   button.setAttribute('aria-busy','true');button.setAttribute('aria-disabled','true');
+   status.textContent='위원회 내용을 불러오고 있습니다.';
+   try{
+    const data=await rpc('get',{id},null,true,null,request.control.signal,10000);
+    if(!freshRequest())return;
+    if(data?.record?.id!==id)throw Error('COMMITTEE_DETAIL_UNAVAILABLE');
+    d=fresh(id,data.record);drafts.set(key(id),d);
+    if(document.activeElement!==focus&&document.activeElement!==document.body){
+     status.textContent='내용을 준비했습니다. 확인·수정을 눌러 열어 주세요.';return;
+    }
+    show(d,button);status.textContent='';
+   }catch(e){if(freshRequest())status.textContent=explain(e);}
+   finally{if(detailRead===request)cancelDetailRead();}
+  }
+  function closeEditor(focus=true){cancelDetailRead();cancelEditorReads();if(overlay.hidden)return;capture();const owned=overlay.contains(document.activeElement);overlay.hidden=true;epoch++;detailSeq++;const button=opener;opener=null;paintReceipt();if(focus&&owned&&current()&&button?.isConnected&&button.getClientRects().length)button.focus({preventScroll:true});}
   function currentReceipt(){
    if(!current()||receiptDenied)return null;
    let entry=receipts.get(scope);
@@ -223,7 +243,10 @@
   function stopHistoryRead(){
    const control=historyRead;historyRead=null;control?.abort();history.removeAttribute('aria-disabled');historyBox.removeAttribute('aria-busy');
   }
-  function cancelEditorReads(){stopMemberRead();stopHistoryRead();}
+  function cancelEditorReads(){
+   stopMemberRead();stopHistoryRead();
+   if(conflictRead){const control=conflictRead;conflictRead=null;control.abort();latest.disabled=false;}
+  }
   find.onclick=async()=>{
    const d=editing,q=memberSearch.value.trim();if(!owns(d)||!authorized||memberRead)return;
    if(q.length<2){memberStatus.textContent='이름이나 번호를 두 글자 이상 입력해 주세요.';return;}
@@ -257,7 +280,26 @@
   };
   memberSearch.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find.click();}};
   discard.onclick=async()=>{const d=editing,e=epoch;if(!owns(d)||d.job)return;const yes=await root.CoopDialog.confirm('이 초안을 버릴까요?');if(!yes||!owns(d)||e!==epoch||d.job)return;const button=opener||add;drafts.delete(key(d.slot));closeEditor(false);if(d.slot==='new'){const n=fresh();drafts.set(key('new'),n);show(n,add);}else if(current()&&button.isConnected)button.focus({preventScroll:true});};
-  latest.onclick=async()=>{const d=editing,e=epoch;if(!owns(d)||!d.conflict)return;latest.disabled=true;try{const result=await rpc('get',{id:d.id},null,true,d);if(!owns(d)||epoch!==e)return;const r=result.record;const yes=await root.CoopDialog.confirm(`현재 저장된 내용: ${r.title}\n${r.start_date||'시작일 미설정'} ~ ${r.end_date||'종료일 미설정'}\n${r.purpose||''}\n${(r.roster||[]).map(m=>`${m.name} (${roles[m.role]||'위원'})`).join(', ')}\n\n작성 중인 초안을 유지하고, 이 최신 저장본을 기준으로 검토를 이어갈까요?`);if(yes&&owns(d)&&epoch===e){d.revision=r.revision;d.baseline=shape(fresh(d.slot,r).values);d.conflict=false;message.textContent='최신 저장본을 기준으로 초안을 검토한 뒤 저장해 주세요.';updateButtons();}}catch(error){if(owns(d)&&epoch===e)message.textContent=explain(error);}finally{latest.disabled=false;}};
+  latest.onclick=async()=>{
+   const d=editing,e=epoch;
+   if(!owns(d)||!d.conflict||conflictRead)return;
+   const control=conflictRead=new AbortController();
+   const stillHere=()=>owns(d)&&epoch===e&&conflictRead===control;
+   latest.disabled=true;message.textContent='최신 저장본을 확인하고 있습니다.';
+   try{
+    const result=await rpc('get',{id:d.id},null,true,d,control.signal,10000);
+    if(!stillHere())return;
+    const r=result?.record;
+    if(r?.id!==d.id)throw Error('COMMITTEE_DETAIL_UNAVAILABLE');
+    const yes=await root.CoopDialog.confirm(`현재 저장된 내용: ${r.title}\n${r.start_date||'시작일 미설정'} ~ ${r.end_date||'종료일 미설정'}\n${r.purpose||''}\n${(r.roster||[]).map(m=>`${m.name} (${roles[m.role]||'위원'})`).join(', ')}\n\n작성 중인 초안을 유지하고, 이 최신 저장본을 기준으로 검토를 이어갈까요?`);
+    if(!stillHere())return;
+    if(yes){
+     d.revision=r.revision;d.baseline=shape(fresh(d.slot,r).values);d.conflict=false;
+     message.textContent='최신 저장본을 기준으로 초안을 검토한 뒤 저장해 주세요.';updateButtons();
+    }else message.textContent='작성 중인 초안을 유지했습니다.';
+   }catch(error){if(stillHere())message.textContent=explain(error);}
+   finally{if(conflictRead===control){conflictRead=null;latest.disabled=false;}}
+  };
   history.onclick=async()=>{
    const d=editing;if(!owns(d)||!authorized||!d.revision||historyRead)return;
    const control=historyRead=new AbortController();
@@ -282,7 +324,7 @@
   search.oninput=()=>{const query=search.value.trim();
    if(reading&&query===readingQuery)return;
    if(reading){seq++;cancelList();add.disabled=!authorized;}
-   if(query!==appliedQuery){++detailSeq;clearRows();status.textContent=queryHint;}
+   if(query!==appliedQuery){cancelDetailRead();++detailSeq;clearRows();status.textContent=queryHint;}
    syncMore();
   };
   function openNew(){

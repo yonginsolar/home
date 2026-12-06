@@ -100,9 +100,9 @@
     }
     async function loadSignatureTelegramStatusMap(){
       if(!isVisible()||telegramRead||signatureRosterState!=='ready')return;
-      const owner=currentUser,coop=currentCoopId,seq=signatureListSequence,request=new AbortController();
+      const owner=currentUser,coop=currentCoopId,request=new AbortController();
       telegramRead=request;telegramState='loading';signatureTelegramStatusMap={};syncTelegramCells();
-      const current=()=>telegramRead===request&&owner===currentUser&&coop===currentCoopId&&seq===signatureListSequence&&isVisible();
+      const current=()=>telegramRead===request&&owner===currentUser&&coop===currentCoopId&&isVisible();
       try {
         const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
           _supabase.rpc('signature_admin_list_telegram_link_statuses'),signal),{signal:request.signal});
@@ -300,29 +300,22 @@
       };
     }
 
-    async function loadOfficialSignatures(allowHidden=false) {
+    async function loadOfficialSignatures(allowHidden=false, fresh=false) {
       if (root.hidden || !currentUser || !currentCoopId || (!allowHidden && !isVisible())) return;
       const body = document.getElementById('officialSignBody');
       if (!body) return;
-      // Filtering never destroys file input nodes. A refresh must also preserve a selected upload.
-      if (hasPendingSignatureUpload()) {
-        applySignatureFilter();
-        if(signatureRosterState==='ready'&&(telegramState==='loading'||telegramState==='idle'))void loadSignatureTelegramStatusMap();
-        return;
-      }
-      if (signatureListRequest) return signatureListRequest.promise;
-      if (sealPreview) dismissSealPreview();
+      if(signatureListRequest&&!fresh)return signatureListRequest.promise;
+      signatureListRequest?.controller.abort();
       const owner = currentUser, coopId = currentCoopId, sequence = ++signatureListSequence;
       const isCurrent = () => owner === currentUser && coopId === currentCoopId && sequence === signatureListSequence && !root.hidden && (allowHidden || isVisible());
-      telegramRead?.abort();telegramRead=null;telegramState='idle';signatureTelegramStatusMap={};
-      signatureRosterState='loading';officialSignGroups={};
-      body.replaceChildren();body.setAttribute('aria-busy','true');updateSignatureSummary({});syncReadStatus();
+      signatureRosterState='loading';
+      body.setAttribute('aria-busy','true');syncReadStatus();paintSealRecovery();
       const request={controller:new AbortController()};
       signatureListRequest=request;
       request.promise = loadSignatureRows(body, isCurrent,request.controller.signal).catch(error => {
         if (isCurrent()) {
           signatureRosterState=error?.code==='ERP_READ_TIMEOUT'?'delayed':'error';
-          officialSignGroups={};body.replaceChildren();updateSignatureSummary({});syncReadStatus();
+          dismissSealPreview();applySignatureFilter();updateSignatureSummary({});syncReadStatus();paintSealRecovery();
         }
       }).finally(() => {
         if(signatureListRequest===request){signatureListRequest=null;body.removeAttribute('aria-busy');}
@@ -337,7 +330,7 @@
     function applySignatureFilter() {
       const visible = new Set(getFilteredSignatureGroupEntries(officialSignGroups).map(group => group.key));
       document.querySelectorAll('#officialSignBody tr[data-signature-key]').forEach(row => {
-        row.hidden = !visible.has(row.dataset.signatureKey);
+        row.hidden = ['error','delayed'].includes(signatureRosterState) || !visible.has(row.dataset.signatureKey);
       });
       const empty = document.getElementById('signatureFilterEmpty');
       if (empty) empty.hidden = signatureRosterState!=='ready'||visible.size > 0
@@ -364,10 +357,13 @@
         }
         return {filtered,memberMap};
       },{signal:parentSignal});
-      if(!isCurrent()||hasPendingSignatureUpload())return;
+      if(!isCurrent())return;
       signatureRosterState='ready';
-      telegramState=filtered.some(row=>row.member_id&&!String(row.member_id).startsWith('external:'))?'idle':'ready';
+      const needsTelegram=filtered.some(row=>row.member_id&&!String(row.member_id).startsWith('external:'));
+      if(!needsTelegram){telegramRead?.abort();telegramRead=null;telegramState='ready';signatureTelegramStatusMap={};}
+      else if(!Object.values(officialSignGroups).some(group=>group.member_id&&!group.is_external))telegramState='idle';
       if (filtered.length === 0) {
+        dismissSealPreview();
         body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">등록된 활성 임원 정보가 없습니다.</td></tr>';
         officialSignGroups = {};
         signatureTelegramStatusMap = {};
@@ -378,7 +374,6 @@
       }
 
       const groups = {};
-      const groupKeys = [];
       filtered.forEach((row) => {
         const rawMemberId = row.member_id ? String(row.member_id) : '';
         const keyBase = rawMemberId || String(row.id);
@@ -395,7 +390,6 @@
             display_name: '',
             is_external: rawMemberId.startsWith('external:')
           };
-          groupKeys.push(key);
         }
         groups[key].officialIds.push(row.id);
         if (row.role) groups[key].roles.add(String(row.role));
@@ -408,6 +402,15 @@
           groups[key].display_name = memberMap.get(row.member_id) || row.name;
         }
       });
+      for (const [key,group] of Object.entries(groups)) {
+        const previous=officialSignGroups[key];
+        if(previous&&previous.member_id===group.member_id&&
+           JSON.stringify(previous.officialIds)===JSON.stringify(group.officialIds)&&
+           JSON.stringify(previous.sealRows)===JSON.stringify(group.sealRows)){
+          Object.assign(previous,group);groups[key]=previous;
+        }
+      }
+      if(sealPreview&&groups[sealPreview.key]!==sealPreview.group)dismissSealPreview();
       officialSignGroups = groups;
       updateSignatureSummary(groups);
 
@@ -424,7 +427,8 @@
         return;
       }
 
-      body.innerHTML = filteredEntries.map((group) => {
+      const rendered = document.createElement('tbody');
+      rendered.innerHTML = filteredEntries.map((group) => {
         const name = escapeHtml(group.display_name || group.member_id || '-');
         const categories = Array.from(group.categories);
         const hasDelegate = categories.includes('delegate');
@@ -470,17 +474,43 @@
           </tr>
         `;
       }).join('') + '<tr id="signatureFilterEmpty" hidden><td colspan="7" class="text-center text-muted py-4">표시할 인원이 없습니다.</td></tr>';
+      updateSignatureRows(body,rendered);
       applySignatureFilter();
-
-      body.querySelectorAll('button[data-upload-key]').forEach((btn) => {
-        btn.addEventListener('click', () => uploadOfficialSeal(btn.getAttribute('data-upload-key')));
-      });
-      body.querySelectorAll('button[data-preview-key]').forEach((btn) => {
-        btn.addEventListener('click', () => previewOfficialSeal(btn.getAttribute('data-preview-key')));
-      });
       syncReadStatus();
       paintSealRecovery();
       if(telegramState==='idle')void loadSignatureTelegramStatusMap();
+    }
+
+    function updateSignatureRows(body,rendered){
+      const existing=new Map(Array.from(body.children,row=>[row.dataset.signatureKey||row.id,row]));
+      let cursor=body.firstElementChild;
+      const focused=document.activeElement;
+      for(const next of Array.from(rendered.children)){
+        const key=next.dataset.signatureKey||next.id,old=existing.get(key);
+        let row=next;
+        if(old){
+          existing.delete(key);row=old;
+          if(next.dataset.signatureKey){
+            // Keep the native file input and surrounding positions. The rest of
+            // the row, including the preview and delete controls, follows the read.
+            for(const i of [0,1,2,3,4]){
+              if(old.cells[i].innerHTML!==next.cells[i].innerHTML)old.cells[i].replaceChildren(...next.cells[i].childNodes);
+            }
+            const actions=old.cells[6],buttons=next.cells[6];
+            const upload=actions.querySelector('[data-upload-key]'),replacement=buttons.querySelector('[data-upload-key]');
+            if(upload.textContent!==replacement.textContent)upload.textContent=replacement.textContent;
+            const remove=actions.querySelector('[data-delete-key]'),wanted=buttons.querySelector('[data-delete-key]');
+            if(!remove&&wanted)actions.append(' ',wanted);
+            else if(remove&&!wanted)remove.remove();
+          }
+        }
+        if(row!==cursor)body.insertBefore(row,cursor);
+        cursor=row.nextElementSibling;
+      }
+      for(const row of existing.values())row.remove();
+      if(focused?.isConnected&&body.contains(focused)&&focused!==document.activeElement&&!focused.closest('[hidden]')){
+        focused.focus({preventScroll:true});
+      }
     }
 
     const sealBase=()=>sealReceiptPrefix+currentUser?.id+':'+currentCoopId+':';
@@ -494,7 +524,7 @@
     const boundedSeal=(op,work)=>window.ERPReadDeadline.run(work,{timeoutMs:sealWriteWaitMs,signal:op.control.signal});
     const sealUnknown=()=>new Error('SEAL_RESULT_UNKNOWN');
     const knownUploadRejection=e=>/^(?:FILE_[A-Z_]+|IMAGE_REQUIRED|UPLOAD_LIMIT|AUTH_REQUIRED|UPLOAD_BUCKET|UPLOAD_PATH)$/.test(e?.code||'');
-    const knownUpdateRejection=e=>/^(?:42501|22[0-9A-Z]{3}|23[0-9A-Z]{3}|PGRST100)$/.test(e?.code||'');
+    const sealUnlink=job=>job.phase==='delete';
 
     function getSealReceipt(name,key) {
       const raw=localStorage.getItem(name);
@@ -506,7 +536,9 @@
          job.before.some(row=>!Array.isArray(row)||!sealId(row[0])||!/^[0-9a-f]{64}$/.test(row[1]))||
          new Set(job.before.map(row=>String(row[0]))).size!==job.before.length||
          !['upload','stored','link','delete'].includes(job.phase)||
-         (job.phase!=='delete'&&(!Object.hasOwn(sealTypes,job.ext)||!Number.isSafeInteger(job.bytes)||job.bytes<1||job.bytes>25*1024*1024)))
+         (job.mutation!=null&&!sealUuid.test(job.mutation))||
+         (job.resume!=null&&typeof job.resume!=='boolean')||
+         (!sealUnlink(job)&&(!Object.hasOwn(sealTypes,job.ext)||!Number.isSafeInteger(job.bytes)||job.bytes<1||job.bytes>25*1024*1024)))
         throw sealUnknown();
       return job;
     }
@@ -514,7 +546,8 @@
     function saveSealReceipt(op,expected,job) {
       if(!sealLive(op))throw sealUnknown();
       const old=getSealReceipt(op.name,op.key);
-      if((old?.id??null)!==(expected?.id??null)||(old?.phase??null)!==(expected?.phase??null))throw sealUnknown();
+      if((old?.id??null)!==(expected?.id??null)||(old?.phase??null)!==(expected?.phase??null)||
+         (old?.mutation??null)!==(expected?.mutation??null)||!!old?.resume!==!!expected?.resume)throw sealUnknown();
       const raw=job?JSON.stringify(job):null;
       if(raw===null)localStorage.removeItem(op.name);else localStorage.setItem(op.name,raw);
       if(localStorage.getItem(op.name)!==raw)throw sealUnknown();
@@ -552,14 +585,15 @@
           const caption=document.createElement('span'),action=document.createElement('button');
           caption.setAttribute('role','status');
           action.type='button';action.className='btn btn-outline-primary btn-sm';
-          action.dataset.sealRecoveryKey=key;action.textContent='결과 다시 확인';
+          action.dataset.sealRecoveryKey=key;
           line.append(caption,action);area.append(line);
         }
         const [label,button]=line.children;
         const text=sealMessages.get(name)||(job.phase==='upload'?'파일 저장 결과를 확인해 주세요.':
-          job.phase==='stored'?'저장된 파일의 연결을 확인해 주세요.':job.phase==='delete'?'삭제 결과를 확인해 주세요.':'서명 연결 결과를 확인해 주세요.');
+          job.phase==='stored'?'저장된 파일을 이어서 연결할 수 있습니다.':job.resume?'이전 요청과 같은 서명 삭제를 이어서 진행할 수 있습니다.':sealUnlink(job)?'삭제 결과를 확인해 주세요.':'서명 연결 결과를 확인해 주세요.');
         const caption=(officialSignGroups[key]?.display_name||'이전 요청')+' · '+text;
         if(label.textContent!==caption)label.textContent=caption;
+        button.textContent=job.phase==='stored'?'저장된 파일 연결':job.resume?'이전 삭제 이어서 진행':'결과 다시 확인';
         button.disabled=sealWork.has(name);
         button.onclick=()=>void runSealWork(key,op=>reconcileSeal(op,job.id));
         existing.delete(key);
@@ -568,7 +602,7 @@
       area.hidden=!receipts.size&&!unreadable;
       for(const b of root.querySelectorAll('[data-upload-key],[data-delete-key]')){
         const key=b.dataset.uploadKey||b.dataset.deleteKey,busy=sealWork.has(base+key);
-        b.disabled=busy||receipts.has(key)||unreadable;
+        b.disabled=busy||receipts.has(key)||unreadable||signatureRosterState!=='ready';
         if(busy)b.setAttribute('aria-busy','true');else b.removeAttribute('aria-busy');
       }
     }
@@ -589,7 +623,7 @@
         if(sealWork.get(name)===op)sealWork.delete(name);
         if(sealLive(op)){
           paintSealRecovery();
-          if(op.refresh)void loadOfficialSignatures();
+          if(op.refresh)void loadOfficialSignatures(false,true);
         }
       }
     }
@@ -612,10 +646,6 @@
       return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
     }
 
-    function sealFilter(column,value) {
-      return value===null?column+'.is.null':column+'.eq."'+String(value).replace(/[\\"]/g,c=>'\\'+c)+'"';
-    }
-
     function endSealReceipt(op,job){
       saveSealReceipt(op,job,null);
       sealMessages.delete(op.name);
@@ -628,51 +658,59 @@
       if(sent?.input&&sent.input.files?.[0]===sent.file)sent.input.value='';
       op.refresh=true;
       window.ErpWorkspaceResume?.checkpoint?.(root);
-      if(job.phase==='delete')showAlert('등록된 서명을 삭제했습니다.','success');
+      if(sealUnlink(job))showAlert('등록된 서명을 삭제했습니다.','success');
       else if(sent?.input?.files?.length)showAlert('서명 이미지가 등록되었습니다. 새로 선택한 이미지는 아직 등록하지 않았습니다.','info');
       else if(sent?.smallWarning)showAlert('서명 이미지가 등록되었습니다. 다만 현재 파일 해상도가 낮아 문서에서 흐릿하게 보일 수 있습니다.','warning');
       else if(sent?.resized)showAlert('서명 이미지가 등록되었습니다. 큰 이미지는 업로드 전에 자동으로 축소했습니다.','success');
       else showAlert('서명 이미지가 등록되었습니다.','success');
     }
 
-    async function sealRowsMatch(op,job){
-      const rows=await readSealRows(op,{ids:job.before.map(([id])=>id)});
-      const byId=new Map(rows.map(r=>[String(r.id),r]));
-      if(rows.length!==job.before.length||!job.before.every(([id])=>byId.has(id))||rows.some(row=>sealMember(row)!==job.member))
-        return {applied:false,unchanged:false,rows};
-      const wanted=job.phase==='delete'?null:sealPath(job,op.coop);
-      const applied=rows.every(row=>sealValue(row)===wanted);
-      const checks=await Promise.all(job.before.map(async([id,hash])=>await sealFingerprint(byId.get(id))===hash));
-      return {applied,unchanged:checks.every(Boolean),rows};
+    function sealAttempt(op,job,mode){
+      const req=_supabase.rpc('erp_official_seal_attempt',{
+        p_mode:mode,p_coop:op.coop,p_actor:op.owner,p_request:job.mutation||job.id,
+        p_key:job.key,p_member:job.member,p_before:job.before,p_path:sealUnlink(job)?null:sealPath(job,op.coop)
+      });
+      return typeof req?.retry==='function'?req.retry(false):req;
     }
 
-    async function sendSealUpdate(op,job,rows){
+    function resolveSealOutcome(op,job,outcome){
+      if(!sealLive(op))return true;
+      if(outcome==='applied'){completeSeal(op,job);return true;}
+      if(outcome==='changed'){
+        endSealReceipt(op,job);op.refresh=true;
+        showAlert('대상 상태가 바뀌었습니다. 최신 서명 상태를 확인해 주세요.','warning');return true;
+      }
+      if(outcome==='not_applied'||outcome==='resume_same'){
+        if(outcome==='not_applied'&&sealUnlink(job)){
+          endSealReceipt(op,job);op.refresh=true;
+          showAlert('이전 삭제가 반영되지 않았습니다. 서명을 확인한 뒤 다시 삭제할 수 있습니다.','info');
+        }else{
+          saveSealReceipt(op,job,{...job,phase:sealUnlink(job)?'delete':'stored',mutation:null,resume:sealUnlink(job)});
+          sealMessage(op,sealUnlink(job)?'이전과 같은 대상으로만 삭제를 이어갈 수 있습니다.':
+            '서명 연결이 반영되지 않았습니다. 저장된 파일을 다시 올리지 않고 연결할 수 있습니다.');
+        }
+        return true;
+      }
+      return false;
+    }
+
+    async function sendSealUpdate(op,job){
       if(!sealLive(op))return;
-      const unlink=job.phase==='delete',started=unlink?job:{...job,phase:'link'};
-      const want=unlink?null:sealPath(job,op.coop);
-      // Compare exact row IDs and their pre-read status and path in the same update.
-      let query=_supabase.from('coop_officials').update({seal_url:want}).eq('coop_id',op.coop);
-      query=job.member===null?query.is('member_id',null):query.eq('member_id',job.member);
-      query=query.or(rows.map(row=>'and(id.eq.'+row.id+','+sealFilter('seal_url',sealValue(row))+','+sealFilter('status',sealStatus(row))+')').join(','))
-        .select('id,seal_url');
-      if(typeof query.retry==='function')query=query.retry(false);
-      let reply,dispatched=false;
+      const unlink=sealUnlink(job),started={...job,phase:unlink?'delete':'link',mutation:crypto.randomUUID(),resume:false};
+      let reply;
       try{reply=await boundedSeal(op,()=>{
-        saveSealReceipt(op,unlink?null:job,started);
-        dispatched=true;
+        saveSealReceipt(op,unlink&&!job.resume?null:job,started);
         sealMessage(op,unlink?'서명 삭제를 처리하고 있습니다.':'저장된 파일을 연결하고 있습니다.');
-        return query;
+        return sealAttempt(op,started,'apply');
       });}catch(_){/* outcome may have reached the server */}
       if(!sealLive(op))return;
-      if(!dispatched)throw sealUnknown();
-      if(!reply?.error&&Array.isArray(reply?.data)&&reply.data.length===rows.length&&
-        rows.every(row=>reply.data.some(v=>String(v.id)===String(row.id)&&sealValue(v)===want))){
-        completeSeal(op,started);return;
-      }
-      await reconcileSeal(op,started.id,{knownReply:!reply?.error&&Array.isArray(reply?.data),rejected:knownUpdateRejection(reply?.error)});
+      const current=getSealReceipt(op.name,op.key);
+      if(current?.mutation!==started.mutation)throw sealUnknown();
+      if(!reply?.error&&resolveSealOutcome(op,started,reply?.data?.outcome))return;
+      await reconcileSeal(op,started.id);
     }
 
-    async function reconcileSeal(op,id,{acknowledged=false,knownReply=false,rejected=false}={}){
+    async function reconcileSeal(op,id,{acknowledged=false}={}){
       if(!sealLive(op))return;
       let job=getSealReceipt(op.name,op.key);
       if(!job||job.id!==id)return;
@@ -680,11 +718,16 @@
       try{
         if(job.phase==='upload'||job.phase==='stored'){
           if(!acknowledged){
-            const {data,error}=await boundedSeal(op,()=>_supabase.storage.from('attachments').info(sealPath(job,op.coop)));
+            const {data,error}=await boundedSeal(op,()=>_supabase.rpc('erp_resolve_official_upload_attempt',{
+              p_coop:op.coop,p_actor:op.owner,p_bucket:'attachments',p_path:sealPath(job,op.coop),
+              p_bytes:job.bytes,p_mime:sealTypes[job.ext],p_revision:null
+            }));
             if(!sealLive(op))return;
-            const size=data?.metadata?.size??data?.size,mime=data?.metadata?.mimetype??data?.contentType??data?.mimetype;
-            const owner=data?.ownerId??data?.owner_id??data?.owner;
-            if(error||!data||Number(size)!==job.bytes||(mime&&mime!==sealTypes[job.ext])||(owner&&owner!==op.owner)){
+            if(!error&&data?.outcome==='not_applied'){
+              endSealReceipt(op,job);
+              showAlert('파일이 저장되지 않았습니다. 이미지를 확인한 뒤 다시 올릴 수 있습니다.','info');return;
+            }
+            if(error||data?.outcome!=='stored'){
               sealMessage(op,'파일 저장을 확인하지 못했습니다. 다시 올리지 않고 결과만 확인합니다.');return;
             }
           }
@@ -692,22 +735,13 @@
             const stored={...job,phase:'stored'};
             saveSealReceipt(op,job,stored);job=stored;
           }
+          await sendSealUpdate(op,job);return;
         }
-        const status=await sealRowsMatch(op,job);
+        if(sealUnlink(job)&&job.resume){await sendSealUpdate(op,job);return;}
+        const {data,error}=await boundedSeal(op,()=>sealAttempt(op,job,job.mutation?'check':'legacy'));
         if(!sealLive(op))return;
-        if(status.applied){completeSeal(op,job);return;}
-        if(job.phase==='stored'&&status.unchanged){await sendSealUpdate(op,job,status.rows);return;}
-        if(rejected&&status.unchanged&&job.phase==='link'){
-          saveSealReceipt(op,job,{...job,phase:'stored'});
-          sealMessage(op,'연결하지 못했습니다. 저장된 파일은 그대로 두고 다시 연결을 확인할 수 있습니다.');return;
-        }
-        if((job.phase==='stored'&&!status.unchanged)||knownReply||(rejected&&status.unchanged)){
-          endSealReceipt(op,job);op.refresh=true;
-          showAlert(status.unchanged?'서명 상태를 바꾸지 못했습니다. 다시 확인해 주세요.':'대상 상태가 바뀌었습니다. 최신 서명 상태를 확인해 주세요.','warning');
-          return;
-        }
-        sealMessage(op,status.unchanged?'아직 반영 여부를 확인하지 못했습니다. 다시 보내지 않고 결과만 확인합니다.':
-          '대상 상태가 바뀌어 이전 요청의 결과를 확인할 수 없습니다. 다시 보내지 않습니다.');
+        if(!error&&resolveSealOutcome(op,job,data?.outcome))return;
+        sealMessage(op,'아직 반영 여부를 확인하지 못했습니다. 다시 보내지 않고 결과만 확인합니다.');
       }catch(_){
         if(sealLive(op))sealMessage(op,'결과 조회를 마치지 못했습니다. 다시 확인해 주세요.');
       }
@@ -731,7 +765,7 @@
       const before=await Promise.all(rows.map(async row=>[String(row.id),await sealFingerprint(row)]));
       if(!sealLive(op)||officialSignGroups[op.key]!==group)return;
       const job={id:crypto.randomUUID(),key:op.key,member,before,phase:unlink?'delete':'upload'};
-      if(unlink){await sendSealUpdate(op,job,rows);return;}
+      if(unlink){await sendSealUpdate(op,job);return;}
       let prepared;
       try{prepared=await boundedSeal(op,()=>prepareSealUploadFile(file));}catch(_){
         if(sealLive(op))showAlert('이미지를 준비하지 못했습니다. 파일을 확인한 뒤 다시 시도해 주세요.','danger');return;
@@ -772,7 +806,7 @@
     }
 
     function uploadOfficialSeal(key) {
-      if(!isVisible())return;
+      if(!isVisible()||signatureRosterState!=='ready')return;
       if(window.ExpoRuntimeBridge)return prepareExpoOfficialExample(key);
       const group=officialSignGroups[key],input=document.getElementById('seal-file-'+key),file=input?.files?.[0];
       if(!group||!file){showAlert('업로드할 이미지 파일을 먼저 선택해주세요.','warning');return;}
@@ -945,7 +979,11 @@
 
     function mount() {
       root.append(document.getElementById('signaturePreparationTemplate').content.cloneNode(true));
-      window.addEventListener('storage',event=>{if(event.key?.startsWith(sealBase()))paintSealRecovery();});
+      window.addEventListener('storage',event=>{
+        if(!isVisible()||!event.key?.startsWith(sealBase()))return;
+        paintSealRecovery();
+        if(event.oldValue&&event.newValue===null)void loadOfficialSignatures(false,true);
+      });
       sealPreviewModal = document.getElementById('sealPreviewModal');
       sealPreviewModal.addEventListener('close', () => { if(!sealPreviewModal.open)dismissSealPreview(false); });
       document.addEventListener('visibilitychange', () => { if(document.hidden&&sealPreview?.request)dismissSealPreview(); });
@@ -959,7 +997,9 @@
           else void loadOfficialSignatures();
         }
         if (button.dataset.signatureFilter) setSignatureFilter(button.dataset.signatureFilter);
-        if (button.dataset.deleteKey) deleteOfficialSeal(button.dataset.deleteKey);
+        if (button.dataset.previewKey) previewOfficialSeal(button.dataset.previewKey);
+        if (button.dataset.uploadKey) uploadOfficialSeal(button.dataset.uploadKey);
+        if (button.dataset.deleteKey&&signatureRosterState==='ready') deleteOfficialSeal(button.dataset.deleteKey);
       });
     }
     function suspend() {
@@ -968,10 +1008,11 @@
       sealWork.clear();
       dismissSealPreview();
       ++signatureListSequence;
-      const haltedTelegram=!!telegramRead;
       signatureListRequest?.controller.abort();telegramRead?.abort();telegramRead=null;
       signatureListRequest = null;
-      if(haltedTelegram){telegramState='error';syncTelegramCells();}
+      if(telegramState!=='idle'){
+        telegramState='idle';signatureTelegramStatusMap={};syncTelegramCells();
+      }
       document.getElementById('officialSignBody')?.removeAttribute('aria-busy');
     }
     function clear() {
