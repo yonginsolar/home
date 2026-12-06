@@ -1,19 +1,19 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.48 | 사임 접수·직무대행·서명 준비 로딩 재시도 -->
+<!-- Version: v1.0.49 | 서명 이미지 미리보기 로딩·재시도 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.24 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.25 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.48 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.49 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -762,8 +762,8 @@
     const loadPortalEntry=createOfficialEntryLoader('/erp/official_resign_admin_v1_7.js?v=1.7.0',
       'sha384-c6Tng9p/51bHHXx0RaWFoyOXGusqGjEs/r9BPxa2qUoFQ5LRLuY01NmhXfqjExsR',10000,
       ()=>window.OfficialResignAdmin?.version==='1.7.0'&&typeof window.OfficialResignAdmin.attach==='function'?window.OfficialResignAdmin:null);
-    const loadSignatureEntry=createOfficialEntryLoader('/erp/officials_signature_preparation_v1.js?v=20261205-signature-read-1',
-      'sha384-F7CbRIHm792oJTv4cId6x8honJShp49YAdNniFO12WXRoCuNWqdHK/Q/ZaeNvCr+',15000,
+    const loadSignatureEntry=createOfficialEntryLoader('/erp/officials_signature_preparation_v1.js?v=20261206-seal-preview-recovery-1',
+      'sha384-vbCRTPfwCmsrDYB58YUIcjApd+IGwi/WsCL9fN02RW57fdE//eEXiLR56TWGWRAw',15000,
       ()=>typeof window.OfficialSignaturePreparation==='function'?window.OfficialSignaturePreparation:null);
     const readCheckedUploads=()=>typeof window.CoopCheckedUploads?.install==='function'?window.CoopCheckedUploads:null;
     const preloadedSignatureUploads=readCheckedUploads();

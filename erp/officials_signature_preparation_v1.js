@@ -8,8 +8,9 @@
     let currentSignatureFilter = 'all', signatureListRequest = null, signatureListSequence = 0;
     let signatureRosterState='idle', telegramState='idle', telegramRead=null;
     const sealUploads = new Map();
-    let sealPreviewSequence = 0, expoExampleBusy = false;
+    let sealPreview = null, expoExampleBusy = false;
     const expoExamplePending = new Map();
+    const sealPreviewWaitMs = 10000;
     const MAX_SEAL_LONG_EDGE = 1600, MIN_SEAL_LONG_EDGE_WARNING = 600;
     const isVisible = () => !root.hidden && !!currentUser && !!currentCoopId && !window.frameElement?.hidden;
     const scopeByTenant = query => query.eq('coop_id', currentCoopId);
@@ -305,6 +306,7 @@
         return;
       }
       if (signatureListRequest) return signatureListRequest.promise;
+      if (sealPreview) dismissSealPreview();
       const owner = currentUser, coopId = currentCoopId, sequence = ++signatureListSequence;
       const isCurrent = () => owner === currentUser && coopId === currentCoopId && sequence === signatureListSequence && !root.hidden && (allowHidden || isVisible());
       telegramRead?.abort();telegramRead=null;telegramState='idle';signatureTelegramStatusMap={};
@@ -613,19 +615,109 @@
       }
     }
 
-    async function previewOfficialSeal(groupKey) {
-      const sequence = ++sealPreviewSequence, owner = String(currentUser?.id || ''), coop = currentCoopId;
-      const group = officialSignGroups[groupKey];
-      const path = group?.seal_url;
-      const current = () => sequence === sealPreviewSequence && owner === String(currentUser?.id || '') &&
-        coop === currentCoopId && officialSignGroups[groupKey] === group && group?.seal_url === path && isVisible();
-      if (!group || !group.seal_url) {
+    function isCurrentSealPreview(view) {
+      return sealPreview===view && sealPreviewModal?.open && view.owner===currentUser && view.coop===currentCoopId &&
+        officialSignGroups[view.key]===view.group && view.group.seal_url===view.path && isVisible() && !document.hidden;
+    }
+
+    function dismissSealPreview(close=true) {
+      const view=sealPreview;
+      sealPreview=null;
+      view?.request?.abort();
+      if(view){
+        const box=document.getElementById('sealPreviewBody');
+        box.replaceChildren();
+        box.removeAttribute('aria-busy');
+        document.getElementById('sealPreviewTitle').textContent='서명 이미지 미리보기';
+        document.getElementById('sealPreviewMeta').textContent='';
+      }
+      if(close && sealPreviewModal?.open)sealPreviewModal.close();
+    }
+
+    function previewStatus(box, text, loading=false, retry=null) {
+      box.setAttribute('aria-busy',String(loading));
+      const status=document.createElement('div');
+      status.className='text-center d-flex flex-column align-items-center gap-2';
+      const caption=document.createElement('p');
+      caption.className='m-0';caption.setAttribute('role','status');caption.textContent=text;
+      status.append(caption);
+      if(retry){
+        const button=document.createElement('button');
+        button.type='button';button.className='btn btn-outline-primary btn-sm';button.textContent='다시 시도';
+        button.onclick=()=>{
+          if(document.activeElement===button)sealPreviewModal.querySelector('form[method="dialog"] button')?.focus({preventScroll:true});
+          retry();
+        };
+        status.append(button);
+      }
+      box.replaceChildren(status);
+    }
+
+    function loadSealPreviewImage(url, alt, signal) {
+      return new Promise((resolve,reject)=>{
+        const image=document.createElement('img');
+        image.alt=alt;image.referrerPolicy='no-referrer';
+        const finish=ok=>{
+          image.onload=image.onerror=null;
+          signal.removeEventListener('abort',abort);
+          if(ok && image.naturalWidth>0){resolve(image);return;}
+          image.removeAttribute('src');
+          reject(new Error('SEAL_PREVIEW_IMAGE'));
+        };
+        const abort=()=>finish(false);
+        if(signal.aborted){abort();return;}
+        image.onload=()=>finish(true);image.onerror=()=>finish(false);
+        signal.addEventListener('abort',abort,{once:true});
+        image.src=url;
+      });
+    }
+
+    async function readSealPreview(view) {
+      if(!isCurrentSealPreview(view)||view.request)return;
+      const request=new AbortController(), box=document.getElementById('sealPreviewBody');
+      view.request=request;
+      const current=()=>isCurrentSealPreview(view)&&view.request===request;
+      previewStatus(box,'서명 이미지를 불러오는 중입니다.',true);
+      let readingImage=false;
+      try{
+        const image=await window.ERPReadDeadline.run(async signal=>{
+          // The bundled SDK does not accept an abort signal for createSignedUrl.
+          // After expiry or dismissal its result must never initiate an image request.
+          const cacheNonce=window.crypto?.randomUUID?.() ?? (Date.now()+'-'+Math.random().toString(36).slice(2));
+          const {data,error}=await _supabase.storage.from('attachments').createSignedUrl(view.path,3600,{cacheNonce});
+          if(signal.aborted||!current())throw new DOMException('Preview ended','AbortError');
+          const url=!error&&safeUrl(data?.signedUrl);
+          if(!url)throw new Error('SEAL_PREVIEW_LINK');
+          readingImage=true;
+          return loadSealPreviewImage(url,view.group.display_name||'서명 이미지',signal);
+        },{timeoutMs:sealPreviewWaitMs,signal:request.signal});
+        if(!current())return;
+        box.removeAttribute('aria-busy');box.replaceChildren(image);
+      }catch(error){
+        if(!current())return;
+        const message=error?.code==='ERP_READ_TIMEOUT'?'서명 이미지 조회 시간이 초과되었습니다.':
+          readingImage?'서명 이미지를 불러오지 못했습니다.':'서명 이미지 링크를 확인하지 못했습니다.';
+        previewStatus(box,message,false,()=>void readSealPreview(view));
+      }finally{
+        if(view.request===request)view.request=null;
+      }
+    }
+
+    function previewOfficialSeal(groupKey) {
+      if(!isVisible()||document.hidden)return;
+      const group=officialSignGroups[groupKey];
+      if(!group?.seal_url){
         showAlert('미리보기할 서명 이미지가 없습니다.', 'warning');
         return;
       }
+      if(sealPreview?.key===groupKey&&isCurrentSealPreview(sealPreview))return;
+      dismissSealPreview(false);
+      const view={owner:currentUser,coop:currentCoopId,key:groupKey,group,path:group.seal_url,request:null};
+      sealPreview=view;
+      const titleEl=document.getElementById('sealPreviewTitle'),metaEl=document.getElementById('sealPreviewMeta');
       if (window.ExpoRuntimeBridge && group.seal_url === 'expo-demo-signature-example') {
-        document.getElementById('sealPreviewTitle').textContent = `${group.display_name || '임원'} · 체험용 서명`;
-        document.getElementById('sealPreviewMeta').textContent = 'DEMO · 박람회 체험용 예시';
+        titleEl.textContent = `${group.display_name || '임원'} · 체험용 서명`;
+        metaEl.textContent = 'DEMO · 박람회 체험용 예시';
         const box = document.getElementById('sealPreviewBody');
         box.textContent = '';
         const sample = document.createElement('div');
@@ -635,32 +727,10 @@
         if (!sealPreviewModal.open) sealPreviewModal.showModal();
         return;
       }
-      const { data, error } = await _supabase.storage
-        .from('attachments')
-        .createSignedUrl(path, 3600);
-      if (!current()) return;
-      if (error || !data?.signedUrl) {
-        showAlert('미리보기를 열지 못했습니다: ' + (error?.message || 'signed url missing'), 'danger');
-        return;
-      }
-      const titleEl = document.getElementById('sealPreviewTitle');
-      const metaEl = document.getElementById('sealPreviewMeta');
-      const bodyEl = document.getElementById('sealPreviewBody');
-      if (titleEl) titleEl.textContent = `${group.display_name || group.member_id || '임원'} 서명 이미지`;
-      if (metaEl) metaEl.textContent = `${Array.from(group.roles || []).join(', ') || '-'} · ${Array.from(group.categories || []).map(categoryLabel).join('/') || '임원'}`;
-      const safeSignedUrl = safeUrl(data.signedUrl);
-      if (!safeSignedUrl) {
-        showAlert('미리보기 주소가 올바르지 않습니다.', 'danger');
-        return;
-      }
-      if (bodyEl) {
-        bodyEl.textContent = '';
-        const img = document.createElement('img');
-        img.src = safeSignedUrl;
-        img.alt = String(group.display_name || '서명 이미지');
-        bodyEl.appendChild(img);
-      }
+      titleEl.textContent = `${group.display_name || group.member_id || '임원'} 서명 이미지`;
+      metaEl.textContent = `${Array.from(group.roles || []).join(', ') || '-'} · ${Array.from(group.categories || []).map(categoryLabel).join('/') || '임원'}`;
       if (!sealPreviewModal.open) sealPreviewModal.showModal();
+      void readSealPreview(view);
     }
 
     async function prepareExpoOfficialExample(groupKey) {
@@ -711,8 +781,8 @@
     function mount() {
       root.append(document.getElementById('signaturePreparationTemplate').content.cloneNode(true));
       sealPreviewModal = document.getElementById('sealPreviewModal');
-      sealPreviewModal.addEventListener('close', () => { ++sealPreviewSequence; });
-      document.addEventListener('visibilitychange', () => { if (document.hidden) ++sealPreviewSequence; });
+      sealPreviewModal.addEventListener('close', () => { if(!sealPreviewModal.open)dismissSealPreview(false); });
+      document.addEventListener('visibilitychange', () => { if(document.hidden&&sealPreview?.request)dismissSealPreview(); });
       document.getElementById('signatureFilter').addEventListener('change', event => setSignatureFilter(event.target.value));
       root.addEventListener('click', event => {
         const button = event.target.closest('button');
@@ -727,14 +797,13 @@
       });
     }
     function suspend() {
-      ++sealPreviewSequence;
+      dismissSealPreview();
       ++signatureListSequence;
       const haltedTelegram=!!telegramRead;
       signatureListRequest?.controller.abort();telegramRead?.abort();telegramRead=null;
       signatureListRequest = null;
       if(haltedTelegram){telegramState='error';syncTelegramCells();}
       document.getElementById('officialSignBody')?.removeAttribute('aria-busy');
-      if(sealPreviewModal?.open)sealPreviewModal.close();
     }
     function clear() {
       suspend();
