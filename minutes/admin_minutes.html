@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.105
+Version: v1.2.106
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.105 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.106 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -26,6 +26,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         body[data-board-stage] #minute-notice-import,body[data-board-stage] #assembly-minute-open{display:none!important}
         body[data-board-stage]:not([data-board-stage="publish"]) [data-board-publish]{display:none}
         body[data-board-stage]:not([data-board-stage="signature"]) [data-board-sign]{display:none}
+        :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
         body[data-board-stage] .container > .tabs,body[data-board-stage] [data-minute-admin-only],
         body:is([data-board-stage="signature"],[data-board-stage="publish"],[data-board-stage="followups"]) .sub-tabs,
         body[data-board-stage="meeting"]:not([data-combined-minute]) #tab-minutes{display:none}
@@ -742,23 +743,27 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         </div>
     </div>
 
-    <div id="templatePickerModal" class="modal-backdrop">
+    <div id="templatePickerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="templatePickerTitle">
         <div class="modal-box" style="max-width: 760px;">
-            <div style="font-weight:bold; margin-bottom:6px;">지난 양식 선택</div>
+            <div id="templatePickerTitle" style="font-weight:bold; margin-bottom:6px;">지난 양식 선택</div>
             <div id="templatePickerMeta" style="font-size:0.85rem; color:#64748b; margin-bottom:10px;"></div>
+            <div id="templatePickerStatus" role="status" hidden style="color:#475569;"></div>
             <div id="templatePickerList" class="signer-edit-list"></div>
             <div class="modal-actions">
-                <button class="btn btn-gray" onclick="closeTemplatePicker()">닫기</button>
+                <button type="button" id="templatePickerRetry" class="btn btn-gray" hidden>다시 불러오기</button>
+                <button type="button" id="templatePickerClose" class="btn btn-gray" onclick="closeTemplatePicker()">닫기</button>
             </div>
         </div>
     </div>
 
-    <div id="minuteEditModal" class="modal-backdrop">
+    <div id="minuteEditModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="minuteEditHeading">
         <div class="modal-box minute-edit-modal-box" style="max-width: 760px;">
-            <div style="font-weight:bold; margin-bottom:8px;">의사록 문구 수정</div>
+            <div id="minuteEditHeading" style="font-weight:bold; margin-bottom:8px;">의사록 문구 수정</div>
             <div style="font-size:0.82rem; color:#64748b; margin-bottom:10px;">
                 서명 시작 전(서명 0건) 문서만 수정 가능합니다.
             </div>
+            <div id="minuteEditStatus" role="status" hidden style="color:#475569;"></div>
+            <div id="minuteEditFields" hidden>
             <div class="input-group">
                 <label style="font-weight:bold;">제목</label>
                 <input type="text" id="minute-edit-title" class="form-control">
@@ -769,9 +774,11 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 <textarea id="minute-edit-content" class="form-control" style="display:none;" aria-hidden="true"></textarea>
                 <small class="text-muted">HTML 원문 대신 화면에 적용된 상태로 문구를 바로 수정합니다.</small>
             </div>
+            </div>
             <div class="modal-actions">
-                <button class="btn btn-gray" onclick="closeMinuteEdit()">취소</button>
-                <button class="btn btn-blue" onclick="saveMinuteEdit()">저장</button>
+                <button type="button" id="minuteEditClose" class="btn btn-gray" onclick="closeMinuteEdit()">취소</button>
+                <button type="button" id="minuteEditRetry" class="btn btn-gray" hidden>다시 불러오기</button>
+                <button type="button" id="minuteEditSave" class="btn btn-blue" onclick="saveMinuteEdit()" disabled>저장</button>
             </div>
         </div>
     </div>
@@ -1228,11 +1235,19 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 void loadMinutes();
             });
             document.addEventListener('visibilitychange', () => {
-                if (document.hidden) { invalidateMinutesList(); pauseSignerEditor(); }
+                if (document.hidden) { invalidateMinutesList(); pauseSignerEditor(); suspendMinuteWork(); }
                 else if (minutesListNeedsResume && minutesListVisible()) void loadMinutes();
+                else renderVisibleMinuteStates();
             });
             window.addEventListener('pagehide', invalidateMinutesList);
             window.addEventListener('pagehide', () => window.closeSignerEditor?.(false));
+            window.addEventListener('pagehide', () => suspendMinuteWork());
+            window.addEventListener('beforeunload', event => {
+                if (hasKeptMinuteEdit()) { event.preventDefault(); event.returnValue = ''; }
+            });
+            window.addEventListener('storage', event => {
+                if (event.key?.startsWith(MINUTE_STATE_STORAGE)) renderVisibleMinuteStates();
+            });
             document.addEventListener('keydown', event => {
                 if (event.key === 'Escape' && document.getElementById('signerEditModal')?.classList.contains('show')) {
                     event.preventDefault();
@@ -1240,15 +1255,20 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 } else if (event.key === 'Escape' && document.getElementById('minutePreviewModal')?.classList.contains('show')) {
                     event.preventDefault();
                     window.closeMinutePreview?.();
+                } else if (event.key === 'Escape' && document.getElementById('templatePickerModal')?.classList.contains('show')) {
+                    event.preventDefault();
+                    window.closeTemplatePicker?.();
                 }
             });
             const frame = window.frameElement;
             if (frame) new MutationObserver(records => {
-                if (frame.hidden || records.some(record=>record.oldValue===null)) pauseSignerEditor();
+                if (frame.hidden || records.some(record=>record.oldValue===null)) { pauseSignerEditor(); suspendMinuteWork(); }
+                if (!frame.hidden) renderVisibleMinuteStates();
             }).observe(frame,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
             supabase.auth.onAuthStateChange((event, nextSession) => {
                 if (event === 'SIGNED_OUT' || (nextSession?.user?.id && nextSession.user.id !== currentUserId)) {
                     assemblyMaterialsAllowed = false;
+                    suspendMinuteWork({forget:true});
                     pauseAssemblyMaterialUpload();
                     assemblyMaterialUploadJobs.clear();
                     assemblyMaterialDrafts.clear();
@@ -1290,11 +1310,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         let signerEditorView = null;
         const signerEditorWrites = new Set();
         let minuteEditorMode = 'visual';
-        let templatePickerState = {
-            targetType: 'MINUTES',
-            candidates: []
-        };
-        let templatePickerRequest = 0;
+        let templatePickerState = null;
+        let minuteWorkVisit = 0;
         const ADMIN_MINUTES_SCOPE = (() => {
             const raw = new URLSearchParams(window.location.search).get('scope');
             if (raw === 'minutes' || raw === 'notices' || raw === 'materials') return raw;
@@ -1416,25 +1433,70 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         const noticeEditDrafts = new Map();
         let noticeEditOwner = '', noticeEditBaseline = '', noticeEditSaving = false;
         let noticeEditReturnFocus = null;
-        let minuteEditTargetId = null;
-        let minuteEditRequest = 0;
+        const minuteEditDrafts = new Map();
+        const minuteEditSaving = new Set();
+        let minuteEditView = null;
         let minutePreviewRequest = 0;
         let minuteOutputRevision = 0;
-        let minuteEditBaseline = '';
-        let minuteEditSaving = false;
 
-        function minuteEditSnapshot() {
-            return JSON.stringify([
-                document.getElementById('minute-edit-title')?.value || '',
-                document.getElementById('minute-edit-content')?.value || ''
-            ]);
+        function minuteWorkOwner(section) {
+            const owner = minutesListOwner;
+            const visit = minuteWorkVisit;
+            const visible = section === 'editor' ? newMinuteEditorVisible : minutesListVisible;
+            const current = () => owner === minutesListOwner && !!owner.coopId && !!owner.userId && owner.userId === currentUserId
+                && isAdminUser && assemblyMaterialsAllowed && visit === minuteWorkVisit && visible();
+            return current() ? {owner,current} : null;
         }
 
-        async function allowMinuteEditTransition() {
-            if (minuteEditSaving) return false;
+        function minuteEditSnapshot() {
             syncMinuteEditSourceFromVisual();
-            return !minuteEditTargetId || minuteEditSnapshot() === minuteEditBaseline
-                || await showConfirm('저장하지 않은 의사록 수정 내용이 있습니다. 이 내용을 버릴까요?');
+            return [document.getElementById('minute-edit-title').value,document.getElementById('minute-edit-content').value];
+        }
+
+        function sameMinuteEdit(a,b) { return !!a && !!b && a[0] === b[0] && a[1] === b[1]; }
+        function rememberMinuteEdit(view) {
+            if (!view?.baseline || !document.getElementById('minuteEditModal').classList.contains('show')) return;
+            const values = minuteEditSnapshot();
+            if (sameMinuteEdit(values, view.baseline)) minuteEditDrafts.delete(view.key);
+            else minuteEditDrafts.set(view.key, {owner:view.owner,
+                baseline:view.stale ? minuteEditDrafts.get(view.key)?.baseline || view.baseline : view.baseline,values});
+        }
+        function hasKeptMinuteEdit() {
+            const live = minuteEditView;
+            if (live?.baseline && !sameMinuteEdit(minuteEditSnapshot(),live.baseline)) return true;
+            return [...minuteEditDrafts.values()].some(draft =>
+                draft.owner.userId === currentUserId && draft.owner.coopId === minutesListOwner.coopId);
+        }
+        function retireMinuteEdit(keep = true, focus = false) {
+            const view = minuteEditView;
+            if (!view) return;
+            if (keep) rememberMinuteEdit(view);
+            minuteEditView = null;
+            view.controller?.abort();
+            view.cancelConfirm?.();
+            document.getElementById('minuteEditModal').classList.remove('show');
+            document.getElementById('minuteEditFields').hidden = true;
+            setMinuteEditStatus();
+            document.getElementById('minute-edit-title').value = '';
+            document.getElementById('minute-edit-content').value = '';
+            document.getElementById('minute-edit-content-visual').replaceChildren();
+            document.getElementById('minuteEditSave').disabled = true;
+            if (focus && view.current() && view.trigger?.isConnected) view.trigger.focus({preventScroll:true});
+        }
+        function suspendMinuteWork({forget=false} = {}) {
+            ++minuteWorkVisit;
+            retireMinuteEdit(!forget);
+            window.closeTemplatePicker?.(false);
+            for (const work of minuteStateBusy.values()) {
+                work.controller?.abort();
+                work.cancelConfirm?.();
+            }
+            if (forget) {
+                minuteEditDrafts.clear();
+                minuteStateMessages.clear();
+                minuteStateNoticeTickets.clear();
+                minutesCache.clear();
+            }
         }
 
         async function readNoticeDetails(id) {
@@ -1576,102 +1638,129 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             } finally { noticeEditSaving = false; syncNoticeEditDraftUi(); }
         };
 
-        window.openMinuteEdit = async (id, allow = true) => {
-            if (minuteEditSaving) return;
-            const request = ++minuteEditRequest;
-            if (!allow) {
-                showToast('이미 서명이 시작된 문서는 수정할 수 없습니다.');
-                return;
-            }
-            if (!await allowMinuteEditTransition() || request !== minuteEditRequest) return;
-            const snapshot = minuteEditSnapshot();
-            const isCurrent = () => request === minuteEditRequest && snapshot === minuteEditSnapshot();
-            let minute = minutesCache?.get(id);
-            if (!minute || !Object.prototype.hasOwnProperty.call(minute,'content')) {
-                const { data, error } = await MinutesService.getMinuteById(id);
-                if (!isCurrent()) return;
-                if (error || !data) {
-                    showToast('의사록 정보를 불러오지 못했습니다.');
+        function setMinuteEditStatus(message = '', retry = null) {
+            const line = document.getElementById('minuteEditStatus');
+            const button = document.getElementById('minuteEditRetry');
+            line.textContent = message;
+            line.hidden = !message;
+            button.hidden = !retry;
+            button.onclick = retry;
+        }
+
+        function currentMinuteEdit(view) { return minuteEditView === view && view.current(); }
+        function setMinuteEditSave(view) {
+            document.getElementById('minuteEditSave').disabled = !view.baseline || view.stale || minuteEditSaving.has(view.key);
+        }
+
+        async function readMinuteEdit(view) {
+            if (!currentMinuteEdit(view) || view.controller) return;
+            const controller = view.controller = new AbortController();
+            setMinuteEditStatus('의사록과 서명 현황을 불러오는 중…');
+            try {
+                const [detail, signatures] = await boundedMinutesRead(signal => Promise.all([
+                    MinutesService.getMinuteById(view.id,{signal}), MinutesService.listSignaturesForMinutes([view.id],{signal})
+                ]),controller,MINUTE_WORK_DEADLINE);
+                if (!currentMinuteEdit(view)) return;
+                if (detail.error || signatures.error || !Array.isArray(signatures.data)
+                    || !matchesManagedMinute(detail.data,view.owner,view.id)) throw Error('minute unavailable');
+                const row = detail.data;
+                if (row.meeting_outcome === 'NOT_HELD' || signatures.data.length) {
+                    setMinuteEditStatus('이미 서명이 시작됐거나 수정할 수 없는 문서입니다.');
                     return;
                 }
-                minute = data;
-                minutesCache.set(id, minute);
+                const title = document.getElementById('minute-edit-title');
+                const content = document.getElementById('minute-edit-content');
+                title.value = row.title || '';
+                content.value = row.content || '';
+                initializeMinuteEditEditor();
+                syncMinuteEditVisualFromSource();
+                view.baseline = minuteEditSnapshot();
+                const kept = minuteEditDrafts.get(view.key);
+                view.stale = !!kept && !sameMinuteEdit(kept.baseline,view.baseline);
+                if (kept) {
+                    [title.value,content.value] = kept.values;
+                    syncMinuteEditVisualFromSource();
+                }
+                document.getElementById('minuteEditFields').hidden = false;
+                setMinuteEditSave(view);
+                setMinuteEditStatus(view.stale ? '다른 곳에서 문서가 바뀌었습니다. 초안을 복사한 뒤 최신 문서를 다시 열어 주세요.' : '');
+            } catch (_) {
+                if (currentMinuteEdit(view)) setMinuteEditStatus('의사록 또는 서명 현황을 불러오지 못했습니다.', () => void readMinuteEdit(view));
+            } finally {
+                if (view.controller === controller) view.controller = null;
             }
+        }
 
-            const { data: signatures, error: signatureError } = await MinutesService.listSignaturesByMinuteId(id);
-            if (!isCurrent()) return;
-            if (signatureError) { showToast('서명 상태를 확인하지 못했습니다. 다시 시도해 주세요.'); return; }
-            if (Array.isArray(signatures) && signatures.length > 0) {
-                showToast('이미 서명이 시작된 문서는 수정할 수 없습니다.');
-                await loadMinutes();
-                return;
-            }
-
-            minuteEditTargetId = id;
-            document.getElementById('minute-edit-title').value = minute.title || '';
-            document.getElementById('minute-edit-content').value = minute.content || '';
-            initializeMinuteEditEditor();
-            syncMinuteEditVisualFromSource();
-            minuteEditBaseline = minuteEditSnapshot();
+        window.openMinuteEdit = (id, allow = true, trigger = null) => {
+            const work = minuteWorkOwner('manage');
+            if (!work || !minutesCache.has(id) || (boardRoute && (id !== boardContext?.minuteId
+                || !['meeting','minutes'].includes(boardRoute.stage)))) return;
+            if (!allow) return showToast('이미 서명이 시작된 문서는 수정할 수 없습니다.');
+            if (minuteEditView?.id === id && currentMinuteEdit(minuteEditView)) return;
+            retireMinuteEdit();
+            const view = minuteEditView = {...work,id,trigger,key:minuteDocumentKey(work.owner,id),controller:null};
             document.getElementById('minuteEditModal').classList.add('show');
+            document.getElementById('minuteEditClose').focus({preventScroll:true});
+            void readMinuteEdit(view);
         };
 
-        window.closeMinuteEdit = async (discard = false) => {
-            const request = ++minuteEditRequest;
-            if (minuteEditSaving || (!discard && !await allowMinuteEditTransition()) || request !== minuteEditRequest) return;
-            document.getElementById('minuteEditModal').classList.remove('show');
-            const titleEl = document.getElementById('minute-edit-title');
-            const sourceEl = document.getElementById('minute-edit-content');
-            const visualEl = document.getElementById('minute-edit-content-visual');
-            if (titleEl) titleEl.value = '';
-            if (sourceEl) sourceEl.value = '';
-            if (visualEl) visualEl.innerHTML = '';
-            minuteEditTargetId = null;
-            minuteEditBaseline = '';
+        window.closeMinuteEdit = async () => {
+            const view = minuteEditView;
+            if (!view || minuteEditSaving.has(view.key)) return;
+            if (view.baseline && !sameMinuteEdit(minuteEditSnapshot(),view.baseline)
+                && !await confirmMinuteWork(view,'저장하지 않은 의사록 수정 내용이 있습니다. 이 내용을 버릴까요?')) return;
+            if (!currentMinuteEdit(view)) return;
+            if (view.baseline) {
+                minuteEditDrafts.delete(view.key);
+                window.ErpWorkspaceResume?.checkpoint(document.getElementById('minuteEditModal'));
+            }
+            retireMinuteEdit(false,true);
         };
 
         window.saveMinuteEdit = async () => {
-            if (!minuteEditTargetId || minuteEditSaving) return;
-            const targetId = minuteEditTargetId;
-            syncMinuteEditSourceFromVisual();
-            const title = (document.getElementById('minute-edit-title')?.value || '').trim();
-            const rawContent = document.getElementById('minute-edit-content')?.value || '';
+            const view = minuteEditView;
+            if (!view?.baseline || view.stale || !currentMinuteEdit(view) || minuteEditSaving.has(view.key)) return;
+            const snapshot = minuteEditSnapshot();
+            const title = snapshot[0].trim();
+            const rawContent = snapshot[1];
             const content = normalizeMinuteContent(rawContent);
-            if (!title) {
-                showToast('제목을 입력하세요.');
-                return;
-            }
-            if (!String(content || '').trim()) {
-                showToast('내용을 입력하세요.');
-                return;
-            }
+            if (!title || !String(content || '').trim()) return showToast(!title ? '제목을 입력하세요.' : '내용을 입력하세요.');
 
-            minuteEditSaving = true;
+            minuteEditSaving.add(view.key);
+            setMinuteEditSave(view);
+            rememberMinuteEdit(view);
+            const controller = view.controller = new AbortController();
             try {
-            const { data: signatures, error: signatureError } = await MinutesService.listSignaturesByMinuteId(targetId);
-            if (signatureError) { showToast('서명 상태를 확인하지 못했습니다. 다시 시도해 주세요.'); return; }
-            if (Array.isArray(signatures) && signatures.length > 0) {
-                showToast('이미 서명이 시작된 문서는 수정할 수 없습니다.');
-                await loadMinutes();
-                return;
+                const {data,error} = await boundedMinutesRead(
+                    signal => MinutesService.listSignaturesForMinutes([view.id],{signal}),controller,MINUTE_WORK_DEADLINE);
+                if (!currentMinuteEdit(view)) return;
+                if (error || !Array.isArray(data)) return setMinuteEditStatus('서명 상태를 확인하지 못했습니다. 다시 시도해 주세요.');
+                if (data.length) return setMinuteEditStatus('이미 서명이 시작된 문서는 수정할 수 없습니다.');
+                const result = await MinutesService.updateMinute(view.id,{title,content});
+                if (result.error) throw result.error;
+                const saved = [title,rawContent];
+                const draft = minuteEditDrafts.get(view.key);
+                if (draft && sameMinuteEdit(draft.baseline,view.baseline)) {
+                    if (sameMinuteEdit(draft.values,snapshot)) minuteEditDrafts.delete(view.key);
+                    else minuteEditDrafts.set(view.key, {...draft,baseline:saved});
+                }
+                if (!currentMinuteEdit(view)) return;
+                view.baseline = saved;
+                if (sameMinuteEdit(minuteEditSnapshot(),snapshot)) {
+                    minuteEditDrafts.delete(view.key);
+                    window.ErpWorkspaceResume?.checkpoint(document.getElementById('minuteEditModal'));
+                    retireMinuteEdit(false,true);
+                } else rememberMinuteEdit(view);
+                showToast('문구가 수정되었습니다.');
+                void loadMinutes();
+            } catch (_) {
+                if (currentMinuteEdit(view)) setMinuteEditStatus('의사록을 저장하지 못했습니다. 입력 내용은 유지됩니다.');
+            } finally {
+                minuteEditSaving.delete(view.key);
+                if (view.controller === controller) view.controller = null;
+                const active = minuteEditView;
+                if (active?.key === view.key && currentMinuteEdit(active)) setMinuteEditSave(active);
             }
-
-            const { error } = await MinutesService.updateMinute(targetId, { title, content });
-            if (error) {
-                showToast(error.message || '문구 수정 실패');
-                return;
-            }
-
-            showToast('문구가 수정되었습니다.');
-            // An edit made while the save was in flight remains an unsaved draft.
-            minuteEditBaseline = JSON.stringify([title, rawContent]);
-            if (minuteEditSnapshot() === minuteEditBaseline) {
-                minuteEditSaving = false;
-                await closeMinuteEdit(true);
-            }
-            await loadMinutes();
-            } catch (_) { showToast('의사록을 저장하지 못했습니다. 입력 내용은 유지됩니다.'); }
-            finally { minuteEditSaving = false; }
         };
 
         function invalidateMinuteAttachmentVisit() {
@@ -2161,101 +2250,125 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             return docs.slice(0, 20);
         }
 
-        function renderTemplatePickerList() {
-            const listEl = document.getElementById('templatePickerList');
-            const metaEl = document.getElementById('templatePickerMeta');
-            if (!listEl || !metaEl) return;
+        function setTemplatePickerStatus(message = '', retry = null) {
+            const status = document.getElementById('templatePickerStatus');
+            const button = document.getElementById('templatePickerRetry');
+            status.textContent = message;
+            status.hidden = !message;
+            button.hidden = !retry;
+            button.onclick = retry;
+        }
 
-            const targetLabel = getDocTypeLabel(templatePickerState.targetType);
-            metaEl.innerText = `문서유형 우선 추천: ${targetLabel}`;
-            const candidates = templatePickerState.candidates || [];
-            if (candidates.length === 0) {
-                listEl.innerHTML = '<div style="color:#64748b; padding:8px;">불러올 양식이 없습니다.</div>';
+        function currentTemplatePicker(view) {
+            return templatePickerState === view && view.current()
+                && document.getElementById('templatePickerModal').classList.contains('show');
+        }
+
+        function templateDraftValues() {
+            return [document.getElementById('in-title').value,getMinuteEditorContent(),document.getElementById('in-doc-type').value];
+        }
+        function sameTemplateDraft(values) { return templateDraftValues().every((value,i) => value === values[i]); }
+
+        function renderTemplatePickerList(view) {
+            const list = document.getElementById('templatePickerList');
+            list.replaceChildren();
+            if (!view.candidates.length) {
+                setTemplatePickerStatus('불러올 기존 양식이 없습니다.');
                 return;
             }
-
-            listEl.innerHTML = candidates.map((doc) => {
-                const safeId = String(doc.id || '');
-                const safeTitle = escapeHtml(doc.title || '제목 없음');
-                const safeType = escapeHtml(getDocTypeLabel(doc.doc_type));
-                const safeDate = formatMinutesAdminKstDate(doc.created_at, '-');
-                return `
-                    <div style="border:1px solid #e5e7eb; border-radius:10px; background:#fff; padding:10px; margin-bottom:8px;">
-                        <div style="font-weight:700; color:#111827; margin-bottom:4px;">${safeTitle}</div>
-                        <div style="font-size:0.8rem; color:#64748b; margin-bottom:8px;">${safeType} | ${safeDate}</div>
-                        <button class="btn btn-blue" onclick="selectMinuteTemplate('${safeId}')">이 양식 적용</button>
-                    </div>
-                `;
-            }).join('');
+            setTemplatePickerStatus();
+            for (const row of view.candidates) {
+                const card = document.createElement('div');
+                card.style.cssText = 'border:1px solid #e5e7eb;border-radius:10px;background:#fff;padding:10px;margin-bottom:8px;';
+                const title = document.createElement('strong');
+                title.textContent = row.title || '제목 없음';
+                const meta = document.createElement('div');
+                meta.style.cssText = 'font-size:.8rem;color:#64748b;margin:4px 0 8px;';
+                meta.textContent = getDocTypeLabel(row.doc_type) + ' | ' + formatMinutesAdminKstDate(row.created_at);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-blue';
+                button.textContent = '이 양식 적용';
+                button.onclick = () => void window.selectMinuteTemplate(row.id);
+                card.append(title,meta,button);
+                list.append(card);
+            }
         }
 
         window.selectMinuteTemplate = async (id) => {
-            const request = ++templatePickerRequest, picker = templatePickerState;
-            const contentBefore = getMinuteEditorContent();
-            const titleBefore = document.getElementById('in-title')?.value || '';
-            const typeBefore = document.getElementById('in-doc-type')?.value || 'MINUTES';
-            let found = (templatePickerState.candidates || []).find(doc => String(doc.id) === String(id));
-            if (!found) {
-                showToast('선택한 양식을 찾지 못했습니다.');
-                return;
-            }
-            if(!Object.prototype.hasOwnProperty.call(found,'content')){
-                const {data,error}=await MinutesService.getMinuteById(id);
-                if(request!==templatePickerRequest||picker!==templatePickerState)return;
-                if(error||!data){showToast('양식을 불러오지 못했습니다. 다시 시도해 주세요.');return;}
-                if(!document.getElementById('templatePickerModal')?.classList.contains('show'))return;
-                if(getMinuteEditorContent()!==contentBefore||document.getElementById('in-title')?.value!==titleBefore||(document.getElementById('in-doc-type')?.value||'MINUTES')!==typeBefore){showToast('작성 중인 내용은 유지했습니다. 양식을 적용하려면 다시 선택해 주세요.');return;}
-                found=data;
-            }
-            setMinuteEditorContent(found.content || '');
-            const titleEl = document.getElementById('in-title');
-            if (titleEl && !titleEl.value.trim()) titleEl.value = found.title || '';
-            closeTemplatePicker();
-            showToast(`양식 불러오기 완료: ${found.title || '기존 의사록'}`);
-        };
-
-        window.closeTemplatePicker = () => {
-            templatePickerRequest++;
-            document.getElementById('templatePickerModal')?.classList.remove('show');
-        };
-
-        window.loadLastMinuteTemplate = async () => {
-            const targetType = document.getElementById('in-doc-type')?.value || 'MINUTES';
-            const request = ++templatePickerRequest;
-            const owner = {...minutesListOwner};
-            const title = document.getElementById('in-title')?.value || '';
-            const content = getMinuteEditorContent();
-            const current = () => request === templatePickerRequest && isAdminUser
-                && owner.userId === currentUserId && owner.coopId === minutesListOwner.coopId
-                && owner.revision === minutesListOwner.revision && !window.frameElement?.hidden
-                && document.getElementById('sub-panel-editor')?.classList.contains('active')
-                && targetType === (document.getElementById('in-doc-type')?.value || 'MINUTES')
-                && title === (document.getElementById('in-title')?.value || '') && content === getMinuteEditorContent();
-            let docs = Array.from(minutesCache.values());
+            const view = templatePickerState;
+            if (!view || !currentTemplatePicker(view) || view.selection?.id === id) return;
+            const entry = view.candidates.find(row => row.id === id);
+            if (!entry) return;
+            view.selection?.controller.abort();
+            const selection = view.selection = {id,controller:new AbortController()};
+            const draft = templateDraftValues();
+            const current = () => currentTemplatePicker(view) && view.selection === selection;
+            setTemplatePickerStatus('선택한 양식을 불러오는 중…');
             try {
-                if (!docs.length) {
-                    const { data, error } = await boundedMinutesRead(signal => MinutesService.listMinutesAdmin({metadataOnly:true,docType:'MINUTES',signal}));
-                    if (!current()) return;
-                    if (error) throw error;
-                    docs = data || [];
-                }
-            } catch (error) {
-                if (current()) showToast(minutesReadFailure(error));
-                return;
+                const {data,error} = await boundedMinutesRead(signal => MinutesService.getMinuteById(id,{signal}),
+                    selection.controller,MINUTE_WORK_DEADLINE);
+                if (!current()) return;
+                if (error || !matchesManagedMinute(data,view.owner,id)) throw Error('template unavailable');
+                if (!sameTemplateDraft(draft)) return setTemplatePickerStatus('작성 중인 내용은 유지했습니다. 양식을 적용하려면 다시 선택해 주세요.');
+                if (!String(data.content || '').trim()) return setTemplatePickerStatus('이 문서에는 적용할 본문이 없습니다.');
+                setMinuteEditorContent(data.content);
+                const title = document.getElementById('in-title');
+                if (!title.value.trim()) title.value = data.title || '';
+                window.closeTemplatePicker();
+                showToast('양식을 불러왔습니다.');
+            } catch (_) {
+                if (current()) setTemplatePickerStatus('양식을 불러오지 못했습니다.', () => void window.selectMinuteTemplate(id));
+            } finally {
+                if (view.selection === selection) view.selection = null;
             }
-            if (!current()) return;
-            const candidates = buildTemplateCandidates(docs, targetType);
-            if (!candidates.length) {
-                showToast('불러올 기존 양식이 없습니다.');
-                return;
-            }
+        };
 
-            templatePickerState = {
-                targetType,
-                candidates
-            };
-            renderTemplatePickerList();
-            document.getElementById('templatePickerModal')?.classList.add('show');
+        window.closeTemplatePicker = (focus = true) => {
+            const view = templatePickerState;
+            templatePickerState = null;
+            view?.controller?.abort();
+            view?.selection?.controller.abort();
+            document.getElementById('templatePickerModal').classList.remove('show');
+            if (focus && view?.current() && view.trigger?.isConnected) view.trigger.focus({preventScroll:true});
+        };
+
+        async function readMinuteTemplates(view) {
+            if (!currentTemplatePicker(view) || view.controller) return;
+            const controller = view.controller = new AbortController();
+            setTemplatePickerStatus('지난 양식 목록을 불러오는 중…');
+            try {
+                let docs = Array.from(minutesCache.values());
+                if (!docs.length) {
+                    const {data,error} = await boundedMinutesRead(signal => MinutesService.listMinutesAdmin({metadataOnly:true,docType:'MINUTES',signal}),
+                        controller,MINUTE_WORK_DEADLINE);
+                    if (error || !Array.isArray(data)) throw Error('template list unavailable');
+                    docs = data;
+                }
+                if (!currentTemplatePicker(view)) return;
+                if (!sameTemplateDraft(view.draft)) {
+                    setTemplatePickerStatus('작성 중인 내용은 유지했습니다. 양식을 다시 열어 주세요.');
+                    return;
+                }
+                view.candidates = buildTemplateCandidates(docs,view.targetType);
+                renderTemplatePickerList(view);
+            } catch (_) {
+                if (currentTemplatePicker(view)) setTemplatePickerStatus('지난 양식 목록을 불러오지 못했습니다.', () => void readMinuteTemplates(view));
+            } finally {
+                if (view.controller === controller) view.controller = null;
+            }
+        }
+
+        window.loadLastMinuteTemplate = (trigger = document.getElementById('load-minute-template-btn')) => {
+            const work = minuteWorkOwner('editor');
+            if (!work || (templatePickerState && currentTemplatePicker(templatePickerState))) return;
+            const draft = templateDraftValues();
+            const view = templatePickerState = {...work,trigger,draft,targetType:draft[2],candidates:[]};
+            document.getElementById('templatePickerList').replaceChildren();
+            document.getElementById('templatePickerMeta').textContent = '문서유형 우선 추천: ' + getDocTypeLabel(view.targetType);
+            document.getElementById('templatePickerModal').classList.add('show');
+            document.getElementById('templatePickerClose').focus({preventScroll:true});
+            void readMinuteTemplates(view);
         };
 
         function getSelectedSignerIds() {
@@ -4611,6 +4724,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 renderAssemblyMaterialUpload('past');
                 renderAssemblyMaterialUpload('new');
                 if (kind!=='new' || !open) {
+                    window.closeTemplatePicker(false);
                     minuteNoticeImporter?.reset();
                     assemblyMinute?.hide();
                     window.CoopChatGptEditGuide?.setVisible(document.getElementById('minutes-chatgpt-guide'),false);
@@ -4666,7 +4780,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const isNotices = safeName === 'notices';
             const isMaterials = safeName === 'materials';
             if (!isMinutes) {
-                if (minutesPanel.classList.contains('active')) pauseAssemblyMaterialUpload();
+                if (minutesPanel.classList.contains('active')) { pauseAssemblyMaterialUpload(); suspendMinuteWork(); }
                 invalidateMinuteAttachmentVisit();
                 invalidateMinutesList();
                 if (minutesPanel.classList.contains('active')) invalidateMinuteOutput();
@@ -4728,6 +4842,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             if (tab === 'manage') {
                 pauseAssemblyMaterialUpload();
                 window.closeMinutePreview(false);
+                window.closeTemplatePicker(false);
                 minuteNoticeImporter?.reset();
                 assemblyMinute?.hide();
                 window.CoopChatGptEditGuide?.setVisible(document.getElementById('minutes-chatgpt-guide'),false);
@@ -4737,6 +4852,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 btnManage?.classList.add('active');
                 loadMinutes();
             } else {
+                suspendMinuteWork();
                 invalidateMinuteAttachmentVisit();
                 invalidateMinutesList();
                 invalidateMinuteOutput();
@@ -4861,7 +4977,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         }
         window.closeConfirm = (ok) => {
             document.getElementById('confirmModal').classList.remove('show');
-            if (confirmResolve) confirmResolve(ok);
+            const resolve = confirmResolve;
+            confirmResolve = null;
+            resolve?.(ok);
         };
 
         function init() {
@@ -4964,6 +5082,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             }
             window.ErpWorkspaceResume.register({modules:['minutes'],authorize:async runtime=>{
                 assemblyMaterialsAllowed = false;
+                suspendMinuteWork({forget:!!minutesListOwner.coopId && minutesListOwner.coopId !== runtime.coop_id});
                 const signerView = signerEditorView;
                 pauseSignerEditor();
                 pauseAssemblyMaterialUpload();
@@ -4986,6 +5105,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     || await MinutesService.isAdmin(session.user.id,session.user.email);
                 if (minutesListOwner === owner && currentUserId === owner.userId) {
                     assemblyMaterialsAllowed = allowed;
+                    if (!allowed) suspendMinuteWork({forget:true});
                     if (signerView && signerEditorView === signerView) {
                         if (!allowed || signerView.owner.coopId!==owner.coopId || signerView.owner.userId!==owner.userId) window.closeSignerEditor(false);
                         else {
@@ -5209,7 +5329,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 const memberMinute=item.memberMinute;
 
                 const html = `
-                    <div class="minute-item">
+                    <div class="minute-item" data-minute-document="${m.id}">
                         <div class="minute-header">
                             <div>
                                 <div style="display:flex; align-items:center; gap:8px;">
@@ -5241,22 +5361,25 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 
                         <div class="btn-group">
                             <button onclick="openMinutePreview('${m.id}')" class="btn btn-gray">🔎 미리보기</button>
-                            ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true)" class="btn btn-gray">✏️ 문구 수정</button>` : ''}
+                            ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">✏️ 문구 수정</button>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">👥 서명자 수정</button>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button onclick="openAttachPicker('${m.id}')" class="btn btn-gray">📎 첨부 업로드</button>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && Array.isArray(m.file_urls) && m.file_urls.length > 0 ? `<button onclick="clearAttachments('${m.id}')" class="btn btn-gray">🧹 첨부 초기화</button>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && m.status === 'OPEN' && signedCount < totalCount ? `<button data-board-sign onclick="remindMinuteSigners('${m.id}')" class="btn btn-blue">🔔 리마인드</button>` : ''}
                             ${signing&&m.requires_sign ? (m.status === 'OPEN'
-                                ? `<button data-board-sign onclick="toggleStatus('${m.id}', 'CLOSED', ${canClose})" class="btn btn-gray" ${canClose ? '' : 'disabled'}>${signedCount === 0 ? '👁️ 열람모드 전환' : '🔒 마감하기'}</button>`
-                                : `${signedCount === 0 ? `<button data-board-sign onclick="toggleStatus('${m.id}', 'OPEN')" class="btn btn-gray">▶️ 서명 개시</button>` : ''}`) : ''}
+                                ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'CLOSED', ${canClose})" class="btn btn-gray" ${canClose ? '' : 'disabled'}>${signedCount === 0 ? '👁️ 열람모드 전환' : '🔒 마감하기'}</button>`
+                                : `${signedCount === 0 ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'OPEN')" class="btn btn-gray">▶️ 서명 개시</button>` : ''}`) : ''}
                             ${isSignatureCompleted || m.meeting_outcome === 'NOT_HELD' ? `<button onclick="printMinute('${m.id}')" class="btn btn-blue">🖨️ 출력</button>` : ''}
                             ${publishing?(m.published_at
-                                ? `<button data-board-publish onclick="togglePublish('${m.id}', false)" class="btn btn-gray">🙈 공개 취소</button>`
-                                : `<button data-board-publish onclick="togglePublish('${m.id}', true, ${canPublish})" class="btn ${canPublish ? 'btn-blue' : 'btn-outline'}" ${canPublish ? '' : 'disabled'}>📢 공개하기</button>`):''}
+                                ? `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', false)" class="btn btn-gray">🙈 공개 취소</button>`
+                                : `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', true, ${canPublish})" class="btn ${canPublish ? 'btn-blue' : 'btn-outline'}" ${canPublish ? '' : 'disabled'}>📢 공개하기</button>`):''}
+                            ${signing||publishing ? `<button type="button" data-minute-state-check onclick="checkMinuteState('${m.id}')" class="btn btn-gray" hidden>결과 다시 확인</button>` : ''}
+                            <span data-minute-state-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>
                         </div>
                     </div>
                 `;
                 container.insertAdjacentHTML('beforeend', html);
+                renderMinuteStateControls(container.lastElementChild,request.owner);
             }
         }
         window.loadMinutes = () => { loadMinutes(); };
@@ -6278,45 +6401,254 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         window.createMinute = () => uploadManagedMinute('new');
 
         // [기능] 상태 변경
-        window.toggleStatus = async (id, status, allow = true) => {
-            if(boardRoute&&(boardContext?.minuteId!==id||boardRoute.stage!=='signature'))return;
-            if (!allow) {
-                showToast('일부 서명이 진행된 문서는 마감할 수 없습니다.');
-                return;
+        const MINUTE_WORK_DEADLINE = 10000;
+        const MINUTE_STATE_STORAGE = 'erp.minute-state.v1:';
+        const MINUTE_STATE_FIELDS = 'id,coop_id,doc_type,status,requires_sign,published_at,meeting_outcome';
+        const minuteStateBusy = new Map();
+        const minuteStateMessages = new Map();
+        const minuteStateNoticeTickets = new Map();
+        const minuteDocumentKey = (owner,id) => MINUTE_STATE_STORAGE + JSON.stringify([owner.userId,owner.coopId,id]);
+
+        function matchesManagedMinute(row,owner,id) {
+            return row?.id === id && row.coop_id === owner.coopId
+                && !['NOTICE','ASSEMBLY_MATERIAL','BOARD_MATERIAL'].includes(row.doc_type);
+        }
+
+        function getMinuteStateAttempt(key) {
+            try {
+                const a = JSON.parse(localStorage.getItem(key));
+                return a && minuteUploadUuid.test(a.id || '') && ['unknown','applied','rejected'].includes(a.receipt)
+                    && ((a.kind === 'signature' && ['OPEN','CLOSED'].includes(a.value))
+                        || (a.kind === 'publication' && typeof a.value === 'boolean')) ? a : null;
+            } catch (_) { return null; }
+        }
+
+        function storeMinuteStateAttempt(key,attempt) {
+            try {
+                localStorage.setItem(key,JSON.stringify(attempt));
+                return getMinuteStateAttempt(key)?.id === attempt.id;
+            } catch (_) { return false; }
+        }
+
+        function settleMinuteStateAttempt(key,attempt) {
+            if (getMinuteStateAttempt(key)?.id !== attempt.id) return;
+            try { localStorage.removeItem(key); } catch (_) {}
+        }
+
+        function renderMinuteStateControls(card,owner) {
+            const id = card?.dataset.minuteDocument;
+            if (!id || !owner?.userId || !owner.coopId) return;
+            const action = card.querySelector('[data-minute-state-check]');
+            if (!action) return;
+            const key = minuteDocumentKey(owner,id);
+            const attempt = getMinuteStateAttempt(key), work = minuteStateBusy.get(key);
+            for (const button of card.querySelectorAll('[data-minute-state-change]')) {
+                button.hidden = !!attempt;
+                button.inert = !!work || !!attempt;
+                button.setAttribute('aria-busy',String(!!work));
             }
-            if(boardContext?.minuteId===id&&boardContext.memberMinute===true){
-                const {error}=await supabase.rpc('assembly_minutes',{p_action:status==='OPEN'?'member_open':'member_close',p_id:id,p_payload:{}});
-                if(error){showToast('서명 상태를 변경하지 못했습니다. 현재 서명 현황을 확인해 주세요.');return;}
-                await refreshBoardContext().catch(error=>boardText(error.message));
-                loadMinutes();
-                return;
-            }
-            const { error } = await MinutesService.updateMinuteStatus(id, status);
-            if(error) showToast(error.message);
-            else {
-                if (String(status || '').toUpperCase() === 'OPEN') {
-                    try {
-                        const notifyResult = await triggerSignatureTelegramNotification(id);
-                        if (window.ExpoRuntimeBridge && notifyResult?.simulation === true) {
-                            showToast('🔔 예시 확인을 시작했어요. 서명 요청 알림은 시연 표시로 대신해요.');
-                        } else if (Number(notifyResult?.sentCount || 0) > 0) {
-                            showToast(`서명 개시와 함께 서명 요청 알림 ${notifyResult.sentCount}건을 발송했습니다.`);
-                        } else if (Number(notifyResult?.kakaoTemplatePendingCount || 0) > 0) {
-                            showToast('서명 상태가 열렸습니다. 알림톡 검수 완료 뒤 다시 보내 주세요.');
-                        } else {
-                            showToast('서명 상태가 변경되었습니다.');
-                        }
-                    } catch (notifyError) {
-                        console.warn('triggerSignatureTelegramNotification after toggleStatus failed:', notifyError?.message || notifyError);
-                        showToast('서명 상태는 변경되었지만 서명 요청 알림 발송은 다시 시도해 주세요.');
-                        loadMinutes();
-                        return;
-                    }
+            action.hidden = !attempt;
+            action.disabled = !!work;
+            action.textContent = work?.phase === 'checking' ? '확인 중…' : work ? '처리 중…' : '결과 다시 확인';
+            const note = card.querySelector('[data-minute-state-note]');
+            note.textContent = (work ? (work.phase === 'checking' ? '현재 문서 상태를 확인하는 중…' : '요청을 처리하는 중…')
+                : minuteStateMessages.get(key) || (attempt ? '앞선 요청의 결과를 먼저 확인해 주세요.' : ''));
+            note.hidden = !note.textContent;
+        }
+
+        function renderVisibleMinuteStates() {
+            if (!minutesListVisible() || !isAdminUser) return;
+            for (const card of document.querySelectorAll('#list-area [data-minute-document]')) renderMinuteStateControls(card,minutesListOwner);
+        }
+
+        function minuteStateQuery(query,owner,id) {
+            return query.eq('id',id).eq('coop_id',owner.coopId);
+        }
+
+        function readMinuteState(work) {
+            const controller = work.controller = new AbortController();
+            return boundedMinutesRead(async signal => {
+                const {data,error} = await minuteStateQuery(supabase.from('minutes').select(MINUTE_STATE_FIELDS),work.owner,work.id)
+                    .abortSignal(signal).maybeSingle();
+                if (error || !matchesManagedMinute(data,work.owner,work.id) || !Object.hasOwn(data,'published_at')) throw Error('minute state unavailable');
+                return data;
+            },controller,MINUTE_WORK_DEADLINE);
+        }
+
+        function minuteStateReached(intent,row) {
+            return intent.kind === 'signature' ? row.status === intent.value : !!row.published_at === intent.value;
+        }
+
+        function sameMinuteState(a,b) {
+            return (a.status ?? null) === (b.status ?? null) && (a.published_at ?? null) === (b.published_at ?? null);
+        }
+
+        function minuteStateDescription(kind,row) {
+            return kind === 'signature' ? (row.status === 'OPEN' ? '현재 서명 진행 중입니다.' : '현재 서명이 열려 있지 않습니다.')
+                : (row.published_at ? '현재 공개 중입니다.' : '현재 비공개 상태입니다.');
+        }
+
+        function minuteStateMessage(work,message) {
+            if (!work.current()) return;
+            minuteStateMessages.set(work.key,message);
+            renderVisibleMinuteStates();
+        }
+
+        function refreshAfterMinuteState(work) {
+            if (!work.current()) return;
+            if (work.route) {
+                void refreshBoardContext().catch(error => { if (work.current()) boardText(error.message); })
+                    .finally(() => { if (work.current()) void loadMinutes(); });
+            } else void loadMinutes();
+        }
+
+        async function verifyMinuteState(work,attempt) {
+            work.phase = 'checking';
+            renderVisibleMinuteStates();
+            try {
+                const row = await readMinuteState(work);
+                if (!work.current() || getMinuteStateAttempt(work.key)?.id !== attempt.id) return;
+                if (minuteStateReached(attempt,row) || attempt.receipt !== 'unknown') {
+                    settleMinuteStateAttempt(work.key,attempt);
+                    minuteStateMessage(work,minuteStateDescription(attempt.kind,row));
+                    refreshAfterMinuteState(work);
+                } else {
+                    minuteStateMessage(work,'앞선 요청의 결과가 아직 확인되지 않았습니다. 다시 요청하지 않고 결과만 확인합니다.');
                 }
-                if(boardRoute)await refreshBoardContext().catch(error=>boardText(error.message));
-                loadMinutes();
+            } catch (error) {
+                minuteStateMessage(work,error?.code === 'MINUTES_READ_TIMEOUT' ? '결과 조회 시간이 초과되었습니다. 다시 확인해 주세요.'
+                    : '변경 결과를 확인하지 못했습니다. 다시 확인해 주세요.');
             }
-        };
+        }
+
+        function mutateMinuteState(work,attempt,fresh,member,stamp) {
+            if (member && (attempt.kind === 'signature' || attempt.value)) {
+                return supabase.rpc('assembly_minutes',{
+                    p_action:attempt.kind === 'signature' ? (attempt.value === 'OPEN' ? 'member_open' : 'member_close') : 'member_publish',
+                    p_id:work.id,p_payload:{}
+                });
+            }
+            const payload = attempt.kind === 'signature' ? {status:attempt.value}
+                : {published_at:stamp,published_by:attempt.value ? work.owner.userId : null};
+            let query = minuteStateQuery(supabase.from('minutes').update(payload),work.owner,work.id);
+            query = fresh.status == null ? query.is('status',null) : query.eq('status',fresh.status);
+            query = fresh.published_at == null ? query.is('published_at',null) : query.eq('published_at',fresh.published_at);
+            return query.select(MINUTE_STATE_FIELDS).maybeSingle();
+        }
+
+        async function notifyMinuteStateOpening(work) {
+            const current = () => work.current() && minuteStateNoticeTickets.get(work.key) === work;
+            try {
+                const result = await triggerSignatureTelegramNotification(work.id);
+                if (!current()) return;
+                if (window.ExpoRuntimeBridge && result?.simulation === true) showToast('🔔 예시 확인을 시작했어요. 서명 요청 알림은 시연 표시로 대신해요.');
+                else if (Number(result?.sentCount || 0) > 0) showToast(`서명 개시와 함께 서명 요청 알림 ${Number(result.sentCount)}건을 발송했습니다.`);
+                else if (Number(result?.kakaoTemplatePendingCount || 0) > 0) showToast('서명 상태가 열렸습니다. 알림톡 검수 완료 뒤 다시 보내 주세요.');
+            } catch (_) {
+                if (current()) showToast('서명 상태는 열렸지만 알림 발송을 확인하지 못했습니다.');
+            }
+        }
+
+        async function confirmMinuteWork(work,message) {
+            if (document.getElementById('confirmModal')?.classList.contains('show')) return false;
+            const answer = showConfirm(message);
+            const token = confirmResolve;
+            work.cancelConfirm = () => { if (confirmResolve === token) window.closeConfirm(false); };
+            try { return await answer; }
+            finally { work.cancelConfirm = null; }
+        }
+
+        function confirmMinuteStateAccess(work,kind) {
+            return work.current() && (!boardRoute || (boardRoute === work.route && boardContext?.minuteId === work.id
+                && boardRoute.stage === (kind === 'signature' ? 'signature' : 'publish')));
+        }
+
+        async function sendMinuteState(work,kind,value,allow) {
+            const pending = getMinuteStateAttempt(work.key);
+            if (pending) return verifyMinuteState(work,pending);
+            if (!kind || !confirmMinuteStateAccess(work,kind)) return;
+            if (!allow) return showToast(kind === 'signature' ? '일부 서명이 진행된 문서는 마감할 수 없습니다.' : '미서명자가 있어 공개할 수 없습니다.');
+            if (work.route && kind === 'publication') {
+                const confirm = value ? '서명이 끝난 '+flowName()+' 의사록을 조합원에게 공개할까요?' : flowName()+' 의사록 공개를 취소할까요?';
+                if (!await confirmMinuteWork(work,confirm) || !confirmMinuteStateAccess(work,kind)) return;
+            }
+            const intent = {kind,value};
+            const fresh = await readMinuteState(work);
+            if (!confirmMinuteStateAccess(work,kind)) return;
+            if (!sameMinuteState(work.row,fresh) || minuteStateReached(intent,fresh)) {
+                minuteStateMessage(work,minuteStateDescription(kind,fresh));
+                return refreshAfterMinuteState(work);
+            }
+            if (kind === 'signature' && (!fresh.requires_sign || fresh.meeting_outcome === 'NOT_HELD')) return;
+            if (work.route && kind === 'publication' && value) {
+                const checked = await boundedMinutesRead(signal => window.ErpBoardFlow.read(supabase,work.owner.coopId,work.route,signal),
+                    work.controller,MINUTE_WORK_DEADLINE);
+                if (!confirmMinuteStateAccess(work,kind)) return;
+                if (checked.minuteId !== work.id || checked.minuteStatus !== 'CLOSED' || !checked.required || checked.signed !== checked.required)
+                    return minuteStateMessage(work,'서명 마감 상태를 확인해 주세요.');
+            }
+            const member = !!work.route && boardContext?.memberMinute === true;
+            const latestAttempt = getMinuteStateAttempt(work.key);
+            if (latestAttempt) return verifyMinuteState(work,latestAttempt);
+            const attempt = {...intent,id:crypto.randomUUID(),receipt:'unknown'};
+            if (!storeMinuteStateAttempt(work.key,attempt)) return minuteStateMessage(work,'요청 확인 정보를 저장할 수 없어 상태를 변경하지 않았습니다.');
+            renderVisibleMinuteStates();
+            const stamp = kind === 'publication' && value ? new Date().toISOString() : null;
+            const memberRpc = member && (kind === 'signature' || value);
+            const result = await boundedMinutesRead(
+                () => confirmMinuteStateAccess(work,kind) ? mutateMinuteState(work,attempt,fresh,member,stamp)
+                    : {data:null,error:null,status:200},new AbortController(),MINUTE_WORK_DEADLINE).catch(() => null);
+            if (getMinuteStateAttempt(work.key)?.id !== attempt.id) return;
+            const directAck = !result?.error && !!result?.data && (memberRpc
+                ? (kind === 'signature' ? result.data.status === value : result.data.published === true)
+                : matchesManagedMinute(result.data,work.owner,work.id) && minuteStateReached(attempt,result.data));
+            const rejected = (result?.status >= 400 && result.status < 500 &&
+                /^(?:[0-9A-Z]{5}|PGRST[0-9]+)$/.test(result.error?.code || ''))
+                || (result?.status >= 200 && result.status < 300 && !result.error &&
+                    (result.data === null || (memberRpc && result.data?.status === 'UNAVAILABLE')));
+            if (directAck || rejected) {
+                attempt.receipt = directAck ? 'applied' : 'rejected';
+                storeMinuteStateAttempt(work.key,attempt);
+            }
+            // A state read without a write receipt is never permission to send another notification.
+            if (directAck && kind === 'signature' && value === 'OPEN' && !memberRpc && work.current()) void notifyMinuteStateOpening(work);
+            if (work.current()) await verifyMinuteState(work,attempt);
+        }
+
+        async function startMinuteState(id,kind,value,allow = true) {
+            const access = minuteWorkOwner('manage');
+            const row = minutesCache.get(id);
+            if (!access || !row || (boardRoute && (boardContext?.minuteId !== id
+                || !['signature','publish'].includes(boardRoute.stage)))) return;
+            const key = minuteDocumentKey(access.owner,id);
+            if (minuteStateBusy.has(key)) return;
+            const work = {...access,id,key,row,route:boardRoute,controller:null,phase:'sending'};
+            const pending = getMinuteStateAttempt(key);
+            if (!pending && (!kind || !confirmMinuteStateAccess(work,kind))) return;
+            minuteStateBusy.set(key,work);
+            minuteStateNoticeTickets.set(key,work);
+            minuteStateMessages.delete(key);
+            renderVisibleMinuteStates();
+            const run = () => work.current() && sendMinuteState(work,kind,value,allow);
+            try {
+                if (navigator.locks?.request) {
+                    const lockKey = 'erp.minute-state:' + JSON.stringify([work.owner.coopId,id]);
+                    await navigator.locks.request(lockKey,{ifAvailable:true}, lock =>
+                        lock ? run() : minuteStateMessage(work,'다른 탭에서 이 문서의 상태를 확인하거나 변경하는 중입니다.'));
+                } else await run();
+            } catch (_) {
+                minuteStateMessage(work,'현재 문서 상태를 확인하지 못했습니다. 다시 시도해 주세요.');
+            } finally {
+                minuteStateBusy.delete(key);
+                renderVisibleMinuteStates();
+            }
+        }
+
+        window.checkMinuteState = id => startMinuteState(id);
+        window.toggleStatus = (id,status,allow = true) =>
+            ['OPEN','CLOSED'].includes(status) ? startMinuteState(id,'signature',status,allow) : undefined;
+        window.togglePublish = (id,publish,allow = true) =>
+            typeof publish === 'boolean' ? startMinuteState(id,'publication',publish,allow) : undefined;
 
         // [기능] 삭제
         window.deleteMinute = async (id) => {
@@ -6328,31 +6660,6 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     loadMinutes();
                     loadAssemblyMaterials();
                 }
-            }
-        };
-
-        // [기능] 공개/비공개
-        window.togglePublish = async (id, publish, allow = true) => {
-            if(boardRoute){
-                if(id!==boardContext?.minuteId||boardRoute.stage!=='publish')return;
-                if(!await showConfirm(publish?'서명이 끝난 '+flowName()+' 의사록을 조합원에게 공개할까요?':flowName()+' 의사록 공개를 취소할까요?'))return;
-                let checked;
-                try{checked=await refreshBoardContext();}catch(error){return showToast(error.message);}
-                if(checked.minuteId!==id||(publish&&(checked.minuteStatus!=='CLOSED'||!checked.required||checked.signed!==checked.required)))
-                    return showToast('서명 마감 상태를 확인해 주세요.');
-            }
-            if (!allow) {
-                showToast('미서명자가 있어 공개할 수 없습니다.');
-                return;
-            }
-            const { error } = publish&&boardContext?.minuteId===id&&boardContext.memberMinute===true?
-                await supabase.rpc('assembly_minutes',{p_action:'member_publish',p_id:id,p_payload:{}}):
-                await MinutesService.togglePublish(id, publish, currentUserId);
-            if (error) showToast(error.message);
-            else {
-                if(boardRoute)await refreshBoardContext().catch(error=>boardText(error.message));
-                loadMinutes();
-                if(!boardRoute)loadAssemblyMaterials();
             }
         };
 
