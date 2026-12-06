@@ -32,7 +32,7 @@ void (async () => {
   // Local-only measurements on an explicitly requested direct visit.
   const measureBoot=location.pathname==='/'&&location.search==='?bootTiming=1';
   let bootTiming=null;
-  let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
+  let identity = null, sequence = 0, reportSequence = 0, partnersRead = null;
   let authSubscription = null, sessionRead=null, sessionTurn=0;
   let portalRead=null, bootRetry=null, scopeRetry=null, connectionsRead=null, connectionsBack=null;
   let connectionRevision=0, connectionAmountsMasked=false, connectionForm=null, connectionWrite=null;
@@ -299,7 +299,8 @@ void (async () => {
     resetPersonal();
     signatureScopeChange=null;resetSignatures();
     stopPromoRead();resetPromoList();
-    sequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null;manageConnections=false;
+    sequence++; promoEpoch++; rows=[]; promo=null;manageConnections=false;
+    stopPartnersRead();showPartnersRead();
     stopPortalRead();stopReportRead();offerBootRetry();clearScopeRetry();
     tab='schedule'; selectedCoop=''; displayedScope={p_include_family:false,p_include_organization:false};
     closeCoopDetails();
@@ -1137,6 +1138,43 @@ void (async () => {
       return card;
     }));
   }
+  function stopPartnersRead(){
+    const run=partnersRead;
+    partnersRead=null;
+    run?.close();
+  }
+  function showPartnersRead(message='',retry=false){
+    $('partners-read-message').textContent=message;
+    $('partners-read').hidden=!message;
+    $('partners-read-retry').hidden=!retry;
+  }
+  async function loadPartners(){
+    if(!identity)return;
+    stopPartnersRead();
+    const owner=identity,run=partnersRead=readWindow(), visible=!$('partners').hidden;
+    const current=()=>owner===identity&&partnersRead===run;
+    $('partners-list').replaceChildren();
+    // Initial loading is independent of the dashboard; keep an already-open
+    // section in place while its own retry is in flight.
+    showPartnersRead(visible?'조합 목록을 불러오는 중입니다.':'');
+    try{
+      const items=await run.wait(signal=>request('coopco_list_partner_coops',undefined,signal));
+      if(!current())return;
+      if(!Array.isArray(items)||items.some(p=>typeof p?.display_name!=='string'))throw new Error('PORTAL_PARTNERS_RESPONSE');
+      showPartnersRead();
+      drawPartners(items);
+    }catch(error){
+      if(!current())return;
+      $('partners').hidden=false;
+      showPartnersRead(error?.name==='TimeoutError'?'조합 목록 조회 시간이 초과됐습니다.':'조합 목록을 불러오지 못했습니다.',true);
+    }finally{
+      run.close();
+      if(partnersRead===run)partnersRead=null;
+    }
+  }
+  $('partners-read-retry').addEventListener('click',()=>{
+    if(!partnersRead&&!$('partners-read-retry').hidden)void loadPartners();
+  });
   function showConnectionsRead(message='',retry=false,label='다시 조회') {
     $('connections-read').hidden=!message;
     $('connections-read-message').textContent=message;
@@ -1830,7 +1868,7 @@ void (async () => {
     } finally { closePortalRead(run); }
   }
   async function load(supplied=null) {
-    const seq=++sequence, partnerTurn=++partnerRequest, owner=identity, run=newPortalRead();
+    const seq=++sequence, owner=identity, run=newPortalRead();
     const bootScope=supplied===null&&!externalEnabled?scopeArgs():null;
     const timing=bootScope?bootTiming:null;
     bootTiming=null;
@@ -1842,9 +1880,7 @@ void (async () => {
     $('app').setAttribute('aria-busy','true');
     status('불러오는 중입니다.');
     try {
-      void read('coopco_list_partner_coops').then(partners=>{
-        if(partnerTurn===partnerRequest&&owner===identity)drawPartners(partners);
-      },()=>{});
+      void loadPartners();
       let items=supplied, dashboard=null;
       if(bootScope){
         const result=await run.wait(signal=>request('coopco_get_portal_bootstrap',bootScope,signal));
