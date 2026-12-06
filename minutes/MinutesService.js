@@ -1,6 +1,6 @@
 /*
-Version: v1.0.66
-Change: 2026-12-06 - Keep guarded attachment clear requests single-shot.
+Version: v1.0.67
+Change: 2026-12-06 - Use exact attachment paths for upload outcome checks.
 */
 import { supabase } from '../shared/supabase-client.js';
 
@@ -539,6 +539,30 @@ async function readMinuteAttachmentState(id, expectedCoopId, signal) {
     return await minuteReadQuery(scopeByCoop(supabase.from('minutes').select('file_urls').eq('id', id), expectedCoopId).single(), signal);
 }
 
+function plannedMinuteAttachmentPath(coopId,leaf) {
+    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(coopId || '')
+        && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-\d+\.pdf$/i.test(leaf || '') ? `minutes/${coopId}/${leaf}` : '';
+}
+
+async function sendPlannedMinuteAttachment(leaf,file,guard) {
+    const path = plannedMinuteAttachmentPath(guard.expectedCoopId,leaf);
+    if (!path || !await minuteAttachmentActorMatches(guard)) return minuteAttachmentScopeError();
+    const coopId = await getRuntimeCoopId({fresh:true,signal:guard.signal});
+    if (coopId !== guard.expectedCoopId || guard.signal?.aborted || !guard.isCurrent()) return minuteAttachmentScopeError();
+    if (!guard.beforeSend()) return minuteAttachmentScopeError();
+    // This bucket still uses the checked-upload adapter. A repeated object must not be overwritten.
+    return await supabase.storage.from('attachments').upload(path,file,{upsert:false});
+}
+
+async function readPlannedMinuteAttachment(leaf,bytes,guard) {
+    const path = plannedMinuteAttachmentPath(guard.expectedCoopId,leaf);
+    if (!path || !await minuteAttachmentActorMatches(guard)) return minuteAttachmentScopeError();
+    const {data,error} = await supabase.storage.from('attachments').info(path);
+    if (error) return {stored:false,error};
+    const size = data?.size ?? data?.metadata?.size;
+    return {stored:Number.isSafeInteger(bytes)&&bytes>0&&size!=null&&Number(size)===bytes,error:null};
+}
+
 async function updateMinuteAttachments(id, fileUrls, guard = {}) {
     const { expectedCoopId, signal, isCurrent = () => true } = guard;
     if (expectedCoopId && !await minuteAttachmentActorMatches(guard)) return minuteAttachmentScopeError();
@@ -553,6 +577,7 @@ async function updateMinuteAttachments(id, fileUrls, guard = {}) {
     }
     query = query.select('id').maybeSingle();
     if (guard.disableRetry && typeof query.retry === 'function') query = query.retry(false);
+    if (guard.beforeSend && !guard.beforeSend()) return minuteAttachmentScopeError();
     const result = await minuteReadQuery(query, signal);
     if (!result.error && String(result.data?.id || '') !== String(id)) {
         return { error: { code:'MINUTE_ATTACHMENT_CONFLICT',message: '기존 첨부가 바뀌었거나 문서를 수정할 수 없습니다. 목록에서 확인해 주세요.' } };
@@ -875,6 +900,8 @@ export const MinutesService = {
     getApprovalsByIds,
     upsertNotice,
     uploadMinuteFiles,
+    sendPlannedMinuteAttachment,
+    readPlannedMinuteAttachment,
     readMinuteAttachmentState,
     updateMinuteAttachments,
     getMinuteById,

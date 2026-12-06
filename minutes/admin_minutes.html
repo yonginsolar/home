@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.110
+Version: v1.2.111
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.110 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.111 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -26,7 +26,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         body[data-board-stage] #minute-notice-import,body[data-board-stage] #assembly-minute-open{display:none!important}
         body[data-board-stage]:not([data-board-stage="publish"]) [data-board-publish]{display:none}
         body[data-board-stage]:not([data-board-stage="signature"]) [data-board-sign]{display:none}
-        :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],[data-minute-attachment-note],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
+        :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],[data-minute-attachment-note],[data-minute-append-note],[data-minute-attachment-choose],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
         :is([data-minute-delete-feedback],[data-minute-delete-recheck],#noticePreviewRetry)[hidden]{display:none!important}
         [data-minute-delete-feedback]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:#475569;font-size:.88rem;}
         body[data-board-stage] .container > .tabs,body[data-board-stage] [data-minute-admin-only],
@@ -816,9 +816,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=1.0.66" integrity="sha384-dp0opOLGz+wiD+i41Gz0x4JsHniKFcDKaNWTEkubFenboMZe7EZj/PQ3GDzrNbLP" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=1.0.67" integrity="sha384-scD2T76Mvnpp2tZGLDFHJypwuTCfj139R3KCEc7euGqG76eWisiK20plKecGyjNK" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.66';
+        import { MinutesService } from './MinutesService.js?v=1.0.67';
         import { supabase } from '../shared/supabase-client.js';
 
         const toolScripts=new Map();
@@ -1267,7 +1267,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             window.addEventListener('storage', event => {
                 if (event.key?.startsWith(MINUTE_STATE_STORAGE)) renderVisibleMinuteStates();
                 if (event.key?.startsWith(MINUTE_DELETE_STORAGE)) renderMinuteDeleteControls();
-                if (event.key?.startsWith(MINUTE_CLEAR_STORAGE)) renderMinuteAttachmentControls();
+                if (event.key?.startsWith(MINUTE_CLEAR_STORAGE) || event.key?.startsWith(MINUTE_APPEND_STORAGE)) renderMinuteAttachmentControls();
             });
             document.addEventListener('keydown', event => {
                 if (event.key === 'Escape' && document.getElementById('signerEditModal')?.classList.contains('show')) {
@@ -1338,7 +1338,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         let attachmentVisit = new AbortController();
         const attachInFlightByMinute = new Map();
         const MINUTE_CLEAR_STORAGE = 'erp.minute-attachment-clear.v1:';
+        const MINUTE_APPEND_STORAGE = 'erp.minute-attachment-append.v1:';
         const minuteClearFeedback = new Map();
+        const minuteAppendFeedback = new Map(), minuteAppendFiles = new Map();
         let signerEditorView = null;
         const signerEditorWrites = new Set();
         let minuteEditorMode = 'visual';
@@ -1528,6 +1530,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 minuteEditDrafts.clear();
                 minuteStateMessages.clear();
                 minuteStateNoticeTickets.clear();
+                minuteAppendFiles.clear();
+                minuteAppendFeedback.clear();
                 minutesCache.clear();
             }
         }
@@ -1801,12 +1805,12 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             attachmentVisit.abort();
             attachmentVisit = new AbortController();
             for (const [key,work] of attachInFlightByMinute) {
-                if (work.kind !== 'clear') continue;
                 work.cancelConfirm?.();
                 work.reader?.abort();
                 if (!work.sent) attachInFlightByMinute.delete(key);
             }
             minuteClearFeedback.clear();
+            minuteAppendFeedback.clear();
         }
 
         function minuteAttachmentTarget(id) {
@@ -1853,8 +1857,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 const pending = minuteClearReceipt(key), feedback = minuteClearFeedback.get(key);
                 const active = attachInFlightByMinute.get(minuteAttachmentKey({coopId:minutesListOwner.coopId,minuteId:id}));
                 const work = active?.kind === 'clear' ? active : null;
-                button.disabled = !!work;
-                button.setAttribute('aria-busy',String(!!work));
+                const appending = minuteAppendReceipt(minuteAppendKey(currentUserId,minutesListOwner.coopId,id));
+                button.disabled = !!active || !!appending;
+                button.setAttribute('aria-busy',String(!!active));
                 button.textContent = work?.phase === 'checking' ? '확인 중…'
                     : work?.phase === 'sending' ? '처리 중…'
                     : pending ? '초기화 결과 확인' : feedback?.retry ? '첨부 다시 조회' : '🧹 첨부 초기화';
@@ -1863,6 +1868,26 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 note.textContent = work?.phase === 'checking' ? '현재 첨부 상태를 확인하고 있습니다.'
                     : feedback?.text || (pending ? '초기화 요청의 결과를 먼저 확인해 주세요.' : '');
                 note.hidden = !note.textContent;
+            }
+            for (const button of document.querySelectorAll('#list-area [data-minute-attachment-upload]')) {
+                const id = button.dataset.minuteAttachmentUpload, target = minuteAttachmentTarget(id);
+                if (!target) continue;
+                const key = minuteAppendKey(currentUserId,target.coopId,id),receipt=minuteAppendReceipt(key);
+                const work=attachInFlightByMinute.get(minuteAttachmentKey(target)), feedback=minuteAppendFeedback.get(key);
+                const clearing=minuteClearReceipt(minuteClearKey(currentUserId,target.coopId,id));
+                const selected=minuteAppendFiles.get(key);
+                button.disabled=!!work||!!clearing;
+                button.setAttribute('aria-busy',String(!!work));
+                button.textContent=work?.kind==='upload'?(work.phase==='checking'?'첨부 조회 중…':'첨부 처리 중…')
+                    : receipt?(feedback?.next==='send'?'남은 파일 이어 올리기':feedback?.next==='link'?'첨부 연결 다시 시도':'업로드 결과 확인')
+                    : feedback?.retry&&selected?'첨부 조회 다시 시도':'📎 첨부 업로드';
+                const choose=button.parentElement.querySelector('[data-minute-attachment-choose]');
+                const note=button.parentElement.querySelector('[data-minute-append-note]');
+                choose.hidden=!!work||!!clearing||!(feedback?.next==='choose'||!receipt&&!!selected);
+                choose.textContent=receipt?'기존 PDF 다시 선택':'다른 파일 선택';
+                note.textContent=work?.kind==='upload'&&work.phase==='checking'?'현재 첨부 상태를 확인하고 있습니다.'
+                    : feedback?.text||(receipt?'앞선 업로드의 결과를 먼저 확인해 주세요.':'');
+                note.hidden=!note.textContent;
             }
         }
         function minuteClearMessage(work,text,retry=false) {
@@ -1879,7 +1904,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 if (error || !data || !Object.hasOwn(data,'file_urls')) throw Error('ATTACHMENT_STATE_UNAVAILABLE');
                 const parsed = parseMinuteAttachmentRefsForSave(data.file_urls);
                 if (!parsed.ok) throw Error('ATTACHMENT_STATE_FORMAT');
-                return {raw:data.file_urls,empty:parsed.refs.length === 0};
+                return {raw:data.file_urls,empty:parsed.refs.length === 0,refs:parsed.refs};
             } finally { if (work.reader === reader) work.reader = null; }
         }
         async function verifyMinuteClear(work,attempt) {
@@ -1896,7 +1921,188 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             void loadMinutes();
         }
 
-        function openAttachPicker(id) {
+        const minuteAppendKey=(actor,coop,id)=>MINUTE_APPEND_STORAGE+JSON.stringify([actor,coop,id]);
+        const appendLeaf=(job,index)=>job.id+'-'+(index+1)+'.pdf';
+        const appendObject=(work,job,index)=>'attachments/minutes/'+work.coopId+'/'+appendLeaf(job,index);
+        function minuteAppendReceipt(key) {
+            try {
+                const a=JSON.parse(localStorage.getItem(key));
+                return minuteUploadUuid.test(a?.id||'') && ['ready','sent','applied','rejected'].includes(a.link)
+                    && Array.isArray(a.files)&&a.files.length>0&&a.files.every(f=>
+                        Number.isSafeInteger(f?.size)&&f.size>0&&f.size<=25*1024*1024&&
+                        typeof f.name==='string'&&/\.pdf$/i.test(f.name)&&!/[\x00-\x1f\x7f]/.test(f.name)&&
+                        /^[a-f0-9]{64}$/.test(f.hash||'')&&['queued','sent','stored','rejected'].includes(f.state)) ? a : null;
+            } catch (_) { return null; }
+        }
+        function saveMinuteAppendReceipt(key,a) {
+            try { localStorage.setItem(key,JSON.stringify(a));return minuteAppendReceipt(key)?.id===a.id; }
+            catch (_) {return false;}
+        }
+        function updateMinuteAppend(work,job,change) {
+            const actual=minuteAppendReceipt(work.receiptKey);
+            if(actual?.id!==job.id)return null;
+            change(actual);
+            return saveMinuteAppendReceipt(work.receiptKey,actual)?actual:null;
+        }
+        function finishMinuteAppend(work,job,text) {
+            if(!work.current()||minuteAppendReceipt(work.receiptKey)?.id!==job.id)return;
+            try { localStorage.removeItem(work.receiptKey); } catch (_) {}
+            minuteAppendFiles.delete(work.receiptKey);
+            minuteAppendMessage(work,text);showToast(text);void loadMinutes();
+        }
+        function minuteAppendMessage(work,text,options={}) {
+            if(!work.current())return;
+            minuteAppendFeedback.set(work.receiptKey,{text,...options});renderMinuteAttachmentControls();
+        }
+        async function describeMinuteAppendFiles(files) {
+            const entries=[];
+            for(const file of files) {
+                const name=file.name.trim().normalize('NFC');
+                if(!/\.pdf$/i.test(name)||/[\x00-\x1f\x7f]/.test(name))throw Error('APPEND_PDF_REQUIRED');
+                if(!file.size||file.size>25*1024*1024)throw Error('APPEND_FILE_SIZE');
+                const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+                entries.push({name,size:file.size,hash,state:'queued'});
+            }
+            return entries;
+        }
+        function sameAppendFiles(entries,job) {
+            return entries.length===job.files.length&&entries.every((f,i)=>f.name===job.files[i].name&&f.size===job.files[i].size&&f.hash===job.files[i].hash);
+        }
+        const appendGuard=(work,signal)=>({expectedCoopId:work.coopId,expectedActorUid:work.actorUid,isCurrent:work.current,signal,disableRetry:true});
+        const appendValidationFailure=code=>/^(?:FILE_[A-Z_]+|UPLOAD_LIMIT|UPLOAD_BUCKET|UPLOAD_PATH|AUTH_REQUIRED|MINUTE_ATTACHMENT_SCOPE)$/.test(code||'');
+        function appendLinkRejected(result) {
+            return ['MINUTE_ATTACHMENT_CONFLICT','MINUTE_ATTACHMENT_SCOPE'].includes(result?.error?.code)
+                || (result?.status>=400&&result.status<500&&/^(?:[0-9A-Z]{5}|PGRST\d+)$/.test(result.error?.code||''));
+        }
+        function appendAllLinked(work,job,state) {
+            const paths=new Set(state.refs.map(value=>value.split('?')[0]));
+            return job.files.every((_,i)=>paths.has(appendObject(work,job,i)));
+        }
+        async function linkMinuteAppend(work,job,state) {
+            const append=job.files.map((f,i)=>appendObject(work,job,i)+'?display_name='+encodeURIComponent(f.name));
+            if(!work.current()||minuteClearReceipt(work.clearKey))return;
+            if(appendAllLinked(work,job,state))return finishMinuteAppend(work,job,'첨부 업로드 완료');
+            work.phase='sending';renderMinuteAttachmentControls();
+            const outgoing=[...new Set([...state.refs,...append])], controller=new AbortController();
+            const beforeSend=()=>{
+                if(!work.current()||minuteClearReceipt(work.clearKey))return false;
+                const live=minuteAppendReceipt(work.receiptKey);
+                if(live?.id!==job.id||!['ready','rejected'].includes(live.link)||!updateMinuteAppend(work,job,current=>{current.link='sent';}))return false;
+                work.sent=true;return true;
+            };
+            const send=MinutesService.updateMinuteAttachments(work.minuteId,outgoing,
+                {...appendGuard(work,controller.signal),beforeSend,expectedFileUrls:state.raw}).then(result=>{
+                const applied=!result?.error&&String(result?.data?.id||'')===work.minuteId;
+                if(applied||appendLinkRejected(result))updateMinuteAppend(work,job,live=>{if(live.link==='sent')live.link=applied?'applied':'rejected';});
+                return result;
+            });
+            const result=await boundedMinutesRead(()=>send,controller,10000).catch(()=>null);
+            if(!work.current())return;
+            if(!result?.error&&String(result?.data?.id||'')===work.minuteId)return finishMinuteAppend(work,job,'첨부 업로드 완료');
+            await checkMinuteAppend(work,job,{skipLink:true});
+        }
+        async function sendMinuteAppendFiles(work,job,files,state) {
+            for(let i=0;i<job.files.length;i++) {
+                if(!work.current())return;
+                const latest=minuteAppendReceipt(work.receiptKey);
+                if(latest?.id!==job.id)return;
+                if(latest.files[i].state==='stored')continue;
+                if(latest.files[i].state!=='queued')return checkMinuteAppend(work,job);
+                work.phase='sending';renderMinuteAttachmentControls();
+                const controller=new AbortController(),leaf=appendLeaf(job,i);
+                const expected=appendObject(work,job,i).slice('attachments/'.length);
+                const beforeSend=()=>{
+                    const current=minuteAppendReceipt(work.receiptKey);
+                    if(!work.current()||minuteClearReceipt(work.clearKey)||current?.id!==job.id||current.files[i].state!=='queued'||
+                       !updateMinuteAppend(work,job,live=>{live.files[i].state='sent';}))return false;
+                    work.sent=true;return true;
+                };
+                const send=MinutesService.sendPlannedMinuteAttachment(leaf,files[i],{...appendGuard(work,controller.signal),beforeSend}).then(result=>{
+                    const accepted=!result?.error&&result?.data?.path===expected;
+                    if(accepted||appendValidationFailure(result?.error?.code))updateMinuteAppend(work,job,live=>{
+                        if(live.files[i].state==='sent')live.files[i].state=accepted?'stored':'rejected';
+                    });
+                    return accepted;
+                });
+                const accepted=await boundedMinutesRead(()=>send,controller,10000).catch(()=>false);
+                if(!work.current())return;
+                if(!accepted)return checkMinuteAppend(work,job);
+            }
+            if(work.current())await linkMinuteAppend(work,job,state);
+        }
+        async function checkMinuteAppend(work,job,options={}) {
+            const state=options.state||await readMinuteClearState(work);
+            if(!work.current())return;
+            let actual=minuteAppendReceipt(work.receiptKey);
+            if(actual?.id!==job.id)return;
+            if(appendAllLinked(work,actual,state))return finishMinuteAppend(work,actual,'첨부 업로드 완료');
+            if(actual.link==='sent')return minuteAppendMessage(work,'첨부 연결 결과가 아직 확인되지 않았습니다. 파일을 다시 올리지 않고 결과만 확인합니다.');
+            if(actual.link==='applied')return finishMinuteAppend(work,actual,'업로드 뒤 첨부 목록이 달라졌습니다. 현재 목록을 확인해 주세요.');
+            for(let i=0;i<actual.files.length;i++) {
+                const f=actual.files[i];
+                if(f.state!=='sent'&&f.state!=='stored')continue;
+                const reader=work.reader=new AbortController();work.phase='checking';renderMinuteAttachmentControls();
+                const found=await boundedMinutesRead(signal=>MinutesService.readPlannedMinuteAttachment(appendLeaf(job,i),f.size,appendGuard(work,signal)),reader,10000);
+                if(work.reader===reader)work.reader=null;
+                if(!work.current())return;
+                if(found.stored)updateMinuteAppend(work,job,live=>{if(live.files[i].state==='sent')live.files[i].state='stored';});
+                else if(f.state==='stored')return minuteAppendMessage(work,'저장된 파일을 확인하지 못했습니다. 다시 올리지 않고 결과만 확인합니다.');
+            }
+            actual=minuteAppendReceipt(work.receiptKey);
+            if(actual?.id!==job.id)return;
+            if(actual.files.some(f=>f.state==='sent'))return minuteAppendMessage(work,'업로드 결과가 아직 확인되지 않았습니다. 파일을 다시 올리지 않고 결과만 확인합니다.');
+            if(actual.files.some(f=>f.state==='rejected'))return finishMinuteAppend(work,actual,'파일 검증 또는 업로드 권한 확인에 실패해 새 첨부가 연결되지 않았습니다.');
+            if(actual.files.some(f=>f.state==='queued')) {
+                const selected=minuteAppendFiles.get(work.receiptKey);
+                if(options.continueFiles&&selected?.job===actual.id)return sendMinuteAppendFiles(work,actual,selected.files,state);
+                return minuteAppendMessage(work,selected?.job===actual.id?'앞서 저장된 파일은 다시 올리지 않습니다. 아직 보내지 않은 파일만 이어 올릴 수 있습니다.'
+                    :'보내지 않은 파일을 이어 올리려면 처음 선택한 PDF를 다시 선택해 주세요.',{next:selected?.job===actual.id?'send':'choose'});
+            }
+            if(actual.link==='rejected'&&!options.retryLink)return minuteAppendMessage(work,'기존 첨부 목록이 변경되었거나 연결이 거부되었습니다. 저장된 파일을 다시 올리지 않고 연결만 다시 시도할 수 있습니다.',{next:'link'});
+            if(options.skipLink)return minuteAppendMessage(work,'현재 첨부가 연결되지 않았습니다. 저장된 파일을 다시 올리지 않고 연결만 다시 시도할 수 있습니다.',{next:'link'});
+            await linkMinuteAppend(work,actual,state);
+        }
+        async function runMinuteAppend(target,{continueFiles=false,retryLink=false}={}) {
+            if(!minuteAttachmentCurrent(target))return;
+            const key=minuteAttachmentKey(target),receiptKey=minuteAppendKey(target.actorUid,target.coopId,target.minuteId);
+            const clearKey=minuteClearKey(target.actorUid,target.coopId,target.minuteId);
+            if(attachInFlightByMinute.has(key)||minuteClearReceipt(clearKey))return;
+            const work={...target,kind:'upload',phase:'checking',receiptKey,clearKey,
+                current:()=>attachInFlightByMinute.get(key)===work&&minuteAttachmentCurrent(target)};
+            attachInFlightByMinute.set(key,work);minuteAppendFeedback.delete(receiptKey);renderMinuteAttachmentControls();
+            const run=async()=>{
+                if(!work.current())return;
+                const prior=minuteAppendReceipt(receiptKey);
+                if(prior)return checkMinuteAppend(work,prior,{continueFiles,retryLink});
+                const selected=minuteAppendFiles.get(receiptKey);
+                if(!selected)return;
+                const state=await readMinuteClearState(work);
+                if(!work.current()||minuteClearReceipt(clearKey))return;
+                const plan=await describeMinuteAppendFiles(selected.files);
+                if(!work.current()||minuteAppendFiles.get(receiptKey)!==selected)return;
+                const newer=minuteAppendReceipt(receiptKey);
+                if(newer)return checkMinuteAppend(work,newer);
+                const job={id:crypto.randomUUID(),files:plan,link:'ready'};
+                if(!saveMinuteAppendReceipt(receiptKey,job))return minuteAppendMessage(work,'결과 확인 정보를 보관할 수 없어 파일을 보내지 않았습니다.');
+                selected.job=job.id;
+                await sendMinuteAppendFiles(work,job,selected.files,state);
+            };
+            try {
+                if(navigator.locks?.request)await navigator.locks.request(minuteDocumentLockKey(target,target.minuteId),{ifAvailable:true},lock=>
+                    lock?run():minuteAppendMessage(work,'다른 탭에서 이 문서를 처리 중입니다.',{retry:true}));
+                else await run();
+            }catch(error){
+                const pending=minuteAppendReceipt(receiptKey),timeout=error?.code==='MINUTES_READ_TIMEOUT';
+                const bad=error.message==='APPEND_PDF_REQUIRED'||error.message==='APPEND_FILE_SIZE';
+                if(bad&&work.current())minuteAppendFiles.delete(receiptKey);
+                minuteAppendMessage(work,bad?(error.message==='APPEND_PDF_REQUIRED'?'PDF만 업로드할 수 있습니다.':'비어 있거나 25MB를 넘는 파일은 올릴 수 없습니다.')
+                    : timeout?(pending?'업로드 결과 조회 시간이 초과되었습니다.':'첨부 조회 시간이 초과되었습니다. 선택한 PDF는 유지됩니다.')
+                    : pending?'업로드 결과를 확인하지 못했습니다.':'첨부를 조회하지 못했습니다. 선택한 PDF는 유지됩니다.',{retry:!pending&&!bad});
+            }finally{
+                if(attachInFlightByMinute.get(key)===work){attachInFlightByMinute.delete(key);renderMinuteAttachmentControls();}
+            }
+        }
+        function openAttachPicker(id,choose=false) {
             const target = minuteAttachmentTarget(id);
             const input = document.getElementById('minute-attach-input');
             if (!input || !target) return;
@@ -1905,6 +2111,10 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 return;
             }
             if (minuteClearReceipt(minuteClearKey(target.actorUid,target.coopId,id))) return showToast('첨부 초기화 결과를 먼저 확인해 주세요.');
+            const key=minuteAppendKey(target.actorUid,target.coopId,id),job=minuteAppendReceipt(key),feedback=minuteAppendFeedback.get(key);
+            if(!choose&&(job||minuteAppendFiles.has(key)))return void runMinuteAppend(target,{continueFiles:feedback?.next==='send',retryLink:feedback?.next==='link'});
+            if(job&&feedback?.next!=='choose')return void runMinuteAppend(target);
+            target.appendJob=job?.id||null;
             pendingAttachTarget = target;
             input.click();
         }
@@ -1916,6 +2126,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const key = minuteAttachmentKey(target);
             if (attachInFlightByMinute.has(key)) return showToast('이 문서의 첨부 작업이 진행 중입니다.');
             const receiptKey = minuteClearKey(target.actorUid,target.coopId,id);
+            if(minuteAppendReceipt(minuteAppendKey(target.actorUid,target.coopId,id)))return showToast('첨부 업로드 결과를 먼저 확인해 주세요.');
             const work = {...target,kind:'clear',receiptKey,phase:'confirming',
                 current:() => attachInFlightByMinute.get(key) === work && minuteAttachmentCurrent(target)};
             attachInFlightByMinute.set(key,work);
@@ -1930,6 +2141,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 const newer = minuteClearReceipt(receiptKey);
                 if (newer) return verifyMinuteClear(work,newer);
                 if (state.empty) { showToast('현재 첨부파일이 없습니다.');void loadMinutes();return; }
+                if(minuteAppendReceipt(minuteAppendKey(target.actorUid,target.coopId,id)))return minuteClearMessage(work,'첨부 업로드 결과를 먼저 확인해 주세요.');
                 const attempt = {id:crypto.randomUUID(),state:'unknown'};
                 if (!saveMinuteClearReceipt(receiptKey,attempt)) {
                     minuteClearMessage(work,'결과 확인 정보를 보관할 수 없어 초기화 요청을 보내지 않았습니다.');
@@ -2046,31 +2258,18 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 const key = minuteAttachmentKey(target);
                 if (attachInFlightByMinute.has(key)) return showToast('이 문서의 첨부 작업이 진행 중입니다.');
                 if (minuteClearReceipt(minuteClearKey(target.actorUid,target.coopId,target.minuteId))) return showToast('첨부 초기화 결과를 먼저 확인해 주세요.');
-                attachInFlightByMinute.set(key, target);
-                const isCurrent = () => minuteAttachmentCurrent(target);
-                const guard = { expectedCoopId: target.coopId, expectedActorUid: target.actorUid, signal: target.signal, isCurrent };
-                try {
-                    const row = await MinutesService.readMinuteAttachmentState(target.minuteId, target.coopId, target.signal);
-                    if (!isCurrent()) return;
-                    if (row.error || !row.data) return showToast('기존 첨부를 확인하지 못했습니다.');
-                    const raw = row.data.file_urls;
-                    const parsed = parseMinuteAttachmentRefsForSave(raw);
-                    if (!parsed.ok) return showToast('기존 첨부 형식을 확인하지 못해 저장을 중단했습니다.');
-                    const { urls, error } = await MinutesService.uploadMinuteFiles(files, guard);
-                    if (!isCurrent()) return;
-                    if (error) return showToast(error.message || '첨부 업로드 실패');
-                    const added = parseMinuteAttachmentRefsForSave(urls);
-                    if (!added.ok || !added.refs.length) return showToast('새 첨부를 확인하지 못해 저장을 중단했습니다.');
-                    const merged = [...new Set([...parsed.refs, ...added.refs])];
-                    const { error: updateError } = await MinutesService.updateMinuteAttachments(target.minuteId, merged,
-                        { ...guard, expectedFileUrls: raw });
-                    if (!isCurrent()) return;
-                    if (updateError) return showToast(updateError.message);
-                    showToast('첨부 업로드 완료');
-                    void loadMinutes();
-                } catch (_) {
-                    if (isCurrent()) showToast('첨부 저장 결과를 확인할 수 없습니다. 목록에서 확인해 주세요.');
-                } finally { attachInFlightByMinute.delete(key); }
+                const receiptKey=minuteAppendKey(target.actorUid,target.coopId,target.minuteId),job=minuteAppendReceipt(receiptKey);
+                if(job&&target.appendJob!==job.id)return void runMinuteAppend(target);
+                if(target.appendJob&&!job)return;
+                if(job){
+                    try {
+                        const plan=await describeMinuteAppendFiles(files);
+                        if(!minuteAttachmentCurrent(target)||minuteAppendReceipt(receiptKey)?.id!==job.id)return;
+                        if(!sameAppendFiles(plan,job))return showToast('처음 선택한 PDF 전체를 같은 순서로 다시 선택해 주세요.');
+                    }catch(_){if(minuteAttachmentCurrent(target))showToast('기존 PDF와 일치하는지 확인하지 못했습니다.');return;}
+                }
+                minuteAppendFiles.set(receiptKey,{files,job:job?.id||null});
+                void runMinuteAppend(target,{continueFiles:!!job});
             });
         }
 
@@ -5616,7 +5815,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                             <button onclick="openMinutePreview('${m.id}')" class="btn btn-gray">🔎 미리보기</button>
                             ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">✏️ 문구 수정</button>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">👥 서명자 수정</button>` : ''}
-                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button onclick="openAttachPicker('${m.id}')" class="btn btn-gray">📎 첨부 업로드</button>` : ''}
+                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button data-minute-attachment-upload="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentUpload)" class="btn btn-gray">📎 첨부 업로드</button><button data-minute-attachment-choose="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentChoose,true)" class="btn btn-gray" hidden>다른 파일 선택</button><span data-minute-append-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && (attachmentCount > 0 || minuteClearReceipt(minuteClearKey(request.owner.userId,request.owner.coopId,m.id))) ? `<button data-minute-attachment-clear="${escapeHtml(m.id)}" onclick="clearAttachments(this.dataset.minuteAttachmentClear)" class="btn btn-gray">🧹 첨부 초기화</button><span data-minute-attachment-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && m.status === 'OPEN' && signedCount < totalCount ? `<button data-board-sign onclick="remindMinuteSigners('${m.id}')" class="btn btn-blue">🔔 리마인드</button>` : ''}
                             ${signing&&m.requires_sign ? (m.status === 'OPEN'

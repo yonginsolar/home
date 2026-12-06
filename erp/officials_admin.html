@@ -1,19 +1,19 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.44 | 사임 완료 확인 시 임원 목록 갱신 -->
+<!-- Version: v1.0.45 | 사임서 보기 10초 제한 및 화면 전환 보호 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.20 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.21 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.44 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.45 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -27,6 +27,7 @@
     .panel { background:#fff; border-radius:16px; box-shadow:0 4px 20px rgba(0,0,0,.05); padding:24px; }
     .helper { color:#6b7280; font-size:.92rem; }
     #officialRecordsArea[hidden],#signaturePreparationArea [hidden]{display:none!important}
+    [data-resignation-document-note][hidden]{display:none!important}
     #signaturePreparationArea{min-width:0}
     #signaturePreparationArea .summary-card{height:100%;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px;background:var(--erp-color-surface,#fff)}
     #signaturePreparationArea .summary-card .label{font-size:.82rem;font-weight:700;color:#475569}
@@ -717,6 +718,7 @@
     function officialRecordContext(){return {allowed:officialWriteAllowed()&&!committeeActive,key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision])};}
     let portalResignationAdmin=null,portalResignationLoader=null;
     let officialFiling=null,officialFilingLoader=null,officialFilingIntent=0;
+    let resignationDocumentRead=null,resignationDocumentNote=null;
     let initialResignationOpen=null,portalDialogIntent=0;
     const portalDialogChanges={subtree:true,childList:true,attributes:true,attributeFilter:['open','class','hidden','aria-hidden','aria-modal']};
     const actingChairOpenError='직무대행 순서 화면을 불러오지 못했습니다';
@@ -2280,25 +2282,85 @@
       if (error) console.warn('resignation document cleanup failed:', error.message);
     }
 
-    async function openResignationDocument(officialId) {
-      const target = (Array.isArray(officialRowsCache) ? officialRowsCache : []).find((row) => String(row.id || '') === String(officialId || ''));
-      const storagePath = String(target?.resignation_document_path || '').trim();
-      if (!storagePath) {
-        showAlert('등록된 사임서가 없습니다.', 'warning');
-        return;
+    function resignationDocumentScope() {
+      return rosterVisible()&&!individualReceiptPageHidden&&committeeAuthId&&currentCoopId
+        ? JSON.stringify([officialScope,committeeAuthId,currentCoopId,committeeTabRevision]) : '';
+    }
+    function syncResignationDocumentControls() {
+      const scope=resignationDocumentScope();
+      for(const btn of document.querySelectorAll('#officialListBody [data-document-id]')){
+        const id=btn.dataset.documentId;
+        const waiting=resignationDocumentRead?.scope===scope&&resignationDocumentRead.id===id;
+        const note=resignationDocumentNote?.scope===scope&&resignationDocumentNote.id===id?resignationDocumentNote:null;
+        btn.disabled=waiting;
+        btn.setAttribute('aria-busy',String(waiting));
+        btn.textContent=waiting?'사임서 확인 중…':note?.url?'사임서 열기':note?'다시 열기':'사임서 보기';
+        const line=btn.parentElement.querySelector('[data-resignation-document-note]');
+        if(line){line.textContent=note?.text||'';line.hidden=!line.textContent;}
       }
-      cancelInitialResignationOpen();
-      const { data, error } = await _supabase.storage.from(OFFICIAL_DOCUMENT_BUCKET).createSignedUrl(storagePath, 300);
-      const signedUrl = String(data?.signedUrl || '').trim();
-      if (error || !/^https:\/\//i.test(signedUrl)) {
-        showAlert('사임서를 열지 못했습니다: ' + (error?.message || '서명 URL 생성 실패'), 'danger');
-        return;
+    }
+    function isWaitingResignationTab(popup) {
+      try{return !!popup&&!popup.closed&&popup.location.href==='about:blank';}catch(_){return false;}
+    }
+    function closeWaitingResignationDocument(work) {
+      const popup=work?.popup;if(work)work.popup=null;
+      try{if(isWaitingResignationTab(popup))popup.close();}catch(_){}
+    }
+    function cancelResignationDocumentRead() {
+      const work=resignationDocumentRead;resignationDocumentRead=null;resignationDocumentNote=null;
+      if(work){work.controller.abort();closeWaitingResignationDocument(work);}
+      syncResignationDocumentControls();
+    }
+    function signedResignationDocumentUrl(value,expectedPath) {
+      try{
+        const url=new URL(value),origin=new URL(_supabase.supabaseUrl).origin;
+        const prefix='/storage/v1/object/sign/'+OFFICIAL_DOCUMENT_BUCKET+'/';
+        return url.protocol==='https:'&&url.origin===origin&&!url.username&&!url.password&&
+          url.pathname.startsWith(prefix)&&decodeURIComponent(url.pathname.slice(prefix.length))===expectedPath&&
+          url.searchParams.has('token')?url.href:'';
+      }catch(_){return '';}
+    }
+    async function openResignationDocument(id) {
+      const scope=resignationDocumentScope(),storagePath=String(officialRowsCache.find(row=>String(row.id)===id)?.resignation_document_path||'').trim();
+      if(!scope||!storagePath||resignationDocumentRead?.id===id)return;
+      const ready=resignationDocumentNote;
+      if(ready?.url&&ready.scope===scope&&ready.id===id&&ready.path===storagePath&&Date.now()<ready.until){
+        const link=document.createElement('a');
+        link.href=ready.url;link.target='_blank';link.rel='noopener noreferrer';link.click();
+        resignationDocumentNote=null;syncResignationDocumentControls();return;
       }
-      const link = document.createElement('a');
-      link.href = signedUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.click();
+      cancelResignationDocumentRead();cancelInitialResignationOpen();
+      const work=resignationDocumentRead={id,scope,path:storagePath,popup:null,controller:new AbortController()};
+      const current=()=>resignationDocumentRead===work&&scope===resignationDocumentScope()&&
+        officialRowsCache.some(row=>String(row.id)===id&&String(row.resignation_document_path||'').trim()===storagePath);
+      // Reserve the single tab on the actual click; asynchronous responses never create a new tab.
+      try{
+        const popup=window.open('about:blank','_blank');
+        if(popup){
+          work.popup=popup;popup.opener=null;popup.document.title='사임서';
+          popup.document.body.textContent='사임서를 확인하고 있습니다.';
+        }
+      }catch(_){closeWaitingResignationDocument(work);}
+      syncResignationDocumentControls();
+      try{
+        const {data,error}=await window.ERPReadDeadline.run(
+          ()=>_supabase.storage.from(OFFICIAL_DOCUMENT_BUCKET).createSignedUrl(storagePath,300),{signal:work.controller.signal});
+        if(!current())return;
+        const url=signedResignationDocumentUrl(data?.signedUrl||'',storagePath);
+        if(error||!url)throw Error('RESIGNATION_DOCUMENT_UNAVAILABLE');
+        if(work.popup){
+          if(isWaitingResignationTab(work.popup))work.popup.location.replace(url);
+          work.popup=null;
+        }else{
+          resignationDocumentNote={scope,id,path:storagePath,url,until:Date.now()+240000,text:'새 창이 차단되었습니다. 사임서 열기를 눌러 주세요.'};
+        }
+      }catch(error){
+        if(current())resignationDocumentNote={scope,id,text:error?.code==='ERP_READ_TIMEOUT'
+          ?'사임서 조회 시간이 초과되었습니다. 다시 열어 주세요.':'사임서를 불러오지 못했습니다. 다시 열어 주세요.'};
+      }finally{
+        closeWaitingResignationDocument(work);
+        if(resignationDocumentRead===work){resignationDocumentRead=null;syncResignationDocumentControls();}
+      }
     }
 
     async function confirmEndOfficial() {
@@ -3056,7 +3118,7 @@
           : active && officialWriteAllowed()
           ? `<button class="btn btn-sm btn-outline-danger" type="button" data-end-id="${escapeHtml(row.id)}">${escapeHtml(endButtonLabel)}</button>`
           : (row.resignation_document_path
-            ? `<button class="btn btn-sm btn-outline-primary" type="button" data-document-id="${escapeHtml(row.id)}">사임서 보기</button>`
+            ? `<button class="btn btn-sm btn-outline-primary" type="button" data-document-id="${escapeHtml(row.id)}">사임서 보기</button><span data-resignation-document-note class="small text-muted d-block" role="status" hidden></span>`
             : '-');
         const identityKind = String(row.official_identity_kind || '').trim();
         const identityLabel = officialIdentityKindLabel(identityKind);
@@ -3097,6 +3159,7 @@
       body.querySelectorAll('button[data-document-id]').forEach((btn) => {
         btn.addEventListener('click', () => openResignationDocument(btn.getAttribute('data-document-id')));
       });
+      syncResignationDocumentControls();
     }
 
     function rosterVisible(){
@@ -3109,6 +3172,7 @@
       document.getElementById('officialListBody').setAttribute('aria-busy',String(!!officialRosterRead&&!retry));
     }
     function clearOfficialRoster(){
+      cancelResignationDocumentRead();
       officialRosterReady=false;officialRowsCache=[];officialVoidHistory=null;syncOfficialVoidHistory();
       document.getElementById('officialListBody').replaceChildren();
       for(const suffix of ['SummaryTotal','SummaryExecutive','SummaryDelegate','SummaryElection','TabCountAll','TabCountExecutive','TabCountDelegate','TabCountElection'])
@@ -3116,6 +3180,7 @@
     }
     function cancelOfficialReads(){
       pauseOfficialFiling();
+      cancelResignationDocumentRead();
       closeMemberSearchModal();
       closeElectionImportModal(false);
       invalidateIndividualOfficialForm();
