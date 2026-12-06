@@ -1,19 +1,19 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.43 | 등록된 임원 사임 신고·등기 마무리 -->
+<!-- Version: v1.0.44 | 사임 완료 확인 시 임원 목록 갱신 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.19 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.20 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.42 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.44 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -738,7 +738,7 @@
           const s=document.createElement('script');
           const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok&&window.OfficialResignationFiling)resolve();else{s.remove();reject(Error('ASSET'));}};
           const timer=setTimeout(()=>finish(false),10000);
-          s.src='/erp/official_resignation_filing_v1.js?v=20261206-filing-close-1';s.integrity='sha384-LPMC18XvtHg+32ITa1JoM2yOPkVuSRssRfq7QYq4Zn9hBlR0BGAQSVplVcq+9py+';s.crossOrigin='anonymous';
+          s.src='/erp/official_resignation_filing_v1.js?v=20261206-read-recovery-1';s.integrity='sha384-49JSUYkRcrtz8k/NZWRNj6YSrdQz3uVlBzQJOfIdiikiADYfh6QbJE+lV13Kg45e';s.crossOrigin='anonymous';
           s.onload=()=>finish(true);s.onerror=()=>finish(false);document.head.append(s);
         }).finally(()=>{officialFilingLoader=null;});
         if(officialFilingLoader){
@@ -751,7 +751,7 @@
         officialFiling??=window.OfficialResignationFiling.create({client:_supabase,
           dialog:document.getElementById('officialFilingDialog'),context:portalResignationContext,
           onNew:(key)=>{const row=officialRowsCache.find(item=>String(item.id)===key);if(row)void openRegisteredResignationReport(row);},
-          onCompleted:()=>{void loadOfficials();},returnFocus:()=>document.getElementById('officialTabAll')});
+          onCompleted:refreshOfficialRosterAfterFiling,returnFocus:()=>document.getElementById('officialTabAll')});
         if(trigger)trigger.disabled=false;
         officialFiling.open(id,trigger,canStart);
       }catch(_){if(current())showAlert('사임 진행 화면을 불러오지 못했습니다. 다시 눌러 주세요.','warning');}
@@ -3123,6 +3123,12 @@
       const roster=officialRosterRead,catalog=officialCatalogRead;
       officialRosterRead=null;officialCatalogRead=null;
       roster?.abort();catalog?.controller.abort();
+    }
+
+    function refreshOfficialRosterAfterFiling(){
+      if(!rosterVisible())return;
+      const prior=officialRosterRead;officialRosterRead=null;prior?.abort();
+      void loadOfficials();
     }
 
     async function loadOfficials(){

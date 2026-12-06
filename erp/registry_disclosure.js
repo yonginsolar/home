@@ -75,7 +75,7 @@
    }
    job.promise=(async()=>{let timer;try{
     const work=(async()=>{await authorize();if(current()){verified=true;await Promise.all(lanes.map(readLane));}})();
-    await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>{job.controller.abort();reject(Error('조회가 지연되고 있습니다. 다시 확인해 주세요.'));},15000);})]);
+    await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>{job.controller.abort();reject(Error('조회가 지연되고 있습니다. 다시 확인해 주세요.'));},10000);})]);
     if(!current())return;const failed=Object.entries(phases).filter(([,phase])=>phase==='error').map(([lane])=>({profile:'조합 기본정보',members:'기말 인원',finance:'회계값'})[lane]);
     status.textContent=failed.length?failed.join('·')+' 조회를 확인하지 못했습니다.':phases.members==='review'?'가입 이력이 불완전해 기말 인원을 자동 표시하지 않았습니다.':'';retry.hidden=!failed.length;render();
    }catch(_){if(op!==job||epoch!==job.epoch||context().key!==job.key||!allowed())return;for(const lane of lanes)if(phases[lane]==='loading')phases[lane]='error';status.textContent='조회가 지연되고 있습니다. 다시 확인해 주세요.';retry.hidden=false;render();}
@@ -89,5 +89,5 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden)leave();else if(allowed())void refresh();});
   return {open:()=>{leave();return refresh();},leave,refresh};
  }
- root.RegistryDisclosure=Object.freeze({attach,version:'1.4.2'});
+ root.RegistryDisclosure=Object.freeze({attach,version:'1.4.3'});
 })(window);

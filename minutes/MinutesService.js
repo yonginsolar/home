@@ -1,6 +1,6 @@
 /*
-Version: v1.0.65
-Change: 2026-12-05 - Allow scoped document and signature list reads to be cancelled.
+Version: v1.0.66
+Change: 2026-12-06 - Keep guarded attachment clear requests single-shot.
 */
 import { supabase } from '../shared/supabase-client.js';
 
@@ -525,7 +525,7 @@ async function markDocumentBoxSeen(targetId = null, seenAt = null) {
 	}
 
 function minuteAttachmentScopeError() {
-    return { urls: [], error: { message: '현재 조합이나 업무 화면이 바뀌어 첨부를 저장하지 않았습니다.' } };
+    return { urls: [], error: { code:'MINUTE_ATTACHMENT_SCOPE',message: '현재 조합이나 업무 화면이 바뀌어 첨부를 저장하지 않았습니다.' } };
 }
 async function minuteAttachmentActorMatches({ expectedActorUid, signal, isCurrent = () => true }) {
     if (signal?.aborted || !isCurrent()) return false;
@@ -551,9 +551,11 @@ async function updateMinuteAttachments(id, fileUrls, guard = {}) {
         const before = guard.expectedFileUrls;
         query = before == null ? query.is('file_urls', null) : query.eq('file_urls', typeof before === 'string' ? before : JSON.stringify(before));
     }
-    const result = await minuteReadQuery(query.select('id').maybeSingle(), signal);
+    query = query.select('id').maybeSingle();
+    if (guard.disableRetry && typeof query.retry === 'function') query = query.retry(false);
+    const result = await minuteReadQuery(query, signal);
     if (!result.error && String(result.data?.id || '') !== String(id)) {
-        return { error: { message: '기존 첨부가 바뀌었거나 문서를 수정할 수 없습니다. 목록에서 확인해 주세요.' } };
+        return { error: { code:'MINUTE_ATTACHMENT_CONFLICT',message: '기존 첨부가 바뀌었거나 문서를 수정할 수 없습니다. 목록에서 확인해 주세요.' } };
     }
     return result;
 }

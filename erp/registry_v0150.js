@@ -1,10 +1,11 @@
-/* 시청 변경신고 0.16.1: 임원 관리에서 사임 대상 연결. */
+/* 시청 변경신고 0.16.3: 사임 도구 조회와 재시도. */
 (function(){
  'use strict';
  const M=window.CoopRegistryModel,$=id=>document.getElementById(id),form=$('registryForm');
  window.ERPCorporateNumber?.bind($('outputCorporateNumber'));
  const common=[['applicant','성명',''],['applicantBirth','생년월일',''],['applicantAddress','주소',''],['applicantPhone','전화번호',''],['companyName','조합명','company_name'],['companyPhone','조합 연락처','company_contact_phone'],['officeAddress','주사무소','company_address'],['chairName','이사장 성명','chairman_name'],['chairPhone','이사장 전화번호',''],['companyEmail','이사장 전자우편주소',''],['chairAddress','이사장 주소','']];
  let preparingModel=null,corporateLoaded=null,reportedMembers=null,numeric=null,registryDocuments=null,priorBasis=null,resignation=null,resignationLoad=null;
+ let resignationAssetAttempt=0;
  let client,owner='',coop='',authorized=false,visit=0,edited=0,busy=false,task=0,preview=null,basis=null,baseline=null,chair=null,pinFinish=null,outputController=null,outputCleanup=null,pinCloses=0,pinEnterHeld=false,pinComposing=false,pinCommitting=false,currentUnit=null,applicantChoice=null,applicantChoiceVersion=0;
  const route=new URLSearchParams(location.search),officialFromRoute=route.get('official')||'';let usedOfficialRoute=false,applicantsLoaded=false,annualLoaded=false;
  const annualSelected=()=>!!form.querySelector('[name=kind]:checked:is([value=capital],[value=members])');
@@ -12,14 +13,33 @@
  const text=(id,value)=>{$(id).textContent=String(value||'');};
  const visible=()=>!window.frameElement?.hidden;
  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+ function cancelResignationLoad(){
+  const job=resignationLoad;resignationLoad=null;job?.abort();
+ }
  function syncResignationVisibility(){
   const section=$('registryResignation'),open=!!form.querySelector('[name=kind][value=resignation]:checked');
   section.hidden=!open;
   if(resignation){resignation.show(open);return;}
-  if(!open||!authorized||!visible()||resignationLoad)return;
-  const s=document.createElement('script');s.src='registry_resignation_v2.js?v=20261206-filing-close-1';s.integrity='sha384-bSgEOEP1DmpIZooC5cxYaYZmvmRCzfM5PFCo5y3KQSpUSL1oM7D/yjWNZFyeDQUS';s.crossOrigin='anonymous';
-  resignationLoad=s;
-  s.onload=()=>{
+  if(!open||!authorized||!visible()){cancelResignationLoad();return;}
+  if(resignationLoad||!$('resignationRetry').hidden)return;
+  const s=document.createElement('script');s.src='registry_resignation_v2.js?v=20261206-read-recovery-1';s.integrity='sha384-72uPrboR6bYl56f/sVJNzIPREWn2y7NmDQ+h2joC1HL1duF8p8XdIQdyxSFUH6z4';s.crossOrigin='anonymous';
+  // Removing a script element does not always cancel the browser's pending fetch.
+  // A retry needs its own URL; the same SRI digest still applies.
+  if(resignationAssetAttempt++)s.src += '&retry='+resignationAssetAttempt;
+  const job=resignationLoad=new AbortController(),retry=$('resignationRetry');
+  const current=()=>resignationLoad===job&&!section.hidden&&authorized&&visible();
+  text('resignationStatus','사임 입력 화면을 불러오고 있습니다.');
+  void window.ERPReadDeadline.run(signal=>new Promise((resolve,reject)=>{
+   const finish=error=>{
+    signal.removeEventListener('abort',abort);s.onload=s.onerror=null;
+    if(error){s.remove();reject(error);}else resolve();
+   };
+   const abort=()=>finish(Error('LOAD_CANCELLED'));
+   signal.addEventListener('abort',abort,{once:true});
+   s.onload=()=>finish();s.onerror=()=>finish(Error('LOAD_FAILED'));
+   document.head.append(s);
+  }),{signal:job.signal}).then(()=>{
+   if(!current())return;
    resignation=window.CoopRegistryResignation.attach({client:()=>client,
     context:()=>({owner,coop,authorized,visible:visible()}),requested:()=>usedOfficialRoute||!/^\d+$/.test(officialFromRoute)?'':officialFromRoute,entryUsed:()=>{usedOfficialRoute=true;},onElectionChange:light,onChange:()=>{
      const r=resignation?.snapshot();
@@ -32,9 +52,12 @@
      edited++;cancelSensitive();syncSources(true);
     }});
    syncResignationVisibility();
-  };
-  s.onerror=()=>{resignationLoad=null;s.remove();text('resignationStatus','사임 입력 도구를 불러오지 못했습니다. 임원 사임을 다시 선택해 주세요.');};
-  document.head.append(s);
+  }).catch(error=>{
+   if(!current())return;
+   text('resignationStatus',error.code==='ERP_READ_TIMEOUT'?'사임 입력 화면을 불러오는 시간이 초과되었습니다.':'사임 입력 화면을 불러오지 못했습니다.');
+   retry.textContent='다시 열기';retry.disabled=false;retry.hidden=false;
+   retry.onclick=()=>{retry.hidden=true;syncResignationVisibility();};
+  }).finally(()=>{if(resignationLoad===job)resignationLoad=null;});
  }
  function field(id,label,type='text'){const n=document.createElement('label');n.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');input.id=id;if(type!=='textarea')input.type=type;input.autocomplete='off';if(type==='text')input.maxLength=4000;n.append(input);return n;}
  for(const [key,label]of Object.entries(M.kinds)){const n=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.value=key;i.name='kind';n.append(i,document.createTextNode(label));$('changeKinds').append(n);}
@@ -70,7 +93,7 @@
   const provisional=M.date(r.fiscalEnd)&&r.fiscalEnd>today();$('fiscalEnd').parentElement.firstChild.nodeValue=provisional?'대상연도 말 · 미확정':'기말 기준일';const strong=$('capitalFields').lastElementChild?.querySelector('strong');if(strong)strong.textContent=provisional?'현재 집계 · 기말 미확정':'기말';for(const [id,label]of [['afterMembers','조합원 수'],['afterShares','출자좌수'],['afterCapital','출자금(원)']])$(id).parentElement.firstChild.nodeValue=(provisional?'현재 집계 ':'기말 ')+label;$('manualMembersOption').lastChild.nodeValue='확인한 조합원 수 직접 입력'+(r.manualMembers&&manualMemberYear?' · '+manualMemberYear+'년 신고 기준':'');
   text('deadlineStatus',annual&&M.date(r.fiscalEnd)?'대상연도: '+r.fiscalEnd.slice(0,4)+'년 · '+(provisional?'연말 미확정 · ':'기말 기준일: ')+r.fiscalEnd+' · 신고 기한: '+M.deadline(r.fiscalEnd):'');text('reportedYearLabel',(Number(r.reportYear)-2)+'년 기말 신고 인원');for(const [i,section]of [...form.querySelectorAll(':scope > section')].filter(n=>!n.hidden).entries()){const h=section.querySelector('h2');if(h)h.textContent=(i+1)+'. '+h.textContent.replace(/^\d+\.\s*/,'');}text('rosterHint',M.date(r.fiscalEnd)?'시청 제출용 명부 · '+r.fiscalEnd.slice(0,4)+'년 말'+(provisional?' (아직 확정 전)':''):'');if(registryDocuments){$('attachmentList').hidden=true;registryDocuments.sync();}else try{const m=M.model(r);$('attachmentList').replaceChildren(...m.attachments.map(a=>{const p=document.createElement('p');p.textContent=a.group+' · '+a.text;return p;}));}catch(_){} }
 
- function leave(){resignation?.leave();priorBasis?.leave();cancelApplicantChoice();registryDocuments?.leave();reportedMembers?.leave();numeric?.leave();corporateLoaded=null;$('outputCorporateNumber').value='';corporatePresentation();visit++;task++;busy=false;for(const op of flights.values())op.controller.abort();flights.clear();cancelSensitive();invalidatePreview();$('preview').disabled=false;}
+ function leave(){cancelResignationLoad();resignation?.leave();priorBasis?.leave();cancelApplicantChoice();registryDocuments?.leave();reportedMembers?.leave();numeric?.leave();corporateLoaded=null;$('outputCorporateNumber').value='';corporatePresentation();visit++;task++;busy=false;for(const op of flights.values())op.controller.abort();flights.clear();cancelSensitive();invalidatePreview();$('preview').disabled=false;}
  function deactivate(message,clear=false){leave();authorized=false;basis=null;form.hidden=true;$('retryAccess').hidden=false;text('pageStatus',message);if(clear){resignation?.leave(true);priorBasis?.leave(true);registryDocuments?.clear();reportedMembers?.leave(true);numeric?.leave(true);form.reset();baseline=null;fieldEdits.clear();edited=0;owner='';coop='';chair=null;currentUnit=null;autoValues.clear();manualMemberDrafts.clear();profile={};officials=[];documents=[];histories=[];sourceState={};employees=[];applicantsLoaded=false;annualLoaded=false;selectedApplicant=null;manualMemberYear='';activityBasis=null;activityState='unloaded';activityAsOf='';sourcesLoaded=false;$('applicantEmployee').replaceChildren(new Option('선택하지 않음 · 직접 입력',''));for(const[id]of common)if(!id.startsWith('applicant'))$(id).value='';}}
  async function access(){const v=visit;const gate=await window.ErpRuntimeGuard.requireUser(client,{redirectUrl:'index.html',alertFn:m=>{if(v===visit)text('pageStatus',m);}});if(v!==visit)throw Error('화면이 바뀌었습니다. 현재 화면에서 다시 확인해 주세요.');if(!gate.ok){deactivate('로그인을 확인해 주세요.');throw Error('로그인을 확인해 주세요.');}const result=await window.ErpRuntimeGuard.enforce(client,{moduleKey:'member_admin',moduleLabel:'등기 업무',redirectUrl:'index.html',alertFn:m=>{if(v===visit)text('pageStatus',m);}});if(v!==visit)throw Error('화면이 바뀌었습니다. 현재 화면에서 다시 확인해 주세요.');if(!result.ok||!M.access(result.runtime)){deactivate('조합원 관리 권한과 조합 연결을 확인해 주세요.');throw Error('조합원 관리 권한과 조합 연결을 확인해 주세요.');}const auth=gate.authUser?.id;if(!auth)throw Error('로그인 주체를 확인하지 못했습니다.');if(owner&&(owner!==auth||coop!==result.runtime.coop_id)){deactivate('로그인 주체 또는 조합이 변경되었습니다.',true);throw Error('화면을 다시 열어 주세요.');}owner=auth;coop=result.runtime.coop_id;authorized=true;form.hidden=false;$('retryAccess').hidden=true;text('pageStatus','');registryDocuments?.sync();return result.runtime;}
  function read(kind,work){if(flights.has(kind))return flights.get(kind).promise;const op={owner,coop,visit,controller:new AbortController()};const current=()=>flights.get(kind)===op&&authorized&&op.owner===owner&&op.coop===coop&&op.visit===visit&&!op.controller.signal.aborted&&visible();op.promise=(async()=>{let timer;try{return await Promise.race([work(op,current),new Promise((_,reject)=>{timer=setTimeout(()=>{op.controller.abort();reject(Error('조회가 지연되고 있습니다. 같은 버튼으로 다시 확인해 주세요.'));},15000);})]);}finally{clearTimeout(timer);if(flights.get(kind)===op)flights.delete(kind);}})();flights.set(kind,op);return op.promise;}

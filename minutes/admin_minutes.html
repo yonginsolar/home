@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.109
+Version: v1.2.110
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.109 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.110 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -26,7 +26,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         body[data-board-stage] #minute-notice-import,body[data-board-stage] #assembly-minute-open{display:none!important}
         body[data-board-stage]:not([data-board-stage="publish"]) [data-board-publish]{display:none}
         body[data-board-stage]:not([data-board-stage="signature"]) [data-board-sign]{display:none}
-        :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
+        :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],[data-minute-attachment-note],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
         :is([data-minute-delete-feedback],[data-minute-delete-recheck],#noticePreviewRetry)[hidden]{display:none!important}
         [data-minute-delete-feedback]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:#475569;font-size:.88rem;}
         body[data-board-stage] .container > .tabs,body[data-board-stage] [data-minute-admin-only],
@@ -816,9 +816,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=1.0.65" integrity="sha384-YH3sSPHmQyoZl2FRiV3ZTbfeG1sHJdUmqw+R/W99o/qTdKR9e/bmNYMS9Dm93xaG" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=1.0.66" integrity="sha384-dp0opOLGz+wiD+i41Gz0x4JsHniKFcDKaNWTEkubFenboMZe7EZj/PQ3GDzrNbLP" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.65';
+        import { MinutesService } from './MinutesService.js?v=1.0.66';
         import { supabase } from '../shared/supabase-client.js';
 
         const toolScripts=new Map();
@@ -1267,6 +1267,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             window.addEventListener('storage', event => {
                 if (event.key?.startsWith(MINUTE_STATE_STORAGE)) renderVisibleMinuteStates();
                 if (event.key?.startsWith(MINUTE_DELETE_STORAGE)) renderMinuteDeleteControls();
+                if (event.key?.startsWith(MINUTE_CLEAR_STORAGE)) renderMinuteAttachmentControls();
             });
             document.addEventListener('keydown', event => {
                 if (event.key === 'Escape' && document.getElementById('signerEditModal')?.classList.contains('show')) {
@@ -1281,7 +1282,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 } else if (event.key === 'Escape' && document.getElementById('previewModal')?.classList.contains('show')) {
                     event.preventDefault();
                     window.closePreview?.();
-                } else if (event.key === 'Escape' && cancelMinuteDeleteConfirmation()) {
+                } else if (event.key === 'Escape' && (cancelMinuteDeleteConfirmation() || cancelMinuteAttachmentConfirmation())) {
                     event.preventDefault();
                 }
             });
@@ -1292,7 +1293,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     pauseSignerEditor();
                     suspendMinuteWork();
                 }
-                if (!frame.hidden) { renderVisibleMinuteStates(); renderMinuteDeleteControls(); }
+                if (!frame.hidden) { renderVisibleMinuteStates(); renderMinuteDeleteControls(); renderMinuteAttachmentControls(); }
             }).observe(frame,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
             supabase.auth.onAuthStateChange((event, nextSession) => {
                 if (event === 'SIGNED_OUT' || (nextSession?.user?.id && nextSession.user.id !== currentUserId)) {
@@ -1336,6 +1337,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         let pendingAttachTarget = null;
         let attachmentVisit = new AbortController();
         const attachInFlightByMinute = new Map();
+        const MINUTE_CLEAR_STORAGE = 'erp.minute-attachment-clear.v1:';
+        const minuteClearFeedback = new Map();
         let signerEditorView = null;
         const signerEditorWrites = new Set();
         let minuteEditorMode = 'visual';
@@ -1797,6 +1800,13 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             pendingAttachTarget = null;
             attachmentVisit.abort();
             attachmentVisit = new AbortController();
+            for (const [key,work] of attachInFlightByMinute) {
+                if (work.kind !== 'clear') continue;
+                work.cancelConfirm?.();
+                work.reader?.abort();
+                if (!work.sent) attachInFlightByMinute.delete(key);
+            }
+            minuteClearFeedback.clear();
         }
 
         function minuteAttachmentTarget(id) {
@@ -1815,6 +1825,77 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             return JSON.stringify([target.coopId, target.minuteId]);
         }
 
+        const minuteClearKey = (actor,coop,id) => MINUTE_CLEAR_STORAGE + JSON.stringify([actor,coop,id]);
+        function minuteClearReceipt(key) {
+            try {
+                const a = JSON.parse(localStorage.getItem(key));
+                return minuteUploadUuid.test(a?.id || '') && ['unknown','applied','rejected'].includes(a.state) ? a : null;
+            } catch (_) { return null; }
+        }
+        function saveMinuteClearReceipt(key,a) {
+            try { localStorage.setItem(key,JSON.stringify(a)); return minuteClearReceipt(key)?.id === a.id; }
+            catch (_) { return false; }
+        }
+        function clearMinuteClearReceipt(key,a) {
+            if (minuteClearReceipt(key)?.id === a.id) try { localStorage.removeItem(key); } catch (_) {}
+        }
+        function cancelMinuteAttachmentConfirmation() {
+            for (const work of attachInFlightByMinute.values()) if (work.cancelConfirm) {
+                work.cancelConfirm();return true;
+            }
+            return false;
+        }
+        function renderMinuteAttachmentControls() {
+            if (!minutesListVisible() || !isAdminUser || !minutesListOwner.coopId) return;
+            for (const button of document.querySelectorAll('#list-area [data-minute-attachment-clear]')) {
+                const id = button.dataset.minuteAttachmentClear;
+                const key = minuteClearKey(currentUserId,minutesListOwner.coopId,id);
+                const pending = minuteClearReceipt(key), feedback = minuteClearFeedback.get(key);
+                const active = attachInFlightByMinute.get(minuteAttachmentKey({coopId:minutesListOwner.coopId,minuteId:id}));
+                const work = active?.kind === 'clear' ? active : null;
+                button.disabled = !!work;
+                button.setAttribute('aria-busy',String(!!work));
+                button.textContent = work?.phase === 'checking' ? '확인 중…'
+                    : work?.phase === 'sending' ? '처리 중…'
+                    : pending ? '초기화 결과 확인' : feedback?.retry ? '첨부 다시 조회' : '🧹 첨부 초기화';
+                const note = button.parentElement.querySelector('[data-minute-attachment-note]');
+                if (!note) continue;
+                note.textContent = work?.phase === 'checking' ? '현재 첨부 상태를 확인하고 있습니다.'
+                    : feedback?.text || (pending ? '초기화 요청의 결과를 먼저 확인해 주세요.' : '');
+                note.hidden = !note.textContent;
+            }
+        }
+        function minuteClearMessage(work,text,retry=false) {
+            if (!work.current()) return;
+            minuteClearFeedback.set(work.receiptKey,{text,retry});
+            renderMinuteAttachmentControls();
+        }
+        async function readMinuteClearState(work) {
+            work.phase = 'checking';
+            renderMinuteAttachmentControls();
+            const reader = work.reader = new AbortController();
+            try {
+                const {data,error} = await boundedMinutesRead(signal => MinutesService.readMinuteAttachmentState(work.minuteId,work.coopId,signal),reader,10000);
+                if (error || !data || !Object.hasOwn(data,'file_urls')) throw Error('ATTACHMENT_STATE_UNAVAILABLE');
+                const parsed = parseMinuteAttachmentRefsForSave(data.file_urls);
+                if (!parsed.ok) throw Error('ATTACHMENT_STATE_FORMAT');
+                return {raw:data.file_urls,empty:parsed.refs.length === 0};
+            } finally { if (work.reader === reader) work.reader = null; }
+        }
+        async function verifyMinuteClear(work,attempt) {
+            const state = await readMinuteClearState(work);
+            if (!work.current() || minuteClearReceipt(work.receiptKey)?.id !== attempt.id) return;
+            const latest = minuteClearReceipt(work.receiptKey);
+            if (!state.empty && latest.state === 'unknown') {
+                minuteClearMessage(work,'초기화 결과가 아직 확인되지 않았습니다. 다시 보내지 않고 결과만 확인합니다.');
+                return;
+            }
+            clearMinuteClearReceipt(work.receiptKey,attempt);
+            minuteClearMessage(work,state.empty?'현재 첨부파일이 없습니다.':'현재 첨부파일이 남아 있습니다.');
+            showToast(state.empty?(latest.state==='applied'?'첨부파일을 초기화했습니다.':'현재 첨부파일이 없습니다.'):'현재 첨부파일이 남아 있습니다. 목록에서 확인해 주세요.');
+            void loadMinutes();
+        }
+
         function openAttachPicker(id) {
             const target = minuteAttachmentTarget(id);
             const input = document.getElementById('minute-attach-input');
@@ -1823,6 +1904,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 showToast('이 문서의 첨부 작업이 진행 중입니다.');
                 return;
             }
+            if (minuteClearReceipt(minuteClearKey(target.actorUid,target.coopId,id))) return showToast('첨부 초기화 결과를 먼저 확인해 주세요.');
             pendingAttachTarget = target;
             input.click();
         }
@@ -1833,24 +1915,59 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             if (!target) return;
             const key = minuteAttachmentKey(target);
             if (attachInFlightByMinute.has(key)) return showToast('이 문서의 첨부 작업이 진행 중입니다.');
-            const ok = await showConfirm('첨부파일을 모두 초기화할까요?');
-            const isCurrent = () => minuteAttachmentCurrent(target);
-            if (!ok || !isCurrent() || attachInFlightByMinute.has(key)) return;
-            attachInFlightByMinute.set(key, target);
-            try {
-                const { data, error: readError } = await MinutesService.readMinuteAttachmentState(id, target.coopId, target.signal);
-                if (!isCurrent()) return;
-                if (readError || !data) return showToast('기존 첨부를 확인하지 못했습니다.');
-                const { error } = await MinutesService.updateMinuteAttachments(id, [], {
-                    expectedCoopId: target.coopId, expectedActorUid: target.actorUid, expectedFileUrls: data.file_urls, signal: target.signal, isCurrent
+            const receiptKey = minuteClearKey(target.actorUid,target.coopId,id);
+            const work = {...target,kind:'clear',receiptKey,phase:'confirming',
+                current:() => attachInFlightByMinute.get(key) === work && minuteAttachmentCurrent(target)};
+            attachInFlightByMinute.set(key,work);
+            minuteClearFeedback.delete(receiptKey);
+            renderMinuteAttachmentControls();
+            const run = async () => {
+                if (!work.current()) return;
+                const pending = minuteClearReceipt(receiptKey);
+                if (pending) return verifyMinuteClear(work,pending);
+                const state = await readMinuteClearState(work);
+                if (!work.current()) return;
+                const newer = minuteClearReceipt(receiptKey);
+                if (newer) return verifyMinuteClear(work,newer);
+                if (state.empty) { showToast('현재 첨부파일이 없습니다.');void loadMinutes();return; }
+                const attempt = {id:crypto.randomUUID(),state:'unknown'};
+                if (!saveMinuteClearReceipt(receiptKey,attempt)) {
+                    minuteClearMessage(work,'결과 확인 정보를 보관할 수 없어 초기화 요청을 보내지 않았습니다.');
+                    return;
+                }
+                work.sent = true;work.phase = 'sending';
+                renderMinuteAttachmentControls();
+                const controller = new AbortController();
+                const send = Promise.resolve().then(() => MinutesService.updateMinuteAttachments(id,[],{
+                    expectedCoopId:target.coopId,expectedActorUid:target.actorUid,expectedFileUrls:state.raw,
+                    isCurrent:work.current,signal:controller.signal,disableRetry:true
+                })).then(result => {
+                    const applied = !result?.error && String(result?.data?.id || '') === String(id);
+                    const rejected = ['MINUTE_ATTACHMENT_CONFLICT','MINUTE_ATTACHMENT_SCOPE'].includes(result?.error?.code)
+                        || (result?.status >= 400 && result.status < 500 && /^(?:[0-9A-Z]{5}|PGRST\d+)$/.test(result.error?.code || ''));
+                    if ((applied || rejected) && minuteClearReceipt(receiptKey)?.id === attempt.id)
+                        saveMinuteClearReceipt(receiptKey,{...attempt,state:applied?'applied':'rejected'});
+                    return result;
                 });
-                if (!isCurrent()) return;
-                if (error) return showToast(error.message);
-                showToast('첨부파일을 초기화했습니다.');
-                void loadMinutes();
-            } catch (_) {
-                if (isCurrent()) showToast('첨부 초기화 결과를 확인할 수 없습니다. 목록에서 확인해 주세요.');
-            } finally { attachInFlightByMinute.delete(key); }
+                await boundedMinutesRead(() => send,controller,10000).catch(() => null);
+                if (work.current()) await verifyMinuteClear(work,attempt);
+            };
+            try {
+                if (!minuteClearReceipt(receiptKey) && !await confirmMinuteWork(work,'첨부파일을 모두 초기화할까요?')) return;
+                if (!work.current()) return;
+                if (navigator.locks?.request) await navigator.locks.request(minuteDocumentLockKey(target,id),{ifAvailable:true},lock =>
+                    lock ? run() : minuteClearMessage(work,'다른 탭에서 이 문서를 처리하는 중입니다.'));
+                else await run();
+            } catch (error) {
+                const pending = minuteClearReceipt(receiptKey);
+                minuteClearMessage(work,error?.code==='MINUTES_READ_TIMEOUT'
+                    ? (pending?'초기화 결과 조회 시간이 초과되었습니다.':'첨부 조회 시간이 초과되었습니다.')
+                    : (pending?'초기화 결과를 확인하지 못했습니다.':'첨부를 조회하지 못했습니다.'),!pending);
+            } finally {
+                if (attachInFlightByMinute.get(key) === work) {
+                    attachInFlightByMinute.delete(key);renderMinuteAttachmentControls();
+                }
+            }
         };
 
         function parseMinuteAttachmentRefsForSave(raw) {
@@ -1928,6 +2045,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 if (!target || !files.length || !minuteAttachmentCurrent(target)) return;
                 const key = minuteAttachmentKey(target);
                 if (attachInFlightByMinute.has(key)) return showToast('이 문서의 첨부 작업이 진행 중입니다.');
+                if (minuteClearReceipt(minuteClearKey(target.actorUid,target.coopId,target.minuteId))) return showToast('첨부 초기화 결과를 먼저 확인해 주세요.');
                 attachInFlightByMinute.set(key, target);
                 const isCurrent = () => minuteAttachmentCurrent(target);
                 const guard = { expectedCoopId: target.coopId, expectedActorUid: target.actorUid, signal: target.signal, isCurrent };
@@ -5499,7 +5617,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                             ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">✏️ 문구 수정</button>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">👥 서명자 수정</button>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button onclick="openAttachPicker('${m.id}')" class="btn btn-gray">📎 첨부 업로드</button>` : ''}
-                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && attachmentCount > 0 ? `<button onclick="clearAttachments('${m.id}')" class="btn btn-gray">🧹 첨부 초기화</button>` : ''}
+                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && (attachmentCount > 0 || minuteClearReceipt(minuteClearKey(request.owner.userId,request.owner.coopId,m.id))) ? `<button data-minute-attachment-clear="${escapeHtml(m.id)}" onclick="clearAttachments(this.dataset.minuteAttachmentClear)" class="btn btn-gray">🧹 첨부 초기화</button><span data-minute-attachment-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && m.status === 'OPEN' && signedCount < totalCount ? `<button data-board-sign onclick="remindMinuteSigners('${m.id}')" class="btn btn-blue">🔔 리마인드</button>` : ''}
                             ${signing&&m.requires_sign ? (m.status === 'OPEN'
                                 ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'CLOSED', ${canClose})" class="btn btn-gray" ${canClose ? '' : 'disabled'}>${signedCount === 0 ? '👁️ 열람모드 전환' : '🔒 마감하기'}</button>`
@@ -5516,6 +5634,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 container.insertAdjacentHTML('beforeend', html);
                 renderMinuteStateControls(container.lastElementChild,request.owner);
             }
+            renderMinuteAttachmentControls();
         }
         window.loadMinutes = () => { loadMinutes(); };
 

@@ -106,9 +106,9 @@
   <template id="disclosureAssets">
     <script src="registry_disclosure_fields.js?v=1.4.1" integrity="sha384-xMF4O7trsnOqutsmFQ9J6GvaCnX5ZbdZ878CE/r+ruXEbwtwG+v+6JoOX8PfLJ+I" crossorigin="anonymous"></script>
     <script src="registry_disclosure_finance.js?v=1.0.0" integrity="sha384-PXqcWJ36PM1ZBvxR2l5h8bEIZcTqGSFY/T+LhJkisyDMxCbtP6eByiOm8YV3up36" crossorigin="anonymous"></script>
-    <script src="registry_disclosure_activity.js?v=1.0.0" integrity="sha384-dWDhs9e6+UZKOwJQfQaCNd04TDMghQ0VQKQV3crJg7hQ2+cwVdtn/otUDft+0EmG" crossorigin="anonymous"></script>
+    <script src="registry_disclosure_activity.js?v=1.0.1" integrity="sha384-h0lzkUZxdj6AG7xtksygbZsWAN76Vln1GmYzO5bKvj6uKBZvxsBd6nTsP+CTfmWw" crossorigin="anonymous"></script>
     <script src="registry_disclosure_closing.js?v=1.0.2" integrity="sha384-TC/s6zda7iDpAiUFb/Sh8dWXmYuQ+CKcl8wnswIL6yOtTMw+pVODqWf1oeMNW1QO" crossorigin="anonymous"></script>
-    <script src="registry_disclosure.js?v=1.4.2" integrity="sha384-DCnBJgoXs5IT5dU8k2wOIIYCSypCSxWDcaqr+xP6WxOEa8UEIk8+Peuj+6VsW3p1" crossorigin="anonymous"></script>
+    <script src="registry_disclosure.js?v=1.4.3" integrity="sha384-+8bc9zxXfwuNkmj8hzhhar9sCNMpcinpQMHjb5qRy8IdRvmezwqfCOj+pf2HvhbI" crossorigin="anonymous"></script>
   </template>
   <script>
     (()=>{
@@ -118,34 +118,56 @@
       const disclosurePanel=document.getElementById('registryDisclosure');
       const client=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':window.CoopRouteGuard?.getErpRuntimeHost(window.location)||window.location.hostname}}});
       let authorized=false,owner='',coop='',formalName='',disclosure,disclosureLoad=null;
-      const loadedDisclosureAssets=new Map();
+      const loadedDisclosureAssets=new Set(),disclosureAssetAttempts=new Map();
+      const disclosureVisible=()=>authorized&&!disclosurePanel.hidden&&!document.hidden&&!window.frameElement?.hidden;
+      function leaveDisclosure(){
+        const job=disclosureLoad;disclosureLoad=null;job?.controller.abort();disclosure?.leave();
+      }
       function hideWork(message){
-        authorized=false;disclosure?.leave();disclosurePanel.hidden=true;
+        authorized=false;leaveDisclosure();disclosurePanel.hidden=true;
         cards.hidden=work.hidden=true;status.hidden=false;status.textContent=message;
       }
-      function loadDisclosureAsset(source){
+      function loadDisclosureAsset(source,signal){
         const src=source.getAttribute('src');
-        if(loadedDisclosureAssets.has(src))return loadedDisclosureAssets.get(src);
-        const promise=new Promise((resolve,reject)=>{
+        if(loadedDisclosureAssets.has(src))return Promise.resolve();
+        return new Promise((resolve,reject)=>{
           const script=document.createElement('script');
           script.src=src;script.integrity=source.integrity;script.crossOrigin=source.crossOrigin;
-          script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('disclosure asset'));};
+          const attempt=disclosureAssetAttempts.get(src)||0;
+          disclosureAssetAttempts.set(src,attempt+1);
+          if(attempt)script.src += '&retry='+attempt;
+          const finish=error=>{
+            signal.removeEventListener('abort',abort);script.onload=script.onerror=null;
+            if(error){script.remove();reject(error);}else{loadedDisclosureAssets.add(src);resolve();}
+          };
+          const abort=()=>finish(Error('disclosure asset cancelled'));
+          if(signal.aborted){abort();return;}
+          signal.addEventListener('abort',abort,{once:true});script.onload=()=>finish();script.onerror=()=>finish(Error('disclosure asset'));
           document.head.append(script);
-        }).catch(error=>{loadedDisclosureAssets.delete(src);throw error;});
-        loadedDisclosureAssets.set(src,promise);
-        return promise;
+        });
       }
       function enterDisclosure(){
-        if(disclosure){disclosure.open();return;}
-        if(disclosureLoad)return;
+        if(!disclosureVisible())return;
+        if(disclosure)return disclosure.open();
+        if(disclosureLoad)return disclosureLoad.promise;
         const notice=document.getElementById('disclosureReadStatus'),retry=document.getElementById('disclosureRetry');
         notice.textContent='경영공시를 열고 있습니다.';retry.hidden=true;retry.onclick=enterDisclosure;
         const assets=Array.from(document.getElementById('disclosureAssets').content.querySelectorAll('script'));
-        disclosureLoad=Promise.all(assets.map(loadDisclosureAsset)).then(()=>{
-          if(!authorized)return;
+        const job=disclosureLoad={controller:new AbortController(),timedOut:false};
+        const current=()=>disclosureLoad===job&&disclosureVisible();
+        const timer=setTimeout(()=>{job.timedOut=true;job.controller.abort();},10000);
+        job.promise=Promise.all(assets.map(source=>loadDisclosureAsset(source,job.controller.signal))).then(()=>{
+          if(!current())return;
           disclosure=window.RegistryDisclosure.attach({client,context:()=>({authorized,formalName,coop,key:owner+'|'+coop+'|'+formalName}),authorize:async()=>{const latest=await window.ErpRuntimeGuard.enforce(client,{moduleKey:'member_admin',moduleLabel:'경영공시',redirectUrl:'index.html'});if(!latest.ok||latest.runtime.coop_id!==coop||!window.CoopRegistryModel.access(latest.runtime)){hideWork('현재 조합 권한을 다시 확인해 주세요.');throw Error('현재 조합 권한을 다시 확인해 주세요.');}formalName=String(latest.runtime.coop_name||'');}});
-          if(!disclosurePanel.hidden)disclosure.open();
-        }).catch(()=>{notice.textContent='경영공시를 열지 못했습니다.';retry.hidden=false;}).finally(()=>{disclosureLoad=null;});
+          void disclosure.open();
+        }).catch(()=>{
+          job.controller.abort();
+          if(!current())return;
+          notice.textContent=job.timedOut?'경영공시를 여는 시간이 초과되었습니다.':'경영공시를 열지 못했습니다.';retry.hidden=false;
+        }).finally(()=>{
+          clearTimeout(timer);if(disclosureLoad===job)disclosureLoad=null;
+        });
+        return job.promise;
       }
       document.getElementById('cardCityRegistry').onclick=()=>window.ErpWorkspaceResume.navigate('registry.html');
       document.getElementById('cardRegistryGuide').onclick=()=>window.ErpWorkspaceResume.navigate('registry_guide.html');
@@ -155,7 +177,7 @@
         const panel=disclosurePanel,open=location.hash==='#disclosure',changed=panel.hidden===open;
         cards.hidden=work.hidden=open;panel.hidden=!open;
         if(!changed)return;
-        if(open)enterDisclosure();else disclosure?.leave();
+        if(open)enterDisclosure();else leaveDisclosure();
         if(focus&&!document.hidden&&(!window.frameElement||!window.frameElement.hidden)){
           const active=document.activeElement;
           if(active===document.body||active===document.getElementById('cardDisclosure')||active===document.getElementById('disclosureBack')||active?.closest('[hidden]'))document.getElementById(open?'disclosureTitle':'cardDisclosure').focus({preventScroll:true});
@@ -164,6 +186,13 @@
       document.getElementById('cardDisclosure').onclick=()=>{if(!authorized)return;location.hash='disclosure';applyView(true);};
       document.getElementById('disclosureBack').onclick=()=>{if(!authorized)return;location.hash='';applyView(true);};
       window.addEventListener('hashchange',()=>applyView(true));
+      window.addEventListener('pagehide',leaveDisclosure);
+      function syncDisclosureLoad(){
+        if(!disclosureVisible())leaveDisclosure();
+        else if(!disclosure)void enterDisclosure();
+      }
+      document.addEventListener('visibilitychange',syncDisclosureLoad);
+      if(window.frameElement)new MutationObserver(syncDisclosureLoad).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
       client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||owner&&session?.user?.id&&session.user.id!==owner)hideWork('로그인을 다시 확인해 주세요.');});
       async function init(){
         const user=await window.ErpRuntimeGuard.requireUser(client,{redirectUrl:'index.html'});if(!user.ok)return;
@@ -172,7 +201,7 @@
         coop=runtime.coop_id;owner=user.authUser.id;formalName=String(runtime.coop_name||'');authorized=true;cards.hidden=false;status.hidden=true;
         applyView();
         await window.ErpWorkspace?.connect(client,runtime);
-        window.ErpWorkspaceResume.register({modules:['member_admin'],authorize:value=>{const ok=value.coop_id===coop&&window.CoopRegistryModel.access(value);if(ok)formalName=String(value.coop_name||'');else hideWork('현재 조합 권한을 다시 확인해 주세요.');return ok;},refresh:async()=>{if(!disclosurePanel.hidden)await disclosure?.refresh();}});
+        window.ErpWorkspaceResume.register({modules:['member_admin'],authorize:value=>{const ok=value.coop_id===coop&&window.CoopRegistryModel.access(value);if(ok)formalName=String(value.coop_name||'');else hideWork('현재 조합 권한을 다시 확인해 주세요.');return ok;},refresh:async()=>{if(disclosureVisible())await (disclosure?disclosure.refresh():enterDisclosure());}});
         const registryTarget=value=>{try{const target=new URL(value,location.href);return authorized&&target.origin===location.origin&&target.pathname.replace(/\.html$/,'').replace(/\/$/,'')===location.pathname.replace(/\.html$/,'').replace(/\/$/,'')&&target.search===location.search&&['','#disclosure','#cases'].includes(target.hash);}catch(_){return false;}};
         if(window.ErpWorkspaceTask){
           window.ErpWorkspaceTask.canNavigateTaskRoute=registryTarget;

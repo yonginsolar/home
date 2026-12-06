@@ -1,10 +1,10 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.21.1
+Version: v1.21.2
 Change: 2026-12-05 - 회의 목록 재진입에서 화면 안에 조회 상태와 재시도를 표시.
 */
 import { supabase } from '../shared/supabase-client.js';
-import { MinutesService } from './MinutesService.js?v=1.0.65';
+import { MinutesService } from './MinutesService.js?v=1.0.66';
 import { MeetingPackageService } from './MeetingPackageService.js?v=1.9.5';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';

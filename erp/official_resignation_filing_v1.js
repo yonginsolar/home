@@ -78,12 +78,13 @@
       const exact=v.job&&r.city_report_confirmed===true&&r.filing_request_id===v.job.id&&r.completed_on===v.job.day;
       const job=getReceipt(v);
       if(job?.id===v.job?.id)putReceipt(v,null);
-      if(current(v)){
+      const displayed=current(v);
+      if(displayed){
         v.row=r;v.job=null;v.check=false;v.retryReady=false;file.value='';
         status.textContent=exact?'시청 신고 및 등기 완료를 반영했습니다.':'이미 사임 처리가 완료된 건입니다.';
         root.ErpWorkspaceResume?.checkpoint?.(form);sync(v);
       }
-      if(same(v)&&exact)onCompleted?.();
+      if(same(v)&&(exact||displayed))onCompleted?.();
       return true;
     }
     async function read(v){
