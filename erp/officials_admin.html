@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.13 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.14 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -683,16 +683,43 @@
     function officialWriteAllowed(){return !signatureActive && officialDataAuthorized && officialWriteAuthorized && !!currentCoopId && !!committeeAuthId && !window.frameElement?.hidden;}
     function officialRecordContext(){return {allowed:officialWriteAllowed()&&!committeeActive,key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision])};}
     let portalResignationAdmin=null,portalResignationLoader=null;
+    let initialResignationOpen=null;
     const actingChairOpenError='직무대행 순서 화면을 불러오지 못했습니다';
     let actingChairAlertNode=null;
     function portalResignationContext(){
       const base=officialRecordContext(),role=currentUser?.role;
       return {...base,coop:currentCoopId,actorId:committeeAuthId,allowed:base.allowed&&!individualReceiptPageHidden&&(role==='admin'||role==='admin_all'||permissionSet?.has('member.admin'))};
     }
-    async function openPortalResignationAdmin(kind,trigger,requestId){
-      const c=portalResignationContext();if(!c.allowed||trigger.disabled)return;
+    function cancelInitialResignationOpen(pending=initialResignationOpen){
+      if(!pending||initialResignationOpen!==pending)return;
+      initialResignationOpen=null;
+      pending.observer.disconnect();
+    }
+    function officialDialogOpen(){
+      return Array.from(document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'))
+        .some(el=>!el.closest('[hidden], .d-none, [aria-hidden="true"]')&&el.getClientRects().length>0);
+    }
+    function watchInitialResignationOpen(){
+      const c=portalResignationContext();
+      if(!c.allowed||officialDialogOpen())return null;
+      const pending={canOpen:()=>{
+        const scope=portalResignationContext();
+        return initialResignationOpen===pending&&scope.allowed&&scope.key===c.key&&!officialDialogOpen();
+      }};
+      pending.observer=new MutationObserver(()=>{if(!pending.canOpen())cancelInitialResignationOpen(pending);});
+      initialResignationOpen=pending;
+      pending.observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','class','hidden','aria-hidden','aria-modal']});
+      return pending;
+    }
+    async function openPortalResignationAdmin(kind,trigger,requestId,automatic=null){
+      const c=portalResignationContext();if(!c.allowed||(automatic?!automatic.canOpen():trigger.disabled))return;
       const acting=kind==='acting', retryAlert=acting?actingChairAlertNode:null;
-      trigger.disabled=true;
+      let automaticStarted=false;
+      const stillCurrent=()=>{
+        const scope=portalResignationContext();
+        return scope.allowed&&scope.key===c.key&&(!automatic||automaticStarted||automatic.canOpen());
+      };
+      if(!automatic){cancelInitialResignationOpen();trigger.disabled=true;}
       try{
         const ready=()=>window.OfficialResignAdmin?.version==='1.5.0'&&typeof window.OfficialResignAdmin.attach==='function';
         if(!ready()&&!portalResignationLoader)portalResignationLoader=new Promise((resolve,reject)=>{
@@ -703,7 +730,7 @@
           s.onload=()=>finish(ready());s.onerror=()=>finish(false);document.head.append(s);
         }).finally(()=>{portalResignationLoader=null;});
         if(portalResignationLoader)await portalResignationLoader;
-        if(!portalResignationContext().allowed||portalResignationContext().key!==c.key)return;
+        if(!stillCurrent())return;
         if(!portalResignationAdmin)portalResignationAdmin=window.OfficialResignAdmin.attach({
           getContext:portalResignationContext,
           rpc:async (name,args,signal)=>{
@@ -717,7 +744,8 @@
           },
           updated:loadOfficials
         });
-        trigger.disabled=false;
+        if(automatic){automaticStarted=true;cancelInitialResignationOpen(automatic);}
+        else trigger.disabled=false;
         const previousTitle=retryAlert?document.getElementById('erpPortalResignDialogTitle'):null;
         const opening=portalResignationAdmin[kind](requestId,trigger);
         const clearOpenedWarning=()=>{
@@ -734,13 +762,12 @@
         await opening;
         clearOpenedWarning();
       }catch(_){
-        const scope=portalResignationContext();
-        if(scope.key===c.key&&scope.allowed){
+        if(stillCurrent()){
           showAlert(acting?actingChairOpenError:'사임 접수 화면을 불러오지 못했습니다.','warning');
           if(acting)actingChairAlertNode=document.getElementById('pageAlert')?.firstChild??null;
         }
       }
-      finally{trigger.disabled=false;}
+      finally{if(!automatic)trigger.disabled=false;}
     }
     for(const [id,kind] of [['portalResignationQueue','queue'],['officialActingChairOrder','acting']])
       document.getElementById(id).onclick=event=>openPortalResignationAdmin(kind,event.currentTarget);
@@ -808,6 +835,7 @@
     });
     window.addEventListener('pagehide',()=>{
       individualReceiptPageHidden=true;suspendIndividualOfficialReceipt();
+      cancelInitialResignationOpen();
       ++officialWriteRevision;cancelOfficialReads();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();
     });
     window.addEventListener('pageshow',()=>{
@@ -1323,11 +1351,12 @@
         && !document.getElementById('electionImportModal')?.classList.contains('d-none');
     }
 
-    async function openElectionImportModal(requestedId = '') {
+    async function openElectionImportModal(requestedId = '', automatic = false) {
       if (!voteImportEnabled || !officialRecordContext().allowed) {
         showAlert('현재 조합에서는 선거 결과 가져오기를 사용할 수 없습니다.', 'warning');
         return;
       }
+      if(!automatic)cancelInitialResignationOpen();
       if (typeof requestedId !== 'string') requestedId='';
       const revision = ++electionImportPreviewRevision, owner = officialRecordContext().key;
       try {
@@ -1957,6 +1986,7 @@
         showAlert('등록된 사임서가 없습니다.', 'warning');
         return;
       }
+      cancelInitialResignationOpen();
       const { data, error } = await _supabase.storage.from(OFFICIAL_DOCUMENT_BUCKET).createSignedUrl(storagePath, 300);
       const signedUrl = String(data?.signedUrl || '').trim();
       if (error || !/^https:\/\//i.test(signedUrl)) {
@@ -2911,14 +2941,17 @@
       const initialSignature=(requestedSignature || !officialDataAuthorized) && canUseStandaloneSignatureAdmin();
       const initialRead=initialSignature?selectSignaturePreparation():officialDataAuthorized?selectOfficialArea(false):null;
       const initialTab=committeeTabRevision;
+      const requestId=new URLSearchParams(window.location.search).get('resignationRequest')||'';
+      const pendingResignation=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)?watchInitialResignationOpen():null;
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{mountOfficialRegistration();syncOfficialRecordEditor();},{once:true});else mountOfficialRegistration();
       if(window.frameElement)new MutationObserver(()=>{
-        if(window.frameElement?.hidden){cancelOfficialReads();suspendIndividualOfficialReceipt();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();}
+        if(window.frameElement?.hidden){cancelInitialResignationOpen();cancelOfficialReads();suspendIndividualOfficialReceipt();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();}
       }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
       _supabase.auth.onAuthStateChange((event,session)=>{
         if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
         ++committeeTabRevision;++officialWriteRevision;
         officialDataAuthorized=false;officialScope='';committeeAuthId='';
+        cancelInitialResignationOpen();
         syncIndividualOfficialReceipt();
         syncExternalDirectorContext();
         officialRecordEditor?.pause();
@@ -2950,14 +2983,14 @@
         officialWorkbook?.sync();
         return allowed;
       },refresh:resumeOfficialTab});
-      await initialRead;
-      if(initialTab!==committeeTabRevision||!rosterVisible())return;
-      const requestId=new URLSearchParams(window.location.search).get('resignationRequest')||'';
-      if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)&&portalResignationContext().allowed)
-        await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId);
+      try{
+        await initialRead;
+        if(initialTab!==committeeTabRevision||!rosterVisible())return;
+        if(pendingResignation?.canOpen())await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId,pendingResignation);
+      }finally{cancelInitialResignationOpen(pendingResignation);}
       const requestedElection = new URLSearchParams(window.location.search).get('election_id') || '';
       if (initialTab===committeeTabRevision && rosterVisible() && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedElection)) {
-        await openElectionImportModal(requestedElection);
+        await openElectionImportModal(requestedElection,true);
       }
     }
 
