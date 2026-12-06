@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.14 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.15 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -61,6 +61,8 @@
     .official-filter-btn.active { background:#0d6efd; border-color:#0d6efd; color:#fff; }
     .overlay-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:1080; display:flex; align-items:center; justify-content:center; padding:20px; }
     .overlay-panel { width:min(980px, 100%); max-height:calc(100vh - 40px); overflow:auto; background:#fff; border-radius:18px; box-shadow:0 24px 80px rgba(15,23,42,.24); padding:24px; }
+    #electionImportListFeedback:not([hidden]) { display:flex; }
+    #previewElectionImportBtn { min-inline-size: 8.5rem; }
     .official-register-choice:not([open]) { display:none !important; }
     .official-register-choice { box-sizing:border-box; width:min(420px,calc(100% - 24px)); height:min(15rem,calc(100dvh - 24px)); max-width:none; max-height:none; inset:0; margin:auto; padding:clamp(12px,4vw,22px); border:1px solid var(--erp-border-strong,#cad3dc); border-radius:14px; background:var(--erp-card-bg,#fff); color:var(--erp-text,#172638); overflow:auto; overscroll-behavior:contain; }
     .official-register-choice::backdrop { background:#0f172a99; }
@@ -614,13 +616,13 @@
           <h2 id="electionImportTitle" class="h5 mb-1">선거 당선자 가져오기</h2>
           <div class="helper">당선자를 확인하고 선거구별 직책과 임기를 등록하세요.</div>
         </div>
-        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="closeElectionImportModal()">닫기</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="electionImportClose" onclick="closeElectionImportModal()">닫기</button>
       </div>
 
       <div class="row g-3 mb-3">
         <div class="col-md-6">
           <label for="importElectionSelect" class="form-label small fw-bold">대상 선거</label>
-          <select id="importElectionSelect" class="form-select"></select>
+          <select id="importElectionSelect" class="form-select" aria-describedby="electionImportListStatus" data-erp-query-control disabled></select>
         </div>
         <div class="col-md-3">
           <label for="importOfficialTermStart" class="form-label small fw-bold">임기 시작일</label>
@@ -632,8 +634,12 @@
         </div>
       </div>
 
+      <div class="flex-wrap align-items-center gap-2 mb-3" id="electionImportListFeedback" hidden>
+        <span id="electionImportListStatus" class="helper" role="status"></span>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="retryElectionImportListBtn" onclick="retryElectionImportList()" hidden>목록 다시 조회</button>
+      </div>
       <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-        <button type="button" class="btn btn-outline-primary btn-sm" id="previewElectionImportBtn" onclick="previewElectionImport()">미리보기</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="previewElectionImportBtn" onclick="previewElectionImport()" disabled>미리보기</button>
         <button type="button" class="btn btn-primary btn-sm" id="saveElectionImportBtn" onclick="saveElectionImport()" disabled>당선자 등록</button>
       </div>
       <div class="form-check mb-3 d-none" id="saveAndOpenSignatureWrap">
@@ -642,6 +648,7 @@
       </div>
 
       <div id="electionImportNotice" class="helper mb-2">선거를 선택하고 미리보기를 누르면 당선자 목록을 확인할 수 있습니다.</div>
+      <div id="electionImportPreviewStatus" class="visually-hidden" role="status"></div>
       <div id="electionImportError" class="mb-2 text-danger" role="status"></div>
       <div id="electionImportPreview" class="border rounded p-3 bg-light text-muted small">아직 불러온 선거가 없습니다.</div>
     </div>
@@ -977,6 +984,7 @@
     let currentElectionImportPreview = null;
     let electionImportPreviewRevision = 0;
     let electionImportPending = false;
+    let electionImportView = null;
     let officialRowsCache = [];
     let activeOfficialCategoryFilter = 'all';
     let pendingEndOfficial = null;
@@ -1309,23 +1317,51 @@
     function resetElectionImportUi() {
       ++electionImportPreviewRevision;
       currentElectionImportPreview = null;
+      cancelElectionImportPreview();
       const noticeEl = document.getElementById('electionImportNotice');
       const errorEl = document.getElementById('electionImportError');
       const previewEl = document.getElementById('electionImportPreview');
       const saveBtn = document.getElementById('saveElectionImportBtn');
       if (noticeEl) noticeEl.textContent = '선거를 선택하고 미리보기를 누르면 당선자 목록을 확인할 수 있습니다.';
-      if (errorEl) errorEl.innerHTML = '';
-      if (previewEl) previewEl.innerHTML = '아직 불러온 선거가 없습니다.';
+      if (errorEl) errorEl.textContent = '';
+      if (previewEl) {
+        previewEl.classList.add('text-muted');
+        previewEl.textContent = '아직 불러온 선거가 없습니다.';
+      }
+      document.getElementById('previewElectionImportBtn').textContent='미리보기';
       if (saveBtn) saveBtn.disabled = true;
     }
 
-    function closeElectionImportModal() {
-      document.getElementById('electionImportModal')?.classList.add('d-none');
-      resetElectionImportUi();
-      window.ErpWorkspaceResume?.checkpoint(document.getElementById('electionImportModal'));
+    function cancelElectionImportPreview() {
+      const request=electionImportView?.previewRead;
+      if(request){electionImportView.previewRead=null;request.abort();}
+      document.getElementById('electionImportPreview').removeAttribute('aria-busy');
+      document.getElementById('electionImportPreviewStatus').textContent='';
     }
 
-    function electionImportError(error) {
+    function resetElectionImportTerms() {
+      for(const id of ['importOfficialTermStart','importOfficialTermEnd']){
+        const input=document.getElementById(id);input.value='';input.readOnly=false;
+      }
+    }
+
+    function closeElectionImportModal(restoreFocus=true) {
+      const view=electionImportView;
+      if(!view)return;
+      const modal=document.getElementById('electionImportModal');
+      const returnFocus=restoreFocus&&electionImportViewCurrent(view)&&modal.contains(document.activeElement);
+      resetElectionImportUi();
+      electionImportView=null;
+      view.listRead?.abort();
+      modal.classList.add('d-none');
+      document.getElementById('importElectionSelect').replaceChildren();
+      setElectionImportListStatus('');
+      resetElectionImportTerms();syncElectionImportControls();
+      window.ErpWorkspaceResume?.checkpoint(modal);
+      if(returnFocus&&view.trigger?.getClientRects().length)view.trigger.focus({preventScroll:true});
+    }
+
+    function electionImportError(error,fallback='') {
       const key = String(error?.message || '');
       if (key.includes('ELECTION_RESULT_TIE')) return (error.details ? error.details + ': ' : '') + '마지막 당선 자리가 동점입니다. 선거 규정을 확인하고 결과를 확정한 뒤 다시 시도해 주세요.';
       if (key.includes('ELECTION_RESULT_CHANGED')) return '선거 결과가 바뀌었습니다. 미리보기를 다시 열어 주세요.';
@@ -1333,7 +1369,7 @@
       if (key.includes('ELECTION_OFFICIAL_TERM_INVALID')) return '선거에서 정한 임기와 일치하는지 확인해 주세요.';
       if (key.includes('ELECTION_RESULT_ACCESS_DENIED')) return '현재 조합의 선거 당선자 등록 권한을 확인해 주세요.';
       if (key.includes('ELECTION_RESULT_NOT_CLOSED')) return '투표 종료 또는 결과 공포 상태의 선거를 선택해 주세요.';
-      return key || '선거 결과를 확인하지 못했습니다.';
+      return fallback || key || '선거 결과를 확인하지 못했습니다.';
     }
 
     function updateElectionImportFollowupOptions() {
@@ -1344,42 +1380,93 @@
       if (checkEl && !canOpenSignature) checkEl.checked = false;
     }
 
+    function electionImportViewCurrent(view) {
+      const scope=officialRecordContext();
+      return !!view&&electionImportView===view&&voteImportEnabled&&!individualReceiptPageHidden&&scope.allowed&&scope.key===view.owner
+        && !document.getElementById('electionImportModal').classList.contains('d-none');
+    }
     function electionImportMatches(owner, id, revision) {
-      return revision === electionImportPreviewRevision && officialRecordContext().allowed
-        && owner === officialRecordContext().key
-        && document.getElementById('importElectionSelect')?.value === id
-        && !document.getElementById('electionImportModal')?.classList.contains('d-none');
+      const view=electionImportView;
+      return electionImportViewCurrent(view)&&view.owner===owner&&view.listState==='ready'&&revision===electionImportPreviewRevision
+        && document.getElementById('importElectionSelect').value===id;
+    }
+    function syncElectionImportControls() {
+      const view=electionImportView,current=electionImportViewCurrent(view);
+      const choose=document.getElementById('importElectionSelect');
+      const ready=current&&view.listState==='ready'&&!!choose.value;
+      const loading=current&&!!view.previewRead;
+      choose.disabled=!ready;
+      for(const id of ['importOfficialTermStart','importOfficialTermEnd'])document.getElementById(id).disabled=!ready||loading;
+      document.getElementById('previewElectionImportBtn').disabled=!ready||loading||electionImportPending;
+      document.getElementById('electionImportNotice').hidden=!ready;
+      document.getElementById('electionImportPreview').hidden=!ready;
+      const retry=document.getElementById('retryElectionImportListBtn');
+      retry.hidden=retry.disabled=!current||view.listState!=='failed';
+      syncElectionImportSubmit();
+    }
+    function setElectionImportListStatus(message,error=false) {
+      const status=document.getElementById('electionImportListStatus');
+      status.textContent=message;
+      status.classList.toggle('text-danger',error);
+      document.getElementById('electionImportListFeedback').hidden=!message;
+    }
+    function runElectionImportRead(work,control) {
+      return window.ERPReadDeadline.run(work,{timeoutMs:10000,signal:control.signal});
     }
 
     async function openElectionImportModal(requestedId = '', automatic = false) {
-      if (!voteImportEnabled || !officialRecordContext().allowed) {
+      const scope=officialRecordContext();
+      if (!voteImportEnabled || !scope.allowed || individualReceiptPageHidden) {
         showAlert('현재 조합에서는 선거 결과 가져오기를 사용할 수 없습니다.', 'warning');
         return;
       }
       if(!automatic)cancelInitialResignationOpen();
-      if (typeof requestedId !== 'string') requestedId='';
-      const revision = ++electionImportPreviewRevision, owner = officialRecordContext().key;
+      if(electionImportViewCurrent(electionImportView)||(automatic&&officialDialogOpen()))return;
+      if(electionImportView)closeElectionImportModal(false);
+      const view={owner:scope.key,requestedId:typeof requestedId==='string'?requestedId:'',trigger:document.getElementById('importElectionWinnersBtn'),
+        listState:'idle',listRead:null,previewRead:null};
+      electionImportView=view;
+      resetElectionImportUi();resetElectionImportTerms();updateElectionImportFollowupOptions();
+      document.getElementById('electionImportModal').classList.remove('d-none');
+      document.getElementById('electionImportClose').focus({preventScroll:true});
+      await loadElectionImportList(view);
+    }
+
+    function retryElectionImportList() {
+      const view=electionImportView;
+      if(view?.listState==='failed')void loadElectionImportList(view);
+    }
+
+    async function loadElectionImportList(view) {
+      if(!electionImportViewCurrent(view)||view.listRead)return;
+      const control=view.listRead=new AbortController();
+      const fresh=()=>electionImportViewCurrent(view)&&view.listRead===control;
+      const select=document.getElementById('importElectionSelect');
+      if(document.activeElement===document.getElementById('retryElectionImportListBtn'))
+        document.getElementById('electionImportClose').focus({preventScroll:true});
+      view.listState='loading';select.replaceChildren();setElectionImportListStatus('선거 목록을 불러오는 중입니다…');syncElectionImportControls();
+      let showLinkedPreview=false;
       try {
-        let query = scopeByTenant(_supabase.from('elections').select('id,title,status,created_at,actual_closed_at'))
-          .in('status', ['CLOSED', 'PUBLISHED']);
-        if (requestedId) query = query.eq('id', requestedId);
-        const { data, error } = await query.order('actual_closed_at', {ascending:false,nullsFirst:false})
-          .order('created_at',{ascending:false}).limit(20);
-        if (revision!==electionImportPreviewRevision || !officialRecordContext().allowed || owner!==officialRecordContext().key) return;
-        if (error) throw error;
-        const select = document.getElementById('importElectionSelect');
-        const options = (data || []).map(row => new Option(row.title + ' · ' + (row.status === 'PUBLISHED' ? '결과 공포' : '투표 종료'),row.id));
-        select.replaceChildren(...(options.length?options:[new Option('불러올 선거가 없습니다.','')]));
-        for (const id of ['importOfficialTermStart','importOfficialTermEnd']) {
-          const input=document.getElementById(id);input.value='';input.readOnly=false;
-        }
-        resetElectionImportUi();
-        updateElectionImportFollowupOptions();
-        document.getElementById('electionImportModal')?.classList.remove('d-none');
-        if (requestedId && select.value === requestedId) await previewElectionImport();
+        const {data,error}=await runElectionImportRead(signal=>{
+          let query=scopeByTenant(_supabase.from('elections').select('id,title,status,created_at,actual_closed_at')).in('status',['CLOSED','PUBLISHED']);
+          if(view.requestedId)query=query.eq('id',view.requestedId);
+          return window.ERPReadDeadline.query(query.order('actual_closed_at',{ascending:false,nullsFirst:false})
+            .order('created_at',{ascending:false}).limit(20),signal);
+        },control);
+        if(!fresh())return;
+        if(error||!Array.isArray(data))throw error||Error('ELECTION_LIST_UNAVAILABLE');
+        select.replaceChildren(...data.map(row=>new Option(row.title+' · '+(row.status==='PUBLISHED'?'결과 공포':'투표 종료'),row.id)));
+        view.listState='ready';
+        setElectionImportListStatus(data.length?'':'불러올 선거가 없습니다.');
+        showLinkedPreview=!!view.requestedId&&select.value===view.requestedId;
       } catch (error) {
-        if (revision===electionImportPreviewRevision) showAlert(electionImportError(error),'danger');
+        if(!fresh())return;
+        view.listState='failed';
+        setElectionImportListStatus(error?.code==='ERP_READ_TIMEOUT'?'선거 목록 조회가 지연되었습니다.':'선거 목록을 불러오지 못했습니다.',true);
+      }finally{
+        if(view.listRead===control){view.listRead=null;if(electionImportViewCurrent(view))syncElectionImportControls();}
       }
+      if(showLinkedPreview&&electionImportViewCurrent(view))await previewElectionImport();
     }
 
     function paintElectionImportPreview(data) {
@@ -1445,21 +1532,28 @@
       const button=document.getElementById('saveElectionImportBtn');
       const data=currentElectionImportPreview;
       const a=document.getElementById('importOfficialTermStart').value,b=document.getElementById('importOfficialTermEnd').value;
-      button.disabled=!!electionImportPending || !data?.rows?.length || !a || !b || a>b || data.rows.some(row=>!row.member_id)
+      button.disabled=!!electionImportPending || !!electionImportView?.previewRead || !data?.rows?.length || !a || !b || a>b || data.rows.some(row=>!row.member_id)
         || data.districts.some(d=>!d.role?.value) || !electionImportMatches(data.owner,data.id,data.generation);
     }
 
     async function previewElectionImport() {
       const select=document.getElementById('importElectionSelect'), id=select?.value;
-      if (!id || !officialRecordContext().allowed || electionImportPending) return;
-      const revision=++electionImportPreviewRevision, owner=officialRecordContext().key;
+      const view=electionImportView;
+      if(!id||!electionImportViewCurrent(view)||view.listState!=='ready'||view.previewRead||electionImportPending)return;
+      const revision=++electionImportPreviewRevision, owner=view.owner, control=view.previewRead=new AbortController();
+      const fresh=()=>view.previewRead===control&&electionImportMatches(owner,id,revision);
       const root=document.getElementById('electionImportPreview'), errors=document.getElementById('electionImportError');
       const start=document.getElementById('importOfficialTermStart'), end=document.getElementById('importOfficialTermEnd');
-      currentElectionImportPreview=null;syncElectionImportSubmit();
+      const status=document.getElementById('electionImportPreviewStatus'),button=document.getElementById('previewElectionImportBtn');
+      if(document.activeElement===button)document.getElementById('electionImportClose').focus({preventScroll:true});
+      currentElectionImportPreview=null;button.textContent='미리보기';syncElectionImportControls();
+      root.classList.add('text-muted');root.setAttribute('aria-busy','true');
       errors.textContent='';root.textContent='당선자를 불러오는 중입니다…';
+      status.textContent=root.textContent;
       try {
-        const {data,error}=await _supabase.rpc('get_election_result_for_workflow',{p_election:id,p_official:true});
-        if (!electionImportMatches(owner,id,revision)) return;
+        const {data,error}=await runElectionImportRead(signal=>window.ERPReadDeadline.query(
+          _supabase.rpc('get_election_result_for_workflow',{p_election:id,p_official:true}),signal),control);
+        if(!fresh())return;
         if (error) throw error;
         if (!Array.isArray(data?.rows) || !data.revision) throw new Error('선거 결과를 확인하지 못했습니다.');
         const roles=data.roles || {};
@@ -1472,13 +1566,18 @@
           districts.get(row.district_id).rows.push(row);
         }
         start.readOnly=end.readOnly=!!(data.start && data.end);
-        if (start.readOnly) {start.value=data.start;end.value=data.end;}
+        if(start.readOnly){start.value=data.start;end.value=data.end;window.ErpWorkspaceResume?.checkpoint(start);window.ErpWorkspaceResume?.checkpoint(end);}
         currentElectionImportPreview={...data,roles,districts:[...districts.values()],id,owner,generation:revision};
         paintElectionImportPreview(currentElectionImportPreview);syncElectionImportSubmit();
       } catch (error) {
-        if (!electionImportMatches(owner,id,revision)) return;
-        root.textContent='당선자를 불러오지 못했습니다.';
-        errors.textContent=electionImportError(error);
+        if(!fresh())return;
+        root.textContent='';button.textContent='미리보기 다시 조회';
+        errors.textContent=error?.code==='ERP_READ_TIMEOUT'?'당선자 미리보기 조회가 지연되었습니다.':electionImportError(error,'당선자를 불러오지 못했습니다.');
+      }finally{
+        if(view.previewRead===control){
+          view.previewRead=null;
+          if(electionImportViewCurrent(view)){root.removeAttribute('aria-busy');status.textContent='';syncElectionImportControls();}
+        }
       }
     }
 
@@ -1506,7 +1605,7 @@
       } catch (error) {
         if (electionImportMatches(data.owner,data.id,data.generation)) errors.textContent=electionImportError(error);
       } finally {
-        electionImportPending=false;button.textContent='당선자 등록';syncElectionImportSubmit();
+        electionImportPending=false;button.textContent='당선자 등록';syncElectionImportControls();
       }
     }
 
@@ -2811,6 +2910,7 @@
     }
     function cancelOfficialReads(){
       closeMemberSearchModal();
+      closeElectionImportModal(false);
       invalidateIndividualOfficialForm();
       officialResumeObserver?.disconnect();officialResumeObserver=null;
       const roster=officialRosterRead,catalog=officialCatalogRead;
@@ -2920,10 +3020,10 @@
     });
 
     document.getElementById('importElectionSelect')?.addEventListener('change', () => {
-      for (const id of ['importOfficialTermStart','importOfficialTermEnd']) {
-        const node=document.getElementById(id);node.value='';node.readOnly=false;
-      }
-      resetElectionImportUi();
+      resetElectionImportTerms();resetElectionImportUi();syncElectionImportControls();
+    });
+    document.getElementById('electionImportModal').addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();closeElectionImportModal();}
     });
     for (const id of ['importOfficialTermStart','importOfficialTermEnd']) {
       document.getElementById(id)?.addEventListener('input',syncElectionImportSubmit);
