@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.106
+Version: v1.2.107
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.106 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.107 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -27,6 +27,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         body[data-board-stage]:not([data-board-stage="publish"]) [data-board-publish]{display:none}
         body[data-board-stage]:not([data-board-stage="signature"]) [data-board-sign]{display:none}
         :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
+        :is([data-minute-delete-feedback],[data-minute-delete-recheck],#noticePreviewRetry)[hidden]{display:none!important}
+        [data-minute-delete-feedback]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:#475569;font-size:.88rem;}
         body[data-board-stage] .container > .tabs,body[data-board-stage] [data-minute-admin-only],
         body:is([data-board-stage="signature"],[data-board-stage="publish"],[data-board-stage="followups"]) .sub-tabs,
         body[data-board-stage="meeting"]:not([data-combined-minute]) #tab-minutes{display:none}
@@ -622,6 +624,10 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     <div class="desc">전원 서명 완료 후 출력 가능</div>
                 </div>
             </div>
+            <div data-minute-delete-feedback="minutes" hidden>
+                <span role="status"></span>
+                <button type="button" class="btn btn-gray" data-minute-delete-recheck hidden>삭제 결과 확인</button>
+            </div>
             <div class="list-scroll">
             <div id="list-area" role="status">접속 권한을 확인하는 중…</div>
             </div>
@@ -684,6 +690,10 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 <input data-erp-query-control type="text" id="materials-search" class="form-control" placeholder="제목/문서번호 검색">
                 <button type="button" class="btn btn-gray" onclick="loadAssemblyMaterials()">검색</button>
             </div>
+            <div data-minute-delete-feedback="materials" hidden>
+                <span role="status"></span>
+                <button type="button" class="btn btn-gray" data-minute-delete-recheck hidden>삭제 결과 확인</button>
+            </div>
             <div class="list-scroll">
                 <div id="materials-list-area" aria-busy="false"></div>
             </div>
@@ -694,7 +704,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <input type="file" id="minute-attach-input" accept=".pdf" multiple style="display:none;">
     <div id="toast" class="toast"></div>
 
-    <div id="confirmModal" class="modal-backdrop">
+    <div id="confirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirmText">
         <div class="modal-box">
             <div id="confirmText" style="font-weight:bold;">확인</div>
             <div class="modal-actions">
@@ -704,13 +714,15 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         </div>
     </div>
 
-    <div id="previewModal" class="modal-backdrop">
+    <div id="previewModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
         <div class="modal-box" style="max-width: 760px;">
             <div id="previewTitle" style="font-weight:bold; margin-bottom:8px;"></div>
+            <div id="noticePreviewStatus" role="status" hidden style="color:#475569;"></div>
             <div id="previewBody" style="max-height:60vh; overflow:auto; color:#374151; font-size:0.95rem;"></div>
             <div class="modal-actions">
-                <button id="noticePreviewPrint" class="btn btn-blue" onclick="printPreviewNotice()">🖨️ 출력·PDF 저장</button>
-                <button class="btn btn-gray" onclick="closePreview()">닫기</button>
+                <button type="button" id="noticePreviewRetry" class="btn btn-gray" hidden>다시 불러오기</button>
+                <button type="button" id="noticePreviewPrint" class="btn btn-blue" onclick="printPreviewNotice()" disabled>🖨️ 출력·PDF 저장</button>
+                <button type="button" id="noticePreviewClose" class="btn btn-gray" onclick="closePreview()">닫기</button>
             </div>
         </div>
     </div>
@@ -1216,6 +1228,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     minutesListPending = null;
                     document.getElementById('list-area')?.setAttribute('aria-busy', 'false');
                     if (!request.failed && !isMinutesListCurrent(request)) setMinutesListMessage('목록을 다시 조회해 주세요.');
+                    renderMinuteDeleteControls();
                 }
             });
             minutesListPending = { key, query, promise, controller:request.controller };
@@ -1235,18 +1248,25 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 void loadMinutes();
             });
             document.addEventListener('visibilitychange', () => {
-                if (document.hidden) { invalidateMinutesList(); pauseSignerEditor(); suspendMinuteWork(); }
+                if (document.hidden) {
+                    if (!noticePrintWindowFocused(noticePrintWork)) window.closePreview(false);
+                    invalidateMinutesList();
+                    pauseSignerEditor();
+                    suspendMinuteWork();
+                }
                 else if (minutesListNeedsResume && minutesListVisible()) void loadMinutes();
                 else renderVisibleMinuteStates();
+                if (!document.hidden) renderMinuteDeleteControls();
             });
             window.addEventListener('pagehide', invalidateMinutesList);
             window.addEventListener('pagehide', () => window.closeSignerEditor?.(false));
-            window.addEventListener('pagehide', () => suspendMinuteWork());
+            window.addEventListener('pagehide', () => { window.closePreview(false); suspendMinuteWork(); });
             window.addEventListener('beforeunload', event => {
                 if (hasKeptMinuteEdit()) { event.preventDefault(); event.returnValue = ''; }
             });
             window.addEventListener('storage', event => {
                 if (event.key?.startsWith(MINUTE_STATE_STORAGE)) renderVisibleMinuteStates();
+                if (event.key?.startsWith(MINUTE_DELETE_STORAGE)) renderMinuteDeleteControls();
             });
             document.addEventListener('keydown', event => {
                 if (event.key === 'Escape' && document.getElementById('signerEditModal')?.classList.contains('show')) {
@@ -1258,16 +1278,26 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 } else if (event.key === 'Escape' && document.getElementById('templatePickerModal')?.classList.contains('show')) {
                     event.preventDefault();
                     window.closeTemplatePicker?.();
+                } else if (event.key === 'Escape' && document.getElementById('previewModal')?.classList.contains('show')) {
+                    event.preventDefault();
+                    window.closePreview?.();
+                } else if (event.key === 'Escape' && cancelMinuteDeleteConfirmation()) {
+                    event.preventDefault();
                 }
             });
             const frame = window.frameElement;
             if (frame) new MutationObserver(records => {
-                if (frame.hidden || records.some(record=>record.oldValue===null)) { pauseSignerEditor(); suspendMinuteWork(); }
-                if (!frame.hidden) renderVisibleMinuteStates();
+                if (frame.hidden || records.some(record=>record.oldValue===null)) {
+                    window.closePreview(false);
+                    pauseSignerEditor();
+                    suspendMinuteWork();
+                }
+                if (!frame.hidden) { renderVisibleMinuteStates(); renderMinuteDeleteControls(); }
             }).observe(frame,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
             supabase.auth.onAuthStateChange((event, nextSession) => {
                 if (event === 'SIGNED_OUT' || (nextSession?.user?.id && nextSession.user.id !== currentUserId)) {
                     assemblyMaterialsAllowed = false;
+                    window.closePreview(false);
                     suspendMinuteWork({forget:true});
                     pauseAssemblyMaterialUpload();
                     assemblyMaterialUploadJobs.clear();
@@ -1294,14 +1324,13 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         let noticeUsageTab = 'INTERNAL';
         let noticeUsageTabTouched = false;
         let noticeListRequest = 0;
-        let noticePreviewRequest = 0;
-        let noticePrintPending = false;
+        let noticeOutputView = null;
+        let noticePrintWork = null;
         const noticeApplyPending = new Set();
         let noticeAttachMap = {};
         let noticeChannelMap = {};
         let noticeCompanyInfo = null;
         let noticeSealUrl = null;
-        let currentPreviewNoticeState = null;
 
         let minutesCache = new Map();
         let pendingAttachTarget = null;
@@ -1487,6 +1516,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             ++minuteWorkVisit;
             retireMinuteEdit(!forget);
             window.closeTemplatePicker?.(false);
+            suspendMinuteDelete(forget);
             for (const work of minuteStateBusy.values()) {
                 work.controller?.abort();
                 work.cancelConfirm?.();
@@ -3799,93 +3829,186 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             } catch (e) {}
         }
 
-        async function openNoticePreview(id) {
-            const request = ++noticePreviewRequest;
-            let item;
-            try { item = await readNoticeDetails(id); }
-            catch (error) { if (request === noticePreviewRequest) showToast(error.message); return; }
-            if (request !== noticePreviewRequest) return;
-            const approval = item.approval || {};
-            const notice = item.notice || null;
-            currentPreviewNoticeState = null;
-            document.getElementById('noticePreviewPrint').disabled = true;
-            document.getElementById('previewTitle').innerText = notice?.title || approval.title || '공문';
-            const html = await buildNoticeTemplateHtml(approval, notice);
-            if (request !== noticePreviewRequest) return;
-            currentPreviewNoticeState = { approval, notice };
-            document.getElementById('noticePreviewPrint').disabled = false;
-            document.getElementById('previewBody').innerHTML = html;
-            document.getElementById('previewModal').classList.add('show');
+        function noticeOutputScope(id) {
+            const owner = assemblyMaterialOwner(), route = boardRoute, usage = noticeUsageTab;
+            function findItem() {
+                return noticeItems.find(item => item.approval?.id === id
+                    && (route ? boardContext?.approvalId === id : OfficialNotice.matches(item.approval.notice_usage,usage)));
+            }
+            const current = (allowHidden = false) => !!owner && assemblyMaterialOwner() === owner && boardRoute === route
+                && (route ? scopedMeetingNotice() : usage === noticeUsageTab) && !!findItem() && !window.frameElement?.hidden
+                && (!document.hidden || allowHidden) && document.getElementById('tab-notices')?.classList.contains('active');
+            return current() ? {id,item:findItem(),current} : null;
         }
-        window.openNoticePreview = openNoticePreview;
 
-        window.printNoticeById = async id => {
-            const item = noticeItems.find(n => String(n.approval?.id) === String(id));
-            if (item) await window.printPreviewNotice(item);
-        };
+        function setNoticePreviewStatus(message = '', retry = null) {
+            const status = document.getElementById('noticePreviewStatus');
+            const button = document.getElementById('noticePreviewRetry');
+            status.textContent = message;
+            status.hidden = !message;
+            button.hidden = !retry;
+            button.onclick = retry;
+        }
 
-        window.downloadNoticeAttachments = async id => {
-            const request = ++noticePreviewRequest;
-            const item = noticeItems.find(n => String(n.approval?.id) === String(id));
-            if (!item) return;
-            const refs = resolveNoticeFileUrls(item.approval, item.notice, true) || [];
+        function isNoticePreviewCurrent(view,allowHidden = false) {
+            return noticeOutputView === view && view.current(allowHidden)
+                && document.getElementById('previewModal').classList.contains('show');
+        }
+
+        function matchesNoticeOutput(item,id) {
+            return item?.approval?.id === id && (!item.notice || item.notice.source_approval_id === id);
+        }
+
+        async function noticeOutputPayload(view,signal) {
+            if (view.kind === 'notice') {
+                const item = await readNoticeDetails(view.id);
+                signal.throwIfAborted();
+                if (!isNoticePreviewCurrent(view) || !matchesNoticeOutput(item,view.id)) return null;
+                const html = await buildNoticeTemplateHtml(item.approval,item.notice);
+                return {html,title:item.notice?.title || item.approval.title || '공문'};
+            }
+            const item = view.item;
+            const refs = resolveNoticeFileUrls(item.approval,item.notice,true) || [];
             const links = [];
             for (let index = 0; index < refs.length; index++) {
+                signal.throwIfAborted();
+                if (!isNoticePreviewCurrent(view)) return null;
                 const ref = OfficialNotice.attachment(refs[index]);
                 if (!ref) continue;
                 let url = ref.url || '';
-                let name = item.notice?.file_names?.[index] || `첨부파일 ${index + 1}`;
+                let name = item.notice?.file_names?.[index] || '첨부파일 ' + (index + 1);
                 if (ref.bucket) {
                     if (ref.name) name = ref.name;
-                    const { data, error } = await MinutesService.createSignedUrl(ref.bucket, ref.path, 900);
+                    const {data,error} = await MinutesService.createSignedUrl(ref.bucket,ref.path,900);
                     if (!error) url = safeUrl(data?.signedUrl);
                 }
-                if (url) links.push(`<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" download>${escapeHtml(name)}</a></p>`);
+                if (url) links.push('<p><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer" download>'
+                    + escapeHtml(name) + '</a></p>');
             }
-            if (request !== noticePreviewRequest) return;
-            if (!links.length) { showToast('첨부파일을 열 수 없습니다. 권한과 파일 상태를 확인해 주세요.'); return; }
-            currentPreviewNoticeState = null;
-            document.getElementById('noticePreviewPrint').disabled = true;
-            document.getElementById('previewTitle').textContent = '첨부파일 다운로드';
-            document.getElementById('previewBody').innerHTML = links.join('');
-            document.getElementById('previewModal').classList.add('show');
-        };
+            if (!links.length) throw Error('첨부파일을 열 수 없습니다. 권한과 파일 상태를 확인해 주세요.');
+            return {html:links.join(''),title:'첨부파일 다운로드'};
+        }
 
-        window.closePreview = () => {
-            noticePreviewRequest++;
-            currentPreviewNoticeState = null;
-            document.getElementById('previewModal').classList.remove('show');
-        };
-
-        window.printPreviewNotice = async (selectedItem = null) => {
-            if (noticePrintPending) return;
-            const state = selectedItem || currentPreviewNoticeState;
-            let approval = state?.approval || null;
-            let notice = state?.notice || null;
-            if (!approval && !notice) {
-                showToast('출력할 공문을 찾지 못했습니다.');
-                return;
-            }
-            const printWindow = window.open('', '_blank', 'width=960,height=900');
-            if (!printWindow) { showToast('출력 창을 열려면 브라우저의 팝업 차단을 해제해 주세요.'); return; }
-            noticePrintPending = true;
+        async function readNoticePreview(view) {
+            if (!isNoticePreviewCurrent(view) || view.reader) return;
+            const reader = view.reader = new AbortController();
+            const body = document.getElementById('previewBody');
+            body.setAttribute('aria-busy','true');
+            setNoticePreviewStatus(view.kind === 'notice' ? '공문을 불러오는 중…' : '첨부파일을 확인하는 중…');
             try {
-                const [current]=await Promise.all([readNoticeDetails(approval.id),loadPrintTools()]);
-                approval = current.approval;
-                notice = current.notice;
-                const title = notice?.title || approval?.title || '공문';
-                const templates = window.CoopMinutesPrintTemplates.create({allOfficials, MinutesService});
-                const html = await templates.notice(approval || {}, notice || null, OfficialNotice.filename(approval?.doc_no, title));
-                printWindow.document.open();
-                printWindow.document.write(html);
-                printWindow.document.close();
-                printWindow.focus();
-                await waitForPrintWindowImages(printWindow);
-                printWindow.print();
-            } catch (e) {
-                if (!printWindow.closed) printWindow.close();
-                showToast('공문을 출력하지 못했습니다. 다시 시도해 주세요.');
-            } finally { noticePrintPending = false; }
+                const result = await boundedMinutesRead(signal => noticeOutputPayload(view,signal),reader,MINUTE_WORK_DEADLINE);
+                if (!isNoticePreviewCurrent(view)) return;
+                if (!result) throw Error('공문 내용을 확인하지 못했습니다.');
+                document.getElementById('previewTitle').textContent = result.title;
+                body.innerHTML = result.html;
+                view.ready = view.kind === 'notice';
+                document.getElementById('noticePreviewPrint').disabled = !view.ready;
+                setNoticePreviewStatus();
+            } catch (error) {
+                if (isNoticePreviewCurrent(view)) setNoticePreviewStatus(error?.code === 'MINUTES_READ_TIMEOUT'
+                    ? '조회 시간이 초과되었습니다.' : view.kind === 'notice' ? '공문을 불러오지 못했습니다.' : '첨부파일을 열 수 없습니다.',
+                    () => void readNoticePreview(view));
+            } finally {
+                if (noticeOutputView === view) body.setAttribute('aria-busy','false');
+                if (view.reader === reader) view.reader = null;
+            }
+        }
+
+        function showNoticePreview(id,kind,trigger) {
+            const scope = noticeOutputScope(id);
+            if (!scope) return;
+            window.closePreview(false);
+            const view = noticeOutputView = {...scope,kind,trigger,ready:false,reader:null};
+            document.getElementById('previewTitle').textContent = kind === 'notice' ? scope.item.approval.title || '공문' : '첨부파일 다운로드';
+            document.getElementById('previewModal').classList.add('show');
+            document.getElementById('noticePreviewClose').focus({preventScroll:true});
+            void readNoticePreview(view);
+        }
+
+        window.openNoticePreview = (id,trigger) => showNoticePreview(id,'notice',trigger);
+        window.downloadNoticeAttachments = (id,trigger) => showNoticePreview(id,'attachment',trigger);
+
+        function noticePrintWindowFocused(work) {
+            try {
+                return !!work && !work.popup.closed && !work.popup.document.hidden && work.popup.document.hasFocus();
+            } catch (_) { return false; }
+        }
+
+        function noticePrintCurrent(work) {
+            const allowHidden = noticePrintWindowFocused(work);
+            return noticePrintWork === work && !work.popup.closed && work.current(allowHidden)
+                && (!work.preview || isNoticePreviewCurrent(work.preview,allowHidden));
+        }
+
+        function stopNoticePrint(work) {
+            if (!work) return;
+            if (noticePrintWork === work) {
+                noticePrintWork = null;
+                if (work.preview && isNoticePreviewCurrent(work.preview)) document.getElementById('noticePreviewPrint').disabled = false;
+            }
+            clearInterval(work.monitor);
+            work.controller.abort();
+            if (!work.handedOff && !work.popup.closed) work.popup.close();
+        }
+
+        window.closePreview = (restoreFocus = true) => {
+            const view = noticeOutputView;
+            noticeOutputView = null;
+            view?.reader?.abort();
+            stopNoticePrint(noticePrintWork);
+            document.getElementById('previewModal').classList.remove('show');
+            const body = document.getElementById('previewBody');
+            body.replaceChildren();
+            body.setAttribute('aria-busy','false');
+            document.getElementById('noticePreviewPrint').disabled = true;
+            setNoticePreviewStatus();
+            if (restoreFocus && view?.current() && view.trigger?.isConnected) view.trigger.focus({preventScroll:true});
+        };
+
+        async function printNotice(id,preview = null) {
+            const scope = noticeOutputScope(id);
+            if (!scope || noticePrintWork || (preview && (!preview.ready || !isNoticePreviewCurrent(preview)))) return;
+            const popup = window.open('', '_blank', 'width=960,height=900');
+            if (!popup) return showToast('출력 창을 열려면 브라우저의 팝업 차단을 해제해 주세요.');
+            const controller = new AbortController();
+            const work = noticePrintWork = {...scope,popup,preview,controller,handedOff:false,monitor:null};
+            if (preview) document.getElementById('noticePreviewPrint').disabled = true;
+            work.monitor = setInterval(() => { if (!noticePrintCurrent(work)) stopNoticePrint(work); },200);
+            try {
+                popup.document.title = '공문 출력 준비 중';
+                popup.document.body.textContent = '공문과 인쇄 서식을 불러오는 중…';
+                await boundedMinutesRead(async signal => {
+                    if (!noticePrintCurrent(work)) return;
+                    const [item] = await Promise.all([readNoticeDetails(id),loadPrintTools()]);
+                    signal.throwIfAborted();
+                    if (!noticePrintCurrent(work)) return;
+                    if (!matchesNoticeOutput(item,id)) throw Error('공문을 확인하지 못했습니다.');
+                    const {approval,notice} = item;
+                    const title = notice?.title || approval.title || '공문';
+                    const templates = window.CoopMinutesPrintTemplates.create({allOfficials,MinutesService});
+                    const html = await templates.notice(approval,notice || null,OfficialNotice.filename(approval.doc_no,title));
+                    signal.throwIfAborted();
+                    if (!noticePrintCurrent(work)) return;
+                    popup.document.open();
+                    popup.document.write(html);
+                    popup.document.close();
+                    await waitForPrintWindowImages(popup);
+                    signal.throwIfAborted();
+                    if (!noticePrintCurrent(work)) return;
+                    popup.focus();
+                    if (!noticePrintCurrent(work)) return;
+                    work.handedOff = true;
+                    try { popup.print(); } catch (error) { work.handedOff = false; throw error; }
+                },controller,MINUTE_WORK_DEADLINE);
+            } catch (_) {
+                if (noticePrintCurrent(work)) showToast('공문을 출력하지 못했습니다. 다시 시도해 주세요.');
+            } finally { stopNoticePrint(work); }
+        }
+
+        window.printNoticeById = id => printNotice(id);
+        window.printPreviewNotice = () => {
+            const view = noticeOutputView;
+            if (view) return printNotice(view.id,view);
         };
 
         window.openMinutePreview = async (id) => {
@@ -4545,6 +4668,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 
         window.setNoticeUsageTab = tab => {
             if (!['INTERNAL', 'EXTERNAL', 'LEGACY'].includes(tab)) return;
+            if (tab !== noticeUsageTab) window.closePreview(false);
             noticeUsageTab = tab;
             noticeUsageTabTouched = true;
             renderNoticeUsageList();
@@ -4617,9 +4741,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                             </div>
                         </div>
                         <div class="btn-group">
-                            <button ${scoped?'data-board-notice-view':''} onclick="openNoticePreview('${approval.id}')" class="btn btn-gray">내용 보기</button>
+                            <button ${scoped?'data-board-notice-view':''} onclick="openNoticePreview('${approval.id}', this)" class="btn btn-gray">내용 보기</button>
                             ${external || meetingConvocation ? `<button onclick="printNoticeById('${approval.id}')" class="btn ${external ? 'btn-blue' : 'btn-outline'}">출력·PDF 저장</button>` : ''}
-                            ${external ? `<button onclick="downloadNoticeAttachments('${approval.id}')" class="btn btn-outline" ${hasAttach ? '' : 'disabled'}>첨부 다운로드 (${attachCount})</button>` : `
+                            ${external ? `<button onclick="downloadNoticeAttachments('${approval.id}', this)" class="btn btn-outline" ${hasAttach ? '' : 'disabled'}>첨부 다운로드 (${attachCount})</button>` : `
                             ${meetingConvocation&&!isDocumentPublished?`<button ${scoped?'data-board-notice-post':''} onclick="applyNoticeChannels('${approval.id}', true)" class="btn btn-blue">문서함에 게시</button>`:''}
                             ${meetingConvocation?`<details ${scoped?'id="boardNoticeOptions"':''} ${optionsOpen?'open':''}><summary>게시 옵션</summary><div class="btn-group">`:''}
                             ${scoped&&!item.optionsReady?optionStatus:`
@@ -4779,6 +4903,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const isMinutes = safeName === 'minutes';
             const isNotices = safeName === 'notices';
             const isMaterials = safeName === 'materials';
+            if (!isNotices && noticesPanel.classList.contains('active')) window.closePreview(false);
             if (!isMinutes) {
                 if (minutesPanel.classList.contains('active')) { pauseAssemblyMaterialUpload(); suspendMinuteWork(); }
                 invalidateMinuteAttachmentVisit();
@@ -4794,6 +4919,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             }
             if (!isMaterials && materialsPanel.classList.contains('active')) {
                 pauseAssemblyMaterialUpload();
+                suspendMinuteDelete();
                 invalidateAssemblyMaterials('', false);
             }
             minutesBtn.classList.toggle('active', isMinutes);
@@ -4809,6 +4935,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             }
             if (isNotices) loadNotices();
             if (isMaterials) { renderAssemblyMaterialUpload(); loadAssemblyMaterials(); }
+            renderMinuteDeleteControls();
         }
         window.switchTab = switchTab;
 
@@ -5082,6 +5209,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             }
             window.ErpWorkspaceResume.register({modules:['minutes'],authorize:async runtime=>{
                 assemblyMaterialsAllowed = false;
+                window.closePreview(false);
                 suspendMinuteWork({forget:!!minutesListOwner.coopId && minutesListOwner.coopId !== runtime.coop_id});
                 const signerView = signerEditorView;
                 pauseSignerEditor();
@@ -5343,7 +5471,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                                     ${formatMinutesAdminKstDate(m.created_at)} 작성 | 첨부 ${countMinuteAttachments(m.file_urls)}건
                                 </div>
                             </div>
-                            ${!boardRoute&&m.meeting_outcome !== 'NOT_HELD' ? `<button onclick="deleteMinute('${m.id}')" class="btn btn-red">삭제</button>` : ''}
+                            ${!boardRoute&&m.meeting_outcome !== 'NOT_HELD' ? `<button type="button" data-minute-delete-id="${m.id}" onclick="deleteMinute('${m.id}', this)" class="btn btn-red">삭제</button>` : ''}
                         </div>
 
                         <div class="progress-container" ${m.meeting_outcome === 'NOT_HELD' ? 'hidden' : ''}>
@@ -5551,6 +5679,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     if (assemblyMaterialListRequest !== request) return;
                     assemblyMaterialListRequest = null;
                     list.setAttribute('aria-busy', 'false');
+                    renderMinuteDeleteControls();
                 });
             return request.promise;
         }
@@ -5610,7 +5739,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                                     <button type="button" id="material-publication-${m.id}" onclick="toggleAssemblyMaterialPublication('${m.id}')" class="btn btn-gray"></button>
                                     <span id="material-publication-status-${m.id}" role="status" hidden style="flex-basis:100%;font-size:.84rem;color:#475569;"></span>
                                     <button type="button" onclick="openAssemblyMaterialPreview('${m.id}', this)" class="btn btn-gray">미리보기</button>
-                                    <button onclick="deleteMinute('${m.id}')" class="btn btn-red">삭제</button>
+                                    <button type="button" data-minute-delete-id="${m.id}" onclick="deleteMinute('${m.id}', this)" class="btn btn-red">삭제</button>
                                 </div>
                             </div>
                             <div data-assembly-visibility-controls style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
@@ -6408,6 +6537,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         const minuteStateMessages = new Map();
         const minuteStateNoticeTickets = new Map();
         const minuteDocumentKey = (owner,id) => MINUTE_STATE_STORAGE + JSON.stringify([owner.userId,owner.coopId,id]);
+        const minuteDocumentLockKey = (owner,id) => 'erp.minute-state:' + JSON.stringify([owner.coopId,id]);
 
         function matchesManagedMinute(row,owner,id) {
             return row?.id === id && row.coop_id === owner.coopId
@@ -6620,6 +6750,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const row = minutesCache.get(id);
             if (!access || !row || (boardRoute && (boardContext?.minuteId !== id
                 || !['signature','publish'].includes(boardRoute.stage)))) return;
+            if (getMinuteDeleteAttempt(minuteDeleteKey(access.owner,id))) return showToast('삭제 결과를 먼저 확인해 주세요.');
             const key = minuteDocumentKey(access.owner,id);
             if (minuteStateBusy.has(key)) return;
             const work = {...access,id,key,row,route:boardRoute,controller:null,phase:'sending'};
@@ -6632,7 +6763,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const run = () => work.current() && sendMinuteState(work,kind,value,allow);
             try {
                 if (navigator.locks?.request) {
-                    const lockKey = 'erp.minute-state:' + JSON.stringify([work.owner.coopId,id]);
+                    const lockKey = minuteDocumentLockKey(work.owner,id);
                     await navigator.locks.request(lockKey,{ifAvailable:true}, lock =>
                         lock ? run() : minuteStateMessage(work,'다른 탭에서 이 문서의 상태를 확인하거나 변경하는 중입니다.'));
                 } else await run();
@@ -6651,15 +6782,224 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             typeof publish === 'boolean' ? startMinuteState(id,'publication',publish,allow) : undefined;
 
         // [기능] 삭제
-        window.deleteMinute = async (id) => {
-            const ok = await showConfirm("정말 삭제합니까? (서명 데이터도 모두 삭제됨)");
-            if(ok) {
-                const { error } = await MinutesService.deleteMinute(id);
-                if(error) showToast(error.message);
-                else {
-                    loadMinutes();
-                    loadAssemblyMaterials();
+        const MINUTE_DELETE_STORAGE = 'erp.minute-delete.v1:';
+        const MINUTE_DELETE_FIELDS = 'id,coop_id,doc_type,meeting_outcome';
+        const minuteDeleteWork = new Map();
+        const minuteDeleteFeedback = new Map();
+        let minuteDeleteVisit = 0;
+        const minuteDeleteKey = (owner,id) => MINUTE_DELETE_STORAGE + JSON.stringify([owner.userId,owner.coopId,id]);
+
+        function minuteDeleteScope() {
+            const owner = minutesListOwner, visit = minuteDeleteVisit;
+            const section = assemblyMaterialsVisible() ? 'materials' : minutesListVisible() ? 'minutes' : null;
+            const current = () => !!section && !boardRoute && owner === assemblyMaterialOwner() && visit === minuteDeleteVisit
+                && (section === 'materials' ? assemblyMaterialsVisible() : minutesListVisible());
+            return current() ? {owner,section,current} : null;
+        }
+
+        function cancelMinuteDeleteConfirmation() {
+            for (const work of minuteDeleteWork.values()) {
+                if (work.cancelConfirm) { work.cancelConfirm(); return true; }
+            }
+            return false;
+        }
+
+        function suspendMinuteDelete(forget = false) {
+            ++minuteDeleteVisit;
+            for (const work of minuteDeleteWork.values()) {
+                work.cancelConfirm?.();
+                work.reader?.abort();
+            }
+            if (forget) minuteDeleteFeedback.clear();
+        }
+
+        function getMinuteDeleteAttempt(key) {
+            try {
+                const value = JSON.parse(localStorage.getItem(key));
+                return minuteUploadUuid.test(value?.request || '') && ['unknown','deleted','rejected'].includes(value?.receipt)
+                    && (value.section === 'materials' ? value.type === 'ASSEMBLY_MATERIAL'
+                        : value.section === 'minutes' && (value.type === null || (typeof value.type === 'string'
+                            && !['ASSEMBLY_MATERIAL','BOARD_MATERIAL','NOTICE'].includes(value.type)))) ? value : null;
+            } catch (_) { return null; }
+        }
+
+        function saveMinuteDeleteAttempt(key,attempt) {
+            try {
+                localStorage.setItem(key,JSON.stringify(attempt));
+                return getMinuteDeleteAttempt(key)?.request === attempt.request;
+            } catch (_) { return false; }
+        }
+
+        function clearMinuteDeleteAttempt(key,attempt) {
+            if (getMinuteDeleteAttempt(key)?.request !== attempt.request) return;
+            try { localStorage.removeItem(key); } catch (_) {}
+        }
+
+        function findOffscreenMinuteDelete(scope,visibleIds) {
+            const prefix = MINUTE_DELETE_STORAGE + JSON.stringify([scope.owner.userId,scope.owner.coopId]).slice(0,-1) + ',';
+            try {
+                for (const key of Object.keys(localStorage)) {
+                    if (!key.startsWith(prefix) || getMinuteDeleteAttempt(key)?.section !== scope.section) continue;
+                    const [, , id] = JSON.parse(key.slice(MINUTE_DELETE_STORAGE.length));
+                    if (minuteUploadUuid.test(id || '') && !visibleIds.has(id)) return id;
                 }
+            } catch (_) {}
+            return null;
+        }
+
+        function renderMinuteDeleteControls() {
+            const scope = minuteDeleteScope();
+            if (!scope) return;
+            const visible = new Set();
+            const root = document.getElementById(scope.section === 'materials' ? 'materials-list-area' : 'list-area');
+            for (const button of root?.querySelectorAll('[data-minute-delete-id]') || []) {
+                const id = button.dataset.minuteDeleteId, key = minuteDeleteKey(scope.owner,id);
+                const busy = minuteDeleteWork.get(key), attempt = getMinuteDeleteAttempt(key);
+                visible.add(id);
+                button.inert = !!busy;
+                button.setAttribute('aria-busy',String(!!busy));
+                button.classList.toggle('btn-red',!attempt);
+                button.classList.toggle('btn-gray',!!attempt);
+                button.textContent = busy?.phase === 'checking' ? '결과 확인 중…' : busy && attempt ? '처리 중…'
+                    : attempt ? '삭제 결과 확인' : '삭제';
+            }
+            const panel = document.querySelector('[data-minute-delete-feedback="' + scope.section + '"]');
+            if (!panel) return;
+            const recheck = panel.querySelector('[data-minute-delete-recheck]');
+            const id = findOffscreenMinuteDelete(scope,visible);
+            const key = JSON.stringify([scope.owner.userId,scope.owner.coopId,scope.section]);
+            const busy = id && minuteDeleteWork.has(minuteDeleteKey(scope.owner,id));
+            const message = minuteDeleteFeedback.get(key) || (id ? '앞선 삭제 요청의 결과를 먼저 확인해 주세요.' : '');
+            panel.querySelector('[role="status"]').textContent = message;
+            panel.hidden = !message && !id;
+            recheck.hidden = !id;
+            recheck.disabled = !!busy;
+            recheck.textContent = busy ? '결과 확인 중…' : '삭제 결과 확인';
+            recheck.onclick = id ? () => void window.deleteMinute(id) : null;
+        }
+
+        function minuteDeleteMessage(work,message) {
+            if (!work.current()) return;
+            minuteDeleteFeedback.set(JSON.stringify([work.owner.userId,work.owner.coopId,work.section]),message);
+            renderMinuteDeleteControls();
+        }
+
+        function deleteRowMatches(row,work) {
+            if ((row?.doc_type ?? null) !== work.type || row?.meeting_outcome === 'NOT_HELD') return false;
+            return work.section === 'materials' ? matchesAssemblyMaterial(row,work.owner,work.id)
+                : matchesManagedMinute(row,work.owner,work.id);
+        }
+
+        function readMinuteDelete(work,checkVisibility = false) {
+            const controller = work.reader = new AbortController();
+            return boundedMinutesRead(async signal => {
+                const {data,error} = await minuteStateQuery(supabase.from('minutes').select(MINUTE_DELETE_FIELDS),work.owner,work.id)
+                    .abortSignal(signal).maybeSingle();
+                signal.throwIfAborted();
+                if (error || (data !== null && !deleteRowMatches(data,work))) throw Error('document unavailable');
+                if (data !== null || !checkVisibility) return {row:data};
+                // A row missing from the RLS-filtered read is not proof of deletion
+                // unless the same account can still read managed minutes in this coop.
+                const [runtime,visible] = await Promise.all([
+                    supabase.rpc('get_my_erp_runtime').abortSignal(signal),
+                    supabase.rpc('get_visible_coop_id').abortSignal(signal)
+                ]);
+                if (runtime.error || visible.error || runtime.data?.is_active === false || runtime.data?.coop_id !== work.owner.coopId
+                    || visible.data !== work.owner.coopId || !Array.isArray(runtime.data?.effective_permissions)
+                    || !runtime.data.effective_permissions.includes('minutes.manage'))
+                    return {row:null,visible:false};
+                return {row:null,visible:true};
+            },controller,MINUTE_WORK_DEADLINE);
+        }
+
+        function finishMinuteDelete(work,attempt,message,refresh = false) {
+            clearMinuteDeleteAttempt(work.key,attempt);
+            minuteDeleteMessage(work,message);
+            if (refresh && work.current()) void (work.section === 'materials' ? loadAssemblyMaterials() : loadMinutes());
+        }
+
+        async function verifyMinuteDelete(work,attempt) {
+            if (!work.current()) return;
+            work.phase = 'checking';
+            renderMinuteDeleteControls();
+            try {
+                const {row,visible} = await readMinuteDelete(work,true);
+                if (!work.current() || getMinuteDeleteAttempt(work.key)?.request !== attempt.request) return;
+                if (!row && visible) finishMinuteDelete(work,attempt,attempt.receipt === 'deleted'
+                    ? '문서를 삭제했습니다.' : '현재 목록에 해당 문서가 없습니다.',true);
+                else if (!row) minuteDeleteMessage(work,'현재 조합이나 조회 권한을 확인하지 못했습니다. 삭제 결과는 아직 확인되지 않았습니다.');
+                else if (attempt.receipt === 'rejected') finishMinuteDelete(work,attempt,'삭제되지 않았습니다. 현재 문서는 그대로입니다.');
+                else minuteDeleteMessage(work,'앞선 삭제 요청의 결과가 아직 확인되지 않았습니다. 다시 삭제하지 않고 결과만 확인합니다.');
+            } catch (error) {
+                minuteDeleteMessage(work,error?.code === 'MINUTES_READ_TIMEOUT'
+                    ? '삭제 결과 조회 시간이 초과되었습니다.' : '삭제 결과를 확인하지 못했습니다. 다시 확인해 주세요.');
+            }
+        }
+
+        async function performMinuteDelete(work,trigger) {
+            const pending = getMinuteDeleteAttempt(work.key);
+            if (pending) return verifyMinuteDelete(work,pending);
+            const canSend = () => work.current() && trigger?.isConnected && trigger.dataset.minuteDeleteId === work.id;
+            if (!canSend()) return;
+            if (getMinuteStateAttempt(minuteDocumentKey(work.owner,work.id))) {
+                return minuteDeleteMessage(work,'앞선 상태 변경 결과를 먼저 확인해 주세요.');
+            }
+            const answer = confirmMinuteWork(work,'정말 삭제합니까? (서명 데이터도 모두 삭제됨)');
+            if (work.cancelConfirm) document.querySelector('#confirmModal .btn-gray')?.focus({preventScroll:true});
+            if (!await answer || !canSend()) {
+                work.restoreFocus = canSend();
+                return;
+            }
+            const {row} = await readMinuteDelete(work);
+            if (!canSend()) return;
+            if (!row) return minuteDeleteMessage(work,'대상 문서를 확인하지 못해 삭제하지 않았습니다.');
+            const previous = getMinuteDeleteAttempt(work.key);
+            if (previous) return verifyMinuteDelete(work,previous);
+            const attempt = {request:crypto.randomUUID(),section:work.section,type:work.type,receipt:'unknown'};
+            if (!saveMinuteDeleteAttempt(work.key,attempt)) return minuteDeleteMessage(work,'요청 확인 정보를 저장할 수 없어 삭제하지 않았습니다.');
+            renderMinuteDeleteControls();
+            const result = await boundedMinutesRead(() => {
+                if (!canSend()) return {data:null,error:null,status:200};
+                let query = minuteStateQuery(supabase.from('minutes').delete(),work.owner,work.id);
+                query = row.doc_type == null ? query.is('doc_type',null) : query.eq('doc_type',row.doc_type);
+                query = row.meeting_outcome == null ? query.is('meeting_outcome',null) : query.eq('meeting_outcome',row.meeting_outcome);
+                return query.select(MINUTE_DELETE_FIELDS).maybeSingle();
+            },new AbortController(),MINUTE_WORK_DEADLINE).catch(() => null);
+            if (getMinuteDeleteAttempt(work.key)?.request !== attempt.request) return;
+            if (!result?.error && deleteRowMatches(result?.data,work)) {
+                if (work.current()) return finishMinuteDelete(work,attempt,'문서를 삭제했습니다.',true);
+                attempt.receipt = 'deleted';
+            } else if ((result?.status >= 400 && result.status < 500 && /^(?:[0-9A-Z]{5}|PGRST[0-9]+)$/.test(result.error?.code || ''))
+                || (result?.status >= 200 && result.status < 300 && !result.error && result.data === null)) {
+                attempt.receipt = 'rejected';
+            }
+            saveMinuteDeleteAttempt(work.key,attempt);
+            if (work.current()) await verifyMinuteDelete(work,attempt);
+        }
+
+        window.deleteMinute = async (id,trigger = null) => {
+            const scope = minuteDeleteScope();
+            if (!scope || !minuteUploadUuid.test(id || '')) return;
+            const key = minuteDeleteKey(scope.owner,id);
+            const attempt = getMinuteDeleteAttempt(key);
+            const row = scope.section === 'materials' ? assemblyMaterialRows.get(id) : minutesCache.get(id);
+            if (minuteDeleteWork.has(key) || (attempt ? attempt.section !== scope.section
+                : !row || row.meeting_outcome === 'NOT_HELD' || !trigger?.isConnected || trigger.dataset.minuteDeleteId !== id)) return;
+            const work = {...scope,key,id,type:attempt ? attempt.type : row.doc_type ?? null,phase:'sending'};
+            minuteDeleteWork.set(key,work);
+            minuteDeleteFeedback.delete(JSON.stringify([scope.owner.userId,scope.owner.coopId,scope.section]));
+            renderMinuteDeleteControls();
+            try {
+                const run = () => work.current() && performMinuteDelete(work,trigger);
+                if (navigator.locks?.request) await navigator.locks.request(minuteDocumentLockKey(scope.owner,id),{ifAvailable:true},lock =>
+                    lock ? run() : minuteDeleteMessage(work,'다른 탭에서 이 문서의 작업을 처리하는 중입니다.'));
+                else await run();
+            } catch (_) {
+                minuteDeleteMessage(work,'삭제할 문서의 현재 상태를 확인하지 못했습니다. 다시 확인해 주세요.');
+            } finally {
+                minuteDeleteWork.delete(key);
+                renderMinuteDeleteControls();
+                if (work.restoreFocus && work.current() && trigger?.isConnected) trigger.focus({preventScroll:true});
             }
         };
 
