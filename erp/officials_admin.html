@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.7 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.8 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -685,28 +685,39 @@
     let portalResignationAdmin=null,portalResignationLoader=null;
     function portalResignationContext(){
       const base=officialRecordContext(),role=currentUser?.role;
-      return {...base,coop:currentCoopId,allowed:base.allowed&&(role==='admin'||role==='admin_all'||permissionSet?.has('member.admin'))};
+      return {...base,coop:currentCoopId,allowed:base.allowed&&!individualReceiptPageHidden&&(role==='admin'||role==='admin_all'||permissionSet?.has('member.admin'))};
     }
     async function openPortalResignationAdmin(kind,trigger,requestId){
       const c=portalResignationContext();if(!c.allowed||trigger.disabled)return;
       trigger.disabled=true;
       try{
-        if(!window.OfficialResignAdmin&&!portalResignationLoader)portalResignationLoader=new Promise((resolve,reject)=>{
+        const ready=()=>window.OfficialResignAdmin?.version==='1.1.0'&&typeof window.OfficialResignAdmin.attach==='function';
+        if(!ready()&&!portalResignationLoader)portalResignationLoader=new Promise((resolve,reject)=>{
           const s=document.createElement('script');
           const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok)resolve();else{s.remove();reject(Error('ASSET'));}};
           const timer=setTimeout(()=>finish(false),10000);
-          s.src='/erp/official_resign_admin_v1.js?v=20261203-city-v2';s.integrity='sha384-m2c6eVyf1kMsx73YvgDYY6jDmMmserVvFqlRcbopJOanllLLqYiyK+66EkeyWkHL';s.crossOrigin='anonymous';
-          s.onload=()=>finish(!!window.OfficialResignAdmin);s.onerror=()=>finish(false);document.head.append(s);
+          s.src='/erp/official_resign_admin_v1_1.js?v=1.1.0';s.integrity='sha384-X7Gi3s1EuuCarMm8V+j5botAFXes60BC2b743jJf0ohDSkgVLLSUc8+HQdDDfFTx';s.crossOrigin='anonymous';
+          s.onload=()=>finish(ready());s.onerror=()=>finish(false);document.head.append(s);
         }).finally(()=>{portalResignationLoader=null;});
         if(portalResignationLoader)await portalResignationLoader;
         if(!portalResignationContext().allowed||portalResignationContext().key!==c.key)return;
         if(!portalResignationAdmin)portalResignationAdmin=window.OfficialResignAdmin.attach({
           getContext:portalResignationContext,
-          rpc:async (name,args)=>{const {data,error}=await _supabase.rpc(name,args);if(error)throw error;return data;},
-          file:async path=>{const {data,error}=await _supabase.storage.from('official-documents').download(path);if(error)throw error;return data;},
+          rpc:async (name,args,signal)=>{
+            const query=_supabase.rpc(name,args);
+            const {data,error}=await (signal?window.ERPReadDeadline.query(query,signal):query);
+            if(error)throw error;return data;
+          },
+          file:async (path,signal)=>{
+            const {data,error}=await _supabase.storage.from('official-documents').download(path,{}, {signal});
+            if(error)throw error;return data;
+          },
           updated:loadOfficials
         });
-        await portalResignationAdmin[kind](requestId);
+        if(kind==='queue'){
+          trigger.disabled=false;
+          await portalResignationAdmin.queue(requestId,trigger);
+        }else await portalResignationAdmin[kind](requestId);
       }catch(_){if(portalResignationContext().key===c.key&&portalResignationContext().allowed)showAlert('사임 접수 화면을 불러오지 못했습니다.','warning');}
       finally{trigger.disabled=false;}
     }
@@ -2881,7 +2892,7 @@
       const initialTab=committeeTabRevision;
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{mountOfficialRegistration();syncOfficialRecordEditor();},{once:true});else mountOfficialRegistration();
       if(window.frameElement)new MutationObserver(()=>{
-        if(window.frameElement?.hidden){cancelOfficialReads();suspendIndividualOfficialReceipt();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();}
+        if(window.frameElement?.hidden){cancelOfficialReads();suspendIndividualOfficialReceipt();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();}
       }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
       _supabase.auth.onAuthStateChange((event,session)=>{
         if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
@@ -2890,6 +2901,7 @@
         syncIndividualOfficialReceipt();
         syncExternalDirectorContext();
         officialRecordEditor?.pause();
+        portalResignationAdmin?.close();
         cancelOfficialReads();clearOfficialRoster();signatureController?.clear();committeeController?.pause();
         paintOfficialTabs('');syncOfficialTabs();
       });
