@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.107
+Version: v1.2.108
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.107 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.108 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -3829,11 +3829,16 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             } catch (e) {}
         }
 
+        // Inline actions pass a string; PostgREST may return a numeric approval ID.
+        function sameNoticeApprovalId(value,id) {
+            return value != null && id != null && id !== '' && String(value) === String(id);
+        }
+
         function noticeOutputScope(id) {
             const owner = assemblyMaterialOwner(), route = boardRoute, usage = noticeUsageTab;
             function findItem() {
-                return noticeItems.find(item => item.approval?.id === id
-                    && (route ? boardContext?.approvalId === id : OfficialNotice.matches(item.approval.notice_usage,usage)));
+                return noticeItems.find(item => sameNoticeApprovalId(item.approval?.id,id)
+                    && (route ? sameNoticeApprovalId(boardContext?.approvalId,id) : OfficialNotice.matches(item.approval.notice_usage,usage)));
             }
             const current = (allowHidden = false) => !!owner && assemblyMaterialOwner() === owner && boardRoute === route
                 && (route ? scopedMeetingNotice() : usage === noticeUsageTab) && !!findItem() && !window.frameElement?.hidden
@@ -3856,7 +3861,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         }
 
         function matchesNoticeOutput(item,id) {
-            return item?.approval?.id === id && (!item.notice || item.notice.source_approval_id === id);
+            return sameNoticeApprovalId(item?.approval?.id,id)
+                && (!item.notice || sameNoticeApprovalId(item.notice.source_approval_id,id));
         }
 
         async function noticeOutputPayload(view,signal) {
