@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.17.20 | 회의 목록 재진입 조회 복구 -->
+<!-- Version: v1.17.21 | 이사회 회의자료 공개 확인과 미리보기 복구 -->
 <html lang="ko">
 <head>
   <script>window.__COOP_ROUTE_APP__ = 'erp';</script>
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261203-notice-first-1" integrity="sha384-NRDr/PS5aJ+reWkvYwQd02zBH7x5wQq8vk/o9DbhZ3+KSlMs+EuHZ9tHYk4odjaf" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.17.20 | meeting_workspace.html');</script>
+  <script>console.log('[Version] v1.17.21 | meeting_workspace.html');</script>
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
@@ -699,8 +699,9 @@
               <details id="boardMaterialTools" hidden><summary>기타 도구</summary><div id="boardMaterialToolsMenu"></div></details>
             </div>
             <div class="document-toolbar" id="boardPublicationBar" aria-label="이사회 회의자료 문서함 공개" hidden>
-              <span id="boardPublicationStatus" role="status"></span>
-              <button type="button" class="btn btn-brand" id="previewBoardPublication">문서함에 회의자료 공개</button>
+              <span id="boardPublicationStatus" role="status" tabindex="-1"></span>
+              <button type="button" class="btn" id="retryBoardPublication" hidden>공개 상태 다시 확인</button>
+              <button type="button" class="btn btn-brand" id="previewBoardPublication" hidden>문서함에 회의자료 공개</button>
               <button type="button" class="btn" id="openBoardPublication" hidden>문서함에서 보기</button>
               <button type="button" class="btn" id="withdrawBoardPublication" hidden>공개 내리기</button>
             </div>
@@ -789,9 +790,11 @@
   <dialog class="erp-business-preview" id="boardPublicationPreview" aria-labelledby="boardPublicationPreviewTitle">
     <form method="dialog">
       <header><h2 id="boardPublicationPreviewTitle">이사회 회의자료 공개 미리보기</h2><p>임원진과 회의 관리자에게만 공개됩니다.</p></header>
+      <p id="boardPublicationPreviewStatus" role="status" hidden></p>
       <div class="erp-business-preview-content" id="boardPublicationPreviewContent" tabindex="0"></div>
-      <footer><button type="submit" class="btn" id="closeBoardPublicationPreview">닫기</button>
-        <button type="button" class="btn btn-primary" id="confirmBoardPublication">공개하기</button></footer>
+      <footer><button type="submit" class="btn" id="closeBoardPublicationPreview" data-allow-while-busy="true">닫기</button>
+        <button type="button" class="btn" id="retryBoardPublicationPreview" hidden>미리보기 다시 확인</button>
+        <button type="button" class="btn btn-primary" id="confirmBoardPublication" hidden disabled>공개하기</button></footer>
     </form>
   </dialog>
   <dialog class="erp-business-preview" id="auditPacketPreview" aria-labelledby="auditPacketPreviewTitle">
@@ -819,6 +822,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v1.js?v=20261203-batch2-1" integrity="sha384-HUDACgA5ZZbGfoTyXKdN0kZloxc4R0MyaPwjzyFa1m6VP4mFxZyMQHqPcnLQL0pZ" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v20.js?v=1.20.12" integrity="sha384-x8iNMWo8jVevxaeckLJCLwxFoxsCDRbQtZmNBv6SzA10ALXC3s87gfPiL9WeAuo5" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v21.js?v=1.21.0" integrity="sha384-UEfKP2BQOMFS9epYDw1p6xZWZ4QU2JzVeo0Np7hsUlKQX/rqs5I2MHmO98WeGuCZ" crossorigin="anonymous"></script>
 </body>
 </html>
