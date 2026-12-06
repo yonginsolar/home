@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.17.22 | 이사회 회의자료 공개 확인과 미리보기 복구 -->
+<!-- Version: v1.17.23 | 회의자료 별첨 목록 너비 보완 -->
 <html lang="ko">
 <head>
   <script>window.__COOP_ROUTE_APP__ = 'erp';</script>
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261203-notice-first-1" integrity="sha384-NRDr/PS5aJ+reWkvYwQd02zBH7x5wQq8vk/o9DbhZ3+KSlMs+EuHZ9tHYk4odjaf" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.17.22 | meeting_workspace.html');</script>
+  <script>console.log('[Version] v1.17.23 | meeting_workspace.html');</script>
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
@@ -214,14 +214,16 @@
     .chapter-position { margin-left:auto; color:var(--muted); font-size:.82rem; align-self:center; }
     .chapter-lock-notice { margin:0 0 10px; padding:11px 13px; border:1px solid #bfdbfe; border-radius:10px; background:#eff6ff; color:#1e3a8a; font-size:.86rem; font-weight:700; line-height:1.55; }
     .chapter-lock-notice::before { content:'🔒'; margin-right:7px; }
-    .pdf-attachment-panel { margin:0 0 12px; padding:11px; border:1px solid #bae6fd; border-radius:10px; background:#f0f9ff; }
-    .pdf-attachment-panel-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+    .pdf-attachment-panel { min-width:0; margin:0 0 12px; padding:11px; border:1px solid #bae6fd; border-radius:10px; background:#f0f9ff; }
+    .pdf-attachment-panel-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+    .pdf-attachment-panel-head > div { min-width:0; flex:1 1 12rem; }
     .pdf-attachment-panel-head strong { display:block; font-size:.88rem; }
     .pdf-attachment-panel-head small { display:block; margin-top:3px; color:var(--muted); line-height:1.45; }
-    .pdf-attachment-list { display:grid; gap:7px; margin-top:9px; }
-    .pdf-attachment-row { display:flex; align-items:center; gap:9px; padding:8px 9px; border:1px solid #dbeafe; border-radius:8px; background:#fff; }
+    .pdf-attachment-list { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; margin-top:9px; }
+    .pdf-attachment-row { display:flex; align-items:center; flex-wrap:wrap; min-width:0; gap:9px; padding:8px 9px; border:1px solid #dbeafe; border-radius:8px; background:#fff; }
     .pdf-attachment-row .pdf-icon { flex:0 0 28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#fee2e2; }
-    .pdf-attachment-row .pdf-meta { min-width:0; flex:1; }
+    .pdf-attachment-row .pdf-meta { min-width:0; flex:1; overflow-wrap:anywhere; }
+    .pdf-attachment-row .btn { flex:0 0 auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
     .pdf-attachment-row .pdf-meta strong,.pdf-attachment-row .pdf-meta small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .pdf-attachment-row .pdf-meta small { margin-top:2px; color:var(--muted); font-size:.76rem; }
     .pdf-attachment-empty { color:var(--muted); font-size:.8rem; line-height:1.45; }
