@@ -1,19 +1,19 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.47 | 사임 진행·위원회 화면 로딩 재시도 -->
+<!-- Version: v1.0.48 | 사임 접수·직무대행·서명 준비 로딩 재시도 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.23 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.24 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.47 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.48 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -707,7 +707,7 @@
     let officialVoidHistory = null;
     let committeeController=null,committeeActive=false,committeeTabRevision=0,committeeAuthId='';
     let officialWorkbook, officialRegistrationChooser, individualRegistrationOpener;
-    let signatureActive=false,signatureController=null,signatureLoading=null,officialCatalogReady=false;
+    let signatureActive=false,signatureController=null,officialCatalogReady=false;
     let officialScope='';
     let officialRosterReady=false,officialRosterRead=null,officialCatalogRead=null,officialResumeObserver=null;
     const requestedSignature = new URLSearchParams(location.search).get('tab') === 'signature';
@@ -716,15 +716,18 @@
     }
     function officialWriteAllowed(){return !signatureActive && officialDataAuthorized && officialWriteAuthorized && !!currentCoopId && !!committeeAuthId && !window.frameElement?.hidden;}
     function officialRecordContext(){return {allowed:officialWriteAllowed()&&!committeeActive,key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision])};}
-    let portalResignationAdmin=null,portalResignationLoader=null;
+    let portalResignationAdmin=null,portalOpenWarning=null;
     let officialFiling=null,officialFilingIntent=0;
     let resignationDocumentRead=null,resignationDocumentNote=null;
     let initialResignationOpen=null,portalDialogIntent=0;
     const portalDialogChanges={subtree:true,childList:true,attributes:true,attributeFilter:['open','class','hidden','aria-hidden','aria-modal']};
-    const actingChairOpenError='직무대행 순서 화면을 불러오지 못했습니다';
+    const portalEntryLabels={
+      queue:{title:'사임 접수',error:'사임 접수 화면을 불러오지 못했습니다.'},
+      acting:{title:'이사회 직무대행 순서',error:'직무대행 순서 화면을 불러오지 못했습니다'}
+    };
     const filingOpenError='사임 진행 화면을 불러오지 못했습니다. 다시 눌러 주세요.';
     const committeeOpenError='위원회 화면을 준비하지 못했습니다. 위원회를 다시 눌러 주세요.';
-    let actingChairAlertNode=null;
+    const signatureOpenError='서명 준비를 열지 못했습니다. 탭을 다시 눌러 주세요.';
     function createOfficialEntryLoader(src,integrity,timeout,readModule){
       let attempts=0,pending=null,loaded=null;
       return ()=>{
@@ -756,9 +759,27 @@
     const loadCommitteeEntry=createOfficialEntryLoader('/erp/committee_management_v1_3.js?v=1.3.0',
       'sha384-tSwU/1Rm31yIwOUBD/xHqWe9AMvKnkhAJmQDYVRUwo5hUEg15LpHgAYb3NwxpG+s',15000,
       ()=>window.CommitteeManagement?.version==='1.3.0'&&typeof window.CommitteeManagement.create==='function'?window.CommitteeManagement:null);
+    const loadPortalEntry=createOfficialEntryLoader('/erp/official_resign_admin_v1_7.js?v=1.7.0',
+      'sha384-c6Tng9p/51bHHXx0RaWFoyOXGusqGjEs/r9BPxa2qUoFQ5LRLuY01NmhXfqjExsR',10000,
+      ()=>window.OfficialResignAdmin?.version==='1.7.0'&&typeof window.OfficialResignAdmin.attach==='function'?window.OfficialResignAdmin:null);
+    const loadSignatureEntry=createOfficialEntryLoader('/erp/officials_signature_preparation_v1.js?v=20261205-signature-read-1',
+      'sha384-F7CbRIHm792oJTv4cId6x8honJShp49YAdNniFO12WXRoCuNWqdHK/Q/ZaeNvCr+',15000,
+      ()=>typeof window.OfficialSignaturePreparation==='function'?window.OfficialSignaturePreparation:null);
+    const readCheckedUploads=()=>typeof window.CoopCheckedUploads?.install==='function'?window.CoopCheckedUploads:null;
+    const preloadedSignatureUploads=readCheckedUploads();
+    const loadSignatureUploadFallback=createOfficialEntryLoader('/shared/checked_upload.js?v=20261004-1',
+      'sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv',15000,readCheckedUploads);
+    function clearPortalOpenWarning(warning){
+      if(!warning||portalOpenWarning!==warning)return;
+      portalOpenWarning=null;
+      const alert=document.getElementById('pageAlert');
+      // Even an unrelated alert with the same text has a different node.
+      if(alert?.firstChild===warning.node&&alert.textContent===warning.message&&alert.classList.contains('alert-warning'))clearAlert();
+    }
     function clearOfficialEntryWarning(){
+      clearPortalOpenWarning(portalOpenWarning);
       const message=document.getElementById('pageAlert')?.textContent;
-      if(message===filingOpenError || message===committeeOpenError)clearAlert();
+      if(message===filingOpenError || message===committeeOpenError || message===signatureOpenError)clearAlert();
     }
     function portalResignationContext(){
       const base=officialRecordContext(),role=currentUser?.role;
@@ -771,7 +792,7 @@
       const intent=++officialFilingIntent;
       let interrupted=false,watcher=null;
       const current=()=>{const next=portalResignationContext();return !interrupted&&intent===officialFilingIntent&&next.allowed&&next.key===c.key;};
-      cancelInitialResignationOpen();clearOfficialEntryWarning();if(trigger)trigger.disabled=true;
+      cancelInitialResignationOpen();++portalDialogIntent;clearOfficialEntryWarning();if(trigger)trigger.disabled=true;
       try{
         let filingModule;
         if(!officialFiling){
@@ -812,25 +833,19 @@
       return pending;
     }
     async function openPortalResignationAdmin(kind,trigger,requestId,automatic=null){
-      const c=portalResignationContext();if(!c.allowed||(automatic?!automatic.canOpen():trigger.disabled))return;
-      const acting=kind==='acting', retryAlert=acting?actingChairAlertNode:null;
+      const c=portalResignationContext(),label=portalEntryLabels[kind];
+      if(!c.allowed||!label||(automatic?!automatic.canOpen():!trigger||trigger.disabled||officialDialogOpen()))return;
+      const retryWarning=portalOpenWarning?.kind===kind&&portalOpenWarning.scope===c.key?portalOpenWarning:null;
       const intent=automatic?portalDialogIntent:++portalDialogIntent;
       let automaticStarted=false,interrupted=false,watcher=null;
       const stillCurrent=()=>{
         const scope=portalResignationContext();
         return !interrupted&&intent===portalDialogIntent&&scope.allowed&&scope.key===c.key&&(!automatic||automaticStarted||automatic.canOpen());
       };
-      if(!automatic){cancelInitialResignationOpen();trigger.disabled=true;}
+      if(!automatic){cancelInitialResignationOpen();++officialFilingIntent;trigger.disabled=true;}
       try{
-        const ready=()=>window.OfficialResignAdmin?.version==='1.7.0'&&typeof window.OfficialResignAdmin.attach==='function';
-        if(!ready()&&!portalResignationLoader)portalResignationLoader=new Promise((resolve,reject)=>{
-          const s=document.createElement('script');
-          const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok)resolve();else{s.remove();reject(Error('ASSET'));}};
-          const timer=setTimeout(()=>finish(false),10000);
-          s.src='/erp/official_resign_admin_v1_7.js?v=1.7.0';s.integrity='sha384-c6Tng9p/51bHHXx0RaWFoyOXGusqGjEs/r9BPxa2qUoFQ5LRLuY01NmhXfqjExsR';s.crossOrigin='anonymous';
-          s.onload=()=>finish(ready());s.onerror=()=>finish(false);document.head.append(s);
-        }).finally(()=>{portalResignationLoader=null;});
-        if(portalResignationLoader){
+        let portalModule;
+        if(!portalResignationAdmin){
           // A slower click must not open over a dialog the operator chose in the meantime.
           if(!automatic){
             const check=()=>{
@@ -840,12 +855,12 @@
             watcher.observe(document.body,portalDialogChanges);
             check();
           }
-          await portalResignationLoader;
+          portalModule=await loadPortalEntry();
           if(watcher&&officialDialogOpen())interrupted=true;
           watcher?.disconnect();watcher=null;
         }
         if(!stillCurrent())return;
-        if(!portalResignationAdmin)portalResignationAdmin=window.OfficialResignAdmin.attach({
+        if(!portalResignationAdmin)portalResignationAdmin=portalModule.attach({
           getContext:portalResignationContext,
           rpc:async (name,args,signal)=>{
             const query=_supabase.rpc(name,args);
@@ -860,25 +875,21 @@
         });
         if(automatic){automaticStarted=true;cancelInitialResignationOpen(automatic);}
         else trigger.disabled=false;
-        const previousTitle=retryAlert?document.getElementById('erpPortalResignDialogTitle'):null;
+        const previousTitle=retryWarning?document.getElementById('erpPortalResignDialogTitle'):null;
         const opening=portalResignationAdmin[kind](requestId,trigger);
         const clearOpenedWarning=()=>{
-          if(!retryAlert||actingChairAlertNode!==retryAlert||!stillCurrent())return;
-          const scope=portalResignationContext(),title=document.getElementById('erpPortalResignDialogTitle');
-          if(!scope.allowed||scope.key!==c.key||!title||title===previousTitle||
-             !title.closest('dialog[open]')||title.textContent!=='이사회 직무대행 순서')return;
-          const alert=document.getElementById('pageAlert');
-          // Replacing the global text creates a new node, even for the same message.
-          actingChairAlertNode=null;
-          if(alert?.firstChild===retryAlert&&alert.textContent===actingChairOpenError&&alert.classList.contains('alert-warning'))clearAlert();
+          if(!retryWarning||!stillCurrent())return;
+          const title=document.getElementById('erpPortalResignDialogTitle');
+          if(!title||title===previousTitle||!title.closest('dialog[open]')||title.textContent!==label.title)return;
+          clearPortalOpenWarning(retryWarning);
         };
         clearOpenedWarning();
         await opening;
         clearOpenedWarning();
       }catch(_){
         if(stillCurrent()&&(!watcher||!officialDialogOpen())){
-          showAlert(acting?actingChairOpenError:'사임 접수 화면을 불러오지 못했습니다.','warning');
-          if(acting)actingChairAlertNode=document.getElementById('pageAlert')?.firstChild??null;
+          showAlert(label.error,'warning');
+          portalOpenWarning={kind,scope:c.key,message:label.error,node:document.getElementById('pageAlert')?.firstChild};
         }
       }
       finally{watcher?.disconnect();if(!automatic)trigger.disabled=false;}
@@ -998,30 +1009,12 @@
       document.getElementById('committeeRecordsTab').disabled=!committeeAllowed();
       document.getElementById('signaturePreparationTab').hidden=!canUseStandaloneSignatureAdmin();
     }
-    function loadSignaturePreparation() {
-      if (window.OfficialSignaturePreparation && window.CoopCheckedUploads) return Promise.resolve();
-      const loadAsset=(path,integrity,ready)=>ready()?Promise.resolve():new Promise((resolve,reject)=>{
-        const s=document.createElement('script');
-        const finish=(error)=>{clearTimeout(timer);s.onload=s.onerror=null;if(error){s.remove();reject(error);}else resolve();};
-        const timer=setTimeout(()=>finish(new Error('SIGNATURE_TOOL_TIMEOUT')),15000);
-        s.src=path;
-        s.integrity=integrity;
-        s.crossOrigin='anonymous';
-        s.onload=()=>finish(ready() ? null : new Error('SIGNATURE_TOOL_UNAVAILABLE'));
-        s.onerror=()=>finish(new Error('SIGNATURE_TOOL_UNAVAILABLE'));
-        document.head.append(s);
-      });
-      if (!signatureLoading)signatureLoading=Promise.allSettled([
-        loadAsset('/shared/checked_upload.js?v=20261004-1','sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv',()=>window.CoopCheckedUploads),
-        loadAsset('/erp/officials_signature_preparation_v1.js?v=20261205-signature-read-1','sha384-F7CbRIHm792oJTv4cId6x8honJShp49YAdNniFO12WXRoCuNWqdHK/Q/ZaeNvCr+',()=>window.OfficialSignaturePreparation)
-      ]).then(results=>{
-        if(results.some(result=>result.status==='rejected'))throw new Error('SIGNATURE_TOOL_UNAVAILABLE');
-      }).finally(()=>{signatureLoading=null;});
-      return signatureLoading;
-    }
     async function selectSignaturePreparation(allowHidden=false){
       if (!canUseStandaloneSignatureAdmin()) return;
       const ticket=++committeeTabRevision, root=document.getElementById('signaturePreparationArea');
+      const coop=currentCoopId,actor=committeeAuthId;
+      const current=()=>ticket===committeeTabRevision&&signatureActive&&canUseStandaloneSignatureAdmin()&&
+        !individualReceiptPageHidden&&(allowHidden||!window.frameElement?.hidden)&&actor===committeeAuthId&&coop===currentCoopId;
       cancelOfficialReads();
       portalResignationAdmin?.close();
       officialRecordEditor?.pause();officialRegistrationChooser?.pause();officialWorkbook?.pause();
@@ -1029,17 +1022,20 @@
       paintOfficialTabs('signature');syncOfficialWriteControls();clearAlert();
       if (!signatureController) root.textContent='서명 준비를 불러오는 중입니다.';
       try {
-        await loadSignaturePreparation();
-        if (ticket!==committeeTabRevision || !signatureActive || !canUseStandaloneSignatureAdmin() || (!allowHidden && window.frameElement?.hidden)) return;
+        const assets=signatureController?null:await Promise.all([
+          loadSignatureEntry(),preloadedSignatureUploads||loadSignatureUploadFallback()
+        ]);
+        if (!current()) return;
         if (!signatureController) {
+          const [createSignature,uploads]=assets;
           root.replaceChildren();
-          signatureController=window.OfficialSignaturePreparation(window.CoopCheckedUploads.install(_supabase),root);
+          signatureController=createSignature(uploads.install(_supabase),root);
         }
-        await signatureController.activate({id:committeeAuthId},currentCoopId,allowHidden);
+        await signatureController.activate({id:actor},coop,allowHidden);
       } catch (_) {
-        if (ticket===committeeTabRevision && signatureActive) {
+        if (current()) {
           if (!signatureController) root.replaceChildren();
-          showAlert('서명 준비를 열지 못했습니다. 탭을 다시 눌러 주세요.','warning');
+          showAlert(signatureOpenError,'warning');
         }
       }
     }
