@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.102
-Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
+Version: v1.2.103
+Change: 2026-12-06 - 총회 자료 신규 업로드 결과 확인과 다음 초안 보존.
 -->
 <html lang="ko">
 <head>
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.102 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.103 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -666,8 +666,9 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
                 <input type="file" id="material-files" class="form-control" accept=".pdf" multiple>
                 <small class="text-muted">총회 자료집 PDF와 부속 참고자료를 함께 올릴 수 있습니다.</small>
             </div>
-            <div style="text-align: right;">
-                <button onclick="uploadAssemblyMaterial()" class="btn btn-submit">업로드</button>
+            <div style="display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;">
+                <span id="assemblyMaterialUploadStatus" role="status" hidden></span>
+                <button type="button" id="assemblyMaterialUploadButton" onclick="uploadAssemblyMaterial()" class="btn btn-submit">업로드</button>
             </div>
         </div>
 
@@ -1218,6 +1219,8 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
             supabase.auth.onAuthStateChange((event, nextSession) => {
                 if (event === 'SIGNED_OUT' || (nextSession?.user?.id && nextSession.user.id !== currentUserId)) {
                     assemblyMaterialsAllowed = false;
+                    pauseAssemblyMaterialUpload();
+                    assemblyMaterialUploadJobs.clear();
                     assemblyMaterialDrafts.clear();
                     invalidateAssemblyMaterials('', false);
                     invalidateMinuteAttachmentVisit();
@@ -4452,7 +4455,11 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
                             window.CoopChatGptEditGuide?.setVisible(document.getElementById('minutes-chatgpt-guide'),true);
                     }).catch(()=>{});
                 }
-            } else paintMinutesWriteSection(kind,open);
+            } else {
+                if (!open) pauseAssemblyMaterialUpload();
+                paintMinutesWriteSection(kind,open);
+                renderAssemblyMaterialUpload();
+            }
             if (open) {
                 if (minutesWriteBaselines.get(kind)?.owner!==owner) checkpointMinutesWrite(kind);
                 const input=document.getElementById(field);
@@ -4505,7 +4512,10 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
                     document.getElementById('govNewMinute').removeAttribute('aria-busy');
                 }
             }
-            if (!isMaterials && materialsPanel.classList.contains('active')) invalidateAssemblyMaterials('', false);
+            if (!isMaterials && materialsPanel.classList.contains('active')) {
+                pauseAssemblyMaterialUpload();
+                invalidateAssemblyMaterials('', false);
+            }
             minutesBtn.classList.toggle('active', isMinutes);
             noticesBtn.classList.toggle('active', isNotices);
             materialsBtn.classList.toggle('active', isMaterials);
@@ -4514,7 +4524,7 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
             materialsPanel.classList.toggle('active', isMaterials);
             if (isMinutes&&(!editorEntry||minutesListFirst())) loadMinutes();
             if (isNotices) loadNotices();
-            if (isMaterials) loadAssemblyMaterials();
+            if (isMaterials) { renderAssemblyMaterialUpload(); loadAssemblyMaterials(); }
         }
         window.switchTab = switchTab;
 
@@ -4781,6 +4791,7 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
             }
             window.ErpWorkspaceResume.register({modules:['minutes'],authorize:async runtime=>{
                 assemblyMaterialsAllowed = false;
+                pauseAssemblyMaterialUpload();
                 invalidateAssemblyMaterials('', false);
                 invalidateMinuteAttachmentVisit();
                 invalidateMinutesList();
@@ -4788,6 +4799,7 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
                 assemblyMinute?.hide();
                 if (minutesListOwner.coopId && minutesListOwner.coopId !== runtime.coop_id) {
                     assemblyMaterialDrafts.clear();
+                    assemblyMaterialUploadJobs.clear();
                     clearNoticeEditDrafts();
                     retireMinutesListFirstEditors();
                     invalidateMinuteOutput();
@@ -4803,7 +4815,10 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
                 if(boardRoute)await refreshBoardContext();
                 const pane=document.querySelector('.tab-panel.active')?.id;
                 if(pane==='tab-notices')await loadNotices();
-                else if(pane==='tab-materials')await loadAssemblyMaterials({allowHidden:true});
+                else if(pane==='tab-materials'){
+                    renderAssemblyMaterialUpload();
+                    await loadAssemblyMaterials({allowHidden:true});
+                }
                 else await loadMinutes({allowHidden:true});
             }});
             if(boardRoute?.stage==='minutes')await openBoardMinuteEditor();
@@ -5117,6 +5132,7 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
             const search = document.getElementById('materials-search');
             if (!search || search.dataset.materialsBound === '1') return;
             search.dataset.materialsBound = '1';
+            bindAssemblyMaterialUpload();
             search.addEventListener('input', () => {
                 const query = assemblyMaterialSearch();
                 if (query === assemblyMaterialShownQuery) return;
@@ -5130,11 +5146,15 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
             });
             const suspend = () => {
                 if (!document.getElementById('tab-materials')?.classList.contains('active')) return;
+                pauseAssemblyMaterialUpload();
                 assemblyMaterialNeedsResume = true;
                 invalidateAssemblyMaterials('총회 자료를 다시 조회해 주세요.', true);
             };
             const resume = () => {
-                if (assemblyMaterialNeedsResume && assemblyMaterialsVisible() && assemblyMaterialOwner()) void loadAssemblyMaterials();
+                if (assemblyMaterialsVisible() && assemblyMaterialOwner()) {
+                    renderAssemblyMaterialUpload();
+                    if (assemblyMaterialNeedsResume) void loadAssemblyMaterials();
+                }
             };
             document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); else resume(); });
             window.addEventListener('pagehide', suspend);
@@ -5515,62 +5535,316 @@ Change: 2026-12-06 - 총회 자료 목록과 공개 범위 저장 결과 확인.
             }
         };
 
-        window.uploadAssemblyMaterial = async () => {
-            const title = (document.getElementById('material-title')?.value || '').trim();
-            const content = normalizeMinuteContent((document.getElementById('material-content')?.value || '').trim());
-            const materialDate = document.getElementById('material-date')?.value || '';
-            const visibility = document.getElementById('material-visibility')?.value || 'OFFICIALS';
-            if (!title) return showToast('자료집 제목을 입력하세요.');
+        const ASSEMBLY_UPLOAD_FIELDS = ['title','content','date','visibility','files'];
+        const ASSEMBLY_UPLOAD_RECEIPT_FIELDS = 'id,coop_id,doc_type,author_id,published_at';
+        const assemblyMaterialUploadJobs = new Map();
+        const assemblyMaterialUploadMessages = new Map();
+        let assemblyMaterialUploadVisit = 0;
+        let assemblyMaterialUploadDraftRevision = 0;
 
-            const fileInput = document.getElementById('material-files');
-            const files = Array.from(fileInput?.files || []);
-            if (files.length === 0) return showToast('PDF 자료를 1개 이상 선택하세요.');
-
-            const { urls, error: fileErr } = await MinutesService.uploadMinuteFiles(files);
-            if (fileErr) {
-                showToast(fileErr.message || '첨부 업로드 실패');
-                return;
+        function assemblyUploadPanel() { return document.getElementById('minutes-material-editor'); }
+        function assemblyUploadVisible() { return assemblyMaterialsVisible() && assemblyUploadPanel()?.hidden === false; }
+        function assemblyUploadKey(owner) { return 'erp.assembly-material-upload.v1:' + JSON.stringify([owner.userId,owner.coopId]); }
+        function bindAssemblyMaterialUpload() {
+            const root = assemblyUploadPanel();
+            if (!root || root.dataset.uploadBound === '1') return;
+            root.dataset.uploadBound = '1';
+            const change = event => {
+                if (ASSEMBLY_UPLOAD_FIELDS.some(name => event.target.id === 'material-' + name)) ++assemblyMaterialUploadDraftRevision;
+            };
+            root.addEventListener('input', change);
+            root.addEventListener('change', change);
+        }
+        function pauseAssemblyMaterialUpload() {
+            ++assemblyMaterialUploadVisit;
+            for (const job of assemblyMaterialUploadJobs.values()) {
+                job.read?.controller.abort();
+                job.read = null;
             }
-
-            let createdAt = null;
-            if (materialDate) {
-                const kstDate = new Date(`${materialDate}T00:00:00+09:00`);
-                if (!Number.isNaN(kstDate.getTime())) {
-                    createdAt = kstDate.toISOString();
+        }
+        function assemblyUploadDraft() {
+            const nodes = ASSEMBLY_UPLOAD_FIELDS.map(name => document.getElementById('material-' + name));
+            return { nodes, values:nodes.slice(0,4).map(node=>node.value), files:Array.from(nodes[4].files),
+                revision:assemblyMaterialUploadDraftRevision };
+        }
+        function assemblyUploadDraftMatches(saved) {
+            const now = assemblyUploadDraft();
+            return saved && saved.revision === now.revision && saved.nodes.every((node,i)=>node === now.nodes[i])
+                && saved.values.every((value,i)=>value === now.values[i])
+                && saved.files.length === now.files.length && saved.files.every((file,i)=>file === now.files[i]);
+        }
+        function resetAssemblyUploadDraft(saved) {
+            if (!assemblyUploadDraftMatches(saved)) return;
+            const [title,content,date,visibility,files] = saved.nodes;
+            title.value = content.value = date.value = files.value = '';
+            visibility.value = 'OFFICIALS';
+            ++assemblyMaterialUploadDraftRevision;
+            checkpointMinutesWrite('material');
+        }
+        function readAssemblyUploadMarker(key) {
+            let data;
+            try { data = JSON.parse(sessionStorage.getItem(key)); } catch (_) {}
+            const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+            return uuid.test(data?.id || '') && uuid.test(data?.lease || '')
+                && ['ready','file','document'].includes(data.stage) && Number.isSafeInteger(data.slot) && data.slot >= 0 ? data : null;
+        }
+        function persistAssemblyUpload(job) {
+            try {
+                sessionStorage.setItem(job.key, JSON.stringify({id:job.id,lease:job.lease,stage:job.stage,slot:job.slot}));
+                job.persisted = true;
+            } catch (_) {}
+        }
+        function ownsAssemblyUpload(job) {
+            if (assemblyMaterialUploadJobs.get(job.key) !== job) return false;
+            if (!job.persisted) return true;
+            const marker = readAssemblyUploadMarker(job.key);
+            return marker?.id === job.id && marker?.lease === job.lease;
+        }
+        function assemblyUploadRecord(owner) {
+            const key = assemblyUploadKey(owner);
+            const existing = assemblyMaterialUploadJobs.get(key);
+            if (existing && ownsAssemblyUpload(existing)) return existing;
+            const marker = readAssemblyUploadMarker(key);
+            if (!marker) return null;
+            return { ...marker, key, persisted:true, restored:true, actor:owner.userId, coop:owner.coopId };
+        }
+        function assemblyUploadStatusFor(job) {
+            if (job?.read) return '이전 업로드 결과를 확인하는 중…';
+            if (job?.running) return job.stage === 'document' ? '총회 자료를 등록하는 중…' : '총회 자료를 업로드하는 중…';
+            if (job?.message) return job.message;
+            return job ? '이전 업로드 결과를 먼저 확인해 주세요.' : '';
+        }
+        function renderAssemblyMaterialUpload() {
+            const button = document.getElementById('assemblyMaterialUploadButton');
+            if (!button || !assemblyUploadVisible()) return;
+            const owner = assemblyMaterialOwner();
+            const job = owner && assemblyUploadRecord(owner);
+            const busy = !!(job?.running || job?.read);
+            button.disabled = !owner || busy;
+            button.setAttribute('aria-busy', String(busy));
+            button.textContent = job?.read ? '확인 중…' : job?.running ? '처리 중…'
+                : job?.stage === 'ready' && job.draft ? '이전 자료 계속' : job ? '결과 다시 확인' : '업로드';
+            const status = document.getElementById('assemblyMaterialUploadStatus');
+            status.textContent = job ? assemblyUploadStatusFor(job)
+                : owner ? assemblyMaterialUploadMessages.get(assemblyUploadKey(owner)) || '' : '';
+            status.hidden = !status.textContent;
+        }
+        function assemblyUploadObject(job, slot = job.slot) {
+            return 'minutes/' + job.coop + '/' + job.id + '_' + slot + '.pdf';
+        }
+        function assemblyUploadFileRejected(code) {
+            // These checked-upload responses occur before a Storage write.
+            // UPLOAD_FORBIDDEN also wraps Storage transport errors; its receipt is ambiguous.
+            return /^(?:FILE_[A-Z_]+|IMAGE_REQUIRED|UPLOAD_BUCKET|UPLOAD_PATH|UPLOAD_LIMIT)$/.test(code || '');
+        }
+        function assemblyUploadReceipt(job, signal) {
+            return supabase.from('minutes').select(ASSEMBLY_UPLOAD_RECEIPT_FIELDS)
+                .eq('id',job.id).eq('coop_id',job.coop).eq('doc_type','ASSEMBLY_MATERIAL').eq('author_id',job.actor)
+                .abortSignal(signal).maybeSingle();
+        }
+        function completeAssemblyUpload(job, message, saved = false) {
+            if (!ownsAssemblyUpload(job)) return;
+            try { sessionStorage.removeItem(job.key); } catch (_) {}
+            assemblyMaterialUploadJobs.delete(job.key);
+            assemblyMaterialUploadMessages.set(job.key, message);
+            if (saved) {
+                resetAssemblyUploadDraft(job.draft);
+                void loadAssemblyMaterials();
+            }
+            renderAssemblyMaterialUpload();
+        }
+        function assemblyUploadStage(job, stage) {
+            if (!ownsAssemblyUpload(job)) return;
+            job.stage = stage;
+            persistAssemblyUpload(job);
+        }
+        async function verifyAssemblyMaterialUpload(job, owner) {
+            if (job.read || job.running || !ownsAssemblyUpload(job)) return;
+            const request = { controller:new AbortController() };
+            const visit = assemblyMaterialUploadVisit;
+            const current = () => job.read === request && ownsAssemblyUpload(job) && visit === assemblyMaterialUploadVisit
+                && assemblyUploadVisible() && assemblyMaterialOwner() === owner;
+            const fileOnly = job.stage === 'file' && !!job.draft;
+            job.read = request;
+            renderAssemblyMaterialUpload();
+            try {
+                const result = await boundedMinutesRead(signal => fileOnly
+                    ? supabase.storage.from('attachments').info(assemblyUploadObject(job))
+                    : assemblyUploadReceipt(job, signal), request.controller, ASSEMBLY_MATERIAL_DEADLINE);
+                if (!current()) return;
+                if (fileOnly) {
+                    const path = assemblyUploadObject(job);
+                    const data = result?.data;
+                    const name = data?.name || data?.key || '';
+                    const expectedSize = job.draft.files[job.slot].size;
+                    const size = data?.size ?? data?.metadata?.size;
+                    if (job.fileAcknowledged || (!result?.error && data
+                        && (name === path || name === path.split('/').pop() || name === 'attachments/' + path)
+                        && (size == null || Number(size) === expectedSize))) {
+                        job.slot++;
+                        assemblyUploadStage(job,'ready');
+                        job.message = '앞서 전송한 PDF를 찾았습니다. 다시 올리지 않고 이전 자료를 계속 등록할 수 있습니다.';
+                    } else {
+                        // A missing object does not prove the earlier request cannot still complete.
+                        job.message = '아직 PDF 전송 결과를 확인하지 못했습니다. 파일을 다시 올리지 않았습니다.';
+                        if (!job.fileSending && assemblyUploadFileRejected(job.fileError)) {
+                            completeAssemblyUpload(job, 'PDF를 저장하지 못했습니다. 파일을 확인한 뒤 선택해 주세요.');
+                        }
+                    }
+                    return;
+                }
+                if (!result || result.error) {
+                    job.message = '총회 자료 등록 결과를 확인하지 못했습니다. 다시 확인해 주세요.';
+                    return;
+                }
+                const row = result.data;
+                if (matchesAssemblyMaterial(row, owner, job.id) && row.author_id === job.actor) {
+                    completeAssemblyUpload(job, row.published_at ? '총회 자료가 배포되었습니다.' : '자료가 등록되어 있습니다. 현재 비공개 상태입니다.', true);
+                } else if (row) {
+                    job.message = '요청한 자료의 등록 결과를 확인하지 못했습니다.';
+                } else if (job.stage !== 'document' && !job.draft && row === null) {
+                    // The prior page never submitted the document. Taking its lease
+                    // prevents that page from submitting after this check.
+                    completeAssemblyUpload(job, '앞선 자료는 등록되지 않았습니다. PDF를 다시 선택해 주세요.');
+                } else if (job.rejected && row === null) {
+                    assemblyUploadStage(job,'ready');
+                    job.message = '앞선 등록이 반영되지 않았습니다. PDF를 다시 올리지 않고 등록을 이어갈 수 있습니다.';
+                } else {
+                    job.message = '아직 등록 결과가 확인되지 않았습니다. 다시 올리지 말고 결과를 확인해 주세요.';
+                }
+            } catch (error) {
+                if (current()) job.message = error?.code === 'MINUTES_READ_TIMEOUT'
+                    ? '결과 조회 시간이 길어지고 있습니다. 다시 확인해 주세요.' : '이전 업로드 결과를 확인하지 못했습니다. 다시 확인해 주세요.';
+            } finally {
+                if (job.read === request) {
+                    job.read = null;
+                    if (assemblyMaterialOwner() === owner) renderAssemblyMaterialUpload();
                 }
             }
-
-            const payload = {
-                title,
-                content,
-                doc_type: 'ASSEMBLY_MATERIAL',
-                receiver: null,
-                via: null,
-                visibility,
-                requires_sign: false,
-                status: 'CLOSED',
-                author_id: currentUserId,
-                file_urls: urls.length ? urls : null,
-                signer_ids: null,
-                published_at: new Date().toISOString(),
-                published_by: currentUserId
-            };
-            if (createdAt) payload.created_at = createdAt;
-
-            const { error } = await createOfficialMinuteWithDocNoRetry(payload);
-            if (error) {
-                showToast(error.message || '총회 자료 저장 실패');
-                return;
+        }
+        async function runAssemblyMaterialUpload(job, owner) {
+            const visit = assemblyMaterialUploadVisit;
+            const current = () => ownsAssemblyUpload(job) && visit === assemblyMaterialUploadVisit
+                && assemblyUploadVisible() && assemblyMaterialOwner() === owner;
+            job.running = true;
+            job.message = '';
+            let verify = false;
+            renderAssemblyMaterialUpload();
+            try {
+                const session = await boundedMinutesRead(() => MinutesService.getSession(), new AbortController(), ASSEMBLY_MATERIAL_DEADLINE);
+                if (!current()) return;
+                if (session?.user?.id !== job.actor) {
+                    job.message = '현재 로그인 상태를 확인하지 못했습니다. 이전 자료를 다시 확인해 주세요.';
+                    return;
+                }
+                const { values:[title,content,date,visibility], files } = job.draft;
+                while (job.slot < files.length && current()) {
+                    const slot = job.slot;
+                    const path = assemblyUploadObject(job, slot);
+                    assemblyUploadStage(job,'file');
+                    job.fileError = '';
+                    job.fileAcknowledged = false;
+                    job.fileSending = true;
+                    // The checked-upload client still validates the exact PDF and
+                    // uses the caller's existing bucket policy. Never replace an object.
+                    const send = Promise.resolve().then(() => current()
+                        ? supabase.storage.from('attachments').upload(path, files[slot], { upsert:false }) : null)
+                        .catch(() => null).then(result => {
+                            if (job.slot === slot) {
+                                job.fileSending = false;
+                                job.fileError = result?.error?.code || '';
+                                job.fileAcknowledged = !result?.error && !!result?.data
+                                    && (result.data.path === path || result.data.fullPath === 'attachments/' + path);
+                            }
+                            return result;
+                        });
+                    const result = await boundedMinutesRead(() => send, new AbortController(), ASSEMBLY_MATERIAL_DEADLINE).catch(() => null);
+                    if (!ownsAssemblyUpload(job)) return;
+                    if (assemblyUploadFileRejected(result?.error?.code)) {
+                        if (current()) completeAssemblyUpload(job, result.error.message || 'PDF를 저장하지 못했습니다. 파일을 확인해 주세요.');
+                        return;
+                    }
+                    if (!result?.error && result?.data && (result.data.path === path || result.data.fullPath === 'attachments/' + path)) {
+                        job.slot++;
+                        assemblyUploadStage(job,'ready');
+                    } else {
+                        verify = true;
+                        return;
+                    }
+                }
+                if (!current()) return;
+                const refs = files.map((file,slot) => 'attachments/' + assemblyUploadObject(job,slot)
+                    + '?display_name=' + encodeURIComponent(file.name.trim().normalize('NFC')));
+                const payload = {
+                    id:job.id, coop_id:job.coop, title:title.trim(), content:normalizeMinuteContent(content.trim()),
+                    doc_type:'ASSEMBLY_MATERIAL', receiver:null, via:null, visibility, requires_sign:false, status:'CLOSED',
+                    author_id:job.actor, file_urls:JSON.stringify(refs), signer_ids:null, published_by:job.actor
+                };
+                if (date) {
+                    const kst = new Date(date + 'T00:00:00+09:00');
+                    if (!Number.isNaN(kst.getTime())) payload.created_at = kst.toISOString();
+                }
+                for (let n=0; n<5 && current(); n++) {
+                    const docNo = await boundedMinutesRead(() => generateMinuteDocNo(), new AbortController(), ASSEMBLY_MATERIAL_DEADLINE);
+                    if (!current()) return;
+                    if (!docNo) {
+                        job.message = '문서번호를 확인하지 못했습니다. 이전 자료 등록을 이어서 시도해 주세요.';
+                        return;
+                    }
+                    job.rejected = false;
+                    assemblyUploadStage(job,'document');
+                    const result = await boundedMinutesRead(() => current()
+                        ? supabase.from('minutes').insert({...payload,doc_no:docNo,published_at:new Date().toISOString()}) : null,
+                        new AbortController(), ASSEMBLY_MATERIAL_DEADLINE).catch(() => null);
+                    if (!ownsAssemblyUpload(job)) return;
+                    if (result?.status === 409 && isMinuteDocNoConflictError(result.error)) {
+                        // Only an explicit doc-number unique violation aborted that insert.
+                        // Re-number the same ID, without sending a PDF again.
+                        assemblyUploadStage(job,'ready');
+                        continue;
+                    }
+                    const code = result?.error?.code || '';
+                    job.rejected = /^(?:22|23|42|PT)[0-9A-Z]{3}$/.test(code) && code !== '23505'
+                        && result.status >= 400 && result.status < 500;
+                    verify = true;
+                    return;
+                }
+                if (current()) job.message = '문서번호를 확인하지 못했습니다. 이전 자료 등록을 이어서 시도해 주세요.';
+            } catch (_) {
+                if (current()) job.message = '등록 준비를 끝내지 못했습니다. 이전 자료를 계속해 주세요.';
+            } finally {
+                job.running = false;
+                const active = assemblyMaterialOwner();
+                if (active && ownsAssemblyUpload(job) && assemblyUploadKey(active) === job.key) renderAssemblyMaterialUpload();
+                if (verify && current()) await verifyAssemblyMaterialUpload(job, owner);
             }
-
-            showToast('총회 자료가 배포되었습니다.');
-            document.getElementById('material-title').value = '';
-            document.getElementById('material-content').value = '';
-            document.getElementById('material-date').value = '';
-            document.getElementById('material-visibility').value = 'OFFICIALS';
-            if (fileInput) fileInput.value = '';
-            checkpointMinutesWrite('material');
-            loadAssemblyMaterials();
+        }
+        window.uploadAssemblyMaterial = async () => {
+            const owner = assemblyMaterialOwner();
+            if (!owner || !assemblyUploadVisible()) return;
+            let job = assemblyUploadRecord(owner);
+            if (job) {
+                if (job.restored) {
+                    job.restored = false;
+                    job.lease = crypto.randomUUID();
+                    assemblyMaterialUploadJobs.set(job.key,job);
+                    persistAssemblyUpload(job);
+                }
+                if (job.running || job.read) return;
+                if (job.stage === 'ready' && job.draft) return runAssemblyMaterialUpload(job,owner);
+                return verifyAssemblyMaterialUpload(job,owner);
+            }
+            const draft = assemblyUploadDraft();
+            if (!draft.values[0].trim()) return showToast('자료집 제목을 입력하세요.');
+            if (!draft.files.length) return showToast('PDF 자료를 1개 이상 선택하세요.');
+            if (draft.files.some(file=>!file.size || !/\.pdf$/i.test(file.name))) return showToast('비어 있지 않은 PDF를 선택해 주세요.');
+            if (!assemblyVisibilityValues.has(draft.values[3])) return showToast('배포 범위를 다시 선택하세요.');
+            const key = assemblyUploadKey(owner);
+            job = {id:crypto.randomUUID(),lease:crypto.randomUUID(),stage:'ready',slot:0,key,draft,actor:owner.userId,coop:owner.coopId};
+            assemblyMaterialUploadMessages.delete(key);
+            assemblyMaterialUploadJobs.set(key,job);
+            persistAssemblyUpload(job);
+            return runAssemblyMaterialUpload(job, owner);
         };
 
         // [기능] 상태 변경
