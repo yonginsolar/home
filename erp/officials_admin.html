@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.17 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.18 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -695,7 +695,8 @@
     function officialWriteAllowed(){return !signatureActive && officialDataAuthorized && officialWriteAuthorized && !!currentCoopId && !!committeeAuthId && !window.frameElement?.hidden;}
     function officialRecordContext(){return {allowed:officialWriteAllowed()&&!committeeActive,key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision])};}
     let portalResignationAdmin=null,portalResignationLoader=null;
-    let initialResignationOpen=null;
+    let initialResignationOpen=null,portalDialogIntent=0;
+    const portalDialogChanges={subtree:true,childList:true,attributes:true,attributeFilter:['open','class','hidden','aria-hidden','aria-modal']};
     const actingChairOpenError='직무대행 순서 화면을 불러오지 못했습니다';
     let actingChairAlertNode=null;
     function portalResignationContext(){
@@ -720,28 +721,42 @@
       }};
       pending.observer=new MutationObserver(()=>{if(!pending.canOpen())cancelInitialResignationOpen(pending);});
       initialResignationOpen=pending;
-      pending.observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','class','hidden','aria-hidden','aria-modal']});
+      pending.observer.observe(document.body,portalDialogChanges);
       return pending;
     }
     async function openPortalResignationAdmin(kind,trigger,requestId,automatic=null){
       const c=portalResignationContext();if(!c.allowed||(automatic?!automatic.canOpen():trigger.disabled))return;
       const acting=kind==='acting', retryAlert=acting?actingChairAlertNode:null;
-      let automaticStarted=false;
+      const intent=automatic?portalDialogIntent:++portalDialogIntent;
+      let automaticStarted=false,interrupted=false,watcher=null;
       const stillCurrent=()=>{
         const scope=portalResignationContext();
-        return scope.allowed&&scope.key===c.key&&(!automatic||automaticStarted||automatic.canOpen());
+        return !interrupted&&intent===portalDialogIntent&&scope.allowed&&scope.key===c.key&&(!automatic||automaticStarted||automatic.canOpen());
       };
       if(!automatic){cancelInitialResignationOpen();trigger.disabled=true;}
       try{
-        const ready=()=>window.OfficialResignAdmin?.version==='1.5.0'&&typeof window.OfficialResignAdmin.attach==='function';
+        const ready=()=>window.OfficialResignAdmin?.version==='1.6.0'&&typeof window.OfficialResignAdmin.attach==='function';
         if(!ready()&&!portalResignationLoader)portalResignationLoader=new Promise((resolve,reject)=>{
           const s=document.createElement('script');
           const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok)resolve();else{s.remove();reject(Error('ASSET'));}};
           const timer=setTimeout(()=>finish(false),10000);
-          s.src='/erp/official_resign_admin_v1_5.js?v=1.5.0';s.integrity='sha384-wrntui7OdA67RX4/TmdsLhn6y2DSG7ZElujtBWFahszXb347MXPAqJ0MwqK56o5Z';s.crossOrigin='anonymous';
+          s.src='/erp/official_resign_admin_v1_6.js?v=1.6.0';s.integrity='sha384-Yr3fkKLBRpmGHmWqEIeiViayjZZZNRhJ6ywAF/HFfTLBhHbOI63TVlF1nQucHTrX';s.crossOrigin='anonymous';
           s.onload=()=>finish(ready());s.onerror=()=>finish(false);document.head.append(s);
         }).finally(()=>{portalResignationLoader=null;});
-        if(portalResignationLoader)await portalResignationLoader;
+        if(portalResignationLoader){
+          // A slower click must not open over a dialog the operator chose in the meantime.
+          if(!automatic){
+            const check=()=>{
+              if(!stillCurrent()||officialDialogOpen()){interrupted=true;watcher?.disconnect();}
+            };
+            watcher=new MutationObserver(check);
+            watcher.observe(document.body,portalDialogChanges);
+            check();
+          }
+          await portalResignationLoader;
+          if(watcher&&officialDialogOpen())interrupted=true;
+          watcher?.disconnect();watcher=null;
+        }
         if(!stillCurrent())return;
         if(!portalResignationAdmin)portalResignationAdmin=window.OfficialResignAdmin.attach({
           getContext:portalResignationContext,
@@ -761,7 +776,7 @@
         const previousTitle=retryAlert?document.getElementById('erpPortalResignDialogTitle'):null;
         const opening=portalResignationAdmin[kind](requestId,trigger);
         const clearOpenedWarning=()=>{
-          if(!retryAlert||actingChairAlertNode!==retryAlert)return;
+          if(!retryAlert||actingChairAlertNode!==retryAlert||!stillCurrent())return;
           const scope=portalResignationContext(),title=document.getElementById('erpPortalResignDialogTitle');
           if(!scope.allowed||scope.key!==c.key||!title||title===previousTitle||
              !title.closest('dialog[open]')||title.textContent!=='이사회 직무대행 순서')return;
@@ -774,12 +789,12 @@
         await opening;
         clearOpenedWarning();
       }catch(_){
-        if(stillCurrent()){
+        if(stillCurrent()&&(!watcher||!officialDialogOpen())){
           showAlert(acting?actingChairOpenError:'사임 접수 화면을 불러오지 못했습니다.','warning');
           if(acting)actingChairAlertNode=document.getElementById('pageAlert')?.firstChild??null;
         }
       }
-      finally{if(!automatic)trigger.disabled=false;}
+      finally{watcher?.disconnect();if(!automatic)trigger.disabled=false;}
     }
     for(const [id,kind] of [['portalResignationQueue','queue'],['officialActingChairOrder','acting']])
       document.getElementById(id).onclick=event=>openPortalResignationAdmin(kind,event.currentTarget);
