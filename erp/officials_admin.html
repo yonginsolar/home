@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.15 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.16 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -61,7 +61,7 @@
     .official-filter-btn.active { background:#0d6efd; border-color:#0d6efd; color:#fff; }
     .overlay-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:1080; display:flex; align-items:center; justify-content:center; padding:20px; }
     .overlay-panel { width:min(980px, 100%); max-height:calc(100vh - 40px); overflow:auto; background:#fff; border-radius:18px; box-shadow:0 24px 80px rgba(15,23,42,.24); padding:24px; }
-    #electionImportListFeedback:not([hidden]) { display:flex; }
+    #electionImportListFeedback:not([hidden]), #electionRegistrationFeedback:not([hidden]) { display:flex; }
     #previewElectionImportBtn { min-inline-size: 8.5rem; }
     .official-register-choice:not([open]) { display:none !important; }
     .official-register-choice { box-sizing:border-box; width:min(420px,calc(100% - 24px)); height:min(15rem,calc(100dvh - 24px)); max-width:none; max-height:none; inset:0; margin:auto; padding:clamp(12px,4vw,22px); border:1px solid var(--erp-border-strong,#cad3dc); border-radius:14px; background:var(--erp-card-bg,#fff); color:var(--erp-text,#172638); overflow:auto; overscroll-behavior:contain; }
@@ -642,6 +642,11 @@
         <button type="button" class="btn btn-outline-primary btn-sm" id="previewElectionImportBtn" onclick="previewElectionImport()" disabled>미리보기</button>
         <button type="button" class="btn btn-primary btn-sm" id="saveElectionImportBtn" onclick="saveElectionImport()" disabled>당선자 등록</button>
       </div>
+      <div class="flex-wrap align-items-center gap-2 mb-3" id="electionRegistrationFeedback" hidden>
+        <span class="small fw-semibold" id="electionRegistrationTarget" hidden></span>
+        <span class="helper" id="electionRegistrationStatus" role="status"></span>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="checkElectionRegistrationBtn" onclick="checkElectionRegistration()" hidden>결과 다시 확인</button>
+      </div>
       <div class="form-check mb-3 d-none" id="saveAndOpenSignatureWrap">
         <input class="form-check-input" type="checkbox" id="saveAndOpenSignature">
         <label class="form-check-label small fw-bold" for="saveAndOpenSignature">저장 후 서명 관리로 이동</label>
@@ -983,8 +988,8 @@
     let importableElections = [];
     let currentElectionImportPreview = null;
     let electionImportPreviewRevision = 0;
-    let electionImportPending = false;
     let electionImportView = null;
+    const electionRegistrationStates = new Map();
     let officialRowsCache = [];
     let activeOfficialCategoryFilter = 'all';
     let pendingEndOfficial = null;
@@ -1351,11 +1356,17 @@
       const modal=document.getElementById('electionImportModal');
       const returnFocus=restoreFocus&&electionImportViewCurrent(view)&&modal.contains(document.activeElement);
       resetElectionImportUi();
+      const check=view.registrationCheck;view.registrationCheck=null;
+      if(check){
+        if(view.registration?.job===check.job&&check.job.phase==='checking')check.job.phase='waiting';
+        check.control.abort();
+      }
       electionImportView=null;
       view.listRead?.abort();
       modal.classList.add('d-none');
       document.getElementById('importElectionSelect').replaceChildren();
       setElectionImportListStatus('');
+      setElectionRegistrationStatus('');
       resetElectionImportTerms();syncElectionImportControls();
       window.ErpWorkspaceResume?.checkpoint(modal);
       if(returnFocus&&view.trigger?.getClientRects().length)view.trigger.focus({preventScroll:true});
@@ -1397,11 +1408,20 @@
       const loading=current&&!!view.previewRead;
       choose.disabled=!ready;
       for(const id of ['importOfficialTermStart','importOfficialTermEnd'])document.getElementById(id).disabled=!ready||loading;
-      document.getElementById('previewElectionImportBtn').disabled=!ready||loading||electionImportPending;
+      document.getElementById('previewElectionImportBtn').disabled=!ready||loading;
       document.getElementById('electionImportNotice').hidden=!ready;
       document.getElementById('electionImportPreview').hidden=!ready;
       const retry=document.getElementById('retryElectionImportListBtn');
       retry.hidden=retry.disabled=!current||view.listState!=='failed';
+      const job=current?view.registration?.job:null;
+      const target=document.getElementById('electionRegistrationTarget');
+      const requestedElection=job?.election||(current?view.registrationStatusElection:null);
+      target.hidden=!requestedElection||choose.value===requestedElection;
+      target.textContent=target.hidden?'':([...choose.options].find(o=>o.value===requestedElection)?.textContent||'이전에 요청한 선거');
+      const check=document.getElementById('checkElectionRegistrationBtn');
+      check.hidden=check.disabled=job?.phase!=='waiting'||!!view?.registrationCheck;
+      document.getElementById('saveElectionImportBtn').textContent=job?.phase==='sending'?'저장 중…':
+        job?.phase==='checking'?'결과 확인 중…':'당선자 등록';
       syncElectionImportSubmit();
     }
     function setElectionImportListStatus(message,error=false) {
@@ -1423,12 +1443,17 @@
       if(!automatic)cancelInitialResignationOpen();
       if(electionImportViewCurrent(electionImportView)||(automatic&&officialDialogOpen()))return;
       if(electionImportView)closeElectionImportModal(false);
+      const registration=electionRegistrationState();
       const view={owner:scope.key,requestedId:typeof requestedId==='string'?requestedId:'',trigger:document.getElementById('importElectionWinnersBtn'),
+        registration,registrationCheck:null,recoveryElection:registration?.job?.election,completedElection:null,
         listState:'idle',listRead:null,previewRead:null};
       electionImportView=view;
       resetElectionImportUi();resetElectionImportTerms();updateElectionImportFollowupOptions();
       document.getElementById('electionImportModal').classList.remove('d-none');
       document.getElementById('electionImportClose').focus({preventScroll:true});
+      setElectionRegistrationStatus(registration?.storageInvalid?'등록 결과를 확인할 수 있도록 브라우저 저장소 설정을 확인해 주세요.':
+        registration?.job?.phase==='sending'?'당선자를 등록하고 있습니다.':'',registration?.storageInvalid?'danger':'');
+      if(registration?.job?.phase==='waiting')void checkElectionRegistration();
       await loadElectionImportList(view);
     }
 
@@ -1456,6 +1481,7 @@
         if(!fresh())return;
         if(error||!Array.isArray(data))throw error||Error('ELECTION_LIST_UNAVAILABLE');
         select.replaceChildren(...data.map(row=>new Option(row.title+' · '+(row.status==='PUBLISHED'?'결과 공포':'투표 종료'),row.id)));
+        if(!view.requestedId&&view.recoveryElection&&[...select.options].some(o=>o.value===view.recoveryElection))select.value=view.recoveryElection;
         view.listState='ready';
         setElectionImportListStatus(data.length?'':'불러올 선거가 없습니다.');
         showLinkedPreview=!!view.requestedId&&select.value===view.requestedId;
@@ -1531,15 +1557,17 @@
     function syncElectionImportSubmit() {
       const button=document.getElementById('saveElectionImportBtn');
       const data=currentElectionImportPreview;
+      const view=electionImportView,registration=view?.registration;
       const a=document.getElementById('importOfficialTermStart').value,b=document.getElementById('importOfficialTermEnd').value;
-      button.disabled=!!electionImportPending || !!electionImportView?.previewRead || !data?.rows?.length || !a || !b || a>b || data.rows.some(row=>!row.member_id)
+      button.disabled=!registration || registration.storageInvalid || !!registration.job || !!view?.registrationCheck || !!view?.previewRead
+        || view?.completedElection===data?.id || !data?.rows?.length || !a || !b || a>b || data.rows.some(row=>!row.member_id)
         || data.districts.some(d=>!d.role?.value) || !electionImportMatches(data.owner,data.id,data.generation);
     }
 
     async function previewElectionImport() {
       const select=document.getElementById('importElectionSelect'), id=select?.value;
       const view=electionImportView;
-      if(!id||!electionImportViewCurrent(view)||view.listState!=='ready'||view.previewRead||electionImportPending)return;
+      if(!id||!electionImportViewCurrent(view)||view.listState!=='ready'||view.previewRead)return;
       const revision=++electionImportPreviewRevision, owner=view.owner, control=view.previewRead=new AbortController();
       const fresh=()=>view.previewRead===control&&electionImportMatches(owner,id,revision);
       const root=document.getElementById('electionImportPreview'), errors=document.getElementById('electionImportError');
@@ -1581,32 +1609,131 @@
       }
     }
 
-    async function saveElectionImport() {
-      const button=document.getElementById('saveElectionImportBtn');
-      const data=currentElectionImportPreview;
-      if (!data || button.disabled || electionImportPending || !electionImportMatches(data.owner,data.id,data.generation)) return;
-      const p_start=document.getElementById('importOfficialTermStart').value, p_end=document.getElementById('importOfficialTermEnd').value;
-      const p_assignments=Object.fromEntries(data.districts.map(d=>[d.id,{role:d.role.value,registered:d.registered.checked}]));
-      const followup=document.getElementById('saveAndOpenSignature')?.checked;
-      const errors=document.getElementById('electionImportError');
-      electionImportPending=true;syncElectionImportSubmit();
-      button.textContent='저장 중…';errors.textContent='';
-      try {
-        const {data:receipt,error}=await _supabase.rpc('register_checked_election_winners',{
-          p_election:data.id,p_revision:data.revision,p_assignments,p_start,p_end
-        });
-        if (!electionImportMatches(data.owner,data.id,data.generation)) return;
-        if (error) throw error;
-        if (!Number.isInteger(receipt?.added) || !Number.isInteger(receipt?.skipped)) throw new Error('등록 결과를 다시 확인해 주세요.');
-        closeElectionImportModal();
-        showAlert('당선자 등록: 신규 '+receipt.added+'명, 기존 '+receipt.skipped+'명','success');
-        await loadOfficials();
-        if (followup && canUseStandaloneSignatureAdmin() && data.owner===officialRecordContext().key) openSignatureManagement();
-      } catch (error) {
-        if (electionImportMatches(data.owner,data.id,data.generation)) errors.textContent=electionImportError(error);
-      } finally {
-        electionImportPending=false;button.textContent='당선자 등록';syncElectionImportControls();
+    function setElectionRegistrationStatus(message,tone='') {
+      const status=document.getElementById('electionRegistrationStatus');
+      status.textContent=message;
+      status.classList.toggle('text-danger',tone==='danger');
+      status.classList.toggle('text-success',tone==='success');
+      document.getElementById('electionRegistrationFeedback').hidden=!message;
+    }
+
+    const electionRegistrationUuid=id=>typeof id==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+    function electionRegistrationState() {
+      const actor=committeeAuthId,coop=currentCoopId;
+      if(!electionRegistrationUuid(actor)||!electionRegistrationUuid(coop))return null;
+      const key='erp:election-registration-receipt:v1:'+actor+':'+coop;
+      if(electionRegistrationStates.has(key))return electionRegistrationStates.get(key);
+      const state={key,actor,coop,job:null,storageInvalid:false};
+      // Do not store names, terms, assignments or results in the browser.
+      try{
+        const saved=JSON.parse(sessionStorage.getItem(key)||'null');
+        if(saved!==null){
+          if(!electionRegistrationUuid(saved.id)||!electionRegistrationUuid(saved.election))throw Error('INVALID_RECEIPT');
+          state.job={id:saved.id,election:saved.election,phase:'waiting'};
+        }
+      }catch(_){state.storageInvalid=true;}
+      electionRegistrationStates.set(key,state);return state;
+    }
+
+    function electionRegistrationArgs(state,job) {
+      return {p_coop:state.coop,p_expected_actor:state.actor,p_request_id:job.id,p_election:job.election};
+    }
+
+    function clearElectionRegistration(state,job) {
+      if(state.job!==job)return;
+      try{
+        const saved=JSON.parse(sessionStorage.getItem(state.key)||'null');
+        if(saved?.id===job.id&&saved.election===job.election)sessionStorage.removeItem(state.key);
+      }catch(_){}
+      state.job=null;
+    }
+
+    function consumeElectionRegistration(view,state,job,result,direct=false) {
+      if(!electionImportViewCurrent(view)||view.registration!==state||state.job!==job||result?.request_id!==job.id||result.election_id!==job.election)return false;
+      view.registrationStatusElection=job.election;
+      if(result.state==='pending'){
+        job.phase='waiting';
+        setElectionRegistrationStatus('아직 당선자 등록을 처리하고 있습니다. 잠시 뒤 결과를 다시 확인해 주세요.');
+      }else if(result.state==='applied'&&Number.isSafeInteger(result.added)&&Number.isSafeInteger(result.skipped)&&result.added>=0&&result.skipped>=0){
+        const message='당선자 등록 완료: 신규 '+result.added+'명, 기존 '+result.skipped+'명';
+        clearElectionRegistration(state,job);
+        if(direct&&view===job.view&&electionImportMatches(view.owner,job.election,job.revision)){
+          closeElectionImportModal();showAlert(message,'success');
+          void loadOfficials().then(()=>{
+            if(job.followup&&view.owner===officialRecordContext().key&&canUseStandaloneSignatureAdmin()&&!officialDialogOpen())openSignatureManagement();
+          });
+          return true;
+        }
+        view.completedElection=job.election;
+        setElectionRegistrationStatus(message,'success');void loadOfficials();
+      }else if(result.state==='not_applied'){
+        clearElectionRegistration(state,job);
+        if(result.reason&&document.getElementById('importElectionSelect').value===job.election)resetElectionImportUi();
+        setElectionRegistrationStatus(result.reason?'등록되지 않았습니다. '+electionImportError({message:result.reason,details:result.detail},
+          '입력값과 미리보기를 다시 확인해 주세요.'):'등록되지 않은 것을 확인했습니다. 내용을 확인한 뒤 다시 등록해 주세요.','danger');
+      }else return false;
+      syncElectionImportControls();return true;
+    }
+
+    async function checkElectionRegistration() {
+      const view=electionImportView,state=view?.registration,job=state?.job;
+      if(!electionImportViewCurrent(view)||job?.phase!=='waiting'||view.registrationCheck)return;
+      const control=new AbortController(),check=view.registrationCheck={control,job};
+      const fresh=()=>electionImportViewCurrent(view)&&view.registrationCheck===check&&state.job===job;
+      if(document.activeElement===document.getElementById('checkElectionRegistrationBtn'))
+        document.getElementById('electionImportClose').focus({preventScroll:true});
+      job.phase='checking';setElectionRegistrationStatus('당선자 등록 결과를 확인하고 있습니다.');syncElectionImportControls();
+      try{
+        const {data,error}=await runElectionImportRead(signal=>window.ERPReadDeadline.query(
+          _supabase.rpc('erp_check_election_winners_request',electionRegistrationArgs(state,job)),signal),control);
+        if(!fresh())return;
+        if(error||!consumeElectionRegistration(view,state,job,data))throw Error('REGISTRATION_RESULT_UNAVAILABLE');
+      }catch(_){
+        if(fresh())setElectionRegistrationStatus('당선자 등록 결과를 확인하지 못했습니다. 다시 확인해 주세요.','danger');
+      }finally{
+        if(view.registrationCheck===check){
+          view.registrationCheck=null;
+          if(state.job===job&&job.phase==='checking')job.phase='waiting';
+          if(electionImportViewCurrent(view))syncElectionImportControls();
+        }
       }
+    }
+
+    async function sendElectionRegistration(state,job,payload) {
+      let timer,receipt;
+      try{
+        const result=await Promise.race([
+          _supabase.rpc('erp_register_election_winners_request',{...electionRegistrationArgs(state,job),...payload}),
+          new Promise(resolve=>{timer=setTimeout(()=>resolve(null),10000);})
+        ]);
+        if(result&&!result.error)receipt=result.data;
+      }catch(_){}finally{clearTimeout(timer);}
+      if(state.job!==job)return;
+      const view=electionImportView;
+      job.phase='waiting';
+      if(!electionImportViewCurrent(view)||view.registration!==state)return;
+      // The write may already have reached the server; never send a replacement here.
+      if(!consumeElectionRegistration(view,state,job,receipt,true))void checkElectionRegistration();
+    }
+
+    function saveElectionImport() {
+      const view=electionImportView,state=view?.registration,data=currentElectionImportPreview;
+      const button=document.getElementById('saveElectionImportBtn');
+      if(!state||!data||button.disabled||state.job||state.storageInvalid||!electionImportMatches(data.owner,data.id,data.generation))return;
+      const payload={p_revision:data.revision,
+        p_assignments:Object.fromEntries(data.districts.map(d=>[d.id,{role:d.role.value,registered:d.registered.checked}])),
+        p_start:document.getElementById('importOfficialTermStart').value,p_end:document.getElementById('importOfficialTermEnd').value};
+      const job={id:crypto.randomUUID(),election:data.id,revision:data.generation,view,phase:'sending',
+        followup:!!document.getElementById('saveAndOpenSignature')?.checked};
+      try{sessionStorage.setItem(state.key,JSON.stringify({id:job.id,election:job.election}));}
+      catch(_){
+        setElectionRegistrationStatus('등록 결과를 다시 확인하려면 브라우저 저장소가 필요합니다. 등록 요청은 보내지 않았습니다.','danger');return;
+      }
+      state.job=job;
+      view.registrationStatusElection=job.election;
+      document.getElementById('electionImportError').textContent='';
+      setElectionRegistrationStatus('당선자를 등록하고 있습니다.');syncElectionImportControls();
+      void sendElectionRegistration(state,job,payload);
     }
 
     function isAdminFallbackUser() {
