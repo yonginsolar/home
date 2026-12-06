@@ -285,15 +285,19 @@ void (async () => {
     paintPromoWrite();
     if(which)deferInstallWorker();
   }
-  function clearPrivate() {
+  function clearPrivate({keepPromoWrite=false}={}) {
     const pending=connectionWrite;
     connectionWrite=null;
     pending?.run?.close();
     setConnectionWriteLock(false);
     connectionForm=null;
-    const pendingPromo=promoWrite;
-    promoWrite=null;promoWriteNotice='';
-    pendingPromo?.run?.close();
+    // An unavailable dashboard is not a session change. Keep this owner's
+    // independent write confirmation, even if session storage was unavailable.
+    if(!keepPromoWrite||!identity||(promoWrite&&promoWrite.owner!==identity)){
+      const pendingPromo=promoWrite;
+      promoWrite=null;promoWriteNotice='';
+      pendingPromo?.run?.close();
+    }
     promoUI?.clear(true);promoUI=null;
     resetExternal();
     resetPersonal();
@@ -1918,9 +1922,14 @@ void (async () => {
       void refreshPromo(tab==='promo');
     } catch(error) {
       if (seq===sequence&&owner===identity) {
-        clearPrivate();
+        clearPrivate({keepPromoWrite:true});
         status(error?.name==='TimeoutError'?'통합 조회를 불러오는 시간이 초과됐습니다.':'통합 조회를 불러오지 못했습니다.',true);
-        offerBootRetry(()=>{if(owner===identity){void load();void loadSignatures();}});
+        offerBootRetry(()=>{
+          if(owner!==identity)return;
+          if(promoWrite?.phase==='unknown')void confirmPromoWrite(promoWrite);
+          else if(!promoWrite)resumePromoWrite();
+          void load();void loadSignatures();
+        });
       }
     } finally { closePortalRead(run); }
   }

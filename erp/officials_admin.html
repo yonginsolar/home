@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.1 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.2 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -527,6 +527,7 @@
         </div>
       </div>
       <div class="helper mt-2">종료일이 비어 있으면 2년 뒤 같은 날짜의 전날로 자동 계산합니다. 해당 날짜가 없으면 그 달 말일을 적용합니다.</div>
+      <p id="individualOfficialStatus" class="small mt-2" role="status" hidden></p>
       <div class="modal-footer px-0 pb-0 mt-3">
         <button class="btn btn-outline-secondary" type="button" onclick="resetOfficialForm()">초기화</button>
         <button class="btn btn-primary" id="saveIndividualOfficialBtn" type="button" onclick="saveOfficial()">등록</button>
@@ -642,7 +643,7 @@
     let currentUser = null;
     let officialDataAuthorized = false;
     let officialWriteAuthorized = false, officialExternalWriteAuthorized = false, officialWriteAccessFailure = false, officialWriteRevision = 0, officialRecordEditor = null;
-    let individualOfficialSaving = false;
+    let individualOfficialGeneration = 0, individualOfficialAttempt = null;
     let officialVoidHistory = null;
     let committeeController=null,committeeLoading=null,committeeActive=false,committeeTabRevision=0,committeeAuthId='';
     let officialWorkbook, officialRegistrationChooser, individualRegistrationOpener;
@@ -1507,7 +1508,24 @@
       results?.replaceChildren();
     }
 
+    function setIndividualOfficialStatus(message='',failed=false){
+      const status=document.getElementById('individualOfficialStatus');
+      status.textContent=message;status.hidden=!message;status.classList.toggle('text-danger',failed);
+    }
+
+    function invalidateIndividualOfficialForm(){
+      individualOfficialGeneration++;
+      const previous=individualOfficialAttempt;
+      // Stop reads, never abort a write already sent to the server or unlock
+      // another submission while that write is still in flight.
+      previous?.controller.abort();
+      if(previous&&!previous.writing)individualOfficialAttempt=null;
+      document.getElementById('saveIndividualOfficialBtn').disabled=!!individualOfficialAttempt;
+      setIndividualOfficialStatus(individualOfficialAttempt?'이전 등록 요청을 처리하는 중입니다.':'');
+    }
+
     function openOfficialFormModal() {
+      invalidateIndividualOfficialForm();
       document.getElementById('officialFormModal')?.classList.remove('d-none');
       if (!memberSearchEnabled) {
         document.getElementById('manualOfficialBox')?.classList.remove('d-none');
@@ -1516,7 +1534,12 @@
 
     function closeOfficialFormModal() {
       document.getElementById('officialFormModal')?.classList.add('d-none');
+      invalidateIndividualOfficialForm();
     }
+
+    for(const event of ['input','change'])document.getElementById('officialFormModal').addEventListener(event,e=>{
+      if(e.target.matches('input:not([readonly]),select,textarea'))invalidateIndividualOfficialForm();
+    });
 
     function openIndividualFromRegistration(trigger){
       individualRegistrationOpener={trigger,key:officialRegistrationContext('official')?.key};
@@ -1865,6 +1888,7 @@
     }
 
     function resetOfficialForm() {
+      invalidateIndividualOfficialForm();
       selectedMember = null;
       updateSelectedMemberBox();
       document.getElementById('manualOfficialName').value = '';
@@ -1919,6 +1943,7 @@
         showAlert('단체 등록 시 법인등록번호 또는 사업자/고유번호 중 하나는 입력해주세요.', 'warning');
         return;
       }
+      invalidateIndividualOfficialForm();
       selectedMember = {
         id: null,
         member_id: memberId,
@@ -2084,15 +2109,26 @@
       }
     }
 
-    async function getNextTermCount(memberId, role) {
-      const { data, error } = await scopeByTenant(_supabase
+    function readIndividualOfficial(op,build){
+      return window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(build(),signal),{signal:op.controller.signal});
+    }
+
+    async function writeIndividualOfficial(op,current,send){
+      if(!current())return null;
+      op.writing=true;op.dispatched=true;
+      setIndividualOfficialStatus('등록 요청을 처리하는 중입니다.');
+      try{return await send();}finally{op.writing=false;}
+    }
+
+    async function getNextTermCount(op,memberId,role) {
+      const { data, error } = await readIndividualOfficial(op,()=>scopeByTenant(_supabase
         .from('coop_officials')
         .select('term_count')
         .eq('member_id', memberId)
-        .eq('role', role));
-      if (error) throw error;
+        .eq('role', role)));
+      if (error||!Array.isArray(data)) throw error||new Error('OFFICIAL_TERM_COUNT_RESPONSE');
       let max = 0;
-      (data || []).forEach((row) => {
+      data.forEach((row) => {
         const n = Number(row.term_count || 0);
         if (Number.isFinite(n) && n > max) max = n;
       });
@@ -2100,16 +2136,30 @@
     }
 
     async function saveOfficial() {
-      if(!officialWriteAllowed() || individualOfficialSaving)return;
+      const form=document.getElementById('officialFormModal');
+      if(!officialWriteAllowed()||committeeActive||form.classList.contains('d-none')||individualOfficialAttempt)return;
       const original=selectedMember?.member_id, actor=committeeAuthId, coop=currentCoopId, revision=committeeTabRevision;
-      const valid=()=>officialWriteAllowed() && actor===committeeAuthId && coop===currentCoopId && revision===committeeTabRevision
-        && selectedMember?.member_id===original && !document.getElementById('officialFormModal').classList.contains('d-none');
+      const op=individualOfficialAttempt={generation:individualOfficialGeneration,controller:new AbortController(),writing:false,dispatched:false};
+      const valid=()=>individualOfficialAttempt===op && op.generation===individualOfficialGeneration&&!op.controller.signal.aborted
+        &&officialWriteAllowed() && !committeeActive && actor===committeeAuthId && coop===currentCoopId && revision===committeeTabRevision
+        && selectedMember?.member_id===original && !form.classList.contains('d-none');
       const button=document.getElementById('saveIndividualOfficialBtn');
-      individualOfficialSaving=true;button.disabled=true;
-      try{await registerIndividualOfficial(valid);}finally{individualOfficialSaving=false;button.disabled=false;}
+      button.disabled=true;setIndividualOfficialStatus();
+      try{
+        await registerIndividualOfficial(op,valid);
+      }catch(error){
+        if(valid())setIndividualOfficialStatus(error?.code==='ERP_READ_TIMEOUT'?'등록에 필요한 정보 조회 시간이 초과됐습니다. 다시 시도해 주세요.':
+          op.dispatched?'등록 결과를 확인하지 못했습니다. 목록에서 먼저 확인해 주세요.':'등록에 필요한 정보를 불러오지 못했습니다. 다시 시도해 주세요.',true);
+      }finally{
+        if(individualOfficialAttempt===op){
+          individualOfficialAttempt=null;button.disabled=false;
+          if(op.generation!==individualOfficialGeneration||!document.getElementById('individualOfficialStatus').classList.contains('text-danger'))
+            setIndividualOfficialStatus();
+        }
+      }
     }
 
-    async function registerIndividualOfficial(valid) {
+    async function registerIndividualOfficial(op,valid) {
       clearAlert();
       if (!selectedMember || !selectedMember.member_id) {
         showAlert('먼저 등록할 조합원을 선택해주세요.', 'warning');
@@ -2144,32 +2194,24 @@
         && document.getElementById('officialTermStart').value===termStartDate && document.getElementById('officialTermEnd').value===termEndDate
         && (category!=='executive'||document.getElementById('officialIsRegistered').checked===isRegistered);
 
-      const { data: existing, error: existingError } = await scopeByTenant(_supabase
+      const memberId=selectedMember.member_id;
+      setIndividualOfficialStatus('등록에 필요한 정보를 확인하는 중입니다.');
+      const { data: existing, error: existingError } = await readIndividualOfficial(op,()=>scopeByTenant(_supabase
         .from('coop_officials')
         .select('id')
-        .eq('member_id', selectedMember.member_id)
+        .eq('member_id', memberId)
         .eq('role', role)
-        .eq('status', 'active'));
+        .eq('status', 'active')));
       if(!canSubmit())return;
-      if (existingError) {
-        showAlert('기존 임원 정보 확인 실패: ' + existingError.message, 'danger');
-        return;
-      }
-      if (Array.isArray(existing) && existing.length > 0) {
-        showAlert('같은 직책의 활성 임원 정보가 이미 등록되어 있습니다. 먼저 종료 처리 후 다시 등록해주세요.', 'warning');
+      if(existingError||!Array.isArray(existing))throw existingError||new Error('OFFICIAL_EXISTING_RESPONSE');
+      if (existing.length > 0) {
+        setIndividualOfficialStatus('같은 직책의 활성 임원 정보가 이미 등록되어 있습니다. 먼저 종료 처리 후 다시 등록해주세요.',true);
         return;
       }
 
-      let targetMember;
-      let nextTermCount;
-      try {
-        targetMember = await ensureSelectedMemberRecord(canSubmit);
-        if(!canSubmit())return;
-        nextTermCount = await getNextTermCount(targetMember.member_id, role);
-      } catch (error) {
-        if(valid())showAlert('조합원 정보 준비 실패: ' + (error?.message || 'Unknown error'), 'danger');
-        return;
-      }
+      const targetMember=await ensureSelectedMemberRecord(op,canSubmit);
+      if(!canSubmit()||!targetMember)return;
+      const nextTermCount=await getNextTermCount(op,targetMember.member_id,role);
       if(!canSubmit())return;
       const snapshot = buildOfficialIdentitySnapshot(targetMember);
       const payload = {
@@ -2189,10 +2231,12 @@
         status: 'active'
       };
 
-      const { error } = await _supabase.from('coop_officials').insert(payload);
+      const result=await writeIndividualOfficial(op,canSubmit,()=>_supabase.from('coop_officials').insert(payload));
       if(!valid())return;
+      if(!result)throw new Error('OFFICIAL_REGISTER_RESPONSE');
+      const {error}=result;
       if (error) {
-        showAlert(error.code==='42501'?'현재 조합에서 임원을 등록할 권한을 확인해 주세요.':error.code==='23505'?'같은 조합원과 직책의 활성 기록 또는 동일 임기가 이미 있습니다.':'임원 등록 결과를 확인하지 못했습니다. 목록에서 먼저 확인해 주세요.', 'danger');
+        setIndividualOfficialStatus(error.code==='42501'?'현재 조합에서 임원을 등록할 권한을 확인해 주세요.':error.code==='23505'?'같은 조합원과 직책의 활성 기록 또는 동일 임기가 이미 있습니다.':'임원 등록 결과를 확인하지 못했습니다. 목록에서 먼저 확인해 주세요.',true);
         return;
       }
 
@@ -2203,19 +2247,20 @@
       if (memberSearchEnabled) await searchMembers(true);
     }
 
-    async function ensureSelectedMemberRecord(current=()=>true) {
+    async function ensureSelectedMemberRecord(op,current) {
+      if(!current())return null;
       const entry=selectedMember;
       if (entry?.id) return entry;
       if (!entry?.member_id) {
         throw new Error('선택된 조합원 정보가 없습니다.');
       }
 
-      const { data: existing, error: existingError } = await scopeByTenant(_supabase
+      const { data: existing, error: existingError } = await readIndividualOfficial(op,()=>scopeByTenant(_supabase
         .from('coop_members')
         .select('id, member_id, name, member_type, status, phone, email, address, birth_date, corp_number, business_number')
         .eq('member_id', entry.member_id)
         .limit(1)
-        .maybeSingle());
+        .maybeSingle()));
 
       if (existingError && existingError.code !== 'PGRST116') {
         throw existingError;
@@ -2228,7 +2273,7 @@
         return selectedMember;
       }
 
-      const { data: createdId, error: createError } = await _supabase.rpc('create_member_secure', {
+      const createResult=await writeIndividualOfficial(op,current,()=>_supabase.rpc('create_member_secure', {
         p_name: entry.name,
         p_email: entry.email,
         p_phone: entry.phone || null,
@@ -2239,27 +2284,28 @@
         p_member_id: entry.member_id,
         p_join_category: '임원/대의원/선관위원',
         p_admin_memo: null
-      });
+      }));
 
+      if(!current()||!createResult)return null;
+      const {data:createdId,error:createError}=createResult;
       if (createError) throw createError;
-      if(!current())return null;
       if (createdId && isOrganizationMemberType(entry.member_type)) {
         const extraPayload = {
           corp_number: entry.corp_number || null,
           business_number: entry.business_number || null
         };
-        const { error: updateIdentityError } = await scopeByTenant(_supabase
+        const update=await writeIndividualOfficial(op,current,()=>scopeByTenant(_supabase
           .from('coop_members')
           .update(extraPayload)
-          .eq('id', createdId));
-        if (updateIdentityError) throw updateIdentityError;
+          .eq('id', createdId)));
+        if (update?.error) throw update.error;
       }
       if(!current())return null;
-      const { data: created, error: createdFetchError } = await scopeByTenant(_supabase
+      const { data: created, error: createdFetchError } = await readIndividualOfficial(op,()=>scopeByTenant(_supabase
         .from('coop_members')
         .select('id, member_id, name, member_type, status, phone, email, address, birth_date, corp_number, business_number')
         .eq('id', createdId)
-        .single());
+        .single()));
       if (createdFetchError) throw createdFetchError;
       if(!current())return null;
       selectedMember = created;
@@ -2513,6 +2559,7 @@
     }
     function cancelOfficialReads(){
       closeMemberSearchModal();
+      invalidateIndividualOfficialForm();
       officialResumeObserver?.disconnect();officialResumeObserver=null;
       const roster=officialRosterRead,catalog=officialCatalogRead;
       officialRosterRead=null;officialCatalogRead=null;
