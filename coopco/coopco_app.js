@@ -35,7 +35,8 @@ void (async () => {
   let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
   let authSubscription = null, sessionRead=null, sessionTurn=0;
   let portalRead=null, bootRetry=null, scopeRetry=null, connectionsRead=null, connectionsBack=null;
-  let connectionRevision=0, connectionAmountsMasked=false, connectionForm=null;
+  let connectionRevision=0, connectionAmountsMasked=false, connectionForm=null, connectionWrite=null;
+  const connectionWriteKey=owner=>'coopco-consent-write:v1:'+owner;
   let reportRead=null, reportInput='', printableReportYear=null;
   let rows = [], tab = 'schedule', selectedCoop = '', detailsCoop = '', requestedEmail = '', installPrompt = null;
   let installWorkerQueued=false;
@@ -279,6 +280,10 @@ void (async () => {
     if(which)deferInstallWorker();
   }
   function clearPrivate() {
+    const pending=connectionWrite;
+    connectionWrite=null;
+    pending?.run?.close();
+    setConnectionWriteLock(false);
     connectionForm=null;
     promoUI?.clear(true);promoUI=null;
     resetExternal();
@@ -1034,16 +1039,18 @@ void (async () => {
       return card;
     }));
   }
-  function showConnectionsRead(message='',retry=false) {
+  function showConnectionsRead(message='',retry=false,label='다시 조회') {
     $('connections-read').hidden=!message;
     $('connections-read-message').textContent=message;
-    $('connections-read-retry').hidden=!retry;
+    const button=$('connections-read-retry');
+    button.textContent=label;
+    button.hidden=!retry;
   }
   function markConnectionsStale() {
     if($('connections').hidden||connectionForm?.owner!==identity)return;
     connectionForm.stale=true;
     $('save-connections').disabled=true;
-    showConnectionsRead('다른 탭에서 연결이 바뀌었습니다. 최신 상태를 다시 조회해 주세요.',true);
+    if(!connectionWrite)showConnectionsRead('다른 탭에서 연결이 바뀌었습니다. 최신 상태를 다시 조회해 주세요.',true);
   }
   function connectionChanges() {
     if($('connections').hidden||connectionForm?.owner!==identity)return null;
@@ -1058,11 +1065,96 @@ void (async () => {
     run?.close();
     showConnectionsRead();
   }
+  const validConnectionRows=items=>Array.isArray(items)&&
+    !items.some(c=>typeof c?.coop_id!=='string'||typeof c.display_name!=='string');
   async function readConnections(signal){
     const items=await request('coopco_discover_my_coops',undefined,signal);
-    if(!Array.isArray(items)||items.some(c=>typeof c?.coop_id!=='string'||typeof c.display_name!=='string'))
-      throw new Error('CONNECTIONS_LIST_RESPONSE');
+    if(!validConnectionRows(items))throw new Error('CONNECTIONS_LIST_RESPONSE');
     return items;
+  }
+  function setConnectionWriteLock(locked,waiting=false){
+    const form=$('connections-form');
+    form.setAttribute('aria-busy',String(waiting));
+    form.querySelector('fieldset').disabled=locked;
+    if(locked)$('save-connections').disabled=true;
+    $('connections-back').disabled=waiting;
+    $('personal-view').disabled=locked;
+  }
+  function showConnectionWrite(operation,failed=false){
+    const phase=operation.phase;
+    setConnectionWriteLock(true,phase!=='unknown');
+    showConnectionsRead(phase==='saving'?'연결 설정을 저장하는 중입니다.':
+      phase==='checking'?'연결 저장 결과를 확인하는 중입니다.':
+      failed?'아직 연결 저장 결과를 확인하지 못했습니다.':'이전 연결 저장 결과를 먼저 확인해 주세요.',
+      phase==='unknown','결과 다시 확인');
+  }
+  const connectionWriteCurrent=operation=>connectionWrite===operation&&operation.owner===identity;
+  async function requestConnectionWrite(operation,rpc,args){
+    const run=operation.run=readWindow();
+    try{
+      const result=await run.wait(signal=>request(rpc,{...args,p_expected_user:operation.owner},signal));
+      if(!['applied','conflict','not_applied'].includes(result?.state)||!validConnectionRows(result.connections))
+        throw new Error('CONNECTION_WRITE_RESPONSE');
+      return result;
+    }finally{
+      run.close();
+      if(operation.run===run)operation.run=null;
+    }
+  }
+  function finishConnectionWrite(operation,result,revision){
+    if(!connectionWriteCurrent(operation))return;
+    const key=connectionWriteKey(operation.owner);
+    try{if(sessionStorage.getItem(key)===operation.id)sessionStorage.removeItem(key);}catch(_){}
+    connectionWrite=null;
+    setConnectionWriteLock(false);
+    const applied=result.state==='applied';
+    const fresh=revision===connectionRevision;
+    finishSignatureScopeChange(operation,applied);
+    if(applied||!operation.form||operation.form!==connectionForm){
+      const task=load(fresh?result.connections:null),turn=sequence;
+      if(!operation.form)void task.then(()=>{
+        if(operation.owner===identity&&turn===sequence&&!$('status').textContent)
+          status(applied?'이전 연결 변경이 반영되었습니다.':'이전 연결 변경은 반영되지 않았습니다.');
+      });
+      return;
+    }
+    if(result.state==='conflict'||operation.form.stale||!fresh){
+      markConnectionsStale();
+    }else{
+      // Only carry choices whose baseline did not change on the server.
+      const changes=connectionChanges();
+      connections(result.connections,changes);
+      showConnectionsRead('이전 연결 변경은 반영되지 않았습니다. 선택을 확인하고 다시 저장해 주세요.');
+    }
+    if(operation.back)void goBackFromConnections();
+  }
+  async function confirmConnectionWrite(operation){
+    if(!connectionWriteCurrent(operation)||operation.phase!=='unknown')return;
+    const revision=connectionRevision;
+    const restoreFocus=document.activeElement===$('connections-read-retry');
+    operation.phase='checking';
+    showConnectionWrite(operation);
+    try{
+      const result=await requestConnectionWrite(operation,'coopco_check_consent_change',{p_request_id:operation.id});
+      finishConnectionWrite(operation,result,revision);
+    }catch(_){
+      if(!connectionWriteCurrent(operation))return;
+      operation.phase='unknown';
+      showConnectionWrite(operation,true);
+      if(restoreFocus&&document.activeElement===document.body)$('connections-read-retry').focus({preventScroll:true});
+    }
+  }
+  function resumeConnectionWrite(){
+    let id;
+    try{id=sessionStorage.getItem(connectionWriteKey(identity));}catch(_){}
+    if(!id||!signatureId.test(id))return false;
+    const operation=connectionWrite=signatureScopeChange={id,owner:identity,form:null,phase:'unknown'};
+    $('connections-back').hidden=true;
+    $('personal-entry').hidden=true;
+    view('connections');
+    status();
+    void confirmConnectionWrite(operation);
+    return true;
   }
   async function openConnections() {
     if(!identity||signatureScopeChange||$('app').getAttribute('aria-busy')==='true'||
@@ -1124,6 +1216,11 @@ void (async () => {
     }
   }
   async function goBackFromConnections(){
+    if(connectionWrite){
+      connectionWrite.back=true;
+      void confirmConnectionWrite(connectionWrite);
+      return;
+    }
     const back=connectionsBack, button=$('connections-back'), save=$('save-connections');
     if(!identity||back?.owner!==identity||$('connections').hidden||
       $('app').getAttribute('aria-busy')==='true'||signatureScopeChange||promoBusy)return;
@@ -1599,7 +1696,7 @@ void (async () => {
     if (id===identity && id) return;
     clearPrivate(); identity=id; requestedEmail='';
     $('email-form').reset(); $('code-form').reset(); $('code-form').hidden=true;
-    if (id) {void load();void loadSignatures();}
+    if (id) {if(!resumeConnectionWrite()){void load();void loadSignatures();}}
     else { view('login'); status(); }
   }
   async function start() {
@@ -1674,26 +1771,20 @@ void (async () => {
     e.preventDefault();
     if(!identity||connectionForm?.owner!==identity||connectionForm.stale||signatureScopeChange||connectionsRead||$('save-connections').disabled||$('connections').hidden||
       $('app').getAttribute('aria-busy')==='true')return;
-    const button=$('save-connections'),seq=sequence,form=connectionForm;
-    const change=signatureScopeChange={owner:identity};
-    button.disabled=true;
+    const ids=new FormData(e.currentTarget).getAll('coop'),form=connectionForm,revision=connectionRevision;
+    const operation=connectionWrite=signatureScopeChange={id:crypto.randomUUID(),owner:identity,form,phase:'saving'};
+    try{sessionStorage.setItem(connectionWriteKey(operation.owner),operation.id);}catch(_){}
     resetSignatures();
+    showConnectionWrite(operation);
     try {
-      const ids=new FormData(e.currentTarget).getAll('coop');
-      const changed=await request('coopco_save_coop_consents_v2',{p_coop_ids:ids,p_expected_consents:form.baseline});
-      if(!Array.isArray(changed))throw new Error('CONNECTIONS_LIST_RESPONSE');
-      finishSignatureScopeChange(change,true);
-      if(seq===sequence&&change.owner===identity) await load(changed);
-    } catch(error) {
-      if(seq===sequence&&change.owner===identity&&connectionForm===form){
-        if(/^COOPCO_CONNECTIONS_(CHANGED|REFRESH_REQUIRED)$/.test(error?.message||''))markConnectionsStale();
-        else status('연결 설정을 저장하지 못했습니다. 다시 시도해 주세요.',true);
-      }
-    }
-    finally {
-      finishSignatureScopeChange(change);
-      if(connectionForm===form&&change.owner===identity&&!signatureScopeChange&&!$('connections').hidden)
-        button.disabled=form.stale||!$('connection-list').querySelector('input');
+      const result=await requestConnectionWrite(operation,'coopco_apply_consent_change',{
+        p_request_id:operation.id,p_coop_ids:ids,p_expected_consents:form.baseline
+      });
+      finishConnectionWrite(operation,result,revision);
+    } catch(_) {
+      if(!connectionWriteCurrent(operation))return;
+      operation.phase='unknown';
+      void confirmConnectionWrite(operation);
     }
   });
   $('logout').addEventListener('click',async()=>{
@@ -1706,10 +1797,14 @@ void (async () => {
   });
   $('manage').addEventListener('click',()=>void openConnections());
   $('connections-back').addEventListener('click',()=>void goBackFromConnections());
-  $('connections-read-retry').addEventListener('click',()=>{if(!$('connections-read-retry').hidden)void openConnections();});
+  $('connections-read-retry').addEventListener('click',()=>{
+    if($('connections-read-retry').hidden)return;
+    if(connectionWrite)void confirmConnectionWrite(connectionWrite);
+    else void openConnections();
+  });
   $('details').addEventListener('close',()=>{if(!$('details').open)closeCoopDetails();});
   $('personal-view').addEventListener('click',()=>{
-    if(!identity||$('connections').hidden)return;
+    if(!identity||$('connections').hidden||connectionWrite)return;
     sequence++;stopPortalRead();offerBootRetry();clearScopeRetry();
     resetExternal();personalOnly=true;document.body.setAttribute('data-personal-only','');
     rows=[];selectActivityTab('history');showDashboard();status();
