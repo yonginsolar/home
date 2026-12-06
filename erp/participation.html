@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.8 | 교육 단계·참석자 검색·첨부 조회 복구 -->
+<!-- Version: v1.6.9 | 교육 단계·참석자 검색·첨부 조회 및 회의 창 재열기 복구 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -13,7 +13,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.8 | participation.html');</script>
+  <script>console.log('[Version] v1.6.9 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -342,7 +342,7 @@
         </select>
         <input data-erp-query-control type="search" class="form-control" id="eventSearch" aria-label="교육·회의 목록 검색" placeholder="교육명·장소·외부 참가자 검색">
         <button type="button" class="btn btn-outline-secondary" id="educationDeleteReviewsBtn" hidden>교육 삭제 요청</button>
-        <button type="button" class="btn btn-primary" id="newEventBtn">신규 교육 입력</button>
+        <button type="button" class="btn btn-primary" id="newEventBtn" disabled>신규 교육 입력</button>
       </div>
       <div id="participationListStatus" class="empty-state" hidden>
         <span id="participationListMessage" role="status"></span>
@@ -2953,7 +2953,7 @@
       eventEditorRead=request;
       const current=()=>eventEditorRead===request&&revision===eventOpenRevision&&participationReadStillCurrent(owner);
       try {
-        if(PARTICIPATION_EDUCATION_VIEW&&!await waitEventEditorClose(revision))return;
+        if(!await waitEventEditorClose(revision))return;
         if(!current())return;
         showAlert('pageAlert','');
         if (!PARTICIPATION_EDUCATION_VIEW) {
@@ -3103,7 +3103,7 @@
       let inlineSwitch=false;
       let stepFailure=false;
       try {
-        if(PARTICIPATION_EDUCATION_VIEW&&!await waitEventEditorClose(revision))return;
+        if(!await waitEventEditorClose(revision))return;
         if(!current())return;
         const draftKey=eventDraftKey(eventId,editorView),draft=eventDrafts.get(draftKey),snapshot=draft&&eventDraftSignature(draft);
         inlineSwitch=!!guidedStage&&pane.classList.contains('show')&&String(formState.eventId)===String(eventId);
@@ -4863,6 +4863,7 @@
       }
       participationReadOwner = { userId:session.user.id, coopId:verifiedCoop, revision:participationReadOwner.revision + 1 };
       dashboardData.coop_id = verifiedCoop;
+      document.getElementById('newEventBtn').disabled = !verifiedCoop;
       const reviewButton=document.getElementById('educationDeleteReviewsBtn');
       reviewButton.hidden=!PARTICIPATION_EDUCATION_VIEW || PARTICIPATION_COMMITTEE;
       reviewButton.onclick=()=>openEducationDeleteReviews(reviewButton);
@@ -4877,6 +4878,7 @@
           stopEventArchive?.();
           window.EducationDeleteReview?.close();
           reviewButton.hidden=true;
+          document.getElementById('newEventBtn').disabled=true;
           rememberEventDraft();eventDraftVisit++;
           eventModalInstance?.hide();
           cancelEventEditorRead();cancelEducationMaterialsRead();clearMemberSearch();cancelStoredAttachmentRead();
