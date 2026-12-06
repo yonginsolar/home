@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.3 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.4 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -420,6 +420,7 @@
         <div><h2 id="externalDirectorTitle" class="h5 mb-1">비조합원 이사 등록</h2><p class="helper mb-0">조합원 명부에는 추가되지 않습니다. 등록한 이메일로 본인 인증한 뒤 의사록에 서명할 수 있습니다.</p></div>
         <button type="button" class="btn btn-outline-secondary btn-sm" onclick="closeExternalDirectorModal()">닫기</button>
       </div>
+      <fieldset id="externalDirectorInputs">
       <div class="row g-3">
         <div class="col-md-6"><label class="form-label" for="externalDirectorName">이름</label><input id="externalDirectorName" class="form-control" maxlength="80" required></div>
         <div class="col-md-6"><label class="form-label">직책</label><div class="form-control bg-light">이사</div></div>
@@ -429,8 +430,14 @@
         <div class="col-md-6"><label class="form-label" for="externalDirectorEnd">임기 종료일</label><input id="externalDirectorEnd" type="date" class="form-control" required></div>
         <div class="col-12"><label class="form-check-label"><input id="externalDirectorRegistered" type="checkbox" class="form-check-input me-2">등기 이사</label></div>
       </div>
+      </fieldset>
+      <p id="externalDirectorStatus" class="helper mt-3 mb-0" role="status" tabindex="-1" hidden></p>
       <div id="externalDirectorError" class="alert alert-danger d-none mt-3" role="alert"></div>
-      <div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-outline-secondary" onclick="closeExternalDirectorModal()">취소</button><button id="externalDirectorSave" type="submit" class="btn btn-primary">등록</button></div>
+      <div class="d-flex flex-wrap justify-content-end gap-2 mt-4">
+        <button id="externalDirectorCancel" type="button" class="btn btn-outline-secondary" onclick="closeExternalDirectorModal()">취소</button>
+        <button id="externalDirectorCheck" type="button" class="btn btn-outline-primary" hidden>결과 다시 확인</button>
+        <button id="externalDirectorSave" type="submit" class="btn btn-primary">등록</button>
+      </div>
     </form>
   </div>
 
@@ -644,6 +651,7 @@
     let officialDataAuthorized = false;
     let officialWriteAuthorized = false, officialExternalWriteAuthorized = false, officialWriteAccessFailure = false, officialWriteRevision = 0, officialRecordEditor = null;
     let individualOfficialGeneration = 0, individualOfficialAttempt = null;
+    let externalDirectorOwnerKey='',externalDirectorPending=null;
     let officialVoidHistory = null;
     let committeeController=null,committeeLoading=null,committeeActive=false,committeeTabRevision=0,committeeAuthId='';
     let officialWorkbook, officialRegistrationChooser, individualRegistrationOpener;
@@ -709,6 +717,7 @@
       for(const id of ['portalResignationQueue','officialActingChairOrder'])
         document.getElementById(id)?.classList.toggle('d-none',!portalResignationContext().allowed);
       if(!portalResignationContext().allowed)portalResignationAdmin?.close();
+      syncExternalDirectorContext();
       document.getElementById('officialWriteAccessStatus').textContent=allowed?'':officialWriteAccessFailure?'등록·수정 권한을 확인하지 못했습니다.':'등록·수정 권한이 없는 계정입니다.';
       document.getElementById('officialWriteRetry').hidden=!officialWriteAccessFailure;
     }
@@ -728,7 +737,7 @@
       const btn=event.currentTarget;if(btn.disabled||!officialDataAuthorized)return;btn.disabled=true;
       try{await readOfficialWriteAccess();syncOfficialWriteControls();renderOfficialList();}finally{btn.disabled=false;}
     });
-    window.addEventListener('pagehide',()=>{++officialWriteRevision;cancelOfficialReads();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();});
+    window.addEventListener('pagehide',()=>{++officialWriteRevision;cancelOfficialReads();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();});
     function committeeAllowed(){return !!committeeAuthId && officialDataAuthorized && isMemberAdminConnected() &&
       (hasPermission(permissionSet,'member.admin')===true || currentUser?.role==='admin' || currentUser?.role==='admin_all');}
     function officialRegistrationContext(area){
@@ -1555,55 +1564,169 @@
         &&!window.frameElement?.hidden&&origin.trigger.getClientRects().length)origin.trigger.focus({preventScroll:true});
     }
 
+    function externalDirectorAccess(){
+      return officialWriteAllowed()&&officialExternalWriteAuthorized&&!committeeActive;
+    }
+    function externalDirectorOwner(){
+      const actor=committeeAuthId,coop=currentCoopId;
+      return actor&&coop?{actor,coop,key:'erp:external-director-receipt:v1:'+actor+':'+coop}:null;
+    }
+    function externalDirectorCurrent(op){
+      return externalDirectorPending===op&&externalDirectorOwner()?.key===op.key&&externalDirectorAccess();
+    }
+    function externalDirectorFields(){
+      return document.getElementById('externalDirectorForm');
+    }
+    function paintExternalDirectorFeedback(message='',error=false){
+      const status=document.getElementById('externalDirectorStatus'),warning=document.getElementById('externalDirectorError');
+      status.textContent=error?'':message;status.hidden=error||!message;
+      warning.textContent=error?message:'';warning.classList.toggle('d-none',!error||!message);
+    }
+    function paintExternalDirectorPending(){
+      const op=externalDirectorPending,check=document.getElementById('externalDirectorCheck');
+      document.getElementById('externalDirectorInputs').disabled=!!op;
+      document.getElementById('externalDirectorSave').disabled=!!op;
+      document.getElementById('externalDirectorCancel').textContent=op?'창 닫기':'취소';
+      check.hidden=!op||op.phase==='sending';check.disabled=op?.phase==='checking';
+      if(op)paintExternalDirectorFeedback(op.phase==='sending'?'등록 요청을 처리하는 중입니다.':
+        op.phase==='checking'?'등록 결과를 확인하는 중입니다.':op.notice||'등록 결과를 확인해 주세요.');
+    }
+    function suspendExternalDirector(){
+      const op=externalDirectorPending;
+      if(op?.check){
+        op.check.abort();op.check=null;op.phase='waiting';
+      }
+      closeExternalDirectorModal();
+    }
+    function syncExternalDirectorContext(){
+      const owner=externalDirectorOwner(),key=owner?.key||'';
+      if(externalDirectorOwnerKey!==key){
+        suspendExternalDirector();externalDirectorPending=null;externalDirectorOwnerKey=key;
+        const form=externalDirectorFields();form.reset();
+        window.ErpWorkspaceResume?.checkpoint?.(form);
+        paintExternalDirectorFeedback();paintExternalDirectorPending();
+      }
+      if(!owner||!externalDirectorAccess()){suspendExternalDirector();return;}
+      if(!externalDirectorPending){
+        let saved;
+        try{saved=sessionStorage.getItem(owner.key);}catch{}
+        if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(saved||''))
+          externalDirectorPending={...owner,id:saved,phase:'waiting'};
+      }
+      paintExternalDirectorPending();
+    }
     function openExternalDirectorModal() {
-      if(!officialWriteAllowed() || !officialExternalWriteAuthorized)return;
+      if(!externalDirectorAccess())return;
       closeOfficialFormModal();
       closeMemberSearchModal();
-      document.getElementById('externalDirectorError')?.classList.add('d-none');
+      paintExternalDirectorFeedback();syncExternalDirectorContext();
       document.getElementById('externalDirectorModal')?.classList.remove('d-none');
-      document.getElementById('externalDirectorName')?.focus();
+      const op=externalDirectorPending;
+      if(op){
+        document.getElementById('externalDirectorStatus')?.focus();
+        if(op.phase==='waiting')void checkExternalDirectorResult(op);
+      }else document.getElementById('externalDirectorName')?.focus();
     }
 
     function closeExternalDirectorModal() {
       document.getElementById('externalDirectorModal')?.classList.add('d-none');
     }
 
-    document.getElementById('externalDirectorForm')?.addEventListener('submit', async (event) => {
+    function externalDirectorRequestArgs(op){
+      return {p_request_id:op.id,p_expected_actor:op.actor,p_expected_coop:op.coop};
+    }
+    function finishExternalDirectorRequest(op,result){
+      if(!externalDirectorCurrent(op))return false;
+      const reasons={
+        input_invalid:'이름·이메일·연락처·임기 날짜를 확인해 주세요.',
+        member_email:'조합원 명부에 있는 이메일입니다. 일반 임원 등록을 이용해 주세요.',
+        already_active:'이 이메일로 등록된 재임 중인 비조합원 이사가 있습니다.'
+      };
+      const applied=result?.state==='applied'&&result.reason===null;
+      const notApplied=result?.state==='not_applied'&&result.reason===null;
+      const rejected=result?.state==='rejected'&&Object.hasOwn(reasons,result.reason);
+      if(!applied&&!notApplied&&!rejected)return false;
+      try{if(sessionStorage.getItem(op.key)===op.id)sessionStorage.removeItem(op.key);}catch{}
+      const checkingFocus=document.activeElement===document.getElementById('externalDirectorCheck');
+      externalDirectorPending=null;paintExternalDirectorPending();paintExternalDirectorFeedback();
+      if(applied){
+        const form=externalDirectorFields();form.reset();
+        window.ErpWorkspaceResume?.checkpoint?.(form);
+        closeExternalDirectorModal();
+        showAlert('비조합원 이사를 등록했습니다. 본인 인증 이메일로 로그인한 뒤 서명할 수 있습니다.','success');
+        void loadOfficials();
+      }else{
+        const message=notApplied?'등록되지 않은 것을 확인했습니다. 입력 내용을 확인한 뒤 등록해 주세요.':reasons[result.reason];
+        if(document.getElementById('externalDirectorModal').classList.contains('d-none'))showAlert(message,rejected?'warning':'info');
+        else{
+          paintExternalDirectorFeedback(message,rejected);
+          if(checkingFocus)document.getElementById('externalDirectorSave')?.focus();
+        }
+      }
+      return true;
+    }
+    async function checkExternalDirectorResult(op){
+      if(!externalDirectorCurrent(op)||op.phase!=='waiting')return;
+      const check=op.check=new AbortController();
+      op.phase='checking';paintExternalDirectorPending();
+      let notice='등록 결과를 확인하지 못했습니다. 다시 확인해 주세요.';
+      try{
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+          _supabase.rpc('external_director_check_request',externalDirectorRequestArgs(op)),signal),{signal:check.signal});
+        if(externalDirectorCurrent(op)&&op.check===check&&!error){
+          if(finishExternalDirectorRequest(op,data))return;
+          if(data?.state==='pending')notice='등록 요청을 아직 처리 중입니다. 잠시 뒤 결과를 다시 확인해 주세요.';
+        }
+      }catch(_){}
+      finally{
+        if(op.check===check){
+          op.check=null;op.phase='waiting';op.notice=notice;
+          if(externalDirectorCurrent(op))paintExternalDirectorPending();
+        }
+      }
+    }
+    document.getElementById('externalDirectorCheck')?.addEventListener('click',()=>{
+      if(externalDirectorPending)void checkExternalDirectorResult(externalDirectorPending);
+    });
+
+    externalDirectorFields()?.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if(!officialWriteAllowed() || !officialExternalWriteAuthorized)return;
-      const button = document.getElementById('externalDirectorSave');
-      if (button.disabled) return;
+      if(!externalDirectorAccess()||document.getElementById('externalDirectorModal').classList.contains('d-none'))return;
+      syncExternalDirectorContext();
+      if(externalDirectorPending)return;
+      const owner=externalDirectorOwner();
       const name = String(document.getElementById('externalDirectorName').value || '').trim();
       const email = String(document.getElementById('externalDirectorEmail').value || '').trim();
       const phone = String(document.getElementById('externalDirectorPhone').value || '').trim();
-      const role = '이사';
       const start = document.getElementById('externalDirectorStart').value;
       const end = document.getElementById('externalDirectorEnd').value;
-      const errorBox = document.getElementById('externalDirectorError');
       if (!name || !email || !start || !end || end < start) {
-        errorBox.textContent = '이름·이메일·임기 날짜를 확인해 주세요.';
-        errorBox.classList.remove('d-none');
+        paintExternalDirectorFeedback('이름·이메일·임기 날짜를 확인해 주세요.',true);
         return;
       }
-      button.disabled = true;
-      errorBox.classList.add('d-none');
+      let op;
       try {
-        const { error } = await _supabase.rpc('external_director_register', {
-          p_name: name, p_email: email, p_phone: phone || null, p_role: role,
-          p_term_start: start, p_term_end: end, p_is_registered: document.getElementById('externalDirectorRegistered').checked
-        });
-        if (error) throw error;
-        document.getElementById('externalDirectorForm').reset();
-        window.ErpWorkspaceResume?.checkpoint(document.getElementById('externalDirectorForm'));
-        closeExternalDirectorModal();
-        showAlert('비조합원 이사를 등록했습니다. 본인 인증 이메일로 로그인한 뒤 서명할 수 있습니다.', 'success');
-        await loadOfficials();
-      } catch (error) {
-        errorBox.textContent = error?.message || '등록하지 못했습니다.';
-        errorBox.classList.remove('d-none');
-      } finally {
-        button.disabled = false;
+        op={...owner,id:crypto.randomUUID(),phase:'sending'};
+        sessionStorage.setItem(op.key,op.id);
+      }catch(_){
+        paintExternalDirectorFeedback('등록 결과를 확인할 수 있도록 브라우저 저장소가 필요합니다. 요청은 보내지 않았습니다.',true);
+        return;
       }
+      const args={...externalDirectorRequestArgs(op),p_name:name,p_email:email,p_phone:phone||null,
+        p_term_start:start,p_term_end:end,p_is_registered:document.getElementById('externalDirectorRegistered').checked};
+      externalDirectorPending=op;paintExternalDirectorPending();
+      let timer;
+      try{
+        // Wait for the reply, but do not abort or issue another registration on timeout.
+        const {data,error}=await Promise.race([
+          _supabase.rpc('external_director_register_request',args),
+          new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('EXTERNAL_DIRECTOR_WRITE_TIMEOUT')),10000);})
+        ]);
+        if(!error&&finishExternalDirectorRequest(op,data))return;
+      }catch(_){}
+      finally{clearTimeout(timer);}
+      op.phase='waiting';
+      if(externalDirectorCurrent(op))void checkExternalDirectorResult(op);
     });
 
     function openOfficialRoleCatalogModal() {
@@ -2195,6 +2318,7 @@
         && (category!=='executive'||document.getElementById('officialIsRegistered').checked===isRegistered);
 
       const memberId=selectedMember.member_id;
+      const expectedName=String(selectedMember.name??'').normalize('NFC');
       setIndividualOfficialStatus('등록에 필요한 정보를 확인하는 중입니다.');
       const { data: existing, error: existingError } = await readIndividualOfficial(op,()=>scopeByTenant(_supabase
         .from('coop_officials')
@@ -2222,7 +2346,7 @@
         term_start_date: termStartDate,
         term_end_date: termEndDate,
         term_count: nextTermCount,
-        name: targetMember.name || selectedMember.name || null,
+        name: expectedName || targetMember.name || null,
         official_member_type: snapshot.official_member_type,
         official_identity_code: snapshot.official_identity_code,
         official_identity_kind: snapshot.official_identity_kind,
@@ -2236,7 +2360,8 @@
       if(!result)throw new Error('OFFICIAL_REGISTER_RESPONSE');
       const {error}=result;
       if (error) {
-        setIndividualOfficialStatus(error.code==='42501'?'현재 조합에서 임원을 등록할 권한을 확인해 주세요.':error.code==='23505'?'같은 조합원과 직책의 활성 기록 또는 동일 임기가 이미 있습니다.':'임원 등록 결과를 확인하지 못했습니다. 목록에서 먼저 확인해 주세요.',true);
+        setIndividualOfficialStatus(error.message==='OFFICIAL_MEMBER_NAME_MISMATCH'?'입력한 이름과 조합원 번호가 명부와 일치하지 않습니다. 확인해 주세요.':
+          error.code==='42501'?'현재 조합에서 임원을 등록할 권한을 확인해 주세요.':error.code==='23505'?'같은 조합원과 직책의 활성 기록 또는 동일 임기가 이미 있습니다.':'임원 등록 결과를 확인하지 못했습니다. 목록에서 먼저 확인해 주세요.',true);
         return;
       }
 
@@ -2266,6 +2391,11 @@
       if (existingError) throw existingError;
       if (!existing?.id) {
         setIndividualOfficialStatus('명부에 없는 조합원 번호입니다. 번호를 확인해 주세요. 조합원이 아닌 경우 ‘비조합원 이사 등록’을 이용해 주세요.',true);
+        return null;
+      }
+      const nameKey=value=>String(value??'').trim().normalize('NFC');
+      if (!nameKey(existing.name)||nameKey(entry.name)!==nameKey(existing.name)) {
+        setIndividualOfficialStatus('입력한 이름과 조합원 번호가 명부와 일치하지 않습니다. 확인해 주세요.',true);
         return null;
       }
       selectedMember = existing;
@@ -2651,12 +2781,13 @@
       const initialTab=committeeTabRevision;
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountOfficialRegistration,{once:true});else mountOfficialRegistration();
       if(window.frameElement)new MutationObserver(()=>{
-        if(window.frameElement?.hidden){cancelOfficialReads();signatureController?.suspend();}
+        if(window.frameElement?.hidden){cancelOfficialReads();suspendExternalDirector();signatureController?.suspend();}
       }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
       _supabase.auth.onAuthStateChange((event,session)=>{
         if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
         ++committeeTabRevision;++officialWriteRevision;
         officialDataAuthorized=false;officialScope='';committeeAuthId='';
+        syncExternalDirectorContext();
         cancelOfficialReads();clearOfficialRoster();signatureController?.clear();committeeController?.pause();
         paintOfficialTabs('');syncOfficialTabs();
       });
@@ -2665,6 +2796,7 @@
         hasUnsavedDraft:()=>signatureController?.hasPendingSignatureUpload() ? true : undefined,
         authorize:async()=>{
         officialDataAuthorized = false;cancelOfficialReads();
+        suspendExternalDirector();
         signatureController?.suspend();
         paintOfficialTabs('');
         officialRecordEditor?.pause();
