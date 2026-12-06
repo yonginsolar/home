@@ -7,7 +7,7 @@
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] ui.20261206.4 | officials_admin.html');</script>
+  <script>console.log('[Version] ui.20261206.5 | officials_admin.html');</script>
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -250,6 +250,12 @@
   </dialog>
       </template>
       <div class="row g-4" id="officialRecordsArea" hidden>
+        <div class="col-12" id="individualOfficialOutcome" hidden>
+          <div class="alert alert-info mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2" id="individualOfficialOutcomePanel">
+            <p class="mb-0" id="individualOfficialOutcomeText" role="status"></p>
+            <button class="btn btn-sm btn-outline-primary" id="individualOfficialListCheck" type="button" hidden>결과 다시 확인</button>
+          </div>
+        </div>
         <div class="col-lg-4">
           <div class="card border-0 shadow-sm mb-3">
             <div class="card-body">
@@ -537,6 +543,7 @@
       <p id="individualOfficialStatus" class="small mt-2" role="status" hidden></p>
       <div class="modal-footer px-0 pb-0 mt-3">
         <button class="btn btn-outline-secondary" type="button" onclick="resetOfficialForm()">초기화</button>
+        <button class="btn btn-outline-primary" id="individualOfficialFormCheck" type="button" hidden>결과 다시 확인</button>
         <button class="btn btn-primary" id="saveIndividualOfficialBtn" type="button" onclick="saveOfficial()">등록</button>
       </div>
     </div>
@@ -651,6 +658,7 @@
     let officialDataAuthorized = false;
     let officialWriteAuthorized = false, officialExternalWriteAuthorized = false, officialWriteAccessFailure = false, officialWriteRevision = 0, officialRecordEditor = null;
     let individualOfficialGeneration = 0, individualOfficialAttempt = null;
+    let individualReceiptOwner='',individualReceipt=null,individualNotice=null,individualReceiptPageHidden=false;
     let externalDirectorOwnerKey='',externalDirectorPending=null;
     let officialVoidHistory = null;
     let committeeController=null,committeeLoading=null,committeeActive=false,committeeTabRevision=0,committeeAuthId='';
@@ -717,6 +725,7 @@
       for(const id of ['portalResignationQueue','officialActingChairOrder'])
         document.getElementById(id)?.classList.toggle('d-none',!portalResignationContext().allowed);
       if(!portalResignationContext().allowed)portalResignationAdmin?.close();
+      syncIndividualOfficialReceipt();
       syncExternalDirectorContext();
       document.getElementById('officialWriteAccessStatus').textContent=allowed?'':officialWriteAccessFailure?'등록·수정 권한을 확인하지 못했습니다.':'등록·수정 권한이 없는 계정입니다.';
       document.getElementById('officialWriteRetry').hidden=!officialWriteAccessFailure;
@@ -737,7 +746,13 @@
       const btn=event.currentTarget;if(btn.disabled||!officialDataAuthorized)return;btn.disabled=true;
       try{await readOfficialWriteAccess();syncOfficialWriteControls();renderOfficialList();}finally{btn.disabled=false;}
     });
-    window.addEventListener('pagehide',()=>{++officialWriteRevision;cancelOfficialReads();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();});
+    window.addEventListener('pagehide',()=>{
+      individualReceiptPageHidden=true;suspendIndividualOfficialReceipt();
+      ++officialWriteRevision;cancelOfficialReads();suspendExternalDirector();signatureController?.suspend();officialRecordEditor?.pause();portalResignationAdmin?.close();
+    });
+    window.addEventListener('pageshow',()=>{
+      if(individualReceiptPageHidden){individualReceiptPageHidden=false;syncIndividualOfficialReceipt();}
+    });
     function committeeAllowed(){return !!committeeAuthId && officialDataAuthorized && isMemberAdminConnected() &&
       (hasPermission(permissionSet,'member.admin')===true || currentUser?.role==='admin' || currentUser?.role==='admin_all');}
     function officialRegistrationContext(area){
@@ -1139,32 +1154,6 @@
       return normalizeMemberType(value) === '단체';
     }
 
-    function buildOfficialIdentitySnapshot(member) {
-      const memberType = normalizeMemberType(member?.member_type);
-      const memberId = String(member?.member_id || '').trim();
-      const corpNumber = String(member?.corp_number || '').trim();
-      const businessNumber = String(member?.business_number || '').trim();
-      if (isOrganizationMemberType(memberType) && corpNumber) {
-        return {
-          official_member_type: memberType,
-          official_identity_code: corpNumber,
-          official_identity_kind: 'corp_number'
-        };
-      }
-      if (isOrganizationMemberType(memberType) && businessNumber) {
-        return {
-          official_member_type: memberType,
-          official_identity_code: businessNumber,
-          official_identity_kind: 'business_number'
-        };
-      }
-      return {
-        official_member_type: memberType,
-        official_identity_code: memberId || null,
-        official_identity_kind: memberId ? 'member_id' : null
-      };
-    }
-
     function toggleManualOfficialIdentityFields() {
       const memberType = normalizeMemberType(document.getElementById('manualOfficialMemberType')?.value);
       const showOrganizationFields = isOrganizationMemberType(memberType);
@@ -1525,12 +1514,10 @@
     function invalidateIndividualOfficialForm(){
       individualOfficialGeneration++;
       const previous=individualOfficialAttempt;
-      // Stop reads, never abort a write already sent to the server or unlock
-      // another submission while that write is still in flight.
+      // Cancel preparation only. A sent request is owned by its receipt.
+      individualOfficialAttempt=null;
       previous?.controller.abort();
-      if(previous&&!previous.writing)individualOfficialAttempt=null;
-      document.getElementById('saveIndividualOfficialBtn').disabled=!!individualOfficialAttempt;
-      setIndividualOfficialStatus(individualOfficialAttempt?'이전 등록 요청을 처리하는 중입니다.':'');
+      setIndividualOfficialStatus();paintIndividualOfficialReceipt();
     }
 
     function openOfficialFormModal() {
@@ -1539,6 +1526,7 @@
       if (!memberSearchEnabled) {
         document.getElementById('manualOfficialBox')?.classList.remove('d-none');
       }
+      paintIndividualOfficialReceipt();
     }
 
     function closeOfficialFormModal() {
@@ -2151,13 +2139,13 @@
     }
 
     function searchMembers(silent = false) {
-      clearAlert();
       if (!memberSearchEnabled) {
         if (!silent) showAlert('조합원 관리 모듈이 연결되지 않아 검색을 사용할 수 없습니다.', 'warning');
         return;
       }
       if (!officialDataAuthorized || !currentUser || !currentCoopId
           || document.getElementById('memberSearchModal')?.classList.contains('d-none') || window.frameElement?.hidden) return;
+      clearAlert();
       const keyword = sanitizeKeyword(document.getElementById('memberSearchKeyword')?.value || '');
       const owner = currentUser, coopId = currentCoopId;
       if (memberSearchRequest?.owner === owner && memberSearchRequest.coopId === coopId && memberSearchRequest.keyword === keyword) return memberSearchRequest.promise;
@@ -2236,35 +2224,150 @@
       return window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(build(),signal),{signal:op.controller.signal});
     }
 
-    async function writeIndividualOfficial(op,current,send){
-      if(!current())return null;
-      op.writing=true;op.dispatched=true;
-      setIndividualOfficialStatus('등록 요청을 처리하는 중입니다.');
-      try{return await send();}finally{op.writing=false;}
+    function individualOfficialAccess(){
+      return officialWriteAllowed()&&!committeeActive&&!individualReceiptPageHidden;
     }
-
-    async function getNextTermCount(op,memberId,role) {
-      const { data, error } = await readIndividualOfficial(op,()=>scopeByTenant(_supabase
-        .from('coop_officials')
-        .select('term_count')
-        .eq('member_id', memberId)
-        .eq('role', role)));
-      if (error||!Array.isArray(data)) throw error||new Error('OFFICIAL_TERM_COUNT_RESPONSE');
-      let max = 0;
-      data.forEach((row) => {
-        const n = Number(row.term_count || 0);
-        if (Number.isFinite(n) && n > max) max = n;
+    function individualOfficialOwner(){
+      const actor=committeeAuthId,coop=currentCoopId;
+      return actor&&coop?{actor,coop,key:'erp:member-official-receipt:v1:'+actor+':'+coop}:null;
+    }
+    function isIndividualReceiptCurrent(op){
+      return individualReceipt===op&&individualOfficialOwner()?.key===op.key&&individualOfficialAccess();
+    }
+    function isIndividualFormOpen(){
+      return !document.getElementById('officialFormModal').classList.contains('d-none');
+    }
+    function paintIndividualOfficialReceipt(){
+      const op=individualReceipt, open=isIndividualFormOpen(), allowed=individualOfficialAccess();
+      const dialogCheck=document.getElementById('individualOfficialFormCheck'),listCheck=document.getElementById('individualOfficialListCheck');
+      document.getElementById('saveIndividualOfficialBtn').disabled=!!(individualOfficialAttempt||op);
+      const ready=allowed&&!!op&&op.phase!=='sending';
+      dialogCheck.hidden=!ready||!open;listCheck.hidden=!ready||open;
+      dialogCheck.disabled=listCheck.disabled=op?.phase==='checking';
+      const message=op?(op.phase==='sending'?'등록 요청을 처리하는 중입니다.':
+        op.phase==='checking'?'등록 결과를 확인하는 중입니다.':op.notice||'등록 결과를 확인해 주세요.'):(individualNotice?.message||'');
+      const banner=document.getElementById('individualOfficialOutcome');
+      banner.hidden=!allowed||!message||open;
+      document.getElementById('individualOfficialOutcomeText').textContent=allowed&&!open?message:'';
+      const panel=document.getElementById('individualOfficialOutcomePanel');
+      for(const type of ['success','info','warning'])panel.classList.toggle('alert-'+type,(op?'info':individualNotice?.type||'info')===type);
+      if(allowed&&op&&open)setIndividualOfficialStatus(message);
+    }
+    function suspendIndividualOfficialReceipt(){
+      const op=individualReceipt;
+      if(op?.check){
+        const active=op.check;op.check=null;op.phase='waiting';op.resumeCheck=true;active.abort();
+      }
+    }
+    function syncIndividualOfficialReceipt(){
+      const owner=individualOfficialOwner(),key=owner?.key||'';
+      if(individualReceiptOwner!==key){
+        suspendIndividualOfficialReceipt();
+        individualReceipt=null;individualNotice=null;individualReceiptOwner=key;
+        closeOfficialFormModal();resetOfficialForm();
+      }
+      if(!owner||!individualOfficialAccess()){
+        suspendIndividualOfficialReceipt();
+        if(isIndividualFormOpen())closeOfficialFormModal();
+        paintIndividualOfficialReceipt();return;
+      }
+      if(!individualReceipt){
+        let saved;
+        try{saved=sessionStorage.getItem(owner.key);}catch{}
+        if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(saved||''))
+          individualReceipt={...owner,id:saved,phase:'waiting',resumeCheck:true};
+      }
+      paintIndividualOfficialReceipt();
+      if(individualReceipt?.resumeCheck&&individualReceipt.phase==='waiting')void checkIndividualOfficialReceipt(individualReceipt);
+    }
+    function individualReceiptArgs(op){
+      return {p_request_id:op.id,p_expected_actor:op.actor,p_expected_coop:op.coop};
+    }
+    function finishIndividualOfficialReceipt(op,result){
+      if(!isIndividualReceiptCurrent(op))return false;
+      const rejectedMessages={
+        invalid:'직책과 임기 정보를 확인해 주세요.',
+        member_changed:'조합원 정보가 바뀌었습니다. 조합원 명부에서 다시 선택해 주세요.',
+        name_mismatch:'입력한 이름과 조합원 번호가 명부와 일치하지 않습니다. 확인해 주세요.',
+        already_exists:'같은 조합원과 직책의 활성 기록 또는 동일 임기가 이미 있습니다.'
+      };
+      const applied=result?.state==='applied'&&result.reason===null;
+      const notApplied=result?.state==='not_applied'&&result.reason===null;
+      const rejected=result?.state==='rejected'&&Object.hasOwn(rejectedMessages,result.reason);
+      if(!applied&&!notApplied&&!rejected)return false;
+      try{if(sessionStorage.getItem(op.key)===op.id)sessionStorage.removeItem(op.key);}catch{}
+      individualReceipt=null;
+      const message=applied?'직책 정보가 등록되었습니다.':notApplied?
+        '등록되지 않은 것을 확인했습니다. 입력 내용을 확인한 뒤 등록해 주세요.':rejectedMessages[result.reason];
+      individualNotice={message,type:applied?'success':rejected?'warning':'info'};
+      if(applied&&op.generation===individualOfficialGeneration&&isIndividualFormOpen()){
+        resetOfficialForm();closeIndividualRegistration();
+      }else if(isIndividualFormOpen())setIndividualOfficialStatus(message,rejected);
+      paintIndividualOfficialReceipt();
+      if(applied&&rosterVisible()){
+        const previous=officialRosterRead;officialRosterRead=null;previous?.abort();
+        void loadOfficials();
+      }
+      return true;
+    }
+    async function checkIndividualOfficialReceipt(op){
+      if(!isIndividualReceiptCurrent(op)||op.phase!=='waiting')return;
+      const check=op.check=new AbortController();
+      op.phase='checking';op.resumeCheck=false;paintIndividualOfficialReceipt();
+      let notice='등록 결과를 확인하지 못했습니다. 다시 확인해 주세요.';
+      try{
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+          _supabase.rpc('member_official_check_request',individualReceiptArgs(op)),signal),{signal:check.signal});
+        if(isIndividualReceiptCurrent(op)&&op.check===check&&!error){
+          if(finishIndividualOfficialReceipt(op,data))return;
+          if(data?.state==='pending')notice='등록 요청을 아직 처리 중입니다. 잠시 뒤 결과를 다시 확인해 주세요.';
+        }
+      }catch(_){}
+      finally{
+        if(op.check===check){
+          op.check=null;op.phase='waiting';op.notice=notice;
+          if(isIndividualReceiptCurrent(op))paintIndividualOfficialReceipt();
+        }
+      }
+    }
+    for(const id of ['individualOfficialFormCheck','individualOfficialListCheck']){
+      document.getElementById(id)?.addEventListener('click',()=>{
+        if(individualReceipt)void checkIndividualOfficialReceipt(individualReceipt);
       });
-      return max + 1;
+    }
+    async function sendIndividualOfficialReceipt(preparation,canSubmit,values){
+      if(!canSubmit()||individualReceipt)return;
+      let op;
+      try{
+        op={...individualOfficialOwner(),id:crypto.randomUUID(),generation:preparation.generation,phase:'sending'};
+        sessionStorage.setItem(op.key,op.id);
+      }catch(_){
+        setIndividualOfficialStatus('등록 결과를 확인할 수 있도록 브라우저 저장소가 필요합니다. 요청은 보내지 않았습니다.',true);
+        return;
+      }
+      individualOfficialAttempt=null;individualReceipt=op;individualNotice=null;paintIndividualOfficialReceipt();
+      let timer;
+      try{
+        // Discard only the late HTTP reply. The database owns the original write.
+        const {data,error}=await Promise.race([
+          _supabase.rpc('member_official_register_request',{...individualReceiptArgs(op),...values}),
+          new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('MEMBER_OFFICIAL_WRITE_TIMEOUT')),10000);})
+        ]);
+        if(!error&&finishIndividualOfficialReceipt(op,data))return;
+      }catch(_){}
+      finally{clearTimeout(timer);}
+      op.phase='waiting';
+      if(isIndividualReceiptCurrent(op))void checkIndividualOfficialReceipt(op);
+      else op.resumeCheck=true;
     }
 
     async function saveOfficial() {
       const form=document.getElementById('officialFormModal');
-      if(!officialWriteAllowed()||committeeActive||form.classList.contains('d-none')||individualOfficialAttempt)return;
+      if(!individualOfficialAccess()||form.classList.contains('d-none')||individualOfficialAttempt||individualReceipt)return;
       const original=selectedMember?.member_id, actor=committeeAuthId, coop=currentCoopId, revision=committeeTabRevision;
-      const op=individualOfficialAttempt={generation:individualOfficialGeneration,controller:new AbortController(),writing:false,dispatched:false};
+      const op=individualOfficialAttempt={generation:individualOfficialGeneration,controller:new AbortController()};
       const valid=()=>individualOfficialAttempt===op && op.generation===individualOfficialGeneration&&!op.controller.signal.aborted
-        &&officialWriteAllowed() && !committeeActive && actor===committeeAuthId && coop===currentCoopId && revision===committeeTabRevision
+        &&individualOfficialAccess() && actor===committeeAuthId && coop===currentCoopId && revision===committeeTabRevision
         && selectedMember?.member_id===original && !form.classList.contains('d-none');
       const button=document.getElementById('saveIndividualOfficialBtn');
       button.disabled=true;setIndividualOfficialStatus();
@@ -2272,10 +2375,10 @@
         await registerIndividualOfficial(op,valid);
       }catch(error){
         if(valid())setIndividualOfficialStatus(error?.code==='ERP_READ_TIMEOUT'?'등록에 필요한 정보 조회 시간이 초과됐습니다. 다시 시도해 주세요.':
-          op.dispatched?'등록 결과를 확인하지 못했습니다. 목록에서 먼저 확인해 주세요.':'등록에 필요한 정보를 불러오지 못했습니다. 다시 시도해 주세요.',true);
+          '등록에 필요한 정보를 불러오지 못했습니다. 다시 시도해 주세요.',true);
       }finally{
         if(individualOfficialAttempt===op){
-          individualOfficialAttempt=null;button.disabled=false;
+          individualOfficialAttempt=null;paintIndividualOfficialReceipt();
           if(op.generation!==individualOfficialGeneration||!document.getElementById('individualOfficialStatus').classList.contains('text-danger'))
             setIndividualOfficialStatus();
         }
@@ -2335,41 +2438,10 @@
 
       const targetMember=await ensureSelectedMemberRecord(op,canSubmit);
       if(!canSubmit()||!targetMember)return;
-      const nextTermCount=await getNextTermCount(op,targetMember.member_id,role);
-      if(!canSubmit())return;
-      const snapshot = buildOfficialIdentitySnapshot(targetMember);
-      const payload = {
-        coop_id: currentCoopId,
-        member_id: targetMember.member_id,
-        category,
-        role,
-        term_start_date: termStartDate,
-        term_end_date: termEndDate,
-        term_count: nextTermCount,
-        name: expectedName || targetMember.name || null,
-        official_member_type: snapshot.official_member_type,
-        official_identity_code: snapshot.official_identity_code,
-        official_identity_kind: snapshot.official_identity_kind,
-        is_registered: isRegistered,
-        record_origin: 'manual',
-        status: 'active'
-      };
-
-      const result=await writeIndividualOfficial(op,canSubmit,()=>_supabase.from('coop_officials').insert(payload));
-      if(!valid())return;
-      if(!result)throw new Error('OFFICIAL_REGISTER_RESPONSE');
-      const {error}=result;
-      if (error) {
-        setIndividualOfficialStatus(error.message==='OFFICIAL_MEMBER_NAME_MISMATCH'?'입력한 이름과 조합원 번호가 명부와 일치하지 않습니다. 확인해 주세요.':
-          error.code==='42501'?'현재 조합에서 임원을 등록할 권한을 확인해 주세요.':error.code==='23505'?'같은 조합원과 직책의 활성 기록 또는 동일 임기가 이미 있습니다.':'임원 등록 결과를 확인하지 못했습니다. 목록에서 먼저 확인해 주세요.',true);
-        return;
-      }
-
-      showAlert('직책 정보가 등록되었습니다.', 'success');
-      resetOfficialForm();
-      closeOfficialFormModal();
-      await loadOfficials();
-      if (memberSearchEnabled) await searchMembers(true);
+      await sendIndividualOfficialReceipt(op,canSubmit,{
+        p_member_uuid:targetMember.id,p_member_id:targetMember.member_id,p_name:expectedName,
+        p_category:category,p_role:role,p_term_start:termStartDate,p_term_end:termEndDate,p_is_registered:isRegistered
+      });
     }
 
     async function ensureSelectedMemberRecord(op,current) {
@@ -2781,12 +2853,13 @@
       const initialTab=committeeTabRevision;
       if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountOfficialRegistration,{once:true});else mountOfficialRegistration();
       if(window.frameElement)new MutationObserver(()=>{
-        if(window.frameElement?.hidden){cancelOfficialReads();suspendExternalDirector();signatureController?.suspend();}
+        if(window.frameElement?.hidden){cancelOfficialReads();suspendIndividualOfficialReceipt();suspendExternalDirector();signatureController?.suspend();}
       }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
       _supabase.auth.onAuthStateChange((event,session)=>{
         if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
         ++committeeTabRevision;++officialWriteRevision;
         officialDataAuthorized=false;officialScope='';committeeAuthId='';
+        syncIndividualOfficialReceipt();
         syncExternalDirectorContext();
         cancelOfficialReads();clearOfficialRoster();signatureController?.clear();committeeController?.pause();
         paintOfficialTabs('');syncOfficialTabs();
