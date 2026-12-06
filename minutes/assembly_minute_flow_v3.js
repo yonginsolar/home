@@ -190,18 +190,10 @@ export async function mountAssemblyFollowup({rpc,id,body,current}) {
     const anchor=document.createElement('a');
     if(row.kind==='refund'){
      anchor.href='/erp/admin_member.html?scope=member_admin&tab=funds-manage';anchor.textContent='출자금 환급 관리 열기';item.append(anchor);
-    }else{
-     const make=document.createElement('button');make.type='button';make.className='btn btn-gray';
-     anchor.href='/erp/registry_hub.html#cases';anchor.textContent='등기 진행관리 열기';anchor.hidden=true;
-     make.textContent=row.kind==='report'?'변경신고 할 일 만들기':'등기·변경신고 할 일 만들기';
-     item.append(make,anchor);make.onclick=async()=>{
-      if(make.disabled||!current())return;make.disabled=true;
-      try{
-       const out=await call('prepare',{agenda_id:row.id});
-       if(!current())return;if(out.error||!out.data?.id)throw out.error;
-       make.remove();anchor.hidden=false;anchor.focus();note.textContent='진행관리에 연결했습니다.';
-      }catch(error){if(current()){make.disabled=false;note.textContent=assemblyMinuteError(error,'후속 업무를 만들지 못했습니다.');}}
-     };
+    }else if(row.kind==='report'){
+     anchor.href='/erp/registry.html';anchor.textContent='시청 변경신고 열기';item.append(anchor);
+    }else if(row.kind==='registry'){
+     anchor.href='/erp/registry_hub.html';anchor.textContent='등기·변경신고 열기';item.append(anchor);
     }
     pane.append(item);
    }

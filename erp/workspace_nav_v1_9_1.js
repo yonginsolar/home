@@ -414,9 +414,8 @@
       ['catalog','등기·변경신고','registry_hub.html',path==='registry_hub'&&!pageUrl.hash],
       ['city','시청 변경신고','registry.html',path==='registry'],
       ['guide','변경등기 가이드','registry_guide.html',path==='registry_guide'],
-      ['cases','변경 업무 진행관리','registry_hub.html#cases',path==='registry_hub'&&pageUrl.hash==='#cases'],
       ['disclosure','경영공시','registry_hub.html#disclosure',path==='registry_hub'&&pageUrl.hash==='#disclosure']
-    ].map(([key,label,route,selected])=>({key:'registry:'+key,label,href:url(route),selected,parent:null,children:[],registryHash:key==='catalog'?'':key==='cases'||key==='disclosure'?key:null}));
+    ].map(([key,label,route,selected])=>({key:'registry:'+key,label,href:url(route),selected,parent:null,children:[],registryHash:key==='catalog'?'':key==='disclosure'?key:null}));
     let current=sources.map(source=>({source,label:localLabel(source),selected:localSelected(source),pane:paneFor(source),parent:null}));
     const hub=hubBranches[owner.dataset.menuId];
     let rows=current,branch=null;

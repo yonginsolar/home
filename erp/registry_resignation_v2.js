@@ -6,7 +6,6 @@
  const lockedNotice='완성 서류가 출력되어 사임 등록을 변경·취소할 수 없습니다.';
  const date=v=>root.CoopRegistryModel.date(v);
  const key=v=>String(v||'');
- const mime={'application/pdf':'pdf','image/png':'png','image/jpeg':'jpg'};
  const errors={
   REGISTRY_RESIGNATION_DENIED:'현재 조합의 등기 업무 권한을 확인해 주세요.',
   REGISTRY_RESIGNATION_OFFICIAL:'현재 조합의 등기 임원을 다시 확인해 주세요.',
@@ -23,9 +22,8 @@
  };
  function attach(config){
   const $=id=>document.getElementById(id),section=$('registryResignation'),select=$('official_resignation'),effective=$('resignationEffective'),
-    reason=$('resignationReason'),file=$('resignationFile'),completion=$('resignationCompleted'),status=$('resignationStatus');
-  const bucket='official-documents';
-  let revision=0,org='',items=[],row=null,busy=false,loading=false,selected=false,request=null,retryUpload=null,needsRefresh=false,election=null,electionRequest=null,electionChecked=false;
+    reason=$('resignationReason'),status=$('resignationStatus'),resumeLink=$('resignationResumeLink');
+  let revision=0,org='',items=[],row=null,busy=false,loading=false,selected=false,request=null,needsRefresh=false,election=null,electionRequest=null,electionChecked=false;
   const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
   const scope=()=>{const c=config.context();return c.authorized&&c.visible&&c.coop&&c.owner?c.coop+'|'+c.owner:'';};
   const on=()=>!section.hidden&&!!scope()&&scope()===org;
@@ -35,7 +33,7 @@
   const valid=()=>date(effective.value)&&effective.value>=effective.min&&effective.value<=effective.max&&!!reason.value.trim();
   const message=value=>{status.textContent=value||'';};
   function redraw(){
-   const chosen=!!row,staged=!!row?.revision,signed=!!row?.signed_at,done=!!row?.completed_on;
+   const chosen=!!row,staged=!!row?.revision,done=!!row?.completed_on;
    select.disabled=busy||loading;
    const portal=row?.portal_request;
    $('resignationDraft').hidden=!chosen||row.legacy||!!portal;
@@ -49,18 +47,16 @@
    if(successor){successor.hidden=!row?.successor_required;successor.textContent=row?.successor_required?successorNotice:'';}
    if(notice){notice.hidden=!portal;const detail=notice.querySelector('p'),link=notice.querySelector('a');
     if(portal){detail.textContent='포털 사임 접수 대기 · 희망 효력일 '+portal.requested_effective_date+' · '+portal.reason;link.href='/erp/officials_admin.html?resignationRequest='+encodeURIComponent(portal.id);}}
-   if(stepper){stepper.hidden=!chosen||!!portal;const at=done?4:signed?3:staged?2:1;
+   if(stepper){stepper.hidden=!chosen||!!portal;const at=done?4:staged?(row.document_output_at?3:2):1;
     [...stepper.children].forEach((n,i)=>{n.dataset.stage=i+1<at?'done':i+1===at?'current':'next';if(i+1===at)n.setAttribute('aria-current','step');else n.removeAttribute('aria-current');});}
-   $('resignationAttachment').hidden=!pending()||signed||!clean();
-   $('resignationAttach').disabled=busy||!file.files?.length||!clean();const copies=$('resignationCopies');if(copies){copies.hidden=!clean()||!row?.successor_required;copies.disabled=busy;}
-   $('resignationCompletion').hidden=!staged||!signed;
-   $('resignationEvidence').textContent=signed?'등록된 사임서: '+row.signed_name:'';
-   completion.readOnly=done||busy;completion.min=row?.effective_on||'';completion.max=today();
-   file.disabled=busy;
-   $('resignationFinish').hidden=done;$('resignationFinish').disabled=busy||!signed||!date(completion.value)||completion.value>today()||completion.value<(row?.effective_on||'');
+   const copies=$('resignationCopies');if(copies){copies.hidden=!pending()||!clean()||!row?.successor_required;copies.disabled=busy;}
+   $('resignationHandoff').hidden=!staged||!!portal;
+   $('resignationEvidence').textContent=done?'등기 완료일 '+row.completed_on:'신고·등기를 마친 뒤 임원관리에서 완료를 반영해 주세요.';
+   resumeLink.hidden=done||!staged||!clean();
+   resumeLink.href=staged?'/erp/officials_admin.html?filing='+encodeURIComponent(key(row.official_id)):'/erp/officials_admin.html';
   }
   function clearSelection(){
-   row=null;election=null;electionChecked=false;effective.value='';reason.value='';file.value='';completion.value='';retryUpload=null;
+   row=null;election=null;electionChecked=false;effective.value='';reason.value='';
    redraw();
   }
   function stop(clear=false){
@@ -105,7 +101,6 @@
   }
   function accept(data){
    row=data;effective.value=row.effective_on||'';reason.value=row.reason||'';
-   file.value='';retryUpload=null;completion.value=row.completed_on||'';
    const item=items.find(entry=>key(entry.id)===key(row.official_id));
    if(item){item.stage=row.completed_on?'completed':row.signed_at?'signed':row.revision?'registered':row.legacy?'legacy':'eligible';item.portal_request=row.portal_request;}
    drawList();redraw();config.onChange();
@@ -171,26 +166,14 @@
    catch(error){if(current())message(errors[error.message]||'처리 결과를 확인하지 못했습니다. 같은 작업을 다시 눌러 주세요.');}
    finally{if(turn===revision){busy=false;redraw();}}
   }
-  async function upload(submit,current,ctx,id){
-   if(!pending()||!clean()||row.signed_at)return;
-   const f=file.files?.[0],ext=mime[f?.type];
-   if(!f||!ext||!f.size||f.size>10485760){message('PDF, JPG, PNG 파일을 10MB 이하로 선택해 주세요.');return;}
-   const head=new Uint8Array(await f.slice(0,8).arrayBuffer());
-   const isPdf=ext==='pdf'&&new TextDecoder().decode(head.slice(0,5))==='%PDF-',
-     isPng=ext==='png'&&head.join(',')==='137,80,78,71,13,10,26,10',
-     isJpg=ext==='jpg'&&head[0]===255&&head[1]===216&&head[2]===255;
-   if(!isPdf&&!isPng&&!isJpg){message('선택한 사임서 파일의 형식을 확인해 주세요.');return;}
-   if(!current())return;
-   retryUpload=retryUpload?.file===f?retryUpload:{file:f,path:ctx.coop+'/resignations/'+id+'/registry-'+crypto.randomUUID()+'.'+ext};
-   const path=retryUpload.path,s=config.client().storage.from(bucket);
-   const u=await s.upload(path,f,{contentType:f.type,upsert:false,cacheControl:'0'});
-   if(u.error&&!/already exists|duplicate|409/i.test(String(u.error.statusCode||'')+' '+u.error.message))throw u.error;
-   if(!current())return;
-   const data=await submit('attach',{path,filename:f.name.normalize('NFC')});
-   return {data,message:'서명·날인한 사임서를 등록했습니다.'};
-  }
   $('resignationRetry').onclick=()=>void list(true);select.onchange=()=>void choose();
-  for(const n of [effective,reason,file,completion])n.addEventListener('input',()=>{redraw();if(n===effective||n===reason)config.onChange();});
+  for(const n of [effective,reason])n.addEventListener('input',()=>{redraw();config.onChange();});
+  resumeLink.addEventListener('click',event=>{
+   if(!on()||resumeLink.hidden){event.preventDefault();return;}
+   if(typeof root.ErpWorkspaceResume?.navigate==='function'&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){
+    event.preventDefault();root.ErpWorkspaceResume.navigate(resumeLink.getAttribute('href'));
+   }
+  });
   $('resignationSave').onclick=()=>write(async (submit,current)=>{
    const [day,why]=activeInputs();
    if(!valid()){message(errors.REGISTRY_RESIGNATION_DATE);return;}
@@ -207,14 +190,6 @@
    if(!pending()||locked()||row.cancel_blocked)return;
    if(!await root.CoopDialog.confirm('사임 등록을 취소하고 임원 자격을 되돌릴까요?',{confirmText:'사임 등록 취소'})||!current())return;
    return {data:await submit('cancel',{}),message:'사임 등록을 취소했습니다.'};
-  });
-  $('resignationAttach').onclick=()=>write(upload);
-  $('resignationFinish').onclick=()=>write(async (submit,current)=>{
-   const day=completion.value;
-   if(!date(day))return;
-   if(!await root.CoopDialog.confirm('실제 등기가 완료됐나요? 확인하면 사임 효력일 '+row.effective_on+'로 임원 원장에 반영합니다.',
-     {confirmText:'등기 완료 및 사임 반영'})||!current()||completion.value!==day)return;
-   return {data:await submit('complete',{completed_on:day}),message:'등기 완료를 기록하고 임원 사임을 반영했습니다.'};
   });
   return {
    show(visible){

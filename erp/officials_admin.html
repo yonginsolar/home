@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.42 | 임원·위원회·서명 준비 조회 복구 -->
+<!-- Version: v1.0.43 | 등록된 임원 사임 신고·등기 마무리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -74,6 +74,10 @@
     .official-edit-dialog { box-sizing:border-box; width:min(620px,calc(100% - 24px)); height:min(38rem,calc(100dvh - 24px)); max-width:none; max-height:none; inset:0; margin:auto; padding:clamp(12px,4vw,24px); border:1px solid var(--erp-border-strong,#cad3dc); border-radius:14px; background:var(--erp-card-bg,#fff); color:var(--erp-text,#172638); overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; }
     .official-edit-dialog::backdrop { background:#0f172a99; }
     .official-edit-dialog button { white-space:normal; max-width:100%; overflow-wrap:anywhere; }
+    .official-filing-dialog{width:min(480px,calc(100% - 24px));height:auto;max-height:calc(100dvh - 24px)}
+    .official-filing-dialog label{display:block;min-width:0;margin:.75rem 0}
+    .official-filing-dialog input{max-width:100%;min-width:0}
+    .official-filing-dialog [hidden]{display:none!important}
     .overlay-panel table th,
     .overlay-panel table td { vertical-align:middle; }
     .import-status-ok { color:#166534; font-weight:700; }
@@ -129,7 +133,7 @@
   <meta name="erp-workspace-revision" content="20261010.9">
   <meta name="election-results-version" content="1.0.0">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261204-navigation-a" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261204-verified-menus" defer integrity="sha384-bs+XHu/1fBr+niy/xvbrEi1nh3Q+dd6ktb8ON78iMvmh9jQZGayqHtrFoyU327Je" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js?v=20261206-filing-close-1" defer integrity="sha384-Fd+TfYHWrrMh1spGo0Ab7VVORpINutogHAVXut4UTFdVmRwgv1VVXGc8HgSj/+kx" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/official_workbook.css?v=1.0.0" integrity="sha384-uJh6mMHkeBKCKiEWOWyr70TVLtzZlrTdYbHDAB6F+oQLGcC/25LHTQ5yLEh8Db1q" crossorigin="anonymous">
   <script src="/erp/official_workbook.js?v=1.0.3" integrity="sha384-BmF4DbGBcNDsa6GAEApjULIwXtjjlgKFn4f+by0DCQ06BUwZShFPbWvrsrzNyRir" crossorigin="anonymous" defer></script>
   <script src="/erp/official_registration_choice.js?v=1.0.0" integrity="sha384-N8L1FCUP4CrHrjVJEhIs9IILpWgZoS6hwvwEFi8y8FT9eyEjoXKzpRDGStWSOpR+" crossorigin="anonymous" defer></script>
@@ -547,7 +551,7 @@
           <div class="form-check form-switch border rounded p-3 ps-5 bg-light">
             <input class="form-check-input" type="checkbox" id="officialIsRegistered">
             <label class="form-check-label fw-bold" for="officialIsRegistered">등기 임원</label>
-            <div class="helper">등기 임원으로 지정하면 사임 처리 시 사임서 첨부가 필수입니다.</div>
+            <div class="helper">등기 임원 사임은 시청 변경신고에서 등록한 뒤 임원관리에서 마무리합니다.</div>
           </div>
         </div>
       </div>
@@ -577,6 +581,23 @@
       </div>
     </div>
   </div>
+
+  <dialog id="officialFilingDialog" class="official-edit-dialog official-filing-dialog" aria-labelledby="officialFilingTitle">
+    <header class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <h2 id="officialFilingTitle" class="h5 mb-0">등기 임원 사임 진행</h2>
+      <button type="button" class="btn btn-outline-secondary btn-sm" data-filing-close>닫기</button>
+    </header>
+    <p class="mb-1 fw-bold" data-filing-officer></p>
+    <p class="small text-muted mb-2" data-filing-effective></p>
+    <form data-filing-form hidden>
+      <label><span class="small fw-bold">등기 완료일</span><input type="date" class="form-control" data-filing-day required></label>
+      <p class="small mb-2" data-filing-existing hidden></p>
+      <label data-filing-file-label><span class="small fw-bold">사임서 첨부(선택)</span><input type="file" class="form-control" data-filing-file accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg"></label>
+      <button type="submit" class="btn btn-primary" data-filing-submit disabled>시청 신고 및 등기 완료</button>
+    </form>
+    <p class="small my-2" role="status" data-filing-status></p>
+    <button type="button" class="btn btn-outline-primary btn-sm" data-filing-retry hidden>다시 불러오기</button>
+  </dialog>
 
   <div id="officialEndModal" class="overlay-backdrop modal-overlay d-none" role="dialog" aria-modal="true" aria-labelledby="officialEndTitle">
     <div class="overlay-panel" style="width:min(560px, 100%);">
@@ -695,6 +716,7 @@
     function officialWriteAllowed(){return !signatureActive && officialDataAuthorized && officialWriteAuthorized && !!currentCoopId && !!committeeAuthId && !window.frameElement?.hidden;}
     function officialRecordContext(){return {allowed:officialWriteAllowed()&&!committeeActive,key:JSON.stringify([committeeAuthId,currentCoopId,committeeTabRevision])};}
     let portalResignationAdmin=null,portalResignationLoader=null;
+    let officialFiling=null,officialFilingLoader=null,officialFilingIntent=0;
     let initialResignationOpen=null,portalDialogIntent=0;
     const portalDialogChanges={subtree:true,childList:true,attributes:true,attributeFilter:['open','class','hidden','aria-hidden','aria-modal']};
     const actingChairOpenError='직무대행 순서 화면을 불러오지 못했습니다';
@@ -702,6 +724,38 @@
     function portalResignationContext(){
       const base=officialRecordContext(),role=currentUser?.role;
       return {...base,coop:currentCoopId,actorId:committeeAuthId,allowed:base.allowed&&!individualReceiptPageHidden&&(role==='admin'||role==='admin_all'||permissionSet?.has('member.admin'))};
+    }
+    function pauseOfficialFiling(){++officialFilingIntent;officialFiling?.pause();}
+    async function openOfficialFiling(id,trigger,canStart=false){
+      const c=portalResignationContext();
+      if(!c.allowed||trigger?.disabled||!/^[1-9]\d*$/.test(id)||officialDialogOpen())return;
+      const intent=++officialFilingIntent;
+      let interrupted=false,watcher=null;
+      const current=()=>{const next=portalResignationContext();return !interrupted&&intent===officialFilingIntent&&next.allowed&&next.key===c.key;};
+      cancelInitialResignationOpen();if(trigger)trigger.disabled=true;
+      try{
+        if(!window.OfficialResignationFiling&&!officialFilingLoader)officialFilingLoader=new Promise((resolve,reject)=>{
+          const s=document.createElement('script');
+          const finish=ok=>{clearTimeout(timer);s.onload=s.onerror=null;if(ok&&window.OfficialResignationFiling)resolve();else{s.remove();reject(Error('ASSET'));}};
+          const timer=setTimeout(()=>finish(false),10000);
+          s.src='/erp/official_resignation_filing_v1.js?v=20261206-filing-close-1';s.integrity='sha384-LPMC18XvtHg+32ITa1JoM2yOPkVuSRssRfq7QYq4Zn9hBlR0BGAQSVplVcq+9py+';s.crossOrigin='anonymous';
+          s.onload=()=>finish(true);s.onerror=()=>finish(false);document.head.append(s);
+        }).finally(()=>{officialFilingLoader=null;});
+        if(officialFilingLoader){
+          watcher=new MutationObserver(()=>{if(!current()||officialDialogOpen()){interrupted=true;watcher?.disconnect();}});
+          watcher.observe(document.body,portalDialogChanges);
+          await officialFilingLoader;
+          watcher.disconnect();watcher=null;
+        }
+        if(!current()||officialDialogOpen())return;
+        officialFiling??=window.OfficialResignationFiling.create({client:_supabase,
+          dialog:document.getElementById('officialFilingDialog'),context:portalResignationContext,
+          onNew:(key)=>{const row=officialRowsCache.find(item=>String(item.id)===key);if(row)void openRegisteredResignationReport(row);},
+          onCompleted:()=>{void loadOfficials();},returnFocus:()=>document.getElementById('officialTabAll')});
+        if(trigger)trigger.disabled=false;
+        officialFiling.open(id,trigger,canStart);
+      }catch(_){if(current())showAlert('사임 진행 화면을 불러오지 못했습니다. 다시 눌러 주세요.','warning');}
+      finally{watcher?.disconnect();if(trigger)trigger.disabled=false;}
     }
     function cancelInitialResignationOpen(pending=initialResignationOpen){
       if(!pending||initialResignationOpen!==pending)return;
@@ -838,6 +892,7 @@
       for(const id of ['portalResignationQueue','officialActingChairOrder'])
         document.getElementById(id)?.classList.toggle('d-none',!portalResignationContext().allowed);
       if(!portalResignationContext().allowed)portalResignationAdmin?.close();
+      officialFiling?.sync();
       syncIndividualOfficialReceipt();
       syncExternalDirectorContext();
       syncOfficialRecordEditor();
@@ -2100,7 +2155,7 @@
       errorEl.classList.toggle('d-none', !safeMessage);
     }
 
-    function openOfficialEndModal(id) {
+    function openOfficialEndModal(id,trigger) {
       if(!officialWriteAllowed())return;
       const target = (Array.isArray(officialRowsCache) ? officialRowsCache : []).find((row) => String(row.id || '') === String(id || ''));
       if (!target || String(target.status || 'active') !== 'active') {
@@ -2108,7 +2163,7 @@
         return;
       }
       if (requiresResignationDocument(target)) {
-        void openRegisteredResignationReport(target);
+        void openOfficialFiling(String(target.id),trigger,true);
         return;
       }
       pendingEndOfficial = target;
@@ -2995,7 +3050,10 @@
           ? '<span class="badge text-bg-primary ms-1">등기</span>'
           : '';
         const endButtonLabel = String(row.category || '') === 'executive' ? '사임' : '중도 종료';
-        const actionHtml = active && officialWriteAllowed()
+        const canFinishFiling=row.status==='resignation_pending'&&requiresResignationDocument(row)&&portalResignationContext().allowed;
+        const actionHtml = canFinishFiling
+          ? `<button class="btn btn-sm btn-outline-primary" type="button" data-filing-id="${escapeHtml(row.id)}" aria-haspopup="dialog">사임 진행</button>`
+          : active && officialWriteAllowed()
           ? `<button class="btn btn-sm btn-outline-danger" type="button" data-end-id="${escapeHtml(row.id)}">${escapeHtml(endButtonLabel)}</button>`
           : (row.resignation_document_path
             ? `<button class="btn btn-sm btn-outline-primary" type="button" data-document-id="${escapeHtml(row.id)}">사임서 보기</button>`
@@ -3032,8 +3090,9 @@
         `;
       }).join('')).join('');
       body.querySelectorAll('button[data-end-id]').forEach((btn) => {
-        btn.addEventListener('click', () => openOfficialEndModal(btn.getAttribute('data-end-id')));
+        btn.addEventListener('click', () => openOfficialEndModal(btn.getAttribute('data-end-id'),btn));
       });
+      body.querySelectorAll('button[data-filing-id]').forEach(btn=>btn.addEventListener('click',()=>void openOfficialFiling(btn.dataset.filingId,btn)));
       body.querySelectorAll('button[data-edit-ids]').forEach(btn=>btn.addEventListener('click',()=>openOfficialRecordEditor(btn.dataset.editIds.split(','),btn)));
       body.querySelectorAll('button[data-document-id]').forEach((btn) => {
         btn.addEventListener('click', () => openResignationDocument(btn.getAttribute('data-document-id')));
@@ -3056,6 +3115,7 @@
         document.getElementById('official'+suffix).textContent='—';
     }
     function cancelOfficialReads(){
+      pauseOfficialFiling();
       closeMemberSearchModal();
       closeElectionImportModal(false);
       invalidateIndividualOfficialForm();
@@ -3233,7 +3293,10 @@
       try{
         await initialRead;
         if(initialTab!==committeeTabRevision||!rosterVisible())return;
-        if(pendingResignation?.canOpen())await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId,pendingResignation);
+        const filingId=new URLSearchParams(location.search).get('filing')||'';
+        if(/^[1-9]\d*$/.test(filingId)&&officialRowsCache.some(row=>String(row.id)===filingId&&requiresResignationDocument(row)))
+          await openOfficialFiling(filingId,document.querySelector('[data-filing-id="'+filingId+'"]'));
+        else if(pendingResignation?.canOpen())await openPortalResignationAdmin('queue',document.getElementById('portalResignationQueue'),requestId,pendingResignation);
       }finally{cancelInitialResignationOpen(pendingResignation);}
       const requestedElection = new URLSearchParams(window.location.search).get('election_id') || '';
       if (initialTab===committeeTabRevision && rosterVisible() && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedElection)) {

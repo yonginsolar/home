@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.108
+Version: v1.2.109
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.108 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.109 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -354,13 +354,13 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     </style>
   <meta name="erp-workspace-revision" content="20261010.9">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261204-navigation-a" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261204-verified-menus" defer integrity="sha384-bs+XHu/1fBr+niy/xvbrEi1nh3Q+dd6ktb8ON78iMvmh9jQZGayqHtrFoyU327Je" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_nav_v1_9_1.js?v=20261206-filing-close-1" defer integrity="sha384-Fd+TfYHWrrMh1spGo0Ab7VVORpINutogHAVXut4UTFdVmRwgv1VVXGc8HgSj/+kx" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
-  <script src="/shared/governance_tabs_v1.js?v=20261203-batch2-1" integrity="sha384-HUDACgA5ZZbGfoTyXKdN0kZloxc4R0MyaPwjzyFa1m6VP4mFxZyMQHqPcnLQL0pZ" crossorigin="anonymous"></script>
+  <script src="/shared/governance_tabs_v1.js?v=20261206-filing-close-1" integrity="sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc" crossorigin="anonymous"></script>
 </head>
 <body data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
     <script>
@@ -3109,7 +3109,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         const memberSignerMinimum=roll=>Math.max(4,Number(roll?.signer_minimum)||4);
         const assemblyImportFields = {title:'in-title',notice_date:'in-notice-date',meeting_date:'in-meeting-date',
             start_time:'in-start-time',end_time:'in-end-time',location:'in-location'};
-        const loadAssemblyMinuteApi = () => import('./assembly_minute_flow_v3.js');
+        const loadAssemblyMinuteApi = () => import('./assembly_minute_flow_v3.js?v=20261206-direct-followups-1');
         let assemblyUiRevision = 0;
         function resetAssemblyMinute() { ++assemblyUiRevision; assemblyMinute?.reset(); assemblyMemberRoll=null; }
         function renderAssemblyMemberRoll(roll) {
@@ -5446,6 +5446,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 
             for (const item of filteredViewModels) {
                 const m = item.minute;
+                const attachmentCount = countMinuteAttachments(m.file_urls);
                 const editing=!boardRoute||['meeting','minutes'].includes(boardRoute.stage);
                 const signing=!boardRoute||boardRoute.stage==='signature';
                 const publishing=!boardRoute||boardRoute.stage==='publish';
@@ -5474,7 +5475,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                                     <span style="font-size:0.8rem; color:#94a3b8;">${getDocTypeLabel(m.doc_type)}</span>
                                 </div>
                                 <div style="font-size:0.8rem; color:#888; margin-top:4px;">
-                                    ${formatMinutesAdminKstDate(m.created_at)} 작성 | 첨부 ${countMinuteAttachments(m.file_urls)}건
+                                    ${formatMinutesAdminKstDate(m.created_at)} 작성 | 첨부 ${attachmentCount}건
                                 </div>
                             </div>
                             ${!boardRoute&&m.meeting_outcome !== 'NOT_HELD' ? `<button type="button" data-minute-delete-id="${m.id}" onclick="deleteMinute('${m.id}', this)" class="btn btn-red">삭제</button>` : ''}
@@ -5498,7 +5499,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                             ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">✏️ 문구 수정</button>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">👥 서명자 수정</button>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button onclick="openAttachPicker('${m.id}')" class="btn btn-gray">📎 첨부 업로드</button>` : ''}
-                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && Array.isArray(m.file_urls) && m.file_urls.length > 0 ? `<button onclick="clearAttachments('${m.id}')" class="btn btn-gray">🧹 첨부 초기화</button>` : ''}
+                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && attachmentCount > 0 ? `<button onclick="clearAttachments('${m.id}')" class="btn btn-gray">🧹 첨부 초기화</button>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && m.status === 'OPEN' && signedCount < totalCount ? `<button data-board-sign onclick="remindMinuteSigners('${m.id}')" class="btn btn-blue">🔔 리마인드</button>` : ''}
                             ${signing&&m.requires_sign ? (m.status === 'OPEN'
                                 ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'CLOSED', ${canClose})" class="btn btn-gray" ${canClose ? '' : 'disabled'}>${signedCount === 0 ? '👁️ 열람모드 전환' : '🔒 마감하기'}</button>`

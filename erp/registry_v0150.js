@@ -17,7 +17,7 @@
   section.hidden=!open;
   if(resignation){resignation.show(open);return;}
   if(!open||!authorized||!visible()||resignationLoad)return;
-  const s=document.createElement('script');s.src='registry_resignation_v2.js?v=20261203-resignation-link-1';s.integrity='sha384-iuK3zegge0UgwCFOR3PD918NHzEUwc4QYJBgR7qDyEytexP1hwMfCY789teQ0/jN';s.crossOrigin='anonymous';
+  const s=document.createElement('script');s.src='registry_resignation_v2.js?v=20261206-filing-close-1';s.integrity='sha384-bSgEOEP1DmpIZooC5cxYaYZmvmRCzfM5PFCo5y3KQSpUSL1oM7D/yjWNZFyeDQUS';s.crossOrigin='anonymous';
   resignationLoad=s;
   s.onload=()=>{
    resignation=window.CoopRegistryResignation.attach({client:()=>client,

@@ -8,7 +8,7 @@
     prepare:['회의 꾸러미 열기','/minutes/meeting_workspace.html'],
     home:['내 업무 모아보기 열기','/erp/'],
     minutes:['의사록 열기','/minutes/admin_minutes.html?scope=minutes'],
-    registry:['등기 진행관리 열기','/erp/registry_hub.html#cases'],
+    registry:['등기·변경신고 열기','/erp/registry_hub.html'],
     refunds:['출자금 환급 관리 열기','/erp/admin_member.html?scope=member_admin&tab=funds-manage']
   });
   const screenKeys=new Set([

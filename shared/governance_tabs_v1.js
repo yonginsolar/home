@@ -166,7 +166,7 @@
             const visible=()=>host.isConnected&&active()&&!window.frameElement?.hidden;
             await Promise.all([
               asset('/minutes/meeting_workflow_manual_v12.css','sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v',true),
-              window.ErpMeetingManual?null:asset('/minutes/meeting_workflow_manual_v12_labels.js?v=20261203-notice-first-1','sha384-NRDr/PS5aJ+reWkvYwQd02zBH7x5wQq8vk/o9DbhZ3+KSlMs+EuHZ9tHYk4odjaf')
+              window.ErpMeetingManual?null:asset('/minutes/meeting_workflow_manual_v12_labels.js?v=20261206-filing-close-1','sha384-vcCQVZ8Tu/BB8Cbby10CtH0a2kKh3as8VoZPr9/ODS0eM091f0NT1eEpXHqBI408')
             ]);
             if(ticket!==visit||!visible())return;
             manual=window.ErpMeetingManual?.mount({button:guide,client,runtime:getRuntime(),active:visible});
