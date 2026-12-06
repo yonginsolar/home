@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/coopco/coopco.css?v=11" integrity="sha384-MEDU2ZB4tnR0RWmv+v5KqvNkBZ8YKzi32udKdkETTFlFj2+hTFB9U0mTVm50aWlz" crossorigin="anonymous">
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=2.112.2" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <template data-coopco-connect-script><script defer src="/coopco/coopco_handoff.js?v=4" integrity="sha384-TcT0ln0O8Ayn94C+lndbG8Ab6860aSqGADYwUQYhs6F0rUeVM1g4iC95aZ2NvfXb" crossorigin="anonymous"></script></template>
-  <script defer src="/coopco/coopco_app.js?v=22" integrity="sha384-m/AhbZHOltGKC7jCOYzqzt/PlRnoyKC3Nvvp5tJp1raVGGCJxY2fbj2zqXRNJIzR" crossorigin="anonymous" data-coopco-portal-app></script>
+  <script defer src="/coopco/coopco_app.js?v=23" integrity="sha384-45v2JXhHf+mgZQ1/2cm/tr8cMqkN8Mp0jobXN0MiIpmn10KeQ+g5ht6ddWadQxlX" crossorigin="anonymous" data-coopco-portal-app></script>
 </head>
 <body>
   <header class="site-head">
@@ -95,6 +95,10 @@
         <div class="bar"><h2>내 출자 기록</h2><button id="personal-add" type="button">＋ 조합 수기 입력</button></div>
         <p id="personal-summary" hidden></p>
         <p id="personal-status" role="status" hidden></p>
+        <div id="personal-write-notice" class="bar" hidden>
+          <p id="personal-write-message" role="status"></p>
+          <button id="personal-write-retry" type="button" hidden>결과 다시 확인</button>
+        </div>
         <div id="personal-editor-read" class="bar" hidden>
           <p id="personal-editor-message" role="status"></p>
           <button id="personal-editor-retry" type="button" hidden>다시 시도</button>
@@ -155,14 +159,14 @@
         <button id="personal-dividend-add" type="button">＋ 배당 추가</button>
       </fieldset>
       <p id="personal-form-status" role="status" hidden></p>
-      <div class="actions"><button id="personal-cancel" type="button">취소</button><button id="personal-save" class="primary" type="submit">저장</button></div>
+      <div class="actions"><button id="personal-form-write-retry" type="button" hidden>결과 다시 확인</button><button id="personal-cancel" type="button">취소</button><button id="personal-save" class="primary" type="submit">저장</button></div>
     </form>
   </div></dialog>
   <dialog id="personal-delete-dialog" aria-labelledby="personal-delete-heading"><div class="dialog-body">
     <h2 id="personal-delete-heading">출자 기록 삭제</h2>
     <p id="personal-delete-name"></p>
     <p id="personal-delete-status" role="status" hidden></p>
-    <div class="actions"><button id="personal-delete-cancel" type="button" autofocus>취소</button><button id="personal-delete-confirm" type="button">삭제</button></div>
+    <div class="actions"><button id="personal-delete-write-retry" type="button" hidden>결과 다시 확인</button><button id="personal-delete-cancel" type="button" autofocus>취소</button><button id="personal-delete-confirm" type="button">삭제</button></div>
   </div></dialog>
   <dialog id="report"><div class="dialog-body">
     <h2>연간 햇빛 리포트</h2>

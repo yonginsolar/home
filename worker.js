@@ -13,8 +13,8 @@ const COOPCO_BOOT_ASSETS=new Set([
   '/coopco/coopco_app.js?v=11','/coopco/coopco_app.js?v=12','/coopco/coopco_app.js?v=13',
   '/coopco/coopco_app.js?v=14','/coopco/coopco_app.js?v=15','/coopco/coopco_app.js?v=16','/coopco/coopco_app.js?v=17',
   '/coopco/coopco_app.js?v=18','/coopco/coopco_app.js?v=19','/coopco/coopco_app.js?v=20',
-  '/coopco/coopco_app.js?v=21','/coopco/coopco_app.js?v=22',
-  '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3'
+  '/coopco/coopco_app.js?v=21','/coopco/coopco_app.js?v=22','/coopco/coopco_app.js?v=23',
+  '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3','/coopco/coopco_promo_v4.js?v=4'
 ]);
 // A page opened before a release can still open its first lazy-loaded panel.
 const COOPCO_LAZY_LEGACY=new Map([
@@ -29,6 +29,7 @@ const COOPCO_LAZY_LEGACY=new Map([
   ['/coopco/coopco_app.js?v=19','/coopco/coopco_app_v19_legacy.js'],
   ['/coopco/coopco_app.js?v=20','/coopco/coopco_app_v20_legacy.js'],
   ['/coopco/coopco_app.js?v=21','/coopco/coopco_app_v21_legacy.js'],
+  ['/coopco/coopco_app.js?v=22','/coopco/coopco_app_v22_legacy.js'],
   ['/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff_v3_legacy.js'],
   ['/coopco/coopco.css?v=10','/coopco/coopco_v10_legacy.css'],
   ['/coopco/coopco_promo.js?v=2','/coopco/coopco_promo_v2_legacy.js'],
@@ -40,7 +41,7 @@ const coopcoBootAsset=request=>{
   const u=new URL(request.url);return COOPCO_BOOT_ASSETS.has(u.pathname+u.search);
 };
 const COOPCO_ASSETS=new Set([
-  '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest','/coopco/coopco_promo.js',
+  '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest','/coopco/coopco_promo.js','/coopco/coopco_promo_v4.js',
   '/shared/coopco_promo_blocks.js','/shared/coopco_promo_blocks.css',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
   COOPCO_SDK,

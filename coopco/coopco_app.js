@@ -79,7 +79,7 @@ void (async () => {
         asset('script','/shared/coopco_promo_blocks.js?v=2','sha384-fiIQ7qA76m15RMR+XtubsCmv2XPWZ8hbjYPU1GxCveMTIzCG+WAU6pqivNv3wOlr',
           ()=>typeof window.CoopcoPromoBlocks?.display==='function')
       ]);
-      await asset('script','/coopco/coopco_promo.js?v=3','sha384-cvXxlzDgOLmARL45dpuYIszsUZ31VYqlaTM7mjIifIQ5jV6cUUUADmF7fUHMVX48',
+      await asset('script','/coopco/coopco_promo_v4.js?v=4','sha384-47nd8RncjRJHpbgckSIv9EAdEEJIR7PgBZKJCmSzsjOQ5Hp9XZiBKavLhyo+Fvhi',
         ()=>typeof window.CoopcoPromo?.mount==='function');
       return window.CoopcoPromo;
     }).finally(()=>run.close()).catch(error=>{promoAssets=null;throw error;});
@@ -88,6 +88,8 @@ void (async () => {
   let personalRows=[],personalOnly=false,personalEpoch=0,personalRequest=0,personalInFlight=0,personalLoaded=false,personalBusy=false;
   let personalRead=null,personalReadError='';
   let personalEdit=null,personalDelete=null,personalOpening=null,personalOpenRetry=null,numberAttempt=0;
+  let personalWrite=null;
+  const personalWriteKey=owner=>'coopco-personal-write:v1:'+owner;
   let mySignatures=[],signatureRequest=0,signatureRead=null,signatureScopeChange=null,signatureState='idle';
   const externalEnabled=document.body.dataset.externalCoops==='enabled';
   let externalScript=null, externalContext=null;
@@ -422,6 +424,9 @@ void (async () => {
     }
   }
   function resetPersonal(){
+    const pending=personalWrite;
+    personalWrite=null;
+    pending?.run?.close();
     personalEpoch++;personalRequest++;stopPersonalRead();
     stopPersonalOpening();
     personalRows=[];personalOnly=false;personalLoaded=false;personalReadError='';personalBusy=false;
@@ -431,14 +436,18 @@ void (async () => {
     $('personal-summary').hidden=true;$('personal-add').disabled=false;
     $('personal-recorded-date').hidden=true;$('personal-recorded-date').textContent='';
     $('personal-form').reset();personalControls(false);
+    hidePersonalWriteUI();
     for(const id of ['personal-status','personal-form-status','personal-delete-status'])personalMessage(id);
     renderPersonalRead();
   }
-  function personalControls(busy){
+  function personalControls(busy,locked=busy){
     personalBusy=busy;
-    for(const id of ['personal-name','personal-amount','personal-joined','personal-dividend-add','personal-save','personal-cancel',
-      'personal-delete-confirm','personal-delete-cancel'])$(id).disabled=busy;
-    for(const field of $('personal-dividend-rows').querySelectorAll('input,button'))field.disabled=busy;
+    for(const id of ['personal-name','personal-amount','personal-joined','personal-dividend-add','personal-add'])$(id).disabled=locked;
+    $('personal-save').disabled=locked||!!personalEdit?.conflicted;
+    $('personal-delete-confirm').disabled=locked||!!personalDelete?.conflicted;
+    $('personal-cancel').disabled=busy;$('personal-delete-cancel').disabled=busy;
+    for(const field of $('personal-dividend-rows').querySelectorAll('input,button'))field.disabled=locked;
+    for(const button of $('personal-list').querySelectorAll('button[data-personal-action]'))button.disabled=locked;
   }
   const comparableName=value=>String(value||'').normalize('NFC').toLocaleLowerCase('ko').replace(/\s/g,'');
   function capitalMinor(value){
@@ -546,6 +555,7 @@ void (async () => {
       const actions=el('div',undefined,'actions');
       for(const [key,label,click] of [['edit','수정',()=>void openPersonal(row.id)],['delete','삭제',()=>openPersonalDelete(row)]]){
         const button=el('button',label);button.type='button';button.dataset.personalAction=row.id+':'+key;
+        button.disabled=!!personalWrite;
         button.setAttribute('aria-label',row.coop_name+' '+label);button.addEventListener('click',click);actions.append(button);
       }
       card.append(actions);return card;
@@ -582,6 +592,7 @@ void (async () => {
   function showDashboard(){
     setScopeBusy(false);draw();view('dashboard');
     maskConnectionAmounts(false);
+    resumePersonalWrite();
     if(!personalLoaded&&!personalReadError)void loadPersonal();
   }
   for(const id of ['personal-read-retry','history-personal-read-retry'])$(id).addEventListener('click',()=>{
@@ -656,7 +667,7 @@ void (async () => {
     showPersonalOpening();
   }
   async function openPersonal(id=null){
-    if(!identity||$('dashboard').hidden||personalBusy||$('personal-dialog').open||$('personal-delete-dialog').open)return;
+    if(!identity||$('dashboard').hidden||personalWrite||$('personal-dialog').open||$('personal-delete-dialog').open)return;
     if(personalOpening?.id===id)return;
     if(connectionsRead)stopConnectionsRead();
     stopPersonalOpening();
@@ -671,6 +682,7 @@ void (async () => {
       if(id!==null&&!row){showPersonalOpening('출자 기록을 다시 선택해 주세요.');return;}
       input.refresh($('personal-form'));
       personalEdit={owner,epoch,id:row?.id||crypto.randomUUID(),revision:row?.updated_at||null};
+      personalControls(false);
       $('personal-heading').textContent=row?'출자 기록 수정':'조합 수기 입력';
       $('personal-name').value=row?.coop_name||'';$('personal-amount').value=row?.capital_amount??'';
       $('personal-joined').value=row?.joined_on||'';
@@ -689,18 +701,117 @@ void (async () => {
     }
   }
   function openPersonalDelete(row){
-    if(!identity||$('dashboard').hidden)return;
+    if(!identity||$('dashboard').hidden||personalWrite)return;
     stopPersonalOpening();
     personalDelete={owner:identity,epoch:personalEpoch,id:row.id,revision:row.updated_at};
+    personalControls(false);
     $('personal-delete-name').textContent=row.coop_name+' 출자 기록을 삭제할까요?';
     personalMessage('personal-delete-status');$('personal-delete-dialog').showModal();
   }
   const personalCurrent=ctx=>ctx&&ctx.owner===identity&&ctx.epoch===personalEpoch;
-  function personalFailure(e,target){
-    const changed=e?.message==='COOPCO_PERSONAL_RECORD_CHANGED';
-    personalMessage(target,changed?'다른 화면에서 기록이 변경됐습니다. 이 창을 닫고 다시 선택해 주세요.':'요청을 처리하지 못했습니다. 다시 시도해 주세요.');
-    if(changed)void loadPersonal();
+  const personalWriteCurrent=op=>personalWrite===op&&personalCurrent(op);
+  const personalWriteDialog=op=>op.ctx&&(op.action==='save'&&op.ctx===personalEdit&&$('personal-dialog').open?'personal':
+    op.action==='delete'&&op.ctx===personalDelete&&$('personal-delete-dialog').open?'personal-delete':null);
+  const personalResultButtons=['personal-write-retry','personal-form-write-retry','personal-delete-write-retry'];
+  function hidePersonalWriteUI(){
+    $('personal-write-notice').hidden=true;
+    $('personal-write-message').textContent='';
+    for(const id of personalResultButtons)$(id).hidden=true;
   }
+  function paintPersonalWrite(op){
+    if(!personalWriteCurrent(op))return;
+    const waiting=op.phase!=='unknown',modal=personalWriteDialog(op);
+    const text=op.phase==='saving'?(op.action==='delete'?'출자 기록을 삭제하는 중입니다.':'출자 기록을 저장하는 중입니다.'):
+      op.phase==='checking'?'출자 기록 처리 결과를 확인하는 중입니다.':'아직 출자 기록 처리 결과를 확인하지 못했습니다.';
+    hidePersonalWriteUI();
+    personalControls(waiting,true);
+    if(modal){
+      personalMessage(modal==='personal'?'personal-form-status':'personal-delete-status',text,!waiting);
+      $(modal==='personal'?'personal-form-write-retry':'personal-delete-write-retry').hidden=waiting;
+    }else{
+      $('personal-write-notice').hidden=false;
+      $('personal-write-message').textContent=text;
+      $('personal-write-retry').hidden=waiting;
+    }
+  }
+  async function requestPersonalWrite(op,rpc,args={}){
+    const run=op.run=readWindow();
+    try{
+      const result=await run.wait(signal=>request(rpc,{p_request_id:op.id,p_expected_user_id:op.owner,...args},signal));
+      if(!['applied','conflict','not_applied'].includes(result?.state)||
+        (result.state==='applied'&&(!signatureId.test(result.record_id||'')||!['save','delete'].includes(result.action)||
+          (result.record!==null&&(!cleanPersonalRows([result.record]).length||result.record.id!==result.record_id)))))
+        throw new Error('PERSONAL_WRITE_RESPONSE');
+      return result;
+    }finally{
+      run.close();
+      if(op.run===run)op.run=null;
+    }
+  }
+  function finishPersonalWrite(op,result){
+    if(!personalWriteCurrent(op))return;
+    const key=personalWriteKey(op.owner),modal=personalWriteDialog(op);
+    try{if(sessionStorage.getItem(key)===op.id)sessionStorage.removeItem(key);}catch(_){}
+    personalWrite=null;
+    hidePersonalWriteUI();
+    if(modal&&result.state==='conflict')op.ctx.conflicted=true;
+    personalControls(false);
+    if(result.state==='applied'){
+      personalRequest++;stopPersonalRead();renderPersonalRead();
+      personalRows=personalRows.filter(row=>row.id!==result.record_id);
+      if(result.record)personalRows.push(result.record);
+      drawPersonal();
+      if(modal){
+        $(modal+'-dialog').close();
+        $('personal-add').focus({preventScroll:true});
+      }
+      if(!personalLoaded&&!$('dashboard').hidden)void loadPersonal();
+      personalMessage('personal-status',result.action==='delete'?'출자 기록을 삭제했습니다.':'출자 기록을 저장했습니다.',false);
+      return;
+    }
+    const target=modal==='personal'?'personal-form-status':modal?'personal-delete-status':'personal-status';
+    if(result.state==='conflict'){
+      personalMessage(target,'다른 화면에서 기록이 변경됐습니다. 최신 기록을 다시 선택해 주세요.');
+      if(!$('dashboard').hidden)void loadPersonal();
+    }else personalMessage(target,'이전 요청은 반영되지 않았습니다. 내용을 확인하고 다시 시도해 주세요.',false);
+  }
+  async function confirmPersonalWrite(op){
+    if(!personalWriteCurrent(op)||op.phase!=='unknown')return;
+    const focused=document.activeElement;
+    op.phase='checking';paintPersonalWrite(op);
+    try{
+      const result=await requestPersonalWrite(op,'coopco_check_personal_write');
+      finishPersonalWrite(op,result);
+    }catch(_){
+      if(!personalWriteCurrent(op))return;
+      op.phase='unknown';paintPersonalWrite(op);
+      if(personalResultButtons.some(id=>$(id)===focused)&&document.activeElement===document.body)
+        personalResultButtons.map($).find(el=>!el.hidden)?.focus({preventScroll:true});
+    }
+  }
+  function resumePersonalWrite(){
+    if(!identity||personalWrite)return;
+    let id;
+    try{id=sessionStorage.getItem(personalWriteKey(identity));}catch(_){}
+    if(!id||!signatureId.test(id))return;
+    const op=personalWrite={id,owner:identity,epoch:personalEpoch,phase:'unknown'};
+    void confirmPersonalWrite(op);
+  }
+  async function beginPersonalWrite(action,ctx,values){
+    const op=personalWrite={id:crypto.randomUUID(),owner:ctx.owner,epoch:ctx.epoch,ctx,action,phase:'saving'};
+    try{sessionStorage.setItem(personalWriteKey(op.owner),op.id);}catch(_){}
+    paintPersonalWrite(op);
+    try{
+      const result=await requestPersonalWrite(op,'coopco_apply_personal_write',{
+        p_action:action,p_id:ctx.id,p_updated_at:ctx.revision,p_coop_name:null,p_capital_amount:null,p_joined_on:null,p_dividends:null,...values
+      });
+      finishPersonalWrite(op,result);
+    }catch(_){
+      if(!personalWriteCurrent(op))return;
+      op.phase='unknown';void confirmPersonalWrite(op);
+    }
+  }
+  for(const id of personalResultButtons)$(id).addEventListener('click',()=>{if(personalWrite)void confirmPersonalWrite(personalWrite);});
   $('personal-joined').max=today;
   $('personal-dividend-add').addEventListener('click',()=>{if(!personalBusy&&personalCurrent(personalEdit))addPersonalDividend(null,true);});
   $('personal-add').addEventListener('click',()=>void openPersonal());
@@ -714,15 +825,17 @@ void (async () => {
     if($('personal-dialog').open)return;
     personalEdit=null;$('personal-form').reset();$('personal-dividend-rows').replaceChildren();
     $('personal-recorded-date').hidden=true;$('personal-recorded-date').textContent='';personalMessage('personal-form-status');
+    if(personalWrite)paintPersonalWrite(personalWrite);
   });
   $('personal-delete-dialog').addEventListener('close',()=>{
     if($('personal-delete-dialog').open)return;
     personalDelete=null;$('personal-delete-name').textContent='';personalMessage('personal-delete-status');
+    if(personalWrite)paintPersonalWrite(personalWrite);
   });
   $('personal-form').addEventListener('submit',async e=>{
     e.preventDefault();
     const ctx=personalEdit;
-    if(personalBusy||!personalCurrent(ctx))return;
+    if(personalWrite||ctx?.conflicted||!personalCurrent(ctx))return;
     const name=$('personal-name').value.trim(),raw=globalThis.ERPNumberInput.raw($('personal-amount').value);
     const joined=$('personal-joined').value||null;
     if(!name||!/^\d{1,12}$/.test(raw)){
@@ -731,34 +844,12 @@ void (async () => {
     let dividends;
     try{dividends=readPersonalDividends();}
     catch(err){personalMessage('personal-form-status',err.message);return;}
-    personalControls(true);
-    try{
-      const row=await request('coopco_save_my_personal_record_v2',{p_expected_user_id:ctx.owner,p_id:ctx.id,p_updated_at:ctx.revision,
-        p_coop_name:name,p_capital_amount:Number(raw),p_joined_on:joined,p_dividends:dividends});
-      if(!personalCurrent(ctx))return;
-      if(!cleanPersonalRows([row]).length)throw new Error();
-      personalRequest++;stopPersonalRead();renderPersonalRead();
-      personalRows=[row,...personalRows.filter(x=>x.id!==row.id)];drawPersonal();
-      $('personal-dialog').close();personalMessage('personal-status','출자 기록을 저장했습니다.',false);
-      $('personal-add').focus({preventScroll:true});
-      if(!personalLoaded)void loadPersonal();
-    }catch(err){if(personalCurrent(ctx))personalFailure(err,'personal-form-status');}
-    finally{if(personalCurrent(ctx))personalControls(false);}
+    await beginPersonalWrite('save',ctx,{p_coop_name:name,p_capital_amount:Number(raw),p_joined_on:joined,p_dividends:dividends});
   });
   $('personal-delete-confirm').addEventListener('click',async()=>{
     const ctx=personalDelete;
-    if(personalBusy||!personalCurrent(ctx))return;
-    personalControls(true);
-    try{
-      const ok=await request('coopco_delete_my_personal_record',{p_expected_user_id:ctx.owner,p_id:ctx.id,p_updated_at:ctx.revision});
-      if(!personalCurrent(ctx))return;
-      if(ok!==true)throw new Error();
-      personalRequest++;stopPersonalRead();renderPersonalRead();
-      personalRows=personalRows.filter(row=>row.id!==ctx.id);drawPersonal();
-      $('personal-delete-dialog').close();personalMessage('personal-status','출자 기록을 삭제했습니다.',false);
-      $('personal-add').focus({preventScroll:true});
-    }catch(err){if(personalCurrent(ctx))personalFailure(err,'personal-delete-status');}
-    finally{if(personalCurrent(ctx))personalControls(false);}
+    if(personalWrite||ctx?.conflicted||!personalCurrent(ctx))return;
+    await beginPersonalWrite('delete',ctx);
   });
   function accent(origin) {
     return origin==='https://hcrec.kr'?'hwaseong':origin==='https://www.yonginsolar.kr'?'yongin':'';
@@ -1338,7 +1429,7 @@ void (async () => {
     clearMyPromo();
   }
   $('my-promo-applications').addEventListener('close',()=>{if(!$('my-promo-applications').open)clearMyPromo();});
-  async function loadMyPromo(){
+  async function loadMyPromo(notice=''){
     if(!identity||!$('my-promo-applications').open)return;
     stopMyPromoRead();
     const owner=identity,turn=++myPromoRequest,area=$('my-promo-list'),message=$('my-promo-status');
@@ -1358,18 +1449,26 @@ void (async () => {
           if(!current()||myPromoChanging||!window.confirm('신청을 취소할까요?'))return;
           myPromoChanging=true;cancel.disabled=true;
           try{
-            const ok=await request('coopco_cancel_my_promo_application',{p_application_id:a.id});
+            if(!a.created_at)throw new Error('COOPCO_PROMO_APPLICATION_REFRESH_REQUIRED');
+            const ok=await request('coopco_cancel_my_promo_application_v2',{p_application_id:a.id,p_expected_created_at:a.created_at});
             if(!current())return;
             if(ok!==true)throw new Error();
             myPromoChanging=false;
             await loadMyPromo();
             void refreshPromo(tab==='promo');
-          }catch{if(current())message.textContent='신청을 취소하지 못했습니다. 다시 시도해 주세요.';}
+          }catch(error){
+            if(!current())return;
+            if(/^COOPCO_PROMO_APPLICATION_(CHANGED|REFRESH_REQUIRED)$/.test(error?.message||'')){
+              myPromoChanging=false;
+              await loadMyPromo('신청 정보가 바뀌었습니다. 최신 신청을 확인해 주세요.');
+              if(owner===identity&&$('my-promo-applications').open)void refreshPromo(tab==='promo');
+            }else message.textContent='신청을 취소하지 못했습니다. 다시 시도해 주세요.';
+          }
           finally{if(current()){myPromoChanging=false;cancel.disabled=false;}}
         });
         return record(a.title,dateOnly(a.created_at)+' · '+payment,cancel);
       }),'신청 내역이 없습니다.');
-      message.textContent='';
+      message.textContent=notice;
     }catch(error){
       if(current()){
         message.textContent=error?.name==='TimeoutError'?'신청 내역 조회 시간이 초과됐습니다.':'신청 내역을 불러오지 못했습니다.';
@@ -1696,7 +1795,7 @@ void (async () => {
     if (id===identity && id) return;
     clearPrivate(); identity=id; requestedEmail='';
     $('email-form').reset(); $('code-form').reset(); $('code-form').hidden=true;
-    if (id) {if(!resumeConnectionWrite()){void load();void loadSignatures();}}
+    if (id) {if(!resumeConnectionWrite()){void load();void loadSignatures();}resumePersonalWrite();}
     else { view('login'); status(); }
   }
   async function start() {

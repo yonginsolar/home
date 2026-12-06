@@ -1,0 +1,1929 @@
+void (async () => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  if (!['coopco.kr','127.0.0.1','localhost'].includes(location.hostname)) {
+    $('status').textContent = 'coopco.kr에서 열어 주세요.';
+    return;
+  }
+  if(location.pathname==='/coopco-connect'){
+    const ready=globalThis.CoopcoHandoff?.ready;
+    if(!ready){
+      $('status').textContent='연결 로그인을 완료하지 못했습니다. 기존 로그인 상태는 유지됩니다.';
+      $('connect-fallback').hidden=false;
+      $('app').setAttribute('aria-busy','false');
+      return;
+    }
+    if(!await ready)return;
+  }
+  const api = globalThis.supabase.createClient(
+    'https://ifdqlwxgqgsvnawmhlfc.supabase.co',
+    'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',
+    {auth:{storageKey:'coopco-member-auth-v1',flowType:'pkce',detectSessionInUrl:false},
+      global:{headers:{'x-public-host':location.hostname}}}
+  );
+  const allowedOrigins = new Set(['https://www.yonginsolar.kr','https://hcrec.kr']);
+  const canStartHandoff=Boolean(location.origin==='https://coopco.kr'&&globalThis.crypto?.subtle&&navigator.locks?.request);
+  const signaturePath='/minutes/minutes_sign?minuteId=';
+  const signatureId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const number = new Intl.NumberFormat('ko-KR',{maximumFractionDigits:2});
+  const nowYear = Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Seoul',year:'numeric'}).format());
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+  const readWaitMs=10000;
+  // Local-only measurements on an explicitly requested direct visit.
+  const measureBoot=location.pathname==='/'&&location.search==='?bootTiming=1';
+  let bootTiming=null;
+  let identity = null, sequence = 0, reportSequence = 0, partnerRequest = 0;
+  let authSubscription = null, sessionRead=null, sessionTurn=0;
+  let portalRead=null, bootRetry=null, scopeRetry=null, connectionsRead=null, connectionsBack=null;
+  let connectionRevision=0, connectionAmountsMasked=false, connectionForm=null, connectionWrite=null;
+  const connectionWriteKey=owner=>'coopco-consent-write:v1:'+owner;
+  let reportRead=null, reportInput='', printableReportYear=null;
+  let rows = [], tab = 'schedule', selectedCoop = '', detailsCoop = '', requestedEmail = '', installPrompt = null;
+  let installWorkerQueued=false;
+  let displayedScope = {p_include_family:false,p_include_organization:false};
+  let promo = null, promoItems = [], promoEpoch = 0, promoBusy = false, manageConnections = false;
+  let promoRead=null,promoListState='idle',promoListError='';
+  let preferenceRead=null,preferenceState='idle',preferenceError='';
+  let myPromoRequest=0,myPromoChanging=false,myPromoRead=null,myPromoTrigger=null;
+  let promoUI=null,promoAssets=null,promoAssetAttempt=0;
+  const promoLoadedAssets=new Set();
+  function loadPromoUI(){
+    if(promoAssets)return promoAssets;
+    const run=readWindow(), attempt=promoAssetAttempt++;
+    promoAssets=run.wait(async signal=>{
+      const asset=(tag,url,sri,ready=()=>true)=>new Promise((resolve,reject)=>{
+        if(signal.aborted){reject(signal.reason);return;}
+        if(promoLoadedAssets.has(url)){resolve();return;}
+        const node=el(tag), src=attempt?url+'&retry='+attempt:url;
+        node.integrity=sri;node.crossOrigin='anonymous';
+        if(tag==='link'){node.rel='stylesheet';node.href=src;}else node.src=src;
+        const clean=()=>{signal.removeEventListener('abort',abort);node.onload=node.onerror=null;};
+        const abort=()=>{
+          clean();
+          // Adoption also prevents a delayed script from executing in this document.
+          if(tag==='script')document.implementation.createHTMLDocument().adoptNode(node);
+          else node.remove();
+          reject(signal.reason);
+        };
+        const failed=()=>{clean();node.remove();reject(new Error('PROMO_ASSET_LOAD'));};
+        node.onload=()=>{
+          if(!ready()){failed();return;}
+          clean();promoLoadedAssets.add(url);resolve();
+        };
+        node.onerror=failed;
+        signal.addEventListener('abort',abort,{once:true});
+        document.head.append(node);
+      });
+      await Promise.all([
+        asset('link','/shared/coopco_promo_blocks.css?v=1','sha384-nSHgVhJL9EKJszs604O3+P0YFHMDDHnFBCiHThn0e5kpZ74Pg1xqKHlHcMtLE/6N'),
+        asset('script','/shared/coopco_promo_blocks.js?v=2','sha384-fiIQ7qA76m15RMR+XtubsCmv2XPWZ8hbjYPU1GxCveMTIzCG+WAU6pqivNv3wOlr',
+          ()=>typeof window.CoopcoPromoBlocks?.display==='function')
+      ]);
+      await asset('script','/coopco/coopco_promo.js?v=3','sha384-cvXxlzDgOLmARL45dpuYIszsUZ31VYqlaTM7mjIifIQ5jV6cUUUADmF7fUHMVX48',
+        ()=>typeof window.CoopcoPromo?.mount==='function');
+      return window.CoopcoPromo;
+    }).finally(()=>run.close()).catch(error=>{promoAssets=null;throw error;});
+    return promoAssets;
+  }
+  let personalRows=[],personalOnly=false,personalEpoch=0,personalRequest=0,personalInFlight=0,personalLoaded=false,personalBusy=false;
+  let personalRead=null,personalReadError='';
+  let personalEdit=null,personalDelete=null,personalOpening=null,personalOpenRetry=null,numberAttempt=0;
+  let mySignatures=[],signatureRequest=0,signatureRead=null,signatureScopeChange=null,signatureState='idle';
+  const externalEnabled=document.body.dataset.externalCoops==='enabled';
+  let externalScript=null, externalContext=null;
+  const resetExternal=()=>{
+    externalContext?.stop();externalContext=null;
+    for(const id of ['external-settings','external-pending']){$(id).hidden=true;$(id).replaceChildren();}
+  };
+  function externalModule(){
+    if(!externalScript){
+      externalScript=new Promise((resolve,reject)=>{
+        const s=document.createElement('script');s.src='/coopco/external_member.js?v=3';
+        s.integrity='sha384-YAvNY8rXwpu6mT6KH2aessvGP/5WvCwFFs6YTej1V6xxcsOL94jKwetRnYzJZRMM';s.crossOrigin='anonymous';s.onload=()=>resolve(globalThis.CoopcoExternalMember);
+        s.onerror=()=>{s.remove();reject(new Error('조합 자료 연결을 불러오지 못했습니다.'));};document.head.append(s);
+      });
+      void externalScript.catch(()=>{externalScript=null;});
+    }
+    return externalScript;
+  }
+  async function showExternal(manage,seq){
+    if(!externalEnabled||!identity)return;
+    const owner=identity,ok=()=>owner===identity&&(manage?!$('connections').hidden:!$('dashboard').hidden);
+    try{
+      const module=await externalModule();
+      if(seq!==sequence||!ok())return;
+      externalContext?.stop();
+      externalContext=module.context(api,request,ok,()=>manage?openConnections():load());
+      if(manage)await externalContext.settings($('external-settings'));
+      else await externalContext.pending($('external-pending'));
+    }catch{if(seq===sequence&&ok()){
+      const box=$(manage?'external-settings':'external-pending');box.hidden=false;box.textContent='조합 자료 연결을 불러오지 못했습니다.';
+    }}
+  }
+  async function externalRows(year=null,signal){
+    if(!externalEnabled)return [];
+    return read('coopco_get_my_external_snapshots',{p_fiscal_year:year},signal);
+  }
+  const prefsChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('coopco-promo-v1') : null;
+  const connectionChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('coopco-connections-v1') : null;
+  const el = (tag,text,cls) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const n = (value,unit='') => number.format(Number.isFinite(Number(value))?Number(value):0)+unit;
+  const total = (items,key) => items.reduce((sum,x)=>sum+(Number.isFinite(Number(x[key]))?Number(x[key]):0),0);
+  const trees = value => (Number(value)>0?'약 ':'')+n(value,'그루');
+  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  function updateAmount(node,next,roll=false) {
+    const old=node.textContent;
+    if(old===next)return;
+    const formatted=/^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)([^\d].*|)$/;
+    const before=formatted.exec(old),after=formatted.exec(next);
+    if(!roll||reducedMotion.matches||!before||!after||before[1]!==after[1]||before[3]!==after[3]){
+      node.textContent=next;return;
+    }
+    const [wasInt,wasFraction='']=before[2].split('.');
+    const [nextInt,nextFraction='']=after[2].split('.');
+    const integerDigits=value=>value.replace(/\D/g,'');
+    const prior=integerDigits(wasInt),count=integerDigits(nextInt).length;
+    const direction=Number(after[2].replaceAll(',',''))<Number(before[2].replaceAll(',',''))?'down':'up';
+    let index=0;
+    const contents=document.createDocumentFragment();
+    const appendDigit=(digit,previous)=>{
+      if(digit===previous){contents.append(digit);return;}
+      const reel=el('span',undefined,'scope-reel');
+      reel.dataset.direction=direction;
+      const window=el('span',undefined,'scope-reel-window');
+      window.setAttribute('aria-hidden','true');
+      window.dataset.enter=digit;window.dataset.exit=previous||'';
+      reel.append(el('span',digit,'scope-reel-text'),window);
+      contents.append(reel);
+    };
+    contents.append(after[1]);
+    for(const digit of nextInt) {
+      if(/\d/.test(digit))appendDigit(digit,prior[prior.length-count+index++]);
+      else contents.append(digit);
+    }
+    if(nextFraction){
+      contents.append('.');
+      for(let i=0;i<nextFraction.length;i++)appendDigit(nextFraction[i],wasFraction[i]);
+    }
+    contents.append(after[3]);
+    node.replaceChildren(contents);
+    const firstReel=node.querySelector('.scope-reel');
+    if(firstReel)setTimeout(()=>{
+      if(node.contains(firstReel))node.textContent=next;
+    },360);
+  }
+  function status(message='',error=false) {
+    $('status').textContent=message;
+    $('status').dataset.error=String(error);
+  }
+  function offerBootRetry(run=null) {
+    bootRetry=run;
+    $('boot-retry').hidden=!run;
+  }
+  function clearScopeRetry() {
+    scopeRetry=null;
+    $('scope-error').hidden=true;
+    $('scope-retry').hidden=false;
+  }
+  function maskConnectionAmounts(masked) {
+    if(connectionAmountsMasked===masked)return;
+    connectionAmountsMasked=masked;
+    for(const block of $('dashboard').querySelectorAll('[data-scope-result]')){
+      block.inert=masked;
+      block.style.visibility=masked?'hidden':'';
+    }
+    $('coop-filter').inert=masked;
+  }
+  function refreshConnectedDashboard() {
+    const closeReport=$('report').open, closeDetails=$('details').open;
+    const focus=document.activeElement;
+    const lostFocus=closeReport||closeDetails||focus?.closest('[data-scope-result],#coop-filter');
+    // The other tab has committed a connection change. Hide before awaiting
+    // anything, including an already-open summary or printable report.
+    maskConnectionAmounts(true);
+    rows=[];
+    closeCoopDetails();
+    stopReportRead();
+    $('report-content').replaceChildren();
+    if(closeReport)$('report').close();
+    if(lostFocus)$('manage').focus({preventScroll:true});
+    if($('app').getAttribute('aria-busy')==='true'&&portalRead)void load();
+    else void refreshScope();
+  }
+  function readWindow() {
+    const controller=new AbortController(), signal=controller.signal;
+    const timer=setTimeout(()=>controller.abort(new DOMException('PORTAL_READ_TIMEOUT','TimeoutError')),readWaitMs);
+    return {
+      wait(task) {
+        if(signal.aborted)return Promise.reject(signal.reason);
+        return new Promise((resolve,reject)=>{
+          const abort=()=>reject(signal.reason);
+          signal.addEventListener('abort',abort,{once:true});
+          const end=(settle,result)=>{signal.removeEventListener('abort',abort);settle(result);};
+          Promise.resolve().then(()=>{
+            if(signal.aborted)throw signal.reason;
+            return task(signal);
+          }).then(result=>end(resolve,result),error=>end(reject,error));
+        });
+      },
+      close(){clearTimeout(timer);controller.abort();}
+    };
+  }
+  function stopPortalRead() {
+    portalRead?.close();
+    portalRead=null;
+  }
+  function newPortalRead() {
+    stopPortalRead();
+    return portalRead=readWindow();
+  }
+  function closePortalRead(run) {
+    run.close();
+    if(portalRead===run)portalRead=null;
+  }
+  function stopReportRead() {
+    reportSequence++;
+    reportRead?.close();
+    reportRead=null;
+    printableReportYear=null;
+    $('print').disabled=true;
+  }
+  function deferInstallWorker() {
+    if(installWorkerQueued||location.hostname!=='coopco.kr'||!('serviceWorker' in navigator))return;
+    installWorkerQueued=true;
+    const schedule=()=>{
+      const register=()=>void navigator.serviceWorker.register('/coopco/sw.js?v=1',{scope:'/'}).catch(()=>{});
+      if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(register,{timeout:1500});
+      else setTimeout(register,0);
+    };
+    if(document.readyState==='complete')schedule();
+    else window.addEventListener('load',schedule,{once:true});
+  }
+  function view(which) {
+    stopConnectionsRead();
+    resetPreferenceRead();
+    if(which!=='connections'){connectionsBack=null;connectionForm=null;}
+    if(which!=='dashboard'){
+      closeCoopDetails();
+      leavePromoView();
+      stopPersonalOpening();
+    }
+    for (const id of ['login','connections','dashboard']) $(id).hidden=which!==id;
+    if(which!=='dashboard')maskConnectionAmounts(false);
+    $('session-tools').hidden=!identity;
+    $('app').setAttribute('aria-busy','false');
+    if(which)deferInstallWorker();
+  }
+  function clearPrivate() {
+    const pending=connectionWrite;
+    connectionWrite=null;
+    pending?.run?.close();
+    setConnectionWriteLock(false);
+    connectionForm=null;
+    promoUI?.clear(true);promoUI=null;
+    resetExternal();
+    resetPersonal();
+    signatureScopeChange=null;resetSignatures();
+    stopPromoRead();resetPromoList();
+    sequence++; partnerRequest++; promoEpoch++; rows=[]; promo=null; promoBusy=false;manageConnections=false;
+    stopPortalRead();stopReportRead();offerBootRetry();clearScopeRetry();
+    tab='schedule'; selectedCoop=''; displayedScope={p_include_family:false,p_include_organization:false};
+    closeCoopDetails();
+    if($('report').open)$('report').close();
+    for (const id of ['metrics','generation','urgent-list','coops','activity','coop-filter','details-title','details-content','report-content','partners-list','connection-list','promo-preference']) $(id).replaceChildren();
+    maskConnectionAmounts(false);
+    $('promo-preference').hidden=true;
+    $('promo-badge').hidden=true;
+    for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+    $('partners').hidden=true;
+    $('family').checked=false;
+    $('organization').checked=false;
+    setScopeBusy(false);
+    view('');
+  }
+  async function request(name,args,signal) {
+    const query=api.rpc(name,args);
+    const {data,error}=await (signal&&typeof query.abortSignal==='function'?query.abortSignal(signal):query);
+    if (error) throw error;
+    return data;
+  }
+  async function read(name,args,signal) {
+    const data=await request(name,args,signal);
+    return Array.isArray(data) ? data : [];
+  }
+  function link(text,origin,path) {
+    if (!allowedOrigins.has(origin)) return el('span',text);
+    const a=el('a',text); a.href=origin+path; return a;
+  }
+  function docLink(coop,row,label=row.title) {
+    return link(label,coop.portal_origin,'/minutes/minutes_view?minuteId='+encodeURIComponent(row.id));
+  }
+  function portalLink(text,origin,path) {
+    const a=link(text,origin,path);
+    if(a.tagName==='A'&&canStartHandoff){
+      // Match the hub's outbound paths in the dedicated handoff script.
+      const allowed=path==='/membermanage.html'||path==='/membermanage#extra-capital'||
+        (path.startsWith(signaturePath)&&signatureId.test(path.slice(signaturePath.length)));
+      a.href=allowed?origin+'/coopco-connect#'+new URLSearchParams({action:'start',source:location.origin,next:path}):
+        origin+'/membermanage.html';
+    }
+    return a;
+  }
+  function signLink(coop,row) {
+    return portalLink('서명 확인',coop.portal_origin,'/minutes/minutes_sign?minuteId='+encodeURIComponent(row.id));
+  }
+  function setSignatures(items,state,error='') {
+    signatureState=state;
+    mySignatures=items.filter(x=>x&&allowedOrigins.has(x.portal_origin)&&/^[0-9a-f-]{36}$/i.test(x.id));
+    const button=$('my-signatures'), status=$('signature-status');
+    button.hidden=!mySignatures.length&&state!=='error'&&!(state==='loading'&&!button.hidden);
+    button.disabled=state==='loading';
+    button.textContent=state==='error'?'서명 목록 확인 실패':state==='loading'?'서명 목록 확인 중':'서명할 문서';
+    status.textContent=state==='loading'?'서명 목록을 불러오는 중입니다.':error||
+      (state==='ready'&&!mySignatures.length?'서명할 문서가 없습니다.':'');
+    status.hidden=!status.textContent;
+    $('signature-retry').hidden=state!=='error';
+    $('signature-list').replaceChildren(...mySignatures.map(row=>record(row.title,row.display_name,signLink(row,row))));
+  }
+  function stopSignatureRead() {
+    signatureRequest++;
+    signatureRead?.close();
+    signatureRead=null;
+  }
+  function resetSignatures() {
+    stopSignatureRead();
+    setSignatures([],'idle');
+    if($('signature-dialog').open)$('signature-dialog').close();
+  }
+  async function loadSignatures() {
+    if(!identity||signatureScopeChange)return;
+    stopSignatureRead();
+    const owner=identity,turn=signatureRequest,run=signatureRead=readWindow();
+    const current=()=>turn===signatureRequest&&owner===identity&&!signatureScopeChange;
+    setSignatures([],'loading');
+    try{
+      const items=await run.wait(signal=>request('coopco_list_my_pending_signatures',undefined,signal));
+      if(!current())return;
+      if(!Array.isArray(items))throw new Error('SIGNATURE_LIST_RESPONSE');
+      setSignatures(items,'ready');
+    }catch(error){
+      if(current())setSignatures([],'error',error?.name==='TimeoutError'?
+        '서명 목록 조회 시간이 초과됐습니다.':'서명 목록을 불러오지 못했습니다.');
+    }finally{
+      run.close();
+      if(signatureRead===run)signatureRead=null;
+    }
+  }
+  function finishSignatureScopeChange(change,saved=false) {
+    if(signatureScopeChange!==change)return;
+    signatureScopeChange=null;
+    if(change.owner!==identity)return;
+    if(saved)connectionChannel?.postMessage('changed');
+    void loadSignatures();
+  }
+  if(connectionChannel)connectionChannel.onmessage=event=>{
+    if(event.data!=='changed'||!identity)return;
+    connectionRevision++;
+    markConnectionsStale();
+    if(signatureScopeChange)return; // The submitting view does not show dashboard data.
+    resetSignatures();
+    void loadSignatures();
+    if(personalOnly)return;
+    if(!$('dashboard').hidden)refreshConnectedDashboard();
+    else if($('connections').hidden&&portalRead)void load();
+  };
+  $('my-signatures').addEventListener('click',()=>{
+    if(identity&&(mySignatures.length||signatureState==='error'))$('signature-dialog').showModal();
+  });
+  $('signature-retry').addEventListener('click',()=>{if(signatureState==='error')void loadSignatures();});
+
+  function personalMessage(id,msg='',error=true){
+    const field=$(id);field.textContent=msg;field.hidden=!msg;field.dataset.error=String(error);
+  }
+  function stopPersonalRead() {
+    personalRead?.close();
+    personalRead=null;
+    personalInFlight=0;
+  }
+  function renderPersonalRead() {
+    const reading=Boolean(personalInFlight&&personalInFlight===personalRequest);
+    const inHistory=tab==='history'&&(!selectedCoop||selectedCoop.startsWith('personal:'));
+    const message=reading?'수기 출자·배당 내역을 불러오는 중입니다.':personalReadError;
+    for(const [id,active] of [['personal-read',!inHistory],['history-personal-read',inHistory]]){
+      $(id).hidden=!active||!message;
+      const field=$(id+'-message');
+      if(field.textContent!==message)field.textContent=message;
+      $(id+'-retry').hidden=reading||!personalReadError;
+    }
+  }
+  function resetPersonal(){
+    personalEpoch++;personalRequest++;stopPersonalRead();
+    stopPersonalOpening();
+    personalRows=[];personalOnly=false;personalLoaded=false;personalReadError='';personalBusy=false;
+    personalEdit=null;personalDelete=null;document.body.removeAttribute('data-personal-only');
+    for(const id of ['personal-dialog','personal-delete-dialog'])if($(id).open)$(id).close();
+    for(const id of ['personal-list','personal-summary','personal-delete-name','personal-dividend-rows'])$(id).replaceChildren();
+    $('personal-summary').hidden=true;$('personal-add').disabled=false;
+    $('personal-recorded-date').hidden=true;$('personal-recorded-date').textContent='';
+    $('personal-form').reset();personalControls(false);
+    for(const id of ['personal-status','personal-form-status','personal-delete-status'])personalMessage(id);
+    renderPersonalRead();
+  }
+  function personalControls(busy){
+    personalBusy=busy;
+    for(const id of ['personal-name','personal-amount','personal-joined','personal-dividend-add','personal-save','personal-cancel',
+      'personal-delete-confirm','personal-delete-cancel'])$(id).disabled=busy;
+    for(const field of $('personal-dividend-rows').querySelectorAll('input,button'))field.disabled=busy;
+  }
+  const comparableName=value=>String(value||'').normalize('NFC').toLocaleLowerCase('ko').replace(/\s/g,'');
+  function capitalMinor(value){
+    const parts=/^(-?)(\d+)(?:\.(\d+))?$/.exec(String(value??''));
+    if(!parts)return 0n;
+    const fraction=(parts[3]||'').padEnd(3,'0');
+    const minor=BigInt(parts[2])*100n+BigInt(fraction.slice(0,2))+(Number(fraction[2])>=5?1n:0n);
+    return parts[1]?-minor:minor;
+  }
+  function capitalText(minor){
+    const magnitude=minor<0n?-minor:minor,remainder=magnitude%100n;
+    return (minor<0n?'−':'')+number.format(magnitude/100n)+(remainder?'.'+String(remainder).padStart(2,'0').replace(/0$/,''):'')+'원';
+  }
+  const isSocial=coop=>coop.coop_legal_type==='social';
+  const known=(items,key)=>items.some(item=>item[key]!=null);
+  const knownMinor=(items,key)=>items.reduce((sum,item)=>sum+capitalMinor(item[key]),0n);
+  const fundingMoney=value=>capitalText(capitalMinor(value));
+  const fundingMethods={bullet:'만기 일시상환',equal_pi:'원리금 균등분할상환',equal_p:'원금 균등분할상환'};
+  const fundingCycles={annual:'연 1회',semiannual:'반기',monthly:'매월',maturity:'만기 일시'};
+  const fundingStatus={active:'진행 중',extended:'만기 연장',repaid:'상환 완료',cancelled:'중도 해지'};
+  function drawCapital(personalSum,overlap,roll){
+    const card=$('capital-metric');
+    if(!card)return;
+    const confirmed=rows.reduce((sum,c)=>sum+capitalMinor(c.capital_amount),0n);
+    const direct=capitalText(personalSum*100n);
+    const social=rows.filter(isSocial),funding=knownMinor(social,'funding_balance');
+    updateAmount(card.querySelector('.value'),capitalText(confirmed+personalSum*100n+funding),roll);
+    const detail=card.querySelector('.metric-sub');
+    const parts=[];
+    if(!personalOnly)parts.push(el('span','조합 확인 '+capitalText(confirmed)));
+    if(personalLoaded||personalRows.length)parts.push(el('span','본인 입력 '+direct));
+    if(!personalLoaded)parts.push(el('span',personalReadError?'본인 입력 조회 실패':'본인 입력 확인 중'));
+    if(social.length){
+      parts.unshift(el('span','출자금 '+capitalText(confirmed+personalSum*100n)));
+      if(known(social,'funding_balance'))parts.splice(1,0,el('span',
+        '펀딩 (유지 '+n(total(social,'active_funding_count'),'건')+') '+capitalText(funding),'funding-line'));
+    }
+    if(overlap)parts.push(el('span','같은 이름의 조합이 있어 출자금이 중복될 수 있어요.','personal-note'));
+    updateSummaryLines(detail,parts,roll);
+  }
+  function updateSummaryLines(root,lines,roll) {
+    if(lines.length===root.childElementCount&&lines.every((line,i)=>line.className===root.children[i].className)){
+      lines.forEach((line,i)=>updateAmount(root.children[i],line.textContent,roll));
+    }else root.replaceChildren(...lines);
+  }
+  function drawDividends(roll){
+    const value=$('dividend-metric')?.querySelector('.value');
+    if(!value)return;
+    if(!personalLoaded){
+      value.textContent=personalReadError?'조회 실패':'확인 중';
+      return;
+    }
+    const confirmed=rows.reduce((sum,coop)=>sum+(coop.source_type==='external_excel'?
+      externalDividends(coop).filter(row=>row.tx_date&&row.tx_date<=today)
+        .reduce((net,row)=>net+capitalMinor(row.net_amount),0n):
+      capitalMinor(coop.cumulative_dividend_amount)),0n);
+    const entered=personalRows.reduce((sum,coop)=>personalDividends(coop)
+      .reduce((total,row)=>total+BigInt(row.amount)*100n,sum),0n);
+    const social=rows.filter(isSocial);
+    const paidInterest=knownMinor(social,'funding_interest_net');
+    updateAmount(value,capitalText(confirmed+entered+paidInterest),roll);
+    if(social.length){
+      const lines=[el('span','누적 배당 '+capitalText(confirmed+entered))];
+      if(known(social,'funding_interest_net'))lines.push(el('span','누적 펀딩 이자 '+capitalText(paidInterest),'funding-line'));
+      updateSummaryLines(value.parentElement.querySelector('.metric-sub'),lines,roll);
+    }
+  }
+  const personalKey=row=>'personal:'+row.id;
+  function comparePersonal(a,b){
+    const first=x=>x.joined_on||'9999-12-31';
+    const created=x=>Date.parse(x.created_at)||0;
+    const precise=x=>(String(x.created_at||'').match(/\.(\d+)/)?.[1]||'').padEnd(6,'0');
+    return first(a).localeCompare(first(b))||(created(a)-created(b))||
+      precise(a).localeCompare(precise(b))||a.id.localeCompare(b.id);
+  }
+  function drawPersonal(refreshHistory=true,roll=false){
+    const list=$('personal-list'),summary=$('personal-summary');
+    const officialNames=new Set(rows.filter(c=>!c.source_type||c.source_type==='external_excel').map(c=>comparableName(c.display_name)));
+    const active=list.contains(document.activeElement)?document.activeElement.dataset.personalAction:null;
+    const openDividends=new Set([...list.querySelectorAll('details[open]')].map(node=>node.dataset.personalId));
+    summary.hidden=!personalRows.length;
+    const sum=personalRows.reduce((s,row)=>s+BigInt(row.capital_amount),0n);
+    drawCapital(sum,personalRows.some(row=>officialNames.has(comparableName(row.coop_name))),roll);
+    drawDividends(roll);
+    summary.textContent=personalRows.length?'본인 입력 출자금 '+number.format(sum)+'원':'';
+    list.replaceChildren(...personalRows.slice().sort(comparePersonal).map(row=>{
+      const card=el('article',undefined,'panel coop-card');
+      const head=el('div',undefined,'coop-card-head');
+      head.append(el('h3',row.coop_name),el('span','본인 입력','badge'));
+      card.append(head,el('p','현재 출자금 '+n(row.capital_amount,'원')));
+      const dividends=personalDividends(row);
+      if(dividends.length){
+        const history=el('details',undefined,'personal-dividend-history'),entries=el('div');
+        history.dataset.personalId=row.id;history.open=openDividends.has(row.id);
+        const dividendTotal=dividends.reduce((acc,item)=>acc+BigInt(item.amount),0n);
+        const toggle=el('summary','총배당 '+capitalText(dividendTotal*100n));
+        toggle.dataset.personalAction=row.id+':dividends';
+        entries.append(...dividends.slice().sort((a,b)=>b.fiscal_year-a.fiscal_year)
+          .map(item=>el('p',item.fiscal_year+'년 귀속 · '+n(item.amount,'원'))));
+        history.append(toggle,entries);
+        card.append(history);
+      } else card.append(el('p','총배당 미입력'));
+      if(officialNames.has(comparableName(row.coop_name)))card.append(el('p',
+        '연결된 조합 자료에 같은 이름이 있습니다. 같은 조합이면 중복 합산되지 않도록 이 기록을 삭제해 주세요.','personal-note'));
+      const actions=el('div',undefined,'actions');
+      for(const [key,label,click] of [['edit','수정',()=>void openPersonal(row.id)],['delete','삭제',()=>openPersonalDelete(row)]]){
+        const button=el('button',label);button.type='button';button.dataset.personalAction=row.id+':'+key;
+        button.setAttribute('aria-label',row.coop_name+' '+label);button.addEventListener('click',click);actions.append(button);
+      }
+      card.append(actions);return card;
+    }));
+    if(!personalRows.length&&personalLoaded)list.append(el('p','등록한 출자 기록이 없습니다.'));
+    if(active)[...list.querySelectorAll('[data-personal-action]')].find(b=>b.dataset.personalAction===active)?.focus({preventScroll:true});
+    if(refreshHistory&&tab==='history'){drawCoopFilter();showActivity();}
+  }
+  const cleanPersonalRows=items=>items.filter(row=>row&&typeof row.coop_name==='string'&&
+    /^[0-9a-f-]{36}$/i.test(row.id)&&/^\d{1,12}$/.test(String(row.capital_amount))&&typeof row.updated_at==='string');
+  const personalDividends=row=>(Array.isArray(row?.dividends)?row.dividends:[]).filter(x=>x&&
+    Number.isInteger(x.fiscal_year)&&x.fiscal_year>=1900&&x.fiscal_year<=nowYear&&/^\d{1,12}$/.test(String(x.amount)));
+  async function loadPersonal(){
+    if(!identity||(personalInFlight&&personalInFlight===personalRequest))return;
+    const owner=identity,epoch=personalEpoch,turn=++personalRequest,run=readWindow();
+    stopPersonalRead();
+    personalRead=run;
+    personalInFlight=turn;
+    personalReadError='';
+    renderPersonalRead();
+    drawDividends(false);
+    try{
+      const items=await run.wait(signal=>read('coopco_list_my_personal_records',{p_expected_user_id:owner},signal));
+      if(owner!==identity||epoch!==personalEpoch||turn!==personalRequest)return;
+      personalRows=cleanPersonalRows(items);personalLoaded=true;personalMessage('personal-status');drawPersonal();
+    }catch(error){if(owner===identity&&epoch===personalEpoch&&turn===personalRequest){
+      personalReadError=error?.name==='TimeoutError'?'수기 출자·배당 조회 시간이 초과됐습니다.':'수기 출자·배당 내역을 불러오지 못했습니다.';
+      drawPersonal();
+    }}finally{
+      run.close();
+      if(personalRead===run){personalRead=null;personalInFlight=0;renderPersonalRead();}
+    }
+  }
+  function showDashboard(){
+    setScopeBusy(false);draw();view('dashboard');
+    maskConnectionAmounts(false);
+    if(!personalLoaded&&!personalReadError)void loadPersonal();
+  }
+  for(const id of ['personal-read-retry','history-personal-read-retry'])$(id).addEventListener('click',()=>{
+    if(personalReadError&&!$('dashboard').hidden)void loadPersonal();
+  });
+  function amountTool(signal){
+    if(globalThis.ERPNumberInput)return globalThis.ERPNumberInput;
+    return new Promise((resolve,reject)=>{
+      const s=document.createElement('script');s.src='/erp/number_input.js?v=1';
+      s.integrity='sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ';s.crossOrigin='anonymous';
+      if(numberAttempt++)s.src+='&retry='+numberAttempt;
+      const clean=()=>{signal.removeEventListener('abort',abort);s.onload=s.onerror=null;};
+      const abort=()=>{
+        clean();
+        // A detached script can still execute; an adopted script cannot run in the original document.
+        document.implementation.createHTMLDocument().adoptNode(s);
+        reject(signal.reason);
+      };
+      s.onload=()=>{
+        clean();
+        if(globalThis.ERPNumberInput)resolve(globalThis.ERPNumberInput);
+        else{s.remove();reject(new Error('NUMBER_INPUT_LOAD'));}
+      };
+      s.onerror=()=>{clean();s.remove();reject(new Error('NUMBER_INPUT_LOAD'));};
+      signal.addEventListener('abort',abort,{once:true});
+      document.head.append(s);
+    });
+  }
+  function addPersonalDividend(item,focus=false){
+    const row=el('div',undefined,'personal-dividend-row');
+    const year=el('input');year.type='number';year.min='1900';year.max=String(nowYear);year.step='1';
+    year.inputMode='numeric';year.dataset.dividendYear='';
+    const amount=el('input');amount.type='text';
+    amount.setAttribute('min','0');amount.setAttribute('max','999999999999');amount.setAttribute('step','1');
+    amount.inputMode='numeric';amount.dataset.numberGroup='';amount.dataset.dividendAmount='';
+    const yearLabel=el('label','귀속연도'),amountLabel=el('label','받은 금액 (원)');
+    yearLabel.append(year);amountLabel.append(amount);
+    const remove=el('button','삭제');remove.type='button';remove.setAttribute('aria-label','배당 항목 삭제');
+    remove.addEventListener('click',()=>{
+      const next=row.nextElementSibling?.querySelector('input')||$('personal-dividend-add');
+      row.remove();next.focus();
+    });
+    row.append(yearLabel,amountLabel,remove);$('personal-dividend-rows').append(row);
+    globalThis.ERPNumberInput.refresh(row);
+    year.value=item?.fiscal_year??'';amount.value=item?.amount??'';
+    if(focus)year.focus();
+  }
+  function readPersonalDividends(){
+    const dividends=[],years=new Set();
+    for(const row of $('personal-dividend-rows').children){
+      const year=row.querySelector('[data-dividend-year]').value;
+      const amount=globalThis.ERPNumberInput.raw(row.querySelector('[data-dividend-amount]').value);
+      if(!year&&!amount)continue;
+      if(!/^\d{4}$/.test(year)||Number(year)<1900||Number(year)>nowYear||!/^\d{1,12}$/.test(amount))
+        throw new Error('배당의 귀속연도와 받은 금액을 함께 입력해 주세요.');
+      const fiscal_year=Number(year);
+      if(years.has(fiscal_year))throw new Error('같은 귀속연도의 배당은 한 줄에 입력해 주세요.');
+      years.add(fiscal_year);dividends.push({fiscal_year,amount:Number(amount)});
+    }
+    return dividends;
+  }
+  function showPersonalOpening(message='',retry=null){
+    personalOpenRetry=retry;
+    $('personal-editor-read').hidden=!message;
+    $('personal-editor-message').textContent=message;
+    $('personal-editor-retry').hidden=!retry;
+  }
+  function stopPersonalOpening(){
+    const pending=personalOpening;
+    personalOpening=null;
+    pending?.run.close();
+    showPersonalOpening();
+  }
+  async function openPersonal(id=null){
+    if(!identity||$('dashboard').hidden||personalBusy||$('personal-dialog').open||$('personal-delete-dialog').open)return;
+    if(personalOpening?.id===id)return;
+    if(connectionsRead)stopConnectionsRead();
+    stopPersonalOpening();
+    const owner=identity,epoch=personalEpoch;
+    const run=readWindow(),pending=personalOpening={id,run};
+    const current=()=>personalOpening===pending&&owner===identity&&epoch===personalEpoch&&!$('dashboard').hidden;
+    if(!globalThis.ERPNumberInput)showPersonalOpening('입력 화면을 불러오는 중입니다.');
+    try{
+      const input=await run.wait(amountTool);
+      if(!current())return;
+      const row=id===null?null:personalRows.find(r=>r.id===id);
+      if(id!==null&&!row){showPersonalOpening('출자 기록을 다시 선택해 주세요.');return;}
+      input.refresh($('personal-form'));
+      personalEdit={owner,epoch,id:row?.id||crypto.randomUUID(),revision:row?.updated_at||null};
+      $('personal-heading').textContent=row?'출자 기록 수정':'조합 수기 입력';
+      $('personal-name').value=row?.coop_name||'';$('personal-amount').value=row?.capital_amount??'';
+      $('personal-joined').value=row?.joined_on||'';
+      const recorded=$('personal-recorded-date');
+      recorded.hidden=!row?.as_of_date;recorded.textContent=row?.as_of_date?'출자금 기준일 '+dateOnly(row.as_of_date):'';
+      $('personal-dividend-rows').replaceChildren();
+      for(const item of personalDividends(row))addPersonalDividend(item);
+      showPersonalOpening();
+      personalMessage('personal-form-status');$('personal-dialog').showModal();$('personal-name').focus();
+    }catch(error){
+      if(current())showPersonalOpening(error?.name==='TimeoutError'?
+        '입력 화면을 불러오는 시간이 초과됐습니다.':'입력 화면을 불러오지 못했습니다.',{id});
+    }finally{
+      run.close();
+      if(personalOpening===pending)personalOpening=null;
+    }
+  }
+  function openPersonalDelete(row){
+    if(!identity||$('dashboard').hidden)return;
+    stopPersonalOpening();
+    personalDelete={owner:identity,epoch:personalEpoch,id:row.id,revision:row.updated_at};
+    $('personal-delete-name').textContent=row.coop_name+' 출자 기록을 삭제할까요?';
+    personalMessage('personal-delete-status');$('personal-delete-dialog').showModal();
+  }
+  const personalCurrent=ctx=>ctx&&ctx.owner===identity&&ctx.epoch===personalEpoch;
+  function personalFailure(e,target){
+    const changed=e?.message==='COOPCO_PERSONAL_RECORD_CHANGED';
+    personalMessage(target,changed?'다른 화면에서 기록이 변경됐습니다. 이 창을 닫고 다시 선택해 주세요.':'요청을 처리하지 못했습니다. 다시 시도해 주세요.');
+    if(changed)void loadPersonal();
+  }
+  $('personal-joined').max=today;
+  $('personal-dividend-add').addEventListener('click',()=>{if(!personalBusy&&personalCurrent(personalEdit))addPersonalDividend(null,true);});
+  $('personal-add').addEventListener('click',()=>void openPersonal());
+  $('personal-editor-retry').addEventListener('click',()=>{
+    if(personalOpenRetry)void openPersonal(personalOpenRetry.id);
+  });
+  $('personal-cancel').addEventListener('click',()=>$('personal-dialog').close());
+  $('personal-delete-cancel').addEventListener('click',()=>$('personal-delete-dialog').close());
+  for(const id of ['personal-dialog','personal-delete-dialog'])$(id).addEventListener('cancel',e=>{if(personalBusy)e.preventDefault();});
+  $('personal-dialog').addEventListener('close',()=>{
+    if($('personal-dialog').open)return;
+    personalEdit=null;$('personal-form').reset();$('personal-dividend-rows').replaceChildren();
+    $('personal-recorded-date').hidden=true;$('personal-recorded-date').textContent='';personalMessage('personal-form-status');
+  });
+  $('personal-delete-dialog').addEventListener('close',()=>{
+    if($('personal-delete-dialog').open)return;
+    personalDelete=null;$('personal-delete-name').textContent='';personalMessage('personal-delete-status');
+  });
+  $('personal-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const ctx=personalEdit;
+    if(personalBusy||!personalCurrent(ctx))return;
+    const name=$('personal-name').value.trim(),raw=globalThis.ERPNumberInput.raw($('personal-amount').value);
+    const joined=$('personal-joined').value||null;
+    if(!name||!/^\d{1,12}$/.test(raw)){
+      personalMessage('personal-form-status','조합명과 현재 출자금을 확인해 주세요.');return;
+    }
+    let dividends;
+    try{dividends=readPersonalDividends();}
+    catch(err){personalMessage('personal-form-status',err.message);return;}
+    personalControls(true);
+    try{
+      const row=await request('coopco_save_my_personal_record_v2',{p_expected_user_id:ctx.owner,p_id:ctx.id,p_updated_at:ctx.revision,
+        p_coop_name:name,p_capital_amount:Number(raw),p_joined_on:joined,p_dividends:dividends});
+      if(!personalCurrent(ctx))return;
+      if(!cleanPersonalRows([row]).length)throw new Error();
+      personalRequest++;stopPersonalRead();renderPersonalRead();
+      personalRows=[row,...personalRows.filter(x=>x.id!==row.id)];drawPersonal();
+      $('personal-dialog').close();personalMessage('personal-status','출자 기록을 저장했습니다.',false);
+      $('personal-add').focus({preventScroll:true});
+      if(!personalLoaded)void loadPersonal();
+    }catch(err){if(personalCurrent(ctx))personalFailure(err,'personal-form-status');}
+    finally{if(personalCurrent(ctx))personalControls(false);}
+  });
+  $('personal-delete-confirm').addEventListener('click',async()=>{
+    const ctx=personalDelete;
+    if(personalBusy||!personalCurrent(ctx))return;
+    personalControls(true);
+    try{
+      const ok=await request('coopco_delete_my_personal_record',{p_expected_user_id:ctx.owner,p_id:ctx.id,p_updated_at:ctx.revision});
+      if(!personalCurrent(ctx))return;
+      if(ok!==true)throw new Error();
+      personalRequest++;stopPersonalRead();renderPersonalRead();
+      personalRows=personalRows.filter(row=>row.id!==ctx.id);drawPersonal();
+      $('personal-delete-dialog').close();personalMessage('personal-status','출자 기록을 삭제했습니다.',false);
+      $('personal-add').focus({preventScroll:true});
+    }catch(err){if(personalCurrent(ctx))personalFailure(err,'personal-delete-status');}
+    finally{if(personalCurrent(ctx))personalControls(false);}
+  });
+  function accent(origin) {
+    return origin==='https://hcrec.kr'?'hwaseong':origin==='https://www.yonginsolar.kr'?'yongin':'';
+  }
+  function dateOnly(value) {
+    if(!value) return '';
+    if(/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    const date=new Date(value);
+    return Number.isFinite(+date)?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(date):'';
+  }
+  function dday(value) {
+    const event=dateOnly(value),today=dateOnly(new Date());
+    if(!event||!today) return '';
+    const days=(Date.parse(event)-Date.parse(today))/86400000;
+    return days===0?'D-day':days>0?'D-'+days:'';
+  }
+  function record(label,detail,tail) {
+    const item=el('div',undefined,'record'); item.append(el('strong',label),el('p',detail));
+    if (tail) item.append(tail);
+    return item;
+  }
+  function listInto(node,items,empty) {
+    node.replaceChildren(...(items.length ? items : [el('p',empty)]));
+  }
+  function keepEqualChildren(root,items) {
+    if(items.length===root.childElementCount&&items.every((node,i)=>node.isEqualNode(root.children[i])))return;
+    root.replaceChildren(...items);
+  }
+  function syncCoopCards(root,cards,roll) {
+    if(!roll){root.replaceChildren(...cards);return;}
+    const previous=new Map([...root.children].map(card=>[card.dataset.coopKey,card]));
+    const skeleton=card=>{
+      const clone=card.cloneNode(true);
+      clone.querySelectorAll('[data-scope-amount]').forEach(value=>value.replaceChildren());
+      return clone;
+    };
+    const current=cards.map(card=>{
+      const prior=previous.get(card.dataset.coopKey);
+      if(!prior||!skeleton(prior).isEqualNode(skeleton(card)))return card;
+      const fresh=card.querySelectorAll('[data-scope-amount]');
+      prior.querySelectorAll('[data-scope-amount]').forEach((amount,i)=>updateAmount(amount,fresh[i].textContent,true));
+      return prior;
+    });
+    if(current.length!==root.childElementCount||current.some((node,i)=>node!==root.children[i]))root.replaceChildren(...current);
+  }
+  function mini(pairs) {
+    const list=el('dl',undefined,'mini');
+    for (const [label,value] of pairs) {
+      const card=el('div'); card.append(el('dt',label),el('dd',value)); list.append(card);
+    }
+    return list;
+  }
+  function metric(title,value,sub) {
+    const card=el('div',undefined,'panel metric');
+    card.append(el('h2',title),el('div',value,'value'));
+    if(sub) card.append(el('p',sub,'metric-sub'));
+    return card;
+  }
+  function financialSection(title,items) {
+    const section=el('section',undefined,'financial-section');
+    const list=el('div',undefined,'record-list');
+    listInto(list,items,'표시할 내역이 없습니다.');
+    section.append(el('h3',title),list);
+    return section;
+  }
+  function externalDividends(coop){
+    const ledger=(coop.ledger_items||[]).filter(r=>r.category==='배당');
+    if(ledger.length)return ledger.map(r=>({net_amount:r.amount,tx_date:r.tx_date}));
+    return coop.dividend_amount!=null?[{net_amount:coop.dividend_amount,fiscal_year:coop.dividend_year}]:[];
+  }
+  function financial(coops,personal=[],showCapital=true) {
+    const verified=coops.flatMap(coop=>(coop.source_type==='external_excel'?
+      externalDividends(coop):(coop.dividend_history||[]))
+      .map(row=>({...row,coop_name:coop.display_name})));
+    const entered=personal.flatMap(coop=>personalDividends(coop).map(row=>(
+      {fiscal_year:row.fiscal_year,net_amount:row.amount,coop_name:coop.coop_name,personal:true})));
+    const chronology=r=>Number(r.fiscal_year||String(r.tx_date||'').slice(0,4))||0;
+    const dividendItems=[...verified,...entered].sort((a,b)=>chronology(b)-chronology(a)).map(r=>{
+      const label=r.coop_name+' · '+(r.tx_date||(r.fiscal_year ? r.fiscal_year+'년 귀속' : '귀속연도 미기록'))+
+        (r.personal?' · 본인 입력':'');
+      const item=record('배당',label,el('strong',(Number(r.net_amount)>0?'+':'')+n(r.net_amount,'원'),
+        Number(r.net_amount)>0?'amount-plus':''));
+      if(!r.personal){
+        const parts=[['출자배당',r.capital_dividend_gross],['이용고배당',r.usage_dividend_gross]]
+          .filter(([,value])=>value!=null&&value!==''&&Number.isFinite(Number(value)));
+        if(parts.length)item.append(el('p',parts.map(([name,value])=>name+' '+n(value,'원')).join(' · ')+' (세전)','dividend-breakdown'));
+      }
+      return item;
+    });
+    return [
+      ...(showCapital?[financialSection('출자 내역',coops.flatMap(coop=>coop.source_type==='external_excel'?
+        (coop.ledger_items||[]).filter(r=>['출자','증좌','감좌','환급'].includes(r.category)).map(r=>
+          record(r.category+' '+n(r.amount,'원'),coop.display_name+' · '+r.tx_date)):
+        (coop.capital_history||[]).map(r=>record('출자 '+n(r.amount,'원'),coop.display_name+' · '+(r.deposit_date||'일자 미기록')))))]:[]),
+      financialSection('배당 내역',dividendItems),
+      ...fundingHistory(coops)
+    ];
+  }
+  function closeCoopDetails(){
+    detailsCoop='';
+    if($('details').open)$('details').close();
+    $('details-title').textContent='';
+    $('details-content').replaceChildren();
+  }
+  function drawCoopDetails(){
+    if(!$('details').open)return;
+    const current=rows.find(item=>String(item.coop_id)===detailsCoop);
+    if(!identity||$('dashboard').hidden||!current){closeCoopDetails();return;}
+    const content=$('details-content');
+    $('details-title').textContent=current.display_name;
+    if(content.contains(document.activeElement))$('details').querySelector('form button').focus();
+    const busy=$('dashboard').getAttribute('aria-busy')==='true';
+    if(busy||scopeRetry){
+      const message=el('p',busy?'조회 범위를 확인하는 중입니다.':$('scope-error-message').textContent);
+      message.setAttribute('role','status');
+      content.replaceChildren(message);
+      if(!busy){
+        const retry=el('button','다시 시도');retry.type='button';
+        retry.addEventListener('click',()=>{if(scopeRetry)void refreshScope(scopeRetry);});
+        content.append(retry);
+      }
+      return;
+    }
+    listInto(content,financial([current]),'표시할 내역이 없습니다.');
+  }
+  function fundingHistory(coops){
+    const social=coops.filter(isSocial);
+    if(!social.length)return [];
+    const contracts=social.flatMap(coop=>(coop.funding_contracts||[]).map(f=>{
+      const detail=[coop.display_name,fundingStatus[f.status],f.start_date&&'입금 '+f.start_date,
+        '만기 '+f.maturity_date,'연 '+n(f.annual_rate_pct,'%'),fundingMethods[f.repayment_method],fundingCycles[f.payout_cycle]].filter(Boolean);
+      const row=record(f.product_name,detail.join(' · '),el('strong','잔여 원금 '+fundingMoney(f.remaining_principal),'funding-line'));
+      if(f.cumulative_interest_net!=null)row.append(el('p','누적 수령이자 '+fundingMoney(f.cumulative_interest_net)));
+      if(f.fiscal_year_interest_net!=null&&f.interest_fiscal_year)row.append(el('p',f.interest_fiscal_year+'년 수령이자 '+fundingMoney(f.fiscal_year_interest_net)));
+      return row;
+    }));
+    const kinds={interest:'이자 지급',installment:'회차 상환',principal:'원금 상환',early_cancel:'중도해지 정산'};
+    const payments=social.flatMap(coop=>(coop.funding_payments||[]).map(p=>{
+      const row=record(kinds[p.payment_kind],coop.display_name+' · '+p.product_name+' · '+p.payment_date,
+        el('strong','실수령 '+fundingMoney(p.net_amount),'funding-line'));
+      row.append(el('p','원금 '+fundingMoney(p.principal_paid)+' · 세전 이자 '+fundingMoney(p.gross_interest)+
+        ' · 국세 '+fundingMoney(p.national_income_tax)+' · 지방소득세 '+fundingMoney(p.local_income_tax)+
+        (Number(p.prior_interest_deduction)>0?' · 기지급 이자 차감 '+fundingMoney(p.prior_interest_deduction):'')));
+      return row;
+    }));
+    return [financialSection('시민펀딩 약정',contracts),...(payments.length?[financialSection('시민펀딩 지급 내역',payments)]:[])];
+  }
+  function noticeRecord(coop,row) {
+    const item=el('div',undefined,'record notice-record');
+    item.append(el('strong',row.title,'notice-title'),el('p',coop.display_name,'notice-coop coop-tag '+accent(coop.portal_origin)),
+      docLink(coop,row,'문서 보기'));
+    return item;
+  }
+  function showActivity() {
+    renderPersonalRead();
+    if(tab==='promo') return renderPromo();
+    const visible=rows.filter(x=>!selectedCoop||x.coop_id===selectedCoop);
+    let items;
+    if (tab==='schedule') {
+      items=visible.flatMap(coop=>(coop.schedule||[]).map(row=>({coop,row})))
+        .sort((a,b)=>a.row.event_date.localeCompare(b.row.event_date))
+        .map(({coop,row})=>{
+          const item=record(row.title,row.category+' · '+row.event_date,docLink(coop,row,'공고 보기'));
+          item.prepend(el('span',coop.display_name,'coop-tag '+accent(coop.portal_origin)));
+          const day=dday(row.event_date);
+          if(day) item.prepend(el('span',day,'day-badge'));
+          return item;
+        });
+    } else if (tab==='notices') {
+      items=visible.flatMap(coop=>(coop.notices||[]).filter(row=>row.doc_type==='NOTICE').map(row=>noticeRecord(coop,row)));
+    } else items=financial(visible,personalRows.filter(row=>!selectedCoop||personalKey(row)===selectedCoop),
+      !personalOnly&&!selectedCoop.startsWith('personal:'));
+    keepEqualChildren($('activity'),items.length?items:[el('p','표시할 내역이 없습니다.')]);
+  }
+  function draw({roll=false}={}) {
+    const count=new Set(rows.flatMap(coop=>(coop.schedule||[]).map(row=>coop.coop_id+':'+row.id))).size;
+    const mixed=rows.some(isSocial);
+    const metricSpecs=[
+      ['capital-metric',mixed?'출자 · 펀딩':'총 출자금',null,true],
+      ['dividend-metric',mixed?'누적 배당 · 펀딩 이자':'누적 배당',null,mixed],
+      ['points-metric','활동포인트',n(total(rows,'points'),'P'),false],
+      ['schedule-metric','일정 · 할 일',n(count,'건'),false]
+    ];
+    for(const [id,title,value,showSub] of metricSpecs){
+      let card=$(id);
+      if(!card){card=metric(title,value??'',' ');card.id=id;$('metrics').append(card);}
+      const heading=card.querySelector('h2'),sub=card.querySelector('.metric-sub');
+      if(heading.textContent!==title)heading.textContent=title;
+      sub.hidden=!showSub;
+      if(!showSub)sub.replaceChildren();
+      if(value!==null)updateAmount(card.querySelector('.value'),value,roll);
+    }
+    const gen=[
+      ['함께 만든 햇빛 전기',n(total(rows,'estimated_kwh'),' kWh')],
+      ['온실가스 감축',n(total(rows,'estimated_co2_kg'),' kg CO₂')],
+      ['소나무 식재 환산',trees(total(rows,'estimated_trees'))]
+    ];
+    const amounts=$('generation').querySelectorAll('dd');
+    if(amounts.length!==gen.length)$('generation').replaceChildren(mini(gen));
+    else gen.forEach(([,value],i)=>updateAmount(amounts[i],value,roll));
+    const urgent=rows.flatMap(coop=>[
+      ...(coop.schedule||[]).filter(x=>x.category==='총회').map(row=>record(row.title,row.event_date,docLink(coop,row,'소집 공고 보기')))
+    ]);
+    $('urgent').hidden=!urgent.length;
+    keepEqualChildren($('urgent-list'),urgent);
+    syncCoopCards($('coops'),rows.map(coop=>{
+      const card=el('article',undefined,'panel coop-card '+accent(coop.portal_origin));
+      card.dataset.coopKey=String(coop.coop_id);
+      const actions=el('div',undefined,'actions'), detail=el('button','요약 내역');
+      detail.addEventListener('click',()=>{
+        const current=rows.find(item=>String(item.coop_id)===card.dataset.coopKey);
+        if(!identity||$('dashboard').hidden||!current)return;
+        detailsCoop=card.dataset.coopKey;
+        $('details-title').textContent=current.display_name;
+        $('details').showModal();
+        drawCoopDetails();
+      });
+      const uploaded=coop.source_type==='external_excel';
+      const open=portalLink('포털 바로 열기 ↗',coop.portal_origin,'/membermanage.html');
+      open.classList.add('button-link','primary');
+      actions.append(detail);
+      if(!uploaded)actions.append(open);
+      const head=el('div',undefined,'coop-card-head');
+      head.append(el('h3',coop.display_name),el('span',uploaded?'엑셀 · '+coop.as_of_date+' 기준':'실시간 연동',uploaded?'badge':'badge live'));
+      if(isSocial(coop))head.append(el('span','배당 없음','badge funding-line'));
+      const meta=[coop.member_number&&'조합원번호 '+coop.member_number,coop.join_date&&'가입 '+dateOnly(coop.join_date)].filter(Boolean);
+      const chips=el('div',undefined,'actions');
+      chips.append(el('span','햇빛 '+n(coop.estimated_kwh,' kWh'),'mini-chip'));
+      chips.firstElementChild.dataset.scopeAmount='';
+      card.append(head);
+      if(meta.length) card.append(el('p',meta.join(' · '),'coop-meta'));
+      if(uploaded)card.append(el('p',coop.as_of_date+' 기준 해당 조합이 등록한 요약 자료이며, 이후 변동은 해당 조합 사무국에 확인해 주세요.','coop-meta'));
+      card.append(mini(isSocial(coop)?[
+        ...(coop.capital_amount!=null?[['출자금',fundingMoney(coop.capital_amount)]]:[]),
+        ...(coop.funding_balance!=null?[['펀딩 잔여 원금',fundingMoney(coop.funding_balance)]]:[]),
+        ...(coop.funding_interest_net!=null?[['누적 펀딩 이자(세후)',fundingMoney(coop.funding_interest_net)]]:[])
+      ]:[
+        ['출자금',n(coop.capital_amount,'원')],
+        ['최근 배당',uploaded&&coop.dividend_amount==null?'미기재':n(coop.dividend_amount,'원')],
+        uploaded?['발전량',coop.estimated_kwh==null?'미기재':n(coop.estimated_kwh,' kWh')]:['활동포인트',n(coop.points,'P')]
+      ]));
+      if(isSocial(coop)&&coop.funding_as_of_date&&coop.funding_as_of_date!==coop.as_of_date)
+        card.append(el('p','펀딩 · '+coop.funding_as_of_date+' 기준','coop-meta'));
+      if(!uploaded)card.append(chips);
+      card.append(actions);
+      card.querySelectorAll('dd').forEach(amount=>amount.dataset.scopeAmount='');
+      return card;
+    }),roll);
+    drawCoopFilter(true);
+    if(!roll||tab!=='promo')showActivity();
+    drawPersonal(false,roll);
+  }
+  function drawCoopFilter(confirmed=false){
+    if(connectionAmountsMasked&&!confirmed)return;
+    const choices=[...rows.map(x=>[x.coop_id,x.display_name]),...(tab==='history'?
+      personalRows.slice().sort(comparePersonal).map(row=>[personalKey(row),row.coop_name+' (본인 입력)']):[])];
+    if (selectedCoop&&!choices.some(([id])=>id===selectedCoop)) selectedCoop='';
+    const filter=$('coop-filter'), restore=filter.contains(document.activeElement);
+    const focused=restore?document.activeElement.dataset.coop:'';
+    keepEqualChildren(filter,[['','전체'],...choices].map(([value,label])=>{
+      const b=el('button',label,'filter-chip'); b.type='button';b.dataset.coop=value;
+      b.setAttribute('aria-pressed',String(selectedCoop===value));return b;
+    }));
+    if(restore) [...filter.children].find(b=>b.dataset.coop===focused)?.focus({preventScroll:true});
+    if(restore&&focused&&![...filter.children].some(b=>b.dataset.coop===focused))filter.firstElementChild?.focus({preventScroll:true});
+  }
+  function drawPartners(items) {
+    $('partners').hidden=!items.length;
+    $('partners-list').replaceChildren(...items.map(p=>{
+      const card=el('article',undefined,'panel coop-card');
+      card.append(el('p',p.region_label||'참여 협동조합','badge'),el('h3',p.display_name));
+      if (p.short_summary) card.append(el('p',p.short_summary));
+      if (p.min_share_note) card.append(el('p',p.min_share_note));
+      if (p.join_url) {
+        const origin=[...allowedOrigins].find(x=>p.join_url===x+'/signup.html');
+        if(origin) card.append(link('가입 안내',origin,'/signup.html'));
+      }
+      return card;
+    }));
+  }
+  function showConnectionsRead(message='',retry=false,label='다시 조회') {
+    $('connections-read').hidden=!message;
+    $('connections-read-message').textContent=message;
+    const button=$('connections-read-retry');
+    button.textContent=label;
+    button.hidden=!retry;
+  }
+  function markConnectionsStale() {
+    if($('connections').hidden||connectionForm?.owner!==identity)return;
+    connectionForm.stale=true;
+    $('save-connections').disabled=true;
+    if(!connectionWrite)showConnectionsRead('다른 탭에서 연결이 바뀌었습니다. 최신 상태를 다시 조회해 주세요.',true);
+  }
+  function connectionChanges() {
+    if($('connections').hidden||connectionForm?.owner!==identity)return null;
+    const before=connectionForm.baseline;
+    return new Map([...$('connection-list').querySelectorAll('input[name="coop"]')]
+      .filter(input=>input.checked!==(before[input.value]==='active'))
+      .map(input=>[input.value,{before:before[input.value],checked:input.checked}]));
+  }
+  function stopConnectionsRead() {
+    const run=connectionsRead;
+    connectionsRead=null;
+    run?.close();
+    showConnectionsRead();
+  }
+  const validConnectionRows=items=>Array.isArray(items)&&
+    !items.some(c=>typeof c?.coop_id!=='string'||typeof c.display_name!=='string');
+  async function readConnections(signal){
+    const items=await request('coopco_discover_my_coops',undefined,signal);
+    if(!validConnectionRows(items))throw new Error('CONNECTIONS_LIST_RESPONSE');
+    return items;
+  }
+  function setConnectionWriteLock(locked,waiting=false){
+    const form=$('connections-form');
+    form.setAttribute('aria-busy',String(waiting));
+    form.querySelector('fieldset').disabled=locked;
+    if(locked)$('save-connections').disabled=true;
+    $('connections-back').disabled=waiting;
+    $('personal-view').disabled=locked;
+  }
+  function showConnectionWrite(operation,failed=false){
+    const phase=operation.phase;
+    setConnectionWriteLock(true,phase!=='unknown');
+    showConnectionsRead(phase==='saving'?'연결 설정을 저장하는 중입니다.':
+      phase==='checking'?'연결 저장 결과를 확인하는 중입니다.':
+      failed?'아직 연결 저장 결과를 확인하지 못했습니다.':'이전 연결 저장 결과를 먼저 확인해 주세요.',
+      phase==='unknown','결과 다시 확인');
+  }
+  const connectionWriteCurrent=operation=>connectionWrite===operation&&operation.owner===identity;
+  async function requestConnectionWrite(operation,rpc,args){
+    const run=operation.run=readWindow();
+    try{
+      const result=await run.wait(signal=>request(rpc,{...args,p_expected_user:operation.owner},signal));
+      if(!['applied','conflict','not_applied'].includes(result?.state)||!validConnectionRows(result.connections))
+        throw new Error('CONNECTION_WRITE_RESPONSE');
+      return result;
+    }finally{
+      run.close();
+      if(operation.run===run)operation.run=null;
+    }
+  }
+  function finishConnectionWrite(operation,result,revision){
+    if(!connectionWriteCurrent(operation))return;
+    const key=connectionWriteKey(operation.owner);
+    try{if(sessionStorage.getItem(key)===operation.id)sessionStorage.removeItem(key);}catch(_){}
+    connectionWrite=null;
+    setConnectionWriteLock(false);
+    const applied=result.state==='applied';
+    const fresh=revision===connectionRevision;
+    finishSignatureScopeChange(operation,applied);
+    if(applied||!operation.form||operation.form!==connectionForm){
+      const task=load(fresh?result.connections:null),turn=sequence;
+      if(!operation.form)void task.then(()=>{
+        if(operation.owner===identity&&turn===sequence&&!$('status').textContent)
+          status(applied?'이전 연결 변경이 반영되었습니다.':'이전 연결 변경은 반영되지 않았습니다.');
+      });
+      return;
+    }
+    if(result.state==='conflict'||operation.form.stale||!fresh){
+      markConnectionsStale();
+    }else{
+      // Only carry choices whose baseline did not change on the server.
+      const changes=connectionChanges();
+      connections(result.connections,changes);
+      showConnectionsRead('이전 연결 변경은 반영되지 않았습니다. 선택을 확인하고 다시 저장해 주세요.');
+    }
+    if(operation.back)void goBackFromConnections();
+  }
+  async function confirmConnectionWrite(operation){
+    if(!connectionWriteCurrent(operation)||operation.phase!=='unknown')return;
+    const revision=connectionRevision;
+    const restoreFocus=document.activeElement===$('connections-read-retry');
+    operation.phase='checking';
+    showConnectionWrite(operation);
+    try{
+      const result=await requestConnectionWrite(operation,'coopco_check_consent_change',{p_request_id:operation.id});
+      finishConnectionWrite(operation,result,revision);
+    }catch(_){
+      if(!connectionWriteCurrent(operation))return;
+      operation.phase='unknown';
+      showConnectionWrite(operation,true);
+      if(restoreFocus&&document.activeElement===document.body)$('connections-read-retry').focus({preventScroll:true});
+    }
+  }
+  function resumeConnectionWrite(){
+    let id;
+    try{id=sessionStorage.getItem(connectionWriteKey(identity));}catch(_){}
+    if(!id||!signatureId.test(id))return false;
+    const operation=connectionWrite=signatureScopeChange={id,owner:identity,form:null,phase:'unknown'};
+    $('connections-back').hidden=true;
+    $('personal-entry').hidden=true;
+    view('connections');
+    status();
+    void confirmConnectionWrite(operation);
+    return true;
+  }
+  async function openConnections() {
+    if(!identity||signatureScopeChange||$('app').getAttribute('aria-busy')==='true'||
+      ($('dashboard').hidden&&$('connections').hidden))return;
+    stopConnectionsRead();
+    stopPersonalOpening();
+    const owner=identity,run=connectionsRead=readWindow();
+    const current=()=>owner===identity&&connectionsRead===run;
+    const changes=connectionChanges(), fields=$('connections-form').querySelector('fieldset');
+    if(!$('connections').hidden){$('save-connections').disabled=true;fields.disabled=true;}
+    showConnectionsRead('연결 목록을 불러오는 중입니다.');
+    try{
+      let revision,items;
+      do{
+        revision=connectionRevision;
+        items=await run.wait(readConnections);
+        if(!current())return;
+      }while(revision!==connectionRevision);
+      if($('connections').hidden&&document.querySelector('dialog[open]')){stopConnectionsRead();return;}
+      // Keep the existing dashboard until its replacement is confirmed.
+      if(!$('dashboard').hidden)connectionsBack={owner,scope:scopeArgs(),tab,selectedCoop,personalOnly};
+      sequence++;stopPortalRead();offerBootRetry();clearScopeRetry();
+      if($('dashboard').getAttribute('aria-busy')==='true')applyScope(displayedScope);
+      setScopeBusy(false);resetExternal();
+      manageConnections=true;rows=[];
+      connections(items,changes);status();
+    }catch(error){
+      if(current())showConnectionsRead(error?.name==='TimeoutError'?
+        '연결 목록 조회 시간이 초과됐습니다.':'연결 목록을 불러오지 못했습니다.',true);
+    }finally{
+      run.close();
+      if(connectionsRead===run){connectionsRead=null;fields.disabled=false;}
+    }
+  }
+  function connections(items,changes=null) {
+    connectionForm={owner:identity,stale:false,baseline:Object.fromEntries(items.map(c=>[c.coop_id,c.consent_status]))};
+    $('connections-form').querySelector('fieldset').disabled=false;
+    $('connection-list').replaceChildren(...items.map(c=>{
+      const label=el('label'), input=el('input');
+      const edit=changes?.get(c.coop_id);
+      input.type='checkbox'; input.name='coop'; input.value=c.coop_id;
+      // Preserve unrelated edits, never replay one for a remotely changed coop.
+      input.checked=edit&&edit.before===c.consent_status?edit.checked:c.consent_status==='active';
+      label.append(input,document.createTextNode(' '+c.display_name)); return label;
+    }));
+    $('save-connections').disabled=!items.length;
+    $('connections-back').hidden=connectionsBack?.owner!==identity;
+    $('personal-entry').hidden=items.some(c=>c.consent_status==='active');
+    if (!items.length) $('connection-list').append(el('p','연결할 수 있는 승인 조합이 없습니다.'));
+    view('connections');
+    if(changes?.size)showConnectionsRead('최신 연결 상태를 불러왔습니다. 선택 내용을 확인해 주세요.');
+    void refreshPromo(false);
+    if(manageConnections){
+      if(externalEnabled)void showExternal(true,sequence);
+      else {
+        $('external-settings').hidden=false;
+        $('external-settings').replaceChildren(el('h2','조합이 올린 자료 조회'),el('p','조합 자료 조회 준비 중'));
+      }
+    }
+  }
+  async function goBackFromConnections(){
+    if(connectionWrite){
+      connectionWrite.back=true;
+      void confirmConnectionWrite(connectionWrite);
+      return;
+    }
+    const back=connectionsBack, button=$('connections-back'), save=$('save-connections');
+    if(!identity||back?.owner!==identity||$('connections').hidden||
+      $('app').getAttribute('aria-busy')==='true'||signatureScopeChange||promoBusy)return;
+    stopConnectionsRead();
+    const run=connectionsRead=readWindow(), saveWasDisabled=save.disabled, restoreFocus=document.activeElement===button;
+    const current=()=>connectionsBack===back&&back.owner===identity&&connectionsRead===run&&!$('connections').hidden;
+    $('app').setAttribute('aria-busy','true');
+    button.disabled=save.disabled=true;
+    showConnectionsRead('조회 화면을 불러오는 중입니다.');
+    renderPreference();
+    try{
+      let data=[];
+      if(!back.personalOnly){
+        let revision,items;
+        do {
+          revision=connectionRevision;
+          const [internal,external]=await run.wait(signal=>Promise.all([
+            request('coopco_get_my_dashboard',back.scope,signal),externalRows(null,signal)
+          ]));
+          if(!current())return;
+          if(!Array.isArray(internal))throw new Error('PORTAL_DASHBOARD_RESPONSE');
+          data=[...internal,...external];
+          items=data.length?null:await run.wait(readConnections);
+          if(!current())return;
+        } while(revision!==connectionRevision);
+        if(items){
+          connectionsBack=null;manageConnections=false;resetExternal();
+          connections(items);status();return;
+        }
+      }
+      // No settings submit: retain only the same user's view preferences.
+      rows=data;tab=back.tab;selectedCoop=back.selectedCoop;displayedScope=back.scope;
+      applyScope(back.scope);
+      manageConnections=false;resetExternal();
+      $('connection-list').replaceChildren();
+      showDashboard();status();
+      $('manage').focus({preventScroll:true});
+      if(externalEnabled&&!back.personalOnly)void showExternal(false,sequence);
+      if(tab==='promo')void refreshPromo(true);
+    }catch(error){
+      if(current())showConnectionsRead(error?.name==='TimeoutError'?
+        '조회 화면을 불러오는 시간이 초과됐습니다.':'조회 화면을 불러오지 못했습니다.');
+    }finally{
+      run.close();
+      if(connectionsRead===run){
+        connectionsRead=null;save.disabled=saveWasDisabled||!!connectionForm?.stale;button.disabled=false;
+        $('app').setAttribute('aria-busy','false');
+        renderPreference();
+        if(restoreFocus&&document.activeElement===document.body)button.focus({preventScroll:true});
+      }
+    }
+  }
+  const preferenceOpen=()=>manageConnections&&!$('connections').hidden;
+  function resetPreferenceRead() {
+    if(preferenceRead&&promoRead===preferenceRead){promoEpoch++;stopPromoRead();}
+    preferenceRead=null;
+    preferenceState='idle';
+    preferenceError='';
+    const box=$('promo-preference');
+    box.hidden=true;
+    box.replaceChildren();
+  }
+  function renderPreference() {
+    const badge=$('promo-badge'), box=$('promo-preference');
+    const pageBusy=$('app').getAttribute('aria-busy')==='true';
+    $('connections-back').disabled=pageBusy||promoBusy||!!signatureScopeChange;
+    badge.hidden=!promo;
+    if(promo) { badge.textContent=promo.opt_in?'수신 ON':'미동의';badge.classList.toggle('on',promo.opt_in); }
+    box.hidden=!preferenceOpen();
+    box.replaceChildren();
+    if(box.hidden)return;
+    if(promoBusy||preferenceState!=='ready'){
+      const message=el('p',promoBusy?'수신 설정을 저장하는 중입니다.':preferenceError||'수신 상태를 불러오는 중입니다.');
+      message.setAttribute('role','status');
+      box.append(message);
+      if(!promoBusy&&preferenceState==='error'){
+        const retry=el('button','다시 조회');retry.type='button';
+        retry.addEventListener('click',()=>void refreshPromo(false));
+        box.append(retry);
+      }
+      return;
+    }
+    if(promo?.opt_in) {
+      const revoke=el('button','수신 동의 해제');revoke.type='button';
+      revoke.disabled=pageBusy;
+      revoke.addEventListener('click',()=>void savePromo(false));
+      box.append(el('p','통합 소식·모집 수신 동의 중 · '+dateOnly(promo.consented_at)),revoke);
+    }
+    else if(promo)box.append(el('p','통합 소식·모집 미동의'));
+  }
+  function myPromoButton(){
+    if(myPromoTrigger)return myPromoTrigger;
+    const b=el('button','내 신청');b.type='button';
+    b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-controls','my-promo-applications');
+    b.addEventListener('click',()=>{
+      if(!identity||tab!=='promo'||$('dashboard').hidden||$('my-promo-applications').open)return;
+      $('my-promo-applications').showModal();void loadMyPromo();
+    });
+    return myPromoTrigger=b;
+  }
+  function stopMyPromoRead(){
+    myPromoRead?.close();
+    myPromoRead=null;
+  }
+  function clearMyPromo(){
+    myPromoRequest++;myPromoChanging=false;
+    stopMyPromoRead();
+    $('my-promo-status').textContent='';
+    $('my-promo-list').replaceChildren();
+    $('my-promo-list').removeAttribute('aria-busy');
+  }
+  function closeMyPromo(){
+    const dialog=$('my-promo-applications');
+    if(dialog.open)dialog.close();
+    clearMyPromo();
+  }
+  $('my-promo-applications').addEventListener('close',()=>{if(!$('my-promo-applications').open)clearMyPromo();});
+  async function loadMyPromo(){
+    if(!identity||!$('my-promo-applications').open)return;
+    stopMyPromoRead();
+    const owner=identity,turn=++myPromoRequest,area=$('my-promo-list'),message=$('my-promo-status');
+    const run=myPromoRead=readWindow();
+    const current=()=>!!owner&&owner===identity&&myPromoRequest===turn&&$('my-promo-applications').open;
+    message.textContent='신청 내역을 불러오는 중입니다.';
+    area.replaceChildren();
+    area.setAttribute('aria-busy','true');
+    try{
+      const items=await run.wait(signal=>request('coopco_list_my_promo_applications',undefined,signal));
+      if(!current())return;
+      if(!Array.isArray(items))throw new Error('MY_PROMO_LIST_RESPONSE');
+      listInto(area,items.map(a=>{
+        const payment=a.fee_paid===true?'납부 확인':a.fee_paid===false?'납부 대기':'무료';
+        const cancel=el('button','신청 취소');cancel.type='button';
+        cancel.addEventListener('click',async()=>{
+          if(!current()||myPromoChanging||!window.confirm('신청을 취소할까요?'))return;
+          myPromoChanging=true;cancel.disabled=true;
+          try{
+            const ok=await request('coopco_cancel_my_promo_application',{p_application_id:a.id});
+            if(!current())return;
+            if(ok!==true)throw new Error();
+            myPromoChanging=false;
+            await loadMyPromo();
+            void refreshPromo(tab==='promo');
+          }catch{if(current())message.textContent='신청을 취소하지 못했습니다. 다시 시도해 주세요.';}
+          finally{if(current()){myPromoChanging=false;cancel.disabled=false;}}
+        });
+        return record(a.title,dateOnly(a.created_at)+' · '+payment,cancel);
+      }),'신청 내역이 없습니다.');
+      message.textContent='';
+    }catch(error){
+      if(current()){
+        message.textContent=error?.name==='TimeoutError'?'신청 내역 조회 시간이 초과됐습니다.':'신청 내역을 불러오지 못했습니다.';
+        const retry=el('button','다시 시도');retry.type='button';retry.addEventListener('click',()=>void loadMyPromo());
+        area.replaceChildren(retry);
+      }
+    }finally{
+      run.close();
+      if(myPromoRead===run){myPromoRead=null;area.removeAttribute('aria-busy');}
+    }
+  }
+  const promoTabOpen=()=>tab==='promo'&&!$('dashboard').hidden;
+  function stopPromoRead(){
+    promoRead?.close();
+    promoRead=null;
+  }
+  function resetPromoList(){
+    promoItems=[];
+    promoListState='idle';
+    promoListError='';
+  }
+  function leavePromoView(){
+    if(promoRead&&promoListState==='loading'){promoEpoch++;stopPromoRead();}
+    resetPromoList();
+    promoUI?.clear();
+    closeMyPromo();
+  }
+  function promoListNotice(){
+    if(promoListState==='ready')return [];
+    const message=el('p',promoListError||'통합 소식·모집을 불러오는 중입니다.');
+    message.setAttribute('role','status');
+    if(promoListState!=='error')return [message];
+    const retry=el('button','다시 시도');
+    retry.type='button';retry.addEventListener('click',()=>void refreshPromo(true));
+    return [message,retry];
+  }
+  function renderPromo() {
+    const area=$('activity');
+    if(!promoTabOpen())return;
+    const restoreFocus=myPromoTrigger&&document.activeElement===myPromoTrigger;
+    const render=(...children)=>{
+      area.replaceChildren(...children);
+      if(restoreFocus)myPromoTrigger.focus({preventScroll:true});
+    };
+    $('coop-filter').hidden=!promo?.opt_in;
+    if(!promo){promoUI?.clear();render(myPromoButton(),...promoListNotice());return;}
+    if(!promo.opt_in) {
+      promoUI?.clear();
+      const card=el('div',undefined,'promo-gate');
+      const allow=el('button','광고성 정보 수신에 동의하고 소식 보기','primary');
+      allow.type='button';allow.disabled=promoBusy;allow.addEventListener('click',()=>void savePromo(true));
+      card.append(el('h3','참여 협동조합의 모집·홍보 소식을 보시겠어요?'),
+        el('p','조합원 모집, 신규 발전소 출자 안내, 공동 캠페인 등 광고성 소식을 볼 수 있습니다. 통합 소식·모집 또는 연결·수신 관리에서 언제든 해제할 수 있습니다.'),allow);
+      render(myPromoButton(),...promoListNotice(),card);
+      return;
+    }
+    const box=el('div',undefined,'promo-status'), revoke=el('button','수신 동의 해제');
+    revoke.type='button';revoke.disabled=promoBusy;revoke.addEventListener('click',()=>void savePromo(false));
+    const actions=el('div',undefined,'actions');actions.append(myPromoButton(),revoke);
+    box.append(el('p','수신 동의 중 · 동의일 '+dateOnly(promo.consented_at)),actions);
+    const list=el('div',undefined,'cp-promo-list');
+    render(box,list);
+    if(promoListState!=='ready'){
+      if(promoListState==='loading')list.setAttribute('aria-busy','true');
+      list.replaceChildren(...promoListNotice());
+      return;
+    }
+    const items=promoItems.filter(r=>!selectedCoop||r.coop_id===selectedCoop||!r.coop_id);
+    const owner=identity,active=()=>owner===identity&&promoTabOpen()&&!!promo?.opt_in;
+    const draw=module=>{
+      if(!active()||promoListState!=='ready'||!list.isConnected)return;
+      list.removeAttribute('aria-busy');
+      if(!promoUI)promoUI=module.mount({api,rpc:request,active,canAct:()=>active()&&promoListState==='ready'&&!promoBusy,
+        portalLink,owner,onUpdate:()=>refreshPromo(true)});
+      promoUI.render(list,items);
+    };
+    if(promoUI)draw(window.CoopcoPromo);
+    else{
+      const loading=el('p','통합 소식·모집을 불러오는 중입니다.');
+      loading.setAttribute('role','status');
+      list.setAttribute('aria-busy','true');
+      list.append(loading);
+      void loadPromoUI().then(draw).catch(error=>{if(active()&&list.isConnected){
+        const message=el('p',error?.name==='TimeoutError'?'통합 소식·모집 화면 로딩 시간이 초과됐습니다.':'통합 소식·모집을 불러오지 못했습니다.');
+        message.setAttribute('role','status');
+        const retry=el('button','다시 시도');retry.type='button';retry.addEventListener('click',renderPromo);
+        list.removeAttribute('aria-busy');
+        list.replaceChildren(message,retry);
+      }});
+    }
+  }
+  async function refreshPromo(withPosts) {
+    if(!identity||promoBusy) return;
+    withPosts=withPosts||promoTabOpen();
+    const forPreference=!withPosts&&preferenceOpen();
+    const current=++promoEpoch, owner=identity;
+    stopPromoRead();
+    const run=promoRead=readWindow();
+    const applies=()=>current===promoEpoch&&owner===identity&&
+      (!forPreference||(preferenceRead===run&&preferenceOpen()));
+    if(forPreference){
+      preferenceRead=run;preferenceState='loading';preferenceError='';
+      renderPreference();
+    }
+    if(withPosts){
+      promoListState='loading';
+      promoListError='';
+      promoUI?.hideRecheckError();
+      renderPromo();
+    }
+    try {
+      const value=await run.wait(signal=>request(withPosts?'coopco_list_promo_posts':'coopco_get_promo_preference',undefined,signal));
+      if(!applies())return;
+      if(typeof value?.opt_in!=='boolean'||(withPosts&&value.opt_in&&!Array.isArray(value.items)))
+        throw new Error('PROMO_LIST_RESPONSE');
+      promoUI?.hideRecheckError();promo=value;
+      if(forPreference)preferenceState='ready';
+      if(withPosts){
+        promoItems=value.opt_in?value.items:[];
+        promoListState='ready';
+      }else if(!value.opt_in)resetPromoList();
+      renderPreference();renderPromo();
+    } catch(error) {
+      if(applies()&&forPreference){
+        preferenceState='error';
+        preferenceError=error?.name==='TimeoutError'?
+          '수신 상태 조회 시간이 초과됐습니다.':'수신 상태를 불러오지 못했습니다.';
+        renderPreference();
+      }
+      if(applies()&&withPosts){
+        promoItems=[];
+        promoListState='error';
+        promoListError=error?.name==='TimeoutError'?'통합 소식·모집 조회 시간이 초과됐습니다.':'통합 소식·모집을 불러오지 못했습니다.';
+        renderPromo();
+        if(promoTabOpen())promoUI?.showRecheckError(()=>void refreshPromo(true));
+      }
+    } finally {
+      run.close();
+      if(promoRead===run)promoRead=null;
+      if(preferenceRead===run)preferenceRead=null;
+    }
+  }
+  async function savePromo(on) {
+    if(!identity||promoBusy||(manageConnections&&$('app').getAttribute('aria-busy')==='true')) return;
+    const current=++promoEpoch, owner=identity;
+    stopPromoRead();
+    resetPromoList();
+    promoBusy=true;
+    if(!on)promo={opt_in:false};
+    renderPreference();renderPromo();
+    try {
+      const value=await request('coopco_set_promo_opt_in',{p_opt_in:on});
+      if(current!==promoEpoch||owner!==identity) return;
+      promo=value;
+      prefsChannel?.postMessage('refresh');
+      promoBusy=false;
+      if(on) await refreshPromo(promoTabOpen());
+      else {promoListState='ready';renderPreference();renderPromo();}
+    } catch {
+      if(current===promoEpoch&&owner===identity){
+        promoBusy=false;
+        await refreshPromo(false);
+        status('수신 설정을 저장하지 못했습니다. 다시 시도해 주세요.',true);
+      }
+    }
+  }
+  function reloadConsent() {
+    if(!identity||promoBusy) return;
+    promo=null;resetPromoList();
+    renderPreference();renderPromo();
+    void refreshPromo(promoTabOpen());
+  }
+  if(prefsChannel) prefsChannel.onmessage=reloadConsent;
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible'&&(promoTabOpen()||!$('connections').hidden))void refreshPromo(promoTabOpen());
+    if(document.visibilityState==='visible'&&identity)void loadSignatures();
+  });
+  function scopeArgs() {
+    return {p_include_family:$('family').checked,p_include_organization:$('organization').checked};
+  }
+  function applyScope(scope) {
+    $('family').checked=scope.p_include_family;
+    $('organization').checked=scope.p_include_organization;
+  }
+  function setScopeBusy(busy) {
+    $('dashboard').setAttribute('aria-busy',String(busy));
+    $('report-open').disabled=busy;
+    drawCoopDetails();
+  }
+  function finishBootTiming(timing) {
+    if(!timing)return;
+    const end=performance.now();
+    const marks=$('app').dataset;
+    Object.assign(marks,{
+      bootPageMs:Math.round(timing.start),
+      bootSessionMs:Math.round(timing.end-timing.start),
+      bootDataMs:Math.round(end-timing.end),
+      bootTotalMs:Math.round(end)
+    });
+    const navigation=performance.getEntriesByType('navigation')[0];
+    if(navigation){
+      marks.bootHtmlFirstByteMs=Math.round(navigation.responseStart);
+      marks.bootHtmlMs=Math.round(navigation.responseEnd);
+    }
+    for(const [name,selector] of [
+      ['Css','link[href^="/coopco/coopco.css?"]'],
+      ['Sdk','script[src^="/erp/assets/vendor/supabase-js-"]'],
+      ['App','script[data-coopco-portal-app]']
+    ]){
+      const element=document.querySelector(selector);
+      const entry=element&&performance.getEntriesByName(element.src||element.href,'resource').at(-1);
+      if(!entry)continue;
+      marks['boot'+name+'Ms']=Math.round(entry.duration);
+      marks['boot'+name+'EndMs']=Math.round(entry.responseEnd);
+      marks['boot'+name+'Transfer']=entry.transferSize;
+    }
+  }
+  async function refreshScope(scope=scopeArgs()) {
+    if(!identity||$('dashboard').hidden||personalOnly) return;
+    const seq=++sequence, owner=identity, run=newPortalRead();
+    clearScopeRetry();
+    if(connectionAmountsMasked){
+      $('scope-error-message').textContent='조합 연결 변경을 확인하고 있습니다.';
+      $('scope-retry').hidden=true;
+      $('scope-error').hidden=false;
+    }
+    applyScope(scope);
+    setScopeBusy(true);
+    try {
+      const [data,external]=await run.wait(signal=>Promise.all([read('coopco_get_my_dashboard',scope,signal),externalRows(null,signal)]));
+      if(seq!==sequence||owner!==identity) return;
+      rows=[...data,...external];
+      displayedScope=scope;
+      if(!rows.length) {
+        if(externalEnabled&&!$('external-pending').hidden){
+          setScopeBusy(false);draw();clearScopeRetry();maskConnectionAmounts(false);return;
+        }
+        // A successful empty response may mean access was withdrawn. Do not
+        // retain the previous results while the connections view is loading.
+        closeCoopDetails();
+        for(const id of ['metrics','generation','urgent-list','coops','activity','coop-filter'])$(id).replaceChildren();
+        const items=await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
+        if(seq!==sequence||owner!==identity) return;
+        setScopeBusy(false);
+        connections(items);
+        return;
+      }
+      setScopeBusy(false);
+      draw({roll:!connectionAmountsMasked});
+      clearScopeRetry();
+      maskConnectionAmounts(false);
+    } catch(error) {
+      if(seq!==sequence||owner!==identity) return;
+      applyScope(displayedScope);
+      scopeRetry=scope;
+      $('scope-error-message').textContent=error?.name==='TimeoutError'?'조회 범위를 불러오는 시간이 초과됐습니다.':'조회 범위를 변경하지 못했습니다.';
+      $('scope-retry').hidden=false;
+      $('scope-error').hidden=false;
+      setScopeBusy(false);
+      if(!rows.length&&$('external-pending').hidden)$('report-open').disabled=true;
+    } finally { closePortalRead(run); }
+  }
+  async function load(supplied=null) {
+    const seq=++sequence, partnerTurn=++partnerRequest, owner=identity, run=newPortalRead();
+    const bootScope=supplied===null&&!externalEnabled?scopeArgs():null;
+    const timing=bootScope?bootTiming:null;
+    bootTiming=null;
+    personalOnly=false;document.body.removeAttribute('data-personal-only');
+    resetExternal();
+    manageConnections=false;
+    clearScopeRetry();
+    offerBootRetry();
+    $('app').setAttribute('aria-busy','true');
+    status('불러오는 중입니다.');
+    try {
+      void read('coopco_list_partner_coops').then(partners=>{
+        if(partnerTurn===partnerRequest&&owner===identity)drawPartners(partners);
+      },()=>{});
+      let items=supplied, dashboard=null;
+      if(bootScope){
+        const result=await run.wait(signal=>request('coopco_get_portal_bootstrap',bootScope,signal));
+        if(seq!==sequence||owner!==identity)return;
+        if(!Array.isArray(result?.connections)||!Array.isArray(result?.dashboard))
+          throw new Error('PORTAL_BOOTSTRAP_RESPONSE');
+        ({connections:items,dashboard}=result);
+      }else if(items===null)items=await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal));
+      if (seq!==sequence||owner!==identity) return;
+      if (!externalEnabled&&!items.some(x=>x.consent_status==='active')) {
+        rows=[]; connections(items); status(); finishBootTiming(timing); return;
+      }
+      const scope=bootScope??scopeArgs();
+      if(!personalLoaded)void loadPersonal();
+      const [data,external]=dashboard===null
+        ?await run.wait(signal=>Promise.all([read('coopco_get_my_dashboard',scope,signal),externalRows(null,signal)]))
+        :[dashboard,[]];
+      if (seq!==sequence||owner!==identity) return;
+      rows=[...data,...external];
+      displayedScope=scope;
+      if (!rows.length) {
+        if(externalEnabled){
+          const waiting=await run.wait(signal=>read('coopco_list_pending_external_confirmations',undefined,signal));
+          if(seq!==sequence)return;
+          if(waiting.length){
+            showDashboard();status();void showExternal(false,seq);return;
+          }
+        }
+        const refreshed=dashboard===null?await run.wait(signal=>read('coopco_discover_my_coops',undefined,signal)):items;
+        if(seq===sequence&&owner===identity){ connections(refreshed); status(); finishBootTiming(timing); }
+        return;
+      }
+      showDashboard(); status(); finishBootTiming(timing);
+      if(externalEnabled)void showExternal(false,seq);
+      void refreshPromo(tab==='promo');
+    } catch(error) {
+      if (seq===sequence&&owner===identity) {
+        clearPrivate();
+        status(error?.name==='TimeoutError'?'통합 조회를 불러오는 시간이 초과됐습니다.':'통합 조회를 불러오지 못했습니다.',true);
+        offerBootRetry(()=>{if(owner===identity){void load();void loadSignatures();}});
+      }
+    } finally { closePortalRead(run); }
+  }
+  function acceptSession(session) {
+    const id=session?.user?.id||null;
+    if (id===identity && id) return;
+    clearPrivate(); identity=id; requestedEmail='';
+    $('email-form').reset(); $('code-form').reset(); $('code-form').hidden=true;
+    if (id) {if(!resumeConnectionWrite()){void load();void loadSignatures();}}
+    else { view('login'); status(); }
+  }
+  async function start() {
+    const turn=++sessionTurn;
+    sessionRead?.close();
+    const run=sessionRead=readWindow();
+    authSubscription?.unsubscribe();
+    authSubscription=null;
+    offerBootRetry();
+    $('app').setAttribute('aria-busy','true');
+    status('연결 상태를 확인하고 있습니다.');
+    const code=location.pathname==='/auth_callback'?new URL(location.href).searchParams.get('code'):null;
+    if(location.pathname==='/auth_callback') history.replaceState(null,'','/');
+    try {
+      if (code) {
+        const {data:existing,error:sessionError}=await run.wait(()=>api.auth.getSession());
+        if(turn!==sessionTurn)return;
+        if(sessionError)throw sessionError;
+        if (!existing.session) {
+          const {error}=await run.wait(()=>api.auth.exchangeCodeForSession(code));
+          if(turn!==sessionTurn)return;
+          if(error) { view('login'); status('메일의 인증을 완료할 수 없습니다. 인증메일을 다시 받아 주세요.',true); return; }
+        }
+      }
+      const timingStart=measureBoot&&turn===1?performance.now():null;
+      const {data,error}=await run.wait(()=>api.auth.getSession());
+      if(turn!==sessionTurn)return;
+      if(error)throw error;
+      if(timingStart!==null&&data.session?.user?.id)bootTiming={start:timingStart,end:performance.now()};
+      acceptSession(data.session);
+      authSubscription=api.auth.onAuthStateChange((event,session)=>{
+        if (event!=='TOKEN_REFRESHED' || session?.user?.id!==identity)
+          setTimeout(()=>{if(turn===sessionTurn)acceptSession(session);},0);
+      }).data.subscription;
+    } catch(error) {
+      if(turn!==sessionTurn)return;
+      view('login');
+      status(error?.name==='TimeoutError'?'로그인 상태 확인 시간이 초과됐습니다.':'로그인 상태를 불러오지 못했습니다.',true);
+      offerBootRetry(start);
+    } finally {
+      run.close();
+      if(sessionRead===run)sessionRead=null;
+    }
+  }
+  $('boot-retry').addEventListener('click',()=>{
+    const retry=bootRetry;
+    if(!retry)return;
+    offerBootRetry();
+    void retry();
+  });
+  $('email-form').addEventListener('submit',async e=>{
+    e.preventDefault(); requestedEmail=$('email').value.trim(); const button=e.submitter;
+    button.disabled=true;
+    try {
+      const {error}=await api.auth.signInWithOtp({email:requestedEmail,options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/auth_callback'}});
+      if (error && error.code!=='otp_disabled' && error.code!=='user_not_found' && error.code!=='signup_disabled') throw error;
+      $('code-form').hidden=false;
+      status('가입한 이메일이면 인증메일이 도착합니다. 메일의 인증코드 또는 로그인 링크를 확인해 주세요.');
+    } catch { status('인증메일을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.',true); }
+    finally { button.disabled=false; }
+  });
+  $('code-form').addEventListener('submit',async e=>{
+    e.preventDefault(); if (!requestedEmail) return; const button=e.submitter; button.disabled=true;
+    try {
+      const {data,error}=await api.auth.verifyOtp({email:requestedEmail,token:$('otp-code').value.trim(),type:'email'});
+      if(error) throw error;
+      acceptSession(data.session);
+    } catch { status('인증코드가 틀렸거나 만료되었습니다.',true); }
+    finally { button.disabled=false; }
+  });
+  $('connections-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(!identity||connectionForm?.owner!==identity||connectionForm.stale||signatureScopeChange||connectionsRead||$('save-connections').disabled||$('connections').hidden||
+      $('app').getAttribute('aria-busy')==='true')return;
+    const ids=new FormData(e.currentTarget).getAll('coop'),form=connectionForm,revision=connectionRevision;
+    const operation=connectionWrite=signatureScopeChange={id:crypto.randomUUID(),owner:identity,form,phase:'saving'};
+    try{sessionStorage.setItem(connectionWriteKey(operation.owner),operation.id);}catch(_){}
+    resetSignatures();
+    showConnectionWrite(operation);
+    try {
+      const result=await requestConnectionWrite(operation,'coopco_apply_consent_change',{
+        p_request_id:operation.id,p_coop_ids:ids,p_expected_consents:form.baseline
+      });
+      finishConnectionWrite(operation,result,revision);
+    } catch(_) {
+      if(!connectionWriteCurrent(operation))return;
+      operation.phase='unknown';
+      void confirmConnectionWrite(operation);
+    }
+  });
+  $('logout').addEventListener('click',async()=>{
+    clearPrivate();
+    try {
+      const {error}=await api.auth.signOut({scope:'local'});
+      if(error) throw error;
+      acceptSession(null);
+    } catch { status('로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.',true); }
+  });
+  $('manage').addEventListener('click',()=>void openConnections());
+  $('connections-back').addEventListener('click',()=>void goBackFromConnections());
+  $('connections-read-retry').addEventListener('click',()=>{
+    if($('connections-read-retry').hidden)return;
+    if(connectionWrite)void confirmConnectionWrite(connectionWrite);
+    else void openConnections();
+  });
+  $('details').addEventListener('close',()=>{if(!$('details').open)closeCoopDetails();});
+  $('personal-view').addEventListener('click',()=>{
+    if(!identity||$('connections').hidden||connectionWrite)return;
+    sequence++;stopPortalRead();offerBootRetry();clearScopeRetry();
+    resetExternal();personalOnly=true;document.body.setAttribute('data-personal-only','');
+    rows=[];selectActivityTab('history');showDashboard();status();
+  });
+  for(const id of ['family','organization']) $(id).addEventListener('change',()=>void refreshScope());
+  $('scope-retry').addEventListener('click',()=>{
+    if(!scopeRetry)return;
+    const focus=document.activeElement===$('scope-retry')?
+      $(scopeRetry.p_include_family!==displayedScope.p_include_family?'family':'organization'):null;
+    void refreshScope(scopeRetry);
+    focus?.focus({preventScroll:true});
+  });
+  $('coop-filter').addEventListener('click',e=>{
+    const button=e.target.closest('button[data-coop]');
+    if(!button)return;
+    selectedCoop=button.dataset.coop;
+    for(const b of $('coop-filter').children)b.setAttribute('aria-pressed',String(b===button));
+    showActivity();
+  });
+  function selectActivityTab(name){
+    if(name!=='promo'&&tab==='promo')leavePromoView();
+    tab=name;
+    $('coop-filter').hidden=tab==='promo'&&!promo?.opt_in;
+    for(const b of $('activity-tabs').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+    drawCoopFilter();
+    if(tab==='promo'&&!promoBusy){renderPersonalRead();void refreshPromo(true);}
+    else showActivity();
+  }
+  $('activity-tabs').addEventListener('click',e=>{
+    const button=e.target.closest('button[data-tab]');
+    if(button&&!$('dashboard').hidden)selectActivityTab(button.dataset.tab);
+  });
+  function selectedReportYear() {
+    const year=$('report-year').valueAsNumber;
+    return Number.isInteger(year)&&year>=1900&&year<=nowYear?year:null;
+  }
+  function reportYearChanged() {
+    if(!$('report').open||reportInput===$('report-year').value)return;
+    reportInput=$('report-year').value;
+    stopReportRead();
+    $('report-content').replaceChildren(el('p','회계연도를 확인하고 조회를 눌러 주세요.'));
+  }
+  async function report() {
+    if(!identity||$('dashboard').hidden||!$('report').open)return;
+    reportInput=$('report-year').value;
+    stopReportRead();
+    const seq=reportSequence, owner=identity, year=selectedReportYear();
+    if(year===null){
+      $('report-content').replaceChildren(el('p','회계연도를 확인하고 조회를 눌러 주세요.'));
+      return;
+    }
+    const scope=scopeArgs(), run=reportRead=readWindow();
+    const current=()=>seq===reportSequence&&owner===identity&&$('report').open&&year===selectedReportYear();
+    $('report-content').replaceChildren(el('p','리포트를 불러오는 중입니다.'));
+    try {
+      const [internal,external]=await run.wait(signal=>Promise.all([
+        read('coopco_get_annual_report',{p_fiscal_year:year,...scope},signal),externalRows(year,signal)
+      ]));
+      const items=[...internal,...external];
+      if(!current())return;
+      const card=el('article',undefined,'report-card'), header=el('header',undefined,'report-hero');
+      header.append(el('p','coopco.kr · '+year+' 연간 햇빛 리포트'),el('h3',year+'년 내 햇빛 기록'),
+        el('p',items.map(x=>x.display_name).join(' · ')));
+      const body=el('div',undefined,'report-sheet-body');
+      const social=items.filter(isSocial);
+      const measures=mini([
+        [year===nowYear?'현재 출자금':'연말 출자금',n(total(items,'capital_amount'),'원')],
+        ['선택 연도 배당 지급분',capitalText(items.filter(item=>!isSocial(item)).reduce((sum,item)=>sum+capitalMinor(item.dividend_amount),0n))],
+        ...(known(social,'funding_balance')?[[year===nowYear?'현재 펀딩 잔여 원금':'연말 펀딩 잔여 원금',capitalText(knownMinor(social,'funding_balance'))]]:[]),
+        ...(known(social,'funding_interest_net')?[['선택 연도 펀딩 이자 지급분(세후)',capitalText(knownMinor(social,'funding_interest_net'))]]:[]),
+        ...[['펀딩 이자 세전','funding_interest_gross'],['펀딩 이자 국세','funding_national_tax'],['펀딩 이자 지방소득세','funding_local_tax']]
+          .filter(([,key])=>known(social,key)).map(([label,key])=>[label,capitalText(knownMinor(social,key))]),
+        ['함께 만든 햇빛 전기',n(total(items,'estimated_kwh'),' kWh')],
+        ['온실가스 감축',n(total(items,'estimated_co2_kg'),' kg CO₂')+' · '+trees(total(items,'estimated_trees'))]
+      ]);
+      measures.classList.add('report-measures');
+      if(social.some(c=>c.funding_interest_year_incomplete))body.append(el('p','이관한 누적 이자 중 지급연도가 확인되지 않은 금액은 이 리포트에 포함되지 않습니다.'));
+      body.append(measures,el('h3','협동조합 참여 발자취'),
+        mini([['총회·교육 참석',n(total(items,'attended_count'),'건')],['서명 완료',n(total(items,'signed_count'),'건')]]),
+        el('p','2026-09-01 이후 일별 누적 기준','generation-since'));
+      card.append(header,body);
+      listInto($('report-content'),items.length?[card]:[],'표시할 리포트가 없습니다.');
+      printableReportYear=items.length?year:null;
+      $('print').disabled=!items.length;
+    } catch(error) {
+      if(current())$('report-content').replaceChildren(el('p',error?.name==='TimeoutError'?
+        '리포트 조회 시간이 초과됐습니다. 조회를 눌러 다시 시도해 주세요.':'리포트를 불러오지 못했습니다. 조회를 눌러 다시 시도해 주세요.'));
+    } finally {
+      run.close();
+      if(reportRead===run)reportRead=null;
+    }
+  }
+  $('report-year').max=String(nowYear);
+  $('report-year').value=String(nowYear);
+  for(const event of ['input','change'])$('report-year').addEventListener(event,reportYearChanged);
+  $('report-open').addEventListener('click',()=>{ $('report').showModal();void report(); });
+  $('report-form').addEventListener('submit',e=>{e.preventDefault();void report();});
+  $('report').addEventListener('close',()=>{
+    if($('report').open)return;
+    stopReportRead();
+    $('report-content').replaceChildren();
+  });
+  $('print').addEventListener('click',()=>{
+    if(!identity||$('dashboard').hidden||!$('report').open||$('print').disabled||
+      printableReportYear===null||printableReportYear!==selectedReportYear())return;
+    window.print();
+  });
+  window.addEventListener('pageshow',e=>{if(e.persisted){ clearPrivate();identity=null;void start(); }});
+  window.addEventListener('pagehide',()=>{
+    sessionTurn++;sessionRead?.close();sessionRead=null;
+    authSubscription?.unsubscribe();authSubscription=null;
+    clearPrivate();
+  });
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install-box').hidden=false;});
+  $('install').addEventListener('click',async()=>{
+    if(installPrompt){ const prompt=installPrompt;installPrompt=null;await prompt.prompt();$('install-box').hidden=true; }
+    else $('install-help').showModal();
+  });
+  if(/iPad|iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone) $('install-box').hidden=false;
+  $('handoff-login-hint').hidden=!canStartHandoff;
+  void start();
+})();
