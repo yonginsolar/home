@@ -1,0 +1,224 @@
+begin;
+set local lock_timeout='3s';
+
+do $$
+begin
+  if md5(pg_get_functiondef(to_regprocedure('private.erp_home_project(uuid,jsonb,jsonb)'))) is distinct from 'ddf95702e94ec43c0b1f82ddff8a31ee' then
+    raise exception 'ERP_HOME_COOP_PLANT_CAPACITY_BASELINE_CHANGED';
+  end if;
+end $$;
+
+-- Direct projects keep their existing capacity. Participating projects show only
+-- the cooperative's recorded part, or its documented share of the project.
+-- An unknown share is never replaced by the whole plant.
+CREATE OR REPLACE FUNCTION private.erp_home_project(p_coop uuid, p_runtime jsonb, allow_keys jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+declare
+  c uuid := p_coop;
+  rt jsonb := p_runtime;
+  d date := (now() at time zone 'Asia/Seoul')::date;
+  m date := date_trunc('month',d)::date;
+  y date := date_trunc('year',d)::date;
+  rights jsonb := coalesce(rt->'effective_permissions','[]'::jsonb);
+  mods jsonb := coalesce(rt->'modules','{}'::jsonb);
+  narrow boolean := rt->>'runtime_profile' = 'site_member';
+  member_ok boolean := mods->'member_admin' = 'true'::jsonb and rights ? 'member.admin'
+    and (allow_keys ? 'member.admin')
+    and (not narrow or rt#>'{module_access,member_admin}' = 'true'::jsonb);
+  accounting_ok boolean := not narrow and mods->'accounting' = 'true'::jsonb
+    and rights ? 'accounting.view' and (allow_keys ? 'accounting.view');
+  approval_ok boolean := not narrow and mods->'approval' = 'true'::jsonb
+    and rights ? 'approval.view' and (allow_keys ? 'approval.view');
+  education_ok boolean := mods->'education' = 'true'::jsonb and public.is_erp_member_site_admin()
+    and ((rights ? 'education.manage' and (allow_keys ? 'education.manage'))
+      or member_ok);
+  demo boolean := private.erp_demo_is_actor();
+  v jsonb;
+  result jsonb := '{}'::jsonb;
+  n bigint;
+  a bigint;
+  cap numeric;
+  delta numeric;
+begin
+  if member_ok then
+    select jsonb_build_object(
+      'active', count(*) filter (where status in ('정상','active')),
+      'joined', count(*) filter (where status in ('정상','active') and join_date between m and d),
+      'withdrawn', count(*) filter (where status = '탈퇴'))
+      into v from public.coop_members where coop_id=c;
+    select count(*) filter (where workflow_status='refund_calculation_pending'), count(*)
+      into n,a from public.coop_member_withdrawals
+      where coop_id=c and workflow_status in ('refund_calculation_pending','refund_payment_pending');
+    v := v || jsonb_build_object('withdrawal_review',n,'withdrawals_open',a);
+    -- Aggregate only the capital account, including reductions and refunds.
+    -- A coop without a posted capital balance has no known ledger figure.
+    if not demo or private.erp_demo_table_scope('ac_journal',c,false) then
+      select sum(coalesce(j."Credit",0)-coalesce(j."Debit",0)),
+        sum(coalesce(j."Credit",0)-coalesce(j."Debit",0)) filter (where j."Date">=m)
+        into cap,delta from public.ac_journal j where j.coop_id=c and j."Account"='출자금' and j."Date"<=d;
+      v := v || jsonb_build_object('capital',cap,'capital_delta',case when cap is not null then coalesce(delta,0) end);
+    end if;
+    if not narrow and not demo and mods->'hr'='true'::jsonb and rights ? 'hr.admin' and (allow_keys ? 'hr.admin') then
+      select count(*) into n from public.ref_employees e where e.coop_id=c and coalesce(e.is_active,true)
+        and (e.hire_date is null or e.hire_date<=d) and (e.resign_date is null or e.resign_date>=d);
+      v := v||jsonb_build_object('staff',n);
+    end if;
+    result := result||jsonb_build_object('members',v);
+  end if;
+
+  if accounting_ok and (not demo or private.erp_demo_table_scope('ac_journal',c,false)) then
+    -- A net cash movement per voucher counts once. Transfers between cash
+    -- accounts never inflate income and spending. Keep both legacy counts.
+    select jsonb_build_object('month_entries',count(*) filter (where j.in_month),
+      'year_entries',count(*),'month_cash_entries',count(*) filter (where j.cash_net<>0),
+      'month_inflow',coalesce(sum(j.cash_net) filter (where j.cash_net>0),0),
+      'month_outflow',coalesce(sum(-j.cash_net) filter (where j.cash_net<0),0))
+    into v from (
+      select bool_or(a."Date">=m) as in_month,
+        sum(coalesce(a."Debit",0)::numeric-coalesce(a."Credit",0)::numeric)
+          filter (where a."Date">=m and a."Account" in ('현금','보통예금')) as cash_net
+      from public.ac_journal a where a.coop_id=c and a."Date" between y and d
+        and a."Trans_ID" is not null group by a."Trans_ID"
+    ) j;
+    -- Use the accounting screen's policy, holiday adjustment and saved completion
+    -- (including saved snapshots from an earlier tax cycle). Strip its approval and state payloads.
+    with tax as materialized (
+      select row->>'kind' as kind,(row->>'due_month')::date as due_month,(row->>'complete')::boolean as done,
+        least(case when (row->>'filing_required')::boolean then (row->>'filing_due')::date end,
+          (row->>'payment_due')::date) as due
+      from private.erp_tax_schedule_rows(c,m,(m+interval '6 months')::date,false) row
+      where row->>'kind' in ('withholding','local_withholding','vat','vat_notice')
+    ), next_due as (
+      select kind,due from tax where not done and due>=d order by due,kind limit 1
+    )
+    select v||jsonb_build_object('tax_total',count(*) filter (where due_month=m),
+      'tax_done',count(*) filter (where due_month=m and done),
+      'tax_completed',coalesce(jsonb_agg(kind order by kind) filter (where due_month=m and done),'[]'::jsonb),
+      'next_tax',(select jsonb_build_object('kind',kind,'date',due) from next_due))
+    into v from tax;
+    result := result||jsonb_build_object('accounting',v);
+  end if;
+
+  if approval_ok and rights ? 'approval.submit' and (allow_keys ? 'approval.submit')
+    and (not rt ? 'base_effective_permissions' or (rt->'base_effective_permissions') ? 'approval.submit') then
+    -- Exactly the four existing approval options and their existing off switches.
+    select coalesce(jsonb_agg(keys.form order by keys.n),'[]'::jsonb) into v
+      from (values ('expense','approval_doc_expense_enabled',1),('leave','approval_doc_leave_enabled',2),
+        ('proposal','approval_doc_general_proposal_enabled',3),('notice','approval_doc_notice_enabled',4)) keys(form,setting,n)
+      where not exists(select 1 from public.ref_company_info f where f.coop_id=c and f.key=keys.setting
+        and lower(btrim(f.value)) in ('false','f','0','no','n','off'));
+    result := result||jsonb_build_object('forms',v);
+  end if;
+
+  if approval_ok then
+    select to_jsonb((allow_keys ? 'approval.process') or exists(
+      select 1 from public.erp_approval_delegations g where g.coop_id=c
+        and g.delegate_emp_id=public.get_my_emp_id() and g.is_enabled and now() between g.start_at and g.end_at
+    )) into v;
+    result := result||jsonb_build_object('approval_inbox',v);
+  end if;
+
+  if education_ok and not demo then
+    select coalesce(jsonb_agg(jsonb_build_object('kind','education','date',x.day,'title',left(x.title,150),
+      'ended',x.ended,'id',x.id) order by x.ended,x.day,x.id),'[]'::jsonb) into v
+    from (
+      (select e.id,e.title,(e.starts_at at time zone 'Asia/Seoul')::date as day,false as ended
+        from public.coop_participation_events e where e.coop_id=c and e.event_type='EDUCATION'
+        and coalesce(e.ends_at,e.starts_at)>=now() order by e.starts_at,e.id limit 5)
+      union all
+      (select e.id,e.title,(coalesce(e.ends_at,e.starts_at) at time zone 'Asia/Seoul')::date as day,true as ended
+        from public.coop_participation_events e where e.coop_id=c and e.event_type='EDUCATION'
+        and coalesce(e.ends_at,e.starts_at)<now()
+        and coalesce(e.ends_at,e.starts_at)>=((d-30)::timestamp at time zone 'Asia/Seoul')
+        order by coalesce(e.ends_at,e.starts_at) desc,e.id limit 5)
+    ) x;
+    result := result||jsonb_build_object('education',v);
+  end if;
+
+  if not demo and (mods->'site_admin'='true'::jsonb or mods->'power_monitor'='true'::jsonb) then
+    -- The same explicit access used by the plant screen and monitor menu, NOT a platform-admin bypass.
+    declare
+      -- This private projection is reached only after the active tenant,
+      -- authenticated actor and matching ERP host have been checked.
+      editor boolean := coalesce((rights ? 'site.admin') and (allow_keys ? 'site.admin')
+        and not private.service_contract_closed(c) and exists (
+          select 1 from public.ref_employees e where e.coop_id=c and e.auth_user_id=auth.uid()
+            and e.is_active is true),false);
+      monitor boolean := not narrow and mods->'power_monitor' is distinct from 'false'::jsonb
+        and rt->>'runtime_profile'='legacy_full' and rights ?| array['accounting.view','site.admin']
+        and exists (select 1 from public.ref_employees e where e.coop_id=c and e.auth_user_id=auth.uid()
+          and coalesce(e.is_active,true) and (e.resign_date is null or e.resign_date>=current_date))
+        and exists (select 1 from public.power_monitor_dashboards b where b.coop_id=c
+          and b.is_public and b.public_url ~ '^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^?#]*)?$');
+    begin
+      if editor or monitor then
+        with monitored as materialized (
+          select p.id,p.site_power_plant_id,p.full_name,p.short_name,p.capacity_kw,p.is_completed,p.display_order,
+            case when p.is_completed is not true then null
+              when snap.communication_state='offline' then 'communication'
+              when snap.operational_state in ('offline','fault','error')
+                or snap.data_state in ('stale','error') or source.sync_state='error' then 'check'
+              when snap.communication_state='normal' and snap.operational_state not in ('offline','fault','error','unknown')
+                and snap.data_state='live' and source.sync_state='success' then 'ok'
+              else null end as health
+          from public.power_monitor_dashboards b join public.power_monitor_plants p on p.dashboard_id=b.id
+          left join public.power_monitor_snapshots snap on snap.plant_id=p.id
+          left join public.power_monitor_source_states source on source.dashboard_id=b.id and source.provider_key=p.provider_key
+          where b.coop_id=c and p.is_active and (editor or (b.is_public and p.is_completed))
+            and mods->'power_monitor' is distinct from 'false'::jsonb
+        ), by_site as (
+          select site_power_plant_id,bool_or(is_completed) as operating,
+            case when bool_or(health='communication') then 'communication'
+              when bool_or(health='check') then 'check'
+              when bool_and(coalesce(health='ok',false)) filter(where is_completed) then 'ok'
+              else null end health
+          from monitored where site_power_plant_id is not null group by site_power_plant_id
+        ), plants as materialized (
+          select s.id,case when editor then s.id end as site_id,left(s.name,120) as name,
+            case when s.project_type='participation' then
+              case
+                when s.participation_capacity>0 and s.participation_capacity<'Infinity'::numeric
+                  then s.participation_capacity
+                when s.participation_share_percent>0 and s.participation_share_percent<=100
+                  and s.capacity>0 and s.capacity<'Infinity'::numeric
+                  then s.capacity*s.participation_share_percent/100::numeric
+              end
+              else s.capacity end as kw,
+            s.status,s.display_order,coalesce(b.operating,false) as operating,b.health
+          from public.site_power_plants s left join by_site b on b.site_power_plant_id=s.id
+          where s.coop_id=c and (editor or b.site_power_plant_id is not null)
+          union all
+          select p.id,null,left(coalesce(nullif(p.full_name,''),p.short_name),120),p.capacity_kw,
+            case when p.is_completed then '운영중' end,p.display_order,p.is_completed,p.health
+          from monitored p
+          where not exists(select 1 from public.site_power_plants s where s.coop_id=c and s.id=p.site_power_plant_id)
+        ), summary as (
+          select count(*) total,count(*) filter(where operating) operating,
+            case when count(kw)=count(*) then sum(kw) end as total_capacity_kw,
+            count(*) filter(where health='ok') normal,
+            count(*) filter(where health in ('communication','check')) alerts,
+            count(*) filter(where not operating and status in ('준비중','공사중','건설중','건설 중','설치중')) preparing
+          from plants
+        ), sample as (
+          select * from plants order by coalesce(health in ('communication','check'),false) desc,display_order nulls last,id limit 8
+        )
+        select jsonb_build_object('count',summary.total,'can_edit',editor,
+          'operating',summary.operating,'normal',summary.normal,'alerts',summary.alerts,'preparing',summary.preparing,
+          'total_capacity_kw',summary.total_capacity_kw,
+          'list',coalesce((select jsonb_agg(jsonb_build_object('site_id',site_id,'name',name,'kw',kw,'status',status,
+            'health',case when health in ('communication','check') then 'alert' else health end,
+            'reason',health) order by coalesce(health in ('communication','check'),false) desc,display_order nulls last,id)
+            from sample),'[]'::jsonb)) into v from summary;
+        result := result||jsonb_build_object('plants',v);
+      end if;
+    end;
+  end if;
+  return result;
+end;
+$function$;
+
+commit;
