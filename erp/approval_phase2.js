@@ -41,7 +41,7 @@
       pickerItems=$('ap2TypeChoices'), typeBar=$('ap2Selected'), typeName=$('ap2SelectedType'), expensePicker=$('ap2ExpensePicker'),
       expenseItems=$('ap2ExpenseChoices'), relatedChip=$('ap2RelatedChip'), relatedPanel=$('ap2RelatedPanel');
     if(!draft||!picker||!category||!expense)return null;
-    let phase='picker', typeTicket=0, choosing=false, list=null, modal=null, currentScope='', composerSig='', interacted=false;
+    let phase='picker', resumePhase='form', typeTicket=0, choosing=false, list=null, modal=null, currentScope='', composerSig='', interacted=false;
     const ctx=()=>api.context(), owner=()=>ctx()?.key||'';
     const same=(visit,scope)=>!!visit&&modal===visit&&visit.scope===scope&&scope===owner()&&visit.root.open;
     const allowedMode=()=>api.wizard()&&!!owner();
@@ -56,6 +56,7 @@
       const isExpense=category.value==='지출결의';
       const circular=category.value==='업무연락';
       draft.dataset.ap2Mode=!enhanced?'legacy':ready?(isExpense&&phase==='expense'?'expense':'form'):'picker';
+      api.syncSave(!enhanced||phase==='form');
       picker.hidden=!enhanced||ready;typeBar.hidden=!ready;expensePicker.hidden=!enhanced||!isExpense||phase!=='expense';
       typeName.textContent=selected(category)?.textContent.trim()||'';
       refreshLabel(circular?'회람 발송':'상신하기');
@@ -108,9 +109,10 @@
         if(!valid()||![...category.options].some(o=>o.value===value&&usable(o)))return;
         if(!api.allowType(value)){api.notify('회람은 본인 명의로 발송해 주세요.');return;}
         // Existing native select handler owns the editor, checks, and per-form data.
-        interacted=true;phase=value==='지출결의'?'expense':'form';
+        interacted=true;phase=value==='지출결의'?(value===original?resumePhase:'expense'):'form';
         category.value=value;
         category.dispatchEvent(new Event('change',{bubbles:true}));
+        if(category.value!==value){phase='picker';renderComposer();return;}
         renderComposer();
         if(phase==='expense')expenseItems.querySelector('button')?.focus({preventScroll:true});
         else typeName.focus({preventScroll:true});
@@ -118,9 +120,9 @@
     }
     $('ap2ChangeType').onclick=()=>{
       if(!editable())return;
-      interacted=true;phase='picker';renderComposer();pickerItems.querySelector('button')?.focus();
+      interacted=true;resumePhase=phase;phase='picker';renderComposer();pickerItems.querySelector('button')?.focus();
     };
-    $('ap2ResumeType').onclick=()=>{if(editable()){reveal();typeName.focus();}};
+    $('ap2ResumeType').onclick=()=>{if(editable()&&selected(category)){phase=resumePhase;renderComposer();typeName.focus();}};
     category.addEventListener('change',()=>{
       if(!choosing&&allowedMode()) {
         // The workspace home shortcut, saved draft or embedded flow controls the selection.
@@ -322,28 +324,48 @@
       search.focus();void load();
     }
     function openLine() {
-      if(!editable())return;
-      const capability=api.lineOptions();
-      if(!capability.ready){api.notify('직원과 결재 규칙을 확인 중입니다. 다시 확인해 주세요.');return;}
-      const visit=makeDialog('결재선 편집'), draftSet=api.readLine();
-      let line=draftSet.steps.map(u=>({...u})), refs=draftSet.refs.map(u=>({...u}));
+      if(!editable()||phase!=='form')return;
+      let capability=api.lineOptions();
+      const identity=capability.identity;
+      const visit=makeDialog(capability.circular?'회람 대상자 편집':'결재선 편집');
+      let line,refs;
+      function readSelection() {
+        const draftSet=api.readLine();
+        line=draftSet.steps.map(u=>({...u}));refs=draftSet.refs.map(u=>({...u}));
+      }
+      readSelection();
       const source=node('div','ap2-rows'), picked=node('div','ap2-rows'), wrapper=node('div','ap2-line-layout');
       const apply=button('적용','btn-primary');
+      const feedback=node('p','ap2-line-feedback small mb-2');feedback.hidden=true;feedback.tabIndex=-1;
+      feedback.setAttribute('role','alert');
+      const retry=button('다시 조회','btn-outline-primary');retry.hidden=true;retry.onclick=()=>void loadPeople();
+      const actions=node('div','ap2-line-actions');actions.append(retry,apply);
       let people=[], availability='loading';
-      wrapper.append(source,picked);visit.body.append(wrapper,apply);
-      const current=()=>same(visit,visit.scope)&&editable()&&api.tab()==='draft'&&capability.key===api.lineOptions().key;
+      wrapper.append(source,picked);visit.body.append(wrapper,feedback,actions);
+      const current=()=>same(visit,visit.scope)&&api.tab()==='draft'&&phase==='form'&&identity===api.lineOptions().identity;
+      function setFeedback(text='',focus=false){
+        feedback.textContent=text;feedback.hidden=!text;
+        if(text&&focus)feedback.focus();
+      }
+      function checkSelection(){
+        if(!current()||!editable()){if(same(visit,visit.scope))close(true);return false;}
+        if(capability.key===api.lineOptions().key)return true;
+        availability='error';apply.disabled=true;retry.hidden=false;
+        setFeedback('작성 화면의 결재선 또는 권한이 바뀌었습니다. 다시 조회해 주세요.',true);
+        return false;
+      }
       function paint() {
         const focus=document.activeElement?.dataset.ap2LineFocus;
         source.replaceChildren(node('h3','h6','임직원'));
         picked.replaceChildren(node('h3','h6',capability.circular?'회람 대상자':'결재 · 합의 순서'));
         const act=(parent,name,fn,key)=>{
           const b=button(name);b.dataset.ap2LineFocus=key;
-          b.onclick=()=>{if(current()){fn();paint();}};parent.append(b);return b;
+          b.disabled=availability!=='ready';
+          b.onclick=()=>{if(availability==='ready'&&checkSelection()){fn();setFeedback();paint();}};parent.append(b);return b;
         };
-        if(availability!=='ready'){
-          const status=node('p','small text-muted',availability==='loading'?'직원 권한을 불러오는 중…':'직원 권한을 불러오지 못했습니다.');
+        if(availability==='loading'){
+          const status=node('p','small text-muted','직원 권한을 불러오는 중…');
           status.setAttribute('role','status');source.append(status);
-          if(availability==='error'){const retry=button('다시 조회');retry.onclick=loadPeople;source.append(retry);}
         }
         for(const u of people) {
           if(refs.some(r=>emp(r)===emp(u))||(!capability.circular&&line.some(r=>emp(r)===emp(u))))continue;
@@ -361,8 +383,8 @@
         if(!capability.circular)line.forEach((u,i)=>{
           const row=node('div','ap2-line-person');row.append(node('strong','',(i+2)+'. '+activeKind(u.step_kind)+' · '+labelOf(u)));
           if(capability.edit) {
-            act(row,'위',()=>{[line[i],line[i-1]]=[line[i-1],line[i]];},emp(u)+':up').disabled=i===0;
-            act(row,'아래',()=>{[line[i],line[i+1]]=[line[i+1],line[i]];},emp(u)+':down').disabled=i===line.length-1;
+            act(row,'위',()=>{[line[i],line[i-1]]=[line[i-1],line[i]];},emp(u)+':up').disabled=availability!=='ready'||i===0;
+            act(row,'아래',()=>{[line[i],line[i+1]]=[line[i+1],line[i]];},emp(u)+':down').disabled=availability!=='ready'||i===line.length-1;
             act(row,'빼기',()=>line.splice(i,1),emp(u)+':remove');
           }
           picked.append(row);
@@ -374,25 +396,42 @@
         }
         if(focus){
           const restored=[...wrapper.querySelectorAll('button:not(:disabled)')].find(b=>b.dataset.ap2LineFocus===focus);
-          (restored||apply).focus({preventScroll:true});
+          (restored||(apply.disabled?visit.heading:apply)).focus({preventScroll:true});
         }
       }
+      let reading=false;
       async function loadPeople(){
-        if(!current())return;
-        availability='loading';apply.disabled=true;paint();
+        if(reading)return;
+        if(!current()||!editable()){if(same(visit,visit.scope))close(true);return;}
+        const restoreFocus=document.activeElement===retry;
+        reading=true;const serial=++visit.generation;
+        const submitted=()=>same(visit,visit.scope)&&serial===visit.generation;
+        availability='loading';apply.disabled=true;retry.hidden=true;people=[];setFeedback();paint();
+        if(restoreFocus)visit.heading.focus({preventScroll:true});
         try{
-          const data=await api.call('erp_approval_phase2_line_candidates',{},visit.abort.signal);
-          if(!current())return;
+          const data=await api.lineDirectory(visit.abort.signal);
+          if(!submitted())return;
+          if(!current()||!editable()){close(true);return;}
           if(!Array.isArray(data?.items))throw Error('APPROVAL_V2_DRAFT_DIRECTORY');
+          // The bootstrap may have supplied a default line or changed a lock while loading.
+          // No edits were enabled yet; use the current line, not the opening snapshot.
+          const latest=api.lineOptions();
+          if(latest.key!==capability.key)readSelection();
+          capability=latest;
           const allowed=new Map(data.items.map(item=>[item.emp_id,item.process===true]));
           people=capability.people.filter(u=>allowed.has(emp(u))).map(u=>({...u,canProcess:allowed.get(emp(u))}));
           availability='ready';apply.disabled=false;paint();
-        }catch(_){if(current()){availability='error';paint();}}
+          if(restoreFocus&&document.activeElement===visit.heading)apply.focus({preventScroll:true});
+        }catch(_){
+          if(!submitted())return;
+          if(!current()||!editable()){close(true);return;}
+          availability='error';retry.hidden=false;paint();setFeedback('직원 권한을 불러오지 못했습니다.',true);
+        }finally{reading=false;}
       }
       void loadPeople();
       apply.onclick=()=>{
-        if(!current()||availability!=='ready')return;
-        if(!capability.circular&&line.at(-1)?.step_kind==='agree'){api.notify('마지막 단계는 결재로 지정해 주세요.');return;}
+        if(availability!=='ready'||!checkSelection())return;
+        if(!capability.circular&&line.at(-1)?.step_kind==='agree'){setFeedback('마지막 단계는 결재로 지정해 주세요.',true);return;}
         api.writeLine(capability.edit?line:null,refs);
         close(true);renderComposer();
       };
