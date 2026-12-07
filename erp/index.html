@@ -12,7 +12,8 @@
 
   <script>console.log('[Version] v1.1.0 | index.html');</script>
   <script src="/erp/work_overview_v131.js?v=20261207-home-v6" integrity="sha384-vfmOjV5LHre6JJkJ9Z1Xb11CXUQWEvVk7T6MOWuyeY/93upv0cGsu0FLeV2r8hdW" crossorigin="anonymous"></script>
-  <script src="/erp/home_dashboard_v6.js?v=20261207-1" integrity="sha384-2PME2pjtnS6Fx49PV7fVADrQkVemU8rNmKuUx0VUa23iiSTZn3Idjvdj4rHMrgPo" crossorigin="anonymous" defer></script>
+  <meta name="erp-home-polish-revision" content="1.1.0">
+  <script src="/erp/home_dashboard_v6_1.js?v=1.1.0" integrity="sha384-WutjG6DaZhCPgNbvnjhtcIl3xIgcPWhIAe02ARetFhVJcNhKL1q/VLSYBNAr+NDH" crossorigin="anonymous" defer></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -186,7 +187,7 @@
   <script src="/erp/workspace_search_v1_3.js" integrity="sha384-dj4nMxMkiFDNAeOUUB07B5KprTYuaX24+7ZqZMv1Yzz3sEU64qpmNARnMBsNDXgV" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./home_shell_v2.css?v=2.0.1" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
-  <link rel="stylesheet" href="./home_dashboard_v6.css?v=20261207-1" integrity="sha384-x29pwub9n/W+0GWYLUiL05KhdbVMV0Vm/whL1r4wswW/ffMYQPtofpLLs+lIowVl" crossorigin="anonymous">
+  <link rel="stylesheet" href="./home_dashboard_v6_1.css?v=1.1.0" integrity="sha384-2QRYBAisq2q1QbpKcUlP/vaimTRgDmI2pis3pIt4bGIz2qj0LDfLjOnuEribfNRT" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 <body class="erp-unified erp-menu-workspace erp-auth-screen erp-page-home erp-ui-v2" data-erp-mobile-task="menu">
@@ -260,11 +261,16 @@
           <div class="workspace-switcher-status small" id="workspaceSwitchStatus" role="status" aria-live="polite"></div>
         </div>
       <div class="erp-home-all-heading">
-        <h2 id="erpAllMenuTitle" class="erp-home-section-title">전체 업무</h2>
+        <h2 id="erpAllMenuTitle" class="erp-home-section-title">⭐ 즐겨찾기 업무</h2>
         <div class="erp-home-search-actions">
+          <button type="button" class="btn btn-outline-primary btn-sm" id="erpAllWorkToggle" aria-expanded="false" aria-controls="menuButtons" onclick="setLandingAllWork(!getMenuButtonsContainer()?.hasAttribute('data-show-all'))">전체 업무 보기</button>
           <button type="button" id="erpLandingFeatureSearch" hidden>기능 검색</button>
           <button class="btn btn-outline-primary btn-sm hidden" id="btnMenuOrder" onclick="openMenuOrderModal()">↕️ 모듈 순서</button>
         </div>
+      </div>
+      <div id="erpFavoritesEmpty" hidden>
+        <span>자주 쓰는 업무를 즐겨찾기(★)하면 첫 화면에 바로 표시됩니다.</span>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="erpOpenAllWork" onclick="setLandingAllWork(true, true)">전체 업무 열기</button>
       </div>
       
       <div class="d-grid gap-2" id="menuButtons" role="group" aria-labelledby="erpAllMenuTitle">
@@ -2119,7 +2125,7 @@ function getLandingFavoritesKey() {
 function bindLandingFavorites(saved) {
     const key = Array.isArray(saved) ? getLandingFavoritesKey() : null;
     if (key && key === landingFavorites.key && landingFavorites.saves.size) return;
-    clearLandingFavorites();
+    clearLandingFavorites({keepExpanded:!!key&&key===landingFavorites.key});
     if (!key) return;
     landingFavorites.key = key;
     landingFavorites.ids = new Set(saved.filter(id => ERP_MENU_BUTTON_ORDER_IDS.includes(id)));
@@ -2135,7 +2141,7 @@ function setLandingFavoriteStatus(message, error = false, navigation = false) {
     status.textContent = message;
 }
 
-function clearLandingFavorites() {
+function clearLandingFavorites({keepExpanded=false}={}) {
     landingFavorites.key = null;
     landingFavorites.ids.clear();
     landingFavorites.confirmed.clear();
@@ -2147,7 +2153,33 @@ function clearLandingFavorites() {
         entry.motion?.cancel();
         entry.tile.removeAttribute('data-favorite');
     }
+    if(!keepExpanded)setLandingAllWork(false);
+    else syncLandingFavoritesEmpty();
     setLandingFavoriteStatus('');
+}
+
+function isAvailableLandingMenuButton(button) {
+    return button?.matches('#menuButtons button.btn-menu[id]') && !button.disabled
+        && button.getAttribute('aria-disabled')!=='true' && !button.closest('[hidden],.hidden,[inert]')
+        && getComputedStyle(button).display!=='none' && getComputedStyle(button).visibility==='visible'
+        && !(landingNarrowScreen.matches && document.body.dataset.erpMobileTask==='menu' && !button.hasAttribute('data-mobile-task'));
+}
+function syncLandingFavoritesEmpty() {
+    const container=getMenuButtonsContainer(),empty=document.getElementById('erpFavoritesEmpty');
+    if(!container||!empty)return;
+    const hasFavorite=[...container.querySelectorAll('.erp-menu-tile[data-favorite] > button.btn-menu')]
+        .some(isAvailableLandingMenuButton);
+    empty.hidden=container.hasAttribute('data-show-all')||hasFavorite;
+}
+function setLandingAllWork(expanded,focus=false) {
+    getMenuButtonsContainer()?.toggleAttribute('data-show-all',!!expanded);
+    const button=document.getElementById('erpAllWorkToggle');
+    if(button){
+        button.setAttribute('aria-expanded',String(!!expanded));
+        button.textContent=expanded?'전체 업무 접기':'전체 업무 보기';
+        if(focus)button.focus({preventScroll:true});
+    }
+    syncLandingFavoritesEmpty();
 }
 
 function isLandingMenuInUse(container) {
@@ -2228,6 +2260,7 @@ function syncLandingMenuHeadings() {
                 && (!landingNarrowScreen.matches || button.hasAttribute('data-mobile-task'));
         });
     }
+    syncLandingFavoritesEmpty();
 }
 landingNarrowScreen.addEventListener('change', syncLandingMenuHeadings);
 
@@ -2243,9 +2276,11 @@ function toggleLandingFavorite(id) {
     const area = document.getElementById('menuArea');
     if (!key || key !== landingFavorites.key || !entry || entry.button.classList.contains('hidden') || area.classList.contains('hidden')) return;
     const adding = !landingFavorites.ids.has(id);
+    const returnFocus=!adding && !getMenuButtonsContainer()?.hasAttribute('data-show-all') && document.activeElement===entry.star;
     if (adding) landingFavorites.ids.add(id);
     else landingFavorites.ids.delete(id);
     paintLandingFavoriteMove(entry.tile);
+    if(returnFocus)document.getElementById('erpAllWorkToggle')?.focus({preventScroll:true});
     if (!landingFavorites.navigation) setLandingFavoriteStatus('');
     const existing = landingFavorites.saves.get(id);
     if (existing) {
@@ -2350,7 +2385,7 @@ document.addEventListener('click', event => {
     event.preventDefault();
     event.stopImmediatePropagation();
     afterLandingFavoriteSaves(() => {
-        if (item.isConnected && item.getAttribute('href') === href && item.getClientRects().length
+        if (item.isConnected && item.getAttribute('href') === href && (isAvailableLandingMenuButton(item) || item.getClientRects().length)
             && !item.matches(':disabled,[aria-disabled="true"]') && !item.closest('[hidden],.hidden,[inert]')) item.click();
     });
 }, true);
@@ -3101,11 +3136,15 @@ function updateLandingFeatureSearch() {
                 || area.classList.contains('hidden')) return null;
             const owner=JSON.stringify([landingFeatureSearchActor,myInfo.coop_id,applyMenuPermissions.checkVersion]);
             if(!includeEntries)return {owner};
+            const available=button=>cards.contains(button)?isAvailableLandingMenuButton(button)
+                :!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&search.visible(button);
             const entries = [...cards.querySelectorAll('button.btn-menu[id]'), ...documents.querySelectorAll('button[id]')]
-                .filter(button => !button.disabled && button.getAttribute('aria-disabled') !== 'true' && search.visible(button))
+                .filter(available)
                 .map(button => {
                     const label = (button.querySelector('strong')?.textContent || button.textContent).trim();
-                    return {key:button.id+':'+label, label, aliases:search.menuAliases(button.id,label), run:() => button.click()};
+                    return {key:button.id+':'+label, label, aliases:search.menuAliases(button.id,label), run:() => {
+                        if(available(button))button.click();
+                    }};
                 });
             if(entries.some(entry=>entry.key.startsWith('btnGovernanceHub:'))&&coopRuntime?.coop_id===myInfo.coop_id&&search.canUseBooklet(coopRuntime))
                 entries.push(search.bookletEntry(()=>afterLandingFavoriteSaves(()=>{location.href=search.bookletRoute;})));
