@@ -400,6 +400,10 @@
     <script src="../shared/theme.js?v=20261026-focus-2"></script>
     <link href="../shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
     <style>
+        #return-to-member-portal[hidden] { display:none !important; }
+        .board-agenda-private-label { display:inline-block; max-width:100%; margin:3px 0 3px 6px; padding:3px 8px;
+            border-radius:6px; background:#fff3d5; color:#714615; font-size:15px; word-break:keep-all; }
+        html[data-theme="dark"] #detail-content .board-agenda-private-label { background:#594622; }
         html[data-theme="dark"] #detail-content[data-document-type]:not([data-document-type="LIBRARY"]) {
             color-scheme: dark;
             color: var(--theme-text) !important;
@@ -482,6 +486,7 @@
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
 </head>
 <body data-erp-workflow-theme="document-box" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
+    <a href="/membermanage.html" id="return-to-member-portal" class="btn-back" hidden style="margin:12px">← 내 정보로 돌아가기</a>
     <div class="page-wrap">
         <div data-governance-tabs hidden></div>
         <div id="list-panel" class="list-panel"></div>
@@ -988,6 +993,8 @@
         let detailRequestVersion = 0;
         let noticesLoadFailed = false;
         const portalEmbed = new URLSearchParams(window.location.search).has('portalEmbed');
+        if(!portalEmbed&&new URLSearchParams(window.location.search).get('portal')==='1')
+            document.getElementById('return-to-member-portal').hidden=false;
         const requestedNoticeId = new URLSearchParams(window.location.search).get('noticeId');
         const requestedLibraryId = new URLSearchParams(window.location.search).get('libraryId');
         const requestedTab = new URLSearchParams(window.location.search).get('tab') || 'ALL';
@@ -1432,6 +1439,7 @@
 
         function getMinuteVisibilityLabel(doc) {
             const visibility = String(doc?.visibility || 'MEMBERS').toUpperCase();
+            if(doc?.board_member_copy)return '조합원 공개';
             if (isBoardMaterial(doc)) return '임원진 공개';
             if (visibility === 'PUBLIC') return '전체 공개';
             if (visibility === 'OFFICIALS') return '대의원·임원 공개';
@@ -1439,6 +1447,7 @@
         }
 
         function canOpenMinuteDoc(doc) {
+            if(doc?.board_member_copy)return !!doc.published_at&&!!cachedSession;
             if (isBoardMaterial(doc)) return !!doc?.published_at&&cachedCanReadBoardMaterials;
             if (!doc?.published_at && !cachedIsAdmin) return false;
             const visibility = String(doc?.visibility || 'MEMBERS').toUpperCase();
@@ -2024,9 +2033,9 @@
                 const shareOrigin=isBoardMaterial(doc)&&erpBoxScope
                     ? window.parent.CoopRouteGuard?.buildSiteOrigins(location)?.publicOrigin||location.origin : location.origin;
                 const url=new URL('/minutes/minutes_view.html',shareOrigin);
-                if(isBoardMaterial(doc)||erpBoxScope&&scope.toUpperCase()!=='PUBLIC')url.searchParams.set('erpWorkspace','documents');
+                if(!doc.board_member_copy&&(isBoardMaterial(doc)||erpBoxScope&&scope.toUpperCase()!=='PUBLIC'))url.searchParams.set('erpWorkspace','documents');
                 url.searchParams.set(kind==='RULES'?'libraryId':kind==='ANNOUNCEMENTS'?'noticeId':'minuteId',id);
-                if(isBoardMaterial(doc))url.hash='board-material';
+                if(isBoardMaterial(doc)&&!doc.board_member_copy)url.hash='board-material';
                 try{await navigator.clipboard.writeText(url.href);if(current())message.textContent='문서 열람 링크를 복사했습니다.';}
                 catch(_){if(current())message.textContent='링크를 복사하지 못했습니다.';}
             });
@@ -2077,7 +2086,8 @@
                     popup.document.open();popup.document.write(output);popup.document.close();
                 }else if(isBoardMaterial(doc)){
                     const [{data:fresh},{data:files,error},reader]=await Promise.all([
-                        MinutesService.getMinuteById(doc.id),
+                        doc.board_member_copy?window.ERPReadDeadline.run(signal=>readBoardMemberCopy(doc.id,doc.coop_id,signal))
+                          .then(data=>({data})):MinutesService.getMinuteById(doc.id),
                         supabase.rpc('get_board_meeting_material_files',{p_minute_id:doc.id}),boardReader()
                     ]);
                     if(!current()||popup.closed){popup.close();return;}
@@ -2223,27 +2233,54 @@
                 detailContent.replaceChildren(style,body);
                 detailContent.dataset.documentType='BOARD_MATERIAL';
                 detailTitle.textContent=`이사회 자료 · ${doc.title||''}`;
-                detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: 임원진 공개`;
+                detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: ${getMinuteVisibilityLabel(doc)}`;
                 setMinuteDetailState();
                 showDocumentActions(doc,'MATERIALS',targetId,requestVersion);
             }catch(_){if(current())showMessage('이사회 자료를 불러오지 못했습니다.');}
         }
 
         const unreadableMinute='문서를 찾을 수 없거나 열람 권한이 없습니다.';
+        async function readBoardMemberCopy(id,coopId,signal){
+            if(!cachedSession||!documentBoxEnabled||standaloneBoardReader||!coopId)return null;
+            const {data,error}=await supabase.rpc('list_member_board_document_copies',{p_minute_id:id}).abortSignal(signal);
+            if(error)throw error;
+            return Array.isArray(data)?data.find(row=>row.id===id&&row.coop_id===coopId&&row.board_member_copy===true)||null:null;
+        }
+        async function renderBoardPrivacyLabels(doc,requestVersion,signal){
+            if(!cachedSession||doc.board_member_copy||!['MINUTES','NOTICE','BOARD_MATERIAL'].includes(doc.doc_type))return;
+            try{
+                const {data,error}=await window.ERPReadDeadline.run(
+                    deadline=>supabase.rpc('get_board_original_confidential_agendas',{p_minute_id:doc.id}).abortSignal(deadline),{signal});
+                if(!detailCurrent(requestVersion)||error||!Array.isArray(data)||!data.length)return;
+                for(const item of data){
+                    const label=document.createElement('span');label.className='board-agenda-private-label';
+                    label.textContent='조합원 비공개 · 사유: '+item.reason;
+                    const destination=[...detailContent.querySelectorAll('strong,h2,h3,.source-agenda-row>span')]
+                        .find(node=>node.textContent.trim().replace(/^(?:제)?\d+(?:호|[.)])\s*/,'')===item.title);
+                    if(destination)destination.after(label);
+                    else {
+                        const info=document.createElement('p');info.append(document.createTextNode(item.title+' '),label);
+                        detailContent.append(info);
+                    }
+                }
+            }catch(_){/* These labels never grant access to an original document. */}
+        }
         async function readMinuteDetail(targetId, signal){
             const blocked=message=>({blocked:message|| (standaloneBoardReader?BOARD_READER_DENIED:unreadableMinute)});
             const coopId=await MinutesService.getVisibleCoopId({signal});
             signal.throwIfAborted();
             if(!coopId)return blocked();
             // Keep the document ID and tenant predicates. RLS-hidden and missing rows look identical.
-            const {data:doc,error,status}=await supabase.from('minutes').select('*')
+            const {data:original,error,status}=await supabase.from('minutes').select('*')
                 .eq('id',targetId).eq('coop_id',coopId).abortSignal(signal).maybeSingle();
             signal.throwIfAborted();
             if(error){
                 if(isDetailPermissionError(error,status))return blocked();
                 throw error;
             }
+            const doc=original||await readBoardMemberCopy(targetId,coopId,signal);
             if(!doc||String(doc.coop_id)!==String(coopId))return blocked();
+            if(doc.board_member_copy)return {doc,noticePresentation:doc.doc_type==='NOTICE'?await readNoticePresentation(signal):null};
             if(standaloneBoardReader&&!isBoardMaterial(doc))return blocked(BOARD_READER_DENIED);
             if(isBoardMaterial(doc)){
                 // A linked board document must not depend on the list having populated this access flag.
@@ -2286,12 +2323,16 @@
                 if(!current())return;
                 if(blocked){setMinuteDetailState(blocked);return;}
                 if(isBoardMaterial(doc)){
-                    cachedCanReadBoardMaterials=true;
+                    if(!doc.board_member_copy)cachedCanReadBoardMaterials=true;
                     await openBoardMaterial(doc,targetId,requestVersion);
+                    await renderBoardPrivacyLabels(doc,requestVersion,request.controller.signal);
                     return;
                 }
                 renderMinuteDetail(doc,noticePresentation,targetId,requestVersion);
-                await renderMinuteSideContent(doc,targetId,requestVersion);
+                if(!doc.board_member_copy){
+                    await renderMinuteSideContent(doc,targetId,requestVersion);
+                    await renderBoardPrivacyLabels(doc,requestVersion,request.controller.signal);
+                }
             }catch(error){
                 if(!current())return;
                 if(isDetailPermissionError(error)){
@@ -2382,12 +2423,12 @@
             const request=new AbortController();
             boxListRead=request;
             const current=()=>boxListRead===request&&!request.signal.aborted&&isCurrent()&&documentBoxCurrent();
-            let minutes=[],notices=[],failed=false;
+            let minutes=[],notices=[],boardCopies=[],failed=false;
             boxLoadState='loading';boxReadDelayed=false;
             publishedDocsCache=[];libraryDocsCache=[];cachedCanReadBoardMaterials=false;
             renderUnifiedDocumentList();
             const paint=()=>{
-                publishedDocsCache=[...minutes,...notices];
+                publishedDocsCache=[...minutes,...boardCopies,...notices];
                 renderUnifiedDocumentList();
             };
             const read=(work)=>window.ERPReadDeadline.run(work,{signal:request.signal}).catch(error=>{
@@ -2416,7 +2457,12 @@
                             const docs=rows(await MinutesService.listLibraryDocuments({signal}));
                             if(!current()||signal.aborted)return;
                             libraryDocsCache=docs;paint();
-                        })
+                        }),
+                        ...(cachedSession&&!window.ExpoRuntimeBridge?[read(async signal=>{
+                            const docs=rows(await supabase.rpc('list_member_board_document_copies',{}).abortSignal(signal));
+                            if(!current()||signal.aborted)return;
+                            boardCopies=docs.filter(doc=>doc.board_member_copy);paint();
+                        })]:[])
                     ]),
                     read(async signal=>{
                         const docs=rows(await MinutesService.listPublishedNotices({withAttachmentCount:true,signal}));

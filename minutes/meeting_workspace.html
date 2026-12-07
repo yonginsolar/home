@@ -31,6 +31,11 @@
     #meetingDetailStatus{margin-bottom:12px;line-height:1.6;overflow-wrap:anywhere}
     body[data-guided-stage] .step-tabs{display:none}
     #boardMaterialActions{flex:1 0 100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .board-privacy-fields{grid-column:1/-1;min-width:0}
+    .board-privacy-options:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,224px),1fr));gap:8px;margin-top:8px}
+    .board-privacy-choice,.board-publication-annexes label{display:flex;align-items:center;gap:8px;font-size:15px;word-break:keep-all}
+    .board-privacy-choice input,.board-publication-annexes input{width:18px;height:18px;flex:none}
+    .board-publication-annexes:not([hidden]){display:grid;gap:6px;margin:8px 0;max-height:9rem;overflow:auto}
     #boardAgendaState{color:var(--muted);font-size:13px}
     #boardAgendaState[data-changed]{color:var(--ink);font-weight:700}
     #boardMaterialTools{flex-basis:100%;min-width:0}
@@ -531,6 +536,7 @@
                 <div class="field"><label for="startTime">시작 시각</label><input type="time" id="startTime"></div>
                 <div class="field"><label for="endTime">종료 시각</label><input type="time" id="endTime"></div>
                 <div class="field"><label for="facilitatorName">진행·설명 담당</label><input id="facilitatorName" placeholder="예: 사무국장 김민호"></div>
+                <label class="board-privacy-choice" id="memberScheduleVisibleField" hidden><input type="checkbox" id="memberScheduleVisible" checked> 조합원 일정 공개</label>
               </div>
             </div>
 
@@ -704,6 +710,7 @@
               <span id="boardPublicationStatus" role="status" tabindex="-1"></span>
               <button type="button" class="btn" id="retryBoardPublication" hidden>공개 상태 다시 확인</button>
               <button type="button" class="btn btn-brand" id="previewBoardPublication" hidden>문서함에 회의자료 공개</button>
+              <button type="button" class="btn" id="previewBoardMemberPublication" hidden>조합원 공개본 미리보기</button>
               <button type="button" class="btn" id="openBoardPublication" hidden>문서함에서 보기</button>
               <button type="button" class="btn" id="withdrawBoardPublication" hidden>공개 내리기</button>
             </div>
@@ -791,7 +798,10 @@
 
   <dialog class="erp-business-preview" id="boardPublicationPreview" aria-labelledby="boardPublicationPreviewTitle">
     <form method="dialog">
-      <header><h2 id="boardPublicationPreviewTitle">이사회 회의자료 공개 미리보기</h2><p>임원진과 회의 관리자에게만 공개됩니다.</p></header>
+      <header><h2 id="boardPublicationPreviewTitle">이사회 회의자료 공개 미리보기</h2>
+        <label class="board-privacy-choice"><input type="checkbox" id="boardPublicationToMembers"> 조합원 문서함에도 공개</label>
+        <div class="board-publication-annexes" id="boardPublicationAnnexes" hidden></div>
+      </header>
       <p id="boardPublicationPreviewStatus" role="status" hidden></p>
       <div class="erp-business-preview-content" id="boardPublicationPreviewContent" tabindex="0"></div>
       <footer><button type="submit" class="btn" id="closeBoardPublicationPreview" data-allow-while-busy="true">닫기</button>
@@ -824,6 +834,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v1.js?v=20261206-filing-close-1" integrity="sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v21_1.js?v=1.21.4" integrity="sha384-2f4EkkeWyIms9HHGSoBQ82x/j0AsTIppxEzLBATf88k9Mmksd82ELCy7jJ32M1Dr" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v21_1.js?v=1.21.5" integrity="sha384-eFDfGd+2ngK5IbEbSqwWtbn7V4nRl4b6tmJOF+mtnxlxDZhlt0wmXIRKbHnutchY" crossorigin="anonymous"></script>
 </body>
 </html>

@@ -52,7 +52,7 @@ const typeGroups = (agendas) => {
 };
 
 const numberedAgenda = (agenda, label, index) => `
-  <div class="source-agenda-row">
+  <div class="source-agenda-row" data-board-source-agenda-id="${safe(agenda?.id || '')}">
     <strong>${safe(label)} 제${index + 1}호</strong>
     <span>${safe(agenda?.title || '안건 제목을 입력하세요')}</span>
     ${agenda?.summary ? `<small>${blocks(agenda.summary)}</small>` : ''}

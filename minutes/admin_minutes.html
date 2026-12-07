@@ -42,6 +42,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         #boardMinutesStatus{padding:10px 12px;border:1px solid #dce5df;border-radius:8px;margin:10px 0}
         #boardAgendaResults label{display:flex;align-items:center;gap:.65rem;justify-content:space-between;flex-wrap:wrap;margin:.45rem 0}
         #boardAgendaResults select{min-width:7.3rem}
+        #boardAgendaResults .board-agenda-discussion{flex-basis:100%;font-size:15px}
         body { margin: 0; padding: 20px; font-family: sans-serif; background: #f8fafc; }
         
         .container { max-width: 900px; margin: 0 auto; }
@@ -839,7 +840,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         const guidedAssembly=()=>boardRoute?.kind==='GENERAL_ASSEMBLY';
         const scopedMeetingNotice=()=>boardRoute?.stage==='notice';
         const flowName=()=>guidedAssembly()?'총회':'이사회';
-        const boardResults=new Map(),boardResultChoices=['가결','부결','보류','보고','논의'];
+        const boardResults=new Map(),boardAgendaDiscussions=new Map(),boardResultChoices=['가결','부결','보류','보고','논의'];
         const boardText=message=>{
             const line=document.getElementById('boardMinutesStatus');
             line.hidden=false;line.textContent=message;
@@ -1058,15 +1059,27 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 if(typeof agenda?.id!=='string'||typeof agenda.title!=='string')continue;
                 const line=document.createElement('label'),name=document.createElement('span'),select=document.createElement('select');
                 name.textContent=agenda.title;select.className='form-control';
+                select.setAttribute('aria-label',agenda.title+' 결과');
                 ['결과 선택',...boardResultChoices].forEach(value=>select.append(new Option(value,value,false,value===boardResults.get(agenda.id))));
                 select.addEventListener('change',()=>boardResults.set(agenda.id,select.value));
-                line.append(name,select);host.append(line);
+                const discussion=document.createElement('textarea');
+                discussion.className='form-control board-agenda-discussion';discussion.rows=2;discussion.maxLength=12000;
+                discussion.placeholder='안건별 토론·결과 메모';discussion.setAttribute('aria-label',agenda.title+' 토론·결과 메모');
+                discussion.value=boardAgendaDiscussions.get(agenda.id)||'';
+                discussion.addEventListener('input',()=>boardAgendaDiscussions.set(agenda.id,discussion.value));
+                line.append(name,select,discussion);host.append(line);
             }
         }
         function buildBoardAgendaResultBlock(){
             if(!boardRoute||guidedAssembly()||!Array.isArray(boardContext?.agendas))return '';
-            const results=boardContext.agendas.filter(agenda=>boardResultChoices.includes(boardResults.get(agenda.id)));
-            return results.length?'<h4>안건별 결과</h4><ul>'+results.map(agenda=>'<li>'+escapeHtml(agenda.title)+' — '+escapeHtml(boardResults.get(agenda.id))+'</li>').join('')+'</ul>':'';
+            const results=boardContext.agendas.filter(agenda=>boardResultChoices.includes(boardResults.get(agenda.id))
+                ||boardAgendaDiscussions.get(agenda.id)?.trim());
+            return results.length?'<h4>안건별 결과</h4><ul>'+results.map(agenda=>{
+                const result=boardResults.get(agenda.id),discussion=boardAgendaDiscussions.get(agenda.id)?.trim();
+                return '<li data-board-result-agenda-id="'+escapeHtml(agenda.id)+'">'+escapeHtml(agenda.title)
+                    +(boardResultChoices.includes(result)?' — <span data-board-result-value="true">'+escapeHtml(result)+'</span>':'')
+                    +(discussion?'<div data-board-discussion="true">'+escapeHtml(discussion).replace(/\r?\n/g,'<br>')+'</div>':'')+'</li>';
+            }).join('')+'</ul>':'';
         }
 
         function getErpHomeUrl() {
@@ -2011,6 +2024,10 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 work.phase='sending';renderMinuteAttachmentControls();
                 const controller=new AbortController(),leaf=appendLeaf(job,i);
                 const expected=appendObject(work,job,i).slice('attachments/'.length);
+                const reserved=await boundedMinutesRead(signal=>supabase.rpc('prepare_board_original_attachment',
+                    {p_document_id:work.minuteId,p_package:false,p_object_name:expected}).abortSignal(signal),controller,10000);
+                if(!work.current())return;
+                if(reserved.error)throw reserved.error;
                 const beforeSend=()=>{
                     const current=minuteAppendReceipt(work.receiptKey);
                     if(!work.current()||minuteClearReceipt(work.clearKey)||current?.id!==job.id||current.files[i].state!=='queued'||
@@ -6722,6 +6739,13 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 while (job.slot < files.length && current()) {
                     const slot = job.slot;
                     const path = assemblyUploadObject(job, slot);
+                    if(isNew&&job.context.meeting?.kind==='BOARD'){
+                        const reserved=await boundedMinutesRead(signal=>supabase.rpc('prepare_board_original_attachment',
+                            {p_document_id:job.context.meeting.id,p_package:true,p_object_name:path}).abortSignal(signal),
+                            new AbortController(),ASSEMBLY_MATERIAL_DEADLINE);
+                        if(!current())return;
+                        if(reserved.error)throw reserved.error;
+                    }
                     const beforeFile = assemblyUploadStage(job,'file');
                     if (isNew && !beforeFile) {
                         job.stage = 'ready';

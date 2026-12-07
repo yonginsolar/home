@@ -1,4 +1,4 @@
-/* v2.1.0 — Member portal: additional capital shortcut and content-sized text dialogs. */
+/* v2.1.2 — Member portal: summary cards and pending applications. */
 (function (root) {
   'use strict';
 
@@ -306,7 +306,7 @@
         background: transparent;
         color: var(--pp-text);
         font: inherit;
-        font-size: 0.9rem;
+        font-size: 15px;
         font-weight: 700;
         line-height: 1.25;
         word-break: keep-all;
@@ -460,7 +460,7 @@
         margin-bottom: 12px;
       }
       #portalDigitalMemberCard .portal-card-coop {
-        font-size: 0.85rem;
+        font-size: 15px;
         font-weight: 700;
         color: var(--card-muted);
         word-break: keep-all;
@@ -477,7 +477,7 @@
         align-items: center;
         padding: 3px 9px;
         border-radius: 999px;
-        font-size: 0.78rem;
+        font-size: 15px;
         font-weight: 700;
         background: var(--card-badge-bg);
         color: var(--card-badge-fg);
@@ -503,7 +503,7 @@
         overflow-wrap: anywhere;
       }
       #portalDigitalMemberCard .portal-card-meta {
-        font-size: 0.82rem;
+        font-size: 15px;
         font-weight: 600;
         color: var(--card-muted);
         word-break: keep-all;
@@ -529,7 +529,7 @@
         display: none !important;
       }
       #portalDigitalMemberCard .portal-card-metric-label {
-        font-size: 0.8rem;
+        font-size: 15px;
         font-weight: 600;
         color: var(--card-muted);
         margin-bottom: 3px;
@@ -546,7 +546,7 @@
       }
       #portalDigitalMemberCard .portal-card-metric-sub {
         margin-top: 2px;
-        font-size: 0.78rem;
+        font-size: 15px;
         font-weight: 600;
         color: var(--card-muted);
         word-break: keep-all;
@@ -565,7 +565,7 @@
         padding: 9px 14px;
         border-radius: 12px;
         font: inherit;
-        font-size: 0.9rem;
+        font-size: 15px;
         font-weight: 700;
         word-break: keep-all;
         cursor: pointer;
@@ -617,7 +617,7 @@
         color: var(--pp-accent-fg);
         border: 0;
         font: inherit;
-        font-size: 0.88rem;
+        font-size: 15px;
         font-weight: 700;
         white-space: normal;
         word-break: keep-all;
@@ -707,7 +707,7 @@
         color: var(--pp-text);
       }
       #dashboardSection.portal-purpose-layout .portal-purpose-shortcuts small {
-        font-size: 0.78rem;
+        font-size: 15px;
         line-height: 1.3;
         color: var(--pp-muted);
       }
@@ -782,7 +782,7 @@
         border-top: 1px solid var(--pp-border);
       }
       #dashboardSection.portal-purpose-layout .portal-purpose-recent time {
-        font-size: 0.82rem;
+        font-size: 15px;
         min-width: 0;
         max-width: 100%;
         overflow-wrap: anywhere;
@@ -845,7 +845,7 @@
         background: var(--pp-surface-subtle);
         color: var(--pp-text);
         font: inherit;
-        font-size: 0.88rem;
+        font-size: 15px;
         font-weight: 700;
         line-height: 1.25;
         word-break: keep-all;
@@ -970,12 +970,12 @@
       }
       #dashboardSection.portal-purpose-layout .portal-appearance-sub {
         margin: 0 0 14px;
-        font-size: 0.84rem;
+        font-size: 15px;
         color: var(--pp-muted);
         word-break: keep-all;
       }
       #dashboardSection.portal-purpose-layout .portal-appearance-label {
-        font-size: 0.86rem;
+        font-size: 15px;
         font-weight: 700;
         color: var(--pp-text);
         margin-bottom: 8px;
@@ -1041,12 +1041,12 @@
         min-width: 0;
       }
       #dashboardSection.portal-purpose-layout .portal-choice-text strong {
-        font-size: 0.88rem;
+        font-size: 15px;
         font-weight: 700;
         color: var(--pp-text);
       }
       #dashboardSection.portal-purpose-layout .portal-choice-text small {
-        font-size: 0.76rem;
+        font-size: 15px;
         color: var(--pp-muted);
       }
       #dashboardSection.portal-purpose-layout .portal-skin-swatch {
@@ -1057,7 +1057,7 @@
         flex: none;
       }
       #dashboardSection.portal-purpose-layout .portal-choice-check {
-        font-size: 0.85rem;
+        font-size: 15px;
         font-weight: 800;
         color: var(--pp-text);
         flex: none;
@@ -1144,7 +1144,7 @@
         min-width: 0;
       }
       .portal-documents-surface .portal-document-field label {
-        font-size: 0.9rem;
+        font-size: 15px;
         color: var(--theme-muted, #586a5d);
         word-break: keep-all;
       }
@@ -1573,7 +1573,10 @@
     const documentShortcut = shortcut('문서함', 'folder2-open', '공지·규정·의사록', 'blue', event => openDocuments(event.currentTarget));
     const dividendShortcut = shortcut('배당내역', 'graph-up-arrow', '세전·세후 내역', 'gold', event => openDividends(event.currentTarget));
     shortcuts.append(extraShortcut, documentShortcut, dividendShortcut);
-    overview.append(shortcuts, summaryAssets);
+    overview.append(shortcuts);
+    const coopOverview = doc.getElementById('portalCoopOverview');
+    if (coopOverview) overview.append(coopOverview);
+    overview.append(summaryAssets);
 
     const recent = element('section', 'dashboard-card mb-4 portal-direct-card');
     const heading = element('div', 'portal-purpose-heading');
@@ -1631,6 +1634,8 @@
       return card;
     }
 
+    const pendingApplications = doc.getElementById('portalPendingApplications');
+    if (pendingApplications) panels.funds.append(pendingApplications);
     panels.funds.append(fundAssets);
     if (modify) panels.funds.append(modify);
     panels.funds.append(fundSelector, nodes.portalApplicationColumn, directGrid);
@@ -1659,7 +1664,10 @@
     const activitySummary = element('summary');
     activityDetails.id = 'portalActivityAccordion';
     activitySummary.append(activityHeading);
-    activityDetails.append(activitySummary, doc.getElementById('timelineList'));
+    const activityHistoryStatus = element('div', 'portal-activity-history-status');
+    activityHistoryStatus.id = 'portalActivityHistoryStatus';
+    activityHistoryStatus.setAttribute('role','status');
+    activityDetails.append(activitySummary, activityHistoryStatus, doc.getElementById('timelineList'));
     timelineCard.replaceWith(activityDetails);
     function retainExpansion() {
       if (verified) expanded.set(verified, activityDetails.open);

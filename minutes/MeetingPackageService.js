@@ -240,6 +240,12 @@ async function saveAgendas(packageId, agendas) {
     document_notes: row.document_notes || null,
     private_notes: row.private_notes || null,
     requires_article_comparison: row.requires_article_comparison === true,
+    ...(Object.hasOwn(row,'is_confidential') ? {
+      is_confidential: row.is_confidential === true,
+      public_title: row.public_title || null,
+      confidential_reason_code: row.confidential_reason_code || null,
+      confidential_reason_detail: row.confidential_reason_detail || null
+    } : {}),
     sort_order: index
   }));
 

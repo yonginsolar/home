@@ -17,10 +17,10 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/member_identity_claim.js?v=1.0.2" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <script src="shared/member_login_methods.js?v=1.0.4" integrity="sha384-c+fIIKHWZfg7x+JQCV6eyOvf5KaxV6Po+WRAYwtMJPKJ5dKSyyTJxDFWAsonAyvS" crossorigin="anonymous" defer></script>
 <script src="shared/member_portal_documents.js?v=1.0.1" integrity="sha384-UepDAf1/qJe4T+vhs0dn+EslIddmapsLc5HzVyQi2oynfoP5QUEHzJRsxEyTW5fW" crossorigin="anonymous" defer></script>
-<script src="shared/member_portal_layout_v3.js?v=2.1.1" integrity="sha384-Q6f0Rv1YDZDExitFTe2+0jTgukNJ5ahkbH9Vjk5zlcLFUr4aPkItpNfcKFtevLqu" crossorigin="anonymous" defer></script>
+<script src="shared/member_portal_layout_v3.js?v=2.1.2" integrity="sha384-Y7ocUJsJ6CUtttLfEPmlHEcjw7v6mHseU2zj1g1OuqJonRnB1I5FGkhK3pMnPsda" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.287 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.288 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -194,7 +194,7 @@ display: none;
 margin-top: 12px;
 padding: 10px 12px;
 border-radius: 10px;
-font-size: .875rem;
+font-size: 15px;
 }
 .education-qr-inline-status.show { display: block; }
 .education-qr-inline-status.info { color: #075985; background: #e0f2fe; }
@@ -297,7 +297,7 @@ color: #2E7D32;
 margin-bottom: 10px;
 }
 .count-title {
-color: #666; font-size: 0.9rem; margin-bottom: 5px;
+color: #666; font-size: 15px; margin-bottom: 5px;
 }
 .count-val {
 font-family: 'GmarketSans';
@@ -314,7 +314,7 @@ padding: 12px 14px;
 height: 100%;
 }
 .profile-summary-label {
-font-size: 0.74rem;
+font-size: 15px;
 color: #6b7280;
 margin-bottom: 4px;
 }
@@ -347,7 +347,7 @@ display: inline-flex;
 align-items: center;
 justify-content: center;
 border-radius: 999px;
-font-size: 0.78rem;
+font-size: 15px;
 line-height: 1;
 padding: 0;
 }
@@ -374,7 +374,7 @@ box-shadow: inset 0 -1px 0 rgba(0,0,0,0.12);
 .naver-mark-sm {
 width: 18px;
 height: 18px;
-font-size: 12px;
+font-size: 15px;
 border-radius: 5px;
 vertical-align: 0;
 }
@@ -414,13 +414,13 @@ background: #fff;
 border: 2px solid #2E7D32;
 }
 .timeline-date {
-font-size: 0.8rem; color: #999; margin-bottom: 3px;
+font-size: 15px; color: #999; margin-bottom: 3px;
 }
 .timeline-content h5 {
 font-size: 1rem; font-weight: 600; margin: 0; color: #333;
 }
 .timeline-content p {
-font-size: 0.9rem; color: #666; margin: 0;
+font-size: 15px; color: #666; margin: 0;
 }
 .timeline-item.timeline-item--capital-confirmation {
 margin-left: 18px;
@@ -436,15 +436,15 @@ background: #e8f5e9;
 border-width: 1px;
 }
 .timeline-item--capital-confirmation .timeline-date {
-font-size: 0.72rem;
+font-size: 15px;
 margin-bottom: 1px;
 }
 .timeline-item--capital-confirmation .timeline-content h6 {
-font-size: 0.82rem;
+font-size: 15px;
 margin-bottom: 1px;
 }
 .timeline-item--capital-confirmation .timeline-content p {
-font-size: 0.8rem;
+font-size: 15px;
 }
 
 /* [메뉴 탭] 버튼 스타일 */
@@ -483,9 +483,42 @@ color: #14532d;
 .extra-capital-account-main { flex: 1 1 15rem; min-width: 0; max-width: 100%; }
 .extra-capital-account-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .extra-capital-account-card .extra-capital-account-actions .btn { width: auto; }
-.extra-capital-account-label { font-size: .78rem; font-weight: 750; color: #15803d; }
+.extra-capital-account-label { font-size: max(15px, .94rem); font-weight: 750; color: #15803d; }
 .extra-capital-account-value { margin-top: 3px; font-size: .96rem; line-height: 1.45; font-weight: 800; word-break: keep-all; overflow-wrap: anywhere; }
 .extra-capital-account-copy { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.extra-capital-account-copy, .portal-capital-korean { font-size: max(15px, .94rem); }
+.portal-capital-korean { min-height: 1.5em; color: var(--theme-muted, #4a5d52); }
+:is(html[data-theme="dark"], [data-bs-theme="dark"]) .extra-capital-account-card {
+background: #1c3025; color: #d5f5e3; border-color: #395847;
+}
+:is(html[data-theme="dark"], [data-bs-theme="dark"]) .extra-capital-account-card :is(.extra-capital-account-label,.extra-capital-account-copy) {
+color: #d5f5e3;
+}
+:is(html[data-theme="dark"], [data-bs-theme="dark"]) .extra-capital-account-card .extra-capital-account-copy { border-color: #79aa8e; }
+.portal-capital-ledger-head th {
+--bs-table-bg: #e7f2eb; --bs-table-color: #244e3b;
+background: var(--bs-table-bg); color: var(--bs-table-color); font-size: max(15px, .94rem);
+}
+#dashboardSection .portal-pending-applications { margin-bottom: 12px; border-color: var(--pp-todo-border,#e0b84c) !important; }
+.portal-pending-application { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; }
+.portal-pending-application + .portal-pending-application { border-top: 1px solid var(--pp-border,#d5e1d8); padding-top: 8px; margin-top: 8px; }
+.portal-pending-application p, .portal-pending-application button { font-size: max(15px,.94rem); }
+.portal-pending-application button { min-height: 44px; }
+.portal-coop-overview { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin-bottom: 16px; align-items: start; }
+.portal-coop-overview:has(> section[hidden]) > section:not([hidden]) { grid-column: 1 / -1; }
+.portal-coop-overview[hidden],.portal-coop-overview [hidden],.portal-pending-applications[hidden] { display: none !important; }
+.portal-coop-overview .dashboard-card { min-width: 0; padding: 15px; }
+.portal-coop-overview :is(p,li,button,a,summary,.badge) { font-size: max(15px,.94rem); }
+.portal-coop-overview li { padding-block: 8px; border-top: 1px solid var(--pp-border,#d5e1d8); }
+.portal-coop-overview :is(summary,button,a.btn) { min-height: 44px; }
+.portal-coop-overview summary { display: list-item; padding-block: 10px; }
+.portal-coop-overview [data-coop-summary="primary"] { color: var(--pp-text,#16281e); font-weight: 760; font-size: 1.07rem; }
+.portal-coop-overview .portal-overview-retry { justify-self: start; }
+#dashboardSection :is(.btn-sm,.badge,small,.small), #historyModalOverlay :is(.btn-sm,.badge,small,.small) { font-size:15px; }
+@media (max-width: 650px) { .portal-coop-overview { grid-template-columns: minmax(0,1fr); } }
+:is(html[data-theme="dark"], [data-bs-theme="dark"]) .portal-capital-ledger-head th {
+--bs-table-bg: #22372c; --bs-table-color: #e3f3e9;
+}
 @media (max-width: 480px) {
 .extra-capital-account-card { align-items: stretch; flex-direction: column; }
 .extra-capital-account-main { flex: 0 1 auto; }
@@ -529,13 +562,13 @@ min-height: 146px;
 position: relative;
 }
 .quick-title { font-weight: 700; font-size: 0.95rem; }
-.quick-election-title { font-weight: 800; font-size: 0.86rem; color: #1f2937; margin-top: -1px; }
-.quick-desc { font-size: 0.8rem; color: #6b7280; }
+.quick-election-title { font-weight: 800; font-size: 15px; color: #1f2937; margin-top: -1px; }
+.quick-desc { font-size: 15px; color: #6b7280; }
 .quick-stage-badge {
 display: inline-flex;
 align-items: center;
 width: fit-content;
-font-size: 0.72rem;
+font-size: 15px;
 font-weight: 700;
 padding: 2px 8px;
 border-radius: 999px;
@@ -543,14 +576,14 @@ background: rgba(37, 99, 235, 0.12);
 color: #1d4ed8;
 }
 .quick-meta {
-font-size: 0.75rem;
+font-size: 15px;
 color: #475569;
 line-height: 1.35;
 display: flex;
 flex-direction: column;
 gap: 2px;
 }
-.quick-btn { width: 100%; font-weight: 700; margin-top: auto; font-size: 0.85rem; padding: 6px 8px; }
+.quick-btn { width: 100%; font-weight: 700; margin-top: auto; font-size: 15px; padding: 6px 8px; }
 .quick-blue { background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border-color: #bfdbfe; }
 .quick-green { background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); border-color: #a7f3d0; }
 .quick-purple { background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%); border-color: #ddd6fe; }
@@ -569,7 +602,7 @@ border-radius: 999px;
 background: #ef4444;
 color: #fff;
 font-weight: 800;
-font-size: 14px;
+font-size: 15px;
 line-height: 22px;
 text-align: center;
 box-shadow: 0 2px 8px rgba(0,0,0,0.22);
@@ -589,7 +622,7 @@ align-items: center;
 min-height: 44px;
 padding: 10px 6px 4px;
 color: #64748b;
-font-size: .82rem;
+font-size: 15px;
 }
 .participation-history-tabs {
 display: grid;
@@ -649,7 +682,7 @@ padding: 5px 9px;
 border-radius: 999px;
 background: rgba(15,23,42,.82);
 color: #fff;
-font-size: .82rem;
+font-size: 15px;
 font-weight: 750;
 line-height: 1.3;
 pointer-events: none;
@@ -712,7 +745,7 @@ padding: 4px 10px;
 border-radius: 999px;
 background: rgba(15,23,42,.72);
 color: #f8fafc;
-font-size: .8rem;
+font-size: 15px;
 line-height: 1.35;
 text-align: center;
 }
@@ -773,7 +806,7 @@ background: #fff;
 display: flex;
 flex-wrap: wrap;
 gap: 4px 12px;
-font-size: 0.78rem;
+font-size: 15px;
 color: #64748b;
 margin-top: 6px;
 }
@@ -781,7 +814,7 @@ margin-top: 6px;
 display: inline-flex;
 border-radius: 999px;
 padding: 3px 8px;
-font-size: 0.72rem;
+font-size: 15px;
 font-weight: 700;
 }
 .participation-status-attended { background: #dcfce7; color: #166534; }
@@ -890,7 +923,7 @@ overscroll-behavior-y: contain;
 display: flex;
 flex-wrap: wrap;
 gap: 6px 12px;
-font-size: .86rem;
+font-size: 15px;
 color: #64748b;
 }
 .participation-document-content {
@@ -1217,10 +1250,10 @@ margin-top: 10px;
 .participation-status-chip {
 flex: 0 0 auto;
 padding: 6px 10px;
-font-size: .92rem;
+font-size: 15px;
 }
 .participation-history-item .badge {
-font-size: .92rem;
+font-size: 15px;
 line-height: 1.4;
 white-space: normal;
 text-align: left;
@@ -1240,7 +1273,7 @@ height: 150px;
 border-radius: 12px;
 }
 .participation-photo-count {
-font-size: .9rem;
+font-size: 15px;
 }
 .participation-image-lightbox { padding: 10px; }
 .participation-image-lightbox-stage,
@@ -1275,7 +1308,7 @@ background: #eef2ff;
 border: none;
 border-radius: 999px;
 padding: 6px 12px;
-font-size: 0.82rem;
+font-size: 15px;
 font-weight: 700;
 background: transparent;
 color: #475569;
@@ -1287,7 +1320,7 @@ color: #fff;
 box-shadow: 0 4px 12px rgba(29, 78, 216, 0.24);
 }
 .hof-season-label {
-font-size: 0.8rem;
+font-size: 15px;
 color: #64748b;
 }
 .hof-list {
@@ -1309,16 +1342,16 @@ margin-top: 8px;
 .hof-rank {
 font-family: 'GmarketSans', sans-serif;
 font-weight: 700;
-font-size: 0.92rem;
+font-size: 15px;
 color: #1e293b;
 }
 .hof-name {
 font-weight: 700;
 color: #0f172a;
-font-size: 0.92rem;
+font-size: 15px;
 }
 .hof-meta {
-font-size: 0.76rem;
+font-size: 15px;
 color: #64748b;
 }
 .hof-score {
@@ -1340,7 +1373,7 @@ height: 40px;
 border-radius: 999px;
 background: #fff3bd;
 color: #7a5510;
-font-size: .78rem;
+font-size: 15px;
 }
 .hof-me-badge {
 display: inline-flex;
@@ -1350,7 +1383,7 @@ padding: 2px 7px;
 border-radius: 999px;
 background: #1d4ed8;
 color: #fff;
-font-size: .68rem;
+font-size: 15px;
 font-weight: 800;
 vertical-align: middle;
 }
@@ -1434,7 +1467,7 @@ font-size: 1.7rem;
 line-height: 1.1;
 }
 .badge-item-name {
-font-size: .78rem;
+font-size: 15px;
 font-weight: 800;
 line-height: 1.35;
 margin-top: 7px;
@@ -1442,7 +1475,7 @@ word-break: keep-all;
 overflow-wrap: break-word;
 }
 .badge-progress-label {
-font-size: .68rem;
+font-size: 15px;
 font-weight: 700;
 line-height: 1.25;
 margin-top: 8px;
@@ -1480,7 +1513,7 @@ padding: 3px 9px;
 border-radius: 999px;
 background: #e2e8f0;
 color: #475569;
-font-size: .76rem;
+font-size: 15px;
 font-weight: 700;
 }
 
@@ -1527,7 +1560,7 @@ padding: 15px;
 margin-top: 15px;
 border: 1px solid #eee;
 text-align: center;
-font-size: 0.9rem;
+font-size: 15px;
 color: #555;
 transition: all 0.3s;
 }
@@ -2008,6 +2041,23 @@ NO. <span id="infoMemberId">-</span>
 </div>
 <div class="row g-3 mb-4" id="assetSummaryRow">
 </div>
+<section id="portalCoopOverview" class="portal-coop-overview" aria-label="우리 조합 현황" hidden>
+<section class="dashboard-card" aria-labelledby="portalPlantHeading" id="portalPlantCard" hidden>
+<h3 id="portalPlantHeading" class="h5 fw-bold mb-2">우리 조합 발전소 현황</h3>
+<p id="portalPlantSummary" data-coop-summary="primary" class="mb-1"></p>
+<p id="portalPlantContext" class="text-muted mb-2"></p>
+<details id="portalPlantDetails">
+<summary class="fw-bold">개별 발전소 상세 보기</summary>
+<ul id="portalPlantRows" class="list-unstyled mb-2"></ul>
+</details>
+<a id="portalPlantMonitor" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success" hidden>발전 모니터링 ↗</a>
+</section>
+<section class="dashboard-card" aria-labelledby="portalScheduleHeading" id="portalScheduleCard" hidden>
+<h3 id="portalScheduleHeading" class="h5 fw-bold mb-2">다가오는 조합 일정</h3>
+<ol id="portalScheduleRows" class="list-unstyled mb-0"></ol>
+</section>
+<button id="portalOverviewRetry" class="btn btn-sm btn-outline-secondary portal-overview-retry" type="button" hidden>조합 현황 다시 확인</button>
+</section>
 <div class="quick-links-grid mb-4" id="quickLinksRow">
   <div class="quick-col hidden">
     <div id="quickVoteCard" class="quick-card quick-blue">
@@ -2085,6 +2135,10 @@ NO. <span id="infoMemberId">-</span>
 <button class="menu-btn" onclick="toggleTab('cert', this)"><span><i class="bi bi-file-earmark-pdf me-2"></i>증명서 발급</span><i class="bi bi-chevron-right"></i></button>
 </div>
 
+<section id="portalPendingApplications" class="dashboard-card portal-pending-applications p-3" aria-labelledby="portalPendingApplicationsTitle" hidden>
+<h3 id="portalPendingApplicationsTitle" class="h5 fw-bold mb-2">진행 중 신청</h3>
+<div id="portalPendingApplicationsRows"></div>
+</section>
 <section id="portalModifyDraftList" class="mt-3 hidden" aria-label="작성 중인 신청 수정"></section>
 <div id="actionArea" class="mt-4 bg-light p-3 rounded">
 <div id="tabPlaceholder" class="text-center text-muted small py-3">메뉴를 선택해주세요.</div>
@@ -2104,7 +2158,8 @@ NO. <span id="infoMemberId">-</span>
 </div>
 <div class="mb-3">
 <label class="form-label small" for="exAmount">약정 금액</label>
-<input type="text" inputmode="numeric" data-number-group id="exAmount" class="form-control" placeholder="금액 입력" oninput="refreshPortalCapitalLimit(true)" aria-describedby="extraCapitalLimitHint">
+<input type="text" inputmode="numeric" data-number-group id="exAmount" class="form-control" placeholder="금액 입력" oninput="refreshPortalCapitalLimit(true)" aria-describedby="extraCapitalKorean extraCapitalLimitHint">
+<output id="extraCapitalKorean" class="portal-capital-korean d-block" for="exAmount" aria-live="polite"></output>
 <div id="extraCapitalLimitHint" class="form-text small" aria-live="polite"></div>
 </div>
 <button class="btn btn-success w-100 fw-bold" onclick="submitApplication('extra')">신청하기</button>
@@ -2118,8 +2173,9 @@ NO. <span id="infoMemberId">-</span>
 <button type="button" class="btn btn-sm btn-outline-dark mt-2" onclick="goToRefundAccountSetup()">내 정보에서 계좌 입력</button>
 </div>
 <div class="mb-3">
-<label class="form-label small" for="redAmount">환급 요청액</label>
-<input type="text" inputmode="numeric" data-number-group id="redAmount" class="form-control" placeholder="금액 입력" aria-describedby="redLimitDisplay">
+<label class="form-label small" for="redAmount">감자 금액</label>
+<input type="text" inputmode="numeric" data-number-group id="redAmount" class="form-control" placeholder="금액 입력" aria-describedby="reductionCapitalKorean redLimitDisplay">
+<output id="reductionCapitalKorean" class="portal-capital-korean d-block" for="redAmount" aria-live="polite"></output>
 <span id="redLimitDisplay" class="limit-text"></span>
 </div>
 <div class="form-check mb-3">
@@ -2753,6 +2809,7 @@ if (portalProfileSaving || portalApplicationWritePending || portalPartnerWritePe
 cancelPortalFamilyList();
 loadMemberCapitalRules.cancel?.();
 if (typeof invalidateExtraCapitalDepositAccountRead === 'function') invalidateExtraCapitalDepositAccountRead();
+cancelPortalCoopOverview();
 retainPortalProfileEdit();retainPortalApplicationDraft();retainPortalPartnerDraft();portalOfficialUi?.leave();
 const phoneRead=portalProfileEditor?.phoneRead;
 const ownsPhoneRead=phoneRead?.revision===portalProfileValidationRevision && phoneRead?.loadRevision===portalProfileLoadRevision;
@@ -2809,7 +2866,9 @@ const hasCapital = Boolean(cardState.hasCapital && rawCap !== null && rawCap !==
 const canDiv = canViewMemberDividends();
 const rawDivNet = assetObj && 'total_dividend_net' in assetObj ? assetObj.total_dividend_net : null;
 const hasDividend = Boolean(canDiv && (cardState.hasDividend || (rawDivNet !== null && rawDivNet !== undefined && Number.isFinite(Number(rawDivNet)))));
-const shareUnit = (portalCapitalRules && Number.isSafeInteger(portalCapitalRules.unit) && portalCapitalRules.unit > 0) ? portalCapitalRules.unit : null;
+const overviewUnit=portalCoopOverview?.owner===portalHistoryOwner()?Number(portalCoopOverview.summaryData?.share_unit):null;
+const currentUnit=portalCapitalRules?.unit??overviewUnit;
+const shareUnit=Number.isSafeInteger(currentUnit)&&currentUnit>0?currentUnit:null;
 return {
   state: 'ready',
   coopName,
@@ -2842,8 +2901,10 @@ async function preparePortalDirectSections(key,settings={}) {
 const owner=getFamilyRegistrationOwner(),revision=++portalDirectRevision;
 const current=()=>owner&&owner===getFamilyRegistrationOwner()&&revision===portalDirectRevision&&window.MemberPortalPurposeController?.getSelected()===key;
 void loadPortalPurposeExtras(key);
+if (key === 'activity' && portalDeferredViews) void loadPortalActivityHistory(portalDeferredViews);
 if (typeof syncMemberReferralPanels === 'function') syncMemberReferralPanels(key);
 if(key==='funds') {
+if(portalOfficialContext()?.key!==portalOfficialOwner)void loadPortalOfficialMenu().catch(()=>{});
 syncWithdrawRefundAccountUi();
 if(settings.reason==='extra-capital-link')await Promise.resolve();
 else if(settings.reason!=='application') {
@@ -2854,8 +2915,134 @@ if (current() && activeFund) await toggleTab(activeFund,null,{restore:true,direc
 if(current())syncHcrecReferralProfile();
 setProfileDetailsExpanded(true);
 if(current()&&canUsePortalPartner())void toggleTab('partner',null,{restore:true});
+} else if(key==='summary') {
+void readPortalCoopOverview('summary');
 }
 }
+let portalCoopOverview = null;
+function resetPortalCoopOverview() {
+cancelPortalCoopOverview();
+portalCoopOverview=null;
+const root=document.getElementById('portalCoopOverview'),details=document.getElementById('portalPlantDetails');
+if(root)root.hidden=true;
+if(details)details.open=false;
+for(const id of ['portalPlantRows','portalScheduleRows'])document.getElementById(id)?.replaceChildren();
+}
+function cancelPortalCoopOverview() {
+const state=portalCoopOverview;
+if(!state)return;
+for(const p of ['summary','plants']) {
+  state[p]?.cancel?.();
+  state[p]=null;
+}
+}
+async function readPortalCoopOverview(section,force=false) {
+const owner=portalHistoryOwner(), panel=window.MemberPortalPurposeController;
+const target=document.getElementById('portalCoopOverview');
+if(!owner || !target || panel?.getSelected() !== 'summary')return;
+const c=String(currentMemberCoopId);
+if(portalCoopOverview?.owner!==owner)portalCoopOverview={owner,summaryData:null,plantsData:null};
+const state=portalCoopOverview, key=section+'Data';
+if(state[key]&&!force){renderPortalCoopOverview(section,state[key]);return;}
+if(state[section])return;
+const controller=new AbortController(), run={};
+let timer,finish;
+const cancelled=new Promise(resolve=>{finish=resolve;});
+run.cancel=()=>{finish(null);controller.abort();};
+state[section]=run;
+const current=()=>state===portalCoopOverview && state[section]===run
+  && owner===portalHistoryOwner() && panel?.getSelected()==='summary';
+const details=document.getElementById('portalPlantDetails');
+const retry=document.getElementById('portalOverviewRetry');
+if(section==='plants') {
+const li=document.createElement('li');li.textContent='발전소를 불러오는 중…';
+document.getElementById('portalPlantRows').replaceChildren(li);
+} else retry.hidden=true;
+try {
+const query=_supabase.rpc('get_member_portal_overview',{p_section:section});
+const result=await Promise.race([
+query.abortSignal(controller.signal),cancelled,
+new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('PORTAL_OVERVIEW_TIMEOUT'));},10000);})
+]);
+if(!current()||!result)return;
+if(result.error)throw result.error;
+if(!result.data || result.data.coop_id!==c) {
+if(section==='summary')target.hidden=true;
+return;
+}
+state[key]=result.data;
+renderPortalCoopOverview(section,result.data);
+} catch(_) {
+if(!current())return;
+if(section==='summary') {
+retry.hidden=false;target.hidden=false;
+retry.onclick=()=>void readPortalCoopOverview('summary',true);
+} else if(details.open) {
+const li=document.createElement('li'),btn=document.createElement('button');
+btn.type='button';btn.className='btn btn-sm btn-outline-secondary';btn.textContent='다시 확인';
+btn.onclick=()=>void readPortalCoopOverview('plants',true);
+li.append(document.createTextNode('발전소를 불러오지 못했습니다. '),btn);
+document.getElementById('portalPlantRows').replaceChildren(li);
+}
+} finally {
+clearTimeout(timer);
+if(state[section]===run)state[section]=null;
+}
+}
+function renderPortalCoopOverview(section,data) {
+const find=id=>document.getElementById(id), heading=id=>find(id);
+const numeric=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:3});
+const noun=p=>p.status==='운영중' ? (p.health==='alert'?'점검 필요':p.health==='normal'?'정상 가동':'운영중')
+  : ({0:'후보지 선정',20:'부지 확보',40:'인허가',60:'착공·시공',80:'사용전검사·계통연계',100:'완공·상업운전'}[p.progress_rate] || p.status || '준비중');
+if(section==='plants') {
+const rows=Array.isArray(data.plants?.rows)?data.plants.rows:[];
+find('portalPlantRows').replaceChildren(...rows.map(p=>{
+const li=document.createElement('li'),name=document.createElement('strong');
+name.textContent=p.name;li.append(name);
+const copy=document.createElement('p');copy.className='text-muted mb-0';
+copy.textContent=[p.kw!=null?numeric.format(p.kw)+' kW':'',noun(p)].filter(Boolean).join(' · ');
+li.append(copy);return li;
+}));
+return;
+}
+const plants=data.plants, schedule=Array.isArray(data.schedule)?data.schedule:[];
+window.MemberPortalPurposeController?.syncCard?.();
+find('portalPlantCard').hidden=!plants?.count;
+if(plants?.count) {
+const total=plants.total_kw==null?'':' · 총 '+numeric.format(plants.total_kw)+' kW';
+const mixed=plants.operating>0&&plants.operating<plants.count;
+heading('portalPlantSummary').textContent=plants.operating
+  ? '운영중 '+plants.operating+'개소'+(mixed?'':total)+' · '+(plants.alerts?'점검 필요':plants.normal===plants.operating?'정상 가동':'가동 상태 미확인')
+  : (plants.preparing?'준비중 '+plants.preparing+'개소':'등록 '+plants.count+'개소')+total;
+heading('portalPlantContext').textContent=mixed?'전체 '+plants.count+'개소'+total:plants.representative
+  ? plants.representative+(plants.count>1?' 외 '+(plants.count-1)+'개소':'') : '';
+const monitor=find('portalPlantMonitor');
+const url=String(plants.monitor_url||'');
+monitor.hidden=!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[^?#]*)?$/.test(url);
+if(monitor.hidden)monitor.removeAttribute('href');else monitor.href=url;
+}
+find('portalScheduleRows').replaceChildren(...schedule.map(row=>{
+const li=document.createElement('li'), title=document.createElement('strong'), date=document.createElement('p');
+title.textContent=row.category+' · '+row.title;
+date.className='text-muted mb-1';
+date.textContent=[row.day,row.at?String(row.at).slice(0,5):'',row.location].filter(Boolean).join(' · ');
+li.append(title,date);
+const actions=document.createElement('div');actions.className='d-flex flex-wrap gap-2';
+for(const [label,id] of [['소집 공고',row.notice_id],['회의 자료',row.material_id]]) {
+if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))continue;
+const a=document.createElement('a');a.className='btn btn-sm btn-outline-secondary';a.textContent=label;
+a.href='/minutes/minutes_view.html?portal=1&minuteId='+encodeURIComponent(id);actions.append(a);
+}
+li.append(actions);return li;
+}));
+find('portalScheduleCard').hidden=!schedule.length;
+find('portalCoopOverview').hidden=!schedule.length&&!plants?.count;
+if(plants?.count&&find('portalPlantDetails').open)void readPortalCoopOverview('plants');
+find('portalOverviewRetry').hidden=true;
+}
+document.getElementById('portalPlantDetails')?.addEventListener('toggle',event=>{
+if(event.currentTarget.open)void readPortalCoopOverview('plants');
+});
 function openHcrecCapitalShortcut(currentProfileLoad){
 const shortcut=window.CoopHcrecCapitalShortcut,controller=window.MemberPortalPurposeController;
 const access=memberAccessContext;
@@ -3799,6 +3986,7 @@ return new Intl.DateTimeFormat('sv-SE', { timeZone: KST_TZ_MEMBER, year: 'numeri
 
 const DEFAULT_DIVIDEND_TAX_RATE = 0.154;
 const MEMBER_DASHBOARD_HISTORY_LIMIT = 100;
+const MEMBER_DASHBOARD_SUMMARY_LIMIT = 20;
 function toFiniteNumber(value) {
 const num = Number(value);
 return Number.isFinite(num) ? num : 0;
@@ -6065,6 +6253,9 @@ resetMeetingQuickCards();
 invalidateMemberEducationPilot();
 loadMemberCapitalRules.cancel?.();
 if (typeof invalidateExtraCapitalDepositAccountRead === 'function') invalidateExtraCapitalDepositAccountRead();
+clearPortalExpandedHistory();
+renderPortalPendingApplications([]);
+resetPortalCoopOverview();
 portalDashboardCardState = { state: 'loading', owner: '', hasCapital: false, hasDividend: false };
 window.MemberPortalPurposeController?.suspend();++portalDirectRevision;
 portalDeferredViews?.badgeStage?.remove();portalDeferredViews=null;
@@ -6148,7 +6339,7 @@ const [coopName, {data:dashboardData,error:dashboardError}, {data:officials}, ru
 loadMembermanageBranding(profileCoopId,currentProfileLoad),
 _supabase.rpc('get_member_portal_dashboard_data', {
 p_member_uuid: uuid,
-p_history_limit: MEMBER_DASHBOARD_HISTORY_LIMIT
+p_history_limit: MEMBER_DASHBOARD_SUMMARY_LIMIT
 }),
 scopeMemberTenant(_supabase.from('coop_officials').select('id, category, status'))
 .eq('member_id', member.member_id).eq('status', 'active'),
@@ -6218,7 +6409,7 @@ if(!window.MemberPortalPurposeController?.isDirect){void loadPortalPurposeExtras
 
 	showOnly('dashboardSection');
 	if (options.releaseBootLoading) showLoading(false);
-	void loadPortalOfficialMenu().catch(()=>{});
+	if(!window.MemberPortalPurposeController?.isDirect)void loadPortalOfficialMenu().catch(()=>{});
 	void syncMemberEducationPilot(currentProfileLoad);
 	if (!window.MemberPortalPurposeController?.isDirect || window.MemberPortalPurposeController.getSelected() === 'profile') syncHcrecReferralProfile();
 	document.getElementById('portal-hwaseong-points').hidden=!portalHwaseongPointsIdentity();
@@ -6527,6 +6718,118 @@ window.switchHallOfFameTab = switchHallOfFameTab;
 
 // 전역 변수로 상세 내역 모달에서 쓸 데이터를 담아둡니다.
 let globalHistoryData = {};
+let portalRecentApplications = [], portalExpandedHistory = null;
+const portalHistoryViews = new WeakMap();
+
+function renderPortalPendingApplications(applications) {
+const card = document.getElementById('portalPendingApplications'), list = document.getElementById('portalPendingApplicationsRows');
+if (!card || !list) return;
+const labels = {extra:'추가 출자 신청', reduction:'감자 신청', withdraw:'탈퇴 신청'};
+const owner = portalApplicationState, revision = portalProfileLoadRevision;
+const rows = applications.filter(a => a.status === 'pending' && Object.hasOwn(labels,a.type) && /^\d+$/.test(String(a.id)));
+list.replaceChildren(...rows.map(app => {
+const row = document.createElement('div');row.className = 'portal-pending-application';
+const text = document.createElement('div'), title = document.createElement('strong');
+title.textContent = labels[app.type];text.append(title);
+const meta = document.createElement('p');meta.className = 'text-muted mb-0';
+const amount = Number(app.amount);
+meta.textContent = ['대기 중',Number.isFinite(amount) && amount > 0 ? amount.toLocaleString('ko-KR') + '원' : '',formatMemberKstDate(app.created_at,'')].filter(Boolean).join(' · ');
+text.append(meta);
+const actions = document.createElement('div');actions.className = 'd-flex flex-wrap gap-2';
+const current = () => revision === portalProfileLoadRevision && currentPortalApplicationState(owner);
+for (const action of app.type === 'withdraw' ? ['취소'] : ['수정','취소']) {
+const btn = document.createElement('button');
+btn.type = 'button';btn.textContent = action;
+btn.className = 'btn btn-sm ' + (action === '수정' ? 'btn-outline-success' : 'btn-outline-secondary');
+btn.setAttribute('aria-label',labels[app.type] + ' ' + action);
+btn.onclick = () => { if (current()) action === '수정' ? openModifyModal(app.id,app.type,app.amount) : cancelApp(app.id); };
+actions.append(btn);
+}
+row.append(text,actions);return row;
+}));
+card.hidden = !rows.length;
+}
+
+function clearPortalExpandedHistory() {
+portalExpandedHistory?.cancel?.();
+portalExpandedHistory = null;
+portalRecentApplications = [];
+}
+function portalHistoryOwner() {
+return curAuth?.id && curMem?.id && currentMemberCoopId
+  ? JSON.stringify([curAuth.id,currentMemberCoopId,curMem.id,portalProfileLoadRevision]) : '';
+}
+function portalHistoryNeedsMore(type) {
+const byType = {ledger:'ledger', donation:'donations', point:'points', dividend:'dividends', dividend_net:'dividends'};
+const keys = type ? [byType[type]].filter(Boolean) : Object.values(byType);
+const counts = globalHistoryMeta.counts || {};
+return Number(globalHistoryMeta.limit) < MEMBER_DASHBOARD_HISTORY_LIMIT &&
+  (keys.some(k => Number(counts[k] || 0) > (globalHistoryData[k]?.length || 0))
+    || !type && Number(counts.applications || 0) > portalRecentApplications.length);
+}
+async function readPortalExpandedHistory() {
+const owner = portalHistoryOwner(), member = curMem?.id;
+if (!owner) throw new Error('PORTAL_HISTORY_NOT_READY');
+if (portalExpandedHistory?.owner === owner) return portalExpandedHistory.promise;
+const controller = new AbortController();
+const run = {owner,cancel:() => controller.abort()};
+portalExpandedHistory = run;
+run.promise = (async () => {
+let timer;
+try {
+const query = _supabase.rpc('get_member_portal_dashboard_data',{p_member_uuid:member,p_history_limit:MEMBER_DASHBOARD_HISTORY_LIMIT});
+const result = await Promise.race([
+query.abortSignal(controller.signal),
+new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('PORTAL_HISTORY_TIMEOUT'));},10000);})
+]);
+if (result.error) throw result.error;
+if (portalExpandedHistory !== run || owner !== portalHistoryOwner()) throw new Error('PORTAL_HISTORY_STALE');
+const recent = result.data?.recent;
+if (!recent || typeof recent !== 'object') throw new Error('PORTAL_HISTORY_UNAVAILABLE');
+const list = key => Array.isArray(recent[key]) ? recent[key] : [];
+const reduced = isSiteMemberPortalProfile();
+globalHistoryData = {
+ledger:list('ledger'), donations:reduced ? [] : list('donations'), points:reduced ? [] : list('points'),
+dividends:canViewMemberDividends() ? mergeDividendHistoryRows(list('legacy_dividends'),list('confirmed_dividends')) : []
+};
+portalRecentApplications = list('applications');
+globalHistoryMeta = {limit:MEMBER_DASHBOARD_HISTORY_LIMIT,counts:result.data.counts || {}};
+return globalHistoryData;
+} catch (error) {
+if (portalExpandedHistory === run) portalExpandedHistory = null;
+throw error;
+} finally { clearTimeout(timer); }
+})();
+return run.promise;
+}
+async function loadPortalActivityHistory(state) {
+const notice = document.getElementById('portalActivityHistoryStatus');
+const current = () => portalDeferredViews === state && state.owner === getFamilyRegistrationOwner()
+  && window.MemberPortalPurposeController?.getSelected() === 'activity';
+if (!current()) return;
+if (!portalHistoryNeedsMore()) {
+if (portalExpandedHistory?.owner === portalHistoryOwner() && !state.fullTimeline) {
+renderTimeline(globalHistoryData.ledger,portalRecentApplications,globalHistoryData.donations,globalHistoryData.points,globalHistoryData.dividends);
+state.fullTimeline = true;
+}
+if (notice) notice.textContent = '';
+return;
+}
+if (notice && current()) notice.textContent = '전체 내역을 불러오는 중…';
+try {
+const history = await readPortalExpandedHistory();
+if (current()) {
+renderTimeline(history.ledger,portalRecentApplications,history.donations,history.points,history.dividends);
+state.fullTimeline = true;
+if (notice) notice.textContent = '';
+}
+} catch (_) {
+if (!notice || !current()) return;
+const retry = document.createElement('button');retry.type = 'button';retry.className = 'btn btn-sm btn-outline-secondary';retry.textContent = '다시 확인';
+retry.onclick = () => { if (current()) void loadPortalActivityHistory(state); };
+notice.replaceChildren(document.createTextNode('전체 내역을 불러오지 못했습니다. '),retry);
+}
+}
 let globalAssetSummary = {};
 let globalHistoryMeta = { limit: MEMBER_DASHBOARD_HISTORY_LIMIT, counts: {} };
 let quickVoteActionUrl = 'vote/index.html?portal=1';
@@ -6736,11 +7039,7 @@ setProfileDetailsExpanded(next);
 }
 
 async function loadMembermanageBranding(coopId,currentProfileLoad) {
-const [,coopName] = await Promise.all([
-loadMemberCapitalRules().catch(() => { /* Relevant actions retry and fail closed. */ }),
-readMembermanageCoopName(coopId,currentProfileLoad)
-]);
-return coopName;
+return readMembermanageCoopName(coopId,currentProfileLoad);
 }
 
 async function readMembermanageCoopName(coopId,currentProfileLoad) {
@@ -6816,6 +7115,7 @@ return currentMemberCoopName;
 
 let portalCapitalRules = null;
 function refreshPortalCapitalLimit(warn = false) {
+refreshPortalCapitalKorean();
 const rules = portalCapitalRules, hint = document.getElementById('extraCapitalLimitHint');
 const input = document.getElementById('exAmount');
 if (!rules || !hint || !input) return;
@@ -6823,7 +7123,8 @@ const existing = Math.max(Number(curMem?.total_capital || 0),0), amount = portal
 const maximum = CoopMemberCapital.maximum(rules,existing);
 const exceeded = maximum !== null && amount > maximum;
 if (warn && exceeded) {
-input.value = maximum > 0 ? maximum : '';
+input.value = maximum > 0 ? maximum.toLocaleString('ko-KR') : '';
+refreshPortalCapitalKorean();
 hint.textContent = CoopMemberCapital.limitGuidance(rules,existing,true);
 hint.classList.remove('text-danger');
 showModal(`최대 ${maximum.toLocaleString()}원까지만 가능합니다.`);
@@ -6832,6 +7133,29 @@ return;
 hint.textContent = exceeded ? CoopMemberCapital.limitWarning(rules,existing,true) : CoopMemberCapital.limitGuidance(rules,existing,true);
 hint.classList.toggle('text-danger',!!exceeded);
 }
+function refreshPortalCapitalKorean() {
+for (const [id, outputId] of [['exAmount','extraCapitalKorean'],['redAmount','reductionCapitalKorean']]) {
+const field = document.getElementById(id), output = document.getElementById(outputId);
+if (!field || !output) continue;
+const raw = window.ERPNumberInput?.raw(field.value) ?? String(field.value || '').replace(/,/g,'');
+const amount = /^[0-9]+$/.test(String(raw)) ? Number(raw) : null;
+if (!Number.isSafeInteger(amount)) { output.textContent = ''; continue; }
+let rest = amount;
+const segments = [];
+for (const [divider, unit] of [[1e12,'조'],[1e8,'억'],[1e4,'만'],[1,'']]) {
+const total = Math.floor(rest / divider);
+if (total) { segments.push(total.toLocaleString('ko-KR') + unit);rest %= divider; }
+}
+const reading = (segments.length ? segments.join(' ') : '0') + '원';
+if (output.textContent !== reading) output.textContent = reading;
+}
+}
+document.addEventListener('input', event => {
+if (!event.isComposing&&(event.target?.id === 'exAmount' || event.target?.id === 'redAmount')) refreshPortalCapitalKorean();
+});
+document.addEventListener('compositionend',event=>{
+if(event.target?.id==='exAmount'||event.target?.id==='redAmount')refreshPortalCapitalKorean();
+});
 async function loadMemberCapitalRules() {
 // Only the read is bounded/cancelled. Application writers and their locks are separate.
 const context = () => JSON.stringify([String(curAuth?.id || ''),String(currentMemberCoopId || ''),String(curMem?.id || ''),
@@ -7778,6 +8102,8 @@ const visibleDividends = canViewMemberDividends() ? dividends : [];
 globalHistoryData = { ledger, donations: visibleDonations, points: visiblePoints, dividends: visibleDividends };
 globalAssetSummary = assets || {};
 globalHistoryMeta = historyMeta || { limit: MEMBER_DASHBOARD_HISTORY_LIMIT, counts: {} };
+portalRecentApplications = apps;
+renderPortalPendingApplications(apps);
 
 const assetRow = document.getElementById('assetSummaryRow');
 assetRow.innerHTML = ''; // 초기화
@@ -8202,10 +8528,11 @@ return request;
 
 async function loadMemberLinkedHumanitiesResources(memberUuid) {
 const empty = { resourcesByEvent:{}, warningsByEvent:{} };
-if (!memberUuid || currentMemberCoopId !== YONGIN_COOP_ID) return empty;
+const coop = currentMemberCoopId;
+if (!memberUuid || !coop) return empty;
 try {
 const accessToken = await currentCoopAccessToken();
-if (currentMemberCoopId !== YONGIN_COOP_ID) return empty;
+if (currentMemberCoopId !== coop || String(curMem?.id) !== String(memberUuid)) return empty;
 const result = await callEducationIntegration(HUMANITIES_INTEGRATION_URL, COOP_PUBLISHABLE_KEY, {
 action:'member_linked_resources', member_uuid:memberUuid
 }, accessToken);
@@ -8375,7 +8702,8 @@ if (participationHistoryActiveTab === safeType) {
 participationHistoryData = { events:state.events };
 await renderParticipationHistory({ append:append && appendStartIndex > 0, startIndex:appendStartIndex });
 }
-if (safeType === 'EDUCATION' && !participationHumanitiesPayload) {
+if (safeType === 'EDUCATION' && !participationHumanitiesPayload
+    && incomingEvents.some(event => event?.has_linked_resources === true)) {
 void ensureParticipationHumanitiesResources(memberUuid);
 }
 return true;
@@ -9317,6 +9645,24 @@ document.getElementById('historyModalOverlay').style.display = 'flex';
 
 function renderMemberHistory(type,titleEl,summaryEl,listEl) {
 if(['dividend','dividend_net'].includes(type)&&!canViewMemberDividends())return;
+const owner=portalHistoryOwner(), token={};
+portalHistoryViews.set(listEl,token);
+if (portalHistoryNeedsMore(type)) {
+const label = {ledger:'출자금 납입 상세', donation:'기부금 납부 상세', point:'포인트 내역', dividend:'배당금 내역', dividend_net:'배당금 내역'};
+titleEl.textContent = label[type] || '상세 내역';summaryEl.textContent = '';
+listEl.textContent = '내역을 불러오는 중…';
+const current = () => portalHistoryViews.get(listEl) === token && owner === portalHistoryOwner()
+  && listEl.isConnected && listEl.getClientRects().length > 0;
+void readPortalExpandedHistory().then(() => {
+if (current()) renderMemberHistory(type,titleEl,summaryEl,listEl);
+}, () => {
+if (!current()) return;
+const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline-secondary';retry.textContent='다시 확인';
+retry.onclick=()=>renderMemberHistory(type,titleEl,summaryEl,listEl);
+listEl.replaceChildren(document.createTextNode('내역을 불러오지 못했습니다. '),retry);
+});
+return;
+}
 
 let title = '';
 let total = 0;
@@ -9328,7 +9674,7 @@ let html = '<div class="table-responsive"><table class="table table-hover align-
 if(type === 'ledger') {
 title = '💰 출자금 납입 상세';
 // 날짜 - 금액 (심플 모드)
-html += '<tr class="table-success"><th class="py-3 ps-3">날짜</th><th class="text-end py-3 pe-3">금액</th></tr></thead><tbody>';
+html += '<tr class="portal-capital-ledger-head"><th class="py-3 ps-3">날짜</th><th class="text-end py-3 pe-3">금액</th></tr></thead><tbody>';
 const data = globalHistoryData.ledger || [];
 total = Number(globalAssetSummary.total_capital || 0);
 
@@ -10034,11 +10380,12 @@ const restoreRetry = reason?.type === 'pagehide' && !!extraCapitalDepositAccount
 state.run = null;state.promise = null;
 if (state.status === 'loading') state.status = restoreRetry ? 'timeout' : 'idle';
 run.cancel();run.controller.abort();
-if (restoreRetry) renderExtraCapitalDepositAccount(null,'timeout');
+renderExtraCapitalDepositAccount(null,restoreRetry ? 'timeout' : 'idle');
 }
 window.addEventListener('pagehide', invalidateExtraCapitalDepositAccountRead);
 function extraCapitalAccountStatus(status) {
 const messages = {
+idle:'',
 loading:'계좌 정보를 불러오는 중…',
 timeout:'입금 계좌 조회 시간이 초과됐습니다.',
 failed:'입금 계좌를 불러오지 못했습니다.',
@@ -10046,7 +10393,7 @@ denied:'현재 입금 계좌를 조회할 수 없습니다.',
 limited:'조회 요청이 많습니다. 잠시 후 다시 시도해 주세요.',
 missing:'입금 계좌가 아직 설정되지 않았습니다. 사무국에 문의해 주세요.'
 };
-return messages[status] || messages.failed;
+return messages[status] ?? messages.failed;
 }
 function extraCapitalAccountLabel(account) {
 return `${account.bank} ${account.accountNumber} · 예금주 ${account.holder}`;
@@ -10337,6 +10684,8 @@ const targetId = 'tab' + type.charAt(0).toUpperCase() + type.slice(1);
 const targetEl = document.getElementById(targetId);
 if(targetEl) targetEl.classList.remove('hidden');
 if(['extra','reduction','withdraw','official','cert'].includes(type)) window.MemberPortalPurposeController?.selectFund?.(type,{invoke:false});
+if(type !== 'extra') invalidateExtraCapitalDepositAccountRead();
+refreshPortalCapitalKorean();
 void showPortalOfficialTab(type);
 
 if(type === 'extra') {
@@ -10411,7 +10760,8 @@ input.placeholder = `최대 ${limit.toLocaleString()}`;
 
 input.oninput = function() {
 if(portalContributionAmount(this) > limit) {
-this.value = limit;
+this.value = limit.toLocaleString('ko-KR');
+refreshPortalCapitalKorean();
 showModal(`최대 ${limit.toLocaleString()}원까지만 가능합니다.`); // alert -> showModal
 }
 };
