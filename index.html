@@ -2,20 +2,18 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.211
+Version: v1.0.212
 Change: 2026-11-19 - 화성 메인 배너의 가입 연결만 회원 상태에 맞춤.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
 <head>
-<script>if (window===window.top&&location.protocol==='https:'&&!location.port&&['hcrec.kr','www.hcrec.kr'].includes(location.hostname)&&new URLSearchParams(location.search).get('home_preview')!=='1') document.documentElement.setAttribute('data-hcrec-hero-boot','');</script>
-<style>html[data-hcrec-hero-boot] #public-hero-cta{visibility:hidden}</style>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.204 | index.html');</script>
+<script>console.log('[Version] v1.0.212 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -1924,27 +1922,26 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
   <link href="shared/public_power_monitor.css?v=20261007-2" rel="stylesheet">
   <link href="shared/public_generation_trend.css?v=20261112-2" rel="stylesheet">
-  <style>html[data-hcrec-bylaws] [data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
+  <style>[data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
   <style id="hcrec-document-card-layout">
   @media (min-width:768px){
-    html[data-hcrec-bylaws] [data-public-document-cards]:has(> [data-public-bylaws]:not([data-bylaws-available])) > [data-fill-without-bylaws]{
+    [data-public-document-cards]:has(> [data-public-bylaws]:not([data-bylaws-available])) > [data-fill-without-bylaws]{
       flex:0 0 auto;width:50%;max-width:50%;margin-top:0!important;
     }
   }
   </style>
-  <script>if (/^(www\.)?hcrec\.kr\.?$/i.test(location.hostname)) document.documentElement.setAttribute('data-hcrec-bylaws','');</script>
-  <script src="/shared/hwaseong_public_bylaws.js?v=1.0.0" integrity="sha384-y5DqVo8fZ56ThW34F1rpqdxI5Fm21Q2UZXYmIXTDLj3OJHjTDPdXEPQ4rYRvAAuD" crossorigin="anonymous" defer></script>
+  <script src="/shared/coop_public_bylaws_v1.js?v=1" integrity="sha384-ucRI0gfIY+EIynBtlKUUF8N2jBwHI5/52IYZq1gopbVTi+nYx59EeowutPHwfpvi" crossorigin="anonymous" defer></script>
   <script src="shared/public_generation_trend_v1_2.js?v=20261119-1" integrity="sha384-ldKpDwdSzw4i4MvUw2AOeCkWJynDCIMvkKw9qTOFTxjBbgEfImbmmnwESnaa0rLS" crossorigin="anonymous" defer></script>
   <script src="shared/home_design.js?v=20261009-3"></script>
 <script src="shared/site_text_styles.js?v=20261009-17" defer></script>
-<link rel="stylesheet" href="/shared/hcrec_about_presentation.css?v=1.1.0" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
-<script src="/shared/hcrec_about_presentation.js?v=1.1.0" integrity="sha384-FqmOZt29+jqQv0Zg6Hv0SxsHOxDnjV2S50Otuq6RerH4MYIxYOwah29rPwyEMsDQ" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="/shared/coop_about_presentation_v1.css?v=1" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
+<script src="/shared/coop_about_presentation_v1.js?v=1" integrity="sha384-9P+LxX8QEWPU2/K2VU6DW0JXkSjyh6sohVA9P7UNfkkZkPcMeQ5UqIKhLbBvxrTR" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="/shared/about_design_layout_v3.css" integrity="sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa" crossorigin="anonymous">
 <script src="/shared/about_design_layout_v3.js" integrity="sha384-/ibLjeRjKy7IZLh5Wkoi03D9PHAPf98vs46Lqx/8RELnN6yR1E1pn4RuI8Pklqq/" crossorigin="anonymous" defer></script>
 <script src="shared/home_display_options.js?v=1.3.1" defer></script>
 <script src="shared/site_inline_editor.js?v=20261203-mobile-actions-1" integrity="sha384-ERJ33GF1I8pcZlyhfclFZl39JdiGF8tRfXDMt+fh1Qywk8NcDIhffUQeJYIOiEDu" crossorigin="anonymous" defer></script>
 <script src="shared/home_preview_editor.js?v=20261119-about-photo-1" integrity="sha384-d1wilBjSrJ1HYvThUdmDr7wGysBBNMV3N8kvxsEDr/QuPSupNEnHVkJAl1EwlA+F" crossorigin="anonymous" defer></script>
-<script src="shared/hero_banner_v1_6_0.js" integrity="sha384-o5oxnM5KvuHLxfq158TEPUm1UqUKGTvdpUV2RYVnff/sqnGseeOzvmeRZwCC2eXW" crossorigin="anonymous" defer></script>
+<script src="/shared/hero_banner_platform_v1.js?v=1" integrity="sha384-TYOKXo/DJfM3PB4IXjWMszuJiyVTZHHHea5L4jsmsBg3wRtoVlWJFyDgbq3STVdN" crossorigin="anonymous" defer></script>
 <script src="shared/home_signup_availability_v1_2.js?v=1.2.0" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
 <script src="shared/hero_layout.js?v=1.1.1" defer></script>
 <script src="shared/home_progressive.js?v=20261109-plant-focus-1" integrity="sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk" crossorigin="anonymous" defer></script>
@@ -2707,7 +2704,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <script src="/shared/checked_upload.js?v=20261004-1" defer></script>
   <script src="shared/route_guard.js?v=20260401-1"></script>
   <script src="/shared/plant_presentation_v1.js?v=1.0.0" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous" defer></script>
-  <script src="/shared/public_power_monitor_v1_0_8.js?v=1.0.9" integrity="sha384-AZrBFqQMy5tn7EDhwyx3j5l0WULPqwzbmzelqkc3lpML12GVK0UjD4ojHGuzO2jn" crossorigin="anonymous" defer></script>
+  <script src="/shared/public_power_monitor_common_v1.js?v=1" integrity="sha384-r4Q2Etp2tKy3Jfkc4SUoaB0JL1+0WdEnzK2Xn4dz5dJ0CzUf0mnuvAfMzw44HPuN" crossorigin="anonymous" defer></script>
  <script src="/shared/daily_patch_notes.js?v=20261019-1" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
  <script src="home_patch_note.js?v=20261019-archive-1" integrity="sha384-qhFQPXBQ+Ygvsu0WYSjWUAWODQedztpFhfPJiIK+YGz9vafZ9g3IaKcHLdh9dwWB" crossorigin="anonymous" defer></script>
   <script>
@@ -2903,7 +2900,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     let g_public_home_settings = null;
     let g_hcrecBannerMemberAction = 'checking';
     function syncHcrecBannerMemberAction() {
-        window.CoopHeroBanner?.setMemberAction?.(g_public_site_context?.coop_code,g_hcrecBannerMemberAction);
+        window.CoopHeroBanner?.setMemberAction?.(g_public_site_context,g_hcrecBannerMemberAction);
     }
     let g_publicSectionsForLayout = null;
     window.__PUBLIC_SITE_COOP_NAME__ = window.CoopTenantHead?.coopName || '용인모두의햇빛협동조합';
@@ -2949,7 +2946,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         if (g_public_site_context) return g_public_site_context;
         if (!g_public_site_context_promise) {
             g_public_site_context_promise = (async () => {
-                const { data, error } = await _client.rpc('get_public_site_context');
+                const { data, error } = await _client.rpc('get_public_platform_context',{p_home:true});
                 if (error) throw error;
                 const context = normalizePublicSiteContext(data);
                 if (!context?.coop_id) throw new Error('PUBLIC_SITE_CONTEXT_NOT_FOUND');
@@ -4128,9 +4125,9 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         if (isHomePreviewMode) void bootPublicHome();
         printConsoleSignature();
     }, {once:true});
-    if(window===window.top&&['hcrec.kr','www.hcrec.kr'].includes(location.hostname)&&!isHomePreviewMode) {
+    if(window===window.top&&!isHomePreviewMode) {
         window.addEventListener('pageshow',event=>{
-            if(!event.persisted)return;
+            if(!event.persisted||g_public_site_context?.platform_features?.hero_join_to_capital!==true)return;
             ++homeAuthUiRevision;
             void refreshHomeAuthUi();
         });
@@ -5985,21 +5982,12 @@ function closeActivityDetailFallback() {
 }
 window.closeActivityDetailFallback = closeActivityDetailFallback;
 
-let hwaseongBylawsPresence;
-function refreshHwaseongBylawsCard(attempt) {
-    if (!window.HwaseongPublicBylaws?.active || publicHiddenSectionIds.has('documents')) return;
-    hwaseongBylawsPresence ||= window.HwaseongPublicBylaws.createPresence({
-        node:document.querySelector('#documents [data-public-bylaws]'),client:_client,
-        getContext:getPublicSiteContext,read:(fn,scope)=>readPublicHome(fn,scope)
-    });
-    void hwaseongBylawsPresence.refresh(attempt);
+function refreshHwaseongBylawsCard() {
+    const node=document.querySelector('#documents [data-public-bylaws]');
+    if(!node||publicHiddenSectionIds.has('documents'))return;
+    void getPublicSiteContext().then(context=>window.CoopPublicBylaws?.setAvailable(
+        node,!publicHiddenSectionIds.has('documents')&&context?.platform_features?.has_public_bylaws===true));
 }
-window.addEventListener('pageshow', event => {
-    if(event.persisted && hwaseongBylawsPresence) refreshHwaseongBylawsCard();
-});
-document.addEventListener('visibilitychange', () => {
-    if(!document.hidden && hwaseongBylawsPresence) refreshHwaseongBylawsCard();
-});
 
 // 1. 공지사항 데이터 가져오기 (최초 1회 실행)
 async function fetchNotices(attempt) {
@@ -6486,7 +6474,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
             || section.hidden || publicHiddenSectionIds.has(sectionId) || document.querySelector('.modal.show, dialog[open]')) return;
 
         const name = String(plant.name || '발전소');
-        const hwaseong = ['hcrec.kr','www.hcrec.kr'].includes(window.location.hostname.toLowerCase().replace(/\.$/,''));
+        const hwaseong = g_public_site_context?.platform_features?.compact_public_plant_layout===true;
         const status = document.getElementById('progress-plant-modal-state');
         const actualConstruction = construction && ['공사중','건설중'].includes(String(plant.status ?? '').replace(/\s+/g,''));
         if (hwaseong) {
@@ -6601,7 +6589,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
 
     function renderProgressSection(allPlants) {
         const sourcePlants = Array.isArray(allPlants) ? allPlants : [];
-        const hwaseong = ['hcrec.kr','www.hcrec.kr'].includes(window.location.hostname.toLowerCase().replace(/\.$/,''));
+        const hwaseong = g_public_site_context?.platform_features?.compact_public_plant_layout===true;
         const inProgressPlants = sourcePlants.filter(p => hwaseong
             ? ['공사중','건설중'].includes(String(p.status ?? '').replace(/\s+/g,''))
             : p.status !== '운영중');
@@ -6931,7 +6919,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
                 const image = document.getElementById('about-img-src');
                 if (image) { window.CoopHomeWaveImages.aboutUrl(image,'',''); image.removeAttribute('src'); image.hidden = true; }
                 const helper=window.CoopHcrecAbout, columns=document.getElementById('about-content-columns');
-                if(columns&&helper?.matches(g_public_site_context.coop_id))helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),image,{},'');
+                if(columns&&helper?.matches(g_public_site_context))helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),image,{},'');
                 window.CoopAboutDesign?.paint(columns,document.getElementById('about-content'),document.getElementById('about-list'),'',false);
             }
             return;
@@ -6946,8 +6934,8 @@ function openPlantDetail(id, trigger = document.activeElement) {
         const imgEl = document.getElementById('about-img-src');
         const helper=window.CoopHcrecAbout;
         const columns=document.getElementById('about-content-columns');
-        const supportsSavedStyle=helper?.supportsPresentation(g_public_site_context?.coop_id)&&Object.keys(helper.sanitize(defaultData.presentation)).length>0;
-        if(imgEl&&columns&&(helper?.matches(g_public_site_context?.coop_id)||supportsSavedStyle)){
+        const supportsSavedStyle=helper?.supportsPresentation(g_public_site_context)&&Object.keys(helper.sanitize(defaultData.presentation)).length>0;
+        if(imgEl&&columns&&(helper?.matches(g_public_site_context)||supportsSavedStyle)){
             const original=helper.imageUrl(defaultData.image_url,draft);
             const display=original?(helper.imageUrl(window.CoopDisplayImages?.display(original),draft)||original):'';
             const shown=window.CoopHomeWaveImages.aboutUrl(imgEl,original,display);

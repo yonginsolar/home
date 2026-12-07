@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.290
+Version: v1.0.291
 Change: 2026-12-08 - 통합 포털과 일정·발전소 렌더러 공유.
 -->
 <html lang="ko">
@@ -18,9 +18,9 @@ Change: 2026-12-08 - 통합 포털과 일정·발전소 렌더러 공유.
 <script src="shared/member_login_methods.js?v=1.0.4" integrity="sha384-c+fIIKHWZfg7x+JQCV6eyOvf5KaxV6Po+WRAYwtMJPKJ5dKSyyTJxDFWAsonAyvS" crossorigin="anonymous" defer></script>
 <script src="shared/member_portal_documents.js?v=1.0.1" integrity="sha384-UepDAf1/qJe4T+vhs0dn+EslIddmapsLc5HzVyQi2oynfoP5QUEHzJRsxEyTW5fW" crossorigin="anonymous" defer></script>
 <script src="shared/member_portal_layout_v3.js?v=2.1.2" integrity="sha384-Y7ocUJsJ6CUtttLfEPmlHEcjw7v6mHseU2zj1g1OuqJonRnB1I5FGkhK3pMnPsda" crossorigin="anonymous" defer></script>
-<script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
-<script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.290 | membermanage.html');</script>
+<script src="/shared/coop_capital_shortcut_v1.js?v=1" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
+<script src="/shared/coop_member_referral_v1.js?v=1" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
+    <script>console.log('[Version] v1.0.291 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -67,7 +67,7 @@ allowKakaoApp: true
 <script src="shared/boot_guard.js?v=20260327-1"></script>
 <script src="shared/route_guard.js?v=20260401-1"></script>
 <script src="shared/member_capital.js?v=1.1.0" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-<script src="/erp/number_input_v2.js" integrity="sha384-fID83igBzdkXCKo3AZ85CVEoQAtfgslvW4x0WcYPJLwaJ+RF/S/aBF0DQDdNTwr2" crossorigin="anonymous" defer></script>
+<script src="/shared/number_input.js?v=1" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous" defer></script>
 <script src="shared/auth_email_helper.js?v=1.0.0"></script>
 <script src="shared/login_request_guard.js?v=20261027-2" integrity="sha384-cCS2ZhdA9A6u7aN6BvtdihFJhmnRbS6WorVVEHSr2SOk0EkPrCEfvKOOFaQkKBTC" crossorigin="anonymous"></script>
 <script src="shared/auth_broker_helper.js?v=20261006-2"></script>
@@ -2986,8 +2986,8 @@ const access=memberAccessContext;
 if(!shortcut?.hasIntent()||!controller?.isDirect||document.hidden||window.frameElement?.hidden||!currentPortalApplicationState())return false;
 const active=document.activeElement;
 const extraMenu=document.querySelector('.menu-btn[onclick*="toggleTab(\'extra\'"]');
-return shortcut.enter({actor:curAuth?.id,coop:currentMemberCoopId,member:curMem,rootProfile:getRootMemberProfileId(),mode:access?.access_mode,
-eligible:access?.found===true && String(access.profile_id)===String(curMem?.id) && shortcut.isPortalCoop(access.coop_id)
+return shortcut.enter({actor:curAuth?.id,coop:currentMemberCoopId,context:portalPlatformContext,member:curMem,rootProfile:getRootMemberProfileId(),mode:access?.access_mode,
+eligible:access?.found===true && String(access.profile_id)===String(curMem?.id) && shortcut.isPortalCoop(access.coop_id,portalPlatformContext)
     && ['정상','active','normal'].includes(String(curMem?.status||'').trim().toLowerCase()) && !isSiteMemberPortalProfile()
     && !!extraMenu&&!extraMenu.hidden&&!extraMenu.classList.contains('hidden'),
 current:currentProfileLoad,
@@ -3110,6 +3110,7 @@ let portalProfileDirectoryPending = null;
 let portalProfileDirectoryFailure = null;
 let portalAddressSearch = null;
 let portalPublicBrandingRevision = 0;
+let portalPlatformContext=null,portalPlatformRead=null;
 let portalCertificateAssetIntent = null;
 let portalConfettiPending = null;
 const portalFeatureAssets = (() => {
@@ -5426,6 +5427,10 @@ return dest.href;
 		if (!currentBoot()) return;
 		if (accessContextError) throw accessContextError;
 		memberAccessContext = accessContext || null;
+		const platform=accessContext?.platform_context;
+		portalPlatformContext=platform?.coop_id&&platform.coop_id===accessContext?.coop_id
+			? {...(portalPlatformContext?.coop_id===platform.coop_id?portalPlatformContext:{}),...platform}
+			: null;
 
 		if (['former', 'expelled'].includes(String(memberAccessContext?.access_mode || ''))) {
 		document.getElementById('headerLogoutBtn').classList.remove('hidden');
@@ -5461,7 +5466,8 @@ return dest.href;
 			const rootProfileUuid = normalizePortalProfileId(claimRes.profile_id || user.id);
 			const lastProfileId = normalizePortalProfileId(sessionStorage.getItem('lastActiveProfile'));
 			const shortcut=window.CoopHcrecCapitalShortcut;
-			const useRoot=shortcut?.hasIntent()&&memberAccessContext.access_mode==='current'&&shortcut.isPortalCoop(memberAccessContext.coop_id);
+			const intent=shortcut?.hasIntent();
+			const useRoot=intent&&memberAccessContext.access_mode==='current'&&shortcut.isPortalCoop(memberAccessContext.coop_id,portalPlatformContext);
 			const targetUuid = useRoot ? rootProfileUuid : lastProfileId || rootProfileUuid;
 
 			const loaded = await loadDashboardDataWithProfileFallback(targetUuid, rootProfileUuid, {
@@ -5942,7 +5948,6 @@ function syncMyReferralCount(key){myReferralCount.sync(key);}
 function clearMyReferralCount(){myReferralCount.clear();}
 
 const myReferralScore=(()=>{
- const yongin='a4e65bb0-aa8e-4cef-a895-cd7865a67fef';
  const panel=document.getElementById('my-referral-score');
  const value=document.getElementById('my-referral-score-value');
  const retry=document.getElementById('my-referral-score-retry');
@@ -5950,16 +5955,17 @@ const myReferralScore=(()=>{
  let active='',pending=null;
  const onProfile=()=>!window.MemberPortalPurposeController||window.MemberPortalPurposeController.getSelected()==='profile';
  const target=()=>{
-  if(!panel||String(currentMemberCoopId||'')!==yongin)return '';
+  const coop=String(currentMemberCoopId||'');
+  if(!panel||coop!==portalPlatformContext?.coop_id||portalPlatformContext.platform_features?.referral_mode!=='joint')return '';
   const actor=curAuth?.id,profile=curMem?.id,access=memberAccessContext;
   if(!actor||!profile||!_supabase||document.hidden||window.frameElement?.hidden
    ||document.getElementById('dashboardSection')?.classList.contains('hidden')
    ||access?.access_mode!=='current'||access?.found!==true
-   ||String(access.profile_id)!==String(profile)||String(access.coop_id)!==yongin
-   ||String(getRootMemberProfileId()||'')!==String(profile)||String(curMem.coop_id)!==yongin
+   ||String(access.profile_id)!==String(profile)||String(access.coop_id)!==coop
+   ||String(getRootMemberProfileId()||'')!==String(profile)||String(curMem.coop_id)!==coop
    ||!['정상','active','normal'].includes(String(curMem.status||'').trim().toLowerCase())
    ||!String(curMem.member_id||'').trim())return '';
-  return JSON.stringify([actor,yongin,profile]);
+  return JSON.stringify([actor,coop,profile]);
  };
  function clear(){
   const run=pending;pending=null;active='';run?.abort.abort();
@@ -6022,9 +6028,8 @@ let portalHwaseongOfficeOpened=false;
 const portalHwaseongOfficeLink=new URLSearchParams(location.search).get('points')==='office';
 function portalActivityPointsProgram(){
  const coop=String(currentMemberCoopId||'');
- if(window.CoopHcrecMemberReferral?.isPublic(coop))return 'hcrec';
- return coop==='a4e65bb0-aa8e-4cef-a895-cd7865a67fef'
-    &&!isSiteMemberPortalProfile()&&isCoopRuntimeModuleEnabled('member_admin')?'yongin':'';
+ const program=coop&&coop===portalPlatformContext?.coop_id?portalPlatformContext.platform_features?.legacy_points_program:'';
+ return program==='hcrec'||(program==='yongin'&&!isSiteMemberPortalProfile()&&isCoopRuntimeModuleEnabled('member_admin'))?program:'';
 }
 function portalHwaseongPointsIdentity(){
  const profile=String(curMem?.id||''),coop=String(currentMemberCoopId||''),actor=String(curAuth?.id||'');
@@ -6099,8 +6104,8 @@ if(window.frameElement)new MutationObserver(()=>{
 let hcrecReferralProfile=null;
 function syncHcrecReferralProfile() {
 const helper=window.CoopHcrecMemberReferral;
-if(!hcrecReferralProfile&&helper?.isPublic(currentMemberCoopId))hcrecReferralProfile=helper.bindProfile(_supabase,()=>({
- actor:curAuth?.id,coop:currentMemberCoopId,profile:curMem?.id,
+if(!hcrecReferralProfile&&helper?.isPublic(currentMemberCoopId,portalPlatformContext))hcrecReferralProfile=helper.bindProfile(_supabase,()=>({
+ actor:curAuth?.id,coop:currentMemberCoopId,profile:curMem?.id,context:portalPlatformContext,
  allowed:memberAccessContext?.access_mode==='current'&&memberAccessContext?.found===true
   && String(memberAccessContext.profile_id)===String(curMem?.id)&&String(memberAccessContext.coop_id)===String(currentMemberCoopId)
   && String(getRootMemberProfileId()||'')===String(curMem?.id)&&String(curMem?.coop_id)===String(currentMemberCoopId)
@@ -7024,13 +7029,26 @@ for (const name of templates) document.body.classList.toggle('home-template-' + 
 document.body.dataset.memberHomePaletteReady = 'true';
 }
 
+function readMemberPortalPlatform() {
+if(portalPlatformContext?.coop_name)return Promise.resolve(portalPlatformContext);
+if(portalPlatformRead)return portalPlatformRead;
+const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),4500);
+portalPlatformRead=(async()=>{
+const {data,error}=await _supabase.rpc('get_public_platform_context').abortSignal(controller.signal);
+if(error)throw error;
+const context=Array.isArray(data)?data[0]:data;
+if(!context?.coop_id)return null;
+if(!curAuth?.id)portalPlatformContext=context;
+return context;
+})().finally(()=>{clearTimeout(timer);portalPlatformRead=null;});
+return portalPlatformRead;
+}
+
 async function hydrateMembermanagePublicBranding(isCurrent=()=>true) {
 if (!_supabase) return currentMemberCoopName;
 try {
-const { data, error } = await _supabase.rpc('get_public_site_context');
+const context = await readMemberPortalPlatform();
 if (!isCurrent()) return currentMemberCoopName;
-if (error) throw error;
-const context = Array.isArray(data) ? data[0] : data;
 const coopName = String(context?.coop_name || '').trim();
 if (!coopName) return currentMemberCoopName;
 currentMemberCoopName = coopName;
@@ -7074,16 +7092,9 @@ function refreshPortalCapitalKorean() {
 for (const [id, outputId] of [['exAmount','extraCapitalKorean'],['redAmount','reductionCapitalKorean']]) {
 const field = document.getElementById(id), output = document.getElementById(outputId);
 if (!field || !output) continue;
-const raw = window.ERPNumberInput?.raw(field.value) ?? String(field.value || '').replace(/,/g,'');
-const amount = /^[0-9]+$/.test(String(raw)) ? Number(raw) : null;
-if (!Number.isSafeInteger(amount)) { output.textContent = ''; continue; }
-let rest = amount;
-const segments = [];
-for (const [divider, unit] of [[1e12,'조'],[1e8,'억'],[1e4,'만'],[1,'']]) {
-const total = Math.floor(rest / divider);
-if (total) { segments.push(total.toLocaleString('ko-KR') + unit);rest %= divider; }
-}
-const reading = (segments.length ? segments.join(' ') : '0') + '원';
+const reading = (field.validity.valid && /^\d[\d,]*$/.test(field.value))
+  ? window.ERPNumberInput?.wonInKorean(field.value) ?? ''
+  : '';
 if (output.textContent !== reading) output.textContent = reading;
 }
 }

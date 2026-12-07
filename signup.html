@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.94
+Version: v1.0.95
 Change: 2026-11-21 - 용인 추천인 여러 명 선택.
 -->
 <html lang="ko" data-signup-admission="checking">
@@ -9,13 +9,13 @@ Change: 2026-11-21 - 용인 추천인 여러 명 선택.
 <meta name="erp-security-revision" content="20261004.2">
 <script src="shared/safe_diagnostics.js?v=20261003-2"></script>
 <script src="shared/signup_failure_reporter.js?v=1.1.4" integrity="sha384-RE6UIQaHPwucHYx5iRp5QKH3+671bXBuPlyhLmgS1iVDRRNJao0gxXc3qZU7W/UA" crossorigin="anonymous"></script>
-<script src="shared/signup_public_reads.js?v=1.0.2" integrity="sha384-MwfxGFicfaZkW2Gk5NiaUHDIgwU/J/gcUi3/78igSI/pjR9ko+yWH2EvkR5R2/4R" crossorigin="anonymous"></script>
+<script src="shared/signup_public_reads_v103.js?v=1.0.3" integrity="sha384-C+W93v6wIta6HEOoIgq3SnEtB6EyupuqJIJlzPyHpES+8hfJOt9ZloNrgnZwEffm" crossorigin="anonymous"></script>
 <script src="shared/signup_draft_guard.js?v=1.0.1"></script>
-<script src="/shared/signup_referral_name_v11.js?v=1.1.0" integrity="sha384-QWijHqLNMZursSXDbD2lHAF2rrP0Vsz/0OSs9OWlQAxqGPkhfXcT+4tnon7KMBaa" crossorigin="anonymous" defer></script>
+<script src="/shared/coop_signup_referral_v1.js?v=1" integrity="sha384-6fP3YPuNUuRmMo61xHikXmGy/pMsm5UjSyQVBCJaNqe3nK6//C8tG+TYS/8GDamV" crossorigin="anonymous" defer></script>
 <script src="shared/member_identity_claim.js?v=1.0.2" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.94">
+  <meta name="signup-screen-version" content="1.0.95">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -67,28 +67,28 @@ allowKakaoApp: true
 <script src="shared/boot_guard.js?v=20260327-1"></script>
 <script src="shared/route_guard.js?v=20260421-1"></script>
 <script src="shared/member_capital.js?v=1.1.0" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-<script src="shared/signup_amount_input.js?v=1.0.0" integrity="sha384-S8nHo/cUnM3DmPHmMkVvmyxoK8lztWDXOrogZpE83w7LsvI5i4wyEV16twauw9o/" crossorigin="anonymous" defer></script>
+<script src="/shared/number_input.js?v=1" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous" defer></script>
 <script src="shared/auth_email_helper.js?v=1.0.0"></script>
 <script src="shared/auth_broker_helper.js?v=20261006-2"></script>
 <style>
 #signupCapitalLabel,#moneyHint{word-break:keep-all;overflow-wrap:break-word}
 .signup-consent-row{display:flex;align-items:flex-start;gap:.5rem;margin-bottom:.5rem}
-.signup-form-intro{margin:0 0 1rem;color:var(--bs-secondary-color);font-size:.925rem}
+.signup-form-intro{margin:0 0 1rem;color:var(--bs-secondary-color);font-size:15px}
 .signup-form-heading{font-size:1rem;font-weight:700;border-block-start:1px solid var(--bs-border-color);padding-block-start:.75rem;margin:1.1rem 0 .55rem}
 .signup-form-heading--first{padding-block-start:0;border:0;margin-top:0}
 .signup-consent-choice{display:flex;align-items:flex-start;gap:.5rem;flex:1;min-width:0}
 .signup-consent-choice .form-check-input{float:none;flex:none;margin:13px 0 0;width:1.125rem;height:1.125rem}
 .signup-consent-choice label{display:flex;align-items:center;min-width:0;min-height:44px;cursor:pointer;word-break:keep-all;overflow-wrap:break-word}
-.signup-term-open{flex:none;min-height:44px;padding:.5rem .65rem;border:1px solid #64748b;border-radius:.65rem;background:#fff;color:#334155;font-size:.8125rem;white-space:nowrap}
+.signup-term-open{flex:none;min-height:44px;padding:.5rem .65rem;border:1px solid var(--theme-border,#64748b);border-radius:.65rem;background:var(--theme-surface,#fff);color:var(--theme-text,#334155);font-size:15px;white-space:nowrap}
 .signup-term-open:focus-visible,#signupTermDialog :focus-visible{outline:3px solid #2563eb;outline-offset:3px}
 #sheet-terms .bottom-sheet{display:flex;flex-direction:column;padding:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 12px);max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));word-break:keep-all;overflow-wrap:break-word}
-#signupTermDialog .sheet-header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex:none;padding:12px 16px;border-bottom:1px solid #e2e8f0}
+#signupTermDialog .sheet-header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex:none;padding:12px 16px;border-bottom:1px solid var(--theme-border,#e2e8f0)}
 #termTitle{font-size:1.0625rem;line-height:1.5;min-width:0}
 #signupTermClose{display:flex;align-items:center;justify-content:center;flex:none;width:max(44px,1.6rem);height:max(44px,1.6rem);padding:0;border:0;border-radius:.6rem;background:transparent;color:#475569;font-size:1.6rem;line-height:1}
 #signupTermClose span{display:block;line-height:1}
 #signupTermBody{min-height:0;overflow:visible;padding:16px;flex:none}
-#termContent{white-space:pre-wrap;font-size:.875rem;color:#334155;line-height:1.7}
-.signup-term-footer{flex:none;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid #e2e8f0;background:#fff}
+#termContent{white-space:pre-wrap;font-size:15px;color:var(--theme-text,#334155);line-height:1.7}
+.signup-term-footer{flex:none;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--theme-border,#e2e8f0);background:var(--theme-surface,#fff)}
 #signupTermConfirm{min-height:44px;width:100%;border:0;border-radius:.65rem;padding:.65rem 1rem;background:#198754;color:white;font-weight:700}
 @media(prefers-reduced-motion:reduce){#sheet-terms .bottom-sheet{transition:none}}
 /* [CSS 추가] 가입 완료 모달 스타일 */
@@ -199,9 +199,10 @@ gtag('config', 'G-TR217L7JN9');
 <script src="shared/theme.js?v=20261026-focus-2"></script>
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="/shared/member_flow_theme_v1.css?v=1" integrity="sha384-SaORZs99TNWrIp1O0eglHGApMT0fJb+uYBXPDbKUBQ6ivbnVa0BK8eIfmL8mVOvw" crossorigin="anonymous">
 </head>
 
-<body style="background-color: #f0f2f5;">
+<body data-member-flow="signup">
 
 <div class="mobile-view-container">
 <div class="signup-content">
@@ -422,8 +423,8 @@ onblur="checkPhoneDuplicateServer()">
 
 <div class="col-12">
 <label class="form-label fw-bold small" id="signupCapitalLabel">출자금 약정</label>
-<input type="number" id="money" class="form-control" placeholder="출자 기준 확인 중" disabled oninput="updateMoneyHint(); clearFieldWarning(this)" required>
-<div id="moneyHint" class="small mt-1" style="color:#666;"></div>
+<input type="text" inputmode="numeric" data-number-group id="money" class="form-control" placeholder="출자 기준 확인 중" disabled oninput="updateMoneyHint(); clearFieldWarning(this)" required>
+<div id="moneyHint" class="small mt-1" aria-live="polite"></div>
 </div>
 
 <div class="col-12" id="signupDepositGuide" hidden>
@@ -894,7 +895,7 @@ async function loadSignupPreparationDocuments(){
 }
 const signupFormPreparationLoader=BootGuard.createSuccessCachedTask(loadSignupPreparationDocuments);
 const signupTenantLoader = BootGuard.createSuccessCachedTask(async () => {
-const { data: contextData, error: contextError } = await signupPreparationStep('signup_context',()=>signupPublicReads.rpc('get_public_signup_context'));
+const { data: contextData, error: contextError } = await signupPreparationStep('signup_context',()=>signupPublicReads.rpc('get_public_platform_context'));
 const contextResolved = Array.isArray(contextData) ? contextData[0] : contextData;
 if (!contextError && contextResolved?.coop_id && contextResolved?.coop_name) {
 signupTenant = contextResolved;
@@ -1307,9 +1308,7 @@ function clearSignupOfficeHelp() {
  link.removeAttribute('href');link.textContent='';
 }
 function refreshSignupOfficeHelp(scope) {
- const host=String(window.location.hostname||'').toLowerCase().replace(/\.$/,'');
- const same=()=>['hcrec.kr','www.hcrec.kr'].includes(host)
-   && scope===signupTenant && scope?.coop_id==='4e2b5e2a-79b1-4beb-a4ec-8797ebe23028';
+ const same=()=>scope===signupTenant&&scope?.platform_features?.signup_office_help===true;
  if(!same()){clearSignupOfficeHelp();return;}
  if(signupOfficeRead?.scope===scope)return signupOfficeRead.promise;
  clearSignupOfficeHelp();
@@ -1362,7 +1361,7 @@ return resolved;
 
 // Only fixed, same-origin preparation helpers; never reload Auth or the page.
 const signupPreparationScripts=[
-{operation:'signup_context',ready:()=>typeof window.CoopSignupPublicReads?.create==='function',src:'/shared/signup_public_reads.js?v=1.0.2',integrity:'sha384-MwfxGFicfaZkW2Gk5NiaUHDIgwU/J/gcUi3/78igSI/pjR9ko+yWH2EvkR5R2/4R'},
+{operation:'signup_context',ready:()=>typeof window.CoopSignupPublicReads?.create==='function',src:'/shared/signup_public_reads_v103.js?v=1.0.3',integrity:'sha384-C+W93v6wIta6HEOoIgq3SnEtB6EyupuqJIJlzPyHpES+8hfJOt9ZloNrgnZwEffm'},
 {operation:'admission_policy',ready:()=>typeof window.CoopApplicationNotice?.load==='function',src:'/shared/application_retention_notice.js?v=1.1.1',integrity:'sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d'},
 {operation:'capital_rules',ready:()=>typeof window.CoopMemberCapital?.withinLimit==='function',src:'/shared/member_capital.js?v=1.1.0',integrity:'sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9'}
 ];
@@ -1835,21 +1834,23 @@ document.getElementById('orgNo').value = "";
 }
 
 function updateMoneyHint() {
-var v = document.getElementById('money').value.replace(/,/g,'');
+const money = document.getElementById('money');
+const v = window.ERPNumberInput?.raw(money.value) ?? '';
 var hint = document.getElementById('moneyHint');
 if (!signupCapitalRules) { hint.textContent = '출자 기준을 불러오는 중입니다.'; return; }
 const limit = CoopMemberCapital.limitGuidance(signupCapitalRules);
 if (CoopMemberCapital.valid(v, signupCapitalRules) && !CoopMemberCapital.withinLimit(v, signupCapitalRules)) {
 hint.textContent = CoopMemberCapital.limitWarning(signupCapitalRules);
-hint.style.color = 'red';
+hint.dataset.result = 'warning';
 return;
 }
 if(CoopMemberCapital.valid(v, signupCapitalRules)) {
-hint.textContent = Number(v).toLocaleString() + '원 (' + (v/signupCapitalRules.unit).toLocaleString() + '좌)' + (limit ? ' · ' + limit : '');
-hint.style.color = "green";
+hint.textContent = Number(v).toLocaleString() + '원 (' + (v/signupCapitalRules.unit).toLocaleString() + '좌) · ' +
+window.ERPNumberInput.wonInKorean(v) + (limit ? ' · ' + limit : '');
+hint.dataset.result = 'valid';
 } else {
 hint.textContent = CoopMemberCapital.guidance(signupCapitalRules) + (limit ? ' ' + limit : '');
-hint.style.color = "red";
+hint.dataset.result = 'warning';
 }
 }
 
@@ -2188,9 +2189,9 @@ let signupIdentityKey = null, signupIdentityEpoch = 0;
 const signupIdentityDrafts = new Map();
 let signupReferralController=null, signupReferralSession='';
 function syncSignupReferral() {
-if(!signupReferralController&&window.CoopSignupReferral?.isPublic(signupTenant?.coop_id)){
- signupReferralController=CoopSignupReferral.bind(_supabase,()=>({actor:signupIdentityKey,session:signupReferralSession,coop:signupTenant?.coop_id}));
- signupReferralController?.onReceipt((data,coop)=>openResultModal(data.referral_status==='pending_review'&&coop===CoopSignupReferral.hw
+if(!signupReferralController&&window.CoopSignupReferral?.isPublic(signupTenant)){
+ signupReferralController=CoopSignupReferral.bind(_supabase,()=>({actor:signupIdentityKey,session:signupReferralSession,coop:signupTenant?.coop_id,context:signupTenant}));
+ signupReferralController?.onReceipt((data,coop)=>openResultModal(data.referral_status==='pending_review'&&coop===signupTenant?.coop_id&&CoopSignupReferral.mode(signupTenant)==='code'
    ?'가입 신청이 이미 접수되었습니다. 추천인은 사무국 확인을 기다리고 있습니다.':'가입 신청이 이미 접수되었습니다.',false));
 }
 signupReferralController?.sync();
@@ -3205,7 +3206,8 @@ openResultModal('현재 출자 기준을 확인하지 못했습니다. 입력한
 return;
 }
 if(!isCurrentSignupSubmission(task))return;
-const moneyVal = document.getElementById('money').value.replace(/,/g,'');
+const moneyField = document.getElementById('money');
+const moneyVal = moneyField.validity.valid ? window.ERPNumberInput?.raw(moneyField.value) ?? '' : '';
 if (!signupCapitalRules || !CoopMemberCapital.valid(moneyVal, signupCapitalRules)) {
 setError(document.getElementById('money'));
 openResultModal(
@@ -3422,7 +3424,7 @@ btn.innerText = '가입 신청하기 ☀️';
   // 성공 시 모달 띄우기 (기존 유지 - 성공 모달)
   openResultModal(
     needsGuardian ? '✅ 가입 신청이 접수되었습니다.\n법정대리인에게 동의 요청 알림톡을 보내드립니다. 동의와 사무국 확인 후 가입 승인이 진행됩니다.'
-    : signupResult?.referral_status==='pending_review'&&signupTenant?.coop_id===window.CoopSignupReferral?.hw?'✅ 가입 신청이 접수되었습니다.\n추천인은 사무국에서 확인한 뒤 연결합니다.'
+    : signupResult?.referral_status==='pending_review'&&window.CoopSignupReferral?.mode(signupTenant)==='code'?'✅ 가입 신청이 접수되었습니다.\n추천인은 사무국에서 확인한 뒤 연결합니다.'
     : "✅ 가입 신청이 완료되었습니다.\n담당자가 확인 후 안내드리겠습니다.",
     false
   );

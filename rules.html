@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.18
+Version: v1.0.19
 Change: 2026-10-18 - Distinct rule search empty states and explicit search reset.
 -->
 <html lang="ko">
@@ -8,9 +8,8 @@ Change: 2026-10-18 - Distinct rule search empty states and explicit search reset
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>if (/^(www\.)?hcrec\.kr\.?$/i.test(location.hostname)) document.documentElement.setAttribute('data-hcrec-bylaws','');</script>
-  <style>html[data-hcrec-bylaws] [data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
-  <script src="/shared/hwaseong_public_bylaws.js?v=1.0.0" integrity="sha384-y5DqVo8fZ56ThW34F1rpqdxI5Fm21Q2UZXYmIXTDLj3OJHjTDPdXEPQ4rYRvAAuD" crossorigin="anonymous" defer></script>
+  <style>[data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
+  <script src="/shared/coop_public_bylaws_v1.js?v=1" integrity="sha384-ucRI0gfIY+EIynBtlKUUF8N2jBwHI5/52IYZq1gopbVTi+nYx59EeowutPHwfpvi" crossorigin="anonymous" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="shared/tenant_head.js?v=20260916-1"></script>
@@ -179,9 +178,10 @@ Change: 2026-10-18 - Distinct rule search empty states and explicit search reset
   <script src="shared/theme.js?v=20261026-focus-2"></script>
   <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="/shared/member_flow_theme_v1.css?v=1" integrity="sha384-SaORZs99TNWrIp1O0eglHGApMT0fJb+uYBXPDbKUBQ6ivbnVa0BK8eIfmL8mVOvw" crossorigin="anonymous">
 </head>
 
-<body>
+<body data-member-flow="rules">
 
 <header id="header" class="fixed-top">
     <div class="container d-flex align-items-center justify-content-between">
@@ -230,11 +230,9 @@ Change: 2026-10-18 - Distinct rule search empty states and explicit search reset
     <main class="container py-4" style="min-height: 80vh; margin-top: 80px;">
     
     <div class="d-flex justify-content-center mb-4">
-        <div class="btn-group shadow-sm" role="group" style="background:white; border-radius:30px; overflow:hidden; border:1px solid #e9ecef;">
-            <button class="btn btn-lg px-4 py-2 active" id="btn-articles" onclick="switchRulesTab('articles')" 
-                    style="border:none; border-radius:30px 0 0 30px; font-weight:bold; font-size:1rem;">📜 정관</button>
-            <button class="btn btn-lg px-4 py-2" id="btn-bylaws" data-public-bylaws onclick="switchRulesTab('bylaws')"
-                    style="background:white; color:#666; border:none; border-radius:0 30px 30px 0; font-weight:bold; font-size:1rem;">⚖️ 규약</button>
+        <div class="btn-group shadow-sm rules-type-switch" role="group" aria-label="문서 유형">
+            <button class="btn btn-lg px-4 py-2 active" id="btn-articles" aria-pressed="true" onclick="switchRulesTab('articles')">📜 정관</button>
+            <button class="btn btn-lg px-4 py-2" id="btn-bylaws" aria-pressed="false" data-public-bylaws onclick="switchRulesTab('bylaws')">⚖️ 규약</button>
         </div>
     </div>
 
@@ -331,23 +329,21 @@ function toggleSearch(e) {
         // 버튼 스타일 초기화
         const btnA = document.getElementById('btn-articles');
         const btnB = document.getElementById('btn-bylaws');
-        if (target==='bylaws' && document.documentElement.hasAttribute('data-hcrec-bylaws')
-            && !btnB.hasAttribute('data-bylaws-available')) target='articles';
+        if (target==='bylaws'&&!btnB.hasAttribute('data-bylaws-available')) target='articles';
+        for(const [button,type] of [[btnA,'articles'],[btnB,'bylaws']]){
+            button.classList.toggle('active',target===type);
+            button.setAttribute('aria-pressed',String(target===type));
+        }
         
         // 컨텐츠 숨기기/보이기
         if (target === 'articles') {
             document.getElementById('view-articles').style.display = 'block';
             document.getElementById('view-bylaws').style.display = 'none';
             
-            // 스타일 적용 (활성: 녹색배경/흰글씨, 비활성: 흰배경/회색글씨)
-            btnA.style.backgroundColor = '#009961'; btnA.style.color = '#fff'; btnA.classList.add('active');
-            btnB.style.backgroundColor = '#fff'; btnB.style.color = '#666'; btnB.classList.remove('active');
         } else {
             document.getElementById('view-articles').style.display = 'none';
             document.getElementById('view-bylaws').style.display = 'block';
             
-            btnB.style.backgroundColor = '#009961'; btnB.style.color = '#fff'; btnB.classList.add('active');
-            btnA.style.backgroundColor = '#fff'; btnA.style.color = '#666'; btnA.classList.remove('active');
         }
         window.scrollTo(0,0);
         filterContent();
@@ -434,20 +430,20 @@ function toggleSearch(e) {
         const container = document.getElementById(`${typeId}-container`);
         const version = document.getElementById(`${typeId}-version`);
         const archiveBox = document.getElementById(typeId === 'articles' ? 'accordionArticles' : 'accordionBylaws');
-        const scopedBylaws=typeId==='bylaws' && document.documentElement.hasAttribute('data-hcrec-bylaws');
+        const scopedBylaws=typeId==='bylaws';
         const bylawsButton=document.getElementById('btn-bylaws');
-        if(scopedBylaws)window.HwaseongPublicBylaws?.setAvailable(bylawsButton,false);
+        if(scopedBylaws)window.CoopPublicBylaws?.setAvailable(bylawsButton,false);
         let data;
         try {
             const coopId = await getRulesVisibleCoopId();
             if (!coopId) throw new Error('PUBLIC_COOP_CONTEXT_UNAVAILABLE');
             const base=_supabase.from('site_documents').select('*');
-            const docs=scopedBylaws ? window.HwaseongPublicBylaws.restrict(base,coopId)
+            const docs=scopedBylaws ? window.CoopPublicBylaws.restrict(base,coopId)
                 : scopeRulesVisibleTenant(base,coopId).eq('category','doc').ilike('title',`%${keyword}%`);
             const response = await docs.order('event_date', {ascending: false});
             if (response.error) throw response.error;
             data = response.data;
-            if(scopedBylaws)window.HwaseongPublicBylaws.setAvailable(bylawsButton,Array.isArray(data)&&data.length>0);
+            if(scopedBylaws)window.CoopPublicBylaws.setAvailable(bylawsButton,Array.isArray(data)&&data.length>0);
         } catch (error) {
             version.innerText = '';
             container.innerHTML = '<div class="text-center py-5 text-muted">문서를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>';
@@ -487,7 +483,7 @@ function toggleSearch(e) {
                         </h2>
                         <div id="${itemId}" class="accordion-collapse collapse">
                             <div class="accordion-body bg-light">
-                                <div class="archive-content" style="white-space: pre-wrap; font-size:0.9rem;">${safeContent}</div>
+                                <div class="archive-content" style="white-space: pre-wrap; font-size:15px;">${safeContent}</div>
                             </div>
                         </div>
                     </div>`;

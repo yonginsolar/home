@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.87
+			    Version: v1.0.88
 			    Change: 2026-12-07 - Show the portal-linked document before starting the document list.
 -->
 <html lang="ko">
@@ -14,7 +14,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.87 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.88 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script>
         (() => {
@@ -110,7 +110,7 @@
             border-radius: 10px; cursor: pointer; font-weight: 700; color: #1f2937;
         }
         .detail-title { font-size: 1.4rem; font-weight: 800; color: #0f172a; }
-        .detail-meta { color: #64748b; font-size: 0.9rem; margin-bottom: 16px; }
+        .detail-meta { color: #64748b; font-size: 15px; margin-bottom: 16px; }
         .detail-content { line-height: 1.8; color: #1f2937; }
         .minute-detail-state:not([hidden]) { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 10px; }
         .detail-content[data-document-type="ANNOUNCEMENT"] { word-break: keep-all; overflow-wrap: break-word; }
@@ -133,7 +133,7 @@
         .signatures-panel { margin-top: 18px; padding-top: 14px; border-top: 1px solid #e5e7eb; }
         .signatures-title { font-weight: 700; margin-bottom: 8px; color: #0f172a; }
         .signatures-list { display: flex; flex-wrap: wrap; gap: 8px; }
-        .signatures-chip { padding: 6px 10px; border-radius: 999px; background: #eef2ff; color: #1e40af; font-size: 0.85rem; font-weight: 600; }
+        .signatures-chip { padding: 6px 10px; border-radius: 999px; background: #eef2ff; color: #1e40af; font-size: 15px; font-weight: 600; }
         .signatures-chip.missing { background: #f1f5f9; color: #64748b; }
         .signatures-item { display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:12px; background:#f8fafc; border:1px solid #e5e7eb; }
         .signatures-item.missing { opacity: 0.6; }
@@ -173,14 +173,14 @@
             border-radius: 999px;
             background: #f0fdf4;
             color: #166534;
-            font-size: 0.72rem;
+            font-size: 15px;
             font-weight: 800;
             line-height: 1.2;
             vertical-align: middle;
             white-space: nowrap;
         }
-        .signatures-name { font-size:0.85rem; font-weight:700; color:#0f172a; }
-        .signatures-status { font-size:0.75rem; color:#64748b; }
+        .signatures-name { font-size:15px; font-weight:700; color:#0f172a; }
+        .signatures-status { font-size:15px; color:#64748b; }
         .attachments-list button {
             border: 1px solid #cbd5f5;
             background: #eef2ff;
@@ -197,8 +197,8 @@
             cursor: pointer;
         }
         .list-title { font-size: 1.1rem; font-weight: 700; color: #0f172a; }
-        .list-sub { font-size: 0.9rem; color: #64748b; margin-top: 4px; }
-        .list-summary { font-size: 0.86rem; color: #475569; margin-top: 6px; line-height: 1.5; white-space: pre-wrap; word-break: keep-all; }
+        .list-sub { font-size: 15px; color: #64748b; margin-top: 4px; }
+        .list-summary { font-size: 15px; color: #475569; margin-top: 6px; line-height: 1.5; white-space: pre-wrap; word-break: keep-all; }
         .list-item a { color: #2563eb; text-decoration: none; font-weight: 700; }
         button.list-item, a.list-item { width:100%; text-align:left; font:inherit; color:inherit; text-decoration:none; }
         .document-card-action { flex:1; border:0; padding:0; background:transparent; color:inherit; text-align:left; font:inherit; cursor:pointer; }
@@ -213,7 +213,7 @@
             color: #334155;
             border-radius: 999px;
             padding: 6px 12px;
-            font-size: 0.82rem;
+            font-size: 15px;
             font-weight: 800;
             cursor: pointer;
             white-space: nowrap;
@@ -241,7 +241,7 @@
             background: #f1f5f9;
             color: #64748b;
             padding: 2px 8px;
-            font-size: 0.76rem;
+            font-size: 15px;
             font-weight: 800;
             margin-right: 6px;
         }
@@ -252,7 +252,7 @@
             color: #334155;
             border-radius: 999px;
             padding: 6px 14px;
-            font-size: 0.86rem;
+            font-size: 15px;
             font-weight: 700;
             cursor: pointer;
         }
@@ -264,7 +264,7 @@
         .library-helper {
             margin-top: 8px;
             color: #64748b;
-            font-size: 0.9rem;
+            font-size: 15px;
             line-height: 1.6;
         }
         .library-header { color: #0f172a; }
@@ -283,7 +283,7 @@
         }
         .library-summary-card .label {
             color: #64748b;
-            font-size: 0.78rem;
+            font-size: 15px;
             font-weight: 800;
             letter-spacing: .03em;
         }
@@ -296,7 +296,7 @@
         }
         .library-summary-card .desc {
             color: #64748b;
-            font-size: 0.82rem;
+            font-size: 15px;
             margin-top: 4px;
         }
         .detail-content .article-card {
@@ -388,7 +388,7 @@
         #detail-content .audit-overall-opinion { font-weight:700; }
         #detail-content .audit-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
         #detail-content .audit-summary-grid > div { padding:13px 14px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; }
-        #detail-content .audit-summary-grid span { display:block; color:#64748b; font-size:.86rem; }
+        #detail-content .audit-summary-grid span { display:block; color:#64748b; font-size:15px; }
         #detail-content .audit-summary-grid strong { display:block; margin-top:5px; font-size:1.08rem; font-variant-numeric:tabular-nums; }
         #detail-content .audit-signature-date { margin-top:34px; text-align:center; }
         #detail-content .audit-signers { margin-left:auto; width:min(100%,360px); text-align:right; }
@@ -396,7 +396,7 @@
         #detail-content .audit-document-heading { padding:24px 20px 20px; border-top:6px solid #f97316; border-bottom:1px solid #fdba74; border-radius:0 0 14px 14px; background:linear-gradient(180deg,#fff7ed,#fff); }
         #detail-content .audit-document-heading > span { padding:5px 11px; border-radius:999px; background:#ffedd5; }
         #detail-content .audit-section-title { display:flex; align-items:center; gap:10px; margin:30px 0 13px; padding:0 0 9px; border-bottom:2px solid #fed7aa; color:#7c2d12; }
-        #detail-content .audit-section-title > span { width:32px; height:32px; display:inline-grid; place-items:center; border-radius:10px; background:#ea580c; color:#fff; font-size:.92rem; }
+        #detail-content .audit-section-title > span { width:32px; height:32px; display:inline-grid; place-items:center; border-radius:10px; background:#ea580c; color:#fff; font-size:15px; }
         #detail-content .audit-result-block { padding:0; overflow:hidden; background:#fff; box-shadow:0 4px 14px rgba(15,23,42,.04); }
         #detail-content .audit-result-block > h3 { display:flex; align-items:center; gap:9px; margin:0; padding:12px 15px; border-bottom:1px solid #e2e8f0; background:#f8fafc; color:#334155; }
         #detail-content .audit-result-block > h3 > span { width:27px; height:27px; display:inline-grid; place-items:center; border-radius:50%; background:#ffedd5; color:#9a3412; }
@@ -497,8 +497,9 @@
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
+<link rel="stylesheet" href="/shared/member_flow_theme_v1.css?v=1" integrity="sha384-SaORZs99TNWrIp1O0eglHGApMT0fJb+uYBXPDbKUBQ6ivbnVa0BK8eIfmL8mVOvw" crossorigin="anonymous">
 </head>
-<body data-erp-workflow-theme="document-box" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
+<body data-member-flow="documents" data-erp-workflow-theme="document-box" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
     <a href="/membermanage" id="return-to-member-portal" class="btn-back" hidden style="margin:12px">← 내 정보로 돌아가기</a>
     <div class="page-wrap">
         <div data-governance-tabs hidden></div>
@@ -817,7 +818,7 @@
 
             return `
                 <div style="font-family:'Malgun Gothic',sans-serif; color:#111827;">
-                    ${docNo ? `<div style="text-align:right; font-size:12px; color:#64748b;">문서번호: ${escapeHtml(docNo)}</div>` : ''}
+                    ${docNo ? `<div style="text-align:right; font-size:15px; color:#64748b;">문서번호: ${escapeHtml(docNo)}</div>` : ''}
                     <div style="border-top:1px solid #111; border-bottom:1px solid #111;">
                         <div style="display:flex; border-bottom:1px solid #e5e7eb; padding:6px 0;">
                             <div style="width:60px; font-weight:700;">수신</div>

@@ -6,7 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>감사 열람</title>
-  <script src="shared/theme.js?v=20261026-focus-2" data-theme-toggle="off"></script>
+  <script src="shared/theme.js?v=20261026-focus-2"></script>
+  <link rel="stylesheet" href="shared/theme.css?v=20261026-mobile-ui-1">
   <style>
     :root { --bg:#f3f6fa; --panel:#fff; --ink:#182334; --muted:#435267; --line:#c6d2df; --accent:#145ca8; --soft:#edf5ff; }
     html[data-theme="dark"] { --bg:#101823; --panel:#1b2735; --ink:#edf3f9; --muted:#c5d0dc; --line:#526477; --accent:#a6d2ff; --soft:#24384f; }
@@ -19,10 +20,6 @@
     a, button { color:var(--accent); }
     .header-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
     .back { display:inline-block; padding:11px 16px; border:1px solid var(--line); border-radius:10px; text-decoration:none; background:var(--panel); font-weight:700; }
-    .theme-control { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:4px 6px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
-    .theme-control span { padding:0 8px; font-size:1rem; font-weight:700; }
-    .theme-control button { border:0; border-radius:7px; padding:7px 10px; background:transparent; font:inherit; cursor:pointer; }
-    .theme-control button[aria-pressed="true"] { background:var(--soft); color:var(--ink); font-weight:800; }
     .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:24px; margin-bottom:18px; }
     .muted { color:var(--muted); }
     .tabs { display:flex; flex-wrap:wrap; gap:10px; margin:20px 0; }
@@ -37,7 +34,7 @@
     .record details { margin-top:14px; }
     .record summary { cursor:pointer; color:var(--accent); font-weight:800; padding:8px 0; }
     .record pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; background:var(--soft); padding:16px; border-radius:8px; }
-    .document-frame { width:100%; height:min(75vh,950px); min-height:600px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
+    .document-frame { width:100%; height:min(75vh,950px); min-height:600px; border:1px solid var(--line); border-radius:8px; background:var(--panel); margin-top:10px; }
     .notice { background:var(--soft); border-left:4px solid var(--accent); border-radius:8px; padding:12px 16px; margin:12px 0; }
     .summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:16px 0; }
     .summary-card { padding:16px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
@@ -51,10 +48,11 @@
     @media (max-width:650px) { main{padding:18px 12px 60px} .panel{padding:16px} .record{padding:16px} .tabs button{flex:1 1 40%} .summary-grid{grid-template-columns:1fr} }
     [hidden] { display:none !important; }
   </style>
+<link rel="stylesheet" href="/shared/member_flow_theme_v1.css?v=1" integrity="sha384-SaORZs99TNWrIp1O0eglHGApMT0fJb+uYBXPDbKUBQ6ivbnVa0BK8eIfmL8mVOvw" crossorigin="anonymous">
 </head>
-<body>
+<body data-member-flow="audit">
 <main>
-  <header><h1>감사 열람</h1><div class="header-actions"><div class="theme-control" role="group" aria-label="화면 모드"><span>화면 모드</span><button type="button" data-theme-choice="auto">자동</button><button type="button" data-theme-choice="light">주간</button><button type="button" data-theme-choice="dark">야간</button></div><a class="back" href="membermanage.html">조합원 관리로 돌아가기</a></div></header>
+  <header><h1>감사 열람</h1><div class="header-actions"><a class="back" href="membermanage.html">조합원 관리로 돌아가기</a></div></header>
   <section class="panel">
     <p style="margin:0">감사의 업무집행·재산·장부·서류 확인을 위한 읽기 전용 화면입니다. 이곳에서는 내용을 수정하거나 결재할 수 없습니다.</p>
   </section>
@@ -90,21 +88,6 @@
   const line = (parent, className, value) => { const node=document.createElement('div'); node.className=className; node.textContent=value; parent.append(node); return node; };
   const escapeHtml = value => String(value || '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
-  function syncThemeChoice() {
-    const mode=window.CoopTheme?.mode() || 'auto';
-    document.querySelectorAll('[data-theme-choice]').forEach(button => {
-      button.setAttribute('aria-pressed',String(button.dataset.themeChoice===mode));
-    });
-  }
-  document.querySelectorAll('[data-theme-choice]').forEach(button => button.addEventListener('click', () => {
-    const choice=button.dataset.themeChoice;
-    if (choice==='auto') window.CoopTheme?.useSystem();
-    else window.CoopTheme?.set(choice);
-    syncThemeChoice();
-  }));
-  window.addEventListener('coop-theme-change',syncThemeChoice);
-  syncThemeChoice();
-
   function addDocument(parent, content, label='내용 보기') {
     if (!text(content)) return;
     const details=document.createElement('details');
@@ -112,7 +95,7 @@
     const iframe=document.createElement('iframe');
     iframe.className='document-frame'; iframe.title=label; iframe.setAttribute('sandbox',''); iframe.referrerPolicy='no-referrer';
     const body=/<[a-z][\s\S]*>/i.test(content) ? content : `<pre>${escapeHtml(content)}</pre>`;
-    iframe.srcdoc=`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'"><style>body{font:18px/1.7 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;word-break:keep-all;color:#182334;padding:22px;margin:0}h1,h2,.rpt-title{font-size:26px!important;line-height:1.4!important}h3,h4,h5,h6,.rpt-sec{font-size:21px!important;line-height:1.5!important;margin-top:22px!important}p,li,div,span,small,td,th{font-size:18px!important;line-height:1.65!important}table{border-collapse:collapse;min-width:580px;max-width:100%;margin:12px 0 24px}th,td{border:1px solid #9aaabd;padding:11px 13px!important;color:#182334!important;background:#fff}th,.bg-light{background:#eaf1f8!important}.rpt-amt{text-align:right;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}body{overflow-x:auto}</style></head><body>${body}</body></html>`;
+    iframe.srcdoc=`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'"><style>body{font:18px/1.7 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;word-break:keep-all;color:#182334;padding:22px;margin:0}h1,h2,.rpt-title{font-size:26px!important;line-height:1.4!important}h3,h4,h5,h6,.rpt-sec{font-size:21px!important;line-height:1.5!important;margin-top:22px!important}p,li,div,span,small,td,th{font-size:18px!important;line-height:1.65!important}table{border-collapse:collapse;min-width:580px;max-width:100%;margin:12px 0 24px}th,td{border:1px solid #9aaabd;padding:11px 13px!important;color:#182334!important;background:#fff}th,.bg-light{background:#eaf1f8!important}.rpt-amt{text-align:right;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}body{overflow-x:auto}@media(prefers-color-scheme:dark){body{background:#1b2735;color:#edf3f9}th,td{color:#edf3f9!important;background:#1b2735!important;border-color:#526477}th,.bg-light{background:#24384f!important}a{color:#a6d2ff}}</style></head><body>${body}</body></html>`;
     details.append(iframe); parent.append(details);
   }
 

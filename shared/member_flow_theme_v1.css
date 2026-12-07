@@ -1,0 +1,57 @@
+/* Shared readable screen treatment for the adjacent public/member flows.
+   Printing and business controls keep their existing rules. */
+@media screen {
+ body[data-member-flow] {word-break:keep-all}
+ body[data-member-flow] :is(button,.small,small,.badge,.form-text,.btn-sm,.gov-doc-badge,.gov-doc-meta,.site-theme-toggle__label,.site-theme-toggle__option) {
+   font-size:max(15px,.9375rem) !important;
+ }
+ body[data-member-flow] :is(#footer,footer) :is(p,a,span,.credits,.copyright,#footer-contact-pending) {
+   font-size:max(15px,.9375rem);
+ }
+ body[data-member-flow] :is(input:not([type=checkbox],[type=radio]),textarea,select) {font-size:max(15px,1rem)}
+ body[data-member-flow] :is(p,dd,td,th,label,summary) {overflow-wrap:break-word}
+ body[data-member-flow="signup"] {background:var(--theme-bg,#f0f2f5)}
+ #moneyHint {color:var(--theme-muted,#475569)}
+ #moneyHint[data-result="valid"] {color:#166534}
+ #moneyHint[data-result="warning"] {color:#991b1b}
+ .rules-type-switch {max-inline-size:100%;border-radius:30px;overflow:hidden;border:1px solid var(--theme-border,#e9ecef);background:var(--theme-surface,#fff)}
+ .rules-type-switch .btn {font-size:1rem;font-weight:700;border:none;border-radius:0;color:var(--theme-text,#172033)}
+ .rules-type-switch .btn.active {background:#08724c;color:#fff}
+
+ html[data-theme="dark"] body[data-member-flow="signup"] :is(.center-modal .modal-content,#signupTermDialog,.signup-term-footer) {
+   background:var(--theme-surface) !important;color:var(--theme-text) !important;border-color:var(--theme-border) !important;
+ }
+ html[data-theme="dark"] #signupTermClose {color:var(--theme-text)}
+ html[data-theme="dark"] #moneyHint[data-result="valid"] {color:#a2e8b9}
+ html[data-theme="dark"] #moneyHint[data-result="warning"] {color:#ffb3b8}
+ html[data-theme="dark"] .rules-type-switch .btn.active {background:#a2e8b9;color:#123529}
+ html[data-theme="dark"] body[data-member-flow="rules"] :is(.chapter-title,.section-title,.archive-content,.input-group-text) {
+   background-color:var(--theme-surface-alt) !important;color:var(--theme-text) !important;border-color:var(--theme-border) !important;
+ }
+ html[data-theme="dark"] body[data-member-flow="rules"] :is(.article-content,.archive-content) :is(table,th,td) {
+   background:var(--theme-surface);color:var(--theme-text);border-color:var(--theme-border);
+ }
+ html[data-theme="dark"] body[data-member-flow="documents"] :is(
+   .list-panel,.detail-panel,.list-item,.list-tab-btn,.btn-back,.library-summary-card,.revision-history-item,
+   .revision-history-toggle,.revision-history-label,.detail-content .article-card
+ ) {background:var(--theme-surface);color:var(--theme-text);border-color:var(--theme-border)}
+ html[data-theme="dark"] body[data-member-flow="documents"] :is(.list-tab-btn.active,.signatures-chip,.attachments-list button) {
+   background:#243d57;color:#c9e6ff;border-color:#546f89;
+ }
+ html[data-theme="dark"] body[data-member-flow="documents"] :is(.list-title,.detail-title,.detail-content,.article-title) {color:var(--theme-text)}
+ html[data-theme="dark"] body[data-member-flow="documents"] :is(.detail-meta,.list-sub,.list-summary,.library-helper,.library-summary-card .label,.library-summary-card .desc) {
+   color:var(--theme-muted);
+ }
+ html[data-theme="dark"] body[data-member-flow="documents"] :is(.detail-content table,.detail-content thead,.detail-content th) {
+   background:var(--theme-surface-alt) !important;color:var(--theme-text) !important;border-color:var(--theme-border);
+ }
+ html[data-theme="dark"] body[data-member-flow="documents"] :is(.revision-summary-footer,.detail-content .chapter-title,.detail-content .section-title) {
+   background:var(--theme-surface-alt);color:var(--theme-text);border-color:var(--theme-border);
+ }
+ html[data-theme="dark"] body[data-member-flow="documents"] :is(.list-item a,.attachments-list a) {color:var(--theme-link)}
+ @media(max-width:460px) {
+   body[data-member-flow="signup"] .signup-consent-row {gap:6px}
+   body[data-member-flow="signup"] .signup-term-open {padding-inline:8px}
+   body[data-member-flow="documents"] :is(.detail-title,.list-title,.attachment-list a) {overflow-wrap:anywhere}
+ }
+}

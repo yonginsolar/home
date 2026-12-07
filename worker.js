@@ -16,6 +16,7 @@ const COOPCO_BOOT_ASSETS=new Set([
   '/coopco/coopco_app.js?v=21','/coopco/coopco_app.js?v=22','/coopco/coopco_app.js?v=23','/coopco/coopco_app.js?v=24',
   '/coopco/coopco_app.js?v=25','/coopco/coopco_app.js?v=26','/coopco/coopco_app.js?v=27',
   '/coopco/coopco_app.js?v=28','/coopco/coopco.css?v=12',
+  '/coopco/coopco_app_v29.js?v=1',
   '/shared/theme.js?v=20261026-focus-2','/shared/member_portal_widgets_v1.js?v=1','/shared/member_portal_widgets_v1.css?v=1',
   '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3','/coopco/coopco_promo_v4.js?v=4',
   '/coopco/coopco_promo_v5.js?v=5'
@@ -56,6 +57,7 @@ const COOPCO_ASSETS=new Set([
   '/shared/coopco_promo_blocks.js','/shared/coopco_promo_blocks.css',
   '/shared/coopco_promo_blocks_v3.js','/coopco/coopco_promo_images.css',
   '/shared/theme.js','/shared/member_portal_widgets_v1.js','/shared/member_portal_widgets_v1.css',
+  '/coopco/coopco_app_v29.js','/shared/number_input.js',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
   COOPCO_SDK,
   '/coopco/external_upload.js','/coopco/external_upload.css','/coopco/external_workbook.js',
@@ -67,13 +69,14 @@ const BRAND_API='https://ifdqlwxgqgsvnawmhlfc.supabase.co/rest/v1/rpc/get_public
 const BRAND_KEY='sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
 const BRAND_PREFIX='https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/';
 const REFERRAL_SEARCH_API='https://ifdqlwxgqgsvnawmhlfc.supabase.co/rest/v1/rpc/signup_referral_search';
-const REFERRAL_SEARCH_HOSTS=new Set(['yonginsolar.kr','www.yonginsolar.kr','hcrec.kr','www.hcrec.kr']);
 const referralReply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{
  'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
  'X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer'
 }});
 async function signupReferralSearch(request,env,url,hostname){
- if(url.protocol!=='https:'||url.port||!REFERRAL_SEARCH_HOSTS.has(hostname)||url.search)
+ // The upstream RPC requires the existing trusted gateway and resolves this
+ // exact request host to an active, feature-enabled cooperative.
+ if(url.protocol!=='https:'||url.port||!hostname||hostname.startsWith('erp.')||url.search)
    return referralReply(404,{status:'unavailable'});
  if(request.method!=='POST')return referralReply(405,{status:'unavailable'});
  if(request.headers.get('Origin')!==url.origin||!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))
