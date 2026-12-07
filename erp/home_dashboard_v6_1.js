@@ -8,6 +8,7 @@
     return node;
   };
   const format = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1});
+  const capacityFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 3});
   const num = (value, unit) => Number.isFinite(value) ? format.format(value) + unit : '';
   const signed = (value, unit) => Number.isFinite(value) ? (value > 0 ? '+' : '') + num(value, unit) : '';
   const first = (...parts) => parts.filter(Boolean).join(' · ');
@@ -217,7 +218,7 @@
         bottom.append(cardM.root);
       }
       if(plants&&Array.isArray(plants.list)) {
-        const cardP=card('발전소 · 부지 현황','plants');
+        const cardP=card('발전소 현황','plants');
         const allGood=plants.operating>0&&plants.normal===plants.operating;
         if(plants.alerts>0)cardP.head.append(badge('● '+num(plants.alerts,'개소')+' 점검 필요','alert'));
         else if(allGood)cardP.head.append(badge('● 이상 없음','good'));
@@ -235,8 +236,9 @@
           cardP.body.append(line);
         }
         if(plants.count>plants.list.length) cardP.body.append(el('p','hd-muted','외 '+num(plants.count-plants.list.length,'곳')));
+        const totalCapacity=Number.isFinite(plants.total_capacity_kw)?capacityFormat.format(plants.total_capacity_kw):'—';
         cardP.foot([
-          Number.isFinite(plants.suggestions)&&link('부지 제안 '+num(plants.suggestions,'건'),'/map.html','hd-foot-link'),
+          Number.isFinite(plants.count)&&el('strong','hd-plant-total','총 '+num(plants.count,'개소')+' · '+totalCapacity+' kW'),
           plants.can_edit&&link('발전소 관리',plantBase,'hd-foot-link')
         ]);
         bottom.append(cardP.root);

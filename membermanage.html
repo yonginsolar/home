@@ -20,7 +20,7 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/member_portal_layout_v3.js?v=2.1.1" integrity="sha384-Q6f0Rv1YDZDExitFTe2+0jTgukNJ5ahkbH9Vjk5zlcLFUr4aPkItpNfcKFtevLqu" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.286 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.287 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -552,7 +552,6 @@ gap: 2px;
 }
 .quick-btn { width: 100%; font-weight: 700; margin-top: auto; font-size: 0.85rem; padding: 6px 8px; }
 .quick-blue { background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border-color: #bfdbfe; }
-.quick-orange { background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); border-color: #fed7aa; }
 .quick-green { background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); border-color: #a7f3d0; }
 .quick-purple { background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%); border-color: #ddd6fe; }
 .quick-gray { background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-color: #e2e8f0; }
@@ -2022,13 +2021,6 @@ NO. <span id="infoMemberId">-</span>
     </div>
   </div>
   <div class="quick-col hidden">
-    <div id="quickSolarCard" class="quick-card quick-orange">
-      <div class="quick-title"><i class="bi bi-sun-fill me-1"></i>태양광 부지</div>
-      <div class="quick-desc">유휴부지 제안</div>
-      <button onclick="goToSolarMap()" class="quick-btn btn btn-warning">지도 열기</button>
-    </div>
-  </div>
-  <div class="quick-col hidden">
     <div id="quickMinutesSignCard" class="quick-card quick-purple hidden" hidden>
       <span id="signTodoBadge" class="quick-attention-badge hidden">!</span>
       <div class="quick-title"><i class="bi bi-pen me-1"></i>전자서명</div>
@@ -2896,7 +2888,7 @@ if(!portalFamilyListView || portalFamilyListView.owner!==state.owner)void loadFa
 else syncPortalFamilyListUi();
 }
 if(key!=='activity'||state.activity)return;
-state.activity=true;checkSolarMapVisibility(portalDocumentRoles);void loadQuizPilotEntry();void loadBoard('free',null,20);
+state.activity=true;void loadQuizPilotEntry();void loadBoard('free',null,20);
 if(typeof Badges==='undefined')return;
 try {
 if(state.member===getRootMemberProfileId())await loginBadgeGrantRun?.promise;
@@ -9204,7 +9196,6 @@ const current = () => revision === portalProfileLoadRevision && actor === curAut
     && coop === currentMemberCoopId && curMem?.id === member.id;
 
 const voteCard = document.getElementById('quickVoteCard');
-const solarCard = document.getElementById('quickSolarCard');
 const minutesSignCard = document.getElementById('quickMinutesSignCard');
 const proxyCard = document.getElementById('quickAssemblyProxyCard');
 const minutesViewCard = document.getElementById('quickMinutesViewCard');
@@ -9279,9 +9270,8 @@ if (ownProfile()) {
     });
 }
 
-// 선거/태양광 노출은 기존 로직에서 제어 (카드 DOM만 여기서 초기화)
+// 선거 노출은 기존 로직에서 제어 (카드 DOM만 여기서 초기화)
 setQuickCardVisible(voteCard, false);
-setQuickCardVisible(solarCard, false);
 }
 
 async function loadAuditPortalEntry(member, card, setVisible) {
@@ -13952,72 +13942,6 @@ window.location.href = 'minutes/minutes_sign.html';
 // [기존 유지/확인] 취소 기능
 // 기존 코드에 cancelApp 함수가 있었는데, 로직은 그대로 쓰셔도 됩니다.
 // 다만 status='cancelled'로 업데이트하는지 확인하세요.
-
-// -----------------------------------------------------------------------------
-// [신규] 태양광 지도 버튼 노출 제어 (관리자 프리패스 기능 포함)
-// -----------------------------------------------------------------------------
-// -----------------------------------------------------------------------------
-// [수정] 태양광 지도 버튼 노출 제어 (임원/관리자 정의 반영)
-// -----------------------------------------------------------------------------
-async function checkSolarMapVisibility(myRoles) {
-const card = document.getElementById('quickSolarCard');
-if (!card) return;
-const setQuickCardVisible = (cardEl, visible) => {
-    if (!cardEl) return;
-    const wrapper = cardEl.parentElement;
-    if (wrapper) wrapper.classList.toggle('hidden', !visible);
-    cardEl.classList.toggle('hidden', !visible);
-    updateQuickLinksLayout();
-};
-
-if (isSiteMemberPortalProfile()) {
-setQuickCardVisible(card, false);
-return;
-}
-
-try {
-// 1. 관리자/임원 권한 확인 (프리패스 조건)
-
-// 조건 A: coop_members 테이블의 role이 'admin'인가?
-const isAdmin = (curMem && curMem.role === 'admin');
-
-// 조건 B: coop_officials 테이블(myRoles)에 'executive'가 포함되어 있는가?
-// (loadDashboardData에서 member_id 텍스트 기준으로 이미 조인해왔음)
-const isExecutive = myRoles && myRoles.includes('executive');
-
-// 관리자거나 임원이면 -> DB 스위치 무시하고 무조건 노출
-if (isAdmin || isExecutive) {
-setQuickCardVisible(card, true);
-return;
-}
-
-// 2. 일반 조합원: DB 스위치(ref_company_info) 확인
-// [2026-03-15] tenant hardening: service_solar_map 스위치도 현재 조합 범위에서만 읽는다.
-const { data } = await _supabase
-.from('ref_company_info')
-.select('value')
-.eq('coop_id', currentMemberCoopId || await getCurrentMemberCoopId())
-.eq('key', 'service_solar_map')
-.single();
-
-// 값이 'TRUE' (대소문자 무관) 일 때만 공개
-if (data && String(data.value).toUpperCase() === 'TRUE') {
-setQuickCardVisible(card, true);
-} else {
-setQuickCardVisible(card, false); // 닫혀있으면 숨김
-}
-
-} catch (e) {
-CoopSafeLog.error("Solar Map Check Error:", e);
-setQuickCardVisible(card, false); // 에러 시 안전하게 숨김
-}
-}
-
-// [신규] 지도 페이지 이동 함수
-function goToSolarMap() {
-// 새 창으로 열기
-window.open('map.html', '_blank', 'noopener,noreferrer');
-}
 
 async function openDocumentBox(tab = 'ALL', noticeId = null) {
 if (!isCoopRuntimeModuleEnabled('documents') && !isCoopRuntimeModuleEnabled('site_admin')) {
