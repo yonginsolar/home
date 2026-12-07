@@ -55,7 +55,16 @@
     const footer=el('div','hd-foot');
     root.append(head,body,footer);
     return {root,body,foot(items) {
-      for (const text of items.filter(Boolean)) footer.append(el('span','',text));
+      for (const text of items.filter(Boolean)) {
+        const item=el('span','',text);
+        if(text.startsWith('✓ ')){
+          item.className='hd-done';
+          const check=el('span','hd-done-mark','✓');
+          check.setAttribute('aria-hidden','true');
+          item.replaceChildren(check,document.createTextNode(text.slice(1)));
+        }
+        footer.append(item);
+      }
     }};
   }
   function kpi(title, value, sub, tag, href, kind, tone) {
@@ -69,10 +78,12 @@
     root.append(head,body,el('div','hd-foot',sub));
     return root;
   }
-  function detail(body, label, value) {
+  function detail(body, label, value, tone) {
     if (!value) return;
     const row=el('div','hd-row');
-    row.append(el('span','hd-muted',label),el('strong','hd-value',value));
+    const amount=el('strong','hd-value',value);
+    if(tone) amount.dataset.tone=tone;
+    row.append(el('span','hd-muted',label),amount);
     body.append(row);
   }
   const formLabels = Object.freeze({expense:'지출결의서',leave:'휴가 신청',proposal:'일반품의서',notice:'공문'});
@@ -139,8 +150,13 @@
         const node=item.run?el('button','hd-row hd-action'):link(null,item.href,'hd-row hd-action');
         if(item.run){node.type='button';node.onclick=()=>item.run(node);}
         node.dataset.task=item.key;
-        node.append(el('span','',item.label),badge(item.note||num(item.count,item.key.startsWith('contract_')?'명':'건'),
-          ['meeting','setup'].includes(item.key)?'due':'active'));
+        const actions=el('span','hd-task-actions');
+        const actionLabel=el('span','hd-task-cta','확인');
+        // The row is the only link/button; its visual affordance adds no tab stop.
+        actionLabel.setAttribute('aria-hidden','true');
+        actions.append(badge(item.note||num(item.count,item.key.startsWith('contract_')?'명':'건'),
+          ['meeting','setup'].includes(item.key)?'due':'active'),actionLabel);
+        node.append(el('span','',item.label),actions);
         todo.body.append(node);
       }
       if (!pending.length) todo.body.append(el('p','hd-empty','현재 처리 대기 중인 항목이 없습니다.'));
@@ -164,7 +180,8 @@
         const copy=el('span','hd-event');
         copy.append(el('strong','',title),el('span','hd-muted',first(md(row.date),types[row.kind])));
         const deadline=dateBadge(row.date,today);
-        node.append(copy,badge(row.ended===true?'종료':deadline||'진행 중',row.ended===true?'neutral':deadline?'due':'active'));
+        node.append(copy,badge(row.ended===true?'종료':deadline||'진행 중',
+          row.ended===true?'neutral':deadline==='오늘'?'today':deadline?'due':'active'));
         timeline.body.append(node);
       }
       if (!timeline.body.childElementCount) timeline.body.append(el('p','hd-empty','표시할 일정이 없습니다.'));
@@ -175,9 +192,9 @@
         const cardM=card('조합원 · 출자금','members');
         detail(cardM.body,'정상 조합원',num(m.active,'명'));
         detail(cardM.body,'탈퇴 조합원',num(m.withdrawn,'명'));
-        detail(cardM.body,'납입 출자금',num(m.capital,'원')||'장부 내역 없음');
+        detail(cardM.body,'납입 출자금',num(m.capital,'원')||'장부 내역 없음',Number.isFinite(m.capital)?'capital':'');
         detail(cardM.body,'이달 신규 가입',num(m.joined,'명'));
-        detail(cardM.body,'이달 출자금 변동',signed(m.capital_delta,'원'));
+        detail(cardM.body,'이달 출자금 변동',signed(m.capital_delta,'원'),m.capital_delta>0?'increase':m.capital_delta<0?'decrease':'');
         cardM.foot([Number.isFinite(m.staff)&&'재직 직원 '+num(m.staff,'명')]);
         bottom.append(cardM.root);
       }
