@@ -39,6 +39,12 @@
     return Object.freeze({group,key,label,selector,aliases:Object.freeze(aliases),right,menu,route,module,baseRight});
   });
   const byKey = new Map(items.map(x=>[x.key,x]));
+  // Home shortcuts are explicit one-shot intents, not additional search tabs.
+  const compose=byKey.get('approval-compose');
+  for(const [key,form] of [['expense','지출결의'],['leave','휴가'],['proposal','일반품의'],['notice','공문']]){
+    const id='approval-form-'+key;
+    byKey.set(id,Object.freeze({...compose,key:id,form}));
+  }
   const normalizedPath = u => u.pathname.replace(/\/$/,'').replace(/\.html$/,'');
   const href = (route,key) => `${route}#erp-feature-${key}`;
   function sameRoute(tab,value){
@@ -56,6 +62,8 @@
     if(!tab||!runtime?.coop_id||runtime.is_active===false||runtime.modules?.[tab.module]===false)return false;
     const p=Array.isArray(runtime.base_effective_permissions)?runtime.base_effective_permissions:runtime.effective_permissions;
     if(!Array.isArray(p)||[tab.baseRight,tab.right].some(r=>r&&!p.includes(r)))return false;
+    if(tab.form&&(!Array.isArray(runtime.effective_permissions)
+      ||[tab.baseRight,tab.right].some(r=>!runtime.effective_permissions.includes(r))))return false;
     if(tab.group==='governance'&&!['member.admin','site.admin','minutes.manage'].some(r=>p.includes(r)))return false;
     if(tab.group==='members'&&runtime.runtime_profile==='site_member'
       &&(tab.key==='member-funds'||runtime.module_access?.member_admin!==true))return false;
@@ -75,6 +83,19 @@
     }
     return node;
   }
+  function applyApprovalForm(tab,doc,hasEdits){
+    const child=doc?.defaultView,select=doc?.querySelector('#draftForm #appCategory');
+    if(!tab.form||!child||!select)return 'unavailable';
+    if(select.value===tab.form)return 'ready';
+    if(typeof child.hasMeaningfulApprovalDraftContentForReplacement!=='function'
+      ||hasEdits()||child.hasMeaningfulApprovalDraftContentForReplacement({ignoreAutomaticNoticeTitle:true}))return 'draft';
+    const option=[...select.options].find(node=>node.value===tab.form);
+    if(select.disabled||!option||option.disabled||option.hidden||option.parentElement?.disabled
+      ||!child.isApprovalDocEnabledForCurrentProfile?.(tab.form))return 'unavailable';
+    select.value=tab.form;
+    select.dispatchEvent(new child.Event('change',{bubbles:true}));
+    return select.value===tab.form?'ready':'unavailable';
+  }
   const fromKey=key=>byKey.get(key);
   function activeTab(doc){
     return items.find(tab=>visibleControl(tab,doc)?.matches('.active,[aria-selected="true"]'))||null;
@@ -86,5 +107,5 @@
       .map(t=>({key:'tab:'+t.key,label:t.label,section:menus.get(t.menu),aliases:t.aliases,
         run:()=>run(t.group==='governance'?'/minutes/meeting_workspace.html':href(t.route,t.key))}));
   }
-  window.ErpWorkspaceFeatureTabs=Object.freeze({fromKey,href,intent,sameRoute,usable,entries,visibleControl,activeTab});
+  window.ErpWorkspaceFeatureTabs=Object.freeze({fromKey,href,intent,sameRoute,usable,entries,visibleControl,activeTab,applyApprovalForm});
 })();

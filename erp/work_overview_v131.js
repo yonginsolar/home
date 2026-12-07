@@ -1,4 +1,4 @@
-/* v1.3.1 — Resume interrupted setup checks within the current work scope. */
+/* v1.4.0 — Use the home dashboard snapshot and preserve lazy setup/task details. */
 (function (host) {
  'use strict';
  const links = Object.freeze({
@@ -44,6 +44,17 @@
   let dialog=null,dialogReturnFocus=null,disposed=false,summaryPending=null,readSequence=0,lastTaskTicket=0,lastSetupTicket=0,contractListGeneration=0,contractListController=null;
   let taskCountsReady=false,refreshAttemptAt=null,changeRevision=0,queuedChange=false;
   const current=()=>!disposed&&key()===owner&&!!owner&&container.isConnected&&!container.closest('.hidden');
+  const taskActions=Object.fromEntries(Object.entries(links).map(([k,[label,href]])=>[k,{
+   label,href,run: href&&!['receipts','material'].includes(k)?null:()=>openDashboardTask(k)
+  }]));
+  taskActions.setup={run:()=>{
+   if(!current())return;
+   const root=panels.get('setup').root;
+   if(!root.hidden){root.open=true;root.querySelector('summary')?.focus();}
+  }};
+  const dashboard=options.dashboard&&owner
+   ?host.ErpHomeDashboard?.mount(options.dashboard,{retry:()=>void refresh(),tasks:taskActions,runtime:options.runtime})
+   :null;
   function ensureScope(){
    if(disposed)return false;
    const next=key();
@@ -94,9 +105,13 @@
    if(section==='summary'||section==='tasks')lastTaskTicket=ticket;
    if(section==='summary'||section==='setup')lastSetupTicket=ticket;
    try{
-    const requested=section==='tasks'?'tasks_v2':section;
-    const request=Promise.resolve().then(()=>{const q=options.client.rpc('erp_get_work_overview_assembly',{p_section:requested});return q.abortSignal?q.abortSignal(controller.signal):q;});
-    const response=await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('READ_TIMEOUT'));},15000);})]);
+    const requested=['tasks','targets'].includes(section)?'tasks_v2':section;
+    const home=section==='summary'&&dashboard;
+    const request=Promise.resolve().then(()=>{
+     const q=home?options.client.rpc('erp_get_home_dashboard_snapshot'):options.client.rpc('erp_get_work_overview_assembly',{p_section:requested});
+     return q.abortSignal?q.abortSignal(controller.signal):q;
+    });
+    const response=await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('READ_TIMEOUT'));},dashboard?10000:15000);})]);
     if(!current())throw Error('SCOPE_CHANGED');
     if(response.error)throw Object.assign(Error('READ_FAILED'),{code:response.error.code,status:response.status??response.error.status});
     const data=response.data;
@@ -147,6 +162,7 @@
    refreshAttemptAt=Date.now();
    const panel=panels.get('tasks'),revision=changeRevision;
    panel.markStale();closeDialog(true);
+   dashboard?.showState('loading');
    if(!taskCountsReady){
     panel.badge.textContent='확인 중…';panel.badge.className='small text-muted ms-2';options.onTasks?.(null,'loading');
    }
@@ -157,13 +173,15 @@
     const {data,ticket}=await read('summary');
     setupVisibility(data.setup,ticket,true);
     if(revision===changeRevision&&counts(data,ticket)){
-     if(panel.root.open&&ticket===lastTaskTicket)await panel.load(true);
+     if(dashboard)dashboard.set(data);
+     else if(panel.root.open&&ticket===lastTaskTicket)await panel.load(true);
      else if(!panel.hasRows())panel.status.textContent=data.items.some(item=>item.count>0)?'대기 건수를 확인했습니다. 펼치면 목록을 볼 수 있습니다.':'현재 확인할 대기 업무가 없습니다.';
     }
    }catch(error){if(current()){
     if(revision===changeRevision){
      panel.pauseDetail();
      failTasks(attemptTicket,'대기 건수와 설정 상태를 확인하지 못했습니다. 다시 확인해 주세요.',error);
+     if(dashboard){dashboard.showState('error');taskCountsReady=false;options.onTasks?.(null,'failed');}
     }
     const setup=panels.get('setup');
     if(attemptTicket>=lastSetupTicket){
@@ -181,6 +199,40 @@
    contractListGeneration++;contractListController?.abort();contractListController=null;
    const closing=dialog,returnFocus=dialogReturnFocus;dialog=null;dialogReturnFocus=null;
    if(closing){closing.remove();if(restoreFocus)returnFocus?.();}
+  }
+  function openDashboardTask(task){
+   if(!ensureScope())return;
+   if(task==='badge_reply'){showBadgeReplies('tasks');return;}
+   if(task.startsWith('contract_')){showContractList(task,'tasks');return;}
+   if(!['receipts','material','assembly_audit'].includes(task))return;
+   showList(links[task][0],[],'tasks');
+   const opened=dialog,status=opened.querySelector('p'),list=el('div','d-grid gap-2');
+   const retry=el('button','btn btn-sm btn-outline-primary mb-2','다시 확인');retry.type='button';retry.hidden=true;
+   opened.insertBefore(retry,opened.lastChild);opened.insertBefore(list,opened.lastChild);
+   status.setAttribute('role','status');
+   let busy=false;
+   const live=()=>current()&&dialog===opened;
+   async function load(){
+    if(!live()||busy)return;
+    busy=true;retry.disabled=true;status.textContent='불러오는 중…';list.replaceChildren();
+    try{
+     const {data}=await read('targets');if(!live())return;
+     const item=data.items.find(row=>row.key===task);
+     const validId=id=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+     if(task==='assembly_audit'&&validId(item?.package_id)){
+      const a=el('a','border rounded p-2','감사에게 결산보고서 제출');
+      a.href='/minutes/meeting_workspace.html?assembly='+encodeURIComponent(item.package_id);list.append(a);
+     }else for(const x of item?.targets||[]){
+      if((x.event_id!=='unassigned'&&!validId(x.event_id))||!Number.isSafeInteger(x.count)||x.count<1)continue;
+      const a=el('a','border rounded p-2',String(x.label)+' · '+x.count.toLocaleString('ko-KR')+'건');
+      a.href='festival_receipts.html?work='+task+'&event='+encodeURIComponent(x.event_id);list.append(a);
+     }
+     retry.hidden=true;
+     status.textContent=list.childElementCount?'':'현재 확인할 대기 업무가 없습니다.';
+    }catch{if(live()){status.textContent='목록을 불러오지 못했습니다.';retry.hidden=false;}}
+    finally{busy=false;if(live())retry.disabled=false;}
+   }
+   retry.onclick=()=>void load();void load();
   }
   function showBadgeReplies(section){
    showList(links.badge_reply[0],[],section);const opened=dialog;
@@ -290,7 +342,7 @@
   function showList(title,entries,section){
    closeDialog();const opener=document.activeElement;
    const opened=dialog=el('dialog','border rounded p-4');dialog.style.cssText='width:min(560px,calc(100% - 32px));max-height:80vh;overflow:auto;word-break:keep-all';
-   dialogReturnFocus=()=>{if(current())(opener?.isConnected&&!opener.disabled?opener:panels.get(section)?.root.querySelector('summary'))?.focus({preventScroll:true});};
+   dialogReturnFocus=()=>{if(current())(opener?.isConnected&&!opener.disabled?opener:options.dashboard?.querySelector('[data-card="tasks"] h3')||panels.get(section)?.root.querySelector('summary'))?.focus({preventScroll:true});};
    const heading=el('h2','h5',title);heading.id='work-overview-dialog-title';dialog.setAttribute('aria-labelledby',heading.id);dialog.append(heading);
    if(!entries.length)dialog.append(el('p','text-secondary',title==='등록된 홈페이지·ERP 주소'?'등록된 주소가 없습니다.':'현재 확인할 대기 업무가 없습니다.'));
    for(const item of entries){const row=item.href?el('a','d-block border rounded p-3 mb-2',item.label):el('p','border rounded p-3 mb-2',item.label);if(item.href)row.href=item.href;dialog.append(row);}
@@ -450,7 +502,8 @@
    const body=el('div','pt-3'),status=el('p','small text-muted mb-2',''),list=el('div','d-grid gap-2');
    status.setAttribute('role','status');const retry=el('button','btn btn-sm btn-outline-secondary mt-2','다시 확인');retry.type='button';
    if(section==='setup')body.append(el('p','small mb-2','가입을 열기 전 설립목적·가입 개인정보 동의와 출자 기준을 확인해 주세요. 납입 계좌는 입금 안내에, 조합 직인은 출자증서에 사용됩니다. 이 점검표와 임시 권한 부여 종료는 별도입니다.'));
-   body.append(status,list,retry);root.append(heading,body);container.append(root);
+   body.append(status,list,retry);root.append(heading,body);
+   if(section==='setup'||!dashboard)container.append(root);
    if(section==='setup'){mountSetupPanel(root,status,list,retry);continue;}
    let needsDetail=true,detailPending=null,rendered=null;
    const syncRetry=()=>{const locked=!!(detailPending||summaryPending);retry.disabled=locked;list.querySelectorAll('button').forEach(button=>{button.disabled=locked;});};
@@ -510,7 +563,7 @@
   host.addEventListener('focus',resume);host.addEventListener('pageshow',resume);
   document.addEventListener('visibilitychange',resume);
   sections.push(()=>{host.removeEventListener('focus',resume);host.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume);});
-  binding={refresh,invalidate:()=>{disposed=true;controllers.forEach((_,c)=>c.abort());closeDialog();sections.forEach(fn=>fn());}};
+  binding={refresh,invalidate:()=>{disposed=true;controllers.forEach((_,c)=>c.abort());closeDialog();dashboard?.clear();sections.forEach(fn=>fn());}};
   // A single scoped count/status read; detailed targets and configuration remain lazy.
   Promise.resolve().then(()=>{if(!disposed)void refresh();});
  }

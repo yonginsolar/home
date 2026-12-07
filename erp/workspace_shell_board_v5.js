@@ -875,7 +875,19 @@
         if(!control){blocked();return;}
         if(finish()){
           if(tab.key==='mypage-preferences')targetDoc.dispatchEvent(new targetDoc.defaultView.CustomEvent('erp-mypage-open-settings'));
-          else if(!control.matches('.active,[aria-selected="true"]'))control.click();
+          else {
+            // Inspect the held composer before a tab click can change what's visible.
+            const draft=!!tab.form && changed(entry);
+            if(!control.matches('.active,[aria-selected="true"]'))control.click();
+            if(tab.form){
+              const result=tabs.applyApprovalForm(tab,targetDoc,()=>draft||changed(entry));
+              if(result!=='ready'){
+                const message=result==='draft'?'작성 중인 결재가 있어 기존 초안을 열었습니다.':'현재 사용할 수 없는 결재 양식입니다.';
+                if(typeof targetDoc.defaultView.showAlert==='function')targetDoc.defaultView.showAlert(message);
+                else {status.textContent=message;status.hidden=false;}
+              }
+            }
+          }
         }
       }).catch(blocked).finally(()=>{
         targetDoc?.removeEventListener('pointerdown',interrupted,true);
