@@ -4545,7 +4545,9 @@ async function initializeMeetingPage(request) {
     await boundedMeetingRead(()=>loadPackages());
   }});
   window.ErpWorkspaceTask.requestPrint = () => { if (!meetingEntryReady||pendingSection('documents')) return; return state.current?.meeting_type === 'BOARD' ? reviewedMeetingAction(printActiveDocument) : window.print(); };
-  const requestedAssembly=new URLSearchParams(location.search).get('assembly');
+  const entryParams=new URLSearchParams(location.search);
+  const requestedAssembly=entryParams.get('assembly');
+  const requestedPackage=entryParams.get('package_id');
   const boardRoute=window.ErpBoardFlow?.parse(location.href);
   if(!boardRoute&&window.CoopGovernanceTabs){
     const active=()=>state.runtime?.coop_id===runtime.coop_id&&state.session?.user?.id===request.userId&&!window.frameElement?.hidden;
@@ -4625,7 +4627,9 @@ async function initializeMeetingPage(request) {
       return true;
     };
   }
-  if(requestedAssembly&&state.packages.some(row=>row.id===requestedAssembly&&row.meeting_type==='GENERAL_ASSEMBLY')){
+  if(!boardRoute&&requestedPackage&&state.packages.some(row=>row.id===requestedPackage)){
+    await openPackage(requestedPackage,{internal:true});
+  }else if(!boardRoute&&requestedAssembly&&state.packages.some(row=>row.id===requestedAssembly&&row.meeting_type==='GENERAL_ASSEMBLY')){
     await openPackage(requestedAssembly,{internal:true});
   }
   window.ErpMeetingManual?.mount({button:$('meetingWorkflowGuide'),client:supabase,runtime,

@@ -15,7 +15,7 @@ Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
   <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.221 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.222 | admin_employee.html');</script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -49,7 +49,7 @@ Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
   <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
   <script src="leave_time.js?v=20261012-2"></script>
-  <script src="leave_ledger.js?v=20261129-extra-dates-1"></script>
+  <script src="leave_ledger.js?v=20261207-event-leave" integrity="sha384-3ntGcEpCFgGlIvVIdVa1KXoOdHSketSyLCywGGDdUgWBt45OWj93wtdF5cljacyA" crossorigin="anonymous"></script>
   <script src="sun_village_total_manager_admin.js?v=1.0.6" defer></script>
   <script src="employee_leave_report.js?v=1.0.4" defer></script>
 
@@ -233,6 +233,7 @@ Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
           <button type="button" class="btn btn-outline-secondary btn-sm" data-workspace-submenu onclick="openLedgerModal()">급여대장 보기</button>
           <button type="button" class="btn btn-outline-secondary btn-sm" onclick="openPayrollImportModal()">급여 엑셀 입력</button>
           <button type="button" class="btn btn-outline-secondary btn-sm" onclick="openBulkLeaveModal()">전체 휴가 관리</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="employeeEventLeaveButton" hidden>행사 추가 휴가</button>
         </div>
       </section>
       <section aria-labelledby="employeeOrgTools">
@@ -1066,6 +1067,72 @@ Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
     </div>
 </div>
 <script>
+let eventLeaveAssets = null;
+function loadEventLeaveAssets() {
+    if (eventLeaveAssets) return eventLeaveAssets;
+    function asset(kind, url, integrity) {
+        return window.ERPReadDeadline.run(signal => new Promise((resolve,reject) => {
+            const el=document.createElement(kind);
+            if(kind==='link'){el.rel='stylesheet';el.href=url;}else el.src=url;
+            el.integrity=integrity;el.crossOrigin='anonymous';
+            const settle=error=>{
+                el.onload=el.onerror=null;signal.removeEventListener('abort',cancel);
+                if(error){el.remove();reject(error);}else resolve(el);
+            };
+            const cancel=()=>settle(Error('EVENT_LEAVE_ASSET_TIMEOUT'));
+            el.onload=()=>settle();el.onerror=()=>settle(Error('EVENT_LEAVE_ASSET_FAILED'));
+            signal.addEventListener('abort',cancel,{once:true});document.head.append(el);
+        }));
+    }
+    eventLeaveAssets=Promise.allSettled([
+        asset('script','/erp/event_leave_v1.js?v=1.0.0','sha384-1EhLUEwfCnFbbBhbhvp6Ymc6q/PuIm6zOgjuoLqciCeRmivbzj3NY0xnkYtSinIE'),
+        asset('link','/erp/event_leave_v1.css?v=1.0.0','sha384-UHFxJWSTjJIQOoO+pxrhQU15nEM8P2849PRSygAXmExv9fi0LqL1kda63Hm7aVSp')
+    ]).then(values=>{
+        if(values.some(item=>item.status==='rejected')||window.ERPEventLeave?.version!=='1.0.0'){
+            values.forEach(item=>{if(item.status==='fulfilled')item.value.remove();});
+            eventLeaveAssets=null;throw Error('EVENT_LEAVE_ASSET_FAILED');
+        }
+        return window.ERPEventLeave;
+    });
+    return eventLeaveAssets;
+}
+let employeeEventLeaveView=null,employeeEventLeaveOpen=0;
+function enableEmployeeEventLeave() {
+    const opener=document.getElementById('employeeEventLeaveButton');
+    let dialog=null;
+    const stop=()=>{employeeEventLeaveOpen++;employeeEventLeaveView?.hide();if(dialog?.open)dialog.close();};
+    const ao=getHrSettingsOwner();
+    const owner=()=>!coopProfileAuthInvalidated&&ao===getHrSettingsOwner()&&dialog?.open&&!window.frameElement?.hidden?ao+'|'+hrAuthorizedUserId:'';
+    opener.hidden=false;
+    opener.onclick=async()=>{
+        if(ao!==getHrSettingsOwner()||window.frameElement?.hidden||coopProfileAuthInvalidated)return;
+        if(!dialog){
+            dialog=document.createElement('dialog');dialog.id='employeeEventLeaveDialog';dialog.setAttribute('aria-label','행사 추가 휴가');
+            const close=document.createElement('button');close.textContent='닫기';close.type='button';close.className='btn btn-outline-secondary mb-2';close.onclick=()=>dialog.close();
+            const contents=document.createElement('div');contents.id='employeeEventLeaveContents';
+            dialog.append(close,contents);document.body.append(dialog);
+            dialog.addEventListener('close',()=>{employeeEventLeaveOpen++;employeeEventLeaveView?.hide();});
+        }
+        if(!dialog.open)dialog.showModal();const open=++employeeEventLeaveOpen;
+        const contents=document.getElementById('employeeEventLeaveContents');
+        if(!employeeEventLeaveView)contents.textContent='행사 추가 휴가를 불러오는 중입니다.';
+        try{
+            const api=await loadEventLeaveAssets();if(open!==employeeEventLeaveOpen||!owner())return;
+            if(!employeeEventLeaveView)employeeEventLeaveView=api.mount({host:contents,sb:_supabase,mode:'hr',getOwner:owner,
+                navigate:url=>{stop();navigateEmployeeDetail(url);}});
+            await employeeEventLeaveView.show();
+        }catch(_){if(open===employeeEventLeaveOpen&&owner()){
+            contents.textContent='행사 추가 휴가를 불러오지 못했습니다. ';
+            const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline-secondary';retry.textContent='다시 시도';retry.onclick=opener.onclick;contents.append(retry);
+        }}
+    };
+    window.addEventListener('pagehide',stop,{once:true});
+    if(window.frameElement)new MutationObserver(r=>{if(window.frameElement.hidden||r.some(e=>e.oldValue===null))stop();})
+        .observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+    _supabase.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==hrAuthorizedUserId)){
+        stop();employeeEventLeaveView?.hide(true);employeeEventLeaveView=null;opener.hidden=true;
+    }});
+}
 const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
 const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -4069,6 +4136,7 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
 
     hrSettingsAuthorized = true;
     if (!window.ERPEmployeeSettingsView.isPage && hrRuntimeProfile !== 'site_member' && permissionSet.has('hr.admin')) {
+        if(!window.ExpoRuntimeBridge&&hrRuntimeGate.runtime?.is_erp_privileged!==false)enableEmployeeEventLeave();
         const aiButton = document.getElementById('employeeAiConnections');
         const frame = window.frameElement;
         let openEpoch = 0;

@@ -42,6 +42,24 @@ function buildApprovalWithholdingPrintSectionHtml(doc) {
     `;
 }
 
+function buildEventLeavePrintHtml(data) {
+    if (!data || !Array.isArray(data.rows)) return '';
+    const prior = new Map((data.old_rows || []).map(r => [r.emp_id,r]));
+    const next = new Map(data.rows.map(r => [r.emp_id,r]));
+    const deltas = new Map((data.deltas || []).map(r => [r.emp_id,r]));
+    const day = n => Number(n || 0).toLocaleString('ko-KR',{maximumFractionDigits:3})+'일';
+    const rows = [...new Set([...prior.keys(),...next.keys()])].map(id => {
+        const a=prior.get(id),b=next.get(id),c=deltas.get(id);
+        const delta=c?.day_minutes ? c.delta/c.day_minutes : Number(b?.days||0)-Number(a?.days||0);
+        return '<tr>'+[b?.name||a?.name,(b?.dates||a?.dates||[]).join(', '),day(a?.days),day(b?.days),
+            (delta>0?'+':'')+day(delta)].map(value=>'<td>'+escapeHtml(value||'')+'</td>').join('')+'</tr>';
+    }).join('');
+    return '<div class="section-title">행사 추가 휴가 · '+escapeHtml(data.title||'')+'</div>'
+        +'<table class="insurance-print-table" aria-label="행사 추가 휴가"><thead><tr>'
+        +['직원','근무일','기존 부여','변경 후','반영 차액'].map(s=>'<th scope="col">'+s+'</th>').join('')
+        +'</tr></thead><tbody>'+rows+'</tbody></table>';
+}
+
 function buildPhysicalPrintHtml(doc) {
     const rawType = String(doc.doc_type || '');
     const rawDrafter = String(doc.drafter_name || '');
@@ -330,7 +348,7 @@ function buildPhysicalPrintHtml(doc) {
             .attachment-error { color: #9f1239; }
             .execution-print { break-inside: avoid; }
             .attachment-sheet { max-width:190mm; margin:12mm auto 0; padding:0; background:#fff; }
-            .attachment-sheet header { font-size:10pt; line-height:1.3; margin-bottom:3mm; }
+            .attachment-sheet header { font-size:11pt; line-height:1.3; margin-bottom:3mm; }
             .attachment-sheet img { display:block; margin:0 auto; width:auto; height:auto; max-width:100%; max-height:247mm; object-fit:contain; }
             .text-end { text-align: right; }
             .text-center { text-align: center; }
@@ -454,6 +472,7 @@ function buildPhysicalPrintHtml(doc) {
             ${noticeMemoSectionHtml}
             <div class="section-title">${safeSectionHeading}</div>
             <div class="content-box">${renderedContent || emptyText}</div>
+            ${buildEventLeavePrintHtml(doc.event_leave_snapshot)}
             ${insuranceSectionHtml}
             ${withholdingSectionHtml}
             ${executionSectionHtml}
@@ -474,5 +493,5 @@ function buildPhysicalPrintHtml(doc) {
       </html>
     `;
 }
-root.ApprovalPrintTemplates = Object.freeze({version:'1.5.0',buildPhysicalPrintHtml});
+root.ApprovalPrintTemplates = Object.freeze({version:'1.5.1',buildPhysicalPrintHtml});
 })(window);

@@ -28,6 +28,8 @@
     const rootStatus=message=>{el('plantStatus').textContent=message;};
     const call=(p_action,p_payload={})=>client.rpc('coop_power_plants',{p_action,p_payload});
     const active=op=>!!op && editor.open && selected===op && op.token===ticket && op.owner===actor && verified && visible();
+    const targetPlant=new URLSearchParams(global.location.search).get('plant');
+    let targetPending=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(targetPlant||'');
     const normalized=status=>['건설중','건설 중','공사 중'].includes(String(status||'').trim())?'공사중':String(status||'').trim();
     const number=value=>value==null||value===''?null:Number(value);
     const readFields=()=>Object.fromEntries(keys.map(key=>{
@@ -232,7 +234,12 @@
         const dashboardUrl=publicInfo?.visible===true?plantUI.source(publicInfo.url):'';
         el('coopMonitorPublic').textContent=!scope.dashboard_id?'모니터 미연결':publicInfo?.visible?'공개 중':'비공개';
         link.hidden=!dashboardUrl;if(dashboardUrl)link.href=dashboardUrl;else link.removeAttribute('href');
-        el('plantAuthorized').hidden=false;rootStatus('');return true;
+        el('plantAuthorized').hidden=false;rootStatus('');
+        if(targetPending){
+          targetPending=false;
+          if(scope.plants.some(p=>p.id===targetPlant))void open(targetPlant);
+        }
+        return true;
       }).catch(()=>{if(current()){el('plantReload').hidden=false;rootStatus('목록을 확인하지 못했습니다.');}return false;})
         .finally(()=>{if(listRequest===work)listRequest=null;importView?.sync();});
       listRequest=work;importView?.sync();return work;
@@ -488,6 +495,7 @@
     }
     function invalidateScope(){
       pause();verified=false;scope=null;drafts.clear();writes.clear();opsDrafts.clear();opsWrites.clear();history?.clear();
+      targetPending=false;
       el('plantAuthorized').hidden=true;el('coopPlantCards').replaceChildren();el('coopMonitorCards').replaceChildren();setOps(null);
     }
     setupOps();

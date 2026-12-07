@@ -1063,11 +1063,16 @@
         var minutes=Number(item?.days)*480*(positive?1:-1);
         var toneClass = positive ? 'text-success' : 'text-danger';
         var prefix = minutes>0 ? '+' : '';
+        var event=item?.event_leave_info;
+        var rawEventId=Number(event?.approval_id);
+        var eventLink=Number.isSafeInteger(rawEventId)&&rawEventId>0&&event?.doc_no
+          ? ' · <a href="/erp/approval.html?doc='+rawEventId+'">'+escapeHtml(event.doc_no)+'</a>' : '';
         html += '<li>'+(row.date?'<time datetime="'+escapeHtml(row.date)+'">'+escapeHtml(formatDotDate(row.date))+'</time> · ':'')
           + '<span class="' + toneClass + ' fw-bold">[' + escapeHtml(item && item.adj_type || '') + ']</span> '
-          + escapeHtml(item && item.reason || '')
-          + ' (' + prefix + escapeHtml(formatReportAmount(minutes,Number(item?.basis_day_minutes)||480)) + ')'
-          + (item?.leave_kind==='extra'?'<div class="text-secondary small">추가 휴가 · 근로일 '+escapeHtml(Array.isArray(item.work_dates)&&item.work_dates.length?item.work_dates.join(', '):item.work_date||'')+' · 근로 '+Number(item.worked_minutes||0)/60+'시간 · 부여 '+Number(item.granted_minutes||0)/60+'시간</div>':'') + '</li>';
+          + escapeHtml(event?.title || item?.reason || '')
+          + ' (' + prefix + escapeHtml(formatReportAmount(minutes,Number(event?.day_minutes||item?.basis_day_minutes)||480)) + ')'
+          + (event?'<div class="text-secondary">행사 추가 휴가 · 근무일 '+escapeHtml(item.work_dates?.join(', ')||item.work_date||'')+eventLink+'</div>'
+            :item?.leave_kind==='extra'?'<div class="text-secondary small">추가 휴가 · 근로일 '+escapeHtml(Array.isArray(item.work_dates)&&item.work_dates.length?item.work_dates.join(', '):item.work_date||'')+' · 근로 '+Number(item.worked_minutes||0)/60+'시간 · 부여 '+Number(item.granted_minutes||0)/60+'시간</div>':'') + '</li>';
       });
     } else {
       html += '<li class="text-muted">- 없음 -</li>';

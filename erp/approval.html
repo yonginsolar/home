@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.201 | approval.html');</script>
+  <script>console.log('[Version] v1.2.202 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -52,11 +52,11 @@
   <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4"></script>
   <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=1.7.3" integrity="sha384-GarqMhEgE8EcdxCifzF9vhsqcvA3glI1mjjXa+M2UxMGqmVM/bmmbA45mGxqI+r5" crossorigin="anonymous"></script>
   <script src="approval_leave_document.js?v=1.1.3" integrity="sha384-ZfvgQvTsdlAIC8yY/mD9maNAbWScBUwJFjjFyHqAZK+k0hjI/oFaboxf36ie+Fs9" crossorigin="anonymous"></script>
-  <script src="leave_ledger.js?v=20261122-fifo-2"></script>
+  <script src="leave_ledger.js?v=20261207-event-leave" integrity="sha384-3ntGcEpCFgGlIvVIdVa1KXoOdHSketSyLCywGGDdUgWBt45OWj93wtdF5cljacyA" crossorigin="anonymous"></script>
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
   <script src="approval_permission_request.js?v=1.2.2"></script>
-  <script src="workflow_assets_meeting_v3.js?v=20261207-approval-phase2" integrity="sha384-f5riPtA1umkpc9/WdjM+z9o82wxy9O1+uKHFDUFtJAzP5r7uBRuSfG1fJxAcU2Ta" crossorigin="anonymous"></script>
+  <script src="workflow_assets_meeting_v3.js?v=20261207-event-leave" integrity="sha384-e/6hPr55jPDfz8U0Dgu7Cl6hY2nCol+z/LGzvJ+6WRubLwGNY5BnR5c7lNzJU8K7" crossorigin="anonymous"></script>
   <style>.permission-request-mode #btnSaveApprovalDraft, .permission-request-mode #divProxyTarget { display:none; } #permissionRequestPanel { word-break:keep-all; overflow-wrap:break-word; } .permission-request-rights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; } #btnSubmit,#btnSubmitFromPreview { min-width:8rem; } @media(max-width:575.98px) { .permission-request-rights { grid-template-columns:1fr; } }</style>
 
   <style>
@@ -994,7 +994,7 @@
       <div id="ap2Selected" class="ap2-selected" hidden>
         <h2 id="ap2SelectedType" tabindex="-1" class="h6 mb-0"></h2>
         <div class="ap2-line-choices">
-          <button id="ap2TopPreview" type="button" class="btn btn-sm btn-outline-secondary" onclick="openApprovalSubmitPreview()">🖨️ A4 미리보기</button>
+          <button id="ap2TopPreview" type="button" class="btn btn-sm btn-outline-secondary" onclick="openApprovalSubmitPreview()">🖨️ 상신 미리보기</button>
           <button id="ap2ChangeType" type="button" class="btn btn-sm btn-outline-secondary">다른 문서 선택</button>
         </div>
       </div>
@@ -1732,6 +1732,12 @@
         </div>
       </details>
 
+      <div class="mb-3" id="approvalEventLeaveGroup" hidden>
+        <button type="button" class="btn btn-outline-secondary" id="approvalEventLeaveOpen" aria-controls="approvalEventLeavePanel" aria-expanded="false" onclick="toggleApprovalEventLeave()">행사 참여 직원 추가 휴가</button>
+        <button type="button" class="btn btn-outline-secondary" id="approvalEventLeaveRemove" hidden onclick="removeApprovalEventLeave()">행사 휴가 제외</button>
+        <input type="hidden" id="approvalEventLeaveValue">
+        <div id="approvalEventLeavePanel" class="mt-2" hidden></div>
+      </div>
       <div class="mb-3 approval-draft-part" id="permissionRequestBody" data-approval-draft-section tabindex="-1" role="group" aria-labelledby="approvalDraftBodyLabel">
         <div class="d-flex justify-content-between align-items-center mb-1">
           <span id="approvalDraftBodyLabel" class="small text-muted fw-bold m-0">본문</span>
@@ -1849,7 +1855,7 @@
       </section>
 
       <div class="approval-draft-actions">
-        <button type="button" class="btn btn-outline-secondary px-3 fw-bold" id="btnSubmitPreview" onclick="openApprovalSubmitPreview()">🖨️ A4 미리보기</button>
+        <button type="button" class="btn btn-outline-secondary px-3 fw-bold" id="btnSubmitPreview" onclick="openApprovalSubmitPreview()">🖨️ 상신 미리보기</button>
         <button type="submit" class="btn btn-primary px-4 fw-bold" id="btnSubmit">상신하기</button>
       </div>
     </form>
@@ -1979,6 +1985,131 @@ const _supabaseEdge = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 const APPROVAL_HTML2PDF_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js';
 
 let myInfo = null;
+let eventLeaveAssets = null;
+function loadEventLeaveAssets() {
+    if (eventLeaveAssets) return eventLeaveAssets;
+    function asset(kind, url, integrity) {
+        return window.ERPReadDeadline.run(signal => new Promise((resolve,reject) => {
+            const el=document.createElement(kind);
+            if(kind==='link'){el.rel='stylesheet';el.href=url;}else el.src=url;
+            el.integrity=integrity;el.crossOrigin='anonymous';
+            const settle=error=>{
+                el.onload=el.onerror=null;signal.removeEventListener('abort',cancel);
+                if(error){el.remove();reject(error);}else resolve(el);
+            };
+            const cancel=()=>settle(Error('EVENT_LEAVE_ASSET_TIMEOUT'));
+            el.onload=()=>settle();el.onerror=()=>settle(Error('EVENT_LEAVE_ASSET_FAILED'));
+            signal.addEventListener('abort',cancel,{once:true});document.head.append(el);
+        }));
+    }
+    eventLeaveAssets=Promise.allSettled([
+        asset('script','/erp/event_leave_v1.js?v=1.0.0','sha384-1EhLUEwfCnFbbBhbhvp6Ymc6q/PuIm6zOgjuoLqciCeRmivbzj3NY0xnkYtSinIE'),
+        asset('link','/erp/event_leave_v1.css?v=1.0.0','sha384-UHFxJWSTjJIQOoO+pxrhQU15nEM8P2849PRSygAXmExv9fi0LqL1kda63Hm7aVSp')
+    ]).then(values=>{
+        if(values.some(item=>item.status==='rejected')||window.ERPEventLeave?.version!=='1.0.0'){
+            values.forEach(item=>{if(item.status==='fulfilled')item.value.remove();});
+            eventLeaveAssets=null;throw Error('EVENT_LEAVE_ASSET_FAILED');
+        }
+        return window.ERPEventLeave;
+    });
+    return eventLeaveAssets;
+}
+let approvalEventLeaveView=null,approvalEventLeaveDraft=null,approvalEventLeaveOwner='',approvalEventLeaveEpoch=0;
+function approvalEventLeaveAllowed() {
+    return approvalBootstrapReady&&canPerform('approval.submit')&&!window.ExpoRuntimeBridge&&!getMeetingApprovalRoute()
+        &&getCurrentDraftMainType()==='일반품의'&&!document.getElementById('chkProxy')?.checked;
+}
+function syncApprovalEventLeave() {
+    const group=document.getElementById('approvalEventLeaveGroup'),panel=document.getElementById('approvalEventLeavePanel');
+    const owner=getApprovalActionOwner();
+    if(approvalEventLeaveOwner&&approvalEventLeaveOwner!==owner)resetApprovalEventLeave();
+    group.hidden=!approvalEventLeaveAllowed();
+    document.getElementById('approvalEventLeaveRemove').hidden=!approvalEventLeaveDraft;
+    if(group.hidden&&!panel.hidden)pauseApprovalEventLeave();
+}
+function pauseApprovalEventLeave() {
+    ++approvalEventLeaveEpoch;approvalEventLeaveView?.hide();
+    document.getElementById('approvalEventLeavePanel').hidden=true;
+    document.getElementById('approvalEventLeaveOpen').setAttribute('aria-expanded','false');
+}
+function setApprovalEventLeaveDraft(value,notify=false) {
+    approvalEventLeaveDraft=value||null;
+    const field=document.getElementById('approvalEventLeaveValue');
+    field.value=value?JSON.stringify(value):'';
+    document.getElementById('approvalEventLeaveRemove').hidden=!value;
+    if(notify)field.dispatchEvent(new Event('input',{bubbles:true}));
+}
+function resetApprovalEventLeave() {
+    pauseApprovalEventLeave();approvalEventLeaveView?.hide(true);approvalEventLeaveView=null;
+    approvalEventLeaveOwner='';setApprovalEventLeaveDraft(null);
+}
+async function removeApprovalEventLeave() {
+    const value=approvalEventLeaveDraft,owner=getApprovalActionOwner(),epoch=approvalEventLeaveEpoch;
+    if(!value||!await showConfirm('작성 중인 행사 휴가 내역을 제외할까요?',{title:'행사 추가 휴가'}))return;
+    if(value!==approvalEventLeaveDraft||owner!==getApprovalActionOwner()||epoch!==approvalEventLeaveEpoch||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
+    if(value.related_doc_id&&String(value.related_doc_id)===document.getElementById('relDocId')?.value)setApprovalRelatedDocLabel(null,'');
+    resetApprovalEventLeave();setApprovalEventLeaveDraft(null,true);syncApprovalEventLeave();
+    document.getElementById('approvalEventLeaveOpen')?.focus();
+}
+async function toggleApprovalEventLeave(openOnly=false,initialKey=null) {
+    if(!approvalEventLeaveAllowed()||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
+    const panel=document.getElementById('approvalEventLeavePanel');
+    if(!openOnly&&!panel.hidden){pauseApprovalEventLeave();return;}
+    const owner=getApprovalActionOwner(),epoch=++approvalEventLeaveEpoch;
+    const current=()=>owner&&owner===getApprovalActionOwner()&&approvalEventLeaveAllowed()
+        &&activeApprovalTab==='draft'&&!window.frameElement?.hidden&&!panel.hidden;
+    approvalEventLeaveOwner=owner;panel.hidden=false;
+    document.getElementById('approvalEventLeaveOpen').setAttribute('aria-expanded','true');
+    if(!approvalEventLeaveView)panel.textContent='행사 추가 휴가를 불러오는 중입니다.';
+    try {
+        const api=await loadEventLeaveAssets();
+        if(epoch!==approvalEventLeaveEpoch||!current())return;
+        if(!approvalEventLeaveView)approvalEventLeaveView=api.mount({host:panel,sb:_supabase,mode:'approval',getOwner:()=>current()?owner:'',
+            onDraft:value=>{
+                if(!current())return;
+                const previous=approvalEventLeaveDraft?.related_doc_id;
+                if(previous&&!value?.related_doc_id&&String(previous)===document.getElementById('relDocId')?.value)setApprovalRelatedDocLabel(null,'');
+                setApprovalEventLeaveDraft(value,true);
+            },
+            onRelated:(id,label)=>{if(current())setApprovalRelatedDocLabel(id,label);},loadInitial:initialKey});
+        await approvalEventLeaveView.show(approvalEventLeaveDraft);
+    } catch(_) {
+        if(epoch!==approvalEventLeaveEpoch||!current())return;
+        panel.textContent='행사 추가 휴가를 불러오지 못했습니다. ';
+        const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline-secondary';
+        retry.textContent='다시 시도';retry.onclick=()=>void toggleApprovalEventLeave(true,initialKey);panel.append(retry);
+    }
+}
+async function getApprovalEventLeaveReview() {
+    const value=approvalEventLeaveDraft;
+    if(!value||getCurrentDraftMainType()!=='일반품의')return null;
+    if(!approvalEventLeaveAllowed())throw Error('행사 추가 휴가는 담당자 본인 명의의 일반품의에서만 상신할 수 있습니다.');
+    if(value.related_doc_id&&toPositiveDocId(document.getElementById('relDocId')?.value)!==value.related_doc_id)
+        throw Error('수정결재에 원 결재 문서를 연결해 주세요.');
+    if(document.getElementById('approvalEventLeavePanel').hidden||!approvalEventLeaveView){
+        await toggleApprovalEventLeave(true);
+        if(!approvalEventLeaveView)throw Error('행사 추가 휴가를 다시 불러와 주세요.');
+    }
+    return approvalEventLeaveView.preview();
+}
+function appendApprovalEventLeaveSnapshot(container,doc) {
+    if(!doc?.event_leave_snapshot)return;
+    const node=window.ERPEventLeave?.snapshotNode(doc.event_leave_snapshot);
+    if(node){container.append(node);return;}
+    const pending=document.createElement('div');pending.textContent='행사 추가 휴가를 불러오는 중입니다.';container.append(pending);
+    const again=()=>void loadEventLeaveAssets().then(api=>{
+        if(pending.isConnected)pending.replaceWith(api.snapshotNode(doc.event_leave_snapshot)||document.createTextNode(''));
+    }).catch(()=>{
+        if(!pending.isConnected)return;
+        pending.textContent='행사 추가 휴가를 불러오지 못했습니다. ';
+        const b=document.createElement('button');b.type='button';b.className='btn btn-outline-secondary';b.textContent='다시 시도';b.onclick=again;pending.append(b);
+    });
+    again();
+}
+window.addEventListener('pagehide',pauseApprovalEventLeave);
+if(window.frameElement)new MutationObserver(records=>{
+    if(window.frameElement.hidden||records.some(r=>r.oldValue===null))pauseApprovalEventLeave();
+}).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
 let allUsers = [];
 let approvalEmployeeDirectoryState = 'idle';
 let approvalEmployeeDirectoryRevision = 0;
@@ -3483,6 +3614,7 @@ function collectApprovalDraftFormPayload() {
             leave_type: String(document.getElementById('leaveTypeSelect')?.value || '').trim(),
             proposal_subject: String(proposalSubjectEl?.value || '').trim(),
             proposal_subject_auto: proposalSubjectEl?.dataset?.autoGenerated === '1',
+            event_leave: category==='일반품의' ? approvalEventLeaveDraft : null,
             notice_subject: String(noticeSubjectEl?.value || '').trim(),
             notice_subject_auto: noticeSubjectEl?.dataset?.autoGenerated === '1',
             notice_receiver: String(document.getElementById('noticeReceiver')?.value || '').trim(),
@@ -4073,6 +4205,7 @@ function setApprovalSubmitProgress(attempt, phase, done = 0, total = 0, name = '
 
 function resetApprovalComposerForm(options = {}) {
     approvalDraftComposerEpoch++;
+    resetApprovalEventLeave();
     window.ServiceContractApproval?.clearDraft?.();
     approvalWorkspaceLineBaseline = null;
     resetApprovalInstructorWork();
@@ -4407,6 +4540,10 @@ async function loadApprovalDraftFromServer(draftId) {
         setApprovalBusinessTripRequestMode(restoreAsBusinessTripCancel ? 'cancel' : 'apply', { silent: true });
         if (leaveTypeEl && String(fields.leave_type || '').trim()) leaveTypeEl.value = String(fields.leave_type || '').trim();
         setApprovalRelatedDocLabel(String(fields.related_doc_id || '').trim(), String(fields.related_doc_label || '').trim());
+        if(effectiveCategory==='일반품의'&&fields.event_leave){
+            setApprovalEventLeaveDraft(fields.event_leave);
+            void toggleApprovalEventLeave(true);
+        }
         handleCategoryChange();
 
         if (effectiveCategory === '지출결의') {
@@ -12245,6 +12382,13 @@ window.onload = async function() {
         if(!userChangedTabDuringBoot)void openApprovalInstructorFromEducation();
     }
     if(!openingBoard&&!userChangedTabDuringBoot)void consumeApprovalPointsPayoutIntent();
+    const eventLeaveKey=!openingBoard&&!userChangedTabDuringBoot?new URLSearchParams(location.search).get('event_leave'):'';
+    if(/^(?:festival|participation|custom):[a-f0-9-]{32,36}$/.test(eventLeaveKey||'')&&canPerform('approval.submit')
+        &&!hasMeaningfulApprovalDraftContentForReplacement()){
+        if(initialTab!=='draft')switchTab('draft');
+        if(approvalPhase2?.chooseInitial('일반품의'))void toggleApprovalEventLeave(true,eventLeaveKey);
+    }
+    syncApprovalEventLeave();
     const entryTabRevision=approvalEntryTabRevision;
     const entryList=Promise.resolve().then(()=>{
         if(!openingBoard&&entryTabRevision===approvalEntryTabRevision&&!window.frameElement?.hidden)return loadApprovalTabData(initialTab,{render:true});
@@ -14292,6 +14436,8 @@ function restoreApprovalProxyDraft(draft,files){
     approvalDraftSavedState=draft?.baseline||'';approvalDraftLastSaveFailed=draft?.saveFailed===true;
     approvalDraftSaveUncertain=draft?.saveUncertain===true;
     setApprovalRelatedDocLabel(draft?.category===type?(f.related_doc_id||''):'',draft?.category===type?(f.related_doc_label||''):'');
+    resetApprovalEventLeave();
+    if(draft?.category===type&&type==='일반품의'&&f.event_leave)setApprovalEventLeaveDraft(f.event_leave);
     setApprovalMeetingNoticeLink(type==='공문'?draft?.meetingLink:null);
     restoreApprovalAnnualMode(f);
     renderLinePreview();renderRefPreview();updateFileList();
@@ -14300,7 +14446,7 @@ function restoreApprovalProxyDraft(draft,files){
     syncApprovalDraftStatusText();syncApprovalSubmitControls();
 }
 function hasParkedApprovalProxyDrafts(){
-    return [...approvalProxyDrafts.values()].some(d=>d.id||d.files.length||d.saved.length||d.body.trim()
+    return [...approvalProxyDrafts.values()].some(d=>d.id||d.files.length||d.saved.length||d.body.trim()||d.fields.event_leave
         ||d.fields.leave_start||d.fields.leave_range_start||d.fields.half_date||d.fields.single_leave_date
         ||d.fields.leave_items?.length||d.fields.leave_simple_clock?.start_date
         ||d.fields.leave_simple_clock?.work_correction||d.fields.leave_simple_clock?.work_editor);
@@ -15150,6 +15296,7 @@ function switchTab(tab, options = {}) {
     if(['upcoming','confirm'].includes(tab)&&!canOpenApprovalPhase2Tab(tab))return;
     if(activeApprovalTab !== String(tab || 'draft').trim()){
         leaveApprovalDraftReads();
+        pauseApprovalEventLeave();
         approvalPhase2?.leave();
         window.ServiceContractApproval?.pause?.(_supabase);
         cancelApprovalDocumentRead({dismiss:true});
@@ -15805,6 +15952,7 @@ function handleCategoryChange() {
     refreshApprovalExpenseForm();
     refreshApprovalPermissionForm();
     syncApprovalSubmitControls();
+    syncApprovalEventLeave();
 }
 
 async function changeApprovalMeetingNoticeKind({read=true}={}) {
@@ -16398,7 +16546,7 @@ async function appendApprovalRelatedDocSection(container, doc, isCurrent = () =>
 } // End of appendApprovalRelatedDocSection
 
 async function openApprovalSubmitPreview() {
-    let previewState;
+    let previewState,requestSnapshot;
     try {
         initializeApprovalRelatedModals();
         if (approvalSubmitAttempt || window.frameElement?.hidden) return;
@@ -16413,7 +16561,7 @@ async function openApprovalSubmitPreview() {
         const leaveBlock=getApprovalAnnualSubmitBlock() || getApprovalFormReadSubmitBlock();
         if(leaveBlock){showAlert(leaveBlock);return;}
         if(approvalInstructorMode()==='강사비')await prepareApprovalInstructorEvidence(true);
-        const source=captureApprovalSubmitSnapshot();
+        const source=requestSnapshot=captureApprovalSubmitSnapshot();
         if(source.draftVersion){
             approvalDraftPreviewVersionRead?.abort();
             const controller=new AbortController();
@@ -16434,7 +16582,10 @@ async function openApprovalSubmitPreview() {
                 return;
             }finally{if(approvalDraftPreviewVersionRead===controller)approvalDraftPreviewVersionRead=null;}
         }
+        const eventLeaveReview=await getApprovalEventLeaveReview();
+        if(!isApprovalSubmitSnapshotCurrent(source))return;
         const previewDoc = buildApprovalSubmitPreviewData();
+        if(eventLeaveReview)previewDoc.event_leave_snapshot=eventLeaveReview;
         cancelApprovalDocumentRead();
         currentViewingDocId = null;
         invalidateApprovalSubmitPreview();
@@ -16445,7 +16596,7 @@ async function openApprovalSubmitPreview() {
         modalTitleEl.textContent = "📄 상신 미리보기";
         contentEl.innerHTML = "";
         syncRelViewActionArea(null);
-        previewState = {snapshot:captureApprovalSubmitSnapshot(),ready:false,revision:++approvalRelViewRevision};
+        previewState = {snapshot:captureApprovalSubmitSnapshot(),doc:previewDoc,ready:false,revision:++approvalRelViewRevision};
         approvalSubmitPreviewState = previewState;
         const isCurrent = () => approvalSubmitPreviewState === previewState
             && previewState.revision === approvalRelViewRevision && isApprovalSubmitSnapshotCurrent(previewState.snapshot);
@@ -16503,6 +16654,7 @@ async function openApprovalSubmitPreview() {
         contentEl.appendChild(document.createElement("hr"));
         window.CoopApprovalLeaveDocument?.append(contentBox, {...previewDoc,status:'DRAFT'});
         contentEl.appendChild(contentBox);
+        appendApprovalEventLeaveSnapshot(contentEl,previewDoc);
         appendApprovalInsuranceSnapshotSection(contentEl, previewDoc);
         appendApprovalWithholdingSnapshotSection(contentEl, previewDoc);
         if (![CoopPermissionRequest.TYPE,'업무연락'].includes(previewDoc.doc_type)) contentEl.appendChild(amountEl);
@@ -16525,11 +16677,13 @@ async function openApprovalSubmitPreview() {
         ]);
         if (!isCurrent()) return;
         attachmentPlaceholder.replaceWith(attachmentViewerEl);
+        previewState.attachments=previewAttachments;
         previewState.attachmentError=attachmentError;
         previewState.ready = true;
         syncApprovalSubmitControls();
     } catch (error) {
-        if (previewState && approvalSubmitPreviewState !== previewState) return;
+        if ((previewState && approvalSubmitPreviewState !== previewState)
+            || (requestSnapshot&&!isApprovalSubmitSnapshotCurrent(requestSnapshot))) return;
         invalidateApprovalSubmitPreview();
         resetRelViewObjectUrls();
         try {
@@ -16564,7 +16718,7 @@ function captureApprovalSubmitSnapshot() {
     }
     return {owner:approvalSubmitOwner(),form,revision:approvalComposerInputRevision,draftVersion:getApprovalDraftVersion(),
         fingerprint:JSON.stringify([draft,annualCoverage,withholdingSources,
-            Array.from(form?.querySelectorAll('input,select,textarea') || []).filter(n=>n.type!=='file'&&!n.hasAttribute('data-approval-ui-only')).map(n=>[n.id,n.name,n.value,n.checked]),
+            Array.from(form?.querySelectorAll('input,select,textarea') || []).filter(n=>n.type!=='file'&&!n.hasAttribute('data-approval-ui-only')&&!n.closest('#approvalEventLeavePanel')).map(n=>[n.id,n.name,n.value,n.checked]),
             descriptors.map(n=>[n.kind,n.id,n.item?.rawRef,n.item?.displayName]),window.ServiceContractApproval?.snapshot() || null]),
         files:descriptors.filter(n=>n.kind==='local').map(n=>n.file)};
 }
@@ -16692,6 +16846,8 @@ function syncApprovalSubmitControls() {
     if(!previewButton)return;
     const preview=approvalSubmitPreviewState;
     const current=!!preview && isApprovalSubmitSnapshotCurrent(preview.snapshot);
+    const printButton=document.getElementById('btnPrintSubmitPreview');
+    if(printButton)printButton.disabled=!!approvalSubmitAttempt||!preview?.ready||!current||!!preview?.versionChanged||!!preview?.attachmentError;
     previewButton.disabled=!!approvalSubmitAttempt || pending || !preview?.ready || !current || !!submitBlock
         || !!preview?.versionChanged || !!preview?.attachmentError;
     previewButton.textContent=approvalSubmitAttempt?(approvalSubmitAttempt.progressLabel||'상신 준비 중…')
@@ -16708,10 +16864,55 @@ function renderApprovalSubmitPreviewActions(preview) {
     const footer=document.getElementById('relViewModalFooter'),buttons=document.getElementById('relViewActionButtons');
     if(!footer||!buttons)return;
     buttons.replaceChildren();
-    const close=document.createElement('button');close.type='button';close.className='btn btn-secondary btn-sm';close.textContent='닫기';close.onclick=()=>relViewModal.hide();
+    const close=document.createElement('button');close.type='button';close.className='btn btn-secondary btn-sm';close.textContent='수정하기';close.onclick=()=>relViewModal.hide();
+    const print=document.createElement('button');print.type='button';print.id='btnPrintSubmitPreview';print.className='btn btn-outline-secondary btn-sm';print.textContent='인쇄';print.onclick=()=>void printApprovalSubmitPreview(preview);
     const submit=document.createElement('button');submit.type='button';submit.id='btnSubmitFromPreview';submit.className='btn btn-primary btn-sm';submit.textContent='상신하기';submit.onclick=submitApprovalFromPreview;
-    buttons.append(close,submit);buttons.classList.add('flex-wrap');footer.classList.remove('hidden');
+    buttons.append(print,close,submit);buttons.classList.add('flex-wrap');footer.classList.remove('hidden');
     syncApprovalSubmitControls();
+}
+async function printApprovalSubmitPreview(preview) {
+    const valid=()=>approvalSubmitPreviewState===preview&&preview.ready&&!preview.attachmentError&&!preview.versionChanged
+        &&isApprovalSubmitSnapshotCurrent(preview.snapshot)&&document.getElementById('relViewModal')?.classList.contains('show');
+    if(!valid())return;
+    if(approvalPrintOpening&&!approvalPrintOpening.closed){approvalPrintOpening.focus();return;}
+    const win=window.open('','_blank');
+    if(!win){showAlert('팝업이 차단되어 문서 출력 창을 열 수 없습니다.');return;}
+    win.opener=null;approvalPrintOpening=win;
+    const controller=new AbortController(),signal=controller.signal;
+    const check=()=>valid()&&!win.closed&&!signal.aborted;
+    const layout=win.document.createElement('p');layout.setAttribute('role','status');layout.textContent='상신 미리보기를 준비하는 중입니다.';win.document.body.append(layout);
+    const stop=()=>{controller.abort();clearInterval(timer);if(!win.closed)win.close();};
+    const timer=setInterval(()=>{if(!check())stop();},300);
+    try {
+        if(!await ensureApprovalPrintTemplates()||!check())return stop();
+        const assets=window.ApprovalPrintAttachments,original=preview.attachments||[];
+        const files=assets.attachmentList(original,null,{keyFor:approvalPrintObjectKey,nameFor:extractDisplayFileName});
+        const related=toPositiveDocId(preview.doc.related_doc_id);
+        const [prints,linked]=await Promise.all([
+            assets.prepare(files,{signal,read:async(item,readSignal)=>{
+                if(!check())throw Error('PRINT_CLOSED');
+                const ref=original.find(a=>a.rawRef===item.rawRef);
+                if(ref?.attachmentFile instanceof File)return ref.attachmentFile;
+                if(!approvalPrintObjectKey(item.rawRef))throw assets.sourceError();
+                const url=await resolveStorageUrl(item.rawRef,90,{download:false,strict:true});
+                if(!check()||!/^https?:\/\//i.test(url))throw assets.sourceError();
+                const res=await fetch(url,{signal:readSignal,credentials:'omit',cache:'no-store'});
+                if(!res.ok)throw assets.sourceError();
+                return res.blob();
+            }}),
+            related?window.ERPReadDeadline.run(s=>loadApprovalRelatedDocById(related,s),{signal}):null
+        ]);
+        if(!check())return stop();
+        const doc={...preview.doc,status:'DRAFT',_printAttachments:prints,_related_doc:linked};
+        win.document.open();win.document.write(window.ApprovalPrintTemplates.buildPhysicalPrintHtml(doc));win.document.close();
+        win.addEventListener('pagehide',()=>{clearInterval(timer);controller.abort();},{once:true});
+        win.document.getElementById('approvalClosePrint').onclick=stop;
+        const btn=win.document.getElementById('approvalPrintNow');
+        btn.onclick=()=>{if(check())win.print();else stop();};
+        await window.ERPReadDeadline.run(()=>Promise.all([...win.document.querySelectorAll('.attachment-sheet img')].map(img=>img.decode())),{signal});
+        if(check())btn.disabled=false;
+    }catch(_){if(check())showAlert('상신 미리보기 인쇄를 준비하지 못했습니다. 다시 시도해 주세요.');stop();}
+    finally{if(approvalPrintOpening===win)approvalPrintOpening=null;}
 }
 function submitApprovalFromPreview() {
     const preview=approvalSubmitPreviewState;
@@ -18443,6 +18644,14 @@ async function handleDraftSubmit(e,recovery=null) {
     }
     const submissionReview=captureApprovalSubmitSnapshot();
     submitAttempt.review=submissionReview;
+    let eventLeaveReview=null;
+    if(mainType==='일반품의'&&approvalEventLeaveDraft){
+        if(subType!=='일반품의')return showAlert('이 문서 종류에는 행사 추가 휴가를 연결할 수 없습니다.');
+        try {
+            eventLeaveReview=submitAttempt.preview?.doc?.event_leave_snapshot||await getApprovalEventLeaveReview();
+            if(!isApprovalSubmitSnapshotCurrent(submissionReview))return;
+        }catch(error){return showAlert(error.message);}
+    }
     if(!await confirmApprovalMeetingNoticeSubmission(submissionReview,meetingNoticeSubmissionLink,{confirmMaterials:!!confirmMaterialsRevision}))return;
 
     const btn = document.getElementById("btnSubmit");
@@ -18488,6 +18697,8 @@ async function handleDraftSubmit(e,recovery=null) {
     const refData = finalRefs.map(u => ({emp_id:u.emp_id,name:u.emp_name,position:u.position||''}));
 
     const approvalInsertPayload = {
+        ...(eventLeaveReview ? {event_leave_snapshot:{key:eventLeaveReview.key,title:eventLeaveReview.title,
+            dates:eventLeaveReview.dates,revision:eventLeaveReview.revision,rows:eventLeaveReview.rows}} : {}),
         ...(!circular&&window.ServiceContractApproval?.snapshot() ? { service_contract_snapshot: window.ServiceContractApproval.snapshot() } : {}),
         doc_type: subType,
         title: title,
@@ -19328,6 +19539,7 @@ async function updateApprovalFromExpected(doc,payload) {
 function hasMeaningfulApprovalDraftContentForReplacement({ignoreAutomaticNoticeTitle=false,includeParked=true} = {}) {
     if (includeParked && (hasParkedApprovalProxyDrafts()||hasParkedApprovalAudienceDrafts())) return true;
     if (currentApprovalDraftId) return true;
+    if (approvalEventLeaveDraft) return true;
     if (approvalDraftAttachmentRefs.length > 0) return true;
     if (Array.from(document.getElementById('attachFile')?.files || []).length > 0) return true;
     const body = String(getApprovalEditorContent() || '').trim();
@@ -22688,6 +22900,7 @@ function renderApprovalReadOnlyDetail(contentEl, data) {
     contentEl.appendChild(hr);
     window.CoopApprovalLeaveDocument?.append(contentBox, data);
     contentEl.appendChild(contentBox);
+    appendApprovalEventLeaveSnapshot(contentEl,data);
     appendApprovalInsuranceSnapshotSection(contentEl, data);
     appendApprovalWithholdingSnapshotSection(contentEl, data);
     if(data.doc_type!=='업무연락')contentEl.appendChild(amountEl);

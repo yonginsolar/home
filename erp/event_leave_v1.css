@@ -1,0 +1,26 @@
+.event-leave,.event-leave-summary{font-size:15px;word-break:keep-all}
+.event-leave :is(input,button,select,p,td,th),.event-leave-summary :is(td,th){font-size:15px}
+#approvalEventLeavePanel :is(td,th),#relViewContent .event-leave-summary :is(td,th){font-size:15px!important}
+.event-leave h4,.event-leave-summary h5{font-size:18px;font-weight:750;margin:0 0 12px}
+.event-leave{min-width:0;border:1px solid var(--erp-color-line,#d9e3ef);border-radius:14px;padding:16px;background:var(--erp-color-surface,#fff)}
+.event-leave-toolbar,.event-leave-dates,.event-leave-row-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+.event-leave-toolbar :is(input,select){width:auto;min-width:0;max-width:100%}
+.event-leave-status:empty,.event-leave [hidden],.event-leave-summary[hidden]{display:none!important}
+.event-leave-toolbar button,.event-leave-dates button{min-height:36px}
+.event-leave-scroll{max-width:100%;overflow:auto}
+.event-leave-staff{table-layout:fixed;min-width:658px;margin-bottom:10px}
+.event-leave-staff tr{height:64px}
+.event-leave-staff :is(th,td){padding:6px;vertical-align:middle}
+.event-leave-staff .event-leave-col-check{width:60px}.event-leave-staff .event-leave-col-name{width:110px}
+.event-leave-staff .event-leave-col-dates{width:34%}.event-leave-staff .event-leave-col-days{width:114px}
+.event-leave-chips{display:flex;align-items:center;gap:4px;overflow-x:auto;height:46px}
+.event-leave-chip{flex:0 0 73px;height:34px;white-space:nowrap;padding:3px;display:inline-flex;align-items:center;justify-content:center;gap:2px}
+.event-leave-chip span{width:12px;display:inline-block;flex:none}
+.event-leave-chip[aria-pressed=true]{background:var(--erp-color-soft,#eaf1fa);border-color:var(--erp-color-ink,#264d78);color:var(--erp-color-ink,#264d78)}
+.event-leave-history{border-top:1px solid var(--erp-color-line,#d9e3ef);margin-top:18px;padding-top:16px}
+.event-leave-history-table{min-width:680px}.event-leave-summary-table{min-width:530px}
+.event-leave-summary{margin:16px 0;padding:12px;border:1px solid #d9e3ef;border-radius:10px}
+.event-leave summary{cursor:pointer}
+#employeeEventLeaveDialog{color:var(--erp-text,#0f172a);border:1px solid #d9e3ef;border-radius:14px;padding:14px;width:min(calc(100% - 20px),1100px);max-height:calc(100dvh - 36px)}
+#employeeEventLeaveDialog::backdrop{background:#0f172a66}
+@media(max-width:575px){.event-leave{padding:9px}.event-leave-toolbar select{flex:1 1 100%}}

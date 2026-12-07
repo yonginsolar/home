@@ -20,11 +20,14 @@
   const approvalDraft = '/erp/approval.html?tab=draft';
   const members = '/erp/admin_member.html?scope=member_admin';
   const meeting = '/erp/governance.html';
+  const meetingHref = row => uuid(row?.id) ? '/minutes/meeting_workspace.html?package_id=' + row.id : meeting;
+  const plantBase = '/erp/coop_power_plants.html';
+  const plantHref = (row, canEdit) => canEdit && uuid(row?.site_id) ? plantBase + '?plant=' + row.site_id : '';
   const taxes = '/erp/accounting.html?work=taxes';
   const calendar = '/erp/mypage.html#erp-feature-mypage-calendar';
   const sign = '/minutes/admin_minutes.html?tab=minutes';
   const hrefFor = (row) => {
-    if (row.kind === 'meeting') return meeting;
+    if (row.kind === 'meeting') return meetingHref(row);
     if (row.kind === 'calendar') return calendar;
     if (row.kind === 'tax') return taxes;
     if (row.kind === 'education') return '/erp/participation.html?view=education' + (uuid(row.id) ? '&event=' + row.id : '');
@@ -54,8 +57,9 @@
     const body = el('div','hd-body');
     const footer=el('div','hd-foot');
     root.append(head,body,footer);
-    return {root,body,foot(items) {
+    return {root,head,body,foot(items) {
       for (const text of items.filter(Boolean)) {
+        if (text instanceof HTMLElement) { footer.append(text); continue; }
         const item=el('span','',text);
         if(text.startsWith('✓ ')){
           item.className='hd-done';
@@ -127,11 +131,19 @@
       if(a)kpis.append(kpi('진행 중 전자결재',Number.isFinite(ownTodo)?'내 결재 대기 '+num(ownTodo,'건'):'내 상신 진행 '+num(a.pending,'건'),
         first(Number.isFinite(a.physical)&&'실물 결재 대기 '+num(a.physical,'건'),Number.isFinite(a.completed)&&'누적 완료 '+num(a.completed,'건')),
         Number.isFinite(ownTodo)&&a.pending>0?'내 상신 진행 '+num(a.pending,'건'):'',a.can_inbox===true?approved:approvalDraft,'approval-kpi','active'));
-      if(acc)kpis.append(kpi('회계 · 세무',num(acc.month_entries,'건')+' ('+month(today)+' 분개)',
-        first(Number.isFinite(acc.year_entries)&&'올해 '+num(acc.year_entries,'건'),nextTax),taxBadge,'/erp/accounting.html','accounting-kpi',acc.tax_done===acc.tax_total?'good':'due'));
+      if(acc) {
+        const cash=Number.isFinite(acc.month_cash_entries);
+        const summary=cash ? acc.month_cash_entries===0 ? '이달 입출금 0건'
+          : first(Number.isFinite(acc.month_inflow)&&'이달 입금 '+num(acc.month_inflow,'원'),
+            Number.isFinite(acc.month_outflow)&&'지출 '+num(acc.month_outflow,'원'))
+          : Number.isFinite(acc.year_entries)&&'올해 '+num(acc.year_entries,'건');
+        kpis.append(kpi('회계 · 세무',cash?month(today)+' 입출금 '+num(acc.month_cash_entries,'건')
+          : num(acc.month_entries,'건')+' ('+month(today)+' 분개)',first(summary,nextTax),
+          taxBadge,'/erp/accounting.html','accounting-kpi',acc.tax_done===acc.tax_total?'good':'due'));
+      }
       if(meetings)kpis.append(kpi('다가오는 회의',now?.title||'예정된 회의 없음',
         first(now?.date,Number.isFinite(meetings.unsigned)&&'의사록 미서명 '+num(meetings.unsigned,'건')),
-        now?dateBadge(now.date,today):'',meeting,'meeting-kpi','due'));
+        now?dateBadge(now.date,today):'',meetingHref(now),'meeting-kpi','due'));
       kpis.dataset.columns=kpis.childElementCount;
 
       const main=el('div','hd-grid hd-main');
@@ -142,12 +154,17 @@
         const action=tasks[item.key];
         if (action) pending.push({label:action.label, count:item.count, href:action.href, run:action.run, key:item.key});
       }
-      if(now)pending.push({label:'예정 회의 확인',note:now.date,href:meeting,key:'meeting'});
+      if(now)pending.push({label:first('예정 회의 확인',now.title),note:now.date,href:meetingHref(now),key:'meeting'});
+      for(const p of Array.isArray(plants?.list)?plants.list:[])if(p.health==='alert') {
+        pending.push({label:first('발전소 점검 필요',p.name),note:p.reason==='communication'?'통신 끊김':'점검 필요',
+          href:plantHref(p,plants.can_edit),key:'plant-alert'});
+      }
       if(meetings?.unsigned>0)pending.push({label:'의사록 미서명',count:meetings.unsigned,href:sign,key:'unsigned'});
       if(m?.withdrawal_review>0)pending.push({label:'탈퇴 환급 산정 대기',count:m.withdrawal_review,href:members+'&tab=applications&sub=pending-all',key:'withdrawal'});
       if(data.setup?.pending_count>0)pending.push({label:'조합 설정 미등록 확인',count:data.setup.pending_count,run:tasks.setup.run,key:'setup'});
       for (const item of pending) {
-        const node=item.run?el('button','hd-row hd-action'):link(null,item.href,'hd-row hd-action');
+        const interactive=!!(item.run||item.href);
+        const node=item.run?el('button','hd-row hd-action'):link(null,item.href,interactive?'hd-row hd-action':'hd-row');
         if(item.run){node.type='button';node.onclick=()=>item.run(node);}
         node.dataset.task=item.key;
         const actions=el('span','hd-task-actions');
@@ -155,7 +172,8 @@
         // The row is the only link/button; its visual affordance adds no tab stop.
         actionLabel.setAttribute('aria-hidden','true');
         actions.append(badge(item.note||num(item.count,item.key.startsWith('contract_')?'명':'건'),
-          ['meeting','setup'].includes(item.key)?'due':'active'),actionLabel);
+          item.key==='plant-alert'?'alert':['meeting','setup'].includes(item.key)?'due':'active'));
+        if(interactive)actions.append(actionLabel);
         node.append(el('span','',item.label),actions);
         todo.body.append(node);
       }
@@ -200,16 +218,27 @@
       }
       if(plants&&Array.isArray(plants.list)) {
         const cardP=card('발전소 · 부지 현황','plants');
+        const allGood=plants.operating>0&&plants.normal===plants.operating;
+        if(plants.alerts>0)cardP.head.append(badge('● '+num(plants.alerts,'개소')+' 점검 필요','alert'));
+        else if(allGood)cardP.head.append(badge('● 이상 없음','good'));
+        if(allGood)cardP.body.append(el('p','hd-plant-summary','운영 발전소 '+num(plants.operating,'개소')+' 모두 정상'));
+        else if(!plants.operating&&plants.preparing>0)cardP.body.append(el('p','hd-muted','준비중 '+num(plants.preparing,'개소')));
         for(const p of plants.list) {
-          const line=el('div','hd-row');
+          const href=plantHref(p,plants.can_edit);
+          const line=href?link(null,href,'hd-row hd-action'):el('div','hd-row');
+          if(p.health==='alert')line.dataset.plantAlert='';
           const name=el('span','hd-event');
           name.append(el('strong','',p.name),el('span','hd-muted',first(num(p.kw,' kW'),p.status)));
           line.append(name);
-          if(Number.isFinite(p.month_kwh))line.append(el('span','hd-muted','이달 '+num(p.month_kwh,' kWh')));
+          if(p.health==='alert')line.append(badge(p.reason==='communication'?'통신 끊김':'점검 필요','alert'));
+          else if(p.health==='ok')line.append(badge('정상','good'));
           cardP.body.append(line);
         }
         if(plants.count>plants.list.length) cardP.body.append(el('p','hd-muted','외 '+num(plants.count-plants.list.length,'곳')));
-        cardP.foot([Number.isFinite(plants.suggestions)&&'부지 제안 '+num(plants.suggestions,'건')]);
+        cardP.foot([
+          Number.isFinite(plants.suggestions)&&link('부지 제안 '+num(plants.suggestions,'건'),'/map.html','hd-foot-link'),
+          plants.can_edit&&link('발전소 관리',plantBase,'hd-foot-link')
+        ]);
         bottom.append(cardP.root);
       }
       if(a) {
