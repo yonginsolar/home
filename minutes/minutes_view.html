@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.86
-			    Change: 2026-12-05 - Load linked minutes independently with a bounded, view-scoped detail read.
+			    Version: v1.0.87
+			    Change: 2026-12-07 - Show the portal-linked document before starting the document list.
 -->
 <html lang="ko">
 <head>
@@ -14,12 +14,17 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.86 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.87 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script>
         (() => {
             const params = new URLSearchParams(location.search);
             if (params.has('portalEmbed')) return;
+            if (!params.has('erpWorkspace') && params.get('portal')==='1' &&
+                /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(params.get('minuteId')||'') &&
+                !params.has('noticeId') && !params.has('libraryId')) {
+                document.documentElement.setAttribute('data-portal-document-loading','');
+            }
             const load=(src,integrity,css=false)=>new Promise((resolve,reject)=>{
                 const el=document.createElement(css?'link':'script');
                 if(css){el.rel='stylesheet';el.href=src;}else el.src=src;
@@ -77,6 +82,14 @@
             box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
         }
         .detail-panel.hidden { display: none; }
+        @media screen {
+            html[data-portal-document-loading] #list-panel,
+            body[data-portal-document-detail] #list-panel { display:none!important; }
+            html[data-portal-document-loading] #portal-document-loading { display:block!important; }
+            body[data-portal-document-detail][data-governance-page="box"] > .page-wrap {
+                grid-template-columns:minmax(0,1fr);max-width:980px;
+            }
+        }
         @media screen {
             .list-panel, .detail-panel { box-sizing:border-box; min-width:0; }
             a.list-item { box-sizing:border-box; min-width:0; }
@@ -486,9 +499,10 @@
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
 </head>
 <body data-erp-workflow-theme="document-box" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
-    <a href="/membermanage.html" id="return-to-member-portal" class="btn-back" hidden style="margin:12px">← 내 정보로 돌아가기</a>
+    <a href="/membermanage" id="return-to-member-portal" class="btn-back" hidden style="margin:12px">← 내 정보로 돌아가기</a>
     <div class="page-wrap">
         <div data-governance-tabs hidden></div>
+        <p id="portal-document-loading" role="status" class="list-panel" hidden>문서를 불러오는 중…</p>
         <div id="list-panel" class="list-panel"></div>
         <div id="detail-panel" class="detail-panel hidden">
             <div class="detail-header">
@@ -993,6 +1007,7 @@
         let detailRequestVersion = 0;
         let noticesLoadFailed = false;
         const portalEmbed = new URLSearchParams(window.location.search).has('portalEmbed');
+        const directPortalDocument = document.documentElement.hasAttribute('data-portal-document-loading');
         if(!portalEmbed&&new URLSearchParams(window.location.search).get('portal')==='1')
             document.getElementById('return-to-member-portal').hidden=false;
         const requestedNoticeId = new URLSearchParams(window.location.search).get('noticeId');
@@ -1286,6 +1301,8 @@
 
         function showList(returnFocus=true) {
             nextDetailRequest();
+            document.documentElement.removeAttribute('data-portal-document-loading');
+            delete document.body.dataset.portalDocumentDetail;
             if(documentBoxEnabled){
                 delete document.body.dataset.governanceDetail;
                 clearDocumentActions();
@@ -1299,6 +1316,7 @@
         window.showList = ()=>standaloneBoardReader?location.assign('/minutes/minutes_view.html'):showList();
 
         function showMessage(msg) {
+            document.documentElement.removeAttribute('data-portal-document-loading');
             if(documentBoxEnabled){
                 showList(false);
                 ensureDocumentList().status.textContent=String(msg||'문서를 불러올 수 없습니다.');
@@ -2568,7 +2586,7 @@
                     noticeOnlyMode = true;
                 }
             }
-            cachedIsAdmin = cachedSession ? await MinutesService.isAdmin(cachedSession.user.id, cachedSession.user.email) : false;
+            cachedIsAdmin = cachedDocumentBoxAccess?.isAdmin === true;
             if (!isCurrent()) return;
             currentDocumentListTab = noticeOnlyMode?'ANNOUNCEMENTS':DOCUMENT_LIST_TABS.some(tab => tab.key === requestedTab) ? requestedTab : 'ALL';
             if(!portalEmbed){
@@ -2578,7 +2596,11 @@
             }
             // CoopCo links carry a minutes ID. Start that authorized read before unrelated list requests.
             const directMinute=documentBoxEnabled&&!noticeOnlyMode&&requestedDocumentId&&!requestedNoticeId&&!requestedLibraryId;
+            document.documentElement.removeAttribute('data-portal-document-loading');
+            if(directPortalDocument && directMinute)document.body.dataset.portalDocumentDetail='';
             const initialDetail=directMinute?openDocumentById(requestedDocumentId):null;
+            if(directPortalDocument && initialDetail)await initialDetail;
+            if (!isCurrent()) return;
             const initialList=renderPublishedList(isCurrent,{preserveDetail:!!initialDetail});
             const detailAtEntry=detailRequestVersion;
             await initialList;

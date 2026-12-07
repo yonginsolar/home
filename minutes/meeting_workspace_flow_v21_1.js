@@ -2143,6 +2143,17 @@ const boardPublicationReached=(data,write)=>boardPublicationRecord(data)
   &&(write.kind==='publish-member'?!!data.published_at&&data.member_visible===true&&data.member_revision===write.revision
     :write.kind==='publish'?!!data.published_at:data.published_at===null&&!!data.minute_id);
 
+function boardPublicationRecovery(data,write) {
+  if(boardPublicationReached(data,write))return 'reached';
+  if(write.kind!=='publish-member'||!boardPublicationRecord(data)||
+    (write.minuteId!=null&&write.minuteId!==data.minute_id)||typeof data.member_revision!=='string')return '';
+  // The server's preview revision includes the previous member publication.
+  // A later publication fences this request even if its HTTP reply was lost.
+  if(data.member_revision===write.revision||
+    (Object.hasOwn(write,'previousMemberRevision')&&data.member_revision!==write.previousMemberRevision))return 'changed';
+  return '';
+}
+
 function pendingBoardPublication(owner) {
   const key=boardPublicationWriteKey(owner);
   if(boardPublicationWrites.has(key))return boardPublicationWrites.get(key);
@@ -2151,13 +2162,16 @@ function pendingBoardPublication(owner) {
   if(!saved||typeof saved.id!=='string'||!['publish','publish-member','withdraw'].includes(saved.kind)
     ||(saved.minuteId!==null&&typeof saved.minuteId!=='string'))return null;
   const write={key,id:saved.id,kind:saved.kind,minuteId:saved.minuteId,revision:saved.revision,phase:'unknown',owner};
+  if(saved.previousMemberRevision===null||typeof saved.previousMemberRevision==='string')
+    write.previousMemberRevision=saved.previousMemberRevision;
   boardPublicationWrites.set(key,write);
   return write;
 }
 
 function rememberBoardPublicationWrite(write) {
   boardPublicationWrites.set(write.key,write);
-  try{sessionStorage.setItem(write.key,JSON.stringify({id:write.id,kind:write.kind,minuteId:write.minuteId,revision:write.revision}));}catch(_){}
+  try{sessionStorage.setItem(write.key,JSON.stringify({id:write.id,kind:write.kind,minuteId:write.minuteId,
+    revision:write.revision,previousMemberRevision:write.previousMemberRevision}));}catch(_){}
 }
 
 function forgetBoardPublicationWrite(write) {
@@ -2291,10 +2305,12 @@ function readBoardPublication(owner=pdfActionOwner(),force=false) {
       boardPublication={key,phase:'ready',data};
       state.current.published_materials_minute_id=data.minute_id;
       const write=request.write;
-      if(write?.phase==='unknown'&&pendingBoardPublication(owner)===write&&boardPublicationReached(data,write)
-        &&forgetBoardPublicationWrite(write)){
+      const outcome=write?.phase==='unknown'&&pendingBoardPublication(owner)===write&&boardPublicationRecovery(data,write);
+      if(outcome&&forgetBoardPublicationWrite(write)){
         if(boardPublicationPreview?.writeId===write.id)closeBoardPublicationPreview();
-        showToast(write.kind==='publish'?'현재 회의자료가 문서함에 공개되어 있습니다.':'현재 회의자료의 문서함 공개가 내려가 있습니다.');
+        showToast(outcome==='changed'?'공개 상태가 바뀌었습니다. 현재 공개 범위를 확인해 주세요.'
+          :write.kind==='publish-member'?'회의자료가 조합원 문서함에 공개되어 있습니다.'
+          :write.kind==='publish'?'현재 회의자료가 문서함에 공개되어 있습니다.':'현재 회의자료의 문서함 공개가 내려가 있습니다.');
       }
       return data;
     }catch(error){
@@ -2310,10 +2326,12 @@ function readBoardPublication(owner=pdfActionOwner(),force=false) {
 }
 
 async function boardPublicationSaved(message,owner=pdfActionOwner()) {
-  const isLinked=state.current?.published_materials_minute_id||boardPublication?.key===boardPublicationKey(owner)&&boardPublication.data?.published_at;
+  const prior=boardPublication?.key===boardPublicationKey(owner)?boardPublication.data:null;
+  const isLinked=state.current?.published_materials_minute_id||prior?.published_at;
   if(!boardPublicationVisible(owner)||!isLinked){if(pdfActionStillCurrent(owner))showToast(message);return;}
   const data=await readBoardPublication(owner,true);
-  if(boardPublicationVisible(owner))showToast(message+(data?.published_at?' 문서함 공개본도 최신 내용으로 갱신했습니다.':''));
+  if(boardPublicationVisible(owner))showToast(message+(data?.published_at&&prior?.member_visible&&!data.member_visible
+    ?' 조합원에게 다시 공개하려면 변경된 자료를 미리 확인해 주세요.':''));
 }
 function hasUnpublishedBoardChanges() {
   return state.documentDirty||state.pendingDocuments.has('MATERIALS')||state.infoDirty||state.agendaDirty||
@@ -2383,6 +2401,8 @@ async function openBoardPublicationPreview({members=false,commonPublic,focusKey}
     if(!boardPreviewCurrent(selection))return;
     if(error||!data?.revision||!data.content)throw error||new Error();
     selection.revision=data.revision;
+    if(members&&(data.previous_member_revision===null||typeof data.previous_member_revision==='string'))
+      selection.previousMemberRevision=data.previous_member_revision;
     selection.commonPublic=data.common_public||selection.commonPublic;
     renderMemberAnnexChoices(data.annexes||[],selection);
     const style=document.createElement('style'),heading=document.createElement('h3'),body=document.createElement('div');
@@ -2390,11 +2410,11 @@ async function openBoardPublicationPreview({members=false,commonPublic,focusKey}
     host.replaceChildren(style,heading,body);
     reader.renderBoardMaterial(body,{content:data.content,files:data.files||[],current:()=>boardPreviewCurrent(selection),
       openPdf:file=>openSavedBoardPdf(async signal=>{
-        const {data,error}=await boardPublicationRpc('preview_board_meeting_material_pdf_path',{
+        const {data:path,error}=await boardPublicationRpc('preview_board_meeting_material_pdf_path',{
           p_package_id:owner.packageId,p_attachment_id:file.id,p_preview_revision:data.original_revision||selection.revision
         },signal);
-        if(error||!data)throw Error('첨부 PDF를 불러오지 못했습니다.');
-        return data;
+        if(error||!path)throw Error('첨부 PDF를 불러오지 못했습니다.');
+        return path;
       },()=>boardPreviewCurrent(selection),selection.controller.signal)});
     host.scrollTop=0;selection.phase='ready';
     if(focusKey)[...$('boardPublicationAnnexes').querySelectorAll('input')].find(input=>input.dataset.commonAnnex===focusKey)
@@ -2444,6 +2464,7 @@ function startBoardPublicationWrite(owner,kind,selection=null) {
   if(!canBeginBoardPublication(owner,kind))return;
   const write={id:crypto.randomUUID(),key:boardPublicationWriteKey(owner),kind,
     minuteId:boardPublication.data.minute_id,revision:selection?.revision,phase:'sending'};
+  if(kind==='publish-member')write.previousMemberRevision=selection.previousMemberRevision;
   rememberBoardPublicationWrite(write);
   if(selection)selection.writeId=write.id;
   renderBoardPublication();

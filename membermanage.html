@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.286
-Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내.
+Version: v1.0.289
+Change: 2026-12-07 - 조합 일정 문서 바로 열기 및 주간·야간 버튼 정리.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-11-29 - 추가 출자·감자 금액 쉼표 표시와 한도 안내
 <script src="shared/member_portal_layout_v3.js?v=2.1.2" integrity="sha384-Y7ocUJsJ6CUtttLfEPmlHEcjw7v6mHseU2zj1g1OuqJonRnB1I5FGkhK3pMnPsda" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.288 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.289 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -514,6 +514,25 @@ background: var(--bs-table-bg); color: var(--bs-table-color); font-size: max(15p
 .portal-coop-overview summary { display: list-item; padding-block: 10px; }
 .portal-coop-overview [data-coop-summary="primary"] { color: var(--pp-text,#16281e); font-weight: 760; font-size: 1.07rem; }
 .portal-coop-overview .portal-overview-retry { justify-self: start; }
+.portal-schedule-actions:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; }
+.portal-coop-overview a.portal-schedule-link {
+ display:inline-flex; align-items:center; justify-content:center; gap:7px; box-sizing:border-box;
+ min-block-size:44px; min-inline-size:116px; padding:8px 12px; border:1px solid var(--schedule-link-line,#b7d7c4);
+ border-radius:10px; background:var(--schedule-link-bg,#eaf5ee); color:var(--schedule-link-ink,#214c37);
+ font-weight:700; line-height:1.25; text-decoration:none; white-space:nowrap;
+}
+.portal-coop-overview a.portal-schedule-link[data-kind="materials"] {
+ --schedule-link-bg:#f5f7f6; --schedule-link-ink:#344d41; --schedule-link-line:#cddbd2;
+}
+.portal-coop-overview a.portal-schedule-link:hover { border-color:currentColor; text-decoration:underline; text-underline-offset:3px; }
+.portal-coop-overview a.portal-schedule-link:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+.portal-schedule-link svg { inline-size:16px; block-size:16px; flex:none; }
+html[data-theme="dark"] .portal-coop-overview a.portal-schedule-link {
+ --schedule-link-bg:#273f33; --schedule-link-ink:#d4f5de; --schedule-link-line:#527962;
+}
+html[data-theme="dark"] .portal-coop-overview a.portal-schedule-link[data-kind="materials"] {
+ --schedule-link-bg:#26342e; --schedule-link-ink:#dcebe3; --schedule-link-line:#485f53;
+}
 #dashboardSection :is(.btn-sm,.badge,small,.small), #historyModalOverlay :is(.btn-sm,.badge,small,.small) { font-size:15px; }
 @media (max-width: 650px) { .portal-coop-overview { grid-template-columns: minmax(0,1fr); } }
 :is(html[data-theme="dark"], [data-bs-theme="dark"]) .portal-capital-ledger-head th {
@@ -3027,11 +3046,19 @@ title.textContent=row.category+' · '+row.title;
 date.className='text-muted mb-1';
 date.textContent=[row.day,row.at?String(row.at).slice(0,5):'',row.location].filter(Boolean).join(' · ');
 li.append(title,date);
-const actions=document.createElement('div');actions.className='d-flex flex-wrap gap-2';
-for(const [label,id] of [['소집 공고',row.notice_id],['회의 자료',row.material_id]]) {
+const actions=document.createElement('div');actions.className='portal-schedule-actions';
+for(const [label,id,kind] of [['소집 공고',row.notice_id,'notice'],['회의 자료',row.material_id,'materials']]) {
 if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))continue;
-const a=document.createElement('a');a.className='btn btn-sm btn-outline-secondary';a.textContent=label;
-a.href='/minutes/minutes_view.html?portal=1&minuteId='+encodeURIComponent(id);actions.append(a);
+const a=document.createElement('a');a.className='portal-schedule-link';a.dataset.kind=kind;
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
+svg.setAttribute('aria-hidden','true');svg.setAttribute('viewBox','0 0 24 24');
+path.setAttribute('d',kind==='notice'?'M5 3h9l5 5v13H5z M14 3v5h5 M8 12h8 M8 16h6'
+  :'M3 7h7l2 2h9v10H3z M6 5h5l2 2h5');
+path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.65');
+path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','round');
+svg.append(path);a.append(svg,document.createTextNode(label));
+// The Workers route redirects the .html spelling before serving the page.
+a.href='/minutes/minutes_view?portal=1&minuteId='+encodeURIComponent(id);actions.append(a);
 }
 li.append(actions);return li;
 }));

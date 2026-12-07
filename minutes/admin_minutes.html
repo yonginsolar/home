@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.111
+Version: v1.2.112
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -18,7 +18,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.111 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.112 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -5856,12 +5856,14 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 
         const ASSEMBLY_MATERIAL_DEADLINE = 10000;
         let assemblyMaterialPreview = null;
-        const ASSEMBLY_VISIBILITY_FIELDS = 'id,coop_id,doc_type,visibility';
+        const ASSEMBLY_VISIBILITY_FIELDS = 'id,coop_id,doc_type,visibility,assembly_material_package_id';
         let assemblyMaterialsAllowed = false;
         let assemblyMaterialListRequest = null;
         let assemblyMaterialRevision = 0;
         let assemblyMaterialShownQuery = '';
         let assemblyMaterialNeedsResume = false;
+        let assemblyMaterialPackages = null;
+        let assemblyMaterialPackageRead = null;
         const assemblyMaterialRows = new Map();
         const assemblyMaterialDrafts = new Map();
         const assemblyVisibilityWrites = new Map();
@@ -5908,6 +5910,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             assemblyMaterialRevision++;
             assemblyMaterialListRequest?.controller.abort();
             assemblyMaterialListRequest = null;
+            assemblyMaterialPackageRead?.controller.abort();
+            assemblyMaterialPackageRead = null;
+            assemblyMaterialPackages = null;
             for (const request of assemblyVisibilityReads.values()) request.controller.abort();
             for (const request of assemblyPublicationReads.values()) request.controller.abort();
             assemblyVisibilityReads.clear();
@@ -5963,10 +5968,15 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             return {
                 read: signal => table.select(ASSEMBLY_VISIBILITY_FIELDS).eq('coop_id', owner.coopId)
                     .eq('doc_type', 'ASSEMBLY_MATERIAL').eq('id', id).abortSignal(signal).maybeSingle(),
-                save: (visibility, previous) => {
-                    let query = table.update({ visibility }).eq('coop_id', owner.coopId)
+                save: (settings, previous) => {
+                    const values = {};
+                    if (settings.visibility !== previous.visibility) values.visibility = settings.visibility;
+                    if (settings.packageId !== previous.packageId) values.assembly_material_package_id = settings.packageId;
+                    let query = table.update(values).eq('coop_id', owner.coopId)
                         .eq('doc_type', 'ASSEMBLY_MATERIAL').eq('id', id);
-                    query = previous == null ? query.is('visibility', null) : query.eq('visibility', previous);
+                    query = previous.visibility == null ? query.is('visibility', null) : query.eq('visibility', previous.visibility);
+                    query = previous.packageId == null ? query.is('assembly_material_package_id', null)
+                        : query.eq('assembly_material_package_id', previous.packageId);
                     return query.select(ASSEMBLY_VISIBILITY_FIELDS);
                 }
             };
@@ -6011,7 +6021,10 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     if (!current()) return;
                     const rows = data.filter(m => !query || (String(m.title || '') + ' ' + String(m.doc_no || '')).toLowerCase().includes(query));
                     if (!rows.length) assemblyMaterialStatus(query ? '검색 결과가 없습니다.' : '등록된 총회 자료가 없습니다.');
-                    else renderAssemblyMaterials(rows, owner);
+                    else {
+                        renderAssemblyMaterials(rows, owner);
+                        void readAssemblyMaterialPackages(owner, allowHidden);
+                    }
                 }).catch(error => {
                     if (!current()) return;
                     assemblyMaterialRows.clear();
@@ -6027,15 +6040,75 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         }
         window.loadAssemblyMaterials = () => { void loadAssemblyMaterials(); };
 
+        function assemblyMaterialSettings(row) {
+            return {visibility:row.visibility, packageId:row.assembly_material_package_id || null};
+        }
+        function assemblySettingsMatch(actual, wanted) {
+            return actual.visibility === wanted.visibility &&
+                (!Object.hasOwn(wanted,'packageId') || actual.packageId === wanted.packageId);
+        }
+        function updateAssemblyMaterialPackageChoices(select, linkedId) {
+            if (!select) return;
+            select.replaceChildren(new Option('연결 안 함',''));
+            for (const p of assemblyMaterialPackages || []) {
+                select.add(new Option([p.meeting_date,p.title].filter(Boolean).join(' · '),p.id));
+            }
+            if (linkedId && ![...select.options].some(o => o.value === linkedId))
+                select.add(new Option('현재 연결 유지',linkedId));
+            select.value = linkedId || '';
+        }
+        async function readAssemblyMaterialPackages(owner, allowHidden) {
+            if (assemblyMaterialPackageRead) return;
+            const request = {controller:new AbortController()};
+            const revision = assemblyMaterialRevision;
+            const current = () => assemblyMaterialPackageRead === request && revision === assemblyMaterialRevision
+                && owner === assemblyMaterialOwner() && assemblyMaterialsVisible(allowHidden);
+            const status = document.querySelector('[data-assembly-package-status]');
+            if (!status) return;
+            assemblyMaterialPackageRead = request;
+            status.textContent = '연결할 총회 목록 확인 중…';
+            status.hidden = false;
+            try {
+                const result = await boundedMinutesRead(signal=>supabase.from('meeting_packages')
+                    .select('id,coop_id,title,meeting_date')
+                    .eq('coop_id',owner.coopId).in('meeting_type',['GENERAL_ASSEMBLY','DELEGATE_ASSEMBLY'])
+                    .neq('status','CANCELLED').order('meeting_date',{ascending:false,nullsFirst:false})
+                    .order('id').limit(100).abortSignal(signal),request.controller,ASSEMBLY_MATERIAL_DEADLINE);
+                if (!current()) return;
+                if (result?.error || !Array.isArray(result?.data)) throw Error('ASSEMBLY_PACKAGE_LIST_UNAVAILABLE');
+                assemblyMaterialPackages = result.data.filter(p => p.coop_id === owner.coopId && minuteUploadUuid.test(p.id));
+                for (const row of assemblyMaterialRows.values()) {
+                    const select = document.getElementById('material-package-row-'+row.id);
+                    updateAssemblyMaterialPackageChoices(select, select ? select.value || null : row.assembly_material_package_id);
+                    updateAssemblyVisibilityControls(row,owner);
+                }
+                status.hidden = true;
+            } catch (_) {
+                if (!current()) return;
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'btn btn-gray';
+                retry.textContent = '다시 확인';
+                retry.onclick = () => void readAssemblyMaterialPackages(owner, allowHidden);
+                status.replaceChildren(document.createTextNode('연결할 총회 목록을 불러오지 못했습니다. '),retry);
+            } finally {
+                if (assemblyMaterialPackageRead === request) assemblyMaterialPackageRead = null;
+            }
+        }
+
         function assemblyVisibilityKey(owner, id) {
             return 'erp.assembly-material-visibility.v1:' + JSON.stringify([owner.userId, owner.coopId, id]);
         }
         function pendingAssemblyVisibility(key) {
             if (assemblyVisibilityWrites.has(key)) return assemblyVisibilityWrites.get(key);
-            let visibility;
-            try { visibility = sessionStorage.getItem(key); } catch (_) {}
-            if (!assemblyVisibilityValues.has(visibility)) return null;
-            const attempt = { visibility, phase:'checking-result', receipt:'unknown' };
+            let wanted;
+            try {
+                const saved = sessionStorage.getItem(key);
+                wanted = assemblyVisibilityValues.has(saved) ? {visibility:saved} : JSON.parse(saved);
+            } catch (_) {}
+            if (!wanted || (!assemblyVisibilityValues.has(wanted.visibility) && wanted.visibility !== 'PUBLIC') ||
+                (wanted.packageId != null && !minuteUploadUuid.test(wanted.packageId))) return null;
+            const attempt = {...wanted, phase:'checking-result', receipt:'unknown'};
             assemblyVisibilityWrites.set(key, attempt);
             return attempt;
         }
@@ -6051,19 +6124,27 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const attempt = pendingAssemblyVisibility(key);
             const reading = assemblyVisibilityReads.has(key);
             select.disabled = !!attempt;
+            const packageSelect = document.getElementById('material-package-row-'+row.id);
+            if (packageSelect) packageSelect.disabled = !!attempt || assemblyMaterialPackages === null;
             const button = controls.querySelector('button');
             button.disabled = (attempt?.phase === 'saving') || reading;
             button.textContent = attempt?.phase === 'saving' ? '저장 중…'
                 : reading ? '확인 중…' : attempt ? '결과 다시 확인' : '저장';
             const status = controls.querySelector('[role="status"]');
-            status.textContent = message || (reading ? '현재 공개 범위를 확인하는 중…'
-                : attempt?.phase === 'saving' ? '공개 범위를 저장하는 중…'
+            status.textContent = message || (reading ? '현재 배포 설정을 확인하는 중…'
+                : attempt?.phase === 'saving' ? '배포 설정을 저장하는 중…'
                 : attempt ? '앞선 저장 결과를 먼저 확인해 주세요.' : '');
             status.hidden = !status.textContent;
         }
         function renderAssemblyMaterials(rows, owner) {
             const container = document.getElementById('materials-list-area');
             container.replaceChildren();
+            const packageStatus = document.createElement('p');
+            packageStatus.dataset.assemblyPackageStatus = '';
+            packageStatus.setAttribute('role','status');
+            packageStatus.className = 'text-muted';
+            packageStatus.hidden = true;
+            container.append(packageStatus);
             rows.forEach(m => {
                 assemblyMaterialRows.set(m.id, m);
                 const fileCount = countMinuteAttachments(m.file_urls);
@@ -6090,9 +6171,11 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                                     <option value="" hidden disabled>공개 범위 선택</option>
                                     <option value="OFFICIALS" ${String(m.visibility || '').toUpperCase() === 'OFFICIALS' ? 'selected' : ''}>대의원·임원 공개</option>
                                     <option value="MEMBERS" ${String(m.visibility || '').toUpperCase() === 'MEMBERS' ? 'selected' : ''}>전체 조합원 공개</option>
+                                    ${m.visibility === 'PUBLIC' ? '<option value="PUBLIC" selected>전체 공개</option>' : ''}
                                 </select>
+                                <label for="material-package-row-${m.id}" style="font-size:15px; color:var(--erp-color-ink,#475569); font-weight:600;">연결할 총회</label>
+                                <select id="material-package-row-${m.id}" class="form-control" style="width:min(100%, 340px); min-width:0;" disabled></select>
                                 <button type="button" onclick="saveAssemblyMaterialVisibility('${m.id}')" class="btn btn-blue">저장</button>
-                                <span style="font-size:0.82rem; color:#64748b;">배포 이후에도 공개 범위를 바꿀 수 있습니다.</span>
                                 <span role="status" style="flex-basis:100%;color:#475569;font-size:0.84rem;"></span>
                             </div>
                         </div>
@@ -6101,15 +6184,22 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 container.insertAdjacentHTML('beforeend', html);
                 const key = assemblyVisibilityKey(owner, m.id);
                 const select = document.getElementById('material-visibility-row-' + m.id);
+                const packageSelect = document.getElementById('material-package-row-'+m.id);
+                const previous = assemblyMaterialSettings(m);
                 const draft = assemblyMaterialDrafts.get(key);
-                if (draft && draft.previous !== m.visibility) assemblyMaterialDrafts.delete(key);
-                select.value = !pendingAssemblyVisibility(key) && draft && draft.previous === m.visibility
-                    ? draft.visibility : assemblyVisibilityValues.has(m.visibility) ? m.visibility : '';
-                select.addEventListener('change', () => {
+                const usableDraft = !pendingAssemblyVisibility(key) && draft && assemblySettingsMatch(previous,draft.previous);
+                if (draft && !usableDraft) assemblyMaterialDrafts.delete(key);
+                select.value = usableDraft ? draft.visibility : m.visibility || '';
+                updateAssemblyMaterialPackageChoices(packageSelect,usableDraft ? draft.packageId : previous.packageId);
+                const rememberDraft = () => {
                     if (assemblyMaterialRows.get(m.id) !== m || owner !== assemblyMaterialOwner() || pendingAssemblyVisibility(key)) return;
-                    if (select.value === m.visibility) assemblyMaterialDrafts.delete(key);
-                    else assemblyMaterialDrafts.set(key, { previous:m.visibility, visibility:select.value });
-                });
+                    const baseline = assemblyMaterialSettings(m);
+                    const wanted = {visibility:select.value,packageId:packageSelect.value||null};
+                    if (assemblySettingsMatch(baseline,wanted)) assemblyMaterialDrafts.delete(key);
+                    else assemblyMaterialDrafts.set(key,{previous:baseline,...wanted});
+                };
+                select.addEventListener('change',rememberDraft);
+                packageSelect.addEventListener('change',rememberDraft);
                 updateAssemblyVisibilityControls(m, owner);
                 updateAssemblyPublicationControls(m, owner);
             });
@@ -6251,19 +6341,21 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 }
                 assemblyVisibilityReads.delete(key);
                 row.visibility = result.data.visibility;
+                row.assembly_material_package_id = result.data.assembly_material_package_id || null;
                 const select = document.getElementById('material-visibility-row-' + row.id);
-                select.value = assemblyVisibilityValues.has(row.visibility) ? row.visibility : '';
+                select.value = row.visibility || '';
+                updateAssemblyMaterialPackageChoices(document.getElementById('material-package-row-'+row.id),row.assembly_material_package_id);
                 document.getElementById('material-visibility-label-' + row.id).textContent = getVisibilityLabel(row.visibility);
-                const reached = row.visibility === attempt.visibility;
+                const reached = assemblySettingsMatch(assemblyMaterialSettings(row),attempt);
                 if (reached || attempt.receipt !== 'unknown') {
                     settleAssemblyVisibility(key);
                     assemblyMaterialDrafts.delete(key);
                     window.ErpWorkspaceResume?.checkpoint?.(select.closest('[data-assembly-visibility-controls]'));
                     updateAssemblyVisibilityControls(row, owner, reached
-                        ? (attempt.receipt === 'confirmed' ? '저장되었습니다.' : '현재 공개 범위를 확인했습니다.')
-                        : '현재 공개 범위가 요청한 값과 다릅니다. 표시된 값을 확인해 주세요.');
+                        ? (attempt.receipt === 'confirmed' ? '저장되었습니다.' : '현재 배포 설정을 확인했습니다.')
+                        : '현재 배포 설정이 요청한 값과 다릅니다. 표시된 값을 확인해 주세요.');
                 } else {
-                    updateAssemblyVisibilityControls(row, owner, '현재 공개 범위를 확인했지만 앞선 저장 결과는 아직 확인되지 않았습니다.');
+                    updateAssemblyVisibilityControls(row, owner, '현재 배포 설정을 확인했지만 앞선 저장 결과는 아직 확인되지 않았습니다.');
                 }
             }).catch(error => {
                 if (!current()) return;
@@ -6292,20 +6384,26 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             }
             const select = document.getElementById('material-visibility-row-' + id);
             const visibility = select?.value;
-            if (!assemblyVisibilityValues.has(visibility)) return showToast('배포 범위를 다시 선택하세요.');
-            if (visibility === row.visibility) return;
-            const attempt = { visibility, phase:'saving', receipt:'unknown' };
+            const previous = assemblyMaterialSettings(row);
+            if (!assemblyVisibilityValues.has(visibility) && !(visibility === 'PUBLIC' && previous.visibility === 'PUBLIC'))
+                return showToast('배포 범위를 다시 선택하세요.');
+            const packageSelect = document.getElementById('material-package-row-'+id);
+            const packageId = packageSelect && !packageSelect.disabled ? packageSelect.value || null : previous.packageId;
+            if (packageId !== null && !minuteUploadUuid.test(packageId)) return showToast('연결할 총회를 다시 선택하세요.');
+            const wanted = {visibility,packageId};
+            if (assemblySettingsMatch(previous,wanted)) return;
+            const attempt = {...wanted, phase:'saving', receipt:'unknown'};
             assemblyVisibilityWrites.set(key, attempt);
             // Persist only the intended value. A reload cannot prove the prior request failed.
-            try { sessionStorage.setItem(key, visibility); } catch (_) {}
+            try { sessionStorage.setItem(key, JSON.stringify(wanted)); } catch (_) {}
             updateAssemblyVisibilityControls(row, owner);
-            const response = await boundedMinutesRead(() => materialRowQuery(owner, id).save(visibility, row.visibility),
+            const response = await boundedMinutesRead(() => materialRowQuery(owner, id).save(wanted,previous),
                 new AbortController(), ASSEMBLY_MATERIAL_DEADLINE).catch(() => null);
             if (assemblyVisibilityWrites.get(key) !== attempt) return;
             attempt.phase = 'checking-result';
             const data = response?.data;
             if (!response?.error && Array.isArray(data) && data.length === 1
-                && matchesAssemblyMaterial(data[0], owner, id) && data[0].visibility === visibility) attempt.receipt = 'confirmed';
+                && matchesAssemblyMaterial(data[0], owner, id) && assemblySettingsMatch(assemblyMaterialSettings(data[0]),wanted)) attempt.receipt = 'confirmed';
             else if ((!response?.error && response?.status === 200 && Array.isArray(data) && !data.length)
                 || (/^(?:22|23|42|PT)[0-9A-Z]{3}$/.test(response?.error?.code || '')
                     && response.status >= 400 && response.status < 500)) attempt.receipt = 'rejected';
