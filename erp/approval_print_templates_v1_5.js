@@ -88,7 +88,7 @@ function buildPhysicalPrintHtml(doc) {
     const safeVia = escapeHtml(doc.via || '');
     const auxInfoLabel = isNoticeDoc ? '수신/경유' : '지급정보';
     const safeAuxInfoLabel = escapeHtml(auxInfoLabel);
-    const shouldShowAmount = isExpenseDoc || !!amountDisplay.showAmount;
+    const shouldShowAmount = rawType!=='업무연락'&&(isExpenseDoc || !!amountDisplay.showAmount);
     const files=Array.isArray(doc._printAttachments)?doc._printAttachments:[];
     const attachmentItemsHtml=files.map(item=>`<li><strong>${escapeHtml(item.name)}</strong>${item.receipt?' · 실제 집행 영수증':''}
         <div class="${item.error?'attachment-error':''}">${item.error?escapeHtml(item.error):`포함 · ${item.pages.length}쪽`}</div></li>`).join('');
@@ -139,27 +139,31 @@ function buildPhysicalPrintHtml(doc) {
         const date = new Date(value);
         return Number.isNaN(date.getTime()) ? '' : escapeHtml(processingTime.format(date));
     };
-    const approvalEntries = [{position:'기안', name:rawDrafter, label:'기안', style:'drafted', date:savedTime(doc.created_at)}];
+    const approvalEntries = [{position:'기안', name:rawDrafter, label:'기안', style:'drafted', date:savedTime(doc.created_at),kind:'approve',number:1}];
     const separate = approvalLine[0]?.secretary_decision;
-    approvalLine.forEach(step => {
+    approvalLine.forEach((step,index) => {
+        const kind=step.step_kind==='agree'?'agree':'approve';
         const physical = doc.status === '실물결재완료' && step.status === '승인'
             && step.comment === '실물결재 확인' && !!doc.physical_approved_at
             && Date.parse(step.processed_at) === Date.parse(doc.physical_approved_at);
         const isSeparate = separate?.kind === 'separate_chair_approval' && step === approvalLine.at(-1)
             && step.status === '전결참고';
-        const label = isSeparate ? '별도 승인' : physical ? '실물결재 확인' : step.status === '승인' ? (step.stage === 'review' ? '검토' : '승인')
-            : step.status === '반려' ? '반려' : step.status === '대기' ? '대기' : '';
+        const label = isSeparate ? '별도 승인' : physical ? '실물결재 확인' : step.status === '승인'
+            ? (kind==='agree'?'합의 승인':step.stage === 'review' ? '검토' : '승인')
+            : step.status === '반려' ? (kind==='agree'?'합의 반려':'반려') : step.status === '대기' ? '대기' : '';
         const style = isSeparate || step.status === '승인' ? 'approved' : step.status === '반려' ? 'rejected' : 'pending';
         approvalEntries.push({
             position: String(step.position || '').trim() || '결재',
+            kind,number:index+2,
             name: String(step.name || '').trim(),
             label, style,
             date: isSeparate ? escapeHtml([separate.approved_on, separate.recorded_by && separate.recorded_by+' 기록'].filter(Boolean).join(' · ')) : step.status === '승인' || step.status === '반려' ? savedTime(step.processed_at) : '',
             automaticRule: step.jeongyeol_applied === true && step.jeongyeol_mode === 'AUTO'
         });
     });
-    const renderApprovalTable = entries => `<table class="approval-table" aria-label="결재 기록">
-            <thead><tr>${entries.map(entry=>`<th>${escapeHtml(entry.position)}</th>`).join('')}</tr></thead>
+    const renderApprovalTable = (entries,kind) => `<table class="approval-table" aria-label="${kind||'결재'} 기록">
+            ${kind?`<caption>${kind}</caption>`:''}
+            <thead><tr>${entries.map(entry=>`<th>${kind?entry.number+'. ':''}${escapeHtml(entry.position)}</th>`).join('')}</tr></thead>
             <tbody><tr>${entries.map(entry=>`<td class="approval-cell">
                 <div class="approval-name">${escapeHtml(entry.name) || emptyText}</div>
                 <div class="stamp-wrap">${entry.label ? `<div class="stamp ${entry.style}">${entry.label}</div>` : ''}
@@ -170,8 +174,12 @@ function buildPhysicalPrintHtml(doc) {
     const stepsPerRow = approvalEntries.length > 5
         ? Math.ceil(approvalEntries.length / 2)
         : 5;
-    for (let i=0; i<approvalEntries.length; i+=stepsPerRow) {
-        approvalTables.push(renderApprovalTable(approvalEntries.slice(i, i + stepsPerRow)));
+    if(rawType!=='업무연락'){
+        const hasAgreement=approvalEntries.some(e=>e.kind==='agree');
+        for(const [kind,entries] of hasAgreement?[['결재',approvalEntries.filter(e=>e.kind==='approve')],['합의',approvalEntries.filter(e=>e.kind==='agree')]]:[['',approvalEntries]]){
+            for(let i=0;i<entries.length;i+=hasAgreement?5:stepsPerRow)
+                approvalTables.push(renderApprovalTable(entries.slice(i,i+(hasAgreement?5:stepsPerRow)),kind));
+        }
     }
     const safePrintedAt = escapeHtml(formatApprovalKstDateISO(new Date().toISOString(), ''));
     const pageRule = 'A4 portrait';
@@ -204,11 +212,12 @@ function buildPhysicalPrintHtml(doc) {
     const relatedAmountHtml = relatedDocAmountDisplay
         ? `<div class="small text-end fw-bold mt-2">${escapeHtml(relatedDocAmountDisplay.labelText || '금액')}: ${escapeHtml(relatedDocAmountDisplay.mainText || '-')}</div>`
         : '';
+    const relatedLink=/^[1-9]\d{0,15}$/.test(safeRelDocId)?`<a href="/erp/approval.html?doc=${safeRelDocId}" target="_blank" rel="noopener noreferrer">관련문서 열기</a>`:'';
     const relatedDocSectionHtml = relatedDoc
         ? `
             <div class="section-title">${safeRelatedDocSectionTitle}</div>
             <div class="content-box" style="min-height: 0;">
-              <div class="fw-bold mb-1">${safeRelatedDocTitle}</div>
+              <div class="fw-bold mb-1">${safeRelatedDocTitle} ${relatedLink}</div>
               ${relatedMetaHtml}
               <div>${relatedDocRenderedContent || emptyText}</div>
               ${relatedAmountHtml}
@@ -217,7 +226,7 @@ function buildPhysicalPrintHtml(doc) {
         : (safeRelDocId
             ? `
                 <div class="section-title">${safeRelatedDocSectionTitle}</div>
-                <div class="content-box" style="min-height: 0;">연동된 문서(ID: ${escapeHtml(safeRelDocId)})를 불러오지 못했습니다.</div>
+                <div class="content-box" style="min-height: 0;">${relatedLink || '연동된 문서를 불러오지 못했습니다.'}</div>
               `
             : '');
 
@@ -293,6 +302,7 @@ function buildPhysicalPrintHtml(doc) {
             .approval-table .approval-cell { height: 43pt; text-align: center; vertical-align: top; overflow-wrap: anywhere; }
             .approval-name { font-size: 11pt; font-weight: 700; color: #121923; }
             .stamp-wrap { margin-top: 2px; }
+            .approval-table caption { caption-side:top; text-align:left; color:#1e293b; font-size:10pt; font-weight:700; padding:1px 0; }
             .stamp { display: inline-block; padding: 1px 3px; border: 1px solid currentColor; border-radius: 3px; color: #1b4d3e; font-size: 11pt; font-weight: 700; max-width:100%; }
             .stamp.rejected { color: #831843; }
             .stamp.pending { color: #475569; }
@@ -415,7 +425,7 @@ function buildPhysicalPrintHtml(doc) {
                 <div class="approval-doc-subject">${safeTitle || emptyText}</div>
                 <div class="doc-subtitle">${safeDocNo ? `문서번호 <span class="approval-print-doc-number">${safeDocNo}</span>` : ''}${safeDate ? `${safeDocNo ? ' · ' : ''}작성일 ${safeDate}` : ''}</div>
               </div>
-              <div class="approval-steps">${approvalTables.join('')}${approvalLine.length ? '' : '<p>저장된 결재선이 없습니다.</p>'}</div>
+              ${rawType==='업무연락'?'':`<div class="approval-steps">${approvalTables.join('')}${approvalLine.length ? '' : '<p>저장된 결재선이 없습니다.</p>'}</div>`}
             </header>
               <table class="info-table">
                 <tbody>
