@@ -15,6 +15,8 @@ const COOPCO_BOOT_ASSETS=new Set([
   '/coopco/coopco_app.js?v=18','/coopco/coopco_app.js?v=19','/coopco/coopco_app.js?v=20',
   '/coopco/coopco_app.js?v=21','/coopco/coopco_app.js?v=22','/coopco/coopco_app.js?v=23','/coopco/coopco_app.js?v=24',
   '/coopco/coopco_app.js?v=25','/coopco/coopco_app.js?v=26','/coopco/coopco_app.js?v=27',
+  '/coopco/coopco_app.js?v=28','/coopco/coopco.css?v=12',
+  '/shared/theme.js?v=20261026-focus-2','/shared/member_portal_widgets_v1.js?v=1','/shared/member_portal_widgets_v1.css?v=1',
   '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3','/coopco/coopco_promo_v4.js?v=4',
   '/coopco/coopco_promo_v5.js?v=5'
 ]);
@@ -36,8 +38,10 @@ const COOPCO_LAZY_LEGACY=new Map([
   ['/coopco/coopco_app.js?v=24','/coopco/coopco_app_v24_legacy.js'],
   ['/coopco/coopco_app.js?v=25','/coopco/coopco_app_v25_legacy.js'],
   ['/coopco/coopco_app.js?v=26','/coopco/coopco_app_v26_legacy.js'],
+  ['/coopco/coopco_app.js?v=27','/coopco/coopco_app_v27_legacy.js'],
   ['/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff_v3_legacy.js'],
   ['/coopco/coopco.css?v=10','/coopco/coopco_v10_legacy.css'],
+  ['/coopco/coopco.css?v=11','/coopco/coopco_v11_legacy.css'],
   ['/coopco/coopco_promo.js?v=2','/coopco/coopco_promo_v2_legacy.js'],
   ['/shared/coopco_promo_blocks.js?v=1','/shared/coopco_promo_blocks_v1_legacy.js'],
   ['/coopco/external_member.js?v=2','/coopco/external_member_v2_legacy.js'],
@@ -51,6 +55,7 @@ const COOPCO_ASSETS=new Set([
   '/coopco/coopco_promo_v5.js',
   '/shared/coopco_promo_blocks.js','/shared/coopco_promo_blocks.css',
   '/shared/coopco_promo_blocks_v3.js','/coopco/coopco_promo_images.css',
+  '/shared/theme.js','/shared/member_portal_widgets_v1.js','/shared/member_portal_widgets_v1.css',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
   COOPCO_SDK,
   '/coopco/external_upload.js','/coopco/external_upload.css','/coopco/external_workbook.js',

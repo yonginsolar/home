@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.289
-Change: 2026-12-07 - 조합 일정 문서 바로 열기 및 주간·야간 버튼 정리.
+Version: v1.0.290
+Change: 2026-12-08 - 통합 포털과 일정·발전소 렌더러 공유.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-12-07 - 조합 일정 문서 바로 열기 및 주간·야간 버�
 <script src="shared/member_portal_layout_v3.js?v=2.1.2" integrity="sha384-Y7ocUJsJ6CUtttLfEPmlHEcjw7v6mHseU2zj1g1OuqJonRnB1I5FGkhK3pMnPsda" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_capital_shortcut.js?v=1.1.0" integrity="sha384-RdjyTZwfnGPBxda8e/oHpKGZj5dgXKuTvB+Cc08U7HSazCWwopwfyIE02lyRuj6F" crossorigin="anonymous" defer></script>
 <script src="/shared/hcrec_member_referral.js?v=1.0.0" integrity="sha384-mLlDe5K1h1YppHBjxTlyDIfbIAQu6cq6/lK8CGI2mkZpHLA0em3tQQTmHSdVxWsO" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.289 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.290 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -509,30 +509,7 @@ background: var(--bs-table-bg); color: var(--bs-table-color); font-size: max(15p
 .portal-coop-overview[hidden],.portal-coop-overview [hidden],.portal-pending-applications[hidden] { display: none !important; }
 .portal-coop-overview .dashboard-card { min-width: 0; padding: 15px; }
 .portal-coop-overview :is(p,li,button,a,summary,.badge) { font-size: max(15px,.94rem); }
-.portal-coop-overview li { padding-block: 8px; border-top: 1px solid var(--pp-border,#d5e1d8); }
-.portal-coop-overview :is(summary,button,a.btn) { min-height: 44px; }
-.portal-coop-overview summary { display: list-item; padding-block: 10px; }
-.portal-coop-overview [data-coop-summary="primary"] { color: var(--pp-text,#16281e); font-weight: 760; font-size: 1.07rem; }
 .portal-coop-overview .portal-overview-retry { justify-self: start; }
-.portal-schedule-actions:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; }
-.portal-coop-overview a.portal-schedule-link {
- display:inline-flex; align-items:center; justify-content:center; gap:7px; box-sizing:border-box;
- min-block-size:44px; min-inline-size:116px; padding:8px 12px; border:1px solid var(--schedule-link-line,#b7d7c4);
- border-radius:10px; background:var(--schedule-link-bg,#eaf5ee); color:var(--schedule-link-ink,#214c37);
- font-weight:700; line-height:1.25; text-decoration:none; white-space:nowrap;
-}
-.portal-coop-overview a.portal-schedule-link[data-kind="materials"] {
- --schedule-link-bg:#f5f7f6; --schedule-link-ink:#344d41; --schedule-link-line:#cddbd2;
-}
-.portal-coop-overview a.portal-schedule-link:hover { border-color:currentColor; text-decoration:underline; text-underline-offset:3px; }
-.portal-coop-overview a.portal-schedule-link:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
-.portal-schedule-link svg { inline-size:16px; block-size:16px; flex:none; }
-html[data-theme="dark"] .portal-coop-overview a.portal-schedule-link {
- --schedule-link-bg:#273f33; --schedule-link-ink:#d4f5de; --schedule-link-line:#527962;
-}
-html[data-theme="dark"] .portal-coop-overview a.portal-schedule-link[data-kind="materials"] {
- --schedule-link-bg:#26342e; --schedule-link-ink:#dcebe3; --schedule-link-line:#485f53;
-}
 #dashboardSection :is(.btn-sm,.badge,small,.small), #historyModalOverlay :is(.btn-sm,.badge,small,.small) { font-size:15px; }
 @media (max-width: 650px) { .portal-coop-overview { grid-template-columns: minmax(0,1fr); } }
 :is(html[data-theme="dark"], [data-bs-theme="dark"]) .portal-capital-ledger-head th {
@@ -1606,7 +1583,9 @@ gtag('js', new Date());
 
 gtag('config', 'G-TR217L7JN9');
 </script>
-<script src="shared/theme.js?v=20261026-focus-2"></script>
+<script src="shared/theme.js?v=20261026-focus-2" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=1" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
+<script defer src="/shared/member_portal_widgets_v1.js?v=1" integrity="sha384-WzYSa8EuEHa/C2Az1MIz/dUyzezALM1l5TWs7V+4GVwzdwD3nAH8dQc2uO+84Em2" crossorigin="anonymous"></script>
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <link rel="stylesheet" href="shared/home_chrome.css?v=1.0.0" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
@@ -2061,16 +2040,7 @@ NO. <span id="infoMemberId">-</span>
 <div class="row g-3 mb-4" id="assetSummaryRow">
 </div>
 <section id="portalCoopOverview" class="portal-coop-overview" aria-label="우리 조합 현황" hidden>
-<section class="dashboard-card" aria-labelledby="portalPlantHeading" id="portalPlantCard" hidden>
-<h3 id="portalPlantHeading" class="h5 fw-bold mb-2">우리 조합 발전소 현황</h3>
-<p id="portalPlantSummary" data-coop-summary="primary" class="mb-1"></p>
-<p id="portalPlantContext" class="text-muted mb-2"></p>
-<details id="portalPlantDetails">
-<summary class="fw-bold">개별 발전소 상세 보기</summary>
-<ul id="portalPlantRows" class="list-unstyled mb-2"></ul>
-</details>
-<a id="portalPlantMonitor" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success" hidden>발전 모니터링 ↗</a>
-</section>
+<section class="dashboard-card" id="portalPlantCard" hidden></section>
 <section class="dashboard-card" aria-labelledby="portalScheduleHeading" id="portalScheduleCard" hidden>
 <h3 id="portalScheduleHeading" class="h5 fw-bold mb-2">다가오는 조합 일정</h3>
 <ol id="portalScheduleRows" class="list-unstyled mb-0"></ol>
@@ -2885,7 +2855,7 @@ const hasCapital = Boolean(cardState.hasCapital && rawCap !== null && rawCap !==
 const canDiv = canViewMemberDividends();
 const rawDivNet = assetObj && 'total_dividend_net' in assetObj ? assetObj.total_dividend_net : null;
 const hasDividend = Boolean(canDiv && (cardState.hasDividend || (rawDivNet !== null && rawDivNet !== undefined && Number.isFinite(Number(rawDivNet)))));
-const overviewUnit=portalCoopOverview?.owner===portalHistoryOwner()?Number(portalCoopOverview.summaryData?.share_unit):null;
+const overviewUnit=portalCoopOverview?.owner===portalHistoryOwner()?Number(portalCoopOverview.data?.share_unit):null;
 const currentUnit=portalCapitalRules?.unit??overviewUnit;
 const shareUnit=Number.isSafeInteger(currentUnit)&&currentUnit>0?currentUnit:null;
 return {
@@ -2935,141 +2905,81 @@ if(current())syncHcrecReferralProfile();
 setProfileDetailsExpanded(true);
 if(current()&&canUsePortalPartner())void toggleTab('partner',null,{restore:true});
 } else if(key==='summary') {
-void readPortalCoopOverview('summary');
+void readPortalCoopOverview();
 }
 }
-let portalCoopOverview = null;
+let portalCoopOverview=null, portalPlantWidget=null;
 function resetPortalCoopOverview() {
 cancelPortalCoopOverview();
 portalCoopOverview=null;
-const root=document.getElementById('portalCoopOverview'),details=document.getElementById('portalPlantDetails');
+portalPlantWidget?.update(null,'');
+const root=document.getElementById('portalCoopOverview');
 if(root)root.hidden=true;
-if(details)details.open=false;
-for(const id of ['portalPlantRows','portalScheduleRows'])document.getElementById(id)?.replaceChildren();
+document.getElementById('portalScheduleRows')?.replaceChildren();
 }
 function cancelPortalCoopOverview() {
-const state=portalCoopOverview;
-if(!state)return;
-for(const p of ['summary','plants']) {
-  state[p]?.cancel?.();
-  state[p]=null;
+portalPlantWidget?.suspend();
+portalCoopOverview?.run?.cancel();
+if(portalCoopOverview)portalCoopOverview.run=null;
 }
-}
-async function readPortalCoopOverview(section,force=false) {
+async function readPortalCoopOverview(force=false) {
 const owner=portalHistoryOwner(), panel=window.MemberPortalPurposeController;
 const target=document.getElementById('portalCoopOverview');
-if(!owner || !target || panel?.getSelected() !== 'summary')return;
+if(!owner||!target||panel?.getSelected()!=='summary')return;
 const c=String(currentMemberCoopId);
-if(portalCoopOverview?.owner!==owner)portalCoopOverview={owner,summaryData:null,plantsData:null};
-const state=portalCoopOverview, key=section+'Data';
-if(state[key]&&!force){renderPortalCoopOverview(section,state[key]);return;}
-if(state[section])return;
-const controller=new AbortController(), run={};
+if(portalCoopOverview?.owner!==owner)portalCoopOverview={owner,data:null,run:null};
+const state=portalCoopOverview;
+if(state.data&&!force){renderPortalCoopOverview(state.data,owner);return;}
+if(state.run)return;
+const controller=new AbortController(),run={};
 let timer,finish;
 const cancelled=new Promise(resolve=>{finish=resolve;});
 run.cancel=()=>{finish(null);controller.abort();};
-state[section]=run;
-const current=()=>state===portalCoopOverview && state[section]===run
-  && owner===portalHistoryOwner() && panel?.getSelected()==='summary';
-const details=document.getElementById('portalPlantDetails');
+state.run=run;
+const current=()=>state===portalCoopOverview&&state.run===run&&owner===portalHistoryOwner()&&panel?.getSelected()==='summary';
 const retry=document.getElementById('portalOverviewRetry');
-if(section==='plants') {
-const li=document.createElement('li');li.textContent='발전소를 불러오는 중…';
-document.getElementById('portalPlantRows').replaceChildren(li);
-} else retry.hidden=true;
-try {
-const query=_supabase.rpc('get_member_portal_overview',{p_section:section});
+retry.hidden=true;
+try{
+const query=_supabase.rpc('get_member_portal_overview',{p_section:'summary'});
 const result=await Promise.race([
 query.abortSignal(controller.signal),cancelled,
-new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('PORTAL_OVERVIEW_TIMEOUT'));},10000);})
+new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('PORTAL_OVERVIEW_TIMEOUT'));},10000);})
 ]);
 if(!current()||!result)return;
-if(result.error)throw result.error;
-if(!result.data || result.data.coop_id!==c) {
-if(section==='summary')target.hidden=true;
-return;
-}
-state[key]=result.data;
-renderPortalCoopOverview(section,result.data);
-} catch(_) {
+if(result.error||!window.CoopMemberPortalWidgets)throw result.error||Error('PORTAL_WIDGETS_UNAVAILABLE');
+if(!result.data||result.data.coop_id!==c){target.hidden=true;return;}
+state.data=result.data;
+renderPortalCoopOverview(result.data,owner);
+}catch(_){
 if(!current())return;
-if(section==='summary') {
 retry.hidden=false;target.hidden=false;
-retry.onclick=()=>void readPortalCoopOverview('summary',true);
-} else if(details.open) {
-const li=document.createElement('li'),btn=document.createElement('button');
-btn.type='button';btn.className='btn btn-sm btn-outline-secondary';btn.textContent='다시 확인';
-btn.onclick=()=>void readPortalCoopOverview('plants',true);
-li.append(document.createTextNode('발전소를 불러오지 못했습니다. '),btn);
-document.getElementById('portalPlantRows').replaceChildren(li);
-}
-} finally {
+retry.onclick=()=>void readPortalCoopOverview(true);
+}finally{
 clearTimeout(timer);
-if(state[section]===run)state[section]=null;
+if(state.run===run)state.run=null;
 }
 }
-function renderPortalCoopOverview(section,data) {
-const find=id=>document.getElementById(id), heading=id=>find(id);
-const numeric=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:3});
-const noun=p=>p.status==='운영중' ? (p.health==='alert'?'점검 필요':p.health==='normal'?'정상 가동':'운영중')
-  : ({0:'후보지 선정',20:'부지 확보',40:'인허가',60:'착공·시공',80:'사용전검사·계통연계',100:'완공·상업운전'}[p.progress_rate] || p.status || '준비중');
-if(section==='plants') {
-const rows=Array.isArray(data.plants?.rows)?data.plants.rows:[];
-find('portalPlantRows').replaceChildren(...rows.map(p=>{
-const li=document.createElement('li'),name=document.createElement('strong');
-name.textContent=p.name;li.append(name);
-const copy=document.createElement('p');copy.className='text-muted mb-0';
-copy.textContent=[p.kw!=null?numeric.format(p.kw)+' kW':'',noun(p)].filter(Boolean).join(' · ');
-li.append(copy);return li;
-}));
-return;
-}
-const plants=data.plants, schedule=Array.isArray(data.schedule)?data.schedule:[];
+function renderPortalCoopOverview(data,owner) {
+const find=id=>document.getElementById(id), widgets=window.CoopMemberPortalWidgets;
+const schedule=Array.isArray(data.schedule)?data.schedule:[];
 window.MemberPortalPurposeController?.syncCard?.();
-find('portalPlantCard').hidden=!plants?.count;
-if(plants?.count) {
-const total=plants.total_kw==null?'':' · 총 '+numeric.format(plants.total_kw)+' kW';
-const mixed=plants.operating>0&&plants.operating<plants.count;
-heading('portalPlantSummary').textContent=plants.operating
-  ? '운영중 '+plants.operating+'개소'+(mixed?'':total)+' · '+(plants.alerts?'점검 필요':plants.normal===plants.operating?'정상 가동':'가동 상태 미확인')
-  : (plants.preparing?'준비중 '+plants.preparing+'개소':'등록 '+plants.count+'개소')+total;
-heading('portalPlantContext').textContent=mixed?'전체 '+plants.count+'개소'+total:plants.representative
-  ? plants.representative+(plants.count>1?' 외 '+(plants.count-1)+'개소':'') : '';
-const monitor=find('portalPlantMonitor');
-const url=String(plants.monitor_url||'');
-monitor.hidden=!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[^?#]*)?$/.test(url);
-if(monitor.hidden)monitor.removeAttribute('href');else monitor.href=url;
-}
-find('portalScheduleRows').replaceChildren(...schedule.map(row=>{
-const li=document.createElement('li'), title=document.createElement('strong'), date=document.createElement('p');
-title.textContent=row.category+' · '+row.title;
-date.className='text-muted mb-1';
-date.textContent=[row.day,row.at?String(row.at).slice(0,5):'',row.location].filter(Boolean).join(' · ');
-li.append(title,date);
-const actions=document.createElement('div');actions.className='portal-schedule-actions';
-for(const [label,id,kind] of [['소집 공고',row.notice_id,'notice'],['회의 자료',row.material_id,'materials']]) {
-if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))continue;
-const a=document.createElement('a');a.className='portal-schedule-link';a.dataset.kind=kind;
-const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
-svg.setAttribute('aria-hidden','true');svg.setAttribute('viewBox','0 0 24 24');
-path.setAttribute('d',kind==='notice'?'M5 3h9l5 5v13H5z M14 3v5h5 M8 12h8 M8 16h6'
-  :'M3 7h7l2 2h9v10H3z M6 5h5l2 2h5');
-path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.65');
-path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','round');
-svg.append(path);a.append(svg,document.createTextNode(label));
-// The Workers route redirects the .html spelling before serving the page.
-a.href='/minutes/minutes_view?portal=1&minuteId='+encodeURIComponent(id);actions.append(a);
-}
-li.append(actions);return li;
-}));
+portalPlantWidget??=widgets.createPlantCard(find('portalPlantCard'),{
+  prefix:'portalPlant',
+  isCurrent:()=>!!portalCoopOverview&&portalCoopOverview.owner===portalHistoryOwner()
+    &&window.MemberPortalPurposeController?.getSelected()==='summary'&&!document.hidden&&!window.frameElement?.hidden,
+  async loadDetails(signal){
+    const c=String(currentMemberCoopId);
+    const {data,error}=await _supabase.rpc('get_member_portal_overview',{p_section:'plants'}).abortSignal(signal);
+    if(error||data?.coop_id!==c)throw error||Error('PORTAL_PLANTS_SCOPE');
+    return data.plants?.rows||[];
+  }
+});
+find('portalCoopOverview').hidden=!schedule.length&&!data.plants?.count;
+portalPlantWidget.update(data.plants,owner);
+widgets.renderSchedule(find('portalScheduleRows'),schedule);
 find('portalScheduleCard').hidden=!schedule.length;
-find('portalCoopOverview').hidden=!schedule.length&&!plants?.count;
-if(plants?.count&&find('portalPlantDetails').open)void readPortalCoopOverview('plants');
 find('portalOverviewRetry').hidden=true;
 }
-document.getElementById('portalPlantDetails')?.addEventListener('toggle',event=>{
-if(event.currentTarget.open)void readPortalCoopOverview('plants');
-});
 function openHcrecCapitalShortcut(currentProfileLoad){
 const shortcut=window.CoopHcrecCapitalShortcut,controller=window.MemberPortalPurposeController;
 const access=memberAccessContext;
