@@ -235,7 +235,7 @@
   })();
 </script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-  <script src="/erp/erp_runtime_guard.js?v=cf-856826b26bde606d4898edd9c628f623" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-213f0d4da6fc61392a82cd08242b4bff" integrity="sha384-cjW7jTPgE3tDUp+QsGIej05IA8DgOxelfaRysxUmOe7NNlvp2vJC3YifXJmWLenr" crossorigin="anonymous"></script>
   <script src="payroll_durunuri_ledger_v1.js?v=cf-901f64ad865f714fc2afef6bc817e34d" integrity="sha384-SxfWCSN7QC6j15VwMKXmGIJY1xi1EM2DQNXSsFdnDiRtlcC4R9bBBEaJakwvrys8" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-893fabf14856c5c0405a71d2a09c7876" integrity="sha384-DGugLSAkS1sP9D2AUzborQUQayP/fb7osWJZMvCBYI0bWktFfm3H4u2ocNaIZVi3" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
@@ -1498,6 +1498,7 @@ const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
 const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     global: {
+        fetch: window.ErpRuntimeGuard.workspaceFetch,
         headers: {
             'x-erp-host': window.CoopRouteGuard?.getErpRuntimeHost(window.location) || String(window.location.hostname || '').trim().toLowerCase()
         }
@@ -2559,13 +2560,14 @@ window.onload = async function() {
     });
 
     const accountingUserGate = await window.ErpRuntimeGuard.requireUser(_supabase, {
+        workspaceBoot: true,
         alertFn: function(msg) { showAlert(msg); },
         redirectUrl: 'index.html'
     });
     if (!accountingUserGate.ok) return;
     myInfo = accountingUserGate.user;
     accountingReportActorUid = String(accountingUserGate.authUser?.id || '');
-    const permissionsRead = loadPermissions(myInfo);
+    const permissionsRead = Promise.resolve(window.ErpRuntimeGuard.workspacePermissions(accountingUserGate) || loadPermissions(myInfo));
     const accountingViewAllowed = rights => rights.size > 0 ? rights.has('accounting.view') : hasAccountingRoleFallback('accounting.view');
     const runtimeRead = window.ErpRuntimeGuard.beginRuntimeRead(_supabase,{
         moduleKey:'accounting',

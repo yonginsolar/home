@@ -45,7 +45,7 @@
   })();
 </script>
   <script src="/shared/route_guard.js?v=20260403-1"></script>
-  <script src="/erp/erp_runtime_guard.js?v=cf-856826b26bde606d4898edd9c628f623" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-213f0d4da6fc61392a82cd08242b4bff" integrity="sha384-cjW7jTPgE3tDUp+QsGIej05IA8DgOxelfaRysxUmOe7NNlvp2vJC3YifXJmWLenr" crossorigin="anonymous"></script>
   <script src="approval_service_contract.js?v=cf-1c58d34f169d92009d13c7939d9943ca" integrity="sha384-XCOqGYeIbee26fZcg7jl+NFYeCp1iFnjnH9SYLrJkrgy5EJ/1grFiUtxMpykvI1d" crossorigin="anonymous"></script>
   <script src="payroll_durunuri_ledger_v1.js?v=cf-901f64ad865f714fc2afef6bc817e34d" integrity="sha384-SxfWCSN7QC6j15VwMKXmGIJY1xi1EM2DQNXSsFdnDiRtlcC4R9bBBEaJakwvrys8" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
@@ -2017,6 +2017,7 @@ const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
 const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   global: {
+    fetch: window.ErpRuntimeGuard.workspaceFetch,
     headers: {
       'x-erp-host': window.CoopRouteGuard?.getErpRuntimeHost(window.location) || String(window.location.hostname || '').trim().toLowerCase()
     }
@@ -7182,11 +7183,17 @@ function getApprovalCompanyInfoCacheKey(coopId) {
     return `erp_company_info:${safeCoopId}`;
 } // End of getApprovalCompanyInfoCacheKey
 
+let approvalCompanyMemory;
 function readApprovalCompanyInfoCache(coopId, options = {}) {
     const allowStale = options?.allowStale === true;
     try {
         const cacheKey = getApprovalCompanyInfoCacheKey(coopId);
         if (!cacheKey) return null;
+        if(window.ErpRuntimeGuard.inManagedWorkspace()){
+            // Older clients wrote the entire settings dictionary. The held tab does not need that storage.
+            localStorage.removeItem(cacheKey);
+            return approvalCompanyMemory?.key===cacheKey?{...approvalCompanyMemory.value}:null;
+        }
         const raw = localStorage.getItem(cacheKey);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
@@ -7211,6 +7218,10 @@ function writeApprovalCompanyInfoCache(coopId, infoMap = {}) {
     try {
         const cacheKey = getApprovalCompanyInfoCacheKey(coopId);
         if (!cacheKey) return;
+        if(window.ErpRuntimeGuard.inManagedWorkspace()){
+            approvalCompanyMemory={key:cacheKey,value:{...infoMap}};
+            return;
+        }
         localStorage.setItem(cacheKey, JSON.stringify({
             version: APPROVAL_COMPANY_INFO_CACHE_VERSION,
             saved_at: new Date().toISOString(),
@@ -12542,6 +12553,7 @@ window.onload = async function() {
     syncDelegationAvailabilityUi();
 
     const approvalUserGate = await window.ErpRuntimeGuard.requireUser(_supabase, {
+        workspaceBoot: !openingBoard,
         alertFn: function(msg) { showAlert(msg); },
         redirectUrl: 'index.html'
     });
@@ -12556,7 +12568,7 @@ window.onload = async function() {
     const bootInitialTabRevision = approvalEntryTabRevision;
     approvalBootstrapReady = false;
 
-    const permissionsPromise = loadPermissions(myInfo);
+    const permissionsPromise = Promise.resolve(window.ErpRuntimeGuard.workspacePermissions(approvalUserGate) || loadPermissions(myInfo));
     const runtimeGatePromise = window.ErpRuntimeGuard.enforce(_supabase, {
         moduleKey: 'approval',
         workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(approvalUserGate,{
@@ -12805,7 +12817,14 @@ window.onload = async function() {
         if(approvalFormReadOwner())void openApprovalDocFromLocationIfNeeded();
     }
     // Hold the existing composer in memory; resume refreshes reads, never rebuilds the form.
-    window.ErpWorkspaceTask = {ready:true, refresh:async function() {
+    window.ErpWorkspaceTask = {ready:true, ...(!openingBoard&&!window.ExpoRuntimeBridge?{authorizeAccess:({runtime,actorId}={})=>{
+        const guard=window.ErpRuntimeGuard;
+        if(!actorId||actorId!==myAuthUserId||runtime?.coop_id!==myInfo?.coop_id
+            ||runtime.is_active===false||!Array.isArray(runtime.effective_permissions)
+            ||!guard.isModuleEnabled(runtime,'approval')||!guard.isModuleAssigned(runtime,'approval'))return false;
+        const rights=new Set(runtime.effective_permissions);
+        return rights.size>0?rights.has('approval.view'):hasApprovalRoleFallback('approval.view');
+    }}:{}), refresh:async function(context={}) {
         invalidateApprovalSalaryExpenseRead();
         invalidateApprovalWithholdingRead('조회가 중단됐습니다. 다시 확인을 눌러 주세요.');
         if(window.ExpoRuntimeBridge){
@@ -12816,9 +12835,12 @@ window.onload = async function() {
             if(!employee||employee.coop_id!==myInfo.coop_id||String(employee.emp_id)!==String(myInfo.emp_id))throw new Error('ERP_TASK_ACCESS_DENIED');
             permissionSet=await loadPermissions(employee);myInfo=employee;
         }
-        const gate = await window.ErpRuntimeGuard.enforce(_supabase, {moduleKey:'approval',moduleLabel:'전자결재',redirectUrl:'index.html'});
+        const boundRuntime=window.ErpWorkspaceTask.authorizeAccess?.(context)===true?context.runtime:null;
+        const gate = boundRuntime?{ok:true,runtime:boundRuntime}
+            :await window.ErpRuntimeGuard.enforce(_supabase, {moduleKey:'approval',moduleLabel:'전자결재',redirectUrl:'index.html'});
         if (!gate.ok) throw new Error('ERP_TASK_ACCESS_DENIED');
         if(openingBoard){boardApprovalRuntime=gate.runtime;await refreshBoardApprovalEntry();return;}
+        if(context.dirty || processApprovalDoc._busy || document.querySelector('.modal.show,dialog[open]'))return;
         const owner=approvalFormReadOwner(), tab=activeApprovalTab;
         const refreshSummary=fetchApprovalBootstrapSummary(approvalBootstrapSummary).then(result=>{
             if(owner&&owner===approvalFormReadOwner())applyApprovalBootstrapRead(result);
@@ -13032,6 +13054,7 @@ function getApprovalSummaryCacheKey() {
 } // End of getApprovalSummaryCacheKey
 
 function readApprovalSummaryCache() {
+    if(window.ErpRuntimeGuard.inManagedWorkspace())return window.ErpRuntimeGuard.workspaceSummary('approval');
     try {
         const cacheKey = getApprovalSummaryCacheKey();
         if (!cacheKey || typeof sessionStorage === 'undefined') return null;
@@ -13056,6 +13079,7 @@ function readApprovalSummaryCache() {
 } // End of readApprovalSummaryCache
 
 function writeApprovalSummaryCache(overrides = {}) {
+    if(window.ErpRuntimeGuard.inManagedWorkspace())return;
     try {
         const cacheKey = getApprovalSummaryCacheKey();
         if (!cacheKey || typeof sessionStorage === 'undefined') return;
@@ -13164,13 +13188,14 @@ function markApprovalDataLoaded(kind) {
 async function fetchApprovalBootstrapSummary(fallbackSummary = null) {
     const fallback = normalizeApprovalBootstrapSummary(fallbackSummary);
     const revision=++approvalSummaryReadRevision;
+    const summaryTicket=window.ErpRuntimeGuard.beginWorkspaceSummary('approval');
     try {
         const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
             _supabase.rpc('erp_get_approval_bootstrap_summary'),signal),{timeoutMs:8000});
         if (error) throw error;
         const count = data?.todo_count;
         const verified=/^(0|[1-9]\d*)$/.test(String(count ?? ''))&&Number.isSafeInteger(Number(count));
-        return {summary:normalizeApprovalBootstrapSummary(verified?data:null,fallback),verified,revision};
+        return {summary:normalizeApprovalBootstrapSummary(verified?data:null,fallback),verified,revision,summaryTicket};
     } catch (error) {
         CoopSafeLog.warn("approval bootstrap summary fallback", error);
         return {summary:fallback,verified:false,revision};
@@ -13181,6 +13206,7 @@ function applyApprovalBootstrapRead(result){
     if(!result||result.revision!==approvalSummaryReadRevision||!approvalFormReadOwner())return false;
     approvalBootstrapSummaryVerified=result.verified;
     applyApprovalBootstrapSummary(result.summary);
+    if(result.verified)window.ErpRuntimeGuard.writeWorkspaceSummary(result.summaryTicket,{...result.summary,active_tab:activeApprovalTab});
     return true;
 }
 function applyApprovalBootstrapSummary(summary = null) {

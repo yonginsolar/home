@@ -573,11 +573,11 @@
         </div>
     </div>
 
-    <script src="/erp/erp_runtime_guard.js?v=cf-856826b26bde606d4898edd9c628f623" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+    <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-213f0d4da6fc61392a82cd08242b4bff" integrity="sha384-cjW7jTPgE3tDUp+QsGIej05IA8DgOxelfaRysxUmOe7NNlvp2vJC3YifXJmWLenr" crossorigin="anonymous"></script>
     <script src="../shared/notice_attachments.js?v=1.0.0"></script>
     <link rel="modulepreload" href="./MinutesService.js?v=1.0.69" integrity="sha384-BK36tSAtSlEGMTwJXVeCk4KBU/acHYmTTz2rZyyHtmfslhLnvYjoEzcU4bks5AhE" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.69';
+        import { MinutesService } from './MinutesService_v1069_workspace.js?v=20261209-1';
         import { SIGNATURE_PREVIEW_BUCKET, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
         import { supabase } from '../shared/supabase-client.js';
 
@@ -2642,20 +2642,22 @@
             });
         }
 
-        async function readDocumentBoxList(isCurrent,{preserveDetail=false,refreshBoardPublications=false}={}){
+        async function readDocumentBoxList(isCurrent,{preserveDetail=false,refreshBoardPublications=false,retainUntilReady=false}={}){
             if(!documentBoxCurrent()||!isCurrent()||boxListRead)return;
             if(!preserveDetail)showList(false);
             const request=new AbortController();
             boxListRead=request;
             const current=()=>boxListRead===request&&!request.signal.aborted&&isCurrent()&&documentBoxCurrent();
-            let minutes=[],notices=[],boardCopies=[],failed=false;
+            let minutes=[],notices=[],boardCopies=[],library=[],failed=false;
             if(refreshBoardPublications)resetBoardPublicationChecks();
-            boxLoadState='loading';boxReadDelayed=false;
-            publishedDocsCache=[];libraryDocsCache=[];
+            boxReadDelayed=false;
+            if(!retainUntilReady){boxLoadState='loading';publishedDocsCache=[];libraryDocsCache=[];}
             if(cachedDocumentBoxAccess?.legacyDemo)cachedCanReadBoardMaterials=false;
-            renderUnifiedDocumentList();
-            const paint=()=>{
+            if(!retainUntilReady)renderUnifiedDocumentList();
+            const paint=(finish=false)=>{
+                if(retainUntilReady&&!finish)return;
                 publishedDocsCache=[...minutes,...boardCopies,...notices];
+                libraryDocsCache=library;
                 renderUnifiedDocumentList();
             };
             const read=(work)=>window.ERPReadDeadline.run(work,{signal:request.signal}).catch(error=>{
@@ -2687,7 +2689,7 @@
                         read(async signal=>{
                             const docs=rows(await MinutesService.listLibraryDocuments({signal}));
                             if(!current()||signal.aborted)return;
-                            libraryDocsCache=docs;paint();
+                            library=docs;paint();
                         }),
                         ...(cachedSession&&!window.ExpoRuntimeBridge?[read(async signal=>{
                             const docs=rows(await supabase.rpc('list_member_board_document_copies',{}).abortSignal(signal));
@@ -2704,7 +2706,7 @@
                     })
                 ]);
                 if(!current())return;
-                boxLoadState=failed?'error':'';paint();
+                boxLoadState=failed?'error':'';paint(true);
                 if(refreshBoardPublications&&isOriginalBoardMaterial(activeDocument?.doc))
                     void readBoardMemberVisibility([activeDocument.id]);
             }finally{
@@ -2872,6 +2874,42 @@
             await initialList;
             if (!isCurrent()) return;
             if(initialDetail)await initialDetail;
+            if(erpScope&&!requestedDocument&&!access.legacyDemo&&window.ErpRuntimeGuard.inManagedWorkspace()){
+                const actor=erpScope.userId,coop=erpScope.coopId;
+                const audience=['memberId','isExternalDirector','isAdmin','isExecutive','canAccess','canReadBoardMaterials',
+                    'isActive','runtimeBound','serviceClosed','documentsEnabled','siteAdminEnabled'];
+                let viewRevision=0;
+                document.addEventListener('erp:workspace-deactivated',()=>{
+                    viewRevision++;
+                    cancelBoxListRead();
+                    // A document's own publication can change independently of ERP privileges.
+                    // Keep the list; reopen a detail through its normal authorization when selected again.
+                    if(activeDocument||!detailPanel.classList.contains('hidden'))showList(false);
+                });
+                window.ErpWorkspaceTask={ready:true,
+                    authorizeAccess:({runtime,actorId}={})=>actorId===actor&&runtime?.coop_id===coop
+                        &&runtime.is_active!==false&&window.ErpRuntimeGuard.isModuleEnabled(runtime,'documents')
+                        &&window.ErpRuntimeGuard.isModuleAssigned(runtime,'documents'),
+                    verifyRetainedAccess:async()=>{
+                        const revision=viewRevision;
+                        const proof=await window.ERPReadDeadline.run(async signal=>{
+                            const verified=await MinutesService.getSession({strict:true});
+                            if(verified?.user?.id!==actor)return null;
+                            return MinutesService.getDocumentBoxAccess(actor,verified,{signal,readOnly:true,isCurrent:()=>revision===viewRevision});
+                        });
+                        if(!proof||proof.coopId!==coop||audience.some(key=>proof[key]!==cachedDocumentBoxAccess?.[key])
+                          ||!MinutesService.adoptDocumentBoxAccess(proof,actor))return false;
+                        cachedDocumentBoxAccess=proof;
+                        return revision===viewRevision;
+                    },
+                    refresh:async()=>{
+                        const revision=viewRevision;
+                        if(!documentBoxCurrent()||activeDocument)return;
+                        await readDocumentBoxList(()=>revision===viewRevision,{preserveDetail:true,retainUntilReady:true});
+                    }
+                };
+                try{window.parent.ErpWorkspaceShell?.notifyTaskReady(window,document);}catch(_){}
+            }
             // Mark as seen on entry for the active profile (if logged in).
             if (isCurrent() && boxLoadState === '' && session && (access.legacyDemo||access.memberId)) {
                 let profileId=null;

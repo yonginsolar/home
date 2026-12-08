@@ -37,7 +37,7 @@
     }
   })();
 </script>
-  <script src="/erp/erp_runtime_guard.js?v=cf-856826b26bde606d4898edd9c628f623" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-213f0d4da6fc61392a82cd08242b4bff" integrity="sha384-cjW7jTPgE3tDUp+QsGIej05IA8DgOxelfaRysxUmOe7NNlvp2vJC3YifXJmWLenr" crossorigin="anonymous"></script>
 <script src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous" defer></script>
 <script src="/shared/auth_broker_helper.js?v=20261006-2" integrity="sha384-/8JI2+nxbv1XO/GXhaXqI4G/yHgj0A11O4sjew3laiqzyhbMXWWmXT9M4UJWNTal" crossorigin="anonymous" defer></script>
 <script src="/erp/mypage_account_links.js" integrity="sha384-Q9nDqMCW/qqdXbmxZmMNu7mbxvjXcBf5XFpiq54BoUQz+mJxog3htRvkveXc89DU" crossorigin="anonymous" defer></script>
@@ -466,7 +466,7 @@ body{padding:18px 14px 28px}
 <script>
 const SUPABASE_URL='https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const SUPABASE_KEY='sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
-const _supabase=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{global:{headers:{'x-erp-host':String(window.location.hostname||'').trim().toLowerCase()}}});
+const _supabase=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{global:{fetch:window.ErpRuntimeGuard.workspaceFetch,headers:{'x-erp-host':String(window.location.hostname||'').trim().toLowerCase()}}});
 const KST_TZ_MYPAGE='Asia/Seoul';
 const formatMypageKstDate=(value,fallback='')=>{if(!value) return fallback; const d=new Date(value); if(Number.isNaN(d.getTime())) return fallback; return new Intl.DateTimeFormat('sv-SE',{timeZone:KST_TZ_MYPAGE,year:'numeric',month:'2-digit',day:'2-digit'}).format(d)};
 const formatMypageKstMonth=(value=new Date())=>{const d=value instanceof Date?value:new Date(value); if(Number.isNaN(d.getTime())) return ''; return new Intl.DateTimeFormat('sv-SE',{timeZone:KST_TZ_MYPAGE,year:'numeric',month:'2-digit'}).format(d)};
@@ -1769,7 +1769,7 @@ redirectUrl:'index.html'
 if(!mypageUserGate.ok)return;
 myInfo=mypageUserGate.user;
 const villageRead = Promise.resolve(_supabase.rpc('sun_village_workspace_context'));
-const permissionsRead = loadPermissions(myInfo);
+const permissionsRead = Promise.resolve(window.ErpRuntimeGuard.workspacePermissions(mypageUserGate)||loadPermissions(myInfo));
 void permissionsRead.catch(()=>{}); // A village redirect takes priority over a permissions error.
 const mypageViewAllowed = rights => rights.size > 0 ? rights.has('mypage.view') : hasMypageRoleFallback();
 const isVillageOnly = reply => !reply.error && reply.data?.workspaces?.some(item => item?.is_current === true && item?.is_management_coop === false);
@@ -1903,6 +1903,13 @@ if(['ai','tabai'].includes(profileTab)||['#tabai','#erp-feature-mypage-preferenc
 else if(['info','tabinfo'].includes(profileTab)||['#tabinfo','#erp-feature-mypage-info'].includes(profileHash))openMypageProfileSection('info');
 bindMypageContractHoursResume();
 window.ErpWorkspaceResume.register({modules:['mypage'],refreshWhenDirty:isMypageProfileEditing,refresh:refreshMypageDataForResume});
+window.ErpWorkspaceTask.authorizeAccess=({runtime,actorId}={})=>{
+    const guard=window.ErpRuntimeGuard;
+    return mypageDataAuthorized&&actorId===mypageUserGate.authUser?.id&&runtime?.coop_id===myInfo?.coop_id
+        &&runtime.is_active!==false&&Array.isArray(runtime.effective_permissions)
+        &&guard.isModuleEnabled(runtime,'mypage')&&guard.isModuleAssigned(runtime,'mypage')
+        &&mypageViewAllowed(new Set(runtime.effective_permissions));
+};
 }catch(error){
 CoopSafeLog.error("[mypage] boot failed:", error);
 showAlert(`마이페이지 초기화 중 오류가 발생했습니다.\n${error?.message || '잠시 후 다시 시도해 주세요.'}`);

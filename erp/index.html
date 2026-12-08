@@ -12,7 +12,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[Version] v1.1.3 | index.html');</script>
-  <script src="/erp/work_overview_v132.js?v=cf-01134c81720ccb99840ed99d9503f848" integrity="sha384-nAQtECE3bw7nffMw4/yJbYdYiraZrlPIQH8kGAAMdfFoZ2ka0crPQCoWK05MlbPA" crossorigin="anonymous"></script>
+  <script src="/erp/work_overview_v133.js?v=cf-bd51a1841f5c082aa33c45ec8c1923a5" integrity="sha384-OE3YlfvekMcvDqH9moTSz7tGfi4weWd5pof59en2Ogp3e4tIklo4E0redA/gfX7n" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_2.js?v=cf-aad0c03ee1e82abbba5bd44e02a1094a" integrity="sha384-I5E9tXONRqXKA2UB5ULnDkQoqmNX/JqH9c7M0R8qaZlZ6O0RUym1oe/6zOM10Lkg" crossorigin="anonymous" defer></script>
   <meta charset="UTF-8">
@@ -66,7 +66,7 @@
   <script src="/shared/route_guard.js?v=20260408-1"></script>
   <script src="/shared/auth_email_helper.js?v=1.0.0"></script>
   <script src="/shared/login_request_guard.js?v=cf-412702371324175fb1273e8f126b7b7d" integrity="sha384-cCS2ZhdA9A6u7aN6BvtdihFJhmnRbS6WorVVEHSr2SOk0EkPrCEfvKOOFaQkKBTC" crossorigin="anonymous"></script>
-  <script src="/erp/erp_runtime_guard.js?v=cf-856826b26bde606d4898edd9c628f623" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-213f0d4da6fc61392a82cd08242b4bff" integrity="sha384-cjW7jTPgE3tDUp+QsGIej05IA8DgOxelfaRysxUmOe7NNlvp2vJC3YifXJmWLenr" crossorigin="anonymous"></script>
   <script src="/shared/auth_broker_helper.js?v=20261006-2"></script>
   
   <style>
@@ -504,7 +504,7 @@ const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
 const ERP_RUNTIME_HOST = window.CoopRouteGuard?.getErpRuntimeHost(window.location) || String(window.location.hostname || '').trim().toLowerCase();
 const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     global: {
-        fetch: window.CoopLoginRequestGuard.boundedFetch(window.fetch.bind(window), SUPABASE_URL),
+        fetch: window.CoopLoginRequestGuard.boundedFetch(window.ErpRuntimeGuard.workspaceFetch, SUPABASE_URL),
         headers: {
             'x-erp-host': ERP_RUNTIME_HOST
         }
@@ -982,6 +982,12 @@ async function switchWorkspace() {
     setWorkspaceSwitchStatus(`${selected.coop_name} 권한과 주소를 확인하고 있습니다…`, 'primary');
 
     try {
+        const parentShell=window.ErpRuntimeGuard.inManagedWorkspace()?window.parent.ErpWorkspaceShell:null;
+        const scopeExit=parentShell?await parentShell.beginScopeExit(window,document):null;
+        if(parentShell&&!scopeExit){
+            workspaceSwitchInFlight=false;handleWorkspaceSelectionChange();
+            setWorkspaceSwitchStatus('현재 운영 공간은 그대로 유지됩니다.', 'secondary');return;
+        }
         const { data, error } = await _supabase.rpc('sun_village_prepare_workspace_switch', {
             p_target_coop_id: selected.coop_id
         });
@@ -996,6 +1002,10 @@ async function switchWorkspace() {
             clearSupabaseAuthCache();
             localStorage.removeItem('erp_user');
             localStorage.removeItem('erp_permissions');
+        }
+        if(parentShell){
+            if(!parentShell.finishScopeExit(window,document,scopeExit,targetUrl.href))throw new Error('WORKSPACE_CONTEXT_CHANGED');
+            return;
         }
         window.location.replace(targetUrl.href);
     } catch (error) {
@@ -1814,7 +1824,9 @@ async function loadVerifiedUserInfo(user, current) {
         if (result.error) throw result.error;
         return result;
     });
-    const boundEmployeeResult = await window.ErpRuntimeGuard.requestWithRetry(readEmployee, { attempts: 2, delayMs: 180 });
+    const sharedEmployee=window.ErpRuntimeGuard.workspaceContext(authUserId)?.employee;
+    const boundEmployeeResult = sharedEmployee?{data:sharedEmployee}
+        :await window.ErpRuntimeGuard.requestWithRetry(readEmployee, { attempts: 2, delayMs: 180 });
     if (!current()) return;
     let data = boundEmployeeResult?.data || null;
 
@@ -1914,7 +1926,7 @@ async function loadVerifiedUserInfo(user, current) {
     permissionSet = new Set(runtime.effective_permissions.map(key => String(key || '').trim()).filter(Boolean));
     [myInfo, platformContext, coopRuntime] = [data, nextPlatform, runtime];
     applyErpBranding(runtime.coop_name || '');
-    localStorage.setItem('erp_user', JSON.stringify(data));
+    window.ErpRuntimeGuard.rememberEmployee(data);
     localStorage.setItem('erp_permissions', JSON.stringify([...permissionSet]));
     const order = loadSharedMenuOrder(canCustomizeMenuOrder(data, platformContext), current);
     landingFeatureSearchActor = currentAuthUser?.id === authUserId ? authUserId : null;
@@ -1927,6 +1939,15 @@ async function loadVerifiedUserInfo(user, current) {
     verifiedWorkOverviewOwner={auth:authUserId,employee:data};
     showScreen('menuArea');
     void loadMainMenuTaskAttention();
+    if(window.ErpRuntimeGuard.inManagedWorkspace() && !retiredGraceAccess){
+        window.ErpWorkspaceTask={
+            ready:true,
+            authorizeAccess:({runtime:nextRuntime,actorId}={})=>!!actorId&&current()
+                &&actorId===authUserId&&myInfo===data&&nextRuntime?.coop_id===data.coop_id&&nextRuntime.is_active!==false,
+            refresh:()=>loadMainMenuTaskAttention()
+        };
+        try{window.parent.ErpWorkspaceShell.notifyTaskReady(window,document);}catch(_){}
+    }
     void order.then(changed => {
         if (changed && current()) paintVerifiedMenuOrder(current);
     });
@@ -2278,6 +2299,7 @@ landingNarrowScreen.addEventListener('change', syncLandingMenuHeadings);
 
 function openLandingErpTask(page) {
     const target = new URL(page, new URL('/erp/', location.origin));
+    try{if(window.parent!==window&&window.parent.ErpWorkspaceShell?.navigate(target.href))return;}catch(_){}
     const route = window.ErpWorkspaceRoute?.route(target);
     location.href = route ? window.ErpWorkspaceRoute.address(route)
         : (window.CoopRoutes?.cleanTask(target.href, location.origin) || target.href);
