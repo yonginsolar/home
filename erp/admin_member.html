@@ -20,7 +20,7 @@ Change: 2026-12-05 - 포인트 정산과 배당 조회 복구.
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.529';
+window.ADMIN_MEMBER_VERSION = 'v1.0.530';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.529';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="admin_member_core_platform_v1.js?v=20261208-dividend-1" as="script" fetchpriority="high" integrity="sha384-MgcIFdJnJVq1K1GyFTPBwpWD37OKK9GpVA2PM7w+o8hnbWV5l2aBG20gtAl6UikO" crossorigin="anonymous">
+<link rel="preload" href="admin_member_core_dividend_v20261208_2.js?v=20261208-dividend-fix-2" as="script" fetchpriority="high" integrity="sha384-gO29SpCvHdbNpMESwQrfPTu8fbpmBUla6QTMNImpdZUDm1+WKZLZ4pgvd752rA1H" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -1536,9 +1536,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.529';
                             <button class="btn btn-sm btn-outline-secondary" type="button" onclick="downloadDividendWithholdingSummaryCsv()">
                                 <i class="bi bi-filetype-csv"></i> 원천세 집계 CSV
                             </button>
+                            <button class="btn btn-sm btn-outline-secondary" type="button" id="dividendTaxReviewButton" onclick="downloadDividendTaxDateReviewCsv()" hidden>지급간주 검토 CSV</button>
                         </div>
 
                         <div class="small border-top mt-3 pt-2 d-grid gap-2" id="dividendExportReportingSummary" aria-live="polite"></div>
+                        <div class="small text-muted" id="dividendTaxDateReviewStatus" role="status"></div>
                         <div class="small text-muted mt-3" id="dividendExportLastLoaded">파일 데이터가 아직 준비되지 않았습니다.</div>
                     </div>
 
@@ -1571,6 +1573,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.529';
                                     <tr><td colspan="5" class="text-center text-muted py-3">지급파일을 먼저 확정해주세요.</td></tr>
                                 </tbody>
                             </table>
+                        </div>
+                        <div id="dividendActualPaymentField" class="mb-2" hidden>
+                            <label class="form-label fw-bold" for="dividendActualPaymentDate">실제 은행 지급일</label>
+                            <input type="date" id="dividendActualPaymentDate" class="form-control" aria-describedby="dividendActualPaymentHelp">
+                            <div id="dividendActualPaymentHelp" class="form-text">은행 거래내역의 지급일을 입력해 주세요.</div>
                         </div>
                         <div class="d-grid gap-2">
                             <button class="btn btn-sm btn-success" type="button" id="dividendPaymentConfirmButton" onclick="confirmSelectedDividendPaymentRun()" disabled>
@@ -5019,9 +5026,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.529';
 
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="admin_member_assets_platform_v1.js?v=20261208-dividend-1" integrity="sha384-d1WVr3x/c6HPw4Xn1RrZ9o5Xi5Nt4adlUqVjVTvsPTRwS9ExskINKk0MiWHL+ax/" crossorigin="anonymous"></script>
+<script src="admin_member_assets_dividend_v20261208_2.js?v=20261208-dividend-fix-2" integrity="sha384-IOEDqsYzrUrYsFf6sw1oQ29JdBt1fhTJWW7TrTl8sairRiSNQR7tYPY10f+E1seU" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="admin_member_core_platform_v1.js?v=20261208-dividend-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-MgcIFdJnJVq1K1GyFTPBwpWD37OKK9GpVA2PM7w+o8hnbWV5l2aBG20gtAl6UikO" crossorigin="anonymous"></script>
+<script src="admin_member_core_dividend_v20261208_2.js?v=20261208-dividend-fix-2" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-gO29SpCvHdbNpMESwQrfPTu8fbpmBUla6QTMNImpdZUDm1+WKZLZ4pgvd752rA1H" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

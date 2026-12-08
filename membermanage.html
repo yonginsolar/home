@@ -21,7 +21,7 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=2.1.3" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=1" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=1" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.293 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.294 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -4012,17 +4012,20 @@ function getDividendPaymentStatusLabel(item = {}) {
 const status = String(item.payment_status || item.batch_status || '').toUpperCase();
 if (item.paid_at || status === 'PAID') return '지급 완료';
 if (status === 'FILE_EXPORTED') return '이체 파일 생성';
-if (status === 'READY' || item.payment_due_date) return '지급 예정';
-if (status === 'PAYMENT_READY') return '지급 준비';
-if (status === 'FINALIZED') return '확정';
 if (status === 'HELD') return '보류';
 if (status === 'FAILED') return '지급 실패';
-if (status === 'CANCELED') return '취소';
+if (status === 'CANCELED' || status === 'CANCELLED') return '취소';
+if (status === 'PAYMENT_READY') return '지급 준비';
+if (status === 'READY' || item.payment_due_date) return '지급 예정';
+if (status === 'FINALIZED') return '확정';
 return item.member_visible_at || item.finalized_at ? '확정' : '-';
 }
 function getDividendTimelineTitle(item = {}) {
 const status = String(item.payment_status || '').toUpperCase();
 if (item.paid_at || status === 'PAID') return '배당금 지급';
+if (status === 'HELD') return '배당금 지급 보류';
+if (status === 'FAILED') return '배당금 지급 실패';
+if (status === 'CANCELED' || status === 'CANCELLED') return '배당금 지급 취소';
 if (item.payment_due_date || status === 'READY') return '배당금 지급 예정';
 return '배당금 확정';
 }
