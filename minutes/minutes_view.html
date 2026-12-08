@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.89
-			    Change: 2026-12-08 - Inline PDF, private annexes and readable regulation layout.
+			    Version: v1.0.90
+			    Change: 2026-12-08 - Board materials publication badges and role-aware share links.
 -->
 <html lang="ko">
 <head>
@@ -14,7 +14,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.89 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.90 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script>
         (() => {
@@ -601,7 +601,74 @@
         const standaloneBoardReader=!!window.__BOARD_MATERIAL_STANDALONE__;
         const BOARD_READER_DENIED='이 문서는 이사·감사 등 임원진만 열람할 수 있습니다.';
         const isBoardMaterial=doc=>doc?.doc_type==='BOARD_MATERIAL'||doc?.visibility==='EXECUTIVES';
+        const isOriginalBoardMaterial=doc=>doc?.doc_type==='BOARD_MATERIAL'&&!doc.board_member_copy;
         const isMeetingMaterial=doc=>doc?.doc_type==='ASSEMBLY_MATERIAL'||isBoardMaterial(doc);
+        const boardMemberVisibility=new Map(), boardVisibilityRequests=new Set();
+        const BOARD_VISIBILITY_REVISIT_MS=30000;
+        const boardVisibilityId=value=>String(value||'').toLowerCase();
+        function originalBoardVisibilityLabel(id){
+            const state=boardMemberVisibility.get(boardVisibilityId(id));
+            if(state?.phase==='ready')return state.memberVisible?'임원진·조합원 공개':'임원진 공개';
+            return state?.phase==='error'?'공개 범위 확인 실패':'공개 범위 확인 중';
+        }
+        function updateBoardPublicationBadges(){
+            if(!documentBoxCurrent())return;
+            for(const badge of boxUi?.list.querySelectorAll('[data-board-publication-id]')||[]){
+                const label=originalBoardVisibilityLabel(badge.dataset.boardPublicationId);
+                if(badge.textContent!==label)badge.textContent=label;
+            }
+            activeDocument?.refreshBoardPublication?.();
+        }
+        function resetBoardPublicationChecks(){
+            boardMemberVisibility.clear();
+            for(const request of boardVisibilityRequests)request.abort();
+            boardVisibilityRequests.clear();
+            updateBoardPublicationBadges();
+        }
+        async function readBoardMemberVisibility(ids,{retry=false}={}){
+            const keys=[...new Set(ids.map(boardVisibilityId))].filter(id=>/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(id));
+            if(!keys.length||!cachedSession||!documentBoxCurrent())return true;
+            const missing=keys.filter(id=>{
+                const previous=boardMemberVisibility.get(id);
+                return !previous||(retry&&(previous.phase==='error'
+                    ||(previous.phase==='ready'&&Date.now()-previous.checkedAt>=BOARD_VISIBILITY_REVISIT_MS)));
+            });
+            // The ordinary list is at most 1000 rows, so that path makes one request.
+            for(let offset=0;offset<missing.length;offset+=1000){
+                const chunk=missing.slice(offset,offset+1000), controller=new AbortController();
+                boardVisibilityRequests.add(controller);
+                const records=chunk.map(id=>({id,phase:'loading',memberVisible:false,checkedAt:0,promise:null}));
+                const promise=window.ERPReadDeadline.run(signal=>
+                    supabase.rpc('list_board_material_member_visible_ids',{p_minute_ids:chunk}).abortSignal(signal),{signal:controller.signal})
+                    .then(({data,error})=>{
+                        if(error||!Array.isArray(data))throw error||Error('BOARD_PUBLICATION_UNAVAILABLE');
+                        return new Set(data.map(boardVisibilityId));
+                    }).catch(()=>null).then(result=>{
+                        // Never let an obsolete response replace a new list, account, or failed/retried check.
+                        if(controller.signal.aborted)return;
+                        for(const record of records){
+                            if(boardMemberVisibility.get(record.id)!==record)continue;
+                            record.phase=result?'ready':'error';
+                            record.memberVisible=result?.has(record.id)===true;
+                            record.checkedAt=Date.now();
+                        }
+                        updateBoardPublicationBadges();
+                    }).finally(()=>boardVisibilityRequests.delete(controller));
+                for(const record of records){record.promise=promise;boardMemberVisibility.set(record.id,record);}
+            }
+            if(missing.length)updateBoardPublicationBadges();
+            const reads=keys.map(id=>boardMemberVisibility.get(id));
+            await Promise.all(new Set(reads.map(record=>record?.promise).filter(Boolean)));
+            return reads.every(record=>record?.phase==='ready'&&boardMemberVisibility.get(record.id)===record);
+        }
+        function refreshLoadedBoardPublications(){
+            if(!documentBoxCurrent())return;
+            const ids=publishedDocsCache.filter(isOriginalBoardMaterial).map(doc=>doc.id);
+            if(isOriginalBoardMaterial(activeDocument?.doc))ids.push(activeDocument.id);
+            if(!ids.length)return;
+            resetBoardPublicationChecks();
+            void readBoardMemberVisibility(ids);
+        }
         function preloadBoardReader(path,integrity){
             return new Promise((resolve,reject)=>{
                 const link=document.createElement('link');link.rel='modulepreload';link.href=path;
@@ -1303,7 +1370,7 @@
             const owner=cachedSession?.user?.id||null;
             supabase.auth.onAuthStateChange((event,session)=>{
                 if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(event)||documentIdentityChanged||(session?.user?.id||null)===owner)return;
-                documentIdentityChanged=true;cancelBoxListRead();
+                documentIdentityChanged=true;cancelBoxListRead();resetBoardPublicationChecks();
                 publishedDocsCache=[];libraryDocsCache=[];cachedCanReadBoardMaterials=false;clearDocumentReaders();
                 showList(false);
                 detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();
@@ -1497,7 +1564,7 @@
         function getMinuteVisibilityLabel(doc) {
             const visibility = String(doc?.visibility || 'MEMBERS').toUpperCase();
             if(doc?.board_member_copy)return '조합원 공개';
-            if (isBoardMaterial(doc)) return '임원진 공개';
+            if (isBoardMaterial(doc)) return isOriginalBoardMaterial(doc)?originalBoardVisibilityLabel(doc.id):'임원진 공개';
             if (visibility === 'PUBLIC') return '전체 공개';
             if (visibility === 'OFFICIALS') return '대의원·임원 공개';
             return '조합원 공개';
@@ -1990,7 +2057,7 @@
             const status=document.createElement('div');status.className='library-helper';
             const statusText=document.createElement('span');statusText.setAttribute('role','status');
             const retry=document.createElement('button');retry.type='button';retry.className='btn-back ms-2';retry.textContent='다시 시도';retry.hidden=true;
-            retry.onclick=()=>void renderPublishedList(documentBoxCurrent,{preserveDetail:true});
+            retry.onclick=()=>void renderPublishedList(documentBoxCurrent,{preserveDetail:true,refreshBoardPublications:true});
             status.append(statusText,retry);
             const list=document.createElement('div');list.className='gov-box-list';
             if(!erpBoxScope){
@@ -2065,6 +2132,7 @@
                 for(const text of [row.label,row.scope]){
                     const chip=document.createElement('span');chip.className='gov-doc-badge';chip.textContent=text;chips.append(chip);
                 }
+                if(isOriginalBoardMaterial(row.doc))chips.lastElementChild.dataset.boardPublicationId=row.id;
                 const meta=document.createElement('span');meta.className='gov-doc-meta';
                 meta.textContent=[row.doc.doc_no,formatMinutesViewKstDate(row.date),'첨부 '+getAttachmentReferences(row.doc).length+'건'].filter(Boolean).join(' · ');
                 const wrap=document.createElement('span');wrap.append(chips,title,meta);b.append(wrap);
@@ -2092,20 +2160,43 @@
             const current=()=>activeDocument?.revision===revision&&detailRequestVersion===revision&&documentBoxCurrent();
             const host=document.getElementById('governance-document-actions'), message=document.createElement('span');
             message.setAttribute('role','status');
-            const add=(title,run)=>{const b=document.createElement('button');b.type='button';b.className='btn-back';b.textContent=title;b.onclick=run;host.append(b);};
+            const add=(title,run)=>{const b=document.createElement('button');b.type='button';b.className='btn-back';b.textContent=title;b.onclick=run;host.append(b);return b;};
             add('🖨️ 출력·PDF',()=>printDocument(doc,kind,current,message,noticePresentation));
-            add('🔗 링크 복사',async()=>{
+            const copyButton=add('🔗 링크 복사',async()=>{
                 if(!current())return;
+                const boardOriginal=isOriginalBoardMaterial(doc);
+                const boardVisibility=boardOriginal?boardMemberVisibility.get(boardVisibilityId(id)):null;
+                if(boardOriginal&&(!boardVisibility||boardVisibility.phase==='loading'))return;
+                const executiveLink=isBoardMaterial(doc)&&!doc.board_member_copy
+                    &&(!boardOriginal||!boardVisibility.memberVisible);
+                const unconfirmed=boardOriginal&&boardVisibility.phase==='error';
                 const scope=kind==='RULES'?getLibraryDocAccess(doc):kind==='ANNOUNCEMENTS'?(doc.is_members_only?'MEMBERS':'PUBLIC'):String(doc.visibility||'MEMBERS');
                 const shareOrigin=isBoardMaterial(doc)&&erpBoxScope
                     ? window.parent.CoopRouteGuard?.buildSiteOrigins(location)?.publicOrigin||location.origin : location.origin;
                 const url=new URL('/minutes/minutes_view.html',shareOrigin);
-                if(!doc.board_member_copy&&(isBoardMaterial(doc)||erpBoxScope&&scope.toUpperCase()!=='PUBLIC'))url.searchParams.set('erpWorkspace','documents');
+                if(executiveLink||!isBoardMaterial(doc)&&!doc.board_member_copy&&erpBoxScope&&scope.toUpperCase()!=='PUBLIC')
+                    url.searchParams.set('erpWorkspace','documents');
                 url.searchParams.set(kind==='RULES'?'libraryId':kind==='ANNOUNCEMENTS'?'noticeId':'minuteId',id);
-                if(isBoardMaterial(doc)&&!doc.board_member_copy)url.hash='board-material';
-                try{await navigator.clipboard.writeText(url.href);if(current())message.textContent='문서 열람 링크를 복사했습니다.';}
+                if(executiveLink)url.hash='board-material';
+                try{await navigator.clipboard.writeText(url.href);if(current())message.textContent=unconfirmed
+                    ?'공개 범위를 확인하지 못해 임원진용 링크를 복사했습니다.':'문서 열람 링크를 복사했습니다.';}
                 catch(_){if(current())message.textContent='링크를 복사하지 못했습니다.';}
             });
+            if(isOriginalBoardMaterial(doc)){
+                const retry=add('공개 범위 다시 확인',()=>{
+                    if(!current())return;
+                    message.textContent='';
+                    void readBoardMemberVisibility([id],{retry:true});
+                });
+                activeDocument.refreshBoardPublication=()=>{
+                    if(!current())return;
+                    const state=boardMemberVisibility.get(boardVisibilityId(id));
+                    detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: ${getMinuteVisibilityLabel(doc)}`;
+                    copyButton.disabled=!state||state.phase==='loading';
+                    retry.hidden=state?.phase!=='error';
+                };
+                activeDocument.refreshBoardPublication();
+            }
             const route=!erpBoxScope||isBoardMaterial(doc)?'':kind==='RULES'&&erpBoxCaps.documentAdmin?'/erp/admin_member.html?scope=documents_admin&tab=site':
                 erpBoxCaps.meetings&&kind!=='RULES'&&kind!=='ANNOUNCEMENTS'?'/minutes/admin_minutes.html?tab='+
                     (kind==='NOTICE'?'notices':kind==='MATERIALS'?'materials':'minutes'):'';
@@ -2283,6 +2374,9 @@
 
         async function openBoardMaterial(doc,targetId,requestVersion,signal){
             const current=()=>requestVersion===detailRequestVersion&&documentBoxCurrent();
+                // Reuse the batch when coming from the list. A direct link starts its own
+                // lookup in parallel without waiting to render the document on a metadata failure.
+                if(isOriginalBoardMaterial(doc))void readBoardMemberVisibility([targetId],{retry:true});
                 const [{data:files,error},reader,privacy]=await window.ERPReadDeadline.run(deadline=>Promise.all([
                     supabase.rpc('get_board_meeting_material_files',{p_minute_id:targetId}).abortSignal(deadline),
                     boardReader(),doc.board_member_copy?null:
@@ -2472,13 +2566,14 @@
             });
         }
 
-        async function readDocumentBoxList(isCurrent,{preserveDetail=false}={}){
+        async function readDocumentBoxList(isCurrent,{preserveDetail=false,refreshBoardPublications=false}={}){
             if(!documentBoxCurrent()||!isCurrent()||boxListRead)return;
             if(!preserveDetail)showList(false);
             const request=new AbortController();
             boxListRead=request;
             const current=()=>boxListRead===request&&!request.signal.aborted&&isCurrent()&&documentBoxCurrent();
             let minutes=[],notices=[],boardCopies=[],failed=false;
+            if(refreshBoardPublications)resetBoardPublicationChecks();
             boxLoadState='loading';boxReadDelayed=false;
             publishedDocsCache=[];libraryDocsCache=[];cachedCanReadBoardMaterials=false;
             renderUnifiedDocumentList();
@@ -2503,7 +2598,9 @@
                             const docs=rows(await MinutesService.listPublishedMinutes({withDocumentNumber:true,signal}));
                             if(!current()||signal.aborted)return;
                             minutes=docs;paint();
+                            const originals=docs.filter(isOriginalBoardMaterial).map(doc=>doc.id);
                             if(!docs.some(isBoardMaterial))return;
+                            void readBoardMemberVisibility(originals);
                             const allowed=await canReadExecutivesOnlyDocuments(signal);
                             if(!current()||signal.aborted)return;
                             cachedCanReadBoardMaterials=allowed;paint();
@@ -2529,6 +2626,8 @@
                 ]);
                 if(!current())return;
                 boxLoadState=failed?'error':'';paint();
+                if(refreshBoardPublications&&isOriginalBoardMaterial(activeDocument?.doc))
+                    void readBoardMemberVisibility([activeDocument.id]);
             }finally{
                 if(boxListRead===request)boxListRead=null;
             }
@@ -2665,6 +2764,7 @@
         window.addEventListener('pagehide',()=>{
             documentPageLeaving=true;
             cancelBoxListRead();
+            resetBoardPublicationChecks();
             clearDocumentReaders();
             resumeMinuteDetailId=minuteDetailRead?.id||null;
             if(resumeMinuteDetailId)nextDetailRequest();
@@ -2681,8 +2781,16 @@
             else{
                 if(detailId)void openDocumentById(detailId);
                 if(boxLoadState==='loading')void renderPublishedList(documentBoxCurrent,{preserveDetail:true});
+                else refreshLoadedBoardPublications();
             }
         });
+        document.addEventListener('visibilitychange',()=>{
+            if(document.visibilityState==='visible')refreshLoadedBoardPublications();
+        });
+        if(window.frameElement)new MutationObserver(()=>{
+            if(!window.frameElement?.hidden)refreshLoadedBoardPublications();
+            else resetBoardPublicationChecks();
+        }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
         init();
     </script>
 </body>

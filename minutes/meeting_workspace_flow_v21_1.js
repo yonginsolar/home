@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.21.5
-Change: 2026-12-07 - 이사회 안건별 비공개와 조합원용 회의자료 미리보기.
+Version: v1.21.9
+Change: 2026-12-08 - 이전 회의 주소도 단계별 진행 화면으로 연결.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.67';
@@ -132,9 +132,19 @@ function renderScenarioNotesPrintOption() {
   const option=$('includeScenarioNotesOption');
   if(option)option.hidden=!isScenarioDocument()||!boardScenarioPrintNotes(state.current,state.agendas).length;
 }
-function openGuidedStage(id,stage,kind) {
-  const href=window.ErpBoardFlow.url(id,stage,kind);
+function openGuidedStage(id,stage,kind,{replaceEntry=false}={}) {
+  const href=window.ErpBoardFlow?.url(id,stage,kind);
   if(!href)return;
+  // An alias and its resume waypoint are the current visit, not extra Back steps.
+  if(replaceEntry){
+    try{
+      if(window.parent!==window&&window.parent.ErpWorkspaceShell?.navigate(href,true))return;
+    }catch(_){}
+    if(window.parent===window){
+      location.replace(window.ErpWorkspaceRoute?.address?.(href)||href);
+      return;
+    }
+  }
   // A direct visit starts the workspace in the same browser tab. Inside the
   // workspace, its existing navigation owns drafts and authorization, even
   // when the parent tab was loaded with an older flow asset.
@@ -144,6 +154,16 @@ function openGuidedStage(id,stage,kind) {
 }
 
 let meetingSelection=null;
+function legacyMeetingTarget(params,packages){
+  const canonicalId=key=>{
+    const values=params.getAll(key);
+    return values.length===1&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(values[0])
+      ? values[0].toLowerCase() : null;
+  };
+  const id=canonicalId('package_id'), assembly=canonicalId('assembly');
+  return (id&&packages.find(row=>row.id===id&&['BOARD','GENERAL_ASSEMBLY'].includes(row.meeting_type)))
+    ||(assembly&&packages.find(row=>row.id===assembly&&row.meeting_type==='GENERAL_ASSEMBLY'))||null;
+}
 function openMeetingFromList(id) {
   if(!meetingEntryReady||state.loading||!window.ErpBoardFlow)return;
   const row=state.packages.find(p=>p.id===id);
@@ -4749,8 +4769,6 @@ async function initializeMeetingPage(request) {
   }});
   window.ErpWorkspaceTask.requestPrint = () => { if (!meetingEntryReady||pendingSection('documents')) return; return state.current?.meeting_type === 'BOARD' ? reviewedMeetingAction(printActiveDocument) : window.print(); };
   const entryParams=new URLSearchParams(location.search);
-  const requestedAssembly=entryParams.get('assembly');
-  const requestedPackage=entryParams.get('package_id');
   const boardRoute=window.ErpBoardFlow?.parse(location.href);
   if(!boardRoute&&window.CoopGovernanceTabs){
     const active=()=>state.runtime?.coop_id===runtime.coop_id&&state.session?.user?.id===request.userId&&!window.frameElement?.hidden;
@@ -4760,7 +4778,9 @@ async function initializeMeetingPage(request) {
       if(link)link.hidden=false;
     }
   }
-  const boardStatus=boardRoute?.kind==='BOARD'?await window.ErpBoardFlow.read(supabase,runtime.coop_id,boardRoute):null;
+  // The scoped state read resolves either meeting type for a resume entry.
+  const boardStatus=boardRoute&&(boardRoute.kind==='BOARD'||boardRoute.stage==='resume')
+    ?await window.ErpBoardFlow.read(supabase,runtime.coop_id,boardRoute):null;
   if(!current())return;
   // Only cancellation needs the meeting list at entry. Scenario history
   // is read when the user actually generates or prints a fresh script.
@@ -4779,7 +4799,8 @@ async function initializeMeetingPage(request) {
     const status=boardStatus||await window.ErpBoardFlow.read(supabase,runtime.coop_id,boardRoute);
     if(!current())return;
     if(boardRoute.stage==='resume'){
-      openGuidedStage(status.id,window.ErpBoardFlow.nextStage(status,boardRoute.kind),boardRoute.kind);
+      if(window.frameElement?.hidden)return;
+      openGuidedStage(status.id,window.ErpBoardFlow.nextStage(status,boardRoute.kind),boardRoute.kind,{replaceEntry:true});
       return;
     }
     document.body.dataset.boardFlow='';
@@ -4830,10 +4851,15 @@ async function initializeMeetingPage(request) {
       return true;
     };
   }
-  if(!boardRoute&&requestedPackage&&state.packages.some(row=>row.id===requestedPackage)){
-    await openPackage(requestedPackage,{internal:true});
-  }else if(!boardRoute&&requestedAssembly&&state.packages.some(row=>row.id===requestedAssembly&&row.meeting_type==='GENERAL_ASSEMBLY')){
-    await openPackage(requestedAssembly,{internal:true});
+  const legacy=!boardRoute&&legacyMeetingTarget(entryParams,state.packages);
+  if(legacy){
+    if(assemblyBookletRequested){
+      await openPackage(legacy.id,{internal:true});
+    }else{
+      if(!current()||window.frameElement?.hidden)return;
+      openGuidedStage(legacy.id,'resume',legacy.meeting_type,{replaceEntry:true});
+      return;
+    }
   }
   window.ErpMeetingManual?.mount({button:$('meetingWorkflowGuide'),client:supabase,runtime,
     active:()=>meetingEntryReady&&state.runtime?.coop_id===runtime.coop_id&&state.session?.user?.id===request.userId});

@@ -21,7 +21,10 @@
   const approvalDraft = '/erp/approval.html?tab=draft';
   const members = '/erp/admin_member.html?scope=member_admin';
   const meeting = '/erp/governance.html';
-  const meetingHref = row => uuid(row?.id) ? '/minutes/meeting_workspace.html?package_id=' + row.id : meeting;
+  const meetingHref = row => uuid(row?.id)
+    ? '/minutes/meeting_workspace.html?' + (row.meeting_type === 'GENERAL_ASSEMBLY' ? 'assemblyFlow=' : 'boardFlow=')
+      + encodeURIComponent(row.id) + '&stage=resume'
+    : meeting;
   const plantBase = '/erp/coop_power_plants.html';
   const plantHref = (row, canEdit) => canEdit && uuid(row?.site_id) ? plantBase + '?plant=' + row.site_id : '';
   const taxes = '/erp/accounting.html?work=taxes';

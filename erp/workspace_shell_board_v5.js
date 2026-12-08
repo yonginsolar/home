@@ -174,7 +174,7 @@
     const tab=window.ErpWorkspaceFeatureTabs?.intent(target);
     if(tab)return {route:routes.route(tab.route),feature:'tab:'+tab.key};
     const booklet=target.origin===location.origin&&/^\/minutes\/meeting_workspace(?:\.html)?\/?$/.test(target.pathname)
-      && target.hash==='#assembly-booklet';
+      && !target.search && target.hash==='#assembly-booklet';
     if(booklet)target.hash='';
     return {route:routes.route(target.href),feature:booklet?'assembly-booklet':''};
   }
@@ -662,7 +662,7 @@
     document.getElementById('erpWorkspaceContent').append(nextFrame);
     watchFrame(entry,ticket);
   }
-  function navigate(value) {
+  function navigate(value, replaceEntry = false) {
     let target;
     try { target = new URL(value, location.origin); } catch (_) { return false; }
     if (target.origin !== location.origin) return false;
@@ -690,7 +690,7 @@
         || await window.CoopDialog.confirm('저장하지 않은 내용이 있습니다. 저장하지 않고 전체 메뉴로 이동할까요?') : await canLeave();
       if (!allowed || !ready || leaving || entry !== activeEntry || ticket !== transition) return;
       if (isHome) { purge(); leaving=true; location.assign(target.href); return; }
-      history.pushState({erpWorkspace:true}, '', routes.address(featureAddress(next,feature)));
+      history[replaceEntry===true?'replaceState':'pushState']({erpWorkspace:true}, '', routes.address(featureAddress(next,feature)));
       load(next,false,feature,null,false,true); window.ErpWorkspace.closeDrawer();
     })().catch(() => { status.textContent='화면을 이동하지 못했습니다. 작성 중인 내용은 유지됩니다.';status.hidden=false; })
       .finally(() => { navigationPending=false; });
