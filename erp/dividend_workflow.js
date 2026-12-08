@@ -5,6 +5,7 @@
     const createIds = ['dividendBatchFiscalYear','dividendBatchTitle','dividendBatchPeriodStart','dividendBatchPeriodEnd','dividendBatchCapitalStart','dividendBatchCapitalEnd','dividendBatchUsageStart','dividendBatchUsageEnd','dividendBatchCapitalRate','dividendBatchIncomeTaxRate','dividendBatchLocalTaxRate','dividendBatchIsFirst'];
     const drafts = new Map(), attempts = new Map(), reads = new Map(), createBaselines = new Map(), failedSelections = new Map();
     const archiveAttempts = new Map();
+    const settingsDrafts = new Map();
     let epoch = 0, displayed = null, confirmation = null, createBusy = false, paymentBusy = false, createRevision = 0;
     let paymentReady = '', exportCache = null;
     let withholdingPreview = null, withholdingOnlyReview = false, withholdingDialog = null;
@@ -22,6 +23,190 @@
     const current = c => !!c?.owner && c.owner === owner() && c.epoch === epoch && active(c.mode) && (!c.batch || c.batch === selected(c.mode));
     const values = ids => Object.fromEntries(ids.map(id => [id, el(id)?.type === 'checkbox' ? el(id).checked : el(id)?.value || '']));
     const key = (o,b) => JSON.stringify([o,b]);
+    const progressTitles = ['회차 생성·계산','총회 승인·확정','배당금 지출결의','회계 연동','은행 지급·결과 반영','원천세·지급명세서'];
+    const stageText = {
+        DRAFT:'작성 중', CALCULATED:'계산 완료', REVIEW_READY:'검토 대기',
+        REVISION_REQUIRED:'수정 필요', GENERAL_MEETING_APPROVED:'총회 승인',
+        FINALIZED:'확정', PAYMENT_READY:'지급 준비', PARTIALLY_PAID:'부분 지급', PAID:'지급 완료',
+        CANCELED:'취소', CANCELLED:'취소'
+    };
+    const isFinal = value => ['FINALIZED','PAYMENT_READY','PARTIALLY_PAID','PAID'].includes(value);
+    function getDividendProgress(batch, readyRun) {
+        const states = progressTitles.map(() => ['wait','대기']);
+        const done = (i, label = '완료') => { states[i] = ['done',label]; };
+        const check = (i, label = '확인 필요') => { states[i] = ['check',label]; };
+        const next = (i, message) => { states[i] = ['current','다음']; return {states,message}; };
+        const state = batch?.status;
+        if (!batch) return {states,message:'배당 회차를 선택하면 진행 단계를 확인할 수 있습니다.'};
+        if (state === 'CANCELED' || state === 'CANCELLED') return {states,message:'취소된 회차입니다.'};
+        if (state === 'DRAFT') return next(0,batch.capital_recalculation_required===true
+            ? '요율이 변경됐습니다. 출자금 배당을 다시 계산해 주세요.'
+            : '출자금과 이용실적 배당 내역을 계산해 주세요.');
+        if (state === 'REVISION_REQUIRED') return next(0,'수정할 내용을 확인하고 다시 계산해 주세요.');
+        if (['CALCULATED','REVIEW_READY'].includes(state)
+            && Object.hasOwn(batch,'usage_calculation_basis')
+            && batch.usage_calculation_basis == null && batch.capital_distribution_input == null)
+            return next(0,'이전 계산 기준으로 산출됐습니다. 배당을 다시 계산해 주세요.');
+        if (['CALCULATED','REVIEW_READY','GENERAL_MEETING_APPROVED'].includes(state) || isFinal(state)) done(0);
+        if (state === 'CALCULATED' || state === 'REVIEW_READY') return next(1,'산출 내역을 확인한 뒤 총회 승인 결과를 반영해 주세요.');
+        if (state === 'GENERAL_MEETING_APPROVED') return next(1,'지급예정일을 확인하고 배당 회차를 확정해 주세요.');
+        if (!isFinal(state)) return {states,message:'배당 회차의 상태를 확인해 주세요.'};
+        done(1);
+        // These are persisted references, not UI actions. A linked voucher may still await approval.
+        const approvedLink = batch.payment_approval_id;
+        const journalLink = batch.accrual_journal_trans_id;
+        const paid = state === 'PAID';
+        const paymentHasStarted = Boolean(readyRun?.status === 'EXPORTED' || state === 'PARTIALLY_PAID' || paid);
+        if (approvedLink && journalLink) done(2);
+        else if (approvedLink) check(2,'결재 연결');
+        else if (journalLink || paymentHasStarted) check(2);
+        else return next(2,Object.hasOwn(batch,'payment_approval_id')
+            ? '전자결재에서 이 회차의 배당금 지출결의를 상신해 주세요.'
+            : '이 회차의 배당금 지출결의 연결 상태를 확인해 주세요.');
+        if (journalLink) done(3);
+        else if (paymentHasStarted) check(3);
+        else return next(3,'지출결의 승인 상태를 확인한 뒤 회계 관리에서 연동해 주세요.');
+        if (!paid) {
+            if (readyRun?.status === 'EXPORTED') return next(4,'은행 이체를 마친 뒤 이번 지급 결과를 반영해 주세요.');
+            if (state === 'PARTIALLY_PAID') return next(4,'실패·보류된 조합원을 확인한 뒤 재지급을 진행해 주세요.');
+            return next(4,'지급파일을 확인한 뒤 은행 이체와 결과 반영을 진행해 주세요.');
+        }
+        done(4);
+        // A tax ledger or downloaded file is not proof that a filing was submitted.
+        return next(5,'원천세와 지급명세서 자료를 확인해 주세요.');
+    }
+    function renderProgress(mode,batch) {
+        const panel = el(mode === 'manage' ? 'dividendManageProgress' : 'dividendExportProgress');
+        if (!panel) return;
+        const {states,message} = getDividendProgress(batch,
+            mode === 'export' && paymentReady === selected('export') ? getDividendSelectedPaymentRun() : null);
+        const list = panel.querySelector('ol');
+        if (!list.childElementCount) {
+            for (let i=0; i<progressTitles.length; i++) {
+                const li=document.createElement('li'); li.className='dividend-progress-step';
+                for (const [name,text] of [['step-number',String(i+1)],['step-name',progressTitles[i]],['step-status','']]) {
+                    const span=document.createElement('span');span.className=name;span.textContent=text;li.append(span);
+                }
+                list.append(li);
+            }
+        }
+        for (let i=0; i<states.length; i++) {
+            const li=list.children[i], [state,label]=states[i];
+            li.dataset.state=state;
+            if (state==='current') li.setAttribute('aria-current','step');
+            else li.removeAttribute('aria-current');
+            if (li.lastElementChild.textContent!==label) li.lastElementChild.textContent=label;
+        }
+        const target=panel.querySelector('[role=status]');
+        if (target.textContent!==message) target.textContent=message;
+        const pill=el(mode==='manage'?'dividendBatchSelectedStatus':'dividendExportSelectedStatus');
+        if (pill) pill.textContent=batch ? stageText[batch.status] || '상태 확인 필요' : '—';
+    }
+    const searchControls = {
+        manage:['dividendCalculationSearch','dividendBatchItemPreviewBody','dividendCalculationSearchCount',0,7],
+        export:['dividendPaymentFailureSearch','dividendPaymentRunItemBody','dividendPaymentFailureSearchCount',1,5]
+    };
+    const foldSearch = value => String(value||'').normalize('NFKC').toLocaleLowerCase('ko-KR').replace(/[\s\-‐‑‒–—―−]+/gu,'');
+    function applyRowSearch(mode) {
+        const [inputId,bodyId,countId,memberCell,colspan]=searchControls[mode];
+        const input=el(inputId), body=el(bodyId);
+        if (!input || !body) return;
+        const identity=key(owner(),mode==='manage'?selected(mode):[selected(mode),g_dividend_export_state.selectedPaymentRunId||'']);
+        if (input.dataset.dividendSearchIdentity!==identity) {
+            input.dataset.dividendSearchIdentity=identity;input.value='';
+        }
+        const query=foldSearch(input.value);
+        const rows=Array.from(body.rows).filter(row => row.cells.length===colspan);
+        let matches=0;
+        input.disabled=rows.length===0;
+        for (const row of rows) {
+            const cell=row.cells[memberCell];
+            const name=cell.querySelector('.fw-bold')?.textContent || '';
+            const number=cell.querySelector('small,.x-small')?.textContent || '';
+            row.dataset.dividendSearchRow='';
+            row.hidden=Boolean(query && !foldSearch(name).includes(query) && !foldSearch(number).includes(query));
+            if (!row.hidden) matches++;
+        }
+        let empty=body.querySelector('[data-dividend-search-empty]');
+        if (rows.length && matches===0) {
+            if (!empty) {
+                empty=document.createElement('tr');empty.dataset.dividendSearchEmpty='';
+                const cell=document.createElement('td');cell.colSpan=colspan;
+                cell.className='text-center text-muted py-4';cell.textContent='검색 조건에 맞는 조합원이 없습니다.';
+                empty.append(cell);body.append(empty);
+            }
+        } else empty?.remove();
+        const fmt=n=>n.toLocaleString('ko-KR');
+        status(countId, rows.length&&query ? `${fmt(matches)}명 검색됨 · 전체 ${fmt(rows.length)}명` : '');
+    }
+    function renderFailureSummary() {
+        const node=el('dividendPaymentFailureSummary'), body=el('dividendPaymentRunItemBody');
+        if (!node || !body) return;
+        const checkboxes=Array.from(body.querySelectorAll('.dividend-payment-failed-check:not(:disabled)'));
+        if (paymentReady!==selected('export') || !selected('export') || !checkboxes.length) {
+            node.hidden=true;node.classList.remove('d-block');node.textContent='';return;
+        }
+        const all=new Map((g_dividend_export_state.paymentRunItems||[]).map(row=>[String(row.run_item_id),row.transfer_amount]));
+        const ids=checkboxes.filter(input=>input.checked).map(input=>input.value);
+        let total=0, valid=true;
+        for (const id of ids) {
+            const amount=all.get(id);
+            if (amount==null||!Number.isFinite(Number(amount))) {valid=false;break;}
+            total+=Number(amount);
+        }
+        node.classList.add('d-block');node.hidden=false;
+        node.textContent=`실패 표시 ${ids.length.toLocaleString('ko-KR')}명 · ${valid ? formatDividendExportMoney(total) : '금액 확인 필요'}`;
+    }
+    for (const mode of Object.keys(searchControls)) {
+        el(searchControls[mode][0])?.addEventListener('input', () => applyRowSearch(mode));
+    }
+    el('dividendPaymentRunItemBody')?.addEventListener('change', event => {
+        if (event.target.matches('.dividend-payment-failed-check')) renderFailureSummary();
+    });
+    function renderWithdrawalBadges(rows,onlyReview) {
+        if (!Array.isArray(rows) || !rows.some(row=>row.withdrawn_capital_unreturned===true)) return;
+        const body=el('dividendBatchItemPreviewBody');
+        if (!body) return;
+        const writable=DIVIDEND_WITHHOLDING_EDIT_STATES.has(getDividendManageSelectedBatch()?.status);
+        const displayed=onlyReview ? rows.filter(row=>row.withholding_review_required || (writable&&!row.tax_classification)) : rows;
+        const records=Array.from(body.rows).filter(row=>row.cells.length===7);
+        if (records.length!==displayed.length) return;
+        for (let i=0;i<displayed.length;i++) {
+            const member=displayed[i], cell=records[i].cells[0];
+            const name=cell.querySelector('.fw-bold')?.textContent;
+            const no=cell.querySelector('small')?.textContent;
+            if (member.withdrawn_capital_unreturned!==true
+                || name!==String(member.member_name_snapshot||'-') || no!==String(member.member_no_snapshot||'-')) continue;
+            const badge=document.createElement('span');
+            badge.className='badge text-bg-warning text-wrap mt-1';badge.style.fontSize='15px';
+            badge.textContent='탈퇴·미반환';
+            cell.append(badge);
+        }
+    }
+    const originalRenderPreview=renderDividendBatchItemPreview;
+    renderDividendBatchItemPreview=function(rows,batchId,onlyReview=false,...args) {
+        const result=originalRenderPreview.call(this,rows,batchId,onlyReview,...args);
+        if (batchId) renderWithdrawalBadges(rows,onlyReview);
+        const batch=getDividendManageSelectedBatch(), meta=el('dividendBatchItemPreviewMeta');
+        if (meta&&rows?.length&&String(batch?.id||'')===String(batchId)&&batch.capital_recalculation_required===true)
+            meta.textContent='이전 산출 · 출자금 배당 다시 계산 필요 · '+meta.textContent;
+        applyRowSearch('manage');
+        return result;
+    };
+    const originalRenderExportBatch=renderDividendExportSelectedBatch;
+    renderDividendExportSelectedBatch=function(batch,...args) {
+        const result=originalRenderExportBatch.call(this,batch,...args);
+        renderProgress('export',batch);
+        return result;
+    };
+    const originalRenderPaymentState=renderDividendPaymentRunState;
+    renderDividendPaymentRunState=function(...args) {
+        const result=originalRenderPaymentState.apply(this,args);
+        applyRowSearch('export');renderFailureSummary();
+        if (active('export')) renderProgress('export',getDividendExportSelectedBatch());
+        return result;
+    };
+    renderProgress('manage',null);renderProgress('export',null);
     const ownerArchiveAttempt = o => [...archiveAttempts.values()].find(a=>a.owner===o);
     function remember() {
         if (!displayed || displayed.owner !== owner()) return;
@@ -36,11 +221,13 @@
         if (confirmation) window.CoopDialog?.cancelAll?.(window);
         confirmation = null; paymentReady = ''; exportCache = null;
         reads.forEach(r => r.cancel()); reads.clear();
+        renderFailureSummary();
         status('dividendExportReportingSummary','');
         withholdingPreview = null; withholdingOnlyReview = false;
         if (el('dividendWithholdingReview')) el('dividendWithholdingReview').hidden = true;
         if (withholdingDialog?.open) withholdingDialog.close();
         if (eraseItems === true) {
+            renderProgress('manage',null);renderProgress('export',null);
             const body = el('dividendBatchItemPreviewBody');
             if (body) delete body.dataset.dividendBatch;
             renderDividendBatchItemPreview([], '');
@@ -78,7 +265,7 @@
     window.addEventListener('beforeunload',event => {
         remember(); const o = owner(), baseline = createBaselines.get(o);
         const dirty = [...drafts.values()].some(d => d.owner === o && JSON.stringify(d.value) !== JSON.stringify(d.baseline));
-        if (dirty || withholdingWrite?.owner === o || createBusy || attempts.get(o)?.pending || (baseline && JSON.stringify(baseline) !== JSON.stringify(values(createIds)))) {
+        if (dirty || hasSettingsDraft(o) || withholdingWrite?.owner === o || createBusy || attempts.get(o)?.pending || (baseline && JSON.stringify(baseline) !== JSON.stringify(values(createIds)))) {
             event.preventDefault(); event.returnValue = '';
         }
     });
@@ -104,6 +291,186 @@
         button.className = 'btn btn-sm btn-outline-primary'; button.textContent = '다시 확인';
         button.onclick = action; node.append(button);
     }
+    const settingsInputs={
+        title:'dividendEditTitle', period_start:'dividendEditPeriodStart', period_end:'dividendEditPeriodEnd', rate:'dividendEditRate'
+    };
+    const settingsRowColumns='id,status,updated_at,title,period_start,period_end,capital_annual_rate_percent,capital_recalculation_required';
+    const canEditSettings = batch => !!batch?.updated_at && ['DRAFT','CALCULATED'].includes(batch.status);
+    const settingsSnapshot=batch=>({title:String(batch?.title||''),period_start:String(batch?.period_start||''),period_end:String(batch?.period_end||''),rate:batch?.capital_annual_rate_percent==null?'':String(Number(batch.capital_annual_rate_percent))});
+    const settingsContext= batch => key(owner(),String(batch?.id||''));
+    const settingsDirty=state=>JSON.stringify(state.baseline)!==JSON.stringify(state.value);
+    function hasSettingsDraft(o) {
+        return !!o&&[...settingsDrafts.values()].some(s=>s.owner===o&&(s.pending||s.saving||settingsDirty(s)));
+    }
+    function captureSettings() {
+        const result={};
+        for (const [name,id] of Object.entries(settingsInputs)) result[name]=el(id).value;
+        result.title=result.title.trim();
+        return result;
+    }
+    function adoptSettingsRow(row,state) {
+        const index=g_dividend_batch_state.batches.findIndex(batch=>String(batch.id)===String(row.id||row.batch_id));
+        if (index>=0) g_dividend_batch_state.batches[index]={...g_dividend_batch_state.batches[index],...row};
+        state.expected=row.updated_at;state.baseline=settingsSnapshot(row);state.value=state.baseline;
+        state.pending=null;state.conflict=null;
+        state.needsCalculation=row.capital_recalculation_required===true||row.recalculation_required===true;
+    }
+    function renderSettingsEdit(batch) {
+        const editor=el('dividendBatchSettingsEditor');
+        if (!editor) return;
+        const scope=owner();
+        editor.hidden=!scope||!canEditSettings(batch);
+        if(editor.hidden) {editor.open=false;editor.dataset.batch='';return;}
+        const id=String(batch.id), entry=settingsContext(batch);
+        if (editor.dataset.batch!==entry) {editor.dataset.batch=entry;editor.open=false;}
+        const saved=settingsSnapshot(batch);
+        let state=settingsDrafts.get(entry);
+        if(!state) {
+            state={owner:scope,batch:id,expected:batch.updated_at,baseline:saved,value:saved,message:'',needsCalculation:batch.capital_recalculation_required===true};
+            settingsDrafts.set(entry,state);
+        } else if(!state.saving&&!state.pending) {
+            if (state.expected!==batch.updated_at && settingsDirty(state)) {
+                state.conflict=batch;
+                state.message='다른 곳에서 회차 설정이 바뀌었습니다. 입력을 유지했으니 저장된 값을 확인해 주세요.';
+            } else if(!settingsDirty(state)&&!state.conflict) {
+                const wasStale=state.needsCalculation;
+                state.expected=batch.updated_at;state.baseline=saved;state.value=saved;
+                state.needsCalculation=batch.capital_recalculation_required===true;
+                if (wasStale&&!state.needsCalculation) state.message='';
+            }
+        }
+        const blocked=!!(state.pending||state.conflict||state.saving);
+        for(const [name,inputId] of Object.entries(settingsInputs)) {
+            const input=el(inputId);
+            if(input.value!==state.value[name]) input.value=state.value[name];
+            input.disabled=blocked;
+        }
+        el('dividendEditSave').disabled=blocked||!settingsDirty(state);
+        const check=el('dividendEditCheck');
+        check.hidden=!state.pending||state.saving;
+        check.disabled=!!state.checking;
+        el('dividendEditReload').hidden=!state.conflict;
+        const recalc=el('dividendEditRecalculate');
+        recalc.hidden=!state.needsCalculation;
+        recalc.disabled=blocked||settingsDirty(state)||!!state.recalculating;
+        status('dividendEditStatus',state.message||
+            (state.needsCalculation?'이전 산출 내역이 남아 있습니다. 확정하기 전에 출자금 배당을 다시 계산해 주세요.':''));
+        if(!blocked&&!settingsDirty(state))window.ErpWorkspaceResume?.checkpoint?.(editor);
+    }
+    function applySettingsAck(c,state,row) {
+        if (!current(c)) return;
+        const needsCalculation=row.capital_recalculation_required===true||row.recalculation_required===true;
+        const echoed={...row,id:c.batch,capital_recalculation_required:needsCalculation};
+        adoptSettingsRow(echoed,state);
+        state.message=needsCalculation?'설정을 저장했습니다. 확정 전에 출자금 배당을 다시 계산해 주세요.':'저장된 회차 설정을 확인했습니다.';
+        renderDividendManageBatches();
+        renderDividendBatchSelectedPanel(getDividendManageSelectedBatch());
+    }
+    function settingsMatch(row,requested) {
+        const now=settingsSnapshot(row);
+        return now.title===requested.title&&now.period_start===requested.period_start
+            &&now.period_end===requested.period_end&&now.rate===requested.rate;
+    }
+    function validSettings(value) {
+        const date=raw=>/^\d{4}-\d{2}-\d{2}$/.test(raw)&&Number.isFinite(Date.parse(raw));
+        const rate=value.rate===''?null:Number(value.rate);
+        return value.title.length>=1&&value.title.length<=80&&date(value.period_start)&&date(value.period_end)
+            &&value.period_start<=value.period_end&&(rate===null||Number.isFinite(rate)&&rate>=0&&rate<=10);
+    }
+    async function verifyDraftSettings() {
+        const batch=getDividendManageSelectedBatch(), c=context('manage'), state=settingsDrafts.get(settingsContext(batch));
+        if(!current(c)||!state?.pending||state.saving||state.checking) return;
+        const attempt=state.pending;state.checking=true;renderSettingsEdit(batch);
+        await read('draft-settings-result',c,attempt.expected,() =>
+            scopeAdminTenant(_supabase.from('coop_dividend_batches').select(settingsRowColumns)).eq('id',c.batch).maybeSingle(),
+        result=>{
+            if (result.error||!result.data||state.pending!==attempt) {
+                state.message='저장 결과를 확인하지 못했습니다. 입력을 유지한 채 다시 확인해 주세요.';
+                return;
+            }
+            const row=result.data;
+            if(row.updated_at!==attempt.expected||attempt.response?.error?.code==='PT409'){
+                if(settingsMatch(row,attempt.wanted)) applySettingsAck(c,state,row);
+                else {
+                    state.pending=null;state.conflict=row;
+                    state.message='서버에 현재 입력과 다른 값이 있습니다. 입력을 유지했습니다. 저장된 값으로 다시 불러올 수 있습니다.';
+                }
+            }else if (['22023','42501'].includes(attempt.response?.error?.code)){
+                state.pending=null;
+                state.message='저장되지 않은 것을 확인했습니다. 입력값과 권한을 확인해 주세요.';
+            }else {
+                state.message='변경된 값을 아직 확인하지 못했습니다. 다시 저장하지 않고 결과만 확인해 주세요.';
+            }
+        },()=>{state.message='저장 결과 조회가 늦어지고 있습니다. 입력을 유지한 채 다시 확인해 주세요.';});
+        state.checking=false;
+        if(current(c))renderSettingsEdit(getDividendManageSelectedBatch());
+    }
+    async function saveDraftSettings() {
+        const batch=getDividendManageSelectedBatch(), c=context('manage'), state=settingsDrafts.get(settingsContext(batch));
+        if(!current(c)||!state||!canEditSettings(batch)||state.pending||state.saving||state.conflict) return;
+        const value=captureSettings();state.value=value;
+        if(!validSettings(value)) {state.message='회차명, 결산 기간과 0~10% 요율을 확인해 주세요.';renderSettingsEdit(batch);return;}
+        const rate=value.rate===''?null:Number(value.rate);
+        const wanted={...value,rate:rate===null?state.baseline.rate:String(rate)};
+        if(JSON.stringify(wanted)===JSON.stringify(state.baseline)){
+            state.value=state.baseline;state.message='바뀐 설정이 없습니다.';renderSettingsEdit(batch);return;
+        }
+        const changesRate=wanted.rate!==state.baseline.rate;
+        const form=JSON.stringify(value);
+        if (!await confirmOnce(changesRate
+            ? '회차 설정을 저장할까요? 요율이 바뀌어 확정 전에 출자금 배당을 다시 계산해야 합니다.'
+            : '회차명과 결산 기간 변경을 저장할까요?',c,()=>JSON.stringify(captureSettings())===form&&!state.saving&&!state.pending&&!state.conflict)) return;
+        const attempt={expected:state.expected,wanted,response:null};
+        state.saving=true;state.pending=attempt;
+        state.message='회차 설정을 저장하고 있습니다.';renderSettingsEdit(batch);
+        let timeout;
+        try{
+            const write=Promise.resolve(_supabase.rpc('update_dividend_draft_settings',{
+                p_batch_id:c.batch,p_expected_updated_at:attempt.expected,
+                p_title:wanted.title,p_period_start:wanted.period_start,p_period_end:wanted.period_end,p_capital_annual_rate_percent:rate
+            })).then(reply=>{attempt.response=reply;return reply;},()=>null);
+            const reply=await Promise.race([write,new Promise(resolve=>{timeout=setTimeout(()=>resolve(null),10000);})]);
+            if(reply&&!reply.error&&reply.data?.batch_id===c.batch&&reply.data?.updated_at&&settingsMatch(reply.data,wanted)){
+                if(current(c))applySettingsAck(c,state,reply.data);
+                else {
+                    // A later view will read scoped server state. Keep the acknowledged response as evidence.
+                    state.message='저장 결과가 도착했습니다. 현재 회차에서 결과를 확인해 주세요.';
+                }
+            } else if(['42501','22023'].includes(reply?.error?.code)){
+                state.pending=null;
+                state.message='회차 설정을 저장할 수 없습니다. 권한과 입력값을 확인해 주세요.';
+            } else {
+                state.message=reply?.error?.code==='PT409'
+                    ? '회차가 바뀌었습니다. 다시 저장하지 않고 저장된 값을 확인해 주세요.'
+                    : '저장 응답을 확인하지 못했습니다. 다시 저장하지 않고 결과를 확인해 주세요.';
+            }
+        }catch(_){state.message='저장 응답을 확인하지 못했습니다. 다시 저장하지 않고 결과를 확인해 주세요.';}
+        finally{clearTimeout(timeout);state.saving=false;if(current(c))renderSettingsEdit(getDividendManageSelectedBatch());}
+    }
+    el('dividendBatchSettingsForm')?.addEventListener('input', event=>{
+        if(!Object.values(settingsInputs).includes(event.target.id))return;
+        const batch=getDividendManageSelectedBatch(),state=settingsDrafts.get(settingsContext(batch));
+        if(!active('manage')||!state||state.saving||state.pending||state.conflict)return;
+        state.value=captureSettings();state.message='';
+        el('dividendEditSave').disabled=!settingsDirty(state);
+        el('dividendEditRecalculate').disabled=settingsDirty(state)||!!state.recalculating;
+    });
+    el('dividendBatchSettingsForm')?.addEventListener('submit', event=>{event.preventDefault();void saveDraftSettings();});
+    el('dividendEditCheck')?.addEventListener('click',()=>{void verifyDraftSettings();});
+    el('dividendEditReload')?.addEventListener('click',async()=>{
+        const batch=getDividendManageSelectedBatch(),c=context('manage'),state=settingsDrafts.get(settingsContext(batch));
+        const row=state?.conflict;
+        if(!current(c)||!row||!await confirmOnce('현재 입력을 버리고 서버에서 확인한 회차 설정으로 바꿀까요?',c,()=>state.conflict===row))return;
+        adoptSettingsRow(row,state);state.message='서버에서 확인한 회차 설정을 불러왔습니다.';
+        renderDividendManageBatches();renderDividendBatchSelectedPanel(getDividendManageSelectedBatch());
+    });
+    el('dividendEditRecalculate')?.addEventListener('click',async()=>{
+        const batch=getDividendManageSelectedBatch(), c=context('manage'), state=settingsDrafts.get(settingsContext(batch));
+        if(!current(c)||!canEditSettings(batch)||!state?.needsCalculation||state.pending||state.saving||state.conflict||settingsDirty(state)||state.recalculating)return;
+        state.recalculating=true;renderSettingsEdit(batch);
+        try{await runDividendCapitalCalculation(c.batch);}
+        finally{state.recalculating=false;if(current(c))renderSettingsEdit(getDividendManageSelectedBatch());}
+    });
     function read(lane, c, fingerprint, task, apply, fail) {
         if (!current(c)) return Promise.resolve(null);
         const prior = reads.get(lane), identity = JSON.stringify([c,fingerprint]);
@@ -148,6 +515,9 @@
         if (small) heads.push(`소액부징수 ${small}명`);
         if (otherFull) heads.push(`그 밖의 전액지급 ${otherFull}명`);
         if (legacy) heads.push(`기존 기록 ${legacy}명`);
+        const unreturned = state.rows.filter(row=>row.withdrawn_capital_unreturned===true).length;
+        const hasUnknown = state.rows.some(row=>typeof row.withdrawn_capital_unreturned !== 'boolean');
+        if (unreturned || (state.rows.length && !hasUnknown)) heads.push(`탈퇴·미반환 ${hasUnknown?'확인 ':''}${unreturned.toLocaleString('ko-KR')}명`);
         review.hidden = !state.rows.length;
         status('dividendWithholdingSummary',heads.join(' · '));
         status('dividendWithholdingMessage',separate ? '외국법인·비거주자는 별도 처리 대상입니다.'
@@ -267,6 +637,8 @@
         const focus = document.activeElement, range = focus && typeof focus.selectionStart === 'number' ? [focus.selectionStart,focus.selectionEnd,focus.selectionDirection] : null;
         const previous = drafts.get(id);
         originalPanel(batch);
+        renderProgress('manage',batch);
+        renderSettingsEdit(batch);
         if (o && b) {
             const stored = values(draftIds);
             const draft = previous || {owner:o,batch:b,baseline:stored,value:stored};
@@ -316,7 +688,7 @@
         return read('items',c,'',async () => {
             const rows = [];
             for (let offset = 0; current(c); offset += 500) {
-                const chunk = unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batch_items').select(DIVIDEND_WITHHOLDING_PREVIEW_COLS))
+                const chunk = unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batch_items').select(DIVIDEND_WITHHOLDING_PREVIEW_COLS + ',withdrawn_capital_unreturned'))
                     .eq('batch_id',c.batch).order('member_no_snapshot',{ascending:true}).order('id',{ascending:true}).range(offset,offset+499));
                 rows.push(...chunk);
                 if (chunk.length < 500) return rows;
@@ -337,7 +709,7 @@
         if (!current(c)) return Promise.resolve(null);
         status('dividendManageReadStatus','배당 회차 목록을 불러오는 중…');
         return read('batches',c,'',async () => {
-            const rows = unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batches').select('id,fiscal_year,title,period_start,period_end,is_first_dividend,capital_basis_start,capital_basis_end,usage_basis_start,usage_basis_end,capital_dividend_pool,usage_dividend_pool,total_gross_amount,income_tax_rate,local_income_tax_rate,status,minutes_doc_id,general_meeting_date,general_meeting_agenda,general_meeting_resolution_result,payment_due_date,account_change_deadline,payment_accounts_locked_at,capital_calculation_method,capital_share_unit_snapshot,created_at,updated_at')).is('draft_archived_at',null).order('fiscal_year',{ascending:false}).order('created_at',{ascending:false}).limit(100));
+            const rows = unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batches').select('id,fiscal_year,title,period_start,period_end,is_first_dividend,capital_basis_start,capital_basis_end,usage_basis_start,usage_basis_end,capital_dividend_pool,usage_dividend_pool,total_gross_amount,income_tax_rate,local_income_tax_rate,status,minutes_doc_id,general_meeting_date,general_meeting_agenda,general_meeting_resolution_result,payment_due_date,account_change_deadline,payment_accounts_locked_at,payment_approval_id,accrual_journal_trans_id,capital_calculation_method,capital_share_unit_snapshot,capital_annual_rate_percent,capital_recalculation_required,usage_calculation_basis,capital_distribution_input,created_at,updated_at')).is('draft_archived_at',null).order('fiscal_year',{ascending:false}).order('created_at',{ascending:false}).limit(100));
             if (!rows.length) return rows;
             const items = unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batch_items').select('batch_id,gross_amount,net_amount')).in('batch_id',rows.map(r => r.id)));
             return rows.map(row => { const own = items.filter(i => String(i.batch_id) === String(row.id)); return {...row,item_count:own.length,item_gross_total:own.reduce((s,i) => s + normalizeDividendExportNumber(i.gross_amount),0),item_net_total:own.reduce((s,i) => s + normalizeDividendExportNumber(i.net_amount),0)}; });
@@ -485,6 +857,7 @@
     };
     fetchDividendPaymentState = function() {
         rememberFailed(); const c = context('export'); paymentReady = '';
+        renderFailureSummary();
         for (const id of ['dividendPaymentConfirmButton','dividendPaymentCancelButton']) if (el(id)) el(id).disabled = true;
         if (!c.batch) { resetPayment(); return Promise.resolve(); }
         return read('payment',c,'',async () => {
@@ -501,6 +874,7 @@
             status('dividendExportLastLoaded','선택한 회차의 지급 내역을 확인했습니다. 파일을 내려받을 때 최신 자료를 확인합니다.');
             const failed = failedSelections.get(key(c.owner,String(data.run?.payment_run_id || ''))) || [];
             document.querySelectorAll('.dividend-payment-failed-check').forEach(n => { if (!n.disabled) n.checked = failed.includes(n.value); });
+            renderFailureSummary();
         }, () => {
             status('dividendExportLastLoaded','지급 내역 조회에 실패했습니다. 이전 목록은 유지되며 재확인 전에는 처리할 수 없습니다.');
             retry('dividendPaymentRunMeta','지급 내역을 확인하지 못했습니다. 다시 확인하기 전에는 처리할 수 없습니다.',() => fetchDividendPaymentState());
@@ -511,7 +885,7 @@
         for (const id of ['dividendPaymentConfirmButton','dividendPaymentCancelButton']) if (el(id)) el(id).disabled = true;
         return read('export-batches',c,'',async () => {
             const rows = unwrap(await _supabase.rpc('list_dividend_export_batches',{p_limit:50}));
-            const policies = rows.length ? unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batches').select('id,account_change_deadline,payment_accounts_locked_at')).in('id',rows.map(r => r.batch_id))) : [];
+            const policies = rows.length ? unwrap(await scopeAdminTenant(_supabase.from('coop_dividend_batches').select('id,account_change_deadline,payment_accounts_locked_at,payment_approval_id,accrual_journal_trans_id')).in('id',rows.map(r => r.batch_id))) : [];
             return rows.map(r => ({...r,...policies.find(p => String(p.id) === String(r.batch_id))}));
         }, data => {
             g_dividend_export_state.batches = data;
@@ -653,7 +1027,7 @@
             for(const field of Object.keys(snapshot))if(draftIds.includes(field))d.baseline[field]=snapshot[field];
             if(displayed?.owner===attempt.owner&&displayed.batch===id&&current(context('manage',id)))status('dividendDraftStatus',JSON.stringify(d.value)!==JSON.stringify(d.baseline)?'저장하지 않은 입력을 이어서 작성 중입니다.':'');
         },
-        hasDraft:() => { remember(); return [...drafts.values()].some(d => d.owner === owner() && JSON.stringify(d.value) !== JSON.stringify(d.baseline)); }});
+        hasDraft:() => { remember(); return hasSettingsDraft(owner())||[...drafts.values()].some(d => d.owner === owner() && JSON.stringify(d.value) !== JSON.stringify(d.baseline)); }});
     const fileJobs = new Map();
     for (const name of ['downloadDividendBankTransferXlsx','downloadDividendTaxLedgerXlsx','downloadDividendHometaxPaymentStatementCsv','downloadDividendWithholdingSummaryCsv']) {
         const original = window[name];

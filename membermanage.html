@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.292
-Change: 2026-12-08 - 문서함·전자서명 정식 경로와 로그인 복귀 연결.
+Version: v1.0.293
+Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표시.
 -->
 <html lang="ko">
 <head>
@@ -21,7 +21,7 @@ Change: 2026-12-08 - 문서함·전자서명 정식 경로와 로그인 복귀 �
 <script src="shared/member_portal_layout_v3.js?v=2.1.3" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=1" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=1" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.292 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.293 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -3930,28 +3930,65 @@ function toFiniteNumber(value) {
 const num = Number(value);
 return Number.isFinite(num) ? num : 0;
 }
+function readDividendAmount(value) {
+if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+const amount = Number(value);
+return Number.isFinite(amount) ? amount : null;
+}
+function getRecordedDividendTax(item = {}) {
+const total = readDividendAmount(item.tax_amount);
+if (total !== null) return total;
+const income = readDividendAmount(item.income_tax_amount);
+const localIncome = readDividendAmount(item.local_income_tax_amount);
+return income === null && localIncome === null ? null : (income ?? 0) + (localIncome ?? 0);
+}
+function permitsLegacyDividendEstimate(item = {}) {
+return (!item.source_type || item.source_type === 'LEGACY_DIVIDEND')
+    && item.tax_amount == null && item.income_tax_amount == null && item.local_income_tax_amount == null;
+}
 function getDividendTaxRate(item = {}) {
-const rawRate = toFiniteNumber(item.tax_rate);
-if (rawRate <= 0) return DEFAULT_DIVIDEND_TAX_RATE;
+if (getRecordedDividendTax(item) === 0) return 0;
+const rawRate = readDividendAmount(item.tax_rate);
+if (rawRate === null || rawRate < 0) return permitsLegacyDividendEstimate(item) ? DEFAULT_DIVIDEND_TAX_RATE : null;
 return rawRate > 1 ? (rawRate / 100) : rawRate;
 }
 function getDividendGross(item = {}) {
-const gross = toFiniteNumber(item.total_amount);
-if (gross !== 0) return gross;
+const gross = readDividendAmount(item.total_amount);
+if (gross !== null) return gross;
 const net = toFiniteNumber(item.net_amount);
-const tax = toFiniteNumber(item.tax_amount);
-return net + tax;
+return net + (getRecordedDividendTax(item) ?? 0);
 }
 function getDividendTax(item = {}) {
-const gross = getDividendGross(item);
-const explicitTax = toFiniteNumber(item.tax_amount);
-if (explicitTax !== 0) return explicitTax;
-return Math.round(gross * getDividendTaxRate(item));
+const recorded = getRecordedDividendTax(item);
+if (recorded !== null) return recorded;
+if (!permitsLegacyDividendEstimate(item)) return null;
+return Math.round(getDividendGross(item) * getDividendTaxRate(item));
 }
 function getDividendNet(item = {}) {
-const explicitNet = toFiniteNumber(item.net_amount);
-if (explicitNet !== 0) return explicitNet;
-return getDividendGross(item) - getDividendTax(item);
+const recorded = readDividendAmount(item.net_amount);
+if (recorded !== null) return recorded;
+const tax = getDividendTax(item);
+return tax === null ? null : getDividendGross(item) - tax;
+}
+function formatDividendMoney(value) {
+return value === null ? '—' : `${value.toLocaleString('ko-KR')}원`;
+}
+function formatDividendTaxDetail(item = {}, includeRate = false) {
+const amount = getDividendTax(item);
+if (amount === null) return '확인 필요';
+const label = formatDividendMoney(amount);
+if (getRecordedDividendTax(item) === 0) {
+  if (item.withholding_required === false) {
+    const domesticCorporation = ['domestic_for_profit_corp', 'nonprofit_or_deemed_corp'].includes(item.tax_classification);
+    return label + (domesticCorporation ? ' (법인 원천징수 제외)' : ' (원천징수 제외)');
+  }
+  return label + (item.withholding_small_amount === true ? ' (소액부징수 면제)' : '');
+}
+const rate = includeRate ? getDividendTaxRate(item) : null;
+if (permitsLegacyDividendEstimate(item)) {
+  return label + (rate > 0 ? ` (${(rate * 100).toFixed(1)}% 기준 추정)` : ' (추정)');
+}
+return label + (rate > 0 ? ` (${(rate * 100).toFixed(1)}%)` : '');
 }
 function getDividendDateValue(item = {}) {
 return item.paid_at || item.payment_due_date || item.finalized_at || item.member_visible_at || item.approved_at || item.created_at || null;
@@ -3990,16 +4027,12 @@ if (item.payment_due_date || status === 'READY') return '배당금 지급 예정
 return '배당금 확정';
 }
 function normalizeDividendHistoryRow(row = {}, sourceType = 'LEGACY_DIVIDEND') {
-const gross = getDividendGross(row);
-const tax = getDividendTax(row);
-const net = getDividendNet({ ...row, total_amount: gross, tax_amount: tax });
+const normalized = { ...row, source_type: row.source_type || sourceType };
+const gross = getDividendGross(normalized);
 return {
-...row,
-source_type: row.source_type || sourceType,
+...normalized,
 total_amount: gross,
-tax_amount: tax,
-net_amount: net,
-tax_rate: row.tax_rate || DEFAULT_DIVIDEND_TAX_RATE,
+net_amount: getDividendNet({ ...normalized, total_amount: gross }),
 paid_at: row.paid_at || null,
 payment_due_date: row.payment_due_date || null,
 created_at: row.created_at || row.finalized_at || row.member_visible_at || row.approved_at || null
@@ -9720,12 +9753,12 @@ if(data.length === 0) html += '<div class="text-center py-4 text-muted">내역�
 else {
 data.forEach(item => {
 const gross = getDividendGross(item);
-const tax = getDividendTax(item);
+const tax = formatDividendTaxDetail(item);
 const net = getDividendNet(item);
 const capitalGross = toFiniteNumber(item.capital_dividend_gross);
 const usageGross = toFiniteNumber(item.usage_dividend_gross);
-const incomeTax = toFiniteNumber(item.income_tax_amount);
-const localIncomeTax = toFiniteNumber(item.local_income_tax_amount);
+const incomeTax = formatDividendMoney(readDividendAmount(item.income_tax_amount));
+const localIncomeTax = formatDividendMoney(readDividendAmount(item.local_income_tax_amount));
 const dateLabel = getDividendDateLabel(item);
 const statusLabel = getDividendPaymentStatusLabel(item);
 const accountDeadline = item.account_change_deadline ? formatMemberKstDateTime(item.account_change_deadline) : '-';
@@ -9740,20 +9773,20 @@ html += `<section class="border rounded-3 p-3 mb-3 bg-white shadow-sm">
                            <div class="fw-bold text-primary">${item.fiscal_year}년 배당금</div>
                            <div class="small text-muted">${dateLabel} ${getDividendDisplayDate(item)} · ${statusLabel}</div>
                        </div>
-                       <div class="fw-bold text-success text-end">${Number(net).toLocaleString()}원</div>
+                       <div class="fw-bold text-success text-end">${formatDividendMoney(net)}</div>
                    </div>
                    <div class="row g-2 small">
                        <div class="col-6"><div class="bg-light rounded p-2 h-100"><div class="text-muted">출자금 배당</div><div class="fw-bold">${Number(capitalGross).toLocaleString()}원</div></div></div>
                        <div class="col-6"><div class="bg-light rounded p-2 h-100"><div class="text-muted">이용실적 배당</div><div class="fw-bold">${Number(usageGross).toLocaleString()}원</div></div></div>
                        <div class="col-6"><div class="border rounded p-2 h-100"><div class="text-muted">세전 배당금</div><div class="fw-bold text-primary">${Number(gross).toLocaleString()}원</div></div></div>
-                       <div class="col-6"><div class="border rounded p-2 h-100"><div class="text-muted">세후 지급액</div><div class="fw-bold text-success">${Number(net).toLocaleString()}원</div></div></div>
-                       <div class="col-6"><div class="border rounded p-2 h-100"><div class="text-muted">소득세</div><div class="fw-bold text-danger">${Number(incomeTax).toLocaleString()}원</div></div></div>
-                       <div class="col-6"><div class="border rounded p-2 h-100"><div class="text-muted">지방소득세</div><div class="fw-bold text-danger">${Number(localIncomeTax).toLocaleString()}원</div></div></div>
+                       <div class="col-6"><div class="border rounded p-2 h-100"><div class="text-muted">세후 지급액</div><div class="fw-bold text-success">${formatDividendMoney(net)}</div></div></div>
+                       <div class="col-6"><div class="border rounded p-2 h-100"><div class="text-muted">소득세</div><div class="fw-bold text-danger">${incomeTax}</div></div></div>
+                       <div class="col-6"><div class="border rounded p-2 h-100"><div class="text-muted">지방소득세</div><div class="fw-bold text-danger">${localIncomeTax}</div></div></div>
                    </div>
                    <div class="small mt-3 pt-3 border-top">
                        <div class="d-flex justify-content-between gap-3"><span class="text-muted">지급 계좌</span><strong class="text-end">${safeAccountDisplay}</strong></div>
                        <div class="d-flex justify-content-between gap-3 mt-1"><span class="text-muted">계좌 등록·변경 마감</span><strong class="text-end">${accountDeadline}</strong></div>
-                       <div class="d-flex justify-content-between gap-3 mt-1"><span class="text-muted">세액 합계</span><strong class="text-danger">${Number(tax).toLocaleString()}원</strong></div>
+                       <div class="d-flex justify-content-between gap-3 mt-1"><span class="text-muted flex-shrink-0">원천세</span><strong class="text-danger text-end">${tax}</strong></div>
                    </div>
                    ${accountWarning}
                </section>`;
@@ -9923,7 +9956,7 @@ html: `
 // ---------------------------------------------------------
 dividends.forEach(d => {
 const gross = getDividendGross(d);
-const tax = getDividendTax(d);
+const tax = formatDividendTaxDetail(d, true);
 const net = getDividendNet(d);
 const displayDate = getDividendDisplayDate(d);
 const dateLabel = getDividendDateLabel(d);
@@ -9937,8 +9970,8 @@ html: `
                    <div class="timeline-date">${displayDate}</div>
                    <div class="timeline-content">
                        <h6 class="fw-bold text-primary"><i class="bi bi-graph-up-arrow me-1"></i>${timelineTitle} (${d.fiscal_year}년도)</h6>
-                       <p class="fw-bold mb-1">세전 ${Number(gross).toLocaleString()}원 / 세후 ${Number(net).toLocaleString()}원</p>
-                       <p class="small text-muted mb-0">${dateLabel} ${displayDate} · ${statusLabel} · 원천세 ${Number(tax).toLocaleString()}원 (${(getDividendTaxRate(d) * 100).toFixed(1)}%)</p>
+                       <p class="fw-bold mb-1">세전 ${Number(gross).toLocaleString()}원 / 세후 ${formatDividendMoney(net)}</p>
+                       <p class="small text-muted mb-0">${dateLabel} ${displayDate} · ${statusLabel} · 원천세 ${tax}</p>
                    </div>
                </div>`
 });

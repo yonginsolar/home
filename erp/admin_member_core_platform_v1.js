@@ -14555,7 +14555,7 @@ const DIVIDEND_BANK_TRANSFER_SAMPLE_BANK_NAMES = Object.freeze([
     '카카오뱅크',
     '카카오페이증권',
     '케이프투자증권',
-    '키움증권　　',
+    '키움증권',
     '토스뱅크',
     '토스증권',
     '하나은행',
@@ -14872,6 +14872,8 @@ function getDividendExportRpcErrorMessage(error) {
     if (message.includes('ACCOUNT_CHANGE_DEADLINE_NOT_SET')) return '배당 확정 단계에서 계좌 등록·변경 마감일을 먼저 설정해야 합니다.';
     if (message.includes('PAYOUT_APPROVAL_AND_ACCOUNTING_SYNC_REQUIRED')) return '배당금 지출결의를 완료하고 회계관리의 전자결재 연동까지 마친 뒤 지급파일을 만들 수 있습니다.';
     if (message.includes('PAYMENT_RUN_NOT_CONFIRMABLE')) return '현재 지급파일은 결과를 반영할 수 있는 상태가 아닙니다.';
+    if (message.includes('BANK_ACCOUNT_NOT_REGISTERED_FOR_REPAYMENT')) return '재지급에 사용할 계좌가 아직 등록되지 않았습니다.';
+    if (message.includes('BANK_ACCOUNT_INCOMPLETE_FOR_REPAYMENT')) return '재지급 계좌의 은행명·계좌번호·예금주를 다시 확인해 주세요.';
     return message;
 } // End of getDividendExportRpcErrorMessage
 
@@ -15197,48 +15199,153 @@ function createDividendPaymentRequestKey(batchId) {
     return `dividend-payment:${batchId}:${randomPart}`;
 } // End of createDividendPaymentRequestKey
 
+const dividendBankFileRequests = new Map();
+let dividendBankFileBusy = false;
+
+async function readDividendPayoutWithinDeadline(query) {
+    const controller = new AbortController();
+    let timer;
+    try {
+        return await Promise.race([
+            Promise.resolve(query.abortSignal(controller.signal)),
+            new Promise((_, reject) => { timer = setTimeout(() => {
+                reject(new Error('지급 관련 조회가 지연되었습니다. 다시 확인해 주세요.'));
+                controller.abort();
+            }, 10000); })
+        ]);
+    } finally { clearTimeout(timer); }
+}
+
+async function readDividendBankPreflight(batchId, current) {
+    const rows = [];
+    for (let offset = 0; current(); offset += 500) {
+        const {data,error} = await readDividendPayoutWithinDeadline(_supabase
+            .rpc('preview_dividend_payment_run_banks', {p_batch_id: batchId}).order('item_id').range(offset,offset+499));
+        if (error) throw error;
+        if (!Array.isArray(data)) throw new Error('지급 후보 계좌를 확인하지 못했습니다.');
+        rows.push(...data);
+        if (data.length < 500) return rows;
+    }
+    return null;
+}
+
+async function readDividendLockedTransferRows(runId, current) {
+    const rows = [];
+    const ids = new Set();
+    for (let offset = 0; current(); offset += 500) {
+        const {data,error} = await readDividendPayoutWithinDeadline(_supabase
+            .rpc('get_dividend_payment_run_rows',{p_payment_run_id:runId})
+            .order('member_no',{nullsFirst:false}).order('member_name').order('run_item_id').range(offset,offset+499));
+        if (error) throw error;
+        if (!Array.isArray(data)) throw new Error('확정된 이체 항목을 조회하지 못했습니다.');
+        for (const row of data) {
+            if (!row.run_item_id || ids.has(row.run_item_id)) throw new Error('이체 기록을 다시 조회해 주세요.');
+            ids.add(row.run_item_id); rows.push(row);
+        }
+        if (data.length < 500) return rows;
+    }
+    return null;
+}
+
+function writeDividendBankPreflight(rows, batch) {
+    const check = {
+        unmapped: rows.filter(row => row.account_present === true && !normalizeCoopBankTransferName(row.bank_name)),
+        missing: rows.filter(row => row.account_present !== true),
+        retry: rows.filter(row => ['HELD', 'FAILED'].includes(row.payment_status)),
+        withdrawn: rows.filter(row=>row.withdrawn_capital_unreturned===true),
+        corporateMissing: rows.filter(row=>row.corporate_registration_missing===true)
+    };
+    const panel = document.getElementById('dividendPaymentPreflight');
+    if (panel) {
+        const labels = [`이체 후보 ${rows.length}명`, `계좌 미등록·미완성 ${check.missing.length}명`, `재지급 대상 ${check.retry.length}명`];
+        if (rows.some(row=>row.withdrawn_capital_unreturned!=null)) labels.push(`탈퇴·미반환 ${check.withdrawn.length}명`);
+        if (rows.some(row=>row.corporate_registration_missing!=null)) labels.push(`법인등록번호 미등록 ${check.corporateMissing.length}곳`);
+        if (batch?.payment_approval_id && batch?.accrual_journal_trans_id) labels.push('지출결의·회계 연동 확인');
+        if (check.unmapped.length) labels.push(`은행명 확인 필요 ${check.unmapped.length}명`);
+        panel.textContent = labels.join(' · ');
+        panel.hidden = false;
+    }
+    return check;
+}
+
 async function downloadDividendBankTransferXlsx() {
     const workflow = window.DividendWorkflow, context = workflow?.context('export');
-    if (!workflow?.current(context)) return;
+    if (!workflow?.current(context) || dividendBankFileBusy) return;
+    dividendBankFileBusy = true;
+    const button = document.getElementById('dividendPaymentFileButton');
+    if (button) button.disabled = true;
+    let loading = false;
+    try {
     if (!(await ensureAdminMemberSpreadsheetReady())) return;
     if (!workflow.current(context)) return;
     const batchId = requireDividendExportBatchId();
     if (!batchId) return;
     const fileBatch = {...getDividendExportSelectedBatch()};
-
+    const ownerKey = JSON.stringify([context.owner, batchId]);
     const debitMemo = document.getElementById('dividendExportDebitMemo')?.value || '배당금';
     const creditMemo = document.getElementById('dividendExportCreditMemo')?.value || '배당금';
-    showLoading(true);
-    try {
-        const { data: run, error: runError } = await _supabase.rpc('prepare_dividend_payment_run', {
-            p_batch_id: batchId,
-            p_adapter_key: 'bank_bulk_transfer_sample_xlsx',
-            p_debit_memo: debitMemo,
-            p_credit_memo: creditMemo,
-            p_request_key: createDividendPaymentRequestKey(batchId)
-        });
-        if (runError) throw runError;
+    let request = dividendBankFileRequests.get(ownerKey);
+    let run = null;
+    const runsResult = await readDividendPayoutWithinDeadline(_supabase.rpc('list_dividend_payment_runs', {p_batch_id:batchId}));
+    if (runsResult.error) throw runsResult.error;
+    if (!workflow.current(context)) return;
+    run = Array.isArray(runsResult.data) ? runsResult.data.find(row=>row.status==='EXPORTED') : null;
+    const existing = !!run;
+    if (!run && !request) {
+        const preview = await readDividendBankPreflight(batchId, () => workflow.current(context));
+        if (!workflow.current(context) || !preview) return;
+        const check = writeDividendBankPreflight(preview, fileBatch);
+        if (check.unmapped.length) {
+            const labels = [...new Set(check.unmapped.map(row => String(row.bank_name || '').trim() || '미등록'))];
+            const text = `표준명에 없는 은행이 ${check.unmapped.length}명입니다.\n${labels.slice(0, 5).join(', ')}${labels.length > 5 ? ' 외' : ''}\n은행명을 확인한 뒤 파일 생성을 계속하시겠습니까?`;
+            if (!await workflow.confirmOnce(text, context)) return;
+        }
+        request = {key: createDividendPaymentRequestKey(batchId), debitMemo, creditMemo,
+            unresolvedBanks: new Set(check.unmapped.map(row => String(row.bank_name || '').trim()))};
+        dividendBankFileRequests.set(ownerKey, request);
+    }
+    if (!workflow.current(context)) return;
+    loading = true; showLoading(true);
+        if (!run) {
+            const result = await readDividendPayoutWithinDeadline(_supabase.rpc('prepare_dividend_payment_run', {
+                p_batch_id: batchId,
+                p_adapter_key: 'bank_bulk_transfer_sample_xlsx',
+                p_debit_memo: request.debitMemo,
+                p_credit_memo: request.creditMemo,
+                p_request_key: request.key
+            }));
+            if (result.error) {
+                if (/^(?:22|23|P0|PT4|42501)/.test(String(result.error.code || ''))) dividendBankFileRequests.delete(ownerKey);
+                throw result.error;
+            }
+            run = result.data;
+        }
 
         const runId = String(run?.payment_run_id || '');
         if (!runId) throw new Error('지급파일 생성 이력이 반환되지 않았습니다.');
-        const { data, error } = await _supabase.rpc('get_dividend_payment_run_rows', {
-            p_payment_run_id: runId
-        });
-        if (error) throw error;
-
-        const rows = Array.isArray(data) ? data : [];
-        if (!workflow.current(context)) return;
+        const rows = await readDividendLockedTransferRows(runId,()=>workflow.current(context));
+        if (!workflow.current(context) || !rows) return;
+        const countSnapshot=run.ready_count ?? run.item_count;
+        if (countSnapshot!=null && rows.length!==Number(countSnapshot)) throw new Error('확정된 이체 인원과 파일 자료가 일치하지 않습니다. 지급 결과를 다시 조회해 주세요.');
         g_dividend_export_state.selectedPaymentRunId = runId;
         if (!rows.length) {
+            dividendBankFileRequests.delete(ownerKey);
             await fetchDividendPaymentState();
             myAlert(`은행 이체 대상이 없습니다. 계좌 미등록 등으로 ${Number(run?.held_count || 0).toLocaleString('ko-KR')}명이 지급보류되었습니다.`, 'warning');
             return;
         }
 
+        const unmapped = rows.filter(row => !normalizeCoopBankTransferName(row.bank_name));
+        if (unmapped.some(row => !request?.unresolvedBanks.has(String(row.bank_name || '').trim()))) {
+            showLoading(false); loading = false;
+            const labels = [...new Set(unmapped.map(row=>String(row.bank_name||'').trim()||'미등록'))];
+            if (!await workflow.confirmOnce(`표준명에 없는 은행이 ${unmapped.length}명입니다.\n${labels.slice(0,5).join(', ')}${labels.length>5?' 외':''}\n은행명을 확인한 뒤 내려받을까요?`, context)) return;
+        }
+
         const transferSheetRows = [
             ['입금은행', '입금계좌', '이체금액(원)', '입금계좌 예금주', '내통장표시내용', '받는분통장표시내용'],
             ...rows.map((row) => [
-                String(row.bank_name || '').trim(),
+                normalizeCoopBankTransferName(row.bank_name) || String(row.bank_name || '').trim(),
                 String(row.bank_account || '').replace(/\s+/g, ''),
                 Math.trunc(normalizeDividendExportNumber(row.transfer_amount)),
                 String(row.bank_holder || row.member_name || '').trim(),
@@ -15273,14 +15380,17 @@ async function downloadDividendBankTransferXlsx() {
         XLSX.utils.book_append_sheet(workbook, bankNameSheet, '은행명');
         if (!workflow.current(context)) return;
         XLSX.writeFile(workbook, makeDividendExportFileName('은행대량이체', 'xlsx',fileBatch));
+        dividendBankFileRequests.delete(ownerKey);
 
-        document.getElementById('dividendExportLastLoaded').innerText = `${formatAdminMemberKstDateTime(new Date())} 지급계좌 잠금 및 은행 XLSX 생성 완료`;
+        document.getElementById('dividendExportLastLoaded').innerText = `${formatAdminMemberKstDateTime(new Date())} ${existing ? '확정된 은행 XLSX 다시 내려받기' : '지급계좌 잠금 및 은행 XLSX 생성 완료'}`;
         await fetchDividendExportBatches(false);
-        myAlert(`은행 지급파일을 확정했습니다.\n이체 대상 ${rows.length.toLocaleString('ko-KR')}명 · 보류 ${Number(run?.held_count || 0).toLocaleString('ko-KR')}명\n은행 이체가 끝난 뒤 반드시 지급 결과를 반영하세요.`);
+        if (workflow.current(context)) myAlert(`${existing ? '기존 확정 지급파일을 다시 내려받았습니다.' : '은행 지급파일을 확정했습니다.'}\n이체 대상 ${rows.length.toLocaleString('ko-KR')}명 · 보류 ${Number(run?.held_count || 0).toLocaleString('ko-KR')}명\n은행 이체가 끝난 뒤 지급 결과를 반영하세요.`);
     } catch (error) {
         if (workflow.current(context)) myAlert('지급파일 생성 실패: ' + getDividendExportRpcErrorMessage(error), 'error');
     } finally {
-        showLoading(false);
+        if (loading) showLoading(false);
+        dividendBankFileBusy = false;
+        if (button?.isConnected) button.disabled = false;
     }
 } // End of downloadDividendBankTransferXlsx
 
@@ -15315,10 +15425,20 @@ async function confirmSelectedDividendPaymentRun() {
     const failedIds = Array.from(document.querySelectorAll('.dividend-payment-failed-check:checked'))
         .map((input) => String(input.value || '').trim())
         .filter(Boolean);
-    const successCount = Math.max(0, Number(run.item_count || 0) - failedIds.length);
-    const confirmText = failedIds.length > 0
-        ? `은행 이체 결과를 반영하시겠습니까?\n성공 ${successCount.toLocaleString('ko-KR')}명 · 실패 ${failedIds.length.toLocaleString('ko-KR')}명\n체크한 조합원은 지급실패로 남습니다.`
-        : `은행에서 전원 이체가 완료된 것을 확인했습니까?\n${Number(run.item_count || 0).toLocaleString('ko-KR')}명을 지급완료 처리합니다.`;
+    const eligible = (g_dividend_export_state.paymentRunItems || []).filter(item => item.status === 'READY');
+    const failureSet = new Set(failedIds);
+    if (!eligible.length || eligible.length !== Number(run.item_count) ||
+        failedIds.some(id => !eligible.some(item => String(item.run_item_id) === id))) {
+        myAlert('이체 대상 목록이 지급파일과 일치하지 않습니다. 지급 현황을 다시 확인해 주세요.', 'warning');
+        return;
+    }
+    const failedAmount = eligible.reduce((sum,item) => sum + (failureSet.has(String(item.run_item_id)) ? Number(item.transfer_amount) : 0), 0);
+    const paidAmount = eligible.reduce((sum,item) => sum + (!failureSet.has(String(item.run_item_id)) ? Number(item.transfer_amount) : 0), 0);
+    if (!Number.isSafeInteger(paidAmount) || !Number.isSafeInteger(failedAmount) || paidAmount < 0 || failedAmount < 0) {
+        myAlert('지급 금액을 확인하지 못했습니다. 지급 현황을 다시 확인해 주세요.', 'warning'); return;
+    }
+    const successCount = eligible.length - failureSet.size;
+    const confirmText = `은행에서 실제 처리한 결과를 반영하시겠습니까?\n지급완료 ${successCount.toLocaleString('ko-KR')}명 · 실지급 합계 ${formatDividendExportMoney(paidAmount)}\n실패 ${failureSet.size.toLocaleString('ko-KR')}명 · 합계 ${formatDividendExportMoney(failedAmount)}\n${paidAmount > 0 ? '지급완료 금액만큼 미지급금·보통예금 분개를 기록합니다.' : '지급완료 금액이 없어 이체 분개를 만들지 않습니다.'}`;
 
     const failedSnapshot = () => JSON.stringify(Array.from(document.querySelectorAll('.dividend-payment-failed-check:checked')).map(input => String(input.value || '').trim()).filter(Boolean));
     if (!await workflow.confirmOnce(confirmText,context,() => workflow.paymentCurrent() && getDividendSelectedPaymentRun() === run && failedSnapshot() === JSON.stringify(failedIds))) return;
@@ -15353,9 +15473,26 @@ function setDividendNotificationDispatchUi(isDispatching, message) {
     document.querySelectorAll('[data-dividend-notification-dispatch]').forEach(function (button) {
         button.disabled = Boolean(isDispatching);
     });
-    const summaryEl = document.getElementById('dividendNotificationSummary');
-    if (summaryEl && message) summaryEl.textContent = message;
+    const summaryEl = document.getElementById('dividendNotificationProgress');
+    if (summaryEl) summaryEl.textContent = isDispatching ? message : '';
+    const overlay = document.getElementById('loadingOverlay');
+    let overlayLabel = document.getElementById('dividendNotificationOverlayProgress');
+    if (overlay && isDispatching && !overlayLabel && overlay.style.display !== 'none') {
+        overlayLabel = document.createElement('span');
+        overlayLabel.id = 'dividendNotificationOverlayProgress';
+        overlayLabel.className = 'ms-3 p-2 rounded bg-white text-dark border';
+        overlayLabel.setAttribute('aria-live','polite');
+        overlay.append(overlayLabel);
+    }
+    if (overlayLabel && isDispatching) overlayLabel.textContent = message;
+    if (overlayLabel && !isDispatching) overlayLabel.remove();
 } // End of setDividendNotificationDispatchUi
+
+window.addEventListener('beforeunload',event=>{
+    if (!g_dividend_export_state.notificationDispatching) return;
+    event.preventDefault();
+    event.returnValue = '';
+});
 
 function getDividendNotificationEventLabel(eventType) {
     return eventType === 'dividend_paid' ? '지급완료' : '확정';
@@ -15409,14 +15546,23 @@ async function dispatchDividendKakaoNotifications(batchId, eventType, showToast 
         errorMessage: ''
     };
     g_dividend_export_state.notificationDispatching = true;
-    setDividendNotificationDispatchUi(true, `${eventLabel} 알림 자동 처리를 시작합니다.`);
+    let estimatedTotal = null;
+    const progressText = () => {
+        const count = outcome.claimed.toLocaleString('ko-KR');
+        const total = estimatedTotal == null ? '전체 확인 중' : Math.max(estimatedTotal,outcome.claimed).toLocaleString('ko-KR') + '건';
+        return `${eventLabel} 알림 처리 ${count}건 / ${total} · 끝날 때까지 이 화면을 닫지 마세요.`;
+    };
+    setDividendNotificationDispatchUi(true, progressText());
     try {
+        try {
+            const summary = await readDividendPayoutWithinDeadline(_supabase.rpc('get_dividend_notification_summary',{p_batch_id:safeBatchId}));
+            const row = !summary.error && Array.isArray(summary.data) ? summary.data.find(value=>value.event_type===safeEventType) : null;
+            if (Number.isSafeInteger(Number(row?.queued_count)) && row?.queued_count != null && Number(row.queued_count) >= 0)
+                estimatedTotal = Number(row.queued_count);
+        } catch (_) { /* sending uses its existing server authorization even if the read fails */ }
         let hasMore = true;
         while (hasMore) {
-            setDividendNotificationDispatchUi(
-                true,
-                `${eventLabel} 알림 자동 처리 중 · ${outcome.batchCount + 1}차(최대 ${DIVIDEND_NOTIFICATION_CLAIM_LIMIT}건) 요청`
-            );
+            setDividendNotificationDispatchUi(true, progressText());
             const { data, error } = await invokeAdminMemberEdgeFunction('send-dividend-kakao', {
                 batchId: safeBatchId,
                 eventType: safeEventType,
@@ -15434,10 +15580,8 @@ async function dispatchDividendKakaoNotifications(batchId, eventType, showToast 
             outcome.skipped += typeof data?.skipped === 'number' ? Math.max(0, normalizeDividendExportNumber(data.skipped)) : 0;
             if (claimed > 0) outcome.batchCount += 1;
 
-            setDividendNotificationDispatchUi(
-                true,
-                `${eventLabel} 알림 자동 처리 중 · ${outcome.batchCount.toLocaleString('ko-KR')}회 · 접수 ${outcome.accepted.toLocaleString('ko-KR')}건 · 실패 ${outcome.failed.toLocaleString('ko-KR')}건`
-            );
+            if (data?.hasMore === true && estimatedTotal != null && outcome.claimed >= estimatedTotal) estimatedTotal = null;
+            setDividendNotificationDispatchUi(true, progressText());
 
             if (skipReason) {
                 outcome.skipReason = skipReason;
@@ -16951,38 +17095,33 @@ function applyWithdrawalDecisionPreset(mode) {
     amountEl.focus({ preventScroll: true });
 }
 
-function normalizeWithdrawalTransferBankName(value) {
-    const raw = String(value || '').trim();
-    if (!raw) return '';
-    const compact = raw.replace(/\s+/g, '').toLowerCase();
-    const aliases = {
-        '국민': 'KB국민은행',
-        '국민은행': 'KB국민은행',
-        'kb국민': 'KB국민은행',
-        'kb국민은행': 'KB국민은행',
-        '기업': 'IBK기업은행',
-        '기업은행': 'IBK기업은행',
-        'ibk기업': 'IBK기업은행',
-        'ibk기업은행': 'IBK기업은행',
-        '농협은행': 'NH농협은행',
-        'nh농협': 'NH농협은행',
-        'nh농협은행': 'NH농협은행',
-        '신한': '신한은행',
-        '우리': '우리은행',
-        '하나': '하나은행',
-        '하나은행': '하나은행',
-        '대구': 'iM뱅크 (구)대구',
-        '대구은행': 'iM뱅크 (구)대구',
-        'im뱅크': 'iM뱅크 (구)대구',
-        '토스': '토스뱅크',
-        '카카오': '카카오뱅크',
-        '신용협동조합': '신협'
-    };
-    const normalized = aliases[compact] || raw;
-    const allowed = new Set(DIVIDEND_BANK_TRANSFER_SAMPLE_BANK_NAMES
-        .map((bankName) => String(bankName || '').trim())
-        .filter((bankName) => bankName && !bankName.startsWith('*')));
-    return allowed.has(normalized) ? normalized : '';
+const coopBankTransferKey = value => String(value ?? '').normalize('NFKC').replace(/[\s\u00a0\u3000]+/gu, '').toLowerCase();
+const COOP_BANK_TRANSFER_NAMES = new Map(DIVIDEND_BANK_TRANSFER_SAMPLE_BANK_NAMES
+    .map(value => value.trim()).filter(value => value && !value.startsWith('*'))
+    .map(value => [coopBankTransferKey(value), value]));
+for (const [name, labels] of [
+    ['KB국민은행', ['국민','국민은행','kb국민']],
+    ['IBK기업은행', ['기업','기업은행','ibk기업']],
+    ['NH농협은행', ['농협','농협은행','nh농협','지역농협','단위농협','농협회원조합','지역농축협','농축협']],
+    ['신한은행', ['신한']], ['우리은행', ['우리']], ['하나은행', ['하나','keb하나은행','keb하나']],
+    ['SC제일은행', ['sc제일','제일은행','sc']],
+    ['새마을금고', ['새마을','새마을금고중앙회']], ['수협은행', ['수협','수협중앙회']],
+    ['K뱅크', ['케이뱅크','k뱅크']], ['카카오뱅크', ['카카오']], ['토스뱅크', ['토스']],
+    ['iM뱅크 (구)대구', ['대구','대구은행','im뱅크']],
+    ['신협', ['신용협동조합','신협중앙회']], ['우체국', ['우체국예금']],
+    ['부산은행', ['부산']], ['경남은행', ['경남']], ['광주은행', ['광주']],
+    ['전북은행', ['전북']], ['제주은행', ['제주']], ['산업은행', ['산업']],
+    ['키움증권', ['키움']]
+]) {
+    for (const label of labels) COOP_BANK_TRANSFER_NAMES.set(coopBankTransferKey(label), name);
+}
+
+// Export label only. Never change the member's recorded bank or infer from the account number.
+function normalizeCoopBankTransferName(bankName, {dividend = true} = {}) {
+    const key = coopBankTransferKey(bankName);
+    if (!dividend && ['농협','지역농협','단위농협','농협회원조합','지역농축협','농축협'].includes(key))
+        return DIVIDEND_BANK_TRANSFER_SAMPLE_BANK_NAMES.find(label=>coopBankTransferKey(label)===key) || '';
+    return COOP_BANK_TRANSFER_NAMES.get(key) || '';
 }
 
 async function downloadWithdrawalBankTransferXlsx() {
@@ -17003,7 +17142,7 @@ async function downloadWithdrawalBankTransferXlsx() {
                 const heldRows = [];
                 const readyRows = [];
                 sourceRows.forEach((row) => {
-                    const normalizedBankName = normalizeWithdrawalTransferBankName(row?.bank_name);
+                    const normalizedBankName = normalizeCoopBankTransferName(row?.bank_name, {dividend:false});
                     const amount = Math.trunc(Number(row?.transfer_amount || 0));
                     if (!row?.export_ready || !normalizedBankName || amount <= 0) {
                         heldRows.push({
