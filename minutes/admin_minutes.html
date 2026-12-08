@@ -6,14 +6,15 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 -->
 <html lang="ko">
 <head>
+<script src="/shared/coop_routes.js?v=1" integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/" crossorigin="anonymous"></script>
 <script>window.__COOP_ROUTE_APP__ = 'erp';</script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_minutes.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_boot.js?v=20261208-canonical-1" integrity="sha384-Ze3ifKq5OX0X1/Bq+97Yp0pcc59BOIdGM7KvuCMD7KxutGR9psfWkRKaWACJIWtR" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
-  <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
+  <script src="/shared/meeting_flow_v12.js?v=20261208-canonical-1" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -360,7 +361,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
-  <script src="/shared/governance_tabs_v1.js?v=20261206-filing-close-1" integrity="sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc" crossorigin="anonymous"></script>
+  <script src="/shared/governance_tabs_v1.js?v=20261208-canonical-1" integrity="sha384-WICuNHL8zzrt5lzwBFa5M1F2LMWpVaM26VD+6mSDnxz+dYc4S4+iyFK1Ks7EPS52" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
 </head>
 <body data-erp-readable="workspace" data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
@@ -386,14 +387,14 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         </aside>
         <aside id="govMySignature" class="gov-sign-strip" hidden>
             <span id="govMySignatureCount"></span>
-            <a id="govMySignatureLink" class="btn btn-outline" href="/minutes/minutes_sign.html?erpWorkspace=signature">✍️ 내 전자서명 확인</a>
+            <a id="govMySignatureLink" class="btn btn-outline" href="/minutes/minutes_sign?erpWorkspace=signature">✍️ 내 전자서명 확인</a>
         </aside>
 
         <div class="tabs">
             <button id="tab-btn-minutes" class="tab-btn active" onclick="switchTab('minutes')">의사록</button>
             <button id="tab-btn-notices" class="tab-btn" onclick="switchTab('notices')">공문</button>
             <button id="tab-btn-materials" class="tab-btn" onclick="switchTab('materials')">총회 자료</button>
-            <button id="meeting-package-link" class="tab-btn" onclick="ErpWorkspaceResume.navigate('./meeting_workspace.html')">회의 진행</button>
+            <button id="meeting-package-link" class="tab-btn" onclick="ErpWorkspaceResume.navigate(CoopRoutes.meeting())">회의 진행</button>
         </div>
         <div id="boardMinutesStatus" hidden role="status"></div>
         <button id="assemblyFlowAction" class="btn btn-gray" type="button" hidden></button>
@@ -817,9 +818,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=1.0.68" integrity="sha384-PviZLEtYucHgZd5Wwrd+isI5owSlVf8L20ANynHBMyftgZ0f+Ojs8jyhOJ5LwH0E" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=1.0.69" integrity="sha384-BK36tSAtSlEGMTwJXVeCk4KBU/acHYmTTz2rZyyHtmfslhLnvYjoEzcU4bks5AhE" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.68';
+        import { MinutesService } from './MinutesService.js?v=1.0.69';
         import { supabase } from '../shared/supabase-client.js';
 
         const toolScripts=new Map();
@@ -5609,7 +5610,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const mySignCount=document.getElementById('govMySignatureCount');
             if(document.body.dataset.governancePage==='minutes'&&mySignLink&&mySignCount){
                 mySignCount.textContent='';
-                mySignLink.href='/minutes/minutes_sign.html?erpWorkspace=signature';
+                mySignLink.href=window.CoopRoutes?.signature({mode:'erp'})||window.ErpWorkspaceRoute.signatureBox;
             }
             const container = document.getElementById('list-area');
             const totalEl = document.getElementById('minutesSummaryTotal');

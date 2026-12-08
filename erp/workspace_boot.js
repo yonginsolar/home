@@ -1,4 +1,4 @@
-/* ERP persistent workspace boot v1.0.5. Retain the ERP document box. */
+/* ERP persistent workspace boot v1.0.6. Keep canonical document and signature addresses. */
 (() => {
   'use strict';
   const pages = new Set(['approval','mypage','accounting','admin_employee','admin_member','participation_analytics',
@@ -6,8 +6,11 @@
     'service_contracts','festival_receipts','power_monitor_admin','coop_power_plants','platform_admin','sun_income_village',
     'village_energy_monthly','village_company_info','employment_contracts','hr_insurance','officials_signature_admin','vote_hub','initial_setup','document_retention','registry','registry_hub','registry_guide','erp_guide',
     'coopco_funding_admin','coopco_promo_admin']);
-  const documentBox = '/minutes/minutes_view.html?erpWorkspace=documents';
-  const signatureBox = '/minutes/minutes_sign.html?erpWorkspace=signature';
+  // The shared builder is loaded on the pages that produce these links. Older
+  // cached pages and unrelated tasks still recognize routes without loading it.
+  const documentPath = '/minutes/minutes_view';
+  const signaturePath = '/minutes/minutes_sign';
+  const cleanPath = value => value.replace(/\/$/, '').replace(/\.html$/, '');
   const documentBoxParameters = new Set(['erpWorkspace','noticeId','libraryId','tab','minuteId','id']);
   const signatureBoxParameters = new Set(['erpWorkspace','minuteId','id']);
   function isDocumentBox(value) {
@@ -15,7 +18,7 @@
       const target = new URL(value, location.href);
       const params = target.searchParams;
       return target.origin === location.origin && !target.username && !target.password
-        && /^\/minutes\/minutes_view(?:\.html)?\/?$/.test(target.pathname)
+        && cleanPath(target.pathname) === (window.CoopRoutes?.paths.documents ?? documentPath)
         && params.get('erpWorkspace') === 'documents'
         && [...params.keys()].every(key => documentBoxParameters.has(key) && params.getAll(key).length === 1);
     } catch (_) { return false; }
@@ -24,7 +27,7 @@
     try {
       const target = new URL(value, location.href), params = target.searchParams;
       return target.origin === location.origin && !target.username && !target.password
-        && /^\/minutes\/minutes_sign(?:\.html)?\/?$/.test(target.pathname)
+        && cleanPath(target.pathname) === (window.CoopRoutes?.paths.signature ?? signaturePath)
         && params.get('erpWorkspace') === 'signature'
         && !(params.has('minuteId') && params.has('id'))
         && [...params.keys()].every(key => signatureBoxParameters.has(key) && params.getAll(key).length === 1);
@@ -34,8 +37,7 @@
     try {
       const target = new URL(value, location.href);
       if (target.origin !== location.origin || target.username || target.password) return null;
-      if (isDocumentBox(target)) return '/minutes/minutes_view.html' + target.search + target.hash;
-      if (isSignatureBox(target)) return '/minutes/minutes_sign.html' + target.search + target.hash;
+      if (isDocumentBox(target) || isSignatureBox(target)) return cleanPath(target.pathname) + target.search + target.hash;
       let path = target.pathname.replace(/\.html$/, '').replace(/\/$/, '');
       if (/^erp\./.test(location.hostname) && /^\/[^/]+$/.test(path)) path = '/erp' + path;
       const leaf = path.split('/').pop();
@@ -53,7 +55,10 @@
     target.searchParams.set('view', view);
     return target.href;
   }
-  window.ErpWorkspaceRoute = {route, address, documentBox, isDocumentBox, signatureBox, isSignatureBox};
+  window.ErpWorkspaceRoute = {route, address, isDocumentBox, isSignatureBox,
+    get documentBox() { return window.CoopRoutes?.document({mode:'erp'}) ?? documentPath + '?erpWorkspace=documents'; },
+    get signatureBox() { return window.CoopRoutes?.signature({mode:'erp'}) ?? signaturePath + '?erpWorkspace=signature'; }
+  };
   if (window.top !== window.self || /\/erp\/workspace(?:\.html)?\/?$/.test(location.pathname)) return;
   const current = route(location.href);
   if (current) {

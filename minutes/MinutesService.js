@@ -1,6 +1,6 @@
 /*
-Version: v1.0.68
-Change: 2026-12-08 - Document-box bootstrap in one scoped server read.
+Version: v1.0.69
+Change: 2026-12-08 - Abortable tenant-scoped notice and library detail reads.
 */
 import { supabase } from '../shared/supabase-client.js';
 
@@ -502,12 +502,13 @@ async function listPublishedNotices({withAttachmentCount=false,signal}={}) {
     return { data: data || [], error };
 }
 
-async function getPublishedNoticeById(id) {
-    const coopId = await getVisibleCoopId();
-    const { data, error } = await scopeByCoop(supabase.from('coop_notices')
+async function getPublishedNoticeById(id, {signal}={}) {
+    const coopId = await getVisibleCoopId({signal});
+    const query = scopeByCoop(supabase.from('coop_notices')
         .select('id,title,content,category,status,is_members_only,created_at,updated_at,file_url,file_urls,file_names')
         .eq('id', id).eq('status', 'published').is('source_approval_id', null), coopId).maybeSingle();
-    return { data, error };
+    const {data,error,status}=await minuteReadQuery(query,signal);
+    return {data,error,status};
 }
 
 function inferDocumentAccessScope(title) {
@@ -532,23 +533,25 @@ async function listLibraryDocuments({signal}={}) {
     return { data: mapped, error };
 }
 
-async function getLibraryDocumentById(documentId) {
+async function getLibraryDocumentById(documentId, {signal}={}) {
     const safeId = String(documentId || '').trim();
     if (!safeId) return { data: null, error: { message: 'missing document id' } };
-    const coopId = await getVisibleCoopId();
-    const { data, error } = await scopeByCoop(supabase
+    const coopId = await getVisibleCoopId({signal});
+    const query = scopeByCoop(supabase
         .from('site_documents')
         .select('id,title,content,event_date,version,is_current,file_url,category,access_scope,updated_at,document_group_id,revision_summary')
         .eq('category', 'doc')
         .eq('id', safeId), coopId)
         .maybeSingle();
-    if (error || !data) return { data: data || null, error };
+    const {data,error,status}=await minuteReadQuery(query,signal);
+    if (error || !data) return { data: data || null, error, status };
     return {
         data: {
             ...data,
             access_scope: String(data?.access_scope || '').toUpperCase() || inferDocumentAccessScope(data?.title)
         },
-        error: null
+        error: null,
+        status
     };
 }
 

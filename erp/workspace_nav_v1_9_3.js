@@ -126,10 +126,10 @@
 
   // Runtime and all capability answers come from existing authenticated, tenant-scoped RPCs.
   // This does not grant access: destination pages and servers retain their checks.
-  const meetingsRoute = '/minutes/meeting_workspace.html';
-  const documentRoute = '/minutes/minutes_view.html?erpWorkspace=documents';
-  const minutesRoute = '/minutes/admin_minutes.html';
-  const signatureRoute = '/minutes/minutes_sign.html?erpWorkspace=signature';
+  const meetingsRoute = window.CoopRoutes?.meeting() || '/minutes/meeting_workspace';
+  const documentRoute = window.CoopRoutes?.document({mode:'erp'}) || window.ErpWorkspaceRoute.documentBox;
+  const minutesRoute = window.CoopRoutes?.minutesAdmin() || '/minutes/admin_minutes';
+  const signatureRoute = window.CoopRoutes?.signature({mode:'erp'}) || window.ErpWorkspaceRoute.signatureBox;
   function governanceAccess(runtime) {
     const rights=permissions(runtime);
     const base=new Set(runtime.initial_setup?.active && Array.isArray(runtime.base_effective_permissions)?runtime.base_effective_permissions:rights);

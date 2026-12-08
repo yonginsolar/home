@@ -1,4 +1,4 @@
-/* v2.1.2 — Member portal: summary cards and pending applications. */
+/* v2.1.3 — Member portal: open document links inside the existing dialog. */
 (function (root) {
   'use strict';
 
@@ -1882,16 +1882,17 @@
       dividendDialog.open(trigger);
     }
 
-    function openDocuments(trigger) {
-      if (!current() || !allowed(doc.getElementById('quickMinutesViewCard'))) return;
+    function openDocuments(trigger, {tab, noticeId} = {}) {
+      if (!current() || !allowed(doc.getElementById('quickMinutesViewCard'))) return false;
       if (!documents) {
         options.documents?.openFull?.();
-        return;
+        return false;
       }
       docDialog.body.append(docHost);
       docHost.hidden = false;
       docDialog.open(trigger);
-      documents.activate(true);
+      if (noticeId == null || !documents.openNotice(noticeId)) documents.activate(true, tab);
+      return true;
     }
 
     function isCertBusy() {
@@ -2309,10 +2310,11 @@
       selectFund,
       getSelectedFund,
       getFundButton: type => fundButtons[type] || null,
+      openInlineDocuments: (trigger, route) => Boolean(documents && openDocuments(trigger, route)),
       setAppearance,
       getAppearance
     });
   }
 
-  root.MemberPortalLayout = Object.freeze({ version: '2.1.0', create });
+  root.MemberPortalLayout = Object.freeze({ version: '2.1.3', create });
 })(window);

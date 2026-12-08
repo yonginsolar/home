@@ -1,10 +1,10 @@
 (() => {
   'use strict';
   const route = Object.freeze({
-    box:'/minutes/minutes_view.html?erpWorkspace=documents',
-    minutes:'/minutes/admin_minutes.html',
-    sign:'/minutes/minutes_sign.html?erpWorkspace=signature',
-    meeting:'/minutes/meeting_workspace.html',
+    get box(){return window.CoopRoutes?.document({mode:'erp'})||window.ErpWorkspaceRoute?.documentBox||'/minutes/minutes_view?erpWorkspace=documents';},
+    get minutes(){return window.CoopRoutes?.minutesAdmin()||'/minutes/admin_minutes';},
+    get sign(){return window.CoopRoutes?.signature({mode:'erp'})||window.ErpWorkspaceRoute?.signatureBox||'/minutes/minutes_sign?erpWorkspace=signature';},
+    get meeting(){return window.CoopRoutes?.meeting()||'/minutes/meeting_workspace';},
     rules:'/erp/admin_member.html?scope=documents_admin&tab=site'
   });
   const names = ['📚 문서함','📝 의사록·전자서명','🗓️ 회의 진행','⚖️ 규정·정관'];

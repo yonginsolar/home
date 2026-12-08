@@ -21,15 +21,13 @@
   const approvalDraft = '/erp/approval.html?tab=draft';
   const members = '/erp/admin_member.html?scope=member_admin';
   const meeting = '/erp/governance.html';
-  const meetingHref = row => uuid(row?.id)
-    ? '/minutes/meeting_workspace.html?' + (row.meeting_type === 'GENERAL_ASSEMBLY' ? 'assemblyFlow=' : 'boardFlow=')
-      + encodeURIComponent(row.id) + '&stage=resume'
-    : meeting;
+  const meetingHref = row => (uuid(row?.id) &&
+    window.CoopRoutes?.meeting({id:row.id,type:row.meeting_type==='GENERAL_ASSEMBLY'?'assembly':'board',stage:'resume'})) || meeting;
   const plantBase = '/erp/coop_power_plants.html';
   const plantHref = (row, canEdit) => canEdit && uuid(row?.site_id) ? plantBase + '?plant=' + row.site_id : '';
   const taxes = '/erp/accounting.html?work=taxes';
   const calendar = '/erp/mypage.html#erp-feature-mypage-calendar';
-  const sign = '/minutes/admin_minutes.html?tab=minutes';
+  const sign = window.CoopRoutes?.minutesAdmin({tab:'minutes'}) || '/minutes/admin_minutes?tab=minutes';
   const hrefFor = (row) => {
     if (row.kind === 'meeting') return meetingHref(row);
     if (row.kind === 'calendar') return calendar;

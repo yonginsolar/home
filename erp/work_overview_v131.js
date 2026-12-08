@@ -17,7 +17,7 @@
   domain:['홈페이지·ERP 도메인',''],deposit:['출자금 납입 안내 계좌',''],seal:['출자증서용 조합 직인',''],payment_policy:['가입 출자금 납입기한','admin_member.html?scope=member_admin&sub=payment-policy']
  });
  const labels={ready:'등록됨',missing:'확인 필요',default:'기본 기준 · 확인 필요',legacy:'기존 적용본 유지',connected:'연결됨',optional:'선택 사항 · 미연결',unavailable:'조회 실패 · 다시 확인'};
- const assemblyAuditHref=id=>'/minutes/meeting_workspace.html?assemblyFlow='+encodeURIComponent(id)+'&stage=audit';
+ const assemblyAuditHref=id=>window.CoopRoutes?.meeting({id,type:'assembly',stage:'audit'})||'/erp/governance';
  const RESUME_TTL_MS=30000; // Same focus/visibility window as the setup checklist.
  function setupRoutes(rt,coop){
   if(!rt||rt.coop_id!==coop||rt.is_active===false)return {};

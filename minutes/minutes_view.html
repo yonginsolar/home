@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.91
-			    Change: 2026-12-08 - One scoped access check and portal-embedded board materials.
+			    Version: v1.0.92
+			    Change: 2026-12-08 - Canonical single-document entry and login return.
 -->
 <html lang="ko">
 <head>
@@ -14,16 +14,21 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.91 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.92 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
+    <script src="/shared/coop_routes.js?v=1" integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/" crossorigin="anonymous"></script>
     <script>
         (() => {
             const params = new URLSearchParams(location.search);
             const embedded=params.has('portalEmbed');
-            if (!embedded && !params.has('erpWorkspace') && params.get('portal')==='1' &&
-                /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(params.get('minuteId')||'') &&
-                !params.has('noticeId') && !params.has('libraryId')) {
+            const destination=window.CoopRoutes.readDocument(params);
+            if (!embedded && !params.has('erpWorkspace') && destination) {
+                window.__COOP_DIRECT_DOCUMENT__=destination;
+                document.documentElement.setAttribute('data-direct-standalone-document','');
                 document.documentElement.setAttribute('data-portal-document-loading','');
+                const canonical=window.CoopRoutes.document({...destination,mode:'direct'});
+                if(canonical!==location.pathname+location.search+location.hash)
+                    history.replaceState(history.state,'',canonical);
             }
             const load=(src,integrity,css=false)=>new Promise((resolve,reject)=>{
                 const el=document.createElement(css?'link':'script');
@@ -35,15 +40,20 @@
             window.__COOP_ROUTE_APP__ = 'erp';
             if(window.top===window.self && location.hash==='#board-material' &&
                params.get('erpWorkspace')==='documents' && params.size===2 &&
-               /^[a-f\d-]{36}$/i.test(params.get('minuteId')||'')){
+               destination?.kind==='minute'){
                 window.__BOARD_MATERIAL_STANDALONE__=true;
+                document.documentElement.setAttribute('data-standalone-board-material','');
+                document.documentElement.setAttribute('data-portal-document-loading','');
+                const canonical=window.CoopRoutes.document({...destination,mode:'executive'});
+                if(canonical!==location.pathname+location.search+location.hash)
+                    history.replaceState(history.state,'',canonical);
                 void loadViewerCss().catch(()=>{});return;
             }
-            window.__ERP_DOCUMENT_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261204-navigation-a','sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM')
+            window.__ERP_DOCUMENT_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261208-canonical-1','sha384-Ze3ifKq5OX0X1/Bq+97Yp0pcc59BOIdGM7KvuCMD7KxutGR9psfWkRKaWACJIWtR')
                 .then(async () => {
                     if(!window.ErpWorkspaceRoute.isDocumentBox(location.href)||window.parent===window)return false;
                     await Promise.allSettled([
-                        load('/shared/governance_tabs_v1.js?v=20261206-filing-close-1','sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc'),
+                        load('/shared/governance_tabs_v1.js?v=20261208-canonical-1','sha384-WICuNHL8zzrt5lzwBFa5M1F2LMWpVaM26VD+6mSDnxz+dYc4S4+iyFK1Ks7EPS52'),
                         loadViewerCss()
                     ]);
                     return true;
@@ -85,12 +95,21 @@
         .detail-panel.hidden { display: none; }
         @media screen {
             html[data-portal-document-loading] #list-panel,
+            html[data-direct-standalone-document] #list-panel,
+            html[data-standalone-board-material] #list-panel,
             body[data-portal-document-detail] #list-panel { display:none!important; }
             html[data-portal-document-loading] #portal-document-loading { display:block!important; }
-            body[data-portal-document-detail][data-governance-page="box"] > .page-wrap {
+            html[data-direct-standalone-document] body[data-governance-page="box"] > .page-wrap {
                 grid-template-columns:minmax(0,1fr);max-width:980px;
             }
+            #standalone-document-links{max-width:980px;margin:0 auto 12px;display:flex;flex-wrap:wrap;gap:8px}
+            #standalone-document-links[hidden]{display:none}
+            #standalone-document-links > a:not([hidden]){display:inline-flex}
+            html[data-direct-standalone-document] #detail-panel .detail-header .btn-back{display:none!important}
+            #standalone-document-links > a,#minute-detail-login{box-sizing:border-box;align-items:center;min-height:44px;font-size:15px;color:var(--theme-text,#172822);background:var(--theme-surface,#fff);border-color:var(--theme-border,#dce6df)}
+            #minute-detail-login:not([hidden]){display:inline-flex}
         }
+        @media print{#standalone-document-links,#minute-detail-state{display:none!important}}
         @media screen {
             .list-panel, .detail-panel { box-sizing:border-box; min-width:0; }
             a.list-item { box-sizing:border-box; min-width:0; }
@@ -521,7 +540,10 @@
 <link rel="stylesheet" href="/shared/member_flow_theme_v1.css?v=1" integrity="sha384-SaORZs99TNWrIp1O0eglHGApMT0fJb+uYBXPDbKUBQ6ivbnVa0BK8eIfmL8mVOvw" crossorigin="anonymous">
 </head>
 <body data-member-flow="documents" data-erp-workflow-theme="document-box" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
-    <a href="/membermanage" id="return-to-member-portal" class="btn-back" hidden style="margin:12px">← 내 정보로 돌아가기</a>
+    <nav id="standalone-document-links" aria-label="문서 열람 이동" hidden>
+        <a href="/membermanage" id="return-to-member-portal" class="btn-back" hidden>← 내 정보로 돌아가기</a>
+        <a href="/minutes/minutes_view" id="open-complete-document-box" class="btn-back" hidden>문서함 전체 보기</a>
+    </nav>
     <div class="page-wrap">
         <div data-governance-tabs hidden></div>
         <p id="portal-document-loading" role="status" class="list-panel" hidden>문서를 불러오는 중…</p>
@@ -536,6 +558,7 @@
             <div id="minute-detail-state" class="library-helper minute-detail-state" hidden>
                 <span id="minute-detail-status" role="status"></span>
                 <button type="button" id="minute-detail-retry" class="btn-back" hidden>다시 시도</button>
+                <a id="minute-detail-login" class="btn-back" hidden>로그인 후 이 문서 바로 보기</a>
             </div>
             <div class="detail-content" id="detail-content"></div>
             <div class="signatures-panel" id="signatures-panel" style="display:none;">
@@ -551,9 +574,9 @@
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
     <script src="../shared/notice_attachments.js?v=1.0.0"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=1.0.68" integrity="sha384-PviZLEtYucHgZd5Wwrd+isI5owSlVf8L20ANynHBMyftgZ0f+Ojs8jyhOJ5LwH0E" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=1.0.69" integrity="sha384-BK36tSAtSlEGMTwJXVeCk4KBU/acHYmTTz2rZyyHtmfslhLnvYjoEzcU4bks5AhE" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.68';
+        import { MinutesService } from './MinutesService.js?v=1.0.69';
         import { SIGNATURE_PREVIEW_BUCKET, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
         import { supabase } from '../shared/supabase-client.js';
 
@@ -1116,17 +1139,16 @@
         let currentDocumentListTab = 'ALL';
         let detailRequestVersion = 0;
         let noticesLoadFailed = false;
-        const portalEmbed = new URLSearchParams(window.location.search).has('portalEmbed');
-        const directPortalDocument = document.documentElement.hasAttribute('data-portal-document-loading');
-        if(!portalEmbed&&new URLSearchParams(window.location.search).get('portal')==='1')
+        const documentParams = new URLSearchParams(location.search);
+        const portalEmbed = documentParams.has('portalEmbed');
+        const directStandaloneDocument = window.__COOP_DIRECT_DOCUMENT__ || null;
+        const requestedDocument = directStandaloneDocument || window.CoopRoutes.readDocument(documentParams);
+        if(!portalEmbed&&(directStandaloneDocument||documentParams.get('portal')==='1')){
+            document.getElementById('standalone-document-links').hidden=false;
             document.getElementById('return-to-member-portal').hidden=false;
-        const requestedNoticeId = new URLSearchParams(window.location.search).get('noticeId');
-        const requestedLibraryId = new URLSearchParams(window.location.search).get('libraryId');
-        const requestedTab = new URLSearchParams(window.location.search).get('tab') || 'ALL';
-        const requestedDocumentId = (() => {
-            const params = new URLSearchParams(window.location.search);
-            return String(params.get('minuteId') || params.get('id') || '').trim();
-        })();
+            document.getElementById('open-complete-document-box').hidden=!directStandaloneDocument;
+        }
+        const requestedTab = documentParams.get('tab') || 'ALL';
 
 
         function parseStorageUrl(rawUrl) {
@@ -1334,10 +1356,11 @@
         const minuteDetailState = document.getElementById('minute-detail-state');
         const minuteDetailStatus = document.getElementById('minute-detail-status');
         const minuteDetailRetry = document.getElementById('minute-detail-retry');
+        const minuteDetailLogin = document.getElementById('minute-detail-login');
         let documentListReturnFocus = null;
         let erpBoxScope=null, erpBoxCaps={}, boxUi, activeDocument=null, boxLoadState='';
         let boxListRead=null, boxReadDelayed=false;
-        let minuteDetailRead=null, resumeMinuteDetailId=null, documentPageLeaving=false;
+        let minuteDetailRead=null, resumeDocumentDetail=null, documentPageLeaving=false;
         let documentBoxEnabled=false;
         let documentIdentityChanged=false;
         let documentBoxBootRequest=null, documentBoxBootReady=false, publicDocumentAuthWatch=false;
@@ -1353,11 +1376,23 @@
             const request=boxListRead;boxListRead=null;request?.abort();
         }
 
-        function setMinuteDetailState(message='', retry=null){
+        function setMinuteDetailState(message='', retry=null,login=''){
             minuteDetailState.hidden=!message;
             minuteDetailStatus.textContent=message;
             minuteDetailRetry.hidden=!retry;
             minuteDetailRetry.onclick=retry;
+            minuteDetailRetry.disabled=false;
+            minuteDetailLogin.hidden=!login;
+            if(login)minuteDetailLogin.href=login;else minuteDetailLogin.removeAttribute('href');
+        }
+
+        function setUnavailableDocument(message){
+            if((directStandaloneDocument||standaloneBoardReader)&&!cachedSession){
+                // A missing or RLS-hidden document has the same response. Do not expose its existence.
+                setMinuteDetailState('로그인이 필요한 문서입니다.',null,memberPortalLogin());
+                return;
+            }
+            setMinuteDetailState(message);
         }
 
         function nextDetailRequest(){
@@ -1383,6 +1418,10 @@
                 detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();
                 document.getElementById('signatures-list').replaceChildren();
                 document.getElementById('ui-attachments').replaceChildren();
+                if(directStandaloneDocument||standaloneBoardReader){
+                    showStandaloneDetailMessage('로그인 상태가 바뀌었습니다. 이 문서를 다시 열어 주세요.',()=>location.reload());
+                    return;
+                }
                 const ui=ensureDocumentList();
                 ui.list.replaceChildren();
                 for(const chip of ui.tabs.children){
@@ -1402,15 +1441,17 @@
         }
 
         function showDocumentDetail() {
+            document.documentElement.removeAttribute('data-portal-document-loading');
             if(documentBoxEnabled){
                 detailPanel.classList.remove('hidden');
                 document.body.dataset.governanceDetail='';
-                if(matchMedia('(max-width:1023px)').matches)detailPanel.querySelector('.btn-back')?.focus();
+                if(matchMedia('(max-width:1023px)').matches)
+                    (directStandaloneDocument?detailTitle:detailPanel.querySelector('.btn-back'))?.focus({preventScroll:true});
                 return;
             }
             listPanel.style.display = 'none';
             detailPanel.classList.remove('hidden');
-            detailPanel.querySelector('.btn-back')?.focus();
+            (directStandaloneDocument?detailTitle:detailPanel.querySelector('.btn-back'))?.focus({preventScroll:true});
         }
 
         function showList(returnFocus=true) {
@@ -1426,9 +1467,30 @@
             delete detailContent.dataset.documentType;
             if (returnFocus!==false&&documentListReturnFocus?.isConnected) documentListReturnFocus.focus();
         }
-        window.showList = ()=>standaloneBoardReader?location.assign('/minutes/minutes_view.html'):showList();
+        window.showList = ()=>(standaloneBoardReader||directStandaloneDocument)
+            ?location.assign(window.CoopRoutes.document({mode:'list'})):showList();
+
+        function showStandaloneDetailMessage(message,retry=null,login=''){
+            nextDetailRequest();clearDocumentActions();
+            document.body.dataset.governancePage='box';
+            document.body.dataset.governanceDetail='';
+            if(directStandaloneDocument)document.body.dataset.portalDocumentDetail='';
+            if(standaloneBoardReader)document.body.dataset.boardMaterialReader='';
+            detailTitle.textContent='문서';detailMeta.textContent='';detailContent.replaceChildren();
+            delete detailContent.dataset.documentType;
+            document.getElementById('signatures-panel').style.display='none';
+            document.getElementById('signatures-list').replaceChildren();
+            document.getElementById('doc-attachments').style.display='none';
+            document.getElementById('ui-attachments').replaceChildren();
+            setMinuteDetailState(message,retry,login);
+            showDocumentDetail();
+        }
 
         function showMessage(msg) {
+            if(directStandaloneDocument||standaloneBoardReader){
+                showStandaloneDetailMessage(String(msg||'문서를 불러올 수 없습니다.'));
+                return;
+            }
             document.documentElement.removeAttribute('data-portal-document-loading');
             if(documentBoxEnabled){
                 showList(false);
@@ -2181,12 +2243,10 @@
                 const scope=kind==='RULES'?getLibraryDocAccess(doc):kind==='ANNOUNCEMENTS'?(doc.is_members_only?'MEMBERS':'PUBLIC'):String(doc.visibility||'MEMBERS');
                 const shareOrigin=isBoardMaterial(doc)&&erpBoxScope
                     ? window.parent.CoopRouteGuard?.buildSiteOrigins(location)?.publicOrigin||location.origin : location.origin;
-                const url=new URL('/minutes/minutes_view.html',shareOrigin);
-                if(executiveLink||!isBoardMaterial(doc)&&!doc.board_member_copy&&erpBoxScope&&scope.toUpperCase()!=='PUBLIC')
-                    url.searchParams.set('erpWorkspace','documents');
-                url.searchParams.set(kind==='RULES'?'libraryId':kind==='ANNOUNCEMENTS'?'noticeId':'minuteId',id);
-                if(executiveLink)url.hash='board-material';
-                try{await navigator.clipboard.writeText(url.href);if(current())message.textContent=unconfirmed
+                const internalLink=!isBoardMaterial(doc)&&!doc.board_member_copy&&erpBoxScope&&scope.toUpperCase()!=='PUBLIC';
+                const url=window.CoopRoutes.document({origin:shareOrigin,mode:executiveLink?'executive':internalLink?'erp':'direct',
+                    kind:kind==='RULES'?'library':kind==='ANNOUNCEMENTS'?'notice':'minute',id});
+                try{await navigator.clipboard.writeText(url);if(current())message.textContent=unconfirmed
                     ?'공개 범위를 확인하지 못해 임원진용 링크를 복사했습니다.':'문서 열람 링크를 복사했습니다.';}
                 catch(_){if(current())message.textContent='링크를 복사하지 못했습니다.';}
             });
@@ -2206,7 +2266,7 @@
                 activeDocument.refreshBoardPublication();
             }
             const route=!erpBoxScope||isBoardMaterial(doc)?'':kind==='RULES'&&erpBoxCaps.documentAdmin?'/erp/admin_member.html?scope=documents_admin&tab=site':
-                erpBoxCaps.meetings&&kind!=='RULES'&&kind!=='ANNOUNCEMENTS'?'/minutes/admin_minutes.html?tab='+
+                erpBoxCaps.meetings&&kind!=='RULES'&&kind!=='ANNOUNCEMENTS'?window.CoopRoutes.minutesAdmin()+'?tab='+
                     (kind==='NOTICE'?'notices':kind==='MATERIALS'?'materials':'minutes'):'';
             if(route)add('✏️ 관리·편집',()=>{if(current()&&!window.CoopGovernanceTabs.navigate(route))location.href=route;});
             host.append(message);host.hidden=false;
@@ -2280,96 +2340,96 @@
             }catch(_){popup.close();if(current())message.textContent='출력 화면을 열지 못했습니다.';}
         }
 
-        async function openLibraryDocumentById(targetId) {
-            if (noticeOnlyMode) return;
-            if (!targetId) return;
-            const requestVersion = nextDetailRequest();
+        function beginDocumentRead(kind,id,title){
+            const version=nextDetailRequest();
+            const request={kind,id,version,controller:new AbortController()};
+            minuteDetailRead=request;
             if(documentBoxEnabled)clearDocumentActions();
-            const summaryDoc = (Array.isArray(libraryDocsCache) ? libraryDocsCache : []).find((item) => String(item?.id) === String(targetId));
-            if (!summaryDoc) {
-                showMessage('문서를 찾을 수 없거나 권한이 없습니다.');
-                return;
-            }
-            if (!canOpenLibraryDoc(summaryDoc)) {
-                const access = getLibraryDocAccess(summaryDoc);
-                showMessage(access === 'OFFICIALS'
-                    ? '이 문서는 대의원, 이사, 감사만 열람할 수 있습니다.'
-                    : '로그인이 필요합니다.');
-                return;
-            }
-
-            const signaturesPanel = document.getElementById('signatures-panel');
-            const signaturesList = document.getElementById('signatures-list');
-            if (signaturesPanel) signaturesPanel.style.display = 'none';
-            if (signaturesList) signaturesList.innerHTML = '';
-
-            const attachmentsWrap = document.getElementById('doc-attachments');
-            const attachmentsList = document.getElementById('ui-attachments');
-            if (attachmentsWrap) attachmentsWrap.style.display = 'none';
-            if (attachmentsList) attachmentsList.innerHTML = '';
-
-            detailContent.dataset.documentType = 'LIBRARY';
-            detailTitle.textContent = summaryDoc.title ? `문서 · ${summaryDoc.title}` : '문서';
-            detailMeta.textContent = getLibraryDocDetailMetaText(summaryDoc);
-            detailContent.innerHTML = '<div style="color:#64748b;">문서 내용을 불러오는 중입니다...</div>';
+            detailTitle.textContent=title;detailMeta.textContent='';
+            delete detailContent.dataset.documentType;
+            detailContent.replaceChildren();detailContent.setAttribute('aria-busy','true');
+            document.getElementById('signatures-panel').style.display='none';
+            document.getElementById('signatures-list').replaceChildren();
+            document.getElementById('doc-attachments').style.display='none';
+            document.getElementById('ui-attachments').replaceChildren();
+            setMinuteDetailState('문서 내용을 불러오는 중…');
             showDocumentDetail();
+            return request;
+        }
 
-            const { data: fullDoc, error } = await MinutesService.getLibraryDocumentById(targetId);
-            if (requestVersion !== detailRequestVersion || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
-            if (error || !fullDoc) {
-                detailContent.innerHTML = '<div style="color:#ef4444;">문서 내용을 불러오지 못했습니다.</div>';
-                return;
-            }
-            const doc = { ...summaryDoc, ...fullDoc };
-            if (!canOpenLibraryDoc(doc)) {
-                const access = getLibraryDocAccess(doc);
-                showMessage(access === 'OFFICIALS'
-                    ? '이 문서는 대의원, 이사, 감사만 열람할 수 있습니다.'
-                    : '로그인이 필요합니다.');
-                return;
-            }
+        function finishDocumentRead(request){
+            if(minuteDetailRead!==request)return;
+            minuteDetailRead=null;detailContent.removeAttribute('aria-busy');
+        }
 
-            detailTitle.textContent = doc.title ? `문서 · ${doc.title}` : '문서';
-            detailMeta.textContent = getLibraryDocDetailMetaText(doc);
-            const text=document.createElement('div');
-            text.innerHTML=renderLibraryDocContent(doc.content);
-            detailContent.replaceChildren(text);
-            detailContent.insertAdjacentHTML('beforeend',buildLibraryDocRevisionFooter(doc));
-            showDocumentActions(doc,'RULES',targetId,requestVersion);
-            await Promise.allSettled([renderAttachments(doc),(async()=>{
-                const reader=await boardReader();
-                if(!detailCurrent(requestVersion))return;
-                const style=document.createElement('style');style.textContent=reader.boardMaterialPrintCss;
-                detailContent.prepend(style);reader.renderRegulationLayout(text);
-            })()]);
+        function documentReadFailed(request,error,permissionMessage){
+            if(!detailCurrent(request.version))return;
+            if(isDetailPermissionError(error)){
+                setUnavailableDocument(permissionMessage);return;
+            }
+            setMinuteDetailState(error?.code==='ERP_READ_TIMEOUT'?'문서 상세 조회가 지연되었습니다.':'문서 상세를 불러오지 못했습니다.',()=>{
+                if(!detailCurrent(request.version))return;
+                void openTargetDocument(request);
+                detailTitle.focus({preventScroll:true});
+            });
+        }
+
+        async function openLibraryDocumentById(targetId) {
+            if(noticeOnlyMode||!targetId||!documentReaderCurrent())return;
+            const request=beginDocumentRead('library',targetId,'문서');
+            try{
+                const {data:doc,error,status}=await window.ERPReadDeadline.run(
+                    signal=>MinutesService.getLibraryDocumentById(targetId,{signal}),{signal:request.controller.signal});
+                if(!detailCurrent(request.version))return;
+                if(error&&!isDetailPermissionError(error,status))throw error;
+                if(error||!doc){setUnavailableDocument(unreadableMinute);return;}
+                if(!canOpenLibraryDoc(doc)){
+                    setUnavailableDocument(getLibraryDocAccess(doc)==='OFFICIALS'
+                        ? '이 문서는 대의원, 이사, 감사만 열람할 수 있습니다.' : '로그인이 필요합니다.');
+                    return;
+                }
+                detailContent.dataset.documentType='LIBRARY';
+                detailTitle.textContent=doc.title?`문서 · ${doc.title}`:'문서';
+                detailMeta.textContent=getLibraryDocDetailMetaText(doc);
+                const text=document.createElement('div');
+                text.innerHTML=renderLibraryDocContent(doc.content);
+                detailContent.replaceChildren(text);
+                detailContent.insertAdjacentHTML('beforeend',buildLibraryDocRevisionFooter(doc));
+                setMinuteDetailState();detailContent.removeAttribute('aria-busy');
+                showDocumentActions(doc,'RULES',targetId,request.version);
+                await Promise.allSettled([renderAttachments(doc),(async()=>{
+                    const reader=await boardReader();
+                    if(!detailCurrent(request.version))return;
+                    const style=document.createElement('style');style.textContent=reader.boardMaterialPrintCss;
+                    detailContent.prepend(style);reader.renderRegulationLayout(text);
+                })()]);
+            }catch(error){documentReadFailed(request,error,unreadableMinute);}
+            finally{finishDocumentRead(request);}
         }
 
         async function openPublishedNoticeById(targetId) {
-            if (!targetId) return;
-            const requestVersion = nextDetailRequest();
-            if(documentBoxEnabled)clearDocumentActions();
-            document.getElementById('signatures-panel').style.display = 'none';
-            document.getElementById('signatures-list').innerHTML = '';
-            document.getElementById('doc-attachments').style.display = 'none';
-            document.getElementById('ui-attachments').innerHTML = '';
-            detailContent.dataset.documentType = 'ANNOUNCEMENT';
-            detailTitle.textContent = '공지';
-            detailMeta.textContent = '';
-            detailContent.innerHTML = '<p>공지를 불러오는 중입니다…</p>';
-            showDocumentDetail();
-            const { data: notice, error } = await MinutesService.getPublishedNoticeById(targetId);
-            if (requestVersion !== detailRequestVersion || (erpBoxScope&&!erpBoxScope.isCurrent())) return;
-            if (error || !notice || (documentBoxEnabled&&notice.is_members_only&&!canReadMembersOnlyDocuments())) {
-                detailContent.innerHTML = '<p>공지를 찾을 수 없거나 열람 권한이 없습니다. 목록으로 돌아가 다시 확인해 주세요.</p>';
-                return;
-            }
-            detailTitle.textContent = `공지 · ${notice.title || ''}`;
-            detailMeta.textContent = `작성일: ${formatMinutesViewKstDate(notice.created_at)} · ${notice.is_members_only ? '조합원 공개' : '홈페이지에도 공개'}`;
-            const raw = String(notice.content || '');
-            detailContent.innerHTML = /<\/?[a-z][^>]*>/i.test(raw)
-                ? sanitizeHtml(raw) : `<p>${escapeHtml(raw).replace(/\r?\n/g, '<br>')}</p>`;
-            showDocumentActions(notice,'ANNOUNCEMENTS',targetId,requestVersion);
-            await renderAttachments(notice);
+            if(!targetId||!documentReaderCurrent())return;
+            const missing='공지를 찾을 수 없거나 열람 권한이 없습니다.';
+            const request=beginDocumentRead('notice',targetId,'공지');
+            try{
+                const {data:notice,error,status}=await window.ERPReadDeadline.run(
+                    signal=>MinutesService.getPublishedNoticeById(targetId,{signal}),{signal:request.controller.signal});
+                if(!detailCurrent(request.version))return;
+                if(error&&!isDetailPermissionError(error,status))throw error;
+                if(error||!notice||(documentBoxEnabled&&notice.is_members_only&&!canReadMembersOnlyDocuments())){
+                    setUnavailableDocument(missing);return;
+                }
+                detailContent.dataset.documentType='ANNOUNCEMENT';
+                detailTitle.textContent=`공지 · ${notice.title||''}`;
+                detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(notice.created_at)} · ${notice.is_members_only?'조합원 공개':'홈페이지에도 공개'}`;
+                const raw=String(notice.content||'');
+                detailContent.innerHTML=/<\/?[a-z][^>]*>/i.test(raw)
+                    ?sanitizeHtml(raw):`<p>${escapeHtml(raw).replace(/\r?\n/g,'<br>')}</p>`;
+                setMinuteDetailState();detailContent.removeAttribute('aria-busy');
+                showDocumentActions(notice,'ANNOUNCEMENTS',targetId,request.version);
+                await renderAttachments(notice);
+            }catch(error){documentReadFailed(request,error,missing);}
+            finally{finishDocumentRead(request);}
         }
 
         async function serveBoardPdf(doc,file,{signal}) {
@@ -2460,26 +2520,13 @@
 
         async function openDocumentById(targetId) {
             if (noticeOnlyMode||!targetId||!documentReaderCurrent()) return;
-            const requestVersion=nextDetailRequest();
-            const request={id:targetId,controller:new AbortController()};
-            minuteDetailRead=request;
+            const request=beginDocumentRead('minute',targetId,'문서');
+            const requestVersion=request.version;
             const current=()=>detailCurrent(requestVersion);
-            if(documentBoxEnabled)clearDocumentActions();
-            detailTitle.textContent='문서';
-            detailMeta.textContent='';
-            delete detailContent.dataset.documentType;
-            detailContent.replaceChildren();
-            detailContent.setAttribute('aria-busy','true');
-            document.getElementById('signatures-panel').style.display='none';
-            document.getElementById('signatures-list').replaceChildren();
-            document.getElementById('doc-attachments').style.display='none';
-            document.getElementById('ui-attachments').replaceChildren();
-            setMinuteDetailState('문서 내용을 불러오는 중…');
-            showDocumentDetail();
             try{
                 const {doc,blocked,noticePresentation}=await window.ERPReadDeadline.run(signal=>readMinuteDetail(targetId,signal),{signal:request.controller.signal});
                 if(!current())return;
-                if(blocked){setMinuteDetailState(blocked);return;}
+                if(blocked){setUnavailableDocument(blocked);return;}
                 if(isBoardMaterial(doc)){
                     if(!doc.board_member_copy)cachedCanReadBoardMaterials=true;
                     await openBoardMaterial(doc,targetId,requestVersion,request.controller.signal);
@@ -2492,23 +2539,15 @@
                     await renderBoardPrivacyLabels(doc,requestVersion,request.controller.signal);
                 }
             }catch(error){
-                if(!current())return;
-                if(isDetailPermissionError(error)){
-                    setMinuteDetailState(standaloneBoardReader?BOARD_READER_DENIED:unreadableMinute);
-                }else{
-                    setMinuteDetailState(error?.code==='ERP_READ_TIMEOUT'
-                        ? '문서 상세 조회가 지연되었습니다.' : '문서 상세를 불러오지 못했습니다.',()=>{
-                        if(!current())return;
-                        void openDocumentById(targetId);
-                        detailTitle.focus({preventScroll:true});
-                    });
-                }
-            }finally{
-                if(minuteDetailRead===request){
-                    minuteDetailRead=null;
-                    detailContent.removeAttribute('aria-busy');
-                }
-            }
+                documentReadFailed(request,error,standaloneBoardReader?BOARD_READER_DENIED:unreadableMinute);
+            }finally{finishDocumentRead(request);}
+        }
+
+        function openTargetDocument(target){
+            if(!target)return;
+            if(target.kind==='notice')return openPublishedNoticeById(target.id);
+            if(target.kind==='library')return openLibraryDocumentById(target.id);
+            return openDocumentById(target.id);
         }
 
         function renderMinuteDetail(doc,noticePresentation,targetId,requestVersion){
@@ -2682,9 +2721,14 @@
             } catch (_) { return null; }
         }
 
-        const memberPortalLogin = () => `../membermanage.html?next=${encodeURIComponent(window.location.href)}`;
+        const memberPortalLogin = () => window.CoopRoutes.login(location.href);
         function showDocumentBootError(error){
-            showMessage(error?.code==='ERP_READ_TIMEOUT'?'문서함 접근 확인이 지연되었습니다.':'문서함 접근을 확인하지 못했습니다.');
+            const message=error?.code==='ERP_READ_TIMEOUT'?'문서함 접근 확인이 지연되었습니다.':'문서함 접근을 확인하지 못했습니다.';
+            if(directStandaloneDocument||standaloneBoardReader){
+                showStandaloneDetailMessage(message,()=>{minuteDetailRetry.disabled=true;void init();});
+                return;
+            }
+            showMessage(message);
             const status=document.createElement('button');
             status.type='button';status.className='btn-back';status.textContent='다시 시도';
             status.onclick=()=>{status.disabled=true;void init();};
@@ -2775,27 +2819,30 @@
             if(portalEmbed)document.body.dataset.portalEmbed='';
             if(standaloneBoardReader){
                 document.body.dataset.boardMaterialReader='';
-                if(!cachedCanReadBoardMaterials){showMessage(BOARD_READER_DENIED);return;}
-                await openDocumentById(requestedDocumentId);return;
+                if(!cachedCanReadBoardMaterials){
+                    showStandaloneDetailMessage(BOARD_READER_DENIED);
+                    setUnavailableDocument(BOARD_READER_DENIED);
+                    return;
+                }
+                await openTargetDocument(requestedDocument);return;
             }
-            // CoopCo links carry a minutes ID. Start that authorized read before unrelated list requests.
-            const directMinute=documentBoxEnabled&&!noticeOnlyMode&&requestedDocumentId&&!requestedNoticeId&&!requestedLibraryId;
-            document.documentElement.removeAttribute('data-portal-document-loading');
-            if(directPortalDocument && directMinute)document.body.dataset.portalDocumentDetail='';
-            const initialDetail=directMinute?openDocumentById(requestedDocumentId):null;
+            if(directStandaloneDocument){
+                document.body.dataset.portalDocumentDetail='';
+                if(noticeOnlyMode&&directStandaloneDocument.kind!=='notice'){
+                    showStandaloneDetailMessage('현재 조합에서 공지만 열람할 수 있습니다.');return;
+                }
+                // Opening a link is not opening the whole document box or marking its list seen.
+                await openTargetDocument(directStandaloneDocument);
+                return;
+            }
+            // Keep the list in ERP and portal embed, but do not make a selected document wait for it.
+            const initialDetail=requestedDocument&&(!noticeOnlyMode||requestedDocument.kind==='notice')
+                ?openTargetDocument(requestedDocument):null;
             if (!isCurrent()) return;
             const initialList=renderPublishedList(isCurrent,{preserveDetail:!!initialDetail});
-            const detailAtEntry=detailRequestVersion;
             await initialList;
             if (!isCurrent()) return;
             if(initialDetail)await initialDetail;
-            else if(!documentBoxEnabled||detailAtEntry===detailRequestVersion){
-                if (requestedNoticeId) await openPublishedNoticeById(requestedNoticeId);
-                if (!isCurrent()) return;
-                if (requestedDocumentId) await openDocumentById(requestedDocumentId);
-                if (!isCurrent()) return;
-                if (requestedLibraryId) await openLibraryDocumentById(requestedLibraryId);
-            }
             // Mark as seen on entry for the active profile (if logged in).
             if (isCurrent() && boxLoadState === '' && session && (access.legacyDemo||access.memberId)) {
                 let profileId=null;
@@ -2817,8 +2864,13 @@
             }catch(error){
                 if(!current())return;
                 if(!window.__ERP_DOCUMENT_BOX_BOOT__&&window.ErpRuntimeGuard.isAuthError(error)){
-                    showMessage('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.');
-                    window.ErpRuntimeGuard.redirectToLogin({redirectUrl:memberPortalLogin()});
+                    if(directStandaloneDocument||standaloneBoardReader){
+                        cachedSession=null;
+                        showStandaloneDetailMessage('로그인 세션이 만료되었습니다.',null,memberPortalLogin());
+                    }else{
+                        showMessage('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.');
+                        window.ErpRuntimeGuard.redirectToLogin({redirectUrl:memberPortalLogin()});
+                    }
                 }else showDocumentBootError(error);
             }finally{
                 if(documentBoxBootRequest===request)documentBoxBootRequest=null;
@@ -2831,21 +2883,27 @@
             cancelBoxListRead();
             resetBoardPublicationChecks();
             clearDocumentReaders();
-            resumeMinuteDetailId=minuteDetailRead?.id||null;
-            if(resumeMinuteDetailId)nextDetailRequest();
-            if(detailContent.dataset.documentType==='BOARD_MATERIAL'){
+            resumeDocumentDetail=minuteDetailRead?{kind:minuteDetailRead.kind,id:minuteDetailRead.id}:null;
+            if(resumeDocumentDetail)nextDetailRequest();
+            if(directStandaloneDocument||standaloneBoardReader||detailContent.dataset.documentType==='BOARD_MATERIAL'){
                 detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();showList(false);
+                document.getElementById('signatures-list').replaceChildren();
+                document.getElementById('ui-attachments').replaceChildren();
             }
         });
         window.addEventListener('pageshow',event=>{
             documentPageLeaving=false;
             if(!event.persisted||!documentReaderCurrent())return;
             if(!documentBoxBootReady){void init();return;}
-            const detailId=resumeMinuteDetailId;
-            resumeMinuteDetailId=null;
-            if(standaloneBoardReader)void openDocumentById(requestedDocumentId);
-            else{
-                if(detailId)void openDocumentById(detailId);
+            const pendingDetail=resumeDocumentDetail;
+            resumeDocumentDetail=null;
+            if(standaloneBoardReader&&!cachedCanReadBoardMaterials){
+                showStandaloneDetailMessage(BOARD_READER_DENIED);setUnavailableDocument(BOARD_READER_DENIED);
+            }else if(directStandaloneDocument||standaloneBoardReader){
+                if(noticeOnlyMode&&requestedDocument.kind!=='notice')showStandaloneDetailMessage('현재 조합에서 공지만 열람할 수 있습니다.');
+                else void openTargetDocument(requestedDocument);
+            }else{
+                if(pendingDetail)void openTargetDocument(pendingDetail);
                 if(boxLoadState==='loading')void renderPublishedList(documentBoxCurrent,{preserveDetail:true});
                 else refreshLoadedBoardPublications();
             }

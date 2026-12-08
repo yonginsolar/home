@@ -158,7 +158,7 @@
     if(governanceAssetFailure===ticket)return;
     void Promise.all([
       loadGovernanceAsset('/shared/governance_tabs_v1.css?v=20261204-board-materials-1','sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE',true),
-      loadGovernanceAsset('/shared/governance_tabs_v1.js?v=20261206-filing-close-1','sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc')
+      loadGovernanceAsset('/shared/governance_tabs_v1.js?v=20261208-canonical-1','sha384-WICuNHL8zzrt5lzwBFa5M1F2LMWpVaM26VD+6mSDnxz+dYc4S4+iyFK1Ks7EPS52')
     ]).then(()=>{governanceAssetsReady=true;paint();}).catch(()=>{
       if(ticket===transition)governanceAssetFailure=ticket; // An authorized child retains its own tabs.
     });

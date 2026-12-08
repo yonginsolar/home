@@ -4,7 +4,7 @@ Version: v1.21.10
 Change: 2026-12-08 - 안건 내용 비교와 진행 시나리오 인쇄를 정리.
 */
 import { supabase } from '../shared/supabase-client.js';
-import { MinutesService } from './MinutesService.js?v=1.0.68';
+import { MinutesService } from './MinutesService.js?v=1.0.69';
 import { MeetingPackageService } from './MeetingPackageService.js?v=1.9.6';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
@@ -3214,7 +3214,8 @@ async function requestAuditReview() {
 function openAuditReport() {
   const minuteId = state.sourceContext?.audit_report?.id;
   if (!minuteId) return showToast('먼저 감사보고서를 준비해 주세요.');
-  window.open(`/minutes/minutes_sign.html?minuteId=${encodeURIComponent(minuteId)}`, '_blank', 'noopener');
+  const url=window.CoopRoutes.signature({id:minuteId});
+  if(url) window.open(url, '_blank', 'noopener');
 }
 
 async function recordAuditChangeRequest() {
@@ -4327,7 +4328,7 @@ async function runAction(action) {
 }
 
 function bindEvents() {
-  $('standaloneMeetingPicker').addEventListener('click',()=>window.ErpWorkspaceResume.navigate('/minutes/meeting_workspace.html?picker=1'));
+  $('standaloneMeetingPicker').addEventListener('click',()=>window.ErpWorkspaceResume.navigate(window.CoopRoutes.meeting({params:{picker:1}})));
   $('retryMeetingDetail').addEventListener('click',()=>{
     const retry=meetingDetailRetry;
     if(!retry||state.loading||!meetingEntryReady||retry.owner!==meetingDetailOwner()||retry.revision!==meetingDetailRevision)return;
@@ -4339,7 +4340,10 @@ function bindEvents() {
     if(guidedStage()==='outcome'&&window.ErpBoardFlow.canRecord(guidedStatus()||{}))void meetingNotHeld.open('mark',e.currentTarget);
   });
   $('carryAgendasButton').addEventListener('click',e=>void meetingNotHeld.open('carry',e.currentTarget));
-  $('viewNotHeldButton').addEventListener('click',()=>{if(state.current?.published_minute_id)window.open('/minutes/minutes_view?minuteId='+encodeURIComponent(state.current.published_minute_id),'_blank','noopener');});
+  $('viewNotHeldButton').addEventListener('click',()=>{
+    const id=state.current?.published_minute_id;
+    if(id){const url=window.CoopRoutes.document({id});if(url)window.open(url,'_blank','noopener');}
+  });
   $('editDocumentButton').addEventListener('click',()=>runAction(()=>beginDocumentEdit(false)));
   $('takeDocumentEditButton').addEventListener('click',()=>runAction(()=>beginDocumentEdit(true)));
   $('endDocumentEditButton').addEventListener('click',()=>runAction(endDocumentEdit));
@@ -4430,9 +4434,8 @@ function bindEvents() {
   $('openBoardPublication').addEventListener('click',()=>{
     const owner=pdfActionOwner(),data=boardPublication?.key===boardPublicationKey(owner)&&boardPublication.phase==='ready'?boardPublication.data:null;
     if(!data?.published_at||!boardPublicationVisible(owner))return;
-    const url=new URL('/minutes/minutes_view.html',location.origin);
-    url.searchParams.set('erpWorkspace','documents');url.searchParams.set('minuteId',data.minute_id);
-    url.hash='board-material';window.open(url,'_blank','noopener');
+    const url=window.CoopRoutes.document({id:data.minute_id,mode:'executive'});
+    if(url)window.open(url,'_blank','noopener');
   });
   for(const eventName of ['cancel','submit']){
     $('boardPublicationPreview').addEventListener(eventName,event=>{

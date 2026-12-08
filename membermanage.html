@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.291
-Change: 2026-12-08 - 통합 포털과 일정·발전소 렌더러 공유.
+Version: v1.0.292
+Change: 2026-12-08 - 문서함·전자서명 정식 경로와 로그인 복귀 연결.
 -->
 <html lang="ko">
 <head>
@@ -16,11 +16,12 @@ Change: 2026-12-08 - 통합 포털과 일정·발전소 렌더러 공유.
 <script src="shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
 <script src="shared/member_identity_claim.js?v=1.0.2" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <script src="shared/member_login_methods.js?v=1.0.4" integrity="sha384-c+fIIKHWZfg7x+JQCV6eyOvf5KaxV6Po+WRAYwtMJPKJ5dKSyyTJxDFWAsonAyvS" crossorigin="anonymous" defer></script>
-<script src="shared/member_portal_documents.js?v=1.0.2" integrity="sha384-95D8tSfigQF5DXegetIWNU52wUhf5WNovtjwsTWk7ruMwJCpAjos7lbYG/iLKbni" crossorigin="anonymous" defer></script>
-<script src="shared/member_portal_layout_v3.js?v=2.1.2" integrity="sha384-Y7ocUJsJ6CUtttLfEPmlHEcjw7v6mHseU2zj1g1OuqJonRnB1I5FGkhK3pMnPsda" crossorigin="anonymous" defer></script>
+<script src="/shared/coop_routes.js?v=1" crossorigin="anonymous" defer integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/"></script>
+<script src="shared/member_portal_documents.js?v=1.0.3" integrity="sha384-bb6ui7CR0atzyVZKnBsnht6ACV6icGFkD3h0wAQ6Cz8DbdCozaWDaMVfKVdoafK6" crossorigin="anonymous" defer></script>
+<script src="shared/member_portal_layout_v3.js?v=2.1.3" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=1" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=1" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.291 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.292 | membermanage.html');</script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -1585,7 +1586,7 @@ gtag('config', 'G-TR217L7JN9');
 </script>
 <script src="shared/theme.js?v=20261026-focus-2" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=1" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
-<script defer src="/shared/member_portal_widgets_v1.js?v=1" integrity="sha384-WzYSa8EuEHa/C2Az1MIz/dUyzezALM1l5TWs7V+4GVwzdwD3nAH8dQc2uO+84Em2" crossorigin="anonymous"></script>
+<script defer src="/shared/member_portal_widgets_v2.js?v=1" crossorigin="anonymous" integrity="sha384-kbRr+GMQc3nPgYLh0ijnHIu9bpVM8mwpeb6Mf1fehvhYbpc9gWPosjEfb/BNaDY3"></script>
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <link rel="stylesheet" href="shared/home_chrome.css?v=1.0.0" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
@@ -2625,8 +2626,8 @@ oninput="autoHyphen(this)"> </div>
 </div>
 <div class="d-flex flex-wrap justify-content-end gap-2 border-top pt-3 mt-3">
 <button type="button" class="btn btn-outline-secondary btn-sm" onclick="closeParticipationDocument()">닫기</button>
-<a id="participationDocumentFullLink" class="btn btn-outline-primary btn-sm" href="minutes/minutes_view.html" hidden><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>문서함에서 전체보기</a>
-<a id="participationDocumentSignLink" class="btn btn-success btn-sm" href="minutes/minutes_sign.html" hidden><i class="bi bi-pen me-1" aria-hidden="true"></i>전자서명 하러 가기</a>
+<a id="participationDocumentFullLink" class="btn btn-outline-primary btn-sm" hidden><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>문서함에서 전체보기</a>
+<a id="participationDocumentSignLink" class="btn btn-success btn-sm" hidden><i class="bi bi-pen me-1" aria-hidden="true"></i>전자서명 하러 가기</a>
 </div>
 </div>
 </div>
@@ -2881,7 +2882,7 @@ documents: {
 getClient: () => _supabase,
 getContext: () => getFamilyRegistrationOwner() ? {owner:getFamilyRegistrationOwner(),actor:String(curAuth.id),coop:String(currentMemberCoopId),profile:String(curMem.id),role:curMem.role,officials:portalDocumentRoles,documents:isCoopRuntimeModuleEnabled('documents'),notices:isCoopRuntimeModuleEnabled('site_admin')} : null,
 formatDate: value => formatMemberKstDate(value),
-openFull: () => openDocumentBox()
+openFull: () => openDocumentBox('ALL', null, { full: true })
 },
 onEnter: (key,settings) => { void preparePortalDirectSections(key,settings); }
 });
@@ -5216,30 +5217,38 @@ flow.finish(request);
 function getSafeLoginReturnUrl() {
 const params = new URLSearchParams(window.location.search);
 const raw = params.get('next') || '';
-if (!raw) return '';
+if (!raw || !window.CoopRoutes) return '';
 
-function normalizeDest(candidate) {
-return CoopRouteGuard.tryNormalizeDestination(candidate, { returnFallback: false });
-}
-
+const normalizeDest = candidate => CoopRouteGuard.tryNormalizeDestination(candidate, { returnFallback: false });
 let dest = normalizeDest(raw);
-if (!dest) return '';
-
-// membermanage.html?next=... 형태면 중첩 next를 우선 사용
-if (dest.origin === window.location.origin && dest.pathname.endsWith('/membermanage.html')) {
-const nestedRaw = new URLSearchParams(dest.search).get('next');
-const nestedDest = nestedRaw ? normalizeDest(nestedRaw) : null;
-if (nestedDest) dest = nestedDest;
+for (let depth = 0; dest?.origin === window.location.origin && CoopRoutes.isMemberPortal(dest); depth++) {
+const nested = new URLSearchParams(dest.search).get('next');
+if (nested === null) {
+// The clean and legacy portal paths are the same screen, not a next destination.
+if (!dest.search || dest.search === window.location.search) return '';
+break;
+}
+if (!nested || depth >= 4) return '';
+dest = normalizeDest(nested);
+}
+return dest?.href || '';
 }
 
-// 현재 페이지로의 자기 자신 복귀는 무시
-if (dest.origin === window.location.origin &&
-dest.pathname === window.location.pathname &&
-dest.search === window.location.search) {
-return '';
+function canonicalDocumentLoginReturnMode(returnUrl) {
+if (!returnUrl) return '';
+const dest = new URL(returnUrl);
+if (dest.origin !== window.location.origin) return '';
+const ref = CoopRoutes.readDocument(dest.search);
+if (!ref) return '';
+const mode = dest.searchParams.get('erpWorkspace') === 'documents'
+  ? (dest.hash === '#board-material' ? 'executive' : 'erp') : 'direct';
+return dest.pathname + dest.search + dest.hash === CoopRoutes.document({...ref, mode}) ? mode : '';
 }
 
-return dest.href;
+function resumePortalLogin(destination) {
+try { localStorage.removeItem(PUBLIC_AUTH_DEST_KEY); } catch (_) { /* The verified URL is sufficient. */ }
+window.history.replaceState({}, document.title, window.location.pathname);
+window.location.replace(destination);
 }
 
 		// [수정] 로그인 성공 후 처리 (세션 스토리지를 확인하여 마지막 프로필 유지)
@@ -5396,7 +5405,23 @@ return dest.href;
 
 			async function bootPortalForUser(user, currentBoot) {
 		try {
-		if(existingMemberConnectRequested()){
+		const returnUrl = getSafeLoginReturnUrl();
+		const handoff = hasPortalHandoffEntry();
+		const connectRequested = existingMemberConnectRequested();
+		const documentReturn = !handoff && !connectRequested ? canonicalDocumentLoginReturnMode(returnUrl) : '';
+		if (documentReturn) {
+		const {data, error} = await _supabase.auth.getSession();
+		if (!currentBoot()) return;
+		if (error) throw error;
+		if (!data?.session?.user?.id) { showOnly('loginSection'); return; }
+		if (data.session.user.id !== user?.id) return;
+		// ERP-only routes do not need the portal member claim. The destination rechecks access.
+		if (documentReturn !== 'direct') {
+		resumePortalLogin(returnUrl);
+		return;
+		}
+		}
+		if(connectRequested){
 		const linked=await _supabase.rpc('get_my_member_access_context');
 		if(!currentBoot())return;
 		if(linked.error)throw linked.error;
@@ -5409,6 +5434,12 @@ return dest.href;
 		const { data: claimRes, error: claimErr } = await _supabase.rpc('claim_member_profile');
 		if (!currentBoot()) return;
 		if (claimErr) throw claimErr;
+		// Preserve ordinary first-login member linking. A negative claim still allows the document
+		// screen to apply its independent permissions (for example, an eligible external director).
+		if (documentReturn === 'direct') {
+		resumePortalLogin(returnUrl);
+		return;
+		}
 
 		if (!claimRes || !claimRes.success) {
 		if (isDirectSocialPortalSession(user)) {
@@ -5447,17 +5478,12 @@ return dest.href;
 		// The access context already resolved this member inside the server's active tenant.
 		if (accessContext?.found === true && accessContext.coop_id) currentMemberCoopId = accessContext.coop_id;
 
-		const returnUrl = getSafeLoginReturnUrl();
-		const handoff = hasPortalHandoffEntry();
 		if (returnUrl || handoff) {
 		await startPortalLoginBadgeGrant(currentBoot);
 		if (!currentBoot()) return;
 		}
 		if (returnUrl) {
-		localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
-		const cleanUrl = window.location.origin + window.location.pathname;
-		window.history.replaceState({}, document.title, cleanUrl);
-		window.location.replace(returnUrl);
+		resumePortalLogin(returnUrl);
 		return;
 		}
 
@@ -8987,14 +9013,18 @@ if (data.signature_signed_at) metaParts.push(`서명 완료 ${formatMemberKstDat
 if (meta) meta.textContent = metaParts.join(' · ');
 const safeContent = sanitizeParticipationDocumentHtml(data.content || '');
 if (content) content.innerHTML = safeContent || '<div class="text-muted">등록된 회의록 내용이 없습니다.</div>';
-const encodedId = encodeURIComponent(String(data.document_id));
+const id = String(data.document_id);
 if (fullLink) {
-fullLink.href = `minutes/minutes_view.html?id=${encodedId}`;
-fullLink.hidden = false;
+const href = CoopRoutes.document({kind: 'minute', id, mode: 'direct'});
+if (href) fullLink.href = href;
+fullLink.hidden = !href;
 }
 if (signLink) {
-signLink.href = `minutes/minutes_sign.html?id=${encodedId}`;
-signLink.hidden = data.can_open_signature !== true;
+const href = CoopRoutes.signature({id, mode: 'member'});
+if (href && data.can_open_signature === true) {
+signLink.href = href;
+signLink.hidden = false;
+}
 }
 } catch (error) {
 if (!currentParticipationDocumentRequest(request)) return;
@@ -14234,24 +14264,29 @@ if (!isCoopRuntimeModuleEnabled('signature')) {
 showModal("현재 조합에서 전자서명 모듈 사용이 중지되었습니다.");
 return;
 }
-window.location.href = 'minutes/minutes_sign.html';
+window.location.href = CoopRoutes.signature({mode: 'member'});
 }
 
 // [기존 유지/확인] 취소 기능
 // 기존 코드에 cancelApp 함수가 있었는데, 로직은 그대로 쓰셔도 됩니다.
 // 다만 status='cancelled'로 업데이트하는지 확인하세요.
 
-async function openDocumentBox(tab = 'ALL', noticeId = null) {
+async function openDocumentBox(tab = 'ALL', noticeId = null, { full = false } = {}) {
 if (!isCoopRuntimeModuleEnabled('documents') && !isCoopRuntimeModuleEnabled('site_admin')) {
 showModal("현재 조합에서 문서함 모듈 사용이 중지되었습니다.");
 return;
 }
+const selectedTab = tab === 'ANNOUNCEMENTS' || !isCoopRuntimeModuleEnabled('documents') ? 'ANNOUNCEMENTS' : undefined;
+if (!full && window.MemberPortalPurposeController?.openInlineDocuments?.(document.activeElement, {tab: selectedTab, noticeId})) return;
+const href = noticeId == null
+  ? CoopRoutes.document({mode: 'direct', tab: selectedTab})
+  : CoopRoutes.document({kind: 'notice', id: noticeId, mode: 'direct'});
+if (!href) return;
+if (noticeId != null) { window.location.href = href; return; }
+const actor = curAuth?.id, coop = currentMemberCoopId, revision = portalProfileLoadRevision;
 const targetId = getPreferredDashboardProfileId();
 await markDocumentBoxSeen(targetId);
-const params = new URLSearchParams();
-if (tab === 'ANNOUNCEMENTS' || !isCoopRuntimeModuleEnabled('documents')) params.set('tab', 'ANNOUNCEMENTS');
-if (noticeId != null) params.set('noticeId', String(noticeId));
-window.location.href = 'minutes/minutes_view.html' + (params.size ? `?${params}` : '');
+if (actor === curAuth?.id && coop === currentMemberCoopId && revision === portalProfileLoadRevision) window.location.href = href;
 }
 </script>
 <script src="shared/modal_layering_helper.js?v=20260326-1"></script>

@@ -7,7 +7,8 @@
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | governance.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261204-navigation-a" integrity="sha384-7Lw1eEZYFyEHUrCEMe0txjdePC+qiGsJYO7hCo8uIC3MpE0REKDF1HrS9PKgwfpM" crossorigin="anonymous"></script>
+  <script src="/shared/coop_routes.js?v=1" integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_boot.js?v=20261208-canonical-1" integrity="sha384-Ze3ifKq5OX0X1/Bq+97Yp0pcc59BOIdGM7KvuCMD7KxutGR9psfWkRKaWACJIWtR" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261206-filing-close-1" integrity="sha384-vcCQVZ8Tu/BB8Cbby10CtH0a2kKh3as8VoZPr9/ODS0eM091f0NT1eEpXHqBI408" crossorigin="anonymous"></script>
@@ -129,10 +130,10 @@
     const GOVERNANCE_PUBLIC_BASE_URL = String(GOVERNANCE_ROUTE_ORIGINS.publicOrigin || window.location.origin).replace(/\/+$/, '');
     const MINUTES_ROUTE_TARGETS = Object.freeze({
       // External signing links are separate; this hub keeps authenticated tasks same-origin.
-      integrated_admin: new URL('/minutes/admin_minutes.html', window.location.origin).href,
-      meeting_packages: new URL('/minutes/meeting_workspace.html', window.location.origin).href,
-      documents: new URL(window.ErpWorkspaceRoute?.documentBox || '/minutes/minutes_view.html?erpWorkspace=documents', window.location.origin).href,
-      signature: new URL('/minutes/minutes_sign.html?erpWorkspace=signature', window.location.origin).href
+      integrated_admin: window.CoopRoutes?.minutesAdmin({origin:location.origin}) || new URL('/minutes/admin_minutes',location.origin).href,
+      meeting_packages: window.CoopRoutes?.meeting({origin:location.origin}) || new URL('/minutes/meeting_workspace',location.origin).href,
+      documents: window.CoopRoutes?.document({mode:'erp',origin:location.origin}) || new URL(window.ErpWorkspaceRoute.documentBox,location.origin).href,
+      signature: window.CoopRoutes?.signature({mode:'erp',origin:location.origin}) || new URL(window.ErpWorkspaceRoute.signatureBox,location.origin).href
     });
     const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
       global: {

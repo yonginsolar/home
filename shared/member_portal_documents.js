@@ -1,4 +1,4 @@
-/* v1.0.2 — Show current member-readable board materials in both portal document lists. */
+/* v1.0.3 — Use canonical embed links for lists and direct portal notices. */
 (function(root){
  'use strict';
  const limit=50;
@@ -30,16 +30,20 @@
   const official=c.role==='admin'||(!replies[3].error&&replies[3].data?.id===c.actor)||(c.officials||[]).some(k=>['executive','delegate'].includes(k));
   const visible=scope=>String(scope||'MEMBERS').toUpperCase()!=='OFFICIALS'||official;
   const compose=(board)=>{
-   const items=[];const add=(row,kind,param,date)=>{const id=String(row.id??'').trim();if(!id)return;const qs=new URLSearchParams({[param]:id});if(kind==='규정')qs.set('tab','RULES');if(kind==='공지')qs.set('tab','ANNOUNCEMENTS');qs.set('portalEmbed','1');items.push({title:String(row.title||'제목 없는 문서'),kind,date:String(date||''),href:'minutes/minutes_view.html?'+qs});};
+   const items=[];const add=(row,kind,routeKind,date)=>{
+    const tab=routeKind==='library'?'RULES':routeKind==='notice'?'ANNOUNCEMENTS':undefined;
+    const href=root.CoopRoutes.document({kind:routeKind,id:row.id,mode:'embed',tab});
+    if(href)items.push({title:String(row.title||'제목 없는 문서'),kind,date:String(date||''),href});
+   };
    const memberCopies=(Array.isArray(board?.data)?board.data:[]).filter(row=>row?.board_member_copy===true
     &&row.doc_type==='BOARD_MATERIAL'&&String(row.coop_id||'')===c.coop&&row.published_at&&row.id);
    const minutes=new Map(memberCopies.map(row=>[String(row.id),row]));
    for(const row of replies[0].data||[])if(row?.id&&row.published_at&&visible(row.visibility))minutes.set(String(row.id),row);
    const datedMinutes=[...minutes.values()].sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0));
    for(const row of datedMinutes.slice(0,limit))add(row,row.doc_type==='NOTICE'?'공문':row.doc_type==='ASSEMBLY_MATERIAL'?'총회 자료':
-    row.doc_type==='BOARD_MATERIAL'?'이사회 자료':'의사록','minuteId',row.created_at);
-   for(const row of (replies[1].data||[]).slice(0,limit)){const fallback=/정관|규약/.test(row.title||'')?'PUBLIC':'MEMBERS';if(visible(row.access_scope||fallback))add(row,'규정','libraryId',row.event_date||row.updated_at);}
-   for(const row of (replies[2].data||[]).slice(0,limit))if(row.status==='published')add(row,'공지','noticeId',row.created_at);
+    row.doc_type==='BOARD_MATERIAL'?'이사회 자료':'의사록','minute',row.created_at);
+   for(const row of (replies[1].data||[]).slice(0,limit)){const fallback=/정관|규약/.test(row.title||'')?'PUBLIC':'MEMBERS';if(visible(row.access_scope||fallback))add(row,'규정','library',row.event_date||row.updated_at);}
+   for(const row of (replies[2].data||[]).slice(0,limit))if(row.status==='published')add(row,'공지','notice',row.created_at);
    items.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)||a.title.localeCompare(b.title));
    return {items,more:datedMinutes.length>limit||replies.slice(0,3).some(r=>(r.data||[]).length>limit),boardCopiesUnavailable:!!board?.error};
   };
@@ -48,7 +52,7 @@
  }
  function create(o){
   const doc=root.document,host=o.container,el=(tag,text,cls)=>{const n=doc.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};host.classList.add('portal-documents-surface');
-  let active=false,key='',generation=0,flight=null,rows=[],ready=false,more=false,boardPending=false,reader=null,frame=null,returnTo=null;
+  let active=false,key='',generation=0,flight=null,rows=[],ready=false,more=false,boardPending=false,reader=null,frame=null,returnTo=null,listAfterReader=false;
   const context=()=>o.getContext?.(),stamp=c=>c?JSON.stringify(c):'',current=(s,g)=>active&&g===generation&&s===stamp(context())&&o.isActive();
   const header=el('div',null,'portal-purpose-heading'),title=el('h3','문서함'),retry=el('button','다시 확인','btn btn-sm btn-outline-secondary');retry.type='button';header.append(title,retry);
   const controls=el('div',null,'portal-document-controls'),searchLabel=el('label','문서 제목 검색'),search=el('input');search.type='search';search.placeholder='불러온 문서에서 검색';search.dataset.erpQueryControl='';search.id='portalDocumentSearch';searchLabel.htmlFor=search.id;
@@ -78,7 +82,7 @@
     rows.length?'검색 조건에 맞는 문서가 없습니다.':ready?'열람 가능한 문서가 없습니다.':'목록을 확인해 주세요.','text-muted mb-0'));
    footer.disabled=!ready;
   }
-  function close(restore=true){if(!reader?.open)return;const owned=reader.contains(doc.activeElement);reader.close();frame?.remove();frame=null;const target=returnTo;returnTo=null;if(restore&&target?.isConnected&&(owned||[doc.body,reader,null].includes(doc.activeElement)))target.focus({preventScroll:true});}
+  function close(restore=true){if(!reader?.open)return;const owned=reader.contains(doc.activeElement),resume=listAfterReader;listAfterReader=false;reader.close();frame?.remove();frame=null;const target=returnTo;returnTo=null;if(restore&&target?.isConnected&&(owned||[doc.body,reader,null].includes(doc.activeElement)))target.focus({preventScroll:true});if(restore&&resume&&o.isActive())activate(true,'ANNOUNCEMENTS');}
   function open(row,trigger){if(!reader){reader=el('dialog',null,'portal-document-reader');reader.setAttribute('aria-label','문서 본문');const head=el('div',null,'portal-dialog-heading'),heading=el('h3','문서 본문'),button=el('button','닫기','btn btn-outline-secondary');button.type='button';button.onclick=()=>close();head.append(heading,button);reader.append(head);doc.body.append(reader);reader.addEventListener('cancel',e=>{e.preventDefault();close();});reader.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const first=reader.querySelector('button');if(e.shiftKey&&doc.activeElement===first){e.preventDefault();frame?.focus();}});}
    close(false);returnTo=trigger;frame=el('iframe');frame.title=row.title;frame.src=row.href;const ownFrame=frame;frame.onload=()=>{if(frame!==ownFrame||!reader.open)return;try{ownFrame.contentWindow.addEventListener('keydown',e=>{if(frame===ownFrame&&reader.open&&e.key==='Escape'&&!e.defaultPrevented&&!ownFrame.contentDocument.querySelector('dialog[open]')){e.preventDefault();close();}});}catch(_){/* First-party reader retains its own access/error UI. */}};reader.append(frame);reader.showModal();reader.querySelector('button').focus({preventScroll:true});
   }
@@ -99,7 +103,10 @@
    finally{root.clearTimeout(timer);if(flight===request){flight=null;retry.setAttribute('aria-busy','false');retry.setAttribute('aria-disabled','false');}}
   }
   retry.onclick=()=>load();search.oninput=filter.onchange=()=>paint();
-  return Object.freeze({activate(value){if(!value){active=false;invalidate();return;}const c=stamp(context());if(!c){this.suspend();return;}active=true;if(c!==key||!ready)void load();},suspend(){active=false;invalidate();rows=[];key='';list.replaceChildren();notice.textContent='';},close});
+  function suspend(){active=false;invalidate();rows=[];key='';list.replaceChildren();notice.textContent='';}
+  function activate(value,tab){if(!value){active=false;invalidate();return;}const c=stamp(context());if(!c){suspend();return;}active=true;if(c!==key||!ready)void load();if(tab==='ANNOUNCEMENTS'){filter.value='공지';paint();}}
+  function openNotice(id){const href=root.CoopRoutes.document({kind:'notice',id,mode:'embed',tab:'ANNOUNCEMENTS'});if(!href||!o.isActive()||!context())return false;open({title:'공지',href},retry);listAfterReader=true;return true;}
+  return Object.freeze({activate,openNotice,suspend,close});
  }
- root.MemberPortalDocuments=Object.freeze({version:'1.0.2',read,create});
+ root.MemberPortalDocuments=Object.freeze({version:'1.0.3',read,create});
 })(window);

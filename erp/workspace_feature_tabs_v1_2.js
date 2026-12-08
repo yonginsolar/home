@@ -105,7 +105,7 @@
     return items.filter(t=>t.key!=='mypage-preferences'&&usable(t,runtime)&&owns(t,menus)
       &&(!current||!sameRoute(t,current.defaultView?.location.href)||!!visibleControl(t,current)))
       .map(t=>({key:'tab:'+t.key,label:t.label,section:menus.get(t.menu),aliases:t.aliases,
-        run:()=>run(t.group==='governance'?'/minutes/meeting_workspace.html':href(t.route,t.key))}));
+        run:()=>run(t.group==='governance'?(window.CoopRoutes?.meeting()||'/minutes/meeting_workspace'):href(t.route,t.key))}));
   }
   window.ErpWorkspaceFeatureTabs=Object.freeze({fromKey,href,intent,sameRoute,usable,entries,visibleControl,activeTab,applyApprovalForm});
 })();

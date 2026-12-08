@@ -2,13 +2,14 @@
 (() => {
   'use strict';
   const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const workspace=window.CoopRoutes?.paths.meeting||'/minutes/meeting_workspace';
   const phases=[
-   ['prepare','회의 준비','/minutes/meeting_workspace.html',''],
-   ['agenda','안건 작성','/minutes/meeting_workspace.html',''],
+   ['prepare','회의 준비',workspace,''],
+   ['agenda','안건 작성',workspace,''],
    ['approval','소집 공문 결재','/erp/approval.html',''],
    ['notice','공문 게시·출력','/minutes/admin_minutes.html','notices'],
-   ['materials','회의자료 확인','/minutes/meeting_workspace.html',''],
-   ['scenario','시나리오','/minutes/meeting_workspace.html',''],
+   ['materials','회의자료 확인',workspace,''],
+   ['scenario','시나리오',workspace,''],
    ['meeting','회의 결과','/minutes/admin_minutes.html','minutes'],
    ['minutes','의사록','/minutes/admin_minutes.html','minutes'],
    ['signature','서명','/minutes/admin_minutes.html','minutes'],
@@ -22,31 +23,34 @@
   const assemblyTabs=[...stageTabs.slice(0,2),['audit','감사보고서'],...stageTabs.slice(2,4),['materials','총회 자료집'],
     ...stageTabs.slice(5),['followups','의결 후 할 일']];
   const assemblyPhases=[
-    ...phases.slice(0,2),['audit','감사 제출','/minutes/meeting_workspace.html',''],
+    ...phases.slice(0,2),['audit','감사 제출',workspace,''],
     ...phases.slice(2).map(phase=>phase[0]==='materials'?[phase[0],'총회 자료집 확인',phase[2],phase[3]]:phase),
     ['followups','의결 후 할 일','/minutes/admin_minutes.html','minutes'],
   ];
-  const outcomePhase=['outcome','회의 무산 기록','/minutes/meeting_workspace.html',''];
-  const resumePhase=['resume','회의 열기','/minutes/meeting_workspace.html',''];
+  const outcomePhase=['outcome','회의 무산 기록',workspace,''];
+  const resumePhase=['resume','회의 열기',workspace,''];
   const list=(kind,regular=true)=>kind===assembly?assemblyPhases.filter(x=>regular||x[0]!=='audit'):phases;
   const url=(id,stage,kind='BOARD',{record=false}={})=>{
     if(!uuid.test(id))return '';
     const phase=stage==='outcome'?outcomePhase:stage==='resume'?resumePhase:list(kind).find(p=>p[0]===stage);
     if(!phase)return '';
+    if(phase[2]===workspace&&window.CoopRoutes)return window.CoopRoutes.meeting({id,type:kind===assembly?'assembly':'board',stage});
     return phase[2]+'?'+(kind===assembly?'assemblyFlow':'boardFlow')+'='+encodeURIComponent(id)+'&stage='+stage+(phase[3]?'&scope='+phase[3]:'')
       +(record&&kind==='BOARD'&&stage==='minutes'?'&intent=record':'');
   };
   function parse(value){
     try{
       const target=new URL(value,location.href),kind=target.searchParams.has('assemblyFlow')?assembly:'BOARD';
-      const id=target.searchParams.get(kind===assembly?'assemblyFlow':'boardFlow'),stage=target.searchParams.get('stage');
+      const packageKey=kind===assembly?'assemblyFlow':'boardFlow',requestedId=target.searchParams.get(packageKey),stage=target.searchParams.get('stage');
+      const meetingPage=target.pathname.replace(/\.html$/,'')===workspace;
+      const id=meetingPage&&window.CoopRoutes?requestedId?.toLowerCase():requestedId;
       const record=target.searchParams.get('intent')==='record';
       const expected=url(id,stage,kind,{record});
       if(target.origin!==location.origin||target.username||target.password||!expected)return null;
       const canonical=new URL(expected,location.origin);
       if(target.pathname.replace(/\.html$/,'')!==canonical.pathname.replace(/\.html$/,'')
         ||[...target.searchParams.keys()].length!==[...canonical.searchParams.keys()].length
-        ||[...canonical.searchParams].some(([k,v])=>target.searchParams.getAll(k).length!==1||target.searchParams.get(k)!==v))return null;
+        ||[...canonical.searchParams].some(([k,v])=>target.searchParams.getAll(k).length!==1||(k===packageKey?id:target.searchParams.get(k))!==v))return null;
       return record?{id,stage,kind,href:expected,record}:{id,stage,kind,href:expected};
     }catch(_){return null;}
   }
@@ -95,7 +99,7 @@
     const top=document.createElement('div');top.className='erp-board-heading';
     const index=document.createElement('button');
     index.type='button';index.textContent='회의 바꾸기';
-    index.addEventListener('click',()=>window.ErpWorkspaceShell?.navigate('/minutes/meeting_workspace.html?picker=1'));
+    index.addEventListener('click',()=>window.ErpWorkspaceShell?.navigate(window.CoopRoutes?.meeting({params:{picker:1}})||workspace+'?picker=1'));
     top.append(heading,index);
     return top;
   }

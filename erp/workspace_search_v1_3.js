@@ -23,7 +23,7 @@
   });
   // Aliases describe a menu; they never add an action or replace an authenticated label.
   const menuAliases = (id, label) => id === 'btnAdmin' && label === '마을 기본정보' ? ['마을', '기본정보'] : aliases[id] || [];
-  const bookletRoute='/minutes/meeting_workspace.html#assembly-booklet';
+  const bookletRoute=window.CoopRoutes?.meeting({hash:'#assembly-booklet'})||'/minutes/meeting_workspace#assembly-booklet';
   const canUseBooklet=runtime=>!!runtime?.coop_id&&runtime.is_active!==false&&runtime.modules?.minutes!==false
     && ['minutes.manage','member.admin','site.admin'].some(key=>
       (runtime.base_effective_permissions||runtime.effective_permissions||[]).includes(key));
