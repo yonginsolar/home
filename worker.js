@@ -426,7 +426,28 @@ function secureResponse(request,response){
     }
     if(privatePath)headers.set('X-Frame-Options','SAMEORIGIN');
   }
+  enforceStaticAssetCache(request,url,response.status,headers);
   return new Response(request.method==='HEAD'?null:response.body,{status:response.status,statusText:response.statusText,headers});
+}
+
+// Workers Assets gives each representation a BLAKE3 asset ETag. Treat only
+// a version that names the bytes served as immutable, not an arbitrary ?v=.
+// An old pin that no longer matches stays on revalidation, and legacy maps
+// can still serve an older file with its own matching ETag.
+function enforceStaticAssetCache(request,url,status,headers){
+  if(!['GET','HEAD'].includes(request.method)||![200,304].includes(status))return;
+  const type=(headers.get('Content-Type')||'').toLowerCase();
+  if(type.includes('text/html')||url.pathname.startsWith('/api/')||COOPCO_HOSTS.has(url.hostname))return;
+  const staticPath=/^\/(?:erp\/|minutes\/|shared\/|vote\/|assets\/)[\w./-]+\.(?:m?js|css|woff2?|ttf|otf)$/.test(url.pathname)
+    || url.pathname==='/style.css'||url.pathname==='/telegram_bot.js';
+  if(!staticPath
+    ||(type&&!/(?:javascript|ecmascript|text\/css|font|opentype|truetype|octet-stream)/.test(type)))return;
+  const params=[...url.searchParams];
+  if(params.length!==1||params[0][0]!=='v')return;
+  const tag=params[0][1].match(/^cf-([a-f0-9]{32})$/)?.[1];
+  if(!tag||headers.get('ETag')!=='"'+tag+'"'||/\b(?:private|no-store)\b/i.test(headers.get('Cache-Control')||'')
+    ||headers.has('Set-Cookie')||/\b(?:cookie|authorization)\b/i.test(headers.get('Vary')||''))return;
+  headers.set('Cache-Control','public, max-age=31536000, immutable');
 }
 
 function coopcoMemberBanner(request,response,env){

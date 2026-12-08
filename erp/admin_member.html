@@ -7,15 +7,15 @@ Change: 2026-12-08 - 배당·환급 지급 기록 결과 확인.
 <html lang="ko">
 <head>
 <meta name="erp-input-labels-revision" content="20261115.1">
-  <script src="coop_profile_history.js?v=1.0.0" integrity="sha384-8rbRAVbGmBtW8Ybzi2kCr2kzbO9jqDOHN1Pod0GMVsVGfY4YijMHIiGEGimR6fb9" crossorigin="anonymous" defer></script>
-<script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+  <script src="coop_profile_history.js?v=cf-f734bd5375f3fd11895e545cb5f10544" integrity="sha384-8rbRAVbGmBtW8Ybzi2kCr2kzbO9jqDOHN1Pod0GMVsVGfY4YijMHIiGEGimR6fb9" crossorigin="anonymous" defer></script>
+<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
-  <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
-  <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
+  <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
+  <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_member.html');</script>
-  <script src="/erp/workspace_boot.js?v=20261208-canonical-1" integrity="sha384-Ze3ifKq5OX0X1/Bq+97Yp0pcc59BOIdGM7KvuCMD7KxutGR9psfWkRKaWACJIWtR" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
-  <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_write_deadline_v1.js?v=cf-71ef80141454b86291f6406c6e2c3f9e" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261005.1">
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
@@ -28,11 +28,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
   });
   </script>
 <meta charset="utf-8">
-<script src="../shared/member_information.js?v=20261027-drafts-1" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
-<script defer src="../shared/bank_choices.js?v=1.0.0" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
-<script src="../shared/member_capital.js?v=1.1.0" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-<script src="/shared/number_input.js?v=1" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous"></script>
-<script src="member_information_admin.js?v=20261208-snapshot-1" integrity="sha384-Wa2IAkriVloXQNzKXfMBSxFZXeuFoQ1N7HqYDhnVkITRKlNqYVZHaraipfTijOaP" crossorigin="anonymous"></script>
+<script src="../shared/member_information.js?v=cf-4fa85371f947ad52252e736cecd1b7d2" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
+<script defer src="../shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
+<script src="../shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
+<script src="/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous"></script>
+<script src="member_information_admin.js?v=cf-e76c872e8a99cf4db220f4a52df3f60b" integrity="sha384-Wa2IAkriVloXQNzKXfMBSxFZXeuFoQ1N7HqYDhnVkITRKlNqYVZHaraipfTijOaP" crossorigin="anonymous"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
 <title>조합원 관리</title>
@@ -70,11 +70,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
     }
   })();
 </script>
-  <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+  <script src="/erp/erp_runtime_guard.js?v=cf-856826b26bde606d4898edd9c628f623" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="admin_member_core_payment_result_v1.js?v=20261208-payment-result-1" as="script" fetchpriority="high" integrity="sha384-EbtmksECpvqJs9LSG7UBLGti7X1XaY94XTVznU+T4nQCtStbnZs1Re7WLDKoxS1K" crossorigin="anonymous">
+<link rel="preload" href="admin_member_core_payment_result_v1.js?v=cf-1ff0eb638b31e270339fd39b791c860e" as="script" fetchpriority="high" integrity="sha384-EbtmksECpvqJs9LSG7UBLGti7X1XaY94XTVznU+T4nQCtStbnZs1Re7WLDKoxS1K" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -87,7 +87,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
   body.member-basic-settings-only #main-system .main-content > .tab-pane { display:none!important; }
   body.member-basic-settings-only #main-system .main-content { margin-inline:0;width:100%;min-width:0; }
 </style>
-<link rel="stylesheet" href="../shared/home_sunlit.css?v=1.0.0" integrity="sha384-DLU1uCWeCDeFCHjkCPd4MxOsD07CtGSxMXkyZa3xHYeDCpiMCXK4XOAyB5olTrlN" crossorigin="anonymous">
+<link rel="stylesheet" href="../shared/home_sunlit.css?v=cf-2c3a3fadafa3813ba63e101ab7f23999" integrity="sha384-DLU1uCWeCDeFCHjkCPd4MxOsD07CtGSxMXkyZa3xHYeDCpiMCXK4XOAyB5olTrlN" crossorigin="anonymous">
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <link rel="stylesheet" href="./tab_workspace.css?v=1.0.0">
   <script src="tab_workspace.js?v=1.0.0" defer></script>
@@ -95,9 +95,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
   <link rel="stylesheet" href="./mobile_tasks.css?v=1.0.1">
   <script src="./mobile_tasks.js?v=1.0.0" defer></script>
   <meta name="erp-workspace-revision" content="20261010.9">
-  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261204-navigation-a" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
-  <script src="/erp/workspace_nav_v1_9_1.js?v=20261206-filing-close-1" defer integrity="sha384-Fd+TfYHWrrMh1spGo0Ab7VVORpINutogHAVXut4UTFdVmRwgv1VVXGc8HgSj/+kx" crossorigin="anonymous"></script>
-  <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/erp/workspace_nav.css?v=cf-6b8843077b6f38b9aa68f6c68b9a9cb8" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
+  <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-f37af9bac28b0883de1e8477e7fc6d43" defer integrity="sha384-Rwp8N0SWxB/fex/aRij8us/CYQ8ttlxn5/T/0SzWy60R8GhaWiJSfmOOAWCL7GIk" crossorigin="anonymous"></script>
+  <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <script>
     if(new URLSearchParams(location.search).get('scope')==='documents_admin'){
         const load=(src,integrity,css=false)=>new Promise((resolve,reject)=>{
@@ -111,8 +111,8 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
         ]);
     }
   </script>
-  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
-  <link rel="stylesheet" href="./admin_member_v2.css?v=2.0.0" integrity="sha384-AyXm5JQwvL9rDIv0jxtH8C+o2fLaQ7Ye0tF7/n63xo31mL9bijvRVHz7RkaCgaDN" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
+  <link rel="stylesheet" href="./admin_member_v2.css?v=cf-1d4d6d10f1a2133ed24dabe959bb6508" integrity="sha384-AyXm5JQwvL9rDIv0jxtH8C+o2fLaQ7Ye0tF7/n63xo31mL9bijvRVHz7RkaCgaDN" crossorigin="anonymous">
   <style>
     #tab-site.site-batch-grouped :is(#site-home-mode-tabs,#site-home-task-choices,#site-home-area-picker,.home-visual-area-label){display:none!important}
     #tab-site .site-batch-group-bar{margin-block:0 .65rem}
@@ -159,7 +159,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
       .member-entry-segments > .nav-item > button.active {background:var(--erp-ui-accent,#264d78);color:#fff;font-weight:700}
     }
   </style>
-<script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 
 <body data-erp-readable="workspace" class="erp-unified erp-pc-workspace erp-page-admin-member erp-ui-v2" data-erp-mobile-task="member">
@@ -5035,9 +5035,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="admin_member_assets_dividend_v20261208_4.js?v=20261208-dividend-zero-2" integrity="sha384-QAHVf4LA+DatLmuolkMimPvCABRTjTbuv4nKTCjUVYpUQtfEqJiwNcyNr5AAVsFQ" crossorigin="anonymous"></script>
-<script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="admin_member_core_payment_result_v1.js?v=20261208-payment-result-1" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-EbtmksECpvqJs9LSG7UBLGti7X1XaY94XTVznU+T4nQCtStbnZs1Re7WLDKoxS1K" crossorigin="anonymous"></script>
+<script src="admin_member_assets_dividend_v20261208_4.js?v=cf-1f0fbdbf5867acb816dfa35020dad637" integrity="sha384-QAHVf4LA+DatLmuolkMimPvCABRTjTbuv4nKTCjUVYpUQtfEqJiwNcyNr5AAVsFQ" crossorigin="anonymous"></script>
+<script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
+<script src="admin_member_core_payment_result_v1.js?v=cf-1ff0eb638b31e270339fd39b791c860e" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-EbtmksECpvqJs9LSG7UBLGti7X1XaY94XTVznU+T4nQCtStbnZs1Re7WLDKoxS1K" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

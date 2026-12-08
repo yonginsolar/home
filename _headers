@@ -14,6 +14,8 @@
 
 # Only named, version-pinned vendor files. Unversioned PDF.js and its relative
 # dependencies under /shared/vendor/pdfjs keep normal revalidation.
+# Query pins are checked in worker.js against the asset ETag. This file cannot
+# distinguish a versioned URL from the corresponding unversioned pathname.
 /erp/assets/vendor/html2pdf-0.10.1.bundle.min.js
   Cache-Control: public, max-age=31536000, immutable
 

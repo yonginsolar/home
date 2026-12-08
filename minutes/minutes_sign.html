@@ -5,7 +5,7 @@ Change: Keep signature filters available while verifying a retryable list read.
 -->
 <html lang="ko">
 <head>
-    <script src="/shared/coop_routes.js?v=1" integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/" crossorigin="anonymous"></script>
+    <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
     (() => {
         if (!new URLSearchParams(location.search).has('erpWorkspace')) return;
@@ -15,7 +15,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             if(css){el.rel='stylesheet';el.href=src;}else el.src=src;
             el.integrity=integrity;el.crossOrigin='anonymous';el.onload=resolve;el.onerror=reject;document.head.append(el);
         });
-        window.__ERP_SIGNATURE_BOX_BOOT__ = load('/erp/workspace_boot.js?v=20261208-canonical-1','sha384-Ze3ifKq5OX0X1/Bq+97Yp0pcc59BOIdGM7KvuCMD7KxutGR9psfWkRKaWACJIWtR').then(async () => {
+        window.__ERP_SIGNATURE_BOX_BOOT__ = load('/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01','sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ').then(async () => {
             if (!window.ErpWorkspaceRoute.isSignatureBox(location.href) || window.parent===window) return false;
             await Promise.allSettled([
                 load('/shared/governance_tabs_v1.js?v=20261208-canonical-1','sha384-WICuNHL8zzrt5lzwBFa5M1F2LMWpVaM26VD+6mSDnxz+dYc4S4+iyFK1Ks7EPS52'),
@@ -25,7 +25,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         }).catch(() => false);
     })();
     </script>
-<script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -385,10 +385,10 @@ Change: Keep signature filters available while verifying a retryable list read.
     </style>
   <meta name="erp-mobile-revision" content="20261007.2">
   <link rel="stylesheet" href="../erp/mobile_tasks.css?v=1.0.1">
-<script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
-  <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
+<script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+  <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
-  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
 </head>
 <body data-erp-readable="sign" data-erp-workflow-theme="sign" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
     <div class="page-wrap">
@@ -474,7 +474,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         </div>
     </div>
 
-    <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
+    <script src="/erp/erp_runtime_guard.js?v=cf-856826b26bde606d4898edd9c628f623" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
     <script type="module">
         import { MinutesService } from './MinutesService.js?v=1.0.69';
         import { SIGNATURE_PREVIEW_BUCKET, createSignaturePreviewBlob, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
