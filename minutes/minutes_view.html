@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.90
-			    Change: 2026-12-08 - Board materials publication badges and role-aware share links.
+			    Version: v1.0.91
+			    Change: 2026-12-08 - One scoped access check and portal-embedded board materials.
 -->
 <html lang="ko">
 <head>
@@ -14,13 +14,13 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.90 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.91 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script>
         (() => {
             const params = new URLSearchParams(location.search);
-            if (params.has('portalEmbed')) return;
-            if (!params.has('erpWorkspace') && params.get('portal')==='1' &&
+            const embedded=params.has('portalEmbed');
+            if (!embedded && !params.has('erpWorkspace') && params.get('portal')==='1' &&
                 /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(params.get('minuteId')||'') &&
                 !params.has('noticeId') && !params.has('libraryId')) {
                 document.documentElement.setAttribute('data-portal-document-loading','');
@@ -31,7 +31,7 @@
                 el.integrity=integrity;el.crossOrigin='anonymous';el.onload=resolve;el.onerror=reject;document.head.append(el);
             });
             const loadViewerCss=()=>load('/shared/governance_tabs_v1.css?v=20261204-board-materials-1','sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE',true);
-            if (!params.has('erpWorkspace')) { void loadViewerCss().catch(()=>{}); return; }
+            if (embedded || !params.has('erpWorkspace')) { void loadViewerCss().catch(()=>{}); return; }
             window.__COOP_ROUTE_APP__ = 'erp';
             if(window.top===window.self && location.hash==='#board-material' &&
                params.get('erpWorkspace')==='documents' && params.size===2 &&
@@ -104,6 +104,9 @@
             body[data-governance-page="box"][data-board-material-reader] > .page-wrap { display:flex; max-width:980px; }
             body[data-governance-page="box"][data-board-material-reader] .detail-header .btn-back { display:inline-block; }
             body[data-board-material-reader][data-governance-detail] #list-panel { display:none; }
+            body[data-governance-page="box"][data-portal-embed] > .page-wrap { display:flex; }
+            body[data-portal-embed][data-governance-detail] #list-panel { display:none; }
+            body[data-governance-page="box"][data-portal-embed] .detail-header .btn-back { display:inline-block; }
         }
         .detail-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
         .btn-back {
@@ -548,9 +551,9 @@
 
     <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
     <script src="../shared/notice_attachments.js?v=1.0.0"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=1.0.67" integrity="sha384-scD2T76Mvnpp2tZGLDFHJypwuTCfj139R3KCEc7euGqG76eWisiK20plKecGyjNK" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=1.0.68" integrity="sha384-PviZLEtYucHgZd5Wwrd+isI5owSlVf8L20ANynHBMyftgZ0f+Ojs8jyhOJ5LwH0E" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.67';
+        import { MinutesService } from './MinutesService.js?v=1.0.68';
         import { SIGNATURE_PREVIEW_BUCKET, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
         import { supabase } from '../shared/supabase-client.js';
 
@@ -680,6 +683,7 @@
             .catch(error=>{boardReaderRequest=null;throw error;});
         async function canReadExecutivesOnlyDocuments(signal){
             if(!cachedSession)return false;
+            if(!cachedDocumentBoxAccess?.legacyDemo)return cachedDocumentBoxAccess?.canReadBoardMaterials===true;
             const coopId=await MinutesService.getVisibleCoopId({signal});
             if(!coopId)return false;
             const query=supabase.rpc('can_read_board_materials',{p_coop_id:coopId,p_published_at:'1970-01-01T00:00:00Z'});
@@ -1336,6 +1340,7 @@
         let minuteDetailRead=null, resumeMinuteDetailId=null, documentPageLeaving=false;
         let documentBoxEnabled=false;
         let documentIdentityChanged=false;
+        let documentBoxBootRequest=null, documentBoxBootReady=false, publicDocumentAuthWatch=false;
         const documentReaderDisposers=new Set();
         function clearDocumentReaders(){
             for(const dispose of documentReaderDisposers)dispose();
@@ -1367,10 +1372,12 @@
         }
 
         function watchPublicDocumentIdentity() {
+            if(publicDocumentAuthWatch)return;
+            publicDocumentAuthWatch=true;
             const owner=cachedSession?.user?.id||null;
             supabase.auth.onAuthStateChange((event,session)=>{
                 if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(event)||documentIdentityChanged||(session?.user?.id||null)===owner)return;
-                documentIdentityChanged=true;cancelBoxListRead();resetBoardPublicationChecks();
+                documentIdentityChanged=true;documentBoxBootRequest?.abort();cancelBoxListRead();resetBoardPublicationChecks();
                 publishedDocsCache=[];libraryDocsCache=[];cachedCanReadBoardMaterials=false;clearDocumentReaders();
                 showList(false);
                 detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();
@@ -2060,11 +2067,12 @@
             retry.onclick=()=>void renderPublishedList(documentBoxCurrent,{preserveDetail:true,refreshBoardPublications:true});
             status.append(statusText,retry);
             const list=document.createElement('div');list.className='gov-box-list';
-            if(!erpBoxScope){
+            if(!erpBoxScope&&!portalEmbed){
                 const back=document.createElement('button');back.type='button';back.className='btn-back';
                 back.textContent='← 뒤로가기';back.onclick=()=>history.back();section.append(back);
             }
-            section.append(title,intro,tabs,description,toolbar,status,list);listPanel.replaceChildren(section);
+            if(!portalEmbed)section.append(title,intro);
+            section.append(tabs,description,toolbar,status,list);listPanel.replaceChildren(section);
             return boxUi={tabs,description,year,search,status,statusText,retry,list};
         }
         const docYear=value=>{
@@ -2575,7 +2583,8 @@
             let minutes=[],notices=[],boardCopies=[],failed=false;
             if(refreshBoardPublications)resetBoardPublicationChecks();
             boxLoadState='loading';boxReadDelayed=false;
-            publishedDocsCache=[];libraryDocsCache=[];cachedCanReadBoardMaterials=false;
+            publishedDocsCache=[];libraryDocsCache=[];
+            if(cachedDocumentBoxAccess?.legacyDemo)cachedCanReadBoardMaterials=false;
             renderUnifiedDocumentList();
             const paint=()=>{
                 publishedDocsCache=[...minutes,...boardCopies,...notices];
@@ -2601,9 +2610,11 @@
                             const originals=docs.filter(isOriginalBoardMaterial).map(doc=>doc.id);
                             if(!docs.some(isBoardMaterial))return;
                             void readBoardMemberVisibility(originals);
-                            const allowed=await canReadExecutivesOnlyDocuments(signal);
-                            if(!current()||signal.aborted)return;
-                            cachedCanReadBoardMaterials=allowed;paint();
+                            if(cachedDocumentBoxAccess?.legacyDemo){
+                                const allowed=await canReadExecutivesOnlyDocuments(signal);
+                                if(!current()||signal.aborted)return;
+                                cachedCanReadBoardMaterials=allowed;paint();
+                            }
                         }),
                         read(async signal=>{
                             const docs=rows(await MinutesService.listLibraryDocuments({signal}));
@@ -2667,74 +2678,111 @@
             if (!await boot || window.parent === window) return null;
             try {
                 const scope = await window.parent.ErpWorkspaceShell?.authorizeDocumentBox(window, document);
-                if (!scope?.isCurrent()) return null;
-                // The same tenant resolver/cache is used by the actual document, notice and library queries.
-                const [session, visibleCoopId] = await Promise.all([
-                    MinutesService.getSession(), MinutesService.getVisibleCoopId()
-                ]);
-                if (!scope.isCurrent() || session?.user?.id !== scope.userId || visibleCoopId !== scope.coopId) return null;
-                return {session, runtime:scope.runtime, isCurrent:scope.isCurrent, goBack:scope.goBack};
+                return scope?.isCurrent()?scope:null;
             } catch (_) { return null; }
         }
 
-        async function init() {
-            if(standaloneBoardReader){
-                documentBoxEnabled=true;
-                document.body.dataset.governancePage='box';document.body.dataset.boardMaterialReader='';
-                cachedSession=await MinutesService.getSession();
-                watchPublicDocumentIdentity();
-                try{cachedCanReadBoardMaterials=await canReadExecutivesOnlyDocuments();}catch(_){}
-                if(!documentBoxCurrent())return;
-                if(!cachedCanReadBoardMaterials){showMessage(BOARD_READER_DENIED);return;}
-                await openDocumentById(requestedDocumentId);return;
-            }
+        const memberPortalLogin = () => `../membermanage.html?next=${encodeURIComponent(window.location.href)}`;
+        function showDocumentBootError(error){
+            showMessage(error?.code==='ERP_READ_TIMEOUT'?'문서함 접근 확인이 지연되었습니다.':'문서함 접근을 확인하지 못했습니다.');
+            const status=document.createElement('button');
+            status.type='button';status.className='btn-back';status.textContent='다시 시도';
+            status.onclick=()=>{status.disabled=true;void init();};
+            listPanel.append(status);
+        }
+        async function loadDocumentBox(isCurrent,signal) {
             const erpBoot = window.__ERP_DOCUMENT_BOX_BOOT__;
-            const erpScope = erpBoot ? await authorizeErpDocumentBox(erpBoot) : null;
-            if (erpBoot && !erpScope) {
+            const startup=await window.ERPReadDeadline.run(async deadline=>{
+                const [session,erpScope]=await Promise.all([
+                    MinutesService.getSession({strict:true}),
+                    erpBoot ? authorizeErpDocumentBox(erpBoot) : null
+                ]);
+                deadline.throwIfAborted();
+                if(!isCurrent())return null;
+                if(erpBoot&&(!erpScope?.isCurrent()||session?.user?.id!==erpScope.userId))return {denied:true};
+                cachedSession=session;
+                watchPublicDocumentIdentity();
+                const access=await MinutesService.getDocumentBoxAccess(session?.user?.id||null,session,{signal:deadline,isCurrent});
+                return {session,erpScope,access};
+            },{signal});
+            if(!isCurrent())return;
+            if (!startup || startup.denied) {
                 if (window.document?.body && window.parent !== window) showMessage('이 조합의 ERP에서 문서함을 열어 주세요.');
                 return;
             }
+            const {session,erpScope,access}=startup;
             if (erpScope) {
+                if(!erpScope.isCurrent())return;
                 returnFromErpDocumentBox = erpScope.goBack;
                 erpBoxScope=erpScope;
+            }
+            if(access.serviceClosed&&!erpScope){
+                location.replace('/erp/service_contracts.html');
+                return;
+            }
+            if(erpScope&&access.coopId!==erpScope.coopId){
+                showMessage('이 조합의 ERP에서 문서함을 열어 주세요.');
+                return;
+            }
+            if(!access.legacyDemo&&!access.coopId){
+                showMessage('현재 조합을 확인하지 못했습니다.');
+                return;
+            }
+            cachedDocumentBoxAccess=access;
+            if(!access.legacyDemo&&!MinutesService.adoptDocumentBoxAccess(access,session?.user?.id||null))
+                throw new Error('DOCUMENT_BOX_SCOPE_CHANGED');
+            if(erpScope){
                 if(window.CoopGovernanceTabs){
                     erpBoxCaps=window.CoopGovernanceTabs.mount({page:'box',runtime:erpScope.runtime,client:supabase,active:erpScope.isCurrent});
                 }
             }
-            const isCurrent = documentReaderCurrent;
-            cachedSession = erpScope ? erpScope.session : await MinutesService.getSession();
-            if (!isCurrent()) return;
-            cachedDocumentBoxAccess = await MinutesService.getDocumentBoxAccess(cachedSession?.user?.id || null, cachedSession);
-            if (!isCurrent()) return;
-            if (!erpScope && cachedSession && cachedDocumentBoxAccess?.member?.is_external_director !== true) {
-                const runtimeCheck = await window.ErpRuntimeGuard.enforce(supabase, {
-                    moduleLabel: '문서함',
-                    redirectUrl: `../membermanage.html?next=${encodeURIComponent(window.location.href)}`,
-                    alertFn: (msg) => showMessage(String(msg || '접근할 수 없습니다.'))
-                });
-                if (!runtimeCheck.ok) return;
-                if (!window.ErpRuntimeGuard.isModuleEnabled(runtimeCheck.runtime, 'documents')) {
-                    if (!window.ErpRuntimeGuard.isModuleEnabled(runtimeCheck.runtime, 'site_admin')) {
-                        showMessage('현재 조합에서 문서함과 공지 기능 사용이 중지되었습니다.');
-                        return;
+            if(!erpScope&&session&&!standaloneBoardReader){
+                if(access.legacyDemo){
+                    if(!access.member?.is_external_director){
+                        const guard=window.ErpRuntimeGuard;
+                        const result=await guard.enforce(supabase,{moduleLabel:'문서함',redirectUrl:memberPortalLogin(),
+                            alertFn:msg=>showMessage(String(msg||'접근할 수 없습니다.'))});
+                        if(!isCurrent()||!result.ok)return;
+                        if(!guard.isModuleEnabled(result.runtime,'documents')){
+                            if(!guard.isModuleEnabled(result.runtime,'site_admin')){
+                                showMessage('현재 조합에서 문서함과 공지 기능 사용이 중지되었습니다.');return;
+                            }
+                            noticeOnlyMode=true;
+                        }
                     }
-                    noticeOnlyMode = true;
+                }else{
+                    if(!access.isActive){
+                        showMessage('현재 조합 ERP 사용이 중지되었습니다.');return;
+                    }
+                    if(!access.runtimeBound&&!access.isExternalDirector){
+                        showMessage('현재 조합에서 문서함 접근을 확인하지 못했습니다.');return;
+                    }
+                    if(!access.documentsEnabled&&!access.isExternalDirector){
+                        if(!access.siteAdminEnabled){
+                            showMessage('현재 조합에서 문서함과 공지 기능 사용이 중지되었습니다.');return;
+                        }
+                        noticeOnlyMode=true;
+                    }
                 }
             }
-            cachedIsAdmin = cachedDocumentBoxAccess?.isAdmin === true;
+            cachedIsAdmin = access.isAdmin===true;
+            cachedCanReadBoardMaterials=await canReadExecutivesOnlyDocuments(signal);
             if (!isCurrent()) return;
             currentDocumentListTab = noticeOnlyMode?'ANNOUNCEMENTS':DOCUMENT_LIST_TABS.some(tab => tab.key === requestedTab) ? requestedTab : 'ALL';
-            if(!portalEmbed){
-                documentBoxEnabled=true;
-                document.body.dataset.governancePage='box'; // Presentation only. ERP capabilities come from erpBoxScope.
-                watchPublicDocumentIdentity();
+            documentBoxEnabled=true;
+            documentBoxBootReady=true;
+            document.body.dataset.governancePage='box'; // Presentation only. ERP capabilities come from erpBoxScope.
+            if(portalEmbed)document.body.dataset.portalEmbed='';
+            if(standaloneBoardReader){
+                document.body.dataset.boardMaterialReader='';
+                if(!cachedCanReadBoardMaterials){showMessage(BOARD_READER_DENIED);return;}
+                await openDocumentById(requestedDocumentId);return;
             }
             // CoopCo links carry a minutes ID. Start that authorized read before unrelated list requests.
             const directMinute=documentBoxEnabled&&!noticeOnlyMode&&requestedDocumentId&&!requestedNoticeId&&!requestedLibraryId;
             document.documentElement.removeAttribute('data-portal-document-loading');
             if(directPortalDocument && directMinute)document.body.dataset.portalDocumentDetail='';
             const initialDetail=directMinute?openDocumentById(requestedDocumentId):null;
-            if(directPortalDocument && initialDetail)await initialDetail;
             if (!isCurrent()) return;
             const initialList=renderPublishedList(isCurrent,{preserveDetail:!!initialDetail});
             const detailAtEntry=detailRequestVersion;
@@ -2749,20 +2797,37 @@
                 if (requestedLibraryId) await openLibraryDocumentById(requestedLibraryId);
             }
             // Mark as seen on entry for the active profile (if logged in).
-            if (isCurrent() && (!documentBoxEnabled || boxLoadState === '') && (cachedSession || cachedIsAdmin)) {
-                let activeProfileId = null;
-                try {
-                    activeProfileId = window.sessionStorage ? window.sessionStorage.getItem('lastActiveProfile') : null;
-                } catch (e) {}
-                const { error } = await MinutesService.markDocumentBoxSeen(activeProfileId || null);
-                if (error) {
-                    console.warn('markDocumentBoxSeen failed:', error);
-                }
+            if (isCurrent() && boxLoadState === '' && session && (access.legacyDemo||access.memberId)) {
+                let profileId=null;
+                if(access.legacyDemo)try{profileId=window.sessionStorage?.getItem('lastActiveProfile')||null;}catch(_){}
+                try{
+                    const {error}=await MinutesService.markDocumentBoxSeen(profileId,null,{access});
+                    if(error&&isCurrent())console.warn('markDocumentBoxSeen failed:',error);
+                }catch(error){if(isCurrent())console.warn('markDocumentBoxSeen failed:',error);}
+            }
+        }
+
+        async function init(){
+            if(documentBoxBootRequest||documentBoxBootReady||!documentReaderCurrent())return;
+            const request=new AbortController();documentBoxBootRequest=request;
+            const current=()=>documentBoxBootRequest===request&&!request.signal.aborted&&documentReaderCurrent();
+            try{
+                // Bound access discovery, not the initial list/detail themselves; they have their own deadlines.
+                await loadDocumentBox(current,request.signal);
+            }catch(error){
+                if(!current())return;
+                if(!window.__ERP_DOCUMENT_BOX_BOOT__&&window.ErpRuntimeGuard.isAuthError(error)){
+                    showMessage('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.');
+                    window.ErpRuntimeGuard.redirectToLogin({redirectUrl:memberPortalLogin()});
+                }else showDocumentBootError(error);
+            }finally{
+                if(documentBoxBootRequest===request)documentBoxBootRequest=null;
             }
         }
 
         window.addEventListener('pagehide',()=>{
             documentPageLeaving=true;
+            const opening=documentBoxBootRequest;documentBoxBootRequest=null;opening?.abort();
             cancelBoxListRead();
             resetBoardPublicationChecks();
             clearDocumentReaders();
@@ -2775,6 +2840,7 @@
         window.addEventListener('pageshow',event=>{
             documentPageLeaving=false;
             if(!event.persisted||!documentReaderCurrent())return;
+            if(!documentBoxBootReady){void init();return;}
             const detailId=resumeMinuteDetailId;
             resumeMinuteDetailId=null;
             if(standaloneBoardReader)void openDocumentById(requestedDocumentId);
@@ -2788,8 +2854,17 @@
             if(document.visibilityState==='visible')refreshLoadedBoardPublications();
         });
         if(window.frameElement)new MutationObserver(()=>{
-            if(!window.frameElement?.hidden)refreshLoadedBoardPublications();
-            else resetBoardPublicationChecks();
+            if(!window.frameElement?.hidden){
+                if(!documentBoxBootReady)void init();
+                else if(boxLoadState==='loading')void renderPublishedList(documentBoxCurrent,{preserveDetail:true});
+                else refreshLoadedBoardPublications();
+            }else{
+                if(!documentBoxBootReady){
+                    const opening=documentBoxBootRequest;documentBoxBootRequest=null;opening?.abort();
+                }
+                cancelBoxListRead();
+                resetBoardPublicationChecks();
+            }
         }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
         init();
     </script>

@@ -1,6 +1,6 @@
 /*
-Version: v1.7.13
-Change: Use the shared business report in the assembly booklet.
+Version: v1.7.14
+Change: Keep preparatory and agenda notes out of board scenario text.
 */
 
 import { assemblyMinutePlan, encodeAssemblyMinutePlan, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
@@ -144,14 +144,12 @@ export function buildBoardTextAnnex({ title, body, kind = 'GENERAL', number = 1 
   </section>`;
 }
 
-function boardScenarioAgenda(agenda, index, facilitator, includeSecretariat, unified=false) {
+function boardScenarioAgenda(agenda, index, facilitator, includeSecretariat) {
   const number = index + 1;
   const title = safe(agenda.title || '안건 제목을 입력하세요');
   const report = includeSecretariat
     ? `<p class="speaker"><strong>${safe(facilitator)}</strong> ${blocks(agenda.office_report || agenda.proposal_text || agenda.summary, '회의자료의 내용을 설명드리겠습니다.')}</p>`
     : '';
-  const note = includeSecretariat && !unified && agenda.scenario_notes ? `<p class="action"><strong>진행 참고</strong> ${blocks(agenda.scenario_notes)}</p>` : '';
-  const memo = includeSecretariat && !unified && agenda.document_notes ? `<p class="action"><strong>안건 메모</strong> ${blocks(agenda.document_notes)}</p>` : '';
   const legacyVotePhrase = /^원\s*(?:\(수정\)\s*)?안대로\s*가결\s*하도록\s*하겠습니다\.?$/u;
   const defaultVoteQuestion = '말씀 나눈 내용을 바탕으로 의결하겠습니다. 더 논의할 의견이나 이의가 있으십니까?';
   const voteQuestion = legacyVotePhrase.test(String(agenda.decision_draft || '').trim())
@@ -162,7 +160,7 @@ function boardScenarioAgenda(agenda, index, facilitator, includeSecretariat, uni
       <p class="speaker"><strong>의장</strong> 다음은 보고 제${number}호, 「${title}」입니다. 먼저 보고를 듣고, 더 확인할 내용이 있는지 함께 살펴보겠습니다. ${safe(facilitator)}님, 주요 내용과 진행 상황을 말씀해 주세요.</p>
       ${report}
       ${includeSecretariat ? '' : '<p class="action">(사무국장 보고)</p>'}
-      <p class="speaker"><strong>의장</strong> 고맙습니다. 보고 내용에 대해 궁금한 점이나 보태실 의견이 있으면 말씀해 주세요.<br><em>(질의응답)</em><br>더 확인할 내용이 없으시면 이 보고는 여기까지 듣고, 다음 순서로 넘어가겠습니다.</p>${note}${memo}`;
+      <p class="speaker"><strong>의장</strong> 고맙습니다. 보고 내용에 대해 궁금한 점이나 보태실 의견이 있으면 말씀해 주세요.<br><em>(질의응답)</em><br>더 확인할 내용이 없으시면 이 보고는 여기까지 듣고, 다음 순서로 넘어가겠습니다.</p>`;
   }
   const kind = agenda.agenda_kind === 'DISCUSSION' ? '토의' : agenda.agenda_kind === 'OTHER' ? '기타' : '의결';
   const discussionLead = agenda.agenda_kind === 'DECISION'
@@ -177,7 +175,7 @@ function boardScenarioAgenda(agenda, index, facilitator, includeSecretariat, uni
     ${includeSecretariat ? '' : '<p class="action">(사무국장 설명)</p>'}
     <p class="speaker"><strong>의장</strong> ${discussionPrompt}</p>
     <p class="action">${agenda.agenda_kind === 'DECISION' ? '(질의·논의 후 원안 또는 수정한 의결 문안 확인)' : '(토의 후 확인할 사항과 후속 준비 내용 정리)'}</p>
-    ${agenda.agenda_kind === 'DECISION' ? `<p class="speaker"><strong>의장</strong> ${blocks(voteQuestion, defaultVoteQuestion)}</p><p class="speaker"><strong>의장</strong> 이의가 없다면 본 안건은 원(수정)안대로 가결되었음을 선포합니다.</p>` : ''}${note}${memo}`;
+    ${agenda.agenda_kind === 'DECISION' ? `<p class="speaker"><strong>의장</strong> ${blocks(voteQuestion, defaultVoteQuestion)}</p><p class="speaker"><strong>의장</strong> 이의가 없다면 본 안건은 원(수정)안대로 가결되었음을 선포합니다.</p>` : ''}`;
 }
 
 function boardScenario({ row, agendas, chairName, coopName, company, unifiedBoardScenario=false }, includeSecretariat) {
@@ -185,7 +183,7 @@ function boardScenario({ row, agendas, chairName, coopName, company, unifiedBoar
   const agendaCounts = { REPORT: 0, DECISION: 0, DISCUSSION: 0, OTHER: 0 };
   const parts = (agendas || []).map((agenda) => {
     const kind = agendaCounts[agenda.agenda_kind] === undefined ? 'OTHER' : agenda.agenda_kind;
-    return boardScenarioAgenda(agenda, agendaCounts[kind]++, facilitator, includeSecretariat,unifiedBoardScenario);
+    return boardScenarioAgenda(agenda, agendaCounts[kind]++, facilitator, includeSecretariat);
   });
   if (!agendaCounts.DISCUSSION) {
     const firstOther = (agendas || []).findIndex(agenda => agenda.agenda_kind === 'OTHER');
@@ -196,7 +194,6 @@ function boardScenario({ row, agendas, chairName, coopName, company, unifiedBoar
   const heading = unifiedBoardScenario?'진행 시나리오':includeSecretariat?'실무자용 진행 시나리오':'의장용 진행 시나리오';
   return `<article class="board-scenario">
     <h1>${safe(coopName)} ${safe(row.title)} ${heading}</h1>
-    ${includeSecretariat && !unifiedBoardScenario && row.document_notes ? `<p class="action"><strong>준비 메모</strong> ${blocks(row.document_notes)}</p>` : ''}
     <h2>개회 선언</h2>
     <p class="speaker"><strong>의장</strong> ${blocks(row.opening_message, `바쁜 일정 중에 시간 내주셔서 고맙습니다. 재적 이사 ${Number(row.eligible_count || 0)}명 중 ____명이 참석하셔서 이사회 성원이 되었습니다.`)}</p>
     <p class="speaker"><strong>의장</strong> 그럼 지금부터 ${safe(row.title)}를 시작하겠습니다.</p>

@@ -1,18 +1,18 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.21.9
-Change: 2026-12-08 - 이전 회의 주소도 단계별 진행 화면으로 연결.
+Version: v1.21.10
+Change: 2026-12-08 - 안건 내용 비교와 진행 시나리오 인쇄를 정리.
 */
 import { supabase } from '../shared/supabase-client.js';
-import { MinutesService } from './MinutesService.js?v=1.0.67';
+import { MinutesService } from './MinutesService.js?v=1.0.68';
 import { MeetingPackageService } from './MeetingPackageService.js?v=1.9.6';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
-import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=20261208-board-scenario';
+import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=20261208-board-scenario-2';
 import { approvedBusinessPlan, businessComparison } from './meeting_business_report_v1.js';
 import { assemblyBaseOptions, assemblyDecisionTypes, assemblyMinutePlan, encodeAssemblyMinutePlan, currentBaseOrder, agendaSkeleton, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
-import { hasBoardScenarioBody, chooseBoardScenario, unifiedScenarioTitle, scenarioBodyForDisplay, scenarioBodyForPrint, boardScenarioPrintNotes, scenarioNotesPrintHtml, boardScenarioNotesPrintCss } from './board_scenario_shared.js?v=20261208-1';
+import { hasBoardScenarioBody, chooseBoardScenario, unifiedScenarioTitle, scenarioBodyForDisplay, scenarioBodyForPrint, boardScenarioPrintNotes, scenarioNotesPrintHtml, boardScenarioNotesPrintCss } from './board_scenario_shared.js?v=20261208-2';
 import { SIGNATURE_PREVIEW_BUCKET } from './signature_preview.js?v=1.0.0';
 
 let pdfRendererRequest = null;
@@ -130,7 +130,8 @@ function activeDocumentRow(type=state.activeDocument) {
 }
 function renderScenarioNotesPrintOption() {
   const option=$('includeScenarioNotesOption');
-  if(option)option.hidden=!isScenarioDocument()||!boardScenarioPrintNotes(state.current,state.agendas).length;
+  if(option)option.hidden=!isScenarioDocument()
+    ||!boardScenarioPrintNotes(state.current,state.agendas,activeDocumentRow()?.content_html).length;
 }
 function openGuidedStage(id,stage,kind,{replaceEntry=false}={}) {
   const href=window.ErpBoardFlow?.url(id,stage,kind);
@@ -3313,11 +3314,27 @@ function mergeBoardAgendaRows(current, generated, compareOnly=false) {
   const next = boardAgendaParts(generated);
   const base = boardAgendaParts(current);
   if (!base || !next) return null;
-  const signature = ({rows}) => rows.map(row => row.outerHTML).join('');
+  const textOf = node => {
+    if (!node) return '';
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll('br').forEach(line => line.replaceWith(' '));
+    copy.querySelectorAll('p,div,li').forEach(line => line.append(' '));
+    return copy.textContent.replace(/[\u200b\ufeff]/gu, '').replace(/\s+/gu, ' ').trim();
+  };
+  const signature = ({rows}) => JSON.stringify(rows.map(row => {
+    if (!row.matches('.source-agenda-row')) return ['empty'];
+    const content = row.querySelector(':scope > .source-agenda-body') || row;
+    return ['agenda', textOf(row.querySelector(':scope > strong')),
+      textOf(content.querySelector(':scope > span')), textOf(content.querySelector(':scope > small'))];
+  }));
+  const unchanged = [];
   let changed = false, replacing = false;
   for (const [i, group] of base.groups.entries()) {
     const nextRows = next.groups[i];
-    if (signature(group) === signature(nextRows)) continue;
+    if (signature(group) === signature(nextRows)) {
+      if (!compareOnly) unchanged.push([group.rows, nextRows.rows]);
+      continue;
+    }
     changed = true;
     replacing ||= group.rows.some(row => row.matches('.source-agenda-row'));
     if(compareOnly)continue;
@@ -3331,6 +3348,14 @@ function mergeBoardAgendaRows(current, generated, compareOnly=false) {
       anchor.after(...nextRows.rows.slice(overlap).map(row => row.cloneNode(true)));
     }
     group.rows.slice(overlap).forEach(row => row.remove());
+  }
+  // Only the explicit update normalizes the IDs of unchanged agenda rows.
+  // Preserve their original formatting and the rest of the packet.
+  if (changed && !compareOnly) for (const [rows, nextRows] of unchanged) {
+    rows.forEach((row, i) => {
+      const id = nextRows[i].getAttribute('data-board-source-agenda-id');
+      if (id && row.matches('.source-agenda-row')) row.setAttribute('data-board-source-agenda-id', id);
+    });
   }
   return { content:compareOnly?'':base.template.innerHTML, changed, replacing };
 }
@@ -3821,12 +3846,11 @@ async function printActiveDocument() {
   // must not open a print window from a previous tab or record.
   const owner=pdfActionOwner(),epoch=documentEditEpoch,step=state.currentStep;
   const current=()=>pdfActionStillCurrent(owner)&&epoch===documentEditEpoch&&step===state.currentStep&&type===state.activeDocument;
-  const notes=boardScenario&&$('includeScenarioNotes')?.checked
-    ? scenarioNotesPrintHtml(boardScenarioPrintNotes(state.current,state.agendas)) : '';
+  const includeNotes=boardScenario&&$('includeScenarioNotes')?.checked;
   const popup = window.open('', '_blank');
   if (!popup) return showToast('팝업이 차단되었습니다. 이 사이트의 팝업을 허용해 주세요.');
   popup.opener = null;
-  let printableHtml;
+  let printableHtml,notes='';
   try {
     if(boardScenario&&!hasBoardScenarioBody(boardScenarioSelection(documentSavedRows).row)&&!row.manually_edited){
       await loadPreviousScenarioStyle(owner);
@@ -3834,7 +3858,9 @@ async function printActiveDocument() {
       refreshAutoDrafts({render:false});row=activeDocumentRow(type)||row;
     }
     const body=boardScenario?scenarioBodyForPrint(scenarioBodyForDisplay(row.content_html)):row.content_html;
-    printableHtml = await preparePrintableHtml(type==='MATERIALS'?assemblyBookletView(body):body);
+    if (includeNotes) notes=scenarioNotesPrintHtml(boardScenarioPrintNotes(state.current,state.agendas,row.content_html));
+    printableHtml = boardScenario ? await preparePrintableHtml(body, [])
+      : await preparePrintableHtml(type==='MATERIALS'?assemblyBookletView(body):body);
   }
   catch (error) { popup.close(); throw error; }
   if (popup.closed || !current()) { popup.close(); return; }

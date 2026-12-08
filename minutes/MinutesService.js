@@ -1,11 +1,13 @@
 /*
-Version: v1.0.67
-Change: 2026-12-06 - Use exact attachment paths for upload outcome checks.
+Version: v1.0.68
+Change: 2026-12-08 - Document-box bootstrap in one scoped server read.
 */
 import { supabase } from '../shared/supabase-client.js';
 
 let cachedRuntimeCoopId = null;
 let cachedVisibleCoopId = undefined;
+const documentBoxAccessProofs = new WeakMap();
+const documentBoxUuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
 async function getRuntimeCoopId({ fresh = false, signal } = {}) {
     if (!fresh && cachedRuntimeCoopId) return cachedRuntimeCoopId;
@@ -60,9 +62,10 @@ function normalizeAttachmentFileName(value, fallback = '') {
     }
 }
 
-async function getSession() {
-    const { data: { session } } = await supabase.auth.getSession();
-    return session || null;
+async function getSession({strict=false} = {}) {
+    const {data,error} = await supabase.auth.getSession();
+    if (strict && error) throw error;
+    return data?.session || null;
 }
 
 async function getMemberByEmail(email) {
@@ -141,6 +144,11 @@ function getActiveProfileId() {
     return null;
 }
 
+function documentBoxProfileHint(actor) {
+    const raw = actor ? String(getActiveProfileId() || '').trim().toLowerCase() : '';
+    return documentBoxUuid.test(raw) ? raw : null;
+}
+
 function getSessionMemberIdMeta(user) {
     return user?.user_metadata?.member_id || user?.user_metadata?.memberId || null;
 }
@@ -213,28 +221,95 @@ function getDocumentBoxEligibleOfficials(officials) {
     });
 }
 
-async function getDocumentBoxAccess(uid = null, sessionOverride = null) {
-    const session = sessionOverride || await getSession();
+async function getDemoDocumentBoxAccess(uid, session) {
     const user = session?.user || null;
     const resolvedUid = uid || user?.id || null;
+    const coopId = await getVisibleCoopId();
     const member = await resolveMember(resolvedUid, session);
-    const allOfficials = await getOfficialsByMemberId(member?.member_id);
+    const [allOfficials, adminResult] = await Promise.all([
+        getOfficialsByMemberId(member?.member_id),
+        resolvedUid ? supabase.from('coop_admins').select('id').eq('id', resolvedUid).maybeSingle() : null
+    ]);
     let eligibleOfficials = getDocumentBoxEligibleOfficials(allOfficials);
     let externalMember = null;
-    if (eligibleOfficials.length === 0 && resolvedUid) {
+    if (!member && resolvedUid) {
         const { data: external, error: externalError } = await supabase.rpc('external_director_claim');
         if (!externalError && Array.isArray(external) && external.length > 0) {
             eligibleOfficials = getDocumentBoxEligibleOfficials(external);
             externalMember = { id: resolvedUid, name: external[0]?.name || '', is_external_director: true };
         }
     }
-    const admin = resolvedUid ? await isAdmin(resolvedUid, user?.email || '') : false;
+    const admin = member?.role === 'admin' || !!adminResult?.data;
     return {
+        legacyDemo: true,
+        coopId,
         member: member || externalMember || null,
         isAdmin: !!admin,
         officials: eligibleOfficials,
         canAccess: !!admin || eligibleOfficials.length > 0
     };
+}
+
+async function getDocumentBoxAccess(uid = null, sessionOverride, {signal, isCurrent = () => true} = {}) {
+    const session = sessionOverride === undefined ? await getSession() : sessionOverride;
+    const actor = session?.user?.id || null;
+    if (uid && uid !== actor) throw new Error('DOCUMENT_BOX_ACTOR_CHANGED');
+    if (globalThis.ExpoRuntimeBridge) return getDemoDocumentBoxAccess(actor, session);
+
+    const profile = documentBoxProfileHint(actor);
+    const ensureCurrent = () => {
+        signal?.throwIfAborted();
+        if (!isCurrent() || profile !== documentBoxProfileHint(actor))
+            throw new DOMException('문서함 조회가 중단됐습니다.', 'AbortError');
+    };
+    const params = {p_profile_id: profile};
+    const read = async () => {
+        ensureCurrent();
+        const {data,error} = await minuteReadQuery(supabase.rpc('get_document_box_access_snapshot',params),signal);
+        ensureCurrent();
+        if (error) throw error;
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('DOCUMENT_BOX_ACCESS_UNAVAILABLE');
+        return data;
+    };
+    let data = await read();
+    // The legacy claim writes the identity connection. Only the server-confirmed
+    // eligible nonmember path can invoke it; an existing member/official never does.
+    if (actor && data.requires_external_claim === true && data.is_active === true && data.service_closed !== true
+        && !data.member_id && data.is_external_director !== true && documentBoxUuid.test(String(data.coop_id || ''))) {
+        ensureCurrent();
+        const {data:claimed,error} = await minuteReadQuery(supabase.rpc('external_director_claim'),signal);
+        ensureCurrent();
+        if (error) throw error;
+        if (Array.isArray(claimed) && claimed.some(row => row?.coop_id === data.coop_id)) data = await read();
+    }
+    const coopId = documentBoxUuid.test(String(data.coop_id || '')) ? data.coop_id : null;
+    const memberId = actor && documentBoxUuid.test(String(data.member_id || '')) ? data.member_id : null;
+    const isExternalDirector = !!actor && data.is_external_director === true;
+    const access = {
+        coopId,
+        memberId,
+        member: memberId ? {id:memberId} : isExternalDirector ? {id:actor,is_external_director:true} : null,
+        isExternalDirector,
+        isAdmin: !!actor && data.is_admin === true,
+        isExecutive: !!actor && data.is_executive === true,
+        canAccess: !!actor && data.can_access_officials === true,
+        canReadBoardMaterials: !!actor && data.can_read_board_materials === true,
+        officials: actor && Array.isArray(data.officials) ? data.officials : [],
+        isActive: data.is_active === true,
+        runtimeBound: data.runtime_bound === true,
+        serviceClosed: !!actor && data.service_closed === true,
+        documentsEnabled: data.documents_enabled === true,
+        siteAdminEnabled: data.site_admin_enabled === true
+    };
+    documentBoxAccessProofs.set(access,{actor,profile});
+    return Object.freeze(access);
+}
+
+function adoptDocumentBoxAccess(access, actor = null) {
+    const proof=documentBoxAccessProofs.get(access);
+    if (!proof || proof.actor!==actor || proof.profile!==documentBoxProfileHint(actor) || !access.coopId) return false;
+    cachedVisibleCoopId = access.coopId;
+    return true;
 }
 
 function pickPrimaryOfficial(officials) {
@@ -477,17 +552,22 @@ async function getLibraryDocumentById(documentId) {
     };
 }
 
-async function markDocumentBoxSeen(targetId = null, seenAt = null) {
+async function markDocumentBoxSeen(targetId = null, seenAt = null, {access} = {}) {
     if (globalThis.ExpoRuntimeBridge) return await supabase.rpc('erp_demo_document_seen', { p_member: targetId || null });
     const session = await getSession();
     if (!session?.user) return { data: null, error: { message: '로그인이 필요합니다.' } };
 
-    const member = await resolveMember(targetId || session.user.id, session);
-    const memberId = targetId || member?.id || null;
+    const verifiedAccess = documentBoxAccessProofs.has(access) && !targetId;
+    const proof = verifiedAccess ? documentBoxAccessProofs.get(access) : null;
+    if (proof && (proof.actor !== session.user.id || proof.profile !== documentBoxProfileHint(session.user.id))) {
+        return { data: null, error: {message: '문서함 로그인 상태가 바뀌었습니다.'} };
+    }
+    const member = verifiedAccess ? null : await resolveMember(targetId || session.user.id, session);
+    const memberId = verifiedAccess ? access.memberId : targetId || member?.id || null;
     if (!memberId) return { data: null, error: { message: '조합원 프로필을 찾을 수 없습니다.' } };
 
     const markAt = seenAt || new Date().toISOString();
-    const coopId = await getVisibleCoopId();
+    const coopId = verifiedAccess ? access.coopId : await getVisibleCoopId();
 
     const { error: updErr } = await scopeByCoop(supabase
         .from('coop_members')
@@ -850,6 +930,7 @@ export const MinutesService = {
     getMemberByAuthId,
     isAdmin,
     getDocumentBoxAccess,
+    adoptDocumentBoxAccess,
     getMyOfficial,
     getOfficials,
     getCompanyInfo,
