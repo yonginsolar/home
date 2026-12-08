@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.235 | 강사비 원천세와 전자결재 연동 결과 확인 -->
+<!-- Version: v1.0.236 | 급여대장·지급 전표 후속 결과 확인 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -10,7 +10,196 @@
   <script src="/erp/workspace_boot.js?v=20261208-canonical-1" integrity="sha384-Ze3ifKq5OX0X1/Bq+97Yp0pcc59BOIdGM7KvuCMD7KxutGR9psfWkRKaWACJIWtR" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.235 | accounting.html');</script>
+  <script>
+/* A payout result check is read-only: approval receipt + linked accrual journal. */
+(function (root) {
+    'use strict';
+    const TIMEOUT_MS = 10000;
+    const PAGE_SIZE = 200;
+    const CHUNK_SIZE = 40;
+    const APPROVED = new Set(['완료', '실물결재완료']);
+    const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    const DECIMAL = /^[1-9][0-9]{0,18}$/;
+    const prefix = Object.freeze({withdrawal_refund:'WD-RES-',dividend:'DIV-RES-',activity_points:'PTS-RES-'});
+    const definiteCodes = new Set(['22023','23503','23505','23514','42501','PT400','PT403','PT409','P0001']);
+    const errorText = '보호 전표 저장 결과를 확인하지 못했습니다.';
+
+    function docId(value) {
+        if (typeof value !== 'number' && (typeof value !== 'string' || !DECIMAL.test(value))) return null;
+        const number = Number(value);
+        return Number.isSafeInteger(number) && number > 0 ? number : null;
+    }
+    function normalizeIds(values) {
+        if (!Array.isArray(values)) throw Error('보호 전표 대상 결재를 확인해 주세요.');
+        const normalized = values.map(docId);
+        if (normalized.some(value=>value === null) || new Set(normalized).size !== normalized.length)
+            throw Error('보호 전표 대상 결재를 다시 확인해 주세요.');
+        return normalized;
+    }
+    function sourceId(kind,value) {
+        if (kind === 'withdrawal_refund') return docId(value)===null ? null : String(docId(value));
+        return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null;
+    }
+    function unsigned(value) {
+        if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : null;
+        return typeof value === 'string' && /^(?:0|[1-9][0-9]{0,18})$/.test(value) ? BigInt(value) : null;
+    }
+    function chunks(values) {
+        const parts = [];
+        for (let i=0;i<values.length;i+=CHUNK_SIZE) parts.push(values.slice(i,i+CHUNK_SIZE));
+        return parts;
+    }
+    async function send(client,values,{demo=false,timeoutMs=TIMEOUT_MS}={}) {
+        const ids = normalizeIds(values);
+        if (!ids.length) return {state:'posted',synced:0};
+        let timer,write;
+        try {
+            const q = client.rpc(demo?'erp_expo_sync_payout_approvals':'accounting_sync_payout_approvals',{p_approval_ids:ids});
+            if (typeof q?.retry !== 'function') return {state:'not_sent'};
+            write = Promise.resolve(q.retry(false));
+        } catch (_) { return {state:'not_sent'}; }
+        try {
+            const duration = Number.isFinite(timeoutMs) && timeoutMs>0 ? Math.min(timeoutMs,TIMEOUT_MS) : TIMEOUT_MS;
+            const response = await Promise.race([write,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),duration);})]);
+            const status=Number(response?.status), code=response?.error?.code;
+            if (response?.error && status>=400 && status<500 && status!==408 && status!==429 && definiteCodes.has(code))
+                return {state:'rejected'};
+            const synced=response?.data?.synced_count;
+            if (!response?.error && Number.isInteger(synced) && synced>=0 && synced<=ids.length)
+                // Already posted, partial ACK, and complete ACK still require a receipt read.
+                return {state:'posted',synced};
+            return {state:'unknown'};
+        } catch (_) {
+            return {state:'unknown'};
+        } finally { clearTimeout(timer); }
+    }
+    function sameCompany(value,coopId) { return String(value||'').toLowerCase()===coopId; }
+    async function run(query,signal) {
+        signal?.throwIfAborted();
+        if (signal && typeof query.abortSignal==='function') query=query.abortSignal(signal);
+        const result=await query;
+        signal?.throwIfAborted();
+        if (result?.error||!Array.isArray(result?.data)) throw Error(errorText);
+        return result;
+    }
+    function parseReceipt(approval) {
+        if (!APPROVED.has(approval.status)||!approval.accounting_synced_at||!Number.isFinite(Date.parse(approval.accounting_synced_at))) return null;
+        const snapshot=approval.payout,kind=snapshot?.kind;
+        if (!Object.hasOwn(prefix,kind)) return null;
+        let keys;
+        if (kind==='withdrawal_refund') {
+            if (!Array.isArray(snapshot.source_ids)||!snapshot.source_ids.length) return null;
+            keys=snapshot.source_ids.map(id=>sourceId(kind,id));
+        } else {
+            keys=[sourceId(kind,snapshot.source_id)];
+            const claimed=snapshot.source_ids;
+            if (claimed!=null&&(!Array.isArray(claimed)||claimed.length!==1||sourceId(kind,claimed[0])!==keys[0])) return null;
+        }
+        if (keys.includes(null)||new Set(keys).size!==keys.length) return null;
+        if (snapshot.line_count!=null && Number(snapshot.line_count)!==keys.length) return null;
+        const expected=new Map(),totalNet=unsigned(snapshot.total_net),totalTax=unsigned(snapshot.total_tax);
+        if (totalNet!==null&&totalNet===0n) return null;
+        if (snapshot.lines!=null) {
+            if (!Array.isArray(snapshot.lines)||snapshot.lines.length!==keys.length) return null;
+            for (const line of snapshot.lines) {
+                const id=sourceId(kind,line?.id),net=unsigned(line?.net_amount),tax=unsigned(line?.tax_amount);
+                if (!keys.includes(id)||expected.has(id)||net===null||net===0n||tax===null) return null;
+                expected.set(id,{net,tax});
+            }
+        }
+        return {kind,keys,expected,totalNet,totalTax};
+    }
+    function journalReceipt(kind,rows) {
+        if (!Array.isArray(rows)||rows.length<2||rows.length>5) return null;
+        let debit=0n,credit=0n,tax=0n,net=0n,netRows=0;
+        const dates=new Set();
+        for (const row of rows) {
+            const dr=unsigned(row.Debit),cr=unsigned(row.Credit);
+            if (dr===null||cr===null||((dr===0n)===(cr===0n))) return null;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(row.Date||'')) return null;
+            dates.add(row.Date);
+            if (row.Type==='부채'&&row.Account==='미지급금'&&cr>0n) { net+=cr;netRows++; }
+            else if (row.Type==='부채'&&row.Account==='예수금'&&cr>0n&&kind!=='activity_points') tax+=cr;
+            else if (kind==='activity_points'&&row.Type==='비용'&&dr>0n&&String(row.Account||'').trim()) {/* approved expense account */}
+            else if (kind==='withdrawal_refund'&&row.Type==='자본'&&(row.Account==='이월이익잉여금'||(row.Account==='출자금'&&dr>0n))) {/* ledger capital accrual */}
+            else if (kind==='dividend'&&row.Type==='자본'&&row.Account==='이월이익잉여금'&&dr>0n) {/* dividend gross */}
+            else return null;
+            debit+=dr;credit+=cr;
+        }
+        return dates.size===1&&netRows===1&&net>0n&&debit===credit?{net,tax}:null;
+    }
+    async function read(client,value,requested,signal) {
+        const ids=normalizeIds(requested),coopId=String(value||'').toLowerCase();
+        if (!ids.length) return {state:'posted',confirmed:0,total:0};
+        if (!UUID.test(coopId)) throw Error(errorText);
+        const approvals=new Map(),groups=new Map();
+        for (const page of chunks(ids)) {
+            let loaded=0,expectedCount=null;
+            for (;;) {
+                // Exact count observes the server's page cap without treating missing rows as consent.
+                const q=client.from('ref_approval')
+                    .select('id,coop_id,status,accounting_synced_at,payout:expense_snapshot->payout',{count:'exact'})
+                    .eq('coop_id',coopId).in('id',page).order('id',{ascending:true}).range(loaded,loaded+PAGE_SIZE-1);
+                const {data,count}=await run(q,signal);
+                if (!Number.isInteger(count)||count<loaded+data.length||count>page.length||
+                    (expectedCount!==null&&count!==expectedCount)||(!data.length&&count>loaded)) throw Error(errorText);
+                expectedCount=count;
+                for (const row of data) {
+                    const id=docId(row.id);
+                    if (!sameCompany(row.coop_id,coopId)||!page.includes(id)||approvals.has(id)) throw Error(errorText);
+                    approvals.set(id,row);
+                }
+                loaded+=data.length;
+                if (loaded===count) break;
+            }
+        }
+        const receipts=new Map(),linkCounts=new Map();
+        for (const [id,row] of approvals) {
+            const receipt=parseReceipt(row);
+            if (!receipt) continue;
+            receipts.set(id,receipt);
+            for (const source of receipt.keys) {
+                const transId=prefix[receipt.kind]+source;
+                linkCounts.set(transId,1+(linkCounts.get(transId)||0));
+            }
+        }
+        for (const page of chunks([...linkCounts.keys()].filter(id=>linkCounts.get(id)===1))) {
+            let loaded=0,expectedCount=null;
+            for (;;) {
+                let q=client.from('ac_journal').select('Trans_ID,coop_id,Date,Type,Account,Debit,Credit',{count:'exact'})
+                    .eq('coop_id',coopId).in('Trans_ID',page).range(loaded,loaded+PAGE_SIZE-1);
+                for (const column of ['Trans_ID','Date','Type','Account','Debit','Credit']) q=q.order(column,{ascending:true});
+                const {data,count}=await run(q,signal);
+                if (!Number.isInteger(count)||count<loaded+data.length||count>page.length*5||
+                    (expectedCount!==null&&count!==expectedCount)||(!data.length&&count>loaded)) throw Error(errorText);
+                expectedCount=count;
+                for (const row of data) {
+                    if (!sameCompany(row.coop_id,coopId)||!page.includes(row.Trans_ID)) throw Error(errorText);
+                    if (!groups.has(row.Trans_ID)) groups.set(row.Trans_ID,[]);
+                    groups.get(row.Trans_ID).push(row);
+                }
+                loaded+=data.length;
+                if (loaded===count) break;
+            }
+        }
+        let confirmed=0;
+        for (const receipt of receipts.values()) {
+            let net=0n,tax=0n;
+            if (receipt.keys.every(id=>{
+                const transId=prefix[receipt.kind]+id;
+                const item=linkCounts.get(transId)===1 && journalReceipt(receipt.kind,groups.get(transId));
+                if (!item) return false;
+                const planned=receipt.expected.get(id);
+                if (planned&&(item.net!==planned.net||item.tax!==planned.tax)) return false;
+                net+=item.net;tax+=item.tax;return true;
+            })&&(receipt.totalNet===null||receipt.totalNet===net)&&(receipt.totalTax===null||receipt.totalTax===tax)) confirmed++;
+        }
+        return {state:confirmed===ids.length?'posted':(confirmed||receipts.size)?'partial':'pending',confirmed,total:ids.length};
+    }
+    root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
+})(typeof window==='undefined'?globalThis:window);
+  </script>
+  <script>console.log('[Version] v1.0.236 | accounting.html');</script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
   <script src="accounting_asset_review.js?v=1.0.1"></script>
@@ -2480,7 +2669,10 @@ window.onload = async function() {
     renderAccountingExpenseResult();
     window.addEventListener('storage', event => {
         if (event.key === null || event.key.startsWith('coop.accounting.payroll.result.v1:')) renderAccountingPayrollResult();
-        if (event.key === null || event.key === accountingApprovalJournalKey()) renderAccountingExpenseResult();
+        if (event.key === null || event.key === accountingApprovalJournalKey() || event.key === accountingApprovalFollowupKey()) {
+            renderAccountingExpenseResult();
+            renderAutoSyncUndoInfo();
+        }
     });
     const loadEntryPane = pane => {
         if(!pane||pane==='#tabForm'||pane==='#tabPrepay'){
@@ -3037,15 +3229,22 @@ function approvalSyncOrdinaryUndo(plans,confirmedIds,{payrollReceipt,protectedCo
 }
 
 async function settleApprovalPayoutBatch(ids,scope,undo,current){
-    // Retain the confirmed ordinary result before starting a different write.
-    if(undo&&scope.identity===accountingReadIdentity())setLastAutoSyncUndo(undo);
-    if(!ids.length)return 'done';
     if(!current())return 'stopped';
-    let q=_supabase.rpc(window.ExpoRuntimeBridge?'erp_expo_sync_payout_approvals':'accounting_sync_payout_approvals',{p_approval_ids:ids});
-    if(typeof q.retry==='function')q=q.retry(false);
-    const result=await Promise.resolve(q).catch(error=>({error}));
-    const synced=result?.data?.synced_count;
-    return !result?.error&&Number.isInteger(synced)&&synced===ids.length?'done':'unverified';
+    if(ids.length){
+        const api=window.CoopApprovalPayoutRecovery, targets=api?.normalizeIds(ids);
+        if(!targets?.length)return 'stopped';
+        const result=await startAccountingApprovalFollowup('payout',targets,scope,current,async()=>{
+            const outcome=await api.send(_supabase,targets,{demo:!!window.ExpoRuntimeBridge,timeoutMs:ACCOUNTING_APPROVAL_WRITE_TIMEOUT});
+            if(outcome.state!=='posted')return outcome;
+            if(!current())return {state:'unknown'};
+            // A successful RPC response is not enough if the source ledger is missing.
+            return window.ERPReadDeadline.run(signal=>api.read(_supabase,scope.owner.coop_id,targets,signal),
+                {timeoutMs:ACCOUNTING_APPROVAL_WRITE_TIMEOUT});
+        });
+        if(result.state!=='posted')return result.state;
+    }
+    if(undo&&current())setLastAutoSyncUndo(undo);
+    return 'done';
 }
 
 const legacyAutoSyncPending=new Set();
@@ -3139,10 +3338,12 @@ function renderAutoSyncUndoInfo() {
     const state = getLastAutoSyncUndo();
     const button = document.getElementById('autoSyncUndoButton');
     const checking = !!state?.recovery_request && accountingReadTasks.has('payrollUndoAvailability');
+    const followupPending=hasPendingApprovalFollowup();
     if (button) {
         button.textContent = state?.recovery_request ? (checking ? '확인 중…' : '취소 가능 여부 확인') : '직전 취소';
-        button.disabled = checking;
+        button.disabled = checking||followupPending;
     }
+    if(followupPending){infoEl.textContent='전자결재 연동 결과를 확인한 뒤 직전 취소를 사용할 수 있습니다.';return;}
     if (!state) {
         infoEl.textContent = '되돌릴 자동연동 기록이 없습니다.';
         return;
@@ -3223,7 +3424,7 @@ function renderAccountingPayrollResult(message = '') {
     section.hidden = !store || (!entries.length && !message);
     button.hidden = !entries.length;
     button.disabled = approvalSyncBusy || payrollRecoveryBusy || accountingReadTasks.has('payrollBatchResult');
-    finish.hidden = !ready;
+    finish.hidden = !ready || hasPendingApprovalFollowup();
     finish.disabled = button.disabled;
 }
 
@@ -3242,6 +3443,68 @@ const ACCOUNTING_APPROVAL_WRITE_TIMEOUT = 10000;
 const ACCOUNTING_APPROVAL_JOURNAL_ID = /^[A-Z0-9a-z_-]{1,180}$/;
 function accountingApprovalJournalKey(identity=accountingReadIdentity()) {
     return identity?'coop.accounting.approval-journal.result.v1:'+encodeURIComponent(identity):'';
+}
+function accountingApprovalFollowupKey(identity=accountingReadIdentity()) {
+    return identity?'coop.accounting.approval-followup.result.v1:'+encodeURIComponent(identity):'';
+}
+function approvalFollowupTargetsValid(kind,targets) {
+    if(kind==='payout')return Array.isArray(targets)&&targets.length>0&&targets.every(id=>Number.isSafeInteger(id)&&id>0)
+        &&new Set(targets).size===targets.length;
+    if(kind==='tagged')return /^[a-f0-9-]{36}$/.test(targets?.id)&&Array.isArray(targets?.months)&&targets.months.length>0
+        &&targets.months.every(month=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(month));
+    return kind==='salary'&&Array.isArray(targets)&&targets.length>0&&targets.every(row=>
+        /^[1-9]\d{0,18}$/.test(String(row?.id))&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(row?.month)
+        &&typeof row?.emp==='string'&&row.emp.trim().length>0&&row.emp.length<=200);
+}
+function accountingApprovalFollowupPending(key=accountingApprovalFollowupKey()) {
+    if(!key)return {entry:null,unreadable:false};
+    try {
+        const value=localStorage.getItem(key);
+        if(!value)return {entry:null,unreadable:false};
+        const entry=JSON.parse(value);
+        if(!/^[a-f0-9-]{36}$/.test(entry?.request)||!approvalFollowupTargetsValid(entry.kind,entry.targets))throw Error('FOLLOWUP_RECEIPT');
+        return {entry,unreadable:false};
+    }catch(_){return {entry:null,unreadable:true};}
+}
+function clearAccountingApprovalFollowup(key,entry) {
+    if(accountingApprovalFollowupPending(key).entry?.request!==entry?.request)return false;
+    try {localStorage.removeItem(key);return true;}catch(_){return false;}
+}
+function hasPendingApprovalFollowup() {
+    const state=accountingApprovalFollowupPending();
+    return !!state.entry||state.unreadable;
+}
+const approvalFollowupTitle=kind=>kind==='payout'?'배당·반환·포인트 정산 전표':'급여대장 처리 표시';
+async function startAccountingApprovalFollowup(kind,targets,scope,current,send) {
+    const key=accountingApprovalFollowupKey(scope.identity);
+    if(!key||!current()||!approvalFollowupTargetsValid(kind,targets))return {state:'stopped'};
+    let entry;
+    const claim=()=>{
+        const existing=accountingApprovalFollowupPending(key);
+        if(!current()||existing.entry||existing.unreadable)return null;
+        const value={request:window.crypto.randomUUID(),kind,targets};
+        localStorage.setItem(key,JSON.stringify(value));
+        if(accountingApprovalFollowupPending(key).entry?.request!==value.request)throw Error('FOLLOWUP_RECEIPT');
+        return value;
+    };
+    try {
+        entry=typeof navigator.locks?.request==='function'?await navigator.locks.request(key,claim):claim();
+    }catch(_){return {state:'storage'};}
+    if(!entry)return {state:'stopped'};
+    if(!current()) {
+        clearAccountingApprovalFollowup(key,entry);
+        return {state:'stopped'};
+    }
+    renderAutoSyncUndoInfo();
+    let outcome;
+    try { outcome=await send(); }
+    catch(_){outcome={state:'unknown'};}
+    if(['posted','rejected','not_sent'].includes(outcome?.state)&&clearAccountingApprovalFollowup(key,entry)){
+        if(scope.identity===accountingReadIdentity())renderAutoSyncUndoInfo();
+        return outcome;
+    }
+    // An absent, partial or rejected response never calls an undo or a writer again.
+    return {state:'unverified',kind};
 }
 function accountingApprovalJournalPending(key=accountingApprovalJournalKey()) {
     if (!key) return {entry:null, unreadable:false};
@@ -3332,12 +3595,14 @@ function renderAccountingExpenseResult(message='') {
     const section=document.getElementById('accountingExpenseResult');
     if(!section)return;
     const pending=accountingApprovalJournalPending();
-    const count=(pending.entry?.groups.length||0)+accountingExpensePending().length;
+    const followup=accountingApprovalFollowupPending();
+    const count=(pending.entry?.groups.length||0)+accountingExpensePending().length+(followup.entry?1:0);
     const allowed=accountingDataAuthorized&&canPerform('accounting.edit');
-    section.hidden=!allowed||(!count&&!message&&!pending.unreadable);
-    section.querySelector('p').textContent=message||(pending.unreadable?'이전 연동 기록을 읽지 못했습니다. 장부에서 결과를 확인해 주세요.':
+    section.hidden=!allowed||(!count&&!message&&!pending.unreadable&&!followup.unreadable);
+    section.querySelector('p').textContent=message||(pending.unreadable||followup.unreadable?'이전 연동 기록을 읽지 못했습니다. 장부에서 결과를 확인해 주세요.':
+        followup.entry?approvalFollowupTitle(followup.entry.kind)+' 결과를 먼저 확인해 주세요.':
         count?'저장 결과를 확인하지 못한 전자결재 연동이 있습니다. 다시 반영하지 않고 결과만 확인합니다.':'');
-    const btn=section.querySelector('button');btn.hidden=!count;btn.disabled=!allowed||approvalSyncBusy||accountingReadTasks.has('expenseSyncResult');
+    const btn=section.querySelector('button');btn.hidden=!count;btn.disabled=!allowed||approvalSyncBusy||payrollRecoveryBusy||accountingReadTasks.has('expenseSyncResult');
 }
 function isRecordedApprovalExpenseGroup(rows) {
     if (rows.length<2) return false;
@@ -3374,9 +3639,47 @@ function getApprovalSyncExistingJournals(coopId) {
     return readApprovalSyncQuery(_supabase.from('ac_journal').select('Trans_ID')
         .eq('coop_id',coopId).like('Trans_ID','APR-%'));
 }
+function checkAccountingApprovalFollowup(scope,key,entry) {
+    let message='';
+    const title=approvalFollowupTitle(entry.kind);
+    return runAccountingRead('expenseSyncResult',entry.request,scope,async read=>{
+        if(entry.kind==='salary'){
+            const {confirmed,expected}=await readApprovalSalaryMarker(entry.targets,scope,read.controller.signal);
+            return {confirmed,total:expected,posted:expected>0&&confirmed===expected};
+        }
+        if(entry.kind==='tagged'){
+            const result=await readApprovalTaggedSalaryMarker(entry.targets,scope,read.controller.signal);
+            return {posted:result.state==='posted'&&result.followup==='complete',tagged:result};
+        }
+        const result=await window.CoopApprovalPayoutRecovery.read(_supabase,scope.owner.coop_id,entry.targets,read.controller.signal);
+        return {...result,posted:result.state==='posted'&&result.confirmed===entry.targets.length};
+    },result=>{
+        if(accountingApprovalFollowupPending(key).entry?.request!==entry.request)return;
+        if(result.posted&&clearAccountingApprovalFollowup(key,entry)){
+            if(entry.kind==='tagged') {
+                const store=accountingPayrollRecovery();
+                try{
+                    const original=store?.list().find(row=>row.id===entry.targets.id);
+                    if(original){restoreAccountingPayrollUndo(original,result.tagged);store.clear(original);}
+                }catch(_){ /* The server proof is still valid. */ }
+            }
+            message=title+' 저장을 확인했습니다.';
+            void refreshDashboard();void loadHistory();void loadApprovalUnclassifiedQueue({refresh:true});
+        }else{
+            message=result.confirmed>0&&result.confirmed<result.total
+                ?title+' '+result.total+'건 중 '+result.confirmed+'건만 저장을 확인했습니다. 전체 결과를 다시 확인해 주세요.'
+                :title+' 저장 결과를 아직 확인하지 못했습니다. 다시 반영하지 말고 결과를 확인해 주세요.';
+        }
+    },hint=>{message=hint;},{timeout:ACCOUNTING_APPROVAL_WRITE_TIMEOUT,start:()=>renderAccountingExpenseResult(title+' 결과를 확인하는 중…'),
+        finish:()=>{renderAccountingExpenseResult(message);renderAccountingPayrollResult();renderAutoSyncUndoInfo();},
+        cancel:()=>{renderAccountingExpenseResult();renderAutoSyncUndoInfo();}});
+}
 function checkAccountingExpenseResult() {
     const scope=accountingReadScope('tabSync',{valid:()=>canPerform('accounting.edit')});
-    if(approvalSyncBusy||!accountingReadScopeCurrent(scope))return;
+    if(approvalSyncBusy||payrollRecoveryBusy||!accountingReadScopeCurrent(scope))return;
+    const followupKey=accountingApprovalFollowupKey(scope.identity),followup=accountingApprovalFollowupPending(followupKey);
+    if(followup.unreadable)return renderAccountingExpenseResult();
+    if(followup.entry)return checkAccountingApprovalFollowup(scope,followupKey,followup.entry);
     const journalKey=accountingApprovalJournalKey(scope.identity),journal=accountingApprovalJournalPending(journalKey).entry;
     if(journal) {
         let message='';
@@ -3430,6 +3733,7 @@ function restoreAccountingPayrollUndo(entry, result) {
 }
 
 function checkAccountingPayrollResult() {
+    if(hasPendingApprovalFollowup())return checkAccountingExpenseResult();
     const store = accountingPayrollRecovery();
     const scope = accountingReadScope('tabSync', {valid:()=>canPerform('accounting.edit')});
     if (!store || approvalSyncBusy || payrollRecoveryBusy || !accountingReadScopeCurrent(scope)) return;
@@ -3478,6 +3782,7 @@ function checkAccountingPayrollResult() {
 }
 
 function finishAccountingPayrollRecovery() {
+    if(hasPendingApprovalFollowup())return checkAccountingExpenseResult();
     const store = accountingPayrollRecovery();
     const scope = accountingReadScope('tabSync', {valid:()=>canPerform('accounting.edit')});
     if (!store || approvalSyncBusy || payrollRecoveryBusy || accountingReadTasks.has('payrollBatchResult') ||
@@ -3487,21 +3792,29 @@ function finishAccountingPayrollRecovery() {
     if (!entry) return;
     showConfirm('급여대장 반영 마무리', `${entry.months.join(', ')} 저장 묶음의 급여대장 반영 상태만 마무리할까요? 전표를 다시 저장하지 않습니다.`, async () => {
         if (approvalSyncBusy || payrollRecoveryBusy || !accountingReadScopeCurrent(scope)) return;
+        if(hasPendingApprovalFollowup())return checkAccountingExpenseResult();
         try { if (!store.list().some(item => item.id === entry.id && item.ready)) return; } catch (_) { return; }
         payrollRecoveryBusy = true;
         renderAccountingPayrollResult('급여대장 반영 상태를 확인하는 중…');
         let message = '';
         try {
-            const {error,data} = await _supabase.rpc('accounting_payroll_recovery_action', {
-                p_request_id:entry.id, p_coop_id:scope.owner.coop_id, p_action:'finish'
-            });
-            if (error || data?.state !== 'complete') throw Error(error?.message || '급여대장 반영 결과를 확인하지 못했습니다.');
-            try { store.clear(entry); } catch (_) {}
-            message = '급여대장 반영을 마쳤습니다.';
+            const targets={id:entry.id,months:entry.months};
+            const result=await startAccountingApprovalFollowup('tagged',targets,scope,()=>accountingReadScopeCurrent(scope),
+                ()=>sendApprovalTaggedSalaryMarker(targets,scope));
+            if(result.state==='posted'){
+                try { store.clear(entry); } catch (_) {}
+                message = '급여대장 반영을 마쳤습니다.';
+            }else{
+                message = hasPendingApprovalFollowup()?'급여대장 반영 결과를 확인해 주세요.':'급여대장 반영 조건을 확인해 주세요.';
+            }
         } catch (error) { message = error.message || '급여대장 상태를 확인하지 못했습니다.'; }
         finally {
             payrollRecoveryBusy = false;
-            if (accountingReadScopeCurrent(scope)) renderAccountingPayrollResult(message);
+            if (accountingReadScopeCurrent(scope)){
+                renderAccountingPayrollResult(message);
+                renderAccountingExpenseResult();
+                renderAutoSyncUndoInfo();
+            }
         }
     });
 }
@@ -5521,7 +5834,7 @@ async function buildSalaryAccrualPlanForApproval(doc, writer, options = {}) {
         && current.coLiability === desired.co;
     const salaryRows = salaries
         .filter((row) => row?.id != null)
-        .map((row) => ({ id: row.id, wasAccounted: row.is_accounted === true }));
+        .map((row) => ({ id: row.id, empId: row.emp_id, month: row.year_month, wasAccounted: row.is_accounted === true }));
     const needsStateUpdate = salaryRows.some((row) => !row.wasAccounted);
     if (isSame && !needsStateUpdate) {
         return { data: { salaryMonth, desired, plan: null }, error: null };
@@ -6355,29 +6668,157 @@ function appendApprovalEntriesFromPlan(entries, plan) {
     appendApprovalAccrualEntries(entries, plan);
 }
 
-async function markApprovalSalaryRowsAccounted(plans) {
+const APPROVAL_SALARY_MARKER_MONTH = /^20\d{2}-(?:0[1-9]|1[0-2])$/;
+const APPROVAL_SALARY_MARKER_REQUEST = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const APPROVAL_SALARY_MARKER_FIELDS = 'id,emp_id,year_month,is_accounted';
+
+function approvalSalaryMarkerKey(target) {
+    const id = typeof target?.id === 'number'
+        ? (Number.isSafeInteger(target.id) ? String(target.id) : '') : target?.id;
+    const month = target?.month, emp = target?.emp;
+    if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id) || !APPROVAL_SALARY_MARKER_MONTH.test(month || '')
+        || typeof emp !== 'string' || !emp.trim() || emp.length > 200 || /[\u0000-\u001f\u007f]/.test(emp))
+        throw Error('급여대장 반영 대상 정보를 확인하지 못했습니다. 연동을 다시 확인해 주세요.');
+    return {id, month, emp};
+}
+
+function normalizeApprovalSalaryMarkers(targets) {
+    if (!Array.isArray(targets)) throw Error('급여대장 반영 대상 정보를 확인하지 못했습니다.');
+    const unique = new Map();
+    for (const raw of targets) {
+        const target = approvalSalaryMarkerKey(raw), before = unique.get(target.id);
+        if (before && (before.month !== target.month || before.emp !== target.emp))
+            throw Error('같은 급여대장 행의 직원 또는 귀속월이 다릅니다. 연동을 다시 확인해 주세요.');
+        unique.set(target.id,target);
+    }
+    return Array.from(unique.values());
+}
+
+function prepareApprovalSalaryMarker(plans, {excludeMonths = []} = {}) {
+    const excluded = new Set(excludeMonths);
     const targets = [];
-    (Array.isArray(plans) ? plans : []).forEach((plan) => {
-        if (plan?.kind !== 'salary_accrual') return;
-        (Array.isArray(plan.salaryRows) ? plan.salaryRows : []).forEach((row) => {
-            if (row?.id != null && row.wasAccounted !== true) targets.push(row.id);
-        });
-    });
-    const ids = Array.from(new Set(targets));
-    if (ids.length === 0) return { restores: [], error: null };
-    const { error, data } = await _supabase.from('hr_salary').update({ is_accounted: true })
-        .in('id', ids).not('is_accounted', 'is', true).select('id');
-    if (error) return { restores: [], error };
-    return {
-        restores: (Array.isArray(data) ? data : []).map(({id}) => ({
-            table: 'hr_salary',
-            key_column: 'id',
-            key_value: id,
-            values: { is_accounted: false }
-        })),
-        error: null
+    for (const plan of Array.isArray(plans) ? plans : []) {
+        if (plan?.kind !== 'salary_accrual' || excluded.has(plan.salaryMonth)) continue;
+        for (const row of Array.isArray(plan.salaryRows) ? plan.salaryRows : []) {
+            if (row?.wasAccounted === true) continue;
+            if (row?.month !== plan.salaryMonth)
+                throw Error('결재와 급여대장의 귀속월이 다릅니다. 연동을 다시 확인해 주세요.');
+            targets.push({id:row.id, month:row.month, emp:row.empId});
+        }
+    }
+    return normalizeApprovalSalaryMarkers(targets);
+}
+
+function approvalSalaryMarkerConfirmedIds(rows, targets) {
+    const expected = new Map(targets.map(target => [target.id,target]));
+    const seen = new Set(), duplicates = new Set(), confirmed = new Set();
+    for (const row of Array.isArray(rows) ? rows : []) {
+        let key;
+        try { key = approvalSalaryMarkerKey({id:row?.id,month:row?.year_month,emp:row?.emp_id}); }
+        catch (_) { continue; }
+        const target = expected.get(key.id);
+        if (seen.has(key.id)) duplicates.add(key.id);
+        seen.add(key.id);
+        if (target && target.month === key.month && target.emp === key.emp && row.is_accounted === true) confirmed.add(key.id);
+    }
+    return Array.from(confirmed).filter(id => !duplicates.has(id));
+}
+
+async function approvalSalaryMarkerWriteOnce(query) {
+    if (typeof query?.retry !== 'function') return {
+        state:'rejected', error:Error('급여대장 반영 요청을 안전하게 보낼 수 없습니다.')
     };
-} // End of markApprovalSalaryRowsAccounted
+    let timer;
+    try {
+        // A local deadline is not a server rollback; an absent response never
+        // authorizes a second UPDATE, nor deletion of the confirmed journal.
+        const data = await Promise.race([
+            Promise.resolve(query.retry(false)).then(response => ({response})),
+            new Promise(resolve => { timer=setTimeout(()=>resolve(null), ACCOUNTING_APPROVAL_WRITE_TIMEOUT); })
+        ]);
+        if (!data || !data.response) return {state:'unknown'};
+        const response = data.response;
+        if (response.error) {
+            const code=String(response.error.code || '');
+            const rejected=response.status>=400 && response.status<500 && ![408,425,429,499].includes(response.status)
+                && /^(?:[0-9A-Z]{5}|PGRST\d{3}|PT\d{3})$/.test(code);
+            return {state: rejected?'rejected':'unknown',error:response.error};
+        }
+        return {state:'acknowledged',data:response.data};
+    } catch (_) { return {state:'unknown'}; }
+    finally { clearTimeout(timer); }
+}
+
+async function sendApprovalSalaryMarker(targets,scope) {
+    const keys = normalizeApprovalSalaryMarkers(targets);
+    if (!keys.length) return {state:'posted',restores:[]};
+    if (!scope?.owner?.coop_id || !accountingReadScopeCurrent(scope)) return {
+        state:'rejected',restores:[],error:Error('현재 조합의 급여대장 권한을 확인해 주세요.')
+    };
+    // The OR filter uses PostgREST grammar. IDs and months were validated;
+    // quote employee values and escape embedded backslashes and double quotes.
+    const quote = value => '"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+    const filter = keys.map(({id,month,emp}) => 'and(id.eq.'+id+',year_month.eq.'+month+',emp_id.eq.'+quote(emp)+')').join(',');
+    const result = await approvalSalaryMarkerWriteOnce(_supabase.from('hr_salary').update({is_accounted:true})
+        .eq('coop_id',scope.owner.coop_id).or(filter).not('is_accounted','is',true).select(APPROVAL_SALARY_MARKER_FIELDS));
+    if (result.state !== 'acknowledged') return {...result,restores:[]};
+    const confirmed = approvalSalaryMarkerConfirmedIds(result.data,keys);
+    if (confirmed.length !== keys.length || result.data.length !== keys.length) return {state:'unknown',restores:[]};
+    return {state:'posted',restores:confirmed.map(id=>({
+        table:'hr_salary',key_column:'id',key_value:id,values:{is_accounted:false}
+    }))};
+}
+
+async function readApprovalSalaryMarker(targets,scope,signal) {
+    const keys = normalizeApprovalSalaryMarkers(targets), rows = [];
+    if (!scope?.owner?.coop_id || !accountingReadScopeCurrent(scope))
+        throw Error('현재 조합의 급여대장 권한을 확인해 주세요.');
+    for (let offset=0;offset<keys.length;offset+=100) {
+        if (signal?.aborted || !accountingReadScopeCurrent(scope)) throw Error('현재 급여대장 조회가 종료되었습니다.');
+        const ids=keys.slice(offset,offset+100).map(target=>target.id);
+        let query=_supabase.from('hr_salary').select(APPROVAL_SALARY_MARKER_FIELDS)
+            .eq('coop_id',scope.owner.coop_id).in('id',ids);
+        if (signal) query=query.abortSignal(signal);
+        const {data,error}=await query;
+        if (error || !Array.isArray(data)) throw error || Error('급여대장 저장 결과를 조회하지 못했습니다.');
+        rows.push(...data);
+    }
+    if (signal?.aborted || !accountingReadScopeCurrent(scope)) throw Error('현재 급여대장 조회가 종료되었습니다.');
+    return {expected:keys.length,confirmed:approvalSalaryMarkerConfirmedIds(rows,keys).length};
+}
+
+function approvalTaggedSalaryMarkerEntry(entry) {
+    if (!APPROVAL_SALARY_MARKER_REQUEST.test(entry?.id || '') || !Array.isArray(entry?.months) || !entry.months.length
+        || entry.months.some(month=>!APPROVAL_SALARY_MARKER_MONTH.test(month)))
+        throw Error('급여대장 저장 요청을 확인하지 못했습니다.');
+    return {id:entry.id,months:[...new Set(entry.months)]};
+}
+
+async function sendApprovalTaggedSalaryMarker(entry,scope) {
+    const {id} = approvalTaggedSalaryMarkerEntry(entry);
+    if (!scope?.owner?.coop_id || !accountingReadScopeCurrent(scope)) return {
+        state:'rejected',error:Error('현재 조합의 급여대장 권한을 확인해 주세요.')
+    };
+    const result = await approvalSalaryMarkerWriteOnce(_supabase.rpc('accounting_payroll_recovery_action',{
+        p_request_id:id,p_coop_id:scope.owner.coop_id,p_action:'finish'
+    }));
+    if (result.state !== 'acknowledged') return result;
+    return {state: result.data?.state === 'complete'?'posted':'unknown'};
+}
+
+async function readApprovalTaggedSalaryMarker(entry,scope,signal) {
+    const {id,months} = approvalTaggedSalaryMarkerEntry(entry);
+    if (!scope?.owner?.coop_id || !accountingReadScopeCurrent(scope))
+        throw Error('현재 조합의 급여대장 권한을 확인해 주세요.');
+    let query=_supabase.rpc('accounting_payroll_recovery_status',{
+        p_request_id:id,p_coop_id:scope.owner.coop_id,p_months:months
+    },{get:true});
+    if (signal) query=query.abortSignal(signal);
+    const {data,error}=await query;
+    if (signal?.aborted || !accountingReadScopeCurrent(scope)) throw Error('현재 급여대장 조회가 종료되었습니다.');
+    if (error || typeof data?.state !== 'string') throw error || Error('급여대장 저장 결과를 조회하지 못했습니다.');
+    return data;
+}
 
 async function restoreApprovalSalaryRows(restores) {
     const failures = [];
@@ -9804,6 +10245,7 @@ async function executeClosing(ctx, legal, vol, taxExpense, isCurrent=()=>true) {
 // 6. 자동 연동 기능
 function confirmSync(type) {
     if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
+    if(['approval','salary','undo_sync_last'].includes(type)&&hasPendingApprovalFollowup())return checkAccountingExpenseResult();
     const today = formatAccountingKstDate(new Date());
     const writer = myInfo ? myInfo.emp_name : "System";
 
@@ -10058,6 +10500,7 @@ function confirmSync(type) {
         if (approvalSyncBusy || payrollRecoveryBusy) return;
         const paymentScope = accountingReadScope('tabSync', {valid:()=>canPerform('accounting.edit')});
         if (!accountingReadScopeCurrent(paymentScope)) return;
+        if(hasPendingApprovalFollowup())return checkAccountingExpenseResult();
         const journalKey=accountingApprovalJournalKey(paymentScope.identity), unresolved=accountingApprovalJournalPending(journalKey);
         if (unresolved.entry) {void checkAccountingExpenseResult();return;}
         if (unresolved.unreadable) return renderAccountingExpenseResult();
@@ -10156,7 +10599,7 @@ function confirmSync(type) {
             ].filter(Boolean).join('\n');
 
             await window.CoopWithholdingPayment.review(previewMsg, async () => {
-                if (!current()) return;
+                if (!current()||hasPendingApprovalFollowup()) return;
                 await loadCards();
                 if (!current()) return;
                 const { data: runApprovals, error: runFetchError } = await getApprovalSyncApprovedDocs(coopId);
@@ -10234,6 +10677,12 @@ function confirmSync(type) {
                     await rollbackApprovalSyncWrites([], salarySupportWrite.ids, []);
                     return notify('원천세 납부 다시 확인', '미리보기 후 원천세 결재, 납부일의 결산 마감 상태 또는 기존 전표가 바뀌었습니다. 전자결재 연동을 다시 열어 확인해 주세요.');
                 }
+                const payoutSignature=plans=>JSON.stringify(plans.filter(plan=>plan.kind==='payout_approval')
+                    .map(plan=>[plan.approvalId,plan.payoutKind,plan.amount]).sort((a,b)=>a[0]-b[0]));
+                if(payoutSignature(runPlanResult.plans)!==payoutSignature(previewPlanResult.plans)) {
+                    await rollbackApprovalSyncWrites([],salarySupportWrite.ids,[]);
+                    return notify('지급 전표 다시 확인','미리보기 후 지급 전표 대상이 바뀌었습니다. 연동을 다시 열어 확인해 주세요.');
+                }
                 const inventoryPlanSignature = (plans) => (plans || [])
                     .filter((plan) => plan.kind === 'inventory_purchase')
                     .map((plan) => `${plan.transId}:${plan.amount}:${plan.acquisitionCost}:${plan.inputVat}:${plan.evidenceType}`)
@@ -10248,6 +10697,14 @@ function confirmSync(type) {
                     return notify("알림", `지금 연동할 수 있는 문서가 없습니다.\n- 보류: ${runPlanResult.blockedDocs.length}건${blockedDetail ? `\n${blockedDetail}` : ''}`);
                 }
 
+                const salaryPlans=runPlanResult.plans.filter(plan=>plan.kind==='salary_accrual');
+                const payoutApprovalIds=window.CoopApprovalPayoutRecovery.normalizeIds(runPlanResult.plans.filter(plan=>plan.kind==='payout_approval').map(plan=>plan.approvalId));
+                let directTargets;
+                try { directTargets=prepareApprovalSalaryMarker(salaryPlans); }
+                catch(error) {
+                    await rollbackApprovalSyncWrites([],salarySupportWrite.ids,[]);
+                    return notify('급여대장 확인',error.message);
+                }
                 const staged = new Map();
                 const releaseStaged = () => {
                     for (const id of staged.values()) void window.CoopExpenseExecution.dropStagedReceipt(_supabase,id).catch(()=>{});
@@ -10272,6 +10729,7 @@ function confirmSync(type) {
 
                 let insertedJournalRows = [];
                 let payrollReceipt = null;
+                let taggedMarker = null, ordinaryReceipt = null;
                 if (entries.length > 0) {
                     const insert = _supabase
                         .from('ac_journal')
@@ -10320,7 +10778,7 @@ function confirmSync(type) {
                             return;
                         }
                         const write=Promise.resolve(taggedInsert);
-                        const outcome = await window.CoopPayrollRecovery.submit(write);
+                        const outcome = await window.CoopPayrollRecovery.submit(write,ACCOUNTING_APPROVAL_WRITE_TIMEOUT);
                         if (outcome.state === 'unknown') {
                             if(staged.size)void write.then(async result=>{
                                 if(result?.error&&(await window.CoopPayrollRecovery.submit(result)).state==='rejected'){
@@ -10333,10 +10791,17 @@ function confirmSync(type) {
                             }
                             return;
                         }
-                        try { recovery.clear(attempt); } catch (_) { /* Server result remains available. */ }
                         if(staged.size)clearExpense();
                         insertResult = outcome.response;
-                        if (outcome.state === 'posted') payrollReceipt = attempt.id;
+                        if (outcome.state === 'posted') {
+                            payrollReceipt = attempt.id;
+                            const captured=salaryPlans.filter(plan=>plan.entries.length||recoveryMonths.includes(plan.salaryMonth)).map(plan=>plan.salaryMonth);
+                            if(captured.length){
+                                taggedMarker={store:recovery,entry:attempt,targets:{id:attempt.id,months:attempt.months}};
+                                directTargets=directTargets.filter(row=>!captured.includes(row.month));
+                            }
+                        }
+                        if(!taggedMarker)try { recovery.clear(attempt); } catch (_) { /* Server result remains available. */ }
                     } else {
                         let receipt,guardedInsert;
                         try {
@@ -10377,7 +10842,8 @@ function confirmSync(type) {
                         // parked/replaced screen or different account.
                         if(outcome.state==='posted'&&!current())return;
                         if(paymentScope.identity!==accountingReadIdentity()||!accountingDataAuthorized||!canPerform('accounting.edit'))return;
-                        clearAccountingApprovalJournal(journalKey,receipt);
+                        if(outcome.state==='posted'&&receipt.hasFollowup)ordinaryReceipt=receipt;
+                        else clearAccountingApprovalJournal(journalKey,receipt);
                         insertResult=outcome.response;
                     }
                     if (insertResult.error) {
@@ -10411,52 +10877,50 @@ function confirmSync(type) {
                 if(entries.length&&(insertedJournalRows.length!==entries.length||insertedTransIds.length!==expectedTransIds.length
                     ||insertedTransIds.some(id=>!expectedTransIds.includes(id))))
                     return notify('일반 전표 결과 미확인','일반 전표 저장을 확인하지 못했습니다. 장부와 연동 목록을 확인해 주세요.');
-                const salaryWrite = await markApprovalSalaryRowsAccounted(runPlanResult.plans);
-                if (salaryWrite.error) {
-                    const rollbackFailures = await rollbackApprovalSyncWrites(insertedTransIds, salarySupportWrite.ids, []);
-                    const detail = rollbackFailures.length > 0 ? `\n${rollbackFailures.join('\n')}` : '';
-                    return notify("오류", `급여대장 처리상태를 저장하지 못해 이번 전자결재 전표를 되돌렸습니다: ${salaryWrite.error.message}${detail}`);
+                if(!current())return;
+                if(taggedMarker){
+                    const result=await startAccountingApprovalFollowup('tagged',taggedMarker.targets,paymentScope,current,
+                        ()=>sendApprovalTaggedSalaryMarker(taggedMarker.targets,paymentScope));
+                    if(result.state!=='posted'){
+                        if(current())renderAccountingExpenseResult();
+                        return notify('급여대장 처리 표시 확인',hasPendingApprovalFollowup()
+                            ?'전자결재 연동 결과 확인에서 저장 상태를 확인해 주세요.':'급여대장 반영 조건을 확인해 주세요.');
+                    }
+                    try {taggedMarker.store.clear(taggedMarker.entry);} catch (_) {}
+                }
+                let salaryWrite={restores:[]};
+                if(directTargets.length){
+                    if(!current())return;
+                    salaryWrite=await startAccountingApprovalFollowup('salary',directTargets,paymentScope,current,
+                        ()=>sendApprovalSalaryMarker(directTargets,paymentScope));
+                    if(salaryWrite.state!=='posted'){
+                        if(current())renderAccountingExpenseResult();
+                        return notify('급여대장 처리 표시 확인',hasPendingApprovalFollowup()
+                            ?'전자결재 연동 결과 확인에서 저장 상태를 확인해 주세요.':'급여대장 반영 조건을 확인해 주세요.');
+                    }
                 }
                 let durunuriWrite = { ids: [], employeeCount: 0 };
                 try {
+                    if(!current())return;
                     durunuriWrite = await saveApprovalDurunuriPlans(runPlanResult.plans);
                 } catch (durunuriError) {
-                    const auditIds = Array.isArray(durunuriError?.insertedDurunuriAuditIds)
-                        ? durunuriError.insertedDurunuriAuditIds
-                        : [];
-                    const rollbackFailures = await rollbackApprovalSyncWrites(insertedTransIds, [...salarySupportWrite.ids, ...auditIds], salaryWrite.restores);
-                    if (rollbackFailures.length > 0) {
-                        setLastAutoSyncUndo({
-                            type: 'approval_rollback_pending',
-                            label: '전자결재 자동연동 부분 롤백',
-                            created_at: new Date().toISOString(),
-                            trans_ids: insertedTransIds,
-                            durunuri_audit_ids: [...salarySupportWrite.ids, ...auditIds],
-                            restores: salaryWrite.restores
-                        });
-                        return notify("부분 완료", `두루누리 배분 실패 후 자동 롤백 일부가 실패했습니다.\n${rollbackFailures.join('\n')}\n관리자가 즉시 확인해야 합니다.`);
-                    }
-                    return notify("오류", `두루누리 배분 실패로 이번 전자결재 전표를 모두 되돌렸습니다: ${durunuriError?.message || durunuriError}`);
+                    return notify('두루누리 반영 확인','이미 저장된 전표는 유지했습니다. 지원금 반영을 확인해 주세요.');
                 }
 
-                const payoutApprovalIds = runPlanResult.plans
-                    .filter((plan) => plan.kind === 'payout_approval')
-                    .map((plan) => Number(plan.approvalId))
-                    .filter((id) => Number.isInteger(id) && id > 0);
                 const ordinaryUndo=approvalSyncOrdinaryUndo(runPlanResult.plans,insertedTransIds,{
                     payrollReceipt,protectedCount:payoutApprovalIds.length,owner:paymentScope.identity,
                     supportIds:[...salarySupportWrite.ids,...durunuriWrite.ids],restores:salaryWrite.restores
                 });
                 const payoutPhase=await settleApprovalPayoutBatch(payoutApprovalIds,paymentScope,ordinaryUndo,current);
                 if (payoutPhase!=='done') {
-                    if(payoutPhase==='unverified') {
-                        if(current()){
-                            notify('보호 전표 결과 다시 확인',ordinaryUndo?'확인된 일반 전표는 그대로이며 직전 취소에서 되돌릴 수 있습니다. 출자금 반환·배당금·포인트 정산 전표는 장부와 연동 목록에서 다시 확인해 주세요.':'출자금 반환·배당금·포인트 정산 전표를 다시 등록하기 전에 장부와 연동 목록을 확인해 주세요.');
-                            void refreshDashboard();void loadHistory();
-                        }
+                    if(current()){
+                        renderAccountingExpenseResult();
+                        notify('지급 전표 결과 확인',hasPendingApprovalFollowup()
+                            ?'전자결재 연동 결과 확인에서 배당·반환·포인트 전표를 확인해 주세요.':'지급 전표 대상과 반영 조건을 확인해 주세요.');
                     }
                     return;
                 }
+                if(ordinaryReceipt)clearAccountingApprovalJournal(journalKey,ordinaryReceipt);
                 const blockedDetail = formatApprovalSyncBlockedDocs(runPlanResult.blockedDocs);
                 notify("완료", `${runPlanResult.plans.length}건 연동 성공\n- 급여 발생전표 ${runPlanResult.salaryAccrualCount || 0}건\n- 4대보험 납부전표 ${runPlanResult.insuranceCount}건\n- 4대보험 자동이체 감액 ${runPlanResult.insuranceDiscountTotal.toLocaleString()}원\n- 두루누리 직원 자동 배분 ${durunuriWrite.employeeCount}명\n- 급여 원천세 분리전표 ${runPlanResult.withholdingTaxCount || 0}건\n- 출자금 반환·배당금·포인트 정산 승인전표 ${runPlanResult.payoutApprovalCount || 0}건\n- 재고 입고 매입전표 ${runPlanResult.inventoryPurchaseCount || 0}건\n- 지급전표 ${runPlanResult.paymentCount}건\n- 일반 발생전표 ${runPlanResult.accrualCount}건\n- 체크카드 즉시지출전표 ${runPlanResult.checkCardCount}건\n- 증액결의 ${runPlanResult.adjustmentIncreaseCount || 0}건\n- 감액결의 ${runPlanResult.adjustmentDecreaseCount || 0}건\n- 보류 ${runPlanResult.blockedDocs.length}건${blockedDetail ? `\n${blockedDetail}` : ''}`);
                 if(!current())return;
@@ -10471,6 +10935,7 @@ function confirmSync(type) {
             approvalSyncBusy = false;
             renderAccountingPayrollResult();
             renderAccountingExpenseResult();
+            renderAutoSyncUndoInfo();
           }
         })();
     }
@@ -11030,6 +11495,7 @@ function confirmSync(type) {
             ? `${label}의 원래 묶음을 되돌리시겠습니까?\n나중에 추가한 급여 행은 그대로 유지합니다.`
             : `${label} 내역을 되돌리시겠습니까?\n전표 ${transIds.length}건 + 두루누리 기록 ${durunuriAuditIds.length}건 + 상태복원 ${restores.length}건`, async () => {
             if(!accountingReadScopeCurrent(undoScope)||JSON.stringify(getLastAutoSyncUndo())!==JSON.stringify(undoState))return;
+            if(hasPendingApprovalFollowup())return checkAccountingExpenseResult();
             let recoveredFailures = [];
             if (undoState.recovery_request) {
                 if (payrollRecoveryBusy || approvalSyncBusy || !accountingReadScopeCurrent(undoScope) ||
