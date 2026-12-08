@@ -191,6 +191,48 @@ const HOST_PROFILES=new Map([
 ]);
 const PRIVATE_PREFIXES=['/erp','/membermanage','/auth_callback','/auth_broker','/guardian_consent','/vote','/minutes','/bak','/terms','/privacy'];
 
+// Old ERP bookmarks must land on existing app entry points, not on a generic
+// fallback. Auth/API callbacks and unrelated or unknown paths are not aliases.
+const ERP_LEGACY_PAGES=new Set([
+  'accounting','admin_employee','admin_member','approval','audit_logs','coop_power_plants',
+  'coopco_funding_admin','coopco_promo_admin','document_retention','employment_contracts',
+  'erp_guide','festival_receipts','governance','hr_insurance','initial_setup','member_admin',
+  'mypage','officials_admin','officials_signature_admin','participation','participation_analytics',
+  'permissions','platform_admin','power_monitor_admin','proposal_builder','quiz_admin',
+  'registry','registry_guide','registry_hub','service_contracts','site_admin','vote_hub','workspace'
+]);
+const ERP_PREFIXED_LEGACY_PAGES=new Set([
+  '/membermanage','/member_audit','/signup',
+  '/minutes/admin_minutes','/minutes/assembly_proxy','/minutes/materials_admin',
+  '/minutes/meeting_attendance','/minutes/meeting_workspace','/minutes/minutes_admin',
+  '/minutes/minutes_sign','/minutes/minutes_view','/minutes/notices_admin','/minutes/sign_login',
+  '/vote','/vote/index','/vote/admin','/vote/admin_setup','/vote/candidate_apply',
+  '/vote/monitor','/vote/poll_admin','/vote/poll_setup','/vote/poll_vote','/vote/results',
+  '/vote/vote','/vote/vote_login'
+]);
+
+function legacyErpRedirect(request,url,hostname){
+  if(request.method!=='GET'&&request.method!=='HEAD')return null;
+  const path=url.pathname.replace(/\/+$/,'').replace(/\.html$/,'');
+  let destination;
+  if(hostname==='erp.hcrec.kr'&&ERP_LEGACY_PAGES.has(path.slice(1))){
+    destination='https://erp.hcrec.kr/erp'+path;
+  }else if((hostname==='www.yonginsolar.kr'||hostname==='erp.hcrec.kr')&&path.startsWith('/erp/')){
+    // The Yongin ERP subdomain's earlier redirect can already be cached in the
+    // browser. Also recover known mis-prefixed bookmarks saved on either host.
+    const original=path.slice(4);
+    if(ERP_PREFIXED_LEGACY_PAGES.has(original)||url.pathname==='/erp/shared/coop_routes.js'){
+      destination='https://'+hostname+(original==='/vote'?'/vote/':original);
+    }
+  }
+  if(!destination)return null;
+  // The browser carries the original fragment across a redirect with no new
+  // fragment. Keep the raw query so app-owned deep links and versions survive.
+  return new Response(null,{status:307,headers:{
+    Location:destination+url.search,'Cache-Control':'no-store','X-Robots-Tag':NOINDEX
+  }});
+}
+
 const CITIZEN_ROBOTS=`User-agent: *
 Allow: /
 Disallow: /erp
@@ -491,6 +533,8 @@ async function routeRequest(request,env,ctx){
     const target=new URL(request.url);target.pathname='/erp/';target.protocol='https:';
     return Response.redirect(target.href,307);
   }
+  const legacyErp=legacyErpRedirect(request,url,hostname);
+  if(legacyErp)return legacyErp;
   const aiRoute = url.pathname === '/ai/mcp' ? '/mcp/' + hostname
     : /^\/ai\/oauth\/(register|authorize|token)$/.test(url.pathname) ? '/oauth/' + hostname + '/' + url.pathname.split('/').pop()
     : url.pathname === '/.well-known/oauth-protected-resource/ai/mcp' ? '/.well-known/oauth-protected-resource/mcp/' + hostname
