@@ -221,7 +221,11 @@ function legacyErpRedirect(request,url,hostname){
     // The Yongin ERP subdomain's earlier redirect can already be cached in the
     // browser. Also recover known mis-prefixed bookmarks saved on either host.
     const original=path.slice(4);
-    if(ERP_PREFIXED_LEGACY_PAGES.has(original)||url.pathname==='/erp/shared/coop_routes.js'){
+    if(original==='/erp'||original==='/erp/index'){
+      destination='https://'+hostname+'/erp/';
+    }else if(original.startsWith('/erp/')&&ERP_LEGACY_PAGES.has(original.slice(5))){
+      destination='https://'+hostname+original;
+    }else if(ERP_PREFIXED_LEGACY_PAGES.has(original)||url.pathname==='/erp/shared/coop_routes.js'){
       destination='https://'+hostname+(original==='/vote'?'/vote/':original);
     }
   }
