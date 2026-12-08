@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.43
+Version: v1.2.44
 Change: Keep signature filters available while verifying a retryable list read.
 -->
 <html lang="ko">
@@ -29,7 +29,7 @@ Change: Keep signature filters available while verifying a retryable list read.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명</title>
-    <script>console.log('[Version] v1.2.43 | minutes_sign.html');</script>
+    <script>console.log('[Version] v1.2.44 | minutes_sign.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -80,7 +80,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             border-radius: 999px;
             background: #e2e8f0;
             color: #334155;
-            font-size: 0.82rem;
+            font-size: max(var(--erp-reading-min,0px),0.82rem);
             font-weight: 800;
         }
         .signature-telegram-badge.connected {
@@ -97,7 +97,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             margin-bottom: 8px;
         }
         .signature-telegram-meta {
-            font-size: 0.85rem;
+            font-size: max(var(--erp-reading-min,0px),0.85rem);
             color: #64748b;
             line-height: 1.6;
         }
@@ -110,7 +110,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         .signature-privacy-panel {
             padding: 16px 18px;
             color: #475569;
-            font-size: 0.9rem;
+            font-size: max(var(--erp-reading-min,0px),0.9rem);
             line-height: 1.65;
         }
         .list-item {
@@ -137,7 +137,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         }
         .list-summary-label {
             color: #64748b;
-            font-size: .78rem;
+            font-size: max(var(--erp-reading-min,0px),.78rem);
             font-weight: 800;
             letter-spacing: .03em;
         }
@@ -150,7 +150,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         }
         .list-summary-desc {
             color: #64748b;
-            font-size: .82rem;
+            font-size: max(var(--erp-reading-min,0px),.82rem);
             margin-top: 4px;
         }
         .list-filter-row {
@@ -164,7 +164,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             border: 1px solid #cbd5e1;
             background: #fff;
             color: #475569;
-            font-size: .82rem;
+            font-size: max(var(--erp-reading-min,0px),.82rem);
             font-weight: 700;
             cursor: pointer;
         }
@@ -175,7 +175,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         }
         .list-title { font-size: 1.05rem; font-weight: 700; color: #0f172a; }
         .list-page-title { font-size: 1.1rem; font-weight: 800; color: #0f172a; }
-        .list-sub { font-size: 0.9rem; color: #64748b; margin-top: 4px; }
+        .list-sub { font-size: max(var(--erp-reading-min,0px),0.9rem); color: #64748b; margin-top: 4px; }
         .list-status-badge {
             display: inline-flex;
             align-items: center;
@@ -183,7 +183,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             min-width: 86px;
             padding: 7px 12px;
             border-radius: 999px;
-            font-size: 0.82rem;
+            font-size: max(var(--erp-reading-min,0px),0.82rem);
             font-weight: 800;
             white-space: nowrap;
             border: 1px solid transparent;
@@ -212,7 +212,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             border: 1px solid #fca5a5;
             background: #fef2f2;
             color: #991b1b;
-            font-size: 0.82rem;
+            font-size: max(var(--erp-reading-min,0px),0.82rem);
             font-weight: 800;
             line-height: 1;
             white-space: nowrap;
@@ -223,7 +223,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             border-radius: 10px; cursor: pointer; font-weight: 700; color: #1f2937;
         }
         .detail-title { font-size: 1.4rem; font-weight: 800; color: #0f172a; }
-        .detail-meta { color: #64748b; font-size: 0.9rem; margin-bottom: 16px; }
+        .detail-meta { color: #64748b; font-size: max(var(--erp-reading-min,0px),0.9rem); margin-bottom: 16px; }
         .detail-content { line-height: 1.8; color: #1f2937; }
         .attachment-panel {
             margin-top: 18px;
@@ -243,8 +243,8 @@ Change: Keep signature filters available while verifying a retryable list read.
             border-radius: 12px;
             background: #f8fafc;
         }
-        .attachment-name { font-size: 0.92rem; font-weight: 700; color: #0f172a; }
-        .attachment-meta { font-size: 0.8rem; color: #64748b; }
+        .attachment-name { font-size: max(var(--erp-reading-min,0px),0.92rem); font-weight: 700; color: #0f172a; }
+        .attachment-meta { font-size: max(var(--erp-reading-min,0px),0.8rem); color: #64748b; }
         .attachment-actions { display: flex; gap: 8px; flex-wrap: wrap; }
         .status-line { margin-top: 14px; font-size: 0.95rem; color: #1f2937; }
         .sign-actions { margin-top: 16px; display: flex; gap: 10px; }
@@ -261,7 +261,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         }
         .toast {
             position: fixed; top: 20px; right: 20px; background: #111827; color: #fff;
-            padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; opacity: 0; transition: opacity 0.2s; z-index: 9999;
+            padding: 10px 14px; border-radius: 8px; font-size: max(var(--erp-reading-min,0px),0.9rem); opacity: 0; transition: opacity 0.2s; z-index: 9999;
         }
         .toast.show { opacity: 1; }
         .modal-backdrop {
@@ -354,11 +354,11 @@ Change: Keep signature filters available while verifying a retryable list read.
         .signatures-list { display:flex; flex-wrap:wrap; gap:8px; }
         .signatures-item { display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; }
         .signatures-name { font-weight:700; }
-        .signatures-status { color:#475569; font-size:.9rem; }
+        .signatures-status { color:#475569; font-size:max(var(--erp-reading-min,0px),.9rem); }
         .signature-preview-shell { display:inline-flex; width:96px; height:48px; align-items:center; justify-content:center; overflow:hidden; vertical-align:middle; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
         .inline-signature-shell { margin-left:8px; }
         .inline-signature-img, .signatures-img { display:block; width:96px; height:48px; object-fit:contain; pointer-events:none; user-select:none; -webkit-user-drag:none; }
-        .inline-signature-status { display:inline-flex; margin-left:8px; padding:3px 8px; border-radius:999px; background:#f0fdf4; color:#166534; font-size:.9rem; font-weight:700; vertical-align:middle; }
+        .inline-signature-status { display:inline-flex; margin-left:8px; padding:3px 8px; border-radius:999px; background:#f0fdf4; color:#166534; font-size:max(var(--erp-reading-min,0px),.9rem); font-weight:700; vertical-align:middle; }
         html[data-theme="dark"] .signatures-panel { border-color:var(--theme-border); }
         html[data-theme="dark"] .signatures-item { background:var(--theme-surface-alt); border-color:var(--theme-border); }
         html[data-theme="dark"] .signatures-status { color:var(--theme-muted); }
@@ -369,7 +369,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             .signature-options > div { margin-top:10px; }
         }
         html[data-theme="dark"] .signature-preview-shell img { filter:invert(1) hue-rotate(180deg); }
-        @media print { .signatures-name, .signatures-status, .inline-signature-status { font-size:11pt; } }
+        @media print { .signatures-name, .signatures-status, .inline-signature-status { font-size:max(var(--erp-reading-min,0px),11pt); } }
         #detail-content.audit-editing .audit-optional-opinion:empty::before {
             content: '필요한 의견이나 보완사항이 있을 때 입력하세요.';
             color: #94a3b8;
@@ -386,10 +386,10 @@ Change: Keep signature filters available while verifying a retryable list read.
   <link rel="stylesheet" href="../erp/mobile_tasks.css?v=1.0.1">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
 </head>
-<body data-erp-workflow-theme="sign" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
+<body data-erp-readable="sign" data-erp-workflow-theme="sign" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
     <div class="page-wrap">
         <div data-governance-tabs hidden></div>
         <div id="list-panel" class="panel list-panel"></div>
@@ -442,6 +442,10 @@ Change: Keep signature filters available while verifying a retryable list read.
                 <button id="btn-sign" class="btn-sign" disabled onclick="handleSign()">서명하기</button>
                 <button id="btn-cancel-sign" class="btn-outline" style="display:none;" onclick="cancelSignature()">서명 취소</button>
             </div>
+            <nav id="signedReturnActions" class="signature-return-actions no-print" aria-label="서명 완료 후 이동" hidden>
+                <a id="signedReturnLibrary" href="/minutes/minutes_view.html">문서함으로</a>
+                <a id="signedReturnPortal" class="btn-outline" href="/membermanage">조합원 포털로</a>
+            </nav>
         </div>
     </div>
 
@@ -690,6 +694,9 @@ Change: Keep signature filters available while verifying a retryable list read.
             }),
             onComplete: async context => {
                 if (myAuthId !== context.authId) return;
+                if (currentMinuteId===context.minuteId && detailRequestVersion===context.version) {
+                    setSignedReturnActions(currentMinuteDoc,true);
+                }
                 if(context.memberPerson){
                     if(currentMinuteId!==context.minuteId||detailRequestVersion!==context.version)return;
                     markLocallySigned(context.minuteId);
@@ -1376,6 +1383,25 @@ Change: Keep signature filters available while verifying a retryable list read.
             resolve?.(ok);
         };
 
+        function setSignedReturnActions(doc=null, signed=false) {
+            const actions=document.getElementById('signedReturnActions');
+            actions.hidden=!signed;
+            if (!signed) return;
+            const link=document.getElementById('signedReturnLibrary');
+            const inWorkspace=window.parent!==window&&window.ErpWorkspaceRoute?.isSignatureBox(location.href)===true;
+            link.href=inWorkspace?'/minutes/minutes_view.html?erpWorkspace=documents':'/minutes/minutes_view.html';
+            document.getElementById('signedReturnPortal').hidden=
+                !doc?.member_person&&!myOfficialRows.some(row=>row?.is_external_director!==true);
+        }
+        document.getElementById('signedReturnLibrary').addEventListener('click', event=>{
+            const href=event.currentTarget.href;
+            if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey
+                ||window.parent===window||window.ErpWorkspaceRoute?.isDocumentBox(href)!==true)return;
+            try {
+                if(window.parent.ErpWorkspaceShell?.navigate(href))event.preventDefault();
+            } catch (_) {} // The original same-origin document link still works.
+        });
+
         function showList() {
             if (auditEditing) return showToast('감사보고서 수정 내용을 먼저 저장하거나 취소해 주세요.');
             signatureChoice.close();
@@ -1385,6 +1411,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             signatureDisplayVersion++;
             clearMinuteAttachments();
             clearSubmittedAuditPacket();
+            setSignedReturnActions();
             document.getElementById('detail-panel').classList.add('hidden');
             document.getElementById('list-panel').style.display = 'block';
             setDetailModePill(false);
@@ -1517,7 +1544,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             const filtered=signListRows.filter(row=>matches(row,signListFilter));
             ui.retry.hidden=!failed;
             ui.rows.setAttribute('aria-busy',String(signListState==='loading'));
-            ui.status.style.color=failed?'#b91c1c':'#64748b';
+            ui.status.dataset.statusKind=failed?'error':'normal';
             if(signListState==='loading')ui.status.textContent='서명 문서 목록을 불러오는 중…';
             else if(failed)ui.status.textContent=signListState==='delayed'
                 ?'서명 문서 조회가 지연되었습니다.'
@@ -1530,8 +1557,9 @@ Change: Keep signature filters available while verifying a retryable list read.
             else ui.status.textContent='';
 
             ui.rows.replaceChildren(...filtered.map(({minute:m,signProgress,modeLabel})=>{
-                const item=document.createElement('div');item.className='list-item';
-                const wrap=document.createElement('div'),title=document.createElement('div'),date=document.createElement('div');
+                const item=document.createElement('button');item.type='button';item.className='list-item';
+                const wrap=document.createElement('span'),title=document.createElement('span'),date=document.createElement('span');
+                wrap.className='list-item-copy';
                 title.className='list-title';
                 const label=getDocTypeLabel(m.doc_type);
                 title.textContent=m.title?label+' · '+m.title:label;
@@ -1634,6 +1662,7 @@ Change: Keep signature filters available while verifying a retryable list read.
 
 async function openDocumentById(id) {
             if (auditEditing) return showToast('감사보고서 수정 내용을 먼저 저장하거나 취소해 주세요.');
+            setSignedReturnActions();
             signatureChoice.close();
             if (confirmResolve) window.closeConfirm(false);
             const requestVersion = ++detailRequestVersion;
@@ -1762,6 +1791,7 @@ async function openDocumentById(id) {
                 alreadySignedOnce=doc.member_signed===true;
                 const canSign=!alreadySignedOnce&&doc.status==='OPEN';
                 const progress=getDocumentSignProgress(doc,alreadySignedOnce);
+                setSignedReturnActions(doc,alreadySignedOnce);
                 statusEl.innerText=progress.detailText;
                 btn.innerText=canSign?'서명하기':alreadySignedOnce?'서명 완료':'열람 전용';
                 btn.disabled=!canSign;
@@ -1798,9 +1828,11 @@ async function openDocumentById(id) {
                 btn.innerText = '서명 완료됨';
                 btn.style.display = 'none';
                 setDetailModePill(true, '서명 완료');
+                setSignedReturnActions(doc,true);
                 if (cancelBtn && doc.status === 'OPEN') cancelBtn.style.display = 'inline-flex';
                 return;
             } else {
+                setSignedReturnActions();
                 alreadySignedOnce = false;
                 forceSignedOnce = false;
                 clearLocallySigned(currentMinuteId);
@@ -2201,6 +2233,7 @@ async function openDocumentById(id) {
                 if (!current()) return;
                 alreadySignedOnce = false;
                 forceSignedOnce = false;
+                setSignedReturnActions();
                 showToast('서명 취소가 완료되었습니다.');
                 const { data:updatedDoc } = await MinutesService.getMinuteById(view.minuteId);
                 if (!current() || !updatedDoc || String(updatedDoc.id) !== String(view.minuteId)) return;

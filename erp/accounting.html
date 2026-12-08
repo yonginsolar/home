@@ -77,7 +77,7 @@
     body.erp-page-accounting #accTab .nav-item { flex: 0 1 auto; min-width: 0; }
     body.erp-ui-v2.erp-page-accounting #accTab .nav-link { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; height:100%; padding:5px 8px; text-align:start; }
     #accTab .accounting-nav-group { min-width:0; padding:6px; background:var(--erp-ui-surface,#fff); border:1px solid var(--erp-ui-border,#dce4ed); border-radius:8px; }
-    #accTab .accounting-nav-label { display:block; padding:3px 8px; font-size:.78rem; font-weight:750; color:var(--erp-ui-ink-soft,#475569); }
+    #accTab .accounting-nav-label { display:block; padding:3px 8px; font-size:max(var(--erp-reading-min,0px),.78rem); font-weight:750; color:var(--erp-ui-ink-soft,#475569); }
     #accTab .accounting-nav-links { display:flex; flex-wrap:wrap; list-style:none; margin:0; padding:0; gap:2px; }
     #tabPrepay :is(#prepayModeTab,#receivableModeTab) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; width:min(100%,27rem); padding:3px; border:1px solid var(--erp-ui-border,#dce4ed); border-radius:9px; background:var(--erp-ui-surface-subtle,#f2f6fb); }
     #tabPrepay :is(#prepayModeTab,#receivableModeTab) .nav-link { width:100%; height:100%; border-radius:6px; padding:6px 8px; white-space:normal; color:var(--erp-ui-ink-soft,#334155); }
@@ -157,7 +157,7 @@
         }
 
     /* 리포트 스타일 */
-    #reportContent { font-family: "Malgun Gothic", serif; font-size: 12px; }
+    #reportContent { font-family: "Malgun Gothic", serif; font-size: max(var(--erp-reading-min,0px),12px); }
     .rpt-title { text-align: center; font-size: 24px; font-weight: bold; margin-bottom: 20px; text-decoration: underline; }
     .rpt-header-tbl { width: 100%; border: 2px solid #000; margin-bottom: 20px; }
     .rpt-header-tbl th { background: #f1f3f5; padding: 5px; border: 1px solid #000; text-align: center; width: 15%; }
@@ -179,7 +179,7 @@
 
     .search-list-item:hover { background-color: #e9ecef; cursor: pointer; }
     .acc-item-name { font-size: 1.1rem; font-weight: bold; color: #333; }
-    .acc-item-std { font-size: 0.85rem; color: #888; }
+    .acc-item-std { font-size: max(var(--erp-reading-min,0px),0.85rem); color: #888; }
 
     .hidden { display: none !important; }
     #accountingDashboardRetry[hidden] { display: none !important; }
@@ -203,11 +203,11 @@
   <link rel="stylesheet" href="workflow_ease.css?v=20261010-1">
   <script src="workflow_ease.js?v=20261010-1" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
-  <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="./accounting_v2.css?v=2.0.0" integrity="sha384-8SyMFPqoR11EmSh9CtyHVPNROERhumNA1G/fOkuTgHGY/drGnml2Sag5i+AiX46T" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
-<body class="erp-unified erp-pc-workspace erp-page-accounting erp-ui-v2">
+<body data-erp-readable="workspace" class="erp-unified erp-pc-workspace erp-page-accounting erp-ui-v2">
 
 <div class="main-container">
   <div class="d-flex justify-content-between align-items-center mb-4 no-print accounting-page-header">

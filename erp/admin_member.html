@@ -126,7 +126,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.527';
         ]);
     }
   </script>
-  <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="./admin_member_v2.css?v=2.0.0" integrity="sha384-AyXm5JQwvL9rDIv0jxtH8C+o2fLaQ7Ye0tF7/n63xo31mL9bijvRVHz7RkaCgaDN" crossorigin="anonymous">
   <link rel="stylesheet" href="./site_admin_v2.css?v=2.0.1" integrity="sha384-eZRetsavMUB23qf6dbg2HEwg/c4Isu4TeRDI03rS8YELa/QsPuu2EAImfgxFGM0o" crossorigin="anonymous">
   <link rel="stylesheet" href="./site_admin_energy_scroll_v1.css" integrity="sha384-kA6YX+JhItkkoBz7UaJo34hW67a27EvnBAXAXBjtQhys/O/MosTIa2IOA8AfCund" crossorigin="anonymous">
@@ -162,14 +162,14 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.527';
       body.erp-workspace .erp-local-navigation #member-local-menu > .member-work-group {display:flex;align-items:center;gap:2px;flex:0 0 auto;margin:0;padding-inline:.35rem;border-inline-end:1px solid var(--erp-ui-border,#dbe4ed)}
       body.erp-workspace .erp-local-navigation #member-local-menu > .member-work-group:not(:has(> .nav-link:not(.hidden,.d-none,[hidden]))) {display:none}
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .nav-link {width:auto;flex:0 0 auto}
-      body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .menu-category {display:block;padding-inline:.35rem;font-size:.72rem;color:var(--erp-ui-ink-soft,#46556c);white-space:nowrap}
+      body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .menu-category {display:block;padding-inline:.35rem;font-size:max(var(--erp-reading-min,0px),.72rem);color:var(--erp-ui-ink-soft,#46556c);white-space:nowrap}
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:not(:has(#nav-notifications:not(.hidden))) > .member-notification-heading,
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:has(#nav-notifications:not(.hidden)) > #siteOpsCategory {display:none}
       #tab-applications .member-return-view-action {display:none}
       #main-system:has(#nav-applications.active):has(#app-type-governance.active) #member-to-capital-returns,
       #main-system:has(#nav-capital-returns.active) #member-to-return-applications {display:inline-flex;align-items:center;margin-bottom:.5rem}
       #member-funds-work-tabs {gap:.35rem .5rem}
-      #member-funds-work-tabs > .member-funds-group {flex-basis:100%;font-size:.82rem;font-weight:700;color:var(--erp-ui-ink-soft,#46556c);padding:.4rem 0 .05rem}
+      #member-funds-work-tabs > .member-funds-group {flex-basis:100%;font-size:max(var(--erp-reading-min,0px),.82rem);font-weight:700;color:var(--erp-ui-ink-soft,#46556c);padding:.4rem 0 .05rem}
       #member-funds-work-tabs > .member-funds-group:not(:first-child) {margin-top:.2rem;border-top:1px solid var(--erp-ui-border,#dbe4ed)}
       .member-entry-segments {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:3px;margin:1rem 1rem 0;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:.65rem;background:var(--erp-ui-surface-soft,#f4f7fb)}
       .member-entry-segments > .nav-item > button {display:block;width:100%;min-height:44px;border:0;border-radius:.5rem;margin:0;overflow-wrap:anywhere;color:var(--erp-ui-ink,#0f172a)}
@@ -179,7 +179,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.527';
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 
-<body class="erp-unified erp-pc-workspace erp-page-admin-member erp-ui-v2" data-erp-mobile-task="member">
+<body data-erp-readable="workspace" class="erp-unified erp-pc-workspace erp-page-admin-member erp-ui-v2" data-erp-mobile-task="member">
 
 <div id="admin-boot-gate" role="status" aria-live="polite" aria-busy="true">
 <div class="admin-boot-card" id="adminBootCard">
@@ -212,7 +212,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.527';
 <div class="d-flex hidden" id="main-system">
 <div class="sidebar">
 <div class="sidebar-header">
-<h5 class="fw-bold m-0">☀️ 협동조합 ERP <span class="badge bg-warning text-dark" style="font-size:0.6em; vertical-align:middle;" id="appVersionBadge">-</span></h5>
+<h5 class="fw-bold m-0">☀️ 협동조합 ERP <span class="badge bg-warning text-dark" style="font-size:max(var(--erp-reading-min,0px),0.6em); vertical-align:middle;" id="appVersionBadge">-</span></h5>
 <small class="text-white-50" id="adminProfile">접속중...</small>
 </div>
 
@@ -3707,7 +3707,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.527';
 <div class="border rounded d-flex align-items-center justify-content-center bg-light" style="height: 150px; position:relative;">
 <img id="pt-img-preview" src="" style="max-width:100%; max-height:100%; display:none;">
 <span id="pt-img-placeholder" class="text-muted small">로고 없음</span>
-<button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 m-1" onclick="clearPartnerImage()" style="font-size:0.7rem;">삭제</button>
+<button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 m-1" onclick="clearPartnerImage()" style="font-size:max(var(--erp-reading-min,0px),0.7rem);">삭제</button>
 </div>
 <div class="small text-muted mt-2 text-center">* 배경 투명한 PNG 권장</div>
 </div>
@@ -4427,7 +4427,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.527';
                     </div>
                 </div>
                 <div class="col-md-2 text-end pt-3" id="member-detail-sns-status-column">
-                    <small class="text-muted fw-bold" id="md-sns-status" style="font-size:0.75rem;">SNS 미연동</small>
+                    <small class="text-muted fw-bold" id="md-sns-status" style="font-size:max(var(--erp-reading-min,0px),0.75rem);">SNS 미연동</small>
                 </div>
             </div>
         </div>

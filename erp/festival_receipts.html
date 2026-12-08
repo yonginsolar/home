@@ -32,7 +32,7 @@
   <script src="/shared/number_input.js?v=1" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/events_tools_v2.css?v=2.0.1" integrity="sha384-lfECU2eA95BC1u28LgU5KQ04EGbKC/tNi/UlESg4roUBX5ws1Ho8ncb+fcuRyhnI" crossorigin="anonymous">
   <style>
     @media screen {
@@ -46,7 +46,7 @@
       #revenueDashboard #dashboardCards {display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(9rem,1fr);
         overflow-x:auto;overscroll-behavior-x:contain}
       #revenueDashboard #dashboardCards .summary-card {min-width:0;padding:.6rem .7rem}
-      #revenueDashboard #dashboardCards .summary-card h3 {font-size:.85rem}
+      #revenueDashboard #dashboardCards .summary-card h3 {font-size:max(var(--erp-reading-min,0px),.85rem)}
       #revenueDashboard #dashboardCards .summary-card strong {font-size:1.08rem}
       #revenueDashboard #dashboardCards .summary-card p:last-child {margin-bottom:0}
       #exchangeEditor {margin:0 0 1rem;min-width:0}
@@ -61,7 +61,7 @@
     }
   </style>
 </head>
-<body class="erp-page-festival erp-ui-v2" data-erp-mobile-task="festival">
+<body data-erp-readable="workspace" class="erp-page-festival erp-ui-v2" data-erp-mobile-task="festival">
   <main class="festival-page admin" data-version="2.11.2">
   <header>
     <span class="eyebrow" id="coopName"></span>

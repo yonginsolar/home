@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.13
+Version: v1.0.14
 Change: 2026-09-29 - Accept verified non-member director email login for assigned minutes.
 -->
 <html lang="ko">
@@ -8,7 +8,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-    <script>console.log('[Version] v1.0.13 | sign_login.html');</script>
+    <script>console.log('[Version] v1.0.14 | sign_login.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -72,7 +72,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
         }
         .label {
             display: block;
-            font-size: 0.9rem;
+            font-size: max(var(--erp-reading-min,0px),0.9rem);
             font-weight: 700;
             margin-bottom: 8px;
         }
@@ -115,7 +115,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
         }
         .hint {
             margin-top: 12px;
-            font-size: 0.88rem;
+            font-size: max(var(--erp-reading-min,0px),0.88rem);
             color: #64748b;
             line-height: 1.6;
         }
@@ -126,7 +126,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
             background: #eff6ff;
             border: 1px solid #bfdbfe;
             color: #1d4ed8;
-            font-size: 0.92rem;
+            font-size: max(var(--erp-reading-min,0px),0.92rem);
             line-height: 1.6;
         }
         .error-box {
@@ -136,7 +136,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
             background: #fff7ed;
             border: 1px solid #fdba74;
             color: #9a3412;
-            font-size: 0.92rem;
+            font-size: max(var(--erp-reading-min,0px),0.92rem);
             line-height: 1.65;
         }
         .error-box strong {
@@ -145,7 +145,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
         }
         .footer-note {
             margin-top: 18px;
-            font-size: 0.83rem;
+            font-size: max(var(--erp-reading-min,0px),0.83rem);
             color: #94a3b8;
             text-align: center;
         }
@@ -156,7 +156,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
             border-radius: 12px;
             background: var(--theme-surface-alt, #f8fafc);
             color: var(--theme-muted, #475569);
-            font-size: 0.84rem;
+            font-size: max(var(--erp-reading-min,0px),0.84rem);
             line-height: 1.6;
         }
         .flow-box {
@@ -167,7 +167,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
             background: #eff6ff;
         }
         .flow-title {
-            font-size: 0.88rem;
+            font-size: max(var(--erp-reading-min,0px),0.88rem);
             font-weight: 800;
             color: #1d4ed8;
             margin-bottom: 8px;
@@ -176,14 +176,16 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
             display: flex;
             flex-direction: column;
             gap: 6px;
-            font-size: 0.9rem;
+            font-size: max(var(--erp-reading-min,0px),0.9rem);
             color: #334155;
         }
     </style>
     <script src="../shared/theme.js?v=20261026-focus-2"></script>
     <link href="../shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
+  <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
 </head>
-<body>
+<body data-erp-readable="sign-login" class="erp-ui-v2">
     <div class="card">
         <div id="loadingView" class="loader-wrap hidden">
             <div class="spinner"></div>
@@ -271,7 +273,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
             이메일은 서명 대상자 확인과 일회용 인증코드 발송에 사용합니다. 카카오 계정 연결은 선택이며 연결하지 않아도 이메일 인증으로 서명할 수 있습니다.
             <a href="../privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a>
         </div>
-        <div class="footer-note">용인모두의햇빛협동조합 전자서명 전용 로그인</div>
+        <div class="footer-note">전자서명 전용 로그인</div>
     </div>
 
     <script>

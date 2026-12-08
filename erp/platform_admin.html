@@ -56,7 +56,7 @@
     .eyebrow {
       letter-spacing: 0.14em;
       text-transform: uppercase;
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       font-weight: 700;
       color: #4c6ef5;
     }
@@ -76,7 +76,7 @@
       gap: 8px;
       padding: 8px 12px;
       border-radius: 999px;
-      font-size: 13px;
+      font-size: max(var(--erp-reading-min,0px),13px);
       font-weight: 700;
       background: #edf2ff;
       color: #3b5bdb;
@@ -88,14 +88,14 @@
       color: #8f5c00;
     }
     .muted-label {
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       color: #6c757d;
       margin-bottom: 6px;
       display: block;
       font-weight: 700;
     }
     .table thead th {
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: #6c757d;
@@ -117,7 +117,7 @@
       display: none !important;
     }
     .form-hint {
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       color: #6c757d;
     }
     .bootstrap-panel {
@@ -126,14 +126,14 @@
     }
     .result-box {
       white-space: pre-wrap;
-      font-size: 14px;
+      font-size: max(var(--erp-reading-min,0px),14px);
     }
     .badge-soft {
       display: inline-flex;
       align-items: center;
       border-radius: 999px;
       padding: 6px 10px;
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       font-weight: 700;
       background: #edf2ff;
       color: #334eac;
@@ -170,7 +170,7 @@
       border-radius: 999px;
       background: #eff6ff;
       color: #1d4ed8;
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       font-weight: 700;
     }
     .module-price-badge.unpriced {
@@ -185,7 +185,7 @@
       margin: 8px 0 0;
       padding-left: 18px;
       color: #475569;
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
     }
     .module-scope-list li + li {
       margin-top: 4px;
@@ -222,7 +222,7 @@
     .admin-roster-meta {
       margin-top: 3px;
       color: #64748b;
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       overflow-wrap: anywhere;
     }
     .admin-roster-badges {
@@ -265,12 +265,12 @@
       color: #0f172a;
     }
     .billing-line-note {
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       color: #64748b;
       margin-top: 4px;
     }
     .billing-line-amount {
-      font-size: 14px;
+      font-size: max(var(--erp-reading-min,0px),14px);
       font-weight: 800;
       color: #1d4ed8;
       white-space: nowrap;
@@ -318,14 +318,14 @@
       margin: 0;
       padding-left: 18px;
       color: #475569;
-      font-size: 13px;
+      font-size: max(var(--erp-reading-min,0px),13px);
     }
     .pricing-addon-table td,
     .pricing-addon-table th {
-      font-size: 13px;
+      font-size: max(var(--erp-reading-min,0px),13px);
     }
     .section-title {
-      font-size: 14px;
+      font-size: max(var(--erp-reading-min,0px),14px);
       font-weight: 800;
       margin-bottom: 10px;
       color: #334155;
@@ -333,7 +333,7 @@
       text-transform: uppercase;
     }
     .manage-meta {
-      font-size: 13px;
+      font-size: max(var(--erp-reading-min,0px),13px);
       color: #64748b;
     }
     .domain-route-badges {
@@ -343,14 +343,14 @@
       margin-top: 8px;
     }
     .domain-route-host {
-      font-size: 13px;
+      font-size: max(var(--erp-reading-min,0px),13px);
       font-weight: 700;
       color: #0f172a;
       word-break: break-all;
     }
     .domain-route-table td,
     .domain-route-table th {
-      font-size: 13px;
+      font-size: max(var(--erp-reading-min,0px),13px);
     }
     #coopManageModal .modal-body {
       padding: 0;
@@ -402,10 +402,10 @@
   <script src="/erp/workspace_nav_v1_9_1.js?v=20261206-filing-close-1" defer integrity="sha384-Fd+TfYHWrrMh1spGo0Ab7VVORpINutogHAVXut4UTFdVmRwgv1VVXGc8HgSj/+kx" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/system_admin_v2.css?v=2.0.0" integrity="sha384-2NX1NKx371fw7xQcAUkbsG9gGtw3EEourwmO3B2e/bcjNTNlmwa5CqONqI46/g22" crossorigin="anonymous">
 </head>
-<body class="erp-unified erp-pc-workspace erp-page-platform erp-ui-v2">
+<body data-erp-readable="workspace" class="erp-unified erp-pc-workspace erp-page-platform erp-ui-v2">
   <div class="page-shell">
     <section class="hero-card">
       <div class="d-flex flex-column flex-lg-row justify-content-between gap-3">

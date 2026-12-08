@@ -25,14 +25,14 @@
     body { background:#f8f9fa; padding:24px; font-family:'Segoe UI','Malgun Gothic',sans-serif; }
     .wrap { max-width:1180px; margin:0 auto; }
     .panel { background:#fff; border-radius:16px; box-shadow:0 4px 20px rgba(0,0,0,.05); padding:24px; }
-    .helper { color:#6b7280; font-size:.92rem; }
+    .helper { color:#6b7280; font-size:max(var(--erp-reading-min,0px),.92rem); }
     #officialRecordsArea[hidden],#signaturePreparationArea [hidden]{display:none!important}
     [data-resignation-document-note][hidden]{display:none!important}
     #signaturePreparationArea{min-width:0}
     #signaturePreparationArea .summary-card{height:100%;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px;background:var(--erp-color-surface,#fff)}
-    #signaturePreparationArea .summary-card .label{font-size:.82rem;font-weight:700;color:#475569}
+    #signaturePreparationArea .summary-card .label{font-size:max(var(--erp-reading-min,0px),.82rem);font-weight:700;color:#475569}
     #signaturePreparationArea .summary-card .value{font-size:1.5rem;font-weight:800}
-    #signaturePreparationArea .summary-card .desc{font-size:.82rem;color:#64748b}
+    #signaturePreparationArea .summary-card .desc{font-size:max(var(--erp-reading-min,0px),.82rem);color:#64748b}
     #signaturePreparationArea .table td{vertical-align:middle}
     #signaturePreparationArea .table input[type=file]{min-width:10rem}
     #signaturePreparationArea .table td:last-child{white-space:nowrap}
@@ -43,11 +43,11 @@
     .member-result { border:1px solid #e5e7eb; border-radius:12px; padding:12px 14px; background:#fff; }
     .member-result + .member-result { margin-top:10px; }
     .member-result .name { font-weight:700; color:#111827; }
-    .member-result .meta { color:#6b7280; font-size:.9rem; }
-    .status-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:.82rem; font-weight:700; }
+    .member-result .meta { color:#6b7280; font-size:max(var(--erp-reading-min,0px),.9rem); }
+    .status-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:max(var(--erp-reading-min,0px),.82rem); font-weight:700; }
     .status-chip.active { background:#dcfce7; color:#166534; }
     .status-chip.inactive { background:#e5e7eb; color:#475569; }
-    .role-chip { display:inline-block; padding:3px 8px; border-radius:999px; font-size:.8rem; background:#eff6ff; color:#1d4ed8; }
+    .role-chip { display:inline-block; padding:3px 8px; border-radius:999px; font-size:max(var(--erp-reading-min,0px),.8rem); background:#eff6ff; color:#1d4ed8; }
     .toolbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
     .table td, .table th { vertical-align:middle; }
     .official-member-cell { vertical-align:top !important; min-width:180px; }
@@ -57,7 +57,7 @@
     .signature-mark.registered { background:#dcfce7; color:#166534; }
     .signature-mark.unregistered { background:#f1f5f9; color:#64748b; }
     .summary-metric { border:1px solid #e5e7eb; border-radius:12px; padding:14px; background:#fff; height:100%; }
-    .summary-metric .label { font-size:.82rem; color:#6b7280; }
+    .summary-metric .label { font-size:max(var(--erp-reading-min,0px),.82rem); color:#6b7280; }
     .summary-metric .value { font-size:1.5rem; font-weight:800; color:#111827; margin-top:4px; }
     .official-filter-btn.active { background:#0d6efd; border-color:#0d6efd; color:#fff; }
     .overlay-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:1080; display:flex; align-items:center; justify-content:center; padding:20px; }
@@ -96,7 +96,7 @@
       gap:6px;
       padding:6px 10px;
       border-radius:999px;
-      font-size:.82rem;
+      font-size:max(var(--erp-reading-min,0px),.82rem);
       font-weight:700;
       border:1px solid #e5e7eb;
       background:#fff;
@@ -140,11 +140,11 @@
   <script src="/erp/official_registration_choice.js?v=1.0.0" integrity="sha384-N8L1FCUP4CrHrjVJEhIs9IILpWgZoS6hwvwEFi8y8FT9eyEjoXKzpRDGStWSOpR+" crossorigin="anonymous" defer></script>
   <script src="/erp/official_record_edit_v1_2_0.js" integrity="sha384-kde+4lxPnTOaQHXIaQt0DlPPgTF5tkwOZWsFiQg17iY2E7qNhCQak9LVgsXa0tOk" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="./governance_suite_v2.css?v=2.0.1" integrity="sha384-rUHuMccQE4YBrbcZvlBIpq/r0SwDOgaZxoaDXfa+NwVFifnw+twp7q1BFQHiPK0m" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
-<body class="erp-unified erp-pc-workspace erp-page-officials erp-ui-v2">
+<body data-erp-readable="workspace" class="erp-unified erp-pc-workspace erp-page-officials erp-ui-v2">
   <div class="wrap">
     <div class="panel">
       <div class="toolbar mb-3">

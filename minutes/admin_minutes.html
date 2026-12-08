@@ -28,7 +28,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         body[data-board-stage]:not([data-board-stage="signature"]) [data-board-sign]{display:none}
         :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],[data-minute-attachment-note],[data-minute-append-note],[data-minute-attachment-choose],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
         :is([data-minute-delete-feedback],[data-minute-delete-recheck],#noticePreviewRetry)[hidden]{display:none!important}
-        [data-minute-delete-feedback]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:#475569;font-size:.88rem;}
+        [data-minute-delete-feedback]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:#475569;font-size:max(var(--erp-reading-min,0px),.88rem);}
         body[data-board-stage] .container > .tabs,body[data-board-stage] [data-minute-admin-only],
         body:is([data-board-stage="signature"],[data-board-stage="publish"],[data-board-stage="followups"]) .sub-tabs,
         body[data-board-stage="meeting"]:not([data-combined-minute]) #tab-minutes{display:none}
@@ -75,7 +75,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         .tab-panel { display: none; }
         .tab-panel.active { display: block; }
         .sub-tabs { display:flex; gap:8px; margin-bottom:16px; }
-        .sub-tabs .tab-btn { padding:8px 12px; font-size:0.9rem; }
+        .sub-tabs .tab-btn { padding:8px 12px; font-size:max(var(--erp-reading-min,0px),0.9rem); }
         .sub-panel { display:none; }
         .sub-panel.active { display:block; }
         @media screen {
@@ -113,12 +113,12 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 
         /* 입력 폼 */
         .input-group { margin-bottom: 15px; }
-        .input-group label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem; }
+        .input-group label { display: block; font-weight: bold; margin-bottom: 5px; font-size: max(var(--erp-reading-min,0px),0.9rem); }
         .form-control { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
         textarea.form-control { height: 120px; resize: vertical; }
         .editor-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
         .minute-editor-tabs { display:flex; gap:8px; margin: 6px 0 10px; }
-        .minute-editor-tabs .tab-btn { padding: 8px 12px; font-size: 0.85rem; }
+        .minute-editor-tabs .tab-btn { padding: 8px 12px; font-size: max(var(--erp-reading-min,0px),0.85rem); }
         .minute-editor-panel { display: none; }
         .minute-editor-panel.active { display: block; }
         .minute-visual-editor {
@@ -155,7 +155,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         .structured-minute-note {
             margin: 0 0 14px;
             color: #1e3a8a;
-            font-size: 0.86rem;
+            font-size: max(var(--erp-reading-min,0px),0.86rem);
             line-height: 1.55;
         }
         .structured-minute-grid {
@@ -217,7 +217,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         #tab-notices .minute-header > div { min-width: 0; }
         #tab-notices .minute-header > div > div { flex-wrap: wrap; word-break: keep-all; overflow-wrap: break-word; }
         
-        .status-badge { padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; }
+        .status-badge { padding: 4px 8px; border-radius: 4px; font-size: max(var(--erp-reading-min,0px),0.75rem); font-weight: bold; }
         .badge-open { background: #dbeafe; color: #1e40af; }
         .badge-closed { background: #fee2e2; color: #991b1b; }
 
@@ -228,7 +228,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         .progress-bar-bg { background: #e2e8f0; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 5px; }
         .progress-bar-fill { height: 100%; background: #10b981; width: 0%; transition: width 0.5s; }
         
-        .signer-names { font-size: 0.85rem; color: #64748b; }
+        .signer-names { font-size: max(var(--erp-reading-min,0px),0.85rem); color: #64748b; }
         .missing-signer { color: #ef4444; font-weight: bold; }
         .summary-grid {
             display: grid;
@@ -244,7 +244,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         }
         .summary-box .label {
             color: #64748b;
-            font-size: 0.78rem;
+            font-size: max(var(--erp-reading-min,0px),0.78rem);
             font-weight: 800;
             letter-spacing: .03em;
         }
@@ -257,7 +257,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         }
         .summary-box .desc {
             color: #64748b;
-            font-size: 0.82rem;
+            font-size: max(var(--erp-reading-min,0px),0.82rem);
             margin-top: 4px;
         }
         .filter-chip-row {
@@ -272,7 +272,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             border: 1px solid #cbd5e1;
             background: #fff;
             color: #475569;
-            font-size: 0.82rem;
+            font-size: max(var(--erp-reading-min,0px),0.82rem);
             font-weight: 700;
             cursor: pointer;
         }
@@ -284,7 +284,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 
         /* 버튼 그룹 */
         .btn-group { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-        .btn { padding: 8px 12px; border: none; border-radius: 6px; cursor: pointer; font-size: 0.85rem; font-weight: bold; }
+        .btn { padding: 8px 12px; border: none; border-radius: 6px; cursor: pointer; font-size: max(var(--erp-reading-min,0px),0.85rem); font-weight: bold; }
         .btn-blue { background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; }
         .btn-gray { background: #f1f5f9; color: #475569; }
         .btn-red { background: #fef2f2; color: #dc2626; }
@@ -294,7 +294,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         .toast {
             position: fixed; top: 20px; right: 20px;
             background: #111827; color: #fff; padding: 10px 14px;
-            border-radius: 8px; font-size: 0.9rem; opacity: 0;
+            border-radius: 8px; font-size: max(var(--erp-reading-min,0px),0.9rem); opacity: 0;
             transition: opacity 0.2s; z-index: 9999;
         }
         .toast.show { opacity: 1; }
@@ -330,7 +330,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         }
         .signer-lock-badge {
             margin-left: auto;
-            font-size: 0.72rem;
+            font-size: max(var(--erp-reading-min,0px),0.72rem);
             font-weight: 700;
             color: #166534;
             background: #dcfce7;
@@ -346,24 +346,24 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             border-radius: 999px;
             padding: 6px 10px;
             background: #fff;
-            font-size: 0.82rem;
+            font-size: max(var(--erp-reading-min,0px),0.82rem);
             color: #334155;
         }
         .channel-toggle input { margin: 0; }
         .minute-preview-sign-image { width:64px; height:38px; object-fit:contain; }
-        .minute-preview-sign-note { max-width:130px; font-size:.75rem; color:#64748b; }
+        .minute-preview-sign-note { max-width:130px; font-size:max(var(--erp-reading-min,0px),.75rem); color:#64748b; }
     </style>
   <meta name="erp-workspace-revision" content="20261010.9">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261204-navigation-a" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
   <script src="/erp/workspace_nav_v1_9_1.js?v=20261206-filing-close-1" defer integrity="sha384-Fd+TfYHWrrMh1spGo0Ab7VVORpINutogHAVXut4UTFdVmRwgv1VVXGc8HgSj/+kx" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v1.js?v=20261206-filing-close-1" integrity="sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
 </head>
-<body data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
+<body data-erp-readable="workspace" data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
     <script>
         const entryStage=window.ErpBoardFlow?.parse(location.href);
         if(entryStage){document.body.dataset.boardStage=entryStage.stage;document.body.dataset.boardWaiting='';}
@@ -732,8 +732,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <div id="minutePreviewModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="minutePreviewTitle">
         <div class="modal-box" style="max-width: 760px;">
             <div id="minutePreviewTitle" style="font-weight:bold; margin-bottom:8px;"></div>
-            <div id="minutePreviewMeta" style="font-size:0.85rem; color:#64748b; margin-bottom:10px;"></div>
-            <div id="minutePreviewStatus" role="status" hidden style="font-size:.9rem;color:#475569;"></div>
+            <div id="minutePreviewMeta" style="font-size:max(var(--erp-reading-min,0px),0.85rem); color:#64748b; margin-bottom:10px;"></div>
+            <div id="minutePreviewStatus" role="status" hidden style="font-size:max(var(--erp-reading-min,0px),.9rem);color:#475569;"></div>
             <div id="minutePreviewBody" style="max-height:60vh; overflow:auto; color:#374151; font-size:0.95rem;"></div>
             <div class="modal-actions">
                 <button type="button" id="minutePreviewRetry" class="btn btn-gray" hidden>다시 불러오기</button>
@@ -745,7 +745,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <div id="signerEditModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="signerEditTitle">
         <div class="modal-box" style="max-width: 760px;">
             <div id="signerEditTitle" style="font-weight:bold; margin-bottom:6px;">서명자 수정</div>
-            <div id="signerEditMeta" style="font-size:0.85rem; color:#64748b; margin-bottom:10px;"></div>
+            <div id="signerEditMeta" style="font-size:max(var(--erp-reading-min,0px),0.85rem); color:#64748b; margin-bottom:10px;"></div>
             <div id="signerEditStatus" role="status" style="color:#475569;"></div>
             <div id="signerEditList" class="signer-edit-list" hidden></div>
             <div class="modal-actions">
@@ -759,7 +759,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <div id="templatePickerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="templatePickerTitle">
         <div class="modal-box" style="max-width: 760px;">
             <div id="templatePickerTitle" style="font-weight:bold; margin-bottom:6px;">지난 양식 선택</div>
-            <div id="templatePickerMeta" style="font-size:0.85rem; color:#64748b; margin-bottom:10px;"></div>
+            <div id="templatePickerMeta" style="font-size:max(var(--erp-reading-min,0px),0.85rem); color:#64748b; margin-bottom:10px;"></div>
             <div id="templatePickerStatus" role="status" hidden style="color:#475569;"></div>
             <div id="templatePickerList" class="signer-edit-list"></div>
             <div class="modal-actions">
@@ -772,7 +772,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <div id="minuteEditModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="minuteEditHeading">
         <div class="modal-box minute-edit-modal-box" style="max-width: 760px;">
             <div id="minuteEditHeading" style="font-weight:bold; margin-bottom:8px;">의사록 문구 수정</div>
-            <div style="font-size:0.82rem; color:#64748b; margin-bottom:10px;">
+            <div style="font-size:max(var(--erp-reading-min,0px),0.82rem); color:#64748b; margin-bottom:10px;">
                 서명 시작 전(서명 0건) 문서만 수정 가능합니다.
             </div>
             <div id="minuteEditStatus" role="status" hidden style="color:#475569;"></div>

@@ -95,7 +95,7 @@
     #mixedDayArea .leave-date-picker{min-width:0}
     #mixedDayArea .leave-date-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
     #mixedDayArea .leave-date-grid button{min-width:0;min-height:42px;padding:.15rem;overflow-wrap:anywhere}
-    #mixedDayArea .leave-date-grid .leave-date-half{display:block;font-size:.7em;font-weight:700;line-height:1.15;word-break:keep-all}
+    #mixedDayArea .leave-date-grid .leave-date-half{display:block;font-size:max(var(--erp-reading-min,0px),.7em);font-weight:700;line-height:1.15;word-break:keep-all}
     #mixedDayArea .leave-date-grid button:disabled{opacity:.42}
     #mixedLeaveRangeEditor > .row:first-child:has(.leave-date-picker:not(.hidden)){align-items:flex-start!important}
     #mixedDayArea .leave-date-grid [data-leave-day=saturday]{color:var(--bs-primary-text-emphasis,#0a58ca)}
@@ -109,15 +109,15 @@
     #approvalAnnualClock .leave-half-shortcuts button{min-height:44px;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;flex:1 1 8rem}
     #approvalAnnualClock .leave-half-shortcuts p{overflow-wrap:anywhere}
     .approval-leave-document{min-width:0;overflow-wrap:anywhere}
-    .approval-leave-calendar{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1rem;white-space:normal;min-width:0;max-width:100%;overflow-x:auto;font-size:.875rem}
+    .approval-leave-calendar{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1rem;white-space:normal;min-width:0;max-width:100%;overflow-x:auto;font-size:max(var(--erp-reading-min,0px),.875rem)}
     .approval-leave-month{flex:0 0 18rem;table-layout:fixed;width:18rem;min-width:14rem;max-width:100%;border-collapse:separate;border-spacing:2px;text-align:center;background:var(--bs-body-bg,#fff);border:1px solid var(--bs-border-color,#dee2e6);border-radius:.75rem;padding:.5rem;color:var(--bs-body-color,#212529)}
     .approval-leave-month caption{caption-side:top;text-align:start;padding:.25rem .5rem .5rem;font-weight:700;color:inherit}
-    .approval-leave-month th{font-weight:500;padding:.2rem 0;font-size:.85em}
+    .approval-leave-month th{font-weight:500;padding:.2rem 0;font-size:max(var(--erp-reading-min,0px),.85em)}
     .approval-leave-month td{height:2.2rem;vertical-align:middle;padding:0}
     .approval-leave-month .leave-sunday{color:#b42318}.approval-leave-month .leave-saturday{color:#175cd3}
     .approval-leave-date{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:2rem;line-height:1.25;border-radius:.4rem;white-space:nowrap}
     .leave-selected .approval-leave-date{background:var(--erp-primary,#176a46);color:#fff;font-weight:700;outline:1px solid currentColor;outline-offset:-2px}
-    .approval-leave-date small{font-size:.7em;font-weight:500}
+    .approval-leave-date small{font-size:max(var(--erp-reading-min,0px),.7em);font-weight:500}
     #mixedDayArea .leave-date-grid button[aria-current=date]:disabled {opacity:1}
     @media screen {
       #mixedDayArea .leave-date-grid button[aria-current=date],
@@ -128,7 +128,7 @@
       #mixedDayArea .leave-date-grid button[aria-current=date] .leave-today-label,
       .approval-leave-month td[aria-current=date] .leave-today-label {
         grid-row:1;color:var(--erp-color-deep,var(--bs-primary-text-emphasis,#164a73));
-        font-size:10px;font-weight:700;line-height:10px;white-space:nowrap
+        font-size:max(var(--erp-reading-min,0px),10px);font-weight:700;line-height:10px;white-space:nowrap
       }
       #mixedDayArea .leave-date-grid button.btn-primary[aria-current=date][aria-pressed=true]:not([data-leave-day]):not(:disabled) .leave-today-label,
       .approval-leave-month td.leave-selected[aria-current=date] .leave-today-label {color:var(--bs-warning,#ffc107)}
@@ -337,14 +337,14 @@
       background: #f8fafc;
     }
     .approval-insurance-document-title { color: #0f172a; font-weight: 800; }
-    .approval-insurance-document-meta { color: #475569; font-size: 0.9rem; text-align: right; }
+    .approval-insurance-document-meta { color: #475569; font-size: max(var(--erp-reading-min,0px),0.9rem); text-align: right; }
     .approval-insurance-scroll-hint {
       display: none;
       padding: 7px 12px;
       border-bottom: 1px solid #e2e8f0;
       background: #fff;
       color: #64748b;
-      font-size: 0.82rem;
+      font-size: max(var(--erp-reading-min,0px),0.82rem);
       text-align: center;
     }
     .approval-insurance-document-table-wrap { overflow-x: auto; }
@@ -399,20 +399,20 @@
       .approval-insurance-document,
       .approval-insurance-document *,
       .approval-withholding-document,
-      .approval-withholding-document * { font-size: 11pt !important; }
+      .approval-withholding-document * { font-size: max(var(--erp-reading-min,0px),11pt) !important; }
     }
 
     /* 결재선 스타일 */
-    .line-step { display: inline-block; background: #e3f2fd; color: #0d47a1; padding: 5px 12px; border-radius: 20px; margin-right: 5px; margin-bottom: 5px; font-size: 0.9rem; border: 1px solid #bbdefb; }
+    .line-step { display: inline-block; background: #e3f2fd; color: #0d47a1; padding: 5px 12px; border-radius: 20px; margin-right: 5px; margin-bottom: 5px; font-size: max(var(--erp-reading-min,0px),0.9rem); border: 1px solid #bbdefb; }
     .line-arrow { margin-right: 5px; color: #999; font-weight: bold; }
-    .ref-step { display: inline-block; background: #f1f3f5; color: #495057; padding: 5px 10px; border-radius: 5px; margin-right: 5px; margin-bottom: 5px; font-size: 0.85rem; border: 1px solid #dee2e6; }
+    .ref-step { display: inline-block; background: #f1f3f5; color: #495057; padding: 5px 10px; border-radius: 5px; margin-right: 5px; margin-bottom: 5px; font-size: max(var(--erp-reading-min,0px),0.85rem); border: 1px solid #dee2e6; }
 
     .user-select-item { cursor: pointer; transition: 0.2s; }
     .user-select-item:hover { background-color: #f8f9fa; }
     .user-select-item.active { background-color: #e8f0fe; border-color: #4285f4; }
     .large-textarea { min-height: 500px; resize: vertical; line-height: 1.6; } /* 요청하신 대로 20줄 이상 확보 */
 
-    .file-item { font-size: 0.9rem; background: #f8f9fa; padding: 8px 12px; border-radius: 6px; margin-bottom: 4px; border: 1px solid #eee; }
+    .file-item { font-size: max(var(--erp-reading-min,0px),0.9rem); background: #f8f9fa; padding: 8px 12px; border-radius: 6px; margin-bottom: 4px; border: 1px solid #eee; }
     .approval-attachment-row {
       display: flex;
       align-items: center;
@@ -437,7 +437,7 @@
       background: #e2e8f0;
       color: #334155;
       font-weight: 700;
-      font-size: 0.82rem;
+      font-size: max(var(--erp-reading-min,0px),0.82rem);
     }
     .approval-attachment-name {
       min-width: 0;
@@ -457,7 +457,7 @@
       .approval-attachment-row { align-items: flex-start; flex-direction: column; }
       .approval-attachment-actions { width: 100%; justify-content: flex-end; }
     }
-    .file-size { font-size: 0.8rem; color: #888; float: right; }
+    .file-size { font-size: max(var(--erp-reading-min,0px),0.8rem); color: #888; float: right; }
     .approval-draft-status {
       display: flex;
       flex-wrap: wrap;
@@ -471,7 +471,7 @@
       margin-bottom: 16px;
     }
     .approval-draft-status .meta {
-      font-size: 0.9rem;
+      font-size: max(var(--erp-reading-min,0px),0.9rem);
       color: #475569;
     }
     .approval-draft-status .meta strong {
@@ -601,7 +601,7 @@
       box-shadow: inset 0 0 0 1px rgba(13, 110, 253, 0.08);
     }
     .attachment-dropzone-label {
-      font-size: 0.92rem;
+      font-size: max(var(--erp-reading-min,0px),0.92rem);
       font-weight: 600;
       color: #334155;
       margin-bottom: 6px;
@@ -736,7 +736,7 @@
     }
     .approval-tiptap-toolbar .btn,
     .approval-tiptap-toolbar .form-select {
-      font-size: 0.84rem;
+      font-size: max(var(--erp-reading-min,0px),0.84rem);
       line-height: 1.2;
     }
     .approval-tiptap-toolbar .btn.active {
@@ -935,14 +935,14 @@
   <link rel="stylesheet" href="approval_workspace_ui.css?v=1.0.1" integrity="sha384-HW/VIuYx5SuOCfKGZq6BmZlxHYJRFvBiPHHatlOpom1HCBy7zxKSRafIb5uMrtlB" crossorigin="anonymous">
   <script src="approval_workspace_ui.js?v=1.0.1" integrity="sha384-kHVAkr/wLqXP34qXLkTh4r3mMzbktx8Ni7v5aLm5emOq///CgIodem/BFoy8Hpgg" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
-  <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="./approval_v2_1.css" integrity="sha384-mNSU9vJux756VufEY3Bi0ynpsGZlu0LHGV5sx0HJ2U9Ejvk5wLGOURwx5Jgh2TOu" crossorigin="anonymous">
   <script src="./approval_composer_ux_v2.js" integrity="sha384-h7IVYWXUVXuUp0CE/siMrTw1Ed25MiNqauEcVxevbg3swNWHPFsZaoKV6gU3AZrf" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="./approval_phase2_v1_1.css?v=1.1.0" integrity="sha384-vplrY8vZI+lmF6MzU/yAeQSwPfm4LGTJT3BQo9SyI8JFHje/SFCQ27jLdZ1joNrj" crossorigin="anonymous">
   <script src="./approval_phase2_v1_1.js?v=1.1.0" integrity="sha384-stKwoqR1P4RnJAHLIN+FnEYa8n/YfczivEVJRiRxCAV6M19kOhOz/Ptyizw0XJXw" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
-<body class="erp-unified erp-hybrid-workspace erp-page-approval erp-ui-v2" data-erp-mobile-task="approval">
+<body data-erp-readable="workspace" class="erp-unified erp-hybrid-workspace erp-page-approval erp-ui-v2" data-erp-mobile-task="approval">
 
 <div class="main-container">
   <div class="d-flex justify-content-between align-items-center mb-4 approval-page-header">

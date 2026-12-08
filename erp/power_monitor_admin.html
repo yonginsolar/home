@@ -70,7 +70,7 @@
     .hero-card { border-radius: 24px; padding: 24px; }
     .panel-card { border-radius: 20px; padding: 20px; margin-top: 18px; }
     .metric-card { border-radius: 16px; padding: 16px; height: 100%; }
-    .eyebrow { color: var(--solar-green); font-size: 12px; font-weight: 800; letter-spacing: .12em; }
+    .eyebrow { color: var(--solar-green); font-size: max(var(--erp-reading-min,0px),12px); font-weight: 800; letter-spacing: .12em; }
     .page-title { margin: 6px 0 8px; font-size: clamp(26px, 4vw, 38px); font-weight: 900; }
     .subcopy { color: var(--solar-muted); margin: 0; }
     .scope-bar {
@@ -80,11 +80,11 @@
       align-items: end;
       margin-top: 20px;
     }
-    .metric-label { color: var(--solar-muted); font-size: 12px; font-weight: 700; }
+    .metric-label { color: var(--solar-muted); font-size: max(var(--erp-reading-min,0px),12px); font-weight: 700; }
     .metric-value { margin-top: 6px; font-size: clamp(22px, 3vw, 30px); font-weight: 900; }
-    .metric-sub { margin-top: 3px; color: var(--solar-muted); font-size: 12px; }
+    .metric-sub { margin-top: 3px; color: var(--solar-muted); font-size: max(var(--erp-reading-min,0px),12px); }
     .section-title { font-size: 18px; font-weight: 900; }
-    .section-copy { color: var(--solar-muted); font-size: 13px; }
+    .section-copy { color: var(--solar-muted); font-size: max(var(--erp-reading-min,0px),13px); }
     .data-contract {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -105,7 +105,7 @@
       border-radius: 999px;
       padding: 7px 11px;
       background: #f1f5f9;
-      font-size: 12px;
+      font-size: max(var(--erp-reading-min,0px),12px);
       font-weight: 800;
     }
     .state-badge { padding: 5px 9px; }
@@ -125,11 +125,11 @@
       color: var(--solar-muted);
     }
     .editor-section { border-top: 1px solid var(--solar-line); padding-top: 18px; margin-top: 18px; }
-    .editor-section-title { font-size: 14px; font-weight: 900; margin-bottom: 12px; }
+    .editor-section-title { font-size: max(var(--erp-reading-min,0px),14px); font-weight: 900; margin-bottom: 12px; }
     .plant-name { font-weight: 900; }
-    .plant-meta { color: var(--solar-muted); font-size: 12px; margin-top: 2px; }
+    .plant-meta { color: var(--solar-muted); font-size: max(var(--erp-reading-min,0px),12px); margin-top: 2px; }
     .live-number { font-weight: 900; white-space: nowrap; }
-    .table thead th { color: #64748b; font-size: 12px; letter-spacing: .03em; white-space: nowrap; }
+    .table thead th { color: #64748b; font-size: max(var(--erp-reading-min,0px),12px); letter-spacing: .03em; white-space: nowrap; }
     .table td { vertical-align: middle; }
     .empty-box { padding: 34px 20px; border: 1px dashed #b6c2ba; border-radius: 16px; color: var(--solar-muted); text-align: center; background: #fafcfb; }
     .unlinked-note { border-left: 4px solid var(--solar-gold); background: #fff8e6; }
@@ -149,8 +149,8 @@
       .mobile-plant-card { border: 1px solid var(--solar-line); border-radius: 16px; padding: 14px; background: #fff; }
       .mobile-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 12px 0; }
       .mobile-metrics > div { border-radius: 10px; background: #f6f8f7; padding: 9px 7px; text-align: center; }
-      .mobile-metrics small { display: block; color: var(--solar-muted); font-size: 10px; }
-      .mobile-metrics strong { display: block; margin-top: 3px; font-size: 12px; }
+      .mobile-metrics small { display: block; color: var(--solar-muted); font-size: max(var(--erp-reading-min,0px),10px); }
+      .mobile-metrics strong { display: block; margin-top: 3px; font-size: max(var(--erp-reading-min,0px),12px); }
     }
   </style>
   <meta name="erp-mobile-revision" content="20261007.2">
@@ -162,11 +162,11 @@
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link href="/shared/plant_presentation_v1.css?v=1.0.0" rel="stylesheet" integrity="sha384-IUwUZKGzDtOur7cSHBDobm+fHq/jyRERQ6QqcUFyX33fxvVEmzBjoCYhGmGn6s8b" crossorigin="anonymous">
   <link href="/erp/power_plant_workspace_v2.css?v=1.0.0" rel="stylesheet" integrity="sha384-Xddip62WVPhqH0WGUA0SfoYRxeeXEWiClVl0R5qyj1avlc+MATB0VOysUF0KwDaM" crossorigin="anonymous">
-  <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="./energy_village_v2.css?v=2.0.0" integrity="sha384-+T9r95LU7AY1Yz3UXg2Us6vGwdWVogljMX2xgUNxeYZbg3mHdjR+5WBtgwOHREgO" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
-<body class="erp-page-power-monitor erp-ui-v2" data-erp-mobile-task="monitor">
+<body data-erp-readable="workspace" class="erp-page-power-monitor erp-ui-v2" data-erp-mobile-task="monitor">
   <main class="page-shell">
     <section class="hero-card">
       <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
