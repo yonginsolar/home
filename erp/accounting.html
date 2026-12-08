@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.238 | 감가상각·캐시백 전표 저장 결과 확인 -->
+<!-- Version: v1.0.239 | 동명 자산 감가상각 자동 연결 제외 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -199,7 +199,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.238 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.239 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
   <script src="accounting_asset_review.js?v=1.0.1"></script>
@@ -7261,29 +7261,37 @@ async function readAccountingDepreciationPlan(scope,year,signal) {
         all(()=>ledger().ilike('Description',desc+'%'),order)
     ]);
     const amounts=buildDepAmountMapForYear(tagged,year);
-    const assetsByName=new Map();
+    const assetsByName=new Map(), ambiguous=new Set();
     for(const asset of assets){
         const id=String(asset.id||asset.asset_code||'').trim(),name=String(asset.asset_name||'').trim();
-        if(id&&name&&!assetsByName.has(name))assetsByName.set(name,id);
+        if(!id||!name)continue;
+        if(!assetsByName.has(name))assetsByName.set(name,new Set());
+        assetsByName.get(name).add(id);
     }
     let unmatched=0;
     for(const row of legacy){
         if(parseDepAssetCodeFromTransId(row.Trans_ID,year))continue;
         const captured=String(row.Description||'').match(/^\[결산\]\s*\d{4}년 감가상각\s*\((.*)\)\s*$/);
         if(!captured)continue;
-        const id=assetsByName.get(captured[1].trim());
-        if(!id){++unmatched;continue;}
+        const ids=assetsByName.get(captured[1].trim());
+        if(!ids?.size){++unmatched;continue;}
         const net=Number(row.Debit||0)-Number(row.Credit||0);
-        if(Number.isFinite(net)&&net!==0)amounts.set(id,(amounts.get(id)||0)+net);
+        if(!Number.isFinite(net)||net===0)continue;
+        if(ids.size!==1){
+            for(const id of ids)ambiguous.add(id);
+            continue;
+        }
+        const [id]=ids;
+        amounts.set(id,(amounts.get(id)||0)+net);
     }
     const targets=[];
     for(const asset of assets){
         const id=String(asset.id||asset.asset_code||'').trim();
-        if(!id)continue;
+        if(!id||ambiguous.has(id))continue;
         const desired=calcYearDepAmount(asset,year),recorded=Number(amounts.get(id)||0);
         if(desired!==recorded)targets.push({id,desired,recorded,description:`${desc} (${asset.asset_name||id})`,project:asset.project||'본사'});
     }
-    return {assets:assets.length,targets,unmatched};
+    return {assets:assets.length,targets,unmatched,ambiguous:[...ambiguous].sort()};
 }
 function confirmAccountingDepreciation() {
     const visit=accountingCardPickerVisit,year=Number(formatAccountingKstDate().slice(0,4));
@@ -7292,8 +7300,11 @@ function confirmAccountingDepreciation() {
     return runAccountingRead('depreciation-plan',String(year),scope,read=>readAccountingDepreciationPlan(scope,year,read.controller.signal),plan=>{
         if(!plan.assets)return showAlert('알림','등록된 고정자산이 없습니다.');
         const counts=plan.targets.reduce((c,entry)=>{++c[entry.recorded===0&&entry.desired>0?'created':'corrected'];return c;},{created:0,corrected:0});
-        const suffix=plan.unmatched?`\n자산명 불일치 ${plan.unmatched}건은 자동정정에서 제외했습니다.`:'';
-        if(!plan.targets.length)return showAlert('알림','변경된 감가상각 내역이 없습니다.'+suffix);
+        const suffix=[
+            plan.unmatched?`\n자산명 불일치 ${plan.unmatched}건은 자동정정에서 제외했습니다.`:'',
+            plan.ambiguous.length?`\n이름이 같은 자산 ${plan.ambiguous.length}개는 자동 반영에서 제외했습니다. 기존 전표의 자산코드를 확인해 주세요.`:''
+        ].join('');
+        if(!plan.targets.length)return showAlert('알림',(plan.ambiguous.length?'자동 반영할 수 있는 감가상각이 없습니다.':'변경된 감가상각 내역이 없습니다.')+suffix);
         showConfirm('감가상각',`${year}년 감가상각 미리보기\n- 자산 대상: ${plan.assets}건\n- 신규 전표: ${counts.created}건\n- 정정(취소+재기표): ${counts.corrected}건${suffix}`,async()=>{
             if(!accountingReadScopeCurrent(scope))return;
             if(hasPendingAccountingLegacy())return checkAccountingExpenseResult();
