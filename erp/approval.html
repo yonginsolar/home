@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.202 | 일반 지출결의 항목 분리 -->
+<!-- Version: v1.2.203 | 급여·4대보험 중복 상신 확인 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=20261203-notice-first-1" integrity="sha384-UlEcXV4iJBmCfh35ClCw9XS+GHQK3PtfeZj+K8fkYoQCFKfHmTJdalYKLbLvOUGU" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.202 | approval.html');</script>
+  <script>console.log('[Version] v1.2.203 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=1.2.0" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -72,6 +72,9 @@
     .approval-expense-date .form-control { width: 170px; max-width: 100%; }
     #expensePrepaidMethods > div { width: auto; min-width: min(9rem,100%); }
     #expensePrepaidMethods[hidden] { display: none !important; }
+    .approval-monthly-duplicate[hidden], .approval-monthly-duplicate button[hidden] { display: none !important; }
+    .approval-monthly-duplicate { font-size: max(15px, 1rem); overflow-wrap: anywhere; }
+    .approval-monthly-duplicate button { min-height: 36px; font-size: inherit; white-space: normal; }
     .approval-leave-mixed-row {
       border: 1px solid #e5e7eb;
       border-radius: 10px;
@@ -1221,6 +1224,11 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="btnReadInsuranceNotice" onclick="if(!approvalInsuranceNoticeReader)void prepareApprovalInsuranceNotice(true)">고지서 PDF 읽기</button>
                     <div id="insuranceNoticeAssetStatus" class="small text-muted mt-2" role="status" hidden></div>
                   </div>
+                  <div id="approvalInsuranceDuplicate" class="approval-monthly-duplicate alert py-2" hidden>
+                    <span role="status"></span>
+                    <button type="button" class="btn btn-sm btn-link px-2" data-monthly-open hidden>기존 결재 보기</button>
+                    <button type="button" class="btn btn-sm btn-link px-2" data-monthly-retry hidden>다시 확인</button>
+                  </div>
                   <div class="approval-insurance-section">
                     <div class="approval-insurance-section-title">기본 정보</div>
                     <div class="row g-3">
@@ -1490,6 +1498,11 @@
               </div>
               <div class="col-12">
                 <div id="payrollSummary" class="small text-muted">급여 연동을 선택하면 선택한 월의 실지급 합계가 자동 반영됩니다.</div>
+                <div id="approvalPayrollDuplicate" class="approval-monthly-duplicate alert mt-2 mb-0 py-2" hidden>
+                  <span role="status"></span>
+                  <button type="button" class="btn btn-sm btn-link px-2" data-monthly-open hidden>기존 결재 보기</button>
+                  <button type="button" class="btn btn-sm btn-link px-2" data-monthly-retry hidden>다시 확인</button>
+                </div>
               </div>
             </div>
           </div>
@@ -13864,6 +13877,106 @@ function canUseSalaryExpense() {
     return canUseApprovalExpenseSubType('급여');
 } // End of canUseSalaryExpense
 
+const approvalMonthlyDuplicateKinds = Object.freeze({
+    payroll: {label:'급여', monthId:'payrollMonth', bannerId:'approvalPayrollDuplicate'},
+    insurance: {label:'4대보험', monthId:'insuranceBillingMonth', bannerId:'approvalInsuranceDuplicate'}
+});
+let approvalMonthlyDuplicateRead = null;
+
+function getApprovalMonthlyDuplicateScope() {
+    if (!approvalFormReadVisible('지출결의') || !canPerform('approval.submit')
+        || !getApprovalScopedCoopId() || getApprovalExpenseAdjustmentMode() !== 'new') return null;
+    const subtype = document.getElementById('expenseSubType')?.value;
+    const kind = subtype === '급여' ? 'payroll' : subtype === '4대보험' ? 'insurance' : '';
+    if (!kind || !canUseApprovalExpenseSubType(subtype)) return null;
+    const month = String(document.getElementById(approvalMonthlyDuplicateKinds[kind].monthId)?.value || '').trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null;
+    return { kind, month, key:JSON.stringify([approvalSubmitOwner(),approvalDraftComposerEpoch,kind,month]) };
+}
+
+function cancelApprovalMonthlyDuplicateRead() {
+    const old = approvalMonthlyDuplicateRead;
+    approvalMonthlyDuplicateRead = null;
+    old?.controller.abort();
+}
+
+function getApprovalMonthlyDuplicateMessage(scope, read) {
+    if (!scope) return '';
+    if (!read || read.key !== scope.key || read.phase === 'loading') return '같은 귀속월에 등록된 결재가 있는지 확인하고 있습니다.';
+    if (read.phase === 'error') return '기존 결재를 확인하지 못했습니다. 다시 확인해 주세요.';
+    if (!read.duplicate?.exists) return '';
+    const label = approvalMonthlyDuplicateKinds[scope.kind].label;
+    const entry = read.duplicate.id && read.duplicate.status ? `(#${read.duplicate.id} · ${read.duplicate.status})` : '';
+    return `이미 ${scope.month} ${label} 지출결의${entry}가 등록되어 있어 중복 상신할 수 없습니다.`;
+}
+
+function renderApprovalMonthlyDuplicate(scope) {
+    const read = approvalMonthlyDuplicateRead;
+    const message = getApprovalMonthlyDuplicateMessage(scope, read);
+    const isCurrent = () => read && approvalMonthlyDuplicateRead === read && getApprovalMonthlyDuplicateScope()?.key === scope?.key;
+    for (const [kind, config] of Object.entries(approvalMonthlyDuplicateKinds)) {
+        const node = document.getElementById(config.bannerId);
+        if (!node) continue;
+        const text = kind === scope?.kind ? message : '';
+        const status = node.querySelector('[role="status"]'), open = node.querySelector('[data-monthly-open]');
+        const retry = node.querySelector('[data-monthly-retry]');
+        const flagged = !!text && read?.phase !== 'loading';
+        const canOpen = flagged && !!read?.duplicate?.id && canPerform('approval.view');
+        node.hidden = !text;
+        node.classList.toggle('alert-warning', flagged);
+        node.classList.toggle('alert-secondary', !flagged);
+        if (status.textContent !== text) status.textContent = text;
+        open.hidden = !canOpen;
+        open.onclick = canOpen ? () => { if (isCurrent()) void openRelView(read.duplicate.id); } : null;
+        retry.hidden = !flagged;
+        retry.onclick = flagged ? () => { if (isCurrent()) { cancelApprovalMonthlyDuplicateRead(); syncApprovalSubmitControls(); } } : null;
+    }
+}
+
+function syncApprovalMonthlyDuplicateRead() {
+    const scope = getApprovalMonthlyDuplicateScope();
+    if (!scope) {
+        if (approvalMonthlyDuplicateRead) {
+            cancelApprovalMonthlyDuplicateRead();
+            renderApprovalMonthlyDuplicate(null);
+        }
+        return;
+    }
+    if (scope.key === approvalMonthlyDuplicateRead?.key) return;
+    cancelApprovalMonthlyDuplicateRead();
+    const read = {...scope, phase:'loading', controller:new AbortController(), duplicate:null};
+    approvalMonthlyDuplicateRead = read;
+    renderApprovalMonthlyDuplicate(scope);
+    const current = () => approvalMonthlyDuplicateRead === read && getApprovalMonthlyDuplicateScope()?.key === read.key
+        && !read.controller.signal.aborted;
+    void window.ERPReadDeadline.run(signal => window.ERPReadDeadline.query(
+        _supabase.rpc('erp_get_monthly_approval_duplicate', {p_kind:read.kind, p_month:read.month}), signal
+    ), {signal:read.controller.signal}).then(({data,error}) => {
+        if (!current()) return;
+        if (error || typeof data?.exists !== 'boolean') throw new Error('APPROVAL_MONTHLY_DUPLICATE_UNAVAILABLE');
+        read.phase = 'ready';
+        read.duplicate = {exists:data.exists, id:data.exists ? toPositiveDocId(data.id) : null, status:String(data.status || '')};
+    }).catch(() => {
+        if (current()) read.phase = 'error';
+    }).finally(() => {
+        if (!current()) return;
+        renderApprovalMonthlyDuplicate(scope);
+        syncApprovalSubmitControls();
+    });
+}
+
+function getApprovalDuplicateSubmitFailure(error) {
+    const text = `${error?.message || ''} ${error?.details || ''} ${error?.constraint || ''}`;
+    if (/DIVIDEND_PAYOUT_SOURCE_CHANGED|WITHDRAWAL_PAYOUT_SOURCE_CHANGED|POINTS_SETTLEMENT_CHANGED/.test(text))
+        return '이미 결재가 진행 중이거나 처리된 회차·대상입니다. 최신 목록을 다시 확인해 주세요.';
+    const label = /ref_approval_unique_(?:payroll_month|salary_year_month)\b/.test(text) ? '급여'
+        : /ref_approval_unique_insurance_(?:billing_)?month\b/.test(text) ? '4대보험' : '';
+    if (label) return `이미 같은 귀속월의 ${label} 지출결의가 등록되어 있어 중복 상신할 수 없습니다. 승인 대기 또는 결재 이력을 확인해 주세요.`;
+    if (/ref_approval_unique_monthly_report_month\b/.test(text))
+        return '이미 같은 보고월의 전결 월간보고가 등록되어 있어 중복 상신할 수 없습니다.';
+    return '';
+}
+
 async function loadApprovalCards(signal) {
     const query = scopeApprovalTenant(
         _supabase.from('ref_cards').select('card_alias, card_company, card_type, payment_day')
@@ -14100,6 +14213,7 @@ function changeApprovalComposerLookup(kind) {
     else if(kind==='meeting'){
         void changeApprovalMeetingNoticeKind({read:false});
     }
+    syncApprovalSubmitControls();
     if(!alreadyEdited)scheduleApprovalComposerLookup(kind);
 }
 async function reloadApprovalComposerLookup(kind) {
@@ -15659,6 +15773,7 @@ function switchTab(tab, options = {}) {
         if (shouldLoad) void loadApprovalOpenedList(activeApprovalTab);
     }
     approvalPhase2?.update();
+    syncApprovalSubmitControls();
     if (shouldWriteCache) {
         writeApprovalSummaryCache({ active_tab: activeApprovalTab });
     }
@@ -17100,6 +17215,8 @@ function getApprovalFormReadSubmitBlock() {
     if (type === '지출결의') {
         const subtype = document.getElementById('expenseSubType')?.value || '일반';
         if (!canUseApprovalExpenseSubType(subtype)) return '선택한 지출 항목의 권한을 확인해 주세요.';
+        const monthlyBlock = getApprovalMonthlyDuplicateMessage(getApprovalMonthlyDuplicateScope(), approvalMonthlyDuplicateRead);
+        if (monthlyBlock) return monthlyBlock;
         if (document.getElementById('expensePaymentMethod')?.value === 'card' && approvalFormReadEntry('cards')?.state !== 'ready') return '등록 카드를 먼저 확인해 주세요.';
     }
     return '';
@@ -17128,6 +17245,7 @@ function syncApprovalDraftSaveControl(complete) {
         ||approvalDraftResultReading||approvalFormReadInvalidated||!!approvalSubmitAttempt||!!approvalDraftLoadIntent?.reading;
 }
 function syncApprovalSubmitControls() {
+    syncApprovalMonthlyDuplicateRead();
     syncApprovalDraftSaveControl();
     syncRecentApprovalLine();
     const route=getMeetingApprovalRoute();
@@ -17253,6 +17371,8 @@ function bindApprovalSubmitPreviewControls() {
     window.addEventListener('pagehide',()=>{
         invalidateApprovalMeetingNoticeRequest();
         invalidateApprovalSalaryExpenseRead();
+        cancelApprovalMonthlyDuplicateRead();
+        renderApprovalMonthlyDuplicate(null);
         if(approvalPayoutState.loading)invalidateApprovalPayoutRead();
         invalidateApprovalWithholdingRead('조회가 중단됐습니다. 다시 확인을 눌러 주세요.');leaveApprovalSubmitPreview();
     });
@@ -17261,9 +17381,12 @@ function bindApprovalSubmitPreviewControls() {
         if(approvalPayoutState.loading)invalidateApprovalPayoutRead();
         invalidateApprovalWithholdingRead('조회가 중단됐습니다. 다시 확인을 눌러 주세요.');
         if(window.frameElement.hidden||records.some(record=>record.oldValue===null)){
+            cancelApprovalMonthlyDuplicateRead();
+            renderApprovalMonthlyDuplicate(null);
             invalidateApprovalMeetingNoticeRequest();
             leaveApprovalSubmitPreview();
         }
+        syncApprovalSubmitControls();
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
 }
 async function confirmApprovalMeetingNoticeSubmission(snapshot,link,{confirmMaterials=false}={}) {
@@ -18067,9 +18190,9 @@ async function buildJeongyeolMonthlyDraft() {
         .from('ref_approval')
         .select('id, doc_no, status')
         .eq('coop_id', getApprovalScopedCoopId())
-        .eq('drafter_id', myInfo.emp_id)
         .eq('doc_type', JEONGYEOL_MONTHLY_DOC_TYPE)
-        .eq('title', reportTitle)
+        .like('title', reportTitle+'%')
+        .not('status','in','(반려,결재취소)')
         .limit(1);
     if (existingError) return showAlert('기존 보고서 확인 실패: ' + existingError.message);
     if (Array.isArray(existingRows) && existingRows.length > 0) {
@@ -18382,7 +18505,13 @@ async function retryOrdinaryApprovalSubmission(event) {
             return showAlert('같은 내용의 최근 상신이 있어요. 상신 결과를 먼저 확인해 주세요.');
         if(knownOrdinaryApprovalRejection(error)){
             const request=readOrdinaryApprovalSubmission(key);
-            if(request&&await showConfirm((isApprovalDraftVersionConflict(error)?approvalDraftConflictMessage()+' ':'이전 요청을 처리할 수 없습니다. 현재 입력은 유지하고 ')+
+            const duplicateFailure=getApprovalDuplicateSubmitFailure(error);
+            if(duplicateFailure&&getApprovalMonthlyDuplicateScope()){
+                cancelApprovalMonthlyDuplicateRead();
+                syncApprovalSubmitControls();
+            }
+            if(request&&await showConfirm((isApprovalDraftVersionConflict(error)?approvalDraftConflictMessage()+' '
+                :duplicateFailure?duplicateFailure+' 현재 입력은 유지하고 ':'이전 요청을 처리할 수 없습니다. 현재 입력은 유지하고 ')+
                 '이 요청만 종료할까요?',
                 {title:'이전 상신 종료',okText:'요청 종료',cancelText:'유지'})&&current()&&readOrdinaryApprovalSubmission(key)?.id===request.id){
                 try{
@@ -19094,9 +19223,16 @@ async function handleDraftSubmit(e,recovery=null) {
         }
         const errorText = `${error?.code || ''} ${error?.message || ''} ${error?.details || ''}`;
         const noticeFailure = meetingNoticeFailureMessage(error, 'submit');
+        const duplicateFailure = getApprovalDuplicateSubmitFailure(error);
         if (isApprovalDraftVersionConflict(error)) {
             if(submitAttempt.preview)submitAttempt.preview.versionChanged=true;
             showAlert(approvalDraftConflictMessage());
+        } else if (duplicateFailure) {
+            if (getApprovalMonthlyDuplicateScope()) {
+                cancelApprovalMonthlyDuplicateRead();
+                syncApprovalSubmitControls();
+            }
+            showAlert(duplicateFailure);
         } else if (errorText.includes('VILLAGE_PHONE_APPROVAL_TYPE_UNSUPPORTED')) {
             showAlert('이 문서는 사무국장 전결 대상이 아닙니다. 마을 이사장 결재선을 확인해 주세요.');
         } else if (errorText.includes('ANNUAL_LEAVE_PERIOD_ALREADY_REQUESTED')) {
