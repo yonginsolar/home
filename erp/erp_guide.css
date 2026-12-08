@@ -1,5 +1,5 @@
 body.erp-guide-page{margin:0;min-height:100vh}
-#erpGuide{box-sizing:border-box;max-width:1180px;margin:auto;padding:32px clamp(14px,3vw,36px);overflow-wrap:anywhere}
+#erpGuide{box-sizing:border-box;max-width:1180px;margin:auto;padding:32px clamp(14px,3vw,36px);overflow-wrap:anywhere;word-break:keep-all;font-size:max(15px,1rem)}
 #erpGuide *{box-sizing:border-box}
 #erpGuide [hidden]{display:none!important}
 #erpGuide h1,#erpGuide h2,#erpGuide h3{margin-block:0 .65em;line-height:1.25}
@@ -22,14 +22,14 @@ body.erp-guide-page{margin:0;min-height:100vh}
 #guideChapters button{border-color:transparent}
 .erg-reader-bar{position:sticky;top:0;z-index:3;display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:.65rem;margin-bottom:1rem;padding:.55rem .05rem;background:var(--erp-surface);border-bottom:1px solid var(--erp-border)}
 .erg-location{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
-#guideToggleSteps{width:7.2rem;white-space:nowrap}
+#guideToggleSteps{min-width:7.2rem;white-space:nowrap}
 #guideBody{flex:1;min-height:136px;line-height:1.65}
 #guideBody .erg-chapter+.erg-chapter{margin-top:2rem;padding-top:1.25rem;border-top:1px solid var(--erp-border-strong)}
 .erg-steps{display:grid;gap:.55rem}
 .erg-step{scroll-margin-block-start:4.5rem;border:1px solid var(--erp-border);border-radius:9px;background:var(--erp-surface)}
-#guideBody .erg-step h3{margin:0;font-size:1rem}
+#guideBody .erg-step h3{margin:0;font-size:inherit}
 #erpGuide .erg-step-button{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto;gap:.65rem;align-items:center;text-align:start;border-color:transparent;font-weight:700}
-.erg-step-badge{min-width:1.5rem;padding:.18rem;text-align:center;border-radius:5px;background:var(--erp-primary-soft);color:var(--erp-primary-strong);font-size:.85rem}
+.erg-step-badge{min-width:1.5rem;padding:.18rem;text-align:center;border-radius:5px;background:var(--erp-primary-soft);color:var(--erp-primary-strong)}
 .erg-step-glyph{color:var(--erp-primary-strong)}
 .erg-step-detail{border-top:1px solid var(--erp-border);padding:.3rem .85rem .7rem}
 #guideBody .erg-target{border-color:var(--erp-primary)}
@@ -39,7 +39,7 @@ body.erp-guide-page{margin:0;min-height:100vh}
 #guideBody p{margin:.65rem 0}
 .erg-pitfall{margin-top:1rem;padding:.75rem .95rem;border:1px solid var(--erp-border-strong);border-inline-start:4px solid var(--erp-primary);border-radius:9px;background:var(--erp-primary-soft)}
 .erg-pitfall strong{display:block;margin-bottom:.25rem}
-#guideBody code{font-family:inherit;color:var(--erp-primary-strong)}
+#guideBody code{font:inherit;color:var(--erp-primary-strong)}
 .erg-table{max-width:100%;overflow:auto}
 .erg-table table{width:100%;border-collapse:collapse}
 .erg-table th,.erg-table td{border:1px solid var(--erp-border-strong);padding:.5rem;text-align:left;vertical-align:top}
@@ -47,7 +47,7 @@ body.erp-guide-page{margin:0;min-height:100vh}
 #guideBody figure{margin:1rem 0}
 #guideBody img{display:block;width:auto;max-width:100%;border:1px solid var(--erp-border-strong);border-radius:8px}
 #guideBody img:not([src]){display:none}
-#guideBody figcaption{color:var(--erp-muted);font-size:.88rem;margin-top:.35rem}
+#guideBody figcaption{color:var(--erp-muted);margin-top:.35rem}
 .erg-pager{position:sticky;bottom:0;z-index:3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem;margin-top:1rem;padding:.55rem .05rem;background:var(--erp-surface);border-top:1px solid var(--erp-border);box-shadow:0 -3px 6px -6px var(--erp-ink)}
 .erg-pager button{white-space:nowrap}
 #erpGuide button:disabled,#erpGuide button[aria-disabled=true]{opacity:.42;cursor:default}
