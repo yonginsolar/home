@@ -16,16 +16,34 @@
         const submitted = new Date(value);
         return Number.isNaN(submitted.getTime()) ? '' : submissionDateFormat.format(submitted);
     }
-    function validate(payment, today) {
-        if (payment?.confirmed !== true) return '납부 확인을 선택하지 않아 이번 연동에서 제외했습니다.';
-        if (!validDate(payment.date)) return '실제 납부일을 입력해 주세요.';
-        if (!validDate(today) || payment.date > today) return '실제 납부일은 오늘 이후로 입력할 수 없습니다.';
+    const canSplit = tax => Number(tax?.nationalAmount) > 0 && Number(tax?.localAmount) > 0;
+    function dates(payment) {
+        return payment?.split === true
+            ? { nationalDate: payment.nationalDate || '', localDate: payment.localDate || '' }
+            : { nationalDate: payment?.date || '', localDate: payment?.date || '' };
+    }
+    function dateSummary(payment) {
+        const { nationalDate, localDate } = dates(payment);
+        return nationalDate === localDate
+            ? `실제 납부일 ${nationalDate}`
+            : `국세 ${nationalDate} · 지방세 ${localDate}`;
+    }
+    function invalidDate(date, today, label) {
+        if (!validDate(date)) return `${label}을 입력해 주세요.`;
+        if (!validDate(today) || date > today) return `${label}은 오늘 이후로 입력할 수 없습니다.`;
         return '';
+    }
+    function validate(payment, today, tax) {
+        if (payment?.confirmed !== true) return '납부 확인을 선택하지 않아 이번 연동에서 제외했습니다.';
+        if (payment.split !== true) return invalidDate(payment.date, today, '실제 납부일');
+        if (!canSplit(tax)) return '국세와 지방세 금액을 다시 확인해 주세요.';
+        return invalidDate(payment.nationalDate, today, '국세 실제 납부일')
+            || invalidDate(payment.localDate, today, '지방세 실제 납부일');
     }
     function signature(doc, tax) {
         return JSON.stringify([String(doc.coop_id || ''), String(doc.id), doc.status,
             Number(doc.amount), tax.paymentMonth, tax.salaryMonth, tax.filingMonth,
-            tax.nationalAmount, tax.localAmount]);
+            tax.nationalAmount, tax.localAmount, Number(tax.instructorNational || 0), Number(tax.instructorLocal || 0)]);
     }
     async function readClosingPeriod(client, coopId) {
         try {
@@ -111,21 +129,64 @@
                 const checkLabel = element('label', 'form-check-label', '위 세금의 납부를 확인했습니다.');
                 checkLabel.htmlFor = check.id;
                 checkRow.append(check, checkLabel);
-                const dateLabel = element('label', 'form-label', '실제 납부일');
-                const date = element('input', 'form-control');
-                date.id = `withholdingPaidDate${index}`;
-                date.type = 'date';
-                date.max = today;
-                date.disabled = true;
-                dateLabel.htmlFor = date.id;
-                check.addEventListener('change', () => {
-                    date.disabled = !check.checked;
-                    date.required = check.checked;
-                    if (check.checked) date.focus();
+                const makeDate = (suffix, text) => {
+                    const field = element('div');
+                    const label = element('label', 'form-label', text);
+                    const input = element('input', 'form-control');
+                    input.id = `withholding${suffix}${index}`;
+                    input.type = 'date';
+                    input.max = today;
+                    label.htmlFor = input.id;
+                    field.append(label, input);
+                    return { field, input };
+                };
+                const single = makeDate('PaidDate', '실제 납부일');
+                const national = makeDate('NationalPaidDate', '국세 실제 납부일');
+                const local = makeDate('LocalPaidDate', '지방세 실제 납부일');
+                const fields = element('div', 'withholding-payment-date-fields');
+                const pair = element('div', 'withholding-payment-date-grid');
+                pair.id = `withholdingSplitDates${index}`;
+                pair.append(national.field, local.field);
+                fields.append(single.field, pair);
+                const dateOption = element('div', 'form-check mt-3');
+                const split = element('input', 'form-check-input');
+                split.type = 'checkbox';
+                split.id = `withholdingSplitDate${index}`;
+                split.setAttribute('aria-controls', pair.id);
+                const splitLabel = element('label', 'form-check-label', '국세·지방세 납부일 다름');
+                splitLabel.htmlFor = split.id;
+                dateOption.append(split, splitLabel);
+                const eligible = canSplit(tax);
+                let previousSingle = null;
+                function syncDateMode() {
+                    const useSplit = eligible && split.checked;
+                    single.field.hidden = useSplit;
+                    pair.hidden = !useSplit;
+                    split.disabled = !eligible || !check.checked;
+                    for (const [control, live] of [[single, !useSplit], [national, useSplit], [local, useSplit]]) {
+                        control.input.disabled = !check.checked || !live;
+                        control.input.required = check.checked && live;
+                    }
+                }
+                split.addEventListener('change', () => {
+                    if (split.checked && previousSingle !== single.input.value) {
+                        previousSingle = single.input.value;
+                        national.input.value = local.input.value = single.input.value;
+                    } else if (!split.checked && national.input.value && national.input.value === local.input.value) {
+                        single.input.value = national.input.value;
+                        previousSingle = single.input.value;
+                    }
+                    syncDateMode();
                 });
-                section.append(checkRow, dateLabel, date);
+                check.addEventListener('change', () => {
+                    syncDateMode();
+                    if (check.checked) (split.checked ? national.input : single.input).focus();
+                });
+                section.append(checkRow, fields);
+                if (eligible) section.append(dateOption);
+                syncDateMode();
                 body.append(section);
-                return { doc, tax, check, date };
+                return { doc, tax, check, split, single, national, local };
             });
             const error = element('p', 'text-danger mb-0');
             error.setAttribute('role', 'alert');
@@ -156,11 +217,17 @@
                 event.preventDefault();
                 if (submitted) return;
                 const values = new Map();
-                for (const { doc, tax, check, date } of controls) {
+                for (const { doc, tax, check, split, single, national, local } of controls) {
                     if (!check.checked) continue;
-                    const payment = { confirmed: true, date: date.value, signature: signature(doc, tax) };
-                    const message = validate(payment, today);
-                    if (message) { error.textContent = message; date.focus(); return; }
+                    const payment = { confirmed: true, signature: signature(doc, tax), ...(split.checked
+                        ? { split: true, nationalDate: national.input.value, localDate: local.input.value }
+                        : { date: single.input.value }) };
+                    const message = validate(payment, today, tax);
+                    if (message) {
+                        error.textContent = message;
+                        (!split.checked ? single : invalidDate(national.input.value, today, '') ? national : local).input.focus();
+                        return;
+                    }
                     values.set(String(doc.id), payment);
                 }
                 submitted = true;
@@ -192,5 +259,5 @@
             });
         });
     }
-    window.CoopWithholdingPayment = Object.freeze({ validDate, validate, signature, periodError, createPeriodChecker, collect, review, fitDialog });
+    window.CoopWithholdingPayment = Object.freeze({ validDate, validate, dates, dateSummary, signature, periodError, createPeriodChecker, collect, review, fitDialog });
 })();

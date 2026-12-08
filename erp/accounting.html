@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.233 | 회계 작업 화면 너비 보정 -->
+<!-- Version: v1.0.234 | 회계 메뉴·원천세 납부일·지출 항목 연동 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -48,9 +48,9 @@
 <script src="/shared/cooperative_rules.js?v=1.0.0" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <script src="payroll_durunuri_module_v3.js" integrity="sha384-0eYCt42e3z8HZAF0K6ZtF+Fq06PTeHPrq7i0BpiBAQHcWCFD0NlbGbWDf4yOecRm" crossorigin="anonymous"></script>
-  <script src="accounting_withholding_payment.js?v=1.0.3" integrity="sha384-y0gTlcoN2YzY61SZ21xjIKg5FIwyN+x3dqf6Q4x81TfvBAdT2PDR7QGRXnX7Tlbx" crossorigin="anonymous"></script>
+  <script src="accounting_withholding_payment.js?v=1.1.0" integrity="sha384-DGugLSAkS1sP9D2AUzborQUQayP/fb7osWJZMvCBYI0bWktFfm3H4u2ocNaIZVi3" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
-  <script src="accounting_expense_execution.js?v=1.1.0" integrity="sha384-UlbejU9isU/NsuV8xF5I2SpBuMmU88qgi5T09hZG3/R5u9YM+bTMlzGGltiIw2Z5" crossorigin="anonymous"></script>
+  <script src="accounting_expense_execution.js?v=1.2.0" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
   <script src="accounting_payment_dates.js?v=1.3.2" integrity="sha384-BYK9ZB1pln/YWnFF0BeRV70P1/wgAgIJpJNB8F9EbhfNuzpO9bS+BEm8SygO7z4f" crossorigin="anonymous"></script>
 
   <style>
@@ -73,16 +73,9 @@
     #capitalLinkModal .btn { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
     body { background-color: #f8f9fa; padding: 20px; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; }
     .main-container { max-width: 1380px; width: min(100%, 1380px); margin: 0 auto; background: white; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); padding: 25px; }
-    body.erp-ui-v2.erp-page-accounting #accTab { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,1.4fr) minmax(0,1.6fr); overflow:visible; gap:6px; }
-    body.erp-page-accounting #accTab .nav-item { flex: 0 1 auto; min-width: 0; }
-    body.erp-ui-v2.erp-page-accounting #accTab .nav-link { white-space:normal; word-break:keep-all; overflow-wrap:anywhere; height:100%; padding:5px 8px; text-align:start; }
-    #accTab .accounting-nav-group { min-width:0; padding:6px; background:var(--erp-ui-surface,#fff); border:1px solid var(--erp-ui-border,#dce4ed); border-radius:8px; }
-    #accTab .accounting-nav-label { display:block; padding:3px 8px; font-size:max(var(--erp-reading-min,0px),.78rem); font-weight:750; color:var(--erp-ui-ink-soft,#475569); }
-    #accTab .accounting-nav-links { display:flex; flex-wrap:wrap; list-style:none; margin:0; padding:0; gap:2px; }
     #tabPrepay :is(#prepayModeTab,#receivableModeTab) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; width:min(100%,27rem); padding:3px; border:1px solid var(--erp-ui-border,#dce4ed); border-radius:9px; background:var(--erp-ui-surface-subtle,#f2f6fb); }
     #tabPrepay :is(#prepayModeTab,#receivableModeTab) .nav-link { width:100%; height:100%; border-radius:6px; padding:6px 8px; white-space:normal; color:var(--erp-ui-ink-soft,#334155); }
     #tabPrepay :is(#prepayModeTab,#receivableModeTab) .nav-link.active { color:var(--erp-ui-accent-deep,#1a3b61); background:var(--erp-ui-surface,#fff); font-weight:750; box-shadow:0 1px 3px rgba(15,23,42,.15); }
-    @media (max-width: 991.98px) { body.erp-ui-v2.erp-page-accounting #accTab { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     body.erp-page-accounting .erp-local-navigation .sidebar-menu { flex-wrap: wrap; overflow: visible; }
 
     .stat-card { flex: 1; padding: 15px; border-radius: 12px; text-align: center; color: white; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
@@ -204,7 +197,7 @@
   <script src="workflow_ease.js?v=20261010-1" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
-  <link rel="stylesheet" href="./accounting_v2.css?v=2.0.0" integrity="sha384-8SyMFPqoR11EmSh9CtyHVPNROERhumNA1G/fOkuTgHGY/drGnml2Sag5i+AiX46T" crossorigin="anonymous">
+  <link rel="stylesheet" href="./accounting_v2.css?v=2.0.1" integrity="sha384-ENuWecMbA8u9UZZTXuz/qG/NAaXqnBtTQmKkhdntb44//OGbypiKyQU8UJtZsyXv" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 <body data-erp-readable="workspace" class="erp-unified erp-pc-workspace erp-page-accounting erp-ui-v2">
@@ -255,36 +248,48 @@
   </div>
   </details>
 
+  <svg class="d-none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="acc-tab-input" viewBox="0 0 24 24"><path d="M12 5H5v14h14v-7M10 14l1-4 7-7 3 3-7 7z"/></symbol>
+    <symbol id="acc-tab-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></symbol>
+    <symbol id="acc-tab-card" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18M6 14h4"/></symbol>
+    <symbol id="acc-tab-ledger" viewBox="0 0 24 24"><path d="M12 5v14M12 6C8 4 5 4 3 5v13c4-1 6-1 9 1 3-2 5-2 9-1V5c-2-1-5-1-9 1Z"/></symbol>
+    <symbol id="acc-tab-balances" viewBox="0 0 24 24"><path d="M3 8h16m-4-4 4 4-4 4M21 16H5m4-4-4 4 4 4"/></symbol>
+    <symbol id="acc-tab-box" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5 12 12l8-4.5M12 12v9"/></symbol>
+    <symbol id="acc-tab-chart" viewBox="0 0 24 24"><path d="M4 4v15h16M8 16v-4m4 4V9m4 7V6"/></symbol>
+    <symbol id="acc-tab-check" viewBox="0 0 24 24"><path d="M8 3h8v3h4v15H4V6h4zM8 3v5h8V3M8 14l3 3 5-6"/></symbol>
+    <symbol id="acc-tab-guide" viewBox="0 0 24 24"><path d="M4 4h7l2 2h7v14H4zM8 11h8m-8 4h6"/></symbol>
+    <symbol id="acc-tab-invoice" viewBox="0 0 24 24"><path d="M5 3h14v18l-2-1-3 1-2-1-3 1-2-1-2 1zM8 8h8m-8 4h8m-8 4h4"/></symbol>
+  </svg>
   <ul class="nav nav-tabs mb-4 no-print" id="accTab" role="tablist" aria-label="회계 관리 업무">
     <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-entry">전표 입력</span>
       <ul class="accounting-nav-links" id="accountingNav-entry" role="group" aria-labelledby="accountingGroup-entry">
-        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabForm">수입·지출 입력</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync">결재·입금 가져오기</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMoney" onclick="AccountingMoney.open()">업무별 입력·카드 환급</button></li>
+        <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabForm" role="tab" aria-controls="tabForm" aria-selected="true"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-input"/></svg><span>수입·지출 입력</span></button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync" role="tab" aria-controls="tabSync" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-import"/></svg><span>결재·입금 가져오기</span></button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMoney" onclick="AccountingMoney.open()" role="tab" aria-controls="tabMoney" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-card"/></svg><span>업무별 입력·카드 환급</span></button></li>
       </ul>
     </li>
     <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-ledger">장부 · 잔액</span>
       <ul class="accounting-nav-links" id="accountingNav-ledger" role="group" aria-labelledby="accountingGroup-ledger">
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory">장부 찾아보기</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrepay">선급·미수 관리</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAssets" onclick="loadAssetOverview()">자산·재고</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory" role="tab" aria-controls="tabHistory" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-ledger"/></svg><span>장부 찾아보기</span></button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrepay" role="tab" aria-controls="tabPrepay" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-balances"/></svg><span>선급·미수 관리</span></button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAssets" onclick="loadAssetOverview()" role="tab" aria-controls="tabAssets" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-box"/></svg><span>자산·재고</span></button></li>
       </ul>
     </li>
     <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-statements">결산 · 재무</span>
       <ul class="accounting-nav-links" id="accountingNav-statements" role="group" aria-labelledby="accountingGroup-statements">
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabStatements" onclick="openFinancialStatements()">재무제표 등록·분석</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabStatements" onclick="openFinancialStatements()" role="tab" aria-controls="tabStatements" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>재무제표 등록·분석</span></button></li>
       </ul>
     </li>
     <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-tax">세무 · 매뉴얼</span>
       <ul class="accounting-nav-links" id="accountingNav-tax" role="group" aria-labelledby="accountingGroup-tax">
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxes" onclick="openAccountingTaxTasks()">세무 할 일</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGuide">신고·결산 매뉴얼</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxes" onclick="openAccountingTaxTasks()" role="tab" aria-controls="tabTaxes" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-check"/></svg><span>세무 할 일</span></button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGuide" role="tab" aria-controls="tabGuide" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-guide"/></svg><span>신고·결산 매뉴얼</span></button></li>
       </ul>
     </li>
   </ul>
 
   <template id="accountingTaxInvoiceTemplate">
-    <li class="nav-item" id="accountingTaxInvoiceNav"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxInvoice" role="tab" aria-controls="tabTaxInvoice">전자(세금)계산서</button></li>
+    <li class="nav-item" id="accountingTaxInvoiceNav"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxInvoice" role="tab" aria-controls="tabTaxInvoice" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-invoice"/></svg><span>전자(세금)계산서</span></button></li>
     <div class="tab-pane fade" id="tabTaxInvoice" role="tabpanel" aria-label="전자(세금)계산서"><div id="accountingTaxInvoiceStatus" class="small text-muted" role="status" hidden></div><div id="accountingTaxInvoicePanel"></div></div>
   </template>
   <div class="tab-content no-print">
@@ -3238,6 +3243,16 @@ function renderAccountingExpenseResult(message='') {
     section.querySelector('p').textContent=message||(count?'저장 결과를 확인하지 못한 지출이 있습니다.':'');
     const btn=section.querySelector('button');btn.hidden=!count;btn.disabled=approvalSyncBusy||accountingReadTasks.has('expenseSyncResult');
 }
+function isRecordedApprovalExpenseGroup(rows) {
+    if (rows.length<2) return false;
+    let debit=0,credit=0,creditRows=0;
+    for (const row of rows) {
+        const dr=Number(row.Debit||0),cr=Number(row.Credit||0);
+        if (!Number.isSafeInteger(dr)||!Number.isSafeInteger(cr)||dr<0||cr<0||(dr===0)===(cr===0)) return false;
+        debit+=dr;credit+=cr;creditRows+=Number(cr>0);
+    }
+    return creditRows===1&&Number.isSafeInteger(debit)&&debit>0&&debit===credit;
+}
 function checkAccountingExpenseResult() {
     const scope=accountingReadScope('tabSync',{valid:()=>canPerform('accounting.edit')});
     const key=accountingExpensePendingKey(),ids=accountingExpensePending(key);
@@ -3249,11 +3264,9 @@ function checkAccountingExpenseResult() {
         if(error||!Array.isArray(data))throw error||Error('EXPENSE_EXECUTION_RESULT');
         return data;
     },data=>{
-        const recorded=new Set(ids.filter(id=>{
-            const rows=data.filter(row=>row.Trans_ID===id);
-            const debit=rows.reduce((n,row)=>n+Number(row.Debit||0),0),credit=rows.reduce((n,row)=>n+Number(row.Credit||0),0);
-            return rows.length===2&&debit>0&&debit===credit;
-        }));
+        const grouped=new Map(ids.map(id=>[id,[]]));
+        for(const row of data) grouped.get(row.Trans_ID)?.push(row);
+        const recorded=new Set(ids.filter(id=>isRecordedApprovalExpenseGroup(grouped.get(id))));
         const rest=accountingExpensePending(key).filter(id=>!recorded.has(id));
         if(rest.length)sessionStorage.setItem(key,JSON.stringify(rest));else sessionStorage.removeItem(key);
         message=recorded.size?`장부에서 ${recorded.size}건의 기존 전표를 확인했습니다.`:'아직 확인된 전표가 없습니다.';
@@ -3678,13 +3691,11 @@ function loadApprovalUnclassifiedQueue(options = {}) {
     const scope=accountingReadScope('tabSync',options);
     const status=document.getElementById('approvalQueueStatus'),retry=document.getElementById('approvalQueueRetry');
     return runAccountingRead('queue',scope.identity,scope,async read=>{
-    const unclassified = _supabase
-        .from('ac_journal')
+    const unclassifiedQuery = () => _supabase.from('ac_journal')
         .select('Date,Trans_ID,Description,Debit,Credit,Project,Operator')
-        .eq('Account', '미분류비용')
-        .gt('Debit', 0)
-        .like('Trans_ID', 'APR-%')
-        .order('Date', { ascending: false })
+        .eq('Account','미분류비용').gt('Debit',0);
+    const unclassified = unclassifiedQuery().like('Trans_ID','APR-%')
+        .order('Date',{ascending:false}).order('Trans_ID').order('Description')
         .limit(200).abortSignal(read.controller.signal);
     const classified = _supabase
         .from('ac_journal')
@@ -3704,32 +3715,20 @@ function loadApprovalUnclassifiedQueue(options = {}) {
             .filter(Boolean)
     );
 
-    const seenSourceIds = new Set();
-    const pending = (rawRows || [])
-        .map((row) => {
-            const sourceId = parseApprovalSourceIdFromTransId(row?.Trans_ID);
-            if (!sourceId || doneSourceIds.has(sourceId)) return null;
-            if (seenSourceIds.has(sourceId)) return null;
-            seenSourceIds.add(sourceId);
-            const amount = Math.max(0, Number(row?.Debit || 0));
-            if (!(amount > 0)) return null;
-            const rowKey = String(sourceId);
-            const domKey = `apr_reclass_${rowKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-            return {
-                rowKey,
-                domKey,
-                sourceId,
-                transId: String(row?.Trans_ID || '').trim(),
-                date: String(row?.Date || '').trim(),
-                description: String(row?.Description || '').trim(),
-                project: String(row?.Project || '본사').trim() || '본사',
-                operator: String(row?.Operator || myInfo?.emp_name || 'System').trim() || 'System',
-                amount
-            };
-        })
-        .filter(Boolean);
-
-    return pending;
+    let completeRows=rawRows;
+    // The 200-row window can end part-way through an approved expense's items.
+    // Fetch only that boundary transaction before computing its outstanding amount.
+    if(rawRows.length===200) {
+        const boundary=rawRows[rawRows.length-1]?.Trans_ID;
+        if(parseApprovalSourceIdFromTransId(boundary)&&!doneSourceIds.has(parseApprovalSourceIdFromTransId(boundary))) {
+            const {data,error}=await unclassifiedQuery().eq('Trans_ID',boundary)
+                .order('Date',{ascending:false}).order('Description').abortSignal(read.controller.signal);
+            if(!read.current())return {cancelled:true};
+            if(error||!Array.isArray(data)||!data.length)throw error||Error('INVALID_QUEUE_TRANSACTION');
+            completeRows=[...rawRows.filter(row=>row.Trans_ID!==boundary),...data];
+        }
+    }
+    return groupApprovalUnclassifiedRows(completeRows,doneSourceIds);
     },pending=>{
         renderApprovalUnclassifiedQueue(pending);
         approvalUnclassifiedIndex = new Map(pending.map((item) => [item.domKey, item]));
@@ -3742,6 +3741,23 @@ function loadApprovalUnclassifiedQueue(options = {}) {
             status.textContent='계정과목 확인 목록을 불러오는 중입니다.';retry.setAttribute('aria-busy','true');syncAccountingReviewControls();
         },finish:()=>{retry.setAttribute('aria-busy','false');syncAccountingReviewControls();},cancel:()=>{approvalQueuePhase='idle';status.textContent='다시 확인을 눌러 목록을 확인해 주세요.';retry.setAttribute('aria-busy','false');syncAccountingReviewControls();}
     });
+}
+
+function groupApprovalUnclassifiedRows(rows, doneSourceIds) {
+    const pending=new Map();
+    for(const row of rows) {
+        const sourceId=parseApprovalSourceIdFromTransId(row?.Trans_ID),amount=Number(row?.Debit||0);
+        if(!sourceId||doneSourceIds.has(sourceId)||!Number.isSafeInteger(amount)||amount<=0)continue;
+        const old=pending.get(sourceId);
+        // The query orders descriptions using the DB collation, as the bulk reclassification RPC does.
+        if(old) {old.amount+=amount;continue;}
+        const rowKey=String(sourceId);
+        pending.set(sourceId,{rowKey,domKey:`apr_reclass_${rowKey.replace(/[^a-zA-Z0-9_-]/g,'_')}`,
+            sourceId,transId:String(row.Trans_ID||'').trim(),date:String(row.Date||'').trim(),
+            description:String(row.Description||'').trim(),project:String(row.Project||'본사').trim()||'본사',
+            operator:String(row.Operator||myInfo?.emp_name||'System').trim()||'System',amount});
+    }
+    return [...pending.values()].filter(row=>Number.isSafeInteger(row.amount));
 }
 
 function renderApprovalUnclassifiedQueue(items) {
@@ -4729,7 +4745,7 @@ function appendApprovalAccrualEntries(entries, payload) {
         Project: payload.project || '본사',
         Operator: payload.operator
     };
-    entries.push({ ...common, Type: '비용', Account: '미분류비용', Debit: amount, Credit: 0 });
+    appendApprovalExpenseDebits(entries, common, payload, amount);
     entries.push({ ...common, Type: '부채', Account: '미지급금', Debit: 0, Credit: amount });
 }
 
@@ -4766,7 +4782,6 @@ function appendApprovalWithholdingTaxEntries(entries, payload) {
     const national = Math.max(0, Math.round(Number(payload.nationalAmount || 0)));
     const local = Math.max(0, Math.round(Number(payload.localAmount || 0)));
     const common = {
-        Date: payload.date,
         Trans_ID: payload.transId,
         Project: payload.project || '본사',
         Operator: payload.operator
@@ -4778,9 +4793,10 @@ function appendApprovalWithholdingTaxEntries(entries, payload) {
         [instructorN,'강사비','국세','소득세'],[instructorL,'강사비','지방세','지방소득세']
     ]){
         if(amount<=0)continue;
+        const date = (category === '국세' ? payload.nationalDate : payload.localDate) || payload.date;
         const description=`[${kind}원천세-${category}] ${paymentMonthLabel} 지급분 ${taxName} 납부`;
-        entries.push({ ...common, Type:'부채',Account:'예수금',Description:description,Debit:amount,Credit:0 });
-        entries.push({ ...common, Type:'자산',Account:'보통예금',Description:description,Debit:0,Credit:amount,Evidence_Type:'금융거래' });
+        entries.push({ ...common, Date:date, Type:'부채',Account:'예수금',Description:description,Debit:amount,Credit:0 });
+        entries.push({ ...common, Date:date, Type:'자산',Account:'보통예금',Description:description,Debit:0,Credit:amount,Evidence_Type:'금융거래' });
     }
 } // End of appendApprovalWithholdingTaxEntries
 
@@ -4794,9 +4810,21 @@ function appendApprovalImmediateExpenseEntries(entries, payload) {
         Project: payload.project || '본사',
         Operator: payload.operator
     };
-    entries.push({ ...common, Type: '비용', Account: '미분류비용', Debit: amount, Credit: 0 });
+    appendApprovalExpenseDebits(entries, common, payload, amount);
     entries.push({ ...common, Type: '자산', Account: '보통예금', Debit: 0, Credit: amount, Evidence_Type: '금융거래' });
 } // End of appendApprovalImmediateExpenseEntries
+
+function appendApprovalExpenseDebits(entries, common, payload, amount) {
+    if (!payload.expenseItems) {
+        entries.push({ ...common, Type:'비용', Account:'미분류비용', Debit:amount, Credit:0 });
+        return;
+    }
+    const lines = payload.expenseItems;
+    if (!lines.length || lines.some(row=>!Number.isSafeInteger(row.amount)||row.amount<=0)
+        || lines.reduce((sum,row)=>sum+row.amount,0)!==amount) throw new Error('지출 항목의 차변 합계와 대변 금액이 일치하지 않습니다.');
+    entries.push(...lines.map(row=>({...common, Type:row.account_type, Account:row.account,
+        Description:row.label?`${common.Description} · ${row.label}`:common.Description, Debit:row.amount, Credit:0})));
+}
 
 function appendApprovalInventoryPurchaseEntries(entries, payload) {
     const common = {
@@ -4896,6 +4924,16 @@ function calculateAccountingApprovalAdjustmentBalance(originalDoc, rows) {
     };
 } // End of calculateAccountingApprovalAdjustmentBalance
 
+function mayAutoReduceItemizedExpense(originalDoc, journalRows) {
+    const items=originalDoc.expense_snapshot?.items;
+    const sourceId=`APR-${originalDoc.id}`;
+    if (!Array.isArray(items) || items.length!==1 || journalRows.length!==2
+        || journalRows.some(row=>row.Trans_ID!==sourceId)
+        || !isRecordedApprovalExpenseGroup(journalRows)) return false;
+    const debit=journalRows.find(row=>Number(row.Debit)>0);
+    return debit?.Account==='미분류비용' && debit?.Type==='비용';
+}
+
 async function validateAccountingApprovalAdjustmentDoc(doc) {
     const adjustmentType = getAccountingApprovalAdjustmentType(doc);
     if (!adjustmentType) return { ok: true, adjustmentType: '', originalDoc: null, balance: null };
@@ -4908,7 +4946,7 @@ async function validateAccountingApprovalAdjustmentDoc(doc) {
     const coopId = String(myInfo?.coop_id || '').trim();
     const { data: originalDoc, error: originalError } = await _supabase
         .from('ref_approval')
-        .select('id,doc_type,status,amount,title,expense_snapshot')
+        .select('id,doc_type,status,amount,title,expense_snapshot,salary_ledger_snapshot')
         .eq('coop_id', coopId || '00000000-0000-0000-0000-000000000000')
         .eq('id', originalId)
         .maybeSingle();
@@ -4917,6 +4955,21 @@ async function validateAccountingApprovalAdjustmentDoc(doc) {
     }
     if (String(originalDoc.doc_type || '').trim() !== '지출결의' || !ACCOUNTING_APPROVAL_ADJUSTMENT_COMPLETED_STATUSES.includes(String(originalDoc.status || '').trim())) {
         return { ok: false, reason: '완료된 일반 지출결의만 증액·감액할 수 있습니다.', adjustmentType, originalDoc, balance: null };
+    }
+    let originalExecution=null;
+    const itemizedReduction=adjustmentType==='decrease' && hasItemizedOrdinaryApproval(originalDoc);
+    if (itemizedReduction) {
+        const transId=`APR-${originalId}`, reclassId=`APR-RCLS-${originalId}`;
+        const {data,error}=await _supabase.from('ac_journal').select('Trans_ID,Type,Account,Debit,Credit,expense_execution')
+            .eq('coop_id',coopId).in('Trans_ID',[transId,reclassId]).order('Trans_ID').limit(3);
+        if(error||!Array.isArray(data))return {ok:false,reason:'원전표의 계정과목을 다시 확인해 주세요.',adjustmentType,originalDoc};
+        originalExecution=data.find(row=>row.Trans_ID===transId&&row.expense_execution)?.expense_execution||null;
+        const originalMethod=originalExecution?.actual_method || normalizeApprovalExpenseSnapshot(originalDoc).payment_method;
+        // Card refunds still go through the existing case-linked refund workflow.
+        if (!['check_card','credit_card'].includes(originalMethod) && !mayAutoReduceItemizedExpense(originalDoc,data)) {
+            return {ok:false,reason:'원전표에서 감액할 항목·계정과 금액을 확인한 뒤 회계 정정으로 처리해 주세요.',
+                adjustmentType,originalDoc,balance:null};
+        }
     }
 
     const { data: adjustmentRows, error: adjustmentError } = await _supabase
@@ -4930,8 +4983,7 @@ async function validateAccountingApprovalAdjustmentDoc(doc) {
     if (adjustmentError) {
         return { ok: false, reason: `누적 증감액 조회 실패: ${adjustmentError.message}`, adjustmentType, originalDoc, balance: null };
     }
-    let originalExecution=null;
-    if(adjustmentType==='decrease'&&!window.ExpoRuntimeBridge&&window.CoopExpenseExecution) {
+    if(adjustmentType==='decrease'&&!itemizedReduction&&!window.ExpoRuntimeBridge&&window.CoopExpenseExecution) {
         const {data,error}=await _supabase.from('ac_journal').select('expense_execution').eq('coop_id',coopId)
             .eq('Trans_ID',`APR-${originalId}`).not('expense_execution','is',null).limit(1);
         if(error)return {ok:false,reason:'원전표 실제 집행 내역을 다시 확인해 주세요.',adjustmentType,originalDoc};
@@ -4985,10 +5037,14 @@ function getApprovalMergedText(doc) {
     return `${doc?.doc_type || ''} ${doc?.title || ''} ${doc?.content || ''}`.replace(/\s+/g, ' ').trim();
 }
 
+function hasItemizedOrdinaryApproval(doc) {
+    return window.CoopExpenseExecution?.hasItems(doc) === true;
+}
+
 function isInsuranceApproval(doc) {
     const snapshot = normalizeApprovalExpenseSnapshot(doc);
     return snapshot.expense_sub_type === '4대보험'
-        || /4대보험/.test(getApprovalMergedText(doc));
+        || (!hasItemizedOrdinaryApproval(doc) && /4대보험/.test(getApprovalMergedText(doc)));
 }
 
 function isWithholdingTaxApproval(doc) {
@@ -4996,7 +5052,7 @@ function isWithholdingTaxApproval(doc) {
     const merged = getApprovalMergedText(doc);
     return snapshot.expense_sub_type === '원천세'
         || String(doc?.doc_type || '').trim() === '지출결의(원천세)'
-        || (!isSalaryExpenseApproval(doc) && /원천세|근로소득세/u.test(merged));
+        || (!hasItemizedOrdinaryApproval(doc) && !isSalaryExpenseApproval(doc) && /원천세|근로소득세/u.test(merged));
 } // End of isWithholdingTaxApproval
 
 function parseApprovalWithholdingPaymentMonth(doc) {
@@ -5113,7 +5169,7 @@ async function buildAccountingWithholdingTaxState(doc) {
 
 function isSalaryLikeApproval(doc) {
     const merged = getApprovalMergedText(doc).toLowerCase();
-    return !isInsuranceApproval(doc) && !isWithholdingTaxApproval(doc) && /급여|salary|퇴직연금|인건비/.test(merged);
+    return !hasItemizedOrdinaryApproval(doc) && !isInsuranceApproval(doc) && !isWithholdingTaxApproval(doc) && /급여|salary|퇴직연금|인건비/.test(merged);
 }
 
 function isSalaryExpenseApproval(doc) {
@@ -5552,6 +5608,29 @@ function appendApprovalInsuranceEntries(entries, payload) {
     });
 }
 
+async function readApprovalExpensePlanAccounts(owner) {
+    const abort = new AbortController();
+    let timer;
+    try {
+        const request = _supabase.rpc('list_approval_expense_accounts');
+        const query = typeof request.abortSignal==='function'?request.abortSignal(abort.signal):request;
+        const result = await Promise.race([query,new Promise((_,reject)=>{
+            timer=setTimeout(()=>{abort.abort();reject(Error('EXPENSE_ITEM_ACCOUNTS_TIMEOUT'));},10000);
+        })]);
+        if(owner!==myInfo || !accountingDataAuthorized || !canPerform('accounting.edit') || result.error || !Array.isArray(result.data))
+            throw Error('EXPENSE_ITEM_ACCOUNTS_UNAVAILABLE');
+        // IDs are serialized by the RPC; matching an item ID never substitutes another account.
+        return new Map(result.data.map(row=>[String(row.id),row]));
+    } finally { clearTimeout(timer); }
+}
+
+function formatApprovalSyncExpenseItems(plans) {
+    return plans.filter(plan=>plan.expenseItems?.length).flatMap(plan=>[
+        `  · ${plan.description} (${plan.amount.toLocaleString('ko-KR')}원)`,
+        ...plan.expenseItems.map((row,i)=>`    ${i+1}. ${row.label?`${row.label} · `:''}${row.account} ${row.amount.toLocaleString('ko-KR')}원${row.unclassified?' (계정과목 확인 필요)':''}`)
+    ]);
+}
+
 async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) {
     const closingModule=window.CoopWithholdingPayment,closeCoop=myInfo?.coop_id;
     const checkPaymentPeriod=closingModule?.createPeriodChecker
@@ -5584,6 +5663,8 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
         ? options.existingSalaryPaymentMonths
         : new Set(Array.isArray(options.existingSalaryPaymentMonths) ? options.existingSalaryPaymentMonths : []);
     const inventoryReviewsById = new Map();
+    const expenseAccountOwner = myInfo;
+    let expenseAccountRead;
     if ((docs || []).some((doc) => doc?.expense_snapshot?.inventory_purchase?.enabled === true
             && doc.expense_snapshot.inventory_purchase.accounting_mode === 'gross_v2')) {
         const inventoryResult = await _supabase.rpc('accounting_asset_overview');
@@ -5685,7 +5766,7 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
             }
             const tax = withholdingState.data;
             const payment = options.withholdingPayments?.get(String(doc.id));
-            const paymentError = window.CoopWithholdingPayment.validate(payment, fallbackDate);
+            const paymentError = window.CoopWithholdingPayment.validate(payment, fallbackDate, tax);
             if (paymentError || payment?.signature !== window.CoopWithholdingPayment.signature(doc, tax)) {
                 blockedDocs.push({
                     id: doc?.id,
@@ -5694,7 +5775,15 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 });
                 continue;
             }
-            const periodMessage = await checkPaymentPeriod(payment.date);
+            const { nationalDate, localDate } = window.CoopWithholdingPayment.dates(payment);
+            const paymentDates = [...new Set([
+                tax.nationalAmount > 0 ? nationalDate : '',
+                tax.localAmount > 0 ? localDate : ''
+            ].filter(Boolean))];
+            const periodMessage = (await Promise.all(paymentDates.map(checkPaymentPeriod)))
+                .map((message, index) => message && (paymentDates.length > 1
+                    ? `${paymentDates[index] === nationalDate ? '국세' : '지방세'} 납부일: ${message}`
+                    : message)).find(Boolean);
             if (periodMessage) {
                 blockedDocs.push({ id: doc.id, label, reason: periodMessage });
                 continue;
@@ -5709,7 +5798,9 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 paymentMonth: tax.paymentMonth,
                 salaryMonth: tax.salaryMonth,
                 filingMonth: tax.filingMonth,
-                date: payment.date,
+                date: nationalDate || localDate,
+                nationalDate,
+                localDate,
                 description: label,
                 transId,
                 project: '본사',
@@ -5977,9 +6068,23 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 : paymentMethod === 'credit_card'
                     ? '[전자결재-카드]'
                     : '[전자결재-지급]';
+            const effectiveAmount=managed?effectivePayment.amount:amount;
+            let expenseItems;
+            if (hasItemizedOrdinaryApproval(doc)) {
+                if (!expenseAccountOwner?.coop_id || doc.coop_id!==expenseAccountOwner.coop_id) {
+                    blockedDocs.push({id:doc.id,label:descBase,reason:'현재 조합의 결재 문서가 아닙니다.'});
+                    continue;
+                }
+                let accounts;
+                try { accounts=await (expenseAccountRead ||= readApprovalExpensePlanAccounts(expenseAccountOwner)); }
+                catch (_) { return {plans,blockedDocs,error:new Error('계정과목을 확인하지 못했습니다. 연동 화면을 다시 열어 주세요.')}; }
+                try { expenseItems=window.CoopExpenseExecution.resolveItems(doc,accounts,effectiveAmount); }
+                catch(error) { blockedDocs.push({id:doc.id,label:descBase,reason:error.message});continue; }
+            }
             plans.push({
                 kind: approvalKind,
-                amount: managed?effectivePayment.amount:amount,
+                amount: effectiveAmount,
+                ...(expenseItems?{expenseItems}:{}),
                 ...(managed?{initialExpense:true,approvedAmount:effectivePayment.approved,execution:effectivePayment.execution,
                     receiptFile:effectivePayment.receiptFile,receiptDocument:effectivePayment.receiptFile?{id:doc.id,coop_id:doc.coop_id}:null}:{}),
                 date: journalDate,
@@ -9896,7 +10001,8 @@ function confirmSync(type) {
                 `- 두루누리 직원 자동 배분: ${previewPlanResult.durunuriEmployeeCount || 0}명 (지원금 입력 문서만)`,
                 `- 급여 발생전표: ${previewPlanResult.salaryAccrualCount || 0}건 (귀속월 말 비용·공제·회사부담분)`,
                 `- 원천세 납부전표: ${previewPlanResult.withholdingTaxCount || 0}건 (차)예수금 / (대)보통예금, 급여·강사비 및 국세·지방세 구분`,
-                ...previewPlanResult.plans.filter(plan => plan.kind === 'withholding_tax').map(plan => `  · ${plan.description}: 실제 납부일 ${plan.date}`),
+                ...previewPlanResult.plans.filter(plan => plan.kind === 'withholding_tax').map(plan =>
+                    `  · ${plan.description}: ${window.CoopWithholdingPayment.dateSummary({ ...plan, split: true })}`),
                 `- 지급전표(급여/일반지출): ${previewPlanResult.paymentCount}건 (차)미지급금 또는 비용/(대)보통예금`,
                 ...previewPlanResult.plans.filter(plan => plan.kind === 'payment' && plan.salaryMonth)
                     .map(plan => `  · ${plan.salaryMonth} 급여: 확인한 실제 지급일 ${plan.date}`),
@@ -9908,9 +10014,10 @@ function confirmSync(type) {
                     ...(plan.receiptFile?[`    새 영수증: ${plan.receiptFile.name}`]:
                         plan.execution.receipt_index==null?[]:[`    영수증: 결재 첨부 ${plan.execution.receipt_index+1}번`])
                 ]),
+                ...formatApprovalSyncExpenseItems(previewPlanResult.plans),
                 `- 재고 입고 매입전표: ${previewPlanResult.inventoryPurchaseCount || 0}건 · 취득원가 ${(previewPlanResult.inventoryPurchaseCostTotal || 0).toLocaleString()}원 · 공제 매입세액 ${(previewPlanResult.inventoryInputVatTotal || 0).toLocaleString()}원`,
-                `- 일반 지출 발생전표: ${previewPlanResult.accrualCount}건 (차)미분류비용/(대)미지급금`,
-                `- 체크카드 즉시지출전표: ${previewPlanResult.checkCardCount}건 (차)미분류비용/(대)보통예금`,
+                `- 일반 지출 발생전표: ${previewPlanResult.accrualCount}건 (차)비용·지정 계정/(대)미지급금`,
+                `- 체크카드 즉시지출전표: ${previewPlanResult.checkCardCount}건 (차)비용·지정 계정/(대)보통예금`,
                 `- 증액결의: ${previewPlanResult.adjustmentIncreaseCount || 0}건 (원결재 결제수단 기준 추가 전표)`,
                 `- 감액결의: ${previewPlanResult.adjustmentDecreaseCount || 0}건 (원결재 전표의 반대 방향)`,
                 `- 출자금 반환·배당금·포인트 정산 승인전표: ${previewPlanResult.payoutApprovalCount || 0}건 (확정액/원천세/미지급금)`,
@@ -9979,8 +10086,8 @@ function confirmSync(type) {
                     if(paymentScope.identity===accountingReadIdentity())await rollbackApprovalSyncWrites([],salarySupportWrite.ids,[]);
                     return;
                 }
-                const expenseSignature=plans=>JSON.stringify(plans.filter(p=>p.initialExpense)
-                    .map(p=>[p.transId,p.kind,p.amount,p.approvedAmount,p.description,p.date,p.execution,Boolean(p.receiptFile)]).sort());
+                const expenseSignature=plans=>JSON.stringify(plans.filter(p=>p.initialExpense||p.expenseItems)
+                    .map(p=>[p.transId,p.kind,p.amount,p.approvedAmount,p.description,p.date,p.execution,Boolean(p.receiptFile),p.expenseItems]).sort());
                 const previewReceiptFiles=new Map(previewPlanResult.plans.map(p=>[p.transId,p.receiptFile]));
                 if(!runPlanResult.error&&(expenseSignature(runPlanResult.plans)!==expenseSignature(previewPlanResult.plans)
                     ||runPlanResult.plans.some(p=>p.receiptFile&&p.receiptFile!==previewReceiptFiles.get(p.transId)))) {
@@ -9997,6 +10104,14 @@ function confirmSync(type) {
                 if (salaryPaymentPlanSignature(runPlanResult.plans) !== salaryPaymentPlanSignature(previewPlanResult.plans)) {
                     await rollbackApprovalSyncWrites([], salarySupportWrite.ids, []);
                     return notify('급여 지급 확인값 변경', '미리보기 후 급여 결재 또는 지급전표가 바뀌었습니다. 전자결재 연동을 다시 열어 확인해 주세요.');
+                }
+                const withholdingPlanSignature = (plans) => JSON.stringify(plans
+                    .filter(plan => plan.kind === 'withholding_tax')
+                    .map(plan => [plan.transId, plan.amount, plan.nationalAmount, plan.localAmount,
+                        plan.instructorNational, plan.instructorLocal, plan.paymentMonth, plan.nationalDate, plan.localDate]).sort());
+                if (withholdingPlanSignature(runPlanResult.plans) !== withholdingPlanSignature(previewPlanResult.plans)) {
+                    await rollbackApprovalSyncWrites([], salarySupportWrite.ids, []);
+                    return notify('원천세 납부 다시 확인', '미리보기 후 원천세 결재, 납부일의 결산 마감 상태 또는 기존 전표가 바뀌었습니다. 전자결재 연동을 다시 열어 확인해 주세요.');
                 }
                 const inventoryPlanSignature = (plans) => (plans || [])
                     .filter((plan) => plan.kind === 'inventory_purchase')
@@ -10132,6 +10247,8 @@ function confirmSync(type) {
                         await rollbackApprovalSyncWrites([], salarySupportWrite.ids, []);
                         const error=insertResult.error;
                         const hint={
+                            WITHHOLDING_PAYMENT_DATE_INVALID:'국세·지방세 실제 납부일을 다시 확인해 주세요.',
+                            WITHHOLDING_PAYMENT_PERIOD_CLOSED:'국세·지방세 납부일 중 결산이 마감된 날짜가 있습니다. 연동을 다시 열어 확인해 주세요.',
                             EXPENSE_EXECUTION_OVER_LIMIT:'승인금액을 초과했습니다. 증액결의를 확인해 주세요.',
                             EXPENSE_EXECUTION_EXISTS:'이미 연동된 지출결의가 있습니다. 연동을 다시 열어 확인해 주세요.',
                             EXPENSE_EXECUTION_METHOD:'실제 결제수단이나 등록 카드가 바뀌었습니다. 다시 선택해 주세요.',
@@ -10140,6 +10257,7 @@ function confirmSync(type) {
                             EXPENSE_RECEIPT_ACCESS:'영수증을 연결할 권한이나 결재 상태가 바뀌었습니다. 연동을 다시 열어 주세요.',
                             EXPENSE_EXECUTION_CHANGED:'승인 내용이 바뀌었습니다. 연동을 다시 열어 확인해 주세요.',
                             EXPENSE_EXECUTION_REFUND_LIMIT:'원전표 실제 집행액보다 큰 금액을 감액할 수 없습니다.',
+                            EXPENSE_EXECUTION_ITEMIZED_REDUCTION_REVIEW:'원전표에서 감액할 항목·계정과 금액을 확인한 뒤 회계 정정으로 처리해 주세요.',
                             EXPENSE_EXECUTION_CARD_REFUND:'실제 카드 거래의 감액은 카드 환급에서 진행해 주세요.',
                             EXPENSE_EXECUTION_BANK_REFUND:'원전표는 계좌이체 거래입니다.'
                         }[error.message];
@@ -11092,6 +11210,20 @@ function deleteTxByButton(buttonEl) {
     deleteTx(id, transId);
 }
 
+function withholdingHistoryDateLabel(transId, rows) {
+    if (!/^APR-[1-9][0-9]{0,17}$/.test(transId) || !rows.length) return '';
+    const taxDates = new Map([['국세', new Set()], ['지방세', new Set()]]);
+    for (const row of rows) {
+        const tax = /^\[(?:급여|강사비)원천세-(국세|지방세)\] /.exec(String(row.Description || ''))?.[1];
+        const date = String(row.Date || '');
+        if (!tax || !window.CoopWithholdingPayment.validDate(date)) return '';
+        taxDates.get(tax).add(date);
+    }
+    if (new Set([...taxDates.values()].flatMap(dates => [...dates])).size < 2) return '';
+    return [...taxDates].filter(([, dates]) => dates.size > 0)
+        .map(([tax, dates]) => `${tax} ${[...dates].sort().join(' / ')}`).join(' · ');
+}
+
 function buildDoubleEntryHistory(rows) {
     const grouped = new Map();
     (rows || []).forEach((row, index) => {
@@ -11214,6 +11346,7 @@ function buildDoubleEntryHistory(rows) {
             id: group.id,
             transId: group.transId,
             date: String(representative.History_Display_Date ?? representative.Date ?? ''),
+            withholdingDates: withholdingHistoryDateLabel(group.transId, group.rows),
             deleteLocked: group.rows.some(row => row.History_Delete_Locked === true) || /^(CLOSE-|OPEN-|SAL-)/.test(group.transId),
             description: cleanHistoryDescription(representative.Description || ''),
             rawDescription: accountingHistoryToPlainText(representative.Description || ''),
@@ -11252,7 +11385,7 @@ function renderHistoryDouble(rows, completePage = false) {
     }
 
     items.forEach((item) => {
-        const safeDate = escapeHtml(item.date || '-');
+        const safeDate = escapeHtml(item.withholdingDates || item.date || '-');
         const readable = window.CoopAccountingHistory.describe(item);
         const safeDesc = escapeHtml(item.rawDescription || item.description || '일반 전표');
         const safeTitle = escapeHtml(readable.title || item.rawDescription || item.description || '일반 전표');
@@ -11311,8 +11444,12 @@ function renderHistoryDouble(rows, completePage = false) {
             : '';
         const transMeta = safeRelatedTransIds || safeTransId;
         const dateTransIds = [...new Set([item.transId, ...item.relatedTransIds].filter(Boolean))];
-        const editButton = canPerform('accounting.edit') && item.transId
+        // The common typo editor changes every row to one date; keep these
+        // paired bank postings intact. The existing whole-group relink remains available when deletable.
+        const editButton = canPerform('accounting.edit') && item.transId && !item.withholdingDates
             ? `<button class="btn btn-sm btn-outline-primary" data-history-process data-trans-ids="${escapeHtml(JSON.stringify(dateTransIds))}" ${item.execution?'data-execution-locked="true"':''} onclick="editJournalDateByButton(this)">${item.execution?'날짜 수정':'수정'}</button>` : '';
+        const withholdingCorrection = item.withholdingDates && deleteButton
+            ? '<div class="small mt-1 history-plain-description">납부일 정정은 이 전표를 삭제한 뒤 다시 연동해 주세요.</div>' : '';
         const transactionCountMeta = item.actualTransactionCount > 1 ? ` · 실제 전표 ${item.actualTransactionCount}건` : '';
 
         el.innerHTML += `
@@ -11324,6 +11461,7 @@ function renderHistoryDouble(rows, completePage = false) {
                         <div class="small text-muted mt-1 history-plain-description">${safeDate} · 작성자 ${safeOperator}${transMeta ? ` · 전표 ${transMeta}` : ''}${transactionCountMeta} · 분개 ${item.rowCount}행</div>
                         ${detailHtml}
                         ${executionHtml}
+                        ${withholdingCorrection}
                         ${receiptHtml}
                         ${classificationNote}
                     </div>

@@ -1,4 +1,4 @@
-/* v1.1.0 — 승인 문서와 별도로 실제 결제 및 영수증을 연결한다. */
+/* v1.2.0 — 승인 항목별 회계 연동과 실제 결제 확인을 분리한다. */
 (function (root) {
     'use strict';
     const methods = { bank: '계좌이체', check_card: '체크카드', credit_card: '신용카드' };
@@ -11,13 +11,49 @@
         return Number.isSafeInteger(n) && n <= 999999999999999 ? n : null;
     };
     const format = n => n.toLocaleString('ko-KR') + '원';
+    const accountTypes = Object.freeze(['비용','자산','부채']);
+    const ordinaryMarkers=(doc)=>{
+        const s=doc?.expense_snapshot || {};
+        return doc?.doc_type==='지출결의' && !doc.salary_ledger_snapshot
+            && (!s.expense_sub_type || s.expense_sub_type==='일반')
+            && (!s.adjustment_type || s.adjustment_type==='new')
+            && !s.original_approval_id && !s.payout && !s.insurance && !s.withholding_tax
+            && !s.instructor_tax && s.inventory_purchase?.enabled!==true;
+    };
+    // An explicit itemized ordinary form outranks the legacy title heuristics.
+    // Still check the item structure and approved total before any entry is posted.
+    const hasItems=doc=>ordinaryMarkers(doc) && Object.hasOwn(doc?.expense_snapshot || {},'items');
+    const blocksItemAmountChange=doc=>hasItems(doc) && Array.isArray(doc.expense_snapshot.items) && doc.expense_snapshot.items.length>1;
+    const itemDifferenceMessage='여러 항목의 결재는 실제 결제수단만 변경할 수 있습니다. 금액이 다르면 항목별 금액을 확인하고 변경된 금액의 결재를 먼저 반영해 주세요.';
+    function resolveItems(doc, accounts, actualAmount) {
+        if (!hasItems(doc)) return null;
+        const approved=won(doc.amount), source=doc.expense_snapshot.items;
+        if(!approved || !Array.isArray(source) || !source.length) throw Error('승인된 지출 항목을 확인할 수 없습니다. 결재 문서를 다시 확인해 주세요.');
+        const total=won(actualAmount);
+        if(!total || (source.length>1 && total!==approved)) throw Error(itemDifferenceMessage);
+        const items=source.map(row=>{
+            if(!row || typeof row!=='object' || Array.isArray(row) || typeof row.amount!=='number' || won(row.amount)!==row.amount)
+                throw Error('승인된 지출 항목의 금액이 올바르지 않습니다.');
+            const label=typeof row.label==='string'?row.label.trim():'';
+            if(source.length>1 && !label) throw Error('승인된 지출 항목의 내역이 빠져 있습니다.');
+            // Re-check the exact selected ID, name and type against the current cooperative.
+            const master=accounts?.get(String(row.account_id ?? ''));
+            const valid=!!master && master.item===row.account && master.type===row.account_type
+                && accountTypes.includes(master.type) && master.item!=='미분류비용';
+            return {label,account:valid?master.item:'미분류비용',account_type:valid?master.type:'비용',
+                amount:row.amount,unclassified:!valid,account_id:valid?String(master.id):null};
+        });
+        if(items.reduce((sum,row)=>sum+row.amount,0)!==approved) throw Error('승인된 항목의 합계와 결재 금액이 일치하지 않습니다.');
+        if(items.length===1) items[0].amount=total;
+        return items;
+    }
     const eligible = doc => {
         const s = doc?.expense_snapshot || {};
-        return doc?.doc_type === '지출결의' && !doc.salary_ledger_snapshot
+        return hasItems(doc) || (doc?.doc_type === '지출결의' && !doc.salary_ledger_snapshot
             && (!s.expense_sub_type || s.expense_sub_type === '일반')
             && (!s.adjustment_type || s.adjustment_type === 'new')
             && !s.original_approval_id && !s.payout && !s.insurance && !s.withholding_tax && s.inventory_purchase?.enabled !== true
-            && !/급여|salary|퇴직연금|인건비|4대보험|원천세|근로소득세/i.test(`${doc.title || ''} ${doc.content || ''}`);
+            && !/급여|salary|퇴직연금|인건비|4대보험|원천세|근로소득세/i.test(`${doc.title || ''} ${doc.content || ''}`));
     };
     const cardChoices = (doc, cards) => cards.filter(c => c.coop_id === doc.coop_id && c.card_alias
         && ['check_card','credit_card'].includes(c.card_type));
@@ -90,6 +126,7 @@
         if (!approved) throw Error('승인금액을 확인해 주세요.');
         const draft=selectedDraft(input);
         const actual=draft.different ? won(draft.amount) : approved;
+        if(draft.different && blocksItemAmountChange(doc) && actual!==approved) throw Error(itemDifferenceMessage);
         if (!actual) throw Error('실제 집행액을 1원 이상으로 입력해 주세요.');
         if (actual>approved) throw Error('승인금액을 초과했습니다. 원결재에 연결한 증액결의를 먼저 완료해 주세요.');
         const reason=String(draft.reason||'').trim(), confirmedSource=sourceMethod(doc);
@@ -200,8 +237,10 @@
         const card=field('실제로 사용한 카드','Card','select','form-select');add(card.input,'','카드 선택');
         for (const c of cardChoices(doc,cards)) add(card.input,c.card_alias,`${c.card_alias} · ${methods[c.card_type]}`);
         card.input.value=state.card;
+        const manualSplit=blocksItemAmountChange(doc);
+        if(manualSplit)state.different=false;
         const flag=option('결제금액 다름','Different',state.different);
-        const amount=field('실제 결제금액','Amount','input','form-control');amount.input.inputMode='numeric';amount.input.autocomplete='off';amount.input.maxLength=20;amount.input.value=state.amount;
+        const amount=field('실제 결제금액','Amount','input','form-control');amount.input.inputMode='numeric';amount.input.autocomplete='off';amount.input.maxLength=20;amount.input.setAttribute('data-number-group','');amount.input.setAttribute('min','1');amount.input.setAttribute('step','1');amount.input.value=state.amount;
         const reason=field('차액 사유','Reason','textarea','form-control');reason.input.rows=2;reason.input.maxLength=500;reason.input.value=state.reason;
         const attachments=receiptChoices(doc);
         const receipt=field('실제 결제 영수증','Receipt','select','form-select');add(receipt.input,'','선택 안 함');
@@ -219,7 +258,8 @@
         adjustments.append(methodFlag.wrap,method.wrap,card.wrap,flag.wrap,amount.wrap,reason.wrap,receipt.wrap,receiptHint,file.wrap,status);section.append(adjustments);
         function sync() {
             const enabled=check.checked;
-            methodFlag.input.disabled=flag.input.disabled=!enabled;
+            methodFlag.input.disabled=!enabled;
+            flag.input.disabled=!enabled||manualSplit;
             const show=(f,visible)=>{f.wrap.hidden=!visible;f.input.disabled=!enabled||!visible;};
             show(method,state.methodDifferent);show(card,state.methodDifferent&&state.method==='card');
             show(amount,state.different);
@@ -228,19 +268,20 @@
             show(reason,changed);show(receipt,changed);receiptHint.hidden=!changed;
             show(file,changed&&state.receipt==='new');
             selectedFile.textContent=state.receiptFile?`선택한 파일: ${state.receiptFile.name}`:'';
-            status.textContent=over?'승인금액을 초과했습니다. 증액결의를 먼저 완료해 주세요.'
+            status.textContent=manualSplit?itemDifferenceMessage:over?'승인금액을 초과했습니다. 증액결의를 먼저 완료해 주세요.'
                 :enabled&&state.different&&actual&&actual!==approved?`연동 총액 ${format(actual)} · 차액 ${format(approved-actual)}`:'';
             status.classList.toggle('text-danger',over);
             onInput?.();
         }
         check.addEventListener('change',sync);
+        root.ERPNumberInput?.refresh?.(amount.input);
         for(const [f,key,name] of [[method,'method','change'],[card,'card','change'],[amount,'amount','input'],[reason,'reason','input'],[receipt,'receipt','change']])
-            f.input.addEventListener(name,()=>{state[key]=f.input.value;sync();});
+            f.input.addEventListener(name,()=>{state[key]=key==='amount'&&root.ERPNumberInput?root.ERPNumberInput.raw(f.input.value):f.input.value;sync();});
         methodFlag.input.addEventListener('change',()=>{state.methodDifferent=methodFlag.input.checked;sync();});
         flag.input.addEventListener('change',()=>{state.different=flag.input.checked;sync();});
-        amount.input.addEventListener('blur',()=>{const value=won(amount.input.value);if(value)state.amount=amount.input.value=value.toLocaleString('ko-KR');});
+        if (!root.ERPNumberInput) amount.input.addEventListener('blur',()=>{const value=won(amount.input.value);if(value)state.amount=amount.input.value=value.toLocaleString('ko-KR');});
         sync();
     }
-    root.CoopExpenseExecution=Object.freeze({eligible,sourceMethod,selectedDraft,assess,resolve,controls,summary,findReceipt,
+    root.CoopExpenseExecution=Object.freeze({eligible,hasItems,resolveItems,sourceMethod,selectedDraft,assess,resolve,controls,summary,findReceipt,
         uploadedReceiptPath,stageReceipt,dropStagedReceipt,readExecution,readReceiptLink,mountSummary,won,format,methods});
 })(typeof window==='undefined'?globalThis:window);
