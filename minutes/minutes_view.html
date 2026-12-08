@@ -415,9 +415,9 @@
     <link href="../shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
     <style>
         #return-to-member-portal[hidden] { display:none !important; }
-        .board-agenda-private-label { display:inline-block; max-width:100%; margin:3px 0 3px 6px; padding:3px 8px;
-            border-radius:6px; background:#fff3d5; color:#714615; font-size:15px; word-break:keep-all; }
-        html[data-theme="dark"] #detail-content .board-agenda-private-label { background:#594622; }
+        .board-agenda-private-label { display:block;box-sizing:border-box;width:fit-content;max-width:100%;margin:6px 0 2px;padding:3px 8px;
+            color:#704715;background:#fff3d5;border:1px solid #e8d3a5;border-radius:8px;font-size:15px;
+            line-height:1.45;word-break:keep-all;overflow-wrap:anywhere; }
         html[data-theme="dark"] #detail-content[data-document-type]:not([data-document-type="LIBRARY"]) {
             color-scheme: dark;
             color: var(--theme-text) !important;
@@ -427,13 +427,14 @@
             border-color: var(--theme-border) !important;
             color: var(--theme-text) !important;
         }
-        html[data-theme="dark"] #detail-content[data-document-type]:not([data-document-type="LIBRARY"]) :is(
+        html[data-theme="dark"] #detail-content[data-document-type]:not([data-document-type="LIBRARY"],[data-document-type="BOARD_MATERIAL"]) :is(
             div, p, ul, ol, li, span, b, strong, em, i, u, small, blockquote,
             table, thead, tbody, tr, th, td, h1, h2, h3, h4, h5, h6
-        ) {
+        ):not(.board-agenda-private-label) {
             border-color: var(--theme-border) !important;
             color: inherit !important;
         }
+        html[data-theme="dark"] #detail-content .board-agenda-private-label { color:#ffdfa2;background:#4a371d;border-color:#856138; }
         html[data-theme="dark"] #detail-content[data-document-type]:is(
             [data-document-type="MINUTES"],
             [data-document-type="GENERAL_ASSEMBLY"],
@@ -608,7 +609,7 @@
                 link.onerror=()=>{link.remove();reject(Error('BOARD_MATERIAL_READER'))};document.head.append(link);
             }).then(()=>import(path));
         }
-        const boardReader=()=>boardReaderRequest ||= preloadBoardReader('./board_material_reader.js?v=20261208-annex-1','sha384-1qOd9spJlzF9LgQiMIZdInGTAIwrYvBG73n2kE0K+Qhujp/U4KC484Hn3BppEKe7')
+        const boardReader=()=>boardReaderRequest ||= preloadBoardReader('./board_material_reader.js?v=20261208-board-ux-1','sha384-9/R5s1Mz99CmAzQMtOWo+YBxXf3THauVWOysDlbtFvFZvT2mjojjyq6QGIsv533p')
             .catch(error=>{boardReaderRequest=null;throw error;});
         async function canReadExecutivesOnlyDocuments(signal){
             if(!cachedSession)return false;
@@ -2159,10 +2160,10 @@
                     if(!current()||popup.closed){popup.close();return;}
                     if(!fresh?.published_at||!isBoardMaterial(fresh)||error||!Array.isArray(files))throw Error('BOARD_NOT_VISIBLE');
                     popup.document.title=fresh.title||'이사회 자료';
-                    const heading=popup.document.createElement('h1'),body=popup.document.createElement('div');
+                    const body=popup.document.createElement('div');
                     const style=popup.document.createElement('style');style.textContent=reader.boardMaterialPrintCss;
-                    heading.textContent=popup.document.title;reader.renderBoardMaterial(body,{content:fresh.content,files,print:true});
-                    popup.document.body.replaceChildren(style,heading,body);
+                    reader.renderBoardMaterial(body,{title:fresh.title,content:fresh.content,files,print:true});
+                    popup.document.body.replaceChildren(style,body);
                 }else{
                     popup.document.title=doc.title||'문서';
                     const heading=popup.document.createElement('h1');heading.textContent=popup.document.title;
@@ -2293,7 +2294,7 @@
                 const style=document.createElement('style'),body=document.createElement('div');
                 style.textContent=reader.boardMaterialPrintCss;
                 detailContent.replaceChildren(style,body);
-                documentReaderDisposers.add(reader.renderBoardMaterial(body,{content:doc.content,files,current,privacy:privacy?.data||[],
+                documentReaderDisposers.add(reader.renderBoardMaterial(body,{title:doc.title,content:doc.content,files,current,privacy:privacy?.data||[],
                     loadPdf:(file,options)=>serveBoardPdf(doc,file,options)}));
                 detailContent.dataset.documentType='BOARD_MATERIAL';
                 detailTitle.textContent=`이사회 자료 · ${doc.title||''}`;
@@ -2315,17 +2316,9 @@
                 const {data,error}=await window.ERPReadDeadline.run(
                     deadline=>supabase.rpc('get_board_original_confidential_agendas',{p_minute_id:doc.id}).abortSignal(deadline),{signal});
                 if(!detailCurrent(requestVersion)||error||!Array.isArray(data)||!data.length)return;
-                for(const item of data){
-                    const label=document.createElement('span');label.className='board-agenda-private-label';
-                    label.textContent='조합원 비공개 · 사유: '+item.reason;
-                    const destination=[...detailContent.querySelectorAll('strong,h2,h3,.source-agenda-row>span')]
-                        .find(node=>node.textContent.trim().replace(/^(?:제)?\d+(?:호|[.)])\s*/,'')===item.title);
-                    if(destination)destination.after(label);
-                    else {
-                        const info=document.createElement('p');info.append(document.createTextNode(item.title+' '),label);
-                        detailContent.append(info);
-                    }
-                }
+                const reader=await boardReader();
+                if(!detailCurrent(requestVersion)||signal?.aborted)return;
+                reader.markBoardPrivateAgendas(detailContent.querySelector('.board-material-read')||detailContent,data);
             }catch(_){/* These labels never grant access to an original document. */}
         }
         async function readMinuteDetail(targetId, signal){

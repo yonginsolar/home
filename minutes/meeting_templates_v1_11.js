@@ -144,14 +144,14 @@ export function buildBoardTextAnnex({ title, body, kind = 'GENERAL', number = 1 
   </section>`;
 }
 
-function boardScenarioAgenda(agenda, index, facilitator, includeSecretariat) {
+function boardScenarioAgenda(agenda, index, facilitator, includeSecretariat, unified=false) {
   const number = index + 1;
   const title = safe(agenda.title || '안건 제목을 입력하세요');
   const report = includeSecretariat
     ? `<p class="speaker"><strong>${safe(facilitator)}</strong> ${blocks(agenda.office_report || agenda.proposal_text || agenda.summary, '회의자료의 내용을 설명드리겠습니다.')}</p>`
     : '';
-  const note = includeSecretariat && agenda.scenario_notes ? `<p class="action"><strong>진행 참고</strong> ${blocks(agenda.scenario_notes)}</p>` : '';
-  const memo = includeSecretariat && agenda.document_notes ? `<p class="action"><strong>안건 메모</strong> ${blocks(agenda.document_notes)}</p>` : '';
+  const note = includeSecretariat && !unified && agenda.scenario_notes ? `<p class="action"><strong>진행 참고</strong> ${blocks(agenda.scenario_notes)}</p>` : '';
+  const memo = includeSecretariat && !unified && agenda.document_notes ? `<p class="action"><strong>안건 메모</strong> ${blocks(agenda.document_notes)}</p>` : '';
   const legacyVotePhrase = /^원\s*(?:\(수정\)\s*)?안대로\s*가결\s*하도록\s*하겠습니다\.?$/u;
   const defaultVoteQuestion = '말씀 나눈 내용을 바탕으로 의결하겠습니다. 더 논의할 의견이나 이의가 있으십니까?';
   const voteQuestion = legacyVotePhrase.test(String(agenda.decision_draft || '').trim())
@@ -180,12 +180,12 @@ function boardScenarioAgenda(agenda, index, facilitator, includeSecretariat) {
     ${agenda.agenda_kind === 'DECISION' ? `<p class="speaker"><strong>의장</strong> ${blocks(voteQuestion, defaultVoteQuestion)}</p><p class="speaker"><strong>의장</strong> 이의가 없다면 본 안건은 원(수정)안대로 가결되었음을 선포합니다.</p>` : ''}${note}${memo}`;
 }
 
-function boardScenario({ row, agendas, chairName, coopName, company }, includeSecretariat) {
+function boardScenario({ row, agendas, chairName, coopName, company, unifiedBoardScenario=false }, includeSecretariat) {
   const facilitator = row.facilitator_name || '사무국장';
   const agendaCounts = { REPORT: 0, DECISION: 0, DISCUSSION: 0, OTHER: 0 };
   const parts = (agendas || []).map((agenda) => {
     const kind = agendaCounts[agenda.agenda_kind] === undefined ? 'OTHER' : agenda.agenda_kind;
-    return boardScenarioAgenda(agenda, agendaCounts[kind]++, facilitator, includeSecretariat);
+    return boardScenarioAgenda(agenda, agendaCounts[kind]++, facilitator, includeSecretariat,unifiedBoardScenario);
   });
   if (!agendaCounts.DISCUSSION) {
     const firstOther = (agendas || []).findIndex(agenda => agenda.agenda_kind === 'OTHER');
@@ -193,10 +193,10 @@ function boardScenario({ row, agendas, chairName, coopName, company }, includeSe
   }
   if (!agendaCounts.OTHER) parts.push('<h2 data-board-empty-kind="OTHER">[기타 안건]</h2><p class="speaker"><strong>의장</strong> 다음은 기타 안건입니다. 더 하실 말씀이 있으신가요?</p>');
   const body = parts.join('<hr>');
-  const heading = includeSecretariat ? '실무자용 진행 시나리오' : '의장용 진행 시나리오';
+  const heading = unifiedBoardScenario?'진행 시나리오':includeSecretariat?'실무자용 진행 시나리오':'의장용 진행 시나리오';
   return `<article class="board-scenario">
     <h1>${safe(coopName)} ${safe(row.title)} ${heading}</h1>
-    ${includeSecretariat && row.document_notes ? `<p class="action"><strong>준비 메모</strong> ${blocks(row.document_notes)}</p>` : ''}
+    ${includeSecretariat && !unifiedBoardScenario && row.document_notes ? `<p class="action"><strong>준비 메모</strong> ${blocks(row.document_notes)}</p>` : ''}
     <h2>개회 선언</h2>
     <p class="speaker"><strong>의장</strong> ${blocks(row.opening_message, `바쁜 일정 중에 시간 내주셔서 고맙습니다. 재적 이사 ${Number(row.eligible_count || 0)}명 중 ____명이 참석하셔서 이사회 성원이 되었습니다.`)}</p>
     <p class="speaker"><strong>의장</strong> 그럼 지금부터 ${safe(row.title)}를 시작하겠습니다.</p>
@@ -723,6 +723,12 @@ export function buildPreMeetingDocuments(context) {
     return [
       { type: 'MATERIALS', title: `${row.title} 자료집`, content: buildAssemblyMaterials({ ...context, row }) },
       { type: 'SCENARIO', title: `${row.title} 진행 시나리오`, content: buildAssemblyScenario({ ...context, row }) }
+    ];
+  }
+  if(context.unifiedBoardScenario===true){
+    return [
+      { type: 'MATERIALS', title: `${row.title} 회의자료`, content: buildBoardMaterials({ ...context, row }) },
+      { type: 'SCENARIO', title: `${row.title} 진행 시나리오`, content: buildBoardScenario({ ...context, row }) }
     ];
   }
   return [

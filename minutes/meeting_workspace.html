@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.17.24 | 회의자료 조합원 공개 결과 확인 보완 -->
+<!-- Version: v1.17.25 | 이사회 회의자료·진행 시나리오 정리 -->
 <html lang="ko">
 <head>
   <script>window.__COOP_ROUTE_APP__ = 'erp';</script>
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261206-filing-close-1" integrity="sha384-vcCQVZ8Tu/BB8Cbby10CtH0a2kKh3as8VoZPr9/ODS0eM091f0NT1eEpXHqBI408" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.17.24 | meeting_workspace.html');</script>
+  <script>console.log('[Version] v1.17.25 | meeting_workspace.html');</script>
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
@@ -30,26 +30,53 @@
     .workspace:not(:has(>.editor:not([hidden])))>.sidebar{position:static;width:100%;max-width:800px}
     #meetingDetailStatus{margin-bottom:12px;line-height:1.6;overflow-wrap:anywhere}
     body[data-guided-stage] .step-tabs{display:none}
-    #boardMaterialActions{flex:1 0 100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    #boardMaterialActions{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-block:0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft,var(--card));color:var(--ink)}
     .board-privacy-fields{grid-column:1/-1;min-width:0}
-    .board-privacy-options:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,224px),1fr));gap:8px;margin-top:8px}
-    .board-privacy-choice,.board-publication-annexes label{display:flex;align-items:center;gap:8px;font-size:15px;word-break:keep-all}
-    .board-privacy-choice input,.board-publication-annexes input[type=checkbox]{width:18px;height:18px;flex:none}
+    .board-privacy-options:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,224px),1fr));gap:8px;margin-block-start:8px;margin-inline-start:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft,var(--card))}
+    .board-privacy-options label{margin:0}
+    .board-agenda-scenario-notes{grid-column:1/-1;min-width:0}
+    .board-agenda-scenario-notes > summary{cursor:pointer;padding:5px 0;color:var(--muted);font-size:15px;font-weight:700}
+    .board-agenda-scenario-notes .field{margin-block-start:8px}
+    .board-privacy-choice{display:flex;align-items:center;gap:8px;font-size:15px;word-break:keep-all}
+    .board-privacy-choice input[type=checkbox],.board-publication-annexes input[type=checkbox],#includeScenarioNotes{width:18px;height:18px;flex:none;margin:0;padding:0}
     .board-publication-annexes:not([hidden]){display:grid;gap:6px;margin:8px 0;max-height:min(23vh,12rem);overflow:auto}
-    .board-publication-choice{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;padding:5px 6px;border-bottom:1px solid var(--line);min-width:0;font-size:15px;overflow-wrap:anywhere}
-    .board-publication-choice strong{flex:1 1 13rem;min-width:0}
-    .board-publication-choice :is(select,input[type=text]){font:inherit;max-width:100%;min-width:0}
+    .board-publication-choice{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:6px;border-bottom:1px solid var(--line);min-width:0;font-size:15px;overflow-wrap:anywhere}
+    .board-publication-choice__title{min-width:0;line-height:1.35}
+    .board-publication-choice__controls{display:grid;grid-template-columns:max-content minmax(0,11.5rem);align-items:center;gap:6px 8px;min-width:0}
+    .board-publication-choice__controls .board-privacy-choice{white-space:nowrap;margin:0}
+    .board-publication-choice__controls :is(select,input[type=text]){font:inherit;max-width:100%;min-width:0;min-height:40px}
+    .board-publication-choice__controls input[type=text]{grid-column:2}
+    @media(min-width:768px){
+      .board-publication-choice__controls:has(input[type=text]:not([hidden])){grid-template-columns:max-content minmax(8rem,11.5rem) minmax(8rem,10rem)}
+      .board-publication-choice__controls input[type=text]{grid-column:3}
+    }
+    @media(max-width:767px){
+      .board-publication-choice{grid-template-columns:minmax(0,1fr)}
+      .board-publication-choice__controls{grid-template-columns:max-content minmax(0,1fr)}
+      .board-privacy-options:not([hidden]){margin-inline-start:6px}
+    }
     #boardPublicationPreviewViews{display:flex;gap:6px;flex-wrap:wrap;margin-block:6px}
     #boardPublicationPreviewViews .btn{min-height:44px;white-space:normal}
     #boardPublicationPreviewViews [aria-pressed=true]{background:var(--soft,#eaf1fa);border-color:var(--line,#b8cce2);color:var(--ink,#163851);font-weight:800}
     #boardAgendaState{color:var(--muted);font-size:max(var(--erp-reading-min,0px),13px)}
     #boardAgendaState[data-changed]{color:var(--ink);font-weight:700}
-    #boardMaterialTools{flex-basis:100%;min-width:0}
-    #boardMaterialTools summary{cursor:pointer;width:max-content;max-width:100%;padding:5px 0;color:var(--muted);font-weight:700}
-    #boardMaterialToolsMenu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:460px;margin-top:5px;align-items:stretch}
-    #boardMaterialToolsMenu .btn{width:100%;min-width:0;min-height:38px;white-space:normal}
+    #boardMaterialTools{position:relative;min-width:0}
+    #boardMaterialTools>summary{cursor:pointer;min-height:40px;display:list-item;list-style:revert;box-sizing:border-box;padding:8px 10px;color:var(--ink);font-weight:700;white-space:nowrap}
+    #boardMaterialToolsMenu{position:absolute;inset-block-start:calc(100% + 6px);inset-inline-end:0;z-index:6;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(420px,calc(100vw - 48px));padding:10px;box-sizing:border-box;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0f172a26;align-items:stretch}
+    #boardMaterialToolsMenu .btn{width:100%;min-width:0;min-height:40px;white-space:normal}
+    #boardMaterialToolsMenu #materials-chatgpt-guide{grid-column:1/-1;margin:0}
+    @media(max-width:767px){
+      #boardMaterialTools{position:static}
+      #documentActionBar{position:relative}
+      #boardMaterialToolsMenu{inset-inline:0;width:auto}
+    }
+    body[data-board-materials] #boardPublicationBar:not([hidden]){display:contents}
+    body[data-board-materials] #boardPublicationStatus:not([data-detail]){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    body[data-board-materials] #boardPublicationStatus[data-detail]{flex:0 0 100%;order:1;color:var(--muted)}
     body[data-board-materials] #editDocumentButton{border-color:var(--line);background:var(--card);color:var(--ink)}
-    body[data-board-materials] #documentEditStatus[data-idle]{display:none}
+    body[data-board-materials] #documentEditBar:has(#documentEditStatus[data-idle]),body[data-board-materials]:not([data-board-editing]) [data-panel=documents] .rich-toolbar{display:none}
+    body[data-board-materials] #documentActionBar .draft-sync{display:none}
+    #includeScenarioNotesOption:not([hidden]){display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--ink);font-size:15px;word-break:keep-all;min-height:40px}
     body[data-guided-stage="outcome"] .step-panel,body[data-guided-stage="outcome"] #deletePackageButton{display:none!important}
     :root {
       color-scheme: light;
@@ -700,33 +727,35 @@
               </div>
               <div class="assembly-source-status" id="assemblySourceStatus"><div class="source-empty">총회 연동 자료를 확인하는 중입니다.</div></div>
             </section>
-            <div class="document-toolbar">
-              <div id="boardMaterialActions" hidden>
-                <button type="button" class="btn btn-brand" id="applyBoardAgendaButton">안건 변경사항 반영</button>
-                <span id="boardAgendaState" role="status"></span>
-              </div>
+            <div class="document-toolbar" id="documentActionBar">
               <span class="draft-sync">입력 내용 자동 반영</span>
               <span id="boardDefaultDraftActions" hidden></span>
               <button type="button" class="btn btn-brand" id="generateAllButton">입력 내용으로 준비문서 다시 만들기</button>
               <button type="button" class="btn" id="saveDocumentButton">회의 전 자료 전체 저장</button>
               <button type="button" class="btn" id="printDocumentButton">인쇄·PDF 저장</button>
+              <label id="includeScenarioNotesOption" hidden><input type="checkbox" id="includeScenarioNotes" data-erp-query-control checked> 메모 별지 함께 출력</label>
               <details id="boardMaterialTools" hidden><summary>기타 도구</summary><div id="boardMaterialToolsMenu"></div></details>
             </div>
+            <span id="boardDefaultPublicationSlot" hidden></span>
             <div class="document-toolbar" id="boardPublicationBar" aria-label="이사회 회의자료 문서함 공개" hidden>
               <span id="boardPublicationStatus" role="status" tabindex="-1"></span>
               <button type="button" class="btn" id="retryBoardPublication" hidden>공개 상태 다시 확인</button>
-              <button type="button" class="btn btn-brand" id="previewBoardPublication" hidden>문서함에 회의자료 공개</button>
-              <button type="button" class="btn" id="previewBoardMemberPublication" hidden>공개 범위·비공개 자료 수정</button>
-              <button type="button" class="btn" id="openBoardPublication" hidden>문서함에서 보기</button>
+              <button type="button" class="btn btn-brand" id="previewBoardPublication" hidden>문서함 공개</button>
+              <button type="button" class="btn" id="previewBoardMemberPublication" hidden>공개 설정</button>
+              <button type="button" class="btn" id="openBoardPublication" hidden>문서함 보기</button>
+              <span id="boardDefaultWithdrawAction" hidden></span>
               <button type="button" class="btn" id="withdrawBoardPublication" hidden>공개 내리기</button>
             </div>
             <div class="help" id="bookPrintHelp" style="margin:-4px 0 12px;">총회 자료집 PDF는 표지 뒤 3쪽과 뒷표지 앞 최소 2쪽을 제본 여백으로 둡니다. 여백에는 번호를 넣지 않고 실제 자료 첫 쪽부터 하단 번호를 연속 표시하며, 전체 물리 쪽수는 짝수가 되도록 자동 보정합니다. 인쇄 창에서 브라우저 머리글·바닥글은 끄고 양면·긴 변 넘김 또는 인쇄소의 책자 설정을 사용하세요.</div>
             <div class="doc-tabs">
               <button type="button" class="doc-tab active" data-document="MATERIALS" id="materialsTab">📄 이사회 회의자료</button>
-              <button type="button" class="doc-tab" data-document="SCENARIO" id="scenarioTab">🎙️ 의장용 시나리오</button>
-              <button type="button" class="doc-tab" data-document="SCENARIO_SECRETARIAT" id="secretariatScenarioTab">🗒️ 실무자용 시나리오</button>
+              <button type="button" class="doc-tab" data-document="SCENARIO" id="scenarioTab">🎙️ 진행 시나리오</button>
             </div>
-            <div class="document-toolbar" aria-label="문서 편집권">
+            <div id="boardMaterialActions" hidden>
+              <span id="boardAgendaState" role="status"></span>
+              <button type="button" class="btn btn-brand" id="applyBoardAgendaButton">안건 변경사항 반영</button>
+            </div>
+            <div class="document-toolbar" id="documentEditBar" aria-label="문서 편집권">
               <span id="documentEditStatus" role="status">문서를 보려면 선택하고, 수정하려면 편집을 눌러 주세요.</span>
               <span id="boardDefaultEditAction" hidden></span>
               <button type="button" class="btn btn-brand" id="editDocumentButton">편집</button>
@@ -735,6 +764,7 @@
               <button type="button" class="btn" id="takeDocumentEditButton" hidden>편집권 가져오기</button>
               <button type="button" class="btn" id="refreshDocumentEditButton" hidden>편집 상태 다시 확인</button>
             </div>
+            <span id="boardDefaultProposalAction" hidden></span>
             <details id="materials-chatgpt-guide" data-chatgpt-guide="materials" hidden>
               <summary>ChatGPT로 회의자료 초안 만들기</summary>
             </details>
@@ -844,6 +874,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v1.js?v=20261206-filing-close-1" integrity="sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v21_1.js?v=1.21.7" integrity="sha384-oGN9Hz2p85LuJEda3r69zzq86F1rLe4pt4tCZzJYZYAPH/SdTGcg5Ga62ygC7hVk" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v21_1.js?v=1.21.8" integrity="sha384-3HYWF+JYZoKP6xZOuO4qF+yNgABT7Y1Fskyn85yHVrCRRQLqBrsPDIlslsl4n4o0" crossorigin="anonymous"></script>
 </body>
 </html>
