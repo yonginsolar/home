@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.92
+			    Version: v1.0.93
 			    Change: 2026-12-08 - Canonical single-document entry and login return.
 -->
 <html lang="ko">
@@ -14,7 +14,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.92 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.93 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes.js?v=1" integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/" crossorigin="anonymous"></script>
     <script>
@@ -623,7 +623,8 @@
         const APPROVAL_NOTICE_MEMO_START = '[[APPROVAL_NOTE]]';
         const APPROVAL_NOTICE_MEMO_END = '[[/APPROVAL_NOTE]]';
         let cachedDocumentBoxAccess = null;
-        let cachedCanReadBoardMaterials=false, boardReaderRequest;
+        let cachedCanReadBoardMaterials=false, boardReaderRequest, boardReaderAttempt=0;
+        const DOCUMENT_PDF_DEADLINE_MS=10000;
         const standaloneBoardReader=!!window.__BOARD_MATERIAL_STANDALONE__;
         const BOARD_READER_DENIED='이 문서는 이사·감사 등 임원진만 열람할 수 있습니다.';
         const isBoardMaterial=doc=>doc?.doc_type==='BOARD_MATERIAL'||doc?.visibility==='EXECUTIVES';
@@ -695,15 +696,38 @@
             resetBoardPublicationChecks();
             void readBoardMemberVisibility(ids);
         }
-        function preloadBoardReader(path,integrity){
+        function preloadBoardReader(path,integrity,signal){
+            const link=document.createElement('link');link.rel='modulepreload';link.href=path;
+            link.integrity=integrity;link.crossOrigin='anonymous';
             return new Promise((resolve,reject)=>{
-                const link=document.createElement('link');link.rel='modulepreload';link.href=path;
-                link.integrity=integrity;link.crossOrigin='anonymous';link.onload=resolve;
-                link.onerror=()=>{link.remove();reject(Error('BOARD_MATERIAL_READER'))};document.head.append(link);
-            }).then(()=>import(path));
+                const abort=()=>{link.remove();finish(false);};
+                function finish(ok){
+                    link.onload=link.onerror=null;
+                    if(ok)resolve();else reject(Error('BOARD_MATERIAL_READER'));
+                }
+                link.onload=()=>finish(true);link.onerror=()=>finish(false);
+                signal.addEventListener('abort',abort,{once:true});
+                if(signal.aborted)abort();else document.head.append(link);
+            }).then(()=>{signal.throwIfAborted();return import(path);}).finally(()=>link.remove());
         }
-        const boardReader=()=>boardReaderRequest ||= preloadBoardReader('./board_material_reader.js?v=20261208-board-ux-1','sha384-9/R5s1Mz99CmAzQMtOWo+YBxXf3THauVWOysDlbtFvFZvT2mjojjyq6QGIsv533p')
-            .catch(error=>{boardReaderRequest=null;throw error;});
+        function boardReader(consumerSignal){
+            consumerSignal?.throwIfAborted();
+            if(!boardReaderRequest){
+                const url=new URL('./board_material_reader_deadline_v1.js?v=20261208-pdf-deadline-1',document.baseURI);
+                if(boardReaderAttempt)url.searchParams.set('retry',String(boardReaderAttempt));
+                boardReaderAttempt++;
+                const request={loaded:false};boardReaderRequest=request;
+                request.promise=window.ERPReadDeadline.run(signal=>preloadBoardReader(url.href,
+                    'sha384-LOFY3uk3+VDjhF8DsgLEK2/PaJMfvV7ZH3tF3WsmbhOWS01/E3bsKS1z+6WEzyPZ',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
+                    .then(module=>{request.loaded=true;return module;})
+                    .catch(error=>{if(boardReaderRequest===request)boardReaderRequest=null;throw error;});
+            }
+            const request=boardReaderRequest;
+            if(!consumerSignal||request.loaded)return request.promise;
+            const abandon=()=>{if(!request.loaded&&boardReaderRequest===request)boardReaderRequest=null;};
+            consumerSignal.addEventListener('abort',abandon,{once:true});
+            return request.promise.finally(()=>consumerSignal.removeEventListener('abort',abandon));
+        }
         async function canReadExecutivesOnlyDocuments(signal){
             if(!cachedSession)return false;
             if(!cachedDocumentBoxAccess?.legacyDemo)return cachedDocumentBoxAccess?.canReadBoardMaterials===true;
@@ -1090,17 +1114,21 @@
                     const fold=document.createElement('details'),label=document.createElement('summary'),host=document.createElement('div');
                     fold.className='doc-attachment-fold';host.className='doc-attachment-preview';
                     label.textContent=name+' · 바로 보기';fold.append(label,host);row.append(fold);
-                    let stop,epoch=0;
-                    const clear=()=>{epoch++;stop?.();stop=null;host.replaceChildren();};
+                    let stop,loading,epoch=0;
+                    const clear=()=>{epoch++;loading?.abort();loading=null;stop?.();stop=null;host.replaceChildren();};
                     documentReaderDisposers.add(clear);
                     const display=async()=>{
+                        if(loading||!current()||!fold.open)return;
                         const generation=++epoch;
+                        const controller=new AbortController();loading=controller;
+                        const expiresAt=performance.now()+DOCUMENT_PDF_DEADLINE_MS;
                         const owns=()=>current()&&fold.open&&generation===epoch;
                         host.textContent='PDF를 불러오는 중…';
                         try{
-                            const reader=await boardReader();
+                            const reader=await window.ERPReadDeadline.run(signal=>boardReader(signal),{signal:controller.signal,timeoutMs:DOCUMENT_PDF_DEADLINE_MS});
                             if(!owns())return;
-                            stop=reader.mountDocumentPdf(host,{filename:name,current:owns,loadPdf:async({signal})=>{
+                            stop=reader.mountDocumentPdf(host,{filename:name,current:owns,expiresAt,loadPdf:async({signal})=>{
+                                signal.throwIfAborted();
                                 const resolved=safeUrl(await resolve(url));
                                 if(signal.aborted||!owns()||!resolved)throw Error('ATTACHMENT_DENIED');
                                 return fetch(resolved,{credentials:'omit',cache:'no-store',signal});
@@ -1109,7 +1137,7 @@
                             if(!owns())return;
                             const retry=document.createElement('button');retry.type='button';retry.textContent='다시 시도';
                             retry.onclick=()=>void display();host.replaceChildren(document.createTextNode('PDF를 불러오지 못했습니다. '),retry);
-                        }
+                        }finally{if(loading===controller)loading=null;}
                     };
                     fold.addEventListener('toggle',()=>{clear();if(fold.open&&current())void display();});
                     return;
@@ -2398,7 +2426,7 @@
                 setMinuteDetailState();detailContent.removeAttribute('aria-busy');
                 showDocumentActions(doc,'RULES',targetId,request.version);
                 await Promise.allSettled([renderAttachments(doc),(async()=>{
-                    const reader=await boardReader();
+                    const reader=await boardReader(request.controller.signal);
                     if(!detailCurrent(request.version))return;
                     const style=document.createElement('style');style.textContent=reader.boardMaterialPrintCss;
                     detailContent.prepend(style);reader.renderRegulationLayout(text);
@@ -2447,7 +2475,7 @@
                 if(isOriginalBoardMaterial(doc))void readBoardMemberVisibility([targetId],{retry:true});
                 const [{data:files,error},reader,privacy]=await window.ERPReadDeadline.run(deadline=>Promise.all([
                     supabase.rpc('get_board_meeting_material_files',{p_minute_id:targetId}).abortSignal(deadline),
-                    boardReader(),doc.board_member_copy?null:
+                    boardReader(deadline),doc.board_member_copy?null:
                         supabase.rpc('get_board_original_annex_privacy',{p_minute_id:targetId}).abortSignal(deadline)
                 ]),{signal});
                 if(!current())return;
@@ -2478,7 +2506,7 @@
                 const {data,error}=await window.ERPReadDeadline.run(
                     deadline=>supabase.rpc('get_board_original_confidential_agendas',{p_minute_id:doc.id}).abortSignal(deadline),{signal});
                 if(!detailCurrent(requestVersion)||error||!Array.isArray(data)||!data.length)return;
-                const reader=await boardReader();
+                const reader=await boardReader(signal);
                 if(!detailCurrent(requestVersion)||signal?.aborted)return;
                 reader.markBoardPrivateAgendas(detailContent.querySelector('.board-material-read')||detailContent,data);
             }catch(_){/* These labels never grant access to an original document. */}
