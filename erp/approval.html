@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.203 | 급여·4대보험 중복 상신 확인 -->
+<!-- Version: v1.2.204 | 급여대장 읽기 전용 불러오기 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=20261208-canonical-1" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.203 | approval.html');</script>
+  <script>console.log('[Version] v1.2.204 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=1.2.0" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -47,7 +47,7 @@
   <script src="/shared/route_guard.js?v=20260403-1"></script>
   <script src="erp_runtime_guard.js?v=20261129-boot-2" integrity="sha384-HUH4nDL1vs4uTrfi3E04SSERUMCt53P/TOmv7SgZCm4dV6wpixzqpGl9LVFKgXmQ" crossorigin="anonymous"></script>
   <script src="approval_service_contract.js?v=1.1.0" integrity="sha384-XCOqGYeIbee26fZcg7jl+NFYeCp1iFnjnH9SYLrJkrgy5EJ/1grFiUtxMpykvI1d" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_module_v3.js" integrity="sha384-0eYCt42e3z8HZAF0K6ZtF+Fq06PTeHPrq7i0BpiBAQHcWCFD0NlbGbWDf4yOecRm" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v1.js?v=20261208-payroll-read-1" integrity="sha384-SxfWCSN7QC6j15VwMKXmGIJY1xi1EM2DQNXSsFdnDiRtlcC4R9bBBEaJakwvrys8" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
   <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4"></script>
   <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=1.7.3" integrity="sha384-GarqMhEgE8EcdxCifzF9vhsqcvA3glI1mjjXa+M2UxMGqmVM/bmmbA45mGxqI+r5" crossorigin="anonymous"></script>
@@ -2228,7 +2228,6 @@ let pendingCancelDocId = null;
 let pendingEvidenceDocId = null;
 let salaryExpenseState = null;
 let approvalSalaryExpenseRead = null;
-const approvalSalaryExpenseFlights = new Map();
 const approvalExpenseAutomaticBodies = new WeakMap();
 const approvalExpenseManualBodies = new WeakMap();
 let withholdingExpenseState = null;
@@ -10611,29 +10610,24 @@ async function fetchPreviewBlob(rawRef, expiresSec = 3600) {
     };
 }
 
-async function fetchSalaryLedgerRowsByMonth(ym) {
+async function fetchSalaryLedgerRowsByMonth(ym, signal) {
     if (!canUseSalaryExpense()) return { rows: [], error: new Error('급여대장을 불러올 권한이 없습니다.') };
     if (!ym) return { rows: [], error: null };
-    if (!window.PayrollDurunuriModule || typeof window.PayrollDurunuriModule.syncApprovedSupportForMonth !== 'function') {
+    const module = window.PayrollDurunuriModule;
+    const coopId = getApprovalCoopId();
+    if (!coopId) return {rows:[],error:new Error('현재 조합을 다시 확인해 주세요.')};
+    if (typeof module?.readSalarySupportMap !== 'function') {
         return { rows: [], error: new Error('두루누리 자동 연동 모듈을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도하세요.') };
     }
-    try {
-        await window.PayrollDurunuriModule.syncApprovedSupportForMonth(_supabase, ym, {
-            coop_id: myInfo?.coop_id || '',
-            emp_id: myInfo?.emp_id || '',
-            emp_name: myInfo?.emp_name || ''
-        });
-    } catch (syncError) {
-        return {
-            rows: [],
-            error: new Error(`같은 귀속월 두루누리 지원금을 급여대장에 반영하지 못했습니다. ${syncError?.message || syncError}`)
-        };
-    }
-    const { data, error } = await _supabase
+    const [{data,error},supportMap] = await Promise.all([
+        window.ERPReadDeadline.query(_supabase
         .from('hr_salary')
         .select('year_month, emp_id, emp_name, work_description, work_days, work_hours, pay_basic, pay_meal, pay_car, pay_child, pay_position, pay_service, pay_overtime, pay_bonus, pay_total, ded_pension, ded_health, ded_care, ded_employ, ded_income, ded_local, ded_advance, ded_capital, ded_total, net_pay, payroll_tax_adjustment_income, payroll_tax_adjustment_local, payroll_tax_adjustment_note')
+        .eq('coop_id',coopId)
         .eq('year_month', ym)
-        .order('emp_name');
+        .order('emp_name'),signal),
+        module.readSalarySupportMap(_supabase,ym,{coopId,signal})
+    ]);
     if (error) return { rows: [], error };
     const rows = (Array.isArray(data) ? data : []).map(row => ({
         year_month: row.year_month || ym,
@@ -10665,15 +10659,7 @@ async function fetchSalaryLedgerRowsByMonth(ym) {
         ded_total: Math.round(Number(row.ded_total || 0)),
         net_pay: Math.round(Number(row.net_pay || 0))
     }));
-    if (window.PayrollDurunuriModule) {
-        try {
-            const supportMap = await window.PayrollDurunuriModule.getSupportMap(_supabase, ym);
-            return { rows: window.PayrollDurunuriModule.adjustSalaryRows(rows, supportMap), error: null };
-        } catch (durErr) {
-            CoopSafeLog.warn("Durunuri support load failed:", durErr?.message || durErr);
-        }
-    }
-    return { rows, error: null };
+    return { rows:module.adjustSalaryRows(rows,supportMap),error:null };
 }
 
 function escapeHtml(value) {
@@ -14480,6 +14466,7 @@ function handleExpenseSubTypeChange(options = {}) {
 function invalidateApprovalSalaryExpenseRead() {
     const read = approvalSalaryExpenseRead;
     approvalSalaryExpenseRead = null;
+    read?.controller?.abort();
     if (read?.amount && read.amount === document.getElementById('appAmount')) read.amount.readOnly = read.amountReadOnly;
     if (read?.button?.isConnected) {
         read.button.disabled = false;
@@ -14503,7 +14490,7 @@ async function loadSalaryLedgerForExpense(options={}) {
     invalidateApprovalSalaryExpenseRead();
     const btn = document.getElementById("btnLoadPayroll");
     const amount = document.getElementById('appAmount');
-    const read = {owner, epoch, month:ym, button:btn, amount, amountReadOnly:amount?.readOnly};
+    const read = {owner, epoch, month:ym, button:btn, amount, amountReadOnly:amount?.readOnly,controller:new AbortController()};
     const showReadMessage=message=>{
         const summary=document.getElementById('payrollSummary');
         if(summary){summary.className='small text-muted';summary.textContent=message;}
@@ -14511,7 +14498,6 @@ async function loadSalaryLedgerForExpense(options={}) {
     };
     const initialBody = normalizeApprovalExpenseAutomaticBody(getApprovalEditorContent());
     const replaceBody = !initialBody || isApprovalAutoGeneratedTemplateContent(getApprovalEditorContent());
-    const flightKey = JSON.stringify([approvalSubmitActor(), ym]);
     approvalSalaryExpenseRead = read;
     if (amount) amount.readOnly = true;
     const current = () => approvalSalaryExpenseRead === read && valid();
@@ -14521,14 +14507,7 @@ async function loadSalaryLedgerForExpense(options={}) {
     }
 
     read.promise = (async () => { try {
-    // A cancelled view must not overlap the same owner's unfinished ledger/support operation.
-    const priorFlight = approvalSalaryExpenseFlights.get(flightKey);
-    if (priorFlight) { await priorFlight.catch(() => {}); if (!current()) return; }
-    const operation = fetchSalaryLedgerRowsByMonth(ym);
-    approvalSalaryExpenseFlights.set(flightKey, operation);
-    let result;
-    try { result = await operation; }
-    finally { if (approvalSalaryExpenseFlights.get(flightKey) === operation) approvalSalaryExpenseFlights.delete(flightKey); }
+    const result=await window.ERPReadDeadline.run(signal=>fetchSalaryLedgerRowsByMonth(ym,signal),{signal:read.controller.signal});
     if (!current()) return;
     if(options.accept&&!options.accept()){
         const summary=document.getElementById('payrollSummary');
@@ -14567,7 +14546,10 @@ async function loadSalaryLedgerForExpense(options={}) {
         && normalizeApprovalExpenseAutomaticBody(getApprovalEditorContent()) === initialBody) {
         setApprovalExpenseAutomaticBody(`${ymLabel} 급여 지급을 위해 지출결의를 상신합니다.\n\n${autoBlock}`);
     }
-    } catch (error) { if (current()&&(!options.accept||options.accept())) showReadMessage('급여대장 조회 실패: ' + (error?.message || '다시 불러와 주세요.')); }
+    } catch (error) {
+        if (current()&&(!options.accept||options.accept()))showReadMessage(error?.code==='ERP_READ_TIMEOUT'
+            ?'급여대장 조회가 지연되었습니다. 다시 불러와 주세요.':('급여대장 조회 실패: '+(error?.message||'다시 불러와 주세요.')));
+    }
     finally { if (approvalSalaryExpenseRead === read) invalidateApprovalSalaryExpenseRead(); }
     })();
     return read.promise;

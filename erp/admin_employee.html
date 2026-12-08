@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.221
+Version: v1.0.223
 Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
 -->
 <html>
@@ -15,8 +15,8 @@ Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
   <script src="/erp/workspace_boot.js?v=20261208-canonical-1" integrity="sha384-Ze3ifKq5OX0X1/Bq+97Yp0pcc59BOIdGM7KvuCMD7KxutGR9psfWkRKaWACJIWtR" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.222 | admin_employee.html');</script>
-  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
+  <script>console.log('[Version] v1.0.223 | admin_employee.html');</script>
+  <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
   <meta charset="UTF-8">
@@ -536,6 +536,10 @@ Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
     <button type="button" class="btn btn-sm btn-outline-dark" id="btnPrintEmployeeSalary" onclick="printSalaryAdmin()" disabled>🖨️ 명세서 인쇄</button>
   </div>
   <p id="salaryMonthStatus" class="small text-muted mb-3" role="status" aria-live="polite" hidden></p>
+  <div id="employeeDurunuriResult" class="border rounded p-2 mb-3" hidden>
+    <p class="mb-2" role="status"></p>
+    <button type="button" class="btn btn-outline-primary btn-sm" onclick="checkEmployeeDurunuriResult()">지원금 저장 결과 확인</button>
+  </div>
   <fieldset class="border-0 p-0 m-0" id="employeeSalaryFields" disabled hidden>
   <div id="salaryAlertBox" class="mb-3 d-none"></div>
 
@@ -785,7 +789,7 @@ Change: 2026-12-05 - 직원 관리와 급여 조회 대기 분리.
 <div class="modal fade" id="resignModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold">⛔ 퇴사 처리</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label class="small text-muted mb-1">퇴사일자 (마지막 근무일)</label><input type="date" id="inputResignDate" class="form-control"></div><div class="modal-footer p-1 border-0 justify-content-center"><button class="btn btn-danger btn-sm w-100" onclick="confirmResign()">퇴사 확정</button></div></div></div></div>
 <div class="modal fade" id="adminCertModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold">📄 재직증명서 발급</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label class="small text-muted mb-1">발급 용도</label><select id="adminCertPurpose" class="form-select form-select-sm" onchange="toggleAdminEtc()"><option value="관공서 제출용">관공서 제출용</option><option value="금융기관 제출용">금융기관 제출용</option><option value="기타">기타 (직접 입력)</option></select><input type="text" id="adminCertEtc" class="form-control form-control-sm mt-2" placeholder="직접 입력" style="display:none;"></div><div class="modal-footer p-1 border-0 justify-content-center"><button class="btn btn-primary btn-sm w-100" onclick="reqIssueCert()">발급 및 인쇄</button></div></div></div></div>
 <div class="modal fade" id="orgChartModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold">🏢 조직도</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="small text-muted mb-3">부서/직급 설정을 저장하면 그 구조를 조직도에 반영합니다. 저장된 부서가 없으면 현재 등록된 직원의 부서명을 기준으로 임시 조직도를 구성합니다.</div><div id="orgChartBody" class="org-tree"></div></div><div class="modal-footer p-2 border-0"><button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">닫기</button></div></div></div></div>
-<div class="modal fade" id="ledgerModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold">📊 급여대장 출력</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label class="small text-muted mb-1" for="ledgerMonth">대상 연월</label><input data-erp-query-control type="month" id="ledgerMonth" class="form-control"></div><div class="modal-footer p-1 border-0 justify-content-center"><button class="btn btn-primary btn-sm w-100" onclick="printLedger()">대장 출력 (A4 가로)</button></div></div></div></div>
+<div class="modal fade" id="ledgerModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold">📊 급여대장 출력</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><label class="small text-muted mb-1" for="ledgerMonth">대상 연월</label><input data-erp-query-control type="month" id="ledgerMonth" class="form-control"><p id="employeeLedgerReadStatus" class="small mt-2 mb-0" role="status" hidden></p></div><div class="modal-footer p-1 border-0 justify-content-center"><button type="button" id="employeeLedgerPrintButton" class="btn btn-primary btn-sm w-100" onclick="printLedger()">대장 출력 (A4 가로)</button></div></div></div></div>
 <div class="modal fade leave-detail-dialog" id="adminLeaveDetailModal" tabindex="-1" aria-labelledby="adminLeaveDetailModalTitle">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
@@ -1366,6 +1370,7 @@ function syncEmployeeSalaryMonthUi(state = employeeSalaryTabEntry()?.viewState |
         : !matches ? '입력한 월을 보려면 조회를 눌러 주세요.' : '';
     status.hidden = !message;
     if (status.textContent !== message) status.textContent = message;
+    paintEmployeeDurunuriResult();
 }
 function changeEmployeeSalaryMonth(event) {
     const input = document.getElementById('salaryMonth');
@@ -3853,7 +3858,7 @@ const employeeFeatureAssets = (() => {
         SalarySlipPrintV3:'salary_slip_print_v3.js',
         ExpoEmployeeCertificate:'expo_employee_certificate.js?v=20261022-1',
         PayrollTaxTable:'payroll_tax_table.js?v=20260508-1',
-        PayrollDurunuriModule:'payroll_durunuri_module_v3.js',
+        PayrollDurunuriModule:'payroll_durunuri_ledger_v1.js?v=20261208-payroll-read-1',
         SalaryLedgerModule:'salary_ledger_module.js?v=1.0.12',
         ContractPayroll:'contract_payroll_v3.js',
         PayrollImportGuard:'payroll_import_guard_v2.js',
@@ -3874,6 +3879,7 @@ const employeeFeatureAssets = (() => {
     const ready = name => name === 'PrintService' ? typeof PrintService === 'object'
         : name === 'EmployeeCertificatePrint' ? window.EmployeeCertificatePrint?.version === '3.0.0'
         : name === 'PayrollDurunuriModule' ? window.PayrollDurunuriModule?.ALLOCATION_VERSION === 3
+            && typeof window.PayrollDurunuriModule?.readSalarySupportMap === 'function'
         : name === 'ContractPayroll' ? window.ContractPayroll?.version === '3.0.0' : !!window[name];
     function load(name) {
         if (ready(name)) return Promise.resolve();
@@ -3893,7 +3899,7 @@ const employeeFeatureAssets = (() => {
             script.src = new URL(path.startsWith('/') ? path : '/erp/' + path,location.origin).href;
             const integrityHashes = {
                 EmployeeCertificatePrint:'sha384-VV4AjJyvLbje4Pv0UAHHQMdmETxg0UA6R7O7+VH5zg8yjVBadZJXvIKaSRXcJFMF',
-                PayrollDurunuriModule:'sha384-0eYCt42e3z8HZAF0K6ZtF+Fq06PTeHPrq7i0BpiBAQHcWCFD0NlbGbWDf4yOecRm',
+                PayrollDurunuriModule:'sha384-SxfWCSN7QC6j15VwMKXmGIJY1xi1EM2DQNXSsFdnDiRtlcC4R9bBBEaJakwvrys8',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
                 ContractPayroll:'sha384-tR2DoWUs7ixdiPN4nkroGV20qgAGeYYTDr5WHWaYEnOie0mQhUzv1RcbU6Ks62s2',
@@ -3978,6 +3984,12 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
     adminCertModal = new bootstrap.Modal(document.getElementById('adminCertModal'));
     loadingModal = new bootstrap.Modal(document.getElementById('loadingModal'));
     ledgerModal = new bootstrap.Modal(document.getElementById('ledgerModal'));
+    document.getElementById('ledgerModal').addEventListener('hide.bs.modal',cancelEmployeeLedgerRead);
+    document.getElementById('ledgerMonth').addEventListener('input',cancelEmployeeLedgerRead);
+    document.getElementById('ledgerMonth').addEventListener('change',cancelEmployeeLedgerRead);
+    window.addEventListener('storage',event=>{
+        if(event.key===null||event.key.startsWith('coop.accounting.approval-followup.result.v1:'))paintEmployeeDurunuriResult();
+    });
     resignModal = new bootstrap.Modal(document.getElementById('resignModal'));
     orgChartModal = new bootstrap.Modal(document.getElementById('orgChartModal'));
     adminLeaveDetailModal = new bootstrap.Modal(document.getElementById('adminLeaveDetailModal'));
@@ -4240,17 +4252,65 @@ function getDurunuriModuleAdmin() {
     return null;
 }
 
-async function syncApprovedDurunuriForAdminMonth(ym) {
+function employeeDurunuriRecovery(current) {
+    const module=getDurunuriModuleAdmin(),actor=myInfo?.auth_user_id||myInfo?.emp_id||myInfo?.id,coopId=myInfo?.coop_id;
+    if(!actor||!coopId||!window.ERPWriteResult||typeof module?.supportRecovery!=='function')return null;
+    const owner=getHrSettingsOwner();
+    return module.supportRecovery(_supabase,{identity:JSON.stringify([actor,coopId]),coopId,empId:myInfo.emp_id,
+        current:()=>isHrSettingsContextCurrent(owner)&&!coopProfileAuthInvalidated&&current()});
+}
+let employeeDurunuriCheck=null;
+function paintEmployeeDurunuriResult(message='') {
+    const panel=document.getElementById('employeeDurunuriResult');
+    if(!panel)return;
+    const allowed=!!getHrSettingsOwner()&&!coopProfileAuthInvalidated&&!window.frameElement?.hidden;
+    const {entry,blocked}=allowed?employeeDurunuriRecovery(()=>true)?.status()||{}:{};
+    panel.hidden=!allowed||(!entry&&!blocked&&!message);
+    panel.querySelector('p').textContent=message||(entry?entry.targets.month+' 지원금을 다시 저장하지 않고 결과만 확인합니다.':
+        blocked?'회계 관리에서 앞선 연동 결과를 먼저 확인해 주세요.':'');
+    const button=panel.querySelector('button');
+    button.hidden=!entry;
+    button.disabled=salarySaveInFlight||!!employeeDurunuriCheck?.current();
+}
+function pendingEmployeeDurunuriSave() {
+    const revision=employeeDurunuriRecovery(()=>true)?.status();
+    return !!(revision?.entry||revision?.blocked);
+}
+async function checkEmployeeDurunuriResult() {
+    const owner=getHrSettingsOwner(),visit=hrSettingsFeatureVisit,revision=employeeDetailRevision;
+    const current=()=>isHrSettingsContextCurrent(owner)&&hrSettingsFeatureVisit===visit&&employeeDetailRevision===revision
+        &&!coopProfileAuthInvalidated&&isEmployeeDetailTabVisible('tabSalary');
+    const recovery=employeeDurunuriRecovery(current),entry=recovery?.status().entry;
+    if(!current()||!entry||salarySaveInFlight||employeeDurunuriCheck?.current())return;
+    const task={current};
+    employeeDurunuriCheck=task;
+    paintEmployeeDurunuriResult('지원금 저장 결과를 확인하는 중…');
+    let message='';
+    try {
+        const result=await window.ERPReadDeadline.run(signal=>recovery.check(entry,signal));
+        if(result.state==='confirmed')message=result.month+' 지원금 저장을 확인했습니다.';
+        else if(result.state==='pending')message='아직 지원금 저장을 확인하지 못했습니다. 다시 저장하지 않고 결과만 확인합니다.';
+    } catch(error) {
+        message=error?.code==='ERP_READ_TIMEOUT'?'지원금 저장 결과 조회가 지연되었습니다. 다시 확인해 주세요.':'지원금 저장 결과를 불러오지 못했습니다. 다시 확인해 주세요.';
+    } finally {
+        if(employeeDurunuriCheck===task){
+            employeeDurunuriCheck=null;
+            if(current())paintEmployeeDurunuriResult(message);
+        }
+    }
+}
+async function syncApprovedDurunuriForAdminMonth(ym, current) {
     if (isHrWorkforceLiteProfile()) return { approval_id: null, inserted: 0 };
     const module = getDurunuriModuleAdmin();
-    if (!module || typeof module.syncApprovedSupportForMonth !== 'function') {
+    const recovery=employeeDurunuriRecovery(current);
+    if (!module || typeof module.syncApprovedSupportForMonth !== 'function'||!recovery) {
         throw new Error('두루누리 자동 연동 모듈을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도하세요.');
     }
     return module.syncApprovedSupportForMonth(_supabase, ym, {
         coop_id: myInfo?.coop_id || getAdminEmployeeScopedCoopId(),
         emp_id: myInfo?.emp_id || '',
         emp_name: myInfo?.emp_name || ''
-    });
+    },recovery);
 }
 
 function resetDurunuriEligibilityProfileUi() {
@@ -6217,9 +6277,11 @@ function getHrSettingsOwner() {
         ? `${String(myInfo.id || myInfo.emp_id || '')}|${String(myInfo.coop_id)}` : '';
 }
 let hrSettingsFeatureVisit = 0;
-window.addEventListener('pagehide', () => { ++hrSettingsFeatureVisit; });
+window.addEventListener('pagehide', () => { ++hrSettingsFeatureVisit;cancelEmployeeLedgerRead(); });
 if (window.frameElement) new MutationObserver(records => {
-    if (window.frameElement.hidden || records.some(record => record.oldValue === null)) ++hrSettingsFeatureVisit;
+    if (window.frameElement.hidden || records.some(record => record.oldValue === null)){
+        ++hrSettingsFeatureVisit;cancelEmployeeLedgerRead();
+    }
 }).observe(window.frameElement, {attributes:true, attributeFilter:['hidden'], attributeOldValue:true});
 function isHrSettingsContextCurrent(owner) {
     return !!owner && owner === getHrSettingsOwner() && !window.frameElement?.hidden;
@@ -9380,6 +9442,10 @@ function saveSalary() {
     const context = currentPayrollContractContext;
     if (!context || context.empId !== String(currentEmpId) || context.month !== month || context.owner !== getHrSettingsOwner()) return showAlert('급여를 다시 조회해 주세요.');
     const recalculate = !context.saved || context.moneyInput !== salaryMoneyInputSignature();
+    if(recalculate&&pendingEmployeeDurunuriSave()){
+        paintEmployeeDurunuriResult();
+        return checkEmployeeDurunuriResult();
+    }
     if (recalculate && context.savedRow?.is_accounted) return showAlert('회계 반영된 급여의 금액은 이 화면에서 변경할 수 없습니다.');
     let payment;
     try { payment = recalculate ? salaryPaymentInputs() : context.savedRow; } catch(error) { return showAlert(error.message); }
@@ -9392,6 +9458,10 @@ function saveSalary() {
             if (detailRevision !== employeeDetailRevision || String(selectedEmpId) !== String(currentEmpId)
                 || currentPayrollContractContext !== context || !canUseEmployeeSalaryMonth(month)) return showAlert('직원이나 귀속월이 변경되었습니다. 다시 확인해 주세요.');
             if ([...confirmedDraft].some(([id,v])=>employeeDetailDraftValue(document.getElementById(id))!==v)) return showAlert('입력 내용이 변경되었습니다. 다시 확인해 주세요.');
+            if(recalculate&&pendingEmployeeDurunuriSave()){
+                paintEmployeeDurunuriResult();
+                return checkEmployeeDurunuriResult();
+            }
             salarySaveInFlight=true;
             syncEmployeeSalaryMonthUi();
             syncEmployeeLeaveApplyState();
@@ -9526,13 +9596,20 @@ async function persistSalary() {
             showAlert("급여는 저장됐으나, 회사부담금 계산 실패: " + rpcError.message);
         } else {
             try {
-                const syncResult = await syncApprovedDurunuriForAdminMonth(month);
+                if(!isSavedTargetCurrent())return;
+                const syncResult = await syncApprovedDurunuriForAdminMonth(month,isSavedTargetCurrent);
                 const supportNote = syncResult?.approval_id
                     ? ` 완료된 같은 귀속월 4대보험 결재(#${syncResult.approval_id})의 두루누리 지원금도 반영했습니다.`
                     : '';
-                showAlert(`${month} 급여 확정 및 회사부담금 계산 완료.${supportNote}`);
+                if(isSavedTargetCurrent())showAlert(`${month} 급여 확정 및 회사부담금 계산 완료.${supportNote}`);
             } catch (syncError) {
-                showAlert(`급여와 회사부담금은 저장됐지만 두루누리 지원금 연동에 실패했습니다.\n${syncError?.message || syncError}\n회계 반영을 진행하지 말고 원인을 확인해주세요.`);
+                if(isSavedTargetCurrent()){
+                    const message=syncError?.code==='DURUNURI_WRITE_UNKNOWN'||pendingEmployeeDurunuriSave()
+                        ?'급여와 회사부담금은 저장됐습니다. 지원금은 다시 저장하지 말고 저장 결과를 확인해 주세요.'
+                        :`급여와 회사부담금은 저장됐습니다. 지원금을 확인하지 못했습니다. ${syncError?.message||''}`;
+                    paintEmployeeDurunuriResult(message);
+                    showAlert(message);
+                }
             }
             if (isSavedTargetCurrent() && !hasUnsavedEmployeeDetailTab('tabSalary') && isEmployeeDetailTabVisible('tabSalary')) {
                 await ensureEmployeeDetailTab('tabSalary',{force:true,allowBusy:true});
@@ -10507,10 +10584,10 @@ function buildSalaryLedgerApprovalBoxEntries(approvalDoc, companyProfile) {
     return rows;
 } // End of buildSalaryLedgerApprovalBoxEntries
 
-async function fetchCompletedSalaryApprovalForMonth(ym) {
+async function fetchCompletedSalaryApprovalForMonth(ym, signal) {
     const safeYm = String(ym || '').trim();
     if (!safeYm) return null;
-    const { data, error } = await scopeEmployeeTenant(
+    const query = scopeEmployeeTenant(
         _supabase
             .from('ref_approval')
             .select('id, doc_no, title, status, created_at, processed_at, drafter_name, approval_line')
@@ -10521,66 +10598,82 @@ async function fetchCompletedSalaryApprovalForMonth(ym) {
             .order('created_at', { ascending: false })
             .limit(1)
     );
+    const {data,error}=await window.ERPReadDeadline.query(query,signal);
     if (error) throw error;
     return Array.isArray(data) && data.length > 0 ? data[0] : null;
 } // End of fetchCompletedSalaryApprovalForMonth
 
 function openLedgerModal() {
-    return openEmployeeTool('ledger',['SalaryLedgerModule',...(!isHrWorkforceLiteProfile() ? ['PayrollDurunuriModule'] : [])],() => ledgerModal.show());
+    return openEmployeeTool('ledger',['SalaryLedgerModule',...(!isHrWorkforceLiteProfile() ? ['PayrollDurunuriModule'] : [])],() => {
+        cancelEmployeeLedgerRead();
+        ledgerModal.show();
+    });
+}
+let employeeLedgerRead=null;
+function paintEmployeeLedgerRead(message='',busy=false) {
+    const status=document.getElementById('employeeLedgerReadStatus'),button=document.getElementById('employeeLedgerPrintButton');
+    if(status){status.hidden=!message;status.textContent=message;}
+    if(button){button.disabled=busy;button.setAttribute('aria-busy',String(busy));}
+}
+function cancelEmployeeLedgerRead() {
+    const read=employeeLedgerRead;
+    employeeLedgerRead=null;
+    read?.controller.abort();
+    paintEmployeeLedgerRead();
 }
 async function printLedger() {
-    const ym = document.getElementById("ledgerMonth").value;
-    if(!ym) return showAlert("연월을 선택하세요.");
-    ledgerModal.hide();
-
-    try {
-        await syncApprovedDurunuriForAdminMonth(ym);
-    } catch (syncError) {
-        return showAlert(`같은 귀속월 두루누리 지원금을 급여대장에 반영하지 못했습니다.\n${syncError?.message || syncError}`);
+    const input=document.getElementById('ledgerMonth'),modal=document.getElementById('ledgerModal'),ym=input?.value;
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym||'')||!input.checkValidity()){
+        paintEmployeeLedgerRead('연월을 선택하세요.');
+        input?.focus();return;
     }
-
-    // 1. 데이터 조회
-    let list;
-    try { list = (await getAdminEmployeePayrollRows(null,ym,ym)).sort((a,b)=>String(a.emp_name).localeCompare(String(b.emp_name),'ko')); }
-    catch(error) { return showAlert('급여 조회 실패: '+payrollSaveErrorMessage(error)); }
-    if (!list.length) return showAlert("해당 월의 급여 데이터가 없습니다.");
-
-    if (!window.SalaryLedgerModule) return showAlert("급여대장 모듈을 불러오지 못했습니다.");
+    const owner=getHrSettingsOwner(),coopId=myInfo?.coop_id,visit=hrSettingsFeatureVisit,tool=window.SalaryLedgerModule;
+    if(!coopId||!isHrSettingsContextCurrent(owner)||coopProfileAuthInvalidated||!modal?.classList.contains('show'))return;
+    if(!tool)return paintEmployeeLedgerRead('급여대장을 준비하지 못했습니다. 다시 열어 주세요.');
+    const read={controller:new AbortController()};
+    const current=()=>employeeLedgerRead===read&&isHrSettingsContextCurrent(owner)&&!coopProfileAuthInvalidated
+        &&hrSettingsFeatureVisit===visit&&myInfo?.coop_id===coopId&&modal.classList.contains('show')&&input.value===ym;
+    if(employeeLedgerRead?.current())return;
+    employeeLedgerRead?.controller.abort();
+    read.current=current;employeeLedgerRead=read;
+    paintEmployeeLedgerRead('급여대장을 조회하는 중입니다.',true);
     const module = getDurunuriModuleAdmin();
-    let adjustedList = list;
-    if (module) {
-        try {
-            const supportMap = await module.getSupportMap(_supabase, ym);
-            adjustedList = module.adjustSalaryRows(list, supportMap);
-        } catch (durErr) {
-            console.warn('Durunuri support load failed:', durErr?.message || durErr);
-        }
-    }
-
-    // 2. 공통 모듈로 급여대장 출력
-    const [y, m] = ym.split('-');
-    const companyProfile = buildAdminEmployeeCompanyPrintProfile();
-    ensureAdminEmployeeCompanyPrintProfile(companyProfile, '급여대장 출력');
-    const state = window.SalaryLedgerModule.createStateFromRows(adjustedList, ym);
-    let approvalBoxEntries = [];
+    let message='';
     try {
-        const approvalDoc = await fetchCompletedSalaryApprovalForMonth(ym);
-        approvalBoxEntries = buildSalaryLedgerApprovalBoxEntries(approvalDoc, companyProfile);
-    } catch (approvalErr) {
-        console.warn('salary approval box load failed:', approvalErr?.message || approvalErr);
-    }
-    try {
-        window.SalaryLedgerModule.openPrintWindow(state, {
+        if(!isHrWorkforceLiteProfile()&&typeof module?.readSalarySupportMap!=='function')
+            throw new Error('두루누리 모듈을 불러오지 못했습니다. 화면을 다시 열어 주세요.');
+        const [rows,supportMap,approvalDoc]=await window.ERPReadDeadline.run(signal=>Promise.all([
+            getAdminEmployeePayrollRows(null,ym,ym,{signal}),
+            module?.readSalarySupportMap(_supabase,ym,{coopId,signal})||null,
+            fetchCompletedSalaryApprovalForMonth(ym,signal).catch(()=>null)
+        ]),{signal:read.controller.signal});
+        if(!current())return;
+        if(!rows.length){message='해당 월의 급여 데이터가 없습니다.';return;}
+        const list=rows.slice().sort((a,b)=>String(a.emp_name).localeCompare(String(b.emp_name),'ko'));
+        const adjusted=module?module.adjustSalaryRows(list,supportMap):list;
+        const [y,m]=ym.split('-');
+        const companyProfile=buildAdminEmployeeCompanyPrintProfile();
+        ensureAdminEmployeeCompanyPrintProfile(companyProfile,'급여대장 출력');
+        const state=tool.createStateFromRows(adjusted,ym);
+        tool.openPrintWindow(state, {
             title: `${y}년 ${Number(m)}월 급여대장`,
             logoUrl: companyProfile.logoUrl,
             chairmanName: companyProfile.chairmanName,
             showApprovalBox: true,
-            approvalBoxEntries,
+            approvalBoxEntries:buildSalaryLedgerApprovalBoxEntries(approvalDoc,companyProfile),
             showPrintDate: true,
             footerText: 'ERP 급여관리 출력본'
         });
-    } catch (e) {
-        showAlert("급여대장 출력 실패: " + (e?.message || e));
+        ledgerModal.hide();
+    } catch (error) {
+        message=error?.code==='ERP_READ_TIMEOUT'?'급여대장 조회가 지연되었습니다. 다시 눌러 주세요.':
+            '급여대장을 준비하지 못했습니다. '+(error?.message||'다시 눌러 주세요.');
+    } finally {
+        if(employeeLedgerRead===read){
+            const show=current();
+            employeeLedgerRead=null;
+            if(show)paintEmployeeLedgerRead(message);
+        }
     }
 }
 
