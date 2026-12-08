@@ -398,7 +398,7 @@ async function openMemberCertificateSettingsModal(focus) {
         bootstrap.Modal.getOrCreateInstance(modal).show();
     };
     memberOrgMediaLoading=true;
-    try { await window.AdminMemberAssets.ensureBranding(); }
+    try { await Promise.all([window.AdminMemberAssets.ensureBranding(),window.AdminMemberAssets.ensureFeature('corporate')]); }
     catch (_) { if(mediaRuntime===g_adminMemberRuntime&&mediaAuth===adminCertificateAuthId&&!window.frameElement?.hidden)myAlert('설정 도구를 불러오지 못했어요. 입력은 유지됩니다. 다시 열어 주세요.','warning');return; }
     finally {memberOrgMediaLoading=false;}
     if(mediaRuntime!==g_adminMemberRuntime||mediaAuth!==adminCertificateAuthId||window.frameElement?.hidden)return;
@@ -3074,7 +3074,8 @@ async function downloadMemberSmsExcel(attempt) {
     const current=()=>isCurrentMemberExcelExport(attempt),cutoffDate=attempt.cutoffDate;
     if (!normalizeMemberExportDateValue(cutoffDate)) return myAlert('기준일을 선택해 주세요.','warning');
     try {
-        await verifyMemberExcelExportAccess(attempt);
+        await Promise.all([verifyMemberExcelExportAccess(attempt),window.AdminMemberAssets.ensureFeature('sms')]);
+        if(!current())return;
         const records=[];let cursor=null;
         for(;;){
             let query=scopeAdminTenant(_supabase.from('coop_members').select('id,name,phone')
@@ -7656,6 +7657,63 @@ requestAnimationFrame(update);
 
 // [수정] 탭 전환 함수 (전체 코드)
 let memberNoticeIntent=0;
+async function memberFeatureForPane(feature,tab,run) {
+    const owner=memberDetailOwner(),pane=document.getElementById('tab-'+tab);
+    const current=()=>owner&&memberDetailOwner()===owner&&pane?.classList.contains('active')
+        &&canAccessAdminMemberTab(tab)&&!window.frameElement?.hidden;
+    if(!current())return;
+    try {
+        await window.AdminMemberAssets.ensureFeature(feature);
+        if(current())return await run();
+    } catch (_) {
+        if(current())myAlert('화면 도구를 불러오지 못했습니다. 다시 열어 주세요.','warning');
+    }
+}
+
+async function openMemberNotificationSurface(settings=false) {
+    return memberFeatureForPane('notifications','notifications',()=>{
+        const tool=window.MemberNotificationAdmin;
+        tool.configure(_supabase,g_adminMemberRuntime,adminCertificateAuthId);
+        return settings?tool.select('settings'):tool.open();
+    });
+}
+
+async function openMemberCapitalSettingsLazy() {
+    const owner=memberDetailOwner();
+    try {
+        await window.AdminMemberAssets.ensureFeature('capital');
+        if(!owner||memberDetailOwner()!==owner||window.frameElement?.hidden)return;
+        const ctx=()=>({coop_id:g_adminMemberRuntime?.coop_id,actor:adminCertificateAuthId});
+        window.MemberAdmissionPolicy?.bind({client:_supabase,context:ctx,current:()=>owner===memberDetailOwner()});
+        return window.openMemberCapitalSettings();
+    } catch (_) { if(owner===memberDetailOwner())myAlert('출자 기준을 불러오지 못했습니다. 다시 열어 주세요.','warning'); }
+}
+
+async function startMemberExportPinLazy() {
+    const owner=memberDetailOwner(),button=document.activeElement;
+    try {
+        await window.AdminMemberAssets.ensureFeature('pin');
+        if(!owner||memberDetailOwner()!==owner||window.frameElement?.hidden||(!button?.isConnected))return;
+        window.MemberExportPinUI.init({client:_supabase,alert:myAlert});return window.MemberExportPinUI.start();
+    } catch (_) { if(owner===memberDetailOwner())myAlert('PIN 설정을 불러오지 못했습니다. 다시 눌러 주세요.','warning'); }
+}
+
+let legacyReferralBound=false;
+async function prepareLegacyMemberReferral() {
+    if(legacyReferralBound||g_adminMemberRuntime?.platform_features?.legacy_referral_admin!==true)return;
+    await window.AdminMemberAssets.ensureFeature('referral');
+    if(legacyReferralBound)return;
+    window.CoopHcrecReferralAdmin.bind({client:_supabase,
+        context:()=>({legacyEnabled:g_adminMemberRuntime?.platform_features?.legacy_referral_admin===true,
+            owner:adminCertificateAuthId?JSON.stringify([adminCertificateAuthId,g_adminMemberRuntime?.coop_id]):'',
+            allowed:g_adminMemberRuntime?.is_active===true&&!isAdminMemberSiteProfile()&&canAccessAdminMemberTab('members')
+              &&document.getElementById('tab-members')?.classList.contains('active')}),
+        canOpenLedger:()=>canUseAdminMemberDividends(),openLedger(){switchTab('funds-manage');
+            const button=document.getElementById('funds-usage-ledger-tab');if(button&&!button.closest('.hidden'))button.click();}
+    });
+    legacyReferralBound=true;
+}
+
 function switchTab(tabName, options = {}) {
     if (!canAccessAdminMemberTab(tabName)) {
         const message = tabName === 'notices' ? '미게시 공지를 열람할 권한이 없습니다.' : ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin'
@@ -7744,7 +7802,8 @@ function switchTab(tabName, options = {}) {
         void openHcrecReferralWorkspace();
     }
     else if (tabName === 'notifications') {
-        void window.MemberNotificationAdmin?.open();
+        const settings=new URLSearchParams(location.search).get('sub')==='settings';
+        void openMemberNotificationSurface(settings);
     }
     else if (tabName === 'notices') {
         fetchNotices();
@@ -7755,7 +7814,7 @@ function switchTab(tabName, options = {}) {
     else if (tabName === 'site') {
         applyAdminMemberSiteScopeUi();
         if (ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin') {
-            fetchDocs();
+            void memberFeatureForPane('documents','site',fetchDocs);
         } else {
             void openAdminMemberSiteEditor();
         }
@@ -7895,17 +7954,30 @@ async function loadDashboard() {
         return;
     }
     if (adminDashboardRequest?.pending && isCurrentAdminDashboardRead(adminDashboardRequest)) return adminDashboardRequest.promise;
-    const request = {owner,runtime:g_adminMemberRuntime,identity:adminCertificateAuthId,revision:++adminDashboardRevision,applicationRevision:applicationListRevision,controller:new AbortController(),pending:true,promise:null};
+    const request = {owner,runtime:g_adminMemberRuntime,identity:adminCertificateAuthId,revision:++adminDashboardRevision,
+        applicationRevision:applicationListRevision,returnRevision:memberReturnSummaryRevision,controller:new AbortController(),pending:true,promise:null};
     adminDashboardRequest = request;
     setAdminListStatus('admin-dashboard-read-status','loading','조합원 현황을 불러오는 중입니다…');
     document.getElementById('admin-dashboard-read-retry')?.setAttribute('hidden','');
+    for(const id of ['dashboard-total-count','dashboard-pending-count','dashboard-new-signups','dash-capital','dash-app-pending','dashboard-information-count'])setText(id,'—');
+    for(const key of ['capital','exit','location','locationGyeonggi','age']){
+        g_charts[key]?.destroy();
+        delete g_charts[key];
+    }
     request.promise = (async () => { try {
-        const dashboard = await window.AdminMemberAssets.ensureDashboard();
+        const presentation=window.AdminMemberAssets.ensureDashboardPresentation();
+        presentation.catch(()=>{}); // Numeric cards are independent of the chart download.
+        const [dashboard,{data,error}]=await Promise.all([
+            window.AdminMemberAssets.ensureDashboard(),
+            runAdminMemberRead(()=>_supabase.rpc('erp_get_member_dashboard_snapshot'),request.controller.signal)
+        ]);
         if (!isCurrentAdminDashboardRead(request)) return;
+        if(error)throw error;
         return await dashboard.load({
-            signal: request.controller.signal,
+            snapshot:data,ensurePresentation:()=>presentation,
             isCurrent: () => isCurrentAdminDashboardRead(request),
-            isPendingCountCurrent: () => isCurrentAdminDashboardRead(request) && request.applicationRevision === applicationListRevision
+            isPendingCountCurrent: () => isCurrentAdminDashboardRead(request) && request.applicationRevision === applicationListRevision,
+            isReturnCurrent:()=>isCurrentAdminDashboardRead(request)&&request.returnRevision===memberReturnSummaryRevision
         });
     } catch (_) {
         if (!isCurrentAdminDashboardRead(request)) return;
@@ -8142,7 +8214,9 @@ async function fetchMembers(options = {}) {
         });
         let request = _supabase.rpc('get_admin_member_page_v3', params);
         if (typeof request.abortSignal === 'function') request = request.abortSignal(read.controller.signal);
-        const { data, error, status } = await Promise.race([request, deadline]);
+        const [{data,error,status}]=await Promise.race([
+            Promise.all([request,window.AdminMemberAssets.ensureFeature('roster'),prepareLegacyMemberReferral()]),deadline
+        ]);
         if (!isCurrentMemberRosterRead(read)) return false;
         if (error) throw Object.assign(new Error(error.message || 'ROSTER_READ_FAILED'), { code: error.code, status: status || error.status });
 
@@ -10123,8 +10197,14 @@ async function openMemberDetail(id, entryIsCurrent = null) {
     document.getElementById('md-join-date').value = String(m.join_date || '').slice(0, 10);
     document.getElementById('md-join-category').value = m.join_category || '';
     const currentTarget = () => requestRevision === g_member_detail_revision ? g_current_member_id : null;
-    void window.GuardianAdmin?.load(_supabase,memberUid,currentTarget);
-    void window.ChildDirectAdmin?.load(_supabase,{...m,id:memberUid},currentTarget);
+    void window.AdminMemberAssets.ensureFeature('guardian').then(()=>{
+        if(currentTarget()!==memberUid||editorOwner!==memberDetailOwner()||window.frameElement?.hidden)return;
+        void window.GuardianAdmin?.load(_supabase,memberUid,currentTarget);
+        void window.ChildDirectAdmin?.load(_supabase,{...m,id:memberUid},currentTarget);
+    }).catch(()=>{
+        if(currentTarget()===memberUid&&editorOwner===memberDetailOwner()&&!window.frameElement?.hidden)
+            myAlert('보호자 정보를 불러오지 못했습니다. 상세 화면을 다시 열어 주세요.','warning');
+    });
     document.getElementById('md-type').value = typeStr;
     document.getElementById('md-addr').value = m.address || '';
     document.getElementById('md-addr-detail').value = '';
@@ -10199,7 +10279,12 @@ async function openMemberDetail(id, entryIsCurrent = null) {
     initializeMemberConsultEdit(editorOwner, memberUid);
     loadMemberFunds(memberUid, m.member_id, true);
     loadConsultLogs(memberUid);
-    void window.MemberNotificationAdmin?.detail(memberUid);
+    if(window.MemberNotificationAdmin)void window.MemberNotificationAdmin.detail(memberUid);
+    else if(canAccessAdminMemberTab('notifications'))void window.AdminMemberAssets.ensureFeature('notifications').then(()=>{
+        if(currentTarget()!==memberUid||editorOwner!==memberDetailOwner()||window.frameElement?.hidden)return;
+        const tool=window.MemberNotificationAdmin;tool.configure(_supabase,g_adminMemberRuntime,adminCertificateAuthId);
+        return tool.detail(memberUid);
+    }).catch(()=>{});
     if (!isAdminMemberSiteProfile()) loadMemberFamily(memberUid);
 
     const basicTabBtn = document.querySelector('#memberDetailTab [data-bs-target="#md-tab-basic"]');
@@ -12981,13 +13066,16 @@ async function saveChildMember() {
 // ================================================================
 // [초기화] DOM과 필수 스크립트가 준비되면 시작한다. 이미지 등의 load는 기다리지 않는다.
 // ================================================================
-function openAdminMemberAdmissionPolicyDeepLink(entry) {
+async function openAdminMemberAdmissionPolicyDeepLink(entry) {
     const actor = adminCertificateAuthId, coop = g_adminMemberRuntime?.coop_id;
     const current = () => !!actor && !!coop && adminCertificateAuthId === actor
         && g_adminMemberRuntime?.coop_id === coop && g_adminMemberRuntime?.is_active !== false
         && ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' && hasAdminMemberScopePermission('member_admin')
         && isAdminMemberRuntimeModuleEnabled('member_admin') && !window.frameElement?.hidden;
     if (entry.get('sub') !== 'payment-policy' || !current()) return;
+    try { await window.AdminMemberAssets.ensureFeature('admission'); }
+    catch (_) { if(current())myAlert('납입기한 설정을 불러오지 못했습니다. 다시 열어 주세요.','warning'); return; }
+    if(!current())return;
     const policy = window.MemberAdmissionPolicy;
     if (!policy) return;
     policy.bind({client:_supabase,context:()=>({coop_id:coop,actor}),current});
@@ -12999,11 +13087,20 @@ async function initializeAdminMember() {
     const workEntry = new URLSearchParams(window.location.search);
     const basicSettingsEntry = workEntry.get('entry') === 'coop-basic';
     setAdminMemberBootMessage('로그인 상태와 권한을 확인하고 있습니다.', false);
+    // Watch the employee lookup too, not just the runtime read it precedes.
+    // This is an auth event fence; it does not issue a second session request.
+    let observedActor,actorChanged=false;
+    const watch=_supabase.auth.onAuthStateChange((event,session)=>{
+        if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','TOKEN_REFRESHED'].includes(event))return;
+        const next=session?.user?.id||'';
+        if(observedActor!==undefined&&observedActor!==next)actorChanged=true;
+        observedActor=next;
+    }).data?.subscription;
     const memberUserGate = await window.ErpRuntimeGuard.requireUser(_supabase, {
         alertFn: function(msg) { setAdminMemberBootMessage(msg, true); },
         redirectUrl: 'index.html'
-    });
-    if (!memberUserGate.ok) return;
+    }).catch(error=>{watch?.unsubscribe();throw error;});
+    if (!memberUserGate.ok) {watch?.unsubscribe();return;}
     const cachedRole = String(memberUserGate.user?.role || '').toLowerCase();
     const cachedRoleIsAdmin = cachedRole === 'admin' || cachedRole === 'admin_all';
     const user = memberUserGate.authUser || null;
@@ -13015,7 +13112,7 @@ async function initializeAdminMember() {
     const scopedRights = ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' ? ['member.admin']
         : ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin' ? ['documents.manage','member.admin','site.admin']
         : ['member.admin','site.admin'];
-    const memberRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
+    const runtimeAccess = {
         moduleKey: runtimeModuleKeys.length === 1 ? runtimeModuleKeys[0] : '',
         moduleKeysAny: runtimeModuleKeys.length > 1 ? runtimeModuleKeys : [],
         workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(memberUserGate,{
@@ -13029,11 +13126,14 @@ async function initializeAdminMember() {
                 : (ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin' ? '문서관리' : '조합원/홈페이지 관리')),
         alertFn: function(msg) { setAdminMemberBootMessage(msg, true); },
         redirectUrl: 'index.html'
-    });
-    if (!memberRuntimeGate.ok) return;
+    };
+    const runtimeRead=window.ErpRuntimeGuard.beginRuntimeRead(_supabase,runtimeAccess);
+    const memberRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase,{...runtimeAccess,runtimeRead})
+        .finally(()=>watch?.unsubscribe());
+    if (!memberRuntimeGate.ok || !runtimeRead.current()) return;
     const accessRuntime = memberRuntimeGate.runtime;
-    const session=await window.ErpRuntimeGuard.getSessionState(_supabase);
-    if (!user?.id || session.ok!==true || session.user?.id!==user.id
+    if (!user?.id
+        || actorChanged || (observedActor!==undefined&&observedActor!==user.id)
         || !accessRuntime?.coop_id || memberUserGate.user?.coop_id !== accessRuntime.coop_id
         || !Array.isArray(accessRuntime.effective_permissions)) {
         setAdminMemberBootMessage('현재 계정의 조합과 권한을 확인할 수 없습니다.', true);
@@ -13093,7 +13193,6 @@ async function initializeAdminMember() {
         });
     }
     window.MemberNotificationAdmin?.configure(_supabase,memberRuntimeGate.runtime,user?.id);
-    window.MemberExportPinUI?.init({client:_supabase,alert:myAlert});
 
     // 2. 사이드바 메뉴 활성화 (현재 URL 기반)
     const currentPath = window.location.pathname.split('/').pop(); // 예: admin_member.html
@@ -13121,11 +13220,8 @@ async function initializeAdminMember() {
     if (ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' && canAccessAdminMemberTab('applications') && workEntry.get('sub') === 'pending-all') {
         filterAppType('all'); filterAppList('pending');
     }
-    if (ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' && canAccessAdminMemberTab('notifications') && workEntry.get('sub') === 'settings') {
-        await window.MemberNotificationAdmin?.select('settings');
-    }
     if (ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' && hasAdminMemberScopePermission('member_admin') && isAdminMemberRuntimeModuleEnabled('member_admin') && workEntry.get('sub') === 'capital') {
-        await openMemberCapitalSettings();
+        await openMemberCapitalSettingsLazy();
     }
     if (workEntry.get('sub')==='certificate-settings' && isAdminMemberSiteProfile() &&
         ((ADMIN_MEMBER_PAGE_SCOPE==='member_admin'&&hasAdminMemberScopePermission('member_admin')&&isAdminMemberRuntimeModuleEnabled('member_admin'))||
@@ -14112,6 +14208,8 @@ async function fetchDividendGeneralAssemblyMinutes(showToast = false) {
 } // End of fetchDividendGeneralAssemblyMinutes
 
 async function initializeDividendBatchTab() {
+    const ready=await memberFeatureForPane('dividend','funds-manage',()=>true);
+    if(!ready||!document.getElementById('funds-dividend-batches-tab')?.classList.contains('active'))return;
     if (!g_dividend_batch_state.initialized) {
         g_dividend_batch_state.initialized = true;
         resetDividendBatchCreateForm();
@@ -14952,6 +15050,8 @@ function renderDividendExportBatches() {
 } // End of renderDividendExportBatches
 
 async function initializeDividendExportTab() {
+    const ready=await memberFeatureForPane('dividend','funds-manage',()=>true);
+    if(!ready||!document.getElementById('funds-dividend-exports-tab')?.classList.contains('active'))return;
     if (g_dividend_export_state.initialized) return;
     g_dividend_export_state.initialized = true;
     await Promise.all([

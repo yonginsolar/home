@@ -275,6 +275,7 @@
   }
   function retryStatistics() {
     if(!otherOptions||!statisticsScope(otherOptions)||statisticsRecovery?.denied)return Promise.resolve(null);
+    if(otherOptions.snapshot&&typeof otherOptions.refreshSnapshot==='function')return otherOptions.refreshSnapshot();
     return load(otherOptions);
   }
   async function load(options) {
@@ -307,7 +308,9 @@
     const job={key,client:options.client,controller:new AbortController(),cancel:null,promise:null};statisticsRead=job;
     const current=()=>statisticsRead===job&&seq===sequence&&statisticsScope(options)===key;
     job.promise=(async()=>{let timer;try {
-      let request=options.client.rpc('get_member_demographic_statistics');
+      let request=options.snapshot
+        ?Promise.resolve({data:options.snapshot,error:null})
+        :options.client.rpc('get_member_demographic_statistics');
       if(typeof request.abortSignal==='function')request=request.abortSignal(job.controller.signal);
       const {data,error,status}=await Promise.race([request,new Promise((_,reject)=>{
         job.cancel=()=>reject(Error('DEMOGRAPHICS_CANCELLED'));

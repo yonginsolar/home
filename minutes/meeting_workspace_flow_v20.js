@@ -57,7 +57,7 @@ function preloadBoardReader(path,integrity){
     link.onerror=()=>{link.remove();reject(Error('BOARD_MATERIAL_READER'))};document.head.append(link);
   }).then(()=>import(path));
 }
-const loadBoardMaterialReader = () => boardMaterialReader ||= preloadBoardReader('./board_material_reader.js?v=20261204-board-materials-1','sha384-adVUajICBzgYtAJ7kzQ5XIvn+X1t9at2Bk3tVwD+yACbVj37IhsAg2ecBkGmLOPr')
+const loadBoardMaterialReader = () => boardMaterialReader ||= preloadBoardReader('./board_material_reader.js?v=20261208-annex-1','sha384-1qOd9spJlzF9LgQiMIZdInGTAIwrYvBG73n2kE0K+Qhujp/U4KC484Hn3BppEKe7')
   .catch(error=>{boardMaterialReader=null;throw error;});
 function workspaceStatusLabel(row){
   if(row?.meeting_type==='GENERAL_ASSEMBLY'&&row.status==='READY')return '준비 중';

@@ -11,8 +11,8 @@
         integrity: 'sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ'
     });
     const dashboard = Object.freeze({
-        src: new URL('admin_member_dashboard_v2.js?v=20261205-reads-1', document.baseURI).href,
-        integrity: 'sha384-H4mti/MEn49fDGrK1GSIMi11bO9pv1PBcWM6fj+2HZ0BTcAq7vN81hbwIqhahAZM'
+        src: new URL('admin_member_dashboard_v2.js?v=20261208-snapshot-1', document.baseURI).href,
+        integrity: 'sha384-eIui9/Go23XL+Wur6h4z4JXX3SDZrWuv+BoB6wUy0Vv3bdM1qRXp0MXCNrbkHf52'
     });
     const pdf = Object.freeze({
         src: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',

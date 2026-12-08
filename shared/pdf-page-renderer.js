@@ -1,5 +1,5 @@
 /*
-Version: v1.0.1
+Version: v1.0.2
 Change: 2026-09-19 - Render private PDF attachments as print-ready A4 page images and close PDF.js 6 loading tasks safely.
 Dependency: Mozilla PDF.js 6.3.289 (vendored, Apache-2.0).
 */
@@ -17,8 +17,10 @@ const documentOptions = (data) => ({
   isEvalSupported: false
 });
 
+export const beginPdfDocument = data => pdfjsLib.getDocument(documentOptions(data));
+
 async function openPdf(data) {
-  const loadingTask = pdfjsLib.getDocument(documentOptions(data));
+  const loadingTask = beginPdfDocument(data);
   try {
     return {
       loadingTask,

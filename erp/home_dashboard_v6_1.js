@@ -211,7 +211,9 @@
         const cardM=card('조합원 · 출자금','members');
         detail(cardM.body,'정상 조합원',num(m.active,'명'));
         detail(cardM.body,'탈퇴 조합원',num(m.withdrawn,'명'));
-        detail(cardM.body,'납입 출자금',num(m.capital,'원')||'장부 내역 없음',Number.isFinite(m.capital)?'capital':'');
+        detail(cardM.body,'납입 출자금',num(m.capital,'원')||'납입 내역 없음',Number.isFinite(m.capital)?'capital':'');
+        if(Number.isSafeInteger(m.capital_unposted_count)&&m.capital_unposted_count>0)
+          cardM.body.lastElementChild.append(badge('미전표 '+num(m.capital_unposted_count,'건'),'due'));
         detail(cardM.body,'이달 신규 가입',num(m.joined,'명'));
         detail(cardM.body,'이달 출자금 변동',signed(m.capital_delta,'원'),m.capital_delta>0?'increase':m.capital_delta<0?'decrease':'');
         cardM.foot([Number.isFinite(m.staff)&&'재직 직원 '+num(m.staff,'명')]);

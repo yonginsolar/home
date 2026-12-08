@@ -1,90 +1,297 @@
-/* Shared, read-only rendering for the publication preview and the document box. */
-const TAGS=new Set('A ARTICLE B BLOCKQUOTE BR CAPTION DD DIV DL DT EM H1 H2 H3 H4 H5 H6 HEADER HR I IMG LI OL P SECTION SMALL SPAN STRONG TABLE TBODY TD TH THEAD TR U UL'.split(' '));
+/* Read-only rendering for the publication preview and the document box. */
+const TAGS=new Set('A ARTICLE B BLOCKQUOTE BR CAPTION DD DIV DL DT EM H1 H2 H3 H4 H5 H6 HEADER HR I IMG LI OL P SECTION SMALL SPAN STRONG SUB SUP TABLE TBODY TD TFOOT TH THEAD TR U UL'.split(' '));
 const DROP=new Set('AUDIO BUTTON EMBED FORM IFRAME INPUT LINK MATH META OBJECT SCRIPT SELECT STYLE SVG TEMPLATE TEXTAREA VIDEO'.split(' '));
-const CLASS=/^(?:board-(?:one-paper|text-annex|annex-heading|annex-body|memo-space|memo-line)|meeting-meta|source-agenda-(?:row|detail))$/;
+const CLASS=/^(?:board-(?:one-paper|text-annex|rule-annex|agenda-private-label|annex-(?:heading|body|article|private-notice|agenda-label)|memo-space|memo-line)|meeting-meta|source-agenda-(?:row|detail)|(?:chapter|section|article|addenda)-title)$/;
 const safeImage=/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z\d+/=]+$/i;
+const annexTitle=/^(?:\[\s*별표\s*\d+\s*\]|별(?:표|첨)\s*\d+(?:\s|[.:]|$))/;
+const chapterTitle=/^제\s*\d+(?:의\d+)?\s*장(?:\s|[(:.]|$)/;
+const sectionTitle=/^제\s*\d+(?:의\d+)?\s*절(?:\s|[(:.]|$)/;
+const articleTitle=/^제\s*\d+\s*조(?:의\s*\d+)?(?:\s|[(:.]|$)/;
+const clause=/^[①-⑳㉑-㉟㊱-㊿]\s*/;
+const item=/^(?:\d{1,3}[.)]|[가-하][.)])(?:\s|(?=\D))/;
+let regulationId=0,pdfModule,pdfAttempt=0;
+const pdfPath='/shared/inline_pdf_viewer.js?v=1.0.0';
+const pdfIntegrity='sha384-NIqBDCpQCXAkPc7YgzxE2Bt+9br0VpJeJva0GUhitxrEED9Cq040S5IRqi8jnTda';
 
 export const boardMaterialPrintCss=`
-  .board-material-read { color:#0f172a; line-height:1.65; overflow-wrap:anywhere; }
+  .board-material-read,.regulation-read{min-width:0;color:var(--theme-text,#172822);font-size:16px;line-height:1.65;word-break:keep-all;overflow-wrap:anywhere;}
   .board-material-read h1 { font-size:1.28em; margin:.35em 0; }
   .board-material-read h2 { font-size:1.12em; margin:1em 0 .4em; }
+  .board-material-read :is(small,span) { font-size:inherit; }
   .board-material-read img { max-width:100%; height:auto; }
-  .board-material-read .meeting-meta { display:flex; gap:.35rem 1rem; flex-wrap:wrap; padding:.7rem; background:#f2f6fb; }
+  .board-material-read .meeting-meta { display:flex; gap:.35rem 1rem; flex-wrap:wrap; padding:.7rem; background:var(--theme-surface-alt,#f1f6f3); }
   .board-material-read .source-agenda-row { display:flex; flex-wrap:wrap; gap:.25rem .65rem; margin:.4rem 0; }
-  .board-material-read .board-text-annex,.board-material-read .board-reader-file { margin:1rem 0; padding:.8rem; border:1px solid #dbe5ef; border-radius:10px; }
-  .board-material-read .board-annex-heading > span { font-size:.85em; color:#475569; }
-  .board-material-read .board-reader-file { display:flex; gap:.45rem .8rem; align-items:center; flex-wrap:wrap; }
-  .board-material-read .board-reader-file strong,.board-material-read .board-reader-file span { min-width:0; }
-  .board-material-read .board-reader-file button { cursor:pointer; border-radius:7px; color:var(--erp-ink,#1a3b61); background:#fff; border:1px solid #b8cce2; padding:.38rem .6rem; font:inherit; }
-  .board-material-read .board-reader-file button:disabled { cursor:wait; opacity:.65; }
-  .board-material-read table { display:block; max-width:100%; overflow:auto; border-collapse:collapse; }
-  .board-material-read :is(td,th) { border:1px solid #dbe5ef; padding:.3em .45em; }
+  .board-material-read .board-annexes { margin-block:1.125rem; }
+  .board-annex-controls,.board-annex-summary,.board-annex-chips,.board-annex-end { display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; min-width:0; }
+  .board-annex-controls { justify-content:space-between; margin-bottom:6px; }
+  .board-material-read button,.document-pdf-loader button {
+    min-height:44px; padding:4px 10px; border:1px solid var(--theme-border,#d3e2d8); border-radius:8px;
+    background:var(--theme-surface,#fff); color:var(--theme-text,#172822); font:inherit; cursor:pointer;
+  }
+  .board-material-read button:focus-visible,.board-annex-summary:focus-visible,.regulation-read summary:focus-visible {
+    outline:2px solid var(--theme-accent,#08724c);outline-offset:-2px;
+  }
+  .board-annex-accordion,.regulation-appendix,.regulation-toc {
+    border:1px solid var(--theme-border,#d3e2d8); border-radius:12px; margin:.5rem 0;
+    background:var(--theme-surface,#fff); min-width:0; max-width:100%;
+  }
+  .board-annex-summary,.regulation-read summary{cursor:pointer;min-height:44px;padding:.55rem .7rem;font-size:15px}
+  .board-annex-summary { list-style:none; justify-content:space-between; }
+  .board-annex-summary::-webkit-details-marker { display:none; }
+  .board-annex-summary strong { flex:1 1 12rem; min-width:0; }
+  .board-annex-arrow { width:.58rem;height:.58rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-inline:.35rem; }
+  .board-annex-accordion[open]>.board-annex-summary .board-annex-arrow {transform:rotate(225deg);}
+  .board-annex-content { padding:0 .7rem .7rem; min-width:0; }
+  .board-annex-chip { padding:1px 7px;border-radius:6px;background:var(--theme-surface-alt,#eaf4ee);color:var(--theme-text,#184c36);font-size:15px; }
+  .board-material-read :is(.board-annex-private-notice,.board-agenda-private-label,.board-annex-withheld){
+    color:#704715;background:#fff3d5;border:1px solid #e8d3a5;border-radius:8px;
+  }
+  .board-material-read .board-annex-private-notice { padding:.55rem .7rem;margin:.5rem 0; }
+  html[data-theme="dark"] .board-material-read :is(.board-annex-private-notice,.board-agenda-private-label,.board-annex-withheld){
+    color:#ffdfa2!important;background:#4a371d!important;border-color:#856138!important;
+  }
+  .regulation-read { max-width:780px;margin-inline:auto;font-size:16px;line-height:1.78; }
+  .regulation-read :is(.regulation-chapter,.regulation-section,.regulation-article,.regulation-addenda){
+    margin-block:1rem .4rem;padding:.3rem .55rem;font-weight:800;scroll-margin-block:1rem;
+  }
+  .regulation-read :is(.regulation-chapter,.regulation-article){background:var(--theme-surface-alt,#eef6f0);border-inline-start:3px solid var(--theme-accent,#08724c);}
+  .regulation-read .regulation-addenda { border-top:1px solid var(--theme-border,#d3e2d8); }
+  .regulation-read :is(.regulation-clause,.regulation-item) { margin-block:8px;padding-inline-start:1.4em;text-indent:-1.4em; }
+  .regulation-read .regulation-item { margin-inline-start:1em; margin-block:4px; }
+  .regulation-read .regulation-subitem { margin-inline-start:2em; }
+  .regulation-toc :is(ul,ol) { margin:.1rem .75rem .8rem;padding-inline-start:1.25rem; }
+  .regulation-toc a {display:inline-block;color:var(--theme-link,#08724c);padding-block:3px;text-decoration:underline;}
+  .regulation-appendix-body {padding:0 .7rem .7rem;}
+  .document-table-scroll { max-width:100%;min-width:0;overflow:auto; }
+  .document-table-scroll:focus-visible {outline:2px solid var(--theme-accent,#08724c);outline-offset:-2px;}
+  :is(.regulation-read,.board-material-read) .document-table-scroll table {display:table!important;width:100%;max-width:none;border-collapse:collapse;color:var(--theme-text,#172822)!important;font-size:15px!important;}
+  :is(.regulation-read,.board-material-read) .document-table-scroll :is(td,th) {font-size:15px!important;min-width:7.5rem;border:1px solid var(--theme-border,#d3e2d8);padding:.35em .5em;vertical-align:top;}
+  .regulation-read :is(th,td,p,span,div,li,b,strong,em)[style*="font-size"]{font-size:inherit!important}
+  .regulation-read :is(td,th,table,tbody,tr,span,p,div)[style*="background"]{background-color:transparent!important}
+  .regulation-read .document-table-scroll th {background:var(--theme-surface-alt,#eef6f0)!important;}
+  html[data-theme="dark"] .regulation-read [style*="color"] {color:var(--theme-text,#f0f5f1)!important}
   @media print {
-    .board-material-read .board-reader-file button,.board-material-read .board-reader-file [role="status"] { display:none!important; }
-    .board-material-read .board-text-annex { break-before:page; }
-    .board-material-read table { display:table; overflow:visible; }
+    .board-material-read,.regulation-read {color:#0f172a;background:#fff;max-width:none;}
+    .board-annex-controls,.board-annex-arrow,.regulation-toc,.document-pdf-loader {display:none!important;}
+    .board-annex-accordion:not(.board-annex-pdf) {break-before:page;}
+    .board-annex-accordion::details-content,.regulation-appendix::details-content {display:block;content-visibility:visible!important;}
+    .board-annex-accordion,.regulation-appendix {border:0;border-radius:0;}
+    .document-table-scroll {overflow:visible;}
   }
 `;
 
-export function renderBoardMaterial(root,{content='',files=[],openPdf,downloadPdf,current=()=>true}={}){
-  const document=root.ownerDocument, template=document.createElement('template');
-  template.innerHTML=String(content||'');
-  const byId=new Map(files.map(file=>[file.id,file])), seen=new Set();
-  root.classList.add('board-material-read');
-  // Passing an iframe/HTML document between screens would import active content.
-  // Rebuild only the document elements, never controls or URLs from the input HTML.
-  const fileRow=(file,label)=>{
-    seen.add(file.id);
-    const row=document.createElement('section'), title=document.createElement('strong'), status=document.createElement('span');
-    row.className='board-reader-file';row.dataset.boardPdf=file.id;
-    title.textContent=[label,file.title||file.original_filename||'별첨','PDF'].filter(Boolean).join(' · ');
-    row.append(title);status.setAttribute('role','status');
-    for(const [name,action] of [['PDF 보기',openPdf],['다운로드',downloadPdf]]){
-      if(!action)continue;
-      const button=document.createElement('button');
-      button.type='button';button.textContent=name;button.setAttribute('aria-label',title.textContent+' '+name);
-      button.addEventListener('click',async()=>{
-        if(button.disabled||!current())return;
-        button.disabled=true;status.textContent='';
-        try{await action(file);}
-        catch(_){if(current())status.textContent='PDF를 열 수 없습니다. 열람 권한 또는 공개 상태를 확인해 주세요.';}
-        finally{button.disabled=false;}
-      });
-      row.append(button);
+function loadInlinePdf(document){
+  if(pdfModule)return pdfModule;
+  const url=pdfPath+(pdfAttempt?'&retry='+pdfAttempt:'');
+  pdfModule=new Promise((resolve,reject)=>{
+    const link=document.createElement('link');link.rel='modulepreload';link.href=url;
+    link.integrity=pdfIntegrity;link.crossOrigin='anonymous';
+    const settle=ok=>{clearTimeout(timer);link.onload=link.onerror=null;if(ok)resolve();else{link.remove();reject(Error('PDF_MODULE'));}};
+    const timer=setTimeout(()=>settle(false),10000);
+    link.onload=()=>settle(true);link.onerror=()=>settle(false);document.head.append(link);
+  }).then(()=>import(url)).catch(error=>{pdfModule=null;pdfAttempt++;throw error;});
+  return pdfModule;
+}
+
+export function mountDocumentPdf(host,options){
+  let disposed=false,destroy;
+  const current=()=>!disposed&&host.isConnected&&(!options.current||options.current());
+  const load=async()=>{
+    if(!current())return;
+    const state=host.ownerDocument.createElement('div');state.className='document-pdf-loader';
+    state.setAttribute('role','status');state.textContent='PDF를 불러오는 중…';host.replaceChildren(state);
+    try{
+      const module=await loadInlinePdf(host.ownerDocument);
+      if(current())destroy=module.mountInlinePdf(host,{...options,current});
+    }catch(_){
+      if(!current())return;
+      const retry=host.ownerDocument.createElement('button');retry.type='button';retry.textContent='다시 시도';
+      retry.addEventListener('click',load,{once:true});
+      state.replaceChildren(host.ownerDocument.createTextNode('PDF를 불러오지 못했습니다. '),retry);
     }
-    row.append(status);return row;
   };
-  const copy=(source,parent)=>{
-    if(source.nodeType===3){parent.append(document.createTextNode(source.nodeValue));return;}
+  void load();
+  return ()=>{disposed=true;destroy?.();host.replaceChildren();};
+}
+
+function wrapTables(root){
+  for(const table of root.querySelectorAll('table')){
+    if(table.parentElement.classList.contains('document-table-scroll'))continue;
+    const wrap=root.ownerDocument.createElement('div');wrap.className='document-table-scroll';wrap.tabIndex=0;
+    wrap.setAttribute('role','region');wrap.setAttribute('aria-label',table.caption?.textContent.trim()||'표');
+    table.before(wrap);wrap.append(table);
+  }
+}
+
+export function renderRegulationLayout(root,{print=false}={}){
+  const doc=root.ownerDocument;
+  root.classList.add('regulation-read');wrapTables(root);
+  const tocItems=[],prefix='doc-regulation-'+(++regulationId)+'-';
+  for(const body of root.querySelectorAll('p,.article-content,.board-annex-body')){
+    if(!body.querySelector(':scope > br')||body.querySelector(':scope > :is(p,div,table,ul,ol)'))continue;
+    const split=doc.createDocumentFragment();
+    let row=doc.createElement('div');row.className='regulation-line';
+    for(const node of [...body.childNodes]){
+      if(node.nodeName==='BR'){if(row.textContent.trim())split.append(row);row=doc.createElement('div');row.className='regulation-line';}
+      else row.append(node);
+    }
+    if(row.childNodes.length)split.append(row);
+    if(body.tagName==='P')body.replaceWith(split);else body.replaceChildren(split);
+  }
+  const titles=new Set();
+  for(const node of root.querySelectorAll('h1,h2,h3,h4,h5,p,.regulation-line,.chapter-title,.section-title,.article-title,.addenda-title')){
+    if(node.closest('table'))continue;
+    const title=node.textContent.trim();
+    if(annexTitle.test(title)){titles.add(node);continue;}
+    let kind;
+    if(chapterTitle.test(title))kind='chapter';
+    else if(sectionTitle.test(title))kind='section';
+    else if(/^부\s*칙(?:\s|$)/.test(title))kind='addenda';
+    else if(articleTitle.test(title))kind='article';
+    else if(clause.test(title))kind='clause';
+    else if(item.test(title)){
+      kind='item';if(/^[가-하]/.test(title))node.classList.add('regulation-subitem');
+    }
+    if(!kind)continue;
+    node.classList.add('regulation-'+kind);
+    if(kind==='chapter'||kind==='article'){node.id=prefix+tocItems.length;tocItems.push({node,title,kind});}
+  }
+  const headers=[...titles].map(title=>title.parentElement.matches('.article-card')?title.parentElement:title);
+  for(const header of headers){
+    if(!header.isConnected&&!root.contains(header))continue;
+    const details=doc.createElement('details'),summary=doc.createElement('summary'),body=doc.createElement('div');
+    details.className='regulation-appendix';summary.textContent=header.querySelector('.article-title')?.textContent.trim()||header.textContent.trim();
+    body.className='regulation-appendix-body';details.open=print;
+    let following=header.nextElementSibling;
+    if(header.matches('.article-card')){
+      for(const child of [...header.children])if(!child.matches('.article-title'))body.append(child);
+    }
+    header.replaceWith(details);details.append(summary,body);
+    while(following&&!headers.includes(following)&&!following.matches('.regulation-chapter,.regulation-article,.regulation-addenda')&&
+        !following.querySelector('.regulation-chapter,.regulation-article,.regulation-addenda')){
+      const next=following.nextElementSibling;body.append(following);following=next;
+    }
+  }
+  if(!print&&tocItems.filter(x=>x.kind==='article').length>=5){
+    const details=doc.createElement('details'),summary=doc.createElement('summary'),list=doc.createElement('ul');
+    details.className='regulation-toc';summary.textContent='목차 보기 (장·조)';
+    for(const {node,title} of tocItems){
+      const li=doc.createElement('li'),a=doc.createElement('a');
+      a.href='#'+node.id;a.textContent=title;
+      a.addEventListener('click',event=>{
+        event.preventDefault();node.setAttribute('tabindex','-1');node.focus({preventScroll:true});
+        node.scrollIntoView({block:'start',behavior:doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+      });
+      li.append(a);list.append(li);
+    }
+    details.append(summary,list);root.prepend(details);
+  }
+}
+
+export function renderBoardMaterial(root,{content='',files=[],privacy=[],loadPdf,openPdf,downloadPdf,current=()=>true,print=false}={}){
+  const doc=root.ownerDocument,template=doc.createElement('template');
+  const element=(tag,cls,label)=>{const el=doc.createElement(tag);if(cls)el.className=cls;if(label)el.textContent=label;return el;};
+  template.innerHTML=String(content||'');
+  const byId=new Map(files.map(file=>[file.id,file])), seen=new Set(), stop=new Set(), folds=[];
+  const privateByKey=new Map(privacy.map(row=>[row.key,row]));
+  const annexes=element('div','board-annexes');
+  let count=0,sourcePosition=0,disposed=false;
+  root.classList.add('board-material-read');
+  const active=()=>!disposed&&current();
+  const chip=(text,cls)=>element('span','board-annex-chip'+(cls?' '+cls:''),text);
+  function makeAnnex(source,file){
+    const ordinal=++count;
+    const annexKey=file?'pdf:'+file.id:source?.dataset.boardEntryKey||'text:'+(source?.dataset.boardAnnexId||sourcePosition);
+    const meta=privateByKey.get(annexKey)||(!file&&!source?.dataset.boardAnnexId
+      ?privacy.find(row=>row.key.startsWith('text:legacy-')&&row.source_rank===sourcePosition):null);
+    const heading=source?.querySelector('.board-annex-heading');
+    const origTitle=file?.title||file?.original_filename||heading?.querySelector('h1,h2,h3')?.textContent.trim()||'별첨';
+    const kind=file?(Number.isInteger(file.page_count)?'PDF · '+file.page_count+'쪽':'PDF')
+      :(source?.matches('.board-rule-annex')||source?.querySelector('.board-rule-annex,.board-annex-article')||
+        /제\s*\d+\s*[장조]/.test(source?.querySelector('.board-annex-body')?.textContent||'')?'규정':'문서');
+    const number=meta?.ordinal||heading?.querySelector('span')?.textContent.match(/별첨\s*(\d+)/)?.[1]||ordinal;
+    const agenda=meta?.agenda_label||heading?.querySelector('.board-annex-agenda-label')?.textContent||
+      heading?.querySelector('span')?.textContent.match(/^(제\d+호 안건|공통 자료)/)?.[1];
+    const details=element('details','board-annex-accordion'+(file?' board-annex-pdf':''));
+    const summary=element('summary','board-annex-summary'),leading=element('span','board-annex-chips'),end=element('span','board-annex-end');
+    leading.append(chip('별첨 '+number));if(agenda)leading.append(chip(agenda));
+    end.append(chip(kind));if(meta&&!meta.included)end.append(chip('조합원 비공개'+(meta.reason?' · 사유: '+meta.reason:''),'board-annex-withheld'));
+    const arrow=element('span','board-annex-arrow');arrow.setAttribute('aria-hidden','true');end.append(arrow);
+    summary.append(leading,element('strong','',origTitle),end);details.append(summary);folds.push(details);
+    if(print&&!file)details.open=true;
+    const body=element('div','board-annex-content');details.append(body);
+    if(!file){
+      const raw=source.querySelector('.board-annex-body')||source;
+      for(const child of raw.childNodes)if(child!==heading)copy(child,body,false);
+      if(kind==='규정')renderRegulationLayout(body,{print});else wrapTables(body);
+    }else if(loadPdf&&!print){
+      let clear;
+      const close=()=>{clear?.();clear=null;};
+      stop.add(close);
+      details.addEventListener('toggle',()=>{
+        if(!details.open||!active()){close();return;}
+        if(!clear)clear=mountDocumentPdf(body,{current:()=>active()&&details.open,
+          filename:file.original_filename||file.title,loadPdf:options=>loadPdf(file,options)});
+      });
+    }else if(!print){
+      const status=element('span');status.setAttribute('role','status');
+      for(const [label,fn] of [['PDF 보기',openPdf],['다운로드',downloadPdf]]){
+        if(!fn)continue;
+        const b=element('button','',label);b.type='button';
+        b.addEventListener('click',async()=>{
+          if(b.disabled||!active())return;b.disabled=true;status.textContent='';
+          try{await fn(file);}catch(_){if(active())status.textContent='PDF를 불러오지 못했습니다.';}finally{b.disabled=false;}
+        });
+        body.append(b);
+      }
+      body.append(status);
+    }
+    return details;
+  }
+  function copy(source,parent,extract=true){
+    if(source.nodeType===3){parent.append(doc.createTextNode(source.nodeValue));return;}
     if(source.nodeType!==1||DROP.has(source.tagName)||source.classList.contains('board-annex-toggle'))return;
-    if(source.classList.contains('board-pdf-annex')){
-      const file=byId.get(source.dataset.boardPdfId);
-      if(file&&!seen.has(file.id))parent.append(fileRow(file,source.querySelector('.board-annex-heading > span')?.textContent.trim()));
+    if(extract&&source.matches('.board-annex-private-notice')){
+      ++count;annexes.append(element('div','board-annex-private-notice',source.textContent));return;
+    }
+    if(extract&&source.matches('.board-pdf-annex,.board-text-annex,.board-rule-annex')){
+      sourcePosition++;
+      if(!source.classList.contains('board-pdf-annex'))annexes.append(makeAnnex(source,null));
+      else {
+        const file=byId.get(source.dataset.boardPdfId);
+        if(file&&!seen.has(file.id)){seen.add(file.id);annexes.append(makeAnnex(source,file));}
+      }
       return;
     }
-    if(!TAGS.has(source.tagName)){for(const child of source.childNodes)copy(child,parent);return;}
-    const safe=document.createElement(source.tagName), classes=[...source.classList].filter(c=>CLASS.test(c));
+    if(!TAGS.has(source.tagName)){for(const child of source.childNodes)copy(child,parent,extract);return;}
+    const safe=element(source.tagName),classes=[...source.classList].filter(c=>CLASS.test(c));
     if(classes.length)safe.className=classes.join(' ');
     if(source.tagName==='IMG'){
-      const src=source.getAttribute('src')||'';
-      if(!safeImage.test(src))return;
+      const src=source.getAttribute('src')||'';if(!safeImage.test(src))return;
       safe.src=src;safe.alt=source.getAttribute('alt')||'';
     }
     for(const attr of ['rowspan','colspan','start']){
-      const value=source.getAttribute(attr);
-      if(value&&/^\d{1,3}$/.test(value))safe.setAttribute(attr,value);
+      const value=source.getAttribute(attr);if(value&&/^\d{1,3}$/.test(value))safe.setAttribute(attr,value);
     }
-    for(const prop of ['textAlign','fontWeight','fontStyle','textDecorationLine','color','backgroundColor']){
-      const value=source.style?.[prop];
-      if(value&&/^[\w\s#,.()%+-]+$/.test(value)&&!/url|var|image/i.test(value))safe.style[prop]=value;
+    for(const prop of ['textAlign','fontWeight','fontStyle','textDecorationLine']){
+      const value=source.style?.[prop];if(value&&/^[\w\s-]+$/.test(value))safe.style[prop]=value;
     }
-    for(const child of source.childNodes)copy(child,safe);
+    for(const child of source.childNodes)copy(child,safe,extract);
     parent.append(safe);
-  };
-  const output=document.createDocumentFragment();
+  }
+  const output=doc.createDocumentFragment();
   for(const child of template.content.childNodes)copy(child,output);
-  for(const file of files)if(!seen.has(file.id))output.append(fileRow(file,'별첨'));
-  root.replaceChildren(output);
+  for(const file of files)if(!seen.has(file.id))annexes.append(makeAnnex(null,file));
+  if(count){
+    const bar=element('div','board-annex-controls'),controls=element('div','board-annex-end');
+    bar.append(element('strong','','별첨 '+count+'건'));
+    if(!print&&folds.length)for(const [label,open] of [['모두 펼치기',true],['모두 접기',false]]){
+      const b=element('button','',label);b.type='button';b.addEventListener('click',()=>{if(active())folds.forEach(row=>{row.open=open;});});controls.append(b);
+    }
+    bar.append(controls);annexes.prepend(bar);output.append(annexes);
+  }
+  root.replaceChildren(output);wrapTables(root);
+  return ()=>{disposed=true;for(const close of stop)close();stop.clear();};
 }
 
 export function prepareBoardPdfOpen(open=window.open.bind(window)){

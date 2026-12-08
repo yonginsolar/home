@@ -33,14 +33,24 @@ function invalidateMemberInformationList(clear = false) {
 
 async function loadMemberInformationSummary() {
   const sequence = ++memberInformationSummaryRequest;
-  const genderPanel = document.getElementById('dashboard-gender-panel');
-  genderPanel.hidden = false;
-  if (genderPanel.hidden) genderPanel.nextElementSibling.className = 'col-12';
-  else genderPanel.nextElementSibling.className = 'col-md-6';
   try {
     const { data, error } = await _supabase.rpc('get_member_information_summary');
     if (error) throw error;
     if (sequence !== memberInformationSummaryRequest) return;
+    renderMemberInformationSummary(data);
+  } catch (_) {
+    if (sequence !== memberInformationSummaryRequest) return;
+    document.getElementById('dashboard-information-count').textContent = '확인 실패';
+    document.getElementById('dashboard-information-breakdown').textContent = '정보 보완 현황을 불러오지 못했습니다. 다시 조회해 주세요.';
+    document.getElementById('dashboard-gender-summary').textContent = '현황을 불러오지 못했습니다.';
+  }
+}
+
+function renderMemberInformationSummary(data) {
+    ++memberInformationSummaryRequest;
+    const genderPanel = document.getElementById('dashboard-gender-panel');
+    genderPanel.hidden = false;
+    if (genderPanel.nextElementSibling) genderPanel.nextElementSibling.className = 'col-md-6';
     document.getElementById('dashboard-information-count').textContent = `${Number(data.needs_completion || 0).toLocaleString()}명`;
     const fields = data.field_counts || {};
     const breakdown = [['계좌정보', data.account_incomplete], ['주민등록번호', fields.rrn], ['전화번호', fields.phone], ['주소 누락', fields.address]];
@@ -56,12 +66,6 @@ async function loadMemberInformationSummary() {
       const percent = total > 0 ? `${(count / total * 100).toFixed(1)}%` : '0%';
       return `<div><div class="small text-muted">${label}</div><strong class="fs-4">${count.toLocaleString()}명</strong><div class="small text-muted">${percent}</div></div>`;
     }).join('');
-  } catch (_) {
-    if (sequence !== memberInformationSummaryRequest) return;
-    document.getElementById('dashboard-information-count').textContent = '확인 실패';
-    document.getElementById('dashboard-information-breakdown').textContent = '정보 보완 현황을 불러오지 못했습니다. 다시 조회해 주세요.';
-    document.getElementById('dashboard-gender-summary').textContent = '현황을 불러오지 못했습니다.';
-  }
 }
 
 async function showMemberInformationList() {

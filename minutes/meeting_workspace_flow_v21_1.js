@@ -72,8 +72,8 @@ function preloadBoardReader(path,integrity,signal){
 }
 function loadBoardMaterialReader() {
   if(!boardMaterialReader){
-    const request=window.ERPReadDeadline.run(signal=>preloadBoardReader('./board_material_reader.js?v=20261204-board-materials-1',
-      'sha384-adVUajICBzgYtAJ7kzQ5XIvn+X1t9at2Bk3tVwD+yACbVj37IhsAg2ecBkGmLOPr',signal))
+    const request=window.ERPReadDeadline.run(signal=>preloadBoardReader('./board_material_reader.js?v=20261208-annex-1',
+      'sha384-1qOd9spJlzF9LgQiMIZdInGTAIwrYvBG73n2kE0K+Qhujp/U4KC484Hn3BppEKe7',signal))
       .catch(error=>{if(boardMaterialReader===request)boardMaterialReader=null;throw error;});
     boardMaterialReader=request;
   }
@@ -2135,16 +2135,19 @@ const boardPublicationMutable=()=>['DRAFT','READY'].includes(state.current?.stat
 const boardPublicationVisible=owner=>meetingEntryReady&&!!owner.userId&&!!owner.coopId&&!!owner.packageId
   &&pdfActionStillCurrent(owner)&&boardPublicationStage();
 const boardPublicationWriteKey=owner=>'erp:board-material-publication:v1:'+JSON.stringify([owner.userId,owner.coopId,owner.packageId]);
-const boardPublicationName=kind=>kind==='publish-member'?'조합원 공개':kind==='publish'?'공개':'공개 내리기';
+const boardPublicationName=kind=>kind==='publish-member'?'조합원 공개':kind==='publish'||kind==='audience'?'공개':'공개 내리기';
 const boardPublicationRecord=data=>!!data&&typeof data.editable==='boolean'&&(data.minute_id===null||typeof data.minute_id==='string')
   &&(data.published_at===null||(!!data.minute_id&&typeof data.published_at==='string'&&Number.isFinite(Date.parse(data.published_at))));
 const boardPublicationReached=(data,write)=>boardPublicationRecord(data)
   &&(write.minuteId==null||write.minuteId===data.minute_id)
-  &&(write.kind==='publish-member'?!!data.published_at&&data.member_visible===true&&data.member_revision===write.revision
+  &&(write.kind==='audience'?!!data.published_at&&data.member_visible===write.members&&data.publication_revision===write.revision
+    :write.kind==='publish-member'?!!data.published_at&&data.member_visible===true&&data.member_revision===write.revision
     :write.kind==='publish'?!!data.published_at:data.published_at===null&&!!data.minute_id);
 
 function boardPublicationRecovery(data,write) {
   if(boardPublicationReached(data,write))return 'reached';
+  if(write.kind==='audience'&&boardPublicationRecord(data)&&typeof data.publication_revision==='string'&&
+    (data.publication_revision===write.revision||data.publication_revision!==write.previousPublicationRevision))return 'changed';
   if(write.kind!=='publish-member'||!boardPublicationRecord(data)||
     (write.minuteId!=null&&write.minuteId!==data.minute_id)||typeof data.member_revision!=='string')return '';
   // The server's preview revision includes the previous member publication.
@@ -2159,11 +2162,12 @@ function pendingBoardPublication(owner) {
   if(boardPublicationWrites.has(key))return boardPublicationWrites.get(key);
   let saved;
   try{saved=JSON.parse(sessionStorage.getItem(key)||'null');}catch(_){return null;}
-  if(!saved||typeof saved.id!=='string'||!['publish','publish-member','withdraw'].includes(saved.kind)
+  if(!saved||typeof saved.id!=='string'||!['publish','publish-member','audience','withdraw'].includes(saved.kind)
     ||(saved.minuteId!==null&&typeof saved.minuteId!=='string'))return null;
   const write={key,id:saved.id,kind:saved.kind,minuteId:saved.minuteId,revision:saved.revision,phase:'unknown',owner};
   if(saved.previousMemberRevision===null||typeof saved.previousMemberRevision==='string')
     write.previousMemberRevision=saved.previousMemberRevision;
+  if(saved.kind==='audience'){write.members=saved.members===true;write.previousPublicationRevision=saved.previousPublicationRevision;}
   boardPublicationWrites.set(key,write);
   return write;
 }
@@ -2171,7 +2175,8 @@ function pendingBoardPublication(owner) {
 function rememberBoardPublicationWrite(write) {
   boardPublicationWrites.set(write.key,write);
   try{sessionStorage.setItem(write.key,JSON.stringify({id:write.id,kind:write.kind,minuteId:write.minuteId,
-    revision:write.revision,previousMemberRevision:write.previousMemberRevision}));}catch(_){}
+    revision:write.revision,previousMemberRevision:write.previousMemberRevision,
+    members:write.members,previousPublicationRevision:write.previousPublicationRevision}));}catch(_){}
 }
 
 function forgetBoardPublicationWrite(write) {
@@ -2195,7 +2200,9 @@ function cancelBoardPublicationStatusRead() {
 function closeBoardPublicationPreview(selection=boardPublicationPreview) {
   if(selection!==boardPublicationPreview)return;
   boardPublicationPreview=null;
-  selection?.controller.abort();
+  selection?.controller?.abort();
+  selection?.stopReader?.();
+  clearTimeout(selection?.refreshTimer);
   const dialog=$('boardPublicationPreview');
   if(dialog.open)dialog.close();
   $('boardPublicationPreviewContent').replaceChildren();
@@ -2227,6 +2234,7 @@ function refreshBoardPublicationPreview(publication,write) {
     ? write.phase==='sending'?'회의자료 공개 요청을 처리하는 중입니다…'
       :checking?'공개 결과를 확인하는 중입니다…':'이전 공개 결과를 확인해 주세요. 공개 요청은 다시 보내지 않습니다.'
     :selection.phase==='reading'?'저장된 회의자료를 불러오는 중…'
+      :selection.phase==='reason'?'비공개로 지정한 자료의 사유를 입력해 주세요.'
       :statusFailed?publication.message:checking?'문서함 공개 상태 확인 중…':failure?selection.message:'';
   status.hidden=!status.textContent;
   const retry=$('retryBoardPublicationPreview');
@@ -2236,9 +2244,11 @@ function refreshBoardPublicationPreview(publication,write) {
   const confirm=$('confirmBoardPublication');
   confirm.hidden=selection.phase!=='ready';
   confirm.disabled=!!write||checking||state.loading||selection.phase!=='ready'
-    ||publication?.phase!=='ready'||(!selection.members&&!!publication.data.published_at)||!publication.data.editable;
-  $('boardPublicationToMembers').disabled=!!write||!!publication?.data?.published_at;
-  $('boardPublicationAnnexes').querySelectorAll('input').forEach(input=>input.disabled=!!write||selection.phase!=='ready');
+    ||publication?.phase!=='ready'||!publication.data.editable;
+  $('boardPublicationToMembers').disabled=!!write;
+  $('boardPublicationAnnexes').inert=!!write;
+  $('boardPublicationPreviewViews').querySelectorAll('button').forEach(button=>button.disabled=!!write);
+  $('boardPublicationPreviewContent').setAttribute('aria-busy',String(selection.phase==='reading'));
   $('closeBoardPublicationPreview').disabled=false;
 }
 
@@ -2309,8 +2319,8 @@ function readBoardPublication(owner=pdfActionOwner(),force=false) {
       if(outcome&&forgetBoardPublicationWrite(write)){
         if(boardPublicationPreview?.writeId===write.id)closeBoardPublicationPreview();
         showToast(outcome==='changed'?'공개 상태가 바뀌었습니다. 현재 공개 범위를 확인해 주세요.'
-          :write.kind==='publish-member'?'회의자료가 조합원 문서함에 공개되어 있습니다.'
-          :write.kind==='publish'?'현재 회의자료가 문서함에 공개되어 있습니다.':'현재 회의자료의 문서함 공개가 내려가 있습니다.');
+          :write.kind==='publish-member'||write.kind==='audience'&&write.members?'회의자료가 조합원 문서함에 공개되어 있습니다.'
+          :write.kind==='publish'||write.kind==='audience'?'현재 회의자료가 임원진에게 공개되어 있습니다.':'현재 회의자료의 문서함 공개가 내려가 있습니다.');
       }
       return data;
     }catch(error){
@@ -2359,72 +2369,124 @@ async function openSavedBoardPdf(source,current=()=>true,signal) {
 function canBeginBoardPublication(owner,kind) {
   return boardPublicationVisible(owner)&&boardPublicationMutable()&&!state.loading&&!pendingBoardPublication(owner)
     &&boardPublication?.key===boardPublicationKey(owner)&&boardPublication.phase==='ready'&&boardPublication.data.editable
-    &&(kind==='publish-member'||!!boardPublication.data.published_at===(kind==='withdraw'));
+    &&(kind==='audience'||!!boardPublication.data.published_at===(kind==='withdraw'));
 }
 
-function renderMemberAnnexChoices(annexes,selection){
+function renderMemberAnnexChoices(annexes){
   const list=$('boardPublicationAnnexes');list.replaceChildren();
-  list.hidden=!selection.members||!annexes.length;
+  list.hidden=!annexes.length;
   for(const annex of annexes){
-    const row=document.createElement('div');
-    if(annex.scope==='COMMON'){
-      const label=document.createElement('label'),input=document.createElement('input');
-      input.type='checkbox';input.checked=annex.included;input.dataset.commonAnnex=annex.key;
-      label.append(input,document.createTextNode(annex.title+' · 조합원 공개'));row.append(label);
+    const row=document.createElement('div'),title=document.createElement('strong');
+    row.className='board-publication-choice';row.dataset.annexChoice=annex.key;
+    title.textContent=['별첨 '+annex.ordinal,annex.title].filter(Boolean).join(' · ');row.append(title);
+    if(['COMMON','PUBLIC'].includes(annex.base_scope)){
+      const label=document.createElement('label'),input=document.createElement('input'),reason=document.createElement('select');
+      const detail=document.createElement('input');detail.type='text';detail.maxLength=200;detail.placeholder='비공개 사유';
+      input.type='checkbox';input.checked=!!annex.rule;input.dataset.annexPrivate='';
+      label.append(input,document.createTextNode('조합원 비공개'));
+      reason.setAttribute('aria-label',title.textContent+' 비공개 사유');
+      reason.append(new Option('비공개 사유 선택',''));
+      for(const name of BOARD_PRIVACY_REASONS)reason.append(new Option(name,name));
+      if(annex.rule?.reason_code==='legacy_scope')reason.append(new Option('기존 공개 범위','legacy_scope'));
+      reason.value=annex.rule?.reason_code||'';reason.hidden=!input.checked;
+      detail.value=annex.rule?.reason_detail||'';detail.hidden=!input.checked||reason.value!=='기타';
+      detail.setAttribute('aria-label',title.textContent+' 기타 비공개 사유');
+      row.append(label,reason,detail);
     }else{
-      row.textContent=annex.title+(annex.scope==='PRIVATE'?' · 비공개 안건 별첨':
-        annex.scope==='PUBLIC'?' · 공개 안건 별첨':' · 안건 연결 확인 필요');
+      const status=document.createElement('span');
+      status.textContent=annex.base_scope==='PRIVATE'?'조합원 비공개 · '+(annex.reason||'비공개 안건'):'조합원 비공개 · 안건 연결 확인 필요';
+      row.append(status);
     }
     list.append(row);
   }
 }
 
-async function openBoardPublicationPreview({members=false,commonPublic,focusKey}={}){
-  const owner=pdfActionOwner(),dialog=$('boardPublicationPreview');
-  if(!canBeginBoardPublication(owner,members?'publish-member':'publish'))return;
-  if(hasUnpublishedBoardChanges()){showToast('수정한 회의자료를 먼저 저장한 뒤 공개해 주세요.');return;}
-  const selection={owner,members,commonPublic:commonPublic??boardPublication.data?.common_public??[],
-    phase:'reading',controller:new AbortController()};
-  boardPublicationPreview?.controller.abort();
-  boardPublicationPreview=selection;
-  $('boardPublicationToMembers').checked=members;
-  $('boardPublicationAnnexes').hidden=!members;
-  const host=$('boardPublicationPreviewContent');
-  host.replaceChildren();
-  if(!dialog.open){dialog.showModal();host.focus({preventScroll:true});}
+function showBoardPublicationView(selection){
+  if(!boardPreviewCurrent(selection)||!selection.data)return;
+  const {reader,data,view,owner}=selection,model=data[view],host=$('boardPublicationPreviewContent');
+  for(const button of $('boardPublicationPreviewViews').querySelectorAll('button')){
+    button.setAttribute('aria-pressed',String(button.dataset.boardView===view));
+  }
+  selection.stopReader?.();
+  const style=document.createElement('style'),heading=document.createElement('h3'),body=document.createElement('div');
+  style.textContent=reader.boardMaterialPrintCss;heading.textContent=model.title;
+  const scroll=host.scrollTop;host.replaceChildren(style,heading,body);
+  selection.stopReader=reader.renderBoardMaterial(body,{content:model.content,files:model.files||[],
+    privacy:view==='executive'?data.annexes:[],current:()=>boardPreviewCurrent(selection)&&selection.data===data&&selection.view===view,
+    loadPdf:async(file,{signal})=>{
+      const {data:path,error}=await boardPublicationRpc('preview_board_meeting_material_pdf_path',{
+        p_package_id:owner.packageId,p_attachment_id:file.id,p_preview_revision:data.original_revision
+      },signal);
+      if(signal.aborted||error||!path)throw Error('BOARD_PDF');
+      const signed=await MeetingPackageService.createPdfAttachmentSignedUrl(path,90);
+      if(signal.aborted||signed.error||!signed.data?.signedUrl)throw Error('BOARD_PDF');
+      return fetch(signed.data.signedUrl,{credentials:'omit',cache:'no-store',signal});
+    }});
+  host.scrollTop=scroll;
+}
+
+async function readBoardPublicationPreview(selection,initial=false){
+  if(!boardPreviewCurrent(selection))return;
+  const {owner}=selection,controller=new AbortController();
+  selection.controller?.abort();selection.controller=controller;
+  selection.phase='reading';selection.revision=null;
   refreshBoardPublicationPreview(boardPublication,null);
+  const current=()=>boardPreviewCurrent(selection)&&selection.controller===controller&&!controller.signal.aborted;
   try{
     const [{data,error},reader]=await window.ERPReadDeadline.run(signal=>Promise.all([
-      boardPublicationRpc(members?'preview_board_meeting_member_materials':'preview_board_meeting_materials',
-        {p_package_id:owner.packageId,...(members?{p_common_public:selection.commonPublic}:{})},signal),loadBoardMaterialReader()
-    ]),{signal:selection.controller.signal});
-    if(!boardPreviewCurrent(selection))return;
-    if(error||!data?.revision||!data.content)throw error||new Error();
-    selection.revision=data.revision;
-    if(members&&(data.previous_member_revision===null||typeof data.previous_member_revision==='string'))
-      selection.previousMemberRevision=data.previous_member_revision;
-    selection.commonPublic=data.common_public||selection.commonPublic;
-    renderMemberAnnexChoices(data.annexes||[],selection);
-    const style=document.createElement('style'),heading=document.createElement('h3'),body=document.createElement('div');
-    style.textContent=reader.boardMaterialPrintCss;heading.textContent=data.title;
-    host.replaceChildren(style,heading,body);
-    reader.renderBoardMaterial(body,{content:data.content,files:data.files||[],current:()=>boardPreviewCurrent(selection),
-      openPdf:file=>openSavedBoardPdf(async signal=>{
-        const {data:path,error}=await boardPublicationRpc('preview_board_meeting_material_pdf_path',{
-          p_package_id:owner.packageId,p_attachment_id:file.id,p_preview_revision:data.original_revision||selection.revision
-        },signal);
-        if(error||!path)throw Error('첨부 PDF를 불러오지 못했습니다.');
-        return path;
-      },()=>boardPreviewCurrent(selection),selection.controller.signal)});
-    host.scrollTop=0;selection.phase='ready';
-    if(focusKey)[...$('boardPublicationAnnexes').querySelectorAll('input')].find(input=>input.dataset.commonAnnex===focusKey)
-      ?.focus({preventScroll:true});
+      boardPublicationRpc('preview_board_materials_audience',{p_package_id:owner.packageId,p_members:selection.members,p_annex_rules:selection.rules},signal),
+      loadBoardMaterialReader()
+    ]),{signal:controller.signal});
+    if(!current())return;
+    if(error||!data?.revision||!data.member?.content||!data.executive?.content||!Array.isArray(data.annexes))throw error||new Error();
+    const annexIdentity=rows=>rows?.map(a=>[a.key,a.base_scope,a.title,a.ordinal,a.base_scope==='PRIVATE'?a.reason:'']);
+    if(initial||JSON.stringify(annexIdentity(selection.data?.annexes))!==JSON.stringify(annexIdentity(data.annexes)))
+      renderMemberAnnexChoices(data.annexes);
+    selection.data=data;selection.reader=reader;
+    selection.members=data.member_visible;selection.rules=data.rules;selection.revision=data.revision;
+    selection.previousPublicationRevision=data.previous_publication_revision;
+    $('boardPublicationToMembers').checked=selection.members;
+    showBoardPublicationView(selection);selection.phase='ready';
   }catch(error){
-    if(!boardPreviewCurrent(selection))return;
-    selection.phase='error';
-    selection.message=error?.code==='ERP_READ_TIMEOUT'?'회의자료 미리보기 조회가 지연되었습니다.'
+    if(!current())return;
+    selection.phase='error';selection.message=error?.code==='ERP_READ_TIMEOUT'?'회의자료 미리보기 조회가 지연되었습니다.'
       :'회의자료를 미리 볼 수 없습니다. 저장된 회의자료를 확인한 뒤 다시 시도해 주세요.';
-  }finally{if(boardPreviewCurrent(selection))refreshBoardPublicationPreview(boardPublication,pendingBoardPublication(owner));}
+  }finally{if(current())refreshBoardPublicationPreview(boardPublication,pendingBoardPublication(owner));}
+}
+
+function queueBoardPrivacyPreview(selection){
+  if(!boardPreviewCurrent(selection)||pendingBoardPublication(selection.owner))return;
+  selection.controller?.abort();clearTimeout(selection.refreshTimer);
+  const rules={};let valid=true;
+  for(const row of $('boardPublicationAnnexes').querySelectorAll('[data-annex-choice]')){
+    const check=row.querySelector('[data-annex-private]');
+    if(!check)continue;
+    const reason=row.querySelector('select'),detail=row.querySelector('input[type=text]');
+    reason.hidden=!check.checked;detail.hidden=!check.checked||reason.value!=='기타';
+    if(!check.checked)continue;
+    const value=detail.value.trim();
+    if(!reason.value||(reason.value==='기타'&&!value)){valid=false;continue;}
+    rules[row.dataset.annexChoice]={reason_code:reason.value,...(reason.value==='기타'?{reason_detail:value}:{})};
+  }
+  selection.revision=null;
+  if(valid)selection.rules=rules;
+  selection.phase=valid?'reading':'reason';
+  refreshBoardPublicationPreview(boardPublication,null);
+  if(valid)selection.refreshTimer=setTimeout(()=>void readBoardPublicationPreview(selection),180);
+}
+
+function openBoardPublicationPreview(){
+  const owner=pdfActionOwner(),dialog=$('boardPublicationPreview');
+  if(!canBeginBoardPublication(owner,'audience')||dialog.open)return;
+  if(hasUnpublishedBoardChanges()){showToast('수정한 회의자료를 먼저 저장한 뒤 공개해 주세요.');return;}
+  const publication=boardPublication.data;
+  const members=publication.minute_id===null||publication.member_visible===true;
+  const selection={owner,members,rules:null,view:members?'member':'executive',phase:'reading'};
+  boardPublicationPreview=selection;
+  $('boardPublicationToMembers').checked=members;
+  const host=$('boardPublicationPreviewContent');
+  host.replaceChildren();dialog.showModal();$('boardPublicationToMembers').focus({preventScroll:true});
+  void readBoardPublicationPreview(selection,true);
 }
 
 function checkBoardPublicationAgain() {
@@ -2450,8 +2512,8 @@ function finishBoardPublicationWrite(write,response) {
       :boardPublicationName(write.kind)+' 요청이 반영되지 않았습니다. 현재 상태를 확인해 주세요.');
     void readBoardPublication(owner,true).then(result=>{
       if(confirmed&&current()&&boardPublication?.data===result&&!pendingBoardPublication(owner)&&boardPublicationReached(result,write))
-        showToast(write.kind==='publish-member'?'회의자료를 조합원 문서함에 공개했습니다.'
-          :write.kind==='publish'?'회의자료를 임원진에게 공개했습니다.':'문서함 공개를 내렸습니다.');
+        showToast(write.kind==='audience'&&write.members?'회의자료를 임원진과 조합원 문서함에 공개했습니다.'
+          :write.kind==='audience'?'회의자료를 임원진에게 공개했습니다.':'문서함 공개를 내렸습니다.');
     });
     return;
   }
@@ -2464,7 +2526,9 @@ function startBoardPublicationWrite(owner,kind,selection=null) {
   if(!canBeginBoardPublication(owner,kind))return;
   const write={id:crypto.randomUUID(),key:boardPublicationWriteKey(owner),kind,
     minuteId:boardPublication.data.minute_id,revision:selection?.revision,phase:'sending'};
-  if(kind==='publish-member')write.previousMemberRevision=selection.previousMemberRevision;
+  if(kind==='audience'){
+    write.members=selection.members;write.previousPublicationRevision=selection.previousPublicationRevision;
+  }
   rememberBoardPublicationWrite(write);
   if(selection)selection.writeId=write.id;
   renderBoardPublication();
@@ -2472,15 +2536,14 @@ function startBoardPublicationWrite(owner,kind,selection=null) {
   const publish=kind!=='withdraw';
   const args={p_package_id:owner.packageId};
   if(publish)args.p_preview_revision=selection.revision;
-  if(kind==='publish-member')args.p_common_public=selection.commonPublic;
+  if(kind==='audience'){args.p_members=selection.members;args.p_annex_rules=selection.rules;}
   // Do not abort a write on timeout or when closing the dialog: its terminal response can still arrive.
   void Promise.resolve().then(()=>{
     if(!boardPublicationVisible(owner)){
       forgetBoardPublicationWrite(write);
       return null;
     }
-    return supabase.rpc(kind==='publish-member'?'publish_board_meeting_member_materials'
-      :publish?'publish_board_meeting_materials':'unpublish_board_meeting_materials',args);
+    return supabase.rpc(publish?'publish_board_materials_audience':'unpublish_board_meeting_materials',args);
   })
     .then(result=>finishBoardPublicationWrite(write,result),()=>finishBoardPublicationWrite(write));
 }
@@ -2489,7 +2552,7 @@ function confirmBoardPublication(){
   const selection=boardPublicationPreview;
   if(!boardPreviewCurrent(selection)||selection.phase!=='ready'||!selection.revision)return;
   if(hasUnpublishedBoardChanges()){showToast('수정한 회의자료를 저장하고 다시 미리보기 해 주세요.');return;}
-  startBoardPublicationWrite(selection.owner,selection.members?'publish-member':'publish',selection);
+  startBoardPublicationWrite(selection.owner,'audience',selection);
 }
 
 async function withdrawBoardPublication(){
@@ -4259,18 +4322,26 @@ function bindEvents() {
   $('previewBoardPublication').addEventListener('click',()=>void openBoardPublicationPreview());
   $('confirmBoardPublication').addEventListener('click',confirmBoardPublication);
   $('withdrawBoardPublication').addEventListener('click',()=>void withdrawBoardPublication());
-  $('previewBoardMemberPublication').addEventListener('click',()=>void openBoardPublicationPreview({members:true}));
-  $('boardPublicationToMembers').addEventListener('change',event=>void openBoardPublicationPreview({members:event.target.checked}));
-  $('boardPublicationAnnexes').addEventListener('change',event=>{
-    const changed=event.target.closest('[data-common-annex]');
-    if(!changed||!boardPreviewCurrent(boardPublicationPreview)||boardPublicationPreview.phase!=='ready')return;
-    const commonPublic=[...$('boardPublicationAnnexes').querySelectorAll('[data-common-annex]:checked')].map(input=>input.dataset.commonAnnex);
-    void openBoardPublicationPreview({members:true,commonPublic,focusKey:changed.dataset.commonAnnex});
+  $('previewBoardMemberPublication').addEventListener('click',openBoardPublicationPreview);
+  $('boardPublicationToMembers').addEventListener('change',event=>{
+    const selection=boardPublicationPreview;
+    if(!boardPreviewCurrent(selection))return;
+    selection.members=event.target.checked;
+    if(selection.data)queueBoardPrivacyPreview(selection);else void readBoardPublicationPreview(selection,true);
+  });
+  $('boardPublicationAnnexes').addEventListener('change',()=>queueBoardPrivacyPreview(boardPublicationPreview));
+  $('boardPublicationAnnexes').addEventListener('input',event=>{
+    if(event.target.matches('input[type=text]'))queueBoardPrivacyPreview(boardPublicationPreview);
+  });
+  $('boardPublicationPreviewViews').addEventListener('click',event=>{
+    const selection=boardPublicationPreview,view=event.target.closest('[data-board-view]')?.dataset.boardView;
+    if(!boardPreviewCurrent(selection)||!['member','executive'].includes(view)||view===selection.view)return;
+    selection.view=view;showBoardPublicationView(selection);
   });
   $('retryBoardPublication').addEventListener('click',checkBoardPublicationAgain);
   $('retryBoardPublicationPreview').addEventListener('click',()=>{
     if(pendingBoardPublication(pdfActionOwner())||boardPublication?.phase==='error')checkBoardPublicationAgain();
-    else void openBoardPublicationPreview({members:boardPublicationPreview?.members,commonPublic:boardPublicationPreview?.commonPublic});
+    else void readBoardPublicationPreview(boardPublicationPreview);
   });
   $('openBoardPublication').addEventListener('click',()=>{
     const owner=pdfActionOwner(),data=boardPublication?.key===boardPublicationKey(owner)&&boardPublication.phase==='ready'?boardPublication.data:null;

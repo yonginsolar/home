@@ -34,8 +34,14 @@
     .board-privacy-fields{grid-column:1/-1;min-width:0}
     .board-privacy-options:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,224px),1fr));gap:8px;margin-top:8px}
     .board-privacy-choice,.board-publication-annexes label{display:flex;align-items:center;gap:8px;font-size:15px;word-break:keep-all}
-    .board-privacy-choice input,.board-publication-annexes input{width:18px;height:18px;flex:none}
-    .board-publication-annexes:not([hidden]){display:grid;gap:6px;margin:8px 0;max-height:9rem;overflow:auto}
+    .board-privacy-choice input,.board-publication-annexes input[type=checkbox]{width:18px;height:18px;flex:none}
+    .board-publication-annexes:not([hidden]){display:grid;gap:6px;margin:8px 0;max-height:min(23vh,12rem);overflow:auto}
+    .board-publication-choice{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;padding:5px 6px;border-bottom:1px solid var(--line);min-width:0;font-size:15px;overflow-wrap:anywhere}
+    .board-publication-choice strong{flex:1 1 13rem;min-width:0}
+    .board-publication-choice :is(select,input[type=text]){font:inherit;max-width:100%;min-width:0}
+    #boardPublicationPreviewViews{display:flex;gap:6px;flex-wrap:wrap;margin-block:6px}
+    #boardPublicationPreviewViews .btn{min-height:44px;white-space:normal}
+    #boardPublicationPreviewViews [aria-pressed=true]{background:var(--soft,#eaf1fa);border-color:var(--line,#b8cce2);color:var(--ink,#163851);font-weight:800}
     #boardAgendaState{color:var(--muted);font-size:max(var(--erp-reading-min,0px),13px)}
     #boardAgendaState[data-changed]{color:var(--ink);font-weight:700}
     #boardMaterialTools{flex-basis:100%;min-width:0}
@@ -710,7 +716,7 @@
               <span id="boardPublicationStatus" role="status" tabindex="-1"></span>
               <button type="button" class="btn" id="retryBoardPublication" hidden>공개 상태 다시 확인</button>
               <button type="button" class="btn btn-brand" id="previewBoardPublication" hidden>문서함에 회의자료 공개</button>
-              <button type="button" class="btn" id="previewBoardMemberPublication" hidden>조합원 공개본 미리보기</button>
+              <button type="button" class="btn" id="previewBoardMemberPublication" hidden>공개 범위·비공개 자료 수정</button>
               <button type="button" class="btn" id="openBoardPublication" hidden>문서함에서 보기</button>
               <button type="button" class="btn" id="withdrawBoardPublication" hidden>공개 내리기</button>
             </div>
@@ -799,8 +805,12 @@
   <dialog class="erp-business-preview" id="boardPublicationPreview" aria-labelledby="boardPublicationPreviewTitle">
     <form method="dialog">
       <header><h2 id="boardPublicationPreviewTitle">이사회 회의자료 공개 미리보기</h2>
-        <label class="board-privacy-choice"><input type="checkbox" id="boardPublicationToMembers"> 조합원 문서함에도 공개</label>
+        <label class="board-privacy-choice"><input type="checkbox" id="boardPublicationToMembers" checked> 조합원 문서함에도 공개</label>
         <div class="board-publication-annexes" id="boardPublicationAnnexes" hidden></div>
+        <div id="boardPublicationPreviewViews" role="group" aria-label="공개 화면 선택">
+          <button type="button" class="btn" data-board-view="member" aria-pressed="true">조합원 화면 미리보기</button>
+          <button type="button" class="btn" data-board-view="executive" aria-pressed="false">임원진 화면 미리보기</button>
+        </div>
       </header>
       <p id="boardPublicationPreviewStatus" role="status" hidden></p>
       <div class="erp-business-preview-content" id="boardPublicationPreviewContent" tabindex="0"></div>
@@ -834,6 +844,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v1.js?v=20261206-filing-close-1" integrity="sha384-ra9ADNFGv4SfPDp//C+OBbpFS07uWl0QsO4cOVx9fcUUyt8GO8dLoCfW85jCS8wc" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v21_1.js?v=1.21.6" integrity="sha384-uNMIwkzBaVrvT5wm2d7OV3Yk6Q0ZxstJD1n+Sa8FBKOMWTlhIOzWzH0B18fWV+H2" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v21_1.js?v=1.21.7" integrity="sha384-oGN9Hz2p85LuJEda3r69zzq86F1rLe4pt4tCZzJYZYAPH/SdTGcg5Ga62ygC7hVk" crossorigin="anonymous"></script>
 </body>
 </html>

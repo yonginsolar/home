@@ -11,8 +11,8 @@
         integrity: 'sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ'
     });
     const dashboard = Object.freeze({
-        src: new URL('admin_member_dashboard_v2.js?v=20261205-reads-1', document.baseURI).href,
-        integrity: 'sha384-H4mti/MEn49fDGrK1GSIMi11bO9pv1PBcWM6fj+2HZ0BTcAq7vN81hbwIqhahAZM'
+        src: new URL('admin_member_dashboard_v2.js?v=20261208-snapshot-1', document.baseURI).href,
+        integrity: 'sha384-eIui9/Go23XL+Wur6h4z4JXX3SDZrWuv+BoB6wUy0Vv3bdM1qRXp0MXCNrbkHf52'
     });
     const pdf = Object.freeze({
         src: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
@@ -76,12 +76,100 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
     ]);
     const address = Object.freeze({src:'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'});
     const pending = new Map();
+    const groups=Object.freeze({
+      "site": [
+        "home_visual_editor.css",
+        "hero_slides_visual.css",
+        "site_admin_v2.css",
+        "site_admin_energy_scroll_v1.css",
+        "about_design_layout_v3.css",
+        "coop_about_presentation_v1.css",
+        "coop_about_presentation_v1.js",
+        "coop_capital_shortcut_v1.js",
+        "public_image_index.js",
+        "image_display.js"
+      ],
+      "documents": [
+        "site_admin_v2.css"
+      ],
+      "dividend": [
+        "dividend_workflow.js",
+        "dividend_legacy_safety.js",
+        "dividend_policy.js",
+        "dividend_next_action.js"
+      ],
+      "notifications": [
+        "member_notification_admin.css",
+        "member_notification_admin_v1_2_1.js"
+      ],
+      "admission": [
+        "member_admission_policy.js"
+      ],
+      "roster": [
+        "member_admission_policy.js",
+        "member_application_manage.js",
+        "member_admission_admin.js",
+        "child_direct_admin.js"
+      ],
+      "guardian": [
+        "guardian-admin.js",
+        "child_direct_admin.js"
+      ],
+      "sms": [
+        "member_sms_export.js"
+      ],
+      "capital": [
+        "member_admission_policy.js",
+        "member_capital_settings.js"
+      ],
+      "corporate": [
+        "corporate_number_input.js"
+      ],
+      "pin": [
+        "member_export_pin.js"
+      ],
+      "referral": [
+        "referral_admin_legacy_adapter_v1.js"
+      ],
+      "demographics": [
+        "member_demographics.js"
+      ]
+    });
+    const deferred=Object.freeze({
+        "home_visual_editor.css":{src:new URL("home_visual_editor.css?v=20261109-editor-usability-1",document.baseURI).href,integrity:"sha384-2em/jUV8jI8l72QLHIrW/IWIxmCXDi3wOBl6A+uOn4EoSabINRNVHHY7MgsL2bCp",style:true},
+        "hero_slides_visual.css":{src:new URL("hero_slides_visual.css?v=2.0.0",document.baseURI).href,integrity:"sha384-wZCykHcNgWRnbB3nIIHfExCoKr8aJDAKgZB+S3VAXOsLDip13X4DLv8N4O7pGHUQ",style:true},
+        "site_admin_v2.css":{src:new URL("./site_admin_v2.css?v=2.0.1",document.baseURI).href,integrity:"sha384-eZRetsavMUB23qf6dbg2HEwg/c4Isu4TeRDI03rS8YELa/QsPuu2EAImfgxFGM0o",style:true},
+        "site_admin_energy_scroll_v1.css":{src:new URL("./site_admin_energy_scroll_v1.css",document.baseURI).href,integrity:"sha384-kA6YX+JhItkkoBz7UaJo34hW67a27EvnBAXAXBjtQhys/O/MosTIa2IOA8AfCund",style:true},
+        "about_design_layout_v3.css":{src:new URL("/shared/about_design_layout_v3.css",document.baseURI).href,integrity:"sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa",style:true},
+        "coop_about_presentation_v1.css":{src:new URL("/shared/coop_about_presentation_v1.css?v=1",document.baseURI).href,integrity:"sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV",style:true},
+        "coop_about_presentation_v1.js":{src:new URL("/shared/coop_about_presentation_v1.js?v=1",document.baseURI).href,integrity:"sha384-9P+LxX8QEWPU2/K2VU6DW0JXkSjyh6sohVA9P7UNfkkZkPcMeQ5UqIKhLbBvxrTR",loaded:true},
+        "coop_capital_shortcut_v1.js":{src:new URL("/shared/coop_capital_shortcut_v1.js?v=1",document.baseURI).href,integrity:"sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl",loaded:true},
+        "public_image_index.js":{src:new URL("../shared/public_image_index.js?v=20261012-1",document.baseURI).href,integrity:"sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA",loaded:true},
+        "image_display.js":{src:new URL("../shared/image_display.js?v=20261012-2",document.baseURI).href,integrity:"sha384-O7HIt06kyCKFsh8yv7SlX2+mDp0Cif6KyzCnIfnSWZOB4pFxUqrdyaFY+jA9QMo/",loaded:true},
+        "dividend_workflow.js":{src:new URL("dividend_workflow.js?v=20261205-fund-reads-1",document.baseURI).href,integrity:"sha384-U7TDqcLTn3ZbsGLWm+aQKNizvIQuRe+BKCDCHChJCgun8NvTDR3zaXyXrAF5/jkd",loaded:true},
+        "dividend_legacy_safety.js":{src:new URL("dividend_legacy_safety.js?v=1.0.2",document.baseURI).href,integrity:"sha384-Cc6gGADTKCTHS/hgV1vc7BaFptSY9wlIzlJHP4Lueym2Xd6Knye8o6QTH9LiXaH9",loaded:true},
+        "dividend_policy.js":{src:new URL("dividend_policy.js?v=1.0.0",document.baseURI).href,integrity:"sha384-5IWika7+CSj08VLzNWnCBnva1BFcnkKLVPpGoEbZij3dMuYg19Jc7na6bNrdzZ4t",loaded:true},
+        "dividend_next_action.js":{src:new URL("dividend_next_action.js?v=20261120-hwaseong-guide-1",document.baseURI).href,integrity:"sha384-gtOQC4xmB6vEYEBCvtfIDemyc9tZFpwxUn7DWU7PMTTvaC2lH5qQirzvJoDiQsFg",loaded:true},
+        "member_notification_admin.css":{src:new URL("member_notification_admin.css?v=20261019-provider-1",document.baseURI).href,integrity:"sha384-n/vi014ZOEdQmaSPHomiJUMoFElR3ZV8NZfrPpPz1SDNbOezGyzoiQ9Sdx/A1F1Q",style:true},
+        "member_notification_admin_v1_2_1.js":{src:new URL("member_notification_admin_v1_2_1.js",document.baseURI).href,integrity:"sha384-f36yzroBObOruZBo9qJ3sSAjVdeUj84ptcpyfAbMSz5sUp5rT7HxuMWhRjL/Ukpc",loaded:true},
+        "member_admission_policy.js":{src:new URL("member_admission_policy.js?v=1.1.2",document.baseURI).href,integrity:"sha384-T2nyvP5ezWKPFNSXSqqwQIZBYJJK5LNstIw1K1d3d6rdtIhwbptVhbfqD2HwxIXA",loaded:true},
+        "member_application_manage.js":{src:new URL("member_application_manage.js?v=1.3.0",document.baseURI).href,integrity:"sha384-MjjB+dTWh3JQzicidWRXFbUsU6zcn4VhOxSQsGeMp2piBsdxlOk42dOwkIHf2N29",loaded:true},
+        "member_admission_admin.js":{src:new URL("member_admission_admin.js?v=1.3.0",document.baseURI).href,integrity:"sha384-z0r0Vmm+6HMp9rG/LkN4iZqnDufm6RMcwwGhatYgG+r3JbDMDNBj70SNRoNgXp1D",loaded:true},
+        "child_direct_admin.js":{src:new URL("../shared/child_direct_admin.js?v=20260916-1",document.baseURI).href,integrity:"sha384-SGGTm8NHbiIx9RDEjB44ANGPEOwCQI70WDPLldPlB4Gfk32FJl4Fm2m5Z7BGQnAH",loaded:true},
+        "guardian-admin.js":{src:new URL("../shared/guardian-admin.js?v=20260915-2",document.baseURI).href,integrity:"sha384-hfVOx6MBqGXQJSizOlFjwM+oNQDHOwaB3cBZHBRYPe5Zxag8rE3iN2VQ5u3vAOMr",loaded:true},
+        "member_sms_export.js":{src:new URL("member_sms_export.js?v=1.0.0",document.baseURI).href,integrity:"sha384-kXLOfUcIafa20aVK9dsCB8wLGvkgaP05naD1tg/3qDtj+u3f/MHtlvgeOUmNChHQ",loaded:true},
+        "member_capital_settings.js":{src:new URL("member_capital_settings.js?v=20261016-1",document.baseURI).href,integrity:"sha384-rPDME/N4c6/D8STcewodPerSWxoia7XpLse7jtcxMtmGhfJil4fOKkm2dc8sgzV3",loaded:true},
+        "corporate_number_input.js":{src:new URL("/erp/corporate_number_input.js?v=20261114-registry-2",document.baseURI).href,integrity:"sha384-/UVCDxd+ZB9pae+tQdWiaX6joFu56Z8p58bQ3VP2yzzZHN6VUBgWIu2f+/itVwaQ",loaded:true},
+        "member_export_pin.js":{src:new URL("member_export_pin.js?v=20261006-2-uimodal-20261013-1",document.baseURI).href,integrity:"sha384-gaQBFcvbc81HbthwDI4NYGO19nAbP27zaPk44JRyN8tBY32FmVzay1swHmSBXLA5",loaded:true},
+        "referral_admin_legacy_adapter_v1.js":{src:new URL("referral_admin_legacy_adapter_v1.js?v=1",document.baseURI).href,integrity:"sha384-V3Fb452YgwVg7ZlgVNvkOPfgSUs74zdJYJrVF2+kRuK14RFzQzCED7nJExCS+fVH",loaded:true},
+        "member_demographics.js":{src:new URL("member_demographics.js?v=20261208-snapshot-1",document.baseURI).href,integrity:"sha384-yi62aRaF82ZYp3/gTRp2cQo/UxCiq4ljI/lAujGP+nyvTGuiYTuUOk/E3M8uGdTJ",loaded:true}
+    });
     function ready() { return root.XLSX?.version === '0.20.3' && typeof root.XLSX?.read === 'function' && typeof root.XLSX?.writeFile === 'function'; }
     function ensureAsset(key, asset, isReady) {
         if (isReady()) return Promise.resolve();
         if (pending.has(key)) return pending.get(key);
         const request = new Promise((resolve, reject) => {
-            const script = document.createElement('script');
+            const script = document.createElement(asset.style?'link':'script');
             let finished = false;
             const settle = (error) => {
                 if (finished) return;
@@ -91,10 +179,10 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
                 if (error) { script.remove(); reject(error); } else resolve();
             };
             const timer = root.setTimeout(() => settle(new Error(key + '_LOAD_TIMEOUT')), 20000);
-            script.src = asset.src;
+            if(asset.style){script.rel='stylesheet';script.href=asset.src;}
+            else{script.src=asset.src;script.async=true;}
             if (asset.integrity) { script.integrity = asset.integrity; script.crossOrigin = 'anonymous'; }
-            script.async = true;
-            script.onload = () => settle(isReady() ? null : new Error(key + '_VERSION_MISMATCH'));
+            script.onload = () => settle(asset.style||asset.loaded||isReady() ? null : new Error(key + '_VERSION_MISMATCH'));
             script.onerror = () => settle(new Error(key + '_LOAD_FAILED'));
             document.head.appendChild(script);
         }).catch(error => { pending.delete(key); throw error; });
@@ -102,6 +190,11 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
         return request;
     }
     function ensureSpreadsheet() { return ensureAsset('SPREADSHEET', spreadsheet, ready); }
+    function ensureFeature(name) {
+        const keys=groups[name];if(!Array.isArray(keys)||keys.some(key=>!deferred[key]))return Promise.reject(Error('MEMBER_FEATURE_UNKNOWN'));
+        // The lists contain definitions only; mounting happens after all dependencies and permission checks.
+        return Promise.all(keys.map(key=>ensureAsset('FEATURE:'+key,deferred[key],()=>false)));
+    }
     const media = i => ensureAsset('MEDIA_'+i,mediaAssets[i],mediaAssets[i].ready);
     const ensureBranding = () => Promise.all([0,1,2].map(media));
     const ensureRichEditor = () => media(3);
@@ -154,15 +247,16 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
         return root.QRCode;
     }
     async function ensureDashboard() {
-        await Promise.all([
-            ensureAsset('CHART', chart, () => root.Chart?.version === '4.5.1'),
-            ensureAsset('DASHBOARD', dashboard, () => typeof root.AdminMemberDashboard?.load === 'function')
-        ]);
+        await ensureAsset('DASHBOARD', dashboard, () => typeof root.AdminMemberDashboard?.load === 'function');
         return root.AdminMemberDashboard;
+    }
+    function ensureDashboardPresentation() {
+        return Promise.all([ensureAsset('CHART',chart,()=>root.Chart?.version==='4.5.1'),ensureFeature('demographics')]);
     }
     async function ensureSite() {
         // Definitions may arrive together; visual adapters require the shared helpers first.
-        await Promise.all(siteAssets.slice(0, 7).map((asset, index) => index===5?null:ensureAsset('SITE_' + index, asset, asset.ready)));
+        await Promise.all([ensureFeature('site'),
+            ...siteAssets.slice(0, 7).map((asset, index) => index===5?null:ensureAsset('SITE_' + index, asset, asset.ready))]);
         await Promise.all(siteAssets.slice(7).map((asset, index) => ensureAsset('SITE_' + (index + 7), asset, asset.ready)));
         return root.AdminMemberSite;
     }
@@ -192,5 +286,8 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
             card.appendChild(retry);
         }
     }
-    root.AdminMemberAssets = Object.freeze({ ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureDashboard, ensureSite, ensureSiteLegal, showBootFailure });
+    root.AdminMemberAssets = Object.freeze({ ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureFeature, ensureDashboard, ensureDashboardPresentation, ensureSite, ensureSiteLegal, showBootFailure });
+    const params=new URLSearchParams(root.location.search);
+    if((!params.has('scope')||params.get('scope')==='member_admin')&&(!params.has('tab')||params.get('tab')==='dashboard')&&!params.has('entry'))
+        void ensureDashboard().catch(()=>{});
 })(window);
