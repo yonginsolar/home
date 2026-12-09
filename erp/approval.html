@@ -4448,10 +4448,13 @@ function waitForModalHidden(modalEl, timeoutMs = 500) {
 
 function captureApprovalDraftLoadContext() {
     const form=document.getElementById('draftForm');
+    const attachments=typeof getApprovalOrderedAttachmentDescriptors==='function'
+        ?getApprovalOrderedAttachmentDescriptors():[];
     return {owner:approvalSubmitOwner(),form,epoch:approvalDraftComposerEpoch,
         generation:approvalExpenseLookupGeneration,revision:approvalComposerInputRevision,
         values:JSON.stringify([getApprovalEditorContent(),Array.from(form?.querySelectorAll('input,select,textarea')||[])
             .filter(n=>n.type!=='file').map(n=>[n.id,n.name,n.value,n.checked])]),
+        attachmentOrder:JSON.stringify(attachments.map(a=>[a.id,a.item?.rawRef,a.item?.displayName])),
         files:Array.from(form?.querySelectorAll('input[type="file"]')||[]).flatMap(n=>Array.from(n.files||[]))};
 }
 function isApprovalDraftLoadCurrent(intent) {
@@ -4461,6 +4464,7 @@ function isApprovalDraftLoadCurrent(intent) {
     const before=intent.context,now=captureApprovalDraftLoadContext();
     return !!before.form && before.owner===now.owner && before.form===now.form && before.epoch===now.epoch
         && before.generation===now.generation && before.revision===now.revision && before.values===now.values
+        && before.attachmentOrder===now.attachmentOrder
         && before.files.length===now.files.length && before.files.every((file,i)=>file===now.files[i]);
 }
 async function loadApprovalDraftFromServer(draftId) {
@@ -5198,7 +5202,8 @@ function isApprovalAttachmentRemovalCurrent(op,strict=false) {
         || Number(currentApprovalDraftId||0)!==op.draftId || activeApprovalTab!=='draft' || window.frameElement?.hidden)return false;
     const before=op.view,now=captureApprovalDraftLoadContext();
     return before.owner===now.owner && before.form===now.form && before.epoch===now.epoch && before.generation===now.generation
-        && (!strict || before.revision===now.revision && before.values===now.values && before.files.length===now.files.length
+        && (!strict || before.revision===now.revision && before.values===now.values && before.attachmentOrder===now.attachmentOrder
+            && before.files.length===now.files.length
             && before.files.every((file,i)=>file===now.files[i]) && op.refsFingerprint===physicalRejectLineFingerprint(approvalDraftAttachmentRefs));
 }
 async function finishApprovalDraftAttachmentRemoval(op) {
@@ -12447,12 +12452,15 @@ function moveApprovalAttachment(orderIndex, direction) {
     const delta = Number(direction);
     const toIndex = fromIndex + delta;
     if (!Number.isInteger(fromIndex) || !Number.isInteger(delta)) return;
-    if (fromIndex < 0 || fromIndex >= ordered.length || toIndex < 0 || toIndex >= ordered.length) return;
+    if (fromIndex < 0 || fromIndex >= ordered.length || toIndex < 0 || toIndex >= ordered.length || fromIndex===toIndex) return;
 
     const nextOrder = ordered.map((descriptor) => descriptor.id);
     [nextOrder[fromIndex], nextOrder[toIndex]] = [nextOrder[toIndex], nextOrder[fromIndex]];
     approvalAttachmentOrder = nextOrder;
+    approvalComposerInputRevision++;
     updateFileList();
+    syncApprovalDraftStatusText();
+    syncApprovalSubmitControls();
 } // End of moveApprovalAttachment
 
 function updateAttachmentDropZoneUi() {
