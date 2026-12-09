@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_mobile_v1.js?v=cf-f6be7d393563654eb689ab6fa64d777d" as="script" fetchpriority="high" integrity="sha384-kEEdSRnsdQhqCDBsZLS0dkASHiGv1gP46DZkyChd8y9PjIx+T0es3mUQoSd+eVox" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v1.js?v=cf-1e6eb02cab684d03f38ca74dd026809a" as="script" fetchpriority="high" integrity="sha384-HEjtUSikXFrtuX7BU5cLVX6lhGYAU62v8hBwXtj+9HYWo4iXD3hvMxR9MniJKHFk" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -168,12 +168,46 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
       #tab-applications .member-return-view-action {display:none}
       #main-system:has(#nav-applications.active):has(#app-type-governance.active) #member-to-capital-returns,
       #main-system:has(#nav-capital-returns.active) #member-to-return-applications {display:inline-flex;align-items:center;margin-bottom:.5rem}
-      #member-funds-work-tabs {gap:.35rem .5rem}
-      #member-funds-work-tabs > .member-funds-group {flex-basis:100%;font-size:max(var(--erp-reading-min,0px),.82rem);font-weight:700;color:var(--erp-ui-ink-soft,#46556c);padding:.4rem 0 .05rem}
-      #member-funds-work-tabs > .member-funds-group:not(:first-child) {margin-top:.2rem;border-top:1px solid var(--erp-ui-border,#dbe4ed)}
+      #member-funds-work-tabs.nav {flex-wrap:wrap;align-items:center;gap:8px 12px;overflow:visible;min-width:0}
+      #member-funds-work-tabs > .member-funds-group {display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%}
+      #member-funds-work-tabs > .member-funds-group[hidden] {display:none}
+      #member-funds-work-tabs > .member-funds-group:first-child:not([hidden]) + .member-funds-group {border-inline-start:1px solid var(--erp-ui-border,#dbe4ed);padding-inline-start:12px}
+      #member-funds-work-tabs .member-funds-group-label {font-size:15px;font-weight:700;color:var(--erp-ui-ink-soft,#46556c);cursor:default;pointer-events:none;user-select:none}
+      #member-funds-work-tabs .nav-link {min-height:44px;white-space:normal}
+      #member-roster-filter-summary {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:15px}
+      #member-roster-filter-summary[hidden] {display:none}
+      #member-related-work:not(:has(.nav-link:not(.hidden,.d-none,[hidden]))) {display:none}
+      #member-related-work summary {font-size:15px;cursor:pointer}
+      #member-related-work .member-related-links {display:grid;min-width:13rem;padding:.35rem;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:10px;background:var(--erp-ui-surface,#fff);box-shadow:0 3px 12px #0f172a12}
+      #member-related-work .nav-link {min-height:44px;white-space:normal}
       .member-entry-segments {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:3px;margin:1rem 1rem 0;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:.65rem;background:var(--erp-ui-surface-soft,#f4f7fb)}
       .member-entry-segments > .nav-item > button {display:block;width:100%;min-height:44px;border:0;border-radius:.5rem;margin:0;overflow-wrap:anywhere;color:var(--erp-ui-ink,#0f172a)}
       .member-entry-segments > .nav-item > button.active {background:var(--erp-ui-accent,#264d78);color:#fff;font-weight:700}
+    }
+    @media screen and (min-width:992px) {
+      body[data-erp-mobile-task="member"].erp-workspace .sidebar.erp-local-navigation {display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu {width:auto;min-width:0;flex:1 1 33rem;flex-wrap:wrap;align-items:stretch;gap:10px;overflow:visible;padding:0;border:0;box-shadow:none;background:transparent}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu > .member-work-group {
+        flex:0 1 auto;flex-wrap:wrap;align-content:flex-start;gap:5px;max-width:100%;
+        padding:7px;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:12px;background:var(--erp-ui-surface-soft,#f4f7fb)
+      }
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .menu-category {
+        flex-basis:100%;margin:0;padding:0 4px 2px;font-size:15px;font-weight:700;color:var(--erp-ui-ink-soft,#46556c);
+        cursor:default;pointer-events:none;user-select:none
+      }
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .nav-link {
+        min-height:44px;max-width:100%;padding:5px 8px;white-space:normal;font-size:15px;
+        background:var(--erp-ui-surface,#fff);border:1px solid var(--erp-ui-border,#dbe4ed)
+      }
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .nav-link:hover {background:var(--erp-ui-accent-soft,#eaf1fa)}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .nav-link.active {background:var(--erp-ui-accent-deep,#1a3b61)!important;color:#fff!important}
+      body[data-erp-mobile-task="member"].erp-workspace #member-related-work {position:relative;flex:none;margin-inline-start:auto;z-index:5}
+      body[data-erp-mobile-task="member"].erp-workspace #member-related-work summary {min-height:44px;padding:10px;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:10px;background:var(--erp-ui-surface,#fff)}
+      body[data-erp-mobile-task="member"].erp-workspace #member-related-work .member-related-links {position:absolute;inset-inline-end:0;margin-top:4px}
+      body[data-erp-mobile-task="member"] #member-related-work #nav-vote-hub:not(.hidden) {display:flex!important;align-items:center}
+    }
+    @media screen and (max-width:991.98px) {
+      body[data-erp-mobile-task="member"] #member-related-work {display:none}
     }
   </style>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
@@ -227,7 +261,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <i class="bi bi-grid-fill"></i> 대시보드
 </a>
 
-<a class="nav-link" onclick="switchTab('members')" id="nav-members" style="cursor:pointer;">
+<a class="nav-link" onclick="switchTab('members',{resetRosterFilters:true})" id="nav-members" style="cursor:pointer;">
 <i class="bi bi-people-fill"></i> 조합원 명부
 </a>
 <button type="button" class="nav-link text-start hidden" onclick="switchTab('referrals')" id="nav-referrals">
@@ -255,7 +289,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <i class="bi bi-cash-coin"></i> 입금 매칭
 </a>
 <a class="nav-link" onclick="switchTab('funds-manage')" id="nav-funds-manage" style="cursor:pointer;">
-    <i class="bi bi-piggy-bank-fill"></i> 자금 및 이용고 배당 관리
+    <i class="bi bi-piggy-bank-fill"></i> 자금·배당 관리
 </a>
 </div>
 <div class="member-work-group" role="group" aria-label="소통">
@@ -276,21 +310,8 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <button class="btn btn-sm btn-outline-secondary" id="retrySiteNoticeAccess" type="button" onclick="retryAdminSiteReadAccess()" hidden>공지 권한 다시 확인</button>
 </div>
 
-<div class="member-work-group" role="group" aria-label="연관 업무 바로가기">
-<div class="menu-category">연관 업무 바로가기</div>
-<a class="nav-link" onclick="ErpWorkspaceResume.navigate('participation?view=meeting')" id="nav-meeting-participation" data-related-page style="cursor:pointer;">
-<i class="bi bi-calendar2-check-fill"></i> 이사회·총회 참석 관리
-</a>
-<a class="nav-link" href="vote_hub.html" id="nav-vote-hub" data-related-page style="cursor:pointer;">
-<i class="bi bi-check2-square"></i> 선거관리
-</a>
-<a class="nav-link" onclick="ErpWorkspaceResume.navigate('admin_member.html?scope=documents_admin&tab=site')" id="nav-documents-admin" data-related-page style="cursor:pointer;">
-<i class="bi bi-folder2-open"></i> 규정·정관 관리
-</a>
-</div>
-
 <div class="mt-4 pt-4 border-top border-secondary">
-<a class="nav-link text-warning" href="index.html" data-erp-home-link>
+<a class="nav-link text-warning" href="/erp/" data-erp-home-link>
 <i class="bi bi-box-arrow-up-right"></i> 메뉴로 바로가기
 </a>
 <button type="button" class="nav-link text-danger" onclick="logout()">
@@ -298,6 +319,14 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 </button>
 </div>
 </div>
+<details id="member-related-work">
+  <summary>연관 업무</summary>
+  <div class="member-related-links">
+    <a class="nav-link hidden" id="nav-meeting-participation" href="/erp/participation?view=meeting" data-related-page><i class="bi bi-calendar2-check-fill"></i> 이사회·총회 참석 관리</a>
+    <a class="nav-link hidden" id="nav-vote-hub" href="/erp/vote_hub" data-related-page><i class="bi bi-check2-square"></i> 선거관리</a>
+    <a class="nav-link hidden" id="nav-documents-admin" href="/erp/admin_member?scope=documents_admin&amp;tab=site" data-related-page><i class="bi bi-folder2-open"></i> 규정·정관 관리</a>
+  </div>
+</details>
 <div class="member-nav-paging" id="member-nav-paging-controls" hidden>
 <button type="button" id="member-nav-prev" class="btn btn-outline-secondary" aria-controls="member-local-menu" aria-label="이전 메뉴">이전</button>
 <button type="button" id="member-nav-next" class="btn btn-outline-secondary" aria-controls="member-local-menu" aria-label="다음 메뉴">다음</button>
@@ -592,7 +621,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
         <button type="button" class="btn btn-sm btn-outline-secondary member-return-view-action" data-erp-query-control
             id="member-to-capital-returns" onclick="openCapitalReturnManagement();document.getElementById('member-to-return-applications').focus({preventScroll:true})">처리 중 반환액 확인(감자·탈퇴 관리) →</button>
         <button type="button" class="btn btn-sm btn-outline-secondary member-return-view-action" data-erp-query-control
-            id="member-to-return-applications" onclick="filterAppType('governance');switchTab('applications');document.getElementById('member-to-capital-returns').focus({preventScroll:true})">감자·탈퇴 신청 접수 목록 ←</button>
+            id="member-to-return-applications" onclick="switchTab('applications',{initialType:'governance',initialStatus:'pending'});document.getElementById('member-to-capital-returns').focus({preventScroll:true})">감자·탈퇴 신청 접수 목록 ←</button>
         <div class="erp-apps-toolbar">
             <ul class="nav nav-pills erp-seg-tabs" id="app-type-tabs">
                 <li class="nav-item">
@@ -943,6 +972,10 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
         </div>
     </div>
 
+    <div id="member-roster-filter-summary" hidden>
+        <span id="member-roster-filter-label"></span>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetMemberRosterFilters()" data-erp-query-control>전체 보기</button>
+    </div>
     <div id="member-list-read-status" class="small text-muted mb-2" role="status" hidden>
         <span id="member-list-read-message">조합원 명부를 불러오는 중입니다.</span>
         <button id="member-list-read-retry" data-erp-query-control type="button" class="btn btn-sm btn-outline-secondary ms-2" onclick="retryMemberRosterRead()" hidden>다시 확인</button>
@@ -1056,32 +1089,36 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 
 <div class="tab-pane fade" id="tab-funds-manage">
     <div class="erp-page-head">
-        <h3 class="erp-page-title" id="funds-manage-title">💰 운영자금 및 배당 관리</h3>
+        <h3 class="erp-page-title" id="funds-manage-title">자금·배당 관리</h3>
     </div>
 
-    <ul class="nav nav-tabs erp-subtabs mb-4" id="member-funds-work-tabs" role="tablist" aria-label="운영자금 및 배당 관리">
-        <li class="member-funds-group" role="presentation">배당 관리</li>
-        <li class="nav-item">
-            <button class="nav-link" id="funds-dividend-batches-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividend-batches" type="button" onclick="initializeDividendBatchTab()">
+    <div class="nav nav-tabs erp-subtabs mb-4" id="member-funds-work-tabs" role="tablist" aria-label="자금·배당 관리">
+      <div class="member-funds-group" id="member-funds-dividend-group" role="presentation">
+        <span class="member-funds-group-label" aria-hidden="true">배당 관리</span>
+        <div class="nav-item" role="presentation">
+            <button class="nav-link" id="funds-dividend-batches-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividend-batches" type="button">
                 <i class="bi bi-diagram-3 me-1"></i> 배당 회차 관리
             </button>
-        </li>
-        <li class="nav-item">
-            <button class="nav-link" id="funds-dividend-exports-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividend-exports" type="button" onclick="initializeDividendExportTab()">
+        </div>
+        <div class="nav-item" role="presentation">
+            <button class="nav-link" id="funds-dividend-exports-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividend-exports" type="button">
                 <i class="bi bi-download me-1"></i> 확정 배당 파일
             </button>
-        </li>
-        <li class="nav-item">
-            <button class="nav-link" id="funds-usage-ledger-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividends" type="button" onclick="fetchGlobalDividends()">이용실적 보상 원장</button>
-        </li>
-        <li class="member-funds-group" role="presentation">운영기금 · 포인트</li>
-        <li class="nav-item">
-            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sub-tab-donations" type="button" onclick="fetchGlobalDonations()">자산수증이익</button>
-        </li>
-        <li class="nav-item" id="hwaseong-points-tab-item" hidden>
-            <button class="nav-link" id="hwaseong-points-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-hwaseong-points" type="button">포인트 관리</button>
-        </li>
-    </ul>
+        </div>
+        <div class="nav-item" role="presentation">
+            <button class="nav-link" id="funds-usage-ledger-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-dividends" type="button">이용실적 보상 원장</button>
+        </div>
+      </div>
+      <div class="member-funds-group" role="presentation">
+        <span class="member-funds-group-label" aria-hidden="true">운영기금 · 포인트</span>
+        <div class="nav-item" role="presentation">
+            <button class="nav-link active" id="funds-donations-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-donations" type="button">자산수증이익</button>
+        </div>
+        <div class="nav-item" role="presentation" id="hwaseong-points-tab-item" hidden>
+            <button class="nav-link" id="hwaseong-points-tab" data-bs-toggle="tab" data-bs-target="#sub-tab-hwaseong-points" type="button">포인트 관리<span id="member-points-referral-label" hidden> · 추천인</span></button>
+        </div>
+      </div>
+    </div>
 
     <div class="tab-content">
         <div class="tab-pane fade show active" id="sub-tab-donations">
@@ -2055,7 +2092,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <div class="alert alert-light border small py-2 px-3 hidden" id="site-documents-moved-note">
 <i class="bi bi-folder2-open me-1"></i>
 정관·규약·규정 원본과 개정 이력은 <strong>문서관리 &gt; 규정·정관 관리</strong>에서 관리합니다.
-<button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="ErpWorkspaceResume.navigate('admin_member.html?scope=documents_admin&tab=site')">규정·정관 관리로 이동</button>
+<button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="ErpWorkspaceResume.navigate('/erp/admin_member?scope=documents_admin&tab=site')">규정·정관 관리로 이동</button>
 </div>
 
 <ul class="nav nav-tabs mb-4" id="site-content-tabs">
@@ -5058,7 +5095,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="admin_member_assets_dividend_v20261208_4.js?v=cf-1f0fbdbf5867acb816dfa35020dad637" integrity="sha384-QAHVf4LA+DatLmuolkMimPvCABRTjTbuv4nKTCjUVYpUQtfEqJiwNcyNr5AAVsFQ" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_mobile_v1.js?v=cf-f6be7d393563654eb689ab6fa64d777d" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-kEEdSRnsdQhqCDBsZLS0dkASHiGv1gP46DZkyChd8y9PjIx+T0es3mUQoSd+eVox" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v1.js?v=cf-1e6eb02cab684d03f38ca74dd026809a" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-HEjtUSikXFrtuX7BU5cLVX6lhGYAU62v8hBwXtj+9HYWo4iXD3hvMxR9MniJKHFk" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
