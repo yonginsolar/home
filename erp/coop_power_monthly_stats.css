@@ -62,6 +62,9 @@
 .plant-stat-badge{display:inline-block;border-radius:.4rem;padding:.1rem .45rem;background:var(--stats-tint);color:var(--stats-ink);white-space:nowrap}
 .plant-stat-badge[data-source=daily_progress],.plant-stat-badge[data-source=daily_partial]{color:#744408;background:#fff1d2}
 .plant-stat-badge:is([data-source=none],[data-source=future],[data-source=prep]){background:transparent;color:var(--stats-muted);padding-inline:0}
+.plant-stat-coverage{display:grid;gap:.15rem;min-width:0;justify-items:start;text-align:left}
+.plant-stat-coverage>span:last-child{color:var(--stats-muted);font-weight:500;white-space:normal}
+.plant-stat-block>h2+.plant-stat-note{margin:-.25rem 0 .6rem}
 .plant-stat-cards{display:none}
 .plant-stat-card{padding:.8rem;border:1px solid var(--stats-border);border-radius:.7rem;min-width:0}
 .plant-stat-card.is-total{background:var(--stats-tint);color:var(--stats-ink)}
@@ -84,4 +87,5 @@
   .plant-stat-bar{grid-template-rows:auto 3rem auto}
   .plant-stat-cards{display:grid;gap:.5rem}
   .plant-stat-desktop{display:none}
+  .plant-stat-card.is-total .plant-stat-coverage{flex:1 0 100%}
 }

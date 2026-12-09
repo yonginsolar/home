@@ -3227,17 +3227,6 @@ function collectTransIds(entries) {
 }
 
 function isProtectedPayoutTransId(id){return /^(?:WD-RES-|DIV-(?:RES|PAY)-|PTS-(?:RES|PAY)-)/.test(id);}
-// The live legacy column is text, while older fixtures returned booleans.
-// A missing/null historical status is different from an unrecognized value.
-function legacyDividendAccounted(value){
-    if(value===true||value==='true')return true;
-    if(value===false||value==='false'||value===null)return false;
-    return null;
-}
-function legacyDividendAccountedMark(row,done){
-    return {table:'ref_dividends',field:'is_accounted',id:String(row.id),before:row.is_accounted,
-        next:done?'true':'false',source:{amount:row.amount,payment_date:row.payment_date??null}};
-}
 function approvalSyncOrdinaryUndo(plans,confirmedIds,{payrollReceipt,protectedCount,owner,supportIds=[],restores=[]}={}){
     const candidates=new Set(confirmedIds.filter(id=>!isProtectedPayoutTransId(id)));
     if(protectedCount&&payrollReceipt){
@@ -3287,6 +3276,8 @@ function accountingLegacyKey(identity=accountingReadIdentity()) {
 }
 function accountingLegacyStore(identity) {
     return window.ERPWriteResult.store(accountingLegacyKey(identity),entry=>{
+        if(entry.stage==='atomic')return ['capital','donation','dividend'].includes(entry.kind)
+            &&(entry.undo==null||/^[0-9a-f-]{36}$/i.test(entry.undo));
         if(entry.stage==='journal')return validAccountingJournalGroups(entry.groups)
             &&(entry.source==null||['depreciation','cashback'].includes(entry.source));
         return entry.stage==='mark'&&Object.hasOwn(accountingLegacyFields,entry.table)
@@ -3297,6 +3288,84 @@ function hasPendingAccountingLegacy() {
     if(!accountingReadIdentity())return false;
     const state=accountingLegacyStore().read();
     return !!state.entry||state.blocked;
+}
+function atomicAccountingLabel(kind) {
+    return ({capital:'출자금 연동',donation:'기부금 연동',dividend:'배당금 연동'})[kind];
+}
+function finishAtomicAccounting(entry,data,scope){
+    if(data.state==='not_received')return entry.undo
+        ?'아직 취소되지 않았습니다. 앞선 요청을 종료했습니다. 직전 취소를 다시 할 수 있습니다.'
+        :'아직 반영되지 않았습니다. 앞선 요청을 종료했습니다. 최신 미리보기 확인 후 다시 실행할 수 있습니다.';
+    if(data.state==='reverted'){
+        const undo=getLastAutoSyncUndo();
+        if(undo?.atomic_request===(entry.undo||entry.request))clearLastAutoSyncUndo();
+        void refreshDashboard();void loadHistory();
+        return atomicAccountingLabel(entry.kind)+' 직전 반영을 되돌렸습니다.';
+    }
+    if(data.can_undo===true)setLastAutoSyncUndo({type:entry.kind,label:atomicAccountingLabel(entry.kind),
+        created_at:new Date().toISOString(),recovery_owner:scope.identity,atomic_kind:entry.kind,
+        atomic_request:entry.request,journal_count:data.journal_count});
+    void refreshDashboard();void loadHistory();
+    return `신규 ${data.created}건 · 정정 ${data.corrected}건 · 처리표시 ${data.marked}건을 확인했습니다.`;
+}
+function validAtomicAccountingResult(data) {
+    return data?.state==='not_received'||data?.state==='reverted'||data?.state==='posted'
+        &&['created','corrected','marked','journal_count'].every(key=>Number.isSafeInteger(data[key])&&data[key]>=0);
+}
+async function startAtomicAccountingRequest(scope,kind,version,{undo}={}){
+    const current=()=>accountingReadScopeCurrent(scope)&&canPerform('accounting.edit');
+    if(!current()||legacyAutoSyncPending.has(scope.identity))return;
+    const store=accountingLegacyStore(scope.identity);
+    if(hasPendingAccountingLegacy())return checkAccountingExpenseResult();
+    let entry;
+    legacyAutoSyncPending.add(scope.identity);
+    try{
+        entry=await store.claim({stage:'atomic',kind,...(undo?{undo}:{})},current);
+        if(!entry||!current()){if(entry)store.clear(entry);return;}
+        renderAccountingExpenseResult('서버에서 미리보기와 원장을 대조하고 있습니다…');
+        const reply=await window.ERPWriteResult.send(()=>_supabase.rpc('erp_accounting_legacy_request',{
+            p_coop_id:scope.owner.coop_id,p_kind:kind,p_request_id:entry.request,p_version:version,p_undo_request:undo||null
+        }),ACCOUNTING_APPROVAL_WRITE_TIMEOUT);
+        // Keep a receipt even after leaving the tab. A later visit can check
+        // the same key and must not infer a rollback from an absent response.
+        if(!current()||!store.matches(entry))return;
+        if(reply.state==='acknowledged'&&validAtomicAccountingResult(reply.data)&&store.clear(entry)){
+            showAlert(reply.data.state==='not_received'?'미접수 확인':'완료',finishAtomicAccounting(entry,reply.data,scope));return;
+        }
+        if((reply.state==='rejected'||reply.state==='not_sent')&&store.clear(entry)){
+            const reason=reply.error?.message;
+            if(reason==='ERP_ACCOUNTING_PREVIEW_CHANGED')return showAlert('연동 내용 변경','원본이나 전표가 바뀌었습니다. 실행을 다시 눌러 새 미리보기를 확인해 주세요.');
+            if(reason==='ERP_ACCOUNTING_UNDO_CHANGED')return showAlert('직전 취소 불가','그 뒤 원본이나 전표가 바뀌었습니다. 장부에서 확인해 주세요.');
+            return showAlert('반영하지 못했습니다','전표와 처리표시는 바뀌지 않았습니다. 장부 상태를 확인해 주세요.');
+        }
+        showAlert('연동 결과 미확인','다시 반영하지 말고 ‘'+atomicAccountingLabel(kind)+' 결과 확인’을 이용해 주세요.');
+    }finally{
+        legacyAutoSyncPending.delete(scope.identity);
+        if(current()){renderAccountingExpenseResult();renderAutoSyncUndoInfo();}
+    }
+}
+function reviewAtomicAccounting(kind){
+    const scope=beginLegacySyncReview();
+    if(!accountingReadScopeCurrent(scope))return;
+    const label=atomicAccountingLabel(kind);
+    return runAccountingRead('legacySyncPreview',kind,scope,async read=>{
+        const {data,error}=await window.ERPReadDeadline.query(_supabase.rpc('erp_get_accounting_legacy_preview',
+            {p_coop_id:scope.owner.coop_id,p_kind:kind},{get:true}),read.controller.signal);
+        if(error||!/^[a-f0-9]{64}$/.test(data?.version||'')||
+            !['targets','created','corrected','mark_only','skipped'].every(key=>Number.isSafeInteger(data[key])&&data[key]>=0))
+            throw Error('ACCOUNTING_PREVIEW_RESULT');
+        return data;
+    },data=>{
+        if(!data.targets)return showAlert('알림','처리할 내역이 없습니다.');
+        if(!data.created&&!data.corrected&&!data.mark_only)return showAlert('알림',data.skipped
+            ?'변경된 내역이 없습니다. 이전 전표 연결 확인 '+data.skipped+'건이 있습니다.':'변경된 내역이 없습니다.');
+        const period=kind==='dividend'?[]:[`- 열린 기간: ${formatAccountingSyncPeriod({syncStart:data.sync_start,syncEnd:data.sync_end})}`];
+        showConfirm(label,[label+' 미리보기',...period,
+            `- 대상 건수: ${data.targets}건`,`- 신규 전표: ${data.created}건`,
+            `- 정정(취소+재기표): ${data.corrected}건`,`- 처리표시만 반영: ${data.mark_only}건`,
+            ...(data.skipped?[`- 이전 전표 연결 확인 필요: ${data.skipped}건`]:[])
+        ].join('\n'),()=>startAtomicAccountingRequest(scope,kind,data.version),{legacySync:true});
+    },msg=>showAlert(label+' 조회 실패',msg),{timeout:ACCOUNTING_APPROVAL_WRITE_TIMEOUT});
 }
 const legacyMarkValueHash=(fields,row)=>window.ERPWriteResult.hash(fields.map(key=>row[key]==null?null:String(row[key])));
 async function legacyMarkReceipt(mark) {
@@ -3456,7 +3525,7 @@ function renderAutoSyncUndoInfo() {
         ? '방금'
         : `${createdAt.getMonth() + 1}/${createdAt.getDate()} ${String(createdAt.getHours()).padStart(2, '0')}:${String(createdAt.getMinutes()).padStart(2, '0')}`;
     const label = String(state.label || state.type || '자동연동');
-    const transCount = Array.isArray(state.trans_ids) ? state.trans_ids.length : 0;
+    const transCount = state.atomic_request ? state.journal_count : Array.isArray(state.trans_ids) ? state.trans_ids.length : 0;
     infoEl.textContent = `${label} · ${timeLabel} · 전표 ${transCount}건 되돌리기 가능`;
 }
 
@@ -3703,7 +3772,7 @@ function renderAccountingExpenseResult(message='') {
     const pending=accountingApprovalJournalPending();
     const followup=accountingApprovalFollowupPending();
     const legacy=accountingReadIdentity()?accountingLegacyStore().read():{entry:null,blocked:false};
-    const title=accountingLegacyTitle(legacy.entry?.source);
+    const title=accountingLegacyTitle(legacy.entry?.source||legacy.entry?.kind);
     const count=(pending.entry?.groups.length||0)+accountingExpensePending().length+(followup.entry?1:0)+(legacy.entry?1:0);
     const allowed=accountingDataAuthorized&&canPerform('accounting.edit');
     section.hidden=!allowed||(!count&&!message&&!pending.unreadable&&!followup.unreadable&&!legacy.blocked);
@@ -3716,7 +3785,7 @@ function renderAccountingExpenseResult(message='') {
     btn.hidden=!count;btn.disabled=!allowed||approvalSyncBusy||payrollRecoveryBusy||legacyAutoSyncPending.has(accountingReadIdentity())||accountingReadTasks.has('expenseSyncResult');
 }
 function accountingLegacyTitle(source) {
-    return source==='cashback'?'캐시백 저장':source==='depreciation'?'감가상각 저장':'구형 자동연동';
+    return atomicAccountingLabel(source)||(source==='cashback'?'캐시백 저장':source==='depreciation'?'감가상각 저장':'구형 자동연동');
 }
 function isRecordedApprovalExpenseGroup(rows) {
     if (rows.length<2) return false;
@@ -3768,6 +3837,23 @@ function checkAccountingLegacyResult(scope,store,entry,{cashbackModalRead=false,
     let message='';
     const paint=msg=>cashbackModalRead?renderCashbackSaveResult(msg):renderAccountingExpenseResult(msg);
     const owned=()=>store.matches(entry)||(detached&&cashbackAttempt?.entry.request===entry.request&&cashbackAttempt.owner===scope.identity);
+    if(entry.stage==='atomic'){
+        const label=atomicAccountingLabel(entry.kind);
+        return runAccountingRead('expenseSyncResult',entry.request,scope,async read=>{
+            let q=_supabase.rpc('erp_get_atomic_write_outcome',{
+                p_coop_id:scope.owner.coop_id,p_kind:entry.kind,p_request_id:entry.request
+            });
+            if(typeof q.retry==='function')q=q.retry(false);
+            const {data,error}=await window.ERPReadDeadline.query(q,read.controller.signal);
+            if(error||!data||(!validAtomicAccountingResult(data)&&data.state!=='processing'))throw Error('ATOMIC_ACCOUNTING_OUTCOME');
+            return data;
+        },data=>{
+            if(!owned())return;
+            if(data.state==='processing'){message='서버에서 앞선 요청을 처리 중입니다. 잠시 후 결과만 다시 확인해 주세요.';return;}
+            if(store.clear(entry))message=finishAtomicAccounting(entry,data,scope);
+        },hint=>{message=hint;},{timeout:ACCOUNTING_APPROVAL_WRITE_TIMEOUT,start:()=>paint(label+' 결과를 확인하는 중…'),
+            finish:()=>{paint(message);renderAutoSyncUndoInfo();},cancel:()=>paint('')});
+    }
     return runAccountingRead('expenseSyncResult',entry.request,scope,async read=>{
         if(entry.stage==='journal'){
             const result=await readAccountingApprovalJournalResult(entry,scope,read.controller.signal);
@@ -3976,35 +4062,6 @@ function finishAccountingPayrollRecovery() {
     });
 }
 
-function parseSourceIdFromTransId(transId, prefix) {
-    const raw = String(transId || '').trim();
-    const start = `${prefix}-`;
-    if (!raw.startsWith(start)) return null;
-    const rest = raw.slice(start.length);
-    if (!rest) return null;
-
-    let cut = rest.length;
-    const tags = ['-REV-', '-POST-'];
-    tags.forEach((tag) => {
-        const idx = rest.indexOf(tag);
-        if (idx >= 0 && idx < cut) cut = idx;
-    });
-    return rest.slice(0, cut) || null;
-}
-
-function buildCashNetMap(rows, prefix) {
-    const map = new Map();
-    (rows || []).forEach((row) => {
-        const sourceId = parseSourceIdFromTransId(row.Trans_ID, prefix);
-        if (!sourceId) return;
-        if (!isCashLikeAccount(row.Account)) return;
-        const delta = Number(row.Debit || 0) - Number(row.Credit || 0);
-        if (!Number.isFinite(delta) || delta === 0) return;
-        map.set(sourceId, (map.get(sourceId) || 0) + delta);
-    });
-    return map;
-}
-
 function normalizeAccountingSyncDate(value) {
     const raw = String(value || '').trim();
     return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
@@ -4136,60 +4193,6 @@ function beginLegacySyncReview() {
     return accountingReadScope('tabSync',{valid:()=>canPerform('accounting.edit')
         &&visit===approvalSyncVisit&&ticket===legacySyncReview});
 }
-const legacyPreviewFields=Object.freeze({
-    capital:['amount','current_net','status','deposit_date','depositor','member_id'],
-    donation:['amount','current_net','note','donation_date','member_id','member_uid','type','project'],
-    dividend:['amount','current_net','is_accounted','payment_date','member_id','project']
-});
-function legacySyncSnapshotKey(type,snapshot){
-    const data=snapshot.members||snapshot.donations||snapshot.dividends;
-    if(!Array.isArray(data))throw Error('LEGACY_SYNC_ROWS_INVALID');
-    const ids=new Set();
-    const rows=data.map(row=>{
-        const id=String(row?.id??'').trim();
-        if(!id||ids.has(id))throw Error('LEGACY_SYNC_ROWS_INVALID');
-        ids.add(id);return [id,...legacyPreviewFields[type].map(key=>row[key]??null)];
-    }).sort((a,b)=>a[0].localeCompare(b[0]));
-    return JSON.stringify([snapshot.syncStart??null,snapshot.syncEnd??null,snapshot.latestClosedYear??null,rows]);
-}
-function readLegacyAccountingSync(type,scope) {
-    return window.ERPReadDeadline.run(async signal=>{
-        if(!accountingReadScopeCurrent(scope))throw Error('LEGACY_SYNC_SCOPE');
-        if(type==='capital')return fetchCapitalSyncSnapshot({scope,signal,requireComplete:true});
-        if(type==='donation')return fetchDonationSyncSnapshot({scope,signal,requireComplete:true});
-        const coop=scope.owner.coop_id;
-        async function all(make){
-            const rows=[];
-            let total;
-            for(let offset=0;;){
-                if(signal.aborted||!accountingReadScopeCurrent(scope))throw Error('LEGACY_SYNC_SCOPE');
-                const {data,error,count}=await window.ERPReadDeadline.query(make().range(offset,offset+499),signal);
-                if(error||!Array.isArray(data)||!Number.isSafeInteger(count)||count<offset+data.length
-                    ||(total!=null&&total!==count)||(!data.length&&offset<count))throw Error('LEGACY_DIVIDEND_READ_INCOMPLETE');
-                rows.push(...data);offset+=data.length;total=count;
-                if(offset===total)return rows;
-            }
-        }
-        const [source,journal]=await Promise.all([
-            all(()=>_supabase.from('ref_dividends')
-                .select('id,amount,is_accounted,payment_date,member_id,project',{count:'exact'})
-                .eq('coop_id',coop).order('payment_date',{ascending:true}).order('id')),
-            all(()=>_supabase.from('ac_journal')
-                .select('Trans_ID,Account,Debit,Credit',{count:'exact'}).eq('coop_id',coop).like('Trans_ID','DIV-%')
-                .order('Trans_ID').order('Account').order('Debit').order('Credit'))
-        ]);
-        const balances=buildCashNetMap(journal,'DIV');
-        return {dividends:source.map(row=>({...row,current_net:balances.get(String(row.id))||0}))};
-    },{timeoutMs:10000});
-}
-function verifyLegacyAccountingSync(type,scope,expected,today){
-    return async()=>{
-        const fresh=await readLegacyAccountingSync(type,scope);
-        return accountingReadScopeCurrent(scope)&&formatAccountingKstDate(new Date())===today
-            &&legacySyncSnapshotKey(type,fresh)===expected;
-    };
-}
-
 function parseApprovalSourceIdFromTransId(transId) {
     const raw = String(transId || '').trim();
     if (!raw.startsWith('APR-')) return null;
@@ -5336,46 +5339,6 @@ async function saveDurunuriSupportRows() {
                 else paintDurunuriSelection();
             } else paintDurunuriSelection();
         }
-    }
-}
-
-function appendDonationCashDeltaEntries(entries, payload) {
-    const amount = Math.abs(Number(payload.cashDelta || 0));
-    if (!(amount > 0)) return;
-    const common = {
-        Date: payload.date,
-        Description: payload.description,
-        Trans_ID: payload.transId,
-        Project: payload.project || '본사',
-        Operator: payload.operator
-    };
-
-    if (payload.cashDelta > 0) {
-        entries.push({ ...common, Type: '자산', Account: '보통예금', Debit: amount, Credit: 0 });
-        entries.push({ ...common, Type: '영업외수익', Account: '자산수증이익', Debit: 0, Credit: amount });
-    } else {
-        entries.push({ ...common, Type: '영업외수익', Account: '자산수증이익', Debit: amount, Credit: 0 });
-        entries.push({ ...common, Type: '자산', Account: '보통예금', Debit: 0, Credit: amount });
-    }
-}
-
-function appendCapitalCashDeltaEntries(entries, payload) {
-    const amount = Math.abs(Number(payload.cashDelta || 0));
-    if (!(amount > 0)) return;
-    const common = {
-        Date: payload.date,
-        Description: payload.description,
-        Trans_ID: payload.transId,
-        Project: payload.project || '본사',
-        Operator: payload.operator
-    };
-
-    if (payload.cashDelta > 0) {
-        entries.push({ ...common, Type: '자산', Account: '보통예금', Debit: amount, Credit: 0 });
-        entries.push({ ...common, Type: '자본', Account: '출자금', Debit: 0, Credit: amount });
-    } else {
-        entries.push({ ...common, Type: '자본', Account: '출자금', Debit: amount, Credit: 0 });
-        entries.push({ ...common, Type: '자산', Account: '보통예금', Debit: 0, Credit: amount });
     }
 }
 
@@ -7208,27 +7171,6 @@ async function rollbackApprovalSyncWrites(transIds, durunuriAuditIds, salaryRest
     failures.push(...(await restoreApprovalSalaryRows(salaryRestores)));
     return failures;
 } // End of rollbackApprovalSyncWrites
-
-function appendDividendCashDeltaEntries(entries, payload) {
-    const amount = Math.abs(Number(payload.cashDelta || 0));
-    if (!(amount > 0)) return;
-    const common = {
-        Date: payload.date,
-        Description: payload.description,
-        Trans_ID: payload.transId,
-        Project: payload.project || '본사',
-        Operator: payload.operator
-    };
-
-    // 음수: 배당 지급(현금 유출), 양수: 지급 취소(현금 유입)
-    if (payload.cashDelta < 0) {
-        entries.push({ ...common, Type: '자본', Account: '이월이익잉여금', Debit: amount, Credit: 0 });
-        entries.push({ ...common, Type: '자산', Account: '보통예금', Debit: 0, Credit: amount });
-    } else {
-        entries.push({ ...common, Type: '자산', Account: '보통예금', Debit: amount, Credit: 0 });
-        entries.push({ ...common, Type: '자본', Account: '이월이익잉여금', Debit: 0, Credit: amount });
-    }
-}
 
 function calcYearDepAmount(asset, targetYear) {
     const cost = Number(asset.acquisition_cost || 0);
@@ -10659,6 +10601,7 @@ function confirmSync(type) {
     if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
     if(['approval','salary','undo_sync_last'].includes(type)&&hasPendingApprovalFollowup())return checkAccountingExpenseResult();
     if(['capital','donation','dividend','depreciation','undo_sync_last'].includes(type)&&hasPendingAccountingLegacy())return checkAccountingExpenseResult();
+    if(['capital','donation','dividend'].includes(type))return reviewAtomicAccounting(type);
     const today = formatAccountingKstDate(new Date());
     const writer = myInfo ? myInfo.emp_name : "System";
 
@@ -11354,341 +11297,6 @@ function confirmSync(type) {
           }
         })();
     }
-// (3) 출자금 연동
-    else if (type === 'capital') {
-        (async () => {
-            const scope=beginLegacySyncReview();
-            if(!accountingReadScopeCurrent(scope))return;
-            let previewSnapshot,expected;
-            try {
-                previewSnapshot = await readLegacyAccountingSync(type,scope);
-                expected=legacySyncSnapshotKey(type,previewSnapshot);
-            } catch (previewError) {
-                if(accountingReadScopeCurrent(scope))showAlert("오류", "미리보기 조회 실패: " + previewError.message);
-                return;
-            }
-            if(!accountingReadScopeCurrent(scope))return;
-            const previewMembers = previewSnapshot.members;
-            if (!previewMembers || previewMembers.length === 0) return showAlert("알림", "열린 회계기간에 처리할 출자금 내역이 없습니다.");
-            const previewSummary = summarizeCapitalSyncSnapshot(previewSnapshot);
-
-            const previewMsg = [
-                '출자금 연동 미리보기',
-                `- 열린 기간: ${formatAccountingSyncPeriod(previewSnapshot)}`,
-                `- 대상 건수: ${previewSummary.targetCount}건`,
-                `- 신규 전표: ${previewSummary.newCount}건`,
-                `- 정정(취소+재기표): ${previewSummary.correctionCount}건`,
-                `- 처리표시만 반영: ${previewSummary.markOnlyCount}건`,
-                `- 이전 전표 연결 확인 필요: ${previewSummary.legacySkipCount}건 (이전 전표 연결 확인에서 조회)`
-            ].join('\n');
-
-            showConfirm("출자금 연동", previewMsg, async () => {
-            if(!accountingReadScopeCurrent(scope))return;
-            const members = previewSnapshot.members;
-            if (!members || members.length === 0) return showAlert("알림", "열린 회계기간에 처리할 출자금 내역이 없습니다.");
-            const memberStatusBefore = new Map(
-                members.map((member) => [String(member.id),member.status??null])
-            );
-
-            let entries = [];
-            let markIds = [];
-            let newCount = 0;
-            let correctionCount = 0;
-            let legacySkipCount = 0;
-
-            members.forEach((m) => {
-                const sourceId = String(m.id || '').trim();
-                if (!sourceId) return;
-
-                const desired = Math.max(0, Number(m.amount || 0));
-                const currentNet = Number(m.current_net || 0);
-                const isFinal = String(m.status || '') === '전표완료';
-                const txDate = m.deposit_date || today;
-                const descBase = `[출자] ${m.depositor || m.member_id || sourceId}`;
-
-                if (isFinal && currentNet === 0) {
-                    // 과거 랜덤 Trans_ID 전표는 소스 연결이 없어 자동 정정을 건너뜀
-                    legacySkipCount += 1;
-                    return;
-                }
-
-                if (currentNet === desired) {
-                    if (!isFinal && desired > 0) markIds.push(sourceId);
-                    return;
-                }
-
-                if (currentNet !== 0) {
-                    const revTransId = createRevisionTransId('CAP', sourceId, 'REV');
-                    appendCapitalCashDeltaEntries(entries, {
-                        cashDelta: -currentNet,
-                        date: txDate,
-                        description: `${descBase} [정정취소]`,
-                        transId: revTransId,
-                        project: '본사',
-                        operator: writer
-                    });
-                }
-
-                if (desired > 0) {
-                    const isInitialPost = !isFinal && currentNet === 0;
-                    const postTransId = isInitialPost
-                        ? `CAP-${sourceId}`
-                        : createRevisionTransId('CAP', sourceId, 'POST');
-                    appendCapitalCashDeltaEntries(entries, {
-                        cashDelta: desired,
-                        date: txDate,
-                        description: isInitialPost ? descBase : `${descBase} [정정재기표]`,
-                        transId: postTransId,
-                        project: '본사',
-                        operator: writer
-                    });
-                    if (isInitialPost) newCount += 1;
-                    else correctionCount += 1;
-                    markIds.push(sourceId);
-                } else if (currentNet !== 0) {
-                    correctionCount += 1;
-                }
-            });
-
-            const uniqueMarkIds = Array.from(new Set(markIds));
-            if (entries.length === 0 && uniqueMarkIds.length === 0) {
-                return showAlert("알림", "변경된 내역이 없어 처리할 항목이 없습니다.");
-            }
-            const originals=new Map(members.map(row=>[String(row.id),row]));
-            const marks=uniqueMarkIds.map(id=>({table:'ref_members',field:'status',id,before:memberStatusBefore.get(id),next:'전표완료',source:{amount:originals.get(id).amount,deposit_date:originals.get(id).deposit_date??null}}));
-            const result=await storeLegacyAutoSync(entries,marks,scope,{verify:verifyLegacyAccountingSync(type,scope,expected,today)});
-            reportLegacyAutoSync(result,'출자금 연동',scope,()=>showAlert('완료',`${formatAccountingSyncPeriod(previewSnapshot)}\n신규 ${newCount}건, 정정 ${correctionCount}건, 처리표시 ${result.restores.length}건${legacySkipCount?`\n이전 전표 연결 확인 ${legacySkipCount}건 제외`:''}`));
-            },{legacySync:true});
-        })();
-    }
-
-    // (4) 기부금 연동
-    else if (type === 'donation') {
-        (async () => {
-            const scope=beginLegacySyncReview();
-            if(!accountingReadScopeCurrent(scope))return;
-            let previewSnapshot,expected;
-            try {
-                previewSnapshot = await readLegacyAccountingSync(type,scope);
-                expected=legacySyncSnapshotKey(type,previewSnapshot);
-            } catch (previewError) {
-                if(accountingReadScopeCurrent(scope))showAlert("오류", "미리보기 조회 실패: " + previewError.message);
-                return;
-            }
-            if(!accountingReadScopeCurrent(scope))return;
-
-            const previewDonations = previewSnapshot.donations;
-            if (!previewDonations || previewDonations.length === 0) return showAlert("알림", "열린 회계기간에 연동할 기부금 내역이 없습니다.");
-            const previewSummary = summarizeDonationSyncSnapshot(previewSnapshot);
-
-            const previewMsg = [
-                '기부금 연동 미리보기',
-                `- 열린 기간: ${formatAccountingSyncPeriod(previewSnapshot)}`,
-                `- 대상 건수: ${previewSummary.targetCount}건`,
-                `- 신규 전표: ${previewSummary.newCount}건`,
-                `- 정정(취소+재기표): ${previewSummary.correctionCount}건`,
-                `- 처리표시만 반영: ${previewSummary.markOnlyCount}건`,
-                `- 전표완료: ${previewSummary.completedCount}건`
-            ].join('\n');
-
-            showConfirm("기부금 연동", previewMsg, async () => {
-            if(!accountingReadScopeCurrent(scope))return;
-            const donations = previewSnapshot.donations;
-            if (!donations || donations.length === 0) return showAlert("알림", "열린 회계기간에 연동할 기부금 내역이 없습니다.");
-
-            let entries = [];
-            let markTargets = [];
-            let createdCount = 0;
-            let correctedCount = 0;
-            let legacySkipCount = 0;
-
-            donations.forEach((d) => {
-                const sourceId = String(d.id || '').trim();
-                if (!sourceId) return;
-
-                const desired = Math.max(0, Number(d.amount || 0));
-                const currentNet = Number(d.current_net || 0);
-                const rawNote = d.note;
-                const currentNote = String(d.note || '').trim();
-                const hasDone = currentNote.includes('[전표완료]');
-
-                const donorLabel = d.member_id || d.member_uid || '익명';
-                const methodLabel = d.type ? `/${d.type}` : '';
-                const descBase = `[기부금] ${donorLabel}${methodLabel}`;
-                const txDate = d.donation_date || today;
-
-                if (currentNet === desired) {
-                    if (hasDone) {
-                        legacySkipCount += 1;
-                    } else if (desired > 0) {
-                        markTargets.push({id:sourceId,note:rawNote,amount:d.amount,date:d.donation_date??null});
-                    }
-                    return;
-                }
-
-                if (currentNet !== 0) {
-                    const revTransId = createRevisionTransId('DON', sourceId, 'REV');
-                    appendDonationCashDeltaEntries(entries, {
-                        cashDelta: -currentNet,
-                        date: txDate,
-                        description: `${descBase} [정정취소]`,
-                        transId: revTransId,
-                        project: d.project || '본사',
-                        operator: writer
-                    });
-                }
-
-                if (desired > 0) {
-                    const isInitialPost = currentNet === 0 && !hasDone;
-                    const postTransId = isInitialPost
-                        ? `DON-${sourceId}`
-                        : createRevisionTransId('DON', sourceId, 'POST');
-                    appendDonationCashDeltaEntries(entries, {
-                        cashDelta: desired,
-                        date: txDate,
-                        description: isInitialPost ? descBase : `${descBase} [정정재기표]`,
-                        transId: postTransId,
-                        project: d.project || '본사',
-                        operator: writer
-                    });
-                    if (isInitialPost) createdCount += 1;
-                    else correctedCount += 1;
-                    markTargets.push({id:sourceId,note:rawNote,amount:d.amount,date:d.donation_date??null});
-                } else if (currentNet !== 0) {
-                    correctedCount += 1;
-                }
-            });
-
-            const uniqueMarkTargets = Array.from(new Map(markTargets.map(item => [item.id, item])).values());
-            if(!entries.length&&!uniqueMarkTargets.length)return showAlert('알림',legacySkipCount?`변경 내역 없음 · 이미 완료 ${legacySkipCount}건`:'변경된 내역이 없습니다.');
-            const marks=uniqueMarkTargets.map(({id,note,amount,date})=>{const value=String(note??'').trim();return {table:'coop_donations',field:'note',id,before:note??null,next:value.includes('[전표완료]')?value:(value?value+' [전표완료]':'[전표완료]'),source:{amount,donation_date:date}};});
-            const result=await storeLegacyAutoSync(entries,marks,scope,{verify:verifyLegacyAccountingSync(type,scope,expected,today)});
-            reportLegacyAutoSync(result,'기부금 연동',scope,()=>showAlert('완료',`${formatAccountingSyncPeriod(previewSnapshot)}\n신규 ${createdCount}건, 정정 ${correctedCount}건, 처리표시 ${result.restores.length}건${legacySkipCount?`\n이미 완료 ${legacySkipCount}건 제외`:''}`));
-            },{legacySync:true});
-        })();
-    }
-
-    // (5) 배당금 연동
-    else if (type === 'dividend') {
-        (async () => {
-            const scope=beginLegacySyncReview();
-            if(!accountingReadScopeCurrent(scope))return;
-            let previewSnapshot,expected;
-            try {
-                previewSnapshot=await readLegacyAccountingSync(type,scope);
-                expected=legacySyncSnapshotKey(type,previewSnapshot);
-            } catch (_) {
-                if(accountingReadScopeCurrent(scope))showAlert('조회 실패','배당 내역과 기존 전표를 모두 확인하지 못했습니다. 다시 확인해 주세요.');
-                return;
-            }
-            if(!accountingReadScopeCurrent(scope))return;
-            const previewDivs=previewSnapshot.dividends;
-            if (!previewDivs || previewDivs.length === 0) return showAlert("알림", "처리할 배당 내역이 없습니다.");
-
-            let previewNew = 0;
-            let previewCorrection = 0;
-            let previewLegacySkip = 0;
-
-            previewDivs.forEach((row) => {
-                const sourceId = String(row.id || '').trim();
-                if (!sourceId) return;
-                const amount = Math.max(0, Number(row.amount || 0));
-                const desired = amount > 0 ? -amount : 0;
-                const current = Number(row.current_net || 0);
-                const wasDone = legacyDividendAccounted(row.is_accounted);
-                if(wasDone===null){previewLegacySkip+=1;return;}
-                if (wasDone && current === 0 && amount > 0) { previewLegacySkip += 1; return; }
-                if (current === desired) return;
-                if (!wasDone && current === 0 && desired !== 0) previewNew += 1;
-                else previewCorrection += 1;
-            });
-
-            const previewMsg = [
-                '배당금 연동 미리보기',
-                `- 대상 건수: ${previewDivs.length}건`,
-                `- 신규 전표: ${previewNew}건`,
-                `- 정정(취소+재기표): ${previewCorrection}건`,
-                `- 레거시 연결불가: ${previewLegacySkip}건`
-            ].join('\n');
-
-            showConfirm("배당금 연동", previewMsg, async () => {
-            if(!accountingReadScopeCurrent(scope))return;
-            const divs=previewDivs;
-            let entries = [];
-            let newCount = 0;
-            let correctionCount = 0;
-            let legacySkipCount = 0;
-
-            const statusUpdates = new Map();
-
-            divs.forEach((d) => {
-                const sourceId = String(d.id || '').trim();
-                if (!sourceId) return;
-
-                const amount = Math.max(0, Number(d.amount || 0));
-                const desired = amount > 0 ? -amount : 0; // 배당 지급은 보통예금 감소
-                const currentNet = Number(d.current_net || 0);
-                const wasDone = legacyDividendAccounted(d.is_accounted);
-                if(wasDone===null){legacySkipCount+=1;return;}
-                const txDate = d.payment_date || today;
-                const descBase = `[배당] ${d.member_id || sourceId} 지급`;
-
-                if (wasDone && currentNet === 0 && amount > 0) {
-                    // 과거 랜덤 Trans_ID 전표는 소스 연결이 없어 자동 정정을 건너뜀
-                    legacySkipCount += 1;
-                    return;
-                }
-
-                if (currentNet === desired) {
-                    const shouldDone = desired !== 0;
-                    if (wasDone !== shouldDone) statusUpdates.set(sourceId, shouldDone);
-                    return;
-                }
-
-                if (currentNet !== 0) {
-                    const revTransId = createRevisionTransId('DIV', sourceId, 'REV');
-                    appendDividendCashDeltaEntries(entries, {
-                        cashDelta: -currentNet,
-                        date: txDate,
-                        description: `${descBase} [정정취소]`,
-                        transId: revTransId,
-                        project: d.project || '본사',
-                        operator: writer
-                    });
-                }
-
-                if (desired !== 0) {
-                    const isInitialPost = !wasDone && currentNet === 0;
-                    const postTransId = isInitialPost
-                        ? `DIV-${sourceId}`
-                        : createRevisionTransId('DIV', sourceId, 'POST');
-                    appendDividendCashDeltaEntries(entries, {
-                        cashDelta: desired,
-                        date: txDate,
-                        description: isInitialPost ? descBase : `${descBase} [정정재기표]`,
-                        transId: postTransId,
-                        project: d.project || '본사',
-                        operator: writer
-                    });
-                    if (isInitialPost) newCount += 1;
-                    else correctionCount += 1;
-                    if (!wasDone) statusUpdates.set(sourceId, true);
-                } else {
-                    if (currentNet !== 0) correctionCount += 1;
-                    if (wasDone) statusUpdates.set(sourceId, false);
-                }
-            });
-
-            if (entries.length === 0 && statusUpdates.size === 0) {
-                return showAlert("알림", legacySkipCount?'이번에 연동할 내역이 없습니다. 이전 배당 전표 연결을 확인해 주세요.':'변경된 내역이 없어 처리할 항목이 없습니다.');
-            }
-            const originals=new Map(divs.map(row=>[String(row.id),row]));
-            const marks=Array.from(statusUpdates,([id,next])=>legacyDividendAccountedMark(originals.get(id),next));
-            const result=await storeLegacyAutoSync(entries,marks,scope,{verify:verifyLegacyAccountingSync(type,scope,expected,today)});
-            reportLegacyAutoSync(result,'배당금 연동',scope,()=>showAlert('완료',`신규 ${newCount}건, 정정 ${correctionCount}건, 처리표시 ${result.restores.length}건${legacySkipCount?`\n이전 전표 연결 확인 ${legacySkipCount}건 제외`:''}`));
-            },{legacySync:true});
-        })();
-    }
     // (6) 감가상각 실행 (신규/정정 시 취소 후 재기표)
     else if (type === 'depreciation') {
         return confirmAccountingDepreciation();
@@ -11698,6 +11306,13 @@ function confirmSync(type) {
     else if (type === 'undo_sync_last') {
         const undoState = getLastAutoSyncUndo();
         if (!undoState) return showAlert("알림", "되돌릴 자동연동 기록이 없습니다.");
+        if(undoState.atomic_request){
+            const scope=accountingReadScope('tabSync',{valid:()=>canPerform('accounting.edit')
+                &&getLastAutoSyncUndo()?.atomic_request===undoState.atomic_request});
+            if(!accountingReadScopeCurrent(scope))return;
+            return showConfirm('자동연동 직전 취소',`${undoState.label}의 전표와 처리표시를 함께 되돌리시겠습니까?`,()=>
+                startAtomicAccountingRequest(scope,undoState.atomic_kind,null,{undo:undoState.atomic_request}),{legacySync:true});
+        }
         const undoScope = accountingReadScope('tabSync', {valid:()=>canPerform('accounting.edit') &&
             (!undoState.recovery_request || getLastAutoSyncUndo()?.recovery_request === undoState.recovery_request)});
         if (undoState.recovery_request && (undoState.recovery_owner !== accountingReadIdentity() ||

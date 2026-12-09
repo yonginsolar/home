@@ -4,15 +4,30 @@
   const sum = values => values.reduce((total,value)=>value===null?total:(total??0)+value,null);
   const divide = (value,by) => value!==null && by>0 ? value/by : null;
   const period = (year,month) => year+'-'+String(month).padStart(2,'0');
-  const missing = month => ({month,kwh:null,source:'none',days_counted:0,denom_days:0});
+  const missing = (month,source) => ({month,kwh:null,source,days_counted:0,denom_days:0});
   const label = (source,days) => ({
     monthly:'월 확정',daily_full:'일별 합산 보완',daily_partial:'일부 수집('+days+'일)',
     daily_progress:'진행 중('+days+'일)',future:'미래월',prep:'미준공',none:'미수집'
   })[source]||'미수집';
   const fmt = [0,1,2].map(d=>new Intl.NumberFormat('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d}));
   const show = (value,d=1) => value===null ? '—' : fmt[d].format(value);
-  const summaryHeaders=['기준월','집계 발전소 수','집계 설비용량 (kW)','전체 발전량 (kWh)','월 총 발전시간 (h)','일평균 발전시간 (h/일)','기준 일수','자료 기준'];
-  const detailHeaders=['기준월','발전소명','상태','설비용량 (kW)','발전량 (kWh)','월 총 발전시간 (h)','일평균 발전시간 (h/일)','수집일수','자료 기준'];
+  const coverageHeaders=['집계 범위','수집 현황'];
+  const summaryHeaders=['기준월','집계 발전소 수','집계 설비용량 (kW)','전체 발전량 (kWh)','월 총 발전시간 (h)','일평균 발전시간 (h/일)','기준 일수','자료 기준',...coverageHeaders];
+  const detailHeaders=['기준월','발전소명','상태','설비용량 (kW)','발전량 (kWh)','월 총 발전시간 (h)','일평균 발전시간 (h/일)','수집일수','자료 기준',...coverageHeaders];
+  const addCount=(rows,key)=>rows.reduce((total,row)=>total+(row[key]||0),0);
+  function coverage(row){
+    if(row.source==='future')return '미래월';
+    if(!row.expected)return '집계 대상 운영 발전소 없음';
+    const unit=row.source==='annual'?' 발전소·월':'기';
+    return row.expected+unit+' 중 '+row.collected+unit+' 집계'
+      +(row.uncollected?' · 미수집 '+row.uncollected+unit:'')
+      +(row.partial?' · 일부 수집 '+row.partial+unit:'');
+  }
+  function aggregateLabel(row){
+    if(row.uncollected&&row.collected)return '일부 발전소 미수집';
+    if(!row.expected&&row.source!=='future')return '집계 대상 없음';
+    return label(row.source,row.observed);
+  }
 
   function annualize(rows){
     const known=rows.filter(row=>row.kwh!==null);
@@ -21,7 +36,9 @@
     const kwh=sum(known.map(row=>row.kwh));
     return {kw:null,kwh,monthH:complete?sum(known.map(row=>row.monthH)):null,
       dailyH:complete?divide(kwh,sum(known.map(row=>row.kw*row.days))):null,
-      days:sum(known.map(row=>row.days)),source:'annual',count:new Set(known.flatMap(row=>row.ids||[])).size};
+      days:sum(known.map(row=>row.days)),source:'annual',count:new Set(known.flatMap(row=>row.ids||[])).size,
+      expected:addCount(rows,'expected'),collected:addCount(rows,'collected'),
+      uncollected:addCount(rows,'uncollected'),partial:addCount(rows,'partial')};
   }
 
   function makeModel(snapshot,includePrep){
@@ -30,12 +47,17 @@
     const allCapacity=sum(plants.map(p=>n(p.capacity_kw)));
     const months=Array.from({length:12},(_,i)=>{
       const month=i+1;
+      const future=period(snapshot.year,month)>snapshot.today.slice(0,7);
       const details=plants.map(p=>{
-        const r=records.get(p.id+':'+month)||missing(month);
+        const r=records.get(p.id+':'+month)||missing(month,future?'future':p.is_completed?'none':'prep');
         const kw=n(p.capacity_kw), kwh=n(r.kwh), days=n(r.denom_days)||0;
         const monthH=divide(kwh,kw);
+        const observed=n(r.days_counted)||0, expected=Number(!future&&p.is_completed===true);
         return {id:p.id,name:p.name||p.short_name||'이름 없음',operating:p.is_completed===true,
-          kw,kwh,monthH,dailyH:divide(monthH,days),days,observed:n(r.days_counted)||0,source:r.source};
+          kw,kwh,monthH,dailyH:divide(monthH,days),days,observed,source:r.source,
+          expected,collected:Number(expected&&kwh!==null),
+          uncollected:Number(expected&&kwh===null),
+          partial:Number(expected&&kwh!==null&&(r.source==='daily_partial'||r.source==='daily_progress'&&observed<days))};
       });
       const known=details.filter(a=>a.kwh!==null);
       const kw=includePrep?allCapacity:sum(known.map(a=>a.kw));
@@ -45,27 +67,31 @@
       const partial=known.filter(a=>a.source==='daily_partial');
       const source=known.some(a=>a.source==='daily_progress')?'daily_progress'
         :partial.length?'daily_partial':known.some(a=>a.source==='daily_full')?'daily_full'
-        :known.length?'monthly':period(snapshot.year,month)>snapshot.today.slice(0,7)?'future':'none';
+        :known.length?'monthly':future?'future':'none';
       const monthH=divide(kwh,kw);
       return {month,kw,kwh,monthH,dailyH:divide(monthH,days),days,
         observed:partial.length?Math.min(...partial.map(a=>a.observed)):observed,source,
-        count:known.length,ids:known.map(a=>a.id),details};
+        count:known.length,ids:known.map(a=>a.id),details,
+        expected:addCount(details,'expected'),collected:addCount(details,'collected'),
+        uncollected:addCount(details,'uncollected'),partial:addCount(details,'partial')};
     });
-    return {plants,allCapacity,months,annual:annualize(months),year:snapshot.year};
+    return {plants,allCapacity,months,annual:annualize(months),year:snapshot.year,
+      includePrep,scope:includePrep?'미준공 포함':'운영 발전소만'};
   }
 
   function makeWorkbook(XLSX,model){
     const summary=(row,month)=>[month,row.count||null,row.kw,row.kwh,row.monthH,row.dailyH,row.days||null,
-      row.source==='annual'?'':label(row.source,row.observed)];
+      row.source==='annual'?'':aggregateLabel(row),model.scope,coverage(row)];
     const subtotal=(row,month,title)=>[month,title,'',row.kw,row.kwh,row.monthH,row.dailyH,null,
-      row.source==='annual'?'':label(row.source,row.observed)];
+      row.source==='annual'?'':aggregateLabel(row),model.scope,coverage(row)];
     const summaryRows=model.months.map(row=>summary(row,period(model.year,row.month)));
     const detailRows=[];
     for(const row of model.months){
-      if(row.kwh===null)continue;
+      if(row.source==='future')continue;
       const month=period(model.year,row.month);
       for(const a of row.details)detailRows.push([month,a.name,a.operating?'운영':'미준공',
-        a.kw,a.kwh,a.monthH,a.dailyH,a.observed||null,label(a.source,a.observed)]);
+        a.kw,a.kwh,a.monthH,a.dailyH,a.observed||null,label(a.source,a.observed),model.scope,
+        a.partial?'일부 수집':label(a.source,a.observed)]);
       detailRows.push(subtotal(row,month,'월 소계'));
     }
     const wb=XLSX.utils.book_new();
@@ -77,9 +103,9 @@
       XLSX.utils.book_append_sheet(wb,ws,name);
     }
     sheet('월별_전체합계',summaryHeaders,[...summaryRows,summary(model.annual,'연간 합계')],
-      [15,18,23,24,24,28,14,27],{2:'#,##0.0',3:'#,##0.0',4:'#,##0.0',5:'0.00'});
+      [15,18,23,24,24,28,14,27,21,57],{2:'#,##0.0',3:'#,##0.0',4:'#,##0.0',5:'0.00'});
     sheet('발전소별_월별상세',detailHeaders,[...detailRows,subtotal(model.annual,'','연간 전체 합계')],
-      [15,40,13,22,22,25,28,14,27],{3:'#,##0.0',4:'#,##0.0',5:'#,##0.0',6:'0.00'});
+      [15,40,13,22,22,25,28,14,27,21,57],{3:'#,##0.0',4:'#,##0.0',5:'#,##0.0',6:'0.00'});
     return wb;
   }
   function filename(coopName,year){
@@ -125,6 +151,16 @@
     function badge(source,days){
       const b=mk('span',label(source,days),'plant-stat-badge');
       b.dataset.source=source;return b;
+    }
+    function coverageBadge(row){
+      const group=mk('div',null,'plant-stat-coverage');
+      if(row.source!=='annual'){
+        const stat=badge(row.uncollected?'none':row.source,row.observed);
+        stat.textContent=aggregateLabel(row);
+        group.append(stat);
+      }
+      group.append(mk('span',coverage(row)));
+      return group;
     }
     function table(headers,caption,cls=''){
       const box=mk('div',null,'plant-stat-tablewrap '+cls);
@@ -233,7 +269,7 @@
       if(!snapshot&&!readJob&&!message.textContent)void read(null);
     }
     async function download(){
-      if(!ready()||model.annual.kwh===null||exportJob)return;
+      if(!ready()||!model.plants.length||exportJob)return;
       const job={owner,revision,snapshot,model};exportJob=job;
       const current=()=>exportJob===job&&ready()&&owner===job.owner&&revision===job.revision&&model===job.model;
       excel.disabled=true;excelStatus.hidden=false;excelStatus.textContent='엑셀 파일을 준비하고 있습니다.';
@@ -245,7 +281,7 @@
       }catch{
         if(current())excelStatus.textContent='엑셀 파일을 만들지 못했습니다. 다시 눌러 주세요.';
       }finally{
-        if(exportJob===job){exportJob=null;excel.disabled=!ready()||model.annual.kwh===null;}
+        if(exportJob===job){exportJob=null;excel.disabled=!ready()||!model.plants.length;}
       }
     }
 
@@ -254,7 +290,7 @@
       ++revision;exportJob=null;excelStatus.textContent='';excelStatus.hidden=true;
       setStatus('');
       const noMonitor=snapshot.has_monitor!==true||!snapshot.plants.length;
-      excel.disabled=noMonitor||model.annual.kwh===null;
+      excel.disabled=noMonitor||!model.plants.length;
       scopeControl.set(includePrep?'all':'operating');
       body.replaceChildren();
       if(noMonitor){
@@ -269,24 +305,25 @@
       const overall=table(['월','집계 용량 (kW)','전체 발전량 (kWh)','월 총 발전시간 (h)','일평균 발전시간 (h/일)','자료 기준'],'월별 전체 추이');
       const main=mk('div',null,'plant-stat-block');
       const title=mk('h2',year+'년 월별 전체 발전량 · 발전시간');
+      const scopeLine=mk('p','집계 범위: '+model.scope+' · 현재 등록 상태 기준','plant-stat-note');
       const max=Math.max(1,...months.map(r=>r.dailyH??0));
       const monthButtons=[];
       for(const r of months){
         const choose=()=>{selectedMonth=r.month;renderSelected();};
         const b=button('',choose,'plant-stat-bar');
-        b.setAttribute('aria-label',r.month+'월 · '+(r.dailyH==null?label(r.source,r.observed):show(r.dailyH,2)+'시간/일'));
+        b.setAttribute('aria-label',r.month+'월 · '+(r.dailyH==null?'':show(r.dailyH,2)+'시간/일 · ')+coverage(r));
         const value=mk('span',show(r.dailyH,2),'plant-stat-bar-value'),stem=mk('span',null,'plant-stat-bar-area');
         const fill=mk('span');fill.style.setProperty('--bar',String(r.dailyH==null?0:Math.max(2,100*r.dailyH/max))+'%');
         fill.dataset.source=r.source;stem.append(fill);
-        b.append(value,stem,mk('span',r.month+'월'));b.disabled=r.kwh===null;
+        b.append(value,stem,mk('span',r.month+'월'));b.disabled=r.source==='future'||!plants.length;
         chart.append(b);
-        const link=button(r.month+'월',choose,'plant-stat-month-link');link.disabled=r.kwh===null;
-        const tr=addRow(overall.body,[link,show(r.kw),show(r.kwh),show(r.monthH),show(r.dailyH,2),badge(r.source,r.observed)]);
-        if(r.kwh!==null)tr.onclick=event=>{if(event.target!==link)choose();};
+        const link=button(r.month+'월',choose,'plant-stat-month-link');link.disabled=b.disabled;
+        const tr=addRow(overall.body,[link,show(r.kw),show(r.kwh),show(r.monthH),show(r.dailyH,2),coverageBadge(r)]);
+        if(!b.disabled)tr.onclick=event=>{if(event.target!==link)choose();};
         monthButtons.push({r,b,link,tr});
       }
-      addRow(overall.foot,['연간 합계','—',show(annual.kwh),show(annual.monthH),show(annual.dailyH,2),'']);
-      main.append(title,chart,overall.box);
+      addRow(overall.foot,['연간 합계','—',show(annual.kwh),show(annual.monthH),show(annual.dailyH,2),coverageBadge(annual)]);
+      main.append(title,scopeLine,chart,overall.box);
       const detail=mk('div',null,'plant-stat-block'),head=mk('div',null,'plant-stat-detail-head');
       const heading=mk('h2');
       const modeControl=group('발전소별 보기',{month:'선택 월 상세',matrix:'연간 1~12월 표'},value=>{mode=value;renderDetail();});
@@ -305,7 +342,7 @@
         }
         const r=months[selectedMonth-1];
         const summary=[
-          ['집계 설비용량',r.kw,'kW',r.count?r.count+'기 수집':''],
+          ['집계 설비용량',r.kw,'kW',coverage(r)],
           ['전체 발전량',r.kwh,'kWh',annual.kwh===null?'':'연간 '+show(annual.kwh)+' kWh'],
           ['월 총 발전시간',r.monthH,'h',annual.monthH===null?'':'연간 '+show(annual.monthH)+' h'],
           ['일평균 발전시간',r.dailyH,'h/일',annual.dailyH===null?'':'연간 '+show(annual.dailyH,2)+' h/일']
@@ -315,7 +352,7 @@
           const value=mk('div',null,'plant-stat-kpi-val');
           value.append(mk('strong',show(val,i===3?2:1)));
           if(val!==null)value.append(mk('span',unit));
-          card.append(mk('span',name),value,mk('small',sub||label(r.source,r.observed)));
+          card.append(mk('span',name),value,mk('small',sub||aggregateLabel(r)));
           return card;
         }));
         if(mode==='month')renderDetail();
@@ -330,11 +367,11 @@
         if(mode==='month'){
           const detailTable=table(detailHeaders.slice(1,7).concat('자료 기준'),'선택 월 발전소별 통계','plant-stat-desktop');
           const cards=mk('div',null,'plant-stat-cards');
-          const data=a=>[show(a.kw),show(a.kwh),show(a.monthH),show(a.dailyH,2),badge(a.source,a.observed)];
-          addRow(detailTable.foot,['전체 합계','',...data(r)]);
+          const data=(a,total=false)=>[show(a.kw),show(a.kwh),show(a.monthH),show(a.dailyH,2),total?coverageBadge(a):badge(a.source,a.observed)];
+          addRow(detailTable.foot,['전체 합계','',...data(r,true)]);
           const card=(title,a,total=false)=>{
             const item=mk('article',null,'plant-stat-card'+(total?' is-total':''));
-            const top=mk('div',null,'plant-stat-card-head');top.append(mk('h3',title),badge(a.source,a.observed));
+            const top=mk('div',null,'plant-stat-card-head');top.append(mk('h3',title),total?coverageBadge(a):badge(a.source,a.observed));
             if(!total)top.append(mk('span',a.operating?'운영':'미준공','plant-stat-plant-state'));
             const grid=mk('dl');
             [['설비용량',a.kw,'kW'],['발전량',a.kwh,'kWh'],['월 발전시간',a.monthH,'h'],['일평균 발전시간',a.dailyH,'h/일']].forEach(([name,value,unit],i)=>{
@@ -352,7 +389,7 @@
         }
         const t=table(['발전소',...months.map(m=>m.month+'월'),'연간 합계'],'발전소별 연간 1~12월 표','plant-stat-matrix');
         const format=a=>{
-          if(a.kwh===null)return '—';
+          if(a.kwh===null)return a.source==='annual'?'—':label(a.source,a.observed);
           if(metric!=='both')return show(a[metric],metric==='dailyH'?2:1);
           const cell=mk('span',null,'plant-stat-matrix-cell');
           cell.append(mk('strong',show(a.kwh)+' kWh'),mk('span',a.dailyH==null?'—':show(a.dailyH,2)+' h/일'));
@@ -362,7 +399,9 @@
           const rows=months.map(m=>m.details[i]);
           addRow(t.body,[p.name||p.short_name||'이름 없음',...rows.map(format),format(annualize(rows))]);
         }
-        addRow(t.foot,['전체 합계',...months.map(format),format(annual)]);
+        const total=a=>{const cell=mk('div',null,'plant-stat-coverage');
+          cell.append(format(a),mk('span',coverage(a)));return cell;};
+        addRow(t.foot,['전체 합계',...months.map(total),total(annual)]);
         detailContent.replaceChildren(t.box);
       }
       renderSelected();

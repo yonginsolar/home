@@ -756,10 +756,15 @@
         return;
       }
       const result=mode==='confirm'||orderPending
-        ?await api.confirm(key,{client,current}):await api.save(key,{client,current,order:draft});
+        ?await api.confirm(key,{client,coopId,current}):await api.save(key,{client,coopId,current,order:draft});
       if(!current())return;
       orderPending=!!api.read(key).record||result.state==='pending';
       if(orderPending){notice('저장 여부를 확인하지 못했습니다. 다시 저장하지 않고 결과만 확인합니다.');return;}
+      if(result.state==='not_received'){
+        if(orderDialog?.open&&result.draft)orderDraft=result.draft;
+        notice('앞선 요청이 접수되지 않은 것으로 확인했습니다. 변경한 순서를 다시 저장할 수 있습니다.');
+        return;
+      }
       if(result.state==='rejected'){notice('저장되지 않았습니다. 변경한 순서는 남아 있습니다.');return;}
       if(!['saved','confirmed','latest'].includes(result.state))return;
       const saved=result.order||defaultOrder(fullOrder());

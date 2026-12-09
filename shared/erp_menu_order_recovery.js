@@ -30,7 +30,7 @@
         const insert=()=>{
             const state=read(key);
             if(!current()||state.record||state.blocked)return null;
-            const entry={id:root.crypto.randomUUID(),order:order.slice()};
+            const entry={id:root.crypto.randomUUID(),order:order.slice(),receipt:2};
             root.localStorage.setItem(key,JSON.stringify(entry));
             return read(key).record?.id===entry.id?entry:null;
         };
@@ -39,8 +39,9 @@
     }
     const definite=new Set(['22023','23505','42501','PGRST301','PGRST302']);
     function completed(result){
+        if(!result?.error&&result?.data?.state==='not_received')return {state:'not_received'};
         const order=result?.data?.menu_order??result?.data;
-        if(!result?.error&&valid(order))return {state:'saved',order,changed:result.data?.changed!==false};
+        if(!result?.error&&result?.data?.state==='saved'&&valid(order))return {state:'saved',order,changed:result.data?.changed!==false};
         if(result?.error&&definite.has(String(result.error.code||''))&&result.status>=400&&result.status<500)
             return {state:'rejected'};
         return {state:'pending'};
@@ -50,8 +51,8 @@
         const stop=new Promise(resolve=>{timer=setTimeout(()=>{onTimeout?.();resolve(null);},timeoutMs);});
         return Promise.race([promise,stop]).finally(()=>clearTimeout(timer));
     }
-    async function save(key,{order,client,current,onlyIfMissing=false,timeoutMs=10000}){
-        if(!current()||!valid(order))return {state:'stopped'};
+    async function save(key,{order,client,coopId,current,onlyIfMissing=false,timeoutMs=10000}){
+        if(!current()||!coopId||!valid(order))return {state:'stopped'};
         const prev=read(key);
         if(prev.record||prev.blocked)return {state:'pending'};
         const record=await claim(key,order,current);
@@ -59,7 +60,8 @@
         if(!current()){clear(key,record);return {state:'stopped'};}
         let request;
         try{
-            request=client.rpc('erp_save_menu_order',{p_menu_order:record.order,p_only_if_missing:onlyIfMissing});
+            request=client.rpc('erp_save_menu_order_request',{p_coop_id:coopId,p_request_id:record.id,
+                p_menu_order:record.order,p_only_if_missing:onlyIfMissing});
             if(typeof request?.retry==='function')request=request.retry(false);
             else {clear(key,record);return {state:'rejected'};}
         }catch(_){clear(key,record);return {state:'rejected'};}
@@ -71,23 +73,39 @@
         const result=await limited(settled,timeoutMs)||{state:'pending'};
         if(!current()||read(key).record?.id!==record.id)return {state:'stopped'};
         if(result.state!=='pending'&&!clear(key,record))return {state:'pending'};
-        return result;
+        return result.state==='not_received'?{...result,draft:record.order}:result;
     }
-    async function confirm(key,{client,current,timeoutMs=10000}){
+    async function confirm(key,{client,coopId,current,timeoutMs=10000}){
         const {record,blocked}=read(key);
         if(!current())return {state:'stopped'};
         if(blocked)return {state:'pending'};
         const controller=new AbortController();
-        let response;
+        let response,receipt;
+        const finish=Date.now()+timeoutMs;
+        const readBeforeTimeout=query=>limited(Promise.resolve(typeof query?.abortSignal==='function'?query.abortSignal(controller.signal):query),
+            Math.max(1,finish-Date.now()),()=>controller.abort());
         try{
-            const get=client.rpc('erp_get_menu_order');
-            response=await limited(Promise.resolve(typeof get?.abortSignal==='function'?get.abortSignal(controller.signal):get),
-                timeoutMs,()=>controller.abort());
+            if(record?.receipt===2){
+                if(!coopId)return {state:'pending'};
+                let request=client.rpc('erp_get_atomic_write_outcome',{p_coop_id:coopId,p_kind:'menu',p_request_id:record.id});
+                if(typeof request?.retry==='function')request=request.retry(false);
+                receipt=await readBeforeTimeout(request);
+                if(!current()||read(key).record?.id!==record.id)return {state:'stopped'};
+                if(receipt?.error||!['saved','not_received'].includes(receipt?.data?.state))return {state:'pending'};
+                if(receipt.data.state==='not_received'){
+                    return clear(key,record)?{state:'not_received',draft:record.order}:{state:'pending'};
+                }
+            }
+            response=await readBeforeTimeout(client.rpc('erp_get_menu_order'));
         }catch(_){return {state:'pending'};}
         if(!current()||read(key).record?.id!==record?.id)return {state:'stopped'};
         if(!response||response.error||(response.data!==null&&!valid(response.data)))return {state:'pending'};
         if(!record)return {state:'latest',order:response.data};
         const phase=attempts.get(record.id)?.phase,order=response.data;
+        if(receipt?.data?.state==='saved'){
+            const savedOrder=receipt.data.menu_order;
+            return clear(key,record)?{state:same(order,savedOrder)?'confirmed':'latest',order}:{state:'pending'};
+        }
         // A different read alone does not prove that a late write did not commit.
         // It cannot release the receipt. A definite late server response can.
         const outcome=phase==='sending'?'pending':same(order,record.order)?'confirmed':phase==='saved'?'latest':phase==='rejected'?'rejected':'pending';
