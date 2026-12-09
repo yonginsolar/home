@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.205 | approval.html');</script>
+  <script>console.log('[Version] v1.2.206 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-c69b6ddcfd716de9887b7ba7738b6f30" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -3767,7 +3767,8 @@ function isApprovalComposerDirty() {
     });
 } // End of isApprovalComposerDirty
 
-function getApprovalDraftStatusState(payload = collectApprovalDraftFormPayload(), attachments = approvalDraftAttachmentRefs) {
+function getApprovalDraftStatusState(payload = collectApprovalDraftFormPayload(),
+        attachments = getApprovalOrderedAttachmentDescriptors().filter(item => item.kind === 'saved').map(item => item.item)) {
     return JSON.stringify([payload, attachments.map(item => item.rawRef || item.raw_ref || '')]);
 }
 let approvalWorkspaceLineBaseline = null;
@@ -3803,7 +3804,7 @@ function getApprovalWorkspaceComposerState({includeParked=true} = {}) {
     // title/body alone does not make a typed amount or other field disposable.
     return 'unclassified';
 }
-function rememberApprovalDraftStatusState(payload = collectApprovalDraftFormPayload(), attachments = approvalDraftAttachmentRefs) {
+function rememberApprovalDraftStatusState(payload = collectApprovalDraftFormPayload(), attachments) {
     approvalDraftSavedState = getApprovalDraftStatusState(payload, attachments);
     approvalDraftLastSaveFailed = false;
     approvalDraftSaveUncertain = false;
