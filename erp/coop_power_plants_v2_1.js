@@ -2,6 +2,7 @@
   'use strict';
   function mount({client,root=document,guard=global.ErpRuntimeGuard,resume=global.ErpWorkspaceResume}) {
     const el=id=>root.getElementById(id);
+    const statsHost=el('coopMonthlyStats'),statsBoot=el('plantStatsBoot'),statsBootRetry=el('plantStatsBootRetry');
     const editor=el('coopPlantFormDialog'),form=el('coopPlantForm'),fields=el('coopPlantFields'),save=el('coopPlantSave');
     const retry=el('coopPlantRetry'),notice=el('coopPlantFormState');
     const drafts=new Map(),writes=new Map();
@@ -27,6 +28,53 @@
     const visible=()=>!root.hidden && !global.frameElement?.hidden;
     const rootStatus=message=>{el('plantStatus').textContent=message;};
     const call=(p_action,p_payload={})=>client.rpc('coop_power_plants',{p_action,p_payload});
+    let stats=null, statsIntent=0;
+    const statsAssets=new Map();
+    const statsContext=()=>tab==='stats'&&visible()&&verified&&actor&&scope?.coop_id===authorizedCoop
+      ? {actor,coopId:authorizedCoop} : null;
+    function clearStats(){
+      ++statsIntent;stats?.clear();
+      if(statsBoot){statsBoot.textContent='';statsBootRetry.hidden=true;}
+    }
+    function loadStatsAsset(tag,url,integrity){
+      if(statsAssets.has(tag))return statsAssets.get(tag);
+      const node=root.createElement(tag);
+      node.integrity=integrity;node.crossOrigin='anonymous';
+      if(tag==='script'){node.src=url;node.async=true;}
+      else{node.rel='stylesheet';node.href=url;}
+      const work=within(new Promise((resolve,reject)=>{
+        node.onload=()=>resolve(true);node.onerror=reject;root.head.append(node);
+      }),10000).then(r=>{if(!r)throw new Error('PLANT_STATS_ASSET_TIMEOUT');})
+        .catch(error=>{statsAssets.delete(tag);node.remove();throw error;});
+      statsAssets.set(tag,work);
+      return work;
+    }
+    function loadStatsAssets(){
+      return Promise.all([
+        loadStatsAsset('link',statsHost.dataset.style,statsHost.dataset.styleIntegrity),
+        loadStatsAsset('script',statsHost.dataset.script,statsHost.dataset.scriptIntegrity)
+      ]);
+    }
+    async function openStats(){
+      if(!statsHost||!statsContext())return;
+      if(stats){stats.open();return;}
+      const intent=++statsIntent;
+      const current=()=>intent===statsIntent&&statsContext();
+      statsBootRetry.hidden=true;statsBoot.textContent='월별 발전 통계를 불러오고 있습니다.';
+      try{
+        await loadStatsAssets();
+        if(!current())return;
+        stats=global.CoopPowerMonthlyStats.mount({
+          root,client,host:el('plantStatsView'),getContext:statsContext,
+          onDenied:()=>{invalidateScope();rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');}
+        });
+        statsBoot.textContent='';stats.open();
+      }catch{
+        if(!current())return;
+        if(!global.CoopPowerMonthlyStats)statsAssets.delete('script');
+        statsBoot.textContent='월별 발전 통계를 불러오지 못했습니다.';statsBootRetry.hidden=false;
+      }
+    }
     const active=op=>!!op && editor.open && selected===op && op.token===ticket && op.owner===actor && verified && visible();
     const targetPlant=new URLSearchParams(global.location.search).get('plant');
     let targetPending=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(targetPlant||'');
@@ -150,12 +198,14 @@
         rootStatus(result.created||result.linked?`새 발전소 ${result.created}곳 등록 · 기존 발전소 ${result.linked}곳 연결`:'이미 연결된 발전소는 그대로 두었습니다.');}
     });
     function changeTab(next) {
-      if(!['plants','monitor'].includes(next))return;
-      if(tab!==next){importView?.pause();close();tab=next;}
+      if(!['plants','monitor','stats'].includes(next))return;
+      if(tab!==next){if(tab==='stats')clearStats();importView?.pause();close();tab=next;}
       el('coopPlantList').hidden=next!=='plants';el('coopMonitorList').hidden=next!=='monitor';
+      if(statsHost)statsHost.hidden=next!=='stats';
       root.querySelectorAll('[data-plant-tab]').forEach(b=>{const on=b.dataset.plantTab===next;
         b.setAttribute('aria-pressed',String(on));b.classList.toggle('btn-success',on);b.classList.toggle('btn-outline-success',!on);});
       importView?.sync();
+      if(next==='stats')void openStats();
     }
     const signals=p=>{
       const s=p.summary||{},d=s.inspection_days,m=[];
@@ -225,7 +275,7 @@
       if(!scope)rootStatus('발전소 목록을 불러오고 있습니다.');
       const work=within(Promise.resolve().then(()=>call('list'))).then(r=>{
         if(!current())return false;
-        if(r?.error?.code==='42501'){invalidateScope();rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');return false;}
+        if(r?.error?.code==='42501'||r?.status===401||r?.status===403){invalidateScope();rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');return false;}
         if(!r||r.error||!Array.isArray(r.data?.plants)||!Array.isArray(r.data?.monitor))throw new Error();
         if(r.data.coop_id!==authorizedCoop){invalidateScope();rootStatus('현재 조합을 다시 확인해 주세요.');return false;}
         scope=r.data;verified=true;
@@ -239,6 +289,7 @@
           targetPending=false;
           if(scope.plants.some(p=>p.id===targetPlant))void open(targetPlant);
         }
+        if(tab==='stats')void openStats();
         return true;
       }).catch(()=>{if(current()){el('plantReload').hidden=false;rootStatus('목록을 확인하지 못했습니다.');}return false;})
         .finally(()=>{if(listRequest===work)listRequest=null;importView?.sync();});
@@ -491,7 +542,7 @@
       }
     }
     function pause(){
-      close();revision++;listRequest=null;importView?.pause();
+      clearStats();close();revision++;listRequest=null;importView?.pause();
     }
     function invalidateScope(){
       pause();verified=false;scope=null;drafts.clear();writes.clear();opsDrafts.clear();opsWrites.clear();history?.clear();
@@ -534,8 +585,10 @@
       holdDraft();void open(op.id);
     });
     el('plantReload').addEventListener('click',load);
+    statsBootRetry?.addEventListener('click',()=>void openStats());
     root.querySelectorAll('[data-plant-tab]').forEach(button=>button.addEventListener('click',()=>changeTab(button.dataset.plantTab)));
     global.addEventListener('pagehide',pause);
+    global.addEventListener('pageshow',event=>{if(event.persisted&&tab==='stats')void load();});
     global.addEventListener('beforeunload',event=>{
       rememberOps();
       if(!drafts.size&&!writes.size&&!opsDrafts.size&&!opsWrites.size&&!history?.dirty()
@@ -555,7 +608,9 @@
       client.auth.onAuthStateChange?.((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==actor)){
         invalidateScope();actor='';authorizedCoop='';rootStatus('ERP에 다시 로그인해 주세요.');
       }});
-      resume?.register?.({authorize:async()=>{const r=await call('access'),ok=!r.error&&r.data?.allowed===true&&r.data.coop_id===authorizedCoop;
+      resume?.register?.({authorize:async runtime=>{
+        if(runtime?.coop_id!==authorizedCoop){invalidateScope();return false;}
+        const r=await call('access'),ok=!r.error&&r.data?.allowed===true&&r.data.coop_id===authorizedCoop;
         if(!ok)invalidateScope();return ok;},busy:()=>writes.size>0||opsWrites.size>0||editor.open,refresh:load});
       return load();
     }
