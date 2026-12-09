@@ -201,10 +201,10 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.240 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.241 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
-  <script src="/erp/accounting_reclass_bulk_v1_1.js?v=cf-9d61ecc4045b94718010e015d18b345b" integrity="sha384-L8r9BlxZTxaqtj6XuXdL8UIFxkNWBBD5NxmZ9jWbOpAFOBcNrnM/o/NHYLX+y0tr" crossorigin="anonymous"></script>
-  <script src="accounting_asset_review.js?v=1.0.1"></script>
+  <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
+  <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo.js?v=cf-432c8896062e219a00df4d4d9a275230" integrity="sha384-doIdycMuLRG8oxw5/ieVw8ij7JBthcg2jyqcg2RvEd0RUwE52IeizXx2N/WCPbRi" crossorigin="anonymous" defer></script>
@@ -1720,6 +1720,8 @@ function markAccountingRetainedRow(row,stale,replacement,phase) {
     note.append(discard);row.append(note);
 }
 function syncAccountingReviewControls() {
+    if(document.getElementById('tabAssets')?.classList.contains('active'))getAccountingAssetReviewUI();
+    assetReviewUI?.sync();
     const pendingBatch=approvalReclassBulkUI?.pendingKeys();
     for(const [id,phase,busy] of [['assetPurchaseReviewRows',assetReadPhase,assetReviewBusy],['approvalUnclassifiedList',approvalQueuePhase,approvalReclassBusy]]){
         document.getElementById(id)?.querySelectorAll('[data-accounting-key]').forEach(row=>{
@@ -1742,16 +1744,16 @@ function syncAccountingReviewControls() {
             lock:key=>approvalReclassBusy.add(key),unlock:key=>approvalReclassBusy.delete(key),sync:syncAccountingReviewControls,
             account:(name,type)=>findApprovalReclassMasterRow(name,type?[type]:APPROVAL_RECLASS_TARGET_TYPES),
             client:()=>_supabase,confirm:message=>window.CoopDialog.confirm(message),accept:(key,snapshot)=>acceptAccountingEditRow('queue',key,snapshot),
-            undo:(ids,started)=>{
+            undo:(ids,started,request)=>{
                 const prior=getLastAutoSyncUndo();
                 if(prior?.created_at&&Date.parse(prior.created_at)>started)return;
-                setLastAutoSyncUndo({type:'approval_reclass',label:'전자결재 일괄 재분류',created_at:new Date().toISOString(),trans_ids:ids,restores:[]});
+                setLastAutoSyncUndo({type:'approval_reclass',label:'전자결재 일괄 재분류',created_at:new Date().toISOString(),
+                    trans_ids:ids,restores:[],reclass_kind:'bulk',reclass_request:request,reclass_owner:accountingReadIdentity()});
             },
             refresh:async()=>{const result=await loadApprovalUnclassifiedQueue({refresh:true});refreshDashboard();loadHistory();return result;}
         });
         approvalReclassBulkUI.sync();
     }
-    assetReviewUI?.sync();
     renderApprovalReclassRequests();
 }
 function getAccountingAssetReviewUI() {
@@ -1759,11 +1761,16 @@ function getAccountingAssetReviewUI() {
     if(!window.AccountingAssetReview)return null;
     assetReviewUI=window.AccountingAssetReview.create({
         owner:accountingReadIdentity,snapshot:accountingEditSnapshot,
-        scope:()=>{const revision=accountingReviewRevisions.get('asset')||0;return accountingReadScope('tabAssets',{valid:()=>revision===(accountingReviewRevisions.get('asset')||0)});},current:accountingReadScopeCurrent,
+        scope:()=>{const revision=accountingReviewRevisions.get('asset')||0,visit=accountingFeatureVisit;
+            return accountingReadScope('tabAssets',{valid:()=>visit===accountingFeatureVisit&&revision===(accountingReviewRevisions.get('asset')||0)});},current:accountingReadScopeCurrent,
         editable:()=>accountingDataAuthorized&&canPerform('accounting.edit'),ready:id=>accountingReviewReady('asset',id),
         locked:id=>assetReviewBusy.has(id),lock:id=>assetReviewBusy.add(id),unlock:id=>assetReviewBusy.delete(id),
         sync:syncAccountingReviewControls,client:()=>_supabase,confirm:showConfirm,alert:showAlert,
-        accept:(id,snapshot)=>acceptAccountingEditRow('asset',id,snapshot),refresh:()=>loadAssetOverview({refresh:true})
+        accept:(id,snapshot)=>acceptAccountingEditRow('asset',id,snapshot),refresh:()=>loadAssetOverview({refresh:true}),
+        recheck:id=>{
+            const data=assetOverviewPayload?.purchase_reviews?.find(row=>String(row.approval_id)===id);
+            if(data)saveAssetInventoryReview(id,Number(data.amount));
+        }
     });return assetReviewUI;
 }
 function accountingReviewReady(kind,key) {
@@ -3431,6 +3438,7 @@ function getLastAutoSyncUndo() {
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object') return null;
         if (parsed.recovery_owner && parsed.recovery_owner !== accountingReadIdentity()) return null;
+        if (parsed.reclass_owner && parsed.reclass_owner !== accountingReadIdentity()) return null;
         return parsed;
     } catch (e) {
         return null;
@@ -3451,6 +3459,21 @@ function clearLastAutoSyncUndo() {
     renderAutoSyncUndoInfo();
 }
 
+let accountingReclassUndoUI=null;
+function isReclassUndo(state) {
+    return /^approval_reclass(?:_|$)/.test(String(state?.type||''))||
+        Array.isArray(state?.trans_ids)&&state.trans_ids.some(id=>/^APR-RCLS-[0-9]+$/.test(String(id)));
+}
+function getAccountingReclassUndoUI() {
+    if(!accountingReclassUndoUI&&window.AccountingReclassUndo)accountingReclassUndoUI=window.AccountingReclassUndo.create({
+        owner:accountingReadIdentity,state:getLastAutoSyncUndo,clear:clearLastAutoSyncUndo,client:()=>_supabase,
+        scope:()=>{const visit=approvalSyncVisit;return accountingReadScope('tabSync',{valid:()=>visit===approvalSyncVisit&&canPerform('accounting.edit')});},
+        current:accountingReadScopeCurrent,render:renderAutoSyncUndoInfo,confirm:message=>window.CoopDialog.confirm(message),
+        refresh:()=>{void loadApprovalUnclassifiedQueue({refresh:true});void refreshDashboard();void loadHistory();}
+    });
+    return accountingReclassUndoUI;
+}
+
 function renderAutoSyncUndoInfo() {
     const infoEl = document.getElementById('autoSyncUndoInfo');
     if (!infoEl) return;
@@ -3459,13 +3482,20 @@ function renderAutoSyncUndoInfo() {
     const button = document.getElementById('autoSyncUndoButton');
     const checking = !!state?.recovery_request && accountingReadTasks.has('payrollUndoAvailability');
     const followupPending=hasPendingApprovalFollowup()||hasPendingAccountingLegacy();
+    const undo=isReclassUndo(state)?getAccountingReclassUndoUI():accountingReclassUndoUI;
+    const reclass=undo?.status(state);
     if (button) {
-        button.textContent = state?.recovery_request ? (checking ? '확인 중…' : '취소 가능 여부 확인') : '직전 취소';
-        button.disabled = checking||followupPending;
+        button.textContent = reclass?.checking?'확인 중…':reclass?.pending?'취소 결과 확인':
+            state?.recovery_request ? (checking ? '확인 중…' : '취소 가능 여부 확인') : '직전 취소';
+        button.disabled = checking||followupPending||!!reclass?.checking;
     }
     if(followupPending){infoEl.textContent='앞선 연동 결과를 확인한 뒤 직전 취소를 사용할 수 있습니다.';return;}
     if (!state) {
-        infoEl.textContent = '되돌릴 자동연동 기록이 없습니다.';
+        infoEl.textContent = reclass?.message||'되돌릴 자동연동 기록이 없습니다.';
+        return;
+    }
+    if(isReclassUndo(state)){
+        infoEl.textContent=reclass?.message||'당시 반영한 전표를 확인할 수 없어 직전 취소할 수 없습니다.';
         return;
     }
     if (state.recovery_request) {
@@ -4499,7 +4529,8 @@ async function settleApprovalReclass(scope,source,result,startingError) {
         if(!undo?.created_at||Date.parse(undo.created_at)<=entry.started){
             setLastAutoSyncUndo({type:entry.split?'approval_reclass_split':'approval_reclass',
                 label:entry.split?'전자결재 분할 재분류':'전자결재 미분류 재분류',
-                created_at:new Date().toISOString(),trans_ids:[result.data.trans_id],restores:[]});
+                created_at:new Date().toISOString(),trans_ids:[result.data.trans_id],restores:[],
+                reclass_kind:'single',reclass_request:entry.request,reclass_owner:scope.identity});
         }
         sayApprovalReclass(scope,source,'재분류를 완료했습니다.');
         const refreshed=await loadApprovalUnclassifiedQueue({refresh:true});
@@ -7082,6 +7113,7 @@ async function deleteAutoSyncJournals(transIds,{ordinaryOnly=false}={}) {
 
 function autoSyncJournalUndoError(error) {
     const message = String(error?.message || '');
+    if(message.includes('ACCOUNTING_RECLASS_UNDO_PROOF_REQUIRED'))return '당시 반영한 전표를 확인할 수 없어 직전 취소할 수 없습니다. 회계 화면을 다시 열어 주세요.';
     if (message.includes('ACCOUNTING_PAYROLL_UNDO_SEPARATE_PAYOUT')) return '같은 귀속월에 별도로 기록된 급여 지급 전표가 있어 발생 전표만 취소할 수 없습니다. 급여 연동 내역을 확인해 주세요.';
     if (message.includes('ACCOUNTING_JOURNAL_PAYROLL_UNDO_CHANGED')) return '이번 연동에서 만든 상태와 일치하지 않습니다. 급여 연동 내역을 확인해 주세요.';
     return message || '전표 되돌리기 결과를 확인하지 못했습니다.';
@@ -11038,6 +11070,11 @@ function confirmSync(type) {
     else if (type === 'undo_sync_last') {
         const undoState = getLastAutoSyncUndo();
         if (!undoState) return showAlert("알림", "되돌릴 자동연동 기록이 없습니다.");
+        if(isReclassUndo(undoState)){
+            const undo=getAccountingReclassUndoUI();
+            if(!undo?.valid(undoState))return showAlert('직전 취소','당시 반영한 전표를 확인할 수 없어 직전 취소할 수 없습니다.');
+            return undo.open(undoState);
+        }
         if(undoState.atomic_request){
             const scope=accountingReadScope('tabSync',{valid:()=>canPerform('accounting.edit')
                 &&getLastAutoSyncUndo()?.atomic_request===undoState.atomic_request});
