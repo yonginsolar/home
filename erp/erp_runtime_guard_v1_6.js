@@ -1,10 +1,53 @@
 const erpRuntimeBootActors = new WeakMap();
+const erpEmployeeHintFields = Object.freeze([
+  'id','coop_id','emp_id','auth_user_id','emp_name','role','position','auth_level','member_id','is_active'
+]);
+function erpEmployeeHint(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const hint = {};
+  for (const key of erpEmployeeHintFields) {
+    if (!Object.hasOwn(value,key)) continue;
+    const item = value[key];
+    if (item===null || typeof item==='string' || typeof item==='boolean' || Number.isFinite(item)) hint[key]=item;
+  }
+  return hint;
+}
+function cleanErpEmployeeStorage() {
+  for (const kind of ['localStorage','sessionStorage']) {
+    let storage;
+    try {
+      storage=window[kind];
+      const raw=storage.getItem('erp_user');
+      if (raw===null) continue;
+      const hint=erpEmployeeHint(JSON.parse(raw));
+      if (!hint) storage.removeItem('erp_user');
+      else {
+        const safe=JSON.stringify(hint);
+        if (safe!==raw) storage.setItem('erp_user',safe);
+      }
+    } catch (_) {
+      try { storage?.removeItem('erp_user'); } catch (_) {}
+    }
+  }
+}
+function rememberErpEmployee(employee) {
+  cleanErpEmployeeStorage();
+  try {
+    const hint=erpEmployeeHint(employee);
+    if (hint) window.localStorage.setItem('erp_user',JSON.stringify(hint));
+  } catch (_) {}
+}
+cleanErpEmployeeStorage();
+// A still-open old page may write a legacy value before its next navigation.
+window.addEventListener?.('storage',event=>{
+  if (event.key==='erp_user'&&event.newValue!==null) cleanErpEmployeeStorage();
+});
 function erpRuntimeShell() {
   try { return window.parent===window ? null : window.parent.ErpWorkspaceShell; }
   catch (_) { return null; }
 }
 window.ErpRuntimeGuard = {
-  version: '1.6.0',
+  version: '1.6.1',
   showInlineAlert: function(message) {
     const text = String(message || '확인이 필요합니다.').trim() || '확인이 필요합니다.';
     try {
@@ -72,15 +115,7 @@ window.ErpRuntimeGuard = {
   inManagedWorkspace: function() {
     try { return !!erpRuntimeShell()?.readWorkspaceContext; } catch (_) {return false;}
   },
-  rememberEmployee: function(employee) {
-    // Keep legacy navigation hints, not contact, bank, ID-number or employment detail.
-    try {
-      const guard=window.ErpRuntimeGuard;
-      const fields=['id','coop_id','emp_id','auth_user_id','emp_name','role','position','auth_level','member_id','is_active'];
-      const hint=guard.inManagedWorkspace()?Object.fromEntries(fields.filter(k=>Object.hasOwn(employee,k)).map(k=>[k,employee[k]])):employee;
-      localStorage.setItem('erp_user',JSON.stringify(hint));
-    } catch (_) {}
-  },
+  rememberEmployee: rememberErpEmployee,
   workspaceFetch: async function(input, init) {
     // No request/response contents or Auth credentials are read by the shell.
     const shell=erpRuntimeShell();

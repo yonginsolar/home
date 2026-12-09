@@ -1,6 +1,50 @@
 const erpRuntimeBootActors = new WeakMap();
+const erpEmployeeHintFields = Object.freeze([
+  'id','coop_id','emp_id','auth_user_id','emp_name','role','position','auth_level','member_id','is_active'
+]);
+function erpEmployeeHint(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const hint = {};
+  for (const key of erpEmployeeHintFields) {
+    if (!Object.hasOwn(value,key)) continue;
+    const item = value[key];
+    if (item===null || typeof item==='string' || typeof item==='boolean' || Number.isFinite(item)) hint[key]=item;
+  }
+  return hint;
+}
+function cleanErpEmployeeStorage() {
+  for (const kind of ['localStorage','sessionStorage']) {
+    let storage;
+    try {
+      storage=window[kind];
+      const raw=storage.getItem('erp_user');
+      if (raw===null) continue;
+      const hint=erpEmployeeHint(JSON.parse(raw));
+      if (!hint) storage.removeItem('erp_user');
+      else {
+        const safe=JSON.stringify(hint);
+        if (safe!==raw) storage.setItem('erp_user',safe);
+      }
+    } catch (_) {
+      try { storage?.removeItem('erp_user'); } catch (_) {}
+    }
+  }
+}
+function rememberErpEmployee(employee) {
+  cleanErpEmployeeStorage();
+  try {
+    const hint=erpEmployeeHint(employee);
+    if (hint) window.localStorage.setItem('erp_user',JSON.stringify(hint));
+  } catch (_) {}
+}
+cleanErpEmployeeStorage();
+// A still-open old page may write a legacy value before its next navigation.
+window.addEventListener?.('storage',event=>{
+  if (event.key==='erp_user'&&event.newValue!==null) cleanErpEmployeeStorage();
+});
 window.ErpRuntimeGuard = {
-  version: '1.5.0',
+  version: '1.5.1',
+  rememberEmployee: rememberErpEmployee,
   showInlineAlert: function(message) {
     const text = String(message || '확인이 필요합니다.').trim() || '확인이 필요합니다.';
     try {
@@ -289,9 +333,7 @@ window.ErpRuntimeGuard = {
       };
     }
 
-    try {
-      localStorage.setItem('erp_user', JSON.stringify(employee));
-    } catch (_) {}
+    window.ErpRuntimeGuard.rememberEmployee(employee);
     return {
       ok: true,
       reason: null,

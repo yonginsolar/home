@@ -1251,19 +1251,37 @@
       }
     } // End of savePlatformTelegramSettings
 
-    function fillCurrentUser() {
-      const stored = localStorage.getItem('erp_user');
+    function fillCurrentUser(department) {
       let parsed = null;
       try {
+        const stored = localStorage.getItem('erp_user');
         parsed = stored ? JSON.parse(stored) : null;
       } catch (_) {
         parsed = null;
       }
+      if (parsed?.auth_user_id !== currentUser?.id) parsed = null;
       const name = parsed?.emp_name || currentUser?.email || '-';
-      const dept = parsed?.department || '-';
+      const dept = department || '-';
       const pos = parsed?.position || '-';
       document.getElementById('currentUserName').textContent = name;
       document.getElementById('currentUserMeta').textContent = `${dept} / ${pos}`;
+    }
+
+    async function loadCurrentUserDepartment() {
+      const actor=currentUser;
+      if (!actor?.id || platformContext?.is_platform_admin!==true) return;
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),8000);
+      try {
+        const {data:coop,error:scopeError}=await _supabase.rpc('get_request_erp_coop_id').abortSignal(controller.signal);
+        if (scopeError || !coop || controller.signal.aborted || actor!==currentUser) return;
+        const {data,error}=await _supabase.from('ref_employees').select('department')
+          .eq('coop_id',coop).eq('auth_user_id',actor.id).order('emp_id').limit(1)
+          .abortSignal(controller.signal).maybeSingle();
+        if (!error && !controller.signal.aborted && actor===currentUser && platformContext?.is_platform_admin===true)
+          fillCurrentUser(data?.department);
+      } catch (_) { /* The optional label must not block platform administration. */ }
+      finally { clearTimeout(timer); }
     }
 
     function renderPlatformContext() {
@@ -2416,6 +2434,7 @@
           return;
         }
         if (platformContext.bootstrap_mode === true && platformContext.claimed_by_me !== true) return;
+        void loadCurrentUserDepartment();
         // Telegram settings do not gate the independent, already-authorized coop list.
         void reloadPlatformTelegramSettings();
         await loadCoopList();

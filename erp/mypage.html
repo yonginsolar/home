@@ -37,7 +37,7 @@
     }
   })();
 </script>
-  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-213f0d4da6fc61392a82cd08242b4bff" integrity="sha384-cjW7jTPgE3tDUp+QsGIej05IA8DgOxelfaRysxUmOe7NNlvp2vJC3YifXJmWLenr" crossorigin="anonymous"></script>
+  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
 <script src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous" defer></script>
 <script src="/shared/auth_broker_helper.js?v=20261006-2" integrity="sha384-/8JI2+nxbv1XO/GXhaXqI4G/yHgj0A11O4sjew3laiqzyhbMXWWmXT9M4UJWNTal" crossorigin="anonymous" defer></script>
 <script src="/erp/mypage_account_links.js" integrity="sha384-Q9nDqMCW/qqdXbmxZmMNu7mbxvjXcBf5XFpiq54BoUQz+mJxog3htRvkveXc89DU" crossorigin="anonymous" defer></script>
@@ -1988,7 +1988,7 @@ async function loadProfile() {
         const read=loadMypageInsuranceStatus.readContext;
         if(read?.account===previous&&previous.coop_id&&previous.emp_id
             &&['id','coop_id','emp_id'].every(key=>String(previous[key]??'')===String(data[key]??'')))read.account=data;
-        localStorage.setItem('erp_user', JSON.stringify(data));
+        window.ErpRuntimeGuard.rememberEmployee(data);
     }
     renderMypageIdentity();
     renderMypageProfileFields();
