@@ -203,7 +203,7 @@
   </script>
   <script>console.log('[Version] v1.0.240 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
-  <script src="accounting_reclass_bulk.js?v=1.0.1"></script>
+  <script src="/erp/accounting_reclass_bulk_v1_1.js?v=cf-9d61ecc4045b94718010e015d18b345b" integrity="sha384-L8r9BlxZTxaqtj6XuXdL8UIFxkNWBBD5NxmZ9jWbOpAFOBcNrnM/o/NHYLX+y0tr" crossorigin="anonymous"></script>
   <script src="accounting_asset_review.js?v=1.0.1"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
@@ -1720,10 +1720,11 @@ function markAccountingRetainedRow(row,stale,replacement,phase) {
     note.append(discard);row.append(note);
 }
 function syncAccountingReviewControls() {
+    const pendingBatch=approvalReclassBulkUI?.pendingKeys();
     for(const [id,phase,busy] of [['assetPurchaseReviewRows',assetReadPhase,assetReviewBusy],['approvalUnclassifiedList',approvalQueuePhase,approvalReclassBusy]]){
         document.getElementById(id)?.querySelectorAll('[data-accounting-key]').forEach(row=>{
             const edit=canPerform('accounting.edit') && row.dataset.accountingOwner===accountingReadIdentity() && row.dataset.accountingStale!=='1';
-            const pending=id==='approvalUnclassifiedList'?approvalReclassLocked(row.dataset.accountingKey):busy.has(row.dataset.accountingKey);
+            const pending=id==='approvalUnclassifiedList'?approvalReclassLocked(row.dataset.accountingKey,pendingBatch):busy.has(row.dataset.accountingKey);
             row.querySelectorAll('input,select,button').forEach(n=>{
                 if(n.closest('[data-accounting-retained]')){n.disabled=accountingReadTasks.has(id==='assetPurchaseReviewRows'?'asset':'queue');return;}
                 n.disabled=!edit || ((n.dataset.accountingProcess==='1')&&(phase!=='loaded'||pending));
@@ -1734,13 +1735,18 @@ function syncAccountingReviewControls() {
     if(window.AccountingReclassBulk){
         if(!approvalReclassBulkUI)approvalReclassBulkUI=window.AccountingReclassBulk.create({
             owner:accountingReadIdentity,items:()=>approvalUnclassifiedIndex,snapshot:accountingEditSnapshot,
-            scope:()=>{const revision=accountingReviewRevisions.get('queue')||0;return accountingReadScope('tabSync',{valid:()=>revision===(accountingReviewRevisions.get('queue')||0)});},current:accountingReadScopeCurrent,
+            scope:()=>{const revision=accountingReviewRevisions.get('queue')||0,visit=approvalSyncVisit;
+                return accountingReadScope('tabSync',{valid:()=>visit===approvalSyncVisit&&revision===(accountingReviewRevisions.get('queue')||0)});},current:accountingReadScopeCurrent,
             editable:()=>accountingDataAuthorized&&canPerform('accounting.edit'),
             ready:key=>accountingReviewReady('queue',key),locked:approvalReclassLocked,
             lock:key=>approvalReclassBusy.add(key),unlock:key=>approvalReclassBusy.delete(key),sync:syncAccountingReviewControls,
             account:(name,type)=>findApprovalReclassMasterRow(name,type?[type]:APPROVAL_RECLASS_TARGET_TYPES),
             client:()=>_supabase,confirm:message=>window.CoopDialog.confirm(message),accept:(key,snapshot)=>acceptAccountingEditRow('queue',key,snapshot),
-            undo:ids=>setLastAutoSyncUndo({type:'approval_reclass',label:'전자결재 일괄 재분류',created_at:new Date().toISOString(),trans_ids:ids,restores:[]}),
+            undo:(ids,started)=>{
+                const prior=getLastAutoSyncUndo();
+                if(prior?.created_at&&Date.parse(prior.created_at)>started)return;
+                setLastAutoSyncUndo({type:'approval_reclass',label:'전자결재 일괄 재분류',created_at:new Date().toISOString(),trans_ids:ids,restores:[]});
+            },
             refresh:async()=>{const result=await loadApprovalUnclassifiedQueue({refresh:true});refreshDashboard();loadHistory();return result;}
         });
         approvalReclassBulkUI.sync();
@@ -2644,6 +2650,7 @@ window.onload = async function() {
         const actor=session?.user?.id||'';
         if(event==='SIGNED_OUT'||(guideAuthActor&&actor&&guideAuthActor!==actor)){
             accountingDataAuthorized=false;
+            approvalReclassBulkUI?.leave();approvalReclassBulkUI?.sync();
             approvalReclassDraftIntents.clear();approvalReclassNotice=null;
             renderApprovalReclassRequests();
             accountingDashboardRead?.abort();
@@ -2719,7 +2726,8 @@ window.onload = async function() {
     window.addEventListener('storage', event => {
         if (event.key === null || event.key.startsWith('coop.accounting.payroll.result.v1:')) renderAccountingPayrollResult();
         const reclassPrefix=approvalReclassRequestPrefix();
-        if(event.key===null||reclassPrefix&&event.key.startsWith(reclassPrefix))syncAccountingReviewControls();
+        const batchKey=window.AccountingReclassBulk?.storageKey(accountingReadIdentity());
+        if(event.key===null||reclassPrefix&&event.key.startsWith(reclassPrefix)||batchKey&&event.key===batchKey)syncAccountingReviewControls();
         if (event.key === null || event.key === accountingApprovalJournalKey() || event.key === accountingApprovalFollowupKey()
             || event.key === accountingLegacyKey()) {
             renderAccountingExpenseResult();
@@ -4258,10 +4266,12 @@ function applyApprovalReclassAccountSelection(domKey, accountName, accountTypeVa
         accountName,
         accountTypeValue ? [accountTypeValue] : APPROVAL_RECLASS_TARGET_TYPES
     );
+    const before=JSON.stringify([inputEl.value,inputEl.dataset.accountType]);
     inputEl.value = String(accountName || '').trim();
     inputEl.dataset.accountType = String(accountRow?.Type || accountTypeValue || '').trim();
     refreshApprovalReclassVatToggle(key);
-    approvalReclassBulkUI?.sync();
+    if(before!==JSON.stringify([inputEl.value,inputEl.dataset.accountType]))approvalReclassBulkUI?.markEdited(inputEl.closest('[data-accounting-key]'));
+    else approvalReclassBulkUI?.sync();
 }
 
 function openApprovalReclassAccountPicker(domKey) {
@@ -4418,8 +4428,8 @@ function approvalReclassReceipt(identity,sourceId) {
         verify:(entry,data)=>data.source_id===entry.source&&data.trans_id==='APR-RCLS-'+entry.source&&data.split===entry.split
     });
 }
-function approvalReclassLocked(key) {
-    if(approvalReclassBusy.has(key))return true;
+function approvalReclassLocked(key,pendingBatch=approvalReclassBulkUI?.pendingKeys()) {
+    if(approvalReclassBusy.has(key)||pendingBatch?.has(key))return true;
     const identity=accountingReadIdentity(),sourceId=approvalReclassSourceId(key);
     if(!identity||!sourceId||!window.ERPRecoverableWrite)return true;
     if(approvalReclassInFlight.has(approvalReclassRequestPrefix(identity)+sourceId))return true;
