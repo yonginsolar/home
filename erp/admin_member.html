@@ -185,26 +185,36 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
       .member-entry-segments > .nav-item > button.active {background:var(--erp-ui-accent,#264d78);color:#fff;font-weight:700}
     }
     @media screen and (min-width:992px) {
-      body[data-erp-mobile-task="member"].erp-workspace .sidebar.erp-local-navigation {display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px}
-      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu {width:auto;min-width:0;flex:1 1 33rem;flex-wrap:wrap;align-items:stretch;gap:10px;overflow:visible;padding:0;border:0;box-shadow:none;background:transparent}
+      body[data-erp-mobile-task="member"].erp-workspace .sidebar.erp-local-navigation {display:flex;flex-flow:row wrap;align-items:center;gap:8px}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu {display:contents}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu #nav-referrals {width:auto}
       body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu > .member-work-group {
-        flex:0 1 auto;flex-wrap:wrap;align-content:flex-start;gap:5px;max-width:100%;
-        padding:7px;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:12px;background:var(--erp-ui-surface-soft,#f4f7fb)
+        display:inline-flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%;
+        padding:3px 6px;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:10px;background:var(--erp-ui-surface-soft,#f4f7fb)
       }
       body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .menu-category {
-        flex-basis:100%;margin:0;padding:0 4px 2px;font-size:15px;font-weight:700;color:var(--erp-ui-ink-soft,#46556c);
-        cursor:default;pointer-events:none;user-select:none
+        flex:0 0 auto;margin:0;padding:2px 7px;border-radius:6px;background:#e6eef8;color:#3b526b;
+        font-size:15px;font-weight:700;white-space:nowrap;cursor:default;pointer-events:none;user-select:none
       }
       body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .nav-link {
-        min-height:44px;max-width:100%;padding:5px 8px;white-space:normal;font-size:15px;
+        min-height:34px;max-width:100%;padding:4px 10px;white-space:normal;font-size:15px;
         background:var(--erp-ui-surface,#fff);border:1px solid var(--erp-ui-border,#dbe4ed)
       }
       body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .nav-link:hover {background:var(--erp-ui-accent-soft,#eaf1fa)}
       body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .nav-link.active {background:var(--erp-ui-accent-deep,#1a3b61)!important;color:#fff!important}
       body[data-erp-mobile-task="member"].erp-workspace #member-related-work {position:relative;flex:none;margin-inline-start:auto;z-index:5}
-      body[data-erp-mobile-task="member"].erp-workspace #member-related-work summary {min-height:44px;padding:10px;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:10px;background:var(--erp-ui-surface,#fff)}
+      body[data-erp-mobile-task="member"].erp-workspace #member-related-work summary {min-height:34px;padding:4px 10px;line-height:24px;border:1px solid var(--erp-ui-border,#dbe4ed);border-radius:10px;background:var(--erp-ui-surface,#fff)}
       body[data-erp-mobile-task="member"].erp-workspace #member-related-work .member-related-links {position:absolute;inset-inline-end:0;margin-top:4px}
       body[data-erp-mobile-task="member"] #member-related-work #nav-vote-hub:not(.hidden) {display:flex!important;align-items:center}
+    }
+    @media screen and (min-width:992px) and (max-width:1260px) {
+      /* The desktop workspace sidebar already uses part of the browser width. */
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .nav-link > i {display:none}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu :is(#nav-applications,#nav-capital-returns) {position:relative}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu :is(#sidebar-app-badge,#sidebar-return-badge) {
+        position:absolute;inset-block-start:-9px;inset-inline-end:4px;margin:0!important;padding:1px 4px;
+        font-size:15px;line-height:1;pointer-events:none
+      }
     }
     @media screen and (max-width:991.98px) {
       body[data-erp-mobile-task="member"] #member-related-work {display:none}
