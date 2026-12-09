@@ -602,6 +602,7 @@ let landingLoadSequence = 0;
 let cancelLandingOrderPaint;
 let menuOrderSaving = false;
 let menuOrderCanCustomize = false;
+let landingMenuReads = null;
 const landingFavorites = { key: null, ids: new Set(), confirmed: new Set(), saves: new Map(), tiles: new Map(), divider: null, pending: new Map(), navigation: null };
 let workspaceSwitchContext = null;
 let workspaceSwitchInFlight = false;
@@ -1671,15 +1672,14 @@ let erpEntryStarted = false;
 let erpEntryInFlight = null;
 let erpLandingAuthBound = false;
 const ERP_ENTRY_READ_TIMEOUT_MS = 8000;
-async function readErpEntry(operation) {
-    const controller = new AbortController();
+async function readErpEntry(operation, limit = ERP_ENTRY_READ_TIMEOUT_MS, controller = new AbortController()) {
     let timer;
     try {
         const deadline = new Promise((_, reject) => {
             timer = setTimeout(() => {
                 reject(new Error('ERP_ENTRY_TIMEOUT'));
                 controller.abort();
-            }, ERP_ENTRY_READ_TIMEOUT_MS);
+            }, limit);
         });
         return await Promise.race([deadline, operation(controller.signal)]);
     } finally {
@@ -1690,15 +1690,94 @@ function erpEntryRpc(name, args, signal) {
     const request = _supabase.rpc(name, args);
     return signal && request.abortSignal ? request.abortSignal(signal) : request;
 }
-function readLandingMenu(name,args,signal,coop=myInfo?.coop_id) {
+function landingMenuLease(actor,coop) {
     try {
-        if (window.parent!==window) {
-            const shared=window.parent.ErpWorkspace?.getSharedCapabilities?.(currentAuthUser?.id,coop,name,window,document);
-            if(shared)return shared;
+        if(window.parent!==window&&window.parent.ErpWorkspaceShell?.readHomeMenuLease){
+            return window.parent.ErpWorkspaceShell.readHomeMenuLease(window,document,actor,coop);
         }
-    } catch (_) {}
-    return erpEntryRpc(name,args,signal);
+    } catch (_) { return null; }
+    return {revision:-1,share:window.parent!==window};
 }
+const staleLandingMenu=()=>({data:null,error:{code:'ERP_MENU_CONTEXT_STALE'},retryable:true});
+async function readLandingMenu(name,args,{actor,coop,lease,signal,current,renew}) {
+    if(!current())return staleLandingMenu();
+    if(lease.share) {
+        try {
+            const shared=window.parent.ErpWorkspace?.getSharedCapabilities?.(actor,coop,name,window,document,renew);
+            if(shared)return await shared;
+        } catch (_) { return staleLandingMenu(); }
+    }
+    // Standalone and independently scoped optional reads use the same rule:
+    // one retry on a transient read failure, never on a permission decision.
+    for(let attempt=0;attempt<2;attempt++){
+        if(!current())return staleLandingMenu();
+        try {
+            const response=await erpEntryRpc(name,args,signal);
+            const {data,error,status}=response;
+            if(!error)return {data,error:null};
+            const denied=[401,403].includes(status??error.status)||['42501','PGRST301','PGRST302'].includes(error.code);
+            const retryable=!denied&&[0,408,500,502,503,504].includes(status??error.status);
+            if(attempt===1||!retryable)return {data:null,error:{code:denied?'ERP_MENU_DENIED':'ERP_MENU_CONTEXT_UNAVAILABLE'},retryable};
+        } catch(cause) {
+            const retryable=cause?.name==='TypeError'&&!signal.aborted;
+            if(attempt===1||!retryable)return {data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'},retryable};
+        }
+    }
+}
+function createLandingMenuReads(actor,coop,ownerIsCurrent) {
+    let active=true;
+    const jobs=new Map();
+    const scope=()=>active&&!document.hidden&&ownerIsCurrent()?landingMenuLease(actor,coop):null;
+    function resume(renew=false) {
+        active=true;
+        const lease=scope();
+        if(!lease)return;
+        for(const job of jobs.values()){
+            if(job.flight?.revision===lease.revision)continue;
+            job.flight?.controller.abort();
+            if(job.revision===lease.revision&&job.phase!=='new'&&!(renew&&job.phase==='retry'))continue;
+            const controller=new AbortController(), flight={controller,revision:lease.revision}, version=job.version?.();
+            job.flight=flight;job.revision=lease.revision;
+            const current=()=>!controller.signal.aborted&&job.flight===flight&&scope()?.revision===lease.revision;
+            const unavailable=()=>({data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'},retryable:true});
+            const get=(name,args)=>current()
+                ? readErpEntry(signal=>readLandingMenu(name,args,{actor,coop,lease,signal,current,renew}),10000,controller).catch(unavailable)
+                : Promise.resolve(staleLandingMenu());
+            void Promise.resolve().then(()=>current()?job.load(get):staleLandingMenu())
+                .catch(unavailable)
+                .then(result=>{
+                    if(job.flight!==flight)return;
+                    const stillCurrent=ownerIsCurrent()&&scope()?.revision===lease.revision;
+                    job.flight=null;
+                    if(!stillCurrent||result?.error?.code==='ERP_MENU_CONTEXT_STALE'){
+                        job.phase='retry';return;
+                    }
+                    const retryable=result?.retryable??(result?.error?.code==='ERP_MENU_CONTEXT_UNAVAILABLE');
+                    job.phase=retryable?'retry':'done';
+                    if(job.version?.()===version)job.paint(result);
+                }).catch(()=>{if(!job.flight&&job.revision===lease.revision)job.phase='retry';});
+        }
+    }
+    function suspend(){
+        active=false;
+        for(const job of jobs.values())if(job.flight){
+            job.flight.controller.abort();job.flight=null;job.phase='retry';
+        }
+    }
+    return {suspend,resume,recover(){suspend();resume(true);},add(key,load,paint,version){
+        if(jobs.has(key))return;
+        jobs.set(key,{load,paint,version,phase:'new'});
+        if(active)resume();
+    }};
+}
+document.addEventListener('erp:workspace-deactivated',()=>landingMenuReads?.suspend());
+document.addEventListener('erp:workspace-activated',()=>landingMenuReads?.resume(true));
+document.addEventListener('erp:workspace-scope-confirmed',()=>landingMenuReads?.recover());
+document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)landingMenuReads?.suspend();
+    else if(!window.ErpRuntimeGuard.inManagedWorkspace()||landingMenuLease(currentAuthUser?.id,myInfo?.coop_id))
+        landingMenuReads?.resume(true);
+});
 function showErpEntryStatus(message, retry = false) {
     showScreen('loadingScreen');
     document.getElementById('erpEntryStatus').textContent = message;
@@ -1750,6 +1829,8 @@ function bindErpLandingAuth() {
         if (replacedActor || event === 'SIGNED_OUT') {
             erpEntryInFlight = null;
             ++landingLoadSequence;
+            landingMenuReads?.suspend();
+            landingMenuReads=null;
             applyMenuPermissions.checkVersion = (applyMenuPermissions.checkVersion || 0) + 1;
         }
         if (nextId !== previousId) {
@@ -1806,6 +1887,8 @@ async function loadUserInfo(user) {
     const landingLoad = ++landingLoadSequence;
     currentAuthUser = user || null;
     const current = () => landingLoad === landingLoadSequence && currentAuthUser?.id === user?.id;
+    landingMenuReads?.suspend();
+    landingMenuReads=null;
     applyMenuPermissions.checkVersion = (applyMenuPermissions.checkVersion || 0) + 1;
     verifiedWorkOverviewOwner = null;
     showErpEntryStatus('접속 정보를 확인 중입니다...');
@@ -1935,7 +2018,6 @@ async function loadVerifiedUserInfo(user, current) {
     const workspaceRead = boot ? Promise.resolve({data:boot.workspace_context,error:boot.workspace_error})
         : readErpEntry(signal => erpEntryRpc('sun_village_workspace_context', undefined, signal))
         .catch(error => ({error}));
-    const platformRead = loadPlatformContext(data.coop_id);
     const landingContext = boot || await readErpEntry(loadCoopRuntime);
     if (!current()) return;
     const runtime = landingContext.runtime;
@@ -1949,7 +2031,7 @@ async function loadVerifiedUserInfo(user, current) {
         return;
     }
     if (!Array.isArray(runtime.effective_permissions)) throw new Error('ERP_PERMISSIONS_UNVERIFIED');
-    const [workspaceResult,nextPlatform] = await Promise.all([workspaceRead,platformRead]);
+    const workspaceResult = await workspaceRead;
     if (!current()) return;
     if (workspaceResult.error) {
         if (boot && workspaceResult.error.code==='42501') {
@@ -1965,16 +2047,16 @@ async function loadVerifiedUserInfo(user, current) {
     if (workspaceContext?.current_coop_id && workspaceContext.current_coop_id !== runtime.coop_id)
         throw new Error('ERP_WORKSPACE_SCOPE_UNVERIFIED');
     permissionSet = new Set(runtime.effective_permissions.map(key => String(key || '').trim()).filter(Boolean));
-    [myInfo, platformContext, coopRuntime] = [data, nextPlatform, runtime];
+    [myInfo, platformContext, coopRuntime] = [data, null, runtime];
+    const menus=landingMenuReads=createLandingMenuReads(authUserId,data.coop_id,()=>current()&&myInfo===data&&coopRuntime===runtime);
     applyErpBranding(runtime.coop_name || '');
     window.ErpRuntimeGuard.rememberEmployee(data);
     localStorage.setItem('erp_permissions', JSON.stringify([...permissionSet]));
-    const order = loadSharedMenuOrder(canCustomizeMenuOrder(data, platformContext), current);
+    loadSharedMenuOrder(menus,current);
     landingFeatureSearchActor = currentAuthUser?.id === authUserId ? authUserId : null;
     bindLandingFavorites(landingContext?.favorites);
-    applyMenuPermissions(data, platformContext, coopRuntime);
+    applyMenuPermissions(data, coopRuntime, menus);
     renderWorkspaceSwitcher(workspaceContext);
-    void loadSunVillageManagementEntry();
 
     document.getElementById('patchNoteArea')?.classList.remove('hidden');
     verifiedWorkOverviewOwner={auth:authUserId,employee:data};
@@ -1989,21 +2071,7 @@ async function loadVerifiedUserInfo(user, current) {
         };
         try{window.parent.ErpWorkspaceShell.notifyTaskReady(window,document);}catch(_){}
     }
-    void order.then(changed => {
-        if (changed && current()) paintVerifiedMenuOrder(current);
-    });
     return true;
-}
-
-async function loadPlatformContext(coop) {
-    try {
-        const { data, error } = await readErpEntry(signal => readLandingMenu('platform_get_context', undefined, signal,coop));
-        if (error) throw error;
-        return data || null;
-    } catch (error) {
-        console.warn('platform_get_context unavailable:', error);
-        return null;
-    }
 }
 
 async function loadCoopRuntime(signal) {
@@ -2170,22 +2238,6 @@ function applyHrMenuLabel(runtime) {
     const descEl = document.getElementById('btnAdminDesc');
     if (titleEl) titleEl.textContent = '직원 관리';
     if (descEl) descEl.textContent = isLite ? '직원 등록, 권한 관리' : '직원 등록, 급여·근태 관리';
-}
-
-async function loadSunVillageManagementEntry() {
-    const button = document.getElementById('btnSunVillageDemo');
-    if (!button || retiredGraceAccess || !myInfo) return;
-    const owner = myInfo;
-    button.classList.add('hidden');
-    try {
-        const { data, error } = await readLandingMenu('sun_village_total_manager_context');
-        if (error) throw error;
-        if (myInfo === owner && !retiredGraceAccess && data?.enabled === true && data?.is_total_manager === true) {
-            revealLandingMenuButton(button);
-        }
-    } catch (error) {
-        console.warn('Sun village menu availability unavailable:', String(error?.code || 'unknown'));
-    }
 }
 
 function getMenuButtonsContainer() {
@@ -2612,6 +2664,8 @@ function canCustomizeMenuOrder(user = myInfo, platformCtx = platformContext) {
 
 async function saveSharedMenuOrder(order, { quiet = false, onlyIfMissing = false } = {}) {
     if (!menuOrderCanCustomize || menuOrderSaving) return { ok: false, changed: false };
+    const user=myInfo, actor=currentAuthUser?.id, sequence=landingLoadSequence;
+    const current=()=>actor&&currentAuthUser?.id===actor&&myInfo===user&&sequence===landingLoadSequence;
     const normalized = normalizeMenuOrder(order);
     menuOrderSaving = true;
     setMenuOrderStatus('조합 공용 순서를 저장하고 있습니다…', 'primary');
@@ -2622,14 +2676,19 @@ async function saveSharedMenuOrder(order, { quiet = false, onlyIfMissing = false
             p_only_if_missing: onlyIfMissing
         });
         if (error) throw error;
+        if(!current())return {ok:false,changed:false};
         const savedOrder = Array.isArray(data?.menu_order)
             ? data.menu_order
             : (Array.isArray(data) ? data : normalized);
-        ++menuOrderRevision;
-        cacheMenuOrder(savedOrder);
-        window.ErpWorkspace?.syncOrder(savedOrder,myInfo?.coop_id);
-        menuOrderLoadedFromServer = true;
-        applyMenuOrder();
+        let synced=false;
+        try {
+            if(window.parent!==window)
+                synced=window.parent.ErpWorkspaceShell?.syncHomeMenuOrder?.(window,document,actor,user.coop_id,savedOrder)===true;
+        } catch (_) {}
+        if(!synced){
+            applyConfirmedLandingMenuOrder(savedOrder,current);
+            window.ErpWorkspace?.syncOrder(savedOrder,user.coop_id);
+        }
         const changed = data?.changed !== false;
         setMenuOrderStatus(
             changed
@@ -2639,38 +2698,40 @@ async function saveSharedMenuOrder(order, { quiet = false, onlyIfMissing = false
         );
         return { ok: true, changed };
     } catch (err) {
+        if(!current())return {ok:false,changed:false};
         console.error('saveSharedMenuOrder failed:', err);
         setMenuOrderStatus('저장하지 못했습니다. 기존 공용 순서는 그대로 유지됩니다.', 'danger');
         if (!quiet) showAlert('모듈 순서를 저장하지 못했습니다.\n연결 상태를 확인한 뒤 다시 시도해 주세요.');
         return { ok: false, changed: false };
     } finally {
         menuOrderSaving = false;
-        renderMenuOrderList();
+        if(current())renderMenuOrderList();
     }
 }
 
-async function loadSharedMenuOrder(canCustomize, current) {
-    menuOrderCanCustomize = canCustomize === true;
-    const legacyOrder = readLegacyMenuOrder();
-    cacheMenuOrder(legacyOrder);
-    const revision = ++menuOrderRevision;
-    try {
-        const { data, error } = await readLandingMenu('erp_get_menu_order');
-        if (!current() || revision !== menuOrderRevision) return false;
-        if (error) throw error;
+function applyConfirmedLandingMenuOrder(order,current) {
+    if(!current())return;
+    ++menuOrderRevision;
+    cacheMenuOrder(order);
+    menuOrderLoadedFromServer=true;
+    paintVerifiedMenuOrder(current);
+}
+function loadSharedMenuOrder(menus,current) {
+    cacheMenuOrder(readLegacyMenuOrder());
+    ++menuOrderRevision;
+    menus.add('order',get=>get('erp_get_menu_order'),({data,error})=>{
+        if(error){
+            menuOrderLoadedFromServer=false;
+            setMenuOrderStatus('공용 순서를 불러오지 못해 이 컴퓨터에 남아 있던 순서를 표시합니다.', 'warning');
+            return;
+        }
         const saved = Array.isArray(data);
         const changed = !isSameMenuOrder(readMenuOrder(), saved ? data : getDefaultMenuOrder());
         cacheMenuOrder(saved ? data : getDefaultMenuOrder());
         menuOrderLoadedFromServer = true;
         setMenuOrderStatus(saved ? '조합 공용 순서를 불러왔습니다.' : '아직 저장된 공용 순서가 없어 기본 순서를 사용합니다.', saved ? 'success' : 'muted');
-        return changed;
-    } catch (err) {
-        if (!current() || revision !== menuOrderRevision) return false;
-        console.warn('loadSharedMenuOrder failed; using local fallback:', String(err?.code || 'unavailable'));
-        menuOrderLoadedFromServer = false;
-        setMenuOrderStatus('공용 순서를 불러오지 못해 이 컴퓨터에 남아 있던 순서를 표시합니다.', 'warning');
-    }
-    return false;
+        if(changed)paintVerifiedMenuOrder(current);
+    },()=>menuOrderRevision);
 }
 
 function paintVerifiedMenuOrder(current) {
@@ -2748,6 +2809,16 @@ function revealLandingMenuButton(button) {
     button.classList.remove('hidden');
     syncLandingMenuHeadings();
 }
+function setLandingOptionalMenu(id,allowed) {
+    const button=document.getElementById(id);
+    if(!button)return;
+    if(allowed){revealLandingMenuButton(button);return;}
+    landingFavorites.pending.delete(button);
+    if(!button.classList.contains('hidden')){
+        button.classList.add('hidden');
+        syncLandingMenuHeadings();
+    }
+}
 
 function getVisibleMenuButtonIds() {
     return ERP_MENU_BUTTON_ORDER_IDS.filter(id => {
@@ -2823,8 +2894,14 @@ async function resetMenuOrder() {
 
 window.addEventListener('erp-menu-order-saved',event=>{
     if(!myInfo || event.detail?.coopId!==myInfo.coop_id || !Array.isArray(event.detail.order))return;
-    ++menuOrderRevision;
-    cacheMenuOrder(event.detail.order);applyMenuOrder();renderMenuOrderList();
+    applyConfirmedLandingMenuOrder(event.detail.order,()=>!!currentAuthUser?.id);
+});
+document.addEventListener('erp:workspace-menu-order',event=>{
+    const {actor,coopId,order}=event.detail||{};
+    const employee=myInfo;
+    const current=()=>!!actor&&actor===currentAuthUser?.id&&employee===myInfo&&coopId===employee?.coop_id
+        &&verifiedWorkOverviewOwner?.employee===employee&&verifiedWorkOverviewOwner?.auth===actor;
+    if(Array.isArray(order))applyConfirmedLandingMenuOrder(order,current);
 });
 
 function canOpenRegistryHub(runtime) {
@@ -2877,7 +2954,7 @@ async function hasLandingSignatureWork(coopId, actor, current) {
     })).catch(()=>false);
 }
 
-function applyMenuPermissions(user, platformCtx, runtime) {
+function applyMenuPermissions(user, runtime, menus) {
     landingReaderLayout=null;
     ERP_MENU_BUTTON_ORDER_IDS.forEach(id => document.getElementById(id)?.classList.toggle('hidden', !['btnApproval','btnMypage'].includes(id)));
     const hasKnownBasePermissions = Array.isArray(runtime?.base_effective_permissions);
@@ -2887,25 +2964,31 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     applyMenuPermissions.checkVersion = menuCheck;
     const isCurrentMenuCheck = () => applyMenuPermissions.checkVersion === menuCheck;
     const isSiteMemberProfile = String(runtime?.runtime_profile || '') === 'site_member';
-    const promoEntry=document.getElementById('btnCoopcoPromo');
-    promoEntry?.classList.add('hidden');
-    const promoActor=currentAuthUser?.id;
-    const fundingEntry=document.getElementById('btnCoopFunding');
-    fundingEntry?.classList.add('hidden');
-    if(promoActor&&runtime?.coop_id&&runtime.is_active!==false&&!retiredGraceAccess&&runtime.modules?.accounting!==false
+    const menuActor=currentAuthUser?.id;
+    setLandingOptionalMenu('btnCoopcoPromo',false);
+    setLandingOptionalMenu('btnCoopFunding',false);
+    if(menuActor&&runtime?.coop_id&&runtime.is_active!==false&&!retiredGraceAccess&&runtime.modules?.accounting!==false
       &&(hasPermission('accounting.view')||hasPermission('accounting.edit'))){
-        void _supabase.rpc('coop_funding_context').then(({data,error})=>{
-            if(!error&&data?.allowed===true&&data.coop_id===runtime.coop_id&&promoActor===currentAuthUser?.id
-              &&isCurrentMenuCheck()&&!retiredGraceAccess)revealLandingMenuButton(fundingEntry);
-        },()=>{});
+        menus.add('funding',get=>get('coop_funding_context'),({data,error})=>{
+            setLandingOptionalMenu('btnCoopFunding',!error&&data?.allowed===true&&data.coop_id===runtime.coop_id);
+        });
     }
-    if(promoActor&&runtime?.is_active!==false&&!isSiteMemberProfile
-      &&runtime?.runtime_profile!=='workforce_lite'&&!retiredGraceAccess
-      &&(platformCtx?.is_platform_admin===true||hasPermission('site.admin')!==false||hasPermission('member.admin')!==false)){
-        void _supabase.rpc('coopco_promo_admin_context').then(({data,error})=>{
-            if(!error&&data?.allowed===true&&promoActor===currentAuthUser?.id&&isCurrentMenuCheck()&&!retiredGraceAccess
-              &&(data.platform===true||data.current_coop===runtime?.coop_id))revealLandingMenuButton(promoEntry);
-        },()=>{});
+    const promoProfile=menuActor&&runtime?.is_active!==false&&!isSiteMemberProfile
+        &&runtime?.runtime_profile!=='workforce_lite'&&!retiredGraceAccess;
+    const promoFromBase=hasPermission('site.admin')!==false||hasPermission('member.admin')!==false;
+    const checkPromo=()=>menus.add('promo',get=>get('coopco_promo_admin_context'),({data,error})=>{
+        setLandingOptionalMenu('btnCoopcoPromo',!error&&data?.allowed===true
+            &&(data.platform===true||data.current_coop===runtime.coop_id));
+    });
+    if(promoProfile&&promoFromBase)checkPromo();
+    if(!retiredGraceAccess&&!isSiteMemberProfile){
+        // Only these controls depend on the optional administrator query.
+        menus.add('platform',get=>get('platform_get_context'),({data,error})=>{
+            platformContext=!error&&data?.is_platform_admin===true?data:null;
+            setLandingOptionalMenu('btnPlatform',!!platformContext);
+            updateMenuOrderButtonVisibility(canCustomizeMenuOrder(user));
+            if(promoProfile&&platformContext&&!promoFromBase)checkPromo();
+        });
     }
     const settingsEntries = [['btnCoopSettings', 'coopSettingsRoute'], ['btnInitialSetup', 'initialSetupRoute']];
     const guideEntry = document.getElementById('btnRegistryHub');
@@ -2943,36 +3026,31 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     registryEntry?.classList.add('hidden');
     document.getElementById('btnServiceContracts')?.classList.add('hidden');
     document.getElementById('erpMobileInbox').hidden=true;
-    if (!isSiteMemberProfile) readLandingMenu('erp_service_contract', { p_action: 'context' }).then(({ data, error }) => {
-        if (isCurrentMenuCheck() && !retiredGraceAccess && !error && (data?.admin || data?.platform || data?.representative || data?.draft_reviewer)) {
-            const menu = document.getElementById('btnServiceContracts');
-            revealLandingMenuButton(menu);
-            menu?.querySelector('[data-contract-review-badge]')?.remove();
-            if (menu && Number(data.pending_draft_reviews) > 0) {
-                const badge = document.createElement('span');
-                badge.className = 'badge bg-warning text-dark';
-                badge.dataset.contractReviewBadge = 'true';
-                badge.textContent = '검토 대기 ' + Number(data.pending_draft_reviews) + '건';
-                menu.append(badge);
-            }
+    if (!isSiteMemberProfile&&!retiredGraceAccess) menus.add('contracts',get=>get('erp_service_contract',{p_action:'context'}),({data,error})=>{
+        const allowed=!error&&!!(data?.admin||data?.platform||data?.representative||data?.draft_reviewer);
+        const menu=document.getElementById('btnServiceContracts');
+        menu?.querySelector('[data-contract-review-badge]')?.remove();
+        if(allowed&&menu&&Number(data.pending_draft_reviews)>0){
+            const badge=document.createElement('span');
+            badge.className='badge bg-warning text-dark';
+            badge.dataset.contractReviewBadge='true';
+            badge.textContent='검토 대기 '+Number(data.pending_draft_reviews)+'건';
+            menu.append(badge);
         }
+        setLandingOptionalMenu('btnServiceContracts',allowed);
     });
     document.getElementById('btnFestivalReceipts')?.classList.add('hidden');
     document.getElementById('btnVoteHub')?.classList.add('hidden');
     if (runtime?.runtime_profile !== 'site_member' && isModuleEnabled(runtime, 'vote') && !retiredGraceAccess) {
-        readLandingMenu('is_election_admin').then(({data,error}) => {
-            if (!isCurrentMenuCheck() || error || data !== true || retiredGraceAccess) return;
-            revealLandingMenuButton(document.getElementById('btnVoteHub'));
-        }).catch(() => { /* No confirmed election authority: keep the independent menu closed. */ });
+        menus.add('election',get=>get('is_election_admin'),({data,error})=>setLandingOptionalMenu('btnVoteHub',!error&&data===true));
     }
     if (String(runtime?.runtime_profile || 'legacy_full') === 'legacy_full'
         && isModuleEnabled(runtime, 'accounting') && !retiredGraceAccess) {
-        readLandingMenu('festival_receipts_admin', { p_action: 'access', p_data: {} }).then(({data,error}) => {
-            if (isCurrentMenuCheck() && !error && data?.allowed && !retiredGraceAccess) {
-                revealLandingMenuButton(document.getElementById('btnFestivalReceipts'));
-            }
-        }).catch(() => { /* Keep the menu closed if access cannot be confirmed. */ });
+        menus.add('festival',get=>get('festival_receipts_admin',{p_action:'access',p_data:{}}),
+            ({data,error})=>setLandingOptionalMenu('btnFestivalReceipts',!error&&data?.allowed===true));
     }
+    if(!retiredGraceAccess)menus.add('village',get=>get('sun_village_total_manager_context'),
+        ({data,error})=>setLandingOptionalMenu('btnSunVillageDemo',!error&&data?.enabled===true&&data?.is_total_manager===true));
     const monitorMenu = document.getElementById('btnPowerMonitorAdmin');
     monitorMenu?.classList.add('hidden');
     if (monitorMenu) {
@@ -2981,31 +3059,34 @@ function applyMenuPermissions(user, platformCtx, runtime) {
         monitorMenu.querySelector('strong').textContent = '발전소 관리';
         monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
     }
-    if (!retiredGraceAccess) {
-        const coopPlantCheck = runtime.effective_permissions.includes('site.admin')
-            ? readErpEntry(signal => readLandingMenu('coop_power_plants', {p_action:'access'}, signal))
-                .then(({data,error}) => !error && data?.allowed===true && data.coop_id===runtime.coop_id, () => false) : Promise.resolve(false);
-        void coopPlantCheck.then(async coopPlant => {
-            if (!isCurrentMenuCheck() || retiredGraceAccess || !monitorMenu) return;
-            if (coopPlant) {
+    if (!retiredGraceAccess&&monitorMenu) {
+        menus.add('plant',async get=>{
+            if(runtime.effective_permissions.includes('site.admin')){
+                const plant=await get('coop_power_plants',{p_action:'access'});
+                if(plant.retryable)return plant;
+                if(!plant.error&&plant.data?.allowed===true&&plant.data.coop_id===runtime.coop_id)return {data:{manage:true}};
+            }
+            return runtime.runtime_profile==='legacy_full'?get('get_my_power_monitor_entry'):{data:null};
+        },({data,error})=>{
+            if(!error&&data?.manage===true){
                 monitorMenu.querySelector('strong').textContent = '발전소 관리';
                 monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
                 monitorMenu.toggleAttribute('data-mobile-task',!!landingMobile?.forRoute(monitorMenu.id,'coop_power_plants'));
                 monitorMenu.onclick = () => { openLandingErpTask('coop_power_plants',monitorMenu.id); };
-                revealLandingMenuButton(monitorMenu);
+                setLandingOptionalMenu(monitorMenu.id,true);
                 return;
             }
-            if (runtime.runtime_profile !== 'legacy_full') return;
-            const {data,error} = await readErpEntry(signal => readLandingMenu('get_my_power_monitor_entry', undefined, signal));
-            if (!isCurrentMenuCheck() || retiredGraceAccess || error || !data?.allowed) return;
-            let target;
-            try { target = new URL(data.url); } catch (_) { return; }
-            if (target.protocol !== 'https:' || target.username || target.password || target.search || target.hash) return;
-            monitorMenu.querySelector('strong').textContent = '발전소 모니터링';
-            monitorMenu.querySelector('.small').textContent = '현재·오늘·누적 발전량 확인';
-            monitorMenu.onclick = () => { location.href = target.href; };
-            revealLandingMenuButton(monitorMenu);
-        }).catch(() => { /* No confirmed own-coop monitor entry: stay hidden. */ });
+            let target=null;
+            if(!error&&data?.allowed)try{target=new URL(data.url);}catch(_){}
+            const valid=target&&target.protocol==='https:'&&!target.username&&!target.password&&!target.search&&!target.hash;
+            monitorMenu.removeAttribute('data-mobile-task');
+            if(valid){
+                monitorMenu.querySelector('strong').textContent = '발전소 모니터링';
+                monitorMenu.querySelector('.small').textContent = '현재·오늘·누적 발전량 확인';
+                monitorMenu.onclick = () => { location.href = target.href; };
+            }
+            setLandingOptionalMenu(monitorMenu.id,!!valid);
+        });
     }
     const isAdmin = (user.role === 'admin' || user.role === 'admin_all' || user.position === '국장');
     const isManager = user.role === 'manager' || user.position === '이사';
@@ -3226,12 +3307,8 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     } else if (canPerm) {
         document.getElementById('btnPerm')?.classList.remove('hidden');
     }
-    if (platformCtx && platformCtx.is_platform_admin === true) {
-        document.getElementById('btnPlatform')?.classList.remove('hidden');
-    }
-
     applyMenuOrder();
-    updateMenuOrderButtonVisibility(canCustomizeMenuOrder(user, platformCtx));
+    updateMenuOrderButtonVisibility(canCustomizeMenuOrder(user));
 }
 
 let landingFeatureSearch, landingFeatureSearchActor;

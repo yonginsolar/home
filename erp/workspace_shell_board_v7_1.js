@@ -423,6 +423,7 @@
       }
       employeeKey=key;
     }
+    const recovered=ready&&(scopeSuspended||!policy.fresh(accessLease,userId,accessCoop,sessionEpoch));
     accessLease=access;verifiedRuntime=access.runtime;
     clearTimeout(leaseTimer);clearTimeout(expiryTimer);
     if(access.expiresAt>Date.now()&&!window.ExpoRuntimeBridge){
@@ -437,6 +438,10 @@
     if(scopeSuspended){
       setScopeSuspended(false);
       if(!requested){status.hidden=true;error.hidden=true;}
+    }
+    if(recovered){
+      window.ErpWorkspace.refreshMenuContext?.();
+      if(activeEntry.route==='/erp/'&&!activeEntry.frame.hidden)notifyLifecycle(activeEntry,'erp:workspace-scope-confirmed');
     }
     return true;
   }
@@ -520,6 +525,33 @@
     const screen=policy.fastRoute(entry.route,location.origin);
     const employee=screen==='mypage'||!access.employee ? null:access.employee;
     return structuredClone({runtime:access.runtime,employee,revision:sessionEpoch,actorId:userId,coopId:accessCoop});
+  }
+  function readHomeMenuLease(child,doc,actor,coop) {
+    const entry=entryForDocument(child,doc,true);
+    if(entry?.route!=='/erp/'||actor!==userId||coop!==accessCoop||scopeSuspended||document.hidden)return null;
+    if(window.ExpoRuntimeBridge)return {revision:sessionEpoch,share:false};
+    if(!policy.fresh(accessLease,userId,accessCoop,sessionEpoch))return null;
+    // Do not share setup-overlay data; keep the verified independent read path.
+    return {revision:sessionEpoch,share:!accessLease.runtime.initial_setup?.active};
+  }
+  function notifyHomeMenuOrder(coop,order) {
+    if(!ready||leaving||!userId||coop!==accessCoop||!Array.isArray(order))return false;
+    for (const entry of new Set([activeEntry,...retained.values()])) {
+      if(entry?.route!=='/erp/')continue;
+      try {
+        const child=entry.frame.contentWindow,doc=entry.frame.contentDocument;
+        if(entryForDocument(child,doc)!==entry)continue;
+        doc.dispatchEvent(new child.CustomEvent('erp:workspace-menu-order',{
+          detail:{actor:userId,coopId:coop,order:order.slice()}
+        }));
+      } catch (_) {}
+    }
+    return true;
+  }
+  function syncHomeMenuOrder(child,doc,actor,coop,order) {
+    if(entryForDocument(child,doc)?.route!=='/erp/'||actor!==userId||coop!==accessCoop
+       || scopeSuspended || !Array.isArray(order))return false;
+    return window.ErpWorkspace.syncOrder(order,coop)&&notifyHomeMenuOrder(coop,order);
   }
   function permitsSummary(child,doc,screen) {
     const entry=entryForDocument(child,doc,true);
@@ -776,7 +808,7 @@
               // authority check before the held frame becomes visible.
               accessKey=access.key;
               revokeGovernanceRail();
-              window.ErpWorkspace.clear();await window.ErpWorkspace.connect(client,access.runtime);
+              window.ErpWorkspace.clear();await window.ErpWorkspace.connect(client,access.runtime,access.id);
               if(ticket!==transition||!ready)return;
             } else {
               killProtectedWorkspace('접근 권한이 변경되었습니다. 다시 확인해 주세요.');return;
@@ -808,7 +840,9 @@
           frame.hidden=false;
           if (!syncFrame()) return;
           attachDocument(frame.contentDocument,cached);
-          frame.inert=false;notifyLifecycle(cached,'erp:workspace-activated');
+          frame.inert=false;
+          if(cached.route==='/erp/')window.ErpWorkspace.refreshMenuContext?.(true);
+          notifyLifecycle(cached,'erp:workspace-activated');
           if (canRevealBeforeRead&&(!warm||cached.refreshAt==null||Date.now()-cached.refreshAt>5000)) {
             cached.refreshAt=Date.now();
             void Promise.resolve().then(()=>{
@@ -1372,7 +1406,7 @@
       if (!access) return home(target);
       const runtime=access.runtime; userId=access.id; accessKey=access.key;accessCoop=runtime.coop_id;verifiedRuntime=runtime;
       summaries.reset(userId,accessCoop);commitLease(access);
-      void window.ErpWorkspace.connect(client, runtime);
+      void window.ErpWorkspace.connect(client, runtime, access.id);
       ready = true;
       authSubscription?.unsubscribe();
       authSubscription=client.auth.onAuthStateChange((event,session) => {
@@ -1405,5 +1439,5 @@
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
   window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    readWorkspaceContext, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261209.phase2.1'};
+    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261209.phase2.2'};
 })();

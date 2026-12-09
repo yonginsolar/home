@@ -3,7 +3,7 @@
   'use strict';
   // Embedded task panels keep their parent workspace navigation rather than nesting a second rail.
   if (window.top !== window.self) return;
-  const VERSION = '20261205.tab-selection';
+  const VERSION = '20261209.menu-recovery';
   const catalog = [
     ['btnApproval', '전자결재', 'approval', 'approval', ['approval.view'], '✍', true],
     ['btnMypage', '마이페이지', 'mypage', 'mypage', ['mypage.view'], '◎', true],
@@ -48,6 +48,11 @@
     festival_receipts_admin:['allowed'], coop_power_plants:['allowed','coop_id'],
     get_my_power_monitor_entry:['allowed','url']
   };
+  const menuArgs = {
+    erp_service_contract:{p_action:'context'}, festival_receipts_admin:{p_action:'access',p_data:{}},
+    coop_power_plants:{p_action:'access'}
+  };
+  const staleMenu = () => ({data:null,error:{code:'ERP_MENU_CONTEXT_STALE'},retryable:true});
   let featureSearch, searchSerial = 0;
   const searchSources = new WeakMap();
   const narrowScreen = () => matchMedia('(max-width: 991.98px)').matches;
@@ -705,8 +710,10 @@
   }
   function syncOrder(order, coopId) {
     if(!state || state.runtime.coop_id!==coopId || !Array.isArray(order)) return false;
-    state.shared.delete('erp_get_menu_order');
-    state.order=cleanOrder(order);render();return true;
+    const confirmed=Object.freeze(cleanOrder(order));
+    // A pending initial read must not overwrite a newer confirmed save.
+    state.shared.set('erp_get_menu_order',{at:Date.now(),settled:true,promise:Promise.resolve({ok:true,data:confirmed,error:null})});
+    state.order=confirmed;state.orderLoaded=true;render();return true;
   }
   function closeOrder() { if(orderBusy)return; orderDialog?.close();orderDraft=null;orderButton?.focus(); }
   function renderOrder() {
@@ -759,7 +766,7 @@
           if(!saved)throw new Error('INVALID_ORDER_RESPONSE');
           if(ticket!==generation || state?.runtime.coop_id!==coopId)return;
           syncOrder(saved,coopId);orderDraft=fullOrder();
-          window.dispatchEvent(new CustomEvent('erp-menu-order-saved',{detail:{coopId,order:saved}}));
+          window.ErpWorkspaceShell?.notifyHomeMenuOrder?.(coopId,saved);
           orderDialog.querySelector('.erp-order-status').textContent='저장되었습니다.';
         } catch(_) { if(ticket===generation && state)orderDialog.querySelector('.erp-order-status').textContent='저장하지 못했습니다. 변경한 순서는 남아 있습니다. 다시 시도해 주세요.'; }
         finally {orderBusy=false;if(ticket===generation && state && orderDraft)renderOrder();}
@@ -858,18 +865,24 @@
     render();
   }
 
-  async function read(client, name, args, result=false) {
+  async function read(client, name, args, result=false, limit=8000) {
     const controller = new AbortController();
     let timer;
     try {
       const deadline = new Promise((_,reject) => {
-        timer = setTimeout(() => { reject(new Error('ERP_MENU_TIMEOUT')); controller.abort(); }, 8000);
+        timer = setTimeout(() => { reject(new Error('ERP_MENU_TIMEOUT')); controller.abort(); }, limit);
       });
       const request = client.rpc(name, args);
-      const { data, error } = await Promise.race([deadline,request.abortSignal ? request.abortSignal(controller.signal) : request]);
-      return result ? {ok:!error,data:error?null:data} : error ? null : data;
+      const { data, error, status } = await Promise.race([deadline,request.abortSignal ? request.abortSignal(controller.signal) : request]);
+      if (!error) return result?{ok:true,data,error:null}:data;
+      const denied=[401,403].includes(status??error.status)||['42501','PGRST301','PGRST302'].includes(error.code);
+      const retryable=!denied&&[0,408,500,502,503,504].includes(status??error.status);
+      return result?{ok:false,data:null,error:{code:denied?'ERP_MENU_DENIED':'ERP_MENU_CONTEXT_UNAVAILABLE'},retryable}:null;
     }
-    catch (_) { return result ? {ok:false,data:null} : null; } // Never expose unconfirmed capabilities or interrupt the current task.
+    catch (cause) {
+      return result ? {ok:false,data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'},
+        retryable:cause?.message==='ERP_MENU_TIMEOUT'||cause?.name==='TypeError'}:null;
+    } // Never expose unconfirmed capabilities or interrupt the current task.
     finally { clearTimeout(timer); }
   }
 
@@ -883,12 +896,32 @@
   function safeBrandAsset(value){try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='ifdqlwxgqgsvnawmhlfc.supabase.co'&&!u.search&&!u.hash&&!u.username&&!u.password&&u.pathname.startsWith('/storage/v1/object/public/assets/')?u.href:null;}catch(_){return null;}}
   async function refreshBrand(client,ticket,coopId){const result=await read(client,'erp_coop_branding',{p_action:'get',p_data:{}});if(ticket!==generation||!state||state.runtime.coop_id!==coopId)return;if(result?.coop_id!==coopId)return;state.branding=result;render();const icon=safeBrandAsset(result.icon_url);if(icon){let el=document.querySelector('link[data-erp-brand-icon]');if(!el){el=document.createElement('link');el.rel='icon';el.type='image/png';el.sizes='512x512';el.dataset.erpBrandIcon='true';document.head.appendChild(el);}el.href=icon;}}
 
+  function menuRead(context,name,args,renew=false,keepSettled=false) {
+    const past=context.shared.get(name);
+    if (past && (!past.settled || (!renew || !past.retryable)&&(keepSettled||Date.now()-past.at<15000))) return past;
+    const entry={at:Date.now(),settled:false,retryable:false};
+    context.shared.set(name,entry);
+    const current=()=>state===context&&context.shared.get(name)===entry;
+    entry.promise=(async()=>{
+      let value=await read(context.client,name,args,true);
+      const remaining=10000-(Date.now()-entry.at);
+      if(value.retryable&&remaining>0&&current()) value=await read(context.client,name,args,true,Math.min(8000,remaining));
+      if(!current())return staleMenu();
+      entry.settled=true;entry.retryable=!!value.retryable;
+      if(!value.ok)return value;
+      const fields=menuFields[name],data=value.data;
+      return {...value,data:fields&&data?Object.freeze(Object.fromEntries(fields.map(k=>[k,data[k]])))
+        :Array.isArray(data)?Object.freeze(data.slice()):data};
+    })();
+    return entry;
+  }
+
   async function hydrate(client, runtime) {
     const ticket = ++generation;
     if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) { clear(); return; }
     const needsStaffScope = allowedItems(runtime).some(item=>item[0]==='btnAdmin');
     state?.shared.clear();
-    const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,shared:new Map(),
+    const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,shared:new Map(),painted:new WeakSet(),refreshNeeded:false,
       staffScope:needsStaffScope?'pending':'unneeded'};
     const current = () => ticket === generation && state === context;
     document.querySelector('link[data-erp-brand-icon]')?.remove();
@@ -912,62 +945,77 @@
       });
     }
     function add(id,label,route,icon,mobile) {
+      context.items=context.items.filter(item=>item[0]!==id);
       context.items.push([id,label,route,'',[],icon,mobile]);
       queuePaint();
     }
-    function menuRead(name,args) {
-      const request=read(client,name,args,true);
-      if (Object.hasOwn(menuFields,name)) context.shared.set(name,{at:Date.now(),promise:request.then(({ok,data})=>{
-        const fields=menuFields[name];
-        return {ok,data:fields&&data?Object.freeze(Object.fromEntries(fields.map(k=>[k,data[k]])))
-          :Array.isArray(data)?Object.freeze(data.slice()):data};
-      })});
-      return request;
+    function omit(id) {
+      const prev=context.items.length;
+      context.items=context.items.filter(item=>item[0]!==id);
+      if(prev!==context.items.length)queuePaint();
     }
-    function check(name,args,apply,result=false) {
-      return menuRead(name,args).then(value => { if (current()) apply(result ? value : value.data); });
-    }
-    async function verifyPlant() {
-      if (set.has('site.admin')) {
-        const {data:plant} = await menuRead('coop_power_plants',{p_action:'access'});
-        if (!current()) return;
-        if (plant?.allowed === true && plant.coop_id === runtime.coop_id
-          && permissions(setupMenuRuntime(context.runtime)).has('site.admin')) {
-          add('btnPowerMonitorAdmin','발전소 관리','coop_power_plants','☀',true);
-          return;
+    function check(name,args,apply,result=false,renew=false) {
+      const entry=menuRead(context,name,args,renew,renew);
+      return entry.promise.then(value=>{
+        if (current()&&context.shared.get(name)===entry&&!context.painted.has(entry)){
+          context.painted.add(entry);
+          apply(result?value:value.data);
         }
-      }
-      if (!full) return;
-      await check('get_my_power_monitor_entry', undefined, monitor => {
-        const route = monitor?.allowed === true && safeMonitor(monitor.url);
-        if (route) add('btnPowerMonitorAdmin','발전소 모니터링',route,'☀',true);
       });
     }
-    await Promise.allSettled([
+    async function verifyPlant(renew,version) {
+      if (permissions(setupMenuRuntime(context.runtime)).has('site.admin')) {
+        const entry=menuRead(context,'coop_power_plants',menuArgs.coop_power_plants,renew,renew);
+        const {data:plant}=await entry.promise;
+        if(!current()||version!==context.menuVersion||context.shared.get('coop_power_plants')!==entry)return;
+        if(plant?.allowed===true&&plant.coop_id===runtime.coop_id
+          &&permissions(setupMenuRuntime(context.runtime)).has('site.admin')){
+          add('btnPowerMonitorAdmin','발전소 관리','coop_power_plants','☀',true);return;
+        }
+      }
+      if (!full) {omit('btnPowerMonitorAdmin');return;}
+      await check('get_my_power_monitor_entry', undefined, monitor => {
+        if(version!==context.menuVersion)return;
+        const route = monitor?.allowed === true && safeMonitor(monitor.url);
+        if (route) add('btnPowerMonitorAdmin','발전소 모니터링',route,'☀',true);
+        else omit('btnPowerMonitorAdmin');
+      },false,renew);
+    }
+    context.menuVersion=0;
+    context.refreshMenus=(renew=false)=>{
+      const version=++context.menuVersion;
+      return Promise.allSettled([
       check('erp_get_menu_order',undefined,order => {
-        context.orderLoaded=order.ok; context.order=cleanOrder(order.data); queuePaint();
-      },true),
+        context.orderLoaded=order.ok;
+        if(order.ok)context.order=cleanOrder(order.data);
+        queuePaint();
+      },true,renew),
       !narrow && check('platform_get_context',undefined,platform => {
-        if (platform?.is_platform_admin !== true) return;
-        context.platformAdmin = true;
-        context.canOrder = true;
-        add('btnPlatform','조합 생성·운영 제어','platform_admin','⚒');
-      }),
-      !narrow && check('erp_service_contract',{p_action:'context'},service => {
+        context.platformAdmin=platform?.is_platform_admin===true;
+        const rights=permissions(setupMenuRuntime(context.runtime));
+        context.canOrder=context.platformAdmin||rights.has('member.admin')||rights.has('site.admin');
+        if(context.platformAdmin)add('btnPlatform','조합 생성·운영 제어','platform_admin','⚒');
+        else {omit('btnPlatform');queuePaint();}
+      },false,renew),
+      !narrow && check('erp_service_contract',menuArgs.erp_service_contract,service => {
         if (service?.admin || service?.platform || service?.representative || service?.draft_reviewer)
           add('btnServiceContracts','이용계약·청구서','service_contracts','▢');
-      }),
+        else omit('btnServiceContracts');
+      },false,renew),
       full && enabled(runtime,'accounting') && set.has('accounting.view')
-        && check('festival_receipts_admin',{p_action:'access',p_data:{}},festival => {
+        && check('festival_receipts_admin',menuArgs.festival_receipts_admin,festival => {
           if (festival?.allowed === true) add('btnFestivalReceipts','매출·재고 관리','festival_receipts','▦',true);
-        }),
+          else omit('btnFestivalReceipts');
+        },false,renew),
       !narrow && check('sun_village_total_manager_context',undefined,villages => {
         if (villages?.enabled === true && villages.is_total_manager === true)
           add('btnSunVillageDemo','햇빛소득마을','sun_income_village','⌑');
-      }),
+        else omit('btnSunVillageDemo');
+      },false,renew),
       !narrow && enabled(runtime,'vote') && check('is_election_admin',undefined,election => {
         if (election === true) add('btnVoteHub','선거·투표 관리','vote_hub','☑');
-      }),
+        else omit('btnVoteHub');
+      },false,renew),
       needsStaffScope && check('sun_village_workspace_context',undefined,workspace => {
         const workspaces = workspace.data?.workspaces;
         const verified = workspace.ok && (!workspace.data?.current_coop_id || workspace.data.current_coop_id === runtime.coop_id)
@@ -976,20 +1024,30 @@
           && item.coop_id === runtime.coop_id && item.is_management_coop === false);
         context.staffScope = !verified ? 'unverified' : village ? 'village' : 'ordinary';
         refreshSetupMenus();
-      },true),
-      verifyPlant()
-    ]);
+      },true,renew),
+      verifyPlant(renew,version)
+      ]);
+    };
+    await context.refreshMenus();
   }
 
-  function getSharedCapabilities(actor,coop,name,child,doc) {
-    const context=state, cached=context?.shared.get(name);
-    if(!cached||!actor||!coop||Date.now()-cached.at>=15000||!/^\/erp\/(?:index(?:\.html)?)?$/.test(doc?.location?.pathname||''))return null;
-    const lease=()=>state===context&&context.shared.get(name)===cached&&coop===context.runtime.coop_id
-      &&menuActors.get(context.client)===actor&&window.ErpWorkspaceShell?.readWorkspaceContext(child,doc,actor,coop);
+  function refreshMenuContext(renew=false) {
+    if(!state || !state.refreshMenus)return;
+    if(!state.refreshNeeded&&(!renew||![...state.shared.values()].some(entry=>entry.retryable)))return;
+    state.refreshNeeded=false;
+    void state.refreshMenus(renew);
+  }
+
+  function getSharedCapabilities(actor,coop,name,child,doc,renew=false) {
+    const context=state;
+    if(!Object.hasOwn(menuFields,name))return null;
+    const lease=()=>state===context&&context&&coop===context.runtime.coop_id&&menuActors.get(context.client)===actor
+      ? window.ErpWorkspaceShell?.readHomeMenuLease?.(child,doc,actor,coop):null;
     const scope=lease();
-    if (!scope) return null;
-    return cached.promise.then(({ok,data})=>ok&&lease()?.revision===scope.revision
-      ? {data,error:null}:{data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'}});
+    if(!scope?.share)return null;
+    const cached=menuRead(context,name,menuArgs[name],renew);
+    return cached.promise.then(value=>lease()?.revision===scope.revision
+      &&context.shared.get(name)===cached ? value : staleMenu());
   }
 
   function clear() {
@@ -1011,9 +1069,10 @@
     localObserver?.disconnect();
   }
 
-  function connect(client, runtime) {
+  function connect(client, runtime, verifiedActor) {
     if (isIndex) return Promise.resolve(); // The ERP landing page uses its existing menu cards, not a sidebar.
     if (!client?.rpc) return Promise.resolve();
+    if(verifiedActor)menuActors.set(client,verifiedActor);
     if (!authBound.has(client) && client.auth?.onAuthStateChange) {
       authBound.add(client);
       client.auth.onAuthStateChange((event,session) => {
@@ -1023,6 +1082,7 @@
           if (!state || state.client===client) clear();
         } else if ((event==='TOKEN_REFRESHED'||event==='USER_UPDATED')&&state?.client===client) {
           state.shared.clear();
+          state.refreshNeeded=true;
         }
         if (event === 'SIGNED_OUT') menuActors.delete(client);
         else if(nextId) menuActors.set(client,nextId);
@@ -1040,8 +1100,10 @@
     return promise;
   }
 
-  window.ErpWorkspace = { version: VERSION, connect, clear, getSharedCapabilities, defaultOrder, menuGroups, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
-  window.addEventListener('pagehide',()=>state?.shared.clear());
+  window.ErpWorkspace = { version: VERSION, connect, clear, getSharedCapabilities, refreshMenuContext, defaultOrder, menuGroups, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
+  window.addEventListener('pagehide',()=>{
+    if(state){state.shared.clear();state.refreshNeeded=true;}
+  });
   window.addEventListener('focus', refreshSetupMenus);
   window.addEventListener('erp-workspace-runtime', event => { void connect(event.detail.client, event.detail.runtime); });
   // Used only by classic-script ERP pages with an already configured tenant-aware client.
