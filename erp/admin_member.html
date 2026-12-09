@@ -91,7 +91,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <link rel="stylesheet" href="./tab_workspace.css?v=1.0.0">
   <script src="tab_workspace.js?v=1.0.0" defer></script>
-  <meta name="erp-mobile-revision" content="20261209.roster-capital">
+  <meta name="erp-mobile-revision" content="20261209.member-tabs">
   <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
   <script src="/erp/mobile_tasks_v1_1.js?v=cf-3300e8f8a996bda454a187d343a45310" integrity="sha384-bcZCj2gy6AExCQP/1JPN7gQEnvXe8L06UOpBdyxgAJ0Yj8Azs/+kNTAJp2+WqyZV" crossorigin="anonymous" defer></script>
   <meta name="erp-workspace-revision" content="20261010.9">
@@ -217,6 +217,19 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
       }
     }
     @media screen and (max-width:991.98px) {
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu > .member-work-group {display:contents}
+      body[data-erp-mobile-task="member"] #member-local-menu > .member-mobile-tab-order {display:contents}
+      body[data-erp-mobile-task="member"] #member-local-menu:has(> .member-mobile-tab-order) {
+        align-items:stretch;overflow:visible;padding-block-start:10px
+      }
+      body[data-erp-mobile-task="member"] #member-local-menu .member-mobile-tab-order > .nav-link {
+        width:auto;min-width:0;min-height:44px;overflow-wrap:anywhere
+      }
+      body[data-erp-mobile-task="member"] #member-local-menu .member-mobile-tab-order #nav-applications {position:relative}
+      body[data-erp-mobile-task="member"] #member-local-menu .member-mobile-tab-order #sidebar-app-badge {
+        position:absolute;inset-block-start:-8px;inset-inline-end:4px;
+        margin:0!important;padding:1px 4px;line-height:1;pointer-events:none
+      }
       body[data-erp-mobile-task="member"] #member-related-work {display:none}
     }
   </style>
@@ -342,6 +355,56 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <button type="button" id="member-nav-next" class="btn btn-outline-secondary" aria-controls="member-local-menu" aria-label="다음 메뉴">다음</button>
 </div>
 </div>
+
+<script id="member-mobile-nav-order">
+(() => {
+  if(document.body.dataset.erpMobileTask!=='member')return;
+  const rail=document.getElementById('member-local-menu');
+  const tabs=['nav-members','nav-applications','nav-dashboard'].map(id=>document.getElementById(id));
+  if(!rail||tabs.some(tab=>!tab||!rail.contains(tab)))return;
+  const narrow=matchMedia('screen and (max-width: 991.98px)');
+  let group=null,positions=[];
+  function sync() {
+    if(narrow.matches===!!group)return;
+    const focused=tabs.includes(document.activeElement)?document.activeElement:null;
+    if(narrow.matches){
+      group=document.createElement('div');
+      group.className='member-mobile-tab-order';
+      positions=tabs.map(tab=>{
+        const place=document.createComment('desktop navigation position');
+        const attrs=['role','tabindex'].map(key=>[key,tab.getAttribute(key)]);
+        tab.before(place);
+        tab.setAttribute('role','button');
+        tab.tabIndex=0;
+        return {tab,place,attrs};
+      });
+      group.addEventListener('keydown',event=>{
+        if(event.defaultPrevented||event.isComposing||!['Enter',' '].includes(event.key))return;
+        const target=event.target.closest?.('.nav-link');
+        if(!tabs.includes(target))return;
+        event.preventDefault();
+        if(!event.repeat)target.click();
+      });
+      rail.prepend(group);
+      group.append(...tabs);
+    }else{
+      for(const {tab,place,attrs} of positions){
+        place.replaceWith(tab);
+        for(const [key,value] of attrs){
+          if(value===null)tab.removeAttribute(key);
+          else tab.setAttribute(key,value);
+        }
+      }
+      group.remove();
+      group=null;
+      positions=[];
+    }
+    if(focused?.getClientRects().length)focused.focus({preventScroll:true});
+  }
+  narrow.addEventListener('change',sync);
+  sync();
+})();
+</script>
 
 <script id="member-nav-paging">
 (() => {
