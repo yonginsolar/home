@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.4.4 | 모니터 설정의 실제 변경만 보호 -->
+<!-- Version: v1.4.5 | 모니터 일괄 가져오기 저장 결과 확인 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.4.4 | 발전소 관리');</script>
+  <script>console.log('[버전] v1.4.5 | 발전소 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -319,7 +319,7 @@
             <div class="col-lg-4">
               <div class="coop-plant-photo-frame plant-photo-editor" id="plantEditorPhotoBox">
                 <span id="plantEditorPhotoPlaceholder">☀️ 사진을 등록하세요</span>
-                <img class="hidden" id="plantEditorPhotoPreview" src="" alt="발전소 사진 미리보기">
+                <img class="hidden" id="plantEditorPhotoPreview" alt="발전소 사진 미리보기">
               </div>
               <label class="form-label fw-bold mt-3" for="plantEditorPhotoFile">현장 사진</label>
               <input class="form-control" type="file" id="plantEditorPhotoFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
@@ -483,7 +483,8 @@
 
   <script src="/shared/plant_presentation_v1.js?v=1.0.0" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous"></script>
   <script src="/erp/power_plant_workspace_v2.js?v=1.0.1" integrity="sha384-1qfCJPBSv83xoSJX60Vkc9oN5iGpzBR8XvReIjfAoBlN+q6IoCgFz52byQd0yFfc" crossorigin="anonymous"></script>
-  <script src="power_monitor_import.js?v=1.0.0" integrity="sha384-/chJd9cvrGCVsSLQnEHYSmZmtmfiFOgQtYOc9dJgLNBx1wgP5rOU8Qq0dQVMkDuJ" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
+  <script src="/erp/power_monitor_import_v1_1.js?v=cf-d812f2aca55cdb2ad077fb076e0366f6" integrity="sha384-uwRoLuV7/77sMEDN6Bf4bso2GPResXziydv1jhGvkTMnWJNpDzPlfIc6FOdQqrfQ" crossorigin="anonymous"></script>
   <script src="platform_expo_list_visibility.js?v=1.0.0" integrity="sha384-jQfX74BjJ0bQC4PpPyaBxDVW4rttEgTzmEVSK8aTj3FM5kVJiOotLX2deehG3X1X" crossorigin="anonymous"></script>
   <script>
     const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -522,11 +523,11 @@
     let plantEditorControls, plantFilter, plantBaseline, visibilityPending=false;
     function plantImportContext() {
       const d = monitorData?.dashboard;
-      const visible = Boolean(monitorReadOwner.userId && d?.coop_id && plantView==='plants'
-        && monitorData.monitor_plants?.some(row=>row.is_active!==false&&!row.site_power_plant_id));
+      const accessible=Boolean(monitorReadOwner.userId && d?.id && d.coop_id && plantView==='plants');
       return { key:JSON.stringify([monitorReadOwner.userId,monitorReadOwner.revision,currentScopeKey,d?.id,d?.coop_id]),
-        dashboard:d?.id,coop:d?.coop_id,visible,
-        ready:visible && !isDirty && !isLoading && !document.hidden && !window.frameElement?.hidden
+        actor:monitorReadOwner.userId,dashboard:d?.id,coop:d?.coop_id,accessible,
+        visible:accessible&&monitorData.monitor_plants?.some(row=>row.is_active!==false&&!row.site_power_plant_id),
+        ready:accessible && !isDirty && !isLoading && !document.hidden && !window.frameElement?.hidden
           && String(document.getElementById('scopeSelect').value||'')===String(currentScopeKey) };
     }
 
@@ -1141,7 +1142,8 @@
       const safeUrl = String(url || '').trim();
       preview.classList.toggle('hidden', !safeUrl);
       placeholder.classList.toggle('hidden', Boolean(safeUrl));
-      preview.src = window.CoopDisplayImages?.display(safeUrl)||safeUrl;
+      if(safeUrl)preview.src=window.CoopDisplayImages?.display(safeUrl)||safeUrl;
+      else preview.removeAttribute('src');
     }
 
     function togglePlantParticipationFields() {
@@ -1649,11 +1651,11 @@
         catch{setStatus('주소를 복사하지 못했습니다. 입력란에서 주소를 선택해 복사해 주세요.','alert-warning');}
       };
       document.getElementById('addBasePlant').onclick=()=>openPlantInfoEditor(null,null);
-      plantImport = window.PowerMonitorImport?.create({client:_supabase,dialog:document.getElementById('plantImportDialog'),
+      plantImport = window.PowerMonitorImport?.create({client:_supabase,tenant:false,dialog:document.getElementById('plantImportDialog'),
         button:document.getElementById('openPlantImport'),getContext:plantImportContext,
         refresh:async (result,op)=>{
           await loadData(currentScopeKey);
-          if(plantImportContext().ready && plantImportContext().key===op.key)
+          if(plantImportContext().accessible && plantImportContext().key===op.key)
             setStatus(result.created || result.linked ? `새 발전소 ${result.created}곳 등록 · 기존 발전소 ${result.linked}곳 연결`
               : '이미 연결된 발전소는 그대로 두었습니다.','alert-success');
         }});
