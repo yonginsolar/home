@@ -7,7 +7,7 @@
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
-  <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
+  <script src="/shared/coop_routes_v1_2.js?v=cf-f2982f92cf4766421221bc899d883852" integrity="sha384-FQ6X/d3jbt/eEoL/WUL/EXl9lwbzkkkaXeVl8Be1qiS5ZUSZ/jRTSbcpt+M4oBuX" crossorigin="anonymous"></script>
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
@@ -169,23 +169,31 @@
       border-radius: .65rem; box-shadow: 0 2px 8px rgba(15, 23, 42, .08); pointer-events: none;
     }
     @media screen and (max-width: 991.98px) {
-      body.erp-menu-screen #menuButtons { grid-template-columns: 1fr; }
+      body.erp-menu-screen #menuButtons { grid-template-columns: repeat(2,minmax(0,1fr)); }
       body.erp-menu-screen .btn-menu { min-height: auto; }
       body[data-erp-mobile-task="menu"] #menuButtons > .erp-menu-tile:has(> .btn-menu:not([data-mobile-task])) { display: none; }
       #menuButtons:has(> .erp-menu-tile[data-favorite] > .btn-menu[data-mobile-task]:not(.hidden)):has(> .erp-menu-tile:not([data-favorite]) > .btn-menu[data-mobile-task]:not(.hidden)) > .erp-menu-divider { display: block; }
+      #menuButtons > :is(.erp-menu-group-title,.erp-menu-divider) { grid-column: 1 / -1; }
+      #menuButtons .btn-menu { min-height: 80px; width: 100%; padding: .6rem; }
+      #menuButtons .btn-menu > span { font-size: 15px; }
+      #erpAllWorkToggle,#erpOpenAllWork { min-height:44px !important; }
+      #erpHomeDashboard,#workOverview { display:none !important; }
+      #erpMobileInbox:not([hidden]) { display:grid; gap:.5rem; padding:.65rem 0 1rem; grid-template-columns:repeat(2,minmax(0,1fr)); }
+      #erpMobileInbox h2 { grid-column:1/-1; margin:0; font-size:17px; }
+      #erpMobileInbox button { min-height:44px; white-space:normal; font-size:15px; }
     }
   </style>
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <meta name="erp-mobile-revision" content="20261007.2">
-  <link rel="stylesheet" href="./mobile_tasks.css?v=1.0.1">
+  <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
   <meta name="erp-workspace-revision" content="20261010.9">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=cf-6b8843077b6f38b9aa68f6c68b9a9cb8" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/workspace_search.css?v=cf-9840c7f42d29a937a503ec1154ca13f9" integrity="sha384-R1QuYviT8jsKnL3rk2jYWceSjWFb3M6z5/OycbUDkGMmq2yTxnfUGIVS/Wbj2cVd" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_palette.css?v=cf-ff307877fc1424e0697d89ed3890428b" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_feature_tabs_v1_3.js?v=cf-ea36cd2c90d7be67bed4b01f291fa513" integrity="sha384-vV7SjlTU5s96D8o48jHAfRlg9C1IfzVVPO6V7S3eZJio7EqFY0uVcJm4PlsOMeVJ" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-f37af9bac28b0883de1e8477e7fc6d43" defer integrity="sha384-Rwp8N0SWxB/fex/aRij8us/CYQ8ttlxn5/T/0SzWy60R8GhaWiJSfmOOAWCL7GIk" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_search_v1_3.js?v=cf-89f639744eabb48d71636cb30c5b6504" integrity="sha384-Ut7Tb0YS/CZl8YwFOEP9KoOoiTeB2hzMzFgBiymp9YNDSfd5f0s3JWbvQRpVPzHv" crossorigin="anonymous" defer></script>
+  <script src="/erp/workspace_nav_landing_mobile_v1.js?v=cf-b314b59a14b8fe86a84e0d38b4d32501" defer integrity="sha384-ZhuaDZ6VRBcz7hR2/+H+BI9S+8o7xsLgRuWEKWbh8RbuwuDwmt4WicAr5yYySyRR" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_search_mobile_v1.js?v=cf-9d4ec1d9550aacb5160c44e8acc593b9" integrity="sha384-TFfIa5Q/taX+r5TjKjoFAX0j/I4JgdWWZyCGGOVW9MeB34LTzdz2cTzaNqW07d2g" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=cf-810b3680ee4179e03f82f82112a9497c" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/home_shell_v2.css?v=cf-1257a7928013e3cefe7de4e8376a369f" integrity="sha384-0dE8OJe5wW60N7xXBFOXKnYo1YhD3CxfvrORIh0MBQ3UjdUSubZA/SUKjdSjnNyb" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/home_dashboard_v6_1.css?v=cf-413861f9cb6af5e5bc51332a45d30d0f" integrity="sha384-IFgZHa8xg7nIGd/SZb5HF/povijJDJ25dYxqD4w7T/x78AH5CSaE01ccmybFTBIp" crossorigin="anonymous">
@@ -248,6 +256,11 @@
           <button type="button" class="btn btn-sm btn-outline-secondary" id="retryMenuTasks" onclick="void loadMainMenuTaskAttention()">다시 확인</button>
         </div>
         <div id="erpHomeDashboard" hidden></div>
+        <section id="erpMobileInbox" class="erp-mobile-only" aria-labelledby="erpMobileInboxHeading" hidden>
+          <h2 id="erpMobileInboxHeading">내 할 일</h2>
+          <button type="button" class="btn btn-outline-primary" id="erpMobileApprove" hidden onclick="document.getElementById('btnApproval').click()">내 결재 대기</button>
+          <button type="button" class="btn btn-outline-primary" id="erpMobileSign" hidden onclick="document.getElementById('btnSignature').click()">전자서명 확인</button>
+        </section>
         <section id="workOverview" aria-label="업무와 조합 설정 확인"></section>
       </section>
         <div class="workspace-switcher hidden" id="workspaceSwitcher">
@@ -275,13 +288,13 @@
       </div>
       
       <div class="d-grid gap-2" id="menuButtons" role="group" aria-labelledby="erpAllMenuTitle">
-        <button class="btn btn-white btn-menu" id="btnApproval" data-mobile-task="approval" onclick="openLandingErpTask('approval')">
+        <button class="btn btn-white btn-menu" id="btnApproval" onclick="openLandingErpTask('approval',this.id)">
           📝 <strong>전자결재</strong>
           <span class="menu-attention-badge hidden" id="approvalTaskBadge" aria-live="polite"></span>
           <span class="d-block small text-muted">휴가·품의·공문 기안과 승인/반려</span>
         </button>
 
-        <button class="btn btn-white btn-menu" id="btnMypage" data-mobile-task="mypage" onclick="openLandingErpTask('mypage')">
+        <button class="btn btn-white btn-menu" id="btnMypage" onclick="openLandingErpTask('mypage',this.id)">
           👤 <strong>마이페이지</strong>
           <span class="d-block small text-muted">내 문서, 급여명세, 연차 확인</span>
         </button>
@@ -301,20 +314,20 @@
           <span class="d-block small text-muted">발전소별 월간 발전량과 전력판매 정산 기록</span>
         </button>
         
-        <button class="btn btn-white btn-menu hidden" id="btnAdmin" data-mobile-task="staff" onclick="openLandingErpTask('admin_employee')">
+        <button class="btn btn-white btn-menu hidden" id="btnAdmin" onclick="openLandingErpTask('admin_employee')">
           👥 <strong id="btnAdminTitle">직원 관리</strong>
           <span class="d-block small text-muted" id="btnAdminDesc">직원 등록, 급여·근태 관리</span>
         </button>
-        <button class="btn btn-white btn-menu hidden" id="btnCoopSettings" data-mobile-task="coop-settings" type="button">
+        <button class="btn btn-white btn-menu hidden" id="btnCoopSettings" type="button">
           ⚙️ <strong>조합 기본 설정</strong>
           <span class="d-block small text-muted">조합 기본정보와 출자·직인 설정</span>
         </button>
-        <button class="btn btn-white btn-menu hidden" id="btnInitialSetup" data-mobile-task="initial-setup" type="button">
+        <button class="btn btn-white btn-menu hidden" id="btnInitialSetup" type="button">
           ⚙️ <strong>초기 설정</strong>
           <span class="d-block small text-muted">배정된 설정 이어하기</span>
         </button>
 
-        <button class="btn btn-white btn-menu hidden" id="btnMemberAdmin" data-mobile-task="member" onclick="openLandingErpTask('admin_member?scope=member_admin&amp;tab=dashboard')">
+        <button class="btn btn-white btn-menu hidden" id="btnMemberAdmin" onclick="openLandingErpTask('admin_member?scope=member_admin&amp;tab=dashboard',this.id)">
             👥 <strong>조합원 관리</strong>
             <span class="menu-attention-badge hidden" id="memberAdminTaskBadge" aria-live="polite"></span>
             <span class="d-block small text-muted">조합원 명부, 신청 처리, 입금 매칭</span>
@@ -325,7 +338,7 @@
             <span class="d-block small text-muted">교육·회의·퀴즈·투표의 전체 참여율과 활동별 반응</span>
         </button>
 
-        <button class="btn btn-white btn-menu hidden" id="btnEducationParticipants" onclick="openLandingErpTask('participation?view=education')">
+        <button class="btn btn-white btn-menu hidden" id="btnEducationParticipants" onclick="openLandingErpTask('participation?view=education',this.id)">
             🎓 <strong>교육·행사 관리</strong>
             <span class="d-block small text-muted">교육·행사 등록, 참가자·체크인·알림, 자료와 참석부 관리</span>
         </button>
@@ -335,7 +348,7 @@
             <span class="d-block small text-muted">공지, 사이트 컨텐츠, FAQ 운영</span>
         </button>
 
-        <button class="btn btn-white btn-menu hidden" id="btnPowerMonitorAdmin" data-mobile-task="monitor" onclick="openLandingErpTask('coop_power_plants')">
+        <button class="btn btn-white btn-menu hidden" id="btnPowerMonitorAdmin" onclick="openLandingErpTask('coop_power_plants',this.id)">
             ⚡ <strong>발전소 관리</strong>
             <span class="d-block small text-muted">우리 조합 발전소 기본정보·점검 이력·모니터링</span>
         </button>
@@ -345,7 +358,7 @@
             <span class="d-block small text-muted">문제·정답·해설과 선택지별 응답 통계 관리</span>
         </button>
 
-        <button class="btn btn-white btn-menu hidden" id="btnFestivalReceipts" data-mobile-task="festival" onclick="openLandingErpTask('festival_receipts')">
+        <button class="btn btn-white btn-menu hidden" id="btnFestivalReceipts" onclick="openLandingErpTask('festival_receipts',this.id)">
             🧾 <strong>현금매출·재고·영수증</strong>
             <span class="menu-attention-badge hidden" id="festivalTaskBadge" aria-live="polite"></span>
             <span class="d-block small text-muted">축제 체험비, 현금영수증 신청·발급, 물품 입고·판매·불량 재고 관리</span>
@@ -376,11 +389,11 @@
           <span class="d-block small text-muted">이사회·총회 진행, 문서 관리와 문서함</span>
         </button>
 
-        <button class="btn btn-white btn-menu hidden" id="btnRegistryHub" data-mobile-task="guide" type="button">
+        <button class="btn btn-white btn-menu hidden" id="btnRegistryHub" type="button">
           📑 <strong>ERP 이용 가이드</strong>
           <span class="d-block small text-muted">자주 하는 업무의 순서와 화면별 활용법</span>
         </button>
-        <button class="btn btn-white btn-menu hidden" id="btnRegistryWork" data-mobile-task="registry" type="button">
+        <button class="btn btn-white btn-menu hidden" id="btnRegistryWork" type="button">
           🏛️ <strong>등기·변경신고</strong>
           <span class="d-block small text-muted">시청 변경신고, 법원 변경등기, 경영공시</span>
         </button>
@@ -421,10 +434,6 @@
       </div>
 
       <p id="menuFavoriteStatus" class="visually-hidden small text-danger mt-2 mb-0" role="status"></p>
-      <div id="mobileDocumentsMenu" class="hidden erp-mobile-only">
-        <button type="button" class="btn btn-white btn-menu hidden" id="btnMobileDocuments" onclick="openMinutesRoute('documents')">📂 <strong>문서함</strong><span class="d-block small text-muted">공지·정관·회의자료와 첨부 확인</span></button>
-        <button type="button" class="btn btn-outline-primary hidden" id="btnMobileSignature" onclick="openMinutesRoute('signature')">전자서명 요청 확인</button>
-      </div>
       <button class="btn btn-link text-secondary btn-sm mt-4" onclick="logout()">로그아웃</button>
     </div>
   </div>
@@ -2097,6 +2106,8 @@ async function loadMainMenuTaskAttention() {
 
 function updateWorkOverviewAttention(items, state) {
     const values = new Map((items || []).map(item => [item.key, item.count]));
+    landingMobileApprovalCount = state === 'ready' && Number.isSafeInteger(values.get('approval')) ? values.get('approval') : null;
+    syncLandingMobileInbox();
     for (const [button, badge, keys, label] of [
         ['btnApproval', 'approvalTaskBadge', ['approval'], '내 결재 대기'],
         ['btnMemberAdmin', 'memberAdminTaskBadge', ['signup', 'member'], '가입 승인·업무 신청 대기'],
@@ -2281,7 +2292,40 @@ function moveLandingMenuNodes(container, nodes) {
 }
 
 const landingMenuHeadings = new Map();
-const landingNarrowScreen = matchMedia('(max-width: 991.98px)');
+const landingMobile = window.CoopRoutes?.mobile;
+const landingNarrowScreen = matchMedia(landingMobile?.query || '(max-width: 991.98px)');
+let landingMobileApprovalCount = null, landingReaderLayout = null;
+for (const {id} of landingMobile?.entries || []) document.getElementById(id)?.setAttribute('data-mobile-task','');
+
+function syncLandingMobileInbox() {
+    const root=document.getElementById('erpMobileInbox');
+    const approvals=document.getElementById('erpMobileApprove');
+    const signatures=document.getElementById('erpMobileSign');
+    const visible=id=>!!landingMobile?.get(id)&&document.getElementById(id)?.classList.contains('hidden')===false;
+    const canApprove=landingNarrowScreen.matches&&visible('btnApproval')&&!retiredGraceAccess&&!!myInfo&&hasPermission('approval.process')===true;
+    const canSign=landingNarrowScreen.matches&&visible('btnSignature')&&!!landingReaderLayout?.current();
+    approvals.hidden=!canApprove;
+    signatures.hidden=!canSign;
+    approvals.textContent=Number.isSafeInteger(landingMobileApprovalCount)?'내 결재 대기 '+landingMobileApprovalCount.toLocaleString('ko-KR')+'건':'내 결재 대기';
+    signatures.textContent=landingReaderLayout?.pending?'서명 대기':'전자서명 확인';
+    root.hidden=!canApprove&&!canSign;
+}
+
+function syncLandingReaderEntries() {
+    const layout=landingReaderLayout;
+    if(!layout?.current())return syncLandingMobileInbox();
+    for(const button of layout.buttons)button?.classList.toggle('hidden',!(landingNarrowScreen.matches||layout.desktop||layout.pending));
+    syncLandingMobileInbox();
+    if(!layout.signatures||layout.checked||(!landingNarrowScreen.matches&&layout.desktop))return;
+    layout.checked=true;
+    void hasLandingSignatureWork(layout.coopId,layout.actor,layout.current).then(pending=>{
+        if(!pending||!layout.current())return;
+        layout.pending=true;
+        if(!landingNarrowScreen.matches&&!layout.desktop)layout.buttons.forEach(revealLandingMenuButton);
+        else syncLandingMobileInbox();
+        syncLandingMenuHeadings();
+    }).catch(()=>{});
+}
 function syncLandingMenuHeadings() {
     const groups = window.ErpWorkspace?.menuGroups || [];
     for (const [title, ids] of groups) {
@@ -2295,9 +2339,14 @@ function syncLandingMenuHeadings() {
     }
     syncLandingFavoritesEmpty();
 }
-landingNarrowScreen.addEventListener('change', syncLandingMenuHeadings);
+landingNarrowScreen.addEventListener('change', () => {
+    syncLandingReaderEntries();
+    syncLandingMenuHeadings();
+    updateLandingFeatureSearch();
+});
 
-function openLandingErpTask(page) {
+function openLandingErpTask(page, menuId) {
+    if(landingNarrowScreen.matches && menuId)page=landingMobile?.forRoute(menuId,page)?.href||page;
     const target = new URL(page, new URL('/erp/', location.origin));
     try{if(window.parent!==window&&window.parent.ErpWorkspaceShell?.navigate(target.href))return;}catch(_){}
     const route = window.ErpWorkspaceRoute?.route(target);
@@ -2414,7 +2463,7 @@ function afterLandingFavoriteSaves(run) {
 // navigation; logout, coop switching and browser navigation remain independent.
 document.addEventListener('click', event => {
     if ((!landingFavorites.saves.size && !landingFavorites.navigation) || event.defaultPrevented || event.button !== 0) return;
-    const item = event.target.closest?.('#menuButtons button.btn-menu[id], #mobileDocumentsMenu button[id], #workOverview a[href], #erpHomeDashboard a[href], dialog[aria-labelledby="work-overview-dialog-title"] a[href]');
+    const item = event.target.closest?.('#menuButtons button.btn-menu[id], #erpMobileInbox button[id], #workOverview a[href], #erpHomeDashboard a[href], dialog[aria-labelledby="work-overview-dialog-title"] a[href]');
     if (!item) return;
     const href = item.getAttribute('href');
     if (href !== null && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || item.hasAttribute('download')
@@ -2797,6 +2846,7 @@ async function hasLandingSignatureWork(coopId, actor, current) {
 }
 
 function applyMenuPermissions(user, platformCtx, runtime) {
+    landingReaderLayout=null;
     ERP_MENU_BUTTON_ORDER_IDS.forEach(id => document.getElementById(id)?.classList.toggle('hidden', !['btnApproval','btnMypage'].includes(id)));
     const hasKnownBasePermissions = Array.isArray(runtime?.base_effective_permissions);
     const menuPermissions = hasKnownBasePermissions ? new Set(runtime.base_effective_permissions) : permissionSet;
@@ -2860,7 +2910,7 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     guideEntry?.classList.add('hidden');
     registryEntry?.classList.add('hidden');
     document.getElementById('btnServiceContracts')?.classList.add('hidden');
-    ['mobileDocumentsMenu', 'btnMobileDocuments', 'btnMobileSignature'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
+    document.getElementById('erpMobileInbox').hidden=true;
     if (!isSiteMemberProfile) _supabase.rpc('erp_service_contract', { p_action: 'context' }).then(({ data, error }) => {
         if (isCurrentMenuCheck() && !retiredGraceAccess && !error && (data?.admin || data?.platform || data?.representative || data?.draft_reviewer)) {
             const menu = document.getElementById('btnServiceContracts');
@@ -2894,7 +2944,8 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     const monitorMenu = document.getElementById('btnPowerMonitorAdmin');
     monitorMenu?.classList.add('hidden');
     if (monitorMenu) {
-        monitorMenu.onclick = () => { openLandingErpTask('coop_power_plants'); };
+        monitorMenu.removeAttribute('data-mobile-task');
+        monitorMenu.onclick = () => { openLandingErpTask('coop_power_plants',monitorMenu.id); };
         monitorMenu.querySelector('strong').textContent = '발전소 관리';
         monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
     }
@@ -2907,7 +2958,8 @@ function applyMenuPermissions(user, platformCtx, runtime) {
             if (coopPlant) {
                 monitorMenu.querySelector('strong').textContent = '발전소 관리';
                 monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
-                monitorMenu.onclick = () => { openLandingErpTask('coop_power_plants'); };
+                monitorMenu.toggleAttribute('data-mobile-task',!!landingMobile?.forRoute(monitorMenu.id,'coop_power_plants'));
+                monitorMenu.onclick = () => { openLandingErpTask('coop_power_plants',monitorMenu.id); };
                 revealLandingMenuButton(monitorMenu);
                 return;
             }
@@ -3112,31 +3164,20 @@ function applyMenuPermissions(user, platformCtx, runtime) {
         availableGovernanceButtons.push(document.getElementById('btnSignature'));
     }
 
-    // Same module availability as the existing document/signature routes above.
-    // The route and server still enforce the viewer's actual document/signature access.
-    if (documentsEnabled || signatureEnabled) {
-        document.getElementById('mobileDocumentsMenu')?.classList.remove('hidden');
-        if (documentsEnabled) document.getElementById('btnMobileDocuments')?.classList.remove('hidden');
-        if (signatureEnabled) document.getElementById('btnMobileSignature')?.classList.remove('hidden');
-    }
-
     const showGovernanceHub = showMeetingEntry || availableGovernanceButtons.length > 1 || canDocumentAdmin;
     const canManageGovernance = showMeetingEntry || canDocumentAdmin || (signatureEnabled && canSignatureAdmin === true);
     if (showGovernanceHub) {
         governanceHub?.classList.remove('hidden');
     }
-    if (!showGovernanceHub || !canManageGovernance) {
-        availableGovernanceButtons.forEach(btn => btn?.classList.remove('hidden'));
-    } else {
-        const actor = currentAuthUser?.id, coopId = runtime?.coop_id;
-        if (signatureEnabled && coopId && /^[0-9a-f-]{36}$/i.test(actor || '')) {
-            const current = () => isCurrentMenuCheck() && currentAuthUser?.id === actor && myInfo?.coop_id === coopId
-                && !governanceHub.classList.contains('hidden') && !retiredGraceAccess;
-            void hasLandingSignatureWork(coopId,actor,current).then(pending=>{
-                if (pending && current()) availableGovernanceButtons.forEach(revealLandingMenuButton);
-            }).catch(()=>{ /* Existing signature entry remains available from the hub and mobile shortcut. */ });
-        }
-    }
+    const actor=currentAuthUser?.id,coopId=runtime?.coop_id;
+    const layout={
+        buttons:availableGovernanceButtons,desktop:!showGovernanceHub||!canManageGovernance,
+        signatures:signatureEnabled&&!!coopId&&/^[0-9a-f-]{36}$/i.test(actor||''),actor,coopId,
+        pending:false,checked:false,current:()=>landingReaderLayout===layout&&isCurrentMenuCheck()
+            &&currentAuthUser?.id===actor&&myInfo?.coop_id===coopId&&!retiredGraceAccess
+    };
+    landingReaderLayout=layout;
+    syncLandingReaderEntries();
 
     if (!auditEnabled) {
         document.getElementById('btnAudit')?.classList.add('hidden');
@@ -3168,22 +3209,22 @@ function updateLandingFeatureSearch() {
     if (!landingFeatureSearch) {
         const area = document.getElementById('menuArea');
         const cards = document.getElementById('menuButtons');
-        const documents = document.getElementById('mobileDocumentsMenu');
         landingFeatureSearch = search.mount((includeEntries) => {
             if (!landingFeatureSearchActor || landingFeatureSearchActor !== currentAuthUser?.id || !myInfo?.coop_id
                 || area.classList.contains('hidden')) return null;
             const owner=JSON.stringify([landingFeatureSearchActor,myInfo.coop_id,applyMenuPermissions.checkVersion]);
             if(!includeEntries)return {owner};
-            const available=button=>cards.contains(button)?isAvailableLandingMenuButton(button)
-                :!button.disabled&&button.getAttribute('aria-disabled')!=='true'&&search.visible(button);
-            const entries = [...cards.querySelectorAll('button.btn-menu[id]'), ...documents.querySelectorAll('button[id]')]
+            const available=button=>isAvailableLandingMenuButton(button);
+            const entries = [...cards.querySelectorAll('button.btn-menu[id]')]
                 .filter(available)
                 .map(button => {
-                    const label = (button.querySelector('strong')?.textContent || button.textContent).trim();
-                    return {key:button.id+':'+label, label, aliases:search.menuAliases(button.id,label), run:() => {
+                    const label = (landingNarrowScreen.matches&&landingMobile?.get(button.id)?.label
+                        || button.querySelector('strong')?.textContent || button.textContent).trim();
+                    return {key:button.id+':'+label, menuId:button.id, label, aliases:search.menuAliases(button.id,label), run:() => {
                         if(available(button))button.click();
                     }};
                 });
+            if(landingNarrowScreen.matches)return {owner,entries};
             if(entries.some(entry=>entry.key.startsWith('btnGovernanceHub:'))&&coopRuntime?.coop_id===myInfo.coop_id&&search.canUseBooklet(coopRuntime))
                 entries.push(search.bookletEntry(()=>afterLandingFavoriteSaves(()=>{location.href=search.bookletRoute;})));
             if(window.ErpWorkspaceFeatureTabs&&coopRuntime?.coop_id===myInfo.coop_id) {
@@ -3197,7 +3238,7 @@ function updateLandingFeatureSearch() {
         });
         landingFeatureSearch.trigger(document.getElementById('erpLandingFeatureSearch'));
         const observer = new MutationObserver(() => landingFeatureSearch.refresh());
-        for (const root of [cards,documents]) observer.observe(root, {childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','disabled','aria-disabled','style']});
+        observer.observe(cards, {childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','disabled','aria-disabled','style','data-mobile-task']});
     }
     landingFeatureSearch.refresh();
 }

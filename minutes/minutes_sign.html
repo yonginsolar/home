@@ -385,7 +385,8 @@ Change: Keep signature filters available while verifying a retryable list read.
         }
     </style>
   <meta name="erp-mobile-revision" content="20261007.2">
-  <link rel="stylesheet" href="../erp/mobile_tasks.css?v=1.0.1">
+  <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
+  <link rel="modulepreload" href="/minutes/signature_choice_mobile_v1.js?v=cf-a708a7962db5f82fe7ff4c2627caf7ca" integrity="sha384-raZ/q/6Du0ZiUVwqXPWxpe1ejaSIxdU88Lwsk6ZPbEcYNOV+4MspEjzekBdOraUJ" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
@@ -464,7 +465,7 @@ Change: Keep signature filters available while verifying a retryable list read.
     <div id="signatureModal" class="modal-backdrop">
         <div class="modal-box" style="max-width: 520px;">
             <div style="font-weight:bold; margin-bottom:10px;">터치 서명</div>
-            <canvas id="signatureCanvas" class="signature-pad" width="480" height="180"></canvas>
+            <canvas id="signatureCanvas" class="signature-pad" width="480" height="180" aria-label="터치 서명 입력 영역"></canvas>
             <div class="sig-actions">
                 <button class="btn-outline" onclick="clearSignaturePad()">지우기</button>
                 <div style="display:flex; gap:8px;">
@@ -480,7 +481,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         import { MinutesService } from './MinutesService.js?v=1.0.69';
         import { SIGNATURE_PREVIEW_BUCKET, createSignaturePreviewBlob, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
         import { buildSignatureDisplay } from './signature_display.js?v=1.0.1';
-        import { createSignatureChoice, signatureSnapshot } from './signature_choice_v2.js';
+        import { createSignatureChoice, signatureSnapshot } from '/minutes/signature_choice_mobile_v1.js?v=cf-a708a7962db5f82fe7ff4c2627caf7ca';
         import { supabase } from '../shared/supabase-client.js';
 
         const KST_TZ_MINUTES_SIGN = 'Asia/Seoul';
@@ -1051,7 +1052,7 @@ Change: Keep signature filters available while verifying a retryable list read.
 
         function clearSignaturePad() {
             if (!signatureCtx || !signatureCanvas) return;
-            signatureCtx.clearRect(0, 0, signatureCanvas.width, signatureCanvas.height);
+            clearSignaturePixels();
             hasDrawn = false;
         }
         window.clearSignaturePad = clearSignaturePad;

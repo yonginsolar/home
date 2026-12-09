@@ -301,8 +301,13 @@
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/events_tools_v2.css?v=2.0.1" integrity="sha384-lfECU2eA95BC1u28LgU5KQ04EGbKC/tNi/UlESg4roUBX5ws1Ho8ncb+fcuRyhnI" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
+  <script defer src="/erp/mobile_tasks_v1_1.js?v=cf-3300e8f8a996bda454a187d343a45310" integrity="sha384-bcZCj2gy6AExCQP/1JPN7gQEnvXe8L06UOpBdyxgAJ0Yj8Azs/+kNTAJp2+WqyZV" crossorigin="anonymous"></script>
 </head>
 <body data-erp-readable="workspace" class="erp-unified participation-white-background erp-page-participation erp-ui-v2">
+<script>
+  if (new URLSearchParams(location.search).get('view')!=='meeting') document.body.dataset.erpMobileTask='education';
+</script>
   <main class="page-shell">
     <div class="page-head">
       <div>
@@ -525,7 +530,9 @@
             </div>
             <div id="educationStageStatus" class="small mt-2" role="status" hidden></div>
           </section>
-          <div id="educationStageAttendanceQr" hidden></div>
+          <div id="educationStageAttendanceQr" hidden>
+            <button type="button" id="educationMobileQrOpen" class="btn btn-outline-primary erp-mobile-only" aria-controls="educationQrSection">QR 출석 보기</button>
+          </div>
           <div id="educationStageFeedback" hidden>
             <p id="educationStageExternalFeedback" class="small text-muted" hidden>외부에서 불러온 교육의 피드백은 원래 교육에서 확인할 수 있습니다.</p>
             <a id="educationStageInstructor" class="btn btn-sm btn-outline-primary mb-3" target="_blank" rel="noopener" hidden>강사비 결재 열기</a>
@@ -646,6 +653,7 @@
               </div>
               <div class="form-text mt-2" id="manualAttendeeHelp">교육을 먼저 저장하면 비조합원 참석자를 추가할 수 있습니다. 이름과 비고는 교육일로부터 최대 6개월 뒤 삭제되며, QR 개인정보 동의 기록과는 별도로 관리됩니다.</div>
             </div>
+            <input type="search" id="educationMobileAttendeeFilter" class="form-control erp-mobile-only mb-2" aria-label="참석자 이름 검색" placeholder="참석자 이름 검색" data-erp-query-control>
             <div class="attendee-list" id="attendeeList"></div>
           </div>
           <div class="form-section d-none" id="educationRosterFiles"><div id="currentRosterFiles"></div></div>
@@ -757,7 +765,7 @@
               <div class="alert alert-light border mb-0" role="status">교육이 시작되어 사전 신청을 마감했습니다. 신청 명단은 출석 관리에서 확인할 수 있습니다.</div>
             </div>
           </div>
-          <div class="form-section d-none" id="educationQrSection">
+          <div class="form-section d-none" id="educationQrSection" tabindex="-1">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
               <div class="form-section-title mb-0">2. 현장 출석 QR</div>
             </div>
@@ -2342,7 +2350,7 @@
       return `${formatKstDateTime(openAt)}부터 ${formatKstDateTime(closeAt)}까지 출석할 수 있습니다.`;
     } // End of educationQrWindowText
 
-    function renderEducationQr() {
+    function renderEducationQr({showAttendanceCode=false} = {}) {
       const section = document.getElementById('educationQrSection');
       const type = document.getElementById('eventType').value;
       const education = type === 'EDUCATION';
@@ -2399,7 +2407,7 @@
         : (Number.isFinite(openAt) && now < openAt ? '아직 열리지 않은 QR입니다.' : '현재 사용할 수 있는 QR입니다.');
       linkElement.textContent = link;
       buttons.forEach(function(id) { document.getElementById(id).classList.remove('d-none'); });
-      if(isEducationAttendance())return;
+      if(isEducationAttendance()&&!showAttendanceCode)return;
       if (typeof window.QRCode !== 'function') {
         codeBox.innerHTML = '<span class="text-danger small text-center px-2">QR 이미지를 만들지 못했습니다. 링크 복사를 사용하세요.</span>';
         return;
@@ -4800,6 +4808,13 @@
       });
       document.getElementById('photoFiles').addEventListener('change', renderNewPhotoPreviews);
       document.getElementById('copyEducationQrBtn').addEventListener('click', copyEducationQrLink);
+      document.getElementById('educationMobileQrOpen').addEventListener('click', () => {
+        const section=document.getElementById('educationQrSection');
+        if(!PARTICIPATION_EDUCATION_VIEW||!matchMedia('(max-width: 991.98px)').matches||!section.getClientRects().length)return;
+        renderEducationQr({showAttendanceCode:true});
+        section.focus({preventScroll:true});
+        section.scrollIntoView({block:'start'});
+      });
       document.getElementById('downloadEducationQrBtn').addEventListener('click', downloadEducationQr);
       document.getElementById('printEducationRosterBtn').addEventListener('click', printEducationRoster);
       document.getElementById('printEducationQrBtn').addEventListener('click', function() { printEducationQr(false); });

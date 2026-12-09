@@ -944,7 +944,7 @@
   </style>
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <meta name="erp-mobile-revision" content="20261007.3">
-  <link rel="stylesheet" href="./mobile_tasks.css?v=1.0.1">
+  <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
   <meta name="erp-workspace-revision" content="20261010.9">
   <meta name="erp-approval-draft-recovery-revision" content="1.1.0">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=cf-6b8843077b6f38b9aa68f6c68b9a9cb8" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
@@ -1190,6 +1190,7 @@
         <div class="col-12 mb-3 hidden" id="divSalaryExpense">
           <label class="small text-muted fw-bold">지출 상세</label>
           <div class="card p-3 border-0 bg-light">
+            <p id="approvalMobileSettlementAdvice" class="erp-mobile-only">복잡한 정산 문서는 PC에서 작성하는 것을 권장합니다.</p>
             <div class="row g-2 approval-expense-fields">
               <div class="col-sm-4 approval-expense-choice">
                 <label class="small text-muted fw-bold" for="expenseSubType">지출 항목</label>
@@ -13148,7 +13149,7 @@ function setApprovalTodoTabBootState(summary = null, options = {}) {
     const isPending = options.pending === true;
     const preserveVisibleWhilePending = options.preserveVisibleWhilePending === true;
     const hasTodo = safeSummary.todo_count > 0;
-    const explicitTodo = new URLSearchParams(location.search).get('tab') === 'todo';
+    const explicitTodo = new URLSearchParams(location.search).get('tab') === 'todo' || matchMedia('(max-width: 991.98px)').matches;
     const shouldShow = approvalBootstrapReady
         ? canProcessApprovals() && (hasTodo || explicitTodo || activeApprovalTab==='todo' || !approvalBootstrapSummaryVerified)
         : (preserveVisibleWhilePending ? (hasTodo || activeApprovalTab === 'todo') : hasTodo);
@@ -13169,7 +13170,9 @@ function getApprovalEntryDefaultTab() {
     if(canOpenApprovalPhase2Tab(requestedTab))return requestedTab;
     if (requestedTab === 'todo') return canProcessApprovals() ? 'todo' : 'draft';
     if (['draft','pending','history'].includes(requestedTab)) return requestedTab;
-    if (new URLSearchParams(location.search).get('service_contract')) return 'draft';
+    if (query.get('service_contract')) return 'draft';
+    if (!requestedTab && matchMedia('(max-width: 991.98px)').matches
+        && !query.get('instructorEducation') && !query.get('pointsPayout') && canProcessApprovals()) return 'todo';
     if (approvalBootstrapReady && approvalBootstrapSummaryVerified && canProcessApprovals() &&
         Number(approvalBootstrapSummary?.todo_count || 0) > 0) return 'todo';
     return 'draft';
@@ -13226,7 +13229,8 @@ function syncTodoTabVisibility() {
     const navItem = tabBtn?.closest('.nav-item');
     if (!tabBtn || !navItem) return;
 
-    const explicitTodo = new URLSearchParams(window.location.search).get('tab') === 'todo' && canProcessApprovals();
+    const explicitTodo = canProcessApprovals() && (new URLSearchParams(window.location.search).get('tab') === 'todo'
+        || matchMedia('(max-width: 991.98px)').matches);
     const resolvingAction = activeApprovalTab === 'todo' && processApprovalDoc._busy === true;
     const canSeeTodo = Array.isArray(todoCache) && (todoCache.length > 0 || explicitTodo || resolvingAction);
     setApprovalTodoTabVisible(canSeeTodo);
