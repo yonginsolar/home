@@ -39,6 +39,15 @@
   let state = null, generation = 0, panel, list, brand, brandImage, brandSun, toggle, backdrop, returnFocus, orderButton, orderDialog, orderDraft, orderBusy=false;
   let connections = new WeakMap();
   const authBound = new WeakSet();
+  const menuActors = new WeakMap();
+  const menuFields = {
+    erp_get_menu_order:null, is_election_admin:null,
+    platform_get_context:['is_platform_admin'],
+    sun_village_total_manager_context:['enabled','is_total_manager'],
+    erp_service_contract:['admin','platform','representative','draft_reviewer','pending_draft_reviews'],
+    festival_receipts_admin:['allowed'], coop_power_plants:['allowed','coop_id'],
+    get_my_power_monitor_entry:['allowed','url']
+  };
   let featureSearch, searchSerial = 0;
   const searchSources = new WeakMap();
   const narrowScreen = () => matchMedia('(max-width: 991.98px)').matches;
@@ -696,6 +705,7 @@
   }
   function syncOrder(order, coopId) {
     if(!state || state.runtime.coop_id!==coopId || !Array.isArray(order)) return false;
+    state.shared.delete('erp_get_menu_order');
     state.order=cleanOrder(order);render();return true;
   }
   function closeOrder() { if(orderBusy)return; orderDialog?.close();orderDraft=null;orderButton?.focus(); }
@@ -877,7 +887,8 @@
     const ticket = ++generation;
     if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) { clear(); return; }
     const needsStaffScope = allowedItems(runtime).some(item=>item[0]==='btnAdmin');
-    const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,
+    state?.shared.clear();
+    const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,shared:new Map(),
       staffScope:needsStaffScope?'pending':'unneeded'};
     const current = () => ticket === generation && state === context;
     document.querySelector('link[data-erp-brand-icon]')?.remove();
@@ -904,12 +915,21 @@
       context.items.push([id,label,route,'',[],icon,mobile]);
       queuePaint();
     }
+    function menuRead(name,args) {
+      const request=read(client,name,args,true);
+      if (Object.hasOwn(menuFields,name)) context.shared.set(name,{at:Date.now(),promise:request.then(({ok,data})=>{
+        const fields=menuFields[name];
+        return {ok,data:fields&&data?Object.freeze(Object.fromEntries(fields.map(k=>[k,data[k]])))
+          :Array.isArray(data)?Object.freeze(data.slice()):data};
+      })});
+      return request;
+    }
     function check(name,args,apply,result=false) {
-      return read(client,name,args,result).then(value => { if (current()) apply(value); });
+      return menuRead(name,args).then(value => { if (current()) apply(result ? value : value.data); });
     }
     async function verifyPlant() {
       if (set.has('site.admin')) {
-        const plant = await read(client,'coop_power_plants',{p_action:'access'});
+        const {data:plant} = await menuRead('coop_power_plants',{p_action:'access'});
         if (!current()) return;
         if (plant?.allowed === true && plant.coop_id === runtime.coop_id
           && permissions(setupMenuRuntime(context.runtime)).has('site.admin')) {
@@ -961,8 +981,20 @@
     ]);
   }
 
+  function getSharedCapabilities(actor,coop,name,child,doc) {
+    const context=state, cached=context?.shared.get(name);
+    if(!cached||!actor||!coop||Date.now()-cached.at>=15000||!/^\/erp\/(?:index(?:\.html)?)?$/.test(doc?.location?.pathname||''))return null;
+    const lease=()=>state===context&&context.shared.get(name)===cached&&coop===context.runtime.coop_id
+      &&menuActors.get(context.client)===actor&&window.ErpWorkspaceShell?.readWorkspaceContext(child,doc,actor,coop);
+    const scope=lease();
+    if (!scope) return null;
+    return cached.promise.then(({ok,data})=>ok&&lease()?.revision===scope.revision
+      ? {data,error:null}:{data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'}});
+  }
+
   function clear() {
     clearTimeout(setupExpiryTimer);
+    state?.shared.clear();
     generation += 1; state = null; connections = new WeakMap();
     featureSearch?.bindChild(null); featureSearch?.reset();
     orderDialog?.close();orderDraft=null;
@@ -984,13 +1016,16 @@
     if (!client?.rpc) return Promise.resolve();
     if (!authBound.has(client) && client.auth?.onAuthStateChange) {
       authBound.add(client);
-      let actorId;
       client.auth.onAuthStateChange((event,session) => {
         const nextId=session?.user?.id;
+        const actorId=menuActors.get(client);
         if (event === 'SIGNED_OUT' || (actorId && nextId && actorId!==nextId)) {
           if (!state || state.client===client) clear();
+        } else if ((event==='TOKEN_REFRESHED'||event==='USER_UPDATED')&&state?.client===client) {
+          state.shared.clear();
         }
-        if (event === 'SIGNED_OUT' || nextId) actorId=nextId;
+        if (event === 'SIGNED_OUT') menuActors.delete(client);
+        else if(nextId) menuActors.set(client,nextId);
       });
     }
     if (runtime) {
@@ -1005,7 +1040,8 @@
     return promise;
   }
 
-  window.ErpWorkspace = { version: VERSION, connect, clear, defaultOrder, menuGroups, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
+  window.ErpWorkspace = { version: VERSION, connect, clear, getSharedCapabilities, defaultOrder, menuGroups, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
+  window.addEventListener('pagehide',()=>state?.shared.clear());
   window.addEventListener('focus', refreshSetupMenus);
   window.addEventListener('erp-workspace-runtime', event => { void connect(event.detail.client, event.detail.runtime); });
   // Used only by classic-script ERP pages with an already configured tenant-aware client.

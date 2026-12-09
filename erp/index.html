@@ -29,8 +29,8 @@
     document.addEventListener('error', markErpBrandLogo, true);
   </script>
     <script src="/shared/tenant_head.js?v=20261013-1"></script>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+  <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+  <script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script>
     window.__AUTH_BROKER_CONFIG__ = {
       origin: 'https://auth.coopco.kr',
@@ -1690,6 +1690,15 @@ function erpEntryRpc(name, args, signal) {
     const request = _supabase.rpc(name, args);
     return signal && request.abortSignal ? request.abortSignal(signal) : request;
 }
+function readLandingMenu(name,args,signal,coop=myInfo?.coop_id) {
+    try {
+        if (window.parent!==window) {
+            const shared=window.parent.ErpWorkspace?.getSharedCapabilities?.(currentAuthUser?.id,coop,name,window,document);
+            if(shared)return shared;
+        }
+    } catch (_) {}
+    return erpEntryRpc(name,args,signal);
+}
 function showErpEntryStatus(message, retry = false) {
     showScreen('loadingScreen');
     document.getElementById('erpEntryStatus').textContent = message;
@@ -1820,7 +1829,21 @@ async function loadVerifiedUserInfo(user, current) {
         showScreen('loginForm'); 
         return;
     }
-    const serviceAccess = await readErpEntry(signal => erpEntryRpc('erp_service_access_state', undefined, signal));
+    const sharedEmployee=window.ErpRuntimeGuard.workspaceContext(authUserId)?.employee;
+    let boot=null;
+    if (sharedEmployee?.coop_id && sharedEmployee.is_active!==false && !sharedEmployee.resign_date) {
+        const response=await readErpEntry(signal => erpEntryRpc('erp_get_home_boot_context',undefined,signal));
+        if (!current()) return;
+        if (response.error) {
+            if (!['PGRST202','42883'].includes(response.error.code)) throw response.error;
+        } else {
+            boot=response.data;
+            if (typeof boot?.service_access?.closed!=='boolean') throw new Error('ERP_HOME_BOOT_UNAVAILABLE');
+        }
+    }
+    // Standalone, retired and older servers keep the original service-first path.
+    const serviceAccess = boot ? {data:boot.service_access}
+        : await readErpEntry(signal => erpEntryRpc('erp_service_access_state', undefined, signal));
     if (!current()) return;
     if (serviceAccess.error) throw serviceAccess.error;
     if (serviceAccess.data?.closed === true) {
@@ -1833,7 +1856,6 @@ async function loadVerifiedUserInfo(user, current) {
         if (result.error) throw result.error;
         return result;
     });
-    const sharedEmployee=window.ErpRuntimeGuard.workspaceContext(authUserId)?.employee;
     const boundEmployeeResult = sharedEmployee?{data:sharedEmployee}
         :await window.ErpRuntimeGuard.requestWithRetry(readEmployee, { attempts: 2, delayMs: 180 });
     if (!current()) return;
@@ -1910,10 +1932,11 @@ async function loadVerifiedUserInfo(user, current) {
     if (!current()) return;
     // Classification and runtime are both needed before displaying tenant menus.
     // The runtime includes the same effective-permissions RPC result.
-    const workspaceRead = readErpEntry(signal => erpEntryRpc('sun_village_workspace_context', undefined, signal))
+    const workspaceRead = boot ? Promise.resolve({data:boot.workspace_context,error:boot.workspace_error})
+        : readErpEntry(signal => erpEntryRpc('sun_village_workspace_context', undefined, signal))
         .catch(error => ({error}));
-    const platformRead = loadPlatformContext();
-    const landingContext = await readErpEntry(loadCoopRuntime);
+    const platformRead = loadPlatformContext(data.coop_id);
+    const landingContext = boot || await readErpEntry(loadCoopRuntime);
     if (!current()) return;
     const runtime = landingContext.runtime;
     if (!runtime?.coop_id || (data.coop_id && runtime.coop_id !== data.coop_id)) throw new Error('ERP_RUNTIME_SCOPE_UNVERIFIED');
@@ -1928,7 +1951,16 @@ async function loadVerifiedUserInfo(user, current) {
     if (!Array.isArray(runtime.effective_permissions)) throw new Error('ERP_PERMISSIONS_UNVERIFIED');
     const [workspaceResult,nextPlatform] = await Promise.all([workspaceRead,platformRead]);
     if (!current()) return;
-    if (workspaceResult.error) throw workspaceResult.error;
+    if (workspaceResult.error) {
+        if (boot && workspaceResult.error.code==='42501') {
+            // Preserve the shell's original 403 reaction to this sub-read.
+            const shell=window.parent.ErpWorkspaceShell;
+            const url=SUPABASE_URL+'/rest/v1/rpc/sun_village_workspace_context';
+            const gate=shell?.bindWorkspaceTransport(window,document,url);
+            shell?.finishWorkspaceTransport(window,document,gate,url,'POST',403);
+        }
+        throw workspaceResult.error;
+    }
     const workspaceContext = workspaceResult.data;
     if (workspaceContext?.current_coop_id && workspaceContext.current_coop_id !== runtime.coop_id)
         throw new Error('ERP_WORKSPACE_SCOPE_UNVERIFIED');
@@ -1963,9 +1995,9 @@ async function loadVerifiedUserInfo(user, current) {
     return true;
 }
 
-async function loadPlatformContext() {
+async function loadPlatformContext(coop) {
     try {
-        const { data, error } = await readErpEntry(signal => erpEntryRpc('platform_get_context', undefined, signal));
+        const { data, error } = await readErpEntry(signal => readLandingMenu('platform_get_context', undefined, signal,coop));
         if (error) throw error;
         return data || null;
     } catch (error) {
@@ -2146,7 +2178,7 @@ async function loadSunVillageManagementEntry() {
     const owner = myInfo;
     button.classList.add('hidden');
     try {
-        const { data, error } = await _supabase.rpc('sun_village_total_manager_context');
+        const { data, error } = await readLandingMenu('sun_village_total_manager_context');
         if (error) throw error;
         if (myInfo === owner && !retiredGraceAccess && data?.enabled === true && data?.is_total_manager === true) {
             revealLandingMenuButton(button);
@@ -2623,7 +2655,7 @@ async function loadSharedMenuOrder(canCustomize, current) {
     cacheMenuOrder(legacyOrder);
     const revision = ++menuOrderRevision;
     try {
-        const { data, error } = await _supabase.rpc('erp_get_menu_order');
+        const { data, error } = await readLandingMenu('erp_get_menu_order');
         if (!current() || revision !== menuOrderRevision) return false;
         if (error) throw error;
         const saved = Array.isArray(data);
@@ -2911,7 +2943,7 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     registryEntry?.classList.add('hidden');
     document.getElementById('btnServiceContracts')?.classList.add('hidden');
     document.getElementById('erpMobileInbox').hidden=true;
-    if (!isSiteMemberProfile) _supabase.rpc('erp_service_contract', { p_action: 'context' }).then(({ data, error }) => {
+    if (!isSiteMemberProfile) readLandingMenu('erp_service_contract', { p_action: 'context' }).then(({ data, error }) => {
         if (isCurrentMenuCheck() && !retiredGraceAccess && !error && (data?.admin || data?.platform || data?.representative || data?.draft_reviewer)) {
             const menu = document.getElementById('btnServiceContracts');
             revealLandingMenuButton(menu);
@@ -2928,14 +2960,14 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     document.getElementById('btnFestivalReceipts')?.classList.add('hidden');
     document.getElementById('btnVoteHub')?.classList.add('hidden');
     if (runtime?.runtime_profile !== 'site_member' && isModuleEnabled(runtime, 'vote') && !retiredGraceAccess) {
-        _supabase.rpc('is_election_admin').then(({data,error}) => {
+        readLandingMenu('is_election_admin').then(({data,error}) => {
             if (!isCurrentMenuCheck() || error || data !== true || retiredGraceAccess) return;
             revealLandingMenuButton(document.getElementById('btnVoteHub'));
         }).catch(() => { /* No confirmed election authority: keep the independent menu closed. */ });
     }
     if (String(runtime?.runtime_profile || 'legacy_full') === 'legacy_full'
         && isModuleEnabled(runtime, 'accounting') && !retiredGraceAccess) {
-        _supabase.rpc('festival_receipts_admin', { p_action: 'access', p_data: {} }).then(({data,error}) => {
+        readLandingMenu('festival_receipts_admin', { p_action: 'access', p_data: {} }).then(({data,error}) => {
             if (isCurrentMenuCheck() && !error && data?.allowed && !retiredGraceAccess) {
                 revealLandingMenuButton(document.getElementById('btnFestivalReceipts'));
             }
@@ -2951,7 +2983,7 @@ function applyMenuPermissions(user, platformCtx, runtime) {
     }
     if (!retiredGraceAccess) {
         const coopPlantCheck = runtime.effective_permissions.includes('site.admin')
-            ? readErpEntry(signal => erpEntryRpc('coop_power_plants', {p_action:'access'}, signal))
+            ? readErpEntry(signal => readLandingMenu('coop_power_plants', {p_action:'access'}, signal))
                 .then(({data,error}) => !error && data?.allowed===true && data.coop_id===runtime.coop_id, () => false) : Promise.resolve(false);
         void coopPlantCheck.then(async coopPlant => {
             if (!isCurrentMenuCheck() || retiredGraceAccess || !monitorMenu) return;
@@ -2964,7 +2996,7 @@ function applyMenuPermissions(user, platformCtx, runtime) {
                 return;
             }
             if (runtime.runtime_profile !== 'legacy_full') return;
-            const {data,error} = await readErpEntry(signal => erpEntryRpc('get_my_power_monitor_entry', undefined, signal));
+            const {data,error} = await readErpEntry(signal => readLandingMenu('get_my_power_monitor_entry', undefined, signal));
             if (!isCurrentMenuCheck() || retiredGraceAccess || error || !data?.allowed) return;
             let target;
             try { target = new URL(data.url); } catch (_) { return; }
