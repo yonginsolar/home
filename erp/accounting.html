@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.241 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.242 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -1002,6 +1002,10 @@
             <div class="col-sm-4"><label class="form-label" for="journalHistoryKeyword">장부 검색</label><input data-erp-query-control type="search" maxlength="200" class="form-control" id="journalHistoryKeyword" placeholder="적요·계정과목·사업·작성자"></div>
             <div class="col-sm-2 d-flex gap-2"><button type="submit" class="btn btn-primary">조회</button><button type="button" class="btn btn-outline-secondary" onclick="CoopAccountingHistory.clear();loadHistory();">해제</button></div>
           </form>
+          <div id="journalDeleteRecovery" class="border rounded p-3 mb-3" hidden>
+              <p id="journalDeleteStatus" class="mb-0" role="status"></p>
+              <button id="journalDeleteResult" type="button" class="btn btn-sm btn-outline-primary mt-2" hidden>삭제 결과 확인</button>
+          </div>
 	      <div id="historyList" class="list-group"></div>
           <div id="journalHistoryStatus" class="small text-muted my-2" role="status"></div>
           <button id="journalHistoryMore" type="button" class="btn btn-outline-primary" hidden onclick="loadHistory({more:true})">이전 내역 더 보기</button>
@@ -11234,8 +11238,22 @@ function confirmSync(type) {
 
 }
 
+let accountingManualDeleteUI=null;
+function getAccountingManualDeleteUI() {
+    if(!accountingManualDeleteUI&&window.CoopAccountingHistory?.createDelete)accountingManualDeleteUI=window.CoopAccountingHistory.createDelete({
+        owner:accountingReadIdentity,client:()=>_supabase,editable:()=>accountingDataAuthorized&&canPerform('accounting.edit'),
+        scope:()=>{const visit=accountingFeatureVisit;return accountingReadScope('tabHistory',{valid:()=>visit===accountingFeatureVisit});},
+        current:accountingReadScopeCurrent,
+        confirm:message=>window.CoopDialog.confirm(message,{title:'전표 삭제'}),
+        alert:(message,title)=>window.CoopDialog.alert(message,{title}),
+        refresh:deleted=>{if(deleted)void refreshDashboard();return loadHistory();}
+    });
+    return accountingManualDeleteUI;
+}
+
 function loadHistory(options = {}) {
     const owner = myInfo;
+    getAccountingManualDeleteUI()?.sync();
     return window.CoopAccountingHistory.load({more:options.more===true,allowHidden:options.allowHidden===true,client:_supabase,owner,
         authorized:accountingDataAuthorized && (canPerform('accounting.view') || canPerform('accounting.edit')),
         currentOwner:()=>accountingDataAuthorized && myInfo===owner && (canPerform('accounting.view') || canPerform('accounting.edit')),
@@ -11414,9 +11432,9 @@ function cleanHistoryDescription(value) {
 function deleteTxByButton(buttonEl) {
     if (!buttonEl) return;
     if (!window.CoopAccountingHistory.isCurrent()) return showAlert('전표를 다시 조회한 뒤 진행해 주세요.');
-    const id = buttonEl.getAttribute('data-id') || '';
+    if(!canPerform('accounting.edit'))return showAlert('수정 권한이 없습니다.');
     const transId = buttonEl.getAttribute('data-trans-id') || '';
-    deleteTx(id, transId);
+    if(transId)getAccountingManualDeleteUI()?.begin(transId,buttonEl);
 }
 
 function withholdingHistoryDateLabel(transId, rows) {
@@ -11647,9 +11665,8 @@ function renderHistoryDouble(rows, completePage = false) {
         } else if (item.classificationStatus === 'reclass-only') {
             classificationBadge = '<span class="badge text-bg-secondary">재분류 전표</span>';
         }
-        const idAttr = escapeHtml(item.id || '');
-        const deleteButton = canPerform('accounting.edit') && !item.deleteLocked && item.actualTransactionCount === 1 && (item.transId || item.id)
-            ? `<button class="btn btn-sm btn-outline-danger" data-history-process data-id="${idAttr}" data-trans-id="${safeTransId}" onclick="deleteTxByButton(this)">전표 삭제</button>`
+        const deleteButton = canPerform('accounting.edit') && !item.deleteLocked && item.actualTransactionCount === 1 && item.transId
+            ? `<button type="button" class="btn btn-sm btn-outline-danger" data-history-process data-trans-id="${safeTransId}" onclick="deleteTxByButton(this)">전표 삭제</button>`
             : '';
         const transMeta = safeRelatedTransIds || safeTransId;
         const dateTransIds = [...new Set([item.transId, ...item.relatedTransIds].filter(Boolean))];
@@ -11758,35 +11775,6 @@ async function editJournalDateByButton(button) {
             await refreshDashboard();
             if (current()) await loadHistory();
         } });
-}
-
-async function deleteTx(id, transId) {
-    if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
-    if (/^(CLOSE-|OPEN-|SAL-)/.test(String(transId || '').trim())) return showAlert('보호된 전표입니다. 결산 또는 급여 업무에서 확인해 주세요.');
-    const current = window.CoopAccountingHistory.guard();
-    if (!current()) return showAlert('전표를 다시 조회한 뒤 진행해 주세요.');
-    if (!transId) {
-        // Trans_ID가 없으면 기존처럼 ID로 삭제 (하위 호환)
-        showConfirm("전표 삭제", "이 라인 1개만 삭제됩니다. 계속하시겠습니까?", async () => {
-            if (!current() || !canPerform('accounting.edit')) return showAlert('전표를 다시 조회한 뒤 진행해 주세요.');
-            const { error } = await _supabase.from('ac_journal').delete().eq('id', id);
-            if (!error) await logAudit('accounting.delete', id, '전표 삭제(단일)', null);
-        });
-        return;
-    }
-
-    showConfirm("전표 삭제", "이 전표와 관련된 모든 분개(차/대변 전체)를 삭제하시겠습니까?", async function() {
-        if (!current() || !canPerform('accounting.edit')) return showAlert('전표를 다시 조회한 뒤 진행해 주세요.');
-        // Trans_ID가 같은 모든 행을 삭제
-        const { error } = await _supabase.from('ac_journal').delete().eq('Trans_ID', transId);
-        if(error) showAlert("오류", /LINKED_MONEY_JOURNAL_LOCKED|CARD_SOURCE_HAS_CANCELLATION/.test(error.message || '') ? '취소·환급과 연결된 전표는 삭제할 수 없습니다. 업무별 입력·카드 환급에서 처리 내역을 확인해 주세요.' :
-            /ACCOUNTING_JOURNAL_.*DELETE_PROTECTED|결산에 포함/.test(error.message || '') ? '마감되었거나 급여에 연결된 전표는 일반 삭제할 수 없습니다. 해당 업무에서 확인해 주세요.' : "삭제 실패");
-        else {
-            await logAudit('accounting.delete', transId, '전표 삭제(전체)', null);
-            loadHistory();
-            refreshDashboard();
-        }
-    });
 }
 
 function openAddModal() {
@@ -12843,7 +12831,7 @@ function fetchLiabilitySum() {
  </div>
 </div>
 <script src="accounting_money_module.js?v=cf-52a61ce3aa365db33e4d5f31d6d09f2d" integrity="sha384-FdlEcLFQw3RYPcAlZD9j6oi6jfcfuyWioX7sbqyHXLhRVfm4vkJuiUvp9W7+lDxo" crossorigin="anonymous"></script>
-<script src="accounting_history.js?v=1.0.3"></script>
+<script src="/erp/accounting_history_v1_1.js?v=cf-65dfe4ece872a77bad6473a63c172141" integrity="sha384-ppGzPtPUvcyPvvyU4wcfAc9XBND6B/21cD31+FCNI3wyEVhaL8uue/KbBacTQKE9" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 </body>
 </html>
