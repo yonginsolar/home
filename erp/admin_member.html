@@ -91,7 +91,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <link rel="stylesheet" href="./tab_workspace.css?v=1.0.0">
   <script src="tab_workspace.js?v=1.0.0" defer></script>
-  <meta name="erp-mobile-revision" content="20261007.2">
+  <meta name="erp-mobile-revision" content="20261209.roster-capital">
   <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
   <script src="/erp/mobile_tasks_v1_1.js?v=cf-3300e8f8a996bda454a187d343a45310" integrity="sha384-bcZCj2gy6AExCQP/1JPN7gQEnvXe8L06UOpBdyxgAJ0Yj8Azs/+kNTAJp2+WqyZV" crossorigin="anonymous" defer></script>
   <meta name="erp-workspace-revision" content="20261010.9">
@@ -113,6 +113,23 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
   </script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="./admin_member_v2.css?v=cf-1d4d6d10f1a2133ed24dabe959bb6508" integrity="sha384-AyXm5JQwvL9rDIv0jxtH8C+o2fLaQ7Ye0tF7/n63xo31mL9bijvRVHz7RkaCgaDN" crossorigin="anonymous">
+  <style>
+    @media screen and (max-width: 991.98px) {
+      body[data-erp-mobile-task="member"] .erp-mobile-roster #memberListBody > tr > td:nth-child(6) > div:first-child {
+        display: none;
+      }
+      body[data-erp-mobile-task="member"] .erp-mobile-roster #memberListBody > tr > td:nth-child(7) {
+        grid-column: 1 / -1;
+      }
+      body[data-erp-mobile-task="member"] .erp-mobile-roster #memberListBody > tr > td:nth-child(7)[data-mobile-label]::before {
+        content: attr(data-mobile-label) " ";
+        display: inline !important;
+        margin: 0;
+        font-size: inherit;
+        font-weight: 500;
+      }
+    }
+  </style>
   <style>
     #tab-site.site-batch-grouped :is(#site-home-mode-tabs,#site-home-task-choices,#site-home-area-picker,.home-visual-area-label){display:none!important}
     #tab-site .site-batch-group-bar{margin-block:0 .65rem}
