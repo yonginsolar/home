@@ -37,6 +37,8 @@
     ['설정 · 시스템', ['btnAdmin','btnCoopSettings','btnInitialSetup','btnPerm','btnAudit','btnRegistryHub','btnPlatform']]
   ].map(([title,ids])=>Object.freeze([title,Object.freeze(ids)])));
   let state = null, generation = 0, panel, list, brand, brandImage, brandSun, toggle, backdrop, returnFocus, orderButton, orderDialog, orderDraft, orderBusy=false;
+  let orderPending=false,orderOperation=null,menuRecoveryAsset;
+  const orderRecoveryPin=document.currentScript?.dataset||{};
   let connections = new WeakMap();
   const authBound = new WeakSet();
   const menuActors = new WeakMap();
@@ -715,64 +717,111 @@
     state.shared.set('erp_get_menu_order',{at:Date.now(),settled:true,promise:Promise.resolve({ok:true,data:confirmed,error:null})});
     state.order=confirmed;state.orderLoaded=true;render();return true;
   }
-  function closeOrder() { if(orderBusy)return; orderDialog?.close();orderDraft=null;orderButton?.focus(); }
+  function closeOrder(){orderDialog?.close();orderDraft=null;orderButton?.focus();}
+  function loadMenuOrderRecovery(){
+    if(window.ErpMenuOrderRecovery)return Promise.resolve(window.ErpMenuOrderRecovery);
+    if(!menuRecoveryAsset)menuRecoveryAsset=new Promise((resolve,reject)=>{
+      const {menuRecoverySrc,menuRecoverySri}=orderRecoveryPin;
+      if(!menuRecoverySrc||!menuRecoverySri){reject(Error('MENU_ORDER_ASSET'));return;}
+      const script=document.createElement('script');script.src=menuRecoverySrc;script.integrity=menuRecoverySri;script.crossOrigin='anonymous';
+      const end=ok=>{
+        clearTimeout(timer);script.onload=script.onerror=null;
+        if(ok&&window.ErpMenuOrderRecovery)resolve(window.ErpMenuOrderRecovery);
+        else{script.remove();reject(Error('MENU_ORDER_ASSET'));}
+      };
+      const timer=setTimeout(()=>end(false),10000);
+      script.onload=()=>end(true);script.onerror=()=>end(false);document.head.append(script);
+    }).catch(error=>{menuRecoveryAsset=null;throw error;});
+    return menuRecoveryAsset;
+  }
+  async function runOrderAction(mode){
+    if(orderBusy||!state?.canOrder)return;
+    const ticket=generation,context=state,coopId=context.runtime.coop_id,client=context.client,actor=menuActors.get(client);
+    const draft=orderDraft?.slice(),op={};
+    const current=()=>orderOperation===op&&ticket===generation&&state===context&&state?.canOrder
+      &&menuActors.get(client)===actor&&context.runtime.coop_id===coopId;
+    const notice=message=>{if(orderDialog?.open)orderDialog.querySelector('.erp-order-status').textContent=message;};
+    orderOperation=op;orderBusy=true;
+    if(orderDialog?.open)renderOrder();
+    if(mode!=='inspect')notice(mode==='confirm'?'저장 결과를 확인하고 있습니다…':'저장 중입니다…');
+    try{
+      const api=await loadMenuOrderRecovery(),key=await api.scope(actor,coopId);
+      if(!current())return;
+      const existing=api.read(key);
+      const wasPending=orderPending;
+      orderPending=!!existing.record||existing.blocked===true;
+      if(mode==='inspect'){
+        if(orderPending)notice('앞선 순서의 저장 결과가 아직 확인되지 않았습니다.');
+        else if(wasPending)notice('조합 공용 순서를 확인했습니다.');
+        return;
+      }
+      const result=mode==='confirm'||orderPending
+        ?await api.confirm(key,{client,current}):await api.save(key,{client,current,order:draft});
+      if(!current())return;
+      orderPending=!!api.read(key).record||result.state==='pending';
+      if(orderPending){notice('저장 여부를 확인하지 못했습니다. 다시 저장하지 않고 결과만 확인합니다.');return;}
+      if(result.state==='rejected'){notice('저장되지 않았습니다. 변경한 순서는 남아 있습니다.');return;}
+      if(!['saved','confirmed','latest'].includes(result.state))return;
+      const saved=result.order||defaultOrder(fullOrder());
+      syncOrder(saved,coopId);
+      if(orderDialog?.open)orderDraft=fullOrder();
+      window.ErpWorkspaceShell?.notifyHomeMenuOrder?.(coopId,saved);
+      notice(result.state==='latest'?'최신 공용 순서를 표시합니다.':result.state==='confirmed'?'공용 순서에 반영된 것을 확인했습니다.':'저장되었습니다.');
+    }catch(_){if(current())notice('순서 저장 도구를 확인하지 못했습니다. 화면을 다시 열어 주세요.');}
+    finally{
+      if(orderOperation===op){
+        const paint=current();orderOperation=null;orderBusy=false;
+        if(paint&&orderDialog?.open&&orderDraft)renderOrder();
+      }
+    }
+  }
   function renderOrder() {
     const rows=orderDialog.querySelector('.erp-order-list'); rows.replaceChildren();
+    const blocked=orderBusy||orderPending||!state?.canOrder;
     const visible=new Map(state.items.map(item=>[item[0],item[1]]));
     const ids=orderDraft.filter(id=>visible.has(id));
     const move=(id,target)=>{
-      if(orderBusy || !visible.has(id) || !visible.has(target))return;
+      if(blocked || !visible.has(id) || !visible.has(target))return;
       const next=ids.slice(),from=next.indexOf(id),to=next.indexOf(target);
       next.splice(from,1);next.splice(to,0,id);
       let index=0;orderDraft=orderDraft.map(item=>visible.has(item)?next[index++]:item);
       renderOrder();orderDialog.querySelector('.erp-order-status').textContent='저장하지 않은 변경사항이 있습니다.';
     };
     ids.forEach((id,index)=>{
-      const row=document.createElement('div');row.className='erp-order-row';row.draggable=!orderBusy;
+      const row=document.createElement('div');row.className='erp-order-row';row.draggable=!blocked;
       const name=document.createElement('strong');name.textContent=visible.get(id);
       const actions=document.createElement('span');actions.className='erp-order-arrows';
       for(const [step,symbol,word] of [[-1,'↑','위로'],[1,'↓','아래로']]) {
         const button=document.createElement('button');button.type='button';button.textContent=symbol;
         button.setAttribute('aria-label',`${visible.get(id)} ${word} 이동`);
-        button.disabled=orderBusy || index+step<0 || index+step>=ids.length;
+        button.disabled=blocked || index+step<0 || index+step>=ids.length;
         button.onclick=()=>move(id,ids[index+step]);actions.append(button);
       }
       row.append(name,actions);rows.append(row);
-      row.addEventListener('dragstart',event=>{if(orderBusy)return event.preventDefault();event.dataTransfer.setData('text/plain',id);});
-      row.addEventListener('dragover',event=>{if(!orderBusy)event.preventDefault();});
+      row.addEventListener('dragstart',event=>{if(blocked)return event.preventDefault();event.dataTransfer.setData('text/plain',id);});
+      row.addEventListener('dragover',event=>{if(!blocked)event.preventDefault();});
       row.addEventListener('drop',event=>{event.preventDefault();move(event.dataTransfer.getData('text/plain'),id);});
     });
-    orderDialog.querySelectorAll('.erp-order-actions button,.erp-order-close').forEach(button=>button.disabled=orderBusy);
-    orderDialog.querySelector('[data-action="save"]').disabled=orderBusy || !state?.canOrder;
+    orderDialog.querySelector('[data-action="reset"]').disabled=blocked;
+    orderDialog.querySelector('[data-action="save"]').disabled=blocked;
+    const confirm=orderDialog.querySelector('[data-action="verify"]');
+    confirm.hidden=!orderPending;confirm.disabled=orderBusy||!state?.canOrder;
   }
   function openOrder() {
-    if(!state?.canOrder || !state.orderLoaded || orderBusy)return;
+    if(!state?.canOrder || !state.orderLoaded || orderDialog?.open)return;
     if(!orderDialog) {
       orderDialog=document.createElement('dialog');orderDialog.className='erp-order-dialog';orderDialog.setAttribute('aria-labelledby','erp-order-title');
-      orderDialog.innerHTML='<div class="erp-order-heading"><h2 id="erp-order-title">메뉴 순서</h2><button type="button" class="erp-order-close" aria-label="메뉴 순서 닫기">×</button></div><p>저장한 순서는 현재 조합의 메뉴와 사이드바에 함께 적용됩니다.</p><div class="erp-order-status" role="status"></div><div class="erp-order-list"></div><div class="erp-order-actions"><button type="button" data-action="reset">가나다순으로</button><button type="button" data-action="cancel">취소</button><button type="button" data-action="save">저장</button></div>';
+      orderDialog.innerHTML='<div class="erp-order-heading"><h2 id="erp-order-title">메뉴 순서</h2><button type="button" class="erp-order-close" aria-label="메뉴 순서 닫기">×</button></div><p>저장한 순서는 현재 조합의 메뉴와 사이드바에 함께 적용됩니다.</p><div class="erp-order-status" role="status"></div><div class="erp-order-list"></div><div class="erp-order-actions"><button type="button" data-action="reset">가나다순으로</button><button type="button" data-action="cancel">취소</button><button type="button" data-action="save">저장</button><button type="button" data-action="verify" hidden>저장 결과 다시 확인</button></div>';
       document.body.append(orderDialog);
       orderDialog.querySelector('.erp-order-close').onclick=closeOrder;
       orderDialog.querySelector('[data-action="cancel"]').onclick=closeOrder;
       orderDialog.addEventListener('cancel',event=>{event.preventDefault();closeOrder();});
       orderDialog.querySelector('[data-action="reset"]').onclick=()=>{orderDraft=defaultOrder(fullOrder());renderOrder();orderDialog.querySelector('.erp-order-status').textContent='저장하면 가나다순으로 적용됩니다.';};
-      orderDialog.querySelector('[data-action="save"]').onclick=async()=>{
-        if(orderBusy || !state?.canOrder)return;
-        const ticket=generation,coopId=state.runtime.coop_id,client=state.client;
-        orderBusy=true;renderOrder();orderDialog.querySelector('.erp-order-status').textContent='저장 중입니다…';
-        try {
-          const {data,error}=await client.rpc('erp_save_menu_order',{p_menu_order:orderDraft.slice(),p_only_if_missing:false});
-          if(error)throw error;
-          const saved=Array.isArray(data?.menu_order)?data.menu_order:Array.isArray(data)?data:null;
-          if(!saved)throw new Error('INVALID_ORDER_RESPONSE');
-          if(ticket!==generation || state?.runtime.coop_id!==coopId)return;
-          syncOrder(saved,coopId);orderDraft=fullOrder();
-          window.ErpWorkspaceShell?.notifyHomeMenuOrder?.(coopId,saved);
-          orderDialog.querySelector('.erp-order-status').textContent='저장되었습니다.';
-        } catch(_) { if(ticket===generation && state)orderDialog.querySelector('.erp-order-status').textContent='저장하지 못했습니다. 변경한 순서는 남아 있습니다. 다시 시도해 주세요.'; }
-        finally {orderBusy=false;if(ticket===generation && state && orderDraft)renderOrder();}
-      };
+      orderDialog.querySelector('[data-action="save"]').onclick=()=>void runOrderAction('save');
+      orderDialog.querySelector('[data-action="verify"]').onclick=()=>void runOrderAction('confirm');
     }
-    orderDraft=fullOrder();orderDialog.querySelector('.erp-order-status').textContent='';renderOrder();orderDialog.showModal();
+    orderDraft=fullOrder();orderDialog.querySelector('.erp-order-status').textContent=orderBusy?'저장 결과를 확인하고 있습니다…':'';
+    renderOrder();orderDialog.showModal();void runOrderAction('inspect');
   }
 
   function setDrawer(open) {
@@ -921,6 +970,7 @@
     if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) { clear(); return; }
     const needsStaffScope = allowedItems(runtime).some(item=>item[0]==='btnAdmin');
     state?.shared.clear();
+    orderDialog?.close();orderDraft=null;orderOperation=null;orderPending=false;orderBusy=false;
     const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,shared:new Map(),painted:new WeakSet(),refreshNeeded:false,
       staffScope:needsStaffScope?'pending':'unneeded'};
     const current = () => ticket === generation && state === context;
@@ -1046,8 +1096,11 @@
     const scope=lease();
     if(!scope?.share)return null;
     const cached=menuRead(context,name,menuArgs[name],renew);
-    return cached.promise.then(value=>lease()?.revision===scope.revision
-      &&context.shared.get(name)===cached ? value : staleMenu());
+    return cached.promise.then(value=>{
+      const latest=lease();
+      return latest?.share&&latest.revision===scope.revision&&context.shared.get(name)===cached
+        ? value : staleMenu();
+    });
   }
 
   function clear() {
@@ -1055,7 +1108,7 @@
     state?.shared.clear();
     generation += 1; state = null; connections = new WeakMap();
     featureSearch?.bindChild(null); featureSearch?.reset();
-    orderDialog?.close();orderDraft=null;
+    orderDialog?.close();orderDraft=null;orderOperation=null;orderPending=false;orderBusy=false;
     if (list) list.replaceChildren();
     if (submenuFrame != null) cancelAnimationFrame(submenuFrame);
     submenuFrame = null; clearSubmenu(); localNavigationRoots = [];
@@ -1100,7 +1153,7 @@
     return promise;
   }
 
-  window.ErpWorkspace = { version: VERSION, connect, clear, getSharedCapabilities, refreshMenuContext, defaultOrder, menuGroups, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
+  window.ErpWorkspace = { version: VERSION, connect, clear, getSharedCapabilities, refreshMenuContext, defaultOrder, menuGroups, syncOrder, loadMenuOrderRecovery, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
   window.addEventListener('pagehide',()=>{
     if(state){state.shared.clear();state.refreshNeeded=true;}
   });

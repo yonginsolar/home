@@ -2340,11 +2340,11 @@
                     if(!current()||popup.closed){popup.close();return;}
                     popup.document.open();popup.document.write(output);popup.document.close();
                 }else if(isBoardMaterial(doc)){
-                    const [{data:fresh},{data:files,error},reader]=await Promise.all([
-                        doc.board_member_copy?window.ERPReadDeadline.run(signal=>readBoardMemberCopy(doc.id,doc.coop_id,signal))
-                          .then(data=>({data})):MinutesService.getMinuteById(doc.id),
-                        supabase.rpc('get_board_meeting_material_files',{p_minute_id:doc.id}),boardReader()
-                    ]);
+                    const [{data:fresh},{data:files,error},reader]=await window.ERPReadDeadline.run(signal=>Promise.all([
+                        doc.board_member_copy?readBoardMemberCopy(doc.id,doc.coop_id,signal)
+                          .then(data=>({data})):MinutesService.getMinuteById(doc.id,{signal}),
+                        supabase.rpc('get_board_meeting_material_files',{p_minute_id:doc.id}).abortSignal(signal),boardReader(signal)
+                    ]));
                     if(!current()||popup.closed){popup.close();return;}
                     if(!fresh?.published_at||!isBoardMaterial(fresh)||error||!Array.isArray(files))throw Error('BOARD_NOT_VISIBLE');
                     popup.document.title=fresh.title||'이사회 자료';
@@ -2470,28 +2470,62 @@
         }
 
         async function openBoardMaterial(doc,targetId,requestVersion,signal){
-            const current=()=>requestVersion===detailRequestVersion&&documentBoxCurrent();
-                // Reuse the batch when coming from the list. A direct link starts its own
-                // lookup in parallel without waiting to render the document on a metadata failure.
-                if(isOriginalBoardMaterial(doc))void readBoardMemberVisibility([targetId],{retry:true});
-                const [{data:files,error},reader,privacy]=await window.ERPReadDeadline.run(deadline=>Promise.all([
-                    supabase.rpc('get_board_meeting_material_files',{p_minute_id:targetId}).abortSignal(deadline),
-                    boardReader(deadline),doc.board_member_copy?null:
-                        supabase.rpc('get_board_original_annex_privacy',{p_minute_id:targetId}).abortSignal(deadline)
-                ]),{signal});
-                if(!current())return;
-                if(error||privacy?.error)throw error||privacy.error;
-                if(!Array.isArray(files))throw Error('BOARD_FILES_UNAVAILABLE');
-                const style=document.createElement('style'),body=document.createElement('div');
-                style.textContent=reader.boardMaterialPrintCss;
-                detailContent.replaceChildren(style,body);
-                documentReaderDisposers.add(reader.renderBoardMaterial(body,{title:doc.title,content:doc.content,files,current,privacy:privacy?.data||[],
-                    loadPdf:(file,options)=>serveBoardPdf(doc,file,options)}));
-                detailContent.dataset.documentType='BOARD_MATERIAL';
-                detailTitle.textContent=`이사회 자료 · ${doc.title||''}`;
-                detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: ${getMinuteVisibilityLabel(doc)}`;
-                setMinuteDetailState();
-                showDocumentActions(doc,'MATERIALS',targetId,requestVersion);
+            const current=()=>!signal?.aborted&&requestVersion===detailRequestVersion&&documentBoxCurrent();
+            if(isOriginalBoardMaterial(doc))void readBoardMemberVisibility([targetId],{retry:true});
+            const reader=await window.ERPReadDeadline.run(deadline=>boardReader(deadline),{signal});
+            if(!current())return;
+            const style=document.createElement('style'),body=document.createElement('div');
+            const annexStatus=document.createElement('div');
+            annexStatus.setAttribute('role','status');annexStatus.className='document-pdf-loader';
+            style.textContent=reader.boardMaterialPrintCss;
+            detailContent.replaceChildren(style,body,annexStatus);
+            const content={title:doc.title,content:doc.content,current,loadPdf:(file,options)=>serveBoardPdf(doc,file,options)};
+            const disposeBody=reader.renderBoardMaterial(body,content);
+            detailContent.dataset.documentType='BOARD_MATERIAL';detailContent.removeAttribute('aria-busy');
+            detailTitle.textContent=`이사회 자료 · ${doc.title||''}`;
+            detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(doc.created_at)} · 공개: ${getMinuteVisibilityLabel(doc)}`;
+            setMinuteDetailState();
+            showDocumentActions(doc,'MATERIALS',targetId,requestVersion);
+
+            let pending=null, disposeFiles=null;
+            documentReaderDisposers.add(()=>{pending?.abort();disposeBody();disposeFiles?.();});
+            async function readAnnexes(){
+                if(!current()||pending)return;
+                const control=new AbortController();pending=control;
+                const active=()=>current()&&pending===control&&!control.signal.aborted;
+                annexStatus.hidden=false;annexStatus.textContent='별첨을 불러오는 중…';
+                try{
+                    const [files,privacy]=await window.ERPReadDeadline.run(deadline=>Promise.all([
+                        supabase.rpc('get_board_meeting_material_files',{p_minute_id:targetId}).abortSignal(deadline),
+                        doc.board_member_copy?null:supabase.rpc('get_board_original_annex_privacy',{p_minute_id:targetId}).abortSignal(deadline)
+                    ]),{signal:control.signal});
+                    if(!active())return;
+                    if(files.error||privacy?.error)throw files.error||privacy.error;
+                    if(!Array.isArray(files.data)||(!doc.board_member_copy&&!Array.isArray(privacy?.data)))throw Error('BOARD_FILES_UNAVAILABLE');
+                    const candidate=document.createElement('div');
+                    const release=reader.renderBoardMaterial(candidate,{...content,files:files.data,privacy:privacy?.data||[]});
+                    const before=body.querySelector(':scope > .board-annexes'),after=candidate.querySelector(':scope > .board-annexes');
+                    if(before&&after){
+                        const original=[...before.querySelectorAll(':scope > details:not(.board-annex-pdf)')];
+                        const replacements=[...after.querySelectorAll(':scope > details:not(.board-annex-pdf)')];
+                        const focused=original.findIndex(el=>el.contains(document.activeElement));
+                        replacements.forEach((el,i)=>{el.open=original[i]?.open===true;});
+                        before.replaceWith(after);
+                        replacements[focused]?.querySelector('summary')?.focus({preventScroll:true});
+                    }else if(after)body.append(after);
+                    disposeFiles?.();disposeFiles=release;
+                    annexStatus.replaceChildren();annexStatus.hidden=true;
+                }catch(error){
+                    if(!active())return;
+                    if(isDetailPermissionError(error)){
+                        annexStatus.textContent='별첨을 열람할 권한을 확인해 주세요.';return;
+                    }
+                    const b=document.createElement('button');b.type='button';b.textContent='별첨 다시 조회';
+                    b.onclick=()=>void readAnnexes();
+                    annexStatus.replaceChildren(document.createTextNode('별첨을 불러오지 못했습니다. '),b);
+                }finally{if(pending===control)pending=null;}
+            }
+            void readAnnexes();
         }
 
         const unreadableMinute='문서를 찾을 수 없거나 열람 권한이 없습니다.';

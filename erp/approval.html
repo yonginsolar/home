@@ -2753,13 +2753,13 @@ async function fetchApprovalExpenseAdjustmentRows(originalDocIds, options = {}) 
     let query = _supabase
         .from('ref_approval')
         .select('id,related_doc_id,doc_type,status,amount,expense_snapshot')
-        .eq('coop_id', getApprovalScopedCoopId())
+        .eq('coop_id', options.coopId || getApprovalScopedCoopId())
         .in('related_doc_id', ids)
         .in('doc_type', Object.values(APPROVAL_EXPENSE_ADJUSTMENT_DOC_TYPES))
         .in('status', APPROVAL_EXPENSE_ADJUSTMENT_ACTIVE_STATUSES);
     const excludeDocId = toPositiveDocId(options.excludeDocId);
     if (excludeDocId) query = query.neq('id', excludeDocId);
-    const { data, error } = await query;
+    const { data, error } = await window.ERPReadDeadline.query(query,options.signal);
     if (error) throw error;
     return Array.isArray(data) ? data : [];
 } // End of fetchApprovalExpenseAdjustmentRows
@@ -2787,12 +2787,16 @@ async function loadApprovalExpenseAdjustmentTargetDoc(targetDocId, adjustmentMod
     if (!safeDocId) return { ok: false, message: '증액·감액할 원결재를 먼저 선택하세요.', targetDoc: null, balance: null };
     if (safeMode === 'new') return { ok: false, message: '증액 또는 감액 구분을 선택하세요.', targetDoc: null, balance: null };
 
-    const { data, error } = await _supabase
+    const coopId=getApprovalScopedCoopId();
+    const query = _supabase
         .from('ref_approval')
         .select('id,created_at,doc_no,doc_type,title,content,amount,status,drafter_id,drafter_name,approval_line,expense_snapshot,related_doc_id')
-        .eq('coop_id', getApprovalScopedCoopId())
+        .eq('coop_id', coopId)
         .eq('id', safeDocId)
         .maybeSingle();
+    const {data,error}=await window.ERPReadDeadline.query(query,options.signal);
+    options.signal?.throwIfAborted();
+    if(error&&options.strictRead)throw error;
     if (error || !data) return { ok: false, message: '원결재 문서를 찾을 수 없습니다.', targetDoc: null, balance: null };
     if (!isApprovalExpenseAdjustmentOriginalDoc(data)) {
         return { ok: false, message: '완료된 일반 지출결의만 증액·감액할 수 있습니다.', targetDoc: null, balance: null };
@@ -2802,7 +2806,8 @@ async function loadApprovalExpenseAdjustmentTargetDoc(targetDocId, adjustmentMod
     }
 
     try {
-        const rows = await fetchApprovalExpenseAdjustmentRows([safeDocId], { excludeDocId: options.excludeDocId });
+        const rows = await fetchApprovalExpenseAdjustmentRows([safeDocId], { excludeDocId: options.excludeDocId,signal:options.signal,coopId });
+        options.signal?.throwIfAborted();
         const balance = calculateApprovalExpenseAdjustmentBalance(data, rows);
         const targetDoc = { ...data, _expense_adjustment_balance: balance };
         if (safeMode === 'decrease' && requestedAmount > balance.available_decrease) {
@@ -2815,6 +2820,7 @@ async function loadApprovalExpenseAdjustmentTargetDoc(targetDocId, adjustmentMod
         }
         return { ok: true, message: '', targetDoc, balance };
     } catch (balanceError) {
+        if(options.strictRead)throw balanceError;
         return { ok: false, message: `원결재 누적 금액을 확인하지 못했습니다: ${balanceError.message}`, targetDoc: null, balance: null };
     }
 } // End of loadApprovalExpenseAdjustmentTargetDoc
@@ -4557,6 +4563,30 @@ async function loadApprovalDraftFromServer(draftId) {
         restoredExpenseCards = cards;
     }
 
+    const payload = draftRow?.form_payload && typeof draftRow.form_payload === 'object' ? draftRow.form_payload : {};
+    const fields = payload?.fields && typeof payload.fields === 'object' ? payload.fields : {};
+    const storedCategory = String(payload?.category || draftRow?.doc_type || document.getElementById('appCategory')?.value || '일반품의').trim() || '일반품의';
+    const restoreAsBusinessTripCancel = isApprovalBusinessTripCancelCategory(storedCategory)
+        || isApprovalBusinessTripCancelDocType(storedCategory)
+        || (storedCategory === '출장신청' && normalizeApprovalBusinessTripRequestMode(fields.business_trip_request_mode) === 'cancel');
+    const category = restoreAsBusinessTripCancel ? '출장신청' : storedCategory;
+    const effectiveCategory = restoreAsBusinessTripCancel ? '출장취소' : category;
+    const restoredAdjustmentMode=normalizeApprovalExpenseAdjustmentMode(fields.expense_adjustment_mode);
+    const restoredRelatedDocId=toPositiveDocId(fields.related_doc_id);
+    const wantsInventory=effectiveCategory==='지출결의'&&restoredAdjustmentMode==='new'
+        &&String(fields.expense_sub_type||'일반').trim()==='일반'&&fields.inventory_purchase_enabled===true;
+    let restoredTarget=null, restoredItems=null;
+    if(effectiveCategory==='지출결의'&&((restoredAdjustmentMode!=='new'&&restoredRelatedDocId)||wantsInventory)){
+        // Resolve required input choices before replacing the current form or File objects.
+        // Do not bind these reads to the currently displayed expense subtype.
+        [restoredTarget,restoredItems]=await window.ERPReadDeadline.run(signal=>Promise.all([
+            restoredAdjustmentMode!=='new'&&restoredRelatedDocId
+                ?loadApprovalExpenseAdjustmentTargetDoc(restoredRelatedDocId,restoredAdjustmentMode,{checkPermission:false,strictRead:true,signal}):null,
+            wantsInventory?readApprovalInventoryRows(signal):null
+        ]),{signal:intent.controller.signal});
+        if(!isApprovalDraftLoadCurrent(intent))return;
+    }
+
     if (wasDraftModalOpen && !draftModalClosedBeforeRestore) {
         intent.detaching=true;
         closeApprovalDraftModal();
@@ -4573,14 +4603,6 @@ async function loadApprovalDraftFromServer(draftId) {
             populateApprovalCardSelect();
         }
 
-        const payload = draftRow?.form_payload && typeof draftRow.form_payload === 'object' ? draftRow.form_payload : {};
-        const fields = payload?.fields && typeof payload.fields === 'object' ? payload.fields : {};
-        const storedCategory = String(payload?.category || draftRow?.doc_type || document.getElementById('appCategory')?.value || '일반품의').trim() || '일반품의';
-        const restoreAsBusinessTripCancel = isApprovalBusinessTripCancelCategory(storedCategory)
-            || isApprovalBusinessTripCancelDocType(storedCategory)
-            || (storedCategory === '출장신청' && normalizeApprovalBusinessTripRequestMode(fields.business_trip_request_mode) === 'cancel');
-        const category = restoreAsBusinessTripCancel ? '출장신청' : storedCategory;
-        const effectiveCategory = restoreAsBusinessTripCancel ? '출장취소' : category;
         approvalDraftRestoreEditorModeHint = shouldPreferHtmlEditorForRestore(effectiveCategory, payload?.body) ? 'html' : '';
 
         const proxyCheckEl = document.getElementById('chkProxy');
@@ -4603,18 +4625,11 @@ async function loadApprovalDraftFromServer(draftId) {
         handleCategoryChange();
 
         if (effectiveCategory === '지출결의') {
-            const restoredAdjustmentMode = normalizeApprovalExpenseAdjustmentMode(fields.expense_adjustment_mode);
             setApprovalExpenseAdjustmentMode(restoredAdjustmentMode, { silent: true });
             handleExpenseAdjustmentModeChange({ keepRelatedDoc: true });
-            const restoredRelatedDocId = toPositiveDocId(fields.related_doc_id);
             if (restoredAdjustmentMode !== 'new' && restoredRelatedDocId) {
-                intent.context=captureApprovalDraftLoadContext();
-                intent.restoring=false;
-                const targetResult = await loadApprovalExpenseAdjustmentTargetDoc(restoredRelatedDocId, restoredAdjustmentMode, { checkPermission: false });
-                if(!isApprovalDraftLoadCurrent(intent))return;
-                intent.restoring=true;
-                if (targetResult.ok && targetResult.targetDoc) {
-                    applyApprovalExpenseAdjustmentTarget(targetResult.targetDoc, targetResult.balance, { keepBody: true });
+                if (restoredTarget?.ok && restoredTarget.targetDoc) {
+                    applyApprovalExpenseAdjustmentTarget(restoredTarget.targetDoc, restoredTarget.balance, { keepBody: true });
                 } else {
                     setApprovalRelatedDocLabel(restoredRelatedDocId, String(fields.related_doc_label || '').trim());
                 }
@@ -4656,19 +4671,13 @@ async function loadApprovalDraftFromServer(draftId) {
         if (document.getElementById('expensePrepaidDate')) document.getElementById('expensePrepaidDate').value = String(fields.expense_prepaid_date || '');
         syncApprovalExpenseDateUi();
         const inventoryPurchaseEnabledEl = document.getElementById('inventoryPurchaseEnabled');
-        if (inventoryPurchaseEnabledEl) inventoryPurchaseEnabledEl.checked = fields.inventory_purchase_enabled === true;
-        syncApprovalInventoryPurchaseVisibility();
-        if (inventoryPurchaseEnabledEl?.checked) {
-            const inventoryRestoreContext = captureApprovalExpenseLookupContext();
-            const inventoryRestoreRevision = approvalComposerInputRevision;
-            intent.context=captureApprovalDraftLoadContext();
-            intent.restoring=false;
-            await loadApprovalInventoryItems(false);
-            if(!isApprovalDraftLoadCurrent(intent))return;
-            intent.restoring=true;
-            if (!isApprovalExpenseLookupContextCurrent(inventoryRestoreContext)
-                || inventoryRestoreRevision !== approvalComposerInputRevision) return;
+        if (inventoryPurchaseEnabledEl) inventoryPurchaseEnabledEl.checked = wantsInventory;
+        syncApprovalInventoryPurchaseVisibility({skipFetch:true});
+        if (inventoryPurchaseEnabledEl?.checked && restoredItems) {
             const inventoryPurchaseItemEl = document.getElementById('inventoryPurchaseItem');
+            const lookup=captureApprovalExpenseLookupContext();
+            acceptApprovalInventoryRows(restoredItems,inventoryPurchaseItemEl,lookup,fields.inventory_purchase_item_id);
+            syncApprovalInventoryReadUi();
             const inventoryPurchaseQuantityEl = document.getElementById('inventoryPurchaseQuantity');
             const inventoryPurchaseUnitCostEl = document.getElementById('inventoryPurchaseUnitCost');
             if (inventoryPurchaseItemEl) inventoryPurchaseItemEl.value = String(fields.inventory_purchase_item_id || '').trim();
@@ -9075,6 +9084,27 @@ function getApprovalInventoryFlight(context) {
     }),flight.controller)).finally(()=>approvalInventoryFlights.delete(flight));
     return flight.promise;
 }
+function validateApprovalInventoryRows(result) {
+    if(result?.error)throw Object.assign(new Error('INVENTORY_ITEMS_UNAVAILABLE'),result.error,{status:result.status||result.error.status});
+    const items=result?.data?.items;
+    if(!Array.isArray(items)||items.some(item=>!item||!String(item.id||'').trim())
+        ||new Set(items.map(item=>String(item.id))).size!==items.length)throw Error('INVALID_INVENTORY_ITEMS');
+    return items;
+}
+async function readApprovalInventoryRows(signal){
+    const pending=_supabase.rpc('festival_receipts_admin',{p_action:'inventory_items_for_approval',p_data:{}});
+    return validateApprovalInventoryRows(await window.ERPReadDeadline.query(pending,signal));
+}
+function acceptApprovalInventoryRows(items,select,context,preferred=select?.value) {
+    if(!select)return;
+    const previous=String(preferred||'').trim(),firstList=approvalInventoryListScope!==context.actor;
+    approvalInventoryItems=items;approvalInventoryListScope=context.actor;
+    const options=[new Option(items.length?'입고 물품 선택':'등록된 물품 없음',''),...items.map(item=>new Option(`${String(item.name||'물품')} (${String(item.unit||'개')})`,String(item.id)))];
+    const unchanged=options.length===select.options.length&&options.every((o,i)=>o.value===select.options[i].value&&o.textContent===select.options[i].textContent);
+    if(!unchanged)select.replaceChildren(...options);
+    select.value=items.some(item=>String(item.id)===previous)?previous:firstList&&items.length===1?String(items[0].id):'';
+    approvalInventoryItemsLoaded=true;approvalInventoryVerifiedContext=context;approvalInventoryReadMessage='';
+}
 
 function getApprovalInventoryPurchaseCalculation() {
     const quantity = Math.trunc(Number(ERPNumberInput.raw(document.getElementById('inventoryPurchaseQuantity')?.value) || 0));
@@ -9147,18 +9177,8 @@ async function loadApprovalInventoryItems(force = false) {
     read.promise=(async()=>{try{
         const result=await Promise.race([getApprovalInventoryFlight(context),new Promise(resolve=>{read.cancel=()=>resolve(null);})]);
         if(!current() || !result)return [];
-        if(result.error)throw result.error;
-        const items=result.data?.items;
-        if(!Array.isArray(items) || items.some(item=>!item || !String(item.id||'').trim())
-            || new Set(items.map(item=>String(item.id))).size!==items.length)throw new Error('INVALID_INVENTORY_ITEMS');
-        const previous=String(select.value||'').trim();
-        approvalInventoryItems=items;approvalInventoryListScope=scope;
-        const options=[new Option(items.length?'입고 물품 선택':'등록된 물품 없음',''),...items.map(item=>new Option(`${String(item.name||'물품')} (${String(item.unit||'개')})`,String(item.id)))];
-        const unchanged=options.length===select.options.length && options.every((o,i)=>o.value===select.options[i].value && o.textContent===select.options[i].textContent);
-        if(!unchanged)select.replaceChildren(...options);
-        if(items.some(item=>String(item.id)===previous))select.value=previous;
-        else select.value=firstList&&items.length===1?String(items[0].id):'';
-        approvalInventoryItemsLoaded=true;approvalInventoryVerifiedContext=context;
+        const items=validateApprovalInventoryRows(result);
+        acceptApprovalInventoryRows(items,select,context);
         return items;
     }catch(error){
         if(!current())return [];
@@ -9180,7 +9200,7 @@ async function loadApprovalInventoryItems(force = false) {
     syncApprovalInventoryReadUi();return read.promise;
 }
 
-function syncApprovalInventoryPurchaseVisibility() {
+function syncApprovalInventoryPurchaseVisibility(options = {}) {
     const wrap = document.getElementById('divInventoryPurchase');
     const mainType = getCurrentDraftMainType();
     const expenseMode = String(document.getElementById('expenseSubType')?.value || '일반').trim();
@@ -9191,10 +9211,10 @@ function syncApprovalInventoryPurchaseVisibility() {
         const enabled = document.getElementById('inventoryPurchaseEnabled');
         if (enabled) enabled.checked = false;
     }
-    handleApprovalInventoryPurchaseToggle();
+    handleApprovalInventoryPurchaseToggle(options);
 }
 
-function handleApprovalInventoryPurchaseToggle() {
+function handleApprovalInventoryPurchaseToggle(options = {}) {
     const enabled = document.getElementById('inventoryPurchaseEnabled')?.checked === true;
     syncApprovalExpenseItems();
     const fields = document.getElementById('inventoryPurchaseFields');
@@ -9205,7 +9225,7 @@ function handleApprovalInventoryPurchaseToggle() {
         approvalInventoryFinalAmountManual = false;
     }
     approvalInventoryWasEnabled = enabled;
-    if (enabled) void loadApprovalInventoryItems(false);
+    if (enabled && !options.skipFetch) void loadApprovalInventoryItems(false);
     syncApprovalInventoryPurchaseCalculation();
 }
 

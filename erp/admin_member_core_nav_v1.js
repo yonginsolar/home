@@ -7731,7 +7731,7 @@ async function startMemberExportPinLazy() {
     } catch (_) { if(owner===memberDetailOwner())myAlert('PIN 설정을 불러오지 못했습니다. 다시 눌러 주세요.','warning'); }
 }
 
-let legacyReferralBound=false;
+let legacyReferralBound=false,legacyReferralAssetRead=null;
 async function prepareLegacyMemberReferral() {
     if(legacyReferralBound||g_adminMemberRuntime?.platform_features?.legacy_referral_admin!==true)return;
     await window.AdminMemberAssets.ensureFeature('referral');
@@ -7745,6 +7745,19 @@ async function prepareLegacyMemberReferral() {
         openLedger(){switchTab('funds-manage',{initialFundsTab:'funds-usage-ledger-tab'});}
     });
     legacyReferralBound=true;
+}
+function refreshLegacyMemberReferral(roster){
+    const status=document.getElementById('memberReferralLoadError');
+    const button=status?.querySelector('button');
+    const current=()=>isCurrentMemberRosterRead(roster)&&g_adminMemberRuntime?.platform_features?.legacy_referral_admin===true;
+    if(status){status.hidden=true;if(button){button.onclick=null;button.disabled=false;}}
+    if(!current()||legacyReferralBound)return;
+    if(!legacyReferralAssetRead)legacyReferralAssetRead=Promise.resolve().then(prepareLegacyMemberReferral)
+        .finally(()=>{legacyReferralAssetRead=null;});
+    void legacyReferralAssetRead.catch(()=>{
+        if(!current()||!status||!button)return;
+        status.hidden=false;button.onclick=()=>{if(current())refreshLegacyMemberReferral(roster);};
+    });
 }
 
 function switchTab(tabName, options = {}) {
@@ -8282,7 +8295,7 @@ async function fetchMembers(options = {}) {
         let request = _supabase.rpc('get_admin_member_page_v3', params);
         if (typeof request.abortSignal === 'function') request = request.abortSignal(read.controller.signal);
         const [{data,error,status}]=await Promise.race([
-            Promise.all([request,window.AdminMemberAssets.ensureFeature('roster'),prepareLegacyMemberReferral()]),deadline
+            Promise.all([request,window.AdminMemberAssets.ensureFeature('roster')]),deadline
         ]);
         if (!isCurrentMemberRosterRead(read)) return false;
         if (error) throw Object.assign(new Error(error.message || 'ROSTER_READ_FAILED'), { code: error.code, status: status || error.status });
@@ -8298,6 +8311,7 @@ async function fetchMembers(options = {}) {
             return fetchMembers();
         }
         g_members = list.map(m => normalizeAdminMemberRow(m, m.total_capital || 0));
+        refreshLegacyMemberReferral(read);
 
         // 3. 화면 렌더링
         if (!g_members.length) {
