@@ -1,6 +1,6 @@
 /*
-Version: v1.9.5
-Change: 2026-12-05 - Pass a cancellation signal to optional picker reads.
+Version: v1.9.6
+Change: 2026-12-10 - Sign meeting PDFs in one authorized Storage request.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=1.0.3';
@@ -174,8 +174,76 @@ function pendingPdfCleanups(owner) {
   }).map(([,row])=>({...row,cleanup_pending:true}));
 }
 
-async function createPdfAttachmentSignedUrl(storagePath, expiresIn = 1800) {
-  return await supabase.storage.from(MEETING_PACKAGE_FILE_BUCKET).createSignedUrl(storagePath, expiresIn);
+export function meetingPdfAccessDenied(error) {
+  return [error,error?.error,error?.cause,error?.originalError].some(reason=>{
+    if(!reason)return false;
+    const status=Number(reason.statusCode??reason.status);
+    const code=String(reason.code??'');
+    const message=String(typeof reason==='string'?reason:reason.message??'');
+    return status===401||status===403||/^(401|403|42501|access_?denied|unauthorized|forbidden)$/i.test(code)
+      || /^\s*(401|403|42501|access[ _]?denied|unauthorized|forbidden|permission denied|insufficient privilege)\b/i.test(message)
+      || /violates row.level security/i.test(message);
+  });
+}
+
+function pdfSigningBucket(signal) {
+  signal?.throwIfAborted();
+  const bucket=supabase.storage.from(MEETING_PACKAGE_FILE_BUCKET);
+  // In the pinned SDK signing options do not accept a signal. from() creates a
+  // fresh bucket API; bind only its existing authenticated fetch to this read.
+  if(signal&&typeof bucket.fetch==='function'){
+    const authenticatedFetch=bucket.fetch.bind(bucket);
+    bucket.fetch=(resource,options)=>{
+      signal.throwIfAborted();return authenticatedFetch(resource,{...options,signal});
+    };
+  }
+  return bucket;
+}
+
+async function createPdfAttachmentSignedUrl(storagePath, expiresIn = 1800, {signal}={}) {
+  const result=await pdfSigningBucket(signal).createSignedUrl(storagePath,expiresIn);
+  signal?.throwIfAborted();
+  return result;
+}
+
+async function createPdfAttachmentSignedUrls(storagePaths, expiresIn = 1800, {signal}={}) {
+  const paths=[...new Set((storagePaths||[]).filter(path=>typeof path==='string'&&path.length))];
+  const data=new Map(),failures=new Map();
+  signal?.throwIfAborted();
+  if(!paths.length)return {data,failures,error:null};
+  const bucket=pdfSigningBucket(signal);
+  if(typeof bucket.createSignedUrls==='function'){
+    let result;
+    try {result=await bucket.createSignedUrls(paths,expiresIn);}
+    catch(error){signal?.throwIfAborted();result={error};}
+    signal?.throwIfAborted();
+    const error=result?.error;
+    if(meetingPdfAccessDenied(error))return {data,failures,error};
+    // Do not turn a timed-out/overloaded batch into a burst of individual calls.
+    if(error&&![404,405,501].includes(Number(error.statusCode??error.status))
+      && !/^(?:not implemented|method not allowed|(?:batch|multiple) sign(?:ing)? (?:not supported|unavailable))\b/i.test(String(error.message||'')))return {data,failures,error};
+    if(Array.isArray(result?.data)){
+      const requested=new Set(paths);
+      for(const row of result.data){
+        if(!requested.has(row?.path))continue;
+        if(meetingPdfAccessDenied(row.error)||meetingPdfAccessDenied(row))return {data:new Map(),failures,error:row.error||row};
+        if(!row.error&&row.signedUrl)data.set(row.path,row.signedUrl);
+      }
+    }
+  }
+  // Only missing rows fall back. Check access before issuing the next request.
+  for(const path of paths){
+    if(data.has(path))continue;
+    signal?.throwIfAborted();
+    let result;
+    try {result=await bucket.createSignedUrl(path,expiresIn);}
+    catch(error){signal?.throwIfAborted();result={error};}
+    signal?.throwIfAborted();
+    if(meetingPdfAccessDenied(result?.error))return {data:new Map(),failures,error:result.error};
+    if(result?.data?.signedUrl)data.set(path,result.data.signedUrl);
+    else failures.set(path,result?.error||new Error('별첨 PDF 주소를 확인하지 못했습니다.'));
+  }
+  return {data,failures,error:null};
 }
 
 async function createPackage(payload,current) {
@@ -351,5 +419,6 @@ export const MeetingPackageService = {
   acknowledgePdfAttachment,
   deletePdfAttachment,
   pendingPdfCleanups,
-  createPdfAttachmentSignedUrl
+  createPdfAttachmentSignedUrl,
+  createPdfAttachmentSignedUrls
 };

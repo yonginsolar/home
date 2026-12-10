@@ -1,6 +1,6 @@
 /*
-Version: v1.0.4
-Change: 2026-12-10 - Report bytes received while preparing PDF attachments for print.
+Version: v1.0.5
+Change: 2026-12-10 - Encode printable PDF pages as asynchronous Blobs.
 Dependency: Mozilla PDF.js 6.3.289 (vendored, Apache-2.0).
 */
 import * as pdfjsLib from './vendor/pdfjs/pdf.mjs';
@@ -58,8 +58,24 @@ export async function inspectPdfFile(file) {
   }
 }
 
+function encodeCanvasBlob(canvas,quality,signal) {
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(signal.reason);
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort',abort,{once:true});
+    const finish=()=>signal?.removeEventListener('abort',abort);
+    try {
+      canvas.toBlob(blob=>{
+        finish();
+        if(signal?.aborted){abort();return;}
+        if(blob)resolve(blob);else reject(new Error('PDF 페이지 이미지를 만들지 못했습니다.'));
+      },'image/jpeg',quality);
+    }catch(error){finish();reject(error);}
+  });
+}
+
 export async function renderPdfUrlToImages(url, {
-  targetWidth = 1600, quality = 0.92, onProgress, onDownloadProgress, onDownloadComplete, signal
+  targetWidth = 1600, quality = 0.92, output = 'dataUrl', onProgress, onDownloadProgress, onDownloadComplete, signal
 } = {}) {
   let bytes;
   try {
@@ -105,12 +121,11 @@ export async function renderPdfUrlToImages(url, {
       try {
         await drawing.promise;
         signal?.throwIfAborted();
-        images.push({
-          pageNumber,
-          width: canvas.width,
-          height: canvas.height,
-          dataUrl: canvas.toDataURL('image/jpeg', quality)
-        });
+        const width=canvas.width,height=canvas.height;
+        const content=output==='blob'?{blob:await encodeCanvasBlob(canvas,quality,signal)}
+          :{dataUrl:canvas.toDataURL('image/jpeg',quality)};
+        signal?.throwIfAborted();
+        images.push({pageNumber,width,height,...content});
       } finally {
         signal?.removeEventListener('abort', cancelDrawing);
         page.cleanup();
