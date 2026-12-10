@@ -71,10 +71,12 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
     const certificateAssets = Object.freeze([
         Object.freeze({src:new URL("../shared/certificate_template_v1_4.js",document.baseURI).href,integrity:"sha384-DLwS+eif/ZQnZGWHRE/3nrMFdh95ueJFAFPKK0Jwmy4o6g9J0SAIfdiDoPtr4BE/",ready:()=>root.CoopCertificateTemplate?.version==='1.4.0'}),
         Object.freeze({src:new URL("../cert_generator_print_v2.js",document.baseURI).href,integrity:"sha384-gkrKKIJ/NAACYBWbUOsLowl64dTt5QROXuexTr8XQm3Dn5zEPtquOh9q004B2GNU",ready:()=>typeof root.generateContributionCert==='function'}),
-        Object.freeze({src:new URL("../shared/contribution_cert_preview_v1_4.js",document.baseURI).href,integrity:"sha384-X/C5ik7JW9c6jRFFqO1QkP4lVN7MIFzgZWnElaxDYUjWPIw0Ttfd/CwxNKYdzZl4",ready:()=>typeof root.ContributionCertPreview?.start==='function'}),
+        Object.freeze({src:new URL("../shared/contribution_cert_preview_v1_4_1.js?v=cf-d11e4e444943b10af7c7e99f69c51950",document.baseURI).href,integrity:"sha384-kXzxYLcaMCgMIkcATcWb1MRQ0vE6QGi71+bLX4u/7FBd8HzEOh3slO38uQXMmryg",ready:()=>typeof root.ContributionCertPreview?.start==='function'}),
         Object.freeze({src:new URL("../shared/member_confirmation.js?v=20261101-preparation-1",document.baseURI).href,integrity:"sha384-nJXE/bM/+Wzg3jFb0o9Y9fu2+Zu72iBYh2AdNuARSCUD0VvQVpT4OSzEUMVKXK3D",ready:()=>typeof root.MemberConfirmation?.open==='function'})
     ]);
     const address = Object.freeze({src:'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'});
+    const writeReceiptAsset = Object.freeze({src:new URL("../shared/erp_request_receipt_v1.js?v=cf-766776673f93edec9df1eb93ba021f78",document.baseURI).href,
+        integrity:"sha384-u3qKgkf4XhKTzrobi0t24KGKGw4s/27aZxZuyYlTsZUoaqLirqPKrf6ziysdzuZM",ready:()=>typeof root.CoopWriteReceipt?.create==='function'});
     const pending = new Map();
     const groups=Object.freeze({
       "site": [
@@ -201,6 +203,7 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
     const ensureNoticeTools = () => Promise.all([media(3),media(4)]);
     const ensureActivityPhotoViewer = () => ensureAsset('SITE_5',siteAssets[5],siteAssets[5].ready);
     function ensureCertificatePreview() { return Promise.all(certificateAssets.map((a,i)=>ensureAsset('CERTIFICATE_'+i,a,a.ready))); }
+    function ensureWriteReceipt() { return ensureAsset('WORK_RESULT',writeReceiptAsset,writeReceiptAsset.ready); }
     function ensureAddress() { return ensureAsset('ADDRESS',address,()=>typeof root.daum?.Postcode==='function'); }
     function ensureMemberImportExamples() {
         const asset={src:new URL('member_import_examples.js?v=1.0.0',document.baseURI).href,
@@ -286,7 +289,7 @@ Object.freeze({src: new URL('site_inline_editor.js?v=20261120-inline-ai-1', docu
             card.appendChild(retry);
         }
     }
-    root.AdminMemberAssets = Object.freeze({ ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureFeature, ensureDashboard, ensureDashboardPresentation, ensureSite, ensureSiteLegal, showBootFailure });
+    root.AdminMemberAssets = Object.freeze({ ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureWriteReceipt, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureFeature, ensureDashboard, ensureDashboardPresentation, ensureSite, ensureSiteLegal, showBootFailure });
     const params=new URLSearchParams(root.location.search);
     if((!params.has('scope')||params.get('scope')==='member_admin')&&(!params.has('tab')||params.get('tab')==='dashboard')&&!params.has('entry'))
         void ensureDashboard().catch(()=>{});

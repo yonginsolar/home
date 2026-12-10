@@ -8907,7 +8907,7 @@ document.getElementById('donationTab')?.addEventListener('shown.bs.tab',()=>{
 });
 
 function memberFundFields() {
-    return ['fund-date','fund-amount','fund-note','fund-depositor','fund-method'].map(id => document.getElementById(id)).filter(Boolean);
+    return ['fund-date','fund-amount','fund-note','fund-depositor','fund-method','rejoin-fund-reason'].map(id => document.getElementById(id)).filter(Boolean);
 }
 function memberFundSnapshot() {
     return memberFundFields().map(node => [node.id,node.value]);
@@ -9030,11 +9030,19 @@ function syncMemberFundDraftStatus() {
     }
     const remove=document.getElementById('btn-fund-delete');
     if (remove) remove.disabled = !state || !state.id || state.busy || state.uncertain || !isCurrentMemberFund(state);
+    syncRejoinCapitalEditorUi(state);
 }
 window.addEventListener('storage',event=>{
     if(event.key?.startsWith('coop.member.capital.result.v1:')&&isCurrentMemberFund())syncMemberFundDraftStatus();
+    if(event.key?.startsWith('coop.erp.result.rejoin-capital.v1:')){
+        if(isCurrentMemberFund())syncMemberFundDraftStatus();
+        void updateRejoinCapitalRecoveryHint();
+    }
 });
 function clearMemberFundDrafts() {
+    memberFundState?.rejoinRead?.abort();
+    ++rejoinRecoveryRead;
+    const recovery=document.getElementById('rejoin-fund-recovery');if(recovery)recovery.hidden=true;
     memberFundDrafts.clear(); memberFundState=null;
     document.querySelectorAll('#fundEditorModal input,#fundEditorModal select,#fundEditorModal button').forEach(node=>{node.disabled=true;});
 }
@@ -9042,8 +9050,198 @@ document.getElementById('fundEditorModal')?.addEventListener('input',captureMemb
 document.getElementById('fundEditorModal')?.addEventListener('change',captureMemberFundDraft);
 document.getElementById('fundEditorModal')?.addEventListener('hide.bs.modal',event=>{
     if (memberFundState?.busy && !memberFundState.completed) {event.preventDefault();return;}
+    memberFundState?.rejoinRead?.abort();
     captureMemberFundDraft();
 });
+
+const rejoinReceiptPrefix='coop.erp.result.rejoin-capital.v1:';
+let rejoinRecoveryRead=0, rejoinRecoveryBusy=false;
+function rejoinCapitalController(owner,member) {
+    return window.CoopWriteReceipt.create('rejoin-capital',[...JSON.parse(owner),member],{
+        validMeta:meta=>Object.keys(meta).length===1&&Number.isSafeInteger(meta.capital)&&meta.capital>0,
+        verify:(value,key)=>['correct','cancel'].includes(value.operation)&&Number(value.capital_id)===key.capital&&value.member_uid===member
+    });
+}
+function anyRejoinCapitalReceipt(){
+    try {for(let i=0;i<localStorage.length;i++)if(localStorage.key(i)?.startsWith(rejoinReceiptPrefix))return true;}
+    catch (_) { /* The editor will check storage availability before a write. */ }
+    return false;
+}
+async function updateRejoinCapitalRecoveryHint() {
+    const button=document.getElementById('rejoin-fund-recovery');if(!button)return;
+    const version=++rejoinRecoveryRead;
+    const owner=memberDetailOwner(),member=String(g_current_member_id||'');
+    if(!owner||!member||!anyRejoinCapitalReceipt()){button.hidden=true;return;}
+    try {
+        await window.AdminMemberAssets.ensureWriteReceipt();
+        const controller=await rejoinCapitalController(owner,member);
+        if(version===rejoinRecoveryRead)button.hidden=memberDetailOwner()!==owner||String(g_current_member_id||'')!==member||!controller.read().entry;
+    }catch(_){if(version===rejoinRecoveryRead)button.hidden=true;}
+}
+function syncRejoinCapitalEditorUi(state) {
+    const alert=document.getElementById('rejoin-fund-note'),remove=document.getElementById('btn-fund-delete');
+    const retry=document.getElementById('rejoin-fund-reload'),cancel=document.getElementById('rejoin-fund-cancel');
+    const reason=document.getElementById('rejoin-fund-reason-wrap'),save=document.getElementById('fund-save-button');
+    if(!alert||!remove||!retry||!cancel||!reason||!save)return;
+    const capital=state?.type==='capital'&&!!state.id;
+    const entry=state?.rejoinReceipt?.read(),recovering=!!entry?.entry&&entry.entry.capital===Number(state.id);
+    const control=state?.rejoinControl,linked=control?.kind==='linked',ordinary=control?.kind==='ordinary'&&!recovering;
+    const editing=linked&&!control.posted&&['active','pending'].includes(control.term)&&!recovering&&!entry?.entry&&!entry?.blocked;
+    remove.hidden=capital&&!ordinary;retry.hidden=!capital||control?.kind!=='failed';
+    reason.hidden=!capital||!editing;cancel.hidden=!capital||!editing;
+    retry.disabled=!!state?.busy;cancel.disabled=!!state?.busy||!!state?.completed;
+    if(capital&&!ordinary){
+        save.textContent=recovering?'입금 결과 확인':'정정 저장';
+        save.disabled=!!state.busy||!!state.completed||(!recovering&&!editing);
+    }
+    const msg=!capital||ordinary?'':state.rejoinMessage || (recovering?'이전 입금 정정·취소 결과를 먼저 확인해 주세요.'
+        : entry?.entry?'다른 입금의 처리 결과를 조합원 상세에서 먼저 확인해 주세요.'
+        : !control?'입금 내역을 확인하고 있습니다.'
+        : control.kind==='failed'?'입금 내역을 확인하지 못했습니다.'
+        : control.kind==='missing'?'이 입금 내역이 변경되었거나 없어졌습니다. 최신 목록을 확인해 주세요.'
+        : control.kind==='review'?'가입 기간과 연결된 입금 근거를 확인해야 합니다.'
+        : control.posted?'전표에 반영된 입금은 회계에서 먼저 정정해 주세요.'
+        : control.term==='archived'?'종료된 가입 기간의 첫 입금은 변경할 수 없습니다.'
+        : entry?.blocked?'이 브라우저에서 처리 결과를 보관할 수 없습니다.'
+        : '재가입 첫 입금');
+    alert.textContent=msg;alert.hidden=!msg;
+}
+async function readRejoinCapitalControl(state=memberFundState) {
+    if(!activeNewCapitalEditor(state)||state.type!=='capital'||!state.id||state.busy)return;
+    state.rejoinRead?.abort();
+    const active=new AbortController();state.rejoinRead=active;state.rejoinControl=null;state.rejoinMessage='';syncMemberFundDraftStatus();
+    const live=()=>activeNewCapitalEditor(state)&&state.rejoinRead===active&&!active.signal.aborted;
+    try{
+        await window.ERPReadDeadline.run(()=>window.AdminMemberAssets.ensureWriteReceipt(),{signal:active.signal});
+        if(!live())return;
+        state.rejoinReceipt=await rejoinCapitalController(state.owner,state.member);
+        if(!live())return;
+        const recover=state.rejoinReceipt.read().entry;
+        if(recover?.capital===Number(state.id)){state.rejoinControl={kind:'linked'};return;}
+        const r=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+            _supabase.rpc('erp_get_rejoin_capital_control',{p_member:state.member,p_capital:Number(state.id)}).retry(false),signal),{signal:active.signal});
+        if(!live())return;
+        if(r.error||!['ordinary','linked','review','missing'].includes(r.data?.kind))throw Error('REJOIN_LEDGER_CONTEXT');
+        state.rejoinControl=r.data;
+    }catch(_){if(live())state.rejoinControl={kind:'failed'};}
+    finally{if(live()){state.rejoinRead=null;syncMemberFundDraftStatus();}}
+}
+function rejoinCapitalRpc(action,owner,member,entry,proof={}){
+    const [,coop]=JSON.parse(owner);
+    return _supabase.rpc('erp_rejoin_capital_request',{p_action:action,p_coop:coop,p_member:member,p_capital:entry.capital,p_request:entry.request,...proof});
+}
+function rejoinCapitalMessage(outcome){
+    if(outcome.state==='not_received')return '이전 요청은 접수되지 않았습니다. 내용을 확인하고 다시 처리할 수 있습니다.';
+    if(outcome.state==='processing')return '이전 요청을 처리 중입니다. 잠시 뒤 결과를 다시 확인해 주세요.';
+    if(outcome.error?.message==='REJOIN_CAPITAL_ALREADY_USED')return '이 입금 이후 발급·거래·알림 기록이 있어 바로 취소할 수 없습니다. 연결된 업무를 먼저 확인해 주세요.';
+    if(outcome.error?.message==='REJOIN_CAPITAL_POSTED_OR_LINKED')return '전표나 다른 업무에 연결된 입금입니다. 기존 연결을 먼저 정정해 주세요.';
+    if(outcome.error?.message==='REJOIN_CAPITAL_INVALID')return '금액과 입금일을 확인해 주세요. 입금일은 이전 가입 종료일 이후부터 오늘까지 가능합니다.';
+    if(outcome.error?.message==='REJOIN_CAPITAL_NOTIFICATION_PENDING')return '연결된 알림을 처리 중입니다. 완료 후 다시 확인해 주세요.';
+    if(outcome.state==='rejected'||outcome.state==='not_sent')return '정정·취소하지 않았습니다. 입금 상태와 사유를 확인해 주세요.';
+    if(outcome.state==='none'||outcome.state==='cancelled')return '다른 화면에서 결과를 확인했다면 최신 입금 내역을 확인해 주세요.';
+    return '결과를 확인하지 못했습니다. 같은 작업을 다시 보내지 않고 입금 결과를 확인해 주세요.';
+}
+async function refreshRejoinCapitalMember(owner,member,memberTextId) {
+    const revision=g_member_detail_revision;
+    const live=()=>memberDetailOwner()===owner&&String(g_current_member_id||'')===member&&g_member_detail_revision===revision
+        && !window.frameElement?.hidden;
+    if(!live())return;
+    void loadMemberFunds(member,memberTextId,true);void loadDashboard();
+    try {
+        const [,coop]=JSON.parse(owner);
+        const r=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(_supabase.from('coop_members')
+            .select('id,coop_id,member_id,status,join_date').eq('id',member).eq('coop_id',coop).maybeSingle(),signal));
+        if(!live()||r.error||r.data?.member_id!==memberTextId||r.data.coop_id!==coop)return;
+        const status=String(r.data.status||''), statusEl=document.getElementById('md-status'), editor=memberDetailEditState;
+        g_current_member_row.status=status;
+        const cached=findCachedAdminMember(member);if(cached)cached.status=status;
+        if(statusEl&&isCurrentMemberDetailEditor(editor)){
+            if(statusEl.value===(new Map(editor.baseline).get('md-status')||''))statusEl.value=status;
+            editor.baseline=editor.baseline.map(([id,value])=>[id,id==='md-status'?status:value]);
+            if(statusEl.value===status)window.ErpWorkspaceResume?.checkpoint(statusEl);
+            retainMemberDetailEdit();
+        }else if(statusEl)statusEl.value=status;
+        applyConfirmedAdminMemberJoinDate(member,memberTextId,r.data.join_date);
+        if(Array.isArray(g_members))renderMemberTable(g_members);
+    }catch(_){/* Ledger and dashboard refresh do not depend on detail repaint. */}
+}
+async function checkRejoinCapitalFromSummary(){
+    if(rejoinRecoveryBusy)return;
+    const button=document.getElementById('rejoin-fund-recovery'), owner=memberDetailOwner(),member=String(g_current_member_id||'');
+    const textId=String(g_current_member_row?.member_id||''),revision=g_member_detail_revision;
+    const live=()=>!!owner&&memberDetailOwner()===owner&&String(g_current_member_id||'')===member&&g_member_detail_revision===revision
+        &&!window.frameElement?.hidden&&document.getElementById('memberDetailModal')?.classList.contains('show');
+    if(!button||!live())return;
+    rejoinRecoveryBusy=true;button.disabled=true;
+    try{
+        await window.AdminMemberAssets.ensureWriteReceipt();
+        const receipt=await rejoinCapitalController(owner,member);
+        if(!live())return;
+        const outcome=await receipt.check(live,key=>rejoinCapitalRpc('result',owner,member,key));
+        if(!live())return;
+        if(outcome.state==='saved'&&(receipt.release(outcome.entry)||!receipt.read().entry)){
+            myAlert(outcome.data.operation==='cancel'?'재가입 첫 입금을 취소했습니다.':'재가입 첫 입금을 정정했습니다.');
+            void refreshRejoinCapitalMember(owner,member,textId);
+        }else myAlert(rejoinCapitalMessage(outcome),'warning');
+    }catch(_){if(live())myAlert('입금 결과를 확인하지 못했습니다. 다시 확인해 주세요.','warning');}
+    finally{rejoinRecoveryBusy=false;button.disabled=false;void updateRejoinCapitalRecoveryHint();}
+}
+async function processRejoinCapital(state, action, values){
+    const live=()=>activeNewCapitalEditor(state);
+    if(!live()||state.busy||state.completed||!state.rejoinReceipt)return;
+    const receipt=state.rejoinReceipt, pending=receipt.read(),id=Number(state.id);
+    if(pending.blocked||(pending.entry&&pending.entry.capital!==id))return;
+    if(!pending.entry&&(!action||state.rejoinControl?.kind!=='linked'||state.rejoinControl.posted
+        ||!['active','pending'].includes(state.rejoinControl.term)))return;
+    captureMemberFundDraft();
+    state.busy=true;state.checking=!!pending.entry;state.rejoinMessage='';syncMemberFundDraftStatus();
+    const inputs=memberFundFields().map(node=>[node,node.disabled]);
+    inputs.forEach(([node])=>{node.disabled=true;});
+    let needControl=false;
+    try{
+        const outcome=pending.entry?await receipt.check(live,key=>rejoinCapitalRpc('result',state.owner,state.member,key))
+            :await receipt.start({capital:id},live,key=>rejoinCapitalRpc(action,state.owner,state.member,key,
+                {p_expected:state.source,p_values:values}));
+        if(!live())return;
+        if(outcome.state==='saved'&&(receipt.release(outcome.entry)||!receipt.read().entry)){
+            state.completed=true;memberFundDrafts.delete(state.key);
+            memberFundFields().forEach(node=>window.ErpWorkspaceResume?.checkpoint(node));
+            void refreshRejoinCapitalMember(state.owner,state.member,state.memberTextId);
+            runAfterFundEditorClosed(()=>{if(isCurrentMemberFund(state)&&!window.frameElement?.hidden)
+                myAlert(outcome.data.operation==='cancel'?'재가입 첫 입금을 취소했습니다.':'재가입 첫 입금을 정정했습니다.');});
+        }else if(outcome.state==='conflict'){
+            needControl=true;
+            // Release busy before the existing conflict dialog reads the editor.
+            state.busy=false;
+            resolveMemberFundConflict(state,outcome.data.current);
+        }else{
+            state.rejoinMessage=rejoinCapitalMessage(outcome);
+            needControl=outcome.state==='not_received'||outcome.state==='rejected';
+        }
+    }catch(_){if(live())state.rejoinMessage='입금 결과를 확인하지 못했습니다. 다시 확인해 주세요.';}
+    finally{
+        state.busy=false;state.checking=false;
+        if(isCurrentMemberFund(state)){
+            inputs.forEach(([node,disabled])=>{node.disabled=disabled;});
+            captureMemberFundDraft();syncMemberFundDraftStatus();
+            if(needControl&&live()){const msg=state.rejoinMessage;void readRejoinCapitalControl(state).then(()=>{
+                if(live()&&msg){state.rejoinMessage=msg;syncMemberFundDraftStatus();}
+            });}
+        }
+        void updateRejoinCapitalRecoveryHint();
+    }
+}
+function cancelRejoinCapital(){
+    const state=memberFundState;
+    if(!activeNewCapitalEditor(state)||state.busy||state.completed||state.rejoinControl?.kind!=='linked'||state.rejoinReceipt?.read().entry)return;
+    const reason=document.getElementById('rejoin-fund-reason').value.trim();
+    if(!reason){document.getElementById('rejoin-fund-reason').focus();return myAlert('취소 사유를 입력해 주세요.','warning');}
+    const snapshot=JSON.stringify(memberFundSnapshot()),active=state.rejoinControl.term==='active';
+    myConfirm(active?'재가입 첫 입금을 취소하고 조합원을 입금 대기 상태로 되돌릴까요?':'재가입 첫 입금을 취소할까요?',()=>{
+        if(!activeNewCapitalEditor(state)||state.busy||JSON.stringify(memberFundSnapshot())!==snapshot)return;
+        return processRejoinCapital(state,'cancel',{reason});
+    });
+}
 
 function clearMemberDetailEdits() {
     cancelMemberConsultRead(true);
@@ -10627,7 +10825,7 @@ let adminCertificatePreparationEpoch = 0;
 function invalidateAdminCertificatePreparation() {
     adminCertificatePreparationEpoch++;
     const run = adminIssueDocRun;
-    if (run?.phase !== 'preparation') return;
+    if (!run) return;
     run.cancelPreparation?.();
     run.preview?.close();
     if (adminIssueDocRun === run) {
@@ -10768,7 +10966,7 @@ async function hideIssueDocForPreview(run, isCurrent) {
     });
 }
 
-async function submitIssueDoc() {
+async function submitIssueDoc({checkOnly=false}={}) {
     const typeEl = document.getElementById('issue-doc-type');
     const modeEl = document.getElementById('issue-amount-mode');
     const dateEl = document.getElementById('issue-cutoff-date');
@@ -10799,7 +10997,9 @@ async function submitIssueDoc() {
         && String(g_adminMemberRuntime?.coop_id || '').trim() === coopId
         && adminCertificateAuthId === authId
         && (!window.frameElement || !window.frameElement.hidden);
-    let preview;
+    let preview, recovering=checkOnly;
+    const again=()=>submitIssueDoc({checkOnly:true});
+    const issueAgain=()=>submitIssueDoc();
     const authorize = async () => {
         const [identity, access] = await Promise.all([
             _supabase.auth.getUser(), _supabase.rpc('get_my_erp_runtime')
@@ -10816,19 +11016,12 @@ async function submitIssueDoc() {
             throw Object.assign(new Error('로그인 계정, 조합 또는 발급 권한이 변경되었습니다. 다시 열어주세요.'), {code:'CERTIFICATE_CONTEXT_CHANGED'});
         }
     };
-    if (adminIssueDocBusy && adminIssueDocRun?.phase === 'preparation' && adminIssueDocRun.preview && !adminIssueDocRun.preview.isCurrent()) {
+    if (adminIssueDocBusy && adminIssueDocRun?.preview && !adminIssueDocRun.preview.isCurrent()) {
         const previous=adminIssueDocRun;previous.preview?.close();
         if(adminIssueDocRun===previous){adminIssueDocRun=null;adminIssueDocBusy=false;}
     }
-    if (adminIssueDocBusy) {
-        const run=adminIssueDocRun;
-        if(run?.phase==='issuance' && !run.preview?.isCurrent() && !run.waiting?.isCurrent()) {
-            run.waiting=window.ContributionCertPreview.start({isCurrent:current});
-            run.waiting.fail('발급 결과를 확인하고 있습니다.');
-        }
-        return;
-    }
-    const run={phase:'preparation',preview:null,waiting:null};
+    if (adminIssueDocBusy) return;
+    const run={preview:null};
     adminIssueDocRun=run;
     adminIssueDocBusy = true;
     const submitEl = document.getElementById('issue-doc-submit');
@@ -10837,7 +11030,8 @@ async function submitIssueDoc() {
     if (submitEl) submitEl.disabled = true;
 
     try {
-        await window.AdminMemberAssets?.ensureCertificatePreview?.();
+        await Promise.all([window.AdminMemberAssets?.ensureCertificatePreview?.(),
+            docType==='donation'?null:window.AdminMemberAssets?.ensureWriteReceipt?.()]);
         if (!current() || adminIssueDocRun!==run) return;
         if (docType === 'donation' && settingsWasOpen && !settingsModal.classList.contains('show')) return;
         if (!window.ContributionCertPreview) throw new Error('증명서 미리보기를 준비하지 못했습니다. 새로고침 후 다시 시도해 주세요.');
@@ -10847,7 +11041,7 @@ async function submitIssueDoc() {
             isCurrent: current, authorize,
             ...(docType==='donation'?{title:'기부금 수령 확인서',returnFocus:document.getElementById('member-detail-donation-certificate-button')}:{}),
             onClose:()=>{
-                if(run.phase==='preparation' && adminIssueDocRun===run){
+                if(adminIssueDocRun===run){
                     adminIssueDocRun=null;adminIssueDocBusy=false;
                     if(submitEl)submitEl.disabled=false;
                 }
@@ -10856,6 +11050,20 @@ async function submitIssueDoc() {
         run.preview=preview;
         await preview.read(authorize);
         if (!preview.isCurrent()) return;
+        const live=()=>preview.isCurrent()&&adminIssueDocRun===run;
+        let receipt, outcome;
+        if(docType!=='donation'){
+            receipt=await preview.read(()=>window.CoopWriteReceipt.certificate(_supabase,{actor:authId,coop:coopId,member:memberData.id}));
+            if(!live())return;
+            const pending=receipt.read();
+            recovering=checkOnly||!!pending.entry;
+            if(pending.blocked)return preview.fail('이 브라우저에서 발급 결과를 확인할 수 없습니다. 저장 설정을 확인해 주세요.',{retry:again});
+            if(recovering){
+                preview.fail('기존 증명서 발급 결과를 확인하고 있습니다.');
+                outcome=await receipt.check(live);
+                if(outcome.state!=='saved')return window.CoopWriteReceipt.showCertificateResult(preview,outcome,again,issueAgain);
+            }
+        }
         if (docType === 'donation') await preview.read(ensureCertGeneratorReady);
         if (!preview.isCurrent()) return;
         if (docType === 'donation' && typeof window.jspdf?.jsPDF !== 'function') {
@@ -10870,7 +11078,7 @@ async function submitIssueDoc() {
             periodFrom,
             periodTo
         );
-        const amount = await preview.read(calculateAmount);
+        const amount = outcome ? Number(outcome.data.amount) : await preview.read(calculateAmount);
         if (!preview.isCurrent()) return;
         if (!amount || amount <= 0) {
             throw new Error(docType === 'donation'
@@ -10929,29 +11137,25 @@ async function submitIssueDoc() {
             await preview.read(authorize);
             if (!preview.isCurrent()) return;
 
-            run.phase='issuance';
-            const { data: cert, error } = await _supabase.rpc('issue_contribution_certificate', {
-                p_member_id: memberData.member_id,
-                p_amount: amount
-            });
-            if (error) throw error;
-            if (!preview.isCurrent()) return;
-            if (!cert?.cert_number) throw new Error('증명서 발급 번호를 확인하지 못했습니다. 다시 시도해 주세요.');
-
-            run.phase='preparation';
+            if(!outcome){
+                outcome=await receipt.issue(live,amount,mode==='cutoff'?cutoffDate:null);
+                if(outcome.state!=='saved')return window.CoopWriteReceipt.showCertificateResult(preview,outcome,again,issueAgain);
+                recovering=true;
+            }
+            const cert=outcome.data, issueDate=cert.display_date, confirmedAmount=Number(cert.amount);
             await preview.read(authorize);
-            if (!preview.isCurrent()) return;
-            const issueDate = mode === 'cutoff' ? cutoffDate : new Date();
-            const certificateMember = Object.hasOwn(cert,'member_join_date') ? {...memberData,join_date:cert.member_join_date} : memberData;
-            const element = buildContributionCertificatePreview(certificateMember, amount, cert.cert_number, companyProfile, issueDate);
+            if (!live()) return;
+            const certificateMember = {...memberData,join_date:cert.member_join_date};
+            const element = buildContributionCertificatePreview(certificateMember, confirmedAmount, cert.cert_number, companyProfile, issueDate);
             await preview.presentHtml({element,createPdf:async()=>{
                 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
                 await ensureCertGeneratorReady();
                 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
-                return generateContributionCert(certificateMember, amount, cert.cert_number, chairmanName, _supabase, {
+                return generateContributionCert(certificateMember, confirmedAmount, cert.cert_number, chairmanName, _supabase, {
                     output:'preview',issueDate,coopId,requireSeal:true,companyProfile
                 });
             }});
+            if(live())receipt.release(outcome.entry);
             return;
         }
 
@@ -10961,7 +11165,8 @@ async function submitIssueDoc() {
         CoopSafeLog.error("[erp/admin_member] operation failed", e);
         if (preview) {
             if (preview.isCurrent()) {
-                if(e?.code==='CERTIFICATE_PREPARATION_TIMEOUT')preview.fail('증명서 준비가 지연되고 있습니다. 다시 확인해 주세요.',{retry:submitIssueDoc});
+                if(e?.code==='CERTIFICATE_PREPARATION_TIMEOUT')preview.fail('증명서 준비가 지연되고 있습니다. 다시 확인해 주세요.',{retry:recovering?again:issueAgain});
+                else if(recovering)preview.fail('이전에 발급한 증명서를 열지 못했습니다. 발급 결과를 다시 확인해 주세요.',{retry:again});
                 else preview.fail('증명서 준비 실패: ' + (e?.message || '다시 시도해 주세요.'));
             }
             else if (e?.code === 'CERTIFICATE_CONTEXT_CHANGED') myAlert(e.message, 'warning');
@@ -10977,7 +11182,6 @@ async function submitIssueDoc() {
             adminIssueDocRun=null;adminIssueDocBusy=false;
             if (submitEl) submitEl.disabled = false;
         }
-        run.waiting?.fail('발급 상태를 다시 확인해 주세요.',{retry:submitIssueDoc});
     }
 }
 
@@ -11212,7 +11416,13 @@ async function saveMemberBasic() {
             const patch = memberBasicPatch(editState, updates);
             requestStarted = true;
             const { data: savedJoinDetails, error: basicError } = await _supabase.rpc('update_member_details_secure_v5', patch);
-            if (basicError) throw basicError;
+            if (basicError) {
+                if(basicError.message==='REJOIN_PROFILE_NEEDS_NEW_DEPOSIT')
+                    throw Object.assign(new Error('재가입 첫 입금을 등록한 뒤 정상 전환해 주세요.'),{code:basicError.code});
+                if(basicError.message==='REJOIN_PROFILE_DATE_FOLLOWS_DEPOSIT')
+                    throw Object.assign(new Error('현재 가입일은 재가입 첫 입금 내역에서 정정해 주세요.'),{code:basicError.code});
+                throw basicError;
+            }
             if (!isCurrentMemberDetailEditor(editState)) return;
             if (savedJoinDetails?.outcome === 'conflict') {
                 conflict = savedJoinDetails;
@@ -11778,6 +11988,7 @@ function openFundEditor(type, rowDataStr) {
     if (!owner || !member || window.frameElement?.hidden || memberFundState?.busy || !['capital','donation'].includes(type)
         || (type==='donation' && isAdminMemberSiteProfile())) return;
     captureMemberFundDraft();
+    memberFundState?.rejoinRead?.abort();
     let record=null;
     try {record=rowDataStr ? JSON.parse(decodeURIComponent(rowDataStr)) : null;}
     catch (_) {return myAlert('내역을 불러오지 못했습니다. 다시 열어주세요.','error');}
@@ -11801,6 +12012,7 @@ function openFundEditor(type, rowDataStr) {
         : getAdminMemberKstDateString();
     document.getElementById('fund-amount').value = '';
     document.getElementById('fund-note').value = '';
+    const rejoinReason=document.getElementById('rejoin-fund-reason');if(rejoinReason)rejoinReason.value='';
     g_fundDonationJournalCompleted = false;
     g_fundDonationOriginalNote = ''; g_fundDonationInitialMemo = '';
     const journalWrap = document.getElementById('fund-journal-status-wrap');
@@ -11858,7 +12070,7 @@ function openFundEditor(type, rowDataStr) {
         baseline:memberFundSnapshot(),busy:false,uncertain:false,completed:false,
         firstDeposit:['','승인대기'].includes(String(g_current_member_row?.status??'').trim()),
         journalCompleted:g_fundDonationJournalCompleted,journalOriginal:g_fundDonationOriginalNote,journalMemo:g_fundDonationInitialMemo};
-    memberFundState=held ? {...held,busy:false,completed:false} : state;
+    memberFundState=held ? {...held,busy:false,completed:false,rejoinControl:null,rejoinRead:null,rejoinReceipt:null,rejoinMessage:''} : state;
     if (held) {
         if (type==='donation') setMemberFundMethod(new Map(held.values).get('fund-method'));
         for (const [id,value] of held.values) {const node=document.getElementById(id);if(node)node.value=value;}
@@ -11868,6 +12080,11 @@ function openFundEditor(type, rowDataStr) {
     }
     syncMemberFundDraftStatus();
     modalEl.style.zIndex = 2000;
+    if(type==='capital'&&state.id){
+        const visiting=memberFundState;
+        if(modalEl.classList.contains('show'))void readRejoinCapitalControl(visiting);
+        else modalEl.addEventListener('shown.bs.modal',()=>void readRejoinCapitalControl(visiting),{once:true});
+    }
     bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
 
@@ -12125,6 +12342,7 @@ async function retryMemberCapitalNotificationStatus(button) {
 }
 
 async function loadMemberFunds(uuid, textId, reset=false) {
+    void updateRejoinCapitalRecoveryHint();
     const read = beginMemberDetailRead('funds', uuid);
     const actor = String(adminCertificateAuthId || ''), coop = String(g_adminMemberRuntime?.coop_id || '');
     if (!isCurrentMemberDetailRead(read)) return;
@@ -12220,6 +12438,7 @@ async function loadMemberFunds(uuid, textId, reset=false) {
 async function deleteFundData() {
     const state=memberFundState, modal=document.getElementById('fundEditorModal');
     if (!isCurrentMemberFund(state) || !state.id || state.busy || state.uncertain || window.frameElement?.hidden || !modal?.classList.contains('show')) return;
+    if(state.type==='capital'&&state.rejoinControl?.kind!=='ordinary')return;
     const before=JSON.stringify(memberFundSnapshot());
     myConfirm('이 내역을 삭제할까요?',async()=>{
         if (!isCurrentMemberFund(state) || state.busy || state.uncertain || window.frameElement?.hidden || !modal.classList.contains('show')) return;
@@ -12231,6 +12450,10 @@ async function deleteFundData() {
             const {data,error}=await _supabase.rpc('admin_apply_member_fund_secure',memberFundRequest(state,'delete',{}));
             if (!isCurrentMemberFund(state)) return;
             if (error) {
+                if(error.message==='REJOIN_CAPITAL_USE_CORRECTION_OR_CANCEL'){
+                    queueMicrotask(()=>void readRejoinCapitalControl(state));
+                    myAlert('재가입 첫 입금은 정정·취소에서 처리해 주세요.','warning');return;
+                }
                 if (!error.code || /fetch|network|timeout/i.test(String(error.code))) state.uncertain=true;
                 myAlert('삭제하지 못했습니다. '+error.message,'error');return;
             }
@@ -12830,6 +13053,20 @@ async function saveFundData() {
     if (!isCurrentMemberFund(state) || state.busy || state.uncertain || window.frameElement?.hidden
         || !document.getElementById('fundEditorModal')?.classList.contains('show')) return;
     const store=newCapitalRequestStore(state),receipt=store?.read();
+    if(state.type==='capital'&&state.id){
+        const pending=state.rejoinReceipt?.read().entry;
+        if(pending?.capital===Number(state.id))return processRejoinCapital(state,null,null);
+        if(state.rejoinControl?.kind!=='ordinary'&&state.rejoinControl?.kind!=='linked')return;
+        if(state.rejoinControl.kind==='linked'){
+            const reason=document.getElementById('rejoin-fund-reason').value.trim();
+            const amount=Number(ERPNumberInput.raw(document.getElementById('fund-amount').value));
+            const date=document.getElementById('fund-date').value;
+            if(!Number.isSafeInteger(amount)||amount<=0||!date)return myAlert('입금일과 금액을 확인해 주세요.','warning');
+            if(!reason){document.getElementById('rejoin-fund-reason').focus();return myAlert('정정 사유를 입력해 주세요.','warning');}
+            return processRejoinCapital(state,'correct',{amount,date,reason,note:document.getElementById('fund-note').value,
+                depositor:document.getElementById('fund-depositor').value});
+        }
+    }
     if(receipt?.blocked)return;
     if(receipt?.entry)return saveOrCheckNewCapital(state,store,receipt.entry);
     // 1. 폼 데이터 수집
@@ -12882,6 +13119,10 @@ async function saveFundData() {
     showLoading(false);
 
     if (error) {
+        if(error.message==='REJOIN_CAPITAL_USE_CORRECTION_OR_CANCEL'){
+            queueMicrotask(()=>void readRejoinCapitalControl(state));
+            myAlert('재가입 첫 입금은 정정·취소에서 처리해 주세요.','warning');return;
+        }
         if (!error.code || /fetch|network|timeout/i.test(String(error.code))) state.uncertain=true;
         myAlert(error.message==='REJOIN_CAPITAL_DATE_OUTSIDE_ADMISSION'
             ?'재가입 입금일은 이전 가입 기간 종료일보다 앞서거나 오늘보다 늦을 수 없습니다.'
