@@ -1,6 +1,6 @@
 /*
-Version: v1.0.3
-Change: 2026-12-10 - Allow print preparation to cancel PDF reads and rendering.
+Version: v1.0.4
+Change: 2026-12-10 - Report bytes received while preparing PDF attachments for print.
 Dependency: Mozilla PDF.js 6.3.289 (vendored, Apache-2.0).
 */
 import * as pdfjsLib from './vendor/pdfjs/pdf.mjs';
@@ -58,10 +58,32 @@ export async function inspectPdfFile(file) {
   }
 }
 
-export async function renderPdfUrlToImages(url, { targetWidth = 1600, quality = 0.92, onProgress, signal } = {}) {
-  const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal });
-  if (!response.ok) throw new Error(`첨부 PDF를 불러오지 못했습니다. (${response.status})`);
-  const { dispose, document: pdf } = await openPdf(new Uint8Array(await response.arrayBuffer()), signal);
+export async function renderPdfUrlToImages(url, {
+  targetWidth = 1600, quality = 0.92, onProgress, onDownloadProgress, onDownloadComplete, signal
+} = {}) {
+  let bytes;
+  try {
+    const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal });
+    if (!response.ok) throw Object.assign(new Error(`첨부 PDF를 불러오지 못했습니다. (${response.status})`), {status:response.status});
+    // Keep the browser's buffering path, but report actual bytes (not a synthetic heartbeat).
+    const body = onDownloadProgress && response.body ? response.body.pipeThrough(new TransformStream({
+      transform(chunk, stream) {
+        signal?.throwIfAborted();
+        if (chunk.byteLength) onDownloadProgress(chunk.byteLength);
+        stream.enqueue(chunk);
+      }
+    }), {signal}) : null;
+    bytes = new Uint8Array(await (body ? new Response(body) : response).arrayBuffer());
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error?.name === 'TypeError' || error?.name === 'NetworkError') {
+      throw Object.assign(new Error('첨부 PDF 연결이 끊겼습니다.'), {code:'PDF_DOWNLOAD_INTERRUPTED'});
+    }
+    throw error;
+  }
+  signal?.throwIfAborted();
+  onDownloadComplete?.();
+  const { dispose, document: pdf } = await openPdf(bytes, signal);
   const images = [];
   try {
     if (pdf.numPages < 1 || pdf.numPages > 100) throw new Error('PDF 쪽수는 1쪽 이상 100쪽 이하여야 합니다.');

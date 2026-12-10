@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.21.13
-Change: 2026-12-10 - 회의자료 인쇄 준비의 취소·재시도 및 별첨 대기 제한.
+Version: v1.21.14
+Change: 2026-12-10 - 회의자료 별첨 전송·재시도, 연속 쪽번호와 PDF 여백 정리.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
@@ -12,12 +12,12 @@ import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, c
 import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=20261208-board-scenario-2';
 import { approvedBusinessPlan, businessComparison } from './meeting_business_report_v1.js';
 import { assemblyBaseOptions, assemblyDecisionTypes, assemblyMinutePlan, encodeAssemblyMinutePlan, currentBaseOrder, agendaSkeleton, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
-import { hasBoardScenarioBody, chooseBoardScenario, unifiedScenarioTitle, scenarioBodyForDisplay, scenarioBodyForPrint, boardScenarioPrintNotes, scenarioNotesPrintHtml, boardScenarioNotesPrintCss } from './board_scenario_shared.js?v=20261208-2';
+import { hasBoardScenarioBody, chooseBoardScenario, unifiedScenarioTitle, scenarioBodyForDisplay, scenarioBodyForPrint, boardScenarioPrintNotes, scenarioNotesPrintHtml, boardScenarioNotesPrintCss } from './board_scenario_shared.js?v=cf-fd4503361ef984221d086c4333801bba';
 import { SIGNATURE_PREVIEW_BUCKET } from './signature_preview.js?v=1.0.0';
 
 const printPdfRenderer = {
-  path:'../shared/pdf-page-renderer.js?v=cf-e3cca28c8c0d1a6e716f708210d1d310',
-  integrity:'sha384-3Kfv9+UDFfZt1t3Zvc7x2NSe/N1Q00MD+A4hpastDyy+W1zrACCjZxq4/DSRUf8B'
+  path:'../shared/pdf-page-renderer.js?v=cf-5cb2cb1d9ab5a91ef66863758af40c34',
+  integrity:'sha384-jCM/vXao8w3RnZGQexmK9MxJLhk66yo9MHg1y/E/QIJO2c5+xV+FupqL2MdANKdZ'
 };
 let pdfRendererRequest = null;
 let pdfRendererAttempt = 0;
@@ -133,10 +133,13 @@ function boardScenarioSelection(documents=state.documents,{ownDraft=documents===
 function activeDocumentRow(type=state.activeDocument) {
   return isScenarioDocument(type)&&state.current?.meeting_type==='BOARD' ? boardScenarioSelection().row : state.documents.get(type);
 }
+function meetingScenarioNotes(html,agendas=state.agendas){
+  return boardScenarioPrintNotes(state.current,agendas,html,document,{materialsHtml:state.documents.get('MATERIALS')?.content_html});
+}
 function renderScenarioNotesPrintOption() {
   const option=$('includeScenarioNotesOption');
   if(option)option.hidden=!isScenarioDocument()
-    ||!boardScenarioPrintNotes(state.current,state.agendas,activeDocumentRow()?.content_html).length;
+    ||!meetingScenarioNotes(activeDocumentRow()?.content_html).length;
 }
 function openGuidedStage(id,stage,kind,{replaceEntry=false}={}) {
   const href=window.ErpBoardFlow?.url(id,stage,kind);
@@ -770,71 +773,141 @@ async function hydrateSignaturePreviews(root, expiresIn = 900, signal) {
 }
 
 async function renderPrintAttachment(render, url, attempt, report) {
+  attempt.check();
   const file = new AbortController();
-  const stop = () => file.abort();
-  attempt.signal.addEventListener('abort', stop, { once:true });
-  let timer, stalled=false;
-  const watchProgress = () => {
-    clearTimeout(timer);
-    timer=setTimeout(()=>{stalled=true;stop();},10000);
+  const stop = () => file.abort(attempt.signal.reason);
+  const timeout = () => file.abort(Object.assign(Error('PDF_PRINT_TIMEOUT'),{code:'ERP_READ_TIMEOUT'}));
+  let idle, renderLimit, onStop;
+  const stopped=new Promise((_,reject)=>{
+    onStop=()=>reject(file.signal.reason);
+    file.signal.addEventListener('abort',onStop,{once:true});
+  });
+  const watchProgress=()=>{
+    attempt.check();file.signal.throwIfAborted();
+    clearTimeout(idle);idle=setTimeout(timeout,10_000);
   };
+  attempt.signal.addEventListener('abort',stop,{once:true});
   try {
-    attempt.check();
     watchProgress();
-    return await window.ERPReadDeadline.run(signal => render(url, {
-      signal, onProgress:(page,total)=>{
-        attempt.check();signal.throwIfAborted();watchProgress();report(page,total);
-      }
-    }), {signal:file.signal,timeoutMs:120000});
-  } catch(error) {
-    if(stalled)throw Object.assign(Error('PDF_PRINT_TIMEOUT'),{code:'ERP_READ_TIMEOUT'});
-    throw error;
+    const task=Promise.resolve().then(()=>render(url,{
+      signal:file.signal,
+      onDownloadProgress:bytes=>{watchProgress();report.download(bytes);},
+      onDownloadComplete:()=>{
+        // There is no total transfer deadline while bytes are still arriving.
+        watchProgress();renderLimit=setTimeout(timeout,120_000);report.render();
+      },
+      onProgress:()=>watchProgress()
+    }));
+    return await Promise.race([task,stopped]);
   } finally {
-    clearTimeout(timer);
+    clearTimeout(idle);clearTimeout(renderLimit);
     attempt.signal.removeEventListener('abort',stop);
+    file.signal.removeEventListener('abort',onStop);
   }
 }
 
+function retryablePrintAttachment(error) {
+  const status=Number(error?.statusCode??error?.status);
+  return status===408||status===429||(status>=500&&status<600)
+    ||['ERP_READ_TIMEOUT','PDF_DOWNLOAD_INTERRUPTED'].includes(error?.code)
+    ||['StorageUnknownError','TypeError','NetworkError'].includes(error?.name);
+}
+
 async function injectPdfAttachmentPages(wrapper, rows, {board,agendas,attempt}) {
+  const ready=attempt.preparedAttachments, retried=attempt.retriedAttachments;
   if(board)syncBoardPdfMarkers(wrapper,rows,agendas);
-  if (!rows.length) return;
-  attempt.stage('별첨 PDF 도구');
-  const { renderPdfUrlToImages } = await getPdfRenderer(attempt.signal);
-  attempt.check();
-  const insertionPoints = new Map();
+  if(!rows.length){ready.clear();retried.clear();return;}
   if(board)orderMeetingAnnexes(wrapper,agendas);
   if(rows.some(row=>row.inherited)&&!board&&!wrapper.querySelector('[data-chapter-id="carryover-appendix"]')){
     const appendix=document.createElement('section');appendix.dataset.chapterId='carryover-appendix';appendix.innerHTML='<h2>이전 회의 첨부 자료</h2>';wrapper.append(appendix);
   }
-  for (const attachment of rows) {
-    const marker=board?[...wrapper.querySelectorAll('.board-pdf-annex')].find(n=>n.dataset.boardPdfId===attachment.id):null;
-    const chapterId = String(attachment.insert_after_chapter_id || '');
-    const anchor = board ? null : insertionPoints.get(chapterId)
-      || wrapper.querySelector(`[data-chapter-id="${CSS.escape(chapterId)}"]`);
-    if (!anchor&&!marker&&!board) continue;
-    const label=`「${attachment.title || '첨부 PDF'}」`;
-    attempt.stage(`${label} 열기`);
-    const signed = await attempt.read(() => MeetingPackageService.createPdfAttachmentSignedUrl(attachment.storage_path, 1800));
-    if (signed.error || !signed.data?.signedUrl) throw Error('MEETING_PRINT_PDF_UNAVAILABLE');
-    attempt.stage(`${label} 페이지 준비`);
-    const images = await renderPrintAttachment(renderPdfUrlToImages, signed.data.signedUrl, attempt,
-      (page,total)=>attempt.stage(`${label} ${page}/${total}쪽 준비`));
+  const markers=new Map();
+  if(board)for(const node of wrapper.querySelectorAll('.board-pdf-annex')){
+    if(!markers.has(node.dataset.boardPdfId))markers.set(node.dataset.boardPdfId,node);
+  }
+  const plan=rows.flatMap(attachment=>{
+    const chapterId=String(attachment.insert_after_chapter_id||'');
+    const anchor=board?null:wrapper.querySelector(`[data-chapter-id="${CSS.escape(chapterId)}"]`);
+    if(!anchor&&!board)return [];
+    const key=JSON.stringify([attachment.id,attachment.storage_path,attachment.sha256,attachment.file_size,attachment.updated_at]);
+    return [{attachment,chapterId,anchor,marker:markers.get(attachment.id),key}];
+  });
+  const keys=new Set(plan.map(item=>item.key));
+  for(const key of ready.keys())if(!keys.has(key))ready.delete(key);
+  for(const key of retried)if(!keys.has(key))retried.delete(key);
+  if(!plan.length)return;
+
+  const pending=[...new Map(plan.filter(item=>!ready.has(item.key)).map(item=>[item.key,item])).values()];
+  if(pending.length){
+    attempt.stage('별첨 PDF 도구');
+    const { renderPdfUrlToImages } = await getPdfRenderer(attempt.signal);
     attempt.check();
-    let insertionPoint = marker||anchor;
-    images.forEach((image, index) => {
-      const section = document.createElement('section');
-      section.className = 'meeting-chapter chapter-pdf-attachment';
-      section.dataset.pdfAttachmentId = attachment.id;
-      section.dataset.pdfPage = String(index + 1);
-      const pageImage = document.createElement('img');
-      pageImage.src = image.dataUrl;
-      pageImage.alt = `${attachment.title} ${index + 1}쪽`;
-      pageImage.className = 'pdf-attachment-page-image';
+    const received=new Map();
+    let cursor=0, failure=null, lastNotice=-Infinity;
+    const notify=(force=false)=>{
+      const now=performance.now();
+      if(!force&&now-lastNotice<250)return;
+      lastNotice=now;
+      const bytes=[...received.values()].reduce((sum,n)=>sum+n,0);
+      attempt.stage('별첨 PDF 준비',`별첨 PDF ${ready.size}/${keys.size}개 준비 중…${bytes?` · ${formatFileSize(bytes)} 받음`:''}`);
+    };
+    const worker=async()=>{
+      while(!failure&&cursor<pending.length){
+        attempt.check();
+        const index=cursor++, {key,attachment}=pending[index];
+        const label=`「${attachment.title||'첨부 PDF'}」`;
+        let phase, images;
+        const prepare=async()=>{
+          phase='열기';received.delete(key);
+          const signed=await attempt.read(()=>MeetingPackageService.createPdfAttachmentSignedUrl(attachment.storage_path,1800));
+          if(signed.error)throw signed.error;
+          if(!signed.data?.signedUrl)throw Error('MEETING_PRINT_PDF_UNAVAILABLE');
+          phase='내려받기';
+          return renderPrintAttachment(renderPdfUrlToImages,signed.data.signedUrl,attempt,{
+            download(bytes){received.set(key,(received.get(key)||0)+bytes);notify();},
+            render(){phase='페이지 준비';notify();}
+          });
+        };
+        try{
+          try{images=await prepare();}
+          catch(error){
+            attempt.check();
+            if(retried.has(key)||!retryablePrintAttachment(error))throw error;
+            retried.add(key);
+            images=await prepare();
+          }
+          attempt.check();ready.set(key,images);notify(true);
+        }catch(error){
+          attempt.check();
+          if(!failure||index<failure.index)failure={index,error,stage:`${label} ${phase}`};
+        }
+      }
+    };
+    notify(true);
+    // The two workers don't touch the DOM. Even an out-of-order completion is
+    // inserted at the original anchor below, only once every expected file is ready.
+    await Promise.all(Array.from({length:Math.min(2,pending.length)},worker));
+    if(failure){attempt.stage(failure.stage);throw failure.error;}
+  }
+
+  const insertionPoints=new Map();
+  for(const {attachment,chapterId,anchor,marker,key} of plan){
+    attempt.check();
+    const liveMarker=marker?.parentElement?marker:null;
+    let insertionPoint=liveMarker||(board?null:insertionPoints.get(chapterId)||anchor);
+    const images=ready.get(key);
+    if(!images?.length)throw Error('MEETING_PRINT_PDF_UNAVAILABLE');
+    images.forEach((image,index)=>{
+      const section=document.createElement('section');
+      section.className='meeting-chapter chapter-pdf-attachment';
+      section.dataset.pdfAttachmentId=attachment.id;section.dataset.pdfPage=String(index+1);
+      const pageImage=document.createElement('img');
+      pageImage.src=image.dataUrl;pageImage.alt=`${attachment.title} ${index+1}쪽`;pageImage.className='pdf-attachment-page-image';
       section.append(pageImage);
-      if(insertionPoint)insertionPoint.insertAdjacentElement('afterend', section);else wrapper.append(section);
-      insertionPoint = section;
+      if(insertionPoint)insertionPoint.insertAdjacentElement('afterend',section);else wrapper.append(section);
+      insertionPoint=section;
     });
-    if(marker)marker.remove();else insertionPoints.set(chapterId, insertionPoint);
+    if(liveMarker)liveMarker.remove();else insertionPoints.set(chapterId,insertionPoint);
   }
 }
 
@@ -3714,15 +3787,12 @@ async function saveActiveDocument({ quiet = false } = {}) {
 }
 
 const BOOK_PRINT_CSS = `
-  @page { size:A4; margin:18mm 18mm 20mm; }
-  @page cover { size:A4; margin:0; counter-reset:folio 0; @bottom-center { content:none; } }
-  @page inside-cover { size:A4; margin:0; @bottom-center { content:none; } }
-  @page book-blank { size:A4; margin:0; @bottom-center { content:none; } }
-  @page book { size:A4; margin:18mm 18mm 20mm; counter-increment:folio 1; @bottom-center { content:counter(folio); font-size:11pt; font-weight:700; color:#52635a; } }
+  @page { size:A4; margin:18mm 18mm 20mm;
+    @bottom-center { content:counter(page); font:700 11pt/1.2 sans-serif; color:#52635a; vertical-align:bottom; padding-bottom:4mm; }
+  }
+  ${['cover','inside-cover','book-blank','back-cover','full-pdf'].map(name=>fullPrintPageRule(name)).join('\n  ')}
   @page book:left { margin-left:18mm; margin-right:22mm; }
   @page book:right { margin-left:22mm; margin-right:18mm; }
-  @page back-cover { size:A4; margin:0; @bottom-center { content:none; } }
-  @page :blank { @bottom-center { content:none; } }
   :root{--booklet-body-primary:#1b4d3e;--booklet-body-accent:#6b7c73;--booklet-body-tint:#f4f7f5;--booklet-body-line:#b8c7bf;--booklet-body-muted:#52635a}
   .chapter-cover,.chapter-order,.chapter-back{--booklet-cover-primary:#1b4d3e;--booklet-cover-accent:#6b7c73;--booklet-cover-tint:#f4f7f5;--booklet-cover-line:#b8c7bf;--booklet-cover-muted:#52635a}
   *{box-sizing:border-box}
@@ -3764,8 +3834,8 @@ const BOOK_PRINT_CSS = `
   .assembly-back .meeting-org-info dt{color:var(--booklet-cover-primary)}
   .meeting-chapter{page:book;min-height:0;break-after:page;position:relative}
   .meeting-chapter:last-child{break-after:auto}
-  .chapter-pdf-attachment{height:256mm;display:flex;align-items:center;justify-content:center;overflow:hidden}
-  .pdf-attachment-page-image{display:block;max-width:100%;max-height:252mm;width:auto;height:auto;object-fit:contain}
+  .chapter-pdf-attachment{page:full-pdf;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .pdf-attachment-page-image{display:block;max-width:100%;max-height:296.5mm;width:auto;height:auto;object-fit:contain}
   .chapter-cover{page:cover;width:210mm;height:296.5mm;padding:20mm 18mm;overflow:hidden;break-after:page}
   .chapter-inside-cover{page:inside-cover;width:210mm;height:296.5mm;overflow:hidden;break-after:page}
   .chapter-book-blank{page:book-blank;width:210mm;height:296.5mm;overflow:hidden;break-after:page}
@@ -3859,8 +3929,47 @@ const BOOK_PRINT_CSS = `
   .closing-report-snapshot .small,.closing-report-snapshot .text-small{font-size:11pt!important}
   .closing-report-snapshot .d-flex{display:flex}.closing-report-snapshot .justify-content-between{justify-content:space-between}.closing-report-snapshot .text-end{text-align:right}.closing-report-snapshot .text-center{text-align:center}.closing-report-snapshot .text-muted{color:#64748b}.closing-report-snapshot .text-primary{color:#1d4ed8}.closing-report-snapshot .text-danger{color:#b91c1c}.closing-report-snapshot .fw-bold{font-weight:800}.closing-report-snapshot .border-top{border-top:1pt solid #94a3b8}.closing-report-snapshot .mt-2{margin-top:7pt}.closing-report-snapshot .mt-3,.closing-report-snapshot .mt-4{margin-top:12pt}.closing-report-snapshot .mb-1{margin-bottom:4pt}.closing-report-snapshot .pt-2{padding-top:7pt}.closing-report-snapshot .p-2{padding:7pt}.closing-report-snapshot .bg-light{background:#f8fafc}.closing-report-snapshot .alert{padding:9pt 11pt;border:1pt solid var(--booklet-body-line);border-radius:4pt;background:var(--booklet-body-tint)}.closing-report-snapshot .alert-info{border-color:#93c5fd;background:#eff6ff}.closing-report-snapshot .alert-warning{border-color:#fbbf24;background:#fffbeb}
   a{color:#111827;text-decoration:none}
-  @media print{button,.no-print{display:none!important}}
+  @media print{
+    html,body,.assembly-inside-cover,.assembly-book-blank{background-color:transparent}
+    .chapter-pdf-attachment{width:210mm;height:296.5mm}
+    .chapter-pdf-attachment[data-print-sheet]>.pdf-attachment-page-image{visibility:hidden}
+    button,.no-print{display:none!important}
+  }
 `;
+
+function fullPrintPageRule(name,art='') {
+  // Margin-box generated content prints even when background graphics are off.
+  // The top artwork is drawn before the bottom counter, both inside a zero-margin page.
+  const artwork=art?`@top-left { content:url("${art}"); width:210mm; height:296.5mm; margin-bottom:-296.5mm; vertical-align:top; }`:'';
+  return `@page ${name} { size:A4; margin:0; ${artwork}
+    @bottom-center { height:10mm; margin-top:-10mm; box-sizing:border-box; }
+  }`;
+}
+
+function prepareFullPdfSheets(doc,fragment) {
+  const images=[...fragment.querySelectorAll('.chapter-pdf-attachment[data-pdf-attachment-id] > .pdf-attachment-page-image')];
+  if(!images.length)return null;
+  const style=doc.createElement('style');
+  style.textContent='@page pdf-probe { @top-left { content:none; } }';
+  doc.head.append(style);
+  if(!style.sheet?.cssRules[0]?.cssRules?.length){style.remove();return null;}
+  const sheets=images.flatMap((image,index)=>{
+    const src=image.getAttribute('src')||'';
+    if(!/^data:image\/jpeg;base64,[\w+/=]+$/.test(src))return [];
+    const art='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="296.5mm" viewBox="0 0 210 296.5"><image href="${src}" width="210" height="296.5" preserveAspectRatio="xMidYMid meet"/></svg>`);
+    const name=`full-pdf-${index+1}`;
+    return [{image,art,name,rule:fullPrintPageRule(name,art)}];
+  });
+  if(!sheets.length){style.remove();return null;}
+  style.textContent=sheets.map(sheet=>sheet.rule).join('\n');
+  if(style.sheet?.cssRules.length!==sheets.length){style.remove();return null;}
+  for(const {image,art,name} of sheets){
+    image.src=art;
+    image.parentElement.style.page=name;
+    image.parentElement.setAttribute('data-print-sheet','');
+  }
+  return style;
+}
 
 function finalizePrintBooklet(doc, content) {
   const back=content.querySelector('.chapter-back');
@@ -3894,6 +4003,7 @@ function invalidateMeetingPrint({close=true}={}){
   if(!job)return;
   meetingPrintJob=null;
   job.controller?.abort();
+  job.preparedAttachments.clear();job.retriedAttachments.clear();
   window.clearInterval(job.watcher);
   if(close&&job.ownsWindow())job.popup.close();
 }
@@ -3936,7 +4046,7 @@ async function openMeetingPrint({scope,build,chapterId=null}){
   const byId=id=>doc.getElementById(id);
   const tools=byId('meetingPrintTools'),status=byId('meetingPrintStatus'),content=byId('meetingPrintBody');
   const retry=byId('meetingPrintRetry'),close=byId('meetingPrintClose'),print=byId('meetingPrintNow');
-  const job={popup,chapterId,controller:null,watcher:null,phase:'starting',ownsWindow:()=>{
+  const job={popup,chapterId,controller:null,watcher:null,phase:'starting',preparedAttachments:new Map(),retriedAttachments:new Set(),ownsWindow:()=>{
     try { return !popup.closed&&popup.document===doc&&tools.isConnected; } catch(_) { return false; }
   }};
   meetingPrintJob=job;
@@ -3956,10 +4066,11 @@ async function openMeetingPrint({scope,build,chapterId=null}){
   async function run(){
     if(!current()){cancel();return;}
     const controller=new AbortController();job.controller=controller;
-    let stage='인쇄 자료',businessStyles,notesStyles;
+    let stage='인쇄 자료',businessStyles,notesStyles,sheetStyles;
     const check=()=>{if(!current()||controller.signal.aborted)throw new DOMException('출력이 중단됐습니다.','AbortError');};
     const attempt={signal:controller.signal,check,
-      stage(label){check();stage=label;status.textContent=`${label} 중…`;},
+      preparedAttachments:job.preparedAttachments,retriedAttachments:job.retriedAttachments,
+      stage(label,message=`${label} 중…`){check();stage=label;if(status.textContent!==message)status.textContent=message;},
       async read(work){check();const value=await window.ERPReadDeadline.run(work,{signal:controller.signal});check();return value;}
     };
     job.phase='preparing';retry.hidden=print.hidden=true;close.textContent='취소';
@@ -3970,6 +4081,7 @@ async function openMeetingPrint({scope,build,chapterId=null}){
       if(model.business){businessStyles=$('meetingBusinessStyles').cloneNode();businessStyles.href=$('meetingBusinessStyles').href;}
       doc.title=model.title;
       const fragment=doc.createElement('template');fragment.innerHTML=model.html;
+      sheetStyles=prepareFullPdfSheets(doc,fragment.content);
       for(const image of fragment.content.querySelectorAll('img'))image.loading='eager';
       content.replaceChildren(fragment.content);
       content.hidden=false;
@@ -3982,6 +4094,7 @@ async function openMeetingPrint({scope,build,chapterId=null}){
         await Promise.all([...images.map(image=>image.decode()),doc.fonts?.ready]);
       });
       finalizePrintBooklet(doc,content);
+      job.preparedAttachments.clear();job.retriedAttachments.clear();
       content.removeAttribute('data-preparing');
       job.phase='ready';status.textContent='인쇄 자료가 준비됐습니다.';close.textContent='닫기';print.hidden=false;
       // Let the opener release its busy state before invoking the native print dialog.
@@ -3990,7 +4103,7 @@ async function openMeetingPrint({scope,build,chapterId=null}){
       if(!current()||controller.signal.aborted){cancel();return;}
       content.hidden=true;
       for(const image of content.querySelectorAll('img')){image.removeAttribute('srcset');image.removeAttribute('src');}
-      content.replaceChildren();businessStyles?.remove();notesStyles?.remove();
+      content.replaceChildren();businessStyles?.remove();notesStyles?.remove();sheetStyles?.remove();
       job.phase='error';close.textContent='닫기';retry.hidden=false;
       status.textContent=error?.code==='ERP_READ_TIMEOUT'?`${stage} 시간이 길어졌습니다. 다시 시도해 주세요.`:`${stage}에 실패했습니다. 다시 시도해 주세요.`;
       if(doc.hasFocus())retry.focus();
@@ -4020,7 +4133,7 @@ async function printActiveDocument() {
     }
     const agendas=[...state.agendas],board=state.current?.meeting_type==='BOARD'&&type==='MATERIALS';
     const body=boardScenario?scenarioBodyForPrint(scenarioBodyForDisplay(row.content_html)):row.content_html;
-    const notes=boardScenario&&$('includeScenarioNotes')?.checked?scenarioNotesPrintHtml(boardScenarioPrintNotes(state.current,agendas,row.content_html)):'';
+    const notes=boardScenario&&$('includeScenarioNotes')?.checked?scenarioNotesPrintHtml(meetingScenarioNotes(row.content_html,agendas)):'';
     const html=await preparePrintableHtml(type==='MATERIALS'?assemblyBookletView(body):body,
       boardScenario?[]:[...state.pdfAttachments],{board,agendas,attempt});
     const title=row.title||defaultDocumentTitle(type);

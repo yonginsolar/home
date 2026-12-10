@@ -6,7 +6,7 @@ const LEGACY_NOTES=new Map([
   ['준비 메모','비공개 준비 메모'],['비공개 준비 메모','비공개 준비 메모'],
   ['진행 참고','진행 참고'],['비공개 안건 메모','비공개 안건 메모'],['안건 메모','안건 메모']
 ]);
-const SCENARIO_ANNEXES='.board-text-annex,.board-pdf-annex,.board-rule-annex,.chapter-pdf-attachment';
+const SCENARIO_ANNEXES='.board-text-annex,.board-pdf-annex,.board-rule-annex,.board-general-annex,.chapter-pdf-attachment,[data-board-annex="true"],[data-board-annex=""],[data-board-pdf-id],[data-pdf-attachment-id]';
 const noteKey=(value)=>clean(value).replace(/\s+/gu,' ');
 
 export function hasBoardScenarioBody(row, doc=document) {
@@ -82,10 +82,44 @@ export function scenarioBodyForPrint(html,doc=document) {
   return template.innerHTML;
 }
 
-export function boardScenarioPrintNotes(meeting,agendas=[],legacyHtml='',doc=document) {
+// Compare exact printed text, not agenda numbers, names, or keywords such as
+// '규정'. If a memo has both a copied passage and a real cue, keep the cue.
+function printedNoteCopies(printedScenario, materialsHtml, doc) {
+  const copies=new Set(), groups=[];
+  const blocks='p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre';
+  const add=root=>{
+    const pieces=[...root.querySelectorAll(blocks)].map(node=>noteKey(node.textContent)).filter(Boolean);
+    for(const piece of pieces)copies.add(piece);
+    for(const whole of [noteKey(root.textContent),pieces.join(' ')])if(whole){copies.add(whole);groups.push(` ${whole} `);}
+  };
+  if(printedScenario)add(printedScenario.content);
+  if(materialsHtml){
+    const template=doc.createElement('template');template.innerHTML=materialsHtml;
+    template.content.querySelectorAll('script,style,template,.board-scenario-print-notes').forEach(node=>node.remove());
+    add(template.content);
+    for(const annex of template.content.querySelectorAll(SCENARIO_ANNEXES))add(annex.querySelector('.board-annex-body')||annex);
+  }
+  return (value, whole=false)=>{
+    const key=noteKey(value);
+    return !!key&&(whole&&copies.has(key)||key.length>=18&&(copies.has(key)||groups.some(group=>group.includes(` ${key} `))));
+  };
+}
+
+export function boardScenarioPrintNotes(meeting,agendas=[],legacyHtml='',doc=document,{materialsHtml=''}={}) {
   if(meeting?.meeting_type!=='BOARD')return [];
+  const printedScenario=legacyHtml?readScenarioPrintBody(legacyHtml,doc):null;
+  const oldMemos=printedScenario?parseLegacyScenarioMemos(printedScenario,doc):[];
+  oldMemos.forEach(({node})=>node.remove());
+  if(!clean(meeting.private_notes)&&!agendas.some(agenda=>clean(agenda.private_notes)||clean(agenda.scenario_notes))
+    &&!oldMemos.some(memo=>memo.text))return [];
+  const isPrinted=printedNoteCopies(printedScenario,materialsHtml,doc);
   const sections=new Map(),counts={};
   const append=(heading,label,text)=>{
+    const titleOnly=value=>noteKey(value).replace(/[\[\]·:：]/gu,' ').replace(/\s+/gu,' ').trim();
+    const plainTitle=heading.replace(/^(?:보고|의결|토의|기타)\s+제\d+호\s*·\s*/u,'');
+    const sameTitle=line=>heading!=='이전 시나리오 메모'&&[titleOnly(heading),titleOnly(plainTitle)].includes(titleOnly(line));
+    if(sameTitle(text)||isPrinted(text,true))return;
+    text=clean(text.split(/\r?\n/u).filter(line=>!sameTitle(line)&&!isPrinted(line)).join('\n'));
     const key=noteKey(text);
     if(!key)return;
     const sectionKey=noteKey(heading);
@@ -101,9 +135,8 @@ export function boardScenarioPrintNotes(meeting,agendas=[],legacyHtml='',doc=doc
     append(heading,'비공개 안건 메모',clean(agenda.private_notes));
     append(heading,'진행 참고',clean(agenda.scenario_notes));
   }
-  if(legacyHtml){
-    const template=readScenarioPrintBody(legacyHtml,doc);
-    for(const {heading,label,text} of parseLegacyScenarioMemos(template,doc)){
+  if(oldMemos.length){
+    for(const {heading,label,text} of oldMemos){
       // If formatting hid the original agenda heading, don't duplicate a
       // literal field note. Do keep the same text on two identified agendas.
       if(heading==='이전 시나리오 메모'&&[...sections.values()].some(section=>
@@ -116,8 +149,10 @@ export function boardScenarioPrintNotes(meeting,agendas=[],legacyHtml='',doc=doc
 
 export function scenarioNotesPrintHtml(sections) {
   if(!sections?.length)return '';
+  // The agenda title was already printed in the scenario; the reference number locates the memo.
+  const reference=heading=>heading.replace(/^((?:보고|의결|토의|기타)\s+제\d+호)\s*·\s*.+$/u,'$1');
   return `<section class="board-scenario-print-notes" aria-label="진행 참고 메모"><h1>진행 참고 메모</h1>${sections.map(({heading,notes})=>
-    `<section class="board-scenario-note"><h2>${escape(heading)}</h2>${notes.map(({label,text})=>
+    `<section class="board-scenario-note"><h2>${escape(reference(heading))}</h2>${notes.map(({label,text})=>
       `<div class="board-scenario-note-entry">${label?`<h3>${escape(label)}</h3>`:''}<p>${escape(text)}</p></div>`).join('')}</section>`).join('')}</section>`;
 }
 
