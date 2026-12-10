@@ -11891,21 +11891,18 @@ async function loadMemberRewardAndDividendSummary(uuid, textId) {
     if (dividendMetaEl) dividendMetaEl.innerText = '조회 중...';
 
     if (textId && textId !== 'ID없음' && textId !== '-') {
-        const { data: points, error: pointError } = await _supabase
-            .from('coop_points')
-            .select('created_at,change_amount,reason,transaction_type')
-            .eq('member_id', textId)
-            .order('created_at', { ascending: false })
-            .limit(501);
+        const { data: points, error: pointError } = await runAdminMemberRead(() =>
+            _supabase.rpc('erp_get_member_usage_points', { p_member_text_id: textId })
+        ).catch(error => ({ data: null, error }));
         if (!isCurrentMemberDetailRead(read)) return;
 
-        if (pointError) {
-            CoopSafeLog.warn("조합원 이용실적 보상 원장 로드 실패:", pointError);
+        if (pointError || !Array.isArray(points)) {
+            CoopSafeLog.warn("조합원 이용실적 보상 원장 로드 실패:", { code: pointError?.code || 'USAGE_POINTS_READ_FAILED' });
             globalHistoryData.points = [];
             setMemberFundReadState('points', 'error', '이용실적 조회 실패');
         } else {
             setMemberFundReadState('points', 'ready');
-            const pointRows=Array.isArray(points)?points:[];
+            const pointRows=points;
             globalHistoryData.points=pointRows.slice(0,500);
             const pointTotal = globalHistoryData.points.reduce((sum, row) => sum + normalizeDividendExportNumber(row.change_amount), 0);
             if (pointTotalEl) pointTotalEl.innerText = `${Math.trunc(pointTotal).toLocaleString('ko-KR')} 원`;
@@ -12032,7 +12029,7 @@ async function readCapitalNotificationSendPermission() {
     const controller = new AbortController();
     let timer;
     try {
-        let request = _supabase.rpc('is_admin');
+        let request = _supabase.rpc('erp_can_access', { p_key: 'member.admin' });
         if (typeof request.abortSignal === 'function') request = request.abortSignal(controller.signal);
         return await Promise.race([request, new Promise((_, reject) => {
             timer = setTimeout(() => { controller.abort(); reject(new Error('CAPITAL_SEND_PERMISSION_TIMEOUT')); }, 15000);
@@ -16435,8 +16432,10 @@ async function submitDonationBatch() {
 }
 
 let g_dividend_current_balance = null;
+let g_dividend_balance_read_revision = 0;
 
 function resetDividendCurrentBalance() {
+    g_dividend_balance_read_revision++;
     g_dividend_current_balance = null;
     const box = document.getElementById('dv-current-balance-box');
     const valueEl = document.getElementById('dv-current-balance');
@@ -16457,39 +16456,43 @@ async function refreshDividendCurrentBalance(memberId) {
 
     if (!box || !valueEl || !metaEl) return;
 
-    if (!memberId) {
+    const owner = memberDetailOwner();
+    if (!memberId || !owner) {
         resetDividendCurrentBalance();
         return;
     }
 
+    const revision = ++g_dividend_balance_read_revision;
+    g_dividend_current_balance = null;
     box.style.display = 'block';
     valueEl.className = 'fw-bold text-secondary';
     valueEl.innerText = '조회 중...';
     metaEl.innerText = '이용고배당 내역을 불러오는 중입니다.';
 
-    const { data, error } = await _supabase
-        .from('coop_points')
-        .select('change_amount')
-        .eq('member_id', memberId);
+    const { data, error } = await runAdminMemberRead(() => _supabase.rpc('erp_get_member_usage_points', {
+        p_member_text_id: memberId,
+        p_summary_only: true
+    })).catch(error => ({ data: null, error }));
 
-    if (document.getElementById('dv-member-id').value !== memberId) return;
+    if (revision !== g_dividend_balance_read_revision || owner !== memberDetailOwner() || window.frameElement?.hidden
+        || document.getElementById('dv-member-id')?.value !== memberId) return;
 
-    if (error) {
-        g_dividend_current_balance = null;
+    if (error || !Number.isSafeInteger(data?.balance) || !Number.isSafeInteger(data?.count) || data.count < 0) {
         valueEl.className = 'fw-bold text-danger';
         valueEl.innerText = '조회 실패';
-        metaEl.innerText = error.message || '잔액을 불러오지 못했습니다.';
+        metaEl.innerText = '잔액을 불러오지 못했습니다.';
         return;
     }
 
-    const rows = Array.isArray(data) ? data : [];
-    const balance = rows.reduce((sum, row) => sum + Number(row.change_amount || 0), 0);
+    const { balance, count } = data;
     g_dividend_current_balance = balance;
 
     valueEl.className = `fw-bold ${balance >= 0 ? 'text-primary' : 'text-danger'}`;
     valueEl.innerText = `${balance.toLocaleString()}원`;
-    metaEl.innerText = rows.length > 0 ? `총 ${rows.length}건 기준 현재 잔액` : '아직 지급/차감 내역이 없습니다.';
+    metaEl.innerText = count > 0 ? `총 ${count}건 기준 현재 잔액` : '아직 지급/차감 내역이 없습니다.';
 }
+
+document.getElementById('dividendModal')?.addEventListener('hide.bs.modal', resetDividendCurrentBalance);
 
 // 기존 openDividendModal 함수 교체
 function openDividendModal() {
