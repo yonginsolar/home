@@ -1,11 +1,11 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.21.16
-Change: 2026-12-10 - 회의자료 PDF 일괄 서명·페이지 메모리 재사용.
+Version: v1.21.17
+Change: 2026-12-10 - 최신 별첨 출력, 총회 인쇄 단축키 및 개별 PDF 열기 복구.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
-import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-25e6cacc3c5172acb3ae2771e672d8b0';
+import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-b71a981cac72f2f66dabd438d0a2356d';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
@@ -52,10 +52,13 @@ function pdfActionOwner() {
 const meetingPdfPageCache=new Map(), signedUrlCache=new Map(), signedUrlReads=new Map();
 const meetingPdfViewers=new Set();
 const PDF_SIGN_TIMEOUT=15_000, PDF_LINK_LIFETIME=300_000, PDF_LINK_REFRESH=30_000;
+const PDF_OPEN_TIMEOUT=10_000;
 const PDF_CACHE_PAGES=120, PDF_CACHE_BYTES=60*1024*1024, PDF_WARM_BYTES=10*1024*1024;
 let meetingPdfScope=null, pdfCachePages=0, pdfCacheBytes=0;
 let meetingPdfWarm=null, meetingPdfIdle=null, lastPdfWarmKey='', deniedPdfOwnerKey='';
 const pdfAttachmentKey=row=>JSON.stringify([row.id,row.storage_path,row.sha256||'',row.file_size||0,row.updated_at||'']);
+const pdfManifestKey=rows=>JSON.stringify(rows.map(row=>[pdfAttachmentKey(row),row.insert_after_chapter_id,row.title,row.page_count,!!row.inherited]));
+const printMaterialsKey=row=>row?JSON.stringify([row.id,row.version,row.updated_at]):'';
 const pdfOwnerKey=owner=>JSON.stringify([owner.userId,owner.coopId,owner.packageId,owner.identity]);
 const pdfAbort=()=>new DOMException('별첨 PDF 준비가 중단됐습니다.','AbortError');
 
@@ -73,7 +76,11 @@ function cancelMeetingPdfWarm(){
   warm?.ready.clear();
 }
 
-function invalidateMeetingPdfContext(){
+function cancelPendingMeetingPdfViewers(){
+  for(const viewer of meetingPdfViewers)if(viewer.loading)viewer.dispose(true);
+}
+
+function invalidateMeetingPdfContext({keepPrint=null}={}){
   cancelMeetingPdfWarm();lastPdfWarmKey='';
   const scope=meetingPdfScope;meetingPdfScope=null;
   scope?.controller.abort(pdfAbort());
@@ -81,7 +88,10 @@ function invalidateMeetingPdfContext(){
   pdfCachePages=pdfCacheBytes=0;
   for(const viewer of meetingPdfViewers)viewer.dispose(true);
   if(boardPublicationPreview)closeBoardPublicationPreview();
-  invalidateMeetingPrint();
+  if(keepPrint&&meetingPrintJob===keepPrint){
+    keepPrint.preparedAttachments.clear();keepPrint.retriedAttachments.clear();
+    revokeMeetingPrintUrls(keepPrint);
+  }else invalidateMeetingPrint();
 }
 
 function activeMeetingPdfScope(owner){
@@ -148,23 +158,37 @@ async function signedMeetingPdf(path,scope,signal){
   signedUrlCache.delete(path);
   let read=signedUrlReads.get(path);
   if(!read){
-    const started=Date.now();
-    read=window.ERPReadDeadline.run(readSignal=>MeetingPackageService.createPdfAttachmentSignedUrl(path,PDF_LINK_LIFETIME/1000,{signal:readSignal}),
-      {signal:scope.controller.signal,timeoutMs:PDF_SIGN_TIMEOUT}).then(result=>{
-      checkMeetingPdfScope(scope);
+    const started=Date.now(),controller=new AbortController();
+    const stop=()=>controller.abort(pdfAbort());
+    scope.controller.signal.addEventListener('abort',stop,{once:true});
+    read={controller,waiters:0,promise:null,settled:false};signedUrlReads.set(path,read);
+    read.promise=window.ERPReadDeadline.run(readSignal=>MeetingPackageService.createPdfAttachmentSignedUrl(path,PDF_LINK_LIFETIME/1000,{signal:readSignal}),
+      {signal:controller.signal,timeoutMs:PDF_OPEN_TIMEOUT}).then(result=>{
+      checkMeetingPdfScope(scope,controller.signal);
       if(result?.error){blockMeetingPdfDenied(result.error,scope);throw result.error;}
       if(!result?.data?.signedUrl)throw Error('별첨 PDF 주소를 확인하지 못했습니다.');
       const url=result.data.signedUrl;
       for(const [key,entry] of signedUrlCache)if(entry.expiresAt-Date.now()<=PDF_LINK_REFRESH)signedUrlCache.delete(key);
       if(signedUrlCache.size>=128)signedUrlCache.delete(signedUrlCache.keys().next().value);
       signedUrlCache.set(path,{url,expiresAt:started+PDF_LINK_LIFETIME});return url;
-    }).catch(error=>{blockMeetingPdfDenied(error,scope);throw error;})
-      .finally(()=>{if(signedUrlReads.get(path)===read)signedUrlReads.delete(path);});
-    signedUrlReads.set(path,read);
+    }).catch(error=>{if(!controller.signal.aborted)blockMeetingPdfDenied(error,scope);throw error;})
+      .finally(()=>{
+        read.settled=true;scope.controller.signal.removeEventListener('abort',stop);
+        if(signedUrlReads.get(path)===read)signedUrlReads.delete(path);
+      });
   }
-  const result=await waitMeetingPdf(read,signal);
-  checkMeetingPdfScope(scope,signal);
-  return result;
+  read.waiters++;
+  try{
+    const result=await waitMeetingPdf(read.promise,signal);
+    checkMeetingPdfScope(scope,signal);
+    return result;
+  }finally{
+    read.waiters--;
+    if(!read.waiters&&!read.settled){
+      if(signedUrlReads.get(path)===read)signedUrlReads.delete(path);
+      read.controller.abort(pdfAbort());
+    }
+  }
 }
 
 async function fetchMeetingPdfBlob(url,scope,signal){
@@ -628,8 +652,7 @@ function acceptDocumentSections(data,section){
   }
   if(section!=='scenario'){
     const next=data.pdfAttachments||[];
-    const versions=rows=>JSON.stringify(rows.map(pdfAttachmentKey).sort());
-    if(versions(next)!==versions(state.pdfAttachments))invalidateMeetingPdfContext();
+    if(pdfManifestKey(next)!==pdfManifestKey(state.pdfAttachments))invalidateMeetingPdfContext();
     state.pdfAttachments=next;
     state.notHeld=data.notHeld||null;
   }
@@ -1019,7 +1042,8 @@ async function prepareMeetingPdfPages(rows,attempt) {
     const active=[...phases.values()],converting=active.includes('페이지 변환');
     const pages=[...unique].reduce((sum,[key])=>sum+(ready.get(key)?.length||pageCounts.get(key)?.now||0),0);
     const total=[...unique].reduce((sum,[key,row])=>sum+(ready.get(key)?.length||pageCounts.get(key)?.total||Number(row.page_count||0)),0);
-    const details=[active.includes('내려받기')?(bytes?`다운로드 ${formatFileSize(bytes)} 받음`:'내려받는 중'):null,
+    const details=[active.includes('주소 확인')?'주소 확인 중':null,
+      active.includes('내려받기')?(bytes?`다운로드 ${formatFileSize(bytes)} 받음`:'내려받는 중'):null,
       converting?(total?`페이지 변환 ${pages}/${total}쪽`:'페이지 변환 중'):null].filter(Boolean);
     attempt.stage('별첨 PDF 준비',`별첨 PDF ${finished}/${unique.size}개 준비 중…${details.length?' · '+details.join(' · '):''}`);
   };
@@ -1030,27 +1054,35 @@ async function prepareMeetingPdfPages(rows,attempt) {
       return result;
     },error=>{blockMeetingPdfDenied(error,attempt.pdfScope);throw error;});
   attempt.stage('별첨 PDF 주소 확인',`별첨 PDF ${ready.size}/${unique.size}개 준비 중… · 주소 확인 중`);
-  const [{renderPdfUrlToImages},{data,failures}]=await Promise.all([getPdfRenderer(attempt.signal),signing]);
+  const [{renderPdfUrlToImages},{data,remaining}]=await Promise.all([getPdfRenderer(attempt.signal),signing]);
   attempt.check();
+  const missing=new Set(remaining),fallbacks=new Map();
+  function address(path){
+    if(data.has(path))return data.get(path);
+    if(!missing.has(path))throw Error('MEETING_PRINT_PDF_UNAVAILABLE');
+    if(!fallbacks.has(path))fallbacks.set(path,attempt.read(async signal=>{
+      const {data:found,error}=await MeetingPackageService.createPdfAttachmentSignedUrl(path,1800,{signal});
+      if(error||!found?.signedUrl)throw error||Error('MEETING_PRINT_PDF_UNAVAILABLE');
+      return found.signedUrl;
+    },PDF_SIGN_TIMEOUT));
+    return fallbacks.get(path);
+  }
   const worker=async()=>{
     while(cursor<pending.length){
       attempt.check();
       const index=cursor++,[key,attachment]=pending[index];
       const label=`「${attachment.title||'첨부 PDF'}」`;
-      const url=data.get(attachment.storage_path);
-      if(!url){
-        if(!failure||index<failure.index)failure={index,error:failures.get(attachment.storage_path)||Error('MEETING_PRINT_PDF_UNAVAILABLE'),stage:`${label} 주소 확인`};
-        continue;
-      }
-      const prepare=()=>{
-        phases.set(key,'내려받기');received.delete(key);pageCounts.delete(key);report();
-        return renderPrintAttachment(renderPdfUrlToImages,url,attempt,{
-          download(bytes){received.set(key,(received.get(key)||0)+bytes);report();},
-          render(){phases.set(key,'페이지 변환');report(true);},
-          page(now,total){pageCounts.set(key,{now,total});report();}
-        });
-      };
       try{
+        phases.set(key,'주소 확인');report();
+        const url=await address(attachment.storage_path);
+        const prepare=()=>{
+          phases.set(key,'내려받기');received.delete(key);pageCounts.delete(key);report();
+          return renderPrintAttachment(renderPdfUrlToImages,url,attempt,{
+            download(bytes){received.set(key,(received.get(key)||0)+bytes);report();},
+            render(){phases.set(key,'페이지 변환');report(true);},
+            page(now,total){pageCounts.set(key,{now,total});report();}
+          });
+        };
         let images;
         try{images=await prepare();}
         catch(error){
@@ -2757,6 +2789,8 @@ function hasUnpublishedBoardChanges() {
 }
 async function openSavedBoardPdf(source,current=()=>true,signal) {
   const scope=activeMeetingPdfScope(pdfActionOwner());
+  signal?.throwIfAborted();
+  const surface=[state.currentStep,state.activeDocument,state.activeChapterId,location.href];
   const candidate=typeof source==='function'?null:source.storage_path;
   const duplicate=[...meetingPdfViewers].find(viewer=>viewer.scope===scope&&viewer.path===candidate&&candidate&&viewer.loading&&!viewer.popup.closed);
   if(duplicate){duplicate.popup.focus();return;}
@@ -2773,24 +2807,28 @@ async function openSavedBoardPdf(source,current=()=>true,signal) {
     if(close&&!popup.closed)popup.close();
   }};
   const abort=()=>viewer.dispose(true);
+  const active=()=>!viewer.disposed&&!popup.closed&&current()&&surface[0]===state.currentStep
+    &&surface[1]===state.activeDocument&&surface[2]===state.activeChapterId&&surface[3]===location.href;
+  const check=readSignal=>{if(!active())throw pdfAbort();checkMeetingPdfScope(scope,readSignal);};
   meetingPdfViewers.add(viewer);
   signal?.addEventListener('abort',abort,{once:true});
   popup.addEventListener('pagehide',()=>{if(!viewer.navigating)viewer.dispose(false);},{once:true});
   popup.document.addEventListener('keydown',event=>{if(event.key==='Escape')abort();});
-  timer=setInterval(()=>{if(popup.closed||viewer.loading&&!current())viewer.dispose(!popup.closed);},250);
+  timer=setInterval(()=>{if(popup.closed||viewer.loading&&!active())viewer.dispose(!popup.closed);},250);
   try{
-    checkMeetingPdfScope(scope,signal);
-    if(typeof source==='function')viewer.path=await window.ERPReadDeadline.run(source,{signal:controller.signal});
-    if(!current()||popup.closed){viewer.dispose(true);return;}
-    const blob=await readMeetingPdfBlob(viewer.path,scope,controller.signal);
-    if(!current()||popup.closed){viewer.dispose(true);return;}
-    checkMeetingPdfScope(scope,controller.signal);
+    const blob=await window.ERPReadDeadline.run(async readSignal=>{
+      check(readSignal);
+      if(typeof source==='function')viewer.path=await source(readSignal);
+      check(readSignal);
+      return readMeetingPdfBlob(viewer.path,scope,readSignal);
+    },{signal:controller.signal,timeoutMs:PDF_OPEN_TIMEOUT});
+    check(controller.signal);
     viewer.url=URL.createObjectURL(blob);viewer.loading=false;viewer.navigating=true;
     popup.location.replace(viewer.url);
   }catch(error){
-    const cancelled=error?.name==='AbortError'||viewer.disposed;
+    const cancelled=error?.name==='AbortError'||!active();
     viewer.dispose(true);
-    if(!cancelled&&current()&&!meetingPdfAccessDenied(error))throw Error(error?.code==='ERP_READ_TIMEOUT'
+    if(!cancelled&&!meetingPdfAccessDenied(error))throw Error(error?.code==='ERP_READ_TIMEOUT'
       ?'첨부 PDF 조회가 지연되었습니다. 다시 눌러 주세요.':'첨부 PDF를 불러오지 못했습니다. 다시 눌러 주세요.');
   }
 }
@@ -4337,6 +4375,31 @@ function meetingPrintScope(owner, chapterId) {
     &&state.current?.meeting_type===kind&&location.href===route&&(!chapterId||state.chapters[activeChapterIndex()]?.id===chapterId);
 }
 
+async function readMeetingPrintSnapshot(owner,attempt){
+  attempt.stage('최신 별첨 확인');
+  try{
+    const kind=state.current.meeting_type;
+    const manifest=await attempt.read(signal=>MeetingPackageService.getPrintManifest(owner,{
+      includeInherited:kind==='BOARD'||state.pdfAttachments.some(row=>row.inherited),signal
+    }));
+    if(manifest.meetingType!==kind)throw Error('MEETING_PRINT_TYPE_CHANGED');
+    attempt.adoptFiles(manifest.files);
+    const {revision,files}=manifest,saved=documentSavedRows.get('MATERIALS');
+    // The freshest attachment list applies to prints of a local draft too.
+    // Keep the user's text and layout in the editor, even if another tab saved.
+    if(hasUnsavedPacketChanges())return {files};
+    if(!revision&&saved?.id)throw Error('MEETING_PRINT_MATERIAL_CHANGED');
+    if(!revision||printMaterialsKey(revision)===printMaterialsKey(saved))return {files};
+    const cached=attempt.pdfScope.printMaterials;
+    if(printMaterialsKey(cached)===printMaterialsKey(revision))return {files,document:cached};
+    attempt.stage('최신 회의자료 확인');
+    const document=await attempt.read(signal=>MeetingPackageService.getPrintMaterials(owner,revision,{signal}));
+    if(printMaterialsKey(document)!==printMaterialsKey(revision)||!document.content_html?.trim())throw Error('MEETING_PRINT_MATERIAL_CHANGED');
+    attempt.pdfScope.printMaterials=document;
+    return {files,document};
+  }catch(error){blockMeetingPdfDenied(error,attempt.pdfScope);throw error;}
+}
+
 function readPrintStylesheet(doc,link,signal){
   return new Promise((resolve,reject)=>{
     link.addEventListener('load',resolve,{once:true,signal});
@@ -4346,7 +4409,8 @@ function readPrintStylesheet(doc,link,signal){
 }
 
 async function openMeetingPrint({scope,build,chapterId=null}){
-  const pdfScope=activeMeetingPdfScope(pdfActionOwner());
+  const owner=pdfActionOwner();
+  let pdfScope=activeMeetingPdfScope(owner);
   invalidateMeetingPrint();
   cancelMeetingPdfIdle();
   const popup=window.open('','_blank');
@@ -4392,8 +4456,16 @@ async function openMeetingPrint({scope,build,chapterId=null}){
     const controller=new AbortController();job.controller=controller;
     let stage='인쇄 자료',businessStyles,notesStyles,sheetStyles;
     const check=()=>{if(!current())throw pdfAbort();checkMeetingPdfScope(pdfScope,controller.signal);};
-    const attempt={pdfScope,signal:controller.signal,check,
+    const attempt={get pdfScope(){return pdfScope;},signal:controller.signal,check,
       preparedAttachments:job.preparedAttachments,retriedAttachments:job.retriedAttachments,
+      adoptFiles(files){
+        check();
+        if(pdfManifestKey(files)!==pdfManifestKey(state.pdfAttachments)){
+          invalidateMeetingPdfContext({keepPrint:job});
+          pdfScope=activeMeetingPdfScope(owner);
+        }
+        state.pdfAttachments=files;
+      },
       createUrl(blob){check();const url=URL.createObjectURL(blob);job.urls.add(url);return url;},
       stage(label,message=`${label} 중…`){check();stage=label;if(status.textContent!==message)status.textContent=message;},
       async read(work,timeoutMs){check();const value=await window.ERPReadDeadline.run(work,{signal:controller.signal,timeoutMs});check();return value;}
@@ -4459,11 +4531,13 @@ async function printActiveDocument() {
       await attempt.read(signal=>loadPreviousScenarioStyle(owner,()=>scope()&&!signal.aborted&&!attempt.signal.aborted));
       refreshAutoDrafts({render:false});row=activeDocumentRow(type)||row;
     }
+    const fresh=type==='MATERIALS'?await readMeetingPrintSnapshot(owner,attempt):null;
+    if(fresh?.document)row=fresh.document;
     const agendas=[...state.agendas],board=state.current?.meeting_type==='BOARD'&&type==='MATERIALS';
     const body=boardScenario?scenarioBodyForPrint(scenarioBodyForDisplay(row.content_html)):row.content_html;
     const notes=boardScenario&&$('includeScenarioNotes')?.checked?scenarioNotesPrintHtml(meetingScenarioNotes(row.content_html,agendas)):'';
     const html=await preparePrintableHtml(type==='MATERIALS'?assemblyBookletView(body):body,
-      boardScenario?[]:[...state.pdfAttachments],{board,agendas,attempt});
+      fresh?.files||[],{board,agendas,attempt});
     const title=row.title||defaultDocumentTitle(type);
     return {title:boardScenario?unifiedScenarioTitle(title):title,html:html+notes,scenario,facilitatorName:scenario?scenarioFacilitatorName():'',
       notesCss:notes?boardScenarioNotesPrintCss:'',business:html.includes('erp-business-report')};
@@ -4472,15 +4546,25 @@ async function printActiveDocument() {
 
 async function printCurrentChapter() {
   if (!chapterMode() || !state.chapters.length) return;
-  const chapterId=state.chapters[activeChapterIndex()].id,scope=meetingPrintScope(pdfActionOwner(),chapterId);
+  const owner=pdfActionOwner(),chapterId=state.chapters[activeChapterIndex()].id,scope=meetingPrintScope(owner,chapterId);
   return openMeetingPrint({scope,chapterId,build:async attempt=>{
     rememberActiveChapter();
-    const chapter=state.chapters[activeChapterIndex()];
-    const attachments=state.pdfAttachments.filter(row=>row.insert_after_chapter_id===chapterId);
+    const fresh=await readMeetingPrintSnapshot(owner,attempt);
+    const chapters=fresh.document?parseChapters(assemblyBookletView(fresh.document.content_html)):state.chapters;
+    const chapter=chapters.find(row=>row.id===chapterId);
+    if(!chapter)throw Error('MEETING_PRINT_CHAPTER_CHANGED');
+    const attachments=fresh.files.filter(row=>row.insert_after_chapter_id===chapterId);
     const html=await preparePrintableHtml(`<section class="${escapeHtml(chapter.className||'meeting-chapter')}" data-chapter-id="${escapeHtml(chapterId)}">${chapter.html}</section>`,attachments,
       {board:false,agendas:[],attempt});
     return {title:chapter.title,html,business:chapterId==='business-report'};
   }});
+}
+
+function requestMeetingWorkspacePrint(){
+  if(!meetingEntryReady||pendingSection('documents'))return;
+  const kind=state.current?.meeting_type;
+  if(kind==='BOARD'||(kind==='GENERAL_ASSEMBLY'&&state.currentStep==='documents'))return reviewedMeetingAction(printActiveDocument);
+  return window.print();
 }
 
 async function openPackage(id, { internal = false, section = 'full' } = {}) {
@@ -4660,7 +4744,7 @@ async function deletePackage() {
 function switchStep(step) {
   if (step === 'audit' && $('auditStepTab').hidden) step = 'documents';
   if(state.currentStep==='audit'&&step!=='audit')leaveAuditReviewReceipt();
-  if(step!==state.currentStep){cancelMeetingPdfWarm();invalidateMeetingPrint();cancelSectionRead();}
+  if(step!==state.currentStep){cancelPendingMeetingPdfViewers();cancelMeetingPdfWarm();invalidateMeetingPrint();cancelSectionRead();}
   state.currentStep = step;
   if(!boardPublicationStage())invalidateBoardPublicationSurface();
   if(step!=='audit'&&$('auditPacketPreview').open)$('auditPacketPreview').close();
@@ -4751,7 +4835,7 @@ async function handleAgendaAction(button) {
 
 function selectChapter(id) {
   if (!chapterMode()) return;
-  if(id!==state.activeChapterId)cancelMeetingPdfWarm();
+  if(id!==state.activeChapterId){cancelPendingMeetingPdfViewers();cancelMeetingPdfWarm();}
   if(meetingPrintJob?.chapterId&&meetingPrintJob.chapterId!==id)invalidateMeetingPrint();
   rememberActiveChapter();
   state.activeChapterId = id;
@@ -5140,7 +5224,7 @@ function bindEvents() {
   document.querySelectorAll('.step-tab').forEach(button => button.addEventListener('click', () => switchStep(button.dataset.step)));
   document.querySelectorAll('.doc-tab').forEach(button => button.addEventListener('click', () => {
     if(state.loading||state.activeDocument===button.dataset.document||!documentInStage(button.dataset.document))return;
-    cancelMeetingPdfWarm();invalidateMeetingPrint();
+    cancelPendingMeetingPdfViewers();cancelMeetingPdfWarm();invalidateMeetingPrint();
     rememberActiveDocument();
     documentEditEpoch++;
     state.activeDocument = button.dataset.document;
@@ -5430,7 +5514,7 @@ async function initializeMeetingPage(request) {
     if(!route){resumeMeetingPicker();return;}
     await boundedMeetingRead(()=>loadPackages());
   }});
-  window.ErpWorkspaceTask.requestPrint = () => { if (!meetingEntryReady||pendingSection('documents')) return; return state.current?.meeting_type === 'BOARD' ? reviewedMeetingAction(printActiveDocument) : window.print(); };
+  window.ErpWorkspaceTask.requestPrint=requestMeetingWorkspacePrint;
   const entryParams=new URLSearchParams(location.search);
   const boardRoute=window.ErpBoardFlow?.parse(location.href);
   if(shared&&manager(runtime)&&!entryParams.size&&!location.hash){

@@ -1,6 +1,6 @@
 /*
-Version: v1.9.6
-Change: 2026-12-10 - Sign meeting PDFs in one authorized Storage request.
+Version: v1.9.7
+Change: 2026-12-10 - Read current print metadata and bound fallback signing per file.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=1.0.3';
@@ -111,6 +111,46 @@ async function getPackageSections(id, options) {
   return readPackageSections(id,coopId,options);
 }
 
+// Use the same RLS-scoped records as the editor. Only fetch the saved body
+// when its revision differs; a normal reprint never downloads it again.
+const PRINT_FILE_FIELDS='id,package_id,coop_id,storage_path,title,original_filename,insert_after_chapter_id,file_size,page_count,sort_order,created_at,updated_at';
+const PRINT_DOCUMENT_REVISION='id,version,updated_at';
+async function getPrintManifest(owner,{includeInherited=false,signal}={}) {
+  const {packageId,coopId,userId}=owner;
+  if(!packageId||!coopId||!userId)throw Error('MEETING_PRINT_SCOPE_REQUIRED');
+  const read=query=>signal?query.abortSignal(signal):query;
+  const [packet,carry]=await Promise.all([
+    read(scope(supabase.from('meeting_packages')
+      .select(`id,coop_id,meeting_type,files:meeting_package_pdf_attachments(${PRINT_FILE_FIELDS}),material:meeting_package_documents(${PRINT_DOCUMENT_REVISION})`)
+      .eq('id',packageId).eq('files.coop_id',coopId).eq('material.coop_id',coopId)
+      .eq('material.document_type','MATERIALS'),coopId)
+      .order('sort_order',{referencedTable:'files'})
+      .order('created_at',{referencedTable:'files'}).order('id',{referencedTable:'files'}).maybeSingle()),
+    includeInherited ? read(supabase.rpc('meeting_not_held',{p_action:'state',p_package:packageId,p_coop:coopId,
+      p_actor:userId,p_request_key:null,p_data:{}})) : null
+  ]);
+  signal?.throwIfAborted();
+  if(packet.error||carry?.error)throw packet.error||carry.error;
+  const row=packet.data;
+  if(!row||row.id!==packageId||row.coop_id!==coopId)throw Object.assign(Error('MEETING_PRINT_SCOPE_CHANGED'),{code:'42501'});
+  const inherited=carry?carry.data?.inheritedAttachments:[];
+  if(!Array.isArray(row.files)||!Array.isArray(row.material)||row.material.length>1||!Array.isArray(inherited)
+    ||row.files.some(file=>file.coop_id!==coopId||file.package_id!==packageId)
+    ||inherited.some(file=>file.coop_id!==coopId||file.inherited!==true))throw Error('MEETING_PRINT_MANIFEST_INVALID');
+  const files=[...new Map([...row.files,...inherited].map(file=>[file.id,file])).values()];
+  return {files,revision:row.material[0]||null,meetingType:row.meeting_type};
+}
+
+async function getPrintMaterials(owner,revision,{signal}={}) {
+  const request=scope(supabase.from('meeting_package_documents').select(`${PRINT_DOCUMENT_REVISION},title,content_html`)
+    .eq('package_id',owner.packageId).eq('document_type','MATERIALS').eq('id',revision.id)
+    .eq('version',revision.version).eq('updated_at',revision.updated_at),owner.coopId).maybeSingle();
+  const {data,error}=await (signal?request.abortSignal(signal):request);
+  signal?.throwIfAborted();
+  if(error||!data)throw error||Error('MEETING_PRINT_MATERIAL_CHANGED');
+  return data;
+}
+
 async function getPackage(id, options = {}) {
   const { coop_id: coopId } = await getRuntime();
   const [pack, lock, sections] = await Promise.all([
@@ -208,9 +248,9 @@ async function createPdfAttachmentSignedUrl(storagePath, expiresIn = 1800, {sign
 
 async function createPdfAttachmentSignedUrls(storagePaths, expiresIn = 1800, {signal}={}) {
   const paths=[...new Set((storagePaths||[]).filter(path=>typeof path==='string'&&path.length))];
-  const data=new Map(),failures=new Map();
+  const data=new Map();
   signal?.throwIfAborted();
-  if(!paths.length)return {data,failures,error:null};
+  if(!paths.length)return {data,remaining:[],error:null};
   const bucket=pdfSigningBucket(signal);
   if(typeof bucket.createSignedUrls==='function'){
     let result;
@@ -218,32 +258,22 @@ async function createPdfAttachmentSignedUrls(storagePaths, expiresIn = 1800, {si
     catch(error){signal?.throwIfAborted();result={error};}
     signal?.throwIfAborted();
     const error=result?.error;
-    if(meetingPdfAccessDenied(error))return {data,failures,error};
+    if(meetingPdfAccessDenied(error))return {data,remaining:[],error};
     // Do not turn a timed-out/overloaded batch into a burst of individual calls.
     if(error&&![404,405,501].includes(Number(error.statusCode??error.status))
-      && !/^(?:not implemented|method not allowed|(?:batch|multiple) sign(?:ing)? (?:not supported|unavailable))\b/i.test(String(error.message||'')))return {data,failures,error};
+      && !/^(?:not implemented|method not allowed|(?:batch|multiple) sign(?:ing)? (?:not supported|unavailable))\b/i.test(String(error.message||'')))return {data,remaining:[],error};
     if(Array.isArray(result?.data)){
       const requested=new Set(paths);
       for(const row of result.data){
         if(!requested.has(row?.path))continue;
-        if(meetingPdfAccessDenied(row.error)||meetingPdfAccessDenied(row))return {data:new Map(),failures,error:row.error||row};
+        if(meetingPdfAccessDenied(row.error)||meetingPdfAccessDenied(row))return {data:new Map(),remaining:[],error:row.error||row};
         if(!row.error&&row.signedUrl)data.set(row.path,row.signedUrl);
       }
     }
   }
-  // Only missing rows fall back. Check access before issuing the next request.
-  for(const path of paths){
-    if(data.has(path))continue;
-    signal?.throwIfAborted();
-    let result;
-    try {result=await bucket.createSignedUrl(path,expiresIn);}
-    catch(error){signal?.throwIfAborted();result={error};}
-    signal?.throwIfAborted();
-    if(meetingPdfAccessDenied(result?.error))return {data:new Map(),failures,error:result.error};
-    if(result?.data?.signedUrl)data.set(path,result.data.signedUrl);
-    else failures.set(path,result?.error||new Error('별첨 PDF 주소를 확인하지 못했습니다.'));
-  }
-  return {data,failures,error:null};
+  // The print workers handle each missing URL with its own deadline. A slow
+  // fallback never prevents the already signed PDFs from starting to download.
+  return {data,remaining:paths.filter(path=>!data.has(path)),error:null};
 }
 
 async function createPackage(payload,current) {
@@ -403,6 +433,8 @@ export const MeetingPackageService = {
   listMeetingHistory,
   getPackage,
   getPackageSections,
+  getPrintManifest,
+  getPrintMaterials,
   createPackage,
   acknowledgePackageCreation,
   updatePackage,
