@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.244 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.245 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -632,7 +632,10 @@
            <div class="ms-auto"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="vatCheck" checked><label class="form-check-label small" for="vatCheck">부가세포함</label></div></div>
         </div>
 
-        <button type="submit" class="btn btn-primary w-100 btn-lg shadow-sm mt-4" id="submitBtn">확인 후 저장</button>
+        <button type="submit" class="btn btn-primary w-100 btn-lg shadow-sm mt-4" id="submitBtn" data-ledger-action="entry">확인 후 저장</button>
+        <div class="border rounded p-2 mt-2" data-ledger-status="entry" hidden>
+          <p role="status" class="mb-0"></p><button class="btn btn-outline-primary btn-sm mt-2" type="button" onclick="checkAccountingLedgerAction('entry')" hidden>저장 결과 확인</button>
+        </div>
         <p class="small text-warning-emphasis mt-2 mb-0" id="accountingEntrySaveStatus" role="status" hidden></p>
       </form>
     </div>
@@ -1833,7 +1836,7 @@ function bindAccountingReadLifecycle() {
         if(frame.hidden){closingActionRevision++;expireDiscards();}
         if(frame.hidden||records.some(record=>record.oldValue===null))cancelAccountingRead('master');
         cancelStale();
-        if(!frame.hidden)syncAccountingAddCategory();
+        if(!frame.hidden){syncAccountingAddCategory();mountAccountingLedgerActions();}
     }).observe(frame,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
     if(frame)new MutationObserver(()=>{if(frame.hidden||frame.inert)accountingWithholdingPaymentReader?.close();}).observe(frame,{attributes:true,attributeFilter:['hidden','inert']});
     window.addEventListener('pagehide',event=>{invalidateAddResult(event);expireDiscards();accountingReportSaveUI?.leave();capitalLinkUI?.leave();for(const kind of [...accountingReadTasks.keys()])cancelAccountingRead(kind);});
@@ -1914,11 +1917,11 @@ async function loadInsuranceAutoDebitDiscountSetting(options = {}) {
     insuranceAutoDebitDiscountSetting.coopId = coopId;
     const request = (async function fetchInsuranceAutoDebitSetting() {
       try {
-        const { data, error } = await _supabase
+        const { data, error } = await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(_supabase
             .from('ref_company_info')
             .select('key,value')
             .eq('coop_id', coopId)
-            .in('key', [INSURANCE_AUTO_DEBIT_ENABLED_KEY, INSURANCE_AUTO_DEBIT_AMOUNT_KEY]);
+            .in('key', [INSURANCE_AUTO_DEBIT_ENABLED_KEY, INSURANCE_AUTO_DEBIT_AMOUNT_KEY]),signal));
 
         if (error) return { error, setting: insuranceAutoDebitDiscountSetting };
         if (!isCurrent()) return { error: new Error('ACCOUNTING_CONTEXT_CHANGED'), setting: insuranceAutoDebitDiscountSetting };
@@ -2747,6 +2750,7 @@ window.onload = async function() {
     renderAccountingPayrollResult();
     renderAccountingExpenseResult();
     window.addEventListener('storage', event => {
+        if(event.key===null||event.key===accountingLedgerStorageKey('entry',accountingReadIdentity()))mountAccountingLedgerActions();
         if (event.key === null || event.key.startsWith('coop.accounting.payroll.result.v1:')) renderAccountingPayrollResult();
         const reclassPrefix=approvalReclassRequestPrefix();
         const batchKey=window.AccountingReclassBulk?.storageKey(accountingReadIdentity());
@@ -2764,6 +2768,7 @@ window.onload = async function() {
             void ensureAccountingEntryInputs(accountingRuntimeGate.runtime.coop_id);
             if(pane==='#tabForm'&&document.getElementById('payMethod').checked)void toggleCard();
             if(pane==='#tabPrepay')paintAccountingPrepayBalances();
+            if(pane==='#tabForm')mountAccountingLedgerActions();
         } else if(pane==='#tabHistory'){
             void loadHistory();
         } else if(pane==='#tabSync'){
@@ -9391,11 +9396,13 @@ function captureAccountingEntrySave(pending = true) {
 function accountingEntryOwnerCurrent(context) {
     return !!context?.identity&&context.owner===myInfo&&context.identity===accountingReadIdentity()&&accountingDataAuthorized&&canPerform('accounting.edit')&&context.form===document.getElementById('erpForm');
 }
+function accountingEntryDraftMatches(draft) {
+    const fields=accountingEntryFields(draft.form);
+    return fields.length===draft.fields.size&&fields.every(n=>draft.fields.has(n)&&accountingEntryFieldMatches(n,draft.fields.get(n)));
+}
 function hasRetainedAccountingEntryDraft() {
     const draft=accountingEntryRetainedDraft;
-    if(!accountingEntryOwnerCurrent(draft))return false;
-    const fields=accountingEntryFields(draft.form);
-    return fields.length!==draft.fields.size||fields.some(n=>!draft.fields.has(n)||!accountingEntryFieldMatches(n,draft.fields.get(n)));
+    return accountingEntryOwnerCurrent(draft)&&!accountingEntryDraftMatches(draft);
 }
 function syncAccountingEntryDraftStatus(outcome) {
     const status=document.getElementById('accountingEntrySaveStatus');
@@ -9412,24 +9419,15 @@ function bindAccountingEntryDraftProtection() {
     });
 }
 function finishAccountingEntrySave(context) {
-    if(accountingEntrySaveContext!==context||!accountingEntryOwnerCurrent(context))return null;
-    const fields=accountingEntryFields(context.form);
-    const changed=fields.length!==context.fields.size||fields.some(n=>!context.fields.has(n)||!accountingEntryFieldMatches(n,context.fields.get(n)));
+    if(!accountingEntryOwnerCurrent(context))return null;
+    const changed=!accountingEntryDraftMatches(context);
     if(!changed){
         resetAccountingFormAfterSave();
         accountingEntryRetainedDraft=null;
         window.ErpWorkspaceResume?.checkpoint(context.form);
     }else{
-        // Keep the current account/dynamic controls intact. Only clear unchanged entry text/amount.
-        const baseline=new Map(context.fields);
-        for(const [n,value]of context.fields)if(context.form.contains(n)&&accountingEntryFieldMatches(n,value))window.ErpWorkspaceResume?.checkpoint(n);
-        for(const id of ['inputDesc','inputAmount']){
-            const n=document.getElementById(id);
-            if(!context.fields.has(n))continue;
-            baseline.set(n,'');
-            if(accountingEntryFieldMatches(n,context.fields.get(n))){n.value='';window.ErpWorkspaceResume?.checkpoint(n);}
-        }
-        accountingEntryRetainedDraft={...context,fields:baseline};
+        // A newer date, account or memo still needs the original amount.
+        accountingEntryRetainedDraft=context;
     }
     syncAccountingEntryDraftStatus('saved');
     return changed;
@@ -9458,7 +9456,7 @@ function getBankInterestErrorMessage(error) {
     return `은행 이자 전표 저장 실패: ${message}`;
 }
 
-async function submitBankInterestAccounting(ctx) {
+function buildAccountingInterestEntry(ctx) {
     const corporateTaxEl = document.getElementById('interestCorporateTax');
     const localTaxEl = document.getElementById('interestLocalTax');
     const amounts = calculateBankInterestAmounts(
@@ -9470,51 +9468,11 @@ async function submitBankInterestAccounting(ctx) {
     if (!String(ctx.desc || '').trim()) return showAlert('오류', '은행 또는 이자 내역을 적요에 입력하세요.');
     if (!amounts.valid) return showAlert('오류', amounts.error);
 
-    const submitBtn = document.getElementById('submitBtn');
-    const requestKey = getBankInterestRequestKey();
-    const saveContext = captureAccountingEntrySave();
-    const writer = myInfo ? myInfo.emp_name : 'WebUser';
-    if (submitBtn) submitBtn.disabled = true;
-
-    try {
-        const { data, error } = await _supabase.rpc('create_bank_interest_journal', {
-            p_entry_date: ctx.fDate,
-            p_project: ctx.project || '본사',
-            p_description: String(ctx.desc || '').trim(),
-            p_gross_amount: amounts.grossAmount,
-            p_corporate_tax: amounts.corporateTax,
-            p_local_tax: amounts.localTax,
-            p_request_key: requestKey,
-            p_operator: writer
-        });
-        if (error) return showAlert('오류', getBankInterestErrorMessage(error));
-
-        const result = data && typeof data === 'object' ? data : {};
-        await logAudit('accounting.bank_interest.submit', result.trans_id || null, '은행 이자수익 전표 저장', {
-            gross_amount: amounts.grossAmount,
-            corporate_tax: amounts.corporateTax,
-            local_tax: amounts.localTax,
-            net_amount: amounts.netAmount,
-            replayed: result.replayed === true
-        });
-        const retained=finishAccountingEntrySave(saveContext);
-        if(retained!==null){
-            if(bankInterestRequestKey===requestKey)bankInterestRequestKey='';
-            if(!retained&&document.getElementById('tabForm').classList.contains('active')&&!window.frameElement?.hidden)showAlert('완료', `은행 이자수익 ${amounts.grossAmount.toLocaleString()}원과 실입금 ${amounts.netAmount.toLocaleString()}원이 저장되었습니다.`);
-            await refreshDashboard();
-        }
-    } catch (error) {
-        if(accountingEntryOwnerCurrent(saveContext))showAlert('오류', getBankInterestErrorMessage(error));
-    } finally {
-        if(accountingEntrySaveContext===saveContext)accountingEntrySaveContext=null;
-        if (submitBtn && accountingEntryOwnerCurrent(saveContext)) submitBtn.disabled = false;
-    }
+    return {mode:'interest',date:ctx.fDate,project:ctx.project||'본사',memo:String(ctx.desc||'').trim(),
+        gross:amounts.grossAmount,national:amounts.corporateTax,local:amounts.localTax};
 }
 
-async function handleFormSubmit(e) {
-    e.preventDefault();
-    if (handleFormSubmit._reviewBusy) return;
-    if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
+function readAccountingEntryForm() {
     const item = document.getElementById("hiddenItem").value;
     if(!item) return showAlert("오류", "계정과목을 선택하세요.");
 
@@ -9533,29 +9491,87 @@ async function handleFormSubmit(e) {
 
     const insuranceBook = specialCode === 'insurance' ? currentInsuranceBook() : null;
     if (specialCode === 'insurance' && !insuranceBook) return showAlert('장부 조회', '현재 귀속월의 장부를 먼저 조회하세요.');
-    const ctx = { item, fDate, project, type, settleMode, desc, totalAmt, useVAT, evidenceType, specialCode, isCard, cardName, payerName, insuranceBook };
-    const dateWarning = getDateGuardMessage(fDate);
-    const message = window.ERPWorkflowEase.buildEntryReview(ctx, {
-        amountLabel: document.getElementById('inputAmountLabel').textContent,
-        taxFree: document.getElementById('isTaxFree').value,
-        warning: dateWarning
-    });
-    handleFormSubmit._reviewBusy = true;
-    const root = document.getElementById('confirmModal');
-    let accepted = false;
-    const cancelled = () => { if (!accepted && !confirmAccepted) handleFormSubmit._reviewBusy = false; };
-    root.addEventListener('hidden.bs.modal', cancelled, { once: true });
-    showConfirm('전표 확인', message, async () => {
-        if (accepted) return;
-        accepted = true;
-        try {
-            if (!canPerform('accounting.edit')) return showAlert('수정 권한이 없습니다.');
-            await submitAccounting(ctx);
-        } finally { handleFormSubmit._reviewBusy = false; }
-    });
+    if (!fDate || !Number.isSafeInteger(totalAmt) || totalAmt<0 || (totalAmt===0&&specialCode!=='insurance'))
+        return showAlert('오류','전표일자와 입력 금액을 확인해 주세요.');
+    return { item, fDate, project, type, settleMode, desc, totalAmt, useVAT, evidenceType, specialCode, isCard, cardName, payerName, insuranceBook };
 }
 
-async function submitAccounting(ctx) {
+async function handleFormSubmit(e) {
+    e.preventDefault();
+    if(!canPerform('accounting.edit'))return showAlert('수정 권한이 없습니다.');
+    const scope=accountingLedgerScope('entry');
+    const current=()=>accountingReadScopeCurrent(scope);
+    if(!current())return;
+    if(!window.ExpoRuntimeBridge&&readAccountingEntryRecovery().entry)return checkAccountingLedgerAction('entry');
+    const draft=captureAccountingEntrySave(false);
+    const unchanged=()=>accountingEntryOwnerCurrent(draft)&&accountingEntryDraftMatches(draft);
+    const prepare=async()=>{
+        if(!current()||!unchanged())return null;
+        const ctx=readAccountingEntryForm();
+        if(!ctx)return null;
+        const message=window.ERPWorkflowEase.buildEntryReview(ctx,{
+            amountLabel:document.getElementById('inputAmountLabel').textContent,
+            taxFree:document.getElementById('isTaxFree').value,warning:getDateGuardMessage(ctx.fDate)
+        });
+        if(!await window.CoopDialog.confirm(message,{title:'전표 확인'})||!current())return null;
+        if(!unchanged())return showAlert('전표 확인','입력 내용이 바뀌었습니다. 다시 확인 후 저장해 주세요.'),null;
+        const payload=await buildAccountingManualEntry(ctx,current,draft);
+        if(!payload||!current())return null;
+        if(!unchanged())return showAlert('전표 확인','입력 내용이 바뀌었습니다. 다시 확인 후 저장해 주세요.'),null;
+        accountingEntrySaveContext=draft;
+        return payload;
+    };
+    try{
+        if(window.ExpoRuntimeBridge)return await submitAccountingExpoEntry(prepare,draft,current);
+        return await withAccountingLedgerActions('entry',scope,ui=>ui.start('entry',scope,null,()=>finishAccountingEntrySave(draft),prepare));
+    }finally{
+        if(accountingEntrySaveContext===draft)accountingEntrySaveContext=null;
+    }
+}
+
+// The independent expo workspace keeps using its own allowlisted adapter.
+let accountingExpoEntryBusy=false;
+async function submitAccountingExpoEntry(prepare,draft,current) {
+    if(accountingExpoEntryBusy||!window.ExpoRuntimeBridge)return;
+    accountingExpoEntryBusy=true;
+    const button=document.getElementById('submitBtn');
+    try{
+        const p=await prepare();
+        if(!p||!current())return;
+        button.disabled=true;
+        const operator=myInfo?.emp_name||'WebUser';
+        let result;
+        if(p.mode==='interest'){
+            result=await _supabase.rpc('create_bank_interest_journal',{p_entry_date:p.date,p_project:p.project,p_description:p.memo,
+                p_gross_amount:p.gross,p_corporate_tax:p.national,p_local_tax:p.local,p_request_key:getBankInterestRequestKey(),p_operator:operator});
+        }else{
+            const entries=p.lines.map(row=>({Date:p.date,Project:p.project,Type:row.type,Account:row.account,Description:row.memo,
+                Debit:row.debit,Credit:row.credit,Evidence_Type:row.evidence,Operator:operator}));
+            applyTransId(entries);
+            result=await _supabase.from('ac_journal').insert(entries);
+        }
+        if(!current())return;
+        if(result.error)return showAlert('오류',p.mode==='interest'?getBankInterestErrorMessage(result.error):'전표를 저장하지 못했습니다.');
+        if(p.mode==='interest'){
+            await logAudit('accounting.bank_interest.submit',result.data?.trans_id||null,'은행 이자수익 전표 저장',{
+                gross_amount:p.gross,corporate_tax:p.national,local_tax:p.local,net_amount:p.gross-p.national-p.local,
+                replayed:result.data?.replayed===true
+            });
+        }else{
+            await logAudit('accounting.submit',null,'전표 저장',{total:p.lines.reduce((n,row)=>n+row.debit,0),project:p.project,entries:p.lines.length});
+        }
+        if(!current())return;
+        if(finishAccountingEntrySave(draft)===false)showAlert('완료','저장했습니다.');
+        void refreshDashboard();
+    }catch(error){
+        if(current())showAlert('오류',getBankInterestErrorMessage(error));
+    }finally{
+        accountingExpoEntryBusy=false;
+        if(accountingEntryOwnerCurrent(draft))button.disabled=false;
+    }
+}
+
+async function buildAccountingManualEntry(ctx,current,draft) {
     const { item, fDate, project, type, settleMode, desc, totalAmt, useVAT, evidenceType, specialCode, isCard, cardName, payerName } = ctx;
 
     let finalDesc = desc;
@@ -9563,11 +9579,7 @@ async function submitAccounting(ctx) {
     if(settleMode === 'pre_expense') finalDesc = `[설립전] ${desc} (${payerName})`;
     if(settleMode === 'reimburse') finalDesc = `[정산] ${desc} (${payerName})`;
 
-    if (specialCode === 'interest_inc') {
-        await submitBankInterestAccounting(ctx);
-        return;
-    }
-    const saveContext=captureAccountingEntrySave(false);
+    if (specialCode === 'interest_inc') return buildAccountingInterestEntry(ctx);
 
     // 부가세 계산
     let netAmount = totalAmt, vatAmount = 0;
@@ -9577,7 +9589,6 @@ async function submitAccounting(ctx) {
     }
 
     let entries = [];
-    const writer = myInfo ? myInfo.emp_name : "WebUser";
     const advancedEnabled = document.getElementById("advModeToggle")?.checked;
     const isAdvancedEntry = advancedEnabled && (type === "자산" || type === "부채" || type === "자본") && !specialCode && settleMode === "";
 
@@ -9592,7 +9603,7 @@ async function submitAccounting(ctx) {
                 return showAlert('장부 조회', '귀속월 또는 장부 조회 결과가 바뀌었습니다. 금액을 다시 확인하세요.');
             }
             const settingResult = await loadInsuranceAutoDebitDiscountSetting();
-            if (!accountingEntryOwnerCurrent(saveContext)) return;
+            if (!current()||!accountingEntryOwnerCurrent(draft)) return;
             if (currentInsuranceBook() !== ctx.insuranceBook) {
                 return showAlert('장부 조회', '귀속월 또는 장부 조회 결과가 바뀌었습니다. 금액을 다시 확인하세요.');
             }
@@ -9614,11 +9625,11 @@ async function submitAccounting(ctx) {
 
             const diff = paymentAmounts.grossAmount - bookTotal;
 
-            if (bookYesu > 0) entries.push({ Date: fDate, Type: '부채', Account: '예수금', Description: `${finalDesc} (직원분 상환)`, Debit: bookYesu, Credit: 0, Project: project, Operator: writer, Evidence_Type: '금융거래' });
-            if (bookMigigeub > 0) entries.push({ Date: fDate, Type: '부채', Account: '미지급비용', Description: `${finalDesc} (회사분 상환)`, Debit: bookMigigeub, Credit: 0, Project: project, Operator: writer, Evidence_Type: '금융거래' });
+            if (bookYesu > 0) entries.push({ Date: fDate, Type: '부채', Account: '예수금', Description: `${finalDesc} (직원분 상환)`, Debit: bookYesu, Credit: 0, Project: project, Evidence_Type: '금융거래' });
+            if (bookMigigeub > 0) entries.push({ Date: fDate, Type: '부채', Account: '미지급비용', Description: `${finalDesc} (회사분 상환)`, Debit: bookMigigeub, Credit: 0, Project: project, Evidence_Type: '금융거래' });
 
-            if (diff > 0) entries.push({ Date: fDate, Type: '자산', Account: '선급금', Description: `${INSURANCE_PENDING_TAG} ${finalDesc} (선급)`, Debit: diff, Credit: 0, Project: project, Operator: writer, Evidence_Type: '내부기표' });
-            else if (diff < 0) entries.push({ Date: fDate, Type: '부채', Account: '미지급금', Description: `${INSURANCE_PENDING_TAG} ${finalDesc} (미지급)`, Debit: 0, Credit: Math.abs(diff), Project: project, Operator: writer, Evidence_Type: '내부기표' });
+            if (diff > 0) entries.push({ Date: fDate, Type: '자산', Account: '선급금', Description: `${INSURANCE_PENDING_TAG} ${finalDesc} (선급)`, Debit: diff, Credit: 0, Project: project, Evidence_Type: '내부기표' });
+            else if (diff < 0) entries.push({ Date: fDate, Type: '부채', Account: '미지급금', Description: `${INSURANCE_PENDING_TAG} ${finalDesc} (미지급)`, Debit: 0, Credit: Math.abs(diff), Project: project, Evidence_Type: '내부기표' });
 
             if (paymentAmounts.discountAmount > 0) {
                 entries.push({
@@ -9629,7 +9640,6 @@ async function submitAccounting(ctx) {
                     Debit: 0,
                     Credit: paymentAmounts.discountAmount,
                     Project: project,
-                    Operator: writer,
                     Evidence_Type: '내부기표'
                 });
             }
@@ -9642,24 +9652,24 @@ async function submitAccounting(ctx) {
                 Debit: 0,
                 Credit: paymentAmounts.cashAmount,
                 Project: project,
-                Operator: writer,
                 Evidence_Type: '금융거래'
             });
         }
         else if (specialCode === 'loan_pay') { // 대출상환
             const interest = Number(ERPNumberInput.raw(document.getElementById("loanInterest")?.value) || 0);
+            if(!Number.isSafeInteger(interest)||interest<0||interest>totalAmt)return showAlert('오류','이자는 상환 금액 이하로 입력해 주세요.');
             const principal = totalAmt - interest;
-            entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Operator: writer, Evidence_Type: '금융거래' });
-            if(interest > 0) entries.push({ Date: fDate, Type: '비용', Account: '이자비용', Description: `[${item}] 이자`, Debit: interest, Credit: 0, Project: project, Operator: writer, Evidence_Type: '금융거래' });
-            if(principal > 0) entries.push({ Date: fDate, Type: '부채', Account: item, Description: `[${item}] 원금상환`, Debit: principal, Credit: 0, Project: project, Operator: writer, Evidence_Type: '금융거래' });
+            entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Evidence_Type: '금융거래' });
+            if(interest > 0) entries.push({ Date: fDate, Type: '비용', Account: '이자비용', Description: `[${item}] 이자`, Debit: interest, Credit: 0, Project: project, Evidence_Type: '금융거래' });
+            if(principal > 0) entries.push({ Date: fDate, Type: '부채', Account: item, Description: `[${item}] 원금상환`, Debit: principal, Credit: 0, Project: project, Evidence_Type: '금융거래' });
         }
         else if (specialCode === 'labor') { // 인적용역
             const taxRate = Number(document.querySelector('input[name="laborTaxRate"]:checked').value);
             const taxAmt = Math.floor(totalAmt * taxRate / 10) * 10;
             const realPay = totalAmt - taxAmt;
-            entries.push({ Date: fDate, Type: '비용', Account: item, Description: finalDesc, Debit: totalAmt, Credit: 0, Project: project, Operator: writer, Evidence_Type: '원천징수' });
-            entries.push({ Date: fDate, Type: '부채', Account: '예수금', Description: `[${item}] 원천징수(${taxRate*100}%)`, Debit: 0, Credit: taxAmt, Project: project, Operator: writer, Evidence_Type: '내부기표' });
-            entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: 0, Credit: realPay, Project: project, Operator: writer, Evidence_Type: '금융거래' });
+            entries.push({ Date: fDate, Type: '비용', Account: item, Description: finalDesc, Debit: totalAmt, Credit: 0, Project: project, Evidence_Type: '원천징수' });
+            entries.push({ Date: fDate, Type: '부채', Account: '예수금', Description: `[${item}] 원천징수(${taxRate*100}%)`, Debit: 0, Credit: taxAmt, Project: project, Evidence_Type: '내부기표' });
+            entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: 0, Credit: realPay, Project: project, Evidence_Type: '금융거래' });
         }
     }
     // ==========================================
@@ -9685,27 +9695,27 @@ async function submitAccounting(ctx) {
         const mainEvid = (type === "자산" && (item === "보통예금" || item === "현금")) ? "금융거래" : evidenceType;
         const counterEvid = (counter.type === "자산" && (counter.account === "보통예금" || counter.account === "현금")) ? "금융거래" : evidenceType;
 
-        entries.push({ Date: fDate, Type: type, Account: item, Description: finalDesc, Debit: db, Credit: cr, Project: project, Operator: writer, Evidence_Type: mainEvid });
-        entries.push({ Date: fDate, Type: counter.type, Account: counter.account, Description: finalDesc, Debit: cr, Credit: db, Project: project, Operator: writer, Evidence_Type: counterEvid });
+        entries.push({ Date: fDate, Type: type, Account: item, Description: finalDesc, Debit: db, Credit: cr, Project: project, Evidence_Type: mainEvid });
+        entries.push({ Date: fDate, Type: counter.type, Account: counter.account, Description: finalDesc, Debit: cr, Credit: db, Project: project, Evidence_Type: counterEvid });
     }
     // ==========================================
     // [3] 일반 분개 모드 (Normal Mode)
     // ==========================================
     else {
         if (settleMode === 'pre_expense') { // 설립전 비용
-            entries.push({ Date: fDate, Type: type, Account: item, Description: finalDesc, Debit: netAmount, Credit: 0, Project: project, Operator: writer, Evidence_Type: evidenceType });
-            if(vatAmount > 0) entries.push({ Date: fDate, Type: '자산', Account: '부가세대급금', Description: `[${item}] 부가세`, Debit: vatAmount, Credit: 0, Project: project, Operator: writer, Evidence_Type: "세금계산서" });
-            entries.push({ Date: fDate, Type: '부채', Account: '미지급금', Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Operator: writer, Evidence_Type: evidenceType });
+            entries.push({ Date: fDate, Type: type, Account: item, Description: finalDesc, Debit: netAmount, Credit: 0, Project: project, Evidence_Type: evidenceType });
+            if(vatAmount > 0) entries.push({ Date: fDate, Type: '자산', Account: '부가세대급금', Description: `[${item}] 부가세`, Debit: vatAmount, Credit: 0, Project: project, Evidence_Type: "세금계산서" });
+            entries.push({ Date: fDate, Type: '부채', Account: '미지급금', Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Evidence_Type: evidenceType });
         }
         else if (settleMode === 'reimburse') { // 정산 지급
-            entries.push({ Date: fDate, Type: '부채', Account: '미지급금', Description: finalDesc, Debit: totalAmt, Credit: 0, Project: project, Operator: writer, Evidence_Type: evidenceType });
-            entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Operator: writer, Evidence_Type: "금융거래" });
+            entries.push({ Date: fDate, Type: '부채', Account: '미지급금', Description: finalDesc, Debit: totalAmt, Credit: 0, Project: project, Evidence_Type: evidenceType });
+            entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Evidence_Type: "금융거래" });
         }
         else { // 일반 거래
             if (type === '매출' || type === '영업외수익') {
-                entries.push({ Date: fDate, Type: type, Account: item, Description: finalDesc, Debit: 0, Credit: netAmount, Project: project, Operator: writer, Evidence_Type: evidenceType });
-                if(vatAmount > 0) entries.push({ Date: fDate, Type: '부채', Account: '부가세예수금', Description: `[${item}] 부가세`, Debit: 0, Credit: vatAmount, Project: project, Operator: writer, Evidence_Type: "세금계산서" });
-                entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: totalAmt, Credit: 0, Project: project, Operator: writer, Evidence_Type: "금융거래" });
+                entries.push({ Date: fDate, Type: type, Account: item, Description: finalDesc, Debit: 0, Credit: netAmount, Project: project, Evidence_Type: evidenceType });
+                if(vatAmount > 0) entries.push({ Date: fDate, Type: '부채', Account: '부가세예수금', Description: `[${item}] 부가세`, Debit: 0, Credit: vatAmount, Project: project, Evidence_Type: "세금계산서" });
+                entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: totalAmt, Credit: 0, Project: project, Evidence_Type: "금융거래" });
             } else if (type === '비용') {
                 const selectedCard = isCard ? (cardData || []).find(card => card.card_alias === cardName) : null;
                 if (isCard && !selectedCard) return showAlert('확인', '사용한 카드를 선택해 주세요.');
@@ -9713,38 +9723,27 @@ async function submitAccounting(ctx) {
                 const creditAcc = isCreditCard ? '미지급금' : '보통예금';
                 const creditType = isCreditCard ? '부채' : '자산';
                 const credEvid = isCard ? evidenceType : "금융거래";
-                entries.push({ Date: fDate, Type: '비용', Account: item, Description: finalDesc, Debit: netAmount, Credit: 0, Project: project, Operator: writer, Evidence_Type: evidenceType });
-                if(vatAmount > 0) entries.push({ Date: fDate, Type: '자산', Account: '부가세대급금', Description: `[${item}] 부가세`, Debit: vatAmount, Credit: 0, Project: project, Operator: writer, Evidence_Type: "세금계산서" });
-                entries.push({ Date: fDate, Type: creditType, Account: creditAcc, Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Operator: writer, Evidence_Type: credEvid });
+                entries.push({ Date: fDate, Type: '비용', Account: item, Description: finalDesc, Debit: netAmount, Credit: 0, Project: project, Evidence_Type: evidenceType });
+                if(vatAmount > 0) entries.push({ Date: fDate, Type: '자산', Account: '부가세대급금', Description: `[${item}] 부가세`, Debit: vatAmount, Credit: 0, Project: project, Evidence_Type: "세금계산서" });
+                entries.push({ Date: fDate, Type: creditType, Account: creditAcc, Description: finalDesc, Debit: 0, Credit: totalAmt, Project: project, Evidence_Type: credEvid });
             } else {
                 const isDebit = (type === "자산" || type === "자본반환" || type === "부채감소");
                 const db = isDebit ? totalAmt : 0;
                 const cr = isDebit ? 0 : totalAmt;
                 let saveType = type === "자본반환" ? "자본" : type;
-                entries.push({ Date: fDate, Type: saveType, Account: item, Description: finalDesc, Debit: db, Credit: cr, Project: project, Operator: writer, Evidence_Type: evidenceType });
-                entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: cr, Credit: db, Project: project, Operator: writer, Evidence_Type: "금융거래" });
+                entries.push({ Date: fDate, Type: saveType, Account: item, Description: finalDesc, Debit: db, Credit: cr, Project: project, Evidence_Type: evidenceType });
+                entries.push({ Date: fDate, Type: '자산', Account: '보통예금', Description: finalDesc, Debit: cr, Credit: db, Project: project, Evidence_Type: "금융거래" });
             }
         }
     }
 
     if (!entries.length) return showAlert("알림", "전표 항목이 없습니다.");
 
-    accountingEntrySaveContext=saveContext;
-    try {
-    applyTransId(entries);
-    const { error } = await _supabase.from('ac_journal').insert(entries);
-    if(error){if(accountingEntryOwnerCurrent(saveContext))showAlert("오류", "저장 실패: " + error.message);}
-    else {
-        await logAudit('accounting.submit', null, '전표 저장', { total: totalAmt, type, project, entries: entries.length });
-        const retained=finishAccountingEntrySave(saveContext);
-        if(retained!==null){
-            if(!retained&&document.getElementById('tabForm').classList.contains('active')&&!window.frameElement?.hidden)showAlert("완료", "저장했습니다.");
-            refreshDashboard();
-        }
-    }
-    } finally {if(accountingEntrySaveContext===saveContext)accountingEntrySaveContext=null;}
+    return {mode:'journal',date:fDate,project:project||'본사',lines:entries.map(row=>({
+        type:row.Type,account:row.Account,memo:row.Description,debit:row.Debit,credit:row.Credit,evidence:row.Evidence_Type
+    }))};
 }
-// End of submitAccounting
+// End of buildAccountingManualEntry
   // ★ [신규] 2025년 급여 -> 개발비 대체 분개 (수동 실행용)
 async function runAssetCorrection2025() {
     if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
@@ -11199,7 +11198,7 @@ function loadHistory(options = {}) {
 // As with the filing guide, share only requests for code, never users or business data.
 const accountingFeatureScripts = Object.freeze({
     bank: ['accounting_bank_compare_v1_2.js', 'sha384-+oNSxGYEzHB27HcYVRcvcVL2Ck3gOq/muhTR8vibdDbxt7ownOnbnRDyhr8BNO4A', () => typeof window.CoopBankCompare?.open === 'function'],
-    ledger: ['/erp/accounting_ledger_actions_v1_1.js?v=cf-e5c999e8b96bfb966d5acaa7338b6990', 'sha384-6VLIQduHVf67hTUQVVyTkZOlS0LOFEIKP6f7LwkkXZujEfKkIghz5mEo/E2NLXjp', () => typeof window.CoopLedgerActions?.create==='function'],
+    ledger: ['/erp/accounting_ledger_actions_v1_2.js?v=cf-6754060c70a8f9357f0d4591e1b26c7e', 'sha384-BBabgA69mDx13eGDPGtbBcfjffDihXPpIoBOaA69qaik8QDXmP1uIjlcsS/g8htl', () => typeof window.CoopLedgerActions?.create==='function'],
     report: ['accounting_report_save.js?v=1.0.0', 'sha384-AzLhwgwH2GCLUoGPmH84klNCeErIK1TS80qvB89ZFoXhSOEMec79STufobsxF1kw', () => window.AccountingReportSave?.version === '1.0.0']
 });
 const accountingFeatureReads = new Map();
@@ -11230,7 +11229,16 @@ let accountingFeatureVisit = 0, accountingBankOpening = null;
 function invalidateAccountingFeatureVisit(event) {
     if (!event?.defaultPrevented) ++accountingFeatureVisit;
 }
-const accountingLedgerKinds=['prepay_in','receivable_in','prepay','receivable','insurance'];
+const accountingLedgerKinds=['entry','prepay_in','receivable_in','prepay','receivable','insurance'];
+function accountingLedgerStorageKey(kind,identity) {
+    return 'erp.accounting.ledger.action.v1:'+kind+':'+encodeURIComponent(identity);
+}
+function readAccountingEntryRecovery() {
+    const identity=accountingReadIdentity();
+    if(!identity||!accountingDataAuthorized||!canPerform('accounting.edit')||window.ExpoRuntimeBridge)return {};
+    return window.ERPWriteResult.store(accountingLedgerStorageKey('entry',identity),
+        entry=>Number.isSafeInteger(entry.started)&&!Object.hasOwn(entry,'origin')).read();
+}
 function isAccountingOrdinaryUndo(state) {
     return state?.type==='approval'&&!state.recovery_request&&
         (state.ordinary_origin||!state.trans_ids?.some(id=>/^SAL-/.test(String(id))));
@@ -11238,10 +11246,10 @@ function isAccountingOrdinaryUndo(state) {
 function accountingLedgerScope(kind) {
     const visit=accountingFeatureVisit;
     const insurance=kind==='insurance'?document.getElementById('txtPendingVal'):null;
-    const pane=kind==='undo'?'tabSync':kind==='insurance'?'tabForm':'tabPrepay';
+    const pane=kind==='undo'?'tabSync':kind==='insurance'||kind==='entry'?'tabForm':'tabPrepay';
     const isIntake=kind.endsWith('_in'),group=kind.replace(/_in$/,'');
     return accountingReadScope(pane,{valid:()=>visit===accountingFeatureVisit&&canPerform('accounting.edit')&&
-      (kind==='insurance'?!!insurance?.isConnected:kind==='undo'?true:
+      (kind==='insurance'?!!insurance?.isConnected:kind==='undo'||kind==='entry'?true:
           !!document.getElementById(group+'MainPane')?.classList.contains('active')&&
           !!document.getElementById(group+(isIntake?'InPane':'OutPane'))?.classList.contains('active'))});
 }
@@ -11255,13 +11263,14 @@ function renderAccountingLedgerActions() {
         box.querySelector('p').textContent=state.message||'';
         const retry=box.querySelector('button'), button=document.querySelector(`[data-ledger-action="${kind}"]`);
         retry.hidden=!state.pending;retry.disabled=!!state.checking;
-        if(button)button.disabled=!!(state.checking||state.pending||state.blocked);
+        if(button&&!(kind==='entry'&&window.ExpoRuntimeBridge))
+            button.disabled=!!(state.checking||state.pending||state.blocked||(kind==='entry'&&(!accountingDataAuthorized||!canPerform('accounting.edit'))));
     }
     renderAutoSyncUndoInfo();
 }
 function getAccountingLedgerActionsUI() {
     if(!accountingLedgerActionsUI&&window.CoopLedgerActions)accountingLedgerActionsUI=window.CoopLedgerActions.create({
-        owner:accountingReadIdentity,client:()=>_supabase,scope:accountingLedgerScope,
+        owner:accountingReadIdentity,client:()=>_supabase,scope:accountingLedgerScope,storageKey:accountingLedgerStorageKey,
         current:(kind,scope)=>accountingReadScopeCurrent(scope),render:renderAccountingLedgerActions,
         confirm:(message,title)=>window.CoopDialog.confirm(message,{title}),
         getUndo:getLastAutoSyncUndo,clearUndo:id=>{if(getLastAutoSyncUndo()?.ordinary_origin===id)clearLastAutoSyncUndo();},
@@ -11294,7 +11303,8 @@ function openAccountingOrdinaryUndo(state) {
     });
 }
 function mountAccountingLedgerActions() {
-    const kind=['undo',...accountingLedgerKinds].find(k=>accountingReadScopeCurrent(accountingLedgerScope(k)));
+    const kind=['undo',...accountingLedgerKinds].find(k=>accountingReadScopeCurrent(accountingLedgerScope(k))
+        &&(k!=='entry'||!!readAccountingEntryRecovery().entry));
     if(!kind){if(accountingLedgerActionsUI)renderAccountingLedgerActions();return;}
     const scope=accountingLedgerScope(kind);
     // Only request the feature asset on its applicable view.
