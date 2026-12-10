@@ -1,6 +1,6 @@
 /*
-Version: v1.0.2
-Change: 2026-09-19 - Render private PDF attachments as print-ready A4 page images and close PDF.js 6 loading tasks safely.
+Version: v1.0.3
+Change: 2026-12-10 - Allow print preparation to cancel PDF reads and rendering.
 Dependency: Mozilla PDF.js 6.3.289 (vendored, Apache-2.0).
 */
 import * as pdfjsLib from './vendor/pdfjs/pdf.mjs';
@@ -19,15 +19,23 @@ const documentOptions = (data) => ({
 
 export const beginPdfDocument = data => pdfjsLib.getDocument(documentOptions(data));
 
-async function openPdf(data) {
+async function openPdf(data, signal) {
+  signal?.throwIfAborted();
   const loadingTask = beginPdfDocument(data);
+  let destroying;
+  const stop = () => destroying ??= loadingTask.destroy().catch(() => {});
+  const dispose = () => {
+    signal?.removeEventListener('abort', stop);
+    return stop();
+  };
+  signal?.addEventListener('abort', stop, { once: true });
   try {
-    return {
-      loadingTask,
-      document: await loadingTask.promise
-    };
+    const document = await loadingTask.promise;
+    signal?.throwIfAborted();
+    return { document, dispose };
   } catch (error) {
-    await loadingTask.destroy().catch(() => {});
+    await dispose();
+    signal?.throwIfAborted();
     if (error?.name === 'PasswordException') {
       throw new Error('암호가 설정되지 않은 PDF만 첨부할 수 있습니다.');
     }
@@ -39,26 +47,28 @@ export async function inspectPdfFile(file) {
   if (!(file instanceof File) || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name || ''))) {
     throw new Error('PDF 파일만 첨부할 수 있습니다.');
   }
-  const { loadingTask, document: pdf } = await openPdf(new Uint8Array(await file.arrayBuffer()));
+  const { dispose, document: pdf } = await openPdf(new Uint8Array(await file.arrayBuffer()));
   try {
     if (pdf.numPages < 1 || pdf.numPages > 100) {
       throw new Error('PDF는 1쪽 이상 100쪽 이하만 첨부할 수 있습니다.');
     }
     return { pageCount: pdf.numPages };
   } finally {
-    await loadingTask.destroy();
+    await dispose();
   }
 }
 
-export async function renderPdfUrlToImages(url, { targetWidth = 1600, quality = 0.92, onProgress } = {}) {
-  const response = await fetch(url, { credentials: 'omit', cache: 'no-store' });
+export async function renderPdfUrlToImages(url, { targetWidth = 1600, quality = 0.92, onProgress, signal } = {}) {
+  const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal });
   if (!response.ok) throw new Error(`첨부 PDF를 불러오지 못했습니다. (${response.status})`);
-  const { loadingTask, document: pdf } = await openPdf(new Uint8Array(await response.arrayBuffer()));
+  const { dispose, document: pdf } = await openPdf(new Uint8Array(await response.arrayBuffer()), signal);
   const images = [];
   try {
     if (pdf.numPages < 1 || pdf.numPages > 100) throw new Error('PDF 쪽수는 1쪽 이상 100쪽 이하여야 합니다.');
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      signal?.throwIfAborted();
       const page = await pdf.getPage(pageNumber);
+      signal?.throwIfAborted();
       const baseViewport = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({ scale: Math.max(1, targetWidth / baseViewport.width) });
       const canvas = document.createElement('canvas');
@@ -67,18 +77,27 @@ export async function renderPdfUrlToImages(url, { targetWidth = 1600, quality = 
       const context = canvas.getContext('2d', { alpha: false });
       context.fillStyle = '#fff';
       context.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: context, viewport, background: '#fff' }).promise;
-      images.push({
-        pageNumber,
-        width: canvas.width,
-        height: canvas.height,
-        dataUrl: canvas.toDataURL('image/jpeg', quality)
-      });
-      page.cleanup();
+      const drawing = page.render({ canvasContext: context, viewport, background: '#fff' });
+      const cancelDrawing = () => drawing.cancel();
+      signal?.addEventListener('abort', cancelDrawing, { once: true });
+      try {
+        await drawing.promise;
+        signal?.throwIfAborted();
+        images.push({
+          pageNumber,
+          width: canvas.width,
+          height: canvas.height,
+          dataUrl: canvas.toDataURL('image/jpeg', quality)
+        });
+      } finally {
+        signal?.removeEventListener('abort', cancelDrawing);
+        page.cleanup();
+        canvas.width = canvas.height = 0;
+      }
       if (typeof onProgress === 'function') onProgress(pageNumber, pdf.numPages);
     }
     return images;
   } finally {
-    await loadingTask.destroy();
+    await dispose();
   }
 }
