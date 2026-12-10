@@ -37,15 +37,21 @@ export function createBoardPdfHandler({baseUrl, publicKey, serviceKey, fetcher=f
     } catch { return respond(400,'REQUEST'); }
     if(typeof input?.minute_id!=='string'||typeof input?.attachment_id!=='string'
       ||!ID.test(input.minute_id)||!ID.test(input.attachment_id))return respond(400,'REQUEST');
+    const revision=input.revision;
+    if(revision!==undefined&&(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)))return respond(400,'REQUEST');
     let file;
     try {
-      const check=await fetcher(baseUrl+'/rest/v1/rpc/get_board_meeting_material_files',{
+      const rpc=revision?'erp_board_material_read':'get_board_meeting_material_files';
+      const args={p_minute_id:input.minute_id,p_attachment_id:input.attachment_id};
+      if(revision)args.p_revision=revision;
+      const check=await fetcher(baseUrl+'/rest/v1/rpc/'+rpc,{
         method:'POST',headers:{authorization,apikey:publicKey,'content-type':'application/json',
           'x-public-host':host,...(erp?{'x-erp-host':host}:{})},
-        body:JSON.stringify({p_minute_id:input.minute_id,p_attachment_id:input.attachment_id}),
+        body:JSON.stringify(args),
         redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)
       });
       if(check.status===401)return respond(401,'AUTH');
+      if(revision&&check.status===409)return respond(409,'REVISION_CHANGED');
       if(!check.ok)return respond(check.status===403?404:503,check.status===403?'FILE':'ACCESS');
       file=await check.json();
     } catch { return respond(503,'ACCESS'); }

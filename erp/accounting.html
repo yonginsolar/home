@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.249 | 기존 전표 확인 뒤 두루누리 배분 이어가기 -->
+<!-- Version: v1.0.250 | 기존 전표 확인 뒤 두루누리 배분 이어가기 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.249 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.250 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -3804,7 +3804,7 @@ async function readAccountingApprovalJournalResult(entry,scope,signal) {
             if(loaded===total)break;
         }
     }
-    return {matched:await matchAccountingJournalProofs(entry,rows),hasRows:rows.length>0};
+    return {matched:await matchAccountingJournalProofs(entry,rows),hasRows:rows.length>0,rows};
 }
 async function matchAccountingJournalProofs(entry,rows) {
     const groups=accountingApprovalJournalRows(rows);
@@ -3814,6 +3814,34 @@ async function matchAccountingJournalProofs(entry,rows) {
         return lines?.length===count&&await accountingApprovalJournalHash(lines)===hash;
     }));
     return matched.filter(Boolean).length;
+}
+async function matchAccountingCorrectedApproval(entry,rows,scope,signal) {
+    const grouped=accountingApprovalJournalRows(rows);
+    const mismatched=(await Promise.all(entry.groups.map(async group=>{
+        const [id,count,hash]=group, lines=grouped.get(id);
+        return lines?.length===count&&await accountingApprovalJournalHash(lines)===hash?null:group;
+    }))).filter(Boolean);
+    if(!mismatched.length||(!entry.ordinaryOrigin&&mismatched.some(([id])=>!grouped.has(id))))return false;
+    if(signal.aborted||!accountingReadScopeCurrent(scope))throw Error('APPROVAL_JOURNAL_SCOPE');
+    const {data,error}=await _supabase.rpc('erp_accounting_corrected_approval_posting',{
+        p_coop:scope.owner.coop_id,p_origin:entry.ordinaryOrigin||null,p_ids:mismatched.map(([id])=>id)
+    }).abortSignal(signal);
+    if(error||data?.coop_id!==scope.owner.coop_id||!Array.isArray(data.groups))throw error||Error('APPROVAL_CORRECTION_PROOF');
+    const proofs=new Map(data.groups.map(([id,count,days])=>[id,{count,days}]));
+    for(const [id,count,hash] of mismatched){
+        signal.throwIfAborted();
+        const proof=proofs.get(id),lines=grouped.get(id);
+        // This count is from the authenticated actor's captured original write, not today's ledger.
+        if(proof?.count===count)continue;
+        if(!Array.isArray(proof?.days)||lines?.length!==count)return false;
+        let same=false;
+        for(const day of proof.days) {
+            if(/^\d{4}-\d{2}-\d{2}$/.test(day)
+                &&await accountingApprovalJournalHash(lines.map(row=>({...row,Date:day})))===hash){same=true;break;}
+        }
+        if(!same)return false;
+    }
+    return true;
 }
 async function readDurunuriJournalFollowup(journal,scope,signal) {
     const ids=journal.durunuri.map(([id])=>id.slice(4));
@@ -4025,11 +4053,19 @@ function checkAccountingExpenseResult() {
         let message='';
         return runAccountingRead('expenseSyncResult',journal.request,scope,async read=>{
             const result=await readAccountingApprovalJournalResult(journal,scope,read.controller.signal);
+            if(result.matched!==journal.groups.length)
+                result.corrected=await matchAccountingCorrectedApproval(journal,result.rows,scope,read.controller.signal);
             if(journal.durunuri&&result.matched===journal.groups.length)
                 result.support=await readDurunuriJournalFollowup(journal,scope,read.controller.signal);
             return result;
         },result=>{
             if(accountingApprovalJournalPending(journalKey).entry?.request!==journal.request)return;
+            if(result.corrected&&clearAccountingApprovalJournal(journalKey,journal)){
+                message='이미 반영된 뒤 정정된 전표를 확인했습니다. 전표는 다시 반영하지 않았습니다. 다른 결재를 가져올 수 있습니다.';
+                if(journal.hasFollowup||journal.durunuri)message+=' 급여대장·지원금 연동 상태는 최신 전표에서 확인해 주세요.';
+                void refreshDashboard();void loadHistory();void loadApprovalUnclassifiedQueue({refresh:true});
+                return;
+            }
             if(result.support){
                 if(result.support.changed){message='전표는 유지했습니다. 결재나 두루누리 배분 기준이 바뀌어 자동 배분하지 않았습니다.';return;}
                 message='전표 저장을 확인했습니다. 두루누리 배분만 확인하는 중…';

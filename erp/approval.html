@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.210 | 상신 완료 안내와 초안 정리 분리 -->
+<!-- Version: v1.2.211 | 상신 완료 안내와 초안 정리 분리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.210 | approval.html');</script>
+  <script>console.log('[Version] v1.2.211 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -18648,11 +18648,12 @@ async function retryOrdinaryApprovalSubmission(event) {
         if(state.state==='ready')state=await completeOrdinaryApproval(request,current,5);
         if(!current())return;
         if(!ordinaryApprovalConfirmed(state))return showAlert('아직 상신을 확인하지 못했습니다. 상신 결과를 다시 확인해 주세요.');
-        await dispatchOrdinaryApprovalNotification(state);
         if(!current())return;
         const snapshot=captureApprovalSubmitSnapshot();
-        const next=await showConfirm(`상신했습니다${state.doc_no?' · '+state.doc_no:''}. 지금 입력은 그대로 둡니다.`,
+        const completed=showConfirm(`상신했습니다${state.doc_no?' · '+state.doc_no:''}. 지금 입력은 그대로 둡니다.`,
             {title:'상신 완료',okText:'확인'});
+        void dispatchOrdinaryApprovalNotification(state);
+        const next=await completed;
         if(next&&current()&&isApprovalSubmitSnapshotCurrent(snapshot))clearOrdinaryApprovalSubmission(key,request.id);
     }catch(error){
         if(!current())return;
@@ -20042,12 +20043,15 @@ async function procUserAction(docId, action, explicitReason = null, remainsCurre
     if(ownDraftCancelWrites.has(key))return false;
     ownDraftCancelWrites.add(key);
     try{
-    const { data: doc, error: docErr } = await _supabase
-        .from('ref_approval')
-        .select('id, coop_id, title, current_approver, drafter_id, status, approval_line, processed_at')
-        .eq('coop_id', coop)
-        .eq('id', docId)
-        .single();
+    let doc,docErr;
+    try {
+        ({data:doc,error:docErr}=await boundedApprovalAttachmentRead(signal=>_supabase.from('ref_approval')
+            .select('id, coop_id, title, current_approver, drafter_id, status, approval_line, processed_at')
+            .eq('coop_id',coop).eq('id',docId).maybeSingle().abortSignal(signal)));
+    } catch (_) {
+        if(current())showAlert('문서를 불러오지 못했습니다. 다시 확인해 주세요.');
+        return false;
+    }
     if(!current())return false;
     if (docErr || !doc) {
         showAlert("문서를 찾을 수 없습니다.");
@@ -20081,13 +20085,25 @@ async function procUserAction(docId, action, explicitReason = null, remainsCurre
         if(!current())return false;
         try {await updateApprovalFromExpected(doc,{status:'결재취소',current_approver:null});}
         catch (error) {
+            // A lost UPDATE receipt is not a reason to repeat it or send another alert.
+            if(!current())return false;
+            try {
+                const result=await boundedApprovalAttachmentRead(signal=>_supabase.from('ref_approval')
+                    .select('id,coop_id,drafter_id,status,current_approver').eq('id',docId).eq('coop_id',coop)
+                    .maybeSingle().abortSignal(signal));
+                if(current()&&!result.error&&Number(result.data?.id)===Number(docId)&&result.data.coop_id===coop
+                    &&result.data.drafter_id===empId&&result.data.status==='결재취소'&&result.data.current_approver===null){
+                    showAlert('상신 취소 상태를 확인했습니다.');void loadHistoryList();return true;
+                }
+            } catch (_) { /* Keep the existing unknown-result message. */ }
             if(current())showAlert(error?.code==='PT409'?'이미 상태가 바뀌어 상신취소하지 않았습니다. 목록을 다시 확인해 주세요.':'상신취소 결과를 확인하지 못했습니다. 현재 문서 상태를 확인해 주세요.');
             return false;
         }
         if(owner!==getApprovalActionOwner())return true;
-        await logAudit('approval.cancel', docId, '사용자 취소', { reason: reasonText });
+        if(current()){showAlert('취소되었습니다.');void loadHistoryList();}
+        void logAudit('approval.cancel', docId, '사용자 취소', { reason: reasonText });
         if (doc?.current_approver) {
-            await createNotification(
+            void createNotification(
                 doc.current_approver,
                 '결재 취소',
                 `${doc.title || '문서'}가 취소되었습니다.\n취소 사유: ${reasonText}`,
@@ -20095,7 +20111,6 @@ async function procUserAction(docId, action, explicitReason = null, remainsCurre
                 { doc_id: docId, reason: reasonText }
             );
         }
-        if(current()){showAlert('취소되었습니다.');void loadHistoryList();}
         return true;
     }
     return false;
@@ -20113,7 +20128,7 @@ async function updateApprovalFromExpected(doc,payload) {
         if(value===undefined)throw Object.assign(Error('APPROVAL_DOCUMENT_CHANGED'),{code:'PT409'});
         query=value===null?query.is(field,null):query.eq(field,field==='approval_line'?JSON.stringify(value):value);
     }
-    query=query.select('id,coop_id,status,current_approver');
+    query=query.select('id,coop_id,status,current_approver').retry(false);
     const {data,error}=await boundedApprovalAttachmentRead(signal=>query.abortSignal(signal));
     if(error)throw error;
     if(!Array.isArray(data)||data.length!==1||Number(data[0].id)!==id||data[0].coop_id!==coop
