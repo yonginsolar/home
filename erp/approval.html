@@ -13,9 +13,9 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.208 | approval.html');</script>
+  <script>console.log('[Version] v1.2.209 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script src="accounting_expense_execution.js?v=cf-c69b6ddcfd716de9887b7ba7738b6f30" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
+  <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -946,7 +946,7 @@
   <meta name="erp-mobile-revision" content="20261007.3">
   <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
   <meta name="erp-workspace-revision" content="20261010.9">
-  <meta name="erp-approval-draft-recovery-revision" content="1.1.0">
+  <meta name="erp-approval-draft-recovery-revision" content="1.2.0">
   <link rel="stylesheet" href="/erp/workspace_nav.css?v=cf-6b8843077b6f38b9aa68f6c68b9a9cb8" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
   <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-f37af9bac28b0883de1e8477e7fc6d43" defer integrity="sha384-Rwp8N0SWxB/fex/aRij8us/CYQ8ttlxn5/T/0SzWy60R8GhaWiJSfmOOAWCL7GIk" crossorigin="anonymous"></script>
   <meta name="erp-workflow-revision" content="20261112.1">
@@ -3837,11 +3837,14 @@ function syncApprovalDraftStatusText() {
         return;
     }
     statusEl.dataset.state = 'dirty';
-    statusEl.textContent = '작성 중 · 아직 임시저장하지 않음';
+    statusEl.textContent = approvalDraftDetachedEpoch===approvalDraftComposerEpoch
+        ?'저장본이 삭제되어 새 초안으로 편집 중 · 작성 내용과 첨부 유지'
+        :'작성 중 · 아직 임시저장하지 않음';
 } // End of syncApprovalDraftStatusText
 
 function getApprovalDraftErrorMessage(error, fallback = '임시저장 처리 중 오류가 발생했습니다.') {
     const rawMessage = String(error?.message || error || '').trim();
+    if(rawMessage==='APPROVAL_DRAFT_DELETED')return approvalDraftDeletedMessage();
     if(isApprovalDraftVersionConflict(error))return approvalDraftConflictMessage();
     if(rawMessage==='APPROVAL_DRAFT_VERSION_UNAVAILABLE')return '초안의 최신 상태를 확인하지 못했습니다. 입력과 첨부는 유지했습니다. 다시 확인해 주세요.';
     if (rawMessage.includes('APPROVAL_DRAFT_LIMIT_REACHED')) {
@@ -3867,6 +3870,7 @@ function approvalDraftQuery(scope,fields=APPROVAL_DRAFT_ROW_FIELDS) {
     return _supabase.from('erp_approval_drafts').select(fields).eq('coop_id',scope.coop).eq('auth_user_id',scope.auth);
 }
 const approvalDraftConflictMessage=()=> '다른 탭에서 초안이 변경됐거나 삭제됐습니다. 지금 입력과 첨부는 유지했습니다. 임시저장함에서 최신본을 확인해 주세요.';
+const approvalDraftDeletedMessage=()=> '저장본이 삭제됐습니다. 작성 내용과 첨부는 남아 있습니다. 새로 임시저장하거나 상신 미리보기를 다시 열어 주세요.';
 function isApprovalDraftVersionConflict(error) {
     return /APPROVAL_DRAFT_(VERSION_(CHANGED|REQUIRED)|NOT_FOUND)/.test(String(error?.message||error||''));
 }
@@ -3886,6 +3890,11 @@ async function requireApprovalDraftVersion(version,signal) {
         throw Error('APPROVAL_DRAFT_VERSION_UNAVAILABLE');
     }
     if(result.error)throw Error('APPROVAL_DRAFT_VERSION_UNAVAILABLE');
+    if(approvalDraftScope()?.actor!==scope.actor)throw Error('APPROVAL_DRAFT_VERSION_UNAVAILABLE');
+    if(result.data==null){
+        noteApprovalDraftDeletion(scope,version.id);
+        throw Error('APPROVAL_DRAFT_DELETED');
+    }
     if(!approvalDraftRowInScope(result.data,scope)||Number(result.data.id)!==version.id||result.data.updated_at!==version.updatedAt)
         throw Error('APPROVAL_DRAFT_VERSION_CHANGED');
 }
@@ -3894,6 +3903,9 @@ function broadcastApprovalDraftVersion(scope,id,updatedAt) {
     if(scope?.actor&&id)approvalDraftVersionChannel?.postMessage({actor:scope.actor,id,updatedAt});
 }
 approvalDraftVersionChannel?.addEventListener('message',({data})=>{
+    const scope=approvalDraftScope(),id=toPositiveDocId(data?.id);
+    if(!scope||!id||data.actor!==scope.actor)return;
+    if(data.updatedAt===null){noteApprovalDraftDeletion(scope,id);return;}
     const preview=approvalSubmitPreviewState,version=preview?.snapshot?.draftVersion;
     if(version&&data?.actor===approvalSubmitActor()&&data.id===version.id&&data.updatedAt!==version.updatedAt){
         preview.versionChanged=true;
@@ -4489,6 +4501,7 @@ async function loadApprovalDraftFromServer(draftId) {
             approvalDraftQuery(scope).eq('id',safeDraftId).maybeSingle(),signal),{signal:intent.controller.signal});
         if(error||!approvalDraftRowInScope(data,scope)||toPositiveDocId(data.id)!==safeDraftId)
             throw error||Error('APPROVAL_DRAFT_NOT_FOUND');
+        if(isKnownApprovalDraftDeletion(scope,safeDraftId))throw Error('APPROVAL_DRAFT_NOT_FOUND');
         return data;
     };
     let draftRow=await readDraft();
@@ -4848,6 +4861,7 @@ async function loadApprovalDraftFromServer(draftId) {
         renderLinePreview();
         updateFileList();
         rememberApprovalDraftStatusState();
+        if(isKnownApprovalDraftDeletion(scope,safeDraftId))detachDeletedApprovalDraft(safeDraftId);
         syncApprovalDraftStatusText();
         approvalPhase2?.reveal();
         switchTab('draft');
@@ -5089,15 +5103,31 @@ async function saveApprovalDraft() {
 } // End of saveApprovalDraft
 
 const approvalDraftDeletes=new Set();
-function detachDeletedApprovalDraft(id) {
+let approvalDraftDeletedActor=null,approvalDraftDetachedEpoch=-1;
+const approvalDraftDeletedIds=new Set();
+function isKnownApprovalDraftDeletion(scope,id){
+    return approvalDraftDeletedActor===scope.actor&&approvalDraftDeletedIds.has(id);
+}
+function noteApprovalDraftDeletion(scope,id,{preserveComposer=false}={}){
+    if(approvalDraftScope()?.actor!==scope.actor)return;
+    if(approvalDraftDeletedActor!==scope.actor){approvalDraftDeletedIds.clear();approvalDraftDeletedActor=scope.actor;}
+    approvalDraftDeletedIds.add(id);
+    if(approvalDraftDeletedIds.size>64)approvalDraftDeletedIds.delete(approvalDraftDeletedIds.values().next().value);
+    approvalDraftCache=approvalDraftCache.filter(row=>toPositiveDocId(row.id)!==id);
+    const preview=approvalSubmitPreviewState;
+    if(!preserveComposer&&preview?.snapshot?.draftVersion?.id===id){
+        preview.versionChanged='deleted';syncApprovalSubmitControls();
+    }
+    detachDeletedApprovalDraft(id,{preserveComposer});
+}
+function detachDeletedApprovalDraft(id,{preserveComposer=false}={}) {
     const parked=[...approvalAudienceDrafts.values(),...approvalProxyDrafts.values()];
-    const refs=new Set([approvalDraftAttachmentRefs,...parked.map(draft=>draft.saved||[])]
-        .flat().map(item=>normalizeApprovalDraftAttachmentItem(item)?.rawRef).filter(Boolean));
     for(const draft of parked){
         if(toPositiveDocId(draft.id)!==id)continue;
         Object.assign(draft,{id:null,updatedAt:'',baseline:'',saveFailed:false,saveUncertain:false,workspaceDirty:true});
     }
-    if(toPositiveDocId(currentApprovalDraftId)===id){
+    if(!preserveComposer&&toPositiveDocId(currentApprovalDraftId)===id){
+        approvalDraftDetachedEpoch=approvalDraftComposerEpoch;
         currentApprovalDraftId=null;
         currentApprovalDraftUpdatedAt='';approvalDraftSavedState='';
         approvalDraftLastSaveFailed=false;approvalDraftSaveUncertain=false;
@@ -5105,7 +5135,6 @@ function detachDeletedApprovalDraft(id) {
         // current File objects, order, and loaded attachment refs are untouched.
         syncApprovalDraftStatusText();syncApprovalSubmitControls();
     }
-    return refs;
 }
 async function deleteApprovalDraft(draftId, options = {}) {
     const safeDraftId = Number(draftId);
@@ -5149,20 +5178,13 @@ async function deleteApprovalDraft(draftId, options = {}) {
     }
     if(scope.actor!==approvalDraftScope()?.actor)return;
     broadcastApprovalDraftVersion(scope,safeDraftId,null);
-    const retained = options.preserveComposer===true ? new Set() : detachDeletedApprovalDraft(safeDraftId);
-    const attachmentItems = (Array.isArray(data.attachment_links)?data.attachment_links:[])
-        .map(normalizeApprovalDraftAttachmentItem).filter(item=>item&&!retained.has(item.rawRef));
-
-    let cleanupWarning = '';
-    try {
-        await deleteDraftAttachmentObjects(attachmentItems);
-    } catch (cleanupError) {
-        cleanupWarning = `\n첨부 임시파일 정리는 일부 실패했습니다: ${getApprovalDraftErrorMessage(cleanupError, 'unknown error')}`;
-    }
+    noteApprovalDraftDeletion(scope,safeDraftId,{preserveComposer:options.preserveComposer===true});
+    // Unlink the saved copy only. Even a suspended editor in another window
+    // can still own these refs. Storage deletion is for uncommitted uploads.
 
     await refreshApprovalDraftManager(visit,{replace:true});
     if (options.silent !== true&&canUpdateUi()) {
-        showAlert(`임시저장을 삭제했습니다.${cleanupWarning}`);
+        showAlert('임시저장을 삭제했습니다.');
     }
     } finally { approvalDraftDeletes.delete(key); }
 } // End of deleteApprovalDraft
@@ -5260,17 +5282,12 @@ async function finishApprovalDraftAttachmentRemoval(op) {
         broadcastApprovalDraftVersion(approvalDraftScope(),op.draftId,confirmed);
         rememberApprovalDraftRemovedAttachment(op);
         op.phase='confirmed';
-        const object=parseStorageObjectRef(op.target.rawRef);
-        if(!op.cleanupStarted&&object?.bucket==='attachments'&&object.path.startsWith('approval_drafts/'+op.authId+'/'+op.draftId+'/')){
-            op.cleanupStarted=true;
-            try{await waitApprovalLegacyRead(deleteDraftAttachmentObjects([op.target]),new AbortController());}
-            catch(_){op.cleanupWarning=' 임시파일 정리는 완료하지 못했습니다.';}
-        }
+        // A reference can also be used by an editor detached from a saved draft.
         if(!sameActor())return;
         op.phase='settled';
         const notify=isApprovalAttachmentRemovalCurrent(op);
         reconcileApprovalAttachmentRemoval(op);
-        if(notify)showAlert('저장된 첨부 연결을 삭제했습니다.'+(op.cleanupWarning||''));
+        if(notify)showAlert('저장된 첨부 연결을 삭제했습니다.');
     }catch(_){
         if(isApprovalAttachmentRemovalCurrent(op))showAlert('첨부 처리 결과를 아직 확인하지 못했습니다. 입력과 파일은 유지했습니다. 같은 첨부의 결과 확인을 눌러 주세요.');
     }finally{
@@ -12658,6 +12675,7 @@ window.onload = async function() {
         approvalFormReadInvalidated = true;
         leaveApprovalDraftReads();
         approvalDraftLocalReceipt=null;
+        approvalDraftDeletedActor=null;approvalDraftDeletedIds.clear();approvalDraftDetachedEpoch=-1;
         approvalAudienceDrafts.clear();
         approvalPhase2?.leave({all:true});
         approvalPhase2?.update();
@@ -17419,7 +17437,8 @@ function syncApprovalSubmitControls() {
     if(preview){
         if(!current) preview.disposeAttachments?.();
         const hint=document.getElementById('relViewActionHint');
-        if(hint)hint.textContent=preview.versionChanged?approvalDraftConflictMessage():!current?'작성 내용이 바뀌었습니다. 미리보기를 다시 열어 주세요.'
+        if(hint)hint.textContent=preview.versionChanged==='deleted'?approvalDraftDeletedMessage()
+            :preview.versionChanged?approvalDraftConflictMessage():!current?'작성 내용이 바뀌었습니다. 미리보기를 다시 열어 주세요.'
             : submitBlock||preview.attachmentError||(!preview.ready?'첨부파일 미리보기를 준비하고 있습니다.':'');
     }
 }

@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.247 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.248 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -241,7 +241,7 @@
   <script src="payroll_durunuri_ledger_v1.js?v=cf-a100f10b20025d3655faa6c6be98753a" integrity="sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-48ea4119eebfbf21bd456da739cc3f31" integrity="sha384-MzMF63q709Xm0v52uoWSWc5MQFq6nbHq9hCDch8DlEyXdNmXpiHptGEQsaF05JLA" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
-  <script src="accounting_expense_execution.js?v=cf-c69b6ddcfd716de9887b7ba7738b6f30" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
+  <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="accounting_payment_dates.js?v=cf-c76892046a9609d6836bdb0af9b2a856" integrity="sha384-BYK9ZB1pln/YWnFF0BeRV70P1/wgAgIJpJNB8F9EbhfNuzpO9bS+BEm8SygO7z4f" crossorigin="anonymous"></script>
 
   <style>
@@ -5685,19 +5685,30 @@ function hasItemizedOrdinaryApproval(doc) {
     return window.CoopExpenseExecution?.hasItems(doc) === true;
 }
 
+function storedApprovalAccountingKind(doc) {
+    const type=String(doc?.doc_type||'').replace(/\s+/g,''),s=doc?.expense_snapshot||{};
+    if(type==='지출결의(4대보험)')return '4대보험';
+    if(type==='지출결의(원천세)'||type==='강사비원천세결의')return '원천세';
+    if(type==='지출결의(급여)'||doc?.salary_ledger_snapshot)return '급여';
+    if(type==='지출결의(일반)')return '일반';
+    const subtype=String(s.expense_sub_type||'').trim();
+    if(subtype)return subtype;
+    if(s.withholding_tax||s.instructor_tax)return '원천세';
+    if(s.insurance)return '4대보험';
+    if(s.inventory_purchase?.enabled===true||hasItemizedOrdinaryApproval(doc))return '일반';
+    if(s.payout||s.instructor_batch||type==='강사비지급결의')return '기타';
+    // Only genuinely untyped historical records use title/body heuristics.
+    return '';
+}
+
 function isInsuranceApproval(doc) {
-    const snapshot = normalizeApprovalExpenseSnapshot(doc);
-    return snapshot.expense_sub_type === '4대보험'
-        || (!hasItemizedOrdinaryApproval(doc) && /4대보험/.test(getApprovalMergedText(doc)));
+    const kind=storedApprovalAccountingKind(doc);
+    return kind ? kind==='4대보험' : /4대보험/.test(getApprovalMergedText(doc));
 }
 
 function isWithholdingTaxApproval(doc) {
-    const snapshot = normalizeApprovalExpenseSnapshot(doc);
-    const merged = getApprovalMergedText(doc);
-    const type = String(doc?.doc_type || '').trim();
-    return snapshot.expense_sub_type === '원천세'
-        || type === '지출결의(원천세)' || type === '강사비 원천세 결의'
-        || (!hasItemizedOrdinaryApproval(doc) && !isSalaryExpenseApproval(doc) && /원천세|근로소득세/u.test(merged));
+    const kind=storedApprovalAccountingKind(doc);
+    return kind ? kind==='원천세'||kind==='강사비 원천세' : /원천세|근로소득세/u.test(getApprovalMergedText(doc));
 } // End of isWithholdingTaxApproval
 
 function parseApprovalWithholdingPaymentMonth(doc) {
@@ -5708,7 +5719,7 @@ function parseApprovalWithholdingPaymentMonth(doc) {
     return matched ? buildAccountingYmFromParts(matched[1], matched[2]) : '';
 } // End of parseApprovalWithholdingPaymentMonth
 
-async function buildAccountingWithholdingTaxState(doc) {
+async function buildAccountingWithholdingTaxState(doc,lookups) {
     const expenseSnapshot = normalizeApprovalExpenseSnapshot(doc);
     const snapshot = expenseSnapshot.withholding_tax && typeof expenseSnapshot.withholding_tax === 'object'
         ? expenseSnapshot.withholding_tax
@@ -5760,17 +5771,18 @@ async function buildAccountingWithholdingTaxState(doc) {
     }
 
     const salaryMonth = addAccountingMonths(paymentMonth, -1);
-    const coopId = String(myInfo?.coop_id || '').trim();
-    const { data: salaryDocs, error: salaryDocError } = await _supabase
-        .from('ref_approval')
-        .select('id,status,salary_ledger_snapshot,created_at')
-        .eq('coop_id', coopId || '00000000-0000-0000-0000-000000000000')
-        .eq('doc_type', '지출결의(급여)')
-        .in('status', ['완료', '실물결재완료'])
-        .order('created_at', { ascending: false })
-        .limit(60);
-    if (salaryDocError) return { error: salaryDocError, data: null };
-    const sourceDoc = (Array.isArray(salaryDocs) ? salaryDocs : []).find((row) => {
+    const owner=myInfo,coopId=String(owner?.coop_id||'').trim();
+    if(!coopId)return {error:Error('조합 정보를 확인하지 못했습니다.'),data:null};
+    const readRows=(key,label,query)=>readApprovalPlanSource(lookups,key,label,async signal=>{
+        const result=await window.ERPReadDeadline.query(query(),signal);
+        if(result.error||!Array.isArray(result.data)||owner!==myInfo)throw result.error||Error(label+'을 확인하지 못했습니다.');
+        return result.data;
+    });
+    const salaryDocs=await readRows('withholding:salary-docs','원천세 급여 결재',()=>_supabase
+        .from('ref_approval').select('id,status,salary_ledger_snapshot,created_at')
+        .eq('coop_id',coopId).eq('doc_type','지출결의(급여)')
+        .in('status',['완료','실물결재완료']).order('created_at',{ascending:false}).limit(60));
+    const sourceDoc = salaryDocs.find((row) => {
         const sourceMonth = normalizeAccountingYm(row?.salary_ledger_snapshot?.year_month || row?.salary_ledger_snapshot?.state?.yearMonth);
         return sourceMonth === salaryMonth && Array.isArray(row?.salary_ledger_snapshot?.state?.rows);
     });
@@ -5778,12 +5790,9 @@ async function buildAccountingWithholdingTaxState(doc) {
         ? sourceDoc.salary_ledger_snapshot.state.rows
         : [];
     if (taxRows.length === 0) {
-        const { data: salaryRows, error: salaryRowsError } = await _supabase
-            .from('hr_salary')
-            .select('ded_income,ded_local,payroll_tax_adjustment_income,payroll_tax_adjustment_local')
-            .eq('year_month', salaryMonth);
-        if (salaryRowsError) return { error: salaryRowsError, data: null };
-        taxRows = Array.isArray(salaryRows) ? salaryRows : [];
+        taxRows=await readRows('withholding:salary-ledger:'+salaryMonth,'원천세 급여대장',()=>_supabase
+            .from('hr_salary').select('ded_income,ded_local,payroll_tax_adjustment_income,payroll_tax_adjustment_local')
+            .eq('coop_id',coopId).eq('year_month',salaryMonth));
     }
     if (taxRows.length === 0) {
         return { error: new Error(`${salaryMonth} 급여 원천세 근거를 찾지 못했습니다.`), data: null };
@@ -5813,6 +5822,8 @@ async function buildAccountingWithholdingTaxState(doc) {
 } // End of buildAccountingWithholdingTaxState
 
 function isSalaryLikeApproval(doc) {
+    const kind=storedApprovalAccountingKind(doc);
+    if(kind)return kind==='급여';
     const merged = getApprovalMergedText(doc).toLowerCase();
     return !hasItemizedOrdinaryApproval(doc) && !isInsuranceApproval(doc) && !isWithholdingTaxApproval(doc) && /급여|salary|퇴직연금|인건비/.test(merged);
 }
@@ -6292,15 +6303,11 @@ function createApprovalPlanLookups(current,signal) {
 function readApprovalPlanSource(lookups,key,label,work) {
     return lookups?lookups.read(key,label,work):window.ERPReadDeadline.run(work,{timeoutMs:10000});
 }
-async function readApprovalPlanWithRetry(docs,today,writer,options,job,current) {
-    // A new review, confirmation, or post-support verification always starts
-    // with fresh server reads. Only an explicit retry within this pass reuses
-    // the lookups that succeeded.
-    const lookups=createApprovalPlanLookups(current,job.controller.signal);
+async function retryApprovalPlanRead(read,lookups,job,current) {
     let retried=false;
     for(;;){
         let plan;
-        try {plan=await buildApprovalSyncPlans(docs,today,writer,{...options,lookups});}
+        try {plan=await read();}
         catch(error){plan={error};}
         if(!current()||job.controller.signal.aborted)return null;
         const failed=lookups.failed();
@@ -6316,6 +6323,11 @@ async function readApprovalPlanWithRetry(docs,today,writer,options,job,current) 
         retried=true;
         lookups.retryFailed();
     }
+}
+async function readApprovalPlanWithRetry(docs,today,writer,options,job,current,
+    lookups=createApprovalPlanLookups(current,job.controller.signal)) {
+    // Confirmation gets a fresh set; preliminary tax and preview share theirs.
+    return retryApprovalPlanRead(()=>buildApprovalSyncPlans(docs,today,writer,{...options,lookups}),lookups,job,current);
 }
 
 async function readApprovalInsuranceBasis(docs,owner,previous,lookups) {
@@ -6397,7 +6409,7 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
         const operator = doc?.drafter_name || writer;
         let journalDate = getApprovalJournalDate(doc, fallbackDate);
         let confirmedPayment = null;
-        if (window.CoopPaymentDates.eligible(doc) && !isSalaryLikeApproval(doc)) {
+        if (window.CoopPaymentDates.eligible(doc) && !isSalaryLikeApproval(doc) && !isWithholdingTaxApproval(doc)) {
             const payment = options.expensePayments?.get(String(doc.id));
             let reason = window.CoopInsurancePayment.syncPaymentError(doc, payment, fallbackDate) || window.CoopPaymentDates.validate(payment, fallbackDate);
             if (!reason && payment.signature !== window.CoopPaymentDates.signature(doc)) reason = '결재 내용이 달라졌습니다. 지출일을 다시 확인해 주세요.';
@@ -6471,7 +6483,7 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
 
         if (isWithholdingTaxApproval(doc)) {
             const label = String(doc?.title || doc?.doc_type || `전자결재 ${doc?.id || ''}`).trim();
-            const withholdingState = await buildAccountingWithholdingTaxState(doc);
+            const withholdingState = await buildAccountingWithholdingTaxState(doc,options.lookups);
             if (withholdingState.error || !withholdingState.data) {
                 blockedDocs.push({
                     id: doc?.id,
@@ -10785,15 +10797,21 @@ function confirmSync(type) {
             if (targetDocs.length === 0) return notify("알림", pendingExpense().size?'지출 연동 결과를 먼저 확인해 주세요.':previewTargetState.targetDocs.length
                 ? '급여 저장 결과 확인을 먼저 이용해 주세요.' : '이미 모두 연동되었습니다.');
 
-            const withholdingCandidates = [];
-            for (const doc of targetDocs.filter(isWithholdingTaxApproval)) {
-                const state = await buildAccountingWithholdingTaxState(doc);
-                if (!state.error && state.data) withholdingCandidates.push({ doc, tax: state.data });
-            }
-            if(!current())return;
-            const withholdingPayments = await window.CoopWithholdingPayment.collect(withholdingCandidates, today);
+            const previewLookups=createApprovalPlanLookups(current,lookupJob.controller.signal);
+            const withholdingPass=await retryApprovalPlanRead(async()=>{
+                const candidates=[];
+                for(const doc of targetDocs.filter(isWithholdingTaxApproval)){
+                    if(!current())throw new DOMException('연동 화면이 바뀌었습니다.','AbortError');
+                    const state=await buildAccountingWithholdingTaxState(doc,previewLookups);
+                    if(!state.error&&state.data)candidates.push({doc,tax:state.data});
+                }
+                return {candidates};
+            },previewLookups,lookupJob,current);
+            if(!withholdingPass||!current())return;
+            if(withholdingPass.plan.error)return notify('오류','원천세 근거 조회를 완료하지 못했습니다. 다시 확인해 주세요.');
+            const withholdingPayments = await window.CoopWithholdingPayment.collect(withholdingPass.plan.candidates, today);
             if (withholdingPayments === null || !current()) return;
-            const expenseCandidates = targetDocs.filter(doc => window.CoopPaymentDates.eligible(doc) && !isSalaryLikeApproval(doc))
+            const expenseCandidates = targetDocs.filter(doc => window.CoopPaymentDates.eligible(doc) && !isSalaryLikeApproval(doc) && !isWithholdingTaxApproval(doc))
                 .map(doc => ({ doc, approvedDate: getApprovalJournalDate(doc, today),
                     scheduledDate: isInsuranceApproval(doc) ? parseApprovalInsurancePaymentDate(doc, '') : '' }));
             await loadCards();
@@ -10810,7 +10828,7 @@ function confirmSync(type) {
                 ...reviewOptions,
                 existingTransIds: existingSet,
                 existingSalaryPaymentMonths: previewTargetState.existingSalaryPaymentMonths
-            },lookupJob,current);
+            },lookupJob,current,previewLookups);
             if(!previewPass||!current())return;
             const previewPlanResult=previewPass.plan;
             if (previewPlanResult.error) return notify("오류", "전자결재 연동 미리보기 실패: " + previewPlanResult.error.message);

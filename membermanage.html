@@ -21,7 +21,7 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.296 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.297 | membermanage.html');</script>
 <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous" defer></script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
@@ -1786,7 +1786,11 @@ gtag('config', 'G-TR217L7JN9');
 <input class="form-control mb-2" type="number" id="formerRejoinAmount">
 <label class="form-label small fw-bold" for="formerRejoinReason">메모 (선택)</label>
 <textarea class="form-control mb-3" id="formerRejoinReason" rows="2" placeholder="재가입 신청과 함께 전할 내용이 있으면 적어주세요."></textarea>
-<button type="button" class="btn btn-success w-100 fw-bold" onclick="submitFormerMemberRejoin()">재가입 신청</button>
+<button type="button" class="btn btn-success w-100 fw-bold" id="formerRejoinSubmit" onclick="submitFormerMemberRejoin()">재가입 신청</button>
+</div>
+<div id="formerRejoinWriteResult" class="alert alert-light border mt-3 mb-0" hidden>
+<p class="mb-2" id="formerRejoinWriteStatus" role="status"></p>
+<button type="button" class="btn btn-outline-primary" id="formerRejoinWriteCheck" onclick="void checkPortalApplicationWrite()" hidden>처리 결과 확인</button>
 </div>
 </div>
 </div>
@@ -3560,6 +3564,7 @@ function clearPortalApplicationDrafts() {
 invalidatePortalModifyEditor(false);
 portalModifyDrafts.clear();
 portalApplicationDrafts.clear();portalApplicationState = null;
+clearFormerMemberPortal();
 portalApplicationWriteFeedback=null;portalApplicationSubmittedDraft=null;
 ++portalApplicationGeneration;++portalApplicationRequest;
 portalApplicationFields().forEach(n => { if(n.type === 'checkbox') n.checked = false; else n.value = ''; });
@@ -10012,6 +10017,11 @@ list.innerHTML = items.map(i => i.html).join('');
 }
 
 function portalApplicationWriteScope() {
+if(memberAccessContext?.access_mode==='former'){
+    const {profile_id:member,coop_id:coop}=memberAccessContext;
+    if(!curAuth?.id||!coop||!member||member!==getRootMemberProfileId())return null;
+    return {key:JSON.stringify([JSON.stringify([String(curAuth.id),String(coop)]),String(member)]),member,coop,former:true};
+}
 const state=portalApplicationState;
 if(!currentPortalApplicationState(state))return null;
 return {key:state.key, member:state.member, coop:JSON.parse(state.owner)[1]};
@@ -10019,7 +10029,7 @@ return {key:state.key, member:state.member, coop:JSON.parse(state.owner)[1]};
 function portalApplicationWriteRecovery(scope) {
 return window.ERPRecoverableWrite.create({
     key:'coop.portal.apply.v1:'+scope.key,
-    valid:entry=>['extra','reduction','withdraw','cancel'].includes(entry.action)
+    valid:entry=>['extra','reduction','withdraw','cancel','rejoin'].includes(entry.action)
         && (entry.action==='cancel'?/^[1-9][0-9]*$/.test(entry.target||''):entry.target===null),
     verify:(entry,data)=>data?.verified===true&&data.request_id===entry.request
         &&data.member_id===scope.member&&data.action===entry.action&&data.target_id===entry.target
@@ -10029,20 +10039,26 @@ return window.ERPRecoverableWrite.create({
 });
 }
 function renderPortalApplicationWriteResult() {
-const panel=document.getElementById('portalApplicationWriteResult');
-if(!panel)return;
 const scope=portalApplicationWriteScope();
+const formerPanel=document.getElementById('formerRejoinWriteResult'), applicationPanel=document.getElementById('portalApplicationWriteResult');
+const panel=scope?.former?formerPanel:applicationPanel, inactive=scope?.former?applicationPanel:formerPanel;
+if(inactive)inactive.hidden=true;
+if(!panel)return;
 const pending=scope&&portalApplicationWriteRecovery(scope).read();
 const job=scope&&portalApplicationWriteJob?.scope.key===scope.key?portalApplicationWriteJob:null;
 const feedback=scope&&portalApplicationWriteFeedback?.key===scope.key?portalApplicationWriteFeedback.message:'';
 panel.hidden=!(job||feedback||pending?.entry||pending?.blocked);
-document.getElementById('portalApplicationWriteStatus').textContent=job
+document.getElementById(scope?.former?'formerRejoinWriteStatus':'portalApplicationWriteStatus').textContent=job
     ? (job.checking?'신청 처리 결과를 확인하는 중입니다…':'신청을 처리하는 중입니다…')
     : pending?.blocked?'신청 처리 결과를 안전하게 확인할 수 없습니다.'
     : feedback||(pending?.entry?'이전 신청의 처리 결과를 먼저 확인해 주세요.':'');
-const button=document.getElementById('portalApplicationWriteCheck');
+const button=document.getElementById(scope?.former?'formerRejoinWriteCheck':'portalApplicationWriteCheck');
 button.hidden=!pending?.entry;
 button.disabled=!!job;
+if(scope?.former){
+    const submit=document.getElementById('formerRejoinSubmit');
+    if(submit)submit.disabled=!!job||!!pending?.entry||!!pending?.blocked;
+}
 }
 function checkPortalApplicationWrite() {
 const scope=portalApplicationWriteScope();
@@ -10070,6 +10086,7 @@ return navigator.locks.request('coop.portal.apply.operation.v1:'+scope.key,{ifAv
 async function runPortalApplicationWriteLocked(scope, facts, payload, draft) {
 const current=()=>portalApplicationWriteScope()?.key===scope.key;
 if(!current()||portalApplicationWritePending)return;
+if(facts?.action==='rejoin'&&!portalApplicationWriteScope()?.former)return;
 const recovery=portalApplicationWriteRecovery(scope);
 const previous=recovery.read();
 if(previous.blocked||!previous.entry&&!facts){renderPortalApplicationWriteResult();return;}
@@ -10118,7 +10135,10 @@ try {
             }
         }
         message=action==='cancel'?(applied?'취소되었습니다.':'이미 처리되었거나 취소할 수 없는 신청입니다.')
+            :action==='rejoin'?(applied?'재가입 신청이 접수되었습니다. 사무국의 확인을 기다려주세요.':'이미 접수된 재가입 신청이 있습니다.')
             :applied?'신청되었습니다.':'이미 동일한 신청이 접수되어 있습니다. 처리 결과를 기다려 주세요.';
+        if(action==='rejoin'&&portalApplicationWriteScope()?.former)
+            document.getElementById('formerRejoinPanel')?.classList.add('hidden');
         refresh=true;
     }else if(result.state==='not_received'){
         if(portalApplicationSubmittedDraft?.request===result.entry?.request)portalApplicationSubmittedDraft=null;
@@ -10143,7 +10163,10 @@ try {
         window.__memberAppLocks[lock]=false;
         if(current()){
             renderPortalApplicationWriteResult();
-            if(refresh)void reloadDashboard();
+            if(refresh){
+                if(portalApplicationWriteScope()?.former)void renderFormerMemberPortal(current);
+                else void reloadDashboard();
+            }
         }
     }
 }
@@ -13522,16 +13545,45 @@ cancelled: '절차 취소'
 return labels[String(status || '')] || '처리 기록 확인 중';
 }
 
+let formerMemberViewKey='',formerMemberViewRead=null;
+function clearFormerMemberPortal(){
+    formerMemberViewKey='';formerMemberViewRead?.abort();formerMemberViewRead=null;
+    for(const id of ['formerMemberIdentity','formerEffectiveDate','formerCapitalBalance','formerWorkflowStatus','formerWorkflowDetail'])
+        document.getElementById(id)?.replaceChildren();
+    for(const id of ['formerRejoinAmount','formerRejoinReason']){
+        const input=document.getElementById(id);if(input)input.value='';
+    }
+    document.getElementById('formerRejoinPanel')?.classList.add('hidden');
+}
 async function renderFormerMemberPortal(isCurrent = () => true) {
-const { data, error } = await _supabase.rpc('get_my_former_member_summary');
-if (!isCurrent()) return;
-if (error) throw error;
+if(!isCurrent())return;
+const key=JSON.stringify([curAuth?.id,memberAccessContext?.coop_id,memberAccessContext?.profile_id]);
+if(formerMemberViewKey!==key){clearFormerMemberPortal();formerMemberViewKey=key;}
+formerMemberViewRead?.abort();
+const controller=new AbortController();formerMemberViewRead=controller;
+const current=()=>isCurrent()&&formerMemberViewKey===key&&formerMemberViewRead===controller;
+showOnly('formerMemberSection');
+renderPortalApplicationWriteResult();
+const detail = document.getElementById('formerWorkflowDetail');
+if(detail&&!detail.textContent)detail.textContent='처리 정보를 불러오는 중입니다.';
+let data;
+try{
+    const response=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(_supabase.rpc('get_my_former_member_summary'),signal),{signal:controller.signal});
+    if(response.error)throw response.error;
+    data=response.data;
+}catch(_){
+    if(!current()||!detail)return;
+    const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline-secondary ms-2';
+    retry.textContent='다시 조회';retry.onclick=()=>{retry.disabled=true;void renderFormerMemberPortal(isCurrent);};
+    detail.replaceChildren(document.createTextNode('환급 및 재가입 현황을 불러오지 못했습니다.'),retry);
+    return;
+}
+if(!current())return;
 
 const identity = document.getElementById('formerMemberIdentity');
 const effectiveDate = document.getElementById('formerEffectiveDate');
 const capital = document.getElementById('formerCapitalBalance');
 const workflow = document.getElementById('formerWorkflowStatus');
-const detail = document.getElementById('formerWorkflowDetail');
 const rejoinPanel = document.getElementById('formerRejoinPanel');
 const statusBadge = document.getElementById('formerMemberStatusBadge');
 
@@ -13564,37 +13616,31 @@ if (data?.settlement_without_payment) lines.push('총회 확정액이 0원이므
 else if (data?.payment_date) lines.push(`환급 지급일: ${formatMemberKstDate(data.payment_date)}`);
 if (detail) detail.textContent = lines.length > 0 ? lines.join(' · ') : '탈퇴 효력 처리 후 총회 의결과 환급 지급 상황이 이곳에 표시됩니다.';
 if (rejoinPanel) rejoinPanel.classList.toggle('hidden', !data?.can_request_rejoin);
-
-showOnly('formerMemberSection');
+renderPortalApplicationWriteResult();
 }
 
 async function submitFormerMemberRejoin() {
-const amount = Number(document.getElementById('formerRejoinAmount')?.value || 0);
-const reason = String(document.getElementById('formerRejoinReason')?.value || '').trim();
+const scope=portalApplicationWriteScope();
+const current=()=>portalApplicationWriteScope()?.former&&portalApplicationWriteScope()?.key===scope?.key;
+if(!scope?.former||portalApplicationWritePending)return;
+const pending=portalApplicationWriteRecovery(scope).read();
+if(pending.entry)return checkPortalApplicationWrite();
+if(pending.blocked)return renderPortalApplicationWriteResult();
+const input=document.getElementById('formerRejoinAmount'),note=document.getElementById('formerRejoinReason');
+const amount = Number(input?.value || 0);
+const reason = String(note?.value || '').trim();
+const sameInput=()=>current()&&Number(input?.value||0)===amount&&String(note?.value||'').trim()===reason;
 let rules;
 try { rules = await loadMemberCapitalRules(); }
-catch (_) { return showModal('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.'); }
+catch (_) {if(current())showModal('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.');return;}
+if(!sameInput())return;
 if (!CoopMemberCapital.valid(amount, rules)) {
 showModal(CoopMemberCapital.guidance(rules));
 return;
 }
 
-showConfirmModal('재가입을 신청하시겠습니까? 이전 조합원 기간과 새 가입 기간은 별도로 기록됩니다.', async function () {
-showLoading(true, '재가입 신청 중...');
-try {
-const { data, error } = await _supabase.rpc('request_member_rejoin', {
-p_amount: amount,
-p_reason: reason || null
-});
-if (error) throw error;
-await notifyMemberApplicationAdmins(data?.application_id, 'application');
-showModal(data?.replayed ? '이미 접수된 재가입 신청이 있습니다.' : '재가입 신청이 접수되었습니다. 사무국의 확인을 기다려주세요.');
-await renderFormerMemberPortal();
-} catch (error) {
-showModal('재가입 신청 오류: ' + (error?.hint || error?.message || error));
-} finally {
-showLoading(false);
-}
+showConfirmModal('재가입을 신청하시겠습니까? 이전 조합원 기간과 새 가입 기간은 별도로 기록됩니다.',()=>{
+    if(sameInput())void runPortalApplicationWrite(scope,{action:'rejoin',target:null},{amount:String(amount),reason:reason||null});
 });
 }
 // [신규] 조합원 상태 배지 렌더링 (노출만)

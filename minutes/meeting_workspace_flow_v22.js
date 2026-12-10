@@ -275,11 +275,11 @@ function preloadMeetingModule(path,integrity,signal){
 }
 function loadBoardMaterialReader() {
   if(!boardMaterialReader){
-    const url=new URL('./board_material_reader_deadline_v1.js?v=20261208-pdf-deadline-1',document.baseURI);
+    const url=new URL('./board_material_reader_print_v1.js?v=cf-f4d4a00515594170519f7f8d62f971a5',document.baseURI);
     if(boardMaterialReaderAttempt)url.searchParams.set('retry',String(boardMaterialReaderAttempt));
     boardMaterialReaderAttempt++;
     const request=window.ERPReadDeadline.run(signal=>preloadMeetingModule(url.href,
-      'sha384-LOFY3uk3+VDjhF8DsgLEK2/PaJMfvV7ZH3tF3WsmbhOWS01/E3bsKS1z+6WEzyPZ',signal))
+      'sha384-3ztZyU0tk5jn0kiGeVpfdU3a6DHljThIdl/9iHDzU9IHHF9JfrguXdpy3S5DUhbH',signal))
       .catch(error=>{if(boardMaterialReader===request)boardMaterialReader=null;throw error;});
     boardMaterialReader=request;
   }
@@ -1186,12 +1186,19 @@ async function injectPdfAttachmentPages(wrapper, rows, {board,agendas,attempt}) 
   if(board)for(const node of wrapper.querySelectorAll('.board-pdf-annex')){
     if(!markers.has(node.dataset.boardPdfId))markers.set(node.dataset.boardPdfId,node);
   }
-  const plan=rows.flatMap(attachment=>{
+  let fallback=null;
+  const plan=rows.map(attachment=>{
     const chapterId=String(attachment.insert_after_chapter_id||'');
     const anchor=board?null:wrapper.querySelector(`[data-chapter-id="${CSS.escape(chapterId)}"]`);
-    if(!anchor&&!board)return [];
+    if(!anchor&&!board&&!fallback){
+      // A newer attachment can point to a section not yet in this local
+      // draft. Keep the edit intact; place those pages before the back cover.
+      fallback=document.createElement('span');fallback.hidden=true;
+      const end=wrapper.querySelector('.chapter-rear-blank,.chapter-back');
+      if(end)end.before(fallback);else wrapper.append(fallback);
+    }
     const key=pdfAttachmentKey(attachment);
-    return [{attachment,chapterId,anchor,marker:markers.get(attachment.id),key}];
+    return {attachment,chapterId:anchor?chapterId:null,anchor:anchor||fallback,marker:markers.get(attachment.id),key};
   });
   const keys=new Set(plan.map(item=>item.key));
   for(const key of ready.keys())if(!keys.has(key))ready.delete(key);
@@ -1222,6 +1229,7 @@ async function injectPdfAttachmentPages(wrapper, rows, {board,agendas,attempt}) 
     });
     if(liveMarker)liveMarker.remove();else insertionPoints.set(chapterId,insertionPoint);
   }
+  fallback?.remove();
 }
 
 function createBindingBlank(position, index) {

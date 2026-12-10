@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.93
+			    Version: v1.0.94
 			    Change: 2026-12-08 - Canonical single-document entry and login return.
 -->
 <html lang="ko">
@@ -15,7 +15,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.93 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.94 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -714,12 +714,12 @@
         function boardReader(consumerSignal){
             consumerSignal?.throwIfAborted();
             if(!boardReaderRequest){
-                const url=new URL('./board_material_reader_deadline_v1.js?v=20261208-pdf-deadline-1',document.baseURI);
+                const url=new URL('./board_material_reader_print_v1.js?v=cf-f4d4a00515594170519f7f8d62f971a5',document.baseURI);
                 if(boardReaderAttempt)url.searchParams.set('retry',String(boardReaderAttempt));
                 boardReaderAttempt++;
                 const request={loaded:false};boardReaderRequest=request;
                 request.promise=window.ERPReadDeadline.run(signal=>preloadBoardReader(url.href,
-                    'sha384-LOFY3uk3+VDjhF8DsgLEK2/PaJMfvV7ZH3tF3WsmbhOWS01/E3bsKS1z+6WEzyPZ',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
+                    'sha384-3ztZyU0tk5jn0kiGeVpfdU3a6DHljThIdl/9iHDzU9IHHF9JfrguXdpy3S5DUhbH',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
                     .then(module=>{request.loaded=true;return module;})
                     .catch(error=>{if(boardReaderRequest===request)boardReaderRequest=null;throw error;});
             }
@@ -2321,11 +2321,35 @@
             }).catch(error=>{noticePrintRequest=null;throw error;});
             return noticePrintRequest;
         }
+        let activeBoardDocumentPrint=null;
         async function printDocument(doc,kind,current,message,noticePresentation){
             if(!current())return;
+            const board=isBoardMaterial(doc);
+            if(board&&activeBoardDocumentPrint?.current===current&&!activeBoardDocumentPrint.popup.closed){
+                activeBoardDocumentPrint.popup.focus();return;
+            }
             const popup=window.open('','_blank');
             if(!popup){message.textContent='팝업을 허용한 뒤 다시 시도해 주세요.';return;}
+            message.textContent='';
             popup.opener=null;
+            const printDom=popup.document,controller=new AbortController(),urls=new Set();
+            let watcher;
+            const owns=()=>{try{return !popup.closed&&popup.document===printDom;}catch(_){return false;}};
+            const dispose=()=>{
+                controller.abort();clearInterval(watcher);
+                for(const url of urls)URL.revokeObjectURL(url);
+                urls.clear();documentReaderDisposers.delete(dispose);
+                if(activeBoardDocumentPrint?.popup===popup)activeBoardDocumentPrint=null;
+                if(owns())popup.close();
+            };
+            if(board){
+                activeBoardDocumentPrint={current,popup};
+                documentReaderDisposers.add(dispose);
+                watcher=setInterval(()=>{
+                    try{if(!owns()||!current())dispose();}
+                    catch(_){dispose();}
+                },200);
+            }
             try{
                 popup.document.body.textContent='출력 화면을 준비하고 있습니다…';
                 if(kind==='NOTICE'){
@@ -2339,19 +2363,44 @@
                     const output=await templates.notice(null,doc,title);
                     if(!current()||popup.closed){popup.close();return;}
                     popup.document.open();popup.document.write(output);popup.document.close();
-                }else if(isBoardMaterial(doc)){
-                    const [{data:fresh},{data:files,error},reader]=await window.ERPReadDeadline.run(signal=>Promise.all([
-                        doc.board_member_copy?readBoardMemberCopy(doc.id,doc.coop_id,signal)
-                          .then(data=>({data})):MinutesService.getMinuteById(doc.id,{signal}),
-                        supabase.rpc('get_board_meeting_material_files',{p_minute_id:doc.id}).abortSignal(signal),boardReader(signal)
-                    ]));
-                    if(!current()||popup.closed){popup.close();return;}
-                    if(!fresh?.published_at||!isBoardMaterial(fresh)||error||!Array.isArray(files))throw Error('BOARD_NOT_VISIBLE');
+                }else if(board){
+                    const active=()=>owns()&&current()&&!controller.signal.aborted;
+                    const read=work=>window.ERPReadDeadline.run(work,{signal:controller.signal});
+                    const readSnapshot=()=>read(async signal=>{
+                        const [result,attachments]=await Promise.all([
+                            doc.board_member_copy?readBoardMemberCopy(doc.id,doc.coop_id,signal)
+                                .then(data=>({data})):MinutesService.getMinuteById(doc.id,{signal}),
+                            supabase.rpc('get_board_meeting_material_files',{p_minute_id:doc.id}).abortSignal(signal)
+                        ]);
+                        const {data:fresh,error}=result,{data:files}=attachments;
+                        if(!fresh?.published_at||fresh.id!==doc.id||fresh.coop_id!==doc.coop_id
+                            ||!isBoardMaterial(fresh)||error||attachments.error||!Array.isArray(files))throw Error('BOARD_NOT_VISIBLE');
+                        const key=JSON.stringify([fresh.published_at,fresh.updated_at,fresh.title,fresh.content,files]);
+                        return {fresh,files,key};
+                    });
+                    const [{fresh,files,key},reader]=await Promise.all([readSnapshot(),read(boardReader)]);
+                    if(!active()){dispose();return;}
                     popup.document.title=fresh.title||'이사회 자료';
                     const body=popup.document.createElement('div');
-                    const style=popup.document.createElement('style');style.textContent=reader.boardMaterialPrintCss;
+                    const style=popup.document.createElement('style');
+                    style.textContent=reader.boardMaterialPrintCss+reader.boardPdfPagesPrintCss;
                     reader.renderBoardMaterial(body,{title:fresh.title,content:fresh.content,files,print:true});
+                    if(files.length){
+                        printDom.body.textContent='별첨 PDF를 출력용으로 준비하고 있습니다…';
+                        await reader.prepareBoardPdfPrint(body,files,{
+                            loadPdf:(file,options)=>serveBoardPdf(fresh,file,options),
+                            signal:controller.signal,createUrl:blob=>{
+                                controller.signal.throwIfAborted();
+                                const url=URL.createObjectURL(blob);urls.add(url);return url;
+                            }
+                        });
+                        if(!active()){dispose();return;}
+                        if((await readSnapshot()).key!==key)throw Error('BOARD_PRINT_CHANGED');
+                    }
+                    if(!active()){dispose();return;}
                     popup.document.body.replaceChildren(style,body);
+                    await read(()=>Promise.all([...printDom.images].map(img=>img.decode())));
+                    if(!active()){dispose();return;}
                 }else{
                     popup.document.title=doc.title||'문서';
                     const heading=popup.document.createElement('h1');heading.textContent=popup.document.title;
@@ -2363,10 +2412,16 @@
                     });
                     popup.document.body.replaceChildren(heading,body);
                 }
-                await Promise.race([Promise.allSettled([...popup.document.images].map(img=>img.decode())),new Promise(r=>setTimeout(r,3000))]);
-                if(!current()||popup.closed){popup.close();return;}
+                if(!board)await Promise.race([Promise.allSettled([...popup.document.images].map(img=>img.decode())),new Promise(r=>setTimeout(r,3000))]);
+                if(!current()||popup.closed){dispose();return;}
                 popup.focus();popup.print();
-            }catch(_){popup.close();if(current())message.textContent='출력 화면을 열지 못했습니다.';}
+            }catch(error){
+                const cancelled=controller.signal.aborted||popup.closed;
+                dispose();
+                if(current()&&!cancelled)message.textContent=error?.message==='BOARD_PRINT_CHANGED'
+                    ?'준비 중 회의자료가 변경되었습니다. 다시 출력해 주세요.'
+                    :board?'회의자료와 별첨을 모두 준비하지 못했습니다. 다시 출력해 주세요.':'출력 화면을 열지 못했습니다.';
+            }
         }
 
         function beginDocumentRead(kind,id,title){

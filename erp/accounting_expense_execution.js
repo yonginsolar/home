@@ -1,4 +1,4 @@
-/* v1.2.0 — 승인 항목별 회계 연동과 실제 결제 확인을 분리한다. */
+/* v1.2.1 — 저장된 일반 지출 유형을 제목의 납부 키워드보다 우선한다. */
 (function (root) {
     'use strict';
     const methods = { bank: '계좌이체', check_card: '체크카드', credit_card: '신용카드' };
@@ -49,11 +49,12 @@
     }
     const eligible = doc => {
         const s = doc?.expense_snapshot || {};
-        return hasItems(doc) || (doc?.doc_type === '지출결의' && !doc.salary_ledger_snapshot
+        return hasItems(doc) || (doc?.doc_type==='지출결의' && !doc.salary_ledger_snapshot
             && (!s.expense_sub_type || s.expense_sub_type === '일반')
             && (!s.adjustment_type || s.adjustment_type === 'new')
             && !s.original_approval_id && !s.payout && !s.insurance && !s.withholding_tax && s.inventory_purchase?.enabled !== true
-            && !/급여|salary|퇴직연금|인건비|4대보험|원천세|근로소득세/i.test(`${doc.title || ''} ${doc.content || ''}`));
+            && (s.expense_sub_type==='일반'
+                || !/급여|salary|퇴직연금|인건비|4대보험|원천세|근로소득세/i.test(`${doc.title || ''} ${doc.content || ''}`)));
     };
     const cardChoices = (doc, cards) => cards.filter(c => c.coop_id === doc.coop_id && c.card_alias
         && ['check_card','credit_card'].includes(c.card_type));
