@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.112
+Version: v1.2.113
 Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
 -->
 <html lang="ko">
@@ -19,7 +19,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.112 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.113 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -824,16 +824,29 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         import { supabase } from '../shared/supabase-client.js';
 
         const toolScripts=new Map();
-        function loadToolScript(src,integrity){
+        const timedOutToolScripts=new Set();
+        function loadToolScript(src,integrity,timeoutMs=0){
             if(toolScripts.has(src))return toolScripts.get(src);
             const promise=new Promise((resolve,reject)=>{
-                const tag=document.createElement('script');tag.src=src;tag.integrity=integrity;tag.crossOrigin='anonymous';
-                tag.onload=resolve;tag.onerror=()=>{tag.remove();reject(Error('도구를 불러오지 못했어요.'));};
+                const tag=document.createElement('script');
+                tag.src=timedOutToolScripts.has(src)?src+'&retry='+Date.now():src;
+                tag.integrity=integrity;tag.crossOrigin='anonymous';
+                let timer;
+                const finish=error=>{
+                    clearTimeout(timer);tag.onload=tag.onerror=null;
+                    if(error){tag.remove();reject(error);}
+                    else{timedOutToolScripts.delete(src);resolve();}
+                };
+                tag.onload=()=>finish();tag.onerror=()=>finish(Error('도구를 불러오지 못했어요.'));
+                if(timeoutMs)timer=setTimeout(()=>{
+                    timedOutToolScripts.add(src);
+                    finish(Object.assign(Error('MINUTES_READ_TIMEOUT'),{code:'MINUTES_READ_TIMEOUT'}));
+                },timeoutMs);
                 document.head.append(tag);
             }).catch(error=>{toolScripts.delete(src);throw error;});
             toolScripts.set(src,promise);return promise;
         }
-        const loadPrintTools=()=>loadToolScript('/minutes/print_templates_v1_3.js?v=1.3.0','sha384-WrmbNHXHBy6W50urdAzFSOXSxD7MDKFv3ZOZjaDz0gO0axw3oNI4qEep504pqoam');
+        const loadPrintTools=()=>loadToolScript('/minutes/print_templates_v1_3.js?v=1.3.0','sha384-WrmbNHXHBy6W50urdAzFSOXSxD7MDKFv3ZOZjaDz0gO0axw3oNI4qEep504pqoam',8000);
         const loadEditorGuide=()=>loadToolScript('/erp/chatgpt_edit_guide.js?v=1.0.0','sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX');
 
         let boardRoute=window.ErpBoardFlow?.parse(location.href);
@@ -1274,7 +1287,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             });
             window.addEventListener('pagehide', invalidateMinutesList);
             window.addEventListener('pagehide', () => window.closeSignerEditor?.(false));
-            window.addEventListener('pagehide', () => { window.closePreview(false); suspendMinuteWork(); });
+            window.addEventListener('pagehide', () => { window.closePreview(false); stopMinutePrint(); suspendMinuteWork(); });
             window.addEventListener('beforeunload', event => {
                 if (hasKeptMinuteEdit()) { event.preventDefault(); event.returnValue = ''; }
             });
@@ -1304,6 +1317,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             if (frame) new MutationObserver(records => {
                 if (frame.hidden || records.some(record=>record.oldValue===null)) {
                     window.closePreview(false);
+                    stopMinutePrint();
                     pauseSignerEditor();
                     suspendMinuteWork();
                 }
@@ -4116,36 +4130,56 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
 
         function invalidateMinuteOutput() {
             minuteOutputRevision++;
+            stopMinutePrint();
             window.closeMinutePreview?.(false);
             window.closeSignerEditor?.(false);
         }
 
-        async function readMinuteForOutput(id, current) {
+        async function readMinuteForOutput(id, current, signal) {
             const coopId = String(minutesListOwner.coopId || '');
             const matches = row => !!row && String(row.id) === String(id)
                 && (window.ExpoRuntimeBridge || String(row.coop_id || '') === coopId);
+            signal.throwIfAborted();
             const cached = minutesCache.get(id);
             if (matches(cached) && String(cached.content || '').trim()) return cached;
-            const { data, error } = await MinutesService.getMinuteById(id);
+            const { data, error } = await MinutesService.getMinuteById(id,{signal});
             if (!current()) return null;
             if (error || !matches(data)) throw new Error('minute unavailable');
             minutesCache.set(id, data);
             return data;
         }
 
-        async function readMinuteOutputSignatures(minute, templates, current) {
-            if (!minute.requires_sign || minute.doc_type === 'NOTICE') return { signatures:[], assets:new Map() };
-            const { data, error } = await MinutesService.listSignaturesByMinuteId(minute.id);
+        async function prepareMinuteOutput(id,current,signal) {
+            const [minute] = await Promise.all([readMinuteForOutput(id,current,signal),loadPrintTools()]);
+            if (!minute || !current()) return null;
+            signal.throwIfAborted();
+            const signed = minute.requires_sign && minute.doc_type !== 'NOTICE';
+            const [officials,{data,error}] = await Promise.all([
+                boardRoute && signed && ['publish','followups'].includes(boardRoute.stage)
+                    ? MinutesService.getOfficials({strict:true,signal}) : allOfficials,
+                signed ? readMinutePrintSignatures(minute,signal) : {data:[],error:null}
+            ]);
             if (!current()) return null;
             if (error) throw new Error('signature status unavailable');
+            signal.throwIfAborted();
+            const templates = window.CoopMinutesPrintTemplates?.create({allOfficials:officials,MinutesService});
+            if (!templates) throw Error('minute print template unavailable');
             const signatures = Array.isArray(data) ? data : [];
-            let assets=new Map();
-            if(!window.ExpoRuntimeBridge&&signatures.length){
-                const {loadMinuteSignatureAssets}=await import('./signature_print_assets_v1.js');
-                if(!current())return null;
+            let assets = new Map();
+            if (!window.ExpoRuntimeBridge && signatures.length) {
+                const {loadMinuteSignatureAssets} = await import('./signature_print_assets_v1.js');
+                if (!current()) return null;
+                signal.throwIfAborted();
                 assets=await loadMinuteSignatureAssets({minute,signatures,requiredIds:templates.required(minute),client:supabase,current});
             }
-            return current() ? { signatures, assets } : null;
+            return current() ? {minute,templates,officials,signatures,assets} : null;
+        }
+
+        function readMinutePrintSignatures(minute,signal) {
+            // Same RLS-backed signature projection as listSignaturesByMinuteId.
+            // The body was already verified against the current list owner.
+            return supabase.from('doc_signatures').select('id, official_id, signature_url, signed_at')
+                .eq('coop_id',minutesListOwner.coopId).eq('minute_id',minute.id).abortSignal(signal);
         }
 
         async function waitForPrintWindowImages(printWindow, timeoutMs = 3000) {
@@ -4359,18 +4393,13 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const current = () => request === minutePreviewRequest && ownerCurrent();
             if (!current()) return;
             try {
-                const [minute]=await Promise.all([readMinuteForOutput(id,current),loadPrintTools()]);
-                if (!minute || !current()) return;
-                if(boardRoute&&minute.requires_sign&&['publish','followups'].includes(boardRoute.stage)){
-                    const officials=await MinutesService.getOfficials({strict:true});
-                    if(!current())return;allOfficials=officials;
-                }
-
-                const normalized = normalizeMinuteContent(minute.content || '');
-                const templates = window.CoopMinutesPrintTemplates.create({allOfficials, MinutesService});
-                const prepared = await readMinuteOutputSignatures(minute, templates, current);
+                const controller = new AbortController();
+                const prepared = await boundedMinutesRead(signal=>prepareMinuteOutput(id,
+                    ()=>current()&&!signal.aborted,signal),controller,MINUTE_OUTPUT_DEADLINE);
                 if (!prepared || !current()) return;
-                const { signatures, assets } = prepared;
+                const {minute,templates,officials,signatures,assets} = prepared;
+                allOfficials = officials;
+                const normalized = normalizeMinuteContent(minute.content || '');
                 const safeBodyHtml = normalized ? sanitizeHtml(normalized) : '<div style="color:#6b7280;">표시할 본문이 없습니다.</div>';
                 const inlineBodyHtml = normalized && !window.ExpoRuntimeBridge ? templates.inlineSignatures(safeBodyHtml, minute, assets) : safeBodyHtml;
                 const certificationHtml = buildMinuteCertificationPreviewHtml(minute, signatures);
@@ -4391,44 +4420,60 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                             body:document.getElementById('minutePreviewBody'),current});
                     }).catch(()=>{if(current())showToast('후속 업무를 불러오지 못했습니다.');});
                 }
-            } catch {
-                if (current()) showToast('의사록 또는 서명 현황을 불러오지 못했습니다. 다시 시도해 주세요.');
+            } catch (error) {
+                if (current()) showToast(error?.code==='MINUTES_READ_TIMEOUT'
+                    ? '의사록을 불러오는 시간이 길어졌습니다. 미리보기를 다시 눌러 주세요.'
+                    : '의사록 또는 서명 현황을 불러오지 못했습니다. 다시 시도해 주세요.');
             }
         };
-        window.printMinute = async (id) => {
+        const MINUTE_OUTPUT_DEADLINE = 15000;
+        let minutePrintWork = null;
+        function stopMinutePrint(work=minutePrintWork) {
+            if (!work || minutePrintWork !== work) return;
+            minutePrintWork = null;
+            clearInterval(work.monitor);
+            work.controller.abort();
+            if (work.trigger?.isConnected) work.trigger.disabled = false;
+            if (!work.handedOff && !work.popup.closed) work.popup.close();
+        }
+        window.printMinute = async (id,trigger) => {
             const ownerCurrent = currentMinuteRead();
-            if (!ownerCurrent()) return;
+            if (minutePrintWork?.popup.closed) stopMinutePrint();
+            if (!ownerCurrent() || minutePrintWork) return;
             const printWindow = window.open('', '_blank', 'width=960,height=900');
             if (!printWindow) {
                 showToast('팝업이 차단되어 출력 창을 열지 못했습니다.');
                 return;
             }
-            const current = () => !printWindow.closed && ownerCurrent();
+            printWindow.opener = null;
+            const controller = new AbortController();
+            const work = minutePrintWork = {popup:printWindow,controller,trigger,handedOff:false,monitor:null};
+            const active = () => minutePrintWork === work && !printWindow.closed && ownerCurrent();
+            const current = () => active() && !controller.signal.aborted;
+            if (trigger?.isConnected) trigger.disabled = true;
+            work.monitor = setInterval(()=>{if(!active())stopMinutePrint(work);},200);
             try {
                 printWindow.document.title = '의사록 출력 준비 중';
                 printWindow.document.body.textContent = '의사록과 서명 이미지를 불러오는 중입니다…';
-                const [minute]=await Promise.all([readMinuteForOutput(id,current),loadPrintTools()]);
-                if (!minute || !current()) return;
-                if(boardRoute&&minute.requires_sign&&['publish','followups'].includes(boardRoute.stage)){
-                    const officials=await MinutesService.getOfficials({strict:true});
-                    if(!current())return;allOfficials=officials;
-                }
-
-                const templates = window.CoopMinutesPrintTemplates.create({allOfficials, MinutesService});
-                const prepared = await readMinuteOutputSignatures(minute, templates, current);
+                const prepared = await boundedMinutesRead(signal=>prepareMinuteOutput(id,current,signal),
+                    controller,MINUTE_OUTPUT_DEADLINE);
                 if (!prepared || !current()) return;
-                const html = templates.minute(minute, prepared.signatures, prepared.assets);
+                const html = prepared.templates.minute(prepared.minute,prepared.signatures,prepared.assets);
                 printWindow.document.open();
                 printWindow.document.write(html);
                 printWindow.document.close();
-                printWindow.focus();
                 await waitForPrintWindowImages(printWindow);
-                if (current()) printWindow.print();
-            } catch {
-                if (!printWindow.closed) printWindow.close();
-                if (ownerCurrent()) showToast('의사록을 출력하지 못했습니다. 다시 시도해 주세요.');
+                if (!current()) return;
+                printWindow.focus();
+                if (!current()) return;
+                work.handedOff = true;
+                try{printWindow.print();}catch(error){work.handedOff=false;throw error;}
+            } catch (error) {
+                if (active()) showToast(error?.code==='MINUTES_READ_TIMEOUT'
+                    ? '의사록 출력 준비 시간이 초과되었습니다. 출력을 다시 눌러 주세요.'
+                    : '의사록을 출력하지 못했습니다. 다시 시도해 주세요.');
             } finally {
-                if (!current() && !printWindow.closed) printWindow.close();
+                stopMinutePrint(work);
             }
         };
         function setMinutePreviewStatus(message = '', retry = null) {
@@ -5839,7 +5884,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                             ${signing&&m.requires_sign ? (m.status === 'OPEN'
                                 ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'CLOSED', ${canClose})" class="btn btn-gray" ${canClose ? '' : 'disabled'}>${signedCount === 0 ? '👁️ 열람모드 전환' : '🔒 마감하기'}</button>`
                                 : `${signedCount === 0 ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'OPEN')" class="btn btn-gray">▶️ 서명 개시</button>` : ''}`) : ''}
-                            ${isSignatureCompleted || m.meeting_outcome === 'NOT_HELD' ? `<button onclick="printMinute('${m.id}')" class="btn btn-blue">🖨️ 출력</button>` : ''}
+                            ${isSignatureCompleted || m.meeting_outcome === 'NOT_HELD' ? `<button type="button" onclick="printMinute('${m.id}',this)" class="btn btn-blue">🖨️ 출력</button>` : ''}
                             ${publishing?(m.published_at
                                 ? `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', false)" class="btn btn-gray">🙈 공개 취소</button>`
                                 : `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', true, ${canPublish})" class="btn ${canPublish ? 'btn-blue' : 'btn-outline'}" ${canPublish ? '' : 'disabled'}>📢 공개하기</button>`):''}
