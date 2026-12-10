@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.243 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.244 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -703,7 +703,10 @@
                     <input type="text" class="form-control ime-kr" id="prepayInDesc" placeholder="예: 알리고 선급금 충전">
                   </div>
                 </div>
-                <button class="btn btn-outline-primary w-100" onclick="submitPrepayInput()">선급금 입력</button>
+                <button class="btn btn-outline-primary w-100" type="button" data-ledger-action="prepay_in" onclick="submitPrepayInput()">선급금 입력</button>
+                <div class="border rounded p-2 mt-2" data-ledger-status="prepay_in" hidden>
+                  <p role="status" class="mb-0"></p><button class="btn btn-outline-primary btn-sm mt-2" type="button" onclick="checkAccountingLedgerAction('prepay_in')" hidden>등록 결과 확인</button>
+                </div>
               </div>
             </div>
 
@@ -842,7 +845,10 @@
                   <input type="text" class="form-control ime-kr" id="receivableInDesc" placeholder="예: 2월 조합원 분담금 미수분">
                 </div>
 
-                <button class="btn btn-outline-primary w-100" onclick="submitReceivableInput()">미수금 발생 처리</button>
+                <button class="btn btn-outline-primary w-100" type="button" data-ledger-action="receivable_in" onclick="submitReceivableInput()">미수금 발생 처리</button>
+                <div class="border rounded p-2 mt-2" data-ledger-status="receivable_in" hidden>
+                  <p role="status" class="mb-0"></p><button class="btn btn-outline-primary btn-sm mt-2" type="button" onclick="checkAccountingLedgerAction('receivable_in')" hidden>등록 결과 확인</button>
+                </div>
               </div>
             </div>
 
@@ -9013,50 +9019,8 @@ async function submitPrepayDeduction() {
     return submitAccountingVendorSettlement('prepay',scope,payload);
 }
 
-async function submitPrepayInput() {
-    if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
-    const vendor = getSelectedPrepayVendor();
-    if (!vendor) return showAlert("오류", "거래처를 선택하거나 입력하세요.");
-
-    const fDate = document.getElementById("prepayInDate").value;
-    const dateWarning = getDateGuardMessage(fDate);
-    if (dateWarning) {
-        showConfirm("날짜 확인", dateWarning, async () => { await applyPrepayInput(); });
-        return;
-    }
-    await applyPrepayInput();
-}
-
-async function applyPrepayInput() {
-    const vendor = getSelectedPrepayVendor();
-    const fDate = document.getElementById("prepayInDate").value;
-    const amount = Number(ERPNumberInput.raw(document.getElementById("prepayInAmount").value) || 0);
-    const payAccount = '보통예금';
-    const descInput = document.getElementById("prepayInDesc").value;
-    const project = document.getElementById("projectSelect").value || "본사";
-    if (!vendor) return showAlert("오류", "거래처를 입력하세요.");
-    if (!fDate) return showAlert("오류", "전표일자를 입력하세요.");
-    if (amount <= 0) return showAlert("오류", "입력 금액을 확인하세요.");
-    if (!payAccount) return showAlert("오류", "출금 계정을 선택하세요.");
-
-    const writer = myInfo ? myInfo.emp_name : "WebUser";
-    const baseDesc = descInput || `${vendor} 선급금`;
-    const taggedDesc = `[선급금-${vendor}] ${baseDesc}`;
-
-    const entries = [
-        { Date: fDate, Type: '자산', Account: '선급금', Description: taggedDesc, Debit: amount, Credit: 0, Project: project, Operator: writer, Evidence_Type: '금융거래' },
-        { Date: fDate, Type: '자산', Account: payAccount, Description: taggedDesc, Debit: 0, Credit: amount, Project: project, Operator: writer, Evidence_Type: '금융거래' }
-    ];
-
-    const complete = captureAccountingBalanceWrite('prepayInPane');
-    applyTransId(entries);
-    const { error } = await _supabase.from('ac_journal').insert(entries);
-    if (error) return showAlert("오류", "저장 실패: " + error.message);
-    if (!complete(["prepayInAmount","prepayInDesc"])) return;
-
-    showAlert("완료", `선급금 ${amount.toLocaleString()}원 입력이 완료되었습니다.`);
-    await refreshDashboard();
-    renderPrepayVendorSelect();
+function submitPrepayInput() {
+    return submitAccountingVendorIntake('prepay_in');
 }
 
 
@@ -9307,60 +9271,45 @@ function getSelectedReceivableVendor() {
     return normalizeVendorName(sel);
 }
 
-async function submitReceivableInput() {
-    if (!canPerform('accounting.edit')) return showAlert('수정 권한이 없습니다.');
-    const vendor = getSelectedReceivableVendor();
-    if (!vendor) return showAlert('오류', '거래처를 선택하거나 입력하세요.');
-
-    const fDate = document.getElementById('receivableInDate').value;
-    const dateWarning = getDateGuardMessage(fDate);
-    if (dateWarning) {
-        showConfirm('날짜 확인', dateWarning, async () => { await applyReceivableInput(); });
-        return;
-    }
-    await applyReceivableInput();
+function submitReceivableInput() {
+    return submitAccountingVendorIntake('receivable_in');
 }
-
-async function applyReceivableInput() {
-    const vendor = getSelectedReceivableVendor();
-    const fDate = document.getElementById('receivableInDate').value;
-    const useMonth = document.getElementById('receivableUseMonth').value;
-    const supply = Number(ERPNumberInput.raw(document.getElementById('receivableSupply').value) || 0);
-    const vat = Number(ERPNumberInput.raw(document.getElementById('receivableVat').value) || 0);
-    const useVat = document.getElementById('receivableVatToggle').checked;
-    const incomeType = getReceivableIncomeType();
-    const incomeAccount = getReceivableIncomeAccount();
-    const descInput = document.getElementById('receivableInDesc').value;
-    const project = document.getElementById('projectSelect').value || '본사';
-
-    if (!vendor) return showAlert('오류', '거래처를 입력하세요.');
-    if (!fDate) return showAlert('오류', '전표일자를 입력하세요.');
-    if (supply <= 0) return showAlert('오류', '공급가액을 입력하세요.');
-    if (!incomeType || !incomeAccount) return showAlert('오류', '수익 유형/계정을 선택하세요.');
-
-    const total = supply + (useVat ? vat : 0);
-    const writer = myInfo ? myInfo.emp_name : 'WebUser';
-    const monthLabel = useMonth || fDate.slice(0, 7);
-    const baseDesc = descInput || `${vendor} ${monthLabel} 미수 발생`;
-    const taggedDesc = `[미수금-${vendor}][수익-${incomeAccount}] ${baseDesc}`;
-
-    const entries = [];
-    entries.push({ Date: fDate, Type: incomeType, Account: incomeAccount, Description: taggedDesc, Debit: 0, Credit: supply, Project: project, Operator: writer, Evidence_Type: useVat ? '세금계산서' : '기타(영수증)' });
-    if (useVat && vat > 0) {
-        entries.push({ Date: fDate, Type: '부채', Account: '부가세예수금', Description: taggedDesc, Debit: 0, Credit: vat, Project: project, Operator: writer, Evidence_Type: '세금계산서' });
-    }
-    entries.push({ Date: fDate, Type: '자산', Account: '미수금', Description: taggedDesc, Debit: total, Credit: 0, Project: project, Operator: writer, Evidence_Type: useVat ? '세금계산서' : '기타(영수증)' });
-
-    const complete = captureAccountingBalanceWrite('receivableInPane');
-    applyTransId(entries);
-    const { error } = await _supabase.from('ac_journal').insert(entries);
-    if (error) return showAlert('오류', '저장 실패: ' + error.message);
-    if (!complete(["receivableSupply","receivableVat","receivableInDesc"])) return;
-
-    showAlert('완료', `미수금 ${total.toLocaleString()}원 발생이 완료되었습니다.`);
-    if (!document.getElementById('receivableVat').value) receivableVatManual = false;
-    await refreshDashboard();
-    renderReceivableVendorSelect();
+function submitAccountingVendorIntake(kind) {
+    const scope=accountingLedgerScope(kind);
+    if(!accountingReadScopeCurrent(scope))return;
+    const prepay=kind==='prepay_in',group=prepay?'prepay':'receivable',pane=group+'InPane';
+    const field=id=>document.getElementById(id),node=field(pane);
+    const draftNodes=[...accountingEntryFields(node),field(group+'VendorSelect'),field(group+'VendorInput'),field('projectSelect')].filter(Boolean);
+    const snapshot=()=>JSON.stringify(draftNodes.map(accountingEntryFieldValue));
+    const original=snapshot();
+    const vendor=prepay?getSelectedPrepayVendor():getSelectedReceivableVendor();
+    const readAmount=id=>String(ERPNumberInput.raw(field(id).value)||'0');
+    const tax=!prepay&&field('receivableVatToggle').checked;
+    const args={vendor,date:field(group+'InDate').value,memo:field(group+'InDesc').value,project:field('projectSelect').value||'본사',
+        amount:readAmount(prepay?'prepayInAmount':'receivableSupply')};
+    if(!prepay)Object.assign(args,{tax,vat:tax?readAmount('receivableVat'):'0',account:getReceivableIncomeAccount(),
+        income_type:getReceivableIncomeType(),use_month:field('receivableUseMonth').value});
+    const complete=captureAccountingBalanceWrite(pane);
+    const finish=()=>{
+        if(!complete(prepay?['prepayInAmount','prepayInDesc']:['receivableSupply','receivableVat','receivableInDesc']))return;
+        if(!prepay&&!field('receivableVat').value)receivableVatManual=false;
+    };
+    return withAccountingLedgerActions(kind,scope,ui=>ui.start(kind,scope,null,finish,async()=>{
+        if(!args.vendor||args.vendor.length>180||/[\[\]\r\n]/.test(args.vendor)){
+            showAlert('오류','거래처를 확인해 주세요.');return null;
+        }
+        if(!args.date){showAlert('오류','전표일자를 입력하세요.');return null;}
+        if(!/^[1-9][0-9]{0,14}$/.test(args.amount)){
+            showAlert('오류',prepay?'입력 금액을 확인하세요.':'공급가액을 확인해 주세요.');return null;
+        }
+        if(!prepay&&(!/^[0-9]{1,15}$/.test(args.vat)||!args.account||!['매출','영업외수익'].includes(args.income_type))){
+            showAlert('오류','수익 유형·계정과 세액을 확인해 주세요.');return null;
+        }
+        const warning=getDateGuardMessage(args.date);
+        if(warning&&!await window.CoopDialog.confirm(warning,{title:'날짜 확인'}))return null;
+        if(original!==snapshot())return null;
+        return args;
+    }));
 }
 
 async function submitReceivableCollection() {
@@ -9405,10 +9354,14 @@ function captureAccountingBalanceWrite(paneId) {
     const shared=paneId.startsWith('prepay')?'prepay':'receivable';
     const nodes=[...accountingEntryFields(pane),document.getElementById(shared+'VendorSelect'),document.getElementById(shared+'VendorInput')].filter(Boolean);
     const submitted=new Map(nodes.map(node=>[node,accountingEntryFieldValue(node)]));
+    const project=document.getElementById('projectSelect'),projectValue=project&&accountingEntryFieldValue(project);
     return clearIds=>{
         if(!owner||owner!==accountingReadIdentity()||!accountingDataAuthorized)return false;
+        // The entire saved draft belongs together. A change of vendor, date
+        // or memo is a new draft even when the amount was not changed.
+        if(project&&(!project.isConnected||!accountingEntryFieldMatches(project,projectValue)))return false;
+        if([...submitted].some(([node,value])=>!node.isConnected||!accountingEntryFieldMatches(node,value)))return false;
         for(const [node,value] of submitted){
-            if(!node.isConnected||!accountingEntryFieldMatches(node,value))continue;
             if(clearIds.includes(node.id))node.value='';
             window.ErpWorkspaceResume?.checkpoint(node);
         }
@@ -11246,7 +11199,7 @@ function loadHistory(options = {}) {
 // As with the filing guide, share only requests for code, never users or business data.
 const accountingFeatureScripts = Object.freeze({
     bank: ['accounting_bank_compare_v1_2.js', 'sha384-+oNSxGYEzHB27HcYVRcvcVL2Ck3gOq/muhTR8vibdDbxt7ownOnbnRDyhr8BNO4A', () => typeof window.CoopBankCompare?.open === 'function'],
-    ledger: ['/erp/accounting_ledger_actions_v1.js?v=cf-ab10acef204a20509b1f343abda2093b', 'sha384-DsKIXut8oshH/1/uh/xfoAUQoqkt7L23palZlJcNYvsnfl7KVSk/8HKVH4crMWwC', () => typeof window.CoopLedgerActions?.create==='function'],
+    ledger: ['/erp/accounting_ledger_actions_v1_1.js?v=cf-e5c999e8b96bfb966d5acaa7338b6990', 'sha384-6VLIQduHVf67hTUQVVyTkZOlS0LOFEIKP6f7LwkkXZujEfKkIghz5mEo/E2NLXjp', () => typeof window.CoopLedgerActions?.create==='function'],
     report: ['accounting_report_save.js?v=1.0.0', 'sha384-AzLhwgwH2GCLUoGPmH84klNCeErIK1TS80qvB89ZFoXhSOEMec79STufobsxF1kw', () => window.AccountingReportSave?.version === '1.0.0']
 });
 const accountingFeatureReads = new Map();
@@ -11277,7 +11230,7 @@ let accountingFeatureVisit = 0, accountingBankOpening = null;
 function invalidateAccountingFeatureVisit(event) {
     if (!event?.defaultPrevented) ++accountingFeatureVisit;
 }
-const accountingLedgerKinds=['prepay','receivable','insurance'];
+const accountingLedgerKinds=['prepay_in','receivable_in','prepay','receivable','insurance'];
 function isAccountingOrdinaryUndo(state) {
     return state?.type==='approval'&&!state.recovery_request&&
         (state.ordinary_origin||!state.trans_ids?.some(id=>/^SAL-/.test(String(id))));
@@ -11286,10 +11239,11 @@ function accountingLedgerScope(kind) {
     const visit=accountingFeatureVisit;
     const insurance=kind==='insurance'?document.getElementById('txtPendingVal'):null;
     const pane=kind==='undo'?'tabSync':kind==='insurance'?'tabForm':'tabPrepay';
+    const isIntake=kind.endsWith('_in'),group=kind.replace(/_in$/,'');
     return accountingReadScope(pane,{valid:()=>visit===accountingFeatureVisit&&canPerform('accounting.edit')&&
       (kind==='insurance'?!!insurance?.isConnected:kind==='undo'?true:
-          !!document.getElementById(kind+'MainPane')?.classList.contains('active')&&
-          !!document.getElementById(kind+'OutPane')?.classList.contains('active'))});
+          !!document.getElementById(group+'MainPane')?.classList.contains('active')&&
+          !!document.getElementById(group+(isIntake?'InPane':'OutPane'))?.classList.contains('active'))});
 }
 function renderAccountingLedgerActions() {
     accountingLedgerActionsUI?.forgetOtherOwners(accountingReadIdentity());
