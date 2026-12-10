@@ -2590,6 +2590,27 @@ const boardPublicationWriteKey=owner=>'erp:board-material-publication:v1:'+JSON.
 const boardPublicationName=kind=>kind==='publish-member'?'조합원 공개':kind==='publish'||kind==='audience'?'공개':'공개 내리기';
 const boardPublicationRecord=data=>!!data&&typeof data.editable==='boolean'&&(data.minute_id===null||typeof data.minute_id==='string')
   &&(data.published_at===null||(!!data.minute_id&&typeof data.published_at==='string'&&Number.isFinite(Date.parse(data.published_at))));
+const boardWithdrawRevision=data=>/^[a-f0-9]{64}$/.test(data?.withdraw_revision||'');
+const verifiedBoardPublicationResult=(data,write)=>data?.verified===true&&data.request_id===write.id
+  &&data.package_id===write.owner.packageId&&data.action===write.kind&&['saved','not_received','processing'].includes(data.state);
+
+function boardPublicationRequestArgs(write,operation) {
+  return {p_package_id:write.owner.packageId,p_request:write.id,p_operation:operation,p_action:write.kind};
+}
+
+function boardPublicationOutcomeToast(write,data,state) {
+  if(state==='not_received'){
+    return write.rejection==='PT409'?(write.kind==='withdraw'
+      ?'배포본이 바뀌어 공개를 내리지 않았습니다. 최신 자료를 확인해 주세요.'
+      :'미리보기 뒤 자료가 바뀌어 공개하지 않았습니다. 다시 미리보기 해 주세요.')
+      :write.kind==='withdraw'?'공개 내리기 요청이 접수되지 않았습니다. 현재 배포본을 확인해 주세요.'
+      :'공개 요청이 접수되지 않았습니다. 다시 미리보기한 뒤 공개할 수 있습니다.';
+  }
+  return boardPublicationReached(data,write)
+    ?write.kind==='withdraw'?'문서함 공개를 내렸습니다.':write.members
+      ?'회의자료를 임원진과 조합원 문서함에 공개했습니다.':'회의자료를 임원진에게 공개했습니다.'
+    :'이전 요청은 반영됐고 이후 공개 상태가 바뀌었습니다. 현재 상태를 확인해 주세요.';
+}
 const boardPublicationReached=(data,write)=>boardPublicationRecord(data)
   &&(write.minuteId==null||write.minuteId===data.minute_id)
   &&(write.kind==='audience'?!!data.published_at&&data.member_visible===write.members&&data.publication_revision===write.revision
@@ -2616,7 +2637,8 @@ function pendingBoardPublication(owner) {
   try{saved=JSON.parse(sessionStorage.getItem(key)||'null');}catch(_){return null;}
   if(!saved||typeof saved.id!=='string'||!['publish','publish-member','audience','withdraw'].includes(saved.kind)
     ||(saved.minuteId!==null&&typeof saved.minuteId!=='string'))return null;
-  const write={key,id:saved.id,kind:saved.kind,minuteId:saved.minuteId,revision:saved.revision,phase:'unknown',owner};
+  const write={key,id:saved.id,kind:saved.kind,minuteId:saved.minuteId,revision:saved.revision,phase:'unknown',owner,
+    protocol:saved.protocol===2&&['audience','withdraw'].includes(saved.kind)?2:1};
   if(saved.previousMemberRevision===null||typeof saved.previousMemberRevision==='string')
     write.previousMemberRevision=saved.previousMemberRevision;
   if(saved.kind==='audience'){write.members=saved.members===true;write.previousPublicationRevision=saved.previousPublicationRevision;}
@@ -2625,10 +2647,12 @@ function pendingBoardPublication(owner) {
 }
 
 function rememberBoardPublicationWrite(write) {
+  try{
+    sessionStorage.setItem(write.key,JSON.stringify({id:write.id,kind:write.kind,minuteId:write.minuteId,
+      revision:write.revision,members:write.members,protocol:write.protocol}));
+  }catch(_){return false;}
   boardPublicationWrites.set(write.key,write);
-  try{sessionStorage.setItem(write.key,JSON.stringify({id:write.id,kind:write.kind,minuteId:write.minuteId,
-    revision:write.revision,previousMemberRevision:write.previousMemberRevision,
-    members:write.members,previousPublicationRevision:write.previousPublicationRevision}));}catch(_){}
+  return true;
 }
 
 function forgetBoardPublicationWrite(write) {
@@ -2745,7 +2769,7 @@ function renderBoardPublication() {
   $('previewBoardMemberPublication').hidden=!!pending||!published||!editable||!saved;
   $('previewBoardMemberPublication').disabled=state.loading;
   $('openBoardPublication').hidden=!published;
-  $('withdrawBoardPublication').hidden=!!pending||!published||!editable;
+  $('withdrawBoardPublication').hidden=!!pending||!published||!editable||!boardWithdrawRevision(record);
   $('withdrawBoardPublication').disabled=state.loading;
   refreshBoardPublicationPreview(boardPublication,pending);
   if(!phase)void readBoardPublication(owner);
@@ -2762,19 +2786,34 @@ function readBoardPublication(owner=pdfActionOwner(),force=false) {
   boardPublication={key,phase:'reading'};
   request.promise=(async()=>{
     try{
-      const {data,error}=await window.ERPReadDeadline.run(signal=>boardPublicationRpc('board_meeting_material_publication',
-        {p_package_id:owner.packageId},signal),{signal:request.controller.signal});
+      const write=request.write;
+      const checkingReceipt=write?.protocol===2&&write.phase==='unknown';
+      const name=checkingReceipt?'erp_board_material_publication_request':'board_meeting_material_publication';
+      const args=checkingReceipt?boardPublicationRequestArgs(write,'result'):{p_package_id:owner.packageId};
+      const {data:response,error}=await window.ERPReadDeadline.run(signal=>boardPublicationRpc(name,args,signal),
+        {signal:request.controller.signal});
       if(!current())return null;
+      const data=checkingReceipt?response?.publication:response;
+      if(checkingReceipt&&!verifiedBoardPublicationResult(response,write))throw error||new Error();
       if(error||!boardPublicationRecord(data))throw error||new Error();
       boardPublication={key,phase:'ready',data};
       state.current.published_materials_minute_id=data.minute_id;
-      const write=request.write;
-      const outcome=write?.phase==='unknown'&&pendingBoardPublication(owner)===write&&boardPublicationRecovery(data,write);
-      if(outcome&&forgetBoardPublicationWrite(write)){
-        if(boardPublicationPreview?.writeId===write.id)closeBoardPublicationPreview();
-        showToast(outcome==='changed'?'공개 상태가 바뀌었습니다. 현재 공개 범위를 확인해 주세요.'
-          :write.kind==='publish-member'||write.kind==='audience'&&write.members?'회의자료가 조합원 문서함에 공개되어 있습니다.'
-          :write.kind==='publish'||write.kind==='audience'?'현재 회의자료가 임원진에게 공개되어 있습니다.':'현재 회의자료의 문서함 공개가 내려가 있습니다.');
+      if(write?.phase==='unknown'&&pendingBoardPublication(owner)===write){
+        if(checkingReceipt){
+          if(response.state==='saved'||response.state==='not_received'){
+            if(forgetBoardPublicationWrite(write)){
+              if(boardPublicationPreview?.writeId===write.id)closeBoardPublicationPreview();
+              showToast(boardPublicationOutcomeToast(write,data,response.state));
+            }
+          }
+        }else {
+          // Never fabricate a receipt for a request from an older tab.
+          const outcome=boardPublicationRecovery(data,write);
+          if(outcome==='reached'&&forgetBoardPublicationWrite(write)){
+            if(boardPublicationPreview?.writeId===write.id)closeBoardPublicationPreview();
+            showToast('이전 요청이 반영된 상태입니다. 현재 공개 범위를 확인해 주세요.');
+          }
+        }
       }
       return data;
     }catch(error){
@@ -2850,7 +2889,7 @@ async function openSavedBoardPdf(source,current=()=>true,signal) {
 function canBeginBoardPublication(owner,kind) {
   return boardPublicationVisible(owner)&&boardPublicationMutable()&&!state.loading&&!pendingBoardPublication(owner)
     &&boardPublication?.key===boardPublicationKey(owner)&&boardPublication.phase==='ready'&&boardPublication.data.editable
-    &&(kind==='audience'||!!boardPublication.data.published_at===(kind==='withdraw'));
+    &&(kind==='audience'||kind==='withdraw'&&!!boardPublication.data.published_at&&boardWithdrawRevision(boardPublication.data));
 }
 
 function renderMemberAnnexChoices(annexes){
@@ -2995,49 +3034,48 @@ function finishBoardPublicationWrite(write,response) {
   clearTimeout(write.timer);
   const owner=pdfActionOwner();
   const current=()=>boardPublicationWriteKey(owner)===write.key&&boardPublicationVisible(owner);
-  const rejected=['PT409','42501','55P03','22023'].includes(error?.code);
-  const confirmed=!error&&boardPublicationReached(data,write);
-  if(confirmed||rejected){
+  if(!error&&verifiedBoardPublicationResult(data,write)&&data.state==='saved'){
     forgetBoardPublicationWrite(write);
     if(!current())return;
     if(boardPublicationPreview?.writeId===write.id)closeBoardPublicationPreview();
-    if(rejected)showToast(error.code==='PT409'
-      ?'미리보기 뒤 자료가 바뀌었습니다. 다시 미리보기 해 주세요.'
-      :boardPublicationName(write.kind)+' 요청이 반영되지 않았습니다. 현재 상태를 확인해 주세요.');
     void readBoardPublication(owner,true).then(result=>{
-      if(confirmed&&current()&&boardPublication?.data===result&&!pendingBoardPublication(owner)&&boardPublicationReached(result,write))
-        showToast(write.kind==='audience'&&write.members?'회의자료를 임원진과 조합원 문서함에 공개했습니다.'
-          :write.kind==='audience'?'회의자료를 임원진에게 공개했습니다.':'문서함 공개를 내렸습니다.');
+      if(current()&&!pendingBoardPublication(owner))
+        showToast(result&&boardPublication?.data===result?boardPublicationOutcomeToast(write,result,'saved')
+          :'요청은 반영했습니다. 현재 공개 상태를 다시 확인해 주세요.');
     });
     return;
   }
+  const firstCheck=write.phase==='sending';
+  if(['PT409','42501','22023'].includes(error?.code))write.rejection=error.code;
   write.phase='unknown';
-  // A missing/transport response is not a rejection. Issue only a read, never a second write.
-  if(current())void readBoardPublication(owner,true);
+  // The server proves this request's outcome and fences a late, unreceived
+  // request. Transport failure or the contents of a different copy prove neither.
+  if(current()&&(firstCheck||!boardPublicationRead&&write.rejection))void readBoardPublication(owner,true);
 }
 
 function startBoardPublicationWrite(owner,kind,selection=null) {
   if(!canBeginBoardPublication(owner,kind))return;
   const write={id:crypto.randomUUID(),key:boardPublicationWriteKey(owner),kind,
-    minuteId:boardPublication.data.minute_id,revision:selection?.revision,phase:'sending'};
+    minuteId:boardPublication.data.minute_id,revision:kind==='withdraw'?boardPublication.data.withdraw_revision:selection?.revision,
+    phase:'sending',owner,protocol:2};
   if(kind==='audience'){
     write.members=selection.members;write.previousPublicationRevision=selection.previousPublicationRevision;
   }
-  rememberBoardPublicationWrite(write);
+  if(!rememberBoardPublicationWrite(write)){showToast('공개 요청 확인 정보를 저장하지 못했습니다. 다시 열어 주세요.');return;}
   if(selection)selection.writeId=write.id;
   renderBoardPublication();
   write.timer=setTimeout(()=>finishBoardPublicationWrite(write),10000);
-  const publish=kind!=='withdraw';
-  const args={p_package_id:owner.packageId};
-  if(publish)args.p_preview_revision=selection.revision;
+  const args={...boardPublicationRequestArgs(write,'commit'),p_revision:write.revision};
   if(kind==='audience'){args.p_members=selection.members;args.p_annex_rules=selection.rules;}
   // Do not abort a write on timeout or when closing the dialog: its terminal response can still arrive.
   void Promise.resolve().then(()=>{
     if(!boardPublicationVisible(owner)){
       forgetBoardPublicationWrite(write);
+      if(selection?.writeId===write.id)selection.writeId=null;
       return null;
     }
-    return supabase.rpc(publish?'publish_board_materials_audience':'unpublish_board_meeting_materials',args);
+    const rpc=supabase.rpc('erp_board_material_publication_request',args);
+    return typeof rpc.retry==='function'?rpc.retry(false):rpc;
   })
     .then(result=>finishBoardPublicationWrite(write,result),()=>finishBoardPublicationWrite(write));
 }

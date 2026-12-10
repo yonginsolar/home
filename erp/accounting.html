@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.239 | 동명 자산 감가상각 자동 연결 제외 -->
+<!-- Version: v1.0.249 | 기존 전표 확인 뒤 두루누리 배분 이어가기 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.248 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.249 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -3706,7 +3706,8 @@ function accountingApprovalJournalPending(key=accountingApprovalJournalKey()) {
         const value=localStorage.getItem(key);
         if (!value) return {entry:null, unreadable:false};
         const entry=JSON.parse(value);
-        if (!/^[a-f0-9-]{36}$/.test(entry?.request)||!validAccountingJournalGroups(entry.groups))throw Error('receipt');
+        if (!/^[a-f0-9-]{36}$/.test(entry?.request)||!validAccountingJournalGroups(entry.groups)
+            ||(entry.durunuri!==undefined&&!validDurunuriJournalTargets(entry.durunuri,entry.groups)))throw Error('receipt');
         return {entry, unreadable:false};
     } catch (_) {return {entry:null, unreadable:true};}
 }
@@ -3725,22 +3726,41 @@ function accountingApprovalJournalRows(rows) {
     }
     return groups;
 }
-async function accountingApprovalJournalHash(rows) {
-    // Compare stored dates, accounting lines and immutable values without saving
-    // amounts, names, descriptions or other journal content in the browser.
-    const facts=rows.map(row=>JSON.stringify([row.Date,row.Type,row.Account,Number(row.Debit||0),Number(row.Credit||0)])).sort();
+async function accountingApprovalFingerprint(facts) {
     const hash=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(facts)));
     return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+function accountingApprovalJournalHash(rows) {
+    // Keep the row multiset, not names, descriptions or amounts in storage.
+    return accountingApprovalFingerprint(rows.map(row=>JSON.stringify(
+        [row.Date,row.Type,row.Account,Number(row.Debit||0),Number(row.Credit||0)])).sort());
+}
+function validDurunuriJournalTargets(targets,groups) {
+    return Array.isArray(targets)&&targets.length>0
+        &&targets.every(row=>Array.isArray(row)&&row.length===3&&/^APR-[1-9][0-9]{0,17}$/.test(row[0])
+            &&/^20\d{2}-(0[1-9]|1[0-2])$/.test(row[1])&&/^[a-f0-9]{64}$/.test(row[2])
+            &&groups.some(([id])=>id===row[0]))
+        &&new Set(targets.map(row=>row[1])).size===targets.length&&new Set(targets.map(row=>row[0])).size===targets.length;
+}
+function accountingDurunuriPlanHash(plan) {
+    return accountingApprovalFingerprint([plan.source_month,plan.apply_month,plan.entered_total,plan.employee_total,plan.business_total,
+        plan.rows.map(row=>JSON.stringify([row.emp_id,row.emp_support,row.biz_support,row.application_rule,row.allocation_version])).sort()]);
+}
+function pendingDurunuriPlans(plans) {
+    return plans.filter(plan=>plan.kind==='insurance'&&plan.durunuriPlan?.rows?.length);
 }
 function collectAccountingJournalProofs(rows) {
     return Promise.all(Array.from(accountingApprovalJournalRows(rows),async ([id,lines])=>[
         id,lines.length,await accountingApprovalJournalHash(lines)
     ]));
 }
-async function holdAccountingApprovalJournal(key,rows,current,hasFollowup,ordinaryOrigin=null) {
-    const groups=await collectAccountingJournalProofs(rows);
-    if(!validAccountingJournalGroups(groups))throw Error('전표 구분 정보를 확인하지 못했습니다.');
+async function holdAccountingApprovalJournal(key,rows,current,hasFollowup,ordinaryOrigin=null,durunuriPlans=[],hasOtherFollowup=false) {
+    const [groups,durunuri]=await Promise.all([collectAccountingJournalProofs(rows),Promise.all(durunuriPlans.map(async plan=>
+        [plan.transId,plan.durunuriPlan.source_month,await accountingDurunuriPlanHash(plan.durunuriPlan)]))]);
+    if(!validAccountingJournalGroups(groups)||(durunuri.length&&!validDurunuriJournalTargets(durunuri,groups)))
+        throw Error('전표와 두루누리 확인 정보를 보관하지 못했습니다.');
     const entry={request:window.crypto.randomUUID(),groups,hasFollowup:hasFollowup===true,
+        ...(durunuri.length?{durunuri,hasOtherFollowup:hasOtherFollowup===true}:{}),
         ...(ordinaryOrigin?{ordinaryOrigin}:{})};
     const claim=()=>{
         if(!current())throw Error('전자결재 연동 화면을 다시 열어 주세요.');
@@ -3795,6 +3815,57 @@ async function matchAccountingJournalProofs(entry,rows) {
     }));
     return matched.filter(Boolean).length;
 }
+async function readDurunuriJournalFollowup(journal,scope,signal) {
+    const ids=journal.durunuri.map(([id])=>id.slice(4));
+    const result=await window.ERPReadDeadline.query(_supabase.from('ref_approval')
+        .select('id,coop_id,doc_type,status,title,content,created_at,processed_at,expense_snapshot')
+        .eq('coop_id',scope.owner.coop_id).in('id',ids).in('status',['완료','실물결재완료']),signal);
+    if(result.error||!Array.isArray(result.data))throw result.error||Error('DURUNURI_APPROVAL_READ');
+    const docs=new Map(result.data.filter(doc=>doc.coop_id===scope.owner.coop_id).map(doc=>[String(doc.id),doc]));
+    const plans=[];
+    for(const [transId,month,hash] of journal.durunuri) {
+        signal.throwIfAborted();
+        const approvalId=transId.slice(4),doc=docs.get(approvalId);
+        if(!doc||!isInsuranceApproval(doc))return {changed:true,plans:[]};
+        const monthRange=parseApprovalInsuranceMonthRange(doc);
+        if(monthRange?.startYm!==month||monthRange.endYm!==month)return {changed:true,plans:[]};
+        const plan=await getDurunuriModuleOrNull().buildApprovalSupportPlan(_supabase,{
+            source_month:month,approval_id:approvalId,support:getApprovalDurunuriSupportInput(doc)
+        },{signal,coopId:scope.owner.coop_id});
+        if(plan?.error)throw plan.error;
+        if(!plan?.entered_total||plan.source_month!==month||plan.apply_month!==month
+            ||(plan.rows.length&&await accountingDurunuriPlanHash(plan)!==hash))return {changed:true,plans:[]};
+        if(plan.rows.length)plans.push({kind:'insurance',approvalId,transId,durunuriPlan:plan});
+    }
+    return {plans,changed:false};
+}
+async function finishDurunuriJournalFollowup(journal,journalKey,scope,plans) {
+    const current=()=>accountingReadScopeCurrent(scope)&&accountingApprovalJournalPending(journalKey).entry?.request===journal.request;
+    if(approvalSyncBusy||!current())return;
+    approvalSyncBusy=true;
+    let message='';
+    try {
+        // Never re-enter a journal, salary or payout writer from recovery.
+        await saveApprovalDurunuriPlans(plans,scope,current,journal.ordinaryOrigin,journal);
+        if(scope.identity!==accountingReadIdentity())return;
+        if(clearAccountingApprovalJournal(journalKey,journal)){
+            message='이미 저장된 전표는 그대로 두고 두루누리 배분을 확인했습니다.';
+            if(journal.hasOtherFollowup)message+=' 급여대장이나 보호 전표의 처리 상태는 해당 메뉴에서 확인해 주세요.';
+            else if(journal.ordinaryOrigin&&(!getLastAutoSyncUndo()||getLastAutoSyncUndo()?.ordinary_origin===journal.ordinaryOrigin))
+                setLastAutoSyncUndo({type:'approval',label:'전자결재 연동',recovery_owner:scope.identity,
+                    created_at:new Date().toISOString(),ordinary_origin:journal.ordinaryOrigin,trans_ids:journal.groups.map(x=>x[0])});
+        }
+    }catch(_){
+        message=hasPendingApprovalFollowup()?'전표는 다시 반영하지 않았습니다. 두루누리 배분 결과를 확인해 주세요.'
+            :'전표는 그대로 유지했습니다. 두루누리 배분 기준을 확인한 뒤 다시 조회해 주세요.';
+    }finally{
+        approvalSyncBusy=false;
+        if(accountingReadScopeCurrent(scope)){
+            renderAccountingExpenseResult(message);renderAccountingPayrollResult();renderAutoSyncUndoInfo();
+            if(message&&!accountingApprovalJournalPending(journalKey).entry){void refreshDashboard();void loadHistory();}
+        }
+    }
+}
 function renderAccountingExpenseResult(message='') {
     const section=document.getElementById('accountingExpenseResult');
     if(!section)return;
@@ -3808,6 +3879,7 @@ function renderAccountingExpenseResult(message='') {
     section.querySelector('p').textContent=message||(pending.unreadable||followup.unreadable||legacy.blocked?'이전 연동 기록을 읽지 못했습니다. 장부에서 결과를 확인해 주세요.':
         followup.entry?approvalFollowupTitle(followup.entry.kind)+' 결과를 먼저 확인해 주세요.':
         legacy.entry?title+' 결과를 확인해 주세요. 전표나 처리표시를 다시 보내지 않습니다.':
+        pending.entry?.durunuri?'먼저 전표 저장을 확인하고, 남은 두루누리 배분만 이어갑니다.':
         count?'저장 결과를 확인하지 못한 전자결재 연동이 있습니다. 다시 반영하지 않고 결과만 확인합니다.':'');
     const btn=section.querySelector('button');
     btn.textContent=legacy.entry&&!followup.entry?title+' 결과 확인':'전자결재 연동 결과 확인';
@@ -3900,6 +3972,7 @@ function checkAccountingLegacyResult(scope,store,entry,{cashbackModalRead=false,
 }
 function checkAccountingApprovalFollowup(scope,key,entry) {
     let message='';
+    let finishSupport=false;
     const title=approvalFollowupTitle(entry.kind);
     return runAccountingRead('expenseSyncResult',entry.request,scope,async read=>{
         if(entry.kind==='durunuri')return readDurunuriSaveReceipt(entry,scope,read.controller.signal);
@@ -3916,6 +3989,7 @@ function checkAccountingApprovalFollowup(scope,key,entry) {
     },result=>{
         if(accountingApprovalFollowupPending(key).entry?.request!==entry.request)return;
         if(result.posted&&clearAccountingApprovalFollowup(key,entry)){
+            finishSupport=entry.kind==='durunuri'&&!!accountingApprovalJournalPending(accountingApprovalJournalKey(scope.identity)).entry?.durunuri;
             if(entry.kind==='tagged') {
                 const store=accountingPayrollRecovery();
                 try{
@@ -3924,14 +3998,17 @@ function checkAccountingApprovalFollowup(scope,key,entry) {
                 }catch(_){ /* The server proof is still valid. */ }
             }
             message=title+' 저장을 확인했습니다.';
-            void refreshDashboard();void loadHistory();void loadApprovalUnclassifiedQueue({refresh:true});
+            if(!finishSupport){void refreshDashboard();void loadHistory();void loadApprovalUnclassifiedQueue({refresh:true});}
         }else{
             message=result.confirmed>0&&result.confirmed<result.total
                 ?title+' '+result.total+'건 중 '+result.confirmed+'건만 저장을 확인했습니다. 전체 결과를 다시 확인해 주세요.'
                 :title+' 저장 결과를 아직 확인하지 못했습니다. 다시 반영하지 말고 결과를 확인해 주세요.';
         }
     },hint=>{message=hint;},{timeout:ACCOUNTING_APPROVAL_WRITE_TIMEOUT,start:()=>renderAccountingExpenseResult(title+' 결과를 확인하는 중…'),
-        finish:()=>{renderAccountingExpenseResult(message);renderAccountingPayrollResult();renderAutoSyncUndoInfo();},
+        finish:()=>{
+            renderAccountingExpenseResult(message);renderAccountingPayrollResult();renderAutoSyncUndoInfo();
+            if(finishSupport&&accountingReadScopeCurrent(scope))void checkAccountingExpenseResult();
+        },
         cancel:()=>{renderAccountingExpenseResult();renderAutoSyncUndoInfo();}});
 }
 function checkAccountingExpenseResult() {
@@ -3946,8 +4023,19 @@ function checkAccountingExpenseResult() {
     const journalKey=accountingApprovalJournalKey(scope.identity),journal=accountingApprovalJournalPending(journalKey).entry;
     if(journal) {
         let message='';
-        return runAccountingRead('expenseSyncResult',journal.request,scope,read=>readAccountingApprovalJournalResult(journal,scope,read.controller.signal),result=>{
+        return runAccountingRead('expenseSyncResult',journal.request,scope,async read=>{
+            const result=await readAccountingApprovalJournalResult(journal,scope,read.controller.signal);
+            if(journal.durunuri&&result.matched===journal.groups.length)
+                result.support=await readDurunuriJournalFollowup(journal,scope,read.controller.signal);
+            return result;
+        },result=>{
             if(accountingApprovalJournalPending(journalKey).entry?.request!==journal.request)return;
+            if(result.support){
+                if(result.support.changed){message='전표는 유지했습니다. 결재나 두루누리 배분 기준이 바뀌어 자동 배분하지 않았습니다.';return;}
+                message='전표 저장을 확인했습니다. 두루누리 배분만 확인하는 중…';
+                void finishDurunuriJournalFollowup(journal,journalKey,scope,result.support.plans);
+                return;
+            }
             if(result.matched===journal.groups.length&&clearAccountingApprovalJournal(journalKey,journal)) {
                 message=`장부에서 전표 ${result.matched}건을 확인했습니다. 전표를 다시 반영하지 않았습니다.`;
                 if(journal.hasFollowup)message+=' 급여대장·지원금 또는 보호 전표의 연동 상태는 별도로 확인해 주세요.';
@@ -5094,14 +5182,16 @@ function renderDurunuriSupportRows(items) {
 
 let durunuriSupportList = null, durunuriSavePending = null;
 const readAccountingDurunuri=work=>window.ERPReadDeadline.run(work,{timeoutMs:ACCOUNTING_APPROVAL_WRITE_TIMEOUT});
-function accountingDurunuriControl(scope,current,preview=false,ordinaryOrigin=null) {
+function accountingDurunuriControl(scope,current,preview=false,ordinaryOrigin=null,journalProof=null) {
     return {preview,read:readAccountingDurunuri,async write(inserts,month){
         const attempt=window.crypto.randomUUID();
         const result=await startAccountingApprovalFollowup('durunuri',{attempt,month,count:inserts.length},scope,current,async()=>{
             const data=inserts.map(row=>({...row,detail:{...row.detail,client_request_id:attempt}}));
             const outcome=await window.ERPWriteResult.send(()=>{
-                const request=_supabase.from('erp_audit_logs').insert(data).select('id');
-                return ordinaryOrigin?request.setHeader('x-coop-approval-undo',ordinaryOrigin):request;
+                let request=_supabase.from('erp_audit_logs').insert(data).select('id');
+                if(ordinaryOrigin)request=request.setHeader('x-coop-approval-undo',ordinaryOrigin);
+                if(journalProof&&!window.ExpoRuntimeBridge)request=request.setHeader('x-coop-durunuri-journal-proof',JSON.stringify(journalProof));
+                return request;
             });
             if(outcome.state==='acknowledged'&&Array.isArray(outcome.data)&&outcome.data.length===inserts.length
                 &&outcome.data.every(row=>row?.id!=null)&&new Set(outcome.data.map(row=>row.id)).size===inserts.length)
@@ -7200,7 +7290,7 @@ async function restoreApprovalSalaryRows(restores) {
     return failures;
 } // End of restoreApprovalSalaryRows
 
-async function saveApprovalDurunuriPlans(plans,scope,current,ordinaryOrigin=null) {
+async function saveApprovalDurunuriPlans(plans,scope,current,ordinaryOrigin=null,journal=null) {
     const module = getDurunuriModuleOrNull();
     const targets = (Array.isArray(plans) ? plans : []).filter((plan) => Array.isArray(plan?.durunuriPlan?.rows) && plan.durunuriPlan.rows.length > 0);
     if (targets.length === 0) return { ids: [], employeeCount: 0 };
@@ -7209,7 +7299,10 @@ async function saveApprovalDurunuriPlans(plans,scope,current,ordinaryOrigin=null
     let employeeCount = 0;
     try {
         for (const plan of targets) {
+            if(!current())throw Error('현재 전자결재 연동 화면을 다시 확인해 주세요.');
             const supportPlan = plan.durunuriPlan;
+            const journalProof=journal?.groups.find(([id])=>id===plan.transId);
+            if(journal&&!journalProof)throw Error('지원금에 연결된 전표를 확인하지 못했습니다.');
             const result = await module.saveSupportBatch(_supabase, {
                 coop_id: myInfo?.coop_id || null,
                 source_month: supportPlan.source_month,
@@ -7219,7 +7312,7 @@ async function saveApprovalDurunuriPlans(plans,scope,current,ordinaryOrigin=null
                 origin: 'approval_auto_sync',
                 source_approval_id: plan.approvalId,
                 rows: supportPlan.rows
-            },accountingDurunuriControl(scope,current,false,ordinaryOrigin));
+            },accountingDurunuriControl(scope,current,false,ordinaryOrigin,journalProof));
             ids.push(...(Array.isArray(result?.ids) ? result.ids : []));
             employeeCount += supportPlan.rows.length;
         }
@@ -10968,7 +11061,9 @@ function confirmSync(type) {
 
                 let insertedJournalRows = [];
                 let payrollReceipt = null;
-                let taggedMarker = null, ordinaryReceipt = null;
+                let taggedMarker = null, ordinaryReceipt = null, durunuriReceipt = null;
+                const pendingSupport=pendingDurunuriPlans(runPlanResult.plans);
+                const hasOtherFollowup=runPlanResult.plans.some(plan=>plan.kind==='payout_approval'||plan.kind==='salary_accrual');
                 const recoveryMonths=runPlanResult.plans.filter(plan=>plan.kind==='payment'&&plan.salaryMonth).map(plan=>plan.salaryMonth);
                 const ordinaryOrigin=!window.ExpoRuntimeBridge&&entries.some(row=>/^APR-[1-9][0-9]*$/.test(row.Trans_ID||''))
                     &&(!recoveryMonths.length&&!salaryPlans.length||recoveryMonths.length>0&&payoutApprovalIds.length>0)
@@ -11027,8 +11122,16 @@ function confirmSync(type) {
                             taggedInsert = insert.setHeader('x-coop-payroll-request', attempt.id)
                                 .setHeader('x-coop-payroll-followup', JSON.stringify(proofs)).retry(false);
                             if(staged.size)holdExpense();
+                            if(pendingSupport.length){
+                                const ids=new Set(pendingSupport.map(plan=>plan.transId));
+                                durunuriReceipt=await holdAccountingApprovalJournal(journalKey,
+                                    entries.filter(row=>ids.has(row.Trans_ID)),current,true,ordinaryOrigin,pendingSupport,true);
+                            }
+                            if(!current())throw Error('전자결재 연동 화면을 다시 열어 주세요.');
                         } catch (error) {
                             releaseStaged();
+                            if(staged.size)clearExpense();
+                            if(durunuriReceipt)clearAccountingApprovalJournal(journalKey,durunuriReceipt);
                             if (attempt) { try { recovery.clear(attempt); } catch (_) {} }
                             await rollbackApprovalSyncWrites([], salarySupportWrite.ids, []);
                             notify('급여 지급을 저장하지 않았습니다', error.message);
@@ -11037,18 +11140,22 @@ function confirmSync(type) {
                         const write=Promise.resolve(taggedInsert);
                         const outcome = await window.CoopPayrollRecovery.submit(write,ACCOUNTING_APPROVAL_WRITE_TIMEOUT);
                         if (outcome.state === 'unknown') {
-                            if(staged.size)void write.then(async result=>{
+                            if(staged.size||durunuriReceipt)void write.then(async result=>{
                                 if(result?.error&&(await window.CoopPayrollRecovery.submit(result)).state==='rejected'){
-                                    releaseStaged();clearExpense();if(current())renderAccountingExpenseResult();
+                                    if(staged.size){releaseStaged();clearExpense();}
+                                    if(durunuriReceipt)clearAccountingApprovalJournal(journalKey,durunuriReceipt);
+                                    if(current())renderAccountingExpenseResult();
                                 }
                             }).catch(()=>{});
                             if (accountingReadScopeCurrent(paymentScope)) {
-                                if(staged.size&&current())renderAccountingExpenseResult();
-                                notify('급여 저장 결과 미확인', '다시 저장하지 말고 이 화면의 ‘급여 저장 결과 확인’을 이용해 주세요.');
+                                if((staged.size||durunuriReceipt)&&current())renderAccountingExpenseResult();
+                                notify('급여 저장 결과 미확인','다시 저장하지 말고 이 화면의 ‘급여 저장 결과 확인’을 이용해 주세요.'
+                                    +(durunuriReceipt?' 두루누리 배분은 ‘전자결재 연동 결과 확인’에서 이어갈 수 있습니다.':''));
                             }
                             return;
                         }
                         if(staged.size)clearExpense();
+                        if(outcome.state==='rejected'&&durunuriReceipt)clearAccountingApprovalJournal(journalKey,durunuriReceipt);
                         insertResult = outcome.response;
                         if (outcome.state === 'posted') {
                             payrollReceipt = attempt.id;
@@ -11065,8 +11172,8 @@ function confirmSync(type) {
                             if(!current()||!journalKey||typeof insert.retry!=='function'||!window.CoopPayrollRecovery)
                                 throw Error('전표 저장 결과를 확인할 수 없습니다. 연동을 다시 열어 주세요.');
                             guardedInsert=insert.retry(false);
-                            const hasFollowup=runPlanResult.plans.some(plan=>plan.kind==='payout_approval'||plan.kind==='salary_accrual'||plan.durunuriPlan?.rows?.length);
-                            receipt=await holdAccountingApprovalJournal(journalKey,entries,current,hasFollowup,ordinaryOrigin);
+                            receipt=await holdAccountingApprovalJournal(journalKey,entries,current,
+                                hasOtherFollowup||pendingSupport.length>0,ordinaryOrigin,pendingSupport,hasOtherFollowup);
                             if(!current()){
                                 clearAccountingApprovalJournal(journalKey,receipt);
                                 throw Error('전자결재 연동 화면을 다시 열어 주세요.');
@@ -11097,8 +11204,10 @@ function confirmSync(type) {
                         // parked/replaced screen or different account.
                         if(outcome.state==='posted'&&!current())return;
                         if(paymentScope.identity!==accountingReadIdentity()||!accountingDataAuthorized||!canPerform('accounting.edit'))return;
-                        if(outcome.state==='posted'&&receipt.hasFollowup)ordinaryReceipt=receipt;
-                        else clearAccountingApprovalJournal(journalKey,receipt);
+                        if(outcome.state==='posted'&&receipt.hasFollowup){
+                            ordinaryReceipt=receipt;
+                            if(receipt.durunuri)durunuriReceipt=receipt;
+                        }else clearAccountingApprovalJournal(journalKey,receipt);
                         insertResult=outcome.response;
                     }
                     if (insertResult.error) {
@@ -11157,7 +11266,10 @@ function confirmSync(type) {
                 let durunuriWrite = { ids: [], employeeCount: 0 };
                 try {
                     if(!current())return;
-                    durunuriWrite = await saveApprovalDurunuriPlans(runPlanResult.plans,paymentScope,current,payrollReceipt?null:ordinaryOrigin);
+                    durunuriWrite = await saveApprovalDurunuriPlans(runPlanResult.plans,paymentScope,current,ordinaryOrigin,durunuriReceipt);
+                    // Release only this completed successor. Keep an ordinary
+                    // batch's anchor until its other original stages finish.
+                    if(durunuriReceipt&&durunuriReceipt!==ordinaryReceipt)clearAccountingApprovalJournal(journalKey,durunuriReceipt);
                 } catch (durunuriError) {
                     return notify('두루누리 반영 확인',hasPendingApprovalFollowup()
                         ?'이미 저장된 전표는 유지했습니다. 전자결재 연동 결과 확인에서 지원금 저장 상태를 확인해 주세요.'

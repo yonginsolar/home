@@ -18085,9 +18085,18 @@ async function processApp(appId, action, type, amount) {
     }
 
     const seen={expected_amount:String(app.amount??''),expected_type:app.type,expected_updated_at:app.updated_at??null};
+    const application=String(app.id);
     myConfirm(msg, function () {
-        if (app===g_apps.find(row=>row.id===app.id))
-            void runApplicationApproval(owner,{application:String(appId),decision:action},seen);
+        if(owner!==proxyWithdrawalOwner())return;
+        // Reloading the list creates new objects. Compare the same facts the
+        // locked writer checks, not the old object's identity.
+        const latest=g_apps.find(row=>String(row.id)===application&&row.status==='pending');
+        if(!latest||latest.type!==seen.expected_type||String(latest.amount??'')!==seen.expected_amount
+            ||(latest.updated_at??null)!==seen.expected_updated_at) {
+            myAlert('신청 내용이 바뀌었습니다. 최신 내용을 다시 확인해 주세요.','warning');
+            return;
+        }
+        void runApplicationApproval(owner,{application,decision:action},seen);
     });
 } // End of processApp
 

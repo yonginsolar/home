@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.205 | 최신 급여대장 확인 후 미리보기·상신 -->
+<!-- Version: v1.2.210 | 상신 완료 안내와 초안 정리 분리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.209 | approval.html');</script>
+  <script>console.log('[Version] v1.2.210 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -19455,29 +19455,6 @@ async function handleDraftSubmit(e,recovery=null) {
         }
         return;
     }
-    if (docId && submittedDraftId) {
-        // Cleanup may reset the source form; keep it stable only for this short phase.
-        const form=submissionReview.form,wasInert=form.inert;form.inert=true;
-        try {
-            try {
-                await deleteApprovalDraft(submittedDraftId, { skipConfirm: true, silent: true, preserveComposer: true,
-                    expectedUpdatedAt:submissionReview.draftVersion?.updatedAt,
-                    isUiCurrent:()=>submitAttempt.actor===approvalSubmitActor() });
-            } catch (cleanupError) {
-                CoopSafeLog.warn("approval draft cleanup failed after submit", cleanupError);
-            }
-        } finally {form.inert=wasInert;}
-    }
-    if(submitAttempt.actor!==approvalSubmitActor())return;
-    if(!isApprovalSubmitSnapshotCurrent(submissionReview)){
-        const sameComposer=submitAttempt.owner===approvalSubmitOwner();
-        if(currentApprovalDraftId===submittedDraftId){
-            currentApprovalDraftId=null;currentApprovalDraftUpdatedAt='';approvalDraftSavedState='';syncApprovalDraftStatusText();
-        }
-        if(sameComposer && !window.frameElement?.hidden)
-            showAlert('상신은 완료했습니다. 이후 수정한 내용은 미저장 상태로 남아 있습니다.');
-        return;
-    }
     const firstApprover = submittedFirstApprover;
     const firstApproverName = firstApprover ? `${firstApprover.emp_name} ${firstApprover.position || ''}`.trim() : '-';
     if(submitAttempt.preview && approvalSubmitPreviewState===submitAttempt.preview)relViewModal?.hide();
@@ -19489,6 +19466,14 @@ async function handleDraftSubmit(e,recovery=null) {
     if(activeApprovalTab==='draft' && !window.frameElement?.hidden){
         if(circular)showAlert('회람을 발송했습니다.');
         else showApprovalSubmitCompleted(submitAttempt.actor,firstApproverName,submissionNotificationKind,notificationResult);
+    }
+    // A committed document is complete independently of its old draft.
+    // Delete only the submitted revision; a concurrent edit wins on the server.
+    if(docId&&submittedDraftId&&submissionReview.draftVersion?.updatedAt) {
+        void deleteApprovalDraft(submittedDraftId,{skipConfirm:true,silent:true,
+            expectedUpdatedAt:submissionReview.draftVersion.updatedAt,
+            isUiCurrent:()=>submitAttempt.actor===approvalSubmitActor()})
+            .catch(()=>CoopSafeLog.warn('approval draft cleanup could not be confirmed after submit'));
     }
     } finally {
         if(approvalSubmitAttempt===submitAttempt){
