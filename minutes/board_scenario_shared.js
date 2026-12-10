@@ -35,6 +35,49 @@ export function scenarioBodyForDisplay(html,doc=document) {
   return template.innerHTML;
 }
 
+// Read the leading label, not words mentioned in the speech. Older saved
+// scenarios already use this structure and do not need to be regenerated.
+export function markScenarioSpeakers(root,facilitatorName='') {
+  const name=value=>noteKey(value).replace(/\s*[:：]$/u,'');
+  const facilitator=name(facilitatorName);
+  for(const speech of root.querySelectorAll('p.speaker,[data-scenario-speaker]')){
+    const first=speech.matches('p.speaker')?speech.firstElementChild:null;
+    let label=first?.matches('strong,b')?name(first.textContent):'';
+    for(let prefix=first?.previousSibling;label&&prefix;prefix=prefix.previousSibling){
+      if(prefix.nodeType===3&&clean(prefix.textContent))label='';
+    }
+    const chair=/^의장(?=$|[\s(（:：])/u.test(label);
+    const office=/^(?:사무국장|사무국)(?=$|[\s(（:：])/u.test(label)
+      || (label&&label===facilitator&&!/^사회자(?=$|[\s(（:：])/u.test(label));
+    const role=chair?'chair':office?'secretariat':'';
+    if(role){if(speech.dataset.scenarioSpeaker!==role)speech.dataset.scenarioSpeaker=role;}
+    else speech.removeAttribute('data-scenario-speaker');
+  }
+}
+
+export const scenarioSpeakerCss=`
+  :is(#documentEditor,#meetingPrintBody)[data-scenario-reading] p.speaker[data-scenario-speaker]{
+    color:var(--speech-ink);background:var(--speech-tint);
+    border-inline-start-color:var(--speech-rule);border-inline-start-width:var(--speech-rule-width);
+    overflow-wrap:anywhere;
+  }
+  :is(#documentEditor,#meetingPrintBody)[data-scenario-reading] p.speaker[data-scenario-speaker="chair"]{
+    --speech-ink:#172f54;--speech-tint:#eef3fa;--speech-rule:#2c5389;--speech-rule-width:5px;
+    --speech-label-size:19px;--speech-label-weight:800;
+  }
+  :is(#documentEditor,#meetingPrintBody)[data-scenario-reading] p.speaker[data-scenario-speaker="secretariat"]{
+    --speech-ink:#174c3f;--speech-tint:#eff7f3;--speech-rule:#387864;--speech-rule-width:3px;
+    --speech-label-size:16px;--speech-label-weight:700;
+  }
+  :is(#documentEditor,#meetingPrintBody)[data-scenario-reading] p.speaker[data-scenario-speaker]>:is(strong,b):first-child{
+    margin-inline-end:.3em;font-size:var(--speech-label-size);font-weight:var(--speech-label-weight);line-height:1.2;
+  }
+  @media print{
+    #meetingPrintBody[data-scenario-reading] p.speaker[data-scenario-speaker="chair"]{--speech-label-size:14pt;--speech-rule-width:3pt}
+    #meetingPrintBody[data-scenario-reading] p.speaker[data-scenario-speaker="secretariat"]{--speech-label-size:11.5pt;--speech-rule-width:1.5pt}
+  }
+`;
+
 function legacyScenarioMemoLabel(node) {
   const first=node.firstElementChild;
   if(!first?.matches('strong'))return '';
