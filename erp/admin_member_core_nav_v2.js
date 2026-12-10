@@ -9031,6 +9031,7 @@ function syncMemberFundDraftStatus() {
     const remove=document.getElementById('btn-fund-delete');
     if (remove) remove.disabled = !state || !state.id || state.busy || state.uncertain || !isCurrentMemberFund(state);
     syncRejoinCapitalEditorUi(state);
+    syncExistingMemberFundUi(state);
 }
 window.addEventListener('storage',event=>{
     if(event.key?.startsWith('coop.member.capital.result.v1:')&&isCurrentMemberFund())syncMemberFundDraftStatus();
@@ -9038,18 +9039,24 @@ window.addEventListener('storage',event=>{
         if(isCurrentMemberFund())syncMemberFundDraftStatus();
         void updateRejoinCapitalRecoveryHint();
     }
+    if(event.key?.startsWith('coop.erp.result.existing-member-fund.v1:')){
+        if(isCurrentMemberFund())syncMemberFundDraftStatus();
+        void updateExistingFundRecoveryHint();
+    }
 });
 function clearMemberFundDrafts() {
     memberFundState?.rejoinRead?.abort();
     ++rejoinRecoveryRead;
+    ++existingFundHintRevision;
     const recovery=document.getElementById('rejoin-fund-recovery');if(recovery)recovery.hidden=true;
+    for(const type of ['capital','donation']){const b=document.getElementById(type+'-fund-recovery');if(b)b.hidden=true;}
     memberFundDrafts.clear(); memberFundState=null;
     document.querySelectorAll('#fundEditorModal input,#fundEditorModal select,#fundEditorModal button').forEach(node=>{node.disabled=true;});
 }
 document.getElementById('fundEditorModal')?.addEventListener('input',captureMemberFundDraft);
 document.getElementById('fundEditorModal')?.addEventListener('change',captureMemberFundDraft);
 document.getElementById('fundEditorModal')?.addEventListener('hide.bs.modal',event=>{
-    if (memberFundState?.busy && !memberFundState.completed) {event.preventDefault();return;}
+    if (memberFundState?.busy && !memberFundState.completed && !memberFundState.existingWrite) {event.preventDefault();return;}
     memberFundState?.rejoinRead?.abort();
     captureMemberFundDraft();
 });
@@ -9062,8 +9069,8 @@ function rejoinCapitalController(owner,member) {
         verify:(value,key)=>['correct','cancel'].includes(value.operation)&&Number(value.capital_id)===key.capital&&value.member_uid===member
     });
 }
-function anyRejoinCapitalReceipt(){
-    try {for(let i=0;i<localStorage.length;i++)if(localStorage.key(i)?.startsWith(rejoinReceiptPrefix))return true;}
+function anyMemberFundReceipt(prefix){
+    try {for(let i=0;i<localStorage.length;i++)if(localStorage.key(i)?.startsWith(prefix))return true;}
     catch (_) { /* The editor will check storage availability before a write. */ }
     return false;
 }
@@ -9071,7 +9078,7 @@ async function updateRejoinCapitalRecoveryHint() {
     const button=document.getElementById('rejoin-fund-recovery');if(!button)return;
     const version=++rejoinRecoveryRead;
     const owner=memberDetailOwner(),member=String(g_current_member_id||'');
-    if(!owner||!member||!anyRejoinCapitalReceipt()){button.hidden=true;return;}
+    if(!owner||!member||!anyMemberFundReceipt(rejoinReceiptPrefix)){button.hidden=true;return;}
     try {
         await window.AdminMemberAssets.ensureWriteReceipt();
         const controller=await rejoinCapitalController(owner,member);
@@ -9243,6 +9250,132 @@ function cancelRejoinCapital(){
     });
 }
 
+const existingFundPrefix='coop.erp.result.existing-member-fund.v1:';
+let existingFundHintRevision=0,existingFundSummaryBusy=false;
+const ordinaryExistingFund=state=>!!state?.id&&(state.type==='donation'||state.rejoinControl?.kind==='ordinary');
+const sameExistingFund=(entry,state)=>entry?.kind===state?.type&&entry?.row===Number(state?.id);
+function existingFundController(owner,member){
+    return window.CoopWriteReceipt.create('existing-member-fund',[...JSON.parse(owner),member],{
+        validMeta:f=>Object.keys(f).length===3&&['capital','donation'].includes(f.kind)&&Number.isSafeInteger(f.row)&&f.row>0
+            &&['save','delete'].includes(f.operation),
+        verify:(value,key)=>value.member_uid===member&&value.kind===key.kind&&Number(value.row_id)===key.row&&value.operation===key.operation
+    });
+}
+function existingFundRpc(mode,owner,member,entry,proof={}){
+    return _supabase.rpc('erp_existing_member_fund_request',{p_mode:mode,p_coop:JSON.parse(owner)[1],p_member:member,
+        p_kind:entry.kind,p_row:entry.row,p_operation:entry.operation,p_request:entry.request,...proof});
+}
+function syncExistingMemberFundUi(state){
+    const note=document.getElementById('existing-fund-feedback');if(!note)return;
+    const receipt=state?.existingReceipt?.read(),entry=receipt?.entry,pending=sameExistingFund(entry,state);
+    if(!state?.id||(!ordinaryExistingFund(state)&&!pending)){note.hidden=true;return;}
+    const save=document.getElementById('fund-save-button'),drop=document.getElementById('btn-fund-delete');
+    const other=!!entry&&!pending,loading=!state.existingReceipt&&!state.existingLoadFailed;
+    if(state.existingReceipt||loading||state.existingLoadFailed){
+        save.textContent=pending?'수정·삭제 결과 확인':state.existingLoadFailed?'다시 불러오기':'저장하기';
+        save.disabled=state.busy||state.completed||other||loading||!!receipt?.blocked;
+        if(drop)drop.disabled=state.busy||state.completed||!!entry||loading||!!receipt?.blocked||state.existingLoadFailed;
+    }
+    const message=state.existingMessage || (pending?'같은 요청을 다시 보내기 전에 처리 결과를 확인해 주세요.':
+        other?'다른 내역의 처리 결과를 조합원 상세에서 먼저 확인해 주세요.':
+        receipt?.blocked?'브라우저 저장 설정을 확인해 주세요.':
+        state.existingLoadFailed?'처리 도구를 불러오지 못했습니다.':'');
+    note.textContent=message;note.hidden=!message;
+}
+async function prepareExistingMemberFund(state){
+    if(!state?.id||!activeNewCapitalEditor(state)||state.existingPreparing)return;
+    state.existingPreparing=true;state.existingLoadFailed=false;
+    syncMemberFundDraftStatus();
+    try{
+        await window.ERPReadDeadline.run(()=>window.AdminMemberAssets.ensureWriteReceipt());
+        const result=await existingFundController(state.owner,state.member);
+        if(activeNewCapitalEditor(state))state.existingReceipt=result;
+    }catch(_){if(activeNewCapitalEditor(state))state.existingLoadFailed=true;}
+    finally{state.existingPreparing=false;if(activeNewCapitalEditor(state))syncMemberFundDraftStatus();}
+}
+async function updateExistingFundRecoveryHint(){
+    const buttons=['capital','donation'].map(kind=>[kind,document.getElementById(kind+'-fund-recovery')]);
+    if(!buttons.some(([,b])=>b))return;
+    const seq=++existingFundHintRevision,owner=memberDetailOwner(),member=String(g_current_member_id||'');
+    buttons.forEach(([,b])=>{if(b)b.hidden=true;});
+    if(!owner||!member||!anyMemberFundReceipt(existingFundPrefix))return;
+    try{
+        await window.AdminMemberAssets.ensureWriteReceipt();
+        const controller=await existingFundController(owner,member);
+        if(seq!==existingFundHintRevision||owner!==memberDetailOwner()||member!==String(g_current_member_id||''))return;
+        const entry=controller.read().entry;
+        buttons.forEach(([type,b])=>{if(b)b.hidden=entry?.kind!==type;});
+    }catch(_){/* Only render buttons after verifying the local intent scope. */}
+}
+function existingFundMessage(outcome){
+    if(outcome.state==='processing')return '이전 요청을 처리 중입니다. 잠시 뒤 결과를 확인해 주세요.';
+    if(outcome.state==='not_received')return '이전 요청은 접수되지 않았습니다. 내용을 확인한 뒤 다시 처리할 수 있습니다.';
+    if(outcome.error?.message==='MEMBER_FUND_NOT_FOUND')return '이 내역이 이미 변경되었거나 없어졌습니다. 최신 목록을 확인해 주세요.';
+    if(outcome.error?.message==='REJOIN_CAPITAL_USE_CORRECTION_OR_CANCEL')return '재가입 첫 입금은 정정·취소에서 처리해 주세요.';
+    if(outcome.state==='rejected'||outcome.state==='not_sent')return '처리하지 않았습니다. 내역과 권한을 확인해 주세요.';
+    if(outcome.state==='none'||outcome.state==='cancelled')return '확인할 요청이 없습니다. 최신 목록을 확인해 주세요.';
+    return '결과를 확인하지 못했습니다. 다시 저장하거나 삭제하지 말고 결과를 확인해 주세요.';
+}
+function finishExistingMemberFund(state,outcome){
+    if(outcome.data.operation==='save')return completeMemberFundSave(state,outcome.data,false);
+    state.completed=true;memberFundDrafts.delete(state.key);
+    memberFundFields().forEach(node=>window.ErpWorkspaceResume?.checkpoint(node));
+    void loadMemberFunds(state.member,state.memberTextId,true);void loadDashboard();
+    runAfterFundEditorClosed(()=>{if(isCurrentMemberFund(state)&&!window.frameElement?.hidden)myAlert('삭제했습니다.');});
+}
+async function processExistingMemberFund(state,operation,values){
+    const live=()=>activeNewCapitalEditor(state);
+    if(!live()||state.busy||state.completed||!state.existingReceipt)return;
+    const receipt=state.existingReceipt,{entry,blocked}=receipt.read();
+    if(blocked||(entry&&!sameExistingFund(entry,state))||(!entry&&(!ordinaryExistingFund(state)||!operation)))return;
+    captureMemberFundDraft();
+    state.busy=true;state.checking=!!entry;state.existingWrite=true;state.existingMessage='';
+    syncMemberFundDraftStatus();
+    const inputs=memberFundFields().map(node=>[node,node.disabled]);inputs.forEach(([node])=>{node.disabled=true;});
+    try{
+        const outcome=entry?await receipt.check(live,key=>existingFundRpc('result',state.owner,state.member,key))
+            :await receipt.start({row:Number(state.id),kind:state.type,operation},live,key=>existingFundRpc(
+                'write',state.owner,state.member,key,{p_values:values,p_expected:state.source}));
+        if(!live())return;
+        if(outcome.state==='saved'&&(receipt.release(outcome.entry)||!receipt.read().entry))finishExistingMemberFund(state,outcome);
+        else if(outcome.state==='conflict'){state.busy=false;resolveMemberFundConflict(state,outcome.data.current);}
+        else{
+            state.existingMessage=existingFundMessage(outcome);
+            if(outcome.error?.message==='REJOIN_CAPITAL_USE_CORRECTION_OR_CANCEL')
+                queueMicrotask(()=>void readRejoinCapitalControl(state));
+        }
+    }catch(_){if(live())state.existingMessage='결과를 확인하지 못했습니다. 다시 확인해 주세요.';}
+    finally{
+        state.busy=false;state.checking=false;state.existingWrite=false;
+        if(isCurrentMemberFund(state)){
+            inputs.forEach(([node,disabled])=>{if(node.isConnected)node.disabled=disabled;});
+            captureMemberFundDraft();syncMemberFundDraftStatus();
+        }
+        void updateExistingFundRecoveryHint();
+    }
+}
+async function checkExistingFundFromSummary(type){
+    const owner=memberDetailOwner(),member=String(g_current_member_id||''),rev=g_member_detail_revision;
+    const memberText=String(g_current_member_row?.member_id||'');
+    const button=document.getElementById(type+'-fund-recovery');
+    const live=()=>!!owner&&owner===memberDetailOwner()&&member===String(g_current_member_id||'')&&rev===g_member_detail_revision
+        && !window.frameElement?.hidden&&document.getElementById('memberDetailModal')?.classList.contains('show');
+    if(!live()||!button||button.hidden||existingFundSummaryBusy)return;
+    existingFundSummaryBusy=true;button.disabled=true;
+    try{
+        await window.AdminMemberAssets.ensureWriteReceipt();
+        const receipt=await existingFundController(owner,member);
+        if(!live()||receipt.read().entry?.kind!==type)return;
+        const outcome=await receipt.check(live,key=>existingFundRpc('result',owner,member,key));
+        if(!live())return;
+        if(outcome.state==='saved'&&(receipt.release(outcome.entry)||!receipt.read().entry)){
+            memberFundDrafts.delete(JSON.stringify([owner,member,type,outcome.entry.row]));
+            myAlert(outcome.data.operation==='delete'?'삭제했습니다.':'저장했습니다.');
+            void refreshRejoinCapitalMember(owner,member,memberText);
+        }else myAlert(existingFundMessage(outcome),'warning');
+    }catch(_){if(live())myAlert('결과를 확인하지 못했습니다. 다시 확인해 주세요.','warning');}
+    finally{existingFundSummaryBusy=false;button.disabled=false;void updateExistingFundRecoveryHint();}
+}
 function clearMemberDetailEdits() {
     cancelMemberConsultRead(true);
     capitalImportController?.syncContext();
@@ -11985,7 +12118,7 @@ function renderDonationJournalStatus(completed) {
 
 function openFundEditor(type, rowDataStr) {
     const owner=memberDetailOwner(), member=String(g_current_member_id || '');
-    if (!owner || !member || window.frameElement?.hidden || memberFundState?.busy || !['capital','donation'].includes(type)
+    if (!owner || !member || window.frameElement?.hidden || (memberFundState?.busy&&!memberFundState.existingWrite) || !['capital','donation'].includes(type)
         || (type==='donation' && isAdminMemberSiteProfile())) return;
     captureMemberFundDraft();
     memberFundState?.rejoinRead?.abort();
@@ -12070,7 +12203,8 @@ function openFundEditor(type, rowDataStr) {
         baseline:memberFundSnapshot(),busy:false,uncertain:false,completed:false,
         firstDeposit:['','승인대기'].includes(String(g_current_member_row?.status??'').trim()),
         journalCompleted:g_fundDonationJournalCompleted,journalOriginal:g_fundDonationOriginalNote,journalMemo:g_fundDonationInitialMemo};
-    memberFundState=held ? {...held,busy:false,completed:false,rejoinControl:null,rejoinRead:null,rejoinReceipt:null,rejoinMessage:''} : state;
+    memberFundState=held ? {...held,busy:false,completed:false,rejoinControl:null,rejoinRead:null,rejoinReceipt:null,rejoinMessage:'',
+        existingReceipt:null,existingPreparing:false,existingWrite:false,existingLoadFailed:false,existingMessage:''} : state;
     if (held) {
         if (type==='donation') setMemberFundMethod(new Map(held.values).get('fund-method'));
         for (const [id,value] of held.values) {const node=document.getElementById(id);if(node)node.value=value;}
@@ -12080,10 +12214,14 @@ function openFundEditor(type, rowDataStr) {
     }
     syncMemberFundDraftStatus();
     modalEl.style.zIndex = 2000;
-    if(type==='capital'&&state.id){
+    if(state.id){
         const visiting=memberFundState;
-        if(modalEl.classList.contains('show'))void readRejoinCapitalControl(visiting);
-        else modalEl.addEventListener('shown.bs.modal',()=>void readRejoinCapitalControl(visiting),{once:true});
+        const prepare=()=>{
+            void prepareExistingMemberFund(visiting);
+            if(type==='capital')void readRejoinCapitalControl(visiting);
+        };
+        if(modalEl.classList.contains('show'))prepare();
+        else modalEl.addEventListener('shown.bs.modal',prepare,{once:true});
     }
     bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
@@ -12343,6 +12481,7 @@ async function retryMemberCapitalNotificationStatus(button) {
 
 async function loadMemberFunds(uuid, textId, reset=false) {
     void updateRejoinCapitalRecoveryHint();
+    void updateExistingFundRecoveryHint();
     const read = beginMemberDetailRead('funds', uuid);
     const actor = String(adminCertificateAuthId || ''), coop = String(g_adminMemberRuntime?.coop_id || '');
     if (!isCurrentMemberDetailRead(read)) return;
@@ -12436,43 +12575,14 @@ async function loadMemberFunds(uuid, textId, reset=false) {
 
 // [최종] 자금 내역 삭제 함수
 async function deleteFundData() {
-    const state=memberFundState, modal=document.getElementById('fundEditorModal');
-    if (!isCurrentMemberFund(state) || !state.id || state.busy || state.uncertain || window.frameElement?.hidden || !modal?.classList.contains('show')) return;
-    if(state.type==='capital'&&state.rejoinControl?.kind!=='ordinary')return;
+    const state=memberFundState;
+    if(!activeNewCapitalEditor(state)||state.busy||state.uncertain||!ordinaryExistingFund(state)
+        ||!state.existingReceipt||state.existingReceipt.read().entry||state.existingReceipt.read().blocked)return;
     const before=JSON.stringify(memberFundSnapshot());
     myConfirm('이 내역을 삭제할까요?',async()=>{
-        if (!isCurrentMemberFund(state) || state.busy || state.uncertain || window.frameElement?.hidden || !modal.classList.contains('show')) return;
-        if (before!==JSON.stringify(memberFundSnapshot())) return myAlert('작성 내용이 바뀌었습니다. 다시 확인해 주세요.','warning');
-        captureMemberFundDraft();state.busy=true;syncMemberFundDraftStatus();
-        const locked=Array.from(modal.querySelectorAll('input,select,button')).map(node=>[node,node.disabled]);
-        locked.forEach(([node])=>{node.disabled=true;});showLoading(true);
-        try {
-            const {data,error}=await _supabase.rpc('admin_apply_member_fund_secure',memberFundRequest(state,'delete',{}));
-            if (!isCurrentMemberFund(state)) return;
-            if (error) {
-                if(error.message==='REJOIN_CAPITAL_USE_CORRECTION_OR_CANCEL'){
-                    queueMicrotask(()=>void readRejoinCapitalControl(state));
-                    myAlert('재가입 첫 입금은 정정·취소에서 처리해 주세요.','warning');return;
-                }
-                if (!error.code || /fetch|network|timeout/i.test(String(error.code))) state.uncertain=true;
-                myAlert('삭제하지 못했습니다. '+error.message,'error');return;
-            }
-            if (data?.outcome==='conflict') {resolveMemberFundConflict(state,data.current);return;}
-            if (data?.outcome!=='deleted' || Number(data.deleted_id)!==Number(state.id)) throw Error('FUND_RESULT_UNCONFIRMED');
-            state.completed=true;memberFundDrafts.delete(state.key);
-            memberFundFields().forEach(node=>window.ErpWorkspaceResume?.checkpoint(node));
-            void loadMemberFunds(state.member,state.memberTextId,true);void loadDashboard();
-            runAfterFundEditorClosed(()=>{if(isCurrentMemberFund(state))myAlert('삭제했습니다.');});
-        } catch (_) {
-            if (isCurrentMemberFund(state)) {
-                if(!state.completed)state.uncertain=true;
-                myAlert(state.completed?'삭제했습니다. 목록을 다시 불러와 주세요.':'삭제 결과를 확인하지 못했습니다. 내역을 확인해 주세요.','warning');
-            }
-        } finally {
-            state.busy=false;
-            locked.forEach(([node,disabled])=>{if(node.isConnected)node.disabled=isCurrentMemberFund(state)?disabled:true;});
-            if(isCurrentMemberFund(state)){captureMemberFundDraft();syncMemberFundDraftStatus();}showLoading(false);
-        }
+        if(!activeNewCapitalEditor(state)||state.busy||state.existingReceipt.read().entry)return;
+        if(before!==JSON.stringify(memberFundSnapshot()))return myAlert('작성 내용이 바뀌었습니다. 다시 확인해 주세요.','warning');
+        return processExistingMemberFund(state,'delete',{});
     });
 }
 
@@ -13053,6 +13163,8 @@ async function saveFundData() {
     if (!isCurrentMemberFund(state) || state.busy || state.uncertain || window.frameElement?.hidden
         || !document.getElementById('fundEditorModal')?.classList.contains('show')) return;
     const store=newCapitalRequestStore(state),receipt=store?.read();
+    if(sameExistingFund(state.existingReceipt?.read().entry,state))return processExistingMemberFund(state,null,null);
+    if(ordinaryExistingFund(state)&&!state.existingReceipt)return prepareExistingMemberFund(state);
     if(state.type==='capital'&&state.id){
         const pending=state.rejoinReceipt?.read().entry;
         if(pending?.capital===Number(state.id))return processRejoinCapital(state,null,null);
@@ -13097,6 +13209,15 @@ async function saveFundData() {
     if (memberUid!==state.member || memberTextId!==state.memberTextId || type!==state.type || String(idVal || '')!==String(state.id || '')) return;
     if(isNewCapital&&store)return saveOrCheckNewCapital(state,store,null,{amount,date,note,
         depositor:document.getElementById('fund-depositor').value,first_deposit:state.firstDeposit});
+    if(state.id){
+        const values={amount,date,note};
+        if(type==='capital')values.depositor=document.getElementById('fund-depositor').value;
+        else {
+            const method=document.getElementById('fund-method').value;
+            values.method=method===''&&state.source?.method==null?null:method;
+        }
+        return processExistingMemberFund(state,'save',values);
+    }
     captureMemberFundDraft();
     state.busy=true;syncMemberFundDraftStatus();
     const locked=Array.from(document.querySelectorAll('#fundEditorModal input,#fundEditorModal select,#fundEditorModal button')).map(node=>[node,node.disabled]);
