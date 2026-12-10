@@ -8963,10 +8963,17 @@ function resolveMemberFundConflict(state, current) {
     });
 }
 function acceptMemberFundJoinDate(state, nextJoinDate) {
+    if(!isCurrentMemberFund(state))return;
+    applyConfirmedAdminMemberJoinDate(state.member,state.memberTextId,nextJoinDate);
+    if(Array.isArray(g_members))renderMemberTable(g_members);
+}
+function applyConfirmedAdminMemberJoinDate(memberUid, memberTextId, nextJoinDate) {
     const date=String(nextJoinDate || '').slice(0,10);
-    if (!isCurrentMemberFund(state) || !isAdminMemberSiteProfile() || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-    if (g_current_member_row) g_current_member_row.join_date=date;
-    const cached=findCachedAdminMember(state.member) || findCachedAdminMember(state.memberTextId);
+    if(String(g_current_member_id||'')!==String(memberUid)||!g_current_member_row
+        ||String(g_current_member_row.member_id||'')!==String(memberTextId)
+        ||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+    g_current_member_row.join_date=date;
+    const cached=findCachedAdminMember(memberUid)||findCachedAdminMember(memberTextId);
     if (cached) cached.join_date=date;
     const edit=memberDetailEditState, input=document.getElementById('md-join-date');
     if (input && isCurrentMemberDetailEditor(edit)) {
@@ -8974,8 +8981,7 @@ function acceptMemberFundJoinDate(state, nextJoinDate) {
         edit.baseline=edit.baseline.map(([id,value])=>[id,id==='md-join-date'?date:value]);
         if(input.value===date)window.ErpWorkspaceResume?.checkpoint(input);
         retainMemberDetailEdit();
-    }
-    if (typeof g_members!=='undefined') renderMemberTable(g_members);
+    }else if(input)input.value=date;
 }
 function isCurrentMemberFund(state = memberFundState) {
     return !!state && state === memberFundState && state.owner === memberDetailOwner()
@@ -10936,12 +10942,13 @@ async function submitIssueDoc() {
             await preview.read(authorize);
             if (!preview.isCurrent()) return;
             const issueDate = mode === 'cutoff' ? cutoffDate : new Date();
-            const element = buildContributionCertificatePreview(memberData, amount, cert.cert_number, companyProfile, issueDate);
+            const certificateMember = Object.hasOwn(cert,'member_join_date') ? {...memberData,join_date:cert.member_join_date} : memberData;
+            const element = buildContributionCertificatePreview(certificateMember, amount, cert.cert_number, companyProfile, issueDate);
             await preview.presentHtml({element,createPdf:async()=>{
                 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
                 await ensureCertGeneratorReady();
                 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
-                return generateContributionCert(memberData, amount, cert.cert_number, chairmanName, _supabase, {
+                return generateContributionCert(certificateMember, amount, cert.cert_number, chairmanName, _supabase, {
                     output:'preview',issueDate,coopId,requireSeal:true,companyProfile
                 });
             }});
@@ -12624,7 +12631,7 @@ function continueAfterCapitalNotification(result) {
     myAlert(outcomeMessage.message, outcomeMessage.type);
 } // End of continueAfterCapitalNotification
 
-function applyActivatedMemberStatusToAdminUi(memberTextId) {
+function applyActivatedMemberStatusToAdminUi(memberTextId,memberUid,nextJoinDate) {
     const statusEl = document.getElementById('md-status');
     if (statusEl) statusEl.value = '정상';
 
@@ -12636,6 +12643,8 @@ function applyActivatedMemberStatusToAdminUi(memberTextId) {
             }
         });
     }
+    applyConfirmedAdminMemberJoinDate(memberUid,memberTextId,nextJoinDate);
+    if(Array.isArray(g_members))renderMemberTable(g_members);
 } // End of applyActivatedMemberStatusToAdminUi
 
 function promptMemberActivationAfterCapitalSave(memberTextId, memberUid, capitalContext) {
@@ -12676,7 +12685,7 @@ function promptMemberActivationAfterCapitalSave(memberTextId, memberUid, capital
         }
 
         if (data?.success === true && data?.current_status === '정상') {
-            applyActivatedMemberStatusToAdminUi(safeMemberTextId);
+            applyActivatedMemberStatusToAdminUi(safeMemberTextId,memberUid,data.member_join_date);
             showLoading(true);
             try {
                 await loadMemberFunds(memberUid, safeMemberTextId, true);
@@ -12874,7 +12883,9 @@ async function saveFundData() {
 
     if (error) {
         if (!error.code || /fetch|network|timeout/i.test(String(error.code))) state.uncertain=true;
-        myAlert('저장 실패: ' + error.message, 'error');
+        myAlert(error.message==='REJOIN_CAPITAL_DATE_OUTSIDE_ADMISSION'
+            ?'재가입 입금일은 이전 가입 기간 종료일보다 앞서거나 오늘보다 늦을 수 없습니다.'
+            :'저장 실패: ' + error.message, 'error');
     } else {
         if(data?.outcome==='conflict'){resolveMemberFundConflict(state,data.current);return;}
         if(data?.outcome!=='saved')throw Error('FUND_RESULT_UNCONFIRMED');

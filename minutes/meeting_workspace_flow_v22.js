@@ -275,11 +275,11 @@ function preloadMeetingModule(path,integrity,signal){
 }
 function loadBoardMaterialReader() {
   if(!boardMaterialReader){
-    const url=new URL('./board_material_reader_print_v1.js?v=cf-f4d4a00515594170519f7f8d62f971a5',document.baseURI);
+    const url=new URL('./board_material_reader_print_v1.js?v=cf-274d5ba4f8d112d9f7591f3914f6162e',document.baseURI);
     if(boardMaterialReaderAttempt)url.searchParams.set('retry',String(boardMaterialReaderAttempt));
     boardMaterialReaderAttempt++;
     const request=window.ERPReadDeadline.run(signal=>preloadMeetingModule(url.href,
-      'sha384-3ztZyU0tk5jn0kiGeVpfdU3a6DHljThIdl/9iHDzU9IHHF9JfrguXdpy3S5DUhbH',signal))
+      'sha384-HKL3u6y3aFKL6rENig2ui52WBNtxrUMvKt+X8nYUsIpuBPe1Qf89v6iFddfX8wBm',signal))
       .catch(error=>{if(boardMaterialReader===request)boardMaterialReader=null;throw error;});
     boardMaterialReader=request;
   }

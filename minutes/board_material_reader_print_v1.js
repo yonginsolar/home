@@ -138,7 +138,7 @@ function createModuleCache(path,integrity){
   return {load,reset};
 }
 
-const pdfViewer=createModuleCache('/shared/inline_pdf_viewer_deadline_v1.js?v=1.1.0','sha384-/FWPIikEqsItUJFnd62vj76OfiA/yWBtp90cZu5OyRwGPff3Xd16El6iMJ2R/4sk');
+const pdfViewer=createModuleCache('/shared/inline_pdf_viewer_revision_v1.js?v=cf-f486a8fe8cb1c7f40456ae6c82a61097','sha384-VYXzaQ9W+Ho7Jam5OWF8MQP6/ddtRkEWSos6kzLgg0/phbpFOmlO7ODAfujJPPYS');
 const pdfEngine=createModuleCache('/shared/vendor/pdfjs/pdf.mjs','sha384-0OgWHZfXor+qczHagCPClXPhU5PNRmQHN/nLlm+WoS1ia5Q91mavvN5QmkBVNq6F');
 
 const pdfPrintEngine=createModuleCache('/shared/pdf-page-renderer.js?v=cf-9ef5bc2e05ebab932c948160d493327c',
@@ -367,7 +367,7 @@ export function markBoardPrivateAgendas(root,rows=[]){
   }
 }
 
-export function renderBoardMaterial(root,{title='',content='',files=[],privacy=[],confidentialAgendas=[],loadPdf,openPdf,downloadPdf,current=()=>true,print=false}={}){
+export function renderBoardMaterial(root,{title='',content='',files=[],privacy=[],confidentialAgendas=[],loadPdf,authorizePdfExport,openPdf,downloadPdf,current=()=>true,print=false}={}){
   const doc=root.ownerDocument,template=doc.createElement('template');
   const element=(tag,cls,label)=>{const el=doc.createElement(tag);if(cls)el.className=cls;if(label)el.textContent=label;return el;};
   template.innerHTML=String(content||'');
@@ -416,7 +416,7 @@ export function renderBoardMaterial(root,{title='',content='',files=[],privacy=[
       details.addEventListener('toggle',()=>{
         if(!details.open||!active()){close();return;}
         if(!clear)clear=mountDocumentPdf(body,{current:()=>active()&&details.open,
-          filename:file.original_filename||file.title,loadPdf:options=>loadPdf(file,options)});
+          filename:file.original_filename||file.title,loadPdf:options=>loadPdf(file,options),authorizeExport:authorizePdfExport});
       });
     }else if(!print){
       const status=element('span');status.setAttribute('role','status');

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.95
+			    Version: v1.0.96
 			    Change: 2026-12-08 - Canonical single-document entry and login return.
 -->
 <html lang="ko">
@@ -15,7 +15,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.95 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.96 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -691,6 +691,7 @@
         }
         function refreshLoadedBoardPublications(){
             if(!documentBoxCurrent())return;
+            void activeDocument?.recheckBoardEdition?.();
             const ids=publishedDocsCache.filter(isOriginalBoardMaterial).map(doc=>doc.id);
             if(isOriginalBoardMaterial(activeDocument?.doc))ids.push(activeDocument.id);
             if(!ids.length)return;
@@ -714,12 +715,12 @@
         function boardReader(consumerSignal){
             consumerSignal?.throwIfAborted();
             if(!boardReaderRequest){
-                const url=new URL('./board_material_reader_print_v1.js?v=cf-f4d4a00515594170519f7f8d62f971a5',document.baseURI);
+                const url=new URL('./board_material_reader_print_v1.js?v=cf-274d5ba4f8d112d9f7591f3914f6162e',document.baseURI);
                 if(boardReaderAttempt)url.searchParams.set('retry',String(boardReaderAttempt));
                 boardReaderAttempt++;
                 const request={loaded:false};boardReaderRequest=request;
                 request.promise=window.ERPReadDeadline.run(signal=>preloadBoardReader(url.href,
-                    'sha384-3ztZyU0tk5jn0kiGeVpfdU3a6DHljThIdl/9iHDzU9IHHF9JfrguXdpy3S5DUhbH',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
+                    'sha384-HKL3u6y3aFKL6rENig2ui52WBNtxrUMvKt+X8nYUsIpuBPe1Qf89v6iFddfX8wBm',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
                     .then(module=>{request.loaded=true;return module;})
                     .catch(error=>{if(boardReaderRequest===request)boardReaderRequest=null;throw error;});
             }
@@ -2513,6 +2514,14 @@
                 ||!/^[a-f0-9]{64}$/.test(data.revision))throw Error('BOARD_BUNDLE_UNAVAILABLE');
             return data;
         }
+        async function verifyBoardMaterialEdition(id,coopId,revision,signal){
+            const {data,error}=await supabase.rpc('erp_board_material_read',{
+                p_minute_id:id,p_revision:revision
+            }).abortSignal(signal);
+            if(error)throw error;
+            if(data?.minute_id!==id||data.coop_id!==coopId||data.revision!==revision)throw Error('BOARD_EDITION_UNVERIFIED');
+            return true;
+        }
 
         async function serveBoardPdf(doc,file,{signal,revision}) {
             const {data,error}=await supabase.functions.invoke('erp-board-material-pdf',{
@@ -2533,21 +2542,47 @@
             const {doc:fresh,revision,files,privacy,agendas}=bundle;
             const style=document.createElement('style'),body=document.createElement('div'),notice=document.createElement('div');
             notice.setAttribute('role','status');notice.className='document-pdf-loader';notice.hidden=true;
-            const loadPdf=async(file,options)=>{
-                try{return await serveBoardPdf(fresh,file,{...options,revision});}
-                catch(error){
-                    if(current()&&!options?.signal?.aborted&&error?.code==='BOARD_MATERIAL_REVISION_CHANGED'){
-                        const button=document.createElement('button');button.type='button';button.textContent='최신 배포본 열기';
-                        button.onclick=()=>{if(current())void openDocumentById(targetId);};
-                        notice.replaceChildren(document.createTextNode('배포본이 변경되었습니다. 최신 본문과 별첨을 함께 열어 주세요. '),button);
-                        notice.hidden=false;
+            let stale=false,dispose=null,rechecking=false;
+            const usable=()=>current()&&!stale;
+            const invalidateEdition=(reason)=>{
+                if(!usable())return;
+                const moveFocus=body.contains(document.activeElement);
+                stale=true;
+                dispose?.();documentReaderDisposers.delete(dispose);body.replaceChildren();
+                detailMeta.textContent='';
+                if(activeDocument?.revision===requestVersion)clearDocumentActions();
+                const button=document.createElement('button');button.type='button';
+                button.textContent=reason==='changed'?'최신 배포본 열기':'다시 조회';
+                button.onclick=()=>{if(current())void openDocumentById(targetId);};
+                notice.replaceChildren(document.createTextNode(reason==='changed'
+                    ?'배포본이 변경되었습니다. 최신 본문과 별첨을 함께 열어 주세요. '
+                    :'회의자료의 공개 상태나 열람 권한이 변경되었습니다. '),button);
+                notice.hidden=false;
+                if(moveFocus)button.focus({preventScroll:true});
+            };
+            const authorizePdfExport=async({signal:checkSignal})=>{
+                if(!usable()||checkSignal.aborted)return false;
+                try{
+                    await verifyBoardMaterialEdition(targetId,fresh.coop_id,revision,checkSignal);
+                    return usable()&&!checkSignal.aborted;
+                }catch(error){
+                    if(usable()&&!checkSignal.aborted){
+                        if(error?.code==='PT409')invalidateEdition('changed');
+                        else if(isDetailPermissionError(error))invalidateEdition('access');
                     }
                     throw error;
                 }
             };
+            const loadPdf=async(file,options)=>{
+                try{return await serveBoardPdf(fresh,file,{...options,revision});}
+                catch(error){
+                    if(usable()&&!options?.signal?.aborted&&error?.code==='BOARD_MATERIAL_REVISION_CHANGED')invalidateEdition('changed');
+                    throw error;
+                }
+            };
             style.textContent=reader.boardMaterialPrintCss;
-            const dispose=reader.renderBoardMaterial(body,{title:fresh.title,content:fresh.content,files,privacy,
-                confidentialAgendas:agendas,current,loadPdf});
+            dispose=reader.renderBoardMaterial(body,{title:fresh.title,content:fresh.content,files,privacy,
+                confidentialAgendas:agendas,current:usable,loadPdf,authorizePdfExport});
             detailContent.replaceChildren(style,notice,body);
             documentReaderDisposers.add(dispose);
             if(isOriginalBoardMaterial(fresh)){
@@ -2559,6 +2594,13 @@
             detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(fresh.created_at)} · 공개: ${getMinuteVisibilityLabel(fresh)}`;
             setMinuteDetailState();
             showDocumentActions(fresh,'MATERIALS',targetId,requestVersion);
+            if(activeDocument?.revision===requestVersion)activeDocument.recheckBoardEdition=async()=>{
+                if(rechecking||!usable())return;
+                rechecking=true;
+                try{await window.ERPReadDeadline.run(checkSignal=>authorizePdfExport({signal:checkSignal}),{signal});}
+                catch(_){/* The download action always confirms again. */}
+                finally{rechecking=false;}
+            };
         }
 
 

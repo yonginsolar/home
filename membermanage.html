@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.293
+Version: v1.0.298
 Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표시.
 -->
 <html lang="ko">
@@ -21,7 +21,7 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.297 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.298 | membermanage.html');</script>
 <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous" defer></script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
@@ -10932,12 +10932,14 @@ if (run.phase === 'preparation' && contributionCertificateRun === run) { contrib
 run.preview = preview;
 await preview.read(authorize);
 if (!preview.isCurrent()) return;
-const { data: pay, error: ledgerError } = await preview.read(() => scopeMemberTenant(_supabase.from('ref_members').select('amount')).eq('member_id', member.member_id));
+const { data: basis, error: ledgerError } = await preview.read(() =>
+  _supabase.rpc('get_contribution_certificate_basis',{p_member_id:member.member_id}));
 if (ledgerError) throw ledgerError;
-const ledgerTotal = pay ? pay.reduce((a,c)=>a+Number(c.amount),0) : 0;
-const finalTotal = Math.max(ledgerTotal, Number(member.total_capital || 0));
-
-if(finalTotal === 0) { 
+if(!preview.isCurrent())return;
+const finalTotal=Number(basis?.amount);
+if(basis?.coop_id!==coopId||basis.member_id!==member.member_id||basis.amount==null||!Number.isSafeInteger(finalTotal))
+  throw new Error('최신 납입 출자금을 확인하지 못했습니다. 다시 시도해 주세요.');
+if(finalTotal <= 0) {
 return preview.fail('납입된 출자금이 없어 증명서를 발급할 수 없습니다.');
 }
 
@@ -10963,12 +10965,13 @@ run.phase = 'preparation';
 await preview.read(authorize);
 if (!preview.isCurrent()) return;
 const issueDate = new Date();
-const element = buildContributionCertificatePreview(member, finalTotal, cert.cert_number, companyProfile, issueDate);
+const certificateMember={...member,join_date:Object.hasOwn(cert,'member_join_date')?cert.member_join_date:basis.member_join_date};
+const element = buildContributionCertificatePreview(certificateMember, finalTotal, cert.cert_number, companyProfile, issueDate);
 await preview.presentHtml({element,createPdf:async()=>{
 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
 await ensureCertPdfReady();
 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
-return generateContributionCert(member, finalTotal, cert.cert_number, '', _supabase, {
+return generateContributionCert(certificateMember, finalTotal, cert.cert_number, '', _supabase, {
 coopId,requireSeal:true,companyProfile,output:'preview',issueDate
 });
 }});
@@ -10976,7 +10979,9 @@ coopId,requireSeal:true,companyProfile,output:'preview',issueDate
 if (e?.code === 'CERTIFICATE_PREPARATION_CANCELED') return;
 CoopSafeLog.error("[membermanage] operation failed", e);
 if (preview) {
-if (e?.code === 'CERTIFICATE_PREPARATION_TIMEOUT') preview.fail('증명서 준비가 지연되고 있습니다. 다시 확인해 주세요.', { retry: () => downloadCert(openerFocus) });
+if (e?.message==='CERTIFICATE_AMOUNT_MISMATCH')
+  preview.fail('준비 중 납입 출자금이 바뀌었습니다. 최신 원장으로 다시 확인해 주세요.',{retry:()=>downloadCert(openerFocus)});
+else if (e?.code === 'CERTIFICATE_PREPARATION_TIMEOUT') preview.fail('증명서 준비가 지연되고 있습니다. 다시 확인해 주세요.', { retry: () => downloadCert(openerFocus) });
 else if (e?.code !== 'CERTIFICATE_PREPARATION_CANCELED') preview.fail('증명서 발급 중 오류가 발생했습니다.\n' + (e.message || ''));
 }
 else showModal('증명서를 준비하지 못했습니다. 다시 시도해 주세요.');

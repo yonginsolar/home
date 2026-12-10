@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.250 | 기존 전표 확인 뒤 두루누리 배분 이어가기 -->
+<!-- Version: v1.0.251 | 기존 전표 확인 뒤 두루누리 배분 이어가기 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.250 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.251 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -1477,8 +1477,8 @@ function toggleLabor(target) {
       <div class="modal-body bg-white"><div id="closingReportSaveStatus"></div><div id="reportContent"></div></div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-bs-dismiss="modal">닫기</button>
-        <button class="btn btn-outline-success" onclick="downloadClosingCsv()">⬇ CSV</button>
-        <button class="btn btn-outline-primary" onclick="printAllReports()">🖨️ 전체 인쇄</button>
+        <button class="btn btn-outline-success" data-accounting-report-output onclick="downloadClosingCsv()">⬇ CSV</button>
+        <button class="btn btn-outline-primary" data-accounting-report-output onclick="printAllReports()">🖨️ 전체 인쇄</button>
         <button class="btn btn-primary" onclick="realPrint()">🖨️ 인쇄</button>
       </div>
     </div>
@@ -11547,7 +11547,7 @@ function loadHistory(options = {}) {
 const accountingFeatureScripts = Object.freeze({
     bank: ['accounting_bank_compare_v1_2.js', 'sha384-+oNSxGYEzHB27HcYVRcvcVL2Ck3gOq/muhTR8vibdDbxt7ownOnbnRDyhr8BNO4A', () => typeof window.CoopBankCompare?.open === 'function'],
     ledger: ['/erp/accounting_ledger_actions_v1_3.js?v=cf-d66d49684b84583f5f979e694f1613d6', 'sha384-vJvWssLixrQRjhFlvly1jnGVFFokQ3woawc++g7j3Zje03uQmEKTM+sJWJzimvg7', () => typeof window.CoopLedgerActions?.create==='function'],
-    report: ['accounting_report_save.js?v=1.0.0', 'sha384-AzLhwgwH2GCLUoGPmH84klNCeErIK1TS80qvB89ZFoXhSOEMec79STufobsxF1kw', () => window.AccountingReportSave?.version === '1.0.0']
+    report: ['accounting_report_save.js?v=cf-b1ce7e714defd6a039e556d253798bff', 'sha384-FkWnGvFIdpaFB4Hw/2QIfpGIzUfcKhOEE7Bswtd6WU2f4A69JCbdgCK2ln+rRp2P', () => window.AccountingReportSave?.version === '1.0.0']
 });
 const accountingFeatureReads = new Map();
 function loadAccountingFeature(name) {
@@ -12507,9 +12507,15 @@ function getAccountingReportSaveUI() {
         editable: () => accountingDataAuthorized && canPerform('accounting.edit'),
         client: () => _supabase,
         status: () => document.getElementById('closingReportSaveStatus'),
+        hideStalePreview: () => {
+            lastReportParts=null;
+            document.getElementById('reportContent').replaceChildren();
+            document.querySelectorAll('[data-accounting-report-output]').forEach(button=>{button.disabled=true;});
+        },
         display: prepared => {
             lastReportParts = prepared;
             document.getElementById('reportContent').innerHTML = prepared.reportHtml;
+            document.querySelectorAll('[data-accounting-report-output]').forEach(button=>{button.disabled=false;});
             reportModal.show();
         }
     });
@@ -12524,7 +12530,7 @@ async function printReport() {
     const scope = accountingReadScope('', { valid: () => visit === accountingFeatureVisit && closingActionRevision === revision && Number(document.getElementById('reportYearSelect').value) === year });
     if (!Number.isInteger(year) || !accountingReadScopeCurrent(scope)) return;
     if (accountingReportAction) return accountingReportAction.promise;
-    const context = { coop, current: () => accountingReadScopeCurrent(scope) };
+    const context = { coop, current: () => accountingReadScopeCurrent(scope),refresh:()=>printReport() };
     const action = { scope, year, end, coop, cancelled: false, promise: null };
     accountingReportAction = action;
     const button = document.getElementById('btnClosingReport'), caption = button?.innerHTML;
@@ -12569,7 +12575,7 @@ function validateAccountingReportSource(data, selection) {
     const fail = () => { throw Error('ACCOUNTING_REPORT_SOURCE_INCOMPLETE'); };
     if (!data || data.schema_version !== 1 || data.coop_id !== selection.coop || data.fiscal_year !== selection.year || data.period_end !== selection.end) fail();
     const proof = data.proof;
-    if (!proof || !Number.isSafeInteger(data.member_count) || data.member_count < 0) fail();
+    if (!proof || !/^[a-f0-9]{64}$/.test(proof.version||'') || !Number.isSafeInteger(data.member_count) || data.member_count < 0) fail();
     for (const [field, count] of [['journal_rows', 'journal_count'], ['company_rows', 'company_count'], ['master_rows', 'master_count'], ['salary_rows', 'salary_count']]) {
         if (!Array.isArray(data[field]) || !Number.isSafeInteger(proof[count]) || data[field].length !== proof[count]) fail();
     }
@@ -12894,6 +12900,7 @@ async function prepareAccountingClosingReport(source, selection) {
     const reportPayload = {
         schema_version: 1,
         source: 'accounting_closing_report',
+        source_revision: source.proof.version,
         range_text: rangeText,
         summary: {
             fiscal_year: selYear,

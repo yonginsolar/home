@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.211 | 상신 완료 안내와 초안 정리 분리 -->
+<!-- Version: v1.2.212 | 재상신 완료 후 결재함 갱신 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.211 | approval.html');</script>
+  <script>console.log('[Version] v1.2.212 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -13409,6 +13409,15 @@ async function loadApprovalTabData(tab, options = {}) {
     return null;
 } // End of loadApprovalTabData
 
+function refreshApprovalListsAfterSubmission() {
+    // Reject reads started before the commit as well as their cached results.
+    approvalDataLoadedAt={todo:0,pending:0,history:0};
+    ++approvalTodoReadRevision;++approvalPendingReadRevision;++approvalHistoryReadRevision;++historySearchRequestSeq;
+    for(const kind of ['todo','pending','history'])approvalListRequests.delete(kind);
+    if(['todo','pending','history'].includes(activeApprovalTab)&&!window.frameElement?.hidden)
+        void loadApprovalTabData(activeApprovalTab,{force:true,render:true});
+}
+
 function scheduleApprovalBackgroundRefresh(initialTab) {
     const isCurrent = getApprovalListContext();
     window.requestAnimationFrame(() => {
@@ -18559,6 +18568,7 @@ async function checkOrdinaryApprovalSubmission() {
         if(!ordinaryApprovalConfirmed(receipt))return showAlert(receipt.state==='ready'
             ?'아직 상신을 확인하지 못했습니다. 이전 상신 다시 시도를 눌러 주세요.'
             :'아직 상신을 확인하지 못했습니다. 새로고침했다면 원래 초안을 열고 같은 파일을 다시 선택한 뒤 이전 상신 다시 시도를 눌러 주세요.');
+        refreshApprovalListsAfterSubmission();
         void dispatchOrdinaryApprovalNotification(receipt);
         if(approvalDraftSaving||approvalDraftLoadIntent?.reading)return showAlert('상신이 확인되었습니다. 초안 작업이 끝난 뒤 새 기안을 시작할 수 있습니다.');
         const snapshot=captureApprovalSubmitSnapshot();
@@ -18650,6 +18660,7 @@ async function retryOrdinaryApprovalSubmission(event) {
         if(!ordinaryApprovalConfirmed(state))return showAlert('아직 상신을 확인하지 못했습니다. 상신 결과를 다시 확인해 주세요.');
         if(!current())return;
         const snapshot=captureApprovalSubmitSnapshot();
+        refreshApprovalListsAfterSubmission();
         const completed=showConfirm(`상신했습니다${state.doc_no?' · '+state.doc_no:''}. 지금 입력은 그대로 둡니다.`,
             {title:'상신 완료',okText:'확인'});
         void dispatchOrdinaryApprovalNotification(state);
@@ -19435,6 +19446,7 @@ async function handleDraftSubmit(e,recovery=null) {
     setApprovalSubmitProgress(submitAttempt,'done');
     const docId = insertedDoc?.id;
     if(submitAttempt.actor!==approvalSubmitActor())return;
+    refreshApprovalListsAfterSubmission();
     const notify = !docId||circular ? Promise.resolve(null) : submissionReceipt
         ? dispatchOrdinaryApprovalNotification(insertedDoc)
         : (async()=>{
@@ -19463,7 +19475,6 @@ async function handleDraftSubmit(e,recovery=null) {
     resetApprovalComposerForm({keepProxyDrafts:keepOtherDrafts,keepAudienceDrafts:true});
     if(submissionReceipt)clearOrdinaryApprovalSubmission(submissionReceipt.key,submissionReceipt.id);
     btn.innerText = "상신하기";
-    approvalDataLoadedAt = {todo:0,history:0};
     if(activeApprovalTab==='draft' && !window.frameElement?.hidden){
         if(circular)showAlert('회람을 발송했습니다.');
         else showApprovalSubmitCompleted(submitAttempt.actor,firstApproverName,submissionNotificationKind,notificationResult);

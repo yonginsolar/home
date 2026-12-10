@@ -14,6 +14,7 @@
    if(t.checkFailed)return t.confirmed?'저장 기록은 확인됐습니다. 현재 연동 상태는 다시 확인해 주세요.':'저장 결과를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요.';
    if(t.state==='saving')return '총회 자료집용 보고서를 저장하고 있습니다…';
    if(t.state==='saved')return '총회 자료집 연동 완료 · 이 보고서를 저장했습니다.';
+   if(t.state==='stale')return '장부나 연결된 보고서가 바뀌어 저장하지 않았습니다.';
    if(t.state==='replaced')return '이 보고서는 저장됐으며, 이후 저장된 다른 보고서가 총회 자료집에 연결되어 있습니다.';
    if(t.state==='rejected')return '자료집용 보고서를 저장하지 못했습니다. 권한과 입력 조건을 확인해 주세요.';
    if(t.state==='view-only')return '총회 자료집에 저장하려면 회계 수정 권한이 필요합니다.';
@@ -25,17 +26,19 @@
    const t=v.t;
    v.line.className='alert no-print '+(['saved'].includes(t.state)?'alert-success':t.state==='rejected'?'alert-danger':'alert-warning');
    v.message.textContent=stateMessage(t);
-   v.check.hidden=t.state==='view-only';v.check.disabled=t.checking||t.state==='saving'||!api.editable();
+   v.check.hidden=t.state==='view-only'||t.state==='stale';v.check.disabled=t.checking||t.state==='saving'||!api.editable();
    v.check.textContent=t.checking?'확인 중…':'저장 결과 확인';
    v.retry.hidden=!['retry','rejected'].includes(t.state);v.retry.disabled=t.checking||!api.editable();
    v.retry.textContent=t.state==='rejected'?'같은 보고서 다시 저장':'같은 보고서 저장';
+   v.reload.hidden=t.state!=='stale';
+   if(t.state==='stale')api.hideStalePreview?.();
   }
   function claim(v){const n=document.activeElement;return n===v.check||n===v.retry?{node:n,epoch:interactionEpoch}:null;}
   function restore(v,c){
    if(!c||!current(v)||c.epoch!==interactionEpoch)return;
    const active=document.activeElement,modal=v.line?.closest('.modal');
    if(active&&active!==document.body&&active!==document.documentElement&&active!==modal&&active!==c.node)return;
-   const target=c.node.hidden?v.check:c.node;if(!target.isConnected||target.hidden||target.disabled)return;
+   const target=c.node.hidden?(v.reload.hidden?v.check:v.reload):c.node;if(!target.isConnected||target.hidden||target.disabled)return;
    const r=target.getBoundingClientRect();if(r.bottom<=0||r.top>=innerHeight||r.right<=0||r.left>=innerWidth)return;
    target.focus({preventScroll:true});
   }
@@ -48,7 +51,9 @@
    v.message=document.createElement('p');v.message.className='mb-2';
    v.check=document.createElement('button');v.check.type='button';v.check.className='btn btn-sm btn-outline-primary me-2';v.check.onclick=()=>void check(v);
    v.retry=document.createElement('button');v.retry.type='button';v.retry.className='btn btn-sm btn-outline-primary';v.retry.onclick=()=>void retry(v);
-   v.line.append(v.message,v.check,v.retry);box.append(v.line);sync(v);
+   v.reload=document.createElement('button');v.reload.type='button';v.reload.className='btn btn-sm btn-outline-primary';
+   v.reload.textContent='최신 보고서 다시 생성';v.reload.onclick=()=>{if(current(v)&&t.state==='stale')void context.refresh?.();};
+   v.line.append(v.message,v.check,v.retry,v.reload);box.append(v.line);sync(v);
   }
   function leave(){
    viewEpoch++;for(const op of operations){if(!op.t.confirmed){op.t.uncertain=true;op.t.state='unknown';}op.release({cancelled:true});op.controller?.abort();}
@@ -66,7 +71,8 @@
     t.checkFailed=false;
    }else if(!t.confirmed&&attempt===t.attempt){
     const status=Number(response?.status||0),code=String(response?.error?.code||'');
-    t.state=!t.uncertain&&status>=400&&status<500&&['42501','22023','22001','PT409','23514','23503','P0001'].includes(code)?'rejected':'unknown';
+    t.state=code==='PT409'&&response?.error?.message==='ACCOUNTING_REPORT_SOURCE_CHANGED'?'stale'
+      :!t.uncertain&&status>=400&&status<500&&['42501','22023','22001','PT409','23514','23503','P0001'].includes(code)?'rejected':'unknown';
     if(t.state==='unknown')t.uncertain=true;
    }
    if(view?.t===t)sync(view);
