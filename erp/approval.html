@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.207 | approval.html');</script>
+  <script>console.log('[Version] v1.2.208 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-c69b6ddcfd716de9887b7ba7738b6f30" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -47,7 +47,7 @@
   <script src="/shared/route_guard.js?v=20260403-1"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
   <script src="approval_service_contract.js?v=cf-1c58d34f169d92009d13c7939d9943ca" integrity="sha384-XCOqGYeIbee26fZcg7jl+NFYeCp1iFnjnH9SYLrJkrgy5EJ/1grFiUtxMpykvI1d" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_ledger_v1.js?v=cf-901f64ad865f714fc2afef6bc817e34d" integrity="sha384-SxfWCSN7QC6j15VwMKXmGIJY1xi1EM2DQNXSsFdnDiRtlcC4R9bBBEaJakwvrys8" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v1.js?v=cf-a100f10b20025d3655faa6c6be98753a" integrity="sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
   <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4"></script>
   <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=cf-75f7560beb997b316aecd18467eb2d62" integrity="sha384-GarqMhEgE8EcdxCifzF9vhsqcvA3glI1mjjXa+M2UxMGqmVM/bmmbA45mGxqI+r5" crossorigin="anonymous"></script>
@@ -5088,6 +5088,25 @@ async function saveApprovalDraft() {
     }
 } // End of saveApprovalDraft
 
+const approvalDraftDeletes=new Set();
+function detachDeletedApprovalDraft(id) {
+    const parked=[...approvalAudienceDrafts.values(),...approvalProxyDrafts.values()];
+    const refs=new Set([approvalDraftAttachmentRefs,...parked.map(draft=>draft.saved||[])]
+        .flat().map(item=>normalizeApprovalDraftAttachmentItem(item)?.rawRef).filter(Boolean));
+    for(const draft of parked){
+        if(toPositiveDocId(draft.id)!==id)continue;
+        Object.assign(draft,{id:null,updatedAt:'',baseline:'',saveFailed:false,saveUncertain:false,workspaceDirty:true});
+    }
+    if(toPositiveDocId(currentApprovalDraftId)===id){
+        currentApprovalDraftId=null;
+        currentApprovalDraftUpdatedAt='';approvalDraftSavedState='';
+        approvalDraftLastSaveFailed=false;approvalDraftSaveUncertain=false;
+        // A removed server copy is no longer a save target. The form, editor,
+        // current File objects, order, and loaded attachment refs are untouched.
+        syncApprovalDraftStatusText();syncApprovalSubmitControls();
+    }
+    return refs;
+}
 async function deleteApprovalDraft(draftId, options = {}) {
     const safeDraftId = Number(draftId);
     if (!Number.isInteger(safeDraftId) || safeDraftId <= 0) return;
@@ -5114,6 +5133,10 @@ async function deleteApprovalDraft(draftId, options = {}) {
 
     const expected=skipConfirm?options.expectedUpdatedAt:draftRow?.updated_at;
     if(!expected)return;
+    const key=JSON.stringify([scope.actor,safeDraftId]);
+    if(approvalDraftDeletes.has(key))return;
+    approvalDraftDeletes.add(key);
+    try {
     const request=_supabase.rpc('erp_delete_my_approval_draft_if_current',{p_id:safeDraftId,p_expected_updated_at:expected});
     const {data,error}=await (typeof request.retry==='function'?request.retry(false):request);
     if(error||!approvalDraftRowInScope(data,scope)||toPositiveDocId(data.id)!==safeDraftId){
@@ -5126,8 +5149,9 @@ async function deleteApprovalDraft(draftId, options = {}) {
     }
     if(scope.actor!==approvalDraftScope()?.actor)return;
     broadcastApprovalDraftVersion(scope,safeDraftId,null);
+    const retained = options.preserveComposer===true ? new Set() : detachDeletedApprovalDraft(safeDraftId);
     const attachmentItems = (Array.isArray(data.attachment_links)?data.attachment_links:[])
-        .map(normalizeApprovalDraftAttachmentItem).filter(Boolean);
+        .map(normalizeApprovalDraftAttachmentItem).filter(item=>item&&!retained.has(item.rawRef));
 
     let cleanupWarning = '';
     try {
@@ -5136,13 +5160,11 @@ async function deleteApprovalDraft(draftId, options = {}) {
         cleanupWarning = `\n첨부 임시파일 정리는 일부 실패했습니다: ${getApprovalDraftErrorMessage(cleanupError, 'unknown error')}`;
     }
 
-    if (canUpdateUi()&&options.preserveComposer !== true && Number(currentApprovalDraftId || 0) === safeDraftId) {
-        resetApprovalComposerForm();
-    }
     await refreshApprovalDraftManager(visit,{replace:true});
     if (options.silent !== true&&canUpdateUi()) {
         showAlert(`임시저장을 삭제했습니다.${cleanupWarning}`);
     }
+    } finally { approvalDraftDeletes.delete(key); }
 } // End of deleteApprovalDraft
 
 function getApprovalDraftAttachmentRemoval(draftId=currentApprovalDraftId) {

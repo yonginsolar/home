@@ -45,22 +45,22 @@
             Number(doc.amount), tax.paymentMonth, tax.salaryMonth, tax.filingMonth,
             tax.nationalAmount, tax.localAmount, Number(tax.instructorNational || 0), Number(tax.instructorLocal || 0)]);
     }
-    async function readClosingPeriod(client, coopId) {
-        try {
-            const {data,error}=await client.from('ac_journal')
-                .select('Trans_ID').eq('coop_id',coopId).like('Trans_ID','CLOSE-%')
-                .order('Trans_ID',{ascending:false}).limit(1);
-            if(error||!Array.isArray(data))throw Error('closing period unavailable');
-            if(!data.length)return {year:''};
-            const match=/^CLOSE-(\d{4})$/.exec(String(data[0]?.Trans_ID || ''));
-            return match?{year:match[1]}:{message:'결산 마감 기록을 확인해 주세요.'};
-        }catch(_){return {message:'결산 마감 여부를 확인하지 못했습니다. 다시 시도해 주세요.'};}
+    async function readClosingPeriod(client, coopId, signal) {
+        const query=client.from('ac_journal').select('Trans_ID').eq('coop_id',coopId).like('Trans_ID','CLOSE-%')
+            .order('Trans_ID',{ascending:false}).limit(1);
+        const {data,error}=await (signal&&typeof query.abortSignal==='function'?query.abortSignal(signal):query);
+        if(error||!Array.isArray(data))throw Error('결산 마감 여부를 확인하지 못했습니다. 다시 시도해 주세요.');
+        if(!data.length)return {year:''};
+        const match=/^CLOSE-(\d{4})$/.exec(String(data[0]?.Trans_ID || ''));
+        return match?{year:match[1]}:{message:'결산 마감 기록을 확인해 주세요.'};
     }
-    function createPeriodChecker(client, coopId) {
+    function createPeriodChecker(client, coopId, run) {
         let read;
         return async date => {
             if(!coopId||!validDate(date))return '조합과 실제 납부일을 확인할 수 없습니다.';
-            read ||= readClosingPeriod(client,coopId);
+            const work=signal=>readClosingPeriod(client,coopId,signal);
+            read ||= run?run(work):(window.ERPReadDeadline?window.ERPReadDeadline.run(work):work())
+                .catch(()=>({message:'결산 마감 여부를 확인하지 못했습니다. 다시 시도해 주세요.'}));
             const {year,message}=await read;
             if(message)return message;
             return year&&date<=`${year}-12-31`

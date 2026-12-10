@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.21.17
-Change: 2026-12-10 - 최신 별첨 출력, 총회 인쇄 단축키 및 개별 PDF 열기 복구.
+Version: v1.21.18
+Change: 2026-12-10 - 인쇄 준비창 재인쇄 전 최신 별첨 확인 및 변경 없는 PDF 재사용.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
@@ -80,16 +80,22 @@ function cancelPendingMeetingPdfViewers(){
   for(const viewer of meetingPdfViewers)if(viewer.loading)viewer.dispose(true);
 }
 
-function invalidateMeetingPdfContext({keepPrint=null}={}){
+function invalidateMeetingPdfContext({keepPrint=null,retainPages=null}={}){
   cancelMeetingPdfWarm();lastPdfWarmKey='';
   const scope=meetingPdfScope;meetingPdfScope=null;
   scope?.controller.abort(pdfAbort());
-  meetingPdfPageCache.clear();signedUrlCache.clear();signedUrlReads.clear();
-  pdfCachePages=pdfCacheBytes=0;
+  // Retain only version-identical Blobs when a fresh manifest for the
+  // *same* meeting changes. Every identity/permission exit clears all bytes.
+  for(const [key,entry] of meetingPdfPageCache)if(!retainPages?.has(key)){
+    meetingPdfPageCache.delete(key);pdfCachePages-=entry.pages.length;pdfCacheBytes-=entry.bytes;
+  }
+  signedUrlCache.clear();signedUrlReads.clear();
   for(const viewer of meetingPdfViewers)viewer.dispose(true);
   if(boardPublicationPreview)closeBoardPublicationPreview();
   if(keepPrint&&meetingPrintJob===keepPrint){
-    keepPrint.preparedAttachments.clear();keepPrint.retriedAttachments.clear();
+    for(const key of keepPrint.preparedAttachments.keys())
+      if(!retainPages?.has(key))keepPrint.preparedAttachments.delete(key);
+    keepPrint.retriedAttachments.clear();
     revokeMeetingPrintUrls(keepPrint);
   }else invalidateMeetingPrint();
 }
@@ -4442,14 +4448,29 @@ async function openMeetingPrint({scope,build,chapterId=null}){
   const cancel=()=>{if(meetingPrintJob===job)invalidateMeetingPrint();};
   job.watcher=window.setInterval(()=>{if(!current())cancel();},400);
   popup.addEventListener('pagehide',()=>{if(meetingPrintJob===job)invalidateMeetingPrint({close:false});},{once:true});
-  doc.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();cancel();}});
+  const requestAgain=()=>{if(job.phase==='ready'&&current()&&!state.loading)void runAction(run);};
+  doc.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();cancel();return;}
+    if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='p'){
+      event.preventDefault();requestAgain();
+    }
+  });
   close.addEventListener('click',cancel);
   const handoff=()=>{
     if(!current()||job.phase!=='ready')return;
     // If automatic print is blocked, the ready document and its print button stay available.
     try { popup.print(); } catch(_) {}
   };
-  print.addEventListener('click',handoff);
+  print.addEventListener('click',requestAgain);
+
+  let installedStyles=[];
+  function clearPreparedPrint(){
+    content.hidden=true;
+    for(const image of content.querySelectorAll('img')){image.removeAttribute('srcset');image.removeAttribute('src');}
+    content.replaceChildren();
+    installedStyles.forEach(style=>style.remove());installedStyles=[];
+    revokeMeetingPrintUrls(job);
+  }
 
   async function run(){
     if(!current()){cancel();return;}
@@ -4461,7 +4482,7 @@ async function openMeetingPrint({scope,build,chapterId=null}){
       adoptFiles(files){
         check();
         if(pdfManifestKey(files)!==pdfManifestKey(state.pdfAttachments)){
-          invalidateMeetingPdfContext({keepPrint:job});
+          invalidateMeetingPdfContext({keepPrint:job,retainPages:new Set(files.map(pdfAttachmentKey))});
           pdfScope=activeMeetingPdfScope(owner);
         }
         state.pdfAttachments=files;
@@ -4471,7 +4492,8 @@ async function openMeetingPrint({scope,build,chapterId=null}){
       async read(work,timeoutMs){check();const value=await window.ERPReadDeadline.run(work,{signal:controller.signal,timeoutMs});check();return value;}
     };
     job.phase='preparing';retry.hidden=print.hidden=true;close.textContent='취소';
-    content.hidden=true;content.setAttribute('data-preparing','');attempt.stage('인쇄 자료 준비');
+    clearPreparedPrint();
+    content.setAttribute('data-preparing','');attempt.stage('인쇄 자료 준비');
     try {
       const model=await build(attempt);check();
       if(model.notesCss){notesStyles=doc.createElement('style');notesStyles.textContent=model.notesCss;doc.head.append(notesStyles);}
@@ -4481,6 +4503,7 @@ async function openMeetingPrint({scope,build,chapterId=null}){
       content.toggleAttribute('data-scenario-reading',!!model.scenario);
       if(model.scenario)markScenarioSpeakers(fragment.content,model.facilitatorName);
       sheetStyles=prepareFullPdfSheets(doc,fragment.content);
+      installedStyles=[businessStyles,notesStyles,sheetStyles].filter(Boolean);
       for(const image of fragment.content.querySelectorAll('img'))image.loading='eager';
       content.replaceChildren(fragment.content);
       content.hidden=false;
@@ -4500,10 +4523,8 @@ async function openMeetingPrint({scope,build,chapterId=null}){
       popup.setTimeout(handoff,0);
     } catch(error) {
       if(!current()||controller.signal.aborted){cancel();return;}
-      content.hidden=true;
-      for(const image of content.querySelectorAll('img')){image.removeAttribute('srcset');image.removeAttribute('src');}
-      content.replaceChildren();businessStyles?.remove();notesStyles?.remove();sheetStyles?.remove();
-      revokeMeetingPrintUrls(job);
+      clearPreparedPrint();
+      businessStyles?.remove();notesStyles?.remove();sheetStyles?.remove();
       job.phase='error';close.textContent='닫기';retry.hidden=false;
       status.textContent=error?.code==='ERP_READ_TIMEOUT'?`${stage} 시간이 길어졌습니다. 다시 시도해 주세요.`:`${stage}에 실패했습니다. 다시 시도해 주세요.`;
       if(doc.hasFocus())retry.focus();

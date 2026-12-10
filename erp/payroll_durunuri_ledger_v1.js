@@ -44,7 +44,12 @@
     return ENTITY_PREFIX + ':' + ym + ':' + eid;
   }
 
-  function supportRead(query, options) {
+  function supportRead(query, options, key) {
+    if (options?.read && key) return options.read(key, async signal => {
+      const result=await supportRead(query, {signal});
+      if(result.error)throw result.error;
+      return result;
+    });
     if (options?.signal?.aborted) throw new DOMException('조회가 중단됐습니다.', 'AbortError');
     return options?.signal && typeof query.abortSignal === 'function' ? query.abortSignal(options.signal) : query;
   }
@@ -121,7 +126,7 @@
       .like('entity_id', likePattern);
     query = query.eq('coop_id', String(coopId || '').trim() || '00000000-0000-0000-0000-000000000000');
     query = query.order('created_at', { ascending: false });
-    var response = await supportRead(query, options);
+    var response = await supportRead(query, options, 'support-map:'+ym);
 
     if (response.error) throw response.error;
     return Array.isArray(response.data) ? response.data : [];
@@ -138,7 +143,7 @@
       .eq('entity_type', 'durunuri_support')
       .order('created_at', { ascending: false })
       .limit(5000);
-    var response = await supportRead(query, options);
+    var response = await supportRead(query, options, 'support-history');
     if (response.error) throw response.error;
     return Array.isArray(response.data) ? response.data : [];
   }
@@ -240,7 +245,7 @@
       .map(function (value) { return String(value || '').trim(); })
       .filter(Boolean);
     if (ids.length > 0) query = query.in('emp_id', ids);
-    var response = await supportRead(query.order('emp_id', { ascending: true }), options);
+    var response = await supportRead(query.order('emp_id', { ascending: true }), options, 'profiles:'+ids.join(','));
     if (response.error) throw response.error;
     return (Array.isArray(response.data) ? response.data : []).map(normalizeProfile);
   }
@@ -391,13 +396,13 @@
         .select('emp_id,emp_name,resign_date')
         .eq('coop_id', String(coopId || '').trim() || '00000000-0000-0000-0000-000000000000')
         .in('emp_id', ids)
-        .order('emp_id', { ascending: true }), options),
+        .order('emp_id', { ascending: true }), options, 'employees:'+ids.join(',')),
       supportRead(supabase
         .from('hr_salary')
         .select('emp_id,ded_pension,ded_employ,co_total')
         .eq('coop_id', String(coopId || '').trim() || '00000000-0000-0000-0000-000000000000')
         .eq('year_month', sourceYm)
-        .in('emp_id', ids), options),
+        .in('emp_id', ids), options, 'payroll:'+sourceYm+':'+ids.join(',')),
       existingSupport || getSupportMap(supabase, applyYm, options)
     ]);
     if (results[0].error) throw results[0].error;
@@ -653,7 +658,7 @@
         .eq('year_month', eligible.apply_month)
         .in('emp_id', changedEmployeeIds)
         .eq('is_accounted', true)
-        .limit(1), options);
+        .limit(1), options, 'accounted:'+eligible.apply_month+':'+changedEmployeeIds.join(','));
       if (accountedResponse.error) throw accountedResponse.error;
       if (getCurrentCoopId() !== coopId) throw new Error('현재 조합과 귀속월을 다시 확인하세요.');
       if (Array.isArray(accountedResponse.data) && accountedResponse.data.length > 0) {

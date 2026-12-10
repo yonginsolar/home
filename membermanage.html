@@ -21,7 +21,7 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.295 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.296 | membermanage.html');</script>
 <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous" defer></script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
@@ -2113,6 +2113,12 @@ NO. <span id="infoMemberId">-</span>
 </div>
 
 <div class="row g-4 mb-4" id="portalApplicationsAndHistory">
+<div class="col-12" id="portalApplicationWriteResult" hidden>
+<div class="dashboard-card p-3 d-flex flex-wrap align-items-center gap-2">
+<span id="portalApplicationWriteStatus" role="status" class="flex-grow-1"></span>
+<button type="button" class="btn btn-outline-primary" id="portalApplicationWriteCheck" onclick="void checkPortalApplicationWrite()" hidden>처리 결과 확인</button>
+</div>
+</div>
 <div class="col-lg-5" id="portalApplicationColumn">
 <div class="dashboard-card">
 <h5 class="fw-bold mb-3 border-bottom pb-2">신청·증명서</h5>
@@ -3393,6 +3399,7 @@ let portalApplicationState = null;
 let portalApplicationGeneration = 0;
 let portalApplicationRequest = 0;
 let portalApplicationWritePending = false;
+let portalApplicationWriteJob=null, portalApplicationWriteFeedback=null, portalApplicationSubmittedDraft=null;
 const portalModifyDrafts = new Map();
 let portalModifyEditor = null;
 let portalModifyRevision = 0;
@@ -3553,9 +3560,11 @@ function clearPortalApplicationDrafts() {
 invalidatePortalModifyEditor(false);
 portalModifyDrafts.clear();
 portalApplicationDrafts.clear();portalApplicationState = null;
+portalApplicationWriteFeedback=null;portalApplicationSubmittedDraft=null;
 ++portalApplicationGeneration;++portalApplicationRequest;
 portalApplicationFields().forEach(n => { if(n.type === 'checkbox') n.checked = false; else n.value = ''; });
 renderPortalModifyDrafts();
+renderPortalApplicationWriteResult();
 }
 function initializePortalApplicationDraft(member) {
 const owner = portalApplicationOwner(member);
@@ -3568,6 +3577,7 @@ const reduction = document.getElementById('redAmount');
 if (reduction) { reduction.disabled = false; reduction.oninput = null; reduction.placeholder = '금액 입력'; }
 const limit = document.getElementById('redLimitDisplay');if (limit) limit.textContent = '';
 portalApplicationState = {owner,key,member:String(member?.id || ''),generation:portalApplicationGeneration};
+renderPortalApplicationWriteResult();
 refreshPortalCapitalLimit();
 renderPortalModifyDrafts();
 const tab = draft?.tab || '';
@@ -9893,10 +9903,12 @@ const canModify = (app.type !== 'withdraw');
 
 // 버튼 HTML 조립
 const safeAppType = escapeJsString(app.type || '');
+const safeApplicationId = /^[1-9][0-9]*$/.test(String(app.id)) ? String(app.id) : '';
+if(safeApplicationId)
 actionBtns = `
                <div class="mt-2 text-end">
                    ${canModify ? `<button class="btn btn-sm btn-outline-primary py-0 px-2 me-1" style="font-size:0.8rem;" onclick="openModifyModal(${app.id}, '${safeAppType}', ${app.amount})">수정</button>` : ''}
-                   <button class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size:0.8rem;" onclick="cancelApp(${app.id})">취소</button>
+                   <button class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size:0.8rem;" onclick="cancelApp('${safeApplicationId}')">취소</button>
                </div>`;
 }
 }
@@ -9999,48 +10011,148 @@ list.innerHTML = items.map(i => i.html).join('');
 }
 }
 
-async function cancelApp(appId) {
-// confirm -> showConfirmModal
-showConfirmModal('신청을 취소하시겠습니까?', async function() {
-if (window.__memberAppLocks.cancelApplication) {
-showModal('이미 취소 처리 중입니다. 잠시만 기다려주세요.');
-return;
+function portalApplicationWriteScope() {
+const state=portalApplicationState;
+if(!currentPortalApplicationState(state))return null;
+return {key:state.key, member:state.member, coop:JSON.parse(state.owner)[1]};
 }
-window.__memberAppLocks.cancelApplication = true;
-showLoading(true);
-
+function portalApplicationWriteRecovery(scope) {
+return window.ERPRecoverableWrite.create({
+    key:'coop.portal.apply.v1:'+scope.key,
+    valid:entry=>['extra','reduction','withdraw','cancel'].includes(entry.action)
+        && (entry.action==='cancel'?/^[1-9][0-9]*$/.test(entry.target||''):entry.target===null),
+    verify:(entry,data)=>data?.verified===true&&data.request_id===entry.request
+        &&data.member_id===scope.member&&data.action===entry.action&&data.target_id===entry.target
+        &&typeof data.applied==='boolean'&&(data.action==='cancel'&&!data.applied
+            ?data.application_id===null:/^[1-9][0-9]*$/.test(String(data.application_id||'')))
+        &&(data.action!=='cancel'||!data.applied||data.application_id===entry.target)
+});
+}
+function renderPortalApplicationWriteResult() {
+const panel=document.getElementById('portalApplicationWriteResult');
+if(!panel)return;
+const scope=portalApplicationWriteScope();
+const pending=scope&&portalApplicationWriteRecovery(scope).read();
+const job=scope&&portalApplicationWriteJob?.scope.key===scope.key?portalApplicationWriteJob:null;
+const feedback=scope&&portalApplicationWriteFeedback?.key===scope.key?portalApplicationWriteFeedback.message:'';
+panel.hidden=!(job||feedback||pending?.entry||pending?.blocked);
+document.getElementById('portalApplicationWriteStatus').textContent=job
+    ? (job.checking?'신청 처리 결과를 확인하는 중입니다…':'신청을 처리하는 중입니다…')
+    : pending?.blocked?'신청 처리 결과를 안전하게 확인할 수 없습니다.'
+    : feedback||(pending?.entry?'이전 신청의 처리 결과를 먼저 확인해 주세요.':'');
+const button=document.getElementById('portalApplicationWriteCheck');
+button.hidden=!pending?.entry;
+button.disabled=!!job;
+}
+function checkPortalApplicationWrite() {
+const scope=portalApplicationWriteScope();
+if(scope&&portalApplicationWriteRecovery(scope).read().entry)return runPortalApplicationWrite(scope);
+}
+window.addEventListener('storage',event=>{
+const scope=portalApplicationWriteScope();
+if(scope&&(!event.key||event.key==='coop.portal.apply.v1:'+scope.key))renderPortalApplicationWriteResult();
+});
+function runPortalApplicationWrite(scope, facts, payload={}, draft=null) {
+const start=()=>runPortalApplicationWriteLocked(scope,facts,payload,draft);
+if(!navigator.locks?.request)return start();
+return navigator.locks.request('coop.portal.apply.operation.v1:'+scope.key,{ifAvailable:true},lock=>{
+    if(lock)return start();
+    if(portalApplicationWriteScope()?.key===scope.key){
+        portalApplicationWriteFeedback={key:scope.key,message:'다른 창에서 신청을 처리 중입니다. 처리 결과를 확인해 주세요.'};
+        renderPortalApplicationWriteResult();
+    }
+}).catch(()=>{
+    if(portalApplicationWriteScope()?.key!==scope.key)return;
+    portalApplicationWriteFeedback={key:scope.key,message:'신청 처리 결과를 확인해 주세요.'};
+    renderPortalApplicationWriteResult();
+});
+}
+async function runPortalApplicationWriteLocked(scope, facts, payload, draft) {
+const current=()=>portalApplicationWriteScope()?.key===scope.key;
+if(!current()||portalApplicationWritePending)return;
+const recovery=portalApplicationWriteRecovery(scope);
+const previous=recovery.read();
+if(previous.blocked||!previous.entry&&!facts){renderPortalApplicationWriteResult();return;}
+const job={scope,checking:!!previous.entry||!facts};
+const lock=(previous.entry?.action||facts.action)==='cancel'?'cancelApplication':'submitApplication';
+portalApplicationWriteJob=job;
+window.__memberAppLocks[lock]=true;
+portalApplicationWritePending=true;
+portalApplicationWriteFeedback=null;
+renderPortalApplicationWriteResult();
+let refresh=false;
 try {
-const { data: cancelledApplication, error } = await scopeMemberTenant(_supabase
-.from('coop_applications')
-.update({ status: 'cancelled', updated_at: new Date().toISOString() }))
-.eq('id', appId)
-.eq('status', 'pending')
-.select('id')
-.maybeSingle();
+    const rpc=(operation,entry)=>_supabase.rpc('erp_portal_application_request',{
+        p_operation:operation,p_coop:scope.coop,p_member:scope.member,p_action:entry.action,
+        p_application:entry.target,p_request:entry.request,p_payload:operation==='commit'?payload:{}
+    });
+    const check=()=>{
+        job.checking=true;
+        if(current())renderPortalApplicationWriteResult();
+        return recovery.confirm(current,entry=>rpc('result',entry));
+    };
+    let result=previous.entry?await check():await recovery.start(facts,
+        ()=>current()&&(!draft||currentPortalApplicationRequest(draft)),entry=>{
+            if(draft)portalApplicationSubmittedDraft={request:entry.request,draft};
+            return rpc('commit',entry);
+        });
+    const firstError=result.error;
+    if(!previous.entry&&['processing','unknown','blocked'].includes(result.state)&&current()&&recovery.read().entry)
+        result=await check();
+    if(!current())return;
 
-if(error) throw error;
-if (!cancelledApplication?.id) {
-showLoading(false);
-showModal('이미 처리되었거나 취소할 수 없는 신청입니다.');
-loadDashboardData(getPreferredDashboardProfileId());
-return;
+    let message;
+    if(result.state==='saved'){
+        const {action,request}=result.entry,{application_id:id,applied}=result.data;
+        const submitted=portalApplicationSubmittedDraft?.request===request?portalApplicationSubmittedDraft.draft:null;
+        if(submitted)portalApplicationSubmittedDraft=null;
+        if(applied){
+            if(submitted)finishPortalApplicationDraft(submitted);
+            // Only the original transition, not a duplicate pending application,
+            // reaches the existing notification path. Serialize local recovery
+            // in supporting browsers so two result checks do not notify twice.
+            if(action==='cancel')void notifyMemberApplicationAdmins(id,'application_cancelled');
+            else {
+                void notifyMemberApplicationAdmins(id);
+                if(action==='extra')void notifyExtraCapitalApplicantKakao(id);
+            }
+        }
+        message=action==='cancel'?(applied?'취소되었습니다.':'이미 처리되었거나 취소할 수 없는 신청입니다.')
+            :applied?'신청되었습니다.':'이미 동일한 신청이 접수되어 있습니다. 처리 결과를 기다려 주세요.';
+        refresh=true;
+    }else if(result.state==='not_received'){
+        if(portalApplicationSubmittedDraft?.request===result.entry?.request)portalApplicationSubmittedDraft=null;
+        const action=result.entry?.action;
+        message=(firstError&&(firstError.hint||CoopMemberCapital.errorMessage(firstError)))
+            ||(action==='cancel'?'취소 요청이 접수되지 않았습니다. 신청 내역을 확인한 뒤 다시 취소해 주세요.'
+                :'신청 요청이 접수되지 않았습니다. 입력 내용을 확인한 뒤 다시 신청해 주세요.');
+        refresh=action==='cancel';
+    }else if(result.state==='not_sent'){
+        message='요청을 보내지 못했습니다. 입력 내용을 확인한 뒤 다시 시도해 주세요.';
+    }else if(result.state==='processing'){
+        message='서버에서 처리 중입니다. 다시 보내지 말고 처리 결과를 확인해 주세요.';
+    }else{
+        message=recovery.read().entry?'응답을 확인하지 못했습니다. 다시 보내지 말고 처리 결과를 확인해 주세요.':'신청 내용을 다시 확인해 주세요.';
+    }
+    portalApplicationWriteFeedback={key:scope.key,message};
+    if(result.state==='saved')showModal(message);
+}finally{
+    if(portalApplicationWriteJob===job){
+        portalApplicationWriteJob=null;
+        portalApplicationWritePending=false;
+        window.__memberAppLocks[lock]=false;
+        if(current()){
+            renderPortalApplicationWriteResult();
+            if(refresh)void reloadDashboard();
+        }
+    }
 }
-
-notifyMemberApplicationAdmins(cancelledApplication.id, 'application_cancelled').catch((notifyError) => {
-CoopSafeLog.warn("[member-request-alert] application cancellation admin telegram skipped:", notifyError?.message || notifyError);
-});
-
-showLoading(false);
-showModal('취소되었습니다.');
-loadDashboardData(getPreferredDashboardProfileId());
-} catch (error) {
-showLoading(false);
-showModal('취소 실패: ' + error.message);
-} finally {
-showLoading(false);
-window.__memberAppLocks.cancelApplication = false;
 }
-});
+async function cancelApp(appId) {
+const scope=portalApplicationWriteScope(),target=String(appId||'');
+if(!scope||!/^[1-9][0-9]*$/.test(target)||portalApplicationWritePending)return;
+if(portalApplicationWriteRecovery(scope).read().entry)return checkPortalApplicationWrite();
+showConfirmModal('신청을 취소하시겠습니까?',()=>void runPortalApplicationWrite(scope,{action:'cancel',target}));
 } // End of cancelApp
 
 // [수정] 신청 로직 (스마트 새로고침 적용)
@@ -10091,6 +10203,11 @@ CoopSafeLog.warn("[extra-capital-kakao] applicant notice skipped:", error?.messa
 } // End of notifyExtraCapitalApplicantKakao
 
 async function submitApplication(type) {
+const scope=portalApplicationWriteScope();
+if(!scope)return;
+const pending=portalApplicationWriteRecovery(scope).read();
+if(pending.entry)return checkPortalApplicationWrite();
+if(pending.blocked){renderPortalApplicationWriteResult();return;}
 if (type === 'withdraw' && (!curMem || String(curMem.id) !== String(getRootMemberProfileId() || '')
     || (curMem.auth_user_id && String(curMem.auth_user_id) !== String(curAuth?.id || '')))) return showModal('본인 프로필에서 탈퇴를 신청해주세요.');
 const request = capturePortalApplication(type);
@@ -10126,102 +10243,10 @@ if(!reason) return showModal('사유를 입력해주세요.');
 if(!document.getElementById('checkWdAgree').checked) return showModal('동의 항목에 체크해주세요.');
 }
 
-showConfirmModal('신청서를 제출하시겠습니까?', async function() {
-if (!currentPortalApplicationRequest(request)) return;
-if (window.__memberAppLocks.submitApplication) {
-showModal('이미 신청 처리 중입니다. 잠시만 기다려주세요.');
-return;
-}
-window.__memberAppLocks.submitApplication = true;
-showLoading(true);
-
-try {
-const coopId = request.coop;
-const activeProfileId = request.member.id;
-if (!coopId) {
-throw new Error('조합 정보를 확인하지 못했습니다. 다시 로그인 후 시도해주세요.');
-}
-if (!activeProfileId) {
-throw new Error('현재 조합원 프로필을 확인하지 못했습니다. 다시 로그인 후 시도해주세요.');
-}
-
-let createdApplication = null;
-if (type === 'withdraw') {
-if (!currentPortalApplicationRequest(request)) return;
-portalApplicationWritePending = true;
-const { data, error } = await _supabase.rpc('request_member_withdrawal_for_profile', { p_target_id: activeProfileId, p_reason: reason });
-if (error) throw error;
-createdApplication = { id: data?.application_id };
-if (data?.replayed) {
-showModal('이미 탈퇴 신청이 접수되어 있습니다.\n처리 결과를 기다려주세요.');
-return;
-}
-} else {
-const { data: existingPending, error: pendingErr } = await scopeMemberTenant(_supabase
-.from('coop_applications')
-.select('id'))
-.eq('member_uid', activeProfileId)
-.eq('type', type)
-.eq('status', 'pending')
-.limit(1)
-.maybeSingle();
-
-if (!currentPortalApplicationRequest(request)) return;
-if (pendingErr && String(pendingErr.code || '') !== 'PGRST116') {
-throw pendingErr;
-}
-if (existingPending?.id) {
-showModal('이미 동일한 신청이 접수되어 있습니다.\n처리 결과를 기다려주세요.');
-reloadDashboard();
-return;
-}
-
-portalApplicationWritePending = true;
-const { data, error } = await _supabase.from('coop_applications').insert(withMemberTenantPayload({
-member_uid: activeProfileId,
-member_id: request.member.member_id,
-name: request.member.name,
-type: type,
-amount: amount,
-reason: reason,
-status: 'pending'
-})).select('id').single();
-if (error?.code === '23505' && [error.message,error.details].some(value => String(value || '').includes('coop_applications_one_pending_capital_kind'))) {
-if (currentPortalApplicationState(request.state)) {
-showModal('이미 동일한 신청이 접수되어 있습니다.\n처리 결과를 기다려주세요.');
-portalApplicationWritePending = false;
-reloadDashboard();
-}
-return;
-}
-if(error) throw error;
-createdApplication = data;
-}
-
-notifyMemberApplicationAdmins(createdApplication?.id).catch((notifyError) => {
-CoopSafeLog.warn("[member-request-alert] application admin telegram skipped:", notifyError?.message || notifyError);
-});
-
-if (type === 'extra') {
-notifyExtraCapitalApplicantKakao(createdApplication?.id).catch((notifyError) => {
-CoopSafeLog.warn("[extra-capital-kakao] applicant notice skipped:", notifyError?.message || notifyError);
-});
-}
-
-if (currentPortalApplicationState(request.state)) showModal('신청되었습니다.');
-
-finishPortalApplicationDraft(request);
-
-// ★ 핵심: 스마트 새로고침
-portalApplicationWritePending = false;
-if (currentPortalApplicationState(request.state)) reloadDashboard();
-} catch (error) {
-if (currentPortalApplicationRequest(request,false)) showModal('오류: ' + (error?.hint || error?.message || error));
-} finally {
-portalApplicationWritePending = false;
-if (currentPortalApplicationState(request.state)) showLoading(false);
-window.__memberAppLocks.submitApplication = false;
-}
+showConfirmModal('신청서를 제출하시겠습니까?', () => {
+if(!currentPortalApplicationRequest(request))return;
+const payload=type==='withdraw'?{reason}:{amount:String(amount)};
+void runPortalApplicationWrite(scope,{action:type,target:null},payload,request);
 });
 if (type === 'extra') showExtraCapitalConfirmation(request, amount);
 }

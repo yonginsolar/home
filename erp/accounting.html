@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.246 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.247 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -238,8 +238,8 @@
 </script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_ledger_v1.js?v=cf-901f64ad865f714fc2afef6bc817e34d" integrity="sha384-SxfWCSN7QC6j15VwMKXmGIJY1xi1EM2DQNXSsFdnDiRtlcC4R9bBBEaJakwvrys8" crossorigin="anonymous"></script>
-  <script src="accounting_withholding_payment.js?v=cf-893fabf14856c5c0405a71d2a09c7876" integrity="sha384-DGugLSAkS1sP9D2AUzborQUQayP/fb7osWJZMvCBYI0bWktFfm3H4u2ocNaIZVi3" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v1.js?v=cf-a100f10b20025d3655faa6c6be98753a" integrity="sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb" crossorigin="anonymous"></script>
+  <script src="accounting_withholding_payment.js?v=cf-48ea4119eebfbf21bd456da739cc3f31" integrity="sha384-MzMF63q709Xm0v52uoWSWc5MQFq6nbHq9hCDch8DlEyXdNmXpiHptGEQsaF05JLA" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
   <script src="accounting_expense_execution.js?v=cf-c69b6ddcfd716de9887b7ba7738b6f30" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
   <script src="accounting_payment_dates.js?v=cf-c76892046a9609d6836bdb0af9b2a856" integrity="sha384-BYK9ZB1pln/YWnFF0BeRV70P1/wgAgIJpJNB8F9EbhfNuzpO9bS+BEm8SygO7z4f" crossorigin="anonymous"></script>
@@ -1542,9 +1542,12 @@ let myInfo = null, confirmCallback = null;
 let approvalSyncBusy = false;
 let payrollRecoveryBusy = false;
 let approvalSyncVisit = 0;
+let approvalSyncLookupJob = null;
 let legacySyncReview = 0, confirmLegacySync = false;
 function leaveAccountingApprovalSync() {
     approvalSyncVisit++;
+    approvalSyncLookupJob?.controller.abort();
+    if(approvalSyncLookupJob?.retryPrompt)window.CoopDialog?.cancelAll(window);
     if(document.getElementById('approvalSplitReclassModal')?.classList.contains('show'))approvalSplitReclassModal?.hide();
     if(confirmLegacySync){
         confirmLegacySync=false;confirmCallback=null;
@@ -5652,7 +5655,7 @@ function getDurunuriSupportInputTotal(input) {
         + parseDurunuriWon(safe.stability);
 } // End of getDurunuriSupportInputTotal
 
-async function buildApprovalDurunuriPlan(doc, monthRange) {
+async function buildApprovalDurunuriPlan(doc, monthRange, lookups, coopId=myInfo?.coop_id) {
     const support = getApprovalDurunuriSupportInput(doc);
     if (!(getDurunuriSupportInputTotal(support) > 0)) return null;
     if (!monthRange || monthRange.startYm !== monthRange.endYm) {
@@ -5660,11 +5663,16 @@ async function buildApprovalDurunuriPlan(doc, monthRange) {
     }
     const module = getDurunuriModuleOrNull();
     if (!module) throw new Error('두루누리 자동 배분 모듈을 불러오지 못했습니다.');
-    const result = await module.buildApprovalSupportPlan(_supabase, {
+    const args = {
         source_month: monthRange.startYm,
         approval_id: doc?.id,
         support
-    });
+    };
+    const result = lookups
+        ? await module.buildApprovalSupportPlan(_supabase,args,{coopId,read:(key,work)=>
+            lookups.read('support:'+doc.id+':'+key,'두루누리 배분',work)})
+        : await readApprovalPlanSource(null,'support','두루누리 배분',
+            signal=>module.buildApprovalSupportPlan(_supabase,args,{signal,coopId}));
     if (result?.error) throw result.error;
     return result;
 } // End of buildApprovalDurunuriPlan
@@ -6245,20 +6253,12 @@ function appendApprovalInsuranceEntries(entries, payload) {
     });
 }
 
-async function readApprovalExpensePlanAccounts(owner) {
-    const abort = new AbortController();
-    let timer;
-    try {
-        const request = _supabase.rpc('list_approval_expense_accounts');
-        const query = typeof request.abortSignal==='function'?request.abortSignal(abort.signal):request;
-        const result = await Promise.race([query,new Promise((_,reject)=>{
-            timer=setTimeout(()=>{abort.abort();reject(Error('EXPENSE_ITEM_ACCOUNTS_TIMEOUT'));},10000);
-        })]);
-        if(owner!==myInfo || !accountingDataAuthorized || !canPerform('accounting.edit') || result.error || !Array.isArray(result.data))
-            throw Error('EXPENSE_ITEM_ACCOUNTS_UNAVAILABLE');
-        // IDs are serialized by the RPC; matching an item ID never substitutes another account.
-        return new Map(result.data.map(row=>[String(row.id),row]));
-    } finally { clearTimeout(timer); }
+async function readApprovalExpensePlanAccounts(owner,signal) {
+    const result=await window.ERPReadDeadline.query(_supabase.rpc('list_approval_expense_accounts'),signal);
+    if(owner!==myInfo || !accountingDataAuthorized || !canPerform('accounting.edit') || result.error || !Array.isArray(result.data))
+        throw Error('EXPENSE_ITEM_ACCOUNTS_UNAVAILABLE');
+    // IDs are serialized by the RPC; matching an item ID never substitutes another account.
+    return new Map(result.data.map(row=>[String(row.id),row]));
 }
 
 function formatApprovalSyncExpenseItems(plans) {
@@ -6268,7 +6268,57 @@ function formatApprovalSyncExpenseItems(plans) {
     ]);
 }
 
-async function readApprovalInsuranceBasis(docs,owner,previous) {
+function createApprovalPlanLookups(current,signal) {
+    const rows=new Map();
+    return {
+        read(key,label,work){
+            if(!current()||signal?.aborted)return Promise.reject(new DOMException('연동 화면이 바뀌었습니다.','AbortError'));
+            const old=rows.get(key);
+            if(old)return old.promise;
+            const item={label,failed:false,promise:null};
+            rows.set(key,item);
+            item.promise=window.ERPReadDeadline.run(async signal=>{
+                const data=await work(signal);
+                signal.throwIfAborted();
+                if(!current())throw new DOMException('연동 화면이 바뀌었습니다.','AbortError');
+                return data;
+            },{signal,timeoutMs:10000}).catch(error=>{item.failed=true;throw error;});
+            return item.promise;
+        },
+        failed:()=>[...new Set([...rows.values()].filter(row=>row.failed).map(row=>row.label))],
+        retryFailed(){for(const [key,row] of rows)if(row.failed)rows.delete(key);}
+    };
+}
+function readApprovalPlanSource(lookups,key,label,work) {
+    return lookups?lookups.read(key,label,work):window.ERPReadDeadline.run(work,{timeoutMs:10000});
+}
+async function readApprovalPlanWithRetry(docs,today,writer,options,job,current) {
+    // A new review, confirmation, or post-support verification always starts
+    // with fresh server reads. Only an explicit retry within this pass reuses
+    // the lookups that succeeded.
+    const lookups=createApprovalPlanLookups(current,job.controller.signal);
+    let retried=false;
+    for(;;){
+        let plan;
+        try {plan=await buildApprovalSyncPlans(docs,today,writer,{...options,lookups});}
+        catch(error){plan={error};}
+        if(!current()||job.controller.signal.aborted)return null;
+        const failed=lookups.failed();
+        if(!failed.length)return {plan,retried};
+        job.retryPrompt=true;
+        let retry;
+        try{
+            retry=await window.CoopDialog.confirm(failed.join(' · ')+' 조회가 지연되거나 실패했습니다. 확인한 항목은 유지합니다.',{
+                title:'전자결재 연동 조회',okText:'실패한 조회 다시 시도',cancelText:'닫기'
+            });
+        }finally{job.retryPrompt=false;}
+        if(!retry||!current()||job.controller.signal.aborted)return null;
+        retried=true;
+        lookups.retryFailed();
+    }
+}
+
+async function readApprovalInsuranceBasis(docs,owner,previous,lookups) {
     if(window.ExpoRuntimeBridge)return {snapshots:new Map(),error:null};
     const ids=[...new Set((docs||[]).filter(doc=>isInsuranceApproval(doc)&&!getAccountingApprovalAdjustmentType(doc)
         &&!previous.has('APR-'+doc.id)).map(doc=>String(doc.id)))];
@@ -6278,10 +6328,13 @@ async function readApprovalInsuranceBasis(docs,owner,previous) {
         for(let i=0;i<ids.length;i+=100){
             const batch=ids.slice(i,i+100);
             if(owner!==myInfo)throw Error('조합이 바뀌었습니다.');
-            const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
-                _supabase.rpc('erp_get_approval_insurance_basis',{p_coop:owner.coop_id,p_approval_ids:batch},{get:true}),signal));
-            if(error||owner!==myInfo||data?.coop_id!==owner.coop_id||!Array.isArray(data.rows)
-                ||data.rows.some(row=>!batch.includes(row.id)))throw Error('보험 납부 장부를 확인하지 못했습니다.');
+            const data=await readApprovalPlanSource(lookups,'insurance:'+batch.join(','),'4대보험 납부 장부',async signal=>{
+                const {data,error}=await window.ERPReadDeadline.query(
+                    _supabase.rpc('erp_get_approval_insurance_basis',{p_coop:owner.coop_id,p_approval_ids:batch},{get:true}),signal);
+                if(error||owner!==myInfo||data?.coop_id!==owner.coop_id||!Array.isArray(data.rows)
+                    ||data.rows.some(row=>!batch.includes(row.id)))throw Error('보험 납부 장부를 확인하지 못했습니다.');
+                return data;
+            });
             for(const row of data.rows)snapshots.set(row.id,row);
         }
         return {snapshots,error:null};
@@ -6291,7 +6344,8 @@ async function readApprovalInsuranceBasis(docs,owner,previous) {
 async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) {
     const closingModule=window.CoopWithholdingPayment,closeCoop=myInfo?.coop_id;
     const checkPaymentPeriod=closingModule?.createPeriodChecker
-        ? closingModule.createPeriodChecker(_supabase,closeCoop)
+        ? closingModule.createPeriodChecker(_supabase,closeCoop,work=>
+            readApprovalPlanSource(options.lookups,'closed-period','결산 마감 여부',work))
         : date=>closingModule?.periodError?.(_supabase,closeCoop,date) ?? '결산 마감 여부를 확인하지 못했습니다. 다시 시도해 주세요.';
     const plans = [];
     const blockedDocs = [];
@@ -6321,13 +6375,16 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
         : new Set(Array.isArray(options.existingSalaryPaymentMonths) ? options.existingSalaryPaymentMonths : []);
     const inventoryReviewsById = new Map();
     const expenseAccountOwner = myInfo;
-    const insuranceBook=readApprovalInsuranceBasis(docs,expenseAccountOwner,existingTransIds);
+    const insuranceBook=readApprovalInsuranceBasis(docs,expenseAccountOwner,existingTransIds,options.lookups);
     const insurancePeriods=new Set();
     let expenseAccountRead;
     if ((docs || []).some((doc) => doc?.expense_snapshot?.inventory_purchase?.enabled === true
             && doc.expense_snapshot.inventory_purchase.accounting_mode === 'gross_v2')) {
-        const inventoryResult = await _supabase.rpc('accounting_asset_overview');
-        if (inventoryResult.error) return { plans, blockedDocs, error: inventoryResult.error };
+        const inventoryResult = await readApprovalPlanSource(options.lookups,'inventory','재고 매입 검수',async signal=>{
+            const response=await window.ERPReadDeadline.query(_supabase.rpc('accounting_asset_overview'),signal);
+            if(response.error||!Array.isArray(response.data?.purchase_reviews))throw response.error||Error('재고 매입 검수를 확인하지 못했습니다.');
+            return response;
+        });
         (Array.isArray(inventoryResult.data?.purchase_reviews) ? inventoryResult.data.purchase_reviews : [])
             .forEach((row) => inventoryReviewsById.set(String(row.approval_id), row));
     }
@@ -6551,7 +6608,7 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
 
             let durunuriPlan = null;
             try {
-                durunuriPlan = await buildApprovalDurunuriPlan(doc, monthRange);
+                durunuriPlan = await buildApprovalDurunuriPlan(doc, monthRange, options.lookups, expenseAccountOwner.coop_id);
             } catch (durunuriError) {
                 const label = String(doc?.title || doc?.doc_type || `전자결재 ${doc?.id || ''}`).trim();
                 blockedDocs.push({
@@ -6762,7 +6819,8 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                     continue;
                 }
                 let accounts;
-                try { accounts=await (expenseAccountRead ||= readApprovalExpensePlanAccounts(expenseAccountOwner)); }
+                try { accounts=await (expenseAccountRead ||= readApprovalPlanSource(options.lookups,'accounts','지출 계정과목',
+                    signal=>readApprovalExpensePlanAccounts(expenseAccountOwner,signal))); }
                 catch (_) { return {plans,blockedDocs,error:new Error('계정과목을 확인하지 못했습니다. 연동 화면을 다시 열어 주세요.')}; }
                 try { expenseItems=window.CoopExpenseExecution.resolveItems(doc,accounts,effectiveAmount); }
                 catch(error) { blockedDocs.push({id:doc.id,label:descBase,reason:error.message});continue; }
@@ -10706,12 +10764,14 @@ function confirmSync(type) {
         if (unresolved.entry) {void checkAccountingExpenseResult();return;}
         if (unresolved.unreadable) return renderAccountingExpenseResult();
         const initialVisit=approvalSyncVisit;
+        const lookupJob={controller:new AbortController(),retryPrompt:false};
+        approvalSyncLookupJob=lookupJob;
         document.getElementById('accountingSyncReview').hidden = true;
         approvalSyncBusy = true;
         renderAccountingPayrollResult();
         (async () => {
           try {
-            const current=()=>approvalSyncVisit===initialVisit&&accountingReadScopeCurrent(paymentScope);
+            const current=()=>!lookupJob.controller.signal.aborted&&approvalSyncVisit===initialVisit&&accountingReadScopeCurrent(paymentScope);
             const notify=(...args)=>{if(current())return showAlert(...args);};
             const pendingExpense=()=>new Set(accountingExpensePending());
             const filterPending=docs=>accountingApprovalTargetsWithoutPendingPayroll(docs).filter(d=>!pendingExpense().has(`APR-${d.id}`));
@@ -10746,12 +10806,13 @@ function confirmSync(type) {
 
             const reviewOptions={withholdingPayments,expensePayments,salaryPayments,scope:paymentScope,
                 previewSupport:true,capturePayrollFollowup:!window.ExpoRuntimeBridge};
-            const previewPlanResult = await buildApprovalSyncPlans(targetDocs, today, writer, {
+            const previewPass = await readApprovalPlanWithRetry(targetDocs, today, writer, {
                 ...reviewOptions,
                 existingTransIds: existingSet,
                 existingSalaryPaymentMonths: previewTargetState.existingSalaryPaymentMonths
-            });
-            if(!current())return;
+            },lookupJob,current);
+            if(!previewPass||!current())return;
+            const previewPlanResult=previewPass.plan;
             if (previewPlanResult.error) return notify("오류", "전자결재 연동 미리보기 실패: " + previewPlanResult.error.message);
             window.ERPWorkflowEase.publishSyncReview(previewPlanResult);
             if (previewPlanResult.plans.length === 0) {
@@ -10815,8 +10876,12 @@ function confirmSync(type) {
                 const runTargetDocs = filterPending(runTargetState.targetDocs);
                 const runOptions={...reviewOptions,existingTransIds:runExistingSet,
                     existingSalaryPaymentMonths:runTargetState.existingSalaryPaymentMonths,recalculateSalaryCompanyShare:true};
-                let runPlanResult=await buildApprovalSyncPlans(runTargetDocs,today,writer,runOptions);
-                if(!current())return;
+                const runPass=await readApprovalPlanWithRetry(runTargetDocs,today,writer,runOptions,lookupJob,current);
+                if(!runPass||!current())return;
+                // A lookup retry is still only a preview. Do not turn the
+                // earlier confirmation into a write after a recovered read.
+                if(runPass.retried)return notify('전표 다시 확인','조회는 완료했습니다. 전표는 반영하지 않았습니다. 미리보기에서 다시 확인해 주세요.');
+                let runPlanResult=runPass.plan;
                 if(runPlanResult.error)return notify('전표 다시 확인',runPlanResult.error.message);
                 let runReview=approvalPostingReview(runPlanResult.plans,await readApprovalPayoutPosting(runPlanResult.plans,paymentScope));
                 if(!current())return;
@@ -10839,7 +10904,8 @@ function confirmSync(type) {
                 if(salarySupportWrite.ids.length){
                     try{
                         if(!current())throw Error('APPROVAL_REVIEW_CHANGED');
-                        const checked=await buildApprovalSyncPlans(runTargetDocs,today,writer,runOptions);
+                        const checked=await buildApprovalSyncPlans(runTargetDocs,today,writer,{...runOptions,
+                            lookups:createApprovalPlanLookups(current,lookupJob.controller.signal)});
                         if(checked.error||!current())throw Error('APPROVAL_REVIEW_CHANGED');
                         const postedSupportReview=approvalPostingReview(checked.plans,
                             await readApprovalPayoutPosting(checked.plans,paymentScope));
@@ -11105,6 +11171,8 @@ function confirmSync(type) {
           } catch (error) {
             if(approvalSyncVisit===initialVisit&&accountingReadScopeCurrent(paymentScope)) showAlert('연동 확인 실패', error?.message || '전자결재 연동 내용을 확인하지 못했습니다. 다시 시도해 주세요.');
           } finally {
+            lookupJob.controller.abort();
+            if(approvalSyncLookupJob===lookupJob)approvalSyncLookupJob=null;
             approvalSyncBusy = false;
             renderAccountingPayrollResult();
             renderAccountingExpenseResult();
