@@ -1,5 +1,5 @@
 import { MeetingPackageService } from './MeetingPackageService.js?v=1.9.4';
-import { MinutesService } from './MinutesService.js?v=1.0.61';
+import { MinutesService } from './MinutesService.js?v=1.0.69';
 import { buildAssemblyMaterials } from './meeting_templates_v1_11.js';
 import { assemblyDecisionTypes } from './assembly_agenda_controls_v1.js';
 
@@ -8,7 +8,11 @@ import { assemblyDecisionTypes } from './assembly_agenda_controls_v1.js';
 export async function prepareAssemblyNoticeDraft({client,packageId,coopId,userId,coopName,current}) {
   const type='MATERIALS',owner={packageId,coopId,userId};
   const edits=MeetingPackageService.documentEdits;
-  const packet=await MeetingPackageService.getPackage(packageId,{section:'notice-draft'});
+  const read=work=>window.ERPReadDeadline.run(signal=>{
+    if(!current())throw new DOMException('회의 화면이 바뀌었습니다.','AbortError');
+    return work(signal);
+  });
+  const packet=await read(signal=>MeetingPackageService.getPackage(packageId,{section:'notice-draft',signal}));
   if(!current())return;
   if(packet.error)throw packet.error;
   const row=packet.data?.package;
@@ -18,10 +22,11 @@ export async function prepareAssemblyNoticeDraft({client,packageId,coopId,userId
   // Replay an uncertain response through the same local request key.
   const pending=edits.hasPending(owner);
   if(!pending&&hasDraft(packet.data.documents))return;
-  const [officials,company,source]=await Promise.all([
-    MinutesService.getOfficials({strict:true}), MinutesService.getCompanyInfo(),
-    row.assembly_kind==='EXTRAORDINARY'?{}:client.rpc('get_assembly_agenda_context',{p_package:packageId,p_sent_on:null})
-  ]);
+  const [officials,company,source]=await read(signal=>Promise.all([
+    MinutesService.getOfficials({strict:true,signal}), MinutesService.getCompanyInfo(),
+    row.assembly_kind==='EXTRAORDINARY'?{}:window.ERPReadDeadline.query(
+      client.rpc('get_assembly_agenda_context',{p_package:packageId,p_sent_on:null}),signal)
+  ]));
   if(!current())return;
   if(company.error||source.error)throw company.error||source.error;
   const types=row.assembly_booklet_data?.assembly_agenda_types||{};
@@ -38,7 +43,7 @@ export async function prepareAssemblyNoticeDraft({client,packageId,coopId,userId
   if(!lease.owned)throw Error('총회 자료집을 다른 화면에서 편집하고 있습니다. 편집이 끝난 뒤 다시 불러와 주세요.');
   try {
     if(!current())return;
-    const latest=await MeetingPackageService.getPackageSections(packageId,{section:'notice-draft',includeAgendas:false});
+    const latest=await read(signal=>MeetingPackageService.getPackageSections(packageId,{section:'notice-draft',includeAgendas:false,signal}));
     if(!current())return;
     if(latest.error)throw latest.error;
     if(!pending&&hasDraft(latest.data.documents))return;
@@ -49,6 +54,12 @@ export async function prepareAssemblyNoticeDraft({client,packageId,coopId,userId
     }],owner);
     if(result.error||!hasDraft(result.data||[]))throw result.error||Error('저장된 의안 제목을 확인하지 못했습니다.');
   } finally {
-    if(!edits.hasPending(owner))await edits.manage(owner,type,'release');
+    if(!edits.hasPending(owner)) {
+      // The saved source can be verified while the original lease is returned.
+      // A lost release response must not trigger a second save or hide this result.
+      void edits.manage(owner,type,'release').catch(()=>{});
+    }
   }
 }
+
+window.CoopAssemblyNoticeDraft=Object.freeze({prepare:prepareAssemblyNoticeDraft});

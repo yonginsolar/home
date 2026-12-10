@@ -16847,7 +16847,8 @@ let applicationApprovalBusy = null, applicationApprovalFeedback = null;
 function applicationApprovalRecovery(owner) {
     return window.ERPRecoverableWrite.create({
         key:'erp-application-approval-v1:'+owner,
-        valid:entry=>/^[1-9][0-9]*$/.test(entry.application || '') && ['approve','reject'].includes(entry.decision),
+        valid:entry=>/^[1-9][0-9]*$/.test(entry.application || '') &&
+            ['approve','reject','reject_reason','withdraw_effect','withdraw_decision'].includes(entry.decision),
         verify:(entry,data)=>data?.verified===true && String(data.application_id)===entry.application && data.decision===entry.decision
             && data.request_id===entry.request
     });
@@ -16867,16 +16868,16 @@ function renderApplicationApprovalResult(owner=proxyWithdrawalOwner()) {
     document.querySelectorAll('#appListBody [data-app-decision]').forEach(button=>{button.disabled=busy||pending||!!receipt?.blocked;});
 }
 
-async function runApplicationApproval(owner, facts) {
+async function runApplicationApproval(owner, facts, payload={}) {
     if (!owner || owner!==proxyWithdrawalOwner() || applicationApprovalBusy?.owner===owner) return;
     const call={owner};
     applicationApprovalBusy=call;
     applicationApprovalFeedback=null;
     const current=()=>owner===proxyWithdrawalOwner();
     const recovery=applicationApprovalRecovery(owner);
-    const rpc=(operation,entry)=>_supabase.rpc('erp_member_application_approval_request',{
+    const rpc=(operation,entry)=>_supabase.rpc('erp_member_application_write',{
         p_operation:operation,p_coop:JSON.parse(owner)[1],p_application:entry.application,
-        p_decision:entry.decision,p_request:entry.request
+        p_decision:entry.decision,p_request:entry.request,p_payload:operation==='commit'?payload:{}
     });
     const confirm=()=>recovery.confirm(current,entry=>rpc('result',entry));
     renderApplicationApprovalResult(owner);
@@ -16909,15 +16910,19 @@ async function runApplicationApproval(owner, facts) {
                 }).catch(()=>{});
             }
         } else if (result.state==='not_received') {
-            message=data.application_status && data.application_status!=='pending'
+            const stale=String(result.error?.message||'').includes('MEMBER_APPLICATION_CONFIRMATION_STALE');
+            const pendingStatus=result.entry?.decision==='withdraw_decision'?'refund_calculation_pending':'pending';
+            message=stale?'신청 내용이 바뀌었습니다. 최신 금액을 다시 확인해 주세요.'
+                :data.application_status && data.application_status!==pendingStatus
                 ? '이 신청은 이미 처리되었습니다. 새 목록을 확인해 주세요.'
                 : result.error ? (result.error.hint || result.error.message || '처리를 완료하지 못했습니다.')
                 : '처리 요청이 접수되지 않았습니다. 신청 내용을 확인한 뒤 다시 처리해 주세요.';
-            if (data.application_status!=='pending') void refreshApplicationsAfterConfirmedChange(owner);
-        } else if (result.state==='processing') message='서버에서 처리 중입니다. 다시 승인하지 말고 처리 결과를 확인해 주세요.';
+            if (stale || data.application_status!==pendingStatus) void refreshApplicationsAfterConfirmedChange(owner);
+        } else if (result.state==='processing') message='서버에서 처리 중입니다. 요청을 다시 보내지 말고 처리 결과를 확인해 주세요.';
         else if (result.state==='none' || result.state==='not_sent') message='요청을 보내지 않았습니다. 신청 내용을 다시 확인해 주세요.';
-        else message='처리 결과를 확인하지 못했습니다. 다시 승인하지 말고 처리 결과를 확인해 주세요.';
+        else message='처리 결과를 확인하지 못했습니다. 요청을 다시 보내지 말고 처리 결과를 확인해 주세요.';
         applicationApprovalFeedback={owner,message};
+        return {...result,message};
     } finally {
         if (applicationApprovalBusy===call) applicationApprovalBusy=null;
         if (current()) renderApplicationApprovalResult(owner);
@@ -17946,7 +17951,9 @@ function openWithdrawalWorkflowModal(action, applicationId) {
     document.getElementById('withdrawalWorkflowModalLabel').textContent = config.title;
     document.getElementById('withdrawalWorkflowMember').textContent = `${app.name || '-'} · ${app.member_id || '-'}`;
     const submit=document.getElementById('withdrawalWorkflowSubmit');
-    submit.textContent=config.submit;submit.dataset.submitText=config.submit;submit.disabled=false;
+    const owner=proxyWithdrawalOwner();
+    submit.textContent=action!=='payment'&&owner&&applicationApprovalRecovery(owner).read().entry?'처리 결과 확인':config.submit;
+    submit.dataset.submitText=config.submit;submit.disabled=false;
     document.getElementById('withdrawalWorkflowFeedback').classList.add('d-none');
     document.getElementById('withdrawalEffectFields').classList.toggle('d-none', action !== 'effect');
     document.getElementById('withdrawalDecisionFields').classList.toggle('d-none', action !== 'decision');
@@ -17994,23 +18001,27 @@ function openWithdrawalWorkflowModal(action, applicationId) {
 }
 
 async function submitWithdrawalWorkflow() {
-    const refreshOwner = memberDetailOwner();
+    const owner = proxyWithdrawalOwner();
     const action = document.getElementById('withdrawalWorkflowAction').value;
-    const applicationId = Number(document.getElementById('withdrawalWorkflowApplicationId').value || 0);
-    const withdrawalId = Number(document.getElementById('withdrawalWorkflowId').value || 0);
+    const applicationId = document.getElementById('withdrawalWorkflowApplicationId').value;
+    const withdrawalId = document.getElementById('withdrawalWorkflowId').value;
     const feedback = document.getElementById('withdrawalWorkflowFeedback');
     const submitButton = document.getElementById('withdrawalWorkflowSubmit');
     if(action==='payment')return submitWithdrawalPaymentRecord(document.getElementById('withdrawalWorkflowApplicationId').value,
         document.getElementById('withdrawalWorkflowId').value);
-    let rpcName = '';
-    let params = {};
+    if(!owner || submitButton.disabled || !['effect','decision'].includes(action))return;
+    const modal = document.getElementById('withdrawalWorkflowModal');
+    const visit = withdrawalPaymentVisit;
+    const current=()=>owner===proxyWithdrawalOwner() && visit===withdrawalPaymentVisit && modal.classList.contains('show');
+    const facts={application: action==='effect'?applicationId:withdrawalId,decision:'withdraw_'+action};
+    const pending=applicationApprovalRecovery(owner).read().entry;
+    let payload = {};
 
-    if (action === 'effect') {
+    if (!pending && action === 'effect') {
         const date = document.getElementById('withdrawalEffectiveDate').value;
         if (!date) return myAlert('탈퇴 효력일을 입력해주세요.', 'warning');
-        rpcName = 'admin_confirm_withdrawal_effective';
-        params = { p_application_id: applicationId, p_effective_date: date };
-    } else if (action === 'decision') {
+        payload = {date};
+    } else if (!pending && action === 'decision') {
         const date = document.getElementById('withdrawalMeetingDate').value;
         const amountRaw = ERPNumberInput.raw(document.getElementById('withdrawalDecisionAmount').value);
         const amount = Number(amountRaw);
@@ -18028,35 +18039,27 @@ async function submitWithdrawalWorkflow() {
             return myAlert('탈퇴 시점 출자금과 다른 금액을 확정한 결산·지분 산정 근거를 입력해주세요.', 'warning');
         }
         if (!minutesDocId && !reference) return myAlert('총회 의사록을 선택하거나 의결 근거를 입력해주세요.', 'warning');
-        rpcName = 'admin_record_withdrawal_refund_decision_v5';
-        params = {
-            p_withdrawal_id: withdrawalId,
-            p_meeting_date: date,
-            p_decision_amount: amount,
-            p_decision_reference: reference || null,
-            p_minutes_doc_id: minutesDocId || null,
-            p_calculation_note: calculationNote || null
-        };
-    } else {
-        return;
+        payload={date,amount,reference:reference||null,minutes:minutesDocId||null,note:calculationNote||null};
     }
 
     submitButton.disabled = true;
     feedback.classList.add('d-none');
-    showLoading(true);
     try {
-        const { data, error } = await _supabase.rpc(rpcName, params);
-        if (error) throw error;
-        bootstrap.Modal.getOrCreateInstance(document.getElementById('withdrawalWorkflowModal')).hide();
-        await refreshApplicationsAfterConfirmedChange(refreshOwner);
-        await loadDashboard();
-        myAlert(data?.message || '처리되었습니다.', 'success');
-    } catch (error) {
-        feedback.textContent = error?.hint || error?.message || String(error);
-        feedback.classList.remove('d-none');
+        const result=await runApplicationApproval(owner,pending?undefined:facts,payload);
+        if(!current()||!result)return;
+        if(result.state==='saved' && result.entry?.application===facts.application && result.entry?.decision===facts.decision){
+            bootstrap.Modal.getOrCreateInstance(modal).hide();
+            myAlert(result.message,'success');
+        } else {
+            feedback.textContent=result.message;
+            feedback.classList.remove('d-none');
+        }
     } finally {
-        showLoading(false);
-        submitButton.disabled = false;
+        if(current()){
+            submitButton.disabled=false;
+            submitButton.textContent=applicationApprovalRecovery(owner).read().entry?'처리 결과 확인'
+                :action==='effect'?'탈퇴 효력 확정':'반환액 확정';
+        }
     }
 }
 
@@ -18081,9 +18084,10 @@ async function processApp(appId, action, type, amount) {
         else msg = "이 신청을 승인 처리하시겠습니까?";
     }
 
+    const seen={expected_amount:String(app.amount??''),expected_type:app.type,expected_updated_at:app.updated_at??null};
     myConfirm(msg, function () {
         if (app===g_apps.find(row=>row.id===app.id))
-            void runApplicationApproval(owner,{application:String(appId),decision:action});
+            void runApplicationApproval(owner,{application:String(appId),decision:action},seen);
     });
 } // End of processApp
 
@@ -18101,7 +18105,9 @@ function setApplicationRejectionBusy(isBusy) {
     const cancelButton = document.getElementById('applicationRejectionCancelButton');
     if (submitButton) {
         submitButton.disabled = g_application_rejection_in_flight;
-        submitButton.textContent = g_application_rejection_in_flight ? '처리 중...' : '미승인 처리';
+        const owner=proxyWithdrawalOwner();
+        submitButton.textContent = g_application_rejection_in_flight ? '처리 중...'
+            : owner&&applicationApprovalRecovery(owner).read().entry ? '처리 결과 확인' : '미승인 처리';
     }
     if (cancelButton) cancelButton.disabled = g_application_rejection_in_flight;
 } // End of setApplicationRejectionBusy
@@ -18174,23 +18180,27 @@ function closeApplicationRejectionModalThen(callback) {
 } // End of closeApplicationRejectionModalThen
 
 async function submitApplicationRejection() {
-    const refreshOwner = memberDetailOwner();
-    if (g_application_rejection_in_flight) return;
+    const owner = proxyWithdrawalOwner();
+    if (!owner || g_application_rejection_in_flight) return;
     const context = g_application_rejection_context;
+    if(!context)return;
+    const pending=applicationApprovalRecovery(owner).read().entry;
+    const current=()=>owner===proxyWithdrawalOwner()&&context===g_application_rejection_context
+        &&document.getElementById('applicationRejectionModal').classList.contains('show');
     const selected = document.querySelector('input[name="applicationRejectionReason"]:checked');
     const reasonCode = String(selected?.value || '').trim();
     const customReason = String(document.getElementById('applicationRejectionCustomText')?.value || '').trim();
 
-    if (!context || !reasonCode) {
+    if (!pending && !reasonCode) {
         setApplicationRejectionFeedback('미승인 사유를 선택해 주세요.');
         return;
     }
-    if (reasonCode === 'custom' && !customReason) {
+    if (!pending && reasonCode === 'custom' && !customReason) {
         setApplicationRejectionFeedback('직접 입력할 미승인 사유를 작성해 주세요.');
         document.getElementById('applicationRejectionCustomText')?.focus();
         return;
     }
-    if (customReason.length > 500) {
+    if (!pending && customReason.length > 500) {
         setApplicationRejectionFeedback('미승인 사유는 500자 이하로 입력해 주세요.');
         return;
     }
@@ -18199,29 +18209,16 @@ async function submitApplicationRejection() {
     setApplicationRejectionBusy(true);
 
     try {
-        const { data: authData, error: authError } = await _supabase.auth.getUser();
-        if (authError) throw authError;
-        if (!authData?.user?.id) throw new Error('로그인 세션을 확인할 수 없습니다.');
-
-        const { data, error } = await _supabase.rpc('admin_reject_application', {
-            p_app_id: context.appId,
-            p_admin_id: authData.user.id,
-            p_reason_code: reasonCode,
-            p_reason_detail: reasonCode === 'custom' ? customReason : null
-        });
-        if (error) throw error;
-
-        void refreshApplicationsAfterConfirmedChange(refreshOwner);
-        const resultMessage = String(data?.message || '신청 미승인 처리가 완료되었습니다.');
-        g_application_rejection_context = null;
-        closeApplicationRejectionModalThen(function () {
-            loadDashboard();
-            myAlert(resultMessage, 'success');
-        });
-    } catch (error) {
-        setApplicationRejectionFeedback(getApplicationRejectionErrorMessage(error));
+        const facts={application:String(context.appId),decision:'reject_reason'};
+        const result=await runApplicationApproval(owner,pending?undefined:facts,
+            {reason_code:reasonCode,reason_detail:reasonCode==='custom'?customReason:null});
+        if(!current()||!result)return;
+        if(result.state==='saved' && result.entry?.application===facts.application && result.entry?.decision===facts.decision){
+            g_application_rejection_context = null;
+            closeApplicationRejectionModalThen(()=>{if(owner===proxyWithdrawalOwner())myAlert(result.message,'success');});
+        }else setApplicationRejectionFeedback(result.error?getApplicationRejectionErrorMessage(result.error):result.message);
     } finally {
-        setApplicationRejectionBusy(false);
+        if(context===g_application_rejection_context || !g_application_rejection_context)setApplicationRejectionBusy(false);
     }
 } // End of submitApplicationRejection
 

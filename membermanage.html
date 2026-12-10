@@ -21,7 +21,8 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.294 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.295 | membermanage.html');</script>
+<script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous" defer></script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <script src="shared/member_information.js?v=cf-4fa85371f947ad52252e736cecd1b7d2" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
@@ -2750,7 +2751,7 @@ oninput="autoHyphen(this)">
 
 <div class="mb-3">
 <label class="form-label small fw-bold" id="modLabelAmount">변경할 금액</label>
-<input type="number" id="modAmount" class="form-control" placeholder="금액 입력">
+<input type="text" inputmode="numeric" data-number-group id="modAmount" class="form-control" placeholder="금액 입력">
 <div id="modLimitMsg" class="form-text text-danger x-small hidden"></div>
 </div>
 
@@ -2759,8 +2760,9 @@ oninput="autoHyphen(this)">
 <input type="text" id="modReason" class="form-control" placeholder="내용 입력">
 </div>
 
+<div id="modWriteStatus" role="status" aria-live="polite" class="mb-2"></div>
 <div class="d-grid gap-2">
-<button id="modSubmit" class="btn btn-primary fw-bold" onclick="submitModifyApp()">수정 완료</button>
+<button id="modSubmit" type="button" class="btn btn-primary fw-bold" onclick="submitModifyApp()">수정 완료</button>
 <button id="modDiscard" type="button" class="btn btn-outline-secondary hidden" onclick="discardPortalModifyDraft()">초안 버리기</button>
 <button id="modClose" class="btn btn-light btn-sm" onclick="closeModifyModal()">취소</button>
 </div>
@@ -3397,7 +3399,7 @@ let portalModifyRevision = 0;
 function retainPortalModifyDraft() {
 const state = portalModifyEditor;
 if (portalApplicationWritePending || state?.readOnly || !currentPortalModifyContext(state)) return;
-const amount = document.getElementById('modAmount').value;
+const amount = portalApplicationFieldValue(document.getElementById('modAmount'));
 if (amount === state.baseline) portalModifyDrafts.delete(state.key);
 else portalModifyDrafts.set(state.key,{amount,baseline:state.baseline});
 renderPortalModifyDrafts();
@@ -14183,6 +14185,7 @@ document.getElementById('modClose').textContent = '취소';
 document.getElementById('modAppId').value = appId;
 document.getElementById('modAppType').value = type;
 document.getElementById('modAmount').value = portalModifyDrafts.get(key)?.amount ?? baseline;
+window.ERPNumberInput?.refresh(modal);
 retainPortalModifyDraft();
 document.getElementById('modLimitMsg').classList.add('hidden');
 
@@ -14192,6 +14195,7 @@ if(type === 'reduction') label.innerText = "변경할 환급 요청액 (감자)"
 else label.innerText = "변경할 출자 금액";
 
 modal.style.display = 'flex';
+renderPortalModifyWrite(portalModifyEditor);
 document.getElementById('modAmount').focus({preventScroll:true});
 }
 
@@ -14202,76 +14206,108 @@ invalidatePortalModifyEditor();
 if (focus?.isConnected && !focus.disabled && !document.hidden && !window.frameElement?.hidden) focus.focus({preventScroll:true});
 }
 
-// [신규] 수정 요청 제출 (RPC 호출)
+function portalModifyRecovery(state) {
+return window.ERPRecoverableWrite.create({
+    key:'coop.portal.application-edit.v1:'+JSON.stringify([state.owner,state.member]),
+    valid:entry=>/^[1-9][0-9]*$/.test(entry.application||''),
+    verify:(entry,data)=>data?.verified===true&&data.decision==='modify'&&String(data.application_id)===entry.application&&data.request_id===entry.request
+});
+}
+function renderPortalModifyWrite(state, message) {
+if(!currentPortalModifyEditor(state))return;
+const pending=portalModifyRecovery(state).read();
+const button=document.getElementById('modSubmit');
+button.textContent=pending.entry?'수정 결과 확인':'수정 완료';
+button.disabled=pending.blocked;
+document.getElementById('modWriteStatus').textContent=message??(pending.entry?'이전 수정 요청의 결과를 먼저 확인해 주세요.':pending.blocked?'수정 결과를 안전하게 확인할 수 없습니다.':'');
+}
+async function runPortalModifyWrite(state, current, amount) {
+if(portalApplicationWritePending||window.__memberAppLocks.modifyApplication||!current())return;
+const recovery=portalModifyRecovery(state);
+const pending=recovery.read().entry;
+const id=state.id;
+const sameProfile=()=>state.owner===portalApplicationOwner()&&state.member===String(curMem?.id||'');
+const rpc=(operation,entry)=>_supabase.rpc('erp_member_application_write',{
+    p_operation:operation,p_coop:JSON.parse(state.owner)[1],p_application:entry.application,p_decision:'modify',
+    p_request:entry.request,p_payload:operation==='commit'?{member:state.member,amount:String(amount),
+        expected_amount:String(state.baseline),expected_type:state.type}:{}
+});
+window.__memberAppLocks.modifyApplication=true;
+portalApplicationWritePending=true;
+const controls=Array.from(document.querySelectorAll('#modifyAppModal input,#modifyAppModal button'));
+const disabled=controls.map(node=>node.disabled);
+controls.forEach(node=>{node.disabled=true;});
+document.getElementById('modWriteStatus').textContent=pending?'수정 결과를 확인하고 있습니다…':'수정 중…';
+let reload=false,message='';
+try{
+    const confirm=()=>recovery.confirm(sameProfile,entry=>rpc('result',entry));
+    let result=pending?await confirm():await recovery.start({application:id},current,entry=>rpc('commit',entry));
+    const firstError=result.error;
+    if(!pending&&['processing','unknown','blocked'].includes(result.state)&&sameProfile()&&recovery.read().entry)result=await confirm();
+    if(!sameProfile())return;
+    if(result.state==='saved'){
+        const appliedId=result.entry.application;
+        notifyMemberApplicationAdmins(appliedId,'application_modified').catch(notifyError=>{
+            CoopSafeLog.warn('[member-request-alert] application modification admin telegram skipped:',notifyError?.message||notifyError);
+        });
+        if(appliedId===id&&current()){
+            state.baseline=String(result.data.amount);
+            if(portalApplicationFieldValue(document.getElementById('modAmount'))===state.baseline){
+                portalModifyDrafts.delete(state.key);
+                invalidatePortalModifyEditor(false);
+                showModal('수정했습니다.');
+                reload=true;
+            }else message='이전 수정은 완료됐습니다. 지금 입력한 금액은 아직 저장하지 않았습니다.';
+        }else{
+            message='이전 신청 수정이 완료됐습니다.';
+            reload=!current();
+        }
+    }else if(result.state==='not_received'){
+        const stale=String(firstError?.message||'').includes('MEMBER_APPLICATION_CONFIRMATION_STALE');
+        if(stale||result.data.application_status!=='pending'){
+            if(current()){
+                invalidatePortalModifyEditor();
+                showModal(stale?'신청 내용이 바뀌었습니다. 최신 금액을 확인한 뒤 수정해 주세요.':'이미 처리된 신청입니다. 최신 목록을 확인해 주세요.');
+            }
+            reload=true;
+        }else message=firstError?(CoopMemberCapital.errorMessage(firstError)||firstError.hint||'수정하지 못했습니다.')
+            :'수정 요청이 접수되지 않았습니다. 내용을 확인한 뒤 다시 수정해 주세요.';
+    }else if(result.state==='not_sent')message='수정 요청을 보내지 못했습니다. 다시 시도해 주세요.';
+    else message='수정 요청을 다시 보내지 않고 결과를 먼저 확인해 주세요.';
+}finally{
+    portalApplicationWritePending=false;
+    window.__memberAppLocks.modifyApplication=false;
+    if(sameProfile()){
+        controls.forEach((node,index)=>{node.disabled=disabled[index];});
+        if(currentPortalModifyEditor(state)){retainPortalModifyDraft();renderPortalModifyWrite(state,message);}
+        if(reload)void reloadDashboard();
+    }
+}
+}
+
+// 수정 응답을 받지 못하면 같은 요청의 결과만 먼저 확인한다.
 async function submitModifyApp() {
 const state = portalModifyEditor;
 if (portalApplicationWritePending || window.__memberAppLocks.modifyApplication || !currentPortalModifyEditor(state)) return;
-const appId = document.getElementById('modAppId').value;
-const type = document.getElementById('modAppType').value;
-const newAmount = Number(document.getElementById('modAmount').value);
-
-// 1. 기초 검증
-if(!Number.isSafeInteger(newAmount) || newAmount <= 0) return showModal('금액을 올바르게 입력해주세요.');
 const snapshot = JSON.stringify(portalModifySnapshot()), revision = ++portalModifyRevision;
 const current = () => currentPortalModifyEditor(state) && revision === portalModifyRevision
     && snapshot === JSON.stringify(portalModifySnapshot());
+const saved=portalModifyRecovery(state).read();
+if(saved.blocked)return renderPortalModifyWrite(state);
+if(saved.entry)return runPortalModifyWrite(state,current);
+const type = state.type;
+const newAmount = portalContributionAmount(document.getElementById('modAmount'));
+if(!Number.isSafeInteger(newAmount) || newAmount <= 0) return showModal('금액을 올바르게 입력해주세요.');
 if (type === 'extra' || type === 'rejoin') {
 let rules;
-try { rules = await loadMemberCapitalRules(); }
+try { rules = await window.ERPReadDeadline.run(()=>loadMemberCapitalRules()); }
 catch (_) { if(current()) showModal('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.'); return; }
 if (!current()) return;
 const existing = Math.max(Number(curMem?.total_capital || 0),0);
 if (!CoopMemberCapital.withinLimit(newAmount,rules,existing)) return showModal(CoopMemberCapital.limitWarning(rules,existing,true));
 }
 
-// 2. 실행
-showConfirmModal('신청 내용을 수정하시겠습니까?', async () => {
-if (portalApplicationWritePending || window.__memberAppLocks.modifyApplication || !current()) return;
-window.__memberAppLocks.modifyApplication = true;
-portalApplicationWritePending = true;
-const controls = Array.from(document.querySelectorAll('#modifyAppModal input,#modifyAppModal button'));
-const disabled = controls.map(node => node.disabled);
-controls.forEach(node => { node.disabled = true; });
-showLoading(true, '수정 중...');
-
-try {
-// RPC 호출
-const { error } = await _supabase.rpc('modify_application', {
-p_app_id: appId,
-p_user_uid: state.member, // Capture the same profile that opened this editor; the server remains authoritative.
-p_new_amount: newAmount,
-p_new_reason: null // 사유 수정은 UI가 복잡해지니 일단 null (기존 유지)
-});
-
-if(error) throw error;
-
-if (state.owner !== portalApplicationOwner() || state.member !== String(curMem?.id || '')) return;
-state.baseline = String(newAmount);
-portalModifyDrafts.delete(state.key);
-notifyMemberApplicationAdmins(appId, 'application_modified').catch((notifyError) => {
-CoopSafeLog.warn("[member-request-alert] application modification admin telegram skipped:", notifyError?.message || notifyError);
-});
-
-if (current()) {
-invalidatePortalModifyEditor(false);
-showModal('수정했습니다.');
-}
-portalApplicationWritePending = false;
-if (state.owner === portalApplicationOwner() && state.member === String(curMem?.id || '')) reloadDashboard();
-} catch (error) {
-// DB에서 10만원 미만 등 에러가 발생하면 여기서 잡힘
-// alert 대신 커스텀 모달 사용 권장
-if (currentPortalModifyEditor(state)) showModal(CoopMemberCapital.errorMessage(error) || ('수정하지 못했습니다.\n' + error.message));
-} finally {
-showLoading(false);
-portalApplicationWritePending = false;
-window.__memberAppLocks.modifyApplication = false;
-if (state.owner === portalApplicationOwner() && state.member === String(curMem?.id || '')) {
-controls.forEach((node,index) => { node.disabled = disabled[index]; });
-retainPortalModifyDraft();
-}
-}
-});
+showConfirmModal('신청 내용을 수정하시겠습니까?',()=>void runPortalModifyWrite(state,current,newAmount));
 } // End of submitModifyApp
 
 // [수정된 버전] 선거 시스템 이동 함수

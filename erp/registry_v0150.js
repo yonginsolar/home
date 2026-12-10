@@ -1,4 +1,4 @@
-/* 시청 변경신고 0.16.3: 사임 도구 조회와 재시도. */
+/* 시청 변경신고 0.16.4: 실제 출력 확인 뒤 사임 문서 잠금. */
 (function(){
  'use strict';
  const M=window.CoopRegistryModel,$=id=>document.getElementById(id),form=$('registryForm');
@@ -186,20 +186,24 @@
   try{const a=document.createElement('a');a.href=url;a.download=filename;a.click();await new Promise(done=>setTimeout(done,0));}
   finally{URL.revokeObjectURL(url);}
  }
- function printBytes(bytes,current,signal){
+ function printBytes(bytes,current,signal,waitForDialog=false){
   const frame=$('pdfPreview'),url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
   return new Promise((resolve,reject)=>{
    let timer,finished=false,printing=false,printWindow;
-   const clear=()=>{clearTimeout(timer);frame.removeEventListener('load',loaded);printWindow?.removeEventListener('afterprint',clear);signal.removeEventListener('abort',aborted);frame.hidden=true;frame.removeAttribute('src');URL.revokeObjectURL(url);outputs.delete(out);};
+   const clear=()=>{clearTimeout(timer);frame.removeEventListener('load',loaded);printWindow?.removeEventListener('afterprint',closed);signal.removeEventListener('abort',aborted);frame.hidden=true;frame.removeAttribute('src');URL.revokeObjectURL(url);outputs.delete(out);};
    const settle=error=>{if(finished)return;finished=true;if(error)reject(error);else resolve();};
+   const closed=()=>{clear();settle();};
    const aborted=()=>{if(!printing){clear();settle();}};
    const loaded=async()=>{try{if(!current()){aborted();return;}await access();if(!current()){aborted();return;}
     printWindow=frame.contentWindow;if(!printWindow?.print)throw Error('인쇄 창을 열 수 없습니다.');
-    printing=true;printWindow.addEventListener('afterprint',clear,{once:true});printWindow.focus();printWindow.print();settle();
+    printing=true;printWindow.addEventListener('afterprint',closed,{once:true});printWindow.focus();printWindow.print();
+    if(!waitForDialog)settle();
    }catch(e){clear();settle(e);}};
    const out={clear(){clear();settle();},isVisible:()=>printing};outputs.add(out);
    frame.addEventListener('load',loaded,{once:true});signal.addEventListener('abort',aborted,{once:true});
-   timer=setTimeout(()=>{clear();settle(printing?null:Error('인쇄 창을 열 수 없습니다.'));},60000);frame.src=url;frame.hidden=false;
+   timer=setTimeout(()=>{clear();settle(printing&&!waitForDialog?null:Error(waitForDialog
+    ?'인쇄 창의 결과를 확인하지 못했습니다. 사임 기록은 잠기지 않았습니다.'
+    :'인쇄 창을 열 수 없습니다.'));},60000);frame.src=url;frame.hidden=false;
   });
  }
  async function openOfficerRoster(kind='preview'){
@@ -272,7 +276,7 @@
     }
     documentsPin='';if(!current())return;
     if(m.annual)bundle=await window.CoopRegistryBundle.load(client,{coop,cutoff:m.input.fiscalEnd,unit:m.unit,signal:controller.signal,current,verify:access,...(previewOnly?{preview:true}:{}),membershipProof:documentPreparation?.bundle?.members?.membershipProof});if(!current())return;
-    await resignation?.verify(m.input.resignationCase,controller.signal);if(!current())return;
+    const resignationState=await resignation?.verify(m.input.resignationCase,controller.signal);if(!current())return;
     bytes=await window.CoopRegistryPdf.create(m,undefined,{signal:controller.signal,current,...(previewOnly?{preview:true,previewVerified:true}:{outputVerified:true}),coop,seal:bundle?.seal,roster:bundle?.roster,documents:documentPreparation?.bundle});if(!current())return;await access();if(!current())return;
     if(previewRequest){
      const shown=await window.CoopRegistryPreviewSheets.render($('registryPreviewSheets'),bytes,{signal:controller.signal,current});
@@ -281,9 +285,42 @@
      text('reviewStatus',previewOnly?'출력 전 확인: '+[...m.missing,...m.warnings,...attachmentMissing].join(', '):'');
      return;
     }
-    await resignation?.lockOutput(m.input.resignationCase,String(found.officialId),controller.signal);if(!current())return;
-    if(kind==='download'){await saveBytes(bytes,'시청_변경신고_작성자료.pdf');if(current())text('reviewStatus','출력용 PDF를 준비했습니다.');}
-    else await printBytes(bytes,current,controller.signal);
+    const pendingCase=m.input.resignationCase&&!resignationState?.document_output_at&&!resignationState?.completed_on
+      ?m.input.resignationCase:null;
+    // The PDF preparation limit must not turn a user's print dialog into a failed write.
+    clearTimeout(timer);
+    if(kind==='download'){await saveBytes(bytes,'시청_변경신고_작성자료.pdf');if(current()&&!pendingCase)text('reviewStatus','출력용 PDF를 준비했습니다.');}
+    else await printBytes(bytes,current,controller.signal,!!pendingCase);
+    if(!current()||!pendingCase)return;
+    clean();
+    // afterprint also fires when the OS dialog is cancelled. Only record the
+    // same revision after the operator confirms that a file or print exists.
+    const cancelPrompt=()=>window.CoopDialog.cancelAll();
+    controller.signal.addEventListener('abort',cancelPrompt,{once:true});
+    let completed;
+    try{
+     completed=await window.CoopDialog.confirm(kind==='download'
+      ?'PDF 저장을 완료했나요? 완료로 기록하면 이 사임의 효력일·사유 수정과 등록 취소가 잠깁니다.'
+      :'실제로 인쇄했나요? 완료로 기록하면 이 사임의 효력일·사유 수정과 등록 취소가 잠깁니다.',
+      {confirmText:'출력 완료 기록',cancelText:'출력하지 않음'});
+    }finally{controller.signal.removeEventListener('abort',cancelPrompt);}
+    if(!current())return;
+    if(!completed){text('reviewStatus','출력 완료를 기록하지 않았습니다.');return;}
+    await access();if(!current())return;
+    try{
+     await window.ERPReadDeadline.run(signal=>resignation.lockOutput(pendingCase,String(found.officialId),signal),
+      {signal:controller.signal});
+    }catch(error){
+     const fresh=await window.ERPReadDeadline.run(signal=>resignation.verify(pendingCase,signal),
+      {signal:controller.signal}).catch(()=>null);
+     if(!current())return;
+     if(!fresh?.document_output_at&&!fresh?.completed_on){
+      text('reviewStatus','출력 기록을 확인하지 못했습니다. 사임 진행을 다시 조회해 주세요. 내용이 바뀌었으면 앞서 받은 문서 대신 다시 출력해 주세요.');
+      return;
+     }
+     resignation.refresh();
+    }
+    if(current())text('reviewStatus','출력 완료를 기록했습니다.');
    }finally{clean();}
   }
   try{

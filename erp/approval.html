@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.206 | approval.html');</script>
+  <script>console.log('[Version] v1.2.207 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-c69b6ddcfd716de9887b7ba7738b6f30" integrity="sha384-X25erbFnhy6OIl/C6q6MZ3f4Fkg2p7ki+6kRKjZf/gCC/F6VNJRVIl9jTLjqQhZL" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -16535,6 +16535,32 @@ async function applyApprovalMeetingNotice() {
 let boardApprovalReadVersion=0;
 let autoPreparedMeetingDraft='';
 let boardApprovalRuntime=null;
+let assemblyNoticeDraftTool = null, assemblyNoticeDraftAttempt = 0;
+function loadAssemblyNoticeDraftForApproval(){
+    if(window.CoopAssemblyNoticeDraft?.prepare)return Promise.resolve(window.CoopAssemblyNoticeDraft.prepare);
+    if(assemblyNoticeDraftTool)return assemblyNoticeDraftTool;
+    assemblyNoticeDraftTool=window.ERPReadDeadline.run(signal=>new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.type='module';
+        const attempt=assemblyNoticeDraftAttempt++;
+        script.src='/minutes/assembly_notice_draft_v1.js?v=cf-d0b639100bb1006e01e0409b88de3577b'+(attempt?'&retry='+attempt:'');
+        script.integrity='sha384-Cdok1j+j1tixV3xCLnD9NR+62Vaw3db+N0b1uBDot5xePXGr7KbvLHkDnlCXBCEb';
+        script.crossOrigin='anonymous';
+        const fail=()=>{
+            signal.removeEventListener('abort',fail);script.onload=script.onerror=null;script.remove();
+            reject(Error('총회 공문 준비 도구를 불러오지 못했습니다. 다시 불러와 주세요.'));
+        };
+        signal.addEventListener('abort',fail,{once:true});
+        script.onerror=fail;
+        script.onload=()=>{
+            if(!window.CoopAssemblyNoticeDraft?.prepare)return fail();
+            signal.removeEventListener('abort',fail);
+            resolve(window.CoopAssemblyNoticeDraft.prepare);
+        };
+        document.head.append(script);
+    })).catch(error=>{assemblyNoticeDraftTool=null;throw error;});
+    return assemblyNoticeDraftTool;
+}
 async function refreshBoardApprovalEntry(){
     const context=getMeetingApprovalRoute();
     if(!context)return;
@@ -16602,7 +16628,7 @@ async function refreshBoardApprovalEntry(){
                 if(hasMeaningfulApprovalDraftContentForReplacement()&&!await showConfirm('지금 작성 중인 내용 대신 '+label+' 공문을 불러올까요?'))return;
                 if(!still())return;
                 if(assembly&&!source.data?.content_html?.trim()){
-                    const {prepareAssemblyNoticeDraft}=await import('/minutes/assembly_notice_draft_v1.js');
+                    const prepareAssemblyNoticeDraft=await loadAssemblyNoticeDraftForApproval();
                     if(!still())return;
                     await prepareAssemblyNoticeDraft({client:_supabase,packageId:context.id,coopId,userId:actor,coopName:runtime.data.coop_name,current:still});
                     if(!still())return;

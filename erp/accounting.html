@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.245 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.246 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -6268,6 +6268,26 @@ function formatApprovalSyncExpenseItems(plans) {
     ]);
 }
 
+async function readApprovalInsuranceBasis(docs,owner,previous) {
+    if(window.ExpoRuntimeBridge)return {snapshots:new Map(),error:null};
+    const ids=[...new Set((docs||[]).filter(doc=>isInsuranceApproval(doc)&&!getAccountingApprovalAdjustmentType(doc)
+        &&!previous.has('APR-'+doc.id)).map(doc=>String(doc.id)))];
+    if(!ids.length)return {snapshots:new Map(),error:null};
+    try{
+        const snapshots=new Map();
+        for(let i=0;i<ids.length;i+=100){
+            const batch=ids.slice(i,i+100);
+            if(owner!==myInfo)throw Error('조합이 바뀌었습니다.');
+            const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+                _supabase.rpc('erp_get_approval_insurance_basis',{p_coop:owner.coop_id,p_approval_ids:batch},{get:true}),signal));
+            if(error||owner!==myInfo||data?.coop_id!==owner.coop_id||!Array.isArray(data.rows)
+                ||data.rows.some(row=>!batch.includes(row.id)))throw Error('보험 납부 장부를 확인하지 못했습니다.');
+            for(const row of data.rows)snapshots.set(row.id,row);
+        }
+        return {snapshots,error:null};
+    }catch(error){return {snapshots:new Map(),error};}
+}
+
 async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) {
     const closingModule=window.CoopWithholdingPayment,closeCoop=myInfo?.coop_id;
     const checkPaymentPeriod=closingModule?.createPeriodChecker
@@ -6301,6 +6321,8 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
         : new Set(Array.isArray(options.existingSalaryPaymentMonths) ? options.existingSalaryPaymentMonths : []);
     const inventoryReviewsById = new Map();
     const expenseAccountOwner = myInfo;
+    const insuranceBook=readApprovalInsuranceBasis(docs,expenseAccountOwner,existingTransIds);
+    const insurancePeriods=new Set();
     let expenseAccountRead;
     if ((docs || []).some((doc) => doc?.expense_snapshot?.inventory_purchase?.enabled === true
             && doc.expense_snapshot.inventory_purchase.accounting_mode === 'gross_v2')) {
@@ -6454,6 +6476,32 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
             const automatic = window.CoopInsurancePayment.isAuto(insurance);
             const paymentError = insurance?.payment_mode_version === 1 ? window.CoopInsurancePayment.validate(insurance) : '';
             if (paymentError) { blockedDocs.push({ id: doc.id, label: doc.title || '4대보험', reason: paymentError }); continue; }
+            const {snapshots,error:basisError}=await insuranceBook;
+            const source=snapshots.get(String(doc.id));
+            const expo=!!window.ExpoRuntimeBridge;
+            const billingMonths=source?.billing_months;
+            const monthRange=expo?parseApprovalInsuranceMonthRange(doc)
+                :Array.isArray(billingMonths)&&billingMonths.length
+                    ?{startYm:billingMonths[0],endYm:billingMonths.at(-1)}:null;
+            const label=String(doc?.title || doc?.doc_type || '4대보험').trim();
+            if(basisError||!monthRange||(!expo&&!/^[a-f0-9]{32}$/.test(source.version||''))){
+                blockedDocs.push({id:doc.id,label,reason:basisError
+                    ?'보험 납부 장부를 확인하지 못했습니다. 다시 불러와 주세요.'
+                    :'결재의 귀속월을 확인할 수 없습니다. 귀속월을 확인한 뒤 다시 불러와 주세요.'});
+                continue;
+            }
+            const targetMonths = listAccountingMonthRange(monthRange.startYm, monthRange.endYm);
+            if((!expo&&JSON.stringify(targetMonths)!==JSON.stringify(billingMonths))
+                ||targetMonths.some(month=>insurancePeriods.has(month))){
+                blockedDocs.push({id:doc.id,label,reason:'같은 귀속월의 보험 결재가 있습니다. 납부 대상 결재와 귀속월을 확인해 주세요.'});
+                continue;
+            }
+            const paidGross=expo?0:Number(source.paid_gross),paidDiscount=expo?0:Number(source.paid_discount);
+            if(![paidGross,paidDiscount].every(value=>Number.isSafeInteger(value)&&value>=0)
+                ||paidDiscount>paidGross||paidGross>=amount){
+                blockedDocs.push({id:doc.id,label,reason:'기납부 금액과 결재 금액을 확인해 주세요. 새 전표는 반영하지 않습니다.'});
+                continue;
+            }
             const settingResult = automatic ? await loadInsuranceAutoDebitDiscountSetting() : { error: null };
             if (settingResult.error) {
                 const label = String(doc?.title || doc?.doc_type || `전자결재 ${doc?.id || ''}`).trim();
@@ -6465,10 +6513,11 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 continue;
             }
 
+            const discountRemaining=Math.max(0,insuranceAutoDebitDiscountSetting.amount-paidDiscount);
             const insuranceAmounts = calculateInsurancePaymentAmounts(
-                amount,
+                amount-paidGross,
                 automatic && insuranceAutoDebitDiscountSetting.enabled,
-                insuranceAutoDebitDiscountSetting.amount
+                discountRemaining
             );
             if (!insuranceAmounts.valid) {
                 const label = String(doc?.title || doc?.doc_type || `전자결재 ${doc?.id || ''}`).trim();
@@ -6480,18 +6529,6 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 continue;
             }
 
-            const monthRange = parseApprovalInsuranceMonthRange(doc);
-            if (!monthRange) {
-                const label = String(doc?.title || doc?.doc_type || `전자결재 ${doc?.id || ''}`).trim();
-                blockedDocs.push({
-                    id: doc?.id,
-                    label,
-                    reason: '4대보험 납부분 월범위를 읽지 못했습니다. 예: 3월 또는 11월~1월 형식이 필요합니다.'
-                });
-                continue;
-            }
-
-            const targetMonths = listAccountingMonthRange(monthRange.startYm, monthRange.endYm);
             const summary = await getInsuranceLiabilitySummaryByMonths(targetMonths);
             if (summary.error||summary.cancelled) {
                 const label = String(doc?.title || doc?.doc_type || `전자결재 ${doc?.id || ''}`).trim();
@@ -6500,6 +6537,15 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                     label,
                     reason: `보험 분개 계산 보류: ${summary.error?.message||'조합이나 화면이 바뀌었습니다.'}`
                 });
+                continue;
+            }
+            let remainingBook;
+            try{
+                remainingBook=expo?{bookYesu:Number(summary.data.totalYesu||0),bookMigigeub:Number(summary.data.totalMigigeub||0)}
+                    :normalizeManualInsuranceBasis(summary.data,source.basis,expenseAccountOwner.coop_id);
+            }catch(error){blockedDocs.push({id:doc.id,label,reason:error.message});continue;}
+            if(remainingBook.blocked){
+                blockedDocs.push({id:doc.id,label,reason:remainingBook.blocked});
                 continue;
             }
 
@@ -6528,19 +6574,22 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 durunuriSourceMonths.add(durunuriPlan.source_month);
             }
 
+            for(const month of targetMonths)insurancePeriods.add(month);
             plans.push({
                 kind: 'insurance',
-                amount,
+                amount:insuranceAmounts.grossAmount,
+                partialPaid:paidGross,
+                insuranceBasisVersion:source?.version,
                 date: journalDate,
                 description: buildApprovalInsuranceBaseDescription(doc),
                 transId,
                 project: '본사',
                 operator,
-                bookYesu: Number(summary.data.totalYesu || 0),
-                bookMigigeub: Number(summary.data.totalMigigeub || 0),
+                bookYesu: remainingBook.bookYesu,
+                bookMigigeub: remainingBook.bookMigigeub,
                 periodLabel: summary.data.periodLabel,
                 discountEnabled: automatic && insuranceAutoDebitDiscountSetting.enabled,
-                discountConfiguredAmount: insuranceAutoDebitDiscountSetting.amount,
+                discountConfiguredAmount: discountRemaining,
                 discountAmount: insuranceAmounts.discountAmount,
                 cashAmount: insuranceAmounts.cashAmount,
                 approvalId: doc?.id,
@@ -6550,7 +6599,7 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
             insuranceDiscountTotal += insuranceAmounts.discountAmount;
             insuranceCashTotal += insuranceAmounts.cashAmount;
             durunuriEmployeeCount += Array.isArray(durunuriPlan?.rows) ? durunuriPlan.rows.length : 0;
-            totalAmount += amount;
+            totalAmount += insuranceAmounts.grossAmount;
             continue;
         }
 
@@ -6871,7 +6920,8 @@ function approvalPostingReview(plans,payout={rows:[],version:null}){
             plan.payoutKind,plan.salaryMonth,plan.date,plan.amount,plan.paymentMonth];
         const support=plan.durunuriPlan;
         const planRows=[identity,sortedApprovalPosting(normalized),plan.salaryVersion,
-            sortedApprovalPosting(plan.salaryRows||[]),plan.receiptDocument||null];
+            sortedApprovalPosting(plan.salaryRows||[]),plan.receiptDocument||null,
+            plan.insuranceBasisVersion||null,plan.partialPaid||0];
         const allocation=support?.rows?.length?[support.source_month,support.apply_month,support.approval_id,
             sortedApprovalPosting(support.rows)]:null;
         scopes.push({planRows,allocation});
@@ -10721,6 +10771,8 @@ function confirmSync(type) {
                 `- 예상 금액(4대보험은 감액 전): ${totalAmount.toLocaleString()}원`,
                 `- 4대보험 납부전표: ${previewPlanResult.insuranceCount}건 (차)예수금/미지급비용/선급금, (대)보통예금/4대보험회사분 감액`,
                 `- 4대보험 자동이체 감액: ${previewPlanResult.insuranceCount > 0 ? `${previewPlanResult.insuranceDiscountTotal.toLocaleString()}원 / 실출금 ${previewPlanResult.insuranceCashTotal.toLocaleString()}원` : '대상 없음'}`,
+                ...previewPlanResult.plans.filter(plan=>plan.kind==='insurance'&&plan.partialPaid>0)
+                    .map(plan=>`  · ${plan.periodLabel} 부분 납부 ${plan.partialPaid.toLocaleString()}원 · 남은 고지액 ${plan.amount.toLocaleString()}원`),
                 `- 두루누리 직원 자동 배분: ${previewPlanResult.durunuriEmployeeCount || 0}명 (지원금 입력 문서만)`,
                 `- 급여 발생전표: ${previewPlanResult.salaryAccrualCount || 0}건 (귀속월 말 비용·공제·회사부담분)`,
                 `- 원천세 납부전표: ${previewPlanResult.withholdingTaxCount || 0}건 (차)예수금 / (대)보통예금, 급여·강사비 및 국세·지방세 구분`,
@@ -10842,6 +10894,15 @@ function confirmSync(type) {
                         .from('ac_journal')
                         .insert(entries)
                         .select('Trans_ID');
+                    const insuranceBasis=Object.fromEntries(runPlanResult.plans.filter(plan=>plan.insuranceBasisVersion)
+                        .map(plan=>[String(plan.approvalId),plan.insuranceBasisVersion]));
+                    if(Object.keys(insuranceBasis).length){
+                        if(typeof insert.setHeader!=='function'){
+                            releaseStaged();await rollbackApprovalSyncWrites([],salarySupportWrite.ids,[]);
+                            return notify('연동 확인','보험 납부 기준을 확인할 수 없습니다. 회계 미리보기에서 다시 확인해 주세요.');
+                        }
+                        insert=insert.setHeader('x-coop-insurance-basis',JSON.stringify(insuranceBasis));
+                    }
                     if(ordinaryOrigin){
                         if(typeof insert.setHeader!=='function'){
                             releaseStaged();await rollbackApprovalSyncWrites([],salarySupportWrite.ids,[]);
