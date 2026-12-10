@@ -56,7 +56,7 @@
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
   <script src="approval_permission_request.js?v=1.2.2"></script>
-  <script src="workflow_assets_meeting_v4.js?v=cf-417ead62e0d6aa61eb8799ab0f6fcf98" integrity="sha384-Jn9fXBqUT1L1Ql9kIfk02D+ZPKCh736gtURkVqkA5hHZmCg9c20NvlMHSm9po0g0" crossorigin="anonymous"></script>
+  <script src="workflow_assets_meeting_v5.js?v=cf-53be36d0fe5eea72cef7bc4bab74d2c4" integrity="sha384-ulOcMqdGhOzulGxB/3Midps0WxLdbEPr40sNKKPalN4OvIZfYSmg91rBDovCPCn9" crossorigin="anonymous"></script>
   <style>.permission-request-mode #btnSaveApprovalDraft, .permission-request-mode #divProxyTarget { display:none; } #permissionRequestPanel { word-break:keep-all; overflow-wrap:break-word; } .permission-request-rights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; } #btnSubmit,#btnSubmitFromPreview { min-width:8rem; } @media(max-width:575.98px) { .permission-request-rights { grid-template-columns:1fr; } }</style>
 
   <style>
@@ -2308,6 +2308,7 @@ let approvalLastCategory = '';
 const approvalCategoryBodyDrafts = new Map();
 let approvalCategoryBodyDraftScope = '';
 let approvalMeetingNoticeRequestSequence = 0;
+let approvalMeetingNoticeRead = null;
 let approvalMeetingNoticeLink = null;
 let approvalSubmitAttempt = null;
 let ordinaryApprovalResultBusy=false;
@@ -16033,6 +16034,8 @@ function getApprovalResolvedTitle(mainType, generatedTitle) {
 
 function invalidateApprovalMeetingNoticeRequest() {
     approvalMeetingNoticeRequestSequence += 1;
+    approvalMeetingNoticeRead?.abort();
+    approvalMeetingNoticeRead = null;
     for (const id of ['noticeMeetingApply','noticeMeetingLoad']) {
         const button = document.getElementById(id);
         if (button) button.disabled = false;
@@ -16458,22 +16461,37 @@ async function changeApprovalMeetingNoticeKind({read=true}={}) {
         return;
     }
     button.disabled=true;
+    status.textContent='회의 목록을 불러오는 중…';
+    const controller=approvalMeetingNoticeRead=new AbortController();
     try {
-        await window.ErpWorkflowAssets.load('meetingNotice');
-        if (!isCurrent()) return;
-        await CoopMeetingNotice.load(_supabase, coopId, kind, isCurrent);
-    } catch (_) { if (isCurrent()) status.textContent = '회의자료 도구를 불러오지 못했습니다. 다시 불러와 주세요.'; }
-    finally{if(isCurrent())button.disabled=false;}
+        await window.ERPReadDeadline.run(async signal=>{
+            await window.ErpWorkflowAssets.load('meetingNotice');
+            if (!isCurrent()||signal.aborted) return;
+            return CoopMeetingNotice.load(_supabase,coopId,kind,isCurrent,signal);
+        },{signal:controller.signal});
+    } catch (error) {
+        if(isCurrent()&&!controller.signal.aborted){
+            document.getElementById('noticeMeetingSelect').replaceChildren(new Option('조회하지 못했습니다',''));
+            status.textContent=error?.code==='ERP_READ_TIMEOUT'
+                ?'회의 목록 조회가 지연되었습니다. 다시 불러와 주세요.'
+                :'회의 목록을 불러오지 못했습니다. 다시 불러와 주세요.';
+        }
+    } finally {
+        if(approvalMeetingNoticeRead===controller)approvalMeetingNoticeRead=null;
+        if(isCurrent())button.disabled=false;
+    }
 }
 
 async function applyApprovalMeetingNotice() {
     const button = document.getElementById('noticeMeetingApply');
     const type = getCurrentDraftMainType();
     if (button.disabled || !canImportApprovalMeeting(type)) return;
+    approvalMeetingNoticeRead?.abort();
     const request = ++approvalMeetingNoticeRequestSequence;
     const kind = document.getElementById('noticeMeetingKind').value;
     const meetingId = document.getElementById('noticeMeetingSelect').value;
-    const {coopId,isCurrent} = captureApprovalMeetingImport(type,request,kind,meetingId);
+    const {coopId,isCurrent:importCurrent} = captureApprovalMeetingImport(type,request,kind,meetingId);
+    const isCurrent=()=>!approvalFormReadInvalidated&&importCurrent();
     if (!isCurrent()) return;
     const title = document.getElementById('noticeSubject'), receiver = document.getElementById('noticeReceiver');
     const status = document.getElementById('noticeMeetingStatus');
@@ -16487,11 +16505,15 @@ async function applyApprovalMeetingNotice() {
         return false;
     };
     button.disabled = true;
+    const controller=approvalMeetingNoticeRead=new AbortController();
+    status.textContent='선택한 회의의 안건을 불러오는 중…';
     try {
-        await window.ErpWorkflowAssets.load('meetingNotice');
-        if (!canApply()) return;
-        const data = await CoopMeetingNotice.read(_supabase, coopId, meetingId, kind, type);
-        if (!canApply()) return;
+        const data=await window.ERPReadDeadline.run(async signal=>{
+            await window.ErpWorkflowAssets.load('meetingNotice');
+            if (!canApply()||signal.aborted) return;
+            return CoopMeetingNotice.read(_supabase,coopId,meetingId,kind,type,signal);
+        },{signal:controller.signal});
+        if (!data||!canApply()) return;
         if (original.some(value => value.trim()) && !await showConfirm('작성 중인 제목·수신·본문을 선택한 회의의 소집 공문으로 바꿀까요?')) return;
         if (!canApply()) return;
         title.value = data.title;
@@ -16500,8 +16522,14 @@ async function applyApprovalMeetingNotice() {
         setApprovalEditorContent(data.content);
         setApprovalMeetingNoticeLink(data.meetingLink);
         status.textContent = '일시·장소·안건 제목을 불러왔습니다.';
-    } catch (error) { if (isCurrent()) showAlert(error.message); }
-    finally { if (request === approvalMeetingNoticeRequestSequence) button.disabled = false; }
+    } catch (error) {
+        if(isCurrent()&&!controller.signal.aborted)status.textContent=error?.code==='ERP_READ_TIMEOUT'
+            ?'회의 안건 조회가 지연되었습니다. 다시 불러와 주세요.'
+            :error?.message||'회의 안건을 불러오지 못했습니다. 다시 불러와 주세요.';
+    } finally {
+        if(approvalMeetingNoticeRead===controller)approvalMeetingNoticeRead=null;
+        if(request===approvalMeetingNoticeRequestSequence)button.disabled=false;
+    }
 }
 
 let boardApprovalReadVersion=0;
@@ -16520,7 +16548,7 @@ async function refreshBoardApprovalEntry(){
     const shell=document.getElementById('boardApprovalEntry'),status=document.getElementById('boardApprovalStatus'),action=document.getElementById('boardApprovalAction');
     shell.hidden=false;action.hidden=true;action.disabled=false;status.textContent='저장된 안건을 확인하는 중…';
     try {
-        const state=await window.ErpBoardFlow.read(_supabase,coopId,context);
+        const state=await window.ERPReadDeadline.run(signal=>window.ErpBoardFlow.read(_supabase,coopId,context,signal));
         if(!current())return;
         window.ErpBoardFlow.adopt(state);
         if(state.status==='CANCELLED'){status.textContent='무산된 '+label+'입니다.';return;}
@@ -16558,13 +16586,14 @@ async function refreshBoardApprovalEntry(){
                 &&revision===approvalComposerInputRevision&&epoch===approvalDraftComposerEpoch;
             action.disabled=true;
             try{
-                const readNotice=()=>_supabase.rpc(assembly?'get_meeting_call_notice_source':'get_meeting_call_notice_source_v2',{p_package_id:context.id});
-                const [initial,runtime]=await Promise.all([
-                    readNotice(),
+                const readNotice=signal=>window.ERPReadDeadline.query(_supabase.rpc(
+                    assembly?'get_meeting_call_notice_source':'get_meeting_call_notice_source_v2',{p_package_id:context.id}),signal);
+                const [initial,runtime]=await window.ERPReadDeadline.run(signal=>Promise.all([
+                    readNotice(signal),
                     boardApprovalRuntime?.coop_id===coopId&&boardApprovalRuntime.coop_name
-                        ?{data:boardApprovalRuntime}:_supabase.rpc('get_my_erp_runtime'),
+                        ?{data:boardApprovalRuntime}:window.ERPReadDeadline.query(_supabase.rpc('get_my_erp_runtime'),signal),
                     window.ErpWorkflowAssets.load('meetingNotice')
-                ]);
+                ]));
                 if(!still())return;
                 let source=initial;
                 const m=source.data?.meeting;
@@ -16577,13 +16606,13 @@ async function refreshBoardApprovalEntry(){
                     if(!still())return;
                     await prepareAssemblyNoticeDraft({client:_supabase,packageId:context.id,coopId,userId:actor,coopName:runtime.data.coop_name,current:still});
                     if(!still())return;
-                    source=await readNotice();
+                    source=await window.ERPReadDeadline.run(readNotice);
                     if(!still())return;
                 }
                 const fingerprint=assembly?source.data?.agenda_state?.fingerprint:source.data?.notice_fingerprint;
                 if(source.error||source.data?.meeting?.id!==context.id||source.data?.meeting?.coop_id!==coopId
                     ||runtime.data?.coop_id!==coopId||!/^[0-9a-f]{64}$/.test(fingerprint||''))throw Error('저장한 회의와 안건을 확인해 주세요.');
-                const hasDelegates=assembly?await CoopMeetingNotice.readAssemblyDelegates(_supabase,coopId):undefined;
+                const hasDelegates=assembly?await window.ERPReadDeadline.run(signal=>CoopMeetingNotice.readAssemblyDelegates(_supabase,coopId,signal)):undefined;
                 if(!still())return;
                 const draft=CoopMeetingNotice.build(source.data.meeting,source.data,runtime.data.coop_name,'공문',{hasDelegates});
                 const category=document.getElementById('appCategory');
@@ -16598,8 +16627,9 @@ async function refreshBoardApprovalEntry(){
                 syncApprovalDraftStatusText();
                 syncApprovalSubmitControls();
                 status.textContent=label+'에 저장된 안건을 연결했습니다.';
-            }catch(error){if(current())status.textContent=error.message||'공문을 불러오지 못했습니다.';}
-            finally{action.disabled=false;}
+            }catch(error){if(still())status.textContent=error?.code==='ERP_READ_TIMEOUT'
+                ?'회의 안건 조회가 지연되었습니다. 다시 불러와 주세요.':error.message||'공문을 불러오지 못했습니다.';}
+            finally{if(current())action.disabled=false;}
         };
         const autoOwner=JSON.stringify([actor,coopId,context.href]);
         if(!waitingForAgenda&&autoPreparedMeetingDraft!==autoOwner&&activeApprovalTab==='draft'&&!window.frameElement?.hidden
@@ -16609,7 +16639,8 @@ async function refreshBoardApprovalEntry(){
         }
     }catch(error){
         if(!current())return;
-        window.ErpBoardFlow.adopt(null);status.textContent=error.message;
+        window.ErpBoardFlow.adopt(null);status.textContent=error?.code==='ERP_READ_TIMEOUT'
+            ?'회의 진행 정보 조회가 지연되었습니다. 다시 확인해 주세요.':error.message;
         action.textContent='다시 확인';action.hidden=false;action.disabled=false;action.onclick=()=>void refreshBoardApprovalEntry();
     }
 }

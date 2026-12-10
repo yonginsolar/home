@@ -15,7 +15,7 @@ Change: 2026-12-08 - 배당·환급 지급 기록 결과 확인.
   <script>console.log('[Version] ui.20261013.1 | admin_member.html');</script>
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
-  <script src="/erp/erp_read_write_deadline_v1.js?v=cf-71ef80141454b86291f6406c6e2c3f9e" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261005.1">
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v1.js?v=cf-44f63070c568a4fa3dc37867fc2cbb14" as="script" fetchpriority="high" integrity="sha384-pcisqwGEC9kczMv1Z7+siSp+xQonHaIgT63YaGkqfpuj0TB8VZ1yZnC1Ux3WwRkv" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v2.js?v=cf-ea722be323f0d0bd6ff6c703920da2b0" as="script" fetchpriority="high" integrity="sha384-tmc41RT6mL9oDbvGMs2xyiXTGECjWiGR73ugnJSK6fQwWpAGhcABYKWYwuoat2Cq" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -724,6 +724,14 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
             </ul>
         </div>
 
+        <div id="applicationApprovalResult" class="alert alert-info py-2 mb-3" hidden>
+            <span id="applicationApprovalStatus" role="status"></span>
+            <button type="button" id="applicationApprovalCheck" class="btn btn-sm btn-outline-primary ms-2" hidden>처리 결과 확인</button>
+        </div>
+        <div id="applicationSupplementStatus" class="py-2 mb-2" hidden>
+            <span role="status"></span>
+            <button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="void fetchApplications({retry:true})" hidden>다시 조회</button>
+        </div>
         <div id="app-governance-notice" class="alert alert-warning border-warning d-none mb-3">
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
                 <div>
@@ -5172,7 +5180,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.533';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="admin_member_assets_dividend_v20261208_4.js?v=cf-1f0fbdbf5867acb816dfa35020dad637" integrity="sha384-QAHVf4LA+DatLmuolkMimPvCABRTjTbuv4nKTCjUVYpUQtfEqJiwNcyNr5AAVsFQ" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v1.js?v=cf-44f63070c568a4fa3dc37867fc2cbb14" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-pcisqwGEC9kczMv1Z7+siSp+xQonHaIgT63YaGkqfpuj0TB8VZ1yZnC1Ux3WwRkv" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v2.js?v=cf-ea722be323f0d0bd6ff6c703920da2b0" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-tmc41RT6mL9oDbvGMs2xyiXTGECjWiGR73ugnJSK6fQwWpAGhcABYKWYwuoat2Cq" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

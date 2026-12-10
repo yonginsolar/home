@@ -2899,7 +2899,12 @@ syncWithdrawRefundAccountUi();
 if(settings.reason==='extra-capital-link')await Promise.resolve();
 else if(settings.reason!=='application') {
 const activeFund = window.MemberPortalPurposeController?.getSelectedFund?.() || 'extra';
-if (current() && activeFund) await toggleTab(activeFund,null,{restore:true,direct:true});
+const activePanel = document.getElementById('tab'+activeFund.charAt(0).toUpperCase()+activeFund.slice(1));
+// A same-profile layout refresh must not reopen the already visible form:
+// toggleTab would invalidate a pending confirmation even without a user switch.
+const sameForm = settings.reason === 'refresh' && currentPortalApplicationState()
+    && activePanel && !activePanel.classList.contains('hidden');
+if (current() && activeFund && !sameForm) await toggleTab(activeFund,null,{restore:true,direct:true});
 }
 } else if(key==='profile') {
 if(current())syncHcrecReferralProfile();
@@ -10165,6 +10170,7 @@ throw pendingErr;
 }
 if (existingPending?.id) {
 showModal('이미 동일한 신청이 접수되어 있습니다.\n처리 결과를 기다려주세요.');
+reloadDashboard();
 return;
 }
 
@@ -10178,6 +10184,14 @@ amount: amount,
 reason: reason,
 status: 'pending'
 })).select('id').single();
+if (error?.code === '23505' && [error.message,error.details].some(value => String(value || '').includes('coop_applications_one_pending_capital_kind'))) {
+if (currentPortalApplicationState(request.state)) {
+showModal('이미 동일한 신청이 접수되어 있습니다.\n처리 결과를 기다려주세요.');
+portalApplicationWritePending = false;
+reloadDashboard();
+}
+return;
+}
 if(error) throw error;
 createdApplication = data;
 }

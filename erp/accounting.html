@@ -2479,6 +2479,7 @@ async function getInsuranceLiabilitySummaryByMonths(targetMonths, read) {
 
     let totalYesu = 0;
     let totalMigigeub = 0;
+    const byMonth = Object.fromEntries(months.map(ym=>[ym,{employee:0,company:0}]));
     rowsForSum.forEach((row) => {
         const employeeInsuranceRaw =
             Number(row.ded_pension || 0) +
@@ -2486,8 +2487,12 @@ async function getInsuranceLiabilitySummaryByMonths(targetMonths, read) {
             Number(row.ded_care || 0) +
             Number(row.ded_employ || 0);
         const employeeSupport = Math.max(0, Number(row.durunuri_emp_support || 0));
-        totalYesu += Math.max(0, employeeInsuranceRaw - employeeSupport);
-        totalMigigeub += Math.max(0, Number(row.co_total || 0));
+        const employee = Math.max(0, employeeInsuranceRaw - employeeSupport);
+        const company = Math.max(0, Number(row.co_total || 0));
+        totalYesu += employee;
+        totalMigigeub += company;
+        const month=byMonth[normalizeAccountingYm(row.year_month)];
+        if(month){month.employee+=employee;month.company+=company;}
     });
 
     const totalBook = totalYesu + totalMigigeub;
@@ -2502,6 +2507,7 @@ async function getInsuranceLiabilitySummaryByMonths(targetMonths, read) {
             totalYesu,
             totalMigigeub,
             totalBook,
+            byMonth,
             rows: rowsForSum
         },
         error: null
@@ -6202,13 +6208,15 @@ function appendApprovalInsuranceEntries(entries, payload) {
         Operator: payload.operator
     };
     const description = String(payload.description || '4대보험 납부').trim() || '4대보험 납부';
+    const scope=payload.periodLabel && /^\d{4}-\d{2}(?:~\d{4}-\d{2})?$/.test(payload.periodLabel)
+        ? '[4대보험 귀속 '+payload.periodLabel+'월] ' : '';
     const diff = paymentAmounts.grossAmount - bookTotal;
 
     if (bookYesu > 0) {
-        entries.push({ ...common, Type: '부채', Account: '예수금', Description: `${description} (직원분 상환)`, Debit: bookYesu, Credit: 0, Evidence_Type: '금융거래' });
+        entries.push({ ...common, Type: '부채', Account: '예수금', Description: `${scope}${description} (직원분 상환)`, Debit: bookYesu, Credit: 0, Evidence_Type: '금융거래' });
     }
     if (bookMigigeub > 0) {
-        entries.push({ ...common, Type: '부채', Account: '미지급비용', Description: `${description} (회사분 상환)`, Debit: bookMigigeub, Credit: 0, Evidence_Type: '금융거래' });
+        entries.push({ ...common, Type: '부채', Account: '미지급비용', Description: `${scope}${description} (회사분 상환)`, Debit: bookMigigeub, Credit: 0, Evidence_Type: '금융거래' });
     }
     if (diff > 0) {
         entries.push({ ...common, Type: '자산', Account: '선급금', Description: `${INSURANCE_PENDING_TAG} ${description} (선급)`, Debit: diff, Credit: 0, Evidence_Type: '내부기표' });
@@ -8639,9 +8647,8 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
     else if (specialCode === "insurance") { // 4대보험 납부 (부채 상환 및 차액 정산)
         document.getElementById("inputAmountLabel").textContent = "4대보험 고지·결재 금액 (감액 전)";
         // 기본값: 지난달 (보통 10일에 납부하므로 지난달 귀속분)
-        const now = new Date();
-        now.setMonth(now.getMonth() - 1);
-        const lastMonthYM = formatAccountingKstMonth(now);
+        const [year,month] = formatAccountingKstMonth(new Date()).split('-').map(Number);
+        const lastMonthYM = new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7);
 
         // 원본 HTML 구조 유지
         area.innerHTML += `
@@ -8649,20 +8656,37 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
                 <small class="fw-bold">ℹ️ 4대보험 통합 납부</small>
                 <div class="x-small text-muted mb-2">지난달 급여 지출결의를 반영할 때 잡힌 부채를 상환합니다.</div>
 
-                <div class="input-group input-group-sm mb-2">
-                    <span class="input-group-text">귀속월</span>
-                    <input type="month" class="form-control" id="payTargetMonthStart" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()" data-erp-query-control>
-                    <span class="input-group-text">~</span>
-                    <input type="month" class="form-control" id="payTargetMonthEnd" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()" data-erp-query-control>
-                    <button class="btn btn-dark" type="button" onclick="fetchLiabilitySum()">장부 조회</button>
+                <div class="row g-2 mb-2 align-items-end">
+                    <label class="col-12 col-sm">귀속 시작월
+                        <input type="month" class="form-control" id="payTargetMonthStart" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()" data-erp-query-control>
+                    </label>
+                    <label class="col-12 col-sm">귀속 종료월
+                        <input type="month" class="form-control" id="payTargetMonthEnd" value="${lastMonthYM}" oninput="insuranceBookRangeChanged()" data-erp-query-control>
+                    </label>
+                    <div class="col-12 col-sm-auto"><button class="btn btn-dark w-100" id="insuranceBookRead" type="button" onclick="fetchLiabilitySum()">장부 조회</button></div>
                 </div>
                 <div class="x-small text-muted mb-2">한 달만 조회할 때는 시작/종료를 같게 두면 됩니다.</div>
 
                 <div class="d-flex justify-content-between align-items-center border-bottom pb-1 mb-1">
-                    <span class="small">장부상 납부액</span>
+                    <span class="small">장부상 미상환액</span>
                     <span id="txtBookVal" class="fw-bold fs-6 text-primary">—</span>
                 </div>
                 <div id="txtDetailVal" class="x-small text-end text-muted mb-2" role="status">귀속월을 선택하고 장부 조회를 누르세요.</div>
+                ${window.ExpoRuntimeBridge ? '' : `
+                <label for="insurancePaymentKind" class="form-label fw-bold mb-1">납부 구분</label>
+                <select id="insurancePaymentKind" class="form-select mb-2" onchange="syncManualInsurancePaymentKind()">
+                    <option value="final">최종 납부</option><option value="partial">부분 납부</option>
+                </select>
+                <div id="insurancePartialFields" class="row g-2 mb-2" hidden>
+                    <label class="col-12 col-sm-6">직원분 상환액
+                        <input id="insurancePartialEmployee" class="form-control" inputmode="numeric" data-number-group autocomplete="off" disabled>
+                    </label>
+                    <label class="col-12 col-sm-6">회사분 상환액
+                        <input id="insurancePartialCompany" class="form-control" inputmode="numeric" data-number-group autocomplete="off" disabled>
+                    </label>
+                    <div class="col-12 text-muted small">감액 전 납부액을 직원분·회사분으로 나눠 입력하세요. 남은 금액은 미상환으로 유지됩니다.</div>
+                </div>
+                `}
 
                 <div class="d-flex justify-content-between align-items-center border-bottom pb-1 mb-1">
                     <span class="small">정산대기 순액</span>
@@ -9490,10 +9514,12 @@ function readAccountingEntryForm() {
     const payerName = document.getElementById("payerName").value || "지출자";
 
     const insuranceBook = specialCode === 'insurance' ? currentInsuranceBook() : null;
+    const insuranceKind=document.getElementById('insurancePaymentKind')?.value || 'final';
     if (specialCode === 'insurance' && !insuranceBook) return showAlert('장부 조회', '현재 귀속월의 장부를 먼저 조회하세요.');
+    if (insuranceBook?.blocked) return showAlert('장부 확인',insuranceBook.blocked);
     if (!fDate || !Number.isSafeInteger(totalAmt) || totalAmt<0 || (totalAmt===0&&specialCode!=='insurance'))
         return showAlert('오류','전표일자와 입력 금액을 확인해 주세요.');
-    return { item, fDate, project, type, settleMode, desc, totalAmt, useVAT, evidenceType, specialCode, isCard, cardName, payerName, insuranceBook };
+    return { item, fDate, project, type, settleMode, desc, totalAmt, useVAT, evidenceType, specialCode, isCard, cardName, payerName, insuranceBook, insuranceKind };
 }
 
 async function handleFormSubmit(e) {
@@ -9509,13 +9535,26 @@ async function handleFormSubmit(e) {
         if(!current()||!unchanged())return null;
         const ctx=readAccountingEntryForm();
         if(!ctx)return null;
-        const message=window.ERPWorkflowEase.buildEntryReview(ctx,{
+        const insurance=ctx.specialCode==='insurance';
+        const staged=insurance ? await buildAccountingManualEntry(ctx,current,draft) : null;
+        if(insurance&&(!staged||!current()||!unchanged()||currentInsuranceBook()!==ctx.insuranceBook))return null;
+        let message=window.ERPWorkflowEase.buildEntryReview(ctx,{
             amountLabel:document.getElementById('inputAmountLabel').textContent,
             taxFree:document.getElementById('isTaxFree').value,warning:getDateGuardMessage(ctx.fDate)
         });
+        if(staged?.insurance){
+            const paid=staged.insurance;
+            const won=n=>Number(n).toLocaleString('ko-KR')+'원';
+            const sum=key=>paid.allocations.reduce((n,row)=>n+row[key],0);
+            const cash=staged.lines.find(row=>row.account==='보통예금')?.credit||0;
+            message+=`\n${paid.kind==='partial'?'부분 납부':'최종 납부'} · ${paid.allocations[0].month}${paid.allocations.length>1?' ~ '+paid.allocations.at(-1).month:''}`
+                +`\n직원분 ${won(sum('employee'))} · 회사분 ${won(sum('company'))} · 통장 출금 ${won(cash)}`;
+            if(paid.kind==='partial')message+=`\n상환 후 남는 금액 ${won(ctx.insuranceBook.bookYesu+ctx.insuranceBook.bookMigigeub-paid.gross)}`;
+        }
         if(!await window.CoopDialog.confirm(message,{title:'전표 확인'})||!current())return null;
         if(!unchanged())return showAlert('전표 확인','입력 내용이 바뀌었습니다. 다시 확인 후 저장해 주세요.'),null;
-        const payload=await buildAccountingManualEntry(ctx,current,draft);
+        if (insurance && currentInsuranceBook()!==ctx.insuranceBook) return showAlert('장부 조회','장부 조회 결과가 바뀌었습니다. 금액을 다시 확인해 주세요.'),null;
+        const payload=staged||await buildAccountingManualEntry(ctx,current,draft);
         if(!payload||!current())return null;
         if(!unchanged())return showAlert('전표 확인','입력 내용이 바뀌었습니다. 다시 확인 후 저장해 주세요.'),null;
         accountingEntrySaveContext=draft;
@@ -9588,7 +9627,7 @@ async function buildAccountingManualEntry(ctx,current,draft) {
         vatAmount = totalAmt - netAmount;
     }
 
-    let entries = [];
+    let entries = [], insurance = null;
     const advancedEnabled = document.getElementById("advModeToggle")?.checked;
     const isAdvancedEntry = advancedEnabled && (type === "자산" || type === "부채" || type === "자본") && !specialCode && settleMode === "";
 
@@ -9618,12 +9657,26 @@ async function buildAccountingManualEntry(ctx,current,draft) {
             );
             if (!paymentAmounts.valid) return showAlert("오류", paymentAmounts.error);
 
-            const { bookYesu, bookMigigeub } = ctx.insuranceBook;
+            let { bookYesu, bookMigigeub } = ctx.insuranceBook;
             const bookTotal = bookYesu + bookMigigeub;
+            const partial=ctx.insuranceKind==='partial';
+            let allocations=ctx.insuranceBook.allocations;
+            if (partial) {
+                if (allocations?.length!==1) return showAlert('귀속월 확인','부분 납부는 한 달씩 선택해 주세요.');
+                const split=id=>{const value=ERPNumberInput.raw(document.getElementById(id)?.value || '');return value===''?0:Number(value);};
+                const staff=split('insurancePartialEmployee'), company=split('insurancePartialCompany');
+                if (![staff,company].every(n=>Number.isSafeInteger(n)&&n>=0)||staff>bookYesu||company>bookMigigeub
+                    ||staff+company!==paymentAmounts.grossAmount||staff+company<=0||staff+company>=bookTotal) {
+                    return showAlert('부분 납부 금액 확인','직원분·회사분을 각각 미상환액 이내로 입력하고, 합계를 감액 전 납부액과 맞춰 주세요. 전액을 처리할 때는 최종 납부를 선택하세요.');
+                }
+                bookYesu=staff;bookMigigeub=company;
+                allocations=[{month:allocations[0].month,employee:staff,company}];
+            }
+            if (ctx.insuranceBook.version) insurance={kind:partial?'partial':'final',allocations,version:ctx.insuranceBook.version,gross:paymentAmounts.grossAmount};
 
             if (bookTotal === 0 && totalAmt > 0) return showAlert("오류", "먼저 [장부 조회] 버튼을 눌러 부채 내역을 불러오세요.");
 
-            const diff = paymentAmounts.grossAmount - bookTotal;
+            const diff = partial ? 0 : paymentAmounts.grossAmount - bookTotal;
 
             if (bookYesu > 0) entries.push({ Date: fDate, Type: '부채', Account: '예수금', Description: `${finalDesc} (직원분 상환)`, Debit: bookYesu, Credit: 0, Project: project, Evidence_Type: '금융거래' });
             if (bookMigigeub > 0) entries.push({ Date: fDate, Type: '부채', Account: '미지급비용', Description: `${finalDesc} (회사분 상환)`, Debit: bookMigigeub, Credit: 0, Project: project, Evidence_Type: '금융거래' });
@@ -9739,7 +9792,7 @@ async function buildAccountingManualEntry(ctx,current,draft) {
 
     if (!entries.length) return showAlert("알림", "전표 항목이 없습니다.");
 
-    return {mode:'journal',date:fDate,project:project||'본사',lines:entries.map(row=>({
+    return {mode:'journal',date:fDate,project:project||'본사',...(insurance?{insurance}:{}),lines:entries.map(row=>({
         type:row.Type,account:row.Account,memo:row.Description,debit:row.Debit,credit:row.Credit,evidence:row.Evidence_Type
     }))};
 }
@@ -11198,7 +11251,7 @@ function loadHistory(options = {}) {
 // As with the filing guide, share only requests for code, never users or business data.
 const accountingFeatureScripts = Object.freeze({
     bank: ['accounting_bank_compare_v1_2.js', 'sha384-+oNSxGYEzHB27HcYVRcvcVL2Ck3gOq/muhTR8vibdDbxt7ownOnbnRDyhr8BNO4A', () => typeof window.CoopBankCompare?.open === 'function'],
-    ledger: ['/erp/accounting_ledger_actions_v1_2.js?v=cf-6754060c70a8f9357f0d4591e1b26c7e', 'sha384-BBabgA69mDx13eGDPGtbBcfjffDihXPpIoBOaA69qaik8QDXmP1uIjlcsS/g8htl', () => typeof window.CoopLedgerActions?.create==='function'],
+    ledger: ['/erp/accounting_ledger_actions_v1_3.js?v=cf-d66d49684b84583f5f979e694f1613d6', 'sha384-vJvWssLixrQRjhFlvly1jnGVFFokQ3woawc++g7j3Zje03uQmEKTM+sJWJzimvg7', () => typeof window.CoopLedgerActions?.create==='function'],
     report: ['accounting_report_save.js?v=1.0.0', 'sha384-AzLhwgwH2GCLUoGPmH84klNCeErIK1TS80qvB89ZFoXhSOEMec79STufobsxF1kw', () => window.AccountingReportSave?.version === '1.0.0']
 });
 const accountingFeatureReads = new Map();
@@ -11274,11 +11327,12 @@ function getAccountingLedgerActionsUI() {
         current:(kind,scope)=>accountingReadScopeCurrent(scope),render:renderAccountingLedgerActions,
         confirm:(message,title)=>window.CoopDialog.confirm(message,{title}),
         getUndo:getLastAutoSyncUndo,clearUndo:id=>{if(getLastAutoSyncUndo()?.ordinary_origin===id)clearLastAutoSyncUndo();},
-        refresh:(kind,scope)=>{
+        refresh:(kind,scope,result)=>{
             if(!accountingReadScopeCurrent(scope))return;
             void refreshDashboard();
             if(kind==='undo'){void loadHistory();void loadApprovalUnclassifiedQueue({refresh:true});}
             else if(kind==='insurance')void refreshInsurancePendingSummary();
+            else if(kind==='entry' && currentInsuranceBook() && result?.state!=='saved') void fetchLiabilitySum();
         }
     });
     return accountingLedgerActionsUI;
@@ -12713,8 +12767,49 @@ async function runInsurancePendingSettlement() {
 
 let insuranceBookResult = null, insuranceBookAutoAmount = null;
 function paintInsuranceBook(message, amount = '—') {
-    document.getElementById('txtBookVal').textContent = amount;
-    document.getElementById('txtDetailVal').textContent = message;
+    const value=document.getElementById('txtBookVal'),detail=document.getElementById('txtDetailVal');
+    if(value) value.textContent = amount;
+    if(detail) detail.textContent = message;
+}
+function syncManualInsurancePaymentKind() {
+    const partial=document.getElementById('insurancePaymentKind')?.value==='partial';
+    const fields=document.getElementById('insurancePartialFields');
+    if(fields)fields.hidden=!partial;
+    for(const id of ['insurancePartialEmployee','insurancePartialCompany']){
+        const node=document.getElementById(id);
+        if(node)node.disabled=!partial;
+    }
+}
+
+function normalizeManualInsuranceBasis(summary,basis,coop) {
+    if (basis?.coop_id!==coop||!Array.isArray(basis.rows)||basis.rows.length!==summary.months.length
+        ||!/^[a-f0-9]{32}$/.test(basis.version||'')) throw Error('장부 상태를 확인하지 못했습니다. 다시 조회해 주세요.');
+    const byMonth=new Map(basis.rows.map(row=>[row.ym,row]));
+    const status=[],allocations=[];
+    let blocked='',bookYesu=0,bookMigigeub=0,closed=0;
+    for(const month of summary.months){
+        const ref=byMonth.get(month),due=summary.byMonth[month];
+        const paidEmployee=Number(ref?.employee),paidCompany=Number(ref?.company);
+        if(!ref || !due || ![paidEmployee,paidCompany,due.employee,due.company].every(n=>Number.isSafeInteger(n)&&n>=0))
+            throw Error('장부 상태를 확인하지 못했습니다. 다시 조회해 주세요.');
+        const employee=due.employee-paidEmployee,company=due.company-paidCompany;
+        const correction=Number(ref.corrections)>0 ? ' · 정정 전표 있음' : '';
+        if(ref.review || employee<0 || company<0 || !ref.accounted || (correction && !ref.closed)){
+            blocked='정정되었거나 귀속월을 확인하지 못한 전표가 있습니다. 장부에서 기존 전표를 먼저 확인해 주세요.';
+            status.push(`${month} 확인 필요${correction}`);
+        }else if(ref.closed||(employee+company===0&&paidEmployee+paidCompany>0)){
+            closed++;
+            status.push(`${month} 기납부${correction}`);
+        }else{
+            if(paidEmployee+paidCompany>0)status.push(`${month} 부분 납부`);
+            allocations.push({month,employee,company});bookYesu+=employee;bookMigigeub+=company;
+        }
+    }
+    if(!blocked && closed)blocked=closed===summary.months.length
+        ?'이미 납부·장부 반영된 귀속월입니다. 잘못 반영했다면 장부에서 기존 전표를 확인해 주세요.'
+        :'기납부 월이 포함되어 있습니다. 남은 귀속월만 선택해서 다시 조회해 주세요.';
+    if(!blocked && bookYesu+bookMigigeub===0)blocked='조회한 귀속월에 상환할 장부 잔액이 없습니다.';
+    return {bookYesu,bookMigigeub,blocked,allocations,version:basis.version,review:status.some(s=>s.includes('확인 필요')),status};
 }
 function insuranceBookRangeChanged() {
     cancelAccountingRead('insurance-book');
@@ -12735,29 +12830,54 @@ function fetchLiabilitySum() {
     if (!start || !end) return;
     const startYm = normalizeAccountingYm(start.value);
     const endYm = normalizeAccountingYm(end.value || start.value);
-    if (!startYm || !endYm || endYm < startYm) return paintInsuranceBook('귀속 시작월과 종료월을 확인하세요.');
+    if (!startYm || !endYm || endYm < startYm) {
+        insuranceBookResult=null;
+        return paintInsuranceBook('귀속 시작월과 종료월을 확인하세요.');
+    }
     const months = listAccountingMonthRange(startYm, endYm);
     if (months.at(-1) !== endYm) return paintInsuranceBook('조회할 귀속월 범위를 줄여 주세요.');
     const field = document.getElementById('inputAmount');
     const scope = accountingReadScope('tabForm', { valid: () => document.getElementById('specialMode')?.value === 'insurance'
         && document.getElementById('payTargetMonthStart') === start && document.getElementById('payTargetMonthEnd') === end
         && normalizeAccountingYm(start.value) === startYm && normalizeAccountingYm(end.value || start.value) === endYm });
-    return runAccountingRead('insurance-book', JSON.stringify([scope.identity,startYm,endYm]), scope,
-        read => getInsuranceLiabilitySummaryByMonths(months, read), ({ data, error }) => {
-            if (error) return paintInsuranceBook(error.message || '장부를 불러오지 못했습니다. 다시 조회해 주세요.');
-            const bookYesu = Number(data.totalYesu), bookMigigeub = Number(data.totalMigigeub), total = Number(data.totalBook);
-            insuranceBookResult = { scope, bookYesu, bookMigigeub };
-            paintInsuranceBook(`[${data.periodLabel}] 예수금 ${bookYesu.toLocaleString()}원 · 미지급비용 ${bookMigigeub.toLocaleString()}원`, total.toLocaleString() + '원');
+    const retry=document.getElementById('insuranceBookRead');
+    const expo=!!window.ExpoRuntimeBridge;
+    return runAccountingRead('insurance-book', JSON.stringify([scope.identity,startYm,endYm]), scope, async read=>{
+        if(expo)return getInsuranceLiabilitySummaryByMonths(months, read);
+        const [summary,basis]=await Promise.all([
+            getInsuranceLiabilitySummaryByMonths(months,read),
+            window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(_supabase.rpc('erp_accounting_insurance_payment_basis',
+                {p_coop:scope.owner.coop_id,p_months:months},{get:true}),signal),{signal:read.controller.signal})
+        ]);
+        if(summary.error||summary.cancelled)return summary;
+        if(basis.error)throw Error('납부 장부를 확인하지 못했습니다. 다시 조회해 주세요.');
+        return {data:summary.data,basis:basis.data};
+    }, ({ data, error, basis }) => {
+            if (error) {
+                if(retry)retry.textContent='다시 조회';
+                return paintInsuranceBook(error.message || '장부를 불러오지 못했습니다. 다시 조회해 주세요.');
+            }
+            const result=expo
+                ? {bookYesu:Number(data.totalYesu),bookMigigeub:Number(data.totalMigigeub),status:[]}
+                : normalizeManualInsuranceBasis(data,basis,scope.owner.coop_id);
+            const {bookYesu,bookMigigeub}=result,total=bookYesu+bookMigigeub;
+            insuranceBookResult = {scope,...result};
+            if(retry)retry.textContent='장부 조회';
+            const detail=[`[${data.periodLabel}]`,...result.status,result.blocked || `예수금 ${bookYesu.toLocaleString()}원 · 미지급비용 ${bookMigigeub.toLocaleString()}원`];
+            paintInsuranceBook(detail.join(' · '),result.review?'—':total.toLocaleString() + '원');
             const written = ERPNumberInput.raw(field.value);
             if (written === '' || (insuranceBookAutoAmount?.start === start && insuranceBookAutoAmount.field === field && insuranceBookAutoAmount.value === written)) {
-                field.value = total;
+                field.value = result.blocked ? '' : total;
                 insuranceBookAutoAmount = { start, field, value: ERPNumberInput.raw(field.value) };
                 syncInsuranceAutoDebitDiscountUI();
             }
-        }, message => paintInsuranceBook(message), { start: () => {
+        }, message => {
+            if(retry && scope.valid())retry.textContent='다시 조회';
+            paintInsuranceBook(message);
+        }, { start: () => {
             insuranceBookResult = null;
             paintInsuranceBook('장부를 조회하고 있습니다.');
-        }, cancel: () => { if (scope.valid()) paintInsuranceBook('이 귀속월의 장부를 조회하세요.'); } });
+        }, cancel: () => { if (scope.valid()) paintInsuranceBook('이 귀속월의 장부를 조회하세요.'); }, timeout:10000 });
 }
 </script>
 <div class="modal fade" id="capitalLinkModal" tabindex="-1" aria-labelledby="capitalLinkTitle" aria-hidden="true">
