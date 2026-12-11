@@ -143,6 +143,7 @@ void (async () => {
   const total = (items,key) => items.reduce((sum,x)=>sum+(Number.isFinite(Number(x[key]))?Number(x[key]):0),0);
   const trees = value => (Number(value)>0?'약 ':'')+n(value,'그루');
   const energyParts = value => window.CoopEnergyUnitFormat?.formatParts(value);
+  const highlightEnergyUnit = node => window.CoopEnergyUnitFormat?.highlightUnit?.(node);
   const exactEnergy = parts => parts?.scaled ? parts.exactKwhText : null;
   function energyPair(label,value,fallback='0 kWh') {
     const parts=energyParts(value);
@@ -167,13 +168,15 @@ void (async () => {
   }
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   function updateAmount(node,next,roll=false,exact) {
-    if(exact!==undefined)setExactEnergy(node,exact);
+    const energy=exact!==undefined;
+    if(energy)setExactEnergy(node,exact);
     const old=node.textContent;
     if(old===next)return;
+    const write=()=>{node.textContent=next;if(energy)highlightEnergyUnit(node);};
     const formatted=/^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)([^\d].*|)$/;
     const before=formatted.exec(old),after=formatted.exec(next);
     if(!roll||reducedMotion.matches||!before||!after||before[1]!==after[1]||before[3]!==after[3]){
-      node.textContent=next;return;
+      write();return;
     }
     const [wasInt,wasFraction='']=before[2].split('.');
     const [nextInt,nextFraction='']=after[2].split('.');
@@ -203,9 +206,10 @@ void (async () => {
     }
     contents.append(after[3]);
     node.replaceChildren(contents);
+    if(energy)highlightEnergyUnit(node);
     const firstReel=node.querySelector('.scope-reel');
     if(firstReel)setTimeout(()=>{
-      if(node.contains(firstReel))node.textContent=next;
+      if(node.contains(firstReel))write();
     },360);
   }
   function status(message='',error=false) {
@@ -948,7 +952,7 @@ void (async () => {
     const list=el('dl',undefined,'mini');
     for (const [label,value,exact] of pairs) {
       const card=el('div'),amount=el('dd',value);
-      if(exact!==undefined){amount.dataset.energyValue='';setExactEnergy(amount,exact);}
+      if(exact!==undefined){amount.dataset.energyValue='';setExactEnergy(amount,exact);highlightEnergyUnit(amount);}
       card.append(el('dt',label),amount);list.append(card);
     }
     return list;
@@ -1174,7 +1178,7 @@ void (async () => {
         const parts=energyParts(coop.estimated_kwh);
         const chip=el('span','햇빛 '+(parts?.text ?? '0 kWh'),'mini-chip');
         chip.dataset.scopeAmount='';chip.dataset.energyValue='';
-        setExactEnergy(chip,exactEnergy(parts));chips.append(chip);
+        setExactEnergy(chip,exactEnergy(parts));highlightEnergyUnit(chip);chips.append(chip);
       }
       card.append(head);
       if(meta.length) card.append(el('p',meta.join(' · '),'coop-meta'));

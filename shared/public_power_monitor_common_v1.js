@@ -109,7 +109,10 @@
           if (parts?.scaled) value.title = parts.exactKwhText;
           else value.removeAttribute('title');
         }
-        if (unit) unit.textContent = '(' + (parts?.unit ?? 'kWh') + ')';
+        if (unit) {
+          unit.textContent = '(' + (parts?.unit ?? 'kWh') + ')';
+          global.CoopEnergyUnitFormat?.highlightUnit?.(unit);
+        }
       });
       const count = doc.getElementById('power-stat-operating-count');
       if (count) count.textContent = formatted(values[3]);
@@ -166,7 +169,10 @@
           .forEach(([label, value, exactKwh]) => {
             const group = element('div');
             const reading = element('dd', '', value);
-            if (exactKwh) reading.title = exactKwh;
+            if (exactKwh) {
+              reading.title = exactKwh;
+              global.CoopEnergyUnitFormat?.highlightUnit?.(reading);
+            }
             group.append(element('dt', '', label), reading);
             details.append(group);
           });

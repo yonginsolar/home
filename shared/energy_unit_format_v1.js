@@ -34,5 +34,17 @@
     return kwh === null ? fallback : exact.format(kwh) + ' kWh';
   }
 
-  root.CoopEnergyUnitFormat = Object.freeze({ formatParts, formatText, formatExactKwh });
+  function highlightUnit(node) {
+    // The suffix may follow existing animated digits. Do not replace them or the title.
+    const tail = node.lastChild;
+    const suffix = tail?.nodeType === 3 && /(^|[ (])([MG])Wh\)?$/.exec(tail.data);
+    if (!suffix) return;
+    const at = suffix.index + suffix[1].length;
+    const prefix = node.ownerDocument.createElement('span');
+    prefix.className = 'coop-energy-unit-prefix';
+    prefix.dataset.energyPrefix = prefix.textContent = suffix[2];
+    tail.replaceWith(tail.data.slice(0, at), prefix, tail.data.slice(at + 1));
+  }
+
+  root.CoopEnergyUnitFormat = Object.freeze({ formatParts, formatText, formatExactKwh, highlightUnit });
 })(window);

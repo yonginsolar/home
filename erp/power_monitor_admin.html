@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.4.6 | 발전량 표시 단위 자동 전환 -->
+<!-- Version: v1.4.7 | 발전량 단위 접두 문자 강조 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.4.6 | 발전소 관리');</script>
+  <script>console.log('[버전] v1.4.7 | 발전소 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -164,6 +164,7 @@
   <link href="/erp/power_plant_workspace_v2.css?v=1.0.0" rel="stylesheet" integrity="sha384-Xddip62WVPhqH0WGUA0SfoYRxeeXEWiClVl0R5qyj1avlc+MATB0VOysUF0KwDaM" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="./energy_village_v2.css?v=2.0.0" integrity="sha384-+T9r95LU7AY1Yz3UXg2Us6vGwdWVogljMX2xgUNxeYZbg3mHdjR+5WBtgwOHREgO" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/energy_unit_format_v1.css?v=cf-9bdb20eea71938df300c0c3ede4ab9c7" integrity="sha384-vvhuFnztxai+DrXR+nGGgliK9R/F/zIWkxyOULzj3pX0bVrxN67zHsnWsDf7ZwXR" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 <body data-erp-readable="workspace" class="erp-page-power-monitor erp-ui-v2" data-erp-mobile-task="monitor">
@@ -482,8 +483,8 @@
   </div>
 
   <script src="/shared/plant_presentation_v1.js?v=1.0.0" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous"></script>
-  <script src="/shared/energy_unit_format_v1.js?v=cf-4e8cac3b2ef3d0d0e862c1d301c8c57f" integrity="sha384-fs4RG1z+QGoYtV2SMT3IsRMZs3VdKJk+k5PN0Kf3O/TDc0SBLntle24pffwuIDfE" crossorigin="anonymous"></script>
-  <script src="/erp/power_plant_workspace_v2.js?v=cf-947153b9e1c5410c44797e02453cbd62" integrity="sha384-W0IPI3kP/cZENBfcguJR+swMQhtoT0xhpdg4HMmt4StNJWu0UrFn5Jn3XTi5yrMb" crossorigin="anonymous"></script>
+  <script src="/shared/energy_unit_format_v1.js?v=cf-a4b28c30ccd7833031c75cacfd7b1502" integrity="sha384-H0L0a1cwBstKrpj7xTMPd+KX+RxdIxNALxlTZStiya/sUaIMRhH/sm3z5qkG5X+D" crossorigin="anonymous"></script>
+  <script src="/erp/power_plant_workspace_v2.js?v=cf-a8630dff8ea987b8f115b86bc9793795" integrity="sha384-l2DOmX2yJMVpsH2/elcYb9D+swG6dDQNW3ad6iYIPPIphAttP0cmmyVsr2ry/mjL" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/power_monitor_import_v1_1.js?v=cf-d812f2aca55cdb2ad077fb076e0366f6" integrity="sha384-uwRoLuV7/77sMEDN6Bf4bso2GPResXziydv1jhGvkTMnWJNpDzPlfIc6FOdQqrfQ" crossorigin="anonymous"></script>
   <script src="platform_expo_list_visibility.js?v=1.0.0" integrity="sha384-jQfX74BjJ0bQC4PpPyaBxDVW4rttEgTzmEVSK8aTj3FM5kVJiOotLX2deehG3X1X" crossorigin="anonymous"></script>
@@ -604,7 +605,10 @@
 
     function writeReading(node, reading) {
       node.textContent = reading.text;
-      if (reading.exact) node.title = reading.exact;
+      if (reading.exact) {
+        node.title = reading.exact;
+        window.CoopEnergyUnitFormat?.highlightUnit?.(node);
+      }
       else node.removeAttribute('title');
     }
 
@@ -1014,6 +1018,7 @@
           </table>
         </div>
         <div class="mobile-plant-list">${mobileCards}</div>`;
+      content.querySelectorAll('[data-live-field][title]').forEach((node) => window.CoopEnergyUnitFormat?.highlightUnit?.(node));
       content.querySelectorAll('.plant-mapping-select').forEach((select) => select.addEventListener('change', markDirty));
       content.querySelectorAll('.plant-completion-checkbox').forEach((checkbox) => checkbox.addEventListener('change', markDirty));
       content.querySelectorAll('.plant-info-editor').forEach((button) => button.addEventListener('click', () => {

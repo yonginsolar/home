@@ -13,7 +13,7 @@
   function writeToday(node,m){
     const parts=root.CoopEnergyUnitFormat?.formatParts(metric(m,'today_kwh'));
     node.textContent=`${provider(m.provider)} · 오늘 ${parts?.text ?? '—'}`;
-    if(parts?.scaled)node.title=parts.exactKwhText;
+    if(parts?.scaled){node.title=parts.exactKwhText;root.CoopEnergyUnitFormat?.highlightUnit?.(node);}
     else node.removeAttribute('title');
     return node;
   }
