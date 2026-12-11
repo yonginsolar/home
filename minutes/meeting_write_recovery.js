@@ -1,4 +1,4 @@
-/* Version v1.0.0. Memory-only request identity; never an authority cache. */
+/* Version v1.0.1. Memory-only request identity; never an authority cache. */
 export function createMeetingWriteRecovery({call, owner, confirmPrevious=async()=>false, uuid=()=>crypto.randomUUID(), deadline=15000}) {
   const pending=new Map();
   const scope=(who,action,target)=>JSON.stringify([who.userId,who.coopId,action,target]);
@@ -16,14 +16,36 @@ export function createMeetingWriteRecovery({call, owner, confirmPrevious=async()
     if(reply.error)throw reply.error;
     return reply.data;
   }
-  async function execute(action,packageId,body,{target=packageId,before,after,retainSuccess=false,current=()=>true}={}) {
+  async function accept(entry,slot,reply,retainSuccess,previousInput){
+    if(!reply?.found)throw error('처리 결과를 아직 확인하지 못했습니다. 다시 확인해 주세요.','MEETING_WRITE_UNKNOWN');
+    if(identity(await owner())!==identity(entry.who))throw error('계정이나 조합이 바뀌었습니다. 원래 계정에서 처리 결과를 다시 확인해 주세요.','MEETING_WRITE_STALE');
+    if(entry.after){const afterReply=await bounded(()=>entry.after(reply.result,entry));if(afterReply?.error)throw afterReply.error;}
+    entry.result=reply.result;
+    if(!retainSuccess)pending.delete(slot);
+    return {data:reply.result,error:null,previousInput};
+  }
+  const differentInput=(entry,inputKey)=>entry.inputKey!=null&&inputKey!=null&&entry.inputKey!==inputKey;
+  async function recover(action,target,{inputKey,current=()=>true}={}) {
+    const who=await owner(),slot=scope(who,action,target),entry=pending.get(slot);
+    if(!entry)return null;
+    if(entry.running)return {data:null,error:error('이전 요청을 확인하는 중입니다. 잠시 뒤 다시 확인해 주세요.','MEETING_WRITE_UNKNOWN')};
+    if(!current())return {data:null,error:error('다른 화면으로 이동했습니다.','MEETING_WRITE_STALE')};
+    entry.running=(async()=>{
+      const reply=await invoke(entry,true);
+      if(!current())throw error('다른 화면으로 이동했습니다.','MEETING_WRITE_STALE');
+      if(!reply?.found)return null; // An unconfirmed write keeps its exact request and File.
+      return accept(entry,slot,reply,true,differentInput(entry,inputKey));
+    })().catch(e=>({data:null,error:e})).finally(()=>{entry.running=null;});
+    return entry.running;
+  }
+  async function execute(action,packageId,body,{target=packageId,before,after,retainSuccess=false,inputKey=null,current=()=>true}={}) {
     const who=await owner();
     if(!who.userId||!who.coopId)throw error('로그인과 현재 조합을 다시 확인해 주세요.','MEETING_ACCESS_DENIED');
     const slot=scope(who,action,target),serialized=JSON.stringify(body);
     let entry=pending.get(slot);
     if(entry?.running)return entry.running;
     const previous=!!entry;
-    if(!entry){entry={action,packageId,key:uuid(),body:JSON.parse(serialized),serialized,who,before,after};pending.set(slot,entry);}
+    if(!entry){entry={action,packageId,key:uuid(),body:JSON.parse(serialized),serialized,who,before,after,inputKey};pending.set(slot,entry);}
     const changed=entry.serialized!==serialized;
     entry.running=(async()=>{
       // First resolve an earlier attempt before considering any newer input.
@@ -37,12 +59,7 @@ export function createMeetingWriteRecovery({call, owner, confirmPrevious=async()
         if(!current()||identity(await owner())!==identity(who))throw error('계정·조합이나 화면이 바뀌어 이전 준비를 중단했습니다.','MEETING_WRITE_STALE');
         reply=await invoke(entry,false);
       }
-      if(!reply?.found)throw error('처리 결과를 아직 확인하지 못했습니다. 다시 확인해 주세요.','MEETING_WRITE_UNKNOWN');
-      if(identity(await owner())!==identity(who))throw error('계정이나 조합이 바뀌었습니다. 원래 계정에서 처리 결과를 다시 확인해 주세요.','MEETING_WRITE_STALE');
-      if(entry.after){const afterReply=await bounded(()=>entry.after(reply.result,entry));if(afterReply?.error)throw afterReply.error;}
-      entry.result=reply.result;
-      if(!retainSuccess)pending.delete(slot);
-      return {data:reply.result,error:null,previousInput:changed};
+      return accept(entry,slot,reply,retainSuccess,entry.inputKey!=null&&inputKey!=null?differentInput(entry,inputKey):changed);
     })().catch(e=>{
       // Only an explicit SQL validation/authorization/conflict reply is definitive.
       // HTTP/network/timeout/cancellation keep the same key and exact body/File.
@@ -51,7 +68,7 @@ export function createMeetingWriteRecovery({call, owner, confirmPrevious=async()
     }).finally(()=>{entry.running=null;});
     return entry.running;
   }
-  return {execute,acknowledge:async(action,target,id)=>{const who=await owner(),slot=scope(who,action,target),entry=pending.get(slot);
+  return {execute,recover,acknowledge:async(action,target,id)=>{const who=await owner(),slot=scope(who,action,target),entry=pending.get(slot);
     if(entry?.result?.id===id && !entry.running)pending.delete(slot);},
     hasPending:async(action,target)=>{const who=await owner();return pending.has(scope(who,action,target));}};
 }

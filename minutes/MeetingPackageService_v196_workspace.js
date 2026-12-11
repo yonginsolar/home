@@ -1,10 +1,10 @@
 /*
-Version: v1.9.7
-Change: 2026-12-10 - Read current print metadata and bound fallback signing per file.
+Version: v1.9.8
+Change: 2026-12-11 - Reconcile saved PDF uploads before acting on a new edit basis.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=cf-f5eb253568a5f31ce150634cab6e44cb';
-import { createMeetingWriteRecovery } from './meeting_write_recovery.js?v=1.0.0';
+import { createMeetingWriteRecovery } from './meeting_write_recovery.js?v=cf-54b8597d0ac27175871d84a633f9153c';
 const documentEdits = createMeetingDocumentEdits((name,body)=>supabase.rpc(name,body));
 async function writeOwner() {
   const session=await supabase.auth.getSession(), runtime=await getRuntime();
@@ -178,6 +178,24 @@ async function getPackage(id, options = {}) {
   return { data:error ? null : {...sections.data,package:pack.data||null,agendaLock:lock.error ? null : lock.data},error };
 }
 
+const pdfFingerprints=new WeakMap();
+async function pdfAttachmentFingerprint(file){
+  let result=pdfFingerprints.get(file);
+  if(!result){
+    result=file.arrayBuffer().then(bytes=>crypto.subtle.digest('SHA-256',bytes))
+      .then(hash=>Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join(''));
+    pdfFingerprints.set(file,result);
+    result.catch(()=>pdfFingerprints.delete(file));
+  }
+  const sha256=await result;
+  return {sha256,inputKey:JSON.stringify([file.name,file.size,sha256])};
+}
+async function recoverPdfAttachment(packageId,file,anchor,current){
+  const target=packageId+':'+anchor;
+  if(!await writes.hasPending('pdf_add',target)||!current())return null;
+  const {inputKey}=await pdfAttachmentFingerprint(file);
+  return writes.recover('pdf_add',target,{inputKey,current});
+}
 async function uploadPdfAttachment(packageId, file, payload, current) {
   const runtime = await getRuntime();
   const session = await supabase.auth.getSession();
@@ -189,11 +207,10 @@ async function uploadPdfAttachment(packageId, file, payload, current) {
   if (file.size < 1 || file.size > 20 * 1024 * 1024) {
     return { data: null, error: new Error('PDF 파일은 20MB 이하만 첨부할 수 있습니다.') };
   }
-  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
-  const sha256=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+  const {sha256,inputKey}=await pdfAttachmentFingerprint(file);
   return writes.execute('pdf_add',packageId,{...payload,original_filename:file.name,file_size:file.size,sha256},{
     target:packageId+':'+payload.insert_after_chapter_id,
-    retainSuccess:true,
+    retainSuccess:true,inputKey,
     current,
     before:async entry=>{
       pdfFiles.set(entry.key,file); // Exact original File is retained across retries.
@@ -465,6 +482,7 @@ export const MeetingPackageService = {
   listAuditChangeRequests,
   recordAuditChangeRequest,
   uploadPdfAttachment,
+  recoverPdfAttachment,
   acknowledgePdfAttachment,
   deletePdfAttachment,
   pendingPdfCleanups,

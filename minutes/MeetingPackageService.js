@@ -4,7 +4,7 @@ Change: 2026-12-05 - Pass a cancellation signal to optional picker reads.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=cf-f5eb253568a5f31ce150634cab6e44cb';
-import { createMeetingWriteRecovery } from './meeting_write_recovery.js?v=1.0.0';
+import { createMeetingWriteRecovery } from './meeting_write_recovery.js?v=cf-54b8597d0ac27175871d84a633f9153c';
 const documentEdits = createMeetingDocumentEdits((name,body)=>supabase.rpc(name,body));
 async function writeOwner() {
   const session=await supabase.auth.getSession(), runtime=await getRuntime();

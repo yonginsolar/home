@@ -5,7 +5,7 @@ Change: 2026-12-11 - 회의 요약, 조건부 경고, 문서 도구 통합.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
-import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-4027cb0a3a0ab758b5c14cd0c83d6961';
+import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-7352ace65407acb5ba2f8e7035269972';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
@@ -5251,6 +5251,14 @@ async function addPdfAttachment(file) {
   const owner = pdfActionOwner();
   const epoch=documentEditEpoch;
   const current=()=>pdfActionStillCurrent(owner,anchor)&&state.activeDocument==='MATERIALS'&&epoch===documentEditEpoch;
+  const prior=await MeetingPackageService.recoverPdfAttachment(owner.packageId,file,anchor,current);
+  if(!current())return;
+  if(prior?.error)throw prior.error;
+  if(prior?.data){
+    invalidateMeetingPdfContext();
+    await finishPdfAttachment(prior,draftKey,draft,owner,anchor,current,true);
+    return;
+  }
   const { inspectPdfFile } = await getPdfRenderer();
   if (!current()) return;
   const inspected = await inspectPdfFile(file);
@@ -5272,14 +5280,17 @@ async function addPdfAttachment(file) {
   const title = String(file.name || '첨부 자료').replace(/\.pdf$/i, '').trim() || '첨부 자료';
   const existing = activeChapterPdfAttachments();
   invalidateMeetingPdfContext();
-  const { data, error, previousInput } = await MeetingPackageService.uploadPdfAttachment(state.current.id, file, {
+  const result = await MeetingPackageService.uploadPdfAttachment(state.current.id, file, {
     title,
     insert_after_chapter_id: anchor,
     page_count: inspected.pageCount,
     sort_order: existing.length ? Math.max(...existing.map(row => Number(row.sort_order || 0))) + 1 : 0,
     expected_pdf_revision:basis.pdf_revision,expected_material_revision:basis.material_revision
   },current);
-  if (error) throw error;
+  if (result.error) throw result.error;
+  await finishPdfAttachment(result,draftKey,draft,owner,anchor,current,false);
+}
+async function finishPdfAttachment({data,previousInput},draftKey,draft,owner,anchor,current,recovered){
   if (!current()) return;
   if(!previousInput && pendingPdfDrafts.get(draftKey)===draft)pendingPdfDrafts.delete(draftKey);
   const previous=state.pdfAttachments.findIndex(row=>row.id===data.id);
@@ -5294,7 +5305,9 @@ async function addPdfAttachment(file) {
     renderBoardAnnexLinks();
     if(!state.documentDirty&&!state.pendingDocuments.has('MATERIALS'))window.ErpWorkspaceResume?.checkpoint?.($('documentEditor'));
   }
-  const message=previousInput?'이전 PDF 첨부 결과를 확인했습니다. 새로 선택한 파일은 그대로 남겨두었습니다.':`「${title}」 ${inspected.pageCount}쪽을 ${anchor === 'board-materials' ? '이사회 회의자료' : '이 챕터'} 뒤에 붙였습니다.`;
+  const message=previousInput?'이전 PDF 첨부 결과를 확인했습니다. 새로 선택한 파일은 그대로 남겨두었습니다.'
+    :recovered?'이미 저장된 PDF를 확인했습니다. 다시 첨부하지 않았습니다.'
+    :`「${data.title}」 ${data.page_count}쪽을 ${anchor === 'board-materials' ? '이사회 회의자료' : '이 챕터'} 뒤에 붙였습니다.`;
   await boardPublicationSaved(message,owner);
 }
 

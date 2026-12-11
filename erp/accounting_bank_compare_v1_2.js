@@ -119,16 +119,7 @@
   return total;
  }
  async function loadLedger(client,coop,start,end,current){
-  const all=[];let total=null,editable=false;
-  for(let offset=0;offset<=50000;offset+=500){
-   if(!current())throw new Error('대상이 변경되었습니다. 다시 열어 주세요.');
-   const r=await client.rpc('erp_get_bank_compare_rows',{p_start:start,p_end:end,p_offset:offset});
-   if(r.error)throw new Error('장부 조회 권한과 연결 상태를 확인해 주세요.');
-   const d=r.data;if(!current()||d?.coop_id!==coop||d.offset!==offset||d.page_size!==500||!Array.isArray(d.items)||!Number.isSafeInteger(d.total)||d.total>50000||d.total<0)throw new Error('장부 자료를 다시 불러와 주세요.');
-   if(total!==null&&total!==d.total)throw new Error('장부가 조회 중 변경되었습니다. 다시 비교해 주세요.');total=d.total;editable=d.editable===true;
-   if(d.items.length!==Math.min(500,Math.max(0,total-offset)))throw new Error('장부 일부를 읽지 못했습니다. 기간을 줄여 다시 확인해 주세요.');
-   all.push(...d.items);if(all.length===total)return {rows:all,editable};
-  }throw new Error('조회 기간을 줄여 주세요.');
+  return loadPeriods(client,coop,[{start,end}],current);
  }
  const patterns={date:/거래일|거래일시|일자|날짜/,deposit:/입금|맡기신|받으신/,withdrawal:/출금|찾으신|보내신/,description:/적요|입금자|내용|거래내역|내통장.*메모|메모/};
  function columns(row){return Object.fromEntries(Object.entries(patterns).map(([key,re])=>[key,row.findIndex(v=>re.test(String(v??'')))]));}
@@ -193,10 +184,18 @@
   return periods;
  }
  async function loadPeriods(client,coop,periods,current){
-  const rows=[];let editable=true;
-  for(const period of periods){const data=await loadLedger(client,coop,period.start,period.end,current);editable=editable&&data.editable;
-   rows.push(...data.rows);if(rows.length>50000)throw new Error('장부 후보가 5만 건을 넘습니다. 파일을 나누어 대조해 주세요.');
-  }return {rows,editable};
+  if(!current())throw new Error('대상이 변경되었습니다. 다시 열어 주세요.');
+  const read=signal=>{
+   const request=client.rpc('erp_get_bank_compare_snapshot',{p_periods:periods});
+   return signal?host.ERPReadDeadline.query(request,signal):request;
+  };
+  const r=host.ERPReadDeadline?await host.ERPReadDeadline.run(read,{timeoutMs:15000}):await read();
+  if(r.error?.message==='BANK_COMPARE_TOO_MANY')throw new Error('장부 후보가 5만 건을 넘습니다. 파일을 나누어 대조해 주세요.');
+  if(r.error)throw new Error('장부 조회 권한과 연결 상태를 확인해 주세요.');
+  const d=r.data;
+  if(!current()||d?.coop_id!==coop||!Array.isArray(d.items)||!Number.isSafeInteger(d.total)||d.total!==d.items.length||d.total>50000)
+   throw new Error('장부 자료를 다시 불러와 주세요.');
+  return {rows:d.items,editable:d.editable===true};
  }
  function workbookFile(bytes,name){
   let input=bytes,type='array';

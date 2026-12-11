@@ -15,7 +15,7 @@ Change: 2026-11-21 - 용인 추천인 여러 명 선택.
 <script src="shared/member_identity_claim.js?v=1.0.2" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.98">
+  <meta name="signup-screen-version" content="1.0.99">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -690,6 +690,7 @@ resolveSignupAuthInitialStateReady = resolve;
 
 const SIGNUP_ALERT_RECEIPT_KEY='signup_alert_receipt_v1';
 let signupAlertCheck=null;
+const signupAlertAttemptsHere=new Set();
 function signupAlertSaved(scope) {
     try {
         const saved=JSON.parse(sessionStorage.getItem(SIGNUP_ALERT_RECEIPT_KEY)||'null');
@@ -705,36 +706,42 @@ function putSignupAlertSaved(value) {
         else sessionStorage.removeItem(SIGNUP_ALERT_RECEIPT_KEY);
     }catch(_){}
 }
-async function callSignupAlert(memberUuid,opts={}) {
+async function callSignupAlert(memberUuid,opts={},parentSignal=null) {
     const controller=new AbortController();
     const timeout=window.setTimeout(()=>controller.abort(),10000);
+    const abort=()=>controller.abort();
+    parentSignal?.addEventListener('abort',abort,{once:true});
     try {
+        if(parentSignal?.aborted)throw Error('SIGNUP_ALERT_CONTEXT_CHANGED');
         const {data,error}=await _supabase.functions.invoke('erp-member-request-alert',{
             body:{eventType:'signup',memberUuid,...opts},signal:controller.signal
         });
         if(error||data?.ok!==true)throw Error('NOTICE_RECEIPT_UNAVAILABLE');
         return data;
-    }finally{window.clearTimeout(timeout);}
+    }finally{window.clearTimeout(timeout);parentSignal?.removeEventListener('abort',abort);}
 }
 async function recoverSignupAlert(scope=signupIdentityScope()) {
     if(!scope.key||scope.key==='contact-only'||!scope.coop||!isCurrentSignupIdentity(scope))return;
     const saved=signupAlertSaved(scope);
     if(!saved||signupAlertCheck?.memberUuid===saved.memberUuid)return;
-    signupAlertCheck=saved;
-    const current=()=>isCurrentSignupIdentity(scope)&&signupAlertSaved(scope)?.memberUuid===saved.memberUuid;
+    const task={memberUuid:saved.memberUuid,controller:new AbortController()},signal=task.controller.signal;
+    signupAlertCheck=task;
+    const current=()=>signupAlertCheck===task&&!signal.aborted&&isCurrentSignupIdentity(scope)
+        &&signupAlertSaved(scope)?.memberUuid===saved.memberUuid;
     try{
-        let result=await callSignupAlert(saved.memberUuid,{resultOnly:true});
+        let result=await callSignupAlert(saved.memberUuid,{resultOnly:true},signal);
         if(!current())return;
-        if(Number(result.retryable_count)>0&&!saved.retryAttempted){
-            putSignupAlertSaved({...saved,retryAttempted:true});
-            await callSignupAlert(saved.memberUuid,{retryConfirmed:true});
+        const key=JSON.stringify([scope.key,scope.coop,saved.memberUuid]);
+        if(Number(result.retryable_count)>0&&!signupAlertAttemptsHere.has(key)){
+            signupAlertAttemptsHere.add(key); // Same view never loops. A new visit checks the actual result again.
+            await callSignupAlert(saved.memberUuid,{retryConfirmed:true},signal);
             if(!current())return;
-            result=await callSignupAlert(saved.memberUuid,{resultOnly:true});
+            result=await callSignupAlert(saved.memberUuid,{resultOnly:true},signal);
         }
         if(current()&&Number(result.sent_count)>0&&!Number(result.retryable_count)&&!Number(result.unknown_count))
             putSignupAlertSaved(null);
     }catch(_){/* No confirmed failure: leave this receipt for a read on the next visit. */}
-    finally{if(signupAlertCheck===saved)signupAlertCheck=null;}
+    finally{if(signupAlertCheck===task)signupAlertCheck=null;}
 }
 async function notifySignupRequestAdmins(memberUuid) {
     const safeMemberUuid=String(memberUuid||'').trim(),scope=signupIdentityScope();
@@ -2240,7 +2247,9 @@ return scope.epoch===signupIdentityEpoch && scope.key===signupIdentityKey && (!s
 }
 function adoptSignupIdentity(session) {
 const next=String(session?.user?.id||'contact-only');
-if(signupIdentityKey!==null&&next!==signupIdentityKey)putSignupAlertSaved(null);
+if(signupIdentityKey!==null&&next!==signupIdentityKey){
+ signupAlertCheck?.controller.abort();signupAlertCheck=null;signupAlertAttemptsHere.clear();putSignupAlertSaved(null);
+}
 signupReferralSession=window.CoopSignupReferral?.sessionId(session)||'';
 if(next===signupIdentityKey){syncSignupReferral();return signupIdentityScope();}
 signupMemberClaim?.suspend();

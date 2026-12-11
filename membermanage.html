@@ -21,7 +21,7 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.302 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.303 | membermanage.html');</script>
 <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous" defer></script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
@@ -2037,6 +2037,10 @@ NO. <span id="infoMemberId">-</span>
 <input type="text" id="editHolder" class="readonly-text" placeholder="예금주" readonly>
 </div>
 <small class="text-muted profile-account-note">* 계좌번호를 수정하지 않으면 기존 정보가 유지됩니다.<br>* 본인 명의의 계좌를 입력해주세요.</small>
+<div class="col-12" id="profileBankConflict" hidden>
+<p class="mb-2" role="status">다른 화면에서 계좌 정보가 바뀌었습니다. 지금 입력한 내용은 남아 있습니다.</p>
+<button id="profileBankReload" type="button" class="btn btn-outline-secondary btn-sm" onclick="reloadPortalProfileBank()">최신 계좌 확인</button>
+</div>
 </div>
 </div>
 </div>
@@ -3339,6 +3343,10 @@ return {
       contact_name:['editContactName'],contact_position:['editContactPosition']}:{})
 };
 }
+const PORTAL_BANK_INPUTS=new Set(['editBankName','editAccountNo','editHolder']);
+function hasPortalBankChanges(values) {
+    return ['bank_name','account_number','account_holder'].some(key=>Object.hasOwn(values||{},key));
+}
 function portalProfilePatch(current,baseline,values,isGroup) {
 const changed=portalProfileChangedInputs(current,baseline),patch={};
 const controls=portalProfileControlGroups(isGroup);
@@ -3400,7 +3408,9 @@ if (state.editing && changed.size) {
         ['editAddrMain','editAddrDetail','detailDisplay'].forEach(id=>changed.add(id));
     if(changed.has('editBizNo'))['bizErrorHidden','bizErrorDisplay'].forEach(id=>changed.add(id));
     if(changed.has('editCorpNo'))['corpErrorHidden','corpErrorDisplay'].forEach(id=>changed.add(id));
-    portalProfileDrafts.set(state.key,{patch:current.filter(([id])=>changed.has(id))});
+    const hasBankDraft=[...PORTAL_BANK_INPUTS].some(id=>changed.has(id));
+    portalProfileDrafts.set(state.key,{patch:current.filter(([id])=>changed.has(id)),hasBankDraft,
+        ...(hasBankDraft?{bankRevision:state.bankRevision,bankConflict:!!state.bankConflict}:{})});
 } else portalProfileDrafts.delete(state.key);
 }
 function isCurrentPortalProfileEditor(state) {
@@ -3414,15 +3424,55 @@ const key = JSON.stringify([owner,String(member.id)]);
 setPortalProfileEditMode(false);
 document.getElementById('editAddrDetail').style.display = 'none';
 ['bizNoError','corpNoError'].forEach(id => document.getElementById(id).classList.add('hidden'));
-const state = {key,owner,member:String(member.id),baseline:portalProfileSnapshot(),editing:false,loadRevision:portalProfileLoadRevision};
+const state = {key,owner,member:String(member.id),baseline:portalProfileSnapshot(),editing:false,loadRevision:portalProfileLoadRevision,
+    bankRevision:member.portal_bank_revision??null,bankConflict:false,bankRefreshing:false};
 portalProfileEditor = state;
 const draft = portalProfileDrafts.get(key);
 if (draft) {
     state.editing = true;
+    if(draft.hasBankDraft){
+      state.bankRevision=draft.bankRevision;
+      state.bankConflict=!!draft.bankConflict||draft.bankRevision!==(member.portal_bank_revision??null);
+    }
     setPortalProfileEditMode(true);
     applyPortalProfileSnapshot([...new Map([...state.baseline,...draft.patch])]);
     syncPortalProfileWriteButton(state);
 }
+syncPortalProfileBankConflict(state);
+}
+function syncPortalProfileBankConflict(state) {
+    const panel=document.getElementById('profileBankConflict'),button=document.getElementById('profileBankReload');
+    if(panel)panel.hidden=!isCurrentPortalProfileEditor(state)||!state.editing||!state.bankConflict;
+    if(button)button.disabled=!!state?.bankRefreshing||portalProfileSaving;
+}
+async function reloadPortalProfileBank() {
+    const state=portalProfileEditor;
+    const current=()=>isCurrentPortalProfileEditor(state)&&state.editing&&!portalProfileSaving;
+    if(!current()||!state.bankConflict||state.bankRefreshing)return;
+    state.bankRefreshing=true;syncPortalProfileBankConflict(state);
+    try{
+      const [,coop]=JSON.parse(state.owner);
+      const {data,error}=await ERPReadDeadline.run(signal=>ERPReadDeadline.query(_supabase.from('coop_members')
+        .select('id,coop_id,bank_name,account_number,account_holder,portal_bank_revision')
+        .eq('coop_id',coop).eq('id',state.member).maybeSingle(),signal));
+      if(!current())return;
+      if(error||data?.id!==state.member||String(data.coop_id)!==String(coop))throw Error('PROFILE_BANK_READ');
+      const tracked=portalProfileSnapshot();
+      showConfirmModal('최신 계좌를 불러올까요? 계좌 입력만 최신 정보로 바뀌고 나머지 초안은 남습니다.',()=>{
+        if(!current()||JSON.stringify(tracked)!==JSON.stringify(portalProfileSnapshot()))return;
+        const bankFields=[['editBankName',data.bank_name||''],['editAccountNo',''],['editHolder',data.account_holder||'']];
+        for(const [id,value] of bankFields)document.getElementById(id).value=value;
+        window.CoopBankChoices?.refresh(document.getElementById('editBankName'));
+        state.baseline=[...new Map([...state.baseline,...bankFields])];
+        state.bankRevision=data.portal_bank_revision??null;state.bankConflict=false;
+        Object.assign(curMem,{portal_bank_revision:state.bankRevision,bank_name:data.bank_name,
+          account_number:MemberInformation.bankAccountDisplay(data),account_holder:data.account_holder});
+        const view=document.getElementById('viewBankBox');
+        if(view)view.textContent=[curMem.bank_name,curMem.account_number,curMem.account_holder].filter(Boolean).join(' ')||'-';
+        retainPortalProfileEdit();syncPortalProfileBankConflict(state);
+      });
+    }catch(_){if(current())showModal('최신 계좌를 불러오지 못했습니다. 입력은 그대로 남아 있습니다.');}
+    finally{state.bankRefreshing=false;if(current())syncPortalProfileBankConflict(state);}
 }
 window.addEventListener('beforeunload', event => {
 retainPortalProfileEdit();
@@ -10326,7 +10376,7 @@ const receipt = await window.CoopWriteReceipt.create('member-profile',[actor,coo
 const rpc = (action,entry,changes) => {
     const request = _supabase.rpc('member_my_profile_write',{
         p_action:action,p_coop:coop,p_member:state.member,p_request:entry.request,
-        ...(action==='save'?{p_changes:{patch:changes}}:{})
+        ...(action==='save'?{p_changes:{patch:changes,...(hasPortalBankChanges(changes)?{bank_revision:state.bankRevision}:{})}}:{})
     });
     return typeof request?.retry==='function'?request.retry(false):request;
 };
@@ -10343,13 +10393,14 @@ return (state.receipt = {read:receipt.read,release:receipt.release,
             const {data,error}=await ERPReadDeadline.run(signal=>ERPReadDeadline.query(rpc('result',entry),signal));
             if(!current())return {state:'cancelled'};
             if(error||data?.request_id!==request)return {state:'unknown',error};
-            return {state:['saved','not_received','processing'].includes(data.state)?data.state:'unknown',entry};
+            return {state:['saved','not_received','processing'].includes(data.state)?data.state:'unknown',entry,data};
         }catch(error){return current()?{state:'unknown',error}:{state:'cancelled'};}
     }});
 }
 
 function syncPortalProfileWriteButton(state) {
     if (!isCurrentPortalProfileEditor(state) || !state.editing) return;
+    syncPortalProfileBankConflict(state);
     if (!state.receipt) {
         void memberProfileReceipt(state).then(()=>syncPortalProfileWriteButton(state)).catch(()=>{});
         return;
@@ -10411,6 +10462,9 @@ try {
             // edits made after sending. Acknowledge just the submitted fields
             // so retainPortalProfileEdit saves only the remaining changes.
             state.baseline=[...new Map([...state.baseline,...sent.inputs])];
+            if(sent.inputs.some(([id])=>PORTAL_BANK_INPUTS.has(id))&&Object.hasOwn(outcome.data||{},'bank_revision')){
+                state.bankRevision=outcome.data.bank_revision??null;state.bankConflict=false;
+            }
             portalProfileSubmitted.delete(state.key);
         }
         memberInformationPortal?.invalidate(curMem);
@@ -10430,6 +10484,7 @@ try {
         showModal('이전 저장 요청이 접수되지 않았습니다. 입력을 확인한 뒤 다시 저장할 수 있습니다.');
     } else if (outcome.state==='rejected') {
         portalProfileSubmitted.delete(state.key);
+        if(outcome.error?.message==='PROFILE_BANK_CHANGED')state.bankConflict=true;
         showModal(outcome.error?.hint || (String(outcome.error?.code)==='42501'
             ?'본인 또는 관리 중인 계정만 수정할 수 있습니다.':'정보를 수정하지 못했습니다. 입력 내용을 확인해 주세요.'));
     } else if (outcome.state==='not_sent') {
@@ -10583,6 +10638,8 @@ const patch=portalProfilePatch(submitted,editState.baseline,{
     contact_name:contactName,contact_position:contactPosition
 },isGroup);
 if (!Object.keys(patch).length)return showModal('변경한 내용이 없습니다.');
+if(editState.bankConflict&&hasPortalBankChanges(patch))
+    return showModal('다른 화면에서 계좌 정보가 바뀌었습니다. 초안을 남겨 두었으니 최신 계좌부터 확인해 주세요.');
 await executePortalProfileWrite(editState,receipt,submitted,patch);
 });
 }
@@ -11424,6 +11481,7 @@ if (ownsPhoneRead) showLoading(false);
     portalProfileDrafts.delete(state.key);
     state.editing = false;
     setPortalProfileEditMode(false);
+    syncPortalProfileBankConflict(state);
 }
 }
 

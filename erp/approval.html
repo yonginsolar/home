@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.215 | approval.html');</script>
+  <script>console.log('[Version] v1.2.216 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -11833,10 +11833,11 @@ function getApprovalNotificationBaseUrl() {
 
 async function sendTelegramApprovalNotification(payload) {
     try {
+        const actor=approvalSubmitActor(),auth=myAuthUserId;
         const targetEmpId = String(payload?.targetEmpId || '').trim();
-        if (!targetEmpId) return { telegramSent: false, notificationSaved: false };
+        if (!targetEmpId||!canUseApprovalNoticeContext(actor)) return { telegramSent: false, notificationSaved: false };
         const erpBaseUrl = getApprovalNotificationBaseUrl();
-        const { data: payloadData, error } = await invokeApprovalEdgeFunction('erp-approval-telegram-dm', {
+        const { data: payloadData, error } = await withApprovalNoticeSignal(signal=>invokeApprovalEdgeFunction('erp-approval-telegram-dm', {
                 mode: 'create_and_dispatch',
                 targetEmpId,
                 title: String(payload?.title || '알림'),
@@ -11845,7 +11846,8 @@ async function sendTelegramApprovalNotification(payload) {
                 meta: payload?.meta && typeof payload.meta === 'object' ? payload.meta : {},
                 erpBaseUrl,
                 retryConfirmed:payload?.retryConfirmed===true
-        }, {current:payload?.current});
+        }, {current:()=>canUseApprovalNoticeContext(actor)&&payload?.current?.()!==false&&!signal.aborted,
+            authUserId:auth,signal}));
         if (error) {
             CoopSafeLog.warn("[telegram] approval notification skipped:", normalizeApprovalEdgeInvokeError(error));
             return { telegramSent: false, notificationSaved: false };
@@ -12668,6 +12670,7 @@ window.onload = async function() {
     _supabase.auth.onAuthStateChange?.((event, session) => {
         if (event !== 'SIGNED_OUT' && (!session?.user?.id || session.user.id === myAuthUserId)) return;
         approvalFormReadInvalidated = true;
+        clearApprovalNoticeRecovery();
         leaveApprovalDraftReads();
         approvalDraftLocalReceipt=null;
         approvalDraftDeletedActor=null;approvalDraftDeletedIds.clear();approvalDraftDetachedEpoch=-1;
@@ -15292,12 +15295,13 @@ function isSessionNearExpiry(session, thresholdMs = 2 * 60 * 1000) {
     return (expiresAtSec * 1000) <= (Date.now() + thresholdMs);
 } // End of isSessionNearExpiry
 
-async function getApprovalFunctionAccessToken(forceRefresh = false) {
+async function getApprovalFunctionAccessToken(forceRefresh = false,expectedUserId='') {
     const { data: authData, error: authError } = await _supabase.auth.getUser().catch(() => ({ data: null, error: null }));
-    if (authError || !authData?.user) return '';
+    if (authError || !authData?.user || (expectedUserId&&authData.user.id!==expectedUserId)) return '';
 
     const { data: sessionData } = await _supabase.auth.getSession().catch(() => ({ data: null }));
     let session = sessionData?.session || null;
+    if(expectedUserId&&session?.user?.id&&session.user.id!==expectedUserId)return '';
     let accessToken = session?.access_token || '';
     const needsRefresh = !!forceRefresh || !accessToken || isSessionNearExpiry(session);
 
@@ -15305,10 +15309,11 @@ async function getApprovalFunctionAccessToken(forceRefresh = false) {
         const { data: refreshedData, error: refreshError } = await _supabase.auth.refreshSession().catch(() => ({ data: null, error: null }));
         if (refreshError || !refreshedData?.session?.access_token) return '';
         session = refreshedData.session;
+        if(expectedUserId&&session?.user?.id!==expectedUserId)return '';
         accessToken = session.access_token || '';
     }
 
-    return accessToken || '';
+    return expectedUserId&&session?.user?.id!==expectedUserId?'':(accessToken || '');
 } // End of getApprovalFunctionAccessToken
 
 function normalizeApprovalEdgeInvokeError(error) {
@@ -15338,7 +15343,7 @@ async function invokeApprovalEdgeFunction(functionName, body, options = {}) {
     }
 
     const ensureSession = async (forceRefresh = false) => {
-        const token = await getApprovalFunctionAccessToken(forceRefresh);
+        const token = await getApprovalFunctionAccessToken(forceRefresh,options.authUserId);
         if (!token) return { ok: false, error: new Error(forceRefresh ? 'AUTH_REFRESH_FAILED' : 'AUTH_SESSION_MISSING') };
         return { ok: true, token };
     };
@@ -15350,6 +15355,7 @@ async function invokeApprovalEdgeFunction(functionName, body, options = {}) {
 
     const buildInvokeOptions = (token) => ({
         body,
+        ...(options.signal?{signal:options.signal}:{}),
         headers: {
             Authorization: `Bearer ${token}`,
             ...(options.erpHost ? {'x-erp-host':options.erpHost} : {})
@@ -18528,7 +18534,26 @@ function ordinaryApprovalCompatConflict(error){
 }
 const APPROVAL_NOTICE_RECOVERY_STORAGE='erp_approval_notice_receipts_v1';
 let approvalNoticeRecoveryTask=null;
+const approvalNoticeControllers=new Set();
+function canUseApprovalNoticeContext(owner=approvalSubmitActor()){
+    return !approvalFormReadInvalidated&&!!myAuthUserId&&!!getApprovalScopedCoopId()
+        &&owner===approvalSubmitActor()&&!window.frameElement?.hidden;
+}
+async function withApprovalNoticeSignal(work){
+    const controller=new AbortController();approvalNoticeControllers.add(controller);
+    try{return await work(controller.signal);}finally{approvalNoticeControllers.delete(controller);}
+}
+function clearApprovalNoticeRecovery(){
+    approvalNoticeRecoveryTask=null;
+    for(const controller of approvalNoticeControllers)controller.abort();
+    approvalNoticeControllers.clear();
+    const panel=document.getElementById('approvalNoticeRecovery');
+    if(panel)panel.hidden=true;
+    document.getElementById('approvalNoticeRecoveryStatus')?.replaceChildren();
+    try{sessionStorage.removeItem(APPROVAL_NOTICE_RECOVERY_STORAGE);}catch(_){}
+}
 function readApprovalNoticeIntents() {
+    if(!canUseApprovalNoticeContext())return [];
     try {
         const saved=JSON.parse(sessionStorage.getItem(APPROVAL_NOTICE_RECOVERY_STORAGE)||'null');
         if(saved?.owner!==approvalSubmitActor()){
@@ -18546,40 +18571,43 @@ function storeApprovalNoticeIntents(items) {
     }catch(_){}
 }
 function rememberApprovalNoticeResult(notificationId,documentId) {
-    if(window.ExpoRuntimeBridge||!myAuthUserId||!getApprovalScopedCoopId())return;
+    if(window.ExpoRuntimeBridge||!canUseApprovalNoticeContext())return;
     const notification=toPositiveDocId(notificationId),document=notification?null:toPositiveDocId(documentId);
     if(!notification&&!document)return;
     const items=readApprovalNoticeIntents().filter(x=>x.notification!==notification||x.document!==document);
     storeApprovalNoticeIntents([{notification,document,at:Date.now()},...items].slice(0,12));
 }
 async function readApprovalNoticeResult(item) {
-    const {data,error}=await window.ERPReadDeadline.run(signal=>{
+    const actor=approvalSubmitActor();
+    const {data,error}=await withApprovalNoticeSignal(parentSignal=>window.ERPReadDeadline.run(signal=>{
+        if(!canUseApprovalNoticeContext(actor)||signal.aborted)throw Error('APPROVAL_CONTEXT_CHANGED');
         let request=_supabase.rpc('erp_my_approval_notice_results',{
             p_notification_id:item.notification||null,p_document_id:item.document||null
         });
         if(typeof request.retry==='function')request=request.retry(false);
         return window.ERPReadDeadline.query(request,signal);
-    });
+    },{signal:parentSignal}));
     if(error||!Array.isArray(data))throw Error('NOTICE_RECEIPT_UNAVAILABLE');
     return data;
 }
 function sendExistingApprovalNotice(notificationId,kind,retryConfirmed=false) {
     const erpHost=window.CoopRouteGuard?.getErpRuntimeHost(window.location)||window.location?.hostname||'';
-    const actor=approvalSubmitActor();
-    return window.ERPReadDeadline.run(signal=>invokeApprovalEdgeFunction('erp-approval-telegram-dm',{
+    const actor=approvalSubmitActor(),auth=myAuthUserId;
+    if(!canUseApprovalNoticeContext(actor))return Promise.resolve({data:null,error:Error('APPROVAL_CONTEXT_CHANGED')});
+    return withApprovalNoticeSignal(parentSignal=>window.ERPReadDeadline.run(signal=>invokeApprovalEdgeFunction('erp-approval-telegram-dm',{
         mode:'dispatch_existing',notificationId,ordinarySubmission:kind==='ordinary',secretaryDecision:kind==='secretary',
         resumeDelivery:kind==='recovery',retryConfirmed,erpBaseUrl:getApprovalNotificationBaseUrl()
-    },{erpHost,retryAuth:false,current:()=>actor===approvalSubmitActor()&&!signal.aborted&&!window.frameElement?.hidden}));
+    },{erpHost,retryAuth:false,authUserId:auth,signal,current:()=>canUseApprovalNoticeContext(actor)&&!signal.aborted}),{signal:parentSignal}));
 }
 async function refreshApprovalNoticeRecovery(retry=false) {
     const panel=document.getElementById('approvalNoticeRecovery');
     const check=document.getElementById('approvalNoticeRecoveryCheck'),again=document.getElementById('approvalNoticeRecoveryRetry');
-    if(!panel||!myAuthUserId||!getApprovalScopedCoopId()||window.ExpoRuntimeBridge)return;
+    if(!panel||!canUseApprovalNoticeContext()||window.ExpoRuntimeBridge)return;
     const owner=approvalSubmitActor(),intents=readApprovalNoticeIntents();
     if(!intents.length){panel.hidden=true;return;}
     if(approvalNoticeRecoveryTask?.owner===owner)return;
     const task={owner};approvalNoticeRecoveryTask=task;
-    const current=()=>approvalNoticeRecoveryTask===task&&owner===approvalSubmitActor()&&!window.frameElement?.hidden;
+    const current=()=>approvalNoticeRecoveryTask===task&&canUseApprovalNoticeContext(owner);
     const status=document.getElementById('approvalNoticeRecoveryStatus');
     const inspect=async()=>{
         const grouped=await Promise.all(intents.map(readApprovalNoticeResult));
@@ -18629,7 +18657,7 @@ async function dispatchOrdinaryApprovalNotification(receipt,retryConfirmed=false
     try {
         if(retryConfirmed){
             const rows=await readApprovalNoticeResult({notification});
-            if(owner!==approvalSubmitActor()||window.frameElement?.hidden
+            if(!canUseApprovalNoticeContext(owner)
                 ||!rows.some(x=>x.state==='not_sent'&&x.retryable===true))
                 return {ok:true,appNotificationSaved:true,telegramSent:rows.some(x=>x.state==='accepted')};
         }
@@ -19620,7 +19648,7 @@ function showApprovalSubmitCompleted(actor,firstApproverName,kind,notificationRe
 }
 
 function renderApprovalDeliveryReceipt(status,rows,current,successText) {
-    if(!current())return;
+    if(!current()||!canUseApprovalNoticeContext())return;
     const items=(rows||[]).filter(Boolean);
     const ready=items.filter(row=>row.deliveryState==='not_sent'&&typeof row.retry==='function');
     status.textContent=items.some(item=>item.simulation)?'🔔 시연 알림 · 실제로 전송하지 않았어요.'
@@ -19633,7 +19661,7 @@ function renderApprovalDeliveryReceipt(status,rows,current,successText) {
     const retry=document.createElement('button');
     retry.type='button';retry.className='btn btn-sm btn-outline-secondary ms-2';retry.textContent='미발송 알림 다시 보내기';
     retry.addEventListener('click',async()=>{
-        if(!current()||retry.disabled)return;
+        if(!current()||!canUseApprovalNoticeContext()||retry.disabled)return;
         retry.disabled=true;status.textContent='미발송이 확인된 알림을 다시 보내는 중입니다…';
         const next=await Promise.all(items.map(row=>ready.includes(row)?row.retry().catch(()=>null):row));
         renderApprovalDeliveryReceipt(status,next,current,successText);
