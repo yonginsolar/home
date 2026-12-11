@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.213 | approval.html');</script>
+  <script>console.log('[Version] v1.2.214 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -11835,7 +11835,8 @@ async function sendTelegramApprovalNotification(payload) {
                 message: String(payload?.message || ''),
                 linkUrl: String(payload?.linkUrl || 'approval.html'),
                 meta: payload?.meta && typeof payload.meta === 'object' ? payload.meta : {},
-                erpBaseUrl
+                erpBaseUrl,
+                retryConfirmed:payload?.retryConfirmed===true
         }, {current:payload?.current});
         if (error) {
             CoopSafeLog.warn("[telegram] approval notification skipped:", normalizeApprovalEdgeInvokeError(error));
@@ -11849,7 +11850,9 @@ async function sendTelegramApprovalNotification(payload) {
             };
         }
         return {
-            telegramSent: payloadData?.sent !== false,
+            telegramSent: payloadData?.sent === true,
+            retryable: payloadData?.delivery_state === 'not_sent' && payloadData?.retryable === true,
+            deliveryState: payloadData?.delivery_state || '',
             simulation: payloadData?.simulation === true && payloadData?.sent === false,
             notificationSaved: Number(payloadData?.notification_id || 0) > 0
         };
@@ -11867,37 +11870,18 @@ async function createNotification(targetEmpId, title, message, linkUrl, meta = n
             safeMeta.event_key = buildApprovalNotificationEventKey(targetEmpId, title, linkUrl, safeMeta);
         }
 
-        const dispatchResult = await sendTelegramApprovalNotification({
-            targetEmpId,
-            title,
-            message,
-            linkUrl,
-            meta: safeMeta,
-            current
-        });
-        if (!current()) return { ok: false, telegramSent: false, fallbackInserted: false };
-        if (dispatchResult.simulation) return { ok:true, simulation:true, telegramSent:false, fallbackInserted:false, appNotificationSaved:false };
-        if (!dispatchResult.notificationSaved) {
-            const { error: insertError } = await _supabase
-                .from('erp_notifications')
-                .insert({
-                    user_emp_id: targetEmpId,
-                    title: title || '알림',
-                    message: message || '',
-                    type: 'approval',
-                    link_url: linkUrl || 'approval.html',
-                    meta: safeMeta,
-                    created_by: myInfo?.emp_id || null
-                });
-            if (insertError) throw insertError;
-            return { ok: true, telegramSent: false, fallbackInserted: true, appNotificationSaved: true };
-        }
-        return {
-            ok: true,
-            telegramSent: dispatchResult.telegramSent,
-            fallbackInserted: false,
-            appNotificationSaved: true
+        const dispatch=async(retryConfirmed=false)=>{
+            if(!current())return {ok:false,telegramSent:false};
+            const result=await sendTelegramApprovalNotification({
+                targetEmpId,title,message,linkUrl,meta:safeMeta,current,retryConfirmed,
+            });
+            if(!current())return {ok:false,telegramSent:false};
+            return {ok:!!(result.notificationSaved||result.simulation),telegramSent:result.telegramSent,
+                simulation:result.simulation,appNotificationSaved:result.notificationSaved,
+                deliveryState:result.deliveryState,
+                retry:result.retryable?()=>dispatch(true):null};
         };
+        return await dispatch();
     } catch (e) {
         CoopSafeLog.warn("[notification] createNotification failed:", e);
         return { ok: false, telegramSent: false, fallbackInserted: false, error: e };
@@ -11914,7 +11898,7 @@ function buildApprovalSubmitNotice(firstApproverName, notificationResult) {
         return `상신이 완료되었습니다.\n${firstRoleLabel}: ${safeApproverName}\nTelegram ${requestLabel} 알림을 전송했습니다.`;
     }
     if (result?.ok && result?.telegramSent === false && (result?.appNotificationSaved === true || result?.fallbackInserted === true)) {
-        return `상신이 완료되었습니다.\n${firstRoleLabel}: ${safeApproverName}\nTelegram 전송은 실패했고 앱 알림만 저장했습니다.`;
+        return `상신이 완료되었습니다.\n${firstRoleLabel}: ${safeApproverName}\n앱 알림은 저장되었습니다. Telegram 발송 결과는 별도로 확인해 주세요.`;
     }
     if (result?.ok && result?.telegramSent === false && result?.fallbackInserted === false) {
         return `상신이 완료되었습니다.\n${firstRoleLabel}: ${safeApproverName}\n알림 전송 상태를 확인하지 못했습니다.`;
@@ -18530,14 +18514,17 @@ function ordinaryApprovalCompatMessage(review){
 function ordinaryApprovalCompatConflict(error){
     return error?.code==='PT423'&&error?.details==='APPROVAL_TRANSITION_REVIEW_REQUIRED';
 }
-async function dispatchOrdinaryApprovalNotification(receipt) {
+async function dispatchOrdinaryApprovalNotification(receipt,retryConfirmed=false) {
     if(!toPositiveDocId(receipt?.notification_id))return {ok:true,appNotificationSaved:true,telegramSent:false};
     try {
         const erpHost=window.CoopRouteGuard?.getErpRuntimeHost(window.location)||window.location?.hostname||'';
         const {data,error}=await invokeApprovalEdgeFunction('erp-approval-telegram-dm',{
-            mode:'dispatch_existing',ordinarySubmission:true,notificationId:receipt.notification_id,erpBaseUrl:getApprovalNotificationBaseUrl()
+            mode:'dispatch_existing',ordinarySubmission:true,notificationId:receipt.notification_id,erpBaseUrl:getApprovalNotificationBaseUrl(),retryConfirmed
         },{erpHost});
         if(!error&&data?.ok===true&&data?.sent===true)return {ok:true,telegramSent:true,appNotificationSaved:true};
+        if(!error&&data?.delivery_state==='not_sent'&&data?.retryable===true)
+            return {ok:true,telegramSent:false,appNotificationSaved:true,deliveryState:'not_sent',
+                retry:()=>dispatchOrdinaryApprovalNotification(receipt,true)};
         // An opaque provider result is not a reason to send or insert another alert.
         if(error||data?.skipped==='already_sent_or_locked')return {ok:true,telegramSent:false,fallbackInserted:false};
     }catch(_){return {ok:true,telegramSent:false,fallbackInserted:false};}
@@ -19515,12 +19502,30 @@ function showApprovalSubmitCompleted(actor,firstApproverName,kind,notificationRe
         :'Telegram 결재 요청 알림을 전송하는 중입니다…';
     document.getElementById('alertBody').append(status);
     modal.addEventListener('hidden.bs.modal',()=>status.remove(),{once:true});
-    void notificationResult.then(result=>{
-        if(window.ExpoRuntimeBridge||actor!==approvalSubmitActor()||!status.isConnected||window.frameElement?.hidden)return;
-        status.textContent=result?.telegramSent===true?`Telegram ${kind} 알림을 전송했습니다.`
-            :result?.appNotificationSaved===true||result?.fallbackInserted===true
-                ?'Telegram 전송은 실패했고 앱 알림만 저장했습니다.':'알림 전송 상태를 확인하지 못했습니다.';
+    const current=()=>!window.ExpoRuntimeBridge&&actor===approvalSubmitActor()&&status.isConnected&&!window.frameElement?.hidden;
+    void notificationResult.then(result=>renderApprovalDeliveryReceipt(status,[result],current,`Telegram ${kind} 알림을 전송했습니다.`));
+}
+
+function renderApprovalDeliveryReceipt(status,rows,current,successText) {
+    if(!current())return;
+    const items=(rows||[]).filter(Boolean);
+    const ready=items.filter(row=>row.deliveryState==='not_sent'&&typeof row.retry==='function');
+    status.textContent=items.some(item=>item.simulation)?'🔔 시연 알림 · 실제로 전송하지 않았어요.'
+        :items.length&&items.every(item=>item.telegramSent===true)?successText
+        :ready.length?`미발송이 확인된 알림 ${ready.length}건만 다시 보낼 수 있습니다.`
+        :items.length&&items.every(item=>item.appNotificationSaved===true)
+            ?'앱 알림은 저장되었습니다. Telegram 발송 결과를 확인하지 못한 알림은 다시 보내지 않습니다.'
+            :'알림 전송 상태를 확인하지 못했습니다.';
+    if(!ready.length)return;
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='btn btn-sm btn-outline-secondary ms-2';retry.textContent='미발송 알림 다시 보내기';
+    retry.addEventListener('click',async()=>{
+        if(!current()||retry.disabled)return;
+        retry.disabled=true;status.textContent='미발송이 확인된 알림을 다시 보내는 중입니다…';
+        const next=await Promise.all(items.map(row=>ready.includes(row)?row.retry().catch(()=>null):row));
+        renderApprovalDeliveryReceipt(status,next,current,successText);
     });
+    status.append(retry);
 }
 
 function deferApprovalActionWork(current, work, onError) {
@@ -19549,13 +19554,8 @@ function showApprovalActionCompleted(result, notice, inPrintVisit=null) {
     status.textContent='결재 알림을 전송하는 중입니다…';
     document.getElementById('alertBody').append(status);
     document.getElementById('alertModal').addEventListener('hidden.bs.modal',()=>status.remove(),{once:true});
-    void result.notificationTask.then(results=>{
-        if(owner!==getApprovalActionOwner()||!status.isConnected||window.frameElement?.hidden)return;
-        status.textContent=!results?.length||results.some(row=>!row?.ok)?'알림 전송을 확인하지 못했습니다.'
-            :results.some(row=>row.simulation)?'🔔 시연 알림 · 실제로 전송하지 않았어요.'
-            :results.some(row=>row.telegramSent===false)?'Telegram 전송은 실패했고 앱 알림만 저장했습니다.'
-            :'결재 알림을 전송했습니다.';
-    });
+    const current=()=>owner===getApprovalActionOwner()&&status.isConnected&&!window.frameElement?.hidden;
+    void result.notificationTask.then(results=>renderApprovalDeliveryReceipt(status,results,current,'결재 알림을 전송했습니다.'));
 }
 
 async function submitApprovalActionModal() {

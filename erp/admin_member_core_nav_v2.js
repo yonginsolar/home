@@ -17664,6 +17664,9 @@ function renderAppList() {
             } else if (stage === 'refund_payment_pending') {
                 const paymentLabel = usesAdminMemberFullPayoutWorkflow() ? '환급 지급 완료' : '수동 송금 확인';
                 actionBtns = `<button class="btn btn-sm btn-danger fw-bold py-0" onclick="openWithdrawalWorkflowModal('payment', ${app.id})"><i class="bi bi-bank"></i> ${paymentLabel}</button>`;
+            } else if (stage === 'refunded' && !withdrawal.settlement_without_payment
+                && usesAdminMemberFullPayoutWorkflow() && permissionSet.has('accounting.edit')) {
+                actionBtns = `<button class="btn btn-sm btn-outline-primary fw-bold py-0" onclick="openWithdrawalWorkflowModal('payment_correction', ${app.id})">지급일 정정</button>`;
             }
         } else if (app.status === 'pending') {
             statusBadge = `<span class="badge bg-warning text-dark">대기중</span>`;
@@ -18268,6 +18271,7 @@ function hasPendingWithdrawalPayment(owner=proxyWithdrawalOwner()) {
     const state=withdrawalPaymentStore(owner)?.read();
     return !!(state?.entry||state?.blocked);
 }
+let withdrawalConfirmationBasis=null;
 function renderWithdrawalPaymentResult(message='',modalMessage='') {
     const panel=document.getElementById('withdrawalPaymentResult'),owner=proxyWithdrawalOwner();
     const {entry,blocked}=withdrawalPaymentStore(owner)?.read()||{};
@@ -18285,10 +18289,13 @@ function renderWithdrawalPaymentResult(message='',modalMessage='') {
         ||document.getElementById('withdrawalWorkflowAction')?.value!=='payment')return;
     const button=document.getElementById('withdrawalWorkflowSubmit'),date=document.getElementById('withdrawalPaymentDate');
     const feedback=document.getElementById('withdrawalWorkflowFeedback');
-    date.disabled=!!(writing||entry||blocked);
-    button.disabled=!!(writing||checking||blocked);
-    button.textContent=writing?'지급 기록 저장 중…':checking?'지급 결과 확인 중…':entry?'지급 결과 확인':button.dataset.submitText;
-    feedback.textContent=modalMessage||message||caption;
+    const basis=withdrawalConfirmationBasis;
+    const needsBasis=usesAdminMemberFullPayoutWorkflow()&&!entry&&basis?.data?.ready!==true;
+    date.disabled=!!(writing||entry||blocked||needsBasis);
+    button.disabled=!!(writing||checking||blocked||(!entry&&basis?.loading));
+    button.textContent=writing?'지급 기록 저장 중…':checking?'지급 결과 확인 중…':entry?'지급 결과 확인'
+        :basis?.loading?'승인전표 확인 중…':needsBasis?'승인전표 다시 확인':button.dataset.submitText;
+    feedback.textContent=modalMessage||message||caption||basis?.message||'';
     feedback.classList.toggle('d-none',!feedback.textContent);
 }
 function currentWithdrawalPaymentView(fromModal) {
@@ -18340,6 +18347,9 @@ async function submitWithdrawalPaymentRecord(application,withdrawal) {
     const store=withdrawalPaymentStore(owner);
     if(!store||!current()||withdrawalPaymentWriting)return;
     if(hasPendingWithdrawalPayment(owner))return checkWithdrawalPaymentResult(true);
+    if(usesAdminMemberFullPayoutWorkflow()&&withdrawalConfirmationBasis?.data?.ready!==true) {
+        return loadWithdrawalConfirmationBasis();
+    }
     const dateInput=document.getElementById('withdrawalPaymentDate'),date=dateInput.value;
     if(!paymentRecordDate.test(date)||!dateInput.checkValidity()||date>formatAdminMemberKstDate(new Date(),''))
         return myAlert('실제 지급일을 확인해주세요.','warning');
@@ -18376,10 +18386,146 @@ async function submitWithdrawalPaymentRecord(application,withdrawal) {
         }else renderWithdrawalPaymentResult();
     }
 }
-withdrawalWorkflowModalElement?.addEventListener('shown.bs.modal',()=>renderWithdrawalPaymentResult());
+function withdrawalCorrectionStore(owner,withdrawal) {
+    return window.ERPWriteResult.store('coop.withdrawal.correction.result.v1:'+encodeURIComponent(owner)+':'+withdrawal,
+        entry=>entry.withdrawal===withdrawal);
+}
+async function loadWithdrawalConfirmationBasis(resultOnly=false,confirmedMessage='') {
+    const owner=proxyWithdrawalOwner(),visit=withdrawalPaymentVisit,modal=withdrawalWorkflowModalElement;
+    const action=document.getElementById('withdrawalWorkflowAction').value;
+    const withdrawal=document.getElementById('withdrawalWorkflowId').value;
+    if(!owner||!withdrawal||!modal?.classList.contains('show')||!['payment','payment_correction'].includes(action)
+        ||withdrawalConfirmationBasis?.loading)return;
+    const correction=action==='payment_correction';
+    const store=correction?withdrawalCorrectionStore(owner,withdrawal):null;
+    const task={owner,visit,withdrawal,data:null,loading:true,controller:new AbortController(),message:''};
+    withdrawalConfirmationBasis=task;
+    const current=()=>owner===proxyWithdrawalOwner()&&visit===withdrawalPaymentVisit&&modal.classList.contains('show')
+        &&withdrawalConfirmationBasis===task;
+    const feedback=document.getElementById('withdrawalWorkflowFeedback');
+    const button=document.getElementById('withdrawalWorkflowSubmit');
+    const date=document.getElementById('withdrawalPaymentDate');
+    const reason=document.getElementById('withdrawalCorrectionReason');
+    if(!correction)renderWithdrawalPaymentResult();
+    else {
+        feedback.textContent='연결된 지급 전표를 확인하는 중…';feedback.classList.remove('d-none');
+        button.disabled=true;date.disabled=true;reason.disabled=true;
+    }
+    const query=async function(name,args){
+        return window.ERPReadDeadline.run(async signal=>{
+            const {data,error}=await _supabase.rpc(name,args).abortSignal(signal);
+            if(error)throw error;
+            return data;
+        },{signal:task.controller.signal});
+    };
+    const params={p_coop:g_adminMemberRuntime?.coop_id,p_withdrawal:Number(withdrawal)};
+    let pending=null,blocked=false;
+    try {
+        if(!correction) {
+            task.data={ready:(await query('erp_withdrawal_payment_readiness',{p_withdrawal:Number(withdrawal)}))===true};
+            if(task.data?.ready!==true)task.message='연결된 승인전표가 없습니다. 회계에서 반환 승인전표를 반영한 뒤 다시 확인해 주세요.';
+        } else {
+            ({entry:pending,blocked}=store.read());
+            if(pending&&resultOnly) {
+                const status=await query('erp_withdrawal_payment_correction',
+                    {...params,p_action:'result',p_request:pending.request_id});
+                if(!current()||!store.matches(pending))return;
+                if(status?.state==='saved'||status?.state==='not_received'){
+                    if(!store.clear(pending))return;
+                    if(status.state==='saved'){
+                        bootstrap.Modal.getOrCreateInstance(modal).hide();
+                        void refreshApplicationsAfterConfirmedChange(owner);void loadDashboard();
+                        myAlert('지급일 정정과 연결 전표 반영을 확인했습니다.','success');
+                        return;
+                    }
+                    pending=null;
+                    task.message='접수되지 않은 것을 확인했습니다. 현재 지급 전표를 다시 확인해 주세요.';
+                } else task.message='아직 정정 결과를 확인하지 못했습니다. 다시 저장하지 않고 결과만 확인합니다.';
+            }
+            if(pending||blocked) {
+                task.message=task.message||(blocked?'이전 정정 요청을 읽지 못했습니다. 지급 내역을 확인해 주세요.'
+                    :'앞선 정정 요청을 다시 저장하지 않고 결과만 확인합니다.');
+            } else {
+                task.data=await query('erp_withdrawal_payment_correction',{...params,p_action:'preview'});
+                if(!current())return;
+                date.min=task.data?.min_date||'';
+                date.max=formatAdminMemberKstDate(new Date(),'');
+                if(!date.value)date.value=task.data?.payment_date||'';
+                if(task.data?.state==='ready')document.getElementById('withdrawalPaymentNotice').textContent=
+                    `기존 지급일 ${task.data.payment_date} · 지급액 ${Number(task.data.amount).toLocaleString('ko-KR')}원. 날짜 정정은 원전표를 보존하고 취소·재기록 전표로 처리합니다.`;
+                task.message=confirmedMessage||task.message;
+            }
+        }
+    }catch(error){
+        task.message=error?.hint||'전표를 확인하지 못했습니다. 다시 확인해 주세요.';
+    }finally{
+        if(current()){
+            task.loading=false;
+            if(!correction)renderWithdrawalPaymentResult();
+            else {
+                date.disabled=reason.disabled=!!(pending||blocked||task.data?.state!=='ready');
+                button.disabled=!!blocked;
+                button.textContent=pending?'정정 결과 확인':task.data?.state==='ready'?'지급일 정정':'전표 다시 확인';
+                feedback.textContent=task.message;feedback.classList.toggle('d-none',!task.message);
+            }
+        }
+    }
+}
+async function submitWithdrawalDateCorrection() {
+    const basis=withdrawalConfirmationBasis,modal=withdrawalWorkflowModalElement;
+    const owner=proxyWithdrawalOwner(),visit=withdrawalPaymentVisit;
+    const withdrawal=document.getElementById('withdrawalWorkflowId').value;
+    const current=()=>!!owner&&owner===proxyWithdrawalOwner()&&visit===withdrawalPaymentVisit
+        &&basis===withdrawalConfirmationBasis&&modal?.classList.contains('show');
+    if(!owner||!withdrawal||!current()||basis?.loading)return;
+    const store=withdrawalCorrectionStore(owner,withdrawal);
+    if(store.read().entry)return loadWithdrawalConfirmationBasis(true);
+    if(basis?.data?.state!=='ready')return loadWithdrawalConfirmationBasis();
+    const date=document.getElementById('withdrawalPaymentDate'),reason=document.getElementById('withdrawalCorrectionReason');
+    const value=date.value,note=reason.value.trim();
+    if(!paymentRecordDate.test(value)||!date.checkValidity()||value===basis.data.payment_date||!note)
+        return myAlert('변경할 실제 지급일과 정정 사유를 확인해 주세요.','warning');
+    myConfirm(`실제 지급일을 ${basis.data.payment_date}에서 ${value}로 정정하시겠습니까? 기존 전표는 보존됩니다.`,async()=>{
+        if(!current()||basis.loading||date.value!==value||reason.value.trim()!==note)return;
+        const button=document.getElementById('withdrawalWorkflowSubmit');
+        basis.loading=true;date.disabled=reason.disabled=button.disabled=true;
+        let message='';
+        try {
+            const entry=await store.claim({withdrawal},current);
+            if(!entry)return;
+            if(!current()){store.clear(entry);return;}
+            const outcome=await window.ERPWriteResult.send(()=>_supabase.rpc('erp_withdrawal_payment_correction',{
+                p_action:'commit',p_coop:g_adminMemberRuntime?.coop_id,p_withdrawal:Number(withdrawal),p_request:entry.request_id,
+                p_expected:basis.data.version,p_date:value,p_reason:note
+            }));
+            if(outcome.state==='acknowledged'&&outcome.data?.state==='saved'&&outcome.data.request_id===entry.request_id&&store.clear(entry)){
+                if(current()){
+                    bootstrap.Modal.getOrCreateInstance(modal).hide();
+                    void refreshApplicationsAfterConfirmedChange(owner);void loadDashboard();
+                    myAlert('지급일을 정정했습니다.','success');
+                }
+                return;
+            }
+            if(outcome.state==='rejected'||outcome.state==='not_sent'){
+                if(store.clear(entry))message=outcome.error?.hint||'정정하지 못했습니다. 전표를 다시 확인해 주세요.';
+            }
+        }finally{
+            basis.loading=false;
+            if(current())void loadWithdrawalConfirmationBasis(false,message);
+        }
+    });
+}
+withdrawalWorkflowModalElement?.addEventListener('shown.bs.modal',()=>{
+    const action=document.getElementById('withdrawalWorkflowAction').value;
+    renderWithdrawalPaymentResult();
+    if(action==='payment_correction'||(action==='payment'&&usesAdminMemberFullPayoutWorkflow()&&!hasPendingWithdrawalPayment(proxyWithdrawalOwner())))
+        void loadWithdrawalConfirmationBasis();
+});
 withdrawalWorkflowModalElement?.addEventListener('hide.bs.modal',()=>{
     ++withdrawalPaymentVisit;
     if(withdrawalPaymentRead?.fromModal)withdrawalPaymentRead.controller.abort();
+    withdrawalConfirmationBasis?.controller.abort();
+    withdrawalConfirmationBasis=null;
 });
 window.addEventListener('storage',event=>{
     if(event.key===null||event.key.startsWith('coop.dividend.payment.result.v1:'))renderDividendPaymentResult();
@@ -18403,6 +18549,7 @@ function openWithdrawalWorkflowModal(action, applicationId) {
     const config = {
         effect: { title: '탈퇴 효력 처리', submit: '탈퇴 효력 확정' },
         decision: { title: '총회 의결 및 반환액 확정', submit: '반환액 확정' },
+        payment_correction: {title:'출자금 반환 지급일 정정',submit:'지급일 정정'},
         payment: fullWorkflow
             ? { title: '환급 지급 완료', submit: '지급 및 회계 처리 완료' }
             : { title: '수동 송금 확인', submit: '송금 완료 기록' }
@@ -18427,7 +18574,11 @@ function openWithdrawalWorkflowModal(action, applicationId) {
     document.getElementById('withdrawalWorkflowFeedback').classList.add('d-none');
     document.getElementById('withdrawalEffectFields').classList.toggle('d-none', action !== 'effect');
     document.getElementById('withdrawalDecisionFields').classList.toggle('d-none', action !== 'decision');
-    document.getElementById('withdrawalPaymentFields').classList.toggle('d-none', action !== 'payment');
+    document.getElementById('withdrawalPaymentFields').classList.toggle('d-none', !['payment','payment_correction'].includes(action));
+    document.getElementById('withdrawalCorrectionFields').classList.toggle('d-none',action!=='payment_correction');
+    document.getElementById('withdrawalCorrectionReason').value='';
+    if(action==='payment_correction')document.getElementById('withdrawalPaymentDate').value='';
+    document.getElementById('withdrawalPaymentDate').max='';
     const paymentNotice = document.getElementById('withdrawalPaymentNotice');
     if (paymentNotice) {
         paymentNotice.textContent = fullWorkflow
@@ -18477,6 +18628,7 @@ async function submitWithdrawalWorkflow() {
     const withdrawalId = document.getElementById('withdrawalWorkflowId').value;
     const feedback = document.getElementById('withdrawalWorkflowFeedback');
     const submitButton = document.getElementById('withdrawalWorkflowSubmit');
+    if(action==='payment_correction')return submitWithdrawalDateCorrection();
     if(action==='payment')return submitWithdrawalPaymentRecord(document.getElementById('withdrawalWorkflowApplicationId').value,
         document.getElementById('withdrawalWorkflowId').value);
     if(!owner || submitButton.disabled || !['effect','decision'].includes(action))return;

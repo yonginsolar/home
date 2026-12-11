@@ -80,24 +80,15 @@ function cancelPendingMeetingPdfViewers(){
   for(const viewer of meetingPdfViewers)if(viewer.loading)viewer.dispose(true);
 }
 
-function invalidateMeetingPdfContext({keepPrint=null,retainPages=null}={}){
+function invalidateMeetingPdfContext(){
   cancelMeetingPdfWarm();lastPdfWarmKey='';
   const scope=meetingPdfScope;meetingPdfScope=null;
   scope?.controller.abort(pdfAbort());
-  // Retain only version-identical Blobs when a fresh manifest for the
-  // *same* meeting changes. Every identity/permission exit clears all bytes.
-  for(const [key,entry] of meetingPdfPageCache)if(!retainPages?.has(key)){
-    meetingPdfPageCache.delete(key);pdfCachePages-=entry.pages.length;pdfCacheBytes-=entry.bytes;
-  }
+  meetingPdfPageCache.clear();pdfCachePages=0;pdfCacheBytes=0;
   signedUrlCache.clear();signedUrlReads.clear();
   for(const viewer of meetingPdfViewers)viewer.dispose(true);
   if(boardPublicationPreview)closeBoardPublicationPreview();
-  if(keepPrint&&meetingPrintJob===keepPrint){
-    for(const key of keepPrint.preparedAttachments.keys())
-      if(!retainPages?.has(key))keepPrint.preparedAttachments.delete(key);
-    keepPrint.retriedAttachments.clear();
-    revokeMeetingPrintUrls(keepPrint);
-  }else invalidateMeetingPrint();
+  invalidateMeetingPrint();
 }
 
 function activeMeetingPdfScope(owner){
@@ -4646,10 +4637,10 @@ async function readMeetingPrintSnapshot(owner,attempt){
     if(localDraft&&(!sameBody||pdfManifestKey(files)!==pdfManifestKey(state.pdfAttachments)))
       throw Error('MEETING_PRINT_DRAFT_CONFLICT');
     if(!revision&&saved?.id)throw Error('MEETING_PRINT_MATERIAL_CHANGED');
-    if(!revision||localDraft||sameBody&&typeof saved.content_html==='string'){
-      attempt.adoptFiles(files);
+    // The manifest is owned by this print only. The editor's file list is
+    // the baseline the open draft was created against, not a print cache.
+    if(!revision||localDraft||sameBody&&typeof saved.content_html==='string')
       return {files,document:revision&&!localDraft?saved:null};
-    }
     const cached=attempt.pdfScope.printMaterials;
     let document=cached;
     if(printMaterialsKey(document)!==printMaterialsKey(revision)){
@@ -4657,7 +4648,6 @@ async function readMeetingPrintSnapshot(owner,attempt){
       document=await attempt.read(signal=>MeetingPackageService.getPrintMaterials(owner,revision,{signal}));
     }
     if(printMaterialsKey(document)!==printMaterialsKey(revision)||!document.content_html?.trim())throw Error('MEETING_PRINT_MATERIAL_CHANGED');
-    attempt.adoptFiles(files);
     attempt.pdfScope.printMaterials=document;
     return {files,document};
   }catch(error){blockMeetingPdfDenied(error,attempt.pdfScope);throw error;}
@@ -4673,7 +4663,7 @@ function readPrintStylesheet(doc,link,signal){
 
 async function openMeetingPrint({scope,build,chapterId=null}){
   const owner=pdfActionOwner();
-  let pdfScope=activeMeetingPdfScope(owner);
+  const pdfScope=activeMeetingPdfScope(owner);
   invalidateMeetingPrint();
   cancelMeetingPdfIdle();
   const popup=window.open('','_blank');
@@ -4736,14 +4726,6 @@ async function openMeetingPrint({scope,build,chapterId=null}){
     const check=()=>{if(!current())throw pdfAbort();checkMeetingPdfScope(pdfScope,controller.signal);};
     const attempt={get pdfScope(){return pdfScope;},signal:controller.signal,check,
       preparedAttachments:job.preparedAttachments,retriedAttachments:job.retriedAttachments,
-      adoptFiles(files){
-        check();
-        if(pdfManifestKey(files)!==pdfManifestKey(state.pdfAttachments)){
-          invalidateMeetingPdfContext({keepPrint:job,retainPages:new Set(files.map(pdfAttachmentKey))});
-          pdfScope=activeMeetingPdfScope(owner);
-        }
-        state.pdfAttachments=files;
-      },
       createUrl(blob){check();const url=URL.createObjectURL(blob);job.urls.add(url);return url;},
       stage(label,message=`${label} 중…`){check();stage=label;if(status.textContent!==message)status.textContent=message;},
       async read(work,timeoutMs){check();const value=await window.ERPReadDeadline.run(work,{signal:controller.signal,timeoutMs});check();return value;}

@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.252 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.253 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -3305,7 +3305,8 @@ function collectTransIds(entries) {
         .filter(Boolean)));
 }
 
-function isProtectedPayoutTransId(id){return /^(?:WD-RES-|DIV-(?:RES|PAY)-|PTS-(?:RES|PAY)-)/.test(id);}
+function isWithdrawalJournal(id){return /^WD-(?:RES|PAY|FIX)-/.test(id);}
+function isProtectedPayoutTransId(id){return isWithdrawalJournal(id)||/^(?:DIV-(?:RES|PAY)-|PTS-(?:RES|PAY)-)/.test(id);}
 function approvalSyncOrdinaryUndo(plans,confirmedIds,{payrollReceipt,ordinaryOrigin,protectedCount,owner,supportIds=[],restores=[]}={}){
     const candidates=new Set(confirmedIds.filter(id=>!isProtectedPayoutTransId(id)));
     if(protectedCount&&payrollReceipt){
@@ -11955,7 +11956,8 @@ function buildDoubleEntryHistory(rows) {
             transId: group.transId,
             date: String(representative.History_Display_Date ?? representative.Date ?? ''),
             withholdingDates: withholdingHistoryDateLabel(group.transId, group.rows),
-            deleteLocked: group.rows.some(row => row.History_Delete_Locked === true) || /^(CLOSE-|OPEN-|SAL-)/.test(group.transId),
+            withdrawalLinked: isWithdrawalJournal(group.transId)||group.relatedTransIds.some(isWithdrawalJournal),
+            deleteLocked: group.rows.some(row => row.History_Delete_Locked === true) || /^(CLOSE-|OPEN-|SAL-)/.test(group.transId)||isWithdrawalJournal(group.transId),
             description: cleanHistoryDescription(representative.Description || ''),
             rawDescription: accountingHistoryToPlainText(representative.Description || ''),
             execution:group.rows.find(row=>row.Trans_ID===group.transId&&row.expense_execution)?.expense_execution||null,
@@ -12046,14 +12048,14 @@ function renderHistoryDouble(rows, completePage = false) {
         } else if (item.classificationStatus === 'reclass-only') {
             classificationBadge = '<span class="badge text-bg-secondary">재분류 전표</span>';
         }
-        const deleteButton = canPerform('accounting.edit') && !item.deleteLocked && item.actualTransactionCount === 1 && item.transId
+        const deleteButton = canPerform('accounting.edit') && !item.deleteLocked && !item.withdrawalLinked && item.actualTransactionCount === 1 && item.transId
             ? `<button type="button" class="btn btn-sm btn-outline-danger" data-history-process data-trans-id="${safeTransId}" onclick="deleteTxByButton(this)">전표 삭제</button>`
             : '';
         const transMeta = safeRelatedTransIds || safeTransId;
         const dateTransIds = [...new Set([item.transId, ...item.relatedTransIds].filter(Boolean))];
         // The common typo editor changes every row to one date; keep these
         // paired bank postings intact. The existing whole-group relink remains available when deletable.
-        const editButton = canPerform('accounting.edit') && item.transId && !item.withholdingDates
+        const editButton = canPerform('accounting.edit') && item.transId && !item.withholdingDates && !item.withdrawalLinked
             ? `<button class="btn btn-sm btn-outline-primary" data-history-process data-trans-ids="${escapeHtml(JSON.stringify(dateTransIds))}" ${item.execution?'data-execution-locked="true"':''} onclick="editJournalDateByButton(this)">${item.execution?'날짜 수정':'수정'}</button>` : '';
         const withholdingCorrection = item.withholdingDates && deleteButton
             ? '<div class="small mt-1 history-plain-description">납부일 정정은 이 전표를 삭제한 뒤 다시 연동해 주세요.</div>' : '';
@@ -12069,6 +12071,7 @@ function renderHistoryDouble(rows, completePage = false) {
                         ${detailHtml}
                         ${executionHtml}
                         ${withholdingCorrection}
+                        ${item.withdrawalLinked?'<div class="small mt-1">출자금 반환 연결 전표 · 조합원 관리의 업무 신청 관리에서 지급일을 정정할 수 있습니다.</div>':''}
                         ${receiptHtml}
                         ${classificationNote}
                     </div>
@@ -13234,7 +13237,7 @@ function fetchLiabilitySum() {
  </div>
 </div>
 <script src="accounting_money_module.js?v=cf-52a61ce3aa365db33e4d5f31d6d09f2d" integrity="sha384-FdlEcLFQw3RYPcAlZD9j6oi6jfcfuyWioX7sbqyHXLhRVfm4vkJuiUvp9W7+lDxo" crossorigin="anonymous"></script>
-<script src="/erp/accounting_history_v1_1.js?v=cf-65dfe4ece872a77bad6473a63c172141" integrity="sha384-ppGzPtPUvcyPvvyU4wcfAc9XBND6B/21cD31+FCNI3wyEVhaL8uue/KbBacTQKE9" crossorigin="anonymous"></script>
+<script src="/erp/accounting_history_v1_1.js?v=cf-9cd54487ca2ec7744a26631ab9a35e18" integrity="sha384-IpTnmCd5U72ot4rb7qEAUR2Ac81Mmh/dA5LKwG7fHSPtf//nw1elRQILXwxWaq6+" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 </body>
 </html>
