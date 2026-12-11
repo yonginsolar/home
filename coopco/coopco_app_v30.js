@@ -142,8 +142,32 @@ void (async () => {
   const n = (value,unit='') => number.format(Number.isFinite(Number(value))?Number(value):0)+unit;
   const total = (items,key) => items.reduce((sum,x)=>sum+(Number.isFinite(Number(x[key]))?Number(x[key]):0),0);
   const trees = value => (Number(value)>0?'약 ':'')+n(value,'그루');
+  const energyParts = value => window.CoopEnergyUnitFormat?.formatParts(value);
+  const exactEnergy = parts => parts?.scaled ? parts.exactKwhText : null;
+  function energyPair(label,value,fallback='0 kWh') {
+    const parts=energyParts(value);
+    return [label,parts?.text ?? fallback,exactEnergy(parts)];
+  }
+  function setExactEnergy(node,title) {
+    if(!node)return;
+    if(title)node.title=title;
+    else node.removeAttribute('title');
+  }
+  function clearScopeEnergyTitles(){
+    $('dashboard').querySelectorAll('[data-energy-value][title]').forEach(node=>node.removeAttribute('title'));
+  }
+  function restoreScopeEnergyTitles(){
+    if(connectionAmountsMasked)return;
+    setExactEnergy($('generation').querySelector('[data-energy-value]'),exactEnergy(energyParts(total(rows,'estimated_kwh'))));
+    const byCoop=new Map(rows.map(row=>[String(row.coop_id),row]));
+    for(const card of $('coops').children){
+      const row=byCoop.get(card.dataset.coopKey);
+      setExactEnergy(card.querySelector('[data-energy-value]'),exactEnergy(energyParts(row?.estimated_kwh)));
+    }
+  }
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  function updateAmount(node,next,roll=false) {
+  function updateAmount(node,next,roll=false,exact) {
+    if(exact!==undefined)setExactEnergy(node,exact);
     const old=node.textContent;
     if(old===next)return;
     const formatted=/^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)([^\d].*|)$/;
@@ -205,7 +229,7 @@ void (async () => {
       block.style.visibility=masked?'hidden':'';
     }
     $('coop-filter').inert=masked;
-    if(masked)changePlantVisibility(false);
+    if(masked){clearScopeEnergyTitles();changePlantVisibility(false);}
   }
   function refreshConnectedDashboard() {
     const closeReport=$('report').open, closeDetails=$('details').open;
@@ -902,7 +926,10 @@ void (async () => {
     const byKey=new Map(previous.map(card=>[card.dataset.coopKey,card]));
     const skeleton=card=>{
       const clone=card.cloneNode(true);
-      clone.querySelectorAll('[data-scope-amount]').forEach(value=>value.replaceChildren());
+      clone.querySelectorAll('[data-scope-amount]').forEach(value=>{
+        value.replaceChildren();
+        if(value.hasAttribute('data-energy-value'))value.removeAttribute('title');
+      });
       clone.querySelectorAll('[data-shared-plant]').forEach(value=>value.replaceChildren());
       return clone;
     };
@@ -910,7 +937,8 @@ void (async () => {
       const prior=byKey.get(card.dataset.coopKey);
       if(!prior||!skeleton(prior).isEqualNode(skeleton(card)))return card;
       const fresh=card.querySelectorAll('[data-scope-amount]');
-      prior.querySelectorAll('[data-scope-amount]').forEach((amount,i)=>updateAmount(amount,fresh[i].textContent,true));
+      prior.querySelectorAll('[data-scope-amount]').forEach((amount,i)=>updateAmount(amount,fresh[i].textContent,true,
+        amount.hasAttribute('data-energy-value')?fresh[i].getAttribute('title'):undefined));
       return prior;
     });
     if(current.length!==root.childElementCount||current.some((node,i)=>node!==root.children[i]))root.replaceChildren(...current);
@@ -918,8 +946,10 @@ void (async () => {
   }
   function mini(pairs) {
     const list=el('dl',undefined,'mini');
-    for (const [label,value] of pairs) {
-      const card=el('div'); card.append(el('dt',label),el('dd',value)); list.append(card);
+    for (const [label,value,exact] of pairs) {
+      const card=el('div'),amount=el('dd',value);
+      if(exact!==undefined){amount.dataset.energyValue='';setExactEnergy(amount,exact);}
+      card.append(el('dt',label),amount);list.append(card);
     }
     return list;
   }
@@ -1108,13 +1138,13 @@ void (async () => {
       if(value!==null)updateAmount(card.querySelector('.value'),value,roll);
     }
     const gen=[
-      ['함께 만든 햇빛 전기',n(total(rows,'estimated_kwh'),' kWh')],
+      energyPair('함께 만든 햇빛 전기',total(rows,'estimated_kwh')),
       ['온실가스 감축',n(total(rows,'estimated_co2_kg'),' kg CO₂')],
       ['소나무 식재 환산',trees(total(rows,'estimated_trees'))]
     ];
     const amounts=$('generation').querySelectorAll('dd');
     if(amounts.length!==gen.length)$('generation').replaceChildren(mini(gen));
-    else gen.forEach(([,value],i)=>updateAmount(amounts[i],value,roll));
+    else gen.forEach(([,value,exact],i)=>updateAmount(amounts[i],value,roll,exact));
     const urgent=scheduleItems(rows,row=>['총회','대의원총회'].includes(row.category));
     $('urgent').hidden=!urgent.length;
     keepEqualChildren($('urgent-list'),urgent);
@@ -1140,8 +1170,12 @@ void (async () => {
       if(isSocial(coop))head.append(el('span','배당 없음','badge funding-line'));
       const meta=[coop.member_number&&'조합원번호 '+coop.member_number,coop.join_date&&'가입 '+dateOnly(coop.join_date)].filter(Boolean);
       const chips=el('div',undefined,'actions');
-      chips.append(el('span','햇빛 '+n(coop.estimated_kwh,' kWh'),'mini-chip'));
-      chips.firstElementChild.dataset.scopeAmount='';
+      if(!uploaded){
+        const parts=energyParts(coop.estimated_kwh);
+        const chip=el('span','햇빛 '+(parts?.text ?? '0 kWh'),'mini-chip');
+        chip.dataset.scopeAmount='';chip.dataset.energyValue='';
+        setExactEnergy(chip,exactEnergy(parts));chips.append(chip);
+      }
       card.append(head);
       if(meta.length) card.append(el('p',meta.join(' · '),'coop-meta'));
       if(uploaded)card.append(el('p',coop.as_of_date+' 기준 해당 조합이 등록한 요약 자료이며, 이후 변동은 해당 조합 사무국에 확인해 주세요.','coop-meta'));
@@ -1152,7 +1186,7 @@ void (async () => {
       ]:[
         ['출자금',n(coop.capital_amount,'원')],
         ['최근 배당',uploaded&&coop.dividend_amount==null?'미기재':n(coop.dividend_amount,'원')],
-        uploaded?['발전량',coop.estimated_kwh==null?'미기재':n(coop.estimated_kwh,' kWh')]:['활동포인트',n(coop.points,'P')]
+        uploaded?energyPair('발전량',coop.estimated_kwh,coop.estimated_kwh==null?'미기재':'0 kWh'):['활동포인트',n(coop.points,'P')]
       ]));
       if(isSocial(coop)&&coop.funding_as_of_date&&coop.funding_as_of_date!==coop.as_of_date)
         card.append(el('p','펀딩 · '+coop.funding_as_of_date+' 기준','coop-meta'));
@@ -1849,6 +1883,7 @@ void (async () => {
     $('organization').checked=scope.p_include_organization;
   }
   function setScopeBusy(busy) {
+    if(busy)clearScopeEnergyTitles();
     $('dashboard').setAttribute('aria-busy',String(busy));
     $('report-open').disabled=busy;
     drawCoopDetails();
@@ -1923,6 +1958,7 @@ void (async () => {
       $('scope-retry').hidden=false;
       $('scope-error').hidden=false;
       setScopeBusy(false);
+      restoreScopeEnergyTitles();
       if(!rows.length&&$('external-pending').hidden)$('report-open').disabled=true;
     } finally { closePortalRead(run); }
   }
@@ -2176,7 +2212,7 @@ void (async () => {
         ...(known(social,'funding_interest_net')?[['선택 연도 펀딩 이자 지급분(세후)',capitalText(knownMinor(social,'funding_interest_net'))]]:[]),
         ...[['펀딩 이자 세전','funding_interest_gross'],['펀딩 이자 국세','funding_national_tax'],['펀딩 이자 지방소득세','funding_local_tax']]
           .filter(([,key])=>known(social,key)).map(([label,key])=>[label,capitalText(knownMinor(social,key))]),
-        ['함께 만든 햇빛 전기',n(total(items,'estimated_kwh'),' kWh')],
+        energyPair('함께 만든 햇빛 전기',total(items,'estimated_kwh')),
         ['온실가스 감축',n(total(items,'estimated_co2_kg'),' kg CO₂')+' · '+trees(total(items,'estimated_trees'))]
       ]);
       measures.classList.add('report-measures');

@@ -12,6 +12,11 @@
   const number = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== ''))
     && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
   const formatted = value => number(value) === null ? '—' : numberFormat.format(Number(value));
+  const energy = value => global.CoopEnergyUnitFormat?.formatParts(value);
+  const energyDetail = (label, value) => {
+    const parts = energy(value);
+    return [label, parts?.text ?? '—', parts?.scaled ? parts.exactKwhText : null];
+  };
   const kstDay = value => {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('sv-SE', {
@@ -95,11 +100,19 @@
     let disposed = false;
 
     function writeStats(values) {
-      ['power-stat-latest-day-kwh', 'power-stat-month-kwh', 'power-stat-cumulative-kwh', 'power-stat-operating-count']
-        .forEach((id, index) => {
-          const el = doc.getElementById(id);
-          if (el) el.textContent = formatted(values[index]);
-        });
+      ['latest-day', 'month', 'cumulative'].forEach((key, index) => {
+        const value = doc.getElementById('power-stat-' + key + '-kwh');
+        const unit = doc.getElementById('power-stat-' + key + '-unit');
+        const parts = energy(values[index]);
+        if (value) {
+          value.textContent = parts?.valueText ?? '—';
+          if (parts?.scaled) value.title = parts.exactKwhText;
+          else value.removeAttribute('title');
+        }
+        if (unit) unit.textContent = '(' + (parts?.unit ?? 'kWh') + ')';
+      });
+      const count = doc.getElementById('power-stat-operating-count');
+      if (count) count.textContent = formatted(values[3]);
     }
     writeStats([null, null, null, null]);
     if (stamp) stamp.textContent = '발전 현황을 불러오는 중';
@@ -122,7 +135,7 @@
         knownMonths.length && knownMonths.length < plants.length ? '이번 달 누적은 자료가 확인된 발전소만 합산했습니다.' : ''].filter(Boolean).join(' ');
       const fragment = doc.createDocumentFragment();
       if (!plants.length) fragment.append(element('div', 'col-12 text-center py-4', '현재 공개된 운영 발전소가 없습니다.'));
-      plants.forEach(plant => {
+      plants.forEach((plant, index) => {
         const cell = element('div', 'col-lg-6 col-md-6 mb-4');
         const card = element('article', 'public-monitor-plant');
         if (plant.image_url && global.CoopPlantPresentation) {
@@ -148,11 +161,13 @@
         heading.append(icon, title);
         card.append(heading);
         const details = element('dl', 'public-monitor-metrics');
-        [['설비 용량', plant.capacity_kw, 'kW'], ['오늘 발전량', todayValue(plant, today), 'kWh'],
-          ['현재 출력', metric(plant, 'current_kw'), 'kW'], ['누적 발전량', metric(plant, 'lifetime_kwh'), 'kWh']]
-          .forEach(([label, value, unit]) => {
+        [['설비 용량', `${formatted(plant.capacity_kw)} kW`], energyDetail('오늘 발전량', todayValue(plant, today)),
+          ['현재 출력', `${formatted(metric(plant, 'current_kw'))} kW`], energyDetail('누적 발전량', metric(plant, 'lifetime_kwh'))]
+          .forEach(([label, value, exactKwh]) => {
             const group = element('div');
-            group.append(element('dt', '', label), element('dd', '', `${formatted(value)} ${unit}`));
+            const reading = element('dd', '', value);
+            if (exactKwh) reading.title = exactKwh;
+            group.append(element('dt', '', label), reading);
             details.append(group);
           });
         card.append(details);
@@ -172,8 +187,8 @@
           const measure = (value, unit) => value == null ? '—' : `${formatted(value)} ${unit}`;
           const metrics = [
             ['운전 상태', operating], ['설비 용량', measure(number(plant.capacity_kw),'kW')],
-            ['현재 출력', measure(metric(plant,'current_kw'),'kW')], ['오늘 발전량', measure(todayValue(plant,today),'kWh')],
-            ['이번 달 누적', measure(monthValue(plant,now),'kWh')], ['누적 발전량', measure(metric(plant,'lifetime_kwh'),'kWh')],
+            ['현재 출력', measure(metric(plant,'current_kw'),'kW')], energyDetail('오늘 발전량', todayValue(plant, today)),
+            energyDetail('이번 달 누적', months[index]), energyDetail('누적 발전량', metric(plant, 'lifetime_kwh')),
             ['자료 기준', fetched ? `${fetched}${plant.data_state === 'stale' ? ' · 갱신 대기' : ''}` : '수집 대기 중']
           ];
           button.addEventListener('click', event => {

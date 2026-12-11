@@ -10,13 +10,20 @@
   const statusOf=s=>['건설중','건설 중','공사 중'].includes(s)?'공사중':s;
   const metric=(m,k)=>m?.fetched_at&&m.data_state!=='pending'&&m.data_state!=='error'&&readNumber(m[k])!==null?Number(m[k]):null;
   const provider=p=>({nrems:'NREMS',pveyes:'PVEYES'})[p]||p||'수집사 미확인';
+  function writeToday(node,m){
+    const parts=root.CoopEnergyUnitFormat?.formatParts(metric(m,'today_kwh'));
+    node.textContent=`${provider(m.provider)} · 오늘 ${parts?.text ?? '—'}`;
+    if(parts?.scaled)node.title=parts.exactKwhText;
+    else node.removeAttribute('title');
+    return node;
+  }
   function refreshMetrics(host, meters){
     const byId=new Map(meters.map(m=>[String(m.id),m]));
     for(const cell of host.querySelectorAll('[data-plant-meter]')){
       const m=byId.get(cell.dataset.plantMeter);
       if(!m)continue;
       cell.firstElementChild.textContent=`${fmt(metric(m,'current_kw'))} kW`;
-      cell.lastElementChild.textContent=`${provider(m.provider)} · 오늘 ${fmt(metric(m,'today_kwh'))} kWh`;
+      writeToday(cell.lastElementChild,m);
     }
   }
   function source(url){
@@ -97,7 +104,7 @@
       const bar=node('progress');bar.max=6;bar.value=s?.position||0;bar.hidden=!s;bar.setAttribute('aria-label','홈페이지 건립 단계');
       cell(2,node('span',statusLabel(statusOf(p.status)),'plant-status-chip'),node('small',s?`${s.position}/6단계 · ${s.currentTitle} · ${p.progress}%`:'진행률 미입력'),bar);
       const readings=cell(3,m?node('div',`${fmt(metric(m,'current_kw'))} kW`,'fw-semibold'):node('small','모니터 미연결'),
-        m?node('small',`${provider(m.provider)} · 오늘 ${fmt(metric(m,'today_kwh'))} kWh`):node('span'));
+        m?writeToday(node('small'),m):node('span'));
       if(m)readings.dataset.plantMeter=m.id;
       if(m&&onToggle){
         const label=node('label',null,'plant-row-switch'),box=node('input');box.type='checkbox';box.role='switch';

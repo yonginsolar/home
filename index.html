@@ -13,7 +13,7 @@ Change: 2026-11-19 - 화성 메인 배너의 가입 연결만 회원 상태에 �
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.212 | index.html');</script>
+<script>console.log('[Version] v1.0.213 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -1922,6 +1922,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
   <link href="shared/public_power_monitor.css?v=20261007-2" rel="stylesheet">
   <link href="shared/public_generation_trend.css?v=20261112-2" rel="stylesheet">
+  <style>.counts .count-box p .power-stat-unit{display:inline;font:inherit;color:inherit;margin:0;white-space:nowrap}</style>
   <style>[data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
   <style id="hcrec-document-card-layout">
   @media (min-width:768px){
@@ -2178,7 +2179,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
           <div class="col-lg-3 col-md-6 d-md-flex align-items-md-stretch">
             <div class="count-box">
               <i class="bi bi-sun" style="color: #ffc107;"></i> <span id="power-stat-latest-day-kwh">—</span>
-              <p><strong id="power-stat-day-label">최근 발전일 발전량</strong> (kWh)</p>
+              <p><strong id="power-stat-day-label">최근 발전일 발전량</strong> <span class="power-stat-unit" id="power-stat-latest-day-unit">(kWh)</span></p>
             </div>
           </div>
 
@@ -2186,7 +2187,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             <div class="count-box">
               <i class="bi bi-calendar3" style="color: var(--color-primary);"></i>
               <span id="power-stat-month-kwh">—</span>
-              <p><strong>이번 달 누적</strong> (kWh)</p>
+              <p><strong>이번 달 누적</strong> <span class="power-stat-unit" id="power-stat-month-unit">(kWh)</span></p>
             </div>
           </div>
 
@@ -2194,7 +2195,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             <div class="count-box">
               <i class="bi bi-battery-charging" style="color: #2e7d32;"></i>
               <span id="power-stat-cumulative-kwh">—</span>
-              <p><strong>누적 발전량</strong> (kWh)</p>
+              <p><strong>누적 발전량</strong> <span class="power-stat-unit" id="power-stat-cumulative-unit">(kWh)</span></p>
             </div>
           </div>
 
@@ -2704,7 +2705,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <script src="/shared/checked_upload.js?v=20261004-1" defer></script>
   <script src="shared/route_guard.js?v=20260401-1"></script>
   <script src="/shared/plant_presentation_v1.js?v=1.0.0" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous" defer></script>
-  <script src="/shared/public_power_monitor_common_v1.js?v=1" integrity="sha384-r4Q2Etp2tKy3Jfkc4SUoaB0JL1+0WdEnzK2Xn4dz5dJ0CzUf0mnuvAfMzw44HPuN" crossorigin="anonymous" defer></script>
+  <script src="/shared/energy_unit_format_v1.js?v=cf-4e8cac3b2ef3d0d0e862c1d301c8c57f" integrity="sha384-fs4RG1z+QGoYtV2SMT3IsRMZs3VdKJk+k5PN0Kf3O/TDc0SBLntle24pffwuIDfE" crossorigin="anonymous" defer></script>
+  <script src="/shared/public_power_monitor_common_v1.js?v=cf-f68a433cfeb84732a2c1ed16bee1be4a" integrity="sha384-pST7E4xaT448bHEWfL/ypxsCddTOJWWTevSw7LdbM/h/J8n+RuiET6U4gpA0SCgH" crossorigin="anonymous" defer></script>
  <script src="/shared/daily_patch_notes.js?v=20261019-1" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
  <script src="home_patch_note.js?v=20261019-archive-1" integrity="sha384-qhFQPXBQ+Ygvsu0WYSjWUAWODQedztpFhfPJiIK+YGz9vafZ9g3IaKcHLdh9dwWB" crossorigin="anonymous" defer></script>
   <script>
@@ -4822,15 +4824,6 @@ function updatePublicStatsTimestamp(dateLike) {
       el.textContent = formatted ? `실시간 집계 · ${formatted} 기준` : '실시간 집계';
     }
 
-function formatPublicPowerValue(value) {
-      const num = Number(value || 0);
-      if (!Number.isFinite(num)) return '0';
-      return num.toLocaleString('ko-KR', {
-        minimumFractionDigits: num % 1 === 0 ? 0 : 2,
-        maximumFractionDigits: 2
-      });
-    }
-
 function formatPublicPowerDate(value) {
       if (!value) return '';
       const date = new Date(String(value).length <= 10 ? `${value}T00:00:00+09:00` : value);
@@ -4844,16 +4837,20 @@ function formatPublicPowerDate(value) {
     }
 
 function renderPublicPowerStats(stats) {
-      const latestDayEl = document.getElementById('power-stat-latest-day-kwh');
-      const monthEl = document.getElementById('power-stat-month-kwh');
-      const cumulativeEl = document.getElementById('power-stat-cumulative-kwh');
       const operatingEl = document.getElementById('power-stat-operating-count');
       const stampEl = document.getElementById('public-power-stats-timestamp');
-      if (!latestDayEl || !monthEl || !cumulativeEl || !operatingEl || !stampEl) return;
-
-      latestDayEl.innerText = formatPublicPowerValue(stats.latest_day_total_kwh || 0);
-      monthEl.innerText = formatPublicPowerValue(stats.current_month_total_kwh || 0);
-      cumulativeEl.innerText = formatPublicPowerValue(stats.cumulative_total_kwh || 0);
+      if (!operatingEl || !stampEl) return;
+      for (const [key, value] of [['latest-day', stats.latest_day_total_kwh], ['month', stats.current_month_total_kwh], ['cumulative', stats.cumulative_total_kwh]]) {
+        const number = document.getElementById('power-stat-' + key + '-kwh');
+        const unit = document.getElementById('power-stat-' + key + '-unit');
+        const parts = window.CoopEnergyUnitFormat?.formatParts(value);
+        if (number) {
+          number.textContent = parts?.valueText ?? '—';
+          if (parts?.scaled) number.title = parts.exactKwhText;
+          else number.removeAttribute('title');
+        }
+        if (unit) unit.textContent = '(' + (parts?.unit ?? 'kWh') + ')';
+      }
       operatingEl.innerText = Number(stats.operating_plant_count || 0).toLocaleString('ko-KR');
 
 	      const latestDateText = formatPublicPowerDate(stats.latest_generation_date);
@@ -6518,13 +6515,14 @@ function openPlantDetail(id, trigger = document.activeElement) {
         setPublicPlantMapLink('progress-plant-modal-map', plant.location);
         const details = document.getElementById('progress-plant-modal-details');
         details.replaceChildren();
-        for (const [label, value] of rows) {
+        for (const [label, value, exactKwh] of rows) {
             if (!value) continue;
             const row = document.createElement('div');
             const term = document.createElement('dt');
             const description = document.createElement('dd');
             term.textContent = label;
             description.textContent = value;
+            if (exactKwh) description.title = exactKwh;
             if (hwaseong && ['위치','공개 설명','자료 기준'].includes(label)) row.dataset.plantWide = '';
             row.append(term, description);
             details.append(row);
