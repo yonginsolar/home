@@ -18,7 +18,7 @@ const COOPCO_BOOT_ASSETS=new Set([
   '/coopco/coopco_app.js?v=28','/coopco/coopco.css?v=12',
   '/coopco/coopco_app_v29.js?v=1','/coopco/coopco_app_v30.js?v=1',
   '/coopco/coopco_app_v30.js?v=cf-ac33bffa9f1fd3d17b218f5122c41845','/shared/energy_unit_format_v1.js?v=cf-a4b28c30ccd7833031c75cacfd7b1502',
-  '/shared/energy_unit_format_v1.css?v=cf-9bdb20eea71938df300c0c3ede4ab9c7',
+  '/shared/energy_unit_format_v1.css?v=cf-1c6fffb072441504bf7e1ac015382f06',
   '/shared/coop_routes.js?v=1','/shared/member_portal_widgets_v2.js?v=1',
   '/shared/theme.js?v=20261026-focus-2','/shared/member_portal_widgets_v1.js?v=1','/shared/member_portal_widgets_v1.css?v=1',
   '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3','/coopco/coopco_promo_v4.js?v=4',

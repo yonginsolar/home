@@ -1,11 +1,11 @@
 /* Keep the complete unit legible as text; only its scale letter gets color. */
+span.coop-energy-unit-prefix[data-energy-prefix] { display: inline; font: inherit; color: inherit; margin: 0; }
 @media screen {
   :root { --coop-energy-mega: #07695f; --coop-energy-giga: #5536a6; }
   :root:is([data-theme="dark"], [data-bs-theme="dark"]) {
     --coop-energy-mega: #5eead4;
     --coop-energy-giga: #c4b5fd;
   }
-  span.coop-energy-unit-prefix[data-energy-prefix] { display: inline; font: inherit; margin: 0; }
   span.coop-energy-unit-prefix[data-energy-prefix="M"] { color: var(--coop-energy-mega); }
   span.coop-energy-unit-prefix[data-energy-prefix="G"] { color: var(--coop-energy-giga); }
 }
