@@ -1,11 +1,12 @@
-/* Keep the complete unit legible as text; only its scale letter gets color. */
+/* Only the scale letter gets screen emphasis; keep the unit and print layout unchanged. */
 span.coop-energy-unit-prefix[data-energy-prefix] { display: inline; font: inherit; color: inherit; margin: 0; }
 @media screen {
-  :root { --coop-energy-mega: #07695f; --coop-energy-giga: #5536a6; }
+  :root { --coop-energy-mega: #00775c; --coop-energy-giga: #6d28d9; }
   :root:is([data-theme="dark"], [data-bs-theme="dark"]) {
-    --coop-energy-mega: #5eead4;
-    --coop-energy-giga: #c4b5fd;
+    --coop-energy-mega: #32f2c6;
+    --coop-energy-giga: #d6b2ff;
   }
+  span.coop-energy-unit-prefix[data-energy-prefix] { font-weight: 800; }
   span.coop-energy-unit-prefix[data-energy-prefix="M"] { color: var(--coop-energy-mega); }
   span.coop-energy-unit-prefix[data-energy-prefix="G"] { color: var(--coop-energy-giga); }
 }
