@@ -2065,7 +2065,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
           </div>
 
           <div class="col-lg-6 pt-4 pt-lg-0" data-about-photo>
-             <img src="/assets/home-wave1/about-768.webp" srcset="/assets/home-wave1/about-480.webp 480w, /assets/home-wave1/about-768.webp 768w, /assets/home-wave1/about-1200.webp 1200w" sizes="(min-width:1200px) 550px, (min-width:992px) 470px, (min-width:768px) 695px, calc(100vw - 32px)" data-original-src="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/img/about.jpg" width="1600" height="1199" loading="lazy" decoding="async" class="img-fluid" alt="협동조합 소개 이미지" id="about-img-src" style="border-radius:8px; width:100%;">
+             <img hidden loading="lazy" decoding="async" class="img-fluid" alt="협동조합 소개 이미지" id="about-img-src" style="border-radius:8px; width:100%;">
           </div>
         </div>
 
@@ -3282,10 +3282,12 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     }
 
     const isHomePreviewMode = new URLSearchParams(window.location.search).get('home_preview') === '1';
+    let g_homePreviewAboutPhotoRemoved = false;
     if (isHomePreviewMode) {
         document.documentElement.dataset.homePreview = 'true';
         let homePreviewHomeSignature = '', homePreviewInlineSignature = '';
         let homePreviewPendingDraft = null;
+        let homePreviewRevision = -1;
         const homePreviewToolsReady = () => typeof window.CoopTextStyles?.paint === 'function' && typeof window.CoopHomeDisplay?.apply === 'function'
             && (window.parent === window || (typeof window.CoopSitePreview?.apply === 'function'
                 && typeof window.CoopSiteInline?.defer === 'function'
@@ -3298,6 +3300,9 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         };
         const applyHomePreviewDraft = window.applyHomePreviewDraft = (settings) => {
             if (!settings || typeof settings !== 'object') return;
+            const revision = Number.isSafeInteger(settings.preview_revision) ? settings.preview_revision : -1;
+            if (revision < homePreviewRevision) return;
+            homePreviewRevision = revision;
             // "interactive" does not mean deferred tools have executed yet.
             // Keep only the latest snapshot until the required tools are actually ready.
             if (!homePreviewToolsReady()) {
@@ -3307,16 +3312,28 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             homePreviewPendingDraft = null;
             if (window.CoopSiteInline?.defer(settings)) return;
             g_homePreviewDraftApplied = true;
-            const { site_preview, inline_fields, ...home } = settings;
+            const { site_preview, inline_fields, preview_revision, ...home } = settings;
             const homeSignature = JSON.stringify(home), inlineSignature = JSON.stringify([inline_fields, site_preview?.sections]);
             if (homeSignature !== homePreviewHomeSignature) {
                 applyPublicHomeSettings(settings, { reorder: !Array.isArray(site_preview?.sections) });
                 homePreviewHomeSignature = homeSignature;
             }
-            const previewUpdated = window.CoopSitePreview?.apply(settings.site_preview);
+            if (site_preview?.about) g_homePreviewAboutPhotoRemoved = false;
+            const previewUpdated = window.CoopSitePreview?.apply(site_preview);
             if (previewUpdated || inlineSignature !== homePreviewInlineSignature) {
                 window.CoopSiteInline?.refresh(settings.inline_fields, settings.site_preview?.sections, Boolean(previewUpdated));
                 homePreviewInlineSignature = inlineSignature;
+            }
+        };
+        const receiveHomePreviewMessage = (message) => {
+            if (message?.type === 'coop-home-preview-settings') {
+                applyHomePreviewDraft(message.settings);
+            } else if (message?.type === 'coop-home-preview-about-photo-clear' && Number.isSafeInteger(message.revision)
+                && message.revision >= homePreviewRevision) {
+                homePreviewRevision = message.revision;
+                g_homePreviewAboutPhotoRemoved = true;
+                window.CoopSitePreview?.invalidate('about');
+                hidePublicAboutPhoto();
             }
         };
         const resumeHomePreviewDraft = () => {
@@ -3367,14 +3384,13 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         }
         window.addEventListener('message', (event) => {
             if (event.source !== window.parent || !isTrustedHomePreviewOrigin(event.origin)) return;
-            if (event.data?.type !== 'coop-home-preview-settings') return;
-            applyHomePreviewDraft(event.data.settings);
+            receiveHomePreviewMessage(event.data);
         });
         const previewChannelId = new URLSearchParams(window.location.search).get('home_preview_channel');
         if (previewChannelId && typeof BroadcastChannel === 'function') {
             const previewChannel = new BroadcastChannel(`coop-home-preview-${previewChannelId}`);
             previewChannel.addEventListener('message', (event) => {
-                if (event.data?.type === 'coop-home-preview-settings') applyHomePreviewDraft(event.data.settings);
+                receiveHomePreviewMessage(event.data);
             });
             previewChannel.postMessage({ type: 'coop-home-preview-ready' });
         }
@@ -6933,10 +6949,9 @@ function openPlantDetail(id, trigger = document.activeElement) {
             if (g_public_site_context?.coop_name && g_public_site_context.coop_name !== '용인모두의햇빛협동조합') {
                 // Unconfigured cooperatives must not borrow the main cooperative's introduction or photograph.
                 ['about-title', 'about-subtitle', 'about-content', 'about-list'].forEach((id) => document.getElementById(id)?.replaceChildren());
-                const image = document.getElementById('about-img-src');
-                if (image) { window.CoopHomeWaveImages.aboutUrl(image,'',''); image.removeAttribute('src'); image.hidden = true; }
+                const image = hidePublicAboutPhoto();
                 const helper=window.CoopHcrecAbout, columns=document.getElementById('about-content-columns');
-                if(columns&&helper?.matches(g_public_site_context))helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),image,{},'');
+                if(image&&columns&&helper?.matches(g_public_site_context))helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),image,{},'');
                 window.CoopAboutDesign?.paint(columns,document.getElementById('about-content'),document.getElementById('about-list'),'',false);
             }
             return;
@@ -6944,29 +6959,38 @@ function openPlantDetail(id, trigger = document.activeElement) {
         renderPublicAbout(row,{draft:!!preview});
     }
 
+    function hidePublicAboutPhoto() {
+        const image=document.getElementById('about-img-src');
+        if(!image)return null;
+        for(const attr of ['srcset','sizes','src','data-original-src','width','height'])image.removeAttribute(attr);
+        image.hidden=true;
+        image.style.display='none';
+        return image;
+    }
+
     function renderPublicAbout(defaultData, {draft=false} = {}) {
         if (window.CoopSiteInline?.isEditing('about')) return;
 
         // 1. 이미지
         const imgEl = document.getElementById('about-img-src');
+        const source = g_homePreviewAboutPhotoRemoved ? '' : (defaultData.image_url||'');
         const helper=window.CoopHcrecAbout;
         const columns=document.getElementById('about-content-columns');
         const supportsSavedStyle=helper?.supportsPresentation(g_public_site_context)&&Object.keys(helper.sanitize(defaultData.presentation)).length>0;
         if(imgEl&&columns&&(helper?.matches(g_public_site_context)||supportsSavedStyle)){
-            const original=helper.imageUrl(defaultData.image_url,draft);
+            const original=helper.imageUrl(source,draft);
             const display=original?(helper.imageUrl(window.CoopDisplayImages?.display(original),draft)||original):'';
             const shown=window.CoopHomeWaveImages.aboutUrl(imgEl,original,display);
             if(original)imgEl.dataset.originalSrc=original;else delete imgEl.dataset.originalSrc;
             helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),imgEl,defaultData.presentation,shown);
             imgEl.style.display=shown?'block':'none';
         } else if(imgEl) {
-            const source=defaultData.image_url||'';
             const display=source?(window.CoopDisplayImages?.display(source)||source):'';
             const shown=window.CoopHomeWaveImages.aboutUrl(imgEl,source,display);
             if (shown) { imgEl.dataset.originalSrc = source; imgEl.src = shown; }
-            else { imgEl.removeAttribute('src');delete imgEl.dataset.originalSrc; }
-            imgEl.hidden = !defaultData.image_url;
-            imgEl.style.display = defaultData.image_url ? 'block' : 'none';
+            else hidePublicAboutPhoto();
+            imgEl.hidden = !shown;
+            imgEl.style.display = shown ? 'block' : 'none';
         }
 
         // 2. 텍스트
