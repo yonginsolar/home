@@ -164,16 +164,12 @@
         } catch (error) { (await window.CoopDialog.alert(errorMessage(error))); }
         finally { busy = false; button.disabled = false; button.textContent = '상신하기'; }
     }
-    async function process(client, doc, action, reason, notify) {
+    async function process(client, doc, action, reason, queueNotification) {
         const { data, error } = await client.rpc('erp_process_permission_request', { p_doc_id: Number(doc.id), p_action: action, p_comment: String(reason || '') });
         if (error) throw new Error(errorMessage(error));
         const pending = data?.status === '진행중';
-        let notificationFailed = false;
-        if (!data?.replayed) {
-            try { const result = await notify(pending ? data.current_approver : doc.drafter_id, pending ? '결재 요청' : action === '승인' ? '결재 완료' : '결재 반려', pending ? '업무 권한 부여 요청의 다음 결재를 확인해 주세요.' : action === '승인' ? '승인된 업무 권한을 적용했습니다.' : '업무 권한 부여 요청이 반려되었습니다.', 'approval.html?doc=' + doc.id, { doc_id: doc.id }); notificationFailed = !result?.ok; }
-            catch (_) { notificationFailed = true; }
-        }
-        return { ok: true, notice: (pending ? '승인했습니다. 다음 결재자에게 전달되며, 아직 업무 권한은 바뀌지 않습니다.' : action === '승인' ? '승인된 업무 권한을 적용했습니다.' : '반려되었습니다.') + (notificationFailed ? '\n결재 처리는 완료했으나 알림 전송을 확인하지 못했습니다.' : '') };
+        const notificationTask=data?.replayed?null:queueNotification(pending ? data.current_approver : doc.drafter_id, pending ? '결재 요청' : action === '승인' ? '결재 완료' : '결재 반려', pending ? '업무 권한 부여 요청의 다음 결재를 확인해 주세요.' : action === '승인' ? '승인된 업무 권한을 적용했습니다.' : '업무 권한 부여 요청이 반려되었습니다.', 'approval.html?doc=' + doc.id, { doc_id: doc.id });
+        return { ok:true,notificationTask,notice:pending ? '승인했습니다. 다음 결재자에게 전달되며, 아직 업무 권한은 바뀌지 않습니다.' : action === '승인' ? '승인된 업무 권한을 적용했습니다.' : '반려되었습니다.' };
     }
     root.CoopPermissionRequest = { TYPE, load, read, adopt, render, setCategory, preview, submit, process, allowsApprover, lineChanged: update,
         bindLine: (adapter) => { lineUi = adapter; }, bindDocument: (adapter) => { documentUi = adapter; }, enabled: () => context.enabled === true };

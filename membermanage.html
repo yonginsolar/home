@@ -21,7 +21,7 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.299 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.300 | membermanage.html');</script>
 <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous" defer></script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
@@ -3117,6 +3117,7 @@ const portalProfileDrafts = new Map();
 let portalProfileEditor = null;
 let portalProfileDraftOwner = '';
 let portalProfileSaving = false;
+let portalProfileWriteAttempt = null;
 let portalProfileLoadRevision = 0;
 let portalIncomingConnectRequest = null;
 let portalIncomingConnectAnswer = null;
@@ -3326,6 +3327,7 @@ return portalProfileFields().some(node => {
 });
 }
 function clearPortalProfileEdits() {
+if (portalProfileWriteAttempt) finishPortalProfileWrite(portalProfileWriteAttempt);
 resetMeetingQuickCards();
 loadMemberCapitalRules.cancel?.();
 window.PortalLoginToolRecovery?.cancel();
@@ -3390,6 +3392,7 @@ if (draft) {
     state.editing = true;
     setPortalProfileEditMode(true);
     applyPortalProfileSnapshot(draft.current);
+    syncPortalProfileWriteButton(state);
 }
 }
 window.addEventListener('beforeunload', event => {
@@ -10278,9 +10281,127 @@ if (type === 'extra') showExtraCapitalConfirmation(request, amount);
 }
 
 // [수정] 프로필 저장 (가족 간 전화번호 중복 허용 로직 추가)
+async function memberProfileReceipt(state) {
+if (state.receipt) return state.receipt;
+await portalFeatureAssets.load('certificateRequest');
+const [actor,coop] = JSON.parse(state.owner);
+const receipt = await window.CoopWriteReceipt.create('member-profile',[actor,coop,state.member],{
+    verify:(data,entry)=>data.request_id===entry.request
+});
+const rpc = (action,entry,changes) => {
+    const request = _supabase.rpc('member_my_profile_write',{
+        p_action:action,p_coop:coop,p_member:state.member,p_request:entry.request,
+        ...(action==='save'?{p_changes:changes}:{})
+    });
+    return typeof request?.retry==='function'?request.retry(false):request;
+};
+return (state.receipt = {read:receipt.read,release:receipt.release,
+    async start(current,values){
+        let request;
+        const outcome=await receipt.start({},current,entry=>{request=entry.request;return rpc('save',entry,values);});
+        return {...outcome,request};
+    },
+    check:current=>receipt.check(current,entry=>rpc('result',entry))});
+}
+
+function syncPortalProfileWriteButton(state) {
+    if (!isCurrentPortalProfileEditor(state) || !state.editing) return;
+    if (!state.receipt) {
+        void memberProfileReceipt(state).then(()=>syncPortalProfileWriteButton(state)).catch(()=>{});
+        return;
+    }
+    document.getElementById('btnSaveProfile').textContent=state.receipt.read().entry?'저장 결과 확인':'저장';
+}
+
+function finishPortalProfileWrite(attempt) {
+    if (portalProfileWriteAttempt!==attempt) return;
+    portalProfileWriteAttempt=null;
+    portalProfileSaving=false;
+    attempt.controls.forEach(([node,disabled])=>{if(node.isConnected)node.disabled=disabled;});
+    showLoading(false);
+}
+
+async function executePortalProfileWrite(state, receipt, submitted=null, values=null) {
+const checkOnly=submitted===null;
+if (portalProfileSaving || !isCurrentPortalProfileEditor(state) || !state.editing) return;
+const controls = [...portalProfileFields(), ...document.querySelectorAll('#profileSwitcher button,#btnEditProfile,#btnSaveProfile,#btnCancelEdit')]
+    .map(node => [node,node.disabled]);
+const attempt={controls};
+portalProfileWriteAttempt=attempt;
+portalProfileSaving=true;
+controls.forEach(([node])=>{node.disabled=true;});
+const current=()=>portalProfileWriteAttempt===attempt&&isCurrentPortalProfileEditor(state);
+const showChecking=()=>showLoading(true,'이전 저장 결과 확인 중...');
+if(checkOnly)showChecking();else showLoading(true,'저장 중...');
+let refresh=false;
+try {
+    let outcome;
+    if (checkOnly || receipt.read().entry) {
+        showChecking();
+        outcome=await receipt.check(current);
+    } else {
+        outcome=await receipt.start(current,values);
+        if (!current()) return;
+        const pending=receipt.read().entry;
+        if (outcome.request && ['unknown','saved'].includes(outcome.state)) state.sentSnapshot={request:outcome.request,submitted};
+        if (pending && (outcome.state==='blocked'||outcome.state==='unknown'&&pending.request===outcome.request)) {
+            showChecking();
+            outcome=await receipt.check(current);
+        }
+    }
+    if (!current() || outcome.state==='cancelled') return;
+    if (outcome.state==='saved') {
+        receipt.release(outcome.entry);
+        const shown=portalProfileSnapshot();
+        const matches=state.sentSnapshot?.request===outcome.entry.request
+            && JSON.stringify(shown)===JSON.stringify(state.sentSnapshot.submitted);
+        state.sentSnapshot=null;
+        memberInformationPortal?.invalidate(curMem);
+        if (matches || !portalProfileChanged(shown,state.baseline)) {
+            portalProfileDrafts.delete(state.key);
+            state.editing=false;
+            setPortalProfileEditMode(false);
+            refresh=true;
+            showModal('수정되었습니다.');
+        } else {
+            showModal('이전 저장이 완료됐습니다. 지금 작성 중인 내용은 그대로 두었습니다.');
+        }
+    } else if (outcome.state==='not_received') {
+        state.sentSnapshot=null;
+        showModal('이전 저장 요청이 접수되지 않았습니다. 입력을 확인한 뒤 다시 저장할 수 있습니다.');
+    } else if (outcome.state==='rejected') {
+        state.sentSnapshot=null;
+        showModal(outcome.error?.hint || (String(outcome.error?.code)==='42501'
+            ?'본인 또는 관리 중인 계정만 수정할 수 있습니다.':'정보를 수정하지 못했습니다. 입력 내용을 확인해 주세요.'));
+    } else if (outcome.state==='not_sent') {
+        showModal('저장 요청을 보내지 못했습니다. 입력은 그대로 두었습니다.');
+    } else if (outcome.state==='processing') {
+        showModal('이전 저장 요청을 처리 중입니다. 잠시 뒤 저장 결과를 다시 확인해 주세요.');
+    } else if (outcome.state==='none') {
+        showModal('확인할 저장 요청이 없습니다. 다른 창에서 이미 확인했다면 최신 정보를 확인해 주세요.');
+    } else {
+        showModal('저장 결과를 확인하지 못했습니다. 다시 저장하지 않고 저장 결과를 먼저 확인해 주세요.');
+    }
+} catch (_) {
+    if(current())showModal('저장 결과를 확인하지 못했습니다. 다시 저장하지 않고 저장 결과를 먼저 확인해 주세요.');
+} finally {
+    const ownsEditor=current();
+    finishPortalProfileWrite(attempt);
+    if(ownsEditor){retainPortalProfileEdit();syncPortalProfileWriteButton(state);}
+}
+if (refresh && isCurrentPortalProfileEditor(state)) void reloadDashboard().catch(()=>CoopSafeLog.warn('정보 저장 후 화면을 갱신하지 못했습니다.'));
+}
+
 async function saveProfile() {
 const editState = portalProfileEditor;
 if (portalProfileSaving || !isCurrentPortalProfileEditor(editState) || !editState.editing) return;
+let receipt;
+try { receipt=await memberProfileReceipt(editState); }
+catch (_) { if(isCurrentPortalProfileEditor(editState)&&editState.editing)showModal('저장 기능을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');return; }
+if (portalProfileSaving || !isCurrentPortalProfileEditor(editState) || !editState.editing) return;
+const previousRequest=receipt.read();
+if (previousRequest.entry) return executePortalProfileWrite(editState,receipt);
+if (previousRequest.blocked) return showModal('이 창에서 저장 결과를 안전하게 확인할 수 없습니다. 브라우저 저장 설정을 확인해 주세요.');
 const targetUuid = curMem.id; 
 const submitted = portalProfileSnapshot();
 if (!portalProfileChanged(submitted, editState.baseline)) {
@@ -10357,13 +10478,13 @@ editState.phoneRead = phoneRead;
 showLoading(true, '중복 검사 중...');
 try {
 // manager_id도 함께 조회해서 가족 관계 확인
-const { data: existing, error: checkErr } = await _supabase
+const { data: existing, error: checkErr } = await ERPReadDeadline.run(signal=>ERPReadDeadline.query(_supabase
 .from('coop_members')
-.select('id, manager_id') 
-.eq('coop_id', currentMemberCoopId || await getCurrentMemberCoopId())
+.select('id, manager_id')
+.eq('coop_id', JSON.parse(editState.owner)[1])
 .eq('phone', phone)
 .neq('id', targetUuid)
-.maybeSingle();
+.maybeSingle(),signal));
 
 if (!currentValidation()) return;
 if (JSON.stringify(portalProfileSnapshot()) !== JSON.stringify(submitted)) return showModal('입력 내용이 바뀌었습니다. 다시 저장해 주세요.');
@@ -10384,7 +10505,7 @@ return showModal('이미 등록된 전화번호입니다.');
 }
 } catch (e) {
 if (!currentValidation()) return;
-return showModal('오류 발생: ' + e.message);
+return showModal('전화번호 중복 여부를 확인하지 못했습니다. 다시 시도해 주세요.');
 } finally {
 if (editState.phoneRead === phoneRead) editState.phoneRead = null;
 if (ownsValidationFeedback()) showLoading(false);
@@ -10396,53 +10517,11 @@ if (!currentValidation()) return;
 showConfirmModal('정보를 수정하시겠습니까?', async function() {
 if (portalProfileSaving || !currentValidation()) return;
 if (JSON.stringify(portalProfileSnapshot()) !== JSON.stringify(submitted)) return showModal('입력 내용이 바뀌었습니다. 다시 저장해 주세요.');
-const controls = [...portalProfileFields(), ...document.querySelectorAll('#profileSwitcher button,#btnEditProfile,#btnSaveProfile,#btnCancelEdit')]
-    .map(node => [node,node.disabled]);
-portalProfileSaving = true;
-controls.forEach(([node]) => { node.disabled = true; });
-showLoading(true, '저장 중...');
-
-let saved = false;
-try {
-const { error } = await _supabase.rpc('update_my_profile_v2', {
-p_target_id: targetUuid, 
-p_phone: phone,
-p_address: fullAddr,
-p_bank_name: bank,
-p_account_number: accNo,
-p_account_holder: holder,
-p_business_number: bizNo,
-p_corp_number: corpNo,
-p_representative_name: representativeName,
-p_contact_name: contactName,
-p_contact_position: contactPosition
+await executePortalProfileWrite(editState,receipt,submitted,{
+    phone,address:fullAddr,bank_name:bank,account_number:accNo,account_holder:holder,
+    business_number:bizNo,corp_number:corpNo,representative_name:representativeName,
+    contact_name:contactName,contact_position:contactPosition
 });
-
-if (error) throw error;
-if (!isCurrentPortalProfileEditor(editState)) return;
-showModal('수정되었습니다.');
-curMem.bank_name = bank || curMem.bank_name;
-if (accNo.trim() && !accNo.includes('*')) {
-    const digits = accNo.replace(/[\s-]/g,'');
-    curMem.account_number = /^[0-9]{8,30}$/.test(digits) ? '****' + digits.slice(-4) : '****';
-    curMem.account_num_display = curMem.account_number;
-}
-curMem.account_holder = holder || curMem.account_holder;
-memberInformationPortal?.invalidate(curMem);
-portalProfileDrafts.delete(editState.key);
-portalProfileEditor = null;
-setPortalProfileEditMode(false);
-saved = true;
-} catch (error) {
-if (isCurrentPortalProfileEditor(editState)) showModal('수정 실패: ' + (error.hint || error.message));
-} finally {
-const current = editState.owner === portalProfileOwner() && editState.member === String(curMem?.id || '');
-controls.forEach(([node,disabled]) => { if (node.isConnected) node.disabled = current ? disabled : true; });
-portalProfileSaving = false;
-if (!saved) retainPortalProfileEdit();
-showLoading(false);
-}
-if (saved && editState.owner === portalProfileOwner() && editState.member === String(curMem?.id || '')) await reloadDashboard();
 });
 }
 
@@ -11270,6 +11349,7 @@ if (isEdit) {
     if (state.editing) return;
     state.editing = true;
     setPortalProfileEditMode(true);
+    syncPortalProfileWriteButton(state);
 } else {
 const phoneRead = state.phoneRead;
 const ownsPhoneRead = phoneRead?.revision === portalProfileValidationRevision
@@ -11313,6 +11393,7 @@ if (isEdit) {
 setProfileDetailsExpanded(true);
 // [수정 모드]
 document.getElementById('btnEditProfile').classList.add('hidden');
+document.getElementById('btnSaveProfile').textContent = '저장';
 document.getElementById('btnSaveProfile').classList.remove('hidden');
 document.getElementById('btnCancelEdit').classList.remove('hidden');
 

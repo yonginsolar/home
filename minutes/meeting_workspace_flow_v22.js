@@ -1466,6 +1466,11 @@ async function preparePrintableHtml(value, attachments, options) {
     options.attempt.stage('서명 이미지 준비');
     await options.attempt.read(signal => hydrateSignaturePreviews(wrapper,1800,signal));
   }
+  if(options.board){
+    const agendaIds=[...new Set([...wrapper.querySelectorAll('.source-agenda-row[data-board-source-agenda-id]')]
+      .map(row=>row.dataset.boardSourceAgendaId).filter(Boolean))];
+    if(agendaIds.length)options={...options,agendas:agendaIds.map(id=>({id}))};
+  }
   await injectPdfAttachmentPages(wrapper, attachments, options);
   if (bookMode) ensureEvenPhysicalPageCount(wrapper);
   return wrapper.innerHTML;
@@ -4633,18 +4638,26 @@ async function readMeetingPrintSnapshot(owner,attempt){
       includeInherited:kind==='BOARD'||state.pdfAttachments.some(row=>row.inherited),signal
     }));
     if(manifest.meetingType!==kind)throw Error('MEETING_PRINT_TYPE_CHANGED');
-    attempt.adoptFiles(manifest.files);
     const {revision,files}=manifest,saved=documentSavedRows.get('MATERIALS');
-    // The freshest attachment list applies to prints of a local draft too.
-    // Keep the user's text and layout in the editor, even if another tab saved.
-    if(hasUnsavedPacketChanges())return {files};
+    const localDraft=state.pendingDocuments.has('MATERIALS')||(state.activeDocument==='MATERIALS'&&state.documentDirty);
+    const sameBody=printMaterialsKey(revision)===printMaterialsKey(saved);
+    // An unrelated scenario/audit draft must not opt the materials out of the saved snapshot.
+    // A real materials draft can be printed only against the exact saved basis it started from.
+    if(localDraft&&(!sameBody||pdfManifestKey(files)!==pdfManifestKey(state.pdfAttachments)))
+      throw Error('MEETING_PRINT_DRAFT_CONFLICT');
     if(!revision&&saved?.id)throw Error('MEETING_PRINT_MATERIAL_CHANGED');
-    if(!revision||printMaterialsKey(revision)===printMaterialsKey(saved))return {files};
+    if(!revision||localDraft||sameBody&&typeof saved.content_html==='string'){
+      attempt.adoptFiles(files);
+      return {files,document:revision&&!localDraft?saved:null};
+    }
     const cached=attempt.pdfScope.printMaterials;
-    if(printMaterialsKey(cached)===printMaterialsKey(revision))return {files,document:cached};
-    attempt.stage('최신 회의자료 확인');
-    const document=await attempt.read(signal=>MeetingPackageService.getPrintMaterials(owner,revision,{signal}));
+    let document=cached;
+    if(printMaterialsKey(document)!==printMaterialsKey(revision)){
+      attempt.stage('최신 회의자료 확인');
+      document=await attempt.read(signal=>MeetingPackageService.getPrintMaterials(owner,revision,{signal}));
+    }
     if(printMaterialsKey(document)!==printMaterialsKey(revision)||!document.content_html?.trim())throw Error('MEETING_PRINT_MATERIAL_CHANGED');
+    attempt.adoptFiles(files);
     attempt.pdfScope.printMaterials=document;
     return {files,document};
   }catch(error){blockMeetingPdfDenied(error,attempt.pdfScope);throw error;}
@@ -4770,7 +4783,9 @@ async function openMeetingPrint({scope,build,chapterId=null}){
       clearPreparedPrint();
       businessStyles?.remove();notesStyles?.remove();sheetStyles?.remove();
       job.phase='error';close.textContent='닫기';retry.hidden=false;
-      status.textContent=error?.code==='ERP_READ_TIMEOUT'?`${stage} 시간이 길어졌습니다. 다시 시도해 주세요.`:`${stage}에 실패했습니다. 다시 시도해 주세요.`;
+      status.textContent=error?.message==='MEETING_PRINT_DRAFT_CONFLICT'
+        ?'다른 창에서 회의자료 또는 별첨이 바뀌었습니다. 이 창의 초안은 그대로 두었습니다. 최신본과 초안을 확인한 뒤 다시 인쇄해 주세요.'
+        :error?.code==='ERP_READ_TIMEOUT'?`${stage} 시간이 길어졌습니다. 다시 시도해 주세요.`:`${stage}에 실패했습니다. 다시 시도해 주세요.`;
       if(doc.hasFocus())retry.focus();
     } finally {
       controller.abort();
@@ -4785,19 +4800,19 @@ async function printActiveDocument() {
   rememberActiveDocument();
   const type=state.activeDocument;
   const scenario=isScenarioDocument(type),boardScenario=scenario&&state.current?.meeting_type==='BOARD';
-  if(!activeDocumentRow(type)?.content_html)return showToast('먼저 초안을 만들어 주세요.');
+  if(type!=='MATERIALS'&&!activeDocumentRow(type)?.content_html)return showToast('먼저 초안을 만들어 주세요.');
   const owner=pdfActionOwner(),scope=meetingPrintScope(owner);
   return openMeetingPrint({scope,build:async attempt=>{
     rememberActiveDocument();
     let row=activeDocumentRow(type);
-    if(!row?.content_html)throw Error('MEETING_PRINT_BODY_MISSING');
-    if(boardScenario&&!hasBoardScenarioBody(boardScenarioSelection(documentSavedRows).row)&&!row.manually_edited){
+    if(boardScenario&&!hasBoardScenarioBody(boardScenarioSelection(documentSavedRows).row)&&!row?.manually_edited){
       attempt.stage('시나리오 서식 준비');
       await attempt.read(signal=>loadPreviousScenarioStyle(owner,()=>scope()&&!signal.aborted&&!attempt.signal.aborted));
       refreshAutoDrafts({render:false});row=activeDocumentRow(type)||row;
     }
     const fresh=type==='MATERIALS'?await readMeetingPrintSnapshot(owner,attempt):null;
     if(fresh?.document)row=fresh.document;
+    if(!row?.content_html)throw Error('MEETING_PRINT_BODY_MISSING');
     const agendas=[...state.agendas],board=state.current?.meeting_type==='BOARD'&&type==='MATERIALS';
     const body=boardScenario?scenarioBodyForPrint(scenarioBodyForDisplay(row.content_html)):row.content_html;
     const notes=boardScenario&&$('includeScenarioNotes')?.checked?scenarioNotesPrintHtml(meetingScenarioNotes(row.content_html,agendas)):'';

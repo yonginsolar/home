@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.212 | approval.html');</script>
+  <script>console.log('[Version] v1.2.213 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -55,7 +55,7 @@
   <script src="leave_ledger.js?v=cf-63bd956a2c214c35b778c6c068f2445d" integrity="sha384-3ntGcEpCFgGlIvVIdVa1KXoOdHSketSyLCywGGDdUgWBt45OWj93wtdF5cljacyA" crossorigin="anonymous"></script>
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
-  <script src="approval_permission_request.js?v=1.2.2"></script>
+  <script src="approval_permission_request.js?v=cf-c8a03643d81a4b0ad3cfbf2b4f3723ba" integrity="sha384-qxT2YkuVhYzO+whAYa8WeuUoub01BrKlWTc520610qGZ/i9LobQ6Zesndw3RDQRy" crossorigin="anonymous"></script>
   <script src="workflow_assets_meeting_v5.js?v=cf-53be36d0fe5eea72cef7bc4bab74d2c4" integrity="sha384-ulOcMqdGhOzulGxB/3Midps0WxLdbEPr40sNKKPalN4OvIZfYSmg91rBDovCPCn9" crossorigin="anonymous"></script>
   <style>.permission-request-mode #btnSaveApprovalDraft, .permission-request-mode #divProxyTarget { display:none; } #permissionRequestPanel { word-break:keep-all; overflow-wrap:break-word; } .permission-request-rights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; } #btnSubmit,#btnSubmitFromPreview { min-width:8rem; } @media(max-width:575.98px) { .permission-request-rights { grid-template-columns:1fr; } }</style>
 
@@ -11836,7 +11836,7 @@ async function sendTelegramApprovalNotification(payload) {
                 linkUrl: String(payload?.linkUrl || 'approval.html'),
                 meta: payload?.meta && typeof payload.meta === 'object' ? payload.meta : {},
                 erpBaseUrl
-        });
+        }, {current:payload?.current});
         if (error) {
             CoopSafeLog.warn("[telegram] approval notification skipped:", normalizeApprovalEdgeInvokeError(error));
             return { telegramSent: false, notificationSaved: false };
@@ -11859,9 +11859,9 @@ async function sendTelegramApprovalNotification(payload) {
     }
 } // End of sendTelegramApprovalNotification
 
-async function createNotification(targetEmpId, title, message, linkUrl, meta = null) {
+async function createNotification(targetEmpId, title, message, linkUrl, meta = null, current = () => true) {
     try {
-        if (!targetEmpId) return { ok: false, telegramSent: false, fallbackInserted: false };
+        if (!targetEmpId || !current()) return { ok: false, telegramSent: false, fallbackInserted: false };
         const safeMeta = meta && typeof meta === 'object' ? { ...meta } : {};
         if (!String(safeMeta.event_key || '').trim()) {
             safeMeta.event_key = buildApprovalNotificationEventKey(targetEmpId, title, linkUrl, safeMeta);
@@ -11872,8 +11872,10 @@ async function createNotification(targetEmpId, title, message, linkUrl, meta = n
             title,
             message,
             linkUrl,
-            meta: safeMeta
+            meta: safeMeta,
+            current
         });
+        if (!current()) return { ok: false, telegramSent: false, fallbackInserted: false };
         if (dispatchResult.simulation) return { ok:true, simulation:true, telegramSent:false, fallbackInserted:false, appNotificationSaved:false };
         if (!dispatchResult.notificationSaved) {
             const { error: insertError } = await _supabase
@@ -13414,8 +13416,11 @@ function refreshApprovalListsAfterSubmission() {
     approvalDataLoadedAt={todo:0,pending:0,history:0};
     ++approvalTodoReadRevision;++approvalPendingReadRevision;++approvalHistoryReadRevision;++historySearchRequestSeq;
     for(const kind of ['todo','pending','history'])approvalListRequests.delete(kind);
-    if(['todo','pending','history'].includes(activeApprovalTab)&&!window.frameElement?.hidden)
-        void loadApprovalTabData(activeApprovalTab,{force:true,render:true});
+    const current=getApprovalListContext(),tab=activeApprovalTab;
+    if(['todo','pending','history'].includes(tab)&&!window.frameElement?.hidden)
+        void Promise.resolve().then(()=>current()&&tab===activeApprovalTab&&!window.frameElement?.hidden
+            ?loadApprovalTabData(tab,{force:true,render:true}):null)
+            .catch(()=>CoopSafeLog.warn('결재 처리 후 목록을 갱신하지 못했습니다.'));
 }
 
 function scheduleApprovalBackgroundRefresh(initialTab) {
@@ -15343,8 +15348,8 @@ async function invokeApprovalEdgeFunction(functionName, body, options = {}) {
     };
 
     const firstSession = await ensureSession(false);
-    if (!firstSession.ok) {
-        return { data: null, error: firstSession.error };
+    if (!firstSession.ok || options.current?.() === false) {
+        return { data: null, error: firstSession.error || new Error('APPROVAL_CONTEXT_CHANGED') };
     }
 
     const buildInvokeOptions = (token) => ({
@@ -15364,11 +15369,11 @@ async function invokeApprovalEdgeFunction(functionName, body, options = {}) {
     const normalizedText = normalizeApprovalEdgeInvokeError(error);
     const shouldRetryAuth = options?.retryAuth !== false
         && (/status=401/.test(normalizedText) || /auth|jwt|unauthorized/i.test(normalizedText));
-    if (!shouldRetryAuth) return { data, error };
+    if (!shouldRetryAuth || options.current?.() === false) return { data, error };
 
     const refreshedSession = await ensureSession(true);
-    if (!refreshedSession.ok) {
-        return { data: null, error: refreshedSession.error };
+    if (!refreshedSession.ok || options.current?.() === false) {
+        return { data: null, error: refreshedSession.error || new Error('APPROVAL_CONTEXT_CHANGED') };
     }
 
     const retryResult = await _supabaseEdge.functions.invoke(
@@ -19518,6 +19523,41 @@ function showApprovalSubmitCompleted(actor,firstApproverName,kind,notificationRe
     });
 }
 
+function deferApprovalActionWork(current, work, onError) {
+    return new Promise(resolve=>window.setTimeout(resolve,0))
+        .then(()=>current()?work():null)
+        .catch(()=>{onError?.();return null;});
+}
+
+function queueApprovalActionNotifications(current, messages) {
+    if(!messages.length)return null;
+    return deferApprovalActionWork(current,()=>Promise.all(messages.map(
+        ([recipient,title,body,link,meta])=>createNotification(recipient,title,body,link,meta,current))));
+}
+
+function showApprovalActionCompleted(result, notice, inPrintVisit=null) {
+    const printDoc=result.printNoticeDoc;
+    const printOffer=printDoc&&inPrintVisit&&String(printDoc.doc_type||'').startsWith('공문')&&!window.ExpoRuntimeBridge;
+    showAlert(notice,printOffer?()=>{
+        void offerApprovedNoticePrint(printDoc,'',inPrintVisit)
+            .catch(()=>CoopSafeLog.warn('결재 완료 후 공문 출력 제안을 불러오지 못했습니다.'));
+    }:null);
+    if(!result.notificationTask)return;
+    const owner=getApprovalActionOwner(),status=document.createElement('div');
+    status.className='small text-muted mt-2';
+    status.setAttribute('aria-live','polite');
+    status.textContent='결재 알림을 전송하는 중입니다…';
+    document.getElementById('alertBody').append(status);
+    document.getElementById('alertModal').addEventListener('hidden.bs.modal',()=>status.remove(),{once:true});
+    void result.notificationTask.then(results=>{
+        if(owner!==getApprovalActionOwner()||!status.isConnected||window.frameElement?.hidden)return;
+        status.textContent=!results?.length||results.some(row=>!row?.ok)?'알림 전송을 확인하지 못했습니다.'
+            :results.some(row=>row.simulation)?'🔔 시연 알림 · 실제로 전송하지 않았어요.'
+            :results.some(row=>row.telegramSent===false)?'Telegram 전송은 실패했고 앱 알림만 저장했습니다.'
+            :'결재 알림을 전송했습니다.';
+    });
+}
+
 async function submitApprovalActionModal() {
     if (!pendingApprovalAction) return;
     const intent=pendingApprovalAction;
@@ -19541,7 +19581,7 @@ async function submitApprovalActionModal() {
 
     const finishNotice = String(result.notice || '처리되었습니다.');
     if (result.keepActionMemo || String(reasonEl?.value || '').trim()!==reason) {
-        preserveApprovalActionMemo(); showAlert(finishNotice); return;
+        preserveApprovalActionMemo(); showApprovalActionCompleted(result,finishNotice); return;
     }
     intent.completed=true;
     approvalActionMemos.delete(intent.memoKey);
@@ -19549,15 +19589,13 @@ async function submitApprovalActionModal() {
     if (approvalActionModalInstance && modalEl && modalEl.classList.contains('show')) {
         modalEl.addEventListener('hidden.bs.modal', () => {
             if(intent.owner===getApprovalActionOwner()&&!window.frameElement?.hidden&&!pendingApprovalAction){
-                if(result.printNoticeDoc)void offerApprovedNoticePrint(result.printNoticeDoc,finishNotice,inPrintVisit);
-                else showAlert(finishNotice);
+                showApprovalActionCompleted(result,finishNotice,inPrintVisit);
             }
         }, { once: true });
         approvalActionModalInstance.hide();
         return;
     }
-    if(result.printNoticeDoc)void offerApprovedNoticePrint(result.printNoticeDoc,finishNotice,inPrintVisit);
-    else showAlert(finishNotice);
+    showApprovalActionCompleted(result,finishNotice,inPrintVisit);
 } // End of submitApprovalActionModal
 
 async function procDoc(docId, action) {
@@ -19614,8 +19652,7 @@ async function procDoc(docId, action) {
     const result = await processApprovalDoc(safeDocId,safeAction,'',{isUiCurrent:isCurrent});
     if (result?.ok && isCurrent()) {
         const notice=String(result.notice || '처리되었습니다.');
-        if(result.printNoticeDoc)void offerApprovedNoticePrint(result.printNoticeDoc,notice,inPrintVisit);
-        else showAlert(notice);
+        showApprovalActionCompleted(result,notice,inPrintVisit);
     }
 } // End of procDoc
 
@@ -19699,6 +19736,7 @@ async function processApprovalDoc(docId, action, reason = '', options = {}) {
 // [핵심] 결재 처리
 async function processApprovalDocOnce(docId, action, reason = '', options = {}) {
     const owner=getApprovalActionOwner();
+    const sameActor=()=>!!owner&&owner===getApprovalActionOwner()&&!approvalFormReadInvalidated;
     const showActionAlert=message=>{if(!options.isUiCurrent || options.isUiCurrent())showAlert(message);};
     if (!canProcessApprovals()) {
         showActionAlert("처리 권한이 없습니다.");
@@ -19723,7 +19761,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             return {ok:false};
         }
         directApprovalCancellationResults.delete(pendingKey);syncPendingApprovalResults();
-        await Promise.allSettled([loadTodoList(),loadHistoryList()]);
+        if(sameActor())refreshApprovalListsAfterSubmission();
         return {ok:true,keepActionMemo:action!=='승인'||directPending.reason!==reason,notice:'취소가 반영된 것을 확인했습니다.'};
     }
     const pending=!window.ExpoRuntimeBridge ? assignedApprovalRequests.get(pendingKey) : null;
@@ -19743,7 +19781,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             }
             assignedApprovalRequests.delete(pendingKey);
             syncPendingApprovalResults();
-            await Promise.allSettled([loadTodoList(),loadHistoryList()]);
+            if(sameActor())refreshApprovalListsAfterSubmission();
             return {ok:true,keepActionMemo,notice:'이전 요청의 처리 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.'};
         }
         if(isApprovalCancellationRequest(pending.expected)){
@@ -19781,14 +19819,16 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             delegatedNoticeRequests.delete(delegateKey);delegatedNoticeReview.delete(delegateKey);
             if(owner!==getApprovalActionOwner())return {ok:true,keepActionMemo:true};
             const recipient=data.status==='진행중'?data.current_approver:doc.drafter_id;
-            if(recipient&&!data.replayed)void createNotification(recipient,data.status==='완료'?'결재 완료':data.status==='반려'?'결재 반려':'결재 요청',
-                `${doc.title} 문서를 확인해 주세요.`,`approval.html?doc=${doc.id}`,{doc_id:doc.id}).catch(()=>{});
-            if(!data.replayed&&doc.current_approver)void createNotification(doc.current_approver,'대결재 처리 알림',
+            const messages=[];
+            if(recipient&&!data.replayed)messages.push([recipient,data.status==='완료'?'결재 완료':data.status==='반려'?'결재 반려':'결재 요청',
+                `${doc.title} 문서를 확인해 주세요.`,`approval.html?doc=${doc.id}`,{doc_id:doc.id}]);
+            if(!data.replayed&&doc.current_approver)messages.push([doc.current_approver,'대결재 처리 알림',
                 `${doc.title} 문서가 대결 처리되었습니다.`,`approval.html?doc=${doc.id}`,
-                {doc_id:doc.id,delegated_from:doc.current_approver,delegate_emp_id:myInfo?.emp_id}).catch(()=>{});
-            if(Number(currentViewingDocId)===Number(doc.id))relViewModal?.hide();
-            await Promise.allSettled([loadTodoList(),loadHistoryList()]);
-            return {ok:true,keepActionMemo:changed,notice:'대결 처리가 완료되었습니다.',printNoticeDoc:data.status==='완료'?doc:null};
+                {doc_id:doc.id,delegated_from:doc.current_approver,delegate_emp_id:myInfo?.emp_id}]);
+            if((!options.isUiCurrent||options.isUiCurrent())&&Number(currentViewingDocId)===Number(doc.id))relViewModal?.hide();
+            refreshApprovalListsAfterSubmission();
+            return {ok:true,keepActionMemo:changed,notice:'대결 처리가 완료되었습니다.',printNoticeDoc:data.status==='완료'?doc:null,
+                notificationTask:queueApprovalActionNotifications(sameActor,messages)};
         }catch(error){
             showActionAlert(error?.code==='42501'||error?.code==='PT409'||error?.message==='DELEGATED_APPROVAL_ACCESS_DENIED'
                 ?'위임, 결재 순서 또는 첨부가 바뀌었습니다. 문서를 다시 확인해 주세요.'
@@ -19808,9 +19848,11 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             showActionAlert('이 요청은 현재 순서의 지정된 결재자만 처리할 수 있습니다.'); return { ok: false };
         }
         try {
-            const result = await CoopPermissionRequest.process(_supabase, doc, action, reason, createNotification);
-            if (currentViewingDocId && Number(currentViewingDocId) === Number(docId) && relViewModal) relViewModal.hide();
-            await Promise.all([loadTodoList(), loadHistoryList()]);
+            const result = await CoopPermissionRequest.process(_supabase,doc,action,reason,(...args)=>queueApprovalActionNotifications(sameActor,[args]));
+            if(sameActor()){
+                if((!options.isUiCurrent||options.isUiCurrent())&&Number(currentViewingDocId)===Number(docId))relViewModal?.hide();
+                refreshApprovalListsAfterSubmission();
+            }
             return result;
         } catch (error) { showActionAlert(error.message); return { ok: false }; }
     }
@@ -19893,7 +19935,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             assignedApprovalRequests.delete(pendingKey);
             syncPendingApprovalResults();
             if ((!options.isUiCurrent || options.isUiCurrent()) && Number(currentViewingDocId) === Number(docId)) relViewModal?.hide();
-            await Promise.allSettled([loadTodoList(), loadHistoryList()]);
+            if(sameActor())refreshApprovalListsAfterSubmission();
             return { ok: true,keepActionMemo, notice: '이미 처리된 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.' };
         }
     }
@@ -19904,7 +19946,8 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         }
         directApprovalCancellationResults.delete(pendingKey);
         syncPendingApprovalResults();
-        await auditApprovalCancellation(doc);
+        void deferApprovalActionWork(sameActor,()=>auditApprovalCancellation(doc),
+            ()=>CoopSafeLog.warn('취소 반영 후 감사 로그를 확인하지 못했습니다.'));
     }
     if(assignedResult){assignedApprovalRequests.delete(pendingKey);syncPendingApprovalResults();}
     let attendanceSettlementNotice = '';
@@ -19914,45 +19957,44 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         CoopSafeLog.error("시간외 근로 반영 실패:", settlementError);
         attendanceSettlementNotice = '시간외 근로 후처리는 반영하지 못했습니다. 설정을 확인해 주세요.';
     }
-    if (!window.ExpoRuntimeBridge && !assignedResult) await logAudit('approval.process', docId, `${action === '승인' && isSunVillageReviewUser() ? '검토' : action} 처리`, {
-        status: newStatus,
-        reason: reason || null,
-        delegated_from_emp_id: delegatedFrom ? effectiveApproverEmpId : null,
-        delegate_emp_id: delegatedFrom ? actorEmpId : null,
-        attendance_settlement_warning: attendanceSettlementNotice || null
-    });
+    if (!window.ExpoRuntimeBridge && !assignedResult) {
+        const summary=`${action === '승인' && isSunVillageReviewUser() ? '검토' : action} 처리`;
+        void deferApprovalActionWork(sameActor,()=>logAudit('approval.process',docId,summary,{
+            status: newStatus,
+            reason: reason || null,
+            delegated_from_emp_id: delegatedFrom ? effectiveApproverEmpId : null,
+            delegate_emp_id: delegatedFrom ? actorEmpId : null,
+            attendance_settlement_warning: attendanceSettlementNotice || null
+        }));
+    }
 
-    const notificationResults = [];
+    const link=`approval.html?doc=${docId}`, messages=[];
     if (action === '반려') {
-        notificationResults.push(await createNotification(doc.drafter_id, '결재 반려', `${doc.title} 문서가 반려되었습니다.`, `approval.html?doc=${docId}`, { doc_id: docId }));
+        messages.push([doc.drafter_id,'결재 반려',`${doc.title} 문서가 반려되었습니다.`,link,{doc_id:docId}]);
     } else if (newStatus === '완료') {
-        notificationResults.push(await createNotification(doc.drafter_id, '결재 완료', `${doc.title} 문서가 최종 승인되었습니다.`, `approval.html?doc=${docId}`, { doc_id: docId }));
+        messages.push([doc.drafter_id,'결재 완료',`${doc.title} 문서가 최종 승인되었습니다.`,link,{doc_id:docId}]);
     } else if (nextUser) {
-        notificationResults.push(await createNotification(nextUser, '결재 요청', `${doc.title} 문서 ${isSunVillageReviewUser() ? '검토가 완료되어 ' : ''}결재 차례입니다.`, `approval.html?doc=${docId}`, { doc_id: docId }));
+        messages.push([nextUser,'결재 요청',`${doc.title} 문서 ${isSunVillageReviewUser() ? '검토가 완료되어 ' : ''}결재 차례입니다.`,link,{doc_id:docId}]);
     }
     if (delegatedFrom) {
-        notificationResults.push(await createNotification(
+        messages.push([
             delegatedFrom.delegator_emp_id,
             '대결재 처리 알림',
             `${doc.title} 문서가 ${myInfo?.emp_name || '대결재자'}에 의해 ${action} 처리되었습니다.`,
-            `approval.html?doc=${docId}`,
+            link,
             { doc_id: docId, delegated_from: delegatedFrom.delegator_emp_id, delegate_emp_id: actorEmpId }
-        ));
+        ]);
     }
 
     if ((!options.isUiCurrent || options.isUiCurrent()) && currentViewingDocId && Number(currentViewingDocId) === Number(docId) && relViewModal) {
         relViewModal.hide();
     }
-    await Promise.all([loadTodoList(), loadHistoryList()]);
-    const hasTelegramFallback = notificationResults.some((result) => result?.ok && result?.telegramSent === false && (result?.appNotificationSaved === true || result?.fallbackInserted === true));
-    const notices = [];
-    if (attendanceSettlementNotice) notices.push(attendanceSettlementNotice);
-    if (hasTelegramFallback) notices.push('앱 알림은 저장했지만 Telegram 전송은 실패했습니다.');
-    if (notificationResults.some(result => result?.simulation)) notices.push('🔔 시연 알림 · 이 단계에서 알림이 발송됩니다. 지금은 실제로 전송하지 않았어요.');
+    if(sameActor())refreshApprovalListsAfterSubmission();
     return {
         ok: true,
+        notificationTask:queueApprovalActionNotifications(sameActor,messages.filter(row=>row[0])),
         keepActionMemo,printNoticeDoc:newStatus==='완료'&&String(doc.doc_type||'').startsWith('공문')?doc:null,
-        notice:[finalCancellation?'승인과 취소 반영을 확인했습니다.':'처리되었습니다.',...notices].join('\n')
+        notice:[finalCancellation?'승인과 취소 반영을 확인했습니다.':'처리되었습니다.',attendanceSettlementNotice].filter(Boolean).join('\n')
     };
 } // End of processApprovalDoc
 

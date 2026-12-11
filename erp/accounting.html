@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.251 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.252 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -1512,9 +1512,12 @@ function toggleLabor(target) {
             <input type="date" class="form-control bg-light" id="estDate" readonly data-erp-query-control>
           </div>
           <div class="mb-3">
-            <label class="small text-muted">현재 출자금 총액</label>
+            <label class="small text-muted" for="totalCap">현재 출자금 총액</label>
             <input type="text" class="form-control bg-light" id="totalCap" readonly data-erp-query-control>
+            <div id="infoCapitalStatus" class="small mt-1" role="status" hidden></div>
+            <button type="button" id="retryInfoCapital" class="btn btn-sm btn-outline-secondary mt-2" hidden>출자금 다시 조회</button>
           </div>
+          <div id="infoCompanyStatus" class="small" role="status" hidden></div>
         </form>
       </div>
       <div class="modal-footer">
@@ -1832,11 +1835,15 @@ function bindAccountingReadLifecycle() {
     document.getElementById('accTab').addEventListener('hidden.bs.tab',()=>accountingWithholdingPaymentReader?.close());
     document.getElementById('closingModal').addEventListener('hidden.bs.modal',()=>{rememberClosingDraft();closingPreparedScope=null;cancelAccountingRead('closing');});
     document.getElementById('reportModal').addEventListener('hidden.bs.modal',()=>accountingReportSaveUI?.leave());
+    const companyInfo=document.getElementById('infoModal');
+    companyInfo.addEventListener('shown.bs.modal',()=>{void readAccountingCompanyInfo();void readAccountingInfoCapital();});
+    companyInfo.addEventListener('hide.bs.modal',clearAccountingInfoModal);
+    document.getElementById('retryInfoCapital').addEventListener('click',()=>void readAccountingInfoCapital(true));
     const frame=window.frameElement;
     if(frame)new MutationObserver(records=>{
         if(frame.hidden||records.some(record=>record.oldValue===null))invalidateAccountingFeatureVisit();
         if(frame.hidden||records.some(record=>record.oldValue===null)){leaveAccountingApprovalSync();accountingGuideView?.leave();accountingTaxInvoiceView?.leave();}
-        if(frame.hidden){closingActionRevision++;expireDiscards();}
+        if(frame.hidden){closingActionRevision++;expireDiscards();clearAccountingInfoModal();infoModal?.hide();}
         if(frame.hidden||records.some(record=>record.oldValue===null))cancelAccountingRead('master');
         cancelStale();
         if(!frame.hidden){syncAccountingAddCategory();mountAccountingLedgerActions();}
@@ -2685,6 +2692,7 @@ window.onload = async function() {
         const actor=session?.user?.id||'';
         if(event==='SIGNED_OUT'||(guideAuthActor&&actor&&guideAuthActor!==actor)){
             accountingDataAuthorized=false;
+            clearAccountingInfoModal();infoModal?.hide();
             approvalReclassBulkUI?.leave();approvalReclassBulkUI?.sync();
             approvalReclassDraftIntents.clear();approvalReclassNotice=null;
             renderApprovalReclassRequests();
@@ -12280,19 +12288,53 @@ async function confAdd() {
     }
 }
 
-// 정보 모달
-async function openInfoModal() {
-    const coopId = String(myInfo?.coop_id || '').trim();
-    const { data } = await _supabase.from('ref_company_info').select('*').eq('coop_id', coopId);
-    const map = {}; if(data) data.forEach(i=>map[i.key]=i.value);
-    document.getElementById("orgName").value = map['orgName']||"";
-    document.getElementById("ceoName").value = map['ceoName']||"";
-    document.getElementById("bizNum").value = map['bizNum']||"";
-    document.getElementById("estDate").value = map['estDate']||"";
-    const { data: cap } = await _supabase.from('ac_journal').select('*').eq('Account','출자금');
-    let totalCap=0; if(cap) cap.forEach(c=>totalCap+=c.Credit);
-    document.getElementById("totalCap").value = totalCap.toLocaleString();
+const accountingInfoFields=['orgName','ceoName','bizNum','estDate'];
+function accountingInfoStatus(id,message){
+    const node=document.getElementById(id);node.textContent=message;node.hidden=!message;
+}
+function clearAccountingInfoModal(){
+    cancelAccountingRead('infoCompany');cancelAccountingRead('infoCapital');
+    for(const id of [...accountingInfoFields,'totalCap'])document.getElementById(id).value='';
+    accountingInfoStatus('infoCompanyStatus','');accountingInfoStatus('infoCapitalStatus','');
+    const retry=document.getElementById('retryInfoCapital');retry.hidden=true;retry.disabled=false;
+}
+function openInfoModal() {
+    if(!accountingReadScopeCurrent(accountingReadScope()))return;
+    if(document.getElementById('infoModal').classList.contains('show'))return;
+    clearAccountingInfoModal();
+    accountingInfoStatus('infoCompanyStatus','조합 정보를 불러오는 중입니다…');
+    accountingInfoStatus('infoCapitalStatus','출자금을 조회하는 중입니다…');
     infoModal.show();
+}
+function accountingInfoModalScope(){return accountingReadScope(null,{modal:'infoModal',valid:()=>!window.frameElement?.inert});}
+function readAccountingCompanyInfo(){
+    const scope=accountingInfoModalScope(),coop=scope.owner?.coop_id;
+    return runAccountingRead('infoCompany',coop,scope,async read=>{
+        const {data,error}=await window.ERPReadDeadline.query(_supabase.from('ref_company_info')
+            .select('key,value').eq('coop_id',coop).in('key',accountingInfoFields),read.controller.signal);
+        if(error||!Array.isArray(data))throw error||Error('ACCOUNTING_COMPANY_INFO_INVALID');
+        return new Map(data.map(row=>[row.key,row.value]));
+    }, data=>{
+        for(const id of accountingInfoFields)document.getElementById(id).value=data.get(id)||'';
+        accountingInfoStatus('infoCompanyStatus','');
+    },()=>accountingInfoStatus('infoCompanyStatus','조합 정보를 조회하지 못했습니다. 창을 닫았다가 다시 열어 주세요.'),{timeout:10000});
+}
+function readAccountingInfoCapital(retry=false){
+    const scope=accountingInfoModalScope(),coop=scope.owner?.coop_id;
+    const amount=document.getElementById('totalCap'),button=document.getElementById('retryInfoCapital');
+    return runAccountingRead('infoCapital',coop,scope,async read=>{
+        const {data,error}=await window.ERPReadDeadline.query(
+            _supabase.rpc('erp_accounting_capital_balance',{p_coop:coop}),read.controller.signal);
+        if(error||typeof data!=='string'||!/^-?\d+$/.test(data))throw error||Error('ACCOUNTING_CAPITAL_INVALID');
+        return BigInt(data).toLocaleString('ko-KR');
+    }, value=>{
+        amount.value=value;accountingInfoStatus('infoCapitalStatus','');button.hidden=true;
+    }, message=>{
+        amount.value='';accountingInfoStatus('infoCapitalStatus',message);button.hidden=false;
+    },{timeout:10000,start:()=>{
+        amount.value='';button.disabled=true;button.hidden=!retry;
+        accountingInfoStatus('infoCapitalStatus','출자금을 조회하는 중입니다…');
+    },finish:()=>{button.disabled=false;}});
 }
 
 

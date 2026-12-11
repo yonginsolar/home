@@ -15,7 +15,7 @@ Change: 2026-11-21 - 용인 추천인 여러 명 선택.
 <script src="shared/member_identity_claim.js?v=1.0.2" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.95">
+  <meta name="signup-screen-version" content="1.0.96">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -3390,24 +3390,6 @@ btn.innerText = '가입 신청하기 ☀️';
     if(task.fieldCheckRevisions)invalidateSignupFieldChecks(undefined,task.fieldCheckRevisions);
     window.CoopSignupDraft?.markSaved(submittedDraft);
   }
-  if(!referral?.route||!signupResult?.already_received)notifySignupRequestAdmins(createdMemberUuid).catch((notifyError) => {
-    CoopSafeLog.warn("[member-request-alert] signup admin telegram skipped:", notifyError?.message || notifyError);
-  });
-
-  // 가입자 정보는 서버에 그대로 보관하며, 알림 함수에는 방금 생성된 UUID만 보냅니다.
-  // 함수가 로그인 이메일·생성 시각·협동조합을 다시 확인하고 발송 원장으로 중복을 막습니다.
-  if (createdMemberUuid && !needsGuardian && (!referral?.route||!signupResult?.already_received)) {
-    try {
-      const { error } = await _supabase.functions.invoke('send-welcome-kakao', {
-        body: { memberId: createdMemberUuid }
-      });
-      if(!isCurrentSignupSubmission(task,false))return;
-      if (error) CoopSafeLog.warn("[welcome-kakao] 가입은 완료됐지만 안내 발송을 확인하지 못했습니다.");
-    } catch (_) {
-      CoopSafeLog.warn("[welcome-kakao] 가입은 완료됐지만 안내 발송을 확인하지 못했습니다.");
-    }
-  }
-
   if(!isCurrentSignupSubmission(task,false))return;
   const successModalCopy = document.getElementById('successModalCopy');
   if(needsGuardian && successModalCopy) successModalCopy.textContent='법정대리인 연락처로 동의 요청을 보내드립니다. 법정대리인 동의, 사무국 확인과 출자금 납입 확인 후 가입이 승인됩니다.';
@@ -3428,6 +3410,19 @@ btn.innerText = '가입 신청하기 ☀️';
     : "✅ 가입 신청이 완료되었습니다.\n담당자가 확인 후 안내드리겠습니다.",
     false
   );
+  // Server-confirmed receipt is independent of either notification channel.
+  if (!referral?.route || !signupResult?.already_received) {
+    void notifySignupRequestAdmins(createdMemberUuid).catch(() => {
+      CoopSafeLog.warn('[member-request-alert] 가입 접수 후 관리자 알림을 확인하지 못했습니다.');
+    });
+    if (createdMemberUuid && !needsGuardian) {
+      void Promise.resolve().then(async () => {
+        // Send only the receipt ID; the Edge Function checks actor, coop and deduplication.
+        const {error} = await _supabase.functions.invoke('send-welcome-kakao', {body:{memberId:createdMemberUuid}});
+        if (error) throw error;
+      }).catch(() => CoopSafeLog.warn('[welcome-kakao] 가입 접수 후 안내 발송을 확인하지 못했습니다.'));
+    }
+  }
 }
 
 } catch (error) {
