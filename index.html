@@ -1942,7 +1942,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <script src="/shared/about_design_layout_v4.js?v=cf-d9d1322edd2e1156dc0e1bab5e42e81" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
 <script src="shared/home_display_options.js?v=1.3.1" defer></script>
 <script src="shared/site_inline_home_sections_v2.js?v=cf-09bd4fb773638f3463c4faff604c360c" integrity="sha384-zvtvJAb4jzcoQZrzAVRQfA8YGO62Vs58A3nBuZ9DhFstj48jwy3D7AIwsqwj/Y7h" crossorigin="anonymous" defer></script>
-<script src="shared/home_preview_editor_blocks_v2.js?v=cf-b4160ee79ad421ace4611d2c8cadca2b" integrity="sha384-4Ek1F5Qn3O1a42ucfTyyqwX1CFmA5UdPxkOkevrfS/Cgv2qogho4LfddL8tIHnkn" crossorigin="anonymous" defer></script>
+<script src="shared/home_preview_editor_blocks_v3.js?v=cf-89a6e1973bfabe9c410cc92a64b7b7d" integrity="sha384-olYrqfAOXHNoG/g5j6pn8CympFSknJKuTNQZqjMJGw/emoTYN/XGGbFyYEjjkesJ" crossorigin="anonymous" defer></script>
 <script src="/shared/hero_banner_platform_v1.js?v=1" integrity="sha384-TYOKXo/DJfM3PB4IXjWMszuJiyVTZHHHea5L4jsmsBg3wRtoVlWJFyDgbq3STVdN" crossorigin="anonymous" defer></script>
 <script src="shared/home_signup_availability_v1_2.js?v=1.2.0" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
 <script src="shared/hero_layout.js?v=1.1.1" defer></script>
@@ -3287,7 +3287,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         document.documentElement.dataset.homePreview = 'true';
         let homePreviewHomeSignature = '', homePreviewInlineSignature = '';
         let homePreviewPendingDraft = null;
-        let homePreviewRevision = -1;
+        let homePreviewRevision = -1, homePreviewAboutRevision = -1;
+        let homePreviewAboutDraft = null, homePreviewAboutIsolated = false;
         const homePreviewToolsReady = () => typeof window.CoopTextStyles?.paint === 'function' && typeof window.CoopHomeDisplay?.apply === 'function'
             && (window.parent === window || (typeof window.CoopSitePreview?.apply === 'function'
                 && typeof window.CoopSiteInline?.defer === 'function'
@@ -3297,6 +3298,18 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             if (String(field).startsWith('about')) window.CoopSitePreview?.invalidate('about');
             else if (String(field).startsWith('activity')) window.CoopSitePreview?.invalidate('activity');
             else homePreviewHomeSignature = '';
+        };
+        const setHomePreviewAboutDraft = (about, revision, isolated) => {
+            if (!about || typeof about !== 'object' || Array.isArray(about) || revision < homePreviewAboutRevision
+                || (revision === homePreviewAboutRevision && homePreviewAboutIsolated && !isolated)) return false;
+            homePreviewAboutRevision = revision;
+            homePreviewAboutIsolated = isolated;
+            homePreviewAboutDraft = about;
+            g_homePreviewAboutPhotoRemoved = false;
+            return true;
+        };
+        const refreshHomePreviewAbout = () => {
+            if (homePreviewAboutDraft && homePreviewToolsReady()) window.CoopSitePreview?.applyAbout?.(homePreviewAboutDraft);
         };
         const applyHomePreviewDraft = window.applyHomePreviewDraft = (settings) => {
             if (!settings || typeof settings !== 'object') return;
@@ -3318,8 +3331,12 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
                 applyPublicHomeSettings(settings, { reorder: !Array.isArray(site_preview?.sections) });
                 homePreviewHomeSignature = homeSignature;
             }
-            if (site_preview?.about) g_homePreviewAboutPhotoRemoved = false;
-            const previewUpdated = window.CoopSitePreview?.apply(site_preview);
+            setHomePreviewAboutDraft(site_preview?.about,revision,false);
+            const preview = {...site_preview};
+            // The whole-page payload can finish before or after the separate introduction.
+            if (homePreviewAboutDraft) preview.about=homePreviewAboutDraft;
+            else delete preview.about;
+            const previewUpdated = window.CoopSitePreview?.apply(preview);
             if (previewUpdated || inlineSignature !== homePreviewInlineSignature) {
                 window.CoopSiteInline?.refresh(settings.inline_fields, settings.site_preview?.sections, Boolean(previewUpdated));
                 homePreviewInlineSignature = inlineSignature;
@@ -3328,12 +3345,18 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         const receiveHomePreviewMessage = (message) => {
             if (message?.type === 'coop-home-preview-settings') {
                 applyHomePreviewDraft(message.settings);
+            } else if (message?.type === 'coop-home-preview-about' && Number.isSafeInteger(message.revision)
+                && setHomePreviewAboutDraft(message.about,message.revision,true)) {
+                refreshHomePreviewAbout();
             } else if (message?.type === 'coop-home-preview-about-photo-clear' && Number.isSafeInteger(message.revision)
-                && message.revision >= homePreviewRevision) {
-                homePreviewRevision = message.revision;
+                && message.revision >= homePreviewAboutRevision) {
+                homePreviewAboutRevision = message.revision;
+                homePreviewAboutIsolated = false;
                 g_homePreviewAboutPhotoRemoved = true;
+                if(homePreviewAboutDraft)homePreviewAboutDraft={...homePreviewAboutDraft,image_url:''};
                 window.CoopSitePreview?.invalidate('about');
                 hidePublicAboutPhoto();
+                refreshHomePreviewAbout();
             }
         };
         const resumeHomePreviewDraft = () => {
@@ -3341,11 +3364,12 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             const pending = homePreviewPendingDraft;
             homePreviewPendingDraft = null;
             if (pending) applyHomePreviewDraft(pending);
+            refreshHomePreviewAbout();
         };
         document.addEventListener('DOMContentLoaded', resumeHomePreviewDraft, { once: true });
         document.addEventListener('load', (event) => {
             const script = event.target;
-            if (script?.tagName === 'SCRIPT' && /\/shared\/(site_text_styles|home_display_options|site_inline(?:_editor|_home_sections_v2)|home_preview_editor(?:_blocks_v2)?)\.js(?:\?|$)/.test(script.src)) {
+            if (script?.tagName === 'SCRIPT' && /\/shared\/(site_text_styles|home_display_options|site_inline(?:_editor|_home_sections_v2)|home_preview_editor(?:_blocks_v[23])?)\.js(?:\?|$)/.test(script.src)) {
                 resumeHomePreviewDraft();
             }
         }, true);
@@ -3392,10 +3416,10 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             previewChannel.addEventListener('message', (event) => {
                 receiveHomePreviewMessage(event.data);
             });
-            previewChannel.postMessage({ type: 'coop-home-preview-ready' });
+            previewChannel.postMessage({ type: 'coop-home-preview-ready',aboutPreview:true });
         }
         if (window.parent !== window) {
-            window.parent.postMessage({ type: 'coop-home-preview-ready' }, window.location.origin);
+            window.parent.postMessage({ type: 'coop-home-preview-ready',aboutPreview:true }, window.location.origin);
         }
         document.addEventListener('click', (event) => {
             const link = event.target.closest('a[href]');
