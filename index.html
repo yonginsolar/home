@@ -1939,7 +1939,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <link rel="stylesheet" href="/shared/coop_about_presentation_v1.css?v=1" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
 <script src="/shared/coop_about_presentation_v1.js?v=1" integrity="sha384-9P+LxX8QEWPU2/K2VU6DW0JXkSjyh6sohVA9P7UNfkkZkPcMeQ5UqIKhLbBvxrTR" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="/shared/about_design_layout_v3.css" integrity="sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa" crossorigin="anonymous">
-<script src="/shared/about_design_layout_v3.js" integrity="sha384-/ibLjeRjKy7IZLh5Wkoi03D9PHAPf98vs46Lqx/8RELnN6yR1E1pn4RuI8Pklqq/" crossorigin="anonymous" defer></script>
+<script src="/shared/about_design_layout_v4.js?v=cf-d9d1322edd2e1156dc0e1bab5e42e81" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
 <script src="shared/home_display_options.js?v=1.3.1" defer></script>
 <script src="shared/site_inline_home_sections_v2.js?v=cf-09bd4fb773638f3463c4faff604c360c" integrity="sha384-zvtvJAb4jzcoQZrzAVRQfA8YGO62Vs58A3nBuZ9DhFstj48jwy3D7AIwsqwj/Y7h" crossorigin="anonymous" defer></script>
 <script src="shared/home_preview_editor_blocks_v2.js?v=cf-b4160ee79ad421ace4611d2c8cadca2b" integrity="sha384-4Ek1F5Qn3O1a42ucfTyyqwX1CFmA5UdPxkOkevrfS/Cgv2qogho4LfddL8tIHnkn" crossorigin="anonymous" defer></script>
@@ -7006,7 +7006,9 @@ function openPlantDetail(id, trigger = document.activeElement) {
 
         // 3. 리스트 (검은 점 제거 & 순수 텍스트 모드)
         const listEl = document.getElementById('about-list');
-        if(listEl) {
+        if (window.CoopAboutDesign?.renderList) {
+            window.CoopAboutDesign.renderList(listEl, defaultData.list_items, defaultData.text_styles?.aboutList, sanitizeHtml);
+        } else if(listEl) {
             // ★ 핵심 1: 'list-unstyled' 클래스 추가 (검은 점 제거)
             listEl.className = "list-unstyled mb-3";
 
