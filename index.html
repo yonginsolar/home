@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.212
-Change: 2026-11-19 - 화성 메인 배너의 가입 연결만 회원 상태에 맞춤.
+Version: v1.0.215
+Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일'을 조합원·출자금 아래로 이동.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -13,7 +13,7 @@ Change: 2026-11-19 - 화성 메인 배너의 가입 연결만 회원 상태에 �
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.214 | index.html');</script>
+<script>console.log('[Version] v1.0.215 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -3604,13 +3604,19 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             });
         };
         if (mainEl) {
-            const children = Array.from(mainEl.children).filter((el) => el && el.id);
+            // Reuse the existing Sunlit section; only the Hwaseong public site changes its placement.
+            const projects = document.querySelector('meta[name="coop-tenant-profile"]')?.content === 'hwaseong'
+                ? document.getElementById('sunlit-projects') : null;
+            const children = Array.from(mainEl.children).filter((el) => el.id && el !== projects);
             const decorated = children.map((el, index) => ({
                 el,
                 index,
                 order: orderMap.has(el.id) ? orderMap.get(el.id) : 9999
             }));
-            placeChanged(mainEl, decorated.sort((a, b) => (a.order - b.order) || (a.index - b.index)).map(({ el }) => el), true);
+            const ordered = decorated.sort((a, b) => (a.order - b.order) || (a.index - b.index)).map(({ el }) => el);
+            const impactIndex = projects ? ordered.findIndex((el) => el.id === 'impact') : -1;
+            if (impactIndex >= 0) ordered.splice(impactIndex + 1, 0, projects);
+            placeChanged(mainEl, ordered, true);
         }
 
         const navList = document.querySelector('#navbar ul');
