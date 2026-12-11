@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.215
-Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일'을 조합원·출자금 아래로 이동.
+Version: v1.0.216
+Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개 여부를 ERP 표시 영역 설정에 연결.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -13,7 +13,7 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일'을 조합원·�
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.215 | index.html');</script>
+<script>console.log('[Version] v1.0.216 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -1942,14 +1942,14 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <script src="/shared/about_design_layout_v3.js" integrity="sha384-/ibLjeRjKy7IZLh5Wkoi03D9PHAPf98vs46Lqx/8RELnN6yR1E1pn4RuI8Pklqq/" crossorigin="anonymous" defer></script>
 <script src="shared/home_display_options.js?v=1.3.1" defer></script>
 <script src="shared/site_inline_editor.js?v=20261203-mobile-actions-1" integrity="sha384-ERJ33GF1I8pcZlyhfclFZl39JdiGF8tRfXDMt+fh1Qywk8NcDIhffUQeJYIOiEDu" crossorigin="anonymous" defer></script>
-<script src="shared/home_preview_editor.js?v=20261119-about-photo-1" integrity="sha384-d1wilBjSrJ1HYvThUdmDr7wGysBBNMV3N8kvxsEDr/QuPSupNEnHVkJAl1EwlA+F" crossorigin="anonymous" defer></script>
+<script src="shared/home_preview_editor_blocks_v1.js?v=cf-03b355705a25d9393d92de77a6e9c15d" integrity="sha384-rn/p5/9x2JtoNGGJUEI3+xqByMV1ihAePQZUxkAy4J6TOpGeZmvBea1cqS9bDMgT" crossorigin="anonymous" defer></script>
 <script src="/shared/hero_banner_platform_v1.js?v=1" integrity="sha384-TYOKXo/DJfM3PB4IXjWMszuJiyVTZHHHea5L4jsmsBg3wRtoVlWJFyDgbq3STVdN" crossorigin="anonymous" defer></script>
 <script src="shared/home_signup_availability_v1_2.js?v=1.2.0" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
 <script src="shared/hero_layout.js?v=1.1.1" defer></script>
 <script src="shared/home_progressive.js?v=20261109-plant-focus-1" integrity="sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="shared/hero_banner.css?v=1.9.0">
   <link rel="stylesheet" href="shared/home_design.css?v=20261015-2">
-  <link rel="stylesheet" href="shared/home_sunlit.css?v=1.0.0" integrity="sha384-DLU1uCWeCDeFCHjkCPd4MxOsD07CtGSxMXkyZa3xHYeDCpiMCXK4XOAyB5olTrlN" crossorigin="anonymous">
+  <link rel="stylesheet" href="shared/home_sunlit_blocks_v1.css?v=cf-863dd7bada9318894d92dc85c37dfc9a" integrity="sha384-y9p3IUjlT/amfxdHguqNH4nOVvsxtg3s0YniBTd8rw5l8hdThy8qrQdiVi3sPrBG" crossorigin="anonymous">
   <link rel="stylesheet" href="shared/home_chrome.css?v=1.0.0" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
   <link rel="stylesheet" href="shared/home_enhancements.css?v=1.0.1" integrity="sha384-bq/yYjCKcNj4orUgHtNj0xW1WUYIJV28+g4Ya6XdEL8qmXq++cGul9OMOC4VQZyV" crossorigin="anonymous">
   <script src="shared/home_enhancements.js?v=1.0.1" integrity="sha384-t6e/GMosc7S9d7nsnc36NYzP+U+MfLBzSugcsIRe4MCv47MRG71jmFZ2rXjrJkyb" crossorigin="anonymous" defer></script>
@@ -3573,6 +3573,15 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         contact: 12
     });
 
+    // The public Worker already resolves the canonical homepage profile.
+    // Other tenants retain their template-managed block above the main content.
+    const HOME_PROJECTS_ID = 'sunlit-projects';
+    const hasManagedHomeProjects = document.querySelector('meta[name="coop-tenant-profile"]')?.content === 'hwaseong';
+    function getHomeProjectsSection(sections = g_publicSectionsForLayout) {
+        return hasManagedHomeProjects && Array.isArray(sections)
+            ? sections.find(section => section?.id === HOME_PROJECTS_ID) : null;
+    }
+
     function getHomeSectionOrderValue(sectionLike) {
         const id = String(sectionLike?.id || '').trim();
         const dbOrder = Number(sectionLike?.display_order);
@@ -3604,17 +3613,19 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             });
         };
         if (mainEl) {
-            // Reuse the existing Sunlit section; only the Hwaseong public site changes its placement.
-            const projects = document.querySelector('meta[name="coop-tenant-profile"]')?.content === 'hwaseong'
-                ? document.getElementById('sunlit-projects') : null;
+            const projects = hasManagedHomeProjects ? document.getElementById(HOME_PROJECTS_ID) : null;
+            const projectSettings = getHomeProjectsSection(sections);
             const children = Array.from(mainEl.children).filter((el) => el.id && el !== projects);
+            const initialImpact = children.findIndex(el => el.id === 'impact');
+            if (projects && projectSettings && initialImpact >= 0) children.splice(initialImpact + 1, 0, projects);
             const decorated = children.map((el, index) => ({
                 el,
                 index,
                 order: orderMap.has(el.id) ? orderMap.get(el.id) : 9999
             }));
             const ordered = decorated.sort((a, b) => (a.order - b.order) || (a.index - b.index)).map(({ el }) => el);
-            const impactIndex = projects ? ordered.findIndex((el) => el.id === 'impact') : -1;
+            // Preserve the current live placement until the site_sections row is registered.
+            const impactIndex = projects && !projectSettings ? ordered.findIndex((el) => el.id === 'impact') : -1;
             if (impactIndex >= 0) ordered.splice(impactIndex + 1, 0, projects);
             placeChanged(mainEl, ordered, true);
         }
@@ -4154,11 +4165,15 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     function syncSunlitProjectLinks() {
         const projects = document.getElementById('sunlit-projects');
         if (!projects) return;
-        const active = document.body.classList.contains('home-template-sunlit')
-            && document.documentElement.dataset.homeNavState === 'ready'
+        const templateActive = document.body.classList.contains('home-template-sunlit');
+        const managed = getHomeProjectsSection();
+        const ready = document.documentElement.dataset.homeNavState === 'ready'
             && !document.documentElement.hasAttribute('data-public-tenant-pending');
+        const active = ready && (managed ? managed.is_visible === true : templateActive)
+            && !publicHiddenSectionIds.has(HOME_PROJECTS_ID);
+        projects.toggleAttribute('data-managed-home-section', !!managed);
         const progress = document.getElementById('progress');
-        const publicProgress = active && !!progress && !progress.hidden && !publicHiddenSectionIds.has('progress');
+        const publicProgress = ready && templateActive && !!progress && !progress.hidden && !publicHiddenSectionIds.has('progress');
         const revealProgress = publicProgress && !progress.hasAttribute('data-sunlit-public-progress');
         progress?.toggleAttribute('data-sunlit-public-progress', publicProgress);
         if (revealProgress && window.location.hash === '#progress') {
