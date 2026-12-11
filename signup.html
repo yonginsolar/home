@@ -15,7 +15,7 @@ Change: 2026-11-21 - 용인 추천인 여러 명 선택.
 <script src="shared/member_identity_claim.js?v=1.0.2" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.97">
+  <meta name="signup-screen-version" content="1.0.98">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -688,32 +688,62 @@ const signupAuthInitialStateReadyPromise = new Promise((resolve) => {
 resolveSignupAuthInitialStateReady = resolve;
 });
 
+const SIGNUP_ALERT_RECEIPT_KEY='signup_alert_receipt_v1';
+let signupAlertCheck=null;
+function signupAlertSaved(scope) {
+    try {
+        const saved=JSON.parse(sessionStorage.getItem(SIGNUP_ALERT_RECEIPT_KEY)||'null');
+        if(saved?.actor===scope.key&&saved?.coop===scope.coop&&Date.now()-saved.at<30*60*1000
+            && /^[0-9a-f-]{36}$/i.test(saved.memberUuid))return saved;
+        if(saved&&scope.coop)sessionStorage.removeItem(SIGNUP_ALERT_RECEIPT_KEY);
+    }catch(_){}
+    return null;
+}
+function putSignupAlertSaved(value) {
+    try{
+        if(value)sessionStorage.setItem(SIGNUP_ALERT_RECEIPT_KEY,JSON.stringify(value));
+        else sessionStorage.removeItem(SIGNUP_ALERT_RECEIPT_KEY);
+    }catch(_){}
+}
+async function callSignupAlert(memberUuid,opts={}) {
+    const controller=new AbortController();
+    const timeout=window.setTimeout(()=>controller.abort(),10000);
+    try {
+        const {data,error}=await _supabase.functions.invoke('erp-member-request-alert',{
+            body:{eventType:'signup',memberUuid,...opts},signal:controller.signal
+        });
+        if(error||data?.ok!==true)throw Error('NOTICE_RECEIPT_UNAVAILABLE');
+        return data;
+    }finally{window.clearTimeout(timeout);}
+}
+async function recoverSignupAlert(scope=signupIdentityScope()) {
+    if(!scope.key||scope.key==='contact-only'||!scope.coop||!isCurrentSignupIdentity(scope))return;
+    const saved=signupAlertSaved(scope);
+    if(!saved||signupAlertCheck?.memberUuid===saved.memberUuid)return;
+    signupAlertCheck=saved;
+    const current=()=>isCurrentSignupIdentity(scope)&&signupAlertSaved(scope)?.memberUuid===saved.memberUuid;
+    try{
+        let result=await callSignupAlert(saved.memberUuid,{resultOnly:true});
+        if(!current())return;
+        if(Number(result.retryable_count)>0&&!saved.retryAttempted){
+            putSignupAlertSaved({...saved,retryAttempted:true});
+            await callSignupAlert(saved.memberUuid,{retryConfirmed:true});
+            if(!current())return;
+            result=await callSignupAlert(saved.memberUuid,{resultOnly:true});
+        }
+        if(current()&&Number(result.sent_count)>0&&!Number(result.retryable_count)&&!Number(result.unknown_count))
+            putSignupAlertSaved(null);
+    }catch(_){/* No confirmed failure: leave this receipt for a read on the next visit. */}
+    finally{if(signupAlertCheck===saved)signupAlertCheck=null;}
+}
 async function notifySignupRequestAdmins(memberUuid) {
-const safeMemberUuid = String(memberUuid || '').trim();
-if (!safeMemberUuid || !_supabase?.functions || typeof _supabase.functions.invoke !== 'function') return;
-
-try {
-const { data, error } = await _supabase.functions.invoke('erp-member-request-alert', {
-body: {
-eventType: 'signup',
-memberUuid: safeMemberUuid
+    const safeMemberUuid=String(memberUuid||'').trim(),scope=signupIdentityScope();
+    if(!/^[0-9a-f-]{36}$/i.test(safeMemberUuid)||!_supabase?.functions)return;
+    if(scope.key&&scope.key!=='contact-only'&&scope.coop)
+        putSignupAlertSaved({actor:scope.key,coop:scope.coop,memberUuid:safeMemberUuid,at:Date.now()});
+    try{await callSignupAlert(safeMemberUuid);}catch(_){/* It may already have been accepted. */}
+    if(isCurrentSignupIdentity(scope))void recoverSignupAlert(scope);
 }
-});
-
-if (error) throw error;
-if (Number(data?.retryable_count)>0) {
-    // The server filters by source event and recipient; unknown results are never retried.
-    await _supabase.functions.invoke('erp-member-request-alert',{
-        body:{eventType:'signup',memberUuid:safeMemberUuid,retryConfirmed:true}
-    });
-}
-if (data && data.ok === false && !data.skipped) {
-CoopSafeLog.warn("[member-request-alert] signup admin telegram skipped:", data);
-}
-} catch (error) {
-CoopSafeLog.warn("[member-request-alert] signup admin telegram skipped:", error?.message || error);
-}
-} // End of notifySignupRequestAdmins
 
 function markSignupAuthInitialStateReady(reason = '') {
 if (signupAuthInitialStateReady) return;
@@ -2210,6 +2240,7 @@ return scope.epoch===signupIdentityEpoch && scope.key===signupIdentityKey && (!s
 }
 function adoptSignupIdentity(session) {
 const next=String(session?.user?.id||'contact-only');
+if(signupIdentityKey!==null&&next!==signupIdentityKey)putSignupAlertSaved(null);
 signupReferralSession=window.CoopSignupReferral?.sessionId(session)||'';
 if(next===signupIdentityKey){syncSignupReferral();return signupIdentityScope();}
 signupMemberClaim?.suspend();
@@ -2268,6 +2299,7 @@ window.setTimeout(async () => {
 try {
 await ensureSignupTenant({contextOnly:true});
 if(!isCurrentSignupIdentity(scope))return;
+void recoverSignupAlert(signupIdentityScope());
 if (reason) console.debug('[signup] auth session check queued:', reason);
 if (deferredSignupFormInitialized) {
 completeDeferredSignupEmailVerification(session);
@@ -2328,6 +2360,7 @@ if (!data?.session) {
  return false;
 }
 signupHasSession = true;
+void recoverSignupAlert(scope);
 if (reason) console.debug('[signup] resuming from current session:', reason);
 if (deferredSignupFormInitialized) {
 const verified=completeDeferredSignupEmailVerification(data.session);

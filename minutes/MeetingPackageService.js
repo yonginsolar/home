@@ -3,7 +3,7 @@ Version: v1.9.5
 Change: 2026-12-05 - Pass a cancellation signal to optional picker reads.
 */
 import { supabase } from '../shared/supabase-client.js';
-import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=1.0.3';
+import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=cf-f5eb253568a5f31ce150634cab6e44cb';
 import { createMeetingWriteRecovery } from './meeting_write_recovery.js?v=1.0.0';
 const documentEdits = createMeetingDocumentEdits((name,body)=>supabase.rpc(name,body));
 async function writeOwner() {

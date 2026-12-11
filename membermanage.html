@@ -21,7 +21,7 @@ Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표
 <script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
 <script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.301 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.302 | membermanage.html');</script>
 <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-5b334c74b6beb42e32750591d8fffee8" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous" defer></script>
 <script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
@@ -3114,6 +3114,7 @@ let curAuth = null;
 // Personal drafts stay in this page's memory, keyed by authenticated owner/coop/profile.
 let portalDashboardCardState = { state: 'loading', owner: '', hasCapital: false, hasDividend: false };
 const portalProfileDrafts = new Map();
+const portalProfileSubmitted = new Map(); // In-memory inputs tied to one unresolved, opaque receipt.
 let portalProfileEditor = null;
 let portalProfileDraftOwner = '';
 let portalProfileSaving = false;
@@ -3330,14 +3331,17 @@ return new Set(portalProfileFields().filter(node=>{
     return value !== saved.get(node.id);
 }).map(node=>node.id));
 }
-function portalProfilePatch(current,baseline,values,isGroup) {
-const changed=portalProfileChangedInputs(current,baseline),patch={};
-const controls={
+function portalProfileControlGroups(isGroup) {
+return {
     phone:['editPhone'],address:['editAddrMain','editAddrDetail'],bank_name:['editBankName'],
     account_number:['editAccountNo'],account_holder:['editHolder'],
     ...(isGroup?{business_number:['editBizNo'],corp_number:['editCorpNo'],representative_name:['editRepresentativeName'],
       contact_name:['editContactName'],contact_position:['editContactPosition']}:{})
 };
+}
+function portalProfilePatch(current,baseline,values,isGroup) {
+const changed=portalProfileChangedInputs(current,baseline),patch={};
+const controls=portalProfileControlGroups(isGroup);
 for(const [key,ids] of Object.entries(controls))
     if(ids.some(id=>changed.has(id)))patch[key]=values[key];
 return patch;
@@ -3361,6 +3365,7 @@ clearPortalApplicationDrafts();
 clearPortalPartnerDrafts();
 clearPortalConnectDrafts();
 portalProfileDrafts.clear();
+portalProfileSubmitted.clear();
 portalProfileEditor = null;
 portalProfileDraftOwner = '';
 ++portalProfileLoadRevision;
@@ -3379,6 +3384,7 @@ const coop = String(member?.coop_id || currentMemberCoopId || '');
 const owner = actor && coop ? JSON.stringify([actor,coop]) : '';
 if (portalProfileDraftOwner !== owner) {
     portalProfileDrafts.clear();
+    portalProfileSubmitted.clear();
     portalProfileEditor = null;
     portalProfileDraftOwner = owner;
 }
@@ -10330,7 +10336,16 @@ return (state.receipt = {read:receipt.read,release:receipt.release,
         const outcome=await receipt.start({},current,entry=>{request=entry.request;return rpc('save',entry,values);});
         return {...outcome,request};
     },
-    check:current=>receipt.check(current,entry=>rpc('result',entry))});
+    check:current=>receipt.check(current,entry=>rpc('result',entry)),
+    async checkSubmitted(current,request){
+        const entry={request};
+        try{
+            const {data,error}=await ERPReadDeadline.run(signal=>ERPReadDeadline.query(rpc('result',entry),signal));
+            if(!current())return {state:'cancelled'};
+            if(error||data?.request_id!==request)return {state:'unknown',error};
+            return {state:['saved','not_received','processing'].includes(data.state)?data.state:'unknown',entry};
+        }catch(error){return current()?{state:'unknown',error}:{state:'cancelled'};}
+    }});
 }
 
 function syncPortalProfileWriteButton(state) {
@@ -10339,7 +10354,7 @@ function syncPortalProfileWriteButton(state) {
         void memberProfileReceipt(state).then(()=>syncPortalProfileWriteButton(state)).catch(()=>{});
         return;
     }
-    document.getElementById('btnSaveProfile').textContent=state.receipt.read().entry?'저장 결과 확인':'저장';
+    document.getElementById('btnSaveProfile').textContent=state.receipt.read().entry||portalProfileSubmitted.has(state.key)?'저장 결과 확인':'저장';
 }
 
 function finishPortalProfileWrite(attempt) {
@@ -10367,12 +10382,20 @@ try {
     let outcome;
     if (checkOnly || receipt.read().entry) {
         showChecking();
-        outcome=await receipt.check(current);
+        const sent=portalProfileSubmitted.get(state.key);
+        outcome=sent&&receipt.read().entry?.request!==sent.request
+            ?await receipt.checkSubmitted(current,sent.request):await receipt.check(current);
     } else {
         outcome=await receipt.start(current,values);
         if (!current()) return;
         const pending=receipt.read().entry;
-        if (outcome.request && ['unknown','saved'].includes(outcome.state)) state.sentSnapshot={request:outcome.request,submitted};
+        // Record only fields actually submitted. Keep this through profile
+        // switches, but never put any of these field values in web storage.
+        if(outcome.request&&['unknown','saved','processing'].includes(outcome.state)){
+            const groups=portalProfileControlGroups(curMem?.member_type==='단체');
+            const fields=new Set(Object.keys(values).flatMap(key=>groups[key]||[]));
+            portalProfileSubmitted.set(state.key,{request:outcome.request,inputs:submitted.filter(([id])=>fields.has(id))});
+        }
         if (pending && (outcome.state==='blocked'||outcome.state==='unknown'&&pending.request===outcome.request)) {
             showChecking();
             outcome=await receipt.check(current);
@@ -10382,11 +10405,16 @@ try {
     if (outcome.state==='saved') {
         receipt.release(outcome.entry);
         const shown=portalProfileSnapshot();
-        const matches=state.sentSnapshot?.request===outcome.entry.request
-            && JSON.stringify(shown)===JSON.stringify(state.sentSnapshot.submitted);
-        state.sentSnapshot=null;
+        const sent=portalProfileSubmitted.get(state.key);
+        if(sent?.request===outcome.entry.request){
+            // The displayed draft can contain both old submitted values and
+            // edits made after sending. Acknowledge just the submitted fields
+            // so retainPortalProfileEdit saves only the remaining changes.
+            state.baseline=[...new Map([...state.baseline,...sent.inputs])];
+            portalProfileSubmitted.delete(state.key);
+        }
         memberInformationPortal?.invalidate(curMem);
-        if (matches || !portalProfileChanged(shown,state.baseline)) {
+        if (!portalProfileChanged(shown,state.baseline)) {
             portalProfileDrafts.delete(state.key);
             state.editing=false;
             setPortalProfileEditMode(false);
@@ -10398,10 +10426,10 @@ try {
             showModal('이전 저장이 완료됐습니다. 지금 작성 중인 내용은 그대로 두었습니다.');
         }
     } else if (outcome.state==='not_received') {
-        state.sentSnapshot=null;
+        portalProfileSubmitted.delete(state.key);
         showModal('이전 저장 요청이 접수되지 않았습니다. 입력을 확인한 뒤 다시 저장할 수 있습니다.');
     } else if (outcome.state==='rejected') {
-        state.sentSnapshot=null;
+        portalProfileSubmitted.delete(state.key);
         showModal(outcome.error?.hint || (String(outcome.error?.code)==='42501'
             ?'본인 또는 관리 중인 계정만 수정할 수 있습니다.':'정보를 수정하지 못했습니다. 입력 내용을 확인해 주세요.'));
     } else if (outcome.state==='not_sent') {
@@ -10431,7 +10459,7 @@ try { receipt=await memberProfileReceipt(editState); }
 catch (_) { if(isCurrentPortalProfileEditor(editState)&&editState.editing)showModal('저장 기능을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');return; }
 if (portalProfileSaving || !isCurrentPortalProfileEditor(editState) || !editState.editing) return;
 const previousRequest=receipt.read();
-if (previousRequest.entry) return executePortalProfileWrite(editState,receipt);
+if (previousRequest.entry || portalProfileSubmitted.has(editState.key)) return executePortalProfileWrite(editState,receipt);
 if (previousRequest.blocked) return showModal('이 창에서 저장 결과를 안전하게 확인할 수 없습니다. 브라우저 저장 설정을 확인해 주세요.');
 const targetUuid = curMem.id; 
 const submitted = portalProfileSnapshot();

@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.253 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.254 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -11554,7 +11554,7 @@ function loadHistory(options = {}) {
 
 // As with the filing guide, share only requests for code, never users or business data.
 const accountingFeatureScripts = Object.freeze({
-    bank: ['accounting_bank_compare_v1_2.js', 'sha384-+oNSxGYEzHB27HcYVRcvcVL2Ck3gOq/muhTR8vibdDbxt7ownOnbnRDyhr8BNO4A', () => typeof window.CoopBankCompare?.open === 'function'],
+    bank: ['accounting_bank_compare_v1_2.js?v=cf-95d7c057b2a9c0151e0887cb604081d1', 'sha384-Bsx3+Mj1OHJZSU0GnDmTyI2arD4Y/jnTBsxofsl/W/al+yOOfs1YMAfxkwjlePz0', () => typeof window.CoopBankCompare?.open === 'function'],
     ledger: ['/erp/accounting_ledger_actions_v1_3.js?v=cf-d66d49684b84583f5f979e694f1613d6', 'sha384-vJvWssLixrQRjhFlvly1jnGVFFokQ3woawc++g7j3Zje03uQmEKTM+sJWJzimvg7', () => typeof window.CoopLedgerActions?.create==='function'],
     report: ['accounting_report_save.js?v=cf-b1ce7e714defd6a039e556d253798bff', 'sha384-FkWnGvFIdpaFB4Hw/2QIfpGIzUfcKhOEE7Bswtd6WU2f4A69JCbdgCK2ln+rRp2P', () => window.AccountingReportSave?.version === '1.0.0']
 });

@@ -5,7 +5,7 @@ Change: 2026-12-11 - 회의 요약, 조건부 경고, 문서 도구 통합.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
-import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-af5c4f4b40e93e3bded006bb96580a';
+import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-4027cb0a3a0ab758b5c14cd0c83d6961';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
@@ -2733,6 +2733,9 @@ async function changeBoardAnnexRelation(id,value,direction) {
       return;
     }
   }
+  try{await confirmMaterialEditBasis(owner,current);}
+  catch(error){if(current())renderBoardAnnexLinks();throw error;}
+  if(!current())return;
   const editor=$('documentEditor');
   syncBoardPdfMarkers(editor,state.pdfAttachments,state.agendas);
   const item=listMeetingAnnexes(editor.innerHTML,state.pdfAttachments,{document,sanitizeHtml}).find(a=>a.id===id);
@@ -4252,6 +4255,11 @@ async function saveWholeMeetingDraft({ quiet = false } = {}) {
   if(state.agendaDirty)await saveAgendas({ quiet: true });
   if(!pdfActionStillCurrent(owner)||epoch!==documentEditEpoch)return;
   if(epoch!==documentEditEpoch)return;
+  const material=rows.find(row=>row.document_type==='MATERIALS');
+  if(material){
+    const basis=await confirmMaterialEditBasis(owner,()=>pdfActionStillCurrent(owner)&&epoch===documentEditEpoch);
+    material.expected_pdf_revision=basis.pdf_revision;
+  }
   const { data, error } = await MeetingPackageService.saveDocuments(owner.packageId, rows, owner);
   if (error) throw error;
   if(!pdfActionStillCurrent(owner))return;
@@ -4356,11 +4364,43 @@ async function completeMeetingMaterials() {
   showToast(updated.data.meeting_type==='GENERAL_ASSEMBLY'?'총회 자료집을 확정했습니다.':'회의자료를 확정했습니다.');
 }
 
+function orderedEditFileKey(files) {
+  const ordered=[...files].sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+  return JSON.stringify([pdfManifestKey(ordered),ordered.map(file=>Number(file.sort_order||0))]);
+}
+async function confirmMaterialEditBasis(owner,current=()=>pdfActionStillCurrent(owner)) {
+  const basis=await window.ERPReadDeadline.run(signal=>MeetingPackageService.getMaterialEditBasis(owner,{signal}));
+  if(!current())throw Object.assign(Error('다른 문서로 이동했습니다.'),{code:'MEETING_EDIT_REQUEST_STALE'});
+  if(orderedEditFileKey(basis.files)!==orderedEditFileKey(state.pdfAttachments)){
+    // Printing never adopts files. An explicit edit can refresh the list but
+    // must not apply or confirm an action that referred to the old list.
+    invalidateMeetingPdfContext();
+    state.pdfAttachments=basis.files;
+    renderPdfAttachmentList();
+    if(state.activeDocument==='MATERIALS'&&state.current.meeting_type==='BOARD')renderBoardAnnexLinks();
+    else if(state.current.meeting_type==='BOARD'){
+      const row=state.documents.get('MATERIALS');
+      if(row?.content_html){
+        const template=document.createElement('template');template.innerHTML=row.content_html;
+        const ids=new Set(basis.files.map(file=>file.id));
+        template.content.querySelectorAll('.board-pdf-annex').forEach(node=>{if(!ids.has(node.dataset.boardPdfId))node.remove();});
+        state.documents.set('MATERIALS',{...row,content_html:template.innerHTML});
+      }
+    }
+    throw Error('MEETING_PDF_LIST_CHANGED');
+  }
+  return basis;
+}
+
 async function saveActiveDocument({ quiet = false } = {}) {
   if (!state.current) return;
   cancelMeetingPdfWarm();
-  const owner=pdfActionOwner(),type=state.activeDocument;
-  if(!documentEditingAllowed(type)&&!MeetingPackageService.documentEdits.hasPending(owner))throw new Error('문서의 편집권을 먼저 확인해 주세요.');
+  const owner=pdfActionOwner(),type=state.activeDocument,epoch=documentEditEpoch;
+  const current=()=>pdfActionStillCurrent(owner)&&state.activeDocument===type&&epoch===documentEditEpoch;
+  const pending=MeetingPackageService.documentEdits.hasPending(owner);
+  if(!documentEditingAllowed(type)&&!pending)throw new Error('문서의 편집권을 먼저 확인해 주세요.');
+  const basis=type==='MATERIALS'&&!pending?await confirmMaterialEditBasis(owner,current):null;
+  if(!current())return {confirmed:false};
   rememberActiveDocument({copyLegacy:true});
   const row = state.documents.get(type);
   if (!row?.content_html) throw new Error('저장할 문서 내용이 없습니다. 먼저 초안을 만들어 주세요.');
@@ -4369,19 +4409,25 @@ async function saveActiveDocument({ quiet = false } = {}) {
     content_html: row.content_html,
     version: Number(row.version || 1),
     manually_edited: true,
-    generated_at: row.generated_at || null
+    generated_at: row.generated_at || null,
+    ...(basis?{expected_pdf_revision:basis.pdf_revision}:{})
   },owner);
   if (error) throw error;
   if(!pdfActionStillCurrent(owner))return;
   if(state.documentDirty)rememberActiveDocument();
   applySavedDocuments(owner,documents||[data]);
-  if(state.activeDocument===type&&!state.documentDirty&&!state.pendingDocuments.has(type)){
+  const accepted=(documents||[data]).find(item=>item?.document_type===type);
+  const confirmed=!!accepted&&documentValue(state.documents.get(type))===documentValue(accepted)
+    &&!state.pendingDocuments.has(type);
+  if(state.activeDocument===type&&confirmed){
     for(const id of ['documentTitle','documentEditor','chapterTitle','chapterEditor'])window.ErpWorkspaceResume?.checkpoint($(id));
   }
   if (!quiet && state.activeDocument===type) {
-    if(type==='MATERIALS')await boardPublicationSaved(`${DOC_LABEL[type]}을 저장했습니다.`,owner);
+    if(!confirmed)showToast('이전 저장 결과를 확인했습니다. 지금 수정한 본문은 아직 저장되지 않았습니다.');
+    else if(type==='MATERIALS')await boardPublicationSaved('회의자료를 저장했습니다.',owner);
     else showToast(`${DOC_LABEL[type]}을 저장했습니다.`);
   }
+  return {confirmed};
 }
 
 const BOOK_PRINT_CSS = `
@@ -5203,12 +5249,26 @@ async function addPdfAttachment(file) {
   const draftKey=pendingPdfKey(anchor),draft={file};
   pendingPdfDrafts.set(draftKey,draft);renderPendingPdf();
   const owner = pdfActionOwner();
+  const epoch=documentEditEpoch;
+  const current=()=>pdfActionStillCurrent(owner,anchor)&&state.activeDocument==='MATERIALS'&&epoch===documentEditEpoch;
   const { inspectPdfFile } = await getPdfRenderer();
-  if (!pdfActionStillCurrent(owner, anchor)) return;
+  if (!current()) return;
   const inspected = await inspectPdfFile(file);
-  if (!pdfActionStillCurrent(owner, anchor)) return;
-  if (state.documentDirty) await saveActiveDocument();
-  if (!pdfActionStillCurrent(owner, anchor)) return;
+  if (!current()) return;
+  if (state.documentDirty||state.pendingDocuments.has('MATERIALS')||MeetingPackageService.documentEdits.hasPending(owner)){
+    const saved=await saveActiveDocument({quiet:true});
+    if(!current())return;
+    if(!saved?.confirmed){
+      // The previous save and the current body are different. Retain the
+      // exact file for the next action instead of doing a partial save.
+      showToast('이전 저장 결과를 확인했습니다. 본문을 저장한 뒤 PDF를 다시 확인해 주세요. 선택한 파일은 남아 있습니다.');
+      return;
+    }
+  }
+  if (!current()) return;
+  const basis=await confirmMaterialEditBasis(owner,current);
+  if(!basis.material||printMaterialsKey(basis.material)!==printMaterialsKey(documentSavedRows.get('MATERIALS')))
+    throw Error('MEETING_PDF_MATERIAL_CHANGED');
   const title = String(file.name || '첨부 자료').replace(/\.pdf$/i, '').trim() || '첨부 자료';
   const existing = activeChapterPdfAttachments();
   invalidateMeetingPdfContext();
@@ -5216,10 +5276,11 @@ async function addPdfAttachment(file) {
     title,
     insert_after_chapter_id: anchor,
     page_count: inspected.pageCount,
-    sort_order: existing.length ? Math.max(...existing.map(row => Number(row.sort_order || 0))) + 1 : 0
-  },()=>pdfActionStillCurrent(owner,anchor));
+    sort_order: existing.length ? Math.max(...existing.map(row => Number(row.sort_order || 0))) + 1 : 0,
+    expected_pdf_revision:basis.pdf_revision,expected_material_revision:basis.material_revision
+  },current);
   if (error) throw error;
-  if (!pdfActionStillCurrent(owner, anchor)) return;
+  if (!current()) return;
   if(!previousInput && pendingPdfDrafts.get(draftKey)===draft)pendingPdfDrafts.delete(draftKey);
   const previous=state.pdfAttachments.findIndex(row=>row.id===data.id);
   if(previous===-1)state.pdfAttachments.push(data);
@@ -5228,7 +5289,7 @@ async function addPdfAttachment(file) {
   renderPdfAttachmentList();
   renderPendingPdf();
   await MeetingPackageService.acknowledgePdfAttachment(owner.packageId,anchor,data.id);
-  if(!pdfActionStillCurrent(owner,anchor))return;
+  if(!current())return;
   if(state.current.meeting_type==='BOARD'){
     renderBoardAnnexLinks();
     if(!state.documentDirty&&!state.pendingDocuments.has('MATERIALS'))window.ErpWorkspaceResume?.checkpoint?.($('documentEditor'));
@@ -5283,6 +5344,8 @@ async function runAction(action) {
       : code.includes('MEETING_AUDIT_CONFLICT') ? '저장된 감사보고서가 바뀌었습니다. 작성한 초안과 최신 문서를 확인한 뒤 다시 저장해 주세요.'
       : code.includes('MEETING_REQUEST_MISMATCH') ? '이전 요청과 대상이나 내용이 다릅니다. 원래 작업의 결과를 먼저 확인해 주세요.'
       : code.includes('MEETING_PDF_SOURCE_RETAINED') ? '무산된 회의나 다음 회의에서 참조하는 원본 PDF는 삭제할 수 없습니다.'
+      : code.includes('MEETING_PDF_LIST_CHANGED') ? '별첨 목록이 바뀌었습니다. 최신 별첨을 확인한 뒤 다시 진행해 주세요.'
+      : code.includes('MEETING_PDF_MATERIAL_CHANGED') ? '현재 회의자료 본문을 확인하고 저장한 뒤 PDF를 붙여 주세요. 선택한 파일은 남아 있습니다.'
       : code.includes('MEETING_AGENDA_MATERIALS_MISMATCH') ? '회의자료의 안건 제목이 일치하지 않습니다. 작성한 설명·별첨을 보관한 뒤 기존 안건 제목을 확인해 주세요.'
       : code.includes('MEETING_AGENDA_LOCKED') && state.agendaLock?.board_plan_review ? BOARD_AGENDA_LOCK_REASON
       : code.includes('MEETING_AGENDA_LOCKED') && state.current?.meeting_type === 'BOARD' ? '결재로 확정된 이사회 안건 제목·목록은 바꿀 수 없습니다. 입력은 보관했습니다.'

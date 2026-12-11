@@ -3,7 +3,7 @@ Version: v1.9.7
 Change: 2026-12-10 - Read current print metadata and bound fallback signing per file.
 */
 import { supabase } from '../shared/supabase-client.js';
-import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=1.0.3';
+import { createMeetingDocumentEdits } from './meeting_document_edits.js?v=cf-f5eb253568a5f31ce150634cab6e44cb';
 import { createMeetingWriteRecovery } from './meeting_write_recovery.js?v=1.0.0';
 const documentEdits = createMeetingDocumentEdits((name,body)=>supabase.rpc(name,body));
 async function writeOwner() {
@@ -149,6 +149,20 @@ async function getPrintMaterials(owner,revision,{signal}={}) {
   const {data,error}=await (signal?request.abortSignal(signal):request);
   signal?.throwIfAborted();
   if(error||!data)throw error||Error('MEETING_PRINT_MATERIAL_CHANGED');
+  return data;
+}
+
+async function getMaterialEditBasis(owner,{signal}={}) {
+  const request=supabase.rpc('meeting_material_edit_basis',{
+    p_package:owner.packageId,p_actor:owner.userId,p_coop:owner.coopId
+  });
+  const {data,error}=await (signal?request.abortSignal(signal):request);
+  signal?.throwIfAborted();
+  if(error)throw error;
+  if(!Array.isArray(data?.files)||!/^[0-9a-f]{32}$/.test(data.pdf_revision||'')
+    ||!/^[0-9a-f]{32}$/.test(data.material_revision||'')
+    ||data.files.some(file=>file.coop_id!==owner.coopId||!file.id||(file.inherited!==true&&file.package_id!==owner.packageId)))
+    throw Error('MEETING_PDF_EDIT_BASIS_INVALID');
   return data;
 }
 
@@ -437,6 +451,7 @@ export const MeetingPackageService = {
   getPackageSections,
   getPrintManifest,
   getPrintMaterials,
+  getMaterialEditBasis,
   createPackage,
   acknowledgePackageCreation,
   updatePackage,

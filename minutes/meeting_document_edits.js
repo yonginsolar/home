@@ -55,7 +55,8 @@ export function createMeetingDocumentEdits(rpc, uuid = () => crypto.randomUUID()
       const rows=documents.map(({document_type:type,...payload}) => {
         const l=leases.get(leaseId(owner,type));
         if (!owned(owner,type)) throw Object.assign(new Error('먼저 문서의 편집권을 확인해 주세요. 작성한 내용은 남아 있습니다.'),{code:'MEETING_DOCUMENT_EDIT_REQUIRED'});
-        return {document_type:type,lease_key:l.token,expected_revision:l.revision,payload:{
+        return {document_type:type,lease_key:l.token,expected_revision:l.revision,
+          ...(payload.expected_pdf_revision?{expected_pdf_revision:payload.expected_pdf_revision}:{}),payload:{
           title:payload.title,content_html:payload.content_html,version:payload.version||1,
           manually_edited:payload.manually_edited===true,generated_at:payload.generated_at||null
         }};

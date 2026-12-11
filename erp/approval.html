@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-397f9d668547deaff4711663de89f044" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.214 | approval.html');</script>
+  <script>console.log('[Version] v1.2.215 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -992,6 +992,14 @@
   </div>
 
   <div id="delegateBanner" class="delegate-banner hidden"></div>
+
+  <section id="approvalNoticeRecovery" class="border rounded px-3 py-2 mb-3" hidden aria-label="결재 알림 결과">
+    <p id="approvalNoticeRecoveryStatus" class="mb-1" role="status"></p>
+    <div class="d-flex flex-wrap gap-2">
+      <button type="button" id="approvalNoticeRecoveryCheck" class="btn btn-outline-secondary btn-sm" onclick="refreshApprovalNoticeRecovery()">결과 다시 확인</button>
+      <button type="button" id="approvalNoticeRecoveryRetry" class="btn btn-outline-primary btn-sm" onclick="refreshApprovalNoticeRecovery(true)" hidden>미발송 알림 다시 보내기</button>
+    </div>
+  </section>
 
   <div id="boardApprovalEntry" hidden class="mx-3 mb-3 d-flex flex-wrap align-items-center gap-2" style="border-bottom:1px solid var(--erp-border);padding-bottom:.65rem">
     <span id="boardApprovalStatus" role="status"></span>
@@ -11869,6 +11877,7 @@ async function createNotification(targetEmpId, title, message, linkUrl, meta = n
         if (!String(safeMeta.event_key || '').trim()) {
             safeMeta.event_key = buildApprovalNotificationEventKey(targetEmpId, title, linkUrl, safeMeta);
         }
+        rememberApprovalNoticeResult(null,safeMeta.doc_id);
 
         const dispatch=async(retryConfirmed=false)=>{
             if(!current())return {ok:false,telegramSent:false};
@@ -12896,6 +12905,8 @@ window.onload = async function() {
         const gate = boundRuntime?{ok:true,runtime:boundRuntime}
             :await window.ErpRuntimeGuard.enforce(_supabase, {moduleKey:'approval',moduleLabel:'전자결재',redirectUrl:'index.html'});
         if (!gate.ok) throw new Error('ERP_TASK_ACCESS_DENIED');
+        if(!window.frameElement?.hidden&&document.getElementById('approvalNoticeRecovery')?.hidden
+            &&readApprovalNoticeIntents().length)void refreshApprovalNoticeRecovery();
         if(openingBoard){boardApprovalRuntime=gate.runtime;await refreshBoardApprovalEntry();return;}
         if(context.dirty || processApprovalDoc._busy || document.querySelector('.modal.show,dialog[open]'))return;
         const owner=approvalFormReadOwner(), tab=activeApprovalTab;
@@ -12910,6 +12921,7 @@ window.onload = async function() {
     }};
     if(openingBoard)await refreshBoardApprovalEntry();
     window.ErpWorkspaceResume?.notifyReady?.();
+    if(readApprovalNoticeIntents().length)void refreshApprovalNoticeRecovery();
     if(!openingBoard&&!getApprovalDocIdFromLocation())void window.ServiceContractApproval.load(_supabase);
     if(!openingBoard&&window.ErpBoardFlow?.parse(location.href))void refreshBoardApprovalEntry();
 };
@@ -18514,13 +18526,114 @@ function ordinaryApprovalCompatMessage(review){
 function ordinaryApprovalCompatConflict(error){
     return error?.code==='PT423'&&error?.details==='APPROVAL_TRANSITION_REVIEW_REQUIRED';
 }
+const APPROVAL_NOTICE_RECOVERY_STORAGE='erp_approval_notice_receipts_v1';
+let approvalNoticeRecoveryTask=null;
+function readApprovalNoticeIntents() {
+    try {
+        const saved=JSON.parse(sessionStorage.getItem(APPROVAL_NOTICE_RECOVERY_STORAGE)||'null');
+        if(saved?.owner!==approvalSubmitActor()){
+            if(saved&&myAuthUserId&&getApprovalScopedCoopId())sessionStorage.removeItem(APPROVAL_NOTICE_RECOVERY_STORAGE);
+            return [];
+        }
+        return Array.isArray(saved?.items)?saved.items.filter(x=>Number.isFinite(x?.at)&&Date.now()-x.at<86400000
+            && (toPositiveDocId(x.notification)||toPositiveDocId(x.document))).slice(0,12):[];
+    }catch(_){return [];}
+}
+function storeApprovalNoticeIntents(items) {
+    try{
+        if(!items.length)sessionStorage.removeItem(APPROVAL_NOTICE_RECOVERY_STORAGE);
+        else sessionStorage.setItem(APPROVAL_NOTICE_RECOVERY_STORAGE,JSON.stringify({owner:approvalSubmitActor(),items}));
+    }catch(_){}
+}
+function rememberApprovalNoticeResult(notificationId,documentId) {
+    if(window.ExpoRuntimeBridge||!myAuthUserId||!getApprovalScopedCoopId())return;
+    const notification=toPositiveDocId(notificationId),document=notification?null:toPositiveDocId(documentId);
+    if(!notification&&!document)return;
+    const items=readApprovalNoticeIntents().filter(x=>x.notification!==notification||x.document!==document);
+    storeApprovalNoticeIntents([{notification,document,at:Date.now()},...items].slice(0,12));
+}
+async function readApprovalNoticeResult(item) {
+    const {data,error}=await window.ERPReadDeadline.run(signal=>{
+        let request=_supabase.rpc('erp_my_approval_notice_results',{
+            p_notification_id:item.notification||null,p_document_id:item.document||null
+        });
+        if(typeof request.retry==='function')request=request.retry(false);
+        return window.ERPReadDeadline.query(request,signal);
+    });
+    if(error||!Array.isArray(data))throw Error('NOTICE_RECEIPT_UNAVAILABLE');
+    return data;
+}
+function sendExistingApprovalNotice(notificationId,kind,retryConfirmed=false) {
+    const erpHost=window.CoopRouteGuard?.getErpRuntimeHost(window.location)||window.location?.hostname||'';
+    const actor=approvalSubmitActor();
+    return window.ERPReadDeadline.run(signal=>invokeApprovalEdgeFunction('erp-approval-telegram-dm',{
+        mode:'dispatch_existing',notificationId,ordinarySubmission:kind==='ordinary',secretaryDecision:kind==='secretary',
+        resumeDelivery:kind==='recovery',retryConfirmed,erpBaseUrl:getApprovalNotificationBaseUrl()
+    },{erpHost,retryAuth:false,current:()=>actor===approvalSubmitActor()&&!signal.aborted&&!window.frameElement?.hidden}));
+}
+async function refreshApprovalNoticeRecovery(retry=false) {
+    const panel=document.getElementById('approvalNoticeRecovery');
+    const check=document.getElementById('approvalNoticeRecoveryCheck'),again=document.getElementById('approvalNoticeRecoveryRetry');
+    if(!panel||!myAuthUserId||!getApprovalScopedCoopId()||window.ExpoRuntimeBridge)return;
+    const owner=approvalSubmitActor(),intents=readApprovalNoticeIntents();
+    if(!intents.length){panel.hidden=true;return;}
+    if(approvalNoticeRecoveryTask?.owner===owner)return;
+    const task={owner};approvalNoticeRecoveryTask=task;
+    const current=()=>approvalNoticeRecoveryTask===task&&owner===approvalSubmitActor()&&!window.frameElement?.hidden;
+    const status=document.getElementById('approvalNoticeRecoveryStatus');
+    const inspect=async()=>{
+        const grouped=await Promise.all(intents.map(readApprovalNoticeResult));
+        return {
+            grouped,
+            results:[...new Map(grouped.flat().map(x=>[toPositiveDocId(x.notification_id),x])).entries()]
+                .filter(([id])=>id).map(([,row])=>row),
+            missing:grouped.filter(rows=>rows.length===0).length
+        };
+    };
+    check.disabled=true;again.disabled=true;
+    try{
+        if(retry){panel.hidden=false;status.textContent='다시 보내기 전에 알림 결과를 확인하고 있습니다…';}
+        let read=await inspect();
+        if(!current())return;
+        if(retry){
+            const pending=read.results.filter(x=>x.state==='not_sent'&&x.retryable===true);
+            if(pending.length){
+                status.textContent='미발송 알림만 다시 보내고 있습니다…';
+                await Promise.allSettled(pending.map(x=>sendExistingApprovalNotice(x.notification_id,'recovery',true)));
+                if(!current())return;
+                read=await inspect();
+                if(!current())return;
+            }
+        }
+        const pending=read.results.filter(x=>x.state==='not_sent'&&x.retryable===true).length;
+        const accepted=read.results.filter(x=>x.state==='accepted').length;
+        const unresolved=read.results.length-accepted-pending+read.missing;
+        const done=new Set(intents.filter((_,i)=>read.grouped[i].length&&read.grouped[i].every(x=>x.state==='accepted'))
+            .map(x=>JSON.stringify(x)));
+        if(done.size)storeApprovalNoticeIntents(readApprovalNoticeIntents().filter(x=>!done.has(JSON.stringify(x))));
+        status.textContent=pending
+            ?'미발송이 확인된 결재 알림 '+pending+'건만 다시 보낼 수 있습니다.'
+            :unresolved?'발송 여부를 확인하지 못한 결재 알림은 다시 보내지 않습니다.':'결재 알림 발송을 확인했습니다.';
+        panel.hidden=!pending&&!unresolved&&!retry;
+        again.hidden=!pending;
+    }catch(_){
+        if(current()){panel.hidden=false;again.hidden=true;status.textContent='결재 알림 결과를 확인하지 못했습니다. 다시 확인해 주세요.';}
+    }finally{
+        if(approvalNoticeRecoveryTask===task){approvalNoticeRecoveryTask=null;check.disabled=false;again.disabled=false;}
+    }
+}
 async function dispatchOrdinaryApprovalNotification(receipt,retryConfirmed=false) {
     if(!toPositiveDocId(receipt?.notification_id))return {ok:true,appNotificationSaved:true,telegramSent:false};
+    const owner=approvalSubmitActor(), notification=toPositiveDocId(receipt.notification_id);
+    rememberApprovalNoticeResult(notification);
     try {
-        const erpHost=window.CoopRouteGuard?.getErpRuntimeHost(window.location)||window.location?.hostname||'';
-        const {data,error}=await invokeApprovalEdgeFunction('erp-approval-telegram-dm',{
-            mode:'dispatch_existing',ordinarySubmission:true,notificationId:receipt.notification_id,erpBaseUrl:getApprovalNotificationBaseUrl(),retryConfirmed
-        },{erpHost});
+        if(retryConfirmed){
+            const rows=await readApprovalNoticeResult({notification});
+            if(owner!==approvalSubmitActor()||window.frameElement?.hidden
+                ||!rows.some(x=>x.state==='not_sent'&&x.retryable===true))
+                return {ok:true,appNotificationSaved:true,telegramSent:rows.some(x=>x.state==='accepted')};
+        }
+        const {data,error}=await sendExistingApprovalNotice(notification,'ordinary',retryConfirmed);
         if(!error&&data?.ok===true&&data?.sent===true)return {ok:true,telegramSent:true,appNotificationSaved:true};
         if(!error&&data?.delivery_state==='not_sent'&&data?.retryable===true)
             return {ok:true,telegramSent:false,appNotificationSaved:true,deliveryState:'not_sent',
@@ -23029,13 +23142,12 @@ async function dispatchApprovalSecretaryTelegram(receipt, owner) {
     const ids = [...new Set((Array.isArray(receipt?.telegram_notification_ids) ? receipt.telegram_notification_ids : [])
         .map(toPositiveDocId).filter(Boolean))];
     if (receipt?.ok !== true || receipt.phase !== 'direct' || !ids.length || !owner || owner !== getApprovalActionOwner()) return;
-    const erpHost=window.CoopRouteGuard?.getErpRuntimeHost(window.location)||window.location?.hostname||'';
-    if (!erpHost) return;
     // Only dispatch server-created app rows. A failed or uncertain send
     // leaves the app notification and never creates another one.
-    await Promise.allSettled(ids.map(notificationId => invokeApprovalEdgeFunction('erp-approval-telegram-dm', {
-        mode:'dispatch_existing',secretaryDecision:true,notificationId
-    },{erpHost})));
+    await Promise.allSettled(ids.map(notificationId=>{
+        rememberApprovalNoticeResult(notificationId);
+        return sendExistingApprovalNotice(notificationId,'secretary');
+    }));
 }
 
 async function runApprovalSecretaryDecision(doc, status, mode, memo, owner, evidence=[]) {
