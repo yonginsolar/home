@@ -1934,15 +1934,15 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   </style>
   <script src="/shared/coop_public_bylaws_v1.js?v=1" integrity="sha384-ucRI0gfIY+EIynBtlKUUF8N2jBwHI5/52IYZq1gopbVTi+nYx59EeowutPHwfpvi" crossorigin="anonymous" defer></script>
   <script src="shared/public_generation_trend_v1_2.js?v=20261119-1" integrity="sha384-ldKpDwdSzw4i4MvUw2AOeCkWJynDCIMvkKw9qTOFTxjBbgEfImbmmnwESnaa0rLS" crossorigin="anonymous" defer></script>
-  <script src="shared/home_design.js?v=20261009-3"></script>
+  <script src="shared/home_design_sections_v2.js?v=cf-897ff561daadf654cba4697587995e6a" integrity="sha384-D9nLS0uX7sJYnv5HQjUvTXo6/UVn+LOHeJXxrHpk/dpGt0njQFLYY71csn+A1vSc" crossorigin="anonymous"></script>
 <script src="shared/site_text_styles.js?v=20261009-17" defer></script>
 <link rel="stylesheet" href="/shared/coop_about_presentation_v1.css?v=1" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
 <script src="/shared/coop_about_presentation_v1.js?v=1" integrity="sha384-9P+LxX8QEWPU2/K2VU6DW0JXkSjyh6sohVA9P7UNfkkZkPcMeQ5UqIKhLbBvxrTR" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="/shared/about_design_layout_v3.css" integrity="sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa" crossorigin="anonymous">
 <script src="/shared/about_design_layout_v3.js" integrity="sha384-/ibLjeRjKy7IZLh5Wkoi03D9PHAPf98vs46Lqx/8RELnN6yR1E1pn4RuI8Pklqq/" crossorigin="anonymous" defer></script>
 <script src="shared/home_display_options.js?v=1.3.1" defer></script>
-<script src="shared/site_inline_editor.js?v=20261203-mobile-actions-1" integrity="sha384-ERJ33GF1I8pcZlyhfclFZl39JdiGF8tRfXDMt+fh1Qywk8NcDIhffUQeJYIOiEDu" crossorigin="anonymous" defer></script>
-<script src="shared/home_preview_editor_blocks_v1.js?v=cf-03b355705a25d9393d92de77a6e9c15d" integrity="sha384-rn/p5/9x2JtoNGGJUEI3+xqByMV1ihAePQZUxkAy4J6TOpGeZmvBea1cqS9bDMgT" crossorigin="anonymous" defer></script>
+<script src="shared/site_inline_home_sections_v2.js?v=cf-09bd4fb773638f3463c4faff604c360c" integrity="sha384-zvtvJAb4jzcoQZrzAVRQfA8YGO62Vs58A3nBuZ9DhFstj48jwy3D7AIwsqwj/Y7h" crossorigin="anonymous" defer></script>
+<script src="shared/home_preview_editor_blocks_v2.js?v=cf-b4160ee79ad421ace4611d2c8cadca2b" integrity="sha384-4Ek1F5Qn3O1a42ucfTyyqwX1CFmA5UdPxkOkevrfS/Cgv2qogho4LfddL8tIHnkn" crossorigin="anonymous" defer></script>
 <script src="/shared/hero_banner_platform_v1.js?v=1" integrity="sha384-TYOKXo/DJfM3PB4IXjWMszuJiyVTZHHHea5L4jsmsBg3wRtoVlWJFyDgbq3STVdN" crossorigin="anonymous" defer></script>
 <script src="shared/home_signup_availability_v1_2.js?v=1.2.0" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
 <script src="shared/hero_layout.js?v=1.1.1" defer></script>
@@ -3328,7 +3328,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         document.addEventListener('DOMContentLoaded', resumeHomePreviewDraft, { once: true });
         document.addEventListener('load', (event) => {
             const script = event.target;
-            if (script?.tagName === 'SCRIPT' && /\/shared\/(site_text_styles|home_display_options|site_inline_editor|home_preview_editor)\.js(?:\?|$)/.test(script.src)) {
+            if (script?.tagName === 'SCRIPT' && /\/shared\/(site_text_styles|home_display_options|site_inline(?:_editor|_home_sections_v2)|home_preview_editor(?:_blocks_v2)?)\.js(?:\?|$)/.test(script.src)) {
                 resumeHomePreviewDraft();
             }
         }, true);
@@ -3555,23 +3555,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         throw lastError || new Error('PUBLIC_READ_FAILED');
     }
 
-    const HOME_SECTION_DEFAULT_ORDER = Object.freeze({
-        hero: 0,
-        about: 1,
-        impact: 2,
-        progress: 3,
-        status: 4,
-        portfolio: 5,
-        calculator: 6,
-        activities: 6.5,
-        'ops-system': 7,
-        documents: 8,
-        history: 8.5,
-        partners: 9,
-        'game-hall': 7,
-        faq: 11,
-        contact: 12
-    });
+    const HOME_SECTION_DEFAULT_ORDER = CoopHomeDesign.sectionOrder;
 
     // The public Worker already resolves the canonical homepage profile.
     // Other tenants retain their template-managed block above the main content.
@@ -3623,7 +3607,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
                 index,
                 order: orderMap.has(el.id) ? orderMap.get(el.id) : 9999
             }));
-            const ordered = decorated.sort((a, b) => (a.order - b.order) || (a.index - b.index)).map(({ el }) => el);
+            const ordered = decorated.sort((a, b) => (a.order - b.order) || CoopHomeDesign.sectionTie(a.el.id,b.el.id) || (a.index - b.index)).map(({ el }) => el);
             // Preserve the current live placement until the site_sections row is registered.
             const impactIndex = projects && !projectSettings ? ordered.findIndex((el) => el.id === 'impact') : -1;
             if (impactIndex >= 0) ordered.splice(impactIndex + 1, 0, projects);
@@ -4073,10 +4057,15 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             jobs, eager:isHomePreviewMode,
             enabled:job => job.key.startsWith('external-')
                 ? window.__PUBLIC_SHOW_EXTERNAL_NEWS__ !== false && !publicHiddenSectionIds.has('activities')
-                : job.targets.some(id => !publicHiddenSectionIds.has(id) && !document.getElementById(id)?.hidden),
-            onSettled:()=>{ window.AOS?.refresh(); }
+                : job.targets.some(id => (!publicHiddenSectionIds.has(id) && !document.getElementById(id)?.hidden)
+                    || (isHomePreviewMode && window.CoopSitePreview?.get('openSection') === id)),
+            onSettled:()=>{ if (isHomePreviewMode) window.CoopSitePreview?.restoreOpenSection?.(); window.AOS?.refresh(); }
         });
         publicHomeLoader.start();
+        if (isHomePreviewMode) {
+            const openSection=window.CoopSitePreview?.get('openSection');
+            if (openSection) publicHomeLoader.area(openSection);
+        }
         // Keep any direct section link first. Reserve only one existing slot for this public list.
         const partnersSection = document.getElementById('partners');
         if (useHwaseongPartnerPriority() && partnersSection && !partnersSection.hidden
@@ -4229,6 +4218,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         if (retry) retry.hidden = Boolean(ready);
         if (!document.documentElement.hasAttribute('data-public-tenant-pending')) {
             syncSunlitProjectLinks();
+            if (ready && isHomePreviewMode) window.CoopSitePreview?.restoreOpenSection?.();
             return;
         }
         // A failed read must not expose another cooperative's default sections.
@@ -4239,6 +4229,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         }
         document.documentElement.removeAttribute('data-public-tenant-pending');
         syncPublicSectionLinks();
+        if (isHomePreviewMode) window.CoopSitePreview?.restoreOpenSection?.();
     }
 
     async function manageSections() {
