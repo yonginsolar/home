@@ -20,8 +20,8 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261206-filing-close-1" integrity="sha384-vcCQVZ8Tu/BB8Cbby10CtH0a2kKh3as8VoZPr9/ODS0eM091f0NT1eEpXHqBI408" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.17.33 | meeting_workspace.html');</script>
-  <link rel="modulepreload" href="./MeetingPackageService_v196_workspace.js?v=cf-b71a981cac72f2f66dabd438d0a2356d" integrity="sha384-ph5QljRYy1WgWAmfSDEvLxudZL1FyQ09v6hyjWaVSYZxkshweb2Ode9ZognKnsN3" crossorigin="anonymous">
+  <script>console.log('[Version] v1.18.0 | meeting_workspace.html');</script>
+  <link rel="modulepreload" href="./MeetingPackageService_v196_workspace.js?v=cf-af5c4f4b40e93e3bded006bb96580a" integrity="sha384-i9dnGasIQXMKK2ouXGFKJo1e7ZFrSg325tL7yiLH8ByZHukfyg8D7KJRqMgIMR4V" crossorigin="anonymous">
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
@@ -32,7 +32,6 @@
     .workspace:not(:has(>.editor:not([hidden])))>.sidebar{position:static;width:100%;max-width:800px}
     #meetingDetailStatus{margin-bottom:12px;line-height:1.6;overflow-wrap:anywhere}
     body[data-guided-stage] .step-tabs{display:none}
-    #boardMaterialActions{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-block:0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft,var(--card));color:var(--ink)}
     .board-privacy-fields{grid-column:1/-1;min-width:0}
     .board-privacy-options:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,224px),1fr));gap:8px;margin-block-start:8px;margin-inline-start:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft,var(--card))}
     .board-privacy-options label{margin:0}
@@ -62,22 +61,18 @@
     #boardPublicationPreviewViews [aria-pressed=true]{background:var(--soft,#eaf1fa);border-color:var(--line,#b8cce2);color:var(--ink,#163851);font-weight:800}
     #boardAgendaState{color:var(--muted);font-size:max(var(--erp-reading-min,0px),13px)}
     #boardAgendaState[data-changed]{color:var(--ink);font-weight:700}
-    #boardMaterialTools{position:relative;min-width:0}
-    #boardMaterialTools>summary{cursor:pointer;min-height:40px;display:list-item;list-style:revert;box-sizing:border-box;padding:8px 10px;color:var(--ink);font-weight:700;white-space:nowrap}
-    #boardMaterialToolsMenu{position:absolute;inset-block-start:calc(100% + 6px);inset-inline-end:0;z-index:6;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(420px,calc(100vw - 48px));padding:10px;box-sizing:border-box;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0f172a26;align-items:stretch}
-    #boardMaterialToolsMenu .btn{width:100%;min-width:0;min-height:40px;white-space:normal}
-    #boardMaterialToolsMenu #materials-chatgpt-guide{grid-column:1/-1;margin:0}
-    @media(max-width:767px){
-      #boardMaterialTools{position:static}
-      #documentActionBar{position:relative}
-      #boardMaterialToolsMenu{inset-inline:0;width:auto}
+    #boardMaterialToolsMenu:not([hidden]){
+      position:fixed;inset:auto;z-index:1055;display:grid;gap:4px;width:min(24rem,calc(100vw - 20px));
+      margin:0;padding:8px;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
+      background:var(--card,#fff);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0f172a26
     }
-    body[data-board-materials] #boardPublicationBar:not([hidden]){display:contents}
-    body[data-board-materials] #boardPublicationStatus:not([data-detail]){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-    body[data-board-materials] #boardPublicationStatus[data-detail]{flex:0 0 100%;order:1;color:var(--muted)}
-    body[data-board-materials] #editDocumentButton{border-color:var(--line);background:var(--card);color:var(--ink)}
-    body[data-board-materials] #documentEditBar:has(#documentEditStatus[data-idle]),body[data-board-materials]:not([data-board-editing]) [data-panel=documents] .rich-toolbar{display:none}
-    body[data-board-materials] #documentActionBar .draft-sync{display:none}
+    #boardMaterialToolsMenu .btn{width:100%;min-width:0;min-height:40px;white-space:normal;text-align:start}
+    #boardMaterialToolsMenu :is(details,.meeting-document-help){margin:0;padding:6px 8px;min-width:0;overflow-wrap:anywhere}
+    #boardMaterialToolsMenu summary{cursor:pointer;min-height:32px;align-content:center;font-weight:700}
+    #boardMaterialToolsMenu .meeting-danger-tools:not([hidden]){display:grid;gap:4px;border-top:1px solid var(--line);padding-top:6px;margin-top:3px}
+    #boardMaterialToolsMenu[data-surface=meeting] [data-document-tool]{display:none!important}
+    #documentEditBar:not([hidden]),#boardPublicationBar:not([hidden]){display:contents}
+    body:not([data-document-editing]) [data-panel=documents] .rich-toolbar{display:none}
     #includeScenarioNotesOption:not([hidden]){display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--ink);font-size:15px;word-break:keep-all;min-height:40px}
     body[data-guided-stage="outcome"] .step-panel,body[data-guided-stage="outcome"] #deletePackageButton{display:none!important}
     :root {
@@ -130,14 +125,31 @@
     .meeting-not-held-modal .bottom-actions{flex-wrap:wrap}
     .not-held-selection{margin-top:16px}.not-held-selection .official-choice{margin-top:8px}
     .not-held-annex-choice{min-inline-size:0;border:1px solid var(--line);border-radius:10px;margin:18px 0 0;padding:12px}.not-held-annex-choice legend{font-weight:800;max-width:100%;overflow-wrap:anywhere}.not-held-annex-choice .official-choice{margin-top:8px}
-    #notHeldSources,#inheritedPdfList{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
     .empty { padding:34px 18px; color:var(--muted); text-align:center; line-height:1.65; }
     .editor { min-width:0; }
-    .editor-header { padding:18px 20px 0; }
-    .editor-header-row { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; }
-    .editor-header h2 { margin:0; font-size:1.22rem; }
-    .editor-header .meta { color:var(--muted); margin-top:5px; font-size:max(var(--erp-reading-min,0px),.88rem); }
-    .editor-header .status { margin-top:8px; }
+    #editorBody .editor-header{padding:14px 20px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px 12px}
+    .editor-header h2 { margin:0; font-size:1.22rem; overflow-wrap:anywhere; word-break:keep-all; }
+    .editor-header .meta { color:var(--muted); margin-top:4px; font-size:max(15px,var(--erp-reading-min,0px)); overflow-wrap:anywhere; word-break:keep-all; }
+    .meeting-header-badges{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:4px;margin-top:6px}
+    .meeting-header-badges .status{margin:0;font-size:max(15px,var(--erp-reading-min,0px));white-space:nowrap}
+    .meeting-header-badges .meeting-status-summary{background:var(--soft,#eef2f7);color:var(--ink);border:1px solid var(--line)}
+    #boardPublicationBadge[data-published]{background:var(--brand-soft);color:var(--ink)}
+    #meetingToolsSlot:empty{display:none}
+    .not-held-chip:not([hidden]){max-inline-size:100%;inline-size:fit-content;margin-top:6px;background:var(--soft,#f1f5f9);border:1px solid var(--line);border-radius:9px}
+    .not-held-chip > summary{display:flex;align-items:center;gap:4px;cursor:pointer;min-height:36px;padding:2px 9px;max-width:100%;white-space:nowrap;font-size:15px;font-weight:700;list-style:none}
+    .not-held-chip > summary::-webkit-details-marker{display:none}
+    #notHeldCarryoverText{min-width:0;overflow:hidden;text-overflow:ellipsis}
+    .not-held-chip-action{flex:none}
+    .not-held-chip > :not(summary){margin:0;padding:5px 9px}
+    #notHeldSources{display:flex;flex-wrap:wrap;gap:6px}
+    #notHeldSources button{white-space:normal;overflow-wrap:anywhere;text-align:start}
+    #notHeldPanel:not([hidden]){grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin:0;padding:6px 10px}
+    #notHeldSummary{margin:0;margin-inline-end:auto}
+    #meetingActionNotice{display:none;margin:8px 20px 0;padding:6px 10px;border:1px solid var(--line);border-inline-start:3px solid var(--brand);border-radius:9px;background:var(--soft,#f8fafc);color:var(--ink);font-size:15px;overflow-wrap:anywhere}
+    #meetingActionNotice:has(>.meeting-attention-row:not([hidden])){display:grid;gap:4px}
+    #meetingActionNotice>.meeting-attention-row:is(div,p):not([hidden]){display:flex;align-items:center;gap:4px 9px;flex-wrap:wrap;margin:0}
+    #meetingActionNotice .btn{min-height:36px}
+    #meetingActionNotice #documentEditRemote{min-height:0;padding:12px}
     .step-tabs { display:flex; gap:8px; padding:18px 20px 0; overflow:auto; }
     .step-tab { white-space:nowrap; border:1px solid var(--line); background:#fff; border-radius:999px; padding:9px 13px; font-weight:800; color:#475569; }
     .step-tab.active { background:#172033; color:#fff; border-color:#172033; }
@@ -220,8 +232,12 @@
     .budget-summary { display:flex; flex-wrap:wrap; gap:9px 18px; align-items:center; padding:10px 12px; border-radius:9px; background:#fff; font-weight:800; }
     .budget-summary .difference.ok { color:#047857; }
     .budget-summary .difference.warn { color:#b91c1c; }
-    .document-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
-    .doc-tabs { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:12px; }
+    #documentActionBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-bottom:10px;min-width:0}
+    #documentActionBar .doc-tabs,#documentActionBar .document-core-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+    #documentActionBar .document-core-actions{justify-content:flex-end;margin-inline-start:auto}
+    #documentActionBar :is(.doc-tab,.btn),#meetingToolsSlot .btn{min-height:40px;font-size:max(15px,var(--erp-reading-min,0px));word-break:keep-all}
+    #documentActionBar .doc-tab{flex:0 1 auto;margin:0}
+    #assemblySourcePanel:not([hidden]){margin:14px 0 0}
     .doc-tab { border:1px solid var(--line); border-radius:9px; padding:9px 12px; background:#fff; font-weight:800; }
     .doc-tab.active { background:#ffedd5; border-color:#fb923c; color:#9a3412; }
     .rich-toolbar { display:flex; flex-wrap:wrap; gap:6px; padding:9px; border:1px solid var(--line); border-bottom:0; border-radius:10px 10px 0 0; background:#f8fafc; }
@@ -264,6 +280,7 @@
     .pdf-attachment-row .pdf-icon { flex:0 0 28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#fee2e2; }
     .pdf-attachment-row .pdf-meta { min-width:0; flex:1; overflow-wrap:anywhere; }
     .pdf-attachment-row .btn { flex:0 0 auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+    .pdf-inherited-badge{border-radius:999px;padding:3px 8px;background:var(--soft,#eaf1fa);color:var(--ink);font-size:15px;white-space:nowrap}
     .pdf-attachment-row .pdf-meta strong,.pdf-attachment-row .pdf-meta small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .pdf-attachment-row .pdf-meta small { margin-top:2px; color:var(--muted); font-size:max(var(--erp-reading-min,0px),.76rem); }
     .pdf-attachment-empty { color:var(--muted); font-size:max(var(--erp-reading-min,0px),.8rem); line-height:1.45; }
@@ -404,7 +421,6 @@
     .rich-editor .closing-report-snapshot .text-danger { color:#b91c1c; }
     .rich-editor .closing-report-snapshot .fw-bold { font-weight:800; }
     .rich-editor .closing-report-snapshot .alert { padding:10px; border:1px solid #fdba74; border-radius:8px; background:#fff7ed; }
-    .draft-sync { display:inline-flex; align-items:center; gap:6px; border-radius:999px; padding:5px 9px; background:#eff6ff; color:#1d4ed8; font-size:max(var(--erp-reading-min,0px),.78rem); font-weight:800; }
     .toast { position:fixed; right:22px; bottom:22px; max-width:min(420px,calc(100vw - 44px)); padding:12px 16px; border-radius:11px; background:#172033; color:#fff; opacity:0; transform:translateY(12px); pointer-events:none; transition:.2s; z-index:30; }
     .toast.show { opacity:1; transform:translateY(0); }
     .modal { position:fixed; inset:0; background:rgba(15,23,42,.5); display:none; align-items:center; justify-content:center; padding:20px; z-index:40; }
@@ -427,7 +443,14 @@
     }
     @media (max-width:680px) {
       .shell { padding:13px; }
-      .topbar,.editor-header-row { align-items:stretch; flex-direction:column; }
+      .topbar { align-items:stretch; flex-direction:column; }
+      #editorBody .editor-header{padding:12px 12px 0}
+      #meetingActionNotice{margin-inline:12px}
+      #editorBody [data-panel=documents]{padding-inline:12px;padding-top:12px}
+      #documentActionBar .doc-tabs{flex:1 1 100%}
+      #documentActionBar .document-core-actions{margin-inline-start:0;justify-content:flex-start;gap:4px}
+      #documentActionBar :is(.doc-tab,.btn),#meetingToolsSlot .btn,#boardMaterialToolsMenu .btn,
+      #includeScenarioNotesOption:not([hidden]),.not-held-chip>summary{min-height:44px;padding-inline:6px}
       .top-actions { justify-content:flex-start; }
       .form-grid,.form-grid.three,.agenda-details,.official-grid,.assembly-source-status,.booklet-input-grid { grid-template-columns:1fr; }
       .budget-row { grid-template-columns:1fr; padding:10px; border:1px solid var(--line); border-radius:9px; background:#fff; }
@@ -502,20 +525,56 @@
       <section class="panel editor" id="editorPanel" hidden>
         <div id="editorBody" hidden>
           <div class="editor-header">
-            <div class="editor-header-row">
-              <div>
-                <h2 id="editorTitle">회의 준비</h2>
-                <div class="meta" id="editorMeta"></div>
+            <div class="meeting-heading">
+              <h2 id="editorTitle" tabindex="-1">회의 준비</h2>
+              <div class="meta" id="editorMeta"></div>
+              <div class="meeting-header-badges" aria-label="회의 상태">
                 <span class="status" id="editorStatus">초안</span>
+                <span class="status meeting-status-summary" id="agendaLockStatus" hidden></span>
+                <span class="status meeting-status-summary" id="boardPublicationBadge" tabindex="-1" hidden></span>
               </div>
-              <div class="top-actions">
-                <button type="button" class="btn btn-small" id="markNotHeldButton">회의 무산</button>
-                <button type="button" class="btn btn-small btn-primary" id="carryAgendasButton" hidden>다음 회의 준비</button>
-                <span id="boardDefaultCompleteAction" hidden></span>
-                <button type="button" class="btn btn-brand" id="completeMaterialsButton" hidden>자료 확정</button>
-                <button type="button" class="btn btn-small btn-danger" id="deletePackageButton">삭제</button>
-              </div>
+              <details class="not-held-chip" id="notHeldCarryoverChip" hidden>
+                <summary id="notHeldCarryoverLabel"><span id="notHeldCarryoverText"></span><span class="not-held-chip-action">원본 보기 <span aria-hidden="true">▾</span></span></summary>
+                <p id="notHeldCarryoverCounts"></p>
+                <div id="notHeldSources"></div>
+              </details>
             </div>
+            <div id="meetingToolsSlot"></div>
+            <div class="notice" id="notHeldPanel" hidden>
+              <p id="notHeldSummary"></p>
+              <button type="button" class="btn btn-small" id="viewNotHeldButton" hidden>무산 기록 보기</button>
+              <button type="button" class="btn btn-small btn-primary" id="carryAgendasButton" hidden>다음 회의 준비</button>
+            </div>
+          </div>
+
+          <div id="meetingActionNotice">
+            <div class="meeting-attention-row" id="meetingLockIssue" hidden>
+              <span role="status">잠금 상태를 불러오지 못했습니다.</span>
+              <button type="button" class="btn" id="refreshAgendaLockButton" hidden>다시 불러오기</button>
+            </div>
+            <div class="meeting-attention-row" id="meetingSectionStatus" hidden>
+              <span id="meetingSectionMessage" role="status"></span>
+              <button type="button" class="btn btn-small" id="retryMeetingSection" hidden>다시 확인</button>
+            </div>
+            <div class="meeting-attention-row" id="meetingCarryoverIssue" hidden>
+              <span role="status">무산 회의 인계 정보를 불러오지 못했습니다.</span>
+              <button type="button" class="btn btn-small" id="retryMeetingCarryover">다시 확인</button>
+            </div>
+            <div class="meeting-attention-row" id="boardPublicationAttention" hidden>
+              <span id="boardPublicationStatus" role="status" tabindex="-1"></span>
+              <button type="button" class="btn" id="retryBoardPublication" hidden>공개 상태 다시 확인</button>
+            </div>
+            <p class="meeting-attention-row" id="documentEditStatus" role="status" hidden></p>
+            <details class="meeting-attention-row" id="documentEditConflict" hidden>
+              <summary>다른 사람이 저장한 최신 문서 확인</summary>
+              <div id="documentEditRemote" class="rich-editor" style="max-height:40vh;overflow:auto;"></div>
+              <button type="button" class="btn" id="keepDocumentDraftButton">현재 초안으로 편집</button>
+            </details>
+            <div class="meeting-attention-row" id="boardMaterialActions" hidden>
+              <span id="boardAgendaState" role="status"></span>
+              <button type="button" class="btn btn-brand" id="applyBoardAgendaButton">안건 변경사항 반영</button>
+            </div>
+            <p class="meeting-attention-row" id="assemblyMaterialTiming" hidden>소집 공문을 문서함에 게시한 뒤 자료집을 확정할 수 있어요.</p>
           </div>
 
           <nav class="step-tabs" aria-label="회의 준비 단계">
@@ -524,17 +583,6 @@
             <button type="button" class="step-tab" data-step="audit" id="auditStepTab" hidden>3. 감사보고서</button>
             <button type="button" class="step-tab" data-step="documents" id="documentsStepTab">3. 회의자료</button>
           </nav>
-
-          <div class="notice" id="notHeldPanel" hidden><p id="notHeldSummary"></p><button type="button" class="btn btn-small" id="viewNotHeldButton" hidden>무산 기록 보기</button><div id="notHeldSources"></div><div id="inheritedPdfList"></div></div>
-
-          <div class="notice" id="agendaLockPanel">
-            <p id="agendaLockStatus" role="status"></p>
-            <button type="button" class="btn" id="refreshAgendaLockButton" hidden>다시 불러오기</button>
-          </div>
-          <div class="notice" id="meetingSectionStatus" hidden>
-            <span id="meetingSectionMessage" role="status"></span>
-            <button type="button" class="btn btn-small" id="retryMeetingSection" hidden>다시 확인</button>
-          </div>
 
           <section class="step-panel active" data-panel="info">
             <div class="notice">회차와 제목을 확인한 뒤 기본정보를 저장하세요.</div>
@@ -720,61 +768,49 @@
           </section>
 
           <section class="step-panel" data-panel="documents">
-            <div class="notice" id="documentModeNotice">이사회는 기존 회의자료와 시나리오 형식으로 준비합니다. 총회 자료집은 기존 HTML 순서대로 챕터를 골라 한 부분씩 수정할 수 있습니다.</div>
-            <p id="assemblyMaterialTiming" class="help" hidden>소집 공문을 문서함에 게시한 뒤 자료집을 확정할 수 있어요.</p>
-            <section class="assembly-source-panel" id="assemblySourcePanel" hidden>
-              <div class="assembly-source-head">
-                <div><h3>정기총회 연동 자료</h3><p>문서함·회계·배당·감자·탈퇴 관리에서 정기총회에 필요한 자료를 확인합니다. 없는 조건부 안건은 자료집에서 자동으로 빠집니다.</p></div>
-                <button type="button" class="btn btn-small" id="refreshAssemblySourcesButton">자료 다시 확인</button>
+            <div id="documentActionBar" role="group" aria-label="회의 문서 도구">
+              <div class="doc-tabs" role="group" aria-label="회의 문서 선택">
+                <button type="button" class="doc-tab active" data-document="MATERIALS" aria-pressed="true" id="materialsTab">📄 이사회 회의자료</button>
+                <button type="button" class="doc-tab" data-document="SCENARIO" aria-pressed="false" id="scenarioTab">🎙️ 진행 시나리오</button>
               </div>
-              <div class="assembly-source-status" id="assemblySourceStatus"><div class="source-empty">총회 연동 자료를 확인하는 중입니다.</div></div>
-            </section>
-            <div class="document-toolbar" id="documentActionBar">
-              <span class="draft-sync">입력 내용 자동 반영</span>
-              <span id="boardDefaultDraftActions" hidden></span>
-              <button type="button" class="btn btn-brand" id="generateAllButton">입력 내용으로 준비문서 다시 만들기</button>
-              <button type="button" class="btn" id="saveDocumentButton">회의 전 자료 전체 저장</button>
-              <button type="button" class="btn" id="printDocumentButton">인쇄·PDF 저장</button>
-              <label id="includeScenarioNotesOption" hidden><input type="checkbox" id="includeScenarioNotes" data-erp-query-control checked> 메모 별지 함께 출력</label>
-              <details id="boardMaterialTools" hidden><summary>기타 도구</summary><div id="boardMaterialToolsMenu"></div></details>
+              <div class="document-core-actions" id="documentToolsSlot">
+                <div id="documentEditBar" aria-label="문서 편집권">
+                  <button type="button" class="btn" id="editDocumentButton">편집</button>
+                  <button type="button" class="btn btn-primary" id="saveCurrentDocumentButton" hidden disabled>저장</button>
+                  <button type="button" class="btn" id="endDocumentEditButton" hidden>편집 마치기</button>
+                  <button type="button" class="btn" id="takeDocumentEditButton" hidden>편집권 가져오기</button>
+                </div>
+                <button type="button" class="btn" id="printDocumentButton">인쇄·PDF 저장</button>
+                <label id="includeScenarioNotesOption" hidden><input type="checkbox" id="includeScenarioNotes" data-erp-query-control checked> 메모 별지 함께 출력</label>
+                <div id="boardPublicationBar" aria-label="이사회 회의자료 문서함 공개" hidden>
+                  <button type="button" class="btn btn-brand" id="previewBoardPublication" hidden>문서함 공개</button>
+                  <button type="button" class="btn" id="previewBoardMemberPublication" hidden>공개 설정</button>
+                </div>
+                <div id="boardMaterialTools" hidden>
+                  <button type="button" class="btn" id="boardMaterialToolsToggle" aria-expanded="false" aria-controls="boardMaterialToolsMenu">··· 더보기</button>
+                  <div id="boardMaterialToolsMenu" popover="manual" role="group" aria-label="회의 작업 더보기" hidden>
+                    <button type="button" class="btn" id="generateAllButton" data-document-tool>입력 내용으로 준비문서 다시 만들기</button>
+                    <button type="button" class="btn" id="saveDocumentButton" data-document-tool>전체 문서 저장</button>
+                    <button type="button" class="btn btn-brand" id="completeMaterialsButton" data-document-tool hidden>자료 확정</button>
+                    <button type="button" class="btn" id="openBoardPublication" data-document-tool hidden>문서함 보기</button>
+                    <button type="button" class="btn" id="withdrawBoardPublication" data-document-tool hidden>공개 내리기</button>
+                    <button type="button" class="btn" id="refreshDocumentEditButton" data-document-tool hidden>편집 상태 다시 확인</button>
+                    <details id="materials-chatgpt-guide" data-document-tool data-chatgpt-guide="materials" hidden>
+                      <summary>ChatGPT로 회의자료 초안 만들기</summary>
+                    </details>
+                    <p class="meeting-document-help" id="documentModeNotice" data-document-tool hidden></p>
+                    <details id="bookPrintHelp" data-document-tool hidden>
+                      <summary>총회 자료집 제본 안내</summary>
+                      <p>총회 자료집 PDF는 표지 뒤 3쪽과 뒷표지 앞 최소 2쪽을 제본 여백으로 둡니다. 여백에는 번호를 넣지 않고 실제 자료 첫 쪽부터 하단 번호를 연속 표시하며, 전체 물리 쪽수는 짝수가 되도록 자동 보정합니다. 인쇄 창에서 브라우저 머리글·바닥글은 끄고 양면·긴 변 넘김 또는 인쇄소의 책자 설정을 사용하세요.</p>
+                    </details>
+                    <div class="meeting-danger-tools" id="meetingDangerTools" hidden>
+                      <button type="button" class="btn btn-danger" id="markNotHeldButton" hidden>회의 무산</button>
+                      <button type="button" class="btn btn-danger" id="deletePackageButton" hidden>회의 삭제</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <span id="boardDefaultPublicationSlot" hidden></span>
-            <div class="document-toolbar" id="boardPublicationBar" aria-label="이사회 회의자료 문서함 공개" hidden>
-              <span id="boardPublicationStatus" role="status" tabindex="-1"></span>
-              <button type="button" class="btn" id="retryBoardPublication" hidden>공개 상태 다시 확인</button>
-              <button type="button" class="btn btn-brand" id="previewBoardPublication" hidden>문서함 공개</button>
-              <button type="button" class="btn" id="previewBoardMemberPublication" hidden>공개 설정</button>
-              <button type="button" class="btn" id="openBoardPublication" hidden>문서함 보기</button>
-              <span id="boardDefaultWithdrawAction" hidden></span>
-              <button type="button" class="btn" id="withdrawBoardPublication" hidden>공개 내리기</button>
-            </div>
-            <div class="help" id="bookPrintHelp" style="margin:-4px 0 12px;">총회 자료집 PDF는 표지 뒤 3쪽과 뒷표지 앞 최소 2쪽을 제본 여백으로 둡니다. 여백에는 번호를 넣지 않고 실제 자료 첫 쪽부터 하단 번호를 연속 표시하며, 전체 물리 쪽수는 짝수가 되도록 자동 보정합니다. 인쇄 창에서 브라우저 머리글·바닥글은 끄고 양면·긴 변 넘김 또는 인쇄소의 책자 설정을 사용하세요.</div>
-            <div class="doc-tabs">
-              <button type="button" class="doc-tab active" data-document="MATERIALS" id="materialsTab">📄 이사회 회의자료</button>
-              <button type="button" class="doc-tab" data-document="SCENARIO" id="scenarioTab">🎙️ 진행 시나리오</button>
-            </div>
-            <div id="boardMaterialActions" hidden>
-              <span id="boardAgendaState" role="status"></span>
-              <button type="button" class="btn btn-brand" id="applyBoardAgendaButton">안건 변경사항 반영</button>
-            </div>
-            <div class="document-toolbar" id="documentEditBar" aria-label="문서 편집권">
-              <span id="documentEditStatus" role="status">문서를 보려면 선택하고, 수정하려면 편집을 눌러 주세요.</span>
-              <span id="boardDefaultEditAction" hidden></span>
-              <button type="button" class="btn btn-brand" id="editDocumentButton">편집</button>
-              <button type="button" class="btn btn-primary" id="saveCurrentDocumentButton" disabled>이 문서 저장</button>
-              <button type="button" class="btn" id="endDocumentEditButton" hidden>편집 마치기</button>
-              <button type="button" class="btn" id="takeDocumentEditButton" hidden>편집권 가져오기</button>
-              <button type="button" class="btn" id="refreshDocumentEditButton" hidden>편집 상태 다시 확인</button>
-            </div>
-            <span id="boardDefaultProposalAction" hidden></span>
-            <details id="materials-chatgpt-guide" data-chatgpt-guide="materials" hidden>
-              <summary>ChatGPT로 회의자료 초안 만들기</summary>
-            </details>
-            <details id="documentEditConflict" hidden style="margin-bottom:12px;">
-              <summary>다른 사람이 저장한 최신 문서 확인</summary>
-              <div id="documentEditRemote" class="rich-editor" style="max-height:40vh;overflow:auto;"></div>
-              <button type="button" class="btn" id="keepDocumentDraftButton">현재 초안으로 편집</button>
-            </details>
             <div class="field" style="margin-bottom:10px;"><label for="documentTitle">문서 제목</label><input id="documentTitle"></div>
             <div class="rich-toolbar" aria-label="문서 편집 도구">
               <button type="button" data-command="formatBlock" data-value="h2">큰 제목</button>
@@ -828,6 +864,13 @@
                 <div id="chapterEditor" class="rich-editor" contenteditable="true"></div>
               </div>
             </div>
+            <section class="assembly-source-panel" id="assemblySourcePanel" hidden>
+              <div class="assembly-source-head">
+                <div><h3>정기총회 연동 자료</h3><p>문서함·회계·배당·감자·탈퇴 관리에서 정기총회에 필요한 자료를 확인합니다. 없는 조건부 안건은 자료집에서 자동으로 빠집니다.</p></div>
+                <button type="button" class="btn btn-small" id="refreshAssemblySourcesButton">자료 다시 확인</button>
+              </div>
+              <div class="assembly-source-status" id="assemblySourceStatus"><div class="source-empty">총회 연동 자료를 확인하는 중입니다.</div></div>
+            </section>
           </section>
         </div>
       </section>
@@ -876,6 +919,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v2.js?v=cf-3c8b0d7a771801b5923521bbdbe522df" integrity="sha384-EVB86RaM40Q0ix9YU8YvvHqIOwh4wZRsW+GOEZH6db3gFar2SzbaUJsnlLdcw8Z4" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v22.js?v=cf-a41d5b063617075d65776c04dbdc1418" integrity="sha384-2WOuYF1Rlnbmo/3AJLk29W+Jm1cDBqbDKFH+4NnfoIAEPzm+soDnMcNVWO7MCZd1" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v22.js?v=cf-c40970d5630408632759d8d868be1c" integrity="sha384-cx7Fqb1GtzkfIQ/VHDP+gjo16mU6AOOmp9di5uVsI8VKEpaMKocJ2mlKKbpnAXt7" crossorigin="anonymous"></script>
 </body>
 </html>

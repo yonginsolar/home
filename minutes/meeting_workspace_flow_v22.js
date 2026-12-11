@@ -1,11 +1,11 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.21.18
-Change: 2026-12-10 - 인쇄 준비창 재인쇄 전 최신 별첨 확인 및 변경 없는 PDF 재사용.
+Version: v1.22.0
+Change: 2026-12-11 - 회의 요약, 조건부 경고, 문서 도구 통합.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
-import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-b71a981cac72f2f66dabd438d0a2356d';
+import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-af5c4f4b40e93e3bded006bb96580a';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
@@ -457,51 +457,194 @@ function applyCarriedTextAnnexes(annexes,sourceId,sourceOrder=[]){
 }
 const notHeldDisabled=new Map();
 function restoreNotHeldControls(){for(const[node,prior]of notHeldDisabled){if(node.isConnected)node.disabled=prior;}notHeldDisabled.clear();}
+let carryoverSummaryKey='';
+function resetMeetingHeaderDetails(){
+  closeMeetingTools();
+  $('bookPrintHelp').open=false;
+  $('materials-chatgpt-guide').open=false;
+  $('documentEditConflict').open=false;
+  $('notHeldCarryoverChip').open=false;
+  $('notHeldCarryoverChip').hidden=true;
+  $('notHeldCarryoverText').textContent='';
+  $('notHeldCarryoverLabel').removeAttribute('title');
+  $('notHeldCarryoverCounts').textContent='';
+  $('notHeldSources').replaceChildren();
+  carryoverSummaryKey='';
+}
+function concealMeetingEditor(){
+  resetMeetingHeaderDetails();
+  invalidateBoardPublicationSurface();
+  $('editorBody').hidden=true;
+  $('editorTitle').textContent='회의 준비';
+  for(const id of ['editorMeta','editorStatus','agendaLockStatus','notHeldSummary'])$(id).textContent='';
+  $('notHeldPanel').hidden=true;
+  $('documentEditRemote').replaceChildren();
+  for(const node of $('meetingActionNotice').children)node.hidden=true;
+}
+function renderCarryoverChip(closed){
+  const chip=$('notHeldCarryoverChip'),sources=new Map();
+  const agendas=state.notHeld?.carryovers||[];
+  const pdfs=[...new Map([...(state.notHeld?.inheritedAttachments||[]),...state.pdfAttachments.filter(row=>row.inherited)]
+    .map(row=>[row.id,row])).values()];
+  if(!closed&&state.current){
+    for(const [id,title] of [...agendas.map(row=>[row.source_package,row.source_title]),...pdfs.map(row=>[row.package_id,row.source_title])]){
+      if(id&&(!sources.has(id)||title))sources.set(id,title||'이전 회의');
+    }
+  }
+  chip.hidden=!sources.size;
+  const key=JSON.stringify([state.current?.id,[...sources],agendas.length,pdfs.length]);
+  if(carryoverSummaryKey===key)return;
+  carryoverSummaryKey=key;
+  if(!sources.size)chip.open=false;
+  const label=$('notHeldCarryoverLabel'),sourceList=$('notHeldSources');
+  const from=sources.size===1?Array.from(sources.values())[0]+'(무산)에서':'이전 무산 회의 '+sources.size+'건에서';
+  $('notHeldCarryoverText').textContent=sources.size?'↩ '+from+' 안건·자료 인계 · ':'';
+  label.title=sources.size?label.textContent:'';
+  $('notHeldCarryoverCounts').textContent=sources.size?`인계 안건 ${agendas.length}건 · 원본 연결 PDF ${pdfs.length}건`:'';
+  sourceList.replaceChildren();
+  for(const [id,title] of sources){
+    const button=document.createElement('button');
+    button.type='button';button.className='btn btn-small';
+    button.textContent=sources.size===1?'원본 회의 열기':'원본 회의 열기 · '+title;
+    button.onclick=()=>openGuidedStage(id,'outcome','BOARD');
+    sourceList.append(button);
+  }
+}
+
+function positionMeetingTools(){
+  const menu=$('boardMaterialToolsMenu'),toggle=$('boardMaterialToolsToggle');
+  if(menu.hidden)return;
+  const view=window.visualViewport;
+  const left=view?.offsetLeft||0,top=view?.offsetTop||0,width=view?.width||window.innerWidth,height=view?.height||window.innerHeight;
+  const gap=7,pad=10,rect=toggle.getBoundingClientRect();
+  if(rect.bottom<=top||rect.top>=top+height){closeMeetingTools();return;}
+  const below=Math.max(0,top+height-pad-rect.bottom-gap),above=Math.max(0,rect.top-gap-top-pad);
+  menu.style.maxWidth=Math.max(0,width-2*pad)+'px';
+  const fitsBelow=below>=Math.min(menu.scrollHeight+2,240)||below>=above;
+  menu.style.maxHeight=(fitsBelow?below:above)+'px';
+  const {width:menuWidth,height:menuHeight}=menu.getBoundingClientRect();
+  menu.style.left=Math.max(left+pad,Math.min(rect.right-menuWidth,left+width-pad-menuWidth))+'px';
+  menu.style.top=(fitsBelow?rect.bottom+gap:rect.top-gap-menuHeight)+'px';
+}
+function closeMeetingTools({focus=false}={}){
+  const menu=$('boardMaterialToolsMenu'),toggle=$('boardMaterialToolsToggle');
+  if(menu.hidden)return;
+  menu.hidePopover?.();
+  menu.hidden=true;
+  toggle.setAttribute('aria-expanded','false');
+  if(focus&&!toggle.disabled&&toggle.getClientRects().length)toggle.focus({preventScroll:true});
+}
+function meetingToolsChoices(){
+  return [...$('boardMaterialToolsMenu').querySelectorAll('button,summary,a[href],textarea,input,select')]
+    .filter(node=>!node.disabled&&node.tabIndex>=0&&node.getClientRects().length);
+}
+function openMeetingTools(){
+  const menu=$('boardMaterialToolsMenu'),toggle=$('boardMaterialToolsToggle');
+  if(toggle.disabled||!toggle.getClientRects().length)return;
+  menu.hidden=false;
+  menu.showPopover?.();
+  toggle.setAttribute('aria-expanded','true');
+  positionMeetingTools();
+  meetingToolsChoices()[0]?.focus({preventScroll:true});
+}
+function renderMeetingTools(){
+  const tools=$('boardMaterialTools'),menu=$('boardMaterialToolsMenu');
+  const documents=state.currentStep==='documents',slot=$(documents?'documentToolsSlot':'meetingToolsSlot');
+  const danger=$('meetingDangerTools');
+  danger.hidden=$('markNotHeldButton').hidden&&$('deletePackageButton').hidden;
+  const documentTools=documents&&!pendingSection('documents');
+  if(tools.parentElement!==slot){
+    closeMeetingTools();
+    slot.append(tools);
+  }
+  menu.dataset.surface=documentTools?'document':'meeting';
+  const hasActions=(!danger.hidden)||(documentTools&&[...menu.querySelectorAll(':scope > [data-document-tool]')]
+    .some(node=>!node.hidden&&node.id!=='documentModeNotice'));
+  tools.hidden=!state.current||!hasActions;
+  if(tools.hidden)closeMeetingTools();
+  else if(!menu.hidden)positionMeetingTools();
+}
+function bindMeetingTools(){
+  const menu=$('boardMaterialToolsMenu'),toggle=$('boardMaterialToolsToggle');
+  toggle.addEventListener('click',()=>menu.hidden?openMeetingTools():closeMeetingTools({focus:true}));
+  toggle.addEventListener('keydown',event=>{
+    if(event.key==='ArrowDown'){event.preventDefault();if(menu.hidden)openMeetingTools();else meetingToolsChoices()[0]?.focus();}
+  });
+  document.addEventListener('focusin',event=>{
+    if(!menu.hidden&&event.target!==toggle&&!menu.contains(event.target))closeMeetingTools();
+  });
+  document.addEventListener('pointerdown',event=>{
+    if(!menu.hidden&&event.target!==toggle&&!menu.contains(event.target))closeMeetingTools();
+  });
+  document.addEventListener('keydown',event=>{
+    if(menu.hidden||event.defaultPrevented||event.isComposing||document.querySelector('dialog[open]'))return;
+    if(event.key==='Escape'){
+      event.preventDefault();event.stopPropagation();closeMeetingTools({focus:true});
+    }
+  },true);
+  menu.addEventListener('keydown',event=>{
+    if(event.key!=='Tab')return;
+    const choices=meetingToolsChoices();
+    if(event.shiftKey&&event.target===choices[0]){event.preventDefault();closeMeetingTools({focus:true});}
+  });
+  menu.addEventListener('click',event=>{
+    const action=event.target.closest('button');
+    if(action?.parentElement===menu||action?.parentElement===$('meetingDangerTools'))closeMeetingTools({focus:true});
+  },true);
+  menu.addEventListener('toggle',positionMeetingTools,true);
+  window.addEventListener('resize',positionMeetingTools,{passive:true});
+  window.addEventListener('scroll',positionMeetingTools,{passive:true});
+  window.visualViewport?.addEventListener('resize',positionMeetingTools,{passive:true});
+  window.visualViewport?.addEventListener('scroll',positionMeetingTools,{passive:true});
+}
+
 function renderNotHeldState(){
  const closed=state.current?.status==='CANCELLED';
- $('markNotHeldButton').hidden=guidedStage()!=='outcome'||closed||!window.ErpBoardFlow.canRecord(guidedStatus()||{});
- $('carryAgendasButton').hidden=!closed||state.current?.meeting_type!=='BOARD';$('notHeldPanel').hidden=!closed&&!state.notHeld?.carryovers?.length&&!state.notHeld?.inheritedAttachments?.length;
+ $('markNotHeldButton').hidden=!state.current||guidedStage()!=='outcome'||closed||!window.ErpBoardFlow.canRecord(guidedStatus()||{});
+ $('deletePackageButton').hidden=!state.current||!state.agendaLock||state.agendaLock.locked||closed||
+   !!state.current.published_minute_id||guidedStage()==='outcome';
+ $('carryAgendasButton').hidden=!closed||state.current?.meeting_type!=='BOARD';$('notHeldPanel').hidden=!closed;
  const record=state.notHeld?.record;
- $('notHeldSummary').textContent=closed?`성원 미달 · 재적 ${record?.eligible_count??'—'}명 / 참석 ${record?.attendee_count??'—'}명 · 안건 미심의`:state.notHeld?.carryovers?.length?'이전 회의의 미심의 안건을 가져온 초안입니다.':'';
+ $('notHeldSummary').textContent=closed?`성원 미달 · 재적 ${record?.eligible_count??'—'}명 / 참석 ${record?.attendee_count??'—'}명 · 안건 미심의`:'';
  $('viewNotHeldButton').hidden=!closed||!state.current?.published_minute_id;
- const sources=[...new Map((state.notHeld?.carryovers||[]).map(x=>[x.source_package,x.source_title])).entries()];
- $('notHeldSources').replaceChildren();for(const[id,title]of sources){const b=document.createElement('button');b.type='button';b.className='btn btn-small';b.textContent='원본 회의 · '+title;b.onclick=()=>void openPackage(id).catch(e=>showToast(e.message));$('notHeldSources').append(b);}
- $('inheritedPdfList').replaceChildren();for(const row of state.pdfAttachments.filter(x=>x.inherited)){const b=document.createElement('button');b.type='button';b.className='btn btn-small';b.textContent='📎 '+row.title+' · 원본 연결';b.onclick=()=>{const owner=pdfActionOwner();void openSavedBoardPdf(row,()=>pdfActionStillCurrent(owner)).catch(error=>{if(pdfActionStillCurrent(owner))showToast(error.message);});};$('inheritedPdfList').append(b);}
+ renderCarryoverChip(closed);
+ renderMeetingTools();
  if(!closed)return;
- $('agendaLockStatus').textContent='회의 무산 · 기록 보관';$('agendaLockStatus').title='미심의 안건은 다음 회의 준비에서 가져올 수 있습니다.';
- $('documentEditStatus').textContent='무산된 회의의 원본 자료입니다.';
- for(const id of ['editDocumentButton','takeDocumentEditButton','refreshDocumentEditButton'])$(id).hidden=true;
+ for(const id of ['editDocumentButton','saveCurrentDocumentButton','endDocumentEditButton','takeDocumentEditButton','refreshDocumentEditButton'])$(id).hidden=true;
  const nodes=[...document.querySelectorAll('#editorBody input:not(#includeScenarioNotes),#editorBody select,#editorBody textarea,#agendaList [data-agenda-action]'),...['deletePackageButton','saveInfoButton','saveAgendasButton','generateAllButton','saveDocumentButton','completeMaterialsButton','addAgendaButton','addPdfAttachmentButton','addChapterButton','deleteChapterButton','moveChapterUpButton','moveChapterDownButton','addBoardAnnexButton','discardBoardAnnexDraft','editDocumentButton','takeDocumentEditButton'].map($).filter(Boolean)];
  for(const node of nodes){if(!notHeldDisabled.has(node))notHeldDisabled.set(node,node.disabled);node.disabled=true;}
  $('documentEditor').contentEditable='false';$('chapterEditor').contentEditable='false';
 }
 
-const documentEditStates = new Map(), documentSavedRows = new Map(), documentConflicts = new Set();
+const documentEditStates = new Map(), documentSavedRows = new Map(), documentConflicts = new Map();
 let documentEditEpoch=0, documentEditRefresh=null;
 function documentEditKey(type=state.activeDocument) { return `${state.current?.id}:${type}`; }
 function documentValue(row) { return JSON.stringify([row?.title||'',row?.content_html||'']); }
 function documentEditingAllowed(type=state.activeDocument) {
-  return !!state.current && state.current.status!=='CANCELLED' && !documentConflicts.has(documentEditKey(type))
+  return !!state.current && !!state.agendaLock && state.current.status!=='CANCELLED' && !documentConflicts.has(documentEditKey(type))
     && MeetingPackageService.documentEdits.owned(pdfActionOwner(),type);
 }
 function renderDocumentEditState() {
   if (!$('documentEditStatus')) return;
   const allowed=documentEditingAllowed(), busy=state.loading, entry=documentEditStates.get(documentEditKey());
-  document.body.toggleAttribute('data-board-editing',allowed&&document.body.hasAttribute('data-board-materials'));
-  $('documentEditStatus').toggleAttribute('data-idle',!allowed&&!entry?.failed&&!entry?.busy&&!entry?.closed&&!documentConflicts.has(documentEditKey()));
-  $('documentEditStatus').textContent = allowed ? '편집 중입니다.' : documentConflicts.has(documentEditKey())
+  const key=documentEditKey(),conflict=documentConflicts.has(key),closed=state.current?.status==='CANCELLED';
+  const attention=state.currentStep==='documents'&&!pendingSection('documents')&&!closed&&!allowed;
+  document.body.toggleAttribute('data-document-editing',allowed);
+  $('documentEditStatus').hidden=!attention||!(conflict||entry?.failed||entry?.busy);
+  $('documentEditStatus').textContent = conflict
     ? '다른 사람이 저장한 내용이 있습니다. 최신 문서와 작성한 초안을 확인해 주세요.'
     : entry?.busy ? `${entry.holder_name||'조합 담당자'} 님이 편집 중입니다.`
     : entry?.failed ? '편집권을 확인하지 못했습니다. 다시 확인해 주세요.'
-    : '읽기 전용입니다. 수정하려면 편집을 눌러 주세요.';
-  $('editDocumentButton').hidden=allowed || !!entry?.busy || !!entry?.closed || documentConflicts.has(documentEditKey());
-  $('editDocumentButton').disabled=busy;
+    : '';
+  $('editDocumentButton').hidden=closed||allowed||!!entry?.busy||!!entry?.closed||conflict;
+  $('editDocumentButton').disabled=busy||!state.agendaLock;
   $('endDocumentEditButton').hidden=!MeetingPackageService.documentEdits.owned(pdfActionOwner(),state.activeDocument);
   $('takeDocumentEditButton').hidden=!entry?.busy || !entry?.can_takeover || allowed;
+  $('takeDocumentEditButton').disabled=busy||!state.agendaLock;
   $('refreshDocumentEditButton').disabled=busy;
-  $('refreshDocumentEditButton').hidden=allowed || !(entry?.failed || entry?.busy || entry?.closed || documentConflicts.has(documentEditKey()));
+  $('refreshDocumentEditButton').hidden=closed||allowed||!(entry?.failed||entry?.busy||entry?.closed||conflict);
   $('saveCurrentDocumentButton').disabled=busy || !allowed;
-  if(document.body.hasAttribute('data-board-materials'))$('saveCurrentDocumentButton').hidden=!allowed;
+  $('saveCurrentDocumentButton').hidden=!allowed;
   const guide=$('materials-chatgpt-guide');
   window.CoopChatGptEditGuide?.setVisible(guide,!busy&&allowed&&state.activeDocument==='MATERIALS'&&!(chapterMode()&&activeChapterLock().locked));
   $('documentTitle').readOnly=!allowed;
@@ -512,11 +655,14 @@ function renderDocumentEditState() {
     if(!allowed||busy)$(id).disabled=true;
   }
   $('addChapterButton').disabled=busy||!allowed;
-  $('addBoardAnnexButton').disabled=busy||!['DRAFT','READY'].includes(state.current?.status);
+  $('addBoardAnnexButton').disabled=busy||!state.agendaLock||!['DRAFT','READY'].includes(state.current?.status);
   document.querySelectorAll('#boardAnnexLinks select,#boardAnnexLinks button').forEach(n=>
     n.disabled=busy||!boardAnnexLocationEditable()||n.dataset.edge==='true');
   renderBoardPublication();
-  $('documentEditConflict').hidden=!documentConflicts.has(documentEditKey());
+  const conflictBox=$('documentEditConflict'),remote=$('documentEditRemote');
+  conflictBox.hidden=!attention||!conflict;
+  const remoteHtml=conflictBox.hidden?'':documentConflicts.get(key);
+  if(remote.innerHTML!==remoteHtml)remote.innerHTML=remoteHtml;
   renderNotHeldState();
   renderPendingPdf();
   // Viewing, printing and existing File selection are independent of body editing.
@@ -551,7 +697,7 @@ async function refreshDocumentEditState() {
   documentEditRefresh=task;return task;
 }
 async function beginDocumentEdit(force=false) {
-  if(!state.current)return;
+  if(!state.current||!state.agendaLock)return;
   cancelMeetingPdfWarm();
   const owner=pdfActionOwner(),type=state.activeDocument,epoch=documentEditEpoch;
   rememberActiveDocument();
@@ -563,8 +709,7 @@ async function beginDocumentEdit(force=false) {
   if(result.owned){
     const current=state.documents.get(type),saved=documentSavedRows.get(type),remote=result.document;
     if(state.pendingDocuments.has(type)&&documentValue(saved)!==documentValue(remote)){
-      documentConflicts.add(documentEditKey(type));
-      $('documentEditRemote').innerHTML=sanitizeHtml(remote?.content_html||'<p>저장된 문서가 없습니다.</p>');
+      documentConflicts.set(documentEditKey(type),sanitizeHtml(remote?.content_html||'<p>저장된 문서가 없습니다.</p>'));
       $('documentEditConflict').open=true;
     }else if(!state.pendingDocuments.has(type)&&remote){
       state.documents.set(type,remote);documentSavedRows.set(type,remote);renderActiveDocument();
@@ -578,7 +723,7 @@ async function beginDocumentEdit(force=false) {
 }
 async function keepDocumentDraft() {
   const owner=pdfActionOwner(),type=state.activeDocument,epoch=documentEditEpoch;
-  if(!documentConflicts.has(documentEditKey(type)))return;
+  if(!state.agendaLock||!documentConflicts.has(documentEditKey(type)))return;
   if(!(await window.CoopDialog.confirm('현재 작성한 초안으로 편집을 이어갈까요? 저장하면 확인한 최신 문서를 바꿉니다.')))return;
   if(!pdfActionStillCurrent(owner)||type!==state.activeDocument||epoch!==documentEditEpoch)return;
   if(!MeetingPackageService.documentEdits.owned(owner,type))throw new Error('편집권을 다시 확인해 주세요.');
@@ -595,6 +740,31 @@ function freezeDocumentEditing() {
   if(!state.current)return;
   rememberActiveDocument();documentEditEpoch++;
   MeetingPackageService.documentEdits.freeze(pdfActionOwner());renderDocumentEditState();
+}
+function leaveMeetingAuthorization(){
+  meetingEntryReady=false;
+  invalidateMeetingPdfContext();
+  invalidateNewPackagePreparation();
+  invalidateMeetingDetailRead();
+  cancelMeetingPickerRead();clearMeetingPickerRows();setMeetingPickerReadStatus();
+  $('meetingPicker').hidden=true;
+  cancelSectionRead();
+  freezeDocumentEditing();
+  pdfIdentityRevision++;
+  concealMeetingEditor();
+  documentConflicts.clear();
+  documentEditStates.clear();
+  documentSavedRows.clear();
+  state.current=null;state.agendaLock=null;state.notHeld=null;state.sourceContext=null;
+  state.agendas=[];state.auditChangeRequests=[];state.documents.clear();state.pdfAttachments=[];
+  state.chapters=[];state.activeChapterId=null;state.inheritedChairStyle=null;
+  state.packages=[];state.meetingHistory=[];state.officials=[];state.company={};
+  meetingDefaultsRevision++;meetingDefaultsReady=meetingHistoryReady=false;
+  meetingDefaultsPending=meetingHistoryPending=null;
+  resetPacketDirty();state.auditDraftDirty=false;pendingPdfDrafts.clear();
+  clearNewPackageDrafts();clearBoardAnnexDrafts();
+  for(const id of ['documentEditor','chapterEditor','auditDraftEditor','agendaList','pdfAttachmentList','boardAnnexLinks'])$(id).replaceChildren();
+  for(const id of ['documentTitle','chapterTitle','meetingTitle','meetingLocation','privateNotes','documentNotes','pdfAttachmentInput'])if($(id))$(id).value='';
 }
 function applySavedDocuments(owner,rows) {
   if(!pdfActionStillCurrent(owner))return;
@@ -661,11 +831,27 @@ function acceptDocumentSections(data,section){
     if(pdfManifestKey(next)!==pdfManifestKey(state.pdfAttachments))invalidateMeetingPdfContext();
     state.pdfAttachments=next;
     state.notHeld=data.notHeld||null;
+    $('meetingCarryoverIssue').hidden=true;
   }
   if(state.current?.meeting_type==='BOARD'){
     const source=boardScenarioSelection(documentSavedRows).row;
     state.inheritedChairStyle=source?reusableChairStyle(source.content_html,state.current):null;
   }
+}
+async function retryMeetingCarryover(){
+  const owner=pdfActionOwner(),button=$('retryMeetingCarryover');
+  if(button.disabled||!owner.packageId||!meetingEntryReady)return;
+  const prior=state.notHeld;
+  button.disabled=true;
+  try{
+    const {data,error}=await MeetingPackageService.notHeld('state',owner);
+    if(!pdfActionStillCurrent(owner)||error||!data||state.notHeld!==prior||$('meetingCarryoverIssue').hidden)return;
+    state.notHeld=data;
+    $('meetingCarryoverIssue').hidden=true;
+    renderNotHeldState();
+    const target=$('notHeldCarryoverChip').hidden?$('editorTitle'):$('notHeldCarryoverLabel');
+    target?.focus({preventScroll:true});
+  }finally{if(pdfActionStillCurrent(owner))button.disabled=false;}
 }
 function loadMeetingSection(step,section){
   const id=state.current?.id,owner=meetingDetailOwner();
@@ -1567,14 +1753,14 @@ function renderEditorHeader() {
     : (TYPE_LABEL[row?.meeting_type] || '-');
   $('editorMeta').textContent = `${typeLabel} · ${formatDateTimeShort(row)}${row?.location ? ` · ${row.location}` : ''}`;
   $('editorStatus').className = `status ${workspaceStatusStyle(row)}`;
-  $('editorStatus').textContent = workspaceStatusLabel(row);
+  $('editorStatus').textContent = ({DRAFT:'초안',READY:'준비완료',FINAL:'확정',CANCELLED:'무산'})[row?.status]||workspaceStatusLabel(row);
   $('completeMaterialsButton').hidden = state.currentStep !== 'documents' || !!pendingSection('documents') || isScenarioDocument() || ['FINAL','CANCELLED'].includes(row?.status);
   const assembly=state.currentStep==='documents'&&!isScenarioDocument()&&['materials','scenario'].includes(guidedStage())&&guidedRoute()?.kind==='GENERAL_ASSEMBLY';
   const waiting=assembly&&!window.ErpBoardFlow.posted(guidedStatus()||{});
-  $('completeMaterialsButton').disabled=state.loading||waiting;
-  $('assemblyMaterialTiming').hidden=!waiting;
+  $('completeMaterialsButton').disabled=state.loading||!state.agendaLock||waiting;
+  $('assemblyMaterialTiming').hidden=!waiting||$('completeMaterialsButton').hidden||row?.assembly_kind==='EXTRAORDINARY';
   $('confirmAssemblyAgendas').hidden=guidedStage()!=='agenda'||!['BOARD','GENERAL_ASSEMBLY'].includes(guidedRoute()?.kind)||['CANCELLED','FINAL'].includes(row?.status);
-  $('confirmAssemblyAgendas').disabled=state.loading;
+  $('confirmAssemblyAgendas').disabled=state.loading||!state.agendaLock;
   renderNotHeldState();
 }
 
@@ -1921,18 +2107,24 @@ function renderAgendaLock() {
   const known = !!state.agendaLock, locked = !known || state.agendaLock.locked;
   const boardReview = locked && state.current?.meeting_type === 'BOARD' && state.agendaLock?.board_plan_review;
   const boardEditable = boardReview && !['FINAL','CANCELLED'].includes(state.current.status) && !state.current.published_minute_id;
-  if (!$('agendaLockStatus')) return;
-  $('agendaLockStatus').textContent = boardReview
-    ? (boardReview === 'changed' ? '현재 준비안 변경 · 결재한 공문은 그대로입니다.'
-      : boardReview === 'compare' ? '현재 준비안 · 결재한 공문과 대조해 주세요.'
-        : '현재 준비안 · 수정해도 결재한 공문은 바뀌지 않습니다.')
-    : !known ? '잠금 상태를 불러오지 못했습니다.' : locked ? '결재 완료 · 잠금' : '결재 완료 전';
-  $('agendaLockStatus').title=known&&locked?(boardReview?BOARD_AGENDA_LOCK_REASON:AGENDA_LOCK_REASON):'';
-  $('refreshAgendaLockButton').hidden=known;
+  const closed=state.current?.status==='CANCELLED', badge=$('agendaLockStatus');
+  if (!badge) return;
+  badge.hidden=!state.current||(!known&&!closed);
+  badge.textContent=closed?'회의 무산 · 기록 보관':!known?'':
+    boardReview?(boardReview==='changed'?'현재 준비안 변경':'현재 준비안'):locked?'결재 완료 · 잠금':'결재 완료 전';
+  badge.title=closed?'미심의 안건은 다음 회의 준비에서 가져올 수 있습니다.':boardReview
+    ? (boardReview==='changed'?'현재 준비안 변경 · 결재한 공문은 그대로입니다.'
+      : boardReview==='compare'?'현재 준비안 · 결재한 공문과 대조해 주세요.'
+        :'현재 준비안 · 수정해도 결재한 공문은 바뀌지 않습니다.')+' '+BOARD_AGENDA_LOCK_REASON
+    : known&&locked?AGENDA_LOCK_REASON:'';
+  $('meetingLockIssue').hidden=$('refreshAgendaLockButton').hidden=!state.current||known||closed;
   for (const id of ['meetingType','assemblyKind','fiscalYear','meetingNumber','meetingTitle','meetingDate','meetingLocation','startTime','endTime','facilitatorName','chairOfficial','eligibleCount']) {
     $(id).disabled = state.loading || (locked && (!boardEditable || id === 'meetingType'));
   }
   $('addAgendaButton').disabled = state.loading || locked;
+  for(const id of ['saveInfoButton','saveAgendasButton','generateAllButton','saveDocumentButton','keepDocumentDraftButton']){
+    $(id).disabled=state.loading||!known||closed;
+  }
   $('memberScheduleVisible').disabled=state.loading||state.current?.status==='CANCELLED';
   $('deletePackageButton').disabled = state.loading || locked;
   for(const element of document.querySelectorAll('#assemblyReportEditor input,#assemblyReportEditor select,#assemblyReportEditor textarea,#assemblyReportEditor button')){
@@ -1944,6 +2136,7 @@ function renderAgendaLock() {
     }
   }
   if (state.activeDocument === 'MATERIALS' && !chapterMode()) protectMaterialAgendas($('documentEditor'), locked, !!boardEditable);
+  renderNotHeldState();
 }
 
 async function refreshAgendaLock() {
@@ -2005,29 +2198,6 @@ function updateDocumentModeLabels() {
   const route=guidedRoute();
   const simpleMaterials=!assembly&&state.current?.meeting_type==='BOARD'&&(!route||route.kind==='BOARD'&&['materials','scenario'].includes(route.stage));
   document.body.toggleAttribute('data-board-materials',simpleMaterials);
-  if(simpleMaterials){
-    const tools=$('boardMaterialTools'),menu=$('boardMaterialToolsMenu');
-    if($('generateAllButton').parentElement!==menu){
-      $('printDocumentButton').before($('editDocumentButton'),$('saveCurrentDocumentButton'),$('endDocumentEditButton'),$('takeDocumentEditButton'));
-      $('printDocumentButton').after($('boardPublicationBar'));
-      menu.append($('generateAllButton'),$('saveDocumentButton'),$('completeMaterialsButton'),$('withdrawBoardPublication'),$('refreshDocumentEditButton'),$('materials-chatgpt-guide'));
-    }
-    tools.hidden=false;
-    $('saveDocumentButton').textContent='전체 문서 저장';
-    $('saveCurrentDocumentButton').textContent='저장';
-  }else if(!$('boardMaterialTools').hidden){
-    $('boardMaterialTools').open=false;
-    $('boardMaterialTools').hidden=true;
-    $('boardDefaultDraftActions').after($('generateAllButton'),$('saveDocumentButton'));
-    $('boardDefaultEditAction').after($('editDocumentButton'),$('saveCurrentDocumentButton'),$('endDocumentEditButton'),$('takeDocumentEditButton'),$('refreshDocumentEditButton'));
-    $('boardDefaultCompleteAction').after($('completeMaterialsButton'));
-    $('boardDefaultPublicationSlot').after($('boardPublicationBar'));
-    $('boardDefaultWithdrawAction').after($('withdrawBoardPublication'));
-    $('boardDefaultProposalAction').after($('materials-chatgpt-guide'));
-    $('saveDocumentButton').textContent='회의 전 자료 전체 저장';
-    $('saveCurrentDocumentButton').textContent='이 문서 저장';
-    $('saveCurrentDocumentButton').hidden=false;
-  }
   renderBoardAgendaState();
   const regularAssembly = assembly && $('assemblyKind').value !== 'EXTRAORDINARY';
   $('assemblyKindField').hidden = !assembly;
@@ -2037,9 +2207,9 @@ function updateDocumentModeLabels() {
   $('documentsStepTab').textContent = assembly ? (regularAssembly ? '6. 총회 자료집' : '5. 총회 자료집') : '5. 회의자료';
   $('assemblySourcePanel').hidden = !regularAssembly;
   $('assemblyBookletPanel').hidden = !regularAssembly;
-  $('bookPrintHelp').hidden = !assembly;
+  $('bookPrintHelp').hidden = !assembly||isScenarioDocument();
   $('materialsTab').textContent = assembly ? '📚 총회 자료집' : '📄 이사회 회의자료';
-  $('scenarioTab').textContent = assembly ? '🎙️ 총회 진행 시나리오' : '🎙️ 진행 시나리오';
+  $('scenarioTab').textContent = '🎙️ 진행 시나리오';
   $('materialsTab').hidden = false;
   $('scenarioTab').hidden = false;
   $('agendaModeNotice').textContent = assembly
@@ -2052,7 +2222,9 @@ function updateDocumentModeLabels() {
       ? '안건에서 정한 순서대로 자료집과 진행 시나리오를 작성합니다.'
       : '임시총회 자료집과 시나리오는 등록한 의안만으로 구성합니다.')
     : '';
-  $('generateAllButton').hidden=['FINAL','CANCELLED'].includes(state.current?.status);
+  $('documentModeNotice').hidden=!assembly;
+  $('generateAllButton').hidden=$('saveDocumentButton').hidden=['FINAL','CANCELLED'].includes(state.current?.status);
+  renderMeetingTools();
   if (!regularAssembly && state.currentStep === 'audit') switchStep('documents');
   if (regularAssembly) {
     renderAssemblySourceStatus();
@@ -2439,12 +2611,14 @@ function renderPdfAttachmentList() {
   }
   $('pdfAttachmentHeading').textContent = board ? '별첨 PDF 붙이기' : '이 챕터 뒤에 PDF 자료 붙이기';
   $('pdfAttachmentHelp').textContent = board ? '붙인 PDF는 아래 별첨 목록에서 관련 안건과 순서를 정할 수 있습니다.' : '별도로 만든 PDF를 붙이면 자료집 인쇄 시 현재 챕터 바로 뒤에 합쳐집니다.';
-  const rows = activeChapterPdfAttachments();
+  const attached=activeChapterPdfAttachments();
+  const rows=board?[...new Map([...attached,...state.pdfAttachments.filter(row=>row.inherited)].map(row=>[row.id,row])).values()]:attached;
   $('pdfAttachmentList').innerHTML = rows.length
     ? rows.map(row => `<div class="pdf-attachment-row" data-pdf-attachment-id="${escapeHtml(row.id)}">
         <span class="pdf-icon">📎</span>
         <span class="pdf-meta"><strong>${escapeHtml(row.title)}</strong><small>${Number(row.page_count || 0)}쪽 · ${formatFileSize(row.file_size)}</small></span>
-        ${row.inherited?'': '<button type="button" class="btn btn-small btn-danger" data-pdf-action="delete">삭제</button>'}
+        ${row.inherited?'<span class="pdf-inherited-badge">원본 연결</span><button type="button" class="btn btn-small" data-pdf-action="open-inherited">PDF 보기</button>'
+          :'<button type="button" class="btn btn-small btn-danger" data-pdf-action="delete">삭제</button>'}
       </div>`).join('')
     : '<div class="pdf-attachment-empty">첨부한 PDF가 없습니다. 자동 자료가 없는 항목은 그대로 비워 두어도 됩니다.</div>';
   for(const pending of MeetingPackageService.pendingPdfCleanups(pdfActionOwner())){
@@ -2514,7 +2688,7 @@ function renderBoardAnnexAgendaOptions(select,value) {
   select.value=value;
 }
 function boardAnnexLocationEditable() {
-  return !!state.current&&['DRAFT','READY'].includes(state.current.status)&&
+  return !!state.current&&!!state.agendaLock&&['DRAFT','READY'].includes(state.current.status)&&
     !documentConflicts.has(documentEditKey())&&!documentEditStates.get(documentEditKey())?.closed;
 }
 function renderBoardAnnexLinks() {
@@ -2522,7 +2696,12 @@ function renderBoardAnnexLinks() {
   list.replaceChildren();if(state.current?.meeting_type!=='BOARD'||state.activeDocument!=='MATERIALS')return;
   const editor=$('documentEditor');
   syncBoardPdfMarkers(editor,state.pdfAttachments,state.agendas);
+  const inheritedIds=new Set(state.pdfAttachments.filter(row=>row.inherited).map(row=>row.id));
   for(const marker of editor.querySelectorAll('.board-pdf-annex')){
+    if(inheritedIds.has(marker.dataset.boardPdfId)){
+      marker.querySelector('[data-show-board-pdf]')?.remove();
+      continue;
+    }
     if(marker.querySelector('[data-show-board-pdf]'))continue;
     const button=document.createElement('button');button.type='button';button.className='btn btn-small';
     button.dataset.showBoardPdf=marker.dataset.boardPdfId;button.textContent='PDF 보기';
@@ -2583,7 +2762,7 @@ async function changeBoardAnnexRelation(id,value,direction) {
 const boardPublicationStage=()=>!window.ExpoRuntimeBridge&&state.current?.meeting_type==='BOARD'&&state.currentStep==='documents'&&
   state.activeDocument==='MATERIALS'&&!pendingSection('documents');
 const boardPublicationKey=owner=>JSON.stringify([owner.userId,owner.coopId,owner.packageId,owner.identity]);
-const boardPublicationMutable=()=>['DRAFT','READY'].includes(state.current?.status);
+const boardPublicationMutable=()=>!!state.agendaLock&&['DRAFT','READY'].includes(state.current?.status);
 const boardPublicationVisible=owner=>meetingEntryReady&&!!owner.userId&&!!owner.coopId&&!!owner.packageId
   &&pdfActionStillCurrent(owner)&&boardPublicationStage();
 const boardPublicationWriteKey=owner=>'erp:board-material-publication:v1:'+JSON.stringify([owner.userId,owner.coopId,owner.packageId]);
@@ -2692,6 +2871,12 @@ function invalidateBoardPublicationSurface() {
   cancelBoardPublicationStatusRead();
   closeBoardPublicationPreview();
   $('boardPublicationBar').hidden=true;
+  $('boardPublicationBadge').hidden=true;
+  $('boardPublicationBadge').textContent='';
+  $('boardPublicationBadge').removeAttribute('data-published');
+  $('boardPublicationAttention').hidden=true;
+  $('boardPublicationStatus').textContent='';
+  $('openBoardPublication').hidden=true;
   $('withdrawBoardPublication').hidden=true;
 }
 
@@ -2732,6 +2917,7 @@ function refreshBoardPublicationPreview(publication,write) {
 function renderBoardPublication() {
   const bar=$('boardPublicationBar');
   if(!bar)return;
+  const badge=$('boardPublicationBadge');
   const owner=pdfActionOwner();
   if(!boardPublicationVisible(owner)){
     invalidateBoardPublicationSurface();bar.hidden=true;return;
@@ -2745,21 +2931,31 @@ function renderBoardPublication() {
   const pending=pendingBoardPublication(owner);
   if(boardPublicationPreview&&!boardPreviewCurrent(boardPublicationPreview))closeBoardPublicationPreview();
   bar.hidden=!saved&&!state.current?.published_materials_minute_id&&!pending;
-  if(bar.hidden){$('withdrawBoardPublication').hidden=true;return;}
+  if(bar.hidden){
+    badge.hidden=false;
+    badge.textContent='문서함 미공개';
+    badge.removeAttribute('data-published');
+    $('boardPublicationAttention').hidden=$('openBoardPublication').hidden=$('withdrawBoardPublication').hidden=true;
+    renderMeetingTools();
+    return;
+  }
   const phase=boardPublication?.phase;
   const record=phase==='ready'?boardPublication.data:null;
   const published=!!record?.published_at, editable=boardPublicationMutable()&&record?.editable===true;
   const verb=pending&&boardPublicationName(pending.kind);
   const checking=phase==='reading'||!phase;
   const failed=phase==='error';
-  const currentLabel=published?(record.member_visible?'문서함 공개 중 · 임원진 및 조합원':'문서함 공개 중 · 임원진 열람 가능'):'미공개';
-  $('boardPublicationStatus').toggleAttribute('data-detail',!!pending||checking||failed);
+  const currentLabel=published?(record.member_visible?'임원진·조합원 공개':'임원진 공개'):'문서함 미공개';
+  badge.hidden=!record;
+  badge.textContent=record?currentLabel:'';
+  badge.toggleAttribute('data-published',published);
+  $('boardPublicationAttention').hidden=!pending&&!failed;
   $('boardPublicationStatus').textContent=pending
     ? pending.phase==='sending'?verb+' 요청을 처리하는 중…'
       : checking?verb+' 결과 확인 중…'
       : failed?verb+' 결과를 확인하지 못했습니다.':'현재 상태: '+currentLabel+' · 이전 '+verb+' 요청의 결과는 아직 확인되지 않았습니다.'
     : checking?'문서함 공개 상태 확인 중…'
-      :failed?boardPublication.message:currentLabel;
+      :failed?boardPublication.message:'';
   const retry=$('retryBoardPublication');
   retry.textContent=pending?'공개 결과 다시 확인':'공개 상태 다시 확인';
   retry.hidden=checking||pending?.phase==='sending'||(!failed&&!pending);
@@ -2772,6 +2968,7 @@ function renderBoardPublication() {
   $('withdrawBoardPublication').hidden=!!pending||!published||!editable||!boardWithdrawRevision(record);
   $('withdrawBoardPublication').disabled=state.loading;
   refreshBoardPublicationPreview(boardPublication,pending);
+  renderMeetingTools();
   if(!phase)void readBoardPublication(owner);
 }
 
@@ -3257,8 +3454,6 @@ function renderActiveDocument() {
   const scenario=isScenarioDocument();
   const boardScenario=scenario&&state.current?.meeting_type==='BOARD';
   const doc = activeDocumentRow() || {};
-  const label=scenario?'시나리오':state.current?.meeting_type==='GENERAL_ASSEMBLY'?'총회 자료집':'회의자료';
-  $('generateAllButton').textContent=label+(documentSavedRows.get(state.activeDocument)?.content_html?' 다시 만들기':' 만들기');
   renderEditorHeader();
   renderScenarioNotesPrintOption();
   $('bookPrintHelp').hidden=scenario||state.current?.meeting_type!=='GENERAL_ASSEMBLY';
@@ -3306,7 +3501,10 @@ function renderActiveDocument() {
     decorateBoardAnnexes();
   }
   state.documentDirty = false;
-  document.querySelectorAll('.doc-tab').forEach(button => button.classList.toggle('active', button.dataset.document === state.activeDocument));
+  document.querySelectorAll('.doc-tab').forEach(button => {
+    const current=button.dataset.document===state.activeDocument;
+    button.classList.toggle('active',current);button.setAttribute('aria-pressed',String(current));
+  });
   renderBoardAnnexPanel();
   renderBoardAgendaState();
   renderAgendaLock();
@@ -3874,7 +4072,7 @@ function mergeBoardAgendaRows(current, generated, compareOnly=false) {
 
 function renderBoardAgendaState() {
   const actions=$('boardMaterialActions'),button=$('applyBoardAgendaButton'),label=$('boardAgendaState');
-  const eligible=document.body.hasAttribute('data-board-materials') && !!state.current && !isScenarioDocument()
+  const eligible=state.currentStep==='documents'&&document.body.hasAttribute('data-board-materials') && !!state.current && !isScenarioDocument()
     && ['DRAFT','READY'].includes(state.current.status) && !pendingSection('documents');
   if(!eligible){actions.hidden=true;return;}
   const saved=documentSavedRows.get('MATERIALS')?.content_html;
@@ -4650,6 +4848,7 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
   cancelSectionRead();setSectionStatus();
   invalidateBoardPublicationSurface();
   meetingNotHeld.invalidate();
+  if(state.current?.id!==id)concealMeetingEditor();
   const request={id,owner:openingOwner,revision:++meetingDetailRevision,promise:null,cancel:null};
   const cancelled=Symbol('cancelled'),stop=new Promise(resolve=>{request.cancel=()=>resolve(cancelled);});
   const current=()=>meetingDetailRead===request&&request.revision===meetingDetailRevision
@@ -4660,7 +4859,10 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
   request.promise=(async()=>{
   try {
     const result=await Promise.race([boundedMeetingRead(async()=>{
-      const [{data,error}]=await Promise.all([MeetingPackageService.getPackage(id,{section,scenarioKind:guidedRoute()?.kind}),ensureMeetingDefaults()]);
+      const kind=guidedRoute()?.kind;
+      const [{data,error}]=await Promise.all([MeetingPackageService.getPackage(id,{section,scenarioKind:kind,
+        includeCarryover:kind==='BOARD'&&['prepare','agenda'].includes(section),
+        userId:state.session?.user?.id,recoverAgendaLock:true}),ensureMeetingDefaults()]);
       if(!current())return null;
       if(error)throw error;
       if(!data?.package)throw new Error('회의 준비 자료를 찾을 수 없습니다.');
@@ -4676,11 +4878,17 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
     if(result===cancelled||!current())return;
     const {data,sourceContext,auditChangeRequests}=result;
     restoreNotHeldControls();
+    if(state.current?.id!==data.package.id){
+      documentConflicts.clear();
+      documentEditStates.clear();
+    }
     state.current = data.package;
     documentEditEpoch++;
     documentSavedRows.clear();
     state.agendaLock = data.agendaLock;
-    state.notHeld = null;
+    state.notHeld = data.notHeld||null;
+    $('meetingCarryoverIssue').hidden=!data.carryoverReadFailed;
+    $('retryMeetingCarryover').disabled=false;
     state.pdfAttachments = [];
     agendasLoaded=section!=='prepare';
     state.agendas = agendaTypes(data.agendas,data.package.assembly_booklet_data);
@@ -4788,10 +4996,14 @@ async function loadPreviousScenarioStyle(owner, stillNeeded=()=>true) {
 async function deletePackage() {
   if (!state.current) return;
   if (state.current.published_minute_id) throw new Error('전자서명 문서로 넘긴 회의 꾸러미는 삭제할 수 없습니다.');
+  const owner=pdfActionOwner(),stage=guidedStage(),step=state.currentStep;
+  const current=()=>pdfActionStillCurrent(owner)&&guidedStage()===stage&&state.currentStep===step;
   if (!(await window.CoopDialog.confirm(`「${state.current.title}」 준비 자료와 초안을 삭제할까요?`))) return;
-  const { error } = await MeetingPackageService.deletePackage(state.current.id);
+  if(!current()||$('deletePackageButton').hidden)return;
+  const { error } = await MeetingPackageService.deletePackage(owner.packageId);
   if (error) throw error;
-  invalidateBoardPublicationSurface();
+  if(!current())return;
+  concealMeetingEditor();
   invalidateMeetingPdfContext();
   state.current = null;
   resetPacketDirty();
@@ -4811,9 +5023,14 @@ async function deletePackage() {
 function switchStep(step) {
   if (step === 'audit' && $('auditStepTab').hidden) step = 'documents';
   if(state.currentStep==='audit'&&step!=='audit')leaveAuditReviewReceipt();
-  if(step!==state.currentStep){cancelPendingMeetingPdfViewers();cancelMeetingPdfWarm();invalidateMeetingPrint();cancelSectionRead();}
+  if(step!==state.currentStep){
+    closeMeetingTools();cancelPendingMeetingPdfViewers();cancelMeetingPdfWarm();invalidateMeetingPrint();cancelSectionRead();
+  }
   state.currentStep = step;
   if(!boardPublicationStage())invalidateBoardPublicationSurface();
+  if(step!=='documents'||pendingSection('documents')){
+    for(const id of ['documentEditStatus','documentEditConflict','boardMaterialActions'])$(id).hidden=true;
+  }
   if(step!=='audit'&&$('auditPacketPreview').open)$('auditPacketPreview').close();
   const pending=pendingSection(step);
   renderEditorHeader();
@@ -4969,6 +5186,7 @@ function pendingPdfKey(anchor=activePdfAttachmentAnchor()) {
 }
 function renderPendingPdf() {
   const button=$('addPdfAttachmentButton');if(!button)return;
+  button.disabled=state.loading||!state.agendaLock||state.current?.status==='CANCELLED';
   const draft=pendingPdfDrafts.get(pendingPdfKey());
   button.textContent=draft?'PDF 준비 다시 확인':'PDF 첨부';
   button.title=draft?draft.file.name:'';
@@ -5084,6 +5302,7 @@ async function runAction(action) {
 }
 
 function bindEvents() {
+  bindMeetingTools();
   $('standaloneMeetingPicker').addEventListener('click',()=>window.ErpWorkspaceResume.navigate(window.CoopRoutes.meeting({params:{picker:1}})));
   $('retryMeetingDetail').addEventListener('click',()=>{
     const retry=meetingDetailRetry;
@@ -5092,8 +5311,9 @@ function bindEvents() {
     else void openPackage(retry.id,{section:retry.section});
   });
   $('retryMeetingSection').addEventListener('click',()=>switchStep(state.currentStep));
-  $('markNotHeldButton').addEventListener('click',e=>{
-    if(guidedStage()==='outcome'&&window.ErpBoardFlow.canRecord(guidedStatus()||{}))void meetingNotHeld.open('mark',e.currentTarget);
+  $('retryMeetingCarryover').addEventListener('click',()=>void retryMeetingCarryover().catch(()=>{}));
+  $('markNotHeldButton').addEventListener('click',()=>{
+    if(guidedStage()==='outcome'&&window.ErpBoardFlow.canRecord(guidedStatus()||{}))void meetingNotHeld.open('mark',$('boardMaterialToolsToggle'));
   });
   $('carryAgendasButton').addEventListener('click',e=>void meetingNotHeld.open('carry',e.currentTarget));
   $('viewNotHeldButton').addEventListener('click',()=>{
@@ -5203,9 +5423,9 @@ function bindEvents() {
     closeBoardPublicationPreview();
     requestAnimationFrame(()=>{
       if($('boardPublicationPreview').open||!boardPublicationVisible(pdfActionOwner()))return;
-      const target=[$('previewBoardPublication'),$('previewBoardMemberPublication'),$('retryBoardPublication'),$('openBoardPublication')]
-        .find(button=>!button.hidden&&!button.disabled)||$('boardPublicationStatus');
-      target.focus({preventScroll:true});
+      const target=[$('previewBoardPublication'),$('previewBoardMemberPublication'),$('retryBoardPublication'),$('boardPublicationBadge'),$('boardPublicationStatus'),$('materialsTab')]
+        .find(node=>!node.disabled&&node.getClientRects().length);
+      target?.focus({preventScroll:true});
     });
   });
   $('confirmAssemblyAgendas').addEventListener('click', () => runAction(openNoticeFromAgendas));
@@ -5271,9 +5491,16 @@ function bindEvents() {
     if (file) runAction(() => addPdfAttachment(file));
   });
   $('pdfAttachmentList').addEventListener('click', event => {
-    const button = event.target.closest('[data-pdf-action="delete"]');
+    const button = event.target.closest('[data-pdf-action]');
     const row = button?.closest('[data-pdf-attachment-id]');
-    if (button && row) runAction(() => deletePdfAttachment(row.dataset.pdfAttachmentId));
+    if(!button||!row)return;
+    if(button.dataset.pdfAction==='delete'){runAction(()=>deletePdfAttachment(row.dataset.pdfAttachmentId));return;}
+    const file=state.pdfAttachments.find(item=>item.inherited&&item.id===row.dataset.pdfAttachmentId);
+    if(!file||state.loading||state.currentStep!=='documents'||isScenarioDocument())return;
+    const owner=pdfActionOwner();
+    void openSavedBoardPdf(file,()=>pdfActionStillCurrent(owner)).catch(error=>{
+      if(pdfActionStillCurrent(owner))showToast(error.message);
+    });
   });
   $('chapterList').addEventListener('click', event => {
     const button = event.target.closest('[data-chapter-id]');
@@ -5291,6 +5518,7 @@ function bindEvents() {
   document.querySelectorAll('.step-tab').forEach(button => button.addEventListener('click', () => switchStep(button.dataset.step)));
   document.querySelectorAll('.doc-tab').forEach(button => button.addEventListener('click', () => {
     if(state.loading||state.activeDocument===button.dataset.document||!documentInStage(button.dataset.document))return;
+    closeMeetingTools();$('bookPrintHelp').open=false;$('documentEditConflict').open=false;
     cancelPendingMeetingPdfViewers();cancelMeetingPdfWarm();invalidateMeetingPrint();
     rememberActiveDocument();
     documentEditEpoch++;
@@ -5445,6 +5673,7 @@ function bindMeetingLifecycle() {
   navigator.connection?.addEventListener?.('change',updatePdfWarmPolicy);
   document.addEventListener('visibilitychange', () => {
     if(document.hidden){
+      closeMeetingTools();
       if(!meetingPdfWarm?.joined&&!meetingPrintJob)cancelMeetingPdfWarm();
       else cancelMeetingPdfIdle();
       if(meetingEntryReady&&!guidedRoute())$('meetingPicker').hidden=false;
@@ -5455,6 +5684,7 @@ function bindMeetingLifecycle() {
   if(window.frameElement)new MutationObserver(records=>{
     if(window.frameElement.hidden || records.some(record=>record.oldValue===null)){invalidateMeetingPdfContext();invalidateNewPackagePreparation();invalidateMeetingDetailRead();}
     if(window.frameElement.hidden){
+      closeMeetingTools();
       cancelMeetingPickerRead('회의 목록 조회가 중단되었습니다.');
       cancelSectionRead();
       invalidateBoardPublicationSurface();
@@ -5463,6 +5693,7 @@ function bindMeetingLifecycle() {
     }else {if(pendingSection(state.currentStep))switchStep(state.currentStep);void refreshDocumentEditState();scheduleMeetingPdfWarm();}
   }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
   window.addEventListener('pagehide',()=>{
+    resetMeetingHeaderDetails();
     invalidateMeetingPdfContext();
     cancelMeetingPickerRead('회의 목록 조회가 중단되었습니다.');
     invalidateNewPackagePreparation();invalidateMeetingDetailRead();cancelSectionRead();invalidateBoardPublicationSurface();freezeDocumentEditing();
@@ -5482,27 +5713,12 @@ function bindMeetingEntry() {
   supabase.auth.onAuthStateChange((event, session) => {
     const expected = meetingEntryPending?.userId || state.session?.user?.id;
     if (event === 'SIGNED_OUT' || (session?.user?.id && expected && session.user.id !== expected)) {
-      invalidateMeetingPdfContext();
       clearAssemblyBookletRequest();
-      meetingEntryRevision++; meetingEntryReady = false;
-      cancelMeetingPickerRead();clearMeetingPickerRows();setMeetingPickerReadStatus();
-      $('meetingPicker').hidden=true;
+      meetingEntryRevision++;
       setMeetingEntryStatus('로그인 상태가 바뀌었습니다. 다시 불러오기를 눌러 주세요.', true);
-      invalidateNewPackagePreparation();
-      invalidateMeetingDetailRead();
-      cancelSectionRead();
-      freezeDocumentEditing();
-      pdfIdentityRevision++;
-      invalidateBoardPublicationSurface();
+      leaveMeetingAuthorization();
       auditPacketSelection=null;
       if($('auditPacketPreview').open)$('auditPacketPreview').close();
-      meetingDefaultsRevision++;
-      meetingDefaultsReady = false;
-      meetingHistoryReady = false;
-      meetingDefaultsPending = null;
-      meetingHistoryPending = null;
-      clearNewPackageDrafts();
-      clearBoardAnnexDrafts();
     }
   });
 }
@@ -5541,13 +5757,15 @@ async function initializeMeetingPage(request) {
     workspaceStartup:shared?{actorId:request.userId,coopId:shared.coopId,accepts:manager}:null,
     moduleKey:'minutes', moduleLabel:'회의 꾸러미', redirectUrl:`/erp/?next=${encodeURIComponent(location.href)}`, alertFn:message=>{if(current())showToast(message);}
   });
-  if (!current() || !runtimeGate.ok) return;
+  if (!current())return;
+  if(!runtimeGate.ok){leaveMeetingAuthorization();return;}
   const runtime = runtimeGate.runtime || await MeetingPackageService.getRuntime();
   if (!current()) return;
   state.runtime = runtime;
   const isAdmin = hasLocalAdminHint() || await MinutesService.isAdmin(state.session?.user?.id, state.session?.user?.email);
   if (!current()) return;
   if (!isAdmin) {
+    leaveMeetingAuthorization();
     showToast('관리자 권한이 필요합니다.');
     window.setTimeout(() => { location.href = '/erp/'; }, 1000);
     return;
@@ -5558,11 +5776,11 @@ async function initializeMeetingPage(request) {
   if (!current()) return;
   if (packageRuntime.coop_id !== state.runtime.coop_id) throw new Error('현재 조합을 다시 확인해 주세요.');
   window.ErpWorkspaceResume.register({modules:['minutes'],busy:()=>state.loading||hasUnsavedPacketChanges()||hasUnsavedNewPackageDraft()||meetingNotHeld.hasDraft(),authorize:async runtime=>{
-    if(runtime.coop_id!==state.runtime?.coop_id)invalidateMeetingPdfContext();
+    if(runtime.coop_id!==state.runtime?.coop_id){leaveMeetingAuthorization();return false;}
     const perms=runtime.effective_permissions||[];
     const allowed=perms.some(key=>['minutes.manage','member.admin','site.admin'].includes(key))
       || await MinutesService.isAdmin(state.session.user.id,state.session.user.email);
-    if(!allowed)invalidateMeetingPdfContext();
+    if(!allowed)leaveMeetingAuthorization();
     return allowed;
   },refresh:async () => {
     if (!meetingEntryReady) { await init(); return; }
@@ -5588,7 +5806,7 @@ async function initializeMeetingPage(request) {
     window.ErpWorkspaceTask.authorizeAccess=({runtime:next,actorId}={})=>{
       const allowed=meetingEntryReady&&actorId===state.session?.user?.id&&next?.coop_id===state.runtime?.coop_id&&next.is_active!==false
         &&guard.isModuleEnabled(next,'minutes')&&guard.isModuleAssigned(next,'minutes')&&manager(next);
-      if(!allowed)invalidateMeetingPdfContext();
+      if(!allowed)leaveMeetingAuthorization();
       return allowed;
     };
   }
@@ -5648,7 +5866,7 @@ async function initializeMeetingPage(request) {
       switchStep('documents');
     }else{
       setFlowStep(boardRoute.stage);
-      if(boardRoute.stage==='outcome'&&status.status!=='CANCELLED')void meetingNotHeld.open('mark',$('markNotHeldButton'));
+      if(boardRoute.stage==='outcome'&&status.status!=='CANCELLED')void meetingNotHeld.open('mark',$('boardMaterialToolsToggle'));
     }
     const adapter=window.ErpWorkspaceTask;
     const boardTarget=value=>{

@@ -68,7 +68,7 @@ async function listMeetingHistory() {
   return { data: data || [], error };
 }
 
-async function readPackageSections(id, coopId, { section = 'full', includeAgendas = section !== 'prepare', scenarioKind, signal } = {}) {
+async function readPackageSections(id, coopId, { section = 'full', includeAgendas = section !== 'prepare', scenarioKind, signal, includeCarryover = false, userId } = {}) {
   const query = table => scope(supabase.from(table).select('*').eq('package_id', id), coopId);
   const active = request => signal ? request.abortSignal(signal) : request;
   const materials = section === 'materials' || section === 'full';
@@ -92,15 +92,16 @@ async function readPackageSections(id, coopId, { section = 'full', includeAgenda
     materials ? active(query('meeting_package_pdf_attachments')
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true })) : empty,
-    materials ? notHeld('state', {packageId:id,coopId}, {}, null) : empty
+    materials || includeCarryover ? notHeld('state', {packageId:id,coopId,userId}, {}, null) : empty
   ]);
-  const error = agendaResult.error || documentResult.error || attachmentResult.error || outcomeResult.error;
+  const error = agendaResult.error || documentResult.error || attachmentResult.error || (materials ? outcomeResult.error : null);
   return {
     data: error ? null : {
       agendas: agendaResult.data || [],
       documents: documentResult.data || [],
       pdfAttachments: [...(attachmentResult.data || []),...(outcomeResult.data?.inheritedAttachments||[])],
-      notHeld: outcomeResult.data
+      notHeld: outcomeResult.data,
+      carryoverReadFailed: includeCarryover && !!outcomeResult.error
     },
     error
   };
@@ -158,8 +159,9 @@ async function getPackage(id, options = {}) {
     getAgendaState(id),
     readPackageSections(id,coopId,options)
   ]);
-  const error = pack.error || lock.error || sections.error;
-  return { data:error ? null : {...sections.data,package:pack.data||null,agendaLock:lock.data},error };
+  const lockDenied=[lock.error?.code,lock.error?.status].some(value=>['401','403','42501','PT401','PT403','PGRST301','PGRST302'].includes(String(value)));
+  const error = pack.error || ((!options.recoverAgendaLock || lockDenied) ? lock.error : null) || sections.error;
+  return { data:error ? null : {...sections.data,package:pack.data||null,agendaLock:lock.error ? null : lock.data},error };
 }
 
 async function uploadPdfAttachment(packageId, file, payload, current) {
