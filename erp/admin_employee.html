@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.224
-Change: 2026-12-08 - 급여 저장 결과 확인 및 급여대장 결재 조회.
+Version: v1.0.225
+Change: 2026-12-12 - 직원 권한 배지와 텔레그램 알림 표시.
 -->
 <html>
 <head>
@@ -15,7 +15,7 @@ Change: 2026-12-08 - 급여 저장 결과 확인 및 급여대장 결재 조회.
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.224 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.225 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -189,6 +189,17 @@ Change: 2026-12-08 - 급여 저장 결과 확인 및 급여대장 결재 조회.
   <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=cf-810b3680ee4179e03f82f82112a9497c" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./admin_employee_v2.css?v=2.0.1" integrity="sha384-sP8zTfR/53IcKQfFl+VrwMpBg7LZ+Mlbz+brH3+Vav/8evyazFeTKs+HoUeXEei8" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<style media="screen">
+  body.erp-ui-v2 .badge.employee-admin-badge {
+    background:var(--erp-ui-accent-soft)!important;color:var(--erp-ui-accent-deep)!important;
+    border:1px solid var(--erp-ui-accent-line);white-space:nowrap;font-size:15px!important;line-height:1.25;
+  }
+  #employeeRosterTable :is(th,.employee-roster-label) {font-size:15px!important;word-break:keep-all}
+  :is(#employeeInitialSetupAccess,#hrInitialSetupOnlyAccess) details.card {
+    border:1px solid var(--erp-ui-border)!important;border-radius:var(--erp-ui-radius-lg)!important;
+    box-shadow:var(--erp-ui-shadow-sm)!important;
+  }
+</style>
 </head>
 <body class="erp-unified erp-pc-workspace erp-page-employee erp-ui-v2">
 
@@ -203,7 +214,7 @@ Change: 2026-12-08 - 급여 저장 결과 확인 및 급여대장 결재 조회.
 <div id="hrPageShell" class="main-card hidden">
   <div class="hr-page-header mb-4">
     <div class="hr-page-heading">
-      <h4 class="fw-bold m-0" id="hrPageTitle">👥 직원 관리</h4>
+      <h4 class="fw-bold m-0" id="hrPageTitle">직원 관리</h4>
       <small class="text-muted hr-page-subtitle" id="hrPageSubtitle">직원 정보·급여·근태 관리</small>
     </div>
     <div class="hr-page-actions">
@@ -257,7 +268,7 @@ Change: 2026-12-08 - 급여 저장 결과 확인 및 급여대장 결재 조회.
   <div id="employeeTelegramReadStatus" class="small text-secondary mb-2" hidden></div>
   <div class="table-responsive employee-roster-table-wrap">
     <table class="table table-hover align-middle employee-roster-table" id="employeeRosterTable" role="table" aria-label="직원 목록">
-      <thead class="table-light text-secondary small" role="rowgroup"><tr role="row"><th scope="col" role="columnheader">사번</th><th scope="col" role="columnheader">이름 / 부서</th><th scope="col" role="columnheader">직급</th><th scope="col" role="columnheader">상태</th><th scope="col" role="columnheader">Telegram</th><th scope="col" role="columnheader">시스템 권한</th></tr></thead>
+      <thead class="table-light text-secondary small" role="rowgroup"><tr role="row"><th scope="col" role="columnheader">사번</th><th scope="col" role="columnheader">이름 / 부서</th><th scope="col" role="columnheader">직급</th><th scope="col" role="columnheader">상태</th><th scope="col" role="columnheader">텔레그램 알림</th><th scope="col" role="columnheader">시스템 권한</th></tr></thead>
       <tbody id="empListBody" role="rowgroup"><tr role="row"><td role="cell" colspan="6" class="text-center p-4 text-muted">직원 목록을 불러오는 중입니다.</td></tr></tbody>
     </table>
   </div>
@@ -1203,8 +1214,8 @@ function setContractViewLink(viewEl, href) {
 
 function getRoleBadge(roleKey) {
     const map = {
-        admin: { label: '전체 관리자', cls: 'bg-danger' },
-        admin_all: { label: '전체 관리자', cls: 'bg-danger' },
+        admin: { label: '전체 관리자', cls: 'employee-admin-badge' },
+        admin_all: { label: '전체 관리자', cls: 'employee-admin-badge' },
         admin_home: { label: '홈페이지 관리자', cls: 'bg-primary' },
         admin_accounting: { label: '회계 관리자', cls: 'bg-warning text-dark' },
         staff: { label: '일반 직원', cls: 'bg-light text-dark' }
@@ -3800,7 +3811,7 @@ function applyHrRuntimeProfileUi() {
     const durunuriRow = durunuriEmpEl ? durunuriEmpEl.closest('.row.g-2.mt-1') : null;
     const durunuriEligibilityCardWrap = document.getElementById('durunuriEligibilityCardWrap');
 
-    if (pageTitle) pageTitle.textContent = '👥 직원 관리';
+    if (pageTitle) pageTitle.textContent = '직원 관리';
     if (pageSubtitle) pageSubtitle.textContent = isLite ? '직원 정보 관리' : '직원 정보·급여·근태 관리';
     if (settingYearRow) settingYearRow.classList.toggle('d-none', isLite);
 
@@ -5783,7 +5794,7 @@ async function loadList() {
         const safeDept = escapeHtml(u.department || '-');
         const safePos = escapeHtml(u.position || '');
         const telegramStatusHtml = buildEmployeeTelegramStatusHtml(u.emp_id);
-        tr.innerHTML = `<td role="cell" data-roster-cell="number" class="fw-bold text-secondary"><span class="employee-roster-label" aria-hidden="true">사번</span>${safeEmpId}</td><td role="cell" data-roster-cell="name"><button type="button" class="employee-roster-name" aria-haspopup="dialog">${safeName || '직원 상세'}</button><div class="small text-muted">${safeDept}</div></td><td role="cell" data-roster-cell="position"><span class="employee-roster-label" aria-hidden="true">직급</span>${safePos || '-'}</td><td role="cell" data-roster-cell="status"></td><td role="cell" data-roster-cell="telegram"><span class="employee-roster-label" aria-hidden="true">Telegram</span><div data-employee-telegram-status="${escapeHtml(u.emp_id)}">${telegramStatusHtml}</div></td><td role="cell" data-roster-cell="role"><span class="employee-roster-label" aria-hidden="true">시스템 권한</span>${roleBadge}</td>`;
+        tr.innerHTML = `<td role="cell" data-roster-cell="number" class="fw-bold text-secondary"><span class="employee-roster-label" aria-hidden="true">사번</span>${safeEmpId}</td><td role="cell" data-roster-cell="name"><button type="button" class="employee-roster-name" aria-haspopup="dialog">${safeName || '직원 상세'}</button><div class="small text-muted">${safeDept}</div></td><td role="cell" data-roster-cell="position"><span class="employee-roster-label" aria-hidden="true">직급</span>${safePos || '-'}</td><td role="cell" data-roster-cell="status"></td><td role="cell" data-roster-cell="telegram"><span class="employee-roster-label" aria-hidden="true">텔레그램 알림</span><div data-employee-telegram-status="${escapeHtml(u.emp_id)}">${telegramStatusHtml}</div></td><td role="cell" data-roster-cell="role"><span class="employee-roster-label" aria-hidden="true">시스템 권한</span>${roleBadge}</td>`;
         if (updateEmployeeRosterRowStatus(tr,u.resign_date,now)) expiredCount++;
         const opener = tr.querySelector('.employee-roster-name');
         tr.onclick = event => {

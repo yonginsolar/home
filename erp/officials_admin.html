@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.51 | 임원 업무 조회·저장 결과 동기화 -->
+<!-- Version: v1.0.52 | 활성 직책 및 종료·사임 이력 구분 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.51 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.52 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -55,7 +55,11 @@
     .official-term-line { display:block; white-space:nowrap; }
     .signature-mark { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; font-weight:800; }
     .signature-mark.registered { background:#dcfce7; color:#166534; }
-    .signature-mark.unregistered { background:#f1f5f9; color:#64748b; }
+    .signature-mark.unregistered { background:var(--erp-ui-surface-soft,#f1f5f9); color:var(--erp-ui-ink-soft,#475569); }
+    #officialListBody .signature-mark { width:auto; height:auto; border-radius:6px; padding:4px 7px; font-size:15px; font-weight:600; line-height:1.35; white-space:nowrap }
+    #officialListBody td:last-child { min-width:106px }
+    #officialListBody td:last-child button { white-space:nowrap; min-width:84px }
+    #officialRecordsArea .official-filter-btn { white-space:nowrap }
     .summary-metric { border:1px solid #e5e7eb; border-radius:12px; padding:14px; background:#fff; height:100%; }
     .summary-metric .label { font-size:max(var(--erp-reading-min,0px),.82rem); color:#6b7280; }
     .summary-metric .value { font-size:1.5rem; font-weight:800; color:#111827; margin-top:4px; }
@@ -295,7 +299,7 @@
                 </div>
                 <div class="col-6">
                   <div class="summary-metric">
-                    <div class="label">선거관리</div>
+                    <div class="label">선관위</div>
                     <div class="value" id="officialSummaryElection">0</div>
                   </div>
                 </div>
@@ -338,7 +342,8 @@
                 <button class="btn btn-sm btn-outline-secondary official-filter-btn" id="officialTabExecutive" type="button" onclick="setOfficialCategoryFilter('executive')">임원 <span class="badge text-bg-light ms-1" id="officialTabCountExecutive">0</span></button>
                 <button class="btn btn-sm btn-outline-secondary official-filter-btn" id="officialTabDelegate" type="button" onclick="setOfficialCategoryFilter('delegate')">대의원 <span class="badge text-bg-light ms-1" id="officialTabCountDelegate">0</span></button>
                 <button class="btn btn-sm btn-outline-secondary official-filter-btn" id="officialTabElection" type="button" onclick="setOfficialCategoryFilter('election_comm')">선관위 <span class="badge text-bg-light ms-1" id="officialTabCountElection">0</span></button>
-                <label id="officialShowVoidedLabel" class="small align-self-center" hidden><input type="checkbox" id="officialShowVoided"> 삭제 기록 포함</label>
+                <label class="small align-self-center d-inline-flex align-items-center gap-1"><input type="checkbox" id="officialShowEnded" data-erp-query-control> 종료·사임 포함<span id="officialPendingCount" class="badge text-bg-light" hidden></span></label>
+                <label id="officialShowVoidedLabel" class="small align-self-center" hidden><input type="checkbox" id="officialShowVoided" data-erp-query-control> 삭제 기록 포함</label>
               </div>
               <p id="officialRosterStatus" class="small text-muted mb-2" role="status" hidden></p>
               <p id="officialCatalogStatus" class="small text-muted mb-2" role="status" hidden></p>
@@ -1214,7 +1219,7 @@
     function categoryLabel(category) {
       const safe = String(category || '').toLowerCase();
       if (safe === 'delegate') return '대의원';
-      if (safe === 'election_comm') return '선거관리';
+      if (safe === 'election_comm') return '선관위';
       if (safe === 'executive') return '임원';
       return safe || '-';
     }
@@ -1263,7 +1268,7 @@
               <select class="form-select form-select-sm official-role-category">
                 <option value="executive"${item.category === 'executive' ? ' selected' : ''}>임원</option>
                 <option value="delegate"${item.category === 'delegate' ? ' selected' : ''}>대의원</option>
-                <option value="election_comm"${item.category === 'election_comm' ? ' selected' : ''}>선거관리</option>
+                <option value="election_comm"${item.category === 'election_comm' ? ' selected' : ''}>선관위</option>
               </select>
             </div>
             <div class="col-md-2">
@@ -2600,7 +2605,7 @@
       if (officialScope && officialScope!==nextScope) {
         signatureController?.clear();
         officialCatalogReady=false;clearOfficialRoster();
-        document.getElementById('officialListBody').replaceChildren();
+        document.getElementById('officialShowEnded').checked=false;
       }
       officialScope=nextScope;
       officialDataAuthorized=canUseOfficialRecords()
@@ -2952,7 +2957,11 @@
 
     function updateOfficialSummary(rows) {
       const safeRows = Array.isArray(rows) ? rows : [];
-      const activeRows = safeRows.filter((row) => String(row.status || 'active') === 'active');
+      const activeRows = safeRows.filter(isActiveOfficialRecord);
+      const pending=safeRows.filter(row=>row.status==='resignation_pending').length;
+      const hint=document.getElementById('officialPendingCount');
+      hint.hidden=!pending;
+      hint.textContent=pending?'등기 대기 '+pending+'건':'';
       const countByCategory = (category) => activeRows.filter((row) => String(row.category || '') === category).length;
       const totalEl = document.getElementById('officialSummaryTotal');
       const executiveEl = document.getElementById('officialSummaryExecutive');
@@ -3009,11 +3018,13 @@
       return activeOfficialCategoryFilter === 'all' ? rows : rows.filter(row=>String(row.category || '')===activeOfficialCategoryFilter);
     }
 
+    const isActiveOfficialRecord=row=>row.status==='active';
     function rosterRows(rows) {
+      const includeEnded=document.getElementById('officialShowEnded').checked;
       const h=currentOfficialVoidHistory();
       const history=h?.rows||[];
       const voidedIds=new Set(history.map(row=>String(row.id)));
-      return (Array.isArray(rows)?rows:[]).filter(row=>row.status!=='voided'&&!voidedIds.has(String(row.id))).concat(history);
+      return (Array.isArray(rows)?rows:[]).filter(row=>row.status!=='voided'&&!voidedIds.has(String(row.id))&&(includeEnded||isActiveOfficialRecord(row))).concat(history);
     }
     function currentOfficialVoidHistory(){
       const context=officialRecordContext();
@@ -3058,6 +3069,11 @@
         }
       }
     }
+    document.getElementById('officialShowEnded').addEventListener('change',()=>{
+      if(!officialRosterReady)return;
+      updateOfficialCategoryTabs(officialRowsCache);
+      renderOfficialList();
+    });
     document.getElementById('officialShowVoided')?.addEventListener('change',event=>{
       if(event.currentTarget.checked){void loadOfficialVoidHistory(true);return;}
       officialVoidHistory=null;syncOfficialVoidHistory();
@@ -3121,13 +3137,13 @@
       }
       const memberGroups = getOfficialMemberGroups(filteredRows);
       body.innerHTML = memberGroups.map((group) => group.rows.map((row, rowIndex) => {
-        const active = String(row.status || 'active') === 'active';
+        const active = isActiveOfficialRecord(row);
         const stateClass = active ? 'active' : 'inactive';
         const stateLabel = active
           ? '활성'
           : row.status==='resignation_pending' ? '사임 등록 · 등기 대기'
             : row.status==='voided' ? '삭제됨' : (String(row.end_reason || '') === 'resignation' ? '사임' : '중도 종료');
-        const signerLabel = row.seal_url ? 'O' : 'X';
+        const signerLabel = row.seal_url ? '등록' : '미등록';
         const signerStateLabel = row.seal_url ? '서명 등록' : '서명 미등록';
         const signerClass = row.seal_url ? 'registered' : 'unregistered';
         const registeredBadge = String(row.category || '') === 'executive' && row.is_registered === true
@@ -3197,6 +3213,8 @@
       cancelResignationDocumentRead();
       officialRosterReady=false;officialRowsCache=[];officialVoidHistory=null;syncOfficialVoidHistory();
       document.getElementById('officialListBody').replaceChildren();
+      const pending=document.getElementById('officialPendingCount');
+      pending.hidden=true;pending.textContent='';
       for(const suffix of ['SummaryTotal','SummaryExecutive','SummaryDelegate','SummaryElection','TabCountAll','TabCountExecutive','TabCountDelegate','TabCountElection'])
         document.getElementById('official'+suffix).textContent='—';
     }

@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.9 | 교육 단계·참석자 검색·첨부 조회 및 회의 창 재열기 복구 -->
+<!-- Version: v1.6.10 | 교육 상세 보기와 누적 참석 요약 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -13,7 +13,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.9 | participation.html');</script>
+  <script>console.log('[Version] v1.6.10 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -53,6 +53,9 @@
     .page-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:20px; }
     .page-head h1 { font-size:1.65rem; font-weight:800; margin:0 0 5px; }
     .page-subtitle { color:var(--muted); font-size:max(var(--erp-reading-min,0px),.92rem); }
+    .summary-grid.education-summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:12px }
+    .education-summary .summary-card { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; padding:10px 14px }
+    .education-summary .summary-value { margin:0; font-size:21px }
     .summary-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
     .summary-card { background:var(--panel); border:1px solid var(--line); border-radius:15px; padding:16px; box-shadow:0 5px 18px rgba(15,23,42,.035); }
     .summary-label { color:var(--muted); font-size:max(var(--erp-reading-min,0px),.79rem); font-weight:700; }
@@ -497,7 +500,7 @@
 
   <div class="modal fade" id="educationDetailModal" tabindex="-1" aria-labelledby="educationDetailTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg"><div class="modal-content">
-      <div class="modal-header"><h2 class="modal-title fs-5 fw-bold" id="educationDetailTitle">간략히 보기</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div>
+      <div class="modal-header"><h2 class="modal-title fs-5 fw-bold" id="educationDetailTitle">상세 보기</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div>
       <div class="modal-body">
         <div id="educationDetailStatus" role="status" class="text-muted"></div>
         <div id="educationDetailContent" hidden>
@@ -1792,7 +1795,11 @@
       document.getElementById('summaryTotal').textContent = visibleEvents.length.toLocaleString();
       document.getElementById('summaryBoard').textContent = countType('BOARD').toLocaleString();
       document.getElementById('summaryDelegate').textContent = countType('DELEGATE_ASSEMBLY').toLocaleString();
-      document.getElementById('summaryEducation').textContent = countType('EDUCATION').toLocaleString();
+      if (PARTICIPATION_EDUCATION_VIEW) {
+        const counts=visibleEvents.map(row=>row.attended_count);
+        document.getElementById('summaryEducation').textContent=counts.every(n=>n!=null&&n!==''&&Number.isFinite(Number(n)))
+          ? counts.reduce((sum,n)=>sum+Number(n),0).toLocaleString()+'명' : '—';
+      }
       const meetingRateElement = document.getElementById('summaryMeetingRate');
       meetingRateElement.textContent = meetingTargetCount > 0
         ? `${((meetingAttendedCount / meetingTargetCount) * 100).toFixed(1)}%`
@@ -1845,7 +1852,7 @@
               ${row.event_type !== 'EDUCATION' && additionalAttended > 0 ? `<span class="stat-pill">배석 ${additionalAttended}</span>` : ''}
               ${required > 0 ? `<span class="stat-pill">서명 ${signed}/${required}</span>` : ''}
               ${fileCount > 0 ? `<span class="stat-pill">첨부 ${fileCount}</span>` : ''}
-              ${PARTICIPATION_EDUCATION_VIEW ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-view-education="${escapeHtml(row.id)}">간략히 보기</button>` : ''}
+              ${PARTICIPATION_EDUCATION_VIEW ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-view-education="${escapeHtml(row.id)}">상세 보기</button>` : ''}
               ${!PARTICIPATION_EDUCATION_VIEW ? `<button type="button" class="btn btn-sm btn-outline-primary" data-edit-event="${escapeHtml(row.id)}">확인·수정</button>` : ''}
               ${PARTICIPATION_EDUCATION_VIEW && (!PARTICIPATION_COMMITTEE||row.editable===true) ? `<button type="button" class="btn btn-sm btn-outline-primary" data-education-journey="${escapeHtml(row.id)}" data-first-step="${preferredEducationStage(row)}">교육 운영</button>` : ''}
             </div>
@@ -4694,6 +4701,11 @@
       }
       document.getElementById('eventSearch').placeholder = PARTICIPATION_EDUCATION_VIEW ? '교육명·장소·외부 참가자 검색' : '회의명·장소 검색';
       document.getElementById('newEventBtn').textContent = PARTICIPATION_EDUCATION_VIEW ? '신규 교육 입력' : '회의 등록';
+      if(PARTICIPATION_EDUCATION_VIEW){
+        document.querySelector('#summaryTotalCard .summary-label').textContent='등록 교육';
+        document.querySelector('#summaryEducationCard .summary-label').textContent='누적 참석 인원';
+        document.getElementById('summaryTotalCard').closest('.summary-grid').classList.add('education-summary');
+      }
       document.getElementById('summaryEducationCard').classList.toggle('d-none', !PARTICIPATION_EDUCATION_VIEW);
       document.getElementById('summaryBoardCard').classList.toggle('d-none', PARTICIPATION_EDUCATION_VIEW);
       document.getElementById('summaryDelegateCard').classList.toggle('d-none', PARTICIPATION_EDUCATION_VIEW);

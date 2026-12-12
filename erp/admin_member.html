@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.546
-Change: 2026-12-08 - 배당·환급 지급 기록 결과 확인.
+Version: v1.0.547
+Change: 2026-12-12 - 현황 카드·건수 배지와 홈페이지 관리 제목 정리.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-12-08 - 배당·환급 지급 기록 결과 확인.
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.546';
+window.ADMIN_MEMBER_VERSION = 'v1.0.547';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.546';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v5.js?v=cf-ef3e9e8328ebdf303ad7556bf5738c6b" as="script" fetchpriority="high" integrity="sha384-0Oo/7b/JDN9FYZ60soLsWqQz2zWFDg0FH4JSu+EgRtsOLzTxmxvsgV6okExuKipZ" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v5.js?v=cf-854b831cacc4b86c9aa4962bae5cb36c" as="script" fetchpriority="high" integrity="sha384-+uSzVBjp7Bt6Oil+PpevWO3GYZMICMvXzbojgr4mNtayKNHRN0OekgjGas60YPAv" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -210,9 +210,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.546';
     @media screen and (min-width:992px) and (max-width:1420px) {
       /* The desktop workspace sidebar already uses part of the browser width. */
       body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .nav-link > i {display:none}
-      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu :is(#nav-applications,#nav-capital-returns) {position:relative}
+      body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu :is(#nav-applications,#nav-capital-returns) {display:inline-flex;align-items:center;gap:5px}
       body[data-erp-mobile-task="member"].erp-workspace .erp-local-navigation #member-local-menu :is(#sidebar-app-badge,#sidebar-return-badge) {
-        position:absolute;inset-block-start:-9px;inset-inline-end:4px;margin:0!important;padding:1px 4px;
+        position:static;flex:none;margin:0!important;padding:3px 5px;white-space:nowrap;
         font-size:15px;line-height:1;pointer-events:none
       }
     }
@@ -234,6 +234,20 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.546';
     }
   </style>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<style media="screen">
+  body.erp-ui-v2 #tab-dashboard .erp-kpi-card {
+    position:relative;overflow:hidden;border-left:1px solid var(--erp-ui-border)!important;
+
+  }
+  #tab-dashboard .erp-kpi-card.is-warn {--member-kpi-bar:#f59e0b}
+  #tab-dashboard .erp-kpi-card.is-danger {--member-kpi-bar:var(--erp-ui-danger)}
+  #tab-dashboard .erp-kpi-card.is-success {--member-kpi-bar:var(--erp-ui-success)}
+  #tab-dashboard .erp-kpi-card.is-neutral {--member-kpi-bar:var(--erp-ui-border-strong)}
+  #tab-dashboard .erp-kpi-card::before {
+    content:"";position:absolute;inset:12px auto 12px 3px;width:4px;border-radius:4px;
+    background:var(--member-kpi-bar,var(--erp-ui-accent));pointer-events:none;
+  }
+</style>
 </head>
 
 <body data-erp-readable="workspace" class="erp-unified erp-pc-workspace erp-page-admin-member erp-ui-v2">
@@ -2177,7 +2191,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.546';
 </dialog>
 
 <div class="tab-pane fade" id="tab-site">
-<div class="content-header"><h3 id="site-content-title">🖥️ 홈페이지 관리</h3></div>
+<div class="content-header"><h3 id="site-content-title">홈페이지 관리</h3></div>
 <div class="alert alert-light border small py-2 px-3 hidden" id="site-documents-moved-note">
 <i class="bi bi-folder2-open me-1"></i>
 정관·규약·규정 원본과 개정 이력은 <strong>회의·문서 &gt; 규정·정관</strong>에서 관리합니다.
@@ -2201,7 +2215,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.546';
 <a class="nav-link" data-bs-toggle="tab" href="#sub-about" onclick="fetchAboutSettings()">조합 소개</a>
 </li>
 <li class="nav-item">
-<a class="nav-link" data-bs-toggle="tab" href="#sub-certifications" onclick="void fetchSiteCertificationsForTab()">🏆 공식 인증·지정</a>
+<a class="nav-link" data-bs-toggle="tab" href="#sub-certifications" onclick="void fetchSiteCertificationsForTab()">공식 인증·지정</a>
 </li>
 <li class="nav-item">
 <a class="nav-link" data-bs-toggle="tab" href="#sub-plants" onclick="void openAdminMemberPlantPane()">
@@ -2237,12 +2251,12 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.546';
 
 <li class="nav-item">
 <a class="nav-link" data-bs-toggle="tab" href="#sub-partners" onclick="setTimeout(refreshSitePartnerPane,100)">
-🤝 함께하는 단체
+함께하는 단체
 </a>
 </li>
 <li class="nav-item">
 <a class="nav-link" data-bs-toggle="tab" href="#sub-faqs" onclick="setTimeout(fetchFaqs,100)">
-❓ 자주 묻는 질문
+자주 묻는 질문
 </a>
 </li>
 
@@ -5202,7 +5216,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.546';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="admin_member_assets_home_edit_v7.js?v=cf-cb64e8549e5b323b010ccfb281db4b33" integrity="sha384-YG7Epssn0LPDf/1Zzr3fIUxPQd6Um2hArPbKz9up1xs4XNCMnxqXZYltSXqfLeYi" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v5.js?v=cf-ef3e9e8328ebdf303ad7556bf5738c6b" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-0Oo/7b/JDN9FYZ60soLsWqQz2zWFDg0FH4JSu+EgRtsOLzTxmxvsgV6okExuKipZ" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v5.js?v=cf-854b831cacc4b86c9aa4962bae5cb36c" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-+uSzVBjp7Bt6Oil+PpevWO3GYZMICMvXzbojgr4mNtayKNHRN0OekgjGas60YPAv" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

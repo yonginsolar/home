@@ -16,6 +16,8 @@
   const modeKind={upcoming:'upcoming',confirm:'reference'};
   const activeKind=kind=>kind==='agree'?'합의':'결재';
   const choices={
+    '구매요청':['🛒','물품·용역 구매 승인 요청'],
+    '근무변경':['🕒','근무시간·근무일 변경 신청'],
     '일반품의':['📝','업무 계획과 의사결정 요청'],
     '지출결의':['💳','구매·이체·지출 승인 요청'],
     '휴가':['🗓️','휴가 종류와 사용 기간 신청'],

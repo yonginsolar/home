@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.212 | 재상신 완료 후 결재함 갱신 -->
+<!-- Version: v1.2.217 | 결재함 탭·양식 선택 안내 정리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.216 | approval.html');</script>
+  <script>console.log('[Version] v1.2.217 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -959,19 +959,19 @@
   <link rel="stylesheet" href="/erp/approval_v2_1.css?v=cf-6e1f55668f15f9a111dbeb46be973def" integrity="sha384-mNSU9vJux756VufEY3Bi0ynpsGZlu0LHGV5sx0HJ2U9Ejvk5wLGOURwx5Jgh2TOu" crossorigin="anonymous">
   <script src="/erp/approval_composer_ux_v2.js?v=cf-651ff2121f726f3880111de3a7ef9e7d" integrity="sha384-h7IVYWXUVXuUp0CE/siMrTw1Ed25MiNqauEcVxevbg3swNWHPFsZaoKV6gU3AZrf" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/approval_phase2_v1_1.css?v=cf-29104d81f59cdc7135c96bab7f3eed29" integrity="sha384-vplrY8vZI+lmF6MzU/yAeQSwPfm4LGTJT3BQo9SyI8JFHje/SFCQ27jLdZ1joNrj" crossorigin="anonymous">
-  <script src="/erp/approval_phase2_v1_1.js?v=cf-183eebcef6eb45d303f86802407e0046" integrity="sha384-stKwoqR1P4RnJAHLIN+FnEYa8n/YfczivEVJRiRxCAV6M19kOhOz/Ptyizw0XJXw" crossorigin="anonymous" defer></script>
+  <script src="/erp/approval_phase2_v1_1.js?v=cf-004179d0ebeb4c53cae6a7601bd027c1" integrity="sha384-hMuRp0UhZ4wcg/F4xaW5TM+waTr8d5KoJQkgg7nRWRKxx/HluxcxA1xfQ6XZcGY9" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 <body data-erp-readable="workspace" class="erp-unified erp-hybrid-workspace erp-page-approval erp-ui-v2" data-erp-mobile-task="approval">
 
 <div class="main-container">
   <div class="d-flex justify-content-between align-items-center mb-4 approval-page-header">
-    <h4 class="fw-bold m-0" id="approvalPageHeading">⚡ 전자결재 시스템</h4>
+    <h4 class="fw-bold m-0" id="approvalPageHeading">전자결재</h4>
     <div class="d-flex flex-wrap justify-content-end gap-2" id="approvalPageActions">
-      <a id="approvalRetentionLink" class="btn btn-outline-secondary btn-sm" href="/erp/document_retention.html?kind=approval" target="_blank" rel="noopener" hidden>📁 보존·파기 검토 ↗</a>
-      <button type="button" class="btn btn-outline-primary btn-sm" onclick="openDelegationModal()">🧭 결재 위임</button>
+      <a id="approvalRetentionLink" class="btn btn-outline-secondary btn-sm" href="/erp/document_retention.html?kind=approval" target="_blank" rel="noopener" hidden>보존·파기 검토 ↗</a>
+      <button type="button" class="btn btn-outline-primary btn-sm" onclick="openDelegationModal()">결재 위임</button>
       <button type="button" class="btn btn-outline-secondary btn-sm" id="btnPendingApprovalResults" onclick="openPendingApprovalResult()" hidden>처리 결과 확인</button>
-      <button type="button" class="btn btn-outline-secondary btn-sm" onclick="location.href='index.html'" data-erp-home-link>🏠 메뉴로</button>
+      <button type="button" class="btn btn-outline-secondary btn-sm" onclick="location.href='index.html'" data-erp-home-link>메뉴로</button>
     </div>
   </div>
   <div class="approval-tab-shell">
@@ -982,12 +982,12 @@
       <div class="approval-tab-skeleton-pill"></div>
     </div>
     <ul id="approvalTabNav" class="nav nav-pills nav-fill approval-tab-nav hidden">
-      <li class="nav-item"><button type="button" class="nav-link active" id="tab1" onclick="switchTab('draft')">✍️ 결재 올리기</button></li>
-      <li class="nav-item"><button type="button" class="nav-link disabled" id="tab2" onclick="switchTab('todo')" disabled aria-disabled="true" title="결재 대기 문서를 확인하는 중입니다.">📬 결재할 문서</button></li>
-      <li class="nav-item" id="ap2UpcomingNav" hidden><button type="button" class="nav-link" id="tabUpcoming" onclick="switchTab('upcoming')">🕒 결재 예정</button></li>
-      <li class="nav-item" id="ap2ConfirmNav" hidden><button type="button" class="nav-link" id="tabConfirm" onclick="switchTab('confirm')">👁️ 확인 문서 <span class="ap2-tab-caption">(참조·회람)</span> <span id="ap2ConfirmBadge" class="badge text-bg-primary" hidden></span></button></li>
-      <li class="nav-item"><button type="button" class="nav-link" id="tab3" onclick="switchTab('pending')">⏳ 승인 대기</button></li>
-      <li class="nav-item"><button type="button" class="nav-link" id="tab4" onclick="switchTab('history')">🗂️ 결재 이력</button></li>
+      <li class="nav-item"><button type="button" class="nav-link active" id="tab1" onclick="switchTab('draft')">결재 올리기</button></li>
+      <li class="nav-item"><button type="button" class="nav-link disabled" id="tab2" onclick="switchTab('todo')" disabled aria-disabled="true" title="결재 대기 문서를 확인하는 중입니다.">결재할 문서</button></li>
+      <li class="nav-item" id="ap2UpcomingNav" hidden><button type="button" class="nav-link" id="tabUpcoming" onclick="switchTab('upcoming')">결재 예정</button></li>
+      <li class="nav-item" id="ap2ConfirmNav" hidden><button type="button" class="nav-link" id="tabConfirm" onclick="switchTab('confirm')">확인 문서 <span class="ap2-tab-caption">(참조·회람)</span> <span id="ap2ConfirmBadge" class="badge text-bg-primary" hidden></span></button></li>
+      <li class="nav-item"><button type="button" class="nav-link" id="tab3" onclick="switchTab('pending')">승인 대기</button></li>
+      <li class="nav-item"><button type="button" class="nav-link" id="tab4" onclick="switchTab('history')">결재 이력</button></li>
     </ul>
   </div>
 

@@ -7490,7 +7490,7 @@ function applyAdminMemberSiteScopeUi() {
 const documentsScope = ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin';
 const documentsAdminEnabled = isAdminMemberRuntimeModuleEnabled('documents') && hasAdminMemberScopePermission('documents_admin');
 const titleEl = document.getElementById('site-content-title');
-if (titleEl) titleEl.textContent = documentsScope ? '📚 규정·정관 관리' : '🖥️ 홈페이지 관리';
+if (titleEl) titleEl.textContent = documentsScope ? '📚 규정·정관 관리' : '홈페이지 관리';
 
 const tabsEl = document.getElementById('site-content-tabs');
 if (tabsEl) tabsEl.classList.toggle('hidden', documentsScope);
