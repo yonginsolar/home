@@ -2,20 +2,22 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.218
+Version: v1.0.219
 Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개 여부를 ERP 표시 영역 설정에 연결.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
 <head>
   <link rel="preconnect" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co" crossorigin>
-<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
-  <script defer src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
-  <script src="/shared/hero_banner_platform_v1.js?v=cf-18ecd374fa11d850e53df29d90aa0538" integrity="sha384-b5SDxJvItdGe2TjrRZsNXe969cyCpCXQu1eTI2SoE9EldLhEka7k7ltQZNNot4cb" crossorigin="anonymous" fetchpriority="high" defer></script>
+<script defer fetchpriority="high" onload="document.dispatchEvent(new Event('home-design-ready'))" src="/shared/home_initial_v1.js?v=cf-9d15d6cf82ba0a8e111509ce31e1d9a8" integrity="sha384-k4Kz8azAh+5VW1V4fkmzfrkiPpHcondJeLymI3FpLa0DJ7Rh1xVQkLuBALQTFWi1" crossorigin="anonymous"></script>
+
+
+
+
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.218 | index.html');</script>
+<script>console.log('[Version] v1.0.219 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -79,12 +81,138 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
  <meta name="naver-site-verification" content="c77e379c45e97b7b91363bfd3e720b9e194ced4c" />
 
 
+  <link rel="preload" as="script" fetchpriority="high" href="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous">
   <script src="/shared/tenant_head.js?v=cf-db33c4382bc23b781834b7498ff0b7cf" integrity="sha384-XLELeM6KDM3AVfQWGbwSSc77jKtpif0F52hkeXCtXsYlcKbveMscjBk6sPgtJNzt" crossorigin="anonymous"></script>
-  <script src="/shared/public_image_index.js?v=cf-d1af95cbd98061ae9272b085824c189a" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
-  <script src="/shared/image_display.js?v=cf-9e8820fa4b79a8a79e3117e288ce6b8b" integrity="sha384-O7HIt06kyCKFsh8yv7SlX2+mDp0Cif6KyzCnIfnSWZOB4pFxUqrdyaFY+jA9QMo/" crossorigin="anonymous"></script>
+  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+  <script fetchpriority="high" src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
+  <script>
+    // Request only the existing, tenant-scoped public reads while the remaining assets load.
+    const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
+    window._client = window.CoopRouteGuard?.createSupabaseClient
+      ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+      : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    let g_visible_site_coop_id = '';
+    let g_visible_site_coop_id_promise = null;
+    let g_public_site_context = null;
+    let g_public_site_context_promise = null;
+    let g_public_home_settings = null;
+    let g_hcrecBannerMemberAction = 'checking';
+    function syncHcrecBannerMemberAction() {
+        window.CoopHeroBanner?.setMemberAction?.(g_public_site_context,g_hcrecBannerMemberAction);
+    }
+    const PUBLIC_READ_RETRY_DELAYS_MS = Object.freeze([0, 350, 1000]);
+    function normalizePublicSiteContext(data) {
+        if (Array.isArray(data)) return data[0] || null;
+        return data || null;
+    }
+    async function getPublicSiteContext() {
+        if (g_public_site_context) return g_public_site_context;
+        if (!g_public_site_context_promise) {
+            g_public_site_context_promise = (async () => {
+                const { data, error } = await _client.rpc('get_public_platform_context',{p_home:true});
+                if (error) throw error;
+                const context = normalizePublicSiteContext(data);
+                if (!context?.coop_id) throw new Error('PUBLIC_SITE_CONTEXT_NOT_FOUND');
+                return context;
+            })();
+        }
+        try {
+            g_public_site_context = await g_public_site_context_promise;
+            syncHcrecBannerMemberAction();
+            return g_public_site_context;
+        } catch (error) {
+            g_public_site_context_promise = null;
+            console.warn('getPublicSiteContext failed:', error);
+            return null;
+        }
+    }
+    async function getVisibleSiteCoopId() {
+        if (g_visible_site_coop_id) return g_visible_site_coop_id;
+
+        const publicContext = await getPublicSiteContext();
+        const publicContextCoopId = String(publicContext?.coop_id || '').trim();
+        if (publicContextCoopId) {
+            g_visible_site_coop_id = publicContextCoopId;
+            return g_visible_site_coop_id;
+        }
+
+        if (!g_visible_site_coop_id_promise) {
+            g_visible_site_coop_id_promise = (async () => {
+                const { data, error } = await _client.rpc('get_visible_coop_id');
+                if (error) throw error;
+                const coopId = String(data || '').trim();
+                if (!coopId) throw new Error('VISIBLE_SITE_COOP_NOT_FOUND');
+                return coopId;
+            })();
+        }
+        try {
+            g_visible_site_coop_id = await g_visible_site_coop_id_promise;
+            return g_visible_site_coop_id;
+        } catch (error) {
+            g_visible_site_coop_id_promise = null;
+            console.warn('getVisibleSiteCoopId failed:', error);
+            return null;
+        }
+    }
+
+    async function scopePublicTenant(query) {
+        const coopId = String(await getVisibleSiteCoopId() || '').trim();
+        if (!coopId) throw new Error('PUBLIC_COOP_CONTEXT_UNAVAILABLE');
+        return query.eq('coop_id', coopId);
+    }
+    function waitForPublicReadRetry(delayMs) {
+        return new Promise(function (resolve) {
+            window.setTimeout(resolve, Math.max(0, Number(delayMs) || 0));
+        });
+    }
+
+    async function executePublicReadWithRetry(readFunction, label) {
+        let lastError = null;
+
+        for (let attempt = 0; attempt < PUBLIC_READ_RETRY_DELAYS_MS.length; attempt += 1) {
+            const delayMs = PUBLIC_READ_RETRY_DELAYS_MS[attempt];
+            if (delayMs > 0) await waitForPublicReadRetry(delayMs);
+
+            try {
+                const response = await readFunction();
+                if (response?.error) throw response.error;
+                return response;
+            } catch (error) {
+                lastError = error;
+            }
+        }
+
+        console.warn(`${label || 'public read'} failed after retry:`, lastError);
+        throw lastError || new Error('PUBLIC_READ_FAILED');
+    }
+    const requestHomeSettings = () => _client.rpc('get_public_home_settings');
+    function requestHomeSections() {
+        return executePublicReadWithRetry(async function () {
+            return await (await scopePublicTenant(
+                _client.from('site_sections').select('*').order('display_order', { ascending: true })
+            ));
+        }, 'site_sections');
+    }
+    const takeFirstHomeRead = (() => {
+        const reads = new Map();
+        if (window === window.top && new URLSearchParams(location.search).get('home_preview') !== '1') {
+            for (const read of [requestHomeSettings,requestHomeSections]) {
+                reads.set(read,Promise.resolve().then(read).catch(error => ({error})));
+            }
+        }
+        return read => {
+            const initial = reads.get(read);
+            reads.delete(read);
+            return initial || read();
+        };
+    })();
+  </script>
+  <script src="/shared/home_base_v1.js?v=cf-7de3d83aa8cdd2636b0f232c1abc28a1" integrity="sha384-sq0M2ZETDJzsP4Fthd/R1M1kkcGEmmPwGVbiKVGrVamNmdh+0G0+Y95UaeEJntmn" crossorigin="anonymous"></script>
+
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link rel="preload" as="script" fetchpriority="high" href="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous">
+
   <link rel="stylesheet" href="/shared/home_pretendard_variable_v1.css?v=cf-55ad1f033485cb5319e99c43701627fe" integrity="sha384-nxMwwCwZt0f6l1k8fpOU8gQ/paEs0WWyhCCl4q3goSZ7Q6yhA23qAr5c6wUHaazz" crossorigin="anonymous">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <style>
@@ -1923,11 +2051,11 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
   gtag('config', 'G-TR217L7JN9');
 </script>
-  <script src="/shared/theme.js?v=cf-41539b7a71782335ab980165576560ba" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
-  <script src="/shared/partner_logo_theme.js?v=cf-cfd7cd2a4ff02f4f2ccd32ab60033602" integrity="sha384-LZUavPjcUi5LxbEtqF1Efm+Dpxjd3uA4UiFks40GygkWuwblvboXl7Ypu87ftiXK" crossorigin="anonymous"></script>
-  <link href="/shared/theme.css?v=cf-146e110f1dad99ce9decc273b75b4f96" rel="stylesheet" integrity="sha384-m9m6fm/ZqHv/7FVQEn/Q7u+MwBBMh2OcED9BDKc/YXWpKCGuHP+VLYB/EPd2p21T" crossorigin="anonymous">
-  <link href="/shared/public_power_monitor.css?v=cf-54b0ab4b7389a286dad07cb3b77165f2" rel="stylesheet" integrity="sha384-xMrgOj3kRnNH/mS8o/tiMqbLzpx8lVnFZYFHBBY264GuCk09Bw1lSQA9diD5wnTk" crossorigin="anonymous">
-  <link href="/shared/public_generation_trend.css?v=cf-b913f1b08025bea50c4511d86461a17e" rel="stylesheet" integrity="sha384-T2QlCIX/7HGACsZ8e4CjitNnMSQZJpqxLKevwPQOJY9RncjJvDZii8f9+K8x+AlK" crossorigin="anonymous">
+
+
+  <link rel="stylesheet" href="/shared/home_theme_v1.css?v=cf-04fa4ff11b134c8c97657912d2c09367" integrity="sha384-Q5iWRl1okoLDVGnyzwLq+n+equ2xD7vsaOGt8HXV07ez7f4KtPTh7IETB/aW58Kr" crossorigin="anonymous">
+
+
   <style>.counts .count-box p .power-stat-unit{display:inline;font:inherit;color:inherit;margin:0;white-space:nowrap}</style>
   <link rel="stylesheet" href="/shared/energy_unit_format_v1.css?v=cf-e4d66a2d5e841b88d6c109c4b6bef226" integrity="sha384-KbNuMS6oBVHeQBJcjP5Ni04QBpRBlu+9keFNFf14H5ZjyCFd4hz9e0CEL+atQTN6" crossorigin="anonymous">
   <style>[data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
@@ -1940,24 +2068,24 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   </style>
   <script src="/shared/coop_public_bylaws_v1.js?v=cf-c697e3a28ddda681b1b93fdc09e2f21e" integrity="sha384-ucRI0gfIY+EIynBtlKUUF8N2jBwHI5/52IYZq1gopbVTi+nYx59EeowutPHwfpvi" crossorigin="anonymous" defer></script>
   <script src="/shared/public_generation_trend_v1_2.js?v=cf-fb6ead49249b5fbb6f25168c5260d29e" integrity="sha384-ldKpDwdSzw4i4MvUw2AOeCkWJynDCIMvkKw9qTOFTxjBbgEfImbmmnwESnaa0rLS" crossorigin="anonymous" defer></script>
-  <script src="/shared/home_design_sections_v2.js?v=cf-9103f9bb86203c6ce2223f8c59ae0410" integrity="sha384-D9nLS0uX7sJYnv5HQjUvTXo6/UVn+LOHeJXxrHpk/dpGt0njQFLYY71csn+A1vSc" crossorigin="anonymous"></script>
-<script src="/shared/site_text_styles.js?v=cf-3383acf195e3cc5c294450f1192660c2" defer integrity="sha384-QjRL2pjNqVnMgC37LaVoPTXaST81Wrogi/v6nRwDo/zzz0mCX6+YZNAAz6ORU2MH" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="/shared/coop_about_presentation_v1.css?v=cf-2b6f3fab710b063cd4ad472e755a655b" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
+
+
+<link rel="stylesheet" href="/shared/home_sections_v1.css?v=cf-77fbdbad93c55fe7e3c96da6fe572e8c" integrity="sha384-u+tEHpHvCYlPjxPXKW3XSEKmWJ4Q9EQZTa4DKkg2BtW+W95qYnZmdJVs0mVspvyB" crossorigin="anonymous">
 <script src="/shared/coop_about_presentation_v1.js?v=cf-781337203b1c1eb325af7f93571c5659" integrity="sha384-9P+LxX8QEWPU2/K2VU6DW0JXkSjyh6sohVA9P7UNfkkZkPcMeQ5UqIKhLbBvxrTR" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="/shared/about_design_layout_v3.css?v=cf-918770b0e376b6e77dafc8d7064782e8" integrity="sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa" crossorigin="anonymous">
+
 <script src="/shared/about_design_layout_v4.js?v=cf-26478aa0b56eacc75b61f24f087b3adc" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
-<script src="/shared/home_display_options.js?v=cf-accfd31a732437c6a71575e10126f62c" defer integrity="sha384-YqAzKbOvIc+7PLYYZQOHH/lWJTOe7cWdOwd3v+etehM5ufjnDoG5iTPSB+pNYkfL" crossorigin="anonymous"></script>
+
 <script data-home-editor src="/shared/site_inline_home_sections_v2.js?v=cf-199b10c8ba708f98650e8ee0f16a4b90" integrity="sha384-zvtvJAb4jzcoQZrzAVRQfA8YGO62Vs58A3nBuZ9DhFstj48jwy3D7AIwsqwj/Y7h" crossorigin="anonymous" defer></script>
 <script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-0934de1bee064ea4224f4130041606eb" integrity="sha384-olYrqfAOXHNoG/g5j6pn8CympFSknJKuTNQZqjMJGw/emoTYN/XGGbFyYEjjkesJ" crossorigin="anonymous" defer></script>
 
-<script src="/shared/home_signup_availability_v1_2.js?v=cf-ed3d8fd531e13dbed7f92d9da44abb70" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
+
 <script src="/shared/hero_layout.js?v=cf-5b16f04a040128afdb28b9b21fbbe5c4" defer integrity="sha384-5FydcIySGvJldsKgHdMCSk4fBWQPbhocC+pj7KAhEQMhd6S1cbfOhd8O9NA9AWr2" crossorigin="anonymous"></script>
 <script src="/shared/home_progressive.js?v=cf-3618f363dba78f10396e499c685f5936" integrity="sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="/shared/hero_banner.css?v=cf-18fa2de7eb41dfb97e242a8fd8425b4c" integrity="sha384-62J8DhSfPEeN9NS4pN6MiGanvs6aHQHN7LFhBCW8An2Qo9rSku00KnXLvFUrVN5S" crossorigin="anonymous">
-  <link rel="stylesheet" href="/shared/home_design.css?v=cf-4071436f236e21e8e1e90fef54780691" integrity="sha384-wyX7Lo9LqAU6zSjbb+wPd4a839ubfUfuCeLekIRBKgS+nKF+pemhM1pyjv8xtsCH" crossorigin="anonymous">
-  <link rel="stylesheet" href="/shared/home_sunlit_blocks_v1.css?v=cf-551f10c81e4043f6be3efc1542f5967b" integrity="sha384-y9p3IUjlT/amfxdHguqNH4nOVvsxtg3s0YniBTd8rw5l8hdThy8qrQdiVi3sPrBG" crossorigin="anonymous">
-  <link rel="stylesheet" href="/shared/home_chrome.css?v=cf-a20c52e6fe5ca29fad3089accfdac6d3" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
-  <link rel="stylesheet" href="/shared/home_enhancements.css?v=cf-18e3c01ed5eb0d535ef00169a6fb6f28" integrity="sha384-bq/yYjCKcNj4orUgHtNj0xW1WUYIJV28+g4Ya6XdEL8qmXq++cGul9OMOC4VQZyV" crossorigin="anonymous">
+
+
+
+
+
   <script src="/shared/home_enhancements.js?v=cf-94f19f4e0893b1cd1ddfd711e4b68fae" integrity="sha384-t6e/GMosc7S9d7nsnc36NYzP+U+MfLBzSugcsIRe4MCv47MRG71jmFZ2rXjrJkyb" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
@@ -2708,9 +2836,9 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
   <script src="https://cdn.jsdelivr.net/npm/@srexi/purecounterjs@1.5.0/dist/purecounter_vanilla.js" integrity="sha384-v4ucdM+yXOiQCffr1eJAjJPUVaeCw/Zz4vIGVaqWKBQ+KKkG+QujWt9vHnLa7N3Y" crossorigin="anonymous" async></script>
-  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+
 <script src="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" defer integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
-  <script fetchpriority="high" src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
+
   <script src="/shared/plant_presentation_v1.js?v=cf-cf3bc3379a7b0132ebc45e0939de6e48" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous" defer></script>
   <script src="/shared/energy_unit_format_v1.js?v=cf-a4b28c30ccd7833031c75cacfd7b1502" integrity="sha384-H0L0a1cwBstKrpj7xTMPd+KX+RxdIxNALxlTZStiya/sUaIMRhH/sm3z5qkG5X+D" crossorigin="anonymous" defer></script>
   <script src="/shared/public_power_monitor_common_v1.js?v=cf-8c2defa8ed2423afb25ce4be6c27c0fb" integrity="sha384-ukbH/AoStQ3/AzlCP8zlW5QJAU43YVsMjsE9fbxDNrNNsdHrodK0G1NWNemY3z3m" crossorigin="anonymous" defer></script>
@@ -2896,33 +3024,18 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     /* =================================================================
        2. 슈퍼베이스 데이터 연동 (DB -> 홈페이지)
        ================================================================= */
-    const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
-    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
-    window._client = window.CoopRouteGuard?.createSupabaseClient
-      ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
-      : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
     window.__noticeModalScope = 'public';
-    let g_visible_site_coop_id = '';
-    let g_visible_site_coop_id_promise = null;
-    let g_public_site_context = null;
-    let g_public_site_context_promise = null;
-    let g_public_home_settings = null;
-    let g_hcrecBannerMemberAction = 'checking';
-    function syncHcrecBannerMemberAction() {
-        window.CoopHeroBanner?.setMemberAction?.(g_public_site_context,g_hcrecBannerMemberAction);
-    }
+
     let g_publicSectionsForLayout = null;
     window.__PUBLIC_SITE_COOP_NAME__ = window.CoopTenantHead?.coopName || '용인모두의햇빛협동조합';
-    const PUBLIC_READ_RETRY_DELAYS_MS = Object.freeze([0, 350, 1000]);
+
 
     function normalizePublicCoopName(value) {
         return String(value || '').trim();
     }
 
-    function normalizePublicSiteContext(data) {
-        if (Array.isArray(data)) return data[0] || null;
-        return data || null;
-    }
+
 
     function applyPublicBranding(coopName) {
         const safeName = normalizePublicCoopName(coopName) || '협동조합';
@@ -2951,27 +3064,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         }
     }
 
-    async function getPublicSiteContext() {
-        if (g_public_site_context) return g_public_site_context;
-        if (!g_public_site_context_promise) {
-            g_public_site_context_promise = (async () => {
-                const { data, error } = await _client.rpc('get_public_platform_context',{p_home:true});
-                if (error) throw error;
-                const context = normalizePublicSiteContext(data);
-                if (!context?.coop_id) throw new Error('PUBLIC_SITE_CONTEXT_NOT_FOUND');
-                return context;
-            })();
-        }
-        try {
-            g_public_site_context = await g_public_site_context_promise;
-            syncHcrecBannerMemberAction();
-            return g_public_site_context;
-        } catch (error) {
-            g_public_site_context_promise = null;
-            console.warn('getPublicSiteContext failed:', error);
-            return null;
-        }
-    }
+
 
     async function hydratePublicBranding() {
         const context = await getPublicSiteContext();
@@ -3234,25 +3327,33 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             });
             switchHomeNewsTab('local');
         }
-        if (typeof window.applyFooterSiteProfile === 'function') {
-            window.applyFooterSiteProfile(settings);
-        }
+        // Footer elements are mounted by their existing DOMContentLoaded listener.
+        homeVisualReady.then(() => {
+            if (g_public_home_settings === settings) window.applyFooterSiteProfile?.(settings);
+        });
     }
 
     let g_homePreviewDraftApplied = false;
     let g_homePreviewLayoutDraft = null;
-    // Start network reads after the parser reaches the main code, but apply the
-    // result only once the existing deferred design/preview dependencies are ready.
+    // Deferred banner, text and layout helpers run in parser order. Do not let
+    // optional chart, newsletter or dialog code hold the menu. The editor needs all hooks.
     const homeVisualReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true}));
+    const menuDesignReady = window !== window.top || new URLSearchParams(location.search).get('home_preview') === '1'
+        ? homeVisualReady : new Promise(resolve => {
+            document.addEventListener('home-design-ready', () => {
+                if (window.CoopHeroBanner && window.CoopTextStyles && window.CoopHomeDisplay) resolve();
+            }, {once:true});
+            homeVisualReady.then(resolve);
+        });
 
     async function hydratePublicHomeSettings() {
         try {
-            const { data, error } = await _client.rpc('get_public_home_settings');
+            const { data, error } = await takeFirstHomeRead(requestHomeSettings);
             if (error) throw error;
             const scopeReady = !document.documentElement.hasAttribute('data-public-tenant-pending')
                 || (data?.coop_name && normalizePublicCoopName(data.coop_name) === normalizePublicCoopName(window.CoopTenantHead?.coopName));
             if (scopeReady && !isHomePreviewMode) window.CoopHeroBanner?.prepareFirst?.(data);
-            await homeVisualReady;
+            await menuDesignReady;
             if (isHomePreviewMode && g_homePreviewDraftApplied) return true;
             if (document.documentElement.hasAttribute('data-public-tenant-pending')
                 && normalizePublicCoopName(data?.coop_name) !== normalizePublicCoopName(window.CoopTenantHead?.coopName)) {
@@ -3535,40 +3636,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         }
     }
 
-    async function getVisibleSiteCoopId() {
-        if (g_visible_site_coop_id) return g_visible_site_coop_id;
 
-        const publicContext = await getPublicSiteContext();
-        const publicContextCoopId = String(publicContext?.coop_id || '').trim();
-        if (publicContextCoopId) {
-            g_visible_site_coop_id = publicContextCoopId;
-            return g_visible_site_coop_id;
-        }
-
-        if (!g_visible_site_coop_id_promise) {
-            g_visible_site_coop_id_promise = (async () => {
-                const { data, error } = await _client.rpc('get_visible_coop_id');
-                if (error) throw error;
-                const coopId = String(data || '').trim();
-                if (!coopId) throw new Error('VISIBLE_SITE_COOP_NOT_FOUND');
-                return coopId;
-            })();
-        }
-        try {
-            g_visible_site_coop_id = await g_visible_site_coop_id_promise;
-            return g_visible_site_coop_id;
-        } catch (error) {
-            g_visible_site_coop_id_promise = null;
-            console.warn('getVisibleSiteCoopId failed:', error);
-            return null;
-        }
-    }
-
-    async function scopePublicTenant(query) {
-        const coopId = String(await getVisibleSiteCoopId() || '').trim();
-        if (!coopId) throw new Error('PUBLIC_COOP_CONTEXT_UNAVAILABLE');
-        return query.eq('coop_id', coopId);
-    }
 
     // Public reads only: bound a stalled request and reject late/cancelled results
     // before callers update their existing DOM or memory snapshots.
@@ -3597,31 +3665,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         return scopePublicTenant(query.abortSignal(signal));
     }
 
-    function waitForPublicReadRetry(delayMs) {
-        return new Promise(function (resolve) {
-            window.setTimeout(resolve, Math.max(0, Number(delayMs) || 0));
-        });
-    }
 
-    async function executePublicReadWithRetry(readFunction, label) {
-        let lastError = null;
-
-        for (let attempt = 0; attempt < PUBLIC_READ_RETRY_DELAYS_MS.length; attempt += 1) {
-            const delayMs = PUBLIC_READ_RETRY_DELAYS_MS[attempt];
-            if (delayMs > 0) await waitForPublicReadRetry(delayMs);
-
-            try {
-                const response = await readFunction();
-                if (response?.error) throw response.error;
-                return response;
-            } catch (error) {
-                lastError = error;
-            }
-        }
-
-        console.warn(`${label || 'public read'} failed after retry:`, lastError);
-        throw lastError || new Error('PUBLIC_READ_FAILED');
-    }
 
     const HOME_SECTION_DEFAULT_ORDER = CoopHomeDesign.sectionOrder;
 
@@ -4188,7 +4232,10 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             // Both settings and order must be settled before the menu is revealed.
             if (homeSettingsReady && homeSectionsReady) applyPublicSectionOrder(g_publicSectionsForLayout || []);
             finishPublicTenantBoot(homeSettingsReady,homeSectionsReady);
-            if (homeSettingsReady && homeSectionsReady) await startPublicHomeContent();
+            if (homeSettingsReady && homeSectionsReady) {
+                await homeVisualReady;
+                await startPublicHomeContent();
+            }
             window.AOS?.refresh();
         })().catch(() => {
             finishPublicTenantBoot(false,false);
@@ -4303,17 +4350,14 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     async function manageSections() {
         let sections = null;
         try {
-            const response = await executePublicReadWithRetry(async function () {
-                return await (await scopePublicTenant(
-                    _client.from('site_sections').select('*').order('display_order', { ascending: true })
-                ));
-            }, 'site_sections');
+            const response = await takeFirstHomeRead(requestHomeSections);
+            if (response?.error) throw response.error;
             sections = response?.data || null;
         } catch (error) {
             return false;
         }
 
-        await homeVisualReady;
+        await menuDesignReady;
 
         if (!sections || (document.documentElement.hasAttribute('data-public-tenant-pending') && !sections.length)) return false;
 

@@ -1,0 +1,1075 @@
+/* Generated from the following same-directory sources: reles/stage_20261212_first_menu/pack.cjs */
+/* erp/erp_ui_common_v1.css */
+/* ERP Unified UI Common v1.0.0 — screen-only design tokens & reusable components.
+ * Supports erp_palette.css (navy / sage / terra / graphite) without altering print output or business logic.
+ */
+@media screen {
+  /* The host already supplies canonical palette tokens to its workspace iframe.
+   * Standalone uses the same colors without importing global palette rules into
+   * the website editor, document dialogs or unrelated account/settings screens.
+   */
+  html[data-erp-palette="navy"] body.erp-ui-v2 {
+    --erp-ui-local-ink:#264d78; --erp-ui-local-deep:#1a3b61; --erp-ui-local-soft:#eaf1fa; --erp-ui-local-page:#f2f6fb; --erp-ui-local-line:#b8cce2;
+  }
+  html[data-erp-palette="sage"] body.erp-ui-v2 {
+    --erp-ui-local-ink:#3f6250; --erp-ui-local-deep:#2d4e3e; --erp-ui-local-soft:#eaf2eb; --erp-ui-local-page:#f1f6f1; --erp-ui-local-line:#bcd3c4;
+  }
+  html[data-erp-palette="terra"] body.erp-ui-v2 {
+    --erp-ui-local-ink:#8e4d3a; --erp-ui-local-deep:#743a2a; --erp-ui-local-soft:#f7ece7; --erp-ui-local-page:#fbf4f0; --erp-ui-local-line:#e6c4b8;
+  }
+  html[data-erp-palette="graphite"] body.erp-ui-v2 {
+    --erp-ui-local-ink:#4b5663; --erp-ui-local-deep:#35404d; --erp-ui-local-soft:#eceff2; --erp-ui-local-page:#f3f5f6; --erp-ui-local-line:#c9d1d9;
+  }
+  body.erp-ui-v2 {
+    --erp-ui-accent: var(--erp-color-ink, var(--erp-ui-local-ink,#264d78));
+    --erp-ui-accent-deep: var(--erp-color-deep, var(--erp-ui-local-deep,#1a3b61));
+    --erp-ui-accent-soft: var(--erp-color-soft, var(--erp-ui-local-soft,#eaf1fa));
+    --erp-ui-page-bg: var(--erp-color-page, var(--erp-ui-local-page,#f2f6fb));
+    --erp-ui-accent-line: var(--erp-color-line, var(--erp-ui-local-line,#b8cce2));
+
+    --erp-ui-surface: #ffffff;
+    --erp-ui-surface-subtle: #f8fafc;
+    --erp-ui-surface-hover: #f1f5f9;
+    --erp-ui-border: #e2e8f0;
+    --erp-ui-border-strong: #cbd5e1;
+
+    --erp-ui-ink: #0f172a;
+    --erp-ui-ink-soft: #334155;
+    --erp-ui-muted: #64748b;
+
+    --erp-ui-success: #15803d;
+    --erp-ui-success-soft: #ecfdf5;
+    --erp-ui-success-line: #bbf7d0;
+    --erp-ui-warn: #b45309;
+    --erp-ui-warn-soft: #fffbeb;
+    --erp-ui-warn-line: #fde68a;
+    --erp-ui-danger: #dc2626;
+    --erp-ui-danger-soft: #fef2f2;
+    --erp-ui-danger-line: #fecaca;
+    --erp-ui-info: #0369a1;
+    --erp-ui-info-soft: #f0f9ff;
+    --erp-ui-info-line: #bae6fd;
+
+    --erp-ui-radius-lg: 14px;
+    --erp-ui-radius-md: 11px;
+    --erp-ui-radius-sm: 8px;
+    --erp-ui-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --erp-ui-shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.045);
+    --erp-ui-shadow-md: 0 10px 26px rgba(15, 23, 42, 0.08);
+  }
+
+  /* ── Base Typography & Numeric Alignment ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-num:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-value:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table td.text-end:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table th.text-end:not(:where(.modal *, dialog *)) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Page Header ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-page-head:not(:where(.modal *, dialog *)) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    margin-bottom: 20px;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-page-title:not(:where(.modal *, dialog *)) {
+    margin: 0;
+    font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif !important;
+    font-size: 1.4rem;
+    font-weight: 800;
+    line-height: 1.3;
+    letter-spacing: -0.025em;
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-page-subtitle:not(:where(.modal *, dialog *)) {
+    margin: 4px 0 0;
+    font-size: 0.85rem;
+    color: var(--erp-ui-muted);
+    font-weight: 500;
+  }
+
+  /* ── Clean Cards & Surfaces ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .card:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border) !important;
+    border-radius: var(--erp-ui-radius-lg) !important;
+    box-shadow: var(--erp-ui-shadow-sm) !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .card-header:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface);
+    border-bottom: 1px solid var(--erp-ui-border);
+    padding: 14px 18px;
+    font-weight: 700;
+    color: var(--erp-ui-ink);
+    border-top-left-radius: calc(var(--erp-ui-radius-lg) - 1px);
+    border-top-right-radius: calc(var(--erp-ui-radius-lg) - 1px);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .card-footer:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface-subtle);
+    border-top: 1px solid var(--erp-ui-border);
+    border-bottom-left-radius: calc(var(--erp-ui-radius-lg) - 1px);
+    border-bottom-right-radius: calc(var(--erp-ui-radius-lg) - 1px);
+  }
+
+  /* ── KPI & Action Cards ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card:not(:where(.modal *, dialog *)) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    background: var(--erp-ui-surface) !important;
+    border: 1px solid var(--erp-ui-border) !important;
+    border-radius: var(--erp-ui-radius-lg) !important;
+    box-shadow: var(--erp-ui-shadow-sm) !important;
+    color: var(--erp-ui-ink);
+    text-align: left;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+    overflow: hidden;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-accent:not(:where(.modal *, dialog *)) {
+    border-left: 4px solid var(--erp-ui-accent) !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-warn:not(:where(.modal *, dialog *)) {
+    border-left: 4px solid #f59e0b !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-danger:not(:where(.modal *, dialog *)) {
+    border-left: 4px solid var(--erp-ui-danger) !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-success:not(:where(.modal *, dialog *)) {
+    border-left: 4px solid var(--erp-ui-success) !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-neutral:not(:where(.modal *, dialog *)) {
+    border-left: 4px solid var(--erp-ui-border-strong) !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-action:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 button.erp-kpi-card {
+    cursor: pointer;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-action:hover:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 button.erp-kpi-card:hover {
+    border-color: var(--erp-ui-accent-line) !important;
+    box-shadow: var(--erp-ui-shadow-md) !important;
+    transform: translateY(-2px);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-action.is-danger:hover:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 button.erp-kpi-card.is-danger:hover {
+    border-color: #fca5a5 !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-action.is-warn:hover:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 button.erp-kpi-card.is-warn:hover {
+    border-color: #fcd34d !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-action:focus-visible:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 button.erp-kpi-card:focus-visible {
+    outline: 2px solid var(--erp-ui-accent);
+    outline-offset: 2px;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card .card-body:not(:where(.modal *, dialog *)) {
+    padding: 18px 20px !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-label:not(:where(.modal *, dialog *)) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--erp-ui-muted);
+    margin-bottom: 10px;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-accent .erp-kpi-label-text:not(:where(.modal *, dialog *)) { color: var(--erp-ui-accent-deep); }
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-warn .erp-kpi-label-text:not(:where(.modal *, dialog *)) { color: var(--erp-ui-warn); }
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-danger .erp-kpi-label-text:not(:where(.modal *, dialog *)) { color: var(--erp-ui-danger); }
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-success .erp-kpi-label-text:not(:where(.modal *, dialog *)) { color: var(--erp-ui-success); }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-arrow:not(:where(.modal *, dialog *)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--erp-ui-surface-subtle);
+    color: var(--erp-ui-muted);
+    font-size: 0.8rem;
+    flex-shrink: 0;
+    transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-action:hover .erp-kpi-arrow:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 button.erp-kpi-card:hover .erp-kpi-arrow {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+    transform: translateX(2px);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-value:not(:where(.modal *, dialog *)) {
+    display: block;
+    font-size: 1.75rem !important;
+    font-weight: 800 !important;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-danger .erp-kpi-value:not(:where(.modal *, dialog *)) { color: var(--erp-ui-danger); }
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card.is-success .erp-kpi-value:not(:where(.modal *, dialog *)) { color: var(--erp-ui-success); }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-meta:not(:where(.modal *, dialog *)) {
+    display: block;
+    margin-top: 8px;
+    font-size: 0.8rem;
+    color: var(--erp-ui-muted);
+    line-height: 1.45;
+  }
+
+  /* ── Filter / Search Toolbar ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-toolbar-card:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface) !important;
+    border: 1px solid var(--erp-ui-border) !important;
+    border-radius: var(--erp-ui-radius-lg) !important;
+    padding: 14px 16px !important;
+    box-shadow: var(--erp-ui-shadow-xs) !important;
+  }
+
+  /* ── Form Controls ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .form-control:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .form-select:not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: var(--erp-ui-radius-sm);
+    color: var(--erp-ui-ink);
+    background-color: var(--erp-ui-surface);
+    font-size: 0.875rem;
+    padding-top: 0.48rem;
+    padding-bottom: 0.48rem;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .form-control-sm:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .form-select-sm:not(:where(.modal *, dialog *)) {
+    font-size: 0.84rem;
+    min-height: 36px;
+    padding-top: 0.36rem;
+    padding-bottom: 0.36rem;
+    border-radius: var(--erp-ui-radius-sm);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .form-control:focus:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .form-select:focus:not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .input-group .form-control:not(:last-child):not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .input-group .form-select:not(:last-child):not(:where(.modal *, dialog *)) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .input-group > :not(:first-child):not(:where(.modal *, dialog *)) {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .input-group-text:not(:where(.modal *, dialog *)) {
+    border-color: var(--erp-ui-border-strong);
+    background: var(--erp-ui-surface-subtle);
+    color: var(--erp-ui-muted);
+    font-size: 0.84rem;
+  }
+
+  /* ── Buttons (Harmonized with Palette) ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn:not(:where(.modal *, dialog *)) {
+    border-radius: var(--erp-ui-radius-sm);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-sm:not(:where(.modal *, dialog *)) {
+    min-height: 36px;
+    padding: 0.35rem 0.78rem;
+    font-size: 0.83rem;
+    border-radius: var(--erp-ui-radius-sm);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-primary:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-primary:hover:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-primary:active:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-outline-primary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-line);
+    background-color: var(--erp-ui-surface);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-outline-primary:hover:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-outline-primary.active:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-outline-secondary:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink-soft);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-outline-secondary:hover:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-surface-hover);
+    border-color: #94a3b8;
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-outline-dark:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-ink);
+    border-color: var(--erp-ui-border-strong);
+    background-color: var(--erp-ui-surface);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-outline-dark:hover:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent-line);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-erp-query:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    color: #ffffff;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-erp-query:hover:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn-erp-query:active:not(:where(.modal *, dialog *)) {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+    color: #ffffff;
+  }
+
+  /* ── Segmented Pills & Clean Tabs ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-seg-tabs:not(:where(.modal *, dialog *)) {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 11px;
+    background: #eef2f6;
+    border: 1px solid var(--erp-ui-border);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-seg-tabs .nav-link:not(:where(.modal *, dialog *)) {
+    border: 0;
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--erp-ui-ink-soft) !important;
+    background: transparent;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-seg-tabs .nav-link:hover:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent-deep) !important;
+    background: rgba(255, 255, 255, 0.7);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-seg-tabs .nav-link.active:not(:where(.modal *, dialog *)) {
+    color: #ffffff !important;
+    background: var(--erp-ui-accent) !important;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+    border-bottom: 0 !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-seg-tabs .nav-link.active .badge:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface) !important;
+    color: var(--erp-ui-accent-deep) !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-subtabs.nav-tabs:not(:where(.modal *, dialog *)) {
+    border-bottom: 1px solid var(--erp-ui-border);
+    gap: 4px;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-subtabs.nav-tabs .nav-link:not(:where(.modal *, dialog *)) {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 8px 8px 0 0;
+    padding: 10px 16px;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--erp-ui-muted) !important;
+    background: transparent;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-subtabs.nav-tabs .nav-link:hover:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent-deep) !important;
+    background: var(--erp-ui-accent-soft);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-subtabs.nav-tabs .nav-link.active:not(:where(.modal *, dialog *)) {
+    color: var(--erp-ui-accent-deep) !important;
+    background: var(--erp-ui-accent-soft) !important;
+    border-bottom: 2px solid var(--erp-ui-accent) !important;
+  }
+
+  /* ── Tables & Sticky Headers ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-table-wrap:not(:where(.modal *, dialog *)),
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table-responsive:not(:where(.modal *, dialog *)) {
+    border-radius: var(--erp-ui-radius-md);
+    border-color: var(--erp-ui-border) !important;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table:not(:where(.modal *, dialog *)) {
+    margin-bottom: 0;
+    color: var(--erp-ui-ink);
+    border-color: var(--erp-ui-border);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table > thead > tr > th:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-surface-subtle) !important;
+    color: var(--erp-ui-muted);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    text-transform: none;
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--erp-ui-border-strong);
+    white-space: nowrap;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table > tbody > tr > td:not(:where(.modal *, dialog *)) {
+    padding: 11px 12px;
+    font-size: 0.86rem;
+    vertical-align: middle;
+    border-bottom: 1px solid #edf2f7;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table-sm > thead > tr > th:not(:where(.modal *, dialog *)) {
+    padding: 9px 10px;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table-sm > tbody > tr > td:not(:where(.modal *, dialog *)) {
+    padding: 8px 10px;
+    font-size: 0.83rem;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table-hover > tbody > tr:hover > *:not(:where(.modal *, dialog *)) {
+    --bs-table-bg-state: color-mix(in srgb, var(--erp-ui-accent-soft) 55%, #ffffff);
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table.erp-table-clean:not(:where(.modal *, dialog *)) {
+    border-collapse: collapse;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .table.erp-table-clean > :not(caption) > * > *:not(:where(.modal *, dialog *)) {
+    border-left: 0;
+    border-right: 0;
+  }
+
+  /* ── Soft Semantic Alerts & Badges ── */
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .alert:not(:where(.modal *, dialog *)) {
+    border-radius: var(--erp-ui-radius-md);
+    font-size: 0.85rem;
+    line-height: 1.55;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .alert-info:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-info-soft) !important;
+    border: 1px solid var(--erp-ui-info-line) !important;
+    color: #0c4a6e;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .alert-warning:not(:where(.modal *, dialog *)) {
+    background: var(--erp-ui-warn-soft) !important;
+    border: 1px solid var(--erp-ui-warn-line) !important;
+    color: #78350f;
+  }
+
+  body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .badge:not(:where(.modal *, dialog *)) {
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-card:not(:where(.modal *, dialog *)),
+    body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-kpi-arrow:not(:where(.modal *, dialog *)),
+    body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .btn:not(:where(.modal *, dialog *)),
+    body.erp-ui-v2 :where(#tab-dashboard,#tab-members,#tab-referrals,#tab-applications,#tab-funds-manage,#tab-deposit,#tab-notices,#tab-official-sign,#tab-badges,#tab-notifications) .erp-seg-tabs .nav-link:not(:where(.modal *, dialog *)) {
+      transition: none !important;
+      transform: none !important;
+    }
+  }
+}
+/* erp/home_shell_v2.css */
+/* ERP Home & Workspace Shell Redesign v2.0.1 — screen-only polish layered over official erp_ui_common_v1.css.
+ * - Zero external webfont requests (uses each page's existing font stack).
+ * - Zero inherited typography properties on <body> so sibling modals, native dialogs
+ *   (.erp-order-dialog, .erp-feature-search), iframe contents, and @media print remain 100% untouched.
+ * - Preserves personal favorite pins (9e2c4a41), attention badges, Kakao/Naver brand buttons,
+ *   and collapsed/mobile drawer shell mechanics.
+ */
+@media screen {
+  /* ========================================================================
+     1. ERP Landing & Login Home (erp/index.html)
+     ======================================================================== */
+  body.erp-ui-v2.erp-page-home {
+    background: var(--erp-ui-page-bg);
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card {
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-ink);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: 18px;
+    box-shadow: var(--erp-ui-shadow-md);
+  }
+
+  body.erp-ui-v2.erp-page-home.erp-menu-screen > .main-card {
+    box-shadow: var(--erp-ui-shadow-sm);
+    padding: 26px 28px 28px;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #erpBrandTitle {
+    color: var(--erp-ui-ink);
+    letter-spacing: -0.025em;
+  }
+
+  /* Login Form Polish (preserve .btn-kakao & .btn-naver brand colors) */
+  body.erp-ui-v2.erp-page-home > .main-card #loginForm :is(.form-control, .form-select) {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: var(--erp-ui-radius-sm);
+    min-height: 42px;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #loginForm :is(.form-control, .form-select):focus {
+    border-color: var(--erp-ui-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--erp-ui-accent) 16%, transparent);
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #loginForm .btn-primary {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    border-radius: 10px;
+    font-weight: 700;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #loginForm .btn-primary:hover {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  /* Today's Tasks Section */
+  body.erp-ui-v2.erp-page-home > .main-card .erp-home-section-title {
+    color: var(--erp-ui-ink);
+    font-size: 1.06rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #erpToday details {
+    border-color: var(--erp-ui-accent-line) !important;
+    border-radius: 12px;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #erpToday details[data-overview-section="tasks"] {
+    background-color: var(--erp-ui-accent-soft) !important;
+  }
+
+  /* Profile & Workspace Switcher Box */
+  body.erp-ui-v2.erp-page-home > .main-card .profile-box {
+    background: var(--erp-ui-accent-soft);
+    border: 1px solid var(--erp-ui-accent-line);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin-bottom: 20px;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .profile-box #userName {
+    color: var(--erp-ui-ink);
+    letter-spacing: -0.02em;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .profile-box #userTeam.bg-primary {
+    background-color: var(--erp-ui-accent) !important;
+    font-weight: 700;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .workspace-switcher {
+    border-color: var(--erp-ui-accent-line);
+    border-radius: 11px;
+    background: var(--erp-ui-surface);
+    padding: 12px 14px;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .workspace-switcher #workspaceTotalAdminBadge.text-bg-primary {
+    background-color: var(--erp-ui-accent) !important;
+    color: #ffffff !important;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .workspace-switcher .form-select {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: var(--erp-ui-radius-sm) 0 0 var(--erp-ui-radius-sm);
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .workspace-switcher .btn-primary {
+    background-color: var(--erp-ui-accent);
+    border-color: var(--erp-ui-accent);
+    font-weight: 700;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .workspace-switcher .btn-primary:hover {
+    background-color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-deep);
+  }
+
+  /* All Menus Header & Controls */
+  body.erp-ui-v2.erp-page-home > .main-card #btnMenuOrder {
+    border-radius: var(--erp-ui-radius-sm);
+    font-weight: 700;
+    color: var(--erp-ui-accent-deep);
+    border-color: var(--erp-ui-accent-line);
+    background: var(--erp-ui-surface);
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #btnMenuOrder:hover {
+    background: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  /* Menu Tiles (preserve 9e2c4a41 personal favorite star padding & attention badges) */
+  body.erp-ui-v2.erp-page-home > .main-card #menuButtons {
+    gap: 10px !important;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .btn-menu {
+    background: var(--erp-ui-surface);
+    border: 1px solid var(--erp-ui-border);
+    border-radius: 13px;
+    box-shadow: var(--erp-ui-shadow-xs);
+    color: var(--erp-ui-ink);
+    transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .btn-menu:hover {
+    background: var(--erp-ui-surface-subtle);
+    border-color: var(--erp-ui-accent-line);
+    box-shadow: var(--erp-ui-shadow-sm);
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .btn-menu.has-attention {
+    border-color: rgba(220, 53, 69, 0.45);
+    box-shadow: 0 0 0 2px rgba(220, 53, 69, 0.08);
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .btn-menu strong {
+    color: var(--erp-ui-ink);
+    font-weight: 750;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card .btn-menu .text-muted {
+    color: var(--erp-ui-muted) !important;
+    margin-top: 3px;
+    line-height: 1.45;
+  }
+
+  body.erp-ui-v2.erp-page-home > .main-card #menuButtons > .erp-menu-divider {
+    border-top-color: var(--erp-ui-border-strong);
+  }
+
+  @media (max-width: 991.98px) {
+    body.erp-ui-v2.erp-page-home.erp-menu-screen > .main-card {
+      padding: 18px 16px 22px !important;
+      border-radius: 15px;
+    }
+  }
+
+  /* ========================================================================
+     2. ERP Persistent Workspace Shell (erp/workspace.html)
+     Strictly scoped to shell chrome & status/error/flow-rail panels;
+     native dialogs (.erp-order-dialog, .erp-feature-search) and iframe content untouched.
+     ======================================================================== */
+  body.erp-ui-v2.erp-page-workspace {
+    background: var(--erp-ui-page-bg);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-sidebar {
+    background: var(--erp-ui-surface);
+    border-right: 1px solid var(--erp-ui-border);
+    box-shadow: 1px 0 8px rgba(15, 23, 42, 0.035);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-heading {
+    background: var(--erp-ui-accent-soft);
+    border-bottom: 1px solid var(--erp-ui-accent-line);
+  }
+
+  body.erp-ui-v2.erp-page-workspace:not(.erp-workspace-collapsed) .erp-workspace-heading {
+    padding: 18px 12px 16px;
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-brand strong {
+    color: var(--erp-ui-ink);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-collapse {
+    border-color: var(--erp-ui-accent-line);
+    border-radius: 8px;
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-collapse:hover {
+    background: var(--erp-ui-surface-hover);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-sidebar > .erp-feature-search-trigger {
+    margin: 10px 10px 4px;
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 9px;
+    background: var(--erp-ui-surface-subtle);
+    color: var(--erp-ui-ink-soft);
+    font-weight: 600;
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-sidebar > .erp-feature-search-trigger:hover {
+    background: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent-line);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-link {
+    border-radius: 9px;
+    color: var(--erp-ui-ink-soft);
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-link:hover {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-link.active,
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-link[aria-current="page"] {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+    box-shadow: inset 3px 0 0 var(--erp-ui-accent);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-submenu {
+    border-left-color: var(--erp-ui-accent-line);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-subgroup {
+    border-left-color: var(--erp-ui-border-strong);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-sublink:not(:disabled) {
+    border-radius: 8px;
+    color: var(--erp-ui-ink-soft);
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-sublink:not(:disabled):hover {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-sublink:not(:disabled).active {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+    font-weight: 700;
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-order-button {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 9px;
+    background: var(--erp-ui-surface-subtle);
+    color: var(--erp-ui-ink-soft);
+    font-weight: 600;
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-order-button:hover {
+    background: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent-line);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-footer {
+    border-top-color: var(--erp-ui-border);
+  }
+
+  /* Mobile Workspace Top Bar */
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-mobile-bar {
+    background: var(--erp-ui-accent-soft);
+    border-bottom: 1px solid var(--erp-ui-accent-line);
+    box-shadow: 0 1px 6px rgba(15, 23, 42, 0.05);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-workspace .erp-workspace-mobile-bar button {
+    border-color: var(--erp-ui-accent-line);
+    border-radius: 9px;
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  /* Board Flow Rail & Shell Status / Error / Waiting Cards */
+  body.erp-ui-v2.erp-page-workspace #erpBoardFlowRail {
+    background: var(--erp-ui-surface);
+    border-bottom: 1px solid var(--erp-ui-border);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-workspace #erpBoardFlowRail button {
+    border-color: var(--erp-ui-border-strong);
+    border-radius: 8px;
+    background: var(--erp-ui-surface);
+    color: var(--erp-ui-ink-soft);
+  }
+
+  body.erp-ui-v2.erp-page-workspace #erpBoardFlowRail button:hover {
+    background: var(--erp-ui-surface-subtle);
+    border-color: var(--erp-ui-accent-line);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-workspace #erpBoardFlowRail [aria-current="step"] {
+    background: var(--erp-ui-accent-soft);
+    border-color: var(--erp-ui-accent);
+    color: var(--erp-ui-accent-deep);
+  }
+
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceStatus,
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceError,
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceMeetingWaiting {
+    background: var(--erp-ui-surface);
+    border-color: var(--erp-ui-border);
+    border-radius: 14px;
+    box-shadow: var(--erp-ui-shadow-sm);
+    color: var(--erp-ui-ink);
+  }
+
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceError button,
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceError a {
+    border-color: var(--erp-ui-accent-line);
+    border-radius: 8px;
+    color: var(--erp-ui-accent-deep);
+    font-weight: 700;
+  }
+
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceError button:hover,
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceError a:hover {
+    background: var(--erp-ui-accent-soft);
+  }
+
+  body.erp-ui-v2.erp-page-workspace #erpWorkspaceMeetingWaiting h2 {
+    background: var(--erp-ui-accent-soft);
+    color: var(--erp-ui-accent-deep);
+  }
+}
+/* erp/home_dashboard_v6_1.css */
+@media screen {
+  body.erp-ui-v2.erp-page-home.erp-menu-screen {
+    --erp-home-card-edge: color-mix(in srgb, var(--erp-ui-accent-line, #b8cce2) 55%, #f8fafc);
+    --erp-home-card-shadow: 0 2px 8px rgba(15, 23, 42, .05);
+  }
+  body.erp-ui-v2.erp-page-home.erp-menu-screen > .main-card {
+    width: min(1200px, calc(100vw - 48px)); max-width: 1200px;
+    background: transparent; border: 0; box-shadow: none; backdrop-filter: none;
+    padding: 10px 0 24px;
+  }
+  body.erp-ui-v2.erp-page-home.erp-menu-screen > .main-card #erpBrandTitle { margin-bottom: 16px !important; }
+  body.erp-ui-v2.erp-page-home.erp-menu-screen #menuButtons .erp-menu-tile > .btn-menu:not(.has-attention) {
+    background: #fff; border-color: var(--erp-home-card-edge); box-shadow: var(--erp-home-card-shadow);
+  }
+  body.erp-ui-v2.erp-page-home.erp-menu-screen #menuButtons .erp-menu-tile > .btn-menu:not(.has-attention):hover {
+    background: var(--erp-ui-surface-subtle); border-color: var(--erp-ui-accent-line);
+  }
+  #erpHomeDashboard {
+    margin-bottom: 12px; color: var(--erp-ui-ink); font-size: 16px; line-height: 1.5;
+    word-break: keep-all; overflow-wrap: break-word;
+  }
+  #erpHomeDashboard [hidden] { display: none !important; }
+  .hd-layout, .hd-grid { display: grid; gap: 12px; min-width: 0; }
+  .hd-grid { align-items: stretch; }
+  .hd-kpis, .hd-bottom { grid-template-columns: repeat(var(--hd-columns,1),minmax(0,1fr)); }
+  .hd-grid[data-columns="2"] { --hd-columns: 2; }
+  .hd-grid[data-columns="3"] { --hd-columns: 3; }
+  .hd-grid[data-columns="4"] { --hd-columns: 4; }
+  .hd-main { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); }
+  .hd-card, .hd-status {
+    min-width: 0; border: 1px solid var(--erp-home-card-edge, #d5dfec); border-radius: 14px;
+    background: #fff;
+  }
+  .hd-card {
+    display: flex; flex-direction: column; color: inherit; overflow: clip;
+    box-shadow: var(--erp-home-card-shadow);
+  }
+  .hd-card:hover { border-color: var(--erp-ui-accent-line); }
+  a.hd-kpi { text-decoration: none; }
+  .hd-kpi-value {
+    display: block; padding: 7px 0; font-size: clamp(26px, 2vw, 28px); color: #0f172a;
+    font-weight: 800; line-height: 1.35; letter-spacing: -.025em; font-variant-numeric: tabular-nums;
+  }
+  [data-card="meeting-kpi"] .hd-kpi-value { font-size: clamp(20px, 1.55vw, 22px); }
+  .hd-card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 5px 10px; flex-wrap: wrap;
+    border-bottom: 1px solid #e8eef5;
+    padding: 13px 18px; line-height: 1.45; font-size: 17px; color: #0f172a;
+  }
+  .hd-card-head h3 { font-size: inherit; font-weight: 800; margin: 0; }
+  .hd-card-head .hd-secondary { margin: -3px 0; }
+  .hd-kpi .hd-card-head {
+    min-height: 44px; gap: 6px; flex-wrap: nowrap; border: 0; padding: 11px 14px 1px;
+    font-size: 15px; color: #475569;
+  }
+  .hd-kpi .hd-card-head strong { font-weight: 600; }
+  .hd-kpi .hd-card-head .hd-tag { flex: 0 0 auto; }
+  .hd-body { flex: 1; min-width: 0; padding: 8px 18px; }
+  .hd-kpi .hd-body { padding: 2px 14px 0; }
+  .hd-foot {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; padding: 8px 14px; min-height: 35px;
+    margin-top: auto; border-top: 1px solid var(--erp-ui-border); background: #fafbfd;
+    color: var(--erp-ui-muted); font-size: 15px;
+  }
+  .hd-foot:empty { min-height: 12px; padding-block: 0; }
+  .hd-kpi .hd-foot {
+    border: 0; background: transparent; padding: 0 14px 13px;
+    font-weight: 500; color: #64748b;
+  }
+  .hd-done { color: #334155; }
+  .hd-done-mark { color: #059669; font-weight: 800; }
+  .hd-row {
+    min-width: 0; display: flex; align-items: center; justify-content: space-between;
+    gap: 5px 10px; padding: 7px 0; min-height: 38px; font-size: 16px;
+    border-bottom: 1px solid var(--erp-ui-border);
+  }
+  .hd-row:last-child { border-bottom: none; }
+  .hd-row > * { min-width: 0; }
+  .hd-event { display: grid; gap: 1px; min-width: 0; }
+  .hd-tag {
+    font-size: 15px; font-weight: 700; border-radius: 100px; padding: 2px 9px; text-align: center;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+    background: #f1f5f9; color: #334155;
+  }
+  .hd-tag[data-tone="good"] { background: #e9f7ee; color: #185839; }
+  .hd-tag[data-tone="active"] { background: var(--erp-ui-accent-soft); color: var(--erp-ui-accent-deep); }
+  .hd-tag[data-tone="due"] { background: #fff4da; color: #774507; }
+  .hd-tag[data-tone="today"] { background: #ffebdc; color: #893715; }
+  .hd-tag[data-tone="alert"] { background: #fff1f2; color: #9f1239; }
+  .hd-plant-summary {
+    margin: 1px 0 4px; padding: 6px 9px; border-radius: 8px;
+    background: #e9f7ee; color: #185839; font-size: 15px; font-weight: 700;
+  }
+  [data-plant-alert] .hd-event > strong { color: #9f1239; }
+  .hd-foot-link { color: var(--erp-ui-accent-deep); font-weight: 700; }
+  [data-card="plants"] .hd-foot-link { margin-inline-start: auto; }
+  .hd-plant-total { font-variant-numeric: tabular-nums; }
+  .hd-value, .hd-action > .hd-tag { text-align: right; flex: 0 0 auto; max-width: 55%; }
+  .hd-value { font-variant-numeric: tabular-nums; }
+  .hd-value[data-tone="capital"] { color: var(--erp-ui-accent-deep); font-size: 17px; font-weight: 800; }
+  .hd-value[data-tone="increase"] { color: #047857; }
+  .hd-value[data-tone="decrease"] { color: #be123c; }
+  .hd-action, .hd-secondary { color: inherit; text-align: left; text-decoration: none; background: transparent; }
+  button.hd-action { width: 100%; border: 0; border-bottom: 1px solid var(--erp-ui-border); }
+  [data-card="tasks"] .hd-action { min-height: 44px; }
+  .hd-task-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .hd-task-cta {
+    display: inline-block; padding: 5px 12px; border-radius: 8px;
+    background: var(--erp-ui-accent-soft); color: var(--erp-ui-accent-deep);
+    border: 1px solid var(--erp-ui-accent-line); font-size: 15px; font-weight: 700; white-space: nowrap;
+  }
+  .hd-action:is(:hover,:focus-visible) .hd-task-cta { border-color: var(--erp-ui-accent); }
+  .hd-secondary {
+    display: inline-flex; justify-content: center; align-items: center; min-height: 38px;
+    padding: 4px 10px; font-size: 16px; font-weight: 700; text-align: center;
+    border: 1px solid var(--erp-ui-border-strong); border-radius: 8px; background: #fff;
+  }
+  .hd-secondary:not(:disabled):hover, .hd-action:hover, a.hd-kpi:hover { color: var(--erp-ui-accent-deep); }
+  .hd-secondary:not(:disabled):hover, a.hd-kpi:hover { border-color: var(--erp-ui-accent); }
+  :is(.hd-action,.hd-secondary):focus-visible { outline: 2px solid var(--erp-ui-accent); outline-offset: -2px; }
+  a.hd-kpi:focus-visible { outline: 2px solid var(--erp-ui-accent); outline-offset: 2px; }
+  .hd-muted, .hd-empty, .hd-status { color: var(--erp-ui-muted); font-size: 15px; }
+  .hd-empty { margin: 5px 0; }
+  .hd-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; min-height: 68px; }
+  [data-card="quick-approval"] .hd-body { display: flex; align-items: stretch; padding-block: 12px; }
+  .hd-forms {
+    flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+    grid-auto-rows: minmax(74px,1fr); gap: 8px;
+  }
+  .hd-form-tile {
+    min-width: 0; flex-direction: column; gap: 4px; padding: 12px 8px;
+    background: #f8fafc; border-color: #cbd5e1;
+  }
+  .hd-form-tile:hover { background: var(--erp-ui-accent-soft); border-color: var(--erp-ui-accent); }
+  .hd-form-icon { font-size: 22px; line-height: 1.1; }
+  #menuArea .erp-home-search-actions > button, #erpOpenAllWork {
+    box-sizing: border-box; height: 40px; min-height: 40px; font-size: 16px;
+    line-height: 1.25; font-weight: 700; padding: 3px 9px;
+  }
+  #erpFavoritesEmpty {
+    padding: 12px 14px; border: 1px solid var(--erp-ui-border); border-radius: 12px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; font-size: 16px;
+  }
+  #erpFavoritesEmpty[hidden] { display: none; }
+  #menuButtons:not([data-show-all]) > :not(.erp-menu-tile[data-favorite]) { display: none !important; }
+  #menuButtons :is(.small,.menu-attention-badge), #menuButtons > .erp-home-menu-group { font-size: 15px; }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    a.hd-kpi:hover { transform: translateY(-1px); }
+  }
+  @media (max-width: 1120px) {
+    .hd-kpis[data-columns="3"], .hd-kpis[data-columns="4"] { --hd-columns: 2; }
+  }
+  @media (max-width: 991.98px) {
+    body.erp-ui-v2.erp-page-home.erp-menu-screen > .main-card {
+      width: min(100%, 900px); padding: 4px 0 18px !important;
+    }
+  }
+  @media (max-width: 860px) {
+    .hd-main, .hd-bottom { grid-template-columns: minmax(0,1fr); }
+  }
+  @media (max-width: 480px) {
+    .hd-grid,.hd-layout { gap: 9px; }
+    .hd-card-head,.hd-body,.hd-foot,.hd-kpi :is(.hd-card-head,.hd-body,.hd-foot) { padding-inline: 10px; }
+    .hd-kpi .hd-card-head { display: grid; align-content: start; justify-items: start; gap: 3px; min-height: 65px; }
+    .hd-kpi:not([data-card="meeting-kpi"]) .hd-kpi-value { font-size: 24px; }
+    .hd-task-actions { gap: 5px; }
+    .hd-task-cta { padding-inline: 9px; }
+  }
+}
