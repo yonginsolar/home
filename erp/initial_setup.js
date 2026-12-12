@@ -1,4 +1,4 @@
-/* v1.0.11 — Keep the requested account/seal section through access recovery. */
+/* v1.0.12 — On-demand access confirmation and local expiry. */
 (function(root){
  'use strict';const $=id=>document.getElementById(id);let client,runtime,status,busy=false,area='basic',identity='',generation=0,brandingReady=false,accessKnown=false,accessPending=null,accessIssue='',ownerLost=false;
  let brandingState='idle',brandingPending=null,brandingRetryBusy=false;
@@ -38,6 +38,14 @@
    retry.textContent=note?.result?'저장 결과 확인':key==='basic'?'기본정보 다시 확인':'출자 기준 다시 확인';
   }
  }
+ let expiryTimer;
+ function watchExpiry(){
+  clearTimeout(expiryTimer);
+  if(ownerLost||!status?.active)return;
+  const remaining=Date.parse(status.expires_at)-Date.now();
+  if(remaining>0){expiryTimer=setTimeout(watchExpiry,Math.min(remaining+1,2147483647));return;}
+  status={...status,active:false};availability();
+ }
  async function refreshAccess(){
   if(ownerLost)return false;
   if(accessPending)return accessPending;
@@ -45,7 +53,7 @@
   const request=(async()=>{
    try{const next=await root.ERPInitialSetupAccess.read(client,'erp_initial_setup_status');if(epoch!==generation||ownerLost)return false;
     if(typeof next?.active!=='boolean')throw Error('SETUP_STATUS_INVALID');
-    status=next;accessKnown=true;accessIssue='';return status.active===true||status.can_manage===true;
+    status=next;accessKnown=true;accessIssue='';watchExpiry();return status.active===true||status.can_manage===true;
    }catch(_){if(epoch!==generation)return false;accessKnown=false;accessIssue='권한을 확인하지 못했습니다. 입력을 유지한 채 다시 확인할 수 있습니다.';return false;}
    finally{if(accessPending===request){accessPending=null;availability();}}
   })();accessPending=request;availability();return request;
@@ -191,14 +199,16 @@
    if(epoch!==generation)return;if(result){root.ErpWorkspaceResume.checkpoint($('setCompany'));await tell('로고·파비콘을 저장했습니다.');}else await tell('새 파일을 선택해 주세요.');}
   catch(e){if(epoch===generation)await tell(root.ERPInitialSetupAccess.message(e));}finally{busy=false;availability();}}
  document.addEventListener('DOMContentLoaded',async()=>{
-  console.log('[Version] v1.0.11 | initial_setup');
+  console.log('[Version] v1.0.12 | initial_setup');
   client=root.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':root.CoopRouteGuard?.getErpRuntimeHost(location)||location.hostname}}});
   const gate=await root.ErpRuntimeGuard.requireUser(client,{alertFn:tell,redirectUrl:'index.html'});if(!gate.ok)return;identity=gate.authUser?.id||'';runtime=await root.ErpRuntimeGuard.getRuntime(client);
   client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==identity)){generation++;ownerLost=true;accessKnown=false;accessIssue='로그인 상태가 바뀌었습니다. 입력은 유지되며 저장하지 않습니다.';certificateSetup?.invalidate();availability();}});
   certificateSetup=root.CoopCertificateSetup?.mount($('certificateSetupContainer'),{client,coopId:()=>runtime.coop_id,authorize:async()=>await refreshAccess()&&status.active===true&&status.areas?.basic===true,seal:true});
   for(const formKey of Object.keys(forms))$(forms[formKey]).addEventListener('submit',event=>{event.preventDefault();void save(formKey);});
   for(const button of document.querySelectorAll('[data-area]'))button.addEventListener('click',()=>{
-   requestedCertificateSection=null;void switchArea(button.dataset.area);
+   if(busy||accessPending)return;
+   requestedCertificateSection=null;
+   void refreshAccess().then(ok=>{if(ok&&status.active)void switchArea(button.dataset.area);});
   });
   $('setupBrandSave').addEventListener('click',()=>void brandSave());
   $('setupBrandRetry').addEventListener('click',()=>void retryBranding());
@@ -212,7 +222,7 @@
    const observe=()=>observer.observe(frame,{attributes:true,attributeFilter:['hidden']});
    observe();root.addEventListener('pagehide',()=>observer.disconnect());root.addEventListener('pageshow',observe);
   }
-  setInterval(()=>{if(!document.hidden&&!busy&&accessKnown)void refreshAccess();},45000);
+  root.addEventListener('pageshow',event=>{if(event.persisted)watchExpiry();});
   await checkAccessAndOpen();
  });
  root.addEventListener('beforeunload',event=>{if(changed()){event.preventDefault();event.returnValue='';}});

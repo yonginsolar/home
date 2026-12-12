@@ -25,7 +25,7 @@
   const startupPages = new Set(['accounting','approval','mypage','admin_member','governance','officials_admin','permissions','registry_hub','admin_employee']);
   const poolCompact=matchMedia('(max-width: 767.98px)');
   const poolLimit=()=>poolCompact.matches?2:4;
-  let accessLease=null, sessionEpoch=0, leaseTimer, expiryTimer, refreshLeaseTask, authSubscription, scopeSuspended=false, employeeKey;
+  let accessLease=null, sessionEpoch=0, expiryTimer, refreshLeaseTask, authSubscription, scopeSuspended=false, employeeKey;
   const attemptedPrefetch=new Set(), prefetchLinks=new Set();
   let prefetchTimer, prefetchAnchor;
   let accessPending = null, startupPending = null, startupAttempt = 0;
@@ -346,7 +346,7 @@
     entry.frame.hidden=true;entry.frame.inert=true;entry.frame.remove(); entry.fields.clear();
   }
   function purge() {
-    ++sessionEpoch;accessLease=null;employeeKey=undefined;clearTimeout(leaseTimer);clearTimeout(expiryTimer);summaries.reset();
+    ++sessionEpoch;accessLease=null;employeeKey=undefined;clearTimeout(expiryTimer);summaries.reset();
     setScopeSuspended(false);
     accessPending?.controller?.abort();
     accessPending=null;refreshLeaseTask=null;clearPrefetch();
@@ -412,6 +412,16 @@
       else if(!requested&&current&&activeEntry===printableEntry)activeEntry.frame.inert=false;
     }
   }
+  // A lease is a reuse limit, not a polling schedule. Expiry only closes the local workspace.
+  function armExpiry(expiresAt) {
+    if(!Number.isFinite(expiresAt)||expiresAt<=0||window.ExpoRuntimeBridge)return;
+    clearTimeout(expiryTimer);
+    expiryTimer=setTimeout(()=>{
+      if(!ready||leaving)return;
+      if(Date.now()<expiresAt){armExpiry(expiresAt);return;}
+      killProtectedWorkspace('로그인 시간이 만료되었습니다. 다시 확인해 주세요.');
+    },Math.min(expiresAt-Date.now()+1,2147483647));
+  }
   function commitLease(access) {
     if(!access||access.epoch!==sessionEpoch||access.id!==userId||access.runtime.coop_id!==accessCoop
       ||access.key!==accessKey)return false;
@@ -425,16 +435,7 @@
     }
     const recovered=ready&&(scopeSuspended||!policy.fresh(accessLease,userId,accessCoop,sessionEpoch));
     accessLease=access;verifiedRuntime=access.runtime;
-    clearTimeout(leaseTimer);clearTimeout(expiryTimer);
-    if(access.expiresAt>Date.now()&&!window.ExpoRuntimeBridge){
-      expiryTimer=setTimeout(()=>{
-        if(ready&&accessLease===access&&!leaving)killProtectedWorkspace('로그인 시간이 만료되었습니다. 다시 확인해 주세요.');
-      },Math.min(access.expiresAt-Date.now()+1,2147483647));
-    }
-    // One scoped check for the whole visible shell, never one per retained iframe.
-    if(!document.hidden&&!window.ExpoRuntimeBridge){
-      leaseTimer=setTimeout(()=>{if(ready&&!leaving&&!document.hidden)void refreshLease();},12000);
-    }
+    armExpiry(access.expiresAt);
     if(scopeSuspended){
       setScopeSuspended(false);
       if(!requested){status.hidden=true;error.hidden=true;}
@@ -456,30 +457,29 @@
       if(commitLease(access)){
         window.ErpWorkspace.updateSetupRuntime?.(client,access.runtime);
         if(requested||current)updateGovernanceRail(requested||current);
+        return access;
       }
     }).catch(cause=>{
       if(!ready||leaving||epoch!==sessionEpoch)return;
       if (ready&&epoch===sessionEpoch&&['ERP_LOGIN_REQUIRED','ERP_ACCESS_REVOKED'].includes(cause?.message))
         killProtectedWorkspace('로그인 또는 접근 권한을 다시 확인해 주세요.');
-      else if(scopeSuspended){
+      else {
+        setScopeSuspended(true);
         status.hidden=true;error.querySelector('p').textContent='접속 권한을 다시 확인하지 못했습니다. 작성 중인 내용은 유지됩니다.';error.hidden=false;
-      }else if(!document.hidden){
-        clearTimeout(leaseTimer);
-        leaseTimer=setTimeout(()=>{if(ready&&!leaving&&!document.hidden)void refreshLease();},3000);
       }
     }).finally(()=>{if(refreshLeaseTask===job)refreshLeaseTask=null;});
     refreshLeaseTask=job;return job;
   }
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){clearTimeout(leaseTimer);clearPrefetch();}
-    else if(ready&&!leaving&&!window.ExpoRuntimeBridge){
-      if(!activeLease())setScopeSuspended(true);
+    if(document.hidden){clearPrefetch();}
+    else if(ready&&!leaving&&!window.ExpoRuntimeBridge&&!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)){
+      setScopeSuspended(true);
       void refreshLease();
     }
   });
   window.addEventListener('pagehide',event=>{
     if(event.persisted&&ready&&!leaving&&!window.ExpoRuntimeBridge){
-      setScopeSuspended(true);accessLease=null;summaries.invalidate();clearPrefetch();clearTimeout(leaseTimer);
+      setScopeSuspended(true);accessLease=null;summaries.invalidate();clearPrefetch();
     }
   });
   window.addEventListener('pageshow',event=>{
@@ -869,7 +869,7 @@
       return;
     }
     const startupPage = reusableStartupPage(target);
-    if (startupPage && !mountedStartupPages.has(startupPage) && freshNavigation && !force && !activeLease()) {
+    if (!firstAccess && startupPage && !mountedStartupPages.has(startupPage) && freshNavigation && !force && !activeLease()) {
       // Overlap a fresh parent authority check with iframe navigation, not with a second child runtime read.
       firstAccess = serverAccess(true).catch(() => null);
     }
@@ -943,7 +943,24 @@
     const {route:next,feature} = routeIntent(target.href);
     const isHome = /^\/erp\/?$|^\/erp\/index(?:\.html)?\/?$/.test(target.pathname);
     if (!next && !isHome) return false;
-    if (!ready) return true;
+    if (!ready || leaving || scopeSuspended) return true;
+    // Retained tasks already revalidate inside load(). For cold tasks and same-page
+    // menu commands check on demand, before changing history or detaching a draft.
+    if (!requested && !window.ExpoRuntimeBridge && !retained.has(next)
+        && !policy.fresh(accessLease,userId,accessCoop,sessionEpoch)) {
+      if(navigationPending)return true;
+      const entry=activeEntry,ticket=transition;
+      navigationPending=true;
+      void refreshLease().then(access=>{
+        navigationPending=false;
+        if(access && ready && !leaving && entry===activeEntry && ticket===transition && access===accessLease)
+          navigateChecked(next,feature,isHome,target,replaceEntry,access);
+      },()=>{navigationPending=false;});
+      return true;
+    }
+    return navigateChecked(next,feature,isHome,target,replaceEntry);
+  }
+  function navigateChecked(next,feature,isHome,target,replaceEntry,verified=null) {
     if (next && (next === requested || (next === current && !requested))) {
       if(feature&&activeEntry.route===next){
         if(feature.startsWith('tab:')&&activeEntry.addressFeature!==feature) {
@@ -962,10 +979,10 @@
     void (async () => {
       const allowed = isHome && next!=='/erp/' ? ![activeEntry,...retained.values()].some(item=>changed(item))
         || await window.CoopDialog.confirm('저장하지 않은 내용이 있습니다. 저장하지 않고 전체 메뉴로 이동할까요?') : await canLeave(next);
-      if (!allowed || !ready || leaving || entry !== activeEntry || ticket !== transition) return;
+      if (!allowed || !ready || leaving || scopeSuspended || entry !== activeEntry || ticket !== transition) return;
       if (isHome && next!=='/erp/') { purge(); leaving=true; location.assign(target.href); return; }
       history[replaceEntry===true?'replaceState':'pushState']({erpWorkspace:true}, '', routes.address(featureAddress(next,feature)));
-      load(next,false,feature,null,false,true); window.ErpWorkspace.closeDrawer();
+      load(next,false,feature,verified===accessLease?verified:null,false,true); window.ErpWorkspace.closeDrawer();
     })().catch(() => { status.textContent='화면을 이동하지 못했습니다. 작성 중인 내용은 유지됩니다.';status.hidden=false; })
       .finally(() => { navigationPending=false; });
     // Claim the link synchronously; callers must prevent native navigation before awaiting a choice.
@@ -1413,10 +1430,14 @@
         if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id!==userId)) {
           const returnTo=requested||current||target;
           ready=false; leaving=true; purge(); home(returnTo);
-        }else if (event==='TOKEN_REFRESHED'||event==='USER_UPDATED') {
-          if(event==='USER_UPDATED'&&!window.ExpoRuntimeBridge)setScopeSuspended(true);
+        }else if(event==='TOKEN_REFRESHED'&&session?.user?.id===userId){
+          // The SDK renewed the same login. Never extend its permission snapshot.
+          accessLease=null;summaries.invalidate();clearPrefetch();
+          armExpiry(Number(session.expires_at)*1000);
+        }else if (event==='USER_UPDATED'||event==='TOKEN_REFRESHED') {
+          if(!window.ExpoRuntimeBridge)setScopeSuspended(true);
           ++sessionEpoch;accessLease=null;accessPending?.controller?.abort();accessPending=null;refreshLeaseTask=null;
-          clearTimeout(leaseTimer);summaries.invalidate();clearPrefetch();
+          summaries.invalidate();clearPrefetch();
           setTimeout(()=>{if(ready&&!leaving)void refreshLease();},0);
         }
       }).data?.subscription;
@@ -1439,5 +1460,5 @@
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
   window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261209.phase2.2'};
+    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261213.demand.1'};
 })();
