@@ -5,7 +5,7 @@
   if (window.top !== window.self) return;
   const VERSION = '20261209.menu-recovery';
   const catalog = [
-    ['btnApproval', '전자결재', 'approval', 'approval', ['approval.view'], '✍', true],
+    ['btnApproval', '전자결재', 'approval', 'approval', ['approval.view'], '✎', true],
     ['btnMypage', '마이페이지', 'mypage', 'mypage', ['mypage.view'], '◎', true],
     ['btnAccounting', '회계 관리', 'accounting', 'accounting', ['accounting.view'], '▤'],
     ['btnAdmin', '직원 관리', 'admin_employee', 'hr', ['hr.admin'], '♙', true],

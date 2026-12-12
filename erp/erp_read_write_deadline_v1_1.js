@@ -27,7 +27,22 @@
     function query(request, signal) {
         return signal && typeof request?.abortSignal === 'function' ? request.abortSignal(signal) : request;
     }
-    root.ERPReadDeadline = Object.freeze({run, query});
+    // Opt in only for idempotent reads. Keep the original deadline and owner.
+    async function initialRead(build, signal, current = () => true) {
+        const transient = r => r?.status === 503 || r?.error?.status === 503 ||
+            r?.code === 'PGRST002' || r?.error?.code === 'PGRST002';
+        const read = () => query(build(), signal);
+        try {
+            const result = await read();
+            if (!transient(result)) return result;
+        } catch (err) {
+            if (!transient(err)) throw err;
+        }
+        await new Promise(resolve => setTimeout(resolve, 300));
+        if (signal?.aborted || !current()) throw new DOMException('조회가 중단됐습니다.', 'AbortError');
+        return read();
+    }
+    root.ERPReadDeadline = Object.freeze({run, query, initialRead});
 
     // Hold the original intent before dispatch. A timeout releases the UI,
     // not the receipt: even a transport that ignores cancellation may commit.

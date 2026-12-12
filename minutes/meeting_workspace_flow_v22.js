@@ -5,7 +5,7 @@ Change: 2026-12-11 - 회의 요약, 조건부 경고, 문서 도구 통합.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
-import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-7352ace65407acb5ba2f8e7035269972';
+import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-93aedd7a2b07027836d75ac6267a88b0';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
@@ -277,6 +277,9 @@ function loadBoardMaterialReader() {
   return boardMaterialReader;
 }
 function workspaceStatusLabel(row){
+  if(row?.published_minute_id&&!['CANCELLED','FINAL'].includes(row.status)){
+    return !row.minute_completed?'서명 대기':row.minute_published_at?'공개 완료':'공개 대기';
+  }
   if(row?.meeting_type==='GENERAL_ASSEMBLY'&&row.status==='READY')return '준비 중';
   return STATUS_LABEL[row?.status] || row?.status || '초안';
 }
@@ -1635,7 +1638,7 @@ function isPastPackage(row, today = todayInSeoul()) {
     && row.meeting_date < today;
 }
 function isArchivedPackage(row){
-  return row.status==='CANCELLED'||(row.published_minute_id&&isPastPackage(row));
+  return row.status==='CANCELLED'||row.status==='FINAL'||!!(row.published_minute_id&&row.minute_completed&&row.minute_published_at);
 }
 
 function packageItemHtml(row) {
@@ -4957,7 +4960,7 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
     renderAuditStep();
     renderPackages();
     renderNotHeldState();
-    if (isPastPackage(state.current)) $('pastMeetings').open = true;
+    if (isArchivedPackage(state.packages.find(p=>p.id===state.current.id)||state.current)) $('pastMeetings').open = true;
     showRequestedAssemblyBooklet();
     setMeetingDetailStatus();
   } catch(error) {

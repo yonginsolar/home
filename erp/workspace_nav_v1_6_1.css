@@ -2,6 +2,7 @@
 @media screen {
   body.erp-workspace {
     --erp-sidebar-width: 224px;
+    --erp-mobile-bar-height: 56px;
     min-width: 0 !important;
     padding-left: var(--erp-sidebar-width) !important;
     background: #f5f7fb;
@@ -29,7 +30,8 @@
     flex: none; width: 26px; height: 30px; border: 1px solid #e2e8f0; border-radius: 6px;
     background: #fff; color: #475569; font-size: 23px; line-height: 1; cursor: pointer; padding: 0;
   }
-  .erp-workspace-menu { display: block; padding: 16px 10px; margin: 0; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
+  .erp-workspace-sidebar > :not(.erp-workspace-menu) { flex-shrink: 0; }
+  .erp-workspace-menu { display: block; padding: 16px 10px 28px; scroll-padding-bottom: 28px; margin: 0; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
   .erp-workspace-menu-group { margin-block-start: .75rem; }
   .erp-workspace-menu-group > h2 { margin: 0 .6rem .25rem; color: var(--erp-muted, #526075); font-size: .72rem; font-weight: 700; line-height: 1.4; }
   .erp-workspace-collapsed .erp-workspace-menu-group > h2 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -121,12 +123,12 @@
   body.erp-workspace.erp-menu-screen { display: block; padding-top: 24px; }
   body.erp-workspace.erp-menu-screen>.main-card { width: min(1040px,calc(100% - 48px)); margin: 0 auto 24px; }
   @media (max-width: 991.98px) {
-    body.erp-workspace { padding-left: 0 !important; padding-top: 64px !important; }
+    body.erp-workspace { padding-left: 0 !important; padding-top: var(--erp-mobile-bar-height) !important; }
     body.erp-workspace.erp-workspace-embedded { padding-top:0 !important; }
     .erp-workspace-sidebar { width: 240px; transform: translateX(-100%); z-index: 1040; transition: transform .16s ease; }
     .erp-workspace-drawer-open .erp-workspace-sidebar { transform: translateX(0); }
     body.erp-workspace-drawer-open { overflow: hidden; }
-    .erp-workspace-mobile-bar { display: flex; align-items: center; gap: 12px; position: fixed; inset: 0 0 auto; min-height: 56px; padding: 8px 14px; z-index: 1010; background: #fff; border-bottom: 1px solid #dde4ef; font-size: 16px; }
+    .erp-workspace-mobile-bar { display: flex; align-items: center; gap: 12px; position: fixed; inset: 0 0 auto; box-sizing: border-box; height: var(--erp-mobile-bar-height,56px); padding: 7px 14px; z-index: 1010; background: #fff; border-bottom: 1px solid #dde4ef; font-size: 16px; }
     .erp-workspace-mobile-bar button { width: 40px; height: 40px; border: 1px solid #dce3ed; border-radius: 8px; background: #fff; color: #334155; font-size: 22px; padding: 0; }
     .erp-workspace-drawer-open .erp-workspace-backdrop { display: block; position: fixed; inset: 0; z-index: 1035; background: #0f172a66; border: 0; border-radius: 0; }
     .erp-workspace-backdrop[hidden] { display: none; }

@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.117
+Version: v1.2.118
 Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
 -->
 <html lang="ko">
@@ -19,7 +19,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.117 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.118 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -383,8 +383,8 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         .minute-preview-sign-note { max-width:130px; font-size:max(var(--erp-reading-min,0px),.75rem); color:#64748b; }
     </style>
   <meta name="erp-workspace-revision" content="20261010.9">
-  <link rel="stylesheet" href="/erp/workspace_nav.css?v=20261204-navigation-a" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
-  <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-f37af9bac28b0883de1e8477e7fc6d43" defer integrity="sha384-Rwp8N0SWxB/fex/aRij8us/CYQ8ttlxn5/T/0SzWy60R8GhaWiJSfmOOAWCL7GIk" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/erp/workspace_nav_v1_6_1.css?v=cf-bdf0c9dc8853fe7d427be739b9a03b13" integrity="sha384-H2ximn1N/i1J/4gMwxP4n8Qk+OALwwVj9X5/OjZlhbNzlhUMVnop7pOgmMFgnRrF" crossorigin="anonymous">
+  <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-eaf5abb997c9c8fdfdf6126292d18959" defer integrity="sha384-0eqdQb5NZ3RXfOtAXR1e+t8cSa/mjAY3p0akuUyW/8H1VW93laNaKVfJ0IYuImtM" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
   <script src="/erp/erp_palette.js?v=1.0.0" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
@@ -488,6 +488,26 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
       .container :is(.tabs,.sub-tabs) .tab-btn { min-width:0; white-space:normal; word-break:keep-all; }
     }
   </style>
+    <style media="screen">
+      body[data-minutes-list-first] #minutesContext{padding:6px 10px;margin-bottom:10px;gap:6px;flex-wrap:nowrap}
+      #minutesContext #govMySignature{margin:0;padding:0;border:0;gap:6px;background:none;justify-content:flex-end}
+      #minutesContext :is(a,.btn),#govMinutesCreate .btn,#minutes-search-btn{white-space:nowrap;flex:none}
+      body[data-minutes-list-first] #govMinutesCreate{gap:5px}
+      #sub-panel-manage [data-minute-admin-only]:has(> #minutes-search){flex-wrap:nowrap!important}
+      #sub-panel-manage #minutes-search{min-width:0;flex:1 1 0}
+      @media(max-width:650px){
+        body[data-minutes-list-first] > .container{box-sizing:border-box;padding-inline:10px}
+        body[data-minutes-list-first] #minutesContext{padding:4px;justify-content:space-evenly}
+        #minutesContext :is(#meeting-package-link,#govMySignatureLink),#govMinutesCreate .btn{
+          display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:5px!important;font-size:15px;
+        }
+        body[data-minutes-list-first] .minutes-list-heading{gap:6px}
+        body[data-minutes-list-first] #govMinutesCreate{width:100%;gap:4px;justify-content:space-between}
+        body[data-minutes-list-first] #sub-panel-manage > .card{padding:12px 9px}
+        #sub-panel-manage .filter-chip-row{gap:5px}
+        #sub-panel-manage .filter-chip{padding:6px 8px;font-size:15px;white-space:nowrap}
+      }
+    </style>
 </head>
 <body data-erp-readable="workspace" data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
     <script>
@@ -512,7 +532,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         </aside>
         <aside id="govMySignature" class="gov-sign-strip" hidden>
             <span id="govMySignatureCount"></span>
-            <a id="govMySignatureLink" class="btn btn-outline" href="/minutes/minutes_sign?erpWorkspace=signature">✍️ 내 전자서명 확인</a>
+            <a id="govMySignatureLink" class="btn btn-outline" href="/minutes/minutes_sign?erpWorkspace=signature">내 전자서명 확인</a>
         </aside>
 
         <div class="tabs">
@@ -743,6 +763,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 <button type="button" class="filter-chip" id="minutes-filter-open" onclick="setMinutesStatusFilter('open')">서명 진행 중</button>
                 <button type="button" class="filter-chip" id="minutes-filter-waiting" onclick="setMinutesStatusFilter('waiting')">열람/대기</button>
                 <button type="button" class="filter-chip" id="minutes-filter-completed" onclick="setMinutesStatusFilter('completed')">전자서명 완료</button>
+                <button type="button" class="filter-chip" id="minutes-filter-other" onclick="setMinutesStatusFilter('other')">서명 불필요·지난 의사록</button>
             </div>
             <div data-minute-admin-only class="summary-grid" id="minutesSummaryGrid">
                 <div class="summary-box">
@@ -5840,7 +5861,11 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             document.getElementById('minutes-material-editor').before(document.getElementById('minutes-material-list'));
             const guide=document.getElementById('minutesContext'), meeting=document.getElementById('meeting-package-link');
             meeting.textContent='회의 진행 열기';
-            guide.append(meeting);
+            meeting.title=guide.querySelector('span').textContent;
+            guide.replaceChildren(meeting,document.getElementById('govMySignature'));
+            const refresh=document.querySelector('button[onclick="refreshMinutesManageList()"]');
+            refresh.parentElement.style.marginBottom='0';
+            document.getElementById('govMinutesCreate').append(refresh);
             guide.hidden=false;
             document.getElementById('govMinutesCreate').hidden=false;
             document.getElementById('minutesOpenMaterial').hidden=false;
@@ -5903,14 +5928,15 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         window.switchTab = switchTab;
 
         function setMinutesStatusFilter(filterName) {
-            minutesStatusFilter = ['all', 'open', 'waiting', 'completed'].includes(String(filterName || ''))
+            minutesStatusFilter = ['all', 'open', 'waiting', 'completed', 'other'].includes(String(filterName || ''))
                 ? String(filterName)
                 : 'all';
             [
                 ['all', document.getElementById('minutes-filter-all')],
                 ['open', document.getElementById('minutes-filter-open')],
                 ['waiting', document.getElementById('minutes-filter-waiting')],
-                ['completed', document.getElementById('minutes-filter-completed')]
+                ['completed', document.getElementById('minutes-filter-completed')],
+                ['other', document.getElementById('minutes-filter-other')]
             ].forEach(([key, el]) => {
                 if (!el) return;
                 el.classList.toggle('active', key === minutesStatusFilter);
@@ -6252,7 +6278,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 if (waitingEl) waitingEl.textContent = String(waiting);
                 if (completedEl) completedEl.textContent = String(completed);
                 if(document.body.dataset.governancePage==='minutes'){
-                    for(const [key,label,count] of [['all','전체',total],['open','서명 진행 중',open],['waiting','열람·대기',waiting],['completed','전자서명 완료',completed]]){
+                    for(const [key,label,count] of [['all','전체',total],['open','서명 진행 중',open],['waiting','열람·대기',waiting],['completed','전자서명 완료',completed],['other','서명 불필요·지난 의사록',total-open-waiting-completed]]){
                         const chip=document.getElementById('minutes-filter-'+key);if(chip)chip.textContent=label+' '+count;
                     }
                 }
@@ -6383,6 +6409,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 if (minutesStatusFilter === 'open') return isSignatureOpen;
                 if (minutesStatusFilter === 'waiting') return waitingViewMode;
                 if (minutesStatusFilter === 'completed') return isSignatureCompleted;
+                if (minutesStatusFilter === 'other') return !isSignatureOpen&&!waitingViewMode&&!isSignatureCompleted;
                 return true;
             });
 
@@ -6405,7 +6432,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                         ? '열람/대기 문서가 없습니다.'
                         : minutesStatusFilter === 'completed'
                             ? '전자서명 완료 문서가 없습니다.'
-                            : '등록된 의사록이 없습니다.';
+                            : minutesStatusFilter==='other'?'서명 불필요·지난 의사록이 없습니다.':'등록된 의사록이 없습니다.';
                 container.innerHTML = `<div style="text-align:center; color:#999; padding:20px;">${emptyLabel}</div>`;
                 return;
             }

@@ -6418,9 +6418,11 @@ async function fetchDocs({replace=false}={}){
     const current=()=>adminRulesRead===request&&owner===adminRulesOwner()&&adminRulesVisible();
     setAdminRulesStatus('규정·정관 목록을 불러오는 중…');
     try{
-        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
-            scopeAdminTenant(_supabase.from('site_documents').select('*')).eq('category','doc')
-                .order('event_date',{ascending:false}).order('updated_at',{ascending:false}),signal),{signal:request.signal});
+        const [{data,error}]=await window.ERPReadDeadline.run(signal=>Promise.all([
+            window.ERPReadDeadline.initialRead(()=>scopeAdminTenant(_supabase.from('site_documents').select('*')).eq('category','doc')
+                .order('event_date',{ascending:false}).order('updated_at',{ascending:false}),signal,current),
+            window.AdminMemberAssets.ensureFeature('documents')
+        ]),{signal:request.signal});
         if(!current())return;
         if(error||!Array.isArray(data))throw error||Error('RULES_LIST_UNAVAILABLE');
         renderAdminRuleList(tbody,data);setAdminRulesStatus();
@@ -8101,7 +8103,7 @@ function switchTab(tabName, options = {}) {
     else if (tabName === 'site') {
         applyAdminMemberSiteScopeUi();
         if (ADMIN_MEMBER_PAGE_SCOPE === 'documents_admin') {
-            void memberFeatureForPane('documents','site',fetchDocs);
+            resumeAdminRulesRead();
         } else {
             void openAdminMemberSiteEditor();
         }
@@ -8529,8 +8531,8 @@ async function fetchMembers(options = {}) {
                 read.controller.abort();
             }, 15000);
         });
-        let request = _supabase.rpc('get_admin_member_page_v3', params);
-        if (typeof request.abortSignal === 'function') request = request.abortSignal(read.controller.signal);
+        const request=window.ERPReadDeadline.initialRead(()=>_supabase.rpc('get_admin_member_page_v3',params),
+            read.controller.signal,()=>isCurrentMemberRosterRead(read));
         const [{data,error,status}]=await Promise.race([
             Promise.all([request,window.AdminMemberAssets.ensureFeature('roster')]),deadline
         ]);

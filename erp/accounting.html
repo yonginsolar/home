@@ -201,8 +201,8 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.255 | accounting.html');</script>
-  <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1213f26d901ac0e66c03b8346696c245" integrity="sha384-ATjzwQjdzvsj6YBF+3GnK+Ta223iqsYHGmXXIkm7bWGDzt1sDajFpGO3dbgD/cVf" crossorigin="anonymous"></script>
+  <script>console.log('[Version] v1.0.256 | accounting.html');</script>
+  <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
@@ -381,8 +381,8 @@
   <link rel="stylesheet" href="./tab_workspace.css?v=1.0.0">
   <script src="tab_workspace.js?v=1.0.0" defer></script>
   <meta name="erp-workspace-revision" content="20261010.9">
-  <link rel="stylesheet" href="/erp/workspace_nav.css?v=cf-6b8843077b6f38b9aa68f6c68b9a9cb8" integrity="sha384-GwFoxhDW9FhifwRQZb4+TMTnpHFuH+3xgOCmEUgb4KtP3rAHa5qZ+0vc9WkOkAp0" crossorigin="anonymous">
-  <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-f37af9bac28b0883de1e8477e7fc6d43" defer integrity="sha384-Rwp8N0SWxB/fex/aRij8us/CYQ8ttlxn5/T/0SzWy60R8GhaWiJSfmOOAWCL7GIk" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/erp/workspace_nav_v1_6_1.css?v=cf-bdf0c9dc8853fe7d427be739b9a03b13" integrity="sha384-H2ximn1N/i1J/4gMwxP4n8Qk+OALwwVj9X5/OjZlhbNzlhUMVnop7pOgmMFgnRrF" crossorigin="anonymous">
+  <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-eaf5abb997c9c8fdfdf6126292d18959" defer integrity="sha384-0eqdQb5NZ3RXfOtAXR1e+t8cSa/mjAY3p0akuUyW/8H1VW93laNaKVfJ0IYuImtM" crossorigin="anonymous"></script>
   <meta name="erp-workflow-revision" content="20261010.1">
   <link rel="stylesheet" href="workflow_ease.css?v=20261010-1">
   <script src="workflow_ease.js?v=20261010-1" defer></script>
@@ -542,6 +542,7 @@
           <div class="col-6">
             <label class="small text-muted" for="projectSelect">프로젝트</label>
             <select class="form-select" id="projectSelect" required><option value="본사">본사</option></select>
+            <button hidden type="button" id="projectReadRetry" class="btn btn-sm btn-outline-secondary">발전소 다시 조회</button>
           </div>
         </div>
 
@@ -7657,16 +7658,20 @@ async function loadProjects(coopId) {
         return false;
     }
 
-    const { data, error } = await _supabase
+    const retry=document.getElementById('projectReadRetry');
+    retry.hidden=true;
+    const current=()=>!!owner&&owner===accountingReadIdentity()&&accountingDataAuthorized;
+    const { data, error } = await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.initialRead(()=>_supabase
         .from('site_power_plants')
         .select('name, display_order, coop_id')
         .eq('coop_id', normalizedCoopId)
         .order('display_order', { ascending: true })
-        .order('name', { ascending: true });
-    if(!owner||owner!==accountingReadIdentity())return false;
+        .order('name', { ascending: true }),signal,current)).catch(error=>({error}));
+    if(!current())return false;
 
     if (error) {
-        console.warn('[Accounting] 발전소 목록을 불러오지 못해 본사만 표시합니다.', error.message);
+        retry.hidden=false;
+        retry.onclick=()=>{if(current())void ensureAccountingEntryInputs(normalizedCoopId);};
         return false;
     }
 
@@ -7900,7 +7905,7 @@ function loadMasterData(options = {}) {
     const status=document.getElementById('accountMasterReadStatus'),button=document.getElementById('accountMasterRetry');
     const render=()=>{status.textContent=accountingMasterPhase==='loading'?'계정과목을 불러오는 중입니다.':accountingMasterPhase==='paused'?'계정과목 조회를 멈췄습니다. 다시 확인해 주세요.':accountingMasterPhase==='error'?'계정과목을 불러오지 못했습니다. 다시 확인해 주세요.':'';button.setAttribute('aria-busy',String(accountingMasterPhase==='loading'));if(document.getElementById('selectModal').classList.contains('show'))filterAccounts();if(!window.frameElement?.hidden)syncAccountingAddCategory();};
     return runAccountingRead('master',scope.identity,scope,async read=>{
-        const {data,error}=await _supabase.from('ac_master').select('*').order('Type').order('Standard').order('Item').abortSignal(read.controller.signal);
+        const {data,error}=await window.ERPReadDeadline.initialRead(()=>_supabase.from('ac_master').select('*').order('Type').order('Standard').order('Item'),read.controller.signal,()=>accountingReadScopeCurrent(scope));
         if(error)throw error;if(!Array.isArray(data))throw Error('INVALID_MASTER_RESULT');return data;
     },data=>{mData=data;accountingMasterLoaded=true;accountingMasterPhase='loaded';render();},message=>{accountingMasterPhase='error';render();status.textContent=message;},{...options,
         start:()=>{if(accountingMasterOwner!==scope.identity){mData=[];accountingMasterLoaded=false;}accountingMasterOwner=scope.identity;accountingMasterPhase='loading';render();},
@@ -8563,8 +8568,8 @@ async function refreshAccountingDashboardOnce() {
     if (otherRevenueEl) otherRevenueEl.innerText = '조회 중';
     let summary;
     try {
-        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
-            _supabase.rpc('get_accounting_dashboard_summary',{p_selected_year:selectedYear,p_as_of_date:todayKst}),signal),
+        const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.initialRead(
+            ()=>_supabase.rpc('get_accounting_dashboard_summary',{p_selected_year:selectedYear,p_as_of_date:todayKst}),signal,current),
             {signal:controller.signal});
         if (!current()) return false;
         if (error || !data || typeof data!=='object' || Array.isArray(data)) throw error || new Error('DASHBOARD_SUMMARY_UNAVAILABLE');

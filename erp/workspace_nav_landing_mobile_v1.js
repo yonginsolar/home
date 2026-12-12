@@ -5,7 +5,7 @@
   if (window.top !== window.self) return;
   const VERSION = '20261204.verified-menus';
   const catalog = [
-    ['btnApproval', '전자결재', 'approval.html', 'approval', ['approval.view'], '✍', true],
+    ['btnApproval', '전자결재', 'approval.html', 'approval', ['approval.view'], '✎', true],
     ['btnMypage', '마이페이지', 'mypage.html', 'mypage', ['mypage.view'], '◎', true],
     ['btnAccounting', '회계 관리', 'accounting.html', 'accounting', ['accounting.view'], '▤'],
     ['btnAdmin', '직원 관리', 'admin_employee.html', 'hr', ['hr.admin'], '♙', true],

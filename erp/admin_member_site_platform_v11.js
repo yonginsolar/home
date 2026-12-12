@@ -210,17 +210,17 @@ if(!context.draft.targetId&&siteModalSnapshot(context.draft.body)!==context.snap
 window.ErpWorkspaceResume?.checkpoint(context.store.modal);
 }
 async function readCurrentHomeSettings(runtime) {
- const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),15000);
- try {
+ return window.ERPReadDeadline.run(async signal=>{
   if(g_adminMemberRuntime!==runtime||!canAccessAdminMemberTab('site'))throw Error('현재 홈페이지 관리 권한을 확인해 주세요.');
-  const {data,error}=await _supabase.rpc('get_site_editor_home').abortSignal(controller.signal);
+  const {data,error}=await window.ERPReadDeadline.initialRead(()=>_supabase.rpc('get_site_editor_home'),signal,
+    ()=>g_adminMemberRuntime===runtime&&canAccessAdminMemberTab('site'));
   if(error)throw error;
-  if(controller.signal.aborted)throw Error('설정 조회 시간이 길어졌습니다. 작성 내용은 유지됩니다. 다시 시도해 주세요.');
+  if(signal.aborted)throw Error('설정 조회 시간이 길어졌습니다. 작성 내용은 유지됩니다. 다시 시도해 주세요.');
   if(g_adminMemberRuntime!==runtime||!canAccessAdminMemberTab('site'))throw Error('현재 홈페이지 관리 권한을 확인해 주세요.');
   if(!data||typeof data!=='object'||Array.isArray(data)||(data.updated_at!=null&&typeof data.updated_at!=='string'))throw Error('저장된 설정을 확인하지 못했습니다. 작성 내용은 유지됩니다.');
   CoopSiteEditPatch.home(data);
   return data;
- }finally{window.clearTimeout(timer);}
+ });
 }
 function uploadSiteEditorFile(file,folder,identity=file){
   return siteEditorSafety().upload(file,folder,identity);
@@ -464,6 +464,10 @@ const params = new URLSearchParams(window.location.search || '');
 // These links load their own active pane; do not fetch an unrelated section list.
 if (getInitialAdminMemberTab() === 'site' && ['activities', 'plants'].includes(params.get('sub'))) return;
 const activePane = document.querySelector('#tab-site .tab-content > .tab-pane.show.active');
+if(activePane?.id==='sub-home-settings'){
+  if(!getSiteEditorDraft('home').refresh().loaded)await fetchHomeSettings();
+  return;
+}
 if (activePane?.id !== 'sub-sections') return;
 g_siteInitialSectionsRequested = true;
 try {
@@ -654,6 +658,7 @@ const draftAtStart = JSON.stringify(createSectionSnapshot(g_sectionDrafts));
 const revisionAtStart = g_sectionReadRevision;
 const startedAt = performance.now();
 let data;
+if(!getSiteEditorDraft('home').refresh().loaded)void fetchHomeSettings();
 try {data=await sectionRpc('get_site_section_editor_state');}
 catch (error) {
 if(!isSectionEditorCurrent(owner)||revisionAtStart!==g_sectionReadRevision)return false;
@@ -710,7 +715,7 @@ renderSectionSeedHint(`${missingNames} 섹션이 아직 등록되지 않았습�
 renderSectionRows();
 g_siteInitialSectionsRequested = true;
 window.CoopHomeEditorTools?.accepted('sections');
-if (ADMIN_MEMBER_PAGE_SCOPE !== 'documents_admin') void fetchHomeSettings();
+if(g_homeVisualStarted)queueHomePreviewUpdate();
 return true;
 }
 
@@ -1679,20 +1684,41 @@ snapshot:siteEditorFormSnapshot('sub-home-settings')
 };
 }
 
+let previewWaitTimer;
+function showPreviewReadStatus(message,retry){
+ const frame=document.getElementById('site-home-preview-frame');
+ if(!frame)return;
+ let notice=document.getElementById('home-preview-read-status');
+ if(!notice){
+   notice=document.createElement('div');notice.id='home-preview-read-status';
+   notice.className='alert alert-light p-2';notice.setAttribute('role','status');
+   (frame.closest('.home-visual-stage')||frame.parentElement).prepend(notice);
+ }
+ notice.hidden=!message;notice.textContent=message;
+ if(retry){
+   const button=document.createElement('button');button.type='button';button.className='btn btn-outline-secondary ms-2';
+   button.textContent='다시 불러오기';button.onclick=()=>{button.disabled=true;retry();};notice.append(button);
+ }
+}
 async function fetchHomeSettings() {
+const runtime=g_adminMemberRuntime;
 try {
 CoopHomeVisualEditor.mount();
-const runtime=g_adminMemberRuntime;
+if(!getSiteEditorDraft('home').refresh().loaded)showPreviewReadStatus('홈페이지 설정을 불러오는 중입니다.');
 // Do not replace original controls borrowed by a photo/link dialog, even when clean.
 if(getSiteEditorDraft('home').refresh().loaded&&document.querySelector('dialog[open],.modal.show'))return;
 await getSiteEditorDraft('home').load(() => readCurrentHomeSettings(runtime), data => { setHomeSettingsForm(data); bindHomePreviewInputs(); },{reload:true});
-if (!g_homeVisualStarted && getSiteEditorDraft('home').refresh().loaded) {
+if(runtime!==g_adminMemberRuntime||!canAccessAdminMemberTab('site'))return;
+if(!getSiteEditorDraft('home').refresh().loaded)throw Error('HOME_SETTINGS_NOT_READY');
+if (!g_homeVisualStarted) {
 g_homeVisualStarted = true;
-window.setTimeout(() => openHomePreview('hero', { preserveArea:true }), 0);
+window.setTimeout(() => {
+  if(runtime===g_adminMemberRuntime&&canAccessAdminMemberTab('site'))void openHomePreview('hero', { preserveArea:true });
+}, 0);
 }
 } catch (error) {
-CoopSafeLog.error("[fetchHomeSettings] failed:", error);
-myAlert('메인 화면 설정을 불러오지 못했습니다: ' + (error?.message || error), 'warning');
+if(runtime!==g_adminMemberRuntime||!canAccessAdminMemberTab('site'))return;
+showPreviewReadStatus('홈페이지 설정을 불러오지 못했습니다.',fetchHomeSettings);
 }
 }
 
@@ -2099,6 +2125,7 @@ else g_homePreviewChannel.postMessage(message);
 
 let homePreviewAboutPeer=null, homePreviewAboutSent=null;
 function acceptHomePreviewReady(frame,aboutPreview) {
+ window.clearTimeout(previewWaitTimer);showPreviewReadStatus('');
  homePreviewAboutSent=null;
  homePreviewAboutPeer=aboutPreview===true?{frame,src:frame.src}:null;
 }
@@ -2238,10 +2265,10 @@ if (staleNavigation()) return;
 postNavigation(existingFrame,sectionId,sectionPreview);
 return;
 }
-await fetchHomeSettings();
+if(!getSiteEditorDraft('home').refresh().loaded)await fetchHomeSettings();
 if (staleNavigation()) return;
 if (options.preserveArea && document.getElementById('site-home-preview-frame')?.getAttribute('src')) return;
-if (!getSiteEditorDraft('home').refresh().loaded) throw new Error('메인 화면 설정을 먼저 불러와 주세요.');
+if (!getSiteEditorDraft('home').refresh().loaded) return;
 const previewPayload = collectHomeSettingsPayload(true);
 const frame = document.getElementById('site-home-preview-frame');
 const url = getHomePreviewUrl();
@@ -2311,11 +2338,21 @@ const latest = sitePreviewManagedIntent?.owner === previewOwner&&sitePreviewMana
 const area = latest?.area || (Object.hasOwn(CoopHomeDesign.sectionOrder,selected)?selected:'hero');
 postNavigation(frame,area,latest?.sectionPreview===true);
 }, 80);
+window.clearTimeout(previewWaitTimer);
+showPreviewReadStatus('');
+previewWaitTimer=window.setTimeout(()=>{
+ if(previewOwner!==g_adminMemberRuntime||frame.getAttribute('src')!==frameUrl||!canAccessAdminMemberTab('site'))return;
+ showPreviewReadStatus('미리보기를 불러오지 못했습니다.',()=>{
+   if(previewOwner!==g_adminMemberRuntime||!canAccessAdminMemberTab('site'))return;
+   frame.removeAttribute('src');
+   void openHomePreview(currentArea()||'hero',{preserveArea:true});
+ });
+},15000);
 frame.src = frameUrl;
 }
 if (!options.preserveArea&&!sectionPreview) CoopHomeVisualEditor.select(sectionId, false);
 } catch (error) {
-myAlert('미리보기를 열 수 없습니다: ' + (error?.message || error), 'warning');
+showPreviewReadStatus('미리보기를 열 수 없습니다.',()=>void openHomePreview(sectionId,options));
 }
 }
 

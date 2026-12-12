@@ -48,11 +48,22 @@ async function listPackages({signal}={}) {
   const query = scope(
     supabase
       .from('meeting_packages')
-      .select('id,meeting_type,assembly_kind,fiscal_year,title,meeting_number,meeting_date,location,status,published_minute_id,created_at,updated_at'),
+      .select('id,meeting_type,assembly_kind,fiscal_year,title,meeting_number,meeting_date,location,status,published_minute_id,created_at,updated_at,minute:minutes!meeting_packages_published_minute_id_fkey(coop_id,doc_type,status,requires_sign,signer_ids,published_at,signatures:doc_signatures!doc_signatures_minute_id_fkey(coop_id,official_id))'),
     coopId
   ).order('updated_at', { ascending: false });
   const {data,error}=await (signal?query.abortSignal(signal):query);
-  return { data: data || [], error };
+  return { data: (data || []).map(({minute,...row}) => {
+    const assembly=row.meeting_type==='GENERAL_ASSEMBLY';
+    if (!minute || minute.coop_id!==coopId || minute.doc_type!==(assembly?'GENERAL_ASSEMBLY':'MINUTES')) return row;
+    const required=minute.signer_ids || [];
+    const signed=new Set((minute.signatures || []).filter(s=>s.coop_id===coopId && s.official_id).map(s=>s.official_id));
+    // Member assemblies have no official IDs. Their publication trigger checks
+    // the current revision and every assigned member before allowing publication.
+    row.minute_completed=minute.status==='CLOSED' && (minute.requires_sign===false ||
+      (required.length ? required.every(id=>signed.has(id)) : assembly && !!minute.published_at));
+    row.minute_published_at=minute.published_at;
+    return row;
+  }), error };
 }
 
 async function listMeetingHistory() {
