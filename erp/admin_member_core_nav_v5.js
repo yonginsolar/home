@@ -8149,7 +8149,20 @@ function toSafeReturnSummaryNumber(value) {
     return Number.isFinite(number) && number > 0 ? Math.trunc(number) : 0;
 }
 
+function clearMemberPendingSummary() {
+    setText('dash-app-pending','—');
+    document.getElementById('sidebar-app-badge')?.classList.add('hidden');
+}
+function clearMemberReturnSummary() {
+    setText('dash-return-summary','—');
+    for (const id of ['dash-return-breakdown','dash-return-stages','sidebar-return-amount']) setText(id,'');
+    document.getElementById('sidebar-return-badge')?.classList.add('hidden');
+}
 function updateMemberReturnSummary(summary) {
+    if ([summary?.person_count,summary?.expected_amount].some(n=>n==null||n===''||!Number.isFinite(Number(n)))) {
+        markMemberReturnSummaryUnavailable();
+        return;
+    }
     const source = summary && typeof summary === 'object' ? summary : {};
     const personCount = toSafeReturnSummaryNumber(source.person_count);
     const expectedAmount = toSafeReturnSummaryNumber(source.expected_amount);
@@ -8202,6 +8215,7 @@ function fetchMemberReturnSummary() {
     if (memberReturnSummaryRequest?.pending && isCurrentMemberReturnSummaryRead(memberReturnSummaryRequest)) return memberReturnSummaryRequest.promise;
     const request = {owner,revision:++memberReturnSummaryRevision,controller:new AbortController(),pending:true,promise:null};
     memberReturnSummaryRequest = request;
+    clearMemberReturnSummary();
     request.promise = (async () => {
         try {
             const { data, error } = await runAdminMemberRead(() => _supabase.rpc('admin_get_member_return_summary'),request.controller.signal);
@@ -8247,6 +8261,11 @@ async function loadDashboard() {
         return;
     }
     if (adminDashboardRequest?.pending && isCurrentAdminDashboardRead(adminDashboardRequest)) return adminDashboardRequest.promise;
+    invalidateMemberReturnSummaryRead();
+    clearMemberReturnSummary();
+    clearMemberPendingSummary();
+    setText('dashboard-information-breakdown','');
+    setText('dashboard-gender-summary','—');
     const request = {owner,runtime:g_adminMemberRuntime,identity:adminCertificateAuthId,revision:++adminDashboardRevision,
         applicationRevision:applicationListRevision,returnRevision:memberReturnSummaryRevision,controller:new AbortController(),pending:true,promise:null};
     adminDashboardRequest = request;
@@ -17731,6 +17750,7 @@ function fetchApplications({retry=false}={}) {
     const request = {owner,revision:++applicationListRevision,controller:new AbortController(),phase:'loading',
         rows:[],historyState:'idle',exitState:'loading',pending:true,promise:null};
     applicationListRequest = request;
+    clearMemberPendingSummary();
     g_apps = [];
     g_withdrawal_workflows = new Map();
     renderApplicationApprovalResult(owner);

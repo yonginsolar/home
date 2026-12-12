@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.52 | 활성 직책 및 종료·사임 이력 구분 -->
+<!-- Version: v1.0.53 | 활성 직책 및 종료·사임 이력 구분 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.52 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.53 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -3077,6 +3077,7 @@
     document.getElementById('officialShowVoided')?.addEventListener('change',event=>{
       if(event.currentTarget.checked){void loadOfficialVoidHistory(true);return;}
       officialVoidHistory=null;syncOfficialVoidHistory();
+      if(!officialRosterReady)return;
       updateOfficialCategoryTabs(officialRowsCache);
       renderOfficialList();
     });

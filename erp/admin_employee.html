@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.225
+Version: v1.0.226
 Change: 2026-12-12 - 직원 권한 배지와 텔레그램 알림 표시.
 -->
 <html>
@@ -15,7 +15,7 @@ Change: 2026-12-12 - 직원 권한 배지와 텔레그램 알림 표시.
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.225 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.226 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -4856,7 +4856,7 @@ function formatAdminEmployeeTelegramLinkedAt(value) {
     });
 } // End of formatAdminEmployeeTelegramLinkedAt
 
-async function loadTelegramApprovalLinkStatusMap({isReadCurrent = isHrSettingsContextCurrent} = {}) {
+async function loadTelegramApprovalLinkStatusMap({isReadCurrent = isHrSettingsContextCurrent, verifyAccess = false} = {}) {
     const owner = getHrSettingsOwner();
     if (!isReadCurrent(owner)) return false;
     if (employeeTelegramRead.pending && employeeTelegramRead.owner === owner) {
@@ -4872,7 +4872,11 @@ async function loadTelegramApprovalLinkStatusMap({isReadCurrent = isHrSettingsCo
     refreshEmployeeTelegramStatusUi();
     const pending = (async () => {
         try {
-            const {data,error} = await _supabase.rpc('erp_admin_list_telegram_link_statuses');
+            const {data,error} = await window.ERPReadDeadline.run(async signal => {
+                if (verifyAccess) await verifyEmployeeDetailTabAccess(owner,{signal,isCurrent});
+                if (signal.aborted || !isCurrent()) throw new Error('TELEGRAM_STATUS_STALE');
+                return window.ERPReadDeadline.query(_supabase.rpc('erp_admin_list_telegram_link_statuses'),signal);
+            }, {timeoutMs:10000});
             if (!isCurrent()) return false;
             if (error || !Array.isArray(data)) throw new Error('TELEGRAM_STATUS_UNAVAILABLE');
             const next = {};
@@ -4909,15 +4913,7 @@ function refreshEmployeeTelegramStatusUi() {
 async function retryEmployeeTelegramStatus() {
     const owner = getHrSettingsOwner();
     if (!isHrSettingsContextCurrent(owner) || employeeTelegramRead.pending && employeeTelegramRead.isCurrent?.() !== false) return;
-    try {
-        await verifyEmployeeDetailTabAccess(owner);
-        if (isHrSettingsContextCurrent(owner)) await loadTelegramApprovalLinkStatusMap();
-    } catch (_) {
-        if (isHrSettingsContextCurrent(owner)) {
-            employeeTelegramRead.owner = owner; employeeTelegramRead.state = 'error';
-            telegramApprovalLinkStatusMap = {}; refreshEmployeeTelegramStatusUi();
-        }
-    }
+    await loadTelegramApprovalLinkStatusMap({verifyAccess:true});
 }
 function buildEmployeeTelegramStatusHtml(empId) {
     if (employeeTelegramRead.owner !== getHrSettingsOwner() || employeeTelegramRead.state === 'idle'

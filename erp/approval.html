@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.217 | 결재함 탭·양식 선택 안내 정리 -->
+<!-- Version: v1.2.218 | 결재함 탭·양식 선택 안내 정리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.217 | approval.html');</script>
+  <script>console.log('[Version] v1.2.218 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -1954,9 +1954,9 @@
   </section>
   <div id="view-history" class="hidden">
     <div class="input-group mb-3">
-      <input data-erp-query-control type="text" class="form-control" id="searchKeyword" placeholder="제목 또는 내용 검색 (최근 30일 외 문서는 검색 시 조회)" onkeyup="filterHistory()">
+      <input data-erp-query-control type="text" class="form-control" id="searchKeyword" placeholder="제목 또는 내용 검색 (최근 30일 외 문서는 검색 시 조회)" oninput="filterHistory()">
       <button class="btn btn-outline-secondary" type="button" onclick="filterHistory(true)">🔍</button>
-      <button type="button" class="btn btn-outline-success" onclick="exportHistoryCsv()">⬇ CSV</button>
+      <button type="button" class="btn btn-outline-success" id="historyCsv" disabled onclick="exportHistoryCsv()">⬇ CSV</button>
     </div>
     <div class="small text-muted mb-3" id="historyScopeHint">문서보관함 기본 목록은 최근 30일만 표시됩니다. 이전 문서는 검색 시 서버에서 불러옵니다.</div>
     <div class="d-flex flex-wrap gap-2 mb-3" id="historyStatusFilterBar">
@@ -2283,6 +2283,7 @@ let historyProcessFilter = 'ALL';
 let historySearchDebounceTimer = null;
 let historySearchRequestSeq = 0;
 let historySearchActive = false;
+let historyResultKeyword = '', historyRecentPhase = 'idle', historySearchFailed = false;
 let delegationOutgoing = null;
 let delegationIncoming = [];
 let delegationIncomingMap = new Map();
@@ -12682,6 +12683,11 @@ window.onload = async function() {
             document.getElementById(id)?.replaceChildren();
         ++approvalSummaryReadRevision;
         approvalListRequests.clear();
+        resetHistorySearch();
+        ++approvalHistoryReadRevision;
+        historyCache = [];
+        historyRecentPhase = 'idle';
+        document.getElementById('historyCsv')?.setAttribute('disabled','');
         window.ServiceContractApproval?.invalidate?.();
         cancelApprovalDocumentRead({dismiss:true});
         delegatedNoticeReview.clear();
@@ -12710,6 +12716,17 @@ window.onload = async function() {
     window.addEventListener('pagehide',()=>{window.ServiceContractApproval?.invalidate?.();cancelApprovalDocumentRead();});
     if (window.frameElement) new MutationObserver(records => {
         if (window.frameElement?.hidden || records.some(record => record.oldValue === null)) {
+            if (activeApprovalTab==='history' && !historyViewReady()) {
+                resetHistorySearch();
+                if (historyRecentPhase==='loading') {
+                    ++approvalHistoryReadRevision;
+                    approvalListRequests.delete('history');
+                    historyRecentPhase='error';
+                    approvalDataLoadedAt.history=0;
+                }
+                historySearchFailed=Boolean(getHistorySearchKeyword());
+                renderFilteredHistoryList();
+            }
             leaveApprovalDraftReads();
             window.ServiceContractApproval?.pause?.(_supabase);
             cancelApprovalDocumentRead({paused:true});
@@ -13359,8 +13376,10 @@ async function ensureHistoryListLoaded(options = {}) {
     if (!getApprovalListContext(options)()) return null;
     const shouldRender = options?.render !== false;
     const force = options?.force === true;
-    if (!force && hasFreshApprovalData('history')) {
-        if (shouldRender) {
+    if (!force && historyRecentPhase === 'ready' && hasFreshApprovalData('history')) {
+        if (shouldRender && getHistorySearchKeyword() && !historyViewReady()) {
+            filterHistory(true);
+        } else if (shouldRender) {
             renderFilteredHistoryList();
         }
         return {
@@ -15833,6 +15852,7 @@ function decorateTodoDelegation(doc) {
 function switchTab(tab, options = {}) {
     if(['upcoming','confirm'].includes(tab)&&!canOpenApprovalPhase2Tab(tab))return;
     if(activeApprovalTab !== String(tab || 'draft').trim()){
+        if (activeApprovalTab === 'history') resetHistorySearch();
         leaveApprovalDraftReads();
         pauseApprovalEventLeave();
         approvalPhase2?.leave();
@@ -20958,13 +20978,33 @@ function getHistoryArchiveCutoffIso(days = HISTORY_ARCHIVE_DEFAULT_DAYS) {
     return cutoff.toISOString();
 }
 
+function resetHistorySearch() {
+    ++historySearchRequestSeq;
+    clearTimeout(historySearchDebounceTimer);
+    historySearchDebounceTimer = null;
+    historySearchActive = historySearchFailed = false;
+    historyResultKeyword = '';
+    historySearchCache = [];
+}
+
+function historyViewReady() {
+    const key = getHistorySearchKeyword();
+    return key ? historySearchActive && key === historyResultKeyword : historyRecentPhase === 'ready';
+}
+
 function getActiveHistoryBaseList() {
+    if (!historyViewReady()) return [];
     return historySearchActive ? historySearchCache : historyCache;
 }
 
-function setHistoryListLoading(message = 'loading...') {
+function setHistoryListLoading(message = '조회 중…', failed = false) {
+    document.getElementById('historyCsv')?.setAttribute('disabled','');
+    for (const key of ['All','Pending','Done','Rejected','Canceled']) {
+        const badge = document.getElementById('historyCount'+key);
+        if (badge) badge.textContent = '—';
+    }
     const countEl = document.getElementById('historyResultCount');
-    if (countEl) countEl.textContent = '조회 중…';
+    if (countEl) countEl.textContent = failed ? '조회 실패' : '조회 중…';
     const el = document.getElementById('historyList');
     if (el) el.innerHTML = `<div class="p-3 text-center text-muted">${escapeHtml(String(message || 'loading...'))}</div>`;
 }
@@ -21129,33 +21169,24 @@ async function fetchHistoryArchiveDocs(options = {}) {
 }
 
 async function runHistorySearch(keyword, options = {}) {
-    const safeKeyword = String(keyword || '').trim();
-    const shouldRender = options?.render !== false;
-    if (!safeKeyword) {
-        historySearchActive = false;
-        historySearchCache = [];
-        if (shouldRender) renderFilteredHistoryList();
-        return { historyCache };
-    }
-
-    const requestSeq = ++historySearchRequestSeq;
-    const current=getApprovalListContext(options);
-    if (shouldRender) setHistoryListLoading('검색 중...');
+    const ownerCurrent=getApprovalListContext(options);
+    if (!keyword || keyword!==getHistorySearchKeyword() || !ownerCurrent() || activeApprovalTab!=='history') return;
+    resetHistorySearch();
+    const seq=historySearchRequestSeq;
+    const current=()=>seq===historySearchRequestSeq && ownerCurrent() && activeApprovalTab==='history'
+        && keyword===getHistorySearchKeyword();
+    renderFilteredHistoryList();
     try {
-        const searchDocs=await window.ERPReadDeadline.run(signal=>fetchHistoryArchiveDocs({keyword:safeKeyword,signal}),{timeoutMs:12000});
-        if(requestSeq!==historySearchRequestSeq||!current())return {historySearchCache};
-        historySearchCache = searchDocs;
+        const rows=await window.ERPReadDeadline.run(signal=>fetchHistoryArchiveDocs({keyword,signal}),{timeoutMs:12000});
+        if (!current()) return;
+        historySearchCache = rows;
+        historyResultKeyword = keyword;
         historySearchActive = true;
-        if (shouldRender) renderFilteredHistoryList();
-        return { historySearchCache };
-    } catch (error) {
-        if(requestSeq!==historySearchRequestSeq||!current())return {historySearchCache};
-        historySearchActive = false;
-        historySearchCache = [];
-        if (shouldRender) renderFilteredHistoryList();
-        showAlert("문서 검색 실패: " + (error?.message || error));
-        return { historySearchCache };
+    } catch (_) {
+        if (!current()) return;
+        historySearchFailed = true;
     }
+    renderFilteredHistoryList();
 }
 
 async function loadHistoryList(options = {}) {
@@ -21164,13 +21195,17 @@ async function loadHistoryList(options = {}) {
     if (!isCurrent()) return null;
     const pendingRead = options.includePending===false?null:loadPendingSubmissionList(options);
     const shouldRender = options?.render !== false;
-    if (shouldRender) setHistoryListLoading('loading...');
-    const keyword = getHistorySearchKeyword();
+    historyRecentPhase='loading';
+    resetHistorySearch();
+    const seq = historySearchRequestSeq;
+    const visible = () => shouldRender && activeApprovalTab==='history';
+    if (visible()) renderFilteredHistoryList();
     const recentSinceIso = getHistoryArchiveCutoffIso(HISTORY_ARCHIVE_DEFAULT_DAYS);
     try {
         const recentHistoryDocs=await window.ERPReadDeadline.run(signal=>fetchHistoryArchiveDocs({recentSinceIso,signal}),{timeoutMs:12000});
         if (!isCurrent()) return null;
         historyCache = recentHistoryDocs;
+        historyRecentPhase = 'ready';
         markApprovalDataLoaded('history');
         writeApprovalSummaryCache({
             history_count: recentHistoryDocs.length
@@ -21178,18 +21213,15 @@ async function loadHistoryList(options = {}) {
     } catch (error) {
         if (!isCurrent()) return null;
         approvalDataLoadedAt.history = 0;
-        if(shouldRender)setHistoryListLoading('결재 이력을 불러오지 못했습니다. 결재 이력 탭을 다시 눌러 주세요.');
-        await pendingRead;
-        return { pendingSubmissionCache, historyCache };
+        historyCache = [];
+        historyRecentPhase = 'error';
     }
 
-    if (keyword) {
-        await runHistorySearch(keyword,{...options,render:shouldRender});
-    } else {
-        historySearchRequestSeq += 1;
-        historySearchActive = false;
-        historySearchCache = [];
-        if (shouldRender) renderFilteredHistoryList();
+    // A recent-list response never owns a search started after it.
+    if (visible()) {
+        const keyword = getHistorySearchKeyword();
+        if (!keyword) renderFilteredHistoryList();
+        else if (seq===historySearchRequestSeq) await runHistorySearch(keyword, options);
     }
     await pendingRead;
     return { pendingSubmissionCache, historyCache };
@@ -21255,7 +21287,7 @@ function isHistoryWithinPeriod(doc, periodFilter) {
 
 function applyHistoryFilters(list) {
     const safeList = Array.isArray(list) ? list : [];
-    const key = String(document.getElementById("searchKeyword")?.value || '').toLowerCase();
+    const key = getHistorySearchKeyword().toLowerCase();
     const byStatus = safeList.filter(doc => {
         if (historyStatusFilter === 'ALL') return true;
         return mapHistoryStatusGroup(doc?.status) === historyStatusFilter;
@@ -21306,6 +21338,15 @@ function renderHistoryFilterMeta() {
 function renderFilteredHistoryList() {
     const listEl = document.getElementById("historyList");
     if (!listEl) return;
+    if (!historyViewReady()) {
+        if (getHistorySearchKeyword()) return historySearchFailed
+            ? setHistoryListLoading('검색하지 못했습니다. 검색 버튼으로 다시 시도해 주세요.',true)
+            : setHistoryListLoading('검색 중…');
+        return historyRecentPhase==='error'
+            ? setHistoryListLoading('결재 이력을 불러오지 못했습니다. 결재 이력 탭을 다시 눌러 주세요.',true)
+            : setHistoryListLoading();
+    }
+    document.getElementById('historyCsv')?.removeAttribute('disabled');
     const filtered = applyHistoryFilters(getActiveHistoryBaseList());
     renderDocs(listEl, filtered, false);
     renderHistoryFilterMeta();
@@ -21332,26 +21373,19 @@ function onHistoryAdvancedFilterChange() {
 }
 
 function filterHistory(forceImmediate = false) {
-    if (historySearchDebounceTimer) {
-        clearTimeout(historySearchDebounceTimer);
-        historySearchDebounceTimer = null;
-    }
+    resetHistorySearch();
     const keyword = getHistorySearchKeyword();
-    if (!keyword) {
-        historySearchRequestSeq += 1;
-        historySearchActive = false;
-        historySearchCache = [];
-        renderFilteredHistoryList();
-        return;
-    }
-    const runner = () => {
-        runHistorySearch(keyword, { render: true });
-    };
-    if (forceImmediate) runner();
-    else historySearchDebounceTimer = setTimeout(runner, 250);
+    if (!keyword) return renderFilteredHistoryList();
+    if (forceImmediate) return runHistorySearch(keyword);
+    renderFilteredHistoryList();
+    const seq = historySearchRequestSeq;
+    historySearchDebounceTimer = setTimeout(() => {
+        if (seq===historySearchRequestSeq) void runHistorySearch(keyword);
+    }, 250);
 }
 
 function exportHistoryCsv() {
+    if (!historyViewReady()) return;
     const list = applyHistoryFilters(getActiveHistoryBaseList());
     if (!list || list.length === 0) return showAlert("내보낼 데이터가 없습니다.");
 

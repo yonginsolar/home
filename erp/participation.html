@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.10 | 교육 상세 보기와 누적 참석 요약 -->
+<!-- Version: v1.6.11 | 교육 상세 보기와 누적 참석 요약 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -13,7 +13,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.10 | participation.html');</script>
+  <script>console.log('[Version] v1.6.11 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1833,7 +1833,8 @@
       }
       list.innerHTML = rows.map(function(row) {
         const target = Number(row.total_target_count || 0);
-        const attended = Number(row.attended_count || 0);
+        const attended = row.event_type === 'EDUCATION' && (row.attended_count == null || row.attended_count === '' || !Number.isFinite(Number(row.attended_count)))
+          ? '—' : Number(row.attended_count || 0);
         const additionalAttended = Number(row.additional_attended_count || 0);
         const required = Number(row.signature_required_count || 0);
         const signed = Number(row.signature_signed_count || 0);
@@ -2900,12 +2901,10 @@
       bootstrap.Modal.getOrCreateInstance(modal).show();
       const current = () => revision === educationDetailState.revision
         && participationReadStillCurrent(owner) && educationDetailState.open;
-      const timer = setTimeout(() => controller.abort(), 15000);
       try {
-        // The existing server RPC retains its Auth, host, tenant and education permission checks.
         const query = PARTICIPATION_COMMITTEE ? educationCommitteeRpc('get',eventId)
           : educationAdminEditorRpc('get',eventId);
-        const { data, error } = await (query.abortSignal ? query.abortSignal(controller.signal) : query);
+        const { data, error } = await runParticipationRead(signal => window.ERPReadDeadline.query(query,signal), {controller});
         if (!current()) return;
         if (error) throw error;
         const event = data?.event;
@@ -2928,7 +2927,6 @@
         status.textContent = '교육 정보를 불러오지 못했습니다.';
         retry.hidden = false;
       } finally {
-        clearTimeout(timer);
         if (revision === educationDetailState.revision) educationDetailState.controller = null;
       }
     }
@@ -3019,11 +3017,11 @@
       const revision=++educationTemplateRevision;
       const current=()=>revision===educationTemplateRevision&&open===eventOpenRevision&&form===formState&&draft===activeEventDraft
         &&participationReadStillCurrent(owner)&&document.getElementById('eventModal').classList.contains('show');
-      button.classList.add('d-none');status.textContent='양식을 불러오는 중입니다.';
+      button.classList.add('d-none');status.setAttribute('aria-busy','true');status.textContent='양식을 불러오는 중입니다.';
       try{
         if(humanitiesImportState.selectedCourseId){status.textContent='외부 교육을 불러온 초안에는 다른 양식을 덮어쓸 수 없습니다.';return;}
-        const {data,error}=await (PARTICIPATION_COMMITTEE ? educationCommitteeRpc('get',eventId)
-          :educationAdminEditorRpc('get',eventId));
+        const {data,error}=await runParticipationRead(signal=>window.ERPReadDeadline.query(
+          PARTICIPATION_COMMITTEE ? educationCommitteeRpc('get',eventId) :educationAdminEditorRpc('get',eventId),signal));
         const e=data?.event;
         if(!current()||select.value!==eventId)return;
         if(error||!e||String(e.id)!==eventId||e.coop_id!==owner.coopId||e.event_type!=='EDUCATION'||!(Date.parse(e.ends_at)<=Date.now()))throw new Error();
@@ -3048,6 +3046,8 @@
           status.textContent='지난 교육 양식을 불러오지 못했습니다.';
           button.classList.remove('d-none');
         }
+      }finally{
+        if(revision===educationTemplateRevision)status.removeAttribute('aria-busy');
       }
     }
 
@@ -4723,6 +4723,10 @@
       document.getElementById('educationDetailRetry').addEventListener('click', function() {
         openEducationDetail(educationDetailState.eventId);
       });
+      document.getElementById('educationDetailModal').addEventListener('shown.bs.modal', function() {
+        // Bootstrap ignores hide() while the opening transition is still running.
+        if (!educationDetailState.open || window.frameElement?.hidden) bootstrap.Modal.getInstance(this)?.hide();
+      });
       document.getElementById('educationDetailModal').addEventListener('hide.bs.modal', cancelEducationDetailRead);
       document.getElementById('educationDetailModal').addEventListener('hidden.bs.modal', function() {
         const trigger = educationDetailState.trigger;
@@ -4731,6 +4735,7 @@
       document.getElementById('newEventBtn').addEventListener('click', openNewEvent);
       document.getElementById('educationTemplateSource').addEventListener('change',event=>{
         educationTemplateRevision++;
+        document.getElementById('educationTemplateStatus').removeAttribute('aria-busy');
         document.getElementById('copyEducationTemplateBtn').classList.add('d-none');
         document.getElementById('educationTemplateStatus').textContent='';
         if(event.target.value)void copyEducationTemplate();
@@ -4742,6 +4747,17 @@
       document.getElementById('eventModal').addEventListener('change',rememberEventDraft);
       document.getElementById('eventModal').addEventListener('hide.bs.modal',rememberEventDraft);
       const leaveEventDraft=()=>{
+        if(educationDetailState.open){
+          cancelEducationDetailRead();
+          bootstrap.Modal.getInstance(document.getElementById('educationDetailModal'))?.hide();
+        }
+        const status=document.getElementById('educationTemplateStatus');
+        if(status?.hasAttribute('aria-busy')){
+          educationTemplateRevision++;
+          status.removeAttribute('aria-busy');
+          status.textContent='양식 조회가 중단되었습니다.';
+          document.getElementById('copyEducationTemplateBtn').classList.remove('d-none');
+        }
         rememberEventDraft();educationFlowControls?.reset();eventEditorReopen?.cancel();
         cancelEventEditorRead();cancelEducationMaterialsRead(true);clearMemberSearch();cancelStoredAttachmentRead();
         eventDraftVisit++;eventOpenRevision++;sourceReadRevision++;humanitiesLinkReadRevision++;
