@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.7 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.8 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -26,7 +26,7 @@
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.7 | index.html');</script>
+  <script>console.log('[Version] v1.1.8 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-bd51a1841f5c082aa33c45ec8c1923a5" integrity="sha384-OE3YlfvekMcvDqH9moTSz7tGfi4weWd5pof59en2Ogp3e4tIklo4E0redA/gfX7n" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-f34cd302b2643476381553bd695beae0" integrity="sha384-IijaACDgOBDyqy0YS7jbz7Gg5S7huNBUn9DEU3PbZdIZpxBOe86fYDnzqldeqsmL" crossorigin="anonymous" defer></script>
@@ -622,6 +622,7 @@ let landingMenuReads = null;
 const landingFavorites = { key: null, ids: new Set(), confirmed: new Set(), saves: new Map(), tiles: new Map(), divider: null, pending: new Map(), navigation: null };
 let workspaceSwitchContext = null;
 let workspaceSwitchInFlight = false;
+const landingDependenciesReady = new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
 let workspaceHandoffReceiverActive = false;
 
 function normalizeErpBrandName(value) {
@@ -1823,6 +1824,10 @@ function startErpEntry(resumeNext = false) {
     const pending = (async () => {
         const hadAuthCache = hasSupabaseAuthCache();
         const sessionState = await readErpEntry(() => window.ErpRuntimeGuard.getSessionState(_supabase));
+        // Only a verified, signed-out entry may bypass deferred dashboard dependencies.
+        if (sessionState.user || sessionState.error || hadAuthCache || sessionState.reason !== 'auth_required') {
+            await landingDependenciesReady;
+        }
         if (landingLoadSequence !== owner) return;
         if (sessionState.reason === 'auth_required' && hadAuthCache) {
             await recoverFromExpiredSession();
@@ -1917,6 +1922,9 @@ window.onload = function() {
 document.addEventListener('DOMContentLoaded', () => { void window.onload(); }, {once:true});
 
 async function loadUserInfo(user) {
+    const entryOwner = landingLoadSequence;
+    await landingDependenciesReady;
+    if (entryOwner !== landingLoadSequence) return;
     if (currentAuthUser?.id && currentAuthUser.id !== user?.id) return;
     const landingLoad = ++landingLoadSequence;
     currentAuthUser = user || null;
@@ -3786,7 +3794,19 @@ async function logout() {
     });
 }
 
-document.addEventListener('DOMContentLoaded', initCommonModals);
+const standaloneLoginEntry = (() => {
+    if (window !== window.top || workspaceHandoffReceiverActive || location.search || location.hash) return false;
+    try { return !hasSupabaseAuthCache(); } catch { return false; }
+})();
+if (standaloneLoginEntry) {
+    initCommonModals();
+    void window.onload();
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!currentAuthUser && !document.getElementById('loginForm').classList.contains('hidden')) window.ErpWorkspace?.clear();
+    }, {once:true});
+} else {
+    document.addEventListener('DOMContentLoaded', initCommonModals, {once:true});
+}
 document.addEventListener('DOMContentLoaded', () => { void hydrateErpBranding(); });
 </script>
 
