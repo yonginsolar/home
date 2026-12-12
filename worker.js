@@ -496,6 +496,38 @@ function coopcoMemberBanner(request,response,env){
   return changed;
 }
 
+// The build imports only the three public, pre-authentication HTML templates.
+// No response, tenant data, user fields, or headers are shared between requests.
+function entryKind(request,url) {
+  if(request.method!=='GET'||url.search||request.headers.has('range')||
+     request.headers.has('if-match')||request.headers.has('if-unmodified-since')||
+     request.headers.has('if-modified-since')||request.headers.has('if-none-match'))return '';
+  if(COOPCO_HOSTS.has(url.hostname))return url.pathname==='/'?'portal':'';
+  if(url.pathname==='/erp/')return 'erp';
+  const profile=getProfile(url.hostname);
+  return url.pathname==='/'&&isPublic(profile,url.hostname)?'home':'';
+}
+async function entryHtml(kind) {
+  if(kind==='home')return (await import('./index.html')).default;
+  if(kind==='erp')return (await import('./erp/index.html')).default;
+  if(kind==='portal')return (await import('./coopco/index.html')).default;
+}
+async function entryAsset(request,env,kind){
+  if(kind){
+    try{
+      const source=await entryHtml(kind);
+      if(typeof source==='string'&&source.length>0)
+        return new Response(source,{headers:{'Content-Type':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':'20261212.1'}});
+    }catch{ /* Older hosts without template imports keep the static asset path. */ }
+  }
+  return env.ASSETS.fetch(request);
+}
+async function entryAndBrand(request,assetRequest,env,ctx,url) {
+  const kind=entryKind(request,url);
+  const brand=kind?brandForHtml(request,env,ctx):null;
+  const response=await entryAsset(assetRequest,env,kind);
+  return {response,brand};
+}
 async function coopcoRoute(request,env,url){
   const common={'X-Robots-Tag':NOINDEX,'Cache-Control':'no-store'};
   const plain=(value,status)=>new Response(value,{status,headers:{...common,'Content-Type':'text/plain; charset=utf-8'}});
@@ -516,7 +548,7 @@ async function coopcoRoute(request,env,url){
   else if(COOPCO_LAZY_LEGACY.has(url.pathname+url.search)){
     target.pathname=COOPCO_LAZY_LEGACY.get(url.pathname+url.search);target.search='';
   }
-  const response=await env.ASSETS.fetch(new Request(target,{method:request.method}));
+  const response=await entryAsset(new Request(target,{method:request.method}),env,entryKind(request,url));
   if(!response.ok || (page && !(response.headers.get('Content-Type')||'').includes('text/html')))
     return plain('Not Found\n',404);
   const headers=new Headers(response.headers);
@@ -715,9 +747,9 @@ async function routeRequest(request,env,ctx){
   }
   const minuteCard=minuteShareCard(p,url);
   if(p.passThrough&&!minuteCard){
-    const response=await env.ASSETS.fetch(request);
+    const {response,brand}=await entryAndBrand(request,request,env,ctx,url);
     if(request.method!=='GET'||!(response.headers.get('content-type')||'').includes('text/html'))return response;
-    const {value:branding,mode}=await brandForHtml(request,env,ctx);
+    const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
     if(!branding.icon_url){
       if(skipHomeEditor(url)){
         const home=homeScripts(new HTMLRewriter(),url).transform(response);
@@ -751,11 +783,11 @@ async function routeRequest(request,env,ctx){
     const headers=new Headers(request.headers);headers.delete('if-none-match');headers.delete('if-modified-since');
     assetRequest=new Request(request,{method:headRequest?'GET':request.method,headers});
   }
-  const response=await env.ASSETS.fetch(assetRequest),blocked=noIndex(p,hostname,url.pathname);
+  const {response,brand}=await entryAndBrand(request,assetRequest,env,ctx,url),blocked=noIndex(p,hostname,url.pathname);
   if(!(response.headers.get('content-type')||'').toLowerCase().includes('text/html'))return withProfileHeaders(response,p,blocked,headRequest);
   if(headRequest)return withProfileHeaders(response,p,blocked,true,true);
 
-  const {value:branding,mode}=await brandForHtml(request,env,ctx);
+  const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
   const rewritten=homeScripts(new HTMLRewriter(),url)
     .on('head',{element(element){element.prepend(headMetadata(p,url,branding,minuteCard),{html:true});}})
     .on('head title, head link[rel="canonical"], head link[rel*="icon"], head link[rel="alternate"][type="application/rss+xml"], head script[type="application/ld+json"]',new RemoveElement())
