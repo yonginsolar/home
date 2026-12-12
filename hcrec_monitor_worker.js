@@ -10,7 +10,10 @@ const PROFILE = Object.freeze({
 const SOURCE = 'https://minho-kim.github.io/hwaseong-solar-monitor/';
 // Origin cache key for the published JS. Keep in sync with the pinned
 // monitor release; do not pass the visitor's search, headers or cookies.
-const MONITOR_SCRIPT_BUILD = '2975ebb0d4073df117a4b8fb3c930dbde19fe374';
+const MONITOR_SCRIPT_BUILD = '2c0d334f8e6fad71440f0edc6e0222270892e8a0';
+// Keep the previous HTML's cache key while Pages and the edge roll over.
+const PREVIOUS_SCRIPT_VERSION = 'cf-20182ba863c8b6ac6d56be759c3b36f4';
+const PREVIOUS_SCRIPT_BUILD = '2975ebb0d4073df117a4b8fb3c930dbde19fe374';
 const FILES = new Map([
   ['/', 'index.html'], ['/app.js', 'app.js'], ['/styles.css', 'styles.css'],
   ['/favicon.svg', 'favicon.svg'], ['/manifest.webmanifest', 'manifest.webmanifest']
@@ -79,9 +82,11 @@ export default {
 
     // Do not forward incoming cookies, Authorization, query values or URLs.
     // The monitor's browser reads the existing public-only Supabase function directly.
+    const scriptBuild = url.searchParams.get('v') === PREVIOUS_SCRIPT_VERSION
+      ? PREVIOUS_SCRIPT_BUILD : MONITOR_SCRIPT_BUILD;
     const target = url.pathname === '/share.png'
       ? 'https://hcrec.kr/shared/sun_share.png'
-      : SOURCE + file + (file === 'app.js' ? '?build=' + MONITOR_SCRIPT_BUILD : '');
+      : SOURCE + file + (file === 'app.js' ? '?build=' + scriptBuild : '');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
