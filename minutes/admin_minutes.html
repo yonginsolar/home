@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.113
-Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 서명자 창 최신 조회.
+Version: v1.2.114
+Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 선택 업로드.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.113 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.114 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -165,6 +165,15 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         .minute-visual-editor h2,
         .minute-visual-editor h3 { margin: 0.65em 0 0.35em; }
         .minute-visual-editor p { margin: 0.45em 0; }
+        #minutes-past-editor { padding:0 16px; }
+        #past-minute-disclosure > summary {
+            cursor:pointer; padding:13px 0; font-weight:700; font-size:16px;
+            line-height:1.5; color:var(--erp-ui-accent-deep,#1c3a60);
+        }
+        #past-minute-disclosure > summary::marker { color:var(--erp-ui-accent,#264d78); }
+        #past-minute-disclosure > div { padding-bottom:16px; }
+        #minutes-past-editor [hidden] { display:none!important; }
+        #minutes-past-editor input { min-width:0; max-width:100%; }
         .structured-minute-fields {
             margin: 0 0 18px;
             padding: 16px;
@@ -578,7 +587,12 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         </div>
 
         <div class="card" id="minutes-past-editor">
-            <h3 style="margin-top:0;">지난 의사록 업로드</h3>
+          <details id="past-minute-disclosure">
+            <summary>지난 의사록 업로드</summary>
+            <div id="past-minute-standalone" hidden>
+                <a class="btn btn-outline" target="_blank" rel="noopener noreferrer">문서 관리에서 지난 의사록 업로드 ↗</a>
+            </div>
+            <div id="past-minute-fields">
             <div class="input-group">
                 <label>제목</label>
                 <input type="text" id="past-title" class="form-control" placeholder="예: 2024년 제1차 정기총회 의사록">
@@ -602,6 +616,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 <span id="pastMinuteUploadStatus" role="status" hidden></span>
                 <button type="button" id="pastMinuteUploadButton" onclick="uploadPastMinute()" class="btn btn-submit">업로드</button>
             </div>
+            </div>
+          </details>
         </div>
 
         </div>
@@ -2786,9 +2802,102 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             source.value = normalizeVisualEditorHtml(visual.innerHTML);
         }
 
+        // Import only the fragment being pasted. Do not rewrite existing minutes or
+        // application-owned result markers, and never copy clipboard classes or IDs.
+        function compactMinutePaste(data) {
+            const plain = data.getData('text/plain');
+            const rich = data.getData('text/html');
+            const lines = text => text.replace(/\r\n?|[\u2028\u2029]/g,'\n').split('\n')
+                .filter(line => line.trim()).map(escapeHtml).join('<br>');
+            if (!rich) return lines(plain);
+            const template = document.createElement('template');
+            template.innerHTML = rich;
+            const fragment = template.content;
+            if (fragment.querySelector('img')) return ''; // keep native embedded image paste
+            fragment.querySelectorAll('script,style,link,meta,noscript,iframe,object,embed,svg,template,[hidden]').forEach(el=>el.remove());
+            // TextEdit and browser selections can put all lines in a single pre-wrap span.
+            if (/[\n\r\u2028\u2029]/.test(plain) && !fragment.querySelector('br,p,li,table,h1,h2,h3,h4,h5,h6')
+                && fragment.querySelectorAll('div').length <= 1) return lines(plain);
+            const allowed = new Set(['DIV','P','H1','H2','H3','H4','H5','H6','STRONG','B','I','EM','U',
+                'BR','BLOCKQUOTE','OL','UL','LI','TABLE','TBODY','THEAD','TR','TD','TH','A']);
+            for (const node of Array.from(fragment.querySelectorAll('*')).reverse()) {
+                const tag = node.tagName;
+                const heading = /^H[1-6]$/.test(tag);
+                const block = heading || ['DIV','P','BLOCKQUOTE','SECTION','ARTICLE','PRE'].includes(tag);
+                if (block && !node.textContent.replace(/[\s\u200b]/g,'') && !node.querySelector('table')) {
+                    node.remove();
+                    continue;
+                }
+                if (tag === 'PRE' && !node.querySelector('br,div')) {
+                    node.innerHTML = lines(node.textContent);
+                }
+                if (tag === 'SPAN' && /^(bold|[6-9]00)$/.test(node.style.fontWeight)) {
+                    const strong = document.createElement('strong');
+                    strong.append(...node.childNodes);
+                    node.replaceWith(strong);
+                    continue;
+                }
+                if (!block && !allowed.has(tag)) {
+                    node.replaceWith(...node.childNodes);
+                    continue;
+                }
+                const clean = document.createElement(block ? 'div' : tag.toLowerCase());
+                if (block || ['OL','UL','LI'].includes(tag)) {
+                    clean.style.cssText = 'margin:0;line-height:1.5';
+                    if (heading) clean.style.cssText += ';font-weight:700;margin-top:0.4em';
+                }
+                if (tag === 'A') {
+                    const href = safeUrl(node.getAttribute('href'));
+                    if (href) clean.setAttribute('href', href);
+                }
+                if (tag === 'OL' && /^-?\d+$/.test(node.getAttribute('start'))) clean.start = node.start;
+                if (tag === 'TD' || tag === 'TH') {
+                    for (const key of ['colspan','rowspan']) {
+                        const span = node.getAttribute(key);
+                        if (/^[1-9]\d{0,2}$/.test(span)) clean.setAttribute(key,span);
+                    }
+                }
+                clean.append(...node.childNodes);
+                node.replaceWith(clean);
+            }
+            // A pasted <p>…<br></p><p>…</p> already has a paragraph break.
+            for (const br of fragment.querySelectorAll('br')) {
+                let next = br.nextSibling;
+                while (next && next.nodeType === 3 && !next.textContent.trim()) next = next.nextSibling;
+                if (next?.nodeName === 'BR' || (!next && br.parentElement?.matches('div,li'))) br.remove();
+            }
+            if (!fragment.textContent.trim()) return lines(plain);
+            return template.innerHTML.trim();
+        }
+
+        function pasteMinuteBody(event) {
+            const editor = event.currentTarget, data = event.clipboardData;
+            if (event.defaultPrevented || !data || !editor.isContentEditable || data.files.length) return;
+            const selected = window.getSelection();
+            if (!selected?.rangeCount) return;
+            const range = selected.getRangeAt(0);
+            if (!editor.contains(range.commonAncestorContainer)) return;
+            const html = compactMinutePaste(data);
+            if (!html) return;
+            event.preventDefault();
+            // Use the editor's native undo stack and bubbling input event for autosave.
+            if (document.execCommand?.('insertHTML', false, html)) return;
+            const fragment = range.createContextualFragment(html);
+            const end = fragment.lastChild;
+            if (!end) return;
+            range.deleteContents();
+            range.insertNode(fragment);
+            range.setStartAfter(end);
+            range.collapse(true);
+            selected.removeAllRanges();
+            selected.addRange(range);
+            editor.dispatchEvent(new Event('input', {bubbles:true}));
+        }
+
         function initializeMinuteEditEditor() {
             const visual = getMinuteEditVisualEditor();
             if (!visual || visual.dataset.bindMinuteEdit === '1') return;
+            visual.addEventListener('paste', pasteMinuteBody);
             visual.addEventListener('input', syncMinuteEditSourceFromVisual);
             visual.addEventListener('blur', syncMinuteEditSourceFromVisual);
             visual.dataset.bindMinuteEdit = '1';
@@ -2888,6 +2997,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const source = getMinuteHtmlEditor();
             const visual = getMinuteVisualEditor();
             if (!source || !visual) return;
+            visual.addEventListener('paste', pasteMinuteBody);
 
             source.addEventListener('input', () => {
                 if (minuteEditorMode === 'html') syncMinuteVisualFromSource();
@@ -5508,6 +5618,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         function paintMinutesWriteSection(kind, open) {
             const [panel, button] = minutesWriteSections[kind];
             document.getElementById(panel).hidden = !open;
+            if (kind === 'past') document.getElementById('past-minute-disclosure').open = open;
             document.getElementById(button).setAttribute('aria-expanded', String(open));
         }
         function retireMinutesListFirstEditors() {
@@ -5528,7 +5639,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             if (!document.getElementById(tab).classList.contains('active')) return;
             const [panel, button, field] = minutesWriteSections[kind];
             const root = document.getElementById(panel), trigger = document.getElementById(button);
-            const open = forceOpen || root.hidden;
+            const open = forceOpen || root.hidden || (kind === 'past' && !document.getElementById('past-minute-disclosure').open);
             const revision = ++minutesSubTabRevision, owner = minutesWriter();
             if (kind==='new' && open) {
                 trigger.setAttribute('aria-busy','true');
@@ -5569,6 +5680,20 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             } else trigger.focus({preventScroll:true});
         }
         function installMinutesListFirst() {
+            const past = document.getElementById('past-minute-disclosure');
+            const entry = document.getElementById('past-minute-standalone');
+            // A package can only create its own minutes. Keep historical imports unlinked.
+            entry.hidden = !boardRoute;
+            document.getElementById('past-minute-fields').hidden = !!boardRoute;
+            if (boardRoute) {
+                past.open = false;
+                entry.querySelector('a').href = window.CoopRoutes.minutesAdmin({tab:'minutes'}) + '&sub=editor&focus=past';
+            }
+            past.ontoggle = () => {
+                if (!minutesListFirst()) return;
+                document.getElementById('govPastMinute').setAttribute('aria-expanded', String(past.open && !past.closest('[hidden]')));
+                if (past.open) renderAssemblyMaterialUpload('past');
+            };
             if (boardRoute || document.body.matches('[data-board-stage],[data-board-notice]') || minutesListFirst()) return;
             document.body.setAttribute('data-minutes-list-first','');
             document.getElementById('sub-panel-editor').before(document.getElementById('sub-panel-manage'));
