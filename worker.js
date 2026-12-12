@@ -9,13 +9,13 @@ const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_SDK='/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js';
 const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
 const COOPCO_BOOT_ASSETS=new Set([
-  '/shared/coopco_entry_v1.js?v=cf-bf9f5e47257fdef6a0b303b957877348',
+  '/shared/coopco_entry_v1.js?v=cf-55b278567d1689f4acb7d97379181ccb',
   // HOME-PINS begin
   '/shared/theme.js?v=cf-41539b7a71782335ab980165576560ba',
   '/coopco/coopco.css?v=cf-9c03594ff5ea5f74cd569bb9f6bb3e35',
   '/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f',
   '/shared/coop_routes.js?v=cf-67ac717b6c75746f75d74aa5022f89db',
-  '/shared/member_portal_widgets_v2.js?v=cf-4de53a2d549449025f5f79e7963939e8',
+  '/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51',
   '/coopco/coopco_handoff.js?v=cf-5c52b6dbae1285ed22c959808f709c25',
   // HOME-PINS end
   '/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff.js?v=4',
