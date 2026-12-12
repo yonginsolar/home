@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.20
-Change: 2026-08-03 - Complete dark-mode coverage for election states, results, and fixed actions.
+Version: v1.0.21
+Change: 2026-12-13 - Use the published notice or the current round aggregate; retry incomplete reads.
 -->
 <html lang="ko" data-election-ui="vote_login" data-election-role="member">
 <head>
@@ -10,7 +10,7 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>선거 포털</title>
-    <script>console.log('[Version] v1.0.20 | vote_login.html');</script>
+    <script>console.log('[Version] v1.0.21 | vote_login.html');</script>
     <style>
         /* [통합 디자인 시스템] */
         :root {
@@ -246,7 +246,7 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
     </header>
 
     <div class="container">
-        
+        <div id="election-read-status" role="status" style="font-size:15px;padding:16px;text-align:center">선거 정보 조회 중…</div>
         <div id="admin-controls">
             </div>
 
@@ -674,6 +674,48 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
 // ==========================================
     // [1] 초기화 및 라우팅
     // ==========================================
+    async function withinDeadline(request) {
+        let timer;
+        try {
+            return await Promise.race([request, new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('TIMEOUT')), 10000);
+            })]);
+        } finally { clearTimeout(timer); }
+    }
+
+    async function readData(request) {
+        const {data, error, count} = await withinDeadline(request);
+        if (error || (Array.isArray(data) && count != null && count !== data.length)) throw new Error('READ_FAILED');
+        return data;
+    }
+
+    async function readRows(request) {
+        const rows = await readData(request);
+        if (!Array.isArray(rows)) throw new Error('READ_FAILED');
+        return rows;
+    }
+
+    async function start() {
+        const status = document.getElementById('election-read-status');
+        status.textContent = '선거 정보 조회 중…';
+        try {
+            await init();
+            status.hidden = true;
+        } catch (error) {
+            document.getElementById('bottom-bar').style.display = 'none';
+            document.getElementById('detail-view').style.display = 'none';
+            document.getElementById('election-list-view').style.display = 'none';
+            cachedResultData = null;
+            status.textContent = error.message === 'NOT_VISIBLE' ? '선거를 찾을 수 없거나 열람 권한이 없습니다. ' : '선거 정보를 불러오지 못했습니다. ';
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.textContent = '다시 시도';
+            retry.className = 'tab-btn';
+            retry.onclick = start;
+            status.append(retry);
+        }
+    }
+
     async function init() {
         if (!document.getElementById('election-title')) return;
 
@@ -683,8 +725,9 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
         document.getElementById('bottom-bar').style.display = 'none';
 
         // 세션 확인
-        const { data: { session }, error } = await supabase.auth.getSession();
-        if (error || !session) {
+        const { data: { session }, error } = await withinDeadline(supabase.auth.getSession());
+        if (error) throw error;
+        if (!session) {
             showAlert("로그인이 필요합니다.\n메인 관리 페이지로 이동합니다.");
             const params = new URLSearchParams(window.location.search);
             const returnTo = params.get('next') || window.location.href;
@@ -705,7 +748,9 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
             return;
         }
         authUserId = session.user.id;
-        currentCoopId = runtimeCheck.runtime?.coop_id || await getRuntimeCoopId();
+        currentCoopId = runtimeCheck.runtime?.coop_id || await withinDeadline(getRuntimeCoopId());
+        if (!currentCoopId) throw new Error('READ_FAILED');
+        userRole = 'user';
         let storedErpUser = null;
         let storedErpPermissions = [];
         try { storedErpUser = JSON.parse(localStorage.getItem('erp_user') || 'null'); } catch (_) { storedErpUser = null; }
@@ -727,17 +772,15 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
         }
 
         // 사용자 정보 및 권한 로드
-        try {
+        {
             // [신규] membermanage에서 활성 프로필 ID (개인/단체)를 가져옴
-            const targetId = await resolveCurrentMemberProfileId(session.user.id, currentCoopId) || session.user.id;
+            const targetId = await withinDeadline(resolveCurrentMemberProfileId(session.user.id, currentCoopId)) || session.user.id;
 
-            const { data: member, error: memberError } = await scopeByTenant(supabase
+            const member = await readData(scopeByTenant(supabase
                 .from('coop_members')
                 .select('id, name, role, member_id, status, join_date, rrn_display, member_type'))
                 .eq('id', targetId) // email 대신 ID로 조회하도록 수정
-                .maybeSingle();
-
-            if (memberError) throw memberError;
+                .maybeSingle());
 
             if (member) {
                 myInfo = member; // 전역 변수 할당
@@ -746,13 +789,13 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
                 if (member.role === 'admin' || member.role === 'super_admin' || hasErpAdminFallback) {
                     detectedRole = 'admin';
                 } else if (member.member_id) {
-                    const { data: official } = await scopeByTenant(supabase
+                    const official = await readData(scopeByTenant(supabase
                         .from('coop_officials')
                         .select('id'))
                         .eq('member_id', member.member_id)
                         .eq('category', 'election_comm')
                         .eq('status', 'active')
-                        .maybeSingle();
+                        .limit(1).maybeSingle());
                     
                     if (official) detectedRole = 'committee';
                 }
@@ -778,23 +821,6 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
                 document.getElementById('user-greeting').innerText = `${fallbackName}님 (조합원) 환영합니다.`;
             }
             renderAdminControls(userRole);
-        } catch (e) {
-            console.warn("회원 정보 로드 실패:", e);
-            const fallbackName =
-                session.user.user_metadata?.full_name ||
-                session.user.user_metadata?.name ||
-                (session.user.email ? session.user.email.split('@')[0] : '조합원');
-            myInfo = {
-                id: await resolveCurrentMemberProfileId(session.user.id, currentCoopId) || authUserId || null,
-                name: fallbackName,
-                role: null,
-                member_id: null,
-                status: '',
-                join_date: null,
-                rrn_display: '',
-                member_type: null
-            };
-            renderAdminControls(userRole);
         }
 
         // 화면 라우팅
@@ -807,22 +833,10 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
         
         // [신규] 상세 뷰 설정 (데이터 로드 순서 제어)
     async function setupDetailView() {
-        try {
-            document.getElementById('detail-view').style.display = 'block';
-            
-            // 1. 선거 정보 가져오기 (권한 체크 포함)
-            await loadElectionInfo(); 
-
-            // 2. 선거구 및 후보자 정보 가져오기 (무투표 당선 체크용)
-            await loadDistrictsAndCandidates();
-
-            // 3. [핵심] 위 데이터가 다 준비된 후, 버튼 상태 결정
-            await renderDashboardState();
-
-        } catch (e) {
-            console.error(e);
-            showAlert("정보를 불러오는 중 오류가 발생했습니다: " + e.message);
-        }
+        await loadElectionInfo();
+        await loadDistrictsAndCandidates();
+        await renderDashboardState();
+        document.getElementById('detail-view').style.display = 'block';
     }
         // [신규] 대시보드 상태 및 버튼 결정 (무투표 당선 로직 포함)
     async function renderDashboardState() {
@@ -940,7 +954,7 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
             
             document.getElementById('result-view').style.display = 'none';
             renderNominationIntakeOnly();
-            bottomBar.style.display = 'block';
+            bottomBar.style.display = 'none';
 
             infoBox.innerHTML = `ℹ️ <strong>안내:</strong> 현재 후보 등록 접수중이며 후보자 목록은 마감 후 공개됩니다.`;
 
@@ -948,15 +962,15 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
             const memberUuid = myInfo?.id || await resolveCurrentMemberProfileId(authUserId, currentCoopId) || authUserId;
             let myCand = null;
             if (memberUuid) {
-                const { data } = await scopeByTenant(supabase
+                const data = await readData(scopeByTenant(supabase
                     .from('candidates')
                     .select('id, status'))
                     .eq('election_id', electionId)
                     .eq('member_uuid', memberUuid)
-                    .maybeSingle();
+                    .maybeSingle());
                 myCand = data;
             }
-
+            bottomBar.style.display = 'block';
             if (myCand) {
                 mainBtn.innerText = "✅ 내 신청 현황 보기";
                 mainBtn.disabled = false;
@@ -1037,63 +1051,15 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
         }
     }
 
-        async function loadElectionList() {
-            const { data: elections } = await scopeByTenant(supabase.rpc('list_timed_elections').select('*')).neq('status', 'DRAFT').order('created_at', { ascending: false });
-            const container = document.getElementById('election-list-area');
-            
-            const now = new Date();
-            const visibleElections = (elections || []).filter((el) => {
-                const status = String(el?.status || '').toUpperCase();
-                if (canBypassElectionResultWindow()) return true;
-                if (status === 'PUBLISHED' || status === 'ENDED') {
-                    return isElectionResultPubliclyVisible(el, now);
-                }
-                return true;
-            });
 
-            if (!visibleElections.length) {
-                container.innerHTML = '<div style="text-align:center; padding:40px; color:#999;">진행 중인 선거가 없습니다.</div>';
-                return;
-            }
-
-            container.innerHTML = visibleElections.map(el => {
-                let badgeColor = '#999'; let statusText = '준비중';
-                if (el.status === 'OPEN') { badgeColor = '#16a34a'; statusText = '투표중'; }
-                else if (el.status === 'PUBLISHED' || el.status === 'ENDED') { badgeColor = '#2563eb'; statusText = '결과보기'; }
-                else if (el.status === 'CLOSED') {
-                    if (isUncontestedClosedElection(el)) {
-                        badgeColor = '#b45309';
-                        statusText = '확인 중';
-                    } else {
-                        badgeColor = '#dc2626';
-                        statusText = '마감됨';
-                    }
-                }
-                const safeTitle = escapeHtml(el.title || '');
-
-                return `
-                    <div class="election-list-card" style="background:white; padding:15px; margin-bottom:10px; border-radius:10px; border:1px solid #eee; cursor:pointer;" onclick="window.location.href='?id=${el.id}'">
-                        <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
-                            <span style="background:${badgeColor}; color:white; padding:2px 8px; border-radius:12px; font-size:0.75rem;">${statusText}</span>
-                            <span style="font-size:0.8rem; color:#666;">${formatVoteLoginKstDate(el.created_at)}</span>
-                        </div>
-                        <h3 style="margin:0 0 5px 0;">${safeTitle}</h3>
-                        <p style="margin:0; font-size:0.85rem; color:#666;">${getVotePeriodLabel(el)}</p>
-                    </div>
-                `;
-            }).join('');
-        }
-
-// [수정] 선거 정보 로드 및 자격 검증 (Candidates & Voters Logic)
 // [수정] 선거 정보 로드 (UI 제어 로직 제거)
     async function loadElectionInfo() {
-        const { data: election, error } = await scopeByTenant(supabase
+        const election = await readData(scopeByTenant(supabase
             .rpc('list_timed_elections')
             .select('*'))
             .eq('id', electionId)
-            .single();
-
-        if (error || !election) throw new Error("선거 정보 없음");
+            .maybeSingle());
+        if (!election) throw new Error('NOT_VISIBLE');
 
         currentElection = election;
         
@@ -1144,16 +1110,24 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
         }
 
         async function loadDistrictsAndCandidates() {
-            const { data: districts } = await scopeByTenant(supabase.from('districts').select('*')).eq('election_id', electionId).order('name');
-            allDistricts = [...(districts || [])].sort(compareDistrictForDisplay);
-            const { data: candidates } = await scopeByTenant(supabase.from('candidates').select('*')).eq('election_id', electionId).eq('status', 'APPROVED').order('symbol', { ascending: true });
-            allCandidates = sortCandidatesForDisplay(candidates || [], allDistricts);
-            candidatePhotoUrlById = await buildCandidatePhotoUrlMap(allCandidates);
-            renderTabs();
-            if (isNominationIntakePhase()) {
-                renderNominationIntakeOnly();
-                return;
-            }
+        const results = ['PUBLISHED', 'ENDED'].includes(currentElection.status);
+        if (!results && currentElection.status !== 'OPEN' && isNominationIntakePhase()) return;
+        if (results && !canBypassElectionResultWindow() && !isElectionResultPubliclyVisible(currentElection)) return;
+        const [districts, candidates] = await Promise.all([
+            readRows(scopeByTenant(supabase.from('districts').select('*', {count:'exact'}))
+                .eq('election_id', electionId).order('name')),
+            readRows(scopeByTenant(supabase.from('candidates').select(results ? 'id, name, symbol, district_id, status' : '*', {count:'exact'}))
+                .eq('election_id', electionId).eq('status', 'APPROVED').order('symbol', {ascending:true}))
+        ]);
+        allDistricts = [...districts].sort(compareDistrictForDisplay);
+        allCandidates = sortCandidatesForDisplay(candidates, allDistricts);
+        renderTabs();
+        if (results) return;
+        candidatePhotoUrlById = await withinDeadline(buildCandidatePhotoUrlMap(allCandidates)).catch(() => new Map());
+        if (isNominationIntakePhase()) {
+            renderNominationIntakeOnly();
+            return;
+        }
             renderCandidates('ALL');
         }
 
@@ -1272,26 +1246,26 @@ function renderCandidates(filterDistId) {
 
         // 결과 로직은 기존 코드 유지 (생략 없이 동작하도록 포함됨)
         async function loadResults() {
-             const container = document.getElementById('result-content');
-             container.innerHTML = '<div style="text-align:center; padding:30px;"><div class="loader"></div><br>결과 집계 중...</div>';
-             try {
-                 const [distRes, candRes, ballotRes] = await Promise.all([
-                     scopeByTenant(supabase.from('districts').select('id, name, is_common, quota, vote_type')).eq('election_id', electionId).order('name'),
-                     scopeByTenant(supabase.from('candidates').select('id, name, symbol, district_id')).eq('election_id', electionId).eq('status', 'APPROVED'),
-                     scopeByTenant(supabase.from('ballots').select('district_id, candidate_id, choice')).eq('election_id', electionId)
-                 ]);
-                 cachedResultData = { districts: distRes.data || [], candidates: candRes.data || [], ballots: ballotRes.data || [] };
-                 renderResultsUI('ALL');
-             } catch (e) {
-                 console.error(e);
-                 container.innerHTML = `<div style="color:red; text-align:center;">결과 로드 실패: ${escapeHtml(e.message)}</div>`;
-             }
+        const admin = await readData(supabase.rpc('is_election_admin'));
+        let tally = null, noticeId = null;
+        if (admin === true) {
+            tally = await readRows(supabase.rpc('get_election_admin_tally', {p_election_id:electionId}, {count:'exact'}));
+            if (tally.some(row => row.vote_count == null || !Number.isSafeInteger(Number(row.vote_count)) || Number(row.vote_count) < 0)) {
+                throw new Error('INVALID_COUNT');
+            }
+        } else {
+            const snapshot = await readData(scopeByTenant(supabase.from('coop_elected_notice_snapshots').select('notice_id'))
+                .eq('election_id', electionId).eq('status', 'PUBLISHED').order('id', {ascending:false}).limit(1).maybeSingle());
+            if (/^[1-9]\d*$/.test(String(snapshot?.notice_id))) noticeId = snapshot.notice_id;
+        }
+        cachedResultData = {districts:allDistricts, candidates:allCandidates, tally, noticeId};
+        renderResultsUI('ALL');
         }
 
         function renderResultsUI(filterDistId) {
             const container = document.getElementById('result-content');
             if (!cachedResultData) return;
-            const { districts, candidates, ballots } = cachedResultData;
+        const { districts, candidates, tally, noticeId } = cachedResultData;
             let targetDistricts = (filterDistId === 'ALL')
                 ? [...districts].sort(compareDistrictForDisplay)
                 : districts.filter(d => d.id === filterDistId);
@@ -1301,21 +1275,25 @@ function renderCandidates(filterDistId) {
                 return;
             }
 
-            let html = '';
+        let html = noticeId ? `<p><a class="tab-btn" href="/minutes/minutes_view?portal=1&amp;noticeId=${noticeId}">당선인 공고문 보기</a></p>` : '';
             targetDistricts.forEach(dist => {
                 const distCands = [...candidates.filter(c => c.district_id === dist.id)].sort(compareCandidateBySymbol);
-                const distBallots = ballots.filter(b => b.district_id === dist.id);
+            const distBallots = (tally || []).filter(row => row.district_id === dist.id);
                 const quota = dist.quota || 1;
                 const isBinary = dist.vote_type === 'BINARY';
 
-                html += `<div class="result-card"><div class="result-header"><span>${dist.name}</span><span class="badge-quota">${isBinary ? '찬반 투표' : `${quota}인 선출`}</span></div>`;
+                html += `<div class="result-card"><div class="result-header"><span>${escapeHtml(dist.name)}</span><span class="badge-quota">${isBinary ? '찬반 투표' : `${quota}인 선출`}</span></div>`;
 
                 const distSummary = buildElectionVoteSummary([dist], distCands);
                 const distState = distSummary.states[0]?.state || DISTRICT_VOTE_STATE.NO_CANDIDATE;
 
-                if (distState === DISTRICT_VOTE_STATE.BINARY) {
+            if (tally === null && ![DISTRICT_VOTE_STATE.NO_CANDIDATE, DISTRICT_VOTE_STATE.UNCONTESTED].includes(distState)) {
+                html += noticeId ? '<p>당선인 공고문에서 결과를 확인해주세요.</p>' : '<p>현재 열람할 수 있는 당선인 공고문이 없습니다.</p>';
+            } else if (distState === DISTRICT_VOTE_STATE.BINARY) {
                     let counts = { 'AGREE': 0, 'DISAGREE': 0 }; let total = 0;
-                    distBallots.forEach(b => { if(counts[b.choice] !== undefined) { counts[b.choice]++; total++; } });
+                distBallots.forEach(b => {
+                    if (Object.hasOwn(counts, b.choice)) { counts[b.choice] += Number(b.vote_count); total += Number(b.vote_count); }
+                });
                     const agreePct = total ? ((counts.AGREE / total) * 100).toFixed(1) : 0;
                     const disagreePct = total ? ((counts.DISAGREE / total) * 100).toFixed(1) : 0;
                     html += `<div style="padding:20px;">
@@ -1349,18 +1327,18 @@ function renderCandidates(filterDistId) {
                 } else {
                     const voteCounts = {}; let totalVotes = 0;
                     distCands.forEach(c => voteCounts[c.id] = 0);
-                    distBallots.forEach(b => { if(b.candidate_id && voteCounts[b.candidate_id] !== undefined) { voteCounts[b.candidate_id]++; totalVotes++; } });
+                distBallots.forEach(b => {
+                    if (Object.hasOwn(voteCounts, b.candidate_id)) { voteCounts[b.candidate_id] += Number(b.vote_count); totalVotes += Number(b.vote_count); }
+                });
                     const scored = distCands.map(c => ({ ...c, count: voteCounts[c.id], percent: totalVotes ? ((voteCounts[c.id] / totalVotes) * 100).toFixed(1) : 0 }));
-                    const winnersByVote = [...scored]
-                        .sort((a, b) => (b.count - a.count) || compareCandidateBySymbol(a, b))
-                        .filter((r) => r.count > 0)
-                        .slice(0, quota);
-                    const winnerIdSet = new Set(winnersByVote.map((r) => r.id));
+                const ranked = [...scored].filter(r => r.count > 0).sort((a,b) => b.count - a.count);
+                // 동점으로 정원 경계가 갈릴 때 기호만으로 당선인을 결정하지 않는다.
+                const winnerIdSet = new Set(ranked.slice(0, quota).filter(r => r.count !== ranked[quota]?.count).map(r => r.id));
                     const results = [...scored].sort(compareCandidateBySymbol);
                     html += `<table class="result-table"><tbody>`;
                     results.forEach((r, idx) => {
                         const isWinner = winnerIdSet.has(r.id);
-                        html += `<tr class="${isWinner ? 'winner-row' : ''}"><td style="width:40%; padding-left:15px;"><div style="font-weight:bold;">${isWinner ? '👑 ' : ''} ${r.name}</div><div style="font-size:0.75rem; color:#9ca3af;">기호 ${r.symbol || '-'}</div></td><td style="text-align:right; font-weight:bold;">${r.count}표</td><td style="padding-right:15px;"><div class="bar-bg"><div class="bar-fill" style="width:${r.percent}%; background:${isWinner ? '#2563eb' : '#cbd5e1'}"></div></div><div style="font-size:0.7rem; text-align:right;">${r.percent}%</div></td></tr>`;
+                        html += `<tr class="${isWinner ? 'winner-row' : ''}"><td style="width:40%; padding-left:15px;"><div style="font-weight:bold;">${isWinner ? '👑 ' : ''} ${escapeHtml(r.name)}</div><div style="font-size:0.75rem; color:#9ca3af;">기호 ${escapeHtml(r.symbol || '-')}</div></td><td style="text-align:right; font-weight:bold;">${r.count}표</td><td style="padding-right:15px;"><div class="bar-bg"><div class="bar-fill" style="width:${r.percent}%; background:${isWinner ? '#2563eb' : '#cbd5e1'}"></div></div><div style="font-size:0.7rem; text-align:right;">${r.percent}%</div></td></tr>`;
                     });
                     html += `</tbody></table><div class="result-summary" style="padding:10px; text-align:right; font-size:0.8rem; background:#f8fafc;">총 투표수: ${totalVotes}표</div>`;
                 }
@@ -1378,11 +1356,11 @@ function renderCandidates(filterDistId) {
         document.getElementById('status-badge').style.display = 'none';
         
         // 투표 목록 조회 (DRAFT 제외)
-        const { data: elections } = await scopeByTenant(supabase
-            .rpc('list_timed_elections')
+        const elections = await readRows(scopeByTenant(supabase
+            .rpc('list_timed_elections', {}, {count:'exact'})
             .select('*'))
             .neq('status', 'DRAFT')
-            .order('created_at', { ascending: false });
+            .order('created_at', { ascending: false }));
 
         const container = document.getElementById('election-list-area');
         
@@ -1451,7 +1429,7 @@ function renderCandidates(filterDistId) {
                         <span style="font-size:0.8rem; color:#94a3b8;">등록일: ${created}</span>
                     </div>
                     
-                    <h3 style="margin:0 0 6px 0; font-size:1.1rem; color:#1e293b;">${el.title}</h3>
+                    <h3 style="margin:0 0 6px 0; font-size:1.1rem; color:#1e293b;">${escapeHtml(el.title)}</h3>
                     
                     <div style="display:flex; align-items:center; gap:5px; font-size:0.85rem; color:#64748b;">
                         <span>${isUncontestedClosedElection(el) ? '📌 선거 상태:' : '📅 투표 기간:'}</span>
@@ -1461,7 +1439,7 @@ function renderCandidates(filterDistId) {
             `;
         }).join('');
     } // End of setupListView
-        init();
+    start();
     </script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 </body>

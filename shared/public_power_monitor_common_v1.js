@@ -95,6 +95,7 @@
     let inFlight = null;
     let timer = null;
     let lastLoaded = 0;
+    let dayTimer = null, snapshot = null, renderedDay = '', refreshFailed = false;
     let hasData = false;
     let interval = 180000;
     let disposed = false;
@@ -229,7 +230,32 @@
         fragment.append(cell);
       });
       container.replaceChildren(fragment);
-        hasData = true;
+      hasData = true;
+      snapshot = data;
+      renderedDay = today;
+      scheduleDayBoundary();
+    }
+
+    // A calendar boundary is a display change, not another collection or fetch.
+    function scheduleDayBoundary() {
+      global.clearTimeout(dayTimer);
+      if (!snapshot || disposed || doc.hidden) return;
+      const day = 86400000;
+      const untilMidnight = day - ((Date.now() + 9 * 3600000) % day);
+      dayTimer = global.setTimeout(syncDay, untilMidnight + 1);
+    }
+    function syncDay() {
+      if (disposed || !snapshot || doc.hidden) return;
+      if (renderedDay === kstDay(Date.now())) return scheduleDayBoundary();
+      const buttons = [...container.querySelectorAll('.public-plant-card-action')];
+      const focusIndex = buttons.indexOf(doc.activeElement);
+      const message = statusMessage.textContent;
+      render(snapshot);
+      if (refreshFailed) {
+        statusMessage.textContent = message;
+        options.onGenerationMonthsIssue?.(true);
+      }
+      if (focusIndex >= 0) container.querySelectorAll('.public-plant-card-action')[focusIndex]?.focus({preventScroll:true});
     }
 
     const sectionsVisible = () => [status, portfolio].some(el => el && !el.hidden
@@ -243,6 +269,7 @@
     }
     function refresh(force) {
       if (disposed) return Promise.resolve();
+      if (snapshot && renderedDay !== kstDay(Date.now())) syncDay();
       if (inFlight) return inFlight;
       if (!force && hasData && Date.now() - lastLoaded < interval) return Promise.resolve();
       inFlight = (async () => {
@@ -259,6 +286,8 @@
             // A successful empty response can mean publication was withdrawn.
             // Do not keep a formerly public snapshot after that response.
             hasData = false;
+            snapshot = null;
+            global.clearTimeout(dayTimer);
             lastLoaded = 0;
             link.hidden = true; link.removeAttribute('href');
             throw new Error('PUBLIC_MONITOR_RESPONSE_INVALID');
@@ -266,9 +295,11 @@
           link.href=href;link.hidden=false;
           interval = Math.max(180, Math.min(3600, Number(data.refresh_seconds) || 180)) * 1000;
           render(data);
+          refreshFailed = false;
           lastLoaded = Date.now();
         } catch (_) {
           if (disposed) return;
+          refreshFailed = true;
           options.onGenerationMonthsIssue?.(hasData);
           statusMessage.textContent = hasData ? '갱신이 지연되어 마지막으로 확인한 자료를 보여드립니다.'
             : '발전 현황을 불러오지 못했습니다.';
@@ -286,14 +317,20 @@
       });
       return inFlight;
     }
-    const onVisible = () => { if (!doc.hidden && sectionsVisible()) refresh(); };
-    const onPageHide = () => global.clearTimeout(timer);
+    const onVisible = () => {
+      if (doc.hidden) { global.clearTimeout(dayTimer); return; }
+      syncDay();
+      if (sectionsVisible()) refresh();
+    };
+    const onPageHide = () => { global.clearTimeout(timer); global.clearTimeout(dayTimer); };
     const onPageShow = () => { schedule(); onVisible(); };
     doc.addEventListener('visibilitychange', onVisible);
     global.addEventListener('pagehide', onPageHide);
     global.addEventListener('pageshow', onPageShow);
     function destroy() {
       disposed = true;
+      snapshot = null;
+      global.clearTimeout(dayTimer);
       global.clearTimeout(timer);
       doc.removeEventListener('visibilitychange', onVisible);
       global.removeEventListener('pagehide', onPageHide);

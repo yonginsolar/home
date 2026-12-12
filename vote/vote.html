@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.15
-Change: 2026-10-19 - Distinguish ballot selection from submitting a vote.
+Version: v1.0.16
+Change: 2026-12-13 - Freeze the confirmed ballot and recheck round participation on missing receipts.
 -->
 <html lang="ko" data-election-ui="vote" data-election-role="member">
 <head>
@@ -10,7 +10,7 @@ Change: 2026-10-19 - Distinguish ballot selection from submitting a vote.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>조합원 투표소</title>
-    <script>console.log('[Version] v1.0.14 | vote.html');</script>
+    <script>console.log('[Version] v1.0.16 | vote.html');</script>
     <link rel="stylesheet" href="style.css">
    <style>
 /* =========================================
@@ -476,7 +476,21 @@ function safeUrl(value, options = {}) {
         return map;
     }
 
-    const service = new ElectionService();
+    async function withinDeadline(request) {
+        let timer;
+        try {
+            return await Promise.race([request, new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('TIMEOUT')), 10000);
+            })]);
+        } finally { clearTimeout(timer); }
+    }
+
+    let service = new ElectionService();
+    let sending = false;
+    function freezeBallot(locked) {
+        ballotArea.inert = locked;
+        voteBtn.disabled = locked || !selectedValue;
+    }
 
     // 상태 변수
     let currentElection = null;
@@ -494,7 +508,9 @@ function safeUrl(value, options = {}) {
 
     async function initPage() {
         try {
-            const user = await service.initialize();
+            const nextService = new ElectionService();
+            const user = await withinDeadline(nextService.initialize());
+            service = nextService;
             if (!user) {
                 window.location.href = `../membermanage.html?next=${encodeURIComponent(window.location.href)}`;
                 return;
@@ -517,8 +533,9 @@ function safeUrl(value, options = {}) {
 
             let elections;
             try {
+                const rows = await withinDeadline(service.getActiveElections());
                 const now = Date.now();
-                elections = (await service.getActiveElections() || []).filter(election => isBallotOpen(election, now));
+                elections = rows.filter(election => isBallotOpen(election, now));
             } catch (_) {
                 loadingScreen.style.display = 'none';
                 voteContainer.classList.add('active');
@@ -546,7 +563,9 @@ function safeUrl(value, options = {}) {
             renderElectionList(elections);
 
         } catch (error) {
-            alertAndClose('오류: ' + error.message);
+            loadingScreen.style.display = 'none';
+            voteContainer.classList.add('active');
+            renderVoteEntryUnavailable(error.message === 'TIMEOUT' ? '조합원 확인이 지연되고 있습니다.' : error.message, true);
         }
     }
 
@@ -623,7 +642,7 @@ async function loadElection(election) {
 
         try {
             // 1. 모든 투표용지 정보 가져오기
-            const allBallots = await service.getMyBallotList(election.id, Number(election.current_round || 1));
+            const allBallots = await withinDeadline(service.getMyBallotList(election.id, Number(election.current_round || 1)));
 
             // 2. 실제 투표가 필요한 선거구(BINARY/경선) 중 미투표만 필터링
             pendingBallots = allBallots.filter(b => b.requiresVoting && !b.hasVoted);
@@ -652,12 +671,12 @@ async function loadElection(election) {
             await loadNextBallot();
 
         } catch (error) {
-            console.error(error);
+
             if (error.message.includes('배정되지')) {
                 // 권한 없는 경우도 즉시 퇴장
                  alertAndClose(`[${election.title}]에는 투표 권한이 없습니다.`);
             } else {
-                alertAndClose('오류 발생: ' + error.message);
+                renderVoteEntryUnavailable('투표용지를 불러오지 못했습니다.', true);
             }
         }
     }
@@ -724,7 +743,7 @@ async function loadNextBallot() {
                 return;
             }
 
-            const candidatePhotoMap = await buildCandidatePhotoUrlMap(info.candidates || []);
+            const candidatePhotoMap = await withinDeadline(buildCandidatePhotoUrlMap(info.candidates || [])).catch(() => new Map());
 
             info.candidates.forEach(cand => {
                 const card = document.createElement(info.isUncontested ? 'div' : 'button');
@@ -814,87 +833,49 @@ async function loadNextBallot() {
         }
     }
 
-// [수정] 투표 버튼 클릭 이벤트 리스너 (전체 교체)
-voteBtn.addEventListener('click', () => {
-
-    // 1. 무투표 당선인 경우 (확인 버튼 클릭 시)
-    if (currentBallot && currentBallot.isUncontested) {
-        // [변경 핵심] 단순히 넘어가지 않고, 서버에 '확인(CONFIRM)' 기록을 남깁니다.
-        // 무투표 확인은 별도의 '정말 투표하시겠습니까?' 팝업 없이 진행해도 무방하나,
-        // 오클릭 방지를 위해 UI UX 일관성을 고려해 처리 상태를 보여줍니다.
-
-        const confirmMsg = "당선자 정보를 확인하였으며, 이에 동의하십니까?";
-
-        showConfirm(confirmMsg, async () => {
-            try {
-                voteBtn.innerText = '처리중...';
-                voteBtn.disabled = true;
-
-                // 무투표 확인용 페이로드 구성
-                const payload = {
-                    electionId: currentElection.id,
-                    districtId: currentBallot.district_id,
-                    round: currentElection.current_round || 1,
-                    candidateId: null,      // 후보 선택 아님
-                    choice: 'CONFIRM'       // [DB 수정 필요] 새로 추가한 상태값
-                };
-
-                // 서버 전송 (이 과정이 있어야 재진입 시 '투표 완료'로 인식됨)
-                await service.submitVote(payload);
-
-                // 성공 시 목록에서 제거하고 다음으로 이동
-                pendingBallots.shift();
-                await loadNextBallot();
-
-            } catch (e) {
-                showModal('오류', '처리에 실패했습니다: ' + e.message);
-                voteBtn.disabled = false;
-                voteBtn.innerText = '확인 (무투표 당선)';
-                voteBtn.className = 'btn-uncontested'; // 버튼 스타일 복구
-            }
-        });
-
-        return; // 일반 투표 로직 실행 방지
-    }
-
-    // 2. 일반 투표인 경우 (기존 로직 유지)
-    if (!selectedValue) return;
-
-    const isCandidateVote = currentBallot.district.vote_type === 'CANDIDATE';
-    const isLastVote = pendingBallots.length === 1;
-
-    const confirmMsg = isLastVote
-        ? "정말 투표하시겠습니까? 투표 후에는 수정할 수 없습니다."
-        : "이 투표를 제출하고 '다음 투표'로 이동하시겠습니까?";
-
-    showConfirm(confirmMsg, async () => {
+    // 제출 직후의 조회·다음 용지 표시 실패를 투표 실패로 처리하지 않는다.
+    async function sendBallot(payload) {
+        if (sending) return;
+        sending = true;
+        voteBtn.innerText = '투표 처리 중…';
         try {
-            voteBtn.innerText = '처리중...';
-            voteBtn.disabled = true;
-
-            const payload = {
-                electionId: currentElection.id,
-                districtId: currentBallot.district_id,
-                round: currentElection.current_round || 1,
-                candidateId: isCandidateVote ? selectedValue : null,
-                choice: !isCandidateVote ? selectedValue : null
-            };
-
-            // 투표 제출
-            await service.submitVote(payload);
-
-            // 성공 시 목록에서 제거하고 다음으로 이동
+            try {
+                await withinDeadline(service.submitVote(payload));
+            } catch {
+                voteBtn.innerText = '참여 기록 확인 중…';
+                const rows = await withinDeadline(service.getMyBallotList(payload.electionId, Number(payload.round)));
+                const recorded = rows.some(row => row.district_id === payload.districtId && row.hasVoted);
+                if (!recorded) {
+                    renderVoteEntryUnavailable('이번 회차의 투표 완료 여부를 확인하지 못했습니다. 참여 기록을 다시 확인해주세요.', true);
+                    return;
+                }
+            }
             pendingBallots.shift();
             await loadNextBallot();
-
-        } catch (e) {
-            showModal('오류', e.message);
-            voteBtn.disabled = false;
-            voteBtn.innerText = '투표하기';
-            voteBtn.className = 'btn-submit'; // 버튼 스타일 복구
+        } catch {
+            renderVoteEntryUnavailable('참여 기록과 남은 투표용지를 다시 확인해주세요.', true);
+        } finally {
+            sending = false;
+            ballotArea.inert = false;
         }
+    }
+
+    voteBtn.addEventListener('click', () => {
+        if (!currentBallot || !selectedValue || sending || ballotArea.inert || voteBtn.disabled) return;
+        const candidate = currentBallot.district.vote_type === 'CANDIDATE';
+        const payload = {
+            electionId: currentElection.id,
+            districtId: currentBallot.district_id,
+            round: Number(currentElection.current_round || 1),
+            candidateId: candidate ? selectedValue : null,
+            choice: candidate ? null : selectedValue
+        };
+        const message = pendingBallots.length === 1
+            ? '정말 투표하시겠습니까? 투표 후에는 수정할 수 없습니다.'
+            : '이 투표를 제출하고 \'다음 투표\'로 이동하시겠습니까?';
+        freezeBallot(true);
+        showConfirm(message, () => void sendBallot(payload));
     });
-}); // End of voteBtn Event Listener
 
 
         function showCompleteScreen() {
@@ -928,11 +909,17 @@ voteBtn.addEventListener('click', () => {
             btnOk.innerText = '네, 투표합니다';
             modalOverlay.style.display = 'flex';
             btnOk.onclick = () => {
+                btnOk.onclick = null;
+                btnCancel.onclick = null;
                 modalOverlay.style.display = 'none';
                 onConfirm();
             };
             btnCancel.onclick = () => {
+                btnOk.onclick = null;
+                btnCancel.onclick = null;
                 modalOverlay.style.display = 'none';
+                freezeBallot(false);
+                voteBtn.focus();
             };
         }
 

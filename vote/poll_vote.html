@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.2
-Change: 2026-10-19 - Explain missing poll information without blaming the participant.
+Version: v1.0.3
+Change: 2026-12-13 - Verify ambiguous submissions and respect the revote setting.
 -->
 <html lang="ko" data-election-ui="poll_vote" data-election-role="member">
 <head>
@@ -10,7 +10,7 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>선호도 투표</title>
-    <script>console.log('[Version] v1.0.2 | poll_vote.html');</script>
+    <script>console.log('[Version] v1.0.3 | poll_vote.html');</script>
     <style>
         :root {
             --bg: #f3f6fb;
@@ -76,7 +76,7 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
     </section>
 
     <section class="panel">
-        <div id="statusBox" class="status-box"></div>
+        <div id="statusBox" class="status-box" role="status"></div>
         <div id="optionWrap" class="option-list"></div>
         <div class="actions">
             <button class="btn primary" type="button" id="submitButton" disabled>제출하기</button>
@@ -87,7 +87,7 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
 <script type="module">
     import { PreferencePollService, derivePreferencePollPhase } from './PreferencePollService.js';
 
-    const service = new PreferencePollService();
+    let service;
     const urlParams = new URLSearchParams(window.location.search || '');
     const pollId = String(urlParams.get('id') || '').trim();
     const titleEl = document.getElementById('pollTitle');
@@ -144,27 +144,34 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
         statusBoxEl.innerHTML = `<strong>${escapeHtml(title)}</strong><div class="helper">${escapeHtml(message).replace(/\n/g, '<br>')}</div>`;
     }
 
+    async function withinDeadline(request) {
+        let timer;
+        try {
+            return await Promise.race([request, new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('TIMEOUT')), 10000);
+            })]);
+        } finally { clearTimeout(timer); }
+    }
+
+    function finalSubmission() {
+        return currentPayload?.current_revision > 0 && currentPayload.poll.allow_revote === false;
+    }
+
     function updateSubmitButton() {
         const poll = currentPayload?.poll || {};
-        const phase = derivePreferencePollPhase(poll);
-        const choiceCount = selectedIds.size;
-        const minChoices = Number(poll.min_choices || 1);
-        const maxChoices = Number(poll.max_choices || 1);
-        const isEditable = phase === 'OPEN';
-        const isValid = choiceCount >= minChoices && choiceCount <= maxChoices;
-        submitButtonEl.disabled = !(isEditable && isValid);
-        submitButtonEl.textContent = currentPayload?.current_revision > 0 ? '선택 수정 제출' : '선택 제출';
-        if (globalThis.ExpoRuntimeBridge) {
-            submitButtonEl.disabled = globalThis.ExpoRuntimeBridge.status?.().stopped === true || expoPollSubmitting || (!expoPollUncertain && !(isEditable && isValid));
-            if (expoPollUncertain) submitButtonEl.textContent = '제출 결과 확인';
-        }
+        const valid = selectedIds.size >= Number(poll.min_choices || 1) && selectedIds.size <= Number(poll.max_choices || 1);
+        const open = derivePreferencePollPhase(poll) === 'OPEN';
+        submitButtonEl.disabled = !!globalThis.ExpoRuntimeBridge?.status?.().stopped || expoPollSubmitting ||
+            (!expoPollUncertain && (!open || !valid || finalSubmission()));
+        submitButtonEl.textContent = expoPollSubmitting ? '처리 중…' : expoPollUncertain ? '제출 결과 확인'
+            : finalSubmission() ? '제출 완료' : currentPayload?.current_revision > 0 ? '선택 수정 제출' : '선택 제출';
     }
 
     function renderOptions() {
         optionWrapEl.innerHTML = '';
         const poll = currentPayload?.poll || {};
         const phase = derivePreferencePollPhase(poll);
-        const editable = phase === 'OPEN' && (!globalThis.ExpoRuntimeBridge || (!globalThis.ExpoRuntimeBridge.status?.().stopped && !expoPollSubmitting && !expoPollUncertain));
+        const editable = phase === 'OPEN' && !finalSubmission() && !globalThis.ExpoRuntimeBridge?.status?.().stopped && !expoPollSubmitting && !expoPollUncertain;
         const maxChoices = Number(poll.max_choices || 1);
         const options = Array.isArray(currentPayload?.options) ? currentPayload.options : [];
 
@@ -185,7 +192,7 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
                     <small>${selected ? '현재 선택됨' : '선택하지 않음'}</small>
                 </div>
             `;
-            if (globalThis.ExpoRuntimeBridge) card.querySelector('input').addEventListener('change', event => {
+            card.querySelector('input').addEventListener('change', event => {
                 const input = event.currentTarget, optionId = String(option.id || '');
                 if (!editable || !optionId) { input.checked = selectedIds.has(optionId); return; }
                 if (!input.checked) selectedIds.delete(optionId);
@@ -195,34 +202,43 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
                 card.querySelector('small').textContent = input.checked ? '현재 선택됨' : '선택하지 않음';
                 preserveExpoSelection(); updateSubmitButton();
             });
-            else card.addEventListener('click', (event) => {
-                if (!editable) return;
-                event.preventDefault();
-                const optionId = String(option.id || '').trim();
-                if (!optionId) return;
-                if (selectedIds.has(optionId)) {
-                    selectedIds.delete(optionId);
-                } else {
-                    if (selectedIds.size >= maxChoices) {
-                        setStatusMessage('선택 개수 제한', `이 투표에서는 최대 ${maxChoices}개까지만 선택할 수 있습니다.`);
-                        return;
-                    }
-                    selectedIds.add(optionId);
-                }
-                renderOptions();
-            });
+
             optionWrapEl.appendChild(card);
         });
         updateSubmitButton();
     }
 
+    let boundaryTimer;
+    function watchPhase() {
+        clearTimeout(boundaryTimer);
+        const poll = currentPayload?.poll;
+        if (!poll) return;
+        const phase = derivePreferencePollPhase(poll);
+        const label = '상태 ' + phase;
+        if (phaseChipEl.textContent !== label) {
+            phaseChipEl.textContent = label;
+            if (!expoPollSubmitting && !expoPollUncertain) {
+                if (phase === 'OPEN') setStatusMessage('지금 참여할 수 있습니다', '원하는 옵션을 고른 뒤 제출해주세요.');
+                else setStatusMessage('투표가 종료되었습니다', '더 이상 제출할 수 없습니다.');
+            }
+            renderOptions();
+        }
+        if (!['OPEN','READY'].includes(phase)) return;
+        const next = phase === 'READY' ? poll.start_at : poll.actual_closed_at || poll.end_at;
+        if (next && Number.isFinite(Date.parse(next))) {
+            boundaryTimer = setTimeout(watchPhase, Math.min(2147483647, Math.max(1, Date.parse(next) - Date.now() + 1)));
+        }
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) watchPhase(); });
+
     async function loadPoll({restoreDraft = true} = {}) {
         if (!pollId) {
-            setStatusMessage('투표 정보 확인', '투표 정보를 찾지 못했습니다. 목록에서 다시 선택해 주세요.');
-            optionWrapEl.innerHTML = '<div class="empty-box">투표 정보를 찾을 수 없습니다.</div>';
+            setStatusMessage('투표 정보 확인', '목록에서 투표를 다시 선택해주세요.');
             return;
         }
-        currentPayload = await service.getPortalPoll(pollId);
+        const payload = await withinDeadline(service.getPortalPoll(pollId));
+        if (String(payload?.poll?.id).toLowerCase() !== pollId.toLowerCase() || !Array.isArray(payload.options)) throw new Error('POLL_UNAVAILABLE');
+        currentPayload = payload;
         const poll = currentPayload?.poll || {};
         const phase = derivePreferencePollPhase(poll);
         titleEl.textContent = poll.title || '무제 선호도 투표';
@@ -234,6 +250,8 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
 
         if (phase === 'READY') {
             setStatusMessage('아직 시작 전입니다', '정해진 시작 시각이 되면 자동으로 열립니다.');
+        } else if (phase === 'OPEN' && finalSubmission()) {
+            setStatusMessage('제출 완료', '이 투표는 다시 제출할 수 없습니다.');
         } else if (phase === 'OPEN') {
             setStatusMessage(
                 currentPayload?.current_revision > 0 ? '이미 제출한 내용이 있습니다' : '지금 참여할 수 있습니다',
@@ -244,76 +262,98 @@ Change: 2026-10-19 - Explain missing poll information without blaming the partic
         } else {
             setStatusMessage('투표가 종료되었습니다', currentPayload?.current_revision > 0 ? '내 제출 내역은 저장되어 있습니다. 결과는 관리자만 확인할 수 있습니다.' : '이 투표는 종료되었습니다.');
         }
-        if (restoreDraft) restoreExpoSelection();
+        if (restoreDraft && !finalSubmission()) restoreExpoSelection();
+        else if (restoreDraft) preserveExpoSelection();
+        watchPhase();
         renderOptions();
     }
 
-    async function submitVote() {
-        if (globalThis.ExpoRuntimeBridge && (expoPollSubmitting || globalThis.ExpoRuntimeBridge.status?.().stopped)) return;
-        if (globalThis.ExpoRuntimeBridge && expoPollUncertain) {
-            const intent = expoPollUncertain;
-            expoPollSubmitting = true; updateSubmitButton();
-            try {
-                await loadPoll({restoreDraft:false});
-                const actual = [...selectedIds].sort().join(',');
-                if (Number(currentPayload?.current_revision) >= intent.revision + 1 && actual === [...intent.options].sort().join(',')) {
-                    expoPollUncertain = null; setStatusMessage('제출 완료','저장된 선택 내용을 확인했어요.');
-                } else {
-                    selectedIds = new Set(intent.options);
-                    setStatusMessage('제출 결과 확인','아직 같은 선택의 저장 결과를 확인하지 못했어요. 잠시 후 다시 확인해주세요.');
-                }
-            } catch (_) { setStatusMessage('제출 결과 확인','결과를 불러오지 못했어요. 잠시 후 다시 확인해주세요.'); }
-            finally { expoPollSubmitting = false; renderOptions(); preserveExpoSelection(); }
-            return;
-        }
-        const poll = currentPayload?.poll || {};
-        const phase = derivePreferencePollPhase(poll);
-        if (phase !== 'OPEN') return;
-        let expoCommitted = false;
+    async function verifySubmission() {
+        const intent = expoPollUncertain;
         try {
-            if (globalThis.ExpoRuntimeBridge) {
-                expoPollSubmitting = true;
-                expoPollUncertain = {revision:Number(currentPayload?.current_revision || 0),options:[...selectedIds]};
-                preserveExpoSelection();
-                renderOptions();
-            }
-            submitButtonEl.disabled = true;
-            submitButtonEl.textContent = '제출 중...';
-            await service.submitPortalBallot({ pollId, optionIds: [...selectedIds] });
-            expoCommitted = !!globalThis.ExpoRuntimeBridge;
             await loadPoll({restoreDraft:false});
+            if (Number(currentPayload.current_revision) > intent.revision) {
+                expoPollUncertain = null;
+                if ([...selectedIds].sort().join(',') === [...intent.options].sort().join(',')) {
+                    setStatusMessage('제출 완료', '저장된 선택 내용을 확인했습니다.');
+                } else {
+                    setStatusMessage('제출 내역 확인', '다른 선택이 저장되어 있습니다. 최신 제출 내역을 확인해주세요.');
+                }
+            } else {
+                selectedIds = new Set(intent.options);
+                setStatusMessage('제출 결과 확인', '아직 저장 여부를 확인하지 못했습니다. 잠시 후 다시 확인해주세요.');
+            }
+        } catch {
+            setStatusMessage('제출 결과 확인', '결과를 불러오지 못했습니다. 잠시 후 다시 확인해주세요.');
+        }
+    }
+
+    async function submitVote() {
+        updateSubmitButton();
+        if (submitButtonEl.disabled) return;
+        expoPollSubmitting = true;
+        try {
+            if (expoPollUncertain) {
+                updateSubmitButton();
+                await verifySubmission();
+                return;
+            }
+            const intent = {revision:Number(currentPayload.current_revision || 0), options:[...selectedIds]};
+            expoPollUncertain = intent;
+            preserveExpoSelection();
+            renderOptions();
+            submitButtonEl.textContent = '제출 중…';
+            const receipt = await withinDeadline(service.submitPortalBallot({pollId, optionIds:intent.options}));
+            if (receipt?.ok !== true || !(Number(receipt.revision_no) > intent.revision)) {
+                await verifySubmission();
+                return;
+            }
+            currentPayload.current_revision = Number(receipt.revision_no);
+            currentPayload.selected_option_ids = intent.options;
             expoPollUncertain = null;
-            setStatusMessage('제출 완료', '선택 내용을 저장했습니다. 기간 안에는 다시 수정 제출할 수 있습니다.');
+            setStatusMessage('제출 완료', finalSubmission() ? '선택 내용을 저장했습니다.' : '선택 내용을 저장했습니다. 기간 안에는 다시 수정 제출할 수 있습니다.');
         } catch (error) {
-            if (globalThis.ExpoRuntimeBridge) {
-                if (!expoCommitted && ['22023','22P02','42501','PT403','PT409','P0001','23505','23514'].includes(String(error.code || ''))) expoPollUncertain = null;
-                if (globalThis.ExpoRuntimeBridge.status?.().stopped) { setStatusMessage('체험을 마쳤어요','작성한 선택은 화면에서 확인할 수 있어요.'); return; }
-                setStatusMessage(expoCommitted ? '제출 완료' : expoPollUncertain ? '제출 결과 확인' : '제출하지 못했어요',
-                    expoCommitted ? '선택은 저장했어요. 화면 갱신은 제출 결과 확인을 눌러 다시 확인해주세요.'
-                        : expoPollUncertain ? '처리 결과를 확인하지 못했어요. 제출 결과 확인을 눌러 저장 여부만 확인해주세요.' : error.message || '선택 내용을 확인해주세요.');
-            } else setStatusMessage('제출 실패', error.message || '투표를 제출하지 못했습니다.');
+            if (globalThis.ExpoRuntimeBridge?.status?.().stopped) {
+                setStatusMessage('체험을 마쳤어요','작성한 선택은 화면에서 확인할 수 있어요.');
+            } else if (['22023','22P02','42501','PT403','PT409','P0001','23505','23514'].includes(String(error?.code || ''))) {
+                if (String(error.message).includes('POLL_REVOTE_NOT_ALLOWED')) await verifySubmission();
+                else {
+                    expoPollUncertain = null;
+                    setStatusMessage('제출하지 못했습니다', '투표 기간과 선택 내용을 확인해주세요.');
+                }
+            } else {
+                setStatusMessage('제출 결과 확인', '저장 여부를 확인하고 있습니다.');
+                await verifySubmission();
+            }
         } finally {
-            if (globalThis.ExpoRuntimeBridge) { expoPollSubmitting = false; renderOptions(); preserveExpoSelection(); }
-            updateSubmitButton();
+            expoPollSubmitting = false;
+            renderOptions();
+            preserveExpoSelection();
         }
     }
 
+    submitButtonEl.addEventListener('click', submitVote);
     async function boot() {
-        const memberContext = await service.initializeMemberContext();
-        if (!memberContext?.user) {
-            setStatusMessage('로그인 필요', '로그인 후 다시 시도해주세요.');
-            optionWrapEl.innerHTML = '<div class="empty-box">로그인이 필요합니다.</div>';
-            return;
+        optionWrapEl.textContent = '불러오는 중…';
+        try {
+            const client = new PreferencePollService();
+            const memberContext = await withinDeadline(client.initializeMemberContext());
+            if (!memberContext?.user) {
+                setStatusMessage('로그인 필요', '로그인 후 다시 시도해주세요.');
+                optionWrapEl.textContent = '';
+                return;
+            }
+            service = client;
+            await loadPoll();
+        } catch {
+            titleEl.textContent = '선호도 투표';
+            descEl.textContent = '';
+            setStatusMessage('조회 실패', '선호도 투표를 불러오지 못했습니다.');
+            optionWrapEl.innerHTML = '<button type="button" class="btn">다시 시도</button>';
+            optionWrapEl.querySelector('button').onclick = boot;
         }
-        submitButtonEl.addEventListener('click', submitVote);
-        await loadPoll();
     }
-
-    boot().catch((error) => {
-        console.error('poll_vote boot failed:', error);
-        setStatusMessage('화면 준비 실패', error.message || '선호도 투표 화면을 불러오지 못했습니다.');
-        optionWrapEl.innerHTML = '<div class="empty-box">화면을 준비하지 못했습니다.</div>';
-    });
+    boot();
 </script>
 </body>
 </html>
