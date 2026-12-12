@@ -8,7 +8,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-    <script>console.log('[Version] v1.0.14 | sign_login.html');</script>
+    <script>console.log('[Version] v1.0.15 | sign_login.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -441,7 +441,7 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
                 ]);
                 const currentUser = sessionResult?.data?.session?.user || null;
 
-                if (shouldOfferKakaoLink(currentUser)) {
+                if (!linkedMinuteDestination() && shouldOfferKakaoLink(currentUser)) {
                     localStorage.setItem('sign_post_login_next', getNextTarget());
                     showView('linkReadyView');
                     return;
@@ -583,8 +583,14 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
             }
         }
 
+        function linkedMinuteDestination() {
+            const dest = new URL(getNextTarget());
+            return dest.origin === location.origin && /^\/minutes\/minutes_sign(?:\.html)?$/.test(dest.pathname)
+                && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(dest.searchParams.get('minuteId') || '')
+                ? dest.href : '';
+        }
         function continueToSign() {
-            const nextTarget = localStorage.getItem('sign_post_login_next') || getNextTarget();
+            const nextTarget = linkedMinuteDestination() || localStorage.getItem('sign_post_login_next') || getNextTarget();
             localStorage.removeItem('sign_post_login_next');
             window.location.replace(normalizeDest(nextTarget));
         }

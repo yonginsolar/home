@@ -31,7 +31,7 @@ Change: Keep signature filters available while verifying a retryable list read.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명</title>
-    <script>console.log('[Version] v1.2.44 | minutes_sign.html');</script>
+    <script>console.log('[Version] v1.2.45 | minutes_sign.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -636,6 +636,9 @@ Change: Keep signature filters available while verifying a retryable list read.
             return String(params.get('minuteId') || params.get('id') || '').trim();
         })();
         let autoOpenedRequestedMinute = false;
+        let directListPending = false;
+        const linkedMinute = !auditReportList && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestedMinuteId);
+        const isMinute = doc => ['MINUTES','GENERAL_ASSEMBLY'].includes(doc?.doc_type);
         let myAssignedMemberDocuments = new Map();
         let signListRead=null, signListUi=null, signListRows=[], signListState='loading';
         let signListAccessCurrent=()=>true, telegramLinkRead=0;
@@ -733,6 +736,8 @@ Change: Keep signature filters available while verifying a retryable list read.
                 signatureChoice.clear(); myAuthId=null; detailRequestVersion++;
                 stopSignListRead();telegramLinkRead++;
                 signListRows=[];myAssignedMemberDocuments.clear();
+                clearLinkedMinute();
+                myOfficialRows=[];myOfficialIds=[];myOfficialId=null;mySealUrl=null;
                 document.getElementById('detail-panel').classList.add('hidden');
                 document.getElementById('list-panel').style.display='block';
                 renderListError('로그인 상태가 바뀌었습니다. 전자서명함을 다시 열어 주세요.');
@@ -952,7 +957,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         function resolveSignerIdsForDoc(doc, officials) {
             const safeOfficials = Array.isArray(officials) ? officials : [];
             const explicitSignerIds = normalizeOfficialIds(doc?.signer_ids);
-            if (explicitSignerIds.length > 0) return explicitSignerIds;
+            if (explicitSignerIds.length > 0 || isMinute(doc)) return explicitSignerIds;
 
             const docType = String(doc?.doc_type || '').toUpperCase();
             const directors = sortDirectorOrder(safeOfficials.filter(isDirectorRole));
@@ -1405,6 +1410,13 @@ Change: Keep signature filters available while verifying a retryable list read.
             } catch (_) {} // The original same-origin document link still works.
         });
 
+        function clearLinkedMinute() {
+            currentMinuteDoc=null;currentMinuteId=null;auditOriginalContent='';
+            alreadySignedOnce=false;forceSignedOnce=false;
+            for (const id of ['detail-title','detail-meta','detail-content','signatures-list','detail-status'])
+                document.getElementById(id)?.replaceChildren();
+            clearMinuteAttachments();
+        }
         function showList() {
             if (auditEditing) return showToast('감사보고서 수정 내용을 먼저 저장하거나 취소해 주세요.');
             signatureChoice.close();
@@ -1418,6 +1430,8 @@ Change: Keep signature filters available while verifying a retryable list read.
             document.getElementById('detail-panel').classList.add('hidden');
             document.getElementById('list-panel').style.display = 'block';
             setDetailModePill(false);
+            clearLinkedMinute();
+            if (directListPending) { directListPending=false; void loadSignList(); }
         }
         window.showList = showList;
 
@@ -1604,7 +1618,7 @@ Change: Keep signature filters available while verifying a retryable list read.
                         docs=docs.filter(doc=>{
                             const signerIds=resolveSignerIdsForDoc(doc,officials);
                             const relevantIds=normalizeOfficialIds(getAllMyOfficialIdsForDocFallback(doc));
-                            return signerIds.length===0||signerIds.some(id=>relevantIds.includes(String(id)));
+                            return (!isMinute(doc)&&signerIds.length===0)||signerIds.some(id=>relevantIds.includes(String(id)));
                         });
                         const signed=array(await MinutesService.listSignaturesForMinutes(docs.map(doc=>doc.id),{signal}));
                         return {docs,signed};
@@ -1633,7 +1647,8 @@ Change: Keep signature filters available while verifying a retryable list read.
                 signListState=failures.some(part=>part.reason?.code==='ERP_READ_TIMEOUT')?'delayed':failures.length?'error':'ready';
                 renderSignList();
                 if (requestedMinuteId&&!autoOpenedRequestedMinute&&detailRequestVersion===detailAtEntry){
-                    const match=targets.find(target=>String(target?.id||'')===requestedMinuteId);
+                    const match=targets.find(target=>String(target?.id||'')===requestedMinuteId
+                        && (!linkedMinute || !isMinute(target) || !!window.ExpoRuntimeBridge));
                     if(match||signListState==='ready'){
                         autoOpenedRequestedMinute=true;
                         if(match?.id)await openDocumentById(match.id);
@@ -1649,9 +1664,17 @@ Change: Keep signature filters available while verifying a retryable list read.
             }
         }
 
-        window.addEventListener('pagehide',()=>{stopSignListRead();telegramLinkRead++;});
+        window.addEventListener('pagehide',()=>{
+            stopSignListRead();telegramLinkRead++;
+            if (linkedMinute) {
+                detailRequestVersion++;signatureDisplayVersion++;signatureChoice.clear();
+                document.getElementById('detail-panel').classList.add('hidden');
+                clearLinkedMinute();
+            }
+        });
         window.addEventListener('pageshow',event=>{
-            if(event.persisted&&signListState==='loading')void loadSignList();
+            if(event.persisted&&linkedMinute) location.reload();
+            else if(event.persisted&&signListState==='loading')void loadSignList();
         });
 
         function captureMinuteDetail() {
@@ -1663,7 +1686,43 @@ Change: Keep signature filters available while verifying a retryable list read.
                 && !window.frameElement?.hidden && !document.getElementById('detail-panel').classList.contains('hidden');
         }
 
-async function openDocumentById(id) {
+        async function openLinkedMinute() {
+            const owner=myAuthId,version=++detailRequestVersion;
+            stopSignListRead();
+            const request=signListRead=new AbortController();
+            const current=()=>signListRead===request && owner===myAuthId && version===detailRequestVersion && signListAccessCurrent();
+            const panel=document.getElementById('list-panel');
+            panel.style.display='block';
+            signListUi=null;
+            const loading=document.createElement('p');
+            loading.setAttribute('role','status');loading.textContent='의사록을 불러오는 중…';
+            panel.replaceChildren(loading);
+            try {
+                const {data:doc,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+                    supabase.rpc('get_minute_link_context',{p_minute_id:requestedMinuteId}),signal),{signal:request.signal});
+                if(!current())return;
+                if(error)throw error;
+                if(!doc){
+                    // Older audit report and other non-minute links use the existing assignment list.
+                    if(!new URLSearchParams(location.search).has('review')) return loadSignList();
+                    renderListError('이 의사록을 열람할 권한이 없거나 현재 열람할 수 없습니다.');
+                    return;
+                }
+                if(!isMinute(doc)||doc.id!==requestedMinuteId||!doc.coop_id)throw Error('INVALID_MINUTE');
+                if(doc.member_person)myAssignedMemberDocuments.set(doc.id,doc);
+                autoOpenedRequestedMinute=true;directListPending=true;
+                await openDocumentById(doc.id,doc);
+            } catch (_) {
+                if(!current())return;
+                renderListError('의사록을 불러오지 못했습니다.');
+                const retry=document.createElement('button');
+                retry.type='button';retry.className='btn-back';retry.textContent='다시 불러오기';
+                retry.onclick=()=>void openLinkedMinute();
+                panel.append(retry);
+            } finally { if(signListRead===request)signListRead=null; }
+        }
+
+        async function openDocumentById(id, linkedDoc=null) {
             if (auditEditing) return showToast('감사보고서 수정 내용을 먼저 저장하거나 취소해 주세요.');
             setSignedReturnActions();
             signatureChoice.close();
@@ -1671,12 +1730,12 @@ async function openDocumentById(id) {
             const requestVersion = ++detailRequestVersion;
             pendingDetailVersion = requestVersion;
             const authId = myAuthId;
-            const current = () => requestVersion === detailRequestVersion && authId === myAuthId && !window.frameElement?.hidden;
+            const current = () => requestVersion === detailRequestVersion && authId === myAuthId && signListAccessCurrent() && !window.frameElement?.hidden;
             signatureDisplayVersion++;
             clearMinuteAttachments();
             clearSubmittedAuditPacket();
             try {
-                const { data: doc, error } = myAssignedMemberDocuments.has(id)?
+                const { data: doc, error } = linkedDoc ? {data:linkedDoc} : myAssignedMemberDocuments.has(id)?
                     await memberPortal('sign_read',id):await MinutesService.getMinuteById(id);
                 if (!current()) return;
                 if (error) throw error;
@@ -1710,7 +1769,7 @@ async function openDocumentById(id) {
 
                 await updateSignStatus(doc);
                 if (!current()) return;
-                if(!doc.member_person)await renderDocumentSignatures(doc);
+                if(!doc.member_person&&!doc.review_only)await renderDocumentSignatures(doc);
                 if (!current()) return;
 
                 prepareSubmittedAuditPacket(doc,current);
@@ -1718,6 +1777,15 @@ async function openDocumentById(id) {
                 document.getElementById('detail-panel').classList.remove('hidden');
             } catch (err) {
                 if (!current()) return;
+                if(linkedDoc){
+                    clearLinkedMinute();
+                    renderListError('의사록을 열지 못했습니다.');
+                    const retry=document.createElement('button');
+                    retry.type='button';retry.className='btn-back';retry.textContent='다시 불러오기';
+                    retry.onclick=()=>void openLinkedMinute();
+                    document.getElementById('list-panel').append(retry);
+                    return;
+                }
                 console.error('minutes_sign openDocumentById error:', err);
                 showToast('문서 내용을 불러오지 못했습니다.');
             } finally {
@@ -1784,6 +1852,13 @@ async function openDocumentById(id) {
             if (cancelAuditBtn) cancelAuditBtn.style.display = 'none';
             btn.style.display = 'inline-flex';
 
+            if (doc.review_only || (isMinute(doc) && !doc.member_person
+                && !normalizeOfficialIds(doc.signer_ids).some(id=>myOfficialIds.includes(id)))) {
+                btn.style.display='none';
+                setDetailModePill(true,'열람 전용');
+                statusEl.innerText='열람 전용 의사록입니다.';
+                return;
+            }
             if (!doc.requires_sign || doc.doc_type === 'NOTICE') {
                 statusEl.innerText = '이 문서는 서명 대상이 아닙니다.';
                 btn.innerText = '서명 대상 아님';
@@ -2158,6 +2233,8 @@ async function openDocumentById(id) {
         window.handleSign = async () => {
             const view = captureMinuteDetail();
             if (!view.minuteId || !minuteDetailCurrent(view)) return;
+            if (currentMinuteDoc?.review_only || (isMinute(currentMinuteDoc) && (currentMinuteDoc.status!=='OPEN'
+                || (!currentMinuteDoc.member_person && !normalizeOfficialIds(currentMinuteDoc.signer_ids).includes(String(myOfficialId)))))) return;
             if (auditEditing) return showToast('감사보고서 수정 내용을 먼저 저장하거나 취소해 주세요.');
             if (String(currentMinuteDoc?.doc_type || '').toUpperCase() === 'AUDIT_REPORT'
                 && !auditOverallOpinionIsReady(currentMinuteDoc?.content || '')) {
@@ -2200,7 +2277,7 @@ async function openDocumentById(id) {
         let signatureCancelPending = null;
         window.cancelSignature = async () => {
             const view = captureMinuteDetail();
-            if (!view.minuteId || !minuteDetailCurrent(view) || signatureCancelPending || auditEditing || myOfficialIds.length === 0) return;
+            if (!view.minuteId || !minuteDetailCurrent(view) || currentMinuteDoc?.review_only || signatureCancelPending || auditEditing || myOfficialIds.length === 0) return;
             signatureCancelPending = view;
             const current = () => minuteDetailCurrent(view);
             try {
@@ -2278,7 +2355,8 @@ async function openDocumentById(id) {
                     if (!runtimeCheck.ok) return;
                 }
                 if(scope&&!scope.isCurrent())return;
-                await loadSignList();
+                if(linkedMinute && !window.ExpoRuntimeBridge) await openLinkedMinute();
+                else await loadSignList();
             } catch (err) {
                 console.error('minutes_sign init error:', err);
                 renderListError('전자서명 화면을 초기화하지 못했습니다. 잠시 후 다시 시도해주세요.');

@@ -19,7 +19,7 @@ Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 �
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.114 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.115 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -1750,6 +1750,26 @@ Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 �
         function buildSignatureLoginUrl() {
             return new URL('./sign_login.html', window.location.href).toString();
         } // End of buildSignatureLoginUrl
+
+        // Copy an ID only. The recipient's session, not the sender, decides what opens.
+        function reviewableMinute(m) {
+            return m?.requires_sign === true && ['MINUTES','GENERAL_ASSEMBLY'].includes(m.doc_type)
+                && ['OPEN','CLOSED'].includes(m.status) && m.meeting_outcome !== 'NOT_HELD';
+        }
+        async function copyMinuteLink(id) {
+            if (!minutesListOwner?.userId || !reviewableMinute(minutesCache.get(id))) return;
+            const here = new URL(location.origin);
+            if (here.hostname.startsWith('erp.')) here.hostname = here.hostname.replace(/^erp\./,'www.');
+            const url = window.CoopRoutes.signature({id,origin:here.origin});
+            if (!url) return;
+            try {
+                await navigator.clipboard.writeText(url+'&review=1');
+                showToast('의사록 열람·서명 링크를 복사했습니다.');
+            } catch (_) {
+                showToast('링크를 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해 주세요.');
+            }
+        }
+        let reviewTarget = new URLSearchParams(location.search).get('reviewDue');
 
         window.copySignatureLoginLink = async () => {
             try {
@@ -6320,6 +6340,8 @@ Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 �
 
                         <div class="btn-group">
                             <button onclick="openMinutePreview('${m.id}')" class="btn btn-gray">🔎 미리보기</button>
+                            ${reviewableMinute(m) && (!boardRoute || ['signature','minutes','meeting','publish'].includes(boardRoute.stage))
+                                ? '<button type="button" data-minute-link class="btn btn-outline">열람·서명 링크 복사</button>' : ''}
                             ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">✏️ 문구 수정</button>` : ''}
                             ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">👥 서명자 수정</button>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button data-minute-attachment-upload="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentUpload)" class="btn btn-gray">📎 첨부 업로드</button><button data-minute-attachment-choose="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentChoose,true)" class="btn btn-gray" hidden>다른 파일 선택</button><span data-minute-append-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
@@ -6338,6 +6360,13 @@ Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 �
                     </div>
                 `;
                 container.insertAdjacentHTML('beforeend', html);
+                const copyLink = container.lastElementChild.querySelector('[data-minute-link]');
+                if (copyLink) copyLink.onclick = () => copyMinuteLink(m.id);
+                if (copyLink && reviewTarget === m.id) {
+                    reviewTarget = null;
+                    container.lastElementChild.scrollIntoView({block:'center'});
+                    copyLink.focus({preventScroll:true});
+                }
                 renderMinuteStateControls(container.lastElementChild,request.owner);
             }
             renderMinuteAttachmentControls();
