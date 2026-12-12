@@ -2,14 +2,38 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.220
-Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개 여부를 ERP 표시 영역 설정에 연결.
+Version: v1.0.221
+Change: 2026-12-12 - 공개 메뉴와 첫 화면 구성 준비를 병렬로 시작.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
 <head>
+  <meta charset="utf-8">
   <link rel="preconnect" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co" crossorigin>
-<script defer fetchpriority="high" onload="document.dispatchEvent(new Event('home-design-ready'))" src="/shared/home_initial_v1.js?v=cf-9d15d6cf82ba0a8e111509ce31e1d9a8" integrity="sha384-k4Kz8azAh+5VW1V4fkmzfrkiPpHcondJeLymI3FpLa0DJ7Rh1xVQkLuBALQTFWi1" crossorigin="anonymous"></script>
+  <script>
+    const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
+    // Start the one public, host-scoped read while the rest of the document
+    // and login SDK are in flight. Never reuse a response across navigations.
+    const directHomeEntry = window === window.top && new URLSearchParams(location.search).get('home_preview') !== '1';
+    let firstPublicMenu = (() => {
+        if (!directHomeEntry || location.protocol !== 'https:' || location.hostname === 'localhost' ||
+            location.hostname === '127.0.0.1' || location.hostname === '[::1]') return null;
+        const host = location.hostname.toLowerCase().replace(/[.]$/, '');
+        const controller = new AbortController();
+        const deadline = setTimeout(() => controller.abort(), 3200);
+        return fetch(SUPABASE_URL + '/rest/v1/rpc/get_public_home_menu_snapshot', {
+            method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
+            headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'x-public-host': host, 'content-type': 'application/json' },
+            signal: controller.signal, body: '{}'
+        }).then(async response => {
+            if (!response.ok) return {status:response.status, error:new Error('PUBLIC_MENU_UNAVAILABLE')};
+            return {data:await response.json()};
+        }).catch(() => ({error:new Error('PUBLIC_MENU_UNAVAILABLE'), status:0}))
+          .finally(() => clearTimeout(deadline));
+    })();
+  </script>
+  <link rel="preload" as="script" fetchpriority="high" href="/shared/home_initial_v1.js?v=cf-9d15d6cf82ba0a8e111509ce31e1d9a8" integrity="sha384-k4Kz8azAh+5VW1V4fkmzfrkiPpHcondJeLymI3FpLa0DJ7Rh1xVQkLuBALQTFWi1" crossorigin="anonymous">
 
 
 
@@ -17,7 +41,7 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.220 | index.html');</script>
+<script>console.log('[Version] v1.0.221 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -34,7 +58,6 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
     console.log('%c버그를 찾으시면 사무국으로 꼭 연락 주세요.. 제발...', 'color:#ef4444;font-size:13px;font-weight:800;');
   })();
 </script>
-  <meta charset="utf-8">
   <script>if(['yonginsolar.kr','www.yonginsolar.kr','localhost','127.0.0.1'].includes(location.hostname))document.documentElement.dataset.coopHomeMain='true';</script>
   <meta content="width=device-width, initial-scale=1.0" name="viewport">
   <title>용인모두의햇빛협동조합 | 시민이 만드는 태양광 협동조합</title>
@@ -87,8 +110,6 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
   <script fetchpriority="high" src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
   <script>
     // Request only the existing, tenant-scoped public reads while the remaining assets load.
-    const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
-    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
     window._client = window.CoopRouteGuard?.createSupabaseClient
       ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
       : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -108,9 +129,10 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
     }
     // The preview/editor still owns its individual reads. On the public entry,
     // share one hostname-scoped, caller-checked snapshot across every consumer.
-    const directHomeEntry = window === window.top && new URLSearchParams(location.search).get('home_preview') !== '1';
     let homeSnapshotRequest = null;
     async function readHomeSnapshot() {
+        const pending = firstPublicMenu;
+        firstPublicMenu = null;
         for (let attempt = 0; attempt < 2; attempt++) {
             const controller = new AbortController();
             let timer;
@@ -122,7 +144,7 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
                     }, attempt ? 4800 : 3200);
                 });
                 const result = await Promise.race([
-                    _client.rpc('get_public_home_menu_snapshot').abortSignal(controller.signal), limit
+                    (!attempt && pending) || _client.rpc('get_public_home_menu_snapshot').abortSignal(controller.signal), limit
                 ]);
                 if (result.error) {
                     if (attempt === 0 && [0,502,503,504,520,522,524].includes(result.status)) continue;
@@ -2900,6 +2922,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   <script src="/shared/public_power_monitor_common_v1.js?v=cf-8c2defa8ed2423afb25ce4be6c27c0fb" integrity="sha384-ukbH/AoStQ3/AzlCP8zlW5QJAU43YVsMjsE9fbxDNrNNsdHrodK0G1NWNemY3z3m" crossorigin="anonymous" defer></script>
  <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
  <script src="/home_patch_note.js?v=cf-aa112477cc9244c213258883d2973560" integrity="sha384-qhFQPXBQ+Ygvsu0WYSjWUAWODQedztpFhfPJiIK+YGz9vafZ9g3IaKcHLdh9dwWB" crossorigin="anonymous" defer></script>
+  <script fetchpriority="high" onload="document.dispatchEvent(new Event('home-design-ready'))" src="/shared/home_initial_v1.js?v=cf-9d15d6cf82ba0a8e111509ce31e1d9a8" integrity="sha384-k4Kz8azAh+5VW1V4fkmzfrkiPpHcondJeLymI3FpLa0DJ7Rh1xVQkLuBALQTFWi1" crossorigin="anonymous"></script>
   <script>
 
     // =================================================================
@@ -3196,6 +3219,21 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         homePhotoJobs.set(img,observer);
         observer.observe(img);
     }
+function switchHomeNewsTab(scope) {
+    const safeScope = ['local', 'regional', 'national'].includes(String(scope || '')) ? String(scope) : 'local';
+    ['local', 'regional', 'national'].forEach((key) => {
+        const tabEl = document.getElementById(`home-news-tab-${key}`);
+        const panelEl = document.getElementById(`home-news-panel-${key}`);
+        const isActive = key === safeScope;
+        if (tabEl) {
+            tabEl.classList.toggle('active', isActive);
+            tabEl.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        }
+        if (panelEl) panelEl.hidden = !isActive;
+    });
+    if (safeScope !== 'local') void publicHomeLoader?.load(`external-${safeScope}`, true);
+}
+window.switchHomeNewsTab = switchHomeNewsTab;
     function applyPublicHomeSettings(settings, { reorder = true } = {}) {
         if (!settings || typeof settings !== 'object') return;
         g_public_home_settings = settings;
@@ -3397,6 +3435,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     const homeFooterReady = new Promise(resolve => window.addEventListener('DOMContentLoaded',resolve,{once:true}));
     const menuDesignReady = window !== window.top || new URLSearchParams(location.search).get('home_preview') === '1'
         ? homeVisualReady : new Promise(resolve => {
+            if (window.CoopHeroBanner && window.CoopTextStyles && window.CoopHomeDisplay) return resolve();
             document.addEventListener('home-design-ready', () => {
                 if (window.CoopHeroBanner && window.CoopTextStyles && window.CoopHomeDisplay) resolve();
             }, {once:true});
@@ -4370,6 +4409,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     // Navigation follows the actual section, including empty-data sections.
     // AOS opacity does not change link availability.
     function syncPublicSectionLinks() {
+        // Resolve the display of public progress before measuring its link.
+        syncSunlitProjectLinks();
         document.querySelectorAll('#navbar a[href^="#"], #footer a[href*="#"]').forEach(link => {
             const id = String(link.getAttribute('href') || '').split('#')[1];
             if (!Object.prototype.hasOwnProperty.call(HOME_SECTION_DEFAULT_ORDER, id)) return;
@@ -4381,7 +4422,6 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             item.hidden = hidden;
             item.style.display = hidden ? 'none' : '';
         });
-        syncSunlitProjectLinks();
     }
     window.syncPublicSectionLinks = syncPublicSectionLinks;
 
@@ -4394,7 +4434,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         const retry = document.getElementById('homeNavRetry');
         if (retry) retry.hidden = Boolean(ready);
         if (!document.documentElement.hasAttribute('data-public-tenant-pending')) {
-            syncSunlitProjectLinks();
+            if (ready) syncPublicSectionLinks();
+            else syncSunlitProjectLinks();
             if (ready && isHomePreviewMode) window.CoopSitePreview?.restoreOpenSection?.();
             return;
         }
@@ -4445,6 +4486,9 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         return true;
     }
 
+    if (!isHomePreviewMode) void bootPublicHome();
+  </script>
+  <script>
     // [1] 통계 데이터
 // [1] 통계 데이터 (수정됨: 공개 함수 RPC 호출)
 // [1] 통계 데이터 (업그레이드 버전)
@@ -5927,21 +5971,7 @@ async function fetchAllExternalNews() {
     ]);
 }
 
-function switchHomeNewsTab(scope) {
-    const safeScope = ['local', 'regional', 'national'].includes(String(scope || '')) ? String(scope) : 'local';
-    ['local', 'regional', 'national'].forEach((key) => {
-        const tabEl = document.getElementById(`home-news-tab-${key}`);
-        const panelEl = document.getElementById(`home-news-panel-${key}`);
-        const isActive = key === safeScope;
-        if (tabEl) {
-            tabEl.classList.toggle('active', isActive);
-            tabEl.setAttribute('aria-selected', isActive ? 'true' : 'false');
-        }
-        if (panelEl) panelEl.hidden = !isActive;
-    });
-    if (safeScope !== 'local') void publicHomeLoader?.load(`external-${safeScope}`, true);
-}
-window.switchHomeNewsTab = switchHomeNewsTab;
+
 
 async function resolveExternalNewsItem(scope, id) {
     const safeScope = scope === 'national' ? 'national' : 'regional';
@@ -7667,7 +7697,6 @@ function openOpsContactModal() {
     if (!modalEl || !window.bootstrap?.Modal) return;
     window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
-if (!isHomePreviewMode) void bootPublicHome();
   </script>
   <div class="modal fade" id="activityDetailModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
