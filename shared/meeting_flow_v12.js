@@ -66,6 +66,10 @@
     if(route.stage==='audit'&&data.regular===false)throw Error('임시총회에는 감사 제출 단계가 없어요.');
     return data;
   }
+  function boardRecordRoute(route,row){
+    if(route?.kind!=='BOARD'||route.stage!=='meeting'||row?.id!==route.id||!canRecord(row))return null;
+    return parse(url(row.id,'minutes','BOARD',{record:true}));
+  }
   function adopt(context){
     snapshot=context;
     try{window.parent!==window&&window.parent.ErpBoardFlow?.update(window);}catch(_){}
@@ -212,5 +216,5 @@
     update(child);
   }
   // Version is the child/parent contract, not the filename revision.
-  window.ErpBoardFlow={version:5,meetingPickerEntry:true,url,parse,read,adopt,getSnapshot,begin,sync,update,show,setRecheck,gated,waitReason,approved,posted,signed,canRecord,canVisit,nextStage};
+  window.ErpBoardFlow={version:5,meetingPickerEntry:true,url,parse,read,adopt,boardRecordRoute,getSnapshot,begin,sync,update,show,setRecheck,gated,waitReason,approved,posted,signed,canRecord,canVisit,nextStage};
 })();

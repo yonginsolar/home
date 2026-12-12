@@ -14,7 +14,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
   <script>console.log('[Version] ui.20261013.1 | admin_minutes.html');</script>
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
-  <script src="/shared/meeting_flow_v12.js?v=20261208-canonical-1" integrity="sha384-x0hMeexQEsdVuAyVPL86BxPag5/wg4viG52in/50YuZ23G+dSWd37JcXB1yTNERl" crossorigin="anonymous"></script>
+  <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -41,9 +41,28 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         body[data-board-waiting] #tab-minutes,body[data-board-waiting] #tab-notices,
         body[data-board-awaiting-signature] [data-board-publish]{display:none!important}
         #boardMinutesStatus{padding:10px 12px;border:1px solid #dce5df;border-radius:8px;margin:10px 0}
+        body[data-bm-loading] #tab-minutes,body[data-bm-editing] #tab-minutes .sub-tabs,
+        body:not([data-bm-editing]) .bm-tools,[data-bm-editing] .bm-tools [hidden]{display:none!important}
+        .bm-tools,.bm-buttons,#bmLoad:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+        .bm-tools:empty{display:none}
+        .bm-tools,.bm-buttons,.bm-tools .btn,#boardAgendaResults,#boardAgendaResults :is(select,textarea,.btn),#bmLoad{font-size:15px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+        .bm-tools .btn,.bm-buttons .btn,#boardAgendaResults .btn{min-height:40px;white-space:normal;max-width:100%}
+        .bm-agenda{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,22%);align-items:center;gap:9px;padding:14px;border-radius:12px;border:1px solid #cad9e2;margin-top:10px}
+        .bm-name{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+        .bm-ref,.bm-agenda textarea{grid-column:1/-1;min-width:0}
+        .bm-ref{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#475569}
+        .bm-tag,.bm-private{padding:3px 9px;border-radius:8px;background:var(--erp-primary-soft,#eaf1fa);color:var(--erp-ink,#173d59);font-weight:700}
+        .bm-private{background:#ffefd5;color:#833c04}
+        #boardObservers [aria-pressed=true]{background:var(--erp-primary,#244769);color:white}
+        #bmStatus{font-weight:700}
+        @media(max-width:600px){
+          .bm-agenda{grid-template-columns:minmax(0,1fr)}
+          .bm-tools .btn,#boardAgendaResults :is(select,.btn){min-height:44px}
+          body[data-bm-editing] :is(#minutes-new-editor,.structured-official-option,.structured-official-list,.form-control,#in-files){min-width:0;max-width:100%;box-sizing:border-box}
+        }
         #boardAgendaResults label{display:flex;align-items:center;gap:.65rem;justify-content:space-between;flex-wrap:wrap;margin:.45rem 0}
         #boardAgendaResults select{min-width:7.3rem}
-        #boardAgendaResults .board-agenda-discussion{flex-basis:100%;font-size:15px}
+        #boardAgendaResults .board-agenda-discussion{height:auto;min-height:68px;font-size:15px}
         body { margin: 0; padding: 20px; font-family: sans-serif; background: #f8fafc; }
         
         .container { max-width: 900px; margin: 0 auto; }
@@ -397,6 +416,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             <button id="meeting-package-link" class="tab-btn" onclick="ErpWorkspaceResume.navigate(CoopRoutes.meeting())">회의 진행</button>
         </div>
         <div id="boardMinutesStatus" hidden role="status"></div>
+        <div id="bmLoad" role="status" hidden></div>
         <button id="assemblyFlowAction" class="btn btn-gray" type="button" hidden></button>
         <div id="guidedMeetingActions" class="btn-group" hidden>
             <button id="guidedMeetingHeld" class="btn btn-blue" type="button">회의 진행함</button>
@@ -494,6 +514,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 </div>
                 <div class="input-group">
                     <label for="in-observers" id="observers-label">배석자</label>
+                    <div class="bm-tools" id="boardObservers"></div>
                     <textarea id="in-observers" class="form-control" placeholder="이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. 없으면 비워 두세요."></textarea>
                 </div>
             </div>
@@ -509,6 +530,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             </section>
             <div class="input-group" id="signer-section">
                 <label id="signer-label">참석 이사 · 전자서명 대상</label>
+                <div class="bm-tools" id="boardAttendance"></div>
                 <div id="signer-list" class="structured-official-list"></div>
                 <small class="text-muted" id="signer-help">참석한 이사를 체크하면 문서의 참석 이사와 전자서명 대상에 함께 반영됩니다.</small>
             </div>
@@ -542,6 +564,11 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             <div style="display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
                 <button id="load-minute-template-btn" onclick="loadLastMinuteTemplate()" class="btn btn-gray">지난 양식 불러오기</button>
                 <button onclick="previewDraftMinute()" class="btn btn-gray">저장 전 미리보기</button>
+                <div class="bm-tools">
+                    <button type="button" id="bmSave" class="btn btn-outline">임시저장</button>
+                    <button type="button" id="bmClear" class="btn btn-gray" hidden>임시저장 비우기</button>
+                    <span id="bmStatus" role="status"></span>
+                </div>
                 <span id="newMinuteUploadStatus" role="status" hidden></span>
                 <button type="button" id="newMinuteUploadButton" onclick="createMinute()" class="btn btn-submit">저장하기</button>
             </div>
@@ -992,7 +1019,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 const held=document.getElementById('guidedMeetingHeld'),notHeld=document.getElementById('guidedMeetingNotHeld');
                 held.disabled=notHeld.disabled=!flow.canRecord(row);
                 held.textContent='진행함 · 의사록 작성';notHeld.textContent='무산 기록';
-                held.onclick=()=>open('minutes',true);notHeld.onclick=()=>open('outcome');
+                held.onclick=()=>guidedAssembly()?open('minutes',true):bmEnter();notHeld.onclick=()=>open('outcome');
                 boardText(flowName()+' 결과를 선택하세요.');
                 return;
             }
@@ -1034,6 +1061,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             }
             if(boardRoute.stage!=='minutes'||!row||(!guidedAssembly()&&!boardRoute.record)||!window.ErpBoardFlow.canRecord(row))return;
             if(guidedAssembly()&&!row.materialsReady)return;
+            if(!guidedAssembly())return bmOpen(row);
             await switchMinutesSubTab('editor');
             if(row!==boardContext||!document.getElementById('sub-panel-editor').classList.contains('active'))return;
             renderAssemblyMaterialUpload('new');
@@ -1051,39 +1079,319 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 boardDraftPrepared=true;showFlowContext(row);
                 return;
             }
-            if(!boardDraftPrepared){
-                const type=document.getElementById('in-doc-type');
-                type.value='MINUTES';type.disabled=true;renderSignerOptions(allOfficials,'MINUTES');
-                const set=(id,value)=>{if(value!=null)document.getElementById(id).value=String(value);};
-                const time=value=>typeof value==='string'?value.slice(0,5):'';
-                set('in-title',row.title.endsWith('의사록')?row.title:row.title+' 의사록');set('in-notice-date',row.noticeDate);set('in-meeting-date',row.date);
-                set('in-start-time',time(row.start));set('in-end-time',time(row.end));set('in-location',row.location);
-                syncBoardMinuteScheduleConstraints();boardDraftPrepared=true;
-                renderBoardAgendaResults(row);
+        }
+        // Only a guided BOARD in record mode owns this editor.
+        const bmEl=id=>document.getElementById(id);
+        const bmFields={title:'title',meeting_date:'meeting-date',start_time:'start-time',end_time:'end-time',location:'location',observers:'observers'};
+        const bmControl=k=>bmEl('in-'+bmFields[k]);
+        const bmChecks=()=>[...bmEl('signer-list').querySelectorAll('[name=signerIds]')];
+        const bmKinds={REPORT:'보고',DECISION:'의결',DISCUSSION:'논의',OTHER:'기타'};
+        const bmDefault={REPORT:'보고',DECISION:'가결',DISCUSSION:'논의'};
+        let boardWriter=null;
+        const bmCurrent=w=>!!w&&w===boardWriter&&boardRoute?.stage==='minutes'&&w.id===boardRoute.id
+            &&w.coop===minutesListOwner.coopId&&w.user===currentUserId&&!boardContext?.minuteId;
+        function bmButton(text,fn){
+            const b=document.createElement('button');b.type='button';b.className='btn btn-outline';
+            b.textContent=text;b.onclick=fn;return b;
+        }
+        function bmBlock(parent,tag,text,cls){
+            const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=text;parent.append(n);return n;
+        }
+        function bmQuorum(){
+            const n=bmChecks().length,m=getSelectedSignerIds().length;
+            return '참석 '+m+' / 재적 '+n+'명 · 과반수 '+(m*2>n?'충족':'미달');
+        }
+        function bmAttendance(ids){
+            for(const c of bmChecks()){
+                c.checked=ids.includes(c.value);syncStructuredActualAttendeeInput(c);
             }
-            if(boardRoute.stage==='meeting')document.getElementById('in-start-time')?.focus({preventScroll:true});
+            bmEl('boardQuorum').textContent=bmQuorum();
+        }
+        function bmObservers(){
+            const names=parseObserverNames(bmControl('observers').value);
+            for(const b of bmEl('boardObservers').children)b.setAttribute('aria-pressed',String(names.includes(b.textContent)));
+        }
+        function bmPeople(data){
+            const bar=bmEl('boardAttendance'),chips=bmEl('boardObservers');
+            bar.replaceChildren();chips.replaceChildren();
+            const set=ids=>{bmAttendance(ids);bmDirty();};
+            bar.append(bmButton('전원 참석',()=>set(bmChecks().map(c=>c.value))),bmButton('초기화',()=>set([])));
+            const present=new Set(data.attendance.official_ids.map(String));
+            const checked=bmChecks().filter(c=>present.has(c.value)).map(c=>c.value);
+            if(checked.length)bar.append(bmButton('출석 기록 불러오기 ('+checked.length+'명)',()=>set(checked)));
+            bmBlock(bar,'strong',bmQuorum(),'bm-tag').id='boardQuorum';
+            const {auditors,staff}=data.observer_suggestions;
+            const labels=new Set();
+            for(const p of [...auditors,...staff]){
+                if(!p.name)continue;
+                const role=p.role||p.position,label=p.name+(role?' ('+role+')':'');
+                if(labels.has(label))continue;labels.add(label);
+                chips.append(bmButton(label,()=>{
+                    const input=bmControl('observers'),a=parseObserverNames(input.value);
+                    input.value=(a.includes(label)?a.filter(n=>n!==label):[...a,label]).join(', ');
+                    bmObservers();bmDirty();
+                }));
+            }
+            bmObservers();
         }
         function renderBoardAgendaResults(row){
-            const host=document.getElementById('boardAgendaResults');
-            const agendas=Array.isArray(row.agendas)?row.agendas:[];
+            const host=bmEl('boardAgendaResults'),agendas=row.agendas;
             host.hidden=!agendas.length;host.replaceChildren();
-            if(!agendas.length)return;
-            const title=document.createElement('strong');title.textContent='안건별 결과';host.append(title);
-            for(const agenda of agendas){
-                if(typeof agenda?.id!=='string'||typeof agenda.title!=='string')continue;
-                const line=document.createElement('label'),name=document.createElement('span'),select=document.createElement('select');
-                name.textContent=agenda.title;select.className='form-control';
-                select.setAttribute('aria-label',agenda.title+' 결과');
-                ['결과 선택',...boardResultChoices].forEach(value=>select.append(new Option(value,value,false,value===boardResults.get(agenda.id))));
-                select.addEventListener('change',()=>boardResults.set(agenda.id,select.value));
-                const discussion=document.createElement('textarea');
-                discussion.className='form-control board-agenda-discussion';discussion.rows=2;discussion.maxLength=12000;
-                discussion.placeholder='안건별 토론·결과 메모';discussion.setAttribute('aria-label',agenda.title+' 토론·결과 메모');
-                discussion.value=boardAgendaDiscussions.get(agenda.id)||'';
-                discussion.addEventListener('input',()=>boardAgendaDiscussions.set(agenda.id,discussion.value));
-                line.append(name,select,discussion);host.append(line);
+            const bar=bmBlock(host,'div','','bm-buttons');
+            bmBlock(bar,'strong','안건별 결과');
+            for(const [kind,label] of [['DECISION','의결안건 전체 가결'],['REPORT','보고안건 전체 보고']]){
+                if(agendas.some(a=>a.agenda_kind===kind))bar.append(bmButton(label,()=>{
+                    for(const select of host.querySelectorAll('select'))if(select.dataset.kind===kind){
+                        select.value=bmDefault[kind];boardResults.set(select.dataset.key,select.value);
+                    }
+                    bmDirty();
+                }));
+            }
+            for(const a of agendas){
+                const card=bmBlock(host,'section','','bm-agenda'),name=bmBlock(card,'div','','bm-name');
+                bmBlock(name,'span',bmKinds[a.agenda_kind]||'기타','bm-tag');
+                bmBlock(name,'strong',a.title);
+                if(a.is_confidential)bmBlock(name,'span','비공개','bm-private');
+                const select=bmBlock(card,'select','','form-control');
+                select.dataset.kind=a.agenda_kind;select.dataset.key=a.id;
+                select.setAttribute('aria-label',a.title+' 결과');
+                for(const v of ['결과 선택',...boardResultChoices])select.append(new Option(v,v));
+                select.value=boardResults.get(a.id)||'결과 선택';
+                select.onchange=()=>boardResults.set(a.id,select.value);
+                const ref=a.summary||a.decision_draft;
+                if(ref)bmBlock(card,'div',ref,'bm-ref').title=ref;
+                const memo=bmBlock(card,'textarea','','form-control board-agenda-discussion');
+                memo.rows=2;memo.maxLength=12000;memo.placeholder='토론·결과 메모';
+                memo.setAttribute('aria-label',a.title+' 토론·결과 메모');
+                memo.value=boardAgendaDiscussions.get(a.id)||'';
+                memo.oninput=()=>boardAgendaDiscussions.set(a.id,memo.value);
+            }
+            bmBlock(host,'p','저장·미리보기 시 위 안건별 결과 요약이 회의 본문 끝에 함께 반영됩니다.');
+            host.append(bmButton('안건 결과로 본문 초안 채우기',()=>bmGenerate(false)));
+        }
+        async function bmGenerate(onlyEmpty){
+            const w=boardWriter;
+            if(!bmCurrent(w)||!w.ready)return false;
+            const hasBody=!!getMinuteRenderedHtml(getMinuteEditorContent());
+            if(onlyEmpty&&(hasBody||![...boardResults.values()].some(v=>boardResultChoices.includes(v))))return true;
+            if((hasBody||onlyEmpty)&&!await showConfirm(hasBody?'기존 회의 내용을 안건 결과로 만든 초안으로 바꿀까요?':'안건 결과로 본문 초안을 채우고 계속할까요?'))return false;
+            if(!bmCurrent(w))return false;
+            const value=k=>bmControl(k).value.trim(),out=[];
+            const line=(value,tag='p')=>out.push('<'+tag+'>'+escapeHtml(value).replace(/\r?\n/g,'<br>')+'</'+tag+'>');
+            const chair=getCurrentDirectors().find(o=>getRoleLabel(o).includes('이사장'));
+            line('개회 및 성원 보고','h4');
+            line([value('meeting_date'),value('start_time'),value('location')].filter(Boolean).join(' · '));
+            const m=getSelectedSignerIds().length,n=bmChecks().length;
+            line('재적 이사 '+n+'명 중 참석 이사 '+m+'명 출석 · 과반수 '+(2*m>n?'충족':'미달'));
+            line('의장(이사장'+(chair?' '+getOfficialName(chair):'')+')이 개회를 선언함.');
+            const sentences={'가결':'심의 결과 참석 이사 전원의 찬성으로 원안 가결함.','부결':'심의 결과 부결함.',
+                '보류':'추가 검토를 위해 차기 이사회로 보류함.','논의':'관련 사항을 논의함.','보고':'보고를 청취하고 접수함.'};
+            for(const [kind,label] of Object.entries(bmKinds)){
+                const rows=w.data.agendas.filter(a=>a.agenda_kind===kind);
+                if(!rows.length)continue;
+                line(label+'안건','h4');
+                rows.forEach((a,i)=>{
+                    line('제'+(i+1)+'호 '+a.title,'h5');
+                    const ref=(kind==='DECISION'?a.decision_draft:null)||a.summary||a.proposal_text;
+                    if(ref)line(ref);
+                    const note=boardAgendaDiscussions.get(a.id)?.trim();if(note)line(note);
+                    const sentence=sentences[boardResults.get(a.id)];if(sentence)line(sentence);
+                });
+            }
+            line('폐회 선언','h4');
+            line((value('end_time')?value('end_time')+' ':'')+'의장이 폐회를 선언함.');
+            setMinuteEditorContent(out.join(''));bmDirty();return true;
+        }
+        function bmSnapshot(){
+            const group_attendees={};
+            for(const c of bmChecks()){
+                const input=getStructuredActualAttendeeInput(c.value,c.name);
+                if(input)group_attendees[c.value]=input.value;
+            }
+            return {...Object.fromEntries(Object.keys(bmFields).map(k=>[k,bmControl(k).value])),
+                signer_ids:getSelectedSignerIds(),group_attendees,agenda_results:Object.fromEntries(boardResults),
+                agenda_discussions:Object.fromEntries(boardAgendaDiscussions),body_html:getMinuteRenderedHtml(getMinuteEditorContent())};
+        }
+        function bmSaved(w){
+            const label=w.stamp?'임시저장됨 · '+new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(w.stamp)):'';
+            bmEl('bmStatus').textContent=label;bmEl('bmClear').hidden=!w.stamp;
+            w.dirty=false;
+            if(!bmEl('in-files').files.length)window.ErpWorkspaceResume?.checkpoint(bmEl('minutes-new-editor'));
+        }
+        function bmApply(w,d){
+            const row=boardContext,base={title:row.title.endsWith('의사록')?row.title:row.title+' 의사록',
+                meeting_date:row.date,start_time:row.start?.slice(0,5),end_time:row.end?.slice(0,5),location:row.location};
+            w.ready=false;
+            allOfficials=w.data.directors;
+            const type=bmEl('in-doc-type');type.value='MINUTES';type.disabled=true;
+            renderSignerOptions(allOfficials,'MINUTES');
+            bmEl('in-notice-date').value=row.noticeDate||'';
+            for(const k of Object.keys(bmFields))bmControl(k).value=d?.[k]??base[k]??'';
+            syncBoardMinuteScheduleConstraints();
+            boardResults.clear();boardAgendaDiscussions.clear();
+            for(const a of w.data.agendas){
+                const v=d?.agenda_results?.[a.id]??bmDefault[a.agenda_kind];
+                boardResults.set(a.id,boardResultChoices.includes(v)?v:'결과 선택');
+                boardAgendaDiscussions.set(a.id,String(d?.agenda_discussions?.[a.id]??''));
+            }
+            renderBoardAgendaResults(w.data);bmPeople(w.data);
+            bmAttendance(Array.isArray(d?.signer_ids)?d.signer_ids.map(String):[]);
+            for(const c of bmChecks()){
+                const input=getStructuredActualAttendeeInput(c.value,c.name);
+                if(input)input.value=d?.group_attendees?.[c.value]??'';
+            }
+            setMinuteEditorContent(sanitizeHtml(d?.body_html||''));
+            bmSaved(w);w.ready=true;boardDraftPrepared=true;
+        }
+        function bmDirty(){
+            const w=boardWriter;
+            if(!bmCurrent(w)||!w.ready||w.clearing)return;
+            w.dirty=true;w.edit++;clearTimeout(w.timer);
+            bmEl('boardQuorum').textContent=bmQuorum();bmObservers();
+            if(!w.failed&&!w.saving)bmEl('bmStatus').textContent='';
+            if(!w.failed)w.timer=setTimeout(()=>bmSave(w),3000);
+        }
+        async function bmRequest(w,read,payload){
+            const {data,error}=await boundedMinutesRead(signal=>{
+                const req=supabase.rpc(read?'get_board_minute_editor_context':'save_board_minute_draft',
+                    {p_package_id:w.id,...(read?{}:{p_draft:payload})});
+                return req.abortSignal?req.abortSignal(signal):req;
+            },w.controller=new AbortController(),10000);
+            if(error||!data)throw error||Error('EMPTY');return data;
+        }
+        async function bmSave(w,clear=false){
+            if(!bmCurrent(w)||!w.ready)return;
+            if(w.saving){if(!clear)w.queued=true;return;}
+            if(clear&&!await showConfirm('임시저장을 비우고 회의 기본값으로 되돌릴까요?'))return;
+            if(!bmCurrent(w)||w.saving||!w.ready)return;
+            clearTimeout(w.timer);
+            const turn=w.edit,status=bmEl('bmStatus');
+            w.queued=false;w.saving=true;w.clearing=clear;w.failed=false;
+            status.textContent='저장 중...';bmEl('bmClear').disabled=bmEl('bmSave').disabled=true;
+            if(clear)bmEl('minutes-new-editor').inert=true;
+            try{
+                const draft=clear?null:bmSnapshot();
+                let result;
+                try{result=await bmRequest(w,false,clear?null:{...draft,_expected:w.stamp});}
+                catch(error){
+                    if(!bmCurrent(w)||['42501','22023','PT409'].includes(error?.code))throw error;
+                    // A lost reply does not imply the server rejected this write.
+                    const row=(await bmRequest(w,true)).draft;
+                    const canon=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?
+                        Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+                    if(clear&&!row)result={cleared:true};
+                    else if(!clear&&row&&canon(row.data)===canon(draft))result={saved:true,updated_at:row.updated_at};
+                    else throw error;
+                }
+                if(!bmCurrent(w))return;
+                if(clear&&result.cleared){w.stamp=null;bmApply(w,null);}
+                else if(!clear&&result.saved&&result.updated_at){
+                    w.stamp=result.updated_at;bmEl('bmClear').hidden=false;
+                    if(turn===w.edit)bmSaved(w);else status.textContent='';
+                }else throw Error('SAVE');
+            }catch(error){
+                if(!bmCurrent(w))return;
+                if(error?.code==='42501'){bmDispose();boardText('회의 상태와 권한을 확인해 주세요.');return;}
+                w.failed=true;w.dirty=true;clearTimeout(w.timer);
+                if(error?.code==='PT409')status.textContent='다른 창에서 임시저장이 변경됐습니다. 현재 내용을 보관한 뒤 다시 열어 주세요.';
+                else if(error?.code==='22023')status.textContent='임시저장 용량을 초과했습니다. 본문을 줄여 주세요.';
+                else status.replaceChildren('저장 실패 · ',bmButton('다시 시도',()=>bmSave(w,clear)));
+            }finally{
+                if(bmCurrent(w)){
+                    w.saving=w.clearing=false;bmEl('minutes-new-editor').inert=false;
+                    bmEl('bmClear').disabled=bmEl('bmSave').disabled=false;
+                    if(w.queued&&w.dirty&&!w.failed){w.queued=false;void bmSave(w);}
+                }
             }
         }
+        function bmDispose(wipe=true){
+            const w=boardWriter;
+            if(!w)return;
+            boardWriter=null;clearTimeout(w.timer);w.controller?.abort();w.events.abort();
+            w.data=null;boardDraftPrepared=false;
+            bmEl('minutes-new-editor').inert=false;
+            document.body.removeAttribute('data-bm-editing');document.body.removeAttribute('data-bm-loading');
+            bmEl('bmLoad').replaceChildren();bmEl('bmLoad').hidden=true;
+            if(!wipe)return;
+            boardResults.clear();boardAgendaDiscussions.clear();allOfficials=[];noticeCompanyInfo=null;
+            window.closeMinutePreview(false);bmEl('minutePreviewBody').replaceChildren();
+            for(const id of ['signer-list','boardAttendance','boardObservers','boardAgendaResults','bmStatus'])bmEl(id).replaceChildren();
+            for(const k of Object.keys(bmFields))bmControl(k).value='';
+            setMinuteEditorContent('');bmEl('in-files').value='';
+            bmEl('sub-panel-editor').classList.remove('active');
+        }
+        async function bmOpen(row){
+            if(bmCurrent(boardWriter)&&boardWriter.ready)return;
+            bmDispose();
+            const w=boardWriter={id:row.id,user:currentUserId,coop:row.coopId,edit:0,events:new AbortController()};
+            const panel=bmEl('bmLoad');
+            document.body.dataset.bmLoading='';panel.hidden=false;panel.textContent='의사록 작성 정보를 불러오고 있습니다.';
+            try{
+                const data=await bmRequest(w,true);
+                if(!bmCurrent(w))return;
+                if(!Array.isArray(data.agendas)||!Array.isArray(data.directors))throw Error('MISSING');
+                w.data=data;w.stamp=data.draft?.updated_at??null;
+                // The result block reads only package-local IDs and titles.
+                boardContext={...boardContext,agendas:data.agendas.map(a=>({id:a.id,title:a.title,kind:a.agenda_kind}))};
+                await switchMinutesSubTab('editor');
+                if(!bmCurrent(w))return;
+                if(!bmEl('sub-panel-editor').classList.contains('active'))throw Error('EDITOR');
+                bmEl('in-notice-date').readOnly=true;
+                document.body.dataset.bmEditing='';
+                bmEl('bmSave').disabled=bmEl('bmClear').disabled=false;
+                bmEl('bmSave').onclick=()=>bmSave(boardWriter);
+                bmEl('bmClear').onclick=()=>bmSave(boardWriter,true);
+                bmApply(w,data.draft?.data);delete data.draft;
+                for(const event of ['input','change'])bmEl('minutes-new-editor').addEventListener(event,e=>{
+                    if(e.target.id!=='in-files')bmDirty();
+                },{signal:w.events.signal});
+                delete document.body.dataset.bmLoading;panel.hidden=true;panel.replaceChildren();
+            }catch(error){
+                if(!bmCurrent(w))return;
+                panel.replaceChildren('의사록 작성 정보를 불러오지 못했습니다. ',bmButton('다시 시도',()=>void bmOpen(boardContext)));
+                if(error?.code==='42501'){bmDispose();boardText('회의 상태와 권한을 확인해 주세요.');}
+            }
+        }
+        function bmUnsaved(){
+            return !!boardWriter&&(boardWriter.dirty||boardWriter.saving||bmEl('in-files').files.length>0);
+        }
+        function bmRoute(route){
+            boardRoute=route;document.body.dataset.boardStage=route.stage;
+            showFlowContext(boardContext);window.ErpBoardFlow.adopt(boardContext);
+            // Synchronize the shell's existing in-document history listener.
+            if(window.parent!==window)window.dispatchEvent(new Event('hashchange'));
+        }
+        function bmEnter(){
+            const route=window.ErpBoardFlow.boardRecordRoute(boardRoute,boardContext);
+            if(!route)return;
+            history.pushState({boardMinute:true},'',route.href);
+            bmRoute(route);
+            const status=bmEl('boardMinutesStatus');status.tabIndex=-1;status.focus({preventScroll:true});
+            void openBoardMinuteEditor();
+        }
+        window.addEventListener('beforeunload',event=>{
+            if(bmUnsaved()){event.preventDefault();event.returnValue='';}
+        });
+        window.addEventListener('pagehide',()=>bmDispose());
+        window.addEventListener('pageshow',e=>{
+            if(e.persisted&&boardRoute?.kind==='BOARD'&&boardRoute.stage==='minutes'&&!boardContext?.minuteId)location.reload();
+        });
+        window.addEventListener('popstate',async()=>{
+            const route=window.ErpBoardFlow?.parse(location.href);
+            if(boardRoute?.kind!=='BOARD'||!boardContext)return;
+            if(route?.kind!=='BOARD'||route.id!==boardRoute.id){bmDispose();return;}
+            if(route.stage==='meeting'&&boardRoute.stage==='minutes'){
+                const w=boardWriter;
+                if(bmUnsaved()){
+                    const discard=await showConfirm('저장되지 않은 내용이나 선택한 첨부파일이 있습니다. 회의 결과 선택으로 돌아갈까요?');
+                    if(w!==boardWriter)return;
+                    if(!discard){history.pushState({boardMinute:true},'',boardRoute.href);return;}
+                }
+                bmDispose();bmRoute(route);bmEl('guidedMeetingHeld').focus({preventScroll:true});
+            }else if(route.stage==='minutes'&&route.record&&boardRoute.stage==='meeting'){
+                bmRoute(route);void openBoardMinuteEditor();
+            }
+        });
         function buildBoardAgendaResultBlock(){
             if(!boardRoute||guidedAssembly()||!Array.isArray(boardContext?.agendas))return '';
             const results=boardContext.agendas.filter(agenda=>boardResultChoices.includes(boardResults.get(agenda.id))
@@ -1341,7 +1649,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     resetAssemblyMinute();
                     document.getElementById('sub-tab-editor').disabled = true;
                     window.CoopChatGptEditGuide?.setVisible(document.getElementById('minutes-chatgpt-guide'),false);
-                    currentUserId = null;
+                    bmDispose();currentUserId = null;
                     isAdminUser = false;
                     minutesListOwner = { userId:null, coopId:null, revision:minutesListOwner.revision + 1 };
                 }
@@ -2341,7 +2649,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             return raw.replace(/url\s*\(/gi, '');
         }
 
-        function sanitizeHtml(html) {
+        function sanitizeHtml(html, structured = false) {
             const parser = new DOMParser();
             const doc = parser.parseFromString(String(html || ''), 'text/html');
             const allowedTags = new Set([
@@ -2393,6 +2701,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                         node.removeAttribute(attr.name);
                         return;
                     }
+                    if (structured && ((tag==='LI'&&name==='data-board-result-agenda-id'&&/^[a-f0-9-]{36}$/.test(value))
+                        ||(tag==='SPAN'&&name==='data-board-result-value'&&value==='true')
+                        ||(tag==='DIV'&&name==='data-board-discussion'&&value==='true'))) return;
                     const allowSet = allowedAttrs[tag] || allowedAttrs['*'];
                     if (allowSet && !allowSet.has(name) && !(allowedAttrs['*'] && allowedAttrs['*'].has(name))) {
                         node.removeAttribute(attr.name);
@@ -2691,7 +3002,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 if (error || !matchesManagedMinute(data,view.owner,id)) throw Error('template unavailable');
                 if (!sameTemplateDraft(draft)) return setTemplatePickerStatus('작성 중인 내용은 유지했습니다. 양식을 적용하려면 다시 선택해 주세요.');
                 if (!String(data.content || '').trim()) return setTemplatePickerStatus('이 문서에는 적용할 본문이 없습니다.');
-                setMinuteEditorContent(data.content);
+                setMinuteEditorContent(data.content);if(boardWriter)bmDirty();
                 const title = document.getElementById('in-title');
                 if (!title.value.trim()) title.value = data.title || '';
                 window.closeTemplatePicker();
@@ -2985,7 +3296,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             if (!bodyHtml) return { error: '폐회 선언까지 회의 내용을 입력하세요.' };
 
             const companyInfo = await loadNoticeCompanyInfo();
-            const orgName = String(companyInfo?.orgName || companyInfo?.company_name || '용인모두의햇빛협동조합').trim();
+            const orgName = String(companyInfo?.orgName || companyInfo?.company_name || '').trim();
             const directorNames = directors.map(getOfficialName).filter(Boolean);
             const attendeeNames = attendees.map(off => formatStructuredAttendeeName(off, 'signerIds')).filter(Boolean);
             const noticeDateLabel = formatMinuteLocalDate(noticeDate);
@@ -3038,7 +3349,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 </div>
             `.trim();
 
-            return { title, content, docType: 'MINUTES', signerIds };
+            return { title, content:boardWriter?sanitizeHtml(content,true):content, docType: 'MINUTES', signerIds };
         }
 
         async function buildGeneralAssemblyMinuteDraft() {
@@ -3154,6 +3465,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             window.closeMinutePreview(false);
             const request = minutePreviewRequest;
             const owner = minutesListOwner;
+            if(boardWriter&&!await bmGenerate(true))return;
             const draft = await collectMinuteDraft();
             if (request !== minutePreviewRequest || owner !== minutesListOwner || !newMinuteEditorVisible()) return;
             if (draft.error) {
@@ -3163,7 +3475,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             document.getElementById('minutePreviewTitle').innerText = draft.title;
             document.getElementById('minutePreviewMeta').innerText = `${getDocTypeLabel(draft.docType)} | 저장 전 미리보기`;
             const content = draft.linked ? draft.content.replace(assemblyMinuteApi.ASSEMBLY_RESULT_SLOT, assemblyMinuteApi.renderAssemblyResults(draft.linked.rows)) : draft.content;
-            document.getElementById('minutePreviewBody').innerHTML = sanitizeHtml(content);
+            document.getElementById('minutePreviewBody').innerHTML = sanitizeHtml(content,!!boardWriter);
             document.getElementById('minutePreviewModal').classList.add('show');
         };
 
@@ -5417,7 +5729,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const current = () => isAdminUser && owner.userId === currentUserId
                 && owner.coopId === minutesListOwner.coopId && owner.revision === minutesListOwner.revision;
             const request = boundedMinutesRead(signal => Promise.all([
-                MinutesService.getOfficials({strict:true,signal}),
+                boardWriter?.data?.directors??MinutesService.getOfficials({strict:true,signal}),
                 boardRoute?null:import('./minute_notice_import.js?v=1.1.0')
             ])).then(([officials,noticeTools]) => {
                 if (!current()) return false;
@@ -5593,7 +5905,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 await toggleMinutesWriteSection('material',{forceOpen:true});
                 if(revision!==minutesInitRevision)return;
             }
-            window.ErpWorkspaceResume.register({modules:['minutes'],authorize:async runtime=>{
+            window.ErpWorkspaceResume.register({modules:['minutes'],...(boardRoute?.kind==='BOARD'?{hasUnsavedDraft:bmUnsaved}:{}),authorize:async runtime=>{
                 assemblyMaterialsAllowed = false;
                 window.closePreview(false);
                 suspendMinuteWork({forget:!!minutesListOwner.coopId && minutesListOwner.coopId !== runtime.coop_id});
@@ -5605,8 +5917,9 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 invalidateMinutesList();
                 minuteNoticeImporter?.reset();
                 assemblyMinute?.hide();
+                if (boardWriter&&!runtime.effective_permissions?.includes('minutes.manage'))bmDispose();
                 if (minutesListOwner.coopId && minutesListOwner.coopId !== runtime.coop_id) {
-                    assemblyMaterialDrafts.clear();
+                    bmDispose();assemblyMaterialDrafts.clear();
                     assemblyMaterialUploadJobs.clear();
                     clearNoticeEditDrafts();
                     retireMinutesListFirstEditors();
@@ -5619,7 +5932,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                     || await MinutesService.isAdmin(session.user.id,session.user.email);
                 if (minutesListOwner === owner && currentUserId === owner.userId) {
                     assemblyMaterialsAllowed = allowed;
-                    if (!allowed) suspendMinuteWork({forget:true});
+                    if (!allowed){bmDispose();suspendMinuteWork({forget:true});}
                     if (signerView && signerEditorView === signerView) {
                         if (!allowed || signerView.owner.coopId!==owner.coopId || signerView.owner.userId!==owner.userId) window.closeSignerEditor(false);
                         else {
@@ -5631,6 +5944,11 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
                 return allowed;
             },refreshWhenDirty:()=>minutesListVisible(true)||assemblyMaterialsVisible(true),ownsReadRequests:true,refresh:async()=>{
                 if(boardRoute)await refreshBoardContext();
+                if(boardWriter){
+                    if(!window.ErpBoardFlow.canRecord(boardContext))bmDispose();
+                    else if(!boardWriter.ready)return bmOpen(boardContext);
+                    else return;
+                }
                 const pane=document.querySelector('.tab-panel.active')?.id;
                 if(pane==='tab-notices')await loadNotices();
                 else if(pane==='tab-materials'){
@@ -5688,7 +6006,8 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             }
             const [{ data: minutes, error: listError }, officials, boardSignatures] = await Promise.all([
                 boardRoute?boardList():MinutesService.listMinutesAdmin({metadataOnly:true,docType:'MINUTES',signal:request.signal}),
-                publishState?Promise.resolve([]):MinutesService.getOfficials({strict:true,signal:request.signal,
+                publishState?Promise.resolve([]):boardRoute?.kind==='BOARD'&&!boardContext?.minuteId
+                  &&['meeting','minutes'].includes(boardRoute.stage)?Promise.resolve(allOfficials):MinutesService.getOfficials({strict:true,signal:request.signal,
                     signatureOwnerAuthId:!boardRoute&&!document.getElementById('govMySignature')?.hidden?request.owner.userId:undefined}),
                 publishState?{data:[],error:null}:linkedBoardMinute?MinutesService.listSignaturesForMinutes([linkedBoardMinute],{signal:request.signal}):null
             ]);
@@ -6572,6 +6891,7 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
             const message = saved ? (pristine ? '등록되었습니다.' : '앞선 의사록이 등록되었습니다. 현재 입력 내용은 유지했습니다.')
                 : '이 회의에 연결된 의사록을 확인했습니다. 현재 입력 내용은 유지했습니다.';
             completeAssemblyUpload(job,message,pristine);
+            if(currentRoute)bmDispose(pristine);
             if (currentRoute && pristine) {
                 window.ErpWorkspaceResume?.checkpoint(document.getElementById('sub-panel-editor'));
                 void switchMinutesSubTab('manage');
@@ -7020,7 +7340,13 @@ Change: 2026-12-06 - 지난 의사록 업로드·총회 자료 배포 복구와 
         }
         window.uploadAssemblyMaterial = () => uploadManagedMinute('material');
         window.uploadPastMinute = () => uploadManagedMinute('past');
-        window.createMinute = () => uploadManagedMinute('new');
+        window.createMinute = async () => {
+            if(boardWriter&&!boardContext?.minuteId&&!assemblyUploadRecord(assemblyMaterialOwner(),'new')){
+                if(!await bmGenerate(true))return;
+                getMinuteEditorContent();
+            }
+            return uploadManagedMinute('new');
+        };
 
         // [기능] 상태 변경
         const MINUTE_WORK_DEADLINE = 10000;
