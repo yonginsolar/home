@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.44
-Change: Keep signature filters available while verifying a retryable list read.
+Version: v1.2.46
+Change: Resolve public-host staff review for the linked minute only.
 -->
 <html lang="ko">
 <head>
@@ -31,7 +31,7 @@ Change: Keep signature filters available while verifying a retryable list read.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명</title>
-    <script>console.log('[Version] v1.2.45 | minutes_sign.html');</script>
+    <script>console.log('[Version] v1.2.46 | minutes_sign.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -637,6 +637,7 @@ Change: Keep signature filters available while verifying a retryable list read.
         })();
         let autoOpenedRequestedMinute = false;
         let directListPending = false;
+        let documentOnlyReview = false;
         const linkedMinute = !auditReportList && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestedMinuteId);
         const isMinute = doc => ['MINUTES','GENERAL_ASSEMBLY'].includes(doc?.doc_type);
         let myAssignedMemberDocuments = new Map();
@@ -1418,6 +1419,7 @@ Change: Keep signature filters available while verifying a retryable list read.
             clearMinuteAttachments();
         }
         function showList() {
+            if (documentOnlyReview) return;
             if (auditEditing) return showToast('감사보고서 수정 내용을 먼저 저장하거나 취소해 주세요.');
             signatureChoice.close();
             if (confirmResolve) window.closeConfirm(false);
@@ -1526,7 +1528,13 @@ Change: Keep signature filters available while verifying a retryable list read.
                 myOfficialId = official.id;
                 mySealUrl = official.seal_url || (myOfficialRows.find(row => row?.seal_url)?.seal_url || null);
             }
-            if (!myOfficialRows.some(row => row?.is_external_director === true)) void loadSignatureTelegramLinkStatus();
+            // A public-host employee may have no member profile (and therefore
+            // no member runtime). Only the scoped document RPC can admit them.
+            documentOnlyReview = !verifiedSession && !member && !myOfficialRows.length && linkedMinute
+                && !window.ExpoRuntimeBridge && new URLSearchParams(location.search).get('review') === '1';
+            if (documentOnlyReview) {
+                document.querySelector('#detail-panel .btn-back')?.setAttribute('hidden','');
+            } else if (!myOfficialRows.some(row => row?.is_external_director === true)) void loadSignatureTelegramLinkStatus();
             return true;
         }
 
@@ -2345,6 +2353,10 @@ Change: Keep signature filters available while verifying a retryable list read.
                 if(scope&&!scope.isCurrent())return;
                 const ok = await initSession(session);
                 if (!ok) return;
+                if (documentOnlyReview) {
+                    await openLinkedMinute();
+                    return;
+                }
                 if (!scope && !myOfficialRows.some(row => row?.is_external_director === true)) {
                     const runtimeCheck = await window.ErpRuntimeGuard.enforce(supabase, {
                         moduleKey: 'signature',
