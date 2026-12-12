@@ -2,7 +2,7 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.219
+Version: v1.0.220
 Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개 여부를 ERP 표시 영역 설정에 연결.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
@@ -17,7 +17,7 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.219 | index.html');</script>
+<script>console.log('[Version] v1.0.220 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -82,8 +82,8 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
 
 
   <link rel="preload" as="script" fetchpriority="high" href="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous">
-  <script src="/shared/tenant_head.js?v=cf-db33c4382bc23b781834b7498ff0b7cf" integrity="sha384-XLELeM6KDM3AVfQWGbwSSc77jKtpif0F52hkeXCtXsYlcKbveMscjBk6sPgtJNzt" crossorigin="anonymous"></script>
-  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+  <script fetchpriority="high" src="/shared/tenant_head.js?v=cf-db33c4382bc23b781834b7498ff0b7cf" integrity="sha384-XLELeM6KDM3AVfQWGbwSSc77jKtpif0F52hkeXCtXsYlcKbveMscjBk6sPgtJNzt" crossorigin="anonymous"></script>
+  <script fetchpriority="high" src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <script fetchpriority="high" src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
   <script>
     // Request only the existing, tenant-scoped public reads while the remaining assets load.
@@ -106,7 +106,56 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
         if (Array.isArray(data)) return data[0] || null;
         return data || null;
     }
+    // The preview/editor still owns its individual reads. On the public entry,
+    // share one hostname-scoped, caller-checked snapshot across every consumer.
+    const directHomeEntry = window === window.top && new URLSearchParams(location.search).get('home_preview') !== '1';
+    let homeSnapshotRequest = null;
+    async function readHomeSnapshot() {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const controller = new AbortController();
+            let timer;
+            try {
+                const limit = new Promise((_, reject) => {
+                    timer = setTimeout(() => {
+                        controller.abort();
+                        reject(new Error('HOME_READ_TIMEOUT'));
+                    }, attempt ? 4800 : 3200);
+                });
+                const result = await Promise.race([
+                    _client.rpc('get_public_home_menu_snapshot').abortSignal(controller.signal), limit
+                ]);
+                if (result.error) {
+                    if (attempt === 0 && [0,502,503,504,520,522,524].includes(result.status)) continue;
+                    throw result.error;
+                }
+                const {context, settings, sections} = result.data || {};
+                if (!context?.coop_id || !settings || !Array.isArray(sections)
+                    || sections.some(row => row?.coop_id !== context.coop_id)) {
+                    throw new Error('INVALID_HOME_SNAPSHOT');
+                }
+                return {context, settings, sections};
+            } catch (error) {
+                if (attempt || !(controller.signal.aborted || error instanceof TypeError)) throw error;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+    }
+    function homeSnapshot() {
+        if (!homeSnapshotRequest) homeSnapshotRequest = readHomeSnapshot();
+        return homeSnapshotRequest;
+    }
     async function getPublicSiteContext() {
+        if (directHomeEntry) {
+            try {
+                const {context} = await homeSnapshot();
+                if (context !== g_public_site_context) {
+                    g_public_site_context = context;
+                    syncHcrecBannerMemberAction();
+                }
+                return context;
+            } catch { return null; }
+        }
         if (g_public_site_context) return g_public_site_context;
         if (!g_public_site_context_promise) {
             g_public_site_context_promise = (async () => {
@@ -186,8 +235,11 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
         console.warn(`${label || 'public read'} failed after retry:`, lastError);
         throw lastError || new Error('PUBLIC_READ_FAILED');
     }
-    const requestHomeSettings = () => _client.rpc('get_public_home_settings');
+    const requestHomeSettings = () => directHomeEntry
+        ? homeSnapshot().then(({settings}) => ({data:settings}))
+        : _client.rpc('get_public_home_settings');
     function requestHomeSections() {
+        if (directHomeEntry) return homeSnapshot().then(({sections}) => ({data:sections}));
         return executePublicReadWithRetry(async function () {
             return await (await scopePublicTenant(
                 _client.from('site_sections').select('*').order('display_order', { ascending: true })
@@ -208,7 +260,7 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
         };
     })();
   </script>
-  <script src="/shared/home_base_v1.js?v=cf-7de3d83aa8cdd2636b0f232c1abc28a1" integrity="sha384-sq0M2ZETDJzsP4Fthd/R1M1kkcGEmmPwGVbiKVGrVamNmdh+0G0+Y95UaeEJntmn" crossorigin="anonymous"></script>
+  <script fetchpriority="high" src="/shared/home_base_v1.js?v=cf-7de3d83aa8cdd2636b0f232c1abc28a1" integrity="sha384-sq0M2ZETDJzsP4Fthd/R1M1kkcGEmmPwGVbiKVGrVamNmdh+0G0+Y95UaeEJntmn" crossorigin="anonymous"></script>
 
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -295,7 +347,11 @@ html[data-coop-home-main="true"] #hero[data-home-hero-fallback]{--hero-backgroun
     html:not([data-home-auth-state="ready"]) #home-auth-controls > :is(#homeSignupLink,.home-signup-closed) { display:none!important; }
     html[data-home-nav-state="loading"] #navbar ul,
     html[data-home-nav-state="failed"] #navbar ul { visibility:hidden; }
-    #homeNavRetry { color:#fff; background:transparent; border:1px solid #7b8491; border-radius:6px; font-size:13px; }
+    #homeNavRetry {
+      position:absolute; top:100%; left:50%; transform:translateX(-50%);
+      padding:8px 16px; min-height:44px; white-space:nowrap; color:white;
+      background:#21394b; border:1px solid #7b8491; border-radius:8px; font-size:15px;
+    }
     #header .logo { min-width:0; }
     @media(max-width:1499px) {
       html[data-theme-page="index"] #navbar.active ul {
@@ -2111,7 +2167,6 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
       <li><a class="nav-link scrollto" href="#faq">FAQ</a></li>
       <li><a class="nav-link scrollto" href="#contact">문의하기</a></li>
     </ul>
-    <span id="homeNavRetry" hidden role="status">메뉴를 불러오지 못했습니다.</span>
   </nav>
 
 <div class="d-flex align-items-center">
@@ -2125,6 +2180,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   </div>
 
 </div>
+  <button type="button" id="homeNavRetry" hidden>메뉴를 불러오지 못했습니다 · 다시 시도</button>
   </header>
 
   <section id="hero" class="d-flex align-items-center justify-content-center">
@@ -2832,7 +2888,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
 
 
-  <script src="/footer.js?v=cf-a9bd830fef10e98f5c934110faabfe6d" integrity="sha384-HKiL7r7bvEowh2cIWS5LKgqUMJMBmb73wZTXssQgjV12Gl14Mxj3noVAoYu4iT3w" crossorigin="anonymous"></script>
+  <script defer src="/footer.js?v=cf-a9bd830fef10e98f5c934110faabfe6d" integrity="sha384-HKiL7r7bvEowh2cIWS5LKgqUMJMBmb73wZTXssQgjV12Gl14Mxj3noVAoYu4iT3w" crossorigin="anonymous"></script>
  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
   <script src="https://cdn.jsdelivr.net/npm/@srexi/purecounterjs@1.5.0/dist/purecounter_vanilla.js" integrity="sha384-v4ucdM+yXOiQCffr1eJAjJPUVaeCw/Zz4vIGVaqWKBQ+KKkG+QujWt9vHnLa7N3Y" crossorigin="anonymous" async></script>
@@ -3328,7 +3384,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             switchHomeNewsTab('local');
         }
         // Footer elements are mounted by their existing DOMContentLoaded listener.
-        homeVisualReady.then(() => {
+        homeFooterReady.then(() => {
             if (g_public_home_settings === settings) window.applyFooterSiteProfile?.(settings);
         });
     }
@@ -3338,6 +3394,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     // Deferred banner, text and layout helpers run in parser order. Do not let
     // optional chart, newsletter or dialog code hold the menu. The editor needs all hooks.
     const homeVisualReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true}));
+    const homeFooterReady = new Promise(resolve => window.addEventListener('DOMContentLoaded',resolve,{once:true}));
     const menuDesignReady = window !== window.top || new URLSearchParams(location.search).get('home_preview') === '1'
         ? homeVisualReady : new Promise(resolve => {
             document.addEventListener('home-design-ready', () => {
@@ -4213,6 +4270,11 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             return false;
         }
     }
+    document.getElementById('homeNavRetry')?.addEventListener('click', () => {
+        if (publicHomeBootRequest || document.documentElement.dataset.homeNavState !== 'failed') return;
+        homeSnapshotRequest = null;
+        void bootPublicHome();
+    });
     async function bootPublicHome() {
         if (publicHomeBootRequest) return publicHomeBootRequest;
         if (document.documentElement.dataset.homeNavState === 'ready') {
