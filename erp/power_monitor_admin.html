@@ -922,13 +922,16 @@
       renderSources();
     }
 
-    function sampleWindow(plant, now = Date.now()) {
+    function sampleWindow(plant, now = Date.now(), sources = []) {
       const fetched = Date.parse(plant.fetched_at);
       if (!Number.isFinite(fetched)) return 'late';
       const minute = 60_000, day = 1440 * minute;
       const kst = now + 540 * minute;
       const end = Math.floor((kst - 360 * minute) / day) * day + (1290 - 540) * minute;
-      if (now >= end && fetched >= end && fetched <= now && fetched < end + 30 * minute) return 'night';
+      const provider = sources?.find(s => s.provider === plant.provider);
+      const attempt = Date.parse(provider?.last_attempt_at);
+      const relay = provider?.sync_state === 'success' && attempt >= fetched && attempt - fetched <= 15 * minute;
+      if (now >= end && fetched <= now && (fetched >= end || (relay && attempt >= end && attempt <= now))) return 'night';
       return now - fetched > 65 * minute ? 'late' : 'current';
     }
 
@@ -936,9 +939,9 @@
       const state = String(plant.data_state || 'pending');
       if (plant.is_completed !== true) return '<span class="state-badge pending">건설 중</span>';
       if (plant.communication_state === 'offline') return '<span class="state-badge error">통신 이상</span>';
-      if (Number(monitorData?.dashboard?.refresh_seconds) === 1800 && state === 'live' && plant.communication_state === 'normal'
-        && !['fault','error','offline','unknown'].includes(plant.operational_state)) {
-        const sample = sampleWindow(plant);
+      if (Number(monitorData?.dashboard?.refresh_seconds) === 1800 && state === 'live' && ['normal','unknown'].includes(plant.communication_state)
+        && !['fault','error','offline'].includes(plant.operational_state)) {
+        const sample = sampleWindow(plant, Date.now(), monitorData?.sources);
         if (sample === 'late') return '<span class="state-badge error">수집 지연</span>';
         if (sample === 'night' && !monitorData.sources?.some(s => s.sync_state==='error')) return '<span class="state-badge pending">야간 대기</span>';
       }
