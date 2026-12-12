@@ -2,18 +2,20 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.216
+Version: v1.0.217
 Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개 여부를 ERP 표시 영역 설정에 연결.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
 <head>
-<script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
-  <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
+  <link rel="preconnect" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co" crossorigin>
+<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+  <script defer src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
+  <script src="/shared/hero_banner_platform_v1.js?v=cf-18ecd374fa11d850e53df29d90aa0538" integrity="sha384-b5SDxJvItdGe2TjrRZsNXe969cyCpCXQu1eTI2SoE9EldLhEka7k7ltQZNNot4cb" crossorigin="anonymous" fetchpriority="high" defer></script>
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.216 | index.html');</script>
+<script>console.log('[Version] v1.0.217 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -77,21 +79,25 @@ Change: 2026-12-11 - 화성 홈페이지 '우리가 하는 일' 순서와 공개
  <meta name="naver-site-verification" content="c77e379c45e97b7b91363bfd3e720b9e194ced4c" />
 
 
-  <script src="shared/tenant_head.js?v=20261013-1"></script>
-  <script src="shared/public_image_index.js?v=20261012-1"></script>
-  <script src="shared/image_display.js?v=20261012-2"></script>
+  <script src="/shared/tenant_head.js?v=cf-f550b7e15fbe1f364abc6cb64b6ba292" integrity="sha384-lNKkrqxWtHHrucvAnrRx7BVeO0g/PiLM7r2AKDmSfSW2LFNigWjrROK4SsE31Wz0" crossorigin="anonymous"></script>
+  <script src="/shared/public_image_index.js?v=cf-d1af95cbd98061ae9272b085824c189a" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
+  <script src="/shared/image_display.js?v=cf-9e8820fa4b79a8a79e3117e288ce6b8b" integrity="sha384-O7HIt06kyCKFsh8yv7SlX2+mDp0Cif6KyzCnIfnSWZOB4pFxUqrdyaFY+jA9QMo/" crossorigin="anonymous"></script>
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link rel="preload" as="script" href="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous">
-  <link rel="stylesheet" href="/shared/home_pretendard_variable_v1.css" integrity="sha384-nxMwwCwZt0f6l1k8fpOU8gQ/paEs0WWyhCCl4q3goSZ7Q6yhA23qAr5c6wUHaazz" crossorigin="anonymous">
+  <link rel="preload" as="script" fetchpriority="high" href="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/home_pretendard_variable_v1.css?v=cf-55ad1f033485cb5319e99c43701627fe" integrity="sha384-nxMwwCwZt0f6l1k8fpOU8gQ/paEs0WWyhCCl4q3goSZ7Q6yhA23qAr5c6wUHaazz" crossorigin="anonymous">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <style>
+    /* Bootstrap Icons 1.11.3 (MIT): prefer only the glyphs used on this page. */
+    @font-face{font-family:bootstrap-icons;font-display:block;src:url("/assets/home-wave1/bootstrap-icons-1.11.3-home.woff2?v=cf-a2a6fcc0c9621887a152fd18f2d892f1") format("woff2");unicode-range:U+F12B,U+F134,U+F138,U+F144,U+F153,U+F185,U+F1C5,U+F1DD,U+F1E2,U+F1E8,U+F1F7,U+F214,U+F221,U+F26A,U+F26F,U+F282,U+F284,U+F285,U+F286,U+F292,U+F2D2,U+F32F,U+F333,U+F344,U+F360,U+F38B,U+F3D8,U+F3E8,U+F3FB,U+F425,U+F42C,U+F437,U+F43E,U+F443,U+F444,U+F46C,U+F46D,U+F479,U+F484,U+F4A3,U+F4B5,U+F4CF,U+F4D0,U+F4E7,U+F522,U+F5A1,U+F5A2,U+F5DB,U+F62A,U+F62B,U+F62E,U+F649}
+  </style>
 
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 
   <link id="homeAosStyle" href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet" media="print" integrity="sha384-/rJKQnzOkEo+daG0jMjU1IwwY9unxt1NBw3Ef2fmOJ3PW/TfAg2KXVoWwMZQZtw9" crossorigin="anonymous" onload="this.media='all'">
 
-  <link href="style.css?v=20261014-1" rel="stylesheet">
-  <link href="/shared/plant_presentation_v1.css?v=1.0.0" rel="stylesheet" integrity="sha384-IUwUZKGzDtOur7cSHBDobm+fHq/jyRERQ6QqcUFyX33fxvVEmzBjoCYhGmGn6s8b" crossorigin="anonymous">
+  <link href="/style.css?v=cf-58d3252769d12f027eec368627849cf4" rel="stylesheet" integrity="sha384-CVUo8Eh24wo3bSvFGW+W6P+TFFmCXvlm6cCsgvZhB/9H4GXlaGuLQ2Fqdin1IwQv" crossorigin="anonymous">
+  <link href="/shared/plant_presentation_v1.css?v=cf-62b842fa9f13d117cefe81395e1001ac" rel="stylesheet" integrity="sha384-IUwUZKGzDtOur7cSHBDobm+fHq/jyRERQ6QqcUFyX33fxvVEmzBjoCYhGmGn6s8b" crossorigin="anonymous">
   <style>
 html:not([data-home-aos-ready]) [data-aos]{opacity:1!important;transform:none!important;transition:none!important;pointer-events:auto!important}
 html[data-coop-home-main="true"] #hero{--hero-background-image:none}
@@ -1917,11 +1923,11 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
   gtag('config', 'G-TR217L7JN9');
 </script>
-  <script src="shared/theme.js?v=20261026-focus-2"></script>
-  <script src="shared/partner_logo_theme.js?v=20261012-1"></script>
-  <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
-  <link href="shared/public_power_monitor.css?v=20261007-2" rel="stylesheet">
-  <link href="shared/public_generation_trend.css?v=20261112-2" rel="stylesheet">
+  <script src="/shared/theme.js?v=cf-41539b7a71782335ab980165576560ba" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
+  <script src="/shared/partner_logo_theme.js?v=cf-cfd7cd2a4ff02f4f2ccd32ab60033602" integrity="sha384-LZUavPjcUi5LxbEtqF1Efm+Dpxjd3uA4UiFks40GygkWuwblvboXl7Ypu87ftiXK" crossorigin="anonymous"></script>
+  <link href="/shared/theme.css?v=cf-146e110f1dad99ce9decc273b75b4f96" rel="stylesheet" integrity="sha384-m9m6fm/ZqHv/7FVQEn/Q7u+MwBBMh2OcED9BDKc/YXWpKCGuHP+VLYB/EPd2p21T" crossorigin="anonymous">
+  <link href="/shared/public_power_monitor.css?v=cf-54b0ab4b7389a286dad07cb3b77165f2" rel="stylesheet" integrity="sha384-xMrgOj3kRnNH/mS8o/tiMqbLzpx8lVnFZYFHBBY264GuCk09Bw1lSQA9diD5wnTk" crossorigin="anonymous">
+  <link href="/shared/public_generation_trend.css?v=cf-b913f1b08025bea50c4511d86461a17e" rel="stylesheet" integrity="sha384-T2QlCIX/7HGACsZ8e4CjitNnMSQZJpqxLKevwPQOJY9RncjJvDZii8f9+K8x+AlK" crossorigin="anonymous">
   <style>.counts .count-box p .power-stat-unit{display:inline;font:inherit;color:inherit;margin:0;white-space:nowrap}</style>
   <link rel="stylesheet" href="/shared/energy_unit_format_v1.css?v=cf-e4d66a2d5e841b88d6c109c4b6bef226" integrity="sha384-KbNuMS6oBVHeQBJcjP5Ni04QBpRBlu+9keFNFf14H5ZjyCFd4hz9e0CEL+atQTN6" crossorigin="anonymous">
   <style>[data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
@@ -1932,28 +1938,28 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     }
   }
   </style>
-  <script src="/shared/coop_public_bylaws_v1.js?v=1" integrity="sha384-ucRI0gfIY+EIynBtlKUUF8N2jBwHI5/52IYZq1gopbVTi+nYx59EeowutPHwfpvi" crossorigin="anonymous" defer></script>
-  <script src="shared/public_generation_trend_v1_2.js?v=20261119-1" integrity="sha384-ldKpDwdSzw4i4MvUw2AOeCkWJynDCIMvkKw9qTOFTxjBbgEfImbmmnwESnaa0rLS" crossorigin="anonymous" defer></script>
-  <script src="shared/home_design_sections_v2.js?v=cf-897ff561daadf654cba4697587995e6a" integrity="sha384-D9nLS0uX7sJYnv5HQjUvTXo6/UVn+LOHeJXxrHpk/dpGt0njQFLYY71csn+A1vSc" crossorigin="anonymous"></script>
-<script src="shared/site_text_styles.js?v=20261009-17" defer></script>
-<link rel="stylesheet" href="/shared/coop_about_presentation_v1.css?v=1" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
-<script src="/shared/coop_about_presentation_v1.js?v=1" integrity="sha384-9P+LxX8QEWPU2/K2VU6DW0JXkSjyh6sohVA9P7UNfkkZkPcMeQ5UqIKhLbBvxrTR" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="/shared/about_design_layout_v3.css" integrity="sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa" crossorigin="anonymous">
-<script src="/shared/about_design_layout_v4.js?v=cf-d9d1322edd2e1156dc0e1bab5e42e81" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
-<script src="shared/home_display_options.js?v=1.3.1" defer></script>
-<script src="shared/site_inline_home_sections_v2.js?v=cf-09bd4fb773638f3463c4faff604c360c" integrity="sha384-zvtvJAb4jzcoQZrzAVRQfA8YGO62Vs58A3nBuZ9DhFstj48jwy3D7AIwsqwj/Y7h" crossorigin="anonymous" defer></script>
-<script src="shared/home_preview_editor_blocks_v3.js?v=cf-89a6e1973bfabe9c410cc92a64b7b7d" integrity="sha384-olYrqfAOXHNoG/g5j6pn8CympFSknJKuTNQZqjMJGw/emoTYN/XGGbFyYEjjkesJ" crossorigin="anonymous" defer></script>
-<script src="/shared/hero_banner_platform_v1.js?v=1" integrity="sha384-TYOKXo/DJfM3PB4IXjWMszuJiyVTZHHHea5L4jsmsBg3wRtoVlWJFyDgbq3STVdN" crossorigin="anonymous" defer></script>
-<script src="shared/home_signup_availability_v1_2.js?v=1.2.0" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
-<script src="shared/hero_layout.js?v=1.1.1" defer></script>
-<script src="shared/home_progressive.js?v=20261109-plant-focus-1" integrity="sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk" crossorigin="anonymous" defer></script>
-<link rel="stylesheet" href="shared/hero_banner.css?v=1.9.0">
-  <link rel="stylesheet" href="shared/home_design.css?v=20261015-2">
-  <link rel="stylesheet" href="shared/home_sunlit_blocks_v1.css?v=cf-863dd7bada9318894d92dc85c37dfc9a" integrity="sha384-y9p3IUjlT/amfxdHguqNH4nOVvsxtg3s0YniBTd8rw5l8hdThy8qrQdiVi3sPrBG" crossorigin="anonymous">
-  <link rel="stylesheet" href="shared/home_chrome.css?v=1.0.0" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
-  <link rel="stylesheet" href="shared/home_enhancements.css?v=1.0.1" integrity="sha384-bq/yYjCKcNj4orUgHtNj0xW1WUYIJV28+g4Ya6XdEL8qmXq++cGul9OMOC4VQZyV" crossorigin="anonymous">
-  <script src="shared/home_enhancements.js?v=1.0.1" integrity="sha384-t6e/GMosc7S9d7nsnc36NYzP+U+MfLBzSugcsIRe4MCv47MRG71jmFZ2rXjrJkyb" crossorigin="anonymous" defer></script>
-<script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+  <script src="/shared/coop_public_bylaws_v1.js?v=cf-c697e3a28ddda681b1b93fdc09e2f21e" integrity="sha384-ucRI0gfIY+EIynBtlKUUF8N2jBwHI5/52IYZq1gopbVTi+nYx59EeowutPHwfpvi" crossorigin="anonymous" defer></script>
+  <script src="/shared/public_generation_trend_v1_2.js?v=cf-fb6ead49249b5fbb6f25168c5260d29e" integrity="sha384-ldKpDwdSzw4i4MvUw2AOeCkWJynDCIMvkKw9qTOFTxjBbgEfImbmmnwESnaa0rLS" crossorigin="anonymous" defer></script>
+  <script src="/shared/home_design_sections_v2.js?v=cf-9103f9bb86203c6ce2223f8c59ae0410" integrity="sha384-D9nLS0uX7sJYnv5HQjUvTXo6/UVn+LOHeJXxrHpk/dpGt0njQFLYY71csn+A1vSc" crossorigin="anonymous"></script>
+<script src="/shared/site_text_styles.js?v=cf-3383acf195e3cc5c294450f1192660c2" defer integrity="sha384-QjRL2pjNqVnMgC37LaVoPTXaST81Wrogi/v6nRwDo/zzz0mCX6+YZNAAz6ORU2MH" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="/shared/coop_about_presentation_v1.css?v=cf-2b6f3fab710b063cd4ad472e755a655b" integrity="sha384-XPDw6+DuBSgWanDT8U6y7oWM0lfi8+K/Y9no1dtCghWdkPON3mH9PrFP1FLWA7oV" crossorigin="anonymous">
+<script src="/shared/coop_about_presentation_v1.js?v=cf-781337203b1c1eb325af7f93571c5659" integrity="sha384-9P+LxX8QEWPU2/K2VU6DW0JXkSjyh6sohVA9P7UNfkkZkPcMeQ5UqIKhLbBvxrTR" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="/shared/about_design_layout_v3.css?v=cf-918770b0e376b6e77dafc8d7064782e8" integrity="sha384-GOrjqflkDaj9GifF34KKAmgK9s8tDvqJpwisG3gSvPB4y6SdIpgGR0X0Xn1B2rXa" crossorigin="anonymous">
+<script src="/shared/about_design_layout_v4.js?v=cf-26478aa0b56eacc75b61f24f087b3adc" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
+<script src="/shared/home_display_options.js?v=cf-accfd31a732437c6a71575e10126f62c" defer integrity="sha384-YqAzKbOvIc+7PLYYZQOHH/lWJTOe7cWdOwd3v+etehM5ufjnDoG5iTPSB+pNYkfL" crossorigin="anonymous"></script>
+<script data-home-editor src="/shared/site_inline_home_sections_v2.js?v=cf-199b10c8ba708f98650e8ee0f16a4b90" integrity="sha384-zvtvJAb4jzcoQZrzAVRQfA8YGO62Vs58A3nBuZ9DhFstj48jwy3D7AIwsqwj/Y7h" crossorigin="anonymous" defer></script>
+<script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-0934de1bee064ea4224f4130041606eb" integrity="sha384-olYrqfAOXHNoG/g5j6pn8CympFSknJKuTNQZqjMJGw/emoTYN/XGGbFyYEjjkesJ" crossorigin="anonymous" defer></script>
+
+<script src="/shared/home_signup_availability_v1_2.js?v=cf-ed3d8fd531e13dbed7f92d9da44abb70" integrity="sha384-kepcPvvHGgf9XhmFMFguL7Y9XLNfSOu03NymWl2tzF7+EuuB904AeNZvPP2e94Nk" crossorigin="anonymous"></script>
+<script src="/shared/hero_layout.js?v=cf-5b16f04a040128afdb28b9b21fbbe5c4" defer integrity="sha384-5FydcIySGvJldsKgHdMCSk4fBWQPbhocC+pj7KAhEQMhd6S1cbfOhd8O9NA9AWr2" crossorigin="anonymous"></script>
+<script src="/shared/home_progressive.js?v=cf-3618f363dba78f10396e499c685f5936" integrity="sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="/shared/hero_banner.css?v=cf-18fa2de7eb41dfb97e242a8fd8425b4c" integrity="sha384-62J8DhSfPEeN9NS4pN6MiGanvs6aHQHN7LFhBCW8An2Qo9rSku00KnXLvFUrVN5S" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/home_design.css?v=cf-4071436f236e21e8e1e90fef54780691" integrity="sha384-wyX7Lo9LqAU6zSjbb+wPd4a839ubfUfuCeLekIRBKgS+nKF+pemhM1pyjv8xtsCH" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/home_sunlit_blocks_v1.css?v=cf-551f10c81e4043f6be3efc1542f5967b" integrity="sha384-y9p3IUjlT/amfxdHguqNH4nOVvsxtg3s0YniBTd8rw5l8hdThy8qrQdiVi3sPrBG" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/home_chrome.css?v=cf-a20c52e6fe5ca29fad3089accfdac6d3" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
+  <link rel="stylesheet" href="/shared/home_enhancements.css?v=cf-18e3c01ed5eb0d535ef00169a6fb6f28" integrity="sha384-bq/yYjCKcNj4orUgHtNj0xW1WUYIJV28+g4Ya6XdEL8qmXq++cGul9OMOC4VQZyV" crossorigin="anonymous">
+  <script src="/shared/home_enhancements.js?v=cf-94f19f4e0893b1cd1ddfd711e4b68fae" integrity="sha384-t6e/GMosc7S9d7nsnc36NYzP+U+MfLBzSugcsIRe4MCv47MRG71jmFZ2rXjrJkyb" crossorigin="anonymous" defer></script>
+<script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 
 <body>
@@ -2090,7 +2096,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
               <img
                 class="village-map-background"
                 id="public-impact-image"
-                src="/assets/image-display/d46bddeb3d55b04c29a085b6-1600.webp"
+                data-default-src="/assets/image-display/d46bddeb3d55b04c29a085b6-1600.webp"
                 loading="lazy"
                 alt="태양광 지붕이 있는 다섯 채의 마을집과 공동 출자금 금고 일러스트"
                 width="1365"
@@ -2698,18 +2704,18 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
 
 
-  <script src="footer.js?v=1.0.13"></script>
+  <script src="/footer.js?v=cf-a9bd830fef10e98f5c934110faabfe6d" integrity="sha384-HKiL7r7bvEowh2cIWS5LKgqUMJMBmb73wZTXssQgjV12Gl14Mxj3noVAoYu4iT3w" crossorigin="anonymous"></script>
  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
   <script src="https://cdn.jsdelivr.net/npm/@srexi/purecounterjs@1.5.0/dist/purecounter_vanilla.js" integrity="sha384-v4ucdM+yXOiQCffr1eJAjJPUVaeCw/Zz4vIGVaqWKBQ+KKkG+QujWt9vHnLa7N3Y" crossorigin="anonymous" async></script>
-  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-<script src="/shared/checked_upload.js?v=20261004-1" defer></script>
-  <script src="shared/route_guard.js?v=20260401-1"></script>
-  <script src="/shared/plant_presentation_v1.js?v=1.0.0" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous" defer></script>
+  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+<script src="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" defer integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
+  <script fetchpriority="high" src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
+  <script src="/shared/plant_presentation_v1.js?v=cf-cf3bc3379a7b0132ebc45e0939de6e48" integrity="sha384-kpzYxnphM166dU+rJpF+QCPKlYrsFVJs0wSckhoOVUbsvj/WLcAOrxRuruvfwFh5" crossorigin="anonymous" defer></script>
   <script src="/shared/energy_unit_format_v1.js?v=cf-a4b28c30ccd7833031c75cacfd7b1502" integrity="sha384-H0L0a1cwBstKrpj7xTMPd+KX+RxdIxNALxlTZStiya/sUaIMRhH/sm3z5qkG5X+D" crossorigin="anonymous" defer></script>
   <script src="/shared/public_power_monitor_common_v1.js?v=cf-8c2defa8ed2423afb25ce4be6c27c0fb" integrity="sha384-ukbH/AoStQ3/AzlCP8zlW5QJAU43YVsMjsE9fbxDNrNNsdHrodK0G1NWNemY3z3m" crossorigin="anonymous" defer></script>
- <script src="/shared/daily_patch_notes.js?v=20261019-1" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
- <script src="home_patch_note.js?v=20261019-archive-1" integrity="sha384-qhFQPXBQ+Ygvsu0WYSjWUAWODQedztpFhfPJiIK+YGz9vafZ9g3IaKcHLdh9dwWB" crossorigin="anonymous" defer></script>
+ <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
+ <script src="/home_patch_note.js?v=cf-aa112477cc9244c213258883d2973560" integrity="sha384-qhFQPXBQ+Ygvsu0WYSjWUAWODQedztpFhfPJiIK+YGz9vafZ9g3IaKcHLdh9dwWB" crossorigin="anonymous" defer></script>
   <script>
 
     // =================================================================
@@ -3024,6 +3030,23 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         return Object.freeze({heroUrl,aboutUrl});
     })();
 
+    // Lazy image discovery starts after section layout, not at the browser's large lazy-load margin.
+    const homePhotoJobs = new WeakMap();
+    function cancelHomePhoto(img) {
+        homePhotoJobs.get(img)?.disconnect();
+        homePhotoJobs.delete(img);
+    }
+    function whenHomePhotoNear(img, render, immediate=false) {
+        cancelHomePhoto(img);
+        if (immediate || isHomePreviewMode || !window.IntersectionObserver) { render(); return; }
+        const observer = new IntersectionObserver(entries => {
+            if (homePhotoJobs.get(img) !== observer || !entries.some(entry=>entry.isIntersecting)) return;
+            cancelHomePhoto(img);
+            render();
+        }, {rootMargin:'260px 0px'});
+        homePhotoJobs.set(img,observer);
+        observer.observe(img);
+    }
     function applyPublicHomeSettings(settings, { reorder = true } = {}) {
         if (!settings || typeof settings !== 'object') return;
         g_public_home_settings = settings;
@@ -3108,6 +3131,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             impactDescription.hidden = !impactDescription.textContent.trim();
         }
         if (impact) {
+            if (impactImage) cancelHomePhoto(impactImage);
             const useSimpleImpact = impactMode !== 'village';
             const useBrandImpact = useSimpleImpact && homeTemplate === 'brand';
             impact.hidden = settings.impact_visible === false;
@@ -3125,11 +3149,12 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
                 }
             } else {
                 impact.style.removeProperty('--impact-background-image');
-                if (impactImage && settings.impact_image_url) {
-                    impactImage.src = window.CoopDisplayImages?.display(settings.impact_image_url)||settings.impact_image_url;
-                    impact.classList.add('tenant-impact-image');
-                } else {
-                    impact.classList.remove('tenant-impact-image');
+                impact.classList.toggle('tenant-impact-image',Boolean(settings.impact_image_url));
+                if (impactImage) {
+                    const src = settings.impact_image_url
+                        ? window.CoopDisplayImages?.display(settings.impact_image_url)||settings.impact_image_url
+                        : impactImage.dataset.defaultSrc;
+                    whenHomePhotoNear(impactImage,()=>{ impactImage.src = src; });
                 }
             }
         }
@@ -3224,6 +3249,9 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         try {
             const { data, error } = await _client.rpc('get_public_home_settings');
             if (error) throw error;
+            const scopeReady = !document.documentElement.hasAttribute('data-public-tenant-pending')
+                || (data?.coop_name && normalizePublicCoopName(data.coop_name) === normalizePublicCoopName(window.CoopTenantHead?.coopName));
+            if (scopeReady && !isHomePreviewMode) window.CoopHeroBanner?.prepareFirst?.(data);
             await homeVisualReady;
             if (isHomePreviewMode && g_homePreviewDraftApplied) return true;
             if (document.documentElement.hasAttribute('data-public-tenant-pending')
@@ -4066,7 +4094,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         if (window.CoopHomeProgressive) return;
         if (!publicHomeToolRequest) publicHomeToolRequest = new Promise((resolve,reject) => {
             const script = document.createElement('script');
-            script.src = 'shared/home_progressive.js?v=20261109-plant-focus-1';
+            script.src = '/shared/home_progressive.js?v=cf-3618f363dba78f10396e499c685f5936';
             script.integrity = 'sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk';
             script.crossOrigin = 'anonymous';
             const timer = setTimeout(() => { script.remove(); reject(Error('TOOL_UNAVAILABLE')); },15000);
@@ -6986,6 +7014,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
     function hidePublicAboutPhoto() {
         const image=document.getElementById('about-img-src');
         if(!image)return null;
+        cancelHomePhoto(image);
         for(const attr of ['srcset','sizes','src','data-original-src','width','height'])image.removeAttribute(attr);
         image.hidden=true;
         image.style.display='none';
@@ -7001,20 +7030,36 @@ function openPlantDetail(id, trigger = document.activeElement) {
         const helper=window.CoopHcrecAbout;
         const columns=document.getElementById('about-content-columns');
         const supportsSavedStyle=helper?.supportsPresentation(g_public_site_context)&&Object.keys(helper.sanitize(defaultData.presentation)).length>0;
+        if(imgEl) cancelHomePhoto(imgEl);
         if(imgEl&&columns&&(helper?.matches(g_public_site_context)||supportsSavedStyle)){
             const original=helper.imageUrl(source,draft);
             const display=original?(helper.imageUrl(window.CoopDisplayImages?.display(original),draft)||original):'';
-            const shown=window.CoopHomeWaveImages.aboutUrl(imgEl,original,display);
+            // Keep the existing decorator's photo, alt and ordering contract without starting the transfer.
+            const pending=!!display&&!draft&&!isHomePreviewMode&&!imgEl.hasAttribute('src');
+            const shown=pending
+                ? 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1600" height="1199"/%3E'
+                : window.CoopHomeWaveImages.aboutUrl(imgEl,original,display);
             if(original)imgEl.dataset.originalSrc=original;else delete imgEl.dataset.originalSrc;
             helper.decorate(columns,columns.querySelector('[data-about-text]'),columns.querySelector('[data-about-photo]'),imgEl,defaultData.presentation,shown);
             imgEl.style.display=shown?'block':'none';
+            if(pending) whenHomePhotoNear(imgEl,()=>{
+                imgEl.src=window.CoopHomeWaveImages.aboutUrl(imgEl,original,display);
+            });
         } else if(imgEl) {
             const display=source?(window.CoopDisplayImages?.display(source)||source):'';
-            const shown=window.CoopHomeWaveImages.aboutUrl(imgEl,source,display);
-            if (shown) { imgEl.dataset.originalSrc = source; imgEl.src = shown; }
-            else hidePublicAboutPhoto();
-            imgEl.hidden = !shown;
-            imgEl.style.display = shown ? 'block' : 'none';
+            if (!display) hidePublicAboutPhoto();
+            else {
+                imgEl.hidden=false;
+                imgEl.style.display='block';
+                imgEl.dataset.originalSrc=source;
+                if(!draft && !isHomePreviewMode && !imgEl.hasAttribute('src')){
+                    imgEl.width=1600;
+                    imgEl.height=1199;
+                }
+                whenHomePhotoNear(imgEl,()=>{
+                    imgEl.src=window.CoopHomeWaveImages.aboutUrl(imgEl,source,display);
+                },draft||imgEl.hasAttribute('src'));
+            }
         }
 
         // 2. 텍스트
@@ -7088,7 +7133,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
             }
         }
         window.CoopAboutDesign?.paint(columns,contentEl,listEl,aboutBody.design,
-            !!(imgEl&&!imgEl.hidden&&imgEl.style.display!=='none'&&imgEl.getAttribute('src')),defaultData.presentation?.photo);
+            !!(imgEl&&!imgEl.hidden&&imgEl.style.display!=='none'&&(homePhotoJobs.has(imgEl)||imgEl.getAttribute('src'))),defaultData.presentation?.photo);
         [titleEl,subEl,contentEl,listEl].forEach(node=>window.CoopTextStyles?.adapt(node));
     }
 // =================================================================
@@ -7561,6 +7606,6 @@ if (!isHomePreviewMode) void bootPublicHome();
       </div>
     </div>
   </div>
-<script src="shared/modal_layering_helper.js?v=20260326-1" defer></script>
+<script src="/shared/modal_layering_helper.js?v=cf-c70c9a0c811aa6184b1f768ff1c3b6dc" defer integrity="sha384-uvxsFbFjAEldjJ1bUg5NDoDWS1Q48DzysjkuqSCK5TnrfaPxSIQp+NULHu5oP8ON" crossorigin="anonymous"></script>
 </body>
 </html>

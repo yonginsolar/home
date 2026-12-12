@@ -9,6 +9,14 @@ const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_SDK='/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js';
 const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
 const COOPCO_BOOT_ASSETS=new Set([
+  // HOME-PINS begin
+  '/shared/theme.js?v=cf-41539b7a71782335ab980165576560ba',
+  '/coopco/coopco.css?v=cf-9c03594ff5ea5f74cd569bb9f6bb3e35',
+  '/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f',
+  '/shared/coop_routes.js?v=cf-67ac717b6c75746f75d74aa5022f89db',
+  '/shared/member_portal_widgets_v2.js?v=cf-94ed5b98196245bec968859d43fdfdde',
+  '/coopco/coopco_handoff.js?v=cf-5c52b6dbae1285ed22c959808f709c25',
+  // HOME-PINS end
   '/coopco/coopco_handoff.js?v=3','/coopco/coopco_handoff.js?v=4',
   '/coopco/coopco_app.js?v=11','/coopco/coopco_app.js?v=12','/coopco/coopco_app.js?v=13',
   '/coopco/coopco_app.js?v=14','/coopco/coopco_app.js?v=15','/coopco/coopco_app.js?v=16','/coopco/coopco_app.js?v=17',
@@ -457,9 +465,12 @@ function secureResponse(request,response){
 function enforceStaticAssetCache(request,url,status,headers){
   if(!['GET','HEAD'].includes(request.method)||![200,304].includes(status))return;
   const type=(headers.get('Content-Type')||'').toLowerCase();
-  if(type.includes('text/html')||url.pathname.startsWith('/api/')||COOPCO_HOSTS.has(url.hostname))return;
+  if(type.includes('text/html')||url.pathname.startsWith('/api/'))return;
+  const hub=COOPCO_HOSTS.has(url.hostname);
+  if(hub&&(!COOPCO_ASSETS.has(url.pathname)||!coopcoBootAsset(request)||!/[.](js|css)$/.test(url.pathname)))return;
   const staticPath=/^\/(?:erp\/|minutes\/|shared\/|vote\/|assets\/)[\w./-]+\.(?:m?js|css|woff2?|ttf|otf)$/.test(url.pathname)
-    || url.pathname==='/style.css'||url.pathname==='/telegram_bot.js';
+    || hub || ['/style.css','/telegram_bot.js','/footer.js','/home_patch_note.js',
+      '/demos/sun-income-village/app.js','/demos/sun-income-village/styles.css'].includes(url.pathname);
   if(!staticPath
     ||(type&&!/(?:javascript|ecmascript|text\/css|font|opentype|truetype|octet-stream)/.test(type)))return;
   const params=[...url.searchParams];
@@ -547,6 +558,14 @@ async function coopcoHandoffRoute(request,env,url){
   changed.headers.delete('etag');
   changed.headers.delete('content-length');
   return changed;
+}
+
+// Only the preview iframe uses these two modules. Keep its original parser/defer order.
+function skipHomeEditor(url){
+  return ['/', '/index', '/index.html'].includes(url.pathname)&&url.searchParams.get('home_preview')!=='1';
+}
+function homeScripts(rewriter,url){
+  return skipHomeEditor(url)?rewriter.on('script[data-home-editor]',new RemoveElement()):rewriter;
 }
 
 async function routeRequest(request,env,ctx){
@@ -699,9 +718,16 @@ async function routeRequest(request,env,ctx){
     const response=await env.ASSETS.fetch(request);
     if(request.method!=='GET'||!(response.headers.get('content-type')||'').includes('text/html'))return response;
     const {value:branding,mode}=await brandForHtml(request,env,ctx);
-    if(!branding.icon_url)return markHtmlBrand(response,mode);
+    if(!branding.icon_url){
+      if(skipHomeEditor(url)){
+        const home=homeScripts(new HTMLRewriter(),url).transform(response);
+        home.headers.delete('etag');home.headers.delete('content-length');
+        return markHtmlBrand(home,mode);
+      }
+      return markHtmlBrand(response,mode);
+    }
     const icon=brandIcon('/coop-favicon.png',branding.icon_url),touch=brandIcon('/coop-logo-icon.png',branding.icon_url);
-    const rewritten=new HTMLRewriter().on('head',{element(e){e.prepend('<link rel="icon" type="image/png" sizes="512x512" href="'+icon+'"><link rel="apple-touch-icon" href="'+touch+'">',{html:true});}}).on('head link[rel*="icon"]',new RemoveElement()).transform(response);
+    const rewritten=homeScripts(new HTMLRewriter(),url).on('head',{element(e){e.prepend('<link rel="icon" type="image/png" sizes="512x512" href="'+icon+'"><link rel="apple-touch-icon" href="'+touch+'">',{html:true});}}).on('head link[rel*="icon"]',new RemoveElement()).transform(response);
     rewritten.headers.delete('etag');rewritten.headers.delete('content-length');return markHtmlBrand(rewritten,mode);
   }
 
@@ -730,7 +756,7 @@ async function routeRequest(request,env,ctx){
   if(headRequest)return withProfileHeaders(response,p,blocked,true,true);
 
   const {value:branding,mode}=await brandForHtml(request,env,ctx);
-  const rewritten=new HTMLRewriter()
+  const rewritten=homeScripts(new HTMLRewriter(),url)
     .on('head',{element(element){element.prepend(headMetadata(p,url,branding,minuteCard),{html:true});}})
     .on('head title, head link[rel="canonical"], head link[rel*="icon"], head link[rel="alternate"][type="application/rss+xml"], head script[type="application/ld+json"]',new RemoveElement())
     .on('head meta',{element(element){
@@ -740,7 +766,10 @@ async function routeRequest(request,env,ctx){
         'citizen-brand-version','coop-tenant-profile','coop-tenant-name','tenant-metadata-version'
       ].includes(name))element.remove();
     }})
-    .on('script[src*="tenant_head.js"]',{element(e){e.setAttribute('src','/shared/tenant_head.js?v=20261013-1');}})
+    .on('script[src*="tenant_head.js"]',{element(e){
+      if(!/^\/shared\/tenant_head\.js\?v=cf-[a-f0-9]{32}$/.test(e.getAttribute('src')))
+        e.setAttribute('src','/shared/tenant_head.js?v=20261013-1');
+    }})
     .on('#siteBrandName, #public-hero-title, #opsContactOrgName',{element(element){
       if(!p.passThrough)element.setInnerContent(p.name);
     }})

@@ -1,5 +1,5 @@
 /*
-Version: v1.0.7
+Version: v1.0.8
 Change: Keep homepage brand names text-only while retaining ERP logos and favicons.
 */
 (function applyTenantHead(global) {
@@ -61,7 +61,9 @@ Change: Keep homepage brand names text-only while retaining ERP logos and favico
   favicon.href = '/shared/sun_favicon.svg?v=1.0.0';
   favicon.dataset.tenantFavicon = 'sun';
   if (!document.querySelector('link[rel="icon"][type="image/png"]')) document.head.appendChild(favicon);
-  if (!document.querySelector('script[data-coop-branding]')) {
+  // These two server profiles deliberately do not expose /coop-branding.json.
+  const profile = document.querySelector('meta[name="coop-tenant-profile"]')?.content;
+  if (!(global.location.pathname.startsWith('/erp/') && (profile === 'unregistered' || profile === 'auth')) && !document.querySelector('script[data-coop-branding]')) {
     const script=document.createElement('script');script.src='/shared/coop_branding.js?v=1.0.2';script.defer=true;script.dataset.coopBranding='true';document.head.appendChild(script);
   }
 

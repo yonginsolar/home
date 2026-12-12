@@ -1,8 +1,23 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.3 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.5 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
+  <meta charset="UTF-8">
+  <script>
+    // The ERP-only root is also served at /. Resolve it before booting the app twice.
+  (function enforceErpPathPrefix() {
+    var path = String(window.location.pathname || '');
+    if (path === '/erp' || path === '/erp/' || path.indexOf('/erp/') === 0) return;
+    var targetPath = (path === '/' || path === '/index' || path === '/index.html')
+      ? '/erp/'
+      : '/erp' + (path.charAt(0) === '/' ? path : '/' + path);
+    var target = window.location.origin + targetPath + String(window.location.search || '') + String(window.location.hash || '');
+    if (target !== window.location.href) {
+      window.location.replace(target);
+    }
+  })();
+  </script>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
@@ -11,11 +26,11 @@
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.4 | index.html');</script>
+  <script>console.log('[Version] v1.1.5 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-bd51a1841f5c082aa33c45ec8c1923a5" integrity="sha384-OE3YlfvekMcvDqH9moTSz7tGfi4weWd5pof59en2Ogp3e4tIklo4E0redA/gfX7n" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
-  <script src="/erp/home_dashboard_v6_3.js?v=cf-59c528600bc89547bb07e874d6ad8ff7" integrity="sha384-IijaACDgOBDyqy0YS7jbz7Gg5S7huNBUn9DEU3PbZdIZpxBOe86fYDnzqldeqsmL" crossorigin="anonymous" defer></script>
-  <meta charset="UTF-8">
+  <script src="/erp/home_dashboard_v6_3.js?v=cf-f34cd302b2643476381553bd695beae0" integrity="sha384-IijaACDgOBDyqy0YS7jbz7Gg5S7huNBUn9DEU3PbZdIZpxBOe86fYDnzqldeqsmL" crossorigin="anonymous" defer></script>
+
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>협동조합 ERP</title>
@@ -28,7 +43,7 @@
     document.addEventListener('load', markErpBrandLogo, true);
     document.addEventListener('error', markErpBrandLogo, true);
   </script>
-    <script src="/shared/tenant_head.js?v=20261013-1"></script>
+    <script src="/shared/tenant_head.js?v=cf-f550b7e15fbe1f364abc6cb64b6ba292" integrity="sha384-lNKkrqxWtHHrucvAnrRx7BVeO0g/PiLM7r2AKDmSfSW2LFNigWjrROK4SsE31Wz0" crossorigin="anonymous"></script>
   <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
   <script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script>
@@ -46,28 +61,18 @@
       recommendedBrowsers: 'Safari, Chrome, Edge 또는 웨일의 최신 버전'
     };
   </script>
-  <script src="/shared/browser_env_guard.js?v=20260415-1"></script>
-  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-<script src="/shared/checked_upload.js?v=20261004-1"></script>
+  <script src="/shared/browser_env_guard.js?v=cf-024ec0a508ff693447280a0767e7a17b" integrity="sha384-/fvBETtZFGEaqJIdjxQWNBFgdDc03Dipb+Em47jGGIuRJjoDQlATyguku1tCimxT" crossorigin="anonymous"></script>
+  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
+<script src="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
   <script>
   window.__COOP_ROUTE_APP__ = 'erp';
-  (function enforceErpPathPrefix() {
-    var path = String(window.location.pathname || '');
-    if (path === '/erp' || path === '/erp/' || path.indexOf('/erp/') === 0) return;
-    var targetPath = (path === '/' || path === '/index' || path === '/index.html')
-      ? '/erp/'
-      : '/erp' + (path.charAt(0) === '/' ? path : '/' + path);
-    var target = window.location.origin + targetPath + String(window.location.search || '') + String(window.location.hash || '');
-    if (target !== window.location.href) {
-      window.location.replace(target);
-    }
-  })();
+
 </script>
-  <script src="/shared/route_guard.js?v=20260408-1"></script>
-  <script src="/shared/auth_email_helper.js?v=1.0.0"></script>
+  <script src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
+  <script src="/shared/auth_email_helper.js?v=cf-06020518d673c067f29e8ad5b635ecd6" integrity="sha384-O9axlfwyExY2yreZySIZ6dD2I0uVEYwbzfdrbdn8VwrRfxIBcMc8s01FfKrFUfks" crossorigin="anonymous"></script>
   <script src="/shared/login_request_guard.js?v=cf-412702371324175fb1273e8f126b7b7d" integrity="sha384-cCS2ZhdA9A6u7aN6BvtdihFJhmnRbS6WorVVEHSr2SOk0EkPrCEfvKOOFaQkKBTC" crossorigin="anonymous"></script>
-  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-  <script src="/shared/auth_broker_helper.js?v=20261006-2"></script>
+  <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-86e68041f6c0ed913b20dcea232ad739" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
+  <script src="/shared/auth_broker_helper.js?v=cf-10321b921b6e3c0e40ab0fe1a01170b4" integrity="sha384-/8JI2+nxbv1XO/GXhaXqI4G/yHgj0A11O4sjew3laiqzyhbMXWWmXT9M4UJWNTal" crossorigin="anonymous"></script>
   
   <style>
     body { 
@@ -190,7 +195,7 @@
       #erpMobileInbox button { min-height:44px; white-space:normal; font-size:15px; }
     }
   </style>
-  <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
+  <link rel="stylesheet" href="/erp/erp_theme.css?v=cf-41977968bc7c79d9a2bf2237d27cd654" integrity="sha384-Smjodb+ZmouE6hn/rW6sCcNImCapFvF2qf7KYyuXZk02dQIEPSiEEaGndQJfgYvX" crossorigin="anonymous">
   <meta name="erp-mobile-revision" content="20261007.2">
   <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
   <meta name="erp-workspace-revision" content="20261010.9">
@@ -3786,8 +3791,8 @@ document.addEventListener('DOMContentLoaded', () => { void hydrateErpBranding();
 </script>
 
 <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous"></script>
-<script src="patch_note.js?v=20261019-copy-1"></script>
+<script src="/erp/patch_note.js?v=cf-f2e60c40620ec4c03a35280de636f539" integrity="sha384-g9a+Sb/HHLbFaJEIKy0BEzFlXrTQzGa3xmfEw2dz1C4eKhjy0+GUWcIGBptl4sv+" crossorigin="anonymous"></script>
 
-<script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
+<script src="/shared/modal_layering_helper.js?v=cf-c70c9a0c811aa6184b1f768ff1c3b6dc" integrity="sha384-uvxsFbFjAEldjJ1bUg5NDoDWS1Q48DzysjkuqSCK5TnrfaPxSIQp+NULHu5oP8ON" crossorigin="anonymous"></script>
 </body>
 </html>
