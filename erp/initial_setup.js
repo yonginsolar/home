@@ -1,4 +1,4 @@
-/* v1.0.12 — On-demand access confirmation and local expiry. */
+/* v1.0.13 — Keep the latest setup tab across one shared access check and manual retry. */
 (function(root){
  'use strict';const $=id=>document.getElementById(id);let client,runtime,status,busy=false,area='basic',identity='',generation=0,brandingReady=false,accessKnown=false,accessPending=null,accessIssue='',ownerLost=false;
  let brandingState='idle',brandingPending=null,brandingRetryBusy=false;
@@ -38,7 +38,7 @@
    retry.textContent=note?.result?'저장 결과 확인':key==='basic'?'기본정보 다시 확인':'출자 기준 다시 확인';
   }
  }
- let expiryTimer;
+ let expiryTimer,requestedArea=null,areaIntent=0;
  function watchExpiry(){
   clearTimeout(expiryTimer);
   if(ownerLost||!status?.active)return;
@@ -150,9 +150,12 @@
   }
  }
  async function checkAccessAndOpen(){
+  const ticket=++areaIntent;
   const origin=document.activeElement;
-  if(!await refreshAccess()||!status.active)return;
-  const config=switchArea(status.areas?.[area]?area:['basic','capital'].find(k=>status.areas?.[k])||'basic');
+  if(!await refreshAccess()||ticket!==areaIntent||ownerLost||!status.active)return;
+  const target=requestedArea||area;
+  requestedArea=null;
+  const config=switchArea(status.areas?.[target]?target:['basic','capital'].find(k=>status.areas?.[k])||'basic');
   // Certificate settings authorize independently; a slow basic-info read must not hide them.
   const current=document.activeElement;
   openCertificateShortcut(current===origin||(origin===$('setupAccessRetry')&&current===document.body));
@@ -199,16 +202,17 @@
    if(epoch!==generation)return;if(result){root.ErpWorkspaceResume.checkpoint($('setCompany'));await tell('로고·파비콘을 저장했습니다.');}else await tell('새 파일을 선택해 주세요.');}
   catch(e){if(epoch===generation)await tell(root.ERPInitialSetupAccess.message(e));}finally{busy=false;availability();}}
  document.addEventListener('DOMContentLoaded',async()=>{
-  console.log('[Version] v1.0.12 | initial_setup');
+  console.log('[Version] v1.0.13 | initial_setup');
   client=root.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':root.CoopRouteGuard?.getErpRuntimeHost(location)||location.hostname}}});
   const gate=await root.ErpRuntimeGuard.requireUser(client,{alertFn:tell,redirectUrl:'index.html'});if(!gate.ok)return;identity=gate.authUser?.id||'';runtime=await root.ErpRuntimeGuard.getRuntime(client);
   client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==identity)){generation++;ownerLost=true;accessKnown=false;accessIssue='로그인 상태가 바뀌었습니다. 입력은 유지되며 저장하지 않습니다.';certificateSetup?.invalidate();availability();}});
   certificateSetup=root.CoopCertificateSetup?.mount($('certificateSetupContainer'),{client,coopId:()=>runtime.coop_id,authorize:async()=>await refreshAccess()&&status.active===true&&status.areas?.basic===true,seal:true});
   for(const formKey of Object.keys(forms))$(forms[formKey]).addEventListener('submit',event=>{event.preventDefault();void save(formKey);});
   for(const button of document.querySelectorAll('[data-area]'))button.addEventListener('click',()=>{
-   if(busy||accessPending)return;
+   if(busy||ownerLost)return;
    requestedCertificateSection=null;
-   void refreshAccess().then(ok=>{if(ok&&status.active)void switchArea(button.dataset.area);});
+   requestedArea=button.dataset.area;
+   void checkAccessAndOpen();
   });
   $('setupBrandSave').addEventListener('click',()=>void brandSave());
   $('setupBrandRetry').addEventListener('click',()=>void retryBranding());

@@ -30,6 +30,7 @@
   let prefetchTimer, prefetchAnchor;
   let accessPending = null, startupPending = null, startupAttempt = 0;
   let printableEntry = null, navigationPending = false, gateAbort = null, meetingRecheck = '';
+  let menuIntent = null;
   let verifiedRuntime = null, governanceBar = null, governanceBarKey = '', governanceTarget = '';
   let governanceAssetsReady = false, governanceAssetFailure = -1, governanceExpiryTimer;
   document.documentElement.setAttribute('data-erp-print-locked', '');
@@ -346,6 +347,7 @@
     entry.frame.hidden=true;entry.frame.inert=true;entry.frame.remove(); entry.fields.clear();
   }
   function purge() {
+    menuIntent=null;
     ++sessionEpoch;accessLease=null;employeeKey=undefined;clearTimeout(expiryTimer);summaries.reset();
     setScopeSuspended(false);
     accessPending?.controller?.abort();
@@ -438,7 +440,16 @@
     armExpiry(access.expiresAt);
     if(scopeSuspended){
       setScopeSuspended(false);
-      if(!requested){status.hidden=true;error.hidden=true;}
+      if(!requested||!meetingWaiting.hidden&&!meetingWaiting.hasAttribute('aria-busy')){status.hidden=true;error.hidden=true;}
+      else if(activeEntry.resumeVerified){
+        const resume=activeEntry.resumeVerified;
+        activeEntry.resumeVerified=null;
+        resume(access);
+      }
+      else if(activeEntry.deferredLoad){
+        activeEntry.deferredLoad=false;
+        frameLoaded(activeEntry);
+      }
     }
     if(recovered){
       window.ErpWorkspace.refreshMenuContext?.();
@@ -479,6 +490,7 @@
   });
   window.addEventListener('pagehide',event=>{
     if(event.persisted&&ready&&!leaving&&!window.ExpoRuntimeBridge){
+      menuIntent=null;
       setScopeSuspended(true);accessLease=null;summaries.invalidate();clearPrefetch();
     }
   });
@@ -645,6 +657,7 @@
     const work = Promise.resolve().then(async () => {
       const query = request => request.abortSignal ? request.abortSignal(controller.signal) : request;
       const before=await Promise.resolve(source.auth.getSession?.()).catch(()=>null);
+      if(controller.signal.aborted||epoch!==sessionEpoch||source!==client)throw new Error('ERP_ACCESS_OBSOLETE');
       const request = source.rpc('get_my_erp_runtime');
       const [identity, access, employeeRead] = await Promise.all([source.auth.getUser(), query(request),
         Promise.resolve(query(source.rpc('erp_get_bound_login_employee'))).catch(()=>null)]);
@@ -732,7 +745,7 @@
     meetingRecheck=target;window.ErpBoardFlow?.setRecheck(target);
     meetingStatusLabel.textContent=label;meetingStatusText.textContent=message;
     meetingWaiting.removeAttribute('aria-busy');meetingWaiting.hidden=false;
-    status.hidden=true;error.hidden=true;
+    if(!scopeSuspended){status.hidden=true;error.hidden=true;}
   }
   const stageRailVisible=()=>document.getElementById('erpBoardFlowRail')?.hidden===false;
   function meetingStatusTitle(route,row){
@@ -767,6 +780,7 @@
     }, 25000);
   }
   function load(target, force = false, feature = '', firstAccess = null, keepMeetingStatus=false, freshNavigation=false) {
+    menuIntent=null;
     const previous = activeEntry;
     // A retry of the visible prepared task must not manufacture a second context.
     const cached = force ? null : target === activeEntry.route && canRetain(activeEntry)
@@ -784,10 +798,18 @@
       const warm=cached.route===target&&policy.fastRoute(target,location.origin)&&typeof task(cached)?.authorizeAccess==='function'
         ? activeLease():null;
       // Deep links, expired leases and older adapters keep the full server gate.
-      void (async () => {
+      cached.resumeVerified=null;
+      const reopen=async verified=>{
+        const epoch=sessionEpoch;
+        const interrupted=()=>{
+          if(ticket!==transition||activeEntry!==cached||!ready||leaving)return true;
+          if(scopeSuspended){cached.resumeVerified=reopen;return true;}
+          if(epoch!==sessionEpoch){void reopen(activeLease());return true;}
+          return false;
+        };
         try {
-          const access = warm || await serverAccess();
-          if (ticket !== transition) return;
+          const access = verified || await serverAccess();
+          if (interrupted()) return;
           if (!access || access.id !== userId) { purge(); ready=false; leaving=true; home(target); return; }
           if(access.runtime.coop_id!==accessCoop){killProtectedWorkspace('접속한 조합을 다시 확인해 주세요.');return;}
           const retainedAdapter=task(cached);
@@ -814,7 +836,7 @@
               killProtectedWorkspace('접근 권한이 변경되었습니다. 다시 확인해 주세요.');return;
             }
           }
-          if(!warm&&!commitLease(access))return;
+          if(access!==accessLease&&!commitLease(access))return;
           window.ErpWorkspace.updateSetupRuntime?.(client, access.runtime);
           if (!initialOverlayAllows(cached,access.runtime)) {
             // Keep this owner's held draft locked; other unchanged-authority tasks survive.
@@ -832,7 +854,7 @@
             if (adapter.authorizeAccess(context)!==true) throw new Error('ERP_TASK_ACCESS_DENIED');
             if(adapter.verifyRetainedAccess&&await adapter.verifyRetainedAccess(context)!==true)throw new Error('ERP_TASK_ACCESS_DENIED');
           } else await adapter.refresh(context);
-          if (ticket !== transition) return;
+          if (interrupted()) return;
           if (cached.route !== target && task(cached)?.navigateTaskRoute?.(target) !== true && task(cached)?.navigateMemberRoute?.(target) !== true) {
             cancelLoading();status.textContent='작성 중인 화면을 보존했습니다. 창을 닫은 뒤 메뉴를 다시 선택해 주세요.';
             status.hidden=false;error.hidden=false;return;
@@ -853,7 +875,7 @@
             });
           }
         } catch (failure) {
-          if (ticket !== transition) return;
+          if (interrupted()) return;
           if (['ERP_TASK_ACCESS_DENIED','ERP_ACCESS_REVOKED','ERP_LOGIN_REQUIRED'].includes(failure?.message)) {
             const demo=window.ExpoRuntimeBridge?.status();
             if(demo?.verified&&!demo.stopped&&demo.workspace===window.ExpoImmutableWorkspace){
@@ -865,7 +887,8 @@
           }
           cancelLoading(); status.hidden=true; error.hidden=false;
         }
-      })();
+      };
+      void reopen(warm);
       return;
     }
     const startupPage = reusableStartupPage(target);
@@ -936,6 +959,30 @@
     document.getElementById('erpWorkspaceContent').append(nextFrame);
     watchFrame(entry,ticket);
   }
+  // A failed read may be retried, not an action. Re-enter the normal leave/draft
+  // guard only on the same task and only for the last selected destination.
+  async function checkMenuIntent(intent) {
+    if(intent.checking)return;
+    intent.checking=true;
+    const slow=setTimeout(()=>{
+      if(menuIntent===intent&&error.hidden&&status.hidden){
+        status.textContent='권한을 확인하고 있습니다…';status.hidden=false;intent.progress=true;
+      }
+    },300);
+    let access;
+    try { access=await refreshLease(); }
+    finally {
+      clearTimeout(slow);intent.checking=false;
+      if(menuIntent===intent&&intent.progress){status.hidden=true;intent.progress=false;}
+    }
+    if(menuIntent!==intent)return;
+    if(!ready||leaving||intent.entry!==activeEntry||intent.ticket!==transition||intent.epoch!==sessionEpoch){
+      menuIntent=null;return;
+    }
+    if(!access&&scopeSuspended)return;
+    menuIntent=null;
+    if(access&&access===accessLease&&!scopeSuspended)navigateChecked(...intent.destination,access);
+  }
   function navigate(value, replaceEntry = false) {
     let target;
     try { target = new URL(value, location.origin); } catch (_) { return false; }
@@ -946,18 +993,15 @@
     if (!ready || leaving || scopeSuspended) return true;
     // Retained tasks already revalidate inside load(). For cold tasks and same-page
     // menu commands check on demand, before changing history or detaching a draft.
-    if (!requested && !window.ExpoRuntimeBridge && !retained.has(next)
-        && !policy.fresh(accessLease,userId,accessCoop,sessionEpoch)) {
+    if (!requested && !window.ExpoRuntimeBridge && (menuIntent?.checking ||
+        (!retained.has(next)&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)))) {
       if(navigationPending)return true;
-      const entry=activeEntry,ticket=transition;
-      navigationPending=true;
-      void refreshLease().then(access=>{
-        navigationPending=false;
-        if(access && ready && !leaving && entry===activeEntry && ticket===transition && access===accessLease)
-          navigateChecked(next,feature,isHome,target,replaceEntry,access);
-      },()=>{navigationPending=false;});
+      if(!menuIntent?.checking)menuIntent={entry:activeEntry,ticket:transition,epoch:sessionEpoch};
+      menuIntent.destination=[next,feature,isHome,target,replaceEntry];
+      void checkMenuIntent(menuIntent);
       return true;
     }
+    menuIntent=null;
     return navigateChecked(next,feature,isHome,target,replaceEntry);
   }
   function navigateChecked(next,feature,isHome,target,replaceEntry,verified=null) {
@@ -1198,6 +1242,8 @@
     // It is still owned by the retained map, not a superseded disposable frame.
     if (entry !== activeEntry) { if (retained.get(entry.route) !== entry) removeEntry(entry); return; }
     if (entry.frame.hidden) return;
+    // A late load must not hide the access retry under the suspended mask.
+    if(scopeSuspended){entry.deferredLoad=true;return;}
     try {
       if (entry.frame.contentWindow.location.href === 'about:blank') return;
       if (!requested && current === entry.route && attached.has(entry.frame.contentDocument)) return;
@@ -1324,6 +1370,11 @@
   });
   window.addEventListener('blur',()=>governanceBar?.closeMenus());
   window.addEventListener('popstate', async () => {
+    menuIntent=null;
+    if(scopeSuspended){
+      if(requested||current)history.replaceState({erpWorkspace:true},'',routes.address(featureAddress(requested||current,activeEntry.addressFeature)));
+      return;
+    }
     const {route:next,feature} = addressView();
     if (!next) {
       history.replaceState({erpWorkspace:true}, '', routes.address(current));
@@ -1396,7 +1447,12 @@
   });
   window.addEventListener('afterprint', restorePrint);
   document.getElementById('erpWorkspaceRetry').onclick = async () => {
-    if(scopeSuspended&&ready){error.hidden=true;status.textContent='권한을 확인하고 있습니다…';status.hidden=false;void refreshLease();return;}
+    if(scopeSuspended&&ready){
+      error.hidden=true;status.textContent='권한을 확인하고 있습니다…';status.hidden=false;
+      if(menuIntent&&menuIntent.epoch===sessionEpoch)void checkMenuIntent(menuIntent);
+      else void refreshLease();
+      return;
+    }
     if (requested || current) {
       // Never silently replace text/files on a page whose adapter is not ready yet.
       if (!canRetain(activeEntry) && changed(activeEntry)) {
@@ -1460,5 +1516,5 @@
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
   window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261213.demand.1'};
+    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261213.demand.2'};
 })();

@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.22.0
-Change: 2026-12-11 - 회의 요약, 조건부 경고, 문서 도구 통합.
+Version: v1.22.1
+Change: 2026-12-13 - 열람 중에는 편집권을 반복 조회하지 않음.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
@@ -662,24 +662,29 @@ function renderDocumentEditState() {
   // Viewing, printing and existing File selection are independent of body editing.
 }
 
-async function refreshDocumentEditState() {
+async function refreshDocumentEditState(renewOnly=false) {
   if(!state.current || pendingSection('documents') || document.hidden || window.frameElement?.hidden)return;
   const owner=pdfActionOwner(),epoch=documentEditEpoch,active=state.activeDocument;
+  if(renewOnly&&!Object.keys(DOC_LABEL).some(type=>MeetingPackageService.documentEdits.owned(owner,type))){
+    if(document.body.hasAttribute('data-document-editing'))renderDocumentEditState();
+    return;
+  }
   if(guidedRoute()?.kind==='BOARD'&&['prepare','agenda'].includes(guidedStage())
     &&!Object.keys(DOC_LABEL).some(type=>MeetingPackageService.documentEdits.owned(owner,type)))return;
-  const scope=JSON.stringify([owner.userId,owner.coopId,owner.packageId,owner.identity,epoch,active]);
+  const scope=JSON.stringify([owner.userId,owner.coopId,owner.packageId,owner.identity,epoch,active,renewOnly]);
   const current=()=>pdfActionStillCurrent(owner)&&epoch===documentEditEpoch&&active===state.activeDocument&&!document.hidden;
   if(documentEditRefresh){
     if(documentEditRefresh.scope===scope)return documentEditRefresh;
-    const resume=()=>{if(current())return refreshDocumentEditState();};
+    const resume=()=>{if(current())return refreshDocumentEditState(renewOnly);};
     return documentEditRefresh.then(resume,resume);
   }
   const task=(async()=>{
     for(const type of Object.keys(DOC_LABEL)) {
       if(!current())break;
-      if(type!==state.activeDocument&&!MeetingPackageService.documentEdits.owned(owner,type))continue;
+      const owns=MeetingPackageService.documentEdits.owned(owner,type);
+      if(!owns&&(renewOnly||type!==state.activeDocument))continue;
       try{
-        const data=await MeetingPackageService.documentEdits.manage(owner,type,MeetingPackageService.documentEdits.owned(owner,type)?'renew':'status');
+        const data=await MeetingPackageService.documentEdits.manage(owner,type,owns?'renew':'status');
         if(current())documentEditStates.set(documentEditKey(type),data);
       }catch(error){if(error?.code!=='MEETING_EDIT_REQUEST_STALE'&&current()){
         blockMeetingPdfDenied(error,meetingPdfScope,{notify:false});documentEditStates.set(documentEditKey(type),{failed:true});
@@ -5739,7 +5744,7 @@ function bindMeetingLifecycle() {
   meetingLifecycleBound = true;
   const visible=()=>!document.hidden&&!window.frameElement?.hidden;
   window.setInterval(()=>{if(visible())renderPackages();},60_000);
-  window.setInterval(()=>{if(visible())void refreshDocumentEditState();},25000);
+  window.setInterval(()=>{if(visible())void refreshDocumentEditState(true);},25000);
   const updatePdfWarmPolicy=()=>{
     if(window.innerWidth<992||navigator.connection?.saveData){
       if(!meetingPdfWarm?.joined)cancelMeetingPdfWarm();else cancelMeetingPdfIdle();
