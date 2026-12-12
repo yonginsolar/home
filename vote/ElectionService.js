@@ -197,7 +197,7 @@ export class ElectionService {
     async getActiveElections() {
         if (!this.currentCoopId) this.currentCoopId = await getRuntimeCoopId();
         const { data, error } = await scopeByTenant(supabase
-            .from('elections')
+            .rpc('list_timed_elections')
             .select('*'), this.currentCoopId)
             .in('status', ['OPEN', 'NOMINATION'])
             .order('created_at', { ascending: false }); // 최신순 정렬은 유지하되 목록 전체 반환

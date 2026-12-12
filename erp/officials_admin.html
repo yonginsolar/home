@@ -1573,7 +1573,7 @@
       let showLinkedPreview=false;
       try {
         const {data,error}=await runElectionImportRead(signal=>{
-          let query=scopeByTenant(_supabase.from('elections').select('id,title,status,created_at,actual_closed_at')).in('status',['CLOSED','PUBLISHED']);
+          let query=scopeByTenant(_supabase.rpc('list_timed_elections').select('id,title,status,created_at,actual_closed_at')).in('status',['CLOSED','PUBLISHED']);
           if(view.requestedId)query=query.eq('id',view.requestedId);
           return window.ERPReadDeadline.query(query.order('actual_closed_at',{ascending:false,nullsFirst:false})
             .order('created_at',{ascending:false}).limit(20),signal);

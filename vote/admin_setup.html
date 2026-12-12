@@ -436,8 +436,8 @@ function escapeJsString(value) {
         .replace(/\r/g, '\\r')
         .replace(/\n/g, '\\n');
 }
-    import { AdminService } from './AdminService.js?v=20261021-expo-2';
-    import { supabase } from './ElectionService.js';
+    import { AdminService } from './AdminService.js?v=20261213-clock';
+    import { supabase } from './ElectionService.js?v=20261213-clock';
     /* election-term:start */
     import { readElectionTerm, showElectionTermHelp, createElectionTermEditor, sameElectionTermPlan } from './election_term.js?v=1.1.0';
     import { createTermPlanning } from './election_term_planner.js?v=1.0.2';
@@ -1326,7 +1326,7 @@ window.finishSetup = async () => {
 async function loadPreviousElectionData() {
     // 가장 최근에 생성된 선거 1개를 조회
     const { data, error } = await scopeByTenant(
-        supabase.from('elections').select('*')
+        supabase.rpc('list_timed_elections').select('*')
     )
         .order('created_at', { ascending: false })
         .limit(1)
@@ -1790,7 +1790,7 @@ window.resumeSetup = async (el) => {
             // 데이터 로드 시작
             const targetId=new URLSearchParams(location.search).get('id');
             if(window.VoteAdminNavigation.validId(targetId)){
-                const {data,error}=await scopeByTenant(supabase.from('elections').select('*')).eq('id',targetId).maybeSingle();
+                const {data,error}=await scopeByTenant(supabase.rpc('list_timed_elections').select('*')).eq('id',targetId).maybeSingle();
                 if(data && !error)await window.resumeSetup(data);
                 else {
                     window.showAlert('선거를 불러오지 못했습니다.');
@@ -1879,7 +1879,7 @@ window.createElection = async () => {
             return;
         }
         const { data: existingRows, error: existingError } = await scopeByTenant(
-            supabase.from('elections').select('*')
+            supabase.rpc('list_timed_elections').select('*')
         )
             .eq('status','DRAFT')
             .eq('title', title)

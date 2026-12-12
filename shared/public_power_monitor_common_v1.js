@@ -121,6 +121,16 @@
     if (stamp) stamp.textContent = '발전 현황을 불러오는 중';
     container.replaceChildren(element('div', 'col-12 text-center py-4', '발전소 현황을 불러오는 중입니다.'));
 
+    function sampleWindow(plant, now = Date.now()) {
+      const fetched = Date.parse(plant.fetched_at);
+      if (!Number.isFinite(fetched)) return 'late';
+      const minute = 60_000, day = 1440 * minute;
+      const kst = now + 540 * minute;
+      const end = Math.floor((kst - 360 * minute) / day) * day + (1290 - 540) * minute;
+      if (now >= end && fetched >= end && fetched <= now && fetched < end + 30 * minute) return 'night';
+      return now - fetched > 65 * minute ? 'late' : 'current';
+    }
+
     function render(data) {
       const plants = data.plants;
       const now = Date.now();
@@ -132,9 +142,15 @@
       options.onGenerationMonths?.(plants, now, plant => monthValue(plant, now), data.history_closed);
       const updated = timeLabel(data.last_updated);
       if (stamp) stamp.textContent = updated ? `${updated} 기준` : '발전량 수집 대기 중';
+      const halfHour = Number(data.refresh_seconds) === 1800;
       const delayed = plants.some(p => !p.fetched_at || p.data_state !== 'live'
-        || !Number.isFinite(Date.parse(p.fetched_at)) || now - Date.parse(p.fetched_at) > 600000);
-      statusMessage.textContent = [delayed ? '일부 발전소의 최신 자료를 기다리고 있습니다.' : '',
+        || !Number.isFinite(Date.parse(p.fetched_at))
+        || (halfHour ? sampleWindow(p, now) === 'late' : now - Date.parse(p.fetched_at) > 600000));
+      const failed = halfHour && (data.sources?.some(s => s.sync_state === 'error')
+        || plants.some(p => p.communication_state === 'offline' || ['error','fault','offline'].includes(p.operational_state)));
+      const standby = halfHour && plants.length && plants.every(p => p.communication_state === 'normal' && sampleWindow(p, now) === 'night');
+      statusMessage.textContent = [failed ? '통신 상태를 확인해 주세요.' : delayed ? (halfHour ? '수집 지연' : '일부 발전소의 최신 자료를 기다리고 있습니다.') : standby ? '야간 대기' : '',
+        halfHour ? '발전 시간대(06:00~21:30) 30분마다 자동 수집하며 야간에는 수집을 중단합니다.' : '',
         knownMonths.length && knownMonths.length < plants.length ? '이번 달 누적은 자료가 확인된 발전소만 합산했습니다.' : ''].filter(Boolean).join(' ');
       const fragment = doc.createDocumentFragment();
       if (!plants.length) fragment.append(element('div', 'col-12 text-center py-4', '현재 공개된 운영 발전소가 없습니다.'));
@@ -195,7 +211,8 @@
             ['운전 상태', operating], ['설비 용량', measure(number(plant.capacity_kw),'kW')],
             ['현재 출력', measure(metric(plant,'current_kw'),'kW')], energyDetail('오늘 발전량', todayValue(plant, today)),
             energyDetail('이번 달 누적', months[index]), energyDetail('누적 발전량', metric(plant, 'lifetime_kwh')),
-            ['자료 기준', fetched ? `${fetched}${plant.data_state === 'stale' ? ' · 갱신 대기' : ''}` : '수집 대기 중']
+            ['자료 기준', fetched ? halfHour && plant.data_state === 'live' && plant.communication_state === 'normal' && !failed
+              ? fetched + ({late: ' · 수집 지연', night: ' · 야간 대기'}[sampleWindow(plant, now)] || '') : `${fetched}${plant.data_state === 'stale' ? ' · 갱신 대기' : ''}` : '수집 대기 중']
           ];
           button.addEventListener('click', event => {
             if (!event.defaultPrevented && button.isConnected) options.onPlantDetails({

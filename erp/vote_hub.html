@@ -147,7 +147,7 @@
       const safeCoopId = String(coopId || '').trim();
       if (!safeCoopId) return false;
       const { data, error } = await _supabase
-        .from('elections')
+        .rpc('list_timed_elections')
         .select('id')
         .eq('coop_id', safeCoopId)
         .limit(1);

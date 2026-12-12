@@ -285,7 +285,7 @@ Change: 2026-08-03 - Preserve the vote-index theme key on the canonical /vote/ r
 
 <script src="../erp/erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
 <script type="module">
-  import { supabase, resolveCurrentMemberProfileId } from './ElectionService.js';
+  import { supabase, resolveCurrentMemberProfileId } from './ElectionService.js?v=20261213-clock';
   import { PreferencePollService, derivePreferencePollPhase } from './PreferencePollService.js';
 
   const ELECTION_RESULT_PUBLIC_WINDOW_DAYS = 14;
@@ -525,7 +525,7 @@ Change: 2026-08-03 - Preserve the vote-index theme key on the canonical /vote/ r
     const safeCoopId = String(coopId || '').trim();
     if (!safeCoopId) return [];
     const { data, error } = await supabase
-      .from('elections')
+      .rpc('list_timed_elections')
       .select('id, title, status, candidacy_start_at, candidacy_end_at, vote_start_at, vote_end_at, actual_closed_at, start_at, end_at, created_at')
       .eq('coop_id', safeCoopId)
       .neq('status', 'DRAFT')

@@ -244,7 +244,8 @@
           const name=el('span','hd-event');
           name.append(el('strong','',p.name),el('span','hd-muted',first(num(p.kw,' kW'),p.status)));
           line.append(name);
-          if(p.health==='alert')line.append(badge(p.reason==='communication'?'통신 끊김':'점검 필요','alert'));
+          if(p.health==='alert')line.append(badge(p.reason==='communication'?'통신 끊김':p.reason==='late'?'수집 지연':'점검 필요','alert'));
+          else if(p.health==='night')line.append(badge('야간 대기','neutral'));
           else if(p.health==='ok')line.append(badge('정상','good'));
           cardP.body.append(line);
         }

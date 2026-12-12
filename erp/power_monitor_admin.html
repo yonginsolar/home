@@ -249,6 +249,7 @@
             <option value="300">5분</option>
             <option value="600">10분</option>
             <option value="900">15분</option>
+            <option value="1800">30분</option>
           </select>
         </div>
         <div class="col-lg-4">
@@ -714,7 +715,8 @@
         wrap.innerHTML = '<span class="section-copy">연결된 수집 사이트가 없습니다.</span>';
         return;
       }
-      wrap.innerHTML = sources.map((source) => {
+      wrap.innerHTML = (Number(monitorData?.dashboard?.refresh_seconds) === 1800
+        ? '<span class="section-copy">발전 시간대(06:00~21:30) 30분마다 자동 수집하며 야간에는 수집을 중단합니다.</span>' : '') + sources.map((source) => {
         const state = String(source.sync_state || 'idle');
         const dotClass = state === 'success' ? 'live' : state === 'error' ? 'error' : 'warn';
         const label = state === 'success' ? '수집 성공' : state === 'error' ? '오류' : state === 'partial' ? '일부 수집' : '대기';
@@ -920,10 +922,26 @@
       renderSources();
     }
 
+    function sampleWindow(plant, now = Date.now()) {
+      const fetched = Date.parse(plant.fetched_at);
+      if (!Number.isFinite(fetched)) return 'late';
+      const minute = 60_000, day = 1440 * minute;
+      const kst = now + 540 * minute;
+      const end = Math.floor((kst - 360 * minute) / day) * day + (1290 - 540) * minute;
+      if (now >= end && fetched >= end && fetched <= now && fetched < end + 30 * minute) return 'night';
+      return now - fetched > 65 * minute ? 'late' : 'current';
+    }
+
     function stateBadge(plant) {
       const state = String(plant.data_state || 'pending');
       if (plant.is_completed !== true) return '<span class="state-badge pending">건설 중</span>';
       if (plant.communication_state === 'offline') return '<span class="state-badge error">통신 이상</span>';
+      if (Number(monitorData?.dashboard?.refresh_seconds) === 1800 && state === 'live' && plant.communication_state === 'normal'
+        && !['fault','error','offline','unknown'].includes(plant.operational_state)) {
+        const sample = sampleWindow(plant);
+        if (sample === 'late') return '<span class="state-badge error">수집 지연</span>';
+        if (sample === 'night' && !monitorData.sources?.some(s => s.sync_state==='error')) return '<span class="state-badge pending">야간 대기</span>';
+      }
       if (state === 'live' && plant.operational_state === 'generating') return '<span class="state-badge live">발전 중</span>';
       if (state === 'live' && plant.operational_state === 'night') return '<span class="state-badge pending">발전 종료</span>';
       if (state === 'live' && plant.operational_state === 'stopped') return '<span class="state-badge pending">발전 확인</span>';
@@ -1636,9 +1654,11 @@
           if(result.error)throw result.error;
           return result.data?.is_platform_admin===true;
         },busy:()=>isDirty||visibilityPending||!!editingPlantContext,refresh:()=>loadData(currentScopeKey,true,{allowHidden:true})});
-        autoRefreshTimer = setInterval(() => {
+        const refreshMonitor = () => {
+          autoRefreshTimer = setTimeout(refreshMonitor, Number(monitorData?.dashboard?.refresh_seconds) === 1800 ? 1800000 : 180000);
           if (!isDirty && !document.hidden && !window.frameElement?.hidden) loadData(currentScopeKey, true);
-        }, 180000);
+        };
+        autoRefreshTimer = setTimeout(refreshMonitor, Number(monitorData?.dashboard?.refresh_seconds) === 1800 ? 1800000 : 180000);
       } catch (error) {
         console.error('[power-monitor-admin] init failed', error);
         setStatus(`화면을 시작하지 못했습니다: ${errorMessage(error)}`, 'alert-danger');

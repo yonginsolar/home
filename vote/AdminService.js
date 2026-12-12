@@ -64,7 +64,7 @@ export class AdminService {
         const coopId = await getRuntimeCoopId();
 
         const { data, error } = await scopeByTenant(supabase
-            .from('elections')
+            .rpc('list_timed_elections')
             .select('*'), coopId)
             .eq('id', electionId) // [핵심] 특정 ID로 필터링
             .single();
@@ -259,7 +259,7 @@ export class AdminService {
     async getAllElections() {
         const coopId = await getRuntimeCoopId();
         const { data, error } = await scopeByTenant(supabase
-            .from('elections')
+            .rpc('list_timed_elections')
             .select('*'), coopId)
             .order('created_at', { ascending: false }); // 최신 선거 우선
 

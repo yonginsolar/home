@@ -332,7 +332,7 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
         const modal = document.getElementById('common-alert-modal');
         if (modal) modal.style.display = 'none';
     }
-       import { supabase, buildElectionVoteSummary, DISTRICT_VOTE_STATE, resolveCurrentMemberProfileId } from './ElectionService.js';
+       import { supabase, buildElectionVoteSummary, DISTRICT_VOTE_STATE, resolveCurrentMemberProfileId } from './ElectionService.js?v=20261213-clock';
 
     const KST_TZ_VOTE_LOGIN = 'Asia/Seoul';
     const formatVoteLoginKstDate = (value) => {
@@ -1038,7 +1038,7 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
     }
 
         async function loadElectionList() {
-            const { data: elections } = await scopeByTenant(supabase.from('elections').select('*')).neq('status', 'DRAFT').order('created_at', { ascending: false });
+            const { data: elections } = await scopeByTenant(supabase.rpc('list_timed_elections').select('*')).neq('status', 'DRAFT').order('created_at', { ascending: false });
             const container = document.getElementById('election-list-area');
             
             const now = new Date();
@@ -1088,7 +1088,7 @@ Change: 2026-08-03 - Complete dark-mode coverage for election states, results, a
 // [수정] 선거 정보 로드 (UI 제어 로직 제거)
     async function loadElectionInfo() {
         const { data: election, error } = await scopeByTenant(supabase
-            .from('elections')
+            .rpc('list_timed_elections')
             .select('*'))
             .eq('id', electionId)
             .single();
@@ -1379,7 +1379,7 @@ function renderCandidates(filterDistId) {
         
         // 투표 목록 조회 (DRAFT 제외)
         const { data: elections } = await scopeByTenant(supabase
-            .from('elections')
+            .rpc('list_timed_elections')
             .select('*'))
             .neq('status', 'DRAFT')
             .order('created_at', { ascending: false });

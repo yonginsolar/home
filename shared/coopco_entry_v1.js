@@ -418,7 +418,7 @@
     list.replaceChildren(...(Array.isArray(rows)?rows:[]).slice().sort(dateOrder).map(row=>scheduleItem(row,options)));
   }
   function plantLabel(p){
-    return p.status==='운영중'?(p.health==='alert'?'점검 필요':p.health==='normal'?'정상 가동':'운영중')
+    return p.status==='운영중'?(p.health==='alert'?'점검 필요':p.health==='late'?'수집 지연':p.health==='night'?'야간 대기':p.health==='normal'?'정상 가동':'운영중')
       : stages[p.progress_rate]||p.status||'준비중';
   }
   function renderPlantRows(list,rows){
@@ -484,10 +484,11 @@
       const total=plants.total_kw==null?'':' · 총 '+number.format(plants.total_kw)+' kW';
       const mixed=plants.operating>0&&plants.operating<plants.count;
       summary.textContent=plants.operating
-        ? '운영중 '+plants.operating+'개소'+(mixed?'':total)+' · '+(plants.alerts?'점검 필요':plants.normal===plants.operating?'정상 가동':'가동 상태 미확인')
+        ? '운영중 '+plants.operating+'개소'+(mixed?'':total)+' · '+(plants.alerts>Number(plants.delayed||0)?'점검 필요':plants.delayed?'수집 지연':plants.standby===plants.operating?'야간 대기':plants.normal===plants.operating?'정상 가동':'가동 상태 미확인')
         : (plants.preparing?'준비중 '+plants.preparing+'개소':'등록 '+plants.count+'개소')+total;
       context.textContent=mixed?'전체 '+plants.count+'개소'+total:plants.representative
         ? plants.representative+(plants.count>1?' 외 '+(plants.count-1)+'개소':''):'';
+      if(plants.half_hour===true)context.textContent+=(context.textContent?' · ':'')+'발전 시간대(06:00~21:30) 30분마다 자동 수집하며 야간에는 수집을 중단합니다.';
       const url=https(plants.monitor_url);
       monitor.hidden=!url;
       if(url)monitor.href=url.href;else monitor.removeAttribute('href');

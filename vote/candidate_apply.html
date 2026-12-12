@@ -652,7 +652,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             } catch (e) {}
             return '';
         }
-    import { ElectionService, supabase, resolveCurrentMemberProfileId } from './ElectionService.js?v=20261005-1';
+    import { ElectionService, supabase, resolveCurrentMemberProfileId } from './ElectionService.js?v=20261213-clock';
     /* election-term:start */
     import { formatElectionTerm } from './election_term.js?v=1.1.0';
     /* election-term:end */
@@ -960,7 +960,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
 
             // 4. 선거 목록 로드
             const { data: elections } = await scopeByTenant(
-                supabase.from('elections').select('*')
+                supabase.rpc('list_timed_elections').select('*')
             )
                 .eq('status', 'NOMINATION')
                 .order('created_at', { ascending: false });

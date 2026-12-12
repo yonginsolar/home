@@ -1587,7 +1587,7 @@ gtag('config', 'G-TR217L7JN9');
 </script>
 <script src="shared/theme.js?v=cf-41539b7a71782335ab980165576560ba" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
-<script defer src="/shared/member_portal_widgets_v2.js?v=cf-94ed5b98196245bec968859d43fdfdde" crossorigin="anonymous" integrity="sha384-kbRr+GMQc3nPgYLh0ijnHIu9bpVM8mwpeb6Mf1fehvhYbpc9gWPosjEfb/BNaDY3"></script>
+<script defer src="/shared/member_portal_widgets_v2.js?v=cf-4de53a2d549449025f5f79e7963939e8" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <link rel="stylesheet" href="shared/home_chrome.css?v=cf-a20c52e6fe5ca29fad3089accfdac6d3" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
@@ -7835,7 +7835,7 @@ setQuickCardTodoState(voteCard, voteBadge, false);
 const targetStatuses = ['NOMINATION', 'READY', 'OPEN', 'PAUSED', 'CLOSED', 'PUBLISHED', 'ENDED'];
 const [electionRes, preferencePolls] = await Promise.all([
 scopeMemberTenant(_supabase
-.from('elections')
+.rpc('list_timed_elections')
 .select('id, title, status, candidacy_start_at, candidacy_end_at, vote_start_at, vote_end_at, actual_closed_at, start_at, end_at, created_at'))
 .in('status', targetStatuses),
 listMemberPreferencePolls(memberUuid)
@@ -8455,7 +8455,7 @@ async function hasPendingVoteTasks(memberUuid) {
         if (!memberUuid) return false;
 
         const { data: openElections, error: openErr } = await scopeMemberTenant(_supabase
-            .from('elections')
+            .rpc('list_timed_elections')
             .select('id'))
             .eq('status', 'OPEN');
 
