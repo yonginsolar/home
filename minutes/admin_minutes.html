@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.116
+Version: v1.2.117
 Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
 -->
 <html lang="ko">
@@ -19,19 +19,19 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.116 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.117 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
-        :root { --admin-bg: #fffbeb; --primary: #2563eb; }
+        :root { --primary: var(--erp-ui-accent); }
         body[data-board-stage] #tab-btn-materials,body[data-board-stage] #meeting-package-link{display:none}
         body[data-board-stage] #minute-notice-import,body[data-board-stage] #assembly-minute-open{display:none!important}
         body[data-board-stage]:not([data-board-stage="publish"]) [data-board-publish]{display:none}
         body[data-board-stage]:not([data-board-stage="signature"]) [data-board-sign]{display:none}
         :is([data-minute-state-change],[data-minute-state-check],[data-minute-state-note],[data-minute-attachment-note],[data-minute-append-note],[data-minute-attachment-choose],#minuteEditFields,#minuteEditRetry,#templatePickerRetry)[hidden]{display:none!important}
         :is([data-minute-delete-feedback],[data-minute-delete-recheck],#noticePreviewRetry)[hidden]{display:none!important}
-        [data-minute-delete-feedback]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:#475569;font-size:max(var(--erp-reading-min,0px),.88rem);}
+        [data-minute-delete-feedback]{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:var(--erp-ui-ink-soft);font-size:max(var(--erp-reading-min,0px),.88rem);}
         body[data-board-stage] .container > .tabs,body[data-board-stage] [data-minute-admin-only],
-        body:is([data-board-stage="signature"],[data-board-stage="publish"],[data-board-stage="followups"]) .sub-tabs,
+        body:is([data-board-stage="meeting"],[data-board-stage="signature"],[data-board-stage="publish"],[data-board-stage="followups"]) .sub-tabs,
         body[data-board-stage="meeting"]:not([data-combined-minute]) #tab-minutes{display:none}
         body[data-board-notice] :is(.container > .tabs,#tab-minutes,#tab-notices .filter-chip-row,#tab-notices h3){display:none!important}
         body[data-board-notice]:not([data-board-waiting]) #tab-notices{display:block}
@@ -47,13 +47,13 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         .bm-tools:empty{display:none}
         .bm-tools,.bm-buttons,.bm-tools .btn,#boardAgendaResults,#boardAgendaResults :is(select,textarea,.btn),#bmLoad{font-size:15px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
         .bm-tools .btn,.bm-buttons .btn,#boardAgendaResults .btn{min-height:40px;white-space:normal;max-width:100%}
-        .bm-agenda{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,22%);align-items:center;gap:9px;padding:14px;border-radius:12px;border:1px solid #cad9e2;margin-top:10px}
+        .bm-agenda{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,22%);align-items:center;gap:9px;padding:14px;border-radius:12px;border:1px solid var(--erp-ui-border);margin-top:10px}
         .bm-name{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
         .bm-ref,.bm-agenda textarea{grid-column:1/-1;min-width:0}
-        .bm-ref{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#475569}
-        .bm-tag,.bm-private{padding:3px 9px;border-radius:8px;background:var(--erp-primary-soft,#eaf1fa);color:var(--erp-ink,#173d59);font-weight:700}
-        .bm-private{background:#ffefd5;color:#833c04}
-        #boardObservers [aria-pressed=true]{background:var(--erp-primary,#244769);color:white}
+        .bm-ref{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--erp-ui-ink-soft)}
+        .bm-tag,.bm-private{padding:3px 9px;border-radius:8px;background:var(--erp-ui-accent-soft);color:var(--erp-ui-accent-deep);font-weight:700}
+        .bm-private{background:var(--erp-ui-warn-soft);color:var(--erp-ui-warn)}
+        #boardObservers [aria-pressed=true]{background:var(--erp-ui-accent);color:white}
         #bmStatus{font-weight:700}
         @media(max-width:600px){
           .bm-agenda{grid-template-columns:minmax(0,1fr)}
@@ -63,14 +63,14 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         #boardAgendaResults label{display:flex;align-items:center;gap:.65rem;justify-content:space-between;flex-wrap:wrap;margin:.45rem 0}
         #boardAgendaResults select{min-width:7.3rem}
         #boardAgendaResults .board-agenda-discussion{height:auto;min-height:68px;font-size:15px}
-        body { margin: 0; padding: 20px; font-family: sans-serif; background: #f8fafc; }
+        body { margin: 0; padding: 20px; font-family: sans-serif; background: var(--erp-ui-surface-subtle); }
         
         .container { max-width: 900px; margin: 0 auto; }
         
         /* 헤더 */
         .header {
-            background: var(--admin-bg); border: 1px solid #fcd34d; padding: 20px;
-            border-radius: 8px; margin-bottom: 20px; color: #92400e;
+            background: transparent; border: 0; padding: 0;
+            margin-bottom: 16px; color: var(--erp-ui-ink);
             display: flex; justify-content: space-between; align-items: center;
         }
         .tabs {
@@ -81,16 +81,16 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         .tab-btn {
             padding: 10px 14px;
             border-radius: 999px;
-            border: 1px solid #e2e8f0;
+            border: 1px solid var(--erp-ui-border);
             background: #fff;
             font-weight: 600;
             cursor: pointer;
-            color: #334155;
+            color: var(--erp-ui-ink-soft);
         }
         .tab-btn.active {
-            background: #2563eb;
+            background: var(--erp-ui-accent);
             color: #fff;
-            border-color: #2563eb;
+            border-color: var(--erp-ui-accent);
         }
         .tab-panel { display: none; }
         .tab-panel.active { display: block; }
@@ -127,14 +127,14 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
 
         /* 카드 공통 */
         .card {
-            background: white; border: 1px solid #e2e8f0; border-radius: 12px;
+            background: white; border: 1px solid var(--erp-ui-border); border-radius: 12px;
             padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);
         }
 
         /* 입력 폼 */
         .input-group { margin-bottom: 15px; }
         .input-group label { display: block; font-weight: bold; margin-bottom: 5px; font-size: max(var(--erp-reading-min,0px),0.9rem); }
-        .form-control { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+        .form-control { width: 100%; padding: 10px; border: 1px solid var(--erp-ui-border-strong); border-radius: 6px; box-sizing: border-box; }
         textarea.form-control { height: 120px; resize: vertical; }
         .editor-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
         .minute-editor-tabs { display:flex; gap:8px; margin: 6px 0 10px; }
@@ -143,7 +143,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         .minute-editor-panel.active { display: block; }
         .minute-visual-editor {
             min-height: 220px;
-            border: 1px solid #cbd5e1;
+            border: 1px solid var(--erp-ui-border-strong);
             border-radius: 6px;
             padding: 12px;
             line-height: 1.6;
@@ -153,7 +153,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         }
         .minute-visual-editor:focus {
             outline: none;
-            border-color: #93c5fd;
+            border-color: var(--erp-ui-accent-line);
             box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.35);
         }
         .minute-visual-editor:empty::before {
@@ -177,13 +177,13 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         .structured-minute-fields {
             margin: 0 0 18px;
             padding: 16px;
-            border: 1px solid #bfdbfe;
+            border: 1px solid var(--erp-ui-border);
             border-radius: 12px;
-            background: #eff6ff;
+            background: var(--erp-ui-surface-subtle);
         }
         .structured-minute-note {
             margin: 0 0 14px;
-            color: #1e3a8a;
+            color: var(--erp-ui-ink-soft);
             font-size: max(var(--erp-reading-min,0px),0.86rem);
             line-height: 1.55;
         }
@@ -194,10 +194,10 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         }
         .director-snapshot {
             padding: 11px 12px;
-            border: 1px solid #cbd5e1;
+            border: 1px solid var(--erp-ui-border-strong);
             border-radius: 8px;
             background: #fff;
-            color: #334155;
+            color: var(--erp-ui-ink-soft);
             line-height: 1.55;
         }
         .director-snapshot strong { color: #0f172a; }
@@ -214,7 +214,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             padding: 6px 10px;
             border: 1px solid #e5e7eb;
             border-radius: 12px;
-            background: #f8fafc;
+            background: var(--erp-ui-surface-subtle);
         }
         .structured-official-check,
         .structured-actual-attendee {
@@ -247,17 +247,17 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         #tab-notices .minute-header > div > div { flex-wrap: wrap; word-break: keep-all; overflow-wrap: break-word; }
         
         .status-badge { padding: 4px 8px; border-radius: 4px; font-size: max(var(--erp-reading-min,0px),0.75rem); font-weight: bold; }
-        .badge-open { background: #dbeafe; color: #1e40af; }
-        .badge-closed { background: #fee2e2; color: #991b1b; }
+        .badge-open { background: var(--erp-ui-success-soft); color: var(--erp-ui-success); border:1px solid var(--erp-ui-success-line); }
+        .badge-closed { background: var(--erp-ui-surface-hover); color: var(--erp-ui-ink-soft); border:1px solid var(--erp-ui-border); }
 
         /* 서명 현황 바 */
         .progress-container {
             background: #f1f5f9; border-radius: 6px; padding: 10px; margin-top: 5px;
         }
-        .progress-bar-bg { background: #e2e8f0; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 5px; }
+        .progress-bar-bg { background: var(--erp-ui-border); height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 5px; }
         .progress-bar-fill { height: 100%; background: #10b981; width: 0%; transition: width 0.5s; }
         
-        .signer-names { font-size: max(var(--erp-reading-min,0px),0.85rem); color: #64748b; }
+        .signer-names { font-size: max(var(--erp-reading-min,0px),0.85rem); color: var(--erp-ui-muted); }
         .missing-signer { color: #ef4444; font-weight: bold; }
         .summary-grid {
             display: grid;
@@ -266,13 +266,13 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             margin-bottom: 14px;
         }
         .summary-box {
-            border: 1px solid #e2e8f0;
+            border: 1px solid var(--erp-ui-border);
             border-radius: 12px;
             padding: 14px 16px;
             background: #fff;
         }
         .summary-box .label {
-            color: #64748b;
+            color: var(--erp-ui-muted);
             font-size: max(var(--erp-reading-min,0px),0.78rem);
             font-weight: 800;
             letter-spacing: .03em;
@@ -285,7 +285,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             margin-top: 4px;
         }
         .summary-box .desc {
-            color: #64748b;
+            color: var(--erp-ui-muted);
             font-size: max(var(--erp-reading-min,0px),0.82rem);
             margin-top: 4px;
         }
@@ -298,24 +298,24 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         .filter-chip {
             padding: 8px 12px;
             border-radius: 999px;
-            border: 1px solid #cbd5e1;
+            border: 1px solid var(--erp-ui-border-strong);
             background: #fff;
-            color: #475569;
+            color: var(--erp-ui-ink-soft);
             font-size: max(var(--erp-reading-min,0px),0.82rem);
             font-weight: 700;
             cursor: pointer;
         }
         .filter-chip.active {
-            background: #eff6ff;
-            border-color: #93c5fd;
-            color: #1d4ed8;
+            background: var(--erp-ui-accent-soft);
+            border-color: var(--erp-ui-accent-line);
+            color: var(--erp-ui-accent-deep);
         }
 
         /* 버튼 그룹 */
         .btn-group { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
         .btn { padding: 8px 12px; border: none; border-radius: 6px; cursor: pointer; font-size: max(var(--erp-reading-min,0px),0.85rem); font-weight: bold; }
-        .btn-blue { background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; }
-        .btn-gray { background: #f1f5f9; color: #475569; }
+        .btn-blue { background: var(--erp-ui-accent-soft); color: var(--primary); border: 1px solid var(--erp-ui-accent-line); }
+        .btn-gray { background: #f1f5f9; color: var(--erp-ui-ink-soft); }
         .btn-red { background: #fef2f2; color: #dc2626; }
         .btn-submit { background: var(--primary); color: white; padding: 12px 20px; font-size: 1rem; }
 
@@ -347,7 +347,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
         }
         .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
         .btn-outline { background: #fff; border: 1px solid #e5e7eb; color: #374151; }
-        .signer-edit-list { max-height: 45vh; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #f8fafc; }
+        .signer-edit-list { max-height: 45vh; overflow: auto; border: 1px solid var(--erp-ui-border); border-radius: 8px; padding: 10px; background: var(--erp-ui-surface-subtle); }
         .signer-edit-item {
             display: flex; align-items: center; gap: 8px;
             border: 1px solid #e5e7eb; border-radius: 999px; background: #fff;
@@ -391,6 +391,103 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v2.js?v=cf-3c8b0d7a771801b5923521bbdbe522df" integrity="sha384-EVB86RaM40Q0ix9YU8YvvHqIOwh4wZRsW+GOEZH6db3gFar2SzbaUJsnlLdcw8Z4" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
+  <style media="screen">
+    /* Keep the common workflow surface on the content card, not on the canvas. */
+    body.erp-ui-v2:is([data-board-stage],[data-board-notice]) { padding:0; }
+    body.erp-ui-v2[data-erp-workflow-theme="document-admin"]:is([data-board-stage],[data-board-notice]) > .container {
+      width:100%; max-width:960px; margin:auto; padding:22px 24px 56px;
+      background:transparent; border:0; box-shadow:none; border-radius:0;
+    }
+    body:is([data-board-stage],[data-board-notice]) :is(.header .gov-legacy-tool,[data-minute-admin-only]) { display:none!important; }
+    body[data-board-stage="meeting"] .sub-tabs { display:none!important; }
+    body:not([data-board-stage],[data-board-notice]) .sub-tabs { margin:12px; flex-wrap:wrap; }
+    .container, .container :is(.card,.minute-item,.minute-header,.minute-header>div,.btn-group,.btn,#boardMinutesStatus,#minutes-new-editor,.input-group,.form-control,.bm-tools,.bm-buttons,.bm-agenda,.bm-name,.structured-minute-fields,.minute-editor-tabs,.structured-official-list) {
+      min-width:0; max-width:100%; box-sizing:border-box;
+    }
+    .container { width:min(100%,960px); }
+    .container > .header #page-title { font-size:21px; font-weight:800; letter-spacing:-.02em; }
+    #boardMinutesStatus {
+      padding:13px 16px; margin:0 0 16px; border:1px solid var(--erp-ui-border);
+      border-left:3.5px solid var(--erp-ui-accent); border-radius:11px; background:var(--erp-ui-surface);
+      color:var(--erp-ui-ink-soft); font-size:15px; line-height:1.55; word-break:keep-all; overflow-wrap:anywhere;
+    }
+    .container .card { padding:20px 22px; border-radius:14px; box-shadow:var(--erp-ui-shadow-sm); }
+    body[data-board-stage] #sub-panel-manage .list-scroll { max-height:none; padding:0; overflow:visible; }
+    body[data-board-stage] .minute-item:only-child { padding:0; border-bottom:0; }
+    .container .minute-item { gap:16px; word-break:keep-all; overflow-wrap:anywhere; }
+    .minute-header, .minute-meta { flex-wrap:wrap; gap:8px; }
+    .minute-meta { display:flex; align-items:center; }
+    .minute-doc-no, .minute-meta>span, .container .status-badge, .missing-signer { flex:none; white-space:nowrap; }
+    .minute-created,.minute-meta { color:var(--erp-ui-muted); font-size:15px; }
+    .minute-title { display:block; margin:10px 0 4px; font-size:18px; font-weight:800; line-height:1.4; color:var(--erp-ui-ink); }
+    .container .status-badge,.missing-signer { display:inline-flex; border-radius:7px; padding:3px 9px; font-size:15px; line-height:1.4; font-weight:700; }
+    .badge-review,.container .bm-tag { background:var(--erp-ui-accent-soft); color:var(--erp-ui-accent-deep); border:1px solid var(--erp-ui-accent-line); }
+    .minute-item .progress-container { margin:0; padding:14px 16px; border-radius:11px; border:1px solid var(--erp-ui-border); background:var(--erp-ui-surface-subtle); }
+    .minute-item .progress-container>div,.minute-item .signer-names { font-size:15px!important; color:var(--erp-ui-ink-soft); }
+    .minute-item .progress-bar-bg { height:7px; margin:9px 0 12px; border-radius:8px; }
+    .minute-item .progress-bar-fill { border-radius:inherit; background:var(--erp-ui-accent); }
+    .missing-signer { margin-right:9px; color:var(--erp-ui-warn); background:var(--erp-ui-warn-soft); border:1px solid var(--erp-ui-warn-line); }
+    .minute-signed { color:var(--erp-ui-success); }
+    .container .minute-item .btn-group { gap:8px; margin:0; }
+    .container .minute-item .btn,.container #minutes-new-editor .btn {
+      font-size:15px; line-height:1.4; padding:7px 13px; border-radius:9px; min-height:38px; font-weight:700;
+      white-space:normal; word-break:keep-all; overflow-wrap:anywhere;
+    }
+    .container .minute-item .btn:not(.btn-red), #minutes-new-editor .btn:not(.btn-submit) {
+      background:var(--erp-ui-surface); border:1px solid var(--erp-ui-border-strong); color:var(--erp-ui-ink-soft);
+    }
+    .container .minute-item .btn:is(.minute-preview,[data-board-notice-view],.btn-blue):not(.btn-red),
+    .container .minute-item .btn:not(.btn-red):enabled:hover,#minutes-new-editor .btn.btn-gray:hover {
+      background:var(--erp-ui-accent-soft); border-color:var(--erp-ui-accent-line); color:var(--erp-ui-accent-deep);
+    }
+    #minutes-new-editor { word-break:keep-all; overflow-wrap:anywhere; }
+    #minutes-new-editor :is(.structured-minute-fields,.bm-agenda,#signer-section,#assembly-attendee-section,#assembly-minute-outcomes) {
+      padding:16px; border:1px solid var(--erp-ui-border); border-radius:12px; background:var(--erp-ui-surface-subtle);
+    }
+    #minutes-new-editor :is(.structured-official-option,.bm-agenda) { background:var(--erp-ui-surface); border-color:var(--erp-ui-border); }
+    #minutes-new-editor :is(.form-control,.minute-visual-editor) { border-color:var(--erp-ui-border-strong); border-radius:9px; font-size:16px; }
+    #minutes-new-editor :is(.structured-minute-note,.input-group>label,.text-muted,.bm-tools,.bm-ref,#boardAgendaResults .btn) { font-size:15px; }
+    #minutes-new-editor :is(#boardAttendance,#boardObservers) { gap:8px; margin:10px 0; }
+    #minutes-new-editor .minute-editor-tabs {
+      display:inline-flex; gap:3px; padding:4px; background:var(--erp-ui-surface-hover); border:1px solid var(--erp-ui-border); border-radius:12px;
+    }
+    #minutes-new-editor .minute-editor-tabs .tab-btn {
+      font-size:15px; min-width:0; padding:7px 12px; border:0; color:var(--erp-ui-ink-soft); background:transparent;
+      border-radius:9px; min-height:38px; font-weight:700; word-break:keep-all;
+    }
+    #minutes-new-editor .minute-editor-tabs .tab-btn.active,
+    #minutes-new-editor #boardAgendaResults > .btn, #minutes-new-editor #newMinuteUploadButton,
+    #minutes-new-editor #boardObservers .btn[aria-pressed=true] {
+      color:var(--erp-ui-surface); background:var(--erp-ui-accent); border-color:var(--erp-ui-accent);
+    }
+    #minutes-new-editor #boardAgendaResults > .btn:hover, #minutes-new-editor #newMinuteUploadButton:hover { background:var(--erp-ui-accent-deep); }
+    #minutes-new-editor #boardAgendaResults > .btn { margin:12px 0; }
+    .minute-editor-actions {
+      display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px;
+      border-top:1px solid var(--erp-ui-border); margin-top:16px; padding-top:16px;
+    }
+    .minute-editor-actions .bm-tools { margin:0; }
+    @media (max-width:640px) {
+      body.erp-ui-v2 { padding:12px; }
+      body.erp-ui-v2[data-erp-workflow-theme="document-admin"]:is([data-board-stage],[data-board-notice]) > .container { padding:16px 14px 40px; }
+      .container .card { padding:15px 13px; }
+      .container .minute-item .btn, .container #minutes-new-editor .btn, #minutes-new-editor .minute-editor-tabs .tab-btn {
+        min-height:44px; padding:8px 10px;
+      }
+      .minute-item .progress-container,#minutes-new-editor :is(.structured-minute-fields,.bm-agenda,#signer-section,#assembly-attendee-section,#assembly-minute-outcomes) { padding:12px; }
+      #minutes-new-editor .minute-editor-tabs { width:100%; }
+      #minutes-new-editor .minute-editor-tabs .tab-btn { flex:1 1 0; padding-inline:4px; }
+      #minutes-new-editor .bm-agenda select { width:100%; }
+      #minutes-new-editor :is(.structured-minute-grid,.bm-agenda) { grid-template-columns:minmax(0,1fr); }
+      #minutes-new-editor :is(#newMinuteUploadButton,#boardAgendaResults > .btn) { width:100%; }
+      #minutes-new-editor .minute-editor-actions .bm-tools { justify-content:flex-end; }
+      .minute-item .btn-group > .btn { flex:1 0 auto; }
+      [data-minute-document] .btn-group > .btn { flex-basis:calc(50% - 4px); }
+      .minute-item .btn-group > .btn { min-width:min(100%,8em); }
+      .container :is(.tabs,.sub-tabs,[data-minute-admin-only]) { flex-wrap:wrap; }
+      .container :is(.tabs,.sub-tabs) .tab-btn { min-width:0; white-space:normal; word-break:keep-all; }
+    }
+  </style>
 </head>
 <body data-erp-readable="workspace" data-erp-workflow-theme="document-admin" class="erp-workflow-v1 erp-ui-v2">
     <script>
@@ -524,7 +621,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 <div class="input-group">
                     <label for="in-observers" id="observers-label">배석자</label>
                     <div class="bm-tools" id="boardObservers"></div>
-                    <textarea id="in-observers" class="form-control" placeholder="이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. 없으면 비워 두세요."></textarea>
+                    <textarea id="in-observers" class="form-control" placeholder="위 버튼으로 선택하거나, 외부 참석자 등 다른 배석자를 직접 입력하세요 (쉼표·줄바꿈 구분)"></textarea>
                 </div>
             </div>
             <div class="input-group" id="assembly-attendee-section" hidden>
@@ -570,7 +667,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 <input type="file" id="in-files" class="form-control" accept=".pdf" multiple>
                 <small class="text-muted">공개 문서에 다운로드 링크로 표시됩니다.</small>
             </div>
-            <div style="display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+            <div class="minute-editor-actions">
                 <button id="load-minute-template-btn" onclick="loadLastMinuteTemplate()" class="btn btn-gray">지난 양식 불러오기</button>
                 <button onclick="previewDraftMinute()" class="btn btn-gray">저장 전 미리보기</button>
                 <div class="bm-tools">
@@ -1127,6 +1224,19 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             const names=parseObserverNames(bmControl('observers').value);
             for(const b of bmEl('boardObservers').children)b.setAttribute('aria-pressed',String(names.includes(b.textContent)));
         }
+        function toggleObserverName(raw,label){
+            // Keep manually entered lines, delimiters and spacing intact.
+            const parts=raw.split(/([,，\n])/);
+            let found=false;
+            for(let i=parts.length-1;i>=0;i-=2){
+                if(parts[i].trim()!==label)continue;
+                found=true;
+                if(i>0)parts.splice(i-1,2);
+                else parts.splice(0,2);
+            }
+            if(found)return parts.join('');
+            return raw+(raw.trim()&&!/[,，\n]\s*$/.test(raw)?', ':'')+label;
+        }
         function bmPeople(data){
             const bar=bmEl('boardAttendance'),chips=bmEl('boardObservers');
             bar.replaceChildren();chips.replaceChildren();
@@ -1138,13 +1248,15 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             bmBlock(bar,'strong',bmQuorum(),'bm-tag').id='boardQuorum';
             const {auditors,staff}=data.observer_suggestions;
             const labels=new Set();
-            for(const p of [...auditors,...staff]){
+            const directors=new Set(getCurrentDirectors().map(getOfficialName).filter(Boolean));
+            const eligible=staff.filter(p=>!directors.has(getOfficialName(p))&&!String(p.position||'').includes('이사장'));
+            for(const p of [...auditors,...eligible]){
                 if(!p.name)continue;
                 const role=p.role||p.position,label=p.name+(role?' ('+role+')':'');
                 if(labels.has(label))continue;labels.add(label);
                 chips.append(bmButton(label,()=>{
-                    const input=bmControl('observers'),a=parseObserverNames(input.value);
-                    input.value=(a.includes(label)?a.filter(n=>n!==label):[...a,label]).join(', ');
+                    const input=bmControl('observers');
+                    input.value=toggleObserverName(input.value,label);
                     bmObservers();bmDirty();
                 }));
             }
@@ -2242,7 +2354,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 button.setAttribute('aria-busy',String(!!active));
                 button.textContent = work?.phase === 'checking' ? '확인 중…'
                     : work?.phase === 'sending' ? '처리 중…'
-                    : pending ? '초기화 결과 확인' : feedback?.retry ? '첨부 다시 조회' : '🧹 첨부 초기화';
+                    : pending ? '초기화 결과 확인' : feedback?.retry ? '첨부 다시 조회' : '첨부 초기화';
                 const note = button.parentElement.querySelector('[data-minute-attachment-note]');
                 if (!note) continue;
                 note.textContent = work?.phase === 'checking' ? '현재 첨부 상태를 확인하고 있습니다.'
@@ -2260,7 +2372,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 button.setAttribute('aria-busy',String(!!work));
                 button.textContent=work?.kind==='upload'?(work.phase==='checking'?'첨부 조회 중…':'첨부 처리 중…')
                     : receipt?(feedback?.next==='send'?'남은 파일 이어 올리기':feedback?.next==='link'?'첨부 연결 다시 시도':'업로드 결과 확인')
-                    : feedback?.retry&&selected?'첨부 조회 다시 시도':'📎 첨부 업로드';
+                    : feedback?.retry&&selected?'첨부 조회 다시 시도':'첨부 업로드';
                 const choose=button.parentElement.querySelector('[data-minute-attachment-choose]');
                 const note=button.parentElement.querySelector('[data-minute-append-note]');
                 choose.hidden=!!work||!!clearing||!(feedback?.next==='choose'||!receipt&&!!selected);
@@ -4338,7 +4450,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             if (!isMinuteSignatureFullyCompleted(minute, signatures || [])) return '';
             if (window.ExpoRuntimeBridge) return '<p style="padding:10px;border:1px solid #a7f3d0;background:#ecfdf5;color:#065f46;">🌱 박람회 시연용 예시 문서 · 예시 확인 완료</p>';
             return `
-                <div style="margin-bottom:14px; padding:10px 14px; border:1px solid #cbd5e1; border-radius:14px; background:#eff6ff;">
+                <div style="margin-bottom:14px; padding:10px 14px; border:1px solid var(--erp-ui-border); border-radius:14px; background:var(--erp-ui-accent-soft);">
                     <div style="font-size:0.82rem; font-weight:800; color:#1d4ed8; margin-bottom:4px;">전자서명 완료 문서 출력본</div>
                     <div style="font-size:0.8rem; color:#475569; line-height:1.6;">이 문서는 전자서명 완료 문서의 출력본이며, 원본은 시스템에 전자적으로 보관됩니다.</div>
                 </div>
@@ -5554,7 +5666,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                 const noticeBadgeLabel = isNoticePublished ? '홈페이지 공개' : '홈페이지 미게시';
                 const boxBadgeClass = isDocumentPublished ? 'badge-open' : 'badge-closed';
                 const boxBadgeLabel = isDocumentPublished ? '문서함 게시' : '문서함 미게시';
-                const docNo = approval.doc_no ? `<span style="font-size:0.8rem; color:#64748b;">${escapeHtml(approval.doc_no)}</span>` : '';
+                const docNo = approval.doc_no ? `<span class="minute-doc-no" style="color:var(--erp-ui-muted)">${escapeHtml(approval.doc_no)}</span>` : '';
                 const dateValue = approval.processed_at || approval.created_at;
                 const dateLabel = formatMinutesAdminKstDate(dateValue);
                 const statusLabel = approval.status ? escapeHtml(approval.status) : '-';
@@ -6237,7 +6349,9 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                     : (m.status === 'CLOSED'
                         ? (waitingViewMode ? '열람 중' : '서명 마감')
                         : '작성중');
-                const badge = `<span class="status-badge ${m.status === 'OPEN' ? 'badge-open' : 'badge-closed'}">${statusLabel}</span>`;
+                const tone = m.meeting_outcome==='NOT_HELD' ? 'badge-closed'
+                    : waitingViewMode || m.status==='OPEN' ? 'badge-review' : m.status==='CLOSED' ? 'badge-open' : 'badge-closed';
+                const badge = `<span class="status-badge ${tone}">${statusLabel}</span>`;
                 const publishBadge = m.published_at
                     ? `<span class="status-badge badge-open">공개중</span>`
                     : `<span class="status-badge badge-closed">비공개</span>`;
@@ -6319,14 +6433,14 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                     <div class="minute-item" data-minute-document="${m.id}">
                         <div class="minute-header">
                             <div>
-                                <div style="display:flex; align-items:center; gap:8px;">
+                                <div class="minute-meta">
                                     ${badge}
                                     ${publishBadge}
-                                    <strong style="font-size:1.1rem;">${escapeHtml(m.title || '')}</strong>
-                                    ${m.doc_no ? `<span style="font-size:0.8rem; color:#64748b;">${escapeHtml(m.doc_no)}</span>` : ''}
-                                    <span style="font-size:0.8rem; color:#94a3b8;">${getDocTypeLabel(m.doc_type)}</span>
+                                    ${m.doc_no ? `<span class="minute-doc-no">${escapeHtml(m.doc_no)}</span>` : ''}
+                                    <span>${getDocTypeLabel(m.doc_type)}</span>
                                 </div>
-                                <div style="font-size:0.8rem; color:#888; margin-top:4px;">
+                                <strong class="minute-title">${escapeHtml(m.title || '')}</strong>
+                                <div class="minute-created">
                                     ${formatMinutesAdminKstDate(m.created_at)} 작성 | 첨부 ${attachmentCount}건
                                 </div>
                             </div>
@@ -6342,26 +6456,28 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                                 <div class="progress-bar-fill" style="width:${percent}%"></div>
                             </div>
                             <div class="signer-names">
-                                ${m.requires_sign ? (memberMinute&&signedCount<totalCount?`<span class="missing-signer">미서명 ${totalCount-signedCount}명</span>`:missingNames ? `<span class="missing-signer">📢 미서명: ${missingNames}</span>` : '<span style="color:#10b981;">🎉 전원 서명 완료!</span>') : '<span style="color:#64748b;">서명 없이 공개 가능합니다.</span>'}
+                                ${!m.requires_sign ? '서명 없이 공개 가능합니다.' : signedCount<totalCount
+                                    ? `<span class="missing-signer">미서명 ${totalCount-signedCount}명</span>${memberMinute?'':escapeHtml(missingNames)}`
+                                    : '<span class="minute-signed">전원 서명 완료</span>'}
                             </div>
                         </div>
 
                         <div class="btn-group">
-                            <button onclick="openMinutePreview('${m.id}')" class="btn btn-gray">🔎 미리보기</button>
+                            <button onclick="openMinutePreview('${m.id}')" class="btn btn-gray minute-preview">미리보기</button>
                             ${reviewableMinute(m) && (!boardRoute || ['signature','minutes','meeting','publish'].includes(boardRoute.stage))
                                 ? '<button type="button" data-minute-link class="btn btn-outline">열람·서명 링크 복사</button>' : ''}
-                            ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">✏️ 문구 수정</button>` : ''}
-                            ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">👥 서명자 수정</button>` : ''}
-                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button data-minute-attachment-upload="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentUpload)" class="btn btn-gray">📎 첨부 업로드</button><button data-minute-attachment-choose="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentChoose,true)" class="btn btn-gray" hidden>다른 파일 선택</button><span data-minute-append-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
-                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && (attachmentCount > 0 || minuteClearReceipt(minuteClearKey(request.owner.userId,request.owner.coopId,m.id))) ? `<button data-minute-attachment-clear="${escapeHtml(m.id)}" onclick="clearAttachments(this.dataset.minuteAttachmentClear)" class="btn btn-gray">🧹 첨부 초기화</button><span data-minute-attachment-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
-                            ${signing&&!memberMinute&&m.requires_sign && m.status === 'OPEN' && signedCount < totalCount ? `<button data-board-sign onclick="remindMinuteSigners('${m.id}')" class="btn btn-blue">🔔 리마인드</button>` : ''}
+                            ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">문구 수정</button>` : ''}
+                            ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">서명자 수정</button>` : ''}
+                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button data-minute-attachment-upload="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentUpload)" class="btn btn-gray">첨부 업로드</button><button data-minute-attachment-choose="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentChoose,true)" class="btn btn-gray" hidden>다른 파일 선택</button><span data-minute-append-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
+                            ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && (attachmentCount > 0 || minuteClearReceipt(minuteClearKey(request.owner.userId,request.owner.coopId,m.id))) ? `<button data-minute-attachment-clear="${escapeHtml(m.id)}" onclick="clearAttachments(this.dataset.minuteAttachmentClear)" class="btn btn-gray">첨부 초기화</button><span data-minute-attachment-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
+                            ${signing&&!memberMinute&&m.requires_sign && m.status === 'OPEN' && signedCount < totalCount ? `<button data-board-sign onclick="remindMinuteSigners('${m.id}')" class="btn btn-blue">리마인드</button>` : ''}
                             ${signing&&m.requires_sign ? (m.status === 'OPEN'
-                                ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'CLOSED', ${canClose})" class="btn btn-gray" ${canClose ? '' : 'disabled'}>${signedCount === 0 ? '👁️ 열람모드 전환' : '🔒 마감하기'}</button>`
-                                : `${signedCount === 0 ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'OPEN')" class="btn btn-gray">▶️ 서명 개시</button>` : ''}`) : ''}
-                            ${isSignatureCompleted || m.meeting_outcome === 'NOT_HELD' ? `<button type="button" onclick="printMinute('${m.id}',this)" class="btn btn-blue">🖨️ 출력</button>` : ''}
+                                ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'CLOSED', ${canClose})" class="btn btn-gray" ${canClose ? '' : 'disabled'}>${signedCount === 0 ? '열람모드 전환' : '마감하기'}</button>`
+                                : `${signedCount === 0 ? `<button data-board-sign data-minute-state-change onclick="toggleStatus('${m.id}', 'OPEN')" class="btn btn-gray">서명 개시</button>` : ''}`) : ''}
+                            ${isSignatureCompleted || m.meeting_outcome === 'NOT_HELD' ? `<button type="button" onclick="printMinute('${m.id}',this)" class="btn btn-blue">출력</button>` : ''}
                             ${publishing?(m.published_at
-                                ? `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', false)" class="btn btn-gray">🙈 공개 취소</button>`
-                                : `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', true, ${canPublish})" class="btn ${canPublish ? 'btn-blue' : 'btn-outline'}" ${canPublish ? '' : 'disabled'}>📢 공개하기</button>`):''}
+                                ? `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', false)" class="btn btn-gray">공개 취소</button>`
+                                : `<button data-board-publish data-minute-state-change onclick="togglePublish('${m.id}', true, ${canPublish})" class="btn ${canPublish ? 'btn-blue' : 'btn-outline'}" ${canPublish ? '' : 'disabled'}>공개하기</button>`):''}
                             ${signing||publishing ? `<button type="button" data-minute-state-check onclick="checkMinuteState('${m.id}')" class="btn btn-gray" hidden>결과 다시 확인</button>` : ''}
                             <span data-minute-state-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>
                         </div>
@@ -6685,7 +6801,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
                                     <div style="font-size:0.86rem; color:#64748b;">${formatMinutesAdminKstDate(m.created_at)} 작성 · <span id="material-visibility-label-${m.id}">${getVisibilityLabel(m.visibility)}</span> · 첨부 ${fileCount}건</div>
                                 </div>
                                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                    <span id="material-published-label-${m.id}" class="badge" style="background:${m.published_at ? '#dcfce7' : '#e5e7eb'}; color:${m.published_at ? '#166534' : '#374151'}; border-radius:999px; padding:6px 10px;">${publishLabel}</span>
+                                    <span id="material-published-label-${m.id}" class="status-badge ${m.published_at?'badge-open':'badge-closed'}">${publishLabel}</span>
                                     <button type="button" id="material-publication-${m.id}" onclick="toggleAssemblyMaterialPublication('${m.id}')" class="btn btn-gray"></button>
                                     <span id="material-publication-status-${m.id}" role="status" hidden style="flex-basis:100%;font-size:.84rem;color:#475569;"></span>
                                     <button type="button" onclick="openAssemblyMaterialPreview('${m.id}', this)" class="btn btn-gray">미리보기</button>
@@ -6756,8 +6872,8 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             const published = !!row.published_at;
             const badge = document.getElementById('material-published-label-' + row.id);
             badge.textContent = published ? '배포중' : '비공개';
-            badge.style.background = published ? '#dcfce7' : '#e5e7eb';
-            badge.style.color = published ? '#166534' : '#374151';
+            badge.classList.toggle('badge-open',published);
+            badge.classList.toggle('badge-closed',!published);
             button.disabled = attempt?.phase === 'saving' || reading;
             button.className = published || attempt ? 'btn btn-gray' : 'btn btn-blue';
             button.textContent = attempt?.phase === 'saving' ? '처리 중…' : reading ? '확인 중…'
