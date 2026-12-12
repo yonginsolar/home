@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.14
-Change: 2026-09-29 - Accept verified non-member director email login for assigned minutes.
+Version: v1.0.16
+Change: 2026-12-12 - Resolve employee review access at the linked minute.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-    <script>console.log('[Version] v1.0.15 | sign_login.html');</script>
+    <script>console.log('[Version] v1.0.16 | sign_login.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -420,6 +420,13 @@ Change: 2026-09-29 - Accept verified non-member director email login for assigne
                 const claimRes = claimResult?.data || null;
                 const claimErr = claimResult?.error || null;
                 if (claimErr || !claimRes?.success) {
+                    // A signed-in employee may have no member profile. The scoped
+                    // minute RPC decides access; never grant it from a redirect.
+                    const review = linkedMinuteDestination();
+                    if (review && new URL(review).searchParams.get('review') === '1') {
+                        continueToSign();
+                        return;
+                    }
                     const external = await _supabase.rpc('external_director_claim');
                     if (!external.error && Array.isArray(external.data) && external.data.length > 0) {
                         continueToSign();

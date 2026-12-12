@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.114
-Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 선택 업로드.
+Version: v1.2.116
+Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 �
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.115 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.116 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --admin-bg: #fffbeb; --primary: #2563eb; }
@@ -1751,19 +1751,27 @@ Change: 2026-12-12 - 의사록 붙여넣기 간격 정리와 지난 의사록 �
             return new URL('./sign_login.html', window.location.href).toString();
         } // End of buildSignatureLoginUrl
 
-        // Copy an ID only. The recipient's session, not the sender, decides what opens.
+        // No free text in the URL. This hint is only for the public link card.
+        function minuteCardCode(m) {
+            const title = String(m.title || '').normalize('NFKC');
+            const kind = m.doc_type === 'MINUTES' ? 'board'
+                : /대의원\s*총회/.test(title) ? 'delegates' : 'assembly';
+            const round = title.match(/(?:제\s*|^|[^\d])(\d{1,4})\s*(차|회)(?![차원])/);
+            return round && Number(round[1]) ? kind + '-' + Number(round[1]) + (round[2] === '회' ? 'h' : 'c') : kind;
+        }
         function reviewableMinute(m) {
             return m?.requires_sign === true && ['MINUTES','GENERAL_ASSEMBLY'].includes(m.doc_type)
                 && ['OPEN','CLOSED'].includes(m.status) && m.meeting_outcome !== 'NOT_HELD';
         }
         async function copyMinuteLink(id) {
-            if (!minutesListOwner?.userId || !reviewableMinute(minutesCache.get(id))) return;
+            const minute = minutesCache.get(id);
+            if (!minutesListOwner?.userId || !reviewableMinute(minute)) return;
             const here = new URL(location.origin);
             if (here.hostname.startsWith('erp.')) here.hostname = here.hostname.replace(/^erp\./,'www.');
             const url = window.CoopRoutes.signature({id,origin:here.origin});
             if (!url) return;
             try {
-                await navigator.clipboard.writeText(url+'&review=1');
+                await navigator.clipboard.writeText(url+'&review=1&card='+minuteCardCode(minute));
                 showToast('의사록 열람·서명 링크를 복사했습니다.');
             } catch (_) {
                 showToast('링크를 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해 주세요.');

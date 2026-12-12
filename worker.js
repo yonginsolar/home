@@ -347,12 +347,30 @@ function labelFor(p,pathname){
   return '';
 }
 
-function headMetadata(p,url,branding={}){
+// A link unfurler never needs an account, a minute lookup, or the free-form
+// title. Reconstruct only the meeting kind and ordinal from a closed grammar.
+function minuteShareCard(p,url){
+  if(cleanPath(url.pathname)!=='/minutes/minutes_sign'||p.id==='unregistered'||p.id==='auth')return null;
+  const q=url.searchParams,id=q.get('minuteId');
+  if(q.get('review')!=='1'||q.has('erpWorkspace')||q.getAll('minuteId').length!==1
+    ||!id||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return null;
+  const code=q.get('card')||'';
+  const match=/^(board|assembly|delegates)(?:-([1-9]\d{0,3})(c|h))?$/.exec(code);
+  const kind=match?{board:'이사회',assembly:'총회',delegates:'대의원총회'}[match[1]]:'';
+  const ordinal=match?.[2]?'제'+match[2]+(match[3]==='h'?'회 ':'차 '):'';
+  const canonical=new URL('/minutes/minutes_sign',url.origin);
+  canonical.searchParams.set('minuteId',id);
+  canonical.searchParams.set('review','1');
+  if(match)canonical.searchParams.set('card',code);
+  return {title:kind?ordinal+kind+' 의사록':'의사록 열람·서명',canonical:canonical.href};
+}
+
+function headMetadata(p,url,branding={},card=null){
   const pathname=cleanPath(url.pathname),blocked=noIndex(p,url.hostname,url.pathname),label=labelFor(p,url.pathname);
-  const title=label?`${label} | ${p.name}`:p.appName;
-  const description=label?`${p.name} ${label} 페이지입니다.`:p.description;
+  const title=card?card.title:label?`${label} | ${p.name}`:p.appName;
+  const description=card?p.name+' · 의사록 열람 및 전자서명':label?`${p.name} ${label} 페이지입니다.`:p.description;
   const origin=p.origin||`${url.protocol}//${url.host}`;
-  const canonical=origin+pathname;
+  const canonical=card?card.canonical:origin+pathname;
   const image=branding.icon_url?origin+brandIcon('/coop-logo-icon.png',branding.icon_url):(p.imageOrigin||origin)+SUN_IMAGE+'?v='+VERSION;
   const icon=branding.icon_url?'<link rel="icon" type="image/png" sizes="512x512" href="'+brandIcon('/coop-favicon.png',branding.icon_url)+'">':'<link rel="icon" type="image/svg+xml" href="'+SUN_ICON+'">';
   const meta=(kind,name,value)=>`<meta ${kind}="${name}" content="${esc(value)}">`;
@@ -676,7 +694,8 @@ async function routeRequest(request,env,ctx){
       return p.passThrough?response:withProfileHeaders(response,p,noIndex(p,hostname,url.pathname),request.method==='HEAD');
     }
   }
-  if(p.passThrough){
+  const minuteCard=minuteShareCard(p,url);
+  if(p.passThrough&&!minuteCard){
     const response=await env.ASSETS.fetch(request);
     if(request.method!=='GET'||!(response.headers.get('content-type')||'').includes('text/html'))return response;
     const {value:branding,mode}=await brandForHtml(request,env,ctx);
@@ -712,7 +731,7 @@ async function routeRequest(request,env,ctx){
 
   const {value:branding,mode}=await brandForHtml(request,env,ctx);
   const rewritten=new HTMLRewriter()
-    .on('head',{element(element){element.prepend(headMetadata(p,url,branding),{html:true});}})
+    .on('head',{element(element){element.prepend(headMetadata(p,url,branding,minuteCard),{html:true});}})
     .on('head title, head link[rel="canonical"], head link[rel*="icon"], head link[rel="alternate"][type="application/rss+xml"], head script[type="application/ld+json"]',new RemoveElement())
     .on('head meta',{element(element){
       const name=(element.getAttribute('name')||element.getAttribute('property')||'').toLowerCase();
@@ -743,6 +762,7 @@ async function routeRequest(request,env,ctx){
       if(p.id==='hwaseong')element.removeAttribute('src');
     }}).transform(response);
   rewritten.headers.delete('etag');rewritten.headers.delete('content-length');addProfileHeaders(rewritten.headers,p,blocked);
+  if(minuteCard)rewritten.headers.set('Cache-Control','private, no-store');
   return markHtmlBrand(rewritten,mode);
 }
 
