@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.309
-Change: 2026-12-13 - 활동 탭 퀴즈·명예의 전당 재조회 및 프로필 전환 정리.
+Version: v1.0.310
+Change: 2026-12-13 - 선거 카드와 할 일 표시에서 같은 회차의 완전한 목록 공유.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-13 - 활동 탭 퀴즈·명예의 전당 재조회 및 프로필
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.309 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.310 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -7978,7 +7978,7 @@ setQuickCardTodoState(voteCard, voteBadge, false);
 const targetStatuses = ['NOMINATION', 'READY', 'OPEN', 'PAUSED', 'CLOSED', 'PUBLISHED', 'ENDED'];
 const [electionRes, preferencePolls] = await Promise.all([
 scopeMemberTenant(_supabase
-.rpc('list_timed_elections')
+.rpc('list_timed_elections', {}, !isPrivileged && memberUuid ? {count:'exact'} : {})
 .select('id, title, status, candidacy_start_at, candidacy_end_at, vote_start_at, vote_end_at, actual_closed_at, start_at, end_at, created_at'))
 .in('status', targetStatuses),
 listMemberPreferencePolls(memberUuid)
@@ -7991,6 +7991,10 @@ CoopSafeLog.warn("checkElectionVisibility election load failed:", electionRes.er
 }
 
 const now = new Date();
+// Share only the complete, tenant-scoped response for this profile render.
+// A capped result or missing count still needs the narrower OPEN query.
+const openRows = !electionRes?.error && electionRes?.count === elections.length
+    ? elections.filter(row => row.status === 'OPEN') : null;
 const visibleElections = elections.filter((el) => {
 const status = String(el?.status || '').toUpperCase();
 if (isPrivileged) return true;
@@ -8022,7 +8026,7 @@ return;
 if (visibleElections.length > 0 && visiblePreferencePolls.length > 0) {
 const primaryElection = pickPrimaryElection(visibleElections);
 const primaryPoll = pickPrimaryPreferencePoll(visiblePreferencePolls);
-const hasPendingVote = (!isPrivileged && memberUuid) ? await hasPendingVoteTasks(memberUuid) : false;
+const hasPendingVote = (!isPrivileged && memberUuid) ? await hasPendingVoteTasks(memberUuid, openRows) : false;
 if (!currentProfileLoad()) return;
 const hasPendingPoll = !isPrivileged && hasPendingPreferencePollTasks(visiblePreferencePolls);
 const metaLines = [`선거 ${visibleElections.length}건`, `선호도 투표 ${visiblePreferencePolls.length}건`];
@@ -8130,8 +8134,15 @@ const singleElectionUrl = electionId ? `vote/vote_login.html?id=${electionId}` :
 const listUrl = portalUrl;
 const voteActionUrl = isMultiElection ? listUrl : singleElectionUrl;
 
+// For one open election the badge and the card use exactly the same
+// assignment, district and vote-log data. Keep multi-election checks separate.
+const singleOpen = !isMultiElection && phase === 'OPEN';
+const myProgress = singleOpen ? await getMyVoteProgress(memberUuid, electionId) : null;
+if (!currentProfileLoad()) return;
 if (!isPrivileged && memberUuid) {
-const hasPendingVote = await hasPendingVoteTasks(memberUuid);
+const hasPendingVote = singleOpen && openRows?.length === 1 && openRows[0].id === electionId
+    ? !!(myProgress?.eligible && myProgress.pending > 0)
+    : await hasPendingVoteTasks(memberUuid, openRows);
 if (!currentProfileLoad()) return;
 setQuickCardTodoState(voteCard, voteBadge, hasPendingVote);
 } else {
@@ -8154,9 +8165,8 @@ setVoteQuickCardContent({
 return;
 }
 
-const turnout = await fetchElectionTurnoutStats(electionId);
-if (!currentProfileLoad()) return;
-const myProgress = await getMyVoteProgress(memberUuid, electionId);
+const turnout = singleOpen && (!myProgress || myProgress.actionableAssigned > 0)
+    ? await fetchElectionTurnoutStats(electionId) : null;
 if (!currentProfileLoad()) return;
 setQuickCardVisible(voteCard, true);
 const metaLines = [];
@@ -8593,11 +8603,11 @@ async function markDocumentBoxSeen(memberUuid = null) {
     return true;
 }
 
-async function hasPendingVoteTasks(memberUuid) {
+async function hasPendingVoteTasks(memberUuid, openRows = null) {
     try {
         if (!memberUuid) return false;
 
-        const { data: openElections, error: openErr } = await scopeMemberTenant(_supabase
+        const { data: openElections, error: openErr } = openRows !== null ? { data: openRows } : await scopeMemberTenant(_supabase
             .rpc('list_timed_elections')
             .select('id'))
             .eq('status', 'OPEN');

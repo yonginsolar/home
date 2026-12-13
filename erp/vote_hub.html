@@ -214,7 +214,7 @@
       }
 
       const canOperateElection = runtime?.runtime_profile !== 'site_member' && await isElectionAdmin();
-      const hasElection = await hasElectionRecords(runtime?.coop_id);
+      const hasElection = canOperateElection && await hasElectionRecords(runtime?.coop_id);
       const visibleCards = ['cardVotePortal', 'cardCandidateApply'];
       if (canOperateElection) {
         visibleCards.unshift('cardVoteCreate', 'cardVoteSetup', 'cardPrefPollCreate', 'cardPrefPollAdmin');
@@ -225,7 +225,8 @@
       window.ErpWorkspaceResume.register({modules:['vote'],authorize:async()=>{
         const allowed=runtime?.runtime_profile!=='site_member'&&await isElectionAdmin();
         return allowed===canOperateElection;
-      },refresh:async()=>{const exists=await hasElectionRecords(runtime.coop_id);
+      },refresh:async()=>{if(!canOperateElection)return;
+        const exists=await hasElectionRecords(runtime.coop_id);
         document.getElementById('cardVoteAdmin')?.classList.toggle('d-none',!canOperateElection||!exists);}});
       if (visibleCards.length === 0) {
         document.getElementById('emptyState')?.classList.remove('d-none');

@@ -26,7 +26,7 @@ const COOPCO_BOOT_ASSETS=new Set([
   '/coopco/coopco_app.js?v=25','/coopco/coopco_app.js?v=26','/coopco/coopco_app.js?v=27',
   '/coopco/coopco_app.js?v=28','/coopco/coopco.css?v=12',
   '/coopco/coopco_app_v29.js?v=1','/coopco/coopco_app_v30.js?v=1',
-  '/coopco/coopco_app_v30.js?v=cf-d29f199cb836a34afc045bf5896764df','/shared/energy_unit_format_v1.js?v=cf-a4b28c30ccd7833031c75cacfd7b1502',
+  '/coopco/coopco_app_v30.js?v=cf-9c8d85c031a6afcefdeedabea143459b','/shared/energy_unit_format_v1.js?v=cf-a4b28c30ccd7833031c75cacfd7b1502',
   '/shared/energy_unit_format_v1.css?v=cf-e4d66a2d5e841b88d6c109c4b6bef226',
   '/shared/coop_routes.js?v=1','/shared/member_portal_widgets_v2.js?v=1',
   '/shared/theme.js?v=20261026-focus-2','/shared/member_portal_widgets_v1.js?v=1','/shared/member_portal_widgets_v1.css?v=1',
@@ -213,14 +213,17 @@ const ERP_LEGACY_PAGES=new Set([
   'permissions','platform_admin','power_monitor_admin','proposal_builder','quiz_admin',
   'registry','registry_guide','registry_hub','service_contracts','site_admin','vote_hub','workspace'
 ]);
+const VOTE_CLIENT_ENTRIES=new Set([
+  '/vote','/vote/index','/vote/admin','/vote/admin_setup','/vote/candidate_apply',
+  '/vote/poll_admin','/vote/poll_setup','/vote/poll_vote','/vote/results',
+  '/vote/vote','/vote/vote_login'
+]);
 const ERP_PREFIXED_LEGACY_PAGES=new Set([
   '/membermanage','/member_audit','/signup',
   '/minutes/admin_minutes','/minutes/assembly_proxy','/minutes/materials_admin',
   '/minutes/meeting_attendance','/minutes/meeting_workspace','/minutes/minutes_admin',
   '/minutes/minutes_sign','/minutes/minutes_view','/minutes/notices_admin','/minutes/sign_login',
-  '/vote','/vote/index','/vote/admin','/vote/admin_setup','/vote/candidate_apply',
-  '/vote/monitor','/vote/poll_admin','/vote/poll_setup','/vote/poll_vote','/vote/results',
-  '/vote/vote','/vote/vote_login'
+  '/vote/monitor',...VOTE_CLIENT_ENTRIES
 ]);
 
 function legacyErpRedirect(request,url,hostname){
@@ -521,7 +524,7 @@ async function entryAsset(request,env,kind){
     try{
       const source=await entryHtml(kind);
       if(typeof source==='string'&&source.length>0)
-        return new Response(source,{headers:{'Content-Type':kind==='member'?'text/html; charset=utf-8':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':kind==='member'?'20261213.1':'20261212.1'}});
+        return new Response(source,{headers:{'Content-Type':kind==='member'?'text/html; charset=utf-8':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':kind==='member'?'20261213.2':'20261212.1'}});
     }catch{ /* Older hosts without template imports keep the static asset path. */ }
   }
   return env.ASSETS.fetch(request);
@@ -614,7 +617,8 @@ const CLIENT_HEAD=`<script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec9371
 <link rel="modulepreload" href="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous">
 <link rel="modulepreload" href="/shared/supabase-client.js?v=cf-f3234c86ebfeb41b5de46ab158a5f57b" integrity="sha384-Dd/jGUFTli6miG2/kpvAJys1HTyDnEVLRwLQ7yRYa5Llzh7UCTKSJglgWKS+nIYe" crossorigin="anonymous">`;
 function needsClient(url){
-  return CLIENT_ENTRIES.has(cleanPath(url.pathname));
+  const path=cleanPath(url.pathname);
+  return CLIENT_ENTRIES.has(path)||VOTE_CLIENT_ENTRIES.has(path);
 }
 function homeScripts(rewriter,url){
   if(needsClient(url)){

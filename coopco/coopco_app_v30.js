@@ -1261,8 +1261,9 @@ void (async () => {
     $('partners-read-retry').hidden=!retry;
   }
   async function loadPartners(){
-    if(!identity)return;
-    stopPartnersRead();
+    // The partner directory is independent of family/organization filters.
+    // clearPrivate cancels this read before switching identities.
+    if(!identity||partnersRead)return;
     const owner=identity,run=partnersRead=readWindow(), visible=!$('partners').hidden;
     const current=()=>owner===identity&&partnersRead===run;
     $('partners-list').replaceChildren();
@@ -2049,7 +2050,11 @@ void (async () => {
     if (id===identity && id) return;
     clearPrivate(); identity=id; requestedEmail='';
     $('email-form').reset(); $('code-form').reset(); $('code-form').hidden=true;
-    if (id) {resumePromoWrite();if(!resumeConnectionWrite()){void load();void loadSignatures();}resumePersonalWrite();}
+    if (id) {
+      // Attach dashboard-only styles once, in parallel with the first private read.
+      const styles=$('dashboard-styles');
+      if(styles)styles.replaceWith(styles.content);
+      resumePromoWrite();if(!resumeConnectionWrite()){void load();void loadSignatures();}resumePersonalWrite();}
     else { view('login'); status(); }
   }
   async function start() {

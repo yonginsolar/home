@@ -1,8 +1,8 @@
 /*
-Version: v1.0.4
-Change: 2026-10-21 - Atomic expo-only draft replay; preserve operating poll calls.
+Version: v1.0.5
+Change: 2026-12-13 - Share the ballot client and preserve the guest login branch.
 */
-import { supabase, resolveCurrentMemberProfileId } from './ElectionService.js';
+import { supabase, resolveCurrentMemberProfileId } from './ElectionService.js?v=20261213-clock';
 export { supabase };
 
 let cachedRuntimeCoopId = null;
@@ -75,9 +75,11 @@ function normalizeOptions(options = []) {
 }
 
 async function getAuthUser() {
-    const { data: { user }, error } = await supabase.auth.getUser();
+    const { data, error } = await supabase.auth.getUser();
+    // A guest takes the existing login branch. Network and authorization errors still fail.
+    if (error?.name === 'AuthSessionMissingError') return null;
     if (error) throw error;
-    return user || null;
+    return data?.user || null;
 }
 
 export class PreferencePollService {
