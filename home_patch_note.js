@@ -1,6 +1,6 @@
 /*
-Version: v1.0.14
-Change: Read early homepage notes separately without replacing current notes or drafts.
+Version: v1.0.15
+Change: Load the update history on demand and discard reads when the dialog closes.
 */
 
 var showAlert = (typeof window !== 'undefined' && window.showAlert) || function(message) {
@@ -194,7 +194,8 @@ if (typeof window !== 'undefined') {
 
 let patchNoteLastFocus = null;
 let patchNoteFocusGuardBound = false;
-let patchNoteOpenPromise = null;
+let patchListController = null;
+const publicNoteReader = document.currentScript?.hasAttribute('data-public-note-list');
 let patchNoteSavePromise = null;
 let patchNoteDeletePromise = null;
 let patchNoteListRevision = 0;
@@ -319,8 +320,14 @@ function isAdminUser() {
 function ensurePatchNoteFocusGuard(modalEl) {
   if (!modalEl || patchNoteFocusGuardBound) return;
   patchNoteFocusGuardBound = true;
+  let opening = false;
+  let dismiss = false;
+  const onEscape = event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) dismiss = true;
+  };
 
   const blurDismissTarget = (event) => {
+    if (opening && event.type === 'click') dismiss = true;
     const target = event.currentTarget;
     if (target && typeof target.blur === 'function') {
       target.blur();
@@ -333,10 +340,16 @@ function ensurePatchNoteFocusGuard(modalEl) {
   });
 
   modalEl.addEventListener('show.bs.modal', () => {
+    opening = true;
+    dismiss = false;
+    document.addEventListener('keydown', onEscape);
     modalEl.removeAttribute('inert');
   });
 
   modalEl.addEventListener('shown.bs.modal', () => {
+    opening = false;
+    document.removeEventListener('keydown', onEscape);
+    if (dismiss) return bootstrap.Modal.getInstance(modalEl)?.hide();
     const focusTarget =
       modalEl.querySelector('.btn-close') ||
       modalEl.querySelector('#btnShowWrite') ||
@@ -347,6 +360,9 @@ function ensurePatchNoteFocusGuard(modalEl) {
   });
 
   modalEl.addEventListener('hide.bs.modal', () => {
+    ++patchNoteListRevision;
+    patchListController?.abort();
+    patchListController = null;
     cancelPatchArchiveRead();
     invalidatePatchNotePermission();
     const active = document.activeElement;
@@ -357,10 +373,15 @@ function ensurePatchNoteFocusGuard(modalEl) {
   });
 
   modalEl.addEventListener('hidden.bs.modal', () => {
+    delete modalEl.dataset.patchOpen;
     const prev = patchNoteLastFocus;
     patchNoteLastFocus = null;
     if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
       prev.focus();
+    }
+    if (modalEl.dataset.patchReopen) {
+      delete modalEl.dataset.patchReopen;
+      queueMicrotask(openPatchModal);
     }
   });
 }
@@ -575,6 +596,8 @@ document.getElementById('btnPatchArchive').addEventListener('click',()=>{void se
 
 // 1. 최신 버전 조회 (index.html 하단 표시용 - 필요 시 사용)
 async function loadCurrentVersion() {
+    const verEl = document.getElementById('currentVersion');
+    if (!verEl) return;
     if (window.__PUBLIC_HOME_PATCH_NOTES_ENABLED__ === false) return;
     if (typeof _client === 'undefined') return;
 
@@ -585,12 +608,10 @@ async function loadCurrentVersion() {
         .order('release_date', { ascending: false }) // 날짜 최신순
         .order('id', { ascending: false })           // 같은 날짜면 ID 역순
         .limit(1)
-        .single();
+        .maybeSingle();
         
     if (data) {
-        // index.html 등에 id="currentVersion" 인 태그가 있다면 버전 표시
-        const verEl = document.getElementById("currentVersion");
-        if(verEl) verEl.innerText = data.version;
+        if (verEl.isConnected) verEl.innerText = data.version;
     }
 }
 
@@ -603,11 +624,15 @@ function openPatchModal() {
         console.error("패치노트 모달 HTML이 없습니다.");
         return Promise.resolve();
     }
+    if (!window.bootstrap?.Modal) return Promise.resolve();
+    if (modalEl.dataset.patchOpen) {
+        // Bootstrap hides the panel before it finishes removing the backdrop.
+        if (modalEl.hasAttribute('inert')) modalEl.dataset.patchReopen = '1';
+        return Promise.resolve();
+    }
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-    if (modalEl.classList.contains('show')) return Promise.resolve();
-    if (patchNoteOpenPromise) return patchNoteOpenPromise;
-
-    patchNoteOpenPromise = (async () => {
+    modalEl.dataset.patchOpen = '1';
+    return (async () => {
         patchNoteLastFocus = document.activeElement;
         ensurePatchNoteFocusGuard(modalEl);
         setPatchArchiveView(false);
@@ -622,17 +647,30 @@ function openPatchModal() {
         const dateEl = document.getElementById("pnDate");
         if(dateEl && !dateEl.value) dateEl.value = formatPatchKstDate();
 
-        // 리스트 로딩
+        // The modal owns this read. Closing it never schedules a later open.
+        modal.show();
         await loadPatchList();
         updatePatchNoteControls();
+    })();
+}
 
-        // 모달 띄우기
-        if (!modalEl.classList.contains('show')) modal.show();
-    })().finally(() => {
-        patchNoteOpenPromise = null;
+// The public introduction has no login SDK. Only its read is anonymous:
+// never create an Auth client or expose editing controls for this fallback.
+function readPatchRows(client, signal) {
+    const fields = 'id,version,release_date,title,content,is_major';
+    if (client) return client.from('sys_home_patch_note').select(fields)
+        .order('release_date', { ascending:false }).order('id', { ascending:false }).abortSignal(signal);
+    if (!publicNoteReader) throw Error('PATCH_CLIENT_UNAVAILABLE');
+    const url = new URL('https://ifdqlwxgqgsvnawmhlfc.supabase.co/rest/v1/sys_home_patch_note');
+    url.searchParams.set('select', fields);
+    url.searchParams.set('order','release_date.desc,id.desc');
+    return fetch(url, {
+        headers: { apikey:'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h', 'x-public-host':location.hostname },
+        signal, credentials:'omit', redirect:'error', cache:'no-store'
+    }).then(async response => {
+        if (!response.ok) throw Error('PATCH_READ_FAILED');
+        return {data:await response.json()};
     });
-
-    return patchNoteOpenPromise;
 }
 
 // 3. 리스트 불러오기
@@ -640,27 +678,45 @@ async function loadPatchList() {
     if (window.__PUBLIC_HOME_PATCH_NOTES_ENABLED__ === false) return;
     const listEl = document.getElementById("patchList");
     if (!listEl) return;
+    const modal = document.getElementById('patchNoteModal');
+    if (!modal?.dataset.patchOpen || modal.hasAttribute('inert')) return;
     const revision = ++patchNoteListRevision;
     const client = patchNoteClient();
-    if (!client) return;
-    
-    // 로딩 스피너
-    listEl.innerHTML = '<div class="p-4 text-center"><div class="spinner-border text-primary"></div></div>';
-
-    // 테이블명 변경: sys_home_patch_note
-    const { data, error } = await client
-        .from('sys_home_patch_note')
-        .select('*')
-        .order('release_date', { ascending: false })
-        .order('id', { ascending: false });
-    if (revision !== patchNoteListRevision || client !== patchNoteClient()) return;
-        
-    if (error) {
-        console.error("패치노트 로딩 에러:", error);
-        listEl.innerHTML = '<div class="p-4 text-center text-danger">데이터를 불러오지 못했습니다.</div>';
+    patchListController?.abort();
+    const controller = new AbortController();
+    patchListController = controller;
+    const current = () => revision === patchNoteListRevision && client === patchNoteClient()
+        && window.__PUBLIC_HOME_PATCH_NOTES_ENABLED__ !== false;
+    if (listEl.contains(document.activeElement)) modal.querySelector('.btn-close')?.focus({preventScroll:true});
+    listEl.innerHTML = '<div class="p-4 text-center" role="status"><div class="spinner-border text-primary"></div></div>';
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let data;
+    try {
+        const stopped = new Promise((_,reject) => controller.signal.addEventListener('abort',
+            () => reject(Error('PATCH_READ_CANCELLED')), {once:true}));
+        const result = await Promise.race([readPatchRows(client, controller.signal), stopped]);
+        if (!current()) return;
+        if (result.error || !Array.isArray(result.data)) throw Error('PATCH_READ_FAILED');
+        data = result.data;
+    } catch (_) {
+        if (!current()) return;
+        const row = document.createElement('div');
+        row.className = 'p-4 text-center text-danger';
+        row.setAttribute('role','status');
+        row.textContent = '데이터를 불러오지 못했습니다. ';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn-sm btn-outline-secondary';
+        retry.textContent = '다시 확인';
+        retry.addEventListener('click', () => { if (current()) void loadPatchList(); }, { once:true });
+        row.append(retry);
+        listEl.replaceChildren(row);
         return;
+    } finally {
+        clearTimeout(timer);
+        if (patchListController === controller) patchListController = null;
     }
-        
+
     if (!data || data.length === 0) {
         listEl.innerHTML = '<div class="p-4 text-center text-muted">등록된 업데이트 내역이 없습니다.</div>';
         return;
@@ -822,5 +878,5 @@ async function toggleWriteForm() {
 
 // 페이지 로드 시 최신 버전 체크 (선택 사항)
 document.addEventListener("DOMContentLoaded", function() {
-    setTimeout(loadCurrentVersion, 500);
+    if (document.getElementById('currentVersion')) setTimeout(loadCurrentVersion, 500);
 });

@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.229
-Change: 2026-12-13 - 소식 탭 지연 조회 및 공지 검색·상세 응답 처리, 빈 이미지 요청 정리.
+Version: v1.0.230
+Change: 2026-12-13 - 본문 재시도, 상세창 전환·취소 및 협력단체 배지 지연 조회.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -41,7 +41,7 @@ Change: 2026-12-13 - 소식 탭 지연 조회 및 공지 검색·상세 응답 �
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.229 | index.html');</script>
+<script>console.log('[Version] v1.0.230 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -294,7 +294,7 @@ Change: 2026-12-13 - 소식 탭 지연 조회 및 공지 검색·상세 응답 �
     @font-face{font-family:bootstrap-icons;font-display:block;src:url("/assets/home-wave1/bootstrap-icons-1.11.3-home.woff2?v=cf-a2a6fcc0c9621887a152fd18f2d892f1") format("woff2");unicode-range:U+F12B,U+F134,U+F138,U+F144,U+F153,U+F185,U+F1C5,U+F1DD,U+F1E2,U+F1E8,U+F1F7,U+F214,U+F221,U+F26A,U+F26F,U+F282,U+F284,U+F285,U+F286,U+F292,U+F2D2,U+F32F,U+F333,U+F344,U+F360,U+F38B,U+F3D8,U+F3E8,U+F3FB,U+F425,U+F42C,U+F437,U+F43E,U+F443,U+F444,U+F46C,U+F46D,U+F479,U+F484,U+F4A3,U+F4B5,U+F4CF,U+F4D0,U+F4E7,U+F522,U+F5A1,U+F5A2,U+F5DB,U+F62A,U+F62B,U+F62E,U+F649}
   </style>
 
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="/erp/assets/vendor/bootstrap-5.3.2.3017df4a76db.css?v=cf-2364d4802e26f601f1b4573d78cda1c8" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous" rel="stylesheet">
 
   <link id="homeAosStyle" href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet" media="print" integrity="sha384-/rJKQnzOkEo+daG0jMjU1IwwY9unxt1NBw3Ef2fmOJ3PW/TfAg2KXVoWwMZQZtw9" crossorigin="anonymous" onload="this.media='all'">
 
@@ -2812,8 +2812,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
         <div class="partner-modal-logo-stage mb-3 d-flex align-items-center justify-content-center">
             <span id="pt-modal-logo-renderer" class="partner-logo-renderer partner-modal-logo-renderer" style="display:none;">
-              <img id="pt-modal-logo" src="" alt="Logo" crossorigin="anonymous" class="partner-logo-original img-fluid">
-              <img src="" alt="" aria-hidden="true" class="partner-logo-cleaned img-fluid">
+              <img id="pt-modal-logo" alt="Logo" crossorigin="anonymous" class="partner-logo-original img-fluid">
+              <img alt="" aria-hidden="true" class="partner-logo-cleaned img-fluid">
             </span>
             <h3 id="pt-modal-text-logo" class="fw-bold text-dark m-0" style="display:none; font-family:'GmarketSans'; word-break: keep-all;"></h3>
         </div>
@@ -2923,9 +2923,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
 
   <script defer src="/footer.js?v=cf-a9bd830fef10e98f5c934110faabfe6d" integrity="sha384-HKiL7r7bvEowh2cIWS5LKgqUMJMBmb73wZTXssQgjV12Gl14Mxj3noVAoYu4iT3w" crossorigin="anonymous"></script>
- <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
+ <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@srexi/purecounterjs@1.5.0/dist/purecounter_vanilla.js" integrity="sha384-v4ucdM+yXOiQCffr1eJAjJPUVaeCw/Zz4vIGVaqWKBQ+KKkG+QujWt9vHnLa7N3Y" crossorigin="anonymous" async></script>
 
 <script src="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" defer integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
 
@@ -2933,7 +2932,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   <script src="/shared/energy_unit_format_v1.js?v=cf-a4b28c30ccd7833031c75cacfd7b1502" integrity="sha384-H0L0a1cwBstKrpj7xTMPd+KX+RxdIxNALxlTZStiya/sUaIMRhH/sm3z5qkG5X+D" crossorigin="anonymous" defer></script>
   <script src="/shared/public_power_monitor_common_v1.js?v=cf-18e6271d9db375da766f4c65a2132dc6" integrity="sha384-XD5SN69ApqdlSb495zJcGjRnmpHsRWO1A3IoEuZNY6voqH/NTI0D9BG4Dz0woVBc" crossorigin="anonymous" defer></script>
  <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
- <script src="/home_patch_note.js?v=cf-aa112477cc9244c213258883d2973560" integrity="sha384-qhFQPXBQ+Ygvsu0WYSjWUAWODQedztpFhfPJiIK+YGz9vafZ9g3IaKcHLdh9dwWB" crossorigin="anonymous" defer></script>
+ <script src="/home_patch_note.js?v=cf-39181e87ab511d759549522cb350ffe3" integrity="sha384-dpmAMjlVoSi+RLNxkR+FeAdc9mg0Iz79B44yYhed8vwMOb+pxEzzK3B6m7wF0dKW" crossorigin="anonymous" defer></script>
   <script fetchpriority="high" onload="document.dispatchEvent(new Event('home-design-ready'))" src="/shared/home_initial_v1.js?v=cf-9d15d6cf82ba0a8e111509ce31e1d9a8" integrity="sha384-k4Kz8azAh+5VW1V4fkmzfrkiPpHcondJeLymI3FpLa0DJ7Rh1xVQkLuBALQTFWi1" crossorigin="anonymous"></script>
   <script>
 
@@ -2942,8 +2941,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     // =================================================================
 
     let g_partners_list = []; // 파트너 데이터 기억용
-    let g_badge_def = [];     // 뱃지 정의(이름, 아이콘 등) 기억용
-    let hwaseongPartnerBadges = { rows:null, pending:null, detail:null };
+    let partnerBadges = { rows:null, pending:null, detail:null };
 
     let g_total_amount = 0;
     const VILLAGE_REGION_CONFIG = Object.freeze([
@@ -2990,7 +2988,6 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     }
     document.addEventListener('DOMContentLoaded',initHomeAos,{once:true});
     document.getElementById('homeAosStyle')?.addEventListener('load',()=>queueMicrotask(initHomeAos),{once:true});
-  //  new PureCounter();
 
     // 헤더 스크롤 효과
     const selectHeader = document.querySelector('#header');
@@ -4265,7 +4262,7 @@ window.switchHomeNewsTab = switchHomeNewsTab;
     }
     function preparePublicSectionLoads() {
         publicHomeLoader?.dispose();
-        hwaseongPartnerBadges = { rows:null, pending:null, detail:null };
+        partnerBadges = { rows:null, pending:null, detail:null };
         const jobs = [
             {key:'about',targets:['about'],run:fetchAbout},
             {key:'stats',targets:['impact','calculator'],run:fetchStats},
@@ -4322,7 +4319,24 @@ window.switchHomeNewsTab = switchHomeNewsTab;
             if (!document.getElementById('homeContentRetryStatus')) {
                 const row = document.createElement('div');
                 row.id = 'homeContentRetryStatus'; row.className = 'home-read-status container py-3'; row.setAttribute('role','status');
-                row.textContent = '본문을 불러오지 못했습니다.';
+                row.textContent = '본문을 불러오지 못했습니다. ';
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'btn btn-sm btn-outline-secondary';
+                retry.textContent = '다시 확인';
+                retry.addEventListener('click', async () => {
+                    if (publicHomeBootRequest || retry.getAttribute('aria-busy') === 'true') return;
+                    retry.setAttribute('aria-busy','true');
+                    retry.setAttribute('aria-disabled','true');
+                    retry.textContent = '확인 중…';
+                    try { await bootPublicHome(); }
+                    finally {
+                        retry.removeAttribute('aria-busy');
+                        retry.removeAttribute('aria-disabled');
+                        retry.textContent = '다시 확인';
+                    }
+                });
+                row.append(retry);
                 document.getElementById('main')?.prepend(row);
             }
             return false;
@@ -5615,6 +5629,8 @@ function bindActivityDetailModalFocusGuard(modalEl) {
     modalEl.addEventListener('hidden.bs.modal', restoreActivityDetailFocus);
     window.addEventListener('hashchange', invalidateActivityDetailRequest);
     window.addEventListener('pagehide', invalidateActivityDetailRequest);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) invalidateActivityDetailRequest(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') invalidateActivityDetailRequest(); });
     document.getElementById('home-news-tabs')?.addEventListener('click', invalidateActivityDetailRequest);
     modalEl.dataset.activityFocusGuardBound = '1';
 }
@@ -6422,7 +6438,13 @@ async function openHomeNotice(action, id) {
     }
     if (visit === homeNoticeVisit && !document.hidden) return window.NoticeModal[action](id);
 }
-window.addEventListener('pagehide', () => { ++homeNoticeVisit; });
+// These events can precede the very first download of notice_modal.js.
+function cancelHomeNoticeOpen() { ++homeNoticeVisit; }
+window.addEventListener('pagehide', cancelHomeNoticeOpen);
+window.addEventListener('hashchange', cancelHomeNoticeOpen);
+document.addEventListener('visibilitychange', () => { if (document.hidden) cancelHomeNoticeOpen(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelHomeNoticeOpen(); });
+document.getElementById('home-news-tabs')?.addEventListener('click', cancelHomeNoticeOpen);
 function openNoticeSearchModal() {
     return openHomeNotice('openList');
 }
@@ -7414,17 +7436,15 @@ function openPlantDetail(id, trigger = document.activeElement) {
            && document.documentElement.dataset.homeNavState === 'ready';
     }
 
-    function readPublicPartnerBadges(attempt) {
-       return readPublicHome(signal => readPublicHomeScoped(_client.from('site_badges').select('*'), signal), attempt);
-    }
-
-    function loadHwaseongPartnerBadges(owner) {
+    function loadPartnerBadges(owner) {
        if (owner.rows) return Promise.resolve(owner.rows);
        if (owner.pending) return owner.pending;
-       owner.pending = readPublicPartnerBadges().then(({data,error}) => {
-           if (error || owner !== hwaseongPartnerBadges || !useHwaseongPartnerPriority()
+       owner.pending = readPublicHome(signal => readPublicHomeScoped(_client.from('site_badges')
+           .select('code,name,color,icon'), signal)).then(({data,error}) => {
+           if (error || owner !== partnerBadges
                || window.__PUBLIC_SHOW_PARTNER_BADGES__ === false) return null;
-           owner.rows = data || [];
+           if (!Array.isArray(data)) return null;
+           owner.rows = data;
            return owner.rows;
        }).catch(() => null).finally(() => { owner.pending = null; });
        return owner.pending;
@@ -7434,16 +7454,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
        const container = document.getElementById('partners-container');
        if(!container) return;
 
-       // 1. 이 운영 구성에서 뱃지를 쓰는 경우에만 정의를 불러옵니다.
-       if (window.__PUBLIC_SHOW_PARTNER_BADGES__ === false) {
-           g_badge_def = [];
-       } else if (!useHwaseongPartnerPriority()) {
-           const { data: badges, error: badgeError } = await readPublicPartnerBadges(attempt);
-           if (badgeError) return false;
-           g_badge_def = badges || [];
-       }
-
-       // 2. 파트너 데이터 로드 (승인된 것만)
+       // A missing or slow badge definition must not block the directory.
        const { data: partners, error } = await readPublicHome(signal => readPublicHomeScoped(_client
            .from('site_partners')
            .select('*')
@@ -7469,7 +7480,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
            const content = safeLogo
                ? `<span class="partner-logo-renderer" data-logo-url="${escapeHtml(safeLogo)}">
                     <img crossorigin="anonymous" src="${escapeHtml(window.CoopDisplayImages?.display(safeLogo,'small')||safeLogo)}" class="partner-logo-original img-fluid" alt="${safeName}" loading="lazy">
-                    <img src="" class="partner-logo-cleaned img-fluid" alt="" aria-hidden="true">
+                    <img class="partner-logo-cleaned img-fluid" alt="" aria-hidden="true">
                   </span>`
                : `<span class="partner-text">${safeName}</span>`;
 
@@ -7524,17 +7535,18 @@ function openPlantDetail(id, trigger = document.activeElement) {
         badgeContainer.hidden = window.__PUBLIC_SHOW_PARTNER_BADGES__ === false;
 
         const modal = document.getElementById('partnerDetailModal');
-        const fast = useHwaseongPartnerPriority();
-        if(fast && !badgeContainer.hidden && Array.isArray(p.badges) && p.badges.length > 0) {
-            const owner = hwaseongPartnerBadges;
+        if (!window.bootstrap?.Modal) return;
+        partnerBadges.detail = null;
+        if (!badgeContainer.hidden && Array.isArray(p.badges) && p.badges.length > 0) {
+            const owner = partnerBadges;
             const detail = {};
             owner.detail = detail;
             modal.addEventListener('hide.bs.modal', () => {
                 if (owner.detail === detail) owner.detail = null;
             }, {once:true});
-            void loadHwaseongPartnerBadges(owner).then(definitions => {
-                if (!definitions || owner !== hwaseongPartnerBadges || owner.detail !== detail
-                    || !useHwaseongPartnerPriority() || window.__PUBLIC_SHOW_PARTNER_BADGES__ === false) return;
+            void loadPartnerBadges(owner).then(definitions => {
+                if (!definitions || owner !== partnerBadges || owner.detail !== detail
+                    || window.__PUBLIC_SHOW_PARTNER_BADGES__ === false) return;
                 for (const code of p.badges) {
                     const def = definitions.find(item => item.code === code);
                     if (!def) continue;
@@ -7550,21 +7562,6 @@ function openPlantDetail(id, trigger = document.activeElement) {
                     badgeContainer.append(badge);
                 }
             });
-        } else if (fast) {
-            hwaseongPartnerBadges.detail = null;
-        } else if(!badgeContainer.hidden && p.badges && p.badges.length > 0) {
-            p.badges.forEach(bCode => {
-                const bDef = g_badge_def.find(def => def.code === bCode);
-                if(bDef) {
-                    // 뱃지 디자인
-                    badgeContainer.innerHTML += `
-                        <span class="badge rounded-pill border px-3 py-2 d-flex align-items-center gap-1"
-                              style="background-color: var(--bs-${bDef.color}-bg-subtle); color: var(--bs-${bDef.color}-text-emphasis); border-color: var(--bs-${bDef.color}-border-subtle) !important;">
-                            <span style="font-size:1.1em;">${bDef.icon || ''}</span> ${bDef.name}
-                        </span>
-                    `;
-                }
-            });
         }
 
         // 링크 버튼
@@ -7577,8 +7574,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
             linkBtn.style.display = 'none';
         }
 
-        if (fast) bootstrap.Modal.getOrCreateInstance(modal).show();
-        else new bootstrap.Modal(modal).show();
+        bootstrap.Modal.getOrCreateInstance(modal).show();
     }
     // =================================================================
     // [기능] FAQ 데이터 로드 (카드형 아코디언)
@@ -7828,6 +7824,38 @@ function printConsoleSignature() {
     const geminiStyle = "background: linear-gradient(90deg, #4285F4, #9B72CB, #D96570); color: #fff; padding: 4px 8px; border-radius: 4px; font-weight: bold;";
 
 }
+
+// Bootstrap ignores hide() from show until shown. Scope a quick dismissal to
+// that entrance, including Escape before Bootstrap moves focus off the opener.
+(() => {
+    let entering = null;
+    const own = new Set(['partnerDetailModal','activityDetailModal','externalNewsDetailModal',
+        'plantDetailModal','opsContactModal','patchNoteModal']);
+    document.addEventListener('show.bs.modal', event => {
+        const modal = event.target;
+        if (!own.has(modal.id) || event.defaultPrevented) return;
+        cancelHomeNoticeOpen();
+        invalidateActivityDetailRequest();
+        if (modal.id !== 'patchNoteModal' && modal.classList.contains('fade')) entering = { modal, close:false };
+    });
+    document.addEventListener('click', event => {
+        const modal = entering?.modal;
+        if (modal?.contains(event.target) && event.target.closest('[data-bs-dismiss="modal"]')) entering.close = true;
+    }, true);
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && entering && !event.defaultPrevented && !document.querySelector('dialog[open]')) entering.close = true;
+    });
+    document.addEventListener('shown.bs.modal', event => {
+        if (entering?.modal !== event.target) return;
+        const {modal, close} = entering;
+        entering = null;
+        if (close) window.bootstrap?.Modal.getInstance(modal)?.hide();
+    });
+    document.addEventListener('hide.bs.modal', event => {
+        if (entering?.modal === event.target) entering = null;
+        if (own.has(event.target.id) && event.target.contains(document.activeElement)) document.activeElement?.blur();
+    });
+})();
 
 function openOpsContactModal() {
     const modalEl = document.getElementById('opsContactModal');
