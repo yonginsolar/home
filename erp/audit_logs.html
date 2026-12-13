@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.3
-Change: 2026-11-22 - 모바일 검색 조건 접기 및 적용 조건 표시.
+Version: v1.2.4
+Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
 -->
 <html lang="ko">
 <head>
@@ -16,13 +16,13 @@ Change: 2026-11-22 - 모바일 검색 조건 접기 및 적용 조건 표시.
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.2.3 | audit_logs.html');</script>
+  <script>console.log('[Version] v1.2.4 | audit_logs.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>감사 로그</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+  <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+  <script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
   <script>
@@ -221,6 +221,7 @@ let auditReadPending = null;
 let auditAppliedFilter = '';
 let auditHasMore = false;
 let auditReadRefreshNeeded = true;
+let auditAwaitingSearch = false;
 let auditRetryReset = true;
 let auditInputFilter = '';
 let auditBootReady = false;
@@ -412,7 +413,7 @@ async function bootAudit(epoch, context) {
   updateSourceHint();
   window.ErpWorkspaceResume.register({modules:['audit'],ownsReadRequests:true,refresh:async()=>{
     // Preserve accumulated pages and their scroll position; only requery the first page.
-    if(currentPage<=1 || auditReadRefreshNeeded)await loadLogs(auditReadRefreshNeeded ? auditRetryReset : true,{allowHidden:true});
+    if(!auditAwaitingSearch && (currentPage<=1 || auditReadRefreshNeeded))await loadLogs(auditReadRefreshNeeded ? auditRetryReset : true,{allowHidden:true});
   }});
   await loadLogs(true);
 }
@@ -436,7 +437,7 @@ function auditFiltersChanged() {
   const key = JSON.stringify(auditFilterValues());
   document.getElementById('auditActionFilter')?.classList.toggle('audit-detail-only', !document.getElementById('filterAction').value.trim());
   if (key === auditInputFilter) return;
-  auditInputFilter = key;interruptAuditRead();auditReadRefreshNeeded = true;auditRetryReset = true;
+  auditInputFilter = key;interruptAuditRead();auditReadRefreshNeeded = false;auditAwaitingSearch = true;auditRetryReset = true;
   auditReadState('조회 조건이 바뀌었습니다. 검색을 눌러 확인해 주세요.');
 }
 document.getElementById('auditSearchForm').addEventListener('input', auditFiltersChanged);
@@ -487,6 +488,7 @@ function resetFilters() {
 function loadLogs(reset, options = {}) {
   const allowHidden = options.allowHidden === true;
   if (!auditReadOwner.userId) return Promise.resolve();
+  auditAwaitingSearch = false;
   if (document.hidden || (!allowHidden && window.frameElement?.hidden)) {
     auditReadRefreshNeeded = true;auditRetryReset = !!reset;
     auditReadState('화면으로 돌아오면 조회를 이어갑니다.', true);return Promise.resolve();
@@ -523,7 +525,10 @@ async function readAuditChunk(params, owner, request, isCurrent) {
   if (!isCurrent()) return [];
   if (result.error?.code === 'PGRST202') result = await auditReadResult(_supabase.rpc('erp_get_audit_logs_unified', params), request);
   if (!isCurrent()) return [];
-  if (!result.error) return Array.isArray(result.data) ? result.data : [];
+  if (!result.error) {
+    if (!Array.isArray(result.data)) throw Error('AUDIT_LIST_UNAVAILABLE');
+    return result.data;
+  }
   const error = result.error;
   if (error.code === '42501') throw error;
   if (error.code !== 'PGRST202' && !String(error.message || '').includes('erp_get_audit_logs_unified')) throw error;
@@ -538,7 +543,8 @@ async function readAuditChunk(params, owner, request, isCurrent) {
   if (params.p_actor) query = query.or(`actor_name.ilike.%${params.p_actor}%,actor_emp_id.ilike.%${params.p_actor}%`);
   const {data,error:legacyError} = await auditReadResult(query.range(params.p_offset,params.p_offset+params.p_limit-1),request);
   if (legacyError) throw legacyError;
-  return (Array.isArray(data)?data:[]).map(r=>({source:'ERP',created_at:r.created_at||null,
+  if (!Array.isArray(data)) throw Error('AUDIT_LIST_UNAVAILABLE');
+  return data.map(r=>({source:'ERP',created_at:r.created_at||null,
     actor:`${r.actor_name||''}${r.actor_emp_id?` (${r.actor_emp_id})`:''}`.trim(),
     action:r.action||'',summary:r.summary||'',entity_type:r.entity_type||'',entity_id:r.entity_id||'',ip_address:''}));
 }
@@ -550,6 +556,7 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
   try {
   const [source, start, end, action, actor, area, hideSystem] = JSON.parse(filterKey);
   if (start && end && start > end) {
+    auditReadRefreshNeeded = false;auditAwaitingSearch = true;
     auditReadState('종료일은 시작일과 같거나 이후여야 합니다.');
     return;
   }
@@ -604,6 +611,7 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
   auditReadState(!cachedLogs.length&&hasMore?'확인한 기록에 일치하는 항목이 없습니다. 더보기로 이어서 확인할 수 있습니다.':`${cachedLogs.length}건 표시`);
   } catch (error) {
     if (!isCurrent()) return;
+    auditReadRefreshNeeded = false;auditAwaitingSearch = true;
     if (error?.code === '42501') {
       auditBootReady = false;
       cachedLogs = [];

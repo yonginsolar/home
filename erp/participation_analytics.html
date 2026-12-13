@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.11 | 2026-12-13 · 조회한 기간만 복귀 시 갱신 -->
+<!-- Version: v1.0.12 | 2026-12-13 · 조회 실패와 실제 0건 구분 및 복귀 시 불필요한 재요청 방지 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,12 +12,12 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.11 | participation_analytics.html');</script>
+  <script>console.log('[Version] v1.0.12 | participation_analytics.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>조합원 참여 관리</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
   <script>
@@ -150,8 +150,8 @@
       </div>
       <div class="page-actions d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-outline-primary btn-sm" id="activityListJump" aria-controls="activityList" disabled>활동 목록으로</button>
-        <button type="button" class="btn btn-outline-primary btn-sm" onclick="location.href='admin_member.html?scope=member_admin&amp;tab=members'">조합원별 상세</button>
-        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="location.href='index.html'" data-erp-home-link>ERP 메인</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" onclick="location.href='admin_member?scope=member_admin&amp;tab=members'">조합원별 상세</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="location.href='/erp/'" data-erp-home-link>ERP 메인</button>
       </div>
     </header>
 
@@ -315,7 +315,20 @@
       return String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
 
-    function number(value) { return Number(value || 0).toLocaleString('ko-KR'); }
+    function number(value) {
+      const n = numericRate(value);
+      return n === null ? '-' : n.toLocaleString('ko-KR');
+    }
+    function completeAnalytics(data) {
+      const count = value => Number.isSafeInteger(numericRate(value)) && Number(value) >= 0;
+      const summary = data?.summary;
+      return Array.isArray(data?.activities) && summary
+        && ['eligible_member_count','actual_member_participant_count','activity_count','engagement_count','nonmember_participation_count']
+          .every(field => count(summary[field]))
+        && Number(summary.activity_count) === data.activities.length
+        && data.activities.every(row => row?.source_type && count(row.engagement_count))
+        && Array.isArray(data.monthly) && data.monthly.every(row => typeof row?.month === 'string' && count(row.engagement_count));
+    }
     function numericRate(value) {
       if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return null;
       const rate = Number(value);
@@ -354,7 +367,7 @@
       rows.forEach(row => {
         row.group = groupFor(row.source_type);
         row.response_status = row.is_unopposed ? 'UNOPPOSED' : 'INSUFFICIENT';
-        row.response_metric = row.source_type === 'EDUCATION' ? Number(row.actual_participant_count || 0) : numericRate(row.participation_rate);
+        row.response_metric = row.source_type === 'EDUCATION' ? numericRate(row.actual_participant_count) : numericRate(row.participation_rate);
         if (row.is_unopposed || !Number.isFinite(row.response_metric) || row.group === 'QUIZ' || row.group === 'VOTE') return;
         if (!groups.has(row.group)) groups.set(row.group, []);
         groups.get(row.group).push(row);
@@ -380,11 +393,11 @@
     function activityDetailUrl(row) {
       if (row.source_type === 'EDUCATION') {
         const id = String(row.source_key || '');
-        return 'participation.html?view=education' + (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ? `&event=${encodeURIComponent(id)}` : '');
+        return 'participation?view=education' + (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ? `&event=${encodeURIComponent(id)}` : '');
       }
       if (row.source_type === 'BOARD' || row.source_type === 'DELEGATE_ASSEMBLY') return 'participation?view=meeting';
-      if (row.source_type === 'QUIZ') return 'quiz_admin.html';
-      return 'vote_hub.html';
+      if (row.source_type === 'QUIZ') return 'quiz_admin';
+      return 'vote_hub';
     }
 
     function setInitialPeriod() {
@@ -565,6 +578,7 @@
             const { data, error } = await _supabase.rpc('participation_admin_get_analytics',{ p_from:from, p_to:to }).abortSignal(controller.signal);
             if (!isCurrent() || controller.signal.aborted) return null;
             if (error) throw error;
+            if (!completeAnalytics(data)) throw new Error('ANALYTICS_DATA_UNAVAILABLE');
             const authorized = await analyticsReadAuthorized(owner);
             return {data, authorized};
           })(),
@@ -582,7 +596,6 @@
         }
         if (!isCurrent()) return;
         const data = result.data;
-        if (!data?.summary || !Array.isArray(data.activities)) throw new Error('ANALYTICS_DATA_UNAVAILABLE');
         state.data = data;
         state.activities = classifyResponses(data.activities);
         renderAll();
@@ -596,7 +609,7 @@
           showError('현재 조합과 조회 권한을 다시 확인해 주세요.');
           return;
         }
-        if (!analyticsDisplayedPeriod) analyticsResumePeriod = '';
+        clearAnalyticsResults();
         showError(controller.signal.aborted ? '조회 시간이 길어지고 있습니다. 조회를 눌러 다시 확인해 주세요.' : '참여 현황을 불러오지 못했습니다. 조회를 눌러 다시 확인해 주세요.');
       } finally {
         clearTimeout(timer);
