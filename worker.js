@@ -483,22 +483,20 @@ function enforceStaticAssetCache(request,url,status,headers){
   headers.set('Cache-Control','public, max-age=31536000, immutable');
 }
 
-function coopcoMemberBanner(request,response,env){
-  const url=new URL(request.url);
+// Register the partner banner on the same streaming pass as the site's
+// branding. Do not parse the entire portal a second time for the banner.
+function coopcoMemberBanner(request,response,env,url){
   if(env.COOPCO_MEMBER_BANNER!=='verified-20261201'||url.protocol!=='https:'||
     !COOPCO_PARTNER_HOSTS.has(url.hostname)||!/^\/membermanage(?:\.html)?$/.test(url.pathname)||
-    request.method!=='GET'||!response.ok||!(response.headers.get('content-type')||'').includes('text/html'))return response;
+    request.method!=='GET'||!response.ok||!(response.headers.get('content-type')||'').includes('text/html'))return null;
   const fragment=new URLSearchParams({action:'start',source:url.origin,next:'/'});
-  const changed=new HTMLRewriter()
+  return new HTMLRewriter()
     .on('head',{element(e){e.append('<link rel="preconnect" href="https://coopco.kr" crossorigin>',{html:true});}})
     .on('[data-coopco-banner]',{element(e){e.removeAttribute('hidden');}})
-    .on('[data-coopco-banner] a',{element(e){e.setAttribute('href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);}})
-    .transform(response);
-  changed.headers.delete('etag');changed.headers.delete('content-length');
-  return changed;
+    .on('[data-coopco-banner] a',{element(e){e.setAttribute('href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);}});
 }
 
-// The build imports only the three public, pre-authentication HTML templates.
+// The build imports only the public, pre-authentication HTML templates.
 // No response, tenant data, user fields, or headers are shared between requests.
 function entryKind(request,url) {
   if(request.method!=='GET'||url.search||request.headers.has('range')||
@@ -507,19 +505,23 @@ function entryKind(request,url) {
   if(COOPCO_HOSTS.has(url.hostname))return url.pathname==='/'?'portal':'';
   if(url.pathname==='/erp/')return 'erp';
   const profile=getProfile(url.hostname);
+  // Only the plain portal entry. Keep callback/deep links and conditional
+  // requests on the asset route, and run all per-host transforms as usual.
+  if(url.pathname==='/membermanage'&&isPublic(profile,url.hostname))return 'member';
   return url.pathname==='/'&&isPublic(profile,url.hostname)?'home':'';
 }
 async function entryHtml(kind) {
   if(kind==='home')return (await import('./index.html')).default;
   if(kind==='erp')return (await import('./erp/index.html')).default;
   if(kind==='portal')return (await import('./coopco/index.html')).default;
+  if(kind==='member')return (await import('./membermanage.html')).default;
 }
 async function entryAsset(request,env,kind){
   if(kind){
     try{
       const source=await entryHtml(kind);
       if(typeof source==='string'&&source.length>0)
-        return new Response(source,{headers:{'Content-Type':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':'20261212.1'}});
+        return new Response(source,{headers:{'Content-Type':kind==='member'?'text/html; charset=utf-8':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':kind==='member'?'20261213.1':'20261212.1'}});
     }catch{ /* Older hosts without template imports keep the static asset path. */ }
   }
   return env.ASSETS.fetch(request);
@@ -752,16 +754,17 @@ async function routeRequest(request,env,ctx){
     const {response,brand}=await entryAndBrand(request,request,env,ctx,url);
     if(request.method!=='GET'||!(response.headers.get('content-type')||'').includes('text/html'))return response;
     const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
+    const banner=coopcoMemberBanner(request,response,env,url);
     if(!branding.icon_url){
-      if(skipHomeEditor(url)){
-        const home=homeScripts(new HTMLRewriter(),url).transform(response);
+      if(banner||skipHomeEditor(url)){
+        const home=homeScripts(banner||new HTMLRewriter(),url).transform(response);
         home.headers.delete('etag');home.headers.delete('content-length');
         return markHtmlBrand(home,mode);
       }
       return markHtmlBrand(response,mode);
     }
     const icon=brandIcon('/coop-favicon.png',branding.icon_url),touch=brandIcon('/coop-logo-icon.png',branding.icon_url);
-    const rewritten=homeScripts(new HTMLRewriter(),url).on('head',{element(e){e.prepend('<link rel="icon" type="image/png" sizes="512x512" href="'+icon+'"><link rel="apple-touch-icon" href="'+touch+'">',{html:true});}}).on('head link[rel*="icon"]',new RemoveElement()).transform(response);
+    const rewritten=homeScripts(banner||new HTMLRewriter(),url).on('head',{element(e){e.prepend('<link rel="icon" type="image/png" sizes="512x512" href="'+icon+'"><link rel="apple-touch-icon" href="'+touch+'">',{html:true});}}).on('head link[rel*="icon"]',new RemoveElement()).transform(response);
     rewritten.headers.delete('etag');rewritten.headers.delete('content-length');return markHtmlBrand(rewritten,mode);
   }
 
@@ -790,7 +793,7 @@ async function routeRequest(request,env,ctx){
   if(headRequest)return withProfileHeaders(response,p,blocked,true,true);
 
   const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
-  const rewritten=homeScripts(new HTMLRewriter(),url)
+  const rewritten=homeScripts(coopcoMemberBanner(request,response,env,url)||new HTMLRewriter(),url)
     .on('head',{element(element){element.prepend(headMetadata(p,url,branding,minuteCard),{html:true});}})
     .on('head title, head link[rel="canonical"], head link[rel*="icon"], head link[rel="alternate"][type="application/rss+xml"], head script[type="application/ld+json"]',new RemoveElement())
     .on('head meta',{element(element){
@@ -830,5 +833,5 @@ async function routeRequest(request,env,ctx){
 }
 
 export default{async fetch(request,env,ctx){
-  return secureResponse(request,coopcoMemberBanner(request,await routeRequest(request,env,ctx),env));
+  return secureResponse(request,await routeRequest(request,env,ctx));
 }};
