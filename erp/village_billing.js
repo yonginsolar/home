@@ -1,18 +1,27 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* 1.3.3 · 청구서 읽기 대기 제한과 명시 재확인. 쓰기 잠금은 유지합니다. */
+/* 1.3.4 · Bound previews and clear prior billing data on scope changes. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const money=n=>Number(n||0).toLocaleString('ko-KR'),states={issued:'납부 대기',paid:'입금 완료',cancelled:'취소'};
  let db,ctx,co='',setting={},villages=[],preview=null,selected=null,contractInfo={},pending=false,feeBaseline='',loaded=false,initializing=null;
- const readActions=new Set(['context','settings','villages','list','contract_info','get','notices']);
- const errors={SERVICE_SIGNED_CONTRACT_REQUIRED:'양측 서명이 완료된 계약이 있어야 연간 이용료를 청구할 수 있습니다.',SERVICE_VILLAGE_NOT_INCLUDED:'선택한 기간의 계약에 햇빛소득마을 이용이 포함되지 않았습니다. 변경합의서를 먼저 체결해 주세요.',SERVICE_FEE_CHANGE_REQUIRES_AMENDMENT:'체결된 요금은 변경합의서에서 변경해 주세요.',VILLAGE_FEE_CHANGED:'다른 화면에서 요금이 바뀌었습니다. 다시 불러온 뒤 확인해 주세요.',VILLAGE_FEE_ACCESS_DENIED:'이 조합의 청구서를 확인할 권한이 없습니다.',VILLAGE_FEE_PROVIDER_REQUIRED:'청구서 발행과 입금 확인은 제공자만 처리할 수 있습니다.',VILLAGE_FEE_NOT_CONFIGURED:'마을당 요금을 먼저 등록해 주세요.',VILLAGE_INVOICE_PERIOD_ALREADY_BILLED:'선택한 마을·기간에 이미 청구서가 있습니다. 기존 청구서를 확인해 주세요.',VILLAGE_INVOICE_NO_USAGE:'선택한 기간에 이용 일수가 없습니다.',VILLAGE_INVOICE_LOCKED:'이미 입금 완료 또는 취소된 청구서입니다.',VILLAGE_INVOICE_INVALID_PERIOD:'요금 적용기간 안에서 청구기간과 마을을 선택해 주세요.',VILLAGE_FEE_INVALID_INPUT:'금액·기간·확인 항목을 확인해 주세요.'};
+ const readActions=new Set(['context','settings','villages','list','contract_info','get','notices','preview']);
+ const errors={BILLING_READ_TIMEOUT:'조회가 지연되고 있습니다. 연결 상태를 확인하고 다시 시도해 주세요.',SERVICE_SIGNED_CONTRACT_REQUIRED:'양측 서명이 완료된 계약이 있어야 연간 이용료를 청구할 수 있습니다.',SERVICE_VILLAGE_NOT_INCLUDED:'선택한 기간의 계약에 햇빛소득마을 이용이 포함되지 않았습니다. 변경합의서를 먼저 체결해 주세요.',SERVICE_FEE_CHANGE_REQUIRES_AMENDMENT:'체결된 요금은 변경합의서에서 변경해 주세요.',VILLAGE_FEE_CHANGED:'다른 화면에서 요금이 바뀌었습니다. 다시 불러온 뒤 확인해 주세요.',VILLAGE_FEE_ACCESS_DENIED:'이 조합의 청구서를 확인할 권한이 없습니다.',VILLAGE_FEE_PROVIDER_REQUIRED:'청구서 발행과 입금 확인은 제공자만 처리할 수 있습니다.',VILLAGE_FEE_NOT_CONFIGURED:'마을당 요금을 먼저 등록해 주세요.',VILLAGE_INVOICE_PERIOD_ALREADY_BILLED:'선택한 마을·기간에 이미 청구서가 있습니다. 기존 청구서를 확인해 주세요.',VILLAGE_INVOICE_NO_USAGE:'선택한 기간에 이용 일수가 없습니다.',VILLAGE_INVOICE_LOCKED:'이미 입금 완료 또는 취소된 청구서입니다.',VILLAGE_INVOICE_INVALID_PERIOD:'요금 적용기간 안에서 청구기간과 마을을 선택해 주세요.',VILLAGE_FEE_INVALID_INPUT:'금액·기간·확인 항목을 확인해 주세요.'};
  Object.assign(errors,{SERVICE_INVOICE_USE_CONTRACT_END:'청구 종료일은 체결된 계약의 종료일을 사용합니다.',SERVICE_ACCOUNTING_PERMISSION_REQUIRED:'세금계산서와 입금 확인에는 회계 수정 권한이 필요합니다.',SERVICE_INVOICE_DATE_LOCKED:'이미 기록한 날짜는 이 화면에서 변경할 수 없습니다.',SERVICE_INVOICE_ACCOUNTED_CANCEL_REVIEW:'회계에 연동된 청구서입니다. 수정세금계산서와 회계 취소 처리를 먼저 확인해 주세요.',SERVICE_LEGACY_PAYMENT_RECONCILE:'기존 입금 확인 건은 먼저 회계 기록과 대조해 주세요.',SERVICE_ACCOUNT_SETUP_REQUIRED:'이용료 계정과목 설정을 확인해 주세요.'});
  Object.assign(errors,{SERVICE_INVOICE_FULL_UNPAID_CORRECTION_ONLY:'세금계산서를 발행한 미입금 청구서의 전액 취소만 처리할 수 있습니다. 입금 완료 건은 계약 종료·환급에서 처리해 주세요.',SERVICE_INVOICE_ACCOUNTING_CHANGED:'연결된 전표가 변경되었거나 확인되지 않습니다. 회계 기록을 대조한 뒤 처리해 주세요.',SERVICE_INVOICE_CANCEL_CHANGED:'청구·전표가 변경되었습니다. 취소 창을 닫고 다시 열어 금액을 확인해 주세요.',SERVICE_INVOICE_CANCEL_CONFIRM_REQUIRED:'수정 발행일·사유와 전액 취소 확인 항목을 확인해 주세요.'});
  function errorText(e){return e?.code==='55000'?'마감된 회계기간에는 전표를 기록할 수 없습니다. 회계 마감 상태를 확인해 주세요.':Object.entries(errors).find(([k])=>String(e?.message||'').includes(k))?.[1]||'처리하지 못했습니다. 입력 내용은 유지됩니다. 연결 상태를 확인해 주세요.';}
  async function call(action,payload={},id=null){let request=db.rpc('erp_village_billing',{p_action:action,p_id:id,p_payload:{...payload,coop_id:co||null}});if(!readActions.has(action)){const {data,error}=await request;if(error)throw error;return data;}const controller=new AbortController();if(typeof request.abortSignal==='function')request=request.abortSignal(controller.signal);let timer;try{const {data,error}=await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Object.assign(new Error('BILLING_READ_TIMEOUT'),{code:'BILLING_READ_TIMEOUT'}));controller.abort();},15000);})]);if(error)throw error;return data;}finally{clearTimeout(timer);}}
  function status(text,bad=false){$('billingStatus').textContent=text;$('billingStatus').className='alert alert-'+(bad?'danger':'info');}
  async function run(fn){if(pending)return;pending=true;const buttons=[...$('billingWorkspace').querySelectorAll('button,input,select')];const disabled=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);try{await fn();}catch(e){status(errorText(e),true);}finally{pending=false;buttons.forEach((x,i)=>{if(x.isConnected)x.disabled=disabled[i];});if($('invoiceIncludeContract'))$('invoiceIncludeContract').disabled=!contractInfo.signed;}}
+ function clearBillingScope(){
+  loaded=false;feeBaseline='';setting={};villages=[];contractInfo={};preview=null;selected=null;
+  for(const id of ['villageFeeForm','invoiceForm']){
+   const form=$(id);if(form){form.reset();form.inert=true;}
+  }
+  for(const id of ['villageFeeStatus','invoiceContractStatus','invoiceVillages','invoiceList','invoiceDetail','invoicePreview','villageNotices'])$(id)?.replaceChildren();
+  $('villageAnnualFee').parentElement.hidden=false;
+  status('청구 정보를 불러오는 중입니다.');
+ }
  function feeValues(){return JSON.stringify({annual:String($('villageAnnualFee')?.value||'').replace(/,/g,''),start:$('villagePeriodStart')?.value,end:$('villagePeriodEnd')?.value,payment:$('villagePaymentInfo')?.value});}
  function dirty(){return ctx?.provider&&feeBaseline&&feeValues()!==feeBaseline;}
  function render(){
@@ -29,9 +38,9 @@
    <section class="card card-body"><h2 class="h5">발행한 청구서</h2><div id="invoiceList"></div><div id="invoiceDetail" class="mt-3"></div></section>`;
   if(ctx.provider){for(const c of ctx.coops){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;$('billingCoop').append(o);}$('billingCoop').value=co;
    $('billingCoop').setAttribute('data-erp-query-control','');
-   $('billingCoop').onchange=async ()=>{const next=$('billingCoop').value;if(dirty()&&!(await window.CoopDialog.confirm('저장하지 않은 요금 설정을 버리고 다른 조합을 볼까요?'))){$('billingCoop').value=co;return;}co=next;loaded=false;feeBaseline='';run(load);};
-   $('villageFeeForm').onsubmit=e=>{e.preventDefault();run(async()=>{await call('save_settings',{annual_supply:Number(ERPNumberInput.raw($('villageAnnualFee').value)),period_start:$('villagePeriodStart').value,period_end:$('villagePeriodEnd').value,payment_instructions:$('villagePaymentInfo').value,revision:setting.revision||0,confirmed:$('feeAgreed').checked});await load();status('요금을 저장했습니다. 이미 발행한 청구서 금액은 바뀌지 않습니다.');});};
-   $('invoiceForm').onsubmit=e=>{e.preventDefault();run(async()=>{if(dirty())throw Error('VILLAGE_FEE_CHANGED');preview=await call('preview',invoiceInput());$('invoicePreview').innerHTML=invoiceHtml({snapshot:preview,supply:preview.supply,vat:preview.vat,state:'preview'})+'<button type="button" id="issueVillageInvoice" class="btn btn-primary mt-3">이 금액으로 청구서 발행</button>';
+   $('billingCoop').onchange=async ()=>{const next=$('billingCoop').value;if(dirty()&&!(await window.CoopDialog.confirm('저장하지 않은 요금 설정을 버리고 다른 조합을 볼까요?'))){$('billingCoop').value=co;return;}co=next;clearBillingScope();run(load);};
+   $('villageFeeForm').onsubmit=e=>{e.preventDefault();if(!loaded)return;run(async()=>{await call('save_settings',{annual_supply:Number(ERPNumberInput.raw($('villageAnnualFee').value)),period_start:$('villagePeriodStart').value,period_end:$('villagePeriodEnd').value,payment_instructions:$('villagePaymentInfo').value,revision:setting.revision||0,confirmed:$('feeAgreed').checked});await load();status('요금을 저장했습니다. 이미 발행한 청구서 금액은 바뀌지 않습니다.');});};
+   $('invoiceForm').onsubmit=e=>{e.preventDefault();if(!loaded)return;run(async()=>{if(dirty())throw Error('VILLAGE_FEE_CHANGED');preview=await call('preview',invoiceInput());$('invoicePreview').innerHTML=invoiceHtml({snapshot:preview,supply:preview.supply,vat:preview.vat,state:'preview'})+'<button type="button" id="issueVillageInvoice" class="btn btn-primary mt-3">이 금액으로 청구서 발행</button>';
     $('issueVillageInvoice').onclick=()=>run(async()=>{if(!preview||!(await window.CoopDialog.confirm('확인한 금액으로 청구서를 발행할까요?')))return;const issued=await call('issue',{...invoiceInput(),digest:preview.digest});await load();await openInvoice(issued.id);status('청구서를 발행했습니다. 상대 조합의 청구서 탭에서 확인할 수 있습니다.');});
    });};
    $('invoiceForm').oninput=()=>{preview=null;$('invoicePreview').replaceChildren();};
@@ -47,7 +56,10 @@
  async function load(){
   loaded=false;
   preview=null;selected=null;
-  const [s,v,list,info]=await Promise.all([call('settings'),call('villages'),call('list'),call('contract_info')]);setting=s;villages=v;contractInfo=info;
+  $('invoicePreview')?.replaceChildren();
+  $('villageFeeForm').inert=true;
+  if($('invoiceForm'))$('invoiceForm').inert=true;
+  const [s,v,list,info]=await Promise.all([call('settings'),ctx.provider?call('villages'):[],call('list'),call('contract_info')]);setting=s;villages=v;contractInfo=info;
   const contract=ctx.coops?.find(x=>x.id===co);
   $('villageAnnualFee').value=s.configured||s.contract_bound?String(s.annual_supply):'';$('villagePeriodStart').value=s.period_start||contract?.period_start||'';$('villagePeriodEnd').value=s.period_end||contract?.period_end||'';$('villagePaymentInfo').value=s.payment_instructions||'';
   $('villageFeeStatus').textContent=s.contract_bound?'체결된 계약의 요금 · 조건 변경은 변경합의서에서 처리':s.configured?'요금 등록됨 · 중간 추가 마을은 남은 기간 일할 계산':'요금 미등록 · 별도 협의';
@@ -60,6 +72,8 @@
   $('invoiceDetail').replaceChildren();$('invoiceList').replaceChildren();
   if(!list.length)$('invoiceList').textContent='발행한 청구서가 없습니다.';
   for(const i of list){const b=document.createElement('button');b.type='button';b.className='service-contract-link';b.innerHTML=`<strong>${esc(i.number)} · ${money(i.supply+i.vat)}원</strong><span>${esc(i.period_start)} ~ ${esc(i.period_end)} · ${esc(states[i.state])}</span>`;b.onclick=()=>run(()=>openInvoice(i.id));$('invoiceList').append(b);}
+  $('villageFeeForm').inert=false;
+  if($('invoiceForm'))$('invoiceForm').inert=false;
   loaded=true;window.ErpWorkspaceResume?.checkpoint($('billingWorkspace'));status('청구 정보를 불러왔습니다.');
   try{await notices();}catch{status('청구 정보는 불러왔지만 새 마을 알림을 불러오지 못했습니다. 새로 불러오기로 다시 확인해 주세요.',true);}
  }
@@ -70,7 +84,9 @@
   <p class="text-end">공급가액 ${money(i.supply)}원<br>부가세 ${money(i.vat)}원<br><strong>합계 ${money(i.supply+i.vat)}원</strong></p>
   <p>입금 안내: ${esc(r.payment_instructions||'')}</p><p>문의: ${esc(r.provider.contact||'')} ${esc(r.provider.phone||'')} ${esc(r.provider.email||'')}</p>
   <p>연간 이용료를 이용 일수로 나누어 계산하고 원 단위로 반올림했습니다. 이 청구서는 세금계산서가 아닙니다.</p></article>`;}
- async function openInvoice(id){selected=await call('get',{},id);const i=selected;$('invoiceDetail').innerHTML=invoiceHtml(i)+'<div class="service-toolbar mt-3"><button type="button" id="printVillageInvoice" class="btn btn-outline-secondary">출력·PDF 저장</button></div>';
+ async function openInvoice(id){
+  if(selected?.id!==id){selected=null;$('invoiceDetail').replaceChildren();}
+  selected=await call('get',{},id);const i=selected;$('invoiceDetail').innerHTML=invoiceHtml(i)+'<div class="service-toolbar mt-3"><button type="button" id="printVillageInvoice" class="btn btn-outline-secondary">출력·PDF 저장</button></div>';
   $('printVillageInvoice').onclick=()=>{try{printInvoice(i);}catch{status('인쇄 페이지가 넘칩니다. 담당자에게 확인을 요청해 주세요.',true);}};
   const a=i.accounting||{},today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const flags=document.createElement('div');flags.className='service-review mt-3';flags.innerHTML=`<p>세금계산서: ${a.tax_invoice_issued?'발행 확인 · '+esc(a.tax_invoice_on):'발행 미확인'}</p><p>입금: ${i.state==='paid'?'확인 완료 · '+esc(i.paid_on):i.state==='cancelled'?'청구 취소':'확인 전'}</p>${a.cancelled_on?'<p>전액 취소 수정 발행·역분개: '+esc(a.cancelled_on)+'<br>취소 사유: '+esc(a.cancellation_reason)+'</p>':''}${a.payment_linked||a.tax_invoice_issued?'<p class="mb-0">'+(a.cancellation_linked?'취소 전 ':'')+'매출 전환 공급가액 '+money(a.recognized_supply)+'원</p>':''}${a.attention?'<p class="text-danger">회계 연동을 확인해 주세요.</p>':''}`;$('invoiceDetail').append(flags);

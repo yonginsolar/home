@@ -1,7 +1,7 @@
-/* Version: v1.4.5 | Same-browser proposal drafts; no network or authentication changes. */
+/* Version: v1.4.6 | Compare the opened draft in the same transaction as write or removal. */
 (() => {
   'use strict';
-  function transact(key, mode, value) {
+  function transact(key, mode, value, expected) {
     return new Promise((resolve, reject) => {
       let db, tx, settled = false, result;
       const finish = (error) => {
@@ -23,8 +23,16 @@
           try {
             tx = db.transaction('drafts', mode === 'get' ? 'readonly' : 'readwrite');
             const store = tx.objectStore('drafts');
-            const request = mode === 'get' ? store.get(key) : mode === 'delete' ? store.delete(key) : store.put(value, key);
-            request.onsuccess = () => { result = request.result; };
+            const request = store.get(key);
+            request.onsuccess = () => {
+              if (mode === 'get') { result = request.result; return; }
+              // The browser draft slot is shared by tabs. Never replace another tab's work.
+              const existing = request.result;
+              result = existing ? Boolean(expected && existing.sha256 === expected) : !expected;
+              if (!result) return;
+              if (mode === 'delete') store.delete(key);
+              else store.put(value, key);
+            };
             tx.oncomplete = () => finish();
             tx.onabort = tx.onerror = () => finish(true);
           } catch (_) { finish(true); }
@@ -34,7 +42,7 @@
   }
   window.ProposalDrafts = Object.freeze({
     read: (key) => transact(key, 'get'),
-    write: (key, value) => transact(key, 'put', value),
-    remove: (key) => transact(key, 'delete')
+    write: (key, value, expected) => transact(key, 'put', value, expected),
+    remove: (key, expected) => transact(key, 'delete', null, expected)
   });
 })();

@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: v1.5.6 | Direct proposal selection and editor checkpoints. */
+/* Version: v1.5.7 | Bounded, revision-aware proposal saves. */
 (() => {
   'use strict';
   const TABLE = 'erp_proposals';
@@ -23,10 +23,10 @@
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(resumeId)) resumeId = '';
     const hadSavedSession = Boolean(resumeId);
     let localRestorePending = Boolean(resumeKey && window.ProposalDrafts), hadLocalDraft = false;
-    let localDraftPresent = false;
+    let localDraftPresent = false, draftHash = null, edits = 0;
     const draftKey = `${resumeKey}.draft`;
     const say = (message) => { status.textContent = message; };
-    const markDirty = () => { dirty = true; pending = null; say('수정한 내용은 아직 ERP에 저장되지 않았습니다.'); };
+    const markDirty = () => { dirty = true; edits++; say('수정한 내용은 아직 ERP에 저장되지 않았습니다.'); };
     const remember = (id) => {
       if (!resumeKey) return;
       try { if (id) localStorage.setItem(resumeKey, id); else localStorage.removeItem(resumeKey); rememberFailed = false; }
@@ -42,8 +42,8 @@
       finally { clearTimeout(timer); }
     };
     async function clearLocalDraft() {
-      if (resumeKey && window.ProposalDrafts) {
-        try { await window.ProposalDrafts.remove(draftKey); }
+      if (draftHash && resumeKey && window.ProposalDrafts) {
+        try { await window.ProposalDrafts.remove(draftKey, draftHash); draftHash = null; }
         catch (error) { localRestorePending = true; throw error; }
       }
       localDraftPresent = false; localRestorePending = false;
@@ -84,7 +84,7 @@
       if (syncDocument && hooks.setFacilityType?.(presetFilter)) markDirty();
     }
     async function refresh() {
-      const { data, error } = await request(hooks.client.from(TABLE).select(COLUMNS).eq('coop_id', hooks.coopId).order('updated_at', { ascending: false }).limit(200));
+      const { data, error } = await request(hooks.client.from(TABLE).select('id,name').eq('coop_id', hooks.coopId).order('updated_at', { ascending: false }).limit(200));
       if (error) throw error;
       rows = data || []; available = true; options();
       const presets=window.ProposalPresets.items;
@@ -147,53 +147,103 @@
         ? `「${row.name}」의 입력값·사진·표시 영역을 불러왔습니다. 현재 서식과 맞지 않는 옛 수정 문구가 있어 저장·출력은 중지했습니다. 「문구 확인」을 누르면 사진과 표시 영역을 유지한 채 최신 서식으로 전환할 수 있습니다.${rememberNotice()}`
         : `「${row.name}」을 사진·표시 영역·수정 문구와 함께 불러왔습니다.${rememberNotice()}`);
     }
+    const conflict = () => new Error('다른 컴퓨터에서 이 제안서를 수정했습니다. 현재 내용을 보관하려면 이름을 바꿔 「사본으로 저장」하세요. 기존 자료는 덮어쓰지 않았습니다.');
+    const unconfirmed = () => new Error('저장 결과를 확인하지 못했습니다. 내용을 유지했습니다. 같은 이름으로 다시 저장하면 이전 요청부터 확인합니다.');
+    function matches(row, target) {
+      return row?.id === target.id && row.revision === target.revision &&
+        row.sha256 === target.sha256 && row.object_path === target.object_path && row.name === target.name;
+    }
+    async function findCommit(target) {
+      const { data, error } = await request(hooks.client.from(TABLE).select(COLUMNS)
+        .eq('coop_id', hooks.coopId).eq('id', target.id).maybeSingle());
+      if (error) throw unconfirmed();
+      if (matches(data, target)) return data;
+      if (target.expected ? data?.revision !== target.expected : data) {
+        pending = null;
+        throw conflict();
+      }
+      return null;
+    }
+    async function ensureObject(target, bytes) {
+      if (target.uploaded) return;
+      if (!target.uploadStarted) {
+        target.uploadStarted = true;
+        try {
+          const { error } = await request(hooks.client.storage.from(BUCKET).upload(target.object_path,
+            new Blob([bytes], { type: 'application/json' }), { contentType: 'application/json', upsert: false }));
+          if (!error) { target.uploaded = true; return; }
+        } catch (_) { /* A dropped response does not imply a missing object. */ }
+      }
+      try {
+        await readSnapshot(target);
+        target.uploaded = true;
+      } catch (error) {
+        if (Number(error?.statusCode || error?.status) === 404 || error?.code === 'NoSuchKey') target.uploadStarted = false;
+        throw unconfirmed();
+      }
+    }
+    async function commit(target, bytes) {
+      await ensureObject(target, bytes);
+      const changes = { name: target.name, revision: target.revision, object_path: target.object_path, sha256: target.sha256 };
+      const write = target.expected
+        ? hooks.client.from(TABLE).update(changes).eq('id', target.id).eq('coop_id', hooks.coopId).eq('revision', target.expected)
+        : hooks.client.from(TABLE).insert({ id: target.id, coop_id: hooks.coopId, ...changes });
+      target.sent = true;
+      let result;
+      try { result = await request(write.select(COLUMNS)); }
+      catch (error) { result = { error }; }
+      if (matches(result.data?.[0], target)) return result.data[0];
+      const saved = await findCommit(target);
+      if (saved) return saved;
+      if (result.error?.code === '23505') throw result.error;
+      throw unconfirmed();
+    }
     async function persist(asCopy) {
       assertRestored();
       const title = name.value.trim();
       if (!title) { say('저장할 이름을 입력해 주세요.'); return; }
       if (!available) await refresh();
       const payload = await hooks.snapshot();
-      const bytes = encoder.encode(JSON.stringify(payload));
-      if (bytes.byteLength > 20 * 1024 * 1024) throw new Error('사진을 포함한 저장 용량이 20MB를 넘었습니다. 사진 용량을 줄여 주세요.');
-      const sha256 = await hash(bytes);
-      if (!pending || pending.sha256 !== sha256 || pending.name !== title || pending.asCopy !== asCopy) {
+      const generation = edits;
+      const previous = pending;
+      const saved = previous?.sent ? await findCommit(previous) : null;
+      // prepareOutput stamps the time on every click. Compare against the original
+      // timestamp, but never reuse a revision if the actual draft or photo changed.
+      let bytes, sha256;
+      if (previous && previous.name === title && previous.asCopy === asCopy) {
+        const fields = { ...payload.fields, ...previous.stamp };
+        bytes = encoder.encode(JSON.stringify({ ...payload, fields }));
+        sha256 = await hash(bytes);
+      }
+      if (!previous || previous.sha256 !== sha256) {
+        if (saved) return finishSave(saved, true);
+        bytes = encoder.encode(JSON.stringify(payload));
+        if (bytes.byteLength > 20 * 1024 * 1024) throw new Error('사진을 포함한 저장 용량이 20MB를 넘었습니다. 사진 용량을 줄여 주세요.');
+        sha256 = await hash(bytes);
         const id = !asCopy && current ? current.id : crypto.randomUUID();
         const revision = crypto.randomUUID();
         pending = { id, revision, name: title, sha256, asCopy,
           expected: !asCopy && current ? current.revision : null,
+          stamp: { proposalDate: payload.fields.proposalDate, proposalVersion: payload.fields.proposalVersion },
           object_path: `${hooks.coopId}/${id}/${revision}.json` };
       }
       const target = pending;
       say('사진과 수정 문구를 비공개 보관함에 저장하고 있습니다…');
-      const { error: uploadError } = await hooks.client.storage.from(BUCKET).upload(target.object_path,
-        new Blob([bytes], { type: 'application/json' }), { contentType: 'application/json', upsert: false });
-      if (uploadError) {
-        // An uncertain first response may already have uploaded the immutable object.
-        await readSnapshot(target);
-      }
-      const metadata = { id: target.id, coop_id: hooks.coopId, name: title,
-        revision: target.revision, object_path: target.object_path, sha256 };
-      const { id: unusedId, coop_id: unusedCoop, ...changes } = metadata;
-      const request = target.expected
-        ? hooks.client.from(TABLE).update(changes).eq('id', target.id).eq('coop_id', hooks.coopId).eq('revision', target.expected)
-        : hooks.client.from(TABLE).insert(metadata);
-      const result = await request.select(COLUMNS);
-      let row = result.data?.[0];
-      if (result.error || !row) {
-        const check = await hooks.client.from(TABLE).select(COLUMNS).eq('coop_id', hooks.coopId).eq('id', target.id).maybeSingle();
-        if (check.data?.revision === target.revision && check.data?.sha256 === sha256) row = check.data;
-        else if (target.expected && !result.error) throw new Error('다른 컴퓨터에서 이 제안서를 수정했습니다. 현재 내용을 보관하려면 이름을 바꿔 「사본으로 저장」하세요. 기존 자료는 덮어쓰지 않았습니다.');
-        else throw result.error || new Error('저장 결과를 확인하지 못했습니다. 같은 이름으로 다시 시도하면 중복 없이 확인합니다.');
-      }
+      const row = saved || await commit(target, bytes);
+      await finishSave(row, generation !== edits, generation);
+    }
+    async function finishSave(row, changed, generation) {
       // Verify the committed file too; metadata success alone is not sufficient.
       await readSnapshot(row);
-      await clearLocalDraft();
-      current = row; pending = null; dirty = false; copy.disabled = false; save.textContent = '변경 내용 저장';
+      if (!changed && generation === edits) await clearLocalDraft();
+      changed = changed || generation !== edits;
+      current = row; pending = null; dirty = changed; copy.disabled = false; save.textContent = '변경 내용 저장';
       remember(row.id);
       rows = [row, ...rows.filter((item) => item.id !== row.id)].slice(0, 200);
       options(); select.value = committedSelection = `saved:${row.id}`;
+      if (changed) { say('이전 저장이 완료되었습니다. 이후 변경한 내용은 아직 저장되지 않았습니다.'); return; }
       window.ErpWorkspaceResume?.checkpoint(form);
-      say(`「${title}」 저장 완료. 새로고침해도 사진과 수정 내용이 함께 열립니다.${rememberNotice()}`);
+      say(`「${row.name}」 저장 완료. 새로고침해도 사진과 수정 내용이 함께 열립니다.${rememberNotice()}`);
     }
     async function startNew(next) {
       if (!(await mayReplace())) return;
@@ -238,6 +288,7 @@
       }
       await hooks.restore(draft.snapshot);
       setPresetFilter(draft.snapshot?.fields?.facilityType, { syncDocument: false, resetSelection: false });
+      draftHash = record.sha256;
       current = draft.current || null; name.value = String(draft.name || '').slice(0, 100);
       pending = null; dirty = true; hadLocalDraft = true; localRestorePending = false; resumeId = '';
       remember(current?.id || ''); options(); select.value = committedSelection = current ? `saved:${current.id}` : '';
@@ -253,7 +304,10 @@
       const bytes = encoder.encode(payload);
       if (bytes.byteLength > 20 * 1024 * 1024) throw new Error('임시 보관 용량이 20MB를 넘었습니다. 사진 용량을 줄여 주세요.');
       const sha256 = await hash(bytes);
-      await window.ProposalDrafts.write(draftKey, {payload, sha256});
+      if (!await window.ProposalDrafts.write(draftKey, {payload, sha256}, draftHash)) {
+        throw new Error('다른 탭에서 임시 보관 내용이 바뀌었습니다. 현재 입력과 사진은 유지했습니다. ERP에 보관하려면 이름을 붙여 저장해 주세요.');
+      }
+      draftHash = sha256;
       const verified = await window.ProposalDrafts.read(draftKey);
       if (verified?.sha256 !== sha256 || verified?.payload !== payload) throw new Error('임시 보관 결과를 확인하지 못했습니다. 다른 탭의 작업 여부를 확인하고 다시 반영해 주세요.');
       localDraftPresent = true; dirty = true;

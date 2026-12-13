@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* 1.7.0 · Forest-Slate print/preview layout and annex page-break pagination with verbatim clauses. */
+/* 1.7.1 · Isolate reads, preserve retry controls and keep estimates current. */
 (function () {
  'use strict';
  const $=id=>document.getElementById(id), BASE='https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -9,7 +9,7 @@
  let context=null,current=null,busy=false,exporting=false,hasInk=false,draw=false,returnKey=null,returnKeyUntil=0,pinPromise=null,editBaseline='';
  let reviewerLinkRows=[],reviewerLinkContract=null,preferredReviewer=null;
  let savedDraftReloadRequired=false;
- let endMode='termination',endQuoteSerial=0;
+ let endMode='termination',endQuoteSerial=0,paymentQuoteSerial=0;
  let contractOpenSequence=0;
  const stateNames={draft:'초안',review:'내부 결재·서명 준비',signed:'체결 완료',ended:'계약 종료'};
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -20,17 +20,19 @@
  Object.assign(errors,{INVALID_SECURE_PIN:'PIN이 일치하지 않습니다.',SECURE_PIN_NOT_CONFIGURED:'먼저 다운로드 PIN을 설정해 주세요.',SERVICE_RETURN_PIN_RATE_LIMIT:'PIN 확인이 여러 번 실패했습니다. 10분 뒤 다시 시도해 주세요.',SERVICE_RETURN_PIN_FORMAT:'PIN은 4자리 이상 입력해 주세요.',SERVICE_RETURN_SESSION_REQUIRED:'로그인 상태가 만료되었습니다. 같은 계정으로 다시 로그인해 주세요.',SERVICE_RETURN_DECRYPT_FAILED:'복호화하지 못한 자료가 있어 다운로드를 중단했습니다. 담당자에게 확인을 요청해 주세요.',SERVICE_RETURN_KEY_UNAVAILABLE:'자료 암호화 설정을 확인해야 합니다. 담당자에게 문의해 주세요.',SERVICE_EXPORT_TOO_LARGE:'자료가 한 번에 처리할 수 있는 크기를 넘었습니다. 담당자에게 분할 반환을 요청해 주세요.'});
  errors.SERVICE_READ_TIMEOUT='조회가 지연되고 있습니다. 작성 내용은 유지했습니다. 다시 확인해 주세요.';
  function errorText(e){const s=String(e?.message||'');return Object.entries(errors).find(([k])=>s.includes(k))?.[1]||'처리하지 못했습니다. 연결 상태와 입력 내용을 확인한 뒤 다시 시도해 주세요.';}
- const boundedReads=new Set(['list','get','proposal_get','proposal_list','history_get','history_list']);
+ const boundedReads=new Set(['context','list','get','proposal_get','proposal_list','history_get','history_list','end_preview','attachment_summary']);
+ async function read(query){
+  const controller=new AbortController();let timer;
+  try{
+   const request=typeof query.abortSignal==='function'?query.abortSignal(controller.signal):query;
+   const {data,error}=await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('SERVICE_READ_TIMEOUT'));controller.abort();},15000);})]);
+   if(error)throw error;return data;
+  }finally{clearTimeout(timer);}
+ }
  async function rpc(action,payload={},id=current?.id){
-  if(boundedReads.has(action)){
-   const controller=new AbortController();let timer;
-   try{const query=db.rpc('erp_service_contract',{p_action:action,p_id:id||null,p_payload:payload});
-    const request=typeof query.abortSignal==='function'?query.abortSignal(controller.signal):query;
-    const {data,error}=await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('SERVICE_READ_TIMEOUT'));},15000);})]);
-    if(error)throw error;return data;
-   }finally{clearTimeout(timer);controller.abort();}
-  }
-  const {data,error}=await db.rpc('erp_service_contract',{p_action:action,p_id:id||null,p_payload:payload});if(error)throw error;return data;
+  const query=db.rpc('erp_service_contract',{p_action:action,p_id:id||null,p_payload:payload});
+  if(boundedReads.has(action))return read(query);
+  const {data,error}=await query;if(error)throw error;return data;
  }
  async function task(fn){if(busy)return;busy=true;const buttons=[...document.querySelectorAll('#detail button,#newForm button,#signForm button,#reviewForm button,#reviewerLinkForm button,#resolutionForm button,#draftHistoryDialog button')],disabled=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);try{await fn();}catch(e){message(errorText(e),'danger');}finally{busy=false;buttons.forEach((x,i)=>{if(x.isConnected)x.disabled=disabled[i];});updateReviewerLinkSelection();}}
  function oneYearEnd(start){if(!/^\d{4}-\d{2}-\d{2}$/.test(start||''))return '';const [y,m,d]=start.split('-').map(Number);if(y<1000||y>9998)return '';const date=new Date(Date.UTC(y,m-1,d));if(date.toISOString().slice(0,10)!==start)return '';const leap=m===2&&d===29;const next=new Date(Date.UTC(y+1,m-1,leap?28:d));if(!leap)next.setUTCDate(next.getUTCDate()-1);return next.toISOString().slice(0,10);}
@@ -41,9 +43,9 @@
  function defaultTerms(parties){const s=today()<='2026-12-31'?'2027-01-01':today();return {...parties,start:s,end:oneYearEnd(s),annual_supply:300000,free_start:today()<='2026-12-31'?today():null,free_end:today()<='2026-12-31'?'2026-12-31':null,setup:'작업 범위·금액·부가가치세는 착수 전 별도로 서면 합의',special:'없음',privacy_finalized:false,village_enabled:false,village_annual_supply:0};}
  function defaultBody(){return window.ServiceContractTemplate.filter(x=>!x.text.startsWith('계약 체결일')&&!x.text.includes('양측은 본문 및 확정된')&&!/^(초기 설정 ·|기존 자료 이전 ·|그 밖의 합의 ·|제11조 별도 합의)/.test(x.text)).map(x=>x.text).join('\n\n');}
  async function reload(){const rows=await rpc('list',{},null);$('contractList').replaceChildren();if(!rows.length){$('contractList').textContent='등록된 계약이 없습니다.';return;}
-  for(const r of rows){const b=document.createElement('button');b.type='button';b.className='service-contract-link';b.setAttribute('aria-current',String(current?.id===r.id));b.innerHTML=`<strong>${esc(r.client_name)}</strong><span class="service-state">${r.is_amendment?"변경합의서 · ":""}${esc(stateNames[r.state])}</span>${r.draft_review_pending?'<span class="service-review-badge">내 검토 대기</span>':''}<small class="d-block mt-2">${esc(r.start)} ~ ${esc(r.end)} · 제${Number(r.revision)}판</small>`;b.onclick=()=>task(()=>open(r.id));$('contractList').append(b);}}
+  for(const r of rows){const b=document.createElement('button');b.type='button';b.className='service-contract-link';b.dataset.contractId=r.id;b.setAttribute('aria-current',String(current?.id===r.id));b.innerHTML=`<strong>${esc(r.client_name)}</strong><span class="service-state">${r.is_amendment?"변경합의서 · ":""}${esc(stateNames[r.state])}</span>${r.draft_review_pending?'<span class="service-review-badge">내 검토 대기</span>':''}<small class="d-block mt-2">${esc(r.start)} ~ ${esc(r.end)} · 제${Number(r.revision)}판</small>`;b.onclick=()=>task(()=>open(r.id));$('contractList').append(b);}}
  function clearDeniedContract(){current=null;editBaseline='';savedDraftReloadRequired=false;preferredReviewer=null;reviewerLinkRows=[];reviewerLinkContract=null;$('detail').replaceChildren();$('printRoot').replaceChildren();for(const id of ['signDialog','reviewDialog','reviewerLinkDialog','proposalDialog','comparisonDialog','draftHistoryDialog','resolutionDialog','endDialog']){const dialog=$(id);if(dialog?.open)dialog.close();}for(const id of ['proposalEditor','comparisonBody','draftHistoryRows','proposalHistoryRows'])$(id)?.replaceChildren();}
- async function open(id,{discard=false}={}){
+ async function open(id,{discard=false,listReady=false}={}){
   const sequence=++contractOpenSequence,owner=context,from=current,snapshot=draftSnapshot();
   const same=()=>sequence===contractOpenSequence&&owner===context&&from===current;
   if(!discard&&!(await allowDiscard()))return false;
@@ -53,7 +55,11 @@
   try{record=await rpc('get',{},id);}catch(err){if(!same())return false;if(/SERVICE_(ACCESS_DENIED|ADMIN_REQUIRED|AUTH_REQUIRED)/.test(String(err?.message||'')))clearDeniedContract();throw err;}
   if(!same())return false;
   if(draftSnapshot()!==snapshot){message('불러오는 동안 수정한 내용이 있어 작성 내용을 유지했습니다. 다시 불러오려면 현재 내용을 먼저 확인해 주세요.','warning');updateDraftStatus();return false;}
-  current=record;savedDraftReloadRequired=false;render();await reload();return true;
+  current=record;savedDraftReloadRequired=false;render();
+  if(listReady){
+   for(const button of $('contractList').querySelectorAll('[data-contract-id]'))button.setAttribute('aria-current',String(button.dataset.contractId===record.id));
+  }else await reload();
+  return true;
  }
  function input(id,label,value,type='text',extra=''){return `<div><label for="${id}" class="form-label">${esc(label)}</label><input id="${id}" class="form-control" type="${type}" ${type==='number'?'data-number-group':''} value="${esc(value)}" ${extra}></div>`;}
  const employeeContact=e=>[e.name,e.position].filter(Boolean).join(' ');
@@ -130,7 +136,7 @@
  Object.assign(errors,{SERVICE_LINK_SESSION_REQUIRED:'로그인 상태가 만료되었습니다. 다시 로그인한 뒤 연결해 주세요.',SERVICE_LINK_MANAGER_REQUIRED:'상대 조합의 전체 관리자 또는 통합관리자만 계정을 연결할 수 있습니다.',SERVICE_EMPLOYEE_ALREADY_CONNECTED:'이미 계정이 연결된 직원입니다. 목록을 다시 확인해 주세요.',SERVICE_VERIFIED_ACCOUNT_REQUIRED:'직원에 등록된 이메일로 로그인·인증을 먼저 완료해 주세요.',SERVICE_ACCOUNT_ALREADY_ASSIGNED:'이 로그인 계정은 해당 조합의 다른 직원에게 이미 연결되어 있습니다.',SERVICE_LINK_STALE:'직원 또는 로그인 계정 정보가 바뀌었습니다. 창을 닫고 목록을 다시 불러와 주세요.'});
  Object.assign(errors,{SERVICE_PROPOSAL_PENDING:'확인 대기 중인 수정안을 먼저 반영하거나 미반영 처리해 주세요.',SERVICE_PROPOSAL_DENIED:'현재 초안 검토를 요청받은 상대 담당자만 수정안을 보낼 수 있습니다.',SERVICE_STALE_PROPOSAL:'수정안이나 담당자가 변경되었습니다. 새로 불러온 내용을 확인해 주세요.',SERVICE_PROPOSAL_UNCHANGED:'현재 저장본과 달라진 내용이 없습니다.',SERVICE_HISTORY_NOT_FOUND:'해당 저장본을 찾지 못했습니다. 목록을 다시 불러와 주세요.',SERVICE_HISTORY_CONFLICT:'저장본 확인이 필요해 처리를 중단했습니다. 담당자에게 문의해 주세요.'});
  function canLinkReviewer(r){return r?.state==='draft'&&!context.closed&&(context.platform||(context.admin&&context.coop_id===r.client_coop_id));}
- async function reviewerLinkRpc(action,id,employee=null){const {data,error}=await db.rpc('erp_service_contract_reviewer_link',{p_action:action,p_contract:id,p_emp_id:employee?.emp_id||null,p_expected:employee?.expected||null});if(error)throw error;return data;}
+ async function reviewerLinkRpc(action,id,employee=null){const query=db.rpc('erp_service_contract_reviewer_link',{p_action:action,p_contract:id,p_emp_id:employee?.emp_id||null,p_expected:employee?.expected||null});if(action==='list')return read(query);const {data,error}=await query;if(error)throw error;return data;}
  function updateReviewerLinkStatus(rows=current.reviewers||[]){const status=$('reviewerLinkStatus');if(!status)return;const names=[...new Set(rows.map(e=>e.name).filter(Boolean))];status.textContent=names.length?'연결됨 - '+names.join(', '):'';status.hidden=!names.length;}
  function bindReviewerLink(r){if(!canLinkReviewer(r))return;const section=$('detail').querySelector('.service-review'),toolbar=document.createElement('div'),button=document.createElement('button'),status=document.createElement('span');toolbar.className='service-toolbar';if($('startDraftReview'))toolbar.append($('startDraftReview'));button.type='button';button.className='btn btn-outline-secondary';button.id='startReviewerLink';button.textContent='상대 담당자 계정 연결';button.onclick=()=>task(loadReviewerLink);status.id='reviewerLinkStatus';status.className='text-success';status.setAttribute('role','status');toolbar.append(button,status);section.querySelector('p').after(toolbar);updateReviewerLinkStatus();if(!editable()){void reviewerLinkRpc('list',r.id).then(result=>{if(current?.id===r.id&&$('reviewerLinkStatus')===status)updateReviewerLinkStatus((result.employees||[]).filter(e=>e.connected));}).catch(()=>{if(current?.id===r.id&&$('reviewerLinkStatus')===status){status.textContent='연결 상태를 확인하지 못했습니다.';status.hidden=false;status.className='text-danger';}});}}
  function updateReviewerLinkSelection(){const select=$('reviewerLinkEmployee'),button=$('confirmReviewerLink');if(!select||!button)return;const employee=reviewerLinkRows.find(x=>x.emp_id===select.value);button.disabled=busy||!employee?.linkable;const info=$('reviewerLinkInfo');if(!employee){info.textContent=reviewerLinkRows.length?'연결할 직원을 선택해 주세요.':'등록된 현직 직원이 없습니다.';return;}info.textContent=(employee.email?employee.email+' · ':'')+(employee.connected?'이미 로그인 계정이 연결되어 있습니다.':employee.linkable?'등록된 이메일로 인증한 계정을 연결합니다. 이 직원의 기존 업무 권한으로 ERP를 이용하게 됩니다.':'연결 가능한 인증 계정이 없습니다. 등록된 이메일로 로그인·인증을 먼저 완료해 주세요.');}
@@ -145,8 +151,18 @@
  ${e&&!e.confirmed_at&&context.platform?`<div class="mt-4"><h4 class="h6">종료 확정 전 확인</h4>${input('paidSupply','납부 공급가액 · 청구서 외 납부 내역이 있는 경우',0,'number','min="0" step="1"')}<p class="mt-3">종료 후 자료를 받을 해당 조합의 관리자</p><div class="service-checkboxes">${r.managers.map(m=>`<label><input type="checkbox" name="returnManager" value="${esc(m.emp_id)}"> ${esc(m.name)} ${esc(m.position)}</label>`).join('')||'연결된 관리자 계정을 먼저 등록해 주세요.'}</div><button id="endConfirm" class="btn btn-outline-danger mt-3" type="button" ${e.effective_on>today()?'disabled':''}>사용 종료 확인</button></div>`:''}
  ${e?.confirmed_at&&context.platform?`${!e.refunded_on&&e.refund_snapshot?.tax_correction_required?'<label class="form-check mt-3"><input type="checkbox" id="refundTaxCorrection" class="form-check-input"><span class="form-check-label">수정세금계산서 발행을 확인했습니다.</span></label>':''}<div class="service-field-grid mt-3">${!e.refunded_on&&e.refund_supply+e.refund_vat>0?input('refundDate','실제 환급일',today(),'date',`min="${e.effective_on}" max="${today()}"`):''}${!e.refunded_on&&e.refund_supply+e.refund_vat>0?'<div class="align-self-end"><button id="refundConfirm" type="button" class="btn btn-outline-primary">실제 환급 확인</button></div>':''}</div><form id="cleanupNoteForm" class="mt-4"><label for="cleanupNote" class="form-label">삭제 일정·결과와 법정 보존 예외</label><textarea id="cleanupNote" class="form-control" rows="4" maxlength="10000">${esc(e.cleanup_note)}</textarea><button class="btn btn-outline-secondary" type="submit">확인 기록 저장</button></form>`:''}</section>`;}
  function endQuoteHtml(q){return `<p class="mb-1">납부 공급가액 ${money(q.paid_supply)}원</p><strong>환급 예상액 ${money(q.refund_total)}원</strong><p class="mb-0">공급가액 ${money(q.refund_supply)}원 + 부가세 ${money(q.refund_vat)}원</p>`;}
- async function updateEndingQuote(r){const target=$('endingQuote'),serial=++endQuoteSerial;try{const q=await rpc('end_preview',{mode:'request',paid_supply:Number(ERPNumberInput.raw($('paidSupply')?.value||0))},r.id);if(serial!==endQuoteSerial||current?.id!==r.id||!target.isConnected)return;target.innerHTML=endQuoteHtml(q);if(q.from_invoices&&$('paidSupply')){$('paidSupply').value=q.paid_supply;$('paidSupply').readOnly=true;}}catch(err){if(serial===endQuoteSerial&&target.isConnected)target.textContent=errorText(err);}}
- async function updateDialogQuote(){const serial=++endQuoteSerial,id=current.id;$('endDialogError').textContent='';try{const q=await rpc('end_preview',{mode:endMode,effective_on:$('endDialogDate').value},id);if(serial===endQuoteSerial&&$('endDialog').open&&current?.id===id)$('endDialogQuote').innerHTML=endQuoteHtml(q);}catch(err){if(serial===endQuoteSerial)$('endDialogError').textContent=errorText(err);}}
+ async function updateEndingQuote(r){const target=$('endingQuote'),serial=++paymentQuoteSerial;target.textContent='환급 예상액을 계산하는 중입니다.';try{const q=await rpc('end_preview',{mode:'request',paid_supply:Number(ERPNumberInput.raw($('paidSupply')?.value||0))},r.id);if(serial!==paymentQuoteSerial||current?.id!==r.id||!target.isConnected)return;target.innerHTML=endQuoteHtml(q);if(q.from_invoices&&$('paidSupply')){$('paidSupply').value=q.paid_supply;$('paidSupply').readOnly=true;}}catch(err){if(serial===paymentQuoteSerial&&current?.id===r.id&&target.isConnected)target.textContent=errorText(err);}}
+ async function updateDialogQuote(){
+  const serial=++endQuoteSerial,id=current.id,date=$('endDialogDate').value,target=$('endDialogQuote');
+  const active=()=>serial===endQuoteSerial&&$('endDialog').open&&current?.id===id&&$('endDialogDate').value===date;
+  $('endDialogError').textContent='';target.textContent='';
+  if(!date)return;
+  target.textContent='환급 예상액을 계산하는 중입니다.';
+  try{
+   const q=await rpc('end_preview',{mode:endMode,effective_on:date},id);
+   if(active())target.innerHTML=endQuoteHtml(q);
+  }catch(err){if(active()){target.textContent='';$('endDialogError').textContent=errorText(err);}}
+ }
  function showEndDialog(mode){endMode=mode;const t=current.terms,date=$('endDialogDate');$('endDialogTitle').textContent=mode==='expiry'?'계약기간 만료로 종료':'중도 해지 요청';date.previousElementSibling.textContent='이용 중지일';const end=new Date(t.end+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+1);date.value=mode==='expiry'?end.toISOString().slice(0,10):today();date.readOnly=mode==='expiry';date.min=mode==='expiry'?'':today();$('endDialogReason').value=mode==='expiry'?'계약기간 만료':current.ending?.reason||'';$('endDialogInfo').textContent=mode==='expiry'?t.end+'까지 이용한 뒤 종료합니다.':'선택한 날부터 이용을 중지하는 것으로 미사용 기간을 계산합니다.';$('endDialogQuote').textContent='환급 예상액을 계산하는 중입니다.';$('endDialog').showModal();void updateDialogQuote();}
  Object.assign(errors,{SERVICE_END_QUOTE_CHANGED:'납부 내역이 변경되었습니다. 환급 예상액을 다시 확인해 주세요.',SERVICE_ACCOUNTING_PERMISSION_REQUIRED:'회계 수정 권한이 필요합니다.',SERVICE_INVALID_ENDING:'이용 중지일과 종료 사유를 확인해 주세요.',SERVICE_REFUND_TAX_CORRECTION_REQUIRED:'수정세금계산서 발행 여부를 확인해 주세요.',SERVICE_UNPAID_TAX_INVOICE_REVIEW:'미입금 청구서에 발행한 세금계산서가 있습니다. ‘청구서 확인’에서 해당 청구서의 ‘세금계산서 정정·청구 취소’를 처리한 뒤 계약 종료를 확정해 주세요.'});
  errors.SERVICE_CONFIRM_ON_END_DATE='종료 예정일이 되거나 지난 뒤 종료를 확정해 주세요.';
@@ -259,7 +275,7 @@
  }
  async function boot(){try{
   const {data,error}=await db.auth.getUser();if(error||!data.user){location.replace('index.html?next='+encodeURIComponent(location.href));return;}
-  context=await rpc('context',{},null);void window.ErpWorkspace?.connect(db);const {data:access,error:accessError}=await db.rpc('erp_service_access_state');if(accessError)throw accessError;
+  context=await rpc('context',{},null);void window.ErpWorkspace?.connect(db);const access=await read(db.rpc('erp_service_access_state'));
   context.download_allowed=Boolean(access?.download_allowed);$('orgName').textContent=context.party?.name||'';
   if(!context.admin&&!context.platform&&!context.representative&&!context.draft_reviewer)throw Error('SERVICE_ADMIN_REQUIRED');
   $('workspace').hidden=false;$('newContract').hidden=!context.platform||context.closed;$('exportData').hidden=!context.download_allowed;
@@ -271,7 +287,7 @@
   $('newForm').onsubmit=ev=>{ev.preventDefault();task(async()=>{if(!(await allowDiscard()))return;const co=$('clientCoop').value,parties=await rpc('new_info',{client_coop_id:co},null);const r=await rpc('create',{client_coop_id:co,title:'협동조합 운영시스템 이용계약서',terms:defaultTerms(parties),body:defaultBody()},null);$('newDialog').close();await open(r.id,{discard:true});message('계약 초안을 만들었습니다. 실제 계약을 체결하거나 결재를 상신한 것은 아닙니다.','success');});};
   $('reloadList').onclick=()=>task(reload);$('exportData').onclick=exportData;$('cancelSign').onclick=()=>$('signDialog').close();$('clearSign').onclick=clearInk;ink();
   $('signForm').onsubmit=ev=>{ev.preventDefault();task(async()=>{if(!hasInk){message('서명을 입력해 주세요.','warning');return;}const seal=await sealPng($('sealFile').files[0]);await rpc('sign',{digest:current.digest,consent:$('signConsent').checked,signature:$('signCanvas').toDataURL('image/png'),seal});$('signDialog').close();await open(current.id);message('소속 조합 대표자의 서명·날인을 기록했습니다.','success');});};
-  await reload();const id=new URLSearchParams(location.search).get('contract');if(id)await open(id);
+  const id=new URLSearchParams(location.search).get('contract');
   $('cancelEndDialog').onclick=()=>{$('endDialog').close();++endQuoteSerial;};$('endDialogDate').onchange=()=>void updateDialogQuote();
   $('endDialogForm').onsubmit=ev=>{ev.preventDefault();if(busy)return;const id=current.id,payload={mode:endMode,effective_on:$('endDialogDate').value,reason:$('endDialogReason').value};task(async()=>{$('endDialogForm').querySelector('button[type=submit]').disabled=true;try{await rpc('end_request',payload,id);$('endDialog').close();await open(id);message('종료 요청을 저장했습니다. 종료일 도래와 제공자 확인 후 이용이 중지됩니다.','success');}finally{$('endDialogForm').querySelector('button[type=submit]').disabled=false;}});};
   message('계약을 선택해 내용을 확인해 주세요.');
@@ -282,6 +298,7 @@
     if(current)await rpc('get',{},current.id);
     return true;
   },refresh:async()=>{await reload();await window.VillageBilling?.refreshVisible();}});
+  await task(async()=>{await reload();if(id&&await open(id,{listReady:true}))message('저장된 계약을 불러왔습니다.','success');});
  }catch(e){message(errorText(e),'danger');}}
  // Pure helpers exposed only to regression fixtures; no authority or user token is exported.
  window.ServiceContractsUi={oneYearEnd,documentHtml,zip,print,attachmentGroups};void boot().then(()=>{if(context?.download_allowed)void ownershipSummary();});

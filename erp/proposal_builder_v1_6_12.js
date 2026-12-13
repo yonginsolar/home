@@ -1,9 +1,9 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: v1.6.5 | 2026-10-10 | Grouped numeric inputs keep canonical draft values. */
+/* Version: v1.6.13 | Bound template and photo reads through completion. */
 (() => {
   'use strict';
 
-  const VERSION = '1.6.12';
+  const VERSION = '1.6.13';
   const REQUEST_TIMEOUT_MS = 12000;
   const TEMPLATE_URL = 'proposal_template_parking.html?v=1.2.4';
   const DRAFT_KEY = 'yonginsolar.erp.proposal-builder.v1';
@@ -1808,10 +1808,10 @@
       input.value = '';
       throw new Error('사진은 12MB 이하로 선택해 주세요.');
     }
-    const dataUrl = await dataUrlFromBlob(file);
+    const dataUrl = await withTimeout(dataUrlFromBlob(file), 'PHOTO');
     const image = new Image();
     image.src = dataUrl;
-    await image.decode();
+    await withTimeout(image.decode(), 'PHOTO_DECODE');
     if (sequence !== state.imageSequence) return;
     state.siteImageDataUrl = dataUrl;
     state.photoName = file.name;
@@ -2122,9 +2122,15 @@
       if(state.coopId!==window.ProposalTenant.mainId)state.useSamplePhoto=false;
 
       el.bootMessage.textContent = '제안서 원본을 불러오고 있습니다.';
-      const response = await withTimeout(fetch(TEMPLATE_URL, { credentials: 'same-origin', cache: 'no-store' }), 'TEMPLATE');
-      if (!response.ok) throw new Error(`TEMPLATE_HTTP_${response.status}`);
-      state.templateHtml = await response.text();
+      const controller = new AbortController();
+      try {
+        state.templateHtml = await withTimeout(fetch(TEMPLATE_URL, {
+          credentials: 'same-origin', cache: 'no-store', signal: controller.signal
+        }).then(response => {
+          if (!response.ok) throw new Error(`TEMPLATE_HTTP_${response.status}`);
+          return response.text();
+        }), 'TEMPLATE');
+      } finally { controller.abort(); }
       if (!state.templateHtml.includes('class="slide')) throw new Error('TEMPLATE_INVALID');
       state.draftKey = `${DRAFT_KEY}.${userGate.user.coop_id}`;
       const hadDraft = restoreDraft();
