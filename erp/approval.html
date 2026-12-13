@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.219 | 결재 위임 조회 및 저장 확인 -->
+<!-- Version: v1.2.220 | 결재 대기함·위임 공문 조회 복구 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12226,8 +12226,29 @@ function delegationControls(){
     }
     if(checking)document.getElementById('delegationInfoText').textContent='이전 요청의 결과를 확인해 주세요.';
 }
+let delegationFlight=null,delegationInboxRetry='';
+function retryableDelegationInbox(){
+    return !!delegationInboxRetry&&delegationInboxRetry===approvalFormReadOwner();
+}
 async function loadDelegationContext(options = {}) {
-    const refreshTodo = !!options.refreshTodo;
+    const owner=approvalFormReadOwner();
+    if(!owner)return false;
+    let flight=delegationFlight;
+    if(options.fresh||flight?.owner!==owner){
+        flight={owner,pending:readApprovalDelegationContext()};
+        delegationFlight=flight;
+        const done=()=>{if(delegationFlight===flight)delegationFlight=null;};
+        flight.pending.then(done,done);
+    }
+    const loaded=await flight.pending;
+    if(owner!==approvalFormReadOwner())return false;
+    if(options.refreshTodo&&document.getElementById('tab2')?.classList.contains('active')){
+        if(loaded)await loadTodoList({contextReady:true});
+        else if(retryableDelegationInbox())renderApprovalTodo(document.getElementById('todoList'),[],'error');
+    }
+    return loaded;
+}
+async function readApprovalDelegationContext() {
     const owner=approvalFormReadOwner();
     if(!owner)return false;
     const sequence=++delegationLoadId;
@@ -12253,6 +12274,7 @@ async function loadDelegationContext(options = {}) {
             throw Error('DELEGATION_UNAVAILABLE');
         }
         loaded=true;
+        delegationInboxRetry='';
         const payload=data;
         delegationOutgoing = payload?.outgoing || null;
         delegationIncoming = Array.isArray(payload?.incoming) ? payload.incoming : [];
@@ -12268,6 +12290,7 @@ async function loadDelegationContext(options = {}) {
         ));
     } catch (e) {
         if(!current())return false;
+        if(delegatedApproverEmpIds.length&&!isDelegationRpcMissingError(e))delegationInboxRetry=owner;
         delegationOutgoing = null;
         delegationIncoming = [];
         delegationIncomingMap = new Map();
@@ -12285,9 +12308,6 @@ async function loadDelegationContext(options = {}) {
     populateDelegationTargets();
     syncDelegationAvailabilityUi();
 
-    if (refreshTodo && document.getElementById('tab2')?.classList.contains('active')) {
-        await loadTodoList();
-    }
     return current()&&loaded;
 }
 
@@ -12391,7 +12411,7 @@ async function commitDelegationChange(args){
     delegationSaving=true;delegationControls();
     let timer;
     try{
-        let ok=await loadDelegationContext();
+        let ok=await loadDelegationContext({fresh:true});
         if(!visible())return;
         if(!ok)return tell('위임 설정을 확인하지 못했습니다. 다시 시도해 주세요.');
         if(!delegationReview){
@@ -12414,21 +12434,21 @@ async function commitDelegationChange(args){
                 delegationReview=null;
                 tell(args.p_is_enabled?'결재 위임이 저장되었습니다.':'결재 위임이 해제되었습니다.');
                 delegationModalInstance.hide();
-                void loadDelegationContext({refreshTodo:true}).catch(()=>{});
+                void loadDelegationContext({refreshTodo:true,fresh:true}).catch(()=>{});
                 return;
             }
             if(reply?.data?.ok===false||reply?.error&&reply.status>=400&&reply.status<500&&reply.status!==408){
                 delegationReview=null;
                 return tell('위임 설정이 반영되지 않았습니다. 대상과 기간을 확인해 주세요.');
             }
-            ok=await loadDelegationContext();
+            ok=await loadDelegationContext({fresh:true});
         }
         if(!current())return;
         if(ok&&delegationReview?.expected===delegationKey(delegationOutgoing)){
             delegationReview=null;
             tell('요청한 위임 설정이 반영된 것을 확인했습니다.');
             delegationModalInstance.hide();
-            if(document.getElementById('tab2')?.classList.contains('active'))void loadTodoList().catch(()=>{});
+            if(document.getElementById('tab2')?.classList.contains('active'))void loadTodoList({contextReady:true}).catch(()=>{});
         }else tell('반영 여부를 확인하지 못했습니다. 결과 확인을 눌러 주세요.');
     }finally{
         delegationSaving=false;
@@ -12733,6 +12753,11 @@ window.onload = async function() {
         if (event !== 'SIGNED_OUT' && (!session?.user?.id || session.user.id === myAuthUserId)) return;
         approvalFormReadInvalidated = true;
         delegationOpened=null;delegationReview=null;delegationLoadId++;
+        delegationFlight=null;delegationInboxRetry='';
+        delegationIncoming=[];delegationOutgoing=null;delegationIncomingMap.clear();delegatedApproverEmpIds=[];
+        todoCache=[];pendingSubmissionCache=[];approvalBootstrapSummary=null;
+        const banner=document.getElementById('delegateBanner');
+        banner?.replaceChildren();banner?.classList.add('hidden');
         delegationModalInstance?.hide();
         clearApprovalNoticeRecovery();
         leaveApprovalDraftReads();
@@ -12996,8 +13021,8 @@ window.onload = async function() {
         const refreshSummary=fetchApprovalBootstrapSummary(approvalBootstrapSummary).then(result=>{
             if(owner&&owner===approvalFormReadOwner())applyApprovalBootstrapRead(result);
         });
-        // A delegated-only inbox rechecks the current delegation before loading its list.
-        if(tab==='todo'&&!canPerform('approval.process'))await refreshSummary;
+        // A regular approver can also have newly assigned or revoked delegations.
+        if(tab==='todo')await refreshSummary;
         if(owner&&owner===approvalFormReadOwner()&&tab===activeApprovalTab)
             await loadApprovalTabData(tab, {force:true,render:true,allowHidden:true});
         if(window.ErpBoardFlow?.parse(location.href))await refreshBoardApprovalEntry();
@@ -13365,7 +13390,24 @@ function applyApprovalBootstrapRead(result){
 }
 function applyApprovalBootstrapSummary(summary = null) {
     approvalBootstrapSummary = normalizeApprovalBootstrapSummary(summary);
-    if(approvalBootstrapSummaryVerified)delegatedApproverEmpIds = approvalBootstrapSummary.delegated_approver_emp_ids.slice();
+    if(approvalBootstrapSummaryVerified){
+        const ids=approvalBootstrapSummary.delegated_approver_emp_ids;
+        const changed=delegatedApproverEmpIds.length!==ids.length||ids.some(id=>!delegatedApproverEmpIds.includes(id));
+        delegatedApproverEmpIds=ids.slice();
+        if(changed){
+            delegationIncoming=delegationIncoming.filter(row=>ids.includes(String(row.delegator_emp_id)));
+            delegationIncomingMap=new Map(delegationIncoming.map(row=>[String(row.delegator_emp_id),row]));
+            renderDelegationBanner();
+            todoCache=[];approvalDataLoadedAt.todo=0;
+            approvalInboxUi?.leave();
+            document.getElementById('todoList')?.replaceChildren();
+            if(!canProcessApprovals()){
+                delegationInboxRetry='';
+                ++approvalTodoReadRevision;approvalListRequests.delete('todo');
+                if(activeApprovalTab==='todo')syncTodoTabVisibility();
+            }
+        }
+    }
     setApprovalTodoTabBootState(approvalBootstrapSummary, { pending: !approvalBootstrapReady, preserveVisibleWhilePending: true });
     setApprovalTabBootMaskVisible(!approvalBootstrapReady);
     writeApprovalSummaryCache({
@@ -13421,10 +13463,10 @@ function getApprovalInitialTab(preferredTab = '') {
 } // End of getApprovalInitialTab
 
 async function ensureTodoListLoaded(options = {}) {
-    if (!getApprovalListContext(options)() || !canProcessApprovals()) return null;
+    if (!getApprovalListContext(options)() || (!canProcessApprovals()&&!retryableDelegationInbox())) return null;
     const shouldRender = options?.render !== false;
     const force = options?.force === true;
-    if (!force && hasFreshApprovalData('todo')) {
+    if (!force && !retryableDelegationInbox() && hasFreshApprovalData('todo')) {
         syncTodoTabVisibility();
         if (shouldRender) {
             const el = document.getElementById('todoList');
@@ -13505,6 +13547,8 @@ function refreshApprovalListsAfterSubmission() {
 }
 
 function scheduleApprovalBackgroundRefresh(initialTab) {
+    // An initial delegated inbox already checks its context, even if the response is immediate.
+    if(initialTab==='todo'&&delegatedApproverEmpIds.length)return;
     const isCurrent = getApprovalListContext();
     window.requestAnimationFrame(() => {
         window.setTimeout(async () => {
@@ -15927,7 +15971,11 @@ function switchTab(tab, options = {}) {
         invalidateApprovalMeetingNoticeRequest();
         invalidateApprovalSalaryExpenseRead();
         if(approvalPayoutState.loading)invalidateApprovalPayoutRead();
-        if (activeApprovalTab === 'todo') approvalInboxUi?.leave();
+        if (activeApprovalTab === 'todo') {
+            ++approvalTodoReadRevision;
+            approvalListRequests.delete('todo');
+            approvalInboxUi?.leave();
+        }
         closeApprovalLegacyDialogs();
         invalidateApprovalWithholdingRead('조회가 중단됐습니다. 다시 확인을 눌러 주세요.');
         leaveApprovalSubmitPreview();
@@ -15951,7 +15999,7 @@ function switchTab(tab, options = {}) {
         }
     }
     else if(tab==='todo') {
-        if (!canProcessApprovals()) { showAlert("접근 권한이 없습니다."); switchTab('draft'); return; }
+        if (!canProcessApprovals()&&!retryableDelegationInbox()) { showAlert("접근 권한이 없습니다."); switchTab('draft'); return; }
         document.getElementById('view-todo').classList.remove('hidden');
         document.getElementById('tab2').classList.add('active');
         if (shouldLoad) void loadApprovalOpenedList('todo');
@@ -19092,7 +19140,7 @@ async function handleDraftSubmit(e,recovery=null) {
     if (getCurrentDraftMainType() === CoopPermissionRequest.TYPE) {
         if(recovery)return showAlert('이전 상신과 같은 초안을 먼저 열어 주세요.');
         return await CoopPermissionRequest.submit(_supabase, createNotification, showAlert, async () => {
-            await Promise.all([loadTodoList(), loadHistoryList()]);
+            refreshApprovalListsAfterSubmission();
             renderApprovalCategoryOptions();
         });
     }
@@ -19967,7 +20015,10 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         return { ok: false };
     }
     if (!canPerform('approval.process')) {
-        await loadDelegationContext({ refreshTodo: false });
+        if(!await loadDelegationContext({fresh:true})||!sameActor()||!canProcessApprovals()){
+            if(sameActor())showActionAlert('위임 상태를 확인하지 못했습니다. 결재 대기함을 다시 확인해 주세요.');
+            return {ok:false};
+        }
     }
 
     const approvalFunctionToken = await getApprovalFunctionAccessToken(true);
@@ -20832,16 +20883,30 @@ async function applyApprovalAttendanceSettlement(doc, newStatus) {
 
 async function loadTodoList(options = {}) {
     const owns=getApprovalListContext(options),revision=++approvalTodoReadRevision;
-    const isCurrent=()=>owns()&&revision===approvalTodoReadRevision;
+    const isCurrent=()=>owns()&&revision===approvalTodoReadRevision&&activeApprovalTab==='todo';
     if (!isCurrent()) return null;
     const el = document.getElementById("todoList");
     const shouldRender = options?.render !== false;
+    approvalDataLoadedAt.todo=0;
     if (el && shouldRender) renderApprovalTodo(el, [], 'loading');
     const workflowRead=ensureApprovalEntryWorkflow();
-    if (!canPerform('approval.process') && delegatedApproverEmpIds.length === 0) {
-        await loadDelegationContext({ refreshTodo: false });
+    const needDelegation=!options.contextReady&&(delegatedApproverEmpIds.length||retryableDelegationInbox()||!canPerform('approval.process'));
+    if (needDelegation) {
+        const [verified]=await Promise.all([loadDelegationContext(),Promise.resolve(workflowRead).catch(()=>null)]);
+        if(!isCurrent())return null;
+        if(!verified){
+            todoCache=[];approvalDataLoadedAt.todo=0;
+            if(el&&shouldRender)renderApprovalTodo(el, [], 'error');
+            return null;
+        }
     }
     if (!isCurrent()) return null;
+    if(!canProcessApprovals()){
+        todoCache=[];approvalDataLoadedAt.todo=0;
+        if(el&&shouldRender)renderApprovalTodo(el,[]);
+        syncTodoTabVisibility();
+        return null;
+    }
     const approverIds = Array.from(new Set(
         [String(myInfo?.emp_id || ''), ...delegatedApproverEmpIds]
             .map((v) => String(v || '').trim())
@@ -20876,9 +20941,13 @@ async function loadTodoList(options = {}) {
         ]),{timeoutMs:12000}),workflowRead
         ]);
         if (!isCurrent()) return null;
-        if(approvalRes.error||physicalRes.error||!['standard','sun_village'].includes(workflow?.mode))throw new Error('APPROVAL_TODO_UNAVAILABLE');
+        const currentIds=new Set([String(myInfo.emp_id||'').trim(),...delegatedApproverEmpIds].filter(Boolean));
+        if(currentIds.size!==approverIds.length||approverIds.some(id=>!currentIds.has(id))
+            ||[approvalRes,physicalRes,delegatedRes].some(result=>result?.error||!Array.isArray(result?.data))
+            ||!['standard','sun_village'].includes(workflow?.mode))throw new Error('APPROVAL_TODO_UNAVAILABLE');
     } catch (_) {
         if(!isCurrent())return null;
+        todoCache=[];
         approvalDataLoadedAt.todo = 0;
         if (el && shouldRender) renderApprovalTodo(el, [], 'error');
         return null;
@@ -20926,7 +20995,7 @@ function renderApprovalTodo(target, list, state = 'ready') {
         let ownerInvalidated = false;
         approvalInboxUi = window.ApprovalWorkspaceUi.inbox(root,{
             context: allowHidden => !ownerInvalidated && approvalBootstrapReady && activeApprovalTab === 'todo'
-                && (allowHidden || !window.frameElement?.hidden) && canProcessApprovals()
+                && (allowHidden || !window.frameElement?.hidden) && (canProcessApprovals()||retryableDelegationInbox())
                 && myAuthUserId && getApprovalCoopId() ? getApprovalActionOwner() : '',
             id: toPositiveDocId,
             describe: doc => ({
@@ -23376,7 +23445,7 @@ function showApprovalSecretaryChoice(doc,status,isCurrent) {
             clearApprovalDecisionDraft(draft);
             if(!current())return;
             completed=true;closeChoice();
-            void Promise.allSettled([loadTodoList(),loadHistoryList()]);
+            refreshApprovalListsAfterSubmission();
             await openRelView(doc.id);
             if(mode==='direct'&&String(doc.doc_type||'').startsWith('공문'))void offerApprovedNoticePrint(doc,undefined,inPrintVisit);
         } catch (error) {
@@ -23518,7 +23587,7 @@ async function mountApprovalSecretaryDecision(content, doc, isCurrentView) {
                 if (!current()) return;
                 feedback.classList.remove('text-danger');
                 feedback.textContent='처리 결과를 확인했습니다.';
-                void Promise.allSettled([loadTodoList(),loadHistoryList()]);
+                refreshApprovalListsAfterSubmission();
                 // Refresh this document only; do not reload the ERP tab.
                 if (isCurrentView()) await openRelView(doc.id);
                 if(mode==='direct'&&owner===getApprovalActionOwner()&&String(doc.doc_type||'').startsWith('공문'))void offerApprovedNoticePrint(doc,undefined,inPrintVisit);
@@ -23628,7 +23697,7 @@ async function mountSeparateChairApproval(content, doc, current) {
             clearApprovalDecisionDraft(draft);
             if(!isOpen())return;
             dialog.close();
-            void Promise.allSettled([loadTodoList(),loadHistoryList()]);
+            refreshApprovalListsAfterSubmission();
             if (window.ErpBoardFlow?.parse(location.href)?.stage==='approval')void refreshBoardApprovalEntry();
             if(current())await openRelView(doc.id);
             if(owner===getApprovalActionOwner()&&String(doc.doc_type||'').startsWith('공문'))void offerApprovedNoticePrint(doc,undefined,inPrintVisit);

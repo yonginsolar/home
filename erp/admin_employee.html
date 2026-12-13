@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.226
+Version: v1.0.227
 Change: 2026-12-12 - 직원 권한 배지와 텔레그램 알림 표시.
 -->
 <html>
@@ -4481,47 +4481,20 @@ function resetDurunuriSupportState() {
     if (bizEl) bizEl.value = 0;
 }
 
-async function loadDurunuriSupportState(month, empId, readContext = null, supportRead = null) {
-    if (readContext && !readContext.isCurrent()) return;
-    const revision = employeeDetailRevision, salaryRevision = employeeSalaryLoadRevision, owner=getHrSettingsOwner();
+function applyEmployeeSalarySupport(month, empId, supportMap) {
     resetDurunuriSupportState();
-    const ym = String(month || '').trim();
-    const eid = String(empId || '').trim();
-    if (!ym || !eid) return;
-    const module = getDurunuriModuleAdmin();
-    if (!module) return;
-    try {
-        const supportMap = await (supportRead || module.getSupportMap(_supabase, ym));
-        if (owner !== getHrSettingsOwner() || ym !== employeeSalarySelectedMonth
-            || revision !== employeeDetailRevision || salaryRevision !== employeeSalaryLoadRevision || eid !== String(currentEmpId)
-            || (readContext && !readContext.isCurrent())) return;
-        const support = supportMap?.[eid] || null;
-        currentDurunuriSupport = {
-            emp_support: Math.max(0, Number(support?.emp_support || 0)),
-            biz_support: Math.max(0, Number(support?.biz_support || 0)),
-            apply_month: String(support?.apply_month || ym),
-            source_month: String(support?.source_month || '')
-        };
-        const empEl = document.getElementById('durunuriEmpSupport');
-        const bizEl = document.getElementById('durunuriBizSupport');
-        if (empEl) empEl.value = Math.round(currentDurunuriSupport.emp_support);
-        if (bizEl) bizEl.value = Math.round(currentDurunuriSupport.biz_support);
-    } catch (e) {
-        if (readContext && !readContext.isCurrent()) return;
-        console.warn('Durunuri support load failed:', e?.message || e);
-    }
-}
-
-async function getAdjustedSalaryRowWithDurunuri(row, ym, supportRead = null) {
-    const module = getDurunuriModuleAdmin();
-    if (!module) return row;
-    try {
-        const supportMap = await (supportRead || module.getSupportMap(_supabase, ym));
-        return module.adjustSalaryRow(row, supportMap);
-    } catch (e) {
-        console.warn('Durunuri adjustment failed:', e?.message || e);
-        return row;
-    }
+    const support = supportMap?.[empId];
+    if (!support) return;
+    currentDurunuriSupport = {
+        emp_support: Math.max(0, Number(support.emp_support || 0)),
+        biz_support: Math.max(0, Number(support.biz_support || 0)),
+        apply_month: String(support.apply_month || month),
+        source_month: String(support.source_month || '')
+    };
+    const empEl = document.getElementById('durunuriEmpSupport');
+    const bizEl = document.getElementById('durunuriBizSupport');
+    if (empEl) empEl.value = Math.round(currentDurunuriSupport.emp_support);
+    if (bizEl) bizEl.value = Math.round(currentDurunuriSupport.biz_support);
 }
 
 async function logHrAudit(action, summary, detail = null) {
@@ -7773,7 +7746,9 @@ function bindEmployeeInfoResume() {
 function verifyEmployeeInfoAccess(context) {
     const key = `${context.owner}|${context.empId}|${context.revision}|${context.epoch}`;
     if (employeeInfoAccessReads.has(key)) return employeeInfoAccessReads.get(key);
-    const pending = verifyEmployeeDetailTabAccess(context.owner).finally(() => {
+    const pending = window.ERPReadDeadline.run(signal =>
+        verifyEmployeeDetailTabAccess(context.owner,{signal,isCurrent:context.isCurrent})
+    ).finally(() => {
         if (employeeInfoAccessReads.get(key) === pending) employeeInfoAccessReads.delete(key);
     });
     employeeInfoAccessReads.set(key,pending);
@@ -7886,7 +7861,8 @@ function loadEmployeeBasicAccess() {
             await verifyEmployeeInfoAccess(context);
             if (!context.isCurrent()) return false;
             // The basic save uses this exact server predicate; do not infer it from HR/menu access.
-            const {data,error} = await _supabase.rpc('is_erp_privileged');
+            const {data,error} = await window.ERPReadDeadline.run(signal =>
+                window.ERPReadDeadline.query(_supabase.rpc('is_erp_privileged'),signal));
             if (!context.isCurrent()) return false;
             if (error || typeof data !== 'boolean') throw new Error('EMPLOYEE_EDIT_ACCESS_UNAVAILABLE');
             employeeBasicAccess.state = 'ready'; employeeBasicAccess.allowed = data === true;
@@ -7940,9 +7916,11 @@ function loadEmployeeIdentityInfo(kind) {
         try {
             await verifyEmployeeInfoAccess(context);
             if (!context.isCurrent()) return false;
-            const {data,error} = kind === 'birth'
-                ? await _supabase.rpc('get_emp_birthdate', {p_emp_id:context.empId})
-                : await scopeEmployeeTenant(_supabase.from('ref_emergency_contacts').select('relation,contact_name,phone')).eq('emp_id',context.empId);
+            const {data,error} = await window.ERPReadDeadline.run(signal => window.ERPReadDeadline.query(
+                kind === 'birth'
+                    ? _supabase.rpc('get_emp_birthdate', {p_emp_id:context.empId})
+                    : scopeEmployeeTenant(_supabase.from('ref_emergency_contacts').select('relation,contact_name,phone')).eq('emp_id',context.empId),
+                signal));
             if (!context.isCurrent()) return false;
             if (error || (kind === 'emergency' ? !Array.isArray(data) : data !== null && typeof data !== 'string')) throw new Error('EMPLOYEE_IDENTITY_READ_UNAVAILABLE');
             setEmployeeIdentityReadState(kind, 'ready', data);
@@ -8357,7 +8335,16 @@ async function saveBasicInfo() {
     document.getElementById("viewDept").innerText = department || "-";
     document.getElementById("viewAddress").innerText = fullAddress;
     document.getElementById("viewHireDate").innerText = normalizedHireDate || "-";
-    document.getElementById("viewSalary").dataset.real = sal.toLocaleString() + " 원";
+    const salaryDisplay = document.getElementById('viewSalary');
+    salaryDisplay.dataset.real = sal.toLocaleString() + " 원";
+    if (salaryDisplay.innerText !== '******') salaryDisplay.innerText = salaryDisplay.dataset.real;
+    if (sal !== Number(expected.base_salary || 0) || normalizedHireDate !== expected.hire_date
+        || normalizedSalaryApplyDate !== expected.salary_apply_date) {
+        // Recompute only on the next salary visit. Do not replace an edited pay slip.
+        for (const entry of employeeDetailTabLoads.values()) {
+            if (entry.context?.tabId === 'tabSalary') entry.ready = false;
+        }
+    }
     document.getElementById("viewSalaryDate").innerText = normalizedSalaryApplyDate || "-";
 
     toggleEditMode(false, 'basic');
@@ -8868,10 +8855,8 @@ async function loadSalaryData({readContext} = {}) {
     }
 
     // The selected employee/month's payroll row and unpaid leave do not depend on asset loading.
-    const startDate = `${month}-01`;
-    const [y, m] = month.split('-').map(Number);
-    const lastDay = new Date(y, m, 0).getDate();
-    const endDate = `${month}-${String(lastDay).padStart(2, '0')}`;
+    const startDate = month + '-01T00:00:00+09:00';
+    const nextMonthStart = addAdminEmployeeSalaryMonths(month, 1) + '-01T00:00:00+09:00';
     const unpaidQuery = _supabase.from('ref_approval')
         .select('amount, doc_type, status')
         .eq('coop_id', getAdminEmployeeScopedCoopId())
@@ -8879,9 +8864,9 @@ async function loadSalaryData({readContext} = {}) {
         .in('status', ['완료', '가승인'])
         .or('doc_type.ilike.%무급%,doc_type.ilike.%생리%,doc_type.ilike.%결근%')
         .gte('created_at', startDate)
-        .lte('created_at', endDate);
+        .lt('created_at', nextMonthStart);
     const scoped=request=>window.ERPReadDeadline.query(request,readContext?.signal);
-    let saved,unpaidDocs,contractBasis,contractDefaults,recentWorkDescription,previousMeal,adjustedSalary,supportRead;
+    let saved,unpaidDocs,contractBasis,contractDefaults,recentWorkDescription,previousMeal,adjustedSalary,supportMap;
     let workMetaDefaults={baseWeekdays:0,holidayDays:0,leaveDays:0,workDays:0,workHours:0},workMetaDefaultsAvailable=true;
     try{
         const [,payroll,unpaid]=await Promise.all([
@@ -8889,7 +8874,7 @@ async function loadSalaryData({readContext} = {}) {
             getAdminEmployeePayrollRows(empId,month,month,readContext),scoped(unpaidQuery)
         ]);
         if(!isCurrent()||!draftUntouched())return false;
-        if(unpaid.error)throw unpaid.error;
+        if(unpaid.error || !Array.isArray(unpaid.data))throw unpaid.error || Error('UNPAID_READ_FAILED');
         saved=payroll[0]||null;
         unpaidDocs=unpaid.data;
         const basisRead=(async()=>{
@@ -8898,25 +8883,21 @@ async function loadSalaryData({readContext} = {}) {
             if(error||!Array.isArray(data?.segments)||!data?.basis_key)throw new Error('EMPLOYEE_SALARY_BASIS_UNAVAILABLE');
             return data;
         })();
-        const termsRead=basisRead.then(async basis=>{
-            if(!isCurrent()||!draftUntouched())return null;
-            const defaults=ContractPayroll.defaults(basis);
-            const meal=!saved&&!defaults.linked?await getAdminEmployeePreviousMonthMeal(empId,month,readContext):{found:false,amount:0};
-            return {basis,defaults,meal};
-        });
         const supportModule=getDurunuriModuleAdmin();
-        supportRead=supportModule?supportModule.getSupportMap(_supabase,month):null;
-        supportRead?.catch(()=>{});
-        const [terms,workMeta,description,adjusted]=await Promise.all([
-            termsRead,
+        if (!supportModule && !isHrWorkforceLiteProfile()) throw Error('SUPPORT_MODULE_UNAVAILABLE');
+        const [basis,workMeta,prior,support]=await Promise.all([
+            basisRead,
             saved?null:buildAdminEmployeeSalaryWorkMetaDefaults(month,readContext).then(data=>({data}),error=>({error})),
-            saved?'':getAdminEmployeeRecentWorkDescription(empId,month,readContext),
-            saved?getAdjustedSalaryRowWithDurunuri({...saved,year_month:month},month,supportRead):null
+            saved?[]:getAdminEmployeePayrollRows(empId,addAdminEmployeeSalaryMonths(month,-119),addAdminEmployeeSalaryMonths(month,-1),readContext),
+            supportModule?supportModule.getSupportMap(_supabase,month,{coopId:getAdminEmployeeScopedCoopId(),signal:readContext?.signal}):null
         ]);
-        if(!isCurrent()||!draftUntouched()||!terms)return false;
-        ({basis:contractBasis,defaults:contractDefaults,meal:previousMeal}=terms);
-        recentWorkDescription=description;
-        adjustedSalary=adjusted;
+        if(!isCurrent()||!draftUntouched())return false;
+        contractBasis=basis;
+        contractDefaults=ContractPayroll.defaults(basis);
+        previousMeal=!saved&&!contractDefaults.linked?getAdminEmployeePreviousMonthMeal(prior,month):{found:false,amount:0};
+        recentWorkDescription=getAdminEmployeeRecentWorkDescription(prior);
+        supportMap=support;
+        adjustedSalary=saved&&supportModule?supportModule.adjustSalaryRow({...saved,year_month:month},supportMap):saved;
         if(workMeta?.data)workMetaDefaults=workMeta.data;
         if(workMeta?.error){
             workMetaDefaultsAvailable=false;
@@ -9038,7 +9019,7 @@ async function loadSalaryData({readContext} = {}) {
     currentPayrollContractContext.moneyInput = salaryMoneyInputSignature();
     syncSalaryTaxPreview();
     checkpointEmployeeDetailDraft(document.getElementById('tabSalary'));
-    await loadDurunuriSupportState(month, empId, readContext, supportRead);
+    applyEmployeeSalarySupport(month,empId,supportMap);
     if (!isCurrent()) return;
     return true;
 }
@@ -9148,11 +9129,9 @@ function handleSalaryMealInput() {
     recalcSalaryComponents();
 }
 
-async function getAdminEmployeePreviousMonthMeal(empId, month, readContext = null) {
+function getAdminEmployeePreviousMonthMeal(prior, month) {
     const sourceMonth = addAdminEmployeeSalaryMonths(month, -1);
-    const safeEmpId = String(empId || '').trim();
-    if (!safeEmpId || !sourceMonth) return { found: false, sourceMonth, amount: 0 };
-    const data = (await getAdminEmployeePayrollRows(safeEmpId,sourceMonth,sourceMonth,readContext))[0] || null;
+    const data = prior.find(row => row.year_month === sourceMonth);
     return {
         found: !!data,
         sourceMonth,
@@ -9440,12 +9419,7 @@ function resolveAdminEmployeeSavedWorkHours(savedHours, workDays) {
     return workDays * 8;
 }
 
-async function getAdminEmployeeRecentWorkDescription(empId, month, readContext = null) {
-    const safeEmpId = String(empId || '').trim();
-    const safeMonth = String(month || '').trim();
-    if (!safeEmpId || !safeMonth) return '';
-    const data = await getAdminEmployeePayrollRows(safeEmpId,addAdminEmployeeSalaryMonths(safeMonth,-119),addAdminEmployeeSalaryMonths(safeMonth,-1),readContext);
-
+function getAdminEmployeeRecentWorkDescription(data) {
     const recentRow = (data || []).find((row) => String(row?.work_description || '').trim());
     return recentRow ? String(recentRow.work_description || '').trim() : '';
 }
