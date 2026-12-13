@@ -1,34 +1,45 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.300
-Change: 2026-12-13 - 화면 복귀 시 중단된 발전소 상세 조회만 이어서 표시.
+Version: v1.0.304
+Change: 2026-12-13 - 로그인과 조합원 화면의 정적 모듈을 분리.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
-  <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
-  <script src="/shared/member_portal_help.js?v=cf-372a4c5ab6898c2bb6430bd3cbd6a996" integrity="sha384-FuN3MLgNUoIvA6WzQINIO+wU+M0KCF0tpzrSyFyBqt4tkp4NObxD7UF16urV5VYi" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="shared/safe_diagnostics.js?v=20261003-2"></script>
-<script src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
 <script src="shared/member_identity_claim.js?v=cf-1d90617fa9d15b0d732e9a0387dad679" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
-<script src="shared/member_login_methods.js?v=cf-0254ac6799723e4cbe1d183d75584e0f" integrity="sha384-c+fIIKHWZfg7x+JQCV6eyOvf5KaxV6Po+WRAYwtMJPKJ5dKSyyTJxDFWAsonAyvS" crossorigin="anonymous" defer></script>
+<!-- Inert until the corresponding portal view needs these verified, local resources. -->
+<template id="portalMemberModules">
+  <script data-group="help" data-export="CoopWorkflowHelp" src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous"></script>
+  <script data-group="member-help" src="/shared/member_portal_help.js?v=cf-372a4c5ab6898c2bb6430bd3cbd6a996" integrity="sha384-FuN3MLgNUoIvA6WzQINIO+wU+M0KCF0tpzrSyFyBqt4tkp4NObxD7UF16urV5VYi" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
+  <script data-group="methods" data-export="MemberLoginMethods" src="shared/member_login_methods.js?v=cf-0254ac6799723e4cbe1d183d75584e0f" integrity="sha384-c+fIIKHWZfg7x+JQCV6eyOvf5KaxV6Po+WRAYwtMJPKJ5dKSyyTJxDFWAsonAyvS" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents.js?v=cf-8806d3d1ccab73a8e2ef8fb452e14761" integrity="sha384-bb6ui7CR0atzyVZKnBsnht6ACV6icGFkD3h0wAQ6Cz8DbdCozaWDaMVfKVdoafK6" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous"></script>
+  <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" integrity="sha384-pqNzsczGMzp/QkjuEjNRMCrkSSUMaWylbqPaLTuTKaId1xcs/EtSWWZhMfm9xAYP" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information.js?v=cf-4fa85371f947ad52252e736cecd1b7d2" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="CoopBankChoices" src="shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="CoopApplicationNotice" src="shared/application_retention_notice.js?v=1.1.0" integrity="sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d" crossorigin="anonymous"></script>
+  <script data-group="photos" data-export="CoopPublicImageIndex" src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
+  <script data-group="photos" data-export="CoopParticipationImages" src="/shared/participation_image_display.js?v=20261012-2" integrity="sha384-BAhSAOuwT81zoUXrZQVqiEgLHCl625ndKclSPUIO9cKHaf9spvIsk1RgPz9Gb04S" crossorigin="anonymous"></script>
+  <script data-group="confirmation" data-export="MemberConfirmation" src="shared/member_confirmation.js?v=20261101-preparation-1" integrity="sha384-nJXE/bM/+Wzg3jFb0o9Y9fu2+Zu72iBYh2AdNuARSCUD0VvQVpT4OSzEUMVKXK3D" crossorigin="anonymous"></script>
+  <script data-group="badges" data-export="Badges" src="badges.js?v=20260828-1" integrity="sha384-1rg/g0XlnPPTcwq3o0BggC/YYuhRJSlXa7lfmKtsX/8VdcKNQYHDhcgTa+/bt1kz" crossorigin="anonymous"></script>
+  <script data-group="capital" data-export="CoopMemberCapital" src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
+  <script data-group="capital" data-export="ERPNumberInput" src="/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous"></script>
+  <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
+  <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
+</template>
 <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" crossorigin="anonymous" defer integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu"></script>
-<script src="shared/member_portal_documents.js?v=cf-8806d3d1ccab73a8e2ef8fb452e14761" integrity="sha384-bb6ui7CR0atzyVZKnBsnht6ACV6icGFkD3h0wAQ6Cz8DbdCozaWDaMVfKVdoafK6" crossorigin="anonymous" defer></script>
-<script src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous" defer></script>
-<script src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous" defer></script>
-<script src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous" defer></script>
-    <script>console.log('[Version] v1.0.303 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.304 | membermanage.html');</script>
 <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous" defer></script>
-<script src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" defer></script>
 <meta name="contribution-certificate-revision" content="20261010.1">
-<script src="shared/member_information.js?v=cf-4fa85371f947ad52252e736cecd1b7d2" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
-<script defer src="shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
-<script src="shared/application_retention_notice.js?v=1.1.0"></script>
-<script src="shared/child_direct_consent.js?v=1.0.7"></script>
+<script defer src="shared/child_direct_consent.js?v=1.0.7"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -60,16 +71,9 @@ allowKakaoApp: true
 <script src="shared/browser_env_guard.js?v=20260421-3"></script>
 <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
-<script src="/shared/public_image_index.js?v=20261012-1"></script>
 <script src="/shared/image_display.js?v=20261012-2"></script>
-<script src="/shared/participation_image_display.js?v=20261012-2"></script>
-<script src="shared/member_confirmation.js?v=20261101-preparation-1"></script>
-<script src="badges.js?v=20260828-1"></script>
-<script src="/telegram_bot.js?v=cf-08ac2e2a736aec91670867b6a6a3762f" integrity="sha384-Vbacju3z2aTwPzt74bU5JJpoVbaMYb04BVXP/Hu2LwF2p5RVKfwEUXto3Bix3A9t" crossorigin="anonymous"></script>
 <script src="shared/boot_guard.js?v=20260327-1"></script>
 <script src="shared/route_guard.js?v=20260401-1"></script>
-<script src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-<script src="/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous" defer></script>
 <script src="shared/auth_email_helper.js?v=1.0.0"></script>
 <script src="shared/login_request_guard.js?v=cf-412702371324175fb1273e8f126b7b7d" integrity="sha384-cCS2ZhdA9A6u7aN6BvtdihFJhmnRbS6WorVVEHSr2SOk0EkPrCEfvKOOFaQkKBTC" crossorigin="anonymous"></script>
 <script src="shared/auth_broker_helper.js?v=20261006-2"></script>
@@ -1586,8 +1590,7 @@ gtag('js', new Date());
 gtag('config', 'G-TR217L7JN9');
 </script>
 <script src="shared/theme.js?v=cf-41539b7a71782335ab980165576560ba" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
-<script defer src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
+<meta id="portalWidgetStyleAnchor" name="portal-widget-style" content="overview">
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <link rel="stylesheet" href="shared/home_chrome.css?v=cf-a20c52e6fe5ca29fad3089accfdac6d3" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
@@ -2803,6 +2806,43 @@ const SESSION_EXPIRED_NOTICE_KEY = 'member_session_expired_notice_v1';
 
 let _supabase = null;
 let curMem = null;
+// Only the static, SRI-pinned template is trusted. Cache code readiness, never account data.
+// Share in-flight files across entries; leave a failed file eligible for an explicit retry.
+const loadPortalModules = (() => {
+    const sources = Array.from(document.getElementById('portalMemberModules').content.querySelectorAll('[data-group]'));
+    const pending = new Map();
+    function load(source) {
+        if (pending.has(source)) return pending.get(source);
+        const task = new Promise((resolve, reject) => {
+            const style = source.localName === 'link';
+            const asset = document.createElement(source.localName);
+            const ready = () => !source.dataset.export || !!window[source.dataset.export];
+            const finish = ok => {
+                clearTimeout(timer);
+                asset.onload = asset.onerror = null;
+                if (ok) resolve();
+                else { asset.remove(); reject(new Error('PORTAL_MODULE_UNAVAILABLE')); }
+            };
+            const timer = setTimeout(() => finish(false), 10000);
+            asset.integrity = source.integrity;
+            asset.crossOrigin = 'anonymous';
+            asset.onload = () => finish(ready());
+            asset.onerror = () => finish(false);
+            if (style) {
+                asset.rel = 'stylesheet';
+                asset.href = source.getAttribute('href');
+                document.getElementById('portalWidgetStyleAnchor').before(asset);
+            } else {
+                asset.src = source.getAttribute('src');
+                document.head.append(asset);
+            }
+        });
+        pending.set(source, task);
+        task.catch(() => pending.delete(source));
+        return task;
+    }
+    return (...groups) => Promise.all(sources.filter(s => groups.includes(s.dataset.group)).map(load));
+})();
 let portalDirectRevision = 0, portalDocumentRoles = [], portalDeferredViews = null;
 function initializeMemberPurposeLayout() {
 if (!window.MemberPortalLayout || window.MemberPortalPurposeController) return;
@@ -2976,7 +3016,7 @@ retry.hidden=true;
 try{
 const query=_supabase.rpc('get_member_portal_overview',{p_section:'summary'});
 const result=await Promise.race([
-query.abortSignal(controller.signal),cancelled,
+Promise.all([query.abortSignal(controller.signal),loadPortalModules('overview')]).then(([data])=>data),cancelled,
 new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('PORTAL_OVERVIEW_TIMEOUT'));},10000);})
 ]);
 if(!current()||!result)return;
@@ -3035,7 +3075,6 @@ if(currentProfileLoad()&&heading?.isConnected&&!heading.closest('.portal-direct-
   && (!active||active===document.body||active===document.documentElement||active.closest('#loginSection')))heading.focus();
 }});
 }
-window.addEventListener('DOMContentLoaded', initializeMemberPurposeLayout, {once:true});
 async function loadPortalPurposeExtras(key) {
 const state=portalDeferredViews;
 const current=()=>state&&state===portalDeferredViews&&state.owner===getFamilyRegistrationOwner()&&state.revision===portalProfileLoadRevision;
@@ -3047,8 +3086,9 @@ else syncPortalFamilyListUi();
 }
 if(key!=='activity'||state.activity)return;
 state.activity=true;void loadQuizPilotEntry();void loadBoard('free',null,20);
-if(typeof Badges==='undefined')return;
 try {
+await loadPortalModules('badges');
+if(!current())return;
 if(state.member===getRootMemberProfileId())await loginBadgeGrantRun?.promise;
 if(!current())return;
 await ensureProfileBadgesGranted(state.member);if(!current())return;
@@ -3075,21 +3115,12 @@ if(method==='naver')return startNaverLogin();
 }
 function canManageActivePortalLoginMethods(){return canLinkActivePortalProfile()&&curMem?.member_type==='개인';}
 const PortalLoginToolRecovery=(()=>{
- let dialog,notice,retry,close,owner=null,epoch=0,flight=null,trigger=null;
+ let dialog,notice,retry,close,owner=null,epoch=0,trigger=null;
  const key=()=>canManageActivePortalLoginMethods()?[curAuth?.id,currentMemberCoopId,curMem?.id].join('|'):'';
  function cancel(restore=false){++epoch;owner=null;if(!dialog?.open)return;const focus=document.activeElement,mayRestore=dialog.contains(focus)||focus===document.body;dialog.close();if(restore&&mayRestore&&trigger?.isConnected&&!trigger.disabled)trigger.focus({preventScroll:true});trigger=null;}
- function ensure(){
-  if(window.MemberLoginMethods?.version==='1.0.4')return Promise.resolve();
-  if(flight)return flight;
-  const pending=new Promise((resolve,reject)=>{
-   const script=document.createElement('script');let done=false;
-   const settle=error=>{if(done)return;done=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};
-   const timer=setTimeout(()=>settle(Error('LOGIN_TOOL_TIMEOUT')),15000);
-   script.src='/shared/member_login_methods.js?v=1.0.4';script.integrity='sha384-c+fIIKHWZfg7x+JQCV6eyOvf5KaxV6Po+WRAYwtMJPKJ5dKSyyTJxDFWAsonAyvS';script.crossOrigin='anonymous';script.async=true;
-   script.onload=()=>settle(window.MemberLoginMethods?.version==='1.0.4'?null:Error('LOGIN_TOOL_VERSION'));
-   script.onerror=()=>settle(Error('LOGIN_TOOL_LOAD'));document.head.append(script);
-  });
-  flight=pending;pending.finally(()=>{if(flight===pending)flight=null;}).catch(()=>{});return pending;
+ async function ensure(){
+  await loadPortalModules('methods');
+  if(window.MemberLoginMethods?.version!=='1.0.4')throw Error('LOGIN_TOOL_VERSION');
  }
  function build(){if(dialog)return;
   dialog=document.createElement('dialog');dialog.className='portal-login-tool-recovery';dialog.setAttribute('aria-labelledby','portal-login-tool-title');
@@ -3105,7 +3136,13 @@ const PortalLoginToolRecovery=(()=>{
   dialog.addEventListener('cancel',e=>{e.preventDefault();cancel(true);});dialog.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Tab'){const nodes=[close,retry].filter(n=>!n.disabled);if((e.shiftKey&&document.activeElement===nodes[0])||(!e.shiftKey&&document.activeElement===nodes.at(-1))){e.preventDefault();(e.shiftKey?nodes.at(-1):nodes[0]).focus({preventScroll:true});}}});
   window.addEventListener('pagehide',()=>cancel());document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();});new MutationObserver(()=>{if(owner&&owner!==key())cancel();}).observe(document.body,{childList:true,subtree:true});
  }
- function open(){const current=key();if(!current||document.hidden)return;build();if(dialog.open)return;owner=current;++epoch;trigger=document.activeElement;notice.textContent='로그인 관리 화면을 불러오지 못했어요. 다시 불러와 주세요.';retry.disabled=false;dialog.showModal();retry.focus({preventScroll:true});}
+ function open(){
+   const current=key();if(!current||document.hidden)return;
+   build();if(dialog.open)return;
+   owner=current;++epoch;trigger=document.activeElement;
+   retry.disabled=false;dialog.showModal();close.focus({preventScroll:true});
+   void retry.onclick();
+ }
  return Object.freeze({open,cancel});
 })();
 window.PortalLoginToolRecovery=PortalLoginToolRecovery;
@@ -5619,6 +5656,8 @@ window.location.replace(destination);
 			: null;
 
 		if (['former', 'expelled'].includes(String(memberAccessContext?.access_mode || ''))) {
+		await loadPortalModules('capital');
+		if (!currentBoot()) return;
 		document.getElementById('headerLogoutBtn').classList.remove('hidden');
 		await renderFormerMemberPortal(currentBoot);
 		if (!currentBoot()) return;
@@ -5646,6 +5685,10 @@ window.location.replace(destination);
 
 			const rootProfileUuid = normalizePortalProfileId(claimRes.profile_id || user.id);
 			const lastProfileId = normalizePortalProfileId(sessionStorage.getItem('lastActiveProfile'));
+			if (location.hash) {
+				await loadPortalModules('shortcut');
+				if (!currentBoot()) return;
+			}
 			const shortcut=window.CoopHcrecCapitalShortcut;
 			const intent=shortcut?.hasIntent();
 			const useRoot=intent&&memberAccessContext.access_mode==='current'&&shortcut.isPortalCoop(memberAccessContext.coop_id,portalPlatformContext);
@@ -6419,11 +6462,11 @@ const profileCoopId = currentMemberCoopId || await getCurrentMemberCoopId();
 signal.throwIfAborted();
 if(!currentProfileLoad())throw new DOMException('이전 프로필 조회','AbortError');
 
-const { data: member, error: memErr } = await ERPReadDeadline.query(_supabase
+const [{ data: member, error: memErr }] = await Promise.all([ERPReadDeadline.query(_supabase
 .from('coop_members')
 .select('*').eq('coop_id',profileCoopId)
 .eq('id', uuid)
-.single(),signal);
+.single(),signal), loadPortalModules('capital','dashboard')]);
 signal.throwIfAborted();
 	if (memErr || !member || (member.coop_id && String(member.coop_id) !== String(profileCoopId))) {
 	if (memErr && (memErr.code === 'PGRST301' || memErr.status === 403)) {
@@ -6453,6 +6496,9 @@ return {profileCoopId,member,coopName,dashboardData,officials,runtime};
 },{timeoutMs:10000,signal:loadController.signal});
 if(!currentProfileLoad())return;
 
+initializeMemberPurposeLayout();
+void loadPortalModules('help').then(()=>loadPortalModules('member-help'))
+    .catch(()=>CoopSafeLog.warn('조합원 화면 도움말을 불러오지 못했습니다.'));
 member.account_number = MemberInformation.bankAccountDisplay(member);
 if (familyRegistrationOwner && familyRegistrationOwner !== getFamilyRegistrationOwner(member)) {
 if (window.PortalChildDrafts) window.PortalChildDrafts.suspend();
@@ -8929,7 +8975,13 @@ document.getElementById('participationHistoryInfiniteSentinel')?.remove();
 if (!append) {
 list.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>사진을 불러오는 중...</div>';
 }
-const photoUrlRows = await CoopParticipationImages.mapLimit(renderEvents,async function(event) {
+const hasPhotos = renderEvents.some(event=>Array.isArray(event.files)&&event.files.some(file=>file.file_kind==='PHOTO'));
+if (hasPhotos) {
+    // Do not lose the attendance list when the optional image helper fails.
+    try { await loadPortalModules('photos'); } catch (_) { /* gallery retries on demand */ }
+    if (renderVersion !== participationHistoryRenderVersion) return;
+}
+const photoUrlRows = !hasPhotos || !window.CoopParticipationImages ? [] : await CoopParticipationImages.mapLimit(renderEvents,async function(event) {
 const file=(Array.isArray(event.files)?event.files:[]).find(f=>f.file_kind==='PHOTO');
 if(!file)return ['', ''];
 const external=safeUrl(file.external_url||''),key=external||String(file.storage_path||'').trim();
@@ -9331,6 +9383,8 @@ document.getElementById('participationImageLightboxOriginal').disabled=false;
 image.alt=item.alt || `행사 사진 ${normalizedIndex + 1}`;
 image.classList.add('is-loading');
 try {
+await loadPortalModules('photos');
+if (loadVersion !== participationImageLoadVersion) return;
 let signedUrl = await resolveParticipationGalleryUrl(item, false);
 if (loadVersion !== participationImageLoadVersion) return;
 try {
@@ -9625,6 +9679,7 @@ if (status === 'CHECKED_IN' || status === 'ALREADY_ATTENDED') {
 clearPendingEducationQrToken();
 await loadParticipationCardSummary(memberUuid);
 if (!isCurrent()) return;
+// An unopened activity tab will read its badge collection on first entry.
 if (typeof Badges !== 'undefined') await Badges.render('badgeContainer', memberUuid, _supabase);
 if (!isCurrent()) return;
 const title = String(result.title || '교육');
@@ -11065,11 +11120,15 @@ let contributionCertificateBusy = false;
 let contributionCertificateRun = null;
 async function openMemberConfirmation() {
 if(!curMem?.member_id || !curAuth?.id)return;
+const revision=portalDirectRevision;
 const target=curMem.id,authId=curAuth.id,memberId=curMem.member_id;
 const coopId=currentMemberCoopId || await getCurrentMemberCoopId();
 const current=()=>curMem?.id===target && curAuth?.id===authId && currentMemberCoopId===coopId;
-if(!current())return;
-if(!window.MemberConfirmation)return showModal('확인서 준비 기능을 불러오지 못했습니다. 다시 시도해 주세요.');
+const active=()=>current()&&revision===portalDirectRevision&&!document.hidden;
+if(!active())return;
+try { await loadPortalModules('confirmation'); }
+catch { if(active())showModal('확인서 준비 기능을 불러오지 못했습니다. 다시 시도해 주세요.');return; }
+if(!active())return;
 await window.MemberConfirmation.open({client:_supabase,memberId,coopId,isCurrent:current,notify:showModal});
 }
 async function downloadCert(triggerElement = null, {checkOnly=false} = {}) {
@@ -14098,14 +14157,10 @@ request.pending = false;
 return;
 }
 
-if (typeof Badges === 'undefined') {
-box.innerHTML = '<span class="text-muted">뱃지 정보를 불러올 수 없습니다.</span>';
-request.pending = false;
-return;
-}
-
 try {
 box.innerHTML = '<span class="text-muted">뱃지 불러오는 중...</span>';
+await loadPortalModules('badges');
+if (!owned() || !isCurrent()) return;
 const allBadges = await Badges.getAll(_supabase);
 if (!owned() || !isCurrent()) return;
 let pills = '';
