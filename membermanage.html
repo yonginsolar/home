@@ -1,12 +1,14 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.306
-Change: 2026-12-13 - 로그인 준비 스크립트를 실행 순서에 맞춰 묶어 첫 화면 요청을 줄임.
+Version: v1.0.307
+Change: 2026-12-13 - 로그인 초기화 중복 제거, 교육 QR·연결 후보 조회 분리 및 회원 연결 후 조회 복구.
 -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
+<script defer src="/shared/portal_login_footer_v1.js?v=cf-31d746308805dff9db368fd605c7f3d6" integrity="sha384-NqKOC+pHtYDAHEFefXcfe8xuMiQa4wy+YKJVFe+GPFRKHrIFfagkp1ngqKuj4Ynf" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_ready_v1.js?v=cf-d7fa9bb1d9bb8fd7d0f4f7ac35e79a6b" integrity="sha384-hiqmOP3nCUXIkkcb+D+vxSV52xU5lSwzzLRqh8ME7ZeWoyOqrLI8UtRbhfctvNQT" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
@@ -35,7 +37,7 @@ Change: 2026-12-13 - 로그인 준비 스크립트를 실행 순서에 맞춰 �
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.306 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.307 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2778,8 +2780,7 @@ oninput="autoHyphen(this)">
 <div id="layer" style="display:none;position:fixed;overflow:hidden;z-index:9999;-webkit-overflow-scrolling:touch;">
 <button type="button" class="btn-close bg-white" id="btnCloseLayer" style="position:absolute;right:0;top:0;z-index:1" onclick="closeDaumPostcode()" aria-label="주소 검색 닫기"></button>
 </div>
-<script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/shared/portal_login_footer_v1.js?v=cf-31d746308805dff9db368fd605c7f3d6" integrity="sha384-NqKOC+pHtYDAHEFefXcfe8xuMiQa4wy+YKJVFe+GPFRKHrIFfagkp1ngqKuj4Ynf" crossorigin="anonymous"></script>
+
 
 <script>
 // =========================================================================
@@ -4049,6 +4050,7 @@ let suppressSessionExpiredHandling = false;
 let portalBootInProgress = false;
 let portalBootReadyUserId = '';
 let portalBootGeneration = 0, portalBootRun = null, loginBadgeGrantRun = null;
+let portalPendingAccessActor = '';
 let memberAccessContext = null;
 window.__memberAppLocks = { submitApplication: false, cancelApplication: false, modifyApplication: false, requestConnect: false, submitFamily: false, submitPost: false, disconnectRelation: false };
 const KST_TZ_MEMBER = 'Asia/Seoul';
@@ -4250,6 +4252,8 @@ CoopSafeLog.error("Failed to clear Supabase auth cache:", e);
 }
 
 async function signOutSilently(client = _supabase) {
+portalPendingAccessActor = '';
+clearManualMatchState();
 window.ContributionCertPreview?.clear({restoreFocus:false});
 clearPortalProfileEdits();
 resetFamilyRegistrationDraft();
@@ -4483,7 +4487,7 @@ if (meta) meta.textContent = '';
 if (choices) choices.classList.add('hidden');
 
 try {
-const { data, error } = await _supabase.rpc('participation_public_get_education_qr', { p_qr_token: token });
+const { data, error } = await readPortalEntryRpc('participation_public_get_education_qr', { p_qr_token: token });
 if (error) throw error;
 const result = data || {};
 if (!result.ok || result.status === 'INVALID') {
@@ -4905,14 +4909,9 @@ showModal("시스템 오류: DB 연결 실패");
 return;
 }
 
-if (hasPortalHandoffEntry()) {
-await hydrateMembermanagePublicBranding();
-await initializeEducationQrEntry();
-} else {
 const revision=++portalPublicBrandingRevision;
 void hydrateMembermanagePublicBranding(()=>revision===portalPublicBrandingRevision&&!curAuth?.id&&!portalBootInProgress);
-void initializeEducationQrEntry();
-}
+await initializeEducationQrEntry();
 
 // 3. 인증 상태 변경 감지
 _supabase.auth.onAuthStateChange(async (event, session) => {
@@ -4932,7 +4931,8 @@ resetFamilyRegistrationDraft();
 if (session) {
 ++portalPublicBrandingRevision;
 sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
-hidePortalRetryState();
+// A metadata refresh is not a successful retry of a failed member read.
+if (changingAccount) hidePortalRetryState();
 curAuth = session.user || curAuth;
 loginOtpFlow?.authChanged();
 
@@ -4979,6 +4979,10 @@ showOnly('loginSection');
 });
 });
 
+function readPortalEntryRpc(name, params, signal) {
+return ERPReadDeadline.run(deadline => ERPReadDeadline.query(_supabase.rpc(name, params), deadline), {signal});
+}
+
 function hasPortalHandoffEntry() {
 const params = new URLSearchParams(location.search);
 return ['education_checkin','humanities_handoff','humanities_qr','humanities_account_link','humanities_optional'].some(key=>params.has(key));
@@ -4987,6 +4991,8 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 function invalidatePortalBootIdentity() {
 resetMeetingQuickCards();
 ++portalBootGeneration;
+portalPendingAccessActor = '';
+clearManualMatchState();
 ++portalProfileLoadRevision;
 portalBootRun = null;
 portalBootInProgress = false;
@@ -5005,10 +5011,14 @@ invalidatePortalProfileDirectoryRead(true);
 invalidateIncomingConnects();
 }
 
-window.addEventListener('pageshow', async () => {
-if (portalBootInProgress || hasPortalAuthenticatedUser()) return;
+window.addEventListener('pageshow', async event => {
+// Normal entry uses INITIAL_SESSION. Recheck only on a page-cache restore.
+if (!event.persisted || !_supabase || portalBootInProgress || hasPortalAuthenticatedUser()) return;
+const revision = portalBootGeneration;
+const current = () => revision === portalBootGeneration && !portalBootInProgress && !hasPortalAuthenticatedUser();
 try {
 const { data: { session } } = await _supabase.auth.getSession();
+if (!current()) return;
 if (session?.user) {
 handleLoginSuccess(session.user);
 return;
@@ -5016,6 +5026,7 @@ return;
 } catch (e) {
 CoopSafeLog.warn("pageshow session check failed:", e);
 }
+if (!current()) return;
 resetPortalRetryState();
 showOnly('loginSection');
 showLoading(false);
@@ -5600,7 +5611,7 @@ window.location.replace(destination);
 		}
 		}
 		if(connectRequested){
-		const linked=await _supabase.rpc('get_my_member_access_context');
+		const linked=await readPortalEntryRpc('get_my_member_access_context');
 		if(!currentBoot())return;
 		if(linked.error)throw linked.error;
 		if(!linked.data?.found){
@@ -5609,33 +5620,45 @@ window.location.replace(destination);
 		return;
 		}
 		}
-		const { data: claimRes, error: claimErr } = await _supabase.rpc('claim_member_profile');
-		if (!currentBoot()) return;
-		if (claimErr) throw claimErr;
-		// Preserve ordinary first-login member linking. A negative claim still allows the document
-		// screen to apply its independent permissions (for example, an eligible external director).
-		if (documentReturn === 'direct') {
-		resumePortalLogin(returnUrl);
-		return;
+		// A confirmed claim is not a read. If the following read fails, repeat only that read.
+		const resumeAccess = !documentReturn && !connectRequested && portalPendingAccessActor === user.id;
+		if (!resumeAccess) {
+			const { data: claimRes, error: claimErr } = await _supabase.rpc('claim_member_profile');
+			if (!currentBoot()) return;
+			if (claimErr) throw claimErr;
+			// Preserve ordinary first-login member linking. A negative claim still allows the document
+			// screen to apply its independent permissions (for example, an eligible external director).
+			if (documentReturn === 'direct') {
+			resumePortalLogin(returnUrl);
+			return;
+			}
+
+			if (!claimRes || !claimRes.success) {
+			if (isDirectSocialPortalSession(user)) {
+			openSocialEmailVerificationModal();
+			return;
+			}
+			document.getElementById('manualMatchModal').style.display = 'flex';
+			void loadDuplicateEmailCandidates(user.email || '');
+			return;
+			}
+
+			rootMemberProfileId = claimRes.profile_id || null;
+			try{sessionStorage.removeItem(EXISTING_MEMBER_CONNECT_INTENT);}catch(_){}
+			clearManualMatchState();
+			portalPendingAccessActor = user.id;
 		}
 
-		if (!claimRes || !claimRes.success) {
-		if (isDirectSocialPortalSession(user)) {
-		openSocialEmailVerificationModal();
-		return;
-		}
-		document.getElementById('manualMatchModal').style.display = 'flex';
-		await loadDuplicateEmailCandidates(user && user.email ? user.email : '');
-		return;
-		}
-
-		rootMemberProfileId = claimRes.profile_id || null;
-		try{sessionStorage.removeItem(EXISTING_MEMBER_CONNECT_INTENT);}catch(_){}
-
-		const { data: accessContext, error: accessContextError } = await _supabase.rpc('get_my_member_access_context');
+		const { data: accessContext, error: accessContextError } = await readPortalEntryRpc('get_my_member_access_context');
 		if (!currentBoot()) return;
 		if (accessContextError) throw accessContextError;
-		memberAccessContext = accessContext || null;
+		if (typeof accessContext?.found !== 'boolean' || !accessContext.access_mode ||
+		    (accessContext.found && (!accessContext.profile_id || !accessContext.coop_id))) {
+			throw new Error('MEMBER_CONTEXT_UNAVAILABLE');
+		}
+		portalPendingAccessActor = '';
+		if (resumeAccess) rootMemberProfileId = accessContext.profile_id || null;
+		memberAccessContext = accessContext;
 		const platform=accessContext?.platform_context;
 		portalPlatformContext=platform?.coop_id&&platform.coop_id===accessContext?.coop_id
 			? {...(portalPlatformContext?.coop_id===platform.coop_id?portalPlatformContext:{}),...platform}
@@ -5669,7 +5692,7 @@ window.location.replace(destination);
 
 		document.getElementById('headerLogoutBtn').classList.remove('hidden');
 
-			const rootProfileUuid = normalizePortalProfileId(claimRes.profile_id || user.id);
+			const rootProfileUuid = normalizePortalProfileId(rootMemberProfileId || user.id);
 			const lastProfileId = normalizePortalProfileId(sessionStorage.getItem('lastActiveProfile'));
 			if (location.hash) {
 				await loadPortalModules('shortcut');
@@ -5688,7 +5711,7 @@ window.location.replace(destination);
 			syncSocialLinkButtons();
 
 		if (typeof loadManagedProfiles === 'function') {
-		const directory = loadManagedProfiles(rootMemberProfileId || claimRes.profile_id || user.id);
+		const directory = loadManagedProfiles(rootMemberProfileId || user.id);
 		if (handoff) await directory;
 		else void directory.catch(error => {
 		if (currentBoot()) CoopSafeLog.warn('Profile directory read failed:', error);
@@ -5897,8 +5920,28 @@ setTimeout(() => emailInput?.focus(), 0);
 }
 
 let duplicateEmailCandidates = [];
+let duplicateEmailRead = null;
+let manualMatchConfirmation = null;
+
+function clearManualMatchState() {
+resetDuplicateEmailCandidates();
+const modal = document.getElementById('manualMatchModal');
+if (modal) modal.style.display = 'none';
+for (const id of ['manualName','manualEmail','manualPhone']) {
+const input = document.getElementById(id);
+if (input) input.value = '';
+}
+}
 
 function resetDuplicateEmailCandidates() {
+duplicateEmailRead?.controller.abort();
+duplicateEmailRead = null;
+const yes = document.getElementById('btnModalYes');
+if (manualMatchConfirmation && yes?.onclick === manualMatchConfirmation) {
+yes.onclick = null;
+closeCustomModal();
+}
+manualMatchConfirmation = null;
 duplicateEmailCandidates = [];
 const hint = document.getElementById('duplicateEmailHint');
 const area = document.getElementById('duplicateEmailListArea');
@@ -5928,7 +5971,7 @@ const normalizedContact = String(contact || '').trim();
 const serverMessage = String(result?.message || '').trim();
 
 if (!isPhone && normalizedContact) {
-await loadDuplicateEmailCandidates(normalizedContact);
+if (!await loadDuplicateEmailCandidates(normalizedContact)) return;
 if (duplicateEmailCandidates.length >= 2) {
 showModal('같은 이메일로 등록된 조합원이 여러 명입니다.\n아래 목록에서 본인을 선택해 바로 연결해주세요.');
 return;
@@ -5955,17 +5998,24 @@ return;
 showModal('일치하는 정보가 없습니다.\n이름이나 연락처를 다시 확인해주세요.');
 }
 
-async function loadDuplicateEmailCandidates(email) {
+function loadDuplicateEmailCandidates(email) {
+const actor = curAuth?.id, targetEmail = normalizeEmailValue(email);
+if (duplicateEmailRead && duplicateEmailRead.actor === actor && duplicateEmailRead.email === targetEmail) {
+return duplicateEmailRead.promise;
+}
 resetDuplicateEmailCandidates();
-
+const modal = document.getElementById('manualMatchModal');
 const hint = document.getElementById('duplicateEmailHint');
 const area = document.getElementById('duplicateEmailListArea');
-const targetEmail = normalizeEmailValue(email);
-if (!hint || !area || !targetEmail) return;
-
+if (!actor || !hint || !area || !targetEmail || modal?.style.display !== 'flex') return false;
+const run = {actor, email:targetEmail, controller:new AbortController()};
+duplicateEmailRead = run;
+const current = () => run === duplicateEmailRead && curAuth?.id === actor && modal.style.display === 'flex';
+run.promise = (async () => {
 try {
-const { data: list, error } = await _supabase.rpc('search_profiles_for_connect', { keyword: email });
-if (error || !Array.isArray(list)) return;
+const { data: list, error } = await readPortalEntryRpc('search_profiles_for_connect', {keyword:email}, run.controller.signal);
+if (!current()) return false;
+if (error || !Array.isArray(list)) throw new Error('CANDIDATE_READ_FAILED');
 
 const dedup = [];
 const seen = new Set();
@@ -5978,7 +6028,7 @@ seen.add(row.id);
 dedup.push(row);
 });
 
-if (dedup.length < 2) return;
+if (dedup.length < 2) return true;
 
 duplicateEmailCandidates = dedup;
 let html = '<ul class="list-group list-group-flush small">';
@@ -6004,9 +6054,24 @@ html += '</ul>';
 area.innerHTML = html;
 hint.classList.remove('hidden');
 area.classList.remove('hidden');
-} catch (e) {
-CoopSafeLog.error("loadDuplicateEmailCandidates failed:", e);
+return true;
+} catch {
+if (!current()) return false;
+const retry = document.createElement('button');
+retry.type = 'button';
+retry.className = 'btn btn-sm btn-outline-primary';
+retry.textContent = '다시 조회';
+retry.onclick = () => {
+if (curAuth?.id === actor && area.contains(retry)) void loadDuplicateEmailCandidates(email);
+};
+area.replaceChildren('조합원 목록을 불러오지 못했습니다. ', retry);
+area.classList.remove('hidden');
+return false;
+} finally {
+if (duplicateEmailRead === run) duplicateEmailRead = null;
 }
+})();
+return run.promise;
 }
 
 async function selectDuplicateEmailCandidate(idx) {
@@ -6025,11 +6090,17 @@ document.getElementById('typeEmail').checked = true;
 toggleContactInput();
 
 showConfirmModal(`'${pickedName}' 님으로 계정을 연결할까요?`, async () => {
+if (duplicateEmailCandidates[idx] !== picked) return;
 await executeManualLink(pickedName, pickedEmail);
 });
+manualMatchConfirmation = document.getElementById('btnModalYes').onclick;
 }
 
 async function executeManualLink(name, contact) {
+const actor = curAuth?.id, generation = portalBootGeneration;
+const current = () => actor && curAuth?.id === actor && generation === portalBootGeneration;
+if (!current()) return;
+resetDuplicateEmailCandidates();
 showLoading(true, '조합원 명부 검색 중...');
 
 const { data, error } = await _supabase.rpc('manual_claim_member', {
@@ -6037,18 +6108,20 @@ p_name: name,
 p_contact: contact
 });
 
+if (!current()) return;
 showLoading(false);
 
 if (error) {
 showModal("오류 발생: " + error.message);
 	} else if (data.success) {
-	document.getElementById('manualMatchModal').style.display = 'none';
+	clearManualMatchState();
 	showModal("🎉 반갑습니다! 정보를 찾았습니다.\n계정이 성공적으로 연결되었습니다.");
 	document.getElementById('headerLogoutBtn').classList.remove('hidden');
 	rootMemberProfileId = data.profile_id || rootMemberProfileId;
 	await ensureLoginBadgesGranted();
+	if (!current()) return;
 	await loadDashboardData(data.profile_id || getPreferredDashboardProfileId());
-	if (typeof loadManagedProfiles === 'function') {
+	if (current() && typeof loadManagedProfiles === 'function') {
 	await loadManagedProfiles(getRootMemberProfileId() || data.profile_id || (curAuth ? curAuth.id : null));
 	}
 	} else {
@@ -7273,7 +7346,7 @@ if (!coopName) return currentMemberCoopName;
 currentMemberCoopName = coopName;
 writeMembermanageBrandingCache(coopName, context?.coop_id || '');
 applyMembermanageBranding();
-const { data: footerSettings, error: footerSettingsError } = await _supabase.rpc('get_public_home_settings');
+const { data: footerSettings, error: footerSettingsError } = await readPortalEntryRpc('get_public_home_settings');
 if (!isCurrent()) return currentMemberCoopName;
 if (footerSettingsError) throw footerSettingsError;
 applyMembermanageHomepagePalette(footerSettings, coopName);
@@ -11254,32 +11327,6 @@ signOutSilently(_supabase).then(() => location.reload());
 }); 
 }
 
-// 페이지 로드 후 실행될 로직 (Supabase 세션 확인 후)
-async function loadUserProfile() {
-const { data: { session } } = await _supabase.auth.getSession();
-
-if (session && session.user) {
-const meta = session.user.user_metadata;
-
-// 1. 헤더 프로필 사진 연결
-const profileImg = document.getElementById('headerProfileImg'); // ID 변경됨
-if (profileImg && meta.avatar_url) {
-const safeAvatarUrl = safeUrl(meta.avatar_url);
-if (safeAvatarUrl) profileImg.src = safeAvatarUrl;
-}
-
-// 2. 헤더 이름 연결
-const nameDisplay = document.getElementById('headerUserName'); // ID 변경됨
-if (nameDisplay) {
-// 이름이 너무 길면 잘라주거나 닉네임만 표시
-const userName = meta.full_name || meta.name || session.user.email.split('@')[0];
-nameDisplay.innerText = userName; 
-}
-}
-}
-
-// 페이지 로드 시 즉시 실행
-loadUserProfile();
 
 async function startKakaoLogin() {
     try {
