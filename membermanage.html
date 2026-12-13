@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.299
-Change: 2026-12-08 - 배당 내역의 실제 원천세 0원과 산출 근거 표시.
+Version: v1.0.300
+Change: 2026-12-13 - 화면 복귀 시 중단된 발전소 상세 조회만 이어서 표시.
 -->
 <html lang="ko">
 <head>
@@ -2931,6 +2931,18 @@ void readPortalCoopOverview();
 }
 }
 let portalCoopOverview=null, portalPlantWidget=null;
+// Only resume an interrupted, still-open detail. A completed read or a
+// visible error must never trigger an automatic query on every tab switch.
+function syncPortalPlantVisibility() {
+if (!portalPlantWidget) return;
+if (document.hidden || window.frameElement?.hidden) { portalPlantWidget.suspend(); return; }
+if (!document.querySelector('#portalPlantRows .member-widget-retry')) void portalPlantWidget.resume();
+}
+document.addEventListener('visibilitychange',syncPortalPlantVisibility);
+window.addEventListener('pagehide',()=>portalPlantWidget?.suspend());
+window.addEventListener('pageshow',event=>{if(event.persisted)syncPortalPlantVisibility();});
+if(window.frameElement)new MutationObserver(syncPortalPlantVisibility)
+    .observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
 function resetPortalCoopOverview() {
 cancelPortalCoopOverview();
 portalCoopOverview=null;
@@ -2993,7 +3005,7 @@ portalPlantWidget??=widgets.createPlantCard(find('portalPlantCard'),{
     const c=String(currentMemberCoopId);
     const {data,error}=await _supabase.rpc('get_member_portal_overview',{p_section:'plants'}).abortSignal(signal);
     if(error||data?.coop_id!==c)throw error||Error('PORTAL_PLANTS_SCOPE');
-    return data.plants?.rows||[];
+    return data.plants?.rows;
   }
 });
 find('portalCoopOverview').hidden=!schedule.length&&!data.plants?.count;

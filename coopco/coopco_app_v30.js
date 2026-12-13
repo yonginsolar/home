@@ -234,6 +234,7 @@ void (async () => {
     }
     $('coop-filter').inert=masked;
     if(masked){clearScopeEnergyTitles();changePlantVisibility(false);}
+    else if(!document.hidden&&!$('dashboard').hidden)changePlantVisibility(true);
   }
   function refreshConnectedDashboard() {
     const closeReport=$('report').open, closeDetails=$('details').open;
@@ -360,7 +361,8 @@ void (async () => {
   }
   async function read(name,args,signal) {
     const data=await request(name,args,signal);
-    return Array.isArray(data) ? data : [];
+    if(!Array.isArray(data))throw new Error('PORTAL_LIST_RESPONSE');
+    return data;
   }
   function link(text,origin,path) {
     if (!allowedOrigins.has(origin)) return el('span',text);
@@ -1080,7 +1082,8 @@ void (async () => {
   function changePlantVisibility(visible){
     for(const node of $('coops').querySelectorAll('[data-shared-plant]')){
       const widget=plantWidgets.get(node);
-      if(visible)void widget?.resume();else widget?.suspend();
+      if(!visible)widget?.suspend();
+      else if(!node.querySelector('.member-widget-retry'))void widget?.resume();
     }
   }
   function drawPlantWidgets(){
@@ -1100,7 +1103,7 @@ void (async () => {
           async loadDetails(signal){
             const result=await request('coopco_get_connected_plant_details',{p_coop:id},signal);
             if(result?.coop_id!==id)throw Error('COOPCO_PLANT_SCOPE');
-            return result.plants?.rows||[];
+            return result.plants?.rows;
           }
         });
         plantWidgets.set(node,widget);
@@ -1390,7 +1393,7 @@ void (async () => {
     return true;
   }
   async function openConnections() {
-    if(!identity||signatureScopeChange||$('app').getAttribute('aria-busy')==='true'||
+    if(!identity||signatureScopeChange||connectionsRead||$('app').getAttribute('aria-busy')==='true'||
       ($('dashboard').hidden&&$('connections').hidden))return;
     stopConnectionsRead();
     stopPersonalOpening();
@@ -1876,8 +1879,9 @@ void (async () => {
   }
   if(prefsChannel) prefsChannel.onmessage=reloadConsent;
   document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='visible'&&(promoTabOpen()||!$('connections').hidden))void refreshPromo(promoTabOpen());
-    if(document.visibilityState==='visible'&&identity)void loadSignatures();
+    if(document.visibilityState!=='visible'||!identity)return;
+    if(!promoRead&&(promoTabOpen()||!$('connections').hidden))void refreshPromo(promoTabOpen());
+    if(!signatureRead)void loadSignatures();
   });
   function scopeArgs() {
     return {p_include_family:$('family').checked,p_include_organization:$('organization').checked};
@@ -2162,6 +2166,7 @@ void (async () => {
     showActivity();
   });
   function selectActivityTab(name){
+    if(name==='promo'&&promoTabOpen()&&promoRead&&promoListState==='loading')return;
     const leaving=name!=='promo'&&tab==='promo';
     tab=name;
     if(leaving){promoWriteNotice='';leavePromoView();}
@@ -2188,6 +2193,7 @@ void (async () => {
   }
   async function report() {
     if(!identity||$('dashboard').hidden||!$('report').open)return;
+    if(reportRead&&reportInput===$('report-year').value)return;
     reportInput=$('report-year').value;
     stopReportRead();
     const seq=reportSequence, owner=identity, year=selectedReportYear();
@@ -2239,7 +2245,12 @@ void (async () => {
   $('report-year').max=String(nowYear);
   $('report-year').value=String(nowYear);
   for(const event of ['input','change'])$('report-year').addEventListener(event,reportYearChanged);
-  $('report-open').addEventListener('click',()=>{ $('report').showModal();void report(); });
+  $('report-open').addEventListener('click',()=>{
+    if($('report').open)return;
+    // A close event may still be queued when a new visit starts.
+    if(reportRead)stopReportRead();
+    $('report').showModal();void report();
+  });
   $('report-form').addEventListener('submit',e=>{e.preventDefault();void report();});
   $('report').addEventListener('close',()=>{
     if($('report').open)return;

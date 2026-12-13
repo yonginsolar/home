@@ -1,5 +1,5 @@
-/* Version: v1.0.8
-Change: Edit daily notes with optimistic conflict checks and retained drafts.
+/* Version: v1.0.9
+Change: Scope release reads to the visible menu or dialog and allow retry.
 */
 /**
  * [File: patch_note.js]
@@ -102,7 +102,8 @@ let patchConfirmCallback = null;
 
 let patchNoteLastFocus = null;
 let patchNoteFocusBound = false;
-let patchNoteOpenPromise = null;
+let patchAreaActive = false, patchListRead = null, patchVersionRead = null;
+let patchEntering = false, patchDismiss = false, patchReopen = false;
 let patchNoteSavePromise = null;
 let patchDailyEditor = null;
 function getPatchDailyEditor() {
@@ -172,7 +173,11 @@ function sanitizePatchContent(raw) {
 function ensurePatchNoteFocusGuard(modalEl) {
     if (patchNoteFocusBound || !modalEl) return;
     patchNoteFocusBound = true;
+    const onEscape = event => {
+        if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) patchDismiss = true;
+    };
     const blurDismissTarget = (event) => {
+        if (patchEntering && event.type === 'click') patchDismiss = true;
         const target = event.currentTarget;
         if (target && typeof target.blur === 'function') target.blur();
     };
@@ -181,19 +186,32 @@ function ensurePatchNoteFocusGuard(modalEl) {
         btn.addEventListener('pointerdown', blurDismissTarget, true);
     });
     modalEl.addEventListener('show.bs.modal', () => {
+        patchEntering = true;
+        patchDismiss = false;
+        document.addEventListener('keydown', onEscape);
         modalEl.removeAttribute('inert');
     });
+    modalEl.addEventListener('shown.bs.modal', () => {
+        patchEntering = false;
+        document.removeEventListener('keydown', onEscape);
+        if (patchDismiss || !patchAreaActive) bootstrap.Modal.getInstance(modalEl)?.hide();
+    });
     modalEl.addEventListener('hide.bs.modal', () => {
+        patchListRead?.abort();
+        patchListRead = null;
         patchDailyEditor?.pause();
         const active = document.activeElement;
         if (active && modalEl.contains(active)) active.blur();
         modalEl.setAttribute('inert', '');
     });
     modalEl.addEventListener('hidden.bs.modal', () => {
+        delete modalEl.dataset.patchOpen;
         if (patchNoteLastFocus && typeof patchNoteLastFocus.focus === 'function') {
             patchNoteLastFocus.focus();
         }
         patchNoteLastFocus = null;
+        if (patchReopen && patchAreaActive) queueMicrotask(openPatchModal);
+        patchReopen = false;
     });
 }
 
@@ -233,69 +251,95 @@ function patchShowConfirm(message, callback) {
 // [로직] 데이터 로드 및 관리
 // ============================================================
 
-// 1. 최신 버전 조회 (index.html 하단 표시용)
+function syncErpPatchArea(visible) {
+    document.getElementById('patchNoteArea')?.classList.toggle('hidden', !visible);
+    if (visible === patchAreaActive) return;
+    patchAreaActive = visible;
+    if (visible) { void loadCurrentVersion(); return; }
+    patchReopen = false;
+    patchNoteLastFocus = null;
+    patchVersionRead?.abort();
+    patchListRead?.abort();
+    patchVersionRead = patchListRead = null;
+    const modal = document.getElementById('patchNoteModal');
+    if (patchEntering) patchDismiss = true;
+    else if (modal) window.bootstrap?.Modal.getInstance(modal)?.hide();
+    document.getElementById('patchList')?.replaceChildren();
+    document.getElementById('currentVersion').textContent = 'Loading...';
+}
+
+async function readErpNotes(controller, versionOnly = false) {
+    const signal = controller.signal;
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+        const stopped = new Promise((_, reject) => signal.addEventListener('abort',
+            () => reject(Error('ERP_PATCH_READ_STOPPED')), {once:true}));
+        const query = _supabase.from('sys_patch_notes')
+            .select(versionOnly ? 'version' : 'id,version,release_date,title,content,is_major')
+            .order('release_date', {ascending:false}).order('id', {ascending:false})
+            .abortSignal(signal);
+        const { data, error } = await Promise.race([versionOnly ? query.limit(1).maybeSingle() : query, stopped]);
+        if (signal.aborted || error || (!versionOnly && !Array.isArray(data))) throw Error('ERP_PATCH_READ_FAILED');
+        return data;
+    } finally { clearTimeout(timer); }
+}
+
 async function loadCurrentVersion() {
-    if (typeof _supabase === 'undefined') return;
-
-    const { data } = await _supabase
-        .from('sys_patch_notes')
-        .select('version')
-        .order('release_date', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(1)
-        .single();
-        
-    if(data) {
-        const verEl = document.getElementById("currentVersion");
-        if(verEl) verEl.innerText = data.version;
-    }
+    if (!patchAreaActive || patchVersionRead) return;
+    const controller = patchVersionRead = new AbortController();
+    const data = await readErpNotes(controller, true).catch(() => null);
+    if (patchVersionRead !== controller) return;
+    patchVersionRead = null;
+    document.getElementById('currentVersion').textContent = data?.version || '—';
 }
 
-// 2. 패치노트 모달 열기
-function openPatchModal() {
+async function openPatchModal() {
     const modalEl = document.getElementById('patchNoteModal');
-    if (!modalEl) return Promise.resolve();
+    if (!patchAreaActive || !modalEl || !window.bootstrap?.Modal) return;
+    if (modalEl.dataset.patchOpen) {
+        if (modalEl.hasAttribute('inert')) patchReopen = true;
+        return;
+    }
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-    if (modalEl.classList.contains('show')) return Promise.resolve();
-    if (patchNoteOpenPromise) return patchNoteOpenPromise;
-
-    patchNoteOpenPromise = (async () => {
-        patchNoteLastFocus = document.activeElement;
-        ensurePatchNoteFocusGuard(modalEl);
-
-        // 관리자 체크 (localStorage 확인)
-        checkAdminPermission();
-
-        // 작성 폼 초기화
-        document.getElementById("patchWriteForm").classList.add("hidden");
-        if(!document.getElementById('pnDate').value)document.getElementById("pnDate").value = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-
-        // 리스트 로딩
-        await loadPatchList();
-        if (!modalEl.classList.contains('show')) modal.show();
-    })().finally(() => {
-        patchNoteOpenPromise = null;
-    });
-
-    return patchNoteOpenPromise;
+    ensurePatchNoteFocusGuard(modalEl);
+    patchNoteLastFocus = document.activeElement;
+    checkAdminPermission();
+    document.getElementById('patchWriteForm').classList.add('hidden');
+    const date = document.getElementById('pnDate');
+    if (!date.value) date.value = new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Seoul', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
+    modalEl.dataset.patchOpen = '1';
+    modal.show();
+    await loadPatchList();
 }
 
-// 3. 리스트 불러오기 (재사용 가능하도록 분리)
 async function loadPatchList() {
-    const listEl = document.getElementById("patchList");
-    listEl.innerHTML = '<div class="p-4 text-center"><div class="spinner-border text-primary"></div></div>';
-
-    const { data } = await _supabase
-        .from('sys_patch_notes')
-        .select('*')
-        .order('release_date', { ascending: false })
-        .order('id', { ascending: false });
-        
-    if(!data || data.length === 0) {
+    const modal = document.getElementById('patchNoteModal');
+    if (!patchAreaActive) return;
+    if (!modal?.dataset.patchOpen || modal.hasAttribute('inert')) return loadCurrentVersion();
+    const listEl = document.getElementById('patchList');
+    patchListRead?.abort();
+    const controller = patchListRead = new AbortController();
+    if (listEl.contains(document.activeElement)) modal.querySelector('.btn-close')?.focus({preventScroll:true});
+    listEl.innerHTML = '<div class="p-4 text-center" role="status"><div class="spinner-border text-primary"></div></div>';
+    let data;
+    try {
+        data = await readErpNotes(controller);
+        if (patchListRead !== controller) return;
+    } catch (_) {
+        if (patchListRead !== controller) return;
+        listEl.innerHTML = '<div class="p-4 text-center text-danger" role="status">업데이트 내역을 불러오지 못했습니다. <button class="btn btn-sm btn-outline-secondary" type="button">다시 확인</button></div>';
+        listEl.querySelector('button').onclick = () => void loadPatchList();
+        return;
+    } finally {
+        if (patchListRead === controller) patchListRead = null;
+    }
+    patchVersionRead?.abort();
+    patchVersionRead = null;
+    document.getElementById('currentVersion').textContent = data[0]?.version || '—';
+    if (!data.length) {
         listEl.innerHTML = '<div class="p-4 text-center text-muted">업데이트 내역이 없습니다.</div>';
         return;
     }
-    
     // 관리자 여부 재확인 (삭제 버튼 표시용)
     const isAdmin = isAdminUser();
 
@@ -378,7 +422,6 @@ function savePatchNote() {
               document.getElementById("patchWriteForm").classList.add("hidden");
             }
             await loadPatchList();
-            loadCurrentVersion(); // 메인화면 버전 텍스트도 갱신
         }
     })().finally(() => {
         if (saveButton) {
@@ -417,7 +460,9 @@ function checkAdminPermission() {
 function isAdminUser() {
     const userStr = localStorage.getItem('erp_user');
     if(!userStr) return false;
-    const user = JSON.parse(userStr);
+    let user;
+    try { user = JSON.parse(userStr); } catch (_) { return false; }
+    if (!user) return false;
     // 권한 체크 로직 (국장, 관리자, 이사 등)
     return ((user.role === 'admin' || user.role === 'admin_all') || user.position === '국장' || user.position === '이사' || user.position === '이사장');
 }
@@ -431,7 +476,5 @@ async function toggleWriteForm() {
     form.classList.remove('hidden');await editor.open();
 }
 
-// 초기 실행
-document.addEventListener("DOMContentLoaded", function() {
-    setTimeout(loadCurrentVersion, 500);
-});
+// In a fast managed frame the menu may already have been revealed.
+if (document.body.classList.contains('erp-menu-screen')) syncErpPatchArea(true);

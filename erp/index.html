@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.8 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.9 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -26,7 +26,7 @@
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.8 | index.html');</script>
+  <script>console.log('[Version] v1.1.9 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-bd51a1841f5c082aa33c45ec8c1923a5" integrity="sha384-OE3YlfvekMcvDqH9moTSz7tGfi4weWd5pof59en2Ogp3e4tIklo4E0redA/gfX7n" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-5c0cfa631ffc98fe6dcd0e4f94ce623d" integrity="sha384-XjW0G/6L0gCiQ77kOZ6l76zosydqTlVMzuoqhoZ10ix05hkoq/J4b3z838h4fMVc" crossorigin="anonymous" defer></script>
@@ -1069,9 +1069,33 @@ async function loadErpPublicContext() {
 } // End of loadErpPublicContext
 
 async function hydrateErpBranding() {
-    const publicContext = await loadErpPublicContext();
-    const coopName = normalizeErpBrandName(publicContext?.coop_name);
-    if (coopName) applyErpBranding(coopName);
+    // Reuse the logo reader's host-scoped public result, never the name of a
+    // different runtime (local overrides) or a replacement for the signed-in workspace.
+    const menuReady = () => document.body.classList.contains('erp-menu-screen');
+    let name = '';
+    // tenant_head inserts this script asynchronously. Only the label waits,
+    // not the sign-in form or the session check.
+    const script = document.querySelector('script[data-coop-branding]');
+    if (ERP_RUNTIME_HOST === location.hostname && script && !window.CoopBranding?.load) {
+        await new Promise(resolve => {
+            const done = () => {
+                clearTimeout(timer);
+                script.removeEventListener('load', done);
+                script.removeEventListener('error', done);
+                resolve();
+            };
+            const timer = setTimeout(done, 1000);
+            script.addEventListener('load', done);
+            script.addEventListener('error', done);
+        });
+    }
+    if (menuReady()) return;
+    if (ERP_RUNTIME_HOST === location.hostname && window.CoopBranding?.load) {
+        try { name = normalizeErpBrandName((await window.CoopBranding.load())?.coop_name); }
+        catch (_) { /* fall back to the existing public context */ }
+    }
+    if (!name && !menuReady()) name = normalizeErpBrandName((await loadErpPublicContext())?.coop_name);
+    if (name && !menuReady()) applyErpBranding(name);
 } // End of hydrateErpBranding
 
 function buildSocialCallbackUrl(extraParams = {}) {
@@ -1864,6 +1888,7 @@ function bindErpLandingAuth() {
         const landingWasLoading=!document.getElementById('loadingScreen')?.classList.contains('hidden');
         const replacedActor=Boolean(previousId&&nextId!==previousId);
         if (replacedActor || event === 'SIGNED_OUT') {
+            window.syncErpPatchArea?.(false);
             erpEntryInFlight = null;
             ++landingLoadSequence;
             landingMenuReads?.suspend();
@@ -2100,7 +2125,6 @@ async function loadVerifiedUserInfo(user, current) {
     applyMenuPermissions(data, coopRuntime, menus);
     renderWorkspaceSwitcher(workspaceContext);
 
-    document.getElementById('patchNoteArea')?.classList.remove('hidden');
     verifiedWorkOverviewOwner={auth:authUserId,employee:data};
     showScreen('menuArea');
     void loadMainMenuTaskAttention();
@@ -3501,6 +3525,7 @@ function showScreen(id) {
     document.getElementById(id).classList.remove('hidden');
     document.body.classList.toggle('erp-menu-screen', id === 'menuArea');
     document.body.classList.toggle('erp-auth-screen', id !== 'menuArea');
+    window.syncErpPatchArea?.(id === 'menuArea');
     if (id === 'menuArea') updateLandingFeatureSearch();
     else { landingFeatureSearchActor = null; landingFeatureSearch?.refresh(); }
     if (id === 'loginForm') {
@@ -3811,7 +3836,7 @@ document.addEventListener('DOMContentLoaded', () => { void hydrateErpBranding();
 </script>
 
 <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous"></script>
-<script src="/erp/patch_note.js?v=cf-f2e60c40620ec4c03a35280de636f539" integrity="sha384-g9a+Sb/HHLbFaJEIKy0BEzFlXrTQzGa3xmfEw2dz1C4eKhjy0+GUWcIGBptl4sv+" crossorigin="anonymous"></script>
+<script src="/erp/patch_note.js?v=cf-c9cf162b0c163093380547e0a820ee77" integrity="sha384-AH5/h/tfVB1kqxzjaOeQ1d0cF4CYiEp7hxA+wa2at6oB5SMJ7XZKjyVzXBND2LN2" crossorigin="anonymous"></script>
 
 <script src="/shared/modal_layering_helper.js?v=cf-c70c9a0c811aa6184b1f768ff1c3b6dc" integrity="sha384-uvxsFbFjAEldjJ1bUg5NDoDWS1Q48DzysjkuqSCK5TnrfaPxSIQp+NULHu5oP8ON" crossorigin="anonymous"></script>
 </body>
