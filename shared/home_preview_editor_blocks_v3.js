@@ -53,9 +53,32 @@
     if(updated&&parentOrigin)window.parent.postMessage({type:'coop-home-preview-order',ids:[...document.querySelectorAll('main > section[id]')].map(node=>node.id)},parentOrigin);
     return updated;
   }
+  // Create URLs in the preview origin (which can differ from the ERP origin).
+  // Keep them across text edits, never across a change of article or file.
+  const localPhotos=new Map();
+  let gallery=[],galleryOwner='';
+  function setActivityGallery(item){
+    const keep=new Map(),owner=String(item?.id||'');
+    const photos=Array.isArray(item?.preview_gallery)?item.preview_gallery:[{url:item?.file_url}];
+    gallery=photos.map(photo=>{
+      if(!(photo?.file instanceof File))return imageUrl(photo?.url);
+      if(!Number.isSafeInteger(photo.key)||!/^image\//i.test(photo.file.type))return '';
+      const url=(owner===galleryOwner&&localPhotos.get(photo.key))||keep.get(photo.key)||URL.createObjectURL(photo.file);
+      keep.set(photo.key,url);
+      return url;
+    }).filter(Boolean);
+    for(const [key,url] of localPhotos)if(keep.get(key)!==url)URL.revokeObjectURL(url);
+    localPhotos.clear();
+    for(const [key,url] of keep)localPhotos.set(key,url);
+    galleryOwner=owner;
+  }
+  window.addEventListener('pagehide',()=>setActivityGallery(null));
+  window.addEventListener('pageshow',event=>{
+    if(event.persisted&&draft.activity){setActivityGallery(draft.activity);refresh(true);}
+  });
   function activityDetail(id){
     const item=draft.activity;
-    return item?.is_current&&String(item.id)===id?{...item,file_url:imageUrl(item.file_url)}:null;
+    return item?.is_current&&String(item.id)===id?{...item,file_url:gallery[0]||''}:null;
   }
   function finishActivities(container){
     if(container){
@@ -71,7 +94,7 @@
         const content=document.createElement('div');content.id='home-preview-activity-body';content.className='activity-detail-content';
         renderActivityArticleBody(content,draft.activity.content);
         article.append(date,title);
-        const url=imageUrl(draft.activity.file_url);
+        const url=gallery[0];
         if(url){const img=document.createElement('img');img.src=window.CoopDisplayImages?.display(url)||url;img.alt='';img.className='activity-detail-cover';article.append(img);}
         article.append(content);container.after(article);
         CoopTextStyles.adapt(article);
@@ -182,7 +205,14 @@
   window.CoopSitePreview=Object.freeze({
     capturePhotoOpen,restoreOpenSection,
     applyAbout(about){draft={...draft,about};return refreshAbout();},
-    get:key=>key==='openSection'?openSection:key==='photo_inspect'?photoMode():draft[key],apply(value){const wasInspecting=photoMode();draft=value&&typeof value==='object'?value:{};if(wasInspecting&&!photoMode())exitPhotoExperience();return refresh(false);},refresh,finishActivities,invalidate(key){delete rendered[key];},
+    get:key=>key==='openSection'?openSection:key==='photo_inspect'?photoMode():draft[key],apply(value){
+      const wasInspecting=photoMode();
+      draft=value&&typeof value==='object'?value:{};
+      setActivityGallery(draft.activity);
+      if(wasInspecting&&!photoMode())exitPhotoExperience();
+      return refresh(false);
+    },refresh,finishActivities,invalidate(key){delete rendered[key];},
+    activityGallery(id){return draft.activity?.is_current&&String(draft.activity.id)===String(id)?gallery.slice():null;},
     activityDetail,
     activityRows(rows){
       if(!draft.activity)return rows;
@@ -202,6 +232,10 @@
       }
     }
     if(parentOrigin!==event.origin)return;
+    if(event.data?.type==='coop-home-activities-updated'){
+      void refreshPublishedActivities();
+      return;
+    }
     if(event.data?.type==='coop-home-preview-photo-view'){
       const {photoViewRevision:revision,active}=event.data;
       if(!Number.isSafeInteger(revision)||revision<0||typeof active!=='boolean'||(photoViewRevision!==null&&revision<photoViewRevision))return;
@@ -242,6 +276,7 @@
   const activityDetailSelector='#activities #activities-container .activity-card[data-activity-id]';
   function routeInteraction(event){
     if(!parentOrigin||replayingPhoto===event.target)return;
+    if(event.target.closest('#activity-preview-retry,#activities-container .activity-load-more-card'))return;
     if(event.target.closest('#plantDetailModal a[href],#activityDetailModal a[href]')){
       event.preventDefault();event.stopImmediatePropagation();return;
     }

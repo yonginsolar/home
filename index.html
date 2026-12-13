@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.226
-Change: 2026-12-13 - 우리 소식 카드에서도 본문의 문단·줄바꿈·목록 유지.
+Version: v1.0.227
+Change: 2026-12-13 - 우리 소식 대표사진·상세 사진 순서와 저장 후 미리보기 동기화.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -41,7 +41,7 @@ Change: 2026-12-13 - 우리 소식 카드에서도 본문의 문단·줄바꿈·
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.226 | index.html');</script>
+<script>console.log('[Version] v1.0.227 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -2165,7 +2165,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <script src="/shared/about_design_layout_v4.js?v=cf-26478aa0b56eacc75b61f24f087b3adc" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
 
 <script data-home-editor src="/shared/site_inline_home_sections_v2.js?v=cf-70248e3eb1b5c43b00f493bb059bf9c7" integrity="sha384-IeYlwq5cJt1sild6jEA7k/SHeRcDggHEauYLUNk/DJvLKrrUvXN/Mp4yjvBvJ5I9" crossorigin="anonymous" defer></script>
-<script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-c690ae33c6095c757c44430a420d4b64" integrity="sha384-qVo+D7tfCGa1Geb2ysYMXCSfaUKq4HCdZ0oq2vZrYqYwgtvrkZHXxgQ8Xh4p/eOs" crossorigin="anonymous" defer></script>
+<script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-bf8a0d9d7bc5e0038c708789092ba103" integrity="sha384-0Xf0sBnTXuUxxndSycdgyXZzaWvSs/VMBU8D4ETvE/IZklegBBHd86bg4I92Rt37" crossorigin="anonymous" defer></script>
 
 
 <script src="/shared/hero_layout.js?v=cf-5b16f04a040128afdb28b9b21fbbe5c4" defer integrity="sha384-5FydcIySGvJldsKgHdMCSk4fBWQPbhocC+pj7KAhEQMhd6S1cbfOhd8O9NA9AWr2" crossorigin="anonymous"></script>
@@ -5383,8 +5383,17 @@ function getActivityCoverUrl(activity) {
 }
 
 function getActivityGalleryUrls(activity) {
+    const gallery = window.CoopSitePreview?.activityGallery?.(activity?.id);
+    if (gallery) return gallery;
     const parsed = parseActivityContentWithGallery(activity?.content || '', activity?.file_url || '');
     return parsed.galleryUrls;
+}
+
+function buildActivityImageAttrs(url, options) {
+    if (window.CoopSitePreview && /^(blob:|data:image\/)/i.test(url)) {
+        return 'src="' + escapeHtml(url) + '" loading="' + options.loading + '" decoding="async"';
+    }
+    return buildOptimizedImageAttrs(url, {...options, activity:true});
 }
 
 // This project's Free plan does not support Storage image transformations.
@@ -5423,7 +5432,7 @@ function buildOptimizedImageAttrs(url, options = {}) {
         `${sourceAttr}="${escapeHtml(originalUrl)}"`,
         `loading="${options.loading || 'lazy'}"`,
         'decoding="async"',
-        `onerror="${escapeHtml(fallback)}"`
+        options.activity && src === originalUrl ? '' : `onerror="${escapeHtml(fallback)}"`
     ].join(' ');
 }
 
@@ -5441,7 +5450,7 @@ function optimizeActivityContentImages(html) {
         img.setAttribute('data-original-src', originalUrl);
         img.setAttribute('loading', 'lazy');
         img.setAttribute('decoding', 'async');
-        img.setAttribute('onerror', "this.onerror=null;this.src=this.dataset.originalSrc;");
+        if (img.getAttribute('src') !== originalUrl) img.setAttribute('onerror', "this.onerror=null;this.src=this.dataset.originalSrc;");
     });
     return doc.body.innerHTML;
 }
@@ -5614,7 +5623,7 @@ function buildActivityCardSlideHtml(item, index = 0) {
     const titleText = escapeHtml(item.title || '활동 내역');
     const summaryHtml = buildActivitySummaryHtml(item.content);
     const mediaHtml = coverUrl
-        ? `<img ${buildOptimizedImageAttrs(coverUrl, {
+        ? `<img ${buildActivityImageAttrs(coverUrl, {
             width: ACTIVITY_CARD_IMAGE_WIDTH,
             height: ACTIVITY_CARD_IMAGE_HEIGHT,
             quality: 74,
@@ -5706,6 +5715,10 @@ function renderActivityCards(items, options = {}) {
 
 function appendActivityCards(items, startIndex = 0) {
     const container = document.getElementById('activities-container');
+    if (window.CoopSitePreview?.get('activity')) {
+        renderActivityCards(g_activity_list, {preserveScroll:true});
+        return;
+    }
     if (!container || !Array.isArray(items) || items.length === 0) {
         if (container) syncActivityLoadMoreCard(container);
         return;
@@ -5727,6 +5740,7 @@ async function fetchActivityPage(offset = 0, attempt) {
         .eq('access_scope', 'PUBLIC')
         .order('event_date', { ascending: false })
         .order('updated_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(offset, offset + ACTIVITY_PAGE_SIZE), signal), attempt);
 
     const rows = Array.isArray(data) ? data : [];
@@ -5737,12 +5751,43 @@ async function fetchActivityPage(offset = 0, attempt) {
     };
 }
 
+let activityPublicationRevision = 0;
+async function refreshPublishedActivities() {
+    if (!window.CoopSitePreview || !publicNewsAttempts.has('activities')) return;
+    ++activityPublicationRevision;
+    document.getElementById('activity-preview-retry')?.remove();
+    invalidateActivityDetailRequest();
+    g_activity_detail_cache.clear();
+    g_activity_detail_requests.clear();
+    g_activity_list = [];
+    g_activity_next_offset = 0;
+    g_activity_has_more = false;
+    const container = document.getElementById('activities-container');
+    container?.replaceChildren();
+    if (g_activity_loading_more && activityFirstPagePending) return;
+    if (await fetchActivities() !== false || !container || activityFirstPagePending) return;
+    const retry = document.createElement('button');
+    retry.id = 'activity-preview-retry';
+    retry.type = 'button';
+    retry.className = 'btn btn-outline-secondary';
+    retry.textContent = '우리 소식 다시 불러오기';
+    retry.onclick = refreshPublishedActivities;
+    container.after(retry);
+}
+
+let activityFirstPagePending = false;
 async function fetchActivities(parent) {
     const attempt = beginPublicNewsRead('activities', parent);
+    activityFirstPagePending = true;
     g_activity_loading_more = true;
     setPublicNewsReadBusy('activities', true);
     try {
-        const { data, hasMore, error } = await fetchActivityPage(0, attempt);
+        let page, revision;
+        do {
+            revision = activityPublicationRevision;
+            page = await fetchActivityPage(0, attempt);
+        } while (attempt.isCurrent() && revision !== activityPublicationRevision);
+        const { data, hasMore, error } = page;
         if (!attempt.isCurrent()) return false;
         if (error) throw Error('PUBLIC_READ_FAILED');
         g_activity_list = data;
@@ -5755,6 +5800,7 @@ async function fetchActivities(parent) {
         return false;
     } finally {
         if (attempt.owns()) {
+            activityFirstPagePending = false;
             g_activity_loading_more = false;
             setPublicNewsReadBusy('activities', false);
         }
@@ -5825,6 +5871,7 @@ async function resolveActivityDetailItem(id) {
                 return null;
             }
             const row = Array.isArray(data) ? data[0] : null;
+            if (g_activity_detail_requests.get(safeId) !== request) return null;
             if (row) g_activity_detail_cache.set(safeId, row);
             return row || null;
         } finally {
@@ -6176,19 +6223,13 @@ async function openActivityDetail(id, triggerEl = null) {
 
     const galleryUrls = getActivityGalleryUrls(item);
     if (coverWrapEl) {
-        if (!galleryUrls.length && window.CoopSitePreview && /^data:image\/(png|jpeg|webp|gif|avif);base64,/i.test(item.file_url)) {
-            const cover = document.createElement('img');
-            cover.id = 'activityDetailCover';
-            cover.className = 'activity-detail-cover';
-            cover.alt = item.title || '활동 대표 사진';
-            cover.src = item.file_url;
-            coverWrapEl.replaceChildren(cover);
-            coverWrapEl.style.display = '';
-        } else if (galleryUrls.length === 0) {
+        const previousCarousel = coverWrapEl.querySelector('#activityDetailCarousel');
+        if (previousCarousel) window.bootstrap?.Carousel?.getInstance?.(previousCarousel)?.dispose();
+        if (galleryUrls.length === 0) {
             coverWrapEl.innerHTML = '<img id="activityDetailCover" class="activity-detail-cover" alt="">';
             coverWrapEl.style.display = 'none';
         } else if (galleryUrls.length === 1) {
-            coverWrapEl.innerHTML = `<img id="activityDetailCover" class="activity-detail-cover" ${buildOptimizedImageAttrs(galleryUrls[0], {
+            coverWrapEl.innerHTML = `<img id="activityDetailCover" class="activity-detail-cover" ${buildActivityImageAttrs(galleryUrls[0], {
                 width: ACTIVITY_DETAIL_IMAGE_WIDTH,
                 quality: 82,
                 resize: 'contain',
@@ -6198,7 +6239,7 @@ async function openActivityDetail(id, triggerEl = null) {
         } else {
             const slides = galleryUrls.map((url, index) => `
               <div class="carousel-item ${index === 0 ? 'active' : ''}">
-                <img ${buildOptimizedImageAttrs(url, {
+                <img ${buildActivityImageAttrs(url, {
                     width: ACTIVITY_DETAIL_IMAGE_WIDTH,
                     quality: 82,
                     resize: 'contain',
@@ -6223,7 +6264,8 @@ async function openActivityDetail(id, triggerEl = null) {
         }
     }
 
-    window.CoopHomeEnhancements?.bindActivity(modalEl,galleryUrls,url=>window.CoopDisplayImages?.display(safeUrl(url)) || safeUrl(url));
+    window.CoopHomeEnhancements?.bindActivity(modalEl,galleryUrls,url=>window.CoopSitePreview && /^(blob:|data:image\/)/i.test(url)
+        ? url : window.CoopDisplayImages?.display(safeUrl(url)) || safeUrl(url));
     if (!modalEl) {
         homeShowAlert('활동 내역 화면을 준비하지 못했습니다. 새로고침 후 다시 시도해 주세요.');
         return;

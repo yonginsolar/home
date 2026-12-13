@@ -27,12 +27,14 @@
   if(cfg[0]==='about'){const state=getSiteEditorDraft('about').refresh();return state.loaded&&!state.loading&&!state.busy;}
   return document.getElementById('activityModal')?.classList.contains('show')&&!isSavingActivity&&!g_activityModalOpening;
  }
+ function activityScope(){return document.getElementById('activityModal')?.dataset.activityEditScope||'';}
  function collect(){
-  const result={};for(const [key,cfg] of Object.entries(fields))if(ready(key)&&!(cfg[0]==='hero'&&root.CoopHeroSlides?.enabled())){const state=fieldState(key);result[key]={value:state.value,kind:cfg[2],maxLength:cfg[3],styles:state.runs,...(cfg[0]==='about'&&root.CoopHcrecAbout?.matches(g_adminMemberRuntime?.coop_id)?{hcrecAbout:true}:{})};}const slide=root.CoopHeroVisual?.fields();if(slide)for(const [key,value]of Object.entries(slide))result[key]={...value,scope:root.CoopHeroVisual.editor().slideId};return result;
+  const result={};for(const [key,cfg] of Object.entries(fields))if(ready(key)&&!(cfg[0]==='hero'&&root.CoopHeroSlides?.enabled())){const state=fieldState(key);result[key]={value:state.value,kind:cfg[2],maxLength:cfg[3],styles:state.runs,...(cfg[0]==='activities'?{scope:activityScope()}:{}),...(cfg[0]==='about'&&root.CoopHcrecAbout?.matches(g_adminMemberRuntime?.coop_id)?{hcrecAbout:true}:{})};}const slide=root.CoopHeroVisual?.fields();if(slide)for(const [key,value]of Object.entries(slide))result[key]={...value,scope:root.CoopHeroVisual.editor().slideId};return result;
  }
  function update(key,value,restore=false,styles,scope=''){
   if(!Object.hasOwn(fields,key)||!ready(key)||typeof value!=='string')return false;
-  const slide=root.CoopHeroVisual?.fields()?.[key];if(slide){if(scope!==root.CoopHeroVisual.editor().slideId)return false;return root.CoopHeroVisual.edit(key,value,styles);}if(scope)return false;
+  const slide=root.CoopHeroVisual?.fields()?.[key];if(slide){if(scope!==root.CoopHeroVisual.editor().slideId)return false;return root.CoopHeroVisual.edit(key,value,styles);}
+  if(fields[key][0]==='activities'?(!scope||scope!==activityScope()):!!scope)return false;
   const cfg=fields[key],input=document.getElementById(cfg[1]);
   const limit=input.maxLength>0?Math.min(input.maxLength,cfg[3]):cfg[3];if(value.length>limit)return false;
   let history=historyValues.get(key);
@@ -235,5 +237,5 @@
   else if(data.type==='coop-home-inline-section')sectionAction(data.area,data.action);
   else if(data.type==='coop-home-inline-flushed'&&flushWait){clearTimeout(flushWait.timer);flushWait.resolve(data.ok===true&&!lastRejected);flushWait=null;}
  });
- root.CoopSiteInlineHost=Object.freeze({version:'20261211-home-save-safety-1',collect,update,mount,closeDialog,flush,setStyles,readStyles,bannerLinks,bannerPhoto,startAboutField,keepSettingsOpen(){if(permitted())setSettingsOpen?.(true);},fieldKeys:Object.keys(fields)});
+ root.CoopSiteInlineHost=Object.freeze({version:'20261213-activity-scope-1',collect,update,mount,closeDialog,flush,setStyles,readStyles,bannerLinks,bannerPhoto,startAboutField,keepSettingsOpen(){if(permitted())setSettingsOpen?.(true);},fieldKeys:Object.keys(fields)});
 })(window);

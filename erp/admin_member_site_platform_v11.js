@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /* Homepage-only functions; shared state and server gates stay in admin_member_core.js. */
 (function (root) {
-    if (root.AdminMemberSite?.version === '20261213-meeting-activity-2') return;
+    if (root.AdminMemberSite?.version === '20261213-activity-gallery-1') return;
 const activityDrafts=new Map();
 let activityActiveDraft=null,activityDraftTemplate=null,activityDraftEpoch=0,activityEditRevision=0,activitySaveIntentEpoch=0;
 function captureActivitySaveIntent() {
@@ -40,6 +40,7 @@ const key=JSON.stringify([owner,String(id||sourceKey||'')]),cached=activityDraft
 const draft=cached||(activityActiveDraft?.key===key?activityActiveDraft:{key,owner,targetId:String(id||''),body:activityActiveDraft?activityDraftTemplate.cloneNode(true):body});
 if(draft.body!==body)body.replaceWith(draft.body);
 activityActiveDraft=draft;activityDraftEpoch++;activityEditRevision++;
+modal.dataset.activityEditScope=crypto.randomUUID();
 g_activityEditorBridge=draft.bridge||null;activityGalleryItems=draft.gallery||[];activityGalleryObjectUrls=draft.urls||[];
 g_activityDraftBaseline=draft.baseline||'';g_activityOriginalBody=draft.originalBody||'';g_activityEditorLoadedHtml=draft.editorHtml||'';
 g_activityDateUserEdited=!!draft.dateEdited;activityParticipationEvents=draft.events||[];
@@ -87,6 +88,10 @@ let homepageSaveSafety=null;
 // These two editors retain their original controls/File nodes in page memory.
 const siteModalDraftStores=new Map(),siteModalFileIds=new WeakMap();
 let siteModalFileSequence=0;
+function activityFileId(file){
+ if(!siteModalFileIds.has(file))siteModalFileIds.set(file,++siteModalFileSequence);
+ return siteModalFileIds.get(file);
+}
 function siteModalOwner() {
 const actor=typeof adminCertificateAuthId==='string'?adminCertificateAuthId:'';
 return actor&&g_adminMemberRuntime?.coop_id?JSON.stringify([actor,g_adminMemberRuntime.coop_id]):'';
@@ -1040,8 +1045,14 @@ function showSiteReview({kind,row,current,host,mode,changes=[],mine={}}){
 
 // Notify only this signed-in editor's other tabs. Never send article text,
 // draft content or photos. The receiving link still resolves against the DB.
-function signalActivityLink(owner,id,meetingId){
- if(!id||owner!==siteModalOwner()||!owner||!root.BroadcastChannel)return;
+function signalActivityLink(owner,id,meetingId,refreshPublic=true){
+ if(!id||owner!==siteModalOwner()||!owner)return;
+ // The preview owns its public feed. Do not forward privileged list rows.
+ const frame=document.getElementById('site-home-preview-frame');
+ if(refreshPublic&&frame?.getAttribute('src')&&canAccessAdminMemberTab('site')){
+   try{frame.contentWindow?.postMessage({type:'coop-home-activities-updated'},new URL(frame.src).origin);}catch(_){}
+ }
+ if(!root.BroadcastChannel)return;
  try{
    const bus=new BroadcastChannel('erp:activity-link:'+owner);
    bus.postMessage({id,meetingId:meetingId||null});bus.close();
@@ -1081,7 +1092,8 @@ async function saveSiteReviewed(context,kind,id,payload,done) {
       if(result.status==='missing'){draft.needsReview=true;if(current())siteWriteBlocked(result);return false;}
       if(!result.item_id)return false;
       if(kind==='activity'&&result.same_result!==false)
-        signalActivityLink(context.owner,result.item_id,values.p_source_meeting_package_id);
+        signalActivityLink(context.owner,result.item_id,values.p_source_meeting_package_id,
+          result.status!=='unchanged'&&(values.p_is_current||!!id&&(selected||draft.reviewBase?.p_is_current!==false)));
       if(selected){
         // Untouched controls still display the user's own copy. They must never
         // silently become writes, including after an interrupted partial save.
@@ -1141,7 +1153,7 @@ async function deleteSiteReviewed(kind,id){
     const settled=data=>['deleted','missing','changed','not_received'].includes(data?.status);
     if(!settled(result))result=await request(true);
     if(!settled(result))throw Error('DELETE_RESULT_PENDING');
-    if(kind==='activity'&&['deleted','missing'].includes(result.status))signalActivityLink(context.owner,id,null);
+    if(kind==='activity'&&['deleted','missing'].includes(result.status))signalActivityLink(context.owner,id,null,row?.is_current!==false);
     siteDeleteReceipts.delete(key);
     try{root.sessionStorage.removeItem(storageKey);}catch(_){}
     if(!current())return;
@@ -2039,7 +2051,10 @@ result.certifications = result.certifications.filter(row => row.is_visible).sort
 if (document.getElementById('activityModal')?.classList.contains('show')) {
 const cover = activityGalleryItems[0];
 result.activity = { id:document.getElementById('activity-id').value || 'preview-new', title:document.getElementById('activity-title').value, text_styles:CoopSiteInlineHost.readStyles('activities'), event_date:document.getElementById('activity-date').value, content:sanitizeAboutHtml(document.getElementById('activity-content').value), file_url:cover?.url || cover?.previewUrl || '', is_current:document.getElementById('activity-visible').checked };
-if (includeLocalFiles && cover?.file) result.activity.file_url = await readHomePreviewFile(cover.file);
+// File handles are cloned only into the live preview. Do not encode the
+// gallery on every keystroke or put it in the bootstrap storage snapshot.
+if (includeLocalFiles) result.activity.preview_gallery = activityGalleryItems.map(item =>
+  item.kind==='file' ? {key:activityFileId(item.file),file:item.file} : {url:item.url||item.previewUrl||''});
 }
 return result;
 }
@@ -3079,6 +3094,10 @@ const placeholderEl = document.getElementById('activity-cover-placeholder');
 if (!gridEl || !placeholderEl) return;
 
 syncActivityCoverHiddenFields();
+if(document.getElementById('activityModal')?.classList.contains('show')&&!g_activityModalOpening){
+ captureActivityDraft();
+ updateActivitySaveLabel();
+}
 if (activityGalleryItems.length === 0) {
 gridEl.innerHTML = '';
 placeholderEl.style.display = '';
@@ -3446,13 +3465,18 @@ const extension = String(item?.storagePath || '').split('.').pop().toLowerCase()
 return ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(extension) ? extension : 'jpg';
 } // End of activityPublishedPhotoExtension
 
+const participationPhotoFiles=new WeakMap();
 async function publishActivityParticipationPhoto(item,identity){
   const storagePath=String(item?.storagePath||'').trim(),owner=siteModalOwner(),coop=String(g_adminMemberRuntime?.coop_id||'');
   if(!item?.fileId||!storagePath||!coop)throw Error('참여 관리 사진 경로를 확인하지 못했습니다.');
+  const prior=participationPhotoFiles.get(identity);
+  if(prior&&prior.owner===owner&&prior.path===storagePath&&prior.id===item.fileId)
+    return uploadSiteEditorFile(prior.file,'site-activities/'+coop,identity);
   const {data,error}=await siteEditorSafety().limited(signal=>_supabase.storage.from('participation-files').download(storagePath,undefined,{signal}));
   if(error||!data)throw Error('참여 관리 사진을 불러오지 못했습니다. 다시 저장해 주세요.');
   if(owner!==siteModalOwner()||!canAccessAdminMemberTab('site'))throw Error('현재 홈페이지 관리 권한을 확인해 주세요.');
   const file=new File([data],'activity.'+activityPublishedPhotoExtension(item),{type:data.type||item.mimeType||'image/jpeg'});
+  participationPhotoFiles.set(identity,{owner,path:storagePath,id:item.fileId,file});
   return uploadSiteEditorFile(file,'site-activities/'+coop,identity);
 }
 
@@ -3557,7 +3581,7 @@ const historyBadge = row.is_history_milestone
 : '';
 const summaryPreview = escapeHtml(toPlainSummaryPreview(parsedActivity.body, 88));
 
-tbody.innerHTML += `<tr>
+tbody.insertAdjacentHTML('beforeend',`<tr>
 <td class="text-center">${escapeHtml(row.event_date || '-')}</td>
 <td class="text-center">${coverHtml}</td>
 <td class="text-start fw-bold">${escapeHtml(row.title || '-')}${historyBadge}</td>
@@ -3567,7 +3591,7 @@ tbody.innerHTML += `<tr>
   <button class="btn btn-sm btn-light" onclick="openActivityModal('${escapeJsString(String(row.id || ''))}')">수정</button>
   <button class="btn btn-sm btn-outline-danger ms-1" onclick="askDeleteActivity('${escapeJsString(String(row.id || ''))}')">삭제</button>
 </td>
-</tr>`;
+</tr>`);
 });
 tbody.querySelectorAll('[data-activity-view-id]').forEach(button=>button.addEventListener('click',()=>{const row=g_siteActivities.find(row=>String(row.id)===button.dataset.activityViewId);if(!row)return;const parsed=parseActivityContentWithGallery(row.content||'',row.file_url||'');openActivityPhotoPreview({kind:'url',url:parsed.galleryUrls[0]||row.file_url},button);}));
 target.replaceChildren(...tbody.childNodes);g_siteActivities=rows;
@@ -3579,7 +3603,7 @@ const modal = document.getElementById('activityModal');
 const values = Array.from(modal?.querySelectorAll('input,textarea,select') || [])
 .filter(el => !el.closest('#activity-content-toolbar'))
 .map(el => [el.id, el.type === 'file' ? Array.from(el.files || []).map(file => [file.name,file.size,file.lastModified]) : el.type === 'checkbox' ? el.checked : el.value]);
-const photos = activityGalleryItems.map(item => [item.kind,item.url || '',item.fileId || '',item.file ? [item.file.name,item.file.size,item.file.lastModified] : null]);
+const photos = activityGalleryItems.map(item => [item.kind,item.url || '',item.fileId || '',item.file ? activityFileId(item.file) : null]);
 return JSON.stringify([values, g_activityEditorBridge?.getRootHtml() || '', photos, window.CoopSiteInlineHost?.readStyles?.('activities',true) || {}]);
 }
 
@@ -5365,5 +5389,5 @@ window.setTimeout(sendHomePreviewSettings, 0);
     Object.assign(root, { normalizeHistoryContentForCompare, isHistoryRowMatched, updateSiteHistoryContentCounter, openSiteHistoryModal, saveSiteHistory, openSectionSettings, loadInitialSiteSections, getSectionDisplayOrder, createSectionSnapshot, createSectionExpectedSnapshot, hasPendingSectionChanges, updateSectionSaveButton, getSortedSectionDrafts, renderSectionRows, renderSectionSeedHint, renderSectionSeedButton, fetchSections, loadSectionRows, applySectionRows, reloadSectionSettings, showSectionSaveError, seedRequiredSections, moveSectionOrder, toggleSection, saveSectionChanges, askDeleteHistory, confirmDeleteHistory, getSiteSectionEditorTarget, openSiteSectionEditor, siteEditorFormSnapshot, getSiteEditorDraft, setHomeImagePreview, previewHomeImage, clearHomeImage, updateHomeOverlayLabel, setHomeCtaValue, toggleHomeCtaCustom, readHomeCtaValue, normalizeHomeImpactRegions, renderHomeImpactRegions, addHomeImpactRegion, readHomeImpactRegions, updateHomeImpactModeUi, setHomeSettingsMode, handleHomeSettingsModeKey, initializeHomeFontOptions, updateHomeFontSelection, selectHomeFontPair, recommendHomeFonts, selectHomeTemplate, setHomeSettingsForm, fetchHomeSettings, validateHomeCtaUrl, collectHomeSettingsPayload, saveHomeSettings, readHomePreviewFile, collectSitePreviewDraft, collectHomePreviewSettings, getHomePreviewUrl, sendHomePreviewSettings, queueHomePreviewUpdate, bindHomePreviewInputs, setHomePreviewDevice, openHomePreview, aboutHtmlToEditableText, parseAboutListItems, revokeAboutPreviewObjectUrl, setAboutImageStatus, previewAboutImageFile, clearAboutImage, isManagedAboutImageUrl, deleteManagedAboutImage, fetchAboutSettings, queueTotalPreviewUpdate, updateTotalPreview, saveAboutSettings, formatCertificationDate, resetSiteCertificationForm, clearSiteCertificationImage, editSiteCertification, renderSiteCertifications, fetchSiteCertifications, isManagedCertificationImageUrl, deleteManagedCertificationImage, saveSiteCertification, askDeleteSiteCertification, normalizeActivityGalleryUrls, parseActivityContentWithGallery, buildActivityContentWithGallery, normalizeActivityContentForEditor, releaseActivityCoverPreviewObjectUrl, getActivityGalleryUrlsFromState, syncActivityCoverHiddenFields, renderActivityCoverPreview, setActivityGalleryItemsFromUrls, setActivityCoverState, addActivityGalleryFiles, previewActivityCover, handleActivityGalleryDrag, handleActivityGalleryDrop, setActivityGalleryCover, removeActivityGalleryImage, clearActivityCover, getActivitySourceEventId, setActivitySourceEventId, formatActivitySourceEventDate, activitySourceTypeLabel, loadActivityParticipationEvents, getActivityParticipationPhotoPreview, buildActivitySourceSummary, applyActivitySourceEvent, loadSelectedActivitySourceEvent, activityPublishedPhotoExtension, publishActivityParticipationPhoto, deleteActivityPhotoIfUnreferenced, fetchActivities, getActivityDraftSnapshot, hasUnsavedActivityChanges, bindActivityDraftGuard, closeActivityAfterSave, ensureActivityRichEditor, updateActivitySaveLabel, openActivityModal, syncActivityHistoryMilestoneUi, saveActivity, askDeleteActivity, getExternalNewsAdminScopeLabel, normalizeExternalNewsAdminUrl, renderExternalNewsSyncStatus, fetchExternalNewsAdmin, syncExternalNewsAdmin, hasPartnerPendingChanges, resolvePartnerPendingPreview, renderPartnerSyncedBadgePreview, fetchPartnerMemberBadgeCodes, refreshPartnerBadgeSyncPreview, bindPartnerBadgeSyncInput, parsePartnerRequestSnapshot, getPartnerRequestKindLabel, getPartnerRequestStageLabel, getPartnerRequestOutcomeBadge, renderPartnerRequestLogs, fetchPartnerRequestLogs, fetchPartners, openPartnerModal, savePartner, askDeletePartner, handleImagePreview, previewPartnerImage, clearPartnerImage, fetchFaqs, closeFaqAfterSave, openFaqModal, saveFaq, askDeleteFaq });
     Object.assign(root,{retryActivityCandidates,isActivityContextCurrent,isActivityModalReadCurrent,cancelActivityModalRead,discardActivityDraft,openNewSiteCertificationDraft,refreshSitePartnerPane});
     Object.assign(root,{loadHomeComparisonPlants,markHomeComparisonPhoto,confirmHomeComparisonTarget,toggleHomePhotoPreview,setHomePhotoPreview});
-    root.AdminMemberSite = Object.freeze({ version: '20261213-meeting-activity-2', openLinkedActivity, initialize, isInitialized: () => initialized, syncAboutPhotoPreviewFeedback, retryAboutPhotoPreview, cancelPendingPhoto:()=>{++activityViewerIntent;}, captureFaqDelete, completeFaqDelete, captureActivitySaveIntent, captureCertificationSaveIntent, captureSectionSaveIntent });
+    root.AdminMemberSite = Object.freeze({ version: '20261213-activity-gallery-1', openLinkedActivity, initialize, isInitialized: () => initialized, syncAboutPhotoPreviewFeedback, retryAboutPhotoPreview, cancelPendingPhoto:()=>{++activityViewerIntent;}, captureFaqDelete, completeFaqDelete, captureActivitySaveIntent, captureCertificationSaveIntent, captureSectionSaveIntent });
 })(window);
