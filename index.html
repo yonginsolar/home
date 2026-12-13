@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.225
-Change: 2026-12-13 - 우리 소식 미리보기와 공개 본문 서식 통일.
+Version: v1.0.226
+Change: 2026-12-13 - 우리 소식 카드에서도 본문의 문단·줄바꿈·목록 유지.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -41,7 +41,7 @@ Change: 2026-12-13 - 우리 소식 미리보기와 공개 본문 서식 통일.
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.225 | index.html');</script>
+<script>console.log('[Version] v1.0.226 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -1615,6 +1615,17 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   color: #475569;
   line-height: 1.75;
   margin-bottom: 14px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.activity-card-summary :is(p,blockquote,ul,ol) {
+  margin: 0 0 .45em;
+}
+.activity-card-summary :is(ul,ol) {
+  padding-inline-start: 1.4em;
+}
+.activity-card-summary :last-child {
+  margin-bottom: 0;
 }
 .activity-card-link {
   display: inline-flex;
@@ -5316,21 +5327,55 @@ function renderActivityArticleBody(contentEl, rawValue) {
     prepareActivityArticleLinks(contentEl);
 }
 
-function getActivitySummaryText(rawValue, maxLen = 120) {
-    const html = normalizeActivityContentHtml(rawValue);
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
-    // textContent omits visual breaks. Keep inline words intact (e.g. "햇빛<strong>발전</strong>소").
-    doc.body.querySelectorAll('br,hr,p,div,blockquote,h1,h2,h3,h4,h5,h6,ul,ol,li,tr,td,th').forEach(node => {
-        node.before(' ');
-        node.after(' ');
-    });
-    const text = String(doc.body.textContent || '')
-        .replace(/\s+/g, ' ')
-        .trim();
-    if (!text) return '자세한 활동 내용을 확인해보세요.';
-    if (text.length <= maxLen) return text;
-    return `${text.slice(0, Math.max(0, maxLen - 3))}...`;
+function buildActivitySummaryHtml(rawValue, maxLen = 110) {
+    const source = document.createElement('template');
+    source.innerHTML = normalizeActivityContentHtml(rawValue);
+    const text = source.content.textContent;
+    if (!text.trim()) return '자세한 활동 내용을 확인해보세요.';
+
+    // Copy only passive formatting. The card itself opens the full article.
+    const allowed = new Set(['P','DIV','BR','BLOCKQUOTE','UL','OL','LI','B','STRONG','EM','I','U','SPAN']);
+    const summary = document.createElement('div');
+    const clipped = Array.from(text.slice(0, maxLen * 2 + 1)).length > maxLen;
+    let left = clipped ? maxLen - 3 : maxLen;
+    function appendChildren(from, to) {
+        for (const node of from.childNodes) {
+            if (left <= 0) break;
+            if (node.nodeType === Node.TEXT_NODE) {
+                const chars = Array.from(node.data.slice(0, left * 2)).slice(0, left);
+                left -= chars.length;
+                to.append(chars.join('') + (clipped && !left ? '...' : ''));
+                continue;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE || node.tagName === 'IMG') continue;
+            let target = to;
+            if (allowed.has(node.tagName)) {
+                target = document.createElement(node.localName);
+                to.append(target);
+                if (node.tagName === 'SPAN') {
+                    for (const key of ['color','backgroundColor']) {
+                        const value = node.style[key];
+                        if (/^rgba?\([0-9.,%\s]+\)$/i.test(value)) target.style[key] = value;
+                    }
+                }
+            } else if (/^H[1-6]$/.test(node.tagName)) {
+                const heading = document.createElement('p');
+                target = document.createElement('strong');
+                heading.append(target);
+                to.append(heading);
+            } else if (node.tagName === 'HR') {
+                to.append(document.createElement('br'));
+            } else if (node.tagName === 'TR') {
+                target = document.createElement('div');
+                to.append(target);
+            } else if (/^(TD|TH)$/.test(node.tagName) && node.previousElementSibling) {
+                to.append(' ');
+            }
+            appendChildren(node, target);
+        }
+    }
+    appendChildren(source.content, summary);
+    return summary.innerHTML;
 }
 
 function getActivityCoverUrl(activity) {
@@ -5567,7 +5612,7 @@ function buildActivityCardSlideHtml(item, index = 0) {
     const coverUrl = getActivityCoverUrl(item);
     const dateText = escapeHtml(formatKoreanDate(item.event_date || item.updated_at) || '-');
     const titleText = escapeHtml(item.title || '활동 내역');
-    const summaryText = escapeHtml(getActivitySummaryText(item.content, 110));
+    const summaryHtml = buildActivitySummaryHtml(item.content);
     const mediaHtml = coverUrl
         ? `<img ${buildOptimizedImageAttrs(coverUrl, {
             width: ACTIVITY_CARD_IMAGE_WIDTH,
@@ -5596,7 +5641,7 @@ function buildActivityCardSlideHtml(item, index = 0) {
           <div class="activity-card-body">
             <div class="activity-card-date"><i class="bi bi-calendar-event"></i>${dateText}</div>
             <h3 class="activity-card-title">${CoopTextStyles.html(item.title || '활동 내역',item.text_styles?.activityTitle)}</h3>
-            <p class="activity-card-summary">${summaryText}</p>
+            <div class="activity-card-summary">${summaryHtml}</div>
             <button type="button" class="activity-card-link" onclick="return handleActivityCardAction(event, '${escapeHtml(encodedId)}')">자세히 보기 <i class="bi bi-arrow-right"></i></button>
           </div>
         </article>
