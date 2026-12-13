@@ -33,7 +33,7 @@ void (async () => {
   const measureBoot=location.pathname==='/'&&location.search==='?bootTiming=1';
   let bootTiming=null;
   let identity = null, sequence = 0, reportSequence = 0, partnersRead = null;
-  let authSubscription = null, sessionRead=null, sessionTurn=0;
+  let authSubscription = null, sessionRead=null, sessionTurn=0, identityRevision=0;
   let portalRead=null, bootRetry=null, scopeRetry=null, connectionsRead=null, connectionsBack=null;
   let connectionRevision=0, connectionAmountsMasked=false, connectionForm=null, connectionWrite=null;
   const connectionWriteKey=owner=>'coopco-consent-write:v1:'+owner;
@@ -2051,17 +2051,24 @@ void (async () => {
       }
     } finally { closePortalRead(run); }
   }
-  function acceptSession(session) {
+  function acceptSession(session,defer=false) {
     const id=session?.user?.id||null;
     if (id===identity && id) return;
-    clearPrivate(); identity=id; requestedEmail='';
+    const revision=++identityRevision;
+    // Clear the outgoing account within the event. Only reads wait for the SDK callback to finish.
+    identity=null;clearPrivate();requestedEmail='';
     $('email-form').reset(); $('code-form').reset(); $('code-form').hidden=true;
-    if (id) {
+    if(!id){view('login');status();return;}
+    const enter=()=>{
+      if(revision!==identityRevision)return;
+      identity=id;
+      $('session-tools').hidden=false;
       // Attach dashboard-only styles once, in parallel with the first private read.
       const styles=$('dashboard-styles');
       if(styles)styles.replaceWith(styles.content);
-      resumePromoWrite();if(!resumeConnectionWrite()){void load();void loadSignatures();}resumePersonalWrite();}
-    else { view('login'); status(); }
+      resumePromoWrite();if(!resumeConnectionWrite()){void load();void loadSignatures();}resumePersonalWrite();
+    };
+    if(defer)setTimeout(enter,0);else enter();
   }
   async function start() {
     const turn=++sessionTurn;
@@ -2092,8 +2099,7 @@ void (async () => {
       if(timingStart!==null&&data.session?.user?.id)bootTiming={start:timingStart,end:performance.now()};
       acceptSession(data.session);
       authSubscription=api.auth.onAuthStateChange((event,session)=>{
-        if (event!=='TOKEN_REFRESHED' || session?.user?.id!==identity)
-          setTimeout(()=>{if(turn===sessionTurn)acceptSession(session);},0);
+        if(turn===sessionTurn)acceptSession(event==='SIGNED_OUT'?null:session,true);
       }).data.subscription;
     } catch(error) {
       if(turn!==sessionTurn)return;
@@ -2152,12 +2158,13 @@ void (async () => {
     }
   });
   $('logout').addEventListener('click',async()=>{
+    const leaving=++identityRevision;
     clearPrivate();
     try {
       const {error}=await api.auth.signOut({scope:'local'});
       if(error) throw error;
-      acceptSession(null);
-    } catch { status('로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.',true); }
+      if(leaving===identityRevision)acceptSession(null);
+    } catch { if(leaving===identityRevision)status('로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.',true); }
   });
   $('manage').addEventListener('click',()=>void openConnections());
   $('connections-back').addEventListener('click',()=>void goBackFromConnections());
@@ -2287,7 +2294,7 @@ void (async () => {
   });
   window.addEventListener('pageshow',e=>{if(e.persisted){ clearPrivate();identity=null;void start(); }});
   window.addEventListener('pagehide',()=>{
-    sessionTurn++;sessionRead?.close();sessionRead=null;
+    sessionTurn++;identityRevision++;identity=null;sessionRead?.close();sessionRead=null;
     authSubscription?.unsubscribe();authSubscription=null;
     clearPrivate();
   });

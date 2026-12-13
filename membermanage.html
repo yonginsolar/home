@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.311
-Change: 2026-12-13 - 추천 현황은 복귀한 내 정보 화면에서 한 번만 갱신.
+Version: v1.0.312
+Change: 2026-12-13 - 계정 전환 시 상세창 정리 및 뒤로 가기 복원 상태 확인.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-13 - 추천 현황은 복귀한 내 정보 화면에서 한 번�
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.311 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.312 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -4916,7 +4916,13 @@ void hydrateMembermanagePublicBranding(()=>revision===portalPublicBrandingRevisi
 await initializeEducationQrEntry();
 
 // 3. 인증 상태 변경 감지
-_supabase.auth.onAuthStateChange(async (event, session) => {
+_supabase.auth.onAuthStateChange(applyPortalSession);
+});
+
+let portalRestorePending=null, portalRestoreRetry=false;
+async function applyPortalSession(event, session) {
+if (event === 'SIGNED_OUT') session = null;
+portalRestoreRetry=false;
 const changingAccount = !!(curAuth?.id && curAuth.id !== session?.user?.id);
 if (!session || changingAccount) {
 invalidatePortalBootIdentity();
@@ -4940,12 +4946,12 @@ loginOtpFlow?.authChanged();
 
 // 토큰 갱신과 사용자 메타데이터 변경은 현재 세션 정보만 교체한다.
 // 전체 조합원 대시보드는 최초 세션 또는 실제 로그인 때만 준비한다.
-if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+if (!changingAccount && (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED')) {
 return;
 }
 
 const authUserId = String(session.user?.id || '').trim();
-const shouldBootPortal = event === 'INITIAL_SESSION' || event === 'SIGNED_IN';
+const shouldBootPortal = changingAccount || event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'PAGE_RESTORED';
 if (!shouldBootPortal) return;
 if (
 authUserId &&
@@ -4957,7 +4963,13 @@ return;
 // [로그인 상태] -> 데이터 로드 시작
 // 주의: 여기서 바로 showOnly('dashboardSection') 하지 않음.
 // 데이터가 텅 빈 화면이 보일 수 있으므로 loadDashboardData 완료 후 보여줌.
-handleLoginSuccess(session.user);
+if (changingAccount && event !== 'PAGE_RESTORED') {
+ const generation=portalBootGeneration;
+ setTimeout(()=>{
+  if(generation===portalBootGeneration && curAuth?.id===authUserId && portalBootReadyUserId!==authUserId)
+   void handleLoginSuccess(curAuth);
+ },0);
+} else handleLoginSuccess(session.user);
 } else {
 curAuth = null;
 showLoading(false);
@@ -4978,8 +4990,7 @@ return;
 hidePortalRetryState();
 showOnly('loginSection'); 
 }
-});
-});
+}
 
 function readPortalEntryRpc(name, params, signal) {
 return ERPReadDeadline.run(deadline => ERPReadDeadline.query(_supabase.rpc(name, params), deadline), {signal});
@@ -4991,6 +5002,22 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 }
 
 function invalidatePortalBootIdentity() {
+if (curAuth?.id || curMem?.id || portalBootRun) {
+ window.CoopDialog?.cancelAll?.(window);
+ showModal.noticeCleanup?.(false);
+ closeCustomModal();
+ document.getElementById('customModalMsg')?.replaceChildren();
+ for (const id of ['btnModalYes','btnModalNo']) document.getElementById(id).onclick = null;
+ clearPortalExpandedHistory();
+ resetPortalCoopOverview();
+ renderPortalPendingApplications([]);
+ ++portalDirectRevision;
+ portalDocumentRoles=[];
+ portalDeferredViews?.badgeStage?.remove();portalDeferredViews=null;
+ document.getElementById('profileListMenu')?.replaceChildren();
+ document.getElementById('headerLogoutBtn')?.classList.add('hidden');
+ try { sessionStorage.removeItem('lastActiveProfile');sessionStorage.removeItem('activeMemberType'); } catch {}
+}
 resetPortalHall();
 resetMeetingQuickCards();
 ++portalBootGeneration;
@@ -5014,26 +5041,40 @@ invalidatePortalProfileDirectoryRead(true);
 invalidateIncomingConnects();
 }
 
-window.addEventListener('pageshow', async event => {
-// Normal entry uses INITIAL_SESSION. Recheck only on a page-cache restore.
-if (!event.persisted || !_supabase || portalBootInProgress || hasPortalAuthenticatedUser()) return;
-const revision = portalBootGeneration;
-const current = () => revision === portalBootGeneration && !portalBootInProgress && !hasPortalAuthenticatedUser();
-try {
-const { data: { session } } = await _supabase.auth.getSession();
-if (!current()) return;
-if (session?.user) {
-handleLoginSuccess(session.user);
-return;
-}
-} catch (e) {
-CoopSafeLog.warn("pageshow session check failed:", e);
-}
-if (!current()) return;
-resetPortalRetryState();
-showOnly('loginSection');
-showLoading(false);
+// A cached document can miss the other tab's auth notification while frozen.
+window.addEventListener('pagehide',event=>{
+ if(!event.persisted)return;
+ portalRestorePending=null;
+ document.documentElement.hidden=true;
 });
+window.addEventListener('pageshow',event=>{
+ if(event.persisted)void restorePortalSession();
+});
+async function restorePortalSession(){
+ if(portalRestorePending)return;
+ const request=portalRestorePending={generation:portalBootGeneration};
+ const current=()=>request===portalRestorePending&&request.generation===portalBootGeneration;
+ try{
+  const {data,error}=await ERPReadDeadline.run(()=>_supabase.auth.getSession());
+  if(!current())return;
+  if(error)throw error;
+  const session=data?.session;
+  if(session?.user?.id&&session.user.id===curAuth?.id)return;
+  await applyPortalSession('PAGE_RESTORED',session?.user?.id?session:null);
+ }catch(error){
+  if(!current())return;
+  await applyPortalSession('PAGE_RESTORED',null);
+  if(request!==portalRestorePending||curAuth?.id)return;
+  portalRestoreRetry=true;
+  resetPortalRetryState();
+  document.getElementById('portalRetryPanel')?.classList.add('show');
+ }finally{
+  if(request===portalRestorePending){
+   portalRestorePending=null;
+   document.documentElement.hidden=false;
+  }
+ }
+}
 
 // =========================================================================
 // 2. 로그인 & 데이터 로드
@@ -5740,6 +5781,7 @@ window.location.replace(destination);
 		}
 
 		async function retryPortalBoot() {
+if (portalRestoreRetry) return restorePortalSession();
 if (portalProfileSaving) return;
 const retryRevision = ++portalProfileRetryRevision;
 const retryActor = String(curAuth?.id || '');
@@ -7025,6 +7067,12 @@ card.hidden = !rows.length;
 }
 
 function clearPortalExpandedHistory() {
+document.getElementById('historyModalOverlay').style.display='none';
+for(const id of ['historyModalList','historyModalTitle','historyModalSummary']){
+ const node=document.getElementById(id);
+ if(node){portalHistoryViews.delete(node);node.replaceChildren();}
+}
+globalHistoryData={};globalAssetSummary={};globalHistoryMeta={limit:MEMBER_DASHBOARD_HISTORY_LIMIT,counts:{}};
 portalExpandedHistory?.cancel?.();
 portalExpandedHistory = null;
 portalRecentApplications = [];
