@@ -24,7 +24,7 @@ Change: 2026-12-13 - 출자금 증감 표시와 활동 내역 조회·재시도 
   <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous"></script>
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram.js?v=20261012-1-uimodal-20261013-1" integrity="sha384-pqNzsczGMzp/QkjuEjNRMCrkSSUMaWylbqPaLTuTKaId1xcs/EtSWWZhMfm9xAYP" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram.js?v=cf-ce9e209cdba9ca13a474be881396f614" integrity="sha384-s+omZ1SQJsPFxcDp5tWFRLEyJWADIkdzfMChygnEDv+DTAV3SlrWCRzDxWL4TSQI" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information.js?v=cf-4fa85371f947ad52252e736cecd1b7d2" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopBankChoices" src="shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopApplicationNotice" src="shared/application_retention_notice.js?v=1.1.0" integrity="sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d" crossorigin="anonymous"></script>
@@ -34,7 +34,7 @@ Change: 2026-12-13 - 출자금 증감 표시와 활동 내역 조회·재시도 
   <script data-group="badges" data-export="Badges" src="badges.js?v=20260828-1" integrity="sha384-1rg/g0XlnPPTcwq3o0BggC/YYuhRJSlXa7lfmKtsX/8VdcKNQYHDhcgTa+/bt1kz" crossorigin="anonymous"></script>
   <script data-group="capital" data-export="CoopMemberCapital" src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
   <script data-group="capital" data-export="ERPNumberInput" src="/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous"></script>
-  <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-e4f7a3db7f1a3dbce7039dcb95ff8568" crossorigin="anonymous" integrity="sha384-jNeMRSuANqbMlubVwgcSOKhR2C9bBodiv/9vIdc5hG/Z5avXthEDVaVBsth8igEE"></script>
+  <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-bd0bbd1c55f982376623d5edec20ee20" crossorigin="anonymous" integrity="sha384-nz0fY1jrD276zxfuxfGL/LBIvyIUJzyeYRbkn5AtMLzu5RGWFBxR7vCh/46Fs50a"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
     <script>console.log('[Version] v1.0.314 | membermanage.html');</script>
@@ -6533,6 +6533,7 @@ if (typeof clearMemberReferralPanels === 'function') clearMemberReferralPanels()
 window.PortalLoginToolRecovery?.cancel();
 portalIdentityClaim?.suspend();
 if (portalProfileSaving || portalApplicationWritePending || portalPartnerWritePending || window.PortalBoardEditor?.busy()) return false;
+if (options.profileSwitch || (curMem && String(curMem.id)!==String(uuid))) window.MemberTelegramConnection?.clear();
 resetMeetingQuickCards();
 invalidateMemberEducationPilot();
 loadMemberCapitalRules.cancel?.();

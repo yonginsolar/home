@@ -31,7 +31,7 @@ Change: Resolve public-host staff review for the linked minute only.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명</title>
-    <script>console.log('[Version] v1.2.46 | minutes_sign.html');</script>
+    <script>console.log('[Version] v1.2.47 | minutes_sign.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -409,7 +409,8 @@ Change: Resolve public-host staff review for the linked minute only.
             </div>
             <div id="signatureTelegramHelpText" class="signature-telegram-help">서명건이 열리면 Telegram 개인 DM으로 바로 안내를 받을 수 있습니다.</div>
             <div class="signature-telegram-actions">
-                <button class="btn-sign" type="button" id="btnSignatureTelegramConnect" onclick="openSignatureTelegramConnect()">Telegram 연결</button>
+                <button class="btn-sign" type="button" id="btnSignatureTelegramConnect" style="display:none;" onclick="openSignatureTelegramConnect()">Telegram 연결</button>
+                <button class="btn-outline" type="button" id="btnSignatureTelegramRefresh" style="display:none;" onclick="refreshSignatureTelegram()">연결 확인</button>
                 <button class="btn-outline" type="button" id="btnSignatureTelegramCopyLink" style="display:none;" onclick="copySignatureTelegramConnectLink()">봇 링크 복사</button>
                 <button class="btn-outline" type="button" id="btnSignatureTelegramCopyStart" style="display:none;" onclick="copySignatureTelegramConnectCommand()">연결 명령 복사</button>
                 <button class="btn-outline" type="button" id="btnSignatureTelegramDisconnect" style="display:none;" onclick="disconnectSignatureTelegramLink()">연결 해제</button>
@@ -735,7 +736,7 @@ Change: Resolve public-host staff review for the linked minute only.
         supabase.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT' || (myAuthId && session?.user?.id !== myAuthId)) {
                 signatureChoice.clear(); myAuthId=null; detailRequestVersion++;
-                stopSignListRead();telegramLinkRead++;
+                stopSignListRead();resetSignatureTelegram();telegramPanel.open=false;telegramPanel.classList.add('hidden');
                 signListRows=[];myAssignedMemberDocuments.clear();
                 clearLinkedMinute();
                 myOfficialRows=[];myOfficialIds=[];myOfficialId=null;mySealUrl=null;
@@ -1123,6 +1124,34 @@ Change: Resolve public-host staff review for the linked minute only.
             toast.classList.add('show');
             setTimeout(() => toast.classList.remove('show'), 1800);
         }
+        const telegramPanel=document.getElementById('signature-telegram-panel');
+        let telegramBusy=false,telegramFallback=0,telegramReadController=null;
+        function resetSignatureTelegram(){
+            ++telegramLinkRead;
+            clearTimeout(telegramFallback);
+            telegramReadController?.abort();telegramReadController=null;
+            telegramBusy=false;
+            signatureTelegramConnectUrl=signatureTelegramConnectCommand=signatureTelegramConnectCode='';
+            for(const btn of telegramPanel.querySelectorAll('button'))btn.style.display='none';
+            document.getElementById('signatureTelegramStatusBadge').textContent='미확인';
+            document.getElementById('signatureTelegramHelpText').textContent='';
+            document.getElementById('signatureTelegramMeta').textContent='';
+        }
+        function signatureTelegramVisible(){
+            return myAuthId&&signListAccessCurrent()&&!window.frameElement?.hidden&&telegramPanel.open
+                &&!telegramPanel.classList.contains('hidden')&&myOfficialIds.length
+                &&!myOfficialRows.some(r=>r?.is_external_director===true)&&!window.ExpoRuntimeBridge;
+        }
+        telegramPanel.addEventListener('toggle',()=>{
+            if(telegramPanel.open){if(signatureTelegramVisible())void loadSignatureTelegramLinkStatus();}
+            else if(myOfficialIds.length&&!window.ExpoRuntimeBridge)resetSignatureTelegram();
+        });
+        document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(telegramFallback);});
+        if(window.frameElement)new MutationObserver(()=>{
+            if(window.frameElement.hidden){if(myOfficialIds.length&&!window.ExpoRuntimeBridge)resetSignatureTelegram();}
+            else if(signatureTelegramVisible())void loadSignatureTelegramLinkStatus();
+        }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
+        window.addEventListener('pageshow',e=>{if(e.persisted&&!linkedMinute&&signatureTelegramVisible())void loadSignatureTelegramLinkStatus();});
         function renderSignatureTelegramLinkStatus(status = {}) {
             const section = document.getElementById('signature-telegram-panel');
             const badge = document.getElementById('signatureTelegramStatusBadge');
@@ -1210,58 +1239,74 @@ Change: Resolve public-host staff review for the linked minute only.
                 renderSignatureTelegramLinkStatus({ enabled: false, linked: false });
                 return;
             }
-            const owner=myAuthId, ticket=++telegramLinkRead;
-            const current=()=>ticket===telegramLinkRead&&owner&&owner===myAuthId&&signListAccessCurrent()&&!window.frameElement?.hidden;
-            try {
-                const { data, error } = await window.ERPReadDeadline.run(signal=>
-                    window.ERPReadDeadline.query(supabase.rpc('signature_get_telegram_link_status'),signal));
-                if(!current())return;
-                if (error) throw error;
-                renderSignatureTelegramLinkStatus(data || {});
-            } catch (error) {
-                if(!current())return;
-                console.warn('signature telegram link status load failed:', error?.message || error);
-                renderSignatureTelegramLinkStatus({ enabled: false, linked: false });
-            }
+            return signatureTelegramAction('status');
         } // End of loadSignatureTelegramLinkStatus
-
-        async function openSignatureTelegramConnect() {
-            try {
-                const { data, error } = await supabase.rpc('signature_issue_my_telegram_link_request');
-                if (error) throw error;
-                signatureTelegramConnectUrl = String(data?.connect_url || '').trim();
-                signatureTelegramConnectCommand = String(data?.connect_command || '').trim();
-                signatureTelegramConnectCode = String(data?.connect_code || '').trim();
-                const botUsername = String(data?.bot_username || '').trim();
-                const connectToken = String(data?.token || '').trim();
-                const telegramAppUrl = (botUsername && connectToken)
-                    ? `tg://resolve?domain=${encodeURIComponent(botUsername)}&start=${encodeURIComponent(connectToken)}`
-                    : '';
-                renderSignatureTelegramLinkStatus(
-                    await supabase.rpc('signature_get_telegram_link_status')
-                        .then((result) => result.data || { enabled: true, linked: false, bot_username: botUsername })
-                        .catch(() => ({ enabled: true, linked: false, bot_username: botUsername })),
-                );
-                const meta = document.getElementById('signatureTelegramMeta');
-                if (meta) {
-                    meta.textContent = botUsername
-                        ? `봇 화면을 열었습니다. Telegram에서 시작 버튼을 눌러 연결해 주세요. 링크가 안 열리면 Telegram에서 @${botUsername} 봇을 검색해 직접 추가한 뒤 연결 명령을 붙여넣어도 됩니다. 연결 코드: ${signatureTelegramConnectCode || '-'} / 만료 시각: ${String(data?.expires_at || '').replace('T', ' ').replace('Z', '')}. 연결이 완료되면 이후 새 서명 요청을 Telegram으로 바로 받을 수 있습니다.`
-                        : `봇 화면을 열었습니다. Telegram에서 시작 버튼을 눌러 연결해 주세요. 링크가 안 열리면 Telegram에서 봇 이름을 검색해 직접 추가한 뒤 연결 명령을 붙여넣어도 됩니다. 연결 코드: ${signatureTelegramConnectCode || '-'} / 만료 시각: ${String(data?.expires_at || '').replace('T', ' ').replace('Z', '')}. 연결이 완료되면 이후 새 서명 요청을 Telegram으로 바로 받을 수 있습니다.`;
+        async function signatureTelegramAction(action) {
+            if(telegramBusy||!signatureTelegramVisible())return;
+            const ticket=++telegramLinkRead,owner=myAuthId;
+            const current=()=>ticket===telegramLinkRead&&owner===myAuthId&&signatureTelegramVisible();
+            telegramBusy=true;
+            clearTimeout(telegramFallback);
+            const refresh=document.getElementById('btnSignatureTelegramRefresh');
+            const badge=document.getElementById('signatureTelegramStatusBadge');
+            const help=document.getElementById('signatureTelegramHelpText');
+            const meta=document.getElementById('signatureTelegramMeta');
+            const buttons=telegramPanel.querySelectorAll('button');
+            for(const button of buttons)button.disabled=true;
+            const read=async name=>window.ERPReadDeadline.run(signal=>
+                window.ERPReadDeadline.query(supabase.rpc(name),signal),{signal:telegramReadController?.signal});
+            let issueFailed=false;
+            try{
+                if(action==='connect'){
+                    signatureTelegramConnectUrl=signatureTelegramConnectCommand=signatureTelegramConnectCode='';
+                    try{
+                        const {data,error}=await read('signature_issue_my_telegram_link_request');
+                        if(!current())return;
+                        const name=String(data?.bot_username||''),code=String(data?.token||'');
+                        if(error||!/^S\d{6}$/.test(code)||!/^\w{5,32}$/.test(name)||data.connect_url!=='https://t.me/'+name+'?start='+code)throw Error();
+                        const url=signatureTelegramConnectUrl=data.connect_url;
+                        signatureTelegramConnectCommand=data.connect_command||'';
+                        signatureTelegramConnectCode=code;
+                        renderSignatureTelegramLinkStatus({enabled:true,linked:false,bot_username:name});
+                        meta.textContent='@'+name+'에서 시작을 누른 뒤 연결 확인을 눌러 주세요. 연결 코드: '+code;
+                        if(document.hidden)return;
+                        telegramFallback=setTimeout(()=>{
+                            if(current()&&!document.hidden&&url===signatureTelegramConnectUrl)window.open(url,'_blank','noopener');
+                        },900);
+                        window.location.href='tg://resolve?domain='+name+'&start='+code;
+                        return;
+                    }catch{issueFailed=true;}
                 }
-                document.getElementById('btnSignatureTelegramCopyLink')?.style.setProperty('display', 'inline-flex');
-                document.getElementById('btnSignatureTelegramCopyStart')?.style.setProperty('display', 'inline-flex');
-                if (telegramAppUrl) {
-                    window.location.href = telegramAppUrl;
-                    setTimeout(function openTelegramWebFallback() {
-                        if (signatureTelegramConnectUrl) window.open(signatureTelegramConnectUrl, '_blank', 'noopener');
-                    }, 900);
-                } else if (signatureTelegramConnectUrl) {
-                    window.open(signatureTelegramConnectUrl, '_blank', 'noopener');
+                if(action==='disconnect'){
+                    signatureTelegramConnectUrl=signatureTelegramConnectCommand=signatureTelegramConnectCode='';
+                    await read('signature_disconnect_my_telegram_link').catch(()=>null);
                 }
-            } catch (error) {
-                showToast('Telegram 연결 링크 생성 실패: ' + (error?.message || error));
+                if(!current())return;
+                badge.className='signature-telegram-badge';
+                badge.textContent='확인 중';help.textContent='';meta.textContent='';
+                for(const button of buttons)if(button!==refresh)button.style.display='none';
+                telegramReadController=new AbortController();
+                const {data,error}=await read('signature_get_telegram_link_status');
+                if(!current())return;
+                if(error||typeof data?.linked!=='boolean')throw Error();
+                if(!data.enabled)signatureTelegramConnectUrl=signatureTelegramConnectCommand=signatureTelegramConnectCode='';
+                renderSignatureTelegramLinkStatus(data);
+                if(issueFailed&&!data.linked)showToast('Telegram 연결 링크를 확인하지 못했습니다.');
+                if(action==='disconnect')showToast(data.linked?'Telegram 연결이 유지되고 있습니다.':'Telegram 연결을 해제했습니다.');
+            }catch{
+                if(!current())return;
+                badge.textContent='확인 실패';
+                help.textContent='연결 상태를 불러오지 못했습니다. 연결 확인을 눌러 주세요.';
+            }finally{
+                if(ticket===telegramLinkRead){
+                    telegramBusy=false;telegramReadController=null;
+                    refresh.style.display='inline-flex';
+                    for(const button of buttons)if(button.id!=='btnSignatureTelegramConnect')button.disabled=false;
+                }
             }
-        } // End of openSignatureTelegramConnect
+        }
+        window.refreshSignatureTelegram=()=>signatureTelegramAction('status');
+        function openSignatureTelegramConnect(){return signatureTelegramAction('connect');}
         window.openSignatureTelegramConnect = openSignatureTelegramConnect;
 
         async function copySignatureTelegramConnectCommand() {
@@ -1292,19 +1337,7 @@ Change: Resolve public-host staff review for the linked minute only.
         } // End of copySignatureTelegramConnectLink
         window.copySignatureTelegramConnectLink = copySignatureTelegramConnectLink;
 
-        async function disconnectSignatureTelegramLink() {
-            try {
-                const { data, error } = await supabase.rpc('signature_disconnect_my_telegram_link');
-                if (error) throw error;
-                signatureTelegramConnectUrl = '';
-                signatureTelegramConnectCommand = '';
-                signatureTelegramConnectCode = '';
-                await loadSignatureTelegramLinkStatus();
-                showToast(data ? 'Telegram 연결을 해제했습니다.' : '해제할 Telegram 연결이 없습니다.');
-            } catch (error) {
-                showToast('Telegram 연결 해제 실패: ' + (error?.message || error));
-            }
-        } // End of disconnectSignatureTelegramLink
+        function disconnectSignatureTelegramLink(){return signatureTelegramAction('disconnect');}
         window.disconnectSignatureTelegramLink = disconnectSignatureTelegramLink;
 
         function buildListHeader() {
@@ -1534,7 +1567,10 @@ Change: Resolve public-host staff review for the linked minute only.
                 && !window.ExpoRuntimeBridge && new URLSearchParams(location.search).get('review') === '1';
             if (documentOnlyReview) {
                 document.querySelector('#detail-panel .btn-back')?.setAttribute('hidden','');
-            } else if (!myOfficialRows.some(row => row?.is_external_director === true)) void loadSignatureTelegramLinkStatus();
+            } else if (!myOfficialRows.some(row => row?.is_external_director === true)) {
+                if (window.ExpoRuntimeBridge || !myOfficialIds.length) void loadSignatureTelegramLinkStatus();
+                else telegramPanel.classList.remove('hidden');
+            }
             return true;
         }
 
@@ -1673,7 +1709,7 @@ Change: Resolve public-host staff review for the linked minute only.
         }
 
         window.addEventListener('pagehide',()=>{
-            stopSignListRead();telegramLinkRead++;
+            stopSignListRead();if(myOfficialIds.length&&!window.ExpoRuntimeBridge)resetSignatureTelegram();
             if (linkedMinute) {
                 detailRequestVersion++;signatureDisplayVersion++;signatureChoice.clear();
                 document.getElementById('detail-panel').classList.add('hidden');

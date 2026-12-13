@@ -10,10 +10,10 @@ const PROFILE = Object.freeze({
 const SOURCE = 'https://minho-kim.github.io/hwaseong-solar-monitor/';
 // Origin cache key for the published JS. Keep in sync with the pinned
 // monitor release; do not pass the visitor's search, headers or cookies.
-const MONITOR_SCRIPT_BUILD = 'adb6b35119b465f7c52188f5d158ea40f248f3af';
+const MONITOR_SCRIPT_BUILD = 'af914c1e30d38d5279b4b5ca4863cccfa0d31c70';
 // Keep the previous HTML's cache key while Pages and the edge roll over.
-const PREVIOUS_SCRIPT_VERSION = 'cf-267195c9a0cf69617404304d00bfbc9a';
-const PREVIOUS_SCRIPT_BUILD = '2c0d334f8e6fad71440f0edc6e0222270892e8a0';
+const PREVIOUS_SCRIPT_VERSION = 'cf-40087108980355fa4c5eeec5bbce8488';
+const PREVIOUS_SCRIPT_BUILD = 'adb6b35119b465f7c52188f5d158ea40f248f3af';
 const FILES = new Map([
   ['/', 'index.html'], ['/app.js', 'app.js'], ['/styles.css', 'styles.css'],
   ['/favicon.svg', 'favicon.svg'], ['/manifest.webmanifest', 'manifest.webmanifest']

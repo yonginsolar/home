@@ -119,7 +119,7 @@
     monitor.target='_blank';monitor.rel='noopener noreferrer';monitor.dataset.kind='materials';
     details.append(el('summary','개별 발전소 상세 보기'),list);
     root.replaceChildren(heading,summary,context,details,monitor);root.hidden=true;
-    let scope='',loaded=false,run=null,scheduled=false;
+    let scope='',loaded=false,run=null,scheduled=false,detailsKey='';
     const current=()=>root.isConnected&&!root.closest('[hidden],[inert]')&&isCurrent();
     function suspend(){
       const previous=run;run=null;
@@ -150,9 +150,12 @@
     }
     function update(plants,key){
       const nextSchedule=plants?.half_hour===true;
-      if(key!==scope||!plants?.count||scheduled!==nextSchedule){
-        scheduled=nextSchedule;
-        suspend();details.open=false;loaded=false;list.replaceChildren();scope=key;
+      const changedScope=key!==scope||!plants?.count;
+      const nextKey=JSON.stringify([nextSchedule,plants?.count,plants?.operating,plants?.preparing,plants?.total_kw,plants?.representative]);
+      if(changedScope||detailsKey!==nextKey){
+        scheduled=nextSchedule;detailsKey=nextKey;
+        suspend();if(changedScope)details.open=false;
+        loaded=false;list.replaceChildren();scope=key;
       }
       root.hidden=!plants?.count;
       if(root.hidden){

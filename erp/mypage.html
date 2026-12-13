@@ -11,7 +11,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.19 | mypage.html');</script>
+<script>console.log('[Version] v1.1.20 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1430,13 +1430,58 @@ return null;
 }
 }
 
+let myTelegramOp=null, myTelegramFallback=0;
+function myTelegramCurrent(){
+ return mypageDataAuthorized&&isMypageDataVisible()&&!window.frameElement?.hidden&&document.getElementById('tabInfo')?.classList.contains('active');
+}
+function clearMyTelegramLink(){
+ clearTimeout(myTelegramFallback);
+ mypageTelegramConnectUrl='';mypageTelegramConnectCommand='';
+ for(const key of ['CopyLink','CopyStart'])document.getElementById('btnTelegram'+key)?.classList.add('hidden');
+}
+function stopMyTelegram(){
+ clearTimeout(myTelegramFallback);
+ if(myTelegramOp||mypageTelegramConnectUrl||mypageSectionLoads.get('telegram')?.pending){
+   mypageSectionLoads.delete('telegram');
+   myTelegramOp=null;
+   clearMyTelegramLink();
+ }
+}
+function myTelegramStart(button){
+ if(!myTelegramCurrent()||myTelegramOp||mypageSectionLoads.get('telegram')?.pending||button?.disabled)return null;
+ const owner=getMypageDataOwner();
+ const op={current:()=>op===myTelegramOp&&myTelegramCurrent()&&owner===getMypageDataOwner()};
+ myTelegramOp=op;
+ for(const id of ['btnTelegramRefresh','btnTelegramDisconnect'])document.getElementById(id).disabled=true;
+ if(button)button.disabled=true;
+ op.finish=()=>{
+   if(myTelegramOp!==op)return;
+   myTelegramOp=null;
+   if(button)button.disabled=false;
+   for(const id of ['btnTelegramRefresh','btnTelegramDisconnect'])document.getElementById(id).disabled=false;
+ };
+ return op;
+}
+function refreshMyTelegram(){
+ if(!myTelegramCurrent()||myTelegramOp||mypageSectionLoads.get('telegram')?.pending)return;
+ clearTimeout(myTelegramFallback);
+ mypageSectionLoads.delete('telegram');
+ return ensureMypageSection('telegram');
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(myTelegramFallback);});
+document.getElementById('tab-info-btn')?.addEventListener('hide.bs.tab',stopMyTelegram);
+window.addEventListener('pagehide',stopMyTelegram);
+window.addEventListener('pageshow',event=>{if(event.persisted&&myTelegramCurrent())void ensureMypageSection('telegram');});
+if(window.frameElement)new MutationObserver(()=>{if(window.frameElement.hidden)stopMyTelegram();else if(myTelegramCurrent())void ensureMypageSection('telegram');})
+ .observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
+
 function ensureTelegramConnectUi(){
 const root=document.getElementById('mypageTelegramRoot');
 if(!root||document.getElementById('mypageTelegramConnectSection')) return;
 const section=document.createElement('div');
 section.id='mypageTelegramConnectSection';
 section.className='mypage-telegram-section';
-section.innerHTML=`<div class="telegram-connect-card"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="fw-bold m-0">🤖 Telegram 연결</h6><span class="badge bg-secondary" id="telegramConnectStatusBadge">미확인</span></div><div class="small text-muted mb-2" id="telegramConnectHelpText">결재 알림을 Telegram 개인 DM으로 받을 수 있습니다.</div><div class="d-flex flex-wrap gap-2 mb-2"><button class="btn btn-sm btn-outline-primary" type="button" id="btnTelegramConnect" onclick="openMypageTelegramConnect()">Telegram 연결</button><button class="btn btn-sm btn-outline-secondary hidden" type="button" id="btnTelegramCopyLink" onclick="copyMypageTelegramConnectLink()">봇 링크 복사</button><button class="btn btn-sm btn-outline-secondary hidden" type="button" id="btnTelegramCopyStart" onclick="copyMypageTelegramConnectCommand()">연결 명령 복사</button><button class="btn btn-sm btn-outline-success hidden" type="button" id="btnTelegramTest" onclick="sendMypageTelegramTestMessage()">테스트 메시지</button><button class="btn btn-sm btn-outline-danger hidden" type="button" id="btnTelegramDisconnect" onclick="disconnectMypageTelegramLink()">연결 해제</button></div><div class="small text-muted" id="telegramConnectMeta">1. Telegram 연결을 누르면 봇 화면이 열립니다. 2. Telegram에서 START BOT을 누르면 연결이 완료됩니다. 3. 자동 연결이 안 되면 연결 명령 복사를 눌러 Telegram 대화창에 그대로 붙여넣어 주세요.</div></div>`;
+section.innerHTML=`<div class="telegram-connect-card"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="fw-bold m-0">🤖 Telegram 연결</h6><span class="badge bg-secondary" id="telegramConnectStatusBadge">미확인</span></div><div class="small text-muted mb-2" id="telegramConnectHelpText">결재 알림을 Telegram 개인 DM으로 받을 수 있습니다.</div><div class="d-flex flex-wrap gap-2 mb-2"><button class="btn btn-sm btn-outline-primary" type="button" id="btnTelegramConnect" onclick="openMypageTelegramConnect()">Telegram 연결</button><button class="btn btn-sm btn-outline-secondary" type="button" id="btnTelegramRefresh" onclick="refreshMyTelegram()">연결 확인</button><button class="btn btn-sm btn-outline-secondary hidden" type="button" id="btnTelegramCopyLink" onclick="copyMypageTelegramConnectLink()">봇 링크 복사</button><button class="btn btn-sm btn-outline-secondary hidden" type="button" id="btnTelegramCopyStart" onclick="copyMypageTelegramConnectCommand()">연결 명령 복사</button><button class="btn btn-sm btn-outline-success hidden" type="button" id="btnTelegramTest" onclick="sendMypageTelegramTestMessage()">테스트 메시지</button><button class="btn btn-sm btn-outline-danger hidden" type="button" id="btnTelegramDisconnect" onclick="disconnectMypageTelegramLink()">연결 해제</button></div><div class="small text-muted" id="telegramConnectMeta">1. Telegram 연결을 누르면 봇 화면이 열립니다. 2. Telegram에서 START BOT을 누르면 연결이 완료됩니다. 3. 자동 연결이 안 되면 연결 명령 복사를 눌러 Telegram 대화창에 그대로 붙여넣어 주세요.</div></div>`;
 root.appendChild(section);
 } // End of ensureTelegramConnectUi
 
@@ -1464,6 +1509,7 @@ if(helpEl) helpEl.textContent=summary?.count>0?`승인 완료 문서 ${summary.c
 
 function renderExpoMypageTelegram(){
 ensureTelegramConnectUi();
+document.getElementById('btnTelegramRefresh').hidden=true;
 const badge=document.getElementById('telegramConnectStatusBadge'),help=document.getElementById('telegramConnectHelpText'),meta=document.getElementById('telegramConnectMeta'),button=document.getElementById('btnTelegramConnect');
 if(!badge||!help||!meta||!button)return;
 badge.className='badge bg-info text-dark';badge.textContent='시연 안내';
@@ -1492,6 +1538,7 @@ const enabled=!!statusData?.enabled;
 const linked=!!statusData?.linked;
 const botUsername=String(statusData?.bot_username||'').trim();
 const maskedChat=String(statusData?.chat_id_masked||'').trim();
+if(!enabled||!botUsername||linked){mypageTelegramConnectUrl='';mypageTelegramConnectCommand='';}
 connectBtn.disabled=!enabled||!botUsername||linked;
 copyBtn.classList.toggle('hidden',!mypageTelegramConnectUrl);
 copyCommandBtn.classList.toggle('hidden',!mypageTelegramConnectCommand);
@@ -1539,6 +1586,11 @@ async function loadMypageTelegramLinkStatus(isCurrent=()=>true){
 ensureTelegramConnectUi();
 if(window.ExpoRuntimeBridge){if(!isCurrent())return false;renderExpoMypageTelegram();return true;}
 const badge=document.getElementById('telegramConnectStatusBadge');
+const refresh=document.getElementById('btnTelegramRefresh');
+document.getElementById('btnTelegramConnect').after(refresh);
+refresh.textContent='연결 확인';
+refresh.disabled=true;
+document.getElementById('btnTelegramDisconnect').disabled=false;
 badge.className='badge bg-secondary';
 badge.textContent='확인 중';
 document.getElementById('telegramConnectHelpText').textContent='연결 상태를 확인하고 있습니다.';
@@ -1547,47 +1599,45 @@ document.getElementById('btnTelegramConnect').disabled=true;
 for(const id of ['btnTelegramTest','btnTelegramDisconnect','btnTelegramCopyLink','btnTelegramCopyStart'])document.getElementById(id).classList.add('hidden');
 try{
 const {data,error}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_get_telegram_link_status').abortSignal(signal));
-if(error||!data)throw error||new Error('TELEGRAM_STATUS_UNAVAILABLE');
+if(error||typeof data?.linked!=='boolean')throw Error('TELEGRAM_STATUS_UNAVAILABLE');
 if(!isCurrent())return false;
 renderMypageTelegramLinkStatus(data||{});
 return true;
 }catch(error){
 if(!isCurrent())return false;
 document.getElementById('telegramConnectStatusBadge').textContent='확인 실패';
-document.getElementById('telegramConnectHelpText').innerHTML='연결 상태를 불러오지 못했습니다. <button type="button" class="btn btn-sm btn-outline-secondary" onclick="ensureMypageSection(\'telegram\')">다시 불러오기</button>';
-CoopSafeLog.warn("telegram link status load failed:", error?.message||error);
+refresh.textContent='다시 불러오기';
+document.getElementById('telegramConnectHelpText').replaceChildren('연결 상태를 불러오지 못했습니다. ',refresh);
 return false;
-}
+}finally{if(isCurrent())document.getElementById('btnTelegramRefresh').disabled=false;}
 } // End of loadMypageTelegramLinkStatus
 
 async function openMypageTelegramConnect(){
-if(window.ExpoRuntimeBridge)return showExpoMypageTelegramHelp();
-try{
-const {data,error}=await _supabase.rpc('erp_issue_my_telegram_link_request');
-if(error) throw error;
-mypageTelegramConnectUrl=String(data?.connect_url||'').trim();
-if(!mypageTelegramConnectUrl) throw new Error('TELEGRAM_CONNECT_URL_MISSING');
-const botUsername=String(data?.bot_username||'').trim();
-const connectCommand=String(data?.connect_command||'').trim();
-const connectCode=String(data?.connect_code||'').trim();
-const connectToken=String(data?.token||'').trim();
-const telegramAppUrl=(botUsername&&connectToken)?`tg://resolve?domain=${encodeURIComponent(botUsername)}&start=${encodeURIComponent(connectToken)}`:'';
-mypageTelegramConnectCommand=connectCommand||'';
-renderMypageTelegramLinkStatus(await _supabase.rpc('erp_get_telegram_link_status').then((result)=>result.data||{}).catch(()=>({enabled:true,linked:false,bot_username:String(data?.bot_username||'').trim()})));
-document.getElementById('telegramConnectMeta').textContent=botUsername?`봇 화면을 열었습니다. Telegram에서 시작 버튼을 눌러 연결해 주세요. 링크가 안 열리면 Telegram에서 @${botUsername} 봇을 검색해 직접 추가한 뒤 연결 명령을 붙여넣어도 됩니다. 연결 코드: ${connectCode||'-'} / 만료 시각: ${String(data?.expires_at||'').replace('T',' ').replace('Z','')}.`:`봇 화면을 열었습니다. Telegram에서 시작 버튼을 눌러 연결해 주세요. 링크가 안 열리면 Telegram에서 봇 이름을 검색해 직접 추가한 뒤 연결 명령을 붙여넣어도 됩니다. 연결 코드: ${connectCode||'-'} / 만료 시각: ${String(data?.expires_at||'').replace('T',' ').replace('Z','')}.`;
-document.getElementById('btnTelegramCopyLink')?.classList.remove('hidden');
-document.getElementById('btnTelegramCopyStart')?.classList.remove('hidden');
-if(telegramAppUrl){
-window.location.href=telegramAppUrl;
-setTimeout(function openTelegramWebFallback(){
-window.open(mypageTelegramConnectUrl,'_blank','noopener');
-},900);
-}else{
-window.open(mypageTelegramConnectUrl,'_blank','noopener');
-}
-}catch(error){
-showAlert('Telegram 연결 링크 생성 실패: '+(error?.message||error));
-}
+ if(window.ExpoRuntimeBridge)return showExpoMypageTelegramHelp();
+ const op=myTelegramStart(document.getElementById('btnTelegramConnect'));
+ if(!op)return;
+ clearMyTelegramLink();
+ try{
+  const {data,error}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_issue_my_telegram_link_request').abortSignal(signal));
+  if(!op.current()||document.hidden)return;
+  const name=String(data?.bot_username||''),code=String(data?.token||'');
+  if(error||!/^\d{6}$/.test(code)||!/^\w{5,32}$/.test(name)||data.connect_url!=='https://t.me/'+name+'?start='+code)throw Error();
+  const url=mypageTelegramConnectUrl=data.connect_url;
+  mypageTelegramConnectCommand=data.connect_command||'';
+  document.getElementById('telegramConnectMeta').textContent='@'+name+'에서 시작을 누른 뒤 연결 확인을 눌러 주세요. 연결 코드: '+code;
+  document.getElementById('btnTelegramCopyLink').classList.remove('hidden');
+  document.getElementById('btnTelegramCopyStart').classList.toggle('hidden',!mypageTelegramConnectCommand);
+  const owner=getMypageDataOwner();
+  myTelegramFallback=setTimeout(()=>{
+    if(!document.hidden&&myTelegramCurrent()&&owner===getMypageDataOwner()&&url===mypageTelegramConnectUrl)window.open(url,'_blank','noopener');
+  },900);
+  window.location.href='tg://resolve?domain='+name+'&start='+code;
+ }catch{
+  if(op.current()){
+   op.finish();void refreshMyTelegram();
+   showAlert('연결 링크를 확인하지 못했습니다. 연결 상태를 다시 확인합니다.');
+  }
+ }finally{op.finish();}
 } // End of openMypageTelegramConnect
 
 async function copyMypageTelegramConnectCommand(){
@@ -1613,24 +1663,28 @@ showAlert('링크 복사 실패: '+(error?.message||error));
 } // End of copyMypageTelegramConnectLink
 
 async function disconnectMypageTelegramLink(){
-if(window.ExpoRuntimeBridge)return showExpoMypageTelegramHelp();
-if(!(await window.CoopDialog.confirm('이 조합의 본인 계정에서 사용하는 텔레그램 알림 연결을 해제할까요? 조합원 화면의 연결도 함께 해제됩니다.'))) return;
-try{
-const {data,error}=await _supabase.rpc('erp_disconnect_my_telegram_link');
-if(error) throw error;
-mypageTelegramConnectUrl='';
-mypageTelegramConnectCommand='';
-mypageSectionLoads.delete('telegram');
-await ensureMypageSection('telegram');
-showAlert(data?'Telegram 연결을 해제했습니다.':'해제할 Telegram 연결이 없습니다.');
-}catch(error){
-showAlert('Telegram 연결 해제 실패: '+(error?.message||error));
-}
+ if(window.ExpoRuntimeBridge)return showExpoMypageTelegramHelp();
+ const op=myTelegramStart(document.getElementById('btnTelegramDisconnect'));
+ if(!op)return;
+ try{
+  if(!(await window.CoopDialog.confirm('이 조합의 본인 계정에서 사용하는 텔레그램 알림 연결을 해제할까요? 조합원 화면의 연결도 함께 해제됩니다.'))||!op.current())return;
+  clearMyTelegramLink();
+  await mypageBoundedRequest(signal=>_supabase.rpc('erp_disconnect_my_telegram_link').abortSignal(signal)).catch(()=>null);
+  if(!op.current())return;
+  const owner=getMypageDataOwner();
+  op.finish();
+  if(await refreshMyTelegram()&&myTelegramCurrent()&&owner===getMypageDataOwner()){
+    if(document.getElementById('btnTelegramDisconnect').classList.contains('hidden'))showAlert('Telegram 연결을 해제했습니다.');
+    else showAlert('Telegram 연결이 유지되고 있습니다. 연결 상태를 확인해 주세요.');
+  }
+ }finally{op.finish();}
 } // End of disconnectMypageTelegramLink
 
 async function sendMypageTelegramTestMessage(){
 if(window.ExpoRuntimeBridge)return showExpoMypageTelegramHelp();
 const testBtn=document.getElementById('btnTelegramTest');
+if(!myTelegramCurrent()||myTelegramOp||testBtn?.disabled)return;
+const owner=getMypageDataOwner();
 const originalLabel=testBtn?.innerHTML||'테스트 메시지';
 if(testBtn){
 testBtn.setAttribute('disabled','disabled');
@@ -1640,11 +1694,8 @@ try{
 const {data:sessionData,error:sessionError}=await _supabase.auth.getSession();
 if(sessionError) throw sessionError;
 const currentSession=sessionData?.session||null;
-if(!currentSession?.refresh_token&&!currentSession?.access_token) throw new Error('ERP_LOGIN_SESSION_REQUIRED');
-const {data:refreshedData,error:refreshError}=await _supabase.auth.refreshSession();
-const activeSession=refreshedData?.session||currentSession;
-if(refreshError&&!activeSession?.access_token) throw new Error('ERP_LOGIN_SESSION_REQUIRED');
-const accessToken=String(activeSession?.access_token||'').trim();
+if(!myTelegramCurrent()||owner!==getMypageDataOwner())return;
+const accessToken=String(currentSession?.access_token||'').trim();
 if(!accessToken) throw new Error('ERP_LOGIN_SESSION_REQUIRED');
 const response=await fetch(`${SUPABASE_URL}/functions/v1/erp-telegram-self-test`,{
 method:'POST',
@@ -1946,6 +1997,7 @@ let myAiAuthUser = mypageUserGate.authUser?.id || '';
 _supabase.auth.onAuthStateChange((event, session) => {
     const next = session?.user?.id || '';
     if (event === 'SIGNED_OUT' || (next && myAiAuthUser && next !== myAiAuthUser)) {
+        stopMyTelegram();
         ++aiToolSequence;
         myAiRoot.aiInvalidate?.();
         mypageDataAuthorized=false;
