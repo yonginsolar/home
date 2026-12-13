@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.218 | 결재함 탭·양식 선택 안내 정리 -->
+<!-- Version: v1.2.219 | 결재 위임 조회 및 저장 확인 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.218 | approval.html');</script>
+  <script>console.log('[Version] v1.2.219 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -2018,7 +2018,7 @@
 <div class="modal fade" id="approvalTemplateModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content"><div class="modal-header bg-light"><div><h6 class="modal-title fw-bold mb-1">지난 양식 선택</h6><div class="small text-muted" id="approvalTemplateMeta" role="status">불러오는 중...</div></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="닫기"></button></div><div class="modal-body"><div class="list-group" id="approvalTemplateList" style="max-height:420px; overflow-y:auto;"></div></div><div class="modal-footer p-2 border-0"><button type="button" class="btn btn-outline-primary btn-sm" id="btnRetryApprovalTemplate" onclick="openApprovalTemplatePicker()" hidden>다시 확인</button><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button><button type="button" class="btn btn-primary btn-sm" id="btnApplyApprovalTemplate" onclick="applySelectedApprovalTemplate()" disabled>양식 적용</button></div></div></div></div>
 <div class="modal fade" id="approvalDraftModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable"><div class="modal-content"><div class="modal-header bg-light"><div><h6 class="modal-title fw-bold mb-1">서버 임시저장</h6><div class="small text-muted" id="approvalDraftMeta">최대 10개까지 저장할 수 있습니다.</div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div id="approvalDraftList"></div></div><div class="modal-footer p-2 border-0"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">닫기</button></div></div></div></div>
 <div class="modal fade" id="attachmentPreviewModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-xl"><div class="modal-content"><div class="modal-header bg-light"><div><h6 class="modal-title fw-bold mb-1" id="attachmentPreviewTitle">첨부파일 바로보기</h6><div class="small text-muted" id="attachmentPreviewMeta">PDF와 이미지를 웹에서 바로 볼 수 있습니다.</div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div id="attachmentPreviewBody" class="attachment-preview-box d-flex align-items-center justify-content-center text-muted">미리볼 파일을 불러오는 중입니다.</div></div><div class="modal-footer p-2 border-0"><a class="btn btn-outline-secondary btn-sm hidden" id="attachmentPreviewDownload" href="#" target="_blank" rel="noopener noreferrer">새 창 열기</a><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">닫기</button></div></div></div></div>
-<div class="modal fade" id="delegationModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-light"><h6 class="modal-title fw-bold">🧭 결재 위임 설정</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="delegationEnabled" checked><label class="form-check-label fw-bold" for="delegationEnabled">위임 활성화</label></div><div class="mb-2"><label class="small text-muted fw-bold">위임 대상</label><select class="form-select" id="delegationTarget"><option value="">선택하세요</option></select></div><div class="row g-2"><div class="col-6"><label class="small text-muted fw-bold">시작</label><input type="datetime-local" class="form-control" id="delegationStart"></div><div class="col-6"><label class="small text-muted fw-bold">종료</label><input type="datetime-local" class="form-control" id="delegationEnd"></div></div><div class="mt-2"><label class="small text-muted fw-bold">사유</label><textarea class="form-control" id="delegationReason" rows="3" placeholder="예: 연차 휴가 기간 대결재"></textarea></div><div class="small text-muted mt-2" id="delegationInfoText"></div></div><div class="modal-footer p-2 border-0"><button type="button" class="btn btn-outline-secondary btn-sm" onclick="disableDelegationSettings()">위임 해제</button><button type="button" class="btn btn-primary btn-sm" id="btnSaveDelegation" onclick="saveDelegationSettings()">저장</button></div></div></div></div>
+<div class="modal fade" id="delegationModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-light"><h6 class="modal-title fw-bold">🧭 결재 위임 설정</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="delegationEnabled" checked><label class="form-check-label fw-bold" for="delegationEnabled">위임 활성화</label></div><div class="mb-2"><label class="small text-muted fw-bold">위임 대상</label><select class="form-select" id="delegationTarget"><option value="">선택하세요</option></select></div><div class="row g-2"><div class="col-6"><label class="small text-muted fw-bold">시작</label><input type="datetime-local" class="form-control" id="delegationStart"></div><div class="col-6"><label class="small text-muted fw-bold">종료</label><input type="datetime-local" class="form-control" id="delegationEnd"></div></div><div class="mt-2"><label class="small text-muted fw-bold">사유</label><textarea class="form-control" id="delegationReason" rows="3" placeholder="예: 연차 휴가 기간 대결재"></textarea></div><div class="small text-muted mt-2" id="delegationInfoText"></div></div><div class="modal-footer p-2 border-0"><button type="button" class="btn btn-outline-secondary btn-sm" id="btnDisableDelegation" onclick="disableDelegationSettings()">위임 해제</button><button type="button" class="btn btn-primary btn-sm" id="btnSaveDelegation" onclick="saveDelegationSettings()">저장</button></div></div></div></div>
 <input type="file" id="signedDocInput" class="hidden" accept=".pdf,.png,.jpg,.jpeg">
 
   <script>
@@ -12211,10 +12211,28 @@ function bindModalStackingBehavior() {
     }, true);
 } // End of bindModalStackingBehavior
 
+let delegationLoadId=0, delegationSaving=false, delegationReview=null, delegationOpened=null;
+function delegationKey(row){
+    if(!row||row.is_enabled===false)return '';
+    return JSON.stringify([String(row.delegate_emp_id||''),Date.parse(row.start_at),Date.parse(row.end_at),String(row.reason||'').trim()]);
+}
+function delegationControls(){
+    const checking=!!delegationReview;
+    const save=document.getElementById('btnSaveDelegation');
+    save.disabled=delegationSaving;
+    save.textContent=checking?'결과 확인':'저장';
+    for(const id of ['delegationEnabled','delegationTarget','delegationStart','delegationEnd','delegationReason','btnDisableDelegation']){
+        document.getElementById(id).disabled=checking||delegationSaving;
+    }
+    if(checking)document.getElementById('delegationInfoText').textContent='이전 요청의 결과를 확인해 주세요.';
+}
 async function loadDelegationContext(options = {}) {
     const refreshTodo = !!options.refreshTodo;
     const owner=approvalFormReadOwner();
-    if(!owner)return;
+    if(!owner)return false;
+    const sequence=++delegationLoadId;
+    const current=()=>owner===approvalFormReadOwner()&&sequence===delegationLoadId;
+    let loaded=false;
     if (delegationRpcUnavailable) {
         delegationOutgoing = null;
         delegationIncoming = [];
@@ -12228,10 +12246,14 @@ async function loadDelegationContext(options = {}) {
     try {
         const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
             _supabase.rpc('erp_get_approval_delegation_context'),signal));
-        if(owner!==approvalFormReadOwner())return;
+        if(!current())return false;
         if (error) throw error;
         delegationRpcUnavailable = false;
-        const payload = data || {};
+        if(!data||data.ok===false||!Object.hasOwn(data,'outgoing')||!Array.isArray(data.incoming)){
+            throw Error('DELEGATION_UNAVAILABLE');
+        }
+        loaded=true;
+        const payload=data;
         delegationOutgoing = payload?.outgoing || null;
         delegationIncoming = Array.isArray(payload?.incoming) ? payload.incoming : [];
         delegationIncomingMap = new Map(
@@ -12245,7 +12267,7 @@ async function loadDelegationContext(options = {}) {
                 .filter(Boolean)
         ));
     } catch (e) {
-        if(owner!==approvalFormReadOwner())return;
+        if(!current())return false;
         delegationOutgoing = null;
         delegationIncoming = [];
         delegationIncomingMap = new Map();
@@ -12266,6 +12288,7 @@ async function loadDelegationContext(options = {}) {
     if (refreshTodo && document.getElementById('tab2')?.classList.contains('active')) {
         await loadTodoList();
     }
+    return current()&&loaded;
 }
 
 function canProcessApprovals() {
@@ -12278,11 +12301,13 @@ async function openDelegationModal() {
         showAlert('현재 환경에는 결재 위임 기능(DB RPC)이 설치되어 있지 않습니다.');
         return;
     }
-    if(openDelegationModal.pending)return;
+    if(openDelegationModal.pending||delegationSaving)return;
     const owner=approvalFormReadOwner(),tab=activeApprovalTab,revision=approvalEntryTabRevision;
     if(!owner||window.frameElement?.hidden)return;
     openDelegationModal.pending=true;
-    try{await Promise.all([ensureApprovalEntryEmployees(),loadDelegationContext({refreshTodo:false})]);}
+    let loaded=false;
+    try{[,loaded]=await Promise.all([ensureApprovalEntryEmployees(),loadDelegationContext({refreshTodo:false})]);}
+    catch{loaded=false;}
     finally{openDelegationModal.pending=false;}
     if(owner!==approvalFormReadOwner()||tab!==activeApprovalTab||revision!==approvalEntryTabRevision||window.frameElement?.hidden)return;
     populateDelegationTargets();
@@ -12291,6 +12316,17 @@ async function openDelegationModal() {
         return;
     }
 
+    if(!loaded||approvalEmployeeDirectoryState==='error'){
+        showAlert('결재 위임 설정을 불러오지 못했습니다. 다시 열어 확인해 주세요.');
+        return;
+    }
+    if(delegationReview&&delegationReview.owner!==owner)delegationReview=null;
+    if(delegationReview&&delegationReview.expected===delegationKey(delegationOutgoing)){
+        delegationReview=null;
+        showAlert('요청한 위임 설정이 반영된 것을 확인했습니다.');
+        return;
+    }
+    delegationOpened={owner,base:delegationKey(delegationOutgoing)};
     const enabledEl = document.getElementById('delegationEnabled');
     const targetEl = document.getElementById('delegationTarget');
     const startEl = document.getElementById('delegationStart');
@@ -12305,6 +12341,7 @@ async function openDelegationModal() {
     if (reasonEl) reasonEl.value = outgoing?.reason || '';
 
     if (!startEl?.value || !endEl?.value) setDelegationDefaultPeriod();
+    delegationControls();
     delegationModalInstance.show();
 }
 
@@ -12314,7 +12351,8 @@ async function saveDelegationSettings() {
     const startEl = document.getElementById('delegationStart');
     const endEl = document.getElementById('delegationEnd');
     const reasonEl = document.getElementById('delegationReason');
-    const btn = document.getElementById('btnSaveDelegation');
+    if(delegationSaving)return;
+    if(delegationReview)return commitDelegationChange(null);
 
     if (!enabledEl || !targetEl || !startEl || !endEl) return;
     const isEnabled = !!enabledEl.checked;
@@ -12331,47 +12369,70 @@ async function saveDelegationSettings() {
     if (!endValue || Number.isNaN(endValue.getTime())) return showAlert('종료 시각을 입력하세요.');
     if (endValue <= startValue) return showAlert('종료 시각은 시작 시각보다 뒤여야 합니다.');
 
-    if (btn) btn.disabled = true;
-    try {
-        const { data, error } = await _supabase.rpc('erp_upsert_my_approval_delegation', {
-            p_delegate_emp_id: targetEl.value,
-            p_start_at: startValue.toISOString(),
-            p_end_at: endValue.toISOString(),
-            p_reason: reasonEl?.value || null,
-            p_is_enabled: true
-        });
-        if (error) throw error;
-        if (!data?.ok) throw new Error(data?.reason || 'SAVE_FAILED');
-        showAlert('결재 위임이 저장되었습니다.');
-        delegationModalInstance.hide();
-        await loadDelegationContext({ refreshTodo: true });
-    } catch (e) {
-        showAlert('저장 실패: ' + (e?.message || 'unknown error'));
-    } finally {
-        if (btn) btn.disabled = false;
-    }
+    return commitDelegationChange({
+        p_delegate_emp_id:targetEl.value,p_start_at:startValue.toISOString(),p_end_at:endValue.toISOString(),
+        p_reason:reasonEl?.value||null,p_is_enabled:true
+    });
 }
 
-async function disableDelegationSettings() {
-    const btn = document.getElementById('btnSaveDelegation');
-    if (btn) btn.disabled = true;
-    try {
-        const { data, error } = await _supabase.rpc('erp_upsert_my_approval_delegation', {
-            p_delegate_emp_id: null,
-            p_start_at: null,
-            p_end_at: null,
-            p_reason: null,
-            p_is_enabled: false
-        });
-        if (error) throw error;
-        if (!data?.ok) throw new Error(data?.reason || 'DISABLE_FAILED');
-        showAlert('결재 위임이 해제되었습니다.');
-        if (delegationModalInstance) delegationModalInstance.hide();
-        await loadDelegationContext({ refreshTodo: true });
-    } catch (e) {
-        showAlert('해제 실패: ' + (e?.message || 'unknown error'));
-    } finally {
-        if (btn) btn.disabled = false;
+async function disableDelegationSettings(){
+    if(delegationReview||delegationSaving)return;
+    return commitDelegationChange({
+        p_delegate_emp_id:null,p_start_at:null,p_end_at:null,p_reason:null,p_is_enabled:false
+    });
+}
+
+async function commitDelegationChange(args){
+    const view=delegationOpened,owner=approvalFormReadOwner(),modal=document.getElementById('delegationModal');
+    if(!owner||owner!==view?.owner||delegationSaving||!modal.classList.contains('show')||window.frameElement?.hidden)return;
+    const current=()=>view===delegationOpened&&owner===approvalFormReadOwner();
+    const visible=()=>current()&&modal.classList.contains('show')&&!window.frameElement?.hidden;
+    const tell=message=>{if(visible())showAlert(message);};
+    delegationSaving=true;delegationControls();
+    let timer;
+    try{
+        let ok=await loadDelegationContext();
+        if(!visible())return;
+        if(!ok)return tell('위임 설정을 확인하지 못했습니다. 다시 시도해 주세요.');
+        if(!delegationReview){
+            if(!args)return;
+            if(view.base!==delegationKey(delegationOutgoing)){
+                return tell('위임 설정이 다른 곳에서 바뀌었습니다. 창을 다시 열어 최신 설정을 확인해 주세요.');
+            }
+            const expected=delegationKey({delegate_emp_id:args.p_delegate_emp_id,start_at:args.p_start_at,
+                end_at:args.p_end_at,reason:args.p_reason,is_enabled:args.p_is_enabled});
+            delegationReview={owner,expected};
+            let reply;
+            try{
+                reply=await Promise.race([
+                    _supabase.rpc('erp_upsert_my_approval_delegation',args),
+                    new Promise(resolve=>{timer=setTimeout(()=>resolve(null),10000);})
+                ]);
+            }catch{}finally{clearTimeout(timer);}
+            if(!current())return;
+            if(reply?.data?.ok&&!reply.error){
+                delegationReview=null;
+                tell(args.p_is_enabled?'결재 위임이 저장되었습니다.':'결재 위임이 해제되었습니다.');
+                delegationModalInstance.hide();
+                void loadDelegationContext({refreshTodo:true}).catch(()=>{});
+                return;
+            }
+            if(reply?.data?.ok===false||reply?.error&&reply.status>=400&&reply.status<500&&reply.status!==408){
+                delegationReview=null;
+                return tell('위임 설정이 반영되지 않았습니다. 대상과 기간을 확인해 주세요.');
+            }
+            ok=await loadDelegationContext();
+        }
+        if(!current())return;
+        if(ok&&delegationReview?.expected===delegationKey(delegationOutgoing)){
+            delegationReview=null;
+            tell('요청한 위임 설정이 반영된 것을 확인했습니다.');
+            delegationModalInstance.hide();
+            if(document.getElementById('tab2')?.classList.contains('active'))void loadTodoList().catch(()=>{});
+        }else tell('반영 여부를 확인하지 못했습니다. 결과 확인을 눌러 주세요.');
+    }finally{
+        delegationSaving=false;
+        if(current())delegationControls();
     }
 }
 
@@ -12671,6 +12732,8 @@ window.onload = async function() {
     _supabase.auth.onAuthStateChange?.((event, session) => {
         if (event !== 'SIGNED_OUT' && (!session?.user?.id || session.user.id === myAuthUserId)) return;
         approvalFormReadInvalidated = true;
+        delegationOpened=null;delegationReview=null;delegationLoadId++;
+        delegationModalInstance?.hide();
         clearApprovalNoticeRecovery();
         leaveApprovalDraftReads();
         approvalDraftLocalReceipt=null;

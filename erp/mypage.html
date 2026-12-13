@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.11 | 내 정보 · 알림 설정 통합 -->
+<!-- Version: v1.1.17 | 내 정보·비상 연락망 저장 및 공지 조회 복구 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -11,7 +11,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.16 | mypage.html');</script>
+<script>console.log('[Version] v1.1.17 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -281,6 +281,7 @@ body[data-erp-mobile-task="mypage"] #mypagePageShell #myTab .nav-link{
 <button class="btn btn-sm btn-primary hidden" id="btnSaveInfo" onclick="updateInfo()">💾 저장 완료</button>
 </div>
 </div>
+<div id="mypageInfoResult" role="status" class="mb-2" style="font-size:15px;overflow-wrap:anywhere" hidden></div>
 <div class="row g-3">
 <div class="col-md-6"><label class="small text-muted">이름</label><input type="text" id="myName" class="form-control bg-light" readonly></div>
 <div class="col-md-6">
@@ -574,10 +575,13 @@ let mypageCalendarGuideRun=null,mypageCalendarGuideCopyJob=null;
 let mypageDataAuthorized=false;
 let mypageRefreshing=false;
 let mypageProfileBaseline='',mypageProfileRestoring=false;
+let mypageInfoVersion=0, mypageInfoRead=null, mypageInfoBusy=false, mypageInfoCheck=null;
+let mypageContactBase=[], mypageProfileSession=true;
+const mypageInfoKeys={myMemberId:'member_id',myPhone:'phone',myEmail:'email',myAddress:'address',myBank:'bank_name',myAccount:'account_number'};
 let mypageInfoFieldsOwner='';
 let mypageSalaryLatest=null,mypageSalaryAutoOwner='',mypageSalaryMonthChosen=false,mypageSalaryRequest=null,mypageSalarySessionValid=true;
 function mypageProfileValues(){return JSON.stringify({fields:['myMemberId','myPhone','myEmail','myAddress','myBank','myAccount'].map(id=>document.getElementById(id)?.value||''),contacts:tempEmergencyList,contactDrafts:[...document.querySelectorAll('#emergencyListBody tr[data-emergency-draft]')].map(row=>[...row.querySelectorAll('input')].map(input=>input.value)).filter(values=>values.some(value=>value!==''))});}
-window.addEventListener('beforeunload',event=>{if(!document.getElementById('btnSaveInfo')?.classList.contains('hidden')&&mypageProfileBaseline&&mypageProfileValues()!==mypageProfileBaseline){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(mypageInfoBusy||mypageInfoCheck||isMypageProfileEditing()&&mypageProfileBaseline&&mypageProfileValues()!==mypageProfileBaseline){event.preventDefault();event.returnValue='';}});
 const mypageSectionLoads=new Map();
 function getMypageDataOwner(){return `${String(myInfo?.coop_id||'')}|${String(myInfo?.emp_id||'')}`;}
 function isMypageDataVisible(){return !document.getElementById('mypagePageShell')?.classList.contains('hidden')&&(!window.frameElement?.hidden||mypageRefreshing);}
@@ -608,7 +612,7 @@ if(pane==='tabNotice')return ensureMypageSection('notices');
 if(pane==='tabWork')return Promise.all([ensureMypageSection('leave'),ensureMypageSection('overtime'),ensureMypageSection('contractHours')]);
 if(pane==='tabInfo'&&mypageDataAuthorized&&isMypageDataVisible()){
  const telegram=ensureMypageSection('telegram');
- if(isMypageProfileEditing()||mypageProfileRestoring)return telegram;
+ if(isMypageProfileEditing())return telegram;
  if(mypageInfoFieldsOwner!==getMypageDataOwner())renderMypageProfileFields();
  return Promise.all([telegram,ensureMypageSection('emergency')]);
 }
@@ -1677,37 +1681,78 @@ if(toolbar){
 toolbar.classList.toggle('hidden',!(isMypageWorkforceLiteProfile()&&isMypageAdminUser()));
 }
 }
+let noticeWrite=null,noticeComposeVersion=0,noticeRead=null;
 function openNoticeComposeModal(){
-if(!(isMypageWorkforceLiteProfile()&&isMypageAdminUser())) return;
-ensureNoticeComposeUi();
-document.getElementById('noticeComposeTitle').value='';
-document.getElementById('noticeComposeContent').value='';
-noticeComposeModal.show();
+    if(!(mypageEditorOwner()&&isMypageWorkforceLiteProfile()&&isMypageAdminUser()))return;
+    ensureNoticeComposeUi();
+    if(!noticeWrite){
+        noticeComposeVersion++;
+        document.getElementById('noticeComposeTitle').value='';
+        document.getElementById('noticeComposeContent').value='';
+    }
+    noticeComposeModal.show();
 }
 async function saveMypageNotice(){
-if(!(isMypageWorkforceLiteProfile()&&isMypageAdminUser())) return showAlert('관리자만 공지사항을 작성할 수 있습니다.');
-const titleEl=document.getElementById('noticeComposeTitle');
-const contentEl=document.getElementById('noticeComposeContent');
-const saveBtn=document.getElementById('btnSaveMypageNotice');
-const title=String(titleEl?.value||'').trim();
-const content=String(contentEl?.value||'').trim();
-if(!title||!content) return showAlert('제목과 내용을 입력해주세요.');
-if(saveBtn) saveBtn.disabled=true;
-try{
-const {error}=await _supabase.from('ref_notice').insert({
-title:title,
-content:content,
-writer:myInfo.emp_name||'관리자'
-});
-if(error) throw error;
-if(noticeComposeModal) noticeComposeModal.hide();
-await loadNotices();
-showAlert('공지사항이 저장되었습니다.');
-}catch(error){
-showAlert('공지사항 저장 실패: '+(error?.message||error));
-}finally{
-if(saveBtn) saveBtn.disabled=false;
-}
+    if(!(mypageEditorOwner()&&isMypageWorkforceLiteProfile()&&isMypageAdminUser()))return;
+    const title=document.getElementById('noticeComposeTitle'),body=document.getElementById('noticeComposeContent');
+    const button=document.getElementById('btnSaveMypageNotice');
+    if(noticeWrite?.busy)return;
+    if(!title.value.trim()||!body.value.trim())return showAlert('제목과 내용을 입력해주세요.');
+    const verify=!!noticeWrite;
+    const op=noticeWrite||{owner:mypageEditorOwner(),version:noticeComposeVersion,
+        fields:withMypageTenantPayload({title:title.value.trim(),content:body.value.trim(),writer:myInfo.emp_name||'관리자'})};
+    const current=()=>op===noticeWrite&&op.owner===mypageEditorOwner()&&op.version===noticeComposeVersion;
+    const active=()=>isMypageDataVisible()&&document.getElementById('tabNotice').classList.contains('active');
+    noticeWrite=op;op.busy=true;
+    title.readOnly=body.readOnly=button.disabled=true;
+    try{
+        let saved=false;
+        if(!verify){
+            const last=await mypageBoundedRequest(signal=>scopeMypageEmployee(_supabase.from('ref_notice').select('id'))
+                .order('id',{ascending:false}).limit(1).abortSignal(signal));
+            if(!current())return;
+            if(!active()||!document.getElementById('noticeComposeModal').classList.contains('show'))return;
+            if(last.error||!Array.isArray(last.data))throw Error('NOTICE_READ');
+            op.last=last.data[0]?.id??null;
+            op.sent=true;
+            const reply=await mypageBoundedRequest(signal=>_supabase.from('ref_notice').insert(op.fields)
+                .select('id').abortSignal(signal).single()).catch(()=>null);
+            if(!current())return;
+            if(reply?.error&&reply.status>=400&&reply.status<500&&reply.status!==408){
+                op.sent=false;showAlert('공지사항 저장에 실패했습니다. 입력 내용을 확인해 주세요.');return;
+            }
+            saved=!reply?.error&&reply?.data?.id!=null;
+        }
+        if(!saved){
+            const result=await mypageBoundedRequest(signal=>{
+                let query=scopeMypageEmployee(_supabase.from('ref_notice').select('id,title,content,writer'));
+                if(op.last!=null)query=query.gt('id',op.last);
+                return query.order('id',{ascending:false}).limit(10).abortSignal(signal);
+            });
+            if(!current())return;
+            if(result.error||!Array.isArray(result.data)||!result.data.some(row=>
+                ['title','content','writer'].every(k=>row[k]===op.fields[k])))throw Error('NOTICE_UNKNOWN');
+        }
+        op.sent=false;
+        noticeComposeModal?.hide();
+        title.value=body.value='';
+        window.ErpWorkspaceResume?.checkpoint(document.getElementById('noticeComposeModal'));
+        noticeRead?.abort();
+        mypageSectionLoads.delete('notices');
+        if(active()){
+            showAlert('공지사항이 저장되었습니다.');
+            void ensureMypageSection('notices');
+        }
+    }catch{
+        if(current()&&active())showAlert(op.sent?'공지 저장 여부를 확인하지 못했습니다. 저장 결과 확인을 눌러 주세요.':'최근 공지를 불러오지 못했습니다. 저장 요청은 보내지 않았습니다.');
+    }finally{
+        if(current()){
+            op.busy=false;button.disabled=false;
+            title.readOnly=body.readOnly=!!op.sent;
+            button.textContent=op.sent?'저장 결과 확인':'저장';
+            if(!op.sent)noticeWrite=null;
+        }
+    }
 }
 function focusLeaveBadgeFallback(){
 const badge=document.querySelector('.leave-badge');
@@ -1864,6 +1909,7 @@ _supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' || (next && myAiAuthUser && next !== myAiAuthUser)) {
         ++aiToolSequence;
         myAiRoot.aiInvalidate?.();
+        clearMypagePrivateEditor();
         mypageSalarySessionValid=false;
         mypageMemberBirthdaySessionValid=false;
         invalidateMypageMemberBirthdayContext();
@@ -1915,7 +1961,7 @@ const entry=new URL(location.href),profileTab=entry.searchParams.get('tab')?.toL
 if(['ai','tabai'].includes(profileTab)||['#tabai','#erp-feature-mypage-preferences'].includes(profileHash))openMypageProfileSection('settings');
 else if(['info','tabinfo'].includes(profileTab)||['#tabinfo','#erp-feature-mypage-info'].includes(profileHash))openMypageProfileSection('info');
 bindMypageContractHoursResume();
-window.ErpWorkspaceResume.register({modules:['mypage'],refreshWhenDirty:isMypageProfileEditing,refresh:refreshMypageDataForResume});
+window.ErpWorkspaceResume.register({modules:['mypage'],busy:()=>mypageInfoBusy||!!mypageInfoCheck,refreshWhenDirty:isMypageProfileEditing,refresh:refreshMypageDataForResume});
 window.ErpWorkspaceTask.authorizeAccess=({runtime,actorId}={})=>{
     const guard=window.ErpRuntimeGuard;
     return mypageDataAuthorized&&actorId===mypageUserGate.authUser?.id&&runtime?.coop_id===myInfo?.coop_id
@@ -1943,6 +1989,8 @@ ErpWorkspaceResume.navigate('employment_contracts.html?self=1');
 function autoHyphen(t){t.value=t.value.replace(/[^0-9]/g,'').replace(/^(\d{0,3})(\d{0,4})(\d{0,4})$/g,"$1-$2-$3").replace(/(\-{1,2})$/g,"")}
 let mypagePostcodePending;
 async function openAddressSearch(){
+const version=mypageInfoVersion;
+const active=()=>version===mypageInfoVersion&&isMypageProfileEditing()&&!mypageInfoBusy&&!mypageInfoCheck&&isMypageDataVisible()&&document.getElementById('tabInfo').classList.contains('active');
 try{
 if(!window.daum?.Postcode){
 if(!mypagePostcodePending)mypagePostcodePending=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';script.onload=()=>window.daum?.Postcode?resolve():reject(new Error('POSTCODE_UNAVAILABLE'));script.onerror=()=>{script.remove();reject(new Error('POSTCODE_UNAVAILABLE'));};document.head.append(script);}).catch(error=>{mypagePostcodePending=null;throw error;});
@@ -1991,20 +2039,7 @@ const coopId=getMypageCoopId();
 if(!coopId) return payload;
 return { ...payload, coop_id: coopId };
 }
-async function loadProfile() {
-    const { data, error } = await scopeMypageEmployee(_supabase.from('ref_employees').select('*')).eq('emp_id', myInfo.emp_id).single();
-    if(error||!data)throw error||new Error('PROFILE_UNAVAILABLE');
-    if (data) {
-        const previous=myInfo;
-        myInfo = data;
-        const read=loadMypageInsuranceStatus.readContext;
-        if(read?.account===previous&&previous.coop_id&&previous.emp_id
-            &&['id','coop_id','emp_id'].every(key=>String(previous[key]??'')===String(data[key]??'')))read.account=data;
-        window.ErpRuntimeGuard.rememberEmployee(data);
-    }
-    renderMypageIdentity();
-    renderMypageProfileFields();
-}
+
 function renderMypageIdentity(){
     applyMypageCertificateUi();
     document.getElementById("dspName").innerText = myInfo.emp_name || '—';
@@ -2070,61 +2105,274 @@ document.getElementById('mypageOvertimeSummaryHelp').innerHTML='시간외 근로
 return false;
 }
 }
-async function toggleEditMode(e){
-if(e&&mypageProfileRestoring)return;
-if(e)mypageProfileBaseline=mypageProfileValues();
-const fields=document.querySelectorAll('.readonly-field,.editable-field');
-fields.forEach(node=>{node.classList.toggle('readonly-field',!e);node.classList.toggle('editable-field',e);node.readOnly=!e;});
-document.getElementById('btnEditInfo').classList.toggle('hidden',e);
-for(const id of ['btnCancelInfo','btnSaveInfo','btnAddrSearch','btnAddEm'])document.getElementById(id).classList.toggle('hidden',!e);
-if(!e){
-mypageProfileBaseline='';
-for(const id of ['myMemberId','myPhone','myEmail','myAddress','myBank','myAccount','emergencyListBody'])window.ErpWorkspaceResume?.checkpoint(document.getElementById(id));
-mypageProfileRestoring=true;document.getElementById('btnEditInfo').disabled=true;
-try{const results=await Promise.all([loadProfile(),loadEmergencyList()]);if(results[1]!==false)document.getElementById('btnEditInfo').disabled=false;}
-catch{showAlert('정보를 다시 불러오지 못했습니다. 다시 시도해 주세요.');}
-finally{mypageProfileRestoring=false;}
+function mypageInfoStatus(message=''){
+    const box=document.getElementById('mypageInfoResult');
+    box.hidden=!message;box.textContent=message;
 }
+function mypageEditorOwner(){
+    return mypageProfileSession&&mypageDataAuthorized&&myInfo.coop_id&&myInfo.emp_id?getMypageDataOwner():'';
 }
-async function updateInfo() {
-    openConfirmModal("정보를 저장하시겠습니까?", async function() {
-        const mid = document.getElementById("myMemberId").value; // [추가]
-
-        const u = {
-            member_id: mid || null, // [추가] 텍스트 그대로 전송
-            phone: document.getElementById("myPhone").value,
-            email: document.getElementById("myEmail").value,
-            address: document.getElementById("myAddress").value,
-            bank_name: document.getElementById("myBank").value,
-            account_number: document.getElementById("myAccount").value
-        };
-
-        const { error } = await scopeMypageEmployee(_supabase.from('ref_employees').update(u)).eq('emp_id', myInfo.emp_id);
-        
-        if (error) {
-            showAlert("저장 실패: " + error.message);
-            return;
+function clearMypagePrivateEditor(){
+    mypageProfileSession=false;mypageInfoVersion++;
+    mypageInfoRead?.abort();mypageInfoRead=null;
+    mypageInfoCheck=null;mypageInfoBusy=false;mypageProfileBaseline='';
+    mypageContactBase=[];tempEmergencyList=[];confirmActionFunc=null;
+    for(const key of ['emergency','notices'])mypageSectionLoads.delete(key);
+    for(const id of [...Object.keys(mypageInfoKeys),'myName','noticeComposeTitle','noticeComposeContent']){
+        const field=document.getElementById(id);if(field)field.value='';
+    }
+    for(const id of ['emergencyListBody','noticeList','noticeModalContent','noticeModalTitle','noticeModalWriter'])document.getElementById(id)?.replaceChildren();
+    noticeRead?.abort();noticeRead=null;noticeWrite=null;noticeComposeVersion++;
+    noticesData=[];mypageInfoStatus();
+    document.getElementById('tabInfo').classList.add('hidden');
+    noticeComposeModal?.hide();noticeDetailModal?.hide();
+}
+async function mypageBoundedRequest(build,controller=new AbortController()){
+    const timer=setTimeout(()=>controller.abort(),10000);
+    try{
+        return await waitMypageCalendarRead(controller.signal,()=>build(controller.signal));
+    }finally{clearTimeout(timer);}
+}
+const infoColumns='emp_id,coop_id,member_id,phone,email,address,bank_name,account_number';
+const contactColumns='id,contact_name,relation,phone,created_at';
+function employeeScope(query){
+    return scopeMypageEmployee(query).eq('emp_id',myInfo.emp_id);
+}
+async function readMyContacts(controller){
+    const reply=await mypageBoundedRequest(signal=>employeeScope(_supabase.from('ref_emergency_contacts')
+        .select(contactColumns)).order('id').abortSignal(signal),controller);
+    if(reply.error||!Array.isArray(reply.data)||reply.data.some(row=>row.id==null))throw Error('CONTACTS_UNAVAILABLE');
+    return reply.data;
+}
+async function readMyBasicFields(controller){
+    const reply=await mypageBoundedRequest(signal=>employeeScope(_supabase.from('ref_employees').select(infoColumns))
+        .abortSignal(signal).single(),controller);
+    if(reply.error||reply.data?.emp_id!==myInfo.emp_id||reply.data?.coop_id!==myInfo.coop_id)throw Error('PROFILE_UNAVAILABLE');
+    return reply.data;
+}
+function profileFieldSame(x,y){return String(x??'')===String(y??'');}
+const contactKey=row=>JSON.stringify([row.contact_name,row.relation,row.phone??'']);
+const contactId=row=>String(row.id);
+function mypageEditorControls(){
+    const frozen=mypageInfoBusy||!!mypageInfoCheck;
+    for(const id of [...Object.keys(mypageInfoKeys),'btnAddEm','btnAddrSearch','btnCancelInfo']){
+        document.getElementById(id).disabled=frozen;
+    }
+    for(const node of document.querySelectorAll('#emergencyListBody button,#emergencyListBody input'))node.disabled=frozen;
+    const button=document.getElementById('btnSaveInfo');
+    button.disabled=mypageInfoBusy;
+    button.textContent=mypageInfoCheck?'저장 결과 확인':'💾 저장 완료';
+}
+function finishProfileEditing(){
+    mypageProfileBaseline='';
+    for(const id of [...Object.keys(mypageInfoKeys),'emergencyListBody'])window.ErpWorkspaceResume?.checkpoint(document.getElementById(id));
+}
+function toggleEditMode(edit,committed=false){
+    if(!mypageEditorOwner()||mypageInfoBusy||mypageInfoCheck||mypageProfileRestoring)return;
+    if(edit&&(document.getElementById('btnEditInfo').disabled||isMypageProfileEditing()))return;
+    ++mypageInfoVersion;mypageInfoStatus();
+    for(const id of Object.keys(mypageInfoKeys)){
+        const node=document.getElementById(id);
+        node.classList.toggle('readonly-field',!edit);node.classList.toggle('editable-field',edit);node.readOnly=!edit;
+    }
+    document.getElementById('btnEditInfo').classList.toggle('hidden',edit);
+    for(const id of ['btnCancelInfo','btnSaveInfo','btnAddrSearch','btnAddEm'])document.getElementById(id).classList.toggle('hidden',!edit);
+    if(!edit){
+        renderMypageProfileFields();
+        tempEmergencyList=mypageContactBase.slice();
+    }
+    renderEmergencyTable();mypageEditorControls();
+    if(edit)mypageProfileBaseline=mypageProfileValues();
+    else{
+        finishProfileEditing();
+        if(!committed){
+            mypageProfileRestoring=true;
+            mypageSectionLoads.delete('emergency');
+            document.getElementById('btnEditInfo').disabled=true;
+            void ensureMypageSection('emergency');
         }
-
-        // 비상연락망 저장 (기존 유지)
-        await scopeMypageEmployee(_supabase.from('ref_emergency_contacts')).delete().eq('emp_id', myInfo.emp_id);
-        if (tempEmergencyList.length > 0) {
-            const i = tempEmergencyList.map(x => ({
-                emp_id: myInfo.emp_id,
-                contact_name: x.contact_name,
-                relation: x.relation,
-                phone: x.phone
-            }));
-            await _supabase.from('ref_emergency_contacts').insert(i.map(withMypageTenantPayload));
+    }
+}
+function profileChanges(){
+    const fields={};
+    for(const [id,key] of Object.entries(mypageInfoKeys)){
+        const value=document.getElementById(id).value;
+        if(!profileFieldSame(value,myInfo[key]))fields[key]=key==='member_id'&&!value?null:value;
+    }
+    const kept=new Set(tempEmergencyList.filter(r=>r.id!=null).map(contactId));
+    return {fields,add:tempEmergencyList.filter(r=>r.id==null),remove:mypageContactBase.filter(r=>!kept.has(contactId(r)))};
+}
+function acceptProfileStep(step,rows){
+    if(step.type==='fields'){
+        if(rows.length!==1||!Object.keys(step.fields).every(k=>profileFieldSame(step.fields[k],rows[0][k])))return false;
+        Object.assign(myInfo,rows[0]);
+        renderMypageProfileFields();
+        window.ErpRuntimeGuard.rememberEmployee(myInfo);
+    }else if(step.type==='add'){
+        const unused=rows.filter(r=>r.id!=null&&!step.before.has(contactId(r)));
+        const matches=[];
+        for(const draft of step.add){
+            const index=unused.findIndex(r=>contactKey(r)===contactKey(draft));
+            if(index<0)return false;
+            matches.push(unused.splice(index,1)[0]);
         }
-
-        showAlert("저장되었습니다.");
-        toggleEditMode(false);
+        step.add.forEach((draft,i)=>Object.assign(draft,matches[i]));
+        mypageContactBase.push(...matches);
+    }else{
+        const ids=new Set(rows.map(contactId));
+        if(step.remove.some(row=>!ids.has(contactId(row))))return false;
+        mypageContactBase=mypageContactBase.filter(row=>!ids.has(contactId(row)));
+    }
+    return true;
+}
+async function checkProfileStep(step,current){
+    if(!current())return false;
+    if(step.type==='fields'){
+        const row=await readMyBasicFields();
+        return current()&&acceptProfileStep(step,[row]);
+    }
+    const rows=await readMyContacts();
+    if(!current())return false;
+    return step.type==='add'?acceptProfileStep(step,rows):
+        acceptProfileStep(step,step.remove.filter(x=>!rows.some(row=>contactId(row)===contactId(x))));
+}
+function profileStepQuery(step,signal){
+    if(step.type==='fields')return employeeScope(_supabase.from('ref_employees').update(step.fields)).select(infoColumns).abortSignal(signal);
+    const table=_supabase.from('ref_emergency_contacts');
+    if(step.type==='add'){
+        const payload=step.add.map(({contact_name,relation,phone})=>withMypageTenantPayload({emp_id:myInfo.emp_id,contact_name,relation,phone}));
+        return table.insert(payload).select(contactColumns).abortSignal(signal);
+    }
+    return employeeScope(table.delete()).in('id',step.remove.map(row=>row.id)).select('id').abortSignal(signal);
+}
+async function persistMyInfo(owner,version){
+    const current=()=>owner&&owner===mypageEditorOwner()&&version===mypageInfoVersion&&isMypageProfileEditing();
+    if(!current()||mypageInfoBusy)return;
+    const verifyOnly=mypageInfoCheck;
+    mypageInfoBusy=true;mypageEditorControls();
+    mypageInfoStatus(verifyOnly?'저장 결과를 확인하고 있습니다.':'변경한 항목을 확인하고 있습니다.');
+    let saved=false,changed=false;
+    try{
+        if(verifyOnly){
+            if(!await checkProfileStep(verifyOnly,current))return;
+            mypageInfoCheck=null;changed=true;
+        }else{
+            const {fields,add,remove}=profileChanges();
+            const keys=Object.keys(fields);
+            const [employee,contacts]=await Promise.all([
+                keys.length?readMyBasicFields():null,
+                add.length||remove.length?readMyContacts():null
+            ]);
+            if(!current())return;
+            const steps=[];
+            if(employee){
+                const compare=new Set(keys);
+                if(compare.has('bank_name')||compare.has('account_number')){
+                    compare.add('bank_name');compare.add('account_number');
+                }
+                if([...compare].some(k=>!profileFieldSame(employee[k],myInfo[k])&&
+                    !(k in fields&&profileFieldSame(employee[k],fields[k])))){
+                    mypageInfoStatus('수정한 항목의 저장값이 변경됐습니다. 입력은 남겨 두었습니다. 취소 후 최신값을 확인해 주세요.');
+                    return;
+                }
+                for(const key of keys)if(profileFieldSame(employee[key],fields[key])){
+                    myInfo[key]=employee[key];delete fields[key];
+                }
+                if(Object.keys(fields).length)steps.push({type:'fields',fields});
+            }
+            if(contacts){
+                const before=new Set(mypageContactBase.map(contactId));
+                if(contacts.length!==before.size||contacts.some(r=>!mypageContactBase.some(x=>contactId(x)===contactId(r)&&contactKey(r)===contactKey(x)))){
+                    mypageInfoStatus('비상 연락망이 다른 곳에서 변경됐습니다. 입력은 남겨 두었습니다. 취소 후 최신 목록을 확인해 주세요.');
+                    return;
+                }
+                if(add.length)steps.push({type:'add',add,before});
+                if(remove.length)steps.push({type:'remove',remove});
+            }
+            for(const step of steps){
+                if(!current())return;
+                mypageInfoStatus('저장하고 있습니다.');
+                let reply;
+                try{reply=await mypageBoundedRequest(signal=>profileStepQuery(step,signal));}catch{}
+                if(!current())return;
+                if(reply?.error&&reply.status>=400&&reply.status<500&&reply.status!==408){
+                    mypageInfoStatus((changed?'일부만 저장됐습니다. ':'')+(step.type==='fields'?'기본 정보':'비상 연락망')+' 저장에 실패했습니다. 입력을 확인해 주세요.');
+                    return;
+                }
+                if(!reply?.error&&Array.isArray(reply?.data)&&acceptProfileStep(step,reply.data)){
+                    changed=true;continue;
+                }
+                if(!reply?.error&&Array.isArray(reply?.data)&&step.type==='fields'&&!reply.data.length){
+                    mypageInfoStatus('기본 정보가 반영되지 않았습니다. 최신 정보를 확인해 주세요.');return;
+                }
+                mypageInfoCheck=step;
+                mypageInfoStatus('저장 결과를 확인하고 있습니다.');
+                if(!await checkProfileStep(step,current))return;
+                mypageInfoCheck=null;changed=true;
+                break;
+            }
+        }
+        if(!current())return;
+        const remaining=profileChanges();
+        saved=!remaining.add.length&&!remaining.remove.length&&!Object.keys(remaining.fields).length;
+        if(!saved)mypageInfoStatus('처리된 항목은 반영했습니다. 남은 변경을 확인한 뒤 저장해 주세요.');
+    }catch{
+        if(current())mypageInfoStatus('최신 정보를 확인하지 못했습니다. 입력은 남겨 두었습니다. 다시 확인해 주세요.');
+    }finally{
+        if(current()){
+            mypageInfoBusy=false;
+            if(mypageInfoCheck)mypageInfoStatus('저장 여부가 확인되지 않았습니다. 저장 결과 확인을 눌러 주세요.');
+            mypageEditorControls();
+            if(saved){
+                toggleEditMode(false,true);
+                mypageInfoStatus('저장되었습니다.');
+                if(isMypageDataVisible()&&document.getElementById('tabInfo').classList.contains('active'))showAlert('저장되었습니다.');
+            }
+        }
+    }
+}
+async function updateInfo(){
+    const owner=mypageEditorOwner(),version=mypageInfoVersion;
+    if(!owner||!isMypageProfileEditing()||mypageInfoBusy)return;
+    if(mypageInfoCheck)return persistMyInfo(owner,version);
+    const draft=[...document.querySelectorAll('#emergencyListBody [data-emergency-draft]')]
+        .find(row=>[...row.querySelectorAll('input')].some(i=>i.value));
+    if(draft){
+        mypageInfoStatus('작성 중인 비상 연락처를 확인 버튼으로 추가해 주세요.');
+        (draft.querySelector('input:placeholder-shown')||draft.querySelector('button')).focus();
+        return;
+    }
+    const values=mypageProfileValues();
+    const plan=profileChanges();
+    if(!Object.keys(plan.fields).length&&!plan.add.length&&!plan.remove.length){toggleEditMode(false,true);return;}
+    openConfirmModal('정보를 저장하시겠습니까?',()=>{
+        if(version!==mypageInfoVersion||owner!==mypageEditorOwner()||!isMypageDataVisible()||
+           !document.getElementById('tabInfo').classList.contains('active')||values!==mypageProfileValues())return;
+        return persistMyInfo(owner,version);
     });
 }
 async function loadEmergencyList(isCurrent=()=>true){
-try{const{data,error}=await scopeMypageEmployee(_supabase.from('ref_emergency_contacts').select('*')).eq('emp_id',myInfo.emp_id).order('id');if(error)throw error;if(!isCurrent())return false;tempEmergencyList=data||[];renderEmergencyTable();if(!mypageProfileRestoring)document.getElementById('btnEditInfo').disabled=false;return true;}
-catch{if(isCurrent()){document.getElementById('btnEditInfo').disabled=true;document.getElementById('emergencyListBody').innerHTML='<tr><td colspan="4">비상 연락망을 불러오지 못했습니다. <button type="button" class="btn btn-sm btn-outline-secondary" onclick="ensureMypageSection(\'emergency\')">다시 불러오기</button></td></tr>';}return false;}
+    if(!isCurrent()||!mypageEditorOwner()||isMypageProfileEditing())return false;
+    mypageInfoRead?.abort();
+    const controller=mypageInfoRead=new AbortController(),owner=mypageEditorOwner();
+    const active=()=>isCurrent()&&mypageInfoRead===controller&&owner===mypageEditorOwner()&&!isMypageProfileEditing();
+    const button=document.getElementById('btnEditInfo'),body=document.getElementById('emergencyListBody');
+    button.disabled=true;body.innerHTML='<tr><td colspan="4">비상 연락망을 불러오고 있습니다.</td></tr>';
+    try{
+        const [contacts,employee]=await Promise.all([readMyContacts(controller),mypageProfileRestoring?readMyBasicFields():null]);
+        if(!active())return false;
+        if(employee){Object.assign(myInfo,employee);renderMypageProfileFields();}
+        mypageProfileRestoring=false;
+        mypageContactBase=contacts;tempEmergencyList=contacts.slice();
+        renderEmergencyTable();button.disabled=false;
+        return true;
+    }catch{
+        if(active()){
+            body.innerHTML='<tr><td colspan="4">정보를 불러오지 못했습니다. <button type="button" class="btn btn-sm btn-outline-secondary">다시 불러오기</button></td></tr>';
+            body.querySelector('button').onclick=()=>{if(owner===mypageEditorOwner())void ensureMypageSection('emergency');};
+        }
+        return false;
+    }finally{if(mypageInfoRead===controller)mypageInfoRead=null;}
 }
 function renderEmergencyTable(){
 const b=document.getElementById("emergencyListBody");
@@ -2154,7 +2402,7 @@ tr.appendChild(tdPhone);
 tr.appendChild(tdAct);
 b.insertBefore(tr,b.querySelector('[data-emergency-draft]'));
 })}
-function addEmergencyUI(){const b=document.getElementById("emergencyListBody"),t=document.createElement('tr');t.dataset.emergencyDraft='1';t.innerHTML=`<td><input type="text" class="form-control form-control-sm" id="newEmName" placeholder="이름"></td><td><input type="text" class="form-control form-control-sm" id="newEmRel" placeholder="관계"></td><td><input type="text" class="form-control form-control-sm" id="newEmPhone" placeholder="연락처" oninput="autoHyphen(this)"></td><td><button type="button" class="btn btn-sm btn-primary py-0" onclick="confirmAddEm(this)">V</button></td>`;b.appendChild(t)}
+function addEmergencyUI(){const b=document.getElementById("emergencyListBody"),t=document.createElement('tr');t.dataset.emergencyDraft='1';t.innerHTML=`<td><input type="text" class="form-control form-control-sm" id="newEmName" placeholder="이름"></td><td><input type="text" class="form-control form-control-sm" id="newEmRel" placeholder="관계"></td><td><input type="text" class="form-control form-control-sm" id="newEmPhone" placeholder="연락처" oninput="autoHyphen(this)"></td><td><button type="button" class="btn btn-sm btn-primary py-0" onclick="confirmAddEm(this)">확인</button></td>`;b.appendChild(t)}
 function confirmAddEm(b){const t=b.closest('tr');if(!t?.isConnected||!t.hasAttribute('data-emergency-draft'))return;const n=t.querySelector('#newEmName').value,r=t.querySelector('#newEmRel').value,p=t.querySelector('#newEmPhone').value;if(!n||!r)return;tempEmergencyList.push({contact_name:n,relation:r,phone:p});t.remove();renderEmergencyTable()}
 function removeTempEm(i){tempEmergencyList.splice(i,1);renderEmergencyTable()}
 function buildMypageLeaveCalendarEvents(source){
@@ -3172,10 +3420,18 @@ async function openCertModal(){
  finally{if(request===mypageCertIntent)button.removeAttribute('aria-busy');}
 }
 async function loadNotices(isCurrent=()=>true){
-  const{data,error}=await _supabase.from('ref_notice').select('*').order('created_at',{ascending:false}).limit(5);
-  if(!isCurrent())return false;
+  const owner=mypageEditorOwner();
+  if(!owner||!isCurrent())return false;
+  noticeRead?.abort();
+  const read=noticeRead=new AbortController();
   const listEl=document.getElementById("noticeList");
-  if(error){
+  noticesData=[];listEl.textContent='공지사항을 불러오고 있습니다.';
+  const reply=await mypageBoundedRequest(signal=>scopeMypageEmployee(_supabase.from('ref_notice').select('*'))
+    .order('created_at',{ascending:false}).limit(5).abortSignal(signal),read).catch(()=>null);
+  if(read!==noticeRead||owner!==mypageEditorOwner()||!isCurrent())return false;
+  noticeRead=null;
+  const data=reply?.data;
+  if(reply?.error||!Array.isArray(data)){
     listEl.innerHTML='<div class="text-center p-3 text-muted">공지사항을 불러오지 못했습니다. <button type="button" class="btn btn-sm btn-outline-secondary" onclick="ensureMypageSection(\'notices\')">다시 불러오기</button></div>';
     return false;
   }
@@ -3191,7 +3447,7 @@ async function loadNotices(isCurrent=()=>true){
   noticesData=data;
   return true;
 }
-function viewNotice(i){const n=noticesData[i];document.getElementById("noticeModalTitle").innerText=n.title;document.getElementById("noticeModalDate").innerText=formatMypageKstDate(n.created_at);document.getElementById("noticeModalWriter").innerText=n.writer||"관리자";document.getElementById("noticeModalContent").innerText=n.content;const l=document.getElementById("noticeFileLink"),a=document.getElementById("noticeFileArea");if(n.file_url){a.classList.remove("hidden");l.href=n.file_url}else a.classList.add("hidden");noticeDetailModal.show()}
+function viewNotice(i){const n=noticesData[i];if(!n||!mypageEditorOwner())return;document.getElementById("noticeModalTitle").innerText=n.title;document.getElementById("noticeModalDate").innerText=formatMypageKstDate(n.created_at);document.getElementById("noticeModalWriter").innerText=n.writer||"관리자";document.getElementById("noticeModalContent").innerText=n.content;const l=document.getElementById("noticeFileLink"),a=document.getElementById("noticeFileArea");if(n.file_url){a.classList.remove("hidden");l.href=n.file_url}else a.classList.add("hidden");noticeDetailModal.show()}
 // [추가] 범용 확인 모달 열기 함수
 function openConfirmModal(msg, callback) {
     document.getElementById("confirmMessage").innerText = msg;
