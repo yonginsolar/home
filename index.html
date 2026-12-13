@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.224
-Change: 2026-12-13 - 같은 계정의 중복 회원 상태 조회 제거 및 배너 복귀.
+Version: v1.0.225
+Change: 2026-12-13 - 우리 소식 미리보기와 공개 본문 서식 통일.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -41,7 +41,7 @@ Change: 2026-12-13 - 같은 계정의 중복 회원 상태 조회 제거 및 배
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.224 | index.html');</script>
+<script>console.log('[Version] v1.0.225 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -2153,8 +2153,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
 <script src="/shared/about_design_layout_v4.js?v=cf-26478aa0b56eacc75b61f24f087b3adc" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
 
-<script data-home-editor src="/shared/site_inline_home_sections_v2.js?v=cf-199b10c8ba708f98650e8ee0f16a4b90" integrity="sha384-zvtvJAb4jzcoQZrzAVRQfA8YGO62Vs58A3nBuZ9DhFstj48jwy3D7AIwsqwj/Y7h" crossorigin="anonymous" defer></script>
-<script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-0934de1bee064ea4224f4130041606eb" integrity="sha384-olYrqfAOXHNoG/g5j6pn8CympFSknJKuTNQZqjMJGw/emoTYN/XGGbFyYEjjkesJ" crossorigin="anonymous" defer></script>
+<script data-home-editor src="/shared/site_inline_home_sections_v2.js?v=cf-70248e3eb1b5c43b00f493bb059bf9c7" integrity="sha384-IeYlwq5cJt1sild6jEA7k/SHeRcDggHEauYLUNk/DJvLKrrUvXN/Mp4yjvBvJ5I9" crossorigin="anonymous" defer></script>
+<script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-c690ae33c6095c757c44430a420d4b64" integrity="sha384-qVo+D7tfCGa1Geb2ysYMXCSfaUKq4HCdZ0oq2vZrYqYwgtvrkZHXxgQ8Xh4p/eOs" crossorigin="anonymous" defer></script>
 
 
 <script src="/shared/hero_layout.js?v=cf-5b16f04a040128afdb28b9b21fbbe5c4" defer integrity="sha384-5FydcIySGvJldsKgHdMCSk4fBWQPbhocC+pj7KAhEQMhd6S1cbfOhd8O9NA9AWr2" crossorigin="anonymous"></script>
@@ -3558,6 +3558,12 @@ window.switchHomeNewsTab = switchHomeNewsTab;
             }
             setHomePreviewAboutDraft(site_preview?.about,revision,false);
             const preview = {...site_preview};
+            // A legacy plain-text article is HTML-escaped in the draft payload.
+            // Use the original text when available; the detail renderer escapes it once.
+            const activityText = inline_fields?.activityContent?.value;
+            if (preview.activity && typeof activityText === 'string' && !/<[a-z][\s\S]*>/i.test(activityText)) {
+                preview.activity = {...preview.activity, content:activityText};
+            }
             // The whole-page payload can finish before or after the separate introduction.
             if (homePreviewAboutDraft) preview.about=homePreviewAboutDraft;
             else delete preview.about;
@@ -5305,10 +5311,20 @@ function normalizeActivityContentHtml(rawValue) {
     return escapeHtml(raw).replace(/\r?\n/g, '<br>');
 }
 
+function renderActivityArticleBody(contentEl, rawValue) {
+    contentEl.innerHTML = normalizeActivityContentHtml(rawValue);
+    prepareActivityArticleLinks(contentEl);
+}
+
 function getActivitySummaryText(rawValue, maxLen = 120) {
-    const html = normalizeActivityContentHtml(parseActivityContentWithGallery(rawValue).body);
+    const html = normalizeActivityContentHtml(rawValue);
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, 'text/html');
+    // textContent omits visual breaks. Keep inline words intact (e.g. "햇빛<strong>발전</strong>소").
+    doc.body.querySelectorAll('br,hr,p,div,blockquote,h1,h2,h3,h4,h5,h6,ul,ol,li,tr,td,th').forEach(node => {
+        node.before(' ');
+        node.after(' ');
+    });
     const text = String(doc.body.textContent || '')
         .replace(/\s+/g, ' ')
         .trim();
@@ -5742,6 +5758,8 @@ async function fetchMoreActivities() {
 async function resolveActivityDetailItem(id) {
     const safeId = String(id || '').trim();
     if (!safeId) return null;
+    const preview = window.CoopSitePreview?.activityDetail?.(safeId);
+    if (preview) return preview;
     const cached = g_activity_list.find((row) => String(row?.id || '') === safeId) || g_activity_detail_cache.get(safeId);
     if (cached) return cached;
     const pending = g_activity_detail_requests.get(safeId);
@@ -6109,14 +6127,19 @@ async function openActivityDetail(id, triggerEl = null) {
     if (titleEl) titleEl.textContent = item.title || '활동 내역';
     CoopTextStyles.paint(titleEl,item.title || '활동 내역',item.text_styles?.activityTitle);
     if (dateEl) dateEl.textContent = formatKoreanDate(item.event_date || item.updated_at) || '';
-    if (contentEl) {
-        contentEl.innerHTML = normalizeActivityContentHtml(item.content);
-        prepareActivityArticleLinks(contentEl);
-    }
+    if (contentEl) renderActivityArticleBody(contentEl, item.content);
 
     const galleryUrls = getActivityGalleryUrls(item);
     if (coverWrapEl) {
-        if (galleryUrls.length === 0) {
+        if (!galleryUrls.length && window.CoopSitePreview && /^data:image\/(png|jpeg|webp|gif|avif);base64,/i.test(item.file_url)) {
+            const cover = document.createElement('img');
+            cover.id = 'activityDetailCover';
+            cover.className = 'activity-detail-cover';
+            cover.alt = item.title || '활동 대표 사진';
+            cover.src = item.file_url;
+            coverWrapEl.replaceChildren(cover);
+            coverWrapEl.style.display = '';
+        } else if (galleryUrls.length === 0) {
             coverWrapEl.innerHTML = '<img id="activityDetailCover" class="activity-detail-cover" alt="">';
             coverWrapEl.style.display = 'none';
         } else if (galleryUrls.length === 1) {

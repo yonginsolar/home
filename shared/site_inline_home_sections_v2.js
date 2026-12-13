@@ -9,7 +9,29 @@
  function send(message){if(origin)root.parent.postMessage(message,origin);}
  function trusted(event){if(event.source!==root.parent)return false;try{const u=new URL(event.origin);return u.protocol===location.protocol&&u.port===location.port&&u.hostname.replace(/^(www|erp)\./,'')===location.hostname.replace(/^(www|erp)\./,'');}catch(_){return false;}}
  function readPlain(){const node=active.node.cloneNode(true);node.querySelectorAll('[data-inline-caret]').forEach(n=>n.remove());return root.CoopTextStyles.read(node);}
- function fieldValue(){return active?.kind==='rich'?(root.CoopTextStyles?.sourceHtml(active.node)??active.node.innerHTML):root.CoopTextStyles?readPlain().value:(active?.node.innerText??active?.node.textContent??'');}
+ function activityLines(text){
+  const lines=document.createDocumentFragment();
+  text.split(/\r\n?|\n/).forEach((line,i)=>{
+   if(i)lines.append(document.createElement('br'));
+   if(line)lines.append(document.createTextNode(line));
+  });
+  return lines;
+ }
+ function fieldValue(){
+  if(active?.kind!=='rich')return root.CoopTextStyles?readPlain().value:(active?.node.innerText??active?.node.textContent??'');
+  const html=root.CoopTextStyles?.sourceHtml(active.node)??active.node.innerHTML;
+  if(active.key!=='activityContent'||!active.node.querySelector('div'))return html;
+  // Enter can produce DIVs, which the ERP unwraps. Preserve line boundaries
+  // on a detached copy without moving the caret or breaking undo.
+  const copy=document.createElement('template');copy.innerHTML=html;
+  for(const block of copy.content.querySelectorAll('div')){
+   if(block.querySelector('p,div,ul,ol,h2,h3,blockquote'))continue;
+   const paragraph=document.createElement('p');
+   paragraph.append(...block.childNodes);
+   block.replaceWith(paragraph);
+  }
+  return copy.innerHTML;
+ }
  function announce(text){status.textContent=text;status.hidden=!text;}
  function transmit(value=fieldValue(),restore=false){if(!active)return true;if(value.length>active.maxLength){announce('입력할 수 있는 길이를 초과했습니다.');return false;}if(active.kind==='plain'&&root.CoopTextStyles)active.styles=readPlain().runs;root.CoopTextStyles?.adapt(active.node);active.last=value;active.renderedLast=fieldValue();active.latestRequest=++requestSequence;send({type:'coop-home-inline-edit',field:active.key,scope:active.scope||'',value,restore,...(active.kind==='plain'&&root.CoopTextStyles?{styles:active.styles}:{}),requestId:active.latestRequest});return true;}
  function bookmark(){
@@ -48,11 +70,15 @@
   const highlight=key==='heroTitle'?String(fields.heroHighlight?.value||''):'',history=histories.get(key+'|'+(config.scope||'')),styles=config.styles||[],reuse=history?.value===config.value&&history.highlight===highlight&&JSON.stringify(history.styles||[])===JSON.stringify(styles);
   const presentation={...(mobile?.display?.text?.[key]||{})};
   active={...config,key,node,initial:config.value,last:config.value,styles,initialStyles:styles,presentation,initialPresentation:{...presentation},highlight,initialHighlight:highlight,undo:reuse?history.undo:[],redo:reuse?history.redo:[],changed:false};
-  if(config.kind==='rich')node.innerHTML=root.sanitizeHtml(String(config.value||''));else if(root.CoopTextStyles)root.CoopTextStyles.paint(node,config.value,styles);else node.textContent=config.value;
+  if(key==='activityContent'&&!/<[a-z][\s\S]*>/i.test(config.value||'')){
+   const paragraph=document.createElement('p');
+   paragraph.append(config.value?activityLines(String(config.value)):document.createElement('br'));
+   node.replaceChildren(paragraph);
+  }else if(config.kind==='rich')node.innerHTML=root.sanitizeHtml(String(config.value||''));else if(root.CoopTextStyles)root.CoopTextStyles.paint(node,config.value,styles);else node.textContent=config.value;
   if(key==='heroTitle'&&!root.CoopTextStyles)paintHero(config.value);
   root.CoopTextStyles?.adapt(node);
   node.hidden=false;node.removeAttribute('hidden');if(key.startsWith('hero')){const container=document.querySelector('#hero > .container');if(container)container.hidden=false;}if(key.startsWith('about'))node.style.removeProperty('display');node.classList.add('home-inline-active');node.classList.toggle('home-inline-plain',config.kind==='plain');node.setAttribute('contenteditable',config.kind==='rich'?'true':'plaintext-only');node.focus({preventScroll:true});
-  const range=document.createRange();range.selectNodeContents(node);range.collapse(false);const sel=root.getSelection();sel.removeAllRanges();sel.addRange(range);showToolbar();return true;
+  const range=document.createRange();range.selectNodeContents(key==='activityContent'&&node.lastChild?.nodeName==='P'?node.lastChild:node);range.collapse(false);const sel=root.getSelection();sel.removeAllRanges();sel.addRange(range);showToolbar();return true;
  }
  function pointToolbar(rect){toolbar.style.left=Math.max(8,Math.min(innerWidth-toolbar.offsetWidth-8,rect.left))+'px';toolbar.style.top=Math.max(8,rect.top-toolbar.offsetHeight-10)+'px';}
  function hcrecAboutEditing(){return active?.key.startsWith('about')&&mobile?.editable&&fields[active.key]?.hcrecAbout===true;}
@@ -233,15 +259,16 @@
   if(!active?.node.contains(event.target))return;event.preventDefault();const text=event.clipboardData?.getData('text/plain')||'',sel=root.getSelection();
   if(!sel.rangeCount)return;const range=sel.getRangeAt(0);if(!active.node.contains(range.commonAncestorContainer))return;
   const rich=active.key==='aboutContent'&&hcrecAboutEditing()&&root.CoopHcrecAbout;
-  const insert=rich?rich.pasteFragment(event.clipboardData?.getData('text/html')||'',text):document.createTextNode(text);
-  if(rich){
+  const newsLines=active.key==='activityContent'&&/[\r\n]/.test(text);
+  const insert=rich?rich.pasteFragment(event.clipboardData?.getData('text/html')||'',text):newsLines?activityLines(text):document.createTextNode(text);
+  if(rich||newsLines){
    const specimen=active.node.cloneNode(false),selection=range.cloneContents();specimen.append(insert.cloneNode(true));
    const limit=(root.CoopTextStyles?.sourceHtml(active.node)||active.node.innerHTML).length;
    const deleted=document.createElement('div');deleted.append(selection);
    if(!insert.lastChild)return;
    if(limit+specimen.innerHTML.length-deleted.innerHTML.length>active.maxLength){announce('입력할 수 있는 길이를 초과했습니다.');return;}
   }
-  const last=rich?insert.lastChild:insert;
+  const last=rich||newsLines?insert.lastChild:insert;
   const start=range.startContainer;
   const block=(start.nodeType===1?start:start.parentElement)?.closest('p,h2,h3');
   const split=rich&&block&&active.node.contains(block)&&block!==active.node&&block.contains(range.endContainer)
