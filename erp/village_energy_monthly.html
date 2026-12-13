@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: v1.0.9 | 2026-11-16 · 발전소 기준목록 지연 복구와 입력 보존 -->
+<!-- Version: v1.0.10 | 2026-12-13 · 발전소별 월별 기록 조회 범위와 늦은 응답 처리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>발전·정산 현황</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
@@ -107,7 +107,7 @@
     let plantEditorEpoch = 0, plantInputRevision = 0;
     let plants = [];
     let plantsLoaded = false, plantReadSequence = 0, pendingPlantRead = null;
-    let records = [];
+    let records = [], recordFilter = '';
     let actorId = '', contextEpoch = 0, editorEpoch = 0, entryInputRevision = 0;
     let currentEntryDraft = null, recordReadSequence = 0, pendingRecordRead = null, recordsLoaded = false;
     const entryDrafts = new Map();
@@ -153,7 +153,7 @@
     function recordContext() {return {owner:entryOwner(),epoch:contextEpoch,coopId};}
     function sameRecordContext(context) {return context.owner===entryOwner()&&context.epoch===contextEpoch;}
     function invalidateRecordReads() {
-      ++recordReadSequence;pendingRecordRead?.controller.abort();pendingRecordRead=null;
+      ++recordReadSequence;pendingRecordRead?.controller.abort();pendingRecordRead?.cancel?.();pendingRecordRead=null;
       $('rows').removeAttribute('aria-busy');
     }
     function settleEntrySaved(request,id) {
@@ -163,8 +163,11 @@
       draft.id=id;draft.key=JSON.stringify([draft.owner,id]);draft.baseline={...request.snapshot};
       entryDrafts.set(draft.key,draft);
       if(sameRecordContext(request.context)) {
-        records=[{...request.row,id},...records.filter(row=>row.id!==id)].slice(0,100);
-        recordsLoaded=true;renderRows();
+        if(recordsLoaded) {
+          records=records.filter(row=>row.id!==id);
+          if(!recordFilter||request.row.plant_id===recordFilter)records.unshift({...request.row,id});
+          records=records.slice(0,100);renderRows();
+        }
       }
       if(currentEntryDraft===draft&&sameRecordContext(request.context)) {
         const current=entrySnapshot();
@@ -255,25 +258,42 @@
       mountEntryDraft(records.find(item=>item.id===row.id)||row);
       $('entryForm').scrollIntoView({behavior:'smooth',block:'start'});
     }
+    function selectRecords() {
+      const filter=$('plantFilter').value;
+      // The unfiltered set is complete only when the server limit was not reached.
+      if(!pendingRecordRead&&recordsLoaded&&(recordFilter===filter||(!recordFilter&&records.length<100))) {
+        renderRows();return;
+      }
+      void loadRecords().catch(()=>{});
+    }
     function loadRecords(options={}) {
-      const context=recordContext(),key=JSON.stringify(context);
+      const context=recordContext(),filter=$('plantFilter').value,key=JSON.stringify([context,filter]);
       if(!options.force&&pendingRecordRead?.key===key)return pendingRecordRead.promise;
-      const sequence=++recordReadSequence;
-      pendingRecordRead?.controller.abort();
-      const controller=new AbortController();let deadline;
-      const current=()=>sameRecordContext(context)&&sequence===recordReadSequence;
+      invalidateRecordReads();
+      const sequence=recordReadSequence;
+      const controller=new AbortController(),op={controller,key};let deadline;
+      const current=()=>sameRecordContext(context)&&sequence===recordReadSequence&&$('plantFilter').value===filter;
+      if(!recordsLoaded||recordFilter!==filter) {
+        recordsLoaded=false;records=[];$('rowCount').textContent='';
+        $('rows').innerHTML='<tr><td colspan="8">자료를 불러오는 중입니다.</td></tr>';
+      }
       $('rows').setAttribute('aria-busy','true');
       $('recordReadStatus').textContent='목록을 확인하고 있습니다…';
       const promise=Promise.resolve().then(async()=>{
         try {
-          let query=db.from('sun_village_energy_monthly').select('id,plant_id,month_start,generation_kwh,smp_amount,rec_amount,other_amount,settlement_confirmed,note').eq('coop_id',context.coopId).order('month_start',{ascending:false}).limit(100);
+          if(!current())return {stale:true};
+          let query=db.from('sun_village_energy_monthly').select('id,plant_id,month_start,generation_kwh,smp_amount,rec_amount,other_amount,settlement_confirmed,note').eq('coop_id',context.coopId);
+          if(filter)query=query.eq('plant_id',filter);
+          query=query.order('month_start',{ascending:false}).order('plant_id').limit(100);
           if(query.abortSignal)query=query.abortSignal(controller.signal);
           const {data,error}=await Promise.race([query,new Promise((_,reject)=>{
+            op.cancel=()=>reject(new Error('RECORD_READ_CANCELLED'));
             deadline=setTimeout(()=>{controller.abort();reject(new Error('RECORD_READ_TIMEOUT'));},15000);
           })]);
           if(!current())return {stale:true};
           if(error)throw error;
-          records=data||[];recordsLoaded=true;renderRows();
+          if(!Array.isArray(data))throw new Error('RECORD_LIST_INVALID');
+          records=data;recordFilter=filter;recordsLoaded=true;renderRows();
           $('recordReadStatus').textContent='';$('reloadButton').textContent='새로고침';
           return {ok:true};
         }catch(error){
@@ -288,7 +308,7 @@
           if(pendingRecordRead?.promise===promise)pendingRecordRead=null;
         }
       });
-      pendingRecordRead={key,promise,controller};return promise;
+      op.promise=promise;pendingRecordRead=op;return promise;
     }
     async function boot() {
       try {
@@ -311,7 +331,9 @@
             syncEntryControls();$('workspace').classList.add('d-none');message('로그인 상태가 바뀌었습니다. 다시 로그인한 뒤 확인해 주세요.','warning');
           }
         });
-        const initialContext=recordContext();await loadPlants().catch(()=>{});if(!sameRecordContext(initialContext))return;
+        const initialContext=recordContext(),initialRows=loadRecords().catch(()=>{});
+        await loadPlants().catch(()=>{});if(!sameRecordContext(initialContext))return;
+        if(recordsLoaded)renderRows();
         if(!canEdit)$('entryForm').classList.add('d-none');
         resetForm();$('workspace').classList.remove('d-none');status.classList.add('d-none');
         window.ErpWorkspaceResume.register({modules:['accounting'],busy:()=>saving||savingPlant,refreshWhenDirty:()=>true,ownsReadRequests:true,authorize:async runtime=>{
@@ -321,7 +343,7 @@
           if(!canEdit&&!runtime.effective_permissions.includes('accounting.view')){invalidateRecordReads();invalidatePlantReads();return false;}
           return result.data?.workspaces?.some(item=>item.is_current===true&&item.is_management_coop===false&&String(item.coop_id)===String(runtime.coop_id))===true;
         },refresh:async()=>{if(!plantsLoaded||!$('plantReloadButton').classList.contains('d-none'))await loadPlants().catch(()=>{});return loadRecords();}});
-        await loadRecords().catch(()=>{});
+        await initialRows;
       }catch(error){message(`발전·정산 자료를 불러오지 못했습니다: ${error?.message||'다시 시도해 주세요.'}`,'danger');}
     }
     $('entryForm').addEventListener('submit',async event=>{
@@ -368,9 +390,9 @@
     if(window.frameElement)new MutationObserver(()=>{
       if(window.frameElement.hidden){retainEntryDraft();++editorEpoch;++plantEditorEpoch;invalidateRecordReads();invalidatePlantReads();}
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
-    $('newButton').addEventListener('click',resetForm);$('reloadButton').addEventListener('click',()=>{void loadRecords().catch(()=>{});});$('plantFilter').addEventListener('change',renderRows);
+    $('newButton').addEventListener('click',resetForm);$('reloadButton').addEventListener('click',()=>{void loadRecords().catch(()=>{});});$('plantFilter').addEventListener('change',selectRecords);
     $('plantAddButton').addEventListener('click',()=>openPlant());
-    $('plantReloadButton').addEventListener('click',()=>{void loadPlants().then(()=>renderRows()).catch(()=>{});});
+    $('plantReloadButton').addEventListener('click',()=>{void loadPlants().then(result=>{if(result.ok)selectRecords();}).catch(()=>{});});
     $('plantCancelButton').addEventListener('click',closePlant);
     $('plantForm').addEventListener('input',()=>{++plantInputRevision;});
     $('plantForm').addEventListener('change',()=>{++plantInputRevision;});
@@ -390,7 +412,7 @@
         const unchanged=sameEditor()&&plantInputRevision===request.revision,notify=sameEditor();
         if(!request.id&&sameEditor()&&typeof savedId==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(savedId))editingPlantId=savedId;
         if(unchanged)closePlant();
-        try{await loadPlants();if(sameRecordContext(request.context))renderRows();}
+        try{const result=await loadPlants();if(result.ok&&sameRecordContext(request.context))selectRecords();}
         catch(error){if(currentView()&&notify&&(unchanged?plantEditorEpoch===request.epoch+1:sameEditor()))message('발전소 기본정보를 저장했습니다. 목록은 다시 확인해 주세요.','warning');return;}
         if(currentView()&&notify&&(unchanged?plantEditorEpoch===request.epoch+1:sameEditor()))message(unchanged?'발전소 기본정보를 저장했습니다.':'저장했습니다. 추가로 수정한 내용은 아직 저장되지 않았습니다.','success');
       }catch(error){if(currentView()&&sameEditor())message(`발전소를 저장하지 못했습니다: ${error?.message||'다시 시도해 주세요.'}`,'danger');}

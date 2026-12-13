@@ -524,7 +524,7 @@ async function entryAsset(request,env,kind){
     try{
       const source=await entryHtml(kind);
       if(typeof source==='string'&&source.length>0)
-        return new Response(source,{headers:{'Content-Type':kind==='member'?'text/html; charset=utf-8':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':kind==='member'?'20261213.4':'20261212.1'}});
+        return new Response(source,{headers:{'Content-Type':kind==='member'?'text/html; charset=utf-8':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':kind==='member'?'20261213.5':'20261212.1'}});
     }catch{ /* Older hosts without template imports keep the static asset path. */ }
   }
   return env.ASSETS.fetch(request);

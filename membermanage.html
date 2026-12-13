@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.312
-Change: 2026-12-13 - 계정 전환 시 상세창 정리 및 뒤로 가기 복원 상태 확인.
+Version: v1.0.313
+Change: 2026-12-13 - 출자금 증감 표시와 활동 내역 조회·재시도 정리.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-13 - 계정 전환 시 상세창 정리 및 뒤로 가기 복원
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.312 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.313 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -7083,7 +7083,9 @@ return curAuth?.id && curMem?.id && currentMemberCoopId
 }
 function portalHistoryNeedsMore(type) {
 const byType = {ledger:'ledger', donation:'donations', point:'points', dividend:'dividends', dividend_net:'dividends'};
-const keys = type ? [byType[type]].filter(Boolean) : Object.values(byType);
+const keys = type ? [byType[type]].filter(Boolean) : ['ledger'];
+if (!type && !isSiteMemberPortalProfile()) keys.push('donations','points');
+if (!type && canViewMemberDividends()) keys.push('dividends');
 const counts = globalHistoryMeta.counts || {};
 return Number(globalHistoryMeta.limit) < MEMBER_DASHBOARD_HISTORY_LIMIT &&
   (keys.some(k => Number(counts[k] || 0) > (globalHistoryData[k]?.length || 0))
@@ -7108,14 +7110,30 @@ if (result.error) throw result.error;
 if (portalExpandedHistory !== run || owner !== portalHistoryOwner()) throw new Error('PORTAL_HISTORY_STALE');
 const recent = result.data?.recent;
 if (!recent || typeof recent !== 'object') throw new Error('PORTAL_HISTORY_UNAVAILABLE');
-const list = key => Array.isArray(recent[key]) ? recent[key] : [];
 const reduced = isSiteMemberPortalProfile();
-globalHistoryData = {
-ledger:list('ledger'), donations:reduced ? [] : list('donations'), points:reduced ? [] : list('points'),
-dividends:canViewMemberDividends() ? mergeDividendHistoryRows(list('legacy_dividends'),list('confirmed_dividends')) : []
+const counts = result.data.counts || {};
+const list = key => {
+  const countKey = key.endsWith('_dividends') ? 'dividends' : key;
+  const rows = recent[key];
+  if (!Array.isArray(rows)) {
+    if (Number(counts[countKey] ?? globalHistoryMeta.counts?.[countKey]) > 0) throw new Error('PORTAL_HISTORY_UNAVAILABLE');
+    return [];
+  }
+  if (key === countKey && !rows.length && Number(counts[key]) > 0) throw new Error('PORTAL_HISTORY_UNAVAILABLE');
+  return rows;
 };
-portalRecentApplications = list('applications');
-globalHistoryMeta = {limit:MEMBER_DASHBOARD_HISTORY_LIMIT,counts:result.data.counts || {}};
+const applications = list('applications');
+let dividends = [];
+if (canViewMemberDividends()) {
+  const legacy = list('legacy_dividends'), confirmed = list('confirmed_dividends');
+  if (!legacy.length && !confirmed.length && Number(counts.dividends) > 0) throw new Error('PORTAL_HISTORY_UNAVAILABLE');
+  dividends = mergeDividendHistoryRows(legacy, confirmed);
+}
+globalHistoryData = {
+ledger:list('ledger'), donations:reduced ? [] : list('donations'), points:reduced ? [] : list('points'), dividends
+};
+portalRecentApplications = applications;
+globalHistoryMeta = {limit:MEMBER_DASHBOARD_HISTORY_LIMIT,counts};
 return globalHistoryData;
 } catch (error) {
 if (portalExpandedHistory === run) portalExpandedHistory = null;
@@ -10049,6 +10067,11 @@ return `<div class="text-muted fw-normal mt-1" style="font-size:0.78rem;">전체
 }
 
 // [수정] 상세 내역 모달 (디자인 개선: 글자 확대, 여백 추가, 기부금 '구분' 제거)
+function capitalHistoryAmount(value) {
+const amount = value == null || String(value).trim() === '' ? NaN : Number(value);
+const text = Number.isFinite(amount) ? (amount > 0 ? '+' : '') + amount.toLocaleString('ko-KR') : '—';
+return {text, amount, tone: amount < 0 ? 'text-danger' : amount > 0 ? 'text-success' : 'text-muted'};
+}
 function openHistoryModal(type) {
 if(['dividend','dividend_net'].includes(type)&&!canViewMemberDividends())return;
 const titleEl = document.getElementById('historyModalTitle');
@@ -10097,9 +10120,10 @@ total = Number(globalAssetSummary.total_capital || 0);
 if(data.length === 0) html += '<tr><td colspan="2" class="text-center py-4 text-muted">내역이 없습니다.</td></tr>';
 else {
 data.forEach(item => {
+const change = capitalHistoryAmount(item.amount);
 html += `<tr>
                    <td class="py-3 ps-3">${formatMemberKstDate(item.deposit_date)}</td>
-                   <td class="text-end fw-bold py-3 pe-3 text-success" style="font-size:1.1rem">+${Number(item.amount).toLocaleString()}</td>
+                   <td class="text-end fw-bold py-3 pe-3 ${change.tone}" style="font-size:1.1rem">${change.text}</td>
                </tr>`;
 });
 }
@@ -10233,13 +10257,14 @@ const items = [];
 // 1. 출자금 (Ledger)
 // ---------------------------------------------------------
 ledger.forEach(d => {
-const isApprovedExtraCapitalDeposit = d.note === '추가 출자 (신청 승인)';
+const change = capitalHistoryAmount(d.amount);
+const isApprovedExtraCapitalDeposit = change.amount > 0 && d.note === '추가 출자 (신청 승인)';
 const timelineItemClass = isApprovedExtraCapitalDeposit
     ? 'timeline-item timeline-item--capital-confirmation'
     : 'timeline-item';
 const timelineTitle = isApprovedExtraCapitalDeposit
     ? '출자금 입금 확인'
-    : '출자금 입금';
+    : change.amount < 0 ? '출자금 차감' : change.amount > 0 ? '출자금 입금' : '출자금 변동';
 
 items.push({
 ts: d.deposit_date ? new Date(d.deposit_date).getTime() : 0,
@@ -10248,8 +10273,8 @@ html: `
                <div class="${timelineItemClass}">
                    <div class="timeline-date">${formatMemberKstDate(d.deposit_date)}</div>
                    <div class="timeline-content">
-                       <h6 class="fw-bold text-success"><i class="bi bi-piggy-bank me-1"></i>${timelineTitle}</h6>
-                       <p class="text-dark fw-bold">+${Number(d.amount).toLocaleString()}원</p>
+                       <h6 class="fw-bold ${change.tone}"><i class="bi bi-piggy-bank me-1"></i>${timelineTitle}</h6>
+                       <p class="text-dark fw-bold">${change.text}${Number.isFinite(change.amount) ? '원' : ''}</p>
                    </div>
                </div>`
 });
