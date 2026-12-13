@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: 1.1.13 | Keep document reads and employee selection scoped and retryable. */
+/* Version: 1.1.14 | Reflect confirmed case changes without reloading all employees. */
 'use strict';
 (() => {
  const db=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':window.CoopRouteGuard?.getErpRuntimeHost(location)||location.hostname}}});
@@ -37,6 +37,7 @@
  function snapshot(){return JSON.stringify(Array.from($('workspace').querySelectorAll('input,select,textarea')).filter(f=>f.id!=='rrn'&&f.id!=='testOutput'&&f.id!=='confirmForm').map(f=>[f.id||f.dataset.field||f.dataset.cell,f.type==='checkbox'?f.checked:f.value]));}
  async function canLeave(){if(window.ExpoRuntimeBridge){expoInsuranceKeep();return !state.busy;}return !state.current||snapshot()===state.baseline||(await window.CoopDialog.confirm('저장하지 않은 내용을 버리고 이동할까요?'));}
  let insuranceNavUpdate=null, insuranceNavBusy=false, insuranceEmployee='';
+ let insuranceFirstReadPending=true;
  let insuranceOwner=null, insuranceListReady=false, insuranceListRead=null, insuranceDocumentRead=null;
  let insuranceDocumentRetryId='', insuranceStartDocumentId='', insuranceEditRevision=0;
  function setInsuranceEmployee(value){$('employee').value=String(value);insuranceEmployee=$('employee').value;}
@@ -56,7 +57,18 @@
    location.href=href;
   }finally{insuranceNavBusy=false;}
  }
- async function list(){return applyInsuranceList(await rpc('list'));}
+ // The write RPC returns the updated case. Keep only the list projection, in registration order.
+ function syncCase(c){
+  const {id,emp_id,kind,event_date,status,goal_date,request_date,revision,registered_at,submitted_date,completed_date}=c;
+  const row={id,emp_id,kind,event_date,status,goal_date,request_date,revision,registered_at,submitted_date,completed_date};
+  const index=state.cases.findIndex(item=>item.id===id);
+  if(index<0)state.cases.unshift(row);else state.cases[index]=row;
+ }
+ function checkCaseResult(result,previous,status){
+  const c=result?.case;
+  if(!c?.id||c.id!==previous.id||c.emp_id!==previous.emp_id||result.employee?.emp_id!==previous.emp_id
+    ||c.status!==status||!(c.revision>previous.revision))throw new Error('SAVE_RESULT_UNCONFIRMED');
+ }
  function applyInsuranceList(r){
   if(!Array.isArray(r?.employees)||!Array.isArray(r?.cases))throw new Error('INSURANCE_LIST_UNAVAILABLE');
   const prev=insuranceEmployee,params=new URLSearchParams(location.search);
@@ -99,6 +111,7 @@
  function refreshInsuranceList(){
   if(!insuranceVisible())return Promise.resolve(false);
   if(insuranceListRead)return insuranceListRead.promise;
+  insuranceFirstReadPending=false;
   const request={owner:insuranceOwner,controller:new AbortController()};insuranceListRead=request;
   const current=()=>insuranceListRead===request&&request.owner===insuranceOwner&&insuranceVisible();
   $('taskList').setAttribute('aria-busy','true');showInsuranceListNotice('직원과 신고 이력을 불러오는 중입니다.');
@@ -152,7 +165,7 @@
  }
  function periodsTable(key,data){const wage=key==='wages';return `<div class="table-wrap"><table class="table"><thead><tr><th>시작일</th><th>종료일</th><th>${wage?'계산 일수':'보수지급 기초일수'}</th>${wage?'<th>기본급</th><th>기타 수당</th>':''}<th></th></tr></thead><tbody id="${key}Rows">${(data[key]||[]).map(row=>periodRow(key,row)).join('')}</tbody></table></div><button type="button" class="btn btn-sm btn-outline-secondary" data-add="${key}">기간 추가</button>`;}
  function periodRow(key,row={}){return `<tr>${['from','to','days',...(key==='wages'?['basic','other']:[])].map(cell=>`<td><input class="form-control form-control-sm" data-cell="${cell}" ${['basic','other'].includes(cell)?'data-number-group':''} aria-label="${cell==='from'?'시작일':cell==='to'?'종료일':cell==='days'?'일수':cell==='basic'?'기본급':'기타 수당'}" type="${['from','to'].includes(cell)?'date':'number'}" min="0" step="1" value="${esc(row[cell]??(['from','to'].includes(cell)?'':0))}"></td>`).join('')}<td><button type="button" class="btn btn-sm btn-outline-danger" data-remove>삭제</button></td></tr>`;}
- function render(p){if(state.pdfUrl){URL.revokeObjectURL(state.pdfUrl);state.pdfUrl=null;}state.current=p;state.cases=state.cases.filter(item=>item.id!==p.case.id).concat(p.case);const c=p.case,e=p.employee,d=formValues(p);setInsuranceEmployee(e.emp_id);$('kind').value=c.kind;const locked=c.status!=='draft';
+ function render(p){if(state.pdfUrl){URL.revokeObjectURL(state.pdfUrl);state.pdfUrl=null;}state.current=p;syncCase(p.case);const c=p.case,e=p.employee,d=formValues(p);setInsuranceEmployee(e.emp_id);$('kind').value=c.kind;const locked=c.status!=='draft';
   let html=`<h2 class="mt-0">${esc(e.name)} · ${esc(names[c.kind])}</h2><p class="hint">${c.kind==='unpaid_confirmation'?'대표자 제출 기록':'입사일 '+esc(e.hire_date||'미입력')+(e.resign_date?' / 마지막 근무일 '+esc(e.resign_date):'')} · ${esc(statuses[c.status])}${c.submitted_date?' · 제출일 '+esc(c.submitted_date):''}${c.completed_date?' · 처리 완료일 '+esc(c.completed_date):''}</p>`;
   if(c.kind==='unpaid_confirmation'){
    html+='<h2>무보수 확인</h2>'+check('representative','대표자에 해당',d.representative)+check('unpaid_confirmation','대표자 무보수 확인서',d.unpaid_confirmation)+'<p class="hint mt-3">기관에 제출한 무보수 확인서의 제출 여부와 날짜를 기록합니다.</p>';
@@ -186,7 +199,7 @@
  function bindRows(){window.ERPNumberInput.refresh($('workspace'));$('workspace').querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{b.closest('tr').remove();totals();expoInsuranceKeep();});$('workspace').querySelectorAll('[data-cell],[data-field]').forEach(f=>f.oninput=totals);totals();}
  function read(){const form={};$('workspace').querySelectorAll('[data-field]').forEach(f=>{if(f.dataset.field==='request_date')return;form[f.dataset.field]=f.type==='checkbox'?f.checked:(f.type==='number'||f.hasAttribute('data-number-group'))?Number(ERPNumberInput.raw(f.value)||0):f.value.trim();});for(const key of ['periods','wages']){if(!$(key+'Rows'))continue;form[key]=Array.from($(key+'Rows').children).map(tr=>Object.fromEntries(Array.from(tr.querySelectorAll('[data-cell]')).map(f=>[f.dataset.cell,(f.type==='number'||f.hasAttribute('data-number-group'))?Number(ERPNumberInput.raw(f.value)||0):f.value])));}return form;}
  function totals(){if(!$('totals'))return;const d=read(),sum=(arr,k)=>arr.reduce((n,r)=>n+Number(r[k]||0),0);const days=sum(d.wages,'days'),money=sum(d.wages,'basic')+sum(d.wages,'other')+Number(d.bonus||0)+Number(d.leave_pay||0);$('totals').textContent=`보수지급 기초일수 합계 ${sum(d.periods,'days')}일 · 임금 계산기간 ${days}일 · 반영 임금 ${money.toLocaleString('ko-KR')}원${days?' · 계산상 1일 평균 '+Math.round(money/days).toLocaleString('ko-KR')+'원':''}`;}
- async function save(){const p=state.current;if(window.ExpoRuntimeBridge){if(expoInsurance.stale||window.ExpoRuntimeBridge.status?.().stopped)throw new Error('STALE_DOCUMENT');const held=expoInsurance.drafts[p.case.id]?.fields,point=expoInsurance.pending&&Array.isArray(held)?JSON.stringify(held.map(f=>[f.id||f.field||f.cell,f.value])):snapshot();const args=expoInsurance.pending||{p_id:p.case.id,p_revision:p.case.revision,p_data:{form:read(),request_date:$('f_request_date')?.value||null}};expoInsurance.pending=args;expoInsuranceKeep();try{const r=await rpc('save',args);if(r?.case?.id!==p.case.id)throw new Error('SAVE_RESULT_UNCONFIRMED');state.current=r;expoInsurance.pending=null;delete expoInsurance.drafts[p.case.id];state.baseline=point;if(snapshot()===point)window.ErpWorkspaceResume?.checkpoint($('workspace'));expoInsuranceKeep();try{await list();message(snapshot()!==point?'초안은 저장됐어요. 이후 수정한 내용은 미저장으로 남겼어요.':'초안을 저장했습니다. PDF 출력 전에 신고 내용을 확인해 주세요.');}catch(_){message('초안은 저장됐어요. 목록은 다시 확인해 주세요.',true);}return;}catch(e){if(e?.code==='P0001'||/^PT4\d\d$/.test(e?.code||''))expoInsurance.pending=null;expoInsuranceKeep();throw e;}finally{expoInsuranceLock();}}const point=snapshot();const r=await rpc('save',{p_id:p.case.id,p_revision:p.case.revision,p_data:{form:read(),request_date:$('f_request_date')?.value||null}});if(r?.case?.id!==p.case.id)throw new Error('SAVE_RESULT_UNCONFIRMED');if(state.current!==p)return;state.current=r;state.baseline=point;if(snapshot()===point)window.ErpWorkspaceResume?.checkpoint($('workspace'));await list();message(snapshot()===point?'초안을 저장했습니다. PDF 출력 전에 신고 내용을 확인해 주세요.':'초안은 저장됐어요. 이후 수정한 내용은 미저장으로 남겼어요.');}
+ async function save(){const p=state.current;if(window.ExpoRuntimeBridge){if(expoInsurance.stale||window.ExpoRuntimeBridge.status?.().stopped)throw new Error('STALE_DOCUMENT');const held=expoInsurance.drafts[p.case.id]?.fields,point=expoInsurance.pending&&Array.isArray(held)?JSON.stringify(held.map(f=>[f.id||f.field||f.cell,f.value])):snapshot();const args=expoInsurance.pending||{p_id:p.case.id,p_revision:p.case.revision,p_data:{form:read(),request_date:$('f_request_date')?.value||null}};expoInsurance.pending=args;expoInsuranceKeep();try{const r=await rpc('save',args);if(state.current!==p)return;if(r?.case?.id!==p.case.id)throw new Error('SAVE_RESULT_UNCONFIRMED');state.current=r;expoInsurance.pending=null;delete expoInsurance.drafts[p.case.id];state.baseline=point;if(snapshot()===point)window.ErpWorkspaceResume?.checkpoint($('workspace'));expoInsuranceKeep();syncCase(r.case);renderList();message(snapshot()!==point?'초안은 저장됐어요. 이후 수정한 내용은 미저장으로 남겼어요.':'초안을 저장했습니다. PDF 출력 전에 신고 내용을 확인해 주세요.');return;}catch(e){if(e?.code==='P0001'||/^PT4\d\d$/.test(e?.code||''))expoInsurance.pending=null;expoInsuranceKeep();throw e;}finally{expoInsuranceLock();}}const point=snapshot();const r=await rpc('save',{p_id:p.case.id,p_revision:p.case.revision,p_data:{form:read(),request_date:$('f_request_date')?.value||null}});if(state.current!==p)return;checkCaseResult(r,p.case,'draft');state.current=r;state.baseline=point;if(snapshot()===point)window.ErpWorkspaceResume?.checkpoint($('workspace'));syncCase(r.case);renderList();message(snapshot()===point?'초안을 저장했습니다. PDF 출력 전에 신고 내용을 확인해 주세요.':'초안은 저장됐어요. 이후 수정한 내용은 미저장으로 남겼어요.');}
  let pdfToolsPending=null;
  function pdfScreenVisible(){try{return !window.frameElement?.hidden;}catch(_){return true;}}
  function loadPdfScript(path,integrity,ready){
@@ -222,6 +235,7 @@
    const prepared=await pdfContext();
    if(before.userId!==prepared.userId||before.coopId!==prepared.coopId)throw new Error('로그인 또는 조합이 변경되었습니다. 다시 확인해 주세요.');
    if(state.current.case.status==='draft')await save();
+   if(!pdfScreenVisible()||state.current?.case.id!==caseId)return;
    p=await rpc('pdf',{p_id:state.current.case.id,p_revision:state.current.case.revision,p_data:{test}});
    if(!pdfScreenVisible()||state.current?.case.id!==caseId)return;
    if(!p.rrn&&entered)p.rrn=entered;
@@ -235,7 +249,16 @@
  }
  let statusTarget=null;
  function setStatus(status){if(state.busy||$('statusDialog').open)return;if(window.ExpoRuntimeBridge&&(expoInsurance.pending||expoInsurance.stale))return message('저장 상태를 먼저 확인해 주세요.',true);if(status==='submitted'&&!$('confirmForm').checked){message('신고 내용을 먼저 확인해 주세요.',true);return;}if(state.current.case.kind==='unpaid_confirmation'&&(!read().representative||!read().unpaid_confirmation)){message('대표자와 무보수 확인서 확인란을 선택해 주세요.',true);return;}statusTarget={status,id:state.current.case.id,revision:state.current.case.revision};$('statusTitle').textContent=status==='submitted'?'기관 제출 확인':'처리 완료 확인';$('statusDateLabel').textContent=status==='submitted'?'실제 제출일':'기관 처리 완료일';$('statusDate').value=today();$('statusDate').max=today();$('statusDate').min=status==='completed'?state.current.case.submitted_date||'':'';$('statusHelp').textContent=status==='submitted'?'제출일을 확인해 기록합니다. 기록 후에는 초안을 수정할 수 없습니다.':'기관에서 처리가 완료된 날짜를 확인해 기록합니다.';$('statusError').textContent='';renderCalendar(today().slice(0,7));$('statusCalendarPanel').classList.remove('hidden');$('statusDialog').showModal();$('statusDate').focus();}
- async function confirmStatus(){if(state.busy)return;const target=statusTarget,date=$('statusDate').value;if(!target||state.current?.case.id!==target.id||state.current.case.revision!==target.revision){$('statusError').textContent='문서가 변경되었습니다. 창을 닫고 다시 확인해 주세요.';return;}if(!validStatusDate(date,target.status,state.current.case.submitted_date)){ $('statusError').textContent='달력에서 올바른 날짜를 선택해 주세요. 미래 날짜나 제출일 이전의 처리 완료일은 기록할 수 없습니다.';return;}const button=$('statusConfirm');button.disabled=true;try{await run(async()=>{try{if(state.current.case.status==='draft')await save();const p=await rpc('status',{p_id:target.id,p_revision:state.current.case.revision,p_data:{status:target.status,date}});render(p);window.ErpWorkspaceResume?.checkpoint($('statusForm'));$('statusFilter').value='all';await list();$('statusDialog').close();statusTarget=null;message(target.status==='submitted'?'기관 제출을 기록했습니다.':'처리 완료를 기록했습니다.');}catch(e){if(state.current?.case.id===target.id)statusTarget={...target,revision:state.current.case.revision};$('statusError').textContent=errorText(e);throw e;}});}finally{button.disabled=false;}}
+ async function confirmStatus(){if(state.busy)return;const target=statusTarget,date=$('statusDate').value;if(!target||state.current?.case.id!==target.id||state.current.case.revision!==target.revision){$('statusError').textContent='문서가 변경되었습니다. 창을 닫고 다시 확인해 주세요.';return;}if(!validStatusDate(date,target.status,state.current.case.submitted_date)){ $('statusError').textContent='달력에서 올바른 날짜를 선택해 주세요. 미래 날짜나 제출일 이전의 처리 완료일은 기록할 수 없습니다.';return;}const button=$('statusConfirm');button.disabled=true;try{await run(async()=>{try{const owner=insuranceOwner;
+  if(state.current.case.status==='draft')await save();
+  const current=state.current;
+  if(!owner||owner!==insuranceOwner||current?.case.id!==target.id)return;
+  if(snapshot()!==state.baseline)throw new Error('STALE_DOCUMENT');
+  const p=await rpc('status',{p_id:target.id,p_revision:current.case.revision,p_data:{status:target.status,date}});
+  if(owner!==insuranceOwner||current!==state.current)return;
+  checkCaseResult(p,current.case,target.status);
+  $('statusFilter').value='all';render(p);window.ErpWorkspaceResume?.checkpoint($('statusForm'));
+  $('statusDialog').close();statusTarget=null;message(target.status==='submitted'?'기관 제출을 기록했습니다.':'처리 완료를 기록했습니다.');}catch(e){if(state.current?.case.id===target.id)statusTarget={...target,revision:state.current.case.revision};$('statusError').textContent=errorText(e);throw e;}});}finally{button.disabled=false;}}
  function validStatusDate(date,status,submitted){if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;const parsed=new Date(date+'T00:00:00Z');return !Number.isNaN(parsed.valueOf())&&parsed.toISOString().slice(0,10)===date&&date<=today()&&!(status==='completed'&&submitted&&date<submitted);}
  $('statusForm').onsubmit=e=>{e.preventDefault();void confirmStatus();};$('statusCancel').onclick=()=>{if(!state.busy)$('statusDialog').close();};$('statusDialog').addEventListener('cancel',e=>{if(state.busy)e.preventDefault();});$('statusDialog').addEventListener('close',()=>{statusTarget=null;});
  let calendarMonth='';
@@ -258,7 +281,12 @@
    if(!(await canLeave())||state.busy||!insuranceVisible()||owner!==insuranceOwner||!insuranceListReady
       ||insuranceEmployee!==employee||$('employee').value!==employee||$('kind').value!==kind
       ||state.current!==opened||snapshot()!==baseline)return;
-   void run(async()=>render(await rpc('prepare',{p_emp_id:employee,p_kind:kind})));
+   void run(async()=>{
+    const p=await rpc('prepare',{p_emp_id:employee,p_kind:kind});
+    if(owner!==insuranceOwner||state.current!==opened)return;
+    if(!p?.case?.id||p.case.emp_id!==employee||p.employee?.emp_id!==employee)throw new Error('DOCUMENT_NOT_FOUND');
+    render(p);
+   });
   }finally{insuranceNavBusy=false;}
  };
  $('employee').onchange=async ()=>{const next=$('employee').value, previous=insuranceEmployee,opened=state.current,baseline=snapshot();
@@ -271,7 +299,7 @@
   }
  }
  finally{insuranceNavBusy=false;}
- stopInsuranceDocumentRead();insuranceStartDocumentId='';setInsuranceEmployee(next);state.current=null;state.baseline='';if(window.ExpoRuntimeBridge){expoInsurance.pending=null;expoInsurance.stale=false;expoInsurance.last=null;expoInsurancePersist();}$('workspace').innerHTML='<p class="hint">서류 준비하기를 눌러 주세요.</p>';renderList();};$('statusFilter').onchange=renderList;
+ stopInsuranceDocumentRead();insuranceStartDocumentId='';setInsuranceEmployee(next);state.current=null;state.baseline='';if(window.ExpoRuntimeBridge){expoInsurance.pending=null;expoInsurance.stale=false;expoInsurance.last=null;expoInsurancePersist();}$('workspace').innerHTML='<p class="hint">서류 준비하기를 눌러 주세요.</p>';renderList();};$('statusFilter').onchange=()=>{insuranceEditRevision++;stopInsuranceDocumentRead();renderList();};
  void (async()=>{try{const gate=await window.ErpRuntimeGuard.requireUser(db,{alertFn:message,redirectUrl:'index.html'});if(!gate.ok)return;const runtime=await window.ErpRuntimeGuard.enforce(db,{moduleKey:'hr',moduleLabel:'직원관리',alertFn:message,redirectUrl:'index.html'});if(!runtime.ok)return;
  const userId=gate.authUser?.id||gate.user?.id,coopId=runtime.runtime?.coop_id;
  if(!userId||!coopId)throw new Error('HR_ADMIN_REQUIRED');
@@ -287,6 +315,7 @@
  db.auth?.onAuthStateChange?.((event,session)=>{
   if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==userId)){
    insuranceOwner=null;stopInsuranceDocumentRead();stopInsuranceListRead();
+   statusTarget=null;if($('statusDialog').open)$('statusDialog').close();
    insuranceStartDocumentId='';insuranceListReady=false;
    $('insuranceHrNav').hidden=true;insuranceNavUpdate=null;
    $('app').classList.add('hidden');$('employee').replaceChildren();$('taskList').replaceChildren();$('workspace').replaceChildren();
@@ -297,8 +326,12 @@
  });
  const interruptReads=()=>{stopInsuranceDocumentRead(true);stopInsuranceListRead(true);};
  window.addEventListener('pagehide',interruptReads);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)interruptReads();});
- if(window.frameElement)new MutationObserver(()=>{if(window.frameElement?.hidden)interruptReads();})
+ const onVisibility=()=>{
+  if(!insuranceVisible())interruptReads();
+  else if(insuranceFirstReadPending)void loadInsurancePageList();
+ };
+ document.addEventListener('visibilitychange',onVisibility);
+ if(window.frameElement)new MutationObserver(onVisibility)
   .observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
  $('app').classList.remove('hidden');message('직원과 서류를 선택해 주세요.');
  window.ErpWorkspaceResume.register({modules:['hr'],ownsReadRequests:true,busy:()=>state.busy,refresh:loadInsurancePageList});

@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: v1.3.13 | 2026-12-03 — 인사 문서 내비게이션과 이력 재시도. */
+/* Version: v1.3.14 | 2026-12-13 — 계약서 등록 및 열람 안정화. */
 'use strict';
 
 const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -53,7 +53,6 @@ const selectContractColumns = [
 ].join(',');
 const contractHistoryColumns = 'id,coop_id,emp_id,document_kind,source_type,title,version_no,parent_contract_id,status,effective_date,file_path,created_at,updated_at';
 const employeeListColumns = 'emp_id,emp_name,display_emp_no,contract_url,coop_id,is_active,resign_date';
-const contractCompanyKeys = ['company_name','orgName','chairman_name','ceoName','company_address','address','bizNum','business_number','company_contact_name','company_contact','company_contact_phone','company_contact_email','company_email','email'];
 const contractDetailReads = new Map();
 let contractHistoryRead = null;
 let contractReadVisit = 0;
@@ -96,44 +95,26 @@ function coalesceContractRead(key, read) {
 async function readContractDetail(id, owner) {
   if (!owner.isCurrent()) return null;
   return coalesceContractRead(`contract:${owner.readKey}:${id}`, async () => {
-    if (state.admin && !state.forceSelf) {
-      return readHrContract('detail', {p_emp_id:owner.employeeId,p_contract_id:id});
+    const data = state.admin && !state.forceSelf
+      ? await readHrContract('detail', {p_emp_id:owner.employeeId,p_contract_id:id})
+      : await readContractQuery(signal => db.from('erp_employment_contracts').select(selectContractColumns)
+          .eq('coop_id', owner.coopId).eq('emp_id', owner.employeeId).eq('id', id).abortSignal(signal).single());
+    if (data?.id !== id || data.emp_id !== owner.employeeId || data.coop_id !== owner.coopId) {
+      throw new Error('계약서를 찾을 수 없거나 조회 권한이 없습니다.');
     }
-    const { data, error } = await db.from('erp_employment_contracts').select(selectContractColumns)
-      .eq('coop_id', owner.coopId).eq('emp_id', owner.employeeId).eq('id', id).single();
-    if (error || !data) throw error || new Error('계약서를 찾을 수 없거나 조회 권한이 없습니다.');
     return data;
   });
 }
 
 async function loadContractDefaults(owner) {
+  if (!owner.isCurrent() || !state.admin || state.forceSelf) return false;
+  const data = await coalesceContractRead(`defaults:${owner.readKey}`,
+    () => readHrContract('defaults', {p_emp_id:owner.employeeId}));
   if (!owner.isCurrent()) return false;
-  if (state.admin && !state.forceSelf) {
-    const data = await coalesceContractRead(`defaults:${owner.readKey}`,
-      () => readHrContract('defaults', {p_emp_id:owner.employeeId}));
-    if (!owner.isCurrent()) return false;
-    if (!data?.employee || data.employee.emp_id !== owner.employeeId || data.employee.coop_id !== owner.coopId) throw new Error('EMPLOYEE_NOT_FOUND');
-    state.company = data.company || {};
-    Object.assign(state.employee, data.employee);
-    return true;
-  }
-  const [company, employee] = await Promise.all([
-    coalesceContractRead(`company:${owner.readKey}`, async () => {
-      const { data, error } = await db.from('ref_company_info').select('key,value').eq('coop_id', owner.coopId).in('key', contractCompanyKeys);
-      if (error) throw error;
-      return Object.fromEntries((data || []).map(row => [row.key, row.value]));
-    }),
-    coalesceContractRead(`employee:${owner.readKey}`, async () => {
-      const { data, error } = await db.from('ref_employees')
-        .select('emp_id,emp_name,position,department,address,email,hire_date,base_salary,coop_id')
-        .eq('coop_id', owner.coopId).eq('emp_id', owner.employeeId).single();
-      if (error || !data) throw error || new Error('직원 정보를 불러오지 못했습니다.');
-      return data;
-    })
-  ]);
-  if (!owner.isCurrent()) return false;
-  state.company = company;
-  Object.assign(state.employee, employee);
+  if (!data?.employee || data.employee.emp_id !== owner.employeeId || data.employee.coop_id !== owner.coopId) throw new Error('EMPLOYEE_NOT_FOUND');
+  state.company = data.company || {};
+  Object.assign(state.employee, data.employee);
+  return true;
   return true;
 }
 
@@ -189,7 +170,9 @@ function showAlert(message) {
 function contractEditorSnapshot() {
   return JSON.stringify(Array.from(document.querySelectorAll('#workspace input, #workspace select, #workspace textarea'))
     .map((field) => [field.id || field.getAttribute('data-custom-title') || field.getAttribute('data-custom-content') || '',
-      field.disabled ? null : field.type === 'checkbox' || field.type === 'radio' ? field.checked : field.hasAttribute('data-number-group') ? ERPNumberInput.raw(field.value) : field.value]));
+      // The save lock is transient; only fields disabled by the form itself are excluded.
+      (field.dataset.contractWasDisabled === undefined ? field.disabled : field.dataset.contractWasDisabled === '1')
+        ? null : field.type === 'checkbox' || field.type === 'radio' ? field.checked : field.hasAttribute('data-number-group') ? ERPNumberInput.raw(field.value) : field.value]));
 }
 
 function hasUnsavedContractChanges() {
@@ -352,17 +335,19 @@ function getRoleFallback(user) {
   return ['admin', 'admin_all'].includes(String(user?.role || ''));
 }
 
-async function readHrContract(action, values = {}) {
+function readHrContract(action, values = {}) {
+  return readContractQuery(signal => db.rpc('erp_hr_contract_read', {p_action:action,...values}).abortSignal(signal));
+}
+
+async function readContractQuery(query, timeout = 15000) {
   const controller = new AbortController();
   let timer;
   try {
     const deadline = new Promise((_, reject) => { timer = setTimeout(() => {
       reject(new Error('계약서 조회가 지연되고 있습니다. 다시 시도해 주세요.'));
       controller.abort();
-    }, 15000); });
-    const {data,error} = await Promise.race([
-      db.rpc('erp_hr_contract_read', {p_action:action,...values}).abortSignal(controller.signal), deadline
-    ]);
+    }, timeout); });
+    const {data,error} = await Promise.race([query(controller.signal), deadline]);
     if (error) throw error;
     return data;
   } finally { clearTimeout(timer); }
@@ -388,12 +373,11 @@ function companyValue(...keys) {
 
 async function loadEmployees() {
   if (!state.admin || state.forceSelf) {
-    const { data, error } = await db.from('ref_employees')
+    const data = await readContractQuery(signal => db.from('ref_employees')
       .select(employeeListColumns)
       .eq('emp_id', state.user.emp_id)
       .eq('coop_id', state.user.coop_id)
-      .maybeSingle();
-    if (error) throw error;
+      .abortSignal(signal).maybeSingle());
     state.employees = data ? [data] : [];
     state.employee = state.employees[0];
     return;
@@ -467,11 +451,17 @@ function loadContracts() {
       : await readSelfContractHistoryPage(coopId, employeeId, offset);
     if (!isCurrent()) return false;
     if (error) throw error;
-    rows.push(...(data || []));
-    if (!data || data.length < 500) break;
+    if (!Array.isArray(data) || data.some(row => !row?.id || row.coop_id !== coopId || row.emp_id !== employeeId)) {
+      throw new Error('CONTRACT_HISTORY_UNAVAILABLE');
+    }
+    rows.push(...data);
+    if (data.length < 500) break;
     }
     state.contracts = rows;
     state.contractsLoaded = true;
+    if (!rows.length && document.querySelector('#workspace .empty-state')) {
+      emptyWorkspace(state.admin && !state.forceSelf ? '새 계약서를 작성하거나 외부 계약서를 등록해 주세요' : '확인할 근로계약서가 없습니다');
+    }
     return true;
   } catch (error) {
     if (!isCurrent()) return false;
@@ -1000,7 +990,7 @@ function renderCustomTermRows() {
     <div class="custom-term-row" data-custom-term-row="${index}">
       <div><label class="form-label">항목명</label><input class="form-control" data-custom-title maxlength="100" value="${escapeHtml(item.title)}" placeholder="예: 교육비 지원"></div>
       <div><label class="form-label">내용</label><textarea class="form-control" data-custom-content rows="2" maxlength="1500">${escapeHtml(item.content)}</textarea></div>
-      <button type="button" class="btn btn-outline-danger mt-md-4" data-remove-custom="${index}" aria-label="기타 항목 삭제"><i class="bi bi-trash"></i></button>
+      <button type="button" class="btn btn-outline-danger mt-md-4" data-remove-custom="${index}" aria-label="기타 항목 삭제"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M1.5 3.5h13M6 3V1.5h4V3M3 4l1 10.5h8L13 4M6.5 6v6m3-6v6"/></svg></button>
     </div>`).join('')
     : '<div class="small text-muted py-2">추가한 기타 항목이 없습니다.</div>';
   container.querySelectorAll('[data-remove-custom]').forEach((button) => {
@@ -1591,6 +1581,9 @@ async function saveDraft(submitAfter, button) {
     if (submitAfter) {
       const { data: submitted, error: submitError } = await db.rpc('erp_submit_employment_contract', { p_contract_id: saved.id });
       if (submitError) throw submitError;
+      state.editing = null;
+      resetContractEditTracking();
+      emptyWorkspace();
       await loadContracts();
       openContract((Array.isArray(submitted) ? submitted[0] : submitted)?.id || saved.id, { afterSave: true });
       showAlert('전자 확인을 요청했습니다. 직원은 마이페이지의 계약서 관리에서 내용을 확인할 수 있습니다.');
@@ -1612,26 +1605,30 @@ async function saveDraft(submitAfter, button) {
 
 function openContract(id, options = {}) {
   if (!isContractHistoryReady(id) || (state.busy && !options.afterSave)) return;
-  if (options.afterSave) { resetContractEditTracking(); showContract(id); return; }
-  requestContractTransition(() => { resetContractEditTracking(); showContract(id); });
+  if (options.afterSave) { void showContract(id); return; }
+  requestContractTransition(() => { void showContract(id); });
 }
 
 async function showContract(id) {
   if (!isContractHistoryReady(id)) return;
   const owner = contractReadOwner();
-  const hint=state.contracts.find(row=>row.id===id);
-  if(hint?.source_type==='editor'&&!(hint.status==='draft'&&state.admin&&!state.forceSelf))warmContractPdfTool();
   try {
-  if (!await loadContractDefaults(owner)) return;
   const contract = await readContractDetail(id, owner);
   if (!owner.isCurrent()) return;
-  let parent = contract.document_kind === 'amendment' && contract.parent_contract_id
-    ? await readContractDetail(contract.parent_contract_id, owner) : null;
-  if (!owner.isCurrent()) return;
-  if (parent && (parent.status !== 'completed' || parent.source_type !== 'editor')) parent = null;
+  const editing = contract.status === 'draft' && state.admin && !state.forceSelf;
+  let parent = null;
+  if (editing) {
+    const [ready, base] = await Promise.all([
+      loadContractDefaults(owner),
+      contract.document_kind === 'amendment' && contract.parent_contract_id
+        ? readContractDetail(contract.parent_contract_id, owner) : null
+    ]);
+    if (!ready || !owner.isCurrent()) return;
+    if (base?.status === 'completed' && base.source_type === 'editor') parent = base;
+  }
   document.querySelectorAll('.history-item').forEach((element) => element.classList.toggle('active', element.dataset.contractId === id));
-  if (!contract) return emptyWorkspace('계약서를 찾을 수 없습니다');
-  if (contract.status === 'draft' && state.admin && !state.forceSelf) {
+  state.uploadAttempt = null;
+  if (editing) {
     state.editing = cloneJson(contract);
     state.amendmentBaseTerms = parent ? prepareTermsForEditor(parent.terms, { fromExisting: true }) : null;
     state.customTerms = cloneJson(contract.terms?.custom_terms || []);
@@ -1639,6 +1636,8 @@ async function showContract(id) {
     return;
   }
   renderPreview(contract, false);
+  state.editing = null;
+  resetContractEditTracking();
   } catch (error) { if (owner.isCurrent()) showAlert(normalizeError(error)); }
 }
 
@@ -1679,8 +1678,6 @@ function renderPreview(contract, unsaved) {
   document.getElementById('employeeSignButton')?.addEventListener('click', (event) => signContract(contract.id, 'employee', event.currentTarget));
   document.getElementById('downloadContractButton')?.addEventListener('click', (event) => downloadContractPdf(contract, event.currentTarget));
   document.getElementById('printContractButton')?.addEventListener('click', (event) => printContract(contract, event.currentTarget));
-  // Prime the fixed library only after the requested contract preview is visible.
-  if (document.getElementById('printContractButton')) warmContractPdfTool();
 }
 
 function contractSectionHeading(number, title) {
@@ -2007,7 +2004,6 @@ async function buildContractPdf(contract, current) {
   }
 }
 
-function warmContractPdfTool(){void window.ErpWorkflowAssets.load('contractPdf').catch(()=>{});}
 
 async function printContract(contract, button) {
   if (state.busy) return;
@@ -2070,28 +2066,35 @@ async function downloadContractPdf(contract, button) {
   }
 }
 
+let contractFileRead = null;
 async function openStoredFile(path) {
   const safePath = asText(path);
   if (!safePath) return showAlert('계약서 파일을 찾을 수 없습니다.');
+  if (document.hidden || window.frameElement?.hidden) return;
+  if (contractFileRead?.path === safePath && contractFileRead.current()) return;
+  const historyRevision = state.contractLoadRevision;
   const revision = ++state.attachmentRevision;
   const owner = {empId:state.employee?.emp_id,coopId:state.user?.coop_id,userId:state.user?.auth_user_id || state.user?.emp_id,
     detailRevision:state.detailRevision,editing:state.editing};
   const current = () => revision === state.attachmentRevision && owner.detailRevision === state.detailRevision && owner.editing === state.editing
     && owner.empId === state.employee?.emp_id && owner.coopId === state.user?.coop_id
-    && owner.userId === (state.user?.auth_user_id || state.user?.emp_id) && !window.frameElement?.hidden;
+    && owner.userId === (state.user?.auth_user_id || state.user?.emp_id) && !window.frameElement?.hidden
+    && !document.hidden && historyRevision === state.contractLoadRevision;
+  const flight = {path:safePath,current};
+  contractFileRead = flight;
   try {
     let url = safePath.startsWith('https://') ? safePath : '';
     if (!url) {
-      const { data, error } = await db.storage.from('contracts').createSignedUrl(safePath, 3600);
-      if (error) throw error;
+      const data = await readContractQuery(() => db.storage.from('contracts').createSignedUrl(safePath, 3600), 10000);
       url = data?.signedUrl || '';
     }
     if (!/^https:\/\//i.test(url)) throw new Error('안전한 열람 주소를 만들지 못했습니다.');
     if (!current()) return;
     window.open(url, '_blank', 'noopener,noreferrer');
   } catch (error) {
-    console.error('[employment_contracts] file open failed', {code:error?.code || error?.status || 'READ_FAILED'});
     if (current()) showAlert('계약서 파일을 열지 못했습니다. 다시 눌러 확인해 주세요.');
+  } finally {
+    if (contractFileRead === flight) contractFileRead = null;
   }
 }
 
@@ -2173,12 +2176,15 @@ async function registerUpload(event) {
       p_terms: terms
     });
     if (error) throw error;
-    window.ErpWorkspaceResume?.checkpoint(document.getElementById('uploadModal'));
+    const saved = Array.isArray(data) ? data[0] : data;
+    if (!saved?.id) throw new Error('계약서 등록 결과를 확인하지 못했습니다.');
+    window.ErpWorkspaceResume?.checkpoint(document.getElementById('workspace'));
     resetContractEditTracking();
     state.editing = null;
     state.uploadAttempt = null;
+    emptyWorkspace();
     await loadContracts();
-    openContract((Array.isArray(data) ? data[0] : data)?.id, { afterSave: true });
+    openContract(saved.id, { afterSave: true });
     showAlert('외부 작성 계약서를 새 이력으로 등록했습니다. 기존 계약서는 그대로 보존됩니다.');
   } catch (error) {
     // A response lost after commit is not proof that registration failed: retain its original.
@@ -2195,6 +2201,7 @@ async function registerUpload(event) {
 function observeContractAttachmentContext() {
   const invalidateReads = () => { state.attachmentRevision++; state.detailRevision++; contractReadVisit++; };
   window.addEventListener('pagehide', invalidateReads);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) state.attachmentRevision++; });
   // Inspect oldValue as well: a hide/show in one task still ends the old visit.
   if (window.frameElement) new MutationObserver((records) => {
     state.attachmentRevision++;
@@ -2249,7 +2256,6 @@ async function boot() {
       });
       document.getElementById('backButton').hidden=true;
     }
-    await loadContracts();
     document.getElementById('backButton').textContent = state.admin && !state.forceSelf ? '직원관리로' : '마이페이지로';
     document.getElementById('backButton').addEventListener('click', returnToContractOwner);
     document.getElementById('contractHomeButton').addEventListener('click', () => requestContractTransition(() => { resetContractEditTracking(); location.href = 'index.html'; }));
@@ -2260,11 +2266,19 @@ async function boot() {
     document.getElementById('refreshButton').addEventListener('click', loadContracts);
     document.getElementById('loadingScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
-    if (!state.contracts.length) emptyWorkspace(state.admin && !state.forceSelf ? '새 계약서를 작성하거나 외부 계약서를 등록해 주세요' : '확인할 근로계약서가 없습니다');
+    await loadContracts();
     showContractTask();
     window.ErpWorkspaceResume.register({modules:[moduleKey],busy:()=>state.busy,refresh:loadContracts});
   } catch (error) {
-    console.error('[employment_contracts] boot failed', error);
+    const loading = document.getElementById('loadingScreen');
+    if (!loading.classList.contains('hidden')) {
+      const retry = document.createElement('button');
+      retry.className = 'btn btn-outline-secondary';
+      retry.type = 'button';
+      retry.textContent = '다시 확인';
+      retry.onclick = () => location.reload();
+      loading.replaceChildren(retry);
+    }
     showAlert(`근로계약서 화면을 준비하지 못했습니다.\n${normalizeError(error)}`);
   }
 }
