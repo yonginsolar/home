@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.118
-Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
+Version: v1.2.119
+Change: 2026-12-13 - 등록된 회의의 우리 소식 작성·수정 연결.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.118 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.119 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -6259,6 +6259,16 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
             if (minutesListNeedsResume && minutesListVisible(true)) void loadMinutes({allowHidden:true});
         }
 
+        function meetingActivityAction(row,route,minuteId) {
+            if(!row?.minuteId||minuteId!==row.minuteId||row.status==='CANCELLED'||row.canWriteActivity!==true
+               ||route?.id!==row.id||!['meeting','minutes','publish'].includes(route.stage))return '';
+            const url=new URL('/erp/admin_member',location.origin);
+            url.search=new URLSearchParams({scope:'site_admin',tab:'site',sub:'activities',
+                ...(row.linkedActivityId?{activityId:row.linkedActivityId}:{fromMeeting:row.id})});
+            return '<a class="btn btn-outline" data-meeting-activity href="'+escapeHtml(url.pathname+url.search)+'">'+
+                (row.linkedActivityId?'연결된 우리 소식 수정':'우리 소식 작성')+'</a>';
+        }
+
         async function readMinutesList(request) {
             const mySignLink=document.getElementById('govMySignatureLink');
             const mySignCount=document.getElementById('govMySignatureCount');
@@ -6491,6 +6501,7 @@ Change: 2026-12-12 - 의사록별 공유 링크 미리보기.
 
                         <div class="btn-group">
                             <button onclick="openMinutePreview('${m.id}')" class="btn btn-gray minute-preview">미리보기</button>
+                            ${meetingActivityAction(boardContext,boardRoute,m.id)}
                             ${reviewableMinute(m) && (!boardRoute || ['signature','minutes','meeting','publish'].includes(boardRoute.stage))
                                 ? '<button type="button" data-minute-link class="btn btn-outline">열람·서명 링크 복사</button>' : ''}
                             ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">문구 수정</button>` : ''}

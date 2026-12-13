@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.550
-Change: 2026-12-13 - 메뉴 전환 중 중단된 명부·신청·현황 조회 복구.
+Version: v1.0.551
+Change: 2026-12-13 - 회의에서 우리 소식 작성·수정 및 최근 미작성 기록 연동.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-12-13 - 메뉴 전환 중 중단된 명부·신청·현황 조회 �
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.550';
+window.ADMIN_MEMBER_VERSION = 'v1.0.551';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.550';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v5.js?v=cf-8ba2287d4f851aa34f85af7c33654cb4" as="script" fetchpriority="high" integrity="sha384-6CDZ7/8OiWDIeMJdZgzuGCKkZ59QgRI9FqE394o2sFkeQePyrUOirUnnGcZ0EufB" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v5.js?v=cf-31e0fe54d1892162819cf20ed3940c3b" as="script" fetchpriority="high" integrity="sha384-9ub8p5Rc+o5Qz0KpLBJai2TrZfBrQ2wOxen6WstaJ45CMo4dhtqw3zqLQ8PR+DbF" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -3775,6 +3775,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.550';
 <input type="hidden" id="activity-cover-url">
 <input type="hidden" id="activity-cover-removed" value="0">
 <input type="hidden" id="activity-source-event-id">
+<input type="hidden" id="activity-source-meeting-id">
 
 <div class="border rounded-3 bg-light p-3 mb-3">
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
@@ -3784,12 +3785,13 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.550';
 </div>
 </div>
 <div class="input-group input-group-sm">
-<select class="form-select" id="activity-source-event-select" aria-label="연동할 회의·교육 선택">
+<select class="form-select" id="activity-source-event-select" aria-label="연동할 회의·교육·행사 선택">
 <option value="">연동하지 않고 직접 작성</option>
 </select>
 <button type="button" class="btn btn-outline-success" id="activity-source-event-load-btn" onclick="loadSelectedActivitySourceEvent()">기본정보·사진 불러오기</button>
 </div>
-<div class="form-text" id="activity-source-event-help">최근 회의·교육 중 사진이 있는 기록을 선택할 수 있습니다.</div>
+<div class="form-text" id="activity-source-event-help">최근 30일 이내의 미작성 회의(의사록 등록 완료)·교육·행사만 표시됩니다.</div>
+<button type="button" id="activity-source-retry" hidden class="btn btn-outline-secondary btn-sm mt-2" onclick="retryActivityCandidates()">목록 다시 확인</button>
 </div>
 
 <div class="row g-3 mb-3">
@@ -5215,9 +5217,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.550';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="admin_member_assets_home_edit_v7.js?v=cf-a0164ff64cd35ef48e201cd8da652367" integrity="sha384-c5ATmXEDunnmwcfjcdmNKif9D0iFI/CnFxdi/SSIfZ8V2xb11fGV4dWTvRXJs+ns" crossorigin="anonymous"></script>
+<script src="admin_member_assets_home_edit_v7.js?v=cf-19103fdcd3a6063b84c5ed30104e7d2e" integrity="sha384-yZXScXmeXzrBRcIM9Zq40Fh8V7OcLNgh1r3QkAWs9in95IqyJzh6xVqubMOw4V8J" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v5.js?v=cf-8ba2287d4f851aa34f85af7c33654cb4" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-6CDZ7/8OiWDIeMJdZgzuGCKkZ59QgRI9FqE394o2sFkeQePyrUOirUnnGcZ0EufB" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v5.js?v=cf-31e0fe54d1892162819cf20ed3940c3b" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-9ub8p5Rc+o5Qz0KpLBJai2TrZfBrQ2wOxen6WstaJ45CMo4dhtqw3zqLQ8PR+DbF" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

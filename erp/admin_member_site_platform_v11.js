@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /* Homepage-only functions; shared state and server gates stay in admin_member_core.js. */
 (function (root) {
-    if (root.AdminMemberSite?.version === '20261109-photo-safety-1') return;
+    if (root.AdminMemberSite?.version === '20261213-meeting-activity-1') return;
 const activityDrafts=new Map();
 let activityActiveDraft=null,activityDraftTemplate=null,activityDraftEpoch=0,activityEditRevision=0,activitySaveIntentEpoch=0;
 function captureActivitySaveIntent() {
@@ -913,7 +913,7 @@ const siteReviewLabels={
   p_category:'분류',p_question:'질문',p_answer:'답변',p_member_id:'조합원 번호',p_description:'소개',
   p_logo_url:'로고',p_link_url:'홈페이지 주소',p_status:'공개 상태',
   p_title:'제목',p_date:'날짜',p_content:'본문',p_is_current:'홈페이지 공개',photos:'사진',
-  p_source_participation_event_id:'연결 행사',milestone:'연혁 표시 · 제목',p_text_styles:'글자 서식',
+  activitySource:'연결 회의·행사',milestone:'연혁 표시 · 제목',p_text_styles:'글자 서식',
   p_name:'인증·지정 명칭',p_issuer:'발급 기관',p_certificate_no:'인증 번호',p_issued_on:'지정일',
   p_valid_until:'유효기간',p_image_url:'사진',p_public_url:'공식 안내 링크',
   p_is_featured:'대표 표시',p_is_visible:'홈페이지 공개',p_display_order:'표시 순서'
@@ -933,18 +933,20 @@ function siteReviewRow(kind,r) {
   if(kind==='history')return base;
   const parsed=parseActivityContentWithGallery(r.content,r.file_url);
   return {...base,p_content:parsed.body,photos:parsed.galleryUrls,p_is_current:r.is_current!==false,
-    p_source_participation_event_id:r.source_participation_event_id||null,
+    activitySource:[r.source_participation_event_id||null,r.source_meeting_package_id||null],
     milestone:[r.is_history_milestone===true,r.history_title||null],p_text_styles:r.text_styles||{}};
 }
 function siteReviewFields(kind,payload){
   if(kind!=='activity')return {...payload};
-  const {p_file_url,p_is_history_milestone,p_history_title,...values}=payload;
+  const {p_file_url,p_is_history_milestone,p_history_title,p_source_participation_event_id,p_source_meeting_package_id,...values}=payload;
+  values.activitySource=[p_source_participation_event_id||null,p_source_meeting_package_id||null];
   const parsed=parseActivityContentWithGallery(values.p_content,p_file_url);
   return {...values,p_content:parsed.body,photos:parsed.galleryUrls,milestone:[p_is_history_milestone,p_history_title]};
 }
 function siteReviewPayload(kind,values){
   if(kind!=='activity')return {...values};
-  const {photos,milestone,...rest}=values;
+  const {photos,milestone,activitySource,...rest}=values;
+  [rest.p_source_participation_event_id,rest.p_source_meeting_package_id]=activitySource;
   return {...rest,p_content:buildActivityContentWithGallery(rest.p_content,photos),p_file_url:photos[0]||null,
     p_is_history_milestone:milestone[0],p_history_title:milestone[1]};
 }
@@ -985,6 +987,7 @@ function showSiteReview({kind,row,current,host,mode,changes=[],mine={}}){
       }
     }else{
       if(key==='p_status')v=v==='active'?'승인 · 공개':'대기 · 숨김';
+      if(key==='activitySource')v=v[1]?'회의':v[0]?'참여 기록':'연동 없음';
       if(key==='milestone')v=v[0]?'표시 · '+(v[1]||'제목 사용'):'표시 안 함';
       if(typeof v==='boolean')v=v?'예':'아니요';
       if(key==='p_text_styles')v=Object.keys(v||{}).length?JSON.stringify(v):'기본 서식';
@@ -3162,12 +3165,54 @@ function getActivitySourceEventId() {
 return String(document.getElementById('activity-source-event-id')?.value || '').trim();
 }
 
+function getActivityMeetingId(){
+ return document.getElementById('activity-source-meeting-id').value;
+}
 function setActivitySourceEventId(eventId) {
-const safeId = String(eventId || '').trim();
-const hidden = document.getElementById('activity-source-event-id');
-const select = document.getElementById('activity-source-event-select');
-if (hidden) hidden.value = safeId;
-if (select) select.value = safeId;
+ const key=String(eventId||'').trim(),meeting=key.startsWith('meeting:');
+ document.getElementById('activity-source-event-id').value=meeting?'':key;
+ document.getElementById('activity-source-meeting-id').value=meeting?key.slice(8):'';
+ document.getElementById('activity-source-event-select').value=key;
+}
+async function readMeetingActivity(id,signal){
+ const {data,error}=await _supabase.rpc('get_meeting_package_activity_draft',{p_package_id:id}).abortSignal(signal);
+ if(error||data?.package_id!==id||!Array.isArray(data.agendas))throw Error('의사록이 등록된 회의인지 확인해 주세요.');
+ return data;
+}
+function fillMeetingActivity(m){
+ const title=String(m.title||'').trim(),name=title.replace(/\s*개최$/,'');
+ const [year,month,day]=m.meeting_date.split('-').map(Number);
+ const weekday='일월화수목금토'[new Date(Date.UTC(year,month-1,day)).getUTCDay()];
+ const when=year+'년 '+month+'월 '+day+'일('+weekday+')'+(m.start_time?' '+m.start_time.slice(0,5):'');
+ const groups=new Map();
+ for(const {agenda_kind:kind,display_title:caption} of m.agendas){
+   if(!caption?.trim())continue;
+   const label=({REPORT:'보고안건',DECISION:'의결안건',DISCUSSION:'토의안건'})[kind]||'기타안건';
+   if(!groups.has(label))groups.set(label,[]);
+   groups.get(label).push('• '+caption.trim());
+ }
+ const particle=/[가-힣]$/.test(name)&&(name.charCodeAt(name.length-1)-44032)%28?'을':'를';
+ const lines=[when+', '+(m.location?m.location+'에서 ':'')+name+particle+' 개최했습니다.'];
+ if(groups.size)lines.push('[주요 안건]',...Array.from(groups,([label,items])=>[label,...items].join('\n')));
+ lines.push('자세한 의결 사항은 문서함에서 확인하실 수 있습니다.');
+ document.getElementById('activity-title').value=title.endsWith('개최')?title:title+' 개최';
+ document.getElementById('activity-date').value=m.meeting_date;
+ document.getElementById('activity-content').value=lines.map(line=>'<p>'+escapeHtml(line).replace(/\n/g,'<br>')+'</p>').join('');
+ g_activityDateUserEdited=false;
+ setActivitySourceEventId('meeting:'+m.package_id);
+ g_activityEditorBridge.syncFromSource();
+}
+async function retryActivityCandidates(){
+ const draft=activityActiveDraft,epoch=activityDraftEpoch,btn=document.getElementById('activity-source-retry');
+ if(!draft||btn.disabled||isSavingActivity||activitySourceRead)return;
+ const select=document.getElementById('activity-source-event-select'),current=select.value;
+ btn.disabled=true;
+ try{
+  await loadActivityParticipationEvents(current,{isCurrent:()=>draft===activityActiveDraft&&epoch===activityDraftEpoch
+   &&!isSavingActivity&&!activitySourceRead&&select.value===current&&draft.owner===siteModalOwner()
+   &&document.getElementById('activityModal').classList.contains('show')&&canAccessAdminMemberTab('site')
+   &&!root.frameElement?.hidden&&root.CoopHomeVisualEditor?.current()==='activities'});
+ }finally{btn.disabled=false;}
 }
 
 function formatActivitySourceEventDate(startsAt) {
@@ -3180,44 +3225,41 @@ return '';
 }
 }
 
+const activityImportHint='최근 30일 이내의 미작성 회의(의사록 등록 완료)·교육·행사만 표시됩니다.';
 function activitySourceTypeLabel(type) {
-if (type === 'BOARD') return '이사회';
-if (type === 'DELEGATE_ASSEMBLY') return '대의원 총회';
-return '교육';
+return ({BOARD:'이사회',GENERAL_ASSEMBLY:'총회',DELEGATE_ASSEMBLY:'대의원 총회',EDUCATION:'교육'})[type]||'행사';
 }
-
-async function loadActivityParticipationEvents(selectedId = '', {isCurrent=()=>true, onApplied=()=>{}} = {}) {
-const select = document.getElementById('activity-source-event-select');
-const help = document.getElementById('activity-source-event-help');
-if (!select) return [];
+function sourceOption(row) {
+const meeting=row.source_kind==='MEETING';
+const photos=!meeting&&row.photo_count ? ' · 사진 '+row.photo_count+'장':'';
+return new Option('['+activitySourceTypeLabel(row.event_type)+'] '+row.title+' ('+row.event_date+')'+photos,
+ (meeting?'meeting:':'')+row.source_id);
+}
+async function loadActivityParticipationEvents(selectedId='', {isCurrent=()=>true,onApplied=()=>{},meeting=null}={}) {
+const select=document.getElementById('activity-source-event-select'),help=document.getElementById('activity-source-event-help');
+if(!select||!isCurrent())return [];
+const editing=document.getElementById('activity-id').value||null;
+let items=[],failed=false;
 try {
-if (!isCurrent()) return [];
-const { data, error } = await _supabase.rpc('participation_admin_get_dashboard');
-if (!isCurrent()) return [];
-if (error) throw error;
-activityParticipationEvents = Array.isArray(data?.events) ? data.events : [];
-const linkedByEvent = new Map((g_siteActivities || []).map((row) => [String(row.source_participation_event_id || ''), row]));
-select.innerHTML = '<option value="">연동하지 않고 직접 작성</option>' + activityParticipationEvents.map((event) => {
-const linked = linkedByEvent.get(String(event.id || ''));
-const linkedElsewhere = linked && String(linked.id || '') !== String(document.getElementById('activity-id')?.value || '');
-const photoCount = Number(event.photo_count || 0);
-const date = formatActivitySourceEventDate(event.starts_at);
-return `<option value="${escapeHtml(event.id)}" ${String(event.id) === String(selectedId) ? 'selected' : ''} ${linkedElsewhere ? 'disabled' : ''}>${escapeHtml(date)} · ${escapeHtml(activitySourceTypeLabel(event.event_type))} · ${escapeHtml(event.title || '')} · 사진 ${photoCount}장${linkedElsewhere ? ' · 소식 작성됨' : ''}</option>`;
-}).join('');
-if (selectedId) select.value = String(selectedId);
-if (help) help.textContent = activityParticipationEvents.length
-? '참여 관리의 사진을 선택하면 공개용 사진을 자동으로 준비하며, 원본 회의록의 상세 안건·참석자·결정 내용은 가져오지 않습니다.'
-: '연동할 회의·교육 기록이 없습니다.';
+ const {data,error}=await siteEditorSafety().limited(signal=>_supabase.rpc('list_site_activity_import_candidates',
+    {p_editing_activity_id:editing}).abortSignal(signal));
+ if(error||!Array.isArray(data))throw Error();
+ items=data;
+} catch(_){failed=true;}
+if(!isCurrent())return [];
+if(meeting&&!items.some(r=>r.source_kind==='MEETING'&&r.source_id===meeting.package_id))
+ items.unshift({source_kind:'MEETING',source_id:meeting.package_id,event_type:meeting.meeting_type,title:meeting.title,event_date:meeting.meeting_date});
+activityParticipationEvents=items.map(r=>({...r,id:r.source_id}));
+const first=failed?'기록을 불러오지 못했습니다':items.length?'연동하지 않고 직접 작성':'최근 30일 이내 불러올 미작성 기록이 없습니다';
+select.replaceChildren(new Option(first,''),...items.map(sourceOption));
+if(selectedId&&!Array.from(select.options).some(o=>o.value===selectedId))
+ select.add(new Option('현재 연결된 기록',selectedId));
+select.value=selectedId;
+const retry=document.getElementById('activity-source-retry');
+retry.hidden=!failed;
+if(help)help.textContent=failed?'목록을 다시 확인하거나 직접 작성할 수 있습니다.':activityImportHint;
 onApplied();
 return activityParticipationEvents;
-} catch (error) {
-if (!isCurrent()) return [];
-activityParticipationEvents = [];
-select.innerHTML = '<option value="">회의·교육 기록을 불러오지 못했습니다</option>';
-if (help) help.textContent = error?.message || '회의·교육 기록을 불러오지 못했습니다.';
-onApplied();
-return [];
-}
 } // End of loadActivityParticipationEvents
 
 async function getActivityParticipationPhotoPreview(file) {
@@ -3293,6 +3335,24 @@ cancelActivitySourceRead();
 if (current) myAlert('불러오기가 지연되어 중단했습니다. 작성 내용과 사진은 유지됩니다. 다시 시도해 주세요.','warning');
 },15000);
 try {
+if(safeId.startsWith('meeting:')){
+ const meeting=await readMeetingActivity(safeId.slice(8),read.controller.signal);
+ if(!isActivitySourceReadCurrent(read))return false;
+ if(meeting.linked_activity_id&&meeting.linked_activity_id!==read.id)
+   throw Error('이 회의와 연결된 우리 소식이 이미 있습니다. 목록에서 수정해 주세요.');
+ window.clearTimeout(read.timer);
+ const hasBody=g_activityEditorBridge?.getEditor()?.isEmpty===false||
+   document.getElementById('activity-content').value.replace(/<[^>]*>/g,'').trim();
+ if(hasBody){
+   showLoading(false);
+   if(!await CoopDialog.confirm('제목·활동일·본문을 회의 내용으로 바꿀까요?',{title:'회의 불러오기',confirmText:'불러오기'}))return false;
+ }
+ if(!isActivitySourceReadCurrent(read))return false;
+ fillMeetingActivity(meeting);
+ document.getElementById('activity-source-event-help').textContent=activityImportHint;
+ captureActivityDraft();
+ return true;
+}
 const { data, error } = await _supabase.rpc('participation_admin_get_event_media', { p_event_id:safeId }).abortSignal(read.controller.signal);
 if (!isActivitySourceReadCurrent(read)) return false;
 if (error) throw error;
@@ -3608,11 +3668,27 @@ const status = document.getElementById('activity-save-status');
 if (status) status.textContent = isSavingActivity ? '저장 중…' : follow ? '기존 저장 결과를 먼저 확인해 주세요.' : hasUnsavedActivityChanges() ? '저장하지 않은 변경사항' : '';
 }
 
-async function openActivityModal(id, sourceEventId = '') {
+async function openActivityModal(id, sourceEventId = '', fromMeeting = '') {
 if (g_activityModalOpening || isSavingActivity) return;
 const modal = document.getElementById('activityModal');
 if (!modal || modal.classList.contains('show') || !canAccessAdminMemberTab('site') || root.frameElement?.hidden) return;
 cancelActivitySourceRead();
+let meeting=null;
+if(fromMeeting&&!id){
+ const ticket={modal,runtime:g_adminMemberRuntime,area:'activities',owner:siteModalOwner(),
+  id:document.getElementById('activity-id').value,controller:new AbortController()};
+ activityModalRead=ticket;g_activityModalOpening=true;
+ try{
+   meeting=await siteEditorSafety().limited(signal=>readMeetingActivity(fromMeeting,signal));
+   if(!isActivityModalReadCurrent(ticket))return;
+   if(meeting.linked_activity_id){id=meeting.linked_activity_id;meeting=null;}
+ }catch(error){
+   if(isActivityModalReadCurrent(ticket))myAlert('회의를 불러오지 못했습니다. 회의에서 다시 열어 주세요.','warning');
+   return;
+ }finally{
+   if(activityModalRead===ticket){activityModalRead=null;g_activityModalOpening=false;}
+ }
+}
 const mounted=mountActivityDraft(id);if(!mounted)return;
 g_activityModalOpening = true;
 const read = {modal, runtime:g_adminMemberRuntime, area:root.CoopHomeVisualEditor?.current(),
@@ -3652,7 +3728,7 @@ document.getElementById('activity-history-title').value = '';
 setActivitySourceEventId('');
 setActivityGalleryItemsFromUrls([]);
 read.snapshot = getActivityDraftSnapshot();
-let linkedSourceId = String(sourceEventId || '').trim();
+let linkedSourceId = meeting?'meeting:'+meeting.package_id:String(sourceEventId || '').trim();
 
 if (id) {
 const { data, error } = await scopeAdminTenant(_supabase.from('site_documents').select('*'))
@@ -3681,16 +3757,17 @@ document.getElementById('activity-history-milestone').checked = data.is_history_
 document.getElementById('activity-history-title').value = data.history_title || '';
 document.getElementById('activity-cover-original').value = JSON.stringify(parsedActivity.galleryUrls);
 setActivityGalleryItemsFromUrls(parsedActivity.galleryUrls);
-linkedSourceId = String(data.source_participation_event_id || linkedSourceId || '').trim();
+linkedSourceId = data.source_meeting_package_id?'meeting:'+data.source_meeting_package_id:String(data.source_participation_event_id || '').trim();
 read.snapshot = getActivityDraftSnapshot();
 }
 }
 
 syncActivityHistoryMilestoneUi();
-await loadActivityParticipationEvents(linkedSourceId, {isCurrent:()=>isActivityModalReadCurrent(read),onApplied:()=>{read.snapshot=getActivityDraftSnapshot();}});
+await loadActivityParticipationEvents(linkedSourceId, {meeting,isCurrent:()=>isActivityModalReadCurrent(read),onApplied:()=>{read.snapshot=getActivityDraftSnapshot();}});
 if (!isActivityModalReadCurrent(read)) return;
 setActivitySourceEventId(linkedSourceId);
-if (!id && linkedSourceId) {
+if(meeting)fillMeetingActivity(meeting);
+else if (!id && linkedSourceId) {
 try {
 read.snapshot = null; // The source importer has its own exact draft/File owner guard.
 if (!(await applyActivitySourceEvent(linkedSourceId, { prefill:true }))) return;
@@ -3750,6 +3827,7 @@ async function saveActivity() {
     const published=new Map(),urls=[];
     const payload={p_title:title,p_date:date,p_content:content,p_file_url:null,
       p_is_current:document.getElementById('activity-visible').checked,
+      p_source_meeting_package_id:getActivityMeetingId()||null,
       p_source_participation_event_id:getActivitySourceEventId()||null,p_is_history_milestone:milestone,
       p_history_title:milestone?historyTitle||null:null,p_text_styles:submittedSnapshot[3]};
     const folder='site-activities/'+context.runtime.coop_id;
@@ -3806,7 +3884,8 @@ async function saveActivity() {
       return true;
     });
   }catch(error){
-    if(isActivityContextCurrent(context))myAlert('우리 소식 저장: '+(error?.message||'다시 확인해 주세요.'),'warning');
+    if(isActivityContextCurrent(context))myAlert(/SITE_ACTIVITY_SOURCE_MEETING_ALREADY_LINKED/.test(error?.message||'')?
+      '이미 연결된 우리 소식이 있습니다. 목록에서 해당 글을 수정해 주세요.':'우리 소식 저장: '+(error?.message||'다시 확인해 주세요.'),'warning');
   }finally{
     isSavingActivity=false;captureActivityDraft();updateActivitySaveLabel();
   }
@@ -5233,7 +5312,7 @@ window.setTimeout(sendHomePreviewSettings, 0);
         initialized = true;
     }
     Object.assign(root, { normalizeHistoryContentForCompare, isHistoryRowMatched, updateSiteHistoryContentCounter, openSiteHistoryModal, saveSiteHistory, openSectionSettings, loadInitialSiteSections, getSectionDisplayOrder, createSectionSnapshot, createSectionExpectedSnapshot, hasPendingSectionChanges, updateSectionSaveButton, getSortedSectionDrafts, renderSectionRows, renderSectionSeedHint, renderSectionSeedButton, fetchSections, loadSectionRows, applySectionRows, reloadSectionSettings, showSectionSaveError, seedRequiredSections, moveSectionOrder, toggleSection, saveSectionChanges, askDeleteHistory, confirmDeleteHistory, getSiteSectionEditorTarget, openSiteSectionEditor, siteEditorFormSnapshot, getSiteEditorDraft, setHomeImagePreview, previewHomeImage, clearHomeImage, updateHomeOverlayLabel, setHomeCtaValue, toggleHomeCtaCustom, readHomeCtaValue, normalizeHomeImpactRegions, renderHomeImpactRegions, addHomeImpactRegion, readHomeImpactRegions, updateHomeImpactModeUi, setHomeSettingsMode, handleHomeSettingsModeKey, initializeHomeFontOptions, updateHomeFontSelection, selectHomeFontPair, recommendHomeFonts, selectHomeTemplate, setHomeSettingsForm, fetchHomeSettings, validateHomeCtaUrl, collectHomeSettingsPayload, saveHomeSettings, readHomePreviewFile, collectSitePreviewDraft, collectHomePreviewSettings, getHomePreviewUrl, sendHomePreviewSettings, queueHomePreviewUpdate, bindHomePreviewInputs, setHomePreviewDevice, openHomePreview, aboutHtmlToEditableText, parseAboutListItems, revokeAboutPreviewObjectUrl, setAboutImageStatus, previewAboutImageFile, clearAboutImage, isManagedAboutImageUrl, deleteManagedAboutImage, fetchAboutSettings, queueTotalPreviewUpdate, updateTotalPreview, saveAboutSettings, formatCertificationDate, resetSiteCertificationForm, clearSiteCertificationImage, editSiteCertification, renderSiteCertifications, fetchSiteCertifications, isManagedCertificationImageUrl, deleteManagedCertificationImage, saveSiteCertification, askDeleteSiteCertification, normalizeActivityGalleryUrls, parseActivityContentWithGallery, buildActivityContentWithGallery, normalizeActivityContentForEditor, releaseActivityCoverPreviewObjectUrl, getActivityGalleryUrlsFromState, syncActivityCoverHiddenFields, renderActivityCoverPreview, setActivityGalleryItemsFromUrls, setActivityCoverState, addActivityGalleryFiles, previewActivityCover, handleActivityGalleryDrag, handleActivityGalleryDrop, setActivityGalleryCover, removeActivityGalleryImage, clearActivityCover, getActivitySourceEventId, setActivitySourceEventId, formatActivitySourceEventDate, activitySourceTypeLabel, loadActivityParticipationEvents, getActivityParticipationPhotoPreview, buildActivitySourceSummary, applyActivitySourceEvent, loadSelectedActivitySourceEvent, activityPublishedPhotoExtension, publishActivityParticipationPhoto, deleteActivityPhotoIfUnreferenced, fetchActivities, getActivityDraftSnapshot, hasUnsavedActivityChanges, bindActivityDraftGuard, closeActivityAfterSave, ensureActivityRichEditor, updateActivitySaveLabel, openActivityModal, syncActivityHistoryMilestoneUi, saveActivity, askDeleteActivity, getExternalNewsAdminScopeLabel, normalizeExternalNewsAdminUrl, renderExternalNewsSyncStatus, fetchExternalNewsAdmin, syncExternalNewsAdmin, hasPartnerPendingChanges, resolvePartnerPendingPreview, renderPartnerSyncedBadgePreview, fetchPartnerMemberBadgeCodes, refreshPartnerBadgeSyncPreview, bindPartnerBadgeSyncInput, parsePartnerRequestSnapshot, getPartnerRequestKindLabel, getPartnerRequestStageLabel, getPartnerRequestOutcomeBadge, renderPartnerRequestLogs, fetchPartnerRequestLogs, fetchPartners, openPartnerModal, savePartner, askDeletePartner, handleImagePreview, previewPartnerImage, clearPartnerImage, fetchFaqs, closeFaqAfterSave, openFaqModal, saveFaq, askDeleteFaq });
-    Object.assign(root,{isActivityContextCurrent,isActivityModalReadCurrent,cancelActivityModalRead,discardActivityDraft,openNewSiteCertificationDraft,refreshSitePartnerPane});
+    Object.assign(root,{retryActivityCandidates,isActivityContextCurrent,isActivityModalReadCurrent,cancelActivityModalRead,discardActivityDraft,openNewSiteCertificationDraft,refreshSitePartnerPane});
     Object.assign(root,{loadHomeComparisonPlants,markHomeComparisonPhoto,confirmHomeComparisonTarget,toggleHomePhotoPreview,setHomePhotoPreview});
-    root.AdminMemberSite = Object.freeze({ version: '20261212-home-actions-1', initialize, isInitialized: () => initialized, syncAboutPhotoPreviewFeedback, retryAboutPhotoPreview, cancelPendingPhoto:()=>{++activityViewerIntent;}, captureFaqDelete, completeFaqDelete, captureActivitySaveIntent, captureCertificationSaveIntent, captureSectionSaveIntent });
+    root.AdminMemberSite = Object.freeze({ version: '20261213-meeting-activity-1', initialize, isInitialized: () => initialized, syncAboutPhotoPreviewFeedback, retryAboutPhotoPreview, cancelPendingPhoto:()=>{++activityViewerIntent;}, captureFaqDelete, completeFaqDelete, captureActivitySaveIntent, captureCertificationSaveIntent, captureSectionSaveIntent });
 })(window);

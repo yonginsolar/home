@@ -7868,11 +7868,20 @@ function getInitialAdminMemberTab() {
 async function openAdminMemberActivityDeepLink() {
 try {
 const params = new URLSearchParams(window.location.search || '');
-if (params.get('sub') !== 'activities' || getInitialAdminMemberTab() !== 'site') return;
-if (!(await ensureAdminMemberSiteReady())) return;
+if (params.get('sub') !== 'activities' || getInitialAdminMemberTab() !== 'site' || ADMIN_MEMBER_PAGE_SCOPE==='documents_admin') return;
+const runtime=g_adminMemberRuntime;
+if (!(await ensureAdminMemberSiteReady()) || runtime!==g_adminMemberRuntime || !canAccessAdminMemberTab('site')) return;
 selectAdminMemberSiteSubTab('sub-activities');
 CoopHomeVisualEditor.select('activities', false);
-await fetchActivities();
+window.ErpSiteAdminGroups?.mount()?.sync();
+const activityId=params.get('activityId')?.trim(),meetingId=params.get('fromMeeting')?.trim();
+const listing=fetchActivities();
+if(activityId||meetingId){
+ await openActivityModal(activityId||null,'',activityId?'':meetingId);
+ return;
+}
+await listing;
+if(runtime!==g_adminMemberRuntime||CoopHomeVisualEditor.current()!=='activities')return;
 const sourceEventId = String(params.get('activity_event') || '').trim();
 if (!sourceEventId) return;
 const existing = (g_siteActivities || []).find((row) => String(row.source_participation_event_id || '') === sourceEventId);
