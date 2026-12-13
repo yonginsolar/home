@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.119
-Change: 2026-12-13 - 등록된 회의의 우리 소식 작성·수정 연결.
+Version: v1.2.120
+Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에서 다시 열기.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 2026-12-13 - 등록된 회의의 우리 소식 작성·수정 연결.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.119 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.120 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -1121,6 +1121,7 @@ Change: 2026-12-13 - 등록된 회의의 우리 소식 작성·수정 연결.
             if(ticket!==boardContextVersion||owner.coopId!==minutesListOwner.coopId||owner.userId!==currentUserId)
                 throw Error('선택한 회의를 다시 열어 주세요.');
             boardContext=row;
+            watchMeetingActivity(row,owner);
             window.ErpBoardFlow.adopt(row);
             showFlowContext(row);
             return row;
@@ -1798,7 +1799,7 @@ Change: 2026-12-13 - 등록된 회의의 우리 소식 작성·수정 연결.
                     resetAssemblyMinute();
                     document.getElementById('sub-tab-editor').disabled = true;
                     window.CoopChatGptEditGuide?.setVisible(document.getElementById('minutes-chatgpt-guide'),false);
-                    bmDispose();currentUserId = null;
+                    bmDispose();stopActivityWatch();currentUserId = null;
                     isAdminUser = false;
                     minutesListOwner = { userId:null, coopId:null, revision:minutesListOwner.revision + 1 };
                 }
@@ -6259,12 +6260,41 @@ Change: 2026-12-13 - 등록된 회의의 우리 소식 작성·수정 연결.
             if (minutesListNeedsResume && minutesListVisible(true)) void loadMinutes({allowHidden:true});
         }
 
+        let activityLinkChannel=null;
+        function stopActivityWatch(){
+            activityLinkChannel?.close();
+            activityLinkChannel=null;
+        }
+        window.addEventListener('pagehide',stopActivityWatch);
+        function watchMeetingActivity(row,owner){
+            stopActivityWatch();
+            if(!window.BroadcastChannel||!owner.userId||owner.coopId!==row.coopId||
+               !meetingActivityAction(row,boardRoute,row.minuteId))return;
+            try{
+                const channel=new BroadcastChannel('erp:activity-link:'+JSON.stringify([owner.userId,owner.coopId]));
+                activityLinkChannel=channel;
+                channel.onmessage=({data})=>{
+                    if(activityLinkChannel!==channel||boardContext!==row||owner.userId!==currentUserId
+                      ||owner.coopId!==minutesListOwner.coopId||row.canWriteActivity!==true
+                      ||typeof data?.id!=='string'||!data.id)return;
+                    if(data.meetingId!==row.id&&row.linkedActivityId!==data.id)return;
+                    row.linkedActivityId=data.meetingId===row.id?data.id:null;
+                    const action=document.querySelector('#list-area [data-meeting-activity]');
+                    if(!action)return;
+                    const holder=document.createElement('template');
+                    holder.innerHTML=meetingActivityAction(row,boardRoute,row.minuteId);
+                    const fresh=holder.content.firstElementChild;
+                    if(fresh){action.href=fresh.href;action.textContent=fresh.textContent;}
+                };
+            }catch(_){}
+        }
+
         function meetingActivityAction(row,route,minuteId) {
             if(!row?.minuteId||minuteId!==row.minuteId||row.status==='CANCELLED'||row.canWriteActivity!==true
                ||route?.id!==row.id||!['meeting','minutes','publish'].includes(route.stage))return '';
             const url=new URL('/erp/admin_member',location.origin);
             url.search=new URLSearchParams({scope:'site_admin',tab:'site',sub:'activities',
-                ...(row.linkedActivityId?{activityId:row.linkedActivityId}:{fromMeeting:row.id})});
+                fromMeeting:row.id,...(row.linkedActivityId?{activityId:row.linkedActivityId}:{})});
             return '<a class="btn btn-outline" data-meeting-activity href="'+escapeHtml(url.pathname+url.search)+'">'+
                 (row.linkedActivityId?'연결된 우리 소식 수정':'우리 소식 작성')+'</a>';
         }

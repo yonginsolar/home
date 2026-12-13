@@ -4855,6 +4855,7 @@ async function openAdminMemberSiteEditor() {
 /* ADMIN_SITE_BOOT_END */
 
 function refreshVisibleAdminMemberSiteList() {
+    if (adminSiteListOwner('sub-activities')) return window.fetchActivities?.();
     if (adminSiteListOwner('sub-history')) return fetchHistory();
     if (adminSiteListOwner('sub-generation')) return fetchPowerGenerationLogs();
     if (adminSiteListOwner('sub-faqs')) return window.fetchFaqs?.();
@@ -7875,17 +7876,9 @@ selectAdminMemberSiteSubTab('sub-activities');
 CoopHomeVisualEditor.select('activities', false);
 window.ErpSiteAdminGroups?.mount()?.sync();
 const activityId=params.get('activityId')?.trim(),meetingId=params.get('fromMeeting')?.trim();
-const listing=fetchActivities();
-if(activityId||meetingId){
- await openActivityModal(activityId||null,'',activityId?'':meetingId);
- return;
-}
-await listing;
-if(runtime!==g_adminMemberRuntime||CoopHomeVisualEditor.current()!=='activities')return;
 const sourceEventId = String(params.get('activity_event') || '').trim();
-if (!sourceEventId) return;
-const existing = (g_siteActivities || []).find((row) => String(row.source_participation_event_id || '') === sourceEventId);
-await openActivityModal(existing?.id || null, sourceEventId);
+if(!activityId&&!meetingId&&!sourceEventId)return await fetchActivities();
+await window.AdminMemberSite.openLinkedActivity({activityId,meetingId,sourceEventId});
 } catch (error) {
 CoopSafeLog.error("[openAdminMemberActivityDeepLink] failed:", error);
 myAlert('우리 소식 작성 화면을 열지 못했습니다: ' + (error?.message || error), 'error');

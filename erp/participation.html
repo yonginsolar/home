@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.11 | 교육 상세 보기와 누적 참석 요약 -->
+<!-- Version: v1.6.12 | 회의 연결 소식 제외 및 행사별 사진 연결 확인 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -13,7 +13,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.11 | participation.html');</script>
+  <script>console.log('[Version] v1.6.12 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1274,21 +1274,34 @@
       });
     } // End of renderSiteActivityPhotoCandidates
 
+    let sitePhotoRead=null, sitePhotoLink=null;
+    function cancelSitePhotoRead(){
+      sitePhotoRead?.controller.abort();sitePhotoRead=null;
+    }
     async function loadSiteActivityPhotoCandidates() {
       const target = document.getElementById('siteActivityPhotoCandidates');
       if (PARTICIPATION_COMMITTEE || isEducationAttendance() || !formState.eventId || !target) return;
       const form=formState, owner={...participationReadOwner}, revision=eventOpenRevision;
-      target.innerHTML = '<div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>우리 소식 사진을 찾는 중...</div>';
       const query = String(document.getElementById('siteActivityPhotoSearch')?.value || '').trim().toLowerCase();
+      if(eventEditorClosing||!owner.coopId||!participationReadStillCurrent(owner))return;
+      if(sitePhotoRead?.form===form&&sitePhotoRead.revision===revision&&sitePhotoRead.query===query)return;
+      cancelSitePhotoRead();
+      const read={controller:new AbortController(),form,query,revision};
+      sitePhotoRead=read;
+      const current=()=>sitePhotoRead===read&&form===formState&&revision===eventOpenRevision
+        &&participationReadStillCurrent(owner)&&!eventEditorClosing;
+      siteActivityPhotoRows=[];
+      target.innerHTML = '<div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>우리 소식 사진을 찾는 중...</div>';
       try {
         let request = _supabase.from('site_documents')
-          .select('id,title,event_date,content,file_url,source_participation_event_id')
+          .select('id,title,event_date,content,file_url,source_participation_event_id,source_meeting_package_id')
+          .is('source_meeting_package_id',null)
           .eq('category', 'activity')
           .order('event_date', { ascending:false })
           .limit(100);
-        if (dashboardData.coop_id) request = request.eq('coop_id', dashboardData.coop_id);
-        const { data, error } = await request;
-        if(form!==formState||revision!==eventOpenRevision||!participationReadStillCurrent(owner))return;
+        request=request.eq('coop_id',owner.coopId);
+        const {data,error}=await runParticipationRead(signal=>request.abortSignal(signal),read);
+        if(!current())return;
         if (error) throw error;
         const event = (dashboardData.events || []).find(function(row) { return String(row.id) === String(formState.eventId); }) || {
           id:formState.eventId,
@@ -1296,7 +1309,7 @@
           title:document.getElementById('eventTitle').value,
           starts_at:localInputToIso(document.getElementById('eventStartsAt').value)
         };
-        siteActivityPhotoRows = (Array.isArray(data) ? data : []).map(function(row) {
+        siteActivityPhotoRows = (Array.isArray(data) ? data : []).filter(row=>!row.source_meeting_package_id).map(function(row) {
           const galleryUrls = parseSiteActivityGallery(row.content, row.file_url).filter(function(url) { return !!siteActivityAssetPath(url); });
           return { ...row, gallery_urls:galleryUrls, score:activityCandidateScore(row, event) };
         }).filter(function(row) {
@@ -1308,19 +1321,11 @@
         }).slice(0, query ? 20 : 8);
         renderSiteActivityPhotoCandidates();
       } catch (error) {
-        if(form!==formState||revision!==eventOpenRevision||!participationReadStillCurrent(owner))return;
+        if(!current())return;
         siteActivityPhotoRows = [];
-        target.innerHTML = `<div class="text-danger small">우리 소식을 불러오지 못했습니다. ${escapeHtml(error?.message || '')}</div>`;
-      }
+        target.textContent=error?.code==='ERP_READ_TIMEOUT'?'조회가 지연되고 있습니다. 다시 검색해 주세요.':'우리 소식을 불러오지 못했습니다. 다시 검색해 주세요.';
+      }finally{if(sitePhotoRead===read)sitePhotoRead=null;}
     } // End of loadSiteActivityPhotoCandidates
-
-    async function refreshCurrentEventMedia() {
-      if (!formState.eventId) return;
-      const { data, error } = await _supabase.rpc('participation_admin_get_event_media', { p_event_id:formState.eventId });
-      if (error) throw error;
-      formState.currentFiles = Array.isArray(data?.files) ? data.files : [];
-      await renderCurrentFiles();
-    } // End of refreshCurrentEventMedia
 
     async function linkSiteActivityPhotos(activityId) {
       if(PARTICIPATION_COMMITTEE||isEducationAttendance())return;
@@ -1336,22 +1341,48 @@
         };
       }).filter(function(photo) { return photo.storage_path; });
       if (!photos.length) return;
-      showLoading(true, '우리 소식 사진을 연결하는 중...');
-      try {
-        const { error } = await _supabase.rpc('participation_admin_link_activity_photos', {
-          p_event_id:formState.eventId,
-          p_site_document_id:row.id,
-          p_photos:photos
-        });
-        if (error) throw error;
-        await refreshCurrentEventMedia();
-        await loadDashboard(false);
-        await loadSiteActivityPhotoCandidates();
-        showAlert('formAlert', `우리 소식의 공개 사진 ${photos.length}장을 중복 업로드 없이 연결했습니다.`, 'success');
-      } catch (error) {
-        showAlert('formAlert', error?.message || '우리 소식 사진을 연결하지 못했습니다.');
-      } finally {
-        showLoading(false);
+      const form=formState,eventId=form.eventId,owner={...participationReadOwner},revision=eventOpenRevision;
+      const current=()=>form===formState&&eventId===formState.eventId&&revision===eventOpenRevision&&
+        !eventEditorClosing&&participationReadStillCurrent(owner);
+      if(!current()||sitePhotoLink||form.saving||sitePhotoRead||row.source_meeting_package_id||row.source_participation_event_id)return;
+      const link={form};
+      sitePhotoLink=link;
+      showLoading(true,'우리 소식 사진을 연결하는 중...');
+      let confirmed=false;
+      try{
+        try{
+          const {data,error}=await runParticipationRead(signal=>_supabase.rpc('participation_admin_link_activity_photos',{
+            p_event_id:eventId,p_site_document_id:row.id,p_photos:photos
+          }).abortSignal(signal));
+          if(error)throw error;
+          confirmed=data?.site_document_id===row.id&&data.event_id===eventId&&data.linked_count===photos.length;
+        }catch(error){
+          if(!current())return;
+          if(/^(?:22|23|42|P0)/.test(error?.code||'')){
+            showAlert('formAlert','연결할 수 없는 소식입니다. 최신 목록에서 다시 확인해 주세요.');
+            void loadSiteActivityPhotoCandidates();return;
+          }
+        }
+        if(!current())return;
+        // A slow write may have committed. Read the exact linked files; never repeat the mutation.
+        const {data,error}=await runParticipationRead(signal=>_supabase.rpc('participation_admin_get_event_media',
+          {p_event_id:eventId}).abortSignal(signal));
+        if(!current())return;
+        if(error||!Array.isArray(data?.files)||data.event?.id!==eventId)throw Error();
+        const linked=data.files.filter(file=>file.source_site_document_id===row.id);
+        if(!photos.every(photo=>linked.some(f=>f.source_storage_path===photo.storage_path)))throw Error();
+        form.currentFiles=data.files;
+        row.source_participation_event_id=eventId;
+        renderSiteActivityPhotoCandidates();
+        await renderCurrentFiles();
+        if(!current())return;
+        showAlert('formAlert','우리 소식의 공개 사진 '+photos.length+'장을 중복 업로드 없이 연결했습니다.','success');
+        void loadDashboard(false);
+      }catch(_){
+        if(current())showAlert('formAlert',confirmed?'연결했습니다. 행사에서 사진 목록을 다시 확인해 주세요.':
+          '연결 결과를 확인하지 못했습니다. 다시 연결하기 전에 행사에서 사진 목록을 확인해 주세요.','warning');
+      }finally{
+        if(sitePhotoLink===link){sitePhotoLink=null;showLoading(false);}
       }
     } // End of linkSiteActivityPhotos
 
@@ -1363,8 +1394,8 @@
 
     function openSiteActivityDraft() {
       if (!formState.eventId||PARTICIPATION_COMMITTEE||isEducationAttendance()) return;
-      const params = new URLSearchParams({ tab:'site', sub:'activities', activity_event:formState.eventId });
-      window.location.href = `admin_member.html?${params.toString()}`;
+      const params = new URLSearchParams({ scope:'site_admin', tab:'site', sub:'activities', activity_event:formState.eventId });
+      window.location.href = `/erp/admin_member?${params.toString()}`;
     } // End of openSiteActivityDraft
 
     function resolveParticipationLogoUrl(value) {
@@ -2837,6 +2868,8 @@
     }
 
     function cancelEventEditorRead() {
+      cancelSitePhotoRead();
+      if(sitePhotoLink){sitePhotoLink=null;showLoading(false);}
       const request=eventEditorRead;
       eventEditorRead=null;
       request?.controller.abort();
@@ -4831,6 +4864,10 @@
       document.getElementById('openSiteActivityDraftBtn').addEventListener('click', openSiteActivityDraft);
       document.getElementById('searchSiteActivityPhotosBtn').addEventListener('click', loadSiteActivityPhotoCandidates);
       document.getElementById('searchSiteActivityPhotosTextBtn').addEventListener('click', loadSiteActivityPhotoCandidates);
+      document.getElementById('siteActivityPhotoSearch').addEventListener('input',()=>{
+        cancelSitePhotoRead();siteActivityPhotoRows=[];
+        document.getElementById('siteActivityPhotoCandidates').textContent='검색을 눌러 사진을 확인하세요.';
+      });
       document.getElementById('siteActivityPhotoSearch').addEventListener('keydown', function(event) {
         if (event.key === 'Enter') { event.preventDefault(); loadSiteActivityPhotoCandidates(); }
       });

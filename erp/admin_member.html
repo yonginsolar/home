@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.551
-Change: 2026-12-13 - 회의에서 우리 소식 작성·수정 및 최근 미작성 기록 연동.
+Version: v1.0.552
+Change: 2026-12-13 - 회의·행사 연결 재확인 및 초안 분리, 연혁 편집 전환.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-12-13 - 회의에서 우리 소식 작성·수정 및 최근 미작
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.551';
+window.ADMIN_MEMBER_VERSION = 'v1.0.552';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.551';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v5.js?v=cf-31e0fe54d1892162819cf20ed3940c3b" as="script" fetchpriority="high" integrity="sha384-9ub8p5Rc+o5Qz0KpLBJai2TrZfBrQ2wOxen6WstaJ45CMo4dhtqw3zqLQ8PR+DbF" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v5.js?v=cf-1f3d056d8ff8033c6cda33914b01e306" as="script" fetchpriority="high" integrity="sha384-R3x7TBS3ghzGku6DKd27Q405VXPk88Khkzc+A9QEbxlAAXaXaxIF925lJ+jPQJ9T" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -5217,9 +5217,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.551';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="admin_member_assets_home_edit_v7.js?v=cf-19103fdcd3a6063b84c5ed30104e7d2e" integrity="sha384-yZXScXmeXzrBRcIM9Zq40Fh8V7OcLNgh1r3QkAWs9in95IqyJzh6xVqubMOw4V8J" crossorigin="anonymous"></script>
+<script src="admin_member_assets_home_edit_v7.js?v=cf-95e9766542e97ec8b8a77084ff9e51d7" integrity="sha384-8V8qHWqKgu1Kc6e8Nq2vHas6i3xXECcDzS0xJRbj+z30Frn7iJNa/jgrvMpDlCgH" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v5.js?v=cf-31e0fe54d1892162819cf20ed3940c3b" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-9ub8p5Rc+o5Qz0KpLBJai2TrZfBrQ2wOxen6WstaJ45CMo4dhtqw3zqLQ8PR+DbF" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v5.js?v=cf-1f3d056d8ff8033c6cda33914b01e306" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-R3x7TBS3ghzGku6DKd27Q405VXPk88Khkzc+A9QEbxlAAXaXaxIF925lJ+jPQJ9T" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
