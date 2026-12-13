@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.310
-Change: 2026-12-13 - 선거 카드와 할 일 표시에서 같은 회차의 완전한 목록 공유.
+Version: v1.0.311
+Change: 2026-12-13 - 추천 현황은 복귀한 내 정보 화면에서 한 번만 갱신.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-13 - 선거 카드와 할 일 표시에서 같은 회차의 완�
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.310 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.311 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -6225,9 +6225,7 @@ function sync(key,force=false){
  });
 }
 retry()?.addEventListener('click',()=>sync('profile',true));
-window.addEventListener('pagehide',clear);
-window.addEventListener('pageshow',event=>{if(event.persisted&&onProfile())sync('profile');});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();else if(onProfile())sync('profile');});
+
 return Object.freeze({sync,clear});
 })();
 function syncMyReferralCount(key){myReferralCount.sync(key);}
@@ -6296,18 +6294,34 @@ const myReferralScore=(()=>{
   });
  }
  retry?.addEventListener('click',()=>sync('profile',true));
- window.addEventListener('pagehide',clear);
- window.addEventListener('pageshow',event=>{if(event.persisted&&onProfile())sync('profile');});
- document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();else if(onProfile())sync('profile');});
- const frame=window.frameElement;
- if(frame&&panel)new MutationObserver(records=>{
-  if(records.some(record=>record.oldValue===null))clear();
-  if(!frame.hidden&&onProfile())sync('profile');
- }).observe(frame,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+
  return Object.freeze({sync,clear});
 })();
-function syncMemberReferralPanels(key){syncMyReferralCount(key);myReferralScore.sync(key);}
-function clearMemberReferralPanels(){clearMyReferralCount();myReferralScore.clear();hidePortalHwaseongPoints();}
+let referralResumeTimer;
+function syncMemberReferralPanels(key){
+ clearTimeout(referralResumeTimer);
+ syncMyReferralCount(key);myReferralScore.sync(key);
+}
+function suspendReferralReads(){
+ clearTimeout(referralResumeTimer);
+ clearMyReferralCount();myReferralScore.clear();
+}
+function clearMemberReferralPanels(){suspendReferralReads();hidePortalHwaseongPoints();}
+function resumeReferralReads(){
+ const visible=()=>!document.hidden&&!window.frameElement?.hidden&&
+  (!window.MemberPortalPurposeController||window.MemberPortalPurposeController.getSelected()==='profile');
+ if(!visible())return;
+ clearTimeout(referralResumeTimer);
+ // Collapse short-lived focus changes, not explicit tab selections or retries.
+ referralResumeTimer=setTimeout(()=>{if(visible())syncMemberReferralPanels('profile');},100);
+}
+window.addEventListener('pagehide',suspendReferralReads);
+window.addEventListener('pageshow',event=>{if(event.persisted)resumeReferralReads();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendReferralReads();else resumeReferralReads();});
+if(window.frameElement)new MutationObserver(records=>{
+ if(window.frameElement?.hidden||records.some(record=>record.oldValue===null))suspendReferralReads();
+ resumeReferralReads();
+}).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
 
 let portalHwaseongPointsView=null,portalHwaseongPointsAsset=null,portalHwaseongPointsRevision=0;
 let portalHwaseongOfficeOpened=false;

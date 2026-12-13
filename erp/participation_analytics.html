@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.10 | 2026-11-29 · 조회 권한 거절 시 이전 집계 제거 -->
+<!-- Version: v1.0.11 | 2026-12-13 · 조회한 기간만 복귀 시 갱신 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.10 | participation_analytics.html');</script>
+  <script>console.log('[Version] v1.0.11 | participation_analytics.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -249,6 +249,7 @@
     let analyticsReadSequence = 0;
     let analyticsReadPending = null;
     let analyticsSelectedPeriod = '';
+    let analyticsResumePeriod = '';
     let analyticsDisplayedPeriod = '';
 
     function analyticsPeriodKey() {
@@ -259,6 +260,7 @@
       const key = analyticsPeriodKey();
       if (key === analyticsSelectedPeriod) return;
       analyticsSelectedPeriod = key;
+      analyticsResumePeriod = '';
       pauseAnalyticsRead();
       if (key !== analyticsDisplayedPeriod) clearAnalyticsResults();
       showError('');
@@ -274,6 +276,7 @@
 
     function clearAnalyticsResults() {
       state.data = null; state.activities = [];
+      analyticsResumePeriod = '';
       analyticsDisplayedPeriod = '';
       document.querySelectorAll('[data-analytics-results]').forEach(el => el.classList.add('d-none'));
       document.getElementById('activityListJump').disabled = true;
@@ -511,6 +514,12 @@
       document.getElementById('generatedAt').textContent = state.data?.generated_at ? `집계 ${new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'medium',timeStyle:'short'}).format(new Date(state.data.generated_at))}` : '';
     }
 
+    function resumeAnalytics(options) {
+      // Never submit an edited date range or retry an empty error view on focus.
+      if (!analyticsResumePeriod || analyticsResumePeriod !== analyticsPeriodKey()) return;
+      return loadAnalytics(options);
+    }
+
     function loadAnalytics(options = {}) {
       const allowHidden = options.allowHidden === true;
       if (document.hidden || (!allowHidden && window.frameElement?.hidden)) { showLoading(false); return Promise.resolve(); }
@@ -526,14 +535,16 @@
         showError('조회 시작일과 종료일을 올바르게 확인해 주세요.');
         return Promise.resolve();
       }
-      const key = JSON.stringify([analyticsReadOwner.revision, from, to, allowHidden]);
-      if (analyticsReadPending?.key === key) return analyticsReadPending.promise;
+      analyticsResumePeriod = analyticsPeriodKey();
+      const key = JSON.stringify([analyticsReadOwner.revision, from, to]);
+      if (analyticsReadPending?.key === key && (!window.frameElement?.hidden || analyticsReadPending.allowHidden))
+        return analyticsReadPending.promise;
       const sequence = ++analyticsReadSequence;
       const owner = { ...analyticsReadOwner };
       analyticsReadPending?.controller?.abort();
       const controller = new AbortController();
       const request = loadAnalyticsPeriod(owner, sequence, from, to, allowHidden, controller);
-      analyticsReadPending = {key, promise:request, controller};
+      analyticsReadPending = {key, promise:request, controller, allowHidden};
       request.finally(() => {
         if (analyticsReadPending?.promise === request) {
           analyticsReadPending = null;
@@ -585,6 +596,7 @@
           showError('현재 조합과 조회 권한을 다시 확인해 주세요.');
           return;
         }
+        if (!analyticsDisplayedPeriod) analyticsResumePeriod = '';
         showError(controller.signal.aborted ? '조회 시간이 길어지고 있습니다. 조회를 눌러 다시 확인해 주세요.' : '참여 현황을 불러오지 못했습니다. 조회를 눌러 다시 확인해 주세요.');
       } finally {
         clearTimeout(timer);
@@ -593,7 +605,7 @@
 
     async function init() {
       setInitialPeriod();
-      analyticsSelectedPeriod = analyticsPeriodKey();
+      analyticsSelectedPeriod = analyticsResumePeriod = analyticsPeriodKey();
       for (const id of ['dateFrom','dateTo']) {
         const input = document.getElementById(id);
         input.addEventListener('input', analyticsPeriodChanged);
@@ -611,7 +623,7 @@
       document.getElementById('activitySearch').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); renderActivityTable(); } });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) pauseAnalyticsRead();
-        else if (analyticsReadOwner.userId && !window.frameElement?.hidden) void loadAnalytics();
+        else if (analyticsReadOwner.userId && !window.frameElement?.hidden) void resumeAnalytics();
       });
       window.addEventListener('pagehide', pauseAnalyticsRead);
 
@@ -629,8 +641,8 @@
           showError('로그인 상태를 확인한 뒤 다시 열어 주세요.');
         }
       });
-      await loadAnalytics();
-      window.ErpWorkspaceResume.register({modules:['member_admin'],refresh:()=>loadAnalytics({allowHidden:true})});
+      await resumeAnalytics();
+      window.ErpWorkspaceResume.register({modules:['member_admin'],refresh:()=>resumeAnalytics({allowHidden:true})});
     }
 
     window.addEventListener('DOMContentLoaded', init);

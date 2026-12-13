@@ -43,7 +43,7 @@ void (async () => {
   let installWorkerQueued=false;
   let displayedScope = {p_include_family:false,p_include_organization:false};
   let promo = null, promoItems = [], promoEpoch = 0, manageConnections = false;
-  let promoRead=null,promoListState='idle',promoListError='';
+  let promoRead=null,promoRefreshDue=false,promoListState='idle',promoListError='';
   let preferenceRead=null,preferenceState='idle',preferenceError='';
   let myPromoRequest=0,myPromoRead=null,myPromoTrigger=null;
   let promoUI=null,promoAssets=null,promoAssetAttempt=0;
@@ -335,7 +335,7 @@ void (async () => {
     resetExternal();
     resetPersonal();
     signatureScopeChange=null;resetSignatures();
-    stopPromoRead();resetPromoList();
+    stopPromoRead();resetPromoList();promoRefreshDue=false;
     sequence++; promoEpoch++; rows=[]; promo=null;manageConnections=false;
     stopPartnersRead();showPartnersRead();
     stopPortalRead();stopReportRead();offerBootRetry();clearScopeRetry();
@@ -443,7 +443,7 @@ void (async () => {
     markConnectionsStale();
     if(signatureScopeChange)return; // The submitting view does not show dashboard data.
     resetSignatures();
-    void loadSignatures();
+    if(!document.hidden)void loadSignatures();
     if(personalOnly)return;
     if(!$('dashboard').hidden)refreshConnectedDashboard();
     else if($('connections').hidden&&portalRead)void load();
@@ -1455,7 +1455,7 @@ void (async () => {
     if (!items.length) $('connection-list').append(el('p','연결할 수 있는 승인 조합이 없습니다.'));
     view('connections');
     if(changes?.size)showConnectionsRead('최신 연결 상태를 불러왔습니다. 선택 내용을 확인해 주세요.');
-    if(pendingPreference())renderPreference();
+    if(!preferenceOpen()||pendingPreference())renderPreference();
     else void refreshPromo(false);
     if(manageConnections){
       if(externalEnabled)void showExternal(true,sequence);
@@ -1716,6 +1716,7 @@ void (async () => {
   }
   async function refreshPromo(withPosts) {
     if(!identity||pendingPreference()) return;
+    promoRefreshDue=false;
     withPosts=withPosts||promoTabOpen();
     const forPreference=!withPosts&&preferenceOpen();
     const current=++promoEpoch, owner=identity;
@@ -1886,14 +1887,19 @@ void (async () => {
   }
   function reloadConsent() {
     if(!identity||pendingPreference()) return;
+    // Invalidate on the signal, even in a hidden tab. Only a visible consumer needs a read.
+    promoEpoch++;stopPromoRead();
     promo=null;resetPromoList();
+    if(preferenceOpen()){preferenceState='loading';preferenceError='';}
     renderPreference();renderPromo();
-    void refreshPromo(promoTabOpen());
+    promoRefreshDue=!personalOnly&&!$('dashboard').hidden;
+    if(!document.hidden&&(preferenceOpen()||promoRefreshDue))void refreshPromo(promoTabOpen());
   }
   if(prefsChannel) prefsChannel.onmessage=reloadConsent;
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState!=='visible'||!identity)return;
-    if(!promoRead&&(promoTabOpen()||!$('connections').hidden))void refreshPromo(promoTabOpen());
+    if(!promoRead&&(promoTabOpen()||preferenceOpen()||
+        (promoRefreshDue&&!personalOnly&&!$('dashboard').hidden)))void refreshPromo(promoTabOpen());
     if(!signatureRead)void loadSignatures();
   });
   function scopeArgs() {
