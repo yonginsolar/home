@@ -1,18 +1,17 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.305
-Change: 2026-12-13 - 로그인과 조합원 화면의 정적 모듈을 분리.
+Version: v1.0.306
+Change: 2026-12-13 - 로그인 준비 스크립트를 실행 순서에 맞춰 묶어 첫 화면 요청을 줄임.
 -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+<script defer src="/shared/portal_login_ready_v1.js?v=cf-d7fa9bb1d9bb8fd7d0f4f7ac35e79a6b" integrity="sha384-hiqmOP3nCUXIkkcb+D+vxSV52xU5lSwzzLRqh8ME7ZeWoyOqrLI8UtRbhfctvNQT" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="shared/safe_diagnostics.js?v=20261003-2"></script>
-<script src="shared/member_identity_claim.js?v=cf-1d90617fa9d15b0d732e9a0387dad679" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <!-- Inert until the corresponding portal view needs these verified, local resources. -->
 <template id="portalMemberModules">
   <script data-group="help" data-export="CoopWorkflowHelp" src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous"></script>
@@ -36,11 +35,8 @@ Change: 2026-12-13 - 로그인과 조합원 화면의 정적 모듈을 분리.
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-<script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" crossorigin="anonymous" defer integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu"></script>
-    <script>console.log('[Version] v1.0.305 | membermanage.html');</script>
-<script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous" defer></script>
+    <script>console.log('[Version] v1.0.306 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
-<script defer src="shared/child_direct_consent.js?v=1.0.7"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -70,13 +66,7 @@ allowKakaoApp: true
 </script>
 <script src="shared/browser_env_guard.js?v=20260421-3"></script>
 <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-<script src="/shared/checked_upload.js?v=20261004-1"></script>
-<script src="/shared/image_display.js?v=20261012-2"></script>
-<script src="shared/boot_guard.js?v=20260327-1"></script>
-<script src="shared/route_guard.js?v=20260401-1"></script>
-<script src="shared/auth_email_helper.js?v=1.0.0"></script>
-<script src="shared/login_request_guard.js?v=cf-412702371324175fb1273e8f126b7b7d" integrity="sha384-cCS2ZhdA9A6u7aN6BvtdihFJhmnRbS6WorVVEHSr2SOk0EkPrCEfvKOOFaQkKBTC" crossorigin="anonymous"></script>
-<script src="shared/auth_broker_helper.js?v=20261006-2"></script>
+<script src="/shared/portal_login_runtime_v1.js?v=cf-d3d994b30c8a06985456b87783c6bebf" integrity="sha384-2TRSFCoy44HXraPKbxMO9V7oUH6RXBjhPthpGsFfleA+O8zDIoWLQ4iV6gOaX4yG" crossorigin="anonymous"></script>
 
 <link href="/style.css?v=cf-58d3252769d12f027eec368627849cf4" rel="stylesheet" integrity="sha384-CVUo8Eh24wo3bSvFGW+W6P+TFFmCXvlm6cCsgvZhB/9H4GXlaGuLQ2Fqdin1IwQv" crossorigin="anonymous">
 
@@ -1589,11 +1579,9 @@ gtag('js', new Date());
 
 gtag('config', 'G-TR217L7JN9');
 </script>
-<script src="shared/theme.js?v=cf-41539b7a71782335ab980165576560ba" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
 <meta id="portalWidgetStyleAnchor" name="portal-widget-style" content="overview">
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <link rel="stylesheet" href="shared/home_chrome.css?v=cf-a20c52e6fe5ca29fad3089accfdac6d3" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
-<script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 
 <body>
@@ -2791,9 +2779,7 @@ oninput="autoHyphen(this)">
 <button type="button" class="btn-close bg-white" id="btnCloseLayer" style="position:absolute;right:0;top:0;z-index:1" onclick="closeDaumPostcode()" aria-label="주소 검색 닫기"></button>
 </div>
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="footer.js?v=1.0.12"></script>
-<script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous"></script>
-<script src="/home_patch_note.js?v=cf-39181e87ab511d759549522cb350ffe3" integrity="sha384-dpmAMjlVoSi+RLNxkR+FeAdc9mg0Iz79B44yYhed8vwMOb+pxEzzK3B6m7wF0dKW" crossorigin="anonymous"></script>
+<script src="/shared/portal_login_footer_v1.js?v=cf-31d746308805dff9db368fd605c7f3d6" integrity="sha384-NqKOC+pHtYDAHEFefXcfe8xuMiQa4wy+YKJVFe+GPFRKHrIFfagkp1ngqKuj4Ynf" crossorigin="anonymous"></script>
 
 <script>
 // =========================================================================
@@ -14714,6 +14700,5 @@ await markDocumentBoxSeen(targetId);
 if (actor === curAuth?.id && coop === currentMemberCoopId && revision === portalProfileLoadRevision) window.location.href = href;
 }
 </script>
-<script src="shared/modal_layering_helper.js?v=20260326-1"></script>
 </body>
 </html>
