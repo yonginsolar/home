@@ -43,6 +43,8 @@
     .attachment-list { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:10px; }
     .attachment-list a, .attachment-list span { display:block; padding:10px 12px; border:1px solid var(--line); border-radius:8px; overflow-wrap:break-word; }
     .attachment-list a:not([href]) { color:var(--muted); cursor:wait; }
+    #readRetry, .attachment-list button { padding:10px 14px; font:inherit; cursor:pointer; color:var(--accent); background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+    .attachment-list a[aria-busy]::after { content:' · 확인 중'; }
     .pager { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:20px; }
     .pager button:disabled { opacity:.45; cursor:not-allowed; }
     @media (max-width:650px) { main{padding:18px 12px 60px} .panel{padding:16px} .record{padding:16px} .tabs button{flex:1 1 40%} .summary-grid{grid-template-columns:1fr} }
@@ -57,6 +59,7 @@
     <p style="margin:0">감사의 업무집행·재산·장부·서류 확인을 위한 읽기 전용 화면입니다. 이곳에서는 내용을 수정하거나 결재할 수 없습니다.</p>
   </section>
   <p id="status" role="status" class="muted">권한을 확인하고 있습니다.</p>
+  <button id="readRetry" type="button" hidden>다시 조회</button>
   <section id="workspace" hidden>
     <nav class="tabs" aria-label="감사 자료 종류">
       <button type="button" data-section="ledger" aria-selected="true">회계 장부</button>
@@ -140,22 +143,29 @@
       link.target='_blank'; link.rel='noopener noreferrer';
       li.append(link); list.append(li);
     });
-    details.addEventListener('toggle', async () => {
-      if (!details.open) return;
-      await Promise.all([...list.querySelectorAll('a')].map(async link => {
-        if (Number(link.dataset.validUntil || 0)>Date.now()) return;
-        link.removeAttribute('href');
-        link.setAttribute('aria-busy','true');
-        const { data,error }=await supabase.storage.from('attachments').createSignedUrl(link.dataset.path,600);
-        link.removeAttribute('aria-busy');
-        if (error || !data?.signedUrl) {
-          link.removeAttribute('href');
-          link.title='첨부파일을 불러오지 못했습니다. 접근 권한이나 파일 상태를 확인해 주세요.';
-          return;
-        }
+    async function prepare(link) {
+      if (!link.isConnected || link.hasAttribute('aria-busy') || Number(link.dataset.validUntil || 0)>Date.now()) return;
+      const ticket=epoch;
+      const row=link.parentElement;
+      row.querySelector('button')?.remove();
+      link.removeAttribute('href');
+      link.setAttribute('aria-busy','true');
+      try {
+        const data=await bounded(supabase.storage.from('attachments').createSignedUrl(link.dataset.path,600));
+        if (ticket!==epoch || !link.isConnected) return;
+        if (!data?.signedUrl) throw new Error('NO_LINK');
         link.href=data.signedUrl;
         link.dataset.validUntil=String(Date.now()+480000);
-      }));
+      } catch (_) {
+        if (ticket!==epoch || !link.isConnected) return;
+        const retry=document.createElement('button');
+        retry.type='button'; retry.textContent='첨부파일 조회 실패 · 다시 시도';
+        retry.onclick=()=>void prepare(link);
+        row.append(retry);
+      } finally { link.removeAttribute('aria-busy'); }
+    }
+    details.addEventListener('toggle', () => {
+      if (details.open) list.querySelectorAll('a').forEach(link=>void prepare(link));
     });
     parent.append(details);
   }
@@ -215,46 +225,110 @@
     return article;
   }
 
-  async function load() {
-    if (state.loading || !state.coopId) return;
-    state.loading=true; status('자료를 불러오는 중입니다.');
+  let epoch=0, activeRead=null, owner='';
+  function stopReads() {
+    epoch++;
+    activeRead?.abort();
+    activeRead=null;
+    state.loading=false;
     el('records').replaceChildren();
+    el('previous').disabled=el('next').disabled=true;
+    el('readRetry').hidden=true;
+  }
+  function reset(message) {
+    stopReads();
+    state.coopId=null; owner='';
+    state.offset=0;
+    el('workspace').hidden=true;
+    status(message);
+  }
+  async function bounded(query, controller=new AbortController()) {
+    let timer;
     try {
-      const { data,error }=await supabase.rpc('get_member_audit_portal_records',{ p_coop_id:state.coopId,p_section:state.section,p_limit:limit,p_offset:state.offset });
-      if (error) throw error;
-      const items=Array.isArray(data?.items) ? data.items : [];
+      const result=await Promise.race([
+        query.abortSignal?.(controller.signal) ?? query,
+        new Promise((_,reject)=>{ timer=setTimeout(()=>{
+          reject(new Error('READ_TIMEOUT')); controller.abort();
+        },10000); })
+      ]);
+      if (result.error) throw result.error;
+      return result.data;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function load(section=state.section, offset=state.offset) {
+    if (!state.coopId || (state.loading && state.section===section && state.offset===offset)) return;
+    stopReads();
+    const ticket=epoch;
+    const controller=activeRead=new AbortController();
+    state.section=section; state.offset=offset; state.loading=true;
+    document.querySelectorAll('[data-section]').forEach(tab=>tab.setAttribute('aria-selected',String(tab.dataset.section===section)));
+    el('sectionTitle').textContent=sections[section];
+    el('pageLabel').textContent=`${Math.floor(offset/limit)+1}쪽`;
+    status('자료를 불러오는 중입니다.');
+    try {
+      // One extra row determines whether there really is another page. The RPC caps offsets at 5000.
+      const data=await bounded(supabase.rpc('get_member_audit_portal_records',{
+        p_coop_id:state.coopId, p_section:section, p_limit:limit+1, p_offset:offset
+      }),controller);
+      if (ticket!==epoch) return;
+      if (!Array.isArray(data?.items) || data.offset!==offset) throw new Error('INVALID_PAGE');
+      const items=data.items.slice(0,limit);
       if (!items.length) line(el('records'),'muted','표시할 자료가 없습니다.');
-      else items.forEach(item => el('records').append(renderRecord(item)));
-      el('previous').disabled=state.offset===0;
-      el('next').disabled=items.length<limit;
-      el('pageLabel').textContent=`${Math.floor(state.offset/limit)+1}쪽`;
-      status(`${sections[state.section]} ${items.length}건을 표시합니다.`);
+      else el('records').replaceChildren(...items.map(renderRecord));
+      el('previous').disabled=offset===0;
+      el('next').disabled=data.items.length<=limit || offset>=5000;
+      status(`${sections[section]} ${items.length}건을 표시합니다.`);
     } catch (error) {
-      status(error?.code==='42501' ? '감사 열람 권한이 없습니다.' : '자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
-      el('next').disabled=true;
-    } finally { state.loading=false; }
+      if (ticket!==epoch) return;
+      if (error?.code==='42501') return reset('감사 열람 권한이 없습니다.');
+      status('자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      el('previous').disabled=offset===0;
+      el('readRetry').hidden=false;
+    } finally { if (ticket===epoch) { state.loading=false; activeRead=null; } }
   }
 
-  document.querySelectorAll('[data-section]').forEach(button => button.addEventListener('click', () => {
+  async function start() {
     if (state.loading) return;
-    state.section=button.dataset.section; state.offset=0;
-    document.querySelectorAll('[data-section]').forEach(tab => tab.setAttribute('aria-selected',String(tab===button)));
-    el('sectionTitle').textContent=sections[state.section]; void load();
-  }));
-  el('previous').addEventListener('click',()=>{ if(state.offset>0){state.offset-=limit;void load();} });
-  el('next').addEventListener('click',()=>{state.offset+=limit;void load();});
-
-  try {
-    const { data:{ user }, error:authError }=await supabase.auth.getUser();
-    if (authError || !user) throw new Error('LOGIN_REQUIRED');
-    const coop=await supabase.rpc('get_my_coop_id');
-    if (coop.error || !coop.data) throw new Error('COOP_REQUIRED');
-    const access=await supabase.rpc('can_view_member_audit_portal',{p_coop_id:coop.data});
-    if (access.error || access.data!==true) throw new Error('AUDIT_ACCESS_DENIED');
-    state.coopId=coop.data; el('workspace').hidden=false; await load();
-  } catch (error) {
-    status(error.message==='LOGIN_REQUIRED' ? '로그인 후 이용할 수 있습니다.' : '현재 계정에는 감사 열람 권한이 없습니다.');
+    reset('권한을 확인하고 있습니다.');
+    const ticket=epoch;
+    const controller=activeRead=new AbortController();
+    state.loading=true;
+    try {
+      const auth=await bounded(supabase.auth.getUser(),controller);
+      if (ticket!==epoch) return;
+      if (!auth?.user) return reset('로그인 후 이용할 수 있습니다.');
+      owner=auth.user.id;
+      const coopId=await bounded(supabase.rpc('get_my_coop_id'),controller);
+      if (ticket!==epoch) return;
+      const allowed=coopId && await bounded(supabase.rpc('can_view_member_audit_portal',{p_coop_id:coopId}),controller);
+      if (ticket!==epoch) return;
+      if (allowed!==true) return reset('현재 계정에는 감사 열람 권한이 없습니다.');
+      state.coopId=coopId;
+      state.loading=false;
+      el('workspace').hidden=false;
+      void load();
+    } catch (error) {
+      if (ticket!==epoch) return;
+      if (error?.code==='42501') return reset('현재 계정에는 감사 열람 권한이 없습니다.');
+      if (error?.name==='AuthSessionMissingError' || error?.status===401) return reset('로그인 후 이용할 수 있습니다.');
+      reset('감사 열람 권한을 확인하지 못했습니다.');
+      el('readRetry').hidden=false;
+    }
   }
+  document.querySelectorAll('[data-section]').forEach(button=>button.addEventListener('click',()=>{
+    if (state.loading && button.dataset.section===state.section) return;
+    void load(button.dataset.section,0);
+  }));
+  el('previous').addEventListener('click',()=>{ if(!state.loading && state.offset>0) void load(state.section,state.offset-limit); });
+  el('next').addEventListener('click',()=>{ if(!state.loading && !el('next').disabled) void load(state.section,state.offset+limit); });
+  el('readRetry').addEventListener('click',()=>{ if(!state.loading) void (state.coopId ? load() : start()); });
+  supabase.auth.onAuthStateChange((event,session)=>{
+    if (event==='SIGNED_OUT' || (owner && session?.user?.id!==owner)) reset('로그인 후 이용할 수 있습니다.');
+  });
+  window.addEventListener('pagehide',()=>reset('권한을 확인하고 있습니다.'));
+  window.addEventListener('pageshow',event=>{ if(event.persisted) void start(); });
+  void start();
 </script>
 </body>
 </html>

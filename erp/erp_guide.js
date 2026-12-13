@@ -20,13 +20,13 @@
   const client=window.supabase.createClient(origin,publicKey,{global:{headers:{'x-erp-host':host}},auth:{detectSessionInUrl:false}});
   let owner='', coop='', token='', expiresAt=0, generation=0, expiryTimer, pendingAuth;
   let sessionController=new AbortController(), viewController=null;
-  let current=null, authCandidate='', cards=[];
+  let current=null, authCandidate='', cards=[], pendingOpen=null;
   const chapters=new Map(), pictures=new Map(), catalogButtons=new Map();
 
   function clear(message='로그인 상태를 확인하는 중입니다.'){
     generation++;clearTimeout(expiryTimer);clearTimeout(pendingAuth);
     sessionController.abort();viewController?.abort();sessionController=new AbortController();viewController=null;
-    owner=coop=token=authCandidate='';expiresAt=0;current=null;cards=[];
+    owner=coop=token=authCandidate='';expiresAt=0;current=null;cards=[];pendingOpen=null;
     chapters.clear();
     for(const url of pictures.values())URL.revokeObjectURL(url);
     pictures.clear();body.replaceChildren();reader.hidden=layout.hidden=true;
@@ -249,6 +249,13 @@
   }
   async function open(key,target='',reveal=false){
     if(!owner||layout.hidden)return;
+    // Keep the in-flight read; a later search may request another step in this same chapter.
+    if(pendingOpen?.key===key){
+      pendingOpen.target=target;
+      pendingOpen.reveal=reveal;
+      return;
+    }
+    const intent=pendingOpen={key,target,reveal};
     viewController?.abort();
     const controller=viewController=new AbortController(), signal=controller.signal;
     current=key;cards=[];
@@ -265,8 +272,8 @@
       body.replaceChildren(...loaded.map(data=>render(data,visibleCards,signal)));
       cards=visibleCards;
       if(key==='all')for(const card of cards)card.set(true);
-      if(target){
-        const card=cards.find(item=>item.section.id===target);
+      if(intent.target){
+        const card=cards.find(item=>item.section.id===intent.target);
         if(card){
           card.set(true);card.section.classList.add('erg-target');
           card.button.focus({preventScroll:true});card.section.scrollIntoView({block:'start'});
@@ -275,13 +282,14 @@
     }catch{
       if(signal.aborted)return;
       const message=el('p','가이드를 불러오지 못했습니다.');message.role='alert';
-      const retry=el('button','다시 불러오기');retry.type='button';retry.onclick=()=>void open(key,target,reveal);
+      const retry=el('button','다시 불러오기');retry.type='button';retry.onclick=()=>void open(key,intent.target,intent.reveal);
       body.replaceChildren(message,retry);
     }finally{
+      if(pendingOpen===intent)pendingOpen=null;
       if(!signal.aborted){
         body.setAttribute('aria-busy','false');
         updateToggle();
-        if(reveal)revealChapter();
+        if(intent.reveal)revealChapter();
       }
     }
   }
