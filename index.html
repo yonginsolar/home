@@ -2,7 +2,7 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.223
+Version: v1.0.224
 Change: 2026-12-13 - 발전 현황을 보고 있을 때만 자동 갱신.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
@@ -7653,6 +7653,7 @@ function openPlantDetail(id, trigger = document.activeElement) {
                 console.warn('refreshHomeAuthUi failed:', String(error?.code || 'READ_FAILED'));
                 // Only the same owner's already-confirmed presentation may remain.
                 if (homeAuthMembership === null) setHomeAuthPending(true);
+                else setHomeAuthUiState(true, homeAuthMembership);
             } finally {
                 clearTimeout(timer);
                 if (homeAuthRequest === request) homeAuthRequest = null;
@@ -7672,6 +7673,10 @@ function openPlantDetail(id, trigger = document.activeElement) {
                 setHomeAuthUiState(false); return;
             }
             const owner = String(session.user?.id || '');
+            // Duplicate initial notifications and token rotation do not change a known membership.
+            // Keep actual sign-in, return, account changes and first-read failure recovery live.
+            if (owner && owner === homeAuthOwner && homeAuthMembership !== null
+                && (_event === 'INITIAL_SESSION' || _event === 'TOKEN_REFRESHED')) return;
             if (owner !== homeAuthOwner) {
                 ++homeAuthUiRevision; homeAuthOwner = owner; homeAuthMembership = null;
                 setHomeAuthPending();

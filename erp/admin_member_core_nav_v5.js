@@ -1062,6 +1062,26 @@ let g_member_page_size = 25;
 let g_member_total_count = 0;
 let g_member_fetch_revision = 0;
 let memberRosterRead = null;
+let memberRosterResume = null;
+
+// The shell can reveal a parked frame without doing another full task refresh.
+// Remember only an interrupted read, never its rows or the search text.
+function parkMemberRosterRead() {
+    const read = memberRosterRead;
+    if (!read || read.pane !== 'tab-members' || !read.pending) return;
+    invalidateMemberRosterRead(true);
+    memberRosterResume = {actor:read.actor, coop:read.coop, revision:g_member_fetch_revision};
+}
+function resumeMemberRosterRead() {
+    if (!memberRosterResume || document.hidden || window.frameElement?.hidden) return;
+    const next = memberRosterResume;
+    memberRosterResume = null;
+    if (next.actor === adminCertificateAuthId && next.coop === g_adminMemberRuntime?.coop_id
+        && next.revision === g_member_fetch_revision && g_adminMemberRuntime?.is_active !== false
+        && canAccessAdminMemberTab('members') && document.getElementById('tab-members')?.classList.contains('active')
+        && !document.getElementById('main-system')?.classList.contains('hidden')) void fetchMembers();
+    else if (!memberRosterRead) setMemberRosterReadBusy(false);
+}
 
 function setMemberRosterReadBusy(busy, message = '', retryable = false) {
     document.getElementById('memberListBody')?.setAttribute('aria-busy', String(busy));
@@ -1078,6 +1098,8 @@ function setMemberRosterReadBusy(busy, message = '', retryable = false) {
 }
 
 function invalidateMemberRosterRead(preserveStatus = false) {
+    if (memberRosterResume && !preserveStatus) setMemberRosterReadBusy(false);
+    memberRosterResume = null;
     const read = memberRosterRead;
     if (!read) return;
     memberRosterRead = null;
@@ -8133,7 +8155,7 @@ function switchTab(tabName, options = {}) {
             status:options.initialStatus??g_app_filter,
             view:returnView?'returns':'applications'
         });
-        void fetchApplications();
+        void requestApplicationListRefresh(memberFundRefreshSequence);
     }
 }
     // 'deposit'(입금매칭), 'site'(홈페이지관리) 등은 별도 초기 로드 함수 없이 UI만 전환됨
@@ -8507,7 +8529,11 @@ async function fetchMembers(options = {}) {
     const actor = String(adminCertificateAuthId || '');
     const coop = String(g_adminMemberRuntime?.coop_id || '');
     const pane = document.querySelector('.main-content > .tab-pane.active')?.id;
-    if (!actor || !coop || !pane || window.frameElement?.hidden || !canAccessAdminMemberTab('members')) return false;
+    if (!actor || !coop || !pane || !canAccessAdminMemberTab('members')) return false;
+    if (window.frameElement?.hidden) {
+        if (pane === 'tab-members') memberRosterResume = { actor,coop,revision:g_member_fetch_revision };
+        return false;
+    }
     syncMemberRosterFilterSummary();
     // ✅ DOM 요소 단축 선택자
     const $ = (id) => document.getElementById(id);
@@ -9019,10 +9045,10 @@ function openMemberFundsTab(requested) {
         || (memberFundsDefaultOwner===owner?buttons.find(node=>node.classList.contains('active')):null)||first;
     memberFundsDefaultOwner=owner;
     if(chosen&&!chosen.classList.contains('active'))bootstrap.Tab.getOrCreateInstance(chosen).show();
-    else void refreshVisibleMemberFundList();
+    else void requestMemberFundListRefresh(memberFundRefreshSequence);
 }
 document.getElementById('member-funds-work-tabs')?.addEventListener('shown.bs.tab',event=>{
-    if(event.target?.classList.contains('active'))void refreshVisibleMemberFundList();
+    if(event.target?.classList.contains('active'))void requestMemberFundListRefresh(memberFundRefreshSequence);
 });
 function refreshVisibleMemberFundList() {
     const pane = document.getElementById('tab-funds-manage');
@@ -11265,6 +11291,33 @@ function bindAdminCertificateContext(authId) {
         }
     });
     // A parked workspace retains editor input, not an open personal certificate.
+    function parkLists() {
+        const dashboard = adminDashboardRequest?.pending && adminDashboardRequest.owner;
+        const summary = memberReturnSummaryRequest?.pending && memberReturnSummaryRequest.owner;
+        const frozen = applicationListRequest;
+        const application = frozen && (frozen.pending || frozen.phase === 'loading' || frozen.exitState === 'loading') && frozen.owner;
+        const funds = donationListRequest?.pending ? donationListRequest.owner
+            : usageLedgerRequest?.pending && usageLedgerRequest.owner;
+        if (adminRulesRead) adminRulesResume = adminRulesOwner();
+        cancelAdminRulesRead();
+        invalidateDonationListRead();
+        invalidateMemberInformationList();
+        invalidateUsageLedgerRead();
+        invalidateApplicationListRead();
+        invalidateMemberReturnSummaryRead();
+        invalidateAdminDashboardRead();
+        if (dashboard) adminDashboardResume = {owner:dashboard,revision:adminDashboardRevision};
+        if (summary && !application) memberReturnSummaryResume = {owner:summary,revision:memberReturnSummaryRevision};
+        if (application) applicationListResume = {owner:application,sequence:memberFundRefreshSequence};
+        else if (frozen && frozen.owner === memberDetailOwner() && document.getElementById('tab-applications')?.classList.contains('active')) {
+            // Filters still need the completed model on a warm return. Do not reuse its
+            // aborted controller or make callbacks for the old revision current again.
+            const interrupted = frozen.historyState === 'loading';
+            applicationListRequest = {...frozen,revision:applicationListRevision,controller:new AbortController(),
+                historyState:interrupted?'idle':frozen.historyState,promise:null};
+        }
+        memberFundListResume = funds ? {owner:funds,sequence:memberFundRefreshSequence} : null;
+    }
     const frame = window.frameElement;
     if (frame) {
         const observer = new MutationObserver(records => {
@@ -11279,22 +11332,18 @@ function bindAdminCertificateContext(authId) {
                 cancelMemberFamilyRead();
                 clearMemberReferralDetail();
                 if (memberDetailEditState) ++memberDetailEditState.actionRevision;
-            }
-            invalidateMemberRosterRead();
-            window.MemberDemographics?.pauseOtherList(true);
-            if (frame.hidden) {
-                adminRulesResume=null;cancelAdminRulesRead();
-                invalidateDonationListRead();
-                invalidateMemberInformationList();
-                invalidateUsageLedgerRead();
-                invalidateApplicationListRead();
-                invalidateMemberReturnSummaryRead();
-                invalidateAdminDashboardRead();
-                memberFundListResume = null;
+                parkMemberRosterRead();
+                parkLists();
                 window.ContributionCertPreview?.clear();
                 if (typeof pauseMemberImportRead === 'function') pauseMemberImportRead();
-            } else {
-                void verifyAdminSiteReadAccess();
+            }
+            window.MemberDemographics?.pauseOtherList(true);
+            if (!frame.hidden) {
+                resumeMemberRosterRead();
+                void verifyAdminSiteReadAccess().then(ok=>{
+                    if (ok && hasAdminSiteReadAccess('notices') && adminSiteListOwner('tab-notices')
+                        && !adminSiteListReads.has('notices')) return fetchNotices();
+                });
                 const rules=adminRulesResume;adminRulesResume=null;
                 if(rules&&rules===adminRulesOwner())void fetchDocs();
                 void openMemberReferralDetail();
@@ -11316,7 +11365,9 @@ function bindAdminCertificateContext(authId) {
                 const application = applicationListResume;
                 applicationListResume = null;
                 if (application && application.sequence === memberFundRefreshSequence && application.owner === memberDetailOwner()) {
-                    void fetchApplications().catch(error => CoopSafeLog.error('[erp/admin_member] application list resume failed', error));
+                    void requestApplicationListRefresh(application.sequence).catch(error => CoopSafeLog.error('[erp/admin_member] application list resume failed', error));
+                } else if (applicationListRequest && g_app_filter === 'all' && isCurrentApplicationListRead(applicationListRequest)) {
+                    void readApplicationListHistory(applicationListRequest);
                 }
             }
         });
@@ -11330,7 +11381,10 @@ function bindAdminCertificateContext(authId) {
             if (ok && adminSiteListOwner('tab-notices')) return fetchNotices();
         });
     });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { invalidateAdminCertificatePreparation(); invalidateMemberRosterRead(); clearMemberReferralDetail(); } else { void openMemberReferralDetail(); } });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { invalidateAdminCertificatePreparation(); parkMemberRosterRead(); clearMemberReferralDetail(); }
+        else { resumeMemberRosterRead(); void openMemberReferralDetail(); }
+    });
 }
 
 async function hideIssueDocForPreview(run, isCurrent) {
@@ -11856,8 +11910,10 @@ async function saveMemberBasic() {
             void loadMemberInformationSummary();
             if (!document.getElementById('member-information-list-panel').hidden) void loadMemberInformationList(true);
 
-            // 3. 리스트 갱신 (딜레이 확보)
-            setTimeout(() => { fetchMembers(); }, 300);
+            if (document.getElementById('tab-members')?.classList.contains('active')) {
+                invalidateMemberRosterRead();
+                void fetchMembers();
+            }
 
         } catch (err) {
             showLoading(false);
@@ -14078,7 +14134,8 @@ async function initializeAdminMember() {
             history.replaceState(history.state,'',target.href);
             const previous=document.querySelector('.main-content > .tab-pane.active')?.id;
             switchTab(tab,{preserveMemberList:true});
-            if(tab==='members' && previous!=='tab-members' && g_members.length>0) void fetchMembers();
+            if (tab==='members' && previous!=='tab-members'
+                && (g_member_fetch_revision>0 || matchMedia('(max-width: 991.98px)').matches)) void fetchMembers();
             return true;
         },
         authorizeAccess:function({runtime,actorId}) {
@@ -14143,7 +14200,8 @@ async function initializeAdminMember() {
                     throw new Error('ERP_TASK_ACCESS_DENIED');
                 }
                 if (document.getElementById('tab-notices')?.classList.contains('active')) {
-                    if (await verifyAdminSiteReadAccess() && adminSiteListOwner('tab-notices')) return fetchNotices();
+                    if (await verifyAdminSiteReadAccess() && hasAdminSiteReadAccess('notices')
+                        && adminSiteListOwner('tab-notices') && !adminSiteListReads.has('notices')) return fetchNotices();
                     return;
                 }
                 void verifyAdminSiteReadAccess();

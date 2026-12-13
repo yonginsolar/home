@@ -17,7 +17,33 @@
     '/erp/number_input.js?v=1':'sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ'
   };
   let owner=null,epoch=0,book=null,matrix=null,preview=null,matches=[],edit=null,busy=false;
-  const flights=new Map();
+  const flights=new Map(),reads=new Map();
+  let historyRevision=0,editIntent=0;
+  function stopRead(key){
+    const controller=reads.get(key);
+    reads.delete(key);controller?.abort();
+  }
+  async function timedRead(key,load){
+    stopRead(key);
+    const controller=new AbortController(),signal=controller.signal;
+    reads.set(key,controller);
+    const timer=setTimeout(()=>controller.abort(),10000);
+    try{
+      const result=await Promise.race([
+        new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(new Error('조회 시간이 초과됐습니다. 다시 시도해 주세요.')),{once:true})),
+        load(signal)
+      ]);
+      if(signal.aborted)throw new Error('조회가 중단되었습니다.');
+      return result;
+    }finally{
+      clearTimeout(timer);
+      if(reads.get(key)===controller)reads.delete(key);
+    }
+  }
+  function stopHistory(){
+    historyRevision++;stopRead('history');$('history').replaceChildren();
+    if($('confirm').open)$('confirm').close('cancel');
+  }
   const modes=()=>[$('mode').value,$('mode').value==='ledger'?$('scope').value:null];
   const text=(msg='',error=false)=>{$('status').textContent=msg;$('status').dataset.error=String(error);};
   function script(src){
@@ -30,6 +56,7 @@
     await Promise.all(Object.keys(scripts).slice(0,2).map(script));return globalThis.CoopcoExternalWorkbook;
   }
   function clearReview(){
+    editIntent++;stopRead('preview');
     preview=null;matches=[];edit=null;
     $('review').hidden=true;$('results').replaceChildren();$('counts').textContent='';$('changes').textContent='';
     if($('edit').open)$('edit').close();
@@ -41,12 +68,13 @@
     controls();
   }
   function clearCodes(){$('codes').hidden=true;$('code-list').replaceChildren();}
-  async function call(action,data,valid=epoch){
+  async function call(action,data,valid=epoch,signal){
     const {data:{session}}=await api.auth.getSession();
-    if(!session||session.user.id!==owner||valid!==epoch)throw new Error('로그인 상태를 다시 확인해 주세요.');
+    if(!session||session.user.id!==owner||signal?.aborted||(typeof valid==='function'?!valid():valid!==epoch))
+      throw new Error('로그인 상태를 다시 확인해 주세요.');
     const res=await fetch('https://ifdqlwxgqgsvnawmhlfc.supabase.co/functions/v1/coopco-external-upload/'+action,
       {method:'POST',headers:{authorization:'Bearer '+session.access_token,'content-type':'application/json'},
-        body:JSON.stringify({external_coop_id:$('coop').value,...data}),cache:'no-store'});
+        body:JSON.stringify({external_coop_id:$('coop').value,...data}),cache:'no-store',signal});
     const out=await res.json();
     if(!res.ok||!out.ok)throw new Error(({COOPCO_SNAPSHOT_CHANGED:'반영 이력이 바뀌었습니다. 다시 대조해 주세요.',
       COOPCO_INVALID_TOKEN:'대조가 만료됐거나 연결 상태가 바뀌었습니다. 다시 대조해 주세요.',
@@ -55,34 +83,52 @@
     return out;
   }
   async function history(){
-    const turn=epoch;
+    const revision=++historyRevision,account=owner,coop=$('coop').value;
+    const current=()=>revision===historyRevision&&owner===account&&$('coop').value===coop;
+    $('history').replaceChildren(E('p','반영 이력을 불러오는 중입니다.'));
     try{
-      const result=await call('history',{});
-      if(turn!==epoch)return;
+      const result=await timedRead('history',signal=>call('history',{},current,signal));
+      if(!current())return;
+      if(!Array.isArray(result.batches))throw new Error('반영 이력을 불러오지 못했습니다.');
       $('history').replaceChildren(...(result.batches||[]).map(b=>{
         const row=E('div',null,'ext-review-row'),name={active:'현재',superseded:'이전',rolled_back:'되돌림'}[b.status];
         row.append(E('span',b.as_of_date+' · '+name+' · 일치 '+b.matched_count+'건 · 확인 요청 '+b.partial_requested_count+'건'),
           E('small','담당자 '+(b.uploaded_by===owner?'나':'관리자 '+b.uploaded_by.slice(-8))+' · '+new Date(b.created_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})));
-        if(b.can_rollback)row.append(btn('직전 스냅샷으로 되돌리기',()=>confirm('현재 자료를 직전 반영 상태로 되돌리시겠어요?',async()=>{
+        if(b.can_rollback)row.append(btn('직전 스냅샷으로 되돌리기',()=>!busy&&current()&&confirm('현재 자료를 직전 반영 상태로 되돌리시겠어요?',async turn=>{
+          if(!current())return;
           await call('rollback',{batch_id:b.id},turn);
-          if(turn!==epoch)return;
+          if(turn!==epoch||!current())return;
           clearWorkbook();clearCodes();text('직전 스냅샷으로 되돌렸습니다.');await history();
         })));
         return row;
       }));
       if(!$('history').children.length)$('history').append(E('p','반영 이력이 없습니다.'));
-    }catch(e){if(turn===epoch)$('history').replaceChildren(E('p',e.message));}
+    }catch(e){
+      if(current())$('history').replaceChildren(E('p',e.message),btn('다시 조회',()=>{if(current()&&!busy)void history();}));
+    }
+  }
+  async function loadCoops(){
+    const account=owner,turn=epoch,current=()=>turn===epoch&&account===owner;
+    text('접근 권한을 확인하고 있습니다.');
+    try{
+      const {data,error}=await timedRead('coops',signal=>api.rpc('coopco_list_admin_external_coops').abortSignal(signal));
+      if(!current())return;
+      if(error||!Array.isArray(data))throw new Error();
+      if(!data.length){text('관리할 수 있는 조합이 없습니다.');return;}
+      $('coop').replaceChildren(...data.map(c=>choice(c.name,c.id)));
+      $('admin').hidden=false;text();void history();
+    }catch{
+      if(!current())return;
+      text('관리할 조합 목록을 불러오지 못했습니다. ',true);
+      $('status').append(btn('다시 조회',()=>{if(current()&&!reads.has('coops'))void loadCoops();}));
+    }
   }
   async function sync(session){
     const next=session?.user?.id||null;if(owner===next&&next!==null)return;
-    clearWorkbook();clearCodes();$('admin').hidden=true;$('history').replaceChildren();$('coop').replaceChildren();
+    stopRead('coops');stopHistory();clearWorkbook();clearCodes();$('admin').hidden=true;$('coop').replaceChildren();
     $('signin').hidden=!!next;owner=next;
     if(!owner){text('이 화면을 이용하려면 로그인해 주세요.');return;}
-    const turn=epoch;
-    const {data,error}=await api.rpc('coopco_list_admin_external_coops');
-    if(turn!==epoch)return;
-    if(error||!data?.length){text('관리할 수 있는 조합이 없습니다.');return;}
-    $('coop').append(...data.map(c=>choice(c.name,c.id)));$('admin').hidden=false;text();void history();
+    await loadCoops();
   }
   function configure(){
     const w=globalThis.CoopcoExternalWorkbook,[mode,scope]=modes();
@@ -110,13 +156,15 @@
   }
   async function task(fn){
     if(busy)return;
-    const turn=epoch;busy=true;text();controls();
+    const turn=epoch;editIntent++;busy=true;text();controls();
     try{await fn(turn);}catch(e){if(turn===epoch)text(e.message||'요청을 처리하지 못했습니다.',true);}
     finally{if(turn===epoch){busy=false;controls();}}
   }
   function controls(){
     for(const id of ['file','coop','mode','scope','date','template-summary','template-ledger','template-funding'])$(id).disabled=busy;
-    $('preview').disabled=busy;
+    for(const id of ['preview','header','sheet','policy'])$(id).disabled=busy;
+    for(const input of $('columns').querySelectorAll('select'))input.disabled=busy;
+    for(const id of ['history','results'])$(id).inert=busy;
     const selected=matches.filter(m=>m.selected&&!m.deleted);
     $('commit').disabled=busy||!selected.length||selected.some(m=>m.group.issues.length>0);
   }
@@ -166,7 +214,7 @@
     const input=w.parseRows(matrix,Number($('header').value)-1,map,mode,scope,$('date').value);
     const digest=await w.previewRows(input.groups);
     if(turn!==epoch)return;
-    const result=await call('preview',{rows:digest,...(mode==='funding'?{upload_mode:'funding'}:{})},turn);
+    const result=await timedRead('preview',signal=>call('preview',{rows:digest,...(mode==='funding'?{upload_mode:'funding'}:{})},turn,signal));
     if(turn!==epoch)return;
     const matched=new Map(result.rows.filter(m=>m.opaque_match_token).map(m=>[m.row_index,m]));
     const permitted=input.groups.filter(g=>matched.has(g.row_index));
@@ -190,9 +238,9 @@
   }
   async function openEdit(m){
     if(busy)return;
-    const turn=epoch;
-    try{await script(Object.keys(scripts)[2]);}catch(e){if(turn===epoch)text(e.message,true);return;}
-    if(turn!==epoch||m.deleted)return;
+    const turn=epoch,intent=++editIntent;
+    try{await script(Object.keys(scripts)[2]);}catch(e){if(turn===epoch&&intent===editIntent)text(e.message,true);return;}
+    if(turn!==epoch||m.deleted||intent!==editIntent||busy||$('confirm').open||!matches.includes(m))return;
     edit=m;
     const w=globalThis.CoopcoExternalWorkbook,[mode,scope]=modes(),row=m.group;
     const fields=[...(mode==='summary'?[['capital_amount',2]]:scope==='partial'?[['opening_capital_amount',2]]:[]),
@@ -232,7 +280,8 @@
   }
   function confirm(message,run){
     const dialog=$('confirm'),turn=epoch;
-    if(dialog.open)return;
+    if(dialog.open||busy)return;
+    editIntent++;
     $('confirm-text').textContent=message;dialog.returnValue='cancel';
     dialog.addEventListener('close',()=>{if(dialog.returnValue==='confirm'&&turn===epoch)void task(run);},{once:true});
     dialog.showModal();
@@ -262,7 +311,7 @@
   $('file').onchange=e=>void parseFile(e.target.files[0]);
   $('sheet').onchange=chooseSheet;$('header').onchange=configure;
   for(const field of ['coop','mode','scope','date'])$(field).onchange=()=>{
-    if(field==='coop'){clearWorkbook();clearCodes();$('history').replaceChildren();text();void history();}
+    if(field==='coop'){stopHistory();clearWorkbook();clearCodes();text();void history();}
     else{if(book&&!busy){clearReview();configure();}else clearWorkbook();}
     $('scope-field').hidden=$('mode').value!=='ledger';
   };
@@ -277,7 +326,7 @@
   $('cancel-edit').onclick=()=>$('edit').close();
   $('edit').addEventListener('close',()=>{edit=null;$('value-fields').replaceChildren();$('tx').replaceChildren();});
   $('edit-form').onsubmit=saveEdit;
-  window.addEventListener('pagehide',()=>{owner=null;clearWorkbook();clearCodes();$('admin').hidden=true;$('history').replaceChildren();});
+  window.addEventListener('pagehide',()=>{owner=null;stopRead('coops');stopHistory();clearWorkbook();clearCodes();$('admin').hidden=true;});
   window.addEventListener('pageshow',e=>{if(e.persisted)void api.auth.getSession().then(r=>sync(r.data.session));});
   api.auth.onAuthStateChange((_event,session)=>setTimeout(()=>void sync(session),0));
 })();
