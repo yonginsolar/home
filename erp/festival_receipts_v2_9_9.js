@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v2.11.1 — Show exchange actions only for verified movement history. */
+/* v2.11.2 — Scope event reads and validate receipt pages before exporting. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -163,35 +163,60 @@
   function hasInlineEditor() {
     return Boolean(exchangeWork || document.querySelector('.inline-action,.income-editor'));
   }
-  async function ensurePanel(panelId, force = false) {
-    const kind = panelKind[panelId];
-    if (!selectedEventId || !kind) return;
-    const key = `${scopeRevision}:${kind}:${kind === 'sales' ? salesOffset : kind === 'vouchers' ? vouchersOffset : offset}`;
-    if (!force && loadedPanels.has(key)) return;
-    if (!pendingPanels.has(key)) {
-      const revision = scopeRevision;
-      const loader = kind === 'sales' ? loadSales : kind === 'vouchers' ? loadVouchers : loadReceipts;
-      const panel = $(panelId);
-      panel.setAttribute('aria-busy', 'true');
-      const request = loader(revision).then(applied => {
-        if (applied && revision === scopeRevision) loadedPanels.add(key);
-      }).finally(() => {
-        if (pendingPanels.get(key) === request) pendingPanels.delete(key);
-        if (revision === scopeRevision) panel.setAttribute('aria-busy', 'false');
-      });
-      pendingPanels.set(key, request);
+  function resetPanelReads() {
+    for (const [id, run] of pendingPanels) {
+      run.controller.abort();
+      $(id).setAttribute('aria-busy','false');
     }
-    await pendingPanels.get(key);
+    pendingPanels.clear();
+    loadedPanels.clear();
+  }
+
+  function ensurePanel(panelId, force = false, page) {
+    const kind = panelKind[panelId];
+    if (!selectedEventId || !kind) return Promise.resolve();
+    const currentPage = kind === 'sales' ? salesOffset : kind === 'vouchers' ? vouchersOffset : offset;
+    page ??= currentPage;
+    const prior = pendingPanels.get(panelId);
+    if (prior?.page === page) return prior.promise;
+    if (!force && (prior || (loadedPanels.has(panelId) && page === currentPage))) return Promise.resolve();
+    prior?.controller.abort();
+    const controller = new AbortController(), revision = scopeRevision;
+    const run = {page, controller}, panel = $(panelId);
+    const loader = kind === 'sales' ? loadSales : kind === 'vouchers' ? loadVouchers : loadReceipts;
+    const status = panel.querySelector('[role="status"]');
+    if (status && status.dataset.panelError === status.textContent) status.textContent = '';
+    if (status) delete status.dataset.panelError;
+    panel.setAttribute('aria-busy', 'true');
+    run.promise = loader(revision, page, controller.signal).then(applied => {
+      if (applied && pendingPanels.get(panelId) === run) loadedPanels.add(panelId);
+    }).catch(error => {
+      if (controller.signal.aborted || revision !== scopeRevision) return;
+      if (currentPage === page) loadedPanels.delete(panelId);
+      throw error;
+    }).finally(() => {
+      if (pendingPanels.get(panelId) === run) {
+        pendingPanels.delete(panelId);
+        panel.setAttribute('aria-busy','false');
+      }
+    });
+    pendingPanels.set(panelId,run);
+    return run.promise;
   }
   function activePanelId() {
     return tabButtons.find(tab => tab.getAttribute('aria-selected') === 'true')?.dataset.panel;
   }
 
   async function recordsRpc(action, data = {}, {signal} = {}) {
-    const request=client.rpc('festival_event_records',{p_action:action,p_data:data});
-    const result=await (signal?window.ERPReadDeadline.query(request,signal):request);
+    const query = child => window.ERPReadDeadline.query(
+      client.rpc('festival_event_records', {p_action:action, p_data:data}), child
+    );
+    const result = action === 'income' && signal ? await query(signal) : await window.ERPReadDeadline.run(query, {signal});
     if (result.error) throw new Error(result.error.message);
-    return result.data;
+    if (action === 'income') return result.data;
+    const page = result.data;
+    if (!Array.isArray(page?.items) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('FESTIVAL_RECORDS_CHANGED');
+    return page;
   }
   async function operationsRpc(action, data = {}, {signal} = {}) {
     const request = client.rpc('festival_operations_admin', {p_action: action, p_data: data});
@@ -208,7 +233,15 @@
       $(button.dataset.panel).hidden = !active;
       if (active && focus) button.focus();
     });
-    if (tabsReady && !eventBusy) void ensurePanel(panelId).catch(error => setOperationStatus(readableError(error), true));
+    if (tabsReady && !eventBusy && panelKind[panelId]) {
+      const revision = scopeRevision;
+      void ensurePanel(panelId).catch(error => {
+        if (revision !== scopeRevision || activePanelId() !== panelId) return;
+        const target = $(panelId).querySelector('[role="status"]');
+        target.textContent = readableError(error);
+        target.dataset.panelError = target.textContent;
+      });
+    }
   }
   tabButtons.forEach((button, index) => {
     button.addEventListener('click', () => showTab(button.dataset.panel));
@@ -274,7 +307,7 @@
     const previousCanSell = Boolean(eventById(selectedEventId)?.is_active);
     selectedEventId = id;
     const revision = ++scopeRevision;
-    loadedPanels.clear();
+    resetPanelReads();
     eventBusy = Boolean(id); $('saleEvent').disabled = eventBusy;
     salesOffset = vouchersOffset = offset = 0;
     selectedSales = []; receipts = []; voucherContext = { items: [] };
@@ -455,6 +488,8 @@
 
   function readableError(error) {
     const message = String(error?.message || error || '처리하지 못했습니다.');
+    if (message === 'ERP_READ_TIMEOUT') return '조회 시간이 초과되었습니다. 다시 확인해 주세요.';
+    if (message === 'FESTIVAL_RECORDS_CHANGED') return '조회 중 목록이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.';
     if (message.includes('EXCHANGE_INVALID_DATE')) return '교환 입고일은 불량 처리일부터 오늘까지 선택해 주세요.';
     if (message.includes('EXCHANGE_CHOOSE_ADJUSTMENT')) return '같은 날에 기록된 실사 증가를 선택해 주세요.';
     if (message.includes('EXCHANGE_CLOSING_BUSY')) return '결산 처리 중입니다. 완료된 뒤 다시 저장해 주세요.';
@@ -1185,8 +1220,7 @@
     rows.replaceChildren();
     const sales = selectedSales;
     sales.forEach((sale) => {
-      const voucher = (voucherContext.items || []).find((item) => item.sale_id === sale.id);
-      if (voucher) Object.assign(sale, voucher);
+      const voucher = Number(sale.voucher_amount) > 0 ? sale : null;
       const financial = sale;
       const listAmount = Number(financial.list_amount ?? (Number(sale.quantity || 0) * Number(sale.unit_price || 0)));
       const discountAmount = Number(financial.discount_amount || 0);
@@ -1388,26 +1422,30 @@
   }
 
   async function loadInventory() {
-    loadedPanels.clear();
+    resetPanelReads();
     await loadInventoryBase();
-    if (selectedEventId) await Promise.all([loadSales(), loadVouchers(),workspaceTools?.reloadInventory()]);
+    if (selectedEventId) await Promise.all([
+      ensurePanel('salesPanel'),
+      (activePanelId()==='voucherPanel'||eventById(selectedEventId)?.no_cash_sales) && ensurePanel('voucherPanel'),
+      workspaceTools?.reloadInventory()
+    ]);
     await workspaceTools?.reloadDashboard();
   }
 
-  async function loadSales(revision = scopeRevision, page = salesOffset) {
+  async function loadSales(revision = scopeRevision, page = salesOffset, signal) {
     if (!selectedEventId) return;
     const start = salesOffset, isCurrent = beginRead('salesPanel');
-    const result = await recordsRpc('sales', { ...scopeData(), offset: page });
-    if (revision !== scopeRevision || !isCurrent() || salesOffset !== start) return false;
+    const result = await recordsRpc('sales', { ...scopeData(), offset: page }, {signal});
+    if (signal?.aborted || revision !== scopeRevision || !isCurrent() || salesOffset !== start) return false;
     salesOffset = page;
     selectedSales = result.items || []; salesTotal = Number(result.total || 0); renderSales();
     return true;
   }
-  async function loadVouchers(revision = scopeRevision, page = vouchersOffset) {
+  async function loadVouchers(revision = scopeRevision, page = vouchersOffset, signal) {
     if (!selectedEventId) return;
     const start = vouchersOffset, isCurrent = beginRead('voucherPanel');
-    const result = await recordsRpc('vouchers', { ...scopeData(), offset: page });
-    if (revision !== scopeRevision || !isCurrent() || vouchersOffset !== start) return false;
+    const result = await recordsRpc('vouchers', { ...scopeData(), offset: page }, {signal});
+    if (signal?.aborted || revision !== scopeRevision || !isCurrent() || vouchersOffset !== start) return false;
     vouchersOffset = page;
     voucherContext = result; vouchersTotal = Number(result.total || 0); renderVouchers();
     return true;
@@ -1630,13 +1668,23 @@
     }
   });
 
-  async function receiptSaleCandidates(item) {
-    const all = [];
-    for (let page = 0; ; page += 100) {
-      const result = await recordsRpc('receipt_candidates', { receipt_id: item.id, offset: page });
-      all.push(...result.items);
-      if (page + result.items.length >= result.total || !result.items.length) return all;
-    }
+  async function allEventRecords(action, params) {
+    const revision = scopeRevision, ids = new Set(), all = [];
+    let total;
+    do {
+      const result = await recordsRpc(action, {...params, offset: all.length});
+      if (revision !== scopeRevision) return null;
+      total ??= result.total;
+      if (total !== result.total || result.items.length !== Math.min(100, total - all.length)) {
+        throw new Error('FESTIVAL_RECORDS_CHANGED');
+      }
+      for (const row of result.items) {
+        if (row.id == null || ids.has(row.id)) throw new Error('FESTIVAL_RECORDS_CHANGED');
+        ids.add(row.id);
+        all.push(row);
+      }
+    } while (all.length < total);
+    return all;
   }
 
   function saleCandidateLabel(sale) {
@@ -1668,10 +1716,10 @@
         const revision = scopeRevision;
         receiptBusy = true; button.disabled = true;
         let candidates;
-        try { candidates = item.issued_at ? [] : await receiptSaleCandidates(item); }
-        catch (error) { $('adminStatus').textContent = readableError(error); return; }
+        try { candidates = item.issued_at ? [] : await allEventRecords('receipt_candidates', {receipt_id:item.id}); }
+        catch (error) { if (revision === scopeRevision) $('adminStatus').textContent = readableError(error); return; }
         finally { receiptBusy = false; button.disabled = !editable; }
-        if (revision !== scopeRevision || button.hidden) return;
+        if (revision !== scopeRevision || !button.isConnected || button.hidden || $('receiptsPanel').hidden) return;
         const confirmBox = document.createElement('div');
         const message = document.createElement('p');
         const yes = document.createElement('button');
@@ -1741,7 +1789,7 @@
               : `발급 완료로 저장했습니다. 위 매출도 발급 ${Number(result?.receipt_issued_count || 0).toLocaleString('ko-KR')}건으로 바뀌었고 회계 증빙 메모도 함께 정리했습니다.`;
             await loadInventory();
             await loadEventContext(selectedEventId);
-            await loadReceipts();
+            await ensurePanel('receiptsPanel');
           } catch (error) {
             $('adminStatus').textContent = readableError(error);
             no.disabled = false;
@@ -1764,11 +1812,11 @@
     $('next').hidden = offset + receipts.length >= receiptTotal;
   }
 
-  async function loadReceipts(revision = scopeRevision, page = offset) {
+  async function loadReceipts(revision = scopeRevision, page = offset, signal) {
     if (!selectedEventId) return;
     const start = offset, isCurrent = beginRead('receiptsPanel');
-    const result = await recordsRpc('receipts', { ...scopeData(), offset:page });
-    if (revision !== scopeRevision || !isCurrent() || offset !== start) return false;
+    const result = await recordsRpc('receipts', { ...scopeData(), offset:page }, {signal});
+    if (signal?.aborted || revision !== scopeRevision || !isCurrent() || offset !== start) return false;
     offset = page;
     receipts = result.items;
     receiptTotal = result.total;
@@ -1783,7 +1831,7 @@
     $('refreshReceipts').disabled = true;
     try {
       $('adminStatus').textContent = '';
-      await loadReceipts();
+      await ensurePanel('receiptsPanel',true);
     } catch (error) {
       $('adminStatus').textContent = readableError(error);
     } finally {
@@ -1806,7 +1854,7 @@
     const revision = scopeRevision, page = Math.max(0, offset + direction * 100);
     receiptBusy = true;
     $('previous').disabled = $('next').disabled = true;
-    try { await loadReceipts(revision,page); }
+    try { await ensurePanel('receiptsPanel',true,page); }
     catch (error) { if (revision === scopeRevision) $('adminStatus').textContent = readableError(error); }
     finally { receiptBusy = false; $('previous').disabled = $('next').disabled = false; }
   }
@@ -1817,7 +1865,7 @@
     eventBusy = true; $('saleEvent').disabled = true;
     const revision = scopeRevision;
     const page = Math.max(0, (kind === 'sales' ? salesOffset : vouchersOffset) + direction * 100);
-    (kind === 'sales' ? loadSales(revision,page) : loadVouchers(revision,page)).catch((error) => {
+    ensurePanel(kind === 'sales' ? 'salesPanel' : 'voucherPanel',true,page).catch((error) => {
       if (revision === scopeRevision) setOperationStatus(readableError(error), true);
     })
       .finally(() => { eventBusy = false; $('saleEvent').disabled = false; });
@@ -1829,14 +1877,11 @@
   $('exportCsv').addEventListener('click', async () => {
     if (receiptBusy || eventBusy || !selectedEventId) return;
     receiptBusy = true;
+    const revision = scopeRevision;
     $('exportCsv').disabled = true;
     try {
-      const all = [];
-      for (let page = 0; page < receiptTotal; page += 100) {
-        const data = await recordsRpc('receipts', { ...scopeData(), offset: page });
-        all.push(...data.items);
-        if (!data.items.length) break;
-      }
+      const all = await allEventRecords('receipts', scopeData());
+      if (!all || revision !== scopeRevision) return;
       const cell = (value) => `"${String(value ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
       const lines = [['신청일시','행사일','행사명','입금자명','입금액','전화번호','발급상태'], ...all.map((item) => {
         const linkedEvent = eventById(item.event_id || receiptLink(item.id)?.event_id);
@@ -1851,7 +1896,7 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       $('adminStatus').textContent = '다운로드한 파일에는 개인정보가 있습니다. 발급 처리 후 안전하게 삭제해 주세요.';
     } catch (error) {
-      $('adminStatus').textContent = readableError(error);
+      if (revision === scopeRevision) $('adminStatus').textContent = readableError(error);
     } finally {
       receiptBusy = false;
       $('exportCsv').disabled = false;
@@ -1873,7 +1918,7 @@
   });
   client.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' || (session?.user?.id && taskUserId && session.user.id !== taskUserId)) {
-      identityRevision++; scopeRevision++; tabsReady = false; loadedPanels.clear();
+      identityRevision++; scopeRevision++; tabsReady = false; resetPanelReads();
       areaDraftFields.clear();
       clearExchangeStatus();
       closeExchange(false);
@@ -1962,7 +2007,7 @@
       window.ErpWorkspaceResume.register({busy:()=>operationBusy||eventBusy||receiptBusy||incomeController?.isBusy()||workspaceTools?.isBusy()||workspaceTools?.hasUnsavedSettings()||hasInlineEditor()||hasFestivalAreaDraft(),
         authorize:async()=>{const access=await rpc('access');return access.allowed===true&&access.editable===editable;},
         refresh:async()=>{
-          loadedPanels.clear();
+          resetPanelReads();
           await Promise.all([
             loadInventoryBase(true), incomeController.refresh(), workspaceTools.reloadInventory(false,{strict:true}),
             workspaceTools.reloadDashboard({strict:true}), ensurePanel(activePanelId(),true),

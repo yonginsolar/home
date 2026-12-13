@@ -35,7 +35,7 @@
   const api=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',
     {global:{headers:{'x-erp-host':location.hostname}},auth:{detectSessionInUrl:false}});
   const add=$('add'),upload=$('import-form'),dialog=$('dialog'),entry=$('dialog-form');
-  let epoch=0,owner=null,scope=null,products=[],items=[],busy=false,modal=null,searchNo=0,searchTimer=null,members=[],prepared=null,importTurn=0,ledgerRead=0;
+  let epoch=0,owner=null,scope=null,products=[],items=[],busy=false,modal=null,searchNo=0,searchTimer=null,members=[],prepared=null,importTurn=0,ledgerRead=null,memberRead=null;
   const checkpoint=root=>window.ErpWorkspaceResume?.checkpoint?.(root);
   function hasUnsavedDraft(){
     return Boolean(owner&&(busy||modal?.dirty||receipt||prepared
@@ -57,8 +57,15 @@
     FUNDING_INVALID_BALANCE_OR_DATE:'약정 잔여 원금과 실제 지급일을 확인해 주세요.'
   }[e?.message]||({'42501':'현재 조합에서 이 작업을 할 권한이 없습니다.','40001':'계약이 바뀌었습니다. 닫은 뒤 최신 계약을 다시 열어 주세요.',
     '23505':'이미 기록된 계약번호 또는 지급 회차입니다.'}[e?.code])||'입력값과 지급 근거를 확인해 주세요.');
-  async function rpc(name,args={}) {
-    const {data,error}=await api.rpc('coop_funding_'+name,args);if(error)throw error;return data;
+  async function rpc(name,args={},signal) {
+    const query=api.rpc('coop_funding_'+name,args);
+    const {data,error}=await (signal&&query.abortSignal?query.abortSignal(signal):query);
+    if(error)throw error;
+    return data;
+  }
+  async function read(name,args={},controller=new AbortController()){
+    try{return await bounded(rpc(name,args,controller.signal));}
+    finally{controller.abort();}
   }
   const canEdit=()=>!!owner&&scope?.can_edit===true;
   let receipt=null,slot='',outOfDate=false;
@@ -73,18 +80,18 @@
   function freeze(on){
     for(const f of [add,upload])f.inert=on;
     $('product').disabled=on;
-    $('more').disabled=on;
+    $('more').disabled=on||!!ledgerRead;
     $('rows').inert=on;
     $('dialog-fields').inert=on;
     $('save').disabled=on;
   }
   async function reloadLedger(msg,product=false){
     const key=epoch;
-    outOfDate=true;freeze(true);notice(msg+' 목록을 확인하고 있습니다.');
+    cancelLedgerRead();outOfDate=true;freeze(true);notice(msg+' 목록을 확인하고 있습니다.');
     $('rows').replaceChildren();$('more').hidden=true;
     try{
       if(product){
-        const current=await bounded(rpc('list_products'));if(key!==epoch)return;
+        const current=await read('list_products');if(key!==epoch)return;
         products=current.items;populate();
       }
       await refresh();if(key!==epoch)return;
@@ -119,11 +126,14 @@
       }
       receipt=null;sessionStorage.removeItem(slot);
       if(result?.state!=='saved'){
-        notice(rejected?reason(rejected):'접수되지 않았습니다. 다시 시도해 주세요.');return;
+        const message=rejected?reason(rejected):'접수되지 않았습니다. 다시 시도해 주세요.';
+        if(!path&&!$('rows').childElementCount)await reloadLedger(message);
+        else notice(message);
+        return;
       }
       const product=job.path==='save_product',contract=job.path==='create_contract';
       if(contract){
-        add.reset();$('match').hidden=true;members=[];++searchNo;clearTimeout(searchTimer);showEstimate();checkpoint(add);
+        add.reset();clearMemberSearch();showEstimate();checkpoint(add);
       }else if(dialog.open){
         modal=null;dialog.close();entry.reset();checkpoint(entry);
       }
@@ -131,9 +141,9 @@
     }finally{if(epoch===key){busy=false;freeze(!!receipt||outOfDate);}}
   }
   function clear(){
-    receipt=null;slot='';outOfDate=false;freeze(false);status();
-    epoch++;searchNo++;importTurn++;owner=scope=modal=prepared=null;products=[];items=[];members=[];busy=false;
-    clearTimeout(searchTimer);
+    cancelLedgerRead();clearMemberSearch();receipt=null;slot='';outOfDate=false;freeze(false);status();
+    epoch++;importTurn++;owner=scope=modal=prepared=null;products=[];items=[];busy=false;
+    $('more').hidden=true;$('import-commit').disabled=true;
     for(const f of [add,upload,entry]){f.reset();f.inert=false;}
     if(dialog.open)dialog.close();
     for(const id of ['rows','dialog-fields','import-results','match'])$(id).replaceChildren();
@@ -155,11 +165,31 @@
     }
     showEstimate();
   }
-  async function refresh(after=null) {
-    const key=epoch, read=++ledgerRead;
-    const rows=await bounded(rpc('list_contracts',after?{p_before:after.created_at,p_before_id:after.id}:{}));
-    if(key!==epoch||read!==ledgerRead||!owner)return;
-    items=after?[...items,...rows]:rows;$('more').hidden=rows.length<100;render();
+  function cancelLedgerRead(){
+    ledgerRead?.controller.abort();ledgerRead=null;
+    $('rows').removeAttribute('aria-busy');
+  }
+  function refresh(after=null) {
+    // A full refresh takes priority over pages from the previous list.
+    if(ledgerRead){
+      if(after||!ledgerRead.after)return ledgerRead.promise;
+      cancelLedgerRead();
+    }
+    const key=epoch, run={after,controller:new AbortController()};
+    ledgerRead=run;$('more').disabled=true;$('rows').setAttribute('aria-busy','true');
+    const current=()=>key===epoch&&ledgerRead===run&&!!owner;
+    run.promise=read('list_contracts',after?{p_before:after.created_at,p_before_id:after.id}:{},run.controller)
+      .then(rows=>{
+        if(!current())return;
+        if(!Array.isArray(rows))throw new Error('LIST_INVALID');
+        items=after?[...items,...rows]:rows;$('more').hidden=rows.length<100;render();
+      }).catch(error=>{if(current())throw error;})
+      .finally(()=>{
+        if(ledgerRead!==run)return;
+        ledgerRead=null;$('rows').removeAttribute('aria-busy');
+        $('more').disabled=!!receipt||outOfDate;
+      });
+    return run.promise;
   }
   function render(){
     const table=make('table'),head=table.createTHead().insertRow(), body=table.createTBody();
@@ -181,11 +211,13 @@
   async function boot(){
     clear();const key=epoch;$('gate').textContent='업무 권한을 확인하는 중입니다.';
     try{
-      const auth=await guard.getSessionState(api);
+      const auth=await bounded(guard.getSessionState(api));
       if(key!==epoch)return;
-      if(!auth.ok||!auth.user?.id){if(auth.reason==='auth_required')guard.redirectToLogin({redirectUrl:'index.html'});
-        else $('gate').textContent='로그인 상태를 확인하지 못했습니다.';return;}
-      const result=await rpc('list_products');
+      if(!auth.ok||!auth.user?.id){
+        if(auth.reason==='auth_required'){guard.redirectToLogin({redirectUrl:'index.html'});return;}
+        throw new Error('SESSION_UNAVAILABLE');
+      }
+      const result=await read('list_products');
       if(key!==epoch)return;
       scope=result;products=result.items;owner=auth.user.id;
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(owner+':'+scope.coop_id));
@@ -201,7 +233,7 @@
         hasUnsavedDraft,busy:()=>busy,ownsReadRequests:true,
         authorize:async runtime=>{
           if(epoch!==key||!owner||scope?.coop_id!==runtime.coop_id)return false;
-          const check=await rpc('context');
+          const check=await read('context');
           if(epoch!==key||!owner)return false;
           if(check?.allowed===true&&check.coop_id===scope.coop_id&&check.can_edit===scope.can_edit)return true;
           clear();$('gate').textContent='현재 조합에서 이 작업을 할 권한이 없습니다.';return false;
@@ -212,7 +244,13 @@
         await write();if(epoch!==key||receipt||outOfDate||items.length)return;
       }
       if(!$('rows').childElementCount)await reloadLedger($('status').textContent);
-    }catch(e){if(key===epoch){$('gate').hidden=false;$('gate').textContent=reason(e);}}
+    }catch(e){
+      if(key!==epoch)return;
+      if(e?.code==='42501'){clear();$('gate').textContent=reason(e);return;}
+      $('gate').hidden=false;
+      $('gate').textContent=e?.message==='SESSION_UNAVAILABLE'?'로그인 상태를 확인하지 못했습니다. ':'시민펀딩 정보를 불러오지 못했습니다. ';
+      $('gate').append(btn('다시 조회',()=>{if(key===epoch)void boot();}));
+    }
   }
   api.auth.onAuthStateChange((event,session)=>{
     if(event==='SIGNED_OUT'||(owner&&session?.user?.id!==owner)){clear();$('gate').textContent='다시 로그인해 주세요.';}
@@ -229,19 +267,42 @@
     if(quote&&start)$('estimate').textContent='만기일 '+maturity(start,Number(f.term_years))+' · 첫 지급 예상: 상환 원금 '+won(quote.paid)+
       ' · 세전 이자 '+won(quote.gross)+' · 원천징수 예상(27.5%) '+won(quote.tax)+' · 예상 실수령 '+won(quote.net);
   }
+  function clearMemberSearch(){
+    ++searchNo;clearTimeout(searchTimer);searchTimer=null;
+    memberRead?.abort();memberRead=null;members=[];
+    $('match').hidden=true;$('match').replaceChildren();$('search-status').replaceChildren();delete $('search-status').dataset.resume;
+  }
+  function searchMembers(wait=230){
+    clearMemberSearch();
+    const query=add.elements.member.value.trim(),turn=searchNo,key=epoch;
+    if(!query||!canEdit())return;
+    const current=()=>epoch===key&&turn===searchNo&&canEdit()&&add.elements.member.value.trim()===query;
+    const hint=$('search-status');
+    hint.textContent='조합원을 조회하고 있습니다.';
+    searchTimer=setTimeout(async()=>{
+      if(!current())return;
+      searchTimer=null;
+      const controller=new AbortController();memberRead=controller;
+      try{
+        if($('ledger').hidden||document.hidden||window.frameElement?.hidden)throw new Error('PAUSED');
+        const list=await read('find_members',{p_search:query},controller);
+        if(!current())return;
+        if(!Array.isArray(list))throw new Error('INVALID_LIST');
+        members=list;hint.textContent=list.length?'':'일치하는 승인 조합원이 없습니다.';
+        $('match').replaceChildren(opt('','조합원을 선택하세요'),...members.map(m=>opt(m.id,m.name+' · '+m.member_no)));
+        $('match').hidden=!list.length;
+      }catch(e){
+        if(!current())return;
+        if(e?.code==='42501'){hint.textContent=reason(e);return;}
+        hint.textContent=e?.message==='PAUSED'?'':'조합원 검색 결과를 불러오지 못했습니다. ';
+        const retry=btn('다시 검색',()=>{if(current())searchMembers(0);});
+        retry.dataset.memberRetry='';hint.append(retry);
+      }finally{if(memberRead===controller)memberRead=null;}
+    },wait);
+  }
   add.addEventListener('input',e=>{
     showEstimate();
-    if(e.target!==add.elements.member)return;
-    clearTimeout(searchTimer);members=[];$('match').hidden=true;
-    const query=add.elements.member.value.trim(),turn=++searchNo,key=epoch;
-    if(!query||!canEdit())return;
-    searchTimer=setTimeout(async()=>{
-      try{
-        const list=await rpc('find_members',{p_search:query});if(turn!==searchNo||epoch!==key)return;
-        members=list;$('match').replaceChildren(opt('','조합원을 선택하세요'),...members.map(m=>opt(m.id,m.name+' · '+m.member_no)));
-        $('match').hidden=false;
-      }catch(e){if(epoch===key&&turn===searchNo)status(reason(e));}
-    },230);
+    if(e.target===add.elements.member)searchMembers();
   });
   add.addEventListener('change',showEstimate);
   add.onsubmit=async(e)=>{
@@ -357,8 +418,11 @@
   function workbookTools(){
     if(!loadingWorkbook){
       loadingWorkbook=Promise.all(Object.entries(workbookFiles).map(([src,hash])=>new Promise((ok,no)=>{
+        if(src.startsWith('/shared/vendor/')?window.XLSX?.read:window.CoopcoExternalWorkbook?.readBook){ok();return;}
         const script=make('script');script.src=src;script.integrity=hash;script.crossOrigin='anonymous';
-        script.onload=ok;script.onerror=()=>{script.remove();no(new Error('asset'));};document.head.append(script);
+        const fail=()=>{clearTimeout(timer);script.remove();no(new Error('검수 도구를 불러오지 못했습니다. 다시 검수해 주세요.'));};
+        const timer=setTimeout(fail,10000);
+        script.onload=()=>{clearTimeout(timer);ok();};script.onerror=fail;document.head.append(script);
       })));
       void loadingWorkbook.catch(()=>{loadingWorkbook=null;});
     }
@@ -399,15 +463,18 @@
     try {
       let args;
       if(isPreview){
+        prepared=null;$('import-results').replaceChildren();status('약정 파일을 검수하고 있습니다.');
         await workbookTools();if(key!==epoch||turn!==importTurn)return;
-        const w=window.CoopcoExternalWorkbook, book=await w.readBook(upload.elements.file.files[0]);
+        const w=window.CoopcoExternalWorkbook, book=await bounded(w.readBook(upload.elements.file.files[0]));
         if(key!==epoch||turn!==importTurn)return;
         const sheet=book.SheetNames.find(n=>n!=='기지급 이력');
         args={p_product_id:upload.elements.product.value,p_rows:sheetRows(w,book,sheet,contractColumns),
           p_history:book.SheetNames.includes('기지급 이력')?sheetRows(w,book,'기지급 이력',historyColumns):[],
           p_history_basis_note:upload.elements.history_basis.value.trim()||null};
       }else args=prepared.args;
-      const result=await rpc('bulk_import',{...args,p_preview:isPreview});if(key!==epoch||turn!==importTurn)return;
+      const result=isPreview?await read('bulk_import',{...args,p_preview:true}):await rpc('bulk_import',{...args,p_preview:false});
+      if(key!==epoch||turn!==importTurn)return;
+      if(isPreview)status();
       const list=make('ul');
       for(const row of result.rows)list.append(make('li',(row.row+1)+'행 · '+(row.status==='exists'?'이미 등록된 계약번호(건너뜀)':
         row.status==='valid'?(isPreview?'등록 가능':'등록 완료'):reason({message:row.reason}))));
@@ -418,12 +485,23 @@
         upload.reset();upload.elements.product.value=product;checkpoint(upload);
         status(result.applied_count+'건을 등록했습니다.');await reloadLedger($('status').textContent);
       }
-    }catch(e){if(epoch===key)status(e instanceof Error?e.message:reason(e));}finally{if(epoch===key){lock(false,upload);if(outOfDate)freeze(true);}}
+    }catch(e){
+      if(epoch===key&&turn===importTurn)status(isPreview&&e?.message==='TIMEOUT'?'검수 시간이 초과되었습니다. 다시 검수해 주세요.':e instanceof Error?e.message:reason(e));
+    }finally{if(epoch===key){lock(false,upload);if(outOfDate)freeze(true);}}
   };
-  $('more').onclick=()=>{if(!busy&&items.length)void refresh(items.at(-1)).catch(e=>status(reason(e)));};
+  $('more').onclick=()=>{
+    if(busy||receipt||outOfDate||ledgerRead||!items.length)return;
+    const key=epoch;status();
+    void refresh(items.at(-1)).catch(e=>{
+      if(key===epoch&&!$('ledger').hidden&&!busy&&!receipt&&!outOfDate)
+        status(e?.code==='42501'?reason(e):'다음 목록을 불러오지 못했습니다. 다시 선택해 주세요.');
+    });
+  };
   function tab(isImport){
     if(busy||receipt||outOfDate||isImport&&!canEdit())return;
+    if(isImport&&(searchTimer||memberRead)){clearMemberSearch();$('search-status').dataset.resume='1';}
     $('ledger').hidden=isImport;$('import').hidden=!isImport;status();
+    if(!isImport&&$('search-status').dataset.resume){delete $('search-status').dataset.resume;searchMembers();}
     $('tab-ledger').setAttribute('aria-pressed',String(!isImport));$('tab-import').setAttribute('aria-pressed',String(isImport));
   }
   $('tab-ledger').onclick=()=>tab(false);$('tab-import').onclick=()=>tab(true);

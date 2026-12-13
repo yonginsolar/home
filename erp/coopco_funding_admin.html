@@ -14,7 +14,7 @@
   <script defer src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <meta name="erp-workspace-revision" content="20261204.navigation-a">
   <script defer src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
-  <script defer src="/erp/coopco_funding_admin_v4.js?v=cf-8b5f9de6d2d70ba69d9e9ec11213cb1b" integrity="sha384-1HNseLHPRIpBEvu44AbEkpUWWJQ609F8lr7bOXKj1XCZBdPopiYUAZPUn1Z51UrN" crossorigin="anonymous"></script>
+  <script defer src="/erp/coopco_funding_admin_v4.js?v=cf-a01c050b29ee861abb90a0721e23e3a2" integrity="sha384-BcyMLKcS/7C4grKZj537LJmJiyNnIUo/ljEhmGUNzAT2lpc9DCrg4PTAEkXaeMsh" crossorigin="anonymous"></script>
   <style>
     .fund-work{display:grid;gap:1rem}
     .fund-work[hidden]{display:none}
@@ -50,6 +50,7 @@
               <label class="pa-field">참여 금액 (원)<input name="amount" data-number-group inputmode="numeric" required min="1" autocomplete="off"></label>
               <label class="pa-field">입금일<input name="start" type="date" required></label>
             </div>
+            <div id="fund-search-status" role="status" aria-live="polite"></div>
             <p id="fund-estimate" class="fund-quote" hidden></p>
             <button class="pa-primary">펀딩 약정 등록</button>
           </form>
