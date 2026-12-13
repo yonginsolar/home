@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.307
-Change: 2026-12-13 - 로그인 초기화 중복 제거, 교육 QR·연결 후보 조회 분리 및 회원 연결 후 조회 복구.
+Version: v1.0.308
+Change: 2026-12-13 - 교육·회의 참여 이력 페이지 재시도와 창·프로필 전환 시 조회 정리.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-13 - 로그인 초기화 중복 제거, 교육 QR·연결 후보
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.307 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.308 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2851,7 +2851,7 @@ if(ownsPhoneRead)showLoading(false);
 ++portalApplicationRequest;++portalPartnerRequestRevision;
 window.PortalLoginToolRecovery?.cancel();portalIdentityClaim?.suspend();portalLoginMethods?.suspend();
 invalidatePortalAddressSearch();invalidatePortalModifyEditor();
-if (typeof closeParticipationDocument === 'function') closeParticipationDocument(false);
+closeParticipationHistory(false);
 window.PortalBoardDetail?.close(false);window.PortalBoardEditor?.suspend();
 memberInformationPortal?.suspend();closeFamilyRegistrationModal();
 window.CoopDialog?.cancelAll(window);closeCustomModal();
@@ -3398,7 +3398,7 @@ resetMeetingQuickCards();
 loadMemberCapitalRules.cancel?.();
 window.PortalLoginToolRecovery?.cancel();
 invalidateIncomingConnects();
-if (typeof closeParticipationDocument === 'function') closeParticipationDocument(false);
+closeParticipationHistory(false);
 invalidatePortalAddressSearch();
 window.PortalChildPreparation?.invalidate();
 window.PortalChildDrafts?.clear();
@@ -6487,7 +6487,7 @@ portalDeferredViews?.badgeStage?.remove();portalDeferredViews=null;
 document.getElementById('badgeContainer')?.replaceChildren();
 document.getElementById('birthdayBanner')?.style.removeProperty('display');
 if (typeof invalidateIncomingConnects === 'function') invalidateIncomingConnects();
-if (typeof closeParticipationDocument === 'function') closeParticipationDocument(false);
+closeParticipationHistory(false);
 invalidatePortalAddressSearch();
 invalidatePortalModifyEditor();
 window.PortalChildPreparation?.invalidate();
@@ -8661,7 +8661,7 @@ let pendingEducationQrCheckIn = false;
 const participationSignedUrlCache = new Map();
 
 function createParticipationHistoryPageState() {
-return { events:[], loaded:false, loading:false, hasMore:false, cursor:null, request:null };
+return { events:[], loaded:false, loading:false, hasMore:false, cursor:null, request:null, failed:false };
 } // End of createParticipationHistoryPageState
 
 function createEmptyParticipationHistoryPages() {
@@ -8671,8 +8671,14 @@ MEETING: createParticipationHistoryPageState()
 };
 } // End of createEmptyParticipationHistoryPages
 
+let participationReads = null;
+let participationAttachment = null;
+
 function resetParticipationHistoryState(memberUuid) {
-if (typeof closeParticipationDocument === 'function') closeParticipationDocument(false);
+participationReads?.abort();
+participationReads = memberUuid ? new AbortController() : null;
+participationAttachment = null;
+closeParticipationDocument(false);
 closeParticipationImageLightbox();
 participationSignedUrlCache.clear();
 if (participationHistoryInfiniteObserver) {
@@ -8726,7 +8732,7 @@ updateQuickLinksLayout();
 return;
 }
 try {
-const { data, error } = await _supabase.rpc('participation_member_history_page', {
+const { data, error } = await readPortalEntryRpc('participation_member_history_page', {
 p_member_uuid: memberUuid,
 p_history_type: 'EDUCATION',
 p_page_size: 1,
@@ -8753,26 +8759,27 @@ const safePath = String(storagePath || '').trim();
 if (!safePath) throw new Error('첨부파일 경로가 없습니다.');
 const cached = participationSignedUrlCache.get(safePath);
 if (cached && cached.expiresAt > Date.now()) return cached.request;
-const request = _supabase.storage.from(PARTICIPATION_FILES_BUCKET).createSignedUrl(safePath, 600)
+const request = ERPReadDeadline.run(() => _supabase.storage.from(PARTICIPATION_FILES_BUCKET).createSignedUrl(safePath, 600),
+    {signal:participationReads?.signal})
 .then(function(result) {
 if (result.error || !result.data?.signedUrl) throw result.error || new Error('첨부파일 주소를 만들지 못했습니다.');
 return result.data.signedUrl;
 })
 .catch(function(error) {
-participationSignedUrlCache.delete(safePath);
+if (participationSignedUrlCache.get(safePath)?.request === request) participationSignedUrlCache.delete(safePath);
 throw error;
 });
 participationSignedUrlCache.set(safePath, { request, expiresAt: Date.now() + 8 * 60 * 1000 });
 return request;
 } // End of getParticipationSignedUrl
 
-async function loadMemberLinkedHumanitiesResources(memberUuid) {
+async function loadMemberLinkedHumanitiesResources(memberUuid, signal) {
 const empty = { resourcesByEvent:{}, warningsByEvent:{} };
 const coop = currentMemberCoopId;
 if (!memberUuid || !coop) return empty;
 try {
 const accessToken = await currentCoopAccessToken();
-if (currentMemberCoopId !== coop || String(curMem?.id) !== String(memberUuid)) return empty;
+if (signal?.aborted || currentMemberCoopId !== coop || String(curMem?.id) !== String(memberUuid)) return empty;
 const result = await callEducationIntegration(HUMANITIES_INTEGRATION_URL, COOP_PUBLISHABLE_KEY, {
 action:'member_linked_resources', member_uuid:memberUuid
 }, accessToken);
@@ -8827,6 +8834,18 @@ attended: normalizeCount(data.attended_count, participationHistoryCounts.attende
 };
 } // End of updateParticipationHistoryCounts
 
+function showParticipationPageFailure(list, state, append) {
+const retry = document.createElement('button');
+retry.className = 'btn btn-sm btn-outline-secondary ms-2';
+retry.type = 'button';
+retry.textContent = '다시 조회';
+retry.onclick = () => {
+if (state !== participationHistoryPages[participationHistoryActiveTab] || state.loading || !list.contains(retry)) return;
+void loadParticipationHistoryPage(participationHistoryActiveTab, {append});
+};
+list.replaceChildren(append ? '다음 내역을 불러오지 못했습니다.' : '참여 이력을 불러오지 못했습니다.', retry);
+}
+
 function syncParticipationHistoryInfiniteScroll() {
 const list = document.getElementById('participationHistoryList');
 const state = participationHistoryPages[participationHistoryActiveTab];
@@ -8836,7 +8855,7 @@ participationHistoryInfiniteObserver.disconnect();
 participationHistoryInfiniteObserver = null;
 }
 let sentinel = document.getElementById('participationHistoryInfiniteSentinel');
-if (!state.loaded || (!state.hasMore && !state.loading)) {
+if (!participationReads || !state.loaded || (!state.hasMore && !state.loading)) {
 sentinel?.remove();
 return;
 }
@@ -8848,25 +8867,40 @@ sentinel.setAttribute('role', 'status');
 sentinel.setAttribute('aria-live', 'polite');
 list.appendChild(sentinel);
 }
+if (state.failed || (!state.loading && typeof IntersectionObserver !== 'function')) {
+showParticipationPageFailure(sentinel, state, true);
+if (!state.failed) {
+sentinel.firstChild.remove();
+sentinel.querySelector('button').textContent = '더 보기';
+}
+return;
+}
 sentinel.innerHTML = state.loading
 ? '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>다음 참여 이력을 불러오는 중...'
 : '<span>아래로 스크롤하면 다음 참여 이력이 이어집니다.</span>';
 if (!state.hasMore || state.loading || typeof IntersectionObserver !== 'function') return;
 const root = getComputedStyle(list).overflowY === 'auto' ? list : null;
-participationHistoryInfiniteObserver = new IntersectionObserver(function(entries) {
-if (!entries.some(function(entry) { return entry.isIntersecting; })) return;
-participationHistoryInfiniteObserver?.disconnect();
+const observer = new IntersectionObserver(function(entries) {
+if (observer !== participationHistoryInfiniteObserver || state !== participationHistoryPages[participationHistoryActiveTab]
+    || !sentinel.isConnected || document.hidden || state.failed || !entries.some(entry => entry.isIntersecting)) return;
+observer.disconnect();
 participationHistoryInfiniteObserver = null;
 void loadParticipationHistoryPage(participationHistoryActiveTab, { append:true });
 }, { root, rootMargin:'160px 0px', threshold:0.01 });
-participationHistoryInfiniteObserver.observe(sentinel);
+participationHistoryInfiniteObserver = observer;
+observer.observe(sentinel);
 } // End of syncParticipationHistoryInfiniteScroll
+document.addEventListener('visibilitychange', () => {
+if (participationReads && !document.hidden && !participationHistoryPages[participationHistoryActiveTab].failed) {
+syncParticipationHistoryInfiniteScroll();
+}
+});
 
 async function ensureParticipationHumanitiesResources(memberUuid) {
-if (!memberUuid || participationHumanitiesPayload) return participationHumanitiesPayload;
+if (!memberUuid || memberUuid !== participationHistoryMemberUuid || participationHumanitiesPayload) return participationHumanitiesPayload;
 if (participationHumanitiesRequest) return participationHumanitiesRequest;
 const sessionVersion = participationHistorySessionVersion;
-participationHumanitiesRequest = loadMemberLinkedHumanitiesResources(memberUuid)
+participationHumanitiesRequest = loadMemberLinkedHumanitiesResources(memberUuid, participationReads?.signal)
 .then(function(payload) {
 if (sessionVersion !== participationHistorySessionVersion || String(participationHistoryMemberUuid) !== String(memberUuid)) return null;
 participationHumanitiesPayload = payload || { resourcesByEvent:{}, warningsByEvent:{} };
@@ -8891,14 +8925,24 @@ async function loadParticipationHistoryPage(historyType, { append = false } = {}
 const safeType = historyType === 'MEETING' ? 'MEETING' : 'EDUCATION';
 const state = participationHistoryPages[safeType];
 const memberUuid = participationHistoryMemberUuid;
-if (!state || !memberUuid) return false;
-if (state.request) return state.request;
+if (!state || !memberUuid || !participationReads) return false;
+if (state.request) {
+if (!state.loaded && participationHistoryActiveTab === safeType) {
+++participationHistoryRenderVersion;
+document.getElementById('participationHistoryList').textContent = '불러오는 중...';
+syncParticipationHistoryInfiniteScroll();
+}
+return state.request;
+}
+state.failed = false;
 if (append && !state.hasMore) return true;
 
 const sessionVersion = participationHistorySessionVersion;
 state.loading = true;
 if (!append && participationHistoryActiveTab === safeType) {
 const list = document.getElementById('participationHistoryList');
+const summary = document.getElementById('participationHistorySummary');
+if (summary) summary.textContent = '불러오는 중...';
 if (list) list.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>불러오는 중...</div>';
 participationHistoryRenderVersion += 1;
 }
@@ -8907,15 +8951,16 @@ syncParticipationHistoryInfiniteScroll();
 state.request = (async function() {
 try {
 const cursor = append ? state.cursor : null;
-const { data, error } = await _supabase.rpc('participation_member_history_page_v2', {
+const { data, error } = await readPortalEntryRpc('participation_member_history_page_v2', {
 p_member_uuid: memberUuid,
 p_history_type: safeType,
 p_page_size: PARTICIPATION_HISTORY_PAGE_SIZE,
 p_before_starts_at: cursor?.startsAt || null,
 p_before_event_id: cursor?.eventId || null
-});
+}, participationReads.signal);
 if (error) throw error;
 if (sessionVersion !== participationHistorySessionVersion) return false;
+if (!Array.isArray(data?.events)) throw new Error('HISTORY_READ_FAILED');
 
 updateParticipationHistoryCounts(data);
 let incomingEvents = Array.isArray(data?.events) ? data.events : [];
@@ -8932,6 +8977,8 @@ if (!eventId || seen.has(eventId)) return;
 seen.add(eventId);
 mergedEvents.push(event);
 });
+// Do not re-arm the observer when the next page made no cursor progress.
+if (data.has_more === true && mergedEvents.length === existingEvents.length) throw new Error('HISTORY_NO_PROGRESS');
 state.events = mergedEvents;
 state.loaded = true;
 state.hasMore = data?.has_more === true;
@@ -8942,18 +8989,19 @@ if (participationHistoryActiveTab === safeType) {
 participationHistoryData = { events:state.events };
 await renderParticipationHistory({ append:append && appendStartIndex > 0, startIndex:appendStartIndex });
 }
-if (safeType === 'EDUCATION' && !participationHumanitiesPayload
+if (sessionVersion === participationHistorySessionVersion && safeType === 'EDUCATION' && !participationHumanitiesPayload
     && incomingEvents.some(event => event?.has_linked_resources === true)) {
 void ensureParticipationHumanitiesResources(memberUuid);
 }
 return true;
 } catch (error) {
-CoopSafeLog.error("loadParticipationHistoryPage failed:", error);
-if (sessionVersion === participationHistorySessionVersion && participationHistoryActiveTab === safeType) {
+if (sessionVersion !== participationHistorySessionVersion) return false;
+state.failed = true;
+if (participationHistoryActiveTab === safeType && !state.loaded) {
+const summary = document.getElementById('participationHistorySummary');
+if (summary) summary.textContent = '조회 실패';
 const list = document.getElementById('participationHistoryList');
-if (list && state.events.length === 0) {
-list.innerHTML = `<div class="text-center text-danger py-5">${escapeHtml(error?.message || '참여 이력을 불러오지 못했습니다.')}</div>`;
-}
+if (list) showParticipationPageFailure(list, state, false);
 }
 return false;
 } finally {
@@ -8982,6 +9030,11 @@ list?.setAttribute('aria-labelledby', educationActive ? 'participationEducationT
 } // End of syncParticipationHistoryTabs
 
 async function switchParticipationHistoryTab(tab) {
+if (tab !== participationHistoryActiveTab) {
+participationAttachment = null;
+closeParticipationDocument(false);
+closeParticipationImageLightbox();
+}
 participationHistoryActiveTab = tab === 'MEETING' ? 'MEETING' : 'EDUCATION';
 syncParticipationHistoryTabs();
 const state = participationHistoryPages[participationHistoryActiveTab];
@@ -9009,8 +9062,9 @@ const targetIndex = event.key === 'Home'
 : (currentIndex + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
 const useEducation = tabs[targetIndex]?.id === 'participationEducationTab';
 const targetTab = useEducation ? 'EDUCATION' : 'MEETING';
-await switchParticipationHistoryTab(targetTab);
+const change = switchParticipationHistoryTab(targetTab);
 tabs[targetIndex]?.focus();
+await change;
 } // End of handleParticipationHistoryTabKeydown
 
 async function renderParticipationHistory({ append = false, startIndex = 0 } = {}) {
@@ -9042,11 +9096,12 @@ if (hasPhotos) {
 }
 const photoUrlRows = !hasPhotos || !window.CoopParticipationImages ? [] : await CoopParticipationImages.mapLimit(renderEvents,async function(event) {
 const file=(Array.isArray(event.files)?event.files:[]).find(f=>f.file_kind==='PHOTO');
-if(!file)return ['', ''];
+if(renderVersion !== participationHistoryRenderVersion || !file)return ['', ''];
 const external=safeUrl(file.external_url||''),key=external||String(file.storage_path||'').trim();
 try {
 if(external){const known=CoopParticipationImages.external(external,'small');if(known)return [key,known];}
 const path=external?await CoopParticipationImages.linkedPath(currentMemberCoopId,event.event_id,external):key;
+if (renderVersion !== participationHistoryRenderVersion) return [key, ''];
 return [key, await getParticipationSignedUrl(CoopParticipationImages.path(path,'small'))];
 } catch (_) {
 return [key, ''];
@@ -9248,7 +9303,9 @@ const content = document.getElementById('participationDocumentContent');
 const fullLink = document.getElementById('participationDocumentFullLink');
 const signLink = document.getElementById('participationDocumentSignLink');
 if (!overlay || !memberUuid || !/^[0-9a-f-]{36}$/i.test(safeEventId)) return;
+closeParticipationDocument(false);
 const request = {
+controller:new AbortController(),
 actor: String(curAuth?.id || ''), coop: String(currentMemberCoopId || ''),
 member: String(memberUuid), profileRevision: portalProfileLoadRevision, overlay
 };
@@ -9264,10 +9321,10 @@ if (fullLink) { fullLink.hidden = true; fullLink.removeAttribute('href'); }
 if (signLink) { signLink.hidden = true; signLink.removeAttribute('href'); }
 document.getElementById('participationDocumentCloseBtn')?.focus();
 try {
-const { data, error } = await _supabase.rpc('participation_member_document_preview', {
+const { data, error } = await readPortalEntryRpc('participation_member_document_preview', {
 p_member_uuid: memberUuid,
 p_event_id: safeEventId
-});
+}, request.controller.signal);
 if (!currentParticipationDocumentRequest(request)) return;
 if (error) throw error;
 if (!data?.available || !data?.document_id) {
@@ -9300,13 +9357,19 @@ signLink.hidden = false;
 }
 } catch (error) {
 if (!currentParticipationDocumentRequest(request)) return;
-CoopSafeLog.error("openParticipationDocument failed:", error);
-closeParticipationDocument(false);
-showModal('회의록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.');
+if (content) {
+const retry = document.createElement('button');
+retry.type = 'button';
+retry.className = 'btn btn-sm btn-outline-secondary ms-2';
+retry.textContent = '다시 조회';
+retry.onclick = () => { if (currentParticipationDocumentRequest(request)) void openParticipationDocument(safeEventId, trigger); };
+content.replaceChildren('회의록을 불러오지 못했습니다. ', retry);
+}
 }
 } // End of openParticipationDocument
 
 function closeParticipationDocument(restoreFocus = true) {
+participationDocumentRequest?.controller?.abort();
 participationDocumentRequest = null;
 const overlay = document.getElementById('participationDocumentModal');
 if (overlay) {
@@ -9358,28 +9421,30 @@ if (list) list.innerHTML = `<div class="text-center text-danger py-5">${escapeHt
 }
 } // End of openParticipationHistory
 
-function closeParticipationHistory() {
-if (participationHistoryInfiniteObserver) {
-participationHistoryInfiniteObserver.disconnect();
-participationHistoryInfiniteObserver = null;
-}
-closeParticipationDocument(false);
-closeParticipationImageLightbox();
+function closeParticipationHistory(restoreFocus = true) {
 const overlay = document.getElementById('participationHistoryModal');
+const open = overlay?.style.display === 'flex';
+if (!open && !participationReads) return;
+resetParticipationHistoryState(null);
+document.getElementById('participationHistoryList')?.replaceChildren();
+document.getElementById('participationHistorySummary')?.replaceChildren();
 if (overlay) overlay.style.display = 'none';
-document.body.style.overflow = participationModalPreviousBodyOverflow;
-if (participationHistoryReturnFocus && typeof participationHistoryReturnFocus.focus === 'function') participationHistoryReturnFocus.focus();
+if (open) document.body.style.overflow = participationModalPreviousBodyOverflow;
+if (restoreFocus && participationHistoryReturnFocus?.isConnected) participationHistoryReturnFocus.focus();
 participationHistoryReturnFocus = null;
 } // End of closeParticipationHistory
 
 async function openParticipationAttachment(storagePath) {
 const safePath = String(storagePath || '').trim();
-if (!safePath) return;
+if (!safePath || !participationReads || participationAttachment?.path === safePath) return;
+const action = participationAttachment = {path:safePath};
 try {
 const signedUrl = await getParticipationSignedUrl(safePath);
-window.open(signedUrl, '_blank', 'noopener,noreferrer');
-} catch (error) {
-showModal('첨부파일을 열지 못했습니다.\n' + (error?.message || '잠시 후 다시 시도해주세요.'));
+if (participationAttachment === action) window.open(signedUrl, '_blank', 'noopener,noreferrer');
+} catch {
+if (participationAttachment === action) showModal('첨부파일을 열지 못했습니다. 다시 시도해 주세요.');
+} finally {
+if (participationAttachment === action) participationAttachment = null;
 }
 } // End of openParticipationAttachment
 
@@ -11058,7 +11123,7 @@ if (portalOfficialUi?.busy()) return;
 if (portalApplicationWritePending && window.__memberAppLocks?.modifyApplication) return;
 if (!navigation.restore && window.MemberPortalPurposeController && !window.MemberPortalPurposeController.show(window.MemberPortalPurposeController.isDirect&&type==='partner'?'profile':'funds', {reason:'application'})) return;
 memberInformationPortal?.suspend();
-if (typeof closeParticipationDocument === 'function') closeParticipationDocument(false);
+closeParticipationHistory(false);
 invalidatePortalAddressSearch();
 invalidatePortalModifyEditor();
 window.PortalChildPreparation?.invalidate();

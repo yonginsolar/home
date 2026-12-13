@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.9 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.10 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -26,7 +26,7 @@
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.9 | index.html');</script>
+  <script>console.log('[Version] v1.1.10 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-bd51a1841f5c082aa33c45ec8c1923a5" integrity="sha384-OE3YlfvekMcvDqH9moTSz7tGfi4weWd5pof59en2Ogp3e4tIklo4E0redA/gfX7n" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-5c0cfa631ffc98fe6dcd0e4f94ce623d" integrity="sha384-XjW0G/6L0gCiQ77kOZ6l76zosydqTlVMzuoqhoZ10ix05hkoq/J4b3z838h4fMVc" crossorigin="anonymous" defer></script>
@@ -265,7 +265,7 @@
         <h2 id="erpTodayTitle" class="erp-home-section-title">오늘 할 일</h2>
         <div id="menuTaskStatus" class="alert alert-warning d-flex align-items-center gap-3 hidden" role="status">
           <span id="menuTaskStatusText" class="flex-grow-1"></span>
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="retryMenuTasks" onclick="void loadMainMenuTaskAttention()">다시 확인</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="retryMenuTasks" onclick="void loadMainMenuTaskAttention(true)">다시 확인</button>
         </div>
         <div id="erpHomeDashboard" hidden></div>
         <section id="erpMobileInbox" class="erp-mobile-only" aria-labelledby="erpMobileInboxHeading" hidden>
@@ -2153,8 +2153,8 @@ async function loadCoopRuntime(signal) {
 const menuTaskStates = new Map();
 let menuTaskRequest = null;
 function menuTaskOwnerKey() { return `${String(myInfo?.id || myInfo?.auth_user_id || '')}|${String(myInfo?.coop_id || '')}`; }
-function menuTaskQueryCurrent(owner, key, button) {
-    return myInfo === owner && menuTaskOwnerKey() === key && button?.isConnected
+function menuTaskQueryCurrent(task, button) {
+    return menuTaskRequest === task && myInfo === task.owner && menuTaskOwnerKey() === task.key && button?.isConnected
         && !button.classList.contains('hidden') && !document.getElementById('menuArea')?.classList.contains('hidden');
 }
 function updateMenuTaskSummaryStatus() {
@@ -2212,65 +2212,88 @@ async function fetchTenantPendingCount(tableName, statusValue) {
     if (!coopId) throw new Error('ERP_COOP_ID_REQUIRED');
     const allowedTables = new Set(['coop_applications']);
     if (!allowedTables.has(tableName)) throw new Error('ERP_TASK_TABLE_NOT_ALLOWED');
-    const { count, error } = await _supabase
+    const query = _supabase
         .from(tableName)
         .select('*', { count: 'exact', head: true })
         .eq('coop_id', coopId)
         .eq('status', statusValue);
+    const { count, error } = await readErpEntry(signal => query.abortSignal ? query.abortSignal(signal) : query, 10000);
     if (error) throw error;
     if (!Number.isSafeInteger(count) || count < 0) throw new Error('ERP_TASK_COUNT_UNAVAILABLE');
     return count;
 } // End of fetchTenantPendingCount
 
-async function loadApprovalTaskAttention() {
+async function loadApprovalTaskAttention(task) {
     const button = document.getElementById('btnApproval');
     if (!button || button.classList.contains('hidden')) return;
-    const owner = myInfo, key = menuTaskOwnerKey();
     setMenuTaskAttention('btnApproval', 'approvalTaskBadge', null, '내 결재 대기', 'loading');
     try {
-        const { data, error } = await _supabase.rpc('erp_get_approval_bootstrap_summary');
+        const { data, error } = await readErpEntry(signal => erpEntryRpc('erp_get_approval_bootstrap_summary', undefined, signal), 10000);
         if (error) throw error;
-        if (!menuTaskQueryCurrent(owner, key, button)) return;
+        if (!menuTaskQueryCurrent(task, button)) return;
         if (!Number.isSafeInteger(data?.todo_count) || data.todo_count < 0) throw new Error('ERP_TASK_COUNT_UNAVAILABLE');
         setMenuTaskAttention('btnApproval', 'approvalTaskBadge', data?.todo_count, '내 결재 대기');
     } catch (error) {
-        if (!menuTaskQueryCurrent(owner, key, button)) return;
+        if (!menuTaskQueryCurrent(task, button)) return;
         console.warn('ERP approval task count unavailable:', String(error?.code || 'ERP_TASK_COUNT_UNAVAILABLE'));
         setMenuTaskAttention('btnApproval', 'approvalTaskBadge', null, '내 결재 대기', 'failed');
     }
 } // End of loadApprovalTaskAttention
 
-async function loadMemberAdminTaskAttention() {
+async function loadMemberAdminTaskAttention(task) {
     const button = document.getElementById('btnMemberAdmin');
     if (!button || button.classList.contains('hidden')) return;
-    const owner = myInfo, key = menuTaskOwnerKey();
     setMenuTaskAttention('btnMemberAdmin', 'memberAdminTaskBadge', null, '처리 대기 업무 신청', 'loading');
     try {
         const pendingRequests = await fetchTenantPendingCount('coop_applications', 'pending');
-        if (!menuTaskQueryCurrent(owner, key, button)) return;
+        if (!menuTaskQueryCurrent(task, button)) return;
         if (!Number.isSafeInteger(pendingRequests) || pendingRequests < 0) throw new Error('ERP_TASK_COUNT_UNAVAILABLE');
         setMenuTaskAttention('btnMemberAdmin', 'memberAdminTaskBadge', pendingRequests, '처리 대기 업무 신청');
     } catch (error) {
-        if (!menuTaskQueryCurrent(owner, key, button)) return;
+        if (!menuTaskQueryCurrent(task, button)) return;
         console.warn('ERP member task count unavailable:', String(error?.code || 'ERP_TASK_COUNT_UNAVAILABLE'));
         setMenuTaskAttention('btnMemberAdmin', 'memberAdminTaskBadge', null, '처리 대기 업무 신청', 'failed');
     }
 } // End of loadMemberAdminTaskAttention
 
-async function loadMainMenuTaskAttention() {
+async function loadMainMenuTaskAttention(retry = false) {
     if (!myInfo || retiredGraceAccess) return;
     const summary = window.ErpWorkOverview?.refresh();
-    if (summary) return summary; // Share the scoped overview read with both menu badges.
-    if (menuTaskRequest) return menuTaskRequest;
-    const request = Promise.allSettled([
-        loadApprovalTaskAttention(),
-        loadMemberAdminTaskAttention()
-    ]).finally(() => { if (menuTaskRequest === request) menuTaskRequest = null; });
-    menuTaskRequest = request;
-    return request;
+    if (summary) {
+        menuTaskRequest = null;
+        return summary;
+    }
+    const key = menuTaskOwnerKey();
+    const current = menuTaskRequest?.owner === myInfo && menuTaskRequest.key === key;
+    if (current && menuTaskRequest.pending) return menuTaskRequest.pending;
+    // Only these two counters have standalone readers. Discard busy flags from a prior overview.
+    for (const id of ['btnFestivalReceipts', 'btnAccounting']) {
+        if (!menuTaskStates.delete(id)) continue;
+        const button = document.getElementById(id);
+        button?.removeAttribute('aria-busy');
+        button?.removeAttribute('title');
+        button?.classList.remove('has-attention');
+        const badge = document.getElementById(id === 'btnAccounting' ? 'accountingTaskBadge' : 'festivalTaskBadge');
+        if (badge) {
+            badge.classList.add('hidden');
+            badge.textContent = '';
+            badge.removeAttribute('title');
+            badge.removeAttribute('aria-label');
+            delete badge.dataset.state;
+        }
+    }
+    const task = menuTaskRequest = {owner: myInfo, key};
+    const readers = [['btnApproval', loadApprovalTaskAttention], ['btnMemberAdmin', loadMemberAdminTaskAttention]];
+    const work = readers.filter(([id]) => !retry || !current || menuTaskStates.get(id) !== 'ready');
+    task.pending = Promise.allSettled(work.map(([, read]) => read(task))).finally(() => {
+        task.pending = null;
+        if (menuTaskRequest === task) updateMenuTaskSummaryStatus();
+    });
+    return task.pending;
 } // End of loadMainMenuTaskAttention
 
 function updateWorkOverviewAttention(items, state) {
+    menuTaskRequest = null;
     const values = new Map((items || []).map(item => [item.key, item.count]));
     landingMobileApprovalCount = state === 'ready' && Number.isSafeInteger(values.get('approval')) ? values.get('approval') : null;
     syncLandingMobileInbox();
@@ -3508,6 +3531,7 @@ function updateLandingFeatureSearch() {
 }
 function showScreen(id) {
     if(id!=='menuArea') {
+        menuTaskRequest = null;
         cancelLandingOrderPaint?.();
         clearLandingFavorites();
     }

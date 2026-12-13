@@ -523,14 +523,16 @@ void (async () => {
     const confirmed=rows.reduce((sum,c)=>sum+capitalMinor(c.capital_amount),0n);
     const direct=capitalText(personalSum*100n);
     const social=rows.filter(isSocial),funding=knownMinor(social,'funding_balance');
-    updateAmount(card.querySelector('.value'),capitalText(confirmed+personalSum*100n+funding),roll);
+    updateAmount(card.querySelector('.value'),personalLoaded
+      ?capitalText(confirmed+personalSum*100n+funding)
+      :personalReadError?'조회 실패':'확인 중',roll);
     const detail=card.querySelector('.metric-sub');
     const parts=[];
     if(!personalOnly)parts.push(el('span','조합 확인 '+capitalText(confirmed)));
-    if(personalLoaded||personalRows.length)parts.push(el('span','본인 입력 '+direct));
+    if(personalLoaded)parts.push(el('span','본인 입력 '+direct));
     if(!personalLoaded)parts.push(el('span',personalReadError?'본인 입력 조회 실패':'본인 입력 확인 중'));
     if(social.length){
-      parts.unshift(el('span','출자금 '+capitalText(confirmed+personalSum*100n)));
+      if(personalLoaded)parts.unshift(el('span','출자금 '+capitalText(confirmed+personalSum*100n)));
       if(known(social,'funding_balance'))parts.splice(1,0,el('span',
         '펀딩 (유지 '+n(total(social,'active_funding_count'),'건')+') '+capitalText(funding),'funding-line'));
     }
@@ -546,6 +548,7 @@ void (async () => {
     const value=$('dividend-metric')?.querySelector('.value');
     if(!value)return;
     if(!personalLoaded){
+      value.parentElement.querySelector('.metric-sub')?.replaceChildren();
       value.textContent=personalReadError?'조회 실패':'확인 중';
       return;
     }
@@ -623,13 +626,18 @@ void (async () => {
     stopPersonalRead();
     personalRead=run;
     personalInFlight=turn;
+    // Never show a partial sum or keep an older total after a conflict.
+    personalLoaded=false;
     personalReadError='';
     renderPersonalRead();
+    drawCapital(0n,false,false);
     drawDividends(false);
     try{
       const items=await run.wait(signal=>read('coopco_list_my_personal_records',{p_expected_user_id:owner},signal));
       if(owner!==identity||epoch!==personalEpoch||turn!==personalRequest)return;
-      personalRows=cleanPersonalRows(items);personalLoaded=true;personalMessage('personal-status');drawPersonal();
+      const records=cleanPersonalRows(items);
+      if(records.length!==items.length)throw new Error('PERSONAL_RECORDS_INCOMPLETE');
+      personalRows=records;personalLoaded=true;personalMessage('personal-status');drawPersonal();
     }catch(error){if(owner===identity&&epoch===personalEpoch&&turn===personalRequest){
       personalReadError=error?.name==='TimeoutError'?'수기 출자·배당 조회 시간이 초과됐습니다.':'수기 출자·배당 내역을 불러오지 못했습니다.';
       drawPersonal();
@@ -821,6 +829,8 @@ void (async () => {
     const target=modal==='personal'?'personal-form-status':modal?'personal-delete-status':'personal-status';
     if(result.state==='conflict'){
       personalMessage(target,'다른 화면에서 기록이 변경됐습니다. 최신 기록을 다시 선택해 주세요.');
+      personalRows=[];personalLoaded=false;
+      drawPersonal();
       if(!$('dashboard').hidden)void loadPersonal();
     }else personalMessage(target,'이전 요청은 반영되지 않았습니다. 내용을 확인하고 다시 시도해 주세요.',false);
   }
