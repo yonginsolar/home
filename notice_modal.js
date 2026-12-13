@@ -1,6 +1,6 @@
 /*
-Version: v1.0.18
-Change: 2026-10-18 - Unify notice search submission and provide search reset.
+Version: v1.0.19
+Change: 2026-12-13 - Open only the latest requested public notice and load search on demand.
 */
 (function () {
     if (window.NoticeModal) return;
@@ -13,7 +13,38 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
     let companyInfoCache = null;
     let sealUrlCache = null;
     let visibleNoticeCoopIdPromise = null;
-    let detailVersion = 0;
+    let pending = null;
+    function cancelRead() {
+        const old = pending;
+        pending = null;
+        old?.controller.abort();
+    }
+
+    function runRead(key, render) {
+        if (pending?.key === key) return pending.done;
+        cancelRead();
+        const controller = new AbortController();
+        const task = { key, controller, signal:controller.signal };
+        pending = task;
+        const stopped = new Promise((_,reject) => task.signal.addEventListener('abort',
+            () => reject(Error('NOTICE_READ_STOPPED')), { once:true }));
+        const timer = setTimeout(() => controller.abort(), 10000);
+        task.done = Promise.race([Promise.resolve().then(() => {
+            if (!task.signal.aborted) return render(task);
+        }),stopped]).catch(() => {
+            if (pending === task && !document.hidden) {
+                showNoticeAlert('공지사항을 불러오지 못했습니다. 다시 눌러 주세요.');
+            }
+        }).finally(() => {
+            clearTimeout(timer);
+            if (pending === task) pending = null;
+        });
+        return task.done;
+    }
+    window.addEventListener('pagehide',cancelRead);
+    window.addEventListener('hashchange',cancelRead);
+    document.addEventListener('visibilitychange',() => { if (document.hidden) cancelRead(); });
+    document.addEventListener('keydown',event => { if (event.key === 'Escape') cancelRead(); });
     const KST_TZ_NOTICE = 'Asia/Seoul';
 
     function formatNoticeKstDate(value) {
@@ -34,6 +65,9 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
     }
 
     async function getVisibleNoticeCoopId() {
+        if (isPublicNoticeContext() && typeof window.getVisibleSiteCoopId === 'function') {
+            return window.getVisibleSiteCoopId();
+        }
         if (!visibleNoticeCoopIdPromise) {
             visibleNoticeCoopIdPromise = (async () => {
                 const client = getClient();
@@ -44,14 +78,18 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
                     return null;
                 }
                 return data || null;
-            })();
+            })().catch(() => null);
         }
-        return await visibleNoticeCoopIdPromise;
+        const current = visibleNoticeCoopIdPromise;
+        const id = await current;
+        if (!id && visibleNoticeCoopIdPromise === current) visibleNoticeCoopIdPromise = null;
+        return id;
     }
 
     async function getVisibleNoticeScopeCoopId() {
         const coopId = String(await getVisibleNoticeCoopId() || '').trim();
-        return coopId || '00000000-0000-0000-0000-000000000000';
+        if (!coopId) throw Error('NOTICE_SCOPE_MISSING');
+        return coopId;
     }
 
     function escapeHtml(value = '') {
@@ -74,6 +112,7 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
     }
 
     function safeUrl(url, allowDataImage = false) {
+        if (typeof url !== 'string' || !url.trim()) return null;
         try {
             if (allowDataImage && /^data:image\//i.test(url)) return url;
             const u = new URL(url, window.location.origin);
@@ -342,8 +381,11 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         modalEl.addEventListener('show.bs.modal', () => {
             modalEl.removeAttribute('inert');
         });
+        modalEl.addEventListener('shown.bs.modal', () => { modalEl.dataset.noticeShown = '1'; });
 
         modalEl.addEventListener('hide.bs.modal', () => {
+            delete modalEl.dataset.noticeShown;
+            if (!pending?.switching) cancelRead();
             const active = document.activeElement;
             if (active && modalEl.contains(active) && typeof active.blur === 'function') {
                 active.blur();
@@ -552,7 +594,7 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         return null;
     }
 
-    async function fetchNotices(force = false) {
+    async function fetchNotices(signal, force = false) {
         const globalList = !force ? getGlobalNoticeList() : null;
         if (globalList) {
             cache = globalList;
@@ -560,19 +602,22 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         }
         if (!force && cache.length > 0) return cache;
         const client = getClient();
-        if (!client) return [];
+        if (!client) throw Error('NOTICE_CLIENT_MISSING');
         const coopId = await getVisibleNoticeScopeCoopId();
+        if (signal.aborted) return [];
         let query = client.from('coop_notices').select('*').eq('coop_id', coopId);
         if (isPublicNoticeContext()) {
             query = query.eq('status', 'published').eq('is_members_only', false);
         }
-        const { data, error } = await query.order('created_at', { ascending: false }).limit(200);
-        if (error) return [];
+        const { data, error } = await query.order('created_at', { ascending: false })
+            .order('id', { ascending:false }).limit(isPublicNoticeContext() ? 50 : 200).abortSignal(signal);
+        if (signal.aborted) return [];
+        if (error || !Array.isArray(data)) throw Error('NOTICE_LIST_FAILED');
         cache = data || [];
         return cache;
     }
 
-    async function fetchNoticeById(id) {
+    async function fetchNoticeById(id, signal) {
         const client = getClient();
         if (!client) return null;
         const coopId = await getVisibleNoticeScopeCoopId();
@@ -580,22 +625,25 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         if (isPublicNoticeContext()) {
             query = query.eq('status', 'published').eq('is_members_only', false);
         }
-        const { data, error } = await query.single();
-        if (error) return null;
+        if (signal.aborted) return null;
+        const { data, error } = await query.abortSignal(signal).maybeSingle();
+        if (error) throw Error('NOTICE_DETAIL_FAILED');
         return data || null;
     }
 
-    async function fetchPublishedElectedNoticeSnapshot(noticeId) {
+    async function fetchPublishedElectedNoticeSnapshot(noticeId, signal) {
         const client = getClient();
         if (!client || !noticeId) return null;
         const coopId = await getVisibleNoticeScopeCoopId();
 
+        if (signal.aborted) return null;
         const { data, error } = await client
             .from('coop_elected_notice_snapshots')
             .select('content_html,status')
             .eq('coop_id', coopId)
             .eq('notice_id', noticeId)
             .eq('status', 'PUBLISHED')
+            .abortSignal(signal)
             .maybeSingle();
 
         if (error) {
@@ -733,21 +781,40 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         });
     }
 
-    async function openList() {
+    async function switchDialog(task, from, to) {
+        if (task.signal.aborted || typeof bootstrap === 'undefined') return;
+        const previous = document.getElementById(from);
+        const next = document.getElementById(to);
+        const oldModal = bootstrap.Modal.getInstance(previous);
+        if (oldModal && previous.classList.contains('show')) {
+            // Bootstrap restores scroll and focus on hidden, not on hide.
+            // Wait out the entrance fade if the user clicked immediately.
+            if (previous.classList.contains('fade') && !previous.dataset.noticeShown) {
+                await new Promise(done => previous.addEventListener('shown.bs.modal',done,{ once:true,signal:task.signal }));
+            }
+            if (task.signal.aborted) return;
+            task.switching = true;
+            await new Promise(done => {
+                previous.addEventListener('hidden.bs.modal', done, { once:true,signal:task.signal });
+                oldModal.hide();
+            });
+        }
+        if (!task.signal.aborted) bootstrap.Modal.getOrCreateInstance(next).show();
+    }
+
+    function openList() {
+        return runRead('list', renderList);
+    }
+
+    async function renderList(task) {
         ensureModals();
-        await fetchNotices();
+        await fetchNotices(task.signal);
+        if (task.signal.aborted) return;
         const input = document.getElementById('modal-search-input');
         if (input) input.value = '';
         filterInModal();
 
-        if (typeof bootstrap !== 'undefined') {
-            const detailEl = document.getElementById('noticeDetailModal');
-            const searchEl = document.getElementById('noticeSearchModal');
-            const detailModal = bootstrap.Modal.getInstance(detailEl);
-            if (detailModal) detailModal.hide();
-            const searchModal = bootstrap.Modal.getOrCreateInstance(searchEl);
-            searchModal.show();
-        }
+        await switchDialog(task,'noticeDetailModal','noticeSearchModal');
     }
 
     function buildNoticeTemplateHtml(n, companyInfo, sealUrl) {
@@ -795,12 +862,15 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         `;
     }
 
-    async function openDetail(id) {
-        const requestVersion = ++detailVersion;
+    function openDetail(id) {
+        return runRead('detail:' + id, task => renderDetail(id,task));
+    }
+
+    async function renderDetail(id,task) {
         ensureModals();
         let n = cache.find(item => String(item.id) === String(id));
-        if (!n) n = await fetchNoticeById(id);
-        if (requestVersion !== detailVersion) return;
+        if (!n) n = await fetchNoticeById(id,task.signal);
+        if (task.signal.aborted) return;
         if (!n) {
             showNoticeAlert('해당 공지사항의 데이터를 찾을 수 없습니다.');
             return;
@@ -809,27 +879,27 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         const titleEl = document.getElementById('notice-read-title');
         const catEl = document.getElementById('notice-read-cat');
         const dateEl = document.getElementById('notice-read-date');
-        if (titleEl) titleEl.innerText = n.title || '';
-        if (catEl) catEl.innerText = n.category === '공문' ? '공지' : (n.category || '');
-        if (dateEl) dateEl.innerText = formatNoticeKstDate(n.created_at);
-
-        const snapshot = await fetchPublishedElectedNoticeSnapshot(n.id);
+        const snapshot = await fetchPublishedElectedNoticeSnapshot(n.id,task.signal);
+        if (task.signal.aborted) return;
 
         let contentHtml = '';
         const preserveFixedLayout = Boolean(snapshot?.content_html);
         if (snapshot?.content_html) {
             contentHtml = String(snapshot.content_html);
-            const electionSealUrl = await loadElectionSealUrl();
+            const electionSealUrl = /<img[^>]+class=['"][^'"]*\bseal\b/i.test(contentHtml)
+                ? await loadElectionSealUrl() : '';
             contentHtml = refreshElectionSealInSnapshotHtml(contentHtml, electionSealUrl);
             contentHtml = flattenSnapshotDocumentHtml(contentHtml);
         } else if (n.category === '공문') {
             const info = await loadCompanyInfo();
+            if (task.signal.aborted) return;
             const sealUrl = await loadSealUrl();
             contentHtml = buildNoticeTemplateHtml(n, info, sealUrl);
         } else {
             contentHtml = getRenderedNoticeBodyHtml(n.content || '');
         }
 
+        if (task.signal.aborted) return;
         const attachUrls = (Array.isArray(n.file_urls) && n.file_urls.length > 0)
             ? n.file_urls
             : (n.file_url ? [n.file_url] : []);
@@ -863,7 +933,10 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
             contentHtml += attachments.join('') + '</ul>';
         }
 
-        if (requestVersion !== detailVersion) return;
+        if (task.signal.aborted) return;
+        if (titleEl) titleEl.innerText = n.title || '';
+        if (catEl) catEl.innerText = n.category === '공문' ? '공지' : (n.category || '');
+        if (dateEl) dateEl.innerText = formatNoticeKstDate(n.created_at);
         const contentEl = document.getElementById('notice-read-content');
         if (contentEl) {
             const bodyClass = preserveFixedLayout ? 'notice-content-body notice-content-body--fixed' : 'notice-content-body';
@@ -871,15 +944,7 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
             normalizeNoticeDetailContent(contentEl, { preserveFixedLayout });
         }
 
-        if (typeof bootstrap !== 'undefined') {
-            const searchEl = document.getElementById('noticeSearchModal');
-            const searchModal = bootstrap.Modal.getInstance(searchEl);
-            if (searchModal) searchModal.hide();
-
-            const detailEl = document.getElementById('noticeDetailModal');
-            const detailModal = bootstrap.Modal.getOrCreateInstance(detailEl);
-            detailModal.show();
-        }
+        await switchDialog(task,'noticeSearchModal','noticeDetailModal');
     }
 
     window.NoticeModal = {
@@ -889,6 +954,7 @@ Change: 2026-10-18 - Unify notice search submission and provide search reset.
         setCache(list) { cache = Array.isArray(list) ? list : []; }
     };
 
+    if (typeof window.openHomeNotice === 'function') return;
     window.openNoticeSearchModal = function () { return window.NoticeModal.openList(); };
     window.filterNoticesInModal = function () { return window.NoticeModal.filterInModal(); };
     window.openNoticeDetail = function (id) { return window.NoticeModal.openDetail(id); };

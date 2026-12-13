@@ -276,7 +276,7 @@
   const activityDetailSelector='#activities #activities-container .activity-card[data-activity-id]';
   function routeInteraction(event){
     if(!parentOrigin||replayingPhoto===event.target)return;
-    if(event.target.closest('#activity-preview-retry,#activities-container .activity-load-more-card'))return;
+    if(event.target.closest('#activity-preview-retry,#activities-container .activity-load-more-card,#home-news-tabs button,#activities [data-home-read-status] button,#activities .external-news-more-btn'))return;
     if(event.target.closest('#plantDetailModal a[href],#activityDetailModal a[href]')){
       event.preventDefault();event.stopImmediatePropagation();return;
     }

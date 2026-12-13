@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /* Homepage-only functions; shared state and server gates stay in admin_member_core.js. */
 (function (root) {
-    if (root.AdminMemberSite?.version === '20261213-activity-gallery-1') return;
+    if (root.AdminMemberSite?.version === '20261213-news-visibility-1') return;
 const activityDrafts=new Map();
 let activityActiveDraft=null,activityDraftTemplate=null,activityDraftEpoch=0,activityEditRevision=0,activitySaveIntentEpoch=0;
 function captureActivitySaveIntent() {
@@ -3973,6 +3973,7 @@ return scope === 'national' ? '전국' : '광역';
 }
 
 function normalizeExternalNewsAdminUrl(value) {
+if(typeof value!=='string'||!value.trim())return '';
 try {
 const url = new URL(String(value || '').trim(), window.location.origin);
 if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
@@ -4033,8 +4034,8 @@ externalNewsReadStatus('외부 소식을 불러오는 중입니다.',true);
 const stopped=new Promise((resolve,reject)=>{read.release=resolve;read.timer=window.setTimeout(()=>{read.timedOut=true;reject(Error('EXTERNAL_NEWS_TIMEOUT'));read.controller.abort();},15000);});
 read.promise=(async()=>{try {
 const results=await Promise.race([Promise.all([
-scopeAdminTenant(_supabase.from('site_external_news_feeds').select('*')).order('scope', { ascending: true }).abortSignal(read.controller.signal),
-scopeAdminTenant(_supabase.from('site_external_news').select('*'))
+scopeAdminTenant(_supabase.from('site_external_news_feeds').select('scope,last_sync_status,last_synced_at,last_sync_message')).order('scope', { ascending: true }).abortSignal(read.controller.signal),
+scopeAdminTenant(_supabase.from('site_external_news').select('scope,title,image_url,external_link,source_name,published_at,is_visible,removed_at'))
   .order('published_at', { ascending: false, nullsFirst: false })
   .order('updated_at', { ascending: false })
   .limit(40).abortSignal(read.controller.signal)
@@ -4046,6 +4047,8 @@ if(!Array.isArray(feedsResult.data)||!Array.isArray(newsResult.data))throw Error
 renderExternalNewsSyncStatus(feedsResult.data);
 renderExternalNewsAdminRows(newsResult.data,context.body);externalNewsReadStatus('');return true;
 }catch(error){if(externalNewsRead===read&&externalNewsScopeCurrent(read)){
+context.body.replaceChildren();g_externalNewsAdmin=[];
+document.getElementById('externalNewsSyncStatus')?.replaceChildren();
 CoopSafeLog.error('[fetchExternalNewsAdmin] failed:',error);
 externalNewsReadStatus(read.timedOut?'조회가 지연되었습니다. 다시 확인해 주세요.':'외부 소식을 불러오지 못했습니다. 다시 확인해 주세요.');
 }return false;
@@ -4063,9 +4066,9 @@ tbody.innerHTML = g_externalNewsAdmin.map((row) => {
 const imageUrl = normalizeExternalNewsAdminUrl(row.image_url);
 const linkUrl = normalizeExternalNewsAdminUrl(row.external_link);
 const thumbHtml = imageUrl
-? `<img class="external-news-thumb-admin" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(row.title || '외부 소식 썸네일')}">`
+? `<img class="external-news-thumb-admin" loading="lazy" decoding="async" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(row.title || '외부 소식 썸네일')}">`
 : '<span class="text-muted small">없음</span>';
-const statusBadge = row.removed_at
+const statusBadge = row.removed_at != null || row.is_visible !== true
 ? '<span class="badge bg-secondary ms-1">비노출</span>'
 : '<span class="badge bg-success ms-1">노출</span>';
 return `<tr>
@@ -5389,5 +5392,5 @@ window.setTimeout(sendHomePreviewSettings, 0);
     Object.assign(root, { normalizeHistoryContentForCompare, isHistoryRowMatched, updateSiteHistoryContentCounter, openSiteHistoryModal, saveSiteHistory, openSectionSettings, loadInitialSiteSections, getSectionDisplayOrder, createSectionSnapshot, createSectionExpectedSnapshot, hasPendingSectionChanges, updateSectionSaveButton, getSortedSectionDrafts, renderSectionRows, renderSectionSeedHint, renderSectionSeedButton, fetchSections, loadSectionRows, applySectionRows, reloadSectionSettings, showSectionSaveError, seedRequiredSections, moveSectionOrder, toggleSection, saveSectionChanges, askDeleteHistory, confirmDeleteHistory, getSiteSectionEditorTarget, openSiteSectionEditor, siteEditorFormSnapshot, getSiteEditorDraft, setHomeImagePreview, previewHomeImage, clearHomeImage, updateHomeOverlayLabel, setHomeCtaValue, toggleHomeCtaCustom, readHomeCtaValue, normalizeHomeImpactRegions, renderHomeImpactRegions, addHomeImpactRegion, readHomeImpactRegions, updateHomeImpactModeUi, setHomeSettingsMode, handleHomeSettingsModeKey, initializeHomeFontOptions, updateHomeFontSelection, selectHomeFontPair, recommendHomeFonts, selectHomeTemplate, setHomeSettingsForm, fetchHomeSettings, validateHomeCtaUrl, collectHomeSettingsPayload, saveHomeSettings, readHomePreviewFile, collectSitePreviewDraft, collectHomePreviewSettings, getHomePreviewUrl, sendHomePreviewSettings, queueHomePreviewUpdate, bindHomePreviewInputs, setHomePreviewDevice, openHomePreview, aboutHtmlToEditableText, parseAboutListItems, revokeAboutPreviewObjectUrl, setAboutImageStatus, previewAboutImageFile, clearAboutImage, isManagedAboutImageUrl, deleteManagedAboutImage, fetchAboutSettings, queueTotalPreviewUpdate, updateTotalPreview, saveAboutSettings, formatCertificationDate, resetSiteCertificationForm, clearSiteCertificationImage, editSiteCertification, renderSiteCertifications, fetchSiteCertifications, isManagedCertificationImageUrl, deleteManagedCertificationImage, saveSiteCertification, askDeleteSiteCertification, normalizeActivityGalleryUrls, parseActivityContentWithGallery, buildActivityContentWithGallery, normalizeActivityContentForEditor, releaseActivityCoverPreviewObjectUrl, getActivityGalleryUrlsFromState, syncActivityCoverHiddenFields, renderActivityCoverPreview, setActivityGalleryItemsFromUrls, setActivityCoverState, addActivityGalleryFiles, previewActivityCover, handleActivityGalleryDrag, handleActivityGalleryDrop, setActivityGalleryCover, removeActivityGalleryImage, clearActivityCover, getActivitySourceEventId, setActivitySourceEventId, formatActivitySourceEventDate, activitySourceTypeLabel, loadActivityParticipationEvents, getActivityParticipationPhotoPreview, buildActivitySourceSummary, applyActivitySourceEvent, loadSelectedActivitySourceEvent, activityPublishedPhotoExtension, publishActivityParticipationPhoto, deleteActivityPhotoIfUnreferenced, fetchActivities, getActivityDraftSnapshot, hasUnsavedActivityChanges, bindActivityDraftGuard, closeActivityAfterSave, ensureActivityRichEditor, updateActivitySaveLabel, openActivityModal, syncActivityHistoryMilestoneUi, saveActivity, askDeleteActivity, getExternalNewsAdminScopeLabel, normalizeExternalNewsAdminUrl, renderExternalNewsSyncStatus, fetchExternalNewsAdmin, syncExternalNewsAdmin, hasPartnerPendingChanges, resolvePartnerPendingPreview, renderPartnerSyncedBadgePreview, fetchPartnerMemberBadgeCodes, refreshPartnerBadgeSyncPreview, bindPartnerBadgeSyncInput, parsePartnerRequestSnapshot, getPartnerRequestKindLabel, getPartnerRequestStageLabel, getPartnerRequestOutcomeBadge, renderPartnerRequestLogs, fetchPartnerRequestLogs, fetchPartners, openPartnerModal, savePartner, askDeletePartner, handleImagePreview, previewPartnerImage, clearPartnerImage, fetchFaqs, closeFaqAfterSave, openFaqModal, saveFaq, askDeleteFaq });
     Object.assign(root,{retryActivityCandidates,isActivityContextCurrent,isActivityModalReadCurrent,cancelActivityModalRead,discardActivityDraft,openNewSiteCertificationDraft,refreshSitePartnerPane});
     Object.assign(root,{loadHomeComparisonPlants,markHomeComparisonPhoto,confirmHomeComparisonTarget,toggleHomePhotoPreview,setHomePhotoPreview});
-    root.AdminMemberSite = Object.freeze({ version: '20261213-activity-gallery-1', openLinkedActivity, initialize, isInitialized: () => initialized, syncAboutPhotoPreviewFeedback, retryAboutPhotoPreview, cancelPendingPhoto:()=>{++activityViewerIntent;}, captureFaqDelete, completeFaqDelete, captureActivitySaveIntent, captureCertificationSaveIntent, captureSectionSaveIntent });
+    root.AdminMemberSite = Object.freeze({ version: '20261213-news-visibility-1', openLinkedActivity, initialize, isInitialized: () => initialized, syncAboutPhotoPreviewFeedback, retryAboutPhotoPreview, cancelPendingPhoto:()=>{++activityViewerIntent;}, captureFaqDelete, completeFaqDelete, captureActivitySaveIntent, captureCertificationSaveIntent, captureSectionSaveIntent });
 })(window);

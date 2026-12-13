@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.227
-Change: 2026-12-13 - 우리 소식 대표사진·상세 사진 순서와 저장 후 미리보기 동기화.
+Version: v1.0.228
+Change: 2026-12-13 - 소식 탭 지연 조회 및 공지 검색·상세 응답 처리, 빈 이미지 요청 정리.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -41,7 +41,7 @@ Change: 2026-12-13 - 우리 소식 대표사진·상세 사진 순서와 저장 
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.227 | index.html');</script>
+<script>console.log('[Version] v1.0.228 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -1749,6 +1749,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   background: linear-gradient(135deg, #15803d, #65a30d);
   box-shadow: 0 10px 20px rgba(22, 101, 52, 0.18);
 }
+[data-home-load-state="failed"] [data-news-pending],
 .home-news-panel[hidden] {
   display: none !important;
 }
@@ -2165,11 +2166,11 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 <script src="/shared/about_design_layout_v4.js?v=cf-26478aa0b56eacc75b61f24f087b3adc" integrity="sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u" crossorigin="anonymous" defer></script>
 
 <script data-home-editor src="/shared/site_inline_home_sections_v2.js?v=cf-70248e3eb1b5c43b00f493bb059bf9c7" integrity="sha384-IeYlwq5cJt1sild6jEA7k/SHeRcDggHEauYLUNk/DJvLKrrUvXN/Mp4yjvBvJ5I9" crossorigin="anonymous" defer></script>
-<script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-bf8a0d9d7bc5e0038c708789092ba103" integrity="sha384-0Xf0sBnTXuUxxndSycdgyXZzaWvSs/VMBU8D4ETvE/IZklegBBHd86bg4I92Rt37" crossorigin="anonymous" defer></script>
+<script data-home-editor src="/shared/home_preview_editor_blocks_v3.js?v=cf-01670e78db6f00d79c9ba3fa7b9f51ee" integrity="sha384-nXjolrIEO3bBgZpZ/GcyUo9jf6blK8NrnGZ+vOcNgy+hcJYW8hG0mtqiEaaL8nBG" crossorigin="anonymous" defer></script>
 
 
 <script src="/shared/hero_layout.js?v=cf-5b16f04a040128afdb28b9b21fbbe5c4" defer integrity="sha384-5FydcIySGvJldsKgHdMCSk4fBWQPbhocC+pj7KAhEQMhd6S1cbfOhd8O9NA9AWr2" crossorigin="anonymous"></script>
-<script src="/shared/home_progressive.js?v=cf-3618f363dba78f10396e499c685f5936" integrity="sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk" crossorigin="anonymous" defer></script>
+<script src="/shared/home_progressive.js?v=cf-3691930e2157438ee0eeea32d100a39c" integrity="sha384-Jj76baKPkjB4Pg8UqiC1fCsrh8DQXscnThdiuo+RZdB+lm/N3LFtiRA57eFwnc4Z" crossorigin="anonymous" defer></script>
 
 
 
@@ -2532,7 +2533,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
     <div class="home-news-panel" id="home-news-panel-local">
       <div class="activity-scroll-track" id="activities-container">
-        <div class="activity-card-slide">
+        <div class="activity-card-slide" data-news-pending>
           <div class="activity-empty-state">
             <div class="spinner-border spinner-border-sm text-success" role="status"></div>
             <div class="mt-2 small">활동 내역을 불러오는 중...</div>
@@ -2543,7 +2544,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     <div class="home-news-panel" id="home-news-panel-regional" hidden>
       <div class="home-news-source-note">출처: <strong>경기시민발전협동조합협의회</strong></div>
       <div class="external-news-list" id="regional-news-list">
-        <div class="external-news-empty">
+        <div class="external-news-empty" data-news-pending>
           <div class="spinner-border spinner-border-sm text-success" role="status"></div>
           <div class="mt-2 small">광역 소식을 불러오는 중...</div>
         </div>
@@ -2552,7 +2553,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     <div class="home-news-panel" id="home-news-panel-national" hidden>
       <div class="home-news-source-note">출처: <strong>시민발전이종협동조합연합회</strong></div>
       <div class="external-news-list" id="national-news-list">
-        <div class="external-news-empty">
+        <div class="external-news-empty" data-news-pending>
           <div class="spinner-border spinner-border-sm text-success" role="status"></div>
           <div class="mt-2 small">전국 소식을 불러오는 중...</div>
         </div>
@@ -2684,7 +2685,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
           </div>
 
           <ul id="recent-notices-list" class="list-unstyled flex-grow-1 mb-0 text-start">
-             <li class="text-center py-4 text-muted">
+             <li class="text-center py-4 text-muted" data-news-pending>
                  <div class="spinner-border spinner-border-sm text-success" role="status"></div>
                  <div class="mt-2 small">불러오는 중...</div>
              </li>
@@ -2849,7 +2850,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
       </div>
       <div class="modal-body">
         <div class="mb-3 rounded coop-plant-photo-frame">
-             <img id="plant-modal-img" src="" class="coop-plant-photo" alt="발전소 전경">
+             <img id="plant-modal-img" class="coop-plant-photo" alt="발전소 전경">
         </div>
 
         <div id="plant-modal-compare" class="mb-3" hidden></div>
@@ -3881,6 +3882,7 @@ window.switchHomeNewsTab = switchHomeNewsTab;
     }
 
     function safeUrl(url) {
+        if (typeof url !== 'string' || !url.trim()) return null;
         try {
             const u = new URL(url, window.location.origin);
             if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
@@ -4251,8 +4253,8 @@ window.switchHomeNewsTab = switchHomeNewsTab;
         if (window.CoopHomeProgressive) return;
         if (!publicHomeToolRequest) publicHomeToolRequest = new Promise((resolve,reject) => {
             const script = document.createElement('script');
-            script.src = '/shared/home_progressive.js?v=cf-3618f363dba78f10396e499c685f5936';
-            script.integrity = 'sha384-9Dlkt6OyyiAA6Bwc4dORwzgnVXL0eyySkmm1tlC+k9yYpm1L6Rp3jc8yeEdAMrJk';
+            script.src = '/shared/home_progressive.js?v=cf-3691930e2157438ee0eeea32d100a39c';
+            script.integrity = 'sha384-Jj76baKPkjB4Pg8UqiC1fCsrh8DQXscnThdiuo+RZdB+lm/N3LFtiRA57eFwnc4Z';
             script.crossOrigin = 'anonymous';
             const timer = setTimeout(() => { script.remove(); reject(Error('TOOL_UNAVAILABLE')); },15000);
             script.onload = () => { clearTimeout(timer); window.CoopHomeProgressive ? resolve() : reject(Error('TOOL_UNAVAILABLE')); };
@@ -4270,13 +4272,13 @@ window.switchHomeNewsTab = switchHomeNewsTab;
             {key:'plants',targets:['progress','portfolio'],boundaryTargets:publicHiddenSectionIds.has('progress')?[]:['progress'],run:fetchPlants,timeoutMs:0},
             {key:'power',targets:['status'],run:fetchPowerGenerationStats,timeoutMs:0},
             {key:'certifications',targets:['hero','about'],run:fetchPublicCertifications},
-            {key:'activities',targets:['activities'],run:fetchActivities},
+            {key:'activities',targets:['activities'],statusTargets:['home-news-panel-local'],run:fetchActivities},
             {key:'history',targets:['history'],run:fetchHistory},
             {key:'partners',targets:['partners'],run:fetchPartners},
             {key:'notices',targets:['documents'],run:fetchNotices},
             {key:'faq',targets:['faq'],run:fetchFaqs},
-            {key:'external-regional',targets:[],statusTargets:['home-news-panel-regional'],run:attempt=>fetchExternalNews('regional',{},attempt)},
-            {key:'external-national',targets:[],statusTargets:['home-news-panel-national'],run:attempt=>fetchExternalNews('national',{},attempt)}
+            {key:'external-regional',targets:[],onDemand:true,statusTargets:['home-news-panel-regional'],run:attempt=>fetchExternalNews('regional',{},attempt)},
+            {key:'external-national',targets:[],onDemand:true,statusTargets:['home-news-panel-national'],run:attempt=>fetchExternalNews('national',{},attempt)}
         ];
         publicHomeLoader = window.CoopHomeProgressive.create({
             jobs, eager:isHomePreviewMode,
@@ -5161,6 +5163,7 @@ let g_plants_list = [];    // 모달 연결을 위해 발전소 전체 데이터
 let g_activity_list = [];  // 활동 내역 상세 모달 연결용 데이터 저장
 let g_external_news = { regional: [], national: [] };
 let g_external_news_has_more = { regional: false, national: false };
+const externalNewsOffset = { regional: 0, national: 0 };
 let g_external_news_loading = { regional: false, national: false };
 let g_external_news_detail_trigger = null;
 let g_activity_detail_trigger = null;
@@ -5432,7 +5435,7 @@ function buildOptimizedImageAttrs(url, options = {}) {
         `${sourceAttr}="${escapeHtml(originalUrl)}"`,
         `loading="${options.loading || 'lazy'}"`,
         'decoding="async"',
-        options.activity && src === originalUrl ? '' : `onerror="${escapeHtml(fallback)}"`
+        src === originalUrl ? '' : `onerror="${escapeHtml(fallback)}"`
     ].join(' ');
 }
 
@@ -5976,12 +5979,12 @@ function bindExternalNewsDetailModalFocusGuard(modalEl) {
     modalEl.dataset.externalNewsFocusGuardBound = '1';
 }
 
-function renderExternalNews(scope, items = []) {
+function renderExternalNews(scope, items = [], append = false) {
     const safeScope = scope === 'national' ? 'national' : 'regional';
     const listEl = document.getElementById(`${safeScope}-news-list`);
     if (!listEl) return;
 
-    if (!Array.isArray(items) || items.length === 0) {
+    if (!append && (!Array.isArray(items) || items.length === 0)) {
         listEl.innerHTML = `
           <div class="external-news-empty">
             <i class="bi bi-rss d-block fs-2 mb-2 text-success"></i>
@@ -6018,7 +6021,14 @@ function renderExternalNews(scope, items = []) {
     const moreHtml = g_external_news_has_more[safeScope]
         ? `<div class="external-news-more-wrap"><button type="button" class="external-news-more-btn" onclick="fetchMoreExternalNews('${safeScope}')">다음 소식 보기 <i class="bi bi-arrow-right"></i></button></div>`
         : '';
-    listEl.innerHTML = `${listHtml}${moreHtml}`;
+    if (append) {
+        const more = listEl.querySelector('.external-news-more-wrap');
+        if (more) more.insertAdjacentHTML('beforebegin', listHtml);
+        else listEl.insertAdjacentHTML('beforeend', listHtml + moreHtml);
+        if (!moreHtml) more?.remove();
+    } else {
+        listEl.innerHTML = listHtml + moreHtml;
+    }
 }
 
 async function fetchExternalNews(scope, options = {}, parent) {
@@ -6037,20 +6047,26 @@ async function fetchExternalNews(scope, options = {}, parent) {
         .is('removed_at', null)
         .order('published_at', { ascending: false, nullsFirst: false })
         .order('updated_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(offset, offset + EXTERNAL_NEWS_PAGE_SIZE), signal), attempt);
     if (!attempt.isCurrent()) return false;
     if (error) throw Error('PUBLIC_READ_FAILED');
     clearPublicNewsReadFailure(safeScope);
     const rows = Array.isArray(data) ? data : [];
     const nextRows = rows.slice(0, EXTERNAL_NEWS_PAGE_SIZE);
+    // A newly inserted article can move a previous row onto this page.
+    // Advance by consumed rows, independently of how many we append.
+    externalNewsOffset[safeScope] = offset + nextRows.length;
     g_external_news_has_more[safeScope] = rows.length > EXTERNAL_NEWS_PAGE_SIZE;
     if (append) {
         const existingIds = new Set(g_external_news[safeScope].map((item) => String(item?.id || '')));
-        g_external_news[safeScope] = g_external_news[safeScope].concat(nextRows.filter((item) => !existingIds.has(String(item?.id || ''))));
+        const fresh = nextRows.filter(item => !existingIds.has(String(item?.id || '')));
+        g_external_news[safeScope].push(...fresh);
+        renderExternalNews(safeScope, fresh, true);
     } else {
         g_external_news[safeScope] = nextRows;
+        renderExternalNews(safeScope, nextRows);
     }
-    renderExternalNews(safeScope, g_external_news[safeScope]);
     } catch (_) {
         if (append && attempt.isCurrent()) publicNewsReadFailure(safeScope);
         return false;
@@ -6068,7 +6084,7 @@ async function fetchMoreExternalNews(scope) {
     if (!g_external_news_has_more[safeScope] || g_external_news_loading[safeScope]) return;
     await fetchExternalNews(safeScope, {
         append: true,
-        offset: g_external_news[safeScope].length
+        offset: externalNewsOffset[safeScope]
     });
 }
 window.fetchMoreExternalNews = fetchMoreExternalNews;
@@ -6155,7 +6171,7 @@ async function openExternalNewsDetail(scope, id, triggerEl = null) {
             linkEl.classList.remove('disabled');
             linkEl.setAttribute('aria-disabled', 'false');
         } else {
-            linkEl.href = '#';
+            linkEl.removeAttribute('href');
             linkEl.classList.add('disabled');
             linkEl.setAttribute('aria-disabled', 'true');
         }
@@ -6319,13 +6335,14 @@ function refreshHwaseongBylawsCard() {
 // 1. 공지사항 데이터 가져오기 (최초 1회 실행)
 async function fetchNotices(attempt) {
     refreshHwaseongBylawsCard(attempt);
-    // 넉넉하게 50개 가져옴
+    // Only the five public headings are needed before opening the notice dialog.
     const { data: notices, error } = await readPublicHome(signal => readPublicHomeScoped(_client.from('coop_notices')
-        .select('*')
+        .select('id,title,category,created_at')
         .eq('status', 'published')
         .eq('is_members_only', false)
         .order('created_at', { ascending: false })
-        .limit(50), signal), attempt);
+        .order('id', { ascending: false })
+        .limit(5), signal), attempt);
 
     const mainList = document.getElementById('recent-notices-list');
 
@@ -6334,8 +6351,6 @@ async function fetchNotices(attempt) {
         if(mainList) mainList.innerHTML = '<li class="text-muted small text-center">등록된 글이 없습니다.</li>';
         return;
     }
-
-    g_notices_list = notices;
 
     // [메인 화면]에는 최신 5개만 그리기
     renderMainNotices(notices.slice(0, 5));
@@ -6372,7 +6387,7 @@ function renderMainNotices(items) {
 // If this shared flow changes, verify both pages rather than reintroducing local copies.
 let homeNoticeAssets = null, homeNoticeVisit = 0;
 function loadHomeNoticeAssets() {
-    if (window.NoticeModal) return Promise.resolve();
+    if (window.NoticeModal && window.NoticeAttachments) return Promise.resolve();
     if (!homeNoticeAssets) {
         const load = (path, hash, ready) => {
             if (ready()) return Promise.resolve();
@@ -6387,19 +6402,22 @@ function loadHomeNoticeAssets() {
                 tag.onload=()=>finish(ready());tag.onerror=()=>finish(false);document.head.append(tag);
             });
         };
-        homeNoticeAssets = load('/shared/notice_attachments.js?v=1.0.0',
-            'sha384-qufMNGIkPv+F0178zTCPgHBx24P7R5gsfCL+a+Ml2+MgcKzifQA/xR/0Ea7BWKp2', () => !!window.NoticeAttachments)
-            .then(() => load('/notice_modal.js?v=20261018-1',
-                'sha384-+hVSws1AapfVaEd+jvKe7s9kQCsbfzpmonxrPJq7lTgzTQSIPvgXcxrk6skkn3ja', () => !!window.NoticeModal))
-            .finally(() => { homeNoticeAssets = null; });
+        homeNoticeAssets = Promise.allSettled([
+            load('/shared/notice_attachments.js?v=1.0.0',
+                'sha384-qufMNGIkPv+F0178zTCPgHBx24P7R5gsfCL+a+Ml2+MgcKzifQA/xR/0Ea7BWKp2', () => !!window.NoticeAttachments),
+            load('/notice_modal.js?v=cf-77c4ee3ed73ee3a4842b9de4e709d86e',
+                'sha384-CrQykWFUb7mq4M1ntoMsT3kikAawLVs3p63R0sOTg0swMLl7dTvfrGjqisbvmP2b', () => !!window.NoticeModal)
+        ]).then(results => {
+            if (results.some(result => result.status === 'rejected')) throw Error('HOME_NOTICE_ASSET');
+        }).finally(() => { homeNoticeAssets = null; });
     }
     return homeNoticeAssets;
 }
 async function openHomeNotice(action, id) {
     const visit = ++homeNoticeVisit;
-    try { await homeVisualReady; await loadHomeNoticeAssets(); }
+    try { await Promise.all([homeVisualReady, loadHomeNoticeAssets()]); }
     catch (_) {
-        if (visit === homeNoticeVisit && !document.hidden) window.CoopDialog?.alert('공지사항을 불러오지 못했습니다. 다시 눌러 주세요.');
+        if (visit === homeNoticeVisit && !document.hidden) homeShowAlert('공지사항을 불러오지 못했습니다. 다시 눌러 주세요.');
         return;
     }
     if (visit === homeNoticeVisit && !document.hidden) return window.NoticeModal[action](id);
@@ -6508,7 +6526,7 @@ function openNoticeDetail(id) {
             let pfHtml = '';
             operatingPlants.forEach(p => {
                  // 이미지가 없으면 플레이스홀더 사용
-	                 const imgUrl = safeUrl(p.image_url) || 'https://via.placeholder.com/800x600?text=Solar+Plant';
+	                 const imgUrl = safeUrl(p.image_url);
 	                 const safePlantName = escapeHtml(p.name || '');
 	                 const safeCapacity = escapeHtml(getPublicPlantCapacityText(p));
 	                 const safeLocation = escapeHtml(p.location || '용인시');
@@ -6519,7 +6537,8 @@ function openNoticeDetail(id) {
 	                  <div class="col-lg-4 col-md-6 portfolio-item mb-4" data-aos="fade-up">
                     <div class="portfolio-wrap shadow-sm rounded overflow-hidden public-plant-card">
                       <div class="coop-plant-photo-frame">
-                        <img ${buildOptimizedImageAttrs(imgUrl,{width:640,detailCard:true})} class="coop-plant-photo" ${window.CoopPlantPresentation?.photoAttrs(p)||''} alt="${safePlantName}">
+                        ${imgUrl ? `<img ${buildOptimizedImageAttrs(imgUrl,{width:640,detailCard:true})} class="coop-plant-photo" ${window.CoopPlantPresentation?.photoAttrs(p)||''} alt="${safePlantName}">`
+                            : '<div class="activity-card-placeholder"><i class="bi bi-camera2" aria-hidden="true"></i></div>'}
 	                      </div>
 	                      <div class="portfolio-info p-3 bg-white">
 	                        <div class="mb-2">${typeBadge}</div>
@@ -6554,8 +6573,11 @@ function openPlantDetail(id, trigger = document.activeElement) {
 
     const imgEl = document.getElementById('plant-modal-img');
     window.CoopPlantPresentation?.applyPhoto(imgEl,p);
-    imgEl.dataset.originalSrc = safeUrl(p.image_url) || '';
-    imgEl.src = window.CoopDisplayImages?.display(safeUrl(p.image_url)) || safeUrl(p.image_url) || 'https://via.placeholder.com/800x400?text=No+Image';
+    const photo = safeUrl(p.image_url);
+    imgEl.dataset.originalSrc = photo || '';
+    imgEl.parentElement.hidden = !photo;
+    if (photo) imgEl.src = window.CoopDisplayImages?.display(photo) || photo;
+    else imgEl.removeAttribute('src');
     window.CoopHomeEnhancements?.bindPlant(p,url=>window.CoopDisplayImages?.display(url) || url);
 
     // 2) 리스트 구성 (동적으로 생성)

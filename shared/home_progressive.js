@@ -1,4 +1,4 @@
-/* Homepage demand loader v1.0.3. Public reads only; no persistence or Auth cache. */
+/* Homepage demand loader v1.0.4. Public reads only; no persistence or Auth cache. */
 (function (host) {
   'use strict';
   function create(options) {
@@ -143,7 +143,9 @@
     function start() {
       if (started || stopped) return;
       started = true;
-      if (options.eager) for (const job of jobs.values()) void load(job.key, true);
+      if (options.eager) {
+        for (const job of jobs.values()) if (!job.onDemand) void load(job.key, true);
+      }
       else {
         for (const job of jobs.values()) for (const node of [...nodes(job), ...boundaries(job)]) observer?.observe(node);
         host.addEventListener('scroll', scan, { passive: true });
