@@ -1,5 +1,5 @@
 /*
-Version: v1.0.19
+Version: v1.0.20
 Change: 2026-12-13 - Open only the latest requested public notice and load search on demand.
 */
 (function () {
@@ -378,10 +378,28 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
             btn.addEventListener('pointerdown', blurDismissTarget, true);
         });
 
+        // Bootstrap ignores hide() during the entrance transition. Keep the
+        // dismissal for this entrance only, including a quick return to list.
+        let dismissWhenShown = false;
+        function requestClose() {
+            if (modalEl.dataset.noticeShown || !modalEl.classList.contains('show')) return;
+            cancelRead();
+            dismissWhenShown = true;
+        }
+        modalEl.addEventListener('click', event => {
+            if (event.target.closest('[data-bs-dismiss="modal"]')) requestClose();
+        },true);
+        modalEl.addEventListener('keydown', event => {
+            if (event.key === 'Escape') requestClose();
+        },true);
         modalEl.addEventListener('show.bs.modal', () => {
+            dismissWhenShown = false;
             modalEl.removeAttribute('inert');
         });
-        modalEl.addEventListener('shown.bs.modal', () => { modalEl.dataset.noticeShown = '1'; });
+        modalEl.addEventListener('shown.bs.modal', () => {
+            modalEl.dataset.noticeShown = '1';
+            if (dismissWhenShown) bootstrap.Modal.getInstance(modalEl)?.hide();
+        });
 
         modalEl.addEventListener('hide.bs.modal', () => {
             delete modalEl.dataset.noticeShown;

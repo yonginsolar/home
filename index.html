@@ -2,7 +2,7 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.228
+Version: v1.0.229
 Change: 2026-12-13 - 소식 탭 지연 조회 및 공지 검색·상세 응답 처리, 빈 이미지 요청 정리.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
@@ -41,7 +41,7 @@ Change: 2026-12-13 - 소식 탭 지연 조회 및 공지 검색·상세 응답 �
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.228 | index.html');</script>
+<script>console.log('[Version] v1.0.229 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -6405,8 +6405,8 @@ function loadHomeNoticeAssets() {
         homeNoticeAssets = Promise.allSettled([
             load('/shared/notice_attachments.js?v=1.0.0',
                 'sha384-qufMNGIkPv+F0178zTCPgHBx24P7R5gsfCL+a+Ml2+MgcKzifQA/xR/0Ea7BWKp2', () => !!window.NoticeAttachments),
-            load('/notice_modal.js?v=cf-77c4ee3ed73ee3a4842b9de4e709d86e',
-                'sha384-CrQykWFUb7mq4M1ntoMsT3kikAawLVs3p63R0sOTg0swMLl7dTvfrGjqisbvmP2b', () => !!window.NoticeModal)
+            load('/notice_modal.js?v=cf-591fe543221ea14280acaacd8fbcf229',
+                'sha384-dRZcjZd7phCyWcA4SmzDxSNsl0+DWdaWAQBwzeDSlv7DlEFh1JPLwi+B2avsPpBK', () => !!window.NoticeModal)
         ]).then(results => {
             if (results.some(result => result.status === 'rejected')) throw Error('HOME_NOTICE_ASSET');
         }).finally(() => { homeNoticeAssets = null; });
