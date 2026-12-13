@@ -1,11 +1,12 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.68
-Change: 2026-12-13 - 실시간 투표율을 보고 있을 때만 갱신.
+Version: v1.0.69
+Change: 2026-12-13 - 후보 기호 입력 보존과 선거 조회 재시도.
 -->
 <html lang="ko" data-election-ui="admin" data-election-role="admin">
 <head>
+    <link rel="modulepreload" href="./AdminService.js?v=20261213-views" integrity="sha384-d83B+vStFgyvODoa4b4Hi/rt4U5m+fTjWYEnCZSqXjvwFVSRgTH0n3R+IBEcKeEC" crossorigin="anonymous">
   <script>window.__COOP_ROUTE_APP__='erp';</script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
@@ -19,7 +20,7 @@ Change: 2026-12-13 - 실시간 투표율을 보고 있을 때만 갱신.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>통합 선거 관리 시스템</title>
-    <script>console.log('[Version] v1.0.68 | admin.html');</script>
+    <script>console.log('[Version] v1.0.69 | admin.html');</script>
     <style>
         /* [수정] 박스 사이징 전역 적용 (검색창이 튀어나가는 문제 해결) */
 *, *::before, *::after {
@@ -310,7 +311,7 @@ Change: 2026-12-13 - 실시간 투표율을 보고 있을 때만 갱신.
 <div class="header-right">
     <span id="admin-email" style="font-weight:600; color:#374151; margin-right:15px; font-size:0.9rem;"></span>
     
-    <button class="btn btn-outline btn-sm" onclick="openElectionGateway()" style="margin-right: 5px;">
+    <button id="election-gateway" class="btn btn-outline btn-sm" onclick="openElectionGateway()" style="margin-right: 5px;">
         다른 선거
     </button>
 
@@ -374,6 +375,8 @@ Change: 2026-12-13 - 실시간 투표율을 보고 있을 때만 갱신.
                     <tbody id="candidate-list-body"></tbody>
                 </table>
                 </div>
+                <div id="missing-symbols"></div>
+                <div id="symbol-note" role="status" style="font-size:15px;overflow-wrap:anywhere"></div>
                <div style="margin-top: 1.5rem; display: flex; gap: 10px;">
                    <button onclick="assignRandomSymbols()" class="btn btn-warning" style="margin-right: 5px;">
     🎲 기호 자동 추첨 (미리보기)
@@ -464,12 +467,11 @@ Change: 2026-12-13 - 실시간 투표율을 보고 있을 때만 갱신.
         <div class="card">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                 <h3 style="margin:0;">📜 운영 로그</h3>
-                <button onclick="loadLogs()" class="btn btn-sm btn-outline" style="font-size:0.7rem;">새로고침</button>
+                <button id="refresh-logs" onclick="loadLogs()" class="btn btn-sm btn-outline" style="font-size:0.7rem;">새로고침</button>
             </div>
             <div id="audit-log-container" class="log-window">
                 <div class="log-entry">로그 로딩 중...</div>
             </div>
-            <p style="font-size:0.7rem; color:#999; margin-top:5px;">* 로그가 안 보이면 DB설정을 확인하세요.</p>
         </div>
     </div>
 </div>
@@ -746,7 +748,7 @@ function safeUrl(value) {
         return '';
     }
 }
-    import { AdminService } from './AdminService.js?v=20261213-clock';
+    import { AdminService, electionRead } from './AdminService.js?v=20261213-views';
     import { supabase, buildElectionVoteSummary, DISTRICT_VOTE_STATE } from './ElectionService.js?v=20261213-clock';
     import { planVoterAssignments, moveVoterAssignment, insertVoterAssignments } from './voter_assignment.js?v=20261124-1';
 
@@ -856,13 +858,14 @@ function safeUrl(value) {
     function clearCandidateDrafts() {
         candidateDetailEpoch++;newCandidateEpoch++;candidateDetailReady=false;candidateDetailContext=null;newCandidateOwner='';
         candidateDetailDrafts.clear();newCandidateDrafts.clear();detachNewCandidateFiles();
+        clearElectionViews();
         document.getElementById('cand-detail-body').replaceChildren();document.getElementById('cand-action-area').replaceChildren();
         restoreCandidateFields(newCandidateFields,newCandidateFields.map(()=>''));
         closeModalOverlay(document.getElementById('candidate-detail-modal'));closeModalOverlay(document.getElementById('add-candidate-modal'));
     }
     document.getElementById('cand-detail-body').addEventListener('input',rememberCandidateDetailDraft);
     for(const event of ['input','change'])document.getElementById('add-candidate-modal').addEventListener(event,()=>{newCandidateEpoch++;rememberNewCandidateDraft();});
-    window.addEventListener('beforeunload',event=>{rememberCandidateDetailDraft();rememberNewCandidateDraft();if(candidateDetailSaves.size||newCandidateSaves.size||candidateDetailDrafts.size||newCandidateDrafts.size){event.preventDefault();event.returnValue='';}});
+    window.addEventListener('beforeunload',event=>{rememberCandidateDetailDraft();rememberNewCandidateDraft();if(symbolSaving||symbolDrafts.size||candidateDetailSaves.size||newCandidateSaves.size||candidateDetailDrafts.size||newCandidateDrafts.size){event.preventDefault();event.returnValue='';}});
     let currentCoopId = null;
     let currentCoopName = '';
     let currentElectionVoteSummary = null;
@@ -912,7 +915,11 @@ function safeUrl(value) {
         addVoterViewVersion++;
         voterStatsRevision++;
         voterDetailRevision++;
-        voterStatsPending = null;
+        if(voterStatsPending){
+            voterStatsPending.controller.abort();
+            document.getElementById('voter-stats-list').textContent='조회를 중단했습니다. 새로고침으로 다시 확인해 주세요.';
+            voterStatsPending=null;
+        }
         voterDetailPending.clear();
     }
     window.addEventListener('pagehide', invalidateVoterReads);
@@ -1253,7 +1260,7 @@ function safeUrl(value) {
             )
                 .eq('election_id', currentElectionId)
                 .eq('status', 'APPROVED'),
-            service.getResults(currentElectionId).then(data => ({ data }))
+            electionRead(signal=>service.getTally(currentElectionId,signal)).then(data => ({ data }))
         ]);
 
         if (districtRes.error) throw districtRes.error;
@@ -2070,10 +2077,17 @@ function safeUrl(value) {
 /// [수정] 선거 선택 창 (데이터 검증 및 선택 로직 강화)
 // [최종 수정] 선거 선택 창 (로그 제거 / 클린 버전)
 // [최종 수정] 선거 선택 창 (상태 한글화 적용 버전)
+let electionGatewayPending=false;
 window.openElectionGateway = async () => {
+    if(electionGatewayPending)return;
+    const owner=candidateAuthUserId,coop=currentCoopId;
+    const button=document.getElementById('election-gateway');
+    electionGatewayPending=true;button.disabled=true;
+    const current=()=>candidateAuthUserId===owner&&coop===currentCoopId&&voterScreenVisible();
     try {
         // 1. 모든 선거 목록 가져오기
-        const elections = await service.getAllElections();
+        const elections = await electionRead(signal=>service.getAllElections(signal));
+        if(!current())return;
         
         if (!elections || elections.length === 0) {
             showAlert("생성된 선거가 없습니다. 설정 페이지로 이동합니다.");
@@ -2134,9 +2148,8 @@ window.openElectionGateway = async () => {
         }, false); 
 
     } catch (e) { 
-        console.error("선거 목록 로드 실패:", e);
-        showAlert("목록을 불러오지 못했습니다.");
-    }
+        if(current())showAlert("선거 목록을 불러오지 못했습니다. ‘다른 선거’에서 다시 확인해 주세요.");
+    } finally {electionGatewayPending=false;button.disabled=false;}
 };
 // End of openElectionGateway
 
@@ -2203,7 +2216,9 @@ window.openElectionGateway = async () => {
 
 // [수정됨] 선거 정보 로드 및 상세 일정 표시
     async function loadElectionInfo() {
-        const data = await service.getElectionInfo(currentElectionId);
+        const owner=candidateAuthUserId,coop=currentCoopId,id=currentElectionId;
+        const data = await electionRead(signal=>service.getElectionInfo(id,signal));
+        if(owner!==candidateAuthUserId||coop!==currentCoopId||id!==currentElectionId||data?.id!==id)throw Error('ELECTION_CHANGED');
         if(data.status!==currentElectionData?.status||data.id!==currentElectionData?.id
             ||data.vote_end_at!==currentElectionData?.vote_end_at){
             closeAttempt=null;
@@ -2409,12 +2424,12 @@ window.openElectionGateway = async () => {
 
     // [수정됨] 선거구 매핑 정보 로드 (관리용 필드 포함)
     async function loadDistrictsMap() {
-        const { data, error } = await scopeByTenant(
+        const { data, error } = await electionRead(signal=>scopeByTenant(
             supabase
                 .from('districts')
                 .select('id, name, code, vote_type, quota, is_common')
         )
-            .eq('election_id', currentElectionId);
+            .eq('election_id', currentElectionId).abortSignal(signal));
 
         if (error) throw error;
             
@@ -2430,10 +2445,12 @@ window.openElectionGateway = async () => {
     }
 
 // [수정됨] 유권자 현황 로드 (투표 여부 확인 및 통계 포함)
-window.loadVoterStats = () => {
+window.loadVoterStats = (force=false) => {
     const electionId = currentElectionId, coopId = currentCoopId;
     if (!electionId || !coopId || !voterScreenVisible()) return Promise.resolve();
-    if (voterStatsPending?.electionId === electionId && voterStatsPending.coopId === coopId) return voterStatsPending.promise;
+    if (!force && voterStatsPending?.electionId === electionId && voterStatsPending.coopId === coopId) return voterStatsPending.promise;
+    voterStatsPending?.controller.abort();
+    const controller=new AbortController();
     const revision = ++voterStatsRevision;
     const active = () => revision === voterStatsRevision && electionId === currentElectionId && coopId === currentCoopId && voterScreenVisible();
     const container = document.getElementById('voter-stats-list');
@@ -2441,17 +2458,17 @@ window.loadVoterStats = () => {
     const promise = (async () => {
         try {
             // 1. 유권자 목록 & 투표 기록 병렬 조회 (Promise.all)
-            const [voterRes, logRes] = await Promise.all([
+            const [voterRes, logRes] = await electionRead(signal=>Promise.all([
                 scopeByTenant(
                     supabase
                         .from('election_voters')
                         .select('member_no, district_id, member_uuid')
                 )
-                    .eq('election_id', electionId),
-                service.getParticipation(electionId).then(data => ({ data }))
-            ]);
+                    .eq('election_id', electionId).abortSignal(signal),
+                service.getParticipation(electionId,signal).then(data => ({ data }))
+            ]),controller);
 
-        if(voterRes.error) throw voterRes.error;
+        if(voterRes.error || !Array.isArray(voterRes.data)) throw new Error('VOTERS_UNAVAILABLE');
         if(logRes.error) throw logRes.error;
         if (!active()) return;
 
@@ -2527,7 +2544,7 @@ window.loadVoterStats = () => {
         container.innerHTML = '<p style="color:red; font-size:0.8rem;">현황을 불러오지 못했습니다. 새로고침 버튼으로 다시 시도해 주세요.</p>';
     }
     })().finally(() => { if (voterStatsPending?.promise === promise) voterStatsPending = null; });
-    voterStatsPending = {electionId, coopId, promise};
+    voterStatsPending = {electionId, coopId, promise, controller};
     return promise;
 };
 
@@ -2830,7 +2847,7 @@ async function updateVoterDistrict() {
         
         closeModalOverlay(document.getElementById('voter-detail-modal'));
         window.closeModal(); // 리스트 모달 닫기
-        loadVoterStats(); // 전체 현황 갱신
+        loadVoterStats(true); // 전체 현황 갱신
         
         await service.logAction(currentElectionId, 'VOTER_UPDATE', `유권자(${memberNo}) 선거구 변경 (작업자: ${currentUserEmail})`);
         loadLogs();
@@ -2863,7 +2880,7 @@ async function updateVoterDistrict() {
             
             closeModalOverlay(document.getElementById('voter-detail-modal'));
             window.closeModal();
-            loadVoterStats();
+            loadVoterStats(true);
 
             // [수정] 로그에 작업자 이메일 포함
             await service.logAction(currentElectionId, 'VOTER_DELETE', `유권자(${memberNo}) 명부 삭제 (작업자: ${currentUserEmail})`);
@@ -3437,7 +3454,7 @@ window.addVoterToElection = async (memberNo, memberName, memberUuid) => {
                 ? `유권자 지역구 변경: ${memberName}(${memberNo}) ${oldName} -> ${selectedName} (작업자: ${currentUserEmail})`
                 : `유권자 추가/반영: ${memberName}(${memberNo}) (작업자: ${currentUserEmail})`;
             window.closeAddVoterModal();
-            loadVoterStats();
+            loadVoterStats(true);
             try {
                 await service.logAction(scope.electionId, 'VOTER_ADD', logMessage);
                 if (scope.electionId === currentElectionId && scope.coopId === currentCoopId && authId === candidateAuthUserId) loadLogs();
@@ -3445,7 +3462,7 @@ window.addVoterToElection = async (memberNo, memberName, memberUuid) => {
         } catch (error) {
             if (current()) {
                 showAlert((moved ? '지역구는 변경됐습니다. ' : '') + (error?.message || '명부 반영 결과를 확인하지 못했습니다.'));
-                if (wrote) loadVoterStats();
+                if (wrote) loadVoterStats(true);
             }
         } finally {
             addVoterAssignmentPending = false;
@@ -3455,9 +3472,82 @@ window.addVoterToElection = async (memberNo, memberName, memberUuid) => {
     // -----------------------------------------------------------
     // [6] 기타 기존 함수 (후보, 심사, 기호 등 - 유지)
     // -----------------------------------------------------------
-async function loadCandidates() {
-        cachedCandidates = await service.getCandidates(currentElectionId);
-        if (!Array.isArray(cachedCandidates)) cachedCandidates = [];
+    const symbolDrafts=new Map();
+    let symbolSaving=false, candidateListReady=false, candidateListRead=null, drawingSymbols=false;
+    const symbolText=value=>String(value??'');
+    const symbolNotice=text=>{document.getElementById('symbol-note').textContent=text;};
+    function symbolControls(){
+        for(const fn of ['saveSymbols','assignRandomSymbols','finalizeNomination']){
+            const button=document.querySelector('button[onclick="'+fn+'()"]');
+            if(button)button.disabled=!candidateListReady||symbolSaving||drawingSymbols;
+        }
+        document.querySelectorAll('.input-symbol').forEach(input=>input.disabled=symbolSaving||drawingSymbols);
+    }
+    function clearElectionViews(){
+        symbolDrafts.clear();candidateListReady=false;cachedCandidates=[];
+        candidateListRead?.abort();candidateListRead=null;
+        logRead?.abort();logRead=null;resultRead?.abort();resultRead=null;
+        invalidateVoterReads();
+        for(const id of ['candidate-list-body','candidate-filter-tabs','candidate-district-summary','audit-log-container','voter-stats-list','result-chart','symbol-note','missing-symbols'])document.getElementById(id)?.replaceChildren();
+        symbolControls();
+    }
+    function recordSymbol(input){
+        const id=input.dataset.id, row=cachedCandidates.find(c=>String(c.id)===id);
+        if(!row||row.status!=='APPROVED')return;
+        if(input.value===symbolText(row.symbol))symbolDrafts.delete(id);
+        else symbolDrafts.set(id,{value:input.value,original:row.symbol,name:row.name});
+        input.style.backgroundColor=symbolDrafts.has(id)?'#fff3cd':'';
+        const hint=input.closest('td').querySelector('[data-symbol-conflict]');
+        if(hint)hint.remove();
+    }
+    document.getElementById('candidate-list-body').addEventListener('input',e=>{
+        if(e.target.matches('.input-symbol')&&!symbolSaving&&!drawingSymbols)recordSymbol(e.target);
+    });
+    function updateSymbolRows(){
+        for(const row of cachedCandidates){
+            const id=String(row.id),draft=symbolDrafts.get(id);
+            if(draft&&row.status==='APPROVED'&&draft.value===symbolText(row.symbol))symbolDrafts.delete(id);
+        }
+        const box=document.getElementById('missing-symbols');
+        box.replaceChildren();
+        for(const [id,draft] of symbolDrafts){
+            if(cachedCandidates.some(c=>String(c.id)===id&&c.status==='APPROVED'))continue;
+            const item=document.createElement('div'),reset=document.createElement('button');
+            item.textContent=(draft.name||'후보')+' · 승인 목록에서 제외됨 · 미저장 기호 '+(draft.value||'없음')+' ';
+            reset.type='button';reset.className='btn btn-outline';reset.textContent='이 초안 지우기';
+            reset.onclick=()=>{if(!symbolSaving&&candidateListReady&&symbolDrafts.get(id)===draft){symbolDrafts.delete(id);item.remove();}};
+            item.append(reset);box.append(item);
+        }
+    }
+    async function loadCandidates() {
+        const owner=candidateDraftKey('list');
+        if(!owner)return;
+        candidateListRead?.abort();
+        const op=candidateListRead=new AbortController();
+        const current=()=>candidateListRead===op&&owner===candidateDraftKey('list');
+        const body=document.getElementById('candidate-list-body');
+        candidateListReady=false;cachedCandidates=[];symbolControls();
+        document.getElementById('missing-symbols').replaceChildren();
+        for(const id of ['stat-total','stat-pending','stat-approved','stat-rejected'])document.getElementById(id).textContent='—';
+        document.getElementById('candidate-filter-tabs').replaceChildren();
+        document.getElementById('candidate-district-summary').replaceChildren();
+        body.innerHTML='<tr><td colspan="5">후보자를 불러오고 있습니다.</td></tr>';
+        try{
+            const rows=await electionRead(signal=>service.getCandidates(currentElectionId,signal),op);
+            if(!current())return;
+            cachedCandidates=rows;
+            updateSymbolRows();
+            renderCandidates();
+            candidateListReady=true;
+        }catch{
+            if(!current())return;
+            body.innerHTML='<tr><td colspan="5">후보자를 불러오지 못했습니다. <button type="button" class="btn btn-outline">다시 확인</button></td></tr>';
+            body.querySelector('button').onclick=()=>{if(owner===candidateDraftKey('list'))void loadCandidates();};
+        }finally{
+            if(current()){candidateListRead=null;symbolControls();}
+        }
+    }
+    function renderCandidates() {
 
         const approvedCandidates = cachedCandidates.filter(
             (candidate) => String(candidate?.status || '').toUpperCase() === 'APPROVED'
@@ -3582,7 +3672,8 @@ async function loadCandidates() {
             const dName = cachedDistricts[candidate.district_id] || candidate.districts?.name || '-';
             const safeDistrict = escapeHtml(dName);
             const safeName = escapeHtml(candidate.name || '');
-            const safeSymbol = escapeHtml(candidate.symbol || '');
+            const draft=symbolDrafts.get(String(candidate.id));
+            const safeSymbol = escapeHtml(draft?.value??symbolText(candidate.symbol));
             const safeCandidateIdJs = escapeJsString(candidate.id || '');
             const safeCandidateIdAttr = escapeHtml(candidate.id || '');
             const statusBadge = getCandidateStatusBadgeHtml(candidate.status);
@@ -3608,8 +3699,18 @@ async function loadCandidates() {
                 <td>${statusBadge}</td>
                 <td>${candidate.status === 'APPROVED' ? `<input type="text" class="input-symbol" data-id="${safeCandidateIdAttr}" value="${safeSymbol}" style="width:50px; text-align:center;">` : '-'}</td>
             `;
+            if(draft&&candidate.status==='APPROVED'){
+                const input=tr.querySelector('.input-symbol');
+                input.style.backgroundColor='#fff3cd';
+                if(symbolText(draft.original)!==symbolText(candidate.symbol)){
+                    const hint=document.createElement('div');hint.dataset.symbolConflict='';
+                    hint.textContent='현재 저장값: '+(symbolText(candidate.symbol)||'미지정');
+                    input.parentElement.append(hint);
+                }
+            }
             tbody.appendChild(tr);
         });
+        symbolControls();
     }
 
     window.setCandidateFilter = (filterKey = 'all') => {
@@ -3943,14 +4044,26 @@ async function loadCandidates() {
     };
 // [신규] 기호 랜덤 추첨 및 화면 반영 함수 (DB 저장 안함, 프리뷰 용도)
 window.assignRandomSymbols = async () => {
+    if(!candidateListReady||symbolSaving||drawingSymbols)return;
+    const owner=candidateDraftKey('draw'), base=cachedCandidates;
     // 1. 사전 경고
     if (!await showConfirm("비례대표(찬/반)를 제외한 모든 지역구 후보의 기호를\n무작위로 추첨하여 화면에 표시하시겠습니까?\n\n(주의: 기존에 입력된 기호가 덮어씌워집니다. 저장은 되지 않습니다.)")) {
         return;
     }
 
+    if(owner!==candidateDraftKey('draw')||base!==cachedCandidates||symbolSaving||drawingSymbols)return;
     try {
         // 2. 현재 등록된 후보자 전체 가져오기 (데이터 정확성을 위해 재조회)
-        const candidates = await service.getCandidates(currentElectionId);
+        drawingSymbols=true;symbolControls();
+        const candidates=await electionRead(signal=>service.getCandidates(currentElectionId,signal));
+        if(owner!==candidateDraftKey('draw')||base!==cachedCandidates||!voterScreenVisible())return;
+        const signature=rows=>JSON.stringify(rows.map(c=>[c.id,c.status,c.district_id,c.symbol]).sort());
+        if(signature(candidates)!==signature(base)){
+            await loadCandidates();
+            if(owner===candidateDraftKey('draw'))showAlert('후보 목록이 바뀌었습니다. 최신 목록을 확인한 뒤 다시 추첨해 주세요.');
+            return;
+        }
+        window.setCandidateFilter('all');
 
         // 3. 비례대표(is_common=true) 선거구 ID 찾기
         // (districtList는 init 함수 실행 시 로드된 전역 변수를 활용)
@@ -3992,6 +4105,7 @@ window.assignRandomSymbols = async () => {
                 
                 if (inputEl) {
                     inputEl.value = symbolNum;
+                    recordSymbol(inputEl);
                     // 변경됨을 시각적으로 알림 (노란색 배경 깜빡임 효과 등)
                     inputEl.style.backgroundColor = '#fff3cd'; 
                     inputEl.style.transition = 'background 0.5s';
@@ -4004,8 +4118,8 @@ window.assignRandomSymbols = async () => {
 
     } catch (e) {
         console.error(e);
-        showAlert("기호 추첨 중 오류가 발생했습니다: " + e.message);
-    }
+        if(owner===candidateDraftKey('draw'))showAlert('후보를 불러오지 못했습니다. 다시 시도해 주세요.');
+    }finally{drawingSymbols=false;if(owner===candidateDraftKey('draw'))symbolControls();}
 }; // End of assignRandomSymbols
     
     // [신규] 승인 처리 로직 (직접 DB 업데이트)
@@ -4102,30 +4216,52 @@ window.reviewCand = async (id, decision, name) => {
     };
 
 window.saveSymbols = async () => {
-        if (!ensureTenantContext('후보 기호 저장')) return;
-        const inputs = document.querySelectorAll('.input-symbol');
-        const electionId=currentElectionId,actor=candidateAuthUserId,coop=currentCoopId;
-        let count = 0;
-        for (const input of inputs) {
-            if (input.value) {
-                const value=input.value;
-                await service.updateSymbol(input.dataset.id, value);
-                if(electionId!==currentElectionId || actor!==candidateAuthUserId || coop!==currentCoopId)return;
-                if(input.isConnected && input.value===value)window.ErpWorkspaceResume.checkpoint(input);
+        if (!candidateListReady||symbolSaving||drawingSymbols||!ensureTenantContext('후보 기호 저장'))return;
+        const owner=candidateDraftKey('symbols');
+        const visible=[...document.querySelectorAll('#candidate-list-body .input-symbol')];
+        const changes=visible.map(input=>({input,id:input.dataset.id,draft:symbolDrafts.get(input.dataset.id)})).filter(item=>item.draft);
+        if(!changes.length){symbolNotice(symbolDrafts.size?'다른 선거구에 저장하지 않은 기호가 있습니다.':'변경한 기호가 없습니다.');return;}
+        if(changes.some(({draft})=>!draft.value.trim())){symbolNotice('빈 기호를 확인해 주세요.');return;}
+        const current=()=>owner&&owner===candidateDraftKey('symbols');
+        let count=0,problem='';
+        symbolSaving=true;symbolControls();symbolNotice('변경한 기호를 저장하고 있습니다.');
+        try{
+            for(const {input,id,draft} of changes){
+                if(!current())return;
+                const row=cachedCandidates.find(c=>String(c.id)===id);
+                if(!candidateListReady||!row||row.status!=='APPROVED'||symbolText(row.symbol)!==symbolText(draft.original)){
+                    problem='다른 곳에서 바뀐 기호는 저장하지 않았습니다. 현재 저장값을 확인한 뒤 다시 입력해 주세요.';break;
+                }
+                let saved;
+                try {
+                    saved=await electionRead(signal=>service.updateSymbol(id,draft.value,currentElectionId,draft.original,signal));
+                }catch{
+                    problem='저장 결과를 확인하지 못했습니다. 최신 기호를 다시 조회합니다.';break;
+                }
+                if(!current())return;
+                if(!saved||String(saved.id)!==id){
+                    problem='다른 곳에서 바뀐 기호는 저장하지 않았습니다. 현재 저장값을 확인한 뒤 다시 입력해 주세요.';break;
+                }
+                row.symbol=saved.symbol;
+                if(symbolDrafts.get(id)===draft)symbolDrafts.delete(id);
+                if(input.isConnected)window.ErpWorkspaceResume.checkpoint(input);
                 count++;
             }
-        }
-        showAlert(`${count}건 저장 완료`);
-        
-        // [수정] 로그에 작업자 이메일 추가
-        await service.logAction(currentElectionId, 'SYMBOL_UPDATE', `기호 ${count}건 저장 (작업자: ${currentUserEmail})`);
-        
-        loadCandidates();
-        loadLogs(); // 로그 즉시 갱신을 위해 추가
+            if(!current())return;
+            symbolNotice(problem||count+'건 저장 완료');
+            if(count)void service.logAction(currentElectionId,'SYMBOL_UPDATE','기호 '+count+'건 저장 (작업자: '+currentUserEmail+')')
+                .then(()=>{if(current())void loadLogs();}).catch(()=>{if(current())symbolNotice('기호 저장 완료 · 운영 로그 기록을 확인해 주세요.');});
+            await loadCandidates();
+            if(!current())return;
+            if(problem&&candidateListReady&&!changes.some(({id})=>symbolDrafts.has(id)))problem='저장된 기호가 입력값과 일치합니다.';
+            const remaining=symbolDrafts.size?' · 미저장 '+symbolDrafts.size+'건':'';
+            symbolNotice((problem||count+'건 저장 완료')+remaining);
+            if(!problem)showAlert(count+'건 저장 완료'+remaining);
+        }finally{symbolSaving=false;if(current())symbolControls();}
     };
 // [신규] 후보 확정 및 다음 단계(READY) 이동 로직
 window.finalizeNomination = async () => {
-    if (!ensureTenantContext('후보 확정')) return;
+    if (!candidateListReady||symbolSaving||drawingSymbols||!ensureTenantContext('후보 확정')) return;
     // 1. 안전장치: 대기 중인 후보가 있는지 통계 값으로 확인
     const pendingCount = parseInt(document.getElementById('stat-pending').innerText || '0');
     
@@ -4317,10 +4453,19 @@ window.finalizeNomination = async () => {
         window.open(`vote_login.html?id=${currentElectionId}&portal=1`, '_blank');
     };
 
+    let logRead=null, resultRead=null;
     window.loadLogs = async () => {
-        const logs = await service.getLogs(currentElectionId);
-        const container = document.getElementById('audit-log-container');
-        container.innerHTML = '';
+        const owner=candidateDraftKey('logs');
+        if(!owner)return;
+        logRead?.abort();
+        const op=logRead=new AbortController();
+        const container=document.getElementById('audit-log-container'),button=document.getElementById('refresh-logs');
+        const current=()=>op===logRead&&owner===candidateDraftKey('logs');
+        container.textContent='로그를 불러오고 있습니다.';button.disabled=true;
+        try {
+        const logs=await electionRead(signal=>service.getLogs(currentElectionId,signal),op);
+        if(!current())return;
+        container.textContent=logs.length?'':'등록된 운영 로그가 없습니다.';
         logs.forEach(log => {
             const div = document.createElement('div');
             div.className = 'log-entry';
@@ -4334,6 +4479,9 @@ window.finalizeNomination = async () => {
             div.innerHTML = `<span class="log-time">${logTime}</span> <strong>${safeAction}</strong> ${safeDetails}`;
             container.appendChild(div);
         });
+        }catch{
+            if(current())container.textContent='운영 로그를 불러오지 못했습니다. 새로고침으로 다시 확인해 주세요.';
+        }finally{if(current()){logRead=null;button.disabled=false;}}
     };
 
     async function updateLiveStats(manual=false) {
@@ -4410,35 +4558,28 @@ window.finalizeNomination = async () => {
     }
 // [최종 수정] 개표 결과 집계 (quota 및 vote_type 스키마 완벽 반영)
     window.loadElectionResults = async () => {
+        if (resultRead) return;
+        const owner=candidateDraftKey('tally'), id=currentElectionId;
+        if(!owner)return;
+        const op=resultRead=new AbortController();
+        const current=()=>resultRead===op&&owner===candidateDraftKey('tally');
         const resultChartDiv = document.getElementById('result-chart');
         resultChartDiv.innerHTML = '<div style="text-align:center; padding:20px;">🗳️ 개표 데이터를 분석 중입니다...</div>';
 
         try {
             // 1. 정확한 스키마로 데이터 조회 (quota, vote_type 포함)
-            const [distRes, candRes, ballotRes] = await Promise.all([
-                scopeByTenant(
-                    supabase
-                        .from('districts')
-                        .select('id, name, is_common, quota, vote_type')
-                )
-                    .eq('election_id', currentElectionId),
-                scopeByTenant(
-                    supabase
-                        .from('candidates')
-                        .select('*')
-                )
-                    .eq('election_id', currentElectionId)
-                    .eq('status', 'APPROVED'),
-                service.getResults(currentElectionId).then(data => ({ data }))
-            ]);
-
-            if (distRes.error) throw distRes.error;
-            if (candRes.error) throw candRes.error;
-            if (ballotRes.error) throw ballotRes.error;
-
-            const districts = distRes.data;
-            const candidates = candRes.data;
-            const ballots = ballotRes.data;
+            const [distRes,candRes,ballots]=await electionRead(signal=>Promise.all([
+                scopeByTenant(supabase.from('districts').select('id, name, is_common, quota, vote_type'))
+                    .eq('election_id',id).abortSignal(signal),
+                scopeByTenant(supabase.from('candidates').select('id, name, district_id, symbol, status'))
+                    .eq('election_id',id).eq('status','APPROVED').abortSignal(signal),
+                service.getTally(id,signal)
+            ]),op);
+            if(!current())return;
+            const districts=distRes.data, candidates=candRes.data;
+            if(distRes.error||candRes.error||!Array.isArray(districts)||!Array.isArray(candidates)){
+                throw new Error('TALLY_LIST_UNAVAILABLE');
+            }
 
             let html = '';
 
@@ -4454,7 +4595,7 @@ window.finalizeNomination = async () => {
                 html += `<div style="margin-bottom: 30px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
                             <div style="background: #f9fafb; padding: 12px 15px; border-bottom: 1px solid #e5e7eb; display:flex; justify-content:space-between; align-items:center;">
                                 <div>
-                                    <span style="font-weight: bold; font-size: 1.1rem; color:#374151;">📍 ${dist.name}</span>
+                                    <span style="font-weight: bold; font-size: 1.1rem; color:#374151;">📍 ${escapeHtml(dist.name)}</span>
                                     <span style="font-size: 0.8rem; background:#e0f2fe; color:#0369a1; padding:2px 6px; border-radius:4px; margin-left:5px;">
                                         ${isBinary ? '찬반 투표' : `${quota}인 선출`}
                                     </span>
@@ -4520,7 +4661,7 @@ window.finalizeNomination = async () => {
                     distCands.forEach(winner => {
                         html += `
                             <div style="background: white; padding: 10px 20px; border-radius: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #bbf7d0;">
-                                <div style="font-weight: bold; color: #374151;">${winner.name}</div>
+                                <div style="font-weight: bold; color: #374151;">${escapeHtml(winner.name)}</div>
                             </div>`;
                     });
                     html += `</div></div>`;
@@ -4566,8 +4707,8 @@ window.finalizeNomination = async () => {
                         html += `<tr style="border-bottom: 1px solid #f3f4f6; ${rowBg}">
                                     <td style="padding:10px; text-align:center;">${rankIcon}</td>
                                     <td style="padding:10px;">
-                                        <div style="font-weight:bold;">${isWinner ? '👑 ' : ''}${r.name}</div>
-                                        <div style="font-size:0.75rem; color:#9ca3af;">기호 ${r.symbol || '-'}</div>
+                                        <div style="font-weight:bold;">${isWinner ? '👑 ' : ''}${escapeHtml(r.name)}</div>
+                                        <div style="font-size:0.75rem; color:#9ca3af;">기호 ${escapeHtml(r.symbol || '-')}</div>
                                     </td>
                                     <td style="padding:10px; text-align:right;">${r.count}</td>
                                     <td style="padding:10px; text-align:right;">${r.percent}%</td>
@@ -4589,9 +4730,12 @@ window.finalizeNomination = async () => {
             if(html === '') html = '<div style="text-align:center; padding:30px; color:#999;">표시할 선거구 정보가 없습니다.</div>';
             resultChartDiv.innerHTML = html;
 
-        } catch (e) {
-            console.error(e);
-            resultChartDiv.innerHTML = `<div style="color:#dc2626; text-align:center; padding:20px;">개표 오류: ${escapeHtml(e.message)}</div>`;
+        } catch {
+            if(!current())return;
+            resultChartDiv.innerHTML='<div role="alert">개표 결과를 불러오지 못했습니다. <button type="button" class="btn btn-outline">다시 확인</button></div>';
+            resultChartDiv.querySelector('button').onclick=()=>{if(owner===candidateDraftKey('tally'))void loadElectionResults();};
+        } finally {
+            if(resultRead===op)resultRead=null;
         }
     };
     window.closeAddCandidateModal = () => {
@@ -4937,6 +5081,7 @@ window.executeCandidateRegister = async () => {
 if(window.frameElement)new MutationObserver(()=>{if(window.frameElement.hidden)suspendCandidateEditors();}).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
 window.addEventListener('pagehide',suspendCandidateEditors);
 window.init = init; // module scope export
+    symbolControls();
     init();
 </script>
 </body>

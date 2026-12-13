@@ -1,11 +1,12 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.26
-Change: 2026-12-03 - Open election setup and roster from the selected election.
+Version: v1.0.27
+Change: 2026-12-13 - 선거 목록 조회 실패와 빈 목록 구분.
 -->
 <html lang="ko" data-election-ui="admin_setup" data-election-role="admin">
 <head>
+    <link rel="modulepreload" href="./AdminService.js?v=20261213-views" integrity="sha384-d83B+vStFgyvODoa4b4Hi/rt4U5m+fTjWYEnCZSqXjvwFVSRgTH0n3R+IBEcKeEC" crossorigin="anonymous">
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script data-election-term-boot>window.__COOP_ROUTE_APP__='erp';</script>
@@ -21,7 +22,7 @@ Change: 2026-12-03 - Open election setup and roster from the selected election.
     <meta name="election-term-version" content="1.1.0">
     <link rel="modulepreload" href="/vote/election_term.js?v=1.1.0" integrity="sha384-jO+llWE0vA0SmVki/uznt+LVFTYVYgDRHfP3nSN1GkYUnlgE39tn58cAsw58jLNt" crossorigin="anonymous">
     <link rel="modulepreload" href="/vote/election_term_planner.js?v=1.0.2" integrity="sha384-5ntbPvSwWChjLB0UPSeXH60paWFAK8CikRLl4+0DYbBm1yYNM33GmpFI1WVx3ogq" crossorigin="anonymous">
-    <script>console.log('[Version] v1.0.26 | admin_setup.html');</script>
+    <script>console.log('[Version] v1.0.27 | admin_setup.html');</script>
 
 <style>
     /* [기본 변수] */
@@ -436,7 +437,7 @@ function escapeJsString(value) {
         .replace(/\r/g, '\\r')
         .replace(/\n/g, '\\n');
 }
-    import { AdminService } from './AdminService.js?v=20261213-clock';
+    import { AdminService, electionRead } from './AdminService.js?v=20261213-views';
     import { supabase } from './ElectionService.js?v=20261213-clock';
     /* election-term:start */
     import { readElectionTerm, showElectionTermHelp, createElectionTermEditor, sameElectionTermPlan } from './election_term.js?v=1.1.0';
@@ -1509,10 +1510,28 @@ function clearDistrictInputs() {
     // ----------------------------------------------------------------
 
 // [수정] 대시보드 로드 (삭제 버튼 추가됨)
+    let electionListRead = null;
     async function loadDashboard() {
-        const elections = await adminService.getAllElections();
         const activeContainer = document.getElementById('active-list');
         const timelineContainer = document.getElementById('history-timeline');
+        electionListRead?.abort();
+        const op = electionListRead = new AbortController(), owner=districtSaveIdentity, coop=currentCoopId;
+        const current=()=>electionListRead===op && owner===districtSaveIdentity && coop===currentCoopId;
+        timelineContainer.replaceChildren();
+        activeContainer.textContent='선거 목록을 불러오고 있습니다.';
+        let elections;
+        try {
+            elections=await electionRead(signal=>adminService.getAllElections(signal),op);
+            if(!current())return;
+        } catch {
+            if(!current())return;
+            activeContainer.textContent='선거 목록을 불러오지 못했습니다. ';
+            const retry=document.createElement('button');
+            retry.type='button'; retry.className='btn-control';retry.textContent='다시 확인';
+            retry.onclick=()=>{if(owner===districtSaveIdentity&&coop===currentCoopId)void loadDashboard();};
+            activeContainer.append(retry);
+            return;
+        } finally {if(electionListRead===op)electionListRead=null;}
 
         activeContainer.innerHTML = '';
         timelineContainer.innerHTML = '';
@@ -1790,7 +1809,7 @@ window.resumeSetup = async (el) => {
             // 데이터 로드 시작
             const targetId=new URLSearchParams(location.search).get('id');
             if(window.VoteAdminNavigation.validId(targetId)){
-                const {data,error}=await scopeByTenant(supabase.rpc('list_timed_elections').select('*')).eq('id',targetId).maybeSingle();
+                const {data,error}=await electionRead(signal=>scopeByTenant(supabase.rpc('list_timed_elections').select('*')).eq('id',targetId).abortSignal(signal).maybeSingle()).catch(()=>({error:true}));
                 if(data && !error)await window.resumeSetup(data);
                 else {
                     window.showAlert('선거를 불러오지 못했습니다.');
