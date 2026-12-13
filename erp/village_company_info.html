@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: v1.1.8 -->
+<!-- Version: v1.1.9 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -15,15 +15,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>마을 기본정보</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
   <link rel="stylesheet" href="./erp_theme.css?v=1.1.1">
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
-<script src="../shared/member_capital.js?v=20261008-3"></script>
-<script src="../shared/coop_logo_upload.js?v=1.1.0"></script>
-<script src="../shared/coop_favicon_field.js?v=1.0.1"></script>
-<script src="member_capital_settings.js?v=20261010-2-uimodal-20261013-1"></script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+<script src="/shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
+<script src="/shared/coop_logo_upload.js?v=cf-be16b51e7a5a7f26df68dcb28f53577a" integrity="sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK" crossorigin="anonymous"></script>
+<script src="/shared/coop_favicon_field.js?v=cf-a51de2881343f61b87eb1f36a93b7909" integrity="sha384-AOj0Mu1FmXPLQf8LZQowTXOCIsE4s6g3PYVKGvWdRqEwMMMB9ORa+sQ1+lUTiwZl" crossorigin="anonymous"></script>
+<script src="member_capital_settings.js?v=cf-86f7233549e06dc77376c34f5440ac58" integrity="sha384-ShBwX3mN4iV5bPDLTWoofzzeUR5r+qy1I+mCVLCBIabkwjuogt+aZMYxQnv00MPp" crossorigin="anonymous"></script>
+<script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script src="./erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
   <style>
     body{padding:24px;background:#f8fafc;word-break:keep-all}
@@ -104,7 +104,40 @@
     let profileRevision = null;
     const profileKeys = ['company_name','chairman_name','bizNum','company_address','estDate','company_contact_name','company_contact_phone','company_contact_email',...invoiceProfileKeys];
     let invoiceProfileReady = false;
-    let invoiceProfileBaseline = {};
+    const depositFields = ['bank', 'account', 'holder'];
+    const depositKey = key => 'member_capital_deposit_' + key;
+    const deposit = source => Object.fromEntries(depositFields.map(key => [key, String(source[depositKey(key)] ?? '').trim()]));
+    const matches = (actual, expected) => !!actual && Object.keys(expected).every(key =>
+      Object.hasOwn(actual, key) && String(actual[key] ?? '').trim() === expected[key]);
+    let profileBaseline, depositBaseline, brandingRevision, sealBaseline, ready = false;
+    let capitalRun = null, sealGeneration = 0;
+    const conflict = '다른 화면에서 설정을 변경했습니다. 현재 입력은 유지했습니다. 최신 정보를 확인해 주세요.';
+    async function within(job) {
+      const controller = new AbortController();
+      let timer;
+      try {
+        const task = typeof job.abortSignal === 'function' ? job.abortSignal(controller.signal) : job;
+        return await Promise.race([task, new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error('응답이 지연되고 있습니다. 다시 시도해 주세요.'));
+            controller.abort();
+          }, 10000);
+        })]);
+      } finally { clearTimeout(timer); }
+    }
+    async function result(query) {
+      const {data,error} = await within(query);
+      if (error) throw error;
+      if (data == null) throw new Error('조회 결과를 확인할 수 없습니다.');
+      return data;
+    }
+    function retryAt(target, message, action) {
+      target.replaceChildren(document.createTextNode(message + ' '));
+      const retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'btn btn-sm btn-outline-primary'; retry.textContent = '다시 시도';
+      retry.onclick = () => { retry.disabled = true; void action(); };
+      target.append(retry);
+    }
     let saving = false;
     let imagePaths = { seal_url: '', logo_horizontal_url: '' };
     let previewObjectUrls = { sealFile: '', logoFile: '' };
@@ -133,21 +166,23 @@
         throw new Error('이미지는 PNG·JPG·WebP 형식으로 5MB 이하만 등록할 수 있습니다.');
       }
     }
-    function previewSelectedFile(inputId, previewId, emptyLabel) {
+    function previewSelectedFile(inputId, previewId) {
       const input = document.getElementById(inputId);
       const file = input.files?.[0];
-      if (previewObjectUrls[inputId]) URL.revokeObjectURL(previewObjectUrls[inputId]);
-      previewObjectUrls[inputId] = '';
+      if (inputId === 'sealFile') sealGeneration++;
+      discardPreview(inputId);
+      const restore = () => inputId === 'sealFile' ? refreshSeal() : refreshLogo();
       try {
         validateImageFile(file);
         if (!file) {
-          showImagePreview(previewId, '', emptyLabel);
+          void restore();
           return;
         }
         previewObjectUrls[inputId] = URL.createObjectURL(file);
-        showImagePreview(previewId, previewObjectUrls[inputId], emptyLabel);
+        showImagePreview(previewId, previewObjectUrls[inputId], '');
       } catch (error) {
         input.value = '';
+        void restore();
         showStatus(error.message, 'warning');
       }
     }
@@ -186,59 +221,84 @@
       if (error) throw error;
       return path;
     }
-    async function refreshStoredPreviews() {
-      const sealPath = String(imagePaths.seal_url || '').trim();
-      if (sealPath) {
-        if (/^https:\/\//i.test(sealPath)) {
-          showImagePreview('sealPreview', sealPath, '등록된 직인이 없습니다.');
-        } else {
-          const { data, error } = await client.storage.from('attachments').createSignedUrl(sealPath, 900);
-          if (error) throw error;
-          showImagePreview('sealPreview', data.signedUrl, '등록된 직인이 없습니다.');
-        }
-      } else {
-        showImagePreview('sealPreview', '', '등록된 직인이 없습니다.');
+    const stagedSeals = new WeakMap();
+    async function stageSeal(file) {
+      if (!stagedSeals.has(file)) {
+        const job = uploadImageIfSelected('sealFile', 'company-seals', 1200);
+        stagedSeals.set(file, job);
+        job.catch(() => stagedSeals.delete(file));
       }
-      const logoPath = String(imagePaths.logo_horizontal_url || '').trim();
-      const logoUrl = logoPath
-        ? (/^https:\/\//i.test(logoPath) ? logoPath : client.storage.from('assets').getPublicUrl(logoPath).data.publicUrl)
-        : '';
-      showImagePreview('logoPreview', logoUrl, '등록된 로고가 없습니다.');
+      return within(stagedSeals.get(file));
+    }
+    async function refreshSeal() {
+      const run = ++sealGeneration;
+      const target = document.getElementById('sealPreview');
+      const path = imagePaths.seal_url;
+      const current = () => run === sealGeneration && !document.getElementById('sealFile').files?.length;
+      if (!current()) return;
+      if (!path) { target.textContent = '등록된 직인이 없습니다.'; return; }
+      target.textContent = '직인을 불러오는 중입니다.';
+      try {
+        const url = /^https:\/\//i.test(path) ? path :
+          (await result(client.storage.from('attachments').createSignedUrl(path, 900))).signedUrl;
+        if (!current()) return;
+        if (!url) throw Error('SEAL_UNAVAILABLE');
+        showImagePreview('sealPreview', url, '');
+        target.querySelector('img').onerror = () => {
+          if (current()) retryAt(target, '직인을 불러오지 못했습니다.', refreshSeal);
+        };
+      } catch (_) {
+        if (current()) retryAt(target, '직인을 불러오지 못했습니다.', refreshSeal);
+      }
+    }
+    function refreshLogo() {
+      const path = imagePaths.logo_horizontal_url;
+      const url = !path || /^https:\/\//i.test(path) ? path : client.storage.from('assets').getPublicUrl(path).data.publicUrl;
+      showImagePreview('logoPreview', url, '등록된 로고가 없습니다.');
     }
     function renderShareSummary() {
       const target = document.getElementById('shareSummary');
       const unit = Number(ERPNumberInput.raw(document.getElementById('member_export_share_unit_amount').value));
-      if (!capitalSummary) {
-        target.textContent = '출자금 현황을 조회할 수 없습니다.';
+      if (capitalRun) { target.textContent = '조회 중'; return; }
+      if (!capitalSummary || !Number.isSafeInteger(unit) || unit <= 0) {
+        retryAt(target, '출자금 현황을 조회할 수 없습니다.', () => refreshCapital(true));
         return;
       }
-      if (!Number.isSafeInteger(unit) || unit <= 0) {
-        target.textContent = '출자 1좌 금액을 입력하면 표시됩니다.';
-        return;
-      }
-      const amount = Number(capitalSummary.paid_capital || 0);
+      const amount = Number(capitalSummary.paid_capital);
       const shares = amount / unit;
       target.textContent = `${shares.toLocaleString('ko-KR', { maximumFractionDigits: 3 })}좌 · 납입 출자금 ${amount.toLocaleString('ko-KR')}원`;
     }
-    async function loadShareSummary() {
-      const { data, error } = await client.rpc('sun_village_capital_summary');
-      if (error) {
-        capitalSummary = null;
-      } else {
-        capitalSummary = data || { paid_capital: 0 };
-      }
+    function refreshCapital(retry = false) {
+      if (capitalRun) return capitalRun;
+      const input = document.getElementById('member_export_share_unit_amount');
+      const readUnit = !retry || !input.value;
+      const readSummary = !retry || !capitalSummary;
+      if (readUnit) input.value = '';
+      if (readSummary) capitalSummary = null;
+      const summary = async () => {
+        const data = await result(client.rpc('sun_village_capital_summary'));
+        if (!/^-?\d+$/.test(String(data.paid_capital)) || !Number.isSafeInteger(Number(data.paid_capital))) return;
+        capitalSummary = data;
+      };
+      capitalRun = Promise.allSettled([readUnit && refreshMemberCapitalDisplays(), readSummary && summary()])
+        .finally(() => { capitalRun = null; renderShareSummary(); });
       renderShareSummary();
+      return capitalRun;
+    }
+    function rememberProfile(profile) {
+      profileRevision = profile.revision;
+      profileBaseline = Object.fromEntries(profileKeys.map(key => [key, String(profile.data[key] ?? '').trim()]));
     }
     async function boot() {
       try {
-        const userGate = await window.ErpRuntimeGuard.requireUser(client, { redirectUrl: 'index.html', alertFn: showStatus });
+        const userGate = await within(window.ErpRuntimeGuard.requireUser(client, { redirectUrl: 'index.html', alertFn: showStatus }));
         if (!userGate.ok) return;
-        const [permissionResult, runtimeGate, workspaceResult, coopResult] = await Promise.all([
+        const [permissionResult, runtimeGate, workspaceResult, coopResult] = await within(Promise.all([
           window.ErpRuntimeGuard.getEffectivePermissions(client),
           window.ErpRuntimeGuard.enforce(client, { moduleKey: 'hr', moduleLabel: '마을 기본정보', redirectUrl: 'index.html', alertFn: showStatus }),
           client.rpc('sun_village_workspace_context'),
           client.rpc('get_my_coop_id')
-        ]);
+        ]));
         if (!runtimeGate.ok) return;
         if (workspaceResult.error) throw workspaceResult.error;
         if (coopResult.error) throw coopResult.error;
@@ -252,36 +312,84 @@
           return;
         }
         coopId = String(coopResult.data);
-        const { data, error } = await client.from('ref_company_info').select('key,value').eq('coop_id', coopId).in('key', [...keys.filter(key=>!invoiceProfileKeys.includes(key)), 'orgName', 'ceoName', 'address', 'company_contact', 'company_email', 'seal_url', 'logo_horizontal_url']);
-        if (error) throw error;
-        const info = Object.fromEntries((data || []).map(row => [row.key, row.value || '']));
-        const profile = await client.rpc('erp_coop_profile');
-        if (profile.error) throw profile.error;
-        Object.assign(info,profile.data.data); profileRevision = profile.data.revision;
-        invoiceProfileReady = invoiceProfileKeys.every(key=>Object.hasOwn(profile.data.data,key));
-        if(invoiceProfileReady) invoiceProfileBaseline=Object.fromEntries(invoiceProfileKeys.map(key=>[key,profile.data.data[key]]));
+        const [rows, profile, branding] = await Promise.all([
+          result(client.from('ref_company_info').select('key,value').eq('coop_id', coopId)
+            .in('key', [...depositFields.map(depositKey), 'seal_url', 'logo_horizontal_url'])),
+          result(client.rpc('erp_coop_profile')),
+          result(client.rpc('erp_coop_branding', { p_action: 'get', p_data: {} }))
+        ]);
+        if (!profile.data || !profile.revision || String(branding.coop_id) !== coopId || branding.revision == null) throw Error('INVALID_SETTINGS');
+        const stored = Object.fromEntries(rows.map(row => [row.key, row.value]));
+        const info = { ...stored, ...profile.data };
+        rememberProfile(profile);
+        depositBaseline = deposit(stored);
+        brandingRevision = branding.revision;
+        sealBaseline = stored.seal_url;
+        invoiceProfileReady = invoiceProfileKeys.every(key => Object.hasOwn(profile.data, key));
         document.getElementById('invoiceIssuerFields').hidden = !invoiceProfileReady;
         for (const key of keys) document.getElementById(key).value = info[key] || '';
         imagePaths = { seal_url: info.seal_url || '', logo_horizontal_url: info.logo_horizontal_url || '' };
-        const brandingResult = await client.rpc('erp_coop_branding',{p_action:'get',p_data:{}});
-        if (brandingResult.error) throw brandingResult.error;
-        faviconField.sync(brandingResult.data || {});
-        await refreshStoredPreviews();
-        await refreshMemberCapitalDisplays();
-        await loadShareSummary();
+        faviconField.sync(branding);
+        ready = true;
         form.classList.remove('d-none');
         statusBox.classList.add('d-none');
+        refreshLogo();
+        void refreshSeal();
+        void refreshCapital();
         window.ErpWorkspaceResume.register({modules:['hr'],busy:()=>saving,authorize:async runtime=>{
-          const result=await client.rpc('sun_village_workspace_context');if(result.error)throw result.error;
+          const result=await within(client.rpc('sun_village_workspace_context'));if(result.error)throw result.error;
           return result.data?.workspaces?.some(item=>item.is_current===true&&item.is_management_coop===false&&String(item.coop_id)===String(runtime.coop_id))===true;
-        },refresh:async()=>{await refreshMemberCapitalDisplays();await loadShareSummary();}});
-      } catch (error) {
-        showStatus(`기본정보를 불러오지 못했습니다: ${error?.message || '다시 시도해 주세요.'}`, 'danger');
+        },refresh:()=>refreshCapital()});
+      } catch (_) {
+        ready = false;
+        statusBox.className = 'alert alert-danger';
+        retryAt(statusBox, '기본정보를 불러오지 못했습니다.', boot);
       }
+    }
+    async function verifiedWrite(write, read, matchesSaved) {
+      let saved;
+      try { saved = await result(write); }
+      catch (error) {
+        if (/CHANGED/.test(error?.message)) throw new Error(conflict);
+        if (error?.message === 'DEPOSIT_GUIDE_INVALID') throw new Error('납입 은행·계좌·예금주를 확인해 주세요.');
+      }
+      if (!matchesSaved(saved)) saved = await result(read());
+      if (!matchesSaved(saved)) throw new Error('저장 결과를 확인하지 못했습니다. 최신 정보를 확인해 주세요.');
+      return saved;
+    }
+    function discardPreview(inputId) {
+      if (previewObjectUrls[inputId]) URL.revokeObjectURL(previewObjectUrls[inputId]);
+      previewObjectUrls[inputId] = '';
+    }
+    async function saveDeposit(data) {
+      const read = () => client.rpc('erp_coop_certificate_setup', {p_action:'get'});
+      const settings = await result(read());
+      if (String(settings.coop_id) !== coopId || !settings.deposit_revision) throw new Error('납입 계좌를 확인하지 못했습니다.');
+      if (!matches(settings, data)) {
+        if (!matches(settings, depositBaseline)) throw new Error(conflict);
+        await verifiedWrite(client.rpc('erp_coop_certificate_setup', {
+          p_action:'save_deposit', p_data:data, p_expected_revision:settings.deposit_revision
+        }), read, row => row?.coop_id === coopId && matches(row, data));
+      }
+      depositBaseline = data;
+    }
+    // Keep the single converted PNG. Compare the exact path (including absent / empty).
+    async function saveSeal(path) {
+      const table = () => client.from('ref_company_info');
+      const scoped = query => query.eq('coop_id', coopId).eq('key', 'seal_url');
+      let query;
+      if (sealBaseline === undefined) query = table().insert({coop_id:coopId,key:'seal_url',value:path});
+      else {
+        const update = scoped(table().update({value:path}));
+        query = sealBaseline === null ? update.is('value', null) : update.eq('value',sealBaseline);
+      }
+      await verifiedWrite(query.select('value'), () => scoped(table().select('value')),
+        rows => rows?.length === 1 && rows[0].value === path);
+      imagePaths.seal_url = sealBaseline = path;
     }
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (saving || !coopId) return;
+      if (saving || !ready || !coopId) return;
       saving = true;
       const controls = [...form.querySelectorAll('input,select,textarea,button')].map(element=>({element,disabled:element.disabled}));
       controls.forEach(({element})=>element.disabled=true);
@@ -290,52 +398,59 @@
       try {
         const values = Object.fromEntries(keys.map(key => [key, document.getElementById(key).value.trim()]));
         if (!values.company_name) throw new Error('조합명을 입력해 주세요.');
-        const newSealPath = await uploadImageIfSelected('sealFile', 'company-seals', 1200);
-        let newLogoPath = '';
-        const logoFile = document.getElementById('logoFile').files?.[0];
-        const faviconFile = faviconField.file();
-        if (logoFile || faviconFile) {
-          const {data:branding,error:brandingError}=await client.rpc('erp_coop_branding',{p_action:'get',p_data:{}});
-          if(brandingError)throw brandingError;
-          const saved=await CoopLogoUpload.saveSelection(client,coopId,logoFile,faviconFile,branding.revision);
-          newLogoPath=saved.display_url;
-          faviconField.sync(saved);
-          confirmed=true;
+        const changes = profileKeys.filter(key => (!invoiceProfileKeys.includes(key) || invoiceProfileReady)
+          && values[key] !== profileBaseline[key]);
+        if (changes.length) {
+          const patch = Object.fromEntries(changes.map(key => [key, values[key]]));
+          const profile = await verifiedWrite(client.rpc('erp_coop_profile', {
+            p_action:'save', p_data:patch, p_expected_revision:profileRevision
+          }), () => client.rpc('erp_coop_profile'), row => !!row?.revision && matches(row.data, patch));
+          rememberProfile(profile);
+          confirmed = true;
         }
-        const editableProfileKeys=profileKeys.filter(key=>!invoiceProfileKeys.includes(key)||(invoiceProfileReady&&values[key]!==invoiceProfileBaseline[key]));
-        const profileSaved = await client.rpc('erp_coop_profile',{p_action:'save',p_data:Object.fromEntries(editableProfileKeys.map(key=>[key,values[key]])),p_expected_revision:profileRevision});
-        if (profileSaved.error) throw profileSaved.error;
-        profileRevision = profileSaved.data.revision;
-        if(invoiceProfileReady) invoiceProfileBaseline=Object.fromEntries(invoiceProfileKeys.map(key=>[key,profileSaved.data.data[key]]));
-        confirmed=true;
-        const updates = keys.filter(key => key !== 'member_export_share_unit_amount' && !profileKeys.includes(key)).map(key => ({ coop_id: coopId, key, value: values[key] }));
-        if (newSealPath) updates.push({ coop_id: coopId, key: 'seal_url', value: newSealPath });
-        if (newLogoPath) updates.push({ coop_id: coopId, key: 'logo_horizontal_url', value: newLogoPath });
-        const { error } = await client.from('ref_company_info').upsert(updates, { onConflict: 'coop_id,key' });
-        if (error) throw error;
-        if (newSealPath) imagePaths.seal_url = newSealPath;
-        if (newLogoPath) imagePaths.logo_horizontal_url = newLogoPath;
-        if(document.getElementById('sealFile').files?.[0]===selectedSeal)document.getElementById('sealFile').value = '';
-        if(document.getElementById('logoFile').files?.[0]===selectedLogo)document.getElementById('logoFile').value = '';
-        faviconField.clearSaved(faviconFile);
-        try {
-          await refreshStoredPreviews();
-        } catch (previewError) {
-          showStatus(`정보는 저장됐지만 이미지를 다시 표시하지 못했습니다: ${previewError?.message || '화면을 새로고침해 주세요.'}`, 'warning');
-          return;
+        const payment = deposit(values);
+        if (!matches(payment, depositBaseline)) {
+          await saveDeposit(payment);
+          confirmed = true;
+        }
+        if (selectedSeal) {
+          const path = await stageSeal(selectedSeal);
+          await saveSeal(path);
+          confirmed = true;
+          if (document.getElementById('sealFile').files?.[0] === selectedSeal) {
+            document.getElementById('sealFile').value = '';
+            discardPreview('sealFile');
+            void refreshSeal();
+          }
+        }
+        const faviconFile = faviconField.file();
+        if (selectedLogo || faviconFile) {
+          const saved = await within(CoopLogoUpload.saveSelection(client, coopId, selectedLogo, faviconFile, brandingRevision));
+          if (saved?.revision == null || (saved.coop_id && saved.coop_id !== coopId)) throw new Error('로고 저장 결과를 확인하지 못했습니다.');
+          brandingRevision = saved.revision;
+          confirmed = true;
+          faviconField.sync(saved);
+          faviconField.clearSaved(faviconFile);
+          if (selectedLogo && document.getElementById('logoFile').files?.[0] === selectedLogo) {
+            imagePaths.logo_horizontal_url = saved.display_url;
+            document.getElementById('logoFile').value = '';
+            discardPreview('logoFile');
+            refreshLogo();
+          }
         }
         renderShareSummary();
         window.ErpWorkspaceResume?.checkpoint(form);
         showStatus('마을 기본정보를 저장했습니다.', 'success');
       } catch (error) {
-        showStatus(`${confirmed?'일부 정보는 저장되었지만 나머지는 완료하지 못했습니다.':'저장하지 못했습니다.'} 입력 내용은 유지됩니다. ${error?.message || '다시 시도해 주세요.'}`, 'danger');
+        const reason = /CHANGED/.test(error?.message) ? conflict : (/[가-힣]/.test(error?.message) ? error.message : '연결 상태와 최신 정보를 확인해 주세요.');
+        showStatus(`${confirmed?'일부 정보는 저장되었지만 나머지는 완료하지 못했습니다.':'저장 완료를 확인하지 못했습니다.'} 입력 내용은 유지됩니다. ${reason}`, 'danger');
       } finally {
         saving = false;
         controls.forEach(({element,disabled})=>{if(element.isConnected)element.disabled=disabled;});
       }
     });
-    document.getElementById('sealFile').addEventListener('change', () => previewSelectedFile('sealFile', 'sealPreview', '등록된 직인이 없습니다.'));
-    document.getElementById('logoFile').addEventListener('change', () => previewSelectedFile('logoFile', 'logoPreview', '등록된 로고가 없습니다.'));
+    document.getElementById('sealFile').addEventListener('change', () => previewSelectedFile('sealFile', 'sealPreview'));
+    document.getElementById('logoFile').addEventListener('change', () => previewSelectedFile('logoFile', 'logoPreview'));
     document.addEventListener('hidden.bs.modal', event => {
       if (event.target?.id === 'memberCapitalSettingsModal') renderShareSummary();
     });

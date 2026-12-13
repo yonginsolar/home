@@ -161,7 +161,7 @@
         "child_direct_admin.js":{src:new URL("../shared/child_direct_admin.js?v=20260916-1",document.baseURI).href,integrity:"sha384-SGGTm8NHbiIx9RDEjB44ANGPEOwCQI70WDPLldPlB4Gfk32FJl4Fm2m5Z7BGQnAH",loaded:true},
         "guardian-admin.js":{src:new URL("../shared/guardian-admin.js?v=20260915-2",document.baseURI).href,integrity:"sha384-hfVOx6MBqGXQJSizOlFjwM+oNQDHOwaB3cBZHBRYPe5Zxag8rE3iN2VQ5u3vAOMr",loaded:true},
         "member_sms_export.js":{src:new URL("member_sms_export.js?v=1.0.0",document.baseURI).href,integrity:"sha384-kXLOfUcIafa20aVK9dsCB8wLGvkgaP05naD1tg/3qDtj+u3f/MHtlvgeOUmNChHQ",loaded:true},
-        "member_capital_settings.js":{src:new URL("member_capital_settings.js?v=20261016-1",document.baseURI).href,integrity:"sha384-rPDME/N4c6/D8STcewodPerSWxoia7XpLse7jtcxMtmGhfJil4fOKkm2dc8sgzV3",loaded:true},
+        "member_capital_settings.js":{src:new URL("member_capital_settings.js?v=cf-86f7233549e06dc77376c34f5440ac58",document.baseURI).href,integrity:"sha384-ShBwX3mN4iV5bPDLTWoofzzeUR5r+qy1I+mCVLCBIabkwjuogt+aZMYxQnv00MPp",loaded:true},
         "corporate_number_input.js":{src:new URL("/erp/corporate_number_input.js?v=20261114-registry-2",document.baseURI).href,integrity:"sha384-/UVCDxd+ZB9pae+tQdWiaX6joFu56Z8p58bQ3VP2yzzZHN6VUBgWIu2f+/itVwaQ",loaded:true},
         "member_export_pin.js":{src:new URL("member_export_pin.js?v=20261006-2-uimodal-20261013-1",document.baseURI).href,integrity:"sha384-gaQBFcvbc81HbthwDI4NYGO19nAbP27zaPk44JRyN8tBY32FmVzay1swHmSBXLA5",loaded:true},
         "referral_admin_legacy_adapter_v1.js":{src:new URL("referral_admin_legacy_adapter_v1.js?v=1",document.baseURI).href,integrity:"sha384-V3Fb452YgwVg7ZlgVNvkOPfgSUs74zdJYJrVF2+kRuK14RFzQzCED7nJExCS+fVH",loaded:true},
