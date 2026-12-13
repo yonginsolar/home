@@ -11,7 +11,7 @@
     application:{label:'사전 신청',timing:'교육 시작 전까지 신청할 수 있습니다.',list:'신청 명단',action:'applications'},
     feedback:{label:'익명 피드백',timing:'교육 종료 후 제출할 수 있습니다.',list:'받은 피드백',action:'feedback'}
   };
-  function mount({containers,lists,rpc,origin,getRecord,inAttendance,getStage=()=>'',stillCurrent,confirm}) {
+  function mount({containers,lists,rpc,origin,getRecord,inAttendance,getStage=()=>'',stillCurrent,confirm,loadQr}) {
     let record=null, tickets=null, survey=null, legacyPrompt=null, fetching=null, epoch=0, applicationTimer=null;
     const panels = Object.entries(containers).map(([purpose,section])=>{
       const details=purpose==='application'?section.querySelector('details'):section;
@@ -208,6 +208,7 @@
       else displayEditor(0);
     }
     function paint(p){
+      p.paintStamp={};
       p.actions.replaceChildren();p.code.replaceChildren();
       if(p.purpose==='application'&&!applicationOpen(record)){watchApplicationCutoff();return;}
       const isFeedback=p.purpose==='feedback', hasSurvey=isFeedback&&!!survey;
@@ -220,7 +221,26 @@
       p.preview.hidden=!token;
       if(token){
         const url=link(p.purpose,token);
-        if(typeof root.QRCode==='function')new root.QRCode(p.code,{text:url,width:128,height:128});
+        const r=record,v=epoch, stamp=p.paintStamp;
+        const valid=()=>p.paintStamp===stamp && current(r,v) && (isFeedback||applicationOpen(r));
+        const draw=async()=>{
+          const ok=typeof root.QRCode==='function'||await loadQr?.();
+          if(!valid())return false;
+          if(!ok){p.code.textContent='QR 이미지를 만들지 못했습니다.';return false;}
+          if(p.code.querySelector('canvas, img, table'))return true;
+          p.code.replaceChildren();
+          new root.QRCode(p.code,{text:url,width:128,height:128});
+          return true;
+        };
+        const printButton=makeButton('QR 인쇄',async()=>{
+          if(!valid())return;
+          if(typeof root.QRCode!=='function'){
+            printButton.disabled=true;
+            if(!await draw()){printButton.disabled=p.busy;return;}
+            printButton.disabled=p.busy;
+          }
+          if(valid())printer(p,token);
+        });
         const open=create('a','신청 화면 열기','btn btn-sm btn-outline-primary');
         open.textContent=isFeedback?'미리보기':d.label+' 화면 열기';open.href=url;open.target='_blank';open.rel='noopener noreferrer';
         p.actions.append(isFeedback?makeButton('미리보기',event=>void showSurvey(p,event.currentTarget,'preview')):open,
@@ -229,8 +249,9 @@
             try{await navigator.clipboard.writeText(url);p.status.textContent='링크를 복사했습니다.';}
             catch(_){p.status.textContent='링크를 복사하지 못했습니다. 화면 열기에서 주소를 복사할 수 있습니다.';}
           }),
-          makeButton('QR 인쇄',()=>printer(p,token)),
+          printButton,
           makeButton(d.label+' QR 중지',()=>void change(p,hasSurvey?'close_survey':'close')));
+        void draw();
       }else if(!isFeedback)p.actions.append(makeButton(d.label+' QR 만들기',()=>void change(p,'issue')));
       if(hasSurvey&&legacy)p.actions.append(makeButton('기존 피드백 QR 중지',()=>void change(p,'close')));
       for(const button of p.actions.querySelectorAll('button'))button.disabled=p.busy;

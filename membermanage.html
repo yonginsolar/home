@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.313
+Version: v1.0.314
 Change: 2026-12-13 - 출자금 증감 표시와 활동 내역 조회·재시도 정리.
 -->
 <html lang="ko">
@@ -37,7 +37,7 @@ Change: 2026-12-13 - 출자금 증감 표시와 활동 내역 조회·재시도 
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.313 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.314 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -8757,7 +8757,8 @@ let participationModalPreviousBodyOverflow = '';
 const PARTICIPATION_HISTORY_PAGE_SIZE = 3;
 let participationHistoryData = { events:[] };
 let participationHistoryActiveTab = 'EDUCATION';
-let participationHistoryRenderVersion = 0;
+let participationThumbnails = null;
+let participationImageRead = null;
 let participationHistorySessionVersion = 0;
 let participationHistoryInfiniteObserver = null;
 let participationHistoryMemberUuid = null;
@@ -8808,7 +8809,7 @@ participationHistoryPages = createEmptyParticipationHistoryPages();
 participationHistoryData = { events:[] };
 participationHumanitiesPayload = null;
 participationHumanitiesRequest = null;
-participationHistoryRenderVersion += 1;
+stopParticipationThumbnails();
 } // End of resetParticipationHistoryState
 
 function participationEventTypeLabel(type) {
@@ -9044,7 +9045,7 @@ const memberUuid = participationHistoryMemberUuid;
 if (!state || !memberUuid || !participationReads) return false;
 if (state.request) {
 if (!state.loaded && participationHistoryActiveTab === safeType) {
-++participationHistoryRenderVersion;
+stopParticipationThumbnails();
 document.getElementById('participationHistoryList').textContent = '불러오는 중...';
 syncParticipationHistoryInfiniteScroll();
 }
@@ -9060,7 +9061,7 @@ const list = document.getElementById('participationHistoryList');
 const summary = document.getElementById('participationHistorySummary');
 if (summary) summary.textContent = '불러오는 중...';
 if (list) list.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>불러오는 중...</div>';
-participationHistoryRenderVersion += 1;
+stopParticipationThumbnails();
 }
 syncParticipationHistoryInfiniteScroll();
 
@@ -9147,6 +9148,7 @@ list?.setAttribute('aria-labelledby', educationActive ? 'participationEducationT
 
 async function switchParticipationHistoryTab(tab) {
 if (tab !== participationHistoryActiveTab) {
+stopParticipationThumbnails();
 participationAttachment = null;
 closeParticipationDocument(false);
 closeParticipationImageLightbox();
@@ -9184,7 +9186,7 @@ await change;
 } // End of handleParticipationHistoryTabKeydown
 
 async function renderParticipationHistory({ append = false, startIndex = 0 } = {}) {
-const renderVersion = ++participationHistoryRenderVersion;
+if (!append) stopParticipationThumbnails();
 const list = document.getElementById('participationHistoryList');
 const summary = document.getElementById('participationHistorySummary');
 const state = participationHistoryPages[participationHistoryActiveTab] || createParticipationHistoryPageState();
@@ -9201,30 +9203,6 @@ return;
 
 const renderEvents = append ? visibleEvents.slice(Math.max(0, startIndex)) : visibleEvents;
 document.getElementById('participationHistoryInfiniteSentinel')?.remove();
-if (!append) {
-list.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>사진을 불러오는 중...</div>';
-}
-const hasPhotos = renderEvents.some(event=>Array.isArray(event.files)&&event.files.some(file=>file.file_kind==='PHOTO'));
-if (hasPhotos) {
-    // Do not lose the attendance list when the optional image helper fails.
-    try { await loadPortalModules('photos'); } catch (_) { /* gallery retries on demand */ }
-    if (renderVersion !== participationHistoryRenderVersion) return;
-}
-const photoUrlRows = !hasPhotos || !window.CoopParticipationImages ? [] : await CoopParticipationImages.mapLimit(renderEvents,async function(event) {
-const file=(Array.isArray(event.files)?event.files:[]).find(f=>f.file_kind==='PHOTO');
-if(renderVersion !== participationHistoryRenderVersion || !file)return ['', ''];
-const external=safeUrl(file.external_url||''),key=external||String(file.storage_path||'').trim();
-try {
-if(external){const known=CoopParticipationImages.external(external,'small');if(known)return [key,known];}
-const path=external?await CoopParticipationImages.linkedPath(currentMemberCoopId,event.event_id,external):key;
-if (renderVersion !== participationHistoryRenderVersion) return [key, ''];
-return [key, await getParticipationSignedUrl(CoopParticipationImages.path(path,'small'))];
-} catch (_) {
-return [key, ''];
-}
-});
-if (renderVersion !== participationHistoryRenderVersion) return;
-const photoUrlMap = new Map(photoUrlRows);
 
 const historyCardsHtml = renderEvents.map(function(event) {
 const files = Array.isArray(event.files) ? event.files : [];
@@ -9271,14 +9249,13 @@ alt: String(file.original_name || `${eventTypeLabel} 사진 ${index + 1}`).trim(
 }).filter(function(item) { return item.storagePath || item.externalUrl; });
 const firstPhoto = photoGalleryPayload[0] || null;
 const firstPhotoKey = firstPhoto ? (firstPhoto.externalUrl || firstPhoto.storagePath) : '';
-const firstPhotoUrl = firstPhoto ? photoUrlMap.get(firstPhotoKey) || '' : '';
 const hasPhoto = Boolean(firstPhoto);
 const titleHtml = event.event_type !== 'EDUCATION' && event.document_available === true
 ? `<button type="button" class="participation-meeting-title" data-participation-document="${escapeHtml(event.event_id)}" aria-label="${escapeHtml(event.title)} 회의록 보기"><span>${escapeHtml(event.title)}</span><i class="bi bi-box-arrow-up-right small" aria-hidden="true"></i></button>`
 : `<div class="fw-bold">${escapeHtml(event.title)}</div>`;
 const photosHtml = firstPhoto
 ? `<div class="participation-photo-strip" aria-label="${escapeHtml(eventTypeLabel)} 사진 ${photoGalleryPayload.length}장">
-<button type="button" class="participation-photo-thumb" data-participation-photo="${escapeHtml(firstPhotoKey)}" data-participation-gallery="${escapeHtml(JSON.stringify(photoGalleryPayload))}" title="${escapeHtml(firstPhoto.alt)}" aria-label="${escapeHtml(eventTypeLabel)} 사진 ${photoGalleryPayload.length}장 보기">${firstPhotoUrl ? `<img src="${escapeHtml(firstPhotoUrl)}" alt="${escapeHtml(firstPhoto.alt)}" loading="lazy">` : '<span class="d-flex w-100 h-100 align-items-center justify-content-center text-muted">사진 미리보기</span>'}</button>
+<button type="button" class="participation-photo-thumb" data-participation-photo="${escapeHtml(firstPhotoKey)}" data-participation-gallery="${escapeHtml(JSON.stringify(photoGalleryPayload))}" title="${escapeHtml(firstPhoto.alt)}" aria-label="${escapeHtml(eventTypeLabel)} 사진 ${photoGalleryPayload.length}장 보기"><span class="d-flex w-100 h-100 align-items-center justify-content-center text-muted">사진 미리보기</span></button>
 <span class="participation-photo-count">사진 ${photoGalleryPayload.length}장 · 눌러 보기${photos.some(function(file) { return file.source === 'HUMANITIES'; }) ? ' · 모두의 인문학' : ''}</span>
 </div>`
 : '';
@@ -9328,8 +9305,78 @@ button.onclick = function() {
 openParticipationDocument(button.dataset.participationDocument, button);
 };
 });
+observeParticipationThumbnails(list);
 syncParticipationHistoryInfiniteScroll();
 } // End of renderParticipationHistory
+
+// Photo work belongs to this list, not to a page: appending keeps existing thumbnails alive.
+function stopParticipationThumbnails() {
+participationThumbnails?.disconnect();
+participationThumbnails = null;
+}
+
+function observeParticipationThumbnails(list) {
+if (!list.querySelector('[data-participation-gallery]')) return;
+if (!participationThumbnails) {
+    const queue = new Set(), seen = new WeakSet(), scope = participationReads;
+    let active = 0;
+    const current = button => participationThumbnails === group && scope === participationReads
+        && !scope?.signal.aborted && list.contains(button);
+    async function fill(button) {
+        const [item] = JSON.parse(button.dataset.participationGallery);
+        await loadPortalModules('photos');
+        if (!item || !current(button)) return;
+        if (document.hidden) { queue.add(button); return; }
+        const external = safeUrl(item.externalUrl || '');
+        let url = external && CoopParticipationImages.external(external, 'small');
+        if (!url) {
+            const path = external ? await CoopParticipationImages.linkedPath(currentMemberCoopId, item.eventId, external) : item.storagePath;
+            if (!current(button)) return;
+            if (document.hidden) { queue.add(button); return; }
+            url = await getParticipationSignedUrl(CoopParticipationImages.path(path, 'small'));
+        }
+        if (!current(button)) return;
+        if (document.hidden) { queue.add(button); return; }
+        const img = new Image();
+        img.alt = item.alt;
+        img.onload = () => { if (current(button)) button.replaceChildren(img); };
+        img.src = url;
+    }
+    function pump() {
+        if (document.hidden || participationThumbnails !== group) return;
+        while (active < 2 && queue.size) {
+            const button = queue.values().next().value;
+            queue.delete(button);
+            if (!current(button)) continue;
+            active++;
+            void fill(button).catch(() => { /* Keep the gallery button available. */ })
+                .finally(() => { active--; pump(); });
+        }
+    }
+    const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+        for (const {target, isIntersecting} of entries) {
+            if (isIntersecting) { observer.unobserve(target); queue.add(target); }
+        }
+        pump();
+    }) : null;
+    const group = participationThumbnails = {
+        observe(button) {
+            if (seen.has(button)) return;
+            seen.add(button);
+            if (observer) observer.observe(button); else queue.add(button);
+        },
+        pump,
+        disconnect() {
+            observer?.disconnect();
+            queue.clear();
+            document.removeEventListener('visibilitychange', pump);
+        }
+    };
+    document.addEventListener('visibilitychange', pump);
+}
+list.querySelectorAll('[data-participation-gallery]').forEach(participationThumbnails.observe);
+participationThumbnails.pump();
+}
 
 function participationDocumentTypeLabel(type) {
 if (type === 'GENERAL_ASSEMBLY') return '총회 의사록';
@@ -9584,20 +9631,30 @@ meta.textContent = hasMultiple
 }
 } // End of syncParticipationImageLightboxControls
 
-function preloadParticipationImage(url) {
+function preloadParticipationImage(url, signal) {
 return new Promise(function(resolve, reject) {
-const probe = new Image();
-probe.onload = function() { resolve(url); };
-probe.onerror = function() { reject(new Error('사진 데이터를 불러오지 못했습니다.')); };
-probe.src = url;
+    const probe = new Image();
+    const finish = error => {
+        signal.removeEventListener('abort', cancel);
+        probe.onload = probe.onerror = null;
+        if (error) { probe.removeAttribute('src'); reject(error); }
+        else resolve(url);
+    };
+    const cancel = () => finish(new DOMException('조회가 중단됐습니다.', 'AbortError'));
+    if (signal.aborted) return cancel();
+    signal.addEventListener('abort', cancel, {once:true});
+    probe.onload = () => finish();
+    probe.onerror = () => finish(new Error('사진 데이터를 불러오지 못했습니다.'));
+    probe.src = url;
 });
 } // End of preloadParticipationImage
 
-async function resolveParticipationGalleryUrl(item, forceRefresh) {
+async function resolveParticipationGalleryUrl(item, forceRefresh, signal) {
 const externalUrl = safeUrl(item?.externalUrl || '');
 if (externalUrl) {
 const display=CoopParticipationImages.external(externalUrl);if(display)return display;
 const original=await CoopParticipationImages.linkedPath(currentMemberCoopId,item.eventId,externalUrl),displayPath=CoopParticipationImages.path(original);
+if (signal.aborted) throw new DOMException('조회가 중단됐습니다.', 'AbortError');
 if(forceRefresh)participationSignedUrlCache.delete(displayPath);
 return getParticipationSignedUrl(displayPath);
 }
@@ -9619,22 +9676,27 @@ if (!image || !item) return;
 participationImageIndex = normalizedIndex;
 syncParticipationImageLightboxControls();
 const loadVersion = ++participationImageLoadVersion;
+participationImageRead?.abort();
+const controller = participationImageRead = new AbortController();
+image.removeAttribute('src');
 document.getElementById('participationImageLightboxOriginal').disabled=false;
 image.alt=item.alt || `행사 사진 ${normalizedIndex + 1}`;
 image.classList.add('is-loading');
 try {
-await loadPortalModules('photos');
-if (loadVersion !== participationImageLoadVersion) return;
-let signedUrl = await resolveParticipationGalleryUrl(item, false);
-if (loadVersion !== participationImageLoadVersion) return;
-try {
-await preloadParticipationImage(signedUrl);
-} catch (firstError) {
-if (loadVersion !== participationImageLoadVersion) return;
-if (signedUrl.startsWith('data:')) throw firstError;
-signedUrl = await resolveParticipationGalleryUrl(item, true);
-await preloadParticipationImage(signedUrl);
-}
+const signedUrl = await ERPReadDeadline.run(async signal => {
+    await loadPortalModules('photos');
+    if (signal.aborted) return;
+    const url = await resolveParticipationGalleryUrl(item, false, signal);
+    if (signal.aborted) return;
+    try {
+        return await preloadParticipationImage(url, signal);
+    } catch (firstError) {
+        if (signal.aborted || url.startsWith('data:') || (item.externalUrl && CoopParticipationImages.external(item.externalUrl))) throw firstError;
+        const fresh = await resolveParticipationGalleryUrl(item, true, signal);
+        if (signal.aborted) return;
+        return preloadParticipationImage(fresh, signal);
+    }
+}, {signal:controller.signal});
 if (loadVersion !== participationImageLoadVersion) return;
 item.signedUrl = signedUrl;
 image.alt = item.alt || `행사 사진 ${normalizedIndex + 1}`;
@@ -9645,6 +9707,7 @@ image.removeAttribute('src');
 const meta=document.getElementById('participationImageLightboxMeta');
 meta.hidden=false;meta.textContent='미리보기를 불러오지 못했습니다. 원본 보기로 확인해 주세요.';
 } finally {
+if (participationImageRead === controller) participationImageRead = null;
 if (loadVersion === participationImageLoadVersion) image.classList.remove('is-loading');
 }
 } // End of showParticipationImageAt
@@ -9781,6 +9844,9 @@ if (!overlay || !overlay.classList.contains('show')) return;
 overlay.classList.remove('show');
 overlay.setAttribute('aria-hidden', 'true');
 participationImageLoadVersion += 1;
+participationImageRead?.abort();
+participationImageRead = null;
+image?.classList.remove('is-loading');
 if (image) image.removeAttribute('src');
 if (participationImageReturnFocus && typeof participationImageReturnFocus.focus === 'function') participationImageReturnFocus.focus();
 participationImageReturnFocus = null;

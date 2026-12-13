@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.12 | 회의 연결 소식 제외 및 행사별 사진 연결 확인 -->
+<!-- Version: v1.6.13 | 행사 자료 우선 표시 및 사진 미리보기 요청 재사용 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -13,20 +13,20 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.12 | participation.html');</script>
+  <script>console.log('[Version] v1.6.13 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <title>교육·행사 관리</title>
   <script>document.title=new URLSearchParams(location.search).get('view')==='meeting'?'회의 출석 관리':'교육·행사 관리';</script>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+  <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+  <script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="/shared/public_image_index.js?v=20261012-1"></script>
 <script src="/shared/image_display.js?v=20261012-2"></script>
-<script src="/shared/participation_image_display.js?v=20261012-2"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="/shared/participation_image_display.js?v=20261012-2" integrity="sha384-BAhSAOuwT81zoUXrZQVqiEgLHCl625ndKclSPUIO9cKHaf9spvIsk1RgPz9Gb04S" crossorigin="anonymous"></script>
+
   <script>
     window.__COOP_ROUTE_APP__ = 'erp';
     (function enforceErpPathPrefix() {
@@ -866,7 +866,7 @@
 
   <div id="educationFlowPrintSheet"></div>
   <script src="/shared/education_event_form_v1.js" integrity="sha384-X9b9pAI1Nd8n7UkjAFZEjslKdfyei5mw0G6EquGotvT8X2OAnJze4Lv/v1UAn3Um" crossorigin="anonymous" defer></script>
-  <script src="/erp/education_flow_controls_v6.js" integrity="sha384-NutuKhhp/vDbj+DpYBcmXZ+rJ7VZIqF/h4XxX+tvPuEPzjYN1G06/uZyf2bo3CDB" crossorigin="anonymous" defer></script>
+  <script src="/erp/education_flow_controls_v6.js?v=cf-036c6065a4530d8dd23f0d3866e58ac9" integrity="sha384-40HFfRzADm+1rkhUHUzROyZ+y3eNtDZuTJ9x2EOPzdjr0WzgBeuJ/kd5aSjZLou1" crossorigin="anonymous" defer></script>
   <script src="/erp/workflow_assets_print_v4.js" integrity="sha384-BTXIW3vA3w0C0fYVv0ieFexaJTMR+PfA97OFkFwjejtZdpISj/ddDzT4cZWEF3eB" crossorigin="anonymous" defer></script>
   <script>
     const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -2184,16 +2184,23 @@
       resourcesTarget.querySelectorAll('[data-humanities-photo-index]').forEach(function(button) {
         button.addEventListener('click', async function() {
           const photo = photoItems[Number(button.dataset.humanitiesPhotoIndex)];
-          if (!photo?.url) return;
-          let url='';try{const original=await CoopParticipationImages.linkedPath(dashboardData.coop_id,formState.eventId,photo.url);url=await getSignedFileUrl(CoopParticipationImages.path(original));}catch(_){}
-          if(photoVersion===humanitiesPhotoRenderVersion)openImageLightbox(url,button,{external_url:photo.url});
+          if (!photo?.url || !currentPhoto()) return;
+          await previewStoredPhoto(button, {external_url:photo.url}, currentPhoto, async () => {
+            const original = await CoopParticipationImages.linkedPath(dashboardData.coop_id,eventId,photo.url);
+            if (!currentPhoto()) return '';
+            return getSignedFileUrl(CoopParticipationImages.path(original));
+          });
         });
       });
       const eventId=formState.eventId;
-      const canContinue=()=>photoVersion===humanitiesPhotoRenderVersion&&formState.eventId===eventId&&humanitiesLinkState.course===course&&!formState.saving;
+      const owner=participationReadOwner, opening=eventOpenRevision;
+      const currentPhoto=()=>photoVersion===humanitiesPhotoRenderVersion && owner===participationReadOwner
+        && eventOpenRevision===opening && formState.eventId===eventId && humanitiesLinkState.course===course;
+      const canContinue=()=>currentPhoto()&&!formState.saving;
       void CoopParticipationImages.mapLimit(photoItems,async function(photo,index){
         let url='';try{
-          const ready=await CoopParticipationImages.ensureLinked(_supabase,dashboardData.coop_id,eventId,photo.url,canContinue);
+          if(!canContinue())return;
+          const ready=await ensureCurrentCopy(canContinue, () => CoopParticipationImages.ensureLinked(displayCopyClient(),dashboardData.coop_id,eventId,photo.url,canContinue));
           if(!canContinue())return;
           CoopParticipationImages.paths(ready.original).forEach(p=>linkedPhotoPaths.add(p));
           url=await getSignedFileUrl(CoopParticipationImages.path(ready.original,'small'));
@@ -2389,7 +2396,32 @@
       return `${formatKstDateTime(openAt)}부터 ${formatKstDateTime(closeAt)}까지 출석할 수 있습니다.`;
     } // End of educationQrWindowText
 
-    function renderEducationQr({showAttendanceCode=false} = {}) {
+    let educationQrLoading = null, educationQrRevision = 0;
+    function loadEducationQrLibrary() {
+      if (typeof window.QRCode === 'function') return Promise.resolve(true);
+      if (educationQrLoading) return educationQrLoading;
+      educationQrLoading = new Promise(resolve => {
+        const script = document.createElement('script');
+        const timer = setTimeout(finish, 10000);
+        function finish() {
+          clearTimeout(timer);
+          script.onload = script.onerror = null;
+          const ready = typeof window.QRCode === 'function';
+          if (!ready) script.remove();
+          resolve(ready);
+        }
+        script.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+        script.integrity='sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==';
+        script.crossOrigin='anonymous';
+        script.referrerPolicy='no-referrer';
+        script.onload=script.onerror=finish;
+        document.head.append(script);
+      }).finally(() => { educationQrLoading = null; });
+      return educationQrLoading;
+    }
+
+    async function renderEducationQr({showAttendanceCode=false} = {}) {
+      const revision=++educationQrRevision, form=formState, opening=eventOpenRevision;
       const section = document.getElementById('educationQrSection');
       const type = document.getElementById('eventType').value;
       const education = type === 'EDUCATION';
@@ -2446,8 +2478,12 @@
         : (Number.isFinite(openAt) && now < openAt ? '아직 열리지 않은 QR입니다.' : '현재 사용할 수 있는 QR입니다.');
       linkElement.textContent = link;
       buttons.forEach(function(id) { document.getElementById(id).classList.remove('d-none'); });
-      if(isEducationAttendance()&&!showAttendanceCode)return;
-      if (typeof window.QRCode !== 'function') {
+      if (isEducationAttendance() && !showAttendanceCode &&
+          (formState.educationStage !== 'attendance' || matchMedia('(max-width: 991.98px)').matches)) return;
+      const available=await loadEducationQrLibrary();
+      if (revision!==educationQrRevision || form!==formState || opening!==eventOpenRevision ||
+          link!==educationQrLink(form.qrToken) || window.frameElement?.hidden) return;
+      if (!available) {
         codeBox.innerHTML = '<span class="text-danger small text-center px-2">QR 이미지를 만들지 못했습니다. 링크 복사를 사용하세요.</span>';
         return;
       }
@@ -2472,7 +2508,16 @@
       }
     } // End of copyEducationQrLink
 
-    function downloadEducationQr() {
+    async function downloadEducationQr() {
+      const form=formState, token=form.qrToken, opening=eventOpenRevision;
+      const button=document.getElementById('downloadEducationQrBtn');
+      if (!form.eventId || !token || button.disabled) return;
+      if (!document.querySelector('#educationQrCode canvas, #educationQrCode img')) {
+        button.disabled=true;
+        try { await renderEducationQr({showAttendanceCode:true}); }
+        finally { button.disabled=false; }
+        if (form!==formState || token!==formState.qrToken || opening!==eventOpenRevision || window.frameElement?.hidden) return;
+      }
       const codeBox = document.getElementById('educationQrCode');
       const canvas = codeBox.querySelector('canvas');
       const image = codeBox.querySelector('img');
@@ -2620,14 +2665,17 @@
         showAlert('formAlert', '저장된 교육의 출석 QR만 인쇄할 수 있습니다.', 'warning');
         return;
       }
-      if (typeof window.QRCode !== 'function') {
+      const eventId=formState.eventId, opening=eventOpenRevision, revision=educationQrRevision;
+      const current=()=>eventId===formState.eventId && qrToken===formState.qrToken &&
+        opening===eventOpenRevision && revision===educationQrRevision && !window.frameElement?.hidden;
+      const available=await loadEducationQrLibrary();
+      if(!current())return;
+      if (!available) {
         showAlert('formAlert', 'QR 이미지를 만들지 못했습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.', 'warning');
         return;
       }
-
-      const eventId=formState.eventId;
-      if(!await loadParticipationBranding(dashboardData.coop_id)){if(!window.frameElement?.hidden)showAlert('formAlert','조합 인쇄 정보를 불러오지 못했습니다. 다시 시도해 주세요.','warning');return;}
-      if(eventId!==formState.eventId||qrToken!==formState.qrToken||window.frameElement?.hidden)return;
+      if(!await loadParticipationBranding(dashboardData.coop_id)){if(current())showAlert('formAlert','조합 인쇄 정보를 불러오지 못했습니다. 다시 시도해 주세요.','warning');return;}
+      if(!current())return;
       const printSheet = document.getElementById('educationQrPrintSheet');
       const printCode = document.getElementById('educationQrPrintCode');
       document.getElementById('educationQrPrintTitle').textContent = String(document.getElementById('eventTitle').value || '').trim() || '교육';
@@ -4069,13 +4117,13 @@
       if (!safePath) throw new Error('첨부파일 경로가 없습니다.');
       const cached = signedFileUrlCache.get(safePath);
       if (cached && cached.expiresAt > Date.now()) return cached.request;
-      const request = _supabase.storage.from(PARTICIPATION_BUCKET).createSignedUrl(safePath, 600)
+      const request = window.ERPReadDeadline.run(() => _supabase.storage.from(PARTICIPATION_BUCKET).createSignedUrl(safePath, 600))
         .then(function(result) {
           if (result.error || !result.data?.signedUrl) throw result.error || new Error('첨부파일 주소를 만들지 못했습니다.');
           return result.data.signedUrl;
         })
         .catch(function(error) {
-          signedFileUrlCache.delete(safePath);
+          if (signedFileUrlCache.get(safePath)?.request === request) signedFileUrlCache.delete(safePath);
           throw error;
         });
       signedFileUrlCache.set(safePath, { request, expiresAt:Date.now() + 8 * 60 * 1000 });
@@ -4148,13 +4196,14 @@
     function closeImageLightbox() {
       const overlay = document.getElementById('participationImageLightbox');
       const image = document.getElementById('participationImageLightboxImage');
+      lightboxRequestVersion += 1;
       if (!overlay || !overlay.classList.contains('show')) return;
       overlay.classList.remove('show');
       overlay.setAttribute('aria-hidden', 'true');
       if (image) image.removeAttribute('src');
       if (lightboxReturnFocus && typeof lightboxReturnFocus.focus === 'function') lightboxReturnFocus.focus();
       lightboxReturnFocus = null;
-      lightboxStoredPhoto = null;lightboxRequestVersion += 1;
+      lightboxStoredPhoto = null;
       document.getElementById('participationImageLightboxOriginal').hidden=true;
     } // End of closeImageLightbox
 
@@ -4203,9 +4252,55 @@
       });
     } // End of renderNewPhotoPreviews
 
+    // Share the existing in-memory URL cache with both display-copy checks.
+    // Keep originals and checked uploads on the real storage client.
+    let displayOwner, displayClient;
+    function displayCopyClient() {
+      const owner = participationReadOwner;
+      if (displayOwner !== owner) {
+        displayOwner = owner;
+        displayClient = { storage: { from(name) {
+          if (name !== PARTICIPATION_BUCKET) throw Error('PHOTO_PATH_INVALID');
+          const bucket = _supabase.storage.from(name);
+          return {
+            async createSignedUrl(path, seconds) {
+              if (owner !== participationReadOwner) throw Error('PHOTO_REQUEST_CANCELLED');
+              if (seconds !== 600) return bucket.createSignedUrl(path, seconds);
+              try { return {data:{signedUrl:await getSignedFileUrl(path)}}; }
+              catch (error) { return {error}; }
+            },
+            download: path => window.ERPReadDeadline.run(() => bucket.download(path)),
+            upload: (...args) => bucket.upload(...args)
+          };
+        } } };
+      }
+      return displayClient;
+    }
+
+    async function ensureCurrentCopy(current, prepare) {
+      // An in-flight copy check may belong to a list that was just replaced.
+      try { return await prepare(); }
+      catch (error) {
+        if (error?.message !== 'PHOTO_REQUEST_CANCELLED' || !current()) throw error;
+        return prepare();
+      }
+    }
+
+    async function previewStoredPhoto(button, file, current, getUrl) {
+      const version = ++lightboxRequestVersion;
+      button.setAttribute('aria-busy','true');
+      let url = '';
+      try { url = await getUrl(); } catch (_) { /* Original remains available. */ }
+      finally { button.removeAttribute('aria-busy'); }
+      if (version === lightboxRequestVersion && button.isConnected && current()) {
+        openImageLightbox(url, button, file);
+      }
+    }
+
     async function renderCurrentFiles(resetSections = true) {
       const renderVersion=++storedPhotoRenderVersion,form=formState,opening=eventOpenRevision;
-      const canContinue=()=>storedPhotoRenderVersion===renderVersion&&formState===form&&eventOpenRevision===opening;
+      const owner=participationReadOwner;
+      const canContinue=()=>owner===participationReadOwner&&storedPhotoRenderVersion===renderVersion&&formState===form&&eventOpenRevision===opening;
       const container = document.getElementById('currentFiles');
       const files = formState.currentFiles || [];
       const rosterContainer=document.getElementById('currentRosterFiles');
@@ -4227,18 +4322,11 @@
       const materials = files.filter(function(file) { return file.file_kind === 'MATERIAL'; });
       const photos = files.filter(function(file) { return file.file_kind === 'PHOTO'; });
       const rosterScans = files.filter(function(file) { return !PARTICIPATION_EDUCATION_VIEW&&file.file_kind === 'ROSTER_SCAN'; });
-      const photoRows = await CoopParticipationImages.mapLimit(photos,async function(file) {
+      const photoRows = photos.map(function(file) {
         const externalUrl = safeHumanitiesResourceUrl(file.external_url || '');
-        if (externalUrl) return { file, url:CoopParticipationImages.external(externalUrl,'small'), source:'ACTIVITY' };
-        try {
-          await CoopParticipationImages.ensure(_supabase,file.storage_path,canContinue);
-          if(!canContinue())return {file,url:'',source:'PARTICIPATION'};
-          return { file, url:await getSignedFileUrl(CoopParticipationImages.path(file.storage_path,'small')), source:'PARTICIPATION' };
-        } catch (_) {
-          return { file, url:'', source:'PARTICIPATION' };
-        }
+        return externalUrl ? {file, url:CoopParticipationImages.external(externalUrl,'small'), source:'ACTIVITY'}
+          : {file, url:'', source:'PARTICIPATION'};
       });
-      if(!canContinue())return;
       const materialHtml = materials.length > 0
         ? `<div class="small fw-bold mb-1">등록된 강의 자료</div>${materials.map(function(file) {
             return `<div class="current-file"><span>${escapeHtml(file.original_name)}</span><button type="button" class="btn btn-sm btn-outline-secondary" data-open-file="${escapeHtml(file.storage_path)}">열기</button></div>`;
@@ -4263,9 +4351,10 @@
         button.addEventListener('click', async function() {
           const row = photoRows[Number(button.dataset.storedPhotoIndex)];
           if(!row||!canContinue())return;
-          let url='';
-          try{const external=safeHumanitiesResourceUrl(row.file.external_url||'');url=external?CoopParticipationImages.external(external):await getSignedFileUrl(CoopParticipationImages.path(row.file.storage_path));}catch(_){}
-          if(canContinue())openImageLightbox(url,button,row.file);
+          await previewStoredPhoto(button, row.file, canContinue, () => {
+            const external = safeHumanitiesResourceUrl(row.file.external_url || '');
+            return external ? CoopParticipationImages.external(external) : getSignedFileUrl(CoopParticipationImages.path(row.file.storage_path));
+          });
         });
       });
       container.querySelectorAll('.photo-thumb img').forEach(function(image) {
@@ -4275,6 +4364,27 @@
         }, { once:true });
       });
       syncEducationFileSections(resetSections);
+      // Optional previews must never hold up materials, attendance or the editor.
+      void CoopParticipationImages.mapLimit(photoRows, async (row, index) => {
+        if (row.source !== 'PARTICIPATION' || !canContinue()) return;
+        const button=container.querySelector('[data-stored-photo-index="'+index+'"]');
+        if (!button) return;
+        try {
+          const path=row.file.storage_path;
+          await ensureCurrentCopy(canContinue, () => CoopParticipationImages.ensure(displayCopyClient(),path,canContinue));
+          if (!canContinue()) return;
+          const url=await getSignedFileUrl(CoopParticipationImages.path(path,'small'));
+          if (!canContinue() || !container.contains(button)) return;
+          const image=new Image();
+          image.alt='행사 사진 '+(index+1);
+          image.loading='lazy';
+          image.onerror=()=>{ button.textContent='사진 보기'; };
+          button.title=row.file.original_name || image.alt;
+          button.classList.remove('text-muted','small');
+          button.replaceChildren(image);
+          image.src=url;
+        } catch (_) { /* Keep the button and original file available. */ }
+      });
     } // End of renderCurrentFiles
 
     function syncEventDateRange() {
@@ -4686,6 +4796,7 @@
       eventFields = sharedForm.mount(document.getElementById('eventFieldsSlot'));
       if(PARTICIPATION_EDUCATION_VIEW)document.getElementById('educationRosterFiles').prepend(document.getElementById('rosterScanFilesGroup'));
       if(PARTICIPATION_EDUCATION_VIEW)educationFlowControls=window.EducationFlowControls?.mount({
+        loadQr:loadEducationQrLibrary,
         containers:{application:document.getElementById('educationApplicationPanel'),feedback:document.getElementById('educationFeedbackPanel')},
         lists:{application:document.getElementById('educationApplicationListPanel'),feedback:document.getElementById('educationFeedbackListPanel')},
         inAttendance:()=>isEducationAttendance(),
@@ -4941,6 +5052,7 @@
           && Array.isArray(rights)
           && ['approval.view','approval.submit','accounting.edit'].every(key=>rights.includes(key));
       }
+      signedFileUrlCache.clear();
       participationReadOwner = { userId:session.user.id, coopId:verifiedCoop, revision:participationReadOwner.revision + 1 };
       dashboardData.coop_id = verifiedCoop;
       document.getElementById('newEventBtn').disabled = !verifiedCoop;
@@ -4963,6 +5075,8 @@
           eventModalInstance?.hide();
           cancelEventEditorRead();cancelEducationMaterialsRead();clearMemberSearch();cancelStoredAttachmentRead();
           participationReadOwner = { userId:null, coopId:null, revision:participationReadOwner.revision + 1 };
+          signedFileUrlCache.clear();
+          closeImageLightbox();
           cancelParticipationList();
           clearParticipationList();
           dashboardData = {coop_id:null, events:[], sources:[], officials:[]};
