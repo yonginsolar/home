@@ -89,7 +89,17 @@
     const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','image/heic':'heic','image/heif':'heif'};
     const ownerError=()=>new Error('현재 홈페이지 관리 권한을 다시 확인해 주세요.');
     const ambiguous=()=>new Error('사진 저장 여부를 확인하지 못했습니다. 선택한 사진은 그대로입니다. 다시 저장하면 기존 업로드부터 확인합니다.');
-    const fileErrors=new Set(['FILE_BLOCKED','FILE_FORMAT','FILE_SIZE','FILE_UNSUPPORTED','IMAGE_REQUIRED','UPLOAD_LIMIT','AUTH_REQUIRED','UPLOAD_PATH','UPLOAD_BUCKET']);
+    const fileErrors=Object.freeze({
+      FILE_FORMAT:'사진이 손상되었거나 실제 형식과 확장자가 다릅니다. 원본을 JPG 또는 PNG로 다시 저장해 선택해 주세요.',
+      FILE_SIZE:'사진 용량을 확인해 주세요. 0바이트를 초과하고 10MB 이하인 사진만 올릴 수 있습니다.',
+      IMAGE_REQUIRED:'사진 파일만 올릴 수 있습니다. 이미지 파일을 선택해 주세요.',
+      FILE_BLOCKED:'허용되지 않는 파일 확장자입니다.',
+      FILE_UNSUPPORTED:'지원하지 않는 사진 형식입니다. JPG 또는 PNG로 저장해 주세요.',
+      UPLOAD_LIMIT:'잠시 뒤 사진을 다시 저장해 주세요.',
+      AUTH_REQUIRED:'로그인과 홈페이지 관리 권한을 확인해 주세요.',
+      UPLOAD_PATH:'사진 저장 경로를 확인해 주세요.',
+      UPLOAD_BUCKET:'사진 저장 위치를 확인해 주세요.'
+    });
     function assetUrl(path){
       const url=client.storage.from('assets').getPublicUrl(path)?.data?.publicUrl;
       if(typeof url!=='string'||!url)throw Error('사진 주소를 확인하지 못했습니다.');
@@ -122,10 +132,9 @@
         if(!owned(job))throw ownerError();
         if(accepted)return assetUrl(part.path);
       }catch(_){if(!owned(job))throw ownerError();}
-      if(fileErrors.has(errorCode)){
+      if(Object.hasOwn(fileErrors,errorCode)){
         part.attempted=false;
-        throw Error(errorCode==='UPLOAD_LIMIT'?'잠시 뒤 사진을 다시 저장해 주세요.':
-          errorCode==='AUTH_REQUIRED'?'로그인과 홈페이지 관리 권한을 확인해 주세요.':'사진 파일의 형식과 크기를 확인해 주세요.');
+        throw Error(fileErrors[errorCode]);
       }
       // The Edge response may be lost after Storage committed. Query its exact
       // checked, non-overwriting path; never delete or issue a different path.
@@ -138,7 +147,8 @@
     async function upload(file,folder,identity=file){
       const who=current(),ext=extensions[file?.type];
       if(!who)throw ownerError();
-      if(!ext||!file.size||file.size>10485760)throw Error('10MB 이하의 이미지 파일을 선택해 주세요.');
+      if(!ext)throw Error(file?.type?.startsWith('image/')?fileErrors.FILE_UNSUPPORTED:fileErrors.IMAGE_REQUIRED);
+      if(!file.size||file.size>10485760)throw Error(fileErrors.FILE_SIZE);
       let byFolder=uploads.get(identity);
       if(!byFolder){byFolder=new Map();uploads.set(identity,byFolder);}
       const key=JSON.stringify([who,folder]);
@@ -168,5 +178,5 @@
     }
     return Object.freeze({start,recover,status,upload,limited});
   }
-  root.CoopHomepageSaveSafety=Object.freeze({version:'1.0.0',create});
+  root.CoopHomepageSaveSafety=Object.freeze({version:'1.0.1',create});
 })(window);

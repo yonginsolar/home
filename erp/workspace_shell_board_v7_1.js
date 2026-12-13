@@ -348,7 +348,7 @@
   }
   function purge() {
     menuIntent=null;
-    ++sessionEpoch;accessLease=null;employeeKey=undefined;clearTimeout(expiryTimer);summaries.reset();
+    ++sessionEpoch;accessLease=null;employeeKey=undefined;clearTimeout(expiryTimer);checkOnShow=false;summaries.reset();
     setScopeSuspended(false);
     accessPending?.controller?.abort();
     accessPending=null;refreshLeaseTask=null;clearPrefetch();
@@ -414,15 +414,25 @@
       else if(!requested&&current&&activeEntry===printableEntry)activeEntry.frame.inert=false;
     }
   }
-  // A lease is a reuse limit, not a polling schedule. Expiry only closes the local workspace.
+  // A short UI lease never schedules a read. Only the actual login expiry
+  // needs the SDK, and only if the user can see this workspace.
+  let checkOnShow=false;
+  function recheckVisibleLease() {
+    if(!ready||leaving||window.ExpoRuntimeBridge)return;
+    setScopeSuspended(true);
+    checkOnShow=document.hidden;
+    if(!checkOnShow)void refreshLease();
+  }
   function armExpiry(expiresAt) {
     if(!Number.isFinite(expiresAt)||expiresAt<=0||window.ExpoRuntimeBridge)return;
     clearTimeout(expiryTimer);
+    const epoch=sessionEpoch;
     expiryTimer=setTimeout(()=>{
-      if(!ready||leaving)return;
+      if(!ready||leaving||epoch!==sessionEpoch)return;
       if(Date.now()<expiresAt){armExpiry(expiresAt);return;}
-      killProtectedWorkspace('로그인 시간이 만료되었습니다. 다시 확인해 주세요.');
-    },Math.min(expiresAt-Date.now()+1,2147483647));
+      accessLease=null;summaries.invalidate();clearPrefetch();
+      recheckVisibleLease();
+    },Math.min(Math.max(0,expiresAt-Date.now()+1),2147483647));
   }
   function commitLease(access) {
     if(!access||access.epoch!==sessionEpoch||access.id!==userId||access.runtime.coop_id!==accessCoop
@@ -436,7 +446,7 @@
       employeeKey=key;
     }
     const recovered=ready&&(scopeSuspended||!policy.fresh(accessLease,userId,accessCoop,sessionEpoch));
-    accessLease=access;verifiedRuntime=access.runtime;
+    checkOnShow=false;accessLease=access;verifiedRuntime=access.runtime;
     armExpiry(access.expiresAt);
     if(scopeSuspended){
       setScopeSuspended(false);
@@ -473,7 +483,7 @@
     }).catch(cause=>{
       if(!ready||leaving||epoch!==sessionEpoch)return;
       if (ready&&epoch===sessionEpoch&&['ERP_LOGIN_REQUIRED','ERP_ACCESS_REVOKED'].includes(cause?.message))
-        killProtectedWorkspace('로그인 또는 접근 권한을 다시 확인해 주세요.');
+        killProtectedWorkspace(cause.message==='ERP_LOGIN_REQUIRED'?'로그인 시간이 만료되었습니다. 다시 확인해 주세요.':'로그인 또는 접근 권한을 다시 확인해 주세요.');
       else {
         setScopeSuspended(true);
         status.hidden=true;error.querySelector('p').textContent='접속 권한을 다시 확인하지 못했습니다. 작성 중인 내용은 유지됩니다.';error.hidden=false;
@@ -483,10 +493,7 @@
   }
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){clearPrefetch();}
-    else if(ready&&!leaving&&!window.ExpoRuntimeBridge&&!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)){
-      setScopeSuspended(true);
-      void refreshLease();
-    }
+    else if(checkOnShow||(!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)))recheckVisibleLease();
   });
   window.addEventListener('pagehide',event=>{
     if(event.persisted&&ready&&!leaving&&!window.ExpoRuntimeBridge){
@@ -495,14 +502,14 @@
     }
   });
   window.addEventListener('pageshow',event=>{
-    if(event.persisted&&ready&&!leaving&&!window.ExpoRuntimeBridge)void refreshLease();
+    if(event.persisted)recheckVisibleLease();
   });
   window.addEventListener('storage',event=>{
     if(!ready||leaving||window.ExpoRuntimeBridge||event.newValue!==null
       ||event.key!==null&&event.key!=='sb-ifdqlwxgqgsvnawmhlfc-auth-token')return;
     setScopeSuspended(true);++sessionEpoch;accessLease=null;summaries.invalidate();clearPrefetch();
     accessPending?.controller?.abort();accessPending=null;refreshLeaseTask=null;
-    void refreshLease();
+    recheckVisibleLease();
   });
   function entryForDocument(child,doc,visibleOnly=false) {
     if(!ready||leaving||!child||!doc)return null;
@@ -648,6 +655,34 @@
     return runtime.initial_setup?.active===true && runtime.initial_setup?.areas?.site===true
       && runtime.effective_permissions.includes('site.admin');
   }
+  function checkedSession(result) {
+    const error=result?.error;
+    if(error){
+      if(error.name==='AuthSessionMissingError'||[401,403].includes(error.status)||
+        ['session_not_found','session_expired','refresh_token_not_found','refresh_token_already_used','bad_jwt'].includes(error.code))
+        throw new Error('ERP_LOGIN_REQUIRED');
+      throw new Error('ERP_ACCESS_UNAVAILABLE');
+    }
+    const session=result?.data?.session;
+    if(!session?.user?.id)throw new Error('ERP_LOGIN_REQUIRED');
+    if(ready&&userId&&session.user.id!==userId)throw new Error('ERP_LOGIN_REQUIRED');
+    return session;
+  }
+  async function currentLogin(source,stillCurrent) {
+    // getSession uses the SDK's own refresh lock and adopts a renewal from
+    // another tab. Do not rotate again if the SDK already returned a new login.
+    const read=async fn=>{
+      const response=await fn().catch(error=>({error}));
+      if(!stillCurrent())throw new Error('ERP_ACCESS_OBSOLETE');
+      return checkedSession(response);
+    };
+    let session=await read(()=>source.auth.getSession());
+    if(Number(session.expires_at)*1000<=Date.now()){
+      session=await read(()=>source.auth.refreshSession());
+    }
+    if(!(Number(session.expires_at)*1000>Date.now()))throw new Error('ERP_ACCESS_UNAVAILABLE');
+    return session;
+  }
   async function serverAccess(isolated = false) {
     const source = client;
     if (!isolated && accessPending?.client === source) return accessPending.promise;
@@ -656,23 +691,25 @@
     let deadline;
     const work = Promise.resolve().then(async () => {
       const query = request => request.abortSignal ? request.abortSignal(controller.signal) : request;
-      const before=await Promise.resolve(source.auth.getSession?.()).catch(()=>null);
+      const stillCurrent=()=>!controller.signal.aborted&&epoch===sessionEpoch&&source===client;
+      const left=window.ExpoRuntimeBridge?null:await currentLogin(source,stillCurrent);
       if(controller.signal.aborted||epoch!==sessionEpoch||source!==client)throw new Error('ERP_ACCESS_OBSOLETE');
       const request = source.rpc('get_my_erp_runtime');
       const [identity, access, employeeRead] = await Promise.all([source.auth.getUser(), query(request),
         Promise.resolve(query(source.rpc('erp_get_bound_login_employee'))).catch(()=>null)]);
-      const sessionRead=await Promise.resolve(source.auth.getSession?.()).catch(()=>null);
-      if(epoch!==sessionEpoch||source!==client)throw new Error('ERP_ACCESS_OBSOLETE');
+      if(!stillCurrent())throw new Error('ERP_ACCESS_OBSOLETE');
       if (identity.error?.name==='AuthSessionMissingError'||identity.error?.code==='session_not_found'||[401,403].includes(identity.error?.status))
         throw new Error('ERP_LOGIN_REQUIRED');
       if (access.error?.code==='42501'||access.status===403)throw new Error('ERP_ACCESS_REVOKED');
       if (identity.error || access.error) throw new Error('ERP_ACCESS_UNAVAILABLE');
       const id = identity.data?.user?.id, runtime = access.data;
       if (!id || !runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) return null;
-      const local=sessionRead?.error?null:sessionRead?.data?.session;
-      const left=before?.error?null:before?.data?.session;
-      if((left?.user?.id&&left.user.id!==id)||(local?.user?.id&&local.user.id!==id))throw new Error('ERP_ACCESS_OBSOLETE');
-      const expiresAt=local?.user?.id===id&&left?.user?.id===id ? Number(local.expires_at)*1000 : 0;
+      const after=left?await source.auth.getSession().catch(error=>({error})):null;
+      if(!stillCurrent())throw new Error('ERP_ACCESS_OBSOLETE');
+      const local=left?checkedSession(after):null;
+      if(left&&(left.user.id!==id||local.user.id!==id))throw new Error('ERP_LOGIN_REQUIRED');
+      const expiresAt=local?Number(local.expires_at)*1000:0;
+      if(local&&(!Number.isFinite(expiresAt)||expiresAt<=Date.now()))throw new Error('ERP_ACCESS_UNAVAILABLE');
       const row=employeeRead?.error?null:employeeRead?.data;
       // Only shell startup fields. The mypage's own contact/bank/profile read stays separate.
       const employee=row?.coop_id===runtime.coop_id&&row.emp_id&&(row.auth_user_id===id||!row.auth_user_id)
@@ -1489,12 +1526,13 @@
         }else if(event==='TOKEN_REFRESHED'&&session?.user?.id===userId){
           // The SDK renewed the same login. Never extend its permission snapshot.
           accessLease=null;summaries.invalidate();clearPrefetch();
-          armExpiry(Number(session.expires_at)*1000);
+          const renewedUntil=Number(session.expires_at)*1000;
+          if(renewedUntil>Date.now())armExpiry(renewedUntil);
         }else if (event==='USER_UPDATED'||event==='TOKEN_REFRESHED') {
           if(!window.ExpoRuntimeBridge)setScopeSuspended(true);
           ++sessionEpoch;accessLease=null;accessPending?.controller?.abort();accessPending=null;refreshLeaseTask=null;
           summaries.invalidate();clearPrefetch();
-          setTimeout(()=>{if(ready&&!leaving)void refreshLease();},0);
+          setTimeout(()=>{if(ready&&!leaving){if(window.ExpoRuntimeBridge)void refreshLease();else recheckVisibleLease();}},0);
         }
       }).data?.subscription;
       const initialNavigation=performance.getEntriesByType('navigation')[0]?.type==='navigate';
@@ -1516,5 +1554,5 @@
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
   window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261213.demand.2'};
+    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261213.expiry.1'};
 })();
