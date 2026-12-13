@@ -600,7 +600,26 @@ async function coopcoHandoffRoute(request,env,url){
 function skipHomeEditor(url){
   return ['/', '/index', '/index.html'].includes(url.pathname)&&url.searchParams.get('home_preview')!=='1';
 }
+// Only pages using the shared ES module client. Keep the client factory, upload
+// guard and tenant headers unchanged. Pin the same SDK as the home/ERP shell.
+// Register the map before any modulepreload; defer runs before the page module.
+const CLIENT_ENTRIES=new Set([
+  '/member_audit','/minutes/minutes_view','/minutes/minutes_sign',
+  '/minutes/meeting_workspace','/minutes/admin_minutes',
+  '/minutes/meeting_attendance','/minutes/assembly_proxy'
+]);
+const CLIENT_HEAD=`<script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous" defer></script>
+<script type="importmap">{"imports":{"https://esm.sh/@supabase/supabase-js@2.112.2":"/erp/workspace_sdk_bridge.js?v=cf-13c431612ca15483cc664967a7651c42","/shared/checked_upload.js?v=20261004-1":"/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d","/shared/supabase-client.js":"/shared/supabase-client.js?v=cf-f3234c86ebfeb41b5de46ab158a5f57b"}}</script>
+<link rel="modulepreload" href="/erp/workspace_sdk_bridge.js?v=cf-13c431612ca15483cc664967a7651c42" integrity="sha384-O9tEfv8C75clGbk/QT9GDIvMi7tZhqIkTkg2/VEzPGgSeUVoFlLMLCd6GinEsK1I" crossorigin="anonymous">
+<link rel="modulepreload" href="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous">
+<link rel="modulepreload" href="/shared/supabase-client.js?v=cf-f3234c86ebfeb41b5de46ab158a5f57b" integrity="sha384-Dd/jGUFTli6miG2/kpvAJys1HTyDnEVLRwLQ7yRYa5Llzh7UCTKSJglgWKS+nIYe" crossorigin="anonymous">`;
+function needsClient(url){
+  return CLIENT_ENTRIES.has(cleanPath(url.pathname));
+}
 function homeScripts(rewriter,url){
+  if(needsClient(url)){
+    rewriter.on('head meta[charset]',{element(e){e.after(CLIENT_HEAD,{html:true});}});
+  }
   return skipHomeEditor(url)?rewriter.on('script[data-home-editor]',new RemoveElement()):rewriter;
 }
 
@@ -756,7 +775,7 @@ async function routeRequest(request,env,ctx){
     const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
     const banner=coopcoMemberBanner(request,response,env,url);
     if(!branding.icon_url){
-      if(banner||skipHomeEditor(url)){
+      if(banner||skipHomeEditor(url)||needsClient(url)){
         const home=homeScripts(banner||new HTMLRewriter(),url).transform(response);
         home.headers.delete('etag');home.headers.delete('content-length');
         return markHtmlBrand(home,mode);
