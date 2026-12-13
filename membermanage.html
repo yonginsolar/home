@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.308
-Change: 2026-12-13 - 교육·회의 참여 이력 페이지 재시도와 창·프로필 전환 시 조회 정리.
+Version: v1.0.309
+Change: 2026-12-13 - 활동 탭 퀴즈·명예의 전당 재조회 및 프로필 전환 정리.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-13 - 교육·회의 참여 이력 페이지 재시도와 창·�
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-44f4a8bbbc9e8008343c4aa3a509da51" crossorigin="anonymous" integrity="sha384-HCdjx2D9cS/C1qNQy7Hk7ZbaP3emXd04EizDt2ZXpFJm4G9qjmHjMFT7YoXHh7HW"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.308 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.309 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2316,6 +2316,7 @@ NO. <span id="infoMemberId">-</span>
 </div>
 <a href="game.html" id="hofActionLink" class="btn btn-sm btn-outline-primary ms-auto"><i class="bi bi-controller me-1"></i><span>게임 하러가기</span></a>
 </div>
+<div id="quizContextStatus" role="status" hidden></div>
 <div id="hallOfFameList" class="hof-list">
 <p class="text-muted small mb-0">랭킹을 불러오는 중...</p>
 </div>
@@ -3413,6 +3414,7 @@ portalProfileSubmitted.clear();
 portalProfileEditor = null;
 portalProfileDraftOwner = '';
 ++portalProfileLoadRevision;
+resetPortalHall();
 portalCertificateAssetIntent=null;
 setPortalCertificateAssetStatus();
 portalProfileReadFailure = null;
@@ -4989,6 +4991,7 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 }
 
 function invalidatePortalBootIdentity() {
+resetPortalHall();
 resetMeetingQuickCards();
 ++portalBootGeneration;
 portalPendingAccessActor = '';
@@ -6484,6 +6487,7 @@ resetPortalCoopOverview();
 portalDashboardCardState = { state: 'loading', owner: '', hasCapital: false, hasDividend: false };
 window.MemberPortalPurposeController?.suspend();++portalDirectRevision;
 portalDeferredViews?.badgeStage?.remove();portalDeferredViews=null;
+resetPortalHall();
 document.getElementById('badgeContainer')?.replaceChildren();
 document.getElementById('birthdayBanner')?.style.removeProperty('display');
 if (typeof invalidateIncomingConnects === 'function') invalidateIncomingConnects();
@@ -6741,8 +6745,33 @@ requestId: 0,
 isLoading: false
 };
 
-let quizPilotContextPromise = null;
-let quizPilotContextAuthUserId = '';
+let quizContextRead = null;
+function resetPortalHall() {
+quizContextRead?.controller.abort();
+quizContextRead = null;
+hallOfFameState.controller?.abort();
+hallOfFameState.controller = null;
+hallOfFameState.requestId++;
+hallOfFameState.isLoading = false;
+setQuizPilotEntryVisible(false);
+configureHallOfFameForPilot(false);
+updateHallOfFameHeader(HOF_VIEW.GAME);
+document.getElementById('hallOfFameList')?.replaceChildren();
+const status = document.getElementById('quizContextStatus');
+if (status) { status.hidden = true; status.replaceChildren(); }
+}
+function showHallRetry(root, message, retry) {
+if (!root) return;
+const button = document.createElement('button');
+button.type = 'button';
+button.className = 'btn btn-sm btn-outline-secondary ms-2';
+button.textContent = '다시 조회';
+button.onclick = () => {
+if (root.contains(button) && !button.disabled) { button.disabled = true; retry(); }
+};
+root.hidden = false;
+root.replaceChildren(message, button);
+}
 
 function updateQuickLinksLayout() {
 const grid = document.getElementById('quickLinksRow');
@@ -6775,39 +6804,37 @@ if (tabs) tabs.classList.toggle('hidden', !hallOfFameState.pilotAllowed);
 
 async function loadQuizPilotEntry() {
 if (isSiteMemberPortalProfile()) {
-setQuizPilotEntryVisible(false);
-const hallCard = document.getElementById('hallOfFameCard');
-if (hallCard) hallCard.classList.add('hidden');
+resetPortalHall();
+document.getElementById('hallOfFameCard')?.classList.add('hidden');
 return;
 }
-const authUserId = String(curAuth?.id || '').trim();
-if (!_supabase || !authUserId) {
-setQuizPilotEntryVisible(false);
-configureHallOfFameForPilot(false);
-await loadHallOfFame(HOF_VIEW.GAME);
-return;
+const owner = curAuth?.id;
+if (!_supabase || !owner) { resetPortalHall(); return; }
+const revision = portalProfileLoadRevision;
+if (quizContextRead?.owner === owner && quizContextRead.revision === revision) return quizContextRead.promise;
+const status = document.getElementById('quizContextStatus');
+if (status) { status.hidden = true; status.replaceChildren(); }
+const run = quizContextRead = {owner, revision, controller:new AbortController()};
+const current = () => quizContextRead === run && curAuth?.id === owner && portalProfileLoadRevision === revision;
+run.promise = (async () => {
+let context;
+try {
+const { data, error } = await readPortalEntryRpc('quiz_pilot_get_context', undefined, run.controller.signal);
+if (!current()) return;
+if (error || typeof data?.allowed !== 'boolean') throw new Error('QUIZ_CONTEXT_UNAVAILABLE');
+context = data;
+} catch {
+if (!current()) return;
+quizContextRead = null;
+showHallRetry(status, '퀴즈 이용 여부를 확인하지 못했습니다.', () => void loadQuizPilotEntry());
 }
-
-if (!quizPilotContextPromise || quizPilotContextAuthUserId !== authUserId) {
-quizPilotContextAuthUserId = authUserId;
-quizPilotContextPromise = _supabase.rpc('quiz_pilot_get_context')
-.then(({ data, error }) => {
-if (error) throw error;
-return data || {};
-})
-.catch((error) => {
-CoopSafeLog.warn("quiz pilot entry check unavailable:", String(error?.code || error?.message || 'unknown'));
-return { allowed: false };
-});
-}
-
-const context = await quizPilotContextPromise;
-if (String(curAuth?.id || '').trim() !== authUserId) return;
 const allowed = context?.allowed === true;
 setQuizPilotEntryVisible(allowed, context);
 configureHallOfFameForPilot(allowed);
 await loadHallOfFame(allowed ? HOF_VIEW.QUIZ : HOF_VIEW.GAME);
-} // End of loadQuizPilotEntry
+})();
+return run.promise;
+}
 
 function updateHallOfFameTabUi(view) {
 const quizBtn = document.getElementById('hofTabQuiz');
@@ -6894,6 +6921,9 @@ return `
 async function loadHallOfFame(view = hallOfFameState.view) {
 if (!_supabase) return;
 const nextView = view === HOF_VIEW.QUIZ && hallOfFameState.pilotAllowed ? HOF_VIEW.QUIZ : HOF_VIEW.GAME;
+if (hallOfFameState.isLoading && hallOfFameState.view === nextView) return;
+hallOfFameState.controller?.abort();
+const controller = hallOfFameState.controller = new AbortController();
 const requestId = ++hallOfFameState.requestId;
 hallOfFameState.view = nextView;
 hallOfFameState.isLoading = true;
@@ -6904,36 +6934,32 @@ renderHallOfFamePlaceholder(nextView === HOF_VIEW.QUIZ ? '축하 기록을 불�
 
 try {
 if (nextView === HOF_VIEW.QUIZ) {
-const { data, error } = await _supabase.rpc('quiz_pilot_get_hall_of_fame');
+const { data, error } = await readPortalEntryRpc('quiz_pilot_get_hall_of_fame', undefined, controller.signal);
 if (requestId !== hallOfFameState.requestId) return;
-if (error) {
-renderHallOfFamePlaceholder('퀴즈 축하 기록을 불러오지 못했습니다.');
+if (error || !Array.isArray(data?.rows)) throw new Error('QUIZ_LIST_UNAVAILABLE');
+renderQuizHallOfFameRows(data.rows);
 return;
 }
-renderQuizHallOfFameRows(Array.isArray(data?.rows) ? data.rows : []);
-return;
-}
-
-const { data, error } = await _supabase
+const { data, error } = await ERPReadDeadline.run(signal => ERPReadDeadline.query(_supabase
 .from('view_game_hall_of_fame_member')
 .select('ranking_scope, season_key, rank_no, member_id_snapshot, name_snapshot, score, panels_cleared, updated_at')
 .eq('ranking_scope', 'OVERALL')
 .eq('season_key', 'ALL')
 .order('rank_no', { ascending: true })
-.limit(20);
+.limit(20), signal), {signal:controller.signal});
 if (requestId !== hallOfFameState.requestId) return;
-if (error) {
-renderHallOfFamePlaceholder('랭킹 조회 중 오류가 발생했습니다.');
-return;
-}
-
-const rows = Array.isArray(data) ? data : [];
-renderGameHallOfFameRows(rows);
-} catch (e) {
+if (error || !Array.isArray(data)) throw new Error('GAME_LIST_UNAVAILABLE');
+renderGameHallOfFameRows(data);
+} catch {
 if (requestId !== hallOfFameState.requestId) return;
-renderHallOfFamePlaceholder(nextView === HOF_VIEW.QUIZ ? '퀴즈 축하 기록을 불러오지 못했습니다.' : '랭킹 조회 중 오류가 발생했습니다.');
+showHallRetry(document.getElementById('hallOfFameList'),
+nextView === HOF_VIEW.QUIZ ? '퀴즈 축하 기록을 불러오지 못했습니다.' : '랭킹 조회 중 오류가 발생했습니다.',
+() => void loadHallOfFame(nextView));
 } finally {
-if (requestId === hallOfFameState.requestId) hallOfFameState.isLoading = false;
+if (requestId === hallOfFameState.requestId) {
+hallOfFameState.isLoading = false;
+hallOfFameState.controller = null;
+}
 }
 }
 

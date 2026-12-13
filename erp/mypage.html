@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.18 | 급여 합계·명세서 조회 일치 -->
+<!-- Version: v1.1.19 | 근무·휴가·개인 설정 조회 복구 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -11,7 +11,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.17 | mypage.html');</script>
+<script>console.log('[Version] v1.1.19 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1098,8 +1098,8 @@ async function loadMypageCalendarIcsSettings(isCurrent=()=>true){
 syncMypageCalendarSettingsCardVisibility();
 if(!canManageMypageCalendarSettings()) return false;
 try{
-const {data,error}=await _supabase.rpc('erp_get_calendar_ics_settings');
-if(error) throw error;
+const {data,error}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_get_calendar_ics_settings').abortSignal(signal));
+if(error||!data||typeof data!=='object'||Array.isArray(data))throw error||new Error('CALENDAR_SETTINGS_UNAVAILABLE');
 if(!isCurrent())return false;
 mypageCalendarIcsSettings={enabled:data?.enabled===true,feedToken:String(data?.feed_token||'').trim(),sourceCatalog:normalizeMypageCalendarSourceCatalog(data?.source_catalog)};
 }catch(error){
@@ -1273,39 +1273,37 @@ business_trip_snapshot:!!features.business_trip_snapshot
 }catch(_){
 }
 }
-async function probeMypageApprovalColumn(columnName){
+async function probeMypageApprovalColumn(columnName,signal){
 const safeColumn=String(columnName||'').trim();
 if(!['leave_snapshot','business_trip_snapshot'].includes(safeColumn)) throw new Error('MYPAGE_SCHEMA_COLUMN_INVALID');
-const{error}=await _supabase.from('ref_approval').select(safeColumn,{head:true}).limit(0);
+const{error}=await _supabase.from('ref_approval').select(safeColumn,{head:true}).limit(0).abortSignal(signal);
 if(!error) return true;
 const errorCode=String(error.code||'').trim();
 if(errorCode==='42703'||errorCode==='PGRST204') return false;
 throw error;
 }
-async function fetchMypageSchemaFeaturesFromDataApi(){
+async function fetchMypageSchemaFeaturesFromDataApi(signal){
 const[leaveSnapshot,businessTripSnapshot]=await Promise.all([
-probeMypageApprovalColumn('leave_snapshot'),
-probeMypageApprovalColumn('business_trip_snapshot')
+probeMypageApprovalColumn('leave_snapshot',signal),
+probeMypageApprovalColumn('business_trip_snapshot',signal)
 ]);
 return{
 leave_snapshot:leaveSnapshot,
 business_trip_snapshot:businessTripSnapshot
 };
 }
+let mypageSchemaRead=null;
 async function loadMypageSchemaFeatures(){
 const cached=readMypageSchemaFeatureCache();
 if(cached) return cached;
-try{
-const fresh=await fetchMypageSchemaFeaturesFromDataApi();
-writeMypageSchemaFeatureCache(fresh);
-return fresh;
-}catch(error){
+if(mypageSchemaRead)return mypageSchemaRead;
+const request=mypageSchemaRead=mypageBoundedRequest(fetchMypageSchemaFeaturesFromDataApi)
+.then(fresh=>{writeMypageSchemaFeatureCache(fresh);return fresh;})
+.catch(error=>{
 CoopSafeLog.warn("[mypage] schema feature probe failed:", String(error?.code||error?.message||'unknown'));
-return{
-leave_snapshot:false,
-business_trip_snapshot:false
-};
-}
+return {leave_snapshot:false,business_trip_snapshot:false};
+}).finally(()=>{if(mypageSchemaRead===request)mypageSchemaRead=null;});
+return request;
 }
 function applyMypageSchemaFeatureState(features={}){
 mypageLeaveSnapshotSupported=!!features.leave_snapshot;
@@ -1403,9 +1401,9 @@ companyInfo={...(infoMap||{})};
 syncMypageLeaveTypeRuntime();
 companyInfo.chairman=resolveMypageChairmanName(companyInfo);
 }
-async function refreshMypageCompanyInfo(coopId,isCurrent=()=>true){
+async function refreshMypageCompanyInfo(coopId,isCurrent=()=>true,signal){
 try{
-const {data,error}=await _supabase.from('ref_company_info').select('key,value').eq('coop_id',coopId);
+const {data,error}=await _supabase.from('ref_company_info').select('key,value').eq('coop_id',coopId).abortSignal(signal);
 if(error) throw error;
 if(!isCurrent())return null;
 const nextInfo={};
@@ -1540,9 +1538,16 @@ disconnectBtn.classList.add('hidden');
 async function loadMypageTelegramLinkStatus(isCurrent=()=>true){
 ensureTelegramConnectUi();
 if(window.ExpoRuntimeBridge){if(!isCurrent())return false;renderExpoMypageTelegram();return true;}
+const badge=document.getElementById('telegramConnectStatusBadge');
+badge.className='badge bg-secondary';
+badge.textContent='확인 중';
+document.getElementById('telegramConnectHelpText').textContent='연결 상태를 확인하고 있습니다.';
+document.getElementById('telegramConnectMeta').textContent='';
+document.getElementById('btnTelegramConnect').disabled=true;
+for(const id of ['btnTelegramTest','btnTelegramDisconnect','btnTelegramCopyLink','btnTelegramCopyStart'])document.getElementById(id).classList.add('hidden');
 try{
-const {data,error}=await _supabase.rpc('erp_get_telegram_link_status');
-if(error) throw error;
+const {data,error}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_get_telegram_link_status').abortSignal(signal));
+if(error||!data)throw error||new Error('TELEGRAM_STATUS_UNAVAILABLE');
 if(!isCurrent())return false;
 renderMypageTelegramLinkStatus(data||{});
 return true;
@@ -1615,7 +1620,8 @@ const {data,error}=await _supabase.rpc('erp_disconnect_my_telegram_link');
 if(error) throw error;
 mypageTelegramConnectUrl='';
 mypageTelegramConnectCommand='';
-await loadMypageTelegramLinkStatus();
+mypageSectionLoads.delete('telegram');
+await ensureMypageSection('telegram');
 showAlert(data?'Telegram 연결을 해제했습니다.':'해제할 Telegram 연결이 없습니다.');
 }catch(error){
 showAlert('Telegram 연결 해제 실패: '+(error?.message||error));
@@ -1942,6 +1948,16 @@ _supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' || (next && myAiAuthUser && next !== myAiAuthUser)) {
         ++aiToolSequence;
         myAiRoot.aiInvalidate?.();
+        mypageDataAuthorized=false;
+        mypageSectionLoads.clear();
+        stopMypageLeaveDetailRead();
+        leaveDetailModal?.hide();
+        document.getElementById('leaveDetailModal')?.querySelector('.modal-body')?.replaceChildren();
+        leaveSnapshotState=null;
+        document.getElementById('lvRemain').textContent='—';
+        document.getElementById('mypageOvertimeSummarySection')?.remove();
+        document.getElementById('mypageTelegramConnectSection')?.remove();
+        mypageTelegramConnectUrl='';mypageTelegramConnectCommand='';
         clearMypagePrivateEditor();
         mypageSalarySessionValid=false;
         mypageSalaryLatest=null;
@@ -1993,10 +2009,10 @@ window.ErpMypageAccountLinks?.mount({
     editing:isMypageProfileEditing,
     showInfo:()=>bootstrap.Tab.getOrCreateInstance(document.getElementById('tab-info-btn')).show()
 });
-void loadMypageVisibleSections();
 const entry=new URL(location.href),profileTab=entry.searchParams.get('tab')?.toLowerCase(),profileHash=entry.hash.toLowerCase();
 if(['ai','tabai'].includes(profileTab)||['#tabai','#erp-feature-mypage-preferences'].includes(profileHash))openMypageProfileSection('settings');
 else if(['info','tabinfo'].includes(profileTab)||['#tabinfo','#erp-feature-mypage-info'].includes(profileHash))openMypageProfileSection('info');
+else void loadMypageVisibleSections();
 bindMypageContractHoursResume();
 window.ErpWorkspaceResume.register({modules:['mypage'],busy:()=>mypageInfoBusy||!!mypageInfoCheck,refreshWhenDirty:isMypageProfileEditing,refresh:refreshMypageDataForResume});
 window.ErpWorkspaceTask.authorizeAccess=({runtime,actorId}={})=>{
@@ -2045,6 +2061,12 @@ async function loadPermissions(user) {
     return result;
 }
 async function loadCompanyInfo(isCurrent=()=>true){
+return mypageBoundedRequest(async signal=>{
+const current=()=>!signal.aborted&&isCurrent();
+return readMypageCompanyInfo(current,signal);
+}).catch(()=>false);
+}
+async function readMypageCompanyInfo(isCurrent,signal){
 const schemaFeaturePromise=loadMypageSchemaFeatures();
 const coopId=String(myInfo?.coop_id||'').trim();
 const cachedCompanyInfo=readMypageCompanyInfoCache(coopId);
@@ -2061,7 +2083,7 @@ else applyMypageCompanyInfoState({});
 const features=await schemaFeaturePromise;
 if(!isCurrent())return false;
 applyMypageSchemaFeatureState(features);
-return !!(await refreshMypageCompanyInfo(coopId,isCurrent));
+return !!(await refreshMypageCompanyInfo(coopId,isCurrent,signal));
 }
 function getMypageCoopId(){
 return String(myInfo?.coop_id||'').trim();
@@ -2116,11 +2138,14 @@ async function loadMypageOvertimeSummary(isCurrent=()=>true){
 try{
 ensureMypageOvertimeSummarySection();
 const currentMonth=formatMypageKstMonth();
+document.getElementById('mypageOvertimeSummaryMonth').textContent=currentMonth;
+for(const id of ['mypageOvertimeHours','mypageOvertimeAllowance','mypageOvertimeCompLeave'])document.getElementById(id).textContent='—';
+document.getElementById('mypageOvertimeSummaryHelp').textContent='불러오는 중...';
 const coopId=String(myInfo?.coop_id||'').trim();
 let query=_supabase.from('ref_approval').select('id, doc_type, created_at, status, attendance_snapshot').eq('drafter_id', myInfo.emp_id).in('status', ['완료','실물결재완료']).in('doc_type', ['시간외근로','야근','휴일근로']);
 if(coopId) query=query.eq('coop_id', coopId);
-const { data, error } = await query;
-if(error) throw error;
+const { data, error } = await mypageBoundedRequest(signal=>query.abortSignal(signal));
+if(error||!Array.isArray(data)) throw error||new Error('OVERTIME_UNAVAILABLE');
 if(!isCurrent())return false;
 const summary=(data||[]).reduce((acc, doc) => {
 const snapshot = typeof doc?.attendance_snapshot === 'string' ? (() => { try { return JSON.parse(doc.attendance_snapshot); } catch (_) { return null; } })() : doc?.attendance_snapshot;
@@ -2917,22 +2942,28 @@ const retry=document.getElementById('mypageLeaveRetry');
 if(retry)retry.hidden=true;
 }
 async function calculateLeave(isCurrent=()=>true){
+leaveSnapshotState=null;
+document.getElementById('lvRemain').textContent='조회 중…';
+const retry=document.getElementById('mypageLeaveRetry');
+if(retry)retry.hidden=true;
 try{
+const snapshot=await mypageBoundedRequest(async signal=>{
 const features=await loadMypageSchemaFeatures();
-if(!isCurrent())return false;
+if(!isCurrent()||signal.aborted)return null;
 applyMypageSchemaFeatureState(features);
 if(window.LeaveLedger&&typeof window.LeaveLedger.getLeaveSnapshot==='function'){
-const snapshot=await window.LeaveLedger.getLeaveSnapshot(_supabase,myInfo.emp_id,{columns:mypageLeaveSnapshotSupported?MYPAGE_LEAVE_SELECT_COLUMNS_WITH_SNAPSHOT:undefined,reservedStatuses:['완료','가승인','증빙확인중','실물결재대기','실물결재완료'],includeToday:true,unknownAsReserved:false});
-if(!isCurrent())return false;
-leaveSnapshotState=snapshot;
-renderLeaveBadge(leaveSnapshotState);
-return true;
+return window.LeaveLedger.getLeaveSnapshot(_supabase,myInfo.emp_id,{signal,columns:mypageLeaveSnapshotSupported?MYPAGE_LEAVE_SELECT_COLUMNS_WITH_SNAPSHOT:undefined,reservedStatuses:['완료','가승인','증빙확인중','실물결재대기','실물결재완료'],includeToday:true,unknownAsReserved:false});
 }
-const{data:r,error}=await _supabase.rpc('calculate_leave_days',{p_emp_id:myInfo.emp_id});if(error||r===null)throw error||new Error('LEAVE_UNAVAILABLE');if(!isCurrent())return false;
-leaveSnapshotState={effectiveRemainDays:r,reservedDays:0,summary:{reservedDocs:[],pastOrUsedDocs:[],unknownDateDocs:[]}};
-renderLeaveBadge(leaveSnapshotState);
+const{data:r,error}=await _supabase.rpc('calculate_leave_days',{p_emp_id:myInfo.emp_id}).abortSignal(signal);
+if(error||r==null)throw error||new Error('LEAVE_UNAVAILABLE');
+return {effectiveRemainDays:r,reservedDays:0,summary:{reservedDocs:[],pastOrUsedDocs:[],unknownDateDocs:[]}};
+});
+if(!isCurrent())return false;
+if(snapshot?.effectiveRemainDays==null)throw new Error('LEAVE_UNAVAILABLE');
+leaveSnapshotState=snapshot;
+renderLeaveBadge(snapshot);
 return true;
-}catch(error){if(isCurrent()){CoopSafeLog.error('calculateLeave snapshot failed:',error);document.getElementById('lvRemain').textContent='—';const retry=document.getElementById('mypageLeaveRetry');if(retry)retry.hidden=false;}return false;}
+}catch(error){if(isCurrent()){document.getElementById('lvRemain').textContent='—';if(retry)retry.hidden=false;}return false;}
 }
 let mypageLeaveDetailRead=null;
 function stopMypageLeaveDetailRead(){
@@ -2951,23 +2982,25 @@ const isCurrent=()=>mypageLeaveDetailRead===read&&!read.controller.signal.aborte
 bd.innerHTML='<div class="text-center py-3"><div class="spinner-border text-primary" role="status"></div></div>';
 leaveDetailModal.show();
 try{
+const report=await mypageBoundedRequest(async signal=>{
 if(!await ensureMypageSection('company'))throw new Error('LEAVE_CONFIG_UNAVAILABLE');
-if(!isCurrent())return;
+if(signal.aborted||!isCurrent())return;
 const ledger=window.LeaveLedger;
 if(typeof ledger?.loadLeaveDetailReport!=='function')throw new Error('LEAVE_REPORT_UNAVAILABLE');
-const report=await ledger.loadLeaveDetailReport(_supabase,{
-  empId:read.empId,coopId:read.coopId,signal:read.controller.signal,
+return ledger.loadLeaveDetailReport(_supabase,{
+  empId:read.empId,coopId:read.coopId,signal,
   adjustmentsAreOwn:true,
   isPendingDeductible:isMypageDeductibleLeaveDoc,
   columns:mypageLeaveSnapshotSupported?MYPAGE_LEAVE_SELECT_COLUMNS_WITH_SNAPSHOT:undefined
 });
+},read.controller);
+const ledger=window.LeaveLedger;
 if(!isCurrent())return;
 bd.innerHTML=ledger.buildLeaveDetailReportHtml({...report,dialogId:el.id,
   formatDate:(value,fallback)=>formatMypageKstDate(value,fallback),
   formatLeaveDocType:formatMypageLeaveDocType});
 }catch(error){
-if(!isCurrent())return;
-CoopSafeLog.error("showLeaveDetail failed:",error);
+if(mypageLeaveDetailRead!==read||read.owner!==getMypageDataOwner()||!mypageDataAuthorized||!isMypageDataVisible()||window.frameElement?.hidden)return;
 bd.innerHTML='<div class="text-danger small" role="status">연차 상세를 확인하지 못했습니다.</div>'
   +'<button type="button" class="btn btn-sm btn-outline-secondary mt-2" onclick="showLeaveDetail()">다시 확인</button>';
 }

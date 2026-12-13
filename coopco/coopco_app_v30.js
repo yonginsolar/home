@@ -1216,8 +1216,10 @@ void (async () => {
       return card;
     }),roll);
     drawPlantWidgets();
+    const priorFilter=selectedCoop;
     drawCoopFilter(true);
-    if(!roll||tab!=='promo')showActivity();
+    // Preserve the mounted news view unless the selected cooperative disappeared.
+    if(!roll||tab!=='promo'||priorFilter!==selectedCoop)showActivity();
     drawPersonal(false,roll);
   }
   function drawCoopFilter(confirmed=false){
