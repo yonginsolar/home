@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.19
-Change: 2026-10-18 - Distinct rule search empty states and explicit search reset.
+Version: v1.0.20
+Change: 2026-12-13 - Independent public document loading, hash navigation and structured search.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <style>[data-public-bylaws]:not([data-bylaws-available]){display:none!important}</style>
+  <style>[data-public-bylaws]:not([data-bylaws-available]){display:none!important}[data-rules-excluded]{display:none!important}</style>
   <script src="/shared/coop_public_bylaws_v1.js?v=1" integrity="sha384-ucRI0gfIY+EIynBtlKUUF8N2jBwHI5/52IYZq1gopbVTi+nYx59EeowutPHwfpvi" crossorigin="anonymous" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -29,7 +29,7 @@ Change: 2026-10-18 - Distinct rule search empty states and explicit search reset
 
     <link rel="icon" type="image/png" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/favicon.png">
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="/erp/assets/vendor/bootstrap-5.3.2.3017df4a76db.css?v=cf-2364d4802e26f601f1b4573d78cda1c8" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="style.css" rel="stylesheet"> 
   <style>
@@ -236,6 +236,7 @@ Change: 2026-10-18 - Distinct rule search empty states and explicit search reset
         </div>
     </div>
 
+    <div id="bylaws-retry"></div>
     <div id="view-articles">
         <div class="text-center mb-4">
             <h4 class="fw-bold text-dark">정관 (Articles)</h4>
@@ -267,7 +268,8 @@ Change: 2026-10-18 - Distinct rule search empty states and explicit search reset
 <footer id="footer" style="width: 100%; margin: 0; padding: 0;"></footer>
 
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
+  <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
+  <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
   
@@ -284,24 +286,47 @@ Change: 2026-10-18 - Distinct rule search empty states and explicit search reset
     <script src="/home_patch_note.js?v=cf-39181e87ab511d759549522cb350ffe3" integrity="sha384-dpmAMjlVoSi+RLNxkR+FeAdc9mg0Iz79B44yYhed8vwMOb+pxEzzK3B6m7wF0dKW" crossorigin="anonymous"></script>
   
     <script>
-    window.onload = async () => {
-        // 모바일 메뉴 초기화
-        initMobileMenu();
+    // The footer and the other document must never hold up the current view.
+    let rulesTarget = location.hash === '#bylaws' ? 'bylaws' : 'articles';
+    const rulesRead = query => ERPReadDeadline.run(signal => ERPReadDeadline.query(query, signal));
+    initMobileMenu();
+    document.getElementById('searchInput').addEventListener('input', filterContent);
+    window.addEventListener('hashchange', () => {
+        switchRulesTab(location.hash === '#bylaws' ? 'bylaws' : 'articles');
+    });
 
-        await Promise.all([
-            loadDocuments('정관', 'articles'),
-            loadDocuments('규약', 'bylaws'),
-            loadRulesFooterSections()
-        ]);
-        
-        document.getElementById('searchInput').addEventListener('input', filterContent);
-        filterContent();
-        
-        // URL 해시 체크 (#bylaws)
-        if(window.location.hash === '#bylaws') {
-            switchRulesTab('bylaws');
+
+    function rulesFailure(container, name, retry) {
+        const note = document.createElement('div');
+        note.className = 'text-center py-3 text-muted';
+        note.setAttribute('role', 'status');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-outline-secondary ms-2';
+        button.textContent = '다시 조회';
+        button.onclick = () => {
+            if (button.disabled) return;
+            button.disabled = true;
+            note.remove();
+            void retry();
+        };
+        note.append(name + ' 문서를 불러오지 못했습니다.', button);
+        container.replaceChildren(note);
+    }
+
+    async function startRules() {
+        const version = document.getElementById('articles-version');
+        version.textContent = '불러오는 중...';
+        const coopId = await getRulesVisibleCoopId();
+        if (!coopId) {
+            version.textContent = '';
+            rulesFailure(document.getElementById('articles-container'), '정관·규약', startRules);
+            return;
         }
-    };
+        void loadDocuments('정관', 'articles', coopId);
+        void loadDocuments('규약', 'bylaws', coopId);
+        void loadRulesFooterSections(coopId);
+    }
 
     // [기능] 검색창 토글
 // [수정] 검색창 토글 및 초기화 기능
@@ -326,6 +351,7 @@ function toggleSearch(e) {
 
     // [기능] 탭 전환 (Bootstrap 탭 대신 심플한 JS 구현 - 더 안정적)
     function switchRulesTab(target) {
+        rulesTarget = target;
         // 버튼 스타일 초기화
         const btnA = document.getElementById('btn-articles');
         const btnB = document.getElementById('btn-bylaws');
@@ -361,25 +387,11 @@ function toggleSearch(e) {
     }
 
     // [2026-03-15] tenant hardening: 규정집은 visible coop 문서만 조회한다.
-    let __rulesVisibleCoopId = null;
-    let __rulesVisibleCoopPromise = null;
     async function getRulesVisibleCoopId() {
-        if (__rulesVisibleCoopId) return __rulesVisibleCoopId;
         try {
-            if (!__rulesVisibleCoopPromise) {
-                __rulesVisibleCoopPromise = (async () => {
-                    const { data, error } = await _supabase.rpc('get_visible_coop_id');
-                    if (error) throw error;
-                    return String(data || '').trim() || null;
-                })();
-            }
-            __rulesVisibleCoopId = await __rulesVisibleCoopPromise;
-            return __rulesVisibleCoopId;
-        } catch (e) {
-            __rulesVisibleCoopPromise = null;
-            console.warn('getRulesVisibleCoopId failed:', e);
-            return null;
-        }
+            const {data, error} = await rulesRead(_supabase.rpc('get_visible_coop_id'));
+            return error ? null : String(data || '').trim() || null;
+        } catch (_) { return null; }
     }
 
     function scopeRulesVisibleTenant(query, coopId) {
@@ -400,13 +412,11 @@ function toggleSearch(e) {
         });
     };
 
-    async function loadRulesFooterSections() {
+    async function loadRulesFooterSections(coopId) {
         try {
-            const coopId = await getRulesVisibleCoopId();
-            if (!coopId) throw new Error('PUBLIC_COOP_CONTEXT_UNAVAILABLE');
             const [sections, plants] = await Promise.all([
-                scopeRulesVisibleTenant(_supabase.from('site_sections').select('id,is_visible'), coopId),
-                scopeRulesVisibleTenant(_supabase.from('site_power_plants').select('status'), coopId)
+                rulesRead(scopeRulesVisibleTenant(_supabase.from('site_sections').select('id,is_visible'), coopId)),
+                rulesRead(scopeRulesVisibleTenant(_supabase.from('site_power_plants').select('status'), coopId))
             ]);
             if (sections.error || plants.error) throw new Error('PUBLIC_SECTION_LOOKUP_FAILED');
             rulesFooterSections = { about: true, progress: true, contact: true };
@@ -426,29 +436,28 @@ function toggleSearch(e) {
     }
 
     // 데이터 로드 및 렌더링 (기존 로직 유지)
-    async function loadDocuments(keyword, typeId) {
+    async function loadDocuments(keyword, typeId, coopId) {
         const container = document.getElementById(`${typeId}-container`);
         const version = document.getElementById(`${typeId}-version`);
         const archiveBox = document.getElementById(typeId === 'articles' ? 'accordionArticles' : 'accordionBylaws');
         const scopedBylaws=typeId==='bylaws';
         const bylawsButton=document.getElementById('btn-bylaws');
         if(scopedBylaws)window.CoopPublicBylaws?.setAvailable(bylawsButton,false);
+        version.textContent = '불러오는 중...';
         let data;
         try {
-            const coopId = await getRulesVisibleCoopId();
-            if (!coopId) throw new Error('PUBLIC_COOP_CONTEXT_UNAVAILABLE');
-            const base=_supabase.from('site_documents').select('*');
+            const base=_supabase.from('site_documents').select('id,title,event_date,version,content,is_current');
             const docs=scopedBylaws ? window.CoopPublicBylaws.restrict(base,coopId)
                 : scopeRulesVisibleTenant(base,coopId).eq('category','doc').ilike('title',`%${keyword}%`);
-            const response = await docs.order('event_date', {ascending: false});
-            if (response.error) throw response.error;
+            const response = await rulesRead(docs.order('event_date', {ascending: false}));
+            if (response.error || !Array.isArray(response.data)) throw Error('PUBLIC_DOCUMENT_UNAVAILABLE');
             data = response.data;
-            if(scopedBylaws)window.CoopPublicBylaws.setAvailable(bylawsButton,Array.isArray(data)&&data.length>0);
-        } catch (error) {
+            if (scopedBylaws) window.CoopPublicBylaws.setAvailable(bylawsButton, data.length > 0);
+        } catch (_) {
             version.innerText = '';
-            container.innerHTML = '<div class="text-center py-5 text-muted">문서를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>';
-            archiveBox.innerHTML = '';
-            console.warn('[rules] Document lookup unavailable');
+            archiveBox.replaceChildren();
+            rulesFailure(scopedBylaws ? document.getElementById('bylaws-retry') : container,
+                keyword, () => loadDocuments(keyword, typeId, coopId));
             return;
         }
 
@@ -492,6 +501,8 @@ function toggleSearch(e) {
         } else {
             archiveBox.innerHTML = '<div class="text-center text-muted small py-3">지난 개정 이력이 없습니다.</div>';
         }
+        if (scopedBylaws && rulesTarget === 'bylaws') switchRulesTab('bylaws');
+        else filterContent();
     }
 
 function renderCards(text, containerId) {
@@ -519,6 +530,7 @@ function renderCards(text, containerId) {
         if (hasHtml) {
             const safeHtml = sanitizeHtml(htmlSource);
             container.innerHTML = safeHtml;
+            indexRulesMarkup(container);
             return;
         }
         
@@ -621,23 +633,40 @@ function renderCards(text, containerId) {
         document.getElementById('searchInput').focus();
     }
 
+    // Use whole paragraphs, list items and tables. Leave original markup/styles intact.
+    function indexRulesMarkup(container) {
+        const blocks = 'div,p,h1,h2,h3,h4,h5,h6,ol,ul,li,blockquote,table';
+        function visit(node) {
+            const children = Array.from(node.children);
+            if (node.matches('div,ol,ul') && children.some(child => child.matches(blocks)) &&
+                !Array.from(node.childNodes).some(child => child.nodeType === 3 && child.textContent.trim())) {
+                children.forEach(visit);
+            } else {
+                node.setAttribute('data-rules-unit','');
+            }
+        }
+        visit(container);
+    }
+
     function filterContent() {
         const input = document.getElementById('searchInput');
         const keyword = input.value.trim().toLowerCase();
         document.getElementById('rules-search-clear').hidden = !input.value;
         ['articles', 'bylaws'].forEach(type => {
             const view = document.getElementById(`view-${type}`);
-            const items = Array.from(view.querySelectorAll('.searchable-item'));
+            const items = view.querySelectorAll('[data-rules-unit], #articles-container > .searchable-item, #bylaws-container > .searchable-item, .accordion > .accordion-item.searchable-item');
             let matches = 0;
             items.forEach(item => {
                 const match = !keyword || item.textContent.toLowerCase().includes(keyword);
-                item.style.display = match ? '' : 'none';
+                item.toggleAttribute('data-rules-excluded', !match);
                 if (match) matches++;
             });
             // Leave loading, unregistered and failed lookups distinct from a searched document.
             document.getElementById(`${type}-search-empty`).hidden = !keyword || !items.length || matches > 0;
         });
     }
+
+    document.addEventListener('DOMContentLoaded', startRules, {once:true});
   </script>
 </body>
 </html>

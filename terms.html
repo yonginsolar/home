@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.0
-Change: Publish a tenant-scoped service terms page only when the cooperative has approved it.
+Version: v1.0.1
+Change: 2026-12-13 - Bound public document reads and distinguish unavailable data from unpublished documents.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.0 | terms.html'); document.documentElement.classList.add('legal-tenant-pending');</script>
+  <script>console.log('[Version] v1.0.1 | terms.html'); document.documentElement.classList.add('legal-tenant-pending');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="협동조합 홈페이지 서비스 이용약관입니다.">
@@ -18,8 +18,8 @@ Change: Publish a tenant-scoped service terms page only when the cooperative has
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
   <script src="shared/theme.js?v=20261026-focus-2"></script>
   <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
-  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-<script src="/shared/checked_upload.js?v=20261004-1"></script>
+  <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
+  <script src="/shared/public_legal_reader_v1.js?v=cf-dd0c59048cf07e671652afd2f6dcc2ae" integrity="sha384-SuAs3ocLr7IVNgk6nlotV5isBguwMd8WHK4jW3kAFQZKuqcbLxsQkikfJCh/H/c/" crossorigin="anonymous"></script>
   <script src="shared/route_guard.js?v=20260421-1"></script>
   <style>
     * { box-sizing: border-box; }
@@ -40,6 +40,7 @@ Change: Publish a tenant-scoped service terms page only when the cooperative has
     html.legal-tenant-pending body { visibility: hidden; }
     @media (max-width: 640px) { .topbar { align-items: flex-start; } .wrap { width: min(100% - 20px, 960px); padding-top: 18px; } }
     @media print { .site-theme-toggle { display: none !important; } body { background: #fff !important; color: #111 !important; font-size: 11pt; } .wrap { width: 100%; padding: 0; } .hero, section { box-shadow: none; } .legal-text, p, a { font-size: 11pt !important; } }
+    .wrap > button { min-height:44px; font:inherit; padding:8px 18px; border:none; border-radius:10px; background:#166534; color:white; cursor:pointer; }
   </style>
 </head>
 <body>
@@ -66,19 +67,7 @@ Change: Publish a tenant-scoped service terms page only when the cooperative has
         reveal();
       };
 
-      try {
-        const client = window.CoopRouteGuard?.createSupabaseClient
-          ? window.CoopRouteGuard.createSupabaseClient(
-              window.supabase,
-              'https://ifdqlwxgqgsvnawmhlfc.supabase.co',
-              'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h'
-            )
-          : window.supabase.createClient(
-              'https://ifdqlwxgqgsvnawmhlfc.supabase.co',
-              'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h'
-            );
-        const { data, error } = await client.rpc('get_public_site_legal_document', { p_document_type: 'terms' });
-        if (error) throw error;
+      window.CoopLegalReader.mount('terms', main, reveal, data => {
         const coopName = String(data?.coop_name || '협동조합').trim() || '협동조합';
         const content = String(data?.content || '').trim();
         if (!content) return showPending(coopName);
@@ -110,10 +99,7 @@ Change: Publish a tenant-scoped service terms page only when the cooperative has
         section.appendChild(body);
         main.append(topbar, hero, section);
         reveal();
-      } catch (error) {
-        console.warn('[terms] published document lookup failed:', error);
-        showPending();
-      }
+      });
     })();
   </script>
 </body>
