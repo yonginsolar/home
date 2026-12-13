@@ -88,6 +88,10 @@
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     toolbar.append(link);
+    const retry=element('button','btn btn-sm btn-outline-primary rounded-pill','발전 현황 다시 확인');
+    retry.type='button';retry.hidden=true;
+    retry.addEventListener('click',()=>{if(refreshFailed&&!doc.hidden)void refresh(true);});
+    toolbar.append(retry);
     stamp?.after(toolbar);
     const statusMessage = element('div', 'public-monitor-message');
     statusMessage.setAttribute('role', 'status');
@@ -258,20 +262,39 @@
       if (focusIndex >= 0) container.querySelectorAll('.public-plant-card-action')[focusIndex]?.focus({preventScroll:true});
     }
 
-    const sectionsVisible = () => [status, portfolio].some(el => el && !el.hidden
+    const sections=[status,portfolio,doc.getElementById('public-generation-trend')].filter(Boolean);
+    const inView=new Set();
+    let started=false, suspended=false;
+    const observer=typeof global.IntersectionObserver==='function' ? new global.IntersectionObserver(entries=>{
+      const previouslyVisible=inView.size>0;
+      for(const entry of entries){
+        if(entry.isIntersecting)inView.add(entry.target);
+        else inView.delete(entry.target);
+      }
+      if(!inView.size)global.clearTimeout(timer);
+      else if(!previouslyVisible&&hasData&&!refreshFailed)resume();
+    }) : null;
+    for(const section of sections)observer?.observe(section);
+    const sectionsVisible = () => !suspended&&!doc.hidden&&sections.some(el => (!observer||inView.has(el))&&!el.hidden
       && global.getComputedStyle(el).display !== 'none');
     function schedule() {
       global.clearTimeout(timer);
-      if (!disposed) timer = global.setTimeout(() => {
-        if (!doc.hidden && sectionsVisible()) refresh();
-        else schedule();
-      }, interval);
+      if(disposed||!hasData||refreshFailed||!sectionsVisible())return;
+      timer=global.setTimeout(resume,Math.max(1,lastLoaded+interval-Date.now()));
+    }
+    function resume(){
+      if(!started||disposed||inFlight||!sectionsVisible())return;
+      if(!hasData||refreshFailed||Date.now()-lastLoaded>=interval)void refresh(true);
+      else schedule();
     }
     function refresh(force) {
       if (disposed) return Promise.resolve();
       if (snapshot && renderedDay !== kstDay(Date.now())) syncDay();
       if (inFlight) return inFlight;
       if (!force && hasData && Date.now() - lastLoaded < interval) return Promise.resolve();
+      started=true;
+      retry.disabled=true;
+      global.clearTimeout(timer);
       inFlight = (async () => {
         const controller = new AbortController();
         const timeout = global.setTimeout(() => controller.abort(), 20000);
@@ -313,22 +336,28 @@
         }
       })().finally(() => {
         inFlight = null;
+        retry.hidden=!refreshFailed;retry.disabled=false;
         schedule();
       });
       return inFlight;
     }
     const onVisible = () => {
-      if (doc.hidden) { global.clearTimeout(dayTimer); return; }
+      if (doc.hidden) { global.clearTimeout(dayTimer);global.clearTimeout(timer);return; }
       syncDay();
-      if (sectionsVisible()) refresh();
+      resume();
     };
-    const onPageHide = () => { global.clearTimeout(timer); global.clearTimeout(dayTimer); };
-    const onPageShow = () => { schedule(); onVisible(); };
+    const onPageHide = () => { suspended=true;global.clearTimeout(timer);global.clearTimeout(dayTimer); };
+    const onPageShow = event => { suspended=false;if(event.persisted)onVisible(); };
+    const onOnline = () => { if(refreshFailed)resume(); };
+    global.addEventListener('online',onOnline);
     doc.addEventListener('visibilitychange', onVisible);
     global.addEventListener('pagehide', onPageHide);
     global.addEventListener('pageshow', onPageShow);
     function destroy() {
       disposed = true;
+      observer?.disconnect();
+      inView.clear();
+      global.removeEventListener('online',onOnline);
       snapshot = null;
       global.clearTimeout(dayTimer);
       global.clearTimeout(timer);

@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.67
-Change: 2026-10-29 - Keyboard access for candidate member search results.
+Version: v1.0.68
+Change: 2026-12-13 - 실시간 투표율을 보고 있을 때만 갱신.
 -->
 <html lang="ko" data-election-ui="admin" data-election-role="admin">
 <head>
@@ -19,7 +19,7 @@ Change: 2026-10-29 - Keyboard access for candidate member search results.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>통합 선거 관리 시스템</title>
-    <script>console.log('[Version] v1.0.67 | admin.html');</script>
+    <script>console.log('[Version] v1.0.68 | admin.html');</script>
     <style>
         /* [수정] 박스 사이징 전역 적용 (검색창이 튀어나가는 문제 해결) */
 *, *::before, *::after {
@@ -419,6 +419,7 @@ Change: 2026-10-29 - Keyboard access for candidate member search results.
                 
                 <div style="background:#f9fafb; padding:2rem; border-radius:12px; border:1px solid #eee; text-align: center;">
                     <h5 style="margin:0; color:#6b7280;">실시간 투표율 (5초 주기)</h5>
+                    <button id="turnout-retry" type="button" class="btn btn-outline" hidden>투표율 다시 확인</button>
                     <h2 id="live-turnout" style="margin: 10px 0; font-size:3.5rem; color:var(--primary-blue); font-weight: 800;">0%</h2>
                     <div style="font-size: 1.1rem; color: #374151;">
                         참여 <strong id="live-votes">0</strong>명 / 총원 <span id="live-total">0</span>명
@@ -870,6 +871,33 @@ function safeUrl(value) {
     let autoSchedulePollingEnabled = false;
     let autoScheduleInFlight = false;
     let liveStatsPromise = null;
+    let turnoutRevision=0, turnoutRead=null, turnoutFailed=false, closeAttempt=null;
+    const turnoutRetry=document.getElementById('turnout-retry');
+    function clearTurnoutView() {
+        turnoutRevision++;
+        turnoutRead?.abort();
+        turnoutRead=null;
+        liveStatsPromise=null;
+        turnoutFailed=false;
+        turnoutRetry.hidden=true;
+        turnoutRetry.disabled=false;
+        for(const id of ['live-turnout','live-votes','live-total'])document.getElementById(id).textContent='—';
+    }
+    function turnoutVisible(){
+        if(!autoSchedulePollingEnabled||document.hidden||!voterScreenVisible()
+            ||currentElectionData?.status!=='OPEN'||!currentElectionId||isStatusTransitionInFlight)return false;
+        const rect=document.getElementById('live-turnout').parentElement.getBoundingClientRect();
+        return rect.width>0&&rect.bottom>0&&rect.top<window.innerHeight;
+    }
+    turnoutRetry.onclick=async()=>{
+        if(!turnoutVisible()||turnoutRetry.disabled)return;
+        if(closeAttempt===currentElectionData){
+            turnoutRetry.disabled=true;
+            try{await loadElectionInfo();updateWorkflowUI();}
+            catch(_){/* Keep the result check available, without resending the close request. */}
+            finally{turnoutRetry.disabled=false;}
+        }else await updateLiveStats(true);
+    };
     let voterStatsPending = null;
     let voterStatsRevision = 0;
     let voterDetailRevision = 0;
@@ -930,7 +958,13 @@ function safeUrl(value) {
         scheduleAutoSchedulePolling(5000);
     }
 
-    window.addEventListener('pagehide', stopAutoSchedulePolling);
+    window.addEventListener('pagehide',event=>{
+        if(!event.persisted)stopAutoSchedulePolling();
+        else clearTimeout(autoScheduleTimerId);
+    });
+    window.addEventListener('pageshow',event=>{
+        if(event.persisted&&autoSchedulePollingEnabled)scheduleAutoSchedulePolling(5000);
+    });
     document.addEventListener('visibilitychange', function handleVoteAdminVisibilityChange() {
         if (!document.hidden && currentElectionData?.status === 'OPEN') {
             updateLiveStats();
@@ -1933,6 +1967,8 @@ function safeUrl(value) {
             candidateAuthUserId = session.user.id;
             supabase.auth.onAuthStateChange((event,nextSession)=>{
                 if(event==='SIGNED_OUT'||(nextSession?.user?.id&&nextSession.user.id!==candidateAuthUserId)){
+                    stopAutoSchedulePolling();
+                    clearTurnoutView();
                     clearCandidateDrafts();candidateAuthUserId=nextSession?.user?.id||'';
                 }
             });
@@ -2168,6 +2204,13 @@ window.openElectionGateway = async () => {
 // [수정됨] 선거 정보 로드 및 상세 일정 표시
     async function loadElectionInfo() {
         const data = await service.getElectionInfo(currentElectionId);
+        if(data.status!==currentElectionData?.status||data.id!==currentElectionData?.id
+            ||data.vote_end_at!==currentElectionData?.vote_end_at){
+            closeAttempt=null;
+            clearTurnoutView();
+        }else if(closeAttempt&&closeAttempt===currentElectionData){
+            closeAttempt=data;
+        }
         currentElectionData = data; 
         
         // 1. 기본 타이틀 및 상태
@@ -2314,7 +2357,7 @@ window.openElectionGateway = async () => {
 // [수정] 자동 스케줄러 (투표 자동 종료 감지)
     async function checkAutoSchedule() {
         // 데이터가 없거나 선거 ID가 없으면 실행하지 않음
-        if (!currentElectionData || !currentElectionId) return;
+        if (!currentElectionData || !currentElectionId || document.hidden || !voterScreenVisible() || isStatusTransitionInFlight) return;
         
         const now = new Date();
         const voteEnd = new Date(currentElectionData.vote_end_at);
@@ -2322,7 +2365,10 @@ window.openElectionGateway = async () => {
 
         // 1. 자동 종료 로직
         // 조건: 현재 '투표 중(OPEN)' 상태이고, 종료 시간이 지났을 때
-        if (status === 'OPEN' && now >= voteEnd) {
+        if (status === 'OPEN' && currentElectionData.vote_end_at && now >= voteEnd) {
+            if(closeAttempt===currentElectionData)return;
+            closeAttempt=currentElectionData;
+            clearTurnoutView();
             console.log(`⏰ [Auto Close] 투표 종료 시간(${formatVoteAdminKstDateTime(voteEnd)}) 도달.`);
             
             try {
@@ -2341,7 +2387,12 @@ window.openElectionGateway = async () => {
                 
             } catch (e) {
                 console.error("자동 종료 처리 중 오류:", e);
+                if(autoSchedulePollingEnabled&&closeAttempt===currentElectionData){
+                    turnoutRetry.textContent='마감 상태 다시 확인';
+                    turnoutRetry.hidden=false;
+                }
             }
+            return;
         }
 
         // 2. 실시간 투표율 갱신 (투표 중일 때만 작동)
@@ -4285,18 +4336,36 @@ window.finalizeNomination = async () => {
         });
     };
 
-    async function updateLiveStats() {
-        if (!currentElectionId || document.hidden) return;
+    async function updateLiveStats(manual=false) {
+        if (!turnoutVisible()||closeAttempt===currentElectionData||(turnoutFailed&&!manual)
+          ||(currentElectionData.vote_end_at&&Date.parse(currentElectionData.vote_end_at)<=Date.now())) return;
         if (liveStatsPromise) return liveStatsPromise;
-
+        const revision=turnoutRevision,id=currentElectionId;
+        const controller=turnoutRead=new AbortController();
+        const current=()=>revision===turnoutRevision&&id===currentElectionId&&turnoutVisible();
+        turnoutRetry.disabled=true;
         liveStatsPromise = (async function loadLiveStatsOnce() {
+            let timer;
             try {
-                const stats = await service.getTurnoutStats(currentElectionId);
+                const stats = await Promise.race([
+                    service.getPublishedSummary(id,{signal:controller.signal}),
+                    new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('TURNOUT_TIMEOUT'));},10000);})
+                ]);
+                if(!current())return;
+                turnoutFailed=false;turnoutRetry.hidden=true;
                 document.getElementById('live-turnout').innerText = `${stats.percent}%`;
                 document.getElementById('live-votes').innerText = stats.current;
                 document.getElementById('live-total').innerText = stats.total;
-            } catch(e) {}
+            } catch(e) {
+                if(!current())return;
+                turnoutFailed=true;
+                for(const key of ['live-turnout','live-votes','live-total'])document.getElementById(key).textContent='—';
+                turnoutRetry.textContent='투표율 다시 확인';turnoutRetry.hidden=false;
+            } finally {clearTimeout(timer);}
         })().finally(function clearLiveStatsPromise() {
+            if(revision!==turnoutRevision)return;
+            turnoutRead=null;
+            turnoutRetry.disabled=false;
             liveStatsPromise = null;
         });
 

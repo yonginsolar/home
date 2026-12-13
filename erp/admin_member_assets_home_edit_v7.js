@@ -34,7 +34,7 @@
     });
     const memberBankImport=Object.freeze({src:new URL('member_bank_import.js?v=20261203-dividend-corp-1',document.baseURI).href,integrity:'sha384-xVjk8WsOSinAEZcZkKR/p/WlpxFUcFEXsCFpRH7vsRLjd1+bxUOioLnYU8BR0xa7'});
     const badgeWorkbench=Object.freeze({src:new URL('admin_badge_workbench_v11.js?v=1.1.0',document.baseURI).href,integrity:'sha384-OW8NPuF/R4f5eOKW/7GRqYb6nSVhqPJnusuOs7et29uK3rz1HBlGzZaP3Ns1JQyB'});
-    const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v16.js?v=1.6.0',document.baseURI).href,integrity:'sha384-IQdF0RKGlSPLJR9UMxhICHkzqQaqSeMX9Ft3MSVtPF7HCdHlfVwhZ5kqvy2Ixw0r'});
+    const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v161.js?v=1.6.1',document.baseURI).href,integrity:'sha384-HZpKvePEuOWB2i3Iu++80VODmD0zzliYFkNqdyQYn21T6I9GlxT2GwvE4xHaK+kf'});
     const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v130.js?v=1.3.0',document.baseURI).href,integrity:'sha384-ZaITDDty2MWGo4EeH5ErGdBMzT97t3a6M7QB7nnESQCXYG3yVIKWX5nfQnlrx9Mr'});
     const badgeSuggestions=Object.freeze({src:new URL('admin_badge_suggestions_v100.js?v=1.0.0',document.baseURI).href,integrity:'sha384-D8Yb9XVh+9t1u8KSAbL+LLwrpV0O33GyP7m900fkHqxgMDQx/96eralOi3EQrXSI'});
     const referralDetail=Object.freeze({src:new URL('member_referral_detail_v11.js?v=1.1.0',document.baseURI).href,integrity:'sha384-0U/J9MyKkzkbkoDKzddMSkA7u1iNNvwtzebwefjHIb3Lik97fr6/jtiaYXogNvOw'});
@@ -230,7 +230,7 @@
     }
     async function ensureMemberBankImport(){await Promise.all([ensureMemberImportExamples(),ensureAsset('MEMBER_BANK_IMPORT',memberBankImport,()=>root.MemberBankImport?.version==='1.2.1')]);return root.MemberBankImport;}
     async function ensureBadgeWorkbench(){await ensureAsset('BADGE_WORKBENCH',badgeWorkbench,()=>root.AdminBadgeWorkbench?.version==='1.1.0');return root.AdminBadgeWorkbench;}
-    async function ensureBadgeRuleEditor(){await ensureAsset('BADGE_RULE_EDITOR',badgeRuleEditor,()=>root.AdminBadgeRuleEditor?.version==='1.6.0');return root.AdminBadgeRuleEditor;}
+    async function ensureBadgeRuleEditor(){await ensureAsset('BADGE_RULE_EDITOR',badgeRuleEditor,()=>root.AdminBadgeRuleEditor?.version==='1.6.1');return root.AdminBadgeRuleEditor;}
     async function ensureBadgeSuggestions(){await ensureAsset('BADGE_SUGGESTIONS',badgeSuggestions,()=>root.AdminBadgeSuggestions?.version==='1.0.0');return root.AdminBadgeSuggestions;}
     async function ensureBadgeSeriesEditor(){await ensureAsset('BADGE_SERIES_EDITOR',badgeSeriesEditor,()=>root.AdminBadgeSeriesGroupEditor?.version==='1.3.0');return root.AdminBadgeSeriesGroupEditor;}
     async function ensureMemberReferralDetail(){await ensureAsset('MEMBER_REFERRAL_DETAIL',referralDetail,()=>root.MemberReferralDetail?.version==='1.1.0');return root.MemberReferralDetail;}
