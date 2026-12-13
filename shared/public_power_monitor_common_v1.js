@@ -126,6 +126,14 @@
     if (stamp) stamp.textContent = '발전 현황을 불러오는 중';
     container.replaceChildren(element('div', 'col-12 text-center py-4', '발전소 현황을 불러오는 중입니다.'));
 
+    function plantPeriod(now = Date.now()) {
+      const clock = (now + 9 * 3600000) % 86400000;
+      const start = 6 * 3600000, end = 21.5 * 3600000;
+      const night = clock < start || clock >= end;
+      const next = clock < start ? start : clock < end ? end : start + 86400000;
+      return {night, label:night ? '🌙 야간 휴식 중' : '운영 중', wait:next - clock};
+    }
+    let renderedNight;
     function sampleWindow(plant, now = Date.now(), sources = []) {
       const fetched = Date.parse(plant.fetched_at);
       if (!Number.isFinite(fetched)) return 'late';
@@ -154,10 +162,10 @@
       const delayed = plants.some(p => !p.fetched_at || p.data_state !== 'live'
         || !Number.isFinite(Date.parse(p.fetched_at))
         || (halfHour ? sampleWindow(p, now, data.sources) === 'late' : now - Date.parse(p.fetched_at) > 600000));
-      const failed = halfHour && (data.sources?.some(s => s.sync_state === 'error')
-        || plants.some(p => p.communication_state === 'offline' || ['error','fault','offline'].includes(p.operational_state)));
-      const standby = halfHour && plants.length && plants.every(p => ['normal','unknown'].includes(p.communication_state) && sampleWindow(p, now, data.sources) === 'night');
-      statusMessage.textContent = [failed ? '통신 상태를 확인해 주세요.' : delayed ? (halfHour ? '수집 지연' : '일부 발전소의 최신 자료를 기다리고 있습니다.') : standby ? '야간 대기' : '',
+      const period = plantPeriod(now);
+      renderedNight = period.night;
+      statusMessage.textContent = [halfHour && plants.length ? period.label : '',
+        delayed ? '일부 발전소의 최신 자료를 기다리고 있습니다.' : '',
         halfHour ? '발전 시간대(06:00~21:30) 30분마다 자동 수집하며 야간에는 수집을 중단합니다.' : '',
         knownMonths.length && knownMonths.length < plants.length ? '이번 달 누적은 자료가 확인된 발전소만 합산했습니다.' : ''].filter(Boolean).join(' ');
       const fragment = doc.createDocumentFragment();
@@ -216,11 +224,10 @@
             ? statusLabels[plant.operational_state] : '확인 중';
           const measure = (value, unit) => value == null ? '—' : `${formatted(value)} ${unit}`;
           const metrics = [
-            ['운전 상태', operating], ['설비 용량', measure(number(plant.capacity_kw),'kW')],
+            ['운전 상태', halfHour ? period.label : operating], ['설비 용량', measure(number(plant.capacity_kw),'kW')],
             ['현재 출력', measure(metric(plant,'current_kw'),'kW')], energyDetail('오늘 발전량', todayValue(plant, today)),
             energyDetail('이번 달 누적', months[index]), energyDetail('누적 발전량', metric(plant, 'lifetime_kwh')),
-            ['자료 기준', fetched ? halfHour && plant.data_state === 'live' && ['normal','unknown'].includes(plant.communication_state) && !failed
-              ? fetched + ({late: ' · 수집 지연', night: ' · 야간 대기'}[sampleWindow(plant, now, data.sources)] || '') : `${fetched}${plant.data_state === 'stale' ? ' · 갱신 대기' : ''}` : '수집 대기 중']
+            ['자료 기준', fetched ? fetched + (plant.data_state === 'stale' ? ' · 갱신 대기' : '') : '수집 대기 중']
           ];
           button.addEventListener('click', event => {
             if (!event.defaultPrevented && button.isConnected) options.onPlantDetails({
@@ -246,11 +253,13 @@
       if (!snapshot || disposed || doc.hidden) return;
       const day = 86400000;
       const untilMidnight = day - ((Date.now() + 9 * 3600000) % day);
-      dayTimer = global.setTimeout(syncDay, untilMidnight + 1);
+      const wait = Number(snapshot.refresh_seconds) === 1800 ? Math.min(untilMidnight, plantPeriod().wait) : untilMidnight;
+      dayTimer = global.setTimeout(syncDay, wait + 1);
     }
     function syncDay() {
       if (disposed || !snapshot || doc.hidden) return;
-      if (renderedDay === kstDay(Date.now())) return scheduleDayBoundary();
+      if (renderedDay === kstDay(Date.now()) &&
+          (Number(snapshot.refresh_seconds) !== 1800 || renderedNight === plantPeriod().night)) return scheduleDayBoundary();
       const buttons = [...container.querySelectorAll('.public-plant-card-action')];
       const focusIndex = buttons.indexOf(doc.activeElement);
       const message = statusMessage.textContent;

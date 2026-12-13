@@ -65,15 +65,42 @@
     list.classList.add('member-widget-schedule');
     list.replaceChildren(...(Array.isArray(rows)?rows:[]).slice().sort(dateOrder).map(row=>scheduleItem(row,options)));
   }
-  function plantLabel(p){
-    return p.status==='운영중'?(p.health==='alert'?'점검 필요':p.health==='late'?'수집 지연':p.health==='night'?'야간 대기':p.health==='normal'?'정상 가동':'운영중')
-      : stages[p.progress_rate]||p.status||'준비중';
+  function plantPeriod(now = Date.now()) {
+    const clock = (now + 9 * 3600000) % 86400000;
+    const start = 6 * 3600000, end = 21.5 * 3600000;
+    const night = clock < start || clock >= end;
+    const next = clock < start ? start : clock < end ? end : start + 86400000;
+    return {night, label:night ? '🌙 야간 휴식 중' : '운영 중', wait:next - clock};
   }
-  function renderPlantRows(list,rows){
+  // One display-only boundary timer for every cooperative on the page.
+  let periodTimer;
+  function syncPlantPeriod(){
+    global.clearTimeout(periodTimer);
+    if(doc.hidden)return;
+    const nodes=doc.querySelectorAll('[data-member-power-period]');
+    if(!nodes.length)return;
+    const period=plantPeriod();
+    for(const node of nodes){
+      const label=period.label;
+      if(node.textContent!==label)node.textContent=label;
+    }
+    periodTimer=global.setTimeout(syncPlantPeriod,period.wait+1);
+  }
+  doc.addEventListener('visibilitychange',syncPlantPeriod);
+  global.addEventListener('pageshow',syncPlantPeriod);
+  global.addEventListener('pagehide',()=>global.clearTimeout(periodTimer));
+  function renderPlantRows(list,rows,scheduled){
     list.replaceChildren(...rows.map(p=>{
-      const li=el('li'), value=[p.kw!=null?number.format(p.kw)+' kW':'',plantLabel(p)].filter(Boolean).join(' · ');
-      li.append(el('strong',p.name),el('p',value));return li;
+      const li=el('li'), value=el('p');
+      if(p.kw!=null)value.append(number.format(p.kw)+' kW · ');
+      if(p.status==='운영중'){
+        const label=el('span',scheduled?plantPeriod().label:'운영 중');
+        if(scheduled)label.dataset.memberPowerPeriod='row';
+        value.append(label);
+      }else value.append(stages[p.progress_rate]||p.status||'준비중');
+      li.append(el('strong',p.name),value);return li;
     }));
+    syncPlantPeriod();
   }
   // Both portals use the same short, scope-aware lazy read of the detailed
   // list. The caller provides only its own already-authorized server read.
@@ -92,7 +119,7 @@
     monitor.target='_blank';monitor.rel='noopener noreferrer';monitor.dataset.kind='materials';
     details.append(el('summary','개별 발전소 상세 보기'),list);
     root.replaceChildren(heading,summary,context,details,monitor);root.hidden=true;
-    let scope='',loaded=false,run=null;
+    let scope='',loaded=false,run=null,scheduled=false;
     const current=()=>root.isConnected&&!root.closest('[hidden],[inert]')&&isCurrent();
     function suspend(){
       const previous=run;run=null;
@@ -110,7 +137,7 @@
         const rows=await Promise.race([loadDetails(signal),aborted]);
         if(!alive()||signal.aborted)return;
         if(!Array.isArray(rows))throw Error('PLANT_READ_UNAVAILABLE');
-        if(rows.length)renderPlantRows(list,rows);else list.replaceChildren(el('li','등록된 발전소가 없습니다.'));
+        if(rows.length)renderPlantRows(list,rows,scheduled);else list.replaceChildren(el('li','등록된 발전소가 없습니다.'));
         loaded=true;
       }catch(_){
         if(!alive())return;
@@ -122,7 +149,9 @@
       }
     }
     function update(plants,key){
-      if(key!==scope||!plants?.count){
+      const nextSchedule=plants?.half_hour===true;
+      if(key!==scope||!plants?.count||scheduled!==nextSchedule){
+        scheduled=nextSchedule;
         suspend();details.open=false;loaded=false;list.replaceChildren();scope=key;
       }
       root.hidden=!plants?.count;
@@ -132,8 +161,12 @@
       const total=plants.total_kw==null?'':' · 총 '+number.format(plants.total_kw)+' kW';
       const mixed=plants.operating>0&&plants.operating<plants.count;
       summary.textContent=plants.operating
-        ? '운영중 '+plants.operating+'개소'+(mixed?'':total)+' · '+(plants.alerts>Number(plants.delayed||0)?'점검 필요':plants.delayed?'수집 지연':plants.standby===plants.operating?'야간 대기':plants.normal===plants.operating?'정상 가동':'가동 상태 미확인')
+        ? (scheduled?'':'운영 중 ')+plants.operating+'개소'+(mixed?'':total)
         : (plants.preparing?'준비중 '+plants.preparing+'개소':'등록 '+plants.count+'개소')+total;
+      if(scheduled&&plants.operating){
+        const note=el('span',plantPeriod().label);note.dataset.memberPowerPeriod='summary';
+        summary.append(' · ',note);syncPlantPeriod();
+      }
       context.textContent=mixed?'전체 '+plants.count+'개소'+total:plants.representative
         ? plants.representative+(plants.count>1?' 외 '+(plants.count-1)+'개소':''):'';
       if(plants.half_hour===true)context.textContent+=(context.textContent?' · ':'')+'발전 시간대(06:00~21:30) 30분마다 자동 수집하며 야간에는 수집을 중단합니다.';
