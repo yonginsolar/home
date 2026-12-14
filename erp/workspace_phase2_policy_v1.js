@@ -1,7 +1,7 @@
 /* Pure route, lease and transport policy for persistent ERP workspaces. */
 (() => {
   'use strict';
-  const maxAge=15000, minTokenLife=12000;
+  const maxAge=300000, minTokenLife=12000;
   function fresh(access, actor, coop, epoch, now=Date.now()) {
     const elapsed=now-(access?.checkedAt||0);
     return !!actor && !!coop && access?.id===actor && access.runtime?.coop_id===coop

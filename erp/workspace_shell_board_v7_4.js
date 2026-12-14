@@ -420,11 +420,14 @@
   // A short UI lease never schedules a read. Only the actual login expiry
   // needs the SDK, and only if the user can see this workspace.
   let checkOnShow=false;
-  function recheckVisibleLease() {
+  // A document refusal isn't a workspace decision. Throttle only confirmed
+  // document-level 403s, never a fresh 401 or a different session.
+  let verifiedDenialEpoch=-1,verifiedDenialUntil=0;
+  function recheckVisibleLease(background=false) {
     if(!ready||leaving||window.ExpoRuntimeBridge)return;
-    setScopeSuspended(true);
+    if(!background)setScopeSuspended(true);
     checkOnShow=document.hidden;
-    if(!checkOnShow)void refreshLease();
+    if(!checkOnShow)void refreshLease(background);
   }
   function armExpiry(expiresAt) {
     if(!Number.isFinite(expiresAt)||expiresAt<=0||window.ExpoRuntimeBridge)return;
@@ -434,7 +437,7 @@
       if(!ready||leaving||epoch!==sessionEpoch)return;
       if(Date.now()<expiresAt){armExpiry(expiresAt);return;}
       accessLease=null;summaries.invalidate();clearPrefetch();
-      recheckVisibleLease();
+      recheckVisibleLease(document.hidden && !scopeSuspended);
     },Math.min(Math.max(0,expiresAt-Date.now()+1),2147483647));
   }
   function commitLease(access) {
@@ -470,7 +473,7 @@
     }
     return true;
   }
-  function refreshLease() {
+  function refreshLease(background=false) {
     if(refreshLeaseTask)return refreshLeaseTask;
     const epoch=sessionEpoch;
     const job=serverAccess().then(access=>{
@@ -487,7 +490,10 @@
       if(!ready||leaving||epoch!==sessionEpoch)return;
       if (ready&&epoch===sessionEpoch&&['ERP_LOGIN_REQUIRED','ERP_ACCESS_REVOKED'].includes(cause?.message))
         killProtectedWorkspace(cause.message==='ERP_LOGIN_REQUIRED'?'로그인 시간이 만료되었습니다. 다시 확인해 주세요.':'로그인 또는 접근 권한을 다시 확인해 주세요.');
-      else {
+      else if(background && !scopeSuspended && !menuIntent?.checking){
+        // Keep the current document, but force a new check before navigation.
+        accessLease=null;summaries.invalidate();clearPrefetch();
+      }else {
         setScopeSuspended(true);
         status.hidden=true;error.querySelector('p').textContent='접속 권한을 다시 확인하지 못했습니다. 작성 중인 내용은 유지됩니다.';error.hidden=false;
       }
@@ -496,7 +502,7 @@
   }
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){clearPrefetch();}
-    else if(checkOnShow||(!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)))recheckVisibleLease();
+    else if(checkOnShow||(!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)))recheckVisibleLease(!scopeSuspended);
   });
   window.addEventListener('pagehide',event=>{
     if(event.persisted&&ready&&!leaving&&!window.ExpoRuntimeBridge){
@@ -594,7 +600,14 @@
     if(gate?.epoch!==sessionEpoch||!entryForDocument(child,doc))return;
     const kind=policy.classifyTransport(transportUrl(value),method,statusCode);
     if(kind==='write')summaries.invalidate();
-    if(kind==='denied')killProtectedWorkspace('로그인 또는 접근 권한을 다시 확인해 주세요.');
+    if(kind!=='denied')return;
+    if(statusCode===403 && verifiedDenialEpoch===sessionEpoch && Date.now()<verifiedDenialUntil)return;
+    if(document.hidden){checkOnShow=true;return;}
+    void refreshLease(true).then(access=>{
+      if(!access || access.epoch!==sessionEpoch || access!==accessLease || !ready || leaving)return;
+      verifiedDenialEpoch=access.epoch;
+      verifiedDenialUntil=Date.now()+5000;
+    });
   }
   function clearPrefetch() {
     clearTimeout(prefetchTimer);prefetchAnchor=null;attemptedPrefetch.clear();
@@ -717,8 +730,14 @@
       if(!stillCurrent())throw new Error('ERP_ACCESS_OBSOLETE');
       if (identity.error?.name==='AuthSessionMissingError'||identity.error?.code==='session_not_found'||[401,403].includes(identity.error?.status))
         throw new Error('ERP_LOGIN_REQUIRED');
-      if (access.error?.code==='42501'||access.status===403)throw new Error('ERP_ACCESS_REVOKED');
+      if(access.status===401 || access.error?.status===401)throw new Error('ERP_LOGIN_REQUIRED');
+      if(access.error?.code==='42501'||access.status===403||access.error?.status===403)throw new Error('ERP_ACCESS_REVOKED');
       if (identity.error || access.error) throw new Error('ERP_ACCESS_UNAVAILABLE');
+      if(ready && employeeKey!==undefined && (!employeeRead || employeeRead.error)){
+        if([401,403].includes(employeeRead?.status)||employeeRead?.error?.code==='42501')
+          throw new Error('ERP_ACCESS_REVOKED');
+        throw new Error('ERP_ACCESS_UNAVAILABLE');
+      }
       const id = identity.data?.user?.id, runtime = access.data;
       if (!id || !runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) return null;
       const after=left?await source.auth.getSession().catch(error=>({error})):null;
@@ -1545,9 +1564,12 @@
           ready=false; leaving=true; purge(); home(returnTo);
         }else if(event==='TOKEN_REFRESHED'&&session?.user?.id===userId){
           // The SDK renewed the same login. Never extend its permission snapshot.
-          accessLease=null;summaries.invalidate();clearPrefetch();
           const renewedUntil=Number(session.expires_at)*1000;
-          if(renewedUntil>Date.now())armExpiry(renewedUntil);
+          if(Number.isFinite(renewedUntil)&&renewedUntil>Date.now()){
+            if(accessLease?.id===userId && accessLease.runtime?.coop_id===accessCoop && accessLease.epoch===sessionEpoch)
+              accessLease.expiresAt=renewedUntil;
+            armExpiry(renewedUntil);
+          }
         }else if (event==='USER_UPDATED'||event==='TOKEN_REFRESHED') {
           if(!window.ExpoRuntimeBridge)setScopeSuspended(true);
           ++sessionEpoch;accessLease=null;accessPending?.controller?.abort();accessPending=null;refreshLeaseTask=null;
@@ -1574,5 +1596,5 @@
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
   window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261213.expiry.1'};
+    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261215.return.1'};
 })();

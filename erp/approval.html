@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.221 | 감자·탈퇴 일괄 결의 -->
+<!-- Version: v1.2.222 | 연결 공문 상태별 열람 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.221 | approval.html');</script>
+  <script>console.log('[Version] v1.2.222 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -16790,7 +16790,7 @@ async function refreshBoardApprovalEntry(){
                 if(!current()||action.disabled||window.frameElement?.hidden)return;
                 action.disabled=true;
                 try{
-                    await openRelView(existing,{linkedNotice:true});
+                    await openRelView(existing,{linkedNotice:true,approvalStatus:state.approvalStatus});
                 }catch(_){if(current())status.textContent='연결 공문을 불러오지 못했어요. 다시 눌러 주세요.';}
                 finally{action.disabled=false;}
             };
@@ -23013,7 +23013,7 @@ function renderApprovalDocumentReadState(message, {loading=false,retry}={}) {
 }
 
 function retryApprovalDocumentRead(view) {
-    if(approvalDocumentRead===view&&view.sameSlot()&&!window.frameElement?.hidden)void openRelView(view.id,{linkedNotice:view.linkedNotice});
+    if(approvalDocumentRead===view&&view.sameSlot()&&!window.frameElement?.hidden)void openRelView(view.id,{linkedNotice:view.linkedNotice,approvalStatus:view.approvalStatus});
 }
 
 function cancelApprovalDocumentRead({paused=false,dismiss=false}={}) {
@@ -23037,15 +23037,16 @@ function cancelApprovalDocumentRead({paused=false,dismiss=false}={}) {
     }
 }
 
-async function fetchApprovalDocumentDetail(id, signal, linkedNotice=false) {
+async function fetchApprovalDocumentDetail(id, signal, linkedNotice=false, approvalStatus='') {
     let rawDoc=null,error=null;
-    const knownDelegate=todoCache.some(row=>Number(row.id)===id&&row._delegated_notice_rpc);
+    const completedLink=linkedNotice && ['완료','실물결재완료'].includes(approvalStatus);
+    const knownDelegate=!completedLink && todoCache.some(row=>Number(row.id)===id&&row._delegated_notice_rpc);
     if(!knownDelegate){
         const query=scopeApprovalTenant(_supabase.from('ref_approval').select('*')).eq('id',id).maybeSingle();
         ({data:rawDoc,error}=await window.ERPReadDeadline.query(query,signal));
     }
     signal.throwIfAborted();
-    if(!rawDoc&&(knownDelegate||delegatedApproverEmpIds.length||(linkedNotice&&!window.ExpoRuntimeBridge))){
+    if(!rawDoc&&!completedLink&&(knownDelegate||delegatedApproverEmpIds.length||(linkedNotice&&!window.ExpoRuntimeBridge))){
         try{rawDoc=await readDelegatedNotice(id,signal);error=null;}catch(_){}
     }
     signal.throwIfAborted();
@@ -23068,7 +23069,7 @@ async function fetchApprovalDocumentDetail(id, signal, linkedNotice=false) {
 }
 
 // 4. 관련 문서 내용 보기 (모달)
-async function openRelView(docId,{linkedNotice=false}={}) {
+async function openRelView(docId,{linkedNotice=false,approvalStatus=''}={}) {
     const safeDocId = toPositiveDocId(docId);
     if (!safeDocId) {
         showAlert("문서를 불러올 수 없습니다.");
@@ -23086,7 +23087,7 @@ async function openRelView(docId,{linkedNotice=false}={}) {
     currentViewingDocId = safeDocId;
     ++approvalRelViewRevision;
     const tabRevision=approvalEntryTabRevision;
-    const view={id:safeDocId,linkedNotice,controller:new AbortController(),sameSlot:()=>tabRevision===approvalEntryTabRevision
+    const view={id:safeDocId,linkedNotice,approvalStatus,controller:new AbortController(),sameSlot:()=>tabRevision===approvalEntryTabRevision
         &&currentViewingDocId===safeDocId&&owner===approvalFormReadOwner()&&canPerform('approval.view')};
     approvalDocumentRead=view;
     const isCurrentView=()=>approvalDocumentRead===view&&view.sameSlot()&&!view.controller.signal.aborted&&!window.frameElement?.hidden;
@@ -23100,7 +23101,7 @@ async function openRelView(docId,{linkedNotice=false}={}) {
 
     let detail;
     try{
-        detail=await window.ERPReadDeadline.run(signal=>fetchApprovalDocumentDetail(safeDocId,signal,view.linkedNotice),{timeoutMs:8000,signal:view.controller.signal});
+        detail=await window.ERPReadDeadline.run(signal=>fetchApprovalDocumentDetail(safeDocId,signal,view.linkedNotice,view.approvalStatus),{timeoutMs:8000,signal:view.controller.signal});
     }catch(error){
         if(isCurrentView())renderApprovalDocumentReadState(error?.code==='ERP_READ_TIMEOUT'?'문서 조회가 지연되었습니다.':'문서를 불러오지 못했습니다.',
             {retry:()=>retryApprovalDocumentRead(view)});
