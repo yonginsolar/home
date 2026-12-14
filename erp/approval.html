@@ -12702,7 +12702,7 @@ window.onload = async function() {
     syncDelegationAvailabilityUi();
 
     const approvalUserGate = await window.ErpRuntimeGuard.requireUser(_supabase, {
-        workspaceBoot: !openingBoard,
+        workspaceBoot: true,
         alertFn: function(msg) { showAlert(msg); },
         redirectUrl: 'index.html'
     });
@@ -16773,8 +16773,7 @@ async function refreshBoardApprovalEntry(){
                 if(!current()||action.disabled||window.frameElement?.hidden)return;
                 action.disabled=true;
                 try{
-                    await Promise.all([ensureApprovalEntryWorkflow(),loadDelegationContext({refreshTodo:false})]);
-                    if(current()&&!window.frameElement?.hidden)await openRelView(existing);
+                    await openRelView(existing,{linkedNotice:true});
                 }catch(_){if(current())status.textContent='연결 공문을 불러오지 못했어요. 다시 눌러 주세요.';}
                 finally{action.disabled=false;}
             };
@@ -22997,7 +22996,7 @@ function renderApprovalDocumentReadState(message, {loading=false,retry}={}) {
 }
 
 function retryApprovalDocumentRead(view) {
-    if(approvalDocumentRead===view&&view.sameSlot()&&!window.frameElement?.hidden)void openRelView(view.id);
+    if(approvalDocumentRead===view&&view.sameSlot()&&!window.frameElement?.hidden)void openRelView(view.id,{linkedNotice:view.linkedNotice});
 }
 
 function cancelApprovalDocumentRead({paused=false,dismiss=false}={}) {
@@ -23021,7 +23020,7 @@ function cancelApprovalDocumentRead({paused=false,dismiss=false}={}) {
     }
 }
 
-async function fetchApprovalDocumentDetail(id, signal) {
+async function fetchApprovalDocumentDetail(id, signal, linkedNotice=false) {
     let rawDoc=null,error=null;
     const knownDelegate=todoCache.some(row=>Number(row.id)===id&&row._delegated_notice_rpc);
     if(!knownDelegate){
@@ -23029,7 +23028,7 @@ async function fetchApprovalDocumentDetail(id, signal) {
         ({data:rawDoc,error}=await window.ERPReadDeadline.query(query,signal));
     }
     signal.throwIfAborted();
-    if(!rawDoc&&(knownDelegate||delegatedApproverEmpIds.length)){
+    if(!rawDoc&&(knownDelegate||delegatedApproverEmpIds.length||(linkedNotice&&!window.ExpoRuntimeBridge))){
         try{rawDoc=await readDelegatedNotice(id,signal);error=null;}catch(_){}
     }
     signal.throwIfAborted();
@@ -23038,6 +23037,11 @@ async function fetchApprovalDocumentDetail(id, signal) {
     }
     signal.throwIfAborted();
     if(error||!rawDoc||Number(rawDoc.id)!==id)throw Error('APPROVAL_DOCUMENT_UNAVAILABLE');
+    if(linkedNotice && !rawDoc._approvedNoticeSnapshotOnly &&
+        !['완료','실물결재완료','반려','결재취소','취소','회수'].includes(rawDoc.status)){
+        await Promise.all([ensureApprovalEntryWorkflow(),loadDelegationContext({refreshTodo:false})]);
+        signal.throwIfAborted();
+    }
     if(rawDoc._approvedNoticeSnapshotOnly||rawDoc._delegated_notice_rpc)return {rawDoc,data:rawDoc};
     const [data]=await annotateApprovalBusinessTripCancelRequestState([rawDoc],signal);
     if(String(data.doc_type||'').startsWith('공문')&&['완료','실물결재완료'].includes(data.status)){
@@ -23047,7 +23051,7 @@ async function fetchApprovalDocumentDetail(id, signal) {
 }
 
 // 4. 관련 문서 내용 보기 (모달)
-async function openRelView(docId) {
+async function openRelView(docId,{linkedNotice=false}={}) {
     const safeDocId = toPositiveDocId(docId);
     if (!safeDocId) {
         showAlert("문서를 불러올 수 없습니다.");
@@ -23065,7 +23069,7 @@ async function openRelView(docId) {
     currentViewingDocId = safeDocId;
     ++approvalRelViewRevision;
     const tabRevision=approvalEntryTabRevision;
-    const view={id:safeDocId,controller:new AbortController(),sameSlot:()=>tabRevision===approvalEntryTabRevision
+    const view={id:safeDocId,linkedNotice,controller:new AbortController(),sameSlot:()=>tabRevision===approvalEntryTabRevision
         &&currentViewingDocId===safeDocId&&owner===approvalFormReadOwner()&&canPerform('approval.view')};
     approvalDocumentRead=view;
     const isCurrentView=()=>approvalDocumentRead===view&&view.sameSlot()&&!view.controller.signal.aborted&&!window.frameElement?.hidden;
@@ -23079,7 +23083,7 @@ async function openRelView(docId) {
 
     let detail;
     try{
-        detail=await window.ERPReadDeadline.run(signal=>fetchApprovalDocumentDetail(safeDocId,signal),{timeoutMs:8000,signal:view.controller.signal});
+        detail=await window.ERPReadDeadline.run(signal=>fetchApprovalDocumentDetail(safeDocId,signal,view.linkedNotice),{timeoutMs:8000,signal:view.controller.signal});
     }catch(error){
         if(isCurrentView())renderApprovalDocumentReadState(error?.code==='ERP_READ_TIMEOUT'?'문서 조회가 지연되었습니다.':'문서를 불러오지 못했습니다.',
             {retry:()=>retryApprovalDocumentRead(view)});
