@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.220 | 결재 대기함·위임 공문 조회 복구 -->
+<!-- Version: v1.2.221 | 감자·탈퇴 일괄 결의 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.219 | approval.html');</script>
+  <script>console.log('[Version] v1.2.221 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -1209,7 +1209,7 @@
                   <option value="급여">급여 (급여대장 연동)</option>
                   <option value="4대보험">4대보험 (고지서 입력)</option>
                   <option value="원천세">원천세 (신고·납부)</option>
-                  <option value="출자금반환">출자금 반환 (확정액 불러오기)</option>
+                  <option value="출자금반환">출자금 반환 (감자·탈퇴 일괄)</option>
                   <option value="배당금">배당금 (확정 회차 불러오기)</option>
                   <option value="포인트정산" hidden disabled>포인트 정산 (확정 회차 불러오기)</option>
                 </select>
@@ -1456,6 +1456,7 @@
                     </div>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="btnReloadPayoutCandidates" onclick="reloadApprovalComposerLookup('payout')">↻ 다시 불러오기</button>
                   </div>
+                  <label id="payoutReturnAll" hidden class="mb-2 fw-bold"><input type="checkbox" class="form-check-input me-1" onchange="selectAllCapitalReturns(this.checked)"> 반환 대상 전체 선택</label>
                   <div id="payoutExpenseCandidates" class="vstack gap-2" aria-live="polite"></div>
                   <div id="payoutExpenseSummary" class="alert alert-light border mt-3 mb-0 py-2 small">대상을 불러오는 중입니다.</div>
                 </div>
@@ -8843,6 +8844,7 @@ function resetApprovalPayoutState() {
     const candidates = document.getElementById('payoutExpenseCandidates');
     const summary = document.getElementById('payoutExpenseSummary');
     if (candidates) candidates.innerHTML = '';
+    document.getElementById('payoutReturnAll').hidden=true;
     if (summary) summary.textContent = '확정된 지급 대상을 불러오세요.';
 }
 
@@ -8863,6 +8865,14 @@ function getSelectedApprovalPayoutRows() {
     return (approvalPayoutState.rows || []).filter((row) => approvalPayoutState.selectedIds.has(String(row.id)));
 }
 
+function selectAllCapitalReturns(checked) {
+    const state=approvalPayoutState;
+    if(state.kind!=='withdrawal_refund'||state.loading||state.needsVerification||getApprovalPayoutKind()!==state.kind)return;
+    state.selectedIds=new Set(checked?state.rows.map(row=>String(row.id)):[]);
+    renderApprovalPayoutCandidates();
+    syncApprovalPayoutAmountAndBody();
+}
+
 function syncApprovalPayoutSelection(sourceId, checked) {
     const id = String(sourceId || '').trim();
     if (!id) return;
@@ -8877,6 +8887,11 @@ function renderApprovalPayoutCandidates() {
     const container = document.getElementById('payoutExpenseCandidates');
     if (!container) return;
     const rows = Array.isArray(approvalPayoutState.rows) ? approvalPayoutState.rows : [];
+    const group=document.getElementById('payoutReturnAll'), all=group.querySelector('input');
+    group.hidden=approvalPayoutState.kind!=='withdrawal_refund'||!rows.length;
+    all.disabled=approvalPayoutState.loading||approvalPayoutState.needsVerification===true;
+    all.checked=rows.length>0 && approvalPayoutState.selectedIds.size===rows.length;
+    all.indeterminate=!all.checked && approvalPayoutState.selectedIds.size>0;
     if (approvalPayoutState.loading && !rows.length) {
         container.innerHTML = '<div class="text-muted py-2">확정된 지급 대상을 불러오는 중입니다.</div>';
         return;
@@ -8991,7 +9006,9 @@ async function loadApprovalPayoutCandidates(showFailure = false, options={}) {
     if (error || !canUseApprovalExpenseSubType(expenseSubType)) return failure(error);
     if(!Array.isArray(data)||data.some(row=>!row||!['string','number'].includes(typeof row.id)||!String(row.id).trim())
         || new Set(data.map(row=>String(row.id))).size!==data.length)return failure(null);
-    const rows=data, priorIds=new Set(state.selectedIds), available=new Set(rows.map(row=>String(row.id)));
+    const rows=kind==='withdrawal_refund'?data.map(row=>({
+        ...row,label:/^(감자|탈퇴) · /.test(row.label)?row.label:'탈퇴 · '+row.label
+    })):data, priorIds=new Set(state.selectedIds), available=new Set(rows.map(row=>String(row.id)));
     state.rows=rows;state.selectedIds=new Set([...priorIds].filter(id=>available.has(id)));state.loading=false;
     state.hasList=true;state.needsVerification=false;
     if(!retain){
@@ -13618,12 +13635,11 @@ async function readApprovalFormFlag(name, signal) {
 }
 
 async function loadApprovalExpenseServerAccess(signal) {
-    const [privileged, coopAdmin, dividend] = await Promise.all([
+    const [privileged, dividend] = await Promise.all([
         readApprovalFormFlag('is_erp_privileged', signal),
-        readApprovalFormFlag('is_admin', signal),
         readApprovalFormFlag('is_dividend_admin', signal)
     ]);
-    return {privileged, coopAdmin, dividend};
+    return {privileged, dividend};
 }
 
 function renderApprovalFormReadStatus(id, message, retry) {
@@ -13729,7 +13745,8 @@ function canUseApprovalExpenseSubType(value) {
     if (type === '급여') return access.privileged && (permissions.has('hr.admin') || accounting);
     if (type === '원천세') return canUseSalaryExpense() || (getApprovalExpenseAdjustmentMode()==='new'&&approvalInstructorWritable());
     if (type === '4대보험') return accounting;
-    if (type === '출자금반환') return member && (access.coopAdmin || (approvalRuntimeProfile === 'site_member' && access.privileged));
+    // Same existing member.admin check as the candidate RPC and final source-link trigger.
+    if (type === '출자금반환') return member && canPerform('approval.submit');
     if (type === '배당금') return access.dividend && (member || accounting);
     if (type === '포인트정산') return canPerform('approval.submit') && (member || accounting) && approvalFormReadEntry('pointsPayout')?.data === true;
     return false;
@@ -14522,10 +14539,10 @@ function handleExpenseSubTypeChange(options = {}) {
         }
         const payoutTitle = document.getElementById('payoutExpenseTitle');
         const payoutHelp = document.getElementById('payoutExpenseHelp');
-        if (payoutTitle) payoutTitle.textContent = mode === '포인트정산' ? '확정된 포인트 정산 선택' : mode === '배당금' ? '확정된 배당 회차 선택' : '확정된 출자금 반환 대상 선택';
+        if (payoutTitle) payoutTitle.textContent = mode === '포인트정산' ? '확정된 포인트 정산 선택' : mode === '배당금' ? '확정된 배당 회차 선택' : '출자금 반환 · 감자·탈퇴 일괄 결의';
         if (payoutHelp) payoutHelp.textContent = mode === '포인트정산' ? '포인트 관리에서 확정한 정산 회차를 하나 선택합니다.' : mode === '배당금'
             ? '배당 관리에서 확정한 회차를 하나 선택합니다.'
-            : '총회 반환액과 의제배당 세무 검토가 끝난 대상을 한 번에 묶을 수 있습니다.';
+            : '총회 의결과 필요한 세무 검토가 끝난 감자·탈퇴 건을 선택해 한 번에 상신합니다.';
         if (summary) {
             summary.className = 'small text-muted';
             summary.textContent = '승인 완료 뒤 회계관리의 전자결재 연동을 실행해야 은행 지급파일을 만들 수 있습니다.';

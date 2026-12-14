@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.555
+Version: v1.0.556
 Change: 2026-12-13 - 외부 소식 공개 상태 및 빈 사진·원문 표시 수정.
 -->
 <html lang="ko">
@@ -20,7 +20,7 @@ Change: 2026-12-13 - 외부 소식 공개 상태 및 빈 사진·원문 표시 �
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.555';
+window.ADMIN_MEMBER_VERSION = 'v1.0.556';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v10.js?v=cf-66809e8996292e4fa6dbd7d78c5c6332" as="script" fetchpriority="high" integrity="sha384-CBDXuNaYNrMrT6hd/YftDegMOHTBgMH9pdgEt6X4IsZl/oPWk+Qk1Bl7LXWjw7AY" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v10.js?v=cf-e7a384c6c6fe2cea42eb56b0d4eb51bc" as="script" fetchpriority="high" integrity="sha384-FSoHrXkazgO89667dqHxnWOrpKNhjfeQQoUgSf5GU5pnXTGPOmc0/vOS2YtBoIk0" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -165,9 +165,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .menu-category {display:block;padding-inline:.35rem;font-size:max(var(--erp-reading-min,0px),.72rem);color:var(--erp-ui-ink-soft,#46556c);white-space:nowrap}
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:not(:has(#nav-notifications:not(.hidden))) > .member-notification-heading,
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:has(#nav-notifications:not(.hidden)) > #siteOpsCategory {display:none}
-      #tab-applications .member-return-view-action {display:none}
-      #main-system:has(#nav-applications.active):has(#app-type-governance.active) #member-to-capital-returns,
-      #main-system:has(#nav-capital-returns.active) #member-to-return-applications {display:inline-flex;align-items:center;margin-bottom:.5rem}
+      #tab-applications[data-return-view] :is(#app-type-tabs,#applicationProxyOpen,#intakeInstructions),
+      #tab-applications:not([data-return-view]) #returnExport {display:none!important}
+      #tab-applications .erp-page-head {flex-wrap:wrap;gap:.5rem}
       #member-funds-work-tabs.nav {flex-wrap:wrap;align-items:center;gap:8px 12px;overflow:visible;min-width:0}
       #member-funds-work-tabs > .member-funds-group {display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%}
       #member-funds-work-tabs > .member-funds-group[hidden] {display:none}
@@ -318,7 +318,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
     <i class="bi bi-arrow-counterclockwise"></i>
     <span class="sidebar-return-copy">
         <span>감자·탈퇴 관리</span>
-        <small class="sidebar-return-meta" id="sidebar-return-amount">처리 중 반환액 확인</small>
+        <small class="sidebar-return-meta" id="sidebar-return-amount"></small>
     </span>
     <span id="sidebar-return-badge" class="badge bg-warning text-dark ms-2 hidden">0명</span>
 </a>
@@ -694,8 +694,8 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
 
 </div> <div class="tab-pane fade" id="tab-applications">
         <div class="erp-page-head">
-            <h3 class="erp-page-title">📥 업무 신청 현황</h3>
-            <button class="btn btn-primary btn-sm px-3" onclick="openProxyModal()">
+            <h3 class="erp-page-title" id="applicationViewTitle">업무 신청 현황</h3>
+            <button id="applicationProxyOpen" class="btn btn-primary btn-sm px-3" onclick="openProxyModal()">
                 <i class="bi bi-telephone-plus-fill me-1"></i>전화/대리 접수
             </button>
         </div>
@@ -705,10 +705,6 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
             <button type="button" class="btn btn-sm btn-outline-primary" onclick="checkWithdrawalPaymentResult()">환급 지급 결과 확인</button>
         </div>
 
-        <button type="button" class="btn btn-sm btn-outline-secondary member-return-view-action" data-erp-query-control
-            id="member-to-capital-returns" onclick="openCapitalReturnManagement();document.getElementById('member-to-return-applications').focus({preventScroll:true})">처리 중 반환액 확인(감자·탈퇴 관리) →</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary member-return-view-action" data-erp-query-control
-            id="member-to-return-applications" onclick="switchTab('applications',{initialType:'governance',initialStatus:'pending'});document.getElementById('member-to-capital-returns').focus({preventScroll:true})">감자·탈퇴 신청 접수 목록 ←</button>
         <div class="erp-apps-toolbar">
             <ul class="nav nav-pills erp-seg-tabs" id="app-type-tabs">
                 <li class="nav-item">
@@ -749,10 +745,10 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
         <div id="app-governance-notice" class="alert alert-warning border-warning d-none mb-3">
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
                 <div>
-                    <div class="fw-bold"><i class="bi bi-calendar-check me-1"></i> 감자·탈퇴 출자금 반환</div>
-                    <div class="small mt-1">감자는 접수일 이후, 탈퇴는 효력 처리 후 다음 회계연도부터 총회 의결을 기록합니다. 반환액이 0원이면 송금 없이 정산됩니다.</div>
+                    <div class="fw-bold" id="returnInstructions">감자·탈퇴 접수</div>
+                    <div class="small mt-1" id="intakeInstructions">감자는 접수일 이후, 탈퇴는 효력 처리 후 다음 회계연도부터 총회 의결을 기록합니다.</div>
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-dark flex-shrink-0" onclick="downloadWithdrawalBankTransferXlsx()">
+                <button type="button" class="btn btn-sm btn-outline-dark flex-shrink-0" id="returnExport" onclick="downloadWithdrawalBankTransferXlsx()">
                     <i class="bi bi-file-earmark-spreadsheet me-1"></i> 신협 대량이체 XLSX
                 </button>
             </div>
@@ -877,7 +873,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
                     <input type="date" class="form-control" id="proxyWithdrawalDate" required aria-describedby="proxyWithdrawalDateHelp">
                     <div id="proxyWithdrawalDateHelp" class="form-text">접수일과 탈퇴 효력은 바뀌지 않습니다.</div>
                 </div>
-                <p id="proxyWithdrawalDeleteHelp" class="small mb-0" hidden>대기 목록에서 제외합니다. 원래 접수와 삭제 이력은 남습니다.</p>
+                <div id="returnAmountSection" hidden>
+                    <label class="form-label" for="returnIntakeAmount">감자 신청 금액(원)</label>
+                    <input type="text" class="form-control" id="returnIntakeAmount" data-number-group inputmode="numeric" maxlength="19">
+                </div>
+                <p id="proxyWithdrawalDeleteHelp" class="small mb-0" hidden>대기 목록에서 제외하고 접수·취소 이력을 남깁니다.</p>
                 <label class="form-label mt-3" id="proxyWithdrawalReasonLabel" for="proxyWithdrawalCorrectionReason">수정 사유</label>
                 <textarea class="form-control" id="proxyWithdrawalCorrectionReason" maxlength="300" rows="2" required></textarea>
                 <div id="proxyWithdrawalEditFeedback" class="small text-danger mt-2" role="alert"></div>
@@ -5252,7 +5252,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="admin_member_assets_home_edit_v7.js?v=cf-2a2b0c80a9000ab34ea4e12587d6f51c" integrity="sha384-StN8W8AOIsuGop0BbDpqE0Y9g38vhekqW2JSKIJ5eTlwDn+WI0mqXTxWrJzVPB/B" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v10.js?v=cf-66809e8996292e4fa6dbd7d78c5c6332" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-CBDXuNaYNrMrT6hd/YftDegMOHTBgMH9pdgEt6X4IsZl/oPWk+Qk1Bl7LXWjw7AY" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v10.js?v=cf-e7a384c6c6fe2cea42eb56b0d4eb51bc" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-FSoHrXkazgO89667dqHxnWOrpKNhjfeQQoUgSf5GU5pnXTGPOmc0/vOS2YtBoIk0" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

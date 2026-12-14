@@ -8368,12 +8368,12 @@ function updateMemberReturnSummary(summary) {
 
     const sidebarBadge = document.getElementById('sidebar-return-badge');
     if (sidebarBadge) {
-        sidebarBadge.textContent = `${personCount.toLocaleString('ko-KR')}명`;
-        sidebarBadge.classList.toggle('hidden', personCount <= 0);
+        sidebarBadge.textContent = `${paymentPending.toLocaleString('ko-KR')}건`;
+        sidebarBadge.classList.toggle('hidden', paymentPending <= 0);
     }
     setText(
         'sidebar-return-amount',
-        personCount > 0 ? `예상 ${expectedAmount.toLocaleString('ko-KR')}원` : '처리 중 반환 없음'
+        paymentPending > 0 ? '지급 대기' : ''
     );
 }
 
@@ -17808,7 +17808,7 @@ function applicationApprovalRecovery(owner) {
     return window.ERPRecoverableWrite.create({
         key:'erp-application-approval-v1:'+owner,
         valid:entry=>/^[1-9][0-9]*$/.test(entry.application || '') &&
-            ['approve','reject','reject_reason','withdraw_effect','withdraw_decision','reduction_decision','reduction_reopen'].includes(entry.decision),
+            ['approve','reject','reject_reason','withdraw_effect','withdraw_decision','reduction_decision','reduction_reopen','intake_cancel','proxy_reduction_edit'].includes(entry.decision),
         verify:(entry,data)=>data?.verified===true && String(data.application_id)===entry.application && data.decision===entry.decision
             && data.request_id===entry.request
     });
@@ -17947,7 +17947,7 @@ function rebuildApplicationList(request) {
     g_apps = [...merged.values()].sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0) || Number(b.id)-Number(a.id));
     g_withdrawal_workflows = request.workflows || new Map();
     renderAppList();
-    updateAppBadges(request.rows.length);
+    updateAppBadges(g_apps.filter(isApplicationWorkPending).length);
 }
 
 function readApplicationListHistory(request) {
@@ -18017,12 +18017,17 @@ function fetchApplications({retry=false}={}) {
     return request.promise;
 }
 
+function isReturnPaymentRow(app) {
+    return app?.status==='approved' && ['withdraw','reduction'].includes(app.type)
+        && ['deemed_dividend_review_pending','refund_payment_pending','refunded'].includes(g_withdrawal_workflows.get(String(app.id))?.workflow_status);
+}
+
 function isApplicationWorkPending(app) {
     if (!app || typeof app !== 'object') return false;
     if (app.status === 'pending') return true;
     if (!['withdraw','reduction'].includes(app.type)) return false;
     const workflow = g_withdrawal_workflows.get(String(app.id || '')) || null;
-    return activeWithdrawalStages.has(workflow?.workflow_status);
+    return workflow?.workflow_status==='refund_calculation_pending';
 }
 
 // 2. 화면 렌더링 (필터 적용)
@@ -18062,6 +18067,8 @@ function renderAppList() {
 
     // 탭 필터링
     const list = g_apps.filter(item => {
+        if (g_app_view==='returns') return isReturnPaymentRow(item)
+            && (g_app_filter==='all'||g_withdrawal_workflows.get(String(item.id)).workflow_status!=='refunded');
         const matchesType = g_app_type_filter === 'extra'
             ? item.type === 'extra'
             : g_app_type_filter === 'governance'
@@ -18128,12 +18135,10 @@ function renderAppList() {
                 <button class="btn btn-sm btn-warning fw-bold py-0" ${accountReady ? `onclick="openWithdrawalWorkflowModal('effect', ${app.id})"` : 'disabled'}>
                     <i class="bi bi-box-arrow-right"></i> 탈퇴 효력 처리
                 </button>
-                <button class="btn btn-sm btn-outline-danger py-0 ms-1" onclick="openApplicationRejectionModal(${app.id}, 'withdraw')">승인하지 않음</button>
             `;
         } else if (app.type==='reduction' && app.status==='pending') {
             statusBadge='<span class="badge bg-warning text-dark">감자 · 총회 의결 대기</span>';
-            actionBtns=`<button class="btn btn-sm btn-primary" data-app-decision onclick="openWithdrawalWorkflowModal('decision',${app.id})">총회 의결 기록</button>
-              <button class="btn btn-sm btn-outline-danger" onclick="openApplicationRejectionModal(${app.id},'reduction')">승인하지 않음</button>`;
+            actionBtns=`<button class="btn btn-sm btn-primary" data-app-decision onclick="openWithdrawalWorkflowModal('decision',${app.id})">총회 의결 기록</button>`;
         } else if (['withdraw','reduction'].includes(app.type) && app.status === 'approved' && withdrawal) {
             const stage = String(withdrawal.workflow_status || '');
             const decisionMinutesLabel = [withdrawal.decision_minutes_doc_no, withdrawal.decision_minutes_title]
@@ -18161,10 +18166,10 @@ function renderAppList() {
             } else if (stage === 'refund_payment_pending') {
                 const paymentLabel = usesAdminMemberFullPayoutWorkflow() ? '환급 지급 완료' : '수동 송금 확인';
                 actionBtns = `<button class="btn btn-sm btn-danger fw-bold py-0" onclick="openWithdrawalWorkflowModal('payment', ${app.id})"><i class="bi bi-bank"></i> ${paymentLabel}</button>`;
-                if(app.type==='reduction' && !withdrawal.journal_posted) {
+                if(!withdrawal.journal_posted) {
                     const linked=!!withdrawal.payment_approval_id;
                     if(usesAdminMemberFullPayoutWorkflow())actionBtns=linked?'출자금 반환 결재·회계 연동 대기':'출자금 반환 지출결의 필요';
-                    if(!linked)actionBtns+=` <button class="btn btn-sm btn-outline-secondary" onclick="reopenReduction(${app.id},'${withdrawal.withdrawal_id}')">의결 기록 취소</button>`;
+                    if(app.type==='reduction' && !linked)actionBtns+=` <button class="btn btn-sm btn-outline-secondary" onclick="reopenReduction(${app.id},'${withdrawal.withdrawal_id}')">의결 기록 취소</button>`;
                 }
             } else if (stage === 'refunded' && !withdrawal.settlement_without_payment
                 && usesAdminMemberFullPayoutWorkflow() && permissionSet.has('accounting.edit')) {
@@ -18195,11 +18200,15 @@ function renderAppList() {
         } else if (app.status === 'cancelled') {
             statusBadge = `<span class="badge bg-secondary">신청취소</span>`;
         }
-        if (app.type === 'withdraw' && app.status === 'pending'
-            && withdrawal?.proxy_date_editable === true && Number.isInteger(withdrawal.proxy_revision)) {
-            const key = escapeHtml(String(app.id));
-            actionBtns += `<div class="mt-1 d-flex flex-wrap gap-1"><button type="button" class="btn btn-sm btn-outline-secondary py-0 text-nowrap" data-proxy-withdrawal-date="${key}" aria-haspopup="dialog">요청일 수정</button>
-                <button type="button" class="btn btn-sm btn-outline-danger py-0" data-proxy-withdrawal-delete="${key}" aria-haspopup="dialog">삭제</button></div>`;
+        if (g_app_view!=='returns' && isReturnPaymentRow(app)) actionBtns='—';
+        if (app.status==='pending' && ['withdraw','reduction'].includes(app.type)) {
+            const key=escapeHtml(String(app.id));
+            const edit=(op,label)=>`<button type="button" data-app-decision class="btn btn-sm btn-outline-secondary text-nowrap" data-${op}="${key}" aria-haspopup="dialog">${label}</button>`;
+            const proxyDate=app.type==='withdraw' && withdrawal?.proxy_date_editable===true && Number.isInteger(withdrawal.proxy_revision);
+            const proxyAmount=app.type==='reduction' && app.reason?.startsWith('[대리접수] ');
+            actionBtns+=`<div class="mt-1 d-flex flex-wrap justify-content-center gap-1">
+                ${proxyDate?edit('proxy-withdrawal-date','요청일 수정'):proxyAmount?edit('proxy-reduction-edit','금액 수정'):''}
+                ${edit('return-intake-cancel','접수 취소')}</div>`;
         }
 
         return `
@@ -18229,43 +18238,51 @@ function proxyWithdrawalOwner() {
 }
 
 function openProxyWithdrawalEdit(button) {
-    const deleting = button.hasAttribute('data-proxy-withdrawal-delete');
-    const id = deleting ? button.dataset.proxyWithdrawalDelete : button.dataset.proxyWithdrawalDate;
-    const app = g_apps.find(row => String(row.id) === id && row.type === 'withdraw');
+    const deleting = button.hasAttribute('data-return-intake-cancel');
+    const amountEdit = button.hasAttribute('data-proxy-reduction-edit');
+    const id = button.dataset.returnIntakeCancel || button.dataset.proxyReductionEdit || button.dataset.proxyWithdrawalDate;
+    const app = g_apps.find(row=>String(row.id)===id && ['withdraw','reduction'].includes(row.type));
     const workflow = g_withdrawal_workflows.get(id);
-    const owner = proxyWithdrawalOwner();
-    const receivedOn = formatAdminMemberKstDate(app?.created_at, '');
-    const coop = g_adminMemberRuntime?.coop_id;
-    if (!owner || !coop || !app || !receivedOn || proxyWithdrawalEdit
-        || app.status !== 'pending' || workflow?.proxy_date_editable !== true || !Number.isInteger(workflow.proxy_revision)) return;
+    const owner = proxyWithdrawalOwner(), coop=g_adminMemberRuntime?.coop_id;
+    const receivedOn=formatAdminMemberKstDate(app?.created_at,'');
+    if(!owner || !coop || !app || !receivedOn || proxyWithdrawalEdit || app.status!=='pending')return;
+    if(!deleting && !amountEdit && (!workflow?.proxy_date_editable || !Number.isInteger(workflow.proxy_revision)))return;
+    if(amountEdit && (app.type!=='reduction'||!app.reason?.startsWith('[대리접수] ')))return;
     const form = document.getElementById('proxyWithdrawalEditForm');
     form.reset();
-    document.getElementById('proxyWithdrawalEditTitle').textContent = deleting ? '대리 접수 삭제' : '탈퇴 요청일 수정';
-    document.getElementById('proxyWithdrawalDateSection').hidden = deleting;
+    document.getElementById('proxyWithdrawalEditTitle').textContent = deleting ? (app.type==='withdraw'?'탈퇴':'감자')+' 접수 취소' : amountEdit?'감자 금액 수정':'탈퇴 요청일 수정';
+    document.getElementById('proxyWithdrawalDateSection').hidden = deleting || amountEdit;
+    document.getElementById('returnAmountSection').hidden = !amountEdit;
+    const amount=document.getElementById('returnIntakeAmount');
+    amount.disabled=!amountEdit;
+    amount.value=amountEdit?Number(app.amount).toLocaleString('ko-KR'):'';
     document.getElementById('proxyWithdrawalDeleteHelp').hidden = !deleting;
-    document.getElementById('proxyWithdrawalReasonLabel').textContent = deleting ? '삭제 사유' : '수정 사유';
+    document.getElementById('proxyWithdrawalReasonLabel').textContent = deleting ? '취소 사유' : '수정 사유';
     const submit = document.getElementById('proxyWithdrawalEditSubmit');
-    submit.textContent = deleting ? '삭제' : '저장';
+    submit.textContent = deleting ? '접수 취소' : '저장';
     submit.classList.toggle('btn-danger', deleting);
     submit.classList.toggle('btn-primary', !deleting);
     document.getElementById('proxyWithdrawalEditMember').textContent = app.name || '';
     document.getElementById('proxyWithdrawalReceipt').textContent = `접수일 ${receivedOn}`;
     const input = document.getElementById('proxyWithdrawalDate');
-    input.required = !deleting;
-    input.value = workflow.withdrawal_requested_on || receivedOn;
+    input.disabled=deleting||amountEdit;
+    input.required=!input.disabled;
+    input.value = workflow?.withdrawal_requested_on || receivedOn;
     input.max = receivedOn;
     document.getElementById('proxyWithdrawalEditFeedback').textContent = '';
-    proxyWithdrawalEdit = { id, owner, coop, revision: workflow.proxy_revision, button, deleting, busy: false };
+    proxyWithdrawalEdit = { id, owner, coop, revision:workflow?.proxy_revision, button, deleting, amountEdit, busy:false,
+        expected:{expected_member:app.member_uid, expected_type:app.type, expected_updated_at:app.updated_at??null,
+            expected_amount:app.amount??null, expected_reason:app.reason??null} };
     applyAdminMemberModalLayer(proxyWithdrawalEditModal);
     bootstrap.Modal.getOrCreateInstance(proxyWithdrawalEditModal).show();
 }
 
 document.getElementById('appListBody')?.addEventListener('click', event => {
-    const button = event.target.closest('button[data-proxy-withdrawal-date],button[data-proxy-withdrawal-delete]');
+    const button = event.target.closest('button[data-proxy-withdrawal-date],button[data-return-intake-cancel],button[data-proxy-reduction-edit]');
     if (button) openProxyWithdrawalEdit(button);
 });
 proxyWithdrawalEditModal?.addEventListener('shown.bs.modal', () => {
-    document.getElementById(proxyWithdrawalEdit?.deleting ? 'proxyWithdrawalCorrectionReason' : 'proxyWithdrawalDate').focus();
+    document.getElementById(proxyWithdrawalEdit?.deleting ? 'proxyWithdrawalCorrectionReason' : proxyWithdrawalEdit?.amountEdit?'returnIntakeAmount':'proxyWithdrawalDate').focus();
 });
 proxyWithdrawalEditModal?.addEventListener('hide.bs.modal', event => {
     if (proxyWithdrawalEdit?.busy && proxyWithdrawalEdit.owner === proxyWithdrawalOwner()) event.preventDefault();
@@ -18274,7 +18291,7 @@ proxyWithdrawalEditModal?.addEventListener('hidden.bs.modal', () => {
     const edit = proxyWithdrawalEdit;
     proxyWithdrawalEdit = null;
     if (!edit || edit.owner !== proxyWithdrawalOwner()) return;
-    const key = edit.deleting ? 'data-proxy-withdrawal-delete' : 'data-proxy-withdrawal-date';
+    const key = edit.deleting?'data-return-intake-cancel':edit.amountEdit?'data-proxy-reduction-edit':'data-proxy-withdrawal-date';
     const target = [...document.querySelectorAll(`#appListBody button[${key}]`)]
         .find(button => button.getAttribute(key) === edit.id);
     (target || (edit.button.isConnected ? edit.button : document.querySelector('#app-type-tabs button.active')))?.focus({ preventScroll: true });
@@ -18290,7 +18307,7 @@ document.getElementById('proxyWithdrawalEditForm')?.addEventListener('submit', a
     const reason = document.getElementById('proxyWithdrawalCorrectionReason').value.trim();
     const feedback = document.getElementById('proxyWithdrawalEditFeedback');
     if (!reason) {
-        feedback.textContent = edit.deleting ? '삭제 사유를 입력해 주세요.' : '수정 사유를 입력해 주세요.';
+        feedback.textContent = edit.deleting ? '취소 사유를 입력해 주세요.' : '수정 사유를 입력해 주세요.';
         return;
     }
     const controls = [...proxyWithdrawalEditModal.querySelectorAll('input,textarea,button')];
@@ -18298,32 +18315,33 @@ document.getElementById('proxyWithdrawalEditForm')?.addEventListener('submit', a
     feedback.textContent = '';
     edit.busy = true;
     try {
-        const { data, error } = await _supabase.rpc(edit.deleting ? 'admin_cancel_proxy_withdrawal' : 'admin_correct_proxy_withdrawal_date', {
-            p_application_id: edit.id, p_expected_coop: edit.coop,
-            p_expected_revision: edit.revision, p_reason: reason, ...(edit.deleting ? {} : { p_requested_on: requestedOn })
-        });
-        if (error) throw error;
-        if (!Number.isInteger(data?.revision) || (edit.deleting ? data.status !== 'cancelled' : data.requested_on !== requestedOn)) throw new Error('UNCONFIRMED');
-        if (!current()) return;
-        const workflow = g_withdrawal_workflows.get(edit.id);
-        if (workflow) {
-            workflow.proxy_revision = data.revision;
-            if (edit.deleting) workflow.proxy_date_editable = false;
-            else workflow.withdrawal_requested_on = requestedOn;
+        if(edit.deleting || edit.amountEdit){
+            const amount=ERPNumberInput.raw(document.getElementById('returnIntakeAmount').value);
+            if(edit.amountEdit && !/^[1-9][0-9]{0,14}$/.test(amount)){
+                feedback.textContent='감자 금액을 1원 이상의 정수로 입력해 주세요.';return;
+            }
+            const facts={application:edit.id,decision:edit.deleting?'intake_cancel':'proxy_reduction_edit'};
+            const result=await runApplicationApproval(edit.owner,facts,{...edit.expected,note:reason,revision:edit.revision,...(edit.amountEdit?{amount}:{})});
+            if(!current())return;
+            if(result?.state!=='saved'||result.entry?.application!==edit.id||result.entry?.decision!==facts.decision){
+                feedback.textContent=(result?.error&&CoopMemberCapital.errorMessage(result.error))||result?.message||'목록에서 처리 결과를 확인해 주세요.';return;
+            }
+        }else{
+            const { data,error }=await _supabase.rpc('admin_correct_proxy_withdrawal_date',{
+                p_application_id:edit.id,p_expected_coop:edit.coop,p_expected_revision:edit.revision,p_reason:reason,p_requested_on:requestedOn
+            });
+            if(error)throw error;
+            if(!Number.isInteger(data?.revision)||data.requested_on!==requestedOn)throw new Error('UNCONFIRMED');
+            if(!current())return;
+            void refreshApplicationsAfterConfirmedChange(edit.owner);
         }
-        if (edit.deleting) {
-            const app = g_apps.find(row => String(row.id) === edit.id);
-            if (app) app.status = 'cancelled';
-        }
-        invalidateApplicationListRead();
-        renderAppList();
         edit.busy = false;
         bootstrap.Modal.getInstance(proxyWithdrawalEditModal).hide();
     } catch (error) {
         if (!current()) return;
         const messages = {
             PROXY_WITHDRAWAL_CHANGED: '다른 창에서 변경됐습니다. 닫고 목록을 다시 확인해 주세요.',
-            PROXY_WITHDRAWAL_LOCKED: edit.deleting ? '이미 처리되었거나 대리접수가 확인되지 않아 삭제할 수 없습니다.' : '이미 처리되었거나 대리접수가 확인되지 않아 수정할 수 없습니다.',
+            PROXY_WITHDRAWAL_LOCKED: edit.deleting ? '이미 처리되었거나 대리접수가 확인되지 않아 취소할 수 없습니다.' : '이미 처리되었거나 대리접수가 확인되지 않아 수정할 수 없습니다.',
             PROXY_WITHDRAWAL_DELETE_REASON_REQUIRED: '삭제 사유를 입력해 주세요.',
             PROXY_WITHDRAWAL_CORRECTION_REASON_REQUIRED: '수정 사유를 입력해 주세요.',
             PROXY_WITHDRAWAL_DATE_INVALID: '요청일은 접수일 또는 그 이전이어야 합니다.',
@@ -18331,8 +18349,8 @@ document.getElementById('proxyWithdrawalEditForm')?.addEventListener('submit', a
         };
         feedback.textContent = messages[error?.message] || (error?.code === '42501'
             ? '현재 권한으로는 처리할 수 없습니다.' : error?.code === '55000'
-                ? (edit.deleting ? '마감된 기간의 신청은 삭제할 수 없습니다.' : '마감된 기간의 신청은 수정할 수 없습니다.')
-                : '처리 결과를 확인하지 못했습니다. 같은 내용으로 다시 시도해 주세요.');
+                ? (edit.deleting ? '마감된 기간의 신청은 취소할 수 없습니다.' : '마감된 기간의 신청은 수정할 수 없습니다.')
+                : '처리 결과를 확인하지 못했습니다. 접수 목록에서 결과를 확인해 주세요.');
     } finally {
         edit.busy = false;
         if (edit === proxyWithdrawalEdit) controls.forEach(control => { control.disabled = false; });
@@ -18498,6 +18516,12 @@ function applyApplicationFilters({type=g_app_type_filter,status=g_app_filter,vie
     g_app_type_filter=['extra','governance','all'].includes(type)?type:'extra';
     g_app_filter=status==='all'?'all':'pending';
     g_app_view=view==='returns'&&g_app_type_filter==='governance'?'returns':'applications';
+    const returns=g_app_view==='returns';
+    document.getElementById('tab-applications')?.toggleAttribute('data-return-view',returns);
+    document.getElementById('applicationViewTitle').textContent=returns?'감자·탈퇴 관리':'업무 신청 현황';
+    document.getElementById('returnInstructions').textContent=returns
+      ?(usesAdminMemberFullPayoutWorkflow()?'출자금 반환 지출결의 승인과 회계 연동 후 지급합니다.':'총회에서 확정한 미지급 건을 확인합니다.')
+      :'감자·탈퇴 접수';
     const tabs = document.querySelectorAll('#app-status-tabs .nav-link');
     tabs.forEach(t => t.classList.remove('active', 'fw-bold'));
     tabs[g_app_filter==='pending'?0:1]?.classList.add('active','fw-bold');
@@ -19307,7 +19331,7 @@ function openApplicationRejectionModal(appId, appType) {
         myAlert('신청 정보를 확인할 수 없습니다.', 'error');
         return;
     }
-    if (!['extra', 'reduction', 'withdraw', 'rejoin'].includes(safeAppType)) {
+    if (!['extra', 'rejoin'].includes(safeAppType)) {
         myAlert('이 신청은 미승인 사유 처리 대상이 아닙니다.', 'error');
         return;
     }
@@ -19699,7 +19723,7 @@ async function submitProxyData() {
           myAlert('접수하지 못했습니다. 입력 내용을 확인하고 다시 시도해주세요.', 'error');
         }
       } else {
-        myAlert("접수되었습니다.\n목록에서 확인 후 승인 처리해주세요.");
+        myAlert(type==='extra'?'접수되었습니다. 입금 확인 후 승인해 주세요.':'접수되었습니다.');
         bootstrap.Modal.getInstance(document.getElementById('proxyModal')).hide();
         void refreshApplicationsAfterConfirmedChange(refreshOwner);
       }
