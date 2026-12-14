@@ -10249,9 +10249,93 @@ function cancelMemberBasicEdit() {
     applyMemberDetailSnapshot(state.baseline);
     state.badgeTouched = false;
     MemberInformation.renderBankAccountStatus(document.getElementById('md-bank-entered'),
-        {account_num_display:new Map(state.baseline).get('md-bank-account') |
-... 6430 bytes omitted ...
-ne=memberBasicServerSnapshot(state.baseline,conflict.member);
+        {account_num_display:new Map(state.baseline).get('md-bank-account') || ''});
+    memberDetailDrafts.delete(state.key);
+    ++state.actionRevision;
+    toggleEditMode(true);
+    memberDetailFields().forEach(node => window.ErpWorkspaceResume?.checkpoint(node));
+}
+
+function memberBasicPatch(state, updates) {
+    const old = new Map(state.baseline), now = new Map(memberDetailSnapshot());
+    const changes = {}, expected = {member_type:state.server.member_type || '개인'};
+    const fields = {name:['md-name','p_name'],phone:['md-phone','p_phone'],email:['md-email','p_email'],
+        bank_name:['md-bank-name','p_bank_name'],account_holder:['md-bank-owner','p_bank_owner'],status:['md-status','p_status'],
+        member_type:['md-type','p_member_type'],admin_memo:['md-memo','p_admin_memo'],corp_number:['md-corp-num','p_corp_number'],
+        business_number:['md-biz-num','p_business_number'],representative_name:['md-representative-name','p_representative_name'],
+        contact_name:['md-contact-name','p_contact_name'],contact_position:['md-contact-position','p_contact_position'],
+        preferred_name:['md-preferred-name','p_preferred_name'],preferred_name_position:['md-preferred-name-position','p_preferred_name_position']};
+    for (const [key,[id,param]] of Object.entries(fields)) {
+        if (now.get(id) !== old.get(id)) { changes[key]=updates[param];expected[key]=state.server[key] ?? null; }
+    }
+    if (['md-addr','md-addr-detail'].some(id=>now.get(id)!==old.get(id))) {
+        changes.address=updates.p_address;expected.address=state.server.address ?? null;
+    }
+    for (const key of ['join_date','join_category']) if (Object.hasOwn(updates.p_join_details,key)) {
+        changes[key]=updates.p_join_details[key];expected[key]=state.server[key] ?? null;
+    }
+    for (const [key,param] of [['bank_account','p_bank_account'],['rrn','p_rrn']]) if (updates[param]?.trim() && !updates[param].includes('*')) {
+        changes[key]=updates[param];expected.updated_at=state.server.updated_at ?? null;
+    }
+    if (Object.hasOwn(changes,'member_type')) for (const key of ['representative_name','contact_name','contact_position','preferred_name','preferred_name_position']) expected[key]=state.server[key] ?? null;
+    return {p_id:updates.p_id,p_changes:changes,p_expected:expected};
+}
+
+function memberManualBadgeSelection() {
+    return Array.from(document.querySelectorAll('#member-badge-checkboxes input[type="checkbox"]:checked'))
+        .filter(node => !isAdminAutoManagedBadge(node.value))
+        .map(node => String(g_badges.find(b => b.code === node.value)?.id || '')).filter(Boolean).sort();
+}
+
+function memberManualBadgePatch(state) {
+    const container = document.getElementById('member-badge-checkboxes');
+    if (!state.badgeTouched) return null;
+    const selected = memberManualBadgeSelection();
+    if (JSON.stringify(selected) !== JSON.stringify(state.badgeExpected)
+        && (!canManageAdminMemberIndividualBadges() || isAdminMemberSiteProfile()
+            || container?.dataset.readReady !== '1' || !container.querySelector('input[type="checkbox"]'))) {
+        throw new Error('배지 목록을 확인하지 못했습니다. 작성한 내용은 유지됩니다. 창을 닫았다 다시 열어 배지를 확인해 주세요.');
+    }
+    return JSON.stringify(selected) === JSON.stringify(state.badgeExpected) ? null
+        : {p_member_uid:state.member, p_badge_ids:selected, p_expected_badge_ids:state.badgeExpected};
+}
+
+function memberBasicServerSnapshot(submitted, member) {
+    const fields = {'md-name':'name','md-phone':'phone','md-email':'email','md-email-original':'email','md-status':'status',
+        'md-type':'member_type','md-addr':'address','md-memo':'admin_memo','md-bank-name':'bank_name','md-bank-owner':'account_holder',
+        'md-bank-account':'account_num_display','md-corp-num':'corp_number','md-biz-num':'business_number','md-representative-name':'representative_name',
+        'md-contact-name':'contact_name','md-contact-position':'contact_position','md-preferred-name':'preferred_name',
+        'md-preferred-name-position':'preferred_name_position','md-join-date':'join_date','md-join-category':'join_category'};
+    return submitted.map(([key,value])=>[key,key==='md-rrn'||key==='md-addr-detail'?'':fields[key]
+        ? String(member[fields[key]] ?? (key==='md-preferred-name-position'?'before':'')) : value]);
+}
+
+function showMemberBasicResult(message, state, action, conflict = null) {
+    if (!isCurrentMemberDetailEditor(state) || action.detail!==g_member_detail_revision || action.revision!==state.actionRevision
+        || window.frameElement?.hidden || !document.getElementById('memberDetailModal')?.classList.contains('show')) return;
+    const status=document.getElementById('member-basic-draft-status');
+    if (status) status.textContent=message.split('\n')[0];
+    const active=document.activeElement;
+    // A newer input owns its caret. Keep the result inline instead of opening a dialog over it.
+    if (active?.matches('input,textarea,select,[contenteditable="true"]')) return;
+    if (!conflict) { void window.CoopDialog?.alert(message,{title:'저장 결과'});return; }
+    if (typeof window.CoopDialog?.confirm !== 'function') return;
+    const review={...action,snapshot:JSON.stringify(memberDetailSnapshot())};state.confirming=review;
+    void window.CoopDialog?.confirm(message+'\n\n최신 저장값을 기준으로 검토를 이어갈까요? 작성한 내용은 유지되며, 다시 저장을 눌러야 반영됩니다.',{title:'변경 내용 확인',confirmText:'검토 이어가기'})
+        .then(accepted=>{
+            if (!accepted || !isCurrentMemberBasicAction(review)) return;
+            if (conflict.badges) {
+                const ids = new Set(conflict.manual_badge_ids.map(String));
+                const nodes = new Map(Array.from(document.querySelectorAll('#member-badge-checkboxes input')).map(n=>[n.id||'badge:'+n.value,n]));
+                state.baseline = state.baseline.map(([key,value])=>{
+                    const node=nodes.get(key), badge=node && g_badges.find(b=>b.code===node.value);
+                    return [key,badge&&!isAdminAutoManagedBadge(badge.code)?ids.has(String(badge.id)):value];
+                });
+                state.badgeExpected = Array.from(ids).sort();
+                ++state.actionRevision;retainMemberDetailEdit();return;
+            }
+            const old=new Map(state.baseline), current=memberDetailSnapshot();
+            const baseline=memberBasicServerSnapshot(state.baseline,conflict.member);
             const sent=new Map(current), fresh=new Map(baseline);
             // Only untouched fields adopt the newest values; every actual draft stays as written.
             applyMemberDetailSnapshot(current.map(([key,value])=>[key,value===old.get(key)?fresh.get(key):sent.get(key)]));
