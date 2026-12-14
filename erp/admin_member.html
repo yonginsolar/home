@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v8.js?v=cf-8d208d9e970cb75a54d63e568ee292fb" as="script" fetchpriority="high" integrity="sha384-m+MCZ644q2mT5k8Nttr/EJSvvLri7JySC6gn6joRP7Oo2JLFTyNt2Z6PsNYvAabw" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v9.js?v=cf-daa382af638af11bcf6e6c7e3e2b2357" as="script" fetchpriority="high" integrity="sha384-Y77WvNAzXtYTS84uIHecJlFuNGzkmxctCARty3hwVjLklZ77VMFYnWhMwkAxRDKN" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -3305,8 +3305,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
                 </div>
                 <div id="notice-coopco-option" class="form-check mt-3" hidden>
                     <input id="notice-coopco-send" class="form-check-input" type="checkbox" disabled>
-                    <label class="form-check-label" for="notice-coopco-send">coopco.kr 통합 소식·모집 임시저장으로 함께 보내기</label>
+                    <label class="form-check-label" for="notice-coopco-send">쿱코에도 함께 게시</label>
                 </div>
+                <div id="notice-coopco-status" class="small mt-2" role="status" hidden></div>
             </div>
 
             <div class="modal-footer">
@@ -5249,7 +5250,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="admin_member_assets_home_edit_v7.js?v=cf-2a2b0c80a9000ab34ea4e12587d6f51c" integrity="sha384-StN8W8AOIsuGop0BbDpqE0Y9g38vhekqW2JSKIJ5eTlwDn+WI0mqXTxWrJzVPB/B" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v8.js?v=cf-8d208d9e970cb75a54d63e568ee292fb" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-m+MCZ644q2mT5k8Nttr/EJSvvLri7JySC6gn6joRP7Oo2JLFTyNt2Z6PsNYvAabw" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v9.js?v=cf-daa382af638af11bcf6e6c7e3e2b2357" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-Y77WvNAzXtYTS84uIHecJlFuNGzkmxctCARty3hwVjLklZ77VMFYnWhMwkAxRDKN" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
