@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v9.js?v=cf-daa382af638af11bcf6e6c7e3e2b2357" as="script" fetchpriority="high" integrity="sha384-Y77WvNAzXtYTS84uIHecJlFuNGzkmxctCARty3hwVjLklZ77VMFYnWhMwkAxRDKN" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v10.js?v=cf-66809e8996292e4fa6dbd7d78c5c6332" as="script" fetchpriority="high" integrity="sha384-CBDXuNaYNrMrT6hd/YftDegMOHTBgMH9pdgEt6X4IsZl/oPWk+Qk1Bl7LXWjw7AY" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -749,8 +749,8 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
         <div id="app-governance-notice" class="alert alert-warning border-warning d-none mb-3">
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
                 <div>
-                    <div class="fw-bold"><i class="bi bi-calendar-check me-1"></i> 탈퇴와 출자금 반환은 서로 다른 단계입니다.</div>
-                    <div class="small mt-1">탈퇴 효력 처리 → 다음 회계연도 총회 의결 → 실제 반환 지급 순서로 기록합니다. 총회 확정액이 0원이면 송금 없이 지분 정산이 끝납니다.</div>
+                    <div class="fw-bold"><i class="bi bi-calendar-check me-1"></i> 감자·탈퇴 출자금 반환</div>
+                    <div class="small mt-1">감자는 접수일 이후, 탈퇴는 효력 처리 후 다음 회계연도부터 총회 의결을 기록합니다. 반환액이 0원이면 송금 없이 정산됩니다.</div>
                 </div>
                 <button type="button" class="btn btn-sm btn-outline-dark flex-shrink-0" onclick="downloadWithdrawalBankTransferXlsx()">
                     <i class="bi bi-file-earmark-spreadsheet me-1"></i> 신협 대량이체 XLSX
@@ -925,7 +925,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
             <div class="modal-body">
                 <div class="alert alert-light border small mb-3">
                     <i class="bi bi-info-circle-fill"></i> 관리자가 대신 신청서를 작성합니다.<br>
-                    작성 후 목록에서 <b>[승인/확인]</b> 처리를 해야 최종 반영됩니다.
+                    추가 출자는 입금 확인 후, 감자는 총회 의결 및 반환 절차를 거쳐 반영됩니다.
                 </div>
 
                 <div class="mb-3">
@@ -942,7 +942,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
                 <div class="row g-2 mb-2">
                     <div class="col-6">
                         <label class="form-label small fw-bold">신청 유형</label>
-                        <select id="proxy-type" class="form-select" onchange="syncProxyApplicationFields()">
+                        <select id="proxy-type" class="form-select" onchange="changeProxyKind()">
                             <option value="extra">추가 출자</option>
                             <option value="reduction">감자 (반환)</option>
                             <option value="withdraw">탈퇴 신청</option>
@@ -950,10 +950,12 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
                     </div>
                     <div class="col-6" id="proxy-amount-field">
                         <label class="form-label small fw-bold">금액</label>
-                        <input data-number-group type="number" id="proxy-amount" class="form-control" inputmode="numeric" aria-describedby="proxy-capital-guidance" disabled>
-                        <div id="proxy-capital-guidance" class="form-text" role="status" style="word-break: keep-all; overflow-wrap: break-word;">출자 기준을 불러오는 중입니다.</div>
+                        <input data-number-group type="text" id="proxy-amount" class="form-control" inputmode="numeric" aria-describedby="proxy-capital-guidance" disabled>
+
                     </div>
                 </div>
+                <div id="proxy-capital-guidance" class="form-text mb-2" role="status" style="font-size:15px;word-break:keep-all;overflow-wrap:anywhere"></div>
+                <button type="button" id="proxy-capital-retry" hidden class="btn btn-outline-primary mb-2" onclick="loadProxyCapitalRules()">한도 다시 조회</button>
                 <div class="alert alert-info small py-2 d-none" id="proxy-withdraw-note">
                     탈퇴 신청은 금액을 입력하지 않습니다. 접수 후 환급계좌 등록을 확인하고 탈퇴 효력일을 먼저 처리합니다.
                 </div>
@@ -5250,7 +5252,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.555';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="admin_member_assets_home_edit_v7.js?v=cf-2a2b0c80a9000ab34ea4e12587d6f51c" integrity="sha384-StN8W8AOIsuGop0BbDpqE0Y9g38vhekqW2JSKIJ5eTlwDn+WI0mqXTxWrJzVPB/B" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v9.js?v=cf-daa382af638af11bcf6e6c7e3e2b2357" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-Y77WvNAzXtYTS84uIHecJlFuNGzkmxctCARty3hwVjLklZ77VMFYnWhMwkAxRDKN" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v10.js?v=cf-66809e8996292e4fa6dbd7d78c5c6332" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-CBDXuNaYNrMrT6hd/YftDegMOHTBgMH9pdgEt6X4IsZl/oPWk+Qk1Bl7LXWjw7AY" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
