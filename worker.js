@@ -494,9 +494,7 @@ function coopcoMemberBanner(request,response,env,url){
     request.method!=='GET'||!response.ok||!(response.headers.get('content-type')||'').includes('text/html'))return null;
   const fragment=new URLSearchParams({action:'start',source:url.origin,next:'/'});
   return new HTMLRewriter()
-    .on('head',{element(e){e.append('<link rel="preconnect" href="https://coopco.kr" crossorigin>',{html:true});}})
-    .on('[data-coopco-banner]',{element(e){e.removeAttribute('hidden');}})
-    .on('[data-coopco-banner] a',{element(e){e.setAttribute('href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);}});
+    .on('[data-coopco-banner] a',{element(e){e.setAttribute('data-coopco-href','https://coopco.kr'+COOPCO_CONNECT+'#'+fragment);}});
 }
 
 // The build imports only the public, pre-authentication HTML templates.

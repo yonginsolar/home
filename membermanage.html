@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.315
-Change: 2026-12-14 - 조합에서 사용하는 로그인 수단만 표시하고 이메일 인증 충돌 안내.
+Version: v1.0.316
+Change: 2026-12-14 - 정회원 프로필을 확인한 뒤에만 쿱코 통합 조회 연결을 표시.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-14 - 조합에서 사용하는 로그인 수단만 표시하고 
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v2.js?v=cf-bd0bbd1c55f982376623d5edec20ee20" crossorigin="anonymous" integrity="sha384-nz0fY1jrD276zxfuxfGL/LBIvyIUJzyeYRbkn5AtMLzu5RGWFBxR7vCh/46Fs50a"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v1.css?v=cf-f9723e9154514723c52b03a2f318f50f" integrity="sha384-NgGiGGpXpmiLJCe8MYm89sVGm1VpQN31Cme9RqSl9bCri8spT54e1iMOR6bHF/fD" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.315 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.316 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -1857,7 +1857,7 @@ gtag('config', 'G-TR217L7JN9');
 </div>
 
 <aside data-coopco-banner hidden class="mb-3" aria-label="협동조합 통합 조회">
-<a href="https://coopco.kr/" rel="noreferrer" class="coopco-portal-link d-block alert alert-light border mb-0 text-decoration-none" aria-labelledby="coopco-portal-link-title" aria-describedby="coopco-portal-link-desc">
+<a rel="noreferrer" class="coopco-portal-link d-block alert alert-light border mb-0 text-decoration-none" aria-labelledby="coopco-portal-link-title" aria-describedby="coopco-portal-link-desc">
 <span id="coopco-portal-link-title" class="d-block fw-bold text-decoration-underline">coopco.kr 통합 조회 열기</span>
 <span id="coopco-portal-link-desc" class="d-block small text-secondary">가입한 협동조합의 출자·배당·포인트와 일정을 한곳에서 확인하세요.</span>
 </a>
@@ -3412,6 +3412,7 @@ for(const [key,ids] of Object.entries(controls))
 return patch;
 }
 function clearPortalProfileEdits() {
+syncPortalCoopcoBanner();
 if (portalProfileWriteAttempt) finishPortalProfileWrite(portalProfileWriteAttempt);
 portalProfileLoadController?.abort();
 portalProfileLoadController=null;
@@ -5022,6 +5023,7 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 }
 
 function invalidatePortalBootIdentity() {
+syncPortalCoopcoBanner();
 if (curAuth?.id || curMem?.id || portalBootRun) {
  window.CoopDialog?.cancelAll?.(window);
  showModal.noticeCleanup?.(false);
@@ -6561,6 +6563,7 @@ window.PortalLoginToolRecovery?.cancel();
 portalIdentityClaim?.suspend();
 if (portalProfileSaving || portalApplicationWritePending || portalPartnerWritePending || window.PortalBoardEditor?.busy()) return false;
 if (options.profileSwitch || (curMem && String(curMem.id)!==String(uuid))) window.MemberTelegramConnection?.clear();
+syncPortalCoopcoBanner();
 resetMeetingQuickCards();
 invalidateMemberEducationPilot();
 loadMemberCapitalRules.cancel?.();
@@ -6718,6 +6721,7 @@ if (!isSiteMemberPortalProfile() && typeof checkIncomingConnects === 'function')
 if(!window.MemberPortalPurposeController?.isDirect){void loadPortalPurposeExtras('profile');void loadPortalPurposeExtras('activity');}
 
 	showOnly('dashboardSection');
+	syncPortalCoopcoBanner(member);
 	if (options.releaseBootLoading) showLoading(false);
 	if(!window.MemberPortalPurposeController?.isDirect)void loadPortalOfficialMenu().catch(()=>{});
 	void syncMemberEducationPilot(currentProfileLoad);
@@ -14101,6 +14105,7 @@ window.PortalLoginToolRecovery?.cancel();
 if(sectionId!=='dashboardSection'){hcrecReferralProfile?.clear();if(typeof clearMemberReferralPanels==='function')clearMemberReferralPanels();}
 if (sectionId !== 'dashboardSection') {
 resetPortalOfficial();
+syncPortalCoopcoBanner();
 if (portalDashboardCardState?.state !== 'error') {
 portalDashboardCardState = { state: 'loading', owner: '', hasCapital: false, hasDividend: false };
 }
@@ -14232,7 +14237,22 @@ showConfirmModal('재가입을 신청하시겠습니까? 이전 조합원 기간
     if(sameInput())void runPortalApplicationWrite(scope,{action:'rejoin',target:null},{amount:String(amount),reason:reason||null});
 });
 }
-// [신규] 조합원 상태 배지 렌더링 (노출만)
+// The Worker supplies a destination only for participating portals. The
+// current profile must also qualify for the existing CoopCo handoff.
+function syncPortalCoopcoBanner(member = null) {
+const banner = document.querySelector('[data-coopco-banner]');
+const link = banner?.querySelector('a');
+if (!link) return;
+const destination = link.dataset.coopcoHref;
+const visible = !!(destination && member?.id && member === curMem &&
+    curAuth?.id && member.auth_user_id === curAuth.id &&
+    currentMemberCoopId && member.coop_id === currentMemberCoopId &&
+    (member.status === '정상' || member.status === 'active'));
+if (visible) link.href = destination;
+else link.removeAttribute('href');
+banner.hidden = !visible;
+}
+
 // [신규] 조합원 상태 배지 렌더링 (노출만)
 function renderMemberStatusBadge(statusRaw) {
 const el = document.getElementById('memberStatusBadge');
