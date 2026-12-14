@@ -4,7 +4,7 @@ const SUN_ICON='/shared/sun_favicon.svg?v=1.0.0';
 const NOINDEX='noindex, nofollow, noarchive, nosnippet';
 const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
-const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr']);
+const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr','yonginsun.kr']);
 const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_SDK='/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js';
 const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
@@ -31,7 +31,7 @@ const COOPCO_BOOT_ASSETS=new Set([
   '/shared/coop_routes.js?v=1','/shared/member_portal_widgets_v2.js?v=1',
   '/shared/theme.js?v=20261026-focus-2','/shared/member_portal_widgets_v1.js?v=1','/shared/member_portal_widgets_v1.css?v=1',
   '/coopco/coopco.css?v=10','/coopco/coopco.css?v=11','/coopco/coopco_promo.js?v=3','/coopco/coopco_promo_v4.js?v=4',
-  '/coopco/coopco_promo_v5.js?v=5'
+  '/coopco/coopco_promo_v5.js?v=5','/coopco/coopco_promo_v6.js?v=6','/coopco/coopco_app_v31.js?v=cf-de35c7564de5170510a884eeaa1a36fb','/coopco/coopco_handoff_v5.js?v=cf-9dd77225dc8b676d0fff1d03e941e956'
 ]);
 // A page opened before a release can still open its first lazy-loaded panel.
 const COOPCO_LAZY_LEGACY=new Map([
@@ -66,7 +66,7 @@ const coopcoBootAsset=request=>{
 const COOPCO_ASSETS=new Set([
   '/shared/coopco_entry_v1.js',
   '/coopco/coopco_app.js','/coopco/coopco_handoff.js','/coopco/coopco.css','/coopco/manifest.webmanifest','/coopco/coopco_promo.js','/coopco/coopco_promo_v4.js',
-  '/coopco/coopco_promo_v5.js',
+  '/coopco/coopco_promo_v5.js','/coopco/coopco_promo_v6.js','/coopco/coopco_app_v31.js','/coopco/coopco_handoff_v5.js',
   '/shared/coopco_promo_blocks.js','/shared/coopco_promo_blocks.css',
   '/shared/coopco_promo_blocks_v3.js','/coopco/coopco_promo_images.css',
   '/shared/theme.js','/shared/member_portal_widgets_v1.js','/shared/member_portal_widgets_v1.css',
@@ -638,7 +638,7 @@ async function routeRequest(request,env,ctx){
       return p.passThrough?response:withProfileHeaders(response,p,true,request.method==='HEAD');
     }
   }
-  if(COOPCO_PARTNER_HOSTS.has(hostname)&&['/coopco/coopco_handoff.js','/coopco/coopco.css'].includes(url.pathname)){
+  if(COOPCO_PARTNER_HOSTS.has(hostname)&&['/coopco/coopco_handoff.js','/coopco/coopco_handoff_v5.js','/coopco/coopco.css'].includes(url.pathname)){
     const target=new URL(url);
     target.pathname=COOPCO_LAZY_LEGACY.get(url.pathname+url.search)||url.pathname;
     target.search='';
