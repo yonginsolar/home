@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.100
-Change: 2026-12-13 - 가입 준비 확인은 진입·화면 복귀·다시 확인 시 실행.
+Version: v1.0.101
+Change: 2026-12-14 - 사업자(고유)번호 세 칸은 단체 가입에서만 필수로 검사.
 -->
 <html lang="ko" data-signup-admission="checking">
 <head>
@@ -15,7 +15,7 @@ Change: 2026-12-13 - 가입 준비 확인은 진입·화면 복귀·다시 확�
 <script src="shared/member_identity_claim.js?v=1.0.2" integrity="sha384-EeNhKgyd/uKysxxDLP6vt/NWuSEjoYXZad2hvVOuMccHNj8EVANx34aSpoRZSWnF" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.100">
+  <meta name="signup-screen-version" content="1.0.101">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -365,13 +365,13 @@ onblur="validateCorpNo()">
 <input type="hidden" id="finalCorpNo"> 
 
 <div id="box-biz" class="d-flex gap-2 align-items-center" style="display:none;">
-<input type="text" id="biz1" maxlength="3" class="form-control text-center" placeholder="3자리" required 
+<input type="text" id="biz1" maxlength="3" class="form-control text-center" placeholder="3자리"
 oninput="onlyNum(this); autoMove(this,'biz2',3); resetSignupBizValidationState(); clearFieldWarning(this);">
 <span>-</span>
-<input type="text" id="biz2" maxlength="2" class="form-control text-center" placeholder="2자리" required 
+<input type="text" id="biz2" maxlength="2" class="form-control text-center" placeholder="2자리"
 oninput="onlyNum(this); autoMove(this,'biz3',2); resetSignupBizValidationState(); clearFieldWarning(this);">
 <span>-</span>
-<input type="text" id="biz3" maxlength="5" class="form-control text-center" placeholder="5자리" required 
+<input type="text" id="biz3" maxlength="5" class="form-control text-center" placeholder="5자리"
 oninput="onlyNum(this); resetSignupBizValidationState(); clearFieldWarning(this);"
 onblur="validateBizNo()">
 </div>
@@ -1736,6 +1736,7 @@ document.getElementById('userName').placeholder = isInd ? "성함을 입력하�
 const boxRRN = document.getElementById('box-rrn');
 const boxCorp = document.getElementById('box-corp'); // ★ 추가된 제어
 const boxBiz = document.getElementById('box-biz');
+boxBiz.querySelectorAll('input').forEach(input => { input.required = !isInd; });
 const groupContactFields = document.getElementById('group-contact-fields');
 const representativeName = document.getElementById('representativeName');
 const contactName = document.getElementById('contactName');
@@ -1759,7 +1760,6 @@ bizMsg.style.display = 'none';
 
 document.getElementById('rrn1').required = true; document.getElementById('rrn2').required = true;
 document.getElementById('corp1').required = false; document.getElementById('corp2').required = false;
-document.getElementById('biz1').required = false; document.getElementById('biz3').required = false;
 representativeName.required = false;
 contactName.required = false;
 contactPosition.required = false;
@@ -1776,7 +1776,6 @@ bizMsg.style.display = 'block';
 
 document.getElementById('rrn1').required = false; document.getElementById('rrn2').required = false;
 document.getElementById('corp1').required = false; document.getElementById('corp2').required = false;
-document.getElementById('biz1').required = true; document.getElementById('biz3').required = true;
 representativeName.required = true;
 contactName.required = true;
 contactPosition.required = true;
