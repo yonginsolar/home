@@ -30,14 +30,20 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous" defer></script>
   <script src="/shared/erp_swr_cache.js?v=cf-44ffa489521ab6ef7d313993d77c1b1a" defer integrity="sha384-dezIq9OQ7HE3F2TawpA6J5dHanFW9nBuUBXsjegggdWDCsYqbi84fuleabIZWC0G" crossorigin="anonymous"></script>
   <script src="/erp/workspace_phase2_policy_v1.js?v=cf-53fa791b1edf6497b86b5c22e0ee6734" defer integrity="sha384-5qAANPqzTUoR2dNOTjaWBNy63CljimWqlNtSjMUuspZCgsxcDu0QA4/oxrcth9Cw" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_shell_board_v7_2.js?v=cf-307bd2c99e78e20e39c13a00c6e6ab11" defer integrity="sha384-NKm9gBr1ZBKgbSzIguyC0uof3wR+Cib5J5PQv6BV0ZxsbFevL3dQ3k7VleYToCBK" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_shell_board_v7_3.js?v=cf-a596de0470c12373f267217653823372" defer integrity="sha384-qxopbHZ34Rgw23esLNMCSIvmfkXydyOqFSObSr9SgqqTnK4MQ/szYm0/oizdxAue" crossorigin="anonymous"></script>
   <style>
     @media screen{
       html[data-erp-phase2-checking] #erpWorkspaceContent > iframe{visibility:hidden}
       #erpWorkspaceError [hidden]{display:none!important}
-      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])){display:grid;grid-template: auto minmax(0,1fr) / minmax(0,1fr)}
-      #erpBoardFlowRail,#erpGovernanceTabsRail{grid-area:1 / 1}
-      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > :is(iframe,#erpWorkspaceStatus,#erpWorkspaceError,#erpWorkspaceMeetingWaiting){grid-area:2 / 1}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])){display:grid;grid-template: auto auto minmax(0,1fr) / minmax(0,1fr)}
+      #erpGovernanceTabsRail{grid-area:1 / 1}
+      #erpBoardFlowRail{grid-area:2 / 1}
+      #erpGovernanceTabsRail[data-meeting-stage]{padding-block:4px 0}
+      #erpGovernanceTabsRail[data-meeting-stage] .gov-actions{display:none}
+      #erpGovernanceTabsRail[data-meeting-stage] .gov-tabs{border:0;display:flex;flex-wrap:nowrap;overflow-x:auto}
+      #erpGovernanceTabsRail[data-meeting-stage] .gov-tabs .gov-action{min-height:40px;font-size:15px;white-space:nowrap;padding-block:7px}
+      @media(max-width:991.98px){#erpGovernanceTabsRail[data-meeting-stage] .gov-tabs .gov-action{min-height:44px}}
+      #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > :is(iframe,#erpWorkspaceStatus,#erpWorkspaceError,#erpWorkspaceMeetingWaiting){grid-area:3 / 1}
       #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > iframe{min-height:0}
       #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > iframe[inert]{visibility:hidden}
       #erpWorkspaceContent:has(> :is(#erpBoardFlowRail,#erpGovernanceTabsRail):not([hidden])) > :is(#erpWorkspaceStatus,#erpWorkspaceError){position:relative;inset:auto;transform:none;align-self:start;margin:16px}
@@ -83,8 +89,8 @@
 </head>
 <body class="erp-workspace-host erp-page-workspace erp-ui-v2">
   <main id="erpWorkspaceContent" aria-label="업무 화면">
-    <nav id="erpBoardFlowRail" aria-label="회의 진행 단계" hidden></nav>
     <div id="erpGovernanceTabsRail" data-governance-tabs data-governance-shell-rail hidden></div>
+    <nav id="erpBoardFlowRail" aria-label="회의 진행 단계" hidden></nav>
     <p id="erpWorkspaceStatus" role="status">권한을 확인하고 있습니다…</p>
     <iframe id="erpWorkspaceFrame" title="ERP 업무 화면" hidden></iframe>
     <section id="erpWorkspaceMeetingWaiting" aria-labelledby="erpWorkspaceMeetingStatusLabel" hidden>
