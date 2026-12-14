@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.10 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.11 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -26,8 +26,8 @@
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.10 | index.html');</script>
-  <script src="/erp/work_overview_v133.js?v=cf-bd51a1841f5c082aa33c45ec8c1923a5" integrity="sha384-OE3YlfvekMcvDqH9moTSz7tGfi4weWd5pof59en2Ogp3e4tIklo4E0redA/gfX7n" crossorigin="anonymous"></script>
+  <script>console.log('[Version] v1.1.11 | index.html');</script>
+  <script src="/erp/work_overview_v133.js?v=cf-5ddd869520a3c3daef4f48f3eede271d" integrity="sha384-j8+PG23X5WmHbNmqj7K2qO4DkMgt3ar+0tssYpoa8PagdVFc73MlYSSNWwVAQ0XR" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-5c0cfa631ffc98fe6dcd0e4f94ce623d" integrity="sha384-XjW0G/6L0gCiQ77kOZ6l76zosydqTlVMzuoqhoZ10ix05hkoq/J4b3z838h4fMVc" crossorigin="anonymous" defer></script>
 
@@ -203,7 +203,7 @@
 
   <link rel="stylesheet" href="/erp/erp_palette.css?v=cf-ff307877fc1424e0697d89ed3890428b" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_feature_tabs_v1_3.js?v=cf-ea36cd2c90d7be67bed4b01f291fa513" integrity="sha384-vV7SjlTU5s96D8o48jHAfRlg9C1IfzVVPO6V7S3eZJio7EqFY0uVcJm4PlsOMeVJ" crossorigin="anonymous" defer></script>
+  <script src="/erp/workspace_feature_tabs_v1_3.js?v=cf-c4f060164d7a22b31f5fed92d67dfb86" integrity="sha384-WqkB31KqEaJelgOTNqwyOBTUsS5Q3lNSfA2S83LBxLwhWdFK7rWk5vV+AN7NwM8U" crossorigin="anonymous" defer></script>
   <script src="/erp/workspace_nav_landing_mobile_v1.js?v=cf-ef41111de37e9c5dfb8b9b3eae488397" defer integrity="sha384-2HNLOl1PkXesx+4vBp5Xqck0ybv+yDKY9e4j3lskvn0zrg32bFG/dmVWAH+ULy7X" crossorigin="anonymous"></script>
   <script src="/erp/workspace_search_mobile_v1.js?v=cf-9d4ec1d9550aacb5160c44e8acc593b9" integrity="sha384-TFfIa5Q/taX+r5TjKjoFAX0j/I4JgdWWZyCGGOVW9MeB34LTzdz2cTzaNqW07d2g" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/entry_home_v1.css?v=cf-a39edad123b0a26e8b4d8306c4bc60b5" integrity="sha384-A7iccvkdkh8lpv03Z/yFE4ARVO0r9c9n2OZbWXxB5kRnUAZzM04u7yrHQYS9GKpQ" crossorigin="anonymous">
@@ -1740,7 +1740,7 @@ function landingMenuLease(actor,coop) {
     return {revision:-1,share:window.parent!==window};
 }
 const staleLandingMenu=()=>({data:null,error:{code:'ERP_MENU_CONTEXT_STALE'},retryable:true});
-async function readLandingMenu(name,args,{actor,coop,lease,signal,current,renew}) {
+async function readLandingMenu(name,args,{actor,coop,lease,signal,current,renew,reader}) {
     if(signal.aborted||!current())return staleLandingMenu();
     let attempts=2;
     if(lease.share) {
@@ -1754,6 +1754,7 @@ async function readLandingMenu(name,args,{actor,coop,lease,signal,current,renew}
         }
         if(signal.aborted||!current())return staleLandingMenu();
         if(sharedRequested){
+            if(result?.batchHandled)return result; // The parent already owns the bounded retry.
             const code=result?.error?.code;
             // Recheck only this optional read, within the original deadline and a still verified lease.
             // A permission result is authoritative and the healthy shared path never repeats an RPC.
@@ -1764,7 +1765,7 @@ async function readLandingMenu(name,args,{actor,coop,lease,signal,current,renew}
     for(let attempt=0;attempt<attempts;attempt++){
         if(signal.aborted||!current())return staleLandingMenu();
         try {
-            const response=await erpEntryRpc(name,args,signal);
+            const response=await (reader?reader(name,signal):erpEntryRpc(name,args,signal));
             if(signal.aborted||!current())return staleLandingMenu();
             const {data,error,status}=response;
             if(!error)return {data,error:null};
@@ -1780,6 +1781,7 @@ async function readLandingMenu(name,args,{actor,coop,lease,signal,current,renew}
 }
 function createLandingMenuReads(actor,coop,ownerIsCurrent) {
     let active=true;
+    const reader=window.createErpMenuReader?.(_supabase,coop);
     const jobs=new Map();
     const scope=()=>active&&!document.hidden&&ownerIsCurrent()?landingMenuLease(actor,coop):null;
     function resume(renew=false) {
@@ -1796,7 +1798,7 @@ function createLandingMenuReads(actor,coop,ownerIsCurrent) {
             const current=()=>!controller.signal.aborted&&job.flight===flight&&sameLease(scope());
             const unavailable=()=>({data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'},retryable:true});
             const get=(name,args)=>current()
-                ? readErpEntry(signal=>readLandingMenu(name,args,{actor,coop,lease,signal,current,renew}),10000,controller).catch(unavailable)
+                ? readErpEntry(signal=>readLandingMenu(name,args,{actor,coop,lease,signal,current,renew,reader}),10000,controller).catch(unavailable)
                 : Promise.resolve(staleLandingMenu());
             void Promise.resolve().then(()=>current()?job.load(get):staleLandingMenu())
                 .catch(unavailable)
@@ -3102,25 +3104,13 @@ async function hasLandingSignatureWork(coopId, actor, current, parentSignal) {
         return unavailable?null:false;
     })();
     const officialWork = (async () => {
-        const self = await read(_supabase.from('coop_members').select('member_id').eq('coop_id',coopId)
-            .or(`auth_user_id.eq.${actor},id.eq.${actor}`));
-        if(!self||!current())return null;
-        const members = self.map(row=>row.member_id).filter(Boolean);
-        if (!members.length) return false;
-        const officials = await read(_supabase.from('coop_officials').select('id').eq('coop_id',coopId).eq('status','active').in('member_id',members));
-        if(!officials||!current())return null;
-        const ids = officials.map(row=>String(row.id)).filter(id=>/^\d+$/.test(id));
-        if (!ids.length) return false;
-        const minutes = await read(_supabase.from('minutes').select('id').eq('coop_id',coopId)
-            .eq('requires_sign',true).eq('status','OPEN').overlaps('signer_ids',ids));
-        if(!minutes||!current())return null;
-        const minuteIds = minutes.map(row=>row.id).filter(id=>!assignedIds.has(String(id)));
-        if (!minuteIds.length) return false;
-        const signed = await read(_supabase.from('doc_signatures').select('minute_id').eq('coop_id',coopId)
-            .or(`official_id.in.(${ids.join(',')}),member_uuid.eq.${actor}`).in('minute_id',minuteIds));
-        if (!signed) return null;
-        const done = new Set(signed.map(row=>String(row.minute_id)));
-        return minuteIds.some(id=>!done.has(String(id)));
+        if(signal.aborted||!current())return null;
+        const ids=[...assignedIds].filter(id=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id));
+        try {
+            const {data,error}=await readErpEntry(()=>_supabase.rpc('erp_has_official_signature_work',
+                {p_coop_id:coopId,p_assigned:ids}).abortSignal(signal),6500);
+            return !error&&!signal.aborted&&current()&&typeof data==='boolean'?data:null;
+        } catch (_) { return null; }
     })();
     // Neither branch is allowed to fabricate a pending task when its read fails.
     const checks=[memberWork,officialWork];

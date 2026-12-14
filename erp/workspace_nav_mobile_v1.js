@@ -3,7 +3,7 @@
   'use strict';
   // Embedded task panels keep their parent workspace navigation rather than nesting a second rail.
   if (window.top !== window.self) return;
-  const VERSION = '20261209.menu-recovery';
+  const VERSION = '20261214.menu-snapshot';
   const catalog = [
     ['btnApproval', '전자결재', 'approval', 'approval', ['approval.view'], '✎', true],
     ['btnMypage', '마이페이지', 'mypage', 'mypage', ['mypage.view'], '◎', true],
@@ -919,14 +919,17 @@
     render();
   }
 
-  async function read(client, name, args, result=false, limit=8000) {
+  async function read(client, name, args, result=false, limit=8000, owner=null) {
     const controller = new AbortController();
+    const abort=()=>controller.abort();
+    if(owner?.signal.aborted)return staleMenu();
+    owner?.signal.addEventListener('abort',abort,{once:true});
     let timer;
     try {
       const deadline = new Promise((_,reject) => {
         timer = setTimeout(() => { reject(new Error('ERP_MENU_TIMEOUT')); controller.abort(); }, limit);
       });
-      const request = client.rpc(name, args);
+      const request = owner?.reader ? owner.reader(name,controller.signal) : client.rpc(name, args);
       const { data, error, status } = await Promise.race([deadline,request.abortSignal ? request.abortSignal(controller.signal) : request]);
       if (!error) return result?{ok:true,data,error:null}:data;
       const denied=[401,403].includes(status??error.status)||['42501','PGRST301','PGRST302'].includes(error.code);
@@ -937,7 +940,7 @@
       return result ? {ok:false,data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'},
         retryable:cause?.message==='ERP_MENU_TIMEOUT'||cause?.name==='TypeError'}:null;
     } // Never expose unconfirmed capabilities or interrupt the current task.
-    finally { clearTimeout(timer); }
+    finally { clearTimeout(timer);owner?.signal.removeEventListener('abort',abort); }
   }
 
   function safeMonitor(value) {
@@ -957,12 +960,12 @@
     context.shared.set(name,entry);
     const current=()=>state===context&&context.shared.get(name)===entry;
     entry.promise=(async()=>{
-      let value=await read(context.client,name,args,true);
+      let value=await read(context.client,name,args,true,8000,context.menuOwner);
       const remaining=10000-(Date.now()-entry.at);
-      if(value.retryable&&remaining>0&&current()) value=await read(context.client,name,args,true,Math.min(8000,remaining));
+      if(value.retryable&&remaining>0&&current()&&!document.hidden) value=await read(context.client,name,args,true,Math.min(8000,remaining),context.menuOwner);
       if(!current())return staleMenu();
       entry.settled=true;entry.retryable=!!value.retryable;
-      if(!value.ok)return value;
+      if(!value.ok)return {...value,batchHandled:!!context.menuOwner.reader};
       const fields=menuFields[name],data=value.data;
       return {...value,data:fields&&data?Object.freeze(Object.fromEntries(fields.map(k=>[k,data[k]])))
         :Array.isArray(data)?Object.freeze(data.slice()):data};
@@ -974,9 +977,12 @@
     const ticket = ++generation;
     if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) { clear(); return; }
     const needsStaffScope = allowedItems(runtime).some(item=>item[0]==='btnAdmin');
+    state?.menuOwner.controller.abort();
     state?.shared.clear();
     orderDialog?.close();orderDraft=null;orderOperation=null;orderPending=false;orderBusy=false;
+    const controller=new AbortController();
     const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,shared:new Map(),painted:new WeakSet(),refreshNeeded:false,
+      menuOwner:{controller,signal:controller.signal,reader:window.createErpMenuReader?.(client,runtime.coop_id)},
       staffScope:needsStaffScope?'pending':'unneeded'};
     const current = () => ticket === generation && state === context;
     document.querySelector('link[data-erp-brand-icon]')?.remove();
@@ -1021,8 +1027,9 @@
     async function verifyPlant(renew,version) {
       if (permissions(setupMenuRuntime(context.runtime)).has('site.admin')) {
         const entry=menuRead(context,'coop_power_plants',menuArgs.coop_power_plants,renew,renew);
-        const {data:plant}=await entry.promise;
+        const {data:plant,retryable}=await entry.promise;
         if(!current()||version!==context.menuVersion||context.shared.get('coop_power_plants')!==entry)return;
+        if(retryable){omit('btnPowerMonitorAdmin');return;}
         if(plant?.allowed===true&&plant.coop_id===runtime.coop_id
           &&permissions(setupMenuRuntime(context.runtime)).has('site.admin')){
           add('btnPowerMonitorAdmin','발전소 관리','coop_power_plants','☀',true);return;
@@ -1110,6 +1117,7 @@
 
   function clear() {
     clearTimeout(setupExpiryTimer);
+    state?.menuOwner.controller.abort();
     state?.shared.clear();
     generation += 1; state = null; connections = new WeakMap();
     featureSearch?.bindChild(null); featureSearch?.reset();

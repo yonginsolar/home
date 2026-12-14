@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: v1.3.2 | 단기 세션 만료 시 활성 화면에서 권한 재확인 -->
+<!-- Version: v1.3.3 | 메뉴 권한 일괄 조회 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -15,7 +15,7 @@
   <script>window.__COOP_ROUTE_APP__='erp';</script>
   <script src="/shared/coop_routes_v1_2.js?v=cf-f2982f92cf4766421221bc899d883852" integrity="sha384-FQ6X/d3jbt/eEoL/WUL/EXl9lwbzkkkaXeVl8Be1qiS5ZUSZ/jRTSbcpt+M4oBuX" crossorigin="anonymous"></script>
   <script src="/erp/workspace_boot_v1_0_7.js?v=cf-dce379a0fe71c5e28641558554233f01" integrity="sha384-VGMkIP02suPGsbu/Iy6l7eBzrHOWNt8/0dLhPGGtXt+mRjqCTWxVlEAlEoHl4pdQ" crossorigin="anonymous"></script>
-  <script src="/shared/route_guard.js?v=20260403-1"></script>
+  <script src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/workspace_nav_v1_6_1.css?v=cf-bdf0c9dc8853fe7d427be739b9a03b13" integrity="sha384-H2ximn1N/i1J/4gMwxP4n8Qk+OALwwVj9X5/OjZlhbNzlhUMVnop7pOgmMFgnRrF" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/workspace_search.css?v=cf-9840c7f42d29a937a503ec1154ca13f9" integrity="sha384-R1QuYviT8jsKnL3rk2jYWceSjWFb3M6z5/OycbUDkGMmq2yTxnfUGIVS/Wbj2cVd" crossorigin="anonymous">
@@ -23,8 +23,8 @@
   <link rel="stylesheet" href="/erp/erp_palette.css?v=cf-ff307877fc1424e0697d89ed3890428b" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_search_mobile_v1.js?v=cf-9d4ec1d9550aacb5160c44e8acc593b9" integrity="sha384-TFfIa5Q/taX+r5TjKjoFAX0j/I4JgdWWZyCGGOVW9MeB34LTzdz2cTzaNqW07d2g" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_feature_tabs_v1_3.js?v=cf-ea36cd2c90d7be67bed4b01f291fa513" integrity="sha384-vV7SjlTU5s96D8o48jHAfRlg9C1IfzVVPO6V7S3eZJio7EqFY0uVcJm4PlsOMeVJ" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_mobile_v1.js?v=cf-abd84b345f30ee9e6488d25707416570" defer integrity="sha384-mUnuDqoFDwjUAZBksoVS1Ti4pWlhQ2RAKdbmS6bQHTpPBObtAGegPRNAkY9af7pX" crossorigin="anonymous"
+  <script src="/erp/workspace_feature_tabs_v1_3.js?v=cf-c4f060164d7a22b31f5fed92d67dfb86" integrity="sha384-WqkB31KqEaJelgOTNqwyOBTUsS5Q3lNSfA2S83LBxLwhWdFK7rWk5vV+AN7NwM8U" crossorigin="anonymous" defer></script>
+  <script src="/erp/workspace_nav_mobile_v1.js?v=cf-c04b6d3c76c36f7b23bb7a5e64c01f56" defer integrity="sha384-TN0Bwso5eVQV0V9E8ZTCr/6FUdCek0oe3Z6tN4vIXuUOmAGLtHoFyow6m267NTO6" crossorigin="anonymous"
           data-menu-recovery-src="/shared/erp_menu_order_recovery.js?v=cf-9b4b4e2907d79d43dd9d06266cde4a08"
           data-menu-recovery-sri="sha384-XYIueJPKQr6Xn7ZIlrS3TUrj1f8lfmjaqoao/2BNTez7bSmbbeTybMJW+m3BQKhU"></script>
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous" defer></script>

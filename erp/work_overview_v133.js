@@ -138,13 +138,13 @@
    options.onTasks?.(data.items,'ready');
    return true;
   }
-  function setupVisibility(value,ticket,fromSummary=false){
+  function setupVisibility(value,ticket,fromSummary=false,hints=null){
    if(ticket<lastSetupTicket)return false;
    if(typeof value?.can_view!=='boolean'||typeof value.complete!=='boolean'||!Number.isSafeInteger(value.required_count)||!Number.isSafeInteger(value.pending_count)
     ||value.required_count<0||value.pending_count<0||value.pending_count>value.required_count||value.can_view!==(value.required_count>0)
     ||value.complete!==(value.required_count>0&&value.pending_count===0))throw Error('STATE_UNAVAILABLE');
    lastSetupTicket=ticket;
-   panels.get('setup').updateSummary(value,fromSummary);
+   panels.get('setup').updateSummary(value,fromSummary,hints);
    return true;
   }
   function failTasks(ticket,message,error){
@@ -176,7 +176,7 @@
    panels.get('setup').beginSummary();
    summaryPending=(async()=>{try{
     const {data,ticket}=await read('summary');
-    setupVisibility(data.setup,ticket,true);
+    if(revision===changeRevision)setupVisibility(data.setup,ticket,true,data);
     if(revision===changeRevision&&counts(data,ticket)){
      if(dashboard)cache?.writeWorkspaceSummary(summaryTicket,data);
      if(dashboard)dashboard.set(data);
@@ -383,10 +383,24 @@
     root.hidden=!(baseSummary.can_view&&!baseSummary.complete||groups.get('base').phase==='failed'||extraGroups.some(hasIncomplete));
     if(root.hidden)root.open=false;
    }
-   function updateSummary(value,fromSummary){
+   function updateSummary(value,fromSummary,hints){
     baseSummary=value;summaryPhase='ready';syncScope();
     if(fromSummary&&(!value.can_view||value.complete)){
      if(groups.get('base').phase==='failed')clearGroup(groups.get('base'));
+     if(hints){
+      const paths=extras(),days=hints.setup_deadline,cert=hints.setup_certificate;
+      const accept=(name,items)=>{
+       const group=groups.get(name);
+       if(!group.scope)return;
+       ++group.serial;
+       paint(name,items,paths);
+       group.items=items;group.phase='ready';group.checkedAt=Date.now();
+      };
+      if(days===null||Number.isInteger(days)&&days>=0&&days<=365)
+       accept('deadline',[{key:'payment_policy',state:days===null?'missing':'ready',days}]);
+      if(typeof cert?.deposit==='boolean'&&typeof cert.seal==='boolean')
+       accept('certificate',['deposit','seal'].map(key=>({key,state:cert[key]?'ready':'missing'})));
+     }
     }
     syncVisibility();
     // Only complete base settings need collapsed extra checks; incomplete settings stay lazy.
@@ -406,13 +420,15 @@
    function resumeChecks(){
     if(document.hidden){
      // Retire pending replies before aborting; keep confirmed rows in the same scope.
-     for(const [name,group] of groups){
-      if(name!=='base')group.checkedAt=0;
+     for(const group of groups.values()){
       if(group.phase==='loading'){++group.serial;group.phase='idle';}
      }
      controllers.forEach((section,controller)=>{if(section==='setup'||section==='setup-extra')controller.abort();});
      return;
     }
+    // A returning tab's summary already owns the extra checks. Don't start both.
+    if(dashboard&&!dialog&&!window.frameElement?.hidden&&
+       (summaryPending||refreshAttemptAt===null||Date.now()-refreshAttemptAt>=RESUME_TTL_MS))return;
     // Restart interrupted reads if expanded; collapsed extra checks keep their existing gate.
     if(current()&&summaryPhase==='ready'&&baseSummary)updateSummary(baseSummary,true);
    }

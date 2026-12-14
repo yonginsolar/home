@@ -1,3 +1,51 @@
+/* One microtask per verified menu owner. Only pending reads share a transport;
+   each consumer retains its own deadline, permission result and scope checks. */
+window.createErpMenuReader = function(client, coop) {
+  let queue;
+  const aborted=()=>({data:null,error:{code:'ERP_MENU_CONTEXT_STALE'},status:0});
+  async function flush(batch){
+    queue=null;
+    const keys=[...new Set([...batch.live].map(job=>job.name))];
+    if(!keys.length)return;
+    let response;
+    try {
+      const q=client.rpc('erp_get_menu_snapshot',{p_coop_id:coop,p_keys:keys});
+      response=await (q.abortSignal?q.abortSignal(batch.controller.signal):q);
+    }catch(e){
+      response={data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'},status:e?.name==='TypeError'?0:400};
+    }
+    const entries=response?.data?.coop_id===coop?response.data.entries:null;
+    for(const job of batch.live){
+      const item=entries?.[job.name];
+      if(response?.error)job.finish(response);
+      else if(!entries)job.finish({data:null,error:{code:'ERP_MENU_SCOPE'},status:403});
+      else if(item&&Object.hasOwn(item,'data')&&!item.error)job.finish({data:item.data,error:null,status:200});
+      else if(item?.error==='denied')job.finish({data:null,error:{code:'42501'},status:403});
+      else job.finish({data:null,error:{code:'ERP_MENU_CONTEXT_UNAVAILABLE'},status:503});
+    }
+  }
+  return function request(name,signal) {
+    if(signal.aborted)return Promise.resolve(aborted());
+    if(!queue){
+      const created=queue={live:new Set(),controller:new AbortController()};
+      queueMicrotask(()=>void flush(created));
+    }
+    const batch=queue;
+    return new Promise(resolve=>{
+      const job={name,finish(value){
+        signal.removeEventListener('abort',cancel);
+        batch.live.delete(job);resolve(value);
+      }};
+      function cancel(){
+        job.finish(aborted());
+        if(!batch.live.size)batch.controller.abort();
+      }
+      batch.live.add(job);
+      signal.addEventListener('abort',cancel,{once:true});
+    });
+  };
+};
+
 /* Searchable common tabs. Selection always uses the real, authorized tab control. */
 (() => {
   'use strict';
