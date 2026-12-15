@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.222 | 연결 공문 상태별 열람 -->
+<!-- Version: v1.2.223 | 퇴직급여 산정 연결 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-a30b74a0c3081951cc31b8a51ce5ec27" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.222 | approval.html');</script>
+  <script>console.log('[Version] v1.2.223 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-2a04113143ffc2070aa3a822c02e01dc" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -1584,6 +1584,11 @@
               <span class="visually-hidden">계정과목 검색</span>
               <input id="approvalExpenseAccountSearch" class="form-control" type="search" placeholder="계정과목 검색" data-erp-query-control>
             </label>
+          </div>
+          <div id="retirementPicker" class="mb-2" hidden>
+            <button type="button" class="btn btn-outline-primary" id="retirementLoad" onclick="chooseRetirementExpense()">퇴직급여 불러오기</button>
+            <button type="button" class="btn btn-outline-secondary" id="retirementDetach" onclick="detachRetirementExpense()" hidden>산정 연결 해제</button>
+            <div id="retirementChoices" class="mt-2" role="status"></div>
           </div>
           <div id="approvalExpenseItemRows"></div>
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
@@ -3697,6 +3702,8 @@ function collectApprovalDraftFormPayload() {
             expense_adjustment_mode: getApprovalExpenseAdjustmentMode(),
             expense_sub_type: String(document.getElementById('expenseSubType')?.value || '').trim(),
             ...(expenseItems ? {expense_items:expenseItems} : {}),
+            ...(expenseItems&&document.getElementById('approvalExpenseItemRows').dataset.retirementRev
+              ?{retirement_rev:document.getElementById('approvalExpenseItemRows').dataset.retirementRev}:{}),
             ...getApprovalInstructorDraftFields(),
             expense_payment_method: String(document.getElementById('expensePaymentMethod')?.value || '').trim(),
             expense_prepaid: !!document.getElementById('expensePrepaid')?.checked,
@@ -4288,6 +4295,8 @@ function setApprovalSubmitProgress(attempt, phase, done = 0, total = 0, name = '
 
 function resetApprovalComposerForm(options = {}) {
     approvalDraftComposerEpoch++;
+    clearRetirementChoices();
+    delete document.getElementById('approvalExpenseItemRows').dataset.retirementRev;
     document.getElementById('approvalExpenseItemRows')?.replaceChildren();
     const expenseSearch=document.getElementById('approvalExpenseAccountSearch');
     if(expenseSearch)expenseSearch.value='';
@@ -4719,7 +4728,7 @@ async function loadApprovalDraftFromServer(draftId) {
         }
         if(effectiveCategory==='지출결의' && (fields.expense_sub_type||'일반')==='일반'
             && normalizeApprovalExpenseAdjustmentMode(fields.expense_adjustment_mode)==='new' && !inventoryPurchaseEnabledEl?.checked)
-            restoreApprovalExpenseItems(fields.expense_items,fields.amount);
+            restoreApprovalExpenseItems(fields.expense_items,fields.amount,fields.retirement_rev);
         const payrollMonthEl = document.getElementById('payrollMonth');
         if (payrollMonthEl && String(fields.payroll_month || '').trim()) {
             payrollMonthEl.value = String(fields.payroll_month || '').trim();
@@ -9390,6 +9399,80 @@ function collectApprovalExecutionDate(paymentMethod, expenseSubType, adjustmentT
 
 // The generated #appAmount mirror supports the existing controls and snapshots.
 // Rows, not that mirror, are the amount/item source of truth for new ordinary expenses.
+let retirementIntent=null;
+const retirementUI=id=>document.getElementById('retirement'+id);
+function clearRetirementChoices(){
+    retirementIntent?.abort();retirementIntent=null;
+    retirementUI('Choices').replaceChildren();
+    retirementUI('Load').disabled=false;
+}
+function syncRetirementExpense(){
+    const source=document.getElementById('approvalExpenseItemRows');
+    const linked=!!source.dataset.retirementRev;
+    retirementUI('Picker').hidden=!canPerform('hr.admin')&&!linked;
+    retirementUI('Detach').hidden=!linked;
+    document.getElementById('approvalExpenseItemAdd').disabled=linked||source.children.length>=100;
+    for(const n of source.querySelectorAll('input'))n.readOnly=linked;
+}
+function linkedRetirementSnapshot(items){
+    const rev=document.getElementById('approvalExpenseItemRows').dataset.retirementRev;
+    if(!rev){
+        if(items?.some(row=>row.label.startsWith('[퇴직정산] ')))throw Error('퇴직급여 불러오기에서 산정 내역을 다시 선택하세요.');
+        return {};
+    }
+    if(!items||items.length!==1||!canPerform('hr.admin')||document.getElementById('chkProxy')?.checked)
+        throw Error('퇴직급여는 직원 관리 권한으로 본인이 직접 상신하세요.');
+    if(document.getElementById('expensePaymentMethod')?.value==='card')throw Error('퇴직급여는 카드 결제가 아닌 계좌 지급으로 선택하세요.');
+    return {retirement_rev:rev};
+}
+async function chooseRetirementExpense(){
+    if(retirementIntent||!approvalExpenseItemsEligible()||!canPerform('hr.admin'))return;
+    const owner=approvalFormReadOwner(),epoch=approvalDraftComposerEpoch,list=retirementUI('Choices');
+    const controller=retirementIntent=new AbortController();
+    const valid=()=>!controller.signal.aborted&&owner===approvalFormReadOwner()&&epoch===approvalDraftComposerEpoch
+       &&approvalExpenseItemsEligible()&&canPerform('hr.admin')&&!window.frameElement?.hidden;
+    list.textContent='산정 내역 확인 중…';retirementUI('Load').disabled=true;
+    try{
+        const {data,error}=await ERPReadDeadline.run(s=>ERPReadDeadline.query(_supabase.rpc('erp_retirement_read',{p_employee:null}),s),{signal:controller.signal});
+        if(!valid()){if(retirementIntent===controller)list.replaceChildren();return;}
+        if(error||!Array.isArray(data))throw Error();
+        list.textContent=data.length?'':'직원 관리에 저장된 미상신 퇴직급여가 없습니다.';
+        for(const row of data){
+            const b=document.createElement('button');
+            b.type='button';b.className='btn btn-outline-primary text-start w-100 mb-2 text-break';
+            b.disabled=!!row.stale;
+            b.textContent=row.label+' · '+(row.stale?'급여 변경 · 직원 관리에서 다시 산정':formatMoney(row.amount)+'원');
+            b.onclick=async()=>{
+                const unchanged=approvalComposerInputRevision;
+                if(approvalExpenseItemsDraft()&&!await showConfirm('기존 지출 항목을 선택한 퇴직급여로 교체할까요?'))return;
+                if(!valid()||!b.isConnected||approvalSubmitAttempt||approvalDraftSaving||unchanged!==approvalComposerInputRevision)return;
+                const title=getApprovalTitleInputElement('지출결의');
+                if(!title.value.trim()||title.dataset.autoGenerated==='1'||title.value.startsWith('[퇴직정산] ')){
+                    title.value=row.label;title.dataset.autoGenerated='0';title.dispatchEvent(new Event('input',{bubbles:true}));
+                }
+                if(!String(getApprovalEditorContent()||'').trim())
+                    setApprovalExpenseAutomaticBody('직원 관리에서 산정한 퇴직급여 중 조합 부담분을 집행하고자 합니다.');
+                restoreApprovalExpenseItems([row],'',row.rev);
+                document.getElementById('approvalExpenseItemRows').dispatchEvent(new Event('input',{bubbles:true}));
+                retirementUI('Detach').focus();
+            };
+            list.append(b);
+        }
+    }catch{
+        if(valid())list.textContent='조회하지 못했습니다. 퇴직급여 불러오기를 다시 눌러 주세요.';
+    }finally{
+        if(retirementIntent===controller){retirementIntent=null;retirementUI('Load').disabled=false;}
+    }
+}
+function detachRetirementExpense(){
+    const title=getApprovalTitleInputElement('지출결의');
+    if(title.value.startsWith('[퇴직정산] '))title.value='';
+    if(String(getApprovalEditorContent()).trim()==='직원 관리에서 산정한 퇴직급여 중 조합 부담분을 집행하고자 합니다.')setApprovalExpenseAutomaticBody('');
+    restoreApprovalExpenseItems(null);
+    document.getElementById('approvalExpenseItemRows').dispatchEvent(new Event('input',{bubbles:true}));
+    retirementUI('Load').focus();
+}
+
 function matchesApprovalExpenseItemsForm() {
     return getCurrentDraftMainType()==='지출결의' && document.getElementById('expenseSubType')?.value==='일반'
         && getApprovalExpenseAdjustmentMode()==='new'
@@ -9494,7 +9577,7 @@ function syncApprovalExpenseItemAmounts() {
     const rows=approvalExpenseItemRows(), total=approvalExpenseItemsSum(rows);
     const mirror=document.getElementById('appAmount'), summary=document.getElementById('approvalExpenseItemTotal');
     const visible=rows.length>1;
-    document.getElementById('approvalExpenseItemAdd').disabled=rows.length>=100;
+    document.getElementById('approvalExpenseItemAdd').disabled=rows.length>=100||!!document.getElementById('approvalExpenseItemRows').dataset.retirementRev;
     // Blanks never become zero in the canonical amount field.
     const next=total?String(total):'';
     if(ERPNumberInput.raw(mirror.value)!==next)mirror.value=next;
@@ -9511,24 +9594,27 @@ function syncApprovalExpenseItemAmounts() {
         }
     }
 }
-function restoreApprovalExpenseItems(items, legacyAmount='') {
+function restoreApprovalExpenseItems(items, legacyAmount='', retirementRev='') {
     const list=document.getElementById('approvalExpenseItemRows');
     if(!list)return;
+    clearRetirementChoices();
+    list.dataset.retirementRev=retirementRev||'';
     list.replaceChildren();
     if(Array.isArray(items)&&items.length)items.forEach(row=>addApprovalExpenseItemRow(row||{}));
     else addApprovalExpenseItemRow({amount:legacyAmount});
-    syncApprovalExpenseItemAmounts();
+    syncApprovalExpenseItemAmounts();syncRetirementExpense();
 }
 function syncApprovalExpenseItems() {
     const form=document.getElementById('draftForm'),section=document.getElementById('approvalExpenseItems');
     if(!section||!form)return;
     const list=document.getElementById('approvalExpenseItemRows'),search=document.getElementById('approvalExpenseAccountSearch');
     const owner=approvalFormReadOwner(), active=approvalExpenseItemsEligible();
-    if(approvalExpenseItemsOwner && approvalExpenseItemsOwner!==owner){list.replaceChildren();search.value='';}
+    if(approvalExpenseItemsOwner && approvalExpenseItemsOwner!==owner){list.replaceChildren();delete list.dataset.retirementRev;clearRetirementChoices();search.value='';}
     approvalExpenseItemsOwner=owner;
     const previous=form.hasAttribute('data-expense-items-visible');
     form.toggleAttribute('data-expense-items-visible',active);section.hidden=!active;
     if(!active) {
+        clearRetirementChoices();
         // Without an active item editor the old field belongs again to that subtype.
         if(previous&&(!matchesApprovalExpenseItemsForm()||!owner))document.getElementById('appAmount').value='';
         for(const input of list.querySelectorAll('input,select'))input.disabled=true;
@@ -9559,7 +9645,7 @@ function syncApprovalExpenseItems() {
     }
     if(!list.childElementCount)addApprovalExpenseItemRow();
     for(const input of list.querySelectorAll('input,select'))input.disabled=false;
-    syncApprovalExpenseItemAmounts();
+    syncApprovalExpenseItemAmounts();syncRetirementExpense();
     syncApprovalExpenseAccountRead();
     if(!previous)refreshApprovalExpenseItemSelects();
 }
@@ -9677,7 +9763,7 @@ function buildApprovalExpenseSnapshot() {
         insurance,
         withholding_tax: withholdingTax,
         inventory_purchase: inventoryPurchase,
-        ...(items ? {items} : {}),
+        ...(items ? {items,...linkedRetirementSnapshot(items)} : {}),
         adjustment_type: adjustmentType === 'new' ? null : adjustmentType,
         original_approval_id: adjustmentTarget ? Number(adjustmentTarget.id) : null,
         original_approval_title: adjustmentTarget ? String(adjustmentTarget.title || '').trim() || null : null,
@@ -11760,6 +11846,7 @@ async function applySelectedApprovalTemplate() {
     const sourceDocType = String(selected?.doc_type || '');
     const expenseItems=currentCategory==='지출결의'&&sourceDocType==='지출결의'&&approvalExpenseItemsEligible()
         &&Array.isArray(selected.expense_items)&&selected.expense_items.length?selected.expense_items:null;
+    if(expenseItems?.some(row=>String(row.label).startsWith('[퇴직정산] ')))return showAlert('퇴직급여 불러오기에서 산정 내역을 다시 선택하세요.');
     if(expenseItems&&approvalExpenseItemsDraft()){
         const context=approvalTemplateReadyContext, revision=approvalComposerInputRevision;
         if(!await showConfirm('현재 지출 내역을 지난 양식의 내역으로 바꿀까요?',{title:'지난 양식 적용',okText:'바꾸기'}))return;
@@ -15076,7 +15163,7 @@ function restoreApprovalProxyExpense(draft){
     }
     const amount=document.getElementById('appAmount');if(amount)amount.value=String(f.amount??'');
     if(own&&(f.expense_sub_type||'일반')==='일반'&&normalizeApprovalExpenseAdjustmentMode(f.expense_adjustment_mode)==='new'&&!f.inventory_purchase_enabled)
-        restoreApprovalExpenseItems(f.expense_items,f.amount);
+        restoreApprovalExpenseItems(f.expense_items,f.amount,f.retirement_rev);
     else restoreApprovalExpenseItems(null);
 }
 function restoreApprovalProxyDraft(draft,files){
@@ -19668,6 +19755,9 @@ async function handleDraftSubmit(e,recovery=null) {
             return;
         }
         const errorText = `${error?.code || ''} ${error?.message || ''} ${error?.details || ''}`;
+        if(/RETIRE_(LINKED|CHANGED|DENIED)/.test(errorText)){
+            showAlert('이미 상신됐거나 직원·급여 정보가 변경되었습니다. 직원 관리에서 산정 결과와 권한을 다시 확인하세요.');return;
+        }
         const noticeFailure = meetingNoticeFailureMessage(error, 'submit');
         const duplicateFailure = getApprovalDuplicateSubmitFailure(error);
         if (isApprovalDraftVersionConflict(error)) {
