@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.22.2
-Change: 2026-12-13 - 열람 중에는 편집권을 반복 조회하지 않음.
+Version: v1.22.3
+Change: 2026-12-15 - 전차 보고 불러오기 완료 전 저장 방지 및 문서별 안건 동기화.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
@@ -776,6 +776,7 @@ function applySavedDocuments(owner,rows) {
     }
   }
   if(rows?.some(row=>row.document_type==='MATERIALS'))syncSavedMeetingProgress();
+  if(state.currentStep==='documents'&&rows?.some(row=>row.document_type===state.activeDocument))renderBoardAgendaState();
 }
 
 function syncSavedMeetingProgress(patch={}) {
@@ -1766,7 +1767,7 @@ function renderEditorHeader() {
   $('completeMaterialsButton').disabled=state.loading||!state.agendaLock||waiting;
   $('assemblyMaterialTiming').hidden=!waiting||$('completeMaterialsButton').hidden||row?.assembly_kind==='EXTRAORDINARY';
   $('confirmAssemblyAgendas').hidden=guidedStage()!=='agenda'||!['BOARD','GENERAL_ASSEMBLY'].includes(guidedRoute()?.kind)||['CANCELLED','FINAL'].includes(row?.status);
-  $('confirmAssemblyAgendas').disabled=state.loading||!state.agendaLock;
+  $('confirmAssemblyAgendas').disabled=state.loading||!state.agendaLock||!!priorBoardRequest;
   renderNotHeldState();
 }
 
@@ -2130,10 +2131,10 @@ function renderAgendaLock() {
     $(id).disabled = state.loading || (locked && (!boardEditable || id === 'meetingType'));
   }
   $('addAgendaButton').disabled = state.loading || locked;
-  renderPriorBoardAction();
   for(const id of ['saveInfoButton','saveAgendasButton','generateAllButton','saveDocumentButton','keepDocumentDraftButton']){
     $(id).disabled=state.loading||!known||closed;
   }
+  renderPriorBoardAction();
   $('memberScheduleVisible').disabled=state.loading||state.current?.status==='CANCELLED';
   $('deletePackageButton').disabled = state.loading || locked;
   for(const element of document.querySelectorAll('#assemblyReportEditor input,#assemblyReportEditor select,#assemblyReportEditor textarea,#assemblyReportEditor button')){
@@ -3620,9 +3621,13 @@ function applyReusableChairStyle(html, style, row, agendas = []) {
 function generatedDocumentRows() {
   const chair = officialById(state.current?.chair_official_id);
   const chairName = chair ? `${officialRole(chair)} ${officialName(chair)}` : '의장';
+  // Old board records may carry non-editable speech fields. Use the linked
+  // report's visible text for the script without erasing those stored fields.
   const rows = buildPreMeetingDocuments({
     row: state.current,
-    agendas: state.agendas,
+    agendas: state.current.meeting_type==='BOARD' ? state.agendas.map(a=>
+      a.agenda_kind==='REPORT'&&a.previous_board_source?.id ? {...a,office_report:'',proposal_text:''} : a
+    ) : state.agendas,
     coopName: state.runtime?.coop_name || state.company.company_name || '협동조합',
     company: state.company,
     chairName,
@@ -3744,6 +3749,16 @@ function refreshAutoDrafts({ force = false, render = true } = {}) {
   for (const row of generatedDocumentRows()) {
     const existing = state.documents.get(row.type) || {};
     if(!force&&hasStoredBoardScenario&&isScenarioDocument(row.type))continue;
+    if(!force&&row.type==='MATERIALS'&&state.current.meeting_type==='BOARD'){
+      // Printing and publication read the saved packet. Don't preview newer
+      // agenda rows as if they were already applied to that packet.
+      const saved=documentSavedRows.get(row.type);
+      if(state.pendingDocuments.has(row.type)||state.activeDocument===row.type&&state.documentDirty)continue;
+      if(saved?.content_html&&!existing.manually_edited&&mergeBoardAgendaRows(sanitizeHtml(saved.content_html),sanitizeHtml(row.content),true)?.changed){
+        state.documents.set(row.type,saved);
+        continue;
+      }
+    }
     if(!force&&row.type==='MATERIALS'&&state.currentStep==='documents'&&
       (existing.manually_edited===true||preserveSavedAssemblyMaterials(state.current))&&syncBusinessChapter(existing,row)){
       businessChapterChanged=true;continue;
@@ -4085,11 +4100,150 @@ function mergeBoardAgendaRows(current, generated, compareOnly=false) {
   return { content:compareOnly?'':base.template.innerHTML, changed, replacing };
 }
 
+function isPriorReportTitle(title){
+  return /^전차(?:이사회)?(?:의사록|회의록)(?:전자서명)?(?:완료|진행현황|확정|확인|보고|$)/.test(title.replace(/\s+/g,''));
+}
+
+// Never rebuild a saved script merely because a tab was opened. Compare
+// numbered sections, not presentation attributes or the speaker's name.
+function scenarioAgendaDiff(html, generated, agendas) {
+  const clean=value=>String(value||'').replace(/[\s\u200b\ufeff]+/gu,'');
+  const parse=content=>{
+    const t=document.createElement('template');
+    t.innerHTML=sanitizeHtml(content);
+    const article=t.content.querySelector('article.board-scenario');
+    const entries=[];
+    for(const heading of article?.querySelectorAll(':scope > h2')||[]){
+      const m=heading.textContent.trim().match(/^\[(보고|의결|토의|기타)\s*제\s*(\d+)\s*호\s*[:：]([\s\S]*)\]$/u);
+      if(!m)continue;
+      const lead=heading.nextElementSibling;
+      const speech=lead?.nextElementSibling;
+      entries.push({heading,lead,speech,kind:m[1],number:Number(m[2]),title:clean(m[3])});
+    }
+    return {article,t,entries};
+  };
+  const prior=agendas.find(a=>a.agenda_kind==='REPORT'&&a.previous_board_source?.id);
+  const base=parse(html),next=parse(generated);
+  const same=(a,b)=>a.length===b.length&&a.every((r,i)=>r.kind===b[i].kind&&r.title===b[i].title&&r.number===b[i].number);
+  const different=!same(base.entries,next.entries);
+  if(!prior)return base.entries.length&&different?{rebuild:true}:null;
+  const at=agendas.indexOf(prior),expected=next.entries[at];
+  if(!expected||expected.kind!=='보고')return {rebuild:true};
+  const candidates=base.entries.filter(e=>e.kind==='보고'&&(e.title===expected.title||isPriorReportTitle(e.title)));
+  const speaker=line=>line?.matches('p.speaker')&&line.querySelector(':scope > strong');
+  const word=line=>clean(line?.innerText||line?.textContent);
+  const before=candidates[0];
+  if(!different&&word(before?.speech)===word(expected.speech))return null;
+  if(candidates.length>1||!base.article||!speaker(expected.speech))return {rebuild:true};
+  if(before){
+    // Replace the prior heading, introduction and report only. Preserve Q&A,
+    // opening, closing, notes and every unrelated agenda verbatim.
+    const i=base.entries.indexOf(before);
+    if(i!==at||before.number!==expected.number||
+       !same(base.entries.filter(e=>e!==before),next.entries.filter(e=>e!==expected))||
+       !speaker(before.lead)||!speaker(before.speech)||word(speaker(before.speech))==='의장')return {rebuild:true};
+    if(before.title!==expected.title){
+      before.heading.replaceWith(expected.heading);
+      before.lead.replaceWith(expected.lead);
+    }
+    before.speech.replaceWith(expected.speech);
+  }else{
+    // Insert only when the rest of the template unambiguously matches.
+    if(at!==0||base.entries.length+1!==next.entries.length)return {rebuild:true};
+    const anchor=[...base.article.querySelectorAll(':scope > h2')].find(h=>/^\[|^폐회 선언$/u.test(h.textContent.trim()));
+    if(!anchor||!speaker(expected.speech.nextElementSibling))return {rebuild:true};
+    for(const [i,e] of base.entries.entries()){
+      const target=next.entries[i+1];
+      if(e.kind!==target.kind||e.title!==target.title)return {rebuild:true};
+      if(e.kind!=='보고'){
+        if(e.number!==target.number)return {rebuild:true};
+        continue;
+      }
+      const from='보고 제'+e.number+'호',to='보고 제'+target.number+'호';
+      if(!speaker(e.lead))return {rebuild:true};
+      for(const node of [e.heading,e.lead]){
+        const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+        let text;
+        while((text=walker.nextNode())&&!text.data.includes(from)){}
+        if(!text)return {rebuild:true};
+        text.data=text.data.replace(from,to);
+      }
+    }
+    anchor.before(expected.heading,expected.lead,expected.speech,expected.speech.nextElementSibling,document.createElement('hr'));
+  }
+  return {content:base.t.innerHTML};
+}
+
+function currentScenarioDiff(){
+  const base=activeDocumentRow()?.content_html;
+  if(!base||!agendasLoaded||state.current?.meeting_type!=='BOARD'||!isScenarioDocument())return null;
+  const fresh=generatedDocumentRows().find(r=>r.type==='SCENARIO');
+  return fresh?scenarioAgendaDiff(base,fresh.content,state.agendas):null;
+}
+
+async function applyBoardScenarioReport(){
+  const owner=pdfActionOwner(),epoch=documentEditEpoch;
+  const current=()=>pdfActionStillCurrent(owner)&&documentEditEpoch===epoch&&isScenarioDocument()
+    &&state.currentStep==='documents'&&state.current?.meeting_type==='BOARD'
+    &&['DRAFT','READY'].includes(state.current.status)&&!state.current.published_minute_id;
+  if(!current())return;
+  if(state.agendaDirty)throw Error('안건 탭에서 수정한 안건을 먼저 저장해 주세요.');
+  if(documentConflicts.has(documentEditKey()))throw Error('최신 시나리오와 작성한 초안을 먼저 확인해 주세요.');
+  if(MeetingPackageService.documentEdits.hasPending(owner))throw Error('전체 문서 저장으로 이전 저장 결과를 먼저 확인해 주세요.');
+  if(state.documentDirty)rememberActiveDocument();
+  const change=currentScenarioDiff();
+  if(!change){renderBoardAgendaState();return;}
+  // Like the materials synchronizer, only recheck the source on explicit
+  // application. Never let an old tab merge superseded speech into a script.
+  const latest=await window.ERPReadDeadline.run(signal=>MeetingPackageService.getPackageSections(
+    owner.packageId,{section:'agenda',includeAgendas:true,signal}
+  ));
+  if(!current())return;
+  if(latest.error||!Array.isArray(latest.data?.agendas))throw Error('안건을 확인하지 못했습니다. 다시 시도해 주세요.');
+  const basis=rows=>JSON.stringify(rows.map(a=>[a.id,a.agenda_kind,a.title,a.summary||'',a.office_report||'',
+    a.proposal_text||'',a.decision_draft||'',a.previous_board_source?.id]));
+  if(basis(latest.data.agendas)!==basis(state.agendas)){
+    if(!state.agendaDirty){
+      state.agendas=agendaTypes(latest.data.agendas,state.current.assembly_booklet_data);
+      renderAgendaList();renderBoardAgendaState();
+    }
+    showToast('안건이 변경되었습니다. 최신 안건을 확인한 뒤 다시 반영해 주세요.');
+    return;
+  }
+  if(change.rebuild){
+    if($('applyBoardAgendaButton').textContent!=='시나리오 다시 만들기'){renderBoardAgendaState();return;}
+    return generateAllDocuments();
+  }
+  const before=documentValue(activeDocumentRow());
+  if(!documentEditingAllowed())await beginDocumentEdit();
+  if(!current()||!documentEditingAllowed())return;
+  if(before!==documentValue(activeDocumentRow())){
+    renderBoardAgendaState();showToast('시나리오가 변경되었습니다. 최신 내용을 확인해 주세요.');return;
+  }
+  const row=activeDocumentRow();
+  state.documents.set('SCENARIO',{...row,document_type:'SCENARIO',title:unifiedScenarioTitle(row.title||defaultDocumentTitle('SCENARIO')),
+    content_html:sanitizeHtml(change.content),manually_edited:true});
+  state.pendingDocuments.add('SCENARIO');
+  renderActiveDocument();
+  showToast('시나리오 초안에 반영했습니다. 내용을 확인한 뒤 저장해 주세요.');
+}
+
 function renderBoardAgendaState() {
   const actions=$('boardMaterialActions'),button=$('applyBoardAgendaButton'),label=$('boardAgendaState');
-  const eligible=state.currentStep==='documents'&&document.body.hasAttribute('data-board-materials') && !!state.current && !isScenarioDocument()
+  const eligible=state.currentStep==='documents'&&document.body.hasAttribute('data-board-materials') && !!state.current
     && ['DRAFT','READY'].includes(state.current.status) && !pendingSection('documents');
   if(!eligible){actions.hidden=true;return;}
+  if(isScenarioDocument()){
+    const diff=state.current.published_minute_id?null:currentScenarioDiff();
+    actions.hidden=!diff;
+    if(!diff)return;
+    label.toggleAttribute('data-changed',true);
+    label.textContent=diff.rebuild?'저장된 안건과 시나리오가 다릅니다.':'전차 의사록 보고가 시나리오와 다릅니다.';
+    button.textContent=diff.rebuild?'시나리오 다시 만들기':'전차 보고 반영';
+    button.disabled=state.loading;
+    return;
+  }
+  button.textContent='안건 변경사항 반영';
   const saved=documentSavedRows.get('MATERIALS')?.content_html;
   const current=agendasLoaded?generatedDocumentRows().find(row=>row.type==='MATERIALS'):null;
   const comparison=current&&saved?mergeBoardAgendaRows(sanitizeHtml(saved),sanitizeHtml(current.content),true):null;
@@ -5124,6 +5278,9 @@ function renderPriorBoardAction(message) {
   $('priorBoardActions').hidden=!show;
   button.disabled=!show||state.loading||!state.agendaLock||!!state.agendaLock.locked;
   button.setAttribute('aria-busy',String(!!priorBoardRequest));
+  if(show){
+    $('saveAgendasButton').disabled=$('confirmAssemblyAgendas').disabled=state.loading||!state.agendaLock||!!priorBoardRequest;
+  }
   if(message!==undefined)$('priorBoardMessage').textContent=message;
 }
 function priorMinuteLink(row) {
@@ -5170,7 +5327,8 @@ async function loadPriorBoardMinute() {
     if(!data.source?.id)throw Error('BOARD_SOURCE_INVALID');
     const report=priorMinuteReport(data);
     const rows=collectAgendasFromDom();
-    const index=rows.findIndex(r=>r.previous_board_source||r.agenda_kind==='REPORT'&&/^전차(?:이사회)?(?:의사록|회의록)(?:전자서명)?(?:완료|진행현황|확정|확인|보고|$)/.test(r.title.replace(/\s+/g,'')));
+    const linked=rows.findIndex(r=>r.previous_board_source?.id);
+    const index=linked>=0?linked:rows.findIndex(r=>r.agenda_kind==='REPORT'&&isPriorReportTitle(r.title));
     const prior=rows[index];
     if(prior && (prior.title!==report.title||prior.summary!==report.summary)){
       if(!await window.CoopDialog.confirm('기존 전차 의사록 보고의 제목과 설명을 최신 내용으로 바꿀까요?'))return;
@@ -5441,7 +5599,7 @@ function activeRichEditor() {
 }
 
 async function runAction(action) {
-  if (state.loading) return;
+  if (state.loading || (priorBoardRequest && [saveAgendas,openNoticeFromAgendas,saveWholeMeetingDraft].includes(action))) return;
   const pdfScope=meetingPdfScope;
   if(action!==printActiveDocument&&action!==printCurrentChapter)cancelMeetingPdfWarm();
   setBusy(true);
@@ -5549,9 +5707,8 @@ function bindEvents() {
   $('loadPreviousBooklet').addEventListener('click', () => runAction(loadPreviousBooklet));
   $('generateAllButton').addEventListener('click', () => runAction(generateAllDocuments));
   $('applyBoardAgendaButton').addEventListener('click', async () => {
-    await runAction(applyBoardAgendaChanges);
-    const button=$('applyBoardAgendaButton');
-    if(document.activeElement===document.body&&state.currentStep==='documents'&&!isScenarioDocument()){
+    await runAction(isScenarioDocument()?applyBoardScenarioReport:applyBoardAgendaChanges);
+    if(document.activeElement===document.body&&state.currentStep==='documents'){
       const target=[$('applyBoardAgendaButton'),$('editDocumentButton'),$('printDocumentButton')]
         .find(candidate=>!candidate.disabled&&!candidate.closest('[hidden]'));
       target?.focus({preventScroll:true});
