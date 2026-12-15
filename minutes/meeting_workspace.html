@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.17.33 | 배포본 대조 및 공개 결과 확인 -->
+<!-- Version: v1.18.3 | 이사회 전차 의사록 보고 -->
 <html lang="ko">
 <head>
   <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
@@ -20,8 +20,8 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261206-filing-close-1" integrity="sha384-vcCQVZ8Tu/BB8Cbby10CtH0a2kKh3as8VoZPr9/ODS0eM091f0NT1eEpXHqBI408" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.18.2 | meeting_workspace.html');</script>
-  <link rel="modulepreload" href="./MeetingPackageService_v196_workspace.js?v=cf-93aedd7a2b07027836d75ac6267a88b0" integrity="sha384-VghguwjsvskSJvzl2HichaNswbk8dZaaq4src5K5vraSAvpeSBKmwiekSNPVSubZ" crossorigin="anonymous">
+  <script>console.log('[Version] v1.18.3 | meeting_workspace.html');</script>
+  <link rel="modulepreload" href="./MeetingPackageService_v196_workspace.js?v=cf-151f929aabbcf1e6af9579ec711e3d44" integrity="sha384-1zo2t0p5o6094KarN+JmWwhWwplEecuLPhxQYkToCM+hAeCLMapxEixX1O/8wLba" crossorigin="anonymous">
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
@@ -181,6 +181,10 @@
     .agenda-actions button { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 9px; }
     .agenda-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
     .agenda-details textarea { min-height:80px; }
+    #priorBoardActions:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px 0;}
+    #priorBoardActions .btn, .prior-board-source {font-size:16px;min-height:44px;white-space:nowrap;}
+    #priorBoardMessage {font-size:15px;word-break:keep-all;overflow-wrap:anywhere;}
+    .prior-board-source {grid-column:1/-1;justify-self:start;display:inline-flex;align-items:center;color:var(--erp-ui-accent, #155285);font-weight:700;}
     #assemblyBaseOrder { padding-inline-start:1.7rem; margin:12px 0; }
     #assemblyBaseOrder li { padding:8px 0; border-bottom:1px solid var(--line); }
     .assembly-agenda-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; }
@@ -717,6 +721,10 @@
               <div class="field"><label for="otherAgendaText">기타안건 주요 내용</label><textarea id="otherAgendaText" placeholder="정해진 내용이 없으면 비워 두세요. 자료집에는 총회 당일 제안 사항을 논의한다고 표시합니다."></textarea></div>
               </details>
             </section>
+            <div id="priorBoardActions" hidden>
+              <button type="button" class="btn" id="loadPriorBoardMinute" aria-describedby="priorBoardMessage">전차 의사록 불러오기</button>
+              <span id="priorBoardMessage" role="status"></span>
+            </div>
             <div id="agendaList"></div>
             <button type="button" class="btn" id="addAgendaButton">+ 안건 추가</button>
             <div class="bottom-actions"><button type="button" class="btn btn-primary" id="saveAgendasButton">안건·자료집 입력 저장</button><button type="button" class="btn btn-primary" id="confirmAssemblyAgendas" hidden>안건 확인하고 소집 공문 열기</button></div>
@@ -919,6 +927,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v2.js?v=cf-3c8b0d7a771801b5923521bbdbe522df" integrity="sha384-EVB86RaM40Q0ix9YU8YvvHqIOwh4wZRsW+GOEZH6db3gFar2SzbaUJsnlLdcw8Z4" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v22.js?v=cf-ace50891d16cbf826e42c4ead65703b1" integrity="sha384-4n+t64edgZE2f8AZggKmmTUq+o98PvUnqXzN5b0e8/eakZszOup12YWkdxX2lQwo" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v22.js?v=cf-3e3b98ce5f356827868a5ee94c1c8103" integrity="sha384-BASCT8f5HUlIUYjDv69UkRlLJf8cUJAG4AbB16pXcn7Flta76yNNYNT5epbHCSUi" crossorigin="anonymous"></script>
 </body>
 </html>

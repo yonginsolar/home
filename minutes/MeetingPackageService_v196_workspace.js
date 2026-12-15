@@ -1,5 +1,5 @@
 /*
-Version: v1.9.8
+Version: v1.9.9
 Change: 2026-12-11 - Reconcile saved PDF uploads before acting on a new edit basis.
 */
 import { supabase } from '../shared/supabase-client.js';
@@ -377,6 +377,7 @@ async function saveAgendas(packageId, agendas) {
     package_id: packageId,
     coop_id: coopId,
     agenda_kind: row.agenda_kind,
+    ...(row.previous_board_source && row.agenda_kind==='REPORT' ? {previous_board_source:row.previous_board_source} : {}),
     title: row.title,
     summary: row.summary || null,
     background: row.background || null,

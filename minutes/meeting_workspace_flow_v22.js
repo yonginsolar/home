@@ -1,11 +1,11 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.22.1
+Version: v1.22.2
 Change: 2026-12-13 - 열람 중에는 편집권을 반복 조회하지 않음.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
-import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-93aedd7a2b07027836d75ac6267a88b0';
+import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-151f929aabbcf1e6af9579ec711e3d44';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
@@ -817,6 +817,7 @@ function setSectionStatus(message='', retry=false){
   $('retryMeetingSection').hidden=!retry;
 }
 function cancelSectionRead(){
+  cancelPriorBoardRead();
   const request=sectionRequest;sectionRequest=null;request?.controller.abort();
 }
 function acceptDocumentSections(data,section){
@@ -1549,6 +1550,7 @@ function showToast(message, duration = 2200) {
 }
 
 function setBusy(value) {
+  if(value)cancelPriorBoardRead();
   state.loading = value;
   if (value) window.clearTimeout(state.autoDraftTimer);
   $('editorBody').inert = value;
@@ -2039,6 +2041,7 @@ let lastAgendaEditorPackage;
 function renderAgendaList(openIndex) {
   drawAssemblyBase();
   const container = $('agendaList');
+  renderPriorBoardAction('');
   const board = state.current?.meeting_type === 'BOARD';
   const assembly=state.current?.meeting_type==='GENERAL_ASSEMBLY';
   const packageId=state.current?.id;
@@ -2068,6 +2071,7 @@ function renderAgendaList(openIndex) {
         </div>
       </div>
       <div class="agenda-details">
+        ${board?priorMinuteLink(row):''}
         <div class="field" ${board ? 'style="grid-column:1/-1;"' : ''}><label>${board ? '짧은 안건 설명' : '한눈에 보는 내용'}</label><textarea data-field="summary" placeholder="${board ? '회의자료 초안에 넣을 핵심만 적어 주세요. 자세한 내용은 회의자료 탭에서 편집할 수 있습니다.' : '목차와 안건 요약에 사용할 짧은 설명'}">${escapeHtml(row.summary || '')}</textarea></div>
         ${board ? `${renderBoardAgendaPrivacy(row)}
         <details class="board-agenda-scenario-notes" style="grid-column:1/-1;">
@@ -2126,6 +2130,7 @@ function renderAgendaLock() {
     $(id).disabled = state.loading || (locked && (!boardEditable || id === 'meetingType'));
   }
   $('addAgendaButton').disabled = state.loading || locked;
+  renderPriorBoardAction();
   for(const id of ['saveInfoButton','saveAgendasButton','generateAllButton','saveDocumentButton','keepDocumentDraftButton']){
     $(id).disabled=state.loading||!known||closed;
   }
@@ -2172,6 +2177,7 @@ function collectAgendasFromDom() {
     const value = (name) => card.querySelector(`[data-field="${name}"]`)?.value.trim() ?? String(row[name] || '');
     return {
       ...(row.id ? { id: row.id } : {}),
+      ...(row.previous_board_source&&value('agenda_kind')==='REPORT'?{previous_board_source:row.previous_board_source}:{}),
       agenda_kind: value('agenda_kind') || 'DECISION',
       title: state.agendaLock?.locked && state.agendaLock?.board_plan_review ? String(row.title ?? '') : value('title'),
       summary: value('summary'),
@@ -3987,6 +3993,8 @@ async function saveAgendas({ quiet = false } = {}) {
   if(invalid>=0)throw Error(`제${invalid+1}호 안건의 비공개 사유를 입력해 주세요.`);
   if (agendas.some(row => !row.title)) throw new Error('모든 안건의 제목을 입력하세요.');
   const { data, error } = await MeetingPackageService.saveAgendas(state.current.id, agendas);
+  if(error?.message==='BOARD_SOURCE_CHANGED')throw Error('전차 의사록이 바뀌었습니다. 전차 의사록을 다시 불러와 주세요.');
+  if(error?.message==='BOARD_SOURCE_DUPLICATE')throw Error('전차 의사록 보고가 중복되었습니다. 안건을 확인해 주세요.');
   if (error) throw error;
   state.agendas = (data || []).map((a,i)=>({...a,assembly_decision_type:agendas[i]?.assembly_decision_type||''}));
   if (state.current.meeting_type === 'GENERAL_ASSEMBLY') {
@@ -5103,6 +5111,92 @@ function switchStep(step) {
   renderNotHeldState();
 }
 
+let priorBoardRequest=null;
+function cancelPriorBoardRead() {
+  const request=priorBoardRequest;
+  priorBoardRequest=null;
+  request?.controller.abort();
+  if($('priorBoardMessage'))renderPriorBoardAction('');
+}
+function renderPriorBoardAction(message) {
+  const row=state.current, button=$('loadPriorBoardMinute');
+  const show=row?.meeting_type==='BOARD' && !['CANCELLED','FINAL'].includes(row.status) && !row.published_minute_id;
+  $('priorBoardActions').hidden=!show;
+  button.disabled=!show||state.loading||!state.agendaLock||!!state.agendaLock.locked;
+  button.setAttribute('aria-busy',String(!!priorBoardRequest));
+  if(message!==undefined)$('priorBoardMessage').textContent=message;
+}
+function priorMinuteLink(row) {
+  const link=row.previous_board_source;
+  if(!link?.id||row.agenda_kind!=='REPORT')return '';
+  const url=link.signature?window.CoopRoutes.signature({mode:'erp',id:link.id})
+    :window.CoopRoutes.document({mode:'erp',id:link.id});
+  return url?'<a class="prior-board-source" target="_blank" rel="noopener noreferrer" href="'+escapeHtml(url)+'">전차 의사록 보기 ↗</a>':'';
+}
+function priorMinuteReport(data) {
+  const title=data.title.trim();
+  const subject=title.endsWith('의사록')||title.endsWith('회의록')?title:title+' 의사록';
+  const descriptions={
+    complete:['전차 의사록 전자서명 완료 보고',subject+'의 전자서명이 완료되었음을 보고합니다.'],
+    reading:['전차 의사록 전자서명 진행 현황 보고',subject+'은 전자서명 개시 전 열람 중입니다.'],
+    signing:['전차 의사록 전자서명 진행 현황 보고',subject+'의 전자서명이 진행 중입니다.'],
+    incomplete:['전차 의사록 전자서명 진행 현황 보고',subject+'의 전자서명이 완료되지 않았습니다.'],
+    record:['전차 의사록 보고',subject+'을 보고합니다.']
+  };
+  const [label,body]=descriptions[data.phase];
+  const missed=data.missed.map(row=>{
+    const name=String(row.title||'').replace(/\s*(?:[—–-]\s*)?(?:회의\s*)?무산\s*$/,'').trim();
+    return (name||row.date+' 이사회')+'는 무산되었습니다.';
+  });
+  return {agenda_kind:'REPORT',title:label,summary:[body,...missed].join('\n'),previous_board_source:data.source};
+}
+async function loadPriorBoardMinute() {
+  const canAdd=()=>meetingEntryReady && !state.loading && state.currentStep==='agendas' && agendasLoaded
+    && state.current?.meeting_type==='BOARD' && !!state.agendaLock && !state.agendaLock.locked
+    && !['FINAL','CANCELLED'].includes(state.current.status) && !state.current.published_minute_id;
+  if(priorBoardRequest||!canAdd())return;
+  const owner=pdfActionOwner(),request={controller:new AbortController()};
+  const current=()=>priorBoardRequest===request&&pdfActionStillCurrent(owner)&&canAdd();
+  priorBoardRequest=request;
+  renderPriorBoardAction('전차 의사록을 확인하고 있습니다.');
+  let message='';
+  try{
+    const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+      supabase.rpc('previous_board_minute_report',{p_package_id:owner.packageId}),signal
+    ),{signal:request.controller.signal});
+    if(!current())return;
+    if(error)throw error;
+    if(!data){message='앞선 이사회 의사록이 없습니다.';return;}
+    if(!data.source?.id)throw Error('BOARD_SOURCE_INVALID');
+    const report=priorMinuteReport(data);
+    const rows=collectAgendasFromDom();
+    const index=rows.findIndex(r=>r.previous_board_source||r.agenda_kind==='REPORT'&&/^전차(?:이사회)?(?:의사록|회의록)(?:전자서명)?(?:완료|진행현황|확정|확인|보고|$)/.test(r.title.replace(/\s+/g,'')));
+    const prior=rows[index];
+    if(prior && (prior.title!==report.title||prior.summary!==report.summary)){
+      if(!await window.CoopDialog.confirm('기존 전차 의사록 보고의 제목과 설명을 최신 내용으로 바꿀까요?'))return;
+      if(!current())return;
+      if(JSON.stringify(rows)!==JSON.stringify(collectAgendasFromDom())){message='안건이 변경되었습니다. 다시 불러와 주세요.';return;}
+    }
+    if(!prior && rows.length>=300){message='안건은 300개까지 입력할 수 있습니다.';return;}
+    if(index===0&&prior.title===report.title&&prior.summary===report.summary&&prior.previous_board_source?.id===data.source.id){
+      message='이미 보고 제1호에 추가되어 있습니다.';return;
+    }
+    if(prior)rows.splice(index,1);
+    rows.unshift({...prior,...report});
+    state.agendas=rows;
+    renderAgendaList(0);
+    scheduleAutoDraftRefresh('agendas');
+    document.querySelector('#agendaList .agenda-card input[data-field="title"]')?.focus();
+  }catch(error){
+    if(current())message=error?.code==='42501'?'회의 권한과 안건 잠금 상태를 확인해 주세요.':'전차 의사록을 불러오지 못했습니다. 다시 눌러 주세요.';
+  }finally{
+    if(priorBoardRequest===request){
+      priorBoardRequest=null;
+      renderPriorBoardAction(message);
+    }
+  }
+}
+
 function addAgenda() {
   if (!state.agendaLock || state.agendaLock.locked) return showToast(state.agendaLock?.board_plan_review?BOARD_AGENDA_LOCK_REASON:AGENDA_LOCK_REASON);
   state.agendas = collectAgendasFromDom();
@@ -5587,6 +5681,7 @@ function bindEvents() {
     const button = event.target.closest('[data-chapter-id]');
     if (button) selectChapter(button.dataset.chapterId);
   });
+  $('loadPriorBoardMinute').addEventListener('click',loadPriorBoardMinute);
   $('addAgendaButton').addEventListener('click', addAgenda);
   $('packageList').addEventListener('click', event => {
     const button = event.target.closest('[data-package-id]');
