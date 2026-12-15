@@ -634,3 +634,46 @@ dialog.ab-modal{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:m
 
 .ab-import #abBookletBody summary{padding:12px 0;color:var(--erp-ui-accent,#225a80);font-weight:700}
 .ab-import #abBookletBody canvas{width:100%;height:auto}
+
+/* Budget connections: keep the two drafts and the shared save action together. */
+dialog.ab-connect{padding:0;width:min(720px,96vw)}
+.ab-connect form{display:flex;flex-direction:column;max-height:90dvh;min-width:0}
+.ab-connect header,.ab-connect footer,.ab-connect .ab-switch,.ab-connect .ab-error{margin:0;padding:12px 20px}
+.ab-connect .ab-switch{padding:4px;margin:0 20px 10px;align-self:flex-start;width:auto}
+.ab-connect .ab-error:empty,.ab-connect [hidden]{display:none!important}
+.ab-connect section{overflow:auto;min-height:0;padding:0 20px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.ab-connect footer{justify-content:space-between;border-top:1px solid var(--line)}
+.ab-connect footer button{font-weight:700}
+.ab-connection,.abc-linked{border-top:1px solid var(--line);padding:12px 0}
+.abc-head,.abc-bottom,.abc-rec,.ab-tickets>div>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.abc-head b,.ab-tickets b{white-space:nowrap}
+.abc-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;margin-top:8px}
+.abc-grid.is-split{background:var(--soft);padding:12px;border-radius:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.abc-grid :is(div,input,select,label){min-width:0;width:100%}
+.abc-grid :is(input,select){min-height:40px;font-size:.9rem}
+.abc-grid :is(input,output){font-weight:750;text-align:right}
+.abc-grid output{color:var(--accent)}
+.abc-rec{justify-content:flex-start;flex-wrap:wrap;margin-top:5px}
+.ab-connect .abc-warn{color:#a51e19}
+.abc-suggest{display:flex;justify-content:flex-end;margin-bottom:6px}
+.ab-tickets summary,.abc-linked>summary{padding:8px 0;color:var(--accent);font-weight:650}
+.ab-tickets>div,.ab-portion,.ab-fixed{padding:10px 12px;background:var(--soft);border-radius:10px}
+.ab-tickets>div>div+div{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.ab-tickets>div>div{align-items:baseline}
+.ab-tickets,.abc-rec{font-size:.84rem}
+.ab-fixed{display:inline-block}
+.ab-modal .ab-table td[data-label="적요"],.ab-extra td[data-label="적요"]{overflow-wrap:anywhere;text-align:left}
+@media(max-width:600px){
+ dialog.ab-connect.ab-wrap{padding:0}
+ .ab-connect header,.ab-connect footer,.ab-connect .ab-error,.ab-connect section{padding-inline:14px}
+ .ab-connect .ab-switch{align-self:stretch;margin-inline:14px;order:0}
+ .ab-connect .ab-switch .btn{padding-inline:5px}
+ .ab-connect .abc-grid,.ab-connect .abc-grid.is-split{grid-template-columns:minmax(0,1fr)}
+ .abc-grid:not(.is-split){gap:0}
+ .abc-grid :is(input,select),.ab-connect summary{min-height:44px;font-size:1rem}
+ .ab-connect .abc-value{text-align:right}
+ .ab-connect footer .btn{flex:1 0 auto}
+ .ab-tickets>div>div{flex-wrap:wrap}
+ .ab-modal .ab-table td[data-label="적요"],.ab-extra td[data-label="적요"]{display:block}
+ .ab-modal .ab-table td[data-label="적요"]:before,.ab-extra td[data-label="적요"]:before{display:block}
+}

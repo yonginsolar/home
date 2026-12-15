@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.261 | 예산 · 집행 관리 및 발전소별 손익 -->
+<!-- Version: v1.0.262 | 예산 · 집행 관리 및 발전소별 손익 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.261 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.262 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -388,7 +388,7 @@
   <script src="workflow_ease.js?v=20261010-1" defer></script>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
-  <link rel="stylesheet" href="/erp/accounting_v2.css?v=cf-2ec1536c37c269ad65e2e644d3d5a8db" integrity="sha384-4WgDtS/9BNt5TQ5faDdBjU4TOCz9TF0a5BvKaavz1KpWAmXTZq1+oqOvpdxPmBsm" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/accounting_v2.css?v=cf-4c826a2269a69f02482d586949e1e2ff" integrity="sha384-mKWcD749ALHUWyU2RHmGxXAvoG0deGrSK8TfHM6cX569UXbUkMxU6kRxwVJL6BWW" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 <style media="screen">
   body.erp-ui-v2.erp-page-accounting .main-container > :is(.accounting-page-header,.accounting-stat-grid,.accounting-balance-grid,.workflow-disclosure,#accTab) {
@@ -1728,8 +1728,8 @@ function loadAccBudget(){
  if(window.AccBudget)return Promise.resolve(window.AccBudget);
  return accBudgetAsset ||= new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/erp/accounting_budget_v1.js?v=cf-d2214fff34b0de70a1540e9a526c63b0';
-   script.integrity='sha384-6khK76ELRNUQPrnv5cJzzCqHmzlIceGNXsqlbjymfoz4ZcMSenv2lEY7DVlPrZPi';script.crossOrigin='anonymous';
+   script.src='/erp/accounting_budget_v1.js?v=cf-908808027ea7df22fdaa5d0737486d69';
+   script.integrity='sha384-azN3bz2PHDASa8n0RrBL1/soDvylCx5AW2jvyXWKz6sMN7cMibRUmZhTgGjkOXOY';script.crossOrigin='anonymous';
    script.onload=()=>resolve(window.AccBudget);
    script.onerror=()=>{accBudgetAsset=null;script.remove();reject(Error('load'));};
    document.head.append(script);
