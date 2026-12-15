@@ -1,4 +1,4 @@
-/* 회계 관리 · 예산 및 발전소 손익 1.0.0 — loaded by intent, no timers or persistence. */
+/* 회계 관리 · 예산 및 발전소 손익 1.0.1 — loaded by intent, no timers or persistence. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
@@ -95,7 +95,7 @@
      (items.length?sumBox(kpi)+table(head,items.map(a=>[
        `<button type="button" class="ab-link" data-do="item" data-id="${a.id}">${esc(a.name)}</button><small>${esc(a.accounts.join(' · ')||'연결 계정 없음')}</small>`,
        num(a.base),(a.delta>0?'+':'')+num(a.delta),`<b>${num(a.confirmed)}</b>`,num(a.actual),...(income?[]:[num(a.pending)]),
-       num(a.confirmed-a.actual-a.pending),progress(a,income)])) : note(`${year}년 ${income?'수입 목표':'지출 예산'}가 등록되지 않았습니다.`))+
+       num(a.confirmed-a.actual-a.pending),progress(a,income)])) : note(`${year}년 ${income?'수입(매출) 목표가':'지출 예산이'} 등록되지 않았습니다.`))+
      (changes.length?`<details class="ab-history"><summary>${income?'추경':'추경·전용'} 이력 (${changes.length})</summary>
        ${changes.map(a=>`<div>${a.date} · ${adjName(a)} · ${a.source?esc(a.source_name)+' → ':''}${esc(a.target_name)} <b>${won(a.amount)}</b>
         ${a.cancelled_at?'취소 · '+esc(a.cancel_reason):data.editable?btn('수정','adjust',a.id)+btn('취소','cancel',a.id):''}
