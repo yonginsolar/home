@@ -1,4 +1,4 @@
-/* v1.3.3 — keep each actual expense override scoped to its own checkbox. */
+/* v1.3.4 — resolve budget assignments by approval ID at payment time. */
 (function () {
     'use strict';
     let active = null, activeExpenseClose = null, salaryActive = null, editing = false, draftOwner = '';
@@ -148,13 +148,13 @@
                     title.append(project);section.append(title);
                 } else {delete draft.site; delete draft.project;}
                 const account=snap.budget_item_id||(snap.items?.length===1&&snap.items[0].account_type==='비용'?snap.items[0].account:'');
-                if(options.hint&&account){
+                if(options.hint&&(account||(!insurance&&doc.doc_type==='지출결의'&&doc.id&&!snap.adjustment_type))){
                     const hint=el('div','small mt-2');
                     hint.dataset.budgetHint='';hint.setAttribute('role','status');section.append(hint);
                     const refresh=()=>{
                         const x=managed&&draft.execution;
                         const value=x?.different?Number(window.ERPNumberInput.raw(x.amount||'')):Number(doc.amount);
-                        options.hint(hint,date.value,'expense',account,check.checked&&value>0?value:0,doc.id);
+                        options.hint(hint,date.value,'expense',account||null,check.checked&&value>0?value:0,doc.id);
                     };
                     section.addEventListener('input',refresh);section.addEventListener('change',refresh);
                     if(check.checked)queueMicrotask(refresh);

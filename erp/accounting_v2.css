@@ -586,6 +586,19 @@ dialog.ab-modal{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:m
 .ab-modal h3{font-size:1rem;font-weight:700;margin:20px 0 8px}
 .ab-modal .ab-field:not([hidden]){display:block;font-weight:650;margin-bottom:10px}
 .ab-modal .ab-field :is(input,select){margin-top:4px}
+.ab-wrap .ab-summary>div{min-width:0;overflow-wrap:anywhere}
+.ab-summary strong .ab-link{font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+.ab-pending-list{max-height:56dvh;overflow:auto;overscroll-behavior:contain}
+.ab-pending-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,30%);gap:8px 14px;align-items:center;padding:12px 2px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.ab-pending-row strong{display:block}
+.ab-pending-row select{min-height:44px;min-width:0}
+.ab-pending-row>b{text-align:right}
+@media screen and (max-width:640px){
+ .ab-pending-row{grid-template-columns:minmax(0,1fr) auto}
+ .ab-pending-row>:last-child{grid-column:1/-1;text-align:left}
+ .ab-wrap .ab-table tr:has([data-do="pending"]) td:not(:first-child):not([data-label="결재 진행액"]){display:none}
+ .ab-wrap .ab-summary strong{font-size:clamp(14px,4vw,17px)}
+}
 .ab-error:not(:empty){margin-top:10px}
 [data-budget-hint]:not(:empty){margin:7px 0;padding:9px 11px;border-radius:9px;font-size:.85rem;font-weight:650;color:var(--erp-ui-accent,#234972);background:var(--erp-ui-accent-soft,#eaf2ff)}
 [data-budget-hint].ab-over{color:#a51e19;background:#ffedeb}
@@ -641,7 +654,7 @@ dialog.ab-connect{padding:0;width:min(720px,96vw)}
 .ab-connect header,.ab-connect footer,.ab-connect .ab-switch,.ab-connect .ab-error{margin:0;padding:12px 20px}
 .ab-connect .ab-switch{padding:4px;margin:0 20px 10px;align-self:flex-start;width:auto}
 .ab-connect .ab-error:empty,.ab-connect [hidden]{display:none!important}
-.ab-connect section{overflow:auto;min-height:0;padding:0 20px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.ab-connect section{position:relative;overflow:auto;min-height:0;padding:0 20px;overscroll-behavior:contain;scrollbar-gutter:stable}
 .ab-connect footer{justify-content:space-between;border-top:1px solid var(--line)}
 .ab-connect footer button{font-weight:700}
 .ab-connection,.abc-linked{border-top:1px solid var(--line);padding:12px 0}
