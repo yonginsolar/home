@@ -7510,8 +7510,8 @@ function goToPendingMembers() {
   resetMemberPageAndFetch();
 }
 
-function openCapitalReturnManagement() {
-  switchTab('applications',{initialType:'governance',initialStatus:'pending',applicationView:'returns'});
+function openCapitalReturnManagement(initialStatus='pending') {
+  switchTab('applications',{initialType:'governance',initialStatus,applicationView:'returns'});
 }
 
 function isAdminMemberRuntimeModuleEnabled(moduleKey) {
@@ -14265,7 +14265,9 @@ async function initializeAdminMember() {
 
     // 3. 초기 탭 로드
     const initialTab = getInitialAdminMemberTab();
-    switchTab(initialTab, {
+    if (initialTab==='applications' && ADMIN_MEMBER_PAGE_SCOPE==='member_admin' && workEntry.get('sub')==='capital-returns') {
+        openCapitalReturnManagement('meeting');
+    } else switchTab(initialTab, {
         manualMemberList: initialTab === 'members' && workEntry.get('sub') === 'signup-pending',
         ...(initialTab==='applications'&&workEntry.get('sub')==='pending-all'?{initialType:'all',initialStatus:'pending'}:{})
     });
@@ -18067,6 +18069,11 @@ function renderAppList() {
 
     // 탭 필터링
     const list = g_apps.filter(item => {
+        if (g_app_view==='returns' && g_app_filter==='meeting') {
+            return (item.type==='reduction' && item.status==='pending')
+                || (item.status==='approved' && ['withdraw','reduction'].includes(item.type)
+                    && g_withdrawal_workflows.get(String(item.id))?.workflow_status==='refund_calculation_pending');
+        }
         if (g_app_view==='returns') return isReturnPaymentRow(item)
             && (g_app_filter==='all'||g_withdrawal_workflows.get(String(item.id)).workflow_status!=='refunded');
         const matchesType = g_app_type_filter === 'extra'
@@ -18514,17 +18521,23 @@ function filterAppType(mode) {
 // Apply the entry view and both filters before the one list request/rerender.
 function applyApplicationFilters({type=g_app_type_filter,status=g_app_filter,view=g_app_view}={}) {
     g_app_type_filter=['extra','governance','all'].includes(type)?type:'extra';
-    g_app_filter=status==='all'?'all':'pending';
     g_app_view=view==='returns'&&g_app_type_filter==='governance'?'returns':'applications';
     const returns=g_app_view==='returns';
+    g_app_filter=returns&&status==='meeting'?'meeting':status==='all'?'all':'pending';
+    const meeting=g_app_filter==='meeting';
     document.getElementById('tab-applications')?.toggleAttribute('data-return-view',returns);
+    document.getElementById('tab-applications')?.toggleAttribute('data-meeting-view',meeting);
     document.getElementById('applicationViewTitle').textContent=returns?'감자·탈퇴 관리':'업무 신청 현황';
-    document.getElementById('returnInstructions').textContent=returns
+    document.getElementById('returnInstructions').textContent=meeting?'감자·탈퇴 총회 의결 대기':returns
       ?(usesAdminMemberFullPayoutWorkflow()?'출자금 반환 지출결의 승인과 회계 연동 후 지급합니다.':'총회에서 확정한 미지급 건을 확인합니다.')
       :'감자·탈퇴 접수';
     const tabs = document.querySelectorAll('#app-status-tabs .nav-link');
-    tabs.forEach(t => t.classList.remove('active', 'fw-bold'));
-    tabs[g_app_filter==='pending'?0:1]?.classList.add('active','fw-bold');
+    tabs.forEach(t => {
+        const current=t.dataset.status===g_app_filter;
+        t.classList.toggle('active',current);
+        t.classList.toggle('fw-bold',current);
+        t.setAttribute('aria-pressed',String(current));
+    });
     document.querySelectorAll('#app-type-tabs .nav-link').forEach(tab => {
         tab.classList.remove('active', 'fw-bold');
         tab.classList.add('text-secondary');

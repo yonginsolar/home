@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.556
-Change: 2026-12-13 - 외부 소식 공개 상태 및 빈 사진·원문 표시 수정.
+Version: v1.0.557
+Change: 2026-12-15 - 홈에서 감자·탈퇴 관리의 총회 의결 대기로 바로 이동.
 -->
 <html lang="ko">
 <head>
@@ -20,7 +20,7 @@ Change: 2026-12-13 - 외부 소식 공개 상태 및 빈 사진·원문 표시 �
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.556';
+window.ADMIN_MEMBER_VERSION = 'v1.0.557';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.556';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v10.js?v=cf-e7a384c6c6fe2cea42eb56b0d4eb51bc" as="script" fetchpriority="high" integrity="sha384-FSoHrXkazgO89667dqHxnWOrpKNhjfeQQoUgSf5GU5pnXTGPOmc0/vOS2YtBoIk0" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v10.js?v=cf-1c08d75ef5de195fcc884f155d8f1b06" as="script" fetchpriority="high" integrity="sha384-wWUgyVAsoH9PDHLKK3kehU1QGpsXRzwGIcepoISzCQjybSVyVnfcBLJF9QrWjee9" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -165,8 +165,14 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.556';
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group > .menu-category {display:block;padding-inline:.35rem;font-size:max(var(--erp-reading-min,0px),.72rem);color:var(--erp-ui-ink-soft,#46556c);white-space:nowrap}
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:not(:has(#nav-notifications:not(.hidden))) > .member-notification-heading,
       body.erp-workspace .erp-local-navigation #member-local-menu .member-work-group:has(#nav-notifications:not(.hidden)) > #siteOpsCategory {display:none}
-      #tab-applications[data-return-view] :is(#app-type-tabs,#applicationProxyOpen,#intakeInstructions),
-      #tab-applications:not([data-return-view]) #returnExport {display:none!important}
+      #tab-applications[data-return-view] :is(#app-type-tabs,#applicationProxyOpen),
+      #tab-applications[data-return-view]:not([data-meeting-view]) #intakeInstructions,
+      #tab-applications:not([data-return-view]) :is(#returnExport,#app-meeting-tab),
+      #tab-applications[data-meeting-view] #returnExport {display:none!important}
+      @media (max-width:575.98px) {
+        body.erp-ui-v2 #tab-applications[data-return-view] #app-status-tabs {width:100%;display:grid;grid-template-columns:1.4fr 1fr 1fr}
+        body.erp-ui-v2 #tab-applications[data-return-view] #app-status-tabs .nav-link {padding:4px 2px;min-height:44px;width:100%;font-size:15px;word-break:keep-all}
+      }
       #tab-applications .erp-page-head {flex-wrap:wrap;gap:.5rem}
       #member-funds-work-tabs.nav {flex-wrap:wrap;align-items:center;gap:8px 12px;overflow:visible;min-width:0}
       #member-funds-work-tabs > .member-funds-group {display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%}
@@ -725,11 +731,14 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.556';
             </ul>
 
             <ul class="nav nav-tabs" id="app-status-tabs">
-                <li class="nav-item">
-                    <button class="nav-link active fw-bold" onclick="filterAppList('pending')">처리 대기중</button>
+                <li class="nav-item" id="app-meeting-tab">
+                    <button type="button" class="nav-link" data-status="meeting" onclick="filterAppList('meeting')">총회 의결 대기</button>
                 </li>
                 <li class="nav-item">
-                    <button class="nav-link text-secondary" onclick="filterAppList('all')">전체 이력</button>
+                    <button class="nav-link active fw-bold" data-status="pending" onclick="filterAppList('pending')">처리 대기중</button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link text-secondary" data-status="all" onclick="filterAppList('all')">전체 이력</button>
                 </li>
             </ul>
         </div>
@@ -5252,7 +5261,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.556';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="admin_member_assets_home_edit_v7.js?v=cf-2a2b0c80a9000ab34ea4e12587d6f51c" integrity="sha384-StN8W8AOIsuGop0BbDpqE0Y9g38vhekqW2JSKIJ5eTlwDn+WI0mqXTxWrJzVPB/B" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v10.js?v=cf-e7a384c6c6fe2cea42eb56b0d4eb51bc" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-FSoHrXkazgO89667dqHxnWOrpKNhjfeQQoUgSf5GU5pnXTGPOmc0/vOS2YtBoIk0" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v10.js?v=cf-1c08d75ef5de195fcc884f155d8f1b06" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-wWUgyVAsoH9PDHLKK3kehU1QGpsXRzwGIcepoISzCQjybSVyVnfcBLJF9QrWjee9" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

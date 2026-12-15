@@ -172,7 +172,6 @@
           href:plantHref(p,plants.can_edit),key:'plant-alert'});
       }
       if(meetings?.unsigned>0)pending.push({label:'의사록 미서명',count:meetings.unsigned,href:sign,key:'unsigned'});
-      if(m?.withdrawal_review>0)pending.push({label:'탈퇴 환급 산정 대기',count:m.withdrawal_review,href:members+'&tab=applications&sub=pending-all',key:'withdrawal'});
       if(data.setup?.pending_count>0)pending.push({label:'조합 설정 미등록 확인',count:data.setup.pending_count,run:tasks.setup.run,key:'setup'});
       for (const item of pending) {
         const interactive=!!(item.run||item.href);
@@ -227,7 +226,12 @@
           cardM.body.lastElementChild.append(badge('미전표 '+num(m.capital_unposted_count,'건'),'due'));
         detail(cardM.body,'이달 신규 가입',num(m.joined,'명'));
         detail(cardM.body,'이달 출자금 변동',signed(m.capital_delta,'원'),m.capital_delta>0?'increase':m.capital_delta<0?'decrease':'');
-        cardM.foot([Number.isFinite(m.staff)&&'재직 직원 '+num(m.staff,'명')]);
+        cardM.foot([
+          Number.isFinite(m.staff)&&'재직 직원 '+num(m.staff,'명'),
+          Number.isSafeInteger(m.meeting_pending)&&m.meeting_pending>0&&link(
+            '감자·탈퇴 총회 의결 대기 '+num(m.meeting_pending,'건'),
+            members+'&tab=applications&sub=capital-returns','hd-foot-link hd-meeting-pending')
+        ]);
         bottom.append(cardM.root);
       }
       if(plants&&Array.isArray(plants.list)) {
