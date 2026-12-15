@@ -1,4 +1,4 @@
-/* Approval Composer UX v2.0.0 — presentation & navigation helper only.
+/* Approval Composer UX v2.1.0 — presentation & navigation helper only.
  * No network calls, storage writes, authorization overrides, or business submission changes.
  * Mirrors native <select> / <input> controls so all existing approval.html logic and permissions stay authoritative.
  */
@@ -241,6 +241,7 @@
       adj: createOptionSlot('adj', '⚖️ 증액·감액', [adjEl]),
       rel: createOptionSlot('rel', '🔗 관련 품의서·원결재', [relEl]),
       inv: createOptionSlot('inv', '📦 재고 입고 반영', [invEl]),
+      budget: createOptionSlot('budget','예산 연결 (선택)',[$('abOption')]),
       proxy: createOptionSlot('proxy', '🔄 대리 상신', [proxyDetailsEl, proxyTargetEl]),
     };
 
@@ -266,11 +267,12 @@
         adj: isAvailable(adjEl),
         rel: isAvailable(relEl),
         inv: isAvailable(invEl),
+        budget: isExpense && !!$('abOption') && !$('abOption').hidden,
         proxy: isAvailable(proxyDetailsEl) && isNativeVisible(proxyWrapEl) && !isPermReq,
       };
 
       // Pre-filled/selected options reveal once; only a required related document stays open.
-      const values = {adj:adjActive, rel:relHasValue, inv:invChecked, proxy:proxyChecked};
+      const values = {budget:!!$('abPick')?.value,adj:adjActive, rel:relHasValue, inv:invChecked, proxy:proxyChecked};
       const required = available.rel && relEl?.dataset.approvalRelationRequired === 'true';
 
       // Dynamic label for #divRelDoc (e.g. '취소 대상 출장' / '원결재 찾기' / '관련 근거 (품의서)')
@@ -283,6 +285,7 @@
         adj: adjMode === 'increase' ? '증액' : adjMode === 'decrease' ? '감액' : '',
         rel: relHasValue ? '연결됨' : (isExpense && adjActive) ? '필수' : '',
         inv: invChecked ? '적용중' : '',
+        budget: available.budget && values.budget ? '연결됨' : '',
         proxy: proxyChecked ? '사용중' : '',
       };
 
@@ -353,7 +356,7 @@
     if ($('approvalTabNav')) {
       observer.observe($('approvalTabNav'), { attributes: true, attributeFilter: ['class'] });
     }
-    [adjEl, relEl, invEl, proxyDetailsEl, proxyWrapEl, $('relDocLabel')].filter(Boolean).forEach((el) => {
+    [$('abOption'), adjEl, relEl, invEl, proxyDetailsEl, proxyWrapEl, $('relDocLabel')].filter(Boolean).forEach((el) => {
       observer.observe(el, { attributes: true, attributeFilter: ['class', 'hidden', 'style', 'data-approval-relation-required'], childList: true, characterData: true, subtree: true });
     });
     for(const ancestor of new Set([...nativeAncestors.values()].flat())){

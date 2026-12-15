@@ -1,4 +1,4 @@
-/* v1.3.2 — keep each actual expense override scoped to its own checkbox. */
+/* v1.3.3 — keep each actual expense override scoped to its own checkbox. */
 (function () {
     'use strict';
     let active = null, activeExpenseClose = null, salaryActive = null, editing = false, draftOwner = '';
@@ -135,6 +135,29 @@
                         label.textContent=card?'카드 사용일':'실제 지출(이체)일';
                     };
                     window.CoopExpenseExecution.controls({doc, cards, section, check, draft, index, el, onInput:updateDateTitle});
+                }
+                const snap=doc.expense_snapshot||{};
+                if (!insurance && !snap.adjustment_type && options.projects?.length>1) {
+                    const project=el('select','form-select form-select-sm mt-1');
+                    const title=el('label','form-label d-block mt-2','회계 구분 · 발전소');
+                    for(const site of options.projects)project.add(new Option(site.name,site.name));
+                    const pick=()=>{const v=options.projects[project.selectedIndex];draft.project=v.name;draft.site=v.site;};
+                    const i=options.projects.findIndex(s=>s.name===draft.project && s.site===draft.site);
+                    project.selectedIndex=i<0?0:i;
+                    pick();project.addEventListener('change',pick);
+                    title.append(project);section.append(title);
+                } else {delete draft.site; delete draft.project;}
+                const account=snap.budget_item_id||(snap.items?.length===1&&snap.items[0].account_type==='비용'?snap.items[0].account:'');
+                if(options.hint&&account){
+                    const hint=el('div','small mt-2');
+                    hint.dataset.budgetHint='';hint.setAttribute('role','status');section.append(hint);
+                    const refresh=()=>{
+                        const x=managed&&draft.execution;
+                        const value=x?.different?Number(window.ERPNumberInput.raw(x.amount||'')):Number(doc.amount);
+                        options.hint(hint,date.value,'expense',account,check.checked&&value>0?value:0,doc.id);
+                    };
+                    section.addEventListener('input',refresh);section.addEventListener('change',refresh);
+                    if(check.checked)queueMicrotask(refresh);
                 }
                 if (prepaid) section.append(el('p', 'small text-muted mt-2 mb-0', '선지출은 승인된 문서에 기재한 날짜를 사용합니다.'));
                 const clearWarning=()=>{
@@ -318,5 +341,5 @@
             ui.modal.show();
         } catch (error) { editing = false; if (ui) ui.root.remove(); window.showAlert('날짜 수정 확인', error.message); }
     }
-    window.CoopPaymentDates = { version: '1.3.2', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
+    window.CoopPaymentDates = { version: '1.3.3', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
 })();
