@@ -613,3 +613,24 @@ dialog.ab-modal{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:m
  body.ab-print .ab-modal .ab-table{font-size:9pt;overflow:visible}
  body.ab-print .ab-modal tr{break-inside:avoid}
 }
+
+.ab-import .ab-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ab-import .ab-row{display:grid;align-items:center;grid-template-columns:84px minmax(0,1fr) minmax(140px,32%);gap:12px;padding:10px;border-top:1px solid var(--line)}
+.ab-import .ab-row>div:last-child,.ab-import .ab-row [data-number-group]{text-align:right}
+.ab-import .ab-head{background:var(--soft);font-weight:700;border-radius:9px 9px 0 0}
+.ab-import .ab-head span:last-child{text-align:right}
+.ab-import .ab-done{color:var(--erp-ui-muted,#52657b)}
+.ab-import .ab-invalid{background:#fff3e5}
+.ab-import .ab-row label{cursor:pointer;display:flex;gap:8px;align-items:center;min-height:42px}
+.ab-import .ab-row .form-check-input{float:none;margin:0}
+.ab-import footer{position:sticky;bottom:0;background:white;padding:10px 0}
+.ab-import #abImportNote:not(:empty){margin:10px 0 0;color:#805315}
+@media(max-width:600px){
+ .ab-import .ab-head{display:none}
+ .ab-import .ab-row{grid-template-columns:66px minmax(0,1fr);gap:5px;padding:10px 0}
+ .ab-import .ab-row>div:last-child{grid-column:2}
+ .ab-import .ab-row input.form-control{min-height:44px}
+}
+
+.ab-import #abBookletBody summary{padding:12px 0;color:var(--erp-ui-accent,#225a80);font-weight:700}
+.ab-import #abBookletBody canvas{width:100%;height:auto}

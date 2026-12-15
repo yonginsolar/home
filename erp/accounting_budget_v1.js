@@ -1,4 +1,4 @@
-/* 회계 관리 · 예산 및 발전소 손익 1.0.1 — loaded by intent, no timers or persistence. */
+/* 회계 관리 · 예산 및 발전소 손익 1.1.0 — loaded by intent, no timers or persistence. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
@@ -26,7 +26,7 @@
  const root=()=>$(view),body=()=>root()?.querySelector('.ab-body');
  function close(force=false){
    if(!force&&(busy||changed&&!confirm('입력한 예산 변경을 취소할까요?')))return false;
-   if(popup){popup.close();popup.remove();popup=null;}
+   if(popup){popup.cleanup?.();popup.close();popup.remove();popup=null;}
    changed=false;busy=false;return true;
  }
  function clear(){
@@ -87,7 +87,7 @@
    const head=income?['수입(매출) 항목 · 연결 계정과목','당초 목표','추경 조정','연간 목표','실제 매출·수입','남은 목표액','목표 달성률']:
      ['지출 예산 항목 · 연결 계정과목','본예산','추경·전용','확정 예산','실제 집행액','결재 진행액','가용 잔액','집행률'];
    segment();
-   $('abActions').innerHTML=(data.editable?btn('+ 항목 추가','add','',true)+(items.length?btn(income?'추경(총회)':'추경(총회) · 전용(이사회)','adjust'):''):'')+
+   $('abActions').innerHTML=(data.editable?btn('총회 자료집 불러오기','booklet','',!data.items.length)+btn('+ 항목 추가','add','',!!data.items.length)+(items.length?btn(income?'추경(총회)':'추경(총회) · 전용(이사회)','adjust'):''):'')+
       (data.items.length?btn('총회·결산용 표','print'):'');
    body().innerHTML=(un.length?`<div class="ab-alert">예산 미연결 계정 ${un.length}건 · ${esc(un[0].account)} ${won(un[0].total)}${un.length>1?' 외':''} (집계 제외)
       ${data.editable&&items.length?btn('예산 항목에 연결','map'):''}
@@ -183,6 +183,327 @@
      if(e.code==='PT409')err.insertAdjacentHTML('beforeend',btn('최신 예산 확인','reload'));
    }
  }
+ // Read only explicitly dated, unit-labelled, totalled tables. Numbers in the basis column are not money cells.
+ function bookletPage(items,page,period){
+   const clean=s=>s.normalize('NFKC').replace(/\s/g,'');
+   const lines=[];
+   for(const item of items.filter(t=>t.str?.replace(/[\s\x00-\x1F]/g,'')).sort((a,b)=>b.transform[5]-a.transform[5])){
+     const [x,y]=item.transform.slice(4);
+     let l=lines.at(-1);
+     if(!l||l.y-y>Math.min(3.5,Math.abs(item.height)*.4))lines.push(l={y,cells:[]});
+     l.cells.push({x,end:x+item.width,s:item.str.replace(/[\x00-\x1F]/g,' ').trim()});
+   }
+   for(const l of lines){
+     l.cells.sort((a,b)=>a.x-b.x);
+     l.text=clean(l.cells.map(c=>c.s).join(''));
+   }
+   const tables=[];
+   let dated=false,unit=0,side='',table=null;
+   const ambiguous=()=>{throw Error('BOOKLET_TABLE');};
+   const amountCell=str=>{
+     const s=clean(str).replace(/원$/,'');
+     if(!/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(s))ambiguous();
+     const n=Number(s.replaceAll(',',''))*unit;
+     if(!Number.isSafeInteger(n))ambiguous();
+     return n;
+   };
+   for(const {text:t,cells} of lines){
+     if(!table){
+       const match=t.match(/((?:19|20)\d\d)년(?:도)?(?:수지|사업|세입세출|수입|지출|일반회계|본)?예산/);
+       if(match){dated=Number(match[1])===period;side='';}
+       if(!dated)continue;
+       const u=t.match(/단위[:：]?(백만원|천원|원)/);
+       if(u)unit=({원:1,천원:1000,백만원:1000000})[u[1]];
+       if(/^(?:\d+[.)]?)?(?:수입|세입)예산/.test(t))side='revenue';
+       if(/^(?:\d+[.)]?)?(?:지출|세출)예산/.test(t))side='expense';
+       if(!side||!/^항목(?:산출근거|산출내역)?금액$/.test(t))continue;
+       if(!unit)ambiguous();
+       let pos=0;
+       const cols=[[],[],[]];
+       for(const c of cells){
+         const len=clean(c.s).length;
+         cols[pos<2?0:pos>=t.length-2?2:1].push(c);
+         pos+=len;
+       }
+       const mid=a=>(a[0].x+a.at(-1).end)/2;
+       if(!cols[0].length||!cols[2].length)ambiguous();
+       const left=mid(cols[0]),right=mid(cols[2]),basis=cols[1].length?mid(cols[1]):null;
+       table={rows:[],sum:0,split:basis?left+(basis-left)*.35:(left+right)/2,amount:basis?(basis+right)/2:(left+right)/2};
+       continue;
+     }
+     const parts=[[],[],[]];
+     for(const c of cells)parts[c.x>=table.amount?2:c.x<table.split?0:1].push(c.s);
+     const [name,basis,raw]=parts.map(c=>c.join(' ').trim());
+     const total=/^(수입|세입|지출|세출)?(?:합계|총계)$/.exec(clean(name+basis));
+     if(total){
+       if(total[1]&&/수입|세입/.test(total[1])!==(side==='revenue'))ambiguous();
+       if(!table.rows.length||amountCell(raw)!==table.sum)ambiguous();
+       tables.push({type:side,rows:table.rows,page});
+       side='';table=null;continue;
+     }
+     if(!name||name.length>120||/소계|합계|총계/.test(clean(name))||!raw)ambiguous();
+     const base=amountCell(raw);
+     table.sum+=base;
+     if(!Number.isSafeInteger(table.sum))ambiguous();
+     table.rows.push({key:side+':'+page+':'+(table.rows.length+1),name,type:side,base,basis:basis.slice(0,500)});
+   }
+   if(table)ambiguous();
+   return tables;
+ }
+
+ const pdfBase='/shared/vendor/pdfjs/';
+ let pdfModule;
+ function budgetPdfLibrary(){
+   if(pdfModule)return pdfModule;
+   const path=pdfBase+'pdf.mjs?v=cf-495588717f62303a839e91a5343deebf';
+   pdfModule=new Promise((resolve,reject)=>{
+     const tag=document.createElement('link');
+     tag.rel='modulepreload';tag.href=path;tag.integrity='sha384-0OgWHZfXor+qczHagCPClXPhU5PNRmQHN/nLlm+WoS1ia5Q91mavvN5QmkBVNq6F';
+     tag.crossOrigin='anonymous';
+     const timer=setTimeout(()=>finish(false),15000);
+     function finish(ok){
+       clearTimeout(timer);tag.remove();tag.onload=tag.onerror=null;
+       if(ok)resolve(import(path));else reject(Error('PDF_MODULE'));
+     }
+     tag.onload=()=>finish(true);tag.onerror=()=>finish(false);
+     document.head.append(tag);
+   }).catch(e=>{pdfModule=null;throw e;});
+   return pdfModule;
+ }
+ function pdfReviewJob(){
+   const controller=new AbortController(),{signal}=controller;
+   let task,port,worker,doc,url,rendering;
+   const stop=()=>{
+     if(signal.aborted)return;
+     controller.abort();rendering?.cancel();
+     task?.destroy().catch(()=>{});worker?.destroy();port?.terminate();
+     if(url)URL.revokeObjectURL(url);
+     doc=null;
+   };
+   async function read(s,period){
+     if(!(Number(s.size)>0&&Number(s.size)<=25*1024*1024))throw Error('PDF_SIZE');
+     const [lib,script,result]=await Promise.all([
+       budgetPdfLibrary(),
+       fetch(pdfBase+'pdf.worker.mjs?v=cf-f2870db902eaff8397442c912b694599',{
+         integrity:'sha384-AzcYX25yPL+RXO1exGVxYnTOllKYsHH8WoZX+n+Z+Cekli52UJoV4i8f2nC9LwEL',signal
+       }).then(r=>{if(!r.ok)throw Error('PDF_MODULE');return r.blob();}),
+       _supabase.storage.from('attachments').download(s.path,{cacheNonce:s.version},{signal,cache:'no-store'})
+     ]);
+     signal.throwIfAborted();
+     if(result.error||!result.data||result.data.size!==Number(s.size))throw Error('PDF_FILE');
+     const bytes=await result.data.arrayBuffer();
+     signal.throwIfAborted();
+     url=URL.createObjectURL(script);
+     port=new Worker(url,{type:'module'});
+     worker=lib.PDFWorker.create({port});
+     const root=location.origin+pdfBase;
+     task=lib.getDocument({data:new Uint8Array(bytes),worker,enableXfa:false,isEvalSupported:false,
+       cMapUrl:root+'cmaps/',cMapPacked:true,standardFontDataUrl:root+'standard_fonts/',wasmUrl:root+'wasm/'});
+     task.onPassword=()=>task.destroy().catch(()=>{});
+     doc=await task.promise;
+     if(doc.numPages>200)throw Error('PDF_SIZE');
+     const tables=[];
+     for(let i=1;i<=doc.numPages;i++){
+       signal.throwIfAborted();
+       const pg=await doc.getPage(i);
+       const {items}=await pg.getTextContent();
+       tables.push(...bookletPage(items,i,period));
+       pg.cleanup();
+     }
+     if(tables.length!==2||new Set(tables.map(t=>t.type)).size!==2)throw Error('BOOKLET_TABLE');
+     return {rows:tables.flatMap(t=>t.rows),pages:[...new Set(tables.map(t=>t.page))]};
+   }
+   async function render(page,canvas){
+     const pg=await doc.getPage(page);
+     signal.throwIfAborted();
+     const rect=pg.getViewport({scale:1});
+     const viewport=pg.getViewport({scale:Math.min(1550/rect.width,2250/rect.height)});
+     canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+     rendering=pg.render({canvas,viewport});
+     await rendering.promise;
+   }
+   return {read,render,stop};
+ }
+
+ function openBooklet(){
+   if(!data?.editable||!visible())return;
+   let source,snapshot,request,review,loading=false;
+   const box=sheet(year+'년 총회 자료집 불러오기',
+     '<div id="abBookletPick"></div><div id="abBookletBody" aria-live="polite"></div>',()=>{submit();},'선택 항목 저장');
+   if(!box)return;
+   box.classList.add('ab-import');
+   let job,timer;
+   const reset=box.cleanup=()=>{clearTimeout(timer);job?.stop();job=null;};
+   const panel=$('abBookletBody'),pick=$('abBookletPick'),error=box.querySelector('.ab-error'),go=box.querySelector('[type=submit]');
+   const active=()=>live()&&box===popup&&view==='tabBudget';
+   const status=(msg,retry=false)=>{
+     go.hidden=true;
+     panel.innerHTML=note(esc(msg)+(retry?' '+btn('다시 확인','retry-import'):''));
+   };
+   const choose=async()=>{
+     if(!active()||loading)return;
+     reset();loading=true;error.textContent='';source=null;review=null;
+     pick.replaceChildren();status('총회 자료집을 확인하고 있습니다…');
+     try{
+       const result=await api.read('erp_budget_booklets',{p_year:year});
+       if(!active())return;
+       snapshot=result;
+       if(!result.sources.length)return status(year+'년 불러올 수 있는 총회 예산표가 없습니다.');
+       if(result.sources.length===1)return show(result.sources[0]);
+       pick.innerHTML=label('총회 자료집',select('abImportSource',[['','자료집 선택'],...result.sources.map((s,i)=>[i,sourceName(s)])],''));
+       $('abImportSource').onchange=e=>{
+         if(changed&&!confirm('검토 중인 변경을 취소하고 다른 자료집을 선택할까요?')){
+           e.target.value=String(snapshot.sources.indexOf(source));return;
+         }
+         changed=false;show(result.sources[e.target.value]);
+       };
+       panel.replaceChildren();
+     }catch(e){if(active())status(e.code==='42501'?'회계 수정 권한을 확인해 주세요.':'자료집을 불러오지 못했습니다.',e.code!=='42501');}
+     finally{loading=false;}
+   };
+   const sourceName=s=>[s.title,s.date,s.kind==='pdf'?'PDF '+s.file:'',s.draft?'작성 중':''].filter(Boolean).join(' · ');
+
+   function show(s){
+     reset();
+     source=s;review=null;request=null;error.textContent='';go.hidden=true;panel.replaceChildren();
+     if(!s)return;
+     if(s.kind!=='pdf')return populate(s);
+     status('자료집 PDF에서 '+year+'년 예산표와 합계를 확인하고 있습니다…');
+     const current=job=pdfReviewJob();
+     timer=setTimeout(()=>{
+       if(active()&&job===current){reset();status('자료집 확인 시간이 초과되었습니다.',true);}
+     },25000);
+     current.read(s,year).then(result=>{
+       if(!active()||job!==current)return;
+       clearTimeout(timer);populate({...s,...result});
+     }).catch(e=>{
+       if(!active()||job!==current)return;
+       reset();
+       if(e.message==='BOOKLET_TABLE')return status(year+'년 수입·지출 예산표와 합계를 확인할 수 없습니다. 원문을 확인하고 항목을 직접 추가해 주세요.');
+       if(e.message==='PDF_SIZE')return status('25MB 이하, 200쪽 이내의 자료집을 선택해 주세요.');
+       status('자료집 PDF를 읽지 못했습니다.',true);
+     });
+   }
+   function populate(s){
+     if(!s.rows?.length)return status('불러올 수 있는 항목이 없습니다.');
+     const title=pick.childElementCount?'':'<strong>'+esc(sourceName(s))+'</strong>';
+     const fields=s.rows.map((x,i)=>{
+       const inc=x.type==='revenue',side=inc?'수입':'지출',name=String(x.name||'').trim(),
+        base=/^\d+$/.test(x.base)&&Number.isSafeInteger(Number(x.base))?Number(x.base):'';
+       const old=snapshot.existing.find(o=>o.type===x.type&&((o.booklet===s.key&&o.line===x.key)||o.name===name));
+       const title=side+' '+(i+1),label=title+' '+name;
+       const flag=old?'<small>'+(old.base===base?'이미 등록':'기존 '+won(old.base))+' · 제외</small>':'';
+       return '<div class="ab-row'+(old?' ab-done':'')+'"><label><input type="checkbox" class="form-check-input" aria-label="'+esc(label)+' 선택" '+
+         (old?'disabled':'checked')+'> '+side+'</label><div>'+
+         (old?esc(name):field('abLine'+i,name,120).replace('<input','<input aria-label="'+title+' 항목명"'))+
+         (x.basis?'<small>'+esc(x.basis)+'</small>':'')+'</div><div>'+
+         (old?won(base):money('abCash'+i,base).replace('<input','<input aria-label="'+title+' 금액"'))+flag+'</div></div>';
+     });
+     panel.innerHTML=title+'<div class="ab-summary"><div>수입(매출) 목표<strong id="abSumIn"></strong></div><div>지출 예산<strong id="abSumOut"></strong></div></div>'+
+       '<div class="ab-grid"><div class="ab-row ab-head"><span>선택</span><span>항목</span><span>금액 (원)</span></div>'+
+       fields.join('')+'</div><p id="abImportNote" role="status"></p>';
+     if(s.pages){
+       const current=job;
+       for(const page of s.pages){
+         const original=document.createElement('details');
+         original.innerHTML='<summary>PDF '+page+'쪽 원문 보기</summary>';
+         original.addEventListener('toggle',async()=>{
+           if(!original.open||original.childElementCount>1||job!==current||!active())return;
+           const canvas=document.createElement('canvas');
+           original.append(canvas);
+           try{await current.render(page,canvas);}
+           catch{if(active()&&job===current)canvas.replaceWith('원문을 표시할 수 없습니다.');}
+         });
+         panel.querySelector('.ab-grid').before(original);
+       }
+     }
+     review=Array.from(panel.querySelectorAll('.ab-row:not(.ab-head)')).map((row,i)=>({entry:s.rows[i],check:row.querySelector('[type=checkbox]'),row,i}));
+     refreshTotals();
+   }
+   function refreshTotals(){
+     if(!review||busy||request)return;
+     const chosen=[],seen=new Set(),sums={revenue:0,expense:0},invalid=new Set();
+     let issue='';
+     for(const {entry:x,row,check,i} of review){
+       if(check.disabled)continue;
+       const line=$('abLine'+i),cash=$('abCash'+i);
+       row.classList.remove('ab-invalid');line.disabled=cash.disabled=!check.checked;
+       if(!check.checked)continue;
+       const name=line.value.trim(),key=x.type+'|'+name;
+       let base;
+       try{base=amount('abCash'+i);}catch{base=null;}
+       if(base===null||!Number.isSafeInteger(base+sums[x.type])){
+         issue='선택한 항목에 0원 이상의 정수 금액을 입력해 주세요.';invalid.add(x.type);row.classList.add('ab-invalid');
+       }else sums[x.type]+=base;
+       if(!name||name.length>120||seen.has(key)||snapshot.existing.some(e=>e.type===x.type&&e.name===name)){
+         issue=name?'기존 항목과 겹치지 않도록 항목명을 확인해 주세요.':'선택한 항목의 이름을 입력해 주세요.';row.classList.add('ab-invalid');
+       }
+       seen.add(key);chosen.push({key:x.key,type:x.type,name,base});
+     }
+     $('abSumIn').textContent=invalid.has('revenue')?'—':won(sums.revenue);
+     $('abSumOut').textContent=invalid.has('expense')?'—':won(sums.expense);
+     const all=review.every(x=>x.check.disabled);
+     $('abImportNote').textContent=issue||(all?'모든 항목이 이미 등록되어 있습니다.':!chosen.length?'저장할 항목을 선택해 주세요.':'');
+     go.hidden=all;go.disabled=!!issue||!chosen.length;go.textContent='선택 '+chosen.length+'건 저장';
+     return go.disabled?null:chosen;
+   }
+
+   function block(state){
+     busy=state;box.querySelectorAll('#abBookletPick select,#abBookletBody input').forEach(n=>{
+       if(state&&!n.disabled){n.dataset.locked='';n.disabled=true;}
+       else if(!state&&n.dataset.locked===''){delete n.dataset.locked;n.disabled=false;}
+     });
+     go.disabled=state;
+   }
+   async function submit(){
+     if(!active()||!visible()||busy)return;
+     if(request)return checkReceipt();
+     const rows=refreshTotals();
+     if(!rows)return;
+     request=crypto.randomUUID();
+     block(true);error.textContent='저장 중…';
+     try{
+       await api.read('erp_budget_import_booklet',{p_year:year,p_revision:snapshot.revision,p_request:request,
+         p_source:source.key,p_version:source.version,p_rows:rows},true);
+       if(active()){close(true);await refresh();}
+     }catch(e){
+       if(!active())return;
+       if(!['PT409','23505','42501','22023','23514'].includes(e.code))return checkReceipt();
+       busy=false;request=null;
+       if(e.code==='42501'){close(true);await refresh();return;}
+       if(['PT409','23505'].includes(e.code)){
+         go.hidden=true;
+         error.innerHTML='예산 또는 자료집이 변경됐습니다. '+btn('최신 내용 확인','retry-import');return;
+       }
+       block(false);error.textContent='선택한 항목명과 금액을 확인해 주세요.';
+     }
+   }
+   async function checkReceipt(){
+     busy=true;go.disabled=true;error.textContent='저장 결과 확인 중…';
+     try{
+       const r=await api.read('erp_budget_booklets',{p_year:year,p_request:request});
+       if(!active())return;
+       if(r.received===true){close(true);await refresh();return;}
+       if(r.received!==false)throw Error('unknown');
+       request=null;block(false);refreshTotals();
+       error.textContent='저장되지 않았습니다. 내용을 확인하고 다시 저장해 주세요.';
+     }catch(e){
+       if(!active())return;
+       if(e.code==='42501'){close(true);await refresh();return;}
+       busy=false;go.disabled=false;go.textContent='저장 결과 확인';error.textContent='저장 여부를 확인하지 못했습니다.';
+     }
+   }
+   box.addEventListener('click',e=>{
+     if(e.target.closest('[data-do="retry-import"]')&&!busy&&(!changed||confirm('검토 중인 변경을 취소하고 다시 불러올까요?'))){
+       changed=false;choose();
+     }
+   });
+   panel.addEventListener('input',refreshTotals);
+   panel.addEventListener('change',refreshTotals);
+   box.oninput=e=>{if(panel.contains(e.target))changed=true;};
+   choose();
+ }
+
  function itemEditor(a){
    const editable=data.editable, inc=type==='revenue';
    const blocked=new Set(data.items.filter(i=>i!==a).flatMap(i=>i.accounts));
@@ -279,6 +600,7 @@
    if(!data)return;
    const a=data.items?.find(x=>x.id===id),adj=data.adjustments?.find(x=>x.id===id);
    switch(op){
+    case 'booklet':return openBooklet();
     case 'print':return report();
     case 'output':
      document.body.classList.add('ab-print');
