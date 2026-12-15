@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.4
+Version: v1.2.5
+Change: 2026-12-15 - 작업 유형과 업무 영역을 서버에서 함께 분류.
 Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
 -->
 <html lang="ko">
@@ -16,7 +17,7 @@ Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.2.4 | audit_logs.html');</script>
+  <script>console.log('[Version] v1.2.5 | audit_logs.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -61,7 +62,14 @@ Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
     .audit-action-note { display: block; white-space: pre-line; margin-top: .2rem; font-size: max(var(--erp-reading-min,0px),.875em); }
     .audit-area-filter {display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
     .audit-area-filter select {width:auto;max-width:100%}
+    .audit-area-filter :is(select,label) {font-size:max(15px,1rem);word-break:keep-all}
+    .audit-area-filter select {min-height:40px}
     #auditFilterDisclosure { display: none; }
+    @media (max-width:575px) {
+      body.erp-page-audit .audit-area-filter {display:grid;grid-template-columns:auto minmax(0,1fr)}
+      body.erp-page-audit .audit-area-filter select {width:100%;min-height:44px}
+      .audit-area-filter .form-check {grid-column:1/-1}
+    }
     @media (max-width: 575px) {
       body.erp-page-audit { padding: 8px; }
       body.erp-unified.erp-page-audit .main-container { padding: 12px !important; }
@@ -126,6 +134,14 @@ Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
       <div class="small text-muted mt-2" id="sourceHint"></div>
     </form>
     <div class="audit-area-filter mb-2">
+      <label for="filterKind" class="small fw-semibold">작업 유형</label>
+      <select class="form-select form-select-sm" id="filterKind" data-erp-query-control>
+        <option value="">전체</option>
+        <option value="read">단순 조회</option>
+        <option value="work" selected>업무 처리</option>
+        <option value="export">출력·반출</option>
+        <option value="notice">알림·시스템</option>
+      </select>
       <label for="filterArea" class="small fw-semibold">업무 영역</label>
       <select class="form-select form-select-sm" id="filterArea" data-erp-query-control><option value="">전체</option></select>
       <div class="form-check ms-sm-2">
@@ -291,18 +307,19 @@ async function auditReadResult(query, request) {
 }
 
 function auditFilterValues() {
-  return ['filterSource','filterStart','filterEnd','filterAction','filterActor','filterArea']
+  return ['filterSource','filterStart','filterEnd','filterAction','filterActor','filterArea','filterKind']
     .map(id => document.getElementById(id).value).concat(document.getElementById('filterHideSystem').checked);
 }
 
 function updateAuditFilterSummary() {
   const summary = document.getElementById('auditFilterSummary');
   if (!auditAppliedFilter) { summary.textContent = ''; summary.hidden = true; return; }
-  const [source, start, end, action, actor, area] = JSON.parse(auditAppliedFilter);
+  const [source, start, end, action, actor, area, kind] = JSON.parse(auditAppliedFilter);
   const label = {erp:'ERP 로그',admin:'플랫폼 변경',all:'전체 로그'}[source] || '전체 로그';
   const period = start || end ? `${start || '처음'} ~ ${end || '현재'}` : '';
   const areaLabel = ErpAuditLabels.areas.find(([id]) => id === area)?.[1];
-  summary.textContent = [label, areaLabel, period, action.trim() && '작업 ' + action.trim(), actor.trim() && '실행자 ' + actor.trim()].filter(Boolean).join(' · ');
+  const kindLabel = document.querySelector('#filterKind option[value="'+kind+'"]')?.textContent;
+  summary.textContent = [label, kindLabel, areaLabel, period, action.trim() && '작업 ' + action.trim(), actor.trim() && '실행자 ' + actor.trim()].filter(Boolean).join(' · ');
   summary.hidden = false;
 }
 
@@ -443,7 +460,7 @@ function auditFiltersChanged() {
 document.getElementById('auditSearchForm').addEventListener('input', auditFiltersChanged);
 document.getElementById('auditSearchForm').addEventListener('change', auditFiltersChanged);
 for (const [key,label] of ErpAuditLabels.areas) document.getElementById('filterArea').add(new Option(label,key));
-for (const id of ['filterArea','filterHideSystem']) {
+for (const id of ['filterKind','filterArea','filterHideSystem']) {
   document.getElementById(id).addEventListener('change', () => {
     auditFiltersChanged();
     if (auditBootReady) void loadLogs(true);
@@ -479,6 +496,7 @@ function resetFilters() {
   document.getElementById('filterEnd').value = '';
   document.getElementById('filterAction').value = '';
   document.getElementById('filterActor').value = '';
+  document.getElementById('filterKind').value = 'work';
   document.getElementById('filterArea').value = '';
   document.getElementById('filterHideSystem').checked = true;
   updateSourceHint();
@@ -520,33 +538,11 @@ function loadLogs(reset, options = {}) {
   return request;
 }
 
-async function readAuditChunk(params, owner, request, isCurrent) {
-  let result = await auditReadResult(_supabase.rpc('erp_get_audit_logs_named_v1', params), request);
-  if (!isCurrent()) return [];
-  if (result.error?.code === 'PGRST202') result = await auditReadResult(_supabase.rpc('erp_get_audit_logs_unified', params), request);
-  if (!isCurrent()) return [];
-  if (!result.error) {
-    if (!Array.isArray(result.data)) throw Error('AUDIT_LIST_UNAVAILABLE');
-    return result.data;
-  }
-  const error = result.error;
-  if (error.code === '42501') throw error;
-  if (error.code !== 'PGRST202' && !String(error.message || '').includes('erp_get_audit_logs_unified')) throw error;
-  if (params.p_source === 'admin') throw new Error('AUDIT_UNIFIED_READ_UNAVAILABLE');
-  if (!await auditReadAuthorized(owner, request)) throw {code:'42501'};
-  if (!isCurrent()) return [];
-  let query = _supabase.from('erp_audit_logs').select('*').eq('coop_id', owner.coopId)
-    .order('created_at', {ascending:false}).order('id', {ascending:false});
-  if (params.p_start) query = query.gte('created_at', params.p_start);
-  if (params.p_end) query = query.lte('created_at', params.p_end);
-  if (params.p_action) query = query.ilike('action', `%${params.p_action}%`);
-  if (params.p_actor) query = query.or(`actor_name.ilike.%${params.p_actor}%,actor_emp_id.ilike.%${params.p_actor}%`);
-  const {data,error:legacyError} = await auditReadResult(query.range(params.p_offset,params.p_offset+params.p_limit-1),request);
-  if (legacyError) throw legacyError;
-  if (!Array.isArray(data)) throw Error('AUDIT_LIST_UNAVAILABLE');
-  return data.map(r=>({source:'ERP',created_at:r.created_at||null,
-    actor:`${r.actor_name||''}${r.actor_emp_id?` (${r.actor_emp_id})`:''}`.trim(),
-    action:r.action||'',summary:r.summary||'',entity_type:r.entity_type||'',entity_id:r.entity_id||'',ip_address:''}));
+async function readAuditChunk(params, request) {
+  const {data,error}=await auditReadResult(_supabase.rpc('erp_get_audit_logs_filtered_v2', params),request);
+  if(error) throw error;
+  if(!Array.isArray(data)) throw Error('AUDIT_LIST_UNAVAILABLE');
+  return data;
 }
 
 async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHidden, request) {
@@ -554,7 +550,7 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
   document.getElementById('btnMore').disabled = true;
   document.getElementById('logBody').setAttribute('aria-busy','true');
   try {
-  const [source, start, end, action, actor, area, hideSystem] = JSON.parse(filterKey);
+  const [source, start, end, action, actor, area, kind, hideSystem] = JSON.parse(filterKey);
   if (start && end && start > end) {
     auditReadRefreshNeeded = false;auditAwaitingSearch = true;
     auditReadState('종료일은 시작일과 같거나 이후여야 합니다.');
@@ -570,22 +566,12 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
     p_actor: safeActor || null,
     p_source: source || 'all',
     p_offset: offset,
-    p_limit: pageSize
+    p_kind: kind, p_area: area, p_hide_system: hideSystem,
+    p_limit: pageSize+1
   };
-  const list = [];
-  let cursor = offset, hasMore = true;
-  // The existing RPC has no category argument. Count scanned source rows, not rendered rows.
-  for(let scans=0;scans<4&&hasMore&&list.length<pageSize;scans++){
-    const chunk=await readAuditChunk({...params,p_offset:cursor},owner,request,isCurrent);
-    if(!isCurrent())return;
-    let consumed=0;
-    while(consumed<chunk.length&&list.length<pageSize){
-      const row=chunk[consumed++];
-      if(ErpAuditLabels.matches(row,area,hideSystem))list.push(row);
-    }
-    cursor+=consumed;
-    hasMore=consumed<chunk.length||chunk.length>=pageSize;
-  }
+  const rows=await readAuditChunk(params,request);
+  const list=rows.slice(0,pageSize);
+  const hasMore=rows.length>pageSize, cursor=offset+list.length;
   if (!isCurrent()) return;
   if (!await auditReadAuthorized(owner, request)) {
     if (isCurrent()) {
@@ -608,7 +594,7 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
   auditNextOffset = cursor;
   auditReadRefreshNeeded = false;
   auditHasMore = hasMore;
-  auditReadState(!cachedLogs.length&&hasMore?'확인한 기록에 일치하는 항목이 없습니다. 더보기로 이어서 확인할 수 있습니다.':`${cachedLogs.length}건 표시`);
+  auditReadState(`${cachedLogs.length}건 표시`);
   } catch (error) {
     if (!isCurrent()) return;
     auditReadRefreshNeeded = false;auditAwaitingSearch = true;
@@ -646,12 +632,14 @@ function renderLogs(list, reset) {
     const summary = String(log.summary || '').trim();
     const entityType = String(log.entity_type || '').trim();
     const entityId = String(log.entity_id || '').trim();
-    appendAuditSimpleCells(tr, created, actor, action, summary, sourceRaw, log.display_actor_name, entityType);
+    const type = Array.from(document.getElementById('filterKind').options).find(o=>o.value===log.activity_kind)?.textContent || '미분류';
+    const prefix = document.getElementById('filterKind').value ? '' : type+' · ';
+    appendAuditSimpleCells(tr, created, actor, action, summary, sourceRaw, log.display_actor_name, entityType, prefix);
     const cells = [
       sourceLabel,
       created,
       actor,
-      ErpAuditLabels.describeAction(action,entityType),
+      prefix+ErpAuditLabels.describeAction(action,entityType),
       summary,
       ErpAuditLabels.describeEntity(entityType,action),
       entityId
@@ -672,7 +660,7 @@ function renderLogs(list, reset) {
 const auditActionsWithNote = new Set(['approval.submit','approval.process','approval.cancel','accounting.delete',
   'hr.durunuri.eligibility_update','hr.employee.delete_permanent']);
 
-function appendAuditSimpleCells(row, created, actor, action, summary, source, displayActorName, entity) {
+function appendAuditSimpleCells(row, created, actor, action, summary, source, displayActorName, entity, prefix) {
   const cell = () => {
     const td = document.createElement('td');
     td.className = 'audit-simple-only';
@@ -696,7 +684,7 @@ function appendAuditSimpleCells(row, created, actor, action, summary, source, di
   cell().textContent = person || (actor ? '이름 미기록' : '실행자 미기록');
   const work = cell();
   const label = ErpAuditLabels.describeAction(action,entity);
-  work.textContent = label;
+  work.textContent = prefix+label;
   if(action)work.title=action;
   if(entity){
     const target=document.createElement('span');

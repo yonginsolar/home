@@ -2,10 +2,10 @@
 (() => {
   'use strict';
   const groups = [
-    ['screen','화면·소개',[['sections','표시 영역·순서'],['home-settings','메인 화면'],['about','조합 소개'],['legal','가입 안내·약관']]],
+    ['screen','화면·소개',[['sections','표시 영역·순서'],['home-settings','메인 화면'],['about','조합 소개']]],
     ['news','소식·기록',[['activities','우리 소식'],['external-news','외부 소식'],['history','연혁'],['faqs','자주 묻는 질문']]],
     ['plants','발전소·파트너',[['plants','발전소 현황'],['generation','발전량 현황'],['certifications','공식 인증·지정'],['partners','함께하는 단체']]],
-    ['documents','규정·문서',[['docs','문서 관리 (정관/규약/규정)']]]
+    ['documents','규정·문서',[['legal','가입 안내·약관'],['docs','규정·정관 관리 ↗']]]
   ];
   let controller;
   function mount(){
@@ -14,13 +14,13 @@
     const original=document.getElementById('site-home-mode-tabs'), note=document.getElementById('site-documents-moved-note');
     const extras=document.getElementById('site-home-extra-picker');
     if(!pane||!tabs||!original||!note||!extras)return null;
-    let selectedGroup='', lastPane='', docsSelected=false;
+    let selectedGroup='';
     const lastByGroup=new Map(), groupButtons=new Map(), tabButtons=new Map();
     const make=(tag)=>document.createElement(tag);
     const groupBar=make('nav'), subBar=make('div'), docsPane=make('div'), extraArea=make('div');
     groupBar.className='site-home-mode-tabs site-batch-group-bar';groupBar.setAttribute('aria-label','홈페이지 관리 그룹');
     subBar.className='site-batch-sub-bar';subBar.setAttribute('role','group');subBar.setAttribute('aria-label','그룹 하위 메뉴');
-    docsPane.className='site-batch-documents';docsPane.append(note);
+    docsPane.className='site-batch-documents';docsPane.hidden=true;docsPane.append(note);
     extraArea.className='site-batch-main-extras';
     const extraLabel=pane.querySelector('label[for="site-home-extra-picker"]');
     if(extraLabel)extraArea.append(extraLabel);
@@ -36,31 +36,29 @@
     const groupFor=id=>groups.find(g=>g[2].some(row=>row[0]===id));
     function sync(){
       const active=activePane(), originalGroup=groupFor(active);
-      if(active!==lastPane){docsSelected=false;lastPane=active;}
-      if(docsSelected&&!available('docs'))docsSelected=false;
-      if(!docsSelected&&originalGroup?.[0]!=='documents'&&available(active)){
+      if(originalGroup&&active!=='docs'&&available(active)){
         selectedGroup=originalGroup[0];lastByGroup.set(selectedGroup,active);
-      }else if(docsSelected)selectedGroup='documents';
+      }
       for(const [key,,rows] of groups){
         const groupButton=groupButtons.get(key);
         const on=key===selectedGroup;
-        groupButton.hidden=!rows.some(([id])=>available(id));
+        groupButton.hidden=!rows.some(([id])=>id!=='docs'&&available(id));
         groupButton.setAttribute('aria-pressed',String(on));
         groupButton.classList.toggle('active',on);
         for(const [id] of rows){
           const button=tabButtons.get(id);
           button.hidden=!on||!available(id);
-          button.setAttribute('aria-pressed',String(on&&(id==='docs'||id===active)));
+          button.setAttribute('aria-pressed',String(on&&id!=='docs'&&id===active));
         }
       }
       pane.dataset.siteGroup=selectedGroup;
-      docsPane.hidden=!docsSelected; extraArea.hidden=docsSelected||active!=='home-settings';
+      extraArea.hidden=active!=='home-settings';
     }
     function select(id){
       if(!available(id))return false;
-      if(id==='docs'){lastPane=activePane();docsSelected=true;}
-      else{
-        docsSelected=false;lastByGroup.set(groupFor(id)[0],id);
+      if(id==='docs'){note.querySelector('button')?.click();return true;}
+      {
+        lastByGroup.set(groupFor(id)[0],id);
         const status = {history:'history-list-status',partners:'partner-list-status',legal:'site-legal-assets-status'}[id];
         // A click on a selected list tab only repeats a failed read, never pulls a confirmed editor draft again.
         if(id!==activePane() || (status && document.getElementById(status)?.dataset.readState==='error')) link(id).click();
@@ -80,13 +78,12 @@
       for(const [id,caption] of rows){
         const sub=make('button');sub.type='button';sub.className='btn btn-outline-secondary';
         sub.dataset.siteSub=id;sub.textContent=caption;
-        sub.onclick=()=>id==='docs'?note.querySelector('button')?.click():select(id);
+        sub.onclick=()=>select(id);
         tabButtons.set(id,sub);subBar.append(sub);
       }
     }
     original.before(groupBar,subBar,extraArea,docsPane);
     pane.classList.add('site-batch-grouped');
-    tabs.addEventListener('show.bs.tab',()=>{docsSelected=false;});
     tabs.addEventListener('shown.bs.tab',sync);
     const observe=new MutationObserver(sync);
     observe.observe(tabs,{subtree:true,attributes:true,attributeFilter:['class','hidden','aria-disabled']});

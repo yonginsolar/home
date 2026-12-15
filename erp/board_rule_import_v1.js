@@ -5,6 +5,7 @@
   const pick = el('rule-package'), agenda = el('rule-agenda'), annex = el('rule-annex');
   const pane = el('rule-choices'), status = el('rule-status'), retry = el('rule-retry');
   const target = el('rule-target'), modal = el('docModal'), feedback = el('rule-feedback');
+  const completed=el('rule-done');
   let offset = 0, request, owner = '', source;
   const resetLinks = () => {
     source = null;
@@ -16,6 +17,7 @@
   function close(message = '') {
     request?.abort();
     owner = ''; source = request = null;
+    completed.checked=false; el('rule-open').hidden=false;
     el('rule-start').setAttribute('aria-expanded','false');
     pane.hidden = retry.hidden = true;
     pick.replaceChildren();
@@ -25,30 +27,33 @@
   async function load(id, page = 0) {
     if (!owner || docModalOwner() !== owner || !canImportBoardRules()) return close();
     request?.abort();
+    const done=completed.checked;
     const controller = request = new AbortController();
     const current = () => request === controller && !controller.signal.aborted && owner === docModalOwner() && canImportBoardRules();
     resetLinks();
+    el('rule-open').hidden=done;
     retry.hidden = true;
     if (!id) {
       pick.replaceChildren(new Option('조회 중…', ''));
       pick.disabled = true;
+      el('rule-prev').hidden=el('rule-next').hidden=true;
       el('rule-prev').disabled = el('rule-next').disabled = true;
     }
     status.textContent = id ? '가결 안건과 규정 별첨을 확인하고 있습니다.' : '의사록이 등록된 이사회를 찾고 있습니다.';
     try {
-      const {data,error} = await runAdminMemberRead(() => _supabase.rpc('erp_board_rule_review',
-        {p_package:id || null,p_offset:page}),controller.signal);
+      const {data,error} = await runAdminMemberRead(() => _supabase.rpc('erp_board_rule_candidates',
+        {p_package:id || null,p_offset:page,p_done:done}),controller.signal);
       if (!current()) return;
       if (error || !data) throw error || Error();
       if (!id) {
         offset = page;
         pick.replaceChildren(new Option('이사회 선택', ''));
         for (const row of data.meetings.slice(0,20)) pick.add(new Option([row.meeting_date,row.title].filter(Boolean).join(' · '),row.id));
-        pick.disabled = false;
+        pick.disabled = !data.meetings.length;
         el('rule-prev').hidden = !page;
         el('rule-next').hidden = data.meetings.length <= 20;
         el('rule-prev').disabled = el('rule-next').disabled = false;
-        status.textContent = data.meetings.length ? '' : '의사록과 회의자료가 등록된 이사회가 없습니다.';
+        status.textContent = data.meetings.length ? '' : done?'처리 완료된 규정이 없습니다.':'불러올 가결 규정이 없습니다.';
         return;
       }
       const seen = new Set();
@@ -57,7 +62,7 @@
         seen.add(row.agenda);
         agenda.add(new Option('제'+row.number+'호 · '+row.subject,row.agenda));
       }
-      source = {id,...data};
+      source = {id,...data,done};
       el('rule-links').hidden = !seen.size;
       status.textContent = seen.size ? '' : '이사회에서 가결된 안건에 불러올 수 있는 규정 별첨이 없습니다.';
     } catch (error) {
@@ -77,24 +82,26 @@
     pane.hidden = false;
     void load('');
   }
+  completed.onchange=()=>load('');
   pick.onchange = () => {
     if (pick.value) return void load(pick.value);
-    request?.abort();resetLinks();retry.hidden = true;status.textContent = '';
+    request?.abort();request=null;resetLinks();retry.hidden = true;status.textContent = '';
   };
   el('rule-prev').onclick = () => load('',Math.max(0,offset-20));
   el('rule-next').onclick = () => load('',offset+20);
   agenda.onchange = () => {
-    annex.replaceChildren(new Option('별첨 선택',''));
+    annex.replaceChildren(new Option(source?.done?'처리 내용':'별첨 선택',''));
     annex.disabled = !agenda.value;
     el('rule-open').disabled = true;
     for (const row of source?.links || []) {
       if (row.agenda !== agenda.value) continue;
-      const item = new Option((row.common ? '[공통] ' : '')+row.title+(row.published ? ' · 등록됨' : ''),row.key);
-      item.disabled = row.published;
+      const item = new Option((row.common ? '[공통] ' : '')+row.title+(row.done_as==='terms'?' · 홈페이지 관리':row.published?' · 규정 등록 완료':''),row.key);
+      item.disabled = row.published && !source.done;
       annex.add(item);
     }
+    if(source?.done&&annex.options.length>1)annex.selectedIndex=1;
   };
-  annex.onchange = () => { el('rule-open').disabled = !annex.value; };
+  annex.onchange = () => { el('rule-open').disabled = !!source?.done || !annex.value; };
   // Convert the approved, cleaned markup to the plain-text regulation editor; never mount the HTML.
   function plain(html) {
     const tmp = document.createElement('template');
@@ -110,7 +117,7 @@
     return read(tmp.content).replace(/\r/g,'').replace(/\n{3,}/g,'\n\n').trim();
   }
   el('rule-open').onclick = () => {
-    if (!owner || owner !== docModalOwner() || !canImportBoardRules() || docModalRead || docModalSave || docModalView || source?.id !== pick.value) return;
+    if (source?.done || !owner || owner !== docModalOwner() || !canImportBoardRules() || docModalRead || docModalSave || docModalView || source?.id !== pick.value) return;
     const row = source.links.find(r => r.agenda === agenda.value && r.key === annex.value && !r.published);
     if (!row || !source.bodies[row.key]) return;
     const value = plain(source.bodies[row.key]);
