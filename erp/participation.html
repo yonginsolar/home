@@ -2200,7 +2200,7 @@
       void CoopParticipationImages.mapLimit(photoItems,async function(photo,index){
         let url='';try{
           if(!canContinue())return;
-          const ready=await ensureCurrentCopy(canContinue, () => CoopParticipationImages.ensureLinked(displayCopyClient(),dashboardData.coop_id,eventId,photo.url,canContinue));
+          const ready=await ensureCurrentCopy(canContinue, visible => CoopParticipationImages.ensureLinked(displayCopyClient(),dashboardData.coop_id,eventId,photo.url,visible));
           if(!canContinue())return;
           CoopParticipationImages.paths(ready.original).forEach(p=>linkedPhotoPaths.add(p));
           url=await getSignedFileUrl(CoopParticipationImages.path(ready.original,'small'));
@@ -4115,18 +4115,33 @@
     async function getSignedFileUrl(path) {
       const safePath = String(path || '').trim();
       if (!safePath) throw new Error('첨부파일 경로가 없습니다.');
+      const now = Date.now();
       const cached = signedFileUrlCache.get(safePath);
-      if (cached && cached.expiresAt > Date.now()) return cached.request;
+      if (cached && cached.expiresAt > now) return cached.request;
+      // Fixed TTL, insertion order. Never evict a pending read to make room.
+      for (const [key, item] of signedFileUrlCache) {
+        if (item.expiresAt > now) break;
+        signedFileUrlCache.delete(key);
+      }
+      const entry = { pending:true, expiresAt:now + 8 * 60 * 1000 };
       const request = window.ERPReadDeadline.run(() => _supabase.storage.from(PARTICIPATION_BUCKET).createSignedUrl(safePath, 600))
         .then(function(result) {
           if (result.error || !result.data?.signedUrl) throw result.error || new Error('첨부파일 주소를 만들지 못했습니다.');
+          entry.pending = false;
+          if (signedFileUrlCache.get(safePath) === entry && signedFileUrlCache.size > 256) {
+            for (const [key, item] of signedFileUrlCache) {
+              if (!item.pending) signedFileUrlCache.delete(key);
+              if (signedFileUrlCache.size <= 256) break;
+            }
+          }
           return result.data.signedUrl;
         })
         .catch(function(error) {
           if (signedFileUrlCache.get(safePath)?.request === request) signedFileUrlCache.delete(safePath);
           throw error;
         });
-      signedFileUrlCache.set(safePath, { request, expiresAt:Date.now() + 8 * 60 * 1000 });
+      entry.request = request;
+      signedFileUrlCache.set(safePath, entry);
       return request;
     } // End of getSignedFileUrl
 
@@ -4277,12 +4292,37 @@
       return displayClient;
     }
 
+    // Only the active preview workers wait. Closing an editor releases waiters
+    // even when the browser tab remains hidden. Never start a refresh on its own.
+    const pausedPhotoWorkers = new Set();
+    function releasePhotoWorkers() {
+      for (const wake of pausedPhotoWorkers) wake();
+      pausedPhotoWorkers.clear();
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) releasePhotoWorkers(); });
     async function ensureCurrentCopy(current, prepare) {
-      // An in-flight copy check may belong to a list that was just replaced.
-      try { return await prepare(); }
-      catch (error) {
-        if (error?.message !== 'PHOTO_REQUEST_CANCELLED' || !current()) throw error;
-        return prepare();
+      const visible = () => current() && !window.frameElement?.hidden && !document.hidden;
+      const resume = async () => {
+        if (document.hidden && current() && !window.frameElement?.hidden)
+          await new Promise(wake => pausedPhotoWorkers.add(wake));
+        if (!visible()) throw Error('PHOTO_REQUEST_CANCELLED');
+      };
+      let retried = false;
+      for (;;) {
+        await resume();
+        try {
+          const ready = await prepare(visible);
+          await resume();
+          return ready;
+        } catch (error) {
+          if (error?.message !== 'PHOTO_REQUEST_CANCELLED' || !current() || window.frameElement?.hidden) throw error;
+          // A shared copy check may belong to the previous render. Real errors
+          // are not retried; a visibility pause waits for the next foreground event.
+          if (!document.hidden) {
+            if (retried) throw error;
+            retried = true;
+          }
+        }
       }
     }
 
@@ -4371,7 +4411,7 @@
         if (!button) return;
         try {
           const path=row.file.storage_path;
-          await ensureCurrentCopy(canContinue, () => CoopParticipationImages.ensure(displayCopyClient(),path,canContinue));
+          await ensureCurrentCopy(canContinue, visible => CoopParticipationImages.ensure(displayCopyClient(),path,visible));
           if (!canContinue()) return;
           const url=await getSignedFileUrl(CoopParticipationImages.path(path,'small'));
           if (!canContinue() || !container.contains(button)) return;
@@ -4905,6 +4945,7 @@
         rememberEventDraft();educationFlowControls?.reset();eventEditorReopen?.cancel();
         cancelEventEditorRead();cancelEducationMaterialsRead(true);clearMemberSearch();cancelStoredAttachmentRead();
         eventDraftVisit++;eventOpenRevision++;sourceReadRevision++;humanitiesLinkReadRevision++;
+        releasePhotoWorkers();
       };
       if(window.frameElement)new MutationObserver(()=>{if(window.frameElement.hidden)leaveEventDraft();}).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
       window.addEventListener('pagehide',leaveEventDraft);
@@ -4930,7 +4971,7 @@
         educationFlowControls?.reset();
         releaseHumanitiesImportControls?.();
         eventEditorClosing=false;
-        storedPhotoRenderVersion += 1;closeImageLightbox();
+        storedPhotoRenderVersion += 1;closeImageLightbox();releasePhotoWorkers();
         humanitiesPhotoRenderVersion += 1;
         if(!eventEditorReopen)eventOpenRevision++;
         sourceReadRevision++;
@@ -5075,7 +5116,7 @@
           eventModalInstance?.hide();
           cancelEventEditorRead();cancelEducationMaterialsRead();clearMemberSearch();cancelStoredAttachmentRead();
           participationReadOwner = { userId:null, coopId:null, revision:participationReadOwner.revision + 1 };
-          signedFileUrlCache.clear();
+          signedFileUrlCache.clear();releasePhotoWorkers();
           closeImageLightbox();
           cancelParticipationList();
           clearParticipationList();
