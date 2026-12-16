@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.263 | 예산 · 집행 관리 및 발전소별 손익 -->
+<!-- Version: v1.0.264 | 운영 및 시설·자금 예산 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -388,7 +388,7 @@
   <script src="workflow_ease.js?v=20261010-1" defer></script>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
-  <link rel="stylesheet" href="/erp/accounting_v2.css?v=cf-9d172b07f9a921f5974d5c6d13ea6f7f" integrity="sha384-fn3w8a1gpqeq5zFKkjjJhAAx20IH5S5OO7Q6jt6b85fOsLsSLbqJ1LTTZBh5rIu/" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/accounting_v2.css?v=cf-6f7915cb978e032a101a059a872357ff" integrity="sha384-B78kwPXD8CZWXfyfdlgpm1fuEHAis33x38pL0y1HlxadmEnnbPHMYFfjo9Lf8PTk" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 <style media="screen">
   body.erp-ui-v2.erp-page-accounting .main-container > :is(.accounting-page-header,.accounting-stat-grid,.accounting-balance-grid,.workflow-disclosure,#accTab) {
@@ -437,9 +437,10 @@
     </div>
   </div>
   <div class="accounting-stat-grid mb-2 no-print">
-    <div class="stat-card bg-rev"><div>매출</div><div class="fw-bold" id="valRev">—</div></div>
-    <div class="stat-card bg-other-rev" title="선택 연도의 영업외수익 합계입니다. 취소·감액을 차감하고 손익마감 전표는 제외합니다."><div>영업외수익</div><div class="fw-bold" id="valOtherRev" role="status">조회 중</div><button id="accountingDashboardRetry" type="button" class="btn btn-link btn-sm p-0" onclick="void refreshDashboard()" hidden>요약 다시 조회</button></div>
+    <div class="stat-card bg-rev"><div>매출 · 수익 합계</div><div class="fw-bold" id="valTotalRev">—</div>
+      <small class="acc-breakdown">매출 <span id="valRev">—</span> · 영업외수익 <span id="valOtherRev" role="status">조회 중</span></small><button id="accountingDashboardRetry" type="button" class="btn btn-link btn-sm p-0" onclick="void refreshDashboard()" hidden>요약 다시 조회</button></div>
     <div class="stat-card bg-exp"><div>비용</div><div class="fw-bold" id="valExp">—</div></div>
+    <div class="stat-card bg-income"><div id="accNetLabel">올해 누적 당기순손익</div><div class="fw-bold" id="valNetIncome">—</div></div>
     <div class="stat-card bg-ast"><div>오늘 기준 총자산</div><div class="fw-bold" id="valAst">—</div></div>
   </div>
   <div class="d-flex gap-2 mb-4 no-print accounting-balance-grid">
@@ -460,18 +461,11 @@
             <span class="small text-muted mt-1 d-block" id="valVatHint">반기 누계를 불러옵니다.</span>
         </button>
     </div>
+    <div class="sub-card" id="accBudgetCard" hidden>
+      <div id="accRateLabel">올해 운영 지출 예산 집행률</div>
+      <strong id="accRate"></strong><small id="accRateDetail"></small>
+    </div>
   </div>
-
-  <details class="workflow-disclosure no-print">
-    <summary>결산 보고서</summary>
-  <div class="input-group no-print shadow-sm">
-      <select data-erp-query-control class="form-select" id="reportYearSelect" style="max-width: 120px; font-weight:bold;">
-          </select>
-      <button id="btnClosingReport" class="btn btn-outline-dark btn-report flex-fill" type="button" onclick="printReport()" disabled>
-          🖨️ 결산 보고서 생성
-      </button>
-  </div>
-  </details>
 
   <svg class="d-none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="acc-tab-input" viewBox="0 0 24 24"><path d="M12 5H5v14h14v-7M10 14l1-4 7-7 3 3-7 7z"/></symbol>
@@ -485,46 +479,67 @@
     <symbol id="acc-tab-guide" viewBox="0 0 24 24"><path d="M4 4h7l2 2h7v14H4zM8 11h8m-8 4h6"/></symbol>
     <symbol id="acc-tab-invoice" viewBox="0 0 24 24"><path d="M5 3h14v18l-2-1-3 1-2-1-3 1-2-1-2 1zM8 8h8m-8 4h8m-8 4h4"/></symbol>
   </svg>
-  <ul class="nav nav-tabs mb-4 no-print" id="accTab" role="tablist" aria-label="회계 관리 업무">
-    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-entry">전표 입력</span>
-      <ul class="accounting-nav-links" id="accountingNav-entry" role="group" aria-labelledby="accountingGroup-entry">
-        <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabForm" role="tab" aria-controls="tabForm" aria-selected="true"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-input"/></svg><span>수입·지출 입력</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync" role="tab" aria-controls="tabSync" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-import"/></svg><span>결재·입금 가져오기</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMoney" onclick="AccountingMoney.open()" role="tab" aria-controls="tabMoney" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-card"/></svg><span>업무별 입력·카드 환급</span></button></li>
+  <div class="nav nav-tabs no-print" id="accTab" role="tablist" aria-label="회계 관리 업무">
+    <ul class="acc-primary" role="presentation">
+      <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabForm" role="tab" aria-controls="tabForm" aria-selected="true"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-input"/></svg><span>수입·지출 입력</span></button></li>
+      <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSync" role="tab" aria-controls="tabSync" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-import"/></svg><span>결재·입금 가져오기</span><b class="acc-count" id="accCountSync" hidden></b></button></li>
+      <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory" role="tab" aria-controls="tabHistory" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-ledger"/></svg><span>장부 찾아보기</span></button></li>
+      <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabBudget" role="tab" aria-controls="tabBudget" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>예산 · 집행 관리</span></button></li>
+      <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxes" role="tab" aria-controls="tabTaxes" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-check"/></svg><span>세무 할 일</span><b class="acc-count" id="accCountTaxes" hidden></b></button></li>
+    </ul>
+    <details id="accMore">
+      <summary><span id="accMoreLabel">보조 · 결산 업무</span> ▾</summary>
+      <ul class="acc-drawer" role="presentation">
+        <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-ledger">보조 장부 · 입력</span>
+          <ul class="accounting-nav-links" id="accountingNav-ledger" role="group" aria-labelledby="accountingGroup-ledger">
+            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMoney" role="tab" aria-controls="tabMoney" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-card"/></svg><span>업무별 입력·카드 환급</span></button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrepay" role="tab" aria-controls="tabPrepay" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-balances"/></svg><span>선급·미수 관리</span></button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAssets" role="tab" aria-controls="tabAssets" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-box"/></svg><span>자산·재고</span></button></li>
+          </ul>
+        </li>
+        <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-statements">결산 · 발전소 · 재무</span>
+          <ul class="accounting-nav-links" id="accountingNav-statements" role="group" aria-labelledby="accountingGroup-statements">
+            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPlantPnl" role="tab" aria-controls="tabPlantPnl" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>발전소별 손익</span></button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabStatements" role="tab" aria-controls="tabStatements" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>재무제표 등록·분석</span></button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabClosing" role="tab" aria-controls="tabClosing" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>결산 보고서 생성 · 연말결산</span></button></li>
+          </ul>
+        </li>
+        <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-entry">세무 매뉴얼 · 계산서</span>
+          <ul class="accounting-nav-links" id="accountingNav-entry" role="group" aria-labelledby="accountingGroup-entry">
+            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGuide" role="tab" aria-controls="tabGuide" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-guide"/></svg><span>신고·결산 매뉴얼</span></button></li>
+          </ul>
+        </li>
       </ul>
-    </li>
-    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-ledger">장부 · 잔액</span>
-      <ul class="accounting-nav-links" id="accountingNav-ledger" role="group" aria-labelledby="accountingGroup-ledger">
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory" role="tab" aria-controls="tabHistory" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-ledger"/></svg><span>장부 찾아보기</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrepay" role="tab" aria-controls="tabPrepay" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-balances"/></svg><span>선급·미수 관리</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAssets" onclick="loadAssetOverview()" role="tab" aria-controls="tabAssets" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-box"/></svg><span>자산·재고</span></button></li>
-      </ul>
-    </li>
-    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-statements">결산 · 재무</span>
-      <ul class="accounting-nav-links" id="accountingNav-statements" role="group" aria-labelledby="accountingGroup-statements">
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabBudget" role="tab" aria-controls="tabBudget" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>예산 · 집행 관리</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPlantPnl" role="tab" aria-controls="tabPlantPnl" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>발전소별 손익</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabStatements" onclick="openFinancialStatements()" role="tab" aria-controls="tabStatements" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-chart"/></svg><span>재무제표 등록·분석</span></button></li>
-      </ul>
-    </li>
-    <li class="accounting-nav-group" role="presentation"><span class="accounting-nav-label" id="accountingGroup-tax">세무 · 매뉴얼</span>
-      <ul class="accounting-nav-links" id="accountingNav-tax" role="group" aria-labelledby="accountingGroup-tax">
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxes" onclick="openAccountingTaxTasks()" role="tab" aria-controls="tabTaxes" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-check"/></svg><span>세무 할 일</span></button></li>
-        <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGuide" role="tab" aria-controls="tabGuide" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-guide"/></svg><span>신고·결산 매뉴얼</span></button></li>
-      </ul>
-    </li>
-  </ul>
+    </details>
+  </div>
 
   <template id="accountingTaxInvoiceTemplate">
     <li class="nav-item" id="accountingTaxInvoiceNav"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxInvoice" role="tab" aria-controls="tabTaxInvoice" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-invoice"/></svg><span>전자(세금)계산서</span></button></li>
     <div class="tab-pane fade" id="tabTaxInvoice" role="tabpanel" aria-label="전자(세금)계산서"><div id="accountingTaxInvoiceStatus" class="small text-muted" role="status" hidden></div><div id="accountingTaxInvoicePanel"></div></div>
   </template>
+               <div id="accountingExpenseResult" class="card p-2 mb-2 no-print" hidden>
+                 <p id="accountingExpenseResultText" class="small mb-2" role="status"></p>
+                 <button type="button" class="btn btn-outline-primary btn-sm" onclick="checkAccountingExpenseResult()">전자결재 연동 결과 확인</button>
+               </div>
   <div class="tab-content no-print">
     <div class="tab-pane fade" id="tabTaxes"><div id="accountingTaxPanel"></div></div>
     <div class="tab-pane" id="tabBudget" role="tabpanel" aria-label="예산 · 집행 관리"></div>
     <div class="tab-pane" id="tabPlantPnl" role="tabpanel" aria-label="발전소별 손익"></div>
     <div class="tab-pane fade" id="tabStatements"><div id="financialStatementsPanel"></div></div>
-    <div class="tab-pane fade" id="tabMoney"><div id="accountingMoneyPanel"></div></div>
+    <div class="tab-pane fade" id="tabMoney"><div id="accountingMoneyPanel"></div>
+          <div id="accCashback" class="card mt-3 p-3 border-start border-5 border-success-subtle bg-white">
+             <div class="d-flex justify-content-between align-items-center">
+               <div>
+                 <h6 class="fw-bold mb-1">체크카드 캐시백</h6>
+                 <small class="text-muted">체크카드 캐시백 입금분을 `(차)보통예금 / (대)잡이익`으로 반영합니다.</small>
+               </div>
+               <div class="d-flex align-items-center gap-2">
+                 <button class="btn btn-outline-secondary btn-sm" onclick="openCardManageModal()">카드관리</button>
+                 <button class="btn btn-outline-success btn-sm" onclick="openCardCashbackModal()">입력</button>
+               </div>
+             </div>
+          </div>
+    </div>
 
     <div class="tab-pane fade" id="tabAssets">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -610,7 +625,7 @@
           </div>
 
 <div class="d-flex justify-content-between align-items-center mb-2">
-  <label class="small text-muted fw-bold">2. 계정 유형</label>
+  <label class="small text-muted fw-bold">계정 유형</label>
           <div class="form-check form-switch m-0">
     <input class="form-check-input" type="checkbox" id="advModeToggle" onchange="toggleAdvancedMode()">
     <label class="form-check-label small" for="advModeToggle">고급모드</label>
@@ -973,54 +988,49 @@
                  <button id="accountingPayrollResultButton" type="button" class="btn btn-outline-primary btn-sm" onclick="checkAccountingPayrollResult()">급여 저장 결과 확인</button>
                  <button id="accountingPayrollFinishButton" type="button" class="btn btn-outline-primary btn-sm" onclick="finishAccountingPayrollRecovery()" hidden>급여대장 반영 마무리</button>
                </div>
-               <div id="accountingExpenseResult" class="mt-2" hidden>
-                 <p id="accountingExpenseResultText" class="small mb-2" role="status"></p>
-                 <button type="button" class="btn btn-outline-primary btn-sm" onclick="checkAccountingExpenseResult()">전자결재 연동 결과 확인</button>
-               </div>
 	          </div>
-          <div class="card p-3 border-start border-5 border-success-subtle bg-white">
+          <div id="accImportStatus" class="small" role="status">대기 건수 확인 중…</div>
+	          <div id="accCapital" hidden class="card p-3 border-start border-5 border-success bg-light">
              <div class="d-flex justify-content-between align-items-center">
-               <div>
-                 <h6 class="fw-bold mb-1">💳 체크카드 캐시백</h6>
-                 <small class="text-muted">체크카드 캐시백 입금분을 `(차)보통예금 / (대)잡이익`으로 반영합니다.</small>
-               </div>
-               <div class="d-flex align-items-center gap-2">
-                 <button class="btn btn-outline-secondary btn-sm" onclick="openCardManageModal()">카드관리</button>
-                 <button class="btn btn-outline-success btn-sm" onclick="openCardCashbackModal()">입력</button>
-               </div>
+               <div><h6 class="fw-bold mb-1">출자금 연동 <span id="accCapitalCount"></span></h6><small class="text-muted">신규 입금 내역 전표 처리</small></div>
+               <div class="d-flex flex-wrap gap-2"><button class="btn btn-success btn-sm text-white" onclick="confirmSync('capital')">실행</button></div>
              </div>
           </div>
-	          <div class="card p-3 border-start border-5 border-success bg-light">
+          <div id="accDonation" hidden class="card p-3 border-start border-5 bg-light erp-sync-donation-card">
              <div class="d-flex justify-content-between align-items-center">
-               <div><h6 class="fw-bold mb-1">출자금 연동</h6><small class="text-muted">신규 입금 내역 전표 처리</small></div>
-               <div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-outline-success btn-sm" onclick="openCapitalLinkReview(this)">이전 전표 연결 확인</button><button class="btn btn-success btn-sm text-white" onclick="confirmSync('capital')">실행</button></div>
-             </div>
-          </div>
-          <div class="card p-3 border-start border-5 bg-light erp-sync-donation-card">
-             <div class="d-flex justify-content-between align-items-center">
-               <div><h6 class="fw-bold mb-1">💖 기부금 연동</h6><small class="text-muted">기부금 입금 내역 전표 처리</small></div>
+               <div><h6 class="fw-bold mb-1">기부금 연동 <span id="accDonationCount"></span></h6><small class="text-muted">기부금 입금 내역 전표 처리</small></div>
                <button class="btn btn-sm text-white erp-sync-donation-btn" onclick="confirmSync('donation')">실행</button>
              </div>
           </div>
-          <details class="workflow-disclosure mb-0">
-            <summary>연말결산·과거자료 처리</summary>
-            <div class="d-grid gap-3">
+          <div id="accLegacyLink" hidden><button type="button" class="btn btn-outline-success btn-sm" onclick="openCapitalLinkReview(this)">이전 전표 연결 확인</button></div>
+      </div>
+    </div>
+
+    <div class="tab-pane fade" id="tabClosing" role="tabpanel" aria-label="결산 보고서 생성 · 연말결산">
+      <div class="d-grid gap-3">
+  <div class="input-group no-print shadow-sm">
+      <select data-erp-query-control class="form-select" id="reportYearSelect" style="max-width: 120px; font-weight:bold;">
+          </select>
+      <button id="btnClosingReport" class="btn btn-outline-dark btn-report flex-fill" type="button" onclick="printReport()" disabled>
+          결산 보고서 생성
+      </button>
+  </div>
           <div class="card p-3 border-start border-5 border-primary bg-light">
              <div class="d-flex justify-content-between align-items-center">
-               <div><h6 class="fw-bold mb-1">💸 과거 배당 원장 연동</h6><small class="text-muted">기존 수기 배당 원장만 처리합니다. 새 배당 회차는 승인된 배당금 지출결의를 전자결재 연동에서 반영하세요.</small></div>
+               <div><h6 class="fw-bold mb-1">과거 배당 원장 연동</h6><small class="text-muted">기존 수기 배당 원장만 처리합니다. 새 배당 회차는 승인된 배당금 지출결의를 전자결재 연동에서 반영하세요.</small></div>
                <button class="btn btn-primary btn-sm text-white" onclick="confirmSync('dividend')">실행</button>
              </div>
           </div>
           <div class="card p-3 border-start border-5 border-secondary bg-light">
              <div class="d-flex justify-content-between align-items-center">
-               <div><h6 class="fw-bold mb-1">📉 감가상각 실행</h6><small class="text-muted">고정자산 대장 기준 (연 1회)</small></div>
+               <div><h6 class="fw-bold mb-1">감가상각 실행</h6><small class="text-muted">고정자산 대장 기준 (연 1회)</small></div>
                <button class="btn btn-secondary btn-sm text-white" onclick="confirmSync('depreciation')">실행</button>
              </div>
           </div>
 <div class="card p-3 border-start border-5 border-danger bg-light">
     <div class="d-flex justify-content-between align-items-center">
         <div>
-            <h6 class="fw-bold mb-1">📅 연말결산 (손익마감)</h6>
+            <h6 class="fw-bold mb-1">연말결산 (손익마감)</h6>
             <small class="text-muted">수익/비용 마감 및 자본 대체</small>
         </div>
         <div>
@@ -1030,8 +1040,6 @@
     </div>
 </div>
             </div>
-          </details>
-      </div>
     </div>
 
 	    <div class="tab-pane fade" id="tabHistory">
@@ -1728,8 +1736,8 @@ function loadAccBudget(){
  if(window.AccBudget)return Promise.resolve(window.AccBudget);
  return accBudgetAsset ||= new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/erp/accounting_budget_v1.js?v=cf-ca1ff8939853d2893a36feae0b945aa6';
-   script.integrity='sha384-rm+4teqykNJK6U3QQrquTb0rBxU+RFdKC3PCBK0Rc0nu7RmdDahZJ03y4JwhBQ6d';script.crossOrigin='anonymous';
+   script.src='/erp/accounting_budget_v1.js?v=cf-d8605a4cf98e9983d6d65f407ab72a8b';
+   script.integrity='sha384-jGsM6p+E73YgaYb8kfT/9PTUmeoequlSChUaqsaNL3q/klWB/uymXqdT2/R3AMNw';script.crossOrigin='anonymous';
    script.onload=()=>resolve(window.AccBudget);
    script.onerror=()=>{accBudgetAsset=null;script.remove();reject(Error('load'));};
    document.head.append(script);
@@ -1786,6 +1794,51 @@ document.getElementById('tabSync').addEventListener('change',e=>{
  if(e.target.id.startsWith('approvalReclassVat-'))reclassBudgetHint(e.target.id.slice('approvalReclassVat-'.length));
 });
 document.getElementById('accTab').addEventListener('hidden.bs.tab',()=>window.AccBudget?.leave());
+// One set of Bootstrap targets for tab clicks, workspace features and deep links.
+const accountTabs=document.getElementById('accTab'),accountMore=document.getElementById('accMore');
+if(window.top!==window)document.body.classList.add('acc-framed');
+let accountingBusinessQuery='';
+function alignAccountingTabs(tab){
+    if(!tab)return;
+    const extra=accountMore.contains(tab);
+    document.getElementById('accMoreLabel').textContent=extra?tab.querySelector('span').textContent:'보조 · 결산 업무';
+    accountMore.classList.toggle('has-selection',extra);
+    if(accountMore.open&&accountMore.contains(document.activeElement))accountMore.querySelector('summary').focus({preventScroll:true});
+    accountMore.open=false;
+    if(!extra){
+        const row=tab.closest('.acc-primary');
+        if(!row)return;
+        const a=row.getBoundingClientRect(),b=tab.getBoundingClientRect();
+        if(b.left<a.left||b.right>a.right)row.scrollLeft+=b.left-a.left-(a.width-b.width)/2;
+    }
+}
+function selectAccountingHash(){
+    const id=location.hash.slice(1);
+    const tab=[...accountTabs.querySelectorAll('[data-bs-target]')].find(b=>b.getAttribute('aria-controls')===id);
+    if(tab&&!tab.disabled&&!tab.closest('[hidden],.d-none')){
+        bootstrap.Tab.getOrCreateInstance(tab).show();
+        return true;
+    }
+    return false;
+}
+window.addEventListener('hashchange',()=>{if(accountingDataAuthorized)selectAccountingHash();});
+accountTabs.addEventListener('shown.bs.tab',e=>{
+    alignAccountingTabs(e.target);
+    const id=e.target.dataset.bsTarget?.slice(1);
+    if(/^#tab[A-Za-z]+$/.test(location.hash)&&location.hash!=='#'+id)history.replaceState(history.state,'','#'+id);
+    if(id==='tabMoney'){const q=accountingBusinessQuery;accountingBusinessQuery='';AccountingMoney.open(q);}
+    if(id==='tabAssets')void loadAssetOverview();
+    if(id==='tabStatements')void openFinancialStatements();
+    if(id==='tabTaxes')void openAccountingTaxTasks();
+});
+accountMore.addEventListener('click',e=>{const tab=e.target.closest('.nav-link.active');if(tab)alignAccountingTabs(tab);});
+document.addEventListener('click',e=>{if(accountMore.open&&!accountMore.contains(e.target))accountMore.open=false;});
+document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&accountMore.open){
+        accountMore.open=false;
+        accountMore.querySelector('summary').focus({preventScroll:true});
+    }
+});
 document.getElementById('accTab').addEventListener('shown.bs.tab',e=>{
  const id=e.target.dataset.bsTarget?.slice(1);
  if(['tabBudget','tabPlantPnl'].includes(id))void openAccBudget(id);
@@ -1955,7 +2008,7 @@ function bindAccountingReadLifecycle() {
     document.getElementById('addModal').addEventListener('hide.bs.modal',invalidateAddResult);
     document.getElementById('accTab').addEventListener('hide.bs.tab',invalidateAddResult);
     document.getElementById('accTab').addEventListener('hide.bs.tab',event=>{
-        if (!event.defaultPrevented && event.target?.dataset.bsTarget==='#tabSync') leaveAccountingApprovalSync();
+        if (!event.defaultPrevented && ['#tabSync','#tabClosing'].includes(event.target?.dataset.bsTarget)) leaveAccountingApprovalSync();
     });
     for(const name of ['hidden.bs.tab','shown.bs.tab'])document.getElementById('accTab').addEventListener(name,()=>{closingActionRevision++;if(name==='hidden.bs.tab')expireDiscards();cancelStale();});
     document.getElementById('accTab').addEventListener('hidden.bs.tab',()=>accountingWithholdingPaymentReader?.close());
@@ -2926,8 +2979,7 @@ window.onload = async function() {
     });
     if (new URLSearchParams(location.search).get('work') === 'taxes') {
         bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#tabTaxes"]')).show();
-        void openAccountingTaxTasks();
-    } else {
+    } else if (!selectAccountingHash()) {
         const pane=document.querySelector('.tab-content.no-print > .tab-pane.active')?.id;
         loadEntryPane(pane ? '#'+pane : '');
     }
@@ -3577,7 +3629,7 @@ async function startAtomicAccountingRequest(scope,kind,version,{undo,cashback,on
     }
 }
 function reviewAtomicAccounting(kind){
-    const scope=beginLegacySyncReview();
+    const scope=beginLegacySyncReview(kind);
     if(!accountingReadScopeCurrent(scope))return;
     const label=atomicAccountingLabel(kind);
     return runAccountingRead('legacySyncPreview',kind,scope,async read=>{
@@ -4178,7 +4230,7 @@ function checkAccountingApprovalFollowup(scope,key,entry) {
         cancel:()=>{renderAccountingExpenseResult();renderAutoSyncUndoInfo();}});
 }
 function checkAccountingExpenseResult() {
-    const scope=accountingReadScope('tabSync',{valid:()=>canPerform('accounting.edit')});
+    const scope=accountingReadScope(document.querySelector('.tab-content.no-print>.tab-pane.active')?.id||'tabSync',{valid:()=>canPerform('accounting.edit')});
     if(approvalSyncBusy||payrollRecoveryBusy||legacyAutoSyncPending.has(scope.identity)||!accountingReadScopeCurrent(scope))return;
     const followupKey=accountingApprovalFollowupKey(scope.identity),followup=accountingApprovalFollowupPending(followupKey);
     if(followup.unreadable)return renderAccountingExpenseResult();
@@ -4473,9 +4525,9 @@ function summarizeDonationSyncSnapshot(snapshot) {
     return summary;
 }
 
-function beginLegacySyncReview() {
+function beginLegacySyncReview(kind) {
     const visit=approvalSyncVisit,ticket=++legacySyncReview;
-    return accountingReadScope('tabSync',{valid:()=>canPerform('accounting.edit')
+    return accountingReadScope(kind==='dividend'?'tabClosing':'tabSync',{valid:()=>canPerform('accounting.edit')
         &&visit===approvalSyncVisit&&ticket===legacySyncReview});
 }
 function parseApprovalSourceIdFromTransId(transId) {
@@ -7582,7 +7634,7 @@ async function rollbackApprovalSyncWrites(transIds, durunuriAuditIds, salaryRest
 
 function confirmAccountingDepreciation() {
     const visit=accountingCardPickerVisit,year=Number(formatAccountingKstDate().slice(0,4));
-    const scope=accountingReadScope('tabSync',{valid:()=>visit===accountingCardPickerVisit&&canPerform('accounting.edit')});
+    const scope=accountingReadScope('tabClosing',{valid:()=>visit===accountingCardPickerVisit&&canPerform('accounting.edit')});
     if(legacyAutoSyncPending.has(scope.identity)||!accountingReadScopeCurrent(scope))return;
     return runAccountingRead('depreciation-plan',String(year),scope,async read=>{
         const {data,error}=await window.ERPReadDeadline.query(_supabase.rpc('erp_get_depreciation_journal_preview',
@@ -8559,7 +8611,7 @@ function resolveCashbackIncomeAccount() {
 async function openCardCashbackModal() {
     if (!canPerform('accounting.edit')) return showAlert('수정 권한이 없습니다.');
     const store = prepareAccountingCardDraft('cardCashbackModal'); if (!store || store.busy||store.reading) return;
-    const scope=accountingReadScope('tabSync'),visit=accountingCardPickerVisit;store.reading=true;
+    const scope=accountingReadScope('tabMoney'),visit=accountingCardPickerVisit;store.reading=true;
     try{
         const [cards]=await Promise.all([ensureAccountingCards(),ensureAccountingMaster()]);
         if(!cards||visit!==accountingCardPickerVisit||!accountingReadScopeCurrent(scope)||!canPerform('accounting.edit'))return;
@@ -8621,7 +8673,7 @@ function checkCashbackSaveResult(scope) {
 async function submitCardCashback() {
     if (!canPerform('accounting.edit')) return showAlert('수정 권한이 없습니다.');
     const visit=accountingCardPickerVisit;
-    const scope=accountingReadScope('tabSync',{modal:'cardCashbackModal',valid:()=>visit===accountingCardPickerVisit&&canPerform('accounting.edit')});
+    const scope=accountingReadScope('tabMoney',{modal:'cardCashbackModal',valid:()=>visit===accountingCardPickerVisit&&canPerform('accounting.edit')});
     if(!accountingReadScopeCurrent(scope)||accountingCardDrafts.get('cardCashbackModal')?.busy)return;
     const prior=cashbackResultState(scope.identity);
     if(prior.entry||prior.blocked)return checkCashbackSaveResult(scope);
@@ -8685,7 +8737,9 @@ function buildAccountingDashboardVatSummary(period, vatInValue, vatOutValue) {
 function clearAccountingOverview(failed=false) {
     accountingDashboardDisplayedKey='';
     vatSummaryState=null;
-    for(const id of ['valRev','valOtherRev','valExp','valAst','valCash','valVat'])document.getElementById(id).textContent='—';
+    paintOperatingRate(null,getDashboardYear());
+    paintAccountingImports(null,!failed);
+    for(const id of ['valTotalRev','valNetIncome','valRev','valOtherRev','valExp','valAst','valCash','valVat'])document.getElementById(id).textContent='—';
     document.getElementById('vatCardTitle').textContent='부가세';
     document.getElementById('valVatHint').textContent=failed?'부가세 요약 확인 필요':'부가세 요약 확인 중';
     // Keep the selected vendor (and any custom input), but not the last balance.
@@ -8697,6 +8751,57 @@ function clearAccountingOverview(failed=false) {
         document.getElementById(kind+'BalanceText').textContent=failed?'잔액 확인 필요':'잔액 확인 중';
     }
     document.getElementById('receivableVatInfo').textContent='';
+}
+
+function paintOperatingRate(value,year){
+    if(year!==getDashboardYear())return;
+    const card=document.getElementById('accBudgetCard');
+    const shown=value&&value.count!==0&&['confirmed','actual','pending'].every(k=>Number.isFinite(value[k]));
+    card.hidden=!shown;
+    document.getElementById('accRateLabel').textContent=(year===Number(formatAccountingKstDate().slice(0,4))?'올해':year+'년')+' 운영 지출 예산 집행률';
+    const rate=document.getElementById('accRate'),detail=document.getElementById('accRateDetail');
+    rate.textContent=detail.textContent='';
+    if(!shown)return;
+    const used=value.actual+value.pending;
+    rate.textContent=value.confirmed>0?(100*used/value.confirmed).toFixed(1)+'%':'—';
+    detail.textContent=used.toLocaleString('ko-KR')+'원 / '+value.confirmed.toLocaleString('ko-KR')+'원 · 결재 진행액 포함';
+    card.classList.toggle('over',used>value.confirmed);
+}
+function paintAccountingImports(summary,loading=false){
+    const el=id=>document.getElementById(id),v=summary?.imports;
+    const count=(id,n)=>{
+        const badge=el(id);
+        badge.hidden=!(Number.isSafeInteger(n)&&n>0);
+        badge.textContent=badge.hidden?'':String(n);
+    };
+    const status=el('accImportStatus'),keys=['approval','capital','donation'];
+    const ready=keys.every(k=>Number.isSafeInteger(v?.[k]));
+    count('accCountSync',ready?keys.reduce((sum,k)=>sum+v[k],0):null);
+    count('accCountTaxes',summary?.tax_due);
+    for(const [key,title] of [['capital','Capital'],['donation','Donation']]){
+        const n=v?.[key],show=Number.isSafeInteger(n)&&n>0;
+        el('acc'+title).hidden=!show;
+        el('acc'+title+'Count').textContent=show?'· '+n+'건':'';
+    }
+    el('accLegacyLink').hidden=!(v?.capital>0||v?.legacy>0);
+    status.replaceChildren();
+    status.hidden=ready||!accountingDataAuthorized||!canPerform('accounting.edit');
+    if(status.hidden)return;
+    if(loading){status.textContent='대기 건수 확인 중…';return;}
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='btn btn-sm btn-outline-primary';retry.textContent='다시 확인';
+    retry.onclick=()=>{retry.disabled=true;void refreshDashboard();};
+    status.append('연동 대기 건수를 확인하지 못했습니다. ',retry);
+}
+function paintAccountingTotals(s,year){
+    const total=Number(s.revenue)+Number(s.other_revenue),net=total-Number(s.expense);
+    document.getElementById('valTotalRev').textContent=total.toLocaleString('ko-KR')+'원';
+    const node=document.getElementById('valNetIncome');
+    node.textContent=(net>0?'+':'')+net.toLocaleString('ko-KR')+'원';
+    node.dataset.sign=net<0?'loss':net>0?'gain':'even';
+    document.getElementById('accNetLabel').textContent=(year===Number(formatAccountingKstDate().slice(0,4))?'올해':year+'년')+' 누적 당기순손익';
+    paintOperatingRate(s.operating_expense,year);
+    paintAccountingImports(s);
 }
 
 async function refreshAccountingDashboardOnce() {
@@ -8759,6 +8864,7 @@ async function refreshAccountingDashboardOnce() {
     };
 
     // UI 반영
+    paintAccountingTotals(summary,selectedYear);
     document.getElementById("valRev").innerText = Number(summary.revenue || 0).toLocaleString() + '원';
     if (otherRevenueEl) {
         const otherRevenue = summary.other_revenue;
@@ -8842,8 +8948,10 @@ function accountBusinessKeywords(account) {
     return aliases[name] || '';
 }
 function openAccountingBusinessFinder(query = '') {
-    bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#tabMoney"]')).show();
-    AccountingMoney.open(query);
+    const tab=document.querySelector('[data-bs-target="#tabMoney"]');
+    if(tab.classList.contains('active'))return AccountingMoney.open(query);
+    accountingBusinessQuery=query;
+    bootstrap.Tab.getOrCreateInstance(tab).show();
 }
 function selectAccount(acc) {
     const specialRaw = acc.special_code || '';

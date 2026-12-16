@@ -1,4 +1,4 @@
-/* 회계 관리 · 예산 및 발전소 손익 1.3.0 — loaded by intent, no timers or persistence. */
+/* 회계 관리 · 예산 및 발전소 손익 1.4.0 — loaded by intent, no timers or persistence. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
@@ -78,32 +78,49 @@
  const adjName=a=>a.kind==='transfer'?'전용':'추경';
  function renderBudget(){
    const income=type==='revenue',items=data.items.filter(x=>x.type===type),un=data.unmapped.filter(x=>x.kind===type);
-   const missing=income?null:data.unassigned;
-   const budget=total(items,'confirmed'),actual=total(items,'actual');
-   const held=total(items,'pending')+(missing?.amount||0),left=budget-actual-held;
+   const scopeOf=a=>a.scope||'operating';
    const pendingLink=label=>`<button type="button" data-do="pending" class="ab-link">${esc(label)}</button>`;
    const changes=data.adjustments.filter(a=>items.some(x=>x.id===a.target)||data.history.some(h=>h.id===a.target&&h.detail.type===type));
    const history=data.history.filter(h=>h.detail.connections?.some(x=>x.kind===type)||h.detail.type===type||items.some(x=>x.id===h.id));
-   const kpi=income?[['연간 수입(매출) 목표',won(budget)],['누적 실제 매출·수입액',won(actual)],['목표 대비 달성률',pct(actual,budget)],
-     [left<0?'목표 초과 달성액':'남은 목표 매출액',won(Math.abs(left))]]:
-     [['확정 지출 예산',won(budget),'집행률 '+pct(actual+held,budget)+' · 결재 진행액 포함'],['실제 집행액',won(actual)],
-      ['결재 진행액',held?pendingLink(won(held)):won(held),missing?.count?'미연결 '+missing.count+'건 포함':''],
-      ['가용 예산 잔액',won(left),'확정 − 집행 − 진행']];
-   const head=income?['수입(매출) 항목 · 연결 계정과목','당초 목표','추경 조정','연간 목표','실제 매출·수입','남은 목표액','목표 달성률']:
-     ['지출 예산 항목 · 연결 계정과목','본예산','추경·전용','확정 예산','실제 집행액','결재 진행액','가용 잔액','집행률'];
-   segment();
-   $('abActions').innerHTML=(data.editable?btn('총회 자료집 불러오기','booklet','',!data.items.length)+btn('+ 항목 추가','add','',!!data.items.length)+(items.length?btn(income?'추경(총회)':'추경(총회) · 전용(이사회)','adjust'):''):'')+
-      (data.editable&&items.length&&!un.length&&data.connections?.some(x=>x.kind===type)?btn('계정 연결 관리','map'):'')+
-      (data.items.length?btn('총회·결산용 표','print'):'');
-   body().innerHTML=(un.length?`<div class="ab-alert">예산 미연결 계정 ${un.length}건 · ${esc(canonical(un[0].account))} ${won(un[0].total)}${un.length>1?' 외':''} (집계 제외)
-      ${data.editable&&items.length?btn('예산 항목에 연결','map'):''}
-      ${un.length>1?`<details><summary>미연결 내역</summary>${un.map(a=>esc(a.account)+' '+won(a.total)).join(' · ')}</details>`:''}</div>`:'')+
-     (!items.length&&held?note(pendingLink('결재 진행액 '+won(held)+' · 미연결 '+missing.count+'건')):'')+
-     (items.length?sumBox(kpi)+table(head,items.map(a=>[
+   const title=capital=>income?(capital?'② 자금 조달 계획 (출자금 · 차입금)':'① 운영 수입(매출) 목표 (손익 기준)'):
+      (capital?'② 시설 · 자금 지출 예산 (자산 취득 · 원금 상환)':'① 운영 지출 예산 (손익 기준)');
+   function section(scope){
+     const capital=scope==='capital',rows=items.filter(a=>scopeOf(a)===scope),missing=income||capital?null:data.unassigned;
+     if(!rows.length&&(capital||!missing?.count))return '';
+   const budget=total(rows,'confirmed'),actual=total(rows,'actual');
+   const held=total(rows,'pending')+(missing?.amount||0),left=budget-actual-held;
+     const kpi=income?[[capital?'자금 조달 목표':'연간 수입(매출) 목표',won(budget)],[capital?'누적 조달액':'누적 실제 매출·수입액',won(actual)],['목표 대비 달성률',pct(actual,budget)],
+       [left<0?'목표 초과 달성액':capital?'남은 조달 목표액':'남은 목표 매출액',won(Math.abs(left))]]:
+       [['확정 지출 예산',won(budget),'집행률 '+pct(actual+held,budget)+' · 결재 진행액 포함'],['실제 집행액',won(actual)],
+        ['결재 진행액',held?pendingLink(won(held)):won(held),missing?.count?'미연결 '+missing.count+'건 포함':''],
+        ['가용 예산 잔액',won(left),'확정 − 집행 − 진행']];
+     const head=income?[capital?'조달 항목 · 연결 계정과목':'수입(매출) 항목 · 연결 계정과목','당초 목표','추경 조정','연간 목표',capital?'실제 조달액':'실제 매출·수입','남은 목표액','목표 달성률']:
+       ['지출 예산 항목 · 연결 계정과목','본예산','추경·전용','확정 예산','실제 집행액','결재 진행액','가용 잔액','집행률'];
+     const heading='<h3 class="ab-section-title">'+title(capital)+'</h3>';
+     const info=!income&&!capital&&data.prior_salary_excluded?'<p class="small mb-2">2026-01-12 지급된 2025년 귀속 급여 1,500,000원은 2026년 예산 집행 집계에서 제외됨 · 장부 유지</p>':'';
+     if(!rows.length)return heading+info+note(pendingLink('결재 진행액 '+won(held)+' · 미연결 '+missing.count+'건'));
+     return heading+sumBox(kpi)+info+table(head,rows.map(a=>[
        `<button type="button" class="ab-link" data-do="item" data-id="${a.id}">${esc(a.name)}</button><small>${esc(linkedNames(a)||'연결 계정 없음')}</small>`,
        num(a.base),(a.delta>0?'+':'')+num(a.delta),`<b>${num(a.confirmed)}</b>`,num(a.actual),...(income?[]:[num(a.pending)]),
        num(a.confirmed-a.actual-a.pending),progress(a,income)]).concat(missing?.count?
-       [[pendingLink('미연결 · '+missing.count+'건'),'—','—','—','—',num(missing.amount),'—','—']]:[])) : note(`${year}년 ${income?'수입(매출) 목표가':'지출 예산이'} 등록되지 않았습니다.`))+
+       [[pendingLink('미연결 · '+missing.count+'건'),'—','—','—','—',num(missing.amount),'—','—']]:[]));
+   }
+   segment();
+   const add=btn('+ 예산 항목 추가','add','',!data.items.length),booklet=btn('총회 자료집에서 불러오기','booklet');
+   const map=btn('계정과목 연결 관리','map');
+   $('abActions').innerHTML=(data.editable&&items.length?btn(income?'추경(총회)':'추경(총회) · 전용(이사회)','adjust'):'')+
+      (data.items.length?btn('총회·결산용 표','print'):'')+
+      (data.editable?(data.items.length?'<details><summary>예산 설정 ▾</summary><div class="ab-settings-list">'+add+map+booklet+'</div></details>':add+booklet):'');
+   const settings=$('abActions').querySelector('details');
+   if(settings){
+     settings.onkeydown=e=>{if(e.key==='Escape'){settings.open=false;settings.querySelector('summary').focus();}};
+     settings.onfocusout=e=>{if(e.relatedTarget&&!settings.contains(e.relatedTarget))settings.open=false;};
+   }
+   if(typeof paintOperatingRate==='function'&&data.subtotals)paintOperatingRate(data.subtotals.operating.expense,year);
+   body().innerHTML=(un.length?`<div class="ab-alert">예산 미연결 계정 ${un.length}건 · ${esc(canonical(un[0].account))} ${won(un[0].total)}${un.length>1?' 외':''} (집계 제외)
+      ${un.length>1?`<details><summary>미연결 내역</summary>${un.map(a=>esc(a.account)+' '+won(a.total)).join(' · ')}</details>`:''}</div>`:'')+
+     section('operating')+section('capital')+
+     (items.length?'':note(`${year}년 ${income?'수입(매출) 목표가':'지출 예산이'} 등록되지 않았습니다.`))+
      (changes.length?`<details class="ab-history"><summary>${income?'추경':'추경·전용'} 이력 (${changes.length})</summary>
        ${changes.map(a=>`<div>${a.date} · ${adjName(a)} · ${a.source?esc(a.source_name)+' → ':''}${esc(a.target_name)} <b>${won(a.amount)}</b>
         ${a.cancelled_at?'취소 · '+esc(a.cancel_reason):data.editable?btn('수정','adjust',a.id)+btn('취소','cancel',a.id):''}
@@ -277,6 +294,7 @@
        msg.includes('BUDGET_SPLIT_IN_USE')?'계정 연결 관리에서 금액 나누기를 먼저 취소해 주세요.':
        msg.includes('BUDGET_SPLIT')?'나눌 금액과 두 예산 항목을 확인해 주세요.':
        msg.includes('BUDGET_TARGET')||msg.includes('BUDGET_DUPLICATE')?'계정별로 같은 구분의 예산 항목을 선택해 주세요.':
+       msg.includes('BUDGET_ACCOUNT_SCOPE')?'예산 구분에 맞는 계정과목을 연결해 주세요.':
        msg.includes('BUDGET_IN_USE')?'결재 진행 중이거나 추경·전용 이력이 적용 중인 항목입니다.':
        msg.includes('BUDGET_RANGE')?'조정 후 예산이 음수이거나 입력 한도를 초과합니다.':
        e.code==='42501'?'현재 수정 권한을 확인해 주세요.':'저장 결과를 확인하지 못했습니다. 같은 내용으로 다시 저장해도 중복되지 않습니다.';
@@ -628,10 +646,12 @@
    const links=data.connections||[],rows=[],labels={expense:'지출 예산',revenue:'수입(매출) 목표'};
    const name=id=>data.items.find(i=>i.id===id)?.name;
    const allKinds=Object.keys(labels),group=kind=>{
-     const items=data.items.filter(a=>a.type===kind);
-     if(!items.length)return note(labels[kind]+' 항목이 없습니다.');
-     const pairs=[['','연결 안 함'],...items.map(a=>[a.id,a.name])];
+     const groupItems=data.items.filter(a=>a.type===kind);
+     if(!groupItems.length)return note(labels[kind]+' 항목이 없습니다.');
      function line(x){
+       const scope=groupItems.find(i=>i.id===x.id)?.scope||'operating';
+       const items=groupItems.filter(i=>(i.scope||'operating')===scope);
+       const pairs=[['','연결 안 함'],...items.map(a=>[a.id,a.name])];
        const i=rows.length,key='abc'+i,rec=x.id?null:recommend(x,items,links);
        const alias=canonical(x.account),legacy=alias!==x.account;
        const sibling=legacy?links.find(l=>l.kind===kind&&l.account===alias):null;
@@ -659,7 +679,7 @@
      return (count>1?`<div class="abc-suggest"><button type="button" class="ab-link" data-pick="${kind}">추천 ${count}개 선택</button></div>`:'')+
        draft+
        (existing.length?`<details class="abc-linked" ${free.length?'':'open'}><summary>연결된 계정 ${existing.length}개</summary>${existing.map(line).join('')}</details>`:'')+
-       (!free.length&&!existing.length?note('연결할 계정이 없습니다.'):'');
+       (!free.length&&!existing.length?note('연결할 전표가 없습니다. 예산 항목을 열면 계정과목을 미리 연결할 수 있습니다.'):'');
    };
    let pane=type,payload=[];
    const box=sheet('예산 항목에 연결',`<div class="ab-switch">${allKinds.map(k=>`<button type="button" class="btn" data-pane="${k}">${labels[k]}</button>`).join('')}</div>
@@ -798,13 +818,15 @@
  function itemEditor(a){
    const editable=data.editable, inc=type==='revenue';
    const blocked=new Set(data.items.filter(i=>i!==a).flatMap(i=>i.accounts));
-   const candidates=data.catalog.filter(([t,k])=>t===type&&!blocked.has(k)).map(v=>v[1]);
+   const scopes=[['operating','운영 예산(손익)'],['capital','시설·자금 예산(자산·부채·자본)']];
+   const inScope=k=>data.catalog.some(([t,n,s])=>t===type&&n===k&&(s||'operating')===$('abScope').value);
    const selected=new Set(a?.accounts||[]);
    const splits=(data.connections||[]).filter(x=>x.remainder_id&&a&&[x.id,x.remainder_id].includes(a.id));
    const allocation=splits.map(x=>`<section class="ab-portion"><b>${esc(x.account)} · ${won(x.id===a.id?x.fixed_amount:x.total-x.fixed_amount)} 반영</b>
     <small>나누기 전 ${inc?'순수입':'순지출'} ${won(x.total)}</small>${journalPreview(x)}</section>`).join('');
    const box=sheet(a?a.name:'항목 추가 · '+(inc?'수입 목표':'지출 예산'),(editable?
     label('항목명',field('abName',a?.name,120))+label(inc?'당초 목표 (원)':'본예산 (원)',money('abBase',a?.base))+
+    label('예산 구분',select('abScope',scopes,a?.scope||'operating'))+
     label('근거·비고',field('abNote',a?.note))+
     `<div class="ab-field"><label for="abAccount">연결 계정과목</label><div id="abTags"></div><input type="search" id="abAccount" class="form-control" placeholder="계정과목 검색"><div id="abChoices"></div></div>`:
     note(esc(a?.note||'')+' '+esc([...selected].join(' · '))))+
@@ -812,7 +834,7 @@
       const name=$('abName').value.trim();
       if(!name)throw Error('항목명을 입력해 주세요.');
       if($('abAccount').value.trim())throw Error('검색한 계정을 선택하거나 검색어를 지워 주세요.');
-      return save('save',{id:a?.id||null,type,name,base:amount('abBase'),note:$('abNote').value.trim(),accounts:[...selected]});
+      return save('save',{id:a?.id||null,type,scope:$('abScope').value,name,base:amount('abBase'),note:$('abNote').value.trim(),accounts:[...selected]});
     }:null);
    if(!box)return;
    box.querySelectorAll('.ab-portion .ab-tickets').forEach((el,i)=>attachPreview(box,el,splits[i]));
@@ -821,9 +843,24 @@
      const paint=()=>{
        $('abTags').innerHTML=[...selected].map(k=>splits.some(x=>x.account===k)?'<span class="ab-fixed">'+esc(k)+' · 금액 나누기</span>':btn(k+' ×','untag',k)).join('');
        const q=input.value.trim().replace(/\s/g,'');
+       const candidates=data.catalog.filter(([t,k,s])=>t===type&&(s||'operating')===$('abScope').value&&!blocked.has(k)).map(v=>v[1]);
        const hits=q?candidates.filter(k=>!selected.has(k)&&k.replace(/\s/g,'').includes(q)):[];
        $('abChoices').innerHTML=q?(hits.slice(0,8).map(k=>btn('+ '+k,'tag',k)).join('')||'연결 가능한 계정이 없습니다.'):'';
      };
+     const originalScope=a?.scope||'operating';
+     const drafts=new Map();
+     let previous=originalScope;
+     $('abScope').onchange=()=>{
+       if(splits.length){$('abScope').value=originalScope;return;}
+       changed=true;drafts.set(previous,[...selected]);previous=$('abScope').value;
+       const saved=drafts.get(previous)||[...selected].filter(inScope);
+       selected.clear();saved.forEach(k=>selected.add(k));
+       input.value='';paint();
+     };
+     if(splits.length){
+       $('abScope').disabled=true;
+       $('abScope').after('금액 나누기를 해제한 뒤 구분을 바꿀 수 있습니다.');
+     }
      input.addEventListener('input',paint);
      box.addEventListener('click',e=>{
        const b=e.target.closest('[data-do]');if(!b||!['tag','untag'].includes(b.dataset.do))return;
@@ -874,9 +911,13 @@
    const html=['revenue','expense'].map(t=>{
      const inc=t==='revenue',rows=data.items.filter(a=>a.type===t);
      const row=a=>[esc(a.name),num(a.base),num(a.delta),num(a.confirmed),num(a.actual),num(a.confirmed-a.actual),pct(a.actual,a.confirmed)];
+     const subtotal=(list,name)=>row({name,base:total(list,'base'),delta:total(list,'delta'),confirmed:total(list,'confirmed'),actual:total(list,'actual')}).map(v=>'<strong>'+v+'</strong>');
      return `<h3>${inc?'수입 목표 대비 실적':'지출 예산 대비 집행 실적'}</h3>`+(rows.length?
        table(['항목',inc?'당초 목표':'본예산',inc?'추경':'추경·전용',inc?'연간 목표':'확정 예산','실적','차이',inc?'달성률':'집행률'],
-       [...rows.map(row),row({name:'합계',base:total(rows,'base'),delta:total(rows,'delta'),confirmed:total(rows,'confirmed'),actual:total(rows,'actual')})]):note('등록 항목 없음'));
+       [...['operating','capital'].flatMap(scope=>{
+          const group=rows.filter(a=>(a.scope||'operating')===scope);
+          return group.length?[...group.map(row),subtotal(group,scope==='operating'?'운영 소계':'시설·자금 소계')]:[];
+        }),subtotal(rows,'전체 합계')]):note('등록 항목 없음'));
    }).join('');
    sheet(year+'년 총회·결산용 예산 대비 실적표',html+
     (data.unmapped.length?note('미연결 계정 제외: '+data.unmapped.map(u=>esc(u.account)+' '+won(u.total)).join(' · ')):'')+
@@ -888,6 +929,7 @@
    const b=e.target.closest('[data-do]')||e.target.closest('tr')?.querySelector('.ab-link');
    if(!b||!visible()||busy)return;
    const {do:op,id}=b.dataset;
+   const menu=b.closest('#abActions details');if(menu)menu.open=false;
    if(op==='close')return close();
    if(op==='reload'){if(close())refresh();return;}
    if(op==='retry')return refresh();

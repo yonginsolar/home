@@ -690,3 +690,78 @@ dialog.ab-connect{padding:0;width:min(720px,96vw)}
  .ab-modal .ab-table td[data-label="적요"],.ab-extra td[data-label="적요"]{display:block}
  .ab-modal .ab-table td[data-label="적요"]:before,.ab-extra td[data-label="적요"]:before{display:block}
 }
+/* Accounting workspace: one reachable tablist, one set of controls. */
+@media screen {
+  body.erp-ui-v2.erp-page-accounting .main-container #accTab {
+    display:flex!important;flex-flow:row nowrap!important;gap:6px!important;
+    position:relative;overflow:visible;align-items:stretch;list-style:none;
+  }
+  #accTab ul {list-style:none;padding:0;margin:0}
+  #accTab .acc-primary {
+    display:flex;gap:5px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:thin;
+  }
+  #accTab .acc-primary .nav-item {flex:1 0 max-content!important}
+  body.erp-ui-v2.erp-page-accounting .main-container #accTab .acc-primary .nav-link {
+    height:100%;white-space:nowrap;justify-content:center;gap:4px;
+  }
+  #accTab #accMore {flex:0 0 auto;max-width:24%;margin:0;padding:0;border:0;background:none}
+  #accMore summary,#abActions summary {
+    background:var(--erp-ui-accent-soft,#eaf1fa);border:1px solid var(--erp-ui-border-strong,#cbd5e1);
+    border-radius:9px;color:var(--erp-ui-accent-deep,#173754);list-style:none;
+    font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;
+    gap:4px;cursor:pointer;min-height:36px;padding:5px 10px;height:100%;line-height:1.25;
+  }
+  #accMore summary::-webkit-details-marker,#abActions summary::-webkit-details-marker {display:none}
+  #accMore.has-selection summary,#accMore[open] summary {background:var(--erp-ui-accent,#264668);color:white}
+  #accTab .acc-drawer,#abActions .ab-settings-list {
+    position:absolute;z-index:1010;right:0;top:calc(100% + 5px);border:1px solid var(--erp-ui-border,#dbe3ee);
+    width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+    border-radius:12px;background:white;padding:10px;box-shadow:0 12px 24px #152c4921;
+    max-height:64vh;overflow-y:auto;
+  }
+  #accMoreLabel{word-break:keep-all}
+  .acc-count {background:var(--erp-ui-accent,#284e72);color:white;font-size:12px;padding:1px 5px;border-radius:10px}
+  #accTab .active .acc-count {background:white;color:var(--erp-ui-accent,#284e72)}
+  .erp-page-accounting :is(#accTab,#tabSync,.accounting-balance-grid) [hidden],#accountingExpenseResult[hidden]{display:none!important}
+  #valNetIncome[data-sign=gain]{color:#11714e!important}
+  #valNetIncome[data-sign=loss],#accBudgetCard.over #accRate{color:#b03538!important}
+  .erp-page-accounting .bg-income{background:var(--erp-ui-surface,#fff)}
+  #accRate{display:block;font-size:19px;color:var(--erp-ui-accent,#284e72)}
+  .acc-breakdown,#accRateDetail{display:block;font-size:12px;line-height:1.35;word-break:keep-all}
+  .acc-breakdown span{white-space:nowrap}
+  #abActions details{position:relative}
+  #abActions .ab-settings-list{width:max-content;grid-template-columns:1fr;padding:6px;gap:5px}
+  .ab-section-title{font-size:16px;font-weight:750;margin:18px 0 8px;color:var(--erp-ui-accent-deep,#213f61)}
+}
+@media screen and (min-width:992px){
+  .erp-page-accounting.acc-framed [data-erp-home-link]{display:none!important}
+  body.erp-ui-v2.erp-page-accounting .main-container .accounting-balance-grid:has(#accBudgetCard:not([hidden])){
+     grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1.3fr)!important
+  }
+}
+@media screen and (max-width:1150px){
+  #accTab .acc-primary .accounting-nav-icon{display:none}
+}
+@media screen and (max-width:991.98px){
+  #accTab .acc-drawer{grid-template-columns:minmax(0,1fr);max-height:55dvh}
+  #accTab #accMore{max-width:32%}
+  #accMore summary,#abActions summary{font-size:13px;min-height:44px;padding:4px 7px}
+  #accBudgetCard{grid-column:1/-1}
+  .erp-page-accounting :is(#tabSync,#tabClosing,#accCashback) .d-flex.justify-content-between {flex-wrap:wrap;gap:8px}
+}
+@media screen and (max-width:670px) {
+  body.erp-ui-v2.erp-page-accounting .main-container #accTab {gap:3px!important}
+  #accTab .acc-primary {display:grid;grid-template-columns:1.09fr 1.09fr 1fr 1.03fr .8fr;gap:2px}
+  #accTab .acc-primary .nav-item {position:relative;min-width:0}
+  body.erp-ui-v2.erp-page-accounting .main-container #accTab .acc-primary .nav-link,
+  body.erp-ui-v2.erp-page-accounting .main-container #accMore summary {
+    position:relative;min-height:58px;padding:14px 1px 6px!important;border-radius:7px;
+    font-size:clamp(11px,3.04vw,13px)!important;white-space:normal!important;word-break:keep-all;line-height:1.25;
+    gap:0;overflow-wrap:normal;text-align:center;
+  }
+  #accTab #accMore{width:17%;max-width:17%}
+  #accMore summary{flex-direction:column;padding-bottom:0!important}
+  #accMoreLabel{display:block;max-width:100%;font-size:inherit;overflow-wrap:anywhere}
+  #accTab .acc-count{position:absolute;top:1px;right:2px;font-size:10px;line-height:12px;padding:0 4px}
+  #accTab .acc-primary .nav-link span {font-size:inherit!important;text-wrap:balance}
+}
