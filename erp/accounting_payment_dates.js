@@ -1,4 +1,4 @@
-/* v1.3.4 — resolve budget assignments by approval ID at payment time. */
+/* v1.3.5 — suggest the approved debit date only after insurance withdrawal is confirmed. */
 (function () {
     'use strict';
     let active = null, activeExpenseClose = null, salaryActive = null, editing = false, draftOwner = '';
@@ -124,7 +124,14 @@
                     section.append(el('p','small mb-2',insurance?window.CoopInsurancePayment.label(s.insurance):s.payment_method==='credit_card'?`신용카드 · ${s.card_alias||''}`:s.payment_method==='check_card'?`체크카드 · ${s.card_alias||''}`:'계좌 이체'));
                     label.textContent=automatic?'실제 출금일':['credit_card','check_card'].includes(s.payment_method)?'카드 사용일':'실제 지출(이체)일';
                 }
-                check.addEventListener('change', () => { draft.confirmed=check.checked;date.disabled = !check.checked || prepaid; });
+                check.addEventListener('change', () => {
+                    draft.confirmed = check.checked;
+                    date.disabled = !check.checked || prepaid;
+                    if (automatic && !date.disabled && !date.value) {
+                        date.value = doc.expense_snapshot.insurance.due_date;
+                        draft.date = date.value;
+                    }
+                });
                 date.addEventListener('input',()=>{draft.date=date.value;});
                 section.append(row, label, date);
                 if (managed) {
@@ -341,5 +348,5 @@
             ui.modal.show();
         } catch (error) { editing = false; if (ui) ui.root.remove(); window.showAlert('날짜 수정 확인', error.message); }
     }
-    window.CoopPaymentDates = { version: '1.3.3', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
+    window.CoopPaymentDates = { version: '1.3.5', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
 })();
