@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.265 | 시설·자금 예산 계정 연결 -->
+<!-- Version: v1.0.266 | 출자 원장 첫 납입과 증좌 자동 집계 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -1736,8 +1736,8 @@ function loadAccBudget(){
  if(window.AccBudget)return Promise.resolve(window.AccBudget);
  return accBudgetAsset ||= new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/erp/accounting_budget_v1.js?v=cf-865573e558d3e13913f001c4f5cdd49d';
-   script.integrity='sha384-jaTxXML75VdXnGLaQ0XDljr9aIxkJzYDs53fhZlUSlv/pZai7Ap2DqRuSOYn/SO2';script.crossOrigin='anonymous';
+   script.src='/erp/accounting_budget_v1.js?v=cf-810dd46d6dda8234769184dfbda13e8e';
+   script.integrity='sha384-p9IB8JIIbXSr9xym2KAIc/BVFpmAHc4NUNhahKIJ0zpEIAs5bfsYEVq/MJtHdu1C';script.crossOrigin='anonymous';
    script.onload=()=>resolve(window.AccBudget);
    script.onerror=()=>{accBudgetAsset=null;script.remove();reject(Error('load'));};
    document.head.append(script);

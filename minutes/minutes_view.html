@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.96
-			    Change: 2026-12-08 - Canonical single-document entry and login return.
+			    Version: v1.0.98
+			    Change: 2026-12-16 - Print the published assembly booklet files.
 -->
 <html lang="ko">
 <head>
@@ -15,7 +15,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.97 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.98 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -1050,7 +1050,7 @@
             return base;
         }
 
-        async function resolveAttachmentUrl(rawUrl) {
+        async function resolveAttachmentUrl(rawUrl,strict=false) {
             if (!rawUrl) return null;
             const trimmed = String(rawUrl).trim();
             if (!trimmed) return null;
@@ -1062,6 +1062,7 @@
                     const opts = downloadName ? { download: downloadName } : undefined;
                     const { data, error } = await supabase.storage.from(parsed.bucket).createSignedUrl(parsed.path, 3600, opts);
                     if (!error && data?.signedUrl) return data.signedUrl;
+                    if(strict)return null;
                     if (parsed.bucket !== 'attachments') {
                         const fallback = await supabase.storage.from('attachments').createSignedUrl(parsed.path, 3600, opts);
                         if (!fallback.error && fallback.data?.signedUrl) return fallback.data.signedUrl;
@@ -1087,12 +1088,17 @@
 
             const primary = await supabase.storage.from(bucket).createSignedUrl(objectPath, 3600, opts);
             if (!primary.error && primary.data?.signedUrl) return primary.data.signedUrl;
+            if(strict)return null;
             if (bucket !== 'attachments') {
                 const fallback = await supabase.storage.from('attachments').createSignedUrl(objectPath, 3600, opts);
                 if (!fallback.error && fallback.data?.signedUrl) return fallback.data.signedUrl;
             }
             return trimmed;
         }
+
+        const resolveDocumentAttachment=(ref,strict=false)=>window.NoticeAttachments.isPrivate(ref)
+            ?window.NoticeAttachments.resolve(supabase,ref):resolveAttachmentUrl(ref,strict);
+        const isPdfReference=(ref,name)=>/\.pdf(?:[?#]|$)/i.test(normalizeAttachmentFileName(ref))||/\.pdf$/i.test(name);
 
         async function renderAttachments(doc) {
             const renderVersion = detailRequestVersion;
@@ -1113,13 +1119,12 @@
             list.replaceChildren();
             wrap.style.display = 'block';
             const current=()=>detailCurrent(renderVersion);
-            const resolve=ref=>window.NoticeAttachments.isPrivate(ref)
-                ?window.NoticeAttachments.resolve(supabase,ref):resolveAttachmentUrl(ref);
+            const resolve=resolveDocumentAttachment;
             const other=[];
             urls.forEach((url,i)=>{
                 const name=getCleanAttachmentDisplayName(names[i])||getAttachmentDownloadNameFromReference(url)||'첨부파일 '+(i+1);
                 const row=document.createElement('li');list.append(row);
-                const pdf=/(?:\.pdf)(?:[?#]|$)/i.test(normalizeAttachmentFileName(url))||/\.pdf$/i.test(name);
+                const pdf=isPdfReference(url,name);
                 if(pdf){
                     const fold=document.createElement('details'),label=document.createElement('summary'),host=document.createElement('div');
                     fold.className='doc-attachment-fold';host.className='doc-attachment-preview';
@@ -2330,12 +2335,49 @@
             }).catch(error=>{noticePrintRequest=null;throw error;});
             return noticePrintRequest;
         }
+        async function assemblyPrintSource(doc,signal){
+            // The published attachment list is the booklet. Never print its cover note in its place.
+            const {data,error}=await supabase.from('minutes')
+                .select('id,coop_id,title,status,doc_type,visibility,published_at,file_urls')
+                .eq('id',doc.id).eq('coop_id',doc.coop_id).eq('doc_type','ASSEMBLY_MATERIAL')
+                .abortSignal(signal).maybeSingle();
+            signal.throwIfAborted();
+            if(error||!data?.published_at||data.id!==doc.id||data.coop_id!==doc.coop_id||
+                data.doc_type!=='ASSEMBLY_MATERIAL'||!canOpenMinuteDoc(data))throw Error('ASSEMBLY_DENIED');
+            const refs=getAttachmentReferences(data);
+            if(!refs.length||normalizeAttachmentReferences(data.file_urls).some(ref=>typeof ref!=='string'||!refs.includes(ref.trim())))
+                throw Error('ASSEMBLY_PDF_MISSING');
+            const files=refs.map((ref,index)=>{
+                const name=getAttachmentDownloadNameFromReference(ref);
+                if(!isPdfReference(ref,name))throw Error('ASSEMBLY_PDF_MISSING');
+                return {id:String(index+1),ref,title:getCleanAttachmentDisplayName(name)||'자료집 '+(index+1)+'.pdf'};
+            });
+            return {doc:data,files,revision:JSON.stringify([data.published_at,data.status,data.visibility,data.title,refs])};
+        }
+
+        async function loadAssemblyPrintFile(file,signal){
+            const address=await resolveDocumentAttachment(file.ref,true);
+            signal.throwIfAborted();
+            const url=window.NoticeAttachments.safeHttp(address);
+            if(!url)throw Error('ASSEMBLY_DENIED');
+            const response=await fetch(url,{signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+            const max=64*1024*1024;
+            if(!response.ok||Number(response.headers.get('Content-Length'))>max)throw Error('ASSEMBLY_PDF');
+            const blob=await response.blob();
+            signal.throwIfAborted();
+            if(!blob.size||blob.size>max||!(await blob.slice(0,1024).text()).includes('%PDF-'))throw Error('ASSEMBLY_PDF');
+            return blob.slice(0,blob.size,'application/pdf');
+        }
+
         let activeBoardDocumentPrint=null;
         async function printDocument(doc,kind,current,message,noticePresentation){
             if(!current())return;
             const board=isBoardMaterial(doc);
-            if(board&&activeBoardDocumentPrint?.current===current&&!activeBoardDocumentPrint.popup.closed){
-                activeBoardDocumentPrint.popup.focus();return;
+            const assembly=!board&&kind==='MATERIALS'&&doc.doc_type==='ASSEMBLY_MATERIAL';
+            const packet=board||assembly;
+            if(packet&&activeBoardDocumentPrint?.current===current&&!activeBoardDocumentPrint.popup.closed){
+                if(!assembly||!activeBoardDocumentPrint.ready){activeBoardDocumentPrint.popup.focus();return;}
+                activeBoardDocumentPrint.dispose();
             }
             const popup=window.open('','_blank');
             if(!popup){message.textContent='팝업을 허용한 뒤 다시 시도해 주세요.';return;}
@@ -2351,8 +2393,8 @@
                 if(activeBoardDocumentPrint?.popup===popup)activeBoardDocumentPrint=null;
                 if(owns())popup.close();
             };
-            if(board){
-                activeBoardDocumentPrint={current,popup};
+            if(packet){
+                activeBoardDocumentPrint={current,popup,dispose};
                 documentReaderDisposers.add(dispose);
                 watcher=setInterval(()=>{
                     try{if(!owns()||!current())dispose();}
@@ -2372,33 +2414,59 @@
                     const output=await templates.notice(null,doc,title);
                     if(!current()||popup.closed){popup.close();return;}
                     popup.document.open();popup.document.write(output);popup.document.close();
-                }else if(board){
+                }else if(packet){
                     const active=()=>owns()&&current()&&!controller.signal.aborted;
                     const read=work=>window.ERPReadDeadline.run(work,{signal:controller.signal});
-                    const readSnapshot=()=>read(signal=>readBoardMaterialBundle(doc.id,doc.coop_id,signal));
+                    const readSnapshot=()=>read(signal=>assembly?assemblyPrintSource(doc,signal):readBoardMaterialBundle(doc.id,doc.coop_id,signal));
                     const [{doc:fresh,files,revision},reader]=await Promise.all([readSnapshot(),read(boardReader)]);
                     if(!active()){dispose();return;}
-                    popup.document.title=fresh.title||'이사회 자료';
-                    const body=popup.document.createElement('div');
-                    const style=popup.document.createElement('style');
-                    style.textContent=reader.boardMaterialPrintCss+reader.boardPdfPagesPrintCss;
-                    reader.renderBoardMaterial(body,{title:fresh.title,content:fresh.content,files,print:true});
+                    popup.document.title=fresh.title||(assembly?'총회 자료집':'이사회 자료');
+                    const body=printDom.createElement('div'),style=printDom.createElement('style');
+                    const blobUrl=blob=>{
+                        controller.signal.throwIfAborted();
+                        const url=URL.createObjectURL(blob);urls.add(url);return url;
+                    };
+                    const originals=new Map();
+                    if(assembly){
+                        style.textContent=reader.boardPdfPagesPrintCss+
+                            '@media screen{body{margin:auto;max-width:1100px}nav a{display:block;padding:12px}.board-pdf-print-page{margin-bottom:12px}}'+
+                            '@media print{nav{display:none}.board-pdf-print-page:first-child{break-before:auto}}';
+                        for(const file of files){
+                            const marker=printDom.createElement('div');marker.dataset.boardPrintFile=file.id;body.append(marker);
+                        }
+                    }else{
+                        style.textContent=reader.boardMaterialPrintCss+reader.boardPdfPagesPrintCss;
+                        reader.renderBoardMaterial(body,{title:fresh.title,content:fresh.content,files,print:true});
+                    }
                     if(files.length){
-                        printDom.body.textContent='별첨 PDF를 출력용으로 준비하고 있습니다…';
+                        printDom.body.textContent=assembly?'총회 자료집 PDF를 준비하고 있습니다…':'별첨 PDF를 출력용으로 준비하고 있습니다…';
                         await reader.prepareBoardPdfPrint(body,files,{
-                            loadPdf:(file,options)=>serveBoardPdf(fresh,file,{...options,revision}),
-                            signal:controller.signal,createUrl:blob=>{
-                                controller.signal.throwIfAborted();
-                                const url=URL.createObjectURL(blob);urls.add(url);return url;
-                            }
+                            loadPdf:async(file,options)=>{
+                                if(!assembly)return serveBoardPdf(fresh,file,{...options,revision});
+                                const blob=await loadAssemblyPrintFile(file,options.signal);
+                                originals.set(file.id,blob);return blob;
+                            },
+                            signal:controller.signal,createUrl:blobUrl
                         });
+                        if(!active()){dispose();return;}
+                        if(assembly)await read(()=>Promise.all([...body.querySelectorAll('img')].map(img=>img.decode())));
                         if(!active()){dispose();return;}
                         if((await readSnapshot()).revision!==revision)throw Error('BOARD_PRINT_CHANGED');
                     }
                     if(!active()){dispose();return;}
-                    popup.document.body.replaceChildren(style,body);
-                    await read(()=>Promise.all([...printDom.images].map(img=>img.decode())));
-                    if(!active()){dispose();return;}
+                    if(assembly){
+                        const nav=printDom.createElement('nav');
+                        for(const file of files){
+                            const link=printDom.createElement('a');link.href=blobUrl(originals.get(file.id));
+                            link.download=file.title;link.textContent='원본 PDF 저장 · '+file.title;nav.append(link);
+                        }
+                        printDom.body.replaceChildren(style,nav,body);
+                        activeBoardDocumentPrint.ready=true;
+                    }else{
+                        printDom.body.replaceChildren(style,body);
+                        await read(()=>Promise.all([...printDom.images].map(img=>img.decode())));
+                        if(!active()){dispose();return;}
+                    }
                 }else{
                     popup.document.title=doc.title||'문서';
                     const heading=popup.document.createElement('h1');heading.textContent=popup.document.title;
@@ -2410,7 +2478,7 @@
                     });
                     popup.document.body.replaceChildren(heading,body);
                 }
-                if(!board)await Promise.race([Promise.allSettled([...popup.document.images].map(img=>img.decode())),new Promise(r=>setTimeout(r,3000))]);
+                if(!packet)await Promise.race([Promise.allSettled([...popup.document.images].map(img=>img.decode())),new Promise(r=>setTimeout(r,3000))]);
                 if(!current()||popup.closed){dispose();return;}
                 popup.focus();popup.print();
             }catch(error){
@@ -2418,7 +2486,7 @@
                 dispose();
                 if(current()&&!cancelled)message.textContent=['BOARD_PRINT_CHANGED','BOARD_MATERIAL_REVISION_CHANGED'].includes(error?.message)
                     ?'준비 중 회의자료가 변경되었습니다. 다시 출력해 주세요.'
-                    :board?'회의자료와 별첨을 모두 준비하지 못했습니다. 다시 출력해 주세요.':'출력 화면을 열지 못했습니다.';
+                    :assembly?'총회 자료집 원본을 확인하지 못했습니다. 다시 출력해 주세요.':board?'회의자료와 별첨을 모두 준비하지 못했습니다. 다시 출력해 주세요.':'출력 화면을 열지 못했습니다.';
             }
         }
 

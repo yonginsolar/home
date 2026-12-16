@@ -1,4 +1,4 @@
-/* 회계 관리 · 예산 및 발전소 손익 1.5.0 — loaded by intent, no timers or persistence. */
+/* 회계 관리 · 예산 및 발전소 손익 1.6.0 — loaded by intent, no timers or persistence. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
@@ -150,6 +150,8 @@
    return esc(text).replace(/\n/g,'<br>');
  }
  const canonical=name=>/^(?:임직원)?급여$/.test(name.replace(/\s/g,''))?'임직원급여':name;
+ const memberReceipt=a=>a&&data.member_sources?.find(row=>row.id===a.id);
+ const receiptLabel=r=>r.source==='initial'?'첫 납입':'2회차 이후 납입';
  const linkedNames=a=>{
    const names=[...a.accounts];
    for(const x of data.connections||[])if(x.remainder_id===a.id)names.push(x.account);
@@ -159,6 +161,8 @@
    });
    const direct=data.assigned?.find(row=>row.id===a.id);
    if(direct)labels.push('결재 지정 '+won(direct.amount));
+   const r=memberReceipt(a);
+   if(r)labels.unshift('출자 원장 자동 · '+receiptLabel(r)+' '+num(r.qty)+'건');
    return [...new Set(labels)].join(' · ');
  };
  function linkHistory(h,kind){
@@ -655,7 +659,7 @@
        const scope=groupItems.find(i=>i.id===x.id)?.scope||'operating';
        const keepOnly=scope==='capital'&&!capital.has(x.account);
        const items=groupItems.filter(i=>(i.scope||'operating')===scope&&
-         (!keepOnly||i.id===x.id||i.id===x.remainder_id));
+         ((!keepOnly&&!memberReceipt(i))||i.id===x.id||i.id===x.remainder_id));
        const pairs=[['','연결 안 함'],...items.map(a=>[a.id,a.name])];
        const i=rows.length,key='abc'+i,rec=x.id?null:recommend(x,items,links);
        const alias=canonical(x.account),legacy=alias!==x.account;
@@ -680,7 +684,7 @@
      }
      const free=data.unmapped.filter(x=>x.kind===kind),existing=links.filter(x=>x.kind===kind);
      const draft=free.map(line).join('');
-     const missing=groupItems.filter(a=>a.scope==='capital'&&!a.accounts.length&&!linked.has(a.id));
+     const missing=groupItems.filter(a=>a.scope==='capital'&&!memberReceipt(a)&&!a.accounts.length&&!linked.has(a.id));
      const shortcuts=missing.length?`<div class="ab-portion abc-capital mt-2">
        <strong>시설 · 자금 예산 계정 연결 (미연결 ${missing.length}건)</strong>
        <div class="d-flex flex-wrap gap-2 mt-2">${missing.map(a=>btn(a.name+' 연결','capital-item',a.id)).join('')}</div>
@@ -826,7 +830,7 @@
    load();
  }
  function itemEditor(a){
-   const editable=data.editable, inc=type==='revenue';
+   const editable=data.editable, inc=type==='revenue',receipt=memberReceipt(a);
    const blocked=new Set(data.items.filter(i=>i!==a).flatMap(i=>i.accounts));
    const scopes=[['operating','운영 예산(손익)'],['capital','시설·자금 예산(자산·부채·자본)']];
    const inScope=k=>data.catalog.some(([t,n,s])=>t===type&&n===k&&(s||'operating')===$('abScope').value);
@@ -838,7 +842,7 @@
     label('항목명',field('abName',a?.name,120))+label(inc?'당초 목표 (원)':'본예산 (원)',money('abBase',a?.base))+
     label('예산 구분',select('abScope',scopes,a?.scope||'operating'))+
     label('근거·비고',field('abNote',a?.note))+
-    `<div class="ab-field"><label for="abAccount">연결 계정과목</label><div id="abTags"></div><input type="search" id="abAccount" class="form-control" placeholder="계정과목 검색"><div id="abChoices"></div></div>`:
+    `<div class="ab-field" id="abManualAccount"><label for="abAccount">연결 계정과목</label><div id="abTags"></div><input type="search" id="abAccount" class="form-control" placeholder="계정과목 검색"><div id="abChoices"></div></div>`:
     note(esc(a?.note||'')+' '+esc([...selected].join(' · '))))+
     allocation+(a?`<div id="abLines">내역 확인 중…</div>${editable?btn('항목 비활성화','disable',a.id):''}`:'')+'</div>',editable?()=>{
       const name=$('abName').value.trim();
@@ -855,6 +859,7 @@
        $('abTags').innerHTML=[...selected].map(k=>splits.some(x=>x.account===k)?'<span class="ab-fixed">'+esc(k)+' · 금액 나누기</span>':btn(k+' ×','untag',k)).join('');
        const q=input.value.trim().replace(/\s/g,'');
        const scope=$('abScope').value;
+       $('abManualAccount').hidden=!!receipt&&scope==='capital'&&!selected.size;
        const remaining=data.catalog.filter(([t,k,s])=>t===type&&(s||'operating')===scope&&!blocked.has(k)&&!selected.has(k)).map(v=>v[1]);
        const immediate=scope==='capital'||remaining.length<=10;
        const hits=q?remaining.filter(k=>k.replace(/\s/g,'').includes(q)):immediate?remaining:[];
@@ -893,6 +898,18 @@
    try{
     const r=await api.read('erp_budget_item_detail',{p_year:year,p_item:id});
     if(!live()||box!==popup)return;
+    const receipt=memberReceipt({id});
+    if(receipt){
+      if(!Array.isArray(r.receipts)||total(r.receipts,'amount')!==receipt.amount||total(r.receipts,'qty')!==receipt.qty){
+        el.innerHTML=note('출자 원장이 변경되었습니다. '+btn('최신 예산 확인','reload'));return;
+      }
+      el.innerHTML='<h3>출자 원장 · '+receiptLabel(receipt)+' '+num(receipt.qty)+'건 · '+won(receipt.amount)+'</h3>'+
+        (r.receipts.length?table(['납입일','건수','납입액'],r.receipts.map(d=>[
+          esc(d.date),num(d.qty)+(receipt.source==='initial'&&d.prior_join?'<small>이전 연도 가입 '+num(d.prior_join)+'건</small>':''),won(d.amount)
+        ])):note('해당 연도 납입이 없습니다.'))+
+        (r.lines.length?'<h3>그 외 확정 전표</h3>'+ledger(r.lines.map(x=>({...x,date:x.day,type}))):'');
+      return;
+    }
     el.innerHTML=(box.querySelector('.ab-portion')?'<h3>그 외 확정 전표</h3>':'<h3>최근 확정 전표</h3>')+ledger(r.lines.map(x=>({...x,date:x.day,type})))+
      '<h3>결재 진행 문서</h3>'+(r.pending.length?r.pending.map(x=>`<p>${x.day} · ${memoText(x.title)} · ${won(x.amount)} · ${esc(x.status)}</p>`).join(''):note('진행 중인 결재가 없습니다.'));
    }catch{if(box===popup)el.innerHTML=note('조회 실패 '+btn('다시 확인','detail',id));}
