@@ -714,7 +714,8 @@ function bindCustomConfirmModalFocusGuard() {
         moveFocusOutsideModal(modalEl);
         requestAnimationFrame(() => moveFocusOutsideModal(modalEl));
     });
-    modalEl.addEventListener('pointerdown', () => {
+    modalEl.addEventListener('pointerdown', event => {
+        if (event.target.closest('#extraDepositFields')) return;
         moveFocusOutsideModal(modalEl);
     }, true);
     modalEl.dataset.focusGuardBound = '1';
@@ -13813,20 +13814,68 @@ if (textEl) textEl.textContent = msg || '';
 bootstrap.Modal.getOrCreateInstance(document.getElementById('customAlertModal')).show();
 }
 
-function myConfirm(msg, callback) {
+function myConfirm(msg, callback, options = {}) {
 document.getElementById('confirmText').textContent = msg || '';
 const btn = document.getElementById('btnConfirmYes');
 const modalEl = document.getElementById('customConfirmModal');
+const deposit = options?.extraDeposit === true;
+const fields = document.getElementById('extraDepositFields');
+const date = document.getElementById('extraDepositDate');
+const error = document.getElementById('extraDepositError');
+const resetDate = () => {
+    fields.hidden = true;
+    date.disabled = true;
+    date.value = '';
+    date.oninput = null;
+    date.classList.remove('is-invalid');
+    date.removeAttribute('aria-invalid');
+    error.textContent = '';
+};
+if (fields && !fields.hidden) resetDate();
 
 // 이벤트 리스너 중복 방지를 위한 노드 복제 교체
 const newBtn = btn.cloneNode(true);
 btn.parentNode.replaceChild(newBtn, btn);
+newBtn.disabled = false;
+newBtn.textContent = deposit ? '입금 확인·승인' : '확인';
+if (deposit) {
+    // A click during the opening transition must not be accepted on a later cancel.
+    newBtn.disabled = true;
+    modalEl.addEventListener('shown.bs.modal', () => { newBtn.disabled = false; }, {once:true});
+    fields.hidden = false;
+    date.disabled = false;
+    date.max = date.value = todayYmdKst();
+    date.oninput = () => {
+        date.classList.remove('is-invalid');
+        date.removeAttribute('aria-invalid');
+        error.textContent = '';
+    };
+    modalEl.addEventListener('hidden.bs.modal', () => {
+        if (document.getElementById('btnConfirmYes') !== newBtn) return;
+        resetDate();
+        newBtn.disabled = false;
+        newBtn.textContent = '확인';
+        newBtn.onclick = null;
+    }, {once:true});
+}
 
 newBtn.onclick = () => {
+const selectedDate = deposit ? date.value : '';
+if (deposit) {
+    date.max = todayYmdKst();
+    if (!selectedDate || !date.validity.valid || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
+        date.classList.add('is-invalid');
+        date.setAttribute('aria-invalid','true');
+        error.textContent = selectedDate > date.max ? '입금일은 오늘까지 선택하세요.' : '실제 입금일을 입력하세요.';
+        date.focus();
+        return;
+    }
+    newBtn.onclick = null;
+}
 const inst = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
 const runCallback = () => {
 try {
-Promise.resolve(callback()).catch((err) => {
+Promise.resolve(deposit ? callback(selectedDate) : callback()).catch((err) => {
 CoopSafeLog.error("confirm callback failed:", err);
 myAlert('처리 중 오류가 발생했습니다: ' + (err?.message || err), 'error');
 });
@@ -17896,6 +17945,8 @@ async function runApplicationApproval(owner, facts, payload={}) {
         let message;
         if (result.state==='saved') {
             message=String(data.message || '처리되었습니다.');
+            if (data.decision==='approve' && data.application_type==='extra' && data.deposit_date)
+                message='추가출자를 승인했습니다. 입금일: '+data.deposit_date;
             applicationApprovalFeedback={owner,message};
             void refreshApplicationsAfterConfirmedChange(owner);
             void loadDashboard();
@@ -19325,7 +19376,7 @@ async function processApp(appId, action, type, amount) {
         msg = "이 신청을 반려하시겠습니까?";
     } else {
         // 승인 시 안내 메시지
-        if (type === 'extra') msg = `[추가 출자] ${Number(amount).toLocaleString()}원 입금을 확인하셨습니까?\n승인 시 출자금 원장에 '입금' 기록됩니다.`;
+        if (type === 'extra') msg = `${app.name || '조합원'} · 추가출자 ${Number(amount).toLocaleString('ko-KR')}원\n통장에 입금된 날짜를 확인해 주세요.`;
         else if (type === 'reduction') return openWithdrawalWorkflowModal('decision',app.id);
         else if (type === 'withdraw') return myAlert('탈퇴는 탈퇴 효력 처리 → 총회 의결 → 환급 지급 순서로 처리해주세요.', 'warning');
         else if (type === 'rejoin') msg = `[재가입] ${Number(amount).toLocaleString()}원 새 출자 약정으로 승인하시겠습니까?\n승인 후 실제 출자금 납입을 확인하면 정조합원으로 전환됩니다.`;
@@ -19334,7 +19385,8 @@ async function processApp(appId, action, type, amount) {
 
     const seen={expected_amount:String(app.amount??''),expected_type:app.type,expected_updated_at:app.updated_at??null};
     const application=String(app.id);
-    myConfirm(msg, function () {
+    const extraDeposit=action==='approve' && type==='extra';
+    myConfirm(msg, function (depositDate) {
         if(owner!==proxyWithdrawalOwner())return;
         // Reloading the list creates new objects. Compare the same facts the
         // locked writer checks, not the old object's identity.
@@ -19344,8 +19396,8 @@ async function processApp(appId, action, type, amount) {
             myAlert('신청 내용이 바뀌었습니다. 최신 내용을 다시 확인해 주세요.','warning');
             return;
         }
-        void runApplicationApproval(owner,{application,decision:action},seen);
-    });
+        void runApplicationApproval(owner,{application,decision:action},extraDeposit ? {...seen,deposit_date:depositDate} : seen);
+    }, {extraDeposit});
 } // End of processApp
 
 function setApplicationRejectionFeedback(message) {
