@@ -1,6 +1,6 @@
 /*
-Version: v1.7.14
-Change: Keep preparatory and agenda notes out of board scenario text.
+Version: v1.7.15
+Change: Preserve board annex line breaks and format pasted headings, bold and tables.
 */
 
 import { assemblyMinutePlan, encodeAssemblyMinutePlan, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
@@ -125,19 +125,54 @@ export function buildBoardMaterials({ row, agendas, coopName }) {
   </article>`;
 }
 
+// Text only. Generate a fixed set of markup shared by the editor, print and
+// the published material reader. Ignore Markdown links, images and raw HTML.
+function annexInline(value) {
+  return safe(value).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+}
+function annexCells(line) {
+  if (!line?.startsWith('|') || !line.endsWith('|')) return null;
+  const cells=line.slice(1,-1).split('|').map(cell=>cell.trim());
+  return cells.length>=2 ? cells : null;
+}
+export function boardAnnexBodyHtml(body,kind='GENERAL') {
+  const lines=String(body||'').replace(/\r\n?|\u2028|\u2029/g,'\n').split('\n').map(line=>line.trim());
+  const rule=kind==='RULE', parts=[];
+  for(let i=0;i<lines.length;i++) {
+    const line=lines[i];
+    if(!line){parts.push('<p><br></p>');continue;}
+    const head=annexCells(line),sep=head && annexCells(lines[i+1]);
+    if(sep && sep.length===head.length && sep.every(v=>/^:?-{3,}:?$/.test(v))
+       && annexCells(lines[i+2])?.length===head.length) {
+      const row=(cells,tag)=>'<tr>'+cells.map(v=>'<'+tag+'>'+annexInline(v)+'</'+tag+'>').join('')+'</tr>';
+      parts.push('<table><thead>',row(head,'th'),'</thead><tbody>');
+      i++;
+      for(let cells;(cells=annexCells(lines[i+1]))?.length===head.length;i++)parts.push(row(cells,'td'));
+      parts.push('</tbody></table>');
+      continue;
+    }
+    const heading=/^(#{1,4})\s+(.+)$/.exec(line);
+    if(heading) {
+      const tag=heading[1].length>2?'h3':'h2';
+      parts.push('<'+tag+'>'+annexInline(heading[2])+'</'+tag+'>');
+      continue;
+    }
+    if(rule && /^제\s*\d+\s*장(?:\s|$)/.test(line))parts.push('<h2 class="board-annex-chapter">'+annexInline(line)+'</h2>');
+    else if(rule && /^(?:제\s*\d+\s*절|부\s*칙)(?:\s|$)/.test(line))parts.push('<h2 class="board-annex-section">'+annexInline(line)+'</h2>');
+    else {
+      const article=rule && /^(제\s*\d+\s*조(?:의\s*\d+)?\s*(?:\([^)]{1,80}\))?)\s*(.*)$/.exec(line);
+      if(article)parts.push('<h3 class="board-annex-article">'+annexInline(article[1])+'</h3>');
+      if(!article || article[2])parts.push('<p>'+annexInline(article?article[2]:line)+'</p>');
+    }
+  }
+  return parts.join('');
+}
+
 export function buildBoardTextAnnex({ title, body, kind = 'GENERAL', number = 1 }) {
   const heading = String(title || '').trim();
-  const lines = String(body || '').replace(/\r\n?/g, '\n').split('\n').map(line => line.trim());
-  if (!heading || !lines.some(Boolean)) throw new Error('별첨 제목과 본문을 입력해 주세요.');
+  if (!heading || !String(body || '').trim()) throw new Error('별첨 제목과 본문을 입력해 주세요.');
   const rule = kind === 'RULE';
-  const content = lines.map((line) => {
-    if (!line) return '';
-    if (rule && /^제\s*\d+\s*장(?:\s|$)/.test(line)) return `<h2 class="board-annex-chapter">${safe(line)}</h2>`;
-    if (rule && (/^제\s*\d+\s*절(?:\s|$)/.test(line) || /^부\s*칙(?:\s|$)/.test(line))) return `<h2 class="board-annex-section">${safe(line)}</h2>`;
-    const article = rule && /^(제\s*\d+\s*조(?:의\s*\d+)?\s*(?:\([^)]{1,80}\))?)\s*(.*)$/.exec(line);
-    if (article) return `<h3 class="board-annex-article">${safe(article[1])}</h3>${article[2] ? `<p>${safe(article[2])}</p>` : ''}`;
-    return `<p>${safe(line)}</p>`;
-  }).filter(Boolean).join('');
+  const content = boardAnnexBodyHtml(body,kind);
   return `<section class="board-text-annex ${rule ? 'board-rule-annex' : 'board-general-annex'}" data-board-annex="true" data-board-annex-number="${Number(number) || 1}">
     <header class="board-annex-heading"><span>별첨 ${Number(number) || 1}</span><h1>${safe(heading)}</h1></header>
     <div class="board-annex-body">${content}</div>

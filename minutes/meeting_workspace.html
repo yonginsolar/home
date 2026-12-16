@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.18.4 | 이사회 전차 보고·시나리오 반영 -->
+<!-- Version: v1.18.5 | 이사회 글 별첨 서식과 수정 -->
 <html lang="ko">
 <head>
   <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
@@ -402,6 +402,18 @@
     .rich-editor .board-annex-body h2 { margin:25px 0 9px; padding-bottom:6px; border-bottom:1px solid #b8c7bf; color:#1b4d3e; }
     .rich-editor .board-annex-body h3 { margin:19px 0 5px; color:#111827; }
     .rich-editor .board-annex-body p { margin:6px 0; }
+    .board-annex-body :is(td,th) {overflow-wrap:anywhere;word-break:normal}
+    .board-annex-body th {background:var(--erp-ui-surface-soft,#f1f5f9)}
+    #annexEditDialog {padding:0; width:min(680px,calc(100% - 24px));max-width:none;max-height:94dvh;color:var(--ink,#172033);border:0;border-radius:14px}
+    #annexEditDialog::backdrop {background:rgba(15,23,42,.42)}
+    #annexEditForm {display:grid;gap:12px;padding:clamp(14px,3vw,24px);grid-template-columns:minmax(0,1fr)}
+    #annexEditForm h3,#annexEditForm .bottom-actions {margin:0}
+    #annexEditForm .field {min-width:0}
+    #annexEditForm .bottom-actions {display:flex;flex-flow:row nowrap;justify-content:flex-end;gap:10px}
+    #annexEditBody {min-height:min(28dvh,180px);max-height:46dvh;border:1px solid #cbd5e1;border-radius:9px;padding:12px;overflow-wrap:anywhere}
+    #annexEditBody :is(p,h2,h3) {margin:0 0 6px}
+    #annexEditError {color:#9f2618}
+    #annexEditError:empty {display:none}
     .rich-editor .meeting-org-info { margin:20px 0 0; padding:12px 14px; border:1px solid #b8c7bf; border-radius:6px; background:#f4f7f5; text-align:left; }
     .rich-editor .meeting-org-info > div { display:grid; grid-template-columns:72px minmax(0,1fr); gap:8px 12px; padding:3px 0; }
     .rich-editor .meeting-org-info dt { color:#1b4d3e; font-weight:800; }
@@ -569,6 +581,10 @@
               <button type="button" class="btn" id="retryBoardPublication" hidden>공개 상태 다시 확인</button>
             </div>
             <p class="meeting-attention-row" id="documentEditStatus" role="status" hidden></p>
+            <div class="meeting-attention-row" id="scenarioStyleStatus" role="status" hidden>
+              지난 시나리오를 읽지 못해 기본 문구를 표시하고 있습니다.
+              <button type="button" class="btn btn-small" id="retryScenarioStyle">다시 시도</button>
+            </div>
             <details class="meeting-attention-row" id="documentEditConflict" hidden>
               <summary>다른 사람이 저장한 최신 문서 확인</summary>
               <div id="documentEditRemote" class="rich-editor" style="max-height:40vh;overflow:auto;"></div>
@@ -831,7 +847,7 @@
             <div id="documentEditor" class="rich-editor" contenteditable="true" data-placeholder="회의 기본정보를 입력하면 초안이 표시됩니다."></div>
             <section class="board-annex-panel" id="boardAnnexPanel" hidden>
               <h3>이사회 자료에 별첨 내용 넣기</h3>
-              <p>규정안이나 참고 자료의 글을 붙여넣으면 회의자료 뒤에 새 쪽으로 들어가며 즉시 저장됩니다. 넣은 뒤에는 위 문서에서 바로 수정할 수 있습니다.</p>
+              <p>별첨은 새 쪽에 추가되며 즉시 저장됩니다. 줄바꿈과 빈 줄, 마크다운 소제목·굵은 글씨·표를 반영합니다.</p>
               <div class="form-grid">
                 <div class="field"><label for="boardAnnexTitle">별첨 제목</label><input id="boardAnnexTitle" placeholder="예: 운영 규정 제정안"></div>
                 <div class="field"><label for="boardAnnexKind">자료 형식</label><select id="boardAnnexKind"><option value="RULE">정관·규약·규정안</option><option value="GENERAL">일반 참고 자료</option></select></div>
@@ -885,6 +901,20 @@
     </div>
   </main>
 
+  <dialog id="annexEditDialog" aria-labelledby="annexEditHeading">
+    <form id="annexEditForm">
+      <h3 id="annexEditHeading">별첨 수정</h3>
+      <div class="field"><label for="annexEditTitle">별첨 제목</label><input id="annexEditTitle" required></div>
+      <div class="field"><label id="annexEditLabel">별첨 본문</label>
+        <div id="annexEditBody" class="rich-editor board-annex-body" role="textbox" aria-multiline="true" aria-labelledby="annexEditLabel" contenteditable="true" spellcheck="true"></div>
+      </div>
+      <div role="alert" id="annexEditError"></div>
+      <div class="bottom-actions">
+        <button type="button" class="btn" id="annexEditCancel">취소</button>
+        <button type="submit" class="btn btn-brand" id="annexEditSave">수정 저장</button>
+      </div>
+    </form>
+  </dialog>
   <dialog class="erp-business-preview" id="boardPublicationPreview" aria-labelledby="boardPublicationPreviewTitle">
     <form method="dialog">
       <header><h2 id="boardPublicationPreviewTitle">이사회 회의자료 공개 미리보기</h2>
@@ -927,6 +957,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v2.js?v=cf-3c8b0d7a771801b5923521bbdbe522df" integrity="sha384-EVB86RaM40Q0ix9YU8YvvHqIOwh4wZRsW+GOEZH6db3gFar2SzbaUJsnlLdcw8Z4" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v23.js?v=cf-c32a6d0ed060c3951e661c79d5fb8b86" integrity="sha384-57wiE4EZsyoELLLRkS29tMUdGOxFPPDT1r0zudnbFz/QKsLXm7QsR6OE4OIk5BVi" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v23.js?v=cf-57ef9ee1a66b5def64028721c1c653e5" integrity="sha384-4NCdX8YYMSDmcojGg3zRSofGlDhnkFIqod9Dbe6veJVgIxi8r4nY42H31uR0KtQh" crossorigin="anonymous"></script>
 </body>
 </html>
