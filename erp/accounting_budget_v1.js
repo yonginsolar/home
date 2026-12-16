@@ -1,8 +1,12 @@
-/* 회계 관리 · 예산 및 발전소 손익 1.6.0 — loaded by intent, no timers or persistence. */
+/* 회계 관리 · 예산 및 발전소 손익 1.6.1 — loaded by intent, no timers or persistence. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
  const num=n=>Number(n).toLocaleString('ko-KR'), won=n=>num(n)+'원', total=(r,k)=>r.reduce((v,x)=>v+x[k],0);
+ // Keep the editable cap independent of the booked share after refunds and corrections.
+ const capped=(x,net)=>Math.min(x.fixed_amount,Math.max(0,net));
+ const applied=x=>x.applied_fixed??capped(x,x.total);
+ const portion=(x,id)=>x.id===id?applied(x):x.total-applied(x);
  const btn=(label,action,id='',strong=false)=>`<button type="button" class="btn btn-sm btn-${strong?'primary':'outline-secondary'}" data-do="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
  const options=(pairs,key)=>pairs.map(([k,v])=>`<option value="${esc(k)}"${String(k)===String(key)?' selected':''}>${esc(v)}</option>`).join('');
  const label=(name,field)=>`<label class="ab-field">${esc(name)}${field}</label>`;
@@ -157,7 +161,7 @@
    for(const x of data.connections||[])if(x.remainder_id===a.id)names.push(x.account);
    const labels=names.map(name=>{
      const split=data.connections?.find(x=>x.account===name&&x.remainder_id&&[x.id,x.remainder_id].includes(a.id));
-     return split?name+' · '+won(split.id===a.id?split.fixed_amount:split.total-split.fixed_amount):canonical(name);
+     return split?name+' · '+won(portion(split,a.id)):canonical(name);
    });
    const direct=data.assigned?.find(row=>row.id===a.id);
    if(direct)labels.push('결재 지정 '+won(direct.amount));
@@ -723,8 +727,10 @@
        let invalid='';
        if(part){
          const ok=Number.isSafeInteger(fixed)&&fixed>0&&fixed<x.total&&part.validity.valid;
-         node.querySelector('output').textContent=split&&ok?won(x.total-fixed):'—';
-         if(split&&!ok)invalid=x.total>1?'1원부터 '+won(x.total-1)+'까지 입력하세요.':'순액을 확인하고 나누기를 취소하세요.';
+         const limited=split&&!dirty&&x.remainder_id&&applied(x)<x.fixed_amount;
+         node.querySelector('output').textContent=split&&!dirty?won(x.total-applied(x)):split&&ok?won(x.total-fixed):'—';
+         node.querySelector('.abc-bottom small').textContent=limited?'현재 반영 '+won(applied(x))+' · 입력 금액 유지':'잔액 자동 계산';
+         if(split&&!ok&&dirty)invalid=x.total>1?'1원부터 '+won(x.total-1)+'까지 입력하세요.':'순액을 확인하고 나누기를 취소하세요.';
          else if(split&&(!target||!other||target===other))invalid='서로 다른 '+(x.kind==='expense'?'지출':'수입')+' 항목을 선택하세요.';
        }
        if(rec)node.querySelector('.abc-rec').hidden=!!target||split;
@@ -836,7 +842,7 @@
    const inScope=k=>data.catalog.some(([t,n,s])=>t===type&&n===k&&(s||'operating')===$('abScope').value);
    const selected=new Set(a?.accounts||[]);
    const splits=(data.connections||[]).filter(x=>x.remainder_id&&a&&[x.id,x.remainder_id].includes(a.id));
-   const allocation=splits.map(x=>`<section class="ab-portion"><b>${esc(x.account)} · ${won(x.id===a.id?x.fixed_amount:x.total-x.fixed_amount)} 반영</b>
+   const allocation=splits.map(x=>`<section class="ab-portion"><b>${esc(x.account)} · ${won(portion(x,a.id))} 반영</b>
     <small>나누기 전 ${inc?'순수입':'순지출'} ${won(x.total)}</small>${journalPreview(x)}</section>`).join('');
    const box=sheet(a?a.name:'항목 추가 · '+(inc?'수입 목표':'지출 예산'),'<div class="ab-item-fields">'+(editable?
     label('항목명',field('abName',a?.name,120))+label(inc?'당초 목표 (원)':'본예산 (원)',money('abBase',a?.base))+
@@ -1010,16 +1016,22 @@
      const a=direct||items.find(x=>x.type===kind&&(share?x.id===share.remainder_id:x.accounts.includes(account)));
      if(!a)return;
      const fixed=share&&items.find(x=>x.id===share.id);
-     const prefix=fixed?`${fixed.name} ${won(share.fixed_amount)} 고정 · 나머지 `:'';
+
      const existing=docId?a.linked?.[docId]||0:0;
      if(direct&&docId&&!existing&&byDoc?.[docId]){
        node.textContent=`결재 지정 예산: ${a.name} · 기존 전표 반영분 포함`;return;
      }
-     const remaining=a.confirmed-a.actual-a.pending+existing;
-     node.classList.toggle('ab-over',kind==='expense'&&remaining-value<0);
-     node.textContent=kind==='expense'?
-       `연결 예산: ${prefix}${a.name} · 현재 잔액 ${won(remaining)} → 반영 후 ${won(remaining-value)} (집행률 ${pct(a.confirmed-remaining+value,a.confirmed)})`:
-       `연결 수입 목표: ${prefix}${a.name} · 반영 후 누적 ${won(a.actual+value)} (목표 달성률 ${pct(a.actual+value,a.confirmed)})`;
+     const firstDelta=fixed?capped(share,share.total+value)-applied(share):0;
+     const prefix=fixed&&!firstDelta?`${fixed.name} ${won(share.fixed_amount)} 고정 · 나머지 `:'';
+     const parts=[[fixed,firstDelta],[a,value-firstDelta]].filter(([item,delta])=>item&&delta);
+     node.classList.toggle('ab-over',kind==='expense'&&parts.some(([item,delta])=>
+       item.confirmed-item.actual-item.pending+(item===a?existing:0)-delta<0));
+     node.textContent=parts.map(([item,delta])=>{
+       const remaining=item.confirmed-item.actual-item.pending+(item===a?existing:0);
+       return kind==='expense'?
+         `연결 예산: ${prefix}${item.name} · 현재 잔액 ${won(remaining)} → 반영 후 ${won(remaining-delta)} (집행률 ${pct(item.confirmed-remaining+delta,item.confirmed)})`:
+         `연결 수입 목표: ${prefix}${item.name} · 반영 후 누적 ${won(item.actual+delta)} (목표 달성률 ${pct(item.actual+delta,item.confirmed)})`;
+     }).join(' / ');
    }catch{
      if(!current())return;
      node.textContent='예산 잔액을 확인하지 못했습니다. ';
