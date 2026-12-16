@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.120
-Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에서 다시 열기.
+Version: v1.2.121
+Change: 2026-12-16 - 총회 예산안의 원안·수정 가결과 변경액 확인.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.120 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.121 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -441,6 +441,15 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
       background:var(--erp-ui-accent-soft); border-color:var(--erp-ui-accent-line); color:var(--erp-ui-accent-deep);
     }
     #minutes-new-editor { word-break:keep-all; overflow-wrap:anywhere; }
+    #assembly-minute-outcome-list>li,.am-budget-grid>label { min-width:0; }
+    #assembly-minute-outcomes :is(select,input) { width:100%; min-width:0; box-sizing:border-box; }
+    #assembly-minute-outcomes [hidden] { display:none!important; }
+    .am-budget { margin-top:8px; background:var(--erp-ui-surface); border:1px solid var(--erp-ui-border); padding:12px; border-radius:10px; }
+    .am-budget p { margin:4px 0 8px; font-size:15px; font-weight:600; color:var(--erp-ui-accent-deep); }
+    .am-budget-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr)); gap:10px; }
+    .am-budget-grid label span { display:block; color:var(--erp-ui-ink-soft); font-size:14px; font-weight:500; }
+    .am-budget-grid input { text-align:right; font-variant-numeric:tabular-nums; }
+    #confirmText { max-height:55dvh; overflow:auto; overflow-wrap:anywhere; }
     #minutes-new-editor :is(.structured-minute-fields,.bm-agenda,#signer-section,#assembly-attendee-section,#assembly-minute-outcomes) {
       padding:16px; border:1px solid var(--erp-ui-border); border-radius:12px; background:var(--erp-ui-surface-subtle);
     }
@@ -4042,7 +4051,17 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
         const memberSignerMinimum=roll=>Math.max(4,Number(roll?.signer_minimum)||4);
         const assemblyImportFields = {title:'in-title',notice_date:'in-notice-date',meeting_date:'in-meeting-date',
             start_time:'in-start-time',end_time:'in-end-time',location:'in-location'};
-        const loadAssemblyMinuteApi = () => import('./assembly_minute_flow_v3.js?v=20261206-direct-followups-1');
+        const assemblyAsset = (src,integrity,type='text/javascript') => new Promise((resolve,reject)=>{
+            const tag=document.createElement('script');
+            Object.assign(tag,{src,integrity,type,crossOrigin:'anonymous',onload:resolve,onerror:reject});
+            document.head.append(tag);
+        });
+        let assemblyApiLoad;
+        const loadAssemblyMinuteApi = () => {
+            const src='/minutes/assembly_minute_flow_v4.js?v=cf-3037ab789ba9fc313a51372ec89118f7';
+            return assemblyApiLoad ||= assemblyAsset(src,'sha384-yC+sMkfOSnEIn7hq6jBM1FJ0Sxp3M6Al0jgf9VQt8fAnhQa8l6b18cx17r+RzQam','module')
+                .then(()=>import(src)).catch(e=>{assemblyApiLoad=null;throw e;});
+        };
         let assemblyUiRevision = 0;
         function resetAssemblyMinute() { ++assemblyUiRevision; assemblyMinute?.reset(); assemblyMemberRoll=null; }
         function renderAssemblyMemberRoll(roll) {
@@ -4104,6 +4123,8 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
                     if (!valid() || revision!==assemblyUiRevision) return;
                     assemblyMinute = assemblyMinuteApi.bindAssemblyMinute({
                         rpc:(name,args)=>supabase.rpc(name,args),current:valid,confirm:showConfirm,
+                        ensureAmounts:()=>window.ERPNumberInput||
+                            assemblyAsset('/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a','sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q'),
                         readSchedule:()=>Object.fromEntries(Object.entries(assemblyImportFields).map(([k,id])=>[k,document.getElementById(id).value.trim()])),
                         applySchedule:row=>{
                             for(const [key,id] of Object.entries(assemblyImportFields)){
@@ -7180,6 +7201,16 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
             }
             const meeting = route ? {id:route.id,kind:route.kind}
                 : assembly ? {id:assembly.package_id,kind:'GENERAL_ASSEMBLY'} : null;
+            if (prepared.linked?.confirmation) {
+                const ok=await showConfirm(prepared.linked.confirmation);
+                if (!current() || !ok) {
+                    completeAssemblyUpload(job,'');
+                    return null;
+                }
+                if (!assemblyUploadDraftMatches(job.draft,'new'))
+                    return {error:'입력 내용이 바뀌었습니다. 변경 금액을 다시 확인해 주세요.'};
+                assembly.budget.confirmed=true;
+            }
             job.context = {type:prepared.docType, meeting};
             job.prepared = prepared;
             persistAssemblyUpload(job);
@@ -7234,7 +7265,9 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
             }
             const saved = !!result.data;
             const pristine = saved && assemblyUploadVisible('new') && assemblyUploadDraftMatches(job.draft,'new');
-            const message = saved ? (pristine ? '등록되었습니다.' : '앞선 의사록이 등록되었습니다. 현재 입력 내용은 유지했습니다.')
+            const budgetResult = {applied:' 총회 의결 예산이 반영되었습니다.',preserved:' 이미 등록된 예산을 그대로 유지했습니다.',
+                unmatched:' 자료집과 예산표가 일치하지 않아 예산은 반영되지 않았습니다.'}[job.context?.budgetState]||'';
+            const message = saved ? (pristine ? '등록되었습니다.' : '앞선 의사록이 등록되었습니다. 현재 입력 내용은 유지했습니다.')+budgetResult
                 : '이 회의에 연결된 의사록을 확인했습니다. 현재 입력 내용은 유지했습니다.';
             completeAssemblyUpload(job,message,pristine);
             if(currentRoute)bmDispose(pristine);
@@ -7545,6 +7578,10 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
                         return;
                     }
                 }
+                if (job.prepared?.linked?.payload?.budget && !assemblyUploadDraftMatches(job.draft,'new')) {
+                    completeAssemblyUpload(job,'입력 내용이 바뀌었습니다. 예산을 다시 확인해 주세요.');
+                    return;
+                }
                 const { values:[title,content,date,visibility], files } = job.draft;
                 while (job.slot < files.length && current()) {
                     const slot = job.slot;
@@ -7630,7 +7667,9 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
                     }).then(result => {
                         if (isNew && job.context.meeting && ownsAssemblyUpload(job) && !result?.error) {
                             const id = typeof result?.data === 'string' ? result.data : result?.data?.id;
-                            if (minuteUploadUuid.test(id || '') && result?.data?.existing !== true) {
+                            if (minuteUploadUuid.test(id || '') && (result?.data?.existing !== true || !!job.prepared?.linked?.payload?.budget)) {
+                                if (['applied','preserved','unmatched'].includes(result?.data?.budget_state))
+                                    job.context.budgetState=result.data.budget_state;
                                 job.context.receiptId = id;
                                 persistAssemblyUpload(job);
                             }
@@ -7646,6 +7685,28 @@ Change: 2026-12-13 - 우리 소식 연결 변경 및 삭제 후 해당 회의에
                         continue;
                     }
                     const code = result?.error?.code || '';
+                    if (isNew && job.prepared?.linked && ['PT409','22023','40001'].includes(code)
+                        && /^ASSEMBLY_(BUDGET_|PACKET_CHANGED)/.test(result.error.message||'')) {
+                        const msg=assemblyMinuteApi.assemblyMinuteError(result.error,'예산안을 다시 확인해 주세요.');
+                        if(result.error.message==='ASSEMBLY_BUDGET_BUSY'&&assemblyUploadDraftMatches(job.draft,'new')) {
+                            assemblyUploadStage(job,'ready');
+                            job.message=msg;
+                        } else {
+                            if (current() && ['ASSEMBLY_BUDGET_REFRESH','ASSEMBLY_PACKET_CHANGED'].includes(result.error.message)) {
+                                const id=job.context.meeting.id;
+                                assemblyMinute?.markStale(id);
+                                if (boardRoute?.id===id && boardContext?.id===id && guidedAssembly()) {
+                                    const action=document.getElementById('assemblyFlowAction');
+                                    boardText(msg);
+                                    action.hidden=false;action.textContent='총회 다시 불러오기';
+                                    action.onclick=()=>void openBoardMinuteEditor();
+                                }
+                            }
+                            if(current()) showToast(msg);
+                            completeAssemblyUpload(job,msg);
+                        }
+                        return;
+                    }
                     job.rejected = /^(?:22|23|42|PT)[0-9A-Z]{3}$/.test(code) && code !== '23505'
                         && result.status >= 400 && result.status < 500;
                     verify = true;
