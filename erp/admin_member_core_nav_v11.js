@@ -8330,7 +8330,9 @@ function toSafeReturnSummaryNumber(value) {
     return Number.isFinite(number) && number > 0 ? Math.trunc(number) : 0;
 }
 
+let applicationBadgeOwner = '';
 function clearMemberPendingSummary() {
+    applicationBadgeOwner = '';
     setText('dash-app-pending','—');
     document.getElementById('sidebar-app-badge')?.classList.add('hidden');
 }
@@ -8360,10 +8362,13 @@ function updateMemberReturnSummary(summary) {
         'dash-return-breakdown',
         `감자 ${reductionPeople.toLocaleString('ko-KR')}명 · ${reductionAmount.toLocaleString('ko-KR')}원 / 탈퇴 ${withdrawalPeople.toLocaleString('ko-KR')}명 · ${withdrawalAmount.toLocaleString('ko-KR')}원`
     );
-    setText(
-        'dash-return-stages',
-        `신규 확인 ${newRequests.toLocaleString('ko-KR')}건 · 총회 대기 ${meetingPending.toLocaleString('ko-KR')}건 · 지급 대기 ${paymentPending.toLocaleString('ko-KR')}건`
-    );
+    const stages = document.getElementById('dash-return-stages');
+    if (stages) {
+        const payment = document.createElement('span');
+        payment.textContent = `지급 대기 ${paymentPending.toLocaleString('ko-KR')}건`;
+        if (paymentPending > 0) payment.className = 'badge bg-warning text-dark';
+        stages.replaceChildren(`신규 확인 ${newRequests.toLocaleString('ko-KR')}건 · 총회 대기 ${meetingPending.toLocaleString('ko-KR')}건 · `, payment);
+    }
 
     const sidebarBadge = document.getElementById('sidebar-return-badge');
     if (sidebarBadge) {
@@ -11456,6 +11461,10 @@ function bindAdminCertificateContext(authId) {
             invalidateApplicationListRead();
             invalidateMemberReturnSummaryRead();
             invalidateAdminDashboardRead();
+            clearMemberPendingSummary();
+            clearMemberReturnSummary();
+            g_apps = [];
+            g_withdrawal_workflows.clear();
             clearMemberRosterRows();
             for (const id of ['noticeListBody','appListBody','powerGenerationListBody','historyListBody','partnerActiveBody','partnerPendingBody','faqListBody']) {
                 document.getElementById(id)?.replaceChildren();
@@ -17977,7 +17986,7 @@ function rebuildApplicationList(request) {
     g_apps = [...merged.values()].sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0) || Number(b.id)-Number(a.id));
     g_withdrawal_workflows = request.workflows || new Map();
     renderAppList();
-    updateAppBadges(g_apps.filter(isApplicationWorkPending).length);
+    updateAppBadges();
 }
 
 function readApplicationListHistory(request) {
@@ -18012,7 +18021,7 @@ function fetchApplications({retry=false}={}) {
     const request = {owner,revision:++applicationListRevision,controller:new AbortController(),phase:'loading',
         rows:[],historyState:'idle',exitState:'loading',pending:true,promise:null};
     applicationListRequest = request;
-    clearMemberPendingSummary();
+    if (owner !== applicationBadgeOwner) clearMemberPendingSummary();
     g_apps = [];
     g_withdrawal_workflows = new Map();
     renderApplicationApprovalResult(owner);
@@ -18030,6 +18039,7 @@ function fetchApplications({retry=false}={}) {
     },error=>{
         if (!isCurrentApplicationListRead(request)) return;
         request.phase = error?.code === 'ERP_READ_TIMEOUT' ? 'timeout' : 'error';
+        clearMemberPendingSummary();
         renderAppList();
     });
     const exits = window.ERPReadDeadline.run(readApplicationWithdrawals,options).then(result=>{
@@ -18052,12 +18062,18 @@ function isReturnPaymentRow(app) {
         && ['deemed_dividend_review_pending','refund_payment_pending','refunded'].includes(g_withdrawal_workflows.get(String(app.id))?.workflow_status);
 }
 
-function isApplicationWorkPending(app) {
-    if (!app || typeof app !== 'object') return false;
-    if (app.status === 'pending') return true;
-    if (!['withdraw','reduction'].includes(app.type)) return false;
-    const workflow = g_withdrawal_workflows.get(String(app.id || '')) || null;
-    return workflow?.workflow_status==='refund_calculation_pending';
+// Mirrors private.member_application_stage: a pending record is not always a new request.
+function isProxyApplication(app) {
+    return typeof app?.reason === 'string' && app.reason.startsWith('[대리접수] ');
+}
+function isApplicationActionRequired(app) {
+    return app?.status === 'pending' && (app.type === 'extra' || app.type === 'rejoin'
+        || ((app.type === 'withdraw' || app.type === 'reduction') && !isProxyApplication(app)));
+}
+function isApplicationMeetingPending(app) {
+    if (app.status === 'pending') return app.type === 'reduction' && isProxyApplication(app);
+    return app.status === 'approved' && ['withdraw','reduction'].includes(app.type)
+        && g_withdrawal_workflows.get(String(app.id))?.workflow_status === 'refund_calculation_pending';
 }
 
 // 2. 화면 렌더링 (필터 적용)
@@ -18098,9 +18114,7 @@ function renderAppList() {
     // 탭 필터링
     const list = g_apps.filter(item => {
         if (g_app_view==='returns' && g_app_filter==='meeting') {
-            return (item.type==='reduction' && item.status==='pending')
-                || (item.status==='approved' && ['withdraw','reduction'].includes(item.type)
-                    && g_withdrawal_workflows.get(String(item.id))?.workflow_status==='refund_calculation_pending');
+            return isApplicationMeetingPending(item);
         }
         if (g_app_view==='returns') return isReturnPaymentRow(item)
             && (g_app_filter==='all'||g_withdrawal_workflows.get(String(item.id)).workflow_status!=='refunded');
@@ -18109,8 +18123,10 @@ function renderAppList() {
             : g_app_type_filter === 'governance'
             ? ['reduction', 'withdraw', 'rejoin'].includes(item.type)
             : true;
-        const matchesStatus = g_app_filter === 'pending' ? isApplicationWorkPending(item) : true;
-        return matchesType && matchesStatus;
+        if (!matchesType || g_app_filter !== 'pending') return matchesType;
+        // Keep existing follow-up actions reachable without counting them as new intake.
+        return isApplicationActionRequired(item) || (item.status === 'pending'
+            && (item.type === 'connect' || (item.type === 'withdraw' && isProxyApplication(item))));
     });
 
     if (list.length === 0) {
@@ -18165,14 +18181,16 @@ function renderAppList() {
         if (app.type === 'withdraw' && app.status === 'pending') {
             const accountReady = Boolean(withdrawal?.refund_account_ready);
             const accountLabel=withdrawal?(accountReady?'등록됨':'미등록'):(read.exitState==='loading'?'조회 중':'확인 필요');
-            statusBadge = `<span class="badge bg-warning text-dark">탈퇴 신청 대기</span><span class="d-block small mt-1 ${accountReady ? 'text-success' : 'text-muted'}">환급계좌 ${accountLabel}</span>`;
+            statusBadge = `<span class="badge bg-warning text-dark">${isProxyApplication(app) ? '대리접수 · 탈퇴 효력 처리' : '탈퇴 신청 대기'}</span><span class="d-block small mt-1 ${accountReady ? 'text-success' : 'text-muted'}">환급계좌 ${accountLabel}</span>`;
             actionBtns = `
                 <button class="btn btn-sm btn-warning fw-bold py-0" ${accountReady ? `onclick="openWithdrawalWorkflowModal('effect', ${app.id})"` : 'disabled'}>
                     <i class="bi bi-box-arrow-right"></i> 탈퇴 효력 처리
                 </button>
             `;
         } else if (app.type==='reduction' && app.status==='pending') {
-            statusBadge='<span class="badge bg-warning text-dark">감자 · 총회 의결 대기</span>';
+            statusBadge = isApplicationMeetingPending(app)
+                ? '<span class="badge bg-info text-dark">감자 · 총회 의결 대기</span>'
+                : '<span class="badge bg-warning text-dark">감자 · 신규 확인</span>';
             actionBtns=`<button class="btn btn-sm btn-primary" data-app-decision onclick="openWithdrawalWorkflowModal('decision',${app.id})">총회 의결 기록</button>`;
         } else if (['withdraw','reduction'].includes(app.type) && app.status === 'approved' && withdrawal) {
             const stage = String(withdrawal.workflow_status || '');
@@ -18240,7 +18258,7 @@ function renderAppList() {
             const key=escapeHtml(String(app.id));
             const edit=(op,label)=>`<button type="button" data-app-decision class="btn btn-sm btn-outline-secondary text-nowrap" data-${op}="${key}" aria-haspopup="dialog">${label}</button>`;
             const proxyDate=app.type==='withdraw' && withdrawal?.proxy_date_editable===true && Number.isInteger(withdrawal.proxy_revision);
-            const proxyAmount=app.type==='reduction' && app.reason?.startsWith('[대리접수] ');
+            const proxyAmount=app.type==='reduction' && isProxyApplication(app);
             actionBtns+=`<div class="mt-1 d-flex flex-wrap justify-content-center gap-1">
                 ${proxyDate?edit('proxy-withdrawal-date','요청일 수정'):proxyAmount?edit('proxy-reduction-edit','금액 수정'):''}
                 ${edit('return-intake-cancel','접수 취소')}</div>`;
@@ -18282,7 +18300,7 @@ function openProxyWithdrawalEdit(button) {
     const receivedOn=formatAdminMemberKstDate(app?.created_at,'');
     if(!owner || !coop || !app || !receivedOn || proxyWithdrawalEdit || app.status!=='pending')return;
     if(!deleting && !amountEdit && (!workflow?.proxy_date_editable || !Number.isInteger(workflow.proxy_revision)))return;
-    if(amountEdit && (app.type!=='reduction'||!app.reason?.startsWith('[대리접수] ')))return;
+    if(amountEdit && (app.type!=='reduction'||!isProxyApplication(app)))return;
     const form = document.getElementById('proxyWithdrawalEditForm');
     form.reset();
     document.getElementById('proxyWithdrawalEditTitle').textContent = deleting ? (app.type==='withdraw'?'탈퇴':'감자')+' 접수 취소' : amountEdit?'감자 금액 수정':'탈퇴 요청일 수정';
@@ -19463,9 +19481,10 @@ async function submitApplicationRejection() {
 
 // 6. 뱃지 업데이트 (대시보드/사이드바/유형 탭)
 function updateAppBadges(pendingCountOverride = null) {
+    applicationBadgeOwner = memberDetailOwner();
     const pendingCount = (typeof pendingCountOverride === 'number')
         ? pendingCountOverride
-        : g_apps.filter(a => a.status === 'pending').length;
+        : g_apps.filter(isApplicationActionRequired).length;
 
     // 대시보드 카드
     const dashEl = document.getElementById('dash-app-pending');
@@ -19483,14 +19502,15 @@ function updateAppBadges(pendingCountOverride = null) {
 } // End of updateAppBadges
 
 function updateAppTypeCounts(ready) {
-    const setTypeCount = (id, count, complete=true) => {
+    const setTypeCount = (id, count) => {
         const el = document.getElementById(id);
-        if (el) el.innerText = ready && complete ? count : '—';
+        if (el) el.innerText = ready ? count : '—';
     };
-    const complete = applicationListRequest?.exitState==='ready';
-    setTypeCount('app-type-extra-count', g_apps.filter(a => a.type === 'extra' && isApplicationWorkPending(a)).length);
-    setTypeCount('app-type-governance-count', g_apps.filter(a => ['reduction', 'withdraw', 'rejoin'].includes(a.type) && isApplicationWorkPending(a)).length,complete);
-    setTypeCount('app-type-all-count', g_apps.filter(isApplicationWorkPending).length,complete);
+    const pending = g_apps.filter(isApplicationActionRequired);
+    const extra = pending.filter(app => app.type === 'extra').length;
+    setTypeCount('app-type-extra-count', extra);
+    setTypeCount('app-type-governance-count', pending.length - extra);
+    setTypeCount('app-type-all-count', pending.length);
 }
 
 // ================================================================
