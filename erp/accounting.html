@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.267 | 예산 집행 정정·취소 반영 -->
+<!-- Version: v1.0.268 | 정정 전표 기간·카드 환급 결산 반영 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.267 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.268 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -2427,7 +2427,8 @@ function buildTaxAdjustmentSummary(rows) {
 
     (rows || []).forEach((row) => {
         const debit = Number(row?.Debit || 0);
-        if (!debit) return;
+        const netExpense = debit - Number(row?.Credit || 0);
+        if (!netExpense) return;
 
         const account = normalizeAccountingReportAccountName(row);
         const type = normalizeAccountingReportType(row?.Type, account);
@@ -2435,9 +2436,9 @@ function buildTaxAdjustmentSummary(rows) {
 
         const desc = String(row?.Description || '');
         const evidenceType = String(row?.Evidence_Type || '');
-        if (account === '과태료/벌금' || (account === '세금과공과' && (desc.includes('과태료') || desc.includes('벌금')))) summary.fines += debit;
-        if (account === '접대비') summary.entertain += debit;
-        if (account === '기부금') summary.donations += debit;
+        if (account === '과태료/벌금' || (account === '세금과공과' && (desc.includes('과태료') || desc.includes('벌금')))) summary.fines += netExpense;
+        if (account === '접대비') summary.entertain += netExpense;
+        if (account === '기부금') summary.donations += netExpense;
         if (debit > 30000 && evidenceType === '기타(영수증)') summary.noProof += debit;
     });
 
@@ -12187,7 +12188,9 @@ function buildDoubleEntryHistory(rows) {
 
         if (group.usesNetPresentation) {
             const netByAccount = new Map();
+            // Keep both IDs for correction and deletion protection; show only this period's entries.
             group.rows.forEach((row) => {
+                if (row.History_In_Range === false) return;
                 const type = String(row?.Type || '').trim();
                 const account = String(row?.Account || '계정 없음').trim() || '계정 없음';
                 const accountKey = `${type}||${account}`;
@@ -12225,6 +12228,9 @@ function buildDoubleEntryHistory(rows) {
 
         const sourceId = parseApprovalSourceIdFromTransId(group.transId);
         let classificationStatus = group.classificationStatus || '';
+        if (group.usesNetPresentation && group.rows.some(row => row.History_In_Range === false)) {
+            classificationStatus = 'period-pair';
+        }
         const hasUnclassifiedBalance = [...debits, ...credits]
             .some((entry) => entry.account === '미분류비용' && Number(entry.amount || 0) > 0);
         if (!classificationStatus && sourceId && group.transId === `APR-${sourceId}` && hasUnclassifiedBalance) {
@@ -12328,6 +12334,9 @@ function renderHistoryDouble(rows, completePage = false) {
         if (item.classificationStatus === 'completed') {
             classificationBadge = '<span class="badge text-bg-primary">재분류 완료</span>';
             classificationNote = '<div class="small mt-2 history-ledger-reclass-note">원전표와 재분류 전표를 합산한 최종 계정입니다. 실제 전표는 그대로 보존됩니다.</div>';
+        } else if (item.classificationStatus === 'period-pair') {
+            classificationBadge = '<span class="badge text-bg-secondary">재분류 연결</span>';
+            classificationNote = '<div class="small mt-2 history-ledger-reclass-note">원전표와 재분류 날짜가 달라 조회 기간에 해당하는 분개만 표시합니다.</div>';
         } else if (item.classificationStatus === 'pending') {
             classificationBadge = '<span class="badge text-bg-warning">분류 대기</span>';
         } else if (item.classificationStatus === 'reclass-only') {
@@ -13521,7 +13530,7 @@ function fetchLiabilitySum() {
   </div>
  </div>
 </div>
-<script src="accounting_money_module.js?v=cf-52a61ce3aa365db33e4d5f31d6d09f2d" integrity="sha384-FdlEcLFQw3RYPcAlZD9j6oi6jfcfuyWioX7sbqyHXLhRVfm4vkJuiUvp9W7+lDxo" crossorigin="anonymous"></script>
+<script src="accounting_money_module.js?v=cf-37fd4591b6d34288318bf860ea9eac59" integrity="sha384-OdGJ5vZZXxxvVlcrHQa0fzpNFI71p9QocuG3TswH97LGMtDfsEWQ6+/mkWQXZDF2" crossorigin="anonymous"></script>
 <script src="/erp/accounting_history_v1_1.js?v=cf-9cd54487ca2ec7744a26631ab9a35e18" integrity="sha384-IpTnmCd5U72ot4rb7qEAUR2Ac81Mmh/dA5LKwG7fHSPtf//nw1elRQILXwxWaq6+" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 </body>

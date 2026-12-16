@@ -1,4 +1,4 @@
-/* Version: 1.1.2 — mark both search controls as read-only queries for workspace draft tracking. */
+/* Version: 1.1.3 — bind each commit to the confirmed registration. */
 window.AccountingMoney = (() => {
     'use strict';
     let cases = [], saving = false, sourceSeq = 0, listSeq = 0, moneyCards = null, moneyAccounts = null;
@@ -18,6 +18,10 @@ window.AccountingMoney = (() => {
         { key: 'refund', title: '카드 환급·다음 대금 차감', words: '카드 환급 반환 입금 미수금 다음 대금 차감 상계', text: '이미 등록한 취소 건에서 환급 확인을 누릅니다. 통장 입금인지 다음 카드대금 차감인지 구분해 실제 처리일에 기록합니다.' }
     ];
     const errors = {
+        REQUEST_NOT_FOUND: '이 요청은 더 이상 유효하지 않습니다. 입력 내용과 등록 내역을 다시 확인해 주세요.',
+        MONEY_PAYLOAD_CHANGED: '확인한 내용과 저장할 내용이 다릅니다. 입력 내용과 등록 내역을 다시 확인해 주세요.',
+        MONEY_POSTED_DIFFERENTLY: '이미 다른 내용으로 반영된 건입니다. 등록 내역에서 환급 상태와 금액을 확인해 주세요.',
+        MONEY_REGISTRATION_VOIDED: '이미 등록 취소된 건입니다. 다시 등록할 때는 구분 메모나 설명을 변경해 주세요.',
         ACCOUNTING_ACCESS_REQUIRED: '이 조합의 회계 열람 권한이 필요합니다.', ACCOUNTING_EDIT_REQUIRED: '회계 입력 권한이 필요합니다.',
         ACCOUNT_SETUP_REQUIRED: '현재 조합의 계정과목에 보통예금·가수금·미수금·미지급금 중 필요한 항목이 없습니다. 계정과목을 먼저 등록해 주세요.',
         CANCEL_EXCEEDS_ORIGINAL: '이미 취소한 금액을 포함하면 원래 지출액을 초과합니다. 내역을 새로 불러와 주세요.',
@@ -334,7 +338,7 @@ window.AccountingMoney = (() => {
         renderDraftState();
         try {
             const request = await api('prepare', { action, payload });
-            const result = await api('commit', { request_id: request.request_id });
+            const result = await api('commit', { request_id: request.request_id, expected_payload: payload });
             committed = true;
             suspendReads(); // Never reuse a read that started before the confirmed commit.
             if (action !== 'void' && activeEditor === context.record) {
@@ -400,5 +404,5 @@ window.AccountingMoney = (() => {
     async function open(query = '') {
         mount(); $('moneyGuideSearch').value = query; renderGuides(); await loadCases();
     }
-    return { open, refresh, errorText, version:'1.1.2' };
+    return { open, refresh, errorText, version:'1.1.3' };
 })();
