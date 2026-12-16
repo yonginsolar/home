@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.264 | 운영 및 시설·자금 예산 -->
+<!-- Version: v1.0.265 | 시설·자금 예산 계정 연결 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -388,7 +388,7 @@
   <script src="workflow_ease.js?v=20261010-1" defer></script>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
-  <link rel="stylesheet" href="/erp/accounting_v2.css?v=cf-6f7915cb978e032a101a059a872357ff" integrity="sha384-B78kwPXD8CZWXfyfdlgpm1fuEHAis33x38pL0y1HlxadmEnnbPHMYFfjo9Lf8PTk" crossorigin="anonymous">
+  <link rel="stylesheet" href="/erp/accounting_v2.css?v=cf-0ff82b90d9d27d7f0463b62a01f68e2a" integrity="sha384-U/DtXe43X6rI184rYpB/q9vJo7hg+qDSpRAcbC3oWsm3wlRFf/U/Ecs8u0wVhS9k" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 <style media="screen">
   body.erp-ui-v2.erp-page-accounting .main-container > :is(.accounting-page-header,.accounting-stat-grid,.accounting-balance-grid,.workflow-disclosure,#accTab) {
@@ -1736,8 +1736,8 @@ function loadAccBudget(){
  if(window.AccBudget)return Promise.resolve(window.AccBudget);
  return accBudgetAsset ||= new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/erp/accounting_budget_v1.js?v=cf-d8605a4cf98e9983d6d65f407ab72a8b';
-   script.integrity='sha384-jGsM6p+E73YgaYb8kfT/9PTUmeoequlSChUaqsaNL3q/klWB/uymXqdT2/R3AMNw';script.crossOrigin='anonymous';
+   script.src='/erp/accounting_budget_v1.js?v=cf-865573e558d3e13913f001c4f5cdd49d';
+   script.integrity='sha384-jaTxXML75VdXnGLaQ0XDljr9aIxkJzYDs53fhZlUSlv/pZai7Ap2DqRuSOYn/SO2';script.crossOrigin='anonymous';
    script.onload=()=>resolve(window.AccBudget);
    script.onerror=()=>{accBudgetAsset=null;script.remove();reject(Error('load'));};
    document.head.append(script);

@@ -1,4 +1,4 @@
-/* 회계 관리 · 예산 및 발전소 손익 1.4.0 — loaded by intent, no timers or persistence. */
+/* 회계 관리 · 예산 및 발전소 손익 1.5.0 — loaded by intent, no timers or persistence. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
@@ -644,13 +644,18 @@
  function connect(){
    if(!data?.editable||!visible())return;
    const links=data.connections||[],rows=[],labels={expense:'지출 예산',revenue:'수입(매출) 목표'};
+   // A split's second item receives the remainder but has no direct account tag.
+   const linked=new Set(links.flatMap(x=>[x.id,x.remainder_id]));
    const name=id=>data.items.find(i=>i.id===id)?.name;
    const allKinds=Object.keys(labels),group=kind=>{
      const groupItems=data.items.filter(a=>a.type===kind);
+     const capital=new Set(data.catalog.filter(([t,,s])=>t===kind&&s==='capital').map(([,n])=>n));
      if(!groupItems.length)return note(labels[kind]+' 항목이 없습니다.');
      function line(x){
        const scope=groupItems.find(i=>i.id===x.id)?.scope||'operating';
-       const items=groupItems.filter(i=>(i.scope||'operating')===scope);
+       const keepOnly=scope==='capital'&&!capital.has(x.account);
+       const items=groupItems.filter(i=>(i.scope||'operating')===scope&&
+         (!keepOnly||i.id===x.id||i.id===x.remainder_id));
        const pairs=[['','연결 안 함'],...items.map(a=>[a.id,a.name])];
        const i=rows.length,key='abc'+i,rec=x.id?null:recommend(x,items,links);
        const alias=canonical(x.account),legacy=alias!==x.account;
@@ -675,11 +680,16 @@
      }
      const free=data.unmapped.filter(x=>x.kind===kind),existing=links.filter(x=>x.kind===kind);
      const draft=free.map(line).join('');
+     const missing=groupItems.filter(a=>a.scope==='capital'&&!a.accounts.length&&!linked.has(a.id));
+     const shortcuts=missing.length?`<div class="ab-portion abc-capital mt-2">
+       <strong>시설 · 자금 예산 계정 연결 (미연결 ${missing.length}건)</strong>
+       <div class="d-flex flex-wrap gap-2 mt-2">${missing.map(a=>btn(a.name+' 연결','capital-item',a.id)).join('')}</div>
+     </div>`:'';
      const count=rows.filter(r=>r.x.kind===kind&&r.rec&&!r.rec.other&&!r.rec.review).length;
      return (count>1?`<div class="abc-suggest"><button type="button" class="ab-link" data-pick="${kind}">추천 ${count}개 선택</button></div>`:'')+
        draft+
-       (existing.length?`<details class="abc-linked" ${free.length?'':'open'}><summary>연결된 계정 ${existing.length}개</summary>${existing.map(line).join('')}</details>`:'')+
-       (!free.length&&!existing.length?note('연결할 전표가 없습니다. 예산 항목을 열면 계정과목을 미리 연결할 수 있습니다.'):'');
+       (existing.length?`<details class="abc-linked" ${free.length||missing.length?'':'open'}><summary>연결된 계정 ${existing.length}개</summary>${existing.map(line).join('')}</details>`:'')+
+       (shortcuts||(!free.length&&!existing.length?note('연결할 전표가 없습니다. 예산 항목을 열면 계정과목을 미리 연결할 수 있습니다.'):''));
    };
    let pane=type,payload=[];
    const box=sheet('예산 항목에 연결',`<div class="ab-switch">${allKinds.map(k=>`<button type="button" class="btn" data-pane="${k}">${labels[k]}</button>`).join('')}</div>
@@ -824,13 +834,13 @@
    const splits=(data.connections||[]).filter(x=>x.remainder_id&&a&&[x.id,x.remainder_id].includes(a.id));
    const allocation=splits.map(x=>`<section class="ab-portion"><b>${esc(x.account)} · ${won(x.id===a.id?x.fixed_amount:x.total-x.fixed_amount)} 반영</b>
     <small>나누기 전 ${inc?'순수입':'순지출'} ${won(x.total)}</small>${journalPreview(x)}</section>`).join('');
-   const box=sheet(a?a.name:'항목 추가 · '+(inc?'수입 목표':'지출 예산'),(editable?
+   const box=sheet(a?a.name:'항목 추가 · '+(inc?'수입 목표':'지출 예산'),'<div class="ab-item-fields">'+(editable?
     label('항목명',field('abName',a?.name,120))+label(inc?'당초 목표 (원)':'본예산 (원)',money('abBase',a?.base))+
     label('예산 구분',select('abScope',scopes,a?.scope||'operating'))+
     label('근거·비고',field('abNote',a?.note))+
     `<div class="ab-field"><label for="abAccount">연결 계정과목</label><div id="abTags"></div><input type="search" id="abAccount" class="form-control" placeholder="계정과목 검색"><div id="abChoices"></div></div>`:
     note(esc(a?.note||'')+' '+esc([...selected].join(' · '))))+
-    allocation+(a?`<div id="abLines">내역 확인 중…</div>${editable?btn('항목 비활성화','disable',a.id):''}`:''),editable?()=>{
+    allocation+(a?`<div id="abLines">내역 확인 중…</div>${editable?btn('항목 비활성화','disable',a.id):''}`:'')+'</div>',editable?()=>{
       const name=$('abName').value.trim();
       if(!name)throw Error('항목명을 입력해 주세요.');
       if($('abAccount').value.trim())throw Error('검색한 계정을 선택하거나 검색어를 지워 주세요.');
@@ -839,13 +849,18 @@
    if(!box)return;
    box.querySelectorAll('.ab-portion .ab-tickets').forEach((el,i)=>attachPreview(box,el,splits[i]));
    if(editable){
+     box.classList.add('ab-item-edit');
      const input=$('abAccount');
      const paint=()=>{
        $('abTags').innerHTML=[...selected].map(k=>splits.some(x=>x.account===k)?'<span class="ab-fixed">'+esc(k)+' · 금액 나누기</span>':btn(k+' ×','untag',k)).join('');
        const q=input.value.trim().replace(/\s/g,'');
-       const candidates=data.catalog.filter(([t,k,s])=>t===type&&(s||'operating')===$('abScope').value&&!blocked.has(k)).map(v=>v[1]);
-       const hits=q?candidates.filter(k=>!selected.has(k)&&k.replace(/\s/g,'').includes(q)):[];
-       $('abChoices').innerHTML=q?(hits.slice(0,8).map(k=>btn('+ '+k,'tag',k)).join('')||'연결 가능한 계정이 없습니다.'):'';
+       const scope=$('abScope').value;
+       const remaining=data.catalog.filter(([t,k,s])=>t===type&&(s||'operating')===scope&&!blocked.has(k)&&!selected.has(k)).map(v=>v[1]);
+       const immediate=scope==='capital'||remaining.length<=10;
+       const hits=q?remaining.filter(k=>k.replace(/\s/g,'').includes(q)):immediate?remaining:[];
+       const shown=immediate?hits:hits.slice(0,8);
+       $('abChoices').innerHTML=shown.map(k=>btn('+ '+k,'tag',k)).join('')||
+         (q&&remaining.length?'연결 가능한 계정이 없습니다.':'');
      };
      const originalScope=a?.scope||'operating';
      const drafts=new Map();
@@ -865,7 +880,9 @@
      box.addEventListener('click',e=>{
        const b=e.target.closest('[data-do]');if(!b||!['tag','untag'].includes(b.dataset.do))return;
        if(b.dataset.do==='tag')selected.add(b.dataset.id);else selected.delete(b.dataset.id);
-       changed=true;input.value='';paint();input.focus();
+       const searching=!!input.value;
+       changed=true;input.value='';paint();
+       if(searching||e.detail===0)input.focus({preventScroll:true});
      });
      paint();
    }
@@ -945,6 +962,10 @@
      try{window.print();}finally{document.body.classList.remove('ab-print');}
      return;
     case 'site':return site(b,id);
+    case 'capital-item':
+      if(!data.editable||a?.scope!=='capital'||!close())return;
+      if(type!==a.type){type=a.type;renderBudget();}
+      return itemEditor(a);
     case 'add':case 'item':return itemEditor(a);
     case 'detail':return detail(id);
     case 'adjust':return adjust(adj);

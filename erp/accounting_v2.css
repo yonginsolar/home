@@ -586,6 +586,12 @@ dialog.ab-modal{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:m
 .ab-modal h3{font-size:1rem;font-weight:700;margin:20px 0 8px}
 .ab-modal .ab-field:not([hidden]){display:block;font-weight:650;margin-bottom:10px}
 .ab-modal .ab-field :is(input,select){margin-top:4px}
+.ab-modal.ab-item-edit form{display:flex;flex-direction:column;max-height:calc(92dvh - 40px)}
+.ab-item-edit .ab-item-fields{min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px}
+.ab-item-edit footer{border-top:1px solid var(--line);padding-top:10px}
+.ab-item-edit .ab-error:not(:empty){padding-top:6px}
+.ab-modal :is(.abc-capital,#abChoices,#abTags) .btn{max-width:calc(100% - 8px);white-space:normal;overflow-wrap:anywhere}
+.ab-modal :is(.abc-capital,#abChoices) .btn:not(:hover,:active,:disabled){color:var(--accent);border-color:var(--accent);background:var(--erp-ui-surface,white)}
 .ab-wrap .ab-summary>div{min-width:0;overflow-wrap:anywhere}
 .ab-summary strong .ab-link{font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
 .ab-pending-list{max-height:56dvh;overflow:auto;overscroll-behavior:contain}
