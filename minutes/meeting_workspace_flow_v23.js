@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.22.4
-Change: 2026-12-16 - 이사회 글 별첨 수정·서식과 지난 진행 시나리오의 문구 재사용.
+Version: v1.22.5
+Change: 2026-12-16 - 전차 의사록 완료 보고의 연결 회차와 의장 대사 보존.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
@@ -699,7 +699,7 @@ async function beginDocumentEdit(force=false) {
   if(!state.current||!state.agendaLock)return;
   cancelMeetingPdfWarm();
   const owner=pdfActionOwner(),type=state.activeDocument,epoch=documentEditEpoch;
-  if(needsScenarioStyle())await loadPreviousScenarioStyle(owner);
+  if(needsScenarioStyle()||pendingPriorTitle())await loadPreviousScenarioStyle(owner);
   if(!pdfActionStillCurrent(owner)||type!==state.activeDocument||epoch!==documentEditEpoch)return;
   rememberActiveDocument();
   if(force && !(await window.CoopDialog.confirm('이 문서의 편집권을 가져올까요?')))return;
@@ -759,7 +759,7 @@ function leaveMeetingAuthorization(){
   state.current=null;state.agendaLock=null;state.notHeld=null;state.sourceContext=null;
   state.agendas=[];state.auditChangeRequests=[];state.documents.clear();state.pdfAttachments=[];
   state.chapters=[];state.activeChapterId=null;state.inheritedChairStyle=null;
-  previousStyleRead=null;previousStyleChecked='';
+  previousStyleRead=null;previousStyleChecked='';priorTitleRead=null;priorTitle=null;
   state.packages=[];state.meetingHistory=[];state.officials=[];state.company={};
   meetingDefaultsRevision++;meetingDefaultsReady=meetingHistoryReady=false;
   meetingDefaultsPending=meetingHistoryPending=null;
@@ -3814,6 +3814,28 @@ function applyReusableChairStyle(html,style,row,agendas=[]) {
   return sanitizeHtml(template.innerHTML);
 }
 
+// A completed-report agenda is a script for the meeting, not a signature update.
+// Keep the agenda, materials and the registered minute untouched.
+function completedPriorSpeech(subject){
+  const title=subject.trim().replace(/\s*(의사록|회의록)\s*$/u,'').trim();
+  const round=title.match(/(?:^|\s)(제\s*\d+\s*차)\s*이사회$/u);
+  const meeting=round?round[1].replace(/\s/g,'')+' 이사회':title;
+  return '지난 '+meeting+' 의사록은 전자서명을 통해 확인 및 확정되었습니다.';
+}
+function completedPriorAgenda(a){
+  return a.agenda_kind==='REPORT'&&a.previous_board_source?.id&&a.previous_board_source.signature===true
+    &&a.title?.replace(/\s/g,'')==='전차의사록전자서명완료보고';
+}
+function scenarioPriorSpeech(a){
+  const summary=a.summary?.trim()||'';
+  if(!completedPriorAgenda(a))return summary||'전차 의사록을 보고드리겠습니다.';
+  // Convert only the standard auto-filled first line; preserve any added
+  // notices (including cancelled intervening meetings) and custom wording.
+  if(summary)return summary.replace(/^([^\n]+이사회\s*(?:회의록|의사록))의 전자서명이 완료되었음을 보고합니다\.(?=\r?\n|$)/u,
+    (_,subject)=>completedPriorSpeech(subject));
+  return priorTitle?.key===priorTitleKey(a)?completedPriorSpeech(priorTitle.title):'전차 의사록을 보고드리겠습니다.';
+}
+
 function generatedDocumentRows() {
   const chair = officialById(state.current?.chair_official_id);
   const chairName = chair ? `${officialRole(chair)} ${officialName(chair)}` : '의장';
@@ -3822,7 +3844,7 @@ function generatedDocumentRows() {
   const rows = buildPreMeetingDocuments({
     row: state.current,
     agendas: state.current.meeting_type==='BOARD' ? state.agendas.map(a=>
-      a.agenda_kind==='REPORT'&&a.previous_board_source?.id ? {...a,office_report:'',proposal_text:''} : a
+      a.agenda_kind==='REPORT'&&a.previous_board_source?.id ? {...a,office_report:scenarioPriorSpeech(a),proposal_text:''} : a
     ) : state.agendas,
     coopName: state.runtime?.coop_name || state.company.company_name || '협동조합',
     company: state.company,
@@ -4330,6 +4352,10 @@ function scenarioAgendaDiff(html, generated, agendas) {
   const speaker=line=>line?.matches('p.speaker')&&line.querySelector(':scope > strong');
   const word=line=>clean(line?.innerText||line?.textContent);
   const before=candidates[0];
+  // Typing over the entire sentence in contenteditable can remove its span.
+  // The chair's visible report still agrees when only this markup was lost.
+  if(!different&&candidates.length===1&&expected.inline&&!before.inline&&speaker(before.lead)
+    &&word(expected.inline)&&word(before.lead)===word(expected.lead))return null;
   if(!different&&word(before?.speech)===word(expected.speech))return null;
   if(candidates.length>1||!base.article||(!expected.inline&&!speaker(expected.speech)))return {rebuild:true};
   if(before){
@@ -4376,7 +4402,7 @@ function scenarioAgendaDiff(html, generated, agendas) {
 
 function currentScenarioDiff(){
   const base=activeDocumentRow()?.content_html;
-  if(!base||!agendasLoaded||state.current?.meeting_type!=='BOARD'||!isScenarioDocument())return null;
+  if(!base||!agendasLoaded||state.current?.meeting_type!=='BOARD'||!isScenarioDocument()||pendingPriorTitle())return null;
   const fresh=generatedDocumentRows().find(r=>r.type==='SCENARIO');
   return fresh?scenarioAgendaDiff(base,fresh.content,state.agendas):null;
 }
@@ -5307,7 +5333,7 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
     state.agendas = agendaTypes(data.agendas,data.package.assembly_booklet_data);
     $('assemblyPastChoices').hidden=true;$('assemblyBaseChoices').hidden=true;
     state.documents = new Map();documentsSection='';state.inheritedChairStyle=null;
-    previousStyleChecked='';closeBoardAnnexEdit();
+    previousStyleChecked='';priorTitleRead=null;priorTitle=null;closeBoardAnnexEdit();
     if(['materials','scenario','full'].includes(section))acceptDocumentSections(data,section);
     state.sourceContext = sourceContext;
     state.auditChangeRequests = auditChangeRequests;
@@ -5385,7 +5411,34 @@ async function createPackage() {
   openGuidedStage(data.id,'prepare',type);
 }
 
-let previousStyleChecked='',previousStyleRead=null;
+let previousStyleChecked='',previousStyleRead=null,priorTitleRead=null,priorTitle=null;
+function priorTitleKey(a){
+  return pdfOwnerKey(pdfActionOwner())+':'+a.previous_board_source.id;
+}
+function pendingPriorTitle(){
+  if(!isScenarioDocument()||state.current?.meeting_type!=='BOARD'||!['DRAFT','READY'].includes(state.current.status)
+      ||state.current.published_minute_id)return null;
+  const a=state.agendas.find(a=>completedPriorAgenda(a)&&!a.summary?.trim());
+  return a&&priorTitleKey(a)!==priorTitle?.key?a:null;
+}
+async function readPriorTitle(owner,stillNeeded){
+  const a=pendingPriorTitle();
+  if(!a||!owner.coopId||!stillNeeded())return;
+  const key=priorTitleKey(a),id=a.previous_board_source.id;
+  if(priorTitleRead?.key!==key){
+    const read={key};
+    read.task=window.ERPReadDeadline.run(signal=>supabase.from('minutes')
+      .select('id,coop_id,doc_type,title').eq('coop_id',owner.coopId).eq('id',id).eq('doc_type','MINUTES')
+      .abortSignal(signal).maybeSingle()).finally(()=>{if(priorTitleRead===read)priorTitleRead=null;});
+    priorTitleRead=read;
+  }
+  const {data,error}=await priorTitleRead.task;
+  if(!stillNeeded()||!pdfActionStillCurrent(owner)||pendingPriorTitle()!==a)return;
+  if(error)throw error;
+  if(!data||data.id!==id||data.coop_id!==owner.coopId||data.doc_type!=='MINUTES'||!data.title?.trim())
+    throw Error('전차 의사록을 확인하지 못했습니다.');
+  priorTitle={key,title:data.title};
+}
 function needsScenarioStyle() {
   return state.current?.meeting_type==='BOARD'&&['DRAFT','READY'].includes(state.current.status)
     &&!state.current.published_minute_id&&isScenarioDocument()&&!state.inheritedChairStyle
@@ -5393,6 +5446,9 @@ function needsScenarioStyle() {
     &&!hasBoardScenarioBody(boardScenarioSelection(documentSavedRows).row);
 }
 async function loadPreviousScenarioStyle(owner,stillNeeded=()=>true){
+  await Promise.all([readPriorTitle(owner,stillNeeded),readPreviousChairStyle(owner,stillNeeded)]);
+}
+async function readPreviousChairStyle(owner,stillNeeded){
   if(!needsScenarioStyle()||!owner.coopId||!state.current.meeting_date)return;
   const before=[state.current.meeting_date,todayInSeoul()].sort()[0];
   const key=JSON.stringify([owner.userId,owner.coopId,owner.packageId,owner.identity,before]);
@@ -5424,19 +5480,25 @@ let scenarioPreviewEpoch=0;
 async function previewPreviousScenario(){
   const tag=++scenarioPreviewEpoch,status=$('scenarioStyleStatus');
   status.hidden=true;
-  if(!needsScenarioStyle()||state.currentStep!=='documents'||document.hidden||window.frameElement?.hidden)return;
+  const linked=pendingPriorTitle();
+  if((!needsScenarioStyle()&&!linked)||state.currentStep!=='documents'||document.hidden||window.frameElement?.hidden)return;
   const owner=pdfActionOwner(),epoch=documentEditEpoch;
   const current=()=>tag===scenarioPreviewEpoch&&pdfActionStillCurrent(owner)&&epoch===documentEditEpoch
     &&isScenarioDocument()&&state.currentStep==='documents'&&!state.documentDirty&&!state.pendingDocuments.has('SCENARIO');
   try{
     await loadPreviousScenarioStyle(owner,current);
-    if(!current()||!state.inheritedChairStyle||hasBoardScenarioBody(boardScenarioSelection(documentSavedRows).row))return;
+    if(!current())return;
+    if(hasBoardScenarioBody(boardScenarioSelection(documentSavedRows).row)){renderBoardAgendaState();return;}
+    if(!state.inheritedChairStyle&&!linked)return;
     refreshAutoDrafts({render:false});
     renderActiveDocument();
   }catch(error){
     if(!current())return;
     blockMeetingPdfDenied(error,meetingPdfScope,{notify:false});
-    if(current())status.hidden=false;
+    if(current()){
+      $('scenarioStyleMessage').textContent=pendingPriorTitle()?'전차 의사록을 확인하지 못했습니다.':'지난 시나리오를 읽지 못해 기본 문구를 표시하고 있습니다.';
+      status.hidden=false;
+    }
   }
 }
 

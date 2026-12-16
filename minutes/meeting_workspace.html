@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.18.5 | 이사회 글 별첨 서식과 수정 -->
+<!-- Version: v1.18.6 | 이사회 전차 의사록 보고 대사 -->
 <html lang="ko">
 <head>
   <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261206-filing-close-1" integrity="sha384-vcCQVZ8Tu/BB8Cbby10CtH0a2kKh3as8VoZPr9/ODS0eM091f0NT1eEpXHqBI408" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.18.3 | meeting_workspace.html');</script>
+  <script>console.log('[Version] v1.18.6 | meeting_workspace.html');</script>
   <link rel="modulepreload" href="./MeetingPackageService_v196_workspace.js?v=cf-765c1dcbd86c748b53a1cdfe17f08160" integrity="sha384-1zo2t0p5o6094KarN+JmWwhWwplEecuLPhxQYkToCM+hAeCLMapxEixX1O/8wLba" crossorigin="anonymous">
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -582,7 +582,7 @@
             </div>
             <p class="meeting-attention-row" id="documentEditStatus" role="status" hidden></p>
             <div class="meeting-attention-row" id="scenarioStyleStatus" role="status" hidden>
-              지난 시나리오를 읽지 못해 기본 문구를 표시하고 있습니다.
+              <span id="scenarioStyleMessage">지난 시나리오를 읽지 못해 기본 문구를 표시하고 있습니다.</span>
               <button type="button" class="btn btn-small" id="retryScenarioStyle">다시 시도</button>
             </div>
             <details class="meeting-attention-row" id="documentEditConflict" hidden>
@@ -957,6 +957,6 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v2.js?v=cf-3c8b0d7a771801b5923521bbdbe522df" integrity="sha384-EVB86RaM40Q0ix9YU8YvvHqIOwh4wZRsW+GOEZH6db3gFar2SzbaUJsnlLdcw8Z4" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v23.js?v=cf-57ef9ee1a66b5def64028721c1c653e5" integrity="sha384-4NCdX8YYMSDmcojGg3zRSofGlDhnkFIqod9Dbe6veJVgIxi8r4nY42H31uR0KtQh" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v23.js?v=cf-e60ba42befff41a4f2c61ec5deb2843c" integrity="sha384-D/OxTr/pUn6byLeekCwuamlx9cTsXN1GTVkkGhPtzF7OM4x0CqR1LF7T3ylVcMjk" crossorigin="anonymous"></script>
 </body>
 </html>
