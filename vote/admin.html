@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.69
+Version: v1.0.70
 Change: 2026-12-13 - 후보 기호 입력 보존과 선거 조회 재시도.
 -->
 <html lang="ko" data-election-ui="admin" data-election-role="admin">
@@ -20,7 +20,8 @@ Change: 2026-12-13 - 후보 기호 입력 보존과 선거 조회 재시도.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>통합 선거 관리 시스템</title>
-    <script>console.log('[Version] v1.0.69 | admin.html');</script>
+    <link rel="modulepreload" href="./ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645" integrity="sha384-iTnErrkzZRXP7HwRvZ8g4s1ApLdeLPzkf4rAzH84IktPcUjabHciaoBUTIjOkwLj" crossorigin="anonymous">
+    <script>console.log('[Version] v1.0.70 | admin.html');</script>
     <style>
         /* [수정] 박스 사이징 전역 적용 (검색창이 튀어나가는 문제 해결) */
 *, *::before, *::after {
@@ -749,7 +750,7 @@ function safeUrl(value) {
     }
 }
     import { AdminService, electionRead } from './AdminService.js?v=20261213-views';
-    import { supabase, buildElectionVoteSummary, DISTRICT_VOTE_STATE } from './ElectionService.js?v=20261213-clock';
+    import { supabase, buildElectionVoteSummary, DISTRICT_VOTE_STATE, prepareCandidatePhoto } from './ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645';
     import { planVoterAssignments, moveVoterAssignment, insertVoterAssignments } from './voter_assignment.js?v=20261124-1';
 
     const KST_TZ_VOTE_ADMIN = 'Asia/Seoul';
@@ -5020,7 +5021,9 @@ window.executeCandidateRegister = async () => {
 
         if(photoFile) {
             const photoPath = `${uploaderId}/${currentElectionId}_${uuid}_photo_${timestamp}.${photoFile.name.split('.').pop()}`;
-            const { data, error: pErr } = await supabase.storage.from('candidates').upload(photoPath, photoFile);
+            const photo = await prepareCandidatePhoto(photoFile);
+            if(!current()||uploaderId!==candidateAuthUserId)return;
+            const { data, error: pErr } = await supabase.storage.from('candidates').upload(photoPath, photo);
             if(pErr) throw pErr;
             photoUrl = supabase.storage.from('candidates').getPublicUrl(data.path).data.publicUrl;
         }

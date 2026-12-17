@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.14 | 행사 자료 우선 표시 및 사진 미리보기 요청 재사용 -->
+<!-- Version: v1.6.15 | 행사 사진 재시도와 미리보기, 홍보 이미지 저장 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -14,7 +14,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.14 | participation.html');</script>
+  <script>console.log('[Version] v1.6.15 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -26,7 +26,7 @@
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="/shared/public_image_index.js?v=20261012-1"></script>
 <script src="/shared/image_display_v2.js?v=cf-aa34f2ab4e7275b8d2b34c7a9c1db8e4" integrity="sha384-GKJrkDI7pn7n+am/+MU+kIx32cKU0pRkByP6TN/1ELAMX6vUDQjncABSKYgPjuz+" crossorigin="anonymous"></script>
-  <script src="/shared/participation_image_display.js?v=20261012-2" integrity="sha384-BAhSAOuwT81zoUXrZQVqiEgLHCl625ndKclSPUIO9cKHaf9spvIsk1RgPz9Gb04S" crossorigin="anonymous"></script>
+  <script src="/shared/participation_image_display_v1_1.js?v=cf-14730af49b23f497369e1acf77fa518e" integrity="sha384-oFy6fHgeOHFMn3L0V6HP4v6t4X2upnvPn2zAcwD/+J7Kr66ENLzKPsGnKhZ/LpbA" crossorigin="anonymous"></script>
 
   <script>
     window.__COOP_ROUTE_APP__ = 'erp';
@@ -213,7 +213,7 @@
   <script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-eaf5abb997c9c8fdfdf6126292d18959" defer integrity="sha384-0eqdQb5NZ3RXfOtAXR1e+t8cSa/mjAY3p0akuUyW/8H1VW93laNaKVfJ0IYuImtM" crossorigin="anonymous"></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 <script src="/shared/booth_guestbook_admin.js?v=1.2.0" integrity="sha384-5WtMS6fw9k6+SBnRU3QejzkVFjiRgswC4vJRj3wYSn4LFamKTQYsyo1cAIKoL8Iz" crossorigin="anonymous" defer></script>
-<script src="/shared/participation_event_archive.js?v=1.2.0" integrity="sha384-9MO/3bc4guQJdIKhKnhytIEJo9OvSRLef3WQbiwzcHHI/xDnaFcukHxLcCkgqehB" crossorigin="anonymous" defer></script>
+<script src="/shared/participation_event_archive_v1_3.js?v=cf-98d8807ed1a690306ad832f59b655849" integrity="sha384-E1oo8QDFLbwO9Zz7sTZb5qtdjymE74cQY2IIyxgIGR0qwn1Gti7mLjzbBbuv+UwY" crossorigin="anonymous" defer></script>
   <style>
     #educationFlowPrintSheet{display:none}
     .participation-committee-portal #educationMemberSearch,.participation-committee-portal #erpInternalFilesDetails,
@@ -2187,7 +2187,7 @@
           const photo = photoItems[Number(button.dataset.humanitiesPhotoIndex)];
           if (!photo?.url || !currentPhoto()) return;
           await previewStoredPhoto(button, {external_url:photo.url}, currentPhoto, async () => {
-            const original = await CoopParticipationImages.linkedPath(dashboardData.coop_id,eventId,photo.url);
+            const {original} = await ensureCurrentCopy(currentPhoto, visible => CoopParticipationImages.ensureLinked(displayCopyClient(),dashboardData.coop_id,eventId,photo.url,visible,'large'));
             if (!currentPhoto()) return '';
             return getSignedFileUrl(CoopParticipationImages.path(original));
           });
@@ -2201,7 +2201,7 @@
       void CoopParticipationImages.mapLimit(photoItems,async function(photo,index){
         let url='';try{
           if(!canContinue())return;
-          const ready=await ensureCurrentCopy(canContinue, visible => CoopParticipationImages.ensureLinked(displayCopyClient(),dashboardData.coop_id,eventId,photo.url,visible));
+          const ready=await ensureCurrentCopy(canContinue, visible => CoopParticipationImages.ensureLinked(displayCopyClient(),dashboardData.coop_id,eventId,photo.url,visible,'small'));
           if(!canContinue())return;
           CoopParticipationImages.paths(ready.original).forEach(p=>linkedPhotoPaths.add(p));
           url=await getSignedFileUrl(CoopParticipationImages.path(ready.original,'small'));
@@ -4033,11 +4033,12 @@
         const sourceHeight = Number(decoded.height || 0);
         if (!sourceWidth || !sourceHeight) throw new Error(`${file.name}: 사진 크기를 확인하지 못했습니다.`);
         const scale = Math.min(1, PHOTO_MAX_DIMENSION / Math.max(sourceWidth, sourceHeight));
-        if (scale === 1 && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size <= FILE_SIZE_LIMIT) {
+        const sourceType = file.type || storageContentType(file);
+        if (scale === 1 && ['image/jpeg','image/png','image/webp'].includes(sourceType) && file.size <= FILE_SIZE_LIMIT) {
           const safe = await CoopDisplayImages.clean(file,{stillOnly:true});
-          const ext = file.type === 'image/jpeg' ? 'jpg' : file.type.slice(6);
+          const ext = safe.type === 'image/jpeg' ? 'jpg' : safe.type.slice(6);
           const base = String(file.name || 'photo').replace(/\.[^.]+$/, '') || 'photo';
-          return new File([safe], base+'.'+ext, {type:file.type,lastModified:file.lastModified});
+          return new File([safe], base+'.'+ext, {type:safe.type,lastModified:file.lastModified});
         }
         const targetWidth = Math.max(1, Math.round(sourceWidth * scale));
         const targetHeight = Math.max(1, Math.round(sourceHeight * scale));
@@ -4087,20 +4088,35 @@
       return `${fileName}: 업로드하지 못했습니다.${message ? ` (${message})` : ''}`;
     } // End of uploadErrorMessage
 
-    async function uploadEventFiles(eventId, kind, files) {
+    // Remember only acknowledged attachments of this live draft. A later file can fail.
+    const confirmedEventFiles = new WeakMap();
+    async function uploadEventFiles(eventId, kind, files, form=formState, owner=participationReadOwner) {
       const rows = validateFiles(files, kind);
-      const owner = {...participationReadOwner}, coop = dashboardData.coop_id;
+      const coop = owner.coopId;
+      const current = () => !!coop && owner===participationReadOwner && dashboardData.coop_id===coop && formState===form;
+      const check = () => { if(!current()) throw new Error('파일을 저장할 대상이 변경되었습니다.'); };
+      check();
+      let confirmed = confirmedEventFiles.get(form);
+      if (!confirmed) confirmedEventFiles.set(form, confirmed=new WeakMap());
+      const key = JSON.stringify([owner.userId,coop,eventId,kind]);
       for (const file of rows) {
-        const uploadFile = kind === 'PHOTO' ? await sanitizePhotoForUpload(file) : file;
-        if (kind === 'PHOTO' && (!participationReadStillCurrent(owner) || coop !== dashboardData.coop_id)) throw new Error('사진을 저장할 대상이 변경되었습니다.');
-        const path = `${coop}/${eventId}/${kind.toLowerCase()}/${crypto.randomUUID()}_${safeStorageFileName(uploadFile.name)}`;
+        check();
+        const previous=confirmed.get(file);
+        const retry=previous?.key===key;
+        if(retry && previous.linked) continue;
+        // If only the registration reply was lost, repeat the same idempotent path.
+        const uploadFile=retry?previous.body:(kind === 'PHOTO' ? await sanitizePhotoForUpload(file) : file);
+        check();
+        const path = retry ? previous.path : `${coop}/${eventId}/${kind.toLowerCase()}/${crypto.randomUUID()}_${safeStorageFileName(uploadFile.name)}`;
         const contentType = storageContentType(uploadFile);
-        const { error:uploadError } = await _supabase.storage.from(PARTICIPATION_BUCKET).upload(path, uploadFile, {
-          upsert:false,
-          cacheControl:'3600',
-          contentType
-        });
-        if (uploadError) throw new Error(uploadErrorMessage(uploadError, file.name));
+        if(!retry){
+          const { error:uploadError } = await _supabase.storage.from(PARTICIPATION_BUCKET).upload(path, uploadFile, {
+            upsert:false, cacheControl:'3600', contentType
+          });
+          if (uploadError) throw new Error(uploadErrorMessage(uploadError, file.name));
+          confirmed.set(file,{key,path,body:uploadFile});
+        }
+        check();
         const { error:metaError } = await _supabase.rpc('participation_admin_add_file', {
           p_event_id:eventId,
           p_file_kind:kind,
@@ -4110,15 +4126,21 @@
           p_size_bytes:uploadFile.size
         });
         if (metaError) {
-          await _supabase.storage.from(PARTICIPATION_BUCKET).remove([path]);
+          if (!retry && current() && /^(?:22|23|42|P0|PT)/.test(metaError.code||'')) {
+            confirmed.delete(file);
+            await _supabase.storage.from(PARTICIPATION_BUCKET).remove([path]);
+          }
           throw metaError;
         }
+        confirmed.set(file,{key,linked:true});
+        check();
         if (kind === 'PHOTO') {
           // The stored privacy-sanitized original remains unchanged if a display-copy upload fails.
-          try { await CoopParticipationImages.uploadCopies(_supabase,path,uploadFile); }
-          catch (_) { showAlert('formAlert','사진 원본은 저장했습니다. 화면용 사진은 다시 열 때 준비합니다.','warning'); }
+          try { await CoopParticipationImages.uploadCopies(_supabase,path,uploadFile,current); }
+          catch (_) { check(); showAlert('formAlert','사진 원본은 저장했습니다. 화면용 사진은 다시 열 때 준비합니다.','warning'); }
         }
       }
+      check();
     } // End of uploadEventFiles
 
     async function getSignedFileUrl(path) {
@@ -4400,9 +4422,12 @@
         button.addEventListener('click', async function() {
           const row = photoRows[Number(button.dataset.storedPhotoIndex)];
           if(!row||!canContinue())return;
-          await previewStoredPhoto(button, row.file, canContinue, () => {
+          await previewStoredPhoto(button, row.file, canContinue, async () => {
             const external = safeHumanitiesResourceUrl(row.file.external_url || '');
-            return external ? CoopParticipationImages.external(external) : getSignedFileUrl(CoopParticipationImages.path(row.file.storage_path));
+            if(external)return CoopParticipationImages.external(external);
+            await ensureCurrentCopy(canContinue, visible=>CoopParticipationImages.ensure(displayCopyClient(),row.file.storage_path,visible,'large'));
+            if(!canContinue())return '';
+            return getSignedFileUrl(CoopParticipationImages.path(row.file.storage_path));
           });
         });
       });
@@ -4420,7 +4445,7 @@
         if (!button) return;
         try {
           const path=row.file.storage_path;
-          await ensureCurrentCopy(canContinue, visible => CoopParticipationImages.ensure(displayCopyClient(),path,visible));
+          await ensureCurrentCopy(canContinue, visible => CoopParticipationImages.ensure(displayCopyClient(),path,visible,'small'));
           if (!canContinue()) return;
           const url=await getSignedFileUrl(CoopParticipationImages.path(path,'small'));
           if (!canContinue() || !container.contains(button)) return;
@@ -4486,7 +4511,8 @@
           form.attendanceBase=form.attendees.map(row=>({...row}));
         }
         if(files.length){
-          await uploadEventFiles(eventId,'ROSTER_SCAN',files);
+          if(!current())return;
+          await uploadEventFiles(eventId,'ROSTER_SCAN',files,form);
           if(draft)draft.files.rosterScanFiles=[];
           if(current())filesInput.value='';
         }
@@ -4526,7 +4552,7 @@
         return;
       }
 
-      const savingDraft=rememberEventDraft(),savingForm=formState,savingOwner=eventDraftOwner(),savingVisit=eventDraftVisit;
+      const uploadOwner=participationReadOwner, savingDraft=rememberEventDraft(),savingForm=formState,savingOwner=eventDraftOwner(),savingVisit=eventDraftVisit;
       const sentDraft=savingDraft?{signature:eventDraftSignature(savingDraft),files:Object.fromEntries(eventDraftFileFields.map(id=>[id,[...savingDraft.files[id]]]))}:null;
       formState.saving = true;
       if(PARTICIPATION_EDUCATION_VIEW){document.getElementById('newEventBtn').disabled=true;document.getElementById('discardEventDraftBtn').disabled=true;}
@@ -4610,20 +4636,21 @@
           eventId = data?.event_id || null;
         }
         if (!eventId) throw new Error('저장된 행사 번호를 확인하지 못했습니다.');
+        if(uploadOwner!==participationReadOwner||savingForm!==formState)return;
         const materialFiles = sentDraft?sentDraft.files.materialFiles:document.getElementById('materialFiles').files;
         const photoFiles = sentDraft?sentDraft.files.photoFiles:document.getElementById('photoFiles').files;
         const rosterScanFiles = sentDraft?sentDraft.files.rosterScanFiles:document.getElementById('rosterScanFiles').files;
         if (materialFiles.length > 0) {
           showLoading(true, '강의 자료를 업로드하는 중...');
-          await uploadEventFiles(eventId, 'MATERIAL', materialFiles);
+          await uploadEventFiles(eventId, 'MATERIAL', materialFiles,savingForm,uploadOwner);
         }
         if (photoFiles.length > 0) {
           showLoading(true, '행사 사진을 업로드하는 중...');
-          await uploadEventFiles(eventId, 'PHOTO', photoFiles);
+          await uploadEventFiles(eventId, 'PHOTO', photoFiles,savingForm,uploadOwner);
         }
         if (rosterScanFiles.length > 0) {
           showLoading(true, '출석부 스캔본을 업로드하는 중...');
-          await uploadEventFiles(eventId, 'ROSTER_SCAN', rosterScanFiles);
+          await uploadEventFiles(eventId, 'ROSTER_SCAN', rosterScanFiles,savingForm,uploadOwner);
         }
         const changedAfterSave=savingDraft?finishEventDraftSave(savingDraft,sentDraft,eventId):false;
         if(PARTICIPATION_EDUCATION_VIEW&&(savingOwner!==eventDraftOwner()||savingVisit!==eventDraftVisit||window.frameElement?.hidden))return;

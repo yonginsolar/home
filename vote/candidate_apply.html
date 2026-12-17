@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.24
+Version: v1.0.25
 Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; preserve normal application flow.
 -->
 <html lang="ko" data-election-ui="candidate_apply" data-election-role="member">
@@ -15,7 +15,8 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
     <meta name="candidate-session-version" content="1.0.0">
     <link rel="modulepreload" href="/vote/candidate_session.js?v=1.0.0" integrity="sha384-7fBW6I9955mikX38MUyw3wW27Etl2HIlynIXtoIOufwxuxtmRUSs4a3fxGhKDWxs" crossorigin="anonymous">
     <link rel="modulepreload" href="/vote/election_term.js?v=1.1.0" integrity="sha384-jO+llWE0vA0SmVki/uznt+LVFTYVYgDRHfP3nSN1GkYUnlgE39tn58cAsw58jLNt" crossorigin="anonymous">
-    <script>console.log('[Version] v1.0.24 | candidate_apply.html');</script>
+    <link rel="modulepreload" href="./ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645" integrity="sha384-iTnErrkzZRXP7HwRvZ8g4s1ApLdeLPzkf4rAzH84IktPcUjabHciaoBUTIjOkwLj" crossorigin="anonymous">
+    <script>console.log('[Version] v1.0.25 | candidate_apply.html');</script>
     <script src="../telegram_bot.js"></script>
     <link rel="stylesheet" href="style.css">
 <style>
@@ -653,7 +654,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             } catch (e) {}
             return '';
         }
-    import { ElectionService, supabase, resolveCurrentMemberProfileId } from './ElectionService.js?v=20261213-clock';
+    import { ElectionService, supabase, resolveCurrentMemberProfileId } from './ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645';
     /* election-term:start */
     import { formatElectionTerm } from './election_term.js?v=1.1.0';
     /* election-term:end */
@@ -1406,7 +1407,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             /* candidate-session:start */
             if(uploadUser.id!==editorOwner.auth||!candidateSession.validEditor(editorOwner,false))throw new Error('신청 대상을 다시 확인해주세요.');
             /* candidate-session:end */
-            if (photoFile) photoUrl = await service.uploadCandidatePhoto(photoFile, uploadUser.id);
+            if (photoFile) photoUrl = await service.uploadCandidatePhoto(photoFile, uploadUser.id, () => candidateSession.validEditor(editorOwner,false));
             /* candidate-session:start */
             if(!candidateSession.validEditor(editorOwner,false))throw new Error('신청 대상을 다시 확인해주세요.');
             /* candidate-session:end */
