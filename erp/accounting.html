@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.269 | 4대보험 자동이체 출금일 기본값 -->
+<!-- Version: v1.0.270 | 결재·입금 계정과목 추가 및 분할 잔액 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.269 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.270 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -422,6 +422,17 @@
   @media (max-width:991.98px) {
     body.erp-ui-v2.erp-page-accounting .main-container #accTab .nav-link {min-height:44px;padding-inline:5px;gap:4px}
     body.erp-ui-v2.erp-page-accounting .main-container > .workflow-disclosure > summary {min-height:32px;line-height:32px}
+  }
+</style>
+<style>
+  #tabSync .sync-reclass-controls > .form-control {flex:1 1 15rem; min-width:0}
+  #tabSync .sync-reclass-controls > button, #tabSync .sync-reclass-controls > .form-check {flex:none; white-space:nowrap; margin:0}
+  #selectModal #pickerAddAccount[hidden] {display:none!important}
+  #selectModal #pickerAddAccount:not([hidden]) {flex:none}
+  @media (max-width:575px) {
+    #tabSync .sync-reclass-controls > .form-control {flex-basis:100%}
+    #tabSync .sync-reclass-controls > .form-check {flex:1 1 auto;white-space:normal}
+    #selectModal .sticky-top .d-flex {flex-wrap:wrap}
   }
 </style>
 </head>
@@ -945,10 +956,13 @@
       <div class="d-grid gap-3">
           <div id="accountingSyncReview" class="workflow-sync-review" role="status" hidden></div>
           <div class="card p-3 border-start border-5 border-warning-subtle bg-white">
-             <div class="d-flex justify-content-between align-items-center mb-2">
+             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                <div><h6 class="fw-bold mb-1">계정과목 확인 필요</h6><small class="text-muted">연동된 지출 중 계정과목을 정하지 않은 내역</small></div>
-               <button id="approvalQueueRetry" class="btn btn-outline-secondary btn-sm" onclick="loadApprovalUnclassifiedQueue()">다시 확인</button>
+               <div class="d-flex gap-2 flex-wrap">
+               <button id="syncAddAccount" type="button" class="btn btn-outline-primary btn-sm" hidden onclick="openSyncAccountAdd()">계정과목 추가</button>
+               <button id="approvalQueueRetry" class="btn btn-outline-secondary btn-sm" onclick="loadApprovalUnclassifiedQueue()">다시 확인</button></div>
              </div>
+             <p id="syncAccountStatus" class="small mb-1" role="status" hidden></p>
              <p id="approvalQueueStatus" class="small text-muted" role="status"></p>
              <div id="approvalReclassRequestBar" class="mb-2" hidden>
                <div class="d-flex flex-wrap gap-2 align-items-center">
@@ -1224,7 +1238,7 @@
   </div>
 </div>
 
-<div class="modal fade" id="selectModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header p-3 bg-light"><h6 class="m-0 fw-bold">계정과목 검색</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-0"><div class="p-2 border-bottom bg-white sticky-top"><input data-erp-query-control type="text" class="form-control" id="accountSearchInput" placeholder="검색어 입력..." onkeyup="filterAccounts()"><div class="d-flex align-items-center gap-2 mt-2"><span id="accountMasterReadStatus" class="small text-muted" role="status"></span><button type="button" id="accountMasterRetry" class="btn btn-sm btn-outline-secondary" onclick="loadMasterData()">다시 확인</button></div></div><div id="accountList" style="height: 350px; overflow-y: auto;"></div></div></div></div></div>
+<div class="modal fade" id="selectModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header p-3 bg-light"><h6 class="m-0 fw-bold">계정과목 검색</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-0"><div class="p-2 border-bottom bg-white sticky-top"><input data-erp-query-control type="text" class="form-control" id="accountSearchInput" placeholder="검색어 입력..." oninput="filterAccounts()"><div class="d-flex align-items-center gap-2 mt-2"><span id="accountMasterReadStatus" class="small text-muted" role="status"></span><button type="button" class="btn btn-sm btn-outline-primary text-nowrap" id="pickerAddAccount" hidden onclick="openSyncAccountAdd(true)">계정과목 추가</button><button type="button" id="accountMasterRetry" class="btn btn-sm btn-outline-secondary" onclick="loadMasterData()">다시 확인</button></div></div><div id="accountList" style="height: 350px; overflow-y: auto;"></div></div></div></div></div>
 
 <div class="modal fade" id="approvalSplitReclassModal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
@@ -1245,6 +1259,7 @@
           <div class="small">
             분할 합계 <span class="fw-bold" id="approvalSplitReclassTotal">0원</span>
             <span class="text-muted">/ 원금액 <span class="fw-bold" id="approvalSplitReclassSourceAmount">0원</span></span>
+            <small id="approvalSplitRest" class="d-block" role="status"></small>
           </div>
         </div>
       </div>
@@ -1468,9 +1483,9 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <label class="small text-muted mb-1">구분</label>
+        <label class="small text-muted mb-1" for="addTypeSelect">구분</label>
 
-        <select class="form-select mb-3" id="addTypeSelect" disabled>
+        <select class="form-select mb-3" id="addTypeSelect" disabled onchange="syncAccountingAddCategory(true)">
             <option value="매출">매출</option>
             <option value="비용">비용</option>
             <option value="자산">자산</option>
@@ -1597,6 +1612,10 @@ let approvalSyncLookupJob = null;
 let legacySyncReview = 0, confirmLegacySync = false;
 function leaveAccountingApprovalSync() {
     approvalSyncVisit++;
+    if(selectContext?.item) selectModal?.hide();
+    if(addContext?.sync) addModal?.hide();
+    const status=document.getElementById('syncAccountStatus');
+    if(status){status.hidden=true;status.textContent='';}
     approvalSyncLookupJob?.controller.abort();
     if(approvalSyncLookupJob?.retryPrompt)window.CoopDialog?.cancelAll(window);
     if(document.getElementById('approvalSplitReclassModal')?.classList.contains('show'))approvalSplitReclassModal?.hide();
@@ -1924,6 +1943,8 @@ function markAccountingRetainedRow(row,stale,replacement,phase) {
     note.append(discard);row.append(note);
 }
 function syncAccountingReviewControls() {
+    const add=document.getElementById('syncAddAccount');
+    if(add) add.hidden=!(accountingDataAuthorized&&canPerform('accounting.edit'));
     if(document.getElementById('tabAssets')?.classList.contains('active'))getAccountingAssetReviewUI();
     assetReviewUI?.sync();
     const pendingBatch=approvalReclassBulkUI?.pendingKeys();
@@ -2779,9 +2800,15 @@ window.onload = async function() {
         confirmReturnModalId = null;
         confirmAccepted = false;
     });
-    document.getElementById('selectModal').addEventListener('hidden.bs.modal', () => { selectContext = null; });
+    document.getElementById('selectModal').addEventListener('hidden.bs.modal', () => {
+        const ctx=selectContext;
+        selectContext=null;
+        if(ctx?.adding){ctx.adding=false;beginSyncAccountAdd(ctx);}
+        else returnFromSyncPicker(ctx);
+    });
     document.getElementById('approvalSplitReclassModal').addEventListener('shown.bs.modal',renderApprovalReclassRequests);
     document.getElementById('approvalSplitReclassModal').addEventListener('hidden.bs.modal', () => {
+        if (selectContext?.split && selectContext.split === approvalSplitReclassState) return;
         approvalSplitReclassState = null;
         const rowsEl = document.getElementById('approvalSplitReclassRows');
         if (rowsEl) rowsEl.innerHTML = '';
@@ -4666,6 +4693,65 @@ function applyApprovalReclassAccountSelection(domKey, accountName, accountTypeVa
     else approvalReclassBulkUI?.sync();
 }
 
+function syncAccountTargetCurrent(ctx) {
+    if(!ctx || !accountingReadScopeCurrent(ctx.scope) || !canPerform('accounting.edit')) return false;
+    if(!ctx.item) return true;
+    const key=ctx.item.domKey;
+    return approvalUnclassifiedIndex.get(key)===ctx.item && accountingReviewReady('queue',key)
+        && !approvalReclassLocked(key) && (!ctx.split || (approvalSplitReclassState===ctx.split &&
+            ctx.split.rows.some(r=>r.rowId===ctx.rowId)));
+}
+
+function showSyncPicker(ctx) {
+    if(!syncAccountTargetCurrent(ctx))return;
+    selectContext=ctx;
+    const search=document.getElementById('accountSearchInput');
+    search.value=ctx.search;
+    filterAccounts();
+    document.getElementById('selectModal').addEventListener('shown.bs.modal',()=>{
+        if(selectContext===ctx)search.focus();
+    },{once:true});
+    selectModal.show();
+}
+
+function returnFromSyncPicker(ctx) {
+    if(!ctx?.split || ctx.split!==approvalSplitReclassState)return;
+    if(!accountingReadScopeCurrent(ctx.scope)||!canPerform('accounting.edit')){
+        approvalSplitReclassState=null;
+        document.getElementById('approvalSplitReclassRows').replaceChildren();
+        return;
+    }
+    const root=document.getElementById('approvalSplitReclassModal');
+    root.addEventListener('shown.bs.modal',()=>{
+        const field=document.getElementById('approvalSplitReclassAmount-'+ctx.rowId);
+        field?.focus({preventScroll:true});
+        field?.scrollIntoView({block:'nearest'});
+    },{once:true});
+    approvalSplitReclassModal.show();
+}
+
+function startSyncPicker(item,input, rowId='') {
+    const ctx={mode:rowId?'approvalSplitReclass':'approvalReclass',allowedTypes:APPROVAL_RECLASS_TARGET_TYPES,
+        domKey:item.domKey,item,scope:approvalReclassViewScope(),projectOverride:item.project||'본사',
+        rowId,split:rowId?approvalSplitReclassState:null,search:String(input?.value||'').trim()};
+    if(!syncAccountTargetCurrent(ctx))return;
+    if(!rowId)return showSyncPicker(ctx);
+    // Only one Bootstrap dialog owns the keyboard and scroll lock at a time.
+    selectContext=ctx;
+    document.getElementById('approvalSplitReclassModal').addEventListener('hidden.bs.modal',()=>{
+        if(selectContext!==ctx)return;
+        if(syncAccountTargetCurrent(ctx))showSyncPicker(ctx);
+        else {selectContext=null;returnFromSyncPicker(ctx);}
+    },{once:true});
+    approvalSplitReclassModal.hide();
+}
+
+function chooseSyncAccount(ctx,account) {
+    if(!syncAccountTargetCurrent(ctx))return;
+    if(ctx.split)applyApprovalSplitReclassAccountSelection(ctx.rowId,account.Item,account.Type);
+    else applyApprovalReclassAccountSelection(ctx.domKey,account.Item,account.Type);
+}
+
 function openApprovalReclassAccountPicker(domKey) {
     if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
     const key = String(domKey || '').trim();
@@ -4674,21 +4760,7 @@ function openApprovalReclassAccountPicker(domKey) {
     const item = approvalUnclassifiedIndex.get(key);
     if (!item) return showAlert("알림", "대상을 다시 선택해주세요. 목록을 새로고침합니다.");
 
-    const accounts = getApprovalReclassMasterRowsByTypes(APPROVAL_RECLASS_TARGET_TYPES);
-    if (accounts.length === 0) return showAlert("계정과목 확인", "선택할 비용·자산 계정이 없습니다. 계정과목 설정을 확인해 주세요.");
-
-    const currentInput = document.getElementById(`approvalReclassAccount-${key}`);
-    const searchInput = document.getElementById("accountSearchInput");
-    selectContext = {
-        mode: 'approvalReclass',
-        allowedTypes: APPROVAL_RECLASS_TARGET_TYPES,
-        domKey: key,
-        projectOverride: item.project || ''
-    };
-    if (searchInput) searchInput.value = String(currentInput?.value || '').trim();
-    filterAccounts();
-    selectModal.show();
-    setTimeout(() => searchInput?.focus(), 300);
+    startSyncPicker(item,document.getElementById('approvalReclassAccount-'+key));
 }
 
 function loadApprovalUnclassifiedQueue(options = {}) {
@@ -4742,9 +4814,7 @@ function renderApprovalUnclassifiedQueue(items) {
     const listEl=document.createElement('div');
     const safeItems = Array.isArray(items) ? items : [];
     const editable = canPerform('accounting.edit');
-    const accounts = getApprovalReclassMasterRowsByTypes(APPROVAL_RECLASS_TARGET_TYPES);
-    const accountCount = accounts.length;
-    const hasSelectableAccount = accountCount > 0;
+
 
     if (safeItems.length === 0) {
         listEl.innerHTML = '<div class="text-muted">재분류할 미분류비용(APR) 건이 없습니다.</div>';
@@ -4753,9 +4823,6 @@ function renderApprovalUnclassifiedQueue(items) {
     }
 
     const summary = `<div class="small text-muted mb-2">대상 ${safeItems.length}건 · 미분류 합계 ${safeItems.reduce((sum, item) => sum + Number(item.amount || 0), 0).toLocaleString()}원</div>`;
-    const warnNoAccount = hasSelectableAccount
-        ? ''
-        : '<div class="small text-danger mb-2">비용/자산 계정 마스터가 없어 재분류할 수 없습니다. ac_master를 먼저 확인하세요.</div>';
 
     const rowsHtml = safeItems.map((item) => {
         const safeDate = escapeHtml(item.date || '-');
@@ -4771,7 +4838,7 @@ function renderApprovalUnclassifiedQueue(items) {
         const pickBtnId = `approvalReclassPickBtn-${item.domKey}`;
         const btnId = `approvalReclassBtn-${item.domKey}`;
         const splitBtnId = `approvalReclassSplitBtn-${item.domKey}`;
-        const disabledAttr = (!editable || !hasSelectableAccount) ? ' disabled' : '';
+        const disabledAttr = !editable ? ' disabled' : '';
         return `
             <div class="border rounded p-2 mb-2 bg-light-subtle" data-accounting-key="${escapeHtml(item.domKey)}">
                 <div class="d-flex justify-content-between align-items-center mb-1">
@@ -4779,7 +4846,7 @@ function renderApprovalUnclassifiedQueue(items) {
                     <span class="badge text-bg-secondary">${amountLabel}원</span>
                 </div>
                 <div class="small text-muted mb-2">${safeDate} · ${shortJournalReference(safeTransId)} · ${safeProject} · ${shortJournalReference(safeOperator)}</div>
-                <div class="d-flex gap-2 flex-wrap flex-sm-nowrap align-items-center">
+                <div class="d-flex gap-2 flex-wrap align-items-center sync-reclass-controls">
                     <input id="${inputId}" class="form-control form-control-sm" type="text" placeholder="비용 또는 자산 계정 선택" readonly${disabledAttr}>
                     <button id="${pickBtnId}" class="btn btn-sm btn-outline-secondary"${disabledAttr} onclick="openApprovalReclassAccountPicker('${item.domKey}')">계정 선택</button>
                     <div class="form-check form-check-inline mb-0">
@@ -4795,7 +4862,7 @@ function renderApprovalUnclassifiedQueue(items) {
     }).join('');
 
     const readOnlyMsg = editable ? '' : '<div class="small text-muted mb-2">조회 전용 권한입니다. 재분류는 회계 수정 권한에서 가능합니다.</div>';
-    listEl.innerHTML = `${summary}${warnNoAccount}${readOnlyMsg}${rowsHtml}`;
+    listEl.innerHTML = `${summary}${readOnlyMsg}${rowsHtml}`;
     safeItems.forEach(item=>prepareAccountingEditRow(listEl.querySelector(`[data-accounting-key="${item.domKey}"]`),item.domKey,[item.sourceId,item.transId,item.date,item.amount,item.project,item.description]));
     mergeAccountingEditRows(target,listEl,'queue');
 }
@@ -4992,6 +5059,26 @@ function getApprovalSplitReclassItem() {
     return approvalSplitReclassState && approvalSplitReclassState.item ? approvalSplitReclassState.item : null;
 }
 
+// Two parts: the last edited amount drives the other. For three or more,
+// never choose between manual amounts or between multiple empty rows.
+function balanceApprovalSplit(changed) {
+    const state = approvalSplitReclassState, rows = state?.rows;
+    if (!rows || rows.length < 2) return;
+    if (changed) changed.auto = false;
+    const open = rows.filter(r => r !== changed && (r.auto || r.amount === ''));
+    const target = changed && rows.length === 2 ? rows.find(r=>r!==changed)
+        : open.length === 1 ? open[0] : rows.find(r=>r.auto);
+    if (!target) return;
+    const other = rows.filter(r => r !== target);
+    const valid = other.every(r => /^\d+$/.test(r.amount) && Number.isSafeInteger(+r.amount) && +r.amount > 0);
+    const left = valid ? state.item.amount - other.reduce((s,r)=>s + Number(r.amount),0) : 0;
+    if (left <= 0 && !target.auto) return;
+    target.amount = left > 0 ? String(left) : '';
+    target.auto = left > 0;
+    const field = document.getElementById('approvalSplitReclassAmount-' + target.rowId);
+    if (field) field.value = target.amount;
+}
+
 function syncApprovalSplitReclassSummary() {
     const totalEl = document.getElementById('approvalSplitReclassTotal');
     const sourceEl = document.getElementById('approvalSplitReclassSourceAmount');
@@ -5005,7 +5092,15 @@ function syncApprovalSplitReclassSummary() {
     }
     if (sourceEl) sourceEl.textContent = `${Number(item?.amount || 0).toLocaleString()}원`;
     if (totalEl) {
-        totalEl.textContent = `${rows.reduce((sum, row) => sum + Math.max(0, Number(row.amount || 0)), 0).toLocaleString()}원`;
+        const total = rows.reduce((sum, row) => sum + (Number.isSafeInteger(+row.amount) ? Math.max(0, +row.amount) : 0), 0);
+        totalEl.textContent = total.toLocaleString('ko-KR') + '원';
+        const diff = (item?.amount || 0) - total;
+        const rest = document.getElementById('approvalSplitRest');
+        if (rest) {
+            rest.textContent = diff === 0 ? '' : diff < 0 ? '초과 ' + (-diff).toLocaleString('ko-KR') + '원'
+                : '남은 금액 ' + diff.toLocaleString('ko-KR') + '원';
+            rest.classList.toggle('text-danger',diff < 0);
+        }
     }
 } // End of syncApprovalSplitReclassSummary
 
@@ -5033,7 +5128,8 @@ function renderApprovalSplitReclassRows() {
         const removeDisabled = rows.length <= 1 ? ' disabled' : '';
         const accountType = String(row.accountType || '').trim();
         const accountTypeBadge = accountType ? `<div class="small text-muted mt-1">${escapeHtml(accountType)}</div>` : '';
-        const vatDisabled = accountType && accountType !== '비용' ? ' disabled' : '';
+        const vatDisabled = accountType && (accountType !== '비용' ||
+            isTaxFreeMasterValue(findApprovalReclassMasterRow(row.account,[accountType])?.tax_free)) ? ' disabled' : '';
         const vatChecked = row.useVat && !vatDisabled ? ' checked' : '';
         return `
             <div class="border rounded p-2 bg-light-subtle">
@@ -5042,7 +5138,7 @@ function renderApprovalSplitReclassRows() {
                     <button type="button" class="btn btn-outline-danger btn-sm"${removeDisabled} onclick="removeApprovalSplitReclassRow('${row.rowId}')">삭제</button>
                 </div>
                 <div class="row g-2 align-items-center">
-                    <div class="col-md-5">
+                    <div class="col-md-4">
                         <input id="${inputId}" class="form-control form-control-sm" type="text" placeholder="계정 선택 필요" readonly value="${escapeHtml(row.account || '')}">
                         ${accountTypeBadge}
                     </div>
@@ -5050,9 +5146,9 @@ function renderApprovalSplitReclassRows() {
                         <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="openApprovalSplitReclassAccountPicker('${row.rowId}')">계정 선택</button>
                     </div>
                     <div class="col-md-3">
-                        <input data-number-group id="${amountId}" class="form-control form-control-sm" type="number" min="0" step="1" value="${escapeHtml(row.amount || '')}" placeholder="금액">
+                        <input data-number-group="won" id="${amountId}" class="form-control form-control-sm" type="text" inputmode="numeric" aria-label="분할 ${index + 1} 금액" min="1" step="1" value="${escapeHtml(row.amount || '')}" placeholder="금액">
                     </div>
-                    <div class="col-md-2">
+                    <div class="col-md-3">
                         <div class="form-check form-check-inline mb-0">
                             <input class="form-check-input" type="checkbox" id="${vatId}"${vatChecked}${vatDisabled}>
                             <label class="form-check-label small" for="${vatId}">부가세 포함</label>
@@ -5069,6 +5165,7 @@ function renderApprovalSplitReclassRows() {
         if (amountEl) {
             amountEl.addEventListener('input', () => {
                 row.amount = String(ERPNumberInput.raw(amountEl.value) || '').trim();
+                balanceApprovalSplit(row);
                 syncApprovalSplitReclassSummary();
             });
         }
@@ -5084,11 +5181,11 @@ function applyApprovalSplitReclassAccountSelection(rowId, accountName, accountTy
     const rows = Array.isArray(approvalSplitReclassState?.rows) ? approvalSplitReclassState.rows : [];
     const target = rows.find((row) => row.rowId === String(rowId || '').trim());
     if (!target) return;
-    const accountRow = findApprovalReclassMasterRow(accountName, APPROVAL_RECLASS_TARGET_TYPES);
+    const accountRow = findApprovalReclassMasterRow(accountName, accountTypeValue ? [accountTypeValue] : APPROVAL_RECLASS_TARGET_TYPES);
     const accountType = String(accountRow?.Type || accountTypeValue || '').trim();
     target.accountType = accountType;
     target.account = String(accountName || '').trim();
-    if (accountType && accountType !== '비용') target.useVat = false;
+    if (accountType !== '비용' || isTaxFreeMasterValue(accountRow?.tax_free)) target.useVat = false;
     renderApprovalSplitReclassRows();
 }
 
@@ -5096,20 +5193,7 @@ function openApprovalSplitReclassAccountPicker(rowId) {
     if (!canPerform('accounting.edit')) return showAlert("수정 권한이 없습니다.");
     const item = getApprovalSplitReclassItem();
     if (!item) return showAlert("알림", "대상을 다시 선택해주세요.");
-    const accounts = getApprovalReclassMasterRowsByTypes(APPROVAL_RECLASS_TARGET_TYPES);
-    if (accounts.length === 0) return showAlert("계정과목 확인", "선택할 비용·자산 계정이 없습니다. 계정과목 설정을 확인해 주세요.");
-    const searchInput = document.getElementById("accountSearchInput");
-    const currentInput = document.getElementById(`approvalSplitReclassAccount-${rowId}`);
-    selectContext = {
-        mode: 'approvalSplitReclass',
-        allowedTypes: APPROVAL_RECLASS_TARGET_TYPES,
-        rowId: String(rowId || '').trim(),
-        projectOverride: item.project || ''
-    };
-    if (searchInput) searchInput.value = String(currentInput?.value || '').trim();
-    filterAccounts();
-    selectModal.show();
-    setTimeout(() => searchInput?.focus(), 300);
+    startSyncPicker(item,document.getElementById('approvalSplitReclassAccount-'+rowId),rowId);
 }
 
 function addApprovalSplitReclassRow() {
@@ -5122,6 +5206,7 @@ function removeApprovalSplitReclassRow(rowId) {
     if (!approvalSplitReclassState || !Array.isArray(approvalSplitReclassState.rows)) return;
     if (approvalSplitReclassState.rows.length <= 1) return;
     approvalSplitReclassState.rows = approvalSplitReclassState.rows.filter((row) => row.rowId !== String(rowId || '').trim());
+    balanceApprovalSplit();
     renderApprovalSplitReclassRows();
 }
 
@@ -5161,7 +5246,10 @@ async function submitApprovalSplitReclass() {
         const useVat = !!row.useVat;
         if (!targetAccount) return showAlert("오류", "모든 분할 행에 계정을 선택하세요.");
         if (targetAccount === '미분류비용') return showAlert("오류", "미분류비용 외 계정을 선택하세요.");
-        if (!Number.isSafeInteger(amount) || amount <= 0) return showAlert("오류", "모든 분할 행의 금액을 0원 초과로 입력하세요.");
+        const field = document.getElementById('approvalSplitReclassAmount-' + row.rowId);
+        if (field && !field.reportValidity()) return;
+        if (!/^\d+$/.test(row.amount) || !Number.isSafeInteger(amount) || amount <= 0)
+            return showAlert("오류", "모든 분할 행의 금액을 0원 초과로 입력하세요.");
 
         const accountRow = findApprovalReclassMasterRow(
             targetAccount,
@@ -8975,6 +9063,8 @@ function openSelModal() {
 // [수정] 계정과목 검색 필터 (Usage 연동)
 // [수정] 프로젝트(Usage) 필터링이 추가된 계정과목 검색 함수
 function filterAccounts() {
+    const syncPicker=!!selectContext?.item;
+    document.getElementById('pickerAddAccount').hidden=!syncPicker||!syncAccountTargetCurrent(selectContext);
     const k = document.getElementById("accountSearchInput").value.trim();
     const forcedType = selectContext && selectContext.forcedType;
     const allowedTypes = Array.isArray(selectContext?.allowedTypes)
@@ -8988,7 +9078,7 @@ function filterAccounts() {
         : document.getElementById("projectSelect").value;
     const list = document.getElementById("accountList");
 
-    if(!accountingMasterLoaded || accountingMasterOwner!==accountingReadIdentity()){
+    if(!accountingMasterLoaded || accountingMasterOwner!==accountingReadIdentity() || (syncPicker && accountingMasterPhase!=='loaded')){
         list.textContent=accountingMasterPhase==='loading'?'계정과목을 불러오는 중입니다.':accountingMasterPhase==='error'?'계정과목을 불러오지 못했습니다. 위의 다시 확인을 눌러 주세요.':'위의 다시 확인을 눌러 계정과목을 불러와 주세요.';
         return;
     }
@@ -9002,6 +9092,7 @@ function filterAccounts() {
         const mUsage = m.Usage || m.usage || "전체"; // Usage 값이 없으면 '전체'로 간주
 
         // 1. 계정 유형(매출/비용/자산) 및 키워드 매칭
+        if(syncPicker && (!mItem || mItem.trim()==='미분류비용'))return false;
         const typeMatch = allowedTypes.length > 0 ? allowedTypes.includes(mType) : (mType === type);
         const keywordMatch = [mItem, mStandard, m.Note || '', accountBusinessKeywords(m)].some(value => String(value).replace(/\s/g, '').toLowerCase().includes(k.replace(/\s/g, '').toLowerCase()));
 
@@ -9064,17 +9155,8 @@ function filterAccounts() {
                 selectModal.hide();
                 return;
             }
-            if (selectContext && selectContext.mode === 'approvalReclass') {
-                const targetKey = String(selectContext.domKey || '').trim();
-                if (targetKey) applyApprovalReclassAccountSelection(targetKey, acc.Item, acc.Type);
-                selectContext = null;
-                selectModal.hide();
-                return;
-            }
-            if (selectContext && selectContext.mode === 'approvalSplitReclass') {
-                const rowId = String(selectContext.rowId || '').trim();
-                if (rowId) applyApprovalSplitReclassAccountSelection(rowId, acc.Item, acc.Type);
-                selectContext = null;
+            if (selectContext?.item) {
+                chooseSyncAccount(selectContext,acc);
                 selectModal.hide();
                 return;
             }
@@ -12455,6 +12537,69 @@ async function editJournalDateByButton(button) {
         } });
 }
 
+function openSyncAccountAdd(fromPicker=false) {
+    const ctx=fromPicker?selectContext:{scope:approvalReclassViewScope()};
+    if(!syncAccountTargetCurrent(ctx)||accountingAddWrite)return;
+    if(!fromPicker)return beginSyncAccountAdd(ctx);
+    if(!ctx.item || !document.getElementById('selectModal').classList.contains('show'))return;
+    ctx.search=document.getElementById('accountSearchInput').value.trim();
+    ctx.adding=true;
+    selectModal.hide();
+}
+
+function beginSyncAccountAdd(ctx) {
+    if(!syncAccountTargetCurrent(ctx))return returnFromSyncPicker(ctx);
+    const el=id=>document.getElementById(id),modal=el('addModal');
+    const type=el('addTypeSelect'),usage=el('addUsageSelect');
+    const project=ctx.projectOverride==='본사'?'본사':'발전소';
+    // Borrow the existing editor; leave drafts from other entry points intact.
+    const previous=[...modal.querySelectorAll('input,select')].map(n=>[n,n.value,n.checked]);
+    const category=el('addCategorySelect'),categories=[...category.options],manual=el('chkManualCat');
+    const auto=manual.dataset.autoCategory;
+    const title=modal.querySelector('.modal-title'),oldTitle=title.textContent;
+    addContext={sync:ctx};
+    title.textContent='계정과목 추가';
+    type.disabled=false;
+    for(const o of type.options)o.disabled=o.hidden=!!ctx.item&&!APPROVAL_RECLASS_TARGET_TYPES.includes(o.value);
+    for(const o of usage.options)o.disabled=o.hidden=!!ctx.item&&o.value!=='전체'&&o.value!==project;
+    usage.value='전체';
+    manual.checked=false;
+    delete manual.dataset.autoCategory;
+    el('manualCatInput').value='';
+    el('addNewItemName').value=ctx.search||'';
+    modal.querySelectorAll('.check-attr').forEach(n=>n.checked=false);
+    el('syncAccountStatus').hidden=true;
+    prepareAccountCategoryInput('비용');
+    modal.addEventListener('hidden.bs.modal',()=>{
+        const saved=addContext?.saved;
+        addContext=null;
+        accountingAddCategoryScope=null;
+        title.textContent=oldTitle;
+        type.disabled=true;
+        for(const o of [...type.options,...usage.options])o.disabled=o.hidden=false;
+        category.replaceChildren(...categories);
+        const same=ctx.scope.identity===accountingReadIdentity()&&ctx.scope.owner===myInfo&&accountingDataAuthorized;
+        for(const [n,v,c] of previous){
+            if(n.type==='checkbox')n.checked=same&&c;
+            else n.value=same?v:'';
+        }
+        delete manual.dataset.autoCategory;
+        if(same&&auto)manual.dataset.autoCategory=auto;
+        toggleManualCat();
+        if(!syncAccountTargetCurrent(ctx))return returnFromSyncPicker(ctx);
+        if(ctx.item&&!saved)return showSyncPicker(ctx);
+        if(saved&&ctx.item)chooseSyncAccount(ctx,saved);
+        if(ctx.split)return returnFromSyncPicker(ctx);
+        if(saved){
+            const status=el('syncAccountStatus');
+            status.textContent=saved.Item+' 계정과목을 추가했습니다.';
+            status.hidden=false;
+        }
+        el(ctx.item?'approvalReclassPickBtn-'+ctx.domKey:'syncAddAccount')?.focus({preventScroll:true});
+    },{once:true});
+    addModal.show();
+}
+
 function openAddModal() {
     addContext = null;
     prepareAccountCategoryInput(document.querySelector('input[name="inputType"]:checked').value);
@@ -12468,7 +12613,8 @@ function prepareAccountCategoryInput(type) {
     if(accountingMasterPhase==='idle'&&accountingAddCategoryCurrent())void loadMasterData();
 }
 function accountingAddCategoryCurrent(){
-    return !!accountingAddCategoryScope&&accountingReadScopeCurrent(accountingAddCategoryScope);
+    return !!accountingAddCategoryScope&&accountingReadScopeCurrent(accountingAddCategoryScope)
+        &&(!addContext?.sync || syncAccountTargetCurrent(addContext.sync));
 }
 function accountingAddCategoryReady(){
     return accountingAddCategoryCurrent()&&accountingMasterLoaded&&accountingMasterPhase==='loaded'
@@ -12529,19 +12675,72 @@ function toggleManualCat() {
 }
 
 function accountingAddPayload(modal) {
-    const value=id=>document.getElementById(id).value;
+    const value=id=>addContext?.sync?document.getElementById(id).value.trim():document.getElementById(id).value;
     const manual=document.getElementById('chkManualCat').checked;
     const attributes=[...modal.querySelectorAll('.check-attr:checked')].map(e=>e.value);
     return {Type:value('addTypeSelect'),Standard:value(manual?'manualCatInput':'addCategorySelect'),
         Item:value('addNewItemName'),Usage:value('addUsageSelect'),tax_free:attributes.includes('tax_free')?'TRUE':'FALSE',
         special_code:attributes.join(',')};
 }
+async function saveSyncAccount(ctx,payload,scope,current,sameInput) {
+    if (!syncAccountTargetCurrent(ctx)) return;
+    const tenant=scope.owner.coop_id;
+    const matches=row=>row?.coop_id===tenant && row.Type===payload.Type && row.Item===payload.Item &&
+        row.Standard===payload.Standard && row.Usage===payload.Usage &&
+        isTaxFreeMasterValue(row.tax_free)===isTaxFreeMasterValue(payload.tax_free) &&
+        String(row.special_code||'')===payload.special_code;
+    let saved;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    try {
+        let req=_supabase.from('ac_master').insert({...payload,coop_id:tenant})
+            .select('id,coop_id,Type,Standard,Item,Usage,tax_free,special_code').abortSignal(controller.signal);
+        if(typeof req.retry==='function')req=req.retry(false);
+        const {data,error,status}=await req.single();
+        if(error&&status>=400&&status<500&&status!==408){
+            if(current())setAccountingAddSaveStatus(status===403?'계정과목을 추가할 권한이 없습니다.':'계정과목을 저장하지 못했습니다. 입력 내용을 확인하세요.');
+            return;
+        }
+        if(!error && matches(data))saved=data;
+    } catch {
+        // Check the master once on an ambiguous response. Never replay the insert.
+    } finally {clearTimeout(timeout);}
+    if(!current()||!syncAccountTargetCurrent(ctx))return;
+    if(!saved || !accountingAddCategoryReady()){
+        setAccountingAddSaveStatus('저장 결과를 확인하고 있습니다.');
+        const ok=await loadMasterData({refresh:true});
+        if(!current()||!syncAccountTargetCurrent(ctx))return;
+        const found=ok?mData.filter(matches):[];
+        if(found.length!==1){
+            setAccountingAddSaveStatus('저장 결과를 확인하지 못했습니다. 계정과목 목록에서 먼저 확인하세요.');
+            return;
+        }
+        saved=found[0];
+    }else if(!mData.some(matches)){
+        mData=[...mData,saved];
+    }
+    if(!sameInput()){
+        setAccountingAddSaveStatus('이전 입력을 저장했습니다. 그 뒤에 수정한 내용은 아직 저장하지 않았습니다.');
+        return;
+    }
+    addContext.saved=saved;
+    addModal.hide();
+}
+
 async function confAdd() {
     if(accountingAddWrite)return;
     if(!canPerform('accounting.edit'))return showAlert('수정 권한이 없습니다.');
     const modal=document.getElementById('addModal');
     if(!accountingAddCategoryReady()||!modal.classList.contains('show'))return;
     const payload=accountingAddPayload(modal);
+    if(addContext?.sync){
+        const item=payload.Item.trim(),category=payload.Standard.trim();
+        if(!item||!category)return setAccountingAddSaveStatus('중분류와 새 항목명을 입력하세요.');
+        if(addContext.sync.item&&(!APPROVAL_RECLASS_TARGET_TYPES.includes(payload.Type)||item==='미분류비용'
+            ||!['전체',addContext.sync.projectOverride==='본사'?'본사':'발전소'].includes(payload.Usage)))
+            return setAccountingAddSaveStatus('이 내역에 사용할 비용 또는 자산 계정과 사용처를 선택하세요.');
+        if(findApprovalReclassMasterRow(item,[payload.Type]))return setAccountingAddSaveStatus('이미 등록된 계정과목입니다. 목록에서 선택하세요.');
+    }
     if(!payload.Item||!payload.Standard)return showAlert('알림','내용을 입력하세요');
     const scope=accountingAddCategoryScope,visit=accountingAddVisit,purpose=addContext;
     const frame=window.frameElement;let left=false;
@@ -12556,6 +12755,7 @@ async function confAdd() {
     setAccountingAddSaveStatus('');
     syncAccountingAddSaveButton();
     try {
+        if(purpose?.sync)return await saveSyncAccount(purpose.sync,payload,scope,current,sameInput);
         const request=_supabase.from('ac_master').insert(payload);
         const {error}=await (typeof request.retry==='function'?request.retry(false):request);
         if(error)throw error;
