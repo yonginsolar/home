@@ -251,7 +251,7 @@
         row.append(makeCompanionField('다른 동행자 이름', name));
       }
       const phone = document.createElement('input');
-      phone.type = 'tel'; phone.maxLength = 30; phone.value = entry.phone;
+      phone.dataset.phone = ''; phone.type = 'tel'; phone.maxLength = 30; phone.value = entry.phone;
       phone.placeholder = entry.kind === 'director' ? '등록 번호를 불러오거나 직접 입력' : '전화번호';
       phone.autocomplete = 'off'; phone.dataset.companionField = 'phone';
       row.append(makeCompanionField('전화번호', phone));

@@ -207,8 +207,8 @@
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
-  <script src="accounting_journal_typo.js?v=cf-432c8896062e219a00df4d4d9a275230" integrity="sha384-doIdycMuLRG8oxw5/ieVw8ij7JBthcg2jyqcg2RvEd0RUwE52IeizXx2N/WCPbRi" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_withholding_payment_v1.js?v=cf-831d3470d85a9164ce393e4a299b6495" integrity="sha384-WsRe8oF9pP1a7M8VwaHuNq1sadX61+Ny1wejW5C3JBuKnTGvgqb9zhUTVsAZcwer" crossorigin="anonymous"></script>
+  <script src="accounting_journal_typo_v2.js?v=cf-537fbae37ba0ac178b3d31f799d607fe" integrity="sha384-oPQtxdn1s9jQlFBfSGI3HbqhsL6RWKr/JU1ySiLbp5VdlJUqsOKEqabMR+fsHshs" crossorigin="anonymous" defer></script>
+  <script src="workflow_assets_withholding_payment_v1.js?v=cf-8c002d4693cf995c3581c478a713e97d" integrity="sha384-J+nKnFhADKKImEb0S2wFtZB+m9U7hRdNtR5NhM2tD5NsXqGjN8z2rBs9sK7fWqk9" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -219,7 +219,7 @@
   <script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
-<script src="/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous"></script>
+<script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous"></script>
   <script>
   window.__COOP_ROUTE_APP__ = 'erp';
   (function enforceErpPathPrefix() {
@@ -11996,8 +11996,8 @@ async function openAccountingLoanRegister(){
                 };
                 const timer=setTimeout(()=>finish(false),10000);
                 tag.onload=()=>finish(window.CoopAccountingLoans?.version==='1.0.0');tag.onerror=()=>finish(false);
-                tag.src=new URL('accounting_loan_register_v1.js',document.baseURI).href;
-                tag.integrity='sha384-c2FWcOmXeyc6NXTNORi/5QuTCjjWX8FgI6RgIcLGQzfXQnGIADn7U+MlpuX6My8r';
+                tag.src=new URL('accounting_loan_register_v2.js?v=cf-447f62dad011a4ee14bee06b75a1bb14',document.baseURI).href;
+                tag.integrity='sha384-ghG/eRo2jIE9o2saX5D0GHvNP+i4i7yG36ynf0sxaZ2Gpooa6wS8wjvlrlY2cVIu';
                 tag.crossOrigin='anonymous';document.head.appendChild(tag);
             }).finally(()=>accountingLoanAsset=null);
         }

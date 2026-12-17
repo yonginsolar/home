@@ -3,6 +3,7 @@
 <!-- Version: v1.0.53 | 활성 직책 및 종료·사임 이력 구분 -->
 <html lang="ko">
 <head>
+<script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
@@ -454,7 +455,7 @@
         <div class="col-md-6"><label class="form-label" for="externalDirectorName">이름</label><input id="externalDirectorName" class="form-control" maxlength="80" required></div>
         <div class="col-md-6"><label class="form-label">직책</label><div class="form-control bg-light">이사</div></div>
         <div class="col-md-6"><label class="form-label" for="externalDirectorEmail">본인 인증 이메일</label><input id="externalDirectorEmail" type="email" class="form-control" maxlength="254" required></div>
-        <div class="col-md-6"><label class="form-label" for="externalDirectorPhone">연락처</label><input id="externalDirectorPhone" type="tel" class="form-control" maxlength="40"></div>
+        <div class="col-md-6"><label class="form-label" for="externalDirectorPhone">연락처</label><input data-phone id="externalDirectorPhone" type="tel" class="form-control" maxlength="40"></div>
         <div class="col-md-6"><label class="form-label" for="externalDirectorStart">임기 시작일</label><input id="externalDirectorStart" type="date" class="form-control" required></div>
         <div class="col-md-6"><label class="form-label" for="externalDirectorEnd">임기 종료일</label><input id="externalDirectorEnd" type="date" class="form-control" required></div>
         <div class="col-12"><label class="form-check-label"><input id="externalDirectorRegistered" type="checkbox" class="form-check-input me-2">등기 이사</label></div>
@@ -508,7 +509,7 @@
           </div>
           <div class="col-md-6">
             <label for="manualOfficialPhone" class="form-label small fw-bold">전화번호</label>
-            <input type="text" id="manualOfficialPhone" class="form-control" placeholder="010-1234-5678">
+            <input data-phone type="text" id="manualOfficialPhone" class="form-control" placeholder="010-1234-5678">
           </div>
           <div class="col-md-6">
             <label for="manualOfficialEmail" class="form-label small fw-bold">이메일 주소</label>

@@ -9,7 +9,8 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <meta charset="utf-8">
 <script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_footer_v1.js?v=cf-31d746308805dff9db368fd605c7f3d6" integrity="sha384-NqKOC+pHtYDAHEFefXcfe8xuMiQa4wy+YKJVFe+GPFRKHrIFfagkp1ngqKuj4Ynf" crossorigin="anonymous"></script>
-<script defer src="/shared/portal_login_ready_v2.js?v=cf-6a5986d284ba68983589977bc4780b3f" integrity="sha384-ZIH6zLOQSQiXZUNhweX4lM5GBVjBUt1zcdSl8sfxCaYSnQu+uRyRcxwOB6tePAoV" crossorigin="anonymous"></script>
+<script defer src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
+<script defer src="/shared/portal_login_ready_v2.js?v=cf-9e14b1b6c2e183f379127d3aff2e9b05" integrity="sha384-Y+y9pm+ZVwZ14A4zB3gsbS1AkFQr2B62rnwQkldU0EWbK5bmmzCNbrlIJbcjFIDA" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
@@ -25,7 +26,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram.js?v=cf-193e2e682703230be3e54941eeb065c5" integrity="sha384-s+omZ1SQJsPFxcDp5tWFRLEyJWADIkdzfMChygnEDv+DTAV3SlrWCRzDxWL4TSQI" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information.js?v=cf-4fa85371f947ad52252e736cecd1b7d2" integrity="sha384-Y6GJlyFfoJiOEqchuEc4XI2MWH+7YTRfdWerBU64g5isJW0VcUhmDs0BAJSpmmTC" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information_v2.js?v=cf-0c8f788477652cc907a86d27f2e52a51" integrity="sha384-LiH2PDCouHQfWkSuLQc2ltegOFrihLzzawXgIY6R/W26d2IhaxqlMgkGe7Ax5Dnd" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopBankChoices" src="shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopApplicationNotice" src="shared/application_retention_notice.js?v=1.1.0" integrity="sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d" crossorigin="anonymous"></script>
   <script data-group="photos" data-export="CoopPublicImageIndex" src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
@@ -33,7 +34,6 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
   <script data-group="confirmation" data-export="MemberConfirmation" src="shared/member_confirmation.js?v=20261101-preparation-1" integrity="sha384-nJXE/bM/+Wzg3jFb0o9Y9fu2+Zu72iBYh2AdNuARSCUD0VvQVpT4OSzEUMVKXK3D" crossorigin="anonymous"></script>
   <script data-group="badges" data-export="Badges" src="badges.js?v=20260828-1" integrity="sha384-1rg/g0XlnPPTcwq3o0BggC/YYuhRJSlXa7lfmKtsX/8VdcKNQYHDhcgTa+/bt1kz" crossorigin="anonymous"></script>
   <script data-group="capital" data-export="CoopMemberCapital" src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-  <script data-group="capital" data-export="ERPNumberInput" src="/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous"></script>
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
@@ -1640,7 +1640,7 @@ gtag('config', 'G-TR217L7JN9');
 </div>
 <div class="mb-3">
 <label class="form-label small fw-bold" for="educationQrQuickPhone">휴대전화번호</label>
-<input type="tel" class="form-control" id="educationQrQuickPhone" maxlength="13" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" oninput="autoHyphen(this)" required>
+<input data-phone type="tel" class="form-control" id="educationQrQuickPhone" maxlength="13" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" required>
 </div>
 <div class="d-grid gap-2">
 <button type="submit" class="btn btn-success fw-bold" id="educationQrQuickSubmit">간편 인증하고 출석하기</button>
@@ -1657,7 +1657,7 @@ gtag('config', 'G-TR217L7JN9');
 </div>
 <div class="mb-3">
 <label class="form-label small fw-bold" for="educationQrGuestPhone">휴대전화번호</label>
-<input type="tel" class="form-control" id="educationQrGuestPhone" maxlength="13" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" oninput="autoHyphen(this)" required>
+<input data-phone type="tel" class="form-control" id="educationQrGuestPhone" maxlength="13" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" required>
 </div>
 <div class="form-check mb-2">
 <input class="form-check-input" type="checkbox" id="educationQrGuestAge" required>
@@ -1776,7 +1776,7 @@ gtag('config', 'G-TR217L7JN9');
 <h6 class="fw-bold mb-2"><i class="bi bi-arrow-repeat me-1"></i>재가입 신청</h6>
 <p class="small text-muted">이전 출자금 환급이 끝난 뒤 새 출자 약정으로 다시 가입할 수 있습니다. 과거 조합원 기간과 새 가입 기간은 별도로 보관됩니다.</p>
 <label class="form-label small fw-bold" for="formerRejoinAmount">새 출자 약정금</label>
-<input class="form-control mb-2" type="number" id="formerRejoinAmount">
+<input data-number-group="won" class="form-control mb-2" type="number" id="formerRejoinAmount">
 <label class="form-label small fw-bold" for="formerRejoinReason">메모 (선택)</label>
 <textarea class="form-control mb-3" id="formerRejoinReason" rows="2" placeholder="재가입 신청과 함께 전할 내용이 있으면 적어주세요."></textarea>
 <button type="button" class="btn btn-success w-100 fw-bold" id="formerRejoinSubmit" onclick="submitFormerMemberRejoin()">재가입 신청</button>
@@ -2000,7 +2000,7 @@ NO. <span id="infoMemberId">-</span>
 <div class="col-md-6"> 
 <label class="small text-muted" id="profilePhoneLabel">전화번호</label>
 <div id="viewPhoneBox" class="fw-bold p-1 border-bottom" style="min-height: 30px;">-</div>
-<input type="text" id="editPhone" class="readonly-text" style="display:none;" oninput="formatProfilePhoneInput(this)" maxlength="13" placeholder="010-0000-0000">
+<input data-phone type="text" id="editPhone" class="readonly-text" style="display:none;" maxlength="13" placeholder="010-0000-0000">
 </div>
 
 <div class="col-12">
@@ -2455,9 +2455,8 @@ NO. <span id="infoMemberId">-</span>
 
 <div class="mb-4">
 <label class="form-label small fw-bold">휴대폰 번호</label>
-<input type="tel" id="findEmailPhone" class="form-control" 
-placeholder="010-0000-0000" maxlength="13" 
-oninput="autoHyphen(this)"> </div>
+<input data-phone type="tel" id="findEmailPhone" class="form-control"
+placeholder="010-0000-0000" maxlength="13"> </div>
 
 <div class="d-grid gap-2">
 <button class="btn btn-success fw-bold" onclick="tryFindEmail()">이메일 확인</button>
@@ -2525,9 +2524,9 @@ oninput="autoHyphen(this)"> </div>
 <div class="mb-2">
 <label class="small text-muted fw-bold">주민등록번호 <span class="text-danger">*</span></label>
 <div class="input-group input-group-sm">
-<input type="text" id="newFamRrn1" class="form-control" maxlength="6" placeholder="생년월일(6)" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+<input data-number-parts="newFamRrn1 newFamRrn2" inputmode="numeric" autocomplete="off" type="text" id="newFamRrn1" class="form-control" maxlength="6" placeholder="생년월일(6)" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
 <span class="input-group-text">-</span>
-<input type="password" id="newFamRrn2" class="form-control" maxlength="7" placeholder="뒷자리(7)" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+<input data-number-parts="newFamRrn1 newFamRrn2" inputmode="numeric" autocomplete="off" type="password" id="newFamRrn2" class="form-control" maxlength="7" placeholder="뒷자리(7)" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
 </div>
 </div>
 
@@ -2551,7 +2550,7 @@ oninput="autoHyphen(this)"> </div>
 
 <div class="mb-2">
 <label class="small text-muted fw-bold">초기 출자금 (필수)</label>
-<input type="number" id="newFamCapital" class="form-control form-control-sm">
+<input data-number-group="won" type="number" id="newFamCapital" class="form-control form-control-sm">
 <div class="form-text x-small text-secondary" id="childCapitalHint"></div>
 </div>
 
@@ -2707,9 +2706,8 @@ oninput="autoHyphen(this)"> </div>
 </div>
 
 <div id="inputGroupPhone" class="mb-4">
-<input type="tel" id="manualPhone" class="form-control" 
-placeholder="010-1234-5678" maxlength="13"
-oninput="autoHyphen(this)">
+<input data-phone type="tel" id="manualPhone" class="form-control"
+placeholder="010-1234-5678" maxlength="13">
 <div class="form-text x-small text-muted">숫자만 입력하면 자동으로 -가 붙습니다.</div>
 </div>
 
@@ -5882,37 +5880,6 @@ formatted = raw.substr(0, 3) + '-' + raw.substr(3, 2) + '-' + raw.substr(5);
 target.value = formatted;
 }
 // [신규] 전화번호 자동 하이픈 & 숫자 이외 차단
-function autoHyphen(target) {
-// 1. 숫자만 남기기 (공백, 문자 제거)
-let raw = target.value.replace(/[^0-9]/g, '');
-
-// 2. 01012341234 -> 010-1234-1234 포맷팅
-let formatted = '';
-if (raw.length < 4) {
-formatted = raw;
-} else if (raw.length < 7) {
-formatted = raw.substr(0, 3) + '-' + raw.substr(3);
-} else if (raw.length < 11) {
-formatted = raw.substr(0, 3) + '-' + raw.substr(3, 3) + '-' + raw.substr(6);
-} else {
-// 11자리까지만 처리 (그 이상은 잘라냄)
-raw = raw.substr(0, 11);
-formatted = raw.substr(0, 3) + '-' + raw.substr(3, 4) + '-' + raw.substr(7);
-}
-
-target.value = formatted;
-}
-
-// Profile-only formatting: keep other registration/check-in phone paths unchanged.
-function formatProfilePhoneInput(target) {
-const raw = target.value.replace(/[^0-9]/g, '');
-if (!raw.startsWith('02')) return autoHyphen(target);
-const digits = raw.slice(0, 10);
-target.value = digits.length <= 2 ? digits
-    : digits.length <= 5 ? digits.slice(0, 2) + '-' + digits.slice(2)
-    : digits.length <= 9 ? digits.slice(0, 2) + '-' + digits.slice(2, 5) + '-' + digits.slice(5)
-    : digits.slice(0, 2) + '-' + digits.slice(2, 6) + '-' + digits.slice(6);
-}
 function isValidPortalProfilePhone(value) {
 const phone = String(value || '').trim();
 const digits = phone.replace(/[\s-]/g, '');
@@ -12377,7 +12344,7 @@ invalidate();
 const values = snapshot(), fields = new Map(JSON.parse(values));
 const request = {owner:familyRegistrationOwner,coop:String(currentMemberCoopId || curMem?.coop_id || ''),modalRevision:familyRegistrationRevision,revision,values,pending:true,stage:'rules',promise:null,
     data:Object.freeze({name:fields.get('newFamName'),rrn1:fields.get('newFamRrn1'),rrn2:fields.get('newFamRrn2'),
-        email:fields.get('newFamEmail').trim().toLowerCase(),capital:Number(fields.get('newFamCapital')),
+        email:fields.get('newFamEmail').trim().toLowerCase(),capital:portalContributionAmount(document.getElementById('newFamCapital')),
         relationship:fields.get('newFamRelSelect') === '직접입력' ? fields.get('newFamRelInput').trim() : fields.get('newFamRelSelect'),
         bank:fields.get('newFamBank'),acc:fields.get('newFamAcc')})};
 active = request;
@@ -12623,7 +12590,7 @@ const draftOwner = familyRegistrationOwner, draftRevision = familyRegistrationRe
 if (!draftOwner || draftOwner !== getFamilyRegistrationOwner()) return;
 const data = request?.data || {
 name:document.getElementById('newFamName').value,rrn1:document.getElementById('newFamRrn1').value,
-rrn2:document.getElementById('newFamRrn2').value,capital:Number(document.getElementById('newFamCapital').value),
+rrn2:document.getElementById('newFamRrn2').value,capital:portalContributionAmount(document.getElementById('newFamCapital')),
 email:document.getElementById('newFamEmail').value.trim().toLowerCase(),
 relationship:document.getElementById('newFamRelSelect').value === '직접입력'
     ? document.getElementById('newFamRelInput').value.trim() : document.getElementById('newFamRelSelect').value,
@@ -14243,9 +14210,10 @@ const pending=portalApplicationWriteRecovery(scope).read();
 if(pending.entry)return checkPortalApplicationWrite();
 if(pending.blocked)return renderPortalApplicationWriteResult();
 const input=document.getElementById('formerRejoinAmount'),note=document.getElementById('formerRejoinReason');
-const amount = Number(input?.value || 0);
+if (!input || !input.reportValidity()) return;
+const amount = portalContributionAmount(input);
 const reason = String(note?.value || '').trim();
-const sameInput=()=>current()&&Number(input?.value||0)===amount&&String(note?.value||'').trim()===reason;
+const sameInput=()=>current()&&Object.is(portalContributionAmount(input),amount)&&String(note?.value||'').trim()===reason;
 let rules;
 try { rules = await loadMemberCapitalRules(); }
 catch (_) {if(current())showModal('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.');return;}

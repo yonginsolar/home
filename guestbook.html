@@ -21,7 +21,8 @@
     .consent{padding:.85em;background:#edf5ee;border-radius:.65rem;margin:1.2em 0} ul{margin:0 0 .55em;padding-inline-start:1.2em} a{color:#164f38}
     #guestStatus:not(:empty){padding:.65em;border-radius:.5em;background:#edf5ee;margin:.75em 0}
   </style>
-  <script src="/shared/booth_guestbook_public.js?v=1.2.0" integrity="sha384-t8+envjcV8u0P+kbUnRxoWK33RKwoT/PnAfOGnnEPzzDQOY3xIKngbKZYt3kbeif" crossorigin="anonymous" defer></script>
+  <script defer src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
+<script src="/shared/booth_guestbook_public.js?v=cf-fe1cdde9af2b0c49b1f9e2d0eb359d2f" integrity="sha384-LIDCTcmm3Jm3MWO318c2A6yqavOY79l0Lb3H+9+U0phUMRSZ+meRUaOKoUZTFGP2" crossorigin="anonymous" defer></script>
 </head>
 <body>
   <main>
@@ -35,7 +36,7 @@
         <p><label>이름 <input name="name" maxlength="60" required></label></p>
         <p><label>소속 <small>선택</small><input name="affiliation" maxlength="100"></label></p>
         <p><label>직함 <small>선택</small><input name="position" maxlength="60"></label></p>
-        <p><label>전화번호 <small>숫자만 입력해 주세요.</small><input name="phone" type="tel" inputmode="numeric" maxlength="24" pattern="[0-9\s\-]{9,24}" required></label></p>
+        <p><label>전화번호 <small>숫자만 입력해 주세요.</small><input data-phone name="phone" type="tel" inputmode="numeric" maxlength="24" pattern="[0-9\s\-]{9,24}" required></label></p>
         <p><label>이메일 <small>선택</small><input name="email" type="email" inputmode="email" maxlength="150" spellcheck="false" autocapitalize="none"></label></p>
         <input name="website" type="text" tabindex="-1" hidden aria-hidden="true" autocomplete="off">
         <section class="consent" aria-labelledby="guestConsentTitle">

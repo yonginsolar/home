@@ -21,7 +21,8 @@
     #feedbackForm label{overflow-wrap:anywhere}
     @media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#16231e;--background:#101a16;--text:#e8f4ed;--line:#51655b;--accent:#59d2a0}button,.button{color:#071d13}#workshopMeta{color:#bdd3c6}}
   </style>
-  <script defer src="/shared/route_guard.js?v=20260408-1"></script>
+  <script defer src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
+<script defer src="/shared/route_guard.js?v=20260408-1"></script>
   <script defer src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
   <script defer src="/shared/education_response_v3.js" integrity="sha384-foct/f6FZj6+VCEcM+lSbgj0PfAgAhQtNFly4lr4vBejP2B6qBg5f3RCDinNjH4g" crossorigin="anonymous"></script>
 </head>
@@ -45,7 +46,7 @@
         <label for="guestName">이름</label>
         <input id="guestName" autocomplete="name" maxlength="100" required>
         <label for="guestPhone">연락처</label>
-        <input id="guestPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="24" required>
+        <input data-phone id="guestPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="24" required>
         <label class="agreement"><input id="guestAge" type="checkbox" required> 만 14세 이상입니다.</label>
         <label class="agreement"><input id="guestConsent" type="checkbox" required> 교육 신청 확인을 위해 이름과 연락처를 수집합니다. 교육 종료 후 7일이 지나면 신청 명단에서 이름과 연락처를 지웁니다. 이에 동의합니다.</label>
         <button type="submit">비조합원으로 신청</button>

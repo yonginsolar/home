@@ -9,6 +9,7 @@ const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_SDK='/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js';
 const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
 const COOPCO_BOOT_ASSETS=new Set([
+  '/coopco/coopco_app_v35.js?v=cf-c3fb9842510fa3bd59fcb271b8b6143d',
   '/coopco/coopco_app_v34.js?v=cf-d4cb3ac741eeac7e7b0013fe32bf7c6d',
   '/coopco/coopco_app_v33.js?v=cf-aeef4e875c1a5f5ba2b56702f48b0e91',
   '/shared/coopco_entry_v3.js?v=cf-c2585f51b7c8e404d131a09c39900299',
@@ -43,6 +44,7 @@ const COOPCO_BOOT_ASSETS=new Set([
 ]);
 // A page opened before a release can still open its first lazy-loaded panel.
 const COOPCO_LAZY_LEGACY=new Map([
+  ['/shared/number_input.js?v=1','/shared/number_input_20261216_legacy.js'],
   ['/coopco/coopco_app.js?v=11','/coopco/coopco_app_v11_legacy.js'],
   ['/coopco/coopco_app.js?v=12','/coopco/coopco_app_v12_legacy.js'],
   ['/coopco/coopco_app.js?v=13','/coopco/coopco_app_v13_legacy.js'],
@@ -72,6 +74,7 @@ const coopcoBootAsset=request=>{
   const u=new URL(request.url);return COOPCO_BOOT_ASSETS.has(u.pathname+u.search);
 };
 const COOPCO_ASSETS=new Set([
+  '/coopco/coopco_app_v35.js','/coopco/external_member_v4.js',
   '/coopco/coopco_app_v34.js',
   '/coopco/coopco_app_v33.js',
   '/shared/coopco_entry_v3.js',
@@ -736,6 +739,8 @@ async function routeRequest(request,env,ctx){
   if(['GET','HEAD'].includes(request.method)){
     const version=url.searchParams.get('v');
     const retainedEditor={
+      '/shared/number_input.js?1':'/shared/number_input_20261216_legacy.js',
+      '/shared/number_input.js?cf-9d0e902fa4552f982b9587b4e926572a':'/shared/number_input_20261216_legacy.js',
       '/shared/home_progressive.js?20261023-3':'/shared/home_progressive_20261023_legacy.js',
       '/shared/home_preview_editor.js?20261109-photo-intent-1':'/shared/home_preview_editor_20261109_intent_legacy.js',
       '/shared/public_power_monitor.js?20261007-4':'/shared/public_power_monitor_20261007_legacy.js',

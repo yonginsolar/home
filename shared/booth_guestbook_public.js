@@ -77,20 +77,7 @@
     find('guestEmailConsent').hidden=!needed; box.required=needed;
     if (!needed) box.checked=false;
   }
-  function formatPhone(input) {
-    const before=input.value, caret=input.selectionStart??before.length;
-    const d=before.replace(/[^0-9]/g,'').slice(0,11);
-    const area=d.startsWith('02')?2:3;
-    const middle=d.startsWith('010')||d.length>=area+8?4:3;
-    const chunks=[d.slice(0,area),d.slice(area,area+middle),d.slice(area+middle)].filter(Boolean);
-    const next=chunks.join('-'); if(before===next)return;
-    let n=before.slice(0,caret).replace(/[^0-9]/g,'').length, at=0;
-    while(at<next.length&&n>0){if(next[at]!=='-')n--;at++;}
-    if(before[caret-1]==='-'&&next[at]==='-')at++;
-    input.value=next;try{input.setSelectionRange(at,at);}catch{}
-  }
-  form.elements.phone.addEventListener('input',event=>{if(!event.isComposing)formatPhone(event.target);});
-  form.elements.phone.addEventListener('compositionend',event=>formatPhone(event.target));
+
   form.elements.email.addEventListener('input',emailState);
   retry.addEventListener('click',()=>void check(retry));
   form.addEventListener('submit',async event=>{

@@ -46,24 +46,6 @@
 (function(root){
  'use strict';
  const messages={NOT_MATCHED:'입력한 정보와 연결할 수 있는 조합원을 찾지 못했어요. 이름·주민등록번호·전화번호를 확인해 주세요.',INVALID_INPUT:'이름·주민등록번호·전화번호를 모두 확인해 주세요.',RATE_LIMITED:'확인이 여러 번 이어졌어요. 잠시 후 다시 시도해 주세요.',REQUEST_CHANGED:'연결 요청의 정보가 달라졌어요. 내용을 다시 확인해 주세요.',CONFLICT:'연결할 정보가 변경됐어요. 내용을 다시 확인해 주세요.'};
- function formatClaimPhone(raw){
-  const digits=raw.replace(/[ ()+.-]/g,'');
-  if(!/^0\d{0,10}$/.test(digits))return raw;
-  const prefix=digits.startsWith('02')?2:3;
-  if(digits.length<=prefix)return digits;
-  const middle=digits.length>prefix+7?4:3;
-  return [digits.slice(0,prefix),digits.slice(prefix,prefix+middle),digits.slice(prefix+middle)].filter(Boolean).join('-');
- }
- function editClaimPhone(input,event){
-  if(event.isComposing)return;
-  const raw=input.value,next=formatClaimPhone(raw);
-  if(raw===next)return;
-  let digits=raw.slice(0,input.selectionStart??raw.length).replace(/\D/g,'').length,pos=0;
-  while(pos<next.length&&digits>0)if(next[pos++]!=='-')digits--;
-  // Step across a reinserted separator when deleting, not back to the same side.
-  if(event.inputType==='deleteContentForward'&&next[pos]==='-')pos++;
-  input.value=next;input.setSelectionRange(pos,pos);
- }
  function create(options){
   const doc=root.document,drafts=new Map();let dialog,form,status,review,primary,recheck,continueButton,inputs={},opened=null,epoch=0,previous=null,authActor=String(options.getOwner()||'');
   const host=()=>String(options.getHost()||'').trim().toLowerCase(),key=()=>{const a=String(options.getOwner()||'');return a&&a===authActor?a+'|'+host():'';};
@@ -127,14 +109,15 @@
     }else{
      const l=doc.createElement('label');l.htmlFor=input.id;l.textContent=label;form.append(l);if(name==='rrn'){form.append(pair);pair.append(input);}else form.append(input);
     }
+    if(name==='phone')input.dataset.phone='';
+    if(type==='password')input.dataset.numberParts='member-identity-claim-rrn member-identity-claim-rrn-tail';
     input.addEventListener('input',event=>{
      if(input.readOnly||!active(opened))return;
-     if(name==='phone')editClaimPhone(input,event);
      if(name==='rrn'&&!event.isComposing&&/^\d{6}$/.test(input.value)&&input.selectionStart===6&&doc.activeElement===input)inputs.rrnTail.focus();
      edited();
     });
     if(type==='password')input.addEventListener('paste',event=>{
-     if(input.readOnly||!active(opened)||!event.clipboardData)return;
+     if(input.readOnly||!active(opened)||!event.clipboardData||event.defaultPrevented)return;
      const raw=event.clipboardData.getData('text/plain').trim();
      if(/^\d{6}[- ]?\d{7}$/.test(raw)){
       event.preventDefault();inputs.rrn.value=raw.slice(0,6);inputs.rrnTail.value=raw.slice(-7);edited();inputs.rrnTail.focus();inputs.rrnTail.setSelectionRange(7,7);
@@ -158,7 +141,7 @@
   }
   function open(prefill={}){const k=key();if(!k)return false;setup();if(dialog.open&&opened?.key===k)return true;if(dialog.open)suspend(false);
    const existing=drafts.get(k),s=existing||{key:k,values:{name:'',rrn:'',phone:''},phase:'edit',message:'',error:false};drafts.set(k,s);
-   if(!existing){for(const n of Object.keys(s.values))s.values[n]=String(prefill[n]||'');const digits=s.values.rrn.replace(/[ -]/g,'');s.values.rrn=digits.slice(0,6);s.values.rrnTail=digits.slice(6);s.values.phone=formatClaimPhone(s.values.phone);s.base={...s.values};}
+   if(!existing){for(const n of Object.keys(s.values))s.values[n]=String(prefill[n]||'');const digits=s.values.rrn.replace(/[ -]/g,'');s.values.rrn=digits.slice(0,6);s.values.rrnTail=digits.slice(6);s.values.phone=root.ERPNumberInput.phone(s.values.phone);s.base={...s.values};}
    if(s.phase==='review')s.phase='edit';opened=s;++epoch;previous=doc.activeElement;for(const n of Object.keys(inputs))inputs[n].value=s.values[n];dialog.showModal();paint();(busy(s)?recheck:inputs.name).focus({preventScroll:true});return true;
   }
   options.client.auth?.onAuthStateChange?.((event,session)=>{const actor=String(session?.user?.id||'');if(actor!==authActor){suspend(false);authActor=actor;}});

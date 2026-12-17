@@ -12,7 +12,8 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="shared/signup_public_reads_v103.js?v=1.0.3" integrity="sha384-C+W93v6wIta6HEOoIgq3SnEtB6EyupuqJIJlzPyHpES+8hfJOt9ZloNrgnZwEffm" crossorigin="anonymous"></script>
 <script src="shared/signup_draft_guard.js?v=1.0.1"></script>
 <script src="/shared/coop_signup_referral_v1.js?v=1" integrity="sha384-6fP3YPuNUuRmMo61xHikXmGy/pMsm5UjSyQVBCJaNqe3nK6//C8tG+TYS/8GDamV" crossorigin="anonymous" defer></script>
-<script src="shared/member_identity_claim_v103.js?v=cf-f0ba61baad0d6cd5a5f9849a14be4eac" integrity="sha384-eG6r6/CwLNYfVqQUQuvsaVK+28ZeN1V7L0Vz2HCo4mqkx2ko3pk8cquQEcy0JSmb" crossorigin="anonymous" defer></script>
+<script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
+<script src="shared/member_identity_claim_v103.js?v=cf-76bf45f09971002266b2c29505522cbc" integrity="sha384-bwJZ0LZPPT7r1zQFQcZ0a0LOOrYb4HVi7Eg4eT312OtYFF4+mqzo1Pky/fdjzYc4" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
   <meta name="signup-screen-version" content="1.0.102">
@@ -67,7 +68,6 @@ allowKakaoApp: true
 <script src="shared/boot_guard.js?v=20260327-1"></script>
 <script src="shared/route_guard.js?v=20260421-1"></script>
 <script src="shared/member_capital.js?v=1.1.0" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-<script src="/shared/number_input.js?v=1" integrity="sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q" crossorigin="anonymous" defer></script>
 <script src="shared/auth_email_helper.js?v=1.0.0"></script>
 <script src="shared/auth_broker_helper.js?v=20261006-2"></script>
 <style>
@@ -346,10 +346,10 @@ oninput="clearFieldWarning(this);">
 <label class="form-label fw-bold small" id="lbl-id">주민등록번호</label>
 
 <div id="box-rrn" class="d-flex gap-2 align-items-center">
-<input type="text" id="rrn1" maxlength="6" class="form-control text-center" placeholder="앞 6자리" required 
+<input data-number-parts="rrn1 rrn2" inputmode="numeric" autocomplete="off" type="text" id="rrn1" maxlength="6" class="form-control text-center" placeholder="앞 6자리" required
 oninput="onlyNum(this); autoMove(this,'rrn2',6); resetMsg('rrnMsg'); clearFieldWarning(this);">
 <span>-</span>
-<input type="password" id="rrn2" maxlength="7" class="form-control text-center" placeholder="뒤 7자리" required 
+<input data-number-parts="rrn1 rrn2" inputmode="numeric" autocomplete="off" type="password" id="rrn2" maxlength="7" class="form-control text-center" placeholder="뒤 7자리" required
 oninput="onlyNum(this); resetMsg('rrnMsg'); clearFieldWarning(this);" 
 onblur="checkRRNFinal()">
 </div>
@@ -384,9 +384,11 @@ onblur="validateBizNo()">
 <div class="col-12" id="signup-phone-field-row">
 <label class="form-label fw-bold small" id="lbl-phone">연락처</label>
 <div class="d-flex gap-2">
-<input type="text" id="p1" value="010" class="form-control text-center" maxlength="3" required oninput="onlyNum(this); autoMove(this,'p2',3);">
-<input type="text" id="p2" class="form-control text-center" maxlength="4" required oninput="onlyNum(this); autoMove(this,'p3',4); clearFieldWarning(this);">
-<input type="text" id="p3" class="form-control text-center" maxlength="4" required 
+<input data-number-parts="p1 p2 p3" inputmode="tel" type="text" id="p1" value="010" class="form-control text-center" maxlength="3" required oninput="onlyNum(this); autoMove(this,'p2',3);">
+<span class="align-self-center" aria-hidden="true">-</span>
+<input data-number-parts="p1 p2 p3" inputmode="tel" type="text" id="p2" class="form-control text-center" maxlength="4" required oninput="onlyNum(this); autoMove(this,'p3',4); clearFieldWarning(this);">
+<span class="align-self-center" aria-hidden="true">-</span>
+<input data-number-parts="p1 p2 p3" inputmode="tel" type="text" id="p3" class="form-control text-center" maxlength="4" required
 oninput="onlyNum(this); resetMsg('phoneMsg'); clearFieldWarning(this);" 
 onblur="checkPhoneDuplicateServer()">
 </div>
@@ -508,7 +510,7 @@ oninput="clearFieldWarning(this)">
 <label for="signupGuardianName" class="form-label small fw-bold">법정대리인 이름</label>
 <input id="signupGuardianName" class="form-control mb-3" maxlength="60" autocomplete="off">
 <label for="signupGuardianPhone" class="form-label small fw-bold">법정대리인 휴대전화번호</label>
-<input id="signupGuardianPhone" class="form-control" type="tel" inputmode="tel" maxlength="13" autocomplete="off" placeholder="010-0000-0000">
+<input data-phone id="signupGuardianPhone" class="form-control" type="tel" inputmode="tel" maxlength="13" autocomplete="off" placeholder="010-0000-0000">
 <p class="small text-muted mt-2 mb-0">가입 신청 후 이 번호로 동의 요청 알림톡을 보냅니다. 동의와 사무국 확인이 끝난 뒤 가입 승인이 진행됩니다.</p>
 <p class="small mb-0 mt-2"><a href="tel:01025135736">사무국장 김민호(010-2513-5736)</a></p>
 </section>
@@ -2573,28 +2575,12 @@ return digits;
 
 function formatSignupPhoneForStorage(rawPhone) {
 const digits = normalizeSignupPhoneDigits(rawPhone);
-if (digits.length === 11) {
-return `${digits.substring(0, 3)}-${digits.substring(3, 7)}-${digits.substring(7, 11)}`;
-}
-if (digits.length === 10) {
-return `${digits.substring(0, 3)}-${digits.substring(3, 6)}-${digits.substring(6, 10)}`;
-}
-return '';
+return [10,11].includes(digits.length) ? ERPNumberInput.phone(digits) : '';
 }
 
 function fillSignupPhoneInputs(rawPhone) {
-const digits = normalizeSignupPhoneDigits(rawPhone);
-if (digits.length === 11) {
-document.getElementById('p1').value = digits.substring(0, 3);
-document.getElementById('p2').value = digits.substring(3, 7);
-document.getElementById('p3').value = digits.substring(7, 11);
-return;
-}
-if (digits.length === 10) {
-document.getElementById('p1').value = digits.substring(0, 3);
-document.getElementById('p2').value = digits.substring(3, 6);
-document.getElementById('p3').value = digits.substring(6, 10);
-}
+const parts = formatSignupPhoneForStorage(rawPhone).split('-');
+if (parts.length === 3) parts.forEach((value,i) => { document.getElementById('p'+(i+1)).value=value; });
 }
 
 function setSignupSocialMode(isPersonalOnly, providerLabel = '') {

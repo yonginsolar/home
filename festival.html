@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Version: v1.4.0 | Tenant payment account and receipt scope -->
 <html lang="ko"><head>
+<script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
@@ -39,8 +40,8 @@
   <p class="small muted">원활한 확인과 발급을 위해 결제일로부터 5일 이내 신청해 주세요. 기간이 지난 경우 사무국으로 문의해 주세요.</p>
   <form id="receiptForm">
    <label for="depositorName">입금자명</label><input id="depositorName" name="depositorName" maxlength="60" autocomplete="name" required>
-   <label for="receiptAmount">입금액</label><div class="input-unit"><input id="receiptAmount" name="amount" type="number" min="1" max="100000000" step="1" value="2000" inputmode="numeric" required><span>원</span></div>
-   <label for="receiptPhone">현금영수증 발급용 전화번호</label><input id="receiptPhone" name="phone" type="tel" maxlength="15" autocomplete="tel" inputmode="tel" required>
+   <label for="receiptAmount">입금액</label><div class="input-unit"><input data-number-group="won" id="receiptAmount" name="amount" type="number" min="1" max="100000000" step="1" value="2000" inputmode="numeric" required><span>원</span></div>
+   <label for="receiptPhone">현금영수증 발급용 전화번호</label><input data-phone id="receiptPhone" name="phone" type="tel" maxlength="15" autocomplete="tel" inputmode="tel" required>
    <div class="honeypot" aria-hidden="true"><label for="website">Website</label><input id="website" tabindex="-1" autocomplete="off"></div>
    <div class="privacy"><p>현금영수증 신청·입금 확인·발급을 위해 입금자명, 입금액, 전화번호를 수집·이용하며, 신청일부터 90일 후 삭제합니다. 동의하지 않아도 체험할 수 있지만 온라인 현금영수증 신청은 할 수 없습니다.</p><p>만 14세 미만은 법정대리인이 신청해 주세요.</p><label class="check"><input type="checkbox" id="receiptConsent" required><span>위 개인정보 수집·이용에 동의합니다.</span></label></div>
    <button type="submit" id="submitReceipt">현금영수증 신청하기</button>
@@ -48,4 +49,4 @@
   </form>
  </details>
  <footer>신청 정보 수정·철회는 행사 담당자에게 문의해 주세요.<br><a id="contactLink" hidden></a></footer>
-</main><script src="shared/festival_guide.js?v=1.1.0"></script><script src="shared/festival.js?v=1.4.0"></script></body></html>
+</main><script src="shared/festival_guide.js?v=1.1.0"></script><script src="shared/festival.js?v=cf-97a33e957327e4d63d11a7080de2555a" integrity="sha384-VZ1p2O46wpRfsP/5ssmE5F65rIku9RnW4eMPIfOFoVvZu108MGjJucI0UkO0Gr5a" crossorigin="anonymous"></script></body></html>

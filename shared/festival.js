@@ -58,7 +58,7 @@
  el('copyAccount').addEventListener('click',async()=>{if(!sync().payable)return;try{await navigator.clipboard.writeText(bank.account.replace(/-/g,''));say('copyStatus','계좌번호를 복사했습니다.');}catch{el('manualCopy').hidden=false;el('accountText').focus();el('accountText').select();say('copyStatus','아래 계좌번호를 직접 복사해 주세요.');}});
  form.addEventListener('submit',async event=>{
   event.preventDefault();const payment=sync();if(busy||!payment.payable||!quantity.reportValidity()||!couponQuantity.reportValidity()||!form.reportValidity())return;
-  const payload={name:el('depositorName').value.trim(),amount:Number(amount.value),quantity:Number(quantity.value),phone:el('receiptPhone').value.trim(),consent:el('receiptConsent').checked,website:el('website').value,eventCode};
+  const payload={name:el('depositorName').value.trim(),amount:Number(ERPNumberInput.raw(amount.value)),quantity:Number(quantity.value),phone:el('receiptPhone').value.trim(),consent:el('receiptConsent').checked,website:el('website').value,eventCode};
   if(!/^0\d{8,10}$/.test(payload.phone.replace(/[\s-]/g,''))){say('receiptStatus','전화번호를 확인해 주세요.',true);el('receiptPhone').focus();return;}
   if(!payload.name||/[<>\x00-\x1f\x7f]/.test(payload.name)){say('receiptStatus','입금자명을 확인해 주세요.',true);return;}
   const serialized=JSON.stringify(payload);

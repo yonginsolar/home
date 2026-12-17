@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ko"><head>
   <meta name="erp-workspace-revision" content="20261209.canonical">
+<script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>초기 설정</title>
@@ -16,7 +17,7 @@
 <script src="/shared/coop_favicon_field.js?v=1.0.1"></script><script src="/erp/coop_logo_settings.js?v=1.1.4" defer></script>
 <script src="/erp/coop_certificate_setup.js?v=20261110-write-lock" defer></script>
 <script src="/erp/erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script><script src="/erp/workspace_nav_v1_9_2_canonical.js?v=cf-eaf5abb997c9c8fdfdf6126292d18959" defer integrity="sha384-0eqdQb5NZ3RXfOtAXR1e+t8cSa/mjAY3p0akuUyW/8H1VW93laNaKVfJ0IYuImtM" crossorigin="anonymous"></script>
-<script src="/erp/initial_setup_access.js?v=1.1.8" defer></script><script src="/erp/initial_setup.js?v=cf-708fedd95da94530a3376d2409a5d213" defer integrity="sha384-yedsAYNbV+RoE49qfsm4K2tlu3T39NnRei6Og3exNwdNiZXbwxqJtOS7SvXNkHVQ" crossorigin="anonymous"></script>
+<script src="/erp/initial_setup_access.js?v=1.1.8" defer></script><script src="/erp/initial_setup.js?v=cf-e3186c316a18b3b3b7fd05fda39e29ac" defer integrity="sha384-p0uVgKreyp50xvzYdvhr5l4q1MS0uKJtroNMb8lF6w7R3J1FMXzUk4oQDccWcu+u" crossorigin="anonymous"></script>
 <style>
 body{background:#f8f9fa;color:#172033;padding:24px;word-break:keep-all;color-scheme:light}.setup-wrap{max-width:1100px;margin:auto}section{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:24px;margin-bottom:20px}.setup-tabs{gap:8px;flex-wrap:wrap;margin:16px 0}.setup-tabs button{min-width:130px}.setup-tabs .active{background:#166534;color:#fff}label{font-weight:600}.setup-expired{border-color:#f59e0b;background:#fffbeb}input,select{color:#172033!important;background:#fff!important}
 .setup-checklist{overflow-wrap:anywhere}.setup-checklist li+li{margin-top:.4rem}@media(max-width:767.98px){body.erp-unified.erp-pc-workspace{min-width:0}}@media(max-width:480px){body{padding:12px}section{padding:16px}.setup-tabs>*{min-width:0!important;max-width:100%;white-space:normal}}
@@ -43,7 +44,7 @@ body{background:#f8f9fa;color:#172033;padding:24px;word-break:keep-all;color-sch
 <div class="col-md-6"><label class="form-label" for="setupEstDate">설립일</label><input class="form-control" id="setupEstDate" data-key="estDate" type="date"></div>
 <div class="col-12"><label class="form-label" for="setupAddress">주소</label><input class="form-control" id="setupAddress" data-key="company_address" maxlength="500"></div>
 <div class="col-md-4"><label class="form-label" for="setupContact">공식 담당자</label><input class="form-control" id="setupContact" data-key="company_contact_name" maxlength="100"></div>
-<div class="col-md-4"><label class="form-label" for="setupPhone">공식 전화번호</label><input class="form-control" id="setupPhone" data-key="company_contact_phone" type="tel" maxlength="30"></div>
+<div class="col-md-4"><label class="form-label" for="setupPhone">공식 전화번호</label><input data-phone class="form-control" id="setupPhone" data-key="company_contact_phone" type="tel" maxlength="30"></div>
 <div class="col-md-4"><label class="form-label" for="setupEmail">공식 이메일</label><input class="form-control" id="setupEmail" data-key="company_contact_email" type="email" maxlength="254"></div>
 </div><button class="btn btn-primary mt-3" type="submit">기본정보 저장</button></form>
 <hr><div id="setCompany"><h2 class="h5">조합 로고·파비콘</h2><div id="setupBrandStatus" class="alert alert-light border" role="status" hidden><div class="d-flex gap-3 align-items-center flex-wrap"><span id="setupBrandStatusText"></span><button class="btn btn-outline-primary btn-sm" type="button" id="setupBrandRetry" data-erp-query-control hidden>다시 불러오기</button></div></div><div class="row g-3" id="companyBrandingFields"></div><button class="btn btn-outline-primary mt-3" type="button" id="setupBrandSave">로고·파비콘 저장</button></div>
@@ -52,6 +53,6 @@ body{background:#f8f9fa;color:#172033;padding:24px;word-break:keep-all;color-sch
 </section>
 <section data-panel="capital" hidden><h2 class="h5">출자 기준</h2>
 <p id="setupCapitalReadStatus" role="status" class="small mb-2" hidden></p><button id="setupCapitalReadRetry" type="button" class="btn btn-outline-primary btn-sm mb-3" data-erp-query-control hidden>출자 기준 다시 확인</button>
-<form id="setupCapitalForm"><div class="row g-3"><div class="col-md-6"><label for="setupMinimum" class="form-label">최소 출자금 (원)</label><input id="setupMinimum" class="form-control" inputmode="numeric" data-number-group required></div><div class="col-md-6"><label for="setupUnit" class="form-label">출자 1좌 금액 (원)</label><input id="setupUnit" class="form-control" inputmode="numeric" data-number-group required></div></div><button class="btn btn-primary mt-3" type="submit">출자 기준 저장</button></form></section>
+<form id="setupCapitalForm"><div class="row g-3"><div class="col-md-6"><label for="setupMinimum" class="form-label">최소 출자금 (원)</label><input id="setupMinimum" class="form-control" inputmode="numeric" data-number-group="won" required></div><div class="col-md-6"><label for="setupUnit" class="form-label">출자 1좌 금액 (원)</label><input id="setupUnit" class="form-control" inputmode="numeric" data-number-group="won" required></div></div><button class="btn btn-primary mt-3" type="submit">출자 기준 저장</button></form></section>
 </div>
 </main></body></html>

@@ -1084,14 +1084,22 @@ async function openNewPackage() {
 }
 
 function numberFromMoney(value) {
-  const digits = String(value ?? '').replace(/[^0-9-]/g, '');
-  const parsed = Number(digits || 0);
-  return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : 0;
+  const text = ERPNumberInput.raw(value) ?? '';
+  return /^\d*$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : NaN;
 }
 
 function displayMoney(value) {
-  const amount = numberFromMoney(value);
-  return amount ? amount.toLocaleString('ko-KR') : '';
+  return ERPNumberInput.format(value);
+}
+
+function checkBookletMoney() {
+  if ($('meetingType').value !== 'GENERAL_ASSEMBLY' || $('assemblyKind').value === 'EXTRAORDINARY') return;
+  const bad = [...document.querySelectorAll('.budget-amount, #borrowingLimit')].find(input =>
+    !Number.isFinite(numberFromMoney(input.value)) || !input.validity.valid);
+  if (bad) {
+    bad.reportValidity();
+    throw new Error('예산과 차입금은 0 이상의 정수로 입력하세요.');
+  }
 }
 
 function defaultAssemblyBookletData() {
@@ -1789,19 +1797,19 @@ function renderBudgetRows(kind, rows) {
     <div class="budget-row" data-budget-kind="${kind}" data-budget-index="${index}">
       <input data-budget-field="name" value="${escapeHtml(row?.name || '')}" placeholder="항목">
       <input data-budget-field="basis" value="${escapeHtml(row?.basis || '')}" placeholder="산출 근거">
-      <input data-budget-field="amount" class="budget-amount" inputmode="numeric" value="${escapeHtml(displayMoney(row?.amount))}" placeholder="금액">
+      <input data-budget-field="amount" data-number-group="won" class="budget-amount" inputmode="numeric" value="${escapeHtml(displayMoney(row?.amount))}" placeholder="금액">
       <button type="button" data-budget-remove title="이 항목 삭제">×</button>
     </div>`).join('') : '<div class="empty">등록된 예산 항목이 없습니다.</div>';
 }
 
-function collectBudgetRows(kind) {
+function collectBudgetRows(kind, editing = false) {
   const container = $(kind === 'income' ? 'incomeBudgetRows' : 'expenseBudgetRows');
   if (!container) return [];
   return [...container.querySelectorAll('.budget-row')].map((row) => ({
     name: row.querySelector('[data-budget-field="name"]')?.value.trim() || '',
     basis: row.querySelector('[data-budget-field="basis"]')?.value.trim() || '',
-    amount: numberFromMoney(row.querySelector('[data-budget-field="amount"]')?.value)
-  })).filter((row) => row.name || row.basis || row.amount);
+    amount: editing ? row.querySelector('[data-budget-field="amount"]').value : numberFromMoney(row.querySelector('[data-budget-field="amount"]')?.value)
+  })).filter((row) => editing || row.name || row.basis || row.amount);
 }
 
 function collectAssemblyBookletData() {
@@ -1826,6 +1834,10 @@ function updateBudgetSummary() {
   if (!$('budgetSummary')) return;
   const income = collectBudgetRows('income').reduce((sum, row) => sum + row.amount, 0);
   const expense = collectBudgetRows('expense').reduce((sum, row) => sum + row.amount, 0);
+  if (!Number.isSafeInteger(income) || !Number.isSafeInteger(expense)) {
+    $('budgetSummary').textContent='예산 금액을 확인하세요.';
+    return;
+  }
   const difference = income - expense;
   const differenceText = difference === 0
     ? ''
@@ -4014,6 +4026,7 @@ function validateSchedule() {
 }
 
 function collectPackagePayload() {
+  checkBookletMoney();
   validateSchedule();
   const payload = collectPackageDraftPayload();
   if (!$('meetingTitle').value.trim()) throw new Error('회의 제목을 입력하세요.');
@@ -4220,6 +4233,7 @@ async function recordAuditChangeRequest() {
 
 async function saveAgendas({ quiet = false } = {}) {
   if (!state.current) return false;
+  checkBookletMoney();
   const agendas = collectAgendasFromDom();
   const invalid=agendas.findIndex(a=>a.is_confidential&&(!BOARD_PRIVACY_REASONS.includes(a.confidential_reason_code)
     ||(a.confidential_reason_code==='기타'&&!a.confidential_reason_detail)));
@@ -4618,6 +4632,7 @@ async function acquireDocumentSet(owner,types) {
 
 async function saveWholeMeetingDraft({ quiet = false } = {}) {
   if (!state.current) return;
+  checkBookletMoney();
   if (state.current.status === 'FINAL') throw new Error('이미 의사록으로 확정된 회의입니다.');
   const owner=pdfActionOwner();
   if(state.documentDirty)rememberActiveDocument();
@@ -5661,8 +5676,8 @@ function addAgenda() {
 }
 
 function addBudgetRow(kind) {
-  const rows = collectBudgetRows(kind);
-  rows.push({ name:'', basis:'', amount:0 });
+  const rows = collectBudgetRows(kind,true);
+  rows.push({ name:'', basis:'', amount:'' });
   renderBudgetRows(kind, rows);
   updateBudgetSummary();
   const container = $(kind === 'income' ? 'incomeBudgetRows' : 'expenseBudgetRows');
@@ -5675,7 +5690,7 @@ function removeBudgetRow(button) {
   const kind = row?.dataset.budgetKind;
   if (!row || !kind) return;
   const index = Number(row.dataset.budgetIndex);
-  const rows = collectBudgetRows(kind);
+  const rows = collectBudgetRows(kind,true);
   rows.splice(index, 1);
   renderBudgetRows(kind, rows);
   updateBudgetSummary();
@@ -6230,10 +6245,6 @@ function bindEvents() {
   $('assemblyBookletPanel').addEventListener('input', event => {
     if(event.target.closest('#assemblyReportEditor')&&state.current&&canEditAssemblyBase()){
       state.current={...state.current,assembly_booklet_data:{...state.current.assembly_booklet_data,business_report_managed:true}};
-    }
-    if (event.target.matches('.budget-amount,.money-input')) {
-      const amount = numberFromMoney(event.target.value);
-      event.target.value = amount ? amount.toLocaleString('ko-KR') : '';
     }
     if (event.target.closest('.budget-row')) updateBudgetSummary();
   });

@@ -82,7 +82,7 @@
    [['minimum',$('setupMinimum')],['unit',$('setupUnit')]];
  }
  function fields(key,data){
-  return Object.fromEntries(fieldEntries(key).map(([name,e])=>[name,String(data ? data[name]??'' : key==='capital'?e.value.replace(/,/g,''):e.value.trim())]));
+  return Object.fromEntries(fieldEntries(key).map(([name,e])=>[name,String(data ? data[name]??'' : key==='capital'?ERPNumberInput.raw(e.value):e.value.trim())]));
  }
  function applyConfig(key,result,values){
   if(!result?.data||typeof result.revision!=='string'&&typeof result.revision!=='number')throw Error('SETUP_CONFIG_INVALID');
@@ -91,7 +91,7 @@
   baselines.set(key,snapshot(forms[key]));loaded.set(key,result);configReview.delete(key);
   for(const [name,e] of fieldEntries(key)){
    if(values[name]===latest[name])root.ErpWorkspaceResume.checkpoint(e);
-   else e.value=key==='capital'?values[name].replace(/\B(?=(\d{3})+(?!\d))/g,','):values[name];
+   else e.value=values[name];
   }
   if(!dirty(key))root.ErpWorkspaceResume.checkpoint($(forms[key]));
  }
@@ -167,7 +167,7 @@
  }
  function payload(key){
   if(key==='basic'){const data={};for(const e of $(forms.basic).querySelectorAll('[data-key]'))data[e.dataset.key]=e.value.trim();data.orgName=data.company_name;data.ceoName=data.chairman_name;return data;}
-  if(key==='capital')return {minimum:$('setupMinimum').value.replace(/,/g,''),unit:$('setupUnit').value.replace(/,/g,'')};
+  if(key==='capital')return {minimum:ERPNumberInput.raw($('setupMinimum').value),unit:ERPNumberInput.raw($('setupUnit').value)};
   throw Error('INITIAL_SETUP_AREA_DENIED');
  }
  async function save(key){
@@ -218,7 +218,7 @@
   $('setupBrandRetry').addEventListener('click',()=>void retryBranding());
   $('setupAccessRetry').addEventListener('click',()=>void checkAccessAndOpen());
   for(const [key,prefix] of Object.entries(panels))$(prefix+'ReadRetry').addEventListener('click',()=>void retryConfig(key));
-  for(const id of ['setupMinimum','setupUnit'])$(id).addEventListener('input',()=>{$(id).value=$(id).value.replace(/[^0-9]/g,'').replace(/\B(?=(\d{3})+(?!\d))/g,',');});
+
   root.ErpWorkspaceResume.register({authorize:async()=>{await refreshAccess();return accessKnown;},hasUnsavedDraft:()=>!!changed(),busy:()=>changed()||certificateSetup?.busy()||brandingRetryBusy||!!brandingPending,refresh:async()=>{if(!configReview.has(area))await load(area,{refresh:true});}});
   const frame=root.frameElement;
   if(frame){

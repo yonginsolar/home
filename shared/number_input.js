@@ -1,4 +1,4 @@
-/* Shared opt-in amounts for signup, member portal and ERP. */
+/* Shared opt-in amounts, domestic phone and resident number fields. */
 (function (global) {
   'use strict';
   if (global.ERPNumberInput?.wonInKorean) return;
@@ -29,9 +29,84 @@
     }
     return (amount < 0 ? '-' : '') + (parts.join(' ') || '0') + '원';
   }
+  // Domestic contact numbers only. Preserve international numbers, existing masks
+  // and extension labels instead of dropping their characters or truncating them.
+  const contactSelector = 'input[data-phone],input[data-rrn]';
+  const partsSelector = 'input[data-number-parts]';
+  const allInputs = [selector, contactSelector].join(',');
+  function phone(value) {
+    const text = String(value ?? '').trim();
+    if (!/^[\d ()-]+$/.test(text)) return text;
+    const d = text.replace(/\D/g, '');
+    if (/^1[568]\d{3,6}$/.test(d)) return d.slice(0,4)+'-'+d.slice(4);
+    if (!/^0\d{0,10}$/.test(d)) return text;
+    const area = d.startsWith('02') ? 2 : 3;
+    if (d.length > area + 8) return text;
+    const middle = d.startsWith('010') || d.length > area + 7 ? 4 : 3;
+    return [d.slice(0,area), d.slice(area,area+middle), d.slice(area+middle)].filter(Boolean).join('-');
+  }
+  function rrn(value) {
+    const text = String(value ?? '').trim();
+    if (!/^[\d -]*$/.test(text)) return text;
+    const d = text.replace(/\D/g,'');
+    return d.length > 6 ? d.slice(0,6)+'-'+d.slice(6) : d;
+  }
+  function contact(el) {
+    return el.hasAttribute('data-rrn') ? rrn : phone;
+  }
+  function setContact(el, value) {
+    const text = String(value ?? ''), next = contact(el)(text);
+    nativeValue.set.call(el, el.maxLength >= 0 && next.length > el.maxLength ? text : next);
+  }
+  const contacts = new WeakSet();
+  function bind(el) {
+    if (!el.matches?.(contactSelector)) return init(el);
+    if (contacts.has(el)) return;
+    contacts.add(el);
+    if (!el.inputMode) el.inputMode = el.hasAttribute('data-rrn') ? 'numeric' : 'tel';
+    // No history or copies of identifiers outside the input.
+    Object.defineProperty(el, 'value', {configurable:true, get(){return nativeValue.get.call(this);},
+      set(value){setContact(this,value);}});
+    setContact(el,el.value);
+  }
+  function editContact(el) {
+    const text = el.value, start = el.selectionStart, end = el.selectionEnd;
+    bind(el);
+    setContact(el,text);
+    if (start == null || text === el.value) return;
+    const pos = index => {
+      let count = text.slice(0,index).replace(/\D/g,'').length, at = 0;
+      while (count && at < el.value.length) if (/\d/.test(el.value[at++])) count--;
+      return at;
+    };
+    el.setSelectionRange(pos(start),pos(end));
+  }
+  function partsOf(el) {
+    const ids = el.dataset.numberParts;
+    const parts = ids.split(' ').map(id => el.ownerDocument.getElementById(id));
+    return parts.includes(el) && parts.every(x=>x?.dataset.numberParts===ids &&
+      x.form===el.form && !x.disabled && !x.readOnly) ? parts : [];
+  }
+  function pasteParts(event, el, text) {
+    const parts = partsOf(el);
+    if (!parts.length) return;
+    const d = text.replace(/[ ()-]/g,'');
+    let values;
+    if (parts.length === 2 && /^\d{6}[- ]?\d{7}$/.test(text)) values = [d.slice(0,6),d.slice(6)];
+    if (parts.length === 3 && /^(?:02\d{7,8}|0[13-9]\d{8,9})$/.test(d)) values = phone(d).split('-');
+    if (!values || values.length!==parts.length || values.some((v,i)=>v.length>parts[i].maxLength)) {
+      if (!/^\d+$/.test(text) || text.length>el.maxLength-(el.value.length-(el.selectionEnd-el.selectionStart))) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    parts.forEach((field,i)=>{field.value=values[i];});
+    parts.forEach(field=>field.dispatchEvent(new Event('input',{bubbles:true})));
+    const last = parts[parts.length-1];
+    last.focus();last.setSelectionRange(last.value.length,last.value.length);
+  }
   function validate(el, state) {
     if (state.rejectedPaste) {
-      el.setCustomValidity('쉼표 위치를 확인해 다시 입력해 주세요.');
+      el.setCustomValidity('금액과 쉼표 위치를 확인해 다시 입력해 주세요.');
       return;
     }
     const value = raw(el.value);
@@ -41,7 +116,7 @@
     }
     state.probe.value = value;
     const numeric = Number(value);
-    const invalid = value !== '' && (!/^-?\d+(?:\.\d*)?$/.test(value) || !Number.isFinite(numeric) || Math.abs(numeric) > Number.MAX_SAFE_INTEGER);
+    const invalid = value !== '' && (invalidWon(el,value) || !/^-?\d+(?:\.\d*)?$/.test(value) || !Number.isFinite(numeric) || Math.abs(numeric) > Number.MAX_SAFE_INTEGER);
     el.setCustomValidity(invalid ? '숫자를 확인해 주세요.' : state.probe.validationMessage);
   }
   const snapshot = el => ({value:el.value, start:el.selectionStart, end:el.selectionEnd});
@@ -54,14 +129,14 @@
     // Only this explicitly opted-in node: the native getter still returns the visible text.
     Object.defineProperty(el, 'value', {configurable:true, get(){return nativeValue.get.call(this);}, set(value){
       state.rejectedPaste = false;
-      nativeValue.set.call(this, format(value)); validate(this, state);
+      nativeValue.set.call(this, format(amountText(this,value))); validate(this, state);
       if (!state.replay) {state.undo.length = 0; state.redo.length = 0;}
     }});
     el.value = value; return state;
   }
   function refresh(root = document) {
-    if (root.matches?.(selector)) init(root);
-    root.querySelectorAll?.(selector).forEach(init);
+    if (root.matches?.(allInputs)) bind(root);
+    root.querySelectorAll?.(allInputs).forEach(bind);
   }
   function caret(text, offset) {
     if (!offset) return 0;
@@ -71,47 +146,100 @@
   }
   function render(el, state) {
     const before = el.value, start = raw(before.slice(0, el.selectionStart)).length, end = raw(before.slice(0, el.selectionEnd)).length;
-    const next = format(before);
+    const next = format(amountText(el,before));
     if (next !== before) {
       nativeValue.set.call(el, next);
       el.setSelectionRange(caret(next, start), caret(next, end));
     }
     validate(el, state);
   }
-  function rejectMisgroupedPaste(el, state, text, event) {
-    if (typeof text !== 'string' || !text.includes(',') ||
-        /^-?\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(text.trim())) return false;
+  function amountText(el, value) {
+    const text = String(value ?? '');
+    if (el.dataset.numberGroup !== 'statement') return text;
+    return text.replace(/\s/g,'').replace(/^[△▲−]/,'-').replace(/^\(([\d,]+)\)$/,'-$1');
+  }
+  function invalidWon(el,text) {
+    const kind = el.dataset.numberGroup;
+    if (kind === 'statement') return !/^-?\d*$/.test(text) && !/^\(\d*$/.test(text);
+    return kind === 'won' && !/^\d*$/.test(text);
+  }
+  function validGrouping(text) {
+    return !text.includes(',') || /^-?\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(text);
+  }
+  function pasteAmount(el, state, data, event) {
+    if (typeof data!=='string') return;
+    const text = amountText(el,data.trim());
+    if (validGrouping(text) && !invalidWon(el,raw(text)) && !(el.dataset.numberGroup==='statement' && text.startsWith('('))) {
+      if (text === data && el.maxLength < 0) return;
+      const next = el.value.slice(0,el.selectionStart)+raw(text)+el.value.slice(el.selectionEnd);
+      if (el.maxLength < 0 || format(next).length <= el.maxLength) {
+        event.preventDefault();
+        state.undo.push(snapshot(el)); if (state.undo.length>64) state.undo.shift(); state.redo.length=0;
+        el.setRangeText(raw(text),el.selectionStart,el.selectionEnd,'end');
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+        return;
+      }
+    }
     event.preventDefault();
     state.rejectedPaste = true;
-    validate(el, state);
+    validate(el,state);
     el.reportValidity();
-    return true;
   }
-
-  document.addEventListener('focusin', event => init(event.target), true);
+  function inputChanged(el) {
+    if (el.matches?.(contactSelector)) return editContact(el);
+    const state = init(el);
+    if (state) {state.rejectedPaste=false;render(el,state);}
+  }
+  document.addEventListener('focusin', event => bind(event.target), true);
   document.addEventListener('paste', event => {
-    const el = event.target, state = init(el);
-    if (!state || el.disabled || el.readOnly) return;
-    rejectMisgroupedPaste(el, state, event.clipboardData?.getData('text/plain'), event);
-  }, true);
+    const el=event.target, data=event.clipboardData?.getData('text/plain');
+    if (el.disabled || el.readOnly || !data || event.defaultPrevented) return;
+    if (el.matches?.(partsSelector)) return pasteParts(event,el,data.trim());
+    if (el.matches?.(contactSelector)) {
+      const next=contact(el)(data);
+      if (el.maxLength>=0 && next.length > el.maxLength-(el.value.length-(el.selectionEnd-el.selectionStart))) {
+        const combined=el.value.slice(0,el.selectionStart)+data+el.value.slice(el.selectionEnd);
+        if (contact(el)(combined).length>el.maxLength) {event.preventDefault();return;}
+      }
+      if (data!==next || el.maxLength>=0) {
+        event.preventDefault();
+        el.setRangeText(data,el.selectionStart,el.selectionEnd,'end');
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      return;
+    }
+    const state=init(el);
+    if (state) pasteAmount(el,state,data,event);
+  },true);
   document.addEventListener('beforeinput', event => {
-    const el = event.target, state = init(el);
-    if (!state || state.replay || el.disabled || el.readOnly || event.isComposing) return;
-    if (event.inputType === 'insertFromPaste' &&
-        rejectMisgroupedPaste(el, state, event.dataTransfer?.getData('text/plain') || event.data, event)) return;
-    state.undo.push(snapshot(el)); if (state.undo.length > 64) state.undo.shift(); state.redo.length = 0;
-    const at = el.selectionStart;
-    if (at === el.selectionEnd && event.inputType === 'deleteContentBackward' && el.value[at-1] === ',') el.setSelectionRange(Math.max(0, at-2), at);
-    if (at === el.selectionEnd && event.inputType === 'deleteContentForward' && el.value[at] === ',') el.setSelectionRange(at, at+2);
-  }, true);
-  document.addEventListener('input', event => {
-    const state = init(event.target);
-    if (state && !event.isComposing) { state.rejectedPaste = false; render(event.target, state); }
-  }, true);
-  document.addEventListener('compositionend', event => {
-    const state=init(event.target);
-    if(state){ state.rejectedPaste = false; render(event.target,state); }
-  }, true);
+    const el=event.target;
+    if (el.disabled || el.readOnly || event.isComposing) return;
+    const isContact = el.matches?.(contactSelector);
+    const state = isContact ? null : init(el);
+    if (!isContact && (!state || state.replay)) return;
+    if (state && event.inputType==='insertFromPaste') {
+      pasteAmount(el,state,event.dataTransfer?.getData('text/plain') || event.data,event);
+      if (event.defaultPrevented) return;
+    }
+    if (state) {
+      state.undo.push(snapshot(el)); if(state.undo.length>64)state.undo.shift();state.redo.length=0;
+    }
+    const at=el.selectionStart, separator=isContact?'-':',';
+    if (isContact && at===el.selectionEnd) {
+      // Move over a delimiter without deleting an adjacent digit.
+      if (event.inputType==='deleteContentBackward' && el.value[at-1]==='-') {
+        event.preventDefault();el.setSelectionRange(at-1,at-1);
+      } else if (event.inputType==='deleteContentForward' && el.value[at]==='-') {
+        event.preventDefault();el.setSelectionRange(at+1,at+1);
+      }
+      return;
+    }
+    if (at===el.selectionEnd && event.inputType==='deleteContentBackward' && el.value[at-1]===separator) el.setSelectionRange(Math.max(0,at-2),at);
+    if (at===el.selectionEnd && event.inputType==='deleteContentForward' && el.value[at]===separator) el.setSelectionRange(at,at+2);
+  },true);
+  for (const name of ['input','compositionend']) document.addEventListener(name, event=>{
+    if (!event.isComposing) inputChanged(event.target);
+  },true);
   document.addEventListener('keydown', event => {
     const el=event.target, state=states.get(el);
     if (!state || el.disabled || el.readOnly || !(event.ctrlKey || event.metaKey) || event.altKey) return;
@@ -134,7 +262,7 @@
   document.addEventListener('reset', event => queueMicrotask(()=>{
     event.target.querySelectorAll(selector).forEach(el=>{const state=init(el);el.value=el.value;state.undo.length=0;state.redo.length=0;});
   }), true);
-  global.ERPNumberInput = Object.freeze({raw, format, refresh, wonInKorean});
+  global.ERPNumberInput = Object.freeze({raw, format, refresh, wonInKorean, phone, rrn});
   global.CoopSignupAmount = global.ERPNumberInput;
   const start=()=>{
     refresh();

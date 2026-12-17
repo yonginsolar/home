@@ -4150,7 +4150,7 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
                     assemblyMinute = assemblyMinuteApi.bindAssemblyMinute({
                         rpc:(name,args)=>supabase.rpc(name,args),current:valid,confirm:showConfirm,
                         ensureAmounts:()=>window.ERPNumberInput||
-                            assemblyAsset('/shared/number_input.js?v=cf-9d0e902fa4552f982b9587b4e926572a','sha384-IyEtbHaxdPoEsoYGKcdRi3rLK8Ihp/OOTUwJPwJ4Dh4jlZINyuYv+QIqJ3fnKX6Q'),
+                            assemblyAsset('/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e','sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW'),
                         readSchedule:()=>Object.fromEntries(Object.entries(assemblyImportFields).map(([k,id])=>[k,document.getElementById(id).value.trim()])),
                         applySchedule:row=>{
                             for(const [key,id] of Object.entries(assemblyImportFields)){

@@ -14,7 +14,7 @@
   const scripts={
     '/shared/vendor/xlsx-0.20.3.full.min.js?v=0.20.3':'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT',
     '/coopco/external_workbook.js?v=2':'sha384-S1sZ4F9yaCXr3uSUrYFgY//CdeOgDQ61c6XpnUHNz3/vE0+AU8YOzUhdkQDJC14f',
-    '/erp/number_input.js?v=1':'sha384-5KhmJwiMTDI59id0MSzHlYmd37NFHWoQ53q5bEP5pLPDDI0ZzX4kXqVJBoXrz+xQ'
+    '/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e':'sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW'
   };
   let owner=null,epoch=0,book=null,matrix=null,preview=null,matches=[],edit=null,busy=false;
   const flights=new Map(),reads=new Map();

@@ -7272,7 +7272,6 @@ async function openBadgeModal(id) {
             modal.dataset.capitalBadgeBound='1';
             distribution.addEventListener('change',()=>showPaidCapitalBadgeMode(null));
             minimum.addEventListener('input',resetPaidCapitalBadgePreview);
-            minimum.addEventListener('blur',()=>{const value=paidCapitalBadgeAmount(minimum.value);if(value)minimum.value=value.toLocaleString('ko-KR');});
             badgeControl('bg-capital-preview').addEventListener('click',previewPaidCapitalBadge);
         }
         distribution.value = isCapitalConditionBadge(b) ? 'paid_capital_condition' : 'manual';
@@ -13898,17 +13897,7 @@ function autoHyphen(target) {
     // 숫자만 남기고 제거
     let val = target.value.replace(/[^0-9]/g, '');
 
-    if(target.id === 'md-phone' || target.id === 'create-personal-phone' || target.id === 'create-group-phone') { // 전화번호
-        if(val.length < 4) target.value = val;
-        else if(val.length < 7) target.value = val.substr(0, 3) + '-' + val.substr(3);
-        else if(val.length < 11) target.value = val.substr(0, 3) + '-' + val.substr(3, 3) + '-' + val.substr(6);
-        else target.value = val.substr(0, 3) + '-' + val.substr(3, 4) + '-' + val.substr(7);
-
-    } else if(target.id === 'md-rrn' || target.id === 'create-personal-rrn') { // 주민번호 (6-7)
-        if(val.length < 7) target.value = val;
-        else target.value = val.substr(0, 6) + '-' + val.substr(6, 7);
-
-    } else if(target.id === 'md-corp-num' || target.id === 'create-group-corp-num') { // [추가] 법인번호 (6-7)
+    if(target.id === 'md-corp-num' || target.id === 'create-group-corp-num') { // [추가] 법인번호 (6-7)
         // 예: 110111-1234567
         if(val.length < 7) target.value = val;
         else target.value = val.substr(0, 6) + '-' + val.substr(6);
@@ -14127,7 +14116,7 @@ function openChildForm() {
     if (!parent || String(parent.id) !== parentId || (parent.coop_id && String(parent.coop_id) !== String(g_adminMemberRuntime?.coop_id || ''))) return;
     retainMemberChildDraft();
     const key = JSON.stringify([owner,parentId]), draft = memberChildDrafts.get(key);
-    const baseline = draft?.baseline || [['child-name',''],['child-rrn',''],['child-phone',parent.phone || ''],['child-address',parent.address || '']];
+    const baseline = draft?.baseline || [['child-name',''],['child-rrn',''],['child-phone',ERPNumberInput.phone(parent.phone)],['child-address',parent.address || '']];
     memberChildState = {owner,parent:parentId,key,baseline,revision:0};
     const values = new Map(draft?.current || baseline);
     memberChildFields().forEach(node => { node.value = values.get(node.id) || ''; node.disabled = false; });
