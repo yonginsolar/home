@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.270 | 결재·입금 계정과목 추가 및 분할 잔액 -->
+<!-- Version: v1.0.271 | 결재·입금 대기 및 후속 작업 구분 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.270 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.271 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -425,6 +425,10 @@
   }
 </style>
 <style>
+  #syncAccountTools #syncAccountStatus {flex:1 1 13rem; overflow-wrap:anywhere}
+  #syncAccountTools > button {flex:none; white-space:nowrap}
+  @media(max-width:575px){#syncAccountTools #syncAccountStatus {flex-basis:100%}}
+  #tabSync #approvalQueueCard[hidden] + #approvalReclassBulkBar #approvalReclassBulkConfirm {display:none!important}
   #tabSync .sync-reclass-controls > .form-control {flex:1 1 15rem; min-width:0}
   #tabSync .sync-reclass-controls > button, #tabSync .sync-reclass-controls > .form-check {flex:none; white-space:nowrap; margin:0}
   #selectModal #pickerAddAccount[hidden] {display:none!important}
@@ -955,15 +959,13 @@
     <div class="tab-pane fade" id="tabSync">
       <div class="d-grid gap-3">
           <div id="accountingSyncReview" class="workflow-sync-review" role="status" hidden></div>
-          <div class="card p-3 border-start border-5 border-warning-subtle bg-white">
-             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-               <div><h6 class="fw-bold mb-1">계정과목 확인 필요</h6><small class="text-muted">연동된 지출 중 계정과목을 정하지 않은 내역</small></div>
-               <div class="d-flex gap-2 flex-wrap">
-               <button id="syncAddAccount" type="button" class="btn btn-outline-primary btn-sm" hidden onclick="openSyncAccountAdd()">계정과목 추가</button>
-               <button id="approvalQueueRetry" class="btn btn-outline-secondary btn-sm" onclick="loadApprovalUnclassifiedQueue()">다시 확인</button></div>
-             </div>
-             <p id="syncAccountStatus" class="small mb-1" role="status" hidden></p>
-             <p id="approvalQueueStatus" class="small text-muted" role="status"></p>
+          <div id="syncAccountTools" class="d-flex justify-content-end align-items-center flex-wrap gap-2">
+             <span id="syncAccountStatus" class="small me-auto" role="status" hidden></span>
+             <button id="syncAddAccount" type="button" class="btn btn-outline-primary btn-sm" hidden onclick="openSyncAccountAdd()">계정과목 추가</button>
+             <button id="approvalQueueRetry" type="button" class="btn btn-outline-secondary btn-sm" onclick="refreshAccountingImports()">다시 확인</button>
+          </div>
+          <div id="accImportStatus" class="small" role="status">대기 건수 확인 중…</div>
+          <div id="approvalQueueStatus" class="small text-muted" role="status" hidden></div>
              <div id="approvalReclassRequestBar" class="mb-2" hidden>
                <div class="d-flex flex-wrap gap-2 align-items-center">
                  <span id="approvalReclassRequestStatus" class="text-muted" role="status" aria-live="polite"></span>
@@ -971,7 +973,11 @@
                    onclick="confirmApprovalReclassRequests()" hidden>저장 결과 확인</button>
                </div>
              </div>
+          <div id="approvalQueueCard" hidden class="card p-3 border-start border-5 border-warning-subtle bg-white">
+             <h6 class="fw-bold mb-1">계정과목 확인 필요</h6>
+             <small class="text-muted mb-2">연동된 지출 중 계정과목을 정하지 않은 내역</small>
              <div id="approvalUnclassifiedList" class="small text-muted"></div>
+          </div>
              <div id="approvalReclassBulkBar" class="border-top pt-3 mt-2" hidden>
                <div class="d-flex flex-wrap gap-2 align-items-center">
                  <button type="button" id="approvalReclassBulkConfirm" class="btn btn-primary">일괄 확인</button>
@@ -979,7 +985,6 @@
                </div>
                <p id="approvalReclassBulkStatus" class="small mt-2 mb-0" role="status" aria-live="polite"></p>
              </div>
-          </div>
           <details class="workflow-disclosure mb-0">
             <summary>연동 취소</summary>
           <div class="card p-3 border-start border-5 border-dark bg-light">
@@ -992,19 +997,18 @@
              </div>
           </div>
           </details>
-	          <div class="card p-3 border-start border-5 border-warning bg-light">
+	          <div id="accApproval" hidden class="card p-3 border-start border-5 border-warning bg-light">
 	             <div class="d-flex justify-content-between align-items-center">
-	               <div><h6 class="fw-bold mb-1">📝 전자결재 연동</h6><small class="text-muted">승인된 지출결의를 회계에 반영합니다. 급여는 귀속월 말 비용과 실제 지급일 출금을 나누어 기록합니다.</small></div>
+	               <div><h6 class="fw-bold mb-1">전자결재 연동 <span id="accApprovalCount"></span></h6><small class="text-muted">승인된 지출결의를 회계에 반영합니다. 급여는 귀속월 말 비용과 실제 지급일 출금을 나누어 기록합니다.</small></div>
                <button class="btn btn-warning btn-sm text-white" onclick="confirmSync('approval')">결제수단·연동 내용 확인</button>
 	             </div>
-               <div id="accountingPayrollResult" class="mt-2" hidden>
+            </div>
+            <div id="accountingPayrollResult" class="card p-3 border-start border-5 border-warning bg-light" hidden>
                  <div id="accountingPayrollResultText" class="small mb-2" role="status"></div>
                  <button id="accountingPayrollResultButton" type="button" class="btn btn-outline-primary btn-sm" onclick="checkAccountingPayrollResult()">급여 저장 결과 확인</button>
                  <button id="accountingPayrollFinishButton" type="button" class="btn btn-outline-primary btn-sm" onclick="finishAccountingPayrollRecovery()" hidden>급여대장 반영 마무리</button>
-               </div>
-	          </div>
-          <div id="accImportStatus" class="small" role="status">대기 건수 확인 중…</div>
-	          <div id="accCapital" hidden class="card p-3 border-start border-5 border-success bg-light">
+            </div>
+          <div id="accCapital" hidden class="card p-3 border-start border-5 border-success bg-light">
              <div class="d-flex justify-content-between align-items-center">
                <div><h6 class="fw-bold mb-1">출자금 연동 <span id="accCapitalCount"></span></h6><small class="text-muted">신규 입금 내역 전표 처리</small></div>
                <div class="d-flex flex-wrap gap-2"><button class="btn btn-success btn-sm text-white" onclick="confirmSync('capital')">실행</button></div>
@@ -1646,6 +1650,7 @@ let vatSummaryState = null;
 let vatSummaryMode = 'half_year';
 let accountingDashboardRefreshPromise = null;
 let accountingDashboardRefreshQueued = false;
+let accountingImportCounts = null;
 let accountingDashboardRead = null, accountingDashboardDisplayedKey = '';
 let accountingDataAuthorized = false;
 let accountingFormalName = '';
@@ -1945,6 +1950,10 @@ function markAccountingRetainedRow(row,stale,replacement,phase) {
 function syncAccountingReviewControls() {
     const add=document.getElementById('syncAddAccount');
     if(add) add.hidden=!(accountingDataAuthorized&&canPerform('accounting.edit'));
+    // Rows removed on the server can still contain a draft retained by mergeAccountingEditRows.
+    document.getElementById('approvalQueueCard').hidden=!document.querySelector('#approvalUnclassifiedList [data-accounting-key]');
+    const queueStatus=document.getElementById('approvalQueueStatus');
+    queueStatus.hidden=!queueStatus.textContent;
     if(document.getElementById('tabAssets')?.classList.contains('active'))getAccountingAssetReviewUI();
     assetReviewUI?.sync();
     const pendingBatch=approvalReclassBulkUI?.pendingKeys();
@@ -4817,7 +4826,6 @@ function renderApprovalUnclassifiedQueue(items) {
 
 
     if (safeItems.length === 0) {
-        listEl.innerHTML = '<div class="text-muted">재분류할 미분류비용(APR) 건이 없습니다.</div>';
         mergeAccountingEditRows(target,listEl,'queue');
         return;
     }
@@ -8864,23 +8872,43 @@ function paintAccountingImports(summary,loading=false){
         badge.textContent=badge.hidden?'':String(n);
     };
     const status=el('accImportStatus'),keys=['approval','capital','donation'];
-    const ready=keys.every(k=>Number.isSafeInteger(v?.[k]));
-    count('accCountSync',ready?keys.reduce((sum,k)=>sum+v[k],0):null);
+    const edit=accountingDataAuthorized&&canPerform('accounting.edit');
+    const ready=keys.every(k=>Number.isSafeInteger(v?.[k])&&v[k]>=0);
+    accountingImportCounts=edit&&v?{imports:{...v},tax_due:summary.tax_due}:null;
+    count('accCountSync',edit&&ready?keys.reduce((sum,k)=>sum+v[k],0):null);
     count('accCountTaxes',summary?.tax_due);
-    for(const [key,title] of [['capital','Capital'],['donation','Donation']]){
-        const n=v?.[key],show=Number.isSafeInteger(n)&&n>0;
+    for(const [key,title] of [['approval','Approval'],['capital','Capital'],['donation','Donation']]){
+        const n=v?.[key],show=edit&&Number.isSafeInteger(n)&&n>0;
         el('acc'+title).hidden=!show;
         el('acc'+title+'Count').textContent=show?'· '+n+'건':'';
     }
-    el('accLegacyLink').hidden=!(v?.capital>0||v?.legacy>0);
+    // The standalone demo does not return import counts; retain its existing manual entry.
+    if(edit&&window.ExpoRuntimeBridge&&summary&&!v)el('accApproval').hidden=false;
+    el('accLegacyLink').hidden=!edit||!(v?.capital>0||v?.legacy>0);
     status.replaceChildren();
-    status.hidden=ready||!accountingDataAuthorized||!canPerform('accounting.edit');
+    status.hidden=ready||!edit;
+    el('approvalQueueRetry').hidden=!status.hidden&&!loading;
     if(status.hidden)return;
     if(loading){status.textContent='대기 건수 확인 중…';return;}
     const retry=document.createElement('button');
     retry.type='button';retry.className='btn btn-sm btn-outline-primary';retry.textContent='다시 확인';
-    retry.onclick=()=>{retry.disabled=true;void refreshDashboard();};
+    retry.onclick=()=>void refreshAccountingImports();
     status.append('연동 대기 건수를 확인하지 못했습니다. ',retry);
+}
+async function refreshAccountingImports(){
+    const retry=document.getElementById('approvalQueueRetry');
+    if(retry.disabled||!accountingReadScopeCurrent(accountingReadScope('tabSync')))return;
+    const errorRetry=document.querySelector('#accImportStatus button');
+    retry.disabled=true;
+    if(errorRetry)errorRetry.disabled=true;
+    try{
+        const failedCounts=!!errorRetry;
+        const failedQueue=approvalQueuePhase==='error';
+        const reads=[];
+        if(!failedCounts||failedQueue)reads.push(loadApprovalUnclassifiedQueue());
+        if(canPerform('accounting.edit')&&(!failedQueue||failedCounts))reads.push(accountingDashboardRefreshPromise||refreshDashboard());
+        await Promise.all(reads);
+    }finally{retry.disabled=false;if(errorRetry)errorRetry.disabled=false;}
 }
 function paintAccountingTotals(s,year){
     const total=Number(s.revenue)+Number(s.other_revenue),net=total-Number(s.expense);
@@ -11282,12 +11310,22 @@ function confirmSync(type) {
             const notify=(...args)=>{if(current())return showAlert(...args);};
             const pendingExpense=()=>new Set(accountingExpensePending());
             const filterPending=docs=>accountingApprovalTargetsWithoutPendingPayroll(docs).filter(d=>!pendingExpense().has(`APR-${d.id}`));
-            const {approvals,error:previewError,existing:existingSet}=await readAccountingApprovalSyncContext(paymentScope);
+            // Reconcile only an intact, same-visit count snapshot with the existing detail read.
+            const readTargets=async()=>{
+                const snapshot=accountingImportCounts;
+                const result=await readAccountingApprovalSyncContext(paymentScope);
+                if(!current()||result.error)return result;
+                const targets=getApprovalSyncTargetState(result.approvals,result.existing);
+                if(snapshot&&snapshot===accountingImportCounts&&snapshot.imports.approval!==targets.targetDocs.length){
+                    paintAccountingImports({...snapshot,imports:{...snapshot.imports,approval:targets.targetDocs.length}});
+                }
+                return {...result,targets};
+            };
+            const {approvals,error:previewError,existing:existingSet,targets:previewTargetState}=await readTargets();
             if(!current())return;
             if (previewError) return notify("오류", "미리보기 조회 실패: " + previewError.message);
             if (!approvals || approvals.length === 0) return notify("알림", "불러올 결재 건이 없습니다.");
 
-            const previewTargetState = getApprovalSyncTargetState(approvals, existingSet);
             const targetDocs = filterPending(previewTargetState.targetDocs);
             if (targetDocs.length === 0) return notify("알림", pendingExpense().size?'지출 연동 결과를 먼저 확인해 주세요.':previewTargetState.targetDocs.length
                 ? '급여 저장 결과 확인을 먼저 이용해 주세요.' : '이미 모두 연동되었습니다.');
@@ -11385,13 +11423,11 @@ function confirmSync(type) {
                 if (!current()||hasPendingApprovalFollowup()) return;
                 await loadCards();
                 if (!current()) return;
-                const {approvals:runApprovals,error:runFetchError,existing:runExistingSet}=await readAccountingApprovalSyncContext(paymentScope);
+                const {error:runFetchError,existing:runExistingSet,targets:runTargetState}=await readTargets();
                 if(!current()) return;
                 if (runFetchError) return notify("오류", "데이터 조회 실패: " + runFetchError.message);
-                if (!runApprovals || runApprovals.length === 0)
-                    return notify('전표 다시 확인','미리보기 후 반영할 결재가 달라졌습니다. 전자결재 연동을 다시 열어 주세요.');
-
-                const runTargetState = getApprovalSyncTargetState(runApprovals, runExistingSet);
+                if (!runTargetState.targetDocs.length)
+                    return notify('전표 다시 확인','미리보기 후 반영할 결재가 남아 있지 않습니다.');
                 const runTargetDocs = filterPending(runTargetState.targetDocs);
                 const runOptions={...reviewOptions,existingTransIds:runExistingSet,
                     existingSalaryPaymentMonths:runTargetState.existingSalaryPaymentMonths,recalculateSalaryCompanyShare:true};
