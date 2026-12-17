@@ -1,15 +1,15 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.316
-Change: 2026-12-14 - 정회원 프로필을 확인한 뒤에만 쿱코 통합 조회 연결을 표시.
+Version: v1.0.317
+Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_footer_v1.js?v=cf-31d746308805dff9db368fd605c7f3d6" integrity="sha384-NqKOC+pHtYDAHEFefXcfe8xuMiQa4wy+YKJVFe+GPFRKHrIFfagkp1ngqKuj4Ynf" crossorigin="anonymous"></script>
-<script defer src="/shared/portal_login_ready_v1.js?v=cf-d7fa9bb1d9bb8fd7d0f4f7ac35e79a6b" integrity="sha384-hiqmOP3nCUXIkkcb+D+vxSV52xU5lSwzzLRqh8ME7ZeWoyOqrLI8UtRbhfctvNQT" crossorigin="anonymous"></script>
+<script defer src="/shared/portal_login_ready_v2.js?v=cf-6a5986d284ba68983589977bc4780b3f" integrity="sha384-ZIH6zLOQSQiXZUNhweX4lM5GBVjBUt1zcdSl8sfxCaYSnQu+uRyRcxwOB6tePAoV" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
@@ -37,7 +37,7 @@ Change: 2026-12-14 - 정회원 프로필을 확인한 뒤에만 쿱코 통합 �
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.316 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.317 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2724,7 +2724,7 @@ oninput="autoHyphen(this)">
 
 <div class="d-grid gap-2">
 <button class="btn btn-success fw-bold" onclick="tryManualLink()">내 정보 찾기 & 연결</button>
-<button type="button" class="btn btn-outline-success" onclick="openPortalIdentityClaim()">이메일 없는 기존 조합원 연결</button>
+<button type="button" class="btn btn-outline-success" onclick="openPortalIdentityClaim()">기존 조합원 계정 연결</button>
 <button class="btn btn-light btn-sm text-secondary" onclick="manualMatchFail()">찾을 수 없나요? (문의하기)</button>
 </div>
 </div>
@@ -2739,7 +2739,7 @@ oninput="autoHyphen(this)">
 </p>
 <div class="d-grid gap-2">
 <button type="button" id="btnSocialEmailOtp" class="btn btn-success fw-bold" onclick="returnToEmailOtpLogin()">가입 이메일로 인증하기</button>
-<button type="button" class="btn btn-outline-success" onclick="openPortalIdentityClaim()">이메일 없는 기존 조합원 연결</button>
+<button type="button" class="btn btn-outline-success" onclick="openPortalIdentityClaim()">기존 조합원 계정 연결</button>
 <button type="button" class="btn btn-light btn-sm text-secondary" onclick="returnToEmailOtpLogin()">로그인 화면으로 돌아가기</button>
 </div>
 </div>
