@@ -21,6 +21,10 @@ const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_SDK='/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js';
 const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
 const COOPCO_BOOT_ASSETS=new Set([
+  '/shared/coopco_promo_blocks_v2.css?v=cf-6d0a0ebad343c05feabe5e5de343f607',
+  '/shared/coopco_promo_blocks_v5.js?v=cf-9163646595e37a3f07ed159036e7c792',
+  '/coopco/coopco_promo_v9.js?v=cf-a5ee220787bac823fc6af729269e1d25',
+  '/coopco/coopco_app_v38.js?v=cf-6f41e9641c15215b96195af1084ca1c1',
   '/coopco/coopco_app_v37.js?v=cf-ac06f84445ba265d90e26661630736d9',
   '/coopco/coopco_promo_v8.js?v=cf-967d305f39240987f443844385beb190',
   '/shared/coopco_promo_blocks_v4.js?v=cf-0ec5537641388e624a96d6d8ef55e4ef',
@@ -93,6 +97,10 @@ const coopcoBootAsset=request=>{
   const u=new URL(request.url);return COOPCO_BOOT_ASSETS.has(u.pathname+u.search);
 };
 const COOPCO_ASSETS=new Set([
+  '/shared/coopco_promo_blocks_v2.css',
+  '/shared/coopco_promo_blocks_v5.js',
+  '/coopco/coopco_promo_v9.js',
+  '/coopco/coopco_app_v38.js',
   '/coopco/coopco_app_v37.js',
   '/coopco/coopco_promo_v8.js',
   '/coopco/coopco_app_v36.js',
