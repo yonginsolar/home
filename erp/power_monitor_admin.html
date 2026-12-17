@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.4.9 | 연결된 모니터의 설정 주기만 사용 -->
+<!-- Version: v1.4.10 | 발전소 사진 교체 확인 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.4.9 | 발전소 관리');</script>
+  <script>console.log('[버전] v1.4.10 | 발전소 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -23,7 +23,7 @@
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="/shared/public_image_index.js?v=20261012-1"></script>
-<script src="/shared/image_display_v2.js?v=cf-aa34f2ab4e7275b8d2b34c7a9c1db8e4" integrity="sha384-GKJrkDI7pn7n+am/+MU+kIx32cKU0pRkByP6TN/1ELAMX6vUDQjncABSKYgPjuz+" crossorigin="anonymous"></script>
+<script src="/shared/image_display_v3.js?v=cf-8e18df14603ab6d2dfa2de8d2b655a5a" integrity="sha384-j0BiOpwxhGm8TCbQiBmcEGjpx6iqYpSiE4af9e0At6bFl07YOo4WydAAO73Zyy64" crossorigin="anonymous"></script>
   <script>
     window.__COOP_ROUTE_APP__ = 'erp';
     (function enforceErpPathPrefix() {
@@ -1252,6 +1252,7 @@
           monitorPlantId: monitorPlant?.id || null,
           sitePowerPlantId: sitePlant?.id || null,
           revision: sitePlant?.updated_at ?? null,
+          savedImageUrl: sitePlant?.image_url || '',
           imageUrl: sitePlant?.image_url || ''
         };
 
@@ -1355,6 +1356,8 @@
       saveButton.textContent = '저장 중…';
       setPlantEditorStatus('기본정보를 저장하고 있습니다.', 'alert-info');
       let uploadedPath = '', sent = false, uploadStarted = false;
+      const sameOwner = () => owner===monitorReadOwner && scope===currentScopeKey;
+      const receipt = window.CoopDisplayImages?.uploadReceipt?.(_supabase,sameOwner);
       try {
         let imageUrl = editor.imageUrl || '';
         const imageAtStart = imageUrl;
@@ -1364,10 +1367,10 @@
             : 'jpg';
           uploadedPath = `power-monitors/${editor.dashboardId || editor.coopId}/${Date.now()}_${crypto.randomUUID()}.${extension || 'jpg'}`;
           if (!window.CoopDisplayImages?.clean) throw Error('PHOTO_PREPARE');
-          imageUrl = await window.CoopDisplayImages.upload(_supabase,imageFile,uploadedPath,()=>stillEditing()&&inputsUnchanged(),()=>{uploadStarted=true;});
+          imageUrl = await window.CoopDisplayImages.upload(_supabase,imageFile,uploadedPath,()=>stillEditing()&&inputsUnchanged(),()=>{uploadStarted=true;},receipt);
         }
         if (!stillEditing() || !inputsUnchanged() || (editor.imageUrl || '')!==imageAtStart) {
-          if (uploadedPath) await _supabase.storage.from('assets').remove([uploadedPath,uploadedPath+'.screen.webp']);
+          if (uploadedPath) await receipt?.rollback();
           if (stillEditing()) setPlantEditorStatus('저장 준비 중 입력이 바뀌었습니다. 지금 내용으로 다시 저장해 주세요.','alert-warning');
           return;
         }
@@ -1407,6 +1410,12 @@
         });
         if (error) throw error;
         if (!stillEditing()) return;
+        const priorUrl = editor.savedImageUrl;
+        editor.savedImageUrl = imageUrl;
+        const askPhoto = () => {
+          if (data?.site_power_plant_id && String(data.site_power_plant_id)===String(editor.sitePowerPlantId))
+            void window.CoopDisplayImages.askRemoval(_supabase,{before:priorUrl,after:imageUrl,coop:editor.coopId,dashboard:editor.dashboardId,current:sameOwner});
+        };
         if (!inputsUnchanged() || (editor.imageUrl || '')!==imageAtStart) {
           editor.revision=data?.updated_at ?? editor.revision;
           monitorData.settings_revision=data?.settings_revision ?? monitorData.settings_revision;
@@ -1414,6 +1423,7 @@
           if (imageFile && document.getElementById('plantEditorPhotoFile').files?.[0]===imageFile && (editor.imageUrl||'')===imageAtStart) {
             editor.savedFile=imageFile;editor.imageUrl=imageUrl;
           }
+          askPhoto();
           setPlantEditorStatus('먼저 입력한 내용은 저장됐습니다. 저장 중에 바꾼 내용은 아직 저장되지 않았습니다.','alert-warning');
           return;
         }
@@ -1421,6 +1431,7 @@
         window.ErpWorkspaceResume?.checkpoint(document.getElementById('plantInfoPane'));
         plantBaseline=null;
         document.getElementById('plantInfoModal').addEventListener('hidden.bs.modal', () => {
+          if(sameOwner())askPhoto();
           if (owner===monitorReadOwner && scope===currentScopeKey && view===plantView) void loadData(scope).then(() => {
             if (owner===monitorReadOwner && scope===currentScopeKey && view===plantView) setStatus(data?.created
               ? '발전소 기본정보를 등록했습니다.' : '발전소 기본정보를 수정했습니다.', 'alert-success');
@@ -1429,11 +1440,7 @@
         plantInfoModal.hide();
       } catch (error) {
         if (uploadedPath && uploadStarted && owner===monitorReadOwner && scope===currentScopeKey && (!sent || ['PT409','42501','22023','P0001','23505','55P03'].includes(error?.code))) {
-          try {
-            await _supabase.storage.from('assets').remove([uploadedPath,uploadedPath+'.screen.webp']);
-          } catch (_) {
-            // 저장 RPC가 실패했을 때 방금 올린 미사용 파일만 정리한다.
-          }
+          await receipt?.rollback();
         }
         if (!stillEditing()) return;
         setPlantEditorStatus(uploadedPath&&!uploadStarted ? (error?.message==='PHOTO_REQUEST_CANCELLED' ? '저장 준비 중 입력이 바뀌었습니다. 지금 내용으로 다시 저장해 주세요.' : '사진을 올리지 못했습니다. 파일을 확인해 주세요.')

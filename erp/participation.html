@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.15 | 행사 사진 재시도와 미리보기, 홍보 이미지 저장 -->
+<!-- Version: v1.6.16 | 행사 삭제 결과와 첨부 범위 확인 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -14,7 +14,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.15 | participation.html');</script>
+  <script>console.log('[Version] v1.6.16 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -4711,8 +4711,7 @@
         window.EducationDeleteReview.open({client:_supabase,current,trigger,refreshEducation:()=>loadDashboard(false),
           removeFiles:async paths=>{
             if(!current())throw new Error();
-            const selected=[...new Set(paths.filter(Boolean).flatMap(path=>path.includes('/photo/')
-              ?[path,...CoopParticipationImages.paths(path)]:[path]))];
+            const selected=eventRemovalPaths(paths,participationReadOwner.coopId);
             if(selected.length){
               const {error}=await _supabase.storage.from(PARTICIPATION_BUCKET).remove(selected);
               if(error)throw error;
@@ -4720,6 +4719,24 @@
           }});
       }catch(_){if(current())showAlert('pageAlert','교육 삭제 요청을 열지 못했습니다. 다시 시도해 주세요.');}
       finally{trigger.disabled=false;}
+    }
+
+    function eventRemovalPaths(paths,coop,eventId,linked=[]) {
+      const valid=(p,copy=false)=>{
+        if(typeof p!=='string'||/[\\?#%\x00-\x1f]/.test(p))return false;
+        const [c,e,kind,name,...rest]=p.split('/');
+        return !!coop&&c===coop&&/^[0-9a-f-]{36}$/i.test(e)&&(!eventId||e===eventId)
+          &&(copy?kind==='photo'&&/\.(thumb|screen)\.webp$/.test(name):['photo','material','roster_scan'].includes(kind))
+          &&!!name&&name!=='.'&&name!=='..'&&!rest.length;
+      };
+      const selected=new Set();
+      for(const p of paths||[]){
+        if(!valid(p))continue;
+        selected.add(p);
+        if(p.includes('/photo/'))CoopParticipationImages.paths(p).forEach(copy=>selected.add(copy));
+      }
+      for(const p of linked)if(valid(p,true))selected.add(p);
+      return [...selected];
     }
 
     async function deleteEvent() {
@@ -4757,12 +4774,23 @@
           if(participationReadStillCurrent(targetOwner))showAlert('pageAlert',pending?'교육 삭제를 요청했습니다.':'교육을 삭제했습니다.', 'success');
           return;
         }
-        const storagePaths = [...(Array.isArray(data?.storage_paths) ? data.storage_paths.filter(Boolean).flatMap(function(path){return path.includes('/photo/')?[path,...CoopParticipationImages.paths(path)]:[path];}) : []),...targetPhotoPaths];
-        let storageWarning = '';
-        if (storagePaths.length > 0) {
-          const { error:storageError } = await _supabase.storage.from(PARTICIPATION_BUCKET).remove(storagePaths);
-          if (storageError) storageWarning = ' 첨부파일 정리는 완료하지 못했으니 관리자에게 확인해 주세요.';
+        if(!current())return;
+        if(data?.event_id!==targetForm.eventId||typeof data.deleted!=='boolean')throw Error('삭제 결과를 확인하지 못했습니다.');
+        if(!data.deleted){
+          checkpointDeletedEvent();
+          eventModalInstance.hide();
+          await loadDashboard(false);
+          if(participationReadStillCurrent(targetOwner))showAlert('pageAlert','이미 삭제된 기록입니다.','warning');
+          return;
         }
+        let storageWarning = '';
+        try{
+          const storagePaths=eventRemovalPaths(data.storage_paths,targetOwner.coopId,targetForm.eventId,targetPhotoPaths);
+          if(storagePaths.length){
+            const { error:storageError } = await _supabase.storage.from(PARTICIPATION_BUCKET).remove(storagePaths);
+            if(storageError)throw storageError;
+          }
+        }catch(_){storageWarning=' 첨부파일 정리는 완료하지 못했으니 관리자에게 확인해 주세요.';}
         if(!current())return;
         checkpointDeletedEvent();
         eventModalInstance.hide();
