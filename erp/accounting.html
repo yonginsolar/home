@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.271 | 결재·입금 대기 및 후속 작업 구분 -->
+<!-- Version: v1.0.272 | 분할 금액 검증 유지와 계정과목 중복 확인 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.271 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.272 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -5077,13 +5077,14 @@ function balanceApprovalSplit(changed) {
     const target = changed && rows.length === 2 ? rows.find(r=>r!==changed)
         : open.length === 1 ? open[0] : rows.find(r=>r.auto);
     if (!target) return;
+    const field = document.getElementById('approvalSplitReclassAmount-' + target.rowId);
+    if (field && !field.validity.valid) return;
     const other = rows.filter(r => r !== target);
     const valid = other.every(r => /^\d+$/.test(r.amount) && Number.isSafeInteger(+r.amount) && +r.amount > 0);
     const left = valid ? state.item.amount - other.reduce((s,r)=>s + Number(r.amount),0) : 0;
     if (left <= 0 && !target.auto) return;
     target.amount = left > 0 ? String(left) : '';
     target.auto = left > 0;
-    const field = document.getElementById('approvalSplitReclassAmount-' + target.rowId);
     if (field) field.value = target.amount;
 }
 
@@ -5129,6 +5130,8 @@ function renderApprovalSplitReclassRows() {
 
     syncApprovalSplitReclassSummary();
 
+    // The shared formatter keeps rejected-paste validity and undo state on the input itself.
+    const amounts = new Map([...rowsEl.querySelectorAll('[data-number-group="won"]')].map(n => [n.id,n]));
     rowsEl.innerHTML = rows.map((row, index) => {
         const inputId = `approvalSplitReclassAccount-${row.rowId}`;
         const amountId = `approvalSplitReclassAmount-${row.rowId}`;
@@ -5170,7 +5173,11 @@ function renderApprovalSplitReclassRows() {
     rows.forEach((row) => {
         const amountEl = document.getElementById(`approvalSplitReclassAmount-${row.rowId}`);
         const vatEl = document.getElementById(`approvalSplitReclassVat-${row.rowId}`);
-        if (amountEl) {
+        const previous = amounts.get(amountEl?.id);
+        if (previous) {
+            previous.setAttribute('aria-label', amountEl.getAttribute('aria-label'));
+            amountEl.replaceWith(previous);
+        } else if (amountEl) {
             amountEl.addEventListener('input', () => {
                 row.amount = String(ERPNumberInput.raw(amountEl.value) || '').trim();
                 balanceApprovalSplit(row);
@@ -12718,6 +12725,33 @@ function accountingAddPayload(modal) {
         Item:value('addNewItemName'),Usage:value('addUsageSelect'),tax_free:attributes.includes('tax_free')?'TRUE':'FALSE',
         special_code:attributes.join(',')};
 }
+// The list belongs to the open tab. Check just this key on an explicit add,
+// and serialize concurrent submissions from the same browser when supported.
+async function addCheckedSyncAccount(ctx,payload,scope,current,sameInput) {
+    const active=()=>current()&&syncAccountTargetCurrent(ctx)&&accountingAddCategoryReady();
+    const run=async()=>{
+        if(!active())return;
+        const tenant=scope.owner.coop_id;
+        let rows;
+        try {
+            const {data,error}=await window.ERPReadDeadline.run(signal=>{
+                const q=_supabase.from('ac_master').select('id,coop_id,Type,Standard,Item,Usage,tax_free,special_code,Note')
+                    .eq('coop_id',tenant).eq('Type',payload.Type).eq('Item',payload.Item).limit(2);
+                return window.ERPReadDeadline.query(q,signal);
+            });
+            if(!error && Array.isArray(data) && data.every(r=>r?.coop_id===tenant &&
+                r.Type===payload.Type && r.Item===payload.Item))rows=data;
+        } catch { /* No write on an inconclusive lookup. */ }
+        if(!active())return;
+        if(!rows)return setAccountingAddSaveStatus('계정과목 중복 여부를 확인하지 못했습니다. 다시 시도하세요.');
+        if(rows.length){
+            if(rows.length===1&&!findApprovalReclassMasterRow(payload.Item,[payload.Type]))mData=[...mData,rows[0]];
+            return setAccountingAddSaveStatus('이미 등록된 계정과목입니다. 목록에서 선택하세요.');
+        }
+        return saveSyncAccount(ctx,payload,scope,current,sameInput);
+    };
+    return navigator.locks?.request ? navigator.locks.request('erp:accounting:add-account',run) : run();
+}
 async function saveSyncAccount(ctx,payload,scope,current,sameInput) {
     if (!syncAccountTargetCurrent(ctx)) return;
     const tenant=scope.owner.coop_id;
@@ -12791,7 +12825,7 @@ async function confAdd() {
     setAccountingAddSaveStatus('');
     syncAccountingAddSaveButton();
     try {
-        if(purpose?.sync)return await saveSyncAccount(purpose.sync,payload,scope,current,sameInput);
+        if(purpose?.sync)return await addCheckedSyncAccount(purpose.sync,payload,scope,current,sameInput);
         const request=_supabase.from('ac_master').insert(payload);
         const {error}=await (typeof request.retry==='function'?request.retry(false):request);
         if(error)throw error;
