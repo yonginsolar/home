@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.317
+Version: v1.0.318
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
 <html lang="ko">
@@ -37,7 +37,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.317 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.318 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -3195,6 +3195,7 @@ let portalCertificateAssetIntent = null;
 let portalConfettiPending = null;
 const portalFeatureAssets = (() => {
 const assets = {
+photoMetadata: ['/shared/photo_metadata_v1.js?v=cf-e043c42a5747a2eca17c95332e986dea','sha384-C1ajfZS/NZmZCC36DFOQL9Gw1KNPUaNktORxqfwVOgh/diH7Lm7dCFBk8hkOC+vy',()=>window.CoopPhotoMetadata?.version==='1.0.0'],
 confetti: ['https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js','sha384-xgNdoEQu0JeBEAN3/f7mrS+EPOsrmARCvhS7PEpk7QI2wvo4YOF3xY3EjQGKHAY9',()=>typeof window.confetti==='function'],
 // The supported Kakao URL does not respond with CORS for a cross-origin SRI request.
 postcode: ['https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js','',()=>typeof (window.kakao?.Postcode||window.daum?.Postcode)==='function'],
@@ -14634,6 +14635,10 @@ const rawExt = String(file.name || '').split('.').pop() || 'png';
 const safeExt = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'png';
 const fileName = `partners/${coopId}/${profileId}/${Date.now()}_${Math.random().toString(36).slice(2, 11)}.${safeExt}`;
 
+await portalFeatureAssets.load('photoMetadata');
+if (!currentPortalPartnerRequest(request)) throw new Error('신청 대상이 변경되었습니다.');
+file = await window.CoopPhotoMetadata.clean(file);
+if (!currentPortalPartnerRequest(request)) throw new Error('신청 대상이 변경되었습니다.');
 if (window.CoopDisplayImages) return window.CoopDisplayImages.upload(_supabase, file, fileName);
 const { error: uploadError } = await _supabase.storage
 .from('assets')

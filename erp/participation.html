@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.13 | 행사 자료 우선 표시 및 사진 미리보기 요청 재사용 -->
+<!-- Version: v1.6.14 | 행사 자료 우선 표시 및 사진 미리보기 요청 재사용 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -14,7 +14,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.13 | participation.html');</script>
+  <script>console.log('[Version] v1.6.14 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -25,7 +25,7 @@
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="/shared/public_image_index.js?v=20261012-1"></script>
-<script src="/shared/image_display.js?v=20261012-2"></script>
+<script src="/shared/image_display_v2.js?v=cf-aa34f2ab4e7275b8d2b34c7a9c1db8e4" integrity="sha384-GKJrkDI7pn7n+am/+MU+kIx32cKU0pRkByP6TN/1ELAMX6vUDQjncABSKYgPjuz+" crossorigin="anonymous"></script>
   <script src="/shared/participation_image_display.js?v=20261012-2" integrity="sha384-BAhSAOuwT81zoUXrZQVqiEgLHCl625ndKclSPUIO9cKHaf9spvIsk1RgPz9Gb04S" crossorigin="anonymous"></script>
 
   <script>
@@ -4033,6 +4033,12 @@
         const sourceHeight = Number(decoded.height || 0);
         if (!sourceWidth || !sourceHeight) throw new Error(`${file.name}: 사진 크기를 확인하지 못했습니다.`);
         const scale = Math.min(1, PHOTO_MAX_DIMENSION / Math.max(sourceWidth, sourceHeight));
+        if (scale === 1 && ['image/jpeg','image/png','image/webp'].includes(file.type) && file.size <= FILE_SIZE_LIMIT) {
+          const safe = await CoopDisplayImages.clean(file,{stillOnly:true});
+          const ext = file.type === 'image/jpeg' ? 'jpg' : file.type.slice(6);
+          const base = String(file.name || 'photo').replace(/\.[^.]+$/, '') || 'photo';
+          return new File([safe], base+'.'+ext, {type:file.type,lastModified:file.lastModified});
+        }
         const targetWidth = Math.max(1, Math.round(sourceWidth * scale));
         const targetHeight = Math.max(1, Math.round(sourceHeight * scale));
         const canvas = document.createElement('canvas');
@@ -4083,9 +4089,11 @@
 
     async function uploadEventFiles(eventId, kind, files) {
       const rows = validateFiles(files, kind);
+      const owner = {...participationReadOwner}, coop = dashboardData.coop_id;
       for (const file of rows) {
         const uploadFile = kind === 'PHOTO' ? await sanitizePhotoForUpload(file) : file;
-        const path = `${dashboardData.coop_id}/${eventId}/${kind.toLowerCase()}/${crypto.randomUUID()}_${safeStorageFileName(uploadFile.name)}`;
+        if (kind === 'PHOTO' && (!participationReadStillCurrent(owner) || coop !== dashboardData.coop_id)) throw new Error('사진을 저장할 대상이 변경되었습니다.');
+        const path = `${coop}/${eventId}/${kind.toLowerCase()}/${crypto.randomUUID()}_${safeStorageFileName(uploadFile.name)}`;
         const contentType = storageContentType(uploadFile);
         const { error:uploadError } = await _supabase.storage.from(PARTICIPATION_BUCKET).upload(path, uploadFile, {
           upsert:false,
