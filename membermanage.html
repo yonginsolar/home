@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.318
+Version: v1.0.319
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
 <html lang="ko">
@@ -37,7 +37,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.318 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.319 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -6694,7 +6694,7 @@ if (!isSiteMemberPortalProfile() && typeof checkIncomingConnects === 'function')
 if(!window.MemberPortalPurposeController?.isDirect){void loadPortalPurposeExtras('profile');void loadPortalPurposeExtras('activity');}
 
 	showOnly('dashboardSection');
-	syncPortalCoopcoBanner(member);
+	syncPortalCoopcoBanner(member,dashboardData?.coopco_portal_origin);
 	if (options.releaseBootLoading) showLoading(false);
 	if(!window.MemberPortalPurposeController?.isDirect)void loadPortalOfficialMenu().catch(()=>{});
 	void syncMemberEducationPilot(currentProfileLoad);
@@ -14230,12 +14230,12 @@ showConfirmModal('재가입을 신청하시겠습니까? 이전 조합원 기간
 }
 // The Worker supplies a destination only for participating portals. The
 // current profile must also qualify for the existing CoopCo handoff.
-function syncPortalCoopcoBanner(member = null) {
+function syncPortalCoopcoBanner(member = null, origin = null) {
 const banner = document.querySelector('[data-coopco-banner]');
 const link = banner?.querySelector('a');
 if (!link) return;
 const destination = link.dataset.coopcoHref;
-const visible = !!(destination && member?.id && member === curMem &&
+const visible = !!(origin === location.origin && destination && member?.id && member === curMem &&
     curAuth?.id && member.auth_user_id === curAuth.id &&
     currentMemberCoopId && member.coop_id === currentMemberCoopId &&
     (member.status === '정상' || member.status === 'active'));

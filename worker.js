@@ -4,11 +4,27 @@ const SUN_ICON='/shared/sun_favicon.svg?v=1.0.0';
 const NOINDEX='noindex, nofollow, noarchive, nosnippet';
 const PRIVATE_ROBOTS='User-agent: *\nDisallow: /\n';
 const COOPCO_HOSTS=new Set(['coopco.kr','www.coopco.kr']);
-const COOPCO_PARTNER_HOSTS=new Set(['www.yonginsolar.kr','hcrec.kr','yonginsun.kr']);
+const validPortal=s=>typeof s==='string'&&s.length<=261&&
+  /^https:\/\/([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/.test(s)&&
+  !['https://coopco.kr','https://www.coopco.kr','https://auth.coopco.kr'].includes(s);
+async function coopcoPortals(){
+  try{
+    const r=await fetch(BRAND_API.replace('get_public_coop_branding','coopco_list_partner_coops'),{
+      method:'POST',headers:{apikey:BRAND_KEY,'Content-Type':'application/json'},
+      body:'{}',signal:AbortSignal.timeout(4000),redirect:'manual'});
+    if(!r.ok)return null;
+    const portals=await r.json();
+    return Array.isArray(portals)?portals.map(p=>p?.portal_origin).filter(validPortal):null;
+  }catch{return null;}
+}
 const COOPCO_CONNECT='/coopco-connect';
 const COOPCO_SDK='/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js';
 const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
 const COOPCO_BOOT_ASSETS=new Set([
+  '/coopco/coopco_app_v36.js?v=cf-9aecc28b440d7fb206d35141e607614f',
+  '/coopco/coopco_promo_v7.js?v=cf-ba96a1e7f1355a278a765517407afe19',
+  '/coopco/coopco_handoff_v7.js?v=cf-438abea60496020cd8183f8a45e9dcef',
+  '/coopco/coopco_sector_v1.css?v=cf-27e60a188cdf81ea988e4c7bbae3117c',
   '/coopco/coopco_app_v35.js?v=cf-c3fb9842510fa3bd59fcb271b8b6143d',
   '/coopco/coopco_app_v34.js?v=cf-d4cb3ac741eeac7e7b0013fe32bf7c6d',
   '/coopco/coopco_app_v33.js?v=cf-aeef4e875c1a5f5ba2b56702f48b0e91',
@@ -74,6 +90,10 @@ const coopcoBootAsset=request=>{
   const u=new URL(request.url);return COOPCO_BOOT_ASSETS.has(u.pathname+u.search);
 };
 const COOPCO_ASSETS=new Set([
+  '/coopco/coopco_app_v36.js',
+  '/coopco/coopco_promo_v7.js',
+  '/coopco/coopco_handoff_v7.js',
+  '/coopco/coopco_sector_v1.css',
   '/coopco/coopco_app_v35.js','/coopco/external_member_v4.js',
   '/coopco/coopco_app_v34.js',
   '/coopco/coopco_app_v33.js',
@@ -507,7 +527,7 @@ function enforceStaticAssetCache(request,url,status,headers){
 // branding. Do not parse the entire portal a second time for the banner.
 function coopcoMemberBanner(request,response,env,url){
   if(env.COOPCO_MEMBER_BANNER!=='verified-20261201'||url.protocol!=='https:'||
-    !COOPCO_PARTNER_HOSTS.has(url.hostname)||!/^\/membermanage(?:\.html)?$/.test(url.pathname)||
+    !validPortal(url.origin)||!/^\/membermanage(?:\.html)?$/.test(url.pathname)||
     request.method!=='GET'||!response.ok||!(response.headers.get('content-type')||'').includes('text/html'))return null;
   const fragment=new URLSearchParams({action:'start',source:url.origin,next:'/'});
   return new HTMLRewriter()
@@ -539,7 +559,7 @@ async function entryAsset(request,env,kind){
     try{
       const source=await entryHtml(kind);
       if(typeof source==='string'&&source.length>0)
-        return new Response(source,{headers:{'Content-Type':kind==='member'?'text/html; charset=utf-8':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':kind==='member'?'20261213.6':'20261212.1'}});
+        return new Response(source,{headers:{'Content-Type':kind==='member'?'text/html; charset=utf-8':'text/html','Cache-Control':'public, max-age=0, must-revalidate','X-Coop-Entry-Version':kind==='member'||kind==='portal'?'20261217.1':'20261212.1'}});
     }catch{ /* Older hosts without template imports keep the static asset path. */ }
   }
   return env.ASSETS.fetch(request);
@@ -589,24 +609,31 @@ async function coopcoRoute(request,env,url){
 async function coopcoHandoffRoute(request,env,url){
   const headers={'Cache-Control':'no-store','X-Robots-Tag':NOINDEX,'Referrer-Policy':'no-referrer'};
   if(url.protocol!=='https:'||url.search||
-    (!COOPCO_PARTNER_HOSTS.has(url.hostname)&&url.hostname!=='coopco.kr')||
+    (!validPortal(url.origin)&&url.origin!=='https://coopco.kr')||
     !['GET','HEAD'].includes(request.method))
     return new Response('Not Found\n',{status:404,headers});
   const html=url.pathname===COOPCO_CONNECT;
   const hubPage=html&&url.hostname==='coopco.kr';
   const asset=new URL(hubPage?'/coopco/':html?'/coopco/connect':url.pathname,url.origin);
-  const response=await env.ASSETS.fetch(new Request(asset,{method:request.method}));
+  const [response,portals]=await Promise.all([
+    env.ASSETS.fetch(new Request(asset,{method:request.method})),html?coopcoPortals():null
+  ]);
+  if(html&&!portals)return new Response('연결 주소를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.',{status:503,headers});
+  if(html&&!hubPage&&!portals.includes(url.origin))return new Response('Not Found',{status:404,headers});
   if(!response.ok)return new Response('Not Found\n',{status:404,headers});
   const merged=new Headers(response.headers);
   for(const [name,value] of Object.entries(headers))merged.set(name,value);
   if(!html&&coopcoBootAsset(request))merged.set('Cache-Control','public, max-age=300');
   const shaped=new Response(response.body,{status:response.status,headers:merged});
-  if(!hubPage||request.method!=='GET')return shaped;
+  if(!html||request.method!=='GET')return shaped;
   // Activate the inert script only for this entry, before the deferred app.
-  const rewriter=new HTMLRewriter().on('head template[data-coopco-connect-script]',{
+  const rewriter=new HTMLRewriter().on('head',{element(e){
+    e.prepend('<meta name="coopco-portals" content="'+portals.join(' ')+'">',{html:true});
+  }});
+  if(hubPage)rewriter.on('head template[data-coopco-connect-script]',{
     element(e){e.removeAndKeepContent();}
   });
-  if(env.COOPCO_EXTERNAL_MEMBER_UI==='true')
+  if(hubPage&&env.COOPCO_EXTERNAL_MEMBER_UI==='true')
     rewriter.on('body',{element(e){e.setAttribute('data-external-coops','enabled');}});
   const changed=rewriter.transform(shaped);
   changed.headers.delete('etag');
@@ -653,7 +680,7 @@ async function routeRequest(request,env,ctx){
       return p.passThrough?response:withProfileHeaders(response,p,true,request.method==='HEAD');
     }
   }
-  if(COOPCO_PARTNER_HOSTS.has(hostname)&&['/coopco/coopco_handoff.js','/coopco/coopco_handoff_v5.js','/coopco/coopco.css'].includes(url.pathname)){
+  if(validPortal(url.origin)&&['/coopco/coopco_handoff_v7.js','/coopco/coopco_sector_v1.css','/coopco/coopco_handoff.js','/coopco/coopco_handoff_v5.js','/coopco/coopco.css'].includes(url.pathname)){
     const target=new URL(url);
     target.pathname=COOPCO_LAZY_LEGACY.get(url.pathname+url.search)||url.pathname;
     target.search='';
