@@ -46,7 +46,8 @@
 </script>
   <script src="/shared/route_guard.js?v=20260403-1"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-  <script src="approval_service_contract.js?v=cf-1c58d34f169d92009d13c7939d9943ca" integrity="sha384-XCOqGYeIbee26fZcg7jl+NFYeCp1iFnjnH9SYLrJkrgy5EJ/1grFiUtxMpykvI1d" crossorigin="anonymous"></script>
+  <script src="service_contract_files.js?v=cf-90e69f26b9adc731dacb6488180db52e" integrity="sha384-HNx8DDsbUgqxOR/wPfBFlVxgEtU1Ln16xTaw2pQJgOELIQFlBLk1HZaIC0nhgDoz" crossorigin="anonymous"></script>
+  <script src="approval_service_contract.js?v=cf-13b780b6f13f497c302219367eeafb15" integrity="sha384-4wTxyR/UD3OYC4soaMAcIeClrV4xCKWLTlcTtMSxNhA6lHSz0rHT76L+jn33IwI9" crossorigin="anonymous"></script>
   <script src="payroll_durunuri_ledger_v1.js?v=cf-dacc80a9585f3fe38bc6009bf084ff12" integrity="sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
   <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4"></script>
@@ -17794,6 +17795,7 @@ async function openApprovalSubmitPreview() {
         if (!appendApprovalExpenseItemsSection(contentEl,previewDoc)
             && ![CoopPermissionRequest.TYPE,'업무연락'].includes(previewDoc.doc_type)) contentEl.appendChild(amountEl);
         appendApprovalSalaryLedgerSnapshotSection(contentEl, previewDoc);
+        window.ServiceContractApproval?.appendPreview?.(contentEl,_supabase);
         await appendApprovalRelatedDocSection(contentEl, previewDoc, isCurrent);
         if (!isCurrent()) return;
         relViewModal.show();
@@ -24296,6 +24298,7 @@ function renderApprovalReadOnlyDetail(contentEl, data) {
     appendApprovalWithholdingSnapshotSection(contentEl, data);
     if(!appendApprovalExpenseItemsSection(contentEl,data)&&data.doc_type!=='업무연락')contentEl.appendChild(amountEl);
     appendApprovalSalaryLedgerSnapshotSection(contentEl, data);
+    window.ServiceContractApproval?.appendDetail?.(contentEl,_supabase,data);
 }
 
 function getApprovalReadOnlyAttachmentRefs(data) {

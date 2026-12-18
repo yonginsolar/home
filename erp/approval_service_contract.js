@@ -29,7 +29,7 @@ window.ServiceContractApproval = (function () {
     function keepDraft(client) {
         render('작성 중인 결재는 그대로 두었습니다. 계약을 불러오려면 새 문서를 시작해 주세요.',()=>void load(client,true));
     }
-    function apply(data) {
+    function apply(data,client) {
         const category=document.getElementById('appCategory');
         category.value='일반품의';handleCategoryChange();contract=data;
         const title=document.getElementById('proposalSubject');
@@ -40,7 +40,7 @@ window.ServiceContractApproval = (function () {
         const link=document.createElement('a');link.href='service_contracts.html?contract='+encodeURIComponent(data.id);link.target='_blank';link.rel='noopener';link.textContent='최종 계약서 확인';
         const details=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('pre');
         summary.textContent='연결된 계약 본문·이용 조건 확인';body.style.cssText='white-space:pre-wrap;font:inherit;max-height:480px;overflow:auto';body.textContent=data.approval_text;
-        details.append(summary,body);box.append(text,link,details);(category.closest('.row')||category.parentElement).after(box);
+        details.append(summary,body);box.append(text,link,details);window.ServiceContractFiles.append(box,client,data);(category.closest('.row')||category.parentElement).after(box);
         document.getElementById('serviceContractApprovalStatus')?.remove();
         syncApprovalDraftStatusText();syncApprovalSubmitControls();
     }
@@ -65,7 +65,7 @@ window.ServiceContractApproval = (function () {
             if(error||data?.state!=='review'||String(data.id)!==id||!data.terms?.client?.name)throw Error('APPROVAL_CONTRACT_READ');
             if(atStart!==composerKey()||!canFill()){keepDraft(client);return;}
             if(!proposalOption()){render('이 조합에서 일반품의를 사용하지 않습니다.');return;}
-            apply(data);
+            apply(data,client);
         }catch(error){
             if(current())render(error?.code==='ERP_READ_TIMEOUT'?'계약 최종본 조회가 지연되었습니다.':'계약 최종본을 불러오지 못했습니다.',()=>void load(client,true));
         }finally{job.controller=null;}
@@ -76,8 +76,10 @@ window.ServiceContractApproval = (function () {
         render('계약 조회가 중단됐습니다.',()=>void load(client,true));
     }
     function clearDraft(){contract=null;document.getElementById('serviceContractApprovalLink')?.remove();}
-    function invalidate(){entry?.controller?.abort();entry=null;clearDraft();document.getElementById('serviceContractApprovalStatus')?.remove();}
+    function invalidate(){window.ServiceContractFiles.clear();entry?.controller?.abort();entry=null;clearDraft();document.getElementById('serviceContractApprovalStatus')?.remove();}
     function categoryChanged(type){if(contract&&type!=='일반품의')clearDraft();}
     function snapshot(){return contract?{id:contract.id,revision:contract.revision,digest:contract.digest}:null;}
-    return {load,pause,clearDraft,invalidate,categoryChanged,snapshot};
+    function appendDetail(root,client,data){const s=data?.service_contract_snapshot;if(s?.attachments?.length)window.ServiceContractFiles.append(root,client,s,null,data.id);}
+    function appendPreview(root,client){if(contract)window.ServiceContractFiles.append(root,client,contract);}
+    return {appendDetail,appendPreview,load,pause,clearDraft,invalidate,categoryChanged,snapshot};
 })();
