@@ -1740,8 +1740,11 @@ const SALARY_INSURANCE_EXPENSE_ACCOUNT = '4대보험회사분';
 const SALARY_INSURANCE_EXPENSE_ACCOUNT_ALIASES = [SALARY_INSURANCE_EXPENSE_ACCOUNT, '세금과공과'];
 
 
-let accBudgetAsset;
+let accBudgetAsset, accountingSector='energy';
 const accBudgetConfig={
+ projects:()=>accountingSector!=='energy',
+ editProjects:()=>canPerform('accounting.edit'),
+ resetProjects(){ if(accountingEntryInputs)accountingEntryInputs.projectsReady=false; },
  id:()=>accountingDataAuthorized && (canPerform('accounting.view')||canPerform('accounting.edit')) ? accountingReadIdentity() : '',
  year:()=>getDashboardYear(),
  async read(name,args,write=false){
@@ -1760,8 +1763,8 @@ function loadAccBudget(){
  if(window.AccBudget)return Promise.resolve(window.AccBudget);
  return accBudgetAsset ||= new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/erp/accounting_budget_v1.js?v=cf-f3b78ee940c2d0e4546686d83ac8d614';
-   script.integrity='sha384-twZiWKgmGMkDfy/TnQH4xMB5W7oUIJ/fM5tHGlFBdTFHV3aPCah650T5BPVsxX9y';script.crossOrigin='anonymous';
+   script.src='/erp/accounting_budget_v1.js?v=cf-2a24a961d9de09be99d8c85aefa8c672';
+   script.integrity='sha384-TLXdsMoq5Wtvvj09Sf21czt4JOn+6bxCERr07n3rN95ZFv0eUzte2l9hJIFNvZvu';script.crossOrigin='anonymous';
    script.onload=()=>resolve(window.AccBudget);
    script.onerror=()=>{accBudgetAsset=null;script.remove();reject(Error('load'));};
    document.head.append(script);
@@ -2888,6 +2891,12 @@ window.onload = async function() {
         redirectUrl: 'index.html'
     });
     if (!accountingRuntimeGate.ok) return;
+    accountingSector=accountingRuntimeGate.runtime.sector||'energy';
+    const pnlTitle=accBudgetConfig.projects()?'사업별 손익':'발전소별 손익';
+    const pnlTab=document.querySelector('[data-bs-target="#tabPlantPnl"]');
+    pnlTab.textContent=pnlTitle;
+    pnlTab.setAttribute('aria-label',pnlTitle);
+    document.getElementById('tabPlantPnl').setAttribute('aria-label',pnlTitle);
     accountingFormalName = String(accountingRuntimeGate.runtime.coop_name || '');
     accountingDataAuthorized = true;
     accountingPilotRuntimeCoop = String(accountingRuntimeGate.runtime.coop_id || '');
@@ -7950,10 +7959,13 @@ async function loadProjects(coopId) {
         return false;
     }
 
+    const generic=accBudgetConfig.projects();
     const retry=document.getElementById('projectReadRetry');
+    retry.textContent=generic?'사업 목록 다시 조회':'발전소 다시 조회';
     retry.hidden=true;
     const current=()=>!!owner&&owner===accountingReadIdentity()&&accountingDataAuthorized;
-    const { data, error } = await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.initialRead(()=>_supabase
+    const { data, error } = await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.initialRead(()=>generic?
+        _supabase.rpc('erp_projects_list',{p_active_only:true}):_supabase
         .from('site_power_plants')
         .select('id, name, display_order, coop_id')
         .eq('coop_id', normalizedCoopId)
@@ -7974,7 +7986,7 @@ async function loadProjects(coopId) {
         const name = String(plant?.name || '').trim();
         if (!name || registeredNames.has(name)) return;
         registeredNames.add(name);
-        const opt=new Option(name,name);opt.dataset.site=plant.id||'';options.push(opt);
+        const opt=new Option(name,name);opt.dataset[generic?'project':'site']=plant.id||'';options.push(opt);
     });
 
     sel.replaceChildren(...options);
@@ -9133,7 +9145,7 @@ function filterAccounts() {
 
         // 2. [핵심] 프로젝트별 Usage 필터링 논리
         let usageMatch = false;
-        if (currentProject === "본사") {
+        if (accBudgetConfig.projects() || currentProject === "본사") {
             // 본사 선택 시: Usage가 '전체' 또는 '본사'인 것만
             usageMatch = (mUsage === "전체" || mUsage === "본사");
         } else {

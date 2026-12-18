@@ -462,6 +462,12 @@
           <label class="muted-label" for="bizNumInput">사업자등록번호</label>
           <input class="form-control" id="bizNumInput" placeholder="123-45-67890">
         </div>
+        <div class="col-md-4"><label class="muted-label" for="newSector">업종 구분</label><select class="form-select" id="newSector">
+            <option value="energy">에너지·햇빛발전</option><option value="education">교육·학습</option><option value="care">돌봄·복지</option><option value="local">지역사업·문화·체험</option><option value="general">일반 협동조합</option>
+          </select></div>
+        <div class="col-md-4"><label class="muted-label" for="newLegal">법인 유형</label><select class="form-select" id="newLegal">
+            <option value="general">일반협동조합</option><option value="social">사회적협동조합</option>
+          </select></div>
         <div class="col-md-4">
           <label class="muted-label" for="runtimeProfileInput">초기 메뉴 구성</label>
           <select class="form-select" id="runtimeProfileInput">
@@ -615,6 +621,14 @@
               <div class="col-lg-8">
                 <div class="panel-card mb-0">
                   <div class="row g-2 align-items-end mb-3">
+                    <div><span class="badge bg-secondary" id="classificationBadge"></span></div>
+                    <div class="col-md-4"><label class="muted-label" for="manageSector">업종 구분</label><select class="form-select" id="manageSector">
+            <option value="energy">에너지·햇빛발전</option><option value="education">교육·학습</option><option value="care">돌봄·복지</option><option value="local">지역사업·문화·체험</option><option value="general">일반 협동조합</option>
+          </select></div>
+        <div class="col-md-4"><label class="muted-label" for="manageLegal">법인 유형</label><select class="form-select" id="manageLegal">
+            <option value="general">일반협동조합</option><option value="social">사회적협동조합</option>
+          </select></div>
+                    <div class="col-md-4"><button type="button" id="saveClass" class="btn btn-outline-primary" onclick="saveClassification(this)">분류 저장</button></div>
                     <div class="col-md-9">
                       <div class="section-title mb-1">초기 메뉴 구성</div>
                       <label class="muted-label" for="manageRuntimeProfileSelect">추천 구성 선택</label>
@@ -1390,7 +1404,7 @@
       const wrap = document.getElementById('coopTableWrap');
       wrap.innerHTML = '<div class="empty-box">조합 목록을 불러오는 중입니다.</div>';
       const current = () => owner === currentUser?.id && revision === platformReadRevision;
-      let { data, error } = await _supabase.rpc('platform_list_coops_village_label');
+      let { data, error } = await _supabase.rpc('platform_classified_coops');
       if (!current()) return;
       if (error?.code === 'PGRST202' || error?.code === '42883') {
         ({data,error}=await _supabase.rpc('platform_list_coops'));
@@ -1463,6 +1477,8 @@
     function resetCreateForm(clearResult) {
       const shouldClearResult = clearResult !== false;
       document.getElementById('createForm').reset();
+      document.getElementById('newSector').value='energy';
+      document.getElementById('newLegal').value='general';
       document.getElementById('runtimeProfileInput').value = 'legacy_full';
       document.getElementById('adminPositionInput').value = '이사장';
       document.getElementById('adminDepartmentInput').value = '사무국';
@@ -1488,6 +1504,8 @@
         p_admin_email: document.getElementById('adminEmailInput').value.trim().toLowerCase(),
         p_admin_position: document.getElementById('adminPositionInput').value.trim(),
         p_admin_department: document.getElementById('adminDepartmentInput').value.trim(),
+        p_sector: document.getElementById('newSector').value,
+        p_coop_legal_type: document.getElementById('newLegal').value,
         p_runtime_profile: document.getElementById('runtimeProfileInput').value
       };
 
@@ -1617,6 +1635,7 @@
         is_active: row?.is_active === true,
         runtime_profile: row?.runtime_profile || 'legacy_full'
       };
+      reflectClassification(row);
       document.getElementById('manageCoopTitle').textContent = selectedCoop.coop_name;
       document.getElementById('manageCoopMeta').textContent = '운영 상태·도메인·사용 기능을 관리합니다.';
       document.getElementById('manageCoopActiveToggle').checked = selectedCoop.is_active;
@@ -2270,6 +2289,29 @@
       }
     }
 
+    function reflectClassification(row){
+      const sector=document.getElementById('manageSector'),legal=document.getElementById('manageLegal');
+      sector.value=row?.sector||'';legal.value=row?.coop_legal_type||'';
+      document.getElementById('saveClass').disabled=!(sector.value&&legal.value);
+      document.getElementById('classificationBadge').textContent=sector.value&&legal.value?
+        sector.selectedOptions[0].text+' · '+legal.selectedOptions[0].text:'분류 조회 실패';
+    }
+    async function saveClassification(btn){
+      const edit=capturePlatformEdit('#manageSector,#manageLegal');
+      btn.disabled=true;
+      try{
+        const {data,error}=await _supabase.rpc('platform_update_coop_classification',{
+          p_coop_id:selectedCoop.coop_id,p_sector:document.getElementById('manageSector').value,
+          p_coop_legal_type:document.getElementById('manageLegal').value
+        });
+        if(error||!data)throw Error();
+        if(!edit.current())return;
+        reflectClassification(data);edit.checkpoint();
+        setManageStatus('분류를 저장했습니다.','alert-success');
+        await loadCoopList();
+      }catch{if(edit.current())setManageStatus('분류를 확인하지 못했습니다.','alert-danger');}
+      finally{if(edit.current())btn.disabled=false;}
+    }
     async function saveCoopProfile() {
       if (!selectedCoop || !selectedCoop.coop_id) return;
       const edit=capturePlatformEdit('#manageRuntimeProfileSelect');

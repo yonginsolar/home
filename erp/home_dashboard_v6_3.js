@@ -118,7 +118,8 @@
     function set(data) {
       const today=data.today;
       if (!iso(today)||!Array.isArray(data.schedule)) throw Error('DASHBOARD_SNAPSHOT_UNAVAILABLE');
-      const {members:m,approval:a,accounting:acc,meetings,plants}=data;
+      const {members:m,approval:a,accounting:acc,meetings}=data;
+      const plants=(runtime?.()?.sector||'energy')==='energy'?data.plants:null;
       const tasksByKey=new Map(data.items.map(item=>[item.key,item.count]));
       const tax=acc?.next_tax;
       const nextTax=tax&&iso(tax.date)&&Object.hasOwn(taxNames,tax.kind) ? '다음 '+md(tax.date)+' '+taxNames[tax.kind] : '';

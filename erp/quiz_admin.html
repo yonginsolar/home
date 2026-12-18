@@ -632,6 +632,7 @@
         if (!userGate.ok) return;
         const runtimeGate = await window.ErpRuntimeGuard.enforce(client,{moduleKey:'site_admin',moduleLabel:'퀴즈 관리',alertFn:showAlert,redirectUrl:'index.html'});
         if (!runtimeGate.ok) return;
+        if((runtimeGate.runtime.sector||'energy')!=='energy'&&runtimeGate.runtime.modules?.quiz_admin!==true){location.replace('index.html');return;}
         setQuizScope(userGate.authUser?.id||userGate.user?.auth_user_id,runtimeGate.runtime);
         watchQuizLifecycle();
         $('bootPanel').classList.add('d-none');

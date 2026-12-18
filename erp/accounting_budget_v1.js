@@ -1,4 +1,4 @@
-/* 회계 관리 · 예산 및 발전소 손익 1.6.1 — loaded by intent, no timers or persistence. */
+/* 회계 관리 · 예산 및 발전소 손익 1.7.0 — loaded by intent, no timers or persistence. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
@@ -29,7 +29,7 @@
  const nowYear=()=>Number(new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}).slice(0,4));
  const root=()=>$(view),body=()=>root()?.querySelector('.ab-body');
  function close(force=false){
-   if(!force&&(busy||changed&&!confirm('입력한 예산 변경을 취소할까요?')))return false;
+   if(!force&&(busy||changed&&!confirm(view==='tabBudget'?'입력한 예산 변경을 취소할까요?':'입력한 사업 변경을 취소할까요?')))return false;
    if(popup){popup.cleanup?.();popup.close();popup.remove();popup=null;}
    changed=false;busy=false;return true;
  }
@@ -67,12 +67,12 @@
    const visit=++version, budget=view==='tabBudget';
    data=null;hints.clear();segment();
    if(budget){$('abActions').innerHTML='';}
-   body().innerHTML=note(budget?'예산과 집행 내역 확인 중…':'발전소 손익 확인 중…');
+   body().innerHTML=note(budget?'예산과 집행 내역 확인 중…':api.projects?.()?'사업 손익 확인 중…':'발전소 손익 확인 중…');
    try{
-     const result=await api.read(budget?'erp_budget_overview':'erp_plant_pnl',budget?{p_year:year}:{p_year:year,p_month:Number(month)||null});
+     const result=await api.read(budget?'erp_budget_overview':api.projects?.()?'erp_project_pnl':'erp_plant_pnl',budget?{p_year:year}:{p_year:year,p_month:Number(month)||null});
      if(!live()||visit!==version)return;
      data=result;
-     if(budget)renderBudget();else renderPlants();
+     if(budget)renderBudget();else if(api.projects?.())renderProjects();else renderPlants();
    }catch{
      if(live()&&visit===version)body().innerHTML=note('자료를 확인하지 못했습니다. '+btn('다시 확인','retry'));
    }
@@ -131,6 +131,59 @@
         <small>${a.source?'이사회':'총회'} · ${esc(a.resolution)}</small></div>`).join('')}</details>`:'')+
      (history.length?`<details class="ab-history"><summary>항목·계정 변경 이력 (${history.length})</summary>
        ${history.map(h=>linkHistory(h,type)).join('')}</details>`:'');
+ }
+ const projectStatus=[['active','진행'],['completed','종료'],['inactive','비활성']];
+ function renderProjects(){
+   const {projects,hq}=data, rev=total(projects,'sales'),cost=total(projects,'operating')+total(projects,'interest');
+   const common=(hq?.operating||0)+(hq?.interest||0), edit=api.editProjects();
+   body().innerHTML=(edit&&projects.length?'<div class="text-end mb-2">'+btn('사업(프로젝트) 관리','projects')+'</div>':'')+
+    sumBox([['사업 매출 합계',won(rev)],['사업 비용 합계',won(cost)],['사업 순손익 합계',won(rev-cost)]])+
+    (projects.length?table(['사업명(구분)','매출','사업·운영비','이자비용','사업 순손익'],projects.map(p=>[
+      '<button type="button" class="ab-link" aria-expanded="false" data-do="site" data-id="'+esc(p.id)+'">'+esc(p.name)+'</button><small>'+esc(p.category)+'</small>',
+      won(p.sales),won(p.operating),won(p.interest),won(p.sales-p.operating-p.interest)])):
+      note('등록된 사업이 없습니다.'+(edit?' ‘사업(프로젝트) 관리’에서 사업을 추가하면 사업별 손익이 자동 집계됩니다. '+btn('사업 추가','newProject','',true):'')))+
+    note('본사(조합 공통) · 매출 '+won(hq?.sales||0)+' · 비용 '+won(common)+' · 전체 장부 순손익 '+won(rev-cost+(hq?.sales||0)-common));
+ }
+ async function projects(){
+   if(!api.editProjects())return;
+   const box=sheet('사업(프로젝트) 관리','<p role="status">사업 확인 중…</p>');
+   if(!box)return;
+   try{
+     const rows=await api.read('erp_projects_list',{p_active_only:false});
+     if(!live()||box!==popup||!box.isConnected)return;
+     box.records=rows;
+     box.querySelector('header').insertAdjacentHTML('afterend',btn('사업 추가','newProject','',true)+
+        table(['사업명','상태','전표','관리'],rows.map(p=>[esc(p.name),new Map(projectStatus).get(p.status),num(p.linked),
+          btn('수정','editProject',p.id)+(p.linked?'':btn('삭제','deleteProject',p.id))])));
+     box.querySelector('[role="status"]').remove();
+   }catch{if(live()&&box===popup)box.querySelector('.ab-error').innerHTML='목록을 불러오지 못했습니다. '+btn('다시 확인','projects');}
+ }
+ function projectEditor(p={}){
+   if(!api.editProjects())return;
+   sheet(p.id?'사업 수정':'사업 추가',
+    label('사업명',field('prName',p.name,100))+label('구분',field('prCategory',p.category,60))+
+    label('상태',select('prState',projectStatus,p.status||'active'))+label('정렬순서','<input class="form-control" id="prOrder" type="number" min="0" max="9999" step="1" value="'+Number(p.display_order||0)+'">')+
+    label('메모',field('prMemo',p.memo)),()=>{
+      const name=$('prName').value.trim(),order=$('prOrder').value;
+      if(!name||name==='본사')throw Error('본사와 구분되는 사업명을 입력해 주세요.');
+      if(!/^\d{1,4}$/.test(order))throw Error('정렬순서를 0~9999 사이로 입력해 주세요.');
+      void writeProject(p.id?'update':'create',{id:p.id,updated_at:p.updated_at,name,category:$('prCategory').value.trim(),status:$('prState').value,display_order:Number(order),memo:$('prMemo').value.trim()});
+    });
+ }
+ async function writeProject(action,payload){
+   if(busy||!api.editProjects()||!visible())return;
+   const box=popup;busy=true;
+   box.querySelectorAll('input,select,button').forEach(n=>n.disabled=true);
+   try{
+     await api.read('erp_projects_manage',{p_action:action,p_payload:payload},true);
+     if(!live()||popup!==box)return;
+     close(true);api.resetProjects();await refresh();
+   }catch(err){
+     if(!live()||popup!==box)return;
+     busy=false;box.querySelectorAll('input,select,button').forEach(n=>n.disabled=false);
+     box.querySelector('.ab-error').textContent=err.code==='23505'?'같은 이름의 사업이 있습니다.':
+      err.message?.startsWith('전표가')||err.message?.startsWith('사업명으로만')?err.message:'저장하지 못했습니다. 목록을 다시 확인해 주세요.';
+   }
  }
  function renderPlants(){
    const {plants,hq,months}=data;
@@ -250,12 +303,12 @@
    const tr=button.closest('tr');
    if(tr.nextElementSibling?.classList.contains('ab-extra')){tr.nextElementSibling.remove();button.setAttribute('aria-expanded','false');return;}
    const next=document.createElement('tr');next.className='ab-extra';
-   const cell=next.insertCell();cell.colSpan=7;cell.textContent='전표 확인 중…';tr.after(next);
+   const cell=next.insertCell();cell.colSpan=tr.cells.length;cell.textContent='전표 확인 중…';tr.after(next);
    button.setAttribute('aria-expanded','true');
    try{
-     const result=await api.read('erp_plant_pnl',{p_year:year,p_month:Number(month)||null,p_site:key});
+     const result=await api.read(api.projects?.()?'erp_project_pnl':'erp_plant_pnl',{p_year:year,p_month:Number(month)||null,[api.projects?.()?'p_project':'p_site']:key});
      if(live()&&next.isConnected)cell.innerHTML=ledger(result);
-   }catch{cell.textContent='조회 실패 · 발전소를 접었다가 다시 열어 주세요.';}
+   }catch{cell.textContent=api.projects?.()?'조회 실패 · 사업을 접었다가 다시 열어 주세요.':'조회 실패 · 발전소를 접었다가 다시 열어 주세요.';}
  }
  const money=(id,v='',min='0')=>`<input type="number" class="form-control" required data-number-group step="1" ${min?'min="'+min+'"':''} id="${id}" value="${v}">`;
  const field=(id,v='',max=500)=>`<input class="form-control" type="text" maxlength="${max}" id="${id}" value="${esc(v)}">`;
@@ -984,6 +1037,14 @@
      document.body.classList.add('ab-print');
      try{window.print();}finally{document.body.classList.remove('ab-print');}
      return;
+    case 'projects':return projects();
+    case 'newProject':return projectEditor();
+    case 'editProject':return projectEditor(popup.records.find(p=>p.id===id));
+    case 'deleteProject':{
+      const p=popup.records.find(p=>p.id===id);
+      if(!p.linked&&confirm(p.name+' 사업을 삭제할까요?'))void writeProject('delete',{id,updated_at:p.updated_at});
+      return;
+    }
     case 'site':return site(b,id);
     case 'capital-item':
       if(!data.editable||a?.scope!=='capital'||!close())return;

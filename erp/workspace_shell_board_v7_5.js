@@ -709,8 +709,10 @@
     return JSON.stringify(stable(value));
   }
   function initialOverlayAllows(entry,runtime) {
-    if (!Array.isArray(runtime?.base_effective_permissions)) return true;
     const target=new URL(entry.route,location.origin),leaf=target.pathname.replace(/\.html$/,'').split('/').pop();
+    if ((runtime?.sector||'energy')!=='energy' && (['coop_power_plants','power_monitor_admin','power_monitor','sun_income_village','village_energy_monthly'].includes(leaf) ||
+      (leaf==='quiz_admin'&&runtime?.modules?.quiz_admin!==true))) return false;
+    if (!Array.isArray(runtime?.base_effective_permissions)) return true;
     const scoped=leaf==='admin_member' && target.searchParams.get('scope')==='member_admin';
     if (scoped) return true; // This page never derives member rights from the setup overlay.
     const usesSite=['admin_member','quiz_admin','proposal_builder','governance','admin_minutes','meeting_workspace'].includes(leaf);

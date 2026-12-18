@@ -28,6 +28,7 @@
     const link=id=>tabs.querySelector(`a[href="#sub-${id}"]`);
     const available=id=>{
       if(id==='docs')return !note.hidden&&!note.classList.contains('hidden');
+      if(['plants','generation'].includes(id)&&typeof hasEnergySite==='function'&&!hasEnergySite())return false;
       const a=link(id);
       return !!a&&!a.hidden&&!a.parentElement.hidden&&!a.classList.contains('hidden')&&
         !a.classList.contains('disabled')&&!a.parentElement.classList.contains('hidden')&&a.getAttribute('aria-disabled')!=='true';
@@ -41,6 +42,7 @@
       }
       for(const [key,,rows] of groups){
         const groupButton=groupButtons.get(key);
+        if(key==='plants')groupButton.textContent=typeof hasEnergySite==='function'&&!hasEnergySite()?'인증·파트너':'발전소·파트너';
         const on=key===selectedGroup;
         groupButton.hidden=!rows.some(([id])=>id!=='docs'&&available(id));
         groupButton.setAttribute('aria-pressed',String(on));

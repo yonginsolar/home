@@ -4774,7 +4774,23 @@ const SITE_MEMBER_REMOVED_SECTION_IDS = Object.freeze([
 'game-hall'
 ]);
 
+function hasEnergySite(){
+ return (g_adminMemberRuntime?.sector||'energy')==='energy';
+}
+function syncSiteSector(){
+ const hidden=!hasEnergySite();
+ for(const id of ['plants','generation']){
+   const tab=document.querySelector('#site-content-tabs [href="#sub-'+id+'"]');
+   if(tab)tab.parentElement.hidden=hidden;
+ }
+ const block=document.getElementById('site-home-compare-plant')?.closest('.border-top');
+ if(block)block.hidden=hidden;
+ const hint=document.getElementById('site-home-photo-preview-hint');
+ if(hint)hint.hidden=hidden;
+ window.ErpSiteAdminGroups?.mount()?.sync();
+}
 function isSiteMemberRemovedSection(sectionId) {
+if(!hasEnergySite()&&['status','progress','portfolio','calculator','game-hall'].includes(sectionId))return true;
 return isAdminMemberSiteProfile()
 && SITE_MEMBER_REMOVED_SECTION_IDS.includes(String(sectionId || '').trim());
 }
@@ -4939,6 +4955,7 @@ function ensureAdminMemberSiteReady() {
 async function openAdminMemberSiteEditor() {
     const wasReady = window.AdminMemberSite?.isInitialized();
     if (!(await ensureAdminMemberSiteReady())) return false;
+    syncSiteSector();
     if (document.getElementById('tab-site')?.style.display === 'none') return true;
     const currentPane = wasReady && (adminSiteListOwner('sub-legal') ? openAdminMemberLegalPane() : refreshVisibleAdminMemberSiteList());
     if (!currentPane) await loadInitialSiteSections();
@@ -5000,6 +5017,7 @@ function clearAdminMemberPlantPane() {
     document.getElementById('openSitePlantManagement').onclick=null;
 }
 async function openAdminMemberPlantPane() {
+    if(!hasEnergySite())return false;
     const runtime=g_adminMemberRuntime, authId=adminCertificateAuthId;
     if (!canInitializeAdminMemberSite(runtime,authId)) return;
     if (sitePlantAccess?.runtime!==runtime || sitePlantAccess.authId!==authId) sitePlantAccess=null;
@@ -6228,7 +6246,7 @@ function fetchAdminPowerGenerationNotes() {
 }
 
 async function fetchPowerGenerationLogs({filtersOnly = false} = {}) {
-if (!adminSiteListOwner('sub-generation')) return false;
+if (!hasEnergySite()||!adminSiteListOwner('sub-generation')) return false;
 const tbody = document.getElementById('powerGenerationListBody');
 if (!tbody) return false;
 ensurePowerGenerationFiltersReady();
@@ -8040,6 +8058,7 @@ selectAdminMemberSiteSubTab('sub-legal');
 CoopHomeVisualEditor.select('legal', false);
 await openAdminMemberLegalPane(params.get('document'));
 }
+if (!hasEnergySite()&&['plants','generation'].includes(requestedSub))return;
 if (requestedSub === 'plants') {
 if (!(await ensureAdminMemberSiteReady())) return;
 selectAdminMemberSiteSubTab('sub-plants');

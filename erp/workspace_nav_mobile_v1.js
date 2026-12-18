@@ -185,6 +185,7 @@
     const settingsRoute = coopSettingsRoute(runtime);
     const items = catalog.filter(item => {
       const [id, , , key, rights] = item;
+      if (id==='btnQuizAdmin' && (runtime.sector||'energy')!=='energy' && runtime.modules?.quiz_admin!==true)return false;
       if (id === 'btnCoopSettings') return !!settingsRoute;
       if (id === 'btnInitialSetup') return !!initialSetupRoute(runtime);
       if (id === 'btnRegistryHub') return !!runtime?.coop_id && runtime.is_active!==false;
@@ -365,7 +366,7 @@
         const group = document.createElement('div');
         group.className = 'erp-workspace-menu-group';
         const heading = document.createElement('h2');
-        heading.textContent = title; group.append(heading,...links); nodes.push(group);
+        heading.textContent = (state.runtime.sector||'energy')!=='energy'&&ids.includes('btnPowerMonitorAdmin')?'홈페이지 · 사업':title; group.append(heading,...links); nodes.push(group);
       }
     }
     list.replaceChildren(home, ...nodes, ...[...items.values()].map(link));
@@ -976,7 +977,8 @@
   async function hydrate(client, runtime) {
     const ticket = ++generation;
     if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) { clear(); return; }
-    const needsStaffScope = allowedItems(runtime).some(item=>item[0]==='btnAdmin');
+    const energy=(runtime.sector||'energy')==='energy';
+    const needsStaffScope = energy && allowedItems(runtime).some(item=>item[0]==='btnAdmin');
     state?.menuOwner.controller.abort();
     state?.shared.clear();
     orderDialog?.close();orderDraft=null;orderOperation=null;orderPending=false;orderBusy=false;
@@ -991,7 +993,7 @@
     const narrow = runtime.runtime_profile === 'site_member';
     const full = runtime.runtime_profile === 'legacy_full';
     const set = permissions(runtime);
-    if (!narrow && enabled(runtime, 'accounting') && set.has('accounting.view') && /^village_/.test(path)) {
+    if (energy && !narrow && enabled(runtime, 'accounting') && set.has('accounting.view') && /^village_/.test(path)) {
       context.items.push(['btnVillageEnergy', '발전·정산 현황', 'village_energy_monthly', '', [], '☀']);
     }
     mount(); refreshSetupMenus();
@@ -1069,7 +1071,7 @@
           if (festival?.allowed === true) add('btnFestivalReceipts','매출·재고 관리','festival_receipts','▦',true);
           else omit('btnFestivalReceipts');
         },false,renew),
-      !narrow && check('sun_village_total_manager_context',undefined,villages => {
+      energy && !narrow && check('sun_village_total_manager_context',undefined,villages => {
         if (villages?.enabled === true && villages.is_total_manager === true)
           add('btnSunVillageDemo','햇빛소득마을','sun_income_village','⌑');
         else omit('btnSunVillageDemo');
@@ -1087,7 +1089,7 @@
         context.staffScope = !verified ? 'unverified' : village ? 'village' : 'ordinary';
         refreshSetupMenus();
       },true,renew),
-      verifyPlant(renew,version)
+      energy && verifyPlant(renew,version)
       ]);
     };
     await context.refreshMenus();

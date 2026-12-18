@@ -29,7 +29,7 @@
   <script>console.log('[Version] v1.1.12 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-3470107fb453c31b9f59e90e8c4cd14b" integrity="sha384-j8+PG23X5WmHbNmqj7K2qO4DkMgt3ar+0tssYpoa8PagdVFc73MlYSSNWwVAQ0XR" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
-  <script src="/erp/home_dashboard_v6_3.js?v=cf-bab3ad1518823cc31a83b65b31c510a8" integrity="sha384-hzWePHbYHcYW+3y3LfsxeWDyHgglE4h8ZlV5M/bHJxp/Ku6zT6U+Ki3oh/KURKd3" crossorigin="anonymous" defer></script>
+  <script src="/erp/home_dashboard_v6_3.js?v=cf-a2d0297dec97a2473c2644ef1e4f2ba3" integrity="sha384-+zDCL4ihk5Y/SSPpRJ940JBiNjaBc7oAklOjJJrhjb+lk9lSzvruqs4SGxt3G31q" crossorigin="anonymous" defer></script>
 
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -889,7 +889,7 @@ function renderWorkspaceSwitcher(context) {
     const allWorkspaces = Array.isArray(incomingContext?.workspaces) ? incomingContext.workspaces : [];
     const currentWorkspace = allWorkspaces.find(item => item?.is_current === true) || null;
     const energyButton = document.getElementById('btnVillageEnergy');
-    energyButton?.classList.toggle('hidden', currentWorkspace?.is_management_coop !== false || document.getElementById('btnAccounting')?.classList.contains('hidden') !== false);
+    energyButton?.classList.toggle('hidden', (coopRuntime?.sector||'energy')!=='energy' || currentWorkspace?.is_management_coop !== false || document.getElementById('btnAccounting')?.classList.contains('hidden') !== false);
     if (currentWorkspace?.is_management_coop === false) {
         document.getElementById('btnCoopSettings')?.classList.add('hidden');
         document.getElementById('btnInitialSetup')?.classList.add('hidden');
@@ -3223,7 +3223,7 @@ function applyMenuPermissions(user, runtime, menus) {
         menus.add('festival',get=>get('festival_receipts_admin',{p_action:'access',p_data:{}}),
             ({data,error})=>setLandingOptionalMenu('btnFestivalReceipts',!error&&data?.allowed===true));
     }
-    if(!retiredGraceAccess)menus.add('village',get=>get('sun_village_total_manager_context'),
+    if((runtime.sector||'energy')==='energy'&&!retiredGraceAccess)menus.add('village',get=>get('sun_village_total_manager_context'),
         ({data,error})=>setLandingOptionalMenu('btnSunVillageDemo',!error&&data?.enabled===true&&data?.is_total_manager===true));
     const monitorMenu = document.getElementById('btnPowerMonitorAdmin');
     monitorMenu?.classList.add('hidden');
@@ -3233,7 +3233,7 @@ function applyMenuPermissions(user, runtime, menus) {
         monitorMenu.querySelector('strong').textContent = '발전소 관리';
         monitorMenu.querySelector('.small').textContent = '우리 조합 발전소 기본정보·점검 이력·모니터링';
     }
-    if (!retiredGraceAccess&&monitorMenu) {
+    if ((runtime.sector||'energy')==='energy'&&!retiredGraceAccess&&monitorMenu) {
         menus.add('plant',async get=>{
             if(runtime.effective_permissions.includes('site.admin')){
                 const plant=await get('coop_power_plants',{p_action:'access'});
@@ -3412,7 +3412,7 @@ function applyMenuPermissions(user, runtime, menus) {
             || canSiteAdmin === true
         )
     ) {
-        document.getElementById('btnQuizAdmin')?.classList.remove('hidden');
+        if((runtime?.sector||'energy')==='energy'||runtime?.modules?.quiz_admin===true)document.getElementById('btnQuizAdmin')?.classList.remove('hidden');
         document.getElementById('btnProposalBuilder')?.classList.remove('hidden');
     }
 
