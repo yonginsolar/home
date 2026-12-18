@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.229
+Version: v1.0.230
 Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
 -->
 <html>
@@ -15,7 +15,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.229 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.230 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -3902,7 +3902,7 @@ const employeeFeatureAssets = (() => {
         CoopMemberCapital:'/shared/member_capital.js?v=20261008-3',
         openMemberCapitalSettings:'member_capital_settings.js?v=cf-86f7233549e06dc77376c34f5440ac58',
         MemberAdmissionPolicy:'member_admission_policy.js?v=1.1.2',
-        ERPCoopSettingsGroups:'coop_settings_groups_v2.js?v=cf-609c90d434482db33e2a681e80fa8f6c',
+        ERPCoopSettingsGroups:'coop_settings_groups_v3.js?v=cf-3f3106c1f5e1f5f4d175b08610a52af6',
         ERPPermissionSettings:'permission_settings_legacy_v1_2_2.js?v=1.2.2'
     };
     const pending = new Map();
@@ -3944,7 +3944,7 @@ const employeeFeatureAssets = (() => {
                 CoopMemberCapital:'sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9',
                 openMemberCapitalSettings:'sha384-ShBwX3mN4iV5bPDLTWoofzzeUR5r+qy1I+mCVLCBIabkwjuogt+aZMYxQnv00MPp',
                 MemberAdmissionPolicy:'sha384-T2nyvP5ezWKPFNSXSqqwQIZBYJJK5LNstIw1K1d3d6rdtIhwbptVhbfqD2HwxIXA',
-                ERPCoopSettingsGroups:'sha384-L/eFhCZ8HpKjaduAt+FzSh4SsyrQv1l8bYpjx6WXs1dglaFGmJivQecfCZ6wBV1g',
+                ERPCoopSettingsGroups:'sha384-WyojIK4AWkcpK5hhIVCuPiJQTCoCQbrl+6vXl61LuSDTfARa2lIbCNhRYg7fyjgz',
                 ERPPermissionSettings:'sha384-GqpnJrSPrKDu0w/U7srG6UyrpPQJ4WZ74Ptg3QanPKBuWjYJ9lZ22IbJ3A7BWvGF'
             };
             if (integrityHashes[name]) {

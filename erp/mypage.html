@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.19 | 근무·휴가·개인 설정 조회 복구 -->
+<!-- Version: v1.1.21 | 개인 업무 이메일 알림 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.20 | mypage.html');</script>
+<script>console.log('[Version] v1.1.21 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -322,6 +322,7 @@ body[data-erp-mobile-task="mypage"] #mypagePageShell #myTab .nav-link{
 <p class="small text-muted mt-2 mb-0" id="mypageColorStatus" role="status"></p>
 </section>
 <div id="mypageTelegramRoot"></div>
+<div id="staffMailRoot"></div>
 <div id="aiConnectionsRoot" class="mt-3"></div>
 </section>
 </div>
@@ -1583,6 +1584,50 @@ testBtn.classList.add('hidden');
 disconnectBtn.classList.add('hidden');
 } // End of renderMypageTelegramLinkStatus
 
+let staffAsset=null;
+function prepareStaffMail(){
+ if(window.ERPStaffMail)return Promise.resolve(true);
+ if(staffAsset)return staffAsset;
+ staffAsset=new Promise(resolve=>{
+  const s=document.createElement('script');
+  s.src='/erp/mypage_staff_mail_v1.js?v=cf-d04793d47bb9ea5709b2e424369d9e57';
+  s.integrity='sha384-ys8Br7xonXxB26XOp8kcAca7pgW1CxdeTX7xtJL4InLSqK4I1qybHjRq+eCvUkCi';s.crossOrigin='anonymous';
+  s.onload=()=>resolve(!!window.ERPStaffMail);
+  s.onerror=()=>{s.remove();staffAsset=null;resolve(false);};
+  document.head.appendChild(s);
+ });
+ return staffAsset;
+}
+function mountMyMail(initial,ready,isCurrent){
+ const owner=getMypageDataOwner(),coop=myInfo.coop_id,emp=myInfo.emp_id;
+ const same=()=>mypageDataAuthorized&&owner===getMypageDataOwner();
+ const rpc=(name,args)=>mypageBoundedRequest(async signal=>{
+    const {data,error}=await _supabase.rpc(name,args).abortSignal(signal);
+    if(error||!data)throw error||Error('MAIL_SETTING_READ');return data;
+ });
+ const send=body=>mypageBoundedRequest(async signal=>{
+    const {data,error}=await _supabase.auth.getSession();
+    if(error||!data?.session?.access_token||!same()||!myTelegramCurrent())throw Error('SESSION');
+    const res=await fetch(SUPABASE_URL+'/functions/v1/erp-staff-mail-code',{method:'POST',signal,
+     headers:{'Content-Type':'application/json',apikey:SUPABASE_KEY,Authorization:'Bearer '+data.session.access_token,
+      'x-erp-host':location.hostname},body:JSON.stringify(body),redirect:'error'});
+    if(!res.ok)throw res;
+    return await res.json();
+ });
+ ready.then(ok=>{
+   if(!same()||!isCurrent())return;
+   if(!ok){
+     const retry=document.createElement('button');retry.type='button';retry.className='btn btn-sm btn-outline-secondary';
+     retry.textContent='이메일 설정 다시 불러오기';
+     retry.onclick=()=>{retry.disabled=true;mountMyMail(initial,prepareStaffMail(),isCurrent);};
+     document.getElementById('staffMailRoot').replaceChildren(retry);return;
+   }
+   window.ERPStaffMail.mount({owner,coop,emp,same,visible:myTelegramCurrent,send,
+      read:()=>rpc('erp_employee_mail_self',{p_coop:coop}),
+      save:args=>rpc('erp_employee_mail_save',args)},initial);
+ });
+}
+window.addEventListener('pagehide',()=>{window.ERPStaffMail?.clear();mypageSectionLoads.delete('telegram');});
 async function loadMypageTelegramLinkStatus(isCurrent=()=>true){
 ensureTelegramConnectUi();
 if(window.ExpoRuntimeBridge){if(!isCurrent())return false;renderExpoMypageTelegram();return true;}
@@ -1598,14 +1643,17 @@ document.getElementById('telegramConnectHelpText').textContent='연결 상태를
 document.getElementById('telegramConnectMeta').textContent='';
 document.getElementById('btnTelegramConnect').disabled=true;
 for(const id of ['btnTelegramTest','btnTelegramDisconnect','btnTelegramCopyLink','btnTelegramCopyStart'])document.getElementById(id).classList.add('hidden');
+const ready=prepareStaffMail();
 try{
-const {data,error}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_get_telegram_link_status').abortSignal(signal));
+const {data,error}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_my_notification_channels',{p_coop:myInfo.coop_id}).abortSignal(signal));
 if(error||typeof data?.linked!=='boolean')throw Error('TELEGRAM_STATUS_UNAVAILABLE');
 if(!isCurrent())return false;
 renderMypageTelegramLinkStatus(data||{});
+mountMyMail(data.personal,ready,isCurrent);
 return true;
 }catch(error){
 if(!isCurrent())return false;
+mountMyMail(null,ready,isCurrent);
 document.getElementById('telegramConnectStatusBadge').textContent='확인 실패';
 refresh.textContent='다시 불러오기';
 document.getElementById('telegramConnectHelpText').replaceChildren('연결 상태를 불러오지 못했습니다. ',refresh);
@@ -2002,6 +2050,8 @@ _supabase.auth.onAuthStateChange((event, session) => {
         ++aiToolSequence;
         myAiRoot.aiInvalidate?.();
         mypageDataAuthorized=false;
+        window.ERPStaffMail?.clear();
+        document.getElementById("staffMailRoot").replaceChildren();
         mypageSectionLoads.clear();
         stopMypageLeaveDetailRead();
         leaveDetailModal?.hide();
@@ -2165,6 +2215,7 @@ function renderMypageProfileFields(){
     document.getElementById("myMemberId").value = myInfo.member_id || ""; // [추가]
     document.getElementById("myPhone").value = myInfo.phone || "";
     document.getElementById("myEmail").value = myInfo.email || "";
+    window.ERPStaffMail?.profile(myInfo.email||"");
     document.getElementById("myAddress").value = myInfo.address || "";
     document.getElementById("myBank").value = myInfo.bank_name || "";
     document.getElementById("myAccount").value = myInfo.account_number || "";
