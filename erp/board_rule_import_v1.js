@@ -91,12 +91,15 @@
   el('rule-next').onclick = () => load('',offset+20);
   agenda.onchange = () => {
     annex.replaceChildren(new Option(source?.done?'처리 내용':'별첨 선택',''));
-    annex.disabled = !agenda.value;
+    const links=source?.links?.filter(row=>row.agenda===agenda.value)||[];
+    const blocked=!source?.done&&links.some(row=>row.assembly_pending);
+    status.textContent=blocked?'정관·규약 안건은 총회 의결 후 확정됩니다':'';
+    annex.disabled = !agenda.value || (blocked&&links.every(row=>row.assembly_pending));
     el('rule-open').disabled = true;
     for (const row of source?.links || []) {
       if (row.agenda !== agenda.value) continue;
       const item = new Option((row.common ? '[공통] ' : '')+row.title+(row.done_as==='terms'?' · 홈페이지 관리':row.published?' · 규정 등록 완료':''),row.key);
-      item.disabled = row.published && !source.done;
+      item.disabled = (row.published || row.assembly_pending) && !source.done;
       annex.add(item);
     }
     if(source?.done&&annex.options.length>1)annex.selectedIndex=1;
@@ -118,7 +121,7 @@
   }
   el('rule-open').onclick = () => {
     if (source?.done || !owner || owner !== docModalOwner() || !canImportBoardRules() || docModalRead || docModalSave || docModalView || source?.id !== pick.value) return;
-    const row = source.links.find(r => r.agenda === agenda.value && r.key === annex.value && !r.published);
+    const row = source.links.find(r => r.agenda === agenda.value && r.key === annex.value && !r.published && !r.assembly_pending);
     if (!row || !source.bodies[row.key]) return;
     const value = plain(source.bodies[row.key]);
     if (!value) { status.textContent='별첨에 불러올 본문이 없습니다.'; return; }
@@ -155,6 +158,7 @@
     bootstrap.Modal.getInstance(modal)?.hide();
   }
   const errors = {
+    BOARD_QUEUE_RULE_BLOCKED:'정관·규약 안건은 총회 의결 후 확정됩니다',
     RULE_SOURCE_CHANGED:'안건이나 별첨이 변경됐습니다. 최신 회의자료를 다시 불러와 주세요.',
     RULE_TARGET_CHANGED:'개정 대상이 바뀌었습니다. 규정 목록을 다시 확인해 주세요.',
     RULE_ALREADY_PUBLISHED:'이미 등록한 별첨입니다. 규정 목록을 확인해 주세요.',

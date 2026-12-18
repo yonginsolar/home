@@ -1,5 +1,5 @@
 /*
-Version: v1.7.15
+Version: v1.7.16
 Change: Preserve board annex line breaks and format pasted headings, bold and tables.
 */
 
@@ -594,7 +594,30 @@ function otherAgendaBill(row) {
   };
 }
 
+// Rebuild the allowed structure; never interpolate document markup into the booklet.
+function assemblyCopyBody(input) {
+  const source=document.createElement('template');
+  source.innerHTML=String(input||'');
+  function render(node) {
+    if(node.nodeType===3)return safe(node.data);
+    const tag=node.localName;
+    if(!tag||/^(script|style|iframe|template|object|svg|math)$/.test(tag))return '';
+    const children=Array.from(node.childNodes,render).join('');
+    if(tag==='br')return '<br>';
+    if(!/^(h[234]|p|ul|ol|li|table|thead|tbody|tfoot|tr|th|td|caption|blockquote|b|i|strong|em|span|div|sup|sub)$/.test(tag))return children;
+    const spans=['th','td'].includes(tag)?['rowspan','colspan'].map(k=>{
+      const n=node.getAttribute(k);
+      return /^[1-9][0-9]{0,2}$/.test(n)?' '+k+'="'+n+'"':'';
+    }).join(''):'';
+    return '<'+tag+spans+'>'+children+'</'+tag+'>';
+  }
+  return Array.from(source.content.childNodes,render).join('');
+}
+
 function additionalAgendaBill(agenda, index) {
+  const copied=Array.isArray(agenda?.assembly_board_annexes)?agenda.assembly_board_annexes:[];
+  const chapters=copied.map((file,i)=>chapter('board-text-'+agenda.id+'-'+i,file.title,
+    '<h1>'+safe(file.title)+'</h1>'+assemblyCopyBody(file.html),'comparison'));
   return {
     key: `additional-${agenda?.id || index + 1}`,
     title: agenda?.title || '추가 의안 제목을 입력하세요',
@@ -602,7 +625,7 @@ function additionalAgendaBill(agenda, index) {
     proposal: agenda?.proposal_text || agenda?.summary || '주요 내용을 입력하세요.',
     decision: agenda?.decision_draft || '심의 결과에 따라 의결하고자 합니다.',
     sourceAgenda: agenda,
-    attachments: agenda?.requires_article_comparison ? [chapter(
+    attachments: chapters.length ? chapters : agenda?.requires_article_comparison ? [chapter(
       `articles-comparison-${agenda?.id || 'new'}`,
       `${agenda?.title || '규정 변경'} · 신구조문 대비표`,
       sourceAttachment('신구조문 대비표', '정관·규약·규정의 변경 전·후 조문과 변경 이유를 정리합니다.', [['현행', '기존 조문을 입력하세요.'], ['개정안', '변경할 조문을 입력하세요.'], ['변경 이유', '개정 이유를 입력하세요.']]),
@@ -672,7 +695,7 @@ export function buildAssemblyMaterials({ row, agendas, coopName, company, offici
     chapter('front-blank-3', '표지 뒤 여백 3', '<div class="assembly-book-blank" aria-label="표지 뒤 여백 3"></div>', 'book-blank front-blank'),
     chapter('order', '총회 순서', assemblyOrder(row, plan), 'order'),
     ...plan.flatMap((item,index) => [
-      chapter(`bill-${item.number}-${item.key}`, `제${item.number}호 의안 ${item.title}`, assemblyBill(item, assemblyVoteRequirement(rules[index].type,{delegates})), 'bill'),
+      chapter(Array.isArray(item.sourceAgenda?.assembly_board_annexes)?`board-appendix-${item.sourceAgenda.id}`:`bill-${item.number}-${item.key}`, `제${item.number}호 의안 ${item.title}`, assemblyBill(item, assemblyVoteRequirement(rules[index].type,{delegates})), 'bill'),
       ...(item.attachments || [])
     ]),
     chapter('rear-blank-1', '뒷표지 앞 여백 1', '<div class="assembly-book-blank" aria-label="뒷표지 앞 여백 1"></div>', 'book-blank rear-blank'),

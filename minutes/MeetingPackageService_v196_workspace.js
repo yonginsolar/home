@@ -1,5 +1,5 @@
 /*
-Version: v1.9.9
+Version: v1.9.10
 Change: 2026-12-11 - Reconcile saved PDF uploads before acting on a new edit basis.
 */
 import { supabase } from '../shared/supabase-client.js';
@@ -55,6 +55,7 @@ async function listPackages({signal}={}) {
   return { data: (data || []).map(({minute,...row}) => {
     const assembly=row.meeting_type==='GENERAL_ASSEMBLY';
     if (!minute || minute.coop_id!==coopId || minute.doc_type!==(assembly?'GENERAL_ASSEMBLY':'MINUTES')) return row;
+    row.minute_closed=minute.status==='CLOSED';
     const required=minute.signer_ids || [];
     const signed=new Set((minute.signatures || []).filter(s=>s.coop_id===coopId && s.official_id).map(s=>s.official_id));
     // Member assemblies have no official IDs. Their publication trigger checks
@@ -180,10 +181,16 @@ async function getMaterialEditBasis(owner,{signal}={}) {
 async function getPackage(id, options = {}) {
   const { coop_id: coopId } = await getRuntime();
   const [pack, lock, sections] = await Promise.all([
-    scope(supabase.from('meeting_packages').select('*').eq('id', id), coopId).maybeSingle(),
+    scope(supabase.from('meeting_packages').select(options.scenarioKind==='BOARD'&&['prepare','agenda'].includes(options.section)
+      ?'*,queue_minute:minutes!meeting_packages_published_minute_id_fkey(status,meeting_outcome)':'*').eq('id', id), coopId).maybeSingle(),
     getAgendaState(id),
     readPackageSections(id,coopId,options)
   ]);
+  if(pack.data&&Object.hasOwn(pack.data,'queue_minute')){
+    const minute=pack.data.queue_minute;
+    pack.data.minute_closed=minute?.status==='CLOSED'&&minute.meeting_outcome!=='NOT_HELD';
+    delete pack.data.queue_minute;
+  }
   const lockDenied=[lock.error?.code,lock.error?.status].some(value=>['401','403','42501','PT401','PT403','PGRST301','PGRST302'].includes(String(value)));
   const error = pack.error || ((!options.recoverAgendaLock || lockDenied) ? lock.error : null) || sections.error;
   return { data:error ? null : {...sections.data,package:pack.data||null,agendaLock:lock.error ? null : lock.data},error };
@@ -246,6 +253,8 @@ async function deletePdfAttachment(id) {
   // Remove the reference atomically before touching the object. An interrupted
   // cleanup leaves an unreferenced private file, never a missing referenced PDF.
   const result=await writes.execute('pdf_delete',lookup.data.package_id,{id},{target:id,after:async result=>{
+    // Assembly copies point to an immutable object owned by the board.
+    if(!result.storage_path?.startsWith(coopId+'/'+lookup.data.package_id+'/'))return;
     const removed=await supabase.storage.from(MEETING_PACKAGE_FILE_BUCKET).remove([result.storage_path]);
     if(removed.error)throw Object.assign(new Error('목록에서는 제외했습니다. 파일 정리는 같은 버튼으로 다시 확인해 주세요.'),{code:'MEETING_WRITE_UNKNOWN'});
   }});
@@ -354,7 +363,7 @@ async function deletePackage(id) {
     coopId
   );
   if (attachments.error) return { data: null, error: attachments.error };
-  const paths = (attachments.data || []).map(row => row.storage_path).filter(Boolean);
+  const paths = (attachments.data || []).map(row => row.storage_path).filter(path=>path?.startsWith(coopId+'/'+id+'/'));
   const requestKey=crypto.randomUUID();
   const claimed=await supabase.rpc('prepare_meeting_package_delete',{p_package_id:id,p_request_key:requestKey,p_release:false});
   if (claimed.error) return {data:null,error:claimed.error};

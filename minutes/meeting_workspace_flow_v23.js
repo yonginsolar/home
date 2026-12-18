@@ -1,15 +1,15 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.22.5
+Version: v1.23.0
 Change: 2026-12-16 - 전차 의사록 완료 보고의 연결 회차와 의장 대사 보존.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
-import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-765c1dcbd86c748b53a1cdfe17f08160';
+import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageService_v196_workspace.js?v=cf-f6d980d795dbdadd94f7d55faade0174';
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
-import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, boardAnnexBodyHtml, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=cf-a54c39f1303eeb0fd008a45b31f0c148';
+import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, boardAnnexBodyHtml, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=cf-fbb343871200f6f728530c8c8a26791d';
 import { approvedBusinessPlan, businessComparison } from './meeting_business_report_v1.js';
 import { assemblyBaseOptions, assemblyDecisionTypes, assemblyMinutePlan, encodeAssemblyMinutePlan, currentBaseOrder, agendaSkeleton, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
 import { hasBoardScenarioBody, chooseBoardScenario, unifiedScenarioTitle, scenarioBodyForDisplay, scenarioBodyForPrint, boardScenarioPrintNotes, scenarioNotesPrintHtml, boardScenarioNotesPrintCss, markScenarioSpeakers, scenarioSpeakerCss } from './board_scenario_shared.js?v=cf-e494ddb2c8cc865c91030e29193ae6d6';
@@ -466,6 +466,7 @@ function resetMeetingHeaderDetails(){
   carryoverSummaryKey='';
 }
 function concealMeetingEditor(){
+  assemblyInbox.reset();
   resetMeetingHeaderDetails();
   invalidateBoardPublicationSurface();
   $('editorBody').hidden=true;
@@ -870,6 +871,7 @@ function loadMeetingSection(step,section){
   // the approved target is actually visible before starting its requests.
   void boundedMeetingRead(async()=>{
     if(!current())return;
+    if(section==='agenda')assemblyInbox.read(state.current);
     const includeAgendas=!agendasLoaded;
     const {data,error}=await MeetingPackageService.getPackageSections(id,{section,includeAgendas,
       scenarioKind:state.current?.meeting_type,signal:request.controller.signal});
@@ -2054,6 +2056,219 @@ function fillInfoForm() {
 }
 
 let lastAgendaEditorPackage;
+// Queue lifetime is scoped to the authenticated editor, not a browser cache.
+function createAssemblyInbox() {
+  const labels={articles:'정관 개정',bylaw:'규약 제·개정',general:'기타 총회 상정'};
+  const dialog=$('baDialog'), bar=$('baControls');
+  let active=null, mutating=false;
+  const current=r=>!!r&&active===r&&r.owner===meetingDetailOwner()&&!window.frameElement?.hidden;
+  const ready=r=>current(r)&&r.id===state.current?.id;
+  const board=p=>p?.meeting_type==='BOARD'&&p.minute_closed!==false&&!!p.published_minute_id&&!['DRAFT','CANCELLED'].includes(p.status);
+  const target=p=>p?.meeting_type==='GENERAL_ASSEMBLY'&&!['FINAL','CANCELLED'].includes(p.status);
+  const locked=()=>!state.agendaLock||state.agendaLock.locked||active?.data?.locked||!!state.current?.published_minute_id;
+  function close(){
+    if(dialog.open)dialog.close();
+    dialog.replaceChildren();
+  }
+  function reset(){
+    active?.controller?.abort();active=null;mutating=false;close();
+    bar.replaceChildren();bar.hidden=true;
+    $('agendaList').querySelectorAll('[data-ba]').forEach(el=>el.remove());
+  }
+  function button(place,label,fn){
+    const b=document.createElement('button');b.type='button';b.className='btn';
+    b.textContent=label;b.disabled=state.loading||mutating;
+    b.addEventListener('click',()=>{if(!mutating&&!state.loading)fn();});
+    place.append(b);return b;
+  }
+  function badge(place,label){
+    const s=document.createElement('span');s.className='ba-tag';s.textContent=label;place.append(s);
+  }
+  function draw(){
+    const r=active;
+    if(!ready(r))return;
+    const boardMode=board(state.current);
+    const list=$('agendaList');
+    const regular=!boardMode&&state.current.assembly_kind!=='EXTRAORDINARY';
+    if(regular)$('assemblyBaseAdd').after(bar);else list.before(bar);
+    bar.replaceChildren();bar.hidden=true;
+    list.querySelectorAll('[data-ba]').forEach(el=>el.remove());
+    if(r.error){
+      bar.hidden=false;
+      button(bar,'대기 안건 다시 확인',()=>read(state.current,true));
+    }
+    if(!r.data){
+      if(!boardMode)for(const card of list.querySelectorAll(".agenda-card")){
+        if(Array.isArray(state.agendas[Number(card.dataset.agendaIndex)]?.assembly_board_annexes)){
+          const chip=document.createElement("span");chip.dataset.ba="";card.querySelector("summary")?.append(chip);badge(chip,"이사회 상정");
+        }
+      }
+      return;
+    }
+    if(!boardMode&&r.data.rows.length){
+      bar.hidden=false;
+      const b=button(bar,'총회 대기 안건 불러오기 ('+r.data.rows.length+')',()=>open(r));
+      if(locked()){
+        b.disabled=true;
+        const reason=document.createElement('small');
+        reason.textContent=state.agendaLock?'소집 공문 결재 완료 · 안건 잠금':'안건 잠금 상태를 확인해 주세요.';
+        bar.append(reason);
+      }
+    }
+    for(const card of list.querySelectorAll('.agenda-card')){
+      const id=card.dataset.agendaId;
+      if(!id)continue;
+      const row=r.data.rows.find(x=>x.agenda===id);
+      const place=document.createElement('div');place.dataset.ba='';place.className='ba-actions';
+      if(!boardMode){
+        if(!r.data.imported?.includes(id)&&!Array.isArray(state.agendas.find(a=>a.id===id)?.assembly_board_annexes))continue;
+        badge(place,'이사회 상정');
+        (card.querySelector('summary')||card).append(place);
+      }else if(row){
+        const source=state.agendas.find(a=>a.id===id);
+        if(source?.agenda_kind!=='DECISION'||source.is_confidential)continue;
+        card.querySelector('.agenda-head').after(place);
+        if(row.status==='queued'){
+          badge(place,'총회 상정 대기중');
+          button(place,'수정',()=>open(r,row));
+          button(place,'대기 취소',async()=>{
+            if(await window.CoopDialog.confirm('총회 상정 대기를 취소할까요?')&&ready(r))commit(r,row,'cancel');
+          });
+        }else if(row.status==='imported'){
+          button(place,'총회 반영됨 ('+row.meeting+')',()=>openGuidedStage(row.target,'agenda','GENERAL_ASSEMBLY'));
+        }else if(row.status==='resolved')badge(place,'총회 의결 완료 ('+row.meeting+')');
+        else button(place,'총회 상정 대기로 보내기',()=>open(r,row));
+      }
+    }
+  }
+  function read(p,force=false){
+    if(!p?.id||(!board(p)&&!target(p)))return;
+    if(!force&&current(active)&&active.id===p.id&&active.board===board(p))return;
+    reset();
+    const r=active={id:p.id,board:board(p),owner:meetingDetailOwner(),controller:new AbortController()};
+    const rpc=r.board?'erp_board_assembly_queue_list':'erp_assembly_queue_read';
+    const payload=r.board?{p_package_id:p.id}:{p_target_package_id:p.id};
+    void boundedMeetingRead(()=>supabase.rpc(rpc,payload).abortSignal(r.controller.signal)).then(({data,error})=>{
+      if(!current(r))return;
+      if(error||!Array.isArray(data?.rows)||(!r.board&&!Array.isArray(data.imported)))throw Error();
+      r.data=data;
+    }).catch(()=>{
+      r.controller.abort();
+      if(current(r))r.error=true;
+    }).finally(()=>{if(ready(r))draw();});
+  }
+  function open(r,row){
+    if(!ready(r)||(!row&&locked()))return;
+    if(!row&&hasUnsavedPacketChanges())return showToast('작성 중인 내용을 저장한 뒤 불러와 주세요.');
+    const edit=row?.status==='queued', title=row?(edit?'총회 상정 대기 수정':'총회 상정 대기로 보내기'):'총회 대기 안건 불러오기';
+    const form=document.createElement('form');
+    form.innerHTML='<h2 id="baTitle">'+title+'</h2>';
+    const options=row?r.data.files||[]:r.data.rows;
+    if(row){
+      form.insertAdjacentHTML('beforeend','<label class="field">상정 구분<select required name="category"></select></label>'+
+        '<label class="field">총회용 안건 제목<input required name="subject" maxlength="200" autocomplete="off"></label>');
+      const {category,subject}=form.elements;
+      for(const [value,label] of Object.entries(labels))category.add(new Option(label,value));
+      category.value=edit?row.category:'general';
+      subject.value=edit?row.assembly_title:row.title;
+    }
+    if(options.length){
+      const group=document.createElement('fieldset');group.className='ba-options';
+      group.innerHTML='<legend>'+(row?'함께 넘길 별첨':'상정할 안건')+'</legend>';
+      for(const [index,x] of options.entries()){
+        const label=document.createElement('label'), box=document.createElement('input'), desc=document.createElement('span');
+        box.type='checkbox';box.name='pick';box.value=String(index);
+        box.checked=row?!!(edit&&(x.pdf?row.pdf?.includes(x.pdf):row.annex?.includes(x.key))):options.length===1;
+        desc.textContent=row?(x.pdf?'PDF · ':'문서 · ')+x.title:x.assembly_title;
+        if(!row){
+          const hint=document.createElement('small');
+          hint.textContent=[labels[x.category],x.meeting,x.date,x.files?'별첨 '+x.files+'건':''].filter(Boolean).join(' · ')+(x.summary?'\n'+x.summary:'');
+          desc.append(hint);
+        }
+        label.append(box,desc);group.append(label);
+      }
+      form.append(group);
+    }
+    const error=document.createElement('p');error.setAttribute('role','alert');
+    const actions=document.createElement('div'); actions.className='ba-actions';
+    button(actions,'취소',close);
+    const save=document.createElement('button');save.type='submit';save.className='btn primary';
+    save.textContent=row?(edit?'수정':'대기로 보내기'):'불러오기';actions.append(save);form.append(error,actions);
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(!ready(r)||mutating)return;
+      const selected=[...form.querySelectorAll('[name=pick]:checked')].map(x=>options[x.value]);
+      if(!row&&!selected.length){error.textContent='상정할 안건을 선택해 주세요.';return;}
+      const name=form.elements.subject?.value.trim();
+      if(row&&(!name||[...name].length>200)){error.textContent='안건 제목은 1~200자로 입력해 주세요.';return;}
+      void commit(r,row,row?(edit?'update':'enqueue'):'import',row?{
+        title:name,category:form.elements.category.value,
+        annex:selected.filter(x=>!x.pdf).map(x=>x.key),pdf:selected.filter(x=>x.pdf).map(x=>x.pdf)
+      }:selected.map(x=>x.queue),error);
+    };
+    dialog.replaceChildren(form);dialog.showModal();
+  }
+  async function commit(r,row,action,values={},errorBox){
+    if(!ready(r)||mutating||state.loading)return;
+    const importing=action==='import';
+    if(importing&&(locked()||hasUnsavedPacketChanges())){close();showToast('안건의 잠금 상태와 저장 여부를 확인해 주세요.');return;}
+    mutating=true;
+    dialog.querySelectorAll('button,input,select').forEach(el=>el.disabled=true);
+    let issue='';
+    try{
+      const {error,data}=await (importing
+        ?supabase.rpc('erp_assembly_queue_import',{p_target_package_id:r.id,p_queue_ids:values})
+        :supabase.rpc('erp_board_assembly_queue_manage',{p_action:action,p_payload:{
+          package:r.id,agenda:row.agenda,queue:row.queue,...values
+        }}));
+      if(!ready(r))return;
+      if(error||!data)throw error||Error();
+      if(importing){
+        if(!Array.isArray(data.rows))throw Error();
+        state.agendas=agendaTypes(data.rows,state.current.assembly_booklet_data);
+        if(data.files)state.pdfAttachments=data.files;
+        r.data.rows=r.data.rows.filter(x=>!values.includes(x.queue));
+        r.data.imported.push(...data.agendas);
+        renderAgendaList();
+        syncSavedMeetingProgress({agendaReady:true});
+        if(documentsSection)refreshAutoDrafts({render:false});
+      }else{
+        row.status=action==='cancel'?'cancelled':'queued';
+        row.queue=data.id;
+        if(action!=='cancel')Object.assign(row,values,{assembly_title:values.title,title:state.agendas.find(a=>a.id===row.agenda)?.title||row.title});
+      }
+      r.error=false;close();
+      if(importing){
+        const index=state.agendas.findIndex(a=>a.id===data.agendas[0]);
+        const target=$('agendaList').children[index]?.querySelector('summary');
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:'center'});
+      }
+      showToast(({enqueue:'총회 상정 대기로 보냈습니다.',update:'대기 내용을 수정했습니다.',cancel:'상정 대기를 취소했습니다.',import:'총회 안건을 불러왔습니다.'})[action]);
+    }catch(err){
+      if(!ready(r))return;
+      const code=String(err?.message||'');
+      issue=code.includes('PRIVATE_ANNEX')?'별첨의 공개 상태가 바뀌었습니다. 목록을 다시 확인해 주세요.':
+        code.includes('MEETING_AGENDA_LOCKED')?'총회 안건이 잠겼습니다.':
+        code.includes('ALREADY_PUBLISHED')?'이미 게시된 규정입니다.':
+        code.includes('INELIGIBLE')?'확정된 이사회 의결을 확인해 주세요.':
+        '처리 결과를 확인하지 못했습니다. 대기 안건을 다시 확인해 주세요.';
+      r.error=true;
+      if(errorBox&&dialog.open)errorBox.textContent=issue;else showToast(issue);
+    }finally{
+      if(current(r)){
+        mutating=false;
+        dialog.querySelectorAll('button,input,select').forEach(el=>el.disabled=false);
+        draw();
+      }
+    }
+  }
+  dialog.addEventListener('cancel',event=>{event.preventDefault();if(!mutating)close();});
+  return {read,reset,draw,imported:id=>active?.data?.imported?.includes(id),
+    removed:rows=>active?.data?.imported?.some(id=>!rows.some(a=>a.id===id))};
+}
+const assemblyInbox=createAssemblyInbox();
+
 function renderAgendaList(openIndex) {
   drawAssemblyBase();
   const container = $('agendaList');
@@ -2068,6 +2283,7 @@ function renderAgendaList(openIndex) {
     openIndex=container.querySelector('details[open]')?.dataset.agendaIndex;
   }
   if (!state.agendas.length) {
+    assemblyInbox.draw();
     container.innerHTML = '<div class="empty">등록된 안건이 없습니다.<br>보고·의결·논의할 안건을 추가해 주세요.</div>';
     return;
   }
@@ -2128,6 +2344,7 @@ function renderBoardAgendaPrivacy(row){
 }
 
 function renderAgendaLock() {
+  assemblyInbox.draw();
   const known = !!state.agendaLock, locked = !known || state.agendaLock.locked;
   const boardReview = locked && state.current?.meeting_type === 'BOARD' && state.agendaLock?.board_plan_review;
   const boardEditable = boardReview && !['FINAL','CANCELLED'].includes(state.current.status) && !state.current.published_minute_id;
@@ -2193,6 +2410,7 @@ function collectAgendasFromDom() {
     const value = (name) => card.querySelector(`[data-field="${name}"]`)?.value.trim() ?? String(row[name] || '');
     return {
       ...(row.id ? { id: row.id } : {}),
+      ...(Array.isArray(row.assembly_board_annexes)?{assembly_board_annexes:row.assembly_board_annexes}:{}),
       ...(row.previous_board_source&&value('agenda_kind')==='REPORT'?{previous_board_source:row.previous_board_source}:{}),
       agenda_kind: value('agenda_kind') || 'DECISION',
       title: state.agendaLock?.locked && state.agendaLock?.board_plan_review ? String(row.title ?? '') : value('title'),
@@ -4243,6 +4461,11 @@ async function saveAgendas({ quiet = false } = {}) {
   if(error?.message==='BOARD_SOURCE_CHANGED')throw Error('전차 의사록이 바뀌었습니다. 전차 의사록을 다시 불러와 주세요.');
   if(error?.message==='BOARD_SOURCE_DUPLICATE')throw Error('전차 의사록 보고가 중복되었습니다. 안건을 확인해 주세요.');
   if (error) throw error;
+  if(assemblyInbox.removed(data||[])){
+    assemblyInbox.read(state.current,true);
+    documentsSection='';
+    state.pdfAttachments=[];
+  }
   state.agendas = (data || []).map((a,i)=>({...a,assembly_decision_type:agendas[i]?.assembly_decision_type||''}));
   if (state.current.meeting_type === 'GENERAL_ASSEMBLY') {
     const bookletData = state.current.assembly_kind === 'EXTRAORDINARY' ? {...state.current.assembly_booklet_data} : collectAssemblyBookletData();
@@ -5308,6 +5531,9 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
   const current=()=>meetingDetailRead===request&&request.revision===meetingDetailRevision
     &&request.owner===meetingDetailOwner()&&!window.frameElement?.hidden&&!document.hidden;
   meetingDetailRead=request;
+  assemblyInbox.reset();
+  const needsInbox=section==='agenda'||(section==='full'&&!guidedStage());
+  if(needsInbox)assemblyInbox.read(state.packages.find(x=>x.id===id));
   setMeetingDetailStatus('회의를 불러오고 있어요…');
   setBusy(true);
   request.promise=(async()=>{
@@ -5337,6 +5563,10 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
       documentEditStates.clear();
     }
     state.current = data.package;
+    if(needsInbox) {
+      if(data.package.meeting_type==='BOARD'&&data.package.minute_closed===false)assemblyInbox.reset();
+      else assemblyInbox.read(data.package);
+    }
     documentEditEpoch++;
     documentSavedRows.clear();
     state.agendaLock = data.agendaLock;
@@ -5557,6 +5787,7 @@ function switchStep(step) {
   }
   if(step!=='audit'&&$('auditPacketPreview').open)$('auditPacketPreview').close();
   const pending=pendingSection(step);
+  if(step==='agendas'&&state.current)assemblyInbox.read(state.current);
   renderEditorHeader();
   document.querySelectorAll('.step-tab').forEach(button => button.classList.toggle('active', button.dataset.step === step));
   document.querySelectorAll('.step-panel').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === step&&!pending));
@@ -5711,7 +5942,10 @@ async function handleAgendaAction(button) {
   let nextIndex=index;
   if (action === 'delete') {
     const owner=pdfActionOwner();
-    if (!(await window.CoopDialog.confirm('이 안건을 목록에서 뺄까요? 저장을 누르면 삭제가 확정됩니다.'))) return;
+    const copied=assemblyInbox.imported(card.dataset.agendaId)||Array.isArray(state.agendas[index]?.assembly_board_annexes);
+    if (!(await window.CoopDialog.confirm(copied
+      ?'삭제하면 함께 복사된 별첨이 정리되고 이 안건은 이사회 총회 상정 대기함으로 되돌아갑니다.'
+      :'이 안건을 목록에서 뺄까요? 저장을 누르면 삭제가 확정됩니다.'))) return;
     if(!pdfActionStillCurrent(owner)||!card.isConnected||!state.agendaLock||state.agendaLock.locked)return;
     state.agendas=collectAgendasFromDom();
     state.agendas.splice(index, 1);
@@ -6344,6 +6578,7 @@ function bindMeetingLifecycle() {
     }else {if(pendingSection(state.currentStep))switchStep(state.currentStep);void refreshDocumentEditState();scheduleMeetingPdfWarm();}
   }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
   window.addEventListener('pagehide',()=>{
+    assemblyInbox.reset();
     resetMeetingHeaderDetails();
     invalidateMeetingPdfContext();
     cancelMeetingPickerRead('회의 목록 조회가 중단되었습니다.');
@@ -6351,6 +6586,7 @@ function bindMeetingLifecycle() {
   });
   window.addEventListener('beforeunload',invalidateMeetingPdfContext);
   window.addEventListener('pageshow',event=>{
+    if(event.persisted&&meetingEntryReady&&state.currentStep==='agendas')assemblyInbox.read(state.current);
     if(event.persisted&&meetingEntryReady&&!guidedRoute())$('meetingPicker').hidden=false;
   });
 }

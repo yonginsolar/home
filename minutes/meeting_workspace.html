@@ -21,8 +21,9 @@
   <link rel="stylesheet" href="/minutes/meeting_workflow_manual_v12.css" integrity="sha384-aFkdOAcaw9wKXdPCXctLVyVLGsUPFzy9k+GYiR0bEFtejSTzzKjdPcqN+PAuUC/v" crossorigin="anonymous">
   <!-- Load the shared mount before this page can finish its permission check. -->
   <script src="/minutes/meeting_workflow_manual_v12_labels.js?v=20261206-filing-close-1" integrity="sha384-vcCQVZ8Tu/BB8Cbby10CtH0a2kKh3as8VoZPr9/ODS0eM091f0NT1eEpXHqBI408" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.18.6 | meeting_workspace.html');</script>
-  <link rel="modulepreload" href="./MeetingPackageService_v196_workspace.js?v=cf-765c1dcbd86c748b53a1cdfe17f08160" integrity="sha384-1zo2t0p5o6094KarN+JmWwhWwplEecuLPhxQYkToCM+hAeCLMapxEixX1O/8wLba" crossorigin="anonymous">
+  <script>console.log('[Version] v1.19.0 | meeting_workspace.html');</script>
+  <link rel="modulepreload" href="./meeting_templates_v1_11.js?v=cf-fbb343871200f6f728530c8c8a26791d" integrity="sha384-4C4H+kh9y9HG+Sg2NqlG4+y02tl8S2J4nwLraK9YApz3vhgvZfNbxMRdhi1djmFM" crossorigin="anonymous">
+  <link rel="modulepreload" href="./MeetingPackageService_v196_workspace.js?v=cf-f6d980d795dbdadd94f7d55faade0174" integrity="sha384-cpSxxFLb4ktvfUjiA7Fo7aCVxhSwplqBtKuKdt7mLDrx9SoY8KjJWjoeOt3QXDF1" crossorigin="anonymous">
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
@@ -34,6 +35,22 @@
     #meetingDetailStatus{margin-bottom:12px;line-height:1.6;overflow-wrap:anywhere}
     body[data-guided-stage] .step-tabs{display:none}
     .board-privacy-fields{grid-column:1/-1;min-width:0}
+    .ba-actions:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;margin-block:8px}
+    .ba-actions .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%;min-height:40px}
+    .ba-tag{display:inline-block;max-width:100%;padding:5px 10px;border-radius:10px;color:var(--primary,#145744);background:var(--soft,#eff8f4);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+    summary .ba-actions{display:inline-flex;margin:2px 4px}
+    #baDialog{color:inherit;background:var(--card,#fff);border:1px solid var(--line);border-radius:16px;max-width:calc(100vw - 24px);width:520px;max-height:90dvh;padding:0;box-sizing:border-box}
+    #baDialog::backdrop{background:rgba(15,23,42,.5)}
+    #baDialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0;padding:18px}
+    #baDialog h2{font-size:20px;line-height:1.45;margin:0}
+    #baDialog :is(select,input:not([type=checkbox])){font-size:16px;width:100%;box-sizing:border-box;min-height:44px}
+    #baDialog .ba-actions{justify-content:flex-end;position:sticky;bottom:0;background:var(--card,#fff);margin:0;padding-block:6px}
+    #baDialog [role=alert]{color:var(--danger,#ad2831);margin:0}
+    #baDialog [role=alert]:empty{display:none}
+    .ba-options{padding:0;margin:0;min-width:0;border:none}
+    .ba-options label{display:flex;align-items:flex-start;gap:10px;padding:12px 0;overflow-wrap:anywhere;line-height:1.45;border-bottom:1px solid var(--line);cursor:pointer}
+    .ba-options input[type=checkbox]{width:20px;height:20px;flex:0 0 20px;margin:2px;accent-color:var(--primary,#145744)}
+    .ba-options small{display:block;margin-top:4px;white-space:pre-line;font-weight:400;line-height:1.55}
     .board-privacy-options:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,224px),1fr));gap:8px;margin-block-start:8px;margin-inline-start:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft,var(--card))}
     .board-privacy-options label{margin:0}
     .board-agenda-scenario-notes{grid-column:1/-1;min-width:0}
@@ -742,6 +759,7 @@
               <button type="button" class="btn" id="loadPriorBoardMinute" aria-describedby="priorBoardMessage">전차 의사록 불러오기</button>
               <span id="priorBoardMessage" role="status"></span>
             </div>
+            <div id="baControls" class="ba-actions" hidden></div>
             <div id="agendaList"></div>
             <button type="button" class="btn" id="addAgendaButton">+ 안건 추가</button>
             <div class="bottom-actions"><button type="button" class="btn btn-primary" id="saveAgendasButton">안건·자료집 입력 저장</button><button type="button" class="btn btn-primary" id="confirmAssemblyAgendas" hidden>안건 확인하고 소집 공문 열기</button></div>
@@ -958,6 +976,7 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v2.js?v=cf-3c8b0d7a771801b5923521bbdbe522df" integrity="sha384-EVB86RaM40Q0ix9YU8YvvHqIOwh4wZRsW+GOEZH6db3gFar2SzbaUJsnlLdcw8Z4" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v23.js?v=cf-754a7aa40a4cec9f5f3a5ae1f99b7eab" integrity="sha384-Hi5ycQOz3KMTrq6tNGKliIuOcX/Txd3xbkK8xi/V6Kd0RiNeNFNt53xTJiFy5/Rz" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v23.js?v=cf-122a2a41ba912150f90d96876c1e4d73" integrity="sha384-8MiPRXnTW+6W8XAsZXcJEH9fEEwpENAr3V4jFVLKI20QX+CfVNE3W3KKBE3P/erz" crossorigin="anonymous"></script>
+  <dialog id="baDialog" aria-labelledby="baTitle"></dialog>
 </body>
 </html>
