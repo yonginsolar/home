@@ -1125,6 +1125,8 @@ function retryMemberRosterRead() {
     return fetchMembers({ retry: true });
 }
 function clearMemberRosterRows() {
+    const summary=document.getElementById('stakeholderSummary');
+    if(summary){++stakeTicket;summary.open=false;summary.querySelector('div').replaceChildren();}
     document.getElementById('memberListBody')?.replaceChildren();
     document.getElementById('memberListPagination')?.style.setProperty('display','none','important');
     const meta = document.getElementById('memberListMeta');
@@ -2088,7 +2090,7 @@ function buildMemberExportRows(records, options = {}) {
 
 function resetMemberCreateForm() {
 const defaults = {
-    'create-member-type': '개인',
+    'create-member-type': '개인','create-stakeholder':'',
     'create-personal-name': '',
     'create-personal-email': '',
     'create-personal-phone': '',
@@ -2429,6 +2431,7 @@ const payload = {
     p_member_type: memberType,
     p_status: document.getElementById('create-status')?.value || '정상',
     p_address: address || null,
+    ...(stakeholderOn()?{p_stakeholder_type:document.getElementById('create-stakeholder').value||null}:{}),
     p_join_category: (document.getElementById('create-join-category')?.value || '').trim() || '일반',
     p_admin_memo: (document.getElementById('create-admin-memo')?.value || '').trim() || null,
     p_rrn: isGroup ? null : rrn,
@@ -2481,6 +2484,83 @@ if (input && (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount <= 0
 return registerOrCheckMember(state,store,null,{p_member:payload,p_date:date || null,p_amount:amount});
 }
 
+const stakeholderNames=Object.freeze({producer:'생산자',consumer:'소비자',employee:'직원',volunteer:'자원봉사자',sponsor:'후원자'});
+const stakeholderOn=()=>g_adminMemberRuntime?.use_stakeholder_types===true;
+function stakeholderCode(value){
+ const v=String(value??'').trim();
+ return Object.keys(stakeholderNames).find(k=>k===v.toLowerCase()||stakeholderNames[k]===v)||'';
+}
+function syncStakeholderUI(){
+ const enabled=stakeholderOn();
+ for(const el of document.querySelectorAll('[data-stakeholder]')){
+  el.hidden=!enabled;
+  const s=el.querySelector('select');
+  if(s&&!enabled)s.value='';
+  if(!s||!enabled||s.options.length>1)continue;
+  for(const [code,name] of Object.entries(stakeholderNames))s.add(new Option(name,code));
+  if(s.id==='filter-stakeholder')s.add(new Option('미분류','none'));
+ }
+ const summary=document.getElementById('stakeholderSummary');
+ if(summary){summary.open=false;summary.querySelector('div').replaceChildren();}
+}
+let stakeTicket=0;
+async function readStakeSummary(box){
+ if(!box.open||!stakeholderOn()||document.hidden)return;
+ const target=box.querySelector('div'),owner=g_adminMemberRuntime,user=adminCertificateAuthId,t=++stakeTicket;
+ const live=()=>t===stakeTicket&&owner===g_adminMemberRuntime&&user===adminCertificateAuthId&&box.open&&stakeholderOn();
+ target.textContent='확인 중…';
+ try{
+   const {data,error}=await window.ERPReadDeadline.run(signal=>_supabase.rpc('erp_member_stakeholder_summary').abortSignal(signal));
+   if(!live())return;
+   if(error||!data)throw Error();
+   const rows=[['유형','정상 조합원','비율','납입 출자금']];
+   for(const [k,name] of Object.entries({...stakeholderNames,none:'미분류'})){
+     const item=data[k];if(item?.n==null||item.capital==null)throw Error();
+     rows.push([name,item.n+'명',item.pct+'%',Number(item.capital).toLocaleString('ko-KR')+'원']);
+   }
+   const table=document.createElement('table');table.className='table table-sm small';
+   for(const row of rows){const tr=table.insertRow();row.forEach(s=>tr.insertCell().textContent=s);}
+   const copy=document.createElement('button');copy.className='btn btn-sm btn-outline-primary';copy.type='button';copy.textContent='현황 복사';
+   copy.onclick=async()=>{if(live())try{await navigator.clipboard.writeText(rows.map(r=>r.join('\t')).join('\n'));copy.textContent='복사됨';}catch{copy.textContent='표를 선택해 복사해 주세요.'}};
+   target.replaceChildren(table,copy);
+ }catch{if(live())target.textContent='유형별 현황을 불러오지 못했습니다. 다시 열어 주세요.';}
+}
+// Retain Excel's existing formats and validations; only extend the member sheet.
+async function downloadStakeTemplate(a,current){
+ try{
+   const [resp]=await Promise.all([fetch(a.href,{credentials:'same-origin'}),window.AdminMemberAssets.ensureSpreadsheet()]);
+   if(!resp.ok)throw Error();
+   const z=XLSX.CFB, zip=z.read(new Uint8Array(await resp.arrayBuffer()),{type:'array'});
+   const part=z.find(zip,'/xl/worksheets/sheet1.xml');
+   const doc=new DOMParser().parseFromString(new TextDecoder().decode(part.content),'application/xml');
+   const row=doc.querySelector('sheetData row'),last=row.lastElementChild;
+   const col=XLSX.utils.decode_cell(last.getAttribute('r')).c+1;
+   const letter=XLSX.utils.encode_col(col),cell=last.cloneNode(false);
+   const node=name=>doc.createElementNS(row.namespaceURI,name);
+   cell.setAttribute('r',letter+'1');cell.setAttribute('t','inlineStr');
+   const value=node('is'),label=node('t');label.textContent='이해관계자유형';value.append(label);cell.append(value);row.append(cell);
+   const dim=doc.querySelector('dimension');
+   if(dim)dim.setAttribute('ref','A1:'+letter+'501');
+   const cols=doc.querySelector('cols');
+   if(cols){const c=node('col');for(const [k,v] of Object.entries({min:col+1,max:col+1,width:22,customWidth:1}))c.setAttribute(k,String(v));cols.append(c);}
+   const validations=doc.querySelector('dataValidations')||node('dataValidations');
+   if(!validations.parentNode)doc.documentElement.insertBefore(validations,doc.querySelector('pageMargins'));
+   {
+     const validation=validations.firstElementChild?.cloneNode(true)||node('dataValidation');
+     if(!validation.firstElementChild){validation.setAttribute('type','list');validation.setAttribute('allowBlank','1');validation.append(node('formula1'));}
+     validation.setAttribute('sqref',letter+'2:'+letter+'501');
+     validation.querySelector('formula1').textContent='"'+Object.values(stakeholderNames).join(',')+'"';
+     validations.append(validation);validations.setAttribute('count',String(validations.children.length));
+   }
+   // Keep sheet text lossless through the deployed reader's inline string decoder.
+   const xml=new XMLSerializer().serializeToString(doc).replace(/이해관계자유형/g,s=>Array.from(s,c=>'&#'+c.codePointAt(0)+';').join(''));
+   part.content=new TextEncoder().encode(xml);part.size=part.content.length;
+   const blob=new Blob([z.write(zip,{type:'array',fileType:'zip',compression:true})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+   if(!current()||!stakeholderOn())return;
+   const url=URL.createObjectURL(blob);a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }catch{if(current())myAlert('양식을 불러오지 못했습니다. 다시 시도해 주세요.','warning');}
+}
+
 function downloadAdminMemberTemplate(memberOnly, current) {
     if (!current() || !capitalImportContext().allowed || window.frameElement?.hidden) return;
     const suffix = canManageHcrecReferralWorkspace() ? '_referrals' : '';
@@ -2488,6 +2568,7 @@ function downloadAdminMemberTemplate(memberOnly, current) {
     const a = document.createElement('a');
     a.href = new URL('../assets/templates/' + name + '_v2' + suffix + '.xlsx', document.baseURI).href;
     a.download = memberOnly ? '조합원_등록_양식.xlsx' : '회원_출자금_계좌정보_통합양식.xlsx';
+    if(stakeholderOn())return downloadStakeTemplate(a,current);
     a.click();
 }
 
@@ -2569,7 +2650,7 @@ const identifierDisplay = isGroup
   : maskRrnDisplay(rrn);
 const normalized = {
   rowNo: Number.isInteger(row.__rowNum__) ? row.__rowNum__ + 1 : index + 2,
-  source_row: { ...row },
+  source_row: { ...row },stakeholder_type:stakeholderCode(pick('이해관계자유형','stakeholder_type')),
   name,
   email: String(pick('이메일', 'email')).trim(),
   phone: normalizeMemberImportPhone(phoneRaw),
@@ -2601,6 +2682,7 @@ if (String(referrerRaw).trim()) {
 }
 if (!normalized.name) errors.push(isGroup ? '단체명 누락' : '이름 누락');
 if (normalized.email && (normalized.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized.email))) errors.push('이메일 형식 오류');
+if(pick('이해관계자유형','stakeholder_type')&&(!stakeholderOn()||!normalized.stakeholder_type))errors.push('이해관계자 유형을 확인해 주세요.');
 if (!normalized.member_type) errors.push('유형 누락');
 else if (!['개인', '단체'].includes(normalized.member_type)) errors.push('유형 오류');
 if (normalized.status && !['정상', '승인대기', '탈퇴', '제명'].includes(normalized.status)) errors.push('상태 오류');
@@ -2831,6 +2913,7 @@ if (failedRows.length === 0) {
 }
 
 const rows = failedRows.map((row) => ({
+  ...(stakeholderOn()?{'이해관계자유형':row.source_row?.['이해관계자유형']||''}:{}),
   유형: row.source_row?.['유형'] ?? row.member_type ?? '',
   이름: row.source_row?.['이름'] ?? row.name ?? '',
   단체명: row.source_row?.['단체명'] ?? '',
@@ -2972,6 +3055,7 @@ return recheckMemberImportRows(state, ++state.revision);
 
 function memberImportPayload(rows) {
 return rows.map(row => ({
+    ...(row.stakeholder_type?{stakeholder_type:row.stakeholder_type}:{}),
     row_no:row.rowNo, name:row.name, email:row.email, phone:row.phone || null,
     birth_date:row.birth_date || null, member_type:row.member_type, status:row.status || null,
     address:row.address || null, member_id:row.member_id || null, join_category:row.join_category || null,
@@ -7848,6 +7932,7 @@ function applyAdminMemberRuntimeUi(runtime) {
 if (g_adminMemberRuntime !== runtime) cancelMemberExportPreparation();
 const oldInformationScope = g_adminMemberRuntime?.coop_id;
 g_adminMemberRuntime = runtime && typeof runtime === 'object' ? runtime : null;
+syncStakeholderUI();
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id) {
     clearAdminSiteReadAccess();
     cancelAdminSiteListReads();
@@ -8540,6 +8625,7 @@ function memberRosterFilterLabels() {
     const status=document.getElementById('filter-status'), type=document.getElementById('filter-type');
     return [
         status?.value && status.value!=='all' ? status.selectedOptions[0]?.textContent.trim() : '',
+        stakeholderOn()&&document.getElementById('filter-stakeholder')?.value?document.getElementById('filter-stakeholder').selectedOptions[0].text:'',
         type?.value && type.value!=='all' ? type.selectedOptions[0]?.textContent.trim() : '',
         document.getElementById('search-keyword')?.value.trim() ? '검색어' : ''
     ].filter(Boolean);
@@ -8553,7 +8639,7 @@ function syncMemberRosterFilterSummary() {
 }
 function resetMemberRosterFilters() {
     if(!canAccessAdminMemberTab('members')||!document.getElementById('tab-members')?.classList.contains('active'))return;
-    for(const [id,value] of [['filter-status','all'],['filter-type','all'],['search-keyword','']]){
+    for(const [id,value] of [['filter-status','all'],['filter-type','all'],['filter-stakeholder',''],['search-keyword','']]){
         const node=document.getElementById(id);
         if(node)node.value=value;
     }
@@ -8725,6 +8811,7 @@ async function fetchMembers(options = {}) {
     const params = {
             p_keyword: keyword || null,
             p_status: status === 'all' ? null : status,
+            ...(stakeholderOn()?{p_stakeholder_type:$('filter-stakeholder').value||null}:{}),
             p_member_type: type === 'all' ? null : type,
             p_sort: sort,
             p_page: page,
@@ -8746,7 +8833,7 @@ async function fetchMembers(options = {}) {
                 read.controller.abort();
             }, 15000);
         });
-        const request=window.ERPReadDeadline.initialRead(()=>_supabase.rpc('get_admin_member_page_v3',params),
+        const request=window.ERPReadDeadline.initialRead(()=>_supabase.rpc(stakeholderOn()?'get_admin_member_page_v4':'get_admin_member_page_v3',params),
             read.controller.signal,()=>isCurrentMemberRosterRead(read));
         const [{data,error,status}]=await Promise.race([
             Promise.all([request,window.AdminMemberAssets.ensureFeature('roster')]),deadline
@@ -8892,7 +8979,7 @@ function renderMemberTable(list) {
     return `
       <tr onclick="openMemberDetail(decodeURIComponent('${safeKey}'))" style="cursor: pointer;">
         <td>${startIndex + idx + 1}</td>
-        <td>${escapeHtml(type)}</td>
+        <td>${escapeHtml(type)}${stakeholderOn()?'<br><span class="badge text-bg-light">'+escapeHtml(stakeholderNames[m.stakeholder_type]||'미분류')+'</span>':''}</td>
         <td class="text-start">
           <div class="fw-bold">${escapeHtml(name)}</div>
           ${preferredNameHtml}
@@ -10363,6 +10450,7 @@ function memberBasicPatch(state, updates) {
     const changes = {}, expected = {member_type:state.server.member_type || '개인'};
     const fields = {name:['md-name','p_name'],phone:['md-phone','p_phone'],email:['md-email','p_email'],
         bank_name:['md-bank-name','p_bank_name'],account_holder:['md-bank-owner','p_bank_owner'],status:['md-status','p_status'],
+        ...(stakeholderOn()?{stakeholder_type:['md-stakeholder','p_stakeholder_type']}:{}),
         member_type:['md-type','p_member_type'],admin_memo:['md-memo','p_admin_memo'],corp_number:['md-corp-num','p_corp_number'],
         business_number:['md-biz-num','p_business_number'],representative_name:['md-representative-name','p_representative_name'],
         contact_name:['md-contact-name','p_contact_name'],contact_position:['md-contact-position','p_contact_position'],
@@ -10404,7 +10492,7 @@ function memberManualBadgePatch(state) {
 
 function memberBasicServerSnapshot(submitted, member) {
     const fields = {'md-name':'name','md-phone':'phone','md-email':'email','md-email-original':'email','md-status':'status',
-        'md-type':'member_type','md-addr':'address','md-memo':'admin_memo','md-bank-name':'bank_name','md-bank-owner':'account_holder',
+        'md-type':'member_type','md-stakeholder':'stakeholder_type','md-addr':'address','md-memo':'admin_memo','md-bank-name':'bank_name','md-bank-owner':'account_holder',
         'md-bank-account':'account_num_display','md-corp-num':'corp_number','md-biz-num':'business_number','md-representative-name':'representative_name',
         'md-contact-name':'contact_name','md-contact-position':'contact_position','md-preferred-name':'preferred_name',
         'md-preferred-name-position':'preferred_name_position','md-join-date':'join_date','md-join-category':'join_category'};
@@ -11151,6 +11239,7 @@ async function openMemberDetail(id, entryIsCurrent = null) {
             myAlert('보호자 정보를 불러오지 못했습니다. 상세 화면을 다시 열어 주세요.','warning');
     });
     document.getElementById('md-type').value = typeStr;
+    document.getElementById('md-stakeholder').value=stakeholderOn()?m.stakeholder_type||'':'';
     document.getElementById('md-addr').value = m.address || '';
     document.getElementById('md-addr-detail').value = '';
     document.getElementById('md-memo').value = m.admin_memo || '';
@@ -12044,6 +12133,7 @@ async function saveMemberBasic() {
                 p_bank_owner: document.getElementById('md-bank-owner').value,
                 p_bank_account: bankAcc,
                 p_status: document.getElementById('md-status').value || null,
+                ...(stakeholderOn()?{p_stakeholder_type:document.getElementById('md-stakeholder').value||null}:{}),
                 p_member_type: memberType,
                 p_admin_memo: document.getElementById('md-memo').value,
                 p_rrn: (document.getElementById('md-rrn').value || '').trim() || null,

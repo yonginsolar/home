@@ -1475,6 +1475,7 @@
                   <label class="form-label" for="approvalInstructorPaidMonth">강사비 실제 지급월</label>
                   <div class="d-flex flex-wrap gap-2 align-items-center">
                     <input class="form-control w-auto" id="approvalInstructorPaidMonth" type="month">
+                    <button type="button" class="btn btn-outline-primary" onclick="openRegisteredTaxPeople()">강사 신고 정보</button>
                     <button type="button" class="btn btn-outline-primary" id="approvalInstructorTaxRead" onclick="loadApprovalInstructorTax()">지급 확인분 불러오기</button>
                   </div>
                   <div class="small mt-2" id="approvalInstructorTaxStatus" role="status"></div>
@@ -14047,6 +14048,24 @@ function canUseApprovalExpenseSubType(value) {
 } // End of canUseApprovalExpenseSubType
 
 
+let registryLoad;
+async function showInstructorRegistry(options) {
+ if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
+   const js=document.createElement('script');
+   js.src='instructor_registry.js?v=cf-de4541144c295e8138119586884595ce';js.integrity='sha384-7GmZ3OwaMniDe2MZhZ7gn5N+6kxzS7zX0HtCnvL4Zz6cZqcHTnOmWKz0FrM/ltu2';js.crossOrigin='anonymous';
+   js.onload=resolve;js.onerror=reject;document.head.append(js);
+ });
+ try{
+  await registryLoad;
+  if(options.current())window.InstructorRegistry.open({...options,client:_supabase});
+ }catch{
+  registryLoad=null;
+  if(options.current())alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');
+ }
+}
+function openRegisteredTaxPeople(){
+    showInstructorRegistry({mode:'tax',current:()=>permissionSet.has('accounting.edit')&&approvalInstructorMode()==='강사비 원천세'&&!window.frameElement?.hidden});
+}
 let approvalInstructorWork=null, approvalInstructorBatchRead=null, approvalInstructorCalculatorRead=null, approvalInstructorTaxRead=null;
 const approvalInstructorReceiptIds=new WeakMap();
 function approvalInstructorAvailable() {
@@ -14156,7 +14175,7 @@ async function readApprovalInstructorEducation(current) {
     return data.events.filter(e=>e?.event_type==='EDUCATION').map(e=>({
         id:String(e.id||''),title:validText(e.title,200),at:asKst(e.starts_at),
         place:[validText(e.location,200),validText(e.education_address_detail,200)].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(' ').slice(0,200),
-        instructor:validText(e.instructor,100)
+        instructor:validText(e.instructor,100),teacher:e.teacher||null
     })).filter(e=>e.id&&e.title&&e.at).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100);
 }
 
@@ -14244,7 +14263,7 @@ async function openApprovalInstructorBatch() {
     if(s.widget)return;
     host.textContent='강사비 입력을 준비하고 있습니다…';
     if(!window.ApprovalInstructorBatch&&!approvalInstructorBatchRead)approvalInstructorBatchRead=loadApprovalFeatureScript(
-        'approval_instructor_batch_v3.js','sha384-edjPbRx0AE2VZxcIKsop5cUxyTvjThqJ+cERGGq6/Z0cb2YdSyr6kiTMbLBZXVpJ',()=>!!window.ApprovalInstructorBatch)
+        'approval_instructor_batch_v4.js?v=cf-f4be0fccc4927b8a9e948b5078d32650','sha384-EBh4loTS9uzsD2Yh0w4EpgFMMVOqqQ2c9slDtvhJfs0qtYnUhlCc6J0dpHkpII9U',()=>!!window.ApprovalInstructorBatch)
         .finally(()=>{approvalInstructorBatchRead=null;});
     try{
         await Promise.all([loadApprovalInstructorCalculator(),approvalInstructorBatchRead]);
@@ -14253,6 +14272,7 @@ async function openApprovalInstructorBatch() {
             && activeApprovalTab==='draft'&&!window.frameElement?.hidden&&!s.upload&&!approvalDraftSaving&&!approvalSubmitAttempt;
         if(!s.batchId)s.batchId=crypto.randomUUID();
         s.widget=window.ApprovalInstructorBatch.mount(host,{current,calculate:window.ApprovalInstructorFee.calculate,raw:ERPNumberInput.raw,
+            pickTeacher:onSelect=>showInstructorRegistry({current,mode:'fee',onSelect}),
             loadEducation:()=>readApprovalInstructorEducation(current),onChange(){
             if(s!==approvalInstructorWork)return;
             setApprovalInstructorAmount(true);
@@ -14349,7 +14369,7 @@ async function prepareApprovalInstructorEvidence(requireReady) {
         && activeApprovalTab==='draft'&&!window.frameElement?.hidden&&shape===JSON.stringify(s.widget.snapshot());
     if(requireReady) {
         window.ApprovalInstructorBatch.collect(draft,{calculate:window.ApprovalInstructorFee.calculate,raw:ERPNumberInput.raw,requireEvidence:false});
-        if(draft.payees.some(p=>['identity','bank'].some(kind=>!p[kind]&&!files.has(p.id+':'+kind))))
+        if(draft.payees.some(p=>!p.instructor_id&&['identity','bank'].some(kind=>!p[kind]&&!files.has(p.id+':'+kind))))
             throw Error('강사마다 신분증과 계좌사본을 추가해 주세요.');
     }
     if(!files.size)return;
@@ -23555,6 +23575,12 @@ async function mountApprovalInstructorDetail(host,doc,current) {
             const row=el('div','','border-top pt-2 pb-2');
             const payeeTotal=batch.cases.filter(c=>c.payee_id===p.id).reduce((sum,c)=>sum+Number(c.net),0);
             row.append(el('div',p.name+' · 실지급 '+formatMoney(payeeTotal)+'원','fw-semibold mb-1'));
+            if(p.instructor_id&&canBook()){
+                const detail=el('button','지급 계좌 확인','btn btn-sm btn-outline-secondary me-2');
+                detail.type='button';
+                detail.onclick=()=>showInstructorRegistry({current:canBook,mode:'detail',teacher:{id:p.instructor_id,name:p.name},approvalId:doc.id,reason:'강사비 지급'});
+                row.append(detail);
+            }
             for(const f of files){
                 const label=f.kind==='identity'?'신분증':'계좌사본';
                 const button=el('button',label+' 내려받기','btn btn-sm btn-outline-secondary me-2');

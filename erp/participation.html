@@ -351,6 +351,7 @@
         </select>
         <input data-erp-query-control type="search" class="form-control" id="eventSearch" aria-label="교육·회의 목록 검색" placeholder="교육명·장소·외부 참가자 검색">
         <button type="button" class="btn btn-outline-secondary" id="educationDeleteReviewsBtn" hidden>교육 삭제 요청</button>
+        <button type="button" class="btn btn-outline-secondary" id="eduRoster" hidden>강사 명부</button>
         <button type="button" class="btn btn-primary" id="newEventBtn" disabled>신규 교육 입력</button>
       </div>
       <div id="participationListStatus" class="empty-state" hidden>
@@ -595,8 +596,9 @@
               <input type="text" class="form-control" id="educationAddressDetail" maxlength="200">
             </div>
             <div class="col-12 d-none" id="educationRegistrationOptions">
+              <div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-primary" id="eduPick" hidden>등록된 강사 선택</button><button type="button" class="btn btn-sm btn-outline-secondary" id="eduInvite" hidden>강사 등록 링크 발급</button></div>
               <label class="form-label fw-bold" for="educationInstructorProfile">강사 프로필</label>
-              <textarea class="form-control" id="educationInstructorProfile" rows="3" maxlength="1500"></textarea>
+              <textarea class="form-control" id="educationInstructorProfile" rows="3" maxlength="2000"></textarea>
               <div class="form-check form-switch mt-3">
                 <input type="checkbox" class="form-check-input" id="educationGuestRegistration" role="switch">
                 <label class="form-check-label" for="educationGuestRegistration">비조합원 신청 가능</label>
@@ -984,6 +986,46 @@
     let educationTemplateRevision = 0, participationCoopName = '';
     let participationListReady = false, participationListRequest = null;
     let educationInstructorAllowed=false;
+    let registryLoad;
+async function showInstructorRegistry(options) {
+ if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
+   const js=document.createElement('script');
+   js.src='instructor_registry.js?v=cf-de4541144c295e8138119586884595ce';js.integrity='sha384-7GmZ3OwaMniDe2MZhZ7gn5N+6kxzS7zX0HtCnvL4Zz6cZqcHTnOmWKz0FrM/ltu2';js.crossOrigin='anonymous';
+   js.onload=resolve;js.onerror=reject;document.head.append(js);
+ });
+ try{
+  await registryLoad;
+  if(options.current())window.InstructorRegistry.open({...options,client:_supabase});
+ }catch{
+  registryLoad=null;
+  if(options.current())alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');
+ }
+}
+
+    function initInstructorRegistry(rights){
+      const enabled=PARTICIPATION_EDUCATION_VIEW&&!PARTICIPATION_COMMITTEE&&!window.ExpoRuntimeBridge
+        && ['education.manage','member.admin','accounting.edit'].some(k=>rights?.includes(k));
+      for(const [id,mode] of [['eduRoster','manage'],['eduPick','choose'],['eduInvite','invite']]){
+        const b=document.getElementById(id);
+        b.hidden=!enabled;
+        b.onclick=()=>{
+          const owner=participationReadOwner,form=formState,field=document.getElementById('eventInstructor');
+          const current=()=>participationReadStillCurrent(owner)&&(mode==='manage'||(form===formState&&!form.saving));
+          showInstructorRegistry({current,mode,finance:rights.includes('accounting.edit'),reason:'등록 정보 확인',
+            eventId:mode==='manage'?null:form.eventId||null,
+            teacher:mode==='invite'&&form.teacher?form.teacher:null,
+            onSelect:mode==='manage'?null:p=>{
+              form.teacher={id:p.id,name:p.name,default_income_rate:p.default_income_rate};
+              field.value=p.name;
+              document.getElementById('educationInstructorProfile').value=p.profile_summary||'';
+              field.dispatchEvent(new Event('input',{bubbles:true}));rememberEventDraft();
+            }});
+        };
+      }
+    }
+    document.addEventListener('input',e=>{
+      if(e.target.id==='eventInstructor'&&formState.teacher?.name!==e.target.value)formState.teacher=null;
+    });
     const educationStageHomes=new Map();
 
     function preferredEducationStage(row) {
@@ -3119,6 +3161,7 @@
           button.classList.remove('d-none');return;
         }
         fields.forEach((field,i)=>{field.value=copied[i];});
+        form.teacher=e.instructor_id?{id:e.instructor_id,name:e.instructor}:null;
         closeEducationPostcode();
         rememberEventDraft();
         status.textContent='양식을 불러왔습니다.';
@@ -3300,6 +3343,7 @@
         document.getElementById('eventLocation').value = event.location || '';
         resetEducationRegistrationOptions(event);
         document.getElementById('educationContent').value = event.education_content || '';
+        formState.teacher=event.instructor_id?{id:event.instructor_id,name:event.instructor}:null;
         document.getElementById('eventInstructor').value = event.instructor || '';
         document.getElementById('materialFiles').value = '';
         document.getElementById('photoFiles').value = '';
@@ -4612,6 +4656,7 @@
             request:formState.requestKey,expected:formState.flowInfo?.revision||null,
             title:values.title,starts_at:localInputToIso(values.startsAt),ends_at:localInputToIso(values.endsAt),
             location:values.location,instructor:values.instructor,education_content:values.educationContent,
+            ...(!PARTICIPATION_COMMITTEE?{instructor_id:formState.teacher?.name===values.instructor?formState.teacher.id:null}:{}),
             options:values.educationOptions
           });
           if(error)throw new Error(error.code==='40001'?'다른 곳에서 수정한 교육입니다. 최신 내용을 확인해 주세요.':error.message);
@@ -5153,6 +5198,7 @@
         verifiedCoop=guard.runtime.coop_id;
         const rights=guard.runtime.effective_permissions;
         participationCoopName=String(guard.runtime.coop_name || '').trim();
+        initInstructorRegistry(rights);
         educationInstructorAllowed=PARTICIPATION_EDUCATION_VIEW && !!verifiedCoop && !window.ExpoRuntimeBridge
           && Array.isArray(rights)
           && ['approval.view','approval.submit','accounting.edit'].every(key=>rights.includes(key));
@@ -5187,6 +5233,7 @@
           dashboardData = {coop_id:null, events:[], sources:[], officials:[]};
           showParticipationListStatus('');
           showLoading(false);
+          window.InstructorRegistry?.close();
           educationInstructorAllowed=false;
           participationCoopName='';
           humanitiesSourceState.enabled=false;humanitiesSourceState.owner='';humanitiesSourceState.revision++;humanitiesSourceState.pending=null;humanitiesImportReadRevision++;renderHumanitiesSourceControls();

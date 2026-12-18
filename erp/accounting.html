@@ -208,7 +208,7 @@
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo_v2.js?v=cf-537fbae37ba0ac178b3d31f799d607fe" integrity="sha384-oPQtxdn1s9jQlFBfSGI3HbqhsL6RWKr/JU1ySiLbp5VdlJUqsOKEqabMR+fsHshs" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_withholding_payment_v1.js?v=cf-8c002d4693cf995c3581c478a713e97d" integrity="sha384-J+nKnFhADKKImEb0S2wFtZB+m9U7hRdNtR5NhM2tD5NsXqGjN8z2rBs9sK7fWqk9" crossorigin="anonymous"></script>
+  <script src="workflow_assets_withholding_payment_v1.js?v=cf-9634d583762af0f388217f949fdbb4a7" integrity="sha384-/s1IaoubuefIcscxqm4iTtnXZOJCFJIUdX/2v4gRyMlXl0bSWvD8p47wFSzAb3Ww" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -3106,6 +3106,21 @@ async function openAccountingWithholdingPayment(trigger,pane) {
     }catch(_){if(active())showAlert('납부 안내를 불러오지 못했습니다. 다시 열어 주세요.');}
     finally{accountingWithholdingPaymentOpening=false;}
 }
+let registryLoad;
+async function showInstructorRegistry(options) {
+ if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
+   const js=document.createElement('script');
+   js.src='instructor_registry.js?v=cf-de4541144c295e8138119586884595ce';js.integrity='sha384-7GmZ3OwaMniDe2MZhZ7gn5N+6kxzS7zX0HtCnvL4Zz6cZqcHTnOmWKz0FrM/ltu2';js.crossOrigin='anonymous';
+   js.onload=resolve;js.onerror=reject;document.head.append(js);
+ });
+ try{
+  await registryLoad;
+  if(options.current())window.InstructorRegistry.open({...options,client:_supabase});
+ }catch{
+  registryLoad=null;
+  if(options.current())alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');
+ }
+}
 async function openAccountingTaxTasks() {
     if (!accountingDataAuthorized || !myInfo?.coop_id || (!canPerform('accounting.view') && !canPerform('accounting.edit'))) return;
     if (accountingTaxController) return accountingTaxController.open();
@@ -3116,6 +3131,7 @@ async function openAccountingTaxTasks() {
         await window.ErpWorkflowAssets.load('accountingTax');
         if(myInfo!==owner || myInfo?.coop_id!==coop || !accountingDataAuthorized)return;
         accountingTaxController=window.AccountingTaxTasks.create({element:panel,client:_supabase,
+          openInstructorTax:()=>showInstructorRegistry({mode:'tax',current:()=>myInfo===owner&&accountingDataAuthorized&&canPerform('accounting.edit')&&document.getElementById('tabTaxes')?.classList.contains('active')&&!window.frameElement?.hidden}),
           openWithholdingPayment:trigger=>openAccountingWithholdingPayment(trigger,'tabTaxes'),getContext:()=>({
             owner:myInfo?.coop_id?JSON.stringify([String(myInfo.auth_user_id||myInfo.id||myInfo.emp_id||''),myInfo.coop_id]):'',coopId:myInfo?.coop_id,
             allowed:accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit')),edit:accountingDataAuthorized&&canPerform('accounting.edit'),

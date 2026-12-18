@@ -25,8 +25,8 @@
     const capitalMatching=Object.freeze({src:new URL('capital_member_matching.js?v=1.0.0',document.baseURI).href,
         integrity:'sha384-hjV/oKOplGPUOFoX+gRmEwXPfWjB7d/5xua0PqlDAv1wuzu5KLpvNS02M2IsN7nO'});
     const memberWorkbook = Object.freeze({
-        src: new URL('member_capital_workbook_v1510.js?v=cf-50360bd1111ede43778862a869d05dff', document.baseURI).href,
-        integrity: 'sha384-x2gAbxyY4nouzVhJlaWIpCOxr3oG4H3iapiQuF6Yr8vnLOjzba2AwtMqGoJs9X9E'
+        src: new URL('member_capital_workbook_v1510.js?v=cf-df1b31f3a07cc03682839efb46447084', document.baseURI).href,
+        integrity: 'sha384-VKnC0lVjDhS/+WV5tEmJEXXXkVmCo3DeTdYzXzhpJZbnlggWnzhxFE+KXnNu8ZsU'
     });
     const memberExcelEntry = Object.freeze({
         src: new URL('member_excel_entry.js?v=1.2.0', document.baseURI).href,

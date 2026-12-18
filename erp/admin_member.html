@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.563';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-e70f26df47f4e2f2c99e7bc6a4d2c4bb" as="script" fetchpriority="high" integrity="sha384-emgCPAYPy3hi7fxop/gKyLQt/YRS4L/kd5XfRvuZsHtl+HD/blZHytJuxLF+9/Nh" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-df22ff6d3093bc12d135f54e0906db41" as="script" fetchpriority="high" integrity="sha384-0prZ6RcnLAD76lrwRC04eKG4ncaCfzpOPpqkS9H2uys3UeWP9/QoPKUxruuvT+md" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -1063,6 +1063,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.563';
                 </select>
             </div>
 
+            <div class="col-6 col-md-3" data-stakeholder hidden><select id="filter-stakeholder" data-erp-query-control aria-label="이해관계자 유형" class="form-select form-select-sm" onchange="resetMemberPageAndFetch()"><option value="">이해관계자 유형: 전체</option></select></div>
             <div class="col-12 col-md-2">
                 <select data-erp-query-control id="sort-order" class="form-select form-select-sm" onchange="resetMemberPageAndFetch()">
                     <option value="name">이름순</option>
@@ -1093,6 +1094,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.563';
         <span id="member-roster-filter-label"></span>
         <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetMemberRosterFilters()" data-erp-query-control>전체 보기</button>
     </div>
+    <details class="mb-2" data-stakeholder hidden id="stakeholderSummary" ontoggle="readStakeSummary(this)"><summary>유형별 현황(총회·경영공시용)</summary><div class="table-responsive" role="status"></div></details>
     <div id="member-list-read-status" class="small text-muted mb-2" role="status" hidden>
         <span id="member-list-read-message">조합원 명부를 불러오는 중입니다.</span>
         <button id="member-list-read-retry" data-erp-query-control type="button" class="btn btn-sm btn-outline-secondary ms-2" onclick="retryMemberRosterRead()" hidden>다시 확인</button>
@@ -3117,6 +3119,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.563';
 <div class="form-text">선택한 유형에 따라 필요한 입력 항목이 달라집니다.</div>
 </div>
 
+<div class="mb-3" data-stakeholder hidden><label class="form-label small fw-bold" for="create-stakeholder">이해관계자 유형</label><select class="form-select" id="create-stakeholder"><option value="">미지정</option></select></div>
 <div id="create-personal-fields" class="border rounded p-3 mb-3 bg-light-subtle">
 <div class="small fw-bold text-primary mb-3">개인 조합원 정보</div>
 <div class="row g-2">
@@ -4567,6 +4570,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.563';
             </select>
         </div>
 
+<div class="col-md-3" data-stakeholder hidden><label class="form-label small fw-bold" for="md-stakeholder">이해관계자 유형</label><select class="form-select" id="md-stakeholder"><option value="">미지정</option></select></div>
 <div class="col-md-6">
     <label for="md-join-date" class="form-label small fw-bold text-muted">가입일</label>
     <input type="date" id="md-join-date" class="form-control">
@@ -5268,9 +5272,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.563';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-fdb77117e75813d9b6ba13d80abb49ef" integrity="sha384-kJZNyRLui4PcZ1Q0GMAinlL60Ri834o5VNf5IWd6EPKaEOSGh6ufIU6pFzTLJsMG" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-b159f32b1f086d7a6d0d4037afc439a1" integrity="sha384-xZh6FkYUqCZ8ycqex5xUPTn8vrcdrkLnVAuXrjJ8zM0fYw2kmypXyM1JPmdp/9Ip" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v12.js?v=cf-e70f26df47f4e2f2c99e7bc6a4d2c4bb" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-emgCPAYPy3hi7fxop/gKyLQt/YRS4L/kd5XfRvuZsHtl+HD/blZHytJuxLF+9/Nh" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v12.js?v=cf-df22ff6d3093bc12d135f54e0906db41" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-0prZ6RcnLAD76lrwRC04eKG4ncaCfzpOPpqkS9H2uys3UeWP9/QoPKUxruuvT+md" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
