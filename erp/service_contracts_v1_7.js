@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* 1.7.1 · Isolate reads, preserve retry controls and keep estimates current. */
+/* 1.7.2 · Keep staged attachments across edits to other files. */
 (function () {
  'use strict';
  const $=id=>document.getElementById(id), BASE='https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -34,17 +34,17 @@
   if(boundedReads.has(action))return read(query);
   const {data,error}=await query;if(error)throw error;return data;
  }
- async function task(fn){if(busy)return;busy=true;const buttons=[...document.querySelectorAll('#detail button,#newForm button,#signForm button,#reviewForm button,#reviewerLinkForm button,#resolutionForm button,#draftHistoryDialog button')],disabled=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);try{await fn();}catch(e){message(errorText(e),'danger');}finally{busy=false;buttons.forEach((x,i)=>{if(x.isConnected)x.disabled=disabled[i];});updateReviewerLinkSelection();}}
+ async function task(fn){if(busy)return;busy=true;const buttons=[...document.querySelectorAll('#detail button,#draftAnnexes input,#newForm button,#signForm button,#reviewForm button,#reviewerLinkForm button,#resolutionForm button,#draftHistoryDialog button')],disabled=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);try{await fn();}catch(e){message(errorText(e),'danger');}finally{busy=false;buttons.forEach((x,i)=>{if(x.isConnected)x.disabled=disabled[i];});updateReviewerLinkSelection();}}
  function oneYearEnd(start){if(!/^\d{4}-\d{2}-\d{2}$/.test(start||''))return '';const [y,m,d]=start.split('-').map(Number);if(y<1000||y>9998)return '';const date=new Date(Date.UTC(y,m-1,d));if(date.toISOString().slice(0,10)!==start)return '';const leap=m===2&&d===29;const next=new Date(Date.UTC(y+1,m-1,leap?28:d));if(!leap)next.setUTCDate(next.getUTCDate()-1);return next.toISOString().slice(0,10);}
  function draftSnapshot(){return $('editForm')?JSON.stringify({title:$('contractTitle').value.trim(),terms:readTerms(),body:$('contractBody').value}):'';}
- function pendingAnnex(){return !!($('annexFile')?.files?.length||$('draftAnnexes')?.querySelector('[aria-label="별첨 제목 수정"]'));}
+ function pendingAnnex(){return !!($('annexFile')?.files?.length||$('annexTitle')?.value.trim()||$('draftAnnexes')?.querySelector('[data-edit-annex]'));}
  function unsaved(){return pendingAnnex()||Boolean(editBaseline&&$('editForm')&&draftSnapshot()!==editBaseline);}
  function updateDraftStatus(){const el=$('draftStatus');if(el)el.textContent=unsaved()?'저장하지 않은 변경 내용이 있습니다.':'저장된 내용입니다.';}
  async function allowDiscard(){return !unsaved()||(await window.CoopDialog.confirm('저장하지 않은 변경 내용이 있습니다. 변경 내용을 버리고 계속할까요?'));}
  function defaultTerms(parties){const s=today()<='2026-12-31'?'2027-01-01':today();return {...parties,start:s,end:oneYearEnd(s),annual_supply:300000,free_start:today()<='2026-12-31'?today():null,free_end:today()<='2026-12-31'?'2026-12-31':null,setup:'작업 범위·금액·부가가치세는 착수 전 별도로 서면 합의',special:'없음',privacy_finalized:false,village_enabled:false,village_annual_supply:0};}
  function defaultBody(){return window.ServiceContractTemplate.filter(x=>!x.text.startsWith('계약 체결일')&&!x.text.includes('양측은 본문 및 확정된')&&!/^(초기 설정 ·|기존 자료 이전 ·|그 밖의 합의 ·|제11조 별도 합의)/.test(x.text)).map(x=>x.text).join('\n\n');}
  async function reload(){const rows=await rpc('list',{},null);$('contractList').replaceChildren();if(!rows.length){$('contractList').textContent='등록된 계약이 없습니다.';return;}
-  for(const r of rows){const b=document.createElement('button');b.type='button';b.className='service-contract-link';b.dataset.contractId=r.id;b.setAttribute('aria-current',String(current?.id===r.id));b.innerHTML=`<strong>${esc(r.client_name)}</strong><span class="service-state">${r.is_amendment?"변경합의서 · ":""}${esc(stateNames[r.state])}</span>${r.draft_review_pending?'<span class="service-review-badge">내 검토 대기</span>':''}<small class="d-block mt-2">${esc(r.start)} ~ ${esc(r.end)} · 제${Number(r.revision)}판</small>`;b.onclick=()=>task(()=>open(r.id));$('contractList').append(b);}}
+  for(const r of rows){const b=document.createElement('button');b.type='button';b.className='service-contract-link';b.dataset.contractId=r.id;b.setAttribute('aria-current',String(current?.id===r.id));b.innerHTML=`<strong>${esc(r.client_name)}</strong><span class="service-state">${r.is_amendment?"변경합의서 · ":""}${esc(stateNames[r.state])}</span>${r.draft_review_pending?'<span class="service-review-badge">내 검토 대기</span>':''}<small class="d-block mt-2">${esc(r.start)} ~ ${esc(r.end)} · 제${Number(r.revision)}판</small>`;b.onclick=()=>task(()=>open(r.id,{listReady:true,listed:r}));$('contractList').append(b);}}
  const files=window.ServiceContractFiles;
  const remaining=body=>[...String(body).matchAll(/\[\s*(?:체결\s*전\s*확정|확정\s*필요|미\s*(?:기재|확정)|이용\s*조합[^\]]*)\s*\]|\bTBD\b/gi)];
  function incomplete(body){
@@ -97,7 +97,14 @@
    const next=await rpc('get',{},r.id);
    if(current!==r)return;
    if(next.revision!==revision||next.state!=='draft'){savedDraftReloadRequired=true;showSavedDraftReloadWarning(r.id);return;}
-   current=next;render();
+   const root=$('draftAnnexes');
+   const upload=act!=='add'&&root?.querySelector('[data-annex-upload]');
+   const edits=new Map();
+   root?.querySelectorAll('[data-edit-annex]').forEach(input=>{
+    if(input.dataset.editAnnex!==p.id)edits.set(input.dataset.editAnnex,input.value);
+   });
+   current=next;render(edits);
+   if(upload)$('draftAnnexes')?.querySelector('[data-annex-upload]')?.replaceWith(upload);
    const line=Array.from($('contractList').querySelectorAll('button')).find(b=>b.dataset.contractId===r.id)?.querySelector('small');
    if(line)line.textContent=line.textContent.replace(/제\d+판$/,'제'+revision+'판');
    if(form&&$('editForm')){$('editForm').replaceWith(form);editBaseline=base;updateDraftStatus();}
@@ -109,7 +116,7 @@
   }
  });}
  function clearDeniedContract(){files.clear();window.ServiceContractCollaboration?.purge?.();$('signAnnexes')?.replaceChildren();current=null;editBaseline='';savedDraftReloadRequired=false;preferredReviewer=null;reviewerLinkRows=[];reviewerLinkContract=null;$('detail').replaceChildren();$('printRoot').replaceChildren();for(const id of ['signDialog','reviewDialog','reviewerLinkDialog','proposalDialog','comparisonDialog','draftHistoryDialog','resolutionDialog','endDialog']){const dialog=$(id);if(dialog?.open)dialog.close();}for(const id of ['proposalEditor','comparisonBody','draftHistoryRows','proposalHistoryRows'])$(id)?.replaceChildren();}
- async function open(id,{discard=false,listReady=false}={}){
+ async function open(id,{discard=false,listReady=false,listed=null}={}){
   const sequence=++contractOpenSequence,owner=context,from=current,snapshot=draftSnapshot();
   const same=()=>sequence===contractOpenSequence&&owner===context&&from===current;
   if(!discard&&!(await allowDiscard()))return false;
@@ -120,7 +127,7 @@
   if(!same())return false;
   if(draftSnapshot()!==snapshot){message('불러오는 동안 수정한 내용이 있어 작성 내용을 유지했습니다. 다시 불러오려면 현재 내용을 먼저 확인해 주세요.','warning');updateDraftStatus();return false;}
   current=record;savedDraftReloadRequired=false;render();
-  if(listReady){
+  if(listReady&&(!listed||listed.revision===record.revision&&listed.state===record.state)){
    for(const button of $('contractList').querySelectorAll('[data-contract-id]'))button.setAttribute('aria-current',String(button.dataset.contractId===record.id));
   }else await reload();
   return true;
@@ -131,7 +138,7 @@
  function refreshClientContacts(){const select=$('client_contact');if(select?.tagName==='SELECT')select.innerHTML=clientContactOptions(select.value);}
  function partyEditor(p,k,label){return `<fieldset class="service-section"><legend class="h5">${esc(label)} · ${esc(p.name)}</legend><p>대표자: ${esc(p.representative||'조합 기본정보에 등록해 주세요.')}</p><div class="service-field-grid">${['business_number','address','contact','phone','email'].map((f,i)=>k==='client'&&f==='contact'?`<div><label for="client_contact" class="form-label">담당자</label><select id="client_contact" class="form-select">${clientContactOptions(p.contact||'')}</select></div>`:input(k+'_'+f,['사업자등록번호','주소','담당자','전화번호','이메일'][i],p[f]||'',f==='email'?'email':'text',f==='phone'?'maxlength="300" data-phone':'maxlength="300"')).join('')}</div></fieldset>`;}
  function editable(){return current.state==='draft'&&(context.platform||(context.admin&&context.coop_id===current.provider_coop_id));}
- function render(){const r=current,t=r.terms,e=r.ending?.contract_id?r.ending:null;const isProvider=context.platform||context.coop_id===r.provider_coop_id;const sameParty=context.coop_id===r.provider_coop_id||context.coop_id===r.client_coop_id;
+ function render(edits=null){const r=current,t=r.terms,e=r.ending?.contract_id?r.ending:null;const isProvider=context.platform||context.coop_id===r.provider_coop_id;const sameParty=context.coop_id===r.provider_coop_id||context.coop_id===r.client_coop_id;
   $('detail').innerHTML=`<div class="service-toolbar justify-content-between"><h2 class="h4 mb-0">${esc(r.title)}</h2><span class="service-state">${esc(stateNames[r.state])} · 제${r.revision}판</span></div><div class="service-toolbar mt-3"><button class="btn btn-outline-secondary" id="printContract">출력·PDF 저장</button><button class="btn btn-outline-secondary" id="reloadContract">새로 불러오기</button>${r.state==='signed'&&isProvider?'<button class="btn btn-outline-primary" id="createAmendment">변경합의서 만들기</button>':''}${r.amendment?'<button class="btn btn-outline-secondary" id="openOriginal">원계약 보기</button>':''}${r.state==='review'&&sameParty&&context.can_approve?'<button class="btn btn-outline-primary" id="startApproval">우리 조합 내부 결재 올리기</button>':''}${r.state==='review'&&sameParty&&context.representative?'<button class="btn btn-primary" id="startSign">대표자 서명·직인</button>':''}${r.state==='review'&&r.signatures&&Object.keys(r.signatures).length===0&&isProvider?'<button class="btn btn-outline-secondary" id="reopenContract">수정본 만들기</button>':''}</div>
    <div class="mt-3 service-help">${r.state==='draft'?'초안 검토 → 양측 내부 결재 → 대표자 서명·직인':'내부 결재 승인과 상대방의 계약 동의는 별도입니다. 양측 대표자의 서명이 있어야 체결 완료로 표시됩니다.'}</div>
    ${amendmentLinks(r)}${draftReviewHtml(r)}
@@ -146,7 +153,9 @@
   files.clear();$('signAnnexes')?.replaceChildren();
   ERPNumberInput.refresh($('detail'));
   bindPrivacy();
-  files.append($('draftAnnexes'),db,r,editable()&&!r.pending_proposal?changeFile:null);
+  files.append($('draftAnnexes'),db,r,editable()&&!r.pending_proposal?changeFile:null,null,edits);
+  const annexes=$('draftAnnexes');
+  if(annexes)for(const event of ['input','change','click'])annexes.addEventListener(event,updateDraftStatus);
   files.append($('previewAnnexes'),db,r);
   editBaseline=draftSnapshot();updateDraftStatus();
   bindDraftReview(r);bindReviewerLink(r);

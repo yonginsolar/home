@@ -2061,7 +2061,9 @@ function createAssemblyInbox() {
   const labels={articles:'정관 개정',bylaw:'규약 제·개정',general:'기타 총회 상정'};
   const dialog=$('baDialog'), bar=$('baControls');
   let active=null, mutating=false;
-  const current=r=>!!r&&active===r&&r.owner===meetingDetailOwner()&&!window.frameElement?.hidden;
+  // A workspace tab can be hidden while a read or a save completes. Changing
+  // the record or the authenticated owner, not visibility, invalidates it.
+  const current=r=>!!r&&active===r&&r.owner===meetingDetailOwner();
   const ready=r=>current(r)&&r.id===state.current?.id;
   const board=p=>p?.meeting_type==='BOARD'&&p.minute_closed!==false&&!!p.published_minute_id&&!['DRAFT','CANCELLED'].includes(p.status);
   const target=p=>p?.meeting_type==='GENERAL_ASSEMBLY'&&!['FINAL','CANCELLED'].includes(p.status);
@@ -2088,6 +2090,9 @@ function createAssemblyInbox() {
     const r=active;
     if(!ready(r))return;
     const boardMode=board(state.current);
+    if(!boardMode)for(const a of state.agendas){
+      if(a.id&&Array.isArray(a.assembly_board_annexes))r.linked.add(a.id);
+    }
     const list=$('agendaList');
     const regular=!boardMode&&state.current.assembly_kind!=='EXTRAORDINARY';
     if(regular)$('assemblyBaseAdd').after(bar);else list.before(bar);
@@ -2145,7 +2150,7 @@ function createAssemblyInbox() {
     if(!p?.id||(!board(p)&&!target(p)))return;
     if(!force&&current(active)&&active.id===p.id&&active.board===board(p))return;
     reset();
-    const r=active={id:p.id,board:board(p),owner:meetingDetailOwner(),controller:new AbortController()};
+    const r=active={id:p.id,board:board(p),owner:meetingDetailOwner(),controller:new AbortController(),linked:new Set()};
     const rpc=r.board?'erp_board_assembly_queue_list':'erp_assembly_queue_read';
     const payload=r.board?{p_package_id:p.id}:{p_target_package_id:p.id};
     void boundedMeetingRead(()=>supabase.rpc(rpc,payload).abortSignal(r.controller.signal)).then(({data,error})=>{
@@ -2158,7 +2163,7 @@ function createAssemblyInbox() {
     }).finally(()=>{if(ready(r))draw();});
   }
   function open(r,row){
-    if(!ready(r)||(!row&&locked()))return;
+    if(!ready(r)||window.frameElement?.hidden||(!row&&locked()))return;
     if(!row&&hasUnsavedPacketChanges())return showToast('작성 중인 내용을 저장한 뒤 불러와 주세요.');
     const edit=row?.status==='queued', title=row?(edit?'총회 상정 대기 수정':'총회 상정 대기로 보내기'):'총회 대기 안건 불러오기';
     const form=document.createElement('form');
@@ -2209,7 +2214,7 @@ function createAssemblyInbox() {
     dialog.replaceChildren(form);dialog.showModal();
   }
   async function commit(r,row,action,values={},errorBox){
-    if(!ready(r)||mutating||state.loading)return;
+    if(!ready(r)||window.frameElement?.hidden||mutating||state.loading)return;
     const importing=action==='import';
     if(importing&&(locked()||hasUnsavedPacketChanges())){close();showToast('안건의 잠금 상태와 저장 여부를 확인해 주세요.');return;}
     mutating=true;
@@ -2238,7 +2243,7 @@ function createAssemblyInbox() {
         if(action!=='cancel')Object.assign(row,values,{assembly_title:values.title,title:state.agendas.find(a=>a.id===row.agenda)?.title||row.title});
       }
       r.error=false;close();
-      if(importing){
+      if(importing&&!window.frameElement?.hidden){
         const index=state.agendas.findIndex(a=>a.id===data.agendas[0]);
         const target=$('agendaList').children[index]?.querySelector('summary');
         target?.focus({preventScroll:true});
@@ -2265,7 +2270,11 @@ function createAssemblyInbox() {
   }
   dialog.addEventListener('cancel',event=>{event.preventDefault();if(!mutating)close();});
   return {read,reset,draw,imported:id=>active?.data?.imported?.includes(id),
-    removed:rows=>active?.data?.imported?.some(id=>!rows.some(a=>a.id===id))};
+    removed:rows=>{
+      if(!ready(active)||active.board)return false;
+      const saved=new Set(rows.map(a=>a.id));
+      return [...active.linked,...(active.data?.imported||[])].some(id=>!saved.has(id));
+    }};
 }
 const assemblyInbox=createAssemblyInbox();
 

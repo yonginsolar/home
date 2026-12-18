@@ -12,6 +12,7 @@ window.ServiceContractFiles=(()=>{
    const prev=active;active=null;
    if(!prev)return;
    prev.abort.abort();prev.dialog?.remove();
+   if(prev.note?.textContent==='PDF 확인 중…')prev.note.textContent='';
    if(prev.url)URL.revokeObjectURL(prev.url);
    if(prev.button?.isConnected)prev.button.disabled=false;
  }
@@ -21,6 +22,7 @@ window.ServiceContractFiles=(()=>{
    const current=()=>serial===seq&&button.isConnected;
    button.disabled=true;
    const note=button.closest('[data-contract-file]').querySelector('[role=status]');
+   job.note=note;
    note.textContent='PDF 확인 중…';
    try{
     const {data,error}=await db.functions.invoke(fn,{body:{action:'attachment_download_url',contract:record.id,
@@ -61,7 +63,7 @@ window.ServiceContractFiles=(()=>{
    if(error)throw Error(error.code||'UPLOAD_FAILED');
    return data;
  }
- function append(root,db,record,change=null,approvalId=null){
+ function append(root,db,record,change=null,approvalId=null,edits=null){
   const files=record?.attachments||[];
   if(!root||(!files.length&&!change))return;
   const panel=el('section','service-section my-3');
@@ -74,12 +76,15 @@ window.ServiceContractFiles=(()=>{
    if(change){
     const actions=el('div','d-flex gap-2 flex-wrap mt-2');
     row.append(actions);
-    actions.append(btn('제목 수정',()=>{
-     const input=el('input','form-control');input.value=f.title;input.maxLength=120;input.setAttribute('aria-label','별첨 제목 수정');
+    const edit=focus=>{
+     const input=el('input','form-control');input.value=focus?f.title:edits.get(f.id);input.maxLength=120;input.setAttribute('aria-label','별첨 제목 수정');
+     input.dataset.editAnnex=f.id;
      const editor=el('div','d-flex flex-wrap gap-2 mt-2');
      editor.append(input,btn('제목 저장',()=>change('rename',{id:f.id,title:input.value.trim()}),'primary'),btn('취소',()=>{actions.hidden=false;actions.classList.add('d-flex');editor.remove();}));
-     actions.classList.remove('d-flex');actions.hidden=true;row.append(editor);input.focus();
-    }));
+     actions.classList.remove('d-flex');actions.hidden=true;row.append(editor);if(focus)input.focus();
+    };
+    actions.append(btn('제목 수정',()=>edit(true)));
+    if(edits?.has(f.id))edit(false);
     for(const [d,label] of [[-1,'위로'],[1,'아래로']])if(files[i+d])actions.append(btn(label,()=>{
      const ids=files.map(x=>x.id);[ids[i],ids[i+d]]=[ids[i+d],ids[i]];change('reorder',{ids});
     }));
@@ -97,7 +102,9 @@ window.ServiceContractFiles=(()=>{
    for(const [name,input] of [['PDF 선택 · 최대 5개, 각 10MB',file],['별첨 제목',title]]){
      const label=el('label','form-label',name);label.htmlFor=input.id;label.style.minWidth='0';label.append(input);fields.append(label);
    }
-   panel.append(fields,btn('별첨 추가',()=>change('add',{title:title.value.trim()},file.files[0]),'primary'));
+   const upload=el('div');upload.dataset.annexUpload='';
+   upload.append(fields,btn('별첨 추가',()=>change('add',{title:title.value.trim()},file.files[0]),'primary'));
+   panel.append(upload);
   }
   root.append(panel);
  }
