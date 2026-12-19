@@ -3,7 +3,7 @@
   'use strict';
   // Embedded task panels keep their parent workspace navigation rather than nesting a second rail.
   if (window.top !== window.self) return;
-  const VERSION = '20261204.verified-menus';
+  const VERSION = '20261219.sector-navigation';
   const catalog = [
     ['btnApproval', '전자결재', 'approval.html', 'approval', ['approval.view'], '✎', true],
     ['btnMypage', '마이페이지', 'mypage.html', 'mypage', ['mypage.view'], '◎', true],
@@ -74,6 +74,14 @@
     else if (/^\/(?:erp|minutes|vote)\/[A-Za-z0-9_/-]+\.html$/.test(target.pathname)) target.pathname=target.pathname.slice(0,-5);
     return target.href;
   };
+  const isEnergySector = runtime => (runtime?.sector || 'energy') === 'energy';
+  const menuAllowedForSector = (runtime, id) => isEnergySector(runtime)
+    || (id === 'btnQuizAdmin' ? runtime?.modules?.quiz_admin === true
+        : !['btnPowerMonitorAdmin','btnSunVillageDemo','btnVillageEnergy'].includes(id));
+  const groupsFor = runtime => isEnergySector(runtime) ? menuGroups : menuGroups.map(([title, ids]) => [
+    ids.includes('btnPowerMonitorAdmin') ? '홈페이지 · 사업' : title,
+    ids.filter(id => menuAllowedForSector(runtime, id))
+  ]);
   const enabled = (runtime, key) => !key || runtime.modules?.[key] !== false;
   const permissions = runtime => new Set(Array.isArray(runtime.effective_permissions) ? runtime.effective_permissions : []);
   const any = (set, keys) => keys.some(key => set.has(key));
@@ -169,6 +177,7 @@
     const settingsRoute = coopSettingsRoute(runtime);
     const items = catalog.filter(item => {
       const [id, , , key, rights] = item;
+      if (!menuAllowedForSector(runtime,id)) return false;
       if (id === 'btnCoopSettings') return !!settingsRoute;
       if (id === 'btnInitialSetup') return !!initialSetupRoute(runtime);
       if (id === 'btnRegistryHub') return !!runtime?.coop_id && runtime.is_active!==false;
@@ -227,7 +236,7 @@
     clearTimeout(setupExpiryTimer);
     if (!state) return;
     const runtime=setupMenuRuntime(state.runtime);
-    const signature=JSON.stringify([runtime.initial_setup,runtime.effective_permissions,state.staffScope]);
+    const signature=JSON.stringify([runtime.coop_id,runtime.sector||'energy',runtime.modules?.quiz_admin===true,runtime.initial_setup,runtime.effective_permissions,state.staffScope]);
     if (state.setupMenuSignature !== signature) {
       const allowed=new Map(allowedItems(runtime).map(item=>[item[0],item]));
       const staffUnconfirmed = ['pending','unverified'].includes(state.staffScope);
@@ -241,7 +250,7 @@
         allowed.set('btnAdmin',[item[0],'마을 기본정보','village_company_info.html',...item.slice(3)]);
       }
       const catalogIds=new Set(catalog.map(item=>item[0]));
-      state.items=[...allowed.values(),...state.items.filter(item=>!catalogIds.has(item[0]))];
+      state.items=[...allowed.values(),...state.items.filter(item=>!catalogIds.has(item[0]) && menuAllowedForSector(runtime,item[0]))];
       const couldOrder=state.canOrder,rights=permissions(runtime);
       state.canOrder=runtime.runtime_profile!=='site_member'
         && (state.platformAdmin===true || rights.has('member.admin') || rights.has('site.admin'));
@@ -263,7 +272,7 @@
   function updateSetupRuntime(client, runtime) {
     if (!state || state.client!==client || !runtime?.coop_id || runtime.coop_id!==state.runtime.coop_id
       || runtime.is_active===false || !Array.isArray(runtime.effective_permissions)
-      || setupBaseKey(runtime)!==setupBaseKey(state.runtime)) return false;
+      || setupBaseKey(runtime)!==state.baseKey) return false;
     state.runtime=runtime; refreshSetupMenus(); return true;
   }
 
@@ -329,7 +338,7 @@
     const custom = state.order.some(id=>items.has(id)) && ordered.some((item,index)=>item[0]!==defaults[index]);
     const nodes = [];
     if (!custom) {
-      for (const [title,ids] of menuGroups) {
+      for (const [title,ids] of groupsFor(state.runtime)) {
         const links = ids.filter(id=>items.has(id)).map(id=>{
           const element = link(items.get(id)); items.delete(id); return element;
         });
@@ -488,14 +497,15 @@
     const mobile = narrowScreen();
     const baseIds = new Set(catalog.map(item => item[0]));
     const allowedIds = new Set(allowedItems(setupMenuRuntime(state.runtime)).map(item => item[0]));
-    const canSearch = link => (!mobile || link.dataset.mobile === 'true')
+    const canSearch = link => menuAllowedForSector(state.runtime,link.dataset.menuId) && (!mobile || link.dataset.mobile === 'true')
       && (!baseIds.has(link.dataset.menuId) || allowedIds.has(link.dataset.menuId));
     const menuLinks = [...list.querySelectorAll('.erp-workspace-link')].filter(canSearch);
     const entries = menuLinks.map(link => ({
-      key:'menu:'+link.dataset.menuId+':'+link.href, label:link.title,
+      key:'menu:'+link.dataset.menuId+':'+link.href, menuId:link.dataset.menuId, label:link.title,
       aliases:window.ErpWorkspaceSearch.menuAliases(link.dataset.menuId,link.title), run:() => link.click()
     }));
     const search=window.ErpWorkspaceSearch;
+    if(mobile && window.CoopRoutes?.mobile) return {owner:generation,entries};
     if(entries.some(entry=>entry.key.startsWith('menu:btnGovernanceHub:'))&&search.canUseBooklet(setupMenuRuntime(state.runtime)))
       entries.push(search.bookletEntry(()=>{const href=url(search.bookletRoute);if(!window.ErpWorkspaceShell?.navigate(href))location.href=href;}));
     const tabSearch=window.ErpWorkspaceFeatureTabs;
@@ -855,8 +865,9 @@
   async function hydrate(client, runtime) {
     const ticket = ++generation;
     if (!runtime?.coop_id || runtime.is_active === false || !Array.isArray(runtime.effective_permissions)) { clear(); return; }
-    const needsStaffScope = allowedItems(runtime).some(item=>item[0]==='btnAdmin');
-    const context = state = {runtime,client,items:[],order:[],orderLoaded:false,canOrder:false,
+    const energy = isEnergySector(runtime);
+    const needsStaffScope = energy && allowedItems(runtime).some(item=>item[0]==='btnAdmin');
+    const context = state = {runtime,client,baseKey:setupBaseKey(runtime),items:[],order:[],orderLoaded:false,canOrder:false,
       staffScope:needsStaffScope?'pending':'unneeded'};
     const current = () => ticket === generation && state === context;
     document.querySelector('link[data-erp-brand-icon]')?.remove();
@@ -865,7 +876,7 @@
     const narrow = runtime.runtime_profile === 'site_member';
     const full = runtime.runtime_profile === 'legacy_full';
     const set = permissions(runtime);
-    if (!narrow && enabled(runtime, 'accounting') && set.has('accounting.view') && /^village_/.test(path)) {
+    if (energy && !narrow && enabled(runtime, 'accounting') && set.has('accounting.view') && /^village_/.test(path)) {
       context.items.push(['btnVillageEnergy', '발전·정산 현황', 'village_energy_monthly.html', '', [], '☀']);
     }
     mount(); refreshSetupMenus();
@@ -920,7 +931,7 @@
         && check('festival_receipts_admin',{p_action:'access',p_data:{}},festival => {
           if (festival?.allowed === true) add('btnFestivalReceipts','매출·재고 관리','festival_receipts.html','▦',true);
         }),
-      !narrow && check('sun_village_total_manager_context',undefined,villages => {
+      energy && !narrow && check('sun_village_total_manager_context',undefined,villages => {
         if (villages?.enabled === true && villages.is_total_manager === true)
           add('btnSunVillageDemo','햇빛소득마을','sun_income_village.html','⌑');
       }),
@@ -936,7 +947,7 @@
         context.staffScope = !verified ? 'unverified' : village ? 'village' : 'ordinary';
         refreshSetupMenus();
       },true),
-      verifyPlant()
+      energy && verifyPlant()
     ]);
   }
 
@@ -974,17 +985,19 @@
     }
     if (runtime) {
       // A page may enforce several modules. One current-page client shares one menu fetch.
-      if (connections.has(client)) { updateSetupRuntime(client,runtime); return connections.get(client); }
-      const promise = hydrate(client, runtime).catch(() => { clear(); }); connections.set(client, promise); return promise;
+      if (connections.has(client) && updateSetupRuntime(client,runtime)) return connections.get(client);
+      if (state || connections.has(client)) clear();
+      const promise = hydrate(client, runtime).catch(() => { if (connections.get(client)===promise) clear(); }); connections.set(client, promise); return promise;
     }
     if (connections.has(client)) return connections.get(client);
+    if (state && state.client!==client) clear();
     const ticket = generation;
-    const promise = read(client, 'get_my_erp_runtime').then(data => ticket === generation ? hydrate(client, data) : undefined).catch(() => { clear(); });
+    const promise = read(client, 'get_my_erp_runtime').then(data => ticket === generation ? hydrate(client, data) : undefined).catch(() => { if (connections.get(client)===promise) clear(); });
     connections.set(client, promise);
     return promise;
   }
 
-  window.ErpWorkspace = { version: VERSION, connect, clear, defaultOrder, menuGroups, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
+  window.ErpWorkspace = { version: VERSION, connect, clear, defaultOrder, menuGroups, groupsFor, menuAllowedForSector, syncOrder, setDocument, detachDocument, updateSetupRuntime, showMenu, coopSettingsRoute, initialSetupRoute, refreshBrand:()=>state?refreshBrand(state.client,generation,state.runtime.coop_id):Promise.resolve(), closeDrawer:()=>setDrawer(false) };
   window.addEventListener('focus', refreshSetupMenus);
   window.addEventListener('erp-workspace-runtime', event => { void connect(event.detail.client, event.detail.runtime); });
   // Used only by classic-script ERP pages with an already configured tenant-aware client.
