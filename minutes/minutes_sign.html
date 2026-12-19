@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.47
-Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 확인.
+Version: v1.2.48
+Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로 갱신.
 -->
 <html lang="ko">
 <head>
@@ -31,7 +31,7 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명</title>
-    <script>console.log('[Version] v1.2.47 | minutes_sign.html');</script>
+    <script>console.log('[Version] v1.2.48 | minutes_sign.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -621,7 +621,6 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
         let auditEditing = false;
         let auditOriginalContent = '';
         let alreadySignedOnce = false;
-        let forceSignedOnce = false;
         let signatureCanvas = null;
         let signatureCtx = null;
         let drawing = false;
@@ -702,24 +701,18 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
             }),
             onComplete: async context => {
                 if (myAuthId !== context.authId) return;
-                if (currentMinuteId===context.minuteId && detailRequestVersion===context.version) {
+                const current=()=>myAuthId===context.authId && currentMinuteId===context.minuteId
+                    && detailRequestVersion===context.version;
+                if (current()) {
+                    directListPending=true;
+                    alreadySignedOnce=true;
+                    document.getElementById('btn-sign').disabled=true;
                     setSignedReturnActions(currentMinuteDoc,true);
-                }
-                if(context.memberPerson){
-                    if(currentMinuteId!==context.minuteId||detailRequestVersion!==context.version)return;
-                    markLocallySigned(context.minuteId);
                     showToast('서명을 완료했습니다.');
-                    await openDocumentById(context.minuteId);
-                    return;
                 }
-                await notifySignatureCompletionIfNeeded(context.minuteId);
-                if (myAuthId !== context.authId || currentMinuteId !== context.minuteId || detailRequestVersion !== context.version) return;
-                markLocallySigned(context.minuteId);
-                showToast('서명을 완료했습니다.');
-                const {data: doc} = await MinutesService.getMinuteById(context.minuteId);
-                if (myAuthId !== context.authId || currentMinuteId !== context.minuteId || detailRequestVersion !== context.version) return;
-                if (doc) { currentMinuteDoc=doc; await updateSignStatus(doc); }
-                await loadSignList();
+                const notify=context.memberPerson?Promise.resolve():notifySignatureCompletionIfNeeded(context.minuteId);
+                if (current()) await refreshAfterSignature(context.minuteId);
+                await notify;
             }
         });
         async function uploadSignaturePart(bucket, path, blob) {
@@ -1102,21 +1095,6 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
         window.saveSignaturePad = saveSignaturePad;
 
 
-        function signedKey(minuteId) {
-            return `signed_minutes:${minuteId}:${myOfficialId}`;
-        }
-        function markLocallySigned(minuteId) {
-            if (!minuteId || !myOfficialId) return;
-            localStorage.setItem(signedKey(minuteId), '1');
-        }
-        function clearLocallySigned(minuteId) {
-            if (!minuteId || !myOfficialId) return;
-            localStorage.removeItem(signedKey(minuteId));
-        }
-        function isLocallySigned(minuteId) {
-            if (!minuteId || !myOfficialId) return false;
-            return localStorage.getItem(signedKey(minuteId)) === '1';
-        }
 
         function showToast(msg) {
             const toast = document.getElementById('toast');
@@ -1446,7 +1424,7 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
 
         function clearLinkedMinute() {
             currentMinuteDoc=null;currentMinuteId=null;auditOriginalContent='';
-            alreadySignedOnce=false;forceSignedOnce=false;
+            alreadySignedOnce=false;
             for (const id of ['detail-title','detail-meta','detail-content','signatures-list','detail-status'])
                 document.getElementById(id)?.replaceChildren();
             clearMinuteAttachments();
@@ -1680,8 +1658,8 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
                 const targets=docs.filter(row=>!myAssignedMemberDocuments.has(row.id)).concat(assigned);
                 signListRows=targets.map(minute=>{
                     const isSigned=myAssignedMemberDocuments.has(minute.id)
-                        ? minute.member_signed===true||isLocallySigned(minute.id)
-                        : myOfficialIds.length>0&&(myOfficialIds.some(id=>signedMap.has(String(minute.id)+':'+String(id)))||isLocallySigned(minute.id));
+                        ? minute.member_signed===true
+                        : myOfficialIds.length>0&&myOfficialIds.some(id=>signedMap.has(String(minute.id)+':'+String(id)));
                     return {minute,signProgress:getDocumentSignProgress(minute,isSigned),modeLabel:minute.status==='OPEN'?'서명모드':'열람모드'};
                 }).sort((a,b)=>{
                     const rank={pending:0,completed:1,readonly:2};
@@ -1790,7 +1768,6 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
                 }
                 if (currentMinuteId !== id) {
                     alreadySignedOnce = false;
-                    forceSignedOnce = false;
                 }
                 currentMinuteId = id;
                 currentMinuteDoc = doc;
@@ -1840,6 +1817,34 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
             } finally {
                 if (pendingDetailVersion === requestVersion) pendingDetailVersion = null;
             }
+        }
+
+        // A cancellation in another tab can invalidate an older success. Read the
+        // current document and signer list once; refresh the hidden list only on return.
+        async function refreshAfterSignature(id) {
+            directListPending=true;
+            const auth=myAuthId,version=detailRequestVersion;
+            const current=()=>myAuthId===auth&&currentMinuteId===id&&detailRequestVersion===version;
+            document.getElementById('btn-sign').disabled=true;
+            document.getElementById('btn-cancel-sign').style.display='none';
+            document.getElementById('signatures-list').replaceChildren();
+            document.getElementById('detail-content').innerHTML=sanitizeHtml(currentMinuteDoc?.content||'');
+            document.getElementById('detail-status').textContent='서명 현황을 확인하고 있습니다.';
+            if (linkedMinute && requestedMinuteId===id && currentMinuteDoc?.doc_type==='MINUTES') {
+                try {
+                    const {data,error}=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+                        supabase.rpc('get_minute_link_context',{p_minute_id:id}),signal));
+                    if(!current())return;
+                    if(error||!data||data.id!==id)throw Error('NO_ACCESS');
+                    await openDocumentById(id,data);
+                } catch {
+                    if(!current())return;
+                    clearLinkedMinute();
+                    document.getElementById('detail-status').textContent='문서를 다시 열어 서명 상태를 확인해 주세요.';
+                }
+                return;
+            }
+            await openDocumentById(id);
         }
 
         async function readBoardSigners(doc) {
@@ -1957,14 +1962,13 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
                 statusEl.innerText = '서명 상태를 확인하지 못했습니다. 문서를 다시 열어 주세요.';
                 return;
             }
-            const alreadySigned = forceSignedOnce || isLocallySigned(currentMinuteId) || hasMySignatureForDoc(signatures);
+            const alreadySigned = hasMySignatureForDoc(signatures);
             if (alreadySigned) {
                 const mySignature = findMySignatureForDoc(signatures, doc);
                 if (mySignature?.official_id) {
                     myOfficialId = Number(mySignature.official_id);
                 }
                 alreadySignedOnce = true;
-                markLocallySigned(currentMinuteId);
                 statusEl.innerText = '이미 서명 완료된 문서입니다.';
                 btn.disabled = true;
                 btn.innerText = '서명 완료됨';
@@ -1976,8 +1980,6 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
             } else {
                 setSignedReturnActions();
                 alreadySignedOnce = false;
-                forceSignedOnce = false;
-                clearLocallySigned(currentMinuteId);
             }
 
             const officials = detail?.[0] || await MinutesService.getOfficials();
@@ -2141,8 +2143,6 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
                     return;
                 }
                 if (error.status === 409 || msg.includes('conflict') || (window.ExpoRuntimeBridge && error.code === '23505')) {
-                    forceSignedOnce = true;
-                    markLocallySigned(currentMinuteId);
                     showToast('이미 서명된 문서입니다.');
                     const { data: doc } = await MinutesService.getMinuteById(currentMinuteId);
                     if (!expoCurrent()) return;
@@ -2156,7 +2156,6 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
             } else {
                 await notifySignatureCompletionIfNeeded(window.ExpoRuntimeBridge ? signingMinuteId : currentMinuteId);
                 if (!expoCurrent()) return;
-                markLocallySigned(currentMinuteId);
                 showToast(window.ExpoRuntimeBridge ? '예시 확인을 기록했습니다.' : '정상적으로 서명되었습니다.');
                 const { data: doc } = await MinutesService.getMinuteById(currentMinuteId);
                 if (!expoCurrent()) return;
@@ -2376,25 +2375,25 @@ Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 �
                     return;
                 }
                 if (view.authId === myAuthId) {
-                    clearLocallySigned(view.minuteId);
+                    directListPending=true;
                     try {
                         await removeSignaturePreviewFile(view.minuteId, officialId, mySig.id);
                         const path = String(deletedRows[0]?.signature_url || '').trim();
-                        if (path && view.authId === myAuthId) await removeSignatureFile(path);
+                        const file = parseSignatureStorageReference(path);
+                        const prefix = `signatures/${view.minuteId}/${officialId}_`;
+                        const name = file?.path.startsWith(prefix) ? file.path.slice(prefix.length) : '';
+                        if (view.authId === myAuthId && (name === mySig.id + '.png' || /^\d+\.png$/.test(name))) {
+                            await removeSignatureFile(path);
+                        }
                     } catch (_) {
                         if (current()) showToast('서명은 취소됐지만 첨부 정리를 확인하지 못했습니다.');
                     }
                 }
                 if (!current()) return;
                 alreadySignedOnce = false;
-                forceSignedOnce = false;
                 setSignedReturnActions();
                 showToast('서명 취소가 완료되었습니다.');
-                const { data:updatedDoc } = await MinutesService.getMinuteById(view.minuteId);
-                if (!current() || !updatedDoc || String(updatedDoc.id) !== String(view.minuteId)) return;
-                currentMinuteDoc = updatedDoc;
-                await updateSignStatus(updatedDoc);
-                if (current()) await renderDocumentSignatures(updatedDoc);
+                await refreshAfterSignature(view.minuteId);
             } catch (_) {
                 if (current()) showToast('서명 취소 결과를 확인하지 못했습니다. 문서를 다시 열어 주세요.');
             } finally {
