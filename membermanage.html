@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.319
-Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
+Version: v1.0.320
+Change: 2026-12-19 - 이사회 조합원 공개본과 임기별 서명 대기 표시.
 -->
 <html lang="ko">
 <head>
@@ -21,7 +21,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
   <script data-group="member-help" src="/shared/member_portal_help.js?v=cf-372a4c5ab6898c2bb6430bd3cbd6a996" integrity="sha384-FuN3MLgNUoIvA6WzQINIO+wU+M0KCF0tpzrSyFyBqt4tkp4NObxD7UF16urV5VYi" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script data-group="methods" data-export="MemberLoginMethods" src="shared/member_login_methods_v2.js?v=cf-d8dccc38abeb940702369fd14c1ae17a" integrity="sha384-4qvUz3WEizoqc0zU55q+DVW3HMntY29OAjNyFJBM3LHY2LAQ2z0cH+umh4gOvIHC" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents.js?v=cf-8806d3d1ccab73a8e2ef8fb452e14761" integrity="sha384-bb6ui7CR0atzyVZKnBsnht6ACV6icGFkD3h0wAQ6Cz8DbdCozaWDaMVfKVdoafK6" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents.js?v=cf-76ea97035c86b6a679f5fd3f2a1fa73a" integrity="sha384-sQYYond3vWsrDYcWS+gSKEBgjfb7oY0fSARfxvWc98hhUPVlt5R0fUXHz80PCZGs" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous"></script>
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous"></script>
@@ -37,7 +37,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.319 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.320 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -8542,25 +8542,13 @@ async function hasPendingMinuteSigns(officialIds, assignedIds, current) {
         const myIds = new Set((officialIds || []).map(String).filter(id => /^\d+$/.test(id)));
         const actor = curAuth?.id;
         if (!myIds.size || !/^[0-9a-f-]{36}$/i.test(actor || '') || !current()) return false;
-        const { data: minutes, error: minErr } = await scopeMemberTenant(_supabase
-            .from('minutes')
-            .select('id,signer_ids'))
-            .eq('requires_sign', true)
-            .eq('status', 'OPEN');
-        if (minErr || !current() || !Array.isArray(minutes)) return false;
-        const minuteIds = minutes.filter(m => !assignedIds.has(m.id)
-            && Array.isArray(m.signer_ids) && m.signer_ids.some(id => myIds.has(String(id)))).map(m => m.id);
-        if (!minuteIds.length) return false;
-        const { data: signed, error } = await scopeMemberTenant(_supabase
-            .from('doc_signatures')
-            .select('minute_id'))
-            .or(`official_id.in.(${[...myIds].join(',')}),member_uuid.eq.${actor}`)
-            .in('minute_id', minuteIds);
-        if (error || !current() || !Array.isArray(signed)) return false;
-        const signedSet = new Set(signed.map(s => s.minute_id));
-        return minuteIds.some(id => !signedSet.has(id));
+        const { data, error } = await _supabase.rpc('member_has_official_signature_work', {
+            p_coop_id: currentMemberCoopId, p_assigned: [...assignedIds]
+        });
+        if (error || typeof data !== 'boolean') throw error || Error('SIGNATURE_CHECK_UNAVAILABLE');
+        return current() && data;
     } catch (e) {
-        return false;
+        return null;
     }
 }
 
@@ -8575,7 +8563,8 @@ async function readMeetingQuickTask(action, id = null, fields = {}) {
 
 async function hasPendingMeetingSign(officialIds, current) {
     const rows = await readMeetingQuickTask('sign_list');
-    if (!current() || !Array.isArray(rows)) return false;
+    if (!current()) return false;
+    if (!Array.isArray(rows)) return null;
     const assignedIds = new Set(rows.map(row => row.id));
     for (const row of rows) {
         if (!current()) return false;
@@ -10112,8 +10101,11 @@ const ownProfile = () => current() && !!actor && !!coop && getRootMemberProfileI
 if (ownProfile()) {
     if (signatureEnabled && minutesSignCard) void hasPendingMeetingSign(officialIds, ownProfile).then(hasPending => {
         if (!ownProfile() || !isCoopRuntimeModuleEnabled('signature')) return;
-        setQuickCardVisible(minutesSignCard, hasPending);
-        setQuickCardTodoState(minutesSignCard, signBadge, hasPending);
+        if (hasPending===null) setQuickCardButtonState(minutesSignCard, {
+            descText:'서명 요청 조회 실패', buttonText:'서명함 확인'
+        });
+        setQuickCardVisible(minutesSignCard, hasPending!==false);
+        setQuickCardTodoState(minutesSignCard, signBadge, hasPending===true);
     });
     if (minutesEnabled && proxyCard) void hasCurrentAssemblyProxy(ownProfile).then(hasPending => {
         if (ownProfile() && isCoopRuntimeModuleEnabled('minutes')) setQuickCardVisible(proxyCard, hasPending);

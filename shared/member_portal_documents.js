@@ -1,4 +1,4 @@
-/* v1.0.3 — Use canonical embed links for lists and direct portal notices. */
+/* v1.0.4 — Include published board call notices and minute copies alongside materials. */
 (function(root){
  'use strict';
  const limit=50;
@@ -36,7 +36,7 @@
     if(href)items.push({title:String(row.title||'제목 없는 문서'),kind,date:String(date||''),href});
    };
    const memberCopies=(Array.isArray(board?.data)?board.data:[]).filter(row=>row?.board_member_copy===true
-    &&row.doc_type==='BOARD_MATERIAL'&&String(row.coop_id||'')===c.coop&&row.published_at&&row.id);
+    &&['BOARD_MATERIAL','NOTICE','MINUTES'].includes(row.doc_type)&&String(row.coop_id||'')===c.coop&&row.published_at&&row.id);
    const minutes=new Map(memberCopies.map(row=>[String(row.id),row]));
    for(const row of replies[0].data||[])if(row?.id&&row.published_at&&visible(row.visibility))minutes.set(String(row.id),row);
    const datedMinutes=[...minutes.values()].sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0));
@@ -99,7 +99,7 @@
      '일부 이사회 자료를 불러오지 못했어요. 다시 확인해 주세요.':more?'분류별 최근 50건입니다. 이전 문서·개정 이력에서 더 확인할 수 있어요.':'';
     paint();
    }
-   catch(_){if(current(s,g)){boardPending=false;notice.textContent='문서 목록을 불러오지 못했어요. 다시 확인해 주세요.';paint();}}
+   catch(_){if(current(s,g)){rows=[];more=false;ready=false;boardPending=false;notice.textContent='문서 목록을 불러오지 못했어요. 다시 확인해 주세요.';paint();}}
    finally{root.clearTimeout(timer);if(flight===request){flight=null;retry.setAttribute('aria-busy','false');retry.setAttribute('aria-disabled','false');}}
   }
   retry.onclick=()=>load();search.oninput=filter.onchange=()=>paint();
@@ -108,5 +108,5 @@
   function openNotice(id){const href=root.CoopRoutes.document({kind:'notice',id,mode:'embed',tab:'ANNOUNCEMENTS'});if(!href||!o.isActive()||!context())return false;open({title:'공지',href},retry);listAfterReader=true;return true;}
   return Object.freeze({activate,openNotice,suspend,close});
  }
- root.MemberPortalDocuments=Object.freeze({version:'1.0.3',read,create});
+ root.MemberPortalDocuments=Object.freeze({version:'1.0.4',read,create});
 })(window);
