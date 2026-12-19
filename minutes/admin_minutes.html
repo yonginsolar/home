@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.124
-Change: 정관 변경신고 후속 서류 유형 연결.
+Version: v1.2.125
+Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확인.
 -->
 <html lang="ko">
 <head>
@@ -1084,7 +1084,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                         try{const QR=await loadMeetingQrLibrary();if(active())new QR(code,{text:url.href,width:170,height:170});}
                         catch(_){if(active())say('QR 이미지를 표시하지 못했습니다. 출석 화면 링크를 사용해 주세요.');}
                     }else{
-                        if(data?.status==='CLOSED'){link.hidden=close.hidden=true;code.replaceChildren();}
+                        if(data?.status==='CLOSED'||data?.status==='BOARD_ROSTER_NEEDS_REVIEW'){link.hidden=close.hidden=true;code.replaceChildren();}
                         say(({READY:'조합원 위임 접수를 열었습니다.',CLOSED:'출석 접수가 닫혔습니다.',
                             BOARD_ROSTER_NEEDS_REVIEW:'이사 명부와 계정 연결을 확인해 주세요.',
                             MEMBER_ROSTER_NEEDS_REVIEW:'조합원 명부의 이름과 조합원 번호를 확인해 주세요.',
@@ -1190,7 +1190,9 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             }
             if(!row.minuteId&&['signature','publish'].includes(boardRoute.stage)){boardText('먼저 같은 회의의 의사록을 저장해 주세요.');return;}
             if(guidedAssembly()&&!row.minuteId&&!row.materialsReady){boardText('총회 자료집을 먼저 확정해 주세요.');return;}
-            boardText(row.title);
+            const restricted=!guidedAssembly()&&Array.isArray(row.signerRoster)
+                ?row.signerRoster.filter(o=>o.assigned&&o.signing_blocked&&!o.signed):[];
+            boardText(row.title+(restricted.length?' · 현재 새 서명 불가: '+restricted.map(s=>s.name).join(', '):''));
         }
         async function openBoardMinuteEditor(){
             const row=boardContext;
@@ -1245,11 +1247,40 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             const n=bmChecks().length,m=getSelectedSignerIds().length;
             return '참석 '+m+' / 재적 '+n+'명 · 과반수 '+(m*2>n?'충족':'미달');
         }
+        function bmDecisionError(){
+            if(!bmCurrent(boardWriter))return '';
+            if(bmControl('meeting_date').value!==boardContext.date)return '소집한 회의 일자와 참석 명단을 확인해 주세요.';
+            return getSelectedSignerIds().length*2<=bmChecks().length &&
+                [...boardResults.values()].some(v=>v==='가결'||v==='부결')
+                ? '재적 이사 과반수가 출석해야 가결·부결을 확정할 수 있습니다.' : '';
+        }
+        function bmAttendanceLine(){
+            const n=bmChecks().length,m=getSelectedSignerIds().length;
+            return '재적 이사 '+n+'명 중 참석 이사 '+m+'명 출석 · 과반수 '+(2*m>n?'충족':'미달');
+        }
+        function bmReflectAttendance(){
+            const w=boardWriter;if(!bmCurrent(w))return;
+            const quorum=bmQuorum(),label=bmEl('boardQuorum');
+            if(label.textContent!==quorum){
+                label.textContent=quorum;
+                const body=getMinuteEditorContent(),next=bmRefreshGenerated(body);
+                if(next!==body)setMinuteEditorContent(next);
+            }
+            const blocked=w.data.directors.filter(o=>o.signing_blocked&&getSelectedSignerIds().includes(String(o.id)));
+            const note=bmEl('boardSignerNote');
+            note.hidden=!blocked.length;
+            note.textContent=blocked.length?'현재 새 서명 불가: '+blocked.map(getOfficialName).join(', '):'';
+        }
+        function bmRefreshGenerated(body){
+            if(!body.includes('개회 및 성원 보고'))return body;
+            return body.replace(/<p>재적 이사 \d+명 중 참석 이사 \d+명 출석 · 과반수 (?:충족|미달)<\/p>/,
+                '<p>'+bmAttendanceLine()+'</p>').replaceAll('<p>심의 결과 참석 이사 전원의 찬성으로 원안 가결함.</p>','<p>심의 결과 가결함.</p>');
+        }
         function bmAttendance(ids){
             for(const c of bmChecks()){
                 c.checked=ids.includes(c.value);syncStructuredActualAttendeeInput(c);
             }
-            bmEl('boardQuorum').textContent=bmQuorum();
+            bmReflectAttendance();
         }
         function bmObservers(){
             const names=parseObserverNames(bmControl('observers').value);
@@ -1277,6 +1308,8 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             const checked=bmChecks().filter(c=>present.has(c.value)).map(c=>c.value);
             if(checked.length)bar.append(bmButton('출석 기록 불러오기 ('+checked.length+'명)',()=>set(checked)));
             bmBlock(bar,'strong',bmQuorum(),'bm-tag').id='boardQuorum';
+            bmBlock(bar,'span','','bm-tag').id='boardSignerNote';
+            if(data.attendance.needs_review)bmBlock(bar,'span','출석 기록과 회의일의 명단이 다릅니다. 참석 이사를 확인해 주세요.','bm-tag');
             const {auditors,staff}=data.observer_suggestions;
             const labels=new Set();
             const directors=new Set(getCurrentDirectors().map(getOfficialName).filter(Boolean));
@@ -1301,7 +1334,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             for(const [kind,label] of [['DECISION','의결안건 전체 가결'],['REPORT','보고안건 전체 보고']]){
                 if(agendas.some(a=>a.agenda_kind===kind))bar.append(bmButton(label,()=>{
                     for(const select of host.querySelectorAll('select'))if(select.dataset.kind===kind){
-                        select.value=bmDefault[kind];boardResults.set(select.dataset.key,select.value);
+                        select.value=bmDefault[kind];bmSetResult(select.dataset.key,select.value);
                     }
                     bmDirty();
                 }));
@@ -1316,7 +1349,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                 select.setAttribute('aria-label',a.title+' 결과');
                 for(const v of ['결과 선택',...boardResultChoices])select.append(new Option(v,v));
                 select.value=boardResults.get(a.id)||'결과 선택';
-                select.onchange=()=>boardResults.set(a.id,select.value);
+                select.onchange=()=>bmSetResult(a.id,select.value);
                 const ref=a.summary||a.decision_draft;
                 if(ref)bmBlock(card,'div',ref,'bm-ref').title=ref;
                 const memo=bmBlock(card,'textarea','','form-control board-agenda-discussion');
@@ -1328,6 +1361,26 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             bmBlock(host,'p','저장·미리보기 시 위 안건별 결과 요약이 회의 본문 끝에 함께 반영됩니다.');
             host.append(bmButton('안건 결과로 본문 초안 채우기',()=>bmGenerate(false)));
         }
+        const bmSentences={'가결':'심의 결과 가결함.','부결':'심의 결과 부결함.',
+            '보류':'추가 검토를 위해 차기 이사회로 보류함.','논의':'관련 사항을 논의함.','보고':'보고를 청취하고 접수함.'};
+        function bmSetResult(key,value){
+            const old=bmSentences[boardResults.get(key)];
+            boardResults.set(key,value);
+            if(!old||old===bmSentences[value]||!bmCurrent(boardWriter))return;
+            const body=getMinuteEditorContent();
+            if(!body.includes('개회 및 성원 보고')||!body.includes('<p>'+old+'</p>'))return;
+            const agenda=boardWriter.data.agendas.find(a=>a.id===key);
+            if(!agenda)return;
+            const group=boardWriter.data.agendas.filter(a=>a.agenda_kind===agenda.agenda_kind);
+            const start='<h4>'+bmKinds[agenda.agenda_kind]+'안건</h4>';
+            const heading='<h5>제'+(group.indexOf(agenda)+1)+'호 '+escapeHtml(agenda.title)+'</h5>';
+            const section=body.indexOf(start),from=body.indexOf(heading,section);
+            if(section<0||from<0)return;
+            const end=body.indexOf('<h',from+heading.length);
+            if(end<0||!body.slice(from,end).endsWith('<p>'+old+'</p>'))return;
+            const replacement=bmSentences[value]?'<p>'+bmSentences[value]+'</p>':'';
+            setMinuteEditorContent(body.slice(0,end-old.length-7)+replacement+body.slice(end));
+        }
         async function bmGenerate(onlyEmpty){
             const w=boardWriter;
             if(!bmCurrent(w)||!w.ready)return false;
@@ -1337,14 +1390,10 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             if(!bmCurrent(w))return false;
             const value=k=>bmControl(k).value.trim(),out=[];
             const line=(value,tag='p')=>out.push('<'+tag+'>'+escapeHtml(value).replace(/\r?\n/g,'<br>')+'</'+tag+'>');
-            const chair=getCurrentDirectors().find(o=>getRoleLabel(o).includes('이사장'));
             line('개회 및 성원 보고','h4');
             line([value('meeting_date'),value('start_time'),value('location')].filter(Boolean).join(' · '));
-            const m=getSelectedSignerIds().length,n=bmChecks().length;
-            line('재적 이사 '+n+'명 중 참석 이사 '+m+'명 출석 · 과반수 '+(2*m>n?'충족':'미달'));
-            line('의장(이사장'+(chair?' '+getOfficialName(chair):'')+')이 개회를 선언함.');
-            const sentences={'가결':'심의 결과 참석 이사 전원의 찬성으로 원안 가결함.','부결':'심의 결과 부결함.',
-                '보류':'추가 검토를 위해 차기 이사회로 보류함.','논의':'관련 사항을 논의함.','보고':'보고를 청취하고 접수함.'};
+            line(bmAttendanceLine());
+            line('의장이 개회를 선언함.');
             for(const [kind,label] of Object.entries(bmKinds)){
                 const rows=w.data.agendas.filter(a=>a.agenda_kind===kind);
                 if(!rows.length)continue;
@@ -1354,7 +1403,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                     const ref=(kind==='DECISION'?a.decision_draft:null)||a.summary||a.proposal_text;
                     if(ref)line(ref);
                     const note=boardAgendaDiscussions.get(a.id)?.trim();if(note)line(note);
-                    const sentence=sentences[boardResults.get(a.id)];if(sentence)line(sentence);
+                    const sentence=bmSentences[boardResults.get(a.id)];if(sentence)line(sentence);
                 });
             }
             line('폐회 선언','h4');
@@ -1394,19 +1443,22 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                 boardAgendaDiscussions.set(a.id,String(d?.agenda_discussions?.[a.id]??''));
             }
             renderBoardAgendaResults(w.data);bmPeople(w.data);
-            bmAttendance(Array.isArray(d?.signer_ids)?d.signer_ids.map(String):[]);
+            const known=Array.isArray(d?.signer_ids)?d.signer_ids.map(String):[];
+            bmAttendance(known);
+            if(known.some(id=>!bmChecks().some(c=>c.value===id)))
+                bmBlock(bmEl('boardAttendance'),'span','임시저장 뒤 이사 명단이 바뀌었습니다. 참석 이사를 확인해 주세요.','bm-tag');
             for(const c of bmChecks()){
                 const input=getStructuredActualAttendeeInput(c.value,c.name);
                 if(input)input.value=d?.group_attendees?.[c.value]??'';
             }
-            setMinuteEditorContent(sanitizeHtml(d?.body_html||''));
+            setMinuteEditorContent(bmRefreshGenerated(sanitizeHtml(d?.body_html||'')));
             bmSaved(w);w.ready=true;boardDraftPrepared=true;
         }
         function bmDirty(){
             const w=boardWriter;
             if(!bmCurrent(w)||!w.ready||w.clearing)return;
             w.dirty=true;w.edit++;clearTimeout(w.timer);
-            bmEl('boardQuorum').textContent=bmQuorum();bmObservers();
+            bmReflectAttendance();bmObservers();
             if(!w.failed&&!w.saving)bmEl('bmStatus').textContent='';
             if(!w.failed)w.timer=setTimeout(()=>bmSave(w),3000);
         }
@@ -4526,7 +4578,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             `;
         }
 
-        function buildMinuteSignaturePreviewHtml(minute, signatures, assets, templates) {
+        function buildMinuteSignaturePreviewHtml(minute, signatures, assets, templates, officials) {
             if (!minute || !minute.requires_sign || minute.doc_type === 'NOTICE') return '';
 
             const requiredIds = getRequiredSignerIds(minute);
@@ -4538,7 +4590,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             const totalCount = requiredIds.length;
 
             const itemHtml = requiredIds.map(id => {
-                const off = (allOfficials || []).find(o => String(o.id) === String(id));
+                const off = (officials || []).find(o => String(o.id) === String(id));
                 const safeName = escapeHtml(off?.name || '임원');
                 const sig = sigMap.get(String(id));
                 const isSigned = !!sig;
@@ -4789,6 +4841,19 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             return data.status==='UNAVAILABLE'?null:data;
         }
 
+        async function boardOfficerList(minute,signal,output){
+            let roster=boardContext?.minuteId===minute.id?boardContext.signerRoster:null;
+            const missing=minute.signer_ids.some(id=>!allOfficials.some(o=>String(o.id)===String(id)));
+            if(!Array.isArray(roster)&&(!output||missing)){
+                const {data,error}=await supabase.rpc('board_minute_officers',{p_minute_id:minute.id}).abortSignal(signal);
+                if(error)throw error;
+                roster=data;
+            }
+            if(!Array.isArray(roster))return getSignerPoolByDocType(minute.doc_type);
+            const assigned=new Set(minute.signer_ids.map(String));
+            if([...assigned].some(id=>!roster.some(o=>String(o.id)===id)))throw Error('BOARD_ATTENDANCE_CHANGED');
+            return roster.filter(o=>assigned.has(String(o.id))||(!output&&!o.signing_blocked));
+        }
         async function prepareMinuteOutput(id,current,signal) {
             const [minute] = await Promise.all([readMinuteForOutput(id,current,signal),loadPrintTools()]);
             if (!minute || !current()) return null;
@@ -4798,7 +4863,9 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             signal.throwIfAborted();
             const signed = !memberProgress && minute.requires_sign && minute.doc_type !== 'NOTICE';
             const [officials,{data,error}] = await Promise.all([
-                boardRoute && signed && ['publish','followups'].includes(boardRoute.stage)
+                signed && minute.doc_type==='MINUTES'&&minute.signer_ids?.length
+                  ? boardOfficerList(minute,signal,true)
+                  : boardRoute && signed && ['publish','followups'].includes(boardRoute.stage)
                     ? MinutesService.getOfficials({strict:true,signal}) : allOfficials,
                 signed ? readMinutePrintSignatures(minute,signal) : {data:[],error:null}
             ]);
@@ -5041,14 +5108,13 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                     ()=>current()&&!signal.aborted,signal),controller,MINUTE_OUTPUT_DEADLINE);
                 if (!prepared || !current()) return;
                 const {minute,templates,officials,signatures,assets,memberProgress} = prepared;
-                allOfficials = officials;
                 const normalized = normalizeMinuteContent(minute.content || '');
                 const safeBodyHtml = normalized ? sanitizeHtml(normalized) : '<div style="color:#6b7280;">표시할 본문이 없습니다.</div>';
                 const inlineBodyHtml = normalized && !window.ExpoRuntimeBridge ? templates.inlineSignatures(safeBodyHtml, minute, assets) : safeBodyHtml;
                 const certificationHtml = memberProgress ? '' : buildMinuteCertificationPreviewHtml(minute, signatures);
                 const signatureHtml = memberProgress
                     ? `<p>조합원 전자서명 ${Number(memberProgress.signed)} / ${Number(memberProgress.required)}</p>`
-                    : buildMinuteSignaturePreviewHtml(minute, signatures, assets, templates);
+                    : buildMinuteSignaturePreviewHtml(minute, signatures, assets, templates, officials);
                 document.getElementById('minutePreviewTitle').innerText = minute.title || '의사록';
                 document.getElementById('minutePreviewMeta').innerText = `${getDocTypeLabel(minute.doc_type)} | ${formatMinutesAdminKstDate(minute.created_at)}`;
                 document.getElementById('minutePreviewBody').innerHTML = `
@@ -5283,9 +5349,12 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                         throw new Error('SIGNER_MINUTE_UNAVAILABLE');
                     }
                     if (!minute.requires_sign) return { message:'서명 대상 문서가 아닙니다.' };
-                    const pool = getSignerPoolByDocType(minute.doc_type);
+                    const [pool,signatures]=await Promise.all([
+                        minute.doc_type==='MINUTES'&&minute.signer_ids?.length
+                            ?boardOfficerList(minute,signal,false):getSignerPoolByDocType(minute.doc_type),
+                        readCurrentSignerStatus(view,signal)
+                    ]);
                     if (!pool?.length) return { message:'선택 가능한 서명자 풀이 없습니다.' };
-                    const signatures = await readCurrentSignerStatus(view,signal);
                     return {minute,pool,signatures};
                 },view.controller,10000);
                 if (!data || !signerEditorCurrent(view)) return;
@@ -5318,7 +5387,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
 
             listEl.innerHTML = pool.map((off) => {
                 const idStr = String(off.id);
-                const isLocked = signedSet.has(idStr);
+                const isLocked = signedSet.has(idStr)||off.signing_blocked===true;
                 const isChecked = defaultSelected.has(idStr);
                 const safeName = escapeHtml(off.name || '');
                 const safeRole = escapeHtml(getRoleLabel(off) || (minute.doc_type === 'GENERAL_ASSEMBLY' ? '대의원' : '임원'));
@@ -5326,7 +5395,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                     <label class="signer-edit-item ${isLocked ? 'locked' : ''}">
                         <input type="checkbox" class="js-signer-edit-check" value="${idStr}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''}>
                         <span>${safeName}${safeRole ? ` (${safeRole})` : ''}</span>
-                        ${isLocked ? '<span class="signer-lock-badge">서명완료(고정)</span>' : ''}
+                        ${signedSet.has(idStr)?'<span class="signer-lock-badge">서명완료(고정)</span>':isLocked?'<span class="signer-lock-badge">현재 새 서명 불가</span>':''}
                     </label>
                 `;
             }).join('');
@@ -5385,7 +5454,8 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                     .select('id,coop_id,status').maybeSingle();
                 if (!current()) return;
                 if (error || data?.id!==view.id || data.coop_id!==view.owner.coopId) {
-                    signerEditorMessage(view,'서명자 구성을 저장하지 못했습니다. 현재 문서 상태를 확인해 주세요.');
+                    signerEditorMessage(view,error?.message==='BOARD_QUORUM_REQUIRED'?'재적 이사 과반수가 출석해야 가결·부결을 확정할 수 있습니다.':
+                        error?.message==='BOARD_ATTENDANCE_CHANGED'?'회의일의 참석 이사 명단을 다시 확인해 주세요.':'서명자 구성을 저장하지 못했습니다. 현재 문서 상태를 확인해 주세요.');
                     return;
                 }
                 const cached = minutesCache.get(view.id);
@@ -6398,6 +6468,7 @@ Change: 정관 변경신고 후속 서류 유형 연결.
             }
             const [{ data: minutes, error: listError }, officials, boardSignatures] = await Promise.all([
                 boardRoute?boardList():MinutesService.listMinutesAdmin({metadataOnly:true,docType:'MINUTES',signal:request.signal}),
+                Array.isArray(boardContext?.signerRoster)&&linkedBoardMinute ? Promise.resolve(boardContext.signerRoster) :
                 publishState?Promise.resolve([]):boardRoute?.kind==='BOARD'&&!boardContext?.minuteId
                   &&['meeting','minutes'].includes(boardRoute.stage)?Promise.resolve(allOfficials):MinutesService.getOfficials({strict:true,signal:request.signal,
                     signatureOwnerAuthId:!boardRoute&&!document.getElementById('govMySignature')?.hidden?request.owner.userId:undefined}),
@@ -7725,6 +7796,12 @@ Change: 정관 변경신고 후속 서류 유형 연결.
                         continue;
                     }
                     const code = result?.error?.code || '';
+                        if(isNew && boardRoute?.kind==='BOARD' && code==='PT409'){
+                            const msg=({BOARD_QUORUM_REQUIRED:'재적 이사 과반수가 출석해야 가결·부결을 확정할 수 있습니다.',
+                                BOARD_ATTENDANCE_CHANGED:'이사 명단이 바뀌었습니다. 임시저장 후 회의를 다시 열어 참석자를 확인해 주세요.',
+                                REGISTRY_RESIGNATION_SIGNER_INELIGIBLE:'사임한 임원은 새 서명을 요청할 수 없습니다. 서명 대상을 확인해 주세요.'})[result.error.message];
+                            if(msg){if(current())showToast(msg);completeAssemblyUpload(job,msg);return;}
+                        }
                     if (isNew && job.prepared?.linked && ['PT409','22023','40001'].includes(code)
                         && /^(?:ASSEMBLY_(?:BUDGET_|PACKET_CHANGED|CHARTER_TALLY_INVALID)|MEETING_DECISION_TALLY_INVALID)/.test(result.error.message||'')) {
                         const msg=assemblyMinuteApi.assemblyMinuteError(result.error,'예산안을 다시 확인해 주세요.');
@@ -7789,6 +7866,8 @@ Change: 정관 변경신고 후속 서류 유형 연결.
         window.uploadPastMinute = () => uploadManagedMinute('past');
         window.createMinute = async () => {
             if(boardWriter&&!boardContext?.minuteId&&!assemblyUploadRecord(assemblyMaterialOwner(),'new')){
+                const error=bmDecisionError();
+                if(error){showToast(error);return;}
                 if(!await bmGenerate(true))return;
                 getMinuteEditorContent();
             }

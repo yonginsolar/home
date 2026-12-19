@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.23.1
-Change: 총회 구성에 맞춰 재적 인원 표시.
+Version: v1.23.2
+Change: 회의일 기준 이사와 의장 후보 반영.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
@@ -761,7 +761,7 @@ function leaveMeetingAuthorization(){
   state.agendas=[];state.auditChangeRequests=[];state.documents.clear();state.pdfAttachments=[];
   state.chapters=[];state.activeChapterId=null;state.inheritedChairStyle=null;
   previousStyleRead=null;previousStyleChecked='';priorTitleRead=null;priorTitle=null;
-  state.packages=[];state.meetingHistory=[];state.officials=[];state.company={};
+  state.packages=[];state.meetingHistory=[];state.officials=[];state.boardTerms=[];state.company={};
   meetingDefaultsRevision++;meetingDefaultsReady=meetingHistoryReady=false;
   meetingDefaultsPending=meetingHistoryPending=null;
   resetPacketDirty();state.auditDraftDirty=false;pendingPdfDrafts.clear();
@@ -1035,12 +1035,14 @@ async function ensureMeetingDefaults({ history = false } = {}) {
     identity:pdfIdentityRevision, revision:meetingDefaultsRevision };
   if (!meetingDefaultsReady && !meetingDefaultsPending) {
     const request = (async () => {
-      const [officials, company] = await boundedMeetingRead(() => Promise.all([
-        MinutesService.getOfficials({ strict:true }), MinutesService.getCompanyInfo()
+      const [terms, company] = await boundedMeetingRead(() => Promise.all([
+        supabase.rpc('meeting_workspace_officer_terms'), MinutesService.getCompanyInfo()
       ]));
       if (company.error) throw company.error;
+      if (terms.error || !Array.isArray(terms.data)) throw terms.error || new Error('임원 명단을 불러오지 못했습니다.');
       if (!meetingDefaultsStillCurrent(owner)) throw new Error('현재 회의 화면에서 다시 불러와 주세요.');
-      state.officials = officials || [];
+      state.boardTerms = terms.data;
+      state.officials = terms.data.filter(o=>o.status==='active');
       state.company = company.data || {};
       meetingDefaultsReady = true;
     })();
@@ -1632,15 +1634,31 @@ function officialRole(row) {
 }
 
 function officialById(id) {
-  return state.officials.find(row => String(row.id) === String(id)) || null;
+  const source=state.current?.meeting_type==='BOARD'?state.boardTerms:state.officials;
+  return source?.find(row => String(row.id) === String(id)) || null;
 }
 
-function currentTypeOfficials(type) {
+function boardOfficersOn(day) {
+  const seats = new Map();
+  for (const o of state.boardTerms || []) {
+    if (o.seat == null || !['이사장','이사'].includes(officialRole(o))
+      || (o.begins && o.begins > day) || (o.ends && o.ends < day)) continue;
+    const current=seats.get(o.seat);
+    if (!current || (officialRole(o)==='이사장' && officialRole(current)!=='이사장') ||
+       (officialRole(o)===officialRole(current) && ((o.begins||'')>(current.begins||'') ||
+        (o.begins===current.begins && (o.rank_no>current.rank_no ||
+           (o.rank_no===current.rank_no && o.id>current.id)))))) seats.set(o.seat,o);
+  }
+  return [...seats.values()];
+}
+
+function currentTypeOfficials(type,day=$('meetingDate').value||todayInSeoul()) {
   if (type === 'GENERAL_ASSEMBLY') return state.officials.filter(row => row.category === 'delegate');
-  return state.officials.filter(row => row.category === 'executive' && ['이사장', '이사'].includes(officialRole(row)));
+  return boardOfficersOn(day);
 }
 
-function chairCandidates() {
+function chairCandidates(type=$('meetingType').value,day=$('meetingDate').value||todayInSeoul()) {
+  if(type==='BOARD')return boardOfficersOn(day);
   return state.officials.filter(row => row.category === 'executive' && ['이사장', '이사'].includes(officialRole(row)));
 }
 
@@ -1786,6 +1804,15 @@ function renderEditorHeader() {
 
 function renderChairOptions(selectedId = null) {
   const options = chairCandidates();
+  if ($('meetingType').value === 'BOARD') {
+    const preserved=officialById(selectedId);
+    if (preserved && !options.some(o=>o.id===preserved.id) && (state.current?.published_minute_id ||
+        state.current?.status==='FINAL'||state.current?.status==='CANCELLED'||state.agendaLock?.locked)) options.push(preserved);
+    if (selectedId && !options.some(o=>String(o.id)===String(selectedId))) {
+      const old=preserved?.seat;
+      selectedId=options.find(o=>old!=null&&o.seat===old)?.id || options.find(o=>o.role==='이사장')?.id || null;
+    }
+  }
   $('chairOfficial').innerHTML = '<option value="">선택하세요</option>' + options.map(row => `
     <option value="${row.id}" ${String(row.id) === String(selectedId || '') ? 'selected' : ''}>${escapeHtml(officialRole(row))} ${escapeHtml(officialName(row))}</option>
   `).join('');
@@ -2044,7 +2071,10 @@ function fillInfoForm() {
   $('startTime').value = row.start_time ? String(row.start_time).slice(0, 5) : '';
   $('endTime').value = row.end_time ? String(row.end_time).slice(0, 5) : '';
   $('facilitatorName').value = row.facilitator_name || '';
-  $('eligibleCount').value = row.eligible_count ?? currentTypeOfficials(row.meeting_type).length;
+  const boardDefault=row.meeting_type==='BOARD' && !row.published_minute_id && !state.agendaLock?.locked &&
+    !['FINAL','CANCELLED'].includes(row.status);
+  $('eligibleCount').value = boardDefault ? boardOfficersOn(row.meeting_date||todayInSeoul()).length :
+    (row.eligible_count ?? currentTypeOfficials(row.meeting_type).length);
   $('openingMessage').value = row.opening_message || '';
   $('closingMessage').value = row.closing_message || '';
   $('documentNotes').value = row.document_notes || '';
@@ -5680,8 +5710,9 @@ async function createPackage() {
   const creationIdentity=pdfIdentityRevision, dialogRevision=newPackageDialogRevision;
   const creationCurrent=()=>draftOwner===newPackageOwnerKey() && creationIdentity===pdfIdentityRevision
     && dialogRevision===newPackageDialogRevision && $('newPackageModal').classList.contains('show') && !window.frameElement?.hidden;
-  const candidates = currentTypeOfficials(type);
-  const chair = chairCandidates().find(row => officialRole(row) === '이사장') || null;
+  const day=todayInSeoul();
+  const candidates = currentTypeOfficials(type,day);
+  const chair = chairCandidates(type,day).find(row => officialRole(row) === '이사장') || null;
   const { data, error } = await MeetingPackageService.createPackage({
     meeting_type: type,
     assembly_kind: type === 'GENERAL_ASSEMBLY' ? assemblyKind : null,
@@ -6470,10 +6501,18 @@ function bindEvents() {
     void refreshDocumentEditState();
     renderNotHeldState();
   }));
+  $('meetingDate').addEventListener('change', () => {
+    if (!state.current || $('meetingType').value!=='BOARD'||!$('meetingDate').value||
+        $('meetingDate').disabled||state.current.published_minute_id) return;
+    const candidates=boardOfficersOn($('meetingDate').value);
+    $('eligibleCount').value=candidates.length;
+    renderChairOptions($('chairOfficial').value||candidates.find(o=>o.role==='이사장')?.id);
+  });
   $('meetingType').addEventListener('change', () => {
     const candidates = currentTypeOfficials($('meetingType').value);
     state.current = { ...state.current, meeting_type:$('meetingType').value, assembly_kind:$('meetingType').value === 'GENERAL_ASSEMBLY' ? $('assemblyKind').value : null };
     $('eligibleCount').value = candidates.length;
+    renderChairOptions($('chairOfficial').value);
     $('eligibleCountLabel').textContent = $('meetingType').value === 'GENERAL_ASSEMBLY' ? (candidates.length ? '재적 대의원 수' : '재적 조합원 수') : '재적 이사 수';
     updateDocumentModeLabels();
     state.sourceContext = null;

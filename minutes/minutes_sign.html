@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.46
-Change: Resolve public-host staff review for the linked minute only.
+Version: v1.2.47
+Change: 이사회 지정 서명자와 서명 현황을 문서별로 한 번만 확인.
 -->
 <html lang="ko">
 <head>
@@ -1658,7 +1658,8 @@ Change: Resolve public-host staff review for the linked minute only.
                         let docs=array(await MinutesService.listSignModeMinutes({signal}));
                         if(auditReportList)docs=docs.filter(doc=>doc?.doc_type==='AUDIT_REPORT');
                         if(!docs.length||!myOfficialIds.length)return {docs,signed:[]};
-                        const officials=await MinutesService.getOfficials({signal,strict:true});
+                        const officials=docs.some(doc=>!isMinute(doc)&&!normalizeOfficialIds(doc.signer_ids).length)
+                            ?await MinutesService.getOfficials({signal,strict:true}):[];
                         docs=docs.filter(doc=>{
                             const signerIds=resolveSignerIdsForDoc(doc,officials);
                             const relevantIds=normalizeOfficialIds(getAllMyOfficialIdsForDocFallback(doc));
@@ -1811,9 +1812,13 @@ Change: Resolve public-host staff review for the linked minute only.
                 await renderAttachments(doc, current);
                 if (!current()) return;
 
-                await updateSignStatus(doc);
+                const board=doc.doc_type==='MINUTES'&&doc.requires_sign&&!doc.review_only&&!doc.member_person&&
+                    normalizeOfficialIds(doc.signer_ids).length>0&&!window.ExpoRuntimeBridge;
+                const detail=board?await Promise.all([readBoardSigners(doc),MinutesService.listSignatureStatusesByMinuteId(doc.id)]):null;
+                if(!current())return;
+                await updateSignStatus(doc,detail);
                 if (!current()) return;
-                if(!doc.member_person&&!doc.review_only)await renderDocumentSignatures(doc);
+                if(!doc.member_person&&!doc.review_only)await renderDocumentSignatures(doc,detail);
                 if (!current()) return;
 
                 prepareSubmittedAuditPacket(doc,current);
@@ -1837,14 +1842,29 @@ Change: Resolve public-host staff review for the linked minute only.
             }
         }
 
-        async function renderDocumentSignatures(doc) {
+        async function readBoardSigners(doc) {
+            const ids=normalizeOfficialIds(doc.signer_ids);
+            const coop=await MinutesService.getVisibleCoopId();
+            if(!coop || !ids.length)throw Error('BOARD_SCOPE_UNAVAILABLE');
+            const {data,error}=await supabase.from('coop_officials')
+                .select('id,member_id,name,role,category,status,term_start_date,term_end_date,real_end_date,end_reason')
+                .eq('coop_id',coop).in('id',ids);
+            if(error||!Array.isArray(data))throw Error('BOARD_OFFICERS_UNAVAILABLE');
+            const memberIds=[...new Set(data.map(x=>x.member_id).filter(Boolean))];
+            if(!memberIds.length)return data;
+            const members=await supabase.from('coop_members').select('member_id,name').eq('coop_id',coop).in('member_id',memberIds);
+            if(members.error)throw Error('BOARD_OFFICERS_UNAVAILABLE');
+            const names=new Map(members.data.map(m=>[m.member_id,m.name]));
+            return data.map(o=>({...o,name:names.get(o.member_id)||o.name}));
+        }
+        async function renderDocumentSignatures(doc,detail=null) {
             const renderVersion = ++signatureDisplayVersion;
             const detailVersion = detailRequestVersion;
             const stillCurrent = () => renderVersion === signatureDisplayVersion
                 && detailVersion === detailRequestVersion && doc.id === currentMinuteId && !auditEditing;
             if (!doc?.requires_sign || doc.doc_type === 'NOTICE' || auditEditing) return;
             try {
-                const [officials, result] = await Promise.all([
+                const [officials, result] = detail || await Promise.all([
                     MinutesService.getOfficials(), MinutesService.listSignatureStatusesByMinuteId(doc.id)
                 ]);
                 if (!stillCurrent()) return;
@@ -1877,7 +1897,7 @@ Change: Resolve public-host staff review for the linked minute only.
             }
         }
 
-        async function updateSignStatus(doc) {
+        async function updateSignStatus(doc,detail=null) {
             const requestVersion = detailRequestVersion;
             const stillCurrent = () => requestVersion === detailRequestVersion && doc?.id === currentMinuteId;
             const statusEl = document.getElementById('detail-status');
@@ -1931,7 +1951,7 @@ Change: Resolve public-host staff review for the linked minute only.
                 return;
             }
 
-            const { data: signatures, error } = await MinutesService.listSignaturesByMinuteId(doc.id);
+            const { data: signatures, error } = detail?.[1] || await MinutesService.listSignaturesByMinuteId(doc.id);
             if (!stillCurrent()) return;
             if (error || !Array.isArray(signatures)) {
                 statusEl.innerText = '서명 상태를 확인하지 못했습니다. 문서를 다시 열어 주세요.';
@@ -1960,7 +1980,7 @@ Change: Resolve public-host staff review for the linked minute only.
                 clearLocallySigned(currentMinuteId);
             }
 
-            const officials = await MinutesService.getOfficials();
+            const officials = detail?.[0] || await MinutesService.getOfficials();
             if (!stillCurrent()) return;
             const signerIds = resolveSignerIdsForDoc(doc, officials);
             const relevantIds = normalizeOfficialIds(getAllMyOfficialIdsForDocFallback(doc));
@@ -1991,6 +2011,17 @@ Change: Resolve public-host staff review for the linked minute only.
                 return;
             }
 
+            if(detail){
+                const selected=officials.find(o=>String(o.id)===String(signingOfficialId));
+                const today=new Intl.DateTimeFormat('sv-SE',{timeZone:KST_TZ_MINUTES_SIGN}).format(new Date());
+                if(!selected || selected.status!=='active'||selected.term_start_date>today||
+                    (selected.term_end_date&&selected.term_end_date<today)||
+                    (selected.real_end_date&&(selected.real_end_date<today||(selected.end_reason&&selected.real_end_date===today)))){
+                    statusEl.innerText='현재 이 임기로는 새로 서명할 수 없습니다.';
+                    btn.style.display='none';
+                    return;
+                }
+            }
             if (String(doc.doc_type || '').toUpperCase() === 'AUDIT_REPORT'
                 && Array.isArray(signatures) && signatures.length === 0 && editAuditBtn) {
                 editAuditBtn.style.display = 'inline-flex';
