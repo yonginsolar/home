@@ -1,6 +1,6 @@
 /*
-Version: v1.7.16
-Change: Preserve board annex line breaks and format pasted headings, bold and tables.
+Version: v1.7.17
+Change: Align assembly scripts with the booklet's decision types and quorum.
 */
 
 import { assemblyMinutePlan, encodeAssemblyMinutePlan, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
@@ -740,13 +740,26 @@ export function presentAssemblyBooklet(html,{delegates=false}={}) {
 export function buildAssemblyScenario({ row, agendas, chairName, coopName, company, officials, sourceContext }) {
   const facilitator = row.facilitator_name || '사무국장';
   const plan = buildAssemblyAgendaPlan({ row, agendas, coopName, officials, sourceContext });
-  const agendaScripts = plan.map((item) => `
+  const rules = assemblyMinutePlan(plan, row.assembly_booklet_data);
+  const delegates = (officials || []).some(official => official.category === 'delegate');
+  const voteScript = (item, rule) => {
+    if (rule.kind !== 'DECISION') return '';
+    const requirement = assemblyVoteRequirement(rule.type, {delegates});
+    if (requirement && delegates && ['merger','dissolve'].includes(rule.type)) {
+      return '<p class="action">' + safe(requirement) + '</p>';
+    }
+    if (requirement) return `<p class="speaker"><strong>의장</strong> ${blocks(item.decision, '표결하겠습니다.')}</p>
+    <p class="action">재적 과반수 출석 · ${safe(requirement)}</p>
+    <p class="speaker"><strong>의장</strong> 출석 ____명 중 찬성 ____표로 본 안건은 (가결 / 부결)되었음을 선포합니다.</p>`;
+    return `<p class="speaker"><strong>의장</strong> ${blocks(item.decision, '원안대로 승인하는 데 이의 없으십니까?')}</p>
+    <p class="speaker"><strong>의장</strong> 이의가 없다면 본 안건은 원(수정)안대로 가결되었음을 선포합니다.</p>`;
+  };
+  const agendaScripts = plan.map((item, index) => `
     <h3>제${item.number}호 의안 ${safe(item.title)}</h3>
     <p class="speaker"><strong>의장</strong> 제${item.number}호 의안, 「${safe(item.title)}」을 상정합니다. ${safe(facilitator)} 제안 설명해 주십시오.</p>
     <p class="speaker"><strong>${safe(facilitator)}</strong> ${blocks(item.sourceAgenda?.office_report || item.proposal, '자료집 내용에 따라 설명드리겠습니다.')}</p>
     <p class="speaker"><strong>의장</strong> 질문이나 의견 있으십니까?</p>
-    <p class="speaker"><strong>의장</strong> ${blocks(item.decision, '원안대로 승인하는 데 이의 없으십니까?')}</p>
-    <p class="speaker"><strong>의장</strong> 이의가 없다면 본 안건은 원(수정)안대로 가결되었음을 선포합니다.</p>
+    ${voteScript(item, rules[index])}
     ${item.sourceAgenda?.scenario_notes ? `<p class="action"><strong>진행 참고</strong> ${blocks(item.sourceAgenda.scenario_notes)}</p>` : ''}`).join('');
   return `<article class="assembly-scenario">
     <h1>${safe(coopName)} ${safe(row.title)} 시나리오</h1>
@@ -759,7 +772,7 @@ export function buildAssemblyScenario({ row, agendas, chairName, coopName, compa
     <h3>2. 의장 인사</h3><p class="speaker"><strong>사회자</strong> ${safe(chairName || '의장')}님의 인사 말씀을 듣겠습니다.</p>
     <h3>3. 기념 촬영</h3><p class="speaker"><strong>사회자</strong> 본격적인 회의에 앞서 기념 촬영을 진행하겠습니다.</p>
     <h2>[제2부] 본회의 진행 의장</h2>
-    <h3>1. 성원 보고 및 개회 선언</h3><p class="speaker"><strong>${safe(facilitator)}</strong> 총 재적 대의원 ${Number(row.eligible_count || 0)}명 중 현재 참석 ____명으로 성원 여부를 보고드립니다.</p>
+    <h3>1. 성원 보고 및 개회 선언</h3><p class="speaker"><strong>${safe(facilitator)}</strong> 재적 ${delegates ? '대의원' : '조합원'} ${Number(row.eligible_count) > 0 ? Number(row.eligible_count) : '____'}명 중 현재 참석 ____명으로 성원 여부를 보고드립니다.</p>
     <p class="speaker"><strong>의장</strong> 성원이 되었으므로 ${safe(row.title)} 본회의 개회를 선언합니다.</p>
     <h3>2. 서기 및 기명날인인 선임</h3><p class="speaker"><strong>의장</strong> 서기와 의사록 기명날인인은 회의에서 추천받아 선임하겠습니다.</p>
     <h3>3. 의사일정 확정</h3><p class="speaker"><strong>의장</strong> 오늘 회의는 배포한 자료집의 순서에 따라 진행하고자 합니다. 이의 없으십니까?</p>

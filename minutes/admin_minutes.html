@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.122
-Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 시 판본 대조.
+Version: v1.2.123
+Change: 정관 변경 찬성표 확인과 총회 서명·후속 업무 연결.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.122 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.123 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -1185,7 +1185,7 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
                 if(!assemblyFollowupPermission){boardText('후속 업무 확인 권한이 없습니다.');return;}
                 if(!row.minuteId||row.minuteStatus!=='CLOSED'||!(row.required>0)||row.signed!==row.required){boardText('서명을 마친 총회 의사록에서 후속 업무를 확인할 수 있어요.');return;}
                 boardText(row.title);action.hidden=false;action.textContent='의결 후 할 일 확인';
-                action.onclick=()=>{if(boardContext?.minuteId===row.minuteId&&boardRoute.stage==='followups')void window.openMinutePreview(row.minuteId);};
+                action.onclick=()=>{if(boardContext?.minuteId===row.minuteId&&boardRoute.stage==='followups')void window.openMinutePreview(row.minuteId,true);};
                 return;
             }
             if(!row.minuteId&&['signature','publish'].includes(boardRoute.stage)){boardText('먼저 같은 회의의 의사록을 저장해 주세요.');return;}
@@ -4084,8 +4084,8 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
         });
         let assemblyApiLoad;
         const loadAssemblyMinuteApi = () => {
-            const src='/minutes/assembly_minute_flow_v4.js?v=cf-3037ab789ba9fc313a51372ec89118f7';
-            return assemblyApiLoad ||= assemblyAsset(src,'sha384-yC+sMkfOSnEIn7hq6jBM1FJ0Sxp3M6Al0jgf9VQt8fAnhQa8l6b18cx17r+RzQam','module')
+            const src='/minutes/assembly_minute_flow_v4.js?v=cf-bb493cfeb66b5f30d9e3f949100d7793';
+            return assemblyApiLoad ||= assemblyAsset(src,'sha384-iKvBCGLYYffVlApLAhbkSqiydMkrttRDTtTTftac+UToEgW7JxPtYpUlMZcKK6J4','module')
                 .then(()=>import(src)).catch(e=>{assemblyApiLoad=null;throw e;});
         };
         let assemblyUiRevision = 0;
@@ -4780,11 +4780,23 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
             return data;
         }
 
+        async function readAssemblyMemberProgress(minute,signal) {
+            if (minute.doc_type!=='GENERAL_ASSEMBLY' || !minute.requires_sign || window.ExpoRuntimeBridge) return null;
+            if (boardContext?.minuteId===minute.id && boardContext.memberMinute===true) return boardContext;
+            if (!Array.isArray(minute.signer_ids) || minute.signer_ids.length || !String(minute.content||'').includes('assembly-recorded-results')) return null;
+            const {data,error}=await supabase.rpc('assembly_minutes',{p_action:'member_status',p_id:minute.id,p_payload:{}}).abortSignal(signal);
+            if (error || !data) throw Error('member signature status unavailable');
+            return data.status==='UNAVAILABLE'?null:data;
+        }
+
         async function prepareMinuteOutput(id,current,signal) {
             const [minute] = await Promise.all([readMinuteForOutput(id,current,signal),loadPrintTools()]);
             if (!minute || !current()) return null;
             signal.throwIfAborted();
-            const signed = minute.requires_sign && minute.doc_type !== 'NOTICE';
+            const memberProgress=await readAssemblyMemberProgress(minute,signal);
+            if (!current()) return null;
+            signal.throwIfAborted();
+            const signed = !memberProgress && minute.requires_sign && minute.doc_type !== 'NOTICE';
             const [officials,{data,error}] = await Promise.all([
                 boardRoute && signed && ['publish','followups'].includes(boardRoute.stage)
                     ? MinutesService.getOfficials({strict:true,signal}) : allOfficials,
@@ -4793,7 +4805,7 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
             if (!current()) return null;
             if (error) throw new Error('signature status unavailable');
             signal.throwIfAborted();
-            const templates = window.CoopMinutesPrintTemplates?.create({allOfficials:officials,MinutesService});
+            const templates = window.CoopMinutesPrintTemplates?.create({allOfficials:memberProgress?[]:officials,MinutesService});
             if (!templates) throw Error('minute print template unavailable');
             const signatures = Array.isArray(data) ? data : [];
             let assets = new Map();
@@ -4803,7 +4815,7 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
                 signal.throwIfAborted();
                 assets=await loadMinuteSignatureAssets({minute,signatures,requiredIds:templates.required(minute),client:supabase,current});
             }
-            return current() ? {minute,templates,officials,signatures,assets} : null;
+            return current() ? {minute,templates,officials,signatures,assets,memberProgress} : null;
         }
 
         function readMinutePrintSignatures(minute,signal) {
@@ -5017,7 +5029,7 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
             if (view) return printNotice(view.id,view);
         };
 
-        window.openMinutePreview = async (id) => {
+        window.openMinutePreview = async (id,requested=false) => {
             window.closeMinutePreview(false);
             const request = ++minutePreviewRequest;
             const ownerCurrent = currentMinuteRead();
@@ -5028,13 +5040,15 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
                 const prepared = await boundedMinutesRead(signal=>prepareMinuteOutput(id,
                     ()=>current()&&!signal.aborted,signal),controller,MINUTE_OUTPUT_DEADLINE);
                 if (!prepared || !current()) return;
-                const {minute,templates,officials,signatures,assets} = prepared;
+                const {minute,templates,officials,signatures,assets,memberProgress} = prepared;
                 allOfficials = officials;
                 const normalized = normalizeMinuteContent(minute.content || '');
                 const safeBodyHtml = normalized ? sanitizeHtml(normalized) : '<div style="color:#6b7280;">표시할 본문이 없습니다.</div>';
                 const inlineBodyHtml = normalized && !window.ExpoRuntimeBridge ? templates.inlineSignatures(safeBodyHtml, minute, assets) : safeBodyHtml;
-                const certificationHtml = buildMinuteCertificationPreviewHtml(minute, signatures);
-                const signatureHtml = buildMinuteSignaturePreviewHtml(minute, signatures, assets, templates);
+                const certificationHtml = memberProgress ? '' : buildMinuteCertificationPreviewHtml(minute, signatures);
+                const signatureHtml = memberProgress
+                    ? `<p>조합원 전자서명 ${Number(memberProgress.signed)} / ${Number(memberProgress.required)}</p>`
+                    : buildMinuteSignaturePreviewHtml(minute, signatures, assets, templates);
                 document.getElementById('minutePreviewTitle').innerText = minute.title || '의사록';
                 document.getElementById('minutePreviewMeta').innerText = `${getDocTypeLabel(minute.doc_type)} | ${formatMinutesAdminKstDate(minute.created_at)}`;
                 document.getElementById('minutePreviewBody').innerHTML = `
@@ -5044,11 +5058,11 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
                 `;
                 document.getElementById('minutePreviewModal').classList.add('show');
                 if (assemblyFollowupPermission && minute.doc_type==='GENERAL_ASSEMBLY' && minute.status==='CLOSED' && minute.requires_sign
-                    && getRequiredSignerIds(minute).length>0 && getRequiredSignerIds(minute).every(id=>signatures.some(s=>String(s.official_id)===String(id)))
+                    && (memberProgress ? memberProgress.complete===true : isMinuteSignatureFullyCompleted(minute, signatures.filter(s=>s.signed_at)))
                     && document.getElementById('minutePreviewBody').querySelector('.assembly-recorded-results')) {
                     void loadAssemblyMinuteApi().then(api => {
                         if(current())return api.mountAssemblyFollowup({rpc:(name,args)=>supabase.rpc(name,args),id,
-                            body:document.getElementById('minutePreviewBody'),current});
+                            body:document.getElementById('minutePreviewBody'),current,requested:requested===true});
                     }).catch(()=>{if(current())showToast('후속 업무를 불러오지 못했습니다.');});
                 }
             } catch (error) {
@@ -7712,7 +7726,7 @@ Change: 2026-12-16 - 총회 의결과 연결된 예산 보호 및 문구 정정 
                     }
                     const code = result?.error?.code || '';
                     if (isNew && job.prepared?.linked && ['PT409','22023','40001'].includes(code)
-                        && /^ASSEMBLY_(BUDGET_|PACKET_CHANGED)/.test(result.error.message||'')) {
+                        && /^(?:ASSEMBLY_(?:BUDGET_|PACKET_CHANGED|CHARTER_TALLY_INVALID)|MEETING_DECISION_TALLY_INVALID)/.test(result.error.message||'')) {
                         const msg=assemblyMinuteApi.assemblyMinuteError(result.error,'예산안을 다시 확인해 주세요.');
                         if(result.error.message==='ASSEMBLY_BUDGET_BUSY'&&assemblyUploadDraftMatches(job.draft,'new')) {
                             assemblyUploadStage(job,'ready');

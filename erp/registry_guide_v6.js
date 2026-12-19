@@ -53,7 +53,8 @@
   const typed=new Map(TYPES.map(type=>[type,{year:String(Number(today().slice(0,4))-1),before:'',treatment:'',date:'',kind:type==='chair'?'appointment':'resignation',history:'',selected:new Set(),follow:false,successor:''}]));
   const values=new Map(),positions=new Map(),pending=new Map(),copyPending=new Set();
   const navButtons=[],topicButtons=[];
-  let topic='capital',step=0,mode='employee',selected=['capital','officers'],profile=null,corpNumber='',resumeEpoch=0,loadEpoch=0,shotEpoch=0;
+  const requested=new URLSearchParams(root.location?.search||'').get('topic');
+  let topic=['name','purpose'].includes(requested)?requested:'capital',step=0,mode='employee',selected=['capital','officers'],profile=null,corpNumber='',resumeEpoch=0,loadEpoch=0,shotEpoch=0;
   let loadError='',loading=false,loadingController=null,galleryController=null,observer=null,queued=new Set(),requesting=false,shotNodes=new Map(),urls=new Map(),zoom=null,zoomSource=null;
   const visible=()=>!doc.hidden&&(!root.frameElement||!root.frameElement.hidden);
   const live=()=>visible()&&context().authorized&&context().key===subject;
@@ -653,5 +654,5 @@
   return {leave,resume,topic:()=>topic};
  }
 
- root.CoopRegistryGuideV6=Object.freeze({mount,causeFor,particle,version:'6.0.1'});
+ root.CoopRegistryGuideV6=Object.freeze({mount,causeFor,particle,version:'6.0.2'});
 })(typeof window==='undefined'?globalThis:window);

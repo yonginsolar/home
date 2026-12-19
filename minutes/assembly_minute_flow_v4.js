@@ -3,6 +3,7 @@ import { delegateVotesNeeded, votesNeeded } from './assembly_agenda_controls_v1.
 export const ASSEMBLY_RESULT_SLOT='<!--assembly-vote-results-->';
 const results=Object.freeze({PASS:'가결',REJECT:'부결',DEFER:'보류',NOTED:'확인'});
 const notForDelegates=new Set(['merger','dissolve']);
+const charterTypes=new Set(['charter','charter_registry','charter_name','charter_purpose']);
 const isDecision=a=>a.kind==='DECISION';
 const choices=(a,members)=>!isDecision(a)?['NOTED','DEFER']:!members&&notForDelegates.has(a.type)?['DEFER']:['PASS','REJECT','DEFER'];
 const el=id=>document.getElementById(id);
@@ -93,6 +94,7 @@ export function bindAssemblyMinute({rpc,current,readSchedule,applySchedule,atten
  const outcomePanel=el('assembly-minute-outcomes'),outcomeList=el('assembly-minute-outcome-list');
  let selected=null,revision=0,budget=null,stale=false;
  const members=()=>selected?.member_roll?.mode==='members';
+ const countsVotes=row=>isDecision(row)&&(members()||charterTypes.has(row.type));
  const neededVotes=(type,present,eligible)=>(members()?votesNeeded:delegateVotesNeeded)(type,present,eligible);
  async function request(action,id=null,payload={}) {
   const {data,error}=await rpc('assembly_minutes',{p_action:action,p_id:id,p_payload:payload});
@@ -113,8 +115,10 @@ export function bindAssemblyMinute({rpc,current,readSchedule,applySchedule,atten
   for(const [index,node] of [...outcomeList.children].entries()){
    const row=selected.agendas[index];
    const needed=neededVotes(row.type,present,eligible);
+   const vote=el(`assembly-votes-${index}`);
+   if(vote)vote.max=Number.isInteger(present)?String(present):'';
    node.querySelector('small').textContent=!isDecision(row)?'':!members()&&notForDelegates.has(row.type)
-    ?'대의원총회에서 의결할 수 없는 안건입니다.':needed===null?'':`찬성 ${needed.toLocaleString('ko-KR')}${members()?'표':'명'} 필요`;
+    ?'대의원총회에서 의결할 수 없는 안건입니다.':needed===null?'':`찬성 ${needed.toLocaleString('ko-KR')}${countsVotes(row)?'표':'명'} 필요`;
   }
  }
  function showOutcomes(previous=new Map()){
@@ -133,14 +137,15 @@ export function bindAssemblyMinute({rpc,current,readSchedule,applySchedule,atten
    const retained=plan(row)&&saved?.budget?.version!==src?.version?null:saved;
    help.className='text-muted';item.append(label,help);
    if(options.some(o=>o.value===retained?.result))select.value=retained.result;
-   if(members()&&isDecision(row)){
+   if(countsVotes(row)){
     const caption=document.createElement('label'),vote=document.createElement('input');
-    caption.append('찬성표 수',vote);vote.type='number';vote.min='0';vote.step='1';
+    caption.append('찬성표 수',vote);vote.type='number';vote.inputMode='numeric';vote.min='0';vote.step='1';
     vote.className='form-control';vote.id=`assembly-votes-${index}`;vote.value=retained?.votes??'';
     const sync=()=>{
      const count=attendance()?.present;
      if(Number.isInteger(count))vote.max=String(count);
      caption.hidden=!['PASS','REJECT'].includes(resultOf(select.value));vote.disabled=caption.hidden;
+     help.hidden=select.value==='DEFER'&&(members()||!notForDelegates.has(row.type));
     };
     select.addEventListener('change',sync);sync();item.append(caption);
    }
@@ -233,7 +238,7 @@ export function bindAssemblyMinute({rpc,current,readSchedule,applySchedule,atten
    if(isDecision(a)&&['PASS','REJECT'].includes(a.result)){
     const needed=neededVotes(a.type,present,eligible);
     if(needed===null)return {error:`‘${a.title}’의 결과를 기록하려면 ${members()?'출석·위임 인원':'실제 참석 대의원 수'}를 확인하세요.`};
-    if(members()&&(!Number.isSafeInteger(a.in_favor)||a.in_favor>present||(a.in_favor>=needed)!==(a.result==='PASS')))
+    if(countsVotes(a)&&(!Number.isSafeInteger(a.in_favor)||a.in_favor>present||(a.in_favor>=needed)!==(a.result==='PASS')))
       return {error:`‘${a.title}’의 찬성표 수와 결과를 확인하세요.`};
    }
   }
@@ -257,13 +262,15 @@ export function assemblyMinuteError(error,fallback) {
   ASSEMBLY_ALREADY_LINKED:'이미 이 총회에 연결된 의사록이 있습니다. 의사록 목록에서 확인해 주세요.',
   ASSEMBLY_PACKET_UNAVAILABLE:'안건을 불러올 수 없습니다. 회의 준비에서 회의자료를 확인해 주세요.',
   ASSEMBLY_MEMBER_ROLL_REQUIRED:'총회 출석 관리에서 출석·위임 명부를 먼저 확인해 주세요.',
+  MEETING_DECISION_TALLY_INVALID:'찬성표 수와 의결 결과를 확인해 주세요.',
+  ASSEMBLY_CHARTER_TALLY_INVALID:'정관 변경 안건의 찬성표 수와 의결 결과를 확인해 주세요.',
   ASSEMBLY_RESULTS_INVALID:'안건 결과와 실제 참석 대의원을 다시 확인해 주세요.',
   ASSEMBLY_ACCESS_REQUIRED:'이 업무를 열 수 있는 권한이 없습니다.',
   ASSEMBLY_FINAL_REQUIRED:'필요한 서명을 모두 받은 뒤 의사록을 마감해 주세요.'
  })[code]||fallback;
 }
 
-export async function mountAssemblyFollowup({rpc,id,body,current}) {
+export async function mountAssemblyFollowup({rpc,id,body,current,requested=false}) {
  const call=(action,payload={})=>rpc('assembly_minutes',{p_action:action,p_id:id,p_payload:payload});
  const heading=document.createElement('h4'),pane=document.createElement('section');
  const load=document.createElement('button'),note=document.createElement('p');
@@ -275,8 +282,9 @@ export async function mountAssemblyFollowup({rpc,id,body,current}) {
   try {
    const {data,error}=await call('followups');
    if(!current())return;if(error)throw error;
+   if(!Array.isArray(data))throw Error('ASSEMBLY_RESULTS_INVALID');
    load.remove();
-   if(!data.length){pane.remove();return;}
+   if(!data.length){note.textContent='후속 업무가 없습니다.';return;}
    for(const row of data){
     const item=document.createElement('p'),name=document.createElement('strong');
     name.textContent=row.title+' · ';item.append(name);
@@ -286,10 +294,14 @@ export async function mountAssemblyFollowup({rpc,id,body,current}) {
     }else if(row.kind==='report'){
      anchor.href='/erp/registry.html';anchor.textContent='시청 변경신고 열기';item.append(anchor);
     }else if(row.kind==='registry'){
-     anchor.href='/erp/registry_hub.html';anchor.textContent='등기·변경신고 열기';item.append(anchor);
+     const topic=row.type==='charter_name'?'name':row.type==='charter_purpose'?'purpose':'';
+     anchor.href=topic?'/erp/registry_guide.html?topic='+topic:'/erp/registry_hub.html';
+     anchor.textContent=topic==='name'?'조합 명칭 변경등기 열기':topic==='purpose'?'사업 목적 변경등기 열기':'등기·변경신고 열기';
+     item.append(anchor);
     }
     pane.append(item);
    }
   }catch(error){if(current()){load.disabled=false;note.textContent=assemblyMinuteError(error,'후속 업무를 불러오지 못했습니다.');}}
  };
+ if(requested)await load.onclick();
 }

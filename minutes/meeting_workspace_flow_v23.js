@@ -1,7 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.23.0
-Change: 2026-12-16 - 전차 의사록 완료 보고의 연결 회차와 의장 대사 보존.
+Version: v1.23.1
+Change: 총회 구성에 맞춰 재적 인원 표시.
 */
 import { supabase } from '../shared/supabase-client.js';
 import { MinutesService } from './MinutesService.js?v=1.0.69';
@@ -9,7 +9,7 @@ import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageS
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
-import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, boardAnnexBodyHtml, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=cf-d7e02eac6a6e8ddd315782e8531d1cec';
+import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, boardAnnexBodyHtml, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=cf-1d89cd63fa2408fdb828bde965c5997c';
 import { approvedBusinessPlan, businessComparison } from './meeting_business_report_v1.js';
 import { assemblyBaseOptions, assemblyDecisionTypes, assemblyMinutePlan, encodeAssemblyMinutePlan, currentBaseOrder, agendaSkeleton, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
 import { hasBoardScenarioBody, chooseBoardScenario, unifiedScenarioTitle, scenarioBodyForDisplay, scenarioBodyForPrint, boardScenarioPrintNotes, scenarioNotesPrintHtml, boardScenarioNotesPrintCss, markScenarioSpeakers, scenarioSpeakerCss } from './board_scenario_shared.js?v=cf-e494ddb2c8cc865c91030e29193ae6d6';
@@ -2052,7 +2052,7 @@ function fillInfoForm() {
   renderFiscalYearOptions(row.fiscal_year || defaultFiscalYear(row));
   renderChairOptions(row.chair_official_id);
   renderAssemblyBookletInputs();
-  $('eligibleCountLabel').textContent = row.meeting_type === 'GENERAL_ASSEMBLY' ? '재적 대의원 수' : '재적 이사 수';
+  $('eligibleCountLabel').textContent = row.meeting_type === 'GENERAL_ASSEMBLY' ? (currentTypeOfficials(row.meeting_type).length ? '재적 대의원 수' : '재적 조합원 수') : '재적 이사 수';
   updateDocumentModeLabels();
 }
 
@@ -6474,7 +6474,7 @@ function bindEvents() {
     const candidates = currentTypeOfficials($('meetingType').value);
     state.current = { ...state.current, meeting_type:$('meetingType').value, assembly_kind:$('meetingType').value === 'GENERAL_ASSEMBLY' ? $('assemblyKind').value : null };
     $('eligibleCount').value = candidates.length;
-    $('eligibleCountLabel').textContent = $('meetingType').value === 'GENERAL_ASSEMBLY' ? '재적 대의원 수' : '재적 이사 수';
+    $('eligibleCountLabel').textContent = $('meetingType').value === 'GENERAL_ASSEMBLY' ? (candidates.length ? '재적 대의원 수' : '재적 조합원 수') : '재적 이사 수';
     updateDocumentModeLabels();
     state.sourceContext = null;
     renderAgendaList();
