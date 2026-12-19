@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.102
+Version: v1.0.103
+Change: 2026-12-19 - 단체 번호 입력과 중복 확인 대상을 일치시키고 이전 확인 응답 분리.
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
 <html lang="ko" data-signup-admission="checking">
@@ -1724,10 +1725,8 @@ event.preventDefault();closeSheet('sheet-postcode');
 });
 
 // [4] 로직: 개인/단체 토글
-let signupCorpValidationRevision = 0;
 function toggleType(type) {
 if(typeof invalidateSignupFieldChecks==='function')invalidateSignupFieldChecks();
-++signupCorpValidationRevision;
 const isInd = (type === '개인');
 document.getElementById('lbl-name').innerText = isInd ? "이름 (실명)" : "단체명 (법인/고유명)";
 document.getElementById('lbl-id').innerText = isInd ? "주민등록번호" : "사업자(고유)번호";
@@ -1790,6 +1789,7 @@ document.getElementById('orgNo').value = '';
 document.getElementById('finalCorpNo').value = '';
 resetMsg('bizMsg');
 resetMsg('corpMsg');
+if(!isInd)resetMsg('phoneMsg');
 
 syncAccountHolder();
 // 버튼 상태 초기화 (토글 시 잘못된 비활성화 풀기)
@@ -1838,13 +1838,10 @@ directInput.style.display = 'none'; directInput.required = false;
 }
 
 // 사업자번호 검증 (원 코드 로직 복구)
-async function validateBizNo() {
-const scope=signupIdentityScope();
-var b1 = document.getElementById('biz1').value;
-var b2 = document.getElementById('biz2').value;
-var b3 = document.getElementById('biz3').value;
-var bizNo = b1 + b2 + b3;
-if(bizNo.length < 10) return;
+function signupBusinessNumber(parts) {
+const [b1,b2,b3]=parts;
+if(!/^\d{3}$/.test(b1)||!/^\d{2}$/.test(b2)||!/^\d{5}$/.test(b3))return '';
+const bizNo=b1+b2+b3;
 
 // 국세청 알고리즘
 var checkID = [1, 3, 7, 1, 3, 7, 1, 3, 5]; 
@@ -1854,21 +1851,28 @@ c2 = "0" + (checkID[8] * bizNo.charAt(8)); c2 = c2.substring(c2.length - 2);
 chkSum += Math.floor(c2.charAt(0)) + Math.floor(c2.charAt(1)); 
 remander = (10 - (chkSum % 10)) % 10 ; 
 
-if (Math.floor(bizNo.charAt(9)) === remander) {
+return Number(bizNo[9])===remander?parts.join('-'):'';
+}
+
+async function validateBizNo() {
+const task=beginSignupFieldCheck('biz',['biz1','biz2','biz3']);
+if(task.type!=='단체'||task.values.join('').length<10)return;
+const number=signupBusinessNumber(task.values);
+if(number) {
 // 서버 중복 체크
 try {
-const exists = await runSignupDuplicateCheck('biz', b1 + "-" + b2 + "-" + b3);
-if(!isCurrentSignupIdentity(scope))return;
+const exists = await readSignupFieldCheck(task,number);
+if(!isCurrentSignupFieldCheck(task))return;
 if(exists === true) {
 setMsg('bizMsg', "❌ 이미 가입된 사업자(고유)번호입니다.", true);
 document.getElementById('orgNo').value = "";
 } else {
 setMsg('bizMsg', "✅ 유효한 사업자(고유)번호입니다.", false);
-document.getElementById('orgNo').value = b1 + "-" + b2 + "-" + b3;
+document.getElementById('orgNo').value = number;
 }
 } catch (error) {
-if(!isCurrentSignupIdentity(scope))return;
-setMsg('bizMsg', "⚠️ 사업자(고유)번호 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true);
+if(!isCurrentSignupFieldCheck(task))return;
+setMsg('bizMsg', "⚠️ 사업자(고유)번호 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true,true);
 document.getElementById('orgNo').value = "";
 }
 } else { 
@@ -2288,7 +2292,7 @@ if(signupApplicationSessionKey!==null && !transfer){
  deferredSignupEmailVerified=false;deferredSignupVerifiedEmail='';pendingSignupOtpEmail='';
  document.getElementById('deferred-signup-otp-area')?.setAttribute('hidden','');
  setDeferredSignupEmailStatus('','muted');
- signupValidationErrors.clear();++signupCorpValidationRevision;
+ signupValidationErrors.clear();
  ['nameMsg','rrnMsg','phoneMsg','bizMsg','corpMsg'].forEach(id=>{resetMsg(id);document.getElementById(id).textContent='';});
  document.querySelectorAll('#joinForm .is-invalid-field').forEach(n=>n.classList.remove('is-invalid-field'));
  document.getElementById('step-form').style.display='none';
@@ -2966,12 +2970,9 @@ if(needsGuardian) {
  if(readiness.error || readiness.data!==true) {openResultModal('법정대리인 동의 안내를 준비 중입니다. 가입은 사무국장 김민호(010-2513-5736)에게 문의해 주세요.',true);return;}
 }
 
-if (userType === '단체') {
-await validateBizNo();
-if(!isCurrentSignupSubmission(task))return;
-await validateCorpNo();
-if(!isCurrentSignupSubmission(task))return;
-}
+// Validate the visible values once. A late blur cannot replace the submitted numbers.
+const bizCheck=userType==='단체'?signupBusinessNumber(['biz1','biz2','biz3'].map(id=>document.getElementById(id).value)):'';
+const corpCheck=userType==='단체'?normalizeSignupCorpNo(document.getElementById('corp1').value,document.getElementById('corp2').value):'';
 
 // 3-1. 이름/단체명 2글자 미만 체크
 if (nameInput.value.trim().length < 2) {
@@ -2980,15 +2981,15 @@ setError(nameInput);
 
 // 3-2. 단체일 경우 사업자번호 및 법인번호 체크
 if (userType === '단체') {
-const orgNoVal = document.getElementById('orgNo').value;
-if (orgNoVal.length < 10) {
+if (!bizCheck) {
+setMsg('bizMsg','❌ 유효하지 않은 사업자(고유)번호입니다.',true);
 setError(document.getElementById('biz1'));
 setError(document.getElementById('biz2'));
 setError(document.getElementById('biz3'));
 }
 
 // 법인번호 체크
-const finalCorp = document.getElementById('finalCorpNo').value;
+const finalCorp = corpCheck;
 if ((document.getElementById('corp1').value + document.getElementById('corp2').value).trim() && (!finalCorp || finalCorp.replace(/\D/g,'').length !== 13)) {
 setError(document.getElementById('corp1'));
 setError(document.getElementById('corp2'));
@@ -3141,12 +3142,7 @@ return;
 // (3) 단체: 사업자/법인번호 최종 검증
 if (userType === '단체') {
 // 사업자번호
-const bizCheck = document.getElementById('orgNo').value;
-
-const { data: isBizDup, error: bizDupErr } = await _supabase.rpc(
-'check_duplicate_signup',
-{ check_field: 'biz', check_value: bizCheck, p_coop_code: signupTenant.coop_code }
-);
+const {data:isBizDup,error:bizDupErr}=await finalGroupDuplicateCheck('biz',['biz1','biz2','biz3'],bizCheck);
 if(!isCurrentSignupSubmission(task))return;
 
 if (bizDupErr) {
@@ -3170,12 +3166,8 @@ return;
 }
 
 // 법인번호
-const corpCheck = document.getElementById('finalCorpNo').value;
 if (corpCheck) {
-const { data: isCorpDup, error: corpDupErr } = await _supabase.rpc(
-'check_duplicate_signup',
-{ check_field: 'corp_no', check_value: corpCheck, p_coop_code: signupTenant.coop_code }
-);
+const {data:isCorpDup,error:corpDupErr}=await finalGroupDuplicateCheck('corp_no',['corp1','corp2'],corpCheck);
 if(!isCurrentSignupSubmission(task))return;
 
 if (corpDupErr) {
@@ -3213,7 +3205,7 @@ document.getElementById('rrn1').value +
 '-' +
 document.getElementById('rrn2').value;
 } else {
-fullID = document.getElementById('orgNo').value;
+fullID = bizCheck;
 }
 
 // 은행 처리
@@ -3283,8 +3275,8 @@ coop_id: signupTenant.coop_id,
 name: nameInput.value,
 member_type: userType,
 rrn_encrypted: userType === '개인' ? fullID : null,
-business_number: userType === '단체' ? document.getElementById('orgNo').value : null,
-corp_number: userType === '단체' ? document.getElementById('finalCorpNo').value : null,
+business_number: userType === '단체' ? bizCheck : null,
+corp_number: userType === '단체' ? corpCheck : null,
 representative_name: userType === '단체' ? document.getElementById('representativeName').value.trim() : null,
 contact_name: userType === '단체' ? document.getElementById('contactName').value.trim() : null,
 contact_position: userType === '단체' ? document.getElementById('contactPosition').value.trim() : null,
@@ -3473,7 +3465,7 @@ finishSignupSubmission(task);
 }
 
 // [신규] 메시지 표시 및 버튼 제어 헬퍼
-function setMsg(elId, text, isError) {
+function setMsg(elId, text, isError, retryable=false) {
 const el = document.getElementById(elId);
 if(el) {
 el.innerText = text;
@@ -3482,7 +3474,7 @@ el.style.display = 'block';
 }
 // 에러면 가입 버튼 비활성화
 const btn = document.getElementById('btnSubmit');
-if(isError) signupValidationErrors.add(elId); else signupValidationErrors.delete(elId);
+if(isError&&!retryable) signupValidationErrors.add(elId); else signupValidationErrors.delete(elId);
 refreshGuardianFields();
 }
 
@@ -3503,7 +3495,6 @@ resetMsg('bizMsg');
 } // End of resetSignupBizValidationState
 
 function resetSignupCorpValidationState() {
-++signupCorpValidationRevision;
 document.getElementById('finalCorpNo').value = '';
 resetMsg('corpMsg');
 } // End of resetSignupCorpValidationState
@@ -3524,9 +3515,9 @@ el.classList.remove('is-invalid-field');
 }
 // [신규/교체] 주민등록번호 3중 검증 (유효성 -> 나이 -> DB중복)
 // [수정] 주민번호 통합 검증 (사업자번호 로직 구조 차용)
-const signupFieldChecks=new Map(),signupFieldEdits={rrn:0,phone:0};
+const signupFieldChecks=new Map(),signupFieldEdits={rrn:0,phone:0,biz:0,corp_no:0};
 function invalidateSignupFieldChecks(field,expected) {
-for(const name of field?[field]:['rrn','phone']){
+for(const name of field?[field]:Object.keys(signupFieldEdits)){
  if(expected&&expected[name]!==signupFieldEdits[name])continue;
  ++signupFieldEdits[name];signupFieldChecks.delete(name);
 }
@@ -3535,7 +3526,12 @@ return {...signupFieldEdits};
 for(const eventName of ['input','change'])document.getElementById('joinForm').addEventListener(eventName,event=>{
 const id=event.target?.id;
 if(['rrn1','rrn2'].includes(id))invalidateSignupFieldChecks('rrn');
-if(['p1','p2','p3'].includes(id))invalidateSignupFieldChecks('phone');
+if(['p1','p2','p3'].includes(id)){
+ invalidateSignupFieldChecks('phone');
+ if(eventName==='input')resetMsg('phoneMsg');
+}
+if(['biz1','biz2','biz3'].includes(id))invalidateSignupFieldChecks('biz');
+if(['corp1','corp2'].includes(id))invalidateSignupFieldChecks('corp_no');
 if(event.target?.name==='userType')invalidateSignupFieldChecks();
 });
 function beginSignupFieldCheck(field,ids) {
@@ -3553,6 +3549,13 @@ return signupFieldChecks.get(task.field)===task&&signupFieldEdits[task.field]===
 function readSignupFieldCheck(task,value) {
 if(!task.pending)task.pending=runSignupDuplicateCheck(task.field,value).finally(()=>{task.pending=null;});
 return task.pending;
+}
+async function finalGroupDuplicateCheck(field,ids,value) {
+ const check=beginSignupFieldCheck(field,ids);
+ try {
+  const data=await readSignupFieldCheck(check,value);
+  return {data};
+ } catch(error) {return {error};}
 }
 async function checkRRNFinal() {
 const task=beginSignupFieldCheck('rrn',['rrn1','rrn2']);
@@ -3597,7 +3600,7 @@ setMsg('rrnMsg', "✅ 가입 가능한 번호입니다.", false);
 }
 } catch (error) {
 if(!isCurrentSignupFieldCheck(task))return;
-setMsg('rrnMsg', "⚠️ 주민등록번호 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true);
+setMsg('rrnMsg', "⚠️ 주민등록번호 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true,true);
 }
 }
 
@@ -3621,7 +3624,7 @@ setMsg('phoneMsg', "✅ 사용 가능한 연락처입니다.", false);
 }
 } catch (error) {
 if(!isCurrentSignupFieldCheck(task))return;
-setMsg('phoneMsg', "⚠️ 연락처 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true);
+setMsg('phoneMsg', "⚠️ 연락처 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true,true);
 }
 }
 function validateName() {
@@ -3645,14 +3648,11 @@ return digits.slice(0, 6) + '-' + digits.slice(6);
 
 // 법인등록번호 검증: 13자리 형식을 확인한 뒤 서버 중복 검사만 수행한다.
 async function validateCorpNo() {
-const c1 = document.getElementById('corp1').value;
-const c2 = document.getElementById('corp2').value;
-const formattedCorpNo = normalizeSignupCorpNo(c1, c2);
-const revision = ++signupCorpValidationRevision;
-const coopCode = signupTenant?.coop_code || '';
-const isCurrent = () => revision === signupCorpValidationRevision
-&& document.getElementById('corp1').value === c1 && document.getElementById('corp2').value === c2
-&& (signupTenant?.coop_code || '') === coopCode;
+const task=beginSignupFieldCheck('corp_no',['corp1','corp2']);
+if(task.type!=='단체')return;
+const [c1,c2]=task.values;
+const formattedCorpNo=normalizeSignupCorpNo(c1,c2);
+const isCurrent=()=>isCurrentSignupFieldCheck(task);
 
 if (!formattedCorpNo) {
 document.getElementById('finalCorpNo').value = "";
@@ -3663,7 +3663,7 @@ return;
 }
 
 try {
-const exists = await runSignupDuplicateCheck('corp_no', formattedCorpNo);
+const exists = await readSignupFieldCheck(task,formattedCorpNo);
 if (!isCurrent()) return;
 if(exists === true) {
 setMsg('corpMsg', "❌ 이미 가입된 법인등록번호입니다.", true);
@@ -3674,7 +3674,7 @@ document.getElementById('finalCorpNo').value = formattedCorpNo; // 값 저장
 }
 } catch (error) {
 if (!isCurrent()) return;
-setMsg('corpMsg', "⚠️ 법인등록번호 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true);
+setMsg('corpMsg', "⚠️ 법인등록번호 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.", true,true);
 document.getElementById('finalCorpNo').value = "";
 }
 }

@@ -2023,6 +2023,7 @@ function agendaTypes(rows,booklet){
 function getAssemblyContext(id){
   return supabase.rpc('get_assembly_agenda_context',{p_package:id,p_sent_on:null});
 }
+const charterOptions=Object.entries(assemblyDecisionTypes).filter(([id])=>id==='charter'||id.startsWith('charter_'));
 function agendaDecisionControl(row){
   if(row.agenda_kind!=='DECISION'||state.current?.meeting_type!=='GENERAL_ASSEMBLY')return '';
   return `<label class="field" data-assembly-decision>안건 종류
@@ -2127,6 +2128,15 @@ function createAssemblyInbox() {
       const place=document.createElement('div');place.dataset.ba='';place.className='ba-actions';
       if(!boardMode){
         if(!r.data.imported?.includes(id)&&!Array.isArray(state.agendas.find(a=>a.id===id)?.assembly_board_annexes))continue;
+        if(r.data.article_ids?.includes(id)){
+          const kind=card.querySelector('[data-field="agenda_kind"]');
+          const type=card.querySelector('[data-field="assembly_decision_type"]');
+          if(kind)for(const option of kind.options)option.disabled=option.value!=='DECISION';
+          if(type)for(const option of [...type.options]){
+            if(option.value&&!charterOptions.some(([key])=>key===option.value))option.remove();
+            else if(!option.value)option.disabled=true;
+          }
+        }
         badge(place,'이사회 상정');
         (card.querySelector('summary')||card).append(place);
       }else if(row){
@@ -2169,6 +2179,7 @@ function createAssemblyInbox() {
     const form=document.createElement('form');
     form.innerHTML='<h2 id="baTitle">'+title+'</h2>';
     const options=row?r.data.files||[]:r.data.rows;
+    const typePickers=new Map();
     if(row){
       form.insertAdjacentHTML('beforeend','<label class="field">상정 구분<select required name="category"></select></label>'+
         '<label class="field">총회용 안건 제목<input required name="subject" maxlength="200" autocomplete="off"></label>');
@@ -2191,6 +2202,19 @@ function createAssemblyInbox() {
           desc.append(hint);
         }
         label.append(box,desc);group.append(label);
+        if(!row&&x.category==='articles'){
+          const wrap=document.createElement('label'),pick=document.createElement('select');
+          wrap.className='ba-charter';
+          wrap.append('정관 변경 유형',pick);
+          pick.name='charter-'+index;
+          pick.setAttribute('aria-label',x.assembly_title+' · 정관 변경 유형');
+          pick.add(new Option('선택',''));
+          for(const [key,text] of charterOptions)pick.add(new Option(text.split(' · ').at(-1),key));
+          const sync=()=>{wrap.hidden=!box.checked;pick.required=box.checked;pick.disabled=!box.checked;};
+          box.addEventListener('change',sync);sync();
+          typePickers.set(x.queue,pick);
+          group.append(wrap);
+        }
       }
       form.append(group);
     }
@@ -2204,12 +2228,21 @@ function createAssemblyInbox() {
       if(!ready(r)||mutating)return;
       const selected=[...form.querySelectorAll('[name=pick]:checked')].map(x=>options[x.value]);
       if(!row&&!selected.length){error.textContent='상정할 안건을 선택해 주세요.';return;}
+      const types={};
+      for(const item of selected){
+        if(row||item.category!=='articles')continue;
+        const pick=typePickers.get(item.queue);
+        if(!charterOptions.some(([key])=>key===pick?.value)){
+          error.textContent='정관 변경 유형을 선택해 주세요.';pick?.focus();return;
+        }
+        types[item.queue]=pick.value;
+      }
       const name=form.elements.subject?.value.trim();
       if(row&&(!name||[...name].length>200)){error.textContent='안건 제목은 1~200자로 입력해 주세요.';return;}
       void commit(r,row,row?(edit?'update':'enqueue'):'import',row?{
         title:name,category:form.elements.category.value,
         annex:selected.filter(x=>!x.pdf).map(x=>x.key),pdf:selected.filter(x=>x.pdf).map(x=>x.pdf)
-      }:selected.map(x=>x.queue),error);
+      }:{ids:selected.map(x=>x.queue),types},error);
     };
     dialog.replaceChildren(form);dialog.showModal();
   }
@@ -2222,17 +2255,27 @@ function createAssemblyInbox() {
     let issue='';
     try{
       const {error,data}=await (importing
-        ?supabase.rpc('erp_assembly_queue_import',{p_target_package_id:r.id,p_queue_ids:values})
+        ?supabase.rpc('erp_assembly_queue_import',{p_target_package_id:r.id,p_queue_ids:values.ids,p_charter_types:values.types})
         :supabase.rpc('erp_board_assembly_queue_manage',{p_action:action,p_payload:{
           package:r.id,agenda:row.agenda,queue:row.queue,...values
         }}));
       if(!ready(r))return;
       if(error||!data)throw error||Error();
       if(importing){
-        if(!Array.isArray(data.rows))throw Error();
+        if(!Array.isArray(data.rows)||!Array.isArray(data.agendas)||data.agendas.length!==values.ids.length)throw Error();
+        const articleIds=[];
+        values.ids.forEach((id,index)=>{
+          if(!Object.hasOwn(values.types,id))return;
+          const aid=data.agendas[index];
+          if(data.assembly_agenda_types?.[aid]!==values.types[id])throw Error('BOARD_QUEUE_CHARTER_TYPE');
+          articleIds.push(aid);
+        });
+        r.data.article_ids=[...(r.data.article_ids||[]),...articleIds];
+        if(data.assembly_agenda_types)state.current.assembly_booklet_data={...state.current.assembly_booklet_data,
+          assembly_agenda_types:data.assembly_agenda_types};
         state.agendas=agendaTypes(data.rows,state.current.assembly_booklet_data);
         if(data.files)state.pdfAttachments=data.files;
-        r.data.rows=r.data.rows.filter(x=>!values.includes(x.queue));
+        r.data.rows=r.data.rows.filter(x=>!values.ids.includes(x.queue));
         r.data.imported.push(...data.agendas);
         renderAgendaList();
         syncSavedMeetingProgress({agendaReady:true});
@@ -2253,7 +2296,8 @@ function createAssemblyInbox() {
     }catch(err){
       if(!ready(r))return;
       const code=String(err?.message||'');
-      issue=code.includes('PRIVATE_ANNEX')?'별첨의 공개 상태가 바뀌었습니다. 목록을 다시 확인해 주세요.':
+      issue=code.includes('BOARD_QUEUE_CHARTER_TYPE')?'정관 변경 유형과 대기 안건을 다시 확인해 주세요.':
+        code.includes('PRIVATE_ANNEX')?'별첨의 공개 상태가 바뀌었습니다. 목록을 다시 확인해 주세요.':
         code.includes('MEETING_AGENDA_LOCKED')?'총회 안건이 잠겼습니다.':
         code.includes('ALREADY_PUBLISHED')?'이미 게시된 규정입니다.':
         code.includes('INELIGIBLE')?'확정된 이사회 의결을 확인해 주세요.':
@@ -2263,7 +2307,7 @@ function createAssemblyInbox() {
     }finally{
       if(current(r)){
         mutating=false;
-        dialog.querySelectorAll('button,input,select').forEach(el=>el.disabled=false);
+        dialog.querySelectorAll('button,input,select').forEach(el=>el.disabled=!!el.closest('.ba-charter[hidden]'));
         draw();
       }
     }
