@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.230
-Change: 2026-12-13 - 본문 재시도, 상세창 전환·취소 및 협력단체 배지 지연 조회.
+Version: v1.0.231
+Change: 2026-12-19 - 홈페이지 공지 닫기·초점 복귀, 헤더 버튼 간격과 공통 푸터 정비.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -41,7 +41,7 @@ Change: 2026-12-13 - 본문 재시도, 상세창 전환·취소 및 협력단체
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.230 | index.html');</script>
+<script>console.log('[Version] v1.0.231 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -363,6 +363,10 @@ html[data-coop-home-main="true"] #hero[data-home-hero-fallback]{--hero-backgroun
     }
     #header > .container { min-height:42px; }
     #home-auth-controls { display:flex; align-items:center; justify-content:flex-end; position:relative; width:200px; min-height:40px; flex-shrink:0; }
+    @media (min-width:992px) {
+      #header #home-auth-controls { width:auto; min-width:200px; gap:12px; }
+      #header #homeAuthLink, #header #homeSignupLink { white-space:nowrap; flex-shrink:0; margin-inline:0!important; }
+    }
     #homeAuthStatus { border:0; background:transparent; color:#d3d8df; font-size:12px; max-width:100%; padding:.25rem; overflow-wrap:anywhere; }
     #homeAuthStatus[hidden], #homeNavRetry[hidden] { display:none!important; }
     #homeAuthLink[data-portal-redundant]:not(:focus) { display:none; }
@@ -2692,7 +2696,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
           </ul>
 
           <div class="mt-3 text-center">
-             <button onclick="openNoticeSearchModal()" class="btn btn-sm btn-outline-secondary rounded-pill px-4">
+             <button onclick="openNoticeSearchModal(this)" class="btn btn-sm btn-outline-secondary rounded-pill px-4">
                더 보기 +
              </button>
           </div>
@@ -2922,7 +2926,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
 
 
-  <script defer src="/footer.js?v=cf-a9bd830fef10e98f5c934110faabfe6d" integrity="sha384-HKiL7r7bvEowh2cIWS5LKgqUMJMBmb73wZTXssQgjV12Gl14Mxj3noVAoYu4iT3w" crossorigin="anonymous"></script>
+  <script defer src="/footer.js?v=cf-7884a6013c088860f748d8bd6c9dc7d8" integrity="sha384-z0bP+9k56ApsBDD3OYtaN34bgxsMaDya89YTq6KWZoPVa+AxUBCjl09Xzd4MY94z" crossorigin="anonymous"></script>
  <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
 
@@ -5258,14 +5262,14 @@ function renderNotices(dataList) {
             const dateStr = formatHomeKstDate(n.created_at).replaceAll('-', '.');
             const safeCategory = escapeHtml(displayCategory);
             const safeTitle = escapeHtml(n.title || '');
-            const safeNoticeId = encodeURIComponent(String(n.id || ''));
+            const safeNoticeId = escapeHtml(String(n.id || ''));
 
             // ★ 핵심: onclick에 ID를 넘겨서 모달을 엽니다. (alert 제거됨)
             html += `
           <li class="mb-2 d-flex align-items-center border-bottom pb-2">
              <span class="badge ${badgeClass} me-2" style="flex-shrink:0;">${safeCategory}</span>
              <a href="javascript:void(0);" class="text-dark text-decoration-none text-truncate"
-                 onclick="openNoticeDetail(decodeURIComponent('${safeNoticeId}'))" style="max-width: 60%; display:inline-block;">
+                 data-notice-id="${safeNoticeId}" onclick="openNoticeDetail(this.dataset.noticeId, this)" style="max-width: 60%; display:inline-block;">
                 ${safeTitle}
              </a>
              <small class="text-muted ms-auto">${dateStr}</small>
@@ -6384,14 +6388,17 @@ function renderMainNotices(items) {
         const dateStr = formatHomeKstDate(n.created_at).replaceAll('-', '.');
         const safeCategory = escapeHtml(displayCategory);
         const safeTitle = escapeHtml(n.title || '');
-        const safeNoticeId = encodeURIComponent(String(n.id || ''));
+        const safeNoticeId = escapeHtml(String(n.id || ''));
 
         // 클릭하면 바로 '상세 읽기 모달' 오픈
         html += `
-          <li class="mb-2 d-flex align-items-center border-bottom pb-2" style="cursor:pointer;" onclick="openNoticeDetail(decodeURIComponent('${safeNoticeId}'))">
+          <li class="mb-2 border-bottom pb-2">
+            <button type="button" class="d-flex w-100 align-items-center bg-transparent text-start border-0 p-0"
+                    data-notice-id="${safeNoticeId}" onclick="openNoticeDetail(this.dataset.noticeId, this)">
              <span class="badge ${badgeClass} me-2" style="flex-shrink:0; font-size:0.75rem;">${safeCategory}</span>
              <span class="text-dark text-truncate" style="flex-grow:1; max-width: 180px;">${safeTitle}</span>
-             <small class="text-muted ms-2" style="font-size:0.8rem;">${dateStr}</small>
+             <small class="text-muted ms-2 text-nowrap" style="font-size:0.8rem;">${dateStr}</small>
+            </button>
           </li>
         `;
     });
@@ -6421,22 +6428,23 @@ function loadHomeNoticeAssets() {
         homeNoticeAssets = Promise.allSettled([
             load('/shared/notice_attachments.js?v=1.0.0',
                 'sha384-qufMNGIkPv+F0178zTCPgHBx24P7R5gsfCL+a+Ml2+MgcKzifQA/xR/0Ea7BWKp2', () => !!window.NoticeAttachments),
-            load('/notice_modal.js?v=cf-591fe543221ea14280acaacd8fbcf229',
-                'sha384-dRZcjZd7phCyWcA4SmzDxSNsl0+DWdaWAQBwzeDSlv7DlEFh1JPLwi+B2avsPpBK', () => !!window.NoticeModal)
+            load('/notice_modal.js?v=cf-c3567cd506fdbe62a18017ccdf6098bc',
+                'sha384-66NfgpZjXqoEjRatSgwAn9ldo/mWYDRfSChKjOwB6uY7oy0NVDUv5ufrMTpYXPyD', () => !!window.NoticeModal)
         ]).then(results => {
             if (results.some(result => result.status === 'rejected')) throw Error('HOME_NOTICE_ASSET');
         }).finally(() => { homeNoticeAssets = null; });
     }
     return homeNoticeAssets;
 }
-async function openHomeNotice(action, id) {
+async function openHomeNotice(action, id, trigger) {
     const visit = ++homeNoticeVisit;
     try { await Promise.all([homeVisualReady, loadHomeNoticeAssets()]); }
     catch (_) {
         if (visit === homeNoticeVisit && !document.hidden) homeShowAlert('공지사항을 불러오지 못했습니다. 다시 눌러 주세요.');
         return;
     }
-    if (visit === homeNoticeVisit && !document.hidden) return window.NoticeModal[action](id);
+    if (visit === homeNoticeVisit && !document.hidden) return action === 'openList'
+        ? window.NoticeModal.openList(trigger) : window.NoticeModal.openDetail(id, trigger);
 }
 // These events can precede the very first download of notice_modal.js.
 function cancelHomeNoticeOpen() { ++homeNoticeVisit; }
@@ -6445,16 +6453,16 @@ window.addEventListener('hashchange', cancelHomeNoticeOpen);
 document.addEventListener('visibilitychange', () => { if (document.hidden) cancelHomeNoticeOpen(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelHomeNoticeOpen(); });
 document.getElementById('home-news-tabs')?.addEventListener('click', cancelHomeNoticeOpen);
-function openNoticeSearchModal() {
-    return openHomeNotice('openList');
+function openNoticeSearchModal(trigger) {
+    return openHomeNotice('openList', null, trigger);
 }
 
 function filterNoticesInModal() {
     return window.NoticeModal?.filterInModal();
 }
 
-function openNoticeDetail(id) {
-    return openHomeNotice('openDetail', id);
+function openNoticeDetail(id, trigger) {
+    return openHomeNotice('openDetail', id, trigger);
 }
 
 

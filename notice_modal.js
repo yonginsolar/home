@@ -1,6 +1,6 @@
 /*
-Version: v1.0.20
-Change: 2026-12-13 - Open only the latest requested public notice and load search on demand.
+Version: v1.0.21
+Change: 2026-12-19 - 당선 공고 전용 조회와 공지 닫기·초점 복귀.
 */
 (function () {
     if (window.NoticeModal) return;
@@ -14,17 +14,19 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
     let sealUrlCache = null;
     let visibleNoticeCoopIdPromise = null;
     let pending = null;
+    let activeDialog = null;
+    let returnFocus = null;
     function cancelRead() {
         const old = pending;
         pending = null;
         old?.controller.abort();
     }
 
-    function runRead(key, render) {
+    function runRead(key, render, trigger) {
         if (pending?.key === key) return pending.done;
         cancelRead();
         const controller = new AbortController();
-        const task = { key, controller, signal:controller.signal };
+        const task = { key, controller, signal:controller.signal, trigger:trigger || document.activeElement };
         pending = task;
         const stopped = new Promise((_,reject) => task.signal.addEventListener('abort',
             () => reject(Error('NOTICE_READ_STOPPED')), { once:true }));
@@ -44,7 +46,16 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
     window.addEventListener('pagehide',cancelRead);
     window.addEventListener('hashchange',cancelRead);
     document.addEventListener('visibilitychange',() => { if (document.hidden) cancelRead(); });
-    document.addEventListener('keydown',event => { if (event.key === 'Escape') cancelRead(); });
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+        if (!activeDialog) { cancelRead(); return; }
+        const owner = event.target?.closest?.('.modal.show, dialog[open]');
+        if (owner && owner !== activeDialog.element) return;
+        // During the fade focus can still be on the opener, outside Bootstrap's key listener.
+        event.preventDefault();
+        event.stopPropagation();
+        activeDialog.close();
+    }, true);
     const KST_TZ_NOTICE = 'Asia/Seoul';
 
     function formatNoticeKstDate(value) {
@@ -99,16 +110,6 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
             .replace(/>/g, '&gt;')
             .replace(/\"/g, '&quot;')
             .replace(/'/g, '&#39;');
-    }
-
-    function escapeJsString(value = '') {
-        return String(value)
-            .replace(/\\/g, '\\\\')
-            .replace(/'/g, "\\'")
-            .replace(/\r/g, '\\r')
-            .replace(/\n/g, '\\n')
-            .replace(/</g, '\\x3C')
-            .replace(/>/g, '\\x3E');
     }
 
     function safeUrl(url, allowDataImage = false) {
@@ -382,26 +383,26 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
         // dismissal for this entrance only, including a quick return to list.
         let dismissWhenShown = false;
         function requestClose() {
-            if (modalEl.dataset.noticeShown || !modalEl.classList.contains('show')) return;
             cancelRead();
-            dismissWhenShown = true;
+            if (modalEl.dataset.noticeShown) bootstrap.Modal.getInstance(modalEl)?.hide();
+            else dismissWhenShown = true;
         }
         modalEl.addEventListener('click', event => {
-            if (event.target.closest('[data-bs-dismiss="modal"]')) requestClose();
-        },true);
-        modalEl.addEventListener('keydown', event => {
-            if (event.key === 'Escape') requestClose();
-        },true);
+            if (!modalEl.dataset.noticeShown && event.target.closest('[data-bs-dismiss="modal"]')) requestClose();
+        }, true);
         modalEl.addEventListener('show.bs.modal', () => {
+            activeDialog = { element:modalEl, close:requestClose };
             dismissWhenShown = false;
             modalEl.removeAttribute('inert');
         });
         modalEl.addEventListener('shown.bs.modal', () => {
             modalEl.dataset.noticeShown = '1';
-            if (dismissWhenShown) bootstrap.Modal.getInstance(modalEl)?.hide();
+            if (dismissWhenShown) requestClose();
+            else if (!modalEl.contains(document.activeElement)) modalEl.focus({preventScroll:true});
         });
 
         modalEl.addEventListener('hide.bs.modal', () => {
+            if (activeDialog?.element === modalEl) activeDialog = null;
             delete modalEl.dataset.noticeShown;
             if (!pending?.switching) cancelRead();
             const active = document.activeElement;
@@ -409,6 +410,14 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
                 active.blur();
             }
             modalEl.setAttribute('inert', '');
+        });
+        modalEl.addEventListener('hidden.bs.modal', () => {
+            if (pending?.switching || activeDialog) return;
+            const target = returnFocus;
+            returnFocus = null;
+            if (target?.isConnected && !target.closest('[inert],[hidden]') && !document.querySelector('.modal.show, dialog[open]')) {
+                target.focus({preventScroll:true});
+            }
         });
     }
 
@@ -690,15 +699,17 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
             const dateStr = formatNoticeKstDate(n.created_at);
             const safeCategory = escapeHtml(n.category || '');
             const safeTitle = escapeHtml(n.title || '');
-            const safeNoticeId = escapeJsString(n.id || '');
+            const safeNoticeId = escapeHtml(n.id || '');
             html += `
-          <li class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" 
-              onclick="openNoticeDetail('${safeNoticeId}')" style="cursor:pointer;">
-             <div>
+          <li class="list-group-item p-0">
+            <button type="button" class="list-group-item-action d-flex justify-content-between align-items-center gap-2 border-0 bg-transparent text-start px-3 py-2"
+              data-notice-id="${safeNoticeId}" onclick="openNoticeDetail(this.dataset.noticeId, this)">
+             <span>
                 <span class="badge bg-light text-dark border me-1">${safeCategory}</span>
                 <span class="fw-bold text-dark">${safeTitle}</span>
-             </div>
-             <small class="text-muted">${dateStr}</small>
+             </span>
+             <small class="text-muted text-nowrap">${dateStr}</small>
+            </button>
           </li>
         `;
         });
@@ -817,11 +828,15 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
                 oldModal.hide();
             });
         }
-        if (!task.signal.aborted) bootstrap.Modal.getOrCreateInstance(next).show();
+        if (task.signal.aborted) return;
+        if (task.trigger?.closest && task.trigger !== document.body && !task.trigger.closest('.modal')) {
+            returnFocus = task.trigger;
+        }
+        bootstrap.Modal.getOrCreateInstance(next).show();
     }
 
-    function openList() {
-        return runRead('list', renderList);
+    function openList(trigger) {
+        return runRead('list', renderList, trigger);
     }
 
     async function renderList(task) {
@@ -880,8 +895,8 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
         `;
     }
 
-    function openDetail(id) {
-        return runRead('detail:' + id, task => renderDetail(id,task));
+    function openDetail(id, trigger) {
+        return runRead('detail:' + id, task => renderDetail(id,task), trigger);
     }
 
     async function renderDetail(id,task) {
@@ -897,7 +912,11 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
         const titleEl = document.getElementById('notice-read-title');
         const catEl = document.getElementById('notice-read-cat');
         const dateEl = document.getElementById('notice-read-date');
-        const snapshot = await fetchPublishedElectedNoticeSnapshot(n.id,task.signal);
+        // publish_checked_election_result writes member-only 선거공고. Public notices
+        // always use their own published body, even when the title mentions an election.
+        const election = n.category === '선거공고' || /^당선(?:인|자)\s*공고(?:문)?(?:\s|$)/.test(n.title || '');
+        const snapshot = !isPublicNoticeContext() && election
+            ? await fetchPublishedElectedNoticeSnapshot(n.id,task.signal) : null;
         if (task.signal.aborted) return;
 
         let contentHtml = '';
@@ -973,7 +992,7 @@ Change: 2026-12-13 - Open only the latest requested public notice and load searc
     };
 
     if (typeof window.openHomeNotice === 'function') return;
-    window.openNoticeSearchModal = function () { return window.NoticeModal.openList(); };
+    window.openNoticeSearchModal = function (trigger) { return window.NoticeModal.openList(trigger); };
     window.filterNoticesInModal = function () { return window.NoticeModal.filterInModal(); };
-    window.openNoticeDetail = function (id) { return window.NoticeModal.openDetail(id); };
+    window.openNoticeDetail = function (id, trigger) { return window.NoticeModal.openDetail(id, trigger); };
 })();

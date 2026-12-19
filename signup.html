@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.103
-Change: 2026-12-19 - 단체 번호 입력과 중복 확인 대상을 일치시키고 이전 확인 응답 분리.
+Version: v1.0.104
+Change: 2026-12-19 - 가입 시트가 열린 동안 테마 버튼 숨김.
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
 <html lang="ko" data-signup-admission="checking">
@@ -17,7 +17,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="shared/member_identity_claim_v103.js?v=cf-76bf45f09971002266b2c29505522cbc" integrity="sha384-bwJZ0LZPPT7r1zQFQcZ0a0LOOrYb4HVi7Eg4eT312OtYFF4+mqzo1Pky/fdjzYc4" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.102">
+  <meta name="signup-screen-version" content="1.0.104">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -82,6 +82,7 @@ allowKakaoApp: true
 .signup-consent-choice label{display:flex;align-items:center;min-width:0;min-height:44px;cursor:pointer;word-break:keep-all;overflow-wrap:break-word}
 .signup-term-open{flex:none;min-height:44px;padding:.5rem .65rem;border:1px solid var(--theme-border,#64748b);border-radius:.65rem;background:var(--theme-surface,#fff);color:var(--theme-text,#334155);font-size:15px;white-space:nowrap}
 .signup-term-open:focus-visible,#signupTermDialog :focus-visible{outline:3px solid #2563eb;outline-offset:3px}
+body.signup-sheet-open .site-theme-toggle{display:none!important}
 #sheet-terms .bottom-sheet{display:flex;flex-direction:column;padding:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 12px);max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));word-break:keep-all;overflow-wrap:break-word}
 #signupTermDialog .sheet-header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex:none;padding:12px 16px;border-bottom:1px solid var(--theme-border,#e2e8f0)}
 #termTitle{font-size:1.0625rem;line-height:1.5;min-width:0}
@@ -1580,6 +1581,7 @@ if(signupLegalRecovery)renderSignupLegalStatus();
 pendingSignupOtpEmail='';
 document.getElementById('signup-otp-area').style.display='none';
 document.getElementById('mail-status').textContent='';
+document.body.classList.remove('signup-sheet-open');
 for(const id of ['sheet-terms','sheet-postcode']){
 nextSignupSheetRevision(id);signupSheetContexts.delete(id);
 const overlay=document.getElementById(id);overlay.style.display='none';overlay.querySelector('.bottom-sheet').classList.remove('show');
@@ -1611,6 +1613,7 @@ const overlay = document.getElementById(id);
 const sheet = overlay.querySelector('.bottom-sheet');
 const context={id,revision:nextSignupSheetRevision(id),scope:signupIdentityScope()};
 signupSheetContexts.set(id,context);
+document.body.classList.add('signup-sheet-open');
 overlay.style.display = 'block';
 setTimeout(() => { if(isCurrentSignupSheet(context))sheet.classList.add('show'); }, 10);
 return context;
@@ -1629,6 +1632,7 @@ setTimeout(() => {
  if(signupSheetRevisions.get(id)!==revision)return;
  const returnFocus=valid&&isCurrentSignupIdentity(context.scope);
  overlay.style.display='none';
+ if(!signupSheetContexts.size)document.body.classList.remove('signup-sheet-open');
  if(id==='sheet-terms')releaseSignupTermFocus(context,returnFocus);
  if(id==='sheet-postcode'){
   document.getElementById('postcode-layer').replaceChildren();
