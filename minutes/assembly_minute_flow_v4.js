@@ -292,7 +292,7 @@ export async function mountAssemblyFollowup({rpc,id,body,current,requested=false
     if(row.kind==='refund'){
      anchor.href='/erp/admin_member.html?scope=member_admin&tab=funds-manage';anchor.textContent='출자금 환급 관리 열기';item.append(anchor);
     }else if(row.kind==='report'){
-     anchor.href='/erp/registry.html';anchor.textContent='시청 변경신고 열기';item.append(anchor);
+     anchor.href='/erp/registry.html?kind=charter';anchor.textContent='시청 변경신고 열기';item.append(anchor);
     }else if(row.kind==='registry'){
      const topic=row.type==='charter_name'?'name':row.type==='charter_purpose'?'purpose':'';
      anchor.href=topic?'/erp/registry_guide.html?topic='+topic:'/erp/registry_hub.html';

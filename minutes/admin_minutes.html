@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.123
-Change: 정관 변경 찬성표 확인과 총회 서명·후속 업무 연결.
+Version: v1.2.124
+Change: 정관 변경신고 후속 서류 유형 연결.
 -->
 <html lang="ko">
 <head>
@@ -4084,8 +4084,8 @@ Change: 정관 변경 찬성표 확인과 총회 서명·후속 업무 연결.
         });
         let assemblyApiLoad;
         const loadAssemblyMinuteApi = () => {
-            const src='/minutes/assembly_minute_flow_v4.js?v=cf-bb493cfeb66b5f30d9e3f949100d7793';
-            return assemblyApiLoad ||= assemblyAsset(src,'sha384-iKvBCGLYYffVlApLAhbkSqiydMkrttRDTtTTftac+UToEgW7JxPtYpUlMZcKK6J4','module')
+            const src='/minutes/assembly_minute_flow_v4.js?v=cf-bf6ae0c922fdc66e4e1b8f89668d02ce';
+            return assemblyApiLoad ||= assemblyAsset(src,'sha384-AgbMjwQVgXIX1LGrsd7U5srcEiI+Bjsade2fwXAeL/rNF1i9MzYv0wJdEBcm1oo7','module')
                 .then(()=>import(src)).catch(e=>{assemblyApiLoad=null;throw e;});
         };
         let assemblyUiRevision = 0;
