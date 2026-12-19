@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.231
-Change: 2026-12-19 - 홈페이지 공지 닫기·초점 복귀, 헤더 버튼 간격과 공통 푸터 정비.
+Version: v1.0.232
+Change: 2026-12-19 - 공지·푸터·헤더 개선, 화면 밖 배너 자동 전환 중지.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -33,7 +33,7 @@ Change: 2026-12-19 - 홈페이지 공지 닫기·초점 복귀, 헤더 버튼 �
           .finally(() => clearTimeout(deadline));
     })();
   </script>
-  <link rel="preload" as="script" fetchpriority="high" href="/shared/home_initial_v1.js?v=cf-9d15d6cf82ba0a8e111509ce31e1d9a8" integrity="sha384-k4Kz8azAh+5VW1V4fkmzfrkiPpHcondJeLymI3FpLa0DJ7Rh1xVQkLuBALQTFWi1" crossorigin="anonymous">
+  <link rel="preload" as="script" fetchpriority="high" href="/shared/home_initial_v1.js?v=cf-b9d13e4b13ed4d7a21852f9e1fc3a837" integrity="sha384-aMcOdgNlzq0QDI9Iv0eW4XF2hWA1MGnd6Sob5ux235fiVmlB0o0pUxPHsPVb+1/l" crossorigin="anonymous">
 
 
 
@@ -41,7 +41,7 @@ Change: 2026-12-19 - 홈페이지 공지 닫기·초점 복귀, 헤더 버튼 �
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.231 | index.html');</script>
+<script>console.log('[Version] v1.0.232 | index.html');</script>
 <script>
   (function logPrimaryCoopBannerOnly() {
     const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
@@ -2937,7 +2937,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
   <script src="/shared/public_power_monitor_common_v1.js?v=cf-efc3889429fa6b9db322d7a02fd85cdb" integrity="sha384-0AYn5r4vvXMQNjoUOOuphxeBatFPpJj6riFKLigv3K4lEQv2wv2cyxSENSnTzvCQ" crossorigin="anonymous" defer></script>
  <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous" defer></script>
  <script src="/home_patch_note.js?v=cf-39181e87ab511d759549522cb350ffe3" integrity="sha384-dpmAMjlVoSi+RLNxkR+FeAdc9mg0Iz79B44yYhed8vwMOb+pxEzzK3B6m7wF0dKW" crossorigin="anonymous" defer></script>
-  <script fetchpriority="high" onload="document.dispatchEvent(new Event('home-design-ready'))" src="/shared/home_initial_v1.js?v=cf-9d15d6cf82ba0a8e111509ce31e1d9a8" integrity="sha384-k4Kz8azAh+5VW1V4fkmzfrkiPpHcondJeLymI3FpLa0DJ7Rh1xVQkLuBALQTFWi1" crossorigin="anonymous"></script>
+  <script fetchpriority="high" onload="document.dispatchEvent(new Event('home-design-ready'))" src="/shared/home_initial_v1.js?v=cf-b9d13e4b13ed4d7a21852f9e1fc3a837" integrity="sha384-aMcOdgNlzq0QDI9Iv0eW4XF2hWA1MGnd6Sob5ux235fiVmlB0o0pUxPHsPVb+1/l" crossorigin="anonymous"></script>
   <script>
 
     // =================================================================

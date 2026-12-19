@@ -3,6 +3,7 @@
  'use strict';
  let settings=null,slides=[],current=0,timer=null,signature='',hero,controls,link,mobileImage,photoFrame,manualPause=false,hover=false,transition,imageTicket=0;
  let photoStatus,photoText,photoRetry,photoTimer=null,photoURL='',photoState='idle',linkURL='',linkTitle='';
+ let inView=typeof root.IntersectionObserver!=='function';
  let gesture=null,suppressClickUntil=0;
  const preview=new URLSearchParams(location.search).get('home_preview')==='1';
  let memberShortcut=false;
@@ -16,7 +17,7 @@
  function safeLink(value){const v=String(value||'').trim();if(!v||/[\x00-\x20<>"'\\]/.test(v)||/^\/\//.test(v))return '';if(/^#[A-Za-z0-9_-]+$/.test(v)||/^\/[^/]/.test(v))return v;try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?v:'';}catch(_){return '';}}
  function image(value){const v=String(value||'');if(preview&&/^data:image\/(png|jpeg|webp|gif|avif);base64,/.test(v))return v;try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?(root.CoopDisplayImages?.display(v)||v):'';}catch(_){return '';}}
  function stop(){if(timer)clearTimeout(timer);timer=null;}
- function start(){stop();if(slides.length>1&&photoState!=='loading'&&settings.hero_autoplay!==false&&!manualPause&&!hover&&!document.hidden&&!hero.contains(document.activeElement)&&!preview)timer=setTimeout(()=>choose((current+1)%slides.length),8000);}
+ function start(){stop();if(inView&&slides.length>1&&photoState!=='loading'&&settings.hero_autoplay!==false&&!manualPause&&!hover&&!document.hidden&&!hero.contains(document.activeElement)&&!preview)timer=setTimeout(()=>choose((current+1)%slides.length),8000);}
  function action(value){return memberShortcut&&signupLink(value)?memberMode==='checking'?'':memberMode==='active'?extraCapital:value:value;}
  function linked(value,title){linkURL=safeLink(value);linkTitle=String(title||'');const href=action(linkURL);link.hidden=preview||!href||['loading','error'].includes(photoState);hero.classList.toggle('is-hero-linked',!link.hidden);if(href){link.href=href;link.setAttribute('aria-label',href===extraCapital&&linkURL!==extraCapital?'증좌하기':title?title+' · 자세히 보기':'배너 안내 페이지로 이동');}else link.removeAttribute('href');}
  function applyMemberButton(force=false){
@@ -107,6 +108,14 @@
   },{passive:true});
   hero.addEventListener('pointercancel',()=>{gesture=null;start();},{passive:true});
   hero.addEventListener('click',event=>{if(event.detail>0&&performance.now()<suppressClickUntil){suppressClickUntil=0;event.preventDefault();event.stopPropagation();}},{capture:true});
+  // Do not rotate or fetch the next banner while the visitor is reading another section.
+  if(!preview&&!inView){
+   const viewport=new root.IntersectionObserver(entries=>{
+    inView=entries[entries.length-1].isIntersecting;
+    if(inView)start();else stop();
+   });
+   viewport.observe(hero);
+  }
   hero.addEventListener('pointerenter',()=>{hover=true;stop();});hero.addEventListener('pointerleave',()=>{hover=false;start();});hero.addEventListener('focusin',stop);hero.addEventListener('focusout',()=>{if(!hero.contains(document.activeElement))start();});document.addEventListener('visibilitychange',()=>document.hidden?stop():start());
   reduced?.addEventListener?.('change',event=>{if(event.matches){manualPause=true;stop();if(slides.length)choose(current);}});
   phone?.addEventListener?.('change',()=>{if(!settings)return;if(slides.length)choose(current);else showPhoto(selectedImage({image_url:settings.hero_image_url,mobile_image_url:settings.hero_mobile_image_url}));root.AOS?.refresh?.();});
@@ -127,6 +136,6 @@
  }
  // Text-only descriptors: measuring a slide must never load its picture.
  function captionLayouts(){return slides.length>1?slides.map((s,i)=>({title:String(s.title||''),subtitle:String(s.subtitle||''),button_label:String(s.button_label||''),button_url:safeLink(s.button_url),visible:settings.hero_content_visible!==false,display:settings.home_display_options?.slides?.[i]||{}})):[];}
- root.CoopHeroBanner=Object.freeze({apply,prepareFirst,captionLayouts,setMemberAction,version:'1.6.1'});
+ root.CoopHeroBanner=Object.freeze({apply,prepareFirst,captionLayouts,setMemberAction,version:'1.6.2'});
  if(root.__COOP_HERO_PENDING__){const pending=root.__COOP_HERO_PENDING__;delete root.__COOP_HERO_PENDING__;apply(pending);}
 })(window);
