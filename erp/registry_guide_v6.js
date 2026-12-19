@@ -24,15 +24,20 @@
  const date=s=>root.CoopRegistryModel.date(s);
  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
  const dueIn=year=>/^\d{4}$/.test(year)?Number(year)+1:0;
+ function successors(rows,st){
+  if(!date(st.date))return [];
+  const departing=new Set(rows.filter(o=>st.selected.has(String(o.id))&&o.member_id).map(o=>o.member_id));
+  return rows.filter(o=>qualified(o)&&!o.isContinuingDirector&&!departing.has(o.member_id)&&!st.selected.has(o.previousExternalId)&&!st.selected.has(String(o.id))&&o.term_start_date===st.date);
+ }
  const causeFor=(type,state,value)=>{
   if(type==='capital')return root.CoopRegistryCapitalGuide.cause(value?.capital);
   if(type==='officers'&&state.kind==='resignation'){
    const chosen=(value?.officials||[]).filter(r=>resignable(r)&&state.selected.has(String(r.id)));
-   if(!chosen.length)return {text:'',need:'위에서 사임 임원을 선택하면 복사할 [등기의 사유] 문장이 자동으로 만들어집니다.'};
+   if(!chosen.length||chosen.length!==state.selected.size)return {text:'',need:'위에서 사임 임원을 선택하면 복사할 [등기의 사유] 문장이 자동으로 만들어집니다.'};
    if(!date(state.date))return {text:'',need:'사임서의 효력일을 입력하세요.'};
    const names=chosen.map(r=>r.role+' '+r.name).join(', '),head=dateText(state.date)+' '+names+particle(chosen.at(-1).name);
    if(!state.follow)return {text:head+' 사임하였으므로 다음 사항의 등기를 구함',need:''};
-   const next=(value.officials||[]).find(r=>String(r.id)===state.successor&&qualified(r)&&r.term_start_date===state.date&&!state.selected.has(String(r.id)));
+   const next=successors(value.officials||[],state).find(r=>String(r.id)===state.successor);
    if(!next)return {text:'',need:'같은 날 취임한 후임 임원 이력을 선택하세요.'};
    return {text:head+' 사임하고, 같은 날 '+next.role+' '+next.name+particle(next.name)+' 취임하였으므로 다음 사항의 등기를 구함',need:''};
   }
@@ -130,7 +135,7 @@
     realOfficers(t).forEach(o=>{
      chips.append(checkbox(o.role+' '+o.name,st.selected.has(String(o.id)),checked=>{
       if(checked)st.selected.add(String(o.id));else st.selected.delete(String(o.id));
-      refreshFollowing(t);renderCause();if(step===1||step===7)renderStep();
+      refreshFollowing(t);updateDynamic();if(step===7)renderStep();
      }));
     });
     if(!chips.children.length)chips.append(el('span',loading?'등기 임원 확인 중':'선택할 등기 임원을 확인해 주세요.'));
@@ -138,7 +143,7 @@
    } else {
     const kind=st.kind;
     const choices=root.CoopRegistryModel.officialOptions(kind,officers).filter(qualified).map(o=>[String(o.id),o.role+' '+o.name+' · '+o.term_start_date]);
-    const n=select(t==='officers'?'rgInputOfficer':'rgInputChair',[['','ERP 처리 이력 선택'],...choices],st.history,v=>{st.history=v;renderCause();if(step===1)renderStep();});
+    const n=select(t==='officers'?'rgInputOfficer':'rgInputChair',[['','ERP 처리 이력 선택'],...choices],st.history,v=>{st.history=v;updateDynamic();if(step===7)renderStep();});
     container.append(n);n.disabled=loading||!choices.length;
    }
   }
@@ -147,8 +152,9 @@
    if(!container||t!=='officers')return;
    const st=typed.get(t);container.hidden=!st.follow;
    if(!st.follow){container.replaceChildren();return;}
-   const entries=(values.get(t)?.officials||[]).filter(o=>qualified(o)&&!st.selected.has(String(o.id))&&date(st.date)&&o.term_start_date===st.date);
-   const n=select('rgSuccessor',[['','같은 날 취임한 후임 임원 선택'],...entries.map(o=>[String(o.id),o.role+' '+o.name])],st.successor,v=>{st.successor=v;renderCause();});
+   const entries=successors(values.get(t)?.officials||[],st);
+   if(!loading&&values.has(t)&&!entries.some(o=>String(o.id)===st.successor))st.successor='';
+   const n=select('rgSuccessor',[['','같은 날 취임한 후임 임원 선택'],...entries.map(o=>[String(o.id),o.role+' '+o.name])],st.successor,v=>{st.successor=v;updateDynamic();if(step===7)renderStep();});
    container.replaceChildren(n);n.disabled=!entries.length;
   }
   function detailsFor(t,[left,middle,right]){
@@ -170,7 +176,7 @@
     left.append(valueBox(t==='office'?'현재 ERP 주사무소':t==='purpose'?'현재 정관의 목적':'ERP 현재 조합명',vtext,t));
    }
    if(t!=='capital'){
-    const n=typing('rgDate-'+t,'date',st.date,i=>{st.date=i.value;refreshFollowing(t);renderCause();if(step===1)renderStep();});
+    const n=typing('rgDate-'+t,'date',st.date,i=>{st.date=i.value;refreshFollowing(t);updateDynamic();if(step===7)renderStep();});
     (['officers','chair'].includes(t)?right:middle).append(field(t==='officers'&&st.kind==='resignation'?'사임일 (사임서 효력일)':'변경 효력일',n.id,n));
    }
    if(t==='officers'&&st.kind==='resignation'){
@@ -245,12 +251,18 @@
    const check=authorize();
    const valid=()=>{if(!current())throw Error('조회가 취소되었습니다.');};
    const keys=list().length?list():['name'];
+   const shared={};
    const run=keys.map(async t=>{
     const st=typed.get(t);
-    const work=await input().load(client,{coop:context().coop,topic:t,year:Number(st.year),signal,current,verify:()=>check,model:root.CoopRegistryModel,
+    const work=await input().load(client,{shared,coop:context().coop,topic:t,year:Number(st.year),signal,current,verify:()=>check,model:root.CoopRegistryModel,
      onProfile:p=>{if(current()){profile=p;updateDynamic();}}});
     valid();
     if(t==='capital'&&st.treatment==='')st.treatment=input().taxAssessment({address:work.address,entity:legal(),topic:t}).treatment;
+    if(work.officials){
+     const active=new Set(work.officials.filter(resignable).map(o=>String(o.id)));
+     for(const id of st.selected)if(!active.has(id))st.selected.delete(id);
+     if(st.history&&root.CoopRegistryModel.officialChange(st.kind,st.history,work.officials).error)st.history='';
+    }
     values.set(t,work);
    });
    // A stage change does not reload the ledger or rebuild the nav; while the
@@ -270,7 +282,7 @@
    }catch(e){if(current()){loadError=e.message||'ERP 값을 확인하지 못했습니다.';controller.abort();}}
    finally{
     clearTimeout(timer);
-    if(loadEpoch===epoch&&live()&&k()===key){loading=false;updateStatus();updateResolvedSetup();updateDynamic();}
+    if(loadEpoch===epoch&&live()&&k()===key){loading=false;updateStatus();updateResolvedSetup();if(step===7)renderStep();else updateDynamic();}
    }
   }
   function changeTopic(t){
@@ -588,8 +600,20 @@
     documents=root.CoopRegistryChecklist.guideRows(markup,mode);
     prepared.innerHTML=root.CoopRegistrySubmissionExample.example();
    }
-   const st=state();body.append(checklistHost);
-   checklist.sync(documents,JSON.stringify([k(),mode,st?.kind,st?.year,st?.date,...(st?.selected||[])]));
+   body.append(checklistHost);
+   const basis=list().map(t=>{
+    const s=typed.get(t),departing=t==='officers'&&s.kind==='resignation';
+    const ids=departing?[...s.selected].sort():s.history?[s.history]:[];
+    if(departing&&s.follow)ids.push(s.successor);
+    const rows=values.get(t)?.officials||[];
+    if(s.kind==='renewal'&&s.history){
+     const row=rows.find(o=>String(o.id)===s.history);
+     const prior=row&&root.CoopRegistryModel.previousOfficial(row,rows);
+     if(prior)ids.push(String(prior.id));
+    }
+    return [t,s.kind,s.year,s.date,departing&&s.follow,ids.map(id=>[id,rows.find(o=>String(o.id)===id)?.record_revision])];
+   });
+   checklist.sync(documents,JSON.stringify([k(),mode,basis]));
    if(resignation()){
     body.append(el('h3','출력물 예시'));
     gallery(route[7].filter(id=>proxy()||id!=='s24'));
@@ -654,5 +678,5 @@
   return {leave,resume,topic:()=>topic};
  }
 
- root.CoopRegistryGuideV6=Object.freeze({mount,causeFor,particle,version:'6.0.2'});
+ root.CoopRegistryGuideV6=Object.freeze({mount,causeFor,particle,version:'6.0.3'});
 })(typeof window==='undefined'?globalThis:window);

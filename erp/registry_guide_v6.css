@@ -71,9 +71,9 @@
 .rg6-shot li{padding:1px 0}
 .rg6-shot-fail{display:flex;align-items:center;justify-content:center;gap:6px;padding:5px;font-size:.78rem;color:#733b17}
 #registryGuide .rg6-shot-fail button{padding:3px 7px;font-size:.76rem}
-#registryGuide .rg6-flow-nav{grid-template-columns:132px minmax(0,1fr) 132px;gap:8px;padding:7px;margin-top:14px}
-#registryGuide .rg6-flow-nav button{height:42px;min-height:42px;width:100%;padding:0 5px;font-size:.83rem}
-#rgStepCount{text-align:center;font-size:.8rem;font-weight:650;color:var(--rg6-muted)}
+#registryGuide .rg6-flow-nav{display:grid;align-items:center;grid-template-columns:132px minmax(0,1fr) 132px;gap:8px;padding:7px;margin-top:14px}
+#registryGuide .rg6-flow-nav button{min-width:0;height:42px;min-height:42px;width:100%;padding:0 5px;font-size:.83rem}
+#rgStepCount{white-space:nowrap;text-align:center;font-size:.8rem;font-weight:650;color:var(--rg6-muted)}
 .rg6-lightbox{width:min(1138px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 20px);margin:auto;border:1px solid #bccbda;border-radius:13px;color:#18261f;padding:0;background:#fff}
 .rg6-lightbox::backdrop{background:rgb(15 23 42/.82)}
 .rg6-lightbox header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 12px;margin:0;border-bottom:1px solid #d9e3dd}
@@ -88,5 +88,5 @@
   .rg6-cause>div{display:grid}
   #registryGuide #rgCauseCopy{justify-self:end}
   .rg6-gal,.rg6-copy-grid{grid-template-columns:minmax(0,1fr)}
-  #registryGuide .rg6-flow-nav{grid-template-columns:minmax(0,105px) minmax(0,1fr) minmax(0,105px)}
+  #registryGuide .rg6-flow-nav{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
 }

@@ -1,4 +1,4 @@
-/* 시청 변경신고 준비 모형 0.6.3 — 원장과 신고 수정값 분리. */
+/* 시청 변경신고 준비 모형 0.6.4 — 원장과 신고 수정값 분리. */
 (function(root){
  'use strict';
  const kinds={capital:'출자금',members:'조합원 수',appointment:'임원 취임',renewal:'임원 중임',retirement:'임원 퇴임',resignation:'임원 사임',office:'주사무소 주소',purpose:'사업 목적',name:'조합 명칭',chair:'이사장 변경',chairAddress:'이사장 개인 주소',articles:'그 밖의 정관 변경'};
@@ -140,16 +140,55 @@
   for(const r of rows){if(!r||typeof r.member_uid!=='string'||!r.member_uid||seen.has(r.member_uid)||!Array.isArray(r.review_codes)||r.review_codes.some(c=>typeof c!=='string')||![true,false,null].includes(r.is_member_on_cutoff)||!r.member_updated_at||!Number.isFinite(Date.parse(r.member_updated_at)))throw Error('연말 인원 응답이 불완전하거나 중복되었습니다.');seen.add(r.member_uid);if(excluded.has(r.member_uid.toLowerCase()))continue;if(r.is_member_on_cutoff===null||r.review_codes.length)review++;else if(r.is_member_on_cutoff)count++;}
   return{count:review?null:count,confirmed:count,review,revision:JSON.stringify(rows.map(r=>[r.member_uid,r.is_member_on_cutoff,r.review_codes,r.member_updated_at]).sort((a,b)=>a[0].localeCompare(b[0])))};
  }
- function registeredOfficer(r){return r?.category==='executive'&&r.is_registered===true&&['이사장','이사','감사'].includes(str(r.role));}
+ async function officerLinks(client,coop,signal,ids){
+  const r=await client.rpc('erp_registry_officer_links',{p_coop:coop,...(ids?{p_ids:ids}:{})}).abortSignal(signal);
+  if(r.error||!Array.isArray(r.data?.continuations)||!r.data.previous||!r.data.versions)
+   throw Error('임원 연속 재임 이력을 확인하지 못했습니다.');
+  return r.data;
+ }
+ function linkOfficers(rows,links,coop){
+  const kept=new Set(links.continuations.map(String));
+  if(rows.some(r=>r.coop_id!==coop))throw Error('임원 이력의 조합을 확인해 주세요.');
+  return rows.map(r=>({...r,isContinuingDirector:kept.has(String(r.id)),previousExternalId:links.previous[r.id]||''}));
+ }
+ function previousOfficial(row,records){
+  if(!row.member_id||!Number.isSafeInteger(Number(row.term_count))||Number(row.term_count)<2)return null;
+  const external=String(row.member_id).startsWith('external:')||!!row.previousExternalId;
+  const eligible=records.filter(r=>registeredOfficer(r)&&r.coop_id===row.coop_id&&String(r.id)!==String(row.id)&&
+   (external?String(r.id)===row.previousExternalId:r.member_id===row.member_id)&&
+   r.role===row.role&&r.category===row.category&&Number(r.term_count)===Number(row.term_count)-1&&
+   date(r.term_start_date)&&date(r.term_end_date)&&r.term_end_date>=r.term_start_date&&r.term_end_date<row.term_start_date);
+  return eligible.length===1?eligible[0]:null;
+ }
+ async function verifyOfficerChanges(client,raw,rows,signal){
+  const expected=new Map();
+  const changed=()=>{throw Error('선택한 임원 이력이 변경되었습니다. 이력 새로고침 후 다시 확인해 주세요.');};
+  for(const kind of ['appointment','renewal','retirement']){
+   const id=raw['official_'+kind];
+   if(!raw.kinds.includes(kind)||!id)continue;
+   const row=rows.find(o=>String(o.id)===String(id));
+   if(!row||row.coop_id!==raw.coopId||officialChange(kind,id,rows).error)changed();
+   expected.set(String(id),row);
+   if(kind==='renewal'){const previous=previousOfficial(row,rows);if(!previous)changed();expected.set(String(previous.id),previous);}
+  }
+  if(!expected.size)return;
+  const links=await officerLinks(client,raw.coopId,signal,[...expected.keys()]);
+  const kept=new Set(links.continuations.map(String));
+  for(const [id,row] of expected){
+   if(row.record_revision==null||links.versions[id]!==String(row.record_revision)||
+      kept.has(id)!==!!row.isContinuingDirector||(links.previous[id]||'')!==(row.previousExternalId||''))changed();
+  }
+ }
+ function registeredOfficer(r){return r?.category==='executive'&&r.status!=='voided'&&r.is_registered===true&&['이사장','이사','감사'].includes(str(r.role));}
  function officialOptions(kind,records){return records.filter(r=>registeredOfficer(r)&&!officialChange(kind,r.id,records).error);}
  function officialSummary(r){return [r.name,r.role,r.term_count?'제'+r.term_count+'기':''].filter(Boolean).join(' · ')+'\n임기 '+(r.term_start_date||'미등록')+' ~ '+(r.term_end_date||'미등록');}
- function officialChange(kind,id,records){const row=records.find(r=>String(r.id)===String(id)&&registeredOfficer(r));if(!row)return{before:'',after:'',error:'ERP에 등록된 등기 이사·감사를 선택해 주세요.'};if(kind==='appointment'&&row.isContinuingDirector)return{before:'',after:'',error:'이사장 사임 후 이사 자격 유지 기록입니다.'};if(!row.name||!row.role||!date(row.term_start_date)||!date(row.term_end_date))return{before:'',after:'',error:'임원 성명·직책·임기를 ERP에서 확인해 주세요.'};
+ function officialChange(kind,id,records){const row=records.find(r=>String(r.id)===String(id)&&registeredOfficer(r));if(!row)return{before:'',after:'',error:'ERP에 등록된 등기 이사·감사를 선택해 주세요.'};if((kind==='appointment'||kind==='renewal')&&row.isContinuingDirector)return{before:'',after:'',error:'이사장 사임 후 이사 자격 유지 기록입니다.'};if(!row.name||!row.role||!date(row.term_start_date)||!date(row.term_end_date))return{before:'',after:'',error:'임원 성명·직책·임기를 ERP에서 확인해 주세요.'};
   if(row.term_end_date<row.term_start_date)return{before:'',after:'',error:'ERP 임기 순서를 확인해 주세요.'};
   if(kind==='appointment')return Number(row.term_count)===1?{before:'없음',after:officialSummary(row)}:{before:'',after:'',error:'취임은 ERP의 최초 임기 이력을 선택해 주세요.'};
-  if(kind==='renewal'){if(!row.member_id||!Number.isSafeInteger(Number(row.term_count))||Number(row.term_count)<2)return{before:'',after:'',error:'중임 회원 연결·기수를 확인해 주세요.'};const previous=records.filter(r=>registeredOfficer(r)&&r.id!==row.id&&r.member_id===row.member_id&&r.role===row.role&&r.category===row.category&&Number(r.term_count)===Number(row.term_count)-1&&date(r.term_start_date)&&date(r.term_end_date)&&r.term_end_date>=r.term_start_date&&r.term_start_date<row.term_start_date&&r.term_end_date<row.term_start_date);return previous.length===1?{before:officialSummary(previous[0]),after:officialSummary(row)}:{before:'',after:officialSummary(row),error:'중임 전 임기를 ERP 이력에서 하나로 확인하지 못했습니다.'};}
+  if(kind==='renewal'){if(!row.member_id||!Number.isSafeInteger(Number(row.term_count))||Number(row.term_count)<2)return{before:'',after:'',error:'중임 회원 연결·기수를 확인해 주세요.'};const previous=previousOfficial(row,records);return previous?{before:officialSummary(previous),after:officialSummary(row)}:{before:'',after:officialSummary(row),error:'중임 전 임기를 ERP 이력에서 하나로 확인하지 못했습니다.'};}
   if(kind==='resignation')return row.end_reason==='resignation'&&date(row.real_end_date)&&row.real_end_date>=row.term_start_date?{before:officialSummary(row),after:row.name+' · '+row.role+'\n사임일 '+row.real_end_date}:{before:officialSummary(row),after:'',error:'ERP에 처리된 사임 효력일이 없습니다.'};
   if(kind==='retirement')return date(row.real_end_date)&&row.real_end_date>=row.term_start_date&&!!row.end_reason&&row.end_reason!=='resignation'?{before:officialSummary(row),after:row.name+' · '+row.role+'\n퇴임일 '+row.real_end_date}:{before:officialSummary(row),after:'',error:'ERP에 처리된 퇴임일이 없습니다.'};return{before:'',after:'',error:'변경 구분을 확인해 주세요.'};
  }
  function purposeFromText(text){const value=String(text||'').replace(/\r/g,''),matches=[...value.matchAll(/(?:^|\n)\s*제\s*\d+\s*조\s*[（(]\s*목\s*적\s*[)）]/g)];if(matches.length!==1)return'';const start=matches[0].index,tail=value.slice(start+matches[0][0].length),next=tail.search(/\n\s*제\s*\d+\s*조\s*[（(]/);return value.slice(start,start+matches[0][0].length+(next<0?tail.length:next)).trim();}
- root.CoopRegistryModel={model,reportedMembershipNote,reportMemberComparison,managedValues,number,display,deadline,date,access,kinds,fieldRows,period,capitalAt,reportedCapitalAt,membershipAt,activityCounts,changeScope,cityResolution,needsLegacySources,charterOfficerMinimum,resignationElection,registeredOfficer,officialOptions,officialSummary,officialChange,purposeFromText,birthFromRrn,originalCharter};
+ root.CoopRegistryModel={model,reportedMembershipNote,reportMemberComparison,managedValues,number,display,deadline,date,access,kinds,fieldRows,period,capitalAt,reportedCapitalAt,membershipAt,activityCounts,changeScope,cityResolution,needsLegacySources,charterOfficerMinimum,resignationElection,officerLinks,previousOfficial,linkOfficers,verifyOfficerChanges,registeredOfficer,officialOptions,officialSummary,officialChange,purposeFromText,birthFromRrn,originalCharter};
 })(typeof window==='undefined'?globalThis:window);

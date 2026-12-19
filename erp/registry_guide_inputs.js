@@ -1,4 +1,4 @@
-/* 변경등기 입력1.7.0 · 기존 조회값의 항목별 복사. */
+/* 변경등기 입력1.8.1 · 기존 조회값의 항목별 복사. */
 (function(root){
  'use strict';
  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
@@ -7,13 +7,13 @@
   if(!m)return '';
   return m[1].startsWith('용인')?'수원지방법원 용인등기소':'수원지방법원 등기국';
  }
- async function load(client,{coop,topic,year,signal,current,verify,model,day=today(),onProfile=()=>{}}){
+ async function load(client,{coop,topic,year,signal,current,verify,model,shared={},day=today(),onProfile=()=>{}}){
   const check=()=>{if(signal.aborted||!current())throw Error('조회가 취소되었습니다.');};
   async function read(q){check();const r=await q.abortSignal(signal);check();if(r.error)throw Error(r.error.code==='42501'?'현재 권한으로 입력 기준을 확인할 수 없습니다.':'입력 기준 조회에 실패했습니다. 다시 확인해 주세요.');return r;}
   async function pages(make,key){let total;const out=[],seen=new Set();for(let start=0;start<100000;start+=500){const r=await read(make().range(start,start+499));if(!Array.isArray(r.data)||!Number.isSafeInteger(r.count)||r.count<0||total!==undefined&&total!==r.count)throw Error('전체 건수 또는 조회 중 변경을 확인해 주세요.');total=r.count;for(const row of r.data){if(row[key]===null||row[key]===undefined||seen.has(String(row[key])))throw Error('조회 자료가 중복되거나 불완전합니다.');seen.add(String(row[key]));out.push(row);}if(out.length===total)return out;if(r.data.length<500||out.length>total)break;}throw Error('전체 자료를 확인하지 못했습니다. 다시 확인해 주세요.');}
   const runtime=await verify();check();
   const keys=['company_name','orgName','company_address','address','chairman_name'];
-  const p=await read(client.from('ref_company_info').select('coop_id,key,value').eq('coop_id',coop).in('key',keys).limit(10));
+  const p=await (shared.profile??=read(client.from('ref_company_info').select('coop_id,key,value').eq('coop_id',coop).in('key',keys).limit(10)));
   if(!Array.isArray(p.data)||p.data.some(r=>r.coop_id!==coop||!keys.includes(r.key)||typeof r.value!=='string')||new Set(p.data.map(r=>r.key)).size!==p.data.length)throw Error('조합 정보의 소속·항목을 확인해 주세요.');
   const profile=Object.fromEntries(p.data.map(r=>[r.key,r.value.trim()])),result={name:profile.company_name||profile.orgName||'',address:profile.company_address||profile.address||'',chair:profile.chairman_name||''};
   onProfile(result);check();
@@ -33,8 +33,11 @@
    if(total<0)throw Error('납입출자금 합계가 음수입니다. 원장을 확인해 주세요.');
    const activity=model.capitalAt(rows,period,unit,coop);result.capital={year,cutoff,provisional:period.end>day,total,unit,shares:total%unit===0?total/unit:null,activity:{increase:activity.increaseCapital,decrease:activity.decreaseCapital}};
   }else if(topic==='officers'||topic==='chair'){
-   const rows=await pages(()=>client.from('coop_officials').select('id,coop_id,member_id,name,category,role,is_registered,status,term_start_date,term_end_date,real_end_date,term_count,end_reason',{count:'exact'}).eq('coop_id',coop).order('id'),'id');
-   if(rows.some(r=>r.coop_id!==coop))throw Error('임원 이력의 조합을 확인해 주세요.');result.officials=rows.filter(r=>topic!=='chair'||r.role==='이사장');
+   const [rows,links]=await (shared.officers??=Promise.all([
+    pages(()=>client.from('coop_officials').select('id,coop_id,member_id,name,category,role,is_registered,status,term_start_date,term_end_date,real_end_date,term_count,end_reason,record_revision',{count:'exact'}).eq('coop_id',coop).order('id'),'id'),
+    model.officerLinks(client,coop,signal)
+   ]));
+   check();result.officials=model.linkOfficers(rows,links,coop).filter(r=>topic!=='chair'||r.role==='이사장');
   }else if(topic==='purpose'){
    const rows=await pages(()=>client.from('site_documents').select('id,coop_id,title,content,is_current,is_active',{count:'exact'}).eq('coop_id',coop).eq('category','doc').eq('is_current',true).eq('is_active',true).order('id'),'id');
    if(rows.some(r=>r.coop_id!==coop))throw Error('정관의 조합을 확인해 주세요.');const articles=rows.filter(r=>/정관/.test(r.title||''));result.purpose=articles.length===1?model.purposeFromText(articles[0].content):'';
@@ -114,5 +117,5 @@
   loadButton.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault();});
   return{element:el,controls,status,open,refresh,leave:cancel};
  }
- root.CoopRegistryGuideInputs=Object.freeze({court,load,attach,officialFields,payment,taxAssessment,version:'1.8.0'});
+ root.CoopRegistryGuideInputs=Object.freeze({court,load,attach,officialFields,payment,taxAssessment,version:'1.8.1'});
 })(typeof window==='undefined'?globalThis:window);

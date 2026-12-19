@@ -1,4 +1,4 @@
-/* 0.4.1 · 기존 Auth/RLS/Storage로 선택 문서의 원본·본문을 자동 첨부. */
+/* 0.4.2 · 기존 Auth/RLS/Storage로 선택 문서의 원본·본문을 자동 첨부. */
 (function(root){
  'use strict';
  const tableColumns={
@@ -9,7 +9,7 @@
   meeting_packages:'id,coop_id,title,meeting_type,status,meeting_date,fiscal_year,published_minute_id,assembly_booklet_data,updated_at',
   meeting_package_agendas:'id,coop_id,package_id,agenda_kind,title,summary,proposal_text,decision_result,updated_at',
   meeting_package_pdf_attachments:'id,coop_id,package_id,title,insert_after_chapter_id,storage_path,original_filename,updated_at',
-  coop_officials:'id,coop_id,member_id,name,category,role,is_registered,status,term_start_date,term_end_date,real_end_date,term_count,end_reason,resignation_document_path,resignation_document_name'
+  coop_officials:'id,coop_id,member_id,name,category,role,is_registered,status,term_start_date,term_end_date,real_end_date,term_count,end_reason,record_revision,resignation_document_path,resignation_document_name'
  };
  const revision=row=>JSON.stringify(row),model=()=>root.CoopRegistryDocumentsModel;
  async function boundedRead(promise,options){let clock,cancel;try{return await Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{clock=setTimeout(()=>reject(Error('선택 문서 조회가 지연됩니다. 다시 확인해 주세요.')),15000);cancel=()=>reject(Error('출력 준비가 취소되었습니다.'));options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();})]);}finally{clearTimeout(clock);options.signal?.removeEventListener('abort',cancel);}}
@@ -116,5 +116,5 @@
    await confirm(client,source,options);return owned;
   }catch(e){for(const item of owned)item.bytes.fill(0);throw e;}
  }
- root.CoopRegistryDocumentSources=Object.freeze({catalog,confirm,pdf,documentPdfs,files,storageFile,decorate,version:'0.4.1'});
+ root.CoopRegistryDocumentSources=Object.freeze({catalog,confirm,pdf,documentPdfs,files,storageFile,decorate,version:'0.4.2'});
 })(typeof window==='undefined'?globalThis:window);

@@ -1,4 +1,4 @@
-/* 0.3.0 · 기존 PIN 명부의 필요한 열·대상만 조회한다. */
+/* 0.3.5 · 기존 PIN 명부의 필요한 열·대상만 조회한다. */
 (function(root){
  'use strict';
  async function load(kind,client,options){
@@ -24,12 +24,18 @@
      await verify();check();
      return first.map((r,index)=>({sequence:index+1,role:r.role,name:r.name}));
     }
-    if(first.some(r=>!r.member_id))throw Error('비조합원 임원의 식별정보는 등록된 임원명부 PDF를 선택해 주세요.');
-    for(const r of first){
-     const members=await read(client.from('coop_members').select('id,coop_id,member_id,name,member_type,corp_number,updated_at').eq('coop_id',coop).eq('member_id',r.member_id).limit(2));
-     if(members.data.length!==1||members.data[0].coop_id!==coop||members.data[0].member_id!==r.member_id||!M.sameOfficerName(members.data[0].name,r.name))
-      throw Object.assign(Error('임원명부와 조합원 명부의 성명·회원 연결을 확인해 주세요.'),{code:'REGISTRY_OFFICER_LINK_MISMATCH'});
-     records.push({...members.data[0],role:r.role,registeredName:r.name});
+    if(first.some(r=>!r.member_id||String(r.member_id).startsWith('external:')))throw Error('비조합원 임원의 식별정보는 등록된 임원명부 PDF를 선택해 주세요.');
+    const mismatch=()=>{throw Object.assign(Error('임원명부와 조합원 명부의 성명·회원 연결을 확인해 주세요.'),{code:'REGISTRY_OFFICER_LINK_MISMATCH'});};
+    for(let i=0;i<first.length;i+=100){
+     const chunk=first.slice(i,i+100),keys=chunk.map(r=>r.member_id);
+     const members=await read(client.from('coop_members').select('id,coop_id,member_id,name,member_type,corp_number,updated_at',{count:'exact'}).eq('coop_id',coop).in('member_id',keys).limit(keys.length+1));
+     const byId=new Map(members.data.map(m=>[m.member_id,m]));
+     if(members.count!==keys.length||members.data.length!==keys.length||byId.size!==keys.length)mismatch();
+     for(const r of chunk){
+      const m=byId.get(r.member_id);
+      if(!m||m.coop_id!==coop||!M.sameOfficerName(m.name,r.name))mismatch();
+      records.push({...m,role:r.role,registeredName:r.name});
+     }
     }
    }else if(kind==='members'){
     if(!/^\d{4}-12-31$/.test(cutoff))throw Error('조합원 명부의 연말 기준일을 확인해 주세요.');
@@ -46,9 +52,9 @@
    await verify();check();
    if(kind==='members'){const latest=await pages(()=>client.rpc('member_export_city_membership_at_year_end',{p_year:Number(cutoff.slice(0,4))},{count:'exact'}).order('member_uid'));if(JSON.stringify(latest)!==JSON.stringify(proof))throw Error('조회 중 가입 이력이 바뀌었습니다. 다시 확인해 주세요.');}
    else if(JSON.stringify(await officeList(await officeRows()))!==JSON.stringify(first))throw Error('조회 중 임원 이력이 바뀌었습니다. 다시 확인해 주세요.');
-   for(let i=0;i<ids.length;i+=250){const chunk=ids.slice(i,i+250),latest=await read(client.from('coop_members').select('member_id,coop_id,updated_at').eq('coop_id',coop).in('member_id',chunk));if(latest.data.length!==chunk.length||latest.data.some(r=>r.coop_id!==coop||!chunk.includes(r.member_id)||r.updated_at!==selected.find(s=>s.member_id===r.member_id)?.updated_at))throw Error('조회 중 회원정보가 바뀌었습니다. 다시 확인해 주세요.');}
+   for(let i=0;i<ids.length;i+=250){const chunk=ids.slice(i,i+250),latest=await read(client.from('coop_members').select('member_id,coop_id,updated_at').eq('coop_id',coop).in('member_id',chunk));if(latest.data.length!==chunk.length||new Set(latest.data.map(r=>r.member_id)).size!==chunk.length||latest.data.some(r=>r.coop_id!==coop||!chunk.includes(r.member_id)||r.updated_at!==selected.find(s=>s.member_id===r.member_id)?.updated_at))throw Error('조회 중 회원정보가 바뀌었습니다. 다시 확인해 주세요.');}
    const output=M.roster(selected,secure,coop,kind,kind==='members'?proof:null);if(kind==='members')Object.defineProperty(output,'membershipProof',{value:JSON.stringify(proof.map(r=>[r.member_uid,r.is_member_on_cutoff,r.joined_on,r.ended_on,r.review_codes,r.member_updated_at]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))),writable:true});return output;
   }finally{for(const r of secure)r.decrypted_rrn='';secure=[];options.pin='';}
  }
- root.CoopRegistryDocumentsSecure=Object.freeze({load,version:'0.3.4'});
+ root.CoopRegistryDocumentsSecure=Object.freeze({load,version:'0.3.5'});
 })(typeof window==='undefined'?globalThis:window);
