@@ -997,7 +997,7 @@
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_module_v1.js?v=cf-5ce825dd407c040fc327a4e93c46371e';js.integrity='sha384-L3sbFq0aljb9z80sUaRw2QZJMmAtDXjCH0PHSzKyiqYMnqQcu9crwHCIj7TQa1QL';js.crossOrigin='anonymous';
+   js.src='instructor_module_v1.js?v=cf-6609879a1533d534b10634dfed727679';js.integrity='sha384-gCgLv/GXJcyt82B4Q23cmv13kWS0EAqOb5ePw6JEmWkNMESayJn7SegIrGI/iop7';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
@@ -1022,7 +1022,7 @@ async function showInstructorRegistry(options) {
         main.hidden=yes;host.hidden=!yes;
         events.setAttribute('aria-selected',!yes);people.setAttribute('aria-selected',yes);
       }
-      events.onclick=()=>{if(!host.hidden){window.InstructorRegistry?.close();show(false);}};
+      events.onclick=()=>{if(!host.hidden&&window.InstructorRegistry?.requestClose()!==false)show(false);};
       people.onclick=()=>{
         if(!host.hidden)return;
         const owner=participationReadOwner;show(true);
@@ -1044,7 +1044,10 @@ async function showInstructorRegistry(options) {
       const form=formState,owner=participationReadOwner,field=document.getElementById('eventInstructor');
       const current=()=>participationReadStillCurrent(owner)&&formState===form&&!form.saving&&modal.classList.contains('show');
       const update=(p,detail)=>{
-       form.teacher=p?{id:p.id,name:p.name,default_income_rate:p.default_income_rate}:null;form.pendingHandouts=new Map();
+       const same=p&&p.id===form.teacher?.id;
+       form.teacher=p?{id:p.id,name:p.name,default_income_rate:p.default_income_rate}:null;
+       if(same){mountInstructor(detail);return;}
+       form.pendingHandouts=new Map();
        if(p){field.value=p.name;document.getElementById('educationInstructorProfile').value=p.profile_summary||'';}
        field.dispatchEvent(new Event('input',{bubbles:true}));rememberEventDraft();mountInstructor(detail);
       };

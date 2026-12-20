@@ -87,7 +87,8 @@
         const doc=container.ownerDocument, random=()=>root.crypto.randomUUID();
         let state={payees:[],cases:[]};
         const draftCopy=()=>({
-            payees:state.payees.map(({id,name,identity,bank,instructor_id})=>({id,name,identity,bank,...(instructor_id?{instructor_id}:{})})),
+            payees:state.payees.map(({id,name,identity,bank,instructor_id,defaultRate,chooseFirst})=>({id,name,identity,bank,
+                ...(instructor_id?{instructor_id,defaultRate}:chooseFirst?{chooseFirst:true}:{})})),
             cases:state.cases.map(item=>({...item}))
         });
         const files=new Map();
@@ -203,7 +204,9 @@
                 col.append(element('option',{value:''},'강사 선택'));
                 state.payees.forEach((p,i)=>col.append(element('option',{value:p.id},p.name.trim()||'강사 '+(i+1))));
                 col.value=item.payeeId;
-                col.addEventListener('change',()=>{if(current()){item.payeeId=col.value;const p=state.payees.find(x=>x.id===col.value);if(p?.defaultRate){item.rate=p.defaultRate;rates.value=item.rate;}edited();}});
+                col.addEventListener('change',()=>{if(current()){if(item.payeeId===col.value)return;
+                    item.payeeId=col.value;const p=state.payees.find(x=>x.id===col.value);
+                    item.rate=p?.defaultRate||'';rates.value=item.rate;edited();}});
                 appendField(fields,col,'강사');
                 for(const [k,label,attrs] of [['title','교육 제목',{maxlength:'200'}],['at','교육 일시',{type:'datetime-local'}],
                     ['place','장소',{maxlength:'200'}],['gross','강사비 총액 (원)',{inputmode:'numeric','data-number-group':'won'}]]){
@@ -251,7 +254,7 @@
         const picker=element('div',{class:'mt-2',hidden:''});
         const choices=element('select',{class:'form-select',id:'approvalInstructorEducationChoices','aria-label':'교육 선택'});
         const educationStatus=element('div',{class:'small my-1',role:'status'});
-        let educationRows=[],educationRead=0;
+        let educationRows=[],educationRead=0,loadingEducation=null;
         const apply=action('선택한 교육 추가',()=>{
             const row=educationRows.find(r=>r.id===choices.value);
             if(!row||!current())return;
@@ -264,7 +267,8 @@
             picker.hidden=false;choices.hidden=true;apply.hidden=true;
             educationRows=[];educationStatus.textContent='교육을 불러오고 있습니다.';
             try{
-                const result=await loadEducation();
+                if(!loadingEducation)loadingEducation=Promise.resolve().then(loadEducation).finally(()=>{loadingEducation=null;});
+                const result=await loadingEducation;
                 if(!current()||request!==educationRead)return;
                 educationRows=result;
                 if(!result.length){educationStatus.textContent='불러올 교육이 없습니다. 직접 입력할 수 있습니다.';return;}
@@ -306,7 +310,9 @@
             if(Array.isArray(saved?.payees)&&Array.isArray(saved?.cases)){
                 const validId=value=>typeof value==='string'&&uuid.test(value);
                 state.payees=saved.payees.filter(x=>x&&validId(x.id)&&typeof x.name==='string').slice(0,maxPayees)
-                    .map(p=>({id:p.id,name:p.name,...(validId(p.instructor_id)?{instructor_id:p.instructor_id}:{}),identity:validId(p.identity)?p.identity:undefined,bank:validId(p.bank)?p.bank:undefined}));
+                    .map(p=>({id:p.id,name:p.name,...(validId(p.instructor_id)?{
+                        instructor_id:p.instructor_id,defaultRate:['3.3','8.8'].includes(p.defaultRate)?p.defaultRate:''
+                    }:p.chooseFirst===true&&!p.identity&&!p.bank?{chooseFirst:true}:{}),identity:validId(p.identity)?p.identity:undefined,bank:validId(p.bank)?p.bank:undefined}));
                 state.cases=saved.cases.filter(x=>x&&validId(x.id)).slice(0,maxCases)
                     .map(c=>Object.fromEntries(['id','payeeId','at','place','title','gross','rate'].map(k=>[k,typeof c[k]==='string'?c[k]:''])));
             }

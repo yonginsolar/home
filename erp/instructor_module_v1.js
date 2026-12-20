@@ -1,4 +1,4 @@
-/* 강사·출연자 공용 화면 · 1.0.0 */
+/* 강사·출연자 공용 화면 · 1.0.1 */
 (() => {
  'use strict';
  if(window.InstructorRegistry)return;
@@ -53,7 +53,8 @@
    panel.replaceChildren();if(active===close)active=null;
    options.onClose?.();
   }
-  function cancel(){if(!dirty||confirm('작성 중인 내용을 닫을까요?'))close();}
+  function cancel(){if(dirty&&!confirm('작성 중인 내용을 닫을까요?'))return false;close();return true;}
+  close.request=cancel;
   const hide=()=>{if(document.hidden){erase();if(!host||panel.querySelector('[data-private]')||!current())close();}};
   const message=e=>{if(e.origin===location.origin&&/logout|scope.*(change|clear)|access.*(revoked|lost)|dispose/i.test(e.data?.type||''))close();};
   const storage=e=>{if(!e.key||/auth|coop|erp.*(user|scope|logout)/i.test(e.key))close();};
@@ -214,17 +215,14 @@
     const values={id:p.id,updated_at:p.updated_at,name:name.value.trim(),phone:phoneNum,email:email.value.trim(),profile_summary:bio.value.trim(),
      specialty_tags,internal_fee_note:note.value.trim(),default_income_rate:rate.value,status:status.value};
     if(caps.finance&&add.checked){
-     if(!bank.value.trim()||!holder.value.trim()||!/^[\d-]+$/.test(account.value)||!/^\d{6,24}$/.test(account.value.replaceAll('-',''))||!/^\d{13}$/.test(digits(rrn))||
+     if(!bank.value.trim()||!holder.value.trim()||!/^\d+(?:-\d+)*$/.test(account.value)||!/^\d{6,24}$/.test(account.value.replaceAll('-',''))||!/^\d{13}$/.test(digits(rrn))||
         !confirmed.value||!confirmed.reportValidity()||!agreed.checked)return warn('계좌·주민등록번호·동의 확인일과 서면 동의를 확인해 주세요.');
      Object.assign(values,{bank_name:bank.value.trim(),account_holder:holder.value.trim(),account_number:account.value.replaceAll('-',''),rrn:digits(rrn),consent_confirmed_on:confirmed.value,consent_agreed:true});
     }
     const d=await manage('upsert_admin',values);
     list=null;dirty=false;
-    if(onSelect){
-     const detail=await rpc('erp_instructor_detail',{p_instructor_id:d.id}),item=detail.profile;
-     if(item.status==='active'&&(mode!=='fee'||item.payment_ready)&&onSelect(item,detail)!==false)return close();
-    }
-    await openDetail(d.id);
+    options.onSaved?.();
+    await openDetail(d.id,'lectures',true);
    });
    const form=div('',fields,label('교육 안내용 약력',bio));
    if(caps.finance)form.append(option,payments);
@@ -273,7 +271,7 @@
      const a=node('a','',x.doc_no||'결재 문서');a.href='approval.html?doc='+encodeURIComponent(x.approval_id);a.target='_blank';a.rel='noopener';
      box.append(div('ih-item',row(fill(node('strong','',x.title),div('',x.paid_on+' · '+rateOptions[x.rate])),a),
       div('','총액 '+money(x.gross)+' · 소득세 '+money(x.national_tax)+' · 지방소득세 '+money(x.local_tax)+' · 실지급액 '+money(x.net)),
-      x.tax_confirmed===null?'원천세 없음':x.tax_confirmed?'원천세 결재 완료':'원천세 결재 미완료'));
+      Number(x.national_tax)===0&&Number(x.local_tax)===0?'원천세 없음':x.tax_confirmed?'원천세 결재 완료':'원천세 결재 미완료'));
     }
    }
   }
@@ -358,18 +356,22 @@
    category.onchange();
    const fields=div('ih-grid',label('자료 구분',category),label('제목',title),label('파일 (20MB 이하)',file));
    if(d.lectures.length)fields.append(label('교육 자료 연결',event));
-   const refresh=()=>{list=null;options.onFiles?.();return openDetail(id,'files');};
+   const refresh=(before,after)=>{
+    list=null;options.onFiles?.(!!eventId&&(before===eventId||after===eventId));
+    return openDetail(id,'files');
+   };
    box.append(div('ih-box',fields,primary('자료 올리기',async()=>{
     const f=file.files[0];if(!f||f.size<1||f.size>20971520||!file.accept.split(',').some(x=>f.name.toLowerCase().endsWith(x)))return warn('파일 형식과 20MB 제한을 확인해 주세요.');
     const form=new FormData();form.append('operation','upload');form.append('file',f);
-    form.append('payload',JSON.stringify({instructor_id:id,file_category:category.value,title:title.value.trim(),event_id:event.value||null}));
-    await edge(form);await refresh();
+    const target=event.value||null;
+    form.append('payload',JSON.stringify({instructor_id:id,file_category:category.value,title:title.value.trim(),event_id:target}));
+    await edge(form);await refresh(null,target);
    })));
    if(!d.files.length)box.append('등록된 자료가 없습니다.');
 
    for(const f of d.files){
     const p={id:f.id,instructor_id:id,updated_at:f.updated_at};
-    const action=async(p_action,args={})=>{await rpc('erp_instructor_file_manage',{p_action,p_payload:{...p,...args}});await refresh();};
+    const action=async(p_action,args={})=>{await rpc('erp_instructor_file_manage',{p_action,p_payload:{...p,...args}});await refresh(f.event_id,args.event_id);};
     const line=div('ih-item',node('strong','',f.title),div('',choices[f.file_category]+' · '+date(f.created_at)+(f.event_id?' · '+(events[f.event_id]||'교육 자료'):'')));
     const buttons=row(btn('다운로드',async()=>{
      const {url}=await edge({action:'download_url',payload:p});
@@ -381,7 +383,7 @@
      buttons.replaceChildren(name,cat,primary('변경 저장',()=>action('rename_or_categorize',{title:name.value.trim(),file_category:cat.value})),btn('취소',()=>openDetail(id,'files')));
     }),btn('삭제',async()=>{
      if(!confirm('연결된 교육 자료와 강사 자료실에서 파일을 삭제할까요?'))return;
-     await edge({action:'delete',payload:p});await refresh();
+     await edge({action:'delete',payload:p});await refresh(f.event_id);
     },'ih-danger'));
     if(f.file_category==='handout'){
      if(f.event_id)buttons.append(btn('연결 해제',()=>action('unlink_event')));
@@ -393,12 +395,14 @@
    }
   }
 
-  async function openDetail(id,tab='lectures'){
+  async function openDetail(id,tab='lectures',saved=false){
    const r=view('강사 상세',back(),'불러오는 중…');
    try{
     const d=await rpc('erp_instructor_detail',{p_instructor_id:id});
     if(!ok(r))return;setCaps(d);
     const p=d.profile;title.textContent=p.name+' · 강사 상세';
+    options.onDetail?.(d);
+    if(saved&&onSelect&&p.status==='active'&&(mode!=='fee'||p.payment_ready)&&onSelect(p,d)!==false)return close();
     const head=row(back(),btn('정보 수정',()=>edit(p)));
     if(p.status==='active'){
      head.append(btn(p.payment_ready?'재초대':'지급정보 링크 발급',()=>invite(p)));
@@ -429,7 +433,7 @@
     if(p.retention_until)metrics.push(['보관기한',p.pii_purged_at?'파기 완료':p.retention_until]);
     body.replaceChildren(head,kpi(metrics),about,tabs,area);
     change(labels[tab]?tab:Object.keys(labels)[0]);
-   }catch(e){if(ok(r)){body.replaceChildren(back(),btn('다시 조회',()=>openDetail(id,tab)));fail(e);}}
+   }catch(e){if(ok(r)){body.replaceChildren(back(),btn('다시 조회',()=>openDetail(id,tab,saved)));if(saved)warn('저장됐습니다. 상세 정보를 다시 조회해 주세요.');else fail(e);}}
   }
   if(mode==='detail'&&approvalId){
    view(teacher.name+' · 지급정보',btn('다시 확인',()=>reveal(teacher,body)));
@@ -449,9 +453,13 @@
    const b=node('button','',text);b.type='button';b.onclick=()=>{if(live())fn();};return b;
   }
   function start(mode,t=teacher){
-   let changed=false;
-   open({...o,host:null,mode,teacher:t,current:live,onFiles:()=>{changed=true;o.onFiles?.();},
-    onClose:()=>{if(changed&&live()&&t&&!document.hidden)mountEventPicker(o);}});
+   let changed=false,latest=null;
+   const modified=()=>{changed=true;latest=null;};
+   open({...o,host:null,mode,teacher:t,current:live,onSaved:modified,
+    onDetail:d=>{if(changed&&t?.id===d.profile.id)latest=d;},
+    onFiles:affectsEvent=>{modified();if(affectsEvent)o.onFiles?.();},
+    onClose:()=>{if(changed&&live()&&t&&!document.hidden)mountEventPicker({...o,initial:latest});}});
+
   }
   const line=row(),files=div('');
   host.replaceChildren(node('h3','','강사 지정'),line,files);
@@ -488,5 +496,5 @@
    }
   }).catch(()=>{if(live())line.replaceChildren('강사 연결 정보를 확인하지 못했습니다.',act('다시 조회',()=>mountEventPicker(o)));});
  }
- window.InstructorRegistry=Object.freeze({open,mountRoster:open,mountEventPicker,openDetail:options=>open({...options,mode:'detail'}),close:()=>active?.(),clearPicker:()=>picker?.()});
+ window.InstructorRegistry=Object.freeze({open,mountRoster:open,mountEventPicker,openDetail:options=>open({...options,mode:'detail'}),close:()=>active?.(),requestClose:()=>active?.request(),clearPicker:()=>picker?.()});
 })();
