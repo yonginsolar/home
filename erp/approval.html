@@ -8516,29 +8516,13 @@ async function findApprovalWithholdingDuplicate(paymentMonth, options = {}) {
     const safePaymentMonth = String(paymentMonth || '').trim();
     if (!/^\d{4}-\d{2}$/.test(safePaymentMonth)) return null;
     const excludeDocId = Number(options.excludeDocId || 0);
-    const query = scopeApprovalTenant(_supabase
-        .from('ref_approval')
-        .select('id,doc_type,status,title,content,expense_snapshot,created_at'))
-        .in('status', ['진행중', '가승인', '증빙확인중', '실물결재대기', '완료', '실물결재완료'])
-        .ilike('doc_type', '%지출%')
-        .order('created_at', { ascending: false })
-        .limit(250);
-    const { data, error } = await (options.signal && query.abortSignal ? query.abortSignal(options.signal) : query);
-    if (error) throw error;
-    const [year, month] = safePaymentMonth.split('-');
-    const legacyMonthPattern = new RegExp(`${year}\\s*년\\s*${Number(month)}\\s*월`, 'u');
-    return (Array.isArray(data) ? data : []).find((row) => {
-        if (excludeDocId > 0 && Number(row?.id || 0) === excludeDocId) return false;
-        const snapshotMonth = String(row?.expense_snapshot?.withholding_tax?.payment_month || '').trim();
-        // A recorded payment month takes precedence over unrelated months in the body.
-        if (/^\d{4}-(0[1-9]|1[0-2])$/.test(snapshotMonth)) return snapshotMonth === safePaymentMonth;
-        const taxDocument = String(row?.doc_type || '').includes('(원천세)')
-            || row?.expense_snapshot?.expense_sub_type === '원천세'
-            || /원천세|근로소득세/u.test(String(row?.title || ''));
-        if (!taxDocument) return false;
-        const merged = `${row?.title || ''} ${row?.content || ''}`;
-        return /원천세|근로소득세/u.test(merged) && legacyMonthPattern.test(merged);
-    }) || null;
+    const query = _supabase.rpc('erp_withholding_duplicate',{
+        p_coop:getApprovalCoopId(),p_month:safePaymentMonth,p_exclude:excludeDocId>0?excludeDocId:null
+    });
+    const {data,error}=await (options.signal&&query.abortSignal?query.abortSignal(options.signal):query);
+    if(error)throw error;
+    if(data!==null&&(!data?.id||!data.status))throw Error('원천세 중복 여부를 확인하지 못했습니다.');
+    return data;
 } // End of findApprovalWithholdingDuplicate
 
 async function loadApprovalWithholdingExpense(options = {}) {
@@ -8577,6 +8561,7 @@ async function loadApprovalWithholdingExpense(options = {}) {
             .select('id,doc_no,doc_type,status,title,amount,created_at,processed_at,salary_ledger_snapshot'))
             .eq('doc_type', '지출결의(급여)')
             .in('status', ['완료', '실물결재완료'])
+            .or(`salary_ledger_snapshot->>year_month.eq.${period.salary_month},salary_ledger_snapshot->state->>yearMonth.eq.${period.salary_month}`)
             .order('created_at', { ascending: false })
             .limit(60)):Promise.resolve({data:[]}),
         mayReadInstructor?readApprovalInstructorTaxSource(period.payment_month,runQuery):Promise.resolve(null)
@@ -14059,7 +14044,7 @@ let registryLoad;
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_module_v1.js?v=cf-6609879a1533d534b10634dfed727679';js.integrity='sha384-gCgLv/GXJcyt82B4Q23cmv13kWS0EAqOb5ePw6JEmWkNMESayJn7SegIrGI/iop7';js.crossOrigin='anonymous';
+   js.src='instructor_module_v1.js?v=cf-4f3c93a7b3448d61dad2ca2291039428';js.integrity='sha384-EDFgEGEVd+RtAuqfAOXq2nyfytz7YkRk2Xr8vPXp0M1soFDGPfYagBp8pRq2wOTf';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
@@ -23573,11 +23558,58 @@ async function mountApprovalInstructorDetail(host,doc,current) {
         && approvalInstructorModules.accounting && permissionSet.has('accounting.edit')&&['완료','실물결재완료'].includes(doc.status);
     const read=async()=>{
         const [a,b]=await Promise.all([_supabase.rpc('erp_instructor_evidence_for_doc',{p_document_id:doc.id}),
-           canBook()?_supabase.rpc('erp_instructor_payment_status',{p_document_id:doc.id}):{data:[]}]);
+           canBook()?_supabase.rpc('erp_instructor_review_status',{p_document_id:doc.id}):{data:[]}]);
         if(!current())return;
-        if(a.error||b.error||!Array.isArray(a.data)||!Array.isArray(b.data)||b.data.some(p=>!Array.isArray(p?.case_ids)))throw Error('강사비 증빙과 지급 상태를 불러오지 못했습니다.');
+        if(a.error||b.error||!Array.isArray(a.data)||!Array.isArray(b.data)||b.data.some(p=>
+            !Array.isArray(p?.case_ids)||!p.case_ids.length||typeof p.verified!=='boolean'||
+            !p.verified&&(!p.proof_id||!p.confirmed_at||!['none','open','done'].includes(p.claim))))throw Error('강사비 증빙과 지급 상태를 불러오지 못했습니다.');
         return {files:a.data,paid:b.data};
     };
+    function renderRecheck(row,person,allCases,source) {
+        const matched=allCases.filter(x=>source.case_ids.includes(x.id));
+        const amount=matched.reduce((n,x)=>n+Number(x.net),0);
+        const box=el('div','','mt-2 border rounded-2 p-2');
+        const summary=source.paid_on+' · '+matched.map(x=>x.title).join(', ')+' · 실지급 '+formatMoney(amount)+'원';
+        box.append(el('strong','정정 확인 필요','text-danger'),el('div',summary,'small'));
+        row.append(box);
+        if(source.claim!=='none'){
+            box.append(el('span',source.claim==='done'?'원천세 결재 완료 · 전표 변경 확인 필요':'원천세 결재 진행 중 · 전표 변경 확인 필요','small'));
+            return;
+        }
+        const input=el('input','','form-control form-control-sm');input.type='text';input.maxLength=64;
+        input.value=source.transaction_id||'';input.autocomplete='off';
+        const label=el('label','정정한 지급 전표번호','form-label mb-0 mt-2');
+        const save=el('button','지급 재확인','btn btn-sm btn-outline-primary mt-2');save.type='button';
+        const error=el('div','','small text-danger');error.setAttribute('role','alert');
+        label.append(input);box.append(label,save,error);
+        save.onclick=async()=>{
+            if(save.disabled||!canBook()||!box.isConnected)return;
+            const value=input.value.trim();
+            if(!value){error.textContent='지급 전표번호를 입력해 주세요.';input.focus();return;}
+            save.disabled=input.disabled=true;error.textContent='';
+            try{
+                const r=await _supabase.rpc('erp_instructor_recheck',{p_document_id:doc.id,
+                    p_proof_id:source.proof_id,p_previous_at:source.confirmed_at,p_transaction:value});
+                if(!canBook()||!box.isConnected)return;
+                if(r.error||r.data?.proof_id!==source.proof_id||!/^\d{4}-\d{2}-\d{2}$/.test(r.data?.paid_on)){
+                    const msg=String(r.error?.message||'');
+                    if(msg.includes('INSTRUCTOR_PAYMENT_TAX_LOCKED')||msg.includes('INSTRUCTOR_PAYMENT_REFRESH')){
+                        box.replaceChildren(el('p','지급 또는 원천세 결재 상태가 바뀌었습니다. 문서를 다시 열어 주세요.','small mb-0'));
+                        return;
+                    }
+                    error.textContent=r.error?.code==='23505'?'이미 연결된 지급 전표입니다.':
+                        msg.includes('INSTRUCTOR_PAYMENT_NOT_VERIFIED')?'보통예금 출금액과 실지급액을 확인해 주세요.':
+                        msg.includes('INSTRUCTOR_PAYMENT_TRANSACTION')?'지급 전표번호 형식을 확인해 주세요.':'재확인 결과를 확인하지 못했습니다. 같은 전표로 다시 확인해 주세요.';
+                    return;
+                }
+                const date=r.data.paid_on;
+                box.replaceWith(el('p',date+' · '+matched.length+'건 지급 확인됨','small mb-0 mt-2'));
+                status.textContent=person.name+' 지급을 재확인했습니다.'+(matched.some(c=>Number(c.national)>0||Number(c.local)>0)?
+                    ' 지출결의 → 원천세 (신고·납부)에서 '+date.slice(0,7)+' 지급분을 불러오세요.':'');
+            }catch{if(canBook()&&box.isConnected)error.textContent='같은 전표로 다시 확인해 주세요.';}
+            finally{save.disabled=input.disabled=false;}
+        };
+    }
     function render(data){
         if(!data||!current())return;
         content.replaceChildren();
@@ -23617,8 +23649,8 @@ async function mountApprovalInstructorDetail(host,doc,current) {
                 const paid=data.paid.filter(r=>r.payee_id===p.id);
                 const allCases=batch.cases.filter(c=>c.payee_id===p.id);
                 for(const source of paid) {
-                    const n=Array.isArray(source.case_ids)?source.case_ids.length:0;
-                    row.append(el('p',source.verified?source.paid_on+' · '+n+'건 지급 확인됨':'지급 전표가 바뀌었습니다. 이 건은 원천세에 포함되지 않습니다.','small mb-0 mt-2'));
+                    if(source.verified)row.append(el('p',source.paid_on+' · '+source.case_ids.length+'건 지급 확인됨','small mb-0 mt-2'));
+                    else renderRecheck(row,p,allCases,source);
                 }
                 const unpaid=allCases.filter(c=>!paid.some(source=>source.case_ids?.includes(c.id)));
                 if (unpaid.length) {
@@ -23666,7 +23698,7 @@ async function mountApprovalInstructorDetail(host,doc,current) {
                             if(!selects.length){caseFields.remove();label.remove();record.remove();}
                             else if(selects.length===1)selects[0].check.checked=true;
                             const taxed=allCases.some(c=>chosen.has(c.id)&&(Number(c.national)>0||Number(c.local)>0));
-                            status.textContent=p.name+' 지급을 확인했습니다.'+(taxed?' 강사비 원천세에서 '+paidOn.slice(0,7)+' 지급분을 불러오세요.':'');
+                            status.textContent=p.name+' 지급을 확인했습니다.'+(taxed?' 지출결의 → 원천세 (신고·납부)에서 '+paidOn.slice(0,7)+' 지급분을 불러오세요.':'');
                         }catch(e){if(current())status.textContent=e.message;}
                         finally{record.disabled=false;tx.disabled=false;caseFields.disabled=false;}
                     };

@@ -1,4 +1,4 @@
-/* 강사·출연자 공용 화면 · 1.0.1 */
+/* 강사·출연자 공용 화면 · 1.0.2 */
 (() => {
  'use strict';
  if(window.InstructorRegistry)return;
@@ -231,18 +231,65 @@
    if(pay&&caps.finance){add.checked=true;toggle();}
   }
   function annual(){
-   const year=input('year',today.slice(0,4),'number');year.min=1900;year.max=9998;
-   const text=div('');
-   view('연간 지급 합계',row(label('지급 연도',year),primary('CSV 내려받기',async()=>{
-    if(!year.value||!year.reportValidity())return warn('지급 연도를 확인해 주세요.');
-    const y=year.value;
-    const data=await rpc('erp_instructor_annual_payout_summary',{p_year:Number(y)});
-    if(!data.length){text.textContent='해당 연도에 지급이 확인된 내역이 없습니다.';return;}
-    const rows=[['강사명','소득구분','건수','총지급액','소득세','지방소득세','실지급액'],...data.map(x=>[x.name,rateOptions[x.rate],x.count,x.gross,x.national_tax,x.local_tax,x.net])];
+   const year=input('year',today.slice(0,4),'number');year.min=1900;year.max=9998;year.required=true;
+   const kind=select({summary:'연간 합계',monthly:'월별 상세',yearly:'연간 상세'});
+   const month=select(Object.fromEntries(Array.from({length:12},(_,i)=>[i+1,(i+1)+'월'])),Number(today.slice(5,7)));
+   const monthBox=label('지급 월',month),text=div(''),review=div('ih-list');
+   text.setAttribute('role','status');
+   let sequence=0;
+   const clear=()=>{
+    sequence++;text.replaceChildren();review.replaceChildren();err.textContent='';
+    monthBox.hidden=kind.value!=='monthly';monthBox.style.display=monthBox.hidden?'none':'';
+   };
+   kind.onchange=year.oninput=month.onchange=clear;
+   clear();
+   function showReview(items){
+    if(!items.length)return;
+    review.append(node('strong','','정정 확인 필요 '+items.length+'건 · CSV 제외'));
+    for(const item of items){
+     const a=node('a','',item.doc_no||'결재 #'+item.approval_id);
+     a.href='approval.html?doc='+encodeURIComponent(item.approval_id);a.target='_blank';a.rel='noopener';
+     const reason=item.claim==='none'?'지급 재확인':item.claim==='done'?'원천세 결재 완료':'원천세 결재 진행 중';
+     review.append(div('ih-item',row(fill(item.paid_on+' · '+item.name),a),reason));
+    }
+   }
+   async function download(){
+    clear();
+    const seq=sequence,summary=kind.value==='summary',m=kind.value==='monthly'?Number(month.value):null;
+    if(!/^\d{4}$/.test(year.value)||!year.reportValidity())return warn('지급 연도를 확인해 주세요.');
+    const y=year.value,period=y+(m?'-'+String(m).padStart(2,'0'):'');
+    text.textContent='지급 내역 확인 중…';
+    let data;
+    try{data=await rpc('erp_instructor_statement',{p_year:Number(y),p_month:m,p_summary:summary});}
+    catch{if(seq===sequence&&ok())text.textContent='지급 내역을 불러오지 못했습니다. 다시 시도해 주세요.';return;}
+    if(seq!==sequence)return;
+    if(document.hidden){text.textContent='';return;}
+    const valid=x=>x&&rateOptions[x.rate]&&[x.gross,x.national_tax,x.local_tax,x.net].every(v=>Number.isSafeInteger(v)&&v>=0)
+     &&x.gross===x.net+x.national_tax+x.local_tax&&(summary?Number.isSafeInteger(x.count)&&x.count>0:
+       x.paid_on?.startsWith(period+'-')&&['none','open','done'].includes(x.claim));
+    if(!Array.isArray(data?.rows)||!Array.isArray(data?.review)||!data.rows.every(valid)){
+     text.textContent='지급 내역을 확인하지 못했습니다. 다시 시도해 주세요.';return;
+    }
+    showReview(data.review);
+    if(!data.rows.length){text.textContent='해당 기간에 지급이 확인된 내역이 없습니다.';return;}
+    const amounts=['총지급액','소득세','지방소득세','실지급액'];
+    const rows=[summary?['강사명','소득구분','건수',...amounts]:
+     ['지급일','강사명','소득구분','강의일','강의·출연명',...amounts,'원천세 결재','지급결의 번호']];
+    for(const x of data.rows){
+     const values=[x.gross,x.national_tax,x.local_tax,x.net];
+     const tax=x.national_tax+x.local_tax===0?'원천세 없음':({none:'미결재',open:'진행 중',done:'완료'})[x.claim];
+     rows.push(summary?[x.name,rateOptions[x.rate],x.count,...values]:
+      [x.paid_on,x.name,rateOptions[x.rate],x.lecture_on,x.title,...values,tax,x.doc_no||'#'+x.approval_id]);
+    }
     const csv=rows.map(r=>r.map(v=>'"'+(/^\s*[=+@-]/.test(v)?"'":'')+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
-    const a=node('a');a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));a.download='강사별_지급합계_'+y+'.csv';a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href),3000);text.textContent=data.length+'행';
-   })),text,back());
+    const a=node('a');a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+    a.download=(summary?'강사별_지급합계_':'강사비_지급상세_')+period+'.csv';a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),3000);text.textContent=period+' · '+data.rows.length+'행';
+   }
+   const controls=row(label('자료 구분',kind),label('지급 연도',year),monthBox,primary('CSV 내려받기',download));
+   controls.style.alignItems='flex-end';
+   for(const field of controls.children)field.style.margin='0';
+   view('강사비 지급 자료',controls,text,review,back());
   }
   async function reveal(p,container){
    erase();
