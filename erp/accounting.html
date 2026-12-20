@@ -1657,6 +1657,7 @@ let accountingFormalName = '';
 let accountingEntrySaveContext = null, accountingEntryRetainedDraft = null;
 let selectContext = null;
 let addContext = null;
+let accountingInstructorEnabled=false;
 let permissionSet = new Set();
 let approvalUnclassifiedIndex = new Map();
 // Read state is screen memory only. Never use it in place of server authority.
@@ -2891,6 +2892,7 @@ window.onload = async function() {
         redirectUrl: 'index.html'
     });
     if (!accountingRuntimeGate.ok) return;
+    accountingInstructorEnabled=['education','approval'].some(k=>window.ErpRuntimeGuard.isModuleEnabled(accountingRuntimeGate.runtime,k));
     accountingSector=accountingRuntimeGate.runtime.sector||'energy';
     const pnlTitle=accBudgetConfig.projects()?'사업별 손익':'발전소별 손익';
     const pnlTab=document.querySelector('[data-bs-target="#tabPlantPnl"]');
@@ -3110,15 +3112,15 @@ let registryLoad;
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_registry.js?v=cf-de4541144c295e8138119586884595ce';js.integrity='sha384-7GmZ3OwaMniDe2MZhZ7gn5N+6kxzS7zX0HtCnvL4Zz6cZqcHTnOmWKz0FrM/ltu2';js.crossOrigin='anonymous';
+   js.src='instructor_module_v1.js?v=cf-5ce825dd407c040fc327a4e93c46371e';js.integrity='sha384-L3sbFq0aljb9z80sUaRw2QZJMmAtDXjCH0PHSzKyiqYMnqQcu9crwHCIj7TQa1QL';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
   await registryLoad;
-  if(options.current())window.InstructorRegistry.open({...options,client:_supabase});
+  if(options.current())window.InstructorRegistry[options.mode==='picker'?'mountEventPicker':'open']({...options,client:_supabase});
  }catch{
   registryLoad=null;
-  if(options.current())alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');
+  if(options.current()){options.onClose?.();alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');}
  }
 }
 async function openAccountingTaxTasks() {
@@ -3131,7 +3133,7 @@ async function openAccountingTaxTasks() {
         await window.ErpWorkflowAssets.load('accountingTax');
         if(myInfo!==owner || myInfo?.coop_id!==coop || !accountingDataAuthorized)return;
         accountingTaxController=window.AccountingTaxTasks.create({element:panel,client:_supabase,
-          openInstructorTax:()=>showInstructorRegistry({mode:'tax',current:()=>myInfo===owner&&accountingDataAuthorized&&canPerform('accounting.edit')&&document.getElementById('tabTaxes')?.classList.contains('active')&&!window.frameElement?.hidden}),
+          openInstructorTax:!accountingInstructorEnabled?null:()=>showInstructorRegistry({mode:'tax',current:()=>myInfo===owner&&accountingDataAuthorized&&canPerform('accounting.edit')&&document.getElementById('tabTaxes')?.classList.contains('active')&&!window.frameElement?.hidden}),
           openWithholdingPayment:trigger=>openAccountingWithholdingPayment(trigger,'tabTaxes'),getContext:()=>({
             owner:myInfo?.coop_id?JSON.stringify([String(myInfo.auth_user_id||myInfo.id||myInfo.emp_id||''),myInfo.coop_id]):'',coopId:myInfo?.coop_id,
             allowed:accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit')),edit:accountingDataAuthorized&&canPerform('accounting.edit'),

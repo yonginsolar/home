@@ -324,6 +324,12 @@
     </div>
 
     <div id="pageAlert" class="alert d-none" role="alert"></div>
+    <div id="instructorTabs" class="archive-tablist" aria-label="관리 구분" hidden>
+      <button type="button" aria-selected="true">교육·행사</button>
+      <button type="button" aria-selected="false">강사·출연자 관리</button>
+    </div>
+    <section id="instructorWork" hidden></section>
+    <div id="eventWork">
     <div id="participationAreaTabs" class="archive-tablist" role="tablist" aria-label="교육·행사 구분" hidden>
       <button type="button" role="tab" id="participationEducationTab" aria-selected="true" aria-controls="participationEducationPane">교육</button>
       <button type="button" role="tab" id="participationArchiveTab" aria-selected="false" aria-controls="participationArchivePane" tabindex="-1">행사</button>
@@ -351,7 +357,7 @@
         </select>
         <input data-erp-query-control type="search" class="form-control" id="eventSearch" aria-label="교육·회의 목록 검색" placeholder="교육명·장소·외부 참가자 검색">
         <button type="button" class="btn btn-outline-secondary" id="educationDeleteReviewsBtn" hidden>교육 삭제 요청</button>
-        <button type="button" class="btn btn-outline-secondary" id="eduRoster" hidden>강사 명부</button>
+
         <button type="button" class="btn btn-primary" id="newEventBtn" disabled>신규 교육 입력</button>
       </div>
       <div id="participationListStatus" class="empty-state" hidden>
@@ -421,6 +427,7 @@
         </section>
       </div>
     </section>
+    </div>
   </main>
 
   <dialog id="archivePreview" class="archive-preview" aria-labelledby="archivePreviewTitle">
@@ -596,7 +603,7 @@
               <input type="text" class="form-control" id="educationAddressDetail" maxlength="200">
             </div>
             <div class="col-12 d-none" id="educationRegistrationOptions">
-              <div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-primary" id="eduPick" hidden>등록된 강사 선택</button><button type="button" class="btn btn-sm btn-outline-secondary" id="eduInvite" hidden>강사 등록 링크 발급</button></div>
+              <div id="teacherPicker" class="mb-2"></div>
               <label class="form-label fw-bold" for="educationInstructorProfile">강사 프로필</label>
               <textarea class="form-control" id="educationInstructorProfile" rows="3" maxlength="2000"></textarea>
               <div class="form-check form-switch mt-3">
@@ -705,7 +712,7 @@
               <div class="row g-3 mt-1">
                 <div class="col-md-6" id="materialFilesGroup">
                   <label class="form-label" for="materialFiles">강의 자료</label>
-                  <input type="file" class="form-control" id="materialFiles" multiple accept=".pdf,.doc,.docx,.ppt,.pptx">
+                  <input type="file" class="form-control" id="materialFiles" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.hwp,.jpg,.jpeg,.webp,.png">
                   <div class="form-text">파일당 최대 20MB</div>
                 </div>
                 <div class="col-md-6" id="photoFilesGroup">
@@ -990,42 +997,72 @@
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_registry.js?v=cf-de4541144c295e8138119586884595ce';js.integrity='sha384-7GmZ3OwaMniDe2MZhZ7gn5N+6kxzS7zX0HtCnvL4Zz6cZqcHTnOmWKz0FrM/ltu2';js.crossOrigin='anonymous';
+   js.src='instructor_module_v1.js?v=cf-5ce825dd407c040fc327a4e93c46371e';js.integrity='sha384-L3sbFq0aljb9z80sUaRw2QZJMmAtDXjCH0PHSzKyiqYMnqQcu9crwHCIj7TQa1QL';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
   await registryLoad;
-  if(options.current())window.InstructorRegistry.open({...options,client:_supabase});
+  if(options.current())window.InstructorRegistry[options.mode==='picker'?'mountEventPicker':'open']({...options,client:_supabase});
  }catch{
   registryLoad=null;
-  if(options.current())alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');
+  if(options.current()){options.onClose?.();alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');}
  }
 }
 
-    function initInstructorRegistry(rights){
-      const enabled=PARTICIPATION_EDUCATION_VIEW&&!PARTICIPATION_COMMITTEE&&!window.ExpoRuntimeBridge
-        && ['education.manage','member.admin','accounting.edit'].some(k=>rights?.includes(k));
-      for(const [id,mode] of [['eduRoster','manage'],['eduPick','choose'],['eduInvite','invite']]){
-        const b=document.getElementById(id);
-        b.hidden=!enabled;
-        b.onclick=()=>{
-          const owner=participationReadOwner,form=formState,field=document.getElementById('eventInstructor');
-          const current=()=>participationReadStillCurrent(owner)&&(mode==='manage'||(form===formState&&!form.saving));
-          showInstructorRegistry({current,mode,finance:rights.includes('accounting.edit'),reason:'등록 정보 확인',
-            eventId:mode==='manage'?null:form.eventId||null,
-            teacher:mode==='invite'&&form.teacher?form.teacher:null,
-            onSelect:mode==='manage'?null:p=>{
-              form.teacher={id:p.id,name:p.name,default_income_rate:p.default_income_rate};
-              field.value=p.name;
-              document.getElementById('educationInstructorProfile').value=p.profile_summary||'';
-              field.dispatchEvent(new Event('input',{bubbles:true}));rememberEventDraft();
-            }});
-        };
+    let instructorAccess=false;
+    function initInstructorRegistry(rights, runtime){
+      instructorAccess=PARTICIPATION_EDUCATION_VIEW&&!PARTICIPATION_COMMITTEE&&!window.ExpoRuntimeBridge
+       &&window.ErpRuntimeGuard.isModuleEnabled(runtime,'education')
+       && ['education.manage','member.admin','accounting.edit','approval.submit'].some(k=>rights?.includes(k));
+      const tabs=document.getElementById('instructorTabs'),main=document.getElementById('eventWork'),host=document.getElementById('instructorWork');
+      tabs.hidden=!instructorAccess;
+      if(!instructorAccess)return;
+      const [events,people]=tabs.querySelectorAll('button');
+      function show(yes){
+        main.hidden=yes;host.hidden=!yes;
+        events.setAttribute('aria-selected',!yes);people.setAttribute('aria-selected',yes);
       }
+      events.onclick=()=>{if(!host.hidden){window.InstructorRegistry?.close();show(false);}};
+      people.onclick=()=>{
+        if(!host.hidden)return;
+        const owner=participationReadOwner;show(true);
+        showInstructorRegistry({host,current:()=>participationReadStillCurrent(owner)&&!host.hidden,onClose:()=>show(false),mode:'manage'});
+      };
+      const modal=document.getElementById('eventModal');
+      const group=document.getElementById('instructorGroup');
+      if(group){
+        group.classList.remove('col-md-4');group.classList.add('col-12');
+        const label=group.querySelector('label');if(label)label.textContent='교육 안내 표시명';
+        group.prepend(document.getElementById('teacherPicker'));
+      }
+      modal.addEventListener('shown.bs.modal',mountInstructor);
+      modal.addEventListener('hidden.bs.modal',()=>{window.InstructorRegistry?.clearPicker();window.InstructorRegistry?.close();});
     }
-    document.addEventListener('input',e=>{
-      if(e.target.id==='eventInstructor'&&formState.teacher?.name!==e.target.value)formState.teacher=null;
-    });
+    function mountInstructor(initial){
+      const host=document.getElementById('teacherPicker'),modal=document.getElementById('eventModal');
+      if(!instructorAccess||!modal.classList.contains('show')||!host.getClientRects().length)return;
+      const form=formState,owner=participationReadOwner,field=document.getElementById('eventInstructor');
+      const current=()=>participationReadStillCurrent(owner)&&formState===form&&!form.saving&&modal.classList.contains('show');
+      const update=(p,detail)=>{
+       form.teacher=p?{id:p.id,name:p.name,default_income_rate:p.default_income_rate}:null;form.pendingHandouts=new Map();
+       if(p){field.value=p.name;document.getElementById('educationInstructorProfile').value=p.profile_summary||'';}
+       field.dispatchEvent(new Event('input',{bubbles:true}));rememberEventDraft();mountInstructor(detail);
+      };
+      if(!form.pendingHandouts)form.pendingHandouts=new Map();
+      showInstructorRegistry({host,current,mode:'picker',initial,teacher:form.teacher,eventId:form.eventId,
+       onSelect:update,onClear:()=>update(null),staged:form.pendingHandouts,
+       stage:(f,on)=>{if(on)form.pendingHandouts.set(f.id,f);else form.pendingHandouts.delete(f.id);rememberEventDraft();},
+       onFiles:()=>{if(form.eventId&&current())refreshInstructorFiles(form,current);}});
+    }
+
+    async function refreshInstructorFiles(form,current){
+      try{
+        const {data,error}=await _supabase.rpc('participation_admin_get_event_media',{p_event_id:form.eventId});
+        if(!current())return;
+        if(error||!Array.isArray(data?.files))throw Error();
+        form.currentFiles=data.files;await renderCurrentFiles(false);
+      }catch{if(current())alert('교육 자료를 다시 불러오지 못했습니다.');}
+    }
     const educationStageHomes=new Map();
 
     function preferredEducationStage(row) {
@@ -1117,7 +1154,7 @@ async function showInstructorRegistry(options) {
     function eventDraftSignature(draft) {
       const values=Object.fromEntries(Object.entries(draft.values).filter(([id])=>!['memberSearchInput','manualAttendeeName','manualAttendeeNote'].includes(id)));
       return JSON.stringify([values,isEducationAttendance(draft.form)?educationAttendanceChanges(draft.form):null,
-        draft.importState.selectedCourseId||null]);
+        draft.importState.selectedCourseId||null,draft.form.teacher?.id||null,[...(draft.form.pendingHandouts?.keys()||[])]]);
     }
     function eventDraftDirty(draft) {
       return !!draft&&(eventDraftSignature(draft)!==draft.baseline||eventDraftFileFields.some(id=>draft.files[id]?.length)
@@ -3162,6 +3199,7 @@ async function showInstructorRegistry(options) {
         }
         fields.forEach((field,i)=>{field.value=copied[i];});
         form.teacher=e.instructor_id?{id:e.instructor_id,name:e.instructor}:null;
+        form.pendingHandouts=new Map();mountInstructor();
         closeEducationPostcode();
         rememberEventDraft();
         status.textContent='양식을 불러왔습니다.';
@@ -3301,7 +3339,7 @@ async function showInstructorRegistry(options) {
           if(fastEducationEdit){
             eventModalInstance.show();
             if(guidedStage!=='feedback')loadEducationEditPanels(formState,owner,revision);
-            if(inlineSwitch)educationFlowControls?.activate();
+            if(inlineSwitch){educationFlowControls?.activate();mountInstructor();}
             return;
           }
           await renderCurrentFiles();
@@ -3365,7 +3403,7 @@ async function showInstructorRegistry(options) {
           bindEventDraft(draftKey);
           eventModalInstance.show();
           if(guidedStage!=='feedback')loadEducationEditPanels(formState,owner,revision);
-          if(inlineSwitch)educationFlowControls?.activate();
+          if(inlineSwitch){educationFlowControls?.activate();mountInstructor();}
           return;
         }
         await renderCurrentFiles();
@@ -3989,7 +4027,7 @@ async function showInstructorRegistry(options) {
       for (const file of rows) {
         if (file.size > FILE_SIZE_LIMIT) throw new Error(`${file.name}: 파일 크기는 20MB 이하여야 합니다.`);
         const extension = String(file.name || '').split('.').pop().toLowerCase();
-        if (kind === 'MATERIAL' && !['pdf','doc','docx','ppt','pptx'].includes(extension)) {
+        if (kind === 'MATERIAL' && !['pdf','doc','docx','ppt','pptx','hwp','png','jpg','jpeg','webp'].includes(extension)) {
           throw new Error(`${file.name}: 지원하지 않는 강의 자료 형식입니다.`);
         }
         if (kind === 'PHOTO' && !['jpg','jpeg','png','webp','heic','heif'].includes(extension)) {
@@ -4656,7 +4694,7 @@ async function showInstructorRegistry(options) {
             request:formState.requestKey,expected:formState.flowInfo?.revision||null,
             title:values.title,starts_at:localInputToIso(values.startsAt),ends_at:localInputToIso(values.endsAt),
             location:values.location,instructor:values.instructor,education_content:values.educationContent,
-            ...(!PARTICIPATION_COMMITTEE?{instructor_id:formState.teacher?.name===values.instructor?formState.teacher.id:null}:{}),
+            ...(!PARTICIPATION_COMMITTEE?{instructor_id:formState.teacher?.id||null,handout_ids:[...(formState.pendingHandouts?.keys()||[])]}:{}),
             options:values.educationOptions
           });
           if(error)throw new Error(error.code==='40001'?'다른 곳에서 수정한 교육입니다. 최신 내용을 확인해 주세요.':error.message);
@@ -5198,7 +5236,7 @@ async function showInstructorRegistry(options) {
         verifiedCoop=guard.runtime.coop_id;
         const rights=guard.runtime.effective_permissions;
         participationCoopName=String(guard.runtime.coop_name || '').trim();
-        initInstructorRegistry(rights);
+        initInstructorRegistry(rights,guard.runtime);
         educationInstructorAllowed=PARTICIPATION_EDUCATION_VIEW && !!verifiedCoop && !window.ExpoRuntimeBridge
           && Array.isArray(rights)
           && ['approval.view','approval.submit','accounting.edit'].every(key=>rights.includes(key));

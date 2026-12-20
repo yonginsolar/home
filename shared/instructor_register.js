@@ -17,6 +17,7 @@
  function finish(message){
   closed=true;token='';form.reset();clear();form.remove();$('notice').textContent=message;
  }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!closed){for(const id of ['rrn','account','holder','identity','bank'])$(id).value='';clear();}});
  window.addEventListener('pagehide',()=>{if(!closed)finish('초대 링크를 다시 열어 주세요.');});
  function point(e){
   const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height];
@@ -44,6 +45,11 @@
   if(!/^0\d{8,10}$/.test(body.phone))return issue('phone','연락처를 확인해 주세요.');
   if(body.email&&(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)||!$('email').validity.valid))return issue('email','이메일을 확인해 주세요.');
   const data=new FormData();
+  const handout=$('handout').files[0];
+  if(handout){
+   if(!/\.(pdf|pptx|docx|hwp|png|jpe?g|webp)$/i.test(handout.name)||!handout.size||handout.size>20971520)return issue('handout','교안 형식과 20MB 제한을 확인해 주세요.');
+   data.append('handout',handout);
+  }
   if(pay){
    Object.assign(body,{bank_name:value('bankName'),account_holder:value('holder'),rrn:digits('rrn'),account:digits('account'),default_income_rate:value('rate')});
    if(!body.bank_name)return issue($('bankName').hidden?'bankName-choice':'bankName','은행을 선택해 주세요.');
@@ -82,6 +88,7 @@
    const fmt=s=>new Date(s).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'medium',timeStyle:'short'});
    $('coop').textContent=d.coop_name;
    $('notice').textContent=[d.title,d.starts_at&&fmt(d.starts_at)+(d.ends_at?' ~ '+fmt(d.ends_at):''),d.location,'초대 만료: '+fmt(d.expires_at)].filter(Boolean).join('\n');
+   $('materialNotice').hidden=!d.title;
    $('person').value=d.invited_name;$('bio').value=d.profile_summary||'';
    version=d.consent_version;pay=d.purpose==='payment';
    if(pay){

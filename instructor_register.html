@@ -22,7 +22,7 @@ button:disabled{opacity:.6}canvas{background:white;padding:0;touch-action:none}
 </style>
 <script defer src="shared/number_input.js?v=cf-9dfd9f03c14575a41b907c59018cd55c" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous"></script>
 <script defer src="shared/bank_choices.js?v=cf-067f9415b2b5d5afa381847d9e304646" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
-<script defer src="shared/instructor_register.js?v=cf-697639c42e59102f2f9d64bffcd664f7" integrity="sha384-4Pupz764kq+7gbKGkK5qLZ9SsESMDyMhN8MpJztmLQxmzmGs/rVJtqoAzF5c+4k9" crossorigin="anonymous"></script>
+<script defer src="shared/instructor_register.js?v=cf-8cf99765077bc859c3931f6b33fb59c1" integrity="sha384-3RXYL91ScvEOR6dkEgQ37c1zlYfqtkhIimolArcdJBHcVH8cOx3wXAwR3H7UtMXC" crossorigin="anonymous"></script>
 </head>
 <body><main>
 <strong id="coop"></strong><h1>강사·출연자 등록</h1>
@@ -34,6 +34,10 @@ button:disabled{opacity:.6}canvas{background:white;padding:0;touch-action:none}
 <label for="email">이메일 (선택)</label><input type="email" id="email" maxlength="254">
 <label for="bio">강사 약력·소개</label><textarea rows="3" maxlength="2000" id="bio"></textarea>
 <small>성명과 약력은 교육 안내 화면에 표시됩니다.</small>
+<label for="handout">강의 교안 · 발표자료 첨부 (선택)</label>
+<input type="file" id="handout" accept=".pdf,.pptx,.docx,.hwp,.jpg,.jpeg,.png,.webp">
+<small>PDF·PPTX·DOCX·HWP·JPG·PNG·WebP, 20MB 이하</small>
+<small id="materialNotice" hidden>첨부한 교안은 해당 교육 자료에도 공개됩니다.</small>
 <section id="payment" hidden>
 <h2>② 강사비 지급·원천징수 정보</h2>
 <label for="rate">소득구분</label><select id="rate"><option value="8.8">기타소득 8.8%</option><option value="3.3">사업소득 3.3%</option></select>

@@ -83,7 +83,7 @@
         for(const c of cases)totals.set(c.payee_id,(totals.get(c.payee_id)||0)+c.net);
         return payees.map((p,i)=>({id:p.id,label:counts.get(p.name)>1?p.name+' (강사 '+(i+1)+')':p.name,net:totals.get(p.id)||0}));
     }
-    function mount(container,{calculate,raw,onChange,current,loadEducation,pickTeacher}) {
+    function mount(container,{calculate,raw,onChange,current,loadEducation,pickTeacher,manageTeachers}) {
         const doc=container.ownerDocument, random=()=>root.crypto.randomUUID();
         let state={payees:[],cases:[]};
         const draftCopy=()=>({
@@ -131,6 +131,8 @@
         }
         function render(focus) {
             people.replaceChildren();
+            addPayee.hidden=!state.payees.length;
+            addCase.textContent=state.cases.length?'+ 지급 건 추가':'일회성 수기 입력으로 전환';
             for (const [idx,person] of state.payees.entries()) {
                 const card=element('fieldset',{class:'border rounded-3 p-3 mb-2'});
                 const title=element('legend',{class:'h6 w-auto float-none'},'강사 '+(idx+1));
@@ -139,12 +141,12 @@
                 if(person.instructor_id){
                     fields.append(element('strong',{class:'col-12'},person.name+' · 등록된 강사'));
                     fields.append(element('div',{class:'col-12 small'},person.mask||'지급정보 연결됨'));
-                    card.append(action('수기 입력으로 전환',()=>{
+                    card.append(action('일회성 수기 입력으로 전환',()=>{
                         if(!current())return;
                         delete person.instructor_id;delete person.mask;delete person.defaultRate;
                         render('ib-person-'+person.id);edited();
                     }));
-                }else{
+                }else if(!person.chooseFirst){
                 input('ib-person-'+person.id,'강사명',fields,person.name,value=>{
                     person.name=value;
                     rows.querySelectorAll('option').forEach(o=>{
@@ -170,12 +172,13 @@
                     f.after(status);
                 }
                 }
-                if(pickTeacher)card.append(action('등록된 강사 불러오기',()=>pickTeacher(p=>{
+                if(person.chooseFirst)card.append(action('일회성 수기 입력으로 전환',()=>{delete person.chooseFirst;render('ib-person-'+person.id);}));
+                if(pickTeacher)card.append(action('등록 강사 선택',()=>pickTeacher(p=>{
                     if(!current()||!state.payees.includes(person))return false;
                     if(state.payees.some(x=>x!==person&&x.instructor_id===p.id)){message.textContent='이미 추가된 강사입니다.';return;}
                     if(['identity','bank'].some(k=>files.has(person.id+':'+k)||person[k])&&!root.confirm('선택한 수기 증빙을 등록 강사 정보로 바꿀까요?'))return false;
                     for(const k of ['identity','bank']){files.delete(person.id+':'+k);delete person[k];}
-                    Object.assign(person,fromTeacher(p));
+                    delete person.chooseFirst;Object.assign(person,fromTeacher(p));
                     for(const item of state.cases)if(item.payeeId===person.id)item.rate=person.defaultRate;
                     render();edited();
                 })));
@@ -221,7 +224,7 @@
             (typeof focus==='string'?doc.getElementById(focus):focus)?.focus();
             recalc();
         }
-        const addPayee=action('+ 강사 추가',()=>{
+        const addPayee=action('+ 수기 강사 추가',()=>{
             if(!current()||state.payees.length>=maxPayees)return;
             const id=random();
             state.payees.push({id,name:''});render('ib-person-'+id);edited();
@@ -237,14 +240,14 @@
             if(teacher&&!match){
                 if(state.payees.length>=maxPayees){message.textContent='강사 수를 확인해 주세요.';return;}
                 match={id:random(),...fromTeacher(teacher)};state.payees.push(match);
-            }else if(first)state.payees.push({id:random(),name:education.instructor||''});
+            }else if(first)state.payees.push({id:random(),name:education.instructor||'',chooseFirst:!!(pickTeacher&&education.title&&!education.manual)});
             const id=random();
             const only=state.payees.length===1?state.payees[0]:null;
             const payeeId=match?.id||(only&&(first||!education.title)?only.id:'');
             state.cases.push({id,payeeId,at:education.at||'',place:education.place||'',title:education.title||'',gross:'',rate:match?.defaultRate||(payeeId&&only?.defaultRate)||''});
             render(education.title&&payeeId?'ib-gross-'+id:payeeId?'ib-title-'+id:'ib-payee-'+id);edited();
         }
-        const addCase=action('직접 입력',()=>addPayment());
+        const addCase=action('일회성 수기 입력으로 전환',()=>addPayment({manual:true}));
         const picker=element('div',{class:'mt-2',hidden:''});
         const choices=element('select',{class:'form-select',id:'approvalInstructorEducationChoices','aria-label':'교육 선택'});
         const educationStatus=element('div',{class:'small my-1',role:'status'});
@@ -274,9 +277,10 @@
         });
         picker.append(educationStatus,choices,apply,close);
         const entry=element('div',{class:'d-flex flex-wrap gap-2 mb-2'});
+        if(pickTeacher)entry.append(action('등록 강사 검색',()=>pickTeacher(p=>addPayment({teacher:p}))));
         if(loadEducation)entry.append(importButton);
+        if(manageTeachers)entry.append(action('강사·출연자 관리',manageTeachers));
         entry.append(addCase);
-        if(pickTeacher)entry.append(action('등록된 강사 불러오기',()=>pickTeacher(p=>addPayment({teacher:p}))));
         container.replaceChildren(heading,entry,picker,rows,people,addPayee,byPayee,summary,message);
         render();
         return Object.freeze({snapshot:draftCopy, files:()=>new Map(files), addSelectedEducation(education){

@@ -1072,6 +1072,7 @@
         <div class="actions">
           <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetApprovalComposerWithConfirm()">새 문서</button>
           <button type="button" class="btn btn-outline-primary btn-sm" id="btnSaveApprovalDraft" onclick="saveApprovalDraft()" disabled>임시저장</button>
+          <button type="button" class="btn btn-outline-primary btn-sm" id="approvalRosterOnly" hidden onclick="openApprovalRosterOnly()">강사·출연자 관리</button>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="btnApprovalSubmissionResult" onclick="checkOrdinaryApprovalSubmission()" hidden>상신 결과 확인</button>
           <button type="button" class="btn btn-outline-primary btn-sm" id="btnApprovalSubmissionRetry" onclick="retryOrdinaryApprovalSubmission(event)" hidden>이전 상신 다시 시도</button>
           <button type="button" class="btn btn-link btn-sm" id="btnApprovalSubmissionDismiss" onclick="dismissOrdinaryApprovalSubmission()" hidden>이전 요청 종료</button>
@@ -1476,7 +1477,7 @@
                   <label class="form-label" for="approvalInstructorPaidMonth">강사비 실제 지급월</label>
                   <div class="d-flex flex-wrap gap-2 align-items-center">
                     <input class="form-control w-auto" id="approvalInstructorPaidMonth" type="month">
-                    <button type="button" class="btn btn-outline-primary" onclick="openRegisteredTaxPeople()">강사 신고 정보</button>
+                    <button type="button" class="btn btn-outline-primary" onclick="openRegisteredTaxPeople()">강사·출연자 관리</button>
                     <button type="button" class="btn btn-outline-primary" id="approvalInstructorTaxRead" onclick="loadApprovalInstructorTax()">지급 확인분 불러오기</button>
                   </div>
                   <div class="small mt-2" id="approvalInstructorTaxStatus" role="status"></div>
@@ -2342,6 +2343,7 @@ let recentApprovalLineStatusOwner = '';
 let manualJeongyeolSelected = false;
 let manualJeongyeolToggleTouched = false;
 let jeongyeolLockReasonLabel = '';
+let approvalInstructorModules={approval:false,education:false,accounting:false};
 let approvalRuntimeProfile = 'legacy_full';
 let approvalCompanyInfo = {};
 let approvalWorkflowContext = null;
@@ -13138,6 +13140,10 @@ window.onload = async function() {
         refreshApprovalRetentionLink();
         void consumeApprovalPointsPayoutIntent();
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+    approvalInstructorModules=Object.fromEntries(['approval','education','accounting'].map(k=>[k,window.ErpRuntimeGuard.isModuleEnabled(approvalRuntimeGate.runtime,k)]));
+    document.getElementById('approvalRosterOnly').hidden=!approvalInstructorModules.approval||!!window.ExpoRuntimeBridge||
+      !['approval.submit','accounting.edit','education.manage','member.admin'].some(k=>permissionSet.has(k))||
+      (approvalInstructorModules.accounting&&permissionSet.has('accounting.edit')&&permissionSet.has('approval.submit'));
     approvalRuntimeProfile = String(approvalRuntimeGate.runtime?.runtime_profile || 'legacy_full');
     approvalBootstrapReady = true;
     if(!openingBoard){
@@ -14053,16 +14059,20 @@ let registryLoad;
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_registry.js?v=cf-de4541144c295e8138119586884595ce';js.integrity='sha384-7GmZ3OwaMniDe2MZhZ7gn5N+6kxzS7zX0HtCnvL4Zz6cZqcHTnOmWKz0FrM/ltu2';js.crossOrigin='anonymous';
+   js.src='instructor_module_v1.js?v=cf-5ce825dd407c040fc327a4e93c46371e';js.integrity='sha384-L3sbFq0aljb9z80sUaRw2QZJMmAtDXjCH0PHSzKyiqYMnqQcu9crwHCIj7TQa1QL';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
   await registryLoad;
-  if(options.current())window.InstructorRegistry.open({...options,client:_supabase});
+  if(options.current())window.InstructorRegistry[options.mode==='picker'?'mountEventPicker':'open']({...options,client:_supabase});
  }catch{
   registryLoad=null;
-  if(options.current())alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');
+  if(options.current()){options.onClose?.();alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');}
  }
+}
+function openApprovalRosterOnly(){
+    const owner=myInfo;
+    showInstructorRegistry({mode:'manage',current:()=>myInfo===owner&&approvalInstructorAvailable()&&activeApprovalTab==='draft'&&!window.frameElement?.hidden});
 }
 function openRegisteredTaxPeople(){
     showInstructorRegistry({mode:'tax',current:()=>permissionSet.has('accounting.edit')&&approvalInstructorMode()==='강사비 원천세'&&!window.frameElement?.hidden});
@@ -14070,11 +14080,11 @@ function openRegisteredTaxPeople(){
 let approvalInstructorWork=null, approvalInstructorBatchRead=null, approvalInstructorCalculatorRead=null, approvalInstructorTaxRead=null;
 const approvalInstructorReceiptIds=new WeakMap();
 function approvalInstructorAvailable() {
-    return approvalBootstrapReady && !approvalFormReadInvalidated && !window.ExpoRuntimeBridge && !isSunVillageApproval()
+    return approvalBootstrapReady && !approvalFormReadInvalidated && !window.ExpoRuntimeBridge && approvalInstructorModules.approval
         && Boolean(getApprovalScopedCoopId()) && canPerform('approval.view');
 }
 function approvalInstructorWritable() {
-    return approvalInstructorAvailable() && approvalExpenseSnapshotSupported
+    return approvalInstructorAvailable() && approvalInstructorModules.accounting && approvalExpenseSnapshotSupported
         && canPerform('approval.submit') && permissionSet instanceof Set && permissionSet.has('accounting.edit');
 }
 function approvalInstructorMode() {
@@ -14264,7 +14274,7 @@ async function openApprovalInstructorBatch() {
     if(s.widget)return;
     host.textContent='강사비 입력을 준비하고 있습니다…';
     if(!window.ApprovalInstructorBatch&&!approvalInstructorBatchRead)approvalInstructorBatchRead=loadApprovalFeatureScript(
-        'approval_instructor_batch_v4.js?v=cf-f4be0fccc4927b8a9e948b5078d32650','sha384-EBh4loTS9uzsD2Yh0w4EpgFMMVOqqQ2c9slDtvhJfs0qtYnUhlCc6J0dpHkpII9U',()=>!!window.ApprovalInstructorBatch)
+        'approval_instructor_batch_v4.js?v=cf-ab3afaa8007a1ecf636ce57c75576700','sha384-Heg9/uMHNXgKQhoYZf16xZo0wpqdL0a6zFpO4UlOLpW97TidpIGddVR0vjiwPWRh',()=>!!window.ApprovalInstructorBatch)
         .finally(()=>{approvalInstructorBatchRead=null;});
     try{
         await Promise.all([loadApprovalInstructorCalculator(),approvalInstructorBatchRead]);
@@ -14274,7 +14284,8 @@ async function openApprovalInstructorBatch() {
         if(!s.batchId)s.batchId=crypto.randomUUID();
         s.widget=window.ApprovalInstructorBatch.mount(host,{current,calculate:window.ApprovalInstructorFee.calculate,raw:ERPNumberInput.raw,
             pickTeacher:onSelect=>showInstructorRegistry({current,mode:'fee',onSelect}),
-            loadEducation:()=>readApprovalInstructorEducation(current),onChange(){
+            manageTeachers:()=>showInstructorRegistry({current,mode:'manage'}),
+            loadEducation:approvalInstructorModules.education&&['member.admin','education.manage'].some(k=>permissionSet.has(k))?()=>readApprovalInstructorEducation(current):null,onChange(){
             if(s!==approvalInstructorWork)return;
             setApprovalInstructorAmount(true);
             // A file selection is a composer edit even when the HTML file input is cleared.
