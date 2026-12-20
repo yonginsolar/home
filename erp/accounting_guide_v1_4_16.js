@@ -1,4 +1,4 @@
-/* 신고·결산 매뉴얼 1.4.17. 지급월별 급여·강사비와 완료 결재를 구분한다. */
+/* 신고·결산 매뉴얼 1.4.18. 지급월별 급여·강사비와 완료 결재를 구분한다. */
 (function (host) {
     'use strict';
     const completed = ['완료', '실물결재완료'];
@@ -381,10 +381,30 @@
             return {groups:[...totals.values()],national,local,review:data.review.length};
         }catch(e){if(signal?.aborted)throw e;return {failed:true};}
     }
-    async function loadFiling(client,coopId,month,signal,includeFees) {
+    async function retirementFiling(client,coopId,month,signal){
+        try{
+            const {data,error}=await withSignal(client.rpc('erp_retirement_filing',{p_month:month}),signal);
+            if(error||data?.coop!==coopId||data.month!==month||!Array.isArray(data.groups)
+             ||![data.review,data.institution].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('RETIRE_READ');
+            const seen=new Set();
+            for(const g of data.groups){
+                if(!['direct','irp'].includes(g.method)||seen.has(g.method)||
+                    ![g.n,g.gross,g.net,g.national,g.local,g.unclaimed,g.pending].every(n=>Number.isSafeInteger(n)&&n>=0)||
+                    !g.n||!g.gross||g.gross!==g.net+g.national+g.local||g.pending+g.unclaimed>g.n||
+                    (g.method==='irp'&&g.gross!==g.net))throw Error('RETIRE_TOTAL');
+                seen.add(g.method);
+            }
+            return data;
+        }catch(e){if(signal?.aborted)throw e;return {failed:true};}
+    }
+    async function loadFiling(client,coopId,month,signal,includeFees,includeRetirement=false) {
         period(month);
-        const [model,fees]=await Promise.all([loadA01(client,coopId,month,signal),
-            includeFees?feeTotals(client,month,signal):null]);
+        const [model,fees,retirement]=await Promise.all([loadA01(client,coopId,month,signal),
+            includeFees?feeTotals(client,month,signal):null,
+            includeRetirement?retirementFiling(client,coopId,month,signal):null]);
+        model.retirement=retirement;
+        if(retirement?.failed)model.notes.push('퇴직급여 지급 내역을 확인하지 못했습니다. 다시 조회해 주세요.');
+        if(retirement?.review)model.notes.push('정정 확인 필요 · 지급 전표가 달라진 퇴직소득 원천세 결재 '+retirement.review+'건은 합계에서 제외했습니다.');
         model.fees=fees;
         if(fees?.failed)model.notes.push('강사비 지급 내역을 확인하지 못했습니다. 다시 조회해 주세요.');
         else if(fees){
@@ -403,7 +423,11 @@
             '소득세 '+money(g.national)+' · 지방소득세 '+money(g.local)+
             (local?'':(g.pending?'<br>이 중 결재 진행 중 '+money(g.pending):'')+
             (g.unclaimed?'<br>이 중 미결재 '+money(g.unclaimed):''))+'</p>').join('');
-        const retirement=model.retirements?.length?'<p class="ag-notice">퇴직급여 지급 전표 '+model.retirements.length+
+        const rt=model.retirement;
+        const retirement=rt?(rt.groups||[]).map(g=>'<p><b>퇴직소득 · '+(g.method==='irp'?'IRP 과세이연':'직접 지급')+'</b> '+g.n+'명 · 총지급 '+money(g.gross)+
+            (g.method==='irp'?' · 현재 원천징수 없음':' · 퇴직소득세 '+money(g.national)+' · 지방소득세 '+money(g.local))+
+            (g.pending?' · 결재 진행 중 '+g.pending+'건':'')+(g.unclaimed?' · 미결재 '+g.unclaimed+'건':'')+'</p>').join('')+
+            (rt.institution?'<p>연금기관 납입 '+money(rt.institution)+' · 퇴직소득 합계 제외</p>':''):model.retirements?.length?'<p class="ag-notice">퇴직급여 지급 전표 '+model.retirements.length+
             '건 · 퇴직소득 원천징수영수증에서 소득세와 지방소득세를 별도로 확인해 주세요.</p>':'';
         const notes=(model.notes||[]).map(s=>'<p class="ag-notice">'+esc(s)+'</p>').join('');
         return amounts+retirement+notes;
@@ -524,7 +548,7 @@
         });
         return {clear};
     }
-    function mount({root, client, coopId, active=()=>true, initialVat='', includeFees=false, openWithholdingPayment}) {
+    function mount({root, client, coopId, active=()=>true, initialVat='', includeFees=false, includeRetirement=false, openWithholdingPayment}) {
         if (!root || root.dataset.mounted === '1') return null;
         root.dataset.mounted='1';
         root.innerHTML = `<header class="ag-heading"><div><p class="ag-eyebrow">회계 실무 안내</p><h3>신고·결산 매뉴얼</h3><p class="ag-intro" data-ag-intro></p></div><p class="ag-field-source">공식 서식 확인: 2026. 11. 19.</p></header><div class="ag-topics" role="group" aria-label="회계 안내 선택"><button type="button" data-topic="withholding" aria-pressed="true">원천세</button><button type="button" data-topic="vat" aria-pressed="false">부가가치세</button><button type="button" data-topic="closing" aria-pressed="false">연말결산</button><button type="button" data-topic="smarta" aria-pressed="false">법인세</button></div><div id="agSteps"></div>`;
@@ -702,7 +726,7 @@
                         if(open&&!payroll&&input.value&&!loadButton.disabled)loadButton.click();
                     });
                     input.value=previousMonth();
-                    read=bindRead({input,button:loadButton,out:q('#agResult'),active:current,load:(m,_,s)=>loadFiling(client,coopId,m,s,includeFees),render:resultHtml,onReset:resetPayroll,
+                    read=bindRead({input,button:loadButton,out:q('#agResult'),active:current,load:(m,_,s)=>loadFiling(client,coopId,m,s,includeFees,includeRetirement),render:resultHtml,onReset:resetPayroll,
                         onResult:model=>{payroll=model;showPayValues(model);if(inPlace.hidden)setOpen(false);},
                         loading:'불러오는 중…', changed:'',
                         error:e=>e.message==='MONTH_REQUIRED'?'지급월을 선택해 주세요.':e.message==='RESULT_TOO_LARGE'?'조회 범위를 확인해 주세요.':generic(e)});
@@ -844,7 +868,7 @@
         if(['card','basics'].includes(initialVat))draw('vat',initialVat);else draw('withholding');
         return {leave,resume(){loadSmarta?.();resumeVat?.();},destroy(){leave();root.onclick=null;root.removeEventListener('keydown',moveTopicFocus);choices.removeEventListener('input',changedReview);root.ownerDocument.removeEventListener('visibilitychange',shown);delete root.dataset.mounted;root.replaceChildren();}};
     }
-    const api={version:'1.4.17',mount,load,loadA01,loadFiling,analyze,period,previousMonth,resultHtml,vatPeriod,analyzeVat,loadVat,vatResult,bindRead,buildWithholdingFields,buildVatFields,enteredWon};
+    const api={version:'1.4.18',mount,load,loadA01,loadFiling,analyze,period,previousMonth,resultHtml,vatPeriod,analyzeVat,loadVat,vatResult,bindRead,buildWithholdingFields,buildVatFields,enteredWon};
     if (typeof module !== 'undefined' && module.exports) module.exports=api;
     if (host) host.CoopAccountingGuide=api;
 })(typeof window !== 'undefined' ? window : null);

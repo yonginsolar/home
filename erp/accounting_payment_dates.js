@@ -18,7 +18,7 @@
     }
     function canChooseMethod(doc) {
         const s = doc.expense_snapshot || {};
-        return eligible(doc) && !window.CoopInsurancePayment.isInsurance(doc) &&
+        return eligible(doc) && !s.retirement_payment && !window.CoopInsurancePayment.isInsurance(doc) &&
             !s.adjustment_type && !s.original_approval_id && !['credit_card','check_card'].includes(s.payment_method);
     }
     function resolvePayment(doc, payment, cards = []) {
@@ -87,7 +87,7 @@
             ui.cancel.textContent = '전체 취소';
             ui.body.append(el('p', 'text-muted', '실제로 이체하거나 카드를 사용한 건을 선택해 주세요. 날짜를 비워 둔 건은 다음에 연동할 수 있습니다. 신용카드는 사용액만 기록합니다.'));
             const controls = candidates.map(({ doc, approvedDate, scheduledDate }, index) => {
-                const managed = options.executionEnabled!==false && window.CoopExpenseExecution?.eligible(doc);
+                const managed = !doc.expense_snapshot?.retirement_payment && options.executionEnabled!==false && window.CoopExpenseExecution?.eligible(doc);
                 const prepaid = doc.expense_snapshot?.execution?.prepaid === true;
                 const insurance = window.CoopInsurancePayment.isInsurance(doc);
                 const automatic = insurance && window.CoopInsurancePayment.isAuto(doc.expense_snapshot?.insurance);
@@ -97,6 +97,12 @@
                 const section = el('section', 'border rounded p-3 mb-3');
                 section.append(el('h6', 'fw-bold', doc.title || '지출결의'),
                     el('p', 'mb-2', `${managed?'승인금액 ':''}${Number(doc.amount).toLocaleString()}원${prepaid ? ' · 선지출' : ''}`));
+                const r=doc.expense_snapshot?.retirement_payment;
+                if(r) section.append(el('p','fw-semibold',[
+                    r.net?(r.method==='irp'?'IRP 이전 ':'실지급 ')+r.net.toLocaleString()+'원':'',
+                    r.pension?'기관 납입 '+r.pension.toLocaleString()+'원':'',
+                    r.national+r.local?'예수금 '+(r.national+r.local).toLocaleString()+'원':''
+                ].filter(Boolean).join(' · ')));
                 const row = el('div', 'form-check mb-2'), check = el('input', 'form-check-input');
                 check.type = 'checkbox'; check.id = `expensePaidCheck${index}`; check.checked = draft.confirmed;
                 const checkLabel = el('label', 'form-check-label', automatic ? '자동이체 출금을 확인했습니다.' : insurance ? '실제 납부를 확인했습니다.' : '이체 또는 카드 사용을 확인했습니다.'); checkLabel.htmlFor = check.id;

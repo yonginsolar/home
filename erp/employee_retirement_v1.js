@@ -2,8 +2,11 @@
 window.EmployeeRetirement=(()=>{
  'use strict';
  const labels={regular:'일반 퇴직금',db:'DB형',dc:'DC형'};
+ const routes={'':'지급 방식 선택',direct:'직접 지급',irp:'IRP 과세이연',pension:'연금기관 납입'};
  const money=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:2})+'원';
  const messages={
+   RETIRE_METHOD:'퇴직금 지급 방식과 연금기관 납입분을 확인하세요.',
+   RETIRE_TAX:'실제 원천징수 세액 합계는 지급 대상액보다 작아야 합니다.',
    RETIRE_PERIOD:'적용기간·제외일과 계속근로 1년 충족 여부를 확인하세요.',
    RETIRE_EXCLUDED:'평균임금 산정기간과 제외일을 확인하세요.',
    RETIRE_ELIGIBILITY:'계속근로 1년과 4주 평균 주 소정근로시간 15시간 이상인지 확인하세요.',
@@ -37,9 +40,9 @@ window.EmployeeRetirement=(()=>{
      const n=el(type==='select'?'select':'input',wrap,'',type==='select'?'form-select mt-1':'form-control mt-1');
      n.dataset.retire=key;
      if(type==='select'){
-       for(const [id,t] of Object.entries(labels))n.append(new Option(t,id));
+       for(const [id,t] of Object.entries(key==='method'?routes:key==='gap_pension'?{no:'퇴직금과 함께 지급',yes:'연금기관에 납입'}:labels))n.append(new Option(t,id));
      }else if(type==='money'){
-       n.type='text';n.setAttribute('data-number-group','');n.inputMode='numeric';n.placeholder='원';
+       n.type='text';n.setAttribute('data-number-group','won');n.inputMode='numeric';n.placeholder='원';
      }else{
        n.type=type;
        if(type==='number'){n.min='0';n.step=key==='hours'?'0.01':'1';}
@@ -59,6 +62,12 @@ window.EmployeeRetirement=(()=>{
        line(card,'조합 추가 부담 '+money(r.gap));
      }
      line(card,'지출결의 대상 '+money(r.amount),true);
+     const p=r.payment;
+     if(p?.gross){
+       if(p.method==='direct')line(card,'퇴직소득세 '+money(p.national)+' · 지방소득세 '+money(p.local));
+       line(card,(p.method==='irp'?'IRP 이전액 ':'실지급액 ')+money(p.net),true);
+     }
+     if(p?.pension)line(card,'연금기관 납입액 '+money(p.pension),true);
    }
    function render(s){
      state=s;pending=null;
@@ -74,7 +83,7 @@ window.EmployeeRetirement=(()=>{
      inputMap.introduced.onchange=()=>{if(!coverage.value)coverage.value=inputMap.introduced.value;toggle();};
      const payBox=el('div',form);
      const dbBox=fields(form),dcBox=fields(form);
-     let post;
+     let post,method,split,taxes;
      if(s.last){
        const common=fields(terms.parentNode);form.insertBefore(common,payBox);
        field(common,'hours','4주 평균 주 소정근로시간',v.hours,'number');
@@ -94,10 +103,26 @@ window.EmployeeRetirement=(()=>{
        field(dcBox,'dc_due','규약상 부담금 합계 (법정 기준이면 0)',v.dc_due??0);
        field(dcBox,'dc_paid','납입 부담금 합계 (수익 제외)',v.dc_paid);
        field(dcBox,'dc_interest','미납 지연이자',v.dc_interest);
+       const mode=fields(form);
+       method=field(mode,'method','지급 방식',v.method??'','select');
+       split=field(mode,'gap_pension','DB 추가 부담분',v.gap_pension??'no','select');
+       taxes=fields(form);
+       field(taxes,'national','퇴직소득세 (원천징수영수증)',v.national);
+       field(taxes,'local','지방소득세 (원천징수영수증)',v.local);
+       plan.addEventListener('change',()=>{method.value='';split.value='no';toggle();});
      }
      function toggle(){
        const regular=plan.value==='regular',allDc=plan.value==='dc'&&coverage.value===s.hire;
        pension.hidden=regular;payBox.hidden=allDc||!s.last;dbBox.hidden=plan.value!=='db'||!s.last;dcBox.hidden=plan.value!=='dc'||!s.last;
+       if(method){
+         const full=!regular&&coverage.value===s.hire;
+         method.querySelector('[value="pension"]').disabled=!full;
+         if(allDc)method.value='pension';
+         else if(!full&&method.value==='pension')method.value='';
+         method.disabled=allDc;
+         taxes.hidden=method.value!=='direct';
+         split.parentNode.hidden=plan.value!=='db'||full||!method.value;
+       }
        if(post)post.parentNode.hidden=regular;
        if(inputMap.pre_skip)inputMap.pre_skip.parentNode.hidden=!regular&&coverage.value===s.hire;
      }
@@ -110,14 +135,14 @@ window.EmployeeRetirement=(()=>{
        button(actions,s.last?'산정 저장':'제도 저장',()=>run('save'),'btn-primary');
        if(s.result)button(actions,'산정 취소',()=>confirmAction('저장한 퇴직급여 산정을 취소할까요? 제도 설정은 유지됩니다.',()=>run('cancel')),'btn-outline-danger');
        if(s.stale)line(msg,'급여가 바뀌었습니다. 최신 급여 기준으로 다시 산정해 저장하세요.',true);
-       else if(s.result?.amount>0)line(msg,'전자결재 → 지출결의 → 일반 → 퇴직급여 불러오기');
+       else if(s.result?.amount>0)line(msg,'전자결재 → 지출결의 → 지출 항목 → 퇴직급여');
      }
      checkpoint(form);
    }
-   function collect(){
+   function collect(preview){
      const v={pre_skip:'0',post_skip:'0'};
      for(const [k,n] of Object.entries(inputMap)){
-       if(n.closest('[hidden]'))continue;
+       if(n.closest('[hidden]')||(preview&&!inputMap.method?.value&&k==='method'))continue;
        const value=n.hasAttribute('data-number-group')?ERPNumberInput.raw(n.value):n.value;
        if(!n.checkValidity()||!value||(n.hasAttribute('data-number-group')&&!/^[0-9]{1,14}$/.test(value))){
          n.focus();throw Error('FORM');
@@ -134,7 +159,7 @@ window.EmployeeRetirement=(()=>{
      if(!active()||busy)return;
      let v;
      if(mode==='save'||mode==='preview'){
-       try{v=collect();}catch{msg.textContent='빈칸과 입력 형식을 확인하세요. 해당 금액이 없으면 0을 입력하세요.';return;}
+       try{v=collect(mode==='preview');}catch{msg.textContent='빈칸과 입력 형식을 확인하세요. 해당 금액이 없으면 0을 입력하세요.';return;}
      }
      busy=true;ctl=new AbortController();form.disabled=true;
      actions.querySelectorAll('button').forEach(b=>b.disabled=true);

@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.273 | 이자 실입금액 역산과 명세서 세액 정정 -->
+<!-- Version: v1.0.274 | 퇴직급여 지급 및 원천세 연동 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,14 +201,14 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.273 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.274 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo_v2.js?v=cf-05744b6c76d81753e8e29a77bf7420ce" integrity="sha384-WJuXMl6CUekJzlUl3lMjDa2g0ejgjq/QyMS/SEHU3y+3N5jU7PeAFydrFKPPGecM" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_withholding_payment_v1.js?v=cf-d858d4336f7d4ce762f7530e645c5ad0" integrity="sha384-zJgfWBpoLdhyr6nU9MKBNtn8c0orb8lSQ/CblFWFLAj+jJtKKrZQnto2iajrAc82" crossorigin="anonymous"></script>
+  <script src="workflow_assets_withholding_payment_v1.js?v=cf-f095e66e7fac8171200584425bdc4719" integrity="sha384-J/bAez/DNsLghCE+7r4TYrV76Qby+AoFkoXnNlN+I4RA5TiW7P/RfwFKCpibfR73" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -242,7 +242,7 @@
   <script src="accounting_withholding_payment.js?v=cf-a0987637f5f9c660e3e189f5bd6a2336" integrity="sha384-MzMF63q709Xm0v52uoWSWc5MQFq6nbHq9hCDch8DlEyXdNmXpiHptGEQsaF05JLA" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
-  <script src="accounting_payment_dates.js?v=cf-f5a31078513205cb1a1e98ac3735d310" integrity="sha384-9iLUru/Upc2sOShUa1JSre1jRfqP4z7fPvE/lGT3D7neac+obTxFTWZkQQBuiBKa" crossorigin="anonymous"></script>
+  <script src="accounting_payment_dates.js?v=cf-00dd53b147f7ccc96c41764830ec1fa1" integrity="sha384-A04S9L7Gd/jU2N4rt6Jm4ZeuC+6QfwOUr8ZXOinnzeLKIvm3d9zLcvznrurmQhXo" crossorigin="anonymous"></script>
 
   <style>
     .accounting-typo-dialog { box-sizing:border-box; width:min(36rem, calc(100vw - 1rem)); max-width:calc(100vw - 1rem); height:min(37rem, calc(100dvh - 1rem)); max-height:calc(100dvh - 1rem); overflow:auto; overflow-wrap:anywhere; }
@@ -3189,6 +3189,7 @@ async function mountAccountingGuide() {
             await Promise.all([assets.load('accountingGuideStyle'),assets.load('accountingGuide')]);
             if (!isCurrent()) return;
             accountingGuideView=window.CoopAccountingGuide.mount({root,client:_supabase,coopId,active:isCurrent,initialVat:accountingGuideEntry(),
+                includeRetirement:canPerform('accounting.edit')&&!window.ExpoRuntimeBridge,
                 includeFees:accountingInstructorEnabled&&canPerform('accounting.edit'),
                 openWithholdingPayment:trigger=>openAccountingWithholdingPayment(trigger,'tabGuide')});
             markAccountingGuideQueries(root);
@@ -5878,7 +5879,7 @@ function appendApprovalWithholdingTaxEntries(entries, payload) {
     const paymentMonthLabel = normalizeAccountingYm(payload.paymentMonth) || '지급월 미확인';
     const instructorN=payload.instructorNational||0,instructorL=payload.instructorLocal||0;
     for(const [amount,kind,category,taxName] of [
-        [national-instructorN,'급여','국세','근로소득세'],[local-instructorL,'급여','지방세','지방소득세'],
+        [national-instructorN,payload.retirement?'퇴직':'급여','국세',payload.retirement?'퇴직소득세':'근로소득세'],[local-instructorL,payload.retirement?'퇴직':'급여','지방세','지방소득세'],
         [instructorN,'강사비','국세','소득세'],[instructorL,'강사비','지방세','지방소득세']
     ]){
         if(amount<=0)continue;
@@ -6175,6 +6176,14 @@ async function buildAccountingWithholdingTaxState(doc,lookups) {
         ? expenseSnapshot.withholding_tax
         : null;
     const amount = Math.max(0, Math.round(Number(doc?.amount || 0)));
+    const rt=doc?.expense_snapshot?.retirement_tax;
+    if(rt){
+        const paymentMonth=normalizeAccountingYm(rt.month);
+        if(!paymentMonth||![rt.national,rt.local].every(v=>Number.isSafeInteger(v)&&v>=0)
+            ||rt.national+rt.local!==amount||amount<=0)return {error:Error('퇴직소득 원천세 근거를 확인하세요.'),data:null};
+        return {error:null,data:{retirement:true,paymentMonth,filingMonth:addAccountingMonths(paymentMonth,1),salaryMonth:'',dueDate:'',
+            nationalAmount:rt.national,localAmount:rt.local,legacy:false}};
+    }
     const paymentMonth = parseApprovalWithholdingPaymentMonth(doc);
     if (!paymentMonth) return { error: new Error('원천세 급여 지급월을 확인하지 못했습니다.'), data: null };
     const instructor=doc?.expense_snapshot?.instructor_tax;
@@ -6877,6 +6886,18 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
         }
 
         const payoutKind = String(doc?.expense_snapshot?.payout?.kind || '').trim();
+        const r=doc.expense_snapshot?.retirement_payment;
+        if(r){
+            if(!confirmedPayment||doc.coop_id!==expenseAccountOwner.coop_id||
+              ![r.net,r.pension,r.national,r.local].every(v=>Number.isSafeInteger(v)&&v>=0)||
+              r.net+r.pension+r.national+r.local!==amount){
+                blockedDocs.push({id:doc.id,label:doc.title,reason:'퇴직급여 지급 근거를 확인하세요.'}); continue;
+            }
+            const project=confirmedPayment.project||'본사';
+            plans.push({kind:'retirement_payment',amount,date:journalDate,transId,project,operator,
+              description:'퇴직급여 · 실제 출금 '+(r.net+r.pension).toLocaleString()+'원',retirement:r});
+            paymentCount++;totalAmount+=amount;continue;
+        }
         if (['withdrawal_refund','dividend','activity_points'].includes(payoutKind)) {
             plans.push({
                 kind: 'payout_approval',
@@ -6972,7 +6993,7 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 continue;
             }
             plans.push({
-                kind: 'withholding_tax',
+                kind: 'withholding_tax',retirement:tax.retirement===true,
                 amount,
                 nationalAmount: tax.nationalAmount,
                 localAmount: tax.localAmount,
@@ -7392,6 +7413,17 @@ function appendApprovalEntriesFromPlan(entries, plan) {
     }
     if (plan.kind === 'payout_approval') {
         // 출자금 반환·배당금은 원 지급자료 잠금과 함께 서버 함수가 원자적으로 분개한다.
+        return;
+    }
+    if(plan.kind==='retirement_payment'){
+        const r=plan.retirement;
+        for(const [tag,Type,Account,Debit,Credit] of [
+           ['퇴직정산','비용','미분류비용',plan.amount,0],
+           ['퇴직정산-지급','자산','보통예금',0,r.net],['퇴직정산-기관','자산','보통예금',0,r.pension],
+           ['퇴직정산-국세','부채','예수금',0,r.national],['퇴직정산-지방세','부채','예수금',0,r.local]
+        ])if(Debit+Credit>0)entries.push({Date:plan.date,Trans_ID:plan.transId,Project:plan.project,Operator:plan.operator,
+            Description:'['+tag+'] #'+plan.transId.slice(4),Type,Account,Debit,Credit,
+            Evidence_Type:Account==='보통예금'?'금융거래':'내부기표'});
         return;
     }
     if (plan.kind === 'salary_accrual') {
@@ -11481,7 +11513,7 @@ function confirmSync(type) {
                     .map(plan=>`  · ${plan.periodLabel} 부분 납부 ${plan.partialPaid.toLocaleString()}원 · 남은 고지액 ${plan.amount.toLocaleString()}원`),
                 `- 두루누리 직원 자동 배분: ${previewPlanResult.durunuriEmployeeCount || 0}명 (지원금 입력 문서만)`,
                 `- 급여 발생전표: ${previewPlanResult.salaryAccrualCount || 0}건 (귀속월 말 비용·공제·회사부담분)`,
-                `- 원천세 납부전표: ${previewPlanResult.withholdingTaxCount || 0}건 (차)예수금 / (대)보통예금, 급여·강사비 및 국세·지방세 구분`,
+                `- 원천세 납부전표: ${previewPlanResult.withholdingTaxCount || 0}건 (차)예수금 / (대)보통예금, 급여·강사비·퇴직 및 국세·지방세 구분`,
                 ...previewPlanResult.plans.filter(plan => plan.kind === 'withholding_tax').map(plan =>
                     `  · ${plan.description}: ${window.CoopWithholdingPayment.dateSummary({ ...plan, split: true })}`),
                 `- 지급전표(급여/일반지출): ${previewPlanResult.paymentCount}건 (차)미지급금 또는 비용/(대)보통예금`,
@@ -12310,7 +12342,7 @@ function withholdingHistoryDateLabel(transId, rows) {
     if (!/^APR-[1-9][0-9]{0,17}$/.test(transId) || !rows.length) return '';
     const taxDates = new Map([['국세', new Set()], ['지방세', new Set()]]);
     for (const row of rows) {
-        const tax = /^\[(?:급여|강사비)원천세-(국세|지방세)\] /.exec(String(row.Description || ''))?.[1];
+        const tax = /^\[(?:급여|강사비|퇴직)원천세-(국세|지방세)\] /.exec(String(row.Description || ''))?.[1];
         const date = String(row.Date || '');
         if (!tax || !window.CoopWithholdingPayment.validDate(date)) return '';
         taxDates.get(tax).add(date);

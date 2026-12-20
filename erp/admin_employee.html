@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.230
+Version: v1.0.231
 Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
 -->
 <html>
@@ -15,7 +15,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.230 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.231 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -3882,7 +3882,7 @@ function showHrAccessReadFailure() {
 // Load feature code, not user data; in-flight loads are shared and failures can be retried.
 const employeeFeatureAssets = (() => {
     const modules = {
-        EmployeeRetirement:'employee_retirement_v1.js?v=cf-8462f100a05b029d4700fcfb0fe01f6f',
+        EmployeeRetirement:'employee_retirement_v1.js?v=cf-426a625ccf09a8052ea9ac9a053ca636',
         PrintService:'print_service_v2.js',
         EmployeeCertificatePrint:'employee_certificate_print_v3.js?v=3.0.0',
         SalarySlipPrintV3:'salary_slip_print_v3.js',
@@ -3928,7 +3928,7 @@ const employeeFeatureAssets = (() => {
             const path = modules[name];
             script.src = new URL(path.startsWith('/') ? path : '/erp/' + path,location.origin).href;
             const integrityHashes = {
-                EmployeeRetirement:'sha384-Z+OpEN3dbCeg0tgzOXy6rL/TYDSC/9fhMyzfZZDo1pCEVsmPw0Mh2An1isaVfC6m',
+                EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
                 EmployeeCertificatePrint:'sha384-VV4AjJyvLbje4Pv0UAHHQMdmETxg0UA6R7O7+VH5zg8yjVBadZJXvIKaSRXcJFMF',
                 PayrollDurunuriModule:'sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
