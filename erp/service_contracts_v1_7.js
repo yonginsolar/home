@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* 1.7.2 · Keep staged attachments across edits to other files. */
+/* 1.7.3 · Validate the optional paid supply with the shared won input. */
 (function () {
  'use strict';
  const $=id=>document.getElementById(id), BASE='https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -167,8 +167,27 @@
   if($('endExpiry'))$('endExpiry').onclick=()=>showEndDialog('expiry');
   if($('endTermination'))$('endTermination').onclick=()=>showEndDialog('termination');
   if($('endingQuote'))void updateEndingQuote(r);
-  if($('paidSupply'))$('paidSupply').onchange=()=>void updateEndingQuote(r);
-  if($('endConfirm'))$('endConfirm').onclick=()=>task(async()=>{const quote=await rpc('end_preview',{mode:'request',paid_supply:Number(ERPNumberInput.raw($('paidSupply').value))});if(!(await window.CoopDialog.confirm('환급 예상액 '+money(quote.refund_total)+'원으로 계약 종료를 확인할까요? 실제 송금과 자료 삭제는 실행하지 않습니다.')))return;const download_emp_ids=Array.from(document.querySelectorAll('input[name=returnManager]:checked')).map(x=>x.value);await rpc('end_confirm',{paid_supply:quote.paid_supply,digest:quote.digest,download_emp_ids});await open(r.id);message('계약 종료를 확인했습니다. 지정 담당자는 확인일부터 30일 동안 자료를 받을 수 있습니다.','success');});
+  const paid=$('paidSupply');
+  if(paid){
+   // Keep the confirm button still between pointerdown and click when blur triggers a preview.
+   paid.oninput=()=>{
+    ++paymentQuoteSerial;
+    const box=$('endingQuote');
+    if(box.hasChildNodes()){
+     if(box.offsetHeight)box.style.minHeight=box.offsetHeight+'px';
+     box.replaceChildren();
+    }
+   };
+   paid.onchange=()=>void updateEndingQuote(r);
+  }
+  if($('endConfirm'))$('endConfirm').onclick=()=>task(async()=>{
+   const quote=await updateEndingQuote(r,true);
+   if(!quote || current!==r || !paid?.isConnected)return;
+   const serial=paymentQuoteSerial;
+   if(!(await window.CoopDialog.confirm('환급 예상액 '+money(quote.refund_total)+'원으로 계약 종료를 확인할까요? 실제 송금과 자료 삭제는 실행하지 않습니다.')))return;
+   if(serial!==paymentQuoteSerial || current!==r || !paid.isConnected || paidSupplyValue(paid)!==Number(quote.paid_supply))return;
+   const download_emp_ids=Array.from(document.querySelectorAll('input[name=returnManager]:checked')).map(x=>x.value);await rpc('end_confirm',{paid_supply:quote.paid_supply,digest:quote.digest,download_emp_ids},r.id);await open(r.id);message('계약 종료를 확인했습니다. 지정 담당자는 확인일부터 30일 동안 자료를 받을 수 있습니다.','success');
+  });
   if($('refundConfirm'))$('refundConfirm').onclick=()=>task(async()=>{if($('refundTaxCorrection')&&!$('refundTaxCorrection').checked){message('수정세금계산서 발행 여부를 먼저 확인해 주세요.','warning');return;}if(!(await window.CoopDialog.confirm('실제로 환급을 마쳤는지 확인해 주세요. 이 버튼은 송금하지 않습니다.')))return;await rpc('refund_confirm',{refunded_on:$('refundDate').value,tax_correction_confirmed:$('refundTaxCorrection')?.checked||false});await open(r.id);});
   if($('cleanupNoteForm'))$('cleanupNoteForm').onsubmit=ev=>{ev.preventDefault();task(async()=>{await rpc('cleanup_note',{note:$('cleanupNote').value});await open(r.id);message('삭제·법정 보존 확인 기록을 저장했습니다. 자료를 삭제한 것은 아닙니다.','success');});};
  }
@@ -226,11 +245,48 @@
  function partyHtml(p,heading,s,withSignSlot=false){return `<div class="service-party service-party-card"><div class="service-party-card-head">${esc(heading)}</div><div class="service-party-card-body"><strong>${esc(p.name)}</strong><p>대표자: 이사장 ${esc(p.representative)}\n사업자등록번호: ${esc(p.business_number)}\n주소: ${esc(p.address)}\n담당자: ${esc(p.contact)}\n전화: ${esc(p.phone)}\n이메일: ${esc(p.email)}</p>${s?`<div class="service-signature"><p>서명: 이사장 ${esc(s.name)}<br>${esc(new Date(s.signed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}))}</p><div class="service-signature-marks"><img src="${esc(s.signature)}" alt="대표자 서명"><img src="${esc(s.seal)}" alt="조합 직인"></div></div>`:withSignSlot?'<div class="service-signature-pending">전자서명 · 직인 대기</div>':''}</div></div>`;}
  function bodyClauseBlockHtml(p){if(/^별지(?:\s|$)/.test(p))return `<h2 class="service-annex-heading" data-page-break-before="always">${esc(p)}</h2>`;if(/^제\d+조/.test(p))return `<h3 class="service-clause-heading">${esc(p)}</h3>`;if(/^\d+ [^.]|^(Supabase|Cloudflare|GitHub) ·/.test(p))return `<h3 class="service-sub-heading">${esc(p)}</h3>`;return `<p>${esc(p)}</p>`;}
  function documentHtml(r,printing=false){const t=r.terms;return `<header class="service-doc-header"><div><div class="service-doc-kicker">SERVICE AGREEMENT</div><h1 class="h3">${esc(r.title)}</h1></div><div class="service-doc-meta"><div><strong>${esc(stateNames[r.state])}</strong> · 제${r.revision}판</div><div>별지 위탁계약 포함</div></div></header><p>${esc(t.provider.name)}과 ${esc(t.client.name)}은 홈페이지와 협동조합 운영시스템의 제공 및 이용에 관하여 다음과 같이 계약합니다.</p><h3 class="service-clause-heading">제1조 계약 당사자</h3><div class="service-parties">${partyHtml(t.provider,'제공자')}${partyHtml(t.client,'이용자')}</div><h3 class="service-clause-heading">제2조 이용 조건</h3><table class="service-terms-table"><tbody><tr><th>유료 이용기간</th><td>${esc(t.start)} ~ ${esc(t.end)} (유료 서비스 개시일: ${esc(t.start)})</td></tr><tr><th>연간 이용료</th><td>공급가액 <span class="svc-fee-strong">${money(t.annual_supply)}원</span> + 부가가치세 ${money(Math.floor(t.annual_supply/10))}원 = 합계 <span class="svc-fee-strong">${money(Number(t.annual_supply)+Math.floor(t.annual_supply/10))}원</span></td></tr><tr><th>초기 설정</th><td>${esc(t.setup)}</td></tr><tr><th>납부 방법</th><td>제공자가 청구서로 지정한 계좌로 입금</td></tr>${t.free_start?`<tr><th>무료 제공기간</th><td>${esc(t.free_start)} ~ 2026-12-31</td></tr>`:''}</tbody></table>${villageTermsHtml(t)}${amendmentConditionsHtml(r)}${r.body.split(/\n\s*\n/).map(bodyClauseBlockHtml).join('')}<h3 class="service-clause-heading">별도 합의</h3><p style="white-space:pre-wrap">${esc(t.special||'없음')}</p>${printing&&r.attachments?.length?'<h3>별첨 문서 (견적서 등 PDF)</h3>'+r.attachments.map(x=>'<p style="overflow-wrap:anywhere">'+esc(x.title)+' · '+esc(x.original_name)+'<br>SHA-256: '+esc(x.sha256)+'</p>').join(''):!printing&&current===r&&editable()?'':'<div id="previewAnnexes"></div>'}<h3 class="service-clause-heading">전자서명·직인</h3><p>양측은 본문과 개인정보 처리 위탁 별지의 같은 최종본을 확인하여 계약을 체결합니다.</p><div class="service-parties">${partyHtml(t.provider,'제공자',r.signatures?.provider,true)}${partyHtml(t.client,'이용자',r.signatures?.client,true)}</div><p class="service-status-line">계약 상태: ${esc(stateNames[r.state])} · 제${r.revision}판</p>`;}
- function endingHtml(r,e,isProvider){if(r.amendment||(r.state!=='signed'&&!e))return '';const canRequest=context.platform||(context.coop_id===r.client_coop_id&&context.admin);return `<section class="service-section"><h3 class="h5">계약 종료·해지</h3>${!e?.confirmed_at?`${canRequest?'<div class="service-toolbar"><button type="button" id="endExpiry" class="btn btn-outline-secondary">계약기간 만료로 종료</button><button type="button" id="endTermination" class="btn btn-outline-danger">중도 해지 요청</button></div>':''}${e?'<p class="mt-3">이용 중지일: '+esc(e.effective_on)+' · '+esc(e.reason)+'</p><div id="endingQuote" class="service-review mt-3" aria-live="polite"></div>':''}`:`<p>이용 중지일: ${esc(e.effective_on)} · 자료 다운로드 종료일: ${esc(e.download_until)}</p><p class="fw-bold">환급할 공급가액 ${money(e.refund_supply)}원 + 부가세 ${money(e.refund_vat)}원</p><p>${e.refund_supply+e.refund_vat===0?'환급할 금액이 없습니다.':e.refunded_on?'환급 확인일: '+esc(e.refunded_on):'아직 실제 환급을 확인하지 않았습니다.'}</p>`}
- ${e&&!e.confirmed_at&&context.platform?`<div class="mt-4"><h4 class="h6">종료 확정 전 확인</h4>${input('paidSupply','납부 공급가액 · 청구서 외 납부 내역이 있는 경우',0,'number','min="0" step="1"')}<p class="mt-3">종료 후 자료를 받을 해당 조합의 관리자</p><div class="service-checkboxes">${r.managers.map(m=>`<label><input type="checkbox" name="returnManager" value="${esc(m.emp_id)}"> ${esc(m.name)} ${esc(m.position)}</label>`).join('')||'연결된 관리자 계정을 먼저 등록해 주세요.'}</div><button id="endConfirm" class="btn btn-outline-danger mt-3" type="button" ${e.effective_on>today()?'disabled':''}>사용 종료 확인</button></div>`:''}
+ function endingHtml(r,e,isProvider){if(r.amendment||(r.state!=='signed'&&!e))return '';const canRequest=context.platform||(context.coop_id===r.client_coop_id&&context.admin);return `<section class="service-section"><h3 class="h5">계약 종료·해지</h3>${!e?.confirmed_at?`${canRequest?'<div class="service-toolbar"><button type="button" id="endExpiry" class="btn btn-outline-secondary">계약기간 만료로 종료</button><button type="button" id="endTermination" class="btn btn-outline-danger">중도 해지 요청</button></div>':''}${e?'<p class="mt-3">이용 중지일: '+esc(e.effective_on)+' · '+esc(e.reason)+'</p><div id="endingQuote" class="service-review mt-3" style="min-height:calc(3lh + .25rem + 42px)" aria-live="polite"></div>':''}`:`<p>이용 중지일: ${esc(e.effective_on)} · 자료 다운로드 종료일: ${esc(e.download_until)}</p><p class="fw-bold">환급할 공급가액 ${money(e.refund_supply)}원 + 부가세 ${money(e.refund_vat)}원</p><p>${e.refund_supply+e.refund_vat===0?'환급할 금액이 없습니다.':e.refunded_on?'환급 확인일: '+esc(e.refunded_on):'아직 실제 환급을 확인하지 않았습니다.'}</p>`}
+ ${e&&!e.confirmed_at&&context.platform?`<div class="mt-4"><h4 class="h6">종료 확정 전 확인</h4>${input('paidSupply','납부 공급가액 · 청구서 외 납부 내역이 있는 경우',0,'text','inputmode="numeric" data-number-group="won" required min="0" step="1"')}<p class="mt-3">종료 후 자료를 받을 해당 조합의 관리자</p><div class="service-checkboxes">${r.managers.map(m=>`<label><input type="checkbox" name="returnManager" value="${esc(m.emp_id)}"> ${esc(m.name)} ${esc(m.position)}</label>`).join('')||'연결된 관리자 계정을 먼저 등록해 주세요.'}</div><button id="endConfirm" class="btn btn-outline-danger mt-3" type="button" ${e.effective_on>today()?'disabled':''}>사용 종료 확인</button></div>`:''}
  ${e?.confirmed_at&&context.platform?`${!e.refunded_on&&e.refund_snapshot?.tax_correction_required?'<label class="form-check mt-3"><input type="checkbox" id="refundTaxCorrection" class="form-check-input"><span class="form-check-label">수정세금계산서 발행을 확인했습니다.</span></label>':''}<div class="service-field-grid mt-3">${!e.refunded_on&&e.refund_supply+e.refund_vat>0?input('refundDate','실제 환급일',today(),'date',`min="${e.effective_on}" max="${today()}"`):''}${!e.refunded_on&&e.refund_supply+e.refund_vat>0?'<div class="align-self-end"><button id="refundConfirm" type="button" class="btn btn-outline-primary">실제 환급 확인</button></div>':''}</div><form id="cleanupNoteForm" class="mt-4"><label for="cleanupNote" class="form-label">삭제 일정·결과와 법정 보존 예외</label><textarea id="cleanupNote" class="form-control" rows="4" maxlength="10000">${esc(e.cleanup_note)}</textarea><button class="btn btn-outline-secondary" type="submit">확인 기록 저장</button></form>`:''}</section>`;}
  function endQuoteHtml(q){return `<p class="mb-1">납부 공급가액 ${money(q.paid_supply)}원</p><strong>환급 예상액 ${money(q.refund_total)}원</strong><p class="mb-0">공급가액 ${money(q.refund_supply)}원 + 부가세 ${money(q.refund_vat)}원</p>`;}
- async function updateEndingQuote(r){const target=$('endingQuote'),serial=++paymentQuoteSerial;target.textContent='환급 예상액을 계산하는 중입니다.';try{const q=await rpc('end_preview',{mode:'request',paid_supply:Number(ERPNumberInput.raw($('paidSupply')?.value||0))},r.id);if(serial!==paymentQuoteSerial||current?.id!==r.id||!target.isConnected)return;target.innerHTML=endQuoteHtml(q);if(q.from_invoices&&$('paidSupply')){$('paidSupply').value=q.paid_supply;$('paidSupply').readOnly=true;}}catch(err){if(serial===paymentQuoteSerial&&current?.id===r.id&&target.isConnected)target.textContent=errorText(err);}}
+ function paidSupplyValue(field){
+  if(!field)return 0; // The client-side read-only preview has no amount field.
+  const raw=ERPNumberInput.raw(field.value);
+  const amount=Number(raw);
+  return field.validity.valid && /^\d+$/.test(raw) && Number.isSafeInteger(amount) && amount>=0 ? amount : null;
+ }
+ let paymentPreview=null;
+ async function updateEndingQuote(r,confirming=false){
+  const target=$('endingQuote'),field=$('paidSupply');
+  if(!target || current!==r)return null;
+  const amount=paidSupplyValue(field);
+  if(amount===null){
+   ++paymentQuoteSerial;
+   target.textContent='납부 공급가액을 0원 이상의 정수로 입력해 주세요.';
+   if(confirming)field.reportValidity();
+   return null;
+  }
+  // A click on confirm may blur the amount input first. Share only an outstanding request.
+  if(paymentPreview?.target===target && paymentPreview.amount===amount && paymentPreview.serial===paymentQuoteSerial)return paymentPreview.promise;
+  const serial=++paymentQuoteSerial;
+  const active=()=>serial===paymentQuoteSerial && current===r && target.isConnected;
+  target.textContent='환급 예상액을 계산하는 중입니다.';
+  const promise=rpc('end_preview',{mode:'request',paid_supply:amount},r.id).then(q=>{
+   if(!active() || paidSupplyValue(field)!==amount)return null;
+   if(q.from_invoices && field){
+    field.value=String(q.paid_supply);
+    field.readOnly=true;
+    ERPNumberInput.refresh(target.parentElement);
+   }
+   target.innerHTML=endQuoteHtml(q);
+   return q;
+  }).catch(err=>{
+   if(active())target.textContent=String(err?.message||'').includes('SERVICE_INVALID_PAID_AMOUNT')?'납부 공급가액이 계약 금액을 초과했습니다.':errorText(err);
+   return null;
+  }).finally(()=>{if(paymentPreview?.serial===serial)paymentPreview=null;});
+  paymentPreview={target,amount,serial,promise};
+  return promise;
+ }
  async function updateDialogQuote(){
   const serial=++endQuoteSerial,id=current.id,date=$('endDialogDate').value,target=$('endDialogQuote');
   const active=()=>serial===endQuoteSerial&&$('endDialog').open&&current?.id===id&&$('endDialogDate').value===date;

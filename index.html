@@ -2,7 +2,7 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.232
+Version: v1.0.233
 Change: 2026-12-19 - 공지·푸터·헤더 개선, 화면 밖 배너 자동 전환 중지.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
@@ -41,23 +41,7 @@ Change: 2026-12-19 - 공지·푸터·헤더 개선, 화면 밖 배너 자동 전
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.232 | index.html');</script>
-<script>
-  (function logPrimaryCoopBannerOnly() {
-    const host = String(window.location.hostname || '').trim().toLowerCase().replace(/\.$/, '');
-    const showPrimaryCoopBanner = !host
-      || host === 'localhost'
-      || host === '127.0.0.1'
-      || host === 'yonginsolar.kr'
-      || host === 'www.yonginsolar.kr';
-    if (!showPrimaryCoopBanner) return;
-    console.log('%c☀️ 용인모두의햇빛협동조합 ☀️', 'background:#0f172a;color:#fbbf24;font-size:18px;font-weight:800;padding:6px 10px;border-radius:10px;letter-spacing:0.5px;');
-    console.log('%c제미나이가 큰 줄기를 잡고', 'color:#0f172a;font-size:13px;font-weight:600;');
-    console.log('%c코덱스가 살을 붙이고 있어요', 'color:#2563eb;font-size:13px;font-weight:700;');
-    console.log('%c제작: 김민호 & 제미나이', 'color:#64748b;font-size:12px;');
-    console.log('%c버그를 찾으시면 사무국으로 꼭 연락 주세요.. 제발...', 'color:#ef4444;font-size:13px;font-weight:800;');
-  })();
-</script>
+<script>console.log('[Version] v1.0.233 | index.html');</script>
   <script>if(['yonginsolar.kr','www.yonginsolar.kr','localhost','127.0.0.1'].includes(location.hostname))document.documentElement.dataset.coopHomeMain='true';</script>
   <meta content="width=device-width, initial-scale=1.0" name="viewport">
   <title>용인모두의햇빛협동조합 | 시민이 만드는 태양광 협동조합</title>
@@ -2288,7 +2272,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
             </ul>
 
             <div id="about-content">
-                용인모두의햇빛협동조합은 기후 위기에 대응하고 에너지 전환을 실현하기 위해 시민들이 모여 만든 협동조합입니다.
+                <span id="about-default-name">우리 조합</span>은 기후 위기에 대응하고 에너지 전환을 실현하기 위해 시민들이 모여 만든 협동조합입니다.
             </div>
           </div>
 
@@ -2780,12 +2764,12 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
               <div class="email" id="public-contact-email-wrap">
                 <i class="bi bi-envelope"></i>
                 <h4>Email:</h4>
-                <p id="public-contact-email">yonginsolar@gmail.com</p>
+                <p id="public-contact-email"></p>
               </div>
               <div class="phone mt-4" id="public-contact-phone-wrap">
                 <i class="bi bi-phone"></i>
                 <h4>Call:</h4>
-                <p id="public-contact-phone">010-2513-5736 (사무국장 김민호)</p>
+                <p id="public-contact-phone"></p>
               </div>
               <div class="address mt-4" id="public-contact-address-wrap" hidden>
                 <i class="bi bi-geo-alt"></i>
@@ -2914,8 +2898,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         <div class="small text-muted mb-3">아래 연락처로 편하게 문의해 주세요.</div>
         <div class="p-3 rounded-4" style="background:#f8fafc; border:1px solid #e2e8f0;">
           <div class="fw-bold mb-2" id="opsContactOrgName">용인모두의햇빛협동조합</div>
-          <div class="mb-1" id="opsContactPhone">사무국장 김민호 010-2513-5736</div>
-          <div id="opsContactEmail">이메일 yonginsolar@gmail.com</div>
+          <div class="mb-1" id="opsContactPhone"></div>
+          <div id="opsContactEmail"></div>
           <div id="opsContactPending" hidden>공식 연락처를 준비하고 있습니다.</div>
         </div>
       </div>
@@ -3120,7 +3104,9 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
     window.__noticeModalScope = 'public';
 
     let g_publicSectionsForLayout = null;
-    window.__PUBLIC_SITE_COOP_NAME__ = window.CoopTenantHead?.coopName || '용인모두의햇빛협동조합';
+    window.__PUBLIC_SITE_COOP_NAME__ = window.CoopTenantHead?.coopName || (document.documentElement.dataset.coopHomeMain ? '용인모두의햇빛협동조합' : '협동조합');
+    const introName = document.getElementById('about-default-name');
+    if (introName) introName.textContent = window.__PUBLIC_SITE_COOP_NAME__;
 
 
     function normalizePublicCoopName(value) {
@@ -3140,10 +3126,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         if (brandEl) brandEl.textContent = safeName;
         const opsOrgEl = document.getElementById('opsContactOrgName');
         if (opsOrgEl) opsOrgEl.textContent = safeName;
-        const aboutContentEl = document.getElementById('about-content');
-        if (aboutContentEl && aboutContentEl.textContent.includes('용인모두의햇빛협동조합')) {
-            aboutContentEl.textContent = aboutContentEl.textContent.replace(/용인모두의햇빛협동조합/g, safeName);
-        }
+        const intro = document.getElementById('about-default-name');
+        if (intro) intro.textContent = safeName;
         document.querySelectorAll('[data-yongin-cert]').forEach((el) => {
             el.hidden = !showYonginCert;
         });
@@ -3400,7 +3384,7 @@ window.switchHomeNewsTab = switchHomeNewsTab;
         if (contactAddress) document.getElementById('public-contact-address').textContent = contactAddress;
         for(const [id,key,value] of [['public-contact-email','contactEmail',contactEmail],['public-contact-address','contactAddress',contactAddress]])if(value)CoopTextStyles.paint(document.getElementById(id),value,settings.text_styles?.[key]);
         if(contactPhone){const n=document.getElementById('public-contact-phone'),suffix=[contactRole,contactName].filter(Boolean).join(' ');CoopTextStyles.paint(n,contactPhone,settings.text_styles?.contactPhone);if(suffix)n.append(document.createTextNode(` (${suffix})`));}
-        if (isSiteMemberProfile || isOtherCoop) {
+        {
             if (emailWrap) emailWrap.hidden = !contactEmail;
             if (phoneWrap) phoneWrap.hidden = !contactPhone;
             if (addressWrap) addressWrap.hidden = !contactAddress;
@@ -3417,8 +3401,6 @@ window.switchHomeNewsTab = switchHomeNewsTab;
                 opsEmail.textContent = contactEmail ? `이메일 ${contactEmail}` : '';
             }
             if (opsPending) opsPending.hidden = !!(contactPhone || contactEmail);
-        } else if (addressWrap) {
-            addressWrap.hidden = !contactAddress;
         }
 
         window.__PUBLIC_SHOW_EXTERNAL_NEWS__ = settings.show_external_news !== false;
