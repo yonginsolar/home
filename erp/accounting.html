@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.272 | 분할 금액 검증 유지와 계정과목 중복 확인 -->
+<!-- Version: v1.0.273 | 이자 실입금액 역산과 명세서 세액 정정 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,13 +201,13 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.272 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.273 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
-  <script src="accounting_journal_typo_v2.js?v=cf-537fbae37ba0ac178b3d31f799d607fe" integrity="sha384-oPQtxdn1s9jQlFBfSGI3HbqhsL6RWKr/JU1ySiLbp5VdlJUqsOKEqabMR+fsHshs" crossorigin="anonymous" defer></script>
+  <script src="accounting_journal_typo_v2.js?v=cf-05744b6c76d81753e8e29a77bf7420ce" integrity="sha384-WJuXMl6CUekJzlUl3lMjDa2g0ejgjq/QyMS/SEHU3y+3N5jU7PeAFydrFKPPGecM" crossorigin="anonymous" defer></script>
   <script src="workflow_assets_withholding_payment_v1.js?v=cf-9634d583762af0f388217f949fdbb4a7" integrity="sha384-/s1IaoubuefIcscxqm4iTtnXZOJCFJIUdX/2v4gRyMlXl0bSWvD8p47wFSzAb3Ww" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
@@ -688,7 +688,7 @@
         <div id="dynamicArea" class="mb-3"></div>
 
         <div class="mb-3"><label class="small text-muted">적요</label><input type="text" class="form-control ime-kr" id="inputDesc" required></div>
-        <div class="mb-2"><label class="small text-muted" id="inputAmountLabel">금액 (합계)</label><input data-number-group type="number" class="form-control form-control-lg" id="inputAmount" placeholder="0" required min="0" step="1" oninput="handleAccountingAmountInput()"></div>
+        <div class="mb-2"><label class="small text-muted" id="inputAmountLabel" for="inputAmount">금액 (합계)</label><input data-number-group="won" inputmode="numeric" type="text" class="form-control form-control-lg" id="inputAmount" placeholder="0" required min="0" step="1" oninput="handleAccountingAmountInput()"></div>
             <div id="entryBudgetHint" data-budget-hint role="status"></div>
 
         <div class="d-flex justify-content-between align-items-center mt-3 accounting-payment-options">
@@ -1099,7 +1099,7 @@
       <div class="list-group list-group-flush small">
         <div class="list-group-item">4대보험 통합납부: 승인된 급여를 전자결재 연동으로 반영할 때 잡힌 부채(예수금/미지급비용)를 상환합니다. 자동이체 감액을 켜면 고용보험 250원과 산재보험 250원을 4대보험회사분 비용에서 차감하며, 그 밖의 차액만 선급금/미지급금 정산대기로 누적합니다.</div>
         <div class="list-group-item">인적용역: 3.3% 또는 8.8% 원천징수를 자동 분개합니다.</div>
-        <div class="list-group-item">은행 이자수익: 세전 이자와 은행이 실제 공제한 법인세·법인지방소득세를 함께 입력하고, 실입금액과 선납세금을 자동 분개합니다.</div>
+          <div class="list-group-item">은행 이자수익: 통장 실입금액으로 세전 이자와 세액을 추정합니다. 명세서를 받으면 장부 찾아보기 → 수정 → 이자 정산에서 세액을 확인하세요.</div>
         <div class="list-group-item">대출상환: 입력 금액 중 이자를 분리해 이자비용/부채상환으로 나눕니다.</div>
         <div class="list-group-item">고급모드: 자산/부채/자본은 증감 방향과 상대계정을 직접 지정해야 하며, 기본 모드보다 정확한 분개가 가능합니다.</div>
         <div class="list-group-item">선급·미수 관리: 선급금(입력/차감)과 미수금(발생/회수)을 거래처별 잔액 기반으로 처리합니다.</div>
@@ -1802,7 +1802,7 @@ function entryBudgetHint(){
  const kind=type==='비용'?'expense':['매출','영업외수익'].includes(type)?'revenue':'';
  const value=Number(ERPNumberInput.raw(field('inputAmount').value));
  const vat=field('vatCheck'),special=field('specialMode').value;
- const n=vat.checked&&!vat.disabled?Math.round(value/1.1):value;
+ const n=special==='interest_inc'?(bankInterestValues().grossAmount||0):vat.checked&&!vat.disabled?Math.round(value/1.1):value;
  showAccBudget(field('entryBudgetHint'),field('dateField').value,kind,field('hiddenItem').value,
    mode==='reimburse'||n<=0||special==='insurance'?0:n);
 }
@@ -7803,21 +7803,40 @@ function getDateGuardMessage(dateStr) {
     return `입력 날짜: ${dateStr}\n${reasons.join('\n')}\n계속 진행할까요?`;
 }
 
+// Integer won throughout: the bank's statement is authoritative.
 function calculateBankInterestTaxSuggestion(grossAmount) {
-    const gross = Number(grossAmount || 0);
-    if (!Number.isFinite(gross) || gross <= 0) {
-        return { corporateTax: 0, localTax: 0, netAmount: 0 };
+    const gross=Number(grossAmount);
+    if (!Number.isSafeInteger(gross)||gross<=0) return {corporateTax:0,localTax:0,netAmount:0};
+    let corporateTax=Number(BigInt(gross)*7n/500n)*10;
+    if(corporateTax<1000) corporateTax=0;
+    const localTax=Math.floor(corporateTax/100)*10;
+    return {corporateTax,localTax,netAmount:gross-corporateTax-localTax};
+}
+
+// Start at the unrounded upper bound, then remove the rounding difference.
+// In the small-payment overlap prefer no withholding. Never approximate the deposit.
+function estimateInterestFromNet(net) {
+    if(!Number.isSafeInteger(net)||net<=0)return null;
+    let gross=net<7143?net:Number(BigInt(net)*500n/423n);
+    while(Number.isSafeInteger(gross)&&gross>=net){
+        const tax=calculateBankInterestTaxSuggestion(gross);
+        if(tax.netAmount===net)return tax;
+        const next=net+tax.corporateTax+tax.localTax;
+        if(next>=gross)return null;
+        gross=next;
     }
-
-    let corporateTax = Math.floor((gross * 0.14) / 10) * 10;
-    if (corporateTax < 1000) corporateTax = 0;
-    const localTax = corporateTax > 0 ? Math.floor((corporateTax * 0.1) / 10) * 10 : 0;
-
-    return {
-        corporateTax,
-        localTax,
-        netAmount: gross - corporateTax - localTax
-    };
+    return null;
+}
+function interestWon(field){
+    if(!field||!field.validity.valid)return NaN;
+    const raw=ERPNumberInput.raw(field.value);
+    return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):NaN;
+}
+function interestOnDeposit(net,national,local){
+    if(!Number.isSafeInteger(net)||net<=0)return {valid:false,error:'통장 실입금액을 1원 이상 입력하세요.'};
+    if(!Number.isSafeInteger(national)||national<0||!Number.isSafeInteger(local)||local<0)
+        return {valid:false,error:'두 세액을 확인하세요. 공제되지 않은 세액은 0원으로 입력하세요.'};
+    return calculateBankInterestAmounts(net+national+local,national,local);
 }
 
 function calculateBankInterestAmounts(grossAmount, corporateTaxAmount, localTaxAmount) {
@@ -7825,13 +7844,13 @@ function calculateBankInterestAmounts(grossAmount, corporateTaxAmount, localTaxA
     const corporateTax = Number(corporateTaxAmount);
     const localTax = Number(localTaxAmount);
 
-    if (!Number.isInteger(gross) || gross <= 0) {
+    if (!Number.isSafeInteger(gross) || gross <= 0) {
         return { valid: false, error: '세전 이자수익은 1원 이상의 정수로 입력하세요.' };
     }
-    if (!Number.isInteger(corporateTax) || corporateTax < 0) {
+    if (!Number.isSafeInteger(corporateTax) || corporateTax < 0) {
         return { valid: false, error: '원천징수 법인세는 0원 이상의 정수로 입력하세요.' };
     }
-    if (!Number.isInteger(localTax) || localTax < 0) {
+    if (!Number.isSafeInteger(localTax) || localTax < 0) {
         return { valid: false, error: '법인지방소득세는 0원 이상의 정수로 입력하세요.' };
     }
     if ((corporateTax + localTax) > gross) {
@@ -7847,44 +7866,67 @@ function calculateBankInterestAmounts(grossAmount, corporateTaxAmount, localTaxA
     };
 }
 
-function syncBankInterestAmounts(options = {}) {
-    const grossEl = document.getElementById('inputAmount');
-    const corporateTaxEl = document.getElementById('interestCorporateTax');
-    const localTaxEl = document.getElementById('interestLocalTax');
-    const netEl = document.getElementById('interestNetAmount');
-    const hintEl = document.getElementById('interestAmountHint');
-    if (!grossEl || !corporateTaxEl || !localTaxEl || !netEl || !hintEl) return;
-
-    const gross = Number(ERPNumberInput.raw(grossEl.value) || 0);
-    if (options.applySuggestion || !bankInterestTaxManual) {
-        const suggestion = calculateBankInterestTaxSuggestion(gross);
-        corporateTaxEl.value = String(suggestion.corporateTax);
-        localTaxEl.value = String(suggestion.localTax);
+const interestEstimateTag='[세액 추정] ';
+function clearBankInterest(){
+    if(!document.getElementById('interestEntry'))return;
+    document.getElementById('interestEntry').remove();
+    document.getElementById('interestSwitch')?.remove();
+    document.querySelector('#tabForm .accounting-payment-options')?.style.removeProperty('display');
+    bankInterestTaxManual=false;
+}
+function bankInterestValues(){
+    const input=interestWon(document.getElementById('inputAmount'));
+    const corporate=interestWon(document.getElementById('interestCorporateTax'));
+    const local=interestWon(document.getElementById('interestLocalTax'));
+    return document.getElementById('interestBasis')?.value==='gross'
+        ?calculateBankInterestAmounts(input,corporate,local)
+        :interestOnDeposit(input,corporate,local);
+}
+function syncBankInterestAmounts(preserve=false){
+    const field=document.getElementById('inputAmount'), basis=document.getElementById('interestBasis');
+    if(!basis)return;
+    const net=basis.value==='net', amount=interestWon(field);
+    const hint=document.getElementById('interestAmountHint'),auto=!bankInterestTaxManual;
+    const valid=Number.isSafeInteger(amount)&&amount>0;
+    if(auto&&!preserve){
+        const estimate=valid?(net?estimateInterestFromNet(amount):calculateBankInterestTaxSuggestion(amount)):null;
+        document.getElementById('interestCorporateTax').value=estimate?String(estimate.corporateTax):'';
+        document.getElementById('interestLocalTax').value=estimate?String(estimate.localTax):'';
     }
+    const a=bankInterestValues();
+    document.getElementById('interestAuto').value=String(auto);
+    document.getElementById('interestRecalc').hidden=auto;
+    document.getElementById('interestResultLabel').textContent=(net?'세전 이자수익':'통장 실입금액')+(auto?' · 추정':'');
+    document.getElementById('interestResult').textContent=a.valid?(net?a.grossAmount:a.netAmount).toLocaleString('ko-KR')+'원':'—';
+    hint.className='small mt-2 '+(a.valid||!field.value?'text-muted':'text-danger');
+    hint.textContent=!field.value?'':!a.valid?a.error:auto
+        ?'명세서를 받으면 장부 찾아보기 → 수정에서 세액을 정정하세요.':'입력한 세액으로 계산했습니다.';
+}
+function markBankInterestTaxManual(){
+    bankInterestTaxManual=true;
+    syncBankInterestAmounts();
+    entryBudgetHint();
+}
+function applyBankInterestTaxSuggestion(){
+    bankInterestTaxManual=false;
+    syncBankInterestAmounts();
+    entryBudgetHint();
+}
 
-    const corporateTax = Number(ERPNumberInput.raw(corporateTaxEl.value) || 0);
-    const localTax = Number(ERPNumberInput.raw(localTaxEl.value) || 0);
-    const amounts = calculateBankInterestAmounts(gross, corporateTax, localTax);
-    if (!amounts.valid) {
-        netEl.value = '';
-        hintEl.className = 'small text-danger mt-1';
-        hintEl.textContent = gross > 0 ? amounts.error : '세전 이자수익을 입력하면 추천 세액과 실입금액을 계산합니다.';
+function switchBankInterestBasis(){
+    const a=bankInterestValues(), basis=document.getElementById('interestBasis');
+    const field=document.getElementById('inputAmount'),net=basis.value!=='net';
+    if((field.value||bankInterestTaxManual)&&(!a.valid||(net&&a.netAmount===0))){
+        document.getElementById('interestAmountHint').textContent=a.error||'실입금액이 0원이므로 세전 금액으로 저장하세요.';
         return;
     }
-
-    netEl.value = String(amounts.netAmount);
-    hintEl.className = 'small text-muted mt-1';
-    hintEl.textContent = `${amounts.grossAmount.toLocaleString()}원 - 법인세 ${amounts.corporateTax.toLocaleString()}원 - 지방세 ${amounts.localTax.toLocaleString()}원 = 실입금 ${amounts.netAmount.toLocaleString()}원`;
-}
-
-function markBankInterestTaxManual() {
-    bankInterestTaxManual = true;
-    syncBankInterestAmounts();
-}
-
-function applyBankInterestTaxSuggestion() {
-    bankInterestTaxManual = false;
-    syncBankInterestAmounts({ applySuggestion: true });
+    basis.value=net?'net':'gross';
+    if(a.valid)field.value=String(net?a.netAmount:a.grossAmount);
+    document.getElementById('inputAmountLabel').textContent=net?'통장 실입금액':'세전 이자수익';
+    document.getElementById('interestSwitch').textContent=net?'세전 금액으로 입력':'실입금액으로 입력';
+    syncBankInterestAmounts(a.valid);
+    entryBudgetHint();
+    field.focus();
 }
 
 function handleAccountingAmountInput() {
@@ -9068,6 +9110,7 @@ function toggleAdvancedMode() {
 }
 
 function resetAccountInput() {
+    clearBankInterest();
     const hint=document.getElementById("entryBudgetHint");if(hint){hint.dataset.visit=String(Number(hint.dataset.visit||0)+1);hint.textContent="";}
     document.getElementById("displayAccount").value = "";
     document.getElementById("hiddenItem").value = "";
@@ -9245,6 +9288,7 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
     const area = document.getElementById("dynamicArea");
     const vatCheck = document.getElementById("vatCheck");
     const cardDiv = document.getElementById("cardOptionDiv");
+    clearBankInterest();
 
     area.innerHTML = "";
     document.getElementById("inputAmountLabel").textContent = "금액 (합계)";
@@ -9281,37 +9325,33 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
     cardDiv.style.display = (accType === "비용") ? "flex" : "none";
 
     // 2. SpecialType 값에 따른 UI 생성 (원본 로직 100% 유지)
-    if (specialCode === "interest_inc") { // 이자수익
-        document.getElementById("inputAmountLabel").textContent = "세전 이자수익";
-        bankInterestTaxManual = false;
-        bankInterestRequestKey = '';
-        area.innerHTML += `
-            <div class="special-box alert alert-primary p-2 mb-2">
-                <small class="fw-bold">은행 이자수익과 원천징수</small><br>
-                <span class="small">추천 세액은 참고값입니다. 은행 이자계산서나 거래 상세의 실제 법인세·지방세를 확인해 입력하세요.</span>
-            </div>
-            <div class="border rounded p-2 bg-white mb-2">
-                <div class="row g-2">
-                    <div class="col-6">
-                        <label class="small text-muted">원천징수 법인세(국세)</label>
-                        <input data-number-group type="number" class="form-control" id="interestCorporateTax" min="0" step="1" value="0" oninput="markBankInterestTaxManual()">
-                    </div>
-                    <div class="col-6">
-                        <label class="small text-muted">법인지방소득세</label>
-                        <input data-number-group type="number" class="form-control" id="interestLocalTax" min="0" step="1" value="0" oninput="markBankInterestTaxManual()">
-                    </div>
-                    <div class="col-12">
-                        <label class="small text-muted">실제 통장 입금액</label>
-                        <input data-number-group type="number" class="form-control bg-light fw-bold" id="interestNetAmount" value="0" readonly data-erp-query-control>
-                    </div>
-                </div>
-                <div class="d-grid mt-2">
-                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="applyBankInterestTaxSuggestion()">14%·지방세 추천값 다시 적용</button>
-                </div>
-                <div class="small text-muted mt-1" id="interestAmountHint">세전 이자수익을 입력하면 추천 세액과 실입금액을 계산합니다.</div>
-            </div>`;
-        vatCheck.checked = false; vatCheck.disabled = true; cardDiv.style.display = "none";
-        setTimeout(function() { syncBankInterestAmounts({ applySuggestion: true }); }, 0);
+    if (specialCode === "interest_inc") {
+        area.replaceChildren();
+        const field=document.getElementById('inputAmount');
+        document.getElementById('inputAmountLabel').textContent='통장 실입금액';
+        field.insertAdjacentHTML('beforebegin','<button type="button" id="interestSwitch" class="btn btn-sm btn-link float-end" onclick="switchBankInterestBasis()">세전 금액으로 입력</button>');
+        field.parentElement.insertAdjacentHTML('afterend',`<div id="interestEntry" class="border rounded p-3 mb-2">
+  <input id="interestBasis" type="hidden" value="net">
+  <input id="interestAuto" type="hidden" value="true">
+  <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+    <strong id="interestResultLabel" class="small">세전 이자수익 · 추정</strong>
+    <output id="interestResult" class="fw-bold">—</output>
+  </div>
+  <div class="row g-2">
+    <div class="col-6"><label class="form-label small mb-1" for="interestCorporateTax">법인세</label>
+      <input type="text" data-number-group="won" inputmode="numeric" required min="0" step="1" class="form-control" id="interestCorporateTax" oninput="markBankInterestTaxManual()"></div>
+    <div class="col-6"><label class="form-label small mb-1" for="interestLocalTax">지방소득세</label>
+      <input type="text" data-number-group="won" inputmode="numeric" required min="0" step="1" class="form-control" id="interestLocalTax" oninput="markBankInterestTaxManual()"></div>
+  </div>
+  <button hidden id="interestRecalc" type="button" class="btn btn-sm btn-outline-secondary mt-2" onclick="applyBankInterestTaxSuggestion()">추정 세액 다시 적용</button>
+  <div id="interestAmountHint" class="small text-muted mt-2" role="status"></div>
+</div>`);
+        vatCheck.checked=false;vatCheck.disabled=true;
+        cardDiv.style.display="none";
+        cardDiv.closest('.accounting-payment-options')?.style.setProperty('display','none','important');
+        bankInterestRequestKey='';
+        ERPNumberInput.refresh(document.getElementById('interestEntry'));
+        syncBankInterestAmounts();
     }
     else if (specialCode === "salary" || specialCode === "retirement_pension") { // 급여, 퇴직연금
         area.innerHTML += `<div class="special-box alert alert-success p-2 mb-2"><small class="fw-bold">ℹ️ 인건비 처리</small><br>급여는 지출결의를 완료한 뒤 전자결재 연동으로 반영하세요.</div>`;
@@ -10145,6 +10185,7 @@ function resetAccountingFormAfterSave() {
     document.getElementById("inputAmountLabel").textContent = "금액 (합계)";
     bankInterestTaxManual = false;
     bankInterestRequestKey = '';
+    clearBankInterest();
     toggleSettleMode();
 }
 
@@ -10159,18 +10200,14 @@ function getBankInterestErrorMessage(error) {
 }
 
 function buildAccountingInterestEntry(ctx) {
-    const corporateTaxEl = document.getElementById('interestCorporateTax');
-    const localTaxEl = document.getElementById('interestLocalTax');
-    const amounts = calculateBankInterestAmounts(
-        ctx.totalAmt,
-        Number(ERPNumberInput.raw(corporateTaxEl?.value) || 0),
-        Number(ERPNumberInput.raw(localTaxEl?.value) || 0)
-    );
-    if (!ctx.fDate) return showAlert('오류', '전표일자를 입력하세요.');
-    if (!String(ctx.desc || '').trim()) return showAlert('오류', '은행 또는 이자 내역을 적요에 입력하세요.');
-    if (!amounts.valid) return showAlert('오류', amounts.error);
-
-    return {mode:'interest',date:ctx.fDate,project:ctx.project||'본사',memo:String(ctx.desc||'').trim(),
+    const amounts=bankInterestValues();
+    const memo=String(ctx.desc||'').trim();
+    if(!ctx.fDate)return showAlert('오류','전표일자를 입력하세요.');
+    if(!memo)return showAlert('오류','은행 또는 이자 내역을 적요에 입력하세요.');
+    if(!amounts.valid)return showAlert('오류',amounts.error);
+    const text=(bankInterestTaxManual?'':interestEstimateTag)+memo;
+    if([...text].length>500)return showAlert('오류','이자 전표 적요가 너무 깁니다.');
+    return {mode:'interest',date:ctx.fDate,project:ctx.project||'본사',memo:text,
         gross:amounts.grossAmount,national:amounts.corporateTax,local:amounts.localTax};
 }
 
@@ -10214,12 +10251,20 @@ async function handleFormSubmit(e) {
         const ctx=readAccountingEntryForm();
         if(!ctx)return null;
         const insurance=ctx.specialCode==='insurance';
-        const staged=insurance ? await buildAccountingManualEntry(ctx,current,draft) : null;
+        const staged=insurance ? await buildAccountingManualEntry(ctx,current,draft) : ctx.specialCode==='interest_inc'?buildAccountingInterestEntry(ctx):null;
+        if(ctx.specialCode==='interest_inc'&&!staged)return null;
         if(insurance&&(!staged||!current()||!unchanged()||currentInsuranceBook()!==ctx.insuranceBook))return null;
         let message=window.ERPWorkflowEase.buildEntryReview(ctx,{
             amountLabel:document.getElementById('inputAmountLabel').textContent,
             taxFree:document.getElementById('isTaxFree').value,warning:getDateGuardMessage(ctx.fDate)
         });
+        if(staged?.mode==='interest'){
+            const won=n=>n.toLocaleString('ko-KR')+'원';
+            message=['날짜: '+ctx.fDate+' · '+ctx.project,'계정과목: '+ctx.item,'적요: '+ctx.desc,
+                '통장 실입금액: '+won(staged.gross-staged.national-staged.local),
+                (bankInterestTaxManual?'입력 세액':'추정 세액')+' · 법인세 '+won(staged.national)+' · 지방소득세 '+won(staged.local),
+                '세전 이자수익: '+won(staged.gross),getDateGuardMessage(ctx.fDate)].filter(Boolean).join('\n');
+        }
         if(staged?.insurance){
             const paid=staged.insurance;
             const won=n=>Number(n).toLocaleString('ko-KR')+'원';
@@ -12407,6 +12452,7 @@ function buildDoubleEntryHistory(rows) {
             debitTotal,
             creditTotal,
             rowCount: group.rows.length,
+            interestEstimate: /^BANK-INTEREST-/.test(group.transId)&&group.rows.some(row=>row.Account==='이자수익'&&String(row.Description||'').startsWith('[은행이자] '+interestEstimateTag)),
             actualTransactionCount: Number(group.actualTransactionCount || 1),
             relatedTransIds: Array.isArray(group.relatedTransIds) ? group.relatedTransIds : [],
             classificationStatus,
@@ -12512,7 +12558,7 @@ function renderHistoryDouble(rows, completePage = false) {
             <div class="list-group-item history-ledger-entry mb-3 rounded border">
                 <div class="history-ledger-head d-flex justify-content-between align-items-start gap-3">
                     <div class="flex-grow-1">
-                        <div>${titleHtml}</div>
+                        <div>${titleHtml}${item.interestEstimate?' <span class="badge text-bg-warning">세액 추정</span>':''}</div>
                         ${explanationHtml}
                         <div class="small text-muted mt-1 history-plain-description">${safeDate} · 작성자 ${safeOperator}${transMeta ? ` · 전표 ${transMeta}` : ''}${transactionCountMeta} · 분개 ${item.rowCount}행</div>
                         ${detailHtml}

@@ -255,6 +255,98 @@
         modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', '수정할 항목');
         const dateMode = el('button', 'btn btn-outline-primary', '날짜 수정');
         const amountMode = el('button', 'btn btn-outline-primary', '금액 정정');
+        let national, localTax;
+        const interest = ids.length === 1 && ids[0] === transId && /^BANK-INTEREST-[A-Za-z0-9._:-]{8,100}$/.test(transId);
+        if (interest) {
+            amountPanel.setAttribute('aria-label', '이자 정산');
+            amountMode.textContent = '이자 정산';
+            explain.textContent = '통장 실입금액은 유지합니다. 명세서의 세액을 확인하세요.';
+            inputs.replaceChildren();
+            history.hidden = true;
+            const taxField = (id, label) => {
+                const field = el('input', 'form-control mb-2');
+                field.id = id; field.inputMode = 'numeric'; field.dataset.numberGroup = 'won';
+                field.min = '0'; field.step = '1'; field.required = true;
+                const caption = el('label', 'form-label', label);
+                caption.htmlFor = id;
+                field.addEventListener('input', () => {
+                    draft.taxes = { version: info?.version, national: national.value, local: localTax.value };
+                    render();
+                });
+                inputs.append(caption, field);
+                return field;
+            };
+            national = taxField('statementNational','법인세 (원)');
+            localTax = taxField('statementLocal','지방소득세 (원)');
+            inputs.append(diff);
+            root.ERPNumberInput.refresh(inputs);
+        }
+        function readTaxes() {
+            const asWon = field => {
+                const raw = root.ERPNumberInput.raw(field.value);
+                return field.validity.valid && /^\d+$/.test(raw) ? Number(raw) : NaN;
+            };
+            const n = asWon(national), l = asWon(localTax), gross = info?.net + n + l;
+            return Number.isSafeInteger(gross) && n >= 0 && l >= 0 && gross > 0 ? { n, l, gross } : null;
+        }
+        function renderInterest() {
+            const pending = !!draft.request;
+            const ready = phase === 'ready' && !!info;
+            inputs.hidden = !info;
+            inputs.disabled = !ready || pending || draft.writing;
+            const amounts = info && readTaxes();
+            const same = amounts && !info.estimated && amounts.n === info.n && amounts.l === info.l;
+            diff.textContent = amounts ? '세전 이자수익 ' + (amounts.gross === info.gross ? '' : won(info.gross) + ' → ') + won(amounts.gross)
+                : '세액을 확인하세요. 공제되지 않은 세액은 0원으로 입력하세요.';
+            action.textContent = draft.writing ? '저장 중…' : pending ? '정정 결과 확인' :
+                phase === 'failed' ? '다시 불러오기' : '명세서 확인 저장';
+            action.disabled = draft.writing || phase === 'checking' || (!pending && phase !== 'failed' && (!ready || !amounts || same));
+            updateModes();
+        }
+        function showInterest(item) {
+            if (item?.verified !== true || item.trans_id !== transId) throw new Error('UNCONFIRMED');
+            if (item.state === 'protected' || item.state === 'missing') {
+                info = null; phase = 'saved';
+                note(item.state === 'missing' ? '이미 삭제된 전표입니다.' : item.reason === 'closed' ? '결산이 마감된 전표입니다.' : '연결 업무가 있어 정정할 수 없습니다.');
+                return render();
+            }
+            if (item.state !== 'ready' || !/^[a-f0-9]{64}$/.test(item.version) || !Array.isArray(item.lines)) throw new Error('UNCONFIRMED');
+            const rows = new Map(item.lines.map(row => [row.account, row]));
+            const net = Number(rows.get('보통예금')?.debit), gross = Number(rows.get('이자수익')?.credit);
+            const n = Number(rows.get('선납법인세')?.debit ?? 0), l = Number(rows.get('선납법인지방소득세')?.debit ?? 0);
+            if (![net,gross,n,l].every(x => Number.isSafeInteger(x) && x >= 0) || gross !== net+n+l ||
+                rows.size !== item.count || rows.size !== 2+Number(n>0)+Number(l>0)) throw new Error('UNCONFIRMED');
+            const estimated = /^\[은행이자\](?:\[(?:법인세|지방소득세)\])? \[세액 추정\] /.test(item.description);
+            info = { net, gross, n, l, estimated, version:item.version };
+            const old = draft.taxes?.version === item.version ? draft.taxes : null;
+            national.value = old ? old.national : String(n);
+            localTax.value = old ? old.local : String(l);
+            root.ERPNumberInput.refresh(inputs);
+            summary.textContent = item.date_from + ' · 통장 실입금액 ' + won(net);
+            phase = 'ready';
+            note(estimated ? '세액 추정' : '');
+            render();
+        }
+        function settleInterest(result, request) {
+            if (result?.verified !== true || result.request_id !== request.p_request) return false;
+            if (result.state === 'not_received') {
+                draft.request = null;
+                if (alive()) { phase = 'failed'; note('저장된 내역이 없습니다. 전표를 다시 불러와 주세요.'); render(); }
+                return true;
+            }
+            if (result.state !== 'saved' || result.trans_id !== transId || result.national !== request.p_national ||
+                result.local !== request.p_local || result.gross !== result.net + result.national + result.local) return false;
+            draft.request = null; draft.taxes = null; draft.changed = true;
+            if (alive()) {
+                phase = 'saved'; info = null;
+                summary.textContent = '통장 실입금액 ' + won(result.net) + ' · 세전 이자수익 ' + won(result.gross);
+                note('명세서대로 정산했습니다.'); render();
+            } else if (current() && !active) {
+                draft.changed = false;
+                Promise.resolve().then(() => current() && !active ? refresh() : (draft.changed = true)).catch(() => { draft.changed = true; });
+            }
+            return true;
+        }
         dateMode.type = amountMode.type = 'button'; modes.append(dateMode, amountMode);
         dialog.append(header);
         if (ids.length) dialog.append(modes);
@@ -288,7 +380,7 @@
             if (datePanel) datePanel.node.hidden = mode !== 'date';
             updateModes();
             if (mode === 'date') return datePanel.open();
-            if (!canCorrectAmount) {
+            if (!canCorrectAmount && !interest) {
                 phase = 'saved';
                 note('금액 정정은 완료된 일반 지출의 단순 출금 전표에서만 할 수 있어요.');
                 render();
@@ -301,6 +393,7 @@
             ? Number(root.ERPNumberInput?.raw(amount.value) ?? amount.value.replaceAll(',', '')) : NaN;
         const displayAmount = value => cleanAmount(value) && root.ERPNumberInput ? root.ERPNumberInput.format(value.trim()) : value;
         function render() {
+            if (interest) return renderInterest();
             const unknown = !!draft.request;
             const ready = phase === 'ready' && info && !info.locked_reason;
             const next = parsedAmount();
@@ -320,7 +413,12 @@
             const abort = read ? new AbortController() : null;
             if (abort) controller = abort;
             try {
-                q = client.rpc('accounting_journal_typo_admin', { p_action: mode, p_data: data });
+                if (interest) {
+                    q = mode === 'inspect'
+                        ? client.rpc('accounting_journal_delete_preview', { p_coop:owner[1], p_trans:transId })
+                        : client.rpc('accounting_interest_statement', { p_coop:owner[1], p_action:mode, ...data });
+                    if (typeof q.retry === 'function') q = q.retry(false);
+                } else q = client.rpc('accounting_journal_typo_admin', { p_action: mode, p_data: data });
                 if (abort && q.abortSignal) q = q.abortSignal(abort.signal);
                 const res = await Promise.race([q, new Promise((_, reject) => {
                     timer = setTimeout(() => { abort?.abort(); reject(new Error('TIMEOUT')); }, read ? 15000 : 20000);
@@ -345,6 +443,7 @@
             try {
                 const item = await rpc('inspect', { trans_id: transId }, true);
                 if (!alive() || run !== ticket) return;
+                if (interest) return showInterest(item);
                 if (!item || item.trans_id !== transId) throw new Error('UNCONFIRMED');
                 info = item; check.checked = false;
                 summary.textContent = `${item.date || ''} · ${transId} · 장부 ${item.before_amount == null ? '금액 확인 필요' : won(item.before_amount)} · 원결재 ${won(item.approved_amount)}`;
@@ -359,6 +458,7 @@
             if (alive()) render();
         }
         async function settled(result, request) {
+            if (interest) return settleInterest(result, request);
             if (!result?.found || result.trans_id !== transId || Number(result.after_amount) !== request.amount) return false;
             draft.request = null; draft.amount = ''; draft.reason = '';
             draft.changed = true;
@@ -372,7 +472,7 @@
             const request = draft.request;
             phase = 'checking'; note('앞선 요청의 결과만 확인하고 있어요.'); render();
             try {
-                const result = await rpc('result', { trans_id: transId, request_key: request.request_key }, true);
+                const result = await rpc('result', interest ? { p_request: request.p_request } : { trans_id: transId, request_key: request.request_key }, true);
                 if (!alive() || draft.request !== request) return;
                 if (await settled(result, request)) return;
                 if (result?.found !== false) throw new Error('UNCONFIRMED');
@@ -392,7 +492,7 @@
             } catch (e) {
                 if (errors[e.code]) {
                     draft.request = null;
-                    if (alive()) { phase = 'failed'; check.checked = false; note(errors[e.code]); }
+                    if (alive()) { phase = 'failed'; check.checked = false; note(interest && e.code === '22023' ? '세액 또는 전표의 변경 여부를 다시 확인하세요.' : errors[e.code]); }
                 } else if (alive()) {
                     phase = 'unknown'; note('저장 결과를 아직 알 수 없어요. 정정 결과 확인을 눌러 주세요.');
                 }
@@ -413,6 +513,12 @@
             if (!alive() || action.disabled) return;
             if (draft.request) return void (phase === 'retry' ? commit(draft.request) : checkResult());
             if (phase === 'failed') return void inspect();
+            if (interest) {
+                const amounts = readTaxes();
+                if (!amounts || !info || phase !== 'ready') return;
+                return void commit(Object.freeze({ p_request: root.crypto.randomUUID(), p_trans: transId,
+                    p_version: info.version, p_national: amounts.n, p_local: amounts.l }));
+            }
             const value = parsedAmount();
             if (phase !== 'ready' || !info || info.locked_reason || !check.checked ||
                 !reason.value.trim() || !Number.isSafeInteger(value) || value <= 0 ||
@@ -453,7 +559,7 @@
         amountPanel.hidden = true;
         if (datePanel) datePanel.node.hidden = true;
         dialog.showModal();
-        changeMode(ids.length && !draft.request && !draft.writing ? 'date' : 'amount');
+        changeMode(ids.length && (!interest || draft.date.pending || draft.date.writing) && !draft.request && !draft.writing ? 'date' : 'amount');
     }
     root.CoopJournalTypo = Object.freeze({ open });
 })(window);
