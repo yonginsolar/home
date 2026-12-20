@@ -208,7 +208,7 @@
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo_v2.js?v=cf-05744b6c76d81753e8e29a77bf7420ce" integrity="sha384-WJuXMl6CUekJzlUl3lMjDa2g0ejgjq/QyMS/SEHU3y+3N5jU7PeAFydrFKPPGecM" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_withholding_payment_v1.js?v=cf-9634d583762af0f388217f949fdbb4a7" integrity="sha384-/s1IaoubuefIcscxqm4iTtnXZOJCFJIUdX/2v4gRyMlXl0bSWvD8p47wFSzAb3Ww" crossorigin="anonymous"></script>
+  <script src="workflow_assets_withholding_payment_v1.js?v=cf-d858d4336f7d4ce762f7530e645c5ad0" integrity="sha384-zJgfWBpoLdhyr6nU9MKBNtn8c0orb8lSQ/CblFWFLAj+jJtKKrZQnto2iajrAc82" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -3189,6 +3189,7 @@ async function mountAccountingGuide() {
             await Promise.all([assets.load('accountingGuideStyle'),assets.load('accountingGuide')]);
             if (!isCurrent()) return;
             accountingGuideView=window.CoopAccountingGuide.mount({root,client:_supabase,coopId,active:isCurrent,initialVat:accountingGuideEntry(),
+                includeFees:accountingInstructorEnabled&&canPerform('accounting.edit'),
                 openWithholdingPayment:trigger=>openAccountingWithholdingPayment(trigger,'tabGuide')});
             markAccountingGuideQueries(root);
             accountingGuideScope=scope;
@@ -6181,7 +6182,7 @@ async function buildAccountingWithholdingTaxState(doc,lookups) {
     let instructorNational=0,instructorLocal=0;
     if(instructor||instructorType){
         const valid=instructor?.paid_month===paymentMonth&&Array.isArray(instructor.proofs)&&instructor.proofs.length>0
-            &&instructor.count===instructor.proofs.length
+            &&instructor.count===instructor.proofs.length&&new Set(instructor.proofs).size===instructor.count
             &&[instructor.national,instructor.local].every(v=>Number.isSafeInteger(v)&&v>=0)
             &&instructor.national+instructor.local>0;
         if(!valid||(!instructorType&&!snapshot))return {error:new Error('저장된 강사비 원천세 근거를 확인하지 못했습니다.'),data:null};
@@ -6195,8 +6196,11 @@ async function buildAccountingWithholdingTaxState(doc,lookups) {
     }
 
     if (snapshot) {
-        const nationalAmount = Math.max(0, Math.round(Number(snapshot.actual_national_tax || 0)))+instructorNational;
-        const localAmount = Math.max(0, Math.round(Number(snapshot.actual_local_tax || 0)))+instructorLocal;
+        const wageTax=[snapshot.actual_national_tax,snapshot.actual_local_tax];
+        if(!wageTax.every(v=>['number','string'].includes(typeof v)&&/^\d+$/.test(String(v))&&Number.isSafeInteger(Number(v))))
+            return {error:new Error('저장된 급여 국세·지방세를 확인해 주세요.'),data:null};
+        const nationalAmount=Number(wageTax[0])+instructorNational;
+        const localAmount=Number(wageTax[1])+instructorLocal;
         const filingMonth = normalizeAccountingYm(snapshot.filing_month);
         const salaryMonth = normalizeAccountingYm(snapshot.salary_month);
         const dueDate = String(snapshot.due_date || '').trim();
@@ -6227,10 +6231,12 @@ async function buildAccountingWithholdingTaxState(doc,lookups) {
         if(result.error||!Array.isArray(result.data)||owner!==myInfo)throw result.error||Error(label+'을 확인하지 못했습니다.');
         return result.data;
     });
-    const salaryDocs=await readRows('withholding:salary-docs','원천세 급여 결재',()=>_supabase
+    const salaryDocs=await readRows('withholding:salary-docs:'+salaryMonth,'원천세 급여 결재',()=>_supabase
         .from('ref_approval').select('id,status,salary_ledger_snapshot,created_at')
         .eq('coop_id',coopId).eq('doc_type','지출결의(급여)')
-        .in('status',['완료','실물결재완료']).order('created_at',{ascending:false}).limit(60));
+        .in('status',['완료','실물결재완료'])
+        .or(`salary_ledger_snapshot->>year_month.eq.${salaryMonth},salary_ledger_snapshot->state->>yearMonth.eq.${salaryMonth}`)
+        .order('created_at',{ascending:false}).limit(2));
     const sourceDoc = salaryDocs.find((row) => {
         const sourceMonth = normalizeAccountingYm(row?.salary_ledger_snapshot?.year_month || row?.salary_ledger_snapshot?.state?.yearMonth);
         return sourceMonth === salaryMonth && Array.isArray(row?.salary_ledger_snapshot?.state?.rows);

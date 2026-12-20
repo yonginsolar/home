@@ -1,4 +1,4 @@
-/* 신고·결산 매뉴얼 1.4.15. 신고 완료 후 보호된 납부 안내를 연결한다. */
+/* 신고·결산 매뉴얼 1.4.17. 지급월별 급여·강사비와 완료 결재를 구분한다. */
 (function (host) {
     'use strict';
     const completed = ['완료', '실물결재완료'];
@@ -52,11 +52,14 @@
             if (row.Account !== '보통예금' || row.Date < start || row.Date >= end) throw new Error('PAYMENT_SCOPE');
             const match = String(row.Trans_ID).match(/^APR-(\d+)$/);
             if (!match) continue;
-            const credit = amount(row.Credit);
-            if (credit <= 0) continue;
-            const p = payments.get(match[1]) || {credit:0, dates:new Set()};
-            p.credit = sum(p.credit, credit); p.dates.add(row.Date); payments.set(match[1], p);
+            const credit = amount(row.Credit), debit = amount(row.Debit, true);
+            if (credit < 0 || debit < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(row.Date)) throw new Error('PAYMENT_SCOPE');
+            if (!credit && !debit) continue;
+            const p = payments.get(match[1]) || {credit:0, debit:0, dates:new Set()};
+            p.credit = sum(p.credit, credit); p.debit = sum(p.debit, debit);
+            p.dates.add(row.Date); payments.set(match[1], p);
         }
+        const retirements = [];
         const sources = [], seen = new Set(), employeeIds = new Set();
         let hasAdjustments=false, grossKnown=true;
         const totals = {gross:0, income:0, local:0, adjustmentIncome:0, adjustmentLocal:0};
@@ -65,7 +68,16 @@
             const id = String(doc.id), p = payments.get(id);
             if (!p || seen.has(id)) continue;
             seen.add(id);
-            if (doc.doc_type !== '지출결의(급여)' || !completed.includes(doc.status)) continue;
+            if (!completed.includes(doc.status)) continue;
+            if (doc.retirement || doc.expense_snapshot?.retirement_rev) {
+                if (p.credit > p.debit) retirements.push(id);
+                continue;
+            }
+            if (doc.doc_type !== '지출결의(급여)') continue;
+            if (p.debit || !p.credit) {
+                warnings.add('급여 전표에 반환·정정 입금이 있어 제외했습니다. 실제 지급 내역을 확인해 주세요.');
+                continue;
+            }
             const snap = doc.salary_ledger_snapshot;
             const rows = snap?.state?.rows;
             const salaryMonth = String(snap?.year_month || snap?.state?.yearMonth || '');
@@ -106,26 +118,39 @@
             sources.push({approvalId:id,title:doc.title || '급여 지출결의', salaryMonth, dates:[...p.dates].sort(), count:rows.length, ...t});
         }
         if ([...payments.keys()].some(id => !seen.has(id))) warnings.add('일부 지급 전표의 결재 원문을 조회하지 못했습니다. 급여 누락 여부와 열람 권한을 확인해 주세요.');
-        const confirmed = [];
+        const confirmed = [], notes = new Set(), included = new Set(), proofIds = new Set();
         for (const doc of taxDocs) {
             if (doc.coop_id !== coopId) throw new Error('TENANT_MISMATCH');
             if (!completed.includes(doc.status)) continue;
-            const t = doc.expense_snapshot?.withholding_tax;
-            if (!t || t.payment_month !== month || t.payment_confirmed !== true) continue;
+            const t = doc.expense_snapshot?.withholding_tax, i = doc.expense_snapshot?.instructor_tax;
+            if (t?.payment_month !== month && i?.paid_month !== month) continue;
+            if (doc.id!=null && included.has(String(doc.id))) continue;
+            included.add(String(doc.id));
             try {
-                const national = amount(t.actual_national_tax), local = amount(t.actual_local_tax);
-                const i=doc.expense_snapshot.instructor_tax;
-                const extra=i?sum(amount(i.national),amount(i.local)):0;
-                if (i&&(i.paid_month!==month||!Array.isArray(i.proofs)||i.count!==i.proofs.length||i.count<1||
-                    amount(i.national)<0||amount(i.local)<0||extra<=0))throw new Error('AMOUNT_INVALID');
-                if (national < 0 || local < 0 || sum(sum(national,local),extra) !== amount(doc.amount)) throw new Error('AMOUNT_INVALID');
-                confirmed.push({title:doc.title || '원천세 지출결의', national, local});
-            } catch (_) { warnings.add('원천세 결재의 국세·지방세 합계가 맞지 않습니다. 신고서와 결재를 확인해 주세요.'); }
+                if (t && (t.payment_confirmed !== true || t.payment_month !== month ||
+                    (t.salary_month && t.salary_month!==previousMonth(new Date(month+'-01T00:00:00Z'))) ||
+                    (t.filing_month && t.filing_month!==period(month).next))) throw Error('TAX_MONTH');
+                const wages = t ? amount(t.actual_national_tax) : 0, wageLocal = t ? amount(t.actual_local_tax) : 0;
+                const fee = i ? amount(i.national) : 0, feeLocal = i ? amount(i.local) : 0;
+                if (i && (i.paid_month !== month || !Array.isArray(i.proofs) || i.count !== i.proofs.length ||
+                    i.count < 1 || fee+feeLocal<=0 || new Set(i.proofs).size!==i.count ||
+                    i.proofs.some(k=>typeof k!=='string'||!k||proofIds.has(k)))) throw Error('TAX_PROOFS');
+                if ((!t && doc.doc_type !== '강사비 원천세 결의') || (t && doc.doc_type === '강사비 원천세 결의')) throw Error('TAX_TYPE');
+                const national=sum(wages,fee), local=sum(wageLocal,feeLocal);
+                if ([wages,wageLocal,fee,feeLocal].some(x=>x<0) || sum(national,local)!==amount(doc.amount) || national+local<=0)
+                    throw Error('TAX_SUM');
+                if(i)for(const proof of i.proofs)proofIds.add(proof);
+                const source=t?.source_salary_approval_id;
+                const stale=!!source&&t.source_payment_posted!==false&&!sources.some(s=>s.approvalId===String(source)&&(!t.salary_month||s.salaryMonth===t.salary_month));
+                if(stale)notes.add('정정 확인 필요 · 완료 결재의 근거 급여와 지급 전표가 일치하지 않습니다.');
+                if(t?.source_payment_posted===false&&!sources.length)notes.add('직접 지급 확인한 급여입니다. 지급 내역을 별도로 대조해 주세요.');
+                confirmed.push({title:doc.title || doc.doc_no || '원천세 지출결의', national, local, payroll:!!t, fee, feeLocal, stale});
+            } catch (_) { notes.add('정정 확인 필요 · 원천세 결재의 중복·금액·지급월을 확인해 주세요.'); }
         }
-        if (confirmed.length > 1) warnings.add('같은 지급월의 원천세 완료 결재가 여러 건입니다. 중복·분할 여부를 확인하기 전에는 합산하지 마세요.');
+        if (confirmed.filter(c=>c.payroll).length > 1) notes.add('같은 지급월의 급여 원천세 완료 결재가 여러 건입니다. 중복·분할 여부를 확인해 주세요.');
         if (hasAdjustments) warnings.add('급여 세액 정산이 있습니다. 연말정산·중도퇴사·환급 내역을 구분하고 간이세액(A01)은 정산과 별도로 확인하세요.');
         if (new Set(sources.map(s => s.salaryMonth)).size > 1) warnings.add('여러 귀속월의 급여가 함께 지급됐습니다. 홈택스의 귀속연월 입력 기준을 확인해 주세요.');
-        return {month, sources, totals, reportableGross:grossKnown&&sources.length?totals.gross:null, employeeCount:warnings.has('직원 연결 정보가 없는 급여가 있어 인원 합계는 확인이 필요합니다.') ? null : employeeIds.size, confirmed, warnings:[...warnings]};
+        return {month, sources, totals, reportableGross:grossKnown&&sources.length?totals.gross:null, employeeCount:warnings.has('직원 연결 정보가 없는 급여가 있어 인원 합계는 확인이 필요합니다.') ? null : employeeIds.size, confirmed, retirements, notes:[...notes], warnings:[...warnings]};
     }
     function withSignal(query, signal) {
         if (signal?.aborted) throw new Error('READ_CANCELLED');
@@ -146,21 +171,26 @@
     async function load(client, coopId, month, signal) {
         if (!client || !/^[a-f0-9-]{36}$/i.test(String(coopId || ''))) throw new Error('COOP_REQUIRED');
         const p = period(month);
-        const journals = await allPages(() => client.from('ac_journal')
-            .select('coop_id,Trans_ID,Date,Account,Credit').eq('coop_id',coopId)
-            .eq('Account','보통예금').gt('Credit',0).gte('Date',p.start).lt('Date',p.end)
-            .order('Trans_ID').order('Date').order('Credit'),signal);
+        const [journals,taxDocs] = await Promise.all([
+            allPages(() => client.from('ac_journal')
+                .select('coop_id,Trans_ID,Date,Account,Credit,Debit').eq('coop_id',coopId)
+                .eq('Account','보통예금').like('Trans_ID','APR-%').gte('Date',p.start).lt('Date',p.end)
+                .order('Trans_ID').order('Date').order('Credit').order('Debit'),signal),
+            allPages(() => client.from('ref_approval')
+                .select('id,coop_id,doc_no,doc_type,status,amount,wages:expense_snapshot->withholding_tax,fees:expense_snapshot->instructor_tax')
+                .eq('coop_id',coopId).in('status',completed)
+                .or('expense_snapshot->withholding_tax->>payment_month.eq.'+month+',expense_snapshot->instructor_tax->>paid_month.eq.'+month)
+                .order('id'),signal)
+        ]);
         const ids = [...new Set(journals.map(r => String(r.Trans_ID).match(/^APR-(\d+)$/)?.[1]).filter(Boolean))];
         const docs = [];
         for (let i = 0; i < ids.length; i += 100) {
             docs.push(...await allPages(() => client.from('ref_approval')
-                .select('id,coop_id,title,doc_type,status,salary_ledger_snapshot').eq('coop_id',coopId)
+                .select('id,coop_id,title,doc_type,status,salary_ledger_snapshot,retirement:expense_snapshot->>retirement_rev').eq('coop_id',coopId)
                 .in('id',ids.slice(i,i+100)).order('id'),signal));
         }
-        const taxDocs = await allPages(() => client.from('ref_approval')
-            .select('id,coop_id,title,status,amount,expense_snapshot').eq('coop_id',coopId)
-            .in('status',completed).contains('expense_snapshot',{withholding_tax:{payment_month:month}}).order('id'),signal);
-        return analyze(month,coopId,journals,docs,taxDocs);
+        return analyze(month,coopId,journals,docs,taxDocs.map(d=>({...d,
+            expense_snapshot:d.expense_snapshot || {withholding_tax:d.wages,instructor_tax:d.fees}})));
     }
     async function loadA01(client,coopId,month,signal) {
         const model=await load(client,coopId,month,signal), p=period(month);
@@ -170,16 +200,14 @@
         // Check just these approvals, without changing the existing ledger totals.
         try {
             for(let i=0;i<ids.length;i+=100){
-                const batch=ids.slice(i,i+100), scoped=async edge=>{
-                    let q=client.from('ac_journal').select('coop_id,Trans_ID,Date').eq('coop_id',coopId)
-                        .eq('Account','보통예금').in('Trans_ID',batch).gt('Credit',0);
-                    q=edge==='before'?q.lt('Date',p.start):q.gte('Date',p.end);
-                    const {data,error}=await withSignal(q.range(0,0),signal);
-                    if(signal?.aborted||error||!Array.isArray(data)||data.some(x=>x.coop_id!==coopId||!batch.includes(x.Trans_ID)
-                        ||!/^\d{4}-\d{2}-\d{2}$/.test(x.Date) || !(edge==='before'?x.Date<p.start:x.Date>=p.end))) throw Error('READ_FAILED');
-                    return data.length>0;
-                };
-                if(await scoped('before') || await scoped('after')){
+                const batch=ids.slice(i,i+100);
+                const q=client.from('ac_journal').select('coop_id,Trans_ID,Date').eq('coop_id',coopId)
+                    .eq('Account','보통예금').in('Trans_ID',batch)
+                    .or('Date.lt.'+p.start+',Date.gte.'+p.end);
+                const {data,error}=await withSignal(q.range(0,0),signal);
+                if(signal?.aborted||error||!Array.isArray(data)||data.some(x=>x.coop_id!==coopId||!batch.includes(x.Trans_ID)
+                    ||!/^\d{4}-\d{2}-\d{2}$/.test(x.Date) || (x.Date>=p.start&&x.Date<p.end))) throw Error('READ_FAILED');
+                if(data.length){
                     model.warnings.push('같은 급여 결재에 다른 지급월의 전표가 연결되어 있습니다. 통장과 지급 일정을 다시 확인해 주세요.');break;
                 }
             }
@@ -280,7 +308,7 @@
         ["12-withholding-tax-due-review.png",1142,489,"withholding-tax-due",[[570.5,306,544,30,552,321],[570.5,346,544,30,552,361],[1013.3,424,122.2,50,998,449]]],
         ["13-withholding-submission.png",1142,731,"withholding-submission",[[609.2,559.3,165.3,35,592,577],[641.4,648.3,174.1,50,625,674]]]
     ];
-    const inlinePayMarkup='<button type="button" class="ag-screen-action" data-ag-pay-inline aria-expanded="false" aria-controls="agInlinePay">ERP 값 확인</button><div id="agInlinePay" class="ag-inline-pay" data-ag-pay-inline-host hidden><div class="ag-loader"><label for="agPaymentMonth">급여 지급월</label><input type="month" id="agPaymentMonth"><button type="button" id="agLoad" class="btn btn-primary">조회</button></div><div id="agResult" aria-live="polite"></div></div>';
+    const inlinePayMarkup='<button type="button" class="ag-screen-action" data-ag-pay-inline aria-expanded="false" aria-controls="agInlinePay">ERP 값 확인</button><div id="agInlinePay" class="ag-inline-pay" data-ag-pay-inline-host hidden><div class="ag-loader"><label for="agPaymentMonth">지급월</label><input type="month" id="agPaymentMonth"><button type="button" id="agLoad" class="btn btn-primary">조회</button></div><div id="agResult" aria-live="polite"></div></div>';
     function withholdingContext(step,title,actions,intro='',note='',after='') {
         const [file,width,height,slot,points]=withholdingShots[step-1];
         const x=px=>`${(100*px/width).toFixed(4)}%`, y=px=>`${(100*px/height).toFixed(4)}%`;
@@ -308,7 +336,7 @@
             withholdingContext(12,"납부세액 대조와 작성완료",[`<b>⑩ 소득세(가산세 포함)</b>는 홈택스 자동 표시값입니다. 신고서와 대조합니다.`,`<b>⑪ 농어촌특별세</b>도 홈택스 자동 표시값입니다. 별도로 입력하지 않습니다.`,`최종 납부·환급 금액까지 대조하고 <b>작성완료</b>를 눌러 검증합니다. 작성완료는 제출이 아닙니다.`],``,"",`<p>A01을 비워 전 항목이 0이면 검증 오류가 날 수 있으니 실제 증빙과 입력값을 다시 확인하세요.</p>`),
             withholdingContext(13,"신고서 제출 전 마지막 검토",[`본인 자료의 귀속·지급연월과 세액을 확인한 뒤 정식으로 제출할 때만 <b>이에 동의합니다</b>를 선택합니다.`,`신고서를 제출할 담당자만 <b>신고서 제출하기</b>를 누릅니다.`]),
             ['신고 완료 후 위택스 이동·납부', '<p>신고를 제출한 뒤에는 신고내역에서 위택스로 이동해 <b>지방소득세를 먼저 신고·납부</b>합니다. 그 다음 홈택스에서 원천세(국세)를 납부합니다.</p><p><button type="button" class="ag-screen-action" data-ag-withholding-payment>원천세·지방소득세 납부 안내</button></p><p>일반적인 매월 신고는 지급월의 다음 달 10일까지입니다. 휴일·기한 연장·반기납부 등은 실제 신고 안내의 기한을 확인하세요.</p>'],
-            ['위택스에서 지방소득세 특별징수', `<p>${link('https://www.wetax.go.kr','위택스')}의 <b>지방소득세 → 특별징수</b>에서 해당 국세 신고와 같은 귀속·지급연월 및 관할을 확인하세요.</p><dl class="ag-fields"><dt>⑦ 근로소득 · 인원</dt><dd>동일 신고의 해당 관할 근로소득 인원. A01만 있으면 확인한 A01 ④를 사용합니다.</dd><dt>⑦ 근로소득 · 과세표준</dt><dd>확정된 근로소득의 국세 원천징수 기준액. A01만 있는 신고라면 확인한 A01 ⑥입니다.</dd><dt>⑦ 근로소득 · 지방소득세</dt><dd>급여대장의 지방소득세 공제 합계. 국세 납부 총액에 일괄 비율을 곱하지 말고, 직원별 세액·가감세액·환급을 해당 신고와 대조하세요.</dd></dl>${screenPending('위택스 지방소득세 특별징수의 근로소득 입력칸')}<p>${link('https://www.law.go.kr/flDownload.do?bylClsCd=110202&flSeq=157508863&gubun=','지방소득세 특별징수 납부서')}</p><button type="button" class="ag-screen-action" data-ag-local-pay>한 관할 전체 신고값 보기</button><span role="status" data-ag-local-status></span>${fieldSlots(localPaySlots,'위택스 · 확인한 단일 관할 입력칸')}`],
+            ['위택스에서 지방소득세 특별징수', `<p>${link('https://www.wetax.go.kr','위택스')}의 <b>지방소득세 → 특별징수</b>에서 해당 국세 신고와 같은 귀속·지급연월 및 관할을 확인하세요.</p><dl class="ag-fields"><dt>⑦ 근로소득 · 인원</dt><dd>동일 신고의 해당 관할 근로소득 인원. A01만 있으면 확인한 A01 ④를 사용합니다.</dd><dt>⑦ 근로소득 · 과세표준</dt><dd>확정된 근로소득의 국세 원천징수 기준액. A01만 있는 신고라면 확인한 A01 ⑥입니다.</dd><dt>⑦ 근로소득 · 지방소득세</dt><dd>급여대장의 지방소득세 공제 합계. 국세 납부 총액에 일괄 비율을 곱하지 말고, 직원별 세액·가감세액·환급을 해당 신고와 대조하세요.</dd></dl>${screenPending('위택스 지방소득세 특별징수의 근로소득 입력칸')}<p>${link('https://www.law.go.kr/flDownload.do?bylClsCd=110202&flSeq=157508863&gubun=','지방소득세 특별징수 납부서')}</p><button type="button" class="ag-screen-action" data-ag-local-pay>한 관할 전체 신고값 보기</button><div role="status" data-ag-local-status></div>${fieldSlots(localPaySlots,'위택스 · 확인한 단일 관할 입력칸')}`],
             ['간이지급명세서·연간 지급명세서 확인', `<p>원천세 신고와 별도로 홈택스 <b>지급명세·자료·공익법인 → 일용·간이지급명세서</b>에서 <b>간이지급명세서(근로소득)</b>를 선택해 직원별 자료를 제출하세요. 상용근로소득은 2026년 지급분까지 반기별, 2027년 1월 지급분부터 월별 제출입니다. 일용·사업·기타소득은 각자 다른 제출 경로와 기한을 확인합니다.</p><p>연간 지급명세서도 해당 연도 안내와 제출 내역을 별도로 확인하세요. ${link('https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?cntntsId=239032&mi=40678','국세청 간이지급명세서 제출 안내')}</p>`],
             ['ERP에 납부 증빙과 실제 납부일 기록', '<p><b>전자결재 → 지출결의 → 원천세</b>에서 국세·지방세를 구분해 확인하고 신고서·납부서를 첨부하세요. 이미 납부했다면 선지출과 실제 납부일을 입력합니다. 결재 완료 후 회계의 <b>자동연동</b> 탭에서 <b>전자결재 연동 → 실행</b>을 눌러 전표를 반영합니다.</p><p>신고서 제출, 실제 납부, 결재 승인, 회계 반영은 서로 다른 단계입니다. 이전에 입력한 전표가 있는지도 확인해 중복 반영하지 마세요.</p>']
         ],
@@ -329,10 +357,64 @@
             ['마감·보관', '<p>결산 검토와 필요한 수정을 반영한 뒤 <b>자동연동 → 연말결산(손익마감) → 실행</b>에서 연도와 마감 금액을 확인합니다. 최종 신고 후 추가 조정이 필요하면 기존 마감·재개방 절차를 이용하고 변경 근거를 남기세요.</p><p>최종 장부, 재무제표, 신고서·접수증과 증빙을 함께 보관합니다. ERP 마감은 홈택스 신고 완료나 총회 승인 그 자체가 아닙니다.</p>']
         ]
     };
+    // The same month and verified ledger rows as the statement CSV. Retain totals only.
+    async function feeTotals(client,month,signal) {
+        try {
+            const {data,error}=await withSignal(client.rpc('erp_instructor_statement',{
+                p_year:Number(month.slice(0,4)),p_month:Number(month.slice(5)),p_summary:false
+            }),signal);
+            if(error||!Array.isArray(data?.rows)||!Array.isArray(data.review))throw Error('FEES');
+            const totals=new Map();
+            let national=0,local=0;
+            for(const x of data.rows){
+                const label=x.rate==='8.8'?'기타소득':x.rate==='3.3'?'사업소득':'';
+                const gross=amount(x.gross),n=amount(x.national_tax),l=amount(x.local_tax),net=amount(x.net);
+                if(!label||!x.paid_on?.startsWith(month+'-')||!['open','done','none'].includes(x.claim)
+                    || gross!==sum(net,sum(n,l))||Math.min(net,n,l)<0||gross<=0)throw Error('FEES');
+                const t=totals.get(label)||{label,gross:0,national:0,local:0,pending:0,unclaimed:0};
+                if(x.claim==='open')t.pending=sum(t.pending,sum(n,l));
+                if(x.claim==='none')t.unclaimed=sum(t.unclaimed,sum(n,l));
+                t.gross=sum(t.gross,gross);t.national=sum(t.national,n);t.local=sum(t.local,l);
+                totals.set(label,t);
+                if(x.claim==='done'){national=sum(national,n);local=sum(local,l);}
+            }
+            return {groups:[...totals.values()],national,local,review:data.review.length};
+        }catch(e){if(signal?.aborted)throw e;return {failed:true};}
+    }
+    async function loadFiling(client,coopId,month,signal,includeFees) {
+        period(month);
+        const [model,fees]=await Promise.all([loadA01(client,coopId,month,signal),
+            includeFees?feeTotals(client,month,signal):null]);
+        model.fees=fees;
+        if(fees?.failed)model.notes.push('강사비 지급 내역을 확인하지 못했습니다. 다시 조회해 주세요.');
+        else if(fees){
+            if(fees.review)model.notes.push('정정 확인 필요 · 강사비 지급 '+fees.review+'건은 지급 합계에서 제외했습니다.');
+            const done=model.confirmed.reduce((t,v)=>[sum(t[0],v.fee),sum(t[1],v.feeLocal)],[0,0]);
+            if(fees.national!==done[0]||fees.local!==done[1]){
+                model.notes.push('정정 확인 필요 · 강사비 지급 전표와 원천세 완료 결재가 일치하지 않습니다.');
+                for(const x of model.confirmed)if(x.fee||x.feeLocal)x.stale=true;
+            }
+        }
+        return model;
+    }
+    function otherIncome(model,local=false) {
+        const groups=model.fees?.groups||[];
+        const amounts=groups.map(g=>'<p><b>강사비 · '+g.label+'</b> '+(local?'':'총지급 '+money(g.gross)+' · ')+
+            '소득세 '+money(g.national)+' · 지방소득세 '+money(g.local)+
+            (local?'':(g.pending?'<br>이 중 결재 진행 중 '+money(g.pending):'')+
+            (g.unclaimed?'<br>이 중 미결재 '+money(g.unclaimed):''))+'</p>').join('');
+        const retirement=model.retirements?.length?'<p class="ag-notice">퇴직급여 지급 전표 '+model.retirements.length+
+            '건 · 퇴직소득 원천징수영수증에서 소득세와 지방소득세를 별도로 확인해 주세요.</p>':'';
+        const notes=(model.notes||[]).map(s=>'<p class="ag-notice">'+esc(s)+'</p>').join('');
+        return amounts+retirement+notes;
+    }
     function resultHtml(model) {
-        const problem=model.warnings[0]||(!model.sources.length?'이 지급월의 급여 지급 전표를 확인해 주세요.':'');
-        const confirmed=model.confirmed.length?`<div class="ag-confirmed"><strong>원천세 완료 결재 · 참고</strong>${model.confirmed.map(t=>`<p>${model.confirmed.length>1?esc(t.title)+' · ':''}국세 <b>${money(t.national)}</b> · 지방세 <b>${money(t.local)}</b></p>`).join('')}</div>`:'';
-        return (problem?`<p class="ag-notice">${esc(problem)}</p>`:'')+confirmed;
+        const extra=otherIncome(model);
+        const problem=model.warnings[0]||(!model.sources.length&&!extra&&!model.confirmed.length?'이 지급월의 급여 지급 전표를 확인해 주세요.':'');
+        const confirmed=model.confirmed.length?'<div class="ag-confirmed"><strong>원천세 완료 결재 · 참고</strong>'+
+            model.confirmed.map(t=>'<p>'+(t.stale?'정정 확인 필요 · ':'')+(t.payroll?(t.fee||t.feeLocal?'급여 + 강사비':'급여'):'강사비')+
+                (model.confirmed.length>1?' · '+esc(t.title):'')+' · 국세 <b>'+money(t.national)+'</b> · 지방세 <b>'+money(t.local)+'</b></p>').join('')+'</div>':'';
+        return (problem?'<p class="ag-notice">'+esc(problem)+'</p>':'')+extra+confirmed;
     }
     const withholdingPosition=(i,list)=>i<withholdingShots.length
         ?`홈택스 화면 ${i+1} / ${withholdingShots.length}`
@@ -442,11 +524,11 @@
         });
         return {clear};
     }
-    function mount({root, client, coopId, active=()=>true, initialVat='', openWithholdingPayment}) {
+    function mount({root, client, coopId, active=()=>true, initialVat='', includeFees=false, openWithholdingPayment}) {
         if (!root || root.dataset.mounted === '1') return null;
         root.dataset.mounted='1';
         root.innerHTML = `<header class="ag-heading"><div><p class="ag-eyebrow">회계 실무 안내</p><h3>신고·결산 매뉴얼</h3><p class="ag-intro" data-ag-intro></p></div><p class="ag-field-source">공식 서식 확인: 2026. 11. 19.</p></header><div class="ag-topics" role="group" aria-label="회계 안내 선택"><button type="button" data-topic="withholding" aria-pressed="true">원천세</button><button type="button" data-topic="vat" aria-pressed="false">부가가치세</button><button type="button" data-topic="closing" aria-pressed="false">연말결산</button><button type="button" data-topic="smarta" aria-pressed="false">법인세</button></div><div id="agSteps"></div>`;
-        const introductions={withholding:'급여 지급월 확인부터 원천세 신고와 증빙 정리까지',vat:'부가가치세 신고 순서, 법인카드 공제 확인, 부가세의 기본 개념',closing:'장부와 결산보고서를 대조하고 마감 자료를 정리하는 순서',smarta:'결산 자료를 준비하고 Smart A에서 법인세 신고를 확인하는 순서'};
+        const introductions={withholding:'지급월별 원천세 확인부터 신고와 증빙 정리까지',vat:'부가가치세 신고 순서, 법인카드 공제 확인, 부가세의 기본 개념',closing:'장부와 결산보고서를 대조하고 마감 자료를 정리하는 순서',smarta:'결산 자료를 준비하고 Smart A에서 법인세 신고를 확인하는 순서'};
         let selected='', read=null, payroll=null, loadSmarta=null, visit=0, revealStep=null, selectVat=null, resumeVat=null;
         const choices=root.querySelector('#agSteps'), remembered=new Map();
         const liveCopies=new WeakMap();
@@ -620,7 +702,7 @@
                         if(open&&!payroll&&input.value&&!loadButton.disabled)loadButton.click();
                     });
                     input.value=previousMonth();
-                    read=bindRead({input,button:loadButton,out:q('#agResult'),active:current,load:(m,_,s)=>loadA01(client,coopId,m,s),render:resultHtml,onReset:resetPayroll,
+                    read=bindRead({input,button:loadButton,out:q('#agResult'),active:current,load:(m,_,s)=>loadFiling(client,coopId,m,s,includeFees),render:resultHtml,onReset:resetPayroll,
                         onResult:model=>{payroll=model;showPayValues(model);if(inPlace.hidden)setOpen(false);},
                         loading:'불러오는 중…', changed:'',
                         error:e=>e.message==='MONTH_REQUIRED'?'지급월을 선택해 주세요.':e.message==='RESULT_TOO_LARGE'?'조회 범위를 확인해 주세요.':generic(e)});
@@ -730,8 +812,11 @@
             if(tab&&root.contains(tab)){draw(tab.dataset.topic);return;}
             const localButton=event.target.closest('[data-ag-local-pay]');
             if(localButton&&choices.contains(localButton)&&!localButton.closest('[data-ag-flow-panel]')?.hidden){
-                if(payrollCurrent(payroll)&&buildWithholdingFields(payroll)){
-                    showPayValues(payroll,true);localButton.nextElementSibling.textContent='';
+                if(payrollCurrent(payroll)){
+                    const filled=buildWithholdingFields(payroll);
+                    if(filled)showPayValues(payroll,true);
+                    const extra=otherIncome(payroll,true);
+                    localButton.nextElementSibling.innerHTML=(filled?'':'근로소득은 6페이지에서 지급 내역을 확인해 주세요.')+extra;
                 }else localButton.nextElementSibling.textContent='6페이지에서 ERP 값을 불러오세요.';
                 return;
             }
@@ -759,7 +844,7 @@
         if(['card','basics'].includes(initialVat))draw('vat',initialVat);else draw('withholding');
         return {leave,resume(){loadSmarta?.();resumeVat?.();},destroy(){leave();root.onclick=null;root.removeEventListener('keydown',moveTopicFocus);choices.removeEventListener('input',changedReview);root.ownerDocument.removeEventListener('visibilitychange',shown);delete root.dataset.mounted;root.replaceChildren();}};
     }
-    const api={version:'1.4.15',mount,load,loadA01,analyze,period,previousMonth,resultHtml,vatPeriod,analyzeVat,loadVat,vatResult,bindRead,buildWithholdingFields,buildVatFields,enteredWon};
+    const api={version:'1.4.17',mount,load,loadA01,loadFiling,analyze,period,previousMonth,resultHtml,vatPeriod,analyzeVat,loadVat,vatResult,bindRead,buildWithholdingFields,buildVatFields,enteredWon};
     if (typeof module !== 'undefined' && module.exports) module.exports=api;
     if (host) host.CoopAccountingGuide=api;
 })(typeof window !== 'undefined' ? window : null);
