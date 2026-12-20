@@ -254,7 +254,8 @@ const HOST_PROFILES=new Map([
   ['hcrec.kr',PROFILES.hwaseong],['www.hcrec.kr',PROFILES.hwaseong],['erp.hcrec.kr',PROFILES.hwaseongErp],
   ['ggenergy.coopco.kr',PROFILES.gyeonggiEnergy],['auth.coopco.kr',PROFILES.auth]
 ]);
-const PRIVATE_PREFIXES=['/erp','/membermanage','/auth_callback','/auth_broker','/guardian_consent','/vote','/minutes','/bak','/terms','/privacy'];
+const INSTRUCTOR_REGISTRATION='/instructor_register';
+const PRIVATE_PREFIXES=['/erp','/membermanage','/auth_callback','/auth_broker','/guardian_consent',INSTRUCTOR_REGISTRATION,'/vote','/minutes','/bak','/terms','/privacy'];
 
 // Old ERP bookmarks must land on existing app entry points, not on a generic
 // fallback. Auth/API callbacks and unrelated or unknown paths are not aliases.
@@ -501,6 +502,11 @@ function secureResponse(request,response){
   const privatePath=portal||noIndex(getProfile(url.hostname),url.hostname,url.pathname)||url.pathname.startsWith('/ai/');
   headers.set('Referrer-Policy',privatePath?'no-referrer':'strict-origin-when-cross-origin');
   if(url.protocol==='https:')headers.set('Strict-Transport-Security','max-age=86400');
+  // Keep automatic analytics scripts off the invitation form, including its .html alias.
+  if(cleanPath(url.pathname).toLowerCase()===INSTRUCTOR_REGISTRATION){
+    headers.set('Cache-Control','no-store, no-transform');
+    headers.set('X-Robots-Tag',NOINDEX);
+  }
   if((headers.get('Content-Type')||'').toLowerCase().includes('text/html')){
     const parents=privatePath?"'self'":
       "'self' "+[...HOST_PROFILES.keys()].filter(h=>h!=='auth.coopco.kr').map(h=>'https://'+h).join(' ');
