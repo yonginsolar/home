@@ -201,7 +201,13 @@
     }
     async function download() {
         const s=state,ticket=epoch;if(!current(s)||locked(s))return;
-        try {if(!await ensureAdminMemberSpreadsheetReady()||!current(s,ticket)||locked(s))return;const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(s.rows.map(r=>({'조합원ID':r.member_id,'금액':r.amount,'사유':r.reason,'확인할 내용':r.issue||''}))),'이용실적');XLSX.writeFile(wb,'이용실적_남은행.xlsx');}
+        try {
+            const [ready]=await Promise.all([ensureAdminMemberSpreadsheetReady(),window.AdminMemberAssets.ensureReviewPrivacy()]);
+            if(!ready||!current(s,ticket)||locked(s))return;
+            if(s.rows.some(row=>window.ErpExportPrivacy.restricted({id:row.member_id,reason:row.reason,issue:row.issue}))){
+                s.message='주민등록번호 또는 계좌번호가 있는 행은 원본 파일에서 수정해 주세요.';render();return;
+            }
+            const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(s.rows.map(r=>({'조합원ID':r.member_id,'금액':r.amount,'사유':r.reason,'확인할 내용':r.issue||''}))),'이용실적');XLSX.writeFile(wb,'이용실적_남은행.xlsx');}
         catch(_){if(current(s,ticket)){s.message='다운로드를 준비하지 못했습니다. 다시 시도해 주세요.';render();}}
     }
     const oldSwitch=switchTab;

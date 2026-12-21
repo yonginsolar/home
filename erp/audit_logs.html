@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.5
+Version: v1.2.6
 Change: 2026-12-15 - 작업 유형과 업무 영역을 서버에서 함께 분류.
 Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
 -->
@@ -17,7 +17,7 @@ Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.2.5 | audit_logs.html');</script>
+  <script>console.log('[Version] v1.2.6 | audit_logs.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -701,31 +701,42 @@ function appendAuditSimpleCells(row, created, actor, action, summary, source, di
   }
 }
 
-function exportCsv() {
+async function exportCsv() {
+  if (document.body.dataset.auditView !== 'detail' || !auditResultsMatchFilter()) return;
+  if (exportCsv.loading || document.hidden || window.frameElement?.hidden) return;
+  const source = cachedLogs, revision = auditReadSequence;
+  if (!window.ErpExportPrivacy) {
+      exportCsv.loading = true;
+      try {
+          await new Promise((resolve, reject) => {
+              const script = document.createElement('script');
+              const timeout = setTimeout(() => finish(false), 10000);
+              function finish(ok) {
+                  clearTimeout(timeout);
+                  script.onload = script.onerror = null;
+                  if (ok) resolve(); else { script.remove(); reject(); }
+              }
+              script.src = '/erp/export_privacy_v1.js?v=cf-346e766ef893e9b59e07ae59ceaedc7a';
+              script.integrity = 'sha384-8ytRYUZSOpUxwbOMPVdCzWT9ewOkocvBbeboHI87NQmS3Tp9MBAo8KtruO+xmUHI';
+              script.crossOrigin = 'anonymous';
+              script.onload = () => finish(!!window.ErpExportPrivacy);
+              script.onerror = () => finish(false);
+              document.head.append(script);
+          });
+      } catch {
+          return showAlert('다운로드 도구를 불러오지 못했습니다. 다시 시도해 주세요.');
+      } finally { exportCsv.loading = false; }
+  }
+  if (document.hidden || window.frameElement?.hidden || source !== cachedLogs || auditReadSequence !== revision) return;
+  const privacy = window.ErpExportPrivacy;
   if (document.body.dataset.auditView !== 'detail' || !auditResultsMatchFilter()) return;
   if (!cachedLogs || cachedLogs.length === 0) return showAlert("내보낼 데이터가 없습니다.");
   const headers = ['source','created_at','actor','action','summary','entity_type','entity_id','ip_address'];
-  const protectCsvCell = (value) => {
-    const str = String(value ?? '');
-    return /^[=+\-@]/.test(str) ? `'${str}` : str;
-  };
-  const rows = cachedLogs.map(r => [
-    protectCsvCell(r.source || ''),
-    protectCsvCell(r.created_at || ''),
-    protectCsvCell(r.actor || ''),
-    protectCsvCell(r.action || ''),
-    protectCsvCell(r.summary || ''),
-    protectCsvCell(r.entity_type || ''),
-    protectCsvCell(r.entity_id || ''),
-    protectCsvCell(r.ip_address || '')
-  ]);
-  const csvEscape = (val) => {
-    const str = String(val ?? '');
-    if (/[",\r\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
-    return str;
-  };
+  const rows = cachedLogs.map(r => headers.map(key =>
+    ['created_at','ip_address','entity_id'].includes(key) ? r[key] : privacy.clean(r[key], true)
+  ));
   const csv = [headers.join(',')]
-    .concat(rows.map(r => r.map(csvEscape).join(',')))
+    .concat(rows.map(r => r.map(privacy.cell).join(',')))
     .join('\n');
 
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

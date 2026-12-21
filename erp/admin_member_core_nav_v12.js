@@ -16284,8 +16284,17 @@ async function submitWithdrawalDeemedDividendTaxReview() {
     }
 }
 
+async function ensureDividendReviewTools(excel=false) {
+    try {
+        const [ready]=await Promise.all([excel ? ensureAdminMemberSpreadsheetReady() : true,window.AdminMemberAssets.ensureReviewPrivacy()]);
+        return ready;
+    } catch (_) {
+        myAlert('다운로드 도구를 불러오지 못했습니다. 다시 시도해 주세요.','error');
+        return false;
+    }
+}
 async function downloadWithdrawalDeemedDividendTaxLedgerXlsx() {
-    if (!(await ensureAdminMemberSpreadsheetReady())) return;
+    if (!(await ensureDividendReviewTools(true))) return;
     const rows = await fetchWithdrawalDeemedDividendReviews(false);
     if (!rows.length) return myAlert('내려받을 탈퇴 지분환급 의제배당 내역이 없습니다.', 'warning');
     const sheetRows = [
@@ -16293,7 +16302,7 @@ async function downloadWithdrawalDeemedDividendTaxLedgerXlsx() {
         ...rows.map((row) => [
             formatDividendExportDateValue(row.decision_meeting_date, ''),
             row.member_no || '',
-            row.member_name || '',
+            window.ErpExportPrivacy.clean(row.member_name, true),
             row.member_type || '',
             Math.trunc(Number(row.gross_return_amount || 0)),
             Math.trunc(Number(row.capital_refund_amount || 0)),
@@ -16302,7 +16311,7 @@ async function downloadWithdrawalDeemedDividendTaxLedgerXlsx() {
             Math.trunc(Number(row.local_tax_amount || 0)),
             Math.trunc(Number(row.net_payment_amount || 0)),
             row.tax_status || '',
-            row.tax_note || '',
+            window.ErpExportPrivacy.clean(row.tax_note, true),
             formatDividendExportDateValue(row.payment_date, '')
         ])
     ];
@@ -16331,7 +16340,7 @@ function formatDividendExportDateValue(value, fallback = '-') {
 } // End of formatDividendExportDateValue
 
 function sanitizeDividendExportFilePart(value, fallback = '배당') {
-    const normalized = String(value ?? '')
+    const normalized = window.ErpExportPrivacy.clean(value, true)
         .replace(/[\\/:*?"<>|]/g, ' ')
         .replace(/\s+/g, '_')
         .replace(/^_+|_+$/g, '')
@@ -16902,7 +16911,7 @@ async function downloadDividendBankTransferXlsx() {
     if (button) button.disabled = true;
     let loading = false;
     try {
-    if (!(await ensureAdminMemberSpreadsheetReady())) return;
+    if (!(await ensureDividendReviewTools(true))) return;
     if (!workflow.current(context)) return;
     const batchId = requireDividendExportBatchId();
     if (!batchId) return;
@@ -17307,7 +17316,7 @@ function getDividendTaxIdentifierReviewText(row) {
 async function downloadDividendTaxLedgerXlsx() {
     const workflow = window.DividendWorkflow, context = workflow?.context('export');
     if (!workflow?.current(context)) return;
-    if (!(await ensureAdminMemberSpreadsheetReady())) return;
+    if (!(await ensureDividendReviewTools(true))) return;
     if (!workflow.current(context)) return;
     const loaded = await loadDividendExportRows(true,'tax-summary');
     if (!loaded) return;
@@ -17327,7 +17336,7 @@ async function downloadDividendTaxLedgerXlsx() {
             formatDividendExportDateValue(row.payment_base_date, ''),
             formatDividendExportDateValue(row.payment_due_date, ''),
             row.member_no || '',
-            row.member_name || '',
+            window.ErpExportPrivacy.clean(row.member_name, true),
             getDividendTaxIdentifierReviewText(row),
             Math.trunc(normalizeDividendExportNumber(row.gross_amount)),
             Math.trunc(normalizeDividendExportNumber(row.income_tax_amount)),
@@ -17336,7 +17345,7 @@ async function downloadDividendTaxLedgerXlsx() {
             Math.trunc(normalizeDividendExportNumber(row.capital_dividend_gross)),
             Math.trunc(normalizeDividendExportNumber(row.usage_dividend_gross)),
             row.payment_status || '',
-            row.batch_title || '',
+            window.ErpExportPrivacy.clean(row.batch_title, true),
             ...dividendTaxClassCells(row)
         ])
     ];
@@ -17402,8 +17411,10 @@ function downloadDividendCsvFile(fileName, rows) {
 } // End of downloadDividendCsvFile
 
 async function downloadDividendHometaxPaymentStatementCsv() {
+    const workflow = window.DividendWorkflow, context = workflow?.context('export');
+    if (!workflow?.current(context) || !await ensureDividendReviewTools() || !workflow.current(context)) return;
     const loaded = await loadDividendExportRows(true,'tax');
-    if (!loaded) return;
+    if (!loaded || !workflow.current(context)) return;
 
     const taxRows = loaded.taxRows || [];
     if (!taxRows.length) {
@@ -17419,7 +17430,7 @@ async function downloadDividendHometaxPaymentStatementCsv() {
             formatDividendExportDateValue(row.payment_base_date, ''),
             '배당소득',
             row.member_no || '',
-            row.member_name || '',
+            window.ErpExportPrivacy.clean(row.member_name, true),
             getDividendTaxIdentifierReviewText(row),
             Math.trunc(normalizeDividendExportNumber(row.gross_amount)),
             Math.trunc(normalizeDividendExportNumber(row.income_tax_amount)),
@@ -17441,8 +17452,10 @@ async function downloadDividendHometaxPaymentStatementCsv() {
 } // End of downloadDividendHometaxPaymentStatementCsv
 
 async function downloadDividendWithholdingSummaryCsv() {
+    const workflow = window.DividendWorkflow, context = workflow?.context('export');
+    if (!workflow?.current(context) || !await ensureDividendReviewTools() || !workflow.current(context)) return;
     const loaded = await loadDividendExportRows(true,'summary');
-    if (!loaded) return;
+    if (!loaded || !workflow.current(context)) return;
 
     const summaryRows = loaded.withholdingSummaryRows || [];
     if (!summaryRows.length) {
@@ -17478,6 +17491,7 @@ async function downloadDividendTaxDateReviewCsv() {
     const batch={...getDividendExportSelectedBatch()};
     button.disabled=true;
     try {
+        if (!await ensureDividendReviewTools() || !workflow.current(context)) return;
         const rows=[];
         let previous='';
         while (workflow.current(context)) {
@@ -17497,7 +17511,7 @@ async function downloadDividendTaxDateReviewCsv() {
         if (!rows.length) return myAlert('이 회차에 지급간주 검토 대상이 없습니다.','warning');
         downloadDividendCsvFile(makeDividendExportFileName('지급간주_검토용','csv',batch),[
             ['조합원번호','성명','이체상태','지급예정일','실제 지급일','지급간주 검토일','세전배당','소득세','지방소득세'],
-            ...rows.map(row=>[row.member_no||'',row.member_name||'',
+            ...rows.map(row=>[row.member_no||'',window.ErpExportPrivacy.clean(row.member_name,true),
                 ({PAID:'지급 완료',FAILED:'지급 실패',HELD:'보류',READY:'지급 대기',FILE_EXPORTED:'이체 파일 생성',NOT_READY:'미지급'})[row.payment_status]||'미지급',
                 row.scheduled_payment_date||'',row.actual_payment_date||'',row.deemed_review_date||'',
                 Number(row.gross_amount),Number(row.income_tax_amount),Number(row.local_income_tax_amount)])

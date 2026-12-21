@@ -150,7 +150,7 @@
         "public_image_index.js":{src:new URL("../shared/public_image_index.js?v=20261012-1",document.baseURI).href,integrity:"sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA",loaded:true},
         "image_display.js":{src:new URL("../shared/image_display_v3.js?v=cf-8e18df14603ab6d2dfa2de8d2b655a5a",document.baseURI).href,integrity:"sha384-j0BiOpwxhGm8TCbQiBmcEGjpx6iqYpSiE4af9e0At6bFl07YOo4WydAAO73Zyy64",loaded:true},
         "dividend_workflow.js":{src:new URL("dividend_workflow_v20261208_3.js?v=20261208-dividend-zero-1",document.baseURI).href,integrity:"sha384-QuptO57tb2xdQxYZRFNNsnOsL4vX7ItB14uAyGeIa9Wmdmca4rnHNSGoUQxbGila",loaded:true},
-        "dividend_legacy_safety.js":{src:new URL("dividend_legacy_safety.js?v=1.0.2",document.baseURI).href,integrity:"sha384-Cc6gGADTKCTHS/hgV1vc7BaFptSY9wlIzlJHP4Lueym2Xd6Knye8o6QTH9LiXaH9",loaded:true},
+        "dividend_legacy_safety.js":{src:new URL("dividend_legacy_safety.js?v=cf-1e8cb7ad64aac94af77d6e25c2015741",document.baseURI).href,integrity:"sha384-KDf2V9rQRP7tofshhn0Jt1IQFPR3cbdNQukRuEkvvJAcqDMKBBt1ZRLX2pSs55BC",loaded:true},
         "dividend_policy.js":{src:new URL("dividend_policy.js?v=1.0.0",document.baseURI).href,integrity:"sha384-5IWika7+CSj08VLzNWnCBnva1BFcnkKLVPpGoEbZij3dMuYg19Jc7na6bNrdzZ4t",loaded:true},
         "dividend_next_action.js":{src:new URL("dividend_next_action.js?v=20261120-hwaseong-guide-1",document.baseURI).href,integrity:"sha384-gtOQC4xmB6vEYEBCvtfIDemyc9tZFpwxUn7DWU7PMTTvaC2lH5qQirzvJoDiQsFg",loaded:true},
         "member_notification_admin.css":{src:new URL("member_notification_admin.css?v=20261019-provider-1",document.baseURI).href,integrity:"sha384-n/vi014ZOEdQmaSPHomiJUMoFElR3ZV8NZfrPpPz1SDNbOezGyzoiQ9Sdx/A1F1Q",style:true},
@@ -200,6 +200,7 @@
             integrity:'sha384-/07TZ9/3570fdL5DnQ6Pi4Ke+hUk9O1AUM2zhxIoUqnJpRkgN+uqWd2UpbytN67A'},()=>root.CoopXlsxProtection?.version==='1.0.0');
         return root.CoopXlsxProtection;
     }
+    function ensureReviewPrivacy(){return ensureAsset('EXPORT_PRIVACY',{src:new URL('export_privacy_v1.js?v=cf-346e766ef893e9b59e07ae59ceaedc7a',document.baseURI).href,integrity:'sha384-8ytRYUZSOpUxwbOMPVdCzWT9ewOkocvBbeboHI87NQmS3Tp9MBAo8KtruO+xmUHI'},()=>root.ErpExportPrivacy?.version==='1.0.0');}
     function ensureSpreadsheet() { return ensureAsset('SPREADSHEET', spreadsheet, ready); }
     function ensureFeature(name) {
         const keys=groups[name];if(!Array.isArray(keys)||keys.some(key=>!deferred[key]))return Promise.reject(Error('MEMBER_FEATURE_UNKNOWN'));
@@ -298,7 +299,7 @@
             card.appendChild(retry);
         }
     }
-    root.AdminMemberAssets = Object.freeze({ ensureManagedActions, ensureProtectedXlsx, ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureWriteReceipt, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureFeature, ensureDashboard, ensureDashboardPresentation, ensureSite, ensureSiteLegal, showBootFailure });
+    root.AdminMemberAssets = Object.freeze({ ensureManagedActions, ensureReviewPrivacy, ensureProtectedXlsx, ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureWriteReceipt, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureFeature, ensureDashboard, ensureDashboardPresentation, ensureSite, ensureSiteLegal, showBootFailure });
     const params=new URLSearchParams(root.location.search);
     if((!params.has('scope')||params.get('scope')==='member_admin')&&(!params.has('tab')||params.get('tab')==='dashboard')&&!params.has('entry'))
         void ensureDashboard().catch(()=>{});

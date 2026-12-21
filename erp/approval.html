@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.227 | 퇴직급여 지급 및 원천세 연동 -->
+<!-- Version: v1.2.228 | 결재 이력 다운로드 개인정보 보호 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.227 | approval.html');</script>
+  <script>console.log('[Version] v1.2.228 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -21979,32 +21979,38 @@ function filterHistory(forceImmediate = false) {
     }, 250);
 }
 
-function exportHistoryCsv() {
+async function exportHistoryCsv() {
     if (!historyViewReady()) return;
-    const list = applyHistoryFilters(getActiveHistoryBaseList());
+    if (exportHistoryCsv.loading || document.hidden || window.frameElement?.hidden) return;
+    const source = getActiveHistoryBaseList();
+    if (!window.ErpExportPrivacy) {
+        exportHistoryCsv.loading = true;
+        try {
+            await loadApprovalFeatureScript('export_privacy_v1.js?v=cf-346e766ef893e9b59e07ae59ceaedc7a', 'sha384-8ytRYUZSOpUxwbOMPVdCzWT9ewOkocvBbeboHI87NQmS3Tp9MBAo8KtruO+xmUHI', () => !!window.ErpExportPrivacy);
+        } catch {
+            return showAlert('다운로드 도구를 불러오지 못했습니다. 다시 시도해 주세요.');
+        } finally { exportHistoryCsv.loading = false; }
+    }
+    const privacy = window.ErpExportPrivacy;
+    if (document.hidden || window.frameElement?.hidden || !historyViewReady() || source !== getActiveHistoryBaseList()) return;
+    const list = applyHistoryFilters(source);
     if (!list || list.length === 0) return showAlert("내보낼 데이터가 없습니다.");
 
-    const headers = ['id','doc_type','title','status','drafter_name','created_at','amount','current_approver','signed_doc_url'];
+    const headers = ['id','doc_type','title','status','drafter_name','created_at','amount','current_approver','has_signed_doc'];
     const rows = list.map(d => [
         d.id,
         formatApprovalDocTypeLabel(d || d.doc_type || ''),
-        d.title || '',
-        d.status || '',
-        d.drafter_name || '',
+        privacy.clean(d.title, true),
+        privacy.clean(d.status, true),
+        privacy.clean(d.drafter_name, true),
         d.created_at || '',
         d.amount || 0,
-        d.current_approver || '',
-        d.signed_doc_url || ''
+        privacy.clean(d.current_approver, true),
+        String(d.signed_doc_url || '').trim() ? 'Y' : 'N'
     ]);
 
-    const csvEscape = (val) => {
-        const str = String(val ?? '');
-        if (/[",\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
-        return str;
-    };
-
     const csv = [headers.join(',')]
-        .concat(rows.map(r => r.map(csvEscape).join(',')))
+        .concat(rows.map(r => r.map(privacy.cell).join(',')))
         .join('\n');
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

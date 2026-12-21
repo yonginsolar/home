@@ -1,4 +1,4 @@
-/* Integrated member/capital/bank workbook1.5.8. Original writers remain separately guarded. */
+/* Integrated member/capital/bank workbook1.5.8.1. Original writers remain separately guarded. */
 (function (root) {
   "use strict";
   const memberHeaders = [
@@ -1134,7 +1134,11 @@
           for(const row of rows){const bank=s.accountMembers?accountByRow.get(row['원본 행']):null;for(const h of ['은행명','계좌번호','예금주'])row[h]=bank?.[h]??'';if(bank){if(bank['계좌번호 원본확인'])row['계좌번호 원본확인']=bank['계좌번호 원본확인'];accountByRow.delete(bank.row_no);}}
           for(const bank of accountByRow.values()){const {row_no,...values}=bank;rows.push({...values,'이름':values['이름']||values['이름·단체명']||values['단체명'],'연락처':values['연락처']||values['전화번호'],'원본 행':row_no});}
         }
-        const sheet=X.utils.json_to_sheet(rows,{header:k==='members'?memberHeaders:paymentHeaders});if(k==='members')for(const [key,cell]of Object.entries(sheet))if(!key.startsWith('!'))cell.z='@';
+        if(rows.some(row=>root.ErpExportPrivacy.restricted(row))){
+          s.message='주민등록번호 또는 계좌번호가 있는 행은 원본 파일에서 수정해 주세요.';
+          render(false);return;
+        }
+        const sheet=X.utils.json_to_sheet(rows,{header:[...(k==='members'?memberHeaders:paymentHeaders)]});if(k==='members')for(const [key,cell]of Object.entries(sheet))if(!key.startsWith('!'))cell.z='@';
         X.utils.book_append_sheet(
           wb,
           sheet,
@@ -1181,7 +1185,7 @@
     return Object.freeze({ open, syncContext, hasDraft: () => !!(state?.dirty||bankController?.hasUnsaved()) });
   }
   root.MemberCapitalWorkbook = Object.freeze({
-    version: "1.5.8",
+    version: "1.5.8.1",
     create,
     parse,
     memberHeaders,

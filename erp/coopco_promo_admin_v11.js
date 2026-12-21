@@ -916,10 +916,10 @@
     const key=epoch,turn=appEpoch+1,id=selected;
     $('export').disabled=true;
     try{
-      await Promise.all([loadApplications(),script('/shared/vendor/xlsx-0.20.3.full.min.js?v=0.20.3','sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT')]);
+      await Promise.all([loadApplications(),script('/erp/export_privacy_v1.js?v=cf-346e766ef893e9b59e07ae59ceaedc7a','sha384-8ytRYUZSOpUxwbOMPVdCzWT9ewOkocvBbeboHI87NQmS3Tp9MBAo8KtruO+xmUHI'),script('/shared/vendor/xlsx-0.20.3.full.min.js?v=0.20.3','sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT')]);
       if(key!==epoch||turn!==appEpoch||tab!=='applications'||selected!==id||!apps.length)return;
       const x=window.XLSX,book=x.utils.book_new(),sheet=x.utils.aoa_to_sheet([columns,...apps.map(a=>{
-        const values=rowValues(a);values[5]=a.created_at?new Date(a.created_at):null;return values;
+        const values=rowValues(a).map(v=>window.ErpExportPrivacy.clean(v));values[5]=a.created_at?new Date(a.created_at):null;return values;
       })],{cellDates:true,dateNF:'yyyy-mm-dd hh:mm'});
       sheet['!cols']=[14,24,18,28,17,27,10].map(wch=>({wch}));
       x.utils.book_append_sheet(book,sheet,'신청자 명부');x.writeFile(book,'신청자 명부.xlsx');
