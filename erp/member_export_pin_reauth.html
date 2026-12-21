@@ -21,8 +21,7 @@
     });
     const {data:{user},error}=await client.auth.getUser();
     if(error||user?.id!==pending.userId)throw new Error('WRONG_ACCOUNT');
-    const result=await client.rpc('member_export_confirm_pin_reset',{p_request_id:pending.requestId});
-    if(result.error)throw result.error;
+    // The original ERP screen verifies the new session and request once before enabling PIN save.
     const returnUrl=sessionStorage.getItem('coop_export_pin_return');
     if(returnUrl){
       const target=new URL(returnUrl);if(target.origin!==location.origin||!target.pathname.startsWith('/erp/'))throw new Error('BAD_RETURN');
@@ -30,9 +29,9 @@
     }
     if(window.opener&&!window.opener.closed){
       window.opener.postMessage({type:'coop-pin-reauth',requestId:pending.requestId},location.origin);
-      status.textContent='인증을 확인했습니다. 원래 화면에서 새 PIN을 입력해 주세요.';
+      status.textContent='원래 화면에서 인증 결과를 확인해 주세요.';
       window.close();
-    }else status.textContent='인증을 확인했습니다. 원래 조합원 관리 화면으로 돌아가 주세요.';
+    }else status.textContent='원래 조합원 관리 화면에서 PIN 재설정을 다시 눌러 주세요.';
   }catch(_){status.textContent='현재 계정의 재인증을 확인하지 못했습니다. 원래 화면에서 PIN 재설정을 다시 눌러 주세요.';}
 })();
 </script></body></html>

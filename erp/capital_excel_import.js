@@ -206,7 +206,11 @@
   }
   async function exportReview() {
    const s=state;if(!s||!allowed(s)||!s.rows.length)return;const epoch=s.epoch;
-   try{await ensureSpreadsheet();if(!same(s)||!allowed(s)||s.epoch!==epoch||!visible())return;const wb=root.XLSX.utils.book_new();const rows=[['원본 행',...headers,'검사 결과'],...s.rows.map(r=>[r.input.row_no,...r.source,r.status==='ready'?'등록 가능':r.status==='done'?'등록 완료':r.reason])];const ws=root.XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:10},{wch:22},{wch:20},{wch:14},{wch:16},{wch:18},{wch:40},{wch:65}];root.XLSX.utils.book_append_sheet(wb,ws,'검토 목록');root.XLSX.writeFile(wb,'출자금_검토목록.xlsx');}catch(_){if(same(s)&&s.epoch===epoch&&visible()){s.message='검토 목록을 내려받지 못했습니다. 다시 시도해 주세요.';render();}}
+   try{await ensureSpreadsheet();if(!same(s)||!allowed(s)||s.epoch!==epoch||!visible())return;const wb=root.XLSX.utils.book_new();const rows=[['원본 행',...headers,'검사 결과'],...s.rows.map(r=>[r.input.row_no,...r.source,r.status==='ready'?'등록 가능':r.status==='done'?'등록 완료':r.reason])];
+    if(memberFileHasIdentity(rows.slice(1).map(row=>Object.fromEntries(rows[0].map((key,i)=>[key,row[i]]))))){
+     s.message='주민등록번호 형식의 값이 있습니다. 원본에서 지운 뒤 다시 올려 주세요.';render();return;
+    }
+    const ws=root.XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:10},{wch:22},{wch:20},{wch:14},{wch:16},{wch:18},{wch:40},{wch:65}];root.XLSX.utils.book_append_sheet(wb,ws,'검토 목록');root.XLSX.writeFile(wb,'출자금_검토목록.xlsx');}catch(_){if(same(s)&&s.epoch===epoch&&visible()){s.message='검토 목록을 내려받지 못했습니다. 다시 시도해 주세요.';render();}}
   }
   function open() {
    build();syncContext();const c=context();if(!c.allowed||!c.owner)return false;

@@ -1,8 +1,8 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v1.0.1 - Reauthenticate using the current cooperative's social provider. */
+/* v1.0.2 - Bind reset to a single open export dialog and request. */
 (function(global) {
   'use strict';
-  let context, pending, popup, socialUrl='', busy=false;
+  let context, pending, popup, socialUrl='', busy=false, bound=false, leaving=false, generation=0;
   const STORAGE_KEY='coop_export_pin_reauth';
   const el=id=>document.getElementById(id);
   const message=text=>{if(el('memberExportPinReauthMessage'))el('memberExportPinReauthMessage').textContent=text;};
@@ -17,50 +17,66 @@
     const code=Object.keys(errors).find(code=>String(error?.message||'').includes(code));
     message(errors[code]||'인증을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.');
   }
+  function active(ticket){
+    return ticket===generation && context?.current?.();
+  }
   function clear() {
-    pending=null;
+    ++generation;
+    pending=null;busy=false;
+    popup=null;
     socialUrl='';
     el('memberExportPinSocialStart')?.classList.add('d-none');
-    sessionStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem('coop_export_pin_return');
+    if(!leaving)try{
+      sessionStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem('coop_export_pin_return');
+    }catch(_){}
+    leaving=false;
+    if(el('memberExportSecurePin'))el('memberExportSecurePin').value='';
     el('memberExportPinOtp')?.classList.add('d-none');
     if(el('memberExportPinOtpCode'))el('memberExportPinOtpCode').value='';
     message('');
   }
-  async function confirmed() {
+  async function confirmed(ticket) {
+    if(!pending||!active(ticket))return;
     const {data:{user},error}=await context.client.auth.getUser();
-    if(error||user?.id!==pending?.userId)throw new Error('PIN_REAUTH_REQUIRED');
+    if(!active(ticket))return;
+    if(error||!user||user.id!==pending.userId||user.id!==context.actor)throw new Error('PIN_REAUTH_REQUIRED');
     const result=await context.client.rpc('member_export_confirm_pin_reset',{p_request_id:pending.requestId});
-    if(result.error)throw result.error;
-    el('memberExportPinOtp')?.classList.add('d-none');
-    el('memberExportPinSocialStart')?.classList.add('d-none');
-    if(el('memberExportPinOtpCode'))el('memberExportPinOtpCode').value='';
+    if(!active(ticket))return;
+    if(result.error||result.data!==true)throw result.error||new Error('PIN_REAUTH_REQUIRED');
+    clear();
     el('memberExportPinSetup')?.classList.remove('d-none');
     if(el('memberExportPinSave'))el('memberExportPinSave').disabled=false;
     message('인증을 확인했습니다. 새 PIN을 입력하고 저장해 주세요.');
     el('memberExportSecurePin')?.focus();
   }
   async function start() {
-    if(busy||!context)return;
+    if(busy||!context?.current?.())return;
+    if(popup&&!popup.closed)popup.close();
+    clear();
+    const ticket=generation;
     busy=true;
+    el('memberExportPinSetup')?.classList.add('d-none');
+    if(el('memberExportPinSave'))el('memberExportPinSave').disabled=true;
     try {
-      if(popup&&!popup.closed)popup.close();
-      clear();
       const {data:{user},error}=await context.client.auth.getUser();
-      if(error||!user)throw new Error('PIN_REAUTH_REQUIRED');
+      if(!active(ticket))return;
+      if(error||!user||user.id!==context.actor)throw new Error('PIN_REAUTH_REQUIRED');
       const result=await context.client.rpc('member_export_begin_pin_reset');
-      if(result.error)throw result.error;
+      if(!active(ticket))return;
+      if(result.error||!result.data?.request_id)throw result.error||new Error('PIN_REAUTH_REQUIRED');
       const info=result.data;
       pending={requestId:info.request_id,userId:user.id,email:info.email,provider:info.provider};
-      sessionStorage.setItem(STORAGE_KEY,JSON.stringify({requestId:pending.requestId,userId:user.id}));
       if(info.provider==='email') {
         const options=global.CoopAuthEmail.withOtpOptions({shouldCreateUser:false});
         const sent=await context.client.auth.signInWithOtp({email:info.email,options});
+        if(!active(ticket))return;
         if(sent.error)throw sent.error;
         el('memberExportPinOtp').classList.remove('d-none');
         message('현재 계정의 이메일로 인증코드를 보냈습니다.');
         el('memberExportPinOtpCode').focus();
       } else {
+        sessionStorage.setItem(STORAGE_KEY,JSON.stringify({requestId:pending.requestId,userId:user.id,coopId:context.coopId}));
         if(/KAKAOTALK/i.test(navigator.userAgent))throw new Error('PIN_LOGIN_METHOD_UNAVAILABLE');
         const callback=new URL('auth_callback',location.href);
         const returnUrl=new URL('member_export_pin_reauth.html',location.href);
@@ -74,11 +90,12 @@
         el('memberExportPinSocialStart').textContent=(kind==='kakao'?'카카오':'네이버')+'로 다시 인증';
         message('아래 버튼에서 현재 계정으로 다시 로그인해 주세요.');
       }
-    } catch(error) { fail(error); }
-    finally {busy=false;}
+    } catch(error) { if(active(ticket)){clear();fail(error);} }
+    finally {if(ticket===generation)busy=false;}
   }
   async function openSocial() {
-    if(!socialUrl||!pending)return;
+    if(busy||!socialUrl||!pending||!active(generation))return;
+    if(popup&&!popup.closed){popup.focus();return;}
     const request=pending,url=socialUrl;
     popup=global.open(url,'coop-pin-reauth','popup,width=520,height=720');
     if(!popup) {
@@ -86,35 +103,51 @@
       if(pending!==request||socialUrl!==url)return;
       const current=new URL(location.href);current.searchParams.set('pin_reauth_return','1');
       sessionStorage.setItem('coop_export_pin_return',current.href);
-      location.assign(url);
+      leaving=true;
+      try{location.assign(url);}catch(e){leaving=false;clear();fail(e);}
     }
   }
   async function verifyEmail() {
-    if(busy||!pending||pending.provider!=='email')return;
+    const ticket=generation;
+    if(busy||!pending||pending.provider!=='email'||!active(ticket))return;
     const code=String(el('memberExportPinOtpCode')?.value||'').trim();
     if(!code){message('이메일로 받은 인증코드를 입력해 주세요.');return;}
     busy=true;
     try {
+      el('memberExportPinOtpCode').value='';
       const result=await context.client.auth.verifyOtp({email:pending.email,token:code,type:'email'});
       if(result.error)throw result.error;
-      await confirmed();
-    } catch(error){fail(error);}finally{busy=false;}
+      await confirmed(ticket);
+    } catch(error){if(active(ticket))fail(error);}finally{if(ticket===generation)busy=false;}
+  }
+  async function finishSocial(){
+    const ticket=generation;
+    if(busy||!active(ticket)||!pending)return;
+    busy=true;
+    try{await confirmed(ticket);}
+    catch(error){if(active(ticket)){clear();fail(error);}}
+    finally{if(ticket===generation)busy=false;}
   }
   function init(options) {
     context=options;
-    global.addEventListener('message',async event=>{
-      if(event.origin!==location.origin||event.source!==popup||event.data?.type!=='coop-pin-reauth'
-        ||event.data.requestId!==pending?.requestId)return;
-      try{await confirmed();}catch(error){fail(error);}
+    if(bound)return;
+    bound=true;
+    global.addEventListener('message',event=>{
+      if(!popup||!pending||event.origin!==location.origin||event.source!==popup
+        ||event.data?.type!=='coop-pin-reauth'||event.data.requestId!==pending.requestId)return;
+      void finishSocial();
     });
-    if(new URL(location.href).searchParams.has('pin_reauth_return')) {
-      const current=new URL(location.href);current.searchParams.delete('pin_reauth_return');
-      history.replaceState(null,'',current.href);
-      try{pending=JSON.parse(sessionStorage.getItem(STORAGE_KEY)||'null');}catch(_){pending=null;}
-      if(pending)global.setTimeout(async()=>{
-        try{await openExcelModal();await confirmed();}catch(error){fail(error);}
-      },0);
-    }
   }
-  global.MemberExportPinUI=Object.freeze({init,start,openSocial,verifyEmail,clear});
+  async function resume(){
+    if(busy||!active(generation))return;
+    let saved;
+    try{saved=JSON.parse(sessionStorage.getItem(STORAGE_KEY)||'null');}catch(_){}
+    clear();
+    if(!saved?.requestId||saved.userId!==context.actor||saved.coopId!==context.coopId){
+      fail(new Error('PIN_REAUTH_REQUIRED'));return;
+    }
+    pending=saved;
+    await finishSocial();
+  }
+  global.MemberExportPinUI=Object.freeze({init,start,openSocial,verifyEmail,clear,resume});
 })(window);

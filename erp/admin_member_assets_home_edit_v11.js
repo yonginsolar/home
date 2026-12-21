@@ -19,8 +19,8 @@
         integrity: 'sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk'
     });
     const capitalImport = Object.freeze({
-        src: new URL('capital_excel_import.js?v=20261203-dividend-corp-1', document.baseURI).href,
-        integrity: 'sha384-+ifS2Qzxy8mC7VC6IkO0zKevPJ5IumH1OElnpNC0lISJNOSC3jpzUThz4hducU8G'
+        src: new URL('capital_excel_import.js?v=cf-126175e5167e13dbab460465260cf859', document.baseURI).href,
+        integrity: 'sha384-QXRT+aZS6j72EushHgBXwAl0Gjv6qOJ+G1P1oSP5JmIRr8sXz4r0npCIS3L5KQQp'
     });
     const capitalMatching=Object.freeze({src:new URL('capital_member_matching.js?v=1.0.0',document.baseURI).href,
         integrity:'sha384-hjV/oKOplGPUOFoX+gRmEwXPfWjB7d/5xua0PqlDAv1wuzu5KLpvNS02M2IsN7nO'});
@@ -29,10 +29,10 @@
         integrity: 'sha384-eCrgdBWHMCjBCH8RS5Yo+9ZLnG0VR20aPdzafMsQKEehrwB5CE0sRlPbtRVr7E4H'
     });
     const memberExcelEntry = Object.freeze({
-        src: new URL('member_excel_entry.js?v=cf-cc133a69a7914fa93e5e9952486dc4b8', document.baseURI).href,
-        integrity: 'sha384-75wyziBbj/MONkWWE72yOVpOc/UeyfNVUd3WbVT4CkjR0RW5iQ70eTh6D+idwPe2'
+        src: new URL('member_excel_entry.js?v=cf-dc4006fe245190722a8fa96b830853f5', document.baseURI).href,
+        integrity: 'sha384-2A+EdrQYYHA+4VzXhof4d1jDP8W/nXmpUIzUhfr46H+obTX7LTOzPTDQOCv/9JZo'
     });
-    const memberBankImport=Object.freeze({src:new URL('member_bank_import.js?v=cf-2866f5b60bc3c978c45ee2ab60355612',document.baseURI).href,integrity:'sha384-2FqI1bKUVjNou4yawwwUCldpIKDxDGyqIJ+HEyKkW0uLsBzDq0mkrlBtlpS44vYu'});
+    const memberBankImport=Object.freeze({src:new URL('member_bank_import.js?v=cf-6712bd9f98b94bfce8c49d52af239f23',document.baseURI).href,integrity:'sha384-vyICIuixncW6jWJwgz3fDAXxF9VI2HkEPPkOyCwkw8ZH6iu52S23d3+Ii9dIUNwJ'});
     const badgeWorkbench=Object.freeze({src:new URL('admin_badge_workbench_v11.js?v=1.1.0',document.baseURI).href,integrity:'sha384-OW8NPuF/R4f5eOKW/7GRqYb6nSVhqPJnusuOs7et29uK3rz1HBlGzZaP3Ns1JQyB'});
     const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v162.js?v=cf-e9fe813fec2be5980fbddba94207eddd',document.baseURI).href,integrity:'sha384-qdziJsni1lzngaqdVhfQ9FS+RBE0GtecwCrvBmoCLaT3L0BxeIPZWbBK1WnT+IR/'});
     const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v131.js?v=cf-efb17079ff7953c973e124b7f20da366',document.baseURI).href,integrity:'sha384-wCxx/9m06J6jbb685E2FKdGpa6iH2V7vopMw00Z+NxjaTyD+rgEDhpF9HJQ/jfpY'});
@@ -163,7 +163,7 @@
         "member_sms_export.js":{src:new URL("member_sms_export.js?v=1.0.0",document.baseURI).href,integrity:"sha384-kXLOfUcIafa20aVK9dsCB8wLGvkgaP05naD1tg/3qDtj+u3f/MHtlvgeOUmNChHQ",loaded:true},
         "member_capital_settings.js":{src:new URL("member_capital_settings.js?v=cf-86f7233549e06dc77376c34f5440ac58",document.baseURI).href,integrity:"sha384-ShBwX3mN4iV5bPDLTWoofzzeUR5r+qy1I+mCVLCBIabkwjuogt+aZMYxQnv00MPp",loaded:true},
         "corporate_number_input.js":{src:new URL("/erp/corporate_number_input.js?v=20261114-registry-2",document.baseURI).href,integrity:"sha384-/UVCDxd+ZB9pae+tQdWiaX6joFu56Z8p58bQ3VP2yzzZHN6VUBgWIu2f+/itVwaQ",loaded:true},
-        "member_export_pin.js":{src:new URL("member_export_pin.js?v=20261006-2-uimodal-20261013-1",document.baseURI).href,integrity:"sha384-gaQBFcvbc81HbthwDI4NYGO19nAbP27zaPk44JRyN8tBY32FmVzay1swHmSBXLA5",loaded:true},
+        "member_export_pin.js":{src:new URL("member_export_pin.js?v=cf-2faeaf35e29884e69c5e6c77aadcd47d",document.baseURI).href,integrity:"sha384-NnIaYN2c6fJ4PF/adoepU+OzkkKqZ6xWovKqGKN60t+14dZlwV5g87RckhY9mLwe",loaded:true},
         "referral_admin_legacy_adapter_v1.js":{src:new URL("referral_admin_legacy_adapter_v1.js?v=1",document.baseURI).href,integrity:"sha384-V3Fb452YgwVg7ZlgVNvkOPfgSUs74zdJYJrVF2+kRuK14RFzQzCED7nJExCS+fVH",loaded:true},
         "member_demographics.js":{src:new URL("member_demographics.js?v=20261208-snapshot-1",document.baseURI).href,integrity:"sha384-yi62aRaF82ZYp3/gTRp2cQo/UxCiq4ljI/lAujGP+nyvTGuiYTuUOk/E3M8uGdTJ",loaded:true}
     });
@@ -230,7 +230,7 @@
         return root.MemberCapitalWorkbook;
     }
     async function ensureMemberExcelEntry() {
-        await ensureAsset('MEMBER_EXCEL_ENTRY', memberExcelEntry, () => root.MemberExcelEntry?.version === '1.2.1');
+        await ensureAsset('MEMBER_EXCEL_ENTRY', memberExcelEntry, () => root.MemberExcelEntry?.version === '1.2.2');
         return root.MemberExcelEntry;
     }
     async function ensureMemberBankImport(){await Promise.all([ensureMemberImportExamples(),ensureAsset('MEMBER_BANK_IMPORT',memberBankImport,()=>root.MemberBankImport?.version==='1.2.2')]);return root.MemberBankImport;}

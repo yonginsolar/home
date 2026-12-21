@@ -115,6 +115,7 @@
   async function exportRemaining(){
    if(!editable()||!visible())return;const s=state,t=epoch;
    try{await ensureSpreadsheet();if(!activeRead(s,t))return;const rows=s.rows.filter(r=>!s.results.get(r.row_no)?.ok&&!s.review?.rows.find(x=>x.row_no===r.row_no)?.skipped).map(r=>({...Object.fromEntries(headers.map((h,i)=>[h,[r.member_id,r.name,r.phone,r.bank_name,r.bank_account,r.account_holder][i]])),...(r._issues.includes(accountReview)?{'계좌번호 원본확인':'필요'}:{})}));
+    if(memberFileHasIdentity(rows)){message(s,'주민등록번호 형식의 값이 있습니다. 원본에서 지운 뒤 다시 올려 주세요.');return;}
     if(!rows.length){message(s,'남은 행이 없습니다.');return;}const b=root.XLSX.utils.book_new(),sheet=root.XLSX.utils.json_to_sheet(rows,{header:headers});for(const [key,cell]of Object.entries(sheet))if(!key.startsWith('!'))cell.z='@';root.XLSX.utils.book_append_sheet(b,sheet,'계좌정보');root.XLSX.writeFile(b,'계좌정보_남은행.xlsx');
    }catch(_){if(activeRead(s,t))message(s,'파일을 내려받지 못했어요. 다시 시도해 주세요.');}
   }

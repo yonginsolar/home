@@ -1,4 +1,4 @@
-/* Member Excel entry v1.2.1. One workbook for members, deposits and bank information. */
+/* Member Excel entry v1.2.2. One workbook for members, deposits and bank information. */
 (function (root) {
     'use strict';
     const labels = {members:'회원 등록',capital:'출자금 추가',workbook:'회원·출자금·계좌정보 통합 검토',bank:'계좌정보 보완'};
@@ -156,6 +156,11 @@
                 const active=()=>current(ticket)&&visible()&&file===selected;
                 const {book:wb,protectedFile}=await readMemberOffice(bytes,{type:'array',cellDates:false,sheetRows:10002},modal,active);
                 if(!active())return;
+                // This preview is also handed to the editor when a file is protected.
+                if(protectedFile&&wb.SheetNames.some(name=>{
+                    const sheet=wb.Sheets[name];
+                    return sheet?.['!fullref']&&(!sheet['!ref']||root.XLSX.utils.decode_range(sheet['!fullref']).e.r>root.XLSX.utils.decode_range(sheet['!ref']).e.r);
+                }))throw Error('보호 파일의 일부 행만 읽혔습니다. 파일을 나눠 다시 선택해 주세요.');
                 kind=classify(wb,root.XLSX);
                 if(!['capital','bank'].includes(kind)&&/[.]csv$/i.test(selected.name))throw Error('회원 등록은 엑셀(.xlsx, .xls) 파일로 선택해 주세요.');
                 if(kind==='capital'&&/[.]xls$/i.test(selected.name))throw Error('출자금만 담은 파일은 엑셀(.xlsx) 또는 CSV로 선택해 주세요.');
@@ -211,5 +216,5 @@
         }
         return Object.freeze({open,syncContext});
     }
-    root.MemberExcelEntry=Object.freeze({version:'1.2.1',create,classify});
+    root.MemberExcelEntry=Object.freeze({version:'1.2.2',create,classify});
 })(window);

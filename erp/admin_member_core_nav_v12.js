@@ -1621,7 +1621,7 @@ function buildMemberExportWorksheet(exportType, rows, options = {}) {
 
 let memberExportPreparation = null;
 function isCurrentMemberExportPreparation(run) {
-    return memberExportPreparation === run && !run.cancelled
+    return !!run && memberExportPreparation === run && !run.cancelled
         && g_adminMemberRuntime === run.runtime && adminCertificateAuthId === run.authId
         && !window.frameElement?.hidden && document.getElementById('excelModal')?.classList.contains('show');
 }
@@ -1629,6 +1629,10 @@ function cancelMemberExportPreparation() {
     const run = memberExportPreparation;
     if (run) { run.cancelled = true; run.controller.abort(); }
     memberExportPreparation = null;
+    if(run)window.MemberExportPinUI?.clear();
+    for(const id of ['decryptKey','memberExportSecurePin']){
+        const field=document.getElementById(id);if(field)field.value='';
+    }
     const modal = document.getElementById('excelModal');
     if (modal) { modal.dataset.memberExportPreparation = 'idle'; modal.setAttribute('aria-busy','false'); }
     const button = document.getElementById('member-export-download');
@@ -1673,14 +1677,15 @@ async function loadMemberExportModalSettings() {
             ]);
             if (!isCurrentMemberExportPreparation(run)) return;
             if (company.error) throw company.error;
-            if (pin.error) throw pin.error;
+            if (pin.error || typeof pin.data !== 'boolean') throw new Error('MEMBER_EXPORT_PIN_STATUS_FAILED');
             const map = new Map((company.data || []).map(row => [String(row.key || '').trim(),row.value]));
             const name = String(map.get('company_name') || map.get('orgName') || '').trim();
             if (!name || !Number.isSafeInteger(rules?.unit) || rules.unit <= 0) throw new Error('MEMBER_EXPORT_SETTINGS_INCOMPLETE');
             g_memberExportOrgName = name;
             const share = document.getElementById('memberExportShareUnitAmount');
             if (share) share.value = String(rules.unit);
-            setMemberExportPinStatus(!!pin.data);
+            run.unit = rules.unit;
+            setMemberExportPinStatus(pin.data);
             syncExcelOptionState();
             run.phase = 'ready'; modal.dataset.memberExportPreparation = 'ready';
             if (message) message.textContent = '준비되었습니다. 기준일과 다운로드 종류를 확인해 주세요.';
@@ -1703,29 +1708,40 @@ async function loadMemberExportModalSettings() {
 } // End of loadMemberExportModalSettings
 
 async function saveMemberExportSecurePin() {
+    const run=memberExportPreparation,button=document.getElementById('memberExportPinSave');
+    if(!isCurrentMemberExportPreparation(run)||run.phase!=='ready'||run.saving||button?.disabled||!capitalImportContext().allowed)return false;
     const input = document.getElementById('memberExportSecurePin');
     let pin = String(input?.value || '').trim();
     if (pin.length < MEMBER_EXPORT_SECURE_PIN_MIN_LENGTH) {
         myAlert(`PIN은 ${MEMBER_EXPORT_SECURE_PIN_MIN_LENGTH}자리 이상 입력해주세요.`, 'warning');
         return false;
     }
+    run.saving=true;
+    if(button)button.disabled=true;
+    cancelMemberExcelExport();
+    document.getElementById('decryptKey').value='';
     showLoading(true);
     try {
         if(input)input.value='';
         const request = _supabase.rpc('member_export_set_secure_pin', { p_pin: pin });
         pin='';
-        const {error}=await request;
-        if (error) throw error;
+        const {data,error}=await request;
+        if(!isCurrentMemberExportPreparation(run)||!capitalImportContext().allowed)return false;
+        if(error||data!==true)throw error||new Error('PIN_SAVE_FAILED');
         setMemberExportPinStatus(true);
         window.MemberExportPinUI?.clear();
         if (input) input.value = '';
         myAlert('보안 엑셀 PIN이 저장되었습니다.');
         return true;
     } catch (error) {
+        if(!isCurrentMemberExportPreparation(run)||!capitalImportContext().allowed)return false;
+        if(button)button.disabled=false;
         myAlert(['PIN_REAUTH_REQUIRED','PIN_RESET_EXPIRED'].includes(error?.message)?
             'PIN 재설정을 눌러 다시 인증해 주세요.':'조합 PIN을 저장하지 못했습니다. 인증 상태를 확인해 주세요.', 'error');
         return false;
     } finally {
+        pin='';
+        run.saving=false;
         showLoading(false);
     }
 } // End of saveMemberExportSecurePin
@@ -1736,8 +1752,7 @@ async function openExcelModal() {
     if (!modal.dataset.preparationBound) {
         modal.addEventListener('hide.bs.modal',()=>{
             cancelMemberExportPreparation();
-            document.getElementById('decryptKey').value='';
-            document.getElementById('memberExportSecurePin').value='';
+
         });
         modal.addEventListener('shown.bs.modal',() => {
             if (!memberExportPreparation || !isCurrentMemberExportPreparation(memberExportPreparation)) void loadMemberExportModalSettings();
@@ -1748,22 +1763,31 @@ async function openExcelModal() {
         }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
         modal.dataset.preparationBound = '1';
     }
-    if (!modal.classList.contains('show')) bootstrap.Modal.getOrCreateInstance(modal).show();
+    if (!modal.classList.contains('show')) {
+        const shown=new Promise(resolve=>modal.addEventListener('shown.bs.modal',resolve,{once:true}));
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+        await shown;
+    }
+    if(isCurrentMemberExportPreparation(memberExportPreparation))return memberExportPreparation.promise;
     return loadMemberExportModalSettings();
 } // End of openExcelModal
 
-async function readMemberExportPages(makeRequest, key, signal, runtime) {
+async function readMemberExportPages(makeRequest, key, signal, runtime, serverPage=false) {
     const rows = [], seen = new Set();
     let total = null, offset = 0;
     for (;;) {
         if (signal?.aborted || g_adminMemberRuntime !== runtime) throw new Error('MEMBER_EXPORT_CANCELLED');
-        let request = makeRequest(offset === 0).range(offset, offset + 499);
+        let request = makeRequest(offset === 0);
+        // The secure RPC computes the roster per call. Use the full API page before asking for more.
+        if(!serverPage)request=request.range(offset,offset+499);
+        else if(offset)request=request.range(offset,total-1);
         if (signal && request.abortSignal) request = request.abortSignal(signal);
         const { data, error, count } = await request;
         if (signal?.aborted || g_adminMemberRuntime !== runtime) throw new Error('MEMBER_EXPORT_CANCELLED');
         if (error) throw error;
         if (!Array.isArray(data)) throw new Error('MEMBER_EXPORT_READ_INCOMPLETE');
         if (offset === 0 && Number.isInteger(count) && count >= 0) total = count;
+        if(serverPage&&total===null)throw new Error('MEMBER_EXPORT_COUNT_MISSING');
         for (const row of data) {
             const identity = String(row[key] ?? '');
             if (identity && seen.has(identity)) throw new Error('MEMBER_EXPORT_LIST_CHANGED');
@@ -1962,12 +1986,15 @@ function filterMemberExportRecordsByCutoffDate(records, cutoffDate, confirmedTes
     });
 } // End of filterMemberExportRecordsByCutoffDate
 
-function isTestMemberExport(record, confirmedTestNumbers) {
+function memberExportTestIdentities() {
     // Confirmed election rehearsal identities only; never infer from names, blanks or capital.
-    const identities = [
+    return [
         ['07e99e55-bc64-432c-828d-66817d80c0d6', 'QA-ELECT-20261019-C'],
         ['e4a11490-7c88-43ff-9c6b-b010a98f65dc', 'QA-ELECT-20261019-B']
     ];
+}
+function isTestMemberExport(record, confirmedTestNumbers) {
+    const identities=memberExportTestIdentities();
     const id = String(record?.id || '').trim().toLowerCase();
     if (id) return identities.some(([testId]) => id === testId);
     // Use current numbers from the already-authorized UUID roster, including an empty set.
@@ -2980,8 +3007,18 @@ function takeMemberFile(file){
     return null;
 }
 function memberFileHasIdentity(rows) {
-    return rows.some(row=>Object.entries(row).some(([key,value])=>
-        /^(?:주민등록번호|주민번호|rrn)(?:_\d+)?$/i.test(key.trim()) && String(value??'').trim()!==''));
+    // Remaining rows preserve user-defined columns and SheetJS duplicate suffixes.
+    const number=/(?:^|\D)\d{2}(?:0[1-9]|1[012])(?:0[1-9]|[12]\d|3[01])\s*[-‐‑‒–—−]?\s*\d{7}(?!\d)/;
+    return rows.some(row=>Object.entries(row).some(([key,value])=>{
+        if(number.test(key.normalize('NFKC')))return true;
+        if(value==null||value==='')return false;
+        const header=key.normalize('NFKC').toLowerCase().replace(/[\s_./·()-]/g,'');
+        const raw=String(value).trim();
+        if(!raw)return false;
+        if(/주민(?:등록증?|사업자|법인)?번호|주민등록no|^주번\d*$|rrn|residentregistrationnumber/.test(header))return true;
+        if(/^(?:계좌번호|법인번호|법인등록번호|생년월일법인등록번호|사업자등록번호|사업자번호|금액|출자금액|출자좌수|납입출자금|조합원번호)\d*$/.test(header))return false;
+        return number.test(raw.normalize('NFKC'));
+    }));
 }
 async function downloadMemberReview(book,name,needsPin,modal,current){
     if(!current())return;
@@ -3345,7 +3382,7 @@ function beginMemberExcelExport() {
     cancelMemberExcelExport();
     const type=getSelectedExcelOption();
     const attempt={runtime:g_adminMemberRuntime,coopId:g_adminMemberRuntime?.coop_id,authId:adminCertificateAuthId,
-      type,cutoffDate:getMemberExportCutoffDate(),pin:type==='secret' ? document.getElementById('decryptKey')?.value.trim() || '' : '',
+      type,unit:modal.dataset.memberExportPreparation==='ready'?memberExportPreparation.unit:null,cutoffDate:getMemberExportCutoffDate(),pin:type==='secret' ? document.getElementById('decryptKey')?.value.trim() || '' : '',
       cancelled:false,controllers:new Set(),loading:true};
     attempt.releaseLoading=()=>{
         if(!attempt.loading)return;
@@ -3407,6 +3444,7 @@ async function downloadMemberSmsExcel(attempt) {
         }
         const rows=window.CoopMemberSmsExport.build(records.filter(record=>!isWithdrawnMemberExport(record) && !isTestMemberExport(record)));
         if(!current())return;
+        if(memberFileHasIdentity(rows))return myAlert('이름과 연락처에 주민등록번호 형식의 값이 있는지 확인해 주세요.', 'warning');
         if(!rows.length)return myAlert('문자 발송용으로 내려받을 휴대전화 번호가 없습니다.','warning');
         await verifyMemberExcelExportAccess(attempt);
         const wb=XLSX.utils.book_new();
@@ -3423,13 +3461,24 @@ async function downloadExcel() {
     const attempt=beginMemberExcelExport();
     if(!attempt)return;
     try {
-    if (!(await readMemberExcelExport(attempt,()=>ensureAdminMemberSpreadsheetReady()))) return;
     const type = attempt.type;
+    if(type==='secret') {
+        if (!g_memberExportSecurePinConfigured) {
+            attempt.releaseLoading();
+            return myAlert('보안 엑셀 PIN이 아직 설정되지 않았습니다. 먼저 PIN을 저장해주세요.', 'warning');
+        }
+
+        if (!attempt.pin) {
+            attempt.releaseLoading();
+            return myAlert('보안 엑셀 PIN을 입력해주세요.', 'warning');
+        }
+    }
+    if (!(await readMemberExcelExport(attempt,()=>ensureAdminMemberSpreadsheetReady()))) return;
     if(type==='sms')return await downloadMemberSmsExcel(attempt);
     const cutoffDate = attempt.cutoffDate;
     await verifyMemberExcelExportAccess(attempt);
     let shareUnitAmount;
-    try { shareUnitAmount = (await readMemberExcelExport(attempt,()=>window.CoopMemberCapital.load(_supabase,true))).unit; }
+    try { shareUnitAmount = attempt.unit || (await readMemberExcelExport(attempt,()=>window.CoopMemberCapital.load(_supabase,true))).unit; }
     catch (_) { if(isCurrentMemberExcelExport(attempt))myAlert('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.', 'error');return; }
     const coopName = String(g_memberExportOrgName || '').trim();
     let dataToExport = [];
@@ -3446,6 +3495,19 @@ async function downloadExcel() {
     }
 
 
+    let data;
+    if(type==='secret'){
+        try {
+            data = await readMemberExcelExport(attempt,signal=>readMemberExportPages(first=>
+                _supabase.rpc('get_full_members_secure',{p_pin:attempt.pin},first?{count:'exact'}:{})
+                    .order('join_date',{ascending:false}).order('name').order('member_id'),
+                'member_id',signal,attempt.runtime, true));
+        }catch(_){
+            if(!isCurrentMemberExcelExport(attempt))return;
+            attempt.releaseLoading();
+            return myAlert('조합 PIN과 명부 내려받기 권한을 확인해 주세요.', 'error');
+        }
+    }
     let snapshotMap = {};
     try {
         snapshotMap = await readMemberExcelExport(attempt,signal=>fetchMemberCapitalSnapshotByDate(cutoffDate, signal));
@@ -3462,6 +3524,12 @@ async function downloadExcel() {
             const city = await readMemberExcelExport(attempt,signal=>fetchCityReportMembersForExport(cutoffDate, signal));
             exportSourceRecords = city.members;
             cityMembership = city.membership;
+        } else if(type==='secret'){
+            const ids=memberExportTestIdentities().map(([id])=>id);
+            const check=await readMemberExcelExport(attempt,signal=>_supabase.from('coop_members')
+                .select('id,member_id').eq('coop_id',attempt.coopId).in('id',ids).abortSignal(signal));
+            if(check.error||!Array.isArray(check.data))throw new Error('MEMBER_EXPORT_TEST_CHECK_FAILED');
+            exportSourceRecords=check.data;
         } else {
             exportSourceRecords = await readMemberExcelExport(attempt,signal=>fetchAllMembersForExport(signal));
         }
@@ -3485,25 +3553,6 @@ async function downloadExcel() {
     // 1. 보안용 엑셀 다운로드
     if(type === 'secret') {
 
-        if (!g_memberExportSecurePinConfigured) {
-            attempt.releaseLoading();
-            return myAlert('보안 엑셀 PIN이 아직 설정되지 않았습니다. 먼저 PIN을 저장해주세요.', 'warning');
-        }
-
-        if (!attempt.pin) {
-            attempt.releaseLoading();
-            return myAlert('보안 엑셀 PIN을 입력해주세요.', 'warning');
-        }
-
-        let { data, error } = await readMemberExcelExport(attempt,signal=>{
-            const request=_supabase.rpc('get_full_members_secure', { p_pin: attempt.pin });
-            return request.abortSignal ? request.abortSignal(signal) : request;
-        });
-
-        if(error||!Array.isArray(data)) {
-            attempt.releaseLoading();
-            return myAlert('조합 PIN과 명부 내려받기 권한을 확인해 주세요.', 'error');
-        }
         const api=await window.AdminMemberAssets.ensureProtectedXlsx();
         if(!isCurrentMemberExcelExport(attempt))return;
         const exportResult = buildMemberExportRows(data || [], {
@@ -3547,6 +3596,7 @@ async function downloadExcel() {
             ...(type === 'city-report' ? { cityMembership } : {})
         });
         dataToExport = exportResult.rows;
+        if(memberFileHasIdentity(dataToExport))return myAlert('주민등록번호 형식의 값이 있습니다. 입력 내용을 확인하거나 보안용으로 내려받아 주세요.', 'warning');
         fileName = type === 'city-report'
             ? `조합원명부_시청신고용_${cutoffDate}.xlsx`
             : `조합원명부_일반_${cutoffDate}.xlsx`;
@@ -8408,13 +8458,25 @@ async function openMemberCapitalSettingsLazy() {
     } catch (_) { if(owner===memberDetailOwner())myAlert('출자 기준을 불러오지 못했습니다. 다시 열어 주세요.','warning'); }
 }
 
-async function startMemberExportPinLazy() {
-    const owner=memberDetailOwner(),button=document.activeElement;
+async function startMemberExportPinLazy(resume=false) {
+    const run=memberExportPreparation;
+    const current=()=>isCurrentMemberExportPreparation(run)&&run.phase==='ready'&&!run.saving
+        &&capitalImportContext().allowed&&g_memberExportSecurePinConfigured;
+    if(!current())return;
     try {
         await window.AdminMemberAssets.ensureFeature('pin');
-        if(!owner||memberDetailOwner()!==owner||window.frameElement?.hidden||(!button?.isConnected))return;
-        window.MemberExportPinUI.init({client:_supabase,alert:myAlert});return window.MemberExportPinUI.start();
-    } catch (_) { if(owner===memberDetailOwner())myAlert('PIN 설정을 불러오지 못했습니다. 다시 눌러 주세요.','warning'); }
+        if(!current())return;
+        const ui=window.MemberExportPinUI;
+        ui.init({client:_supabase,current,actor:run.authId,coopId:run.runtime.coop_id});
+        return await (resume?ui.resume():ui.start());
+    } catch (_) { if(current())myAlert('PIN 설정을 불러오지 못했습니다. 다시 눌러 주세요.','warning'); }
+}
+async function resumeMemberExportPin() {
+    const url=new URL(location.href);
+    url.searchParams.delete('pin_reauth_return');
+    history.replaceState(history.state,'',url.href);
+    await openExcelModal();
+    await startMemberExportPinLazy(true);
 }
 
 let legacyReferralBound=false,legacyReferralAssetRead=null;
@@ -14633,6 +14695,8 @@ async function initializeAdminMember() {
         manualMemberList: initialTab === 'members' && workEntry.get('sub') === 'signup-pending',
         ...(initialTab==='applications'&&workEntry.get('sub')==='pending-all'?{initialType:'all',initialStatus:'pending'}:{})
     });
+    if(workEntry.get('pin_reauth_return')==='1'&&ADMIN_MEMBER_PAGE_SCOPE==='member_admin'&&capitalImportContext().allowed)
+        void resumeMemberExportPin();
     // This settings read does not depend on the roster or other deep-link loaders.
     void openAdminMemberAdmissionPolicyDeepLink(new URLSearchParams(window.location.search));
     await openAdminMemberActivityDeepLink();
