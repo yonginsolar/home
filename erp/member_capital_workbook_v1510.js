@@ -1,4 +1,4 @@
-/* Integrated member/capital/bank workbook 1.5.10. Original writers remain separately guarded. */
+/* Integrated member/capital/bank workbook 1.5.11. Original writers remain separately guarded. */
 (function (root) {
   "use strict";
   const memberHeaders = [
@@ -338,7 +338,7 @@
               sources: state.sources,
               failures: state.failures,
               examples: state.examples,
-              accounts:state.accounts, accountMembers:state.accountMembers,
+              accounts:state.accounts, accountMembers:state.accountMembers, bankRows:state.bankRows,
             }
           : null;
         pause();
@@ -670,14 +670,25 @@
         if (s.file.size > 10 * 1024 * 1024)
           throw Error("파일은 10MB 이하로 선택해 주세요.");
         await ensureSpreadsheet();
-        const bytes = await s.file.arrayBuffer();
-        if (!same(s) || s.epoch !== epoch || !allowed(s) || !visible()) return;
+        const current=()=>same(s)&&s.epoch===epoch&&allowed(s)&&visible();
+        if(!current())return;
+        const handed=takeMemberFile(s.file);
+        const bytes=handed?null:await s.file.arrayBuffer();
+        if(!current())return;
+        const source=handed?{book:handed,protectedFile:true}:await readMemberOffice(bytes,{type:'array',cellDates:false},modal,current);
+        if(!current())return;
         const parsed = parse(
-          root.XLSX.read(bytes, { type: "array", cellDates: false }),
+          source.book,
           root.XLSX,
           normalizeMember,
           memberPayload,
         );
+        s.bankRows=null;
+        if(source.protectedFile&&parsed.accounts.length){
+          const bank=await ensureBankImport();
+          if(!current())return;
+          s.bankRows=bank.parse(source.book,root.XLSX,{integrated:true});
+        }
         if (s.selectInitialSheet) {
           tab = parsed.data.members.length || parsed.accounts.length || (!parsed.data.payments.length && !parsed.examples.payments.length) ? 'members' : 'payments';
           s.selectInitialSheet = false;
@@ -1117,7 +1128,7 @@
         if(bankOpening!==opening||!current())return;
         if(!bankController){bankController=feature.create({client,getContext:()=>({...context(),allowed:context().allowed&&!locked(state)&&!['reading','checking'].includes(state?.phase)}),ensureSpreadsheet,refresh,mount:bankPane,onClose:()=>{bankController.pause();tab='payments';render();},onExport:exportReview,onStateChange:()=>{if(state){const pendingMembers=state.data?.members.some(row=>!state.review?.members.some(v=>v.row_no===row.row_no&&(v.existing||v.skipped))),pendingPayments=state.data?.payments.some(row=>!state.review?.payments.some(v=>v.row_no===row.row_no&&v.skipped));if(!pendingMembers&&!pendingPayments&&bankController?.currentFile()===state.file)state.dirty=bankController.hasUnsaved();render(false);}}});}
         if(bankController.currentFile()===selected){bankController.open();return;}
-        await bankController.acceptFile(selected);
+        await bankController.acceptFile(selected,s.bankRows);
       }catch(_){if(bankOpening===opening&&current()){notice.replaceChildren(document.createTextNode('계좌 검토 도구를 불러오지 못했어요. '));const retry=el('button','다시 확인');retry.type='button';retry.className='btn btn-outline-primary';retry.onclick=()=>void openAccounts();notice.append(retry);}}
       finally{if(bankOpening===opening)bankOpening=null;}})();return opening.promise;
     }
@@ -1131,6 +1142,7 @@
       const accountByRow=new Map(accounts.map(r=>[r.row_no,r]));
       if (!s.data.members.length && !s.data.payments.length && !accounts.length) return;
       const X = root.XLSX, wb = X.utils.book_new();
+      let needsPin=false;
       wb.Workbook = {WBProps:{date1904:s.sources?.date1904 === true}};
       for (const k of ["members", "payments"]) {
         const rows = s.data[k].filter(r => !s.review?.[k]?.some(v => v.row_no === r.row_no && v.skipped)).map((r) => {
@@ -1156,14 +1168,16 @@
           for(const bank of accountByRow.values()){const {row_no,...values}=bank;rows.push({...values,'이름':values['이름']||values['이름·단체명']||values['단체명'],'연락처':values['연락처']||values['전화번호'],'원본 행':row_no});}
         }
         if(k==='members'&&!canUseReferrals())for(const row of rows)delete row['추천인 조합원번호'];
-        const sheet=X.utils.json_to_sheet(rows,{header:k==='members'?memberHeaders:paymentHeaders});if(k==='members')for(const [key,cell]of Object.entries(sheet))if(!key.startsWith('!'))cell.z='@';
+        if(memberFileHasIdentity(rows))needsPin=true;
+        const sheet=X.utils.json_to_sheet(rows,{header:[...(k==='members'?memberHeaders:paymentHeaders)]});if(k==='members')for(const [key,cell]of Object.entries(sheet))if(!key.startsWith('!'))cell.z='@';
         X.utils.book_append_sheet(
           wb,
           sheet,
           k === "members" ? "조합원" : "출자금 납입내역",
         );
       }
-      X.writeFile(wb, "회원_출자금_계좌정보_남은행.xlsx");
+      await downloadMemberReview(wb,"회원_출자금_계좌정보_남은행.xlsx",needsPin,modal,
+        ()=>same(s)&&s.epoch===epoch&&allowed(s)&&visible()&&!locked(s)&&!bankController?.pending());
     }
     function open({replacementFile=null}={}) {
       build();
@@ -1203,7 +1217,7 @@
     return Object.freeze({ open, syncContext, hasDraft: () => !!(state?.dirty||bankController?.hasUnsaved()) });
   }
   root.MemberCapitalWorkbook = Object.freeze({
-    version: "1.5.10",
+    version: "1.5.11",
     create,
     parse,
     memberHeaders,

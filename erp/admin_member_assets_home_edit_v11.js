@@ -25,14 +25,14 @@
     const capitalMatching=Object.freeze({src:new URL('capital_member_matching.js?v=1.0.0',document.baseURI).href,
         integrity:'sha384-hjV/oKOplGPUOFoX+gRmEwXPfWjB7d/5xua0PqlDAv1wuzu5KLpvNS02M2IsN7nO'});
     const memberWorkbook = Object.freeze({
-        src: new URL('member_capital_workbook_v1510.js?v=cf-df1b31f3a07cc03682839efb46447084', document.baseURI).href,
-        integrity: 'sha384-VKnC0lVjDhS/+WV5tEmJEXXXkVmCo3DeTdYzXzhpJZbnlggWnzhxFE+KXnNu8ZsU'
+        src: new URL('member_capital_workbook_v1510.js?v=cf-285ef325973d0416d7f10485a041ce5c', document.baseURI).href,
+        integrity: 'sha384-eCrgdBWHMCjBCH8RS5Yo+9ZLnG0VR20aPdzafMsQKEehrwB5CE0sRlPbtRVr7E4H'
     });
     const memberExcelEntry = Object.freeze({
-        src: new URL('member_excel_entry.js?v=1.2.0', document.baseURI).href,
-        integrity: 'sha384-PJO+kxqRibZ78yEfhUnZCPK3xljEmYCBZT/W6SJ8KOn+LX4d2qB8R0H45nSioI7e'
+        src: new URL('member_excel_entry.js?v=cf-cc133a69a7914fa93e5e9952486dc4b8', document.baseURI).href,
+        integrity: 'sha384-75wyziBbj/MONkWWE72yOVpOc/UeyfNVUd3WbVT4CkjR0RW5iQ70eTh6D+idwPe2'
     });
-    const memberBankImport=Object.freeze({src:new URL('member_bank_import.js?v=20261203-dividend-corp-1',document.baseURI).href,integrity:'sha384-xVjk8WsOSinAEZcZkKR/p/WlpxFUcFEXsCFpRH7vsRLjd1+bxUOioLnYU8BR0xa7'});
+    const memberBankImport=Object.freeze({src:new URL('member_bank_import.js?v=cf-2866f5b60bc3c978c45ee2ab60355612',document.baseURI).href,integrity:'sha384-2FqI1bKUVjNou4yawwwUCldpIKDxDGyqIJ+HEyKkW0uLsBzDq0mkrlBtlpS44vYu'});
     const badgeWorkbench=Object.freeze({src:new URL('admin_badge_workbench_v11.js?v=1.1.0',document.baseURI).href,integrity:'sha384-OW8NPuF/R4f5eOKW/7GRqYb6nSVhqPJnusuOs7et29uK3rz1HBlGzZaP3Ns1JQyB'});
     const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v162.js?v=cf-e9fe813fec2be5980fbddba94207eddd',document.baseURI).href,integrity:'sha384-qdziJsni1lzngaqdVhfQ9FS+RBE0GtecwCrvBmoCLaT3L0BxeIPZWbBK1WnT+IR/'});
     const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v131.js?v=cf-efb17079ff7953c973e124b7f20da366',document.baseURI).href,integrity:'sha384-wCxx/9m06J6jbb685E2FKdGpa6iH2V7vopMw00Z+NxjaTyD+rgEDhpF9HJQ/jfpY'});
@@ -195,6 +195,11 @@
     function ensureManagedActions() {
         return ensureAsset('MANAGED_DELETE',{src:new URL('site_managed_actions_v2.js?v=cf-06a22685669c53666486d97b274e6866',document.baseURI).href,integrity:'sha384-qukFzj/DPAKUjd0HVHVJ7+ITdCyTvzetG/mDdO1C9TYMEqM/iQqm+0Y9z1RS1gVL'},()=>root.HomepageManagedActions?.version==='1.0.1');
     }
+    async function ensureProtectedXlsx(){
+        await ensureAsset('PROTECTED_XLSX',{src:new URL('../shared/xlsx_password_protect.js?v=cf-75572aecc66acec28160eb6a9dadf2df',document.baseURI).href,
+            integrity:'sha384-/07TZ9/3570fdL5DnQ6Pi4Ke+hUk9O1AUM2zhxIoUqnJpRkgN+uqWd2UpbytN67A'},()=>root.CoopXlsxProtection?.version==='1.0.0');
+        return root.CoopXlsxProtection;
+    }
     function ensureSpreadsheet() { return ensureAsset('SPREADSHEET', spreadsheet, ready); }
     function ensureFeature(name) {
         const keys=groups[name];if(!Array.isArray(keys)||keys.some(key=>!deferred[key]))return Promise.reject(Error('MEMBER_FEATURE_UNKNOWN'));
@@ -221,14 +226,14 @@
     }
     async function ensureMemberWorkbook() {
         await ensureCapitalImport();
-        await ensureAsset('MEMBER_WORKBOOK', memberWorkbook, () => root.MemberCapitalWorkbook?.version === '1.5.10');
+        await ensureAsset('MEMBER_WORKBOOK', memberWorkbook, () => root.MemberCapitalWorkbook?.version === '1.5.11');
         return root.MemberCapitalWorkbook;
     }
     async function ensureMemberExcelEntry() {
-        await ensureAsset('MEMBER_EXCEL_ENTRY', memberExcelEntry, () => root.MemberExcelEntry?.version === '1.2.0');
+        await ensureAsset('MEMBER_EXCEL_ENTRY', memberExcelEntry, () => root.MemberExcelEntry?.version === '1.2.1');
         return root.MemberExcelEntry;
     }
-    async function ensureMemberBankImport(){await Promise.all([ensureMemberImportExamples(),ensureAsset('MEMBER_BANK_IMPORT',memberBankImport,()=>root.MemberBankImport?.version==='1.2.1')]);return root.MemberBankImport;}
+    async function ensureMemberBankImport(){await Promise.all([ensureMemberImportExamples(),ensureAsset('MEMBER_BANK_IMPORT',memberBankImport,()=>root.MemberBankImport?.version==='1.2.2')]);return root.MemberBankImport;}
     async function ensureBadgeWorkbench(){await ensureAsset('BADGE_WORKBENCH',badgeWorkbench,()=>root.AdminBadgeWorkbench?.version==='1.1.0');return root.AdminBadgeWorkbench;}
     async function ensureBadgeRuleEditor(){await ensureAsset('BADGE_RULE_EDITOR',badgeRuleEditor,()=>root.AdminBadgeRuleEditor?.version==='1.6.1');return root.AdminBadgeRuleEditor;}
     async function ensureBadgeSuggestions(){await ensureAsset('BADGE_SUGGESTIONS',badgeSuggestions,()=>root.AdminBadgeSuggestions?.version==='1.0.0');return root.AdminBadgeSuggestions;}
@@ -293,7 +298,7 @@
             card.appendChild(retry);
         }
     }
-    root.AdminMemberAssets = Object.freeze({ ensureManagedActions, ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureWriteReceipt, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureFeature, ensureDashboard, ensureDashboardPresentation, ensureSite, ensureSiteLegal, showBootFailure });
+    root.AdminMemberAssets = Object.freeze({ ensureManagedActions, ensureProtectedXlsx, ensureSpreadsheet, ensureBranding, ensureRichEditor, ensureNoticeTools, ensureActivityPhotoViewer, ensureCertificatePreview, ensureWriteReceipt, ensureAddress, ensureMemberImportExamples, ensureCapitalImport, ensureMemberWorkbook, ensureMemberExcelEntry, ensureMemberBankImport, ensureBadgeWorkbench, ensureBadgeRuleEditor, ensureBadgeSeriesEditor, ensureBadgeSuggestions, ensureMemberReferralDetail, ensureHcrecReferralWorkspace, ensureHwaseongActivityPoints, ensurePointsQr, ensurePdf, ensureFeature, ensureDashboard, ensureDashboardPresentation, ensureSite, ensureSiteLegal, showBootFailure });
     const params=new URLSearchParams(root.location.search);
     if((!params.has('scope')||params.get('scope')==='member_admin')&&(!params.has('tab')||params.get('tab')==='dashboard')&&!params.has('entry'))
         void ensureDashboard().catch(()=>{});

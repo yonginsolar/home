@@ -1,4 +1,4 @@
-/* Member Excel entry v1.2.0. One workbook for members, deposits and bank information. */
+/* Member Excel entry v1.2.1. One workbook for members, deposits and bank information. */
 (function (root) {
     'use strict';
     const labels = {members:'회원 등록',capital:'출자금 추가',workbook:'회원·출자금·계좌정보 통합 검토',bank:'계좌정보 보완'};
@@ -24,6 +24,8 @@
     }
     function create({getContext,ensureSpreadsheet,openReview,getDrafts,downloadTemplate}) {
         let modal, input, status, proceed, retry, drafts, opener, owner='', epoch=0, file=null, kind=null, forwarding=false, permissionBlocked=false, reading=false, interrupted=false, stopFocusWatch=null, closeReturn=null;
+        let unlocked=null;
+        function forget(){if(unlocked){unlocked=null;kind=null;interrupted=!!file;}}
         const context = () => getContext() || {};
         const current = ticket => ticket === epoch && owner && owner === context().owner && context().allowed === true && !root.frameElement?.hidden;
         const visible = () => modal?.classList.contains('show');
@@ -129,10 +131,10 @@
             modal.querySelector('[data-template]').onclick=async()=>{const ticket=epoch;try{await downloadTemplate(()=>current(ticket)&&visible());}catch(_){if(current(ticket)&&visible())status.textContent='양식을 내려받지 못했어요. 다시 시도해 주세요.';}};
             modal.querySelector('[data-help]').onclick=()=>{if(root.CoopWorkflowHelp?.visible()===false)return;void root.CoopDialog.alert('회원만 등록할 때는 조합원 시트만 작성하세요. 유형과 이름·단체명은 필수이며, 나머지 빈칸은 나중에 보완할 수 있어요.\n\n여러 차례 납입했다면 출자금 납입내역 시트에 실제 입금을 한 줄씩 적으세요. 기존 조합원은 조합원번호로 연결하고, 신규 회원은 유형과 이름·단체명을 일치시켜 주세요.\n\n같은 날 같은 금액의 별도 입금은 거래 구분을 다르게 적고 검토 화면에서 확인해 주세요. 파일 선택만으로 등록되지는 않으며 검토 후 등록을 눌러야 반영돼요.',{title:'엑셀 업로드'});};
             root.addEventListener('hide.bs.modal',prepareCloseReturn,true);
-            modal.addEventListener('hide.bs.modal',()=>{if(!forwarding){epoch++;interruptRead();proceed.disabled=!kind;watchCloseReturn();}});
+            modal.addEventListener('hide.bs.modal',()=>{if(!forwarding){forget();epoch++;interruptRead();proceed.disabled=!kind;watchCloseReturn();}});
             modal.addEventListener('hidden.bs.modal',finishCloseReturn);
-            root.addEventListener('pagehide',cancelCloseReturn);
-            if(root.frameElement)new MutationObserver(()=>{if(root.frameElement.hidden){epoch++;cancelCloseReturn();forwarding=false;interruptRead();proceed.disabled=!kind;}}).observe(root.frameElement,{attributes:true,attributeFilter:['hidden']});
+            root.addEventListener('pagehide',()=>{forget();cancelCloseReturn();});
+            if(root.frameElement)new MutationObserver(()=>{if(root.frameElement.hidden){forget();epoch++;cancelCloseReturn();forwarding=false;interruptRead();proceed.disabled=!kind;}}).observe(root.frameElement,{attributes:true,attributeFilter:['hidden']});
             root.addEventListener('beforeunload',event=>{if(file){event.preventDefault();event.returnValue='';}});
         }
         async function read(fromRetry=false) {
@@ -151,10 +153,14 @@
             try {
                 await ensureSpreadsheet();toolReady=true;if(!current(ticket)||!visible())return;
                 const bytes=await selected.arrayBuffer();if(!current(ticket)||!visible()||file!==selected)return;
-                const wb=root.XLSX.read(bytes,{type:'array',cellDates:false,sheetRows:10002});
+                const active=()=>current(ticket)&&visible()&&file===selected;
+                const {book:wb,protectedFile}=await readMemberOffice(bytes,{type:'array',cellDates:false,sheetRows:10002},modal,active);
+                if(!active())return;
                 kind=classify(wb,root.XLSX);
                 if(!['capital','bank'].includes(kind)&&/[.]csv$/i.test(selected.name))throw Error('회원 등록은 엑셀(.xlsx, .xls) 파일로 선택해 주세요.');
                 if(kind==='capital'&&/[.]xls$/i.test(selected.name))throw Error('출자금만 담은 파일은 엑셀(.xlsx) 또는 CSV로 선택해 주세요.');
+                if(protectedFile&&!['members','workbook'].includes(kind))throw Error('보호 파일은 회원 등록·통합 양식만 지원합니다.');
+                unlocked=protectedFile?{file:selected,book:wb}:null;
                 status.textContent=labels[kind]+' 양식입니다. 검토하기를 눌러 내용과 중복 여부를 확인해 주세요.';proceed.disabled=false;
             }catch(error){if(current(ticket)&&visible()&&file===selected){
                 if(!toolReady){kind=null;interrupted=true;proceed.disabled=true;status.textContent='파일 읽기 도구를 불러오지 못했어요. 다시 확인을 눌러 주세요.';}
@@ -180,9 +186,9 @@
                 const transfer=selected?new root.DataTransfer():null;if(transfer)transfer.items.add(selected);
                 await new Promise(resolve=>{modal.addEventListener('hidden.bs.modal',resolve,{once:true});root.bootstrap.Modal.getOrCreateInstance(modal).hide();});
                 if(!current(ticket))return;
-                const accepted=await openReview(target,transfer,()=>current(ticket));
+                const accepted=await openReview(target,transfer,()=>current(ticket),selected&&unlocked?.file===selected?unlocked.book:null);
                 if(!current(ticket))return;
-                if(accepted&&selected){file=null;kind=null;interrupted=false;input.value='';root.ErpWorkspaceResume?.checkpoint(input);status.textContent='';}
+                if(accepted&&selected){unlocked=null;file=null;kind=null;interrupted=false;input.value='';root.ErpWorkspaceResume?.checkpoint(input);status.textContent='';}
                 else if(!accepted){status.textContent='검토를 열지 못했어요. 작성 중인 검토나 처리 결과를 확인한 뒤 다시 시도해 주세요.';root.bootstrap.Modal.getOrCreateInstance(modal).show();}
             }catch(_){if(current(ticket)){status.textContent='검토 도구를 열지 못했어요. 다시 시도해 주세요.';root.bootstrap.Modal.getOrCreateInstance(modal).show();}}
             finally{forwarding=false;input.disabled=!context().allowed;proceed.disabled=!kind||!context().allowed;renderRetry();renderDrafts();}
@@ -190,8 +196,8 @@
         function syncContext() {
             if(!modal)return;
             const c=context();
-            if(owner&&owner!==c.owner){epoch++;cancelCloseReturn();cancelFocusReturn();file=null;kind=null;reading=false;interrupted=false;input.value='';status.textContent='';permissionBlocked=false;owner='';root.bootstrap.Modal.getInstance(modal)?.hide();}
-            if(!c.allowed){epoch++;interruptRead();permissionBlocked=true;proceed.disabled=true;status.textContent='현재 권한으로는 업로드할 수 없습니다.';}
+            if(owner&&owner!==c.owner){forget();epoch++;cancelCloseReturn();cancelFocusReturn();file=null;kind=null;reading=false;interrupted=false;input.value='';status.textContent='';permissionBlocked=false;owner='';root.bootstrap.Modal.getInstance(modal)?.hide();}
+            if(!c.allowed){forget();epoch++;interruptRead();permissionBlocked=true;proceed.disabled=true;status.textContent='현재 권한으로는 업로드할 수 없습니다.';}
             else if(permissionBlocked){permissionBlocked=false;proceed.disabled=!kind||forwarding;status.textContent=kind?labels[kind]+' 양식입니다. 검토하기를 눌러 내용과 중복 여부를 확인해 주세요.':interrupted?retryMessage:'';}
             input.disabled=!c.allowed||forwarding;
             renderRetry();
@@ -205,5 +211,5 @@
         }
         return Object.freeze({open,syncContext});
     }
-    root.MemberExcelEntry=Object.freeze({version:'1.2.0',create,classify});
+    root.MemberExcelEntry=Object.freeze({version:'1.2.1',create,classify});
 })(window);

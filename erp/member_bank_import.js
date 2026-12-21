@@ -1,4 +1,4 @@
-/* Bank import1.2.1. Confirmed chunk progress stays synchronized without rebuilding inputs. */
+/* Bank import1.2.2. Confirmed chunk progress stays synchronized without rebuilding inputs. */
 (function(root){
  'use strict';
  const headers=['조합원번호','이름·단체명','전화번호','은행명','계좌번호','예금주'];
@@ -92,11 +92,11 @@
    if(root.frameElement)new MutationObserver(syncContext).observe(root.frameElement,{attributes:true,attributeFilter:['hidden']});
    const pane=document.getElementById('tab-members');if(pane)new MutationObserver(syncContext).observe(pane,{attributes:true,attributeFilter:['class']});
   }
-  async function inspect(selected){
+  async function inspect(selected,preset){
    if(!editable()||!visible())return;const s=state;
    if(selected&&(selected.size>10*1024*1024||!/[.](xlsx|xls|csv)$/i.test(selected.name))){message(s,'10MB 이하의 엑셀 또는 CSV 파일을 선택해 주세요.');showFile();return;}
    cancelRead();const t=epoch,controller=new AbortController(),run={controller};s.read=run;s.review=null;const valid=()=>activeRead(s,t)&&s.read===run;
-   if(selected){s.file=selected;s.rows=[];s.review=null;s.results.clear();s.excluded=new Set();s.dirty=true;s.lastJob=null;s.listFailed=false;}
+   if(selected){s.file=selected;s.rows=preset||[];s.review=null;s.results.clear();s.excluded=new Set();s.dirty=true;s.lastJob=null;s.listFailed=false;}
    if(!s.file){s.read=null;return;}message(s,'파일과 연결 대상을 확인하고 있어요…');render();let timer,toolReady=false,rpcStarted=false;
    try{
     const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('timeout'));},15000);});
@@ -163,10 +163,10 @@
    cancelRead();state=states.get(c.owner)||fresh(c.owner);states.set(c.owner,state);opener=document.activeElement;showFile();if(!state.dirty&&!state.job)root.ErpWorkspaceResume?.checkpoint(input);if(!mount)root.bootstrap.Modal.getOrCreateInstance(modal).show();render();return true;
   }
   return Object.freeze({open,pause,syncContext,hasDraft:()=>!!states.get(ctx().owner)?.file,hasUnsaved:()=>!!(states.get(ctx().owner)?.dirty||states.get(ctx().owner)?.job),pending:()=>!!states.get(ctx().owner)?.job,currentFile:()=>states.get(ctx().owner)?.file,
-   acceptFile:async selected=>{if(!open({replacementFile:selected}))return false;const s=state;if(s.file!==selected)await inspect(selected);if(current(s)&&s.file===selected)showFile();return true;},
+   acceptFile:async (selected,preset)=>{if(!open({replacementFile:selected}))return false;const s=state;if(s.file!==selected)await inspect(selected,preset);if(current(s)&&s.file===selected)showFile();return true;},
    invalidate:messageText=>{if(!state||state.job)return;cancelRead();state.review=null;state.dirty=!!state.file;if(messageText)message(state,messageText);render();},
    resetDraft:()=>{if(!state||state.job||!current(state))return false;cancelRead();state=fresh(ctx().owner);states.set(state.owner,state);showFile();render();return true;},
    remainingRows:()=>{const s=states.get(ctx().owner);return s?s.rows.filter(r=>!s.results.get(r.row_no)?.ok&&!s.review?.rows.find(v=>v.row_no===r.row_no)?.skipped):[];}});
  }
- root.MemberBankImport=Object.freeze({version:'1.2.1',headers,parse,create});
+ root.MemberBankImport=Object.freeze({version:'1.2.2',headers,parse,create});
 })(window);

@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.565
-Change: 2026-12-21 - 공지 HWP·HWPX 첨부와 원본 파일명 유지.
+Version: v1.0.566
+Change: 2026-12-21 - 주민등록번호 포함 엑셀 열기 암호와 보호 파일 재등록.
 -->
 <html lang="ko">
 <head>
@@ -10,7 +10,7 @@ Change: 2026-12-21 - 공지 HWP·HWPX 첨부와 원본 파일명 유지.
   <script src="coop_profile_history.js?v=cf-f734bd5375f3fd11895e545cb5f10544" integrity="sha384-8rbRAVbGmBtW8Ybzi2kCr2kzbO9jqDOHN1Pod0GMVsVGfY4YijMHIiGEGimR6fb9" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
-  <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
+  <script src="/shared/coop_dialog_v1_2.js?v=cf-96eaefe96b04845e2c0671b6ada19757" integrity="sha384-RO+flkuQR6aeMLh1DL9sYMTex493vxpSnW6aooZXzQFa6daI12ba/AueAWcN7AKo" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | admin_member.html');</script>
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
@@ -20,7 +20,7 @@ Change: 2026-12-21 - 공지 HWP·HWPX 첨부와 원본 파일명 유지.
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.565';
+window.ADMIN_MEMBER_VERSION = 'v1.0.566';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -74,7 +74,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.565';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-1989fe8412c276b362882c3f7c802af8" as="script" fetchpriority="high" integrity="sha384-cboUjFy7awSxg37mZNZZsqBMMGrPV1EDeiHkA+zPez+MhlPPu5bkwNlXdBUX5ZJ0" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-dc3ad6e98589273472c1f87a1263bf1f" as="script" fetchpriority="high" integrity="sha384-toddfH4/hCyK3czCg6C7EpwUySgIhIxys4dKMm1biWq1yU/BIQQvZ71a2ugX8m0q" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -3058,6 +3058,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.565';
 </div>
 <div class="mt-3" id="pwdArea" style="display:none;">
 <input type="password" id="decryptKey" class="form-control form-control-sm" placeholder="보안 엑셀 PIN 입력" autocomplete="off" data-erp-query-control>
+<div class="form-text">내려받는 엑셀 파일의 열기 암호는 위에서 입력한 조합 PIN과 같습니다.</div>
 </div>
 <div class="border rounded-3 p-3 mt-3 bg-light" id="memberExportPinPanel">
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
@@ -3069,6 +3070,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.565';
 <input type="password" id="memberExportSecurePin" class="form-control" placeholder="새 PIN 4자리 이상" autocomplete="new-password">
 <button class="btn btn-outline-danger" type="button" id="memberExportPinSave" onclick="saveMemberExportSecurePin()">PIN 저장</button>
 </div>
+<div class="form-text">내려받은 엑셀 열기 암호로도 쓰이므로 8자리 이상 영문·숫자 조합을 권장합니다.</div>
 </div>
 <div id="memberExportPinReset" class="d-none">
 <button class="btn btn-outline-secondary btn-sm" type="button" onclick="startMemberExportPinLazy()">PIN 재설정</button>
@@ -5274,9 +5276,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.565';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-b3508a657d6739bc2fa7a7278159fa6f" integrity="sha384-+R1igBYSnfpRqF6zjrbKuPeVTHT/vyLe+mcFNJ/owlZKU96chBqrDrv6OLCwp0CQ" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-1b059bb9c629cc3bfbc0000b697bb0fb" integrity="sha384-Yiw92E1mQCmK5OMcgTAVOAnU4npl/k9WZdj8rXqD9xTGCBsBnb5CId2LbSHVIdWE" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v12.js?v=cf-1989fe8412c276b362882c3f7c802af8" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-cboUjFy7awSxg37mZNZZsqBMMGrPV1EDeiHkA+zPez+MhlPPu5bkwNlXdBUX5ZJ0" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v12.js?v=cf-dc3ad6e98589273472c1f87a1263bf1f" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-toddfH4/hCyK3czCg6C7EpwUySgIhIxys4dKMm1biWq1yU/BIQQvZ71a2ugX8m0q" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
