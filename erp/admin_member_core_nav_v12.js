@@ -7575,12 +7575,7 @@ async function confirmDelete() {
 // Reuse the roster's existing permission check and scoped search; no new role is granted.
 function goToRegularMembers() {
   if (!canAccessAdminMemberTab('members')) { switchTab('members'); return; }
-  const status = document.getElementById('filter-status');
-  const type = document.getElementById('filter-type');
-  const keyword = document.getElementById('search-keyword');
-  if (status) status.value = '정상';
-  if (type) type.value = 'all';
-  if (keyword) keyword.value = '';
+  setMemberRosterFilters('정상');
   switchTab('members', {manualMemberList: true});
   resetMemberPageAndFetch();
 }
@@ -7588,12 +7583,7 @@ function goToRegularMembers() {
 // 승인 대기 카드 클릭 시 조합원 탭으로 이동
 function goToPendingMembers() {
   if (!canAccessAdminMemberTab('members')) { switchTab('members'); return; }
-  const statusEl = document.getElementById('filter-status');
-  if (statusEl) statusEl.value = '승인대기';
-  const type = document.getElementById('filter-type');
-  const keyword = document.getElementById('search-keyword');
-  if (type) type.value = 'all';
-  if (keyword) keyword.value = '';
+  setMemberRosterFilters('승인대기');
   switchTab('members', {manualMemberList: true});
   resetMemberPageAndFetch();
 }
@@ -8288,9 +8278,9 @@ function switchTab(tabName, options = {}) {
     }
     if(tabName==='referrals')restoreReferralWorkspaceHome();
 
-    const resetRoster=tabName==='members'&&options.resetRosterFilters&&memberRosterFilterLabels().length>0;
+    const resetRoster=tabName==='members' && options.resetRosterFilters && !hasDefaultMemberRosterFilters();
     if ((tabName === 'members' || tabName === 'referrals') && document.getElementById('tab-' + tabName)?.classList.contains('active')) {
-        if(resetRoster)resetMemberRosterFilters();
+        if(resetRoster)resetMemberRosterFilters('정상');
         return;
     }
     if (tabName!=='notices') ++memberNoticeIntent;
@@ -8353,7 +8343,7 @@ function switchTab(tabName, options = {}) {
         if (!document.getElementById('member-information-list-panel')?.hidden) void loadMemberInformationList(true);
     }
     else if (tabName === 'members') {
-        if (resetRoster) resetMemberRosterFilters();
+        if (resetRoster) resetMemberRosterFilters('정상');
         else if (!options.preserveMemberList) {
             if (!options.manualMemberList && ADMIN_MEMBER_PAGE_SCOPE === 'member_admin' && matchMedia('(max-width: 991.98px)').matches) void fetchMembers();
             else renderEmptyState();
@@ -8637,12 +8627,22 @@ function syncMemberRosterFilterSummary() {
     box.hidden=!labels.length;
     label.textContent=labels.length ? '현재 필터: '+labels.join(' · ') : '';
 }
-function resetMemberRosterFilters() {
-    if(!canAccessAdminMemberTab('members')||!document.getElementById('tab-members')?.classList.contains('active'))return;
-    for(const [id,value] of [['filter-status','all'],['filter-type','all'],['filter-stakeholder',''],['search-keyword','']]){
+function memberRosterDefaults(status = '정상') {
+    return [['filter-status',status],['filter-type','all'],['filter-stakeholder',''],['search-keyword','']];
+}
+function hasDefaultMemberRosterFilters() {
+    return memberRosterDefaults().every(([id,value]) => (document.getElementById(id)?.value ?? '') === value);
+}
+function setMemberRosterFilters(status) {
+    for(const [id,value] of memberRosterDefaults(status)){
         const node=document.getElementById(id);
         if(node)node.value=value;
     }
+}
+// ‘전체 보기’는 상태까지 해제하고, 명부 메뉴는 정상 조합원으로 복귀한다.
+function resetMemberRosterFilters(status = 'all') {
+    if(!canAccessAdminMemberTab('members')||!document.getElementById('tab-members')?.classList.contains('active'))return;
+    setMemberRosterFilters(status);
     resetMemberPageAndFetch();
 }
 document.getElementById('search-keyword')?.addEventListener('input',syncMemberRosterFilterSummary);
@@ -8803,7 +8803,7 @@ async function fetchMembers(options = {}) {
     const typeEl = $('filter-type') || $('searchType');
     const sortEl = $('sort-order');
 
-    const status = statusEl ? statusEl.value : 'all';
+    const status = statusEl ? statusEl.value : '정상';
     const type = typeEl ? typeEl.value : 'all';
     const sort = sortEl ? sortEl.value : 'name'; // 정렬 기준 (기본 이름순)
     const page = g_member_page;
@@ -14480,8 +14480,9 @@ async function initializeAdminMember() {
             const target=new URL(value,location.href);target.pathname=target.pathname.replace(/\.html$/,'');
             history.replaceState(history.state,'',target.href);
             const previous=document.querySelector('.main-content > .tab-pane.active')?.id;
-            switchTab(tab,{preserveMemberList:true});
-            if (tab==='members' && previous!=='tab-members'
+            const resetRoster = tab === 'members' && previous !== 'tab-members' && !hasDefaultMemberRosterFilters();
+            switchTab(tab,{preserveMemberList:true,resetRosterFilters:resetRoster});
+            if (tab==='members' && previous!=='tab-members' && !resetRoster
                 && (g_member_fetch_revision>0 || matchMedia('(max-width: 991.98px)').matches)) void fetchMembers();
             return true;
         },
