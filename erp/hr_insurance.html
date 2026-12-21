@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: 1.1.15 | 신고 서류 조회 복구와 직원 선택 보존 -->
+<!-- Version: 1.1.16 | 4대보험 PDF 미리보기 -->
 <html lang="ko" data-bs-theme="light">
 <head>
  <meta name="erp-input-labels-revision" content="20261115.1">
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <meta name="robots" content="noindex,nofollow,noarchive"><meta name="erp-hr-insurance-version" content="1.1.15">
+ <meta name="robots" content="noindex,nofollow,noarchive"><meta name="erp-hr-insurance-version" content="1.1.16">
  <title>입사·퇴사 신고 서류</title>
  <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
  <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
@@ -21,7 +21,7 @@
  <script src="erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
  <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
  <style>
-  :root{color-scheme:light}body{background:#eef2f7;color:#172033;font-family:system-ui,'Malgun Gothic',sans-serif;word-break:keep-all;padding:24px}main{max-width:1280px;margin:auto}.surface{background:white;border:1px solid #dae1eb;border-radius:18px;padding:24px;margin-bottom:18px}.layout{display:grid;grid-template-columns:290px 1fr;gap:18px}.field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}label{font-weight:650;margin-bottom:6px}input,select,textarea{color:#172033!important;background:#fff!important}h1{font-size:1.6rem}h2{font-size:1.2rem;margin:22px 0 16px}.hint{color:#526075;line-height:1.6}.task{width:100%;text-align:left;border:1px solid #d6dfeb;border-radius:10px;background:white;padding:12px;margin-top:8px}.task.active{background:#eaf2ff;border-color:#6998df}.task small{display:block;color:#526075;margin-top:5px}#message{white-space:pre-line}#preview{width:100%;height:700px;border:1px solid #cbd5e1}.table-wrap{overflow:auto}table{min-width:570px}table input{min-width:80px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}.hidden{display:none!important}summary{font-weight:650;cursor:pointer}details{border:1px solid #dbe3ee;border-radius:10px;padding:14px;margin:16px 0}a{overflow-wrap:break-word}@media(max-width:850px){body{padding:12px}.layout{grid-template-columns:1fr}.field-grid{grid-template-columns:1fr}.surface{padding:16px}}@media print{body{font-size:11pt}.no-print{display:none!important}#preview{height:100vh;border:0}}
+  :root{color-scheme:light}body{background:#eef2f7;color:#172033;font-family:system-ui,'Malgun Gothic',sans-serif;word-break:keep-all;padding:24px}main{max-width:1280px;margin:auto}.surface{background:white;border:1px solid #dae1eb;border-radius:18px;padding:24px;margin-bottom:18px}.layout{display:grid;grid-template-columns:290px 1fr;gap:18px}.field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}label{font-weight:650;margin-bottom:6px}input,select,textarea{color:#172033!important;background:#fff!important}h1{font-size:1.6rem}h2{font-size:1.2rem;margin:22px 0 16px}.hint{color:#526075;line-height:1.6}.task{width:100%;text-align:left;border:1px solid #d6dfeb;border-radius:10px;background:white;padding:12px;margin-top:8px}.task.active{background:#eaf2ff;border-color:#6998df}.task small{display:block;color:#526075;margin-top:5px}#message{white-space:pre-line}.layout>.surface{min-width:0}#preview{width:100%;max-height:min(76vh,700px);overflow:auto;background:#e2e8f0;border:1px solid #cbd5e1}#preview canvas{display:block;width:100%;height:auto;background:white}#preview canvas+canvas{margin-top:10px}.table-wrap{overflow:auto}table{min-width:570px}table input{min-width:80px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}.hidden{display:none!important}summary{font-weight:650;cursor:pointer}details{border:1px solid #dbe3ee;border-radius:10px;padding:14px;margin:16px 0}a{overflow-wrap:break-word}@media(max-width:850px){body{padding:12px}.layout{grid-template-columns:1fr}.field-grid{grid-template-columns:1fr}.surface{padding:16px}}@media print{body{font-size:11pt}.no-print{display:none!important}#preview{max-height:none;overflow:visible;border:0}#preview canvas{break-inside:avoid}}
   #insuranceEmployeeBack[hidden]{display:none!important}
  </style>
  <style>
@@ -83,5 +83,5 @@
   <div class="actions"><button type="button" id="statusCancel" class="btn btn-outline-secondary">취소</button><button type="submit" id="statusConfirm" class="btn btn-success">확인하고 기록</button></div>
  </form>
 </dialog>
-<script src="hr_insurance.js?v=cf-a39753d46665e19f32323984d2c3a2ac" integrity="sha384-bRAjne2vqr1gKqP5+Nth/uThN+pkQVdr2jzgHjvdSNZIDtaeCVyNHF4FL0/G9DLe" crossorigin="anonymous"></script>
+<script src="hr_insurance.js?v=cf-61e54582296ae59655bc3415e6cc79c7" integrity="sha384-UGPsXpRx3Sw/JeduXCyQKNCjaymdLomYL9zrojemn65SYJW8KK7U7iKJrh7wFFeC" crossorigin="anonymous"></script>
 </body></html>

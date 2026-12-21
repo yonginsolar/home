@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: 1.1.15 | Reflect confirmed case changes without reloading all employees. */
+/* Version: 1.1.16 | Render insurance PDFs with the existing local page viewer. */
 'use strict';
 (() => {
  const db=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':window.CoopRouteGuard?.getErpRuntimeHost(location)||location.hostname}}});
@@ -226,8 +226,37 @@
   return {userId:auth.data.user.id,coopId:runtime.coop_id};
  }
  let pdfGeneration=0;
+ let previewTask=null,previewTools=null;
+ function preparePreviewTools(){
+  if(!previewTools)previewTools=loadPdfScript('registry_preview_sheets_v1.js?v=cf-764d4ef7190cddc42c17753c43a94993','sha384-4KfEQytWXa+IddP9OMmsVwE7tSRsOS4AhDh+/U9PuHpNPUzhhZha66HRsXpwh4sA',
+    ()=>typeof window.CoopRegistryPreviewSheets?.render==='function').catch(error=>{previewTools=null;throw error;});
+  return previewTools;
+ }
+ async function showInsurancePreview(bytes,isCurrent){
+  const target=$('preview'),status=$('previewStatus'),controller=previewTask=new AbortController();
+  const current=()=>controller===previewTask&&!controller.signal.aborted&&isCurrent()&&target.isConnected;
+  const unavailable=()=>{
+   if(controller!==previewTask||!status.isConnected)return;
+   controller.abort();
+   status.textContent='미리보기를 열지 못했습니다. 내려받은 PDF를 확인해 주세요.';
+  };
+  const timeout=setTimeout(unavailable,30000);
+  try{
+   await preparePreviewTools();
+   if(current()&&await window.CoopRegistryPreviewSheets.render(target,bytes,{signal:controller.signal,current})&&current())status.remove();
+   else unavailable();
+  }catch{
+   unavailable();
+  }finally{
+   clearTimeout(timeout);
+   bytes.fill(0);
+   if(previewTask===controller)previewTask=null;
+  }
+ }
  function discardInsuranceOutput(){
   pdfGeneration++;
+  previewTask?.abort();previewTask=null;
+  if($('preview'))window.CoopRegistryPreviewSheets?.clear($('preview'));
   $('pdfPreview')?.replaceChildren();
   if(state.pdfUrl)URL.revokeObjectURL(state.pdfUrl);
   state.pdfUrl=null;
@@ -264,11 +293,10 @@
    if(!current()||state.current.case.revision!==revision)return;
    if(before.userId!==after.userId||before.coopId!==after.coopId)throw new Error('로그인 또는 조합이 변경되었습니다. 다시 확인해 주세요.');
    state.pdfUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-   $('pdfPreview').innerHTML='<h2>공식 서식 출력본</h2><p class="hint">PDF 인쇄 시 실제 크기(100%)로 인쇄하고 원본 방향을 유지해 주세요. 서명란은 서명하지 않은 상태로 남아 있습니다.</p><iframe id="preview" title="공식 신고서 PDF 미리보기"></iframe>';
-   // Keep the native viewer in a disposable document; a direct PDF navigation can retain the resource in WebKit.
-   const preview=$('preview');
-   preview.srcdoc='<html lang="ko"><head><title>신고서 미리보기</title></head><body style="margin:0"><embed width="100%" height="100%" type="application/pdf" src="'+state.pdfUrl+'"></body></html>';
-   const a=document.createElement('a');a.href=state.pdfUrl;a.download=`${test?'시험용_':''}${names[p.case.kind]}_${p.employee.name}_${p.case.event_date}.pdf`;a.click();message('PDF를 만들었습니다. 기관 제출은 별도로 진행한 뒤 제출 확인을 기록해 주세요.');
+   $('pdfPreview').innerHTML='<h2>공식 서식 출력본</h2><p class="hint">PDF 인쇄 시 실제 크기(100%)로 인쇄하고 원본 방향을 유지해 주세요. 서명란은 서명하지 않은 상태로 남아 있습니다.</p><p id="previewStatus" role="status" class="hint">미리보기를 준비하고 있습니다.</p><div id="preview" role="region" tabindex="0" aria-label="공식 신고서 PDF 미리보기" hidden></div>';
+   const a=document.createElement('a');a.href=state.pdfUrl;a.download=`${test?'시험용_':''}${names[p.case.kind]}_${p.employee.name}_${p.case.event_date}.pdf`;a.click();
+   void showInsurancePreview(bytes,()=>current()&&state.current.case.revision===revision);
+   message('PDF를 만들었습니다. 기관 제출은 별도로 진행한 뒤 제출 확인을 기록해 주세요.');
   }catch(e){if(current())message(e.message==='WORK_HOURS_REQUIRED'?errorText(e):e.message||'PDF 생성에 실패했습니다.',true);}finally{if(p)p.rrn=null;if(token===pdfGeneration&&$('rrn'))$('rrn').value='';}
  }
  let statusTarget=null;
@@ -342,8 +370,9 @@
    statusTarget=null;if($('statusDialog').open)$('statusDialog').close();
    insuranceStartDocumentId='';insuranceListReady=false;
    $('insuranceHrNav').hidden=true;insuranceNavUpdate=null;
+   discardInsuranceOutput();
    $('app').classList.add('hidden');$('employee').replaceChildren();$('taskList').replaceChildren();$('workspace').replaceChildren();
-   discardInsuranceOutput();state.current=null;state.employees=[];state.cases=[];state.baseline='';
+   state.current=null;state.employees=[];state.cases=[];state.baseline='';
    message('로그인 상태가 바뀌었습니다. ERP 홈에서 다시 열어 주세요.',true);
   }
  });
