@@ -1,6 +1,6 @@
 /*
-Version: v1.0.21
-Change: 2026-12-19 - 당선 공고 전용 조회와 공지 닫기·초점 복귀.
+Version: v1.0.22
+Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
 */
 (function () {
     if (window.NoticeModal) return;
@@ -942,33 +942,34 @@ Change: 2026-12-19 - 당선 공고 전용 조회와 공지 닫기·초점 복귀
             : (n.file_url ? [n.file_url] : []);
         const attachNames = Array.isArray(n.file_names) ? n.file_names : [];
 
-        if (attachUrls.length > 0) {
-            contentHtml += '<hr class="my-4" style="border-top: 1px dashed #bbb;">';
-            contentHtml += '<h6 class="fw-bold mb-3"><i class="bi bi-paperclip"></i> 첨부파일</h6>';
-            contentHtml += '<ul class="list-unstyled bg-light p-3 rounded">';
-
-            const attachments = await Promise.all(attachUrls.map(async (url, idx) => {
-                if (typeof url !== 'string') return '';
-                const safeLink = window.NoticeAttachments?.isPrivate(url)
-                    ? await window.NoticeAttachments.resolve(getClient(), url) : safeUrl(url);
-                if (!safeLink) return '<li>첨부파일을 열 수 없습니다. 잠시 후 다시 확인해 주세요.</li>';
-
-                let fileName = (attachNames[idx] || '').trim() || url.split('/').pop();
-                try { fileName = decodeURIComponent(fileName); } catch (e) {}
-                let displayName = fileName.replace(/_/g, ' ');
-                const safeDisplay = escapeHtml(displayName);
-
-                return `
-                    <li class="mb-2">
-                        <a href="${safeLink}" target="_blank" class="text-decoration-none text-dark d-flex align-items-center" rel="noopener noreferrer">
-                            <i class="bi bi-file-earmark-arrow-down fs-5 text-primary me-2"></i>
-                            <span class="text-decoration-underline">${safeDisplay}</span>
-                        </a>
-                    </li>
-                `;
-            }));
-            contentHtml += attachments.join('') + '</ul>';
-        }
+        const attachments = window.NoticeAttachments;
+        const client = getClient();
+        const rows = await Promise.all(attachUrls.map(async (url, idx) => {
+            if (typeof url !== 'string' || !url) return null;
+            const download = attachments.canDownload(client, url);
+            const address = download ? '#' : attachments.isPrivate(url)
+                ? await attachments.resolve(client, url).catch(() => '') : safeUrl(url);
+            const row = document.createElement('li');
+            if (!address) {
+                row.textContent = '첨부파일을 열 수 없습니다. 잠시 후 다시 확인해 주세요.';
+                return row;
+            }
+            row.className = 'mb-2';
+            const link = document.createElement('a');
+            link.className = 'text-decoration-none text-dark d-flex align-items-center';
+            link.rel = 'noopener noreferrer';
+            const icon = document.createElement('i');
+            icon.className = 'bi bi-file-earmark-arrow-down fs-5 text-primary me-2';
+            const label = document.createElement('span');
+            label.className = 'text-decoration-underline';
+            label.style.overflowWrap = 'anywhere';
+            label.textContent = attachments.fileName(url, attachNames[idx]);
+            if (download) attachments.bindLink(link, client, url, showNoticeAlert, label.textContent);
+            else { link.href = address; link.target = '_blank'; }
+            link.append(icon, label);
+            row.append(link);
+            return row;
+        }));
 
         if (task.signal.aborted) return;
         if (titleEl) titleEl.innerText = n.title || '';
@@ -978,6 +979,14 @@ Change: 2026-12-19 - 당선 공고 전용 조회와 공지 닫기·초점 복귀
         if (contentEl) {
             const bodyClass = preserveFixedLayout ? 'notice-content-body notice-content-body--fixed' : 'notice-content-body';
             contentEl.innerHTML = `<div class="${bodyClass}">${contentHtml}</div>`;
+            if (rows.some(Boolean)) {
+                const block = document.createElement('div');
+                block.innerHTML = '<hr class="my-4" style="border-top: 1px dashed #bbb;">' +
+                    '<h6 class="fw-bold mb-3"><i class="bi bi-paperclip"></i> 첨부파일</h6>' +
+                    '<ul class="list-unstyled bg-light p-3 rounded"></ul>';
+                block.lastElementChild.append(...rows.filter(Boolean));
+                contentEl.firstElementChild.append(block);
+            }
             normalizeNoticeDetailContent(contentEl, { preserveFixedLayout });
         }
 

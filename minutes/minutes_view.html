@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.98
-			    Change: 2026-12-16 - Print the published assembly booklet files.
+			    Version: v1.0.99
+			    Change: 2026-12-21 - Keep original names for downloadable notice documents.
 -->
 <html lang="ko">
 <head>
@@ -15,7 +15,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.98 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.99 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -582,7 +582,7 @@
     </div>
 
     <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-    <script src="../shared/notice_attachments.js?v=1.0.0"></script>
+    <script src="../shared/notice_attachments_v2.js?v=cf-0672ca5963c988adfa19e3ac8482633c" integrity="sha384-p0YkqwLCd+mUrwFSXMrDXqqIyf/Se8VgE3Eh9TGQxcMWjnGUomkFRUvXSHOnHT2D" crossorigin="anonymous"></script>
     <link rel="modulepreload" href="./MinutesService_v1069_workspace.js?v=20261209-1" integrity="sha384-bxMzdQIVELfhMiiy76NyPyGfdi3V578jO+bMMPKA0lhTSk3Evd8JRi3r8DOh7GJd" crossorigin="anonymous">
     <script type="module">
         import { MinutesService } from './MinutesService_v1069_workspace.js?v=20261209-1';
@@ -1100,7 +1100,7 @@
             ?window.NoticeAttachments.resolve(supabase,ref):resolveAttachmentUrl(ref,strict);
         const isPdfReference=(ref,name)=>/\.pdf(?:[?#]|$)/i.test(normalizeAttachmentFileName(ref))||/\.pdf$/i.test(name);
 
-        async function renderAttachments(doc) {
+        async function renderAttachments(doc, notice = false) {
             const renderVersion = detailRequestVersion;
             const wrap = document.getElementById('doc-attachments');
             const list = document.getElementById('ui-attachments');
@@ -1122,8 +1122,22 @@
             const resolve=resolveDocumentAttachment;
             const other=[];
             urls.forEach((url,i)=>{
-                const name=getCleanAttachmentDisplayName(names[i])||getAttachmentDownloadNameFromReference(url)||'첨부파일 '+(i+1);
                 const row=document.createElement('li');list.append(row);
+                if (notice && window.NoticeAttachments.canDownload(supabase, url)) {
+                    const name = window.NoticeAttachments.fileName(url, names[i]);
+                    const link = document.createElement('a');
+                    link.textContent = name;
+                    link.style.overflowWrap = 'anywhere';
+                    const error = document.createElement('span');
+                    error.setAttribute('role', 'alert');
+                    link.addEventListener('click', () => { error.textContent = ''; });
+                    window.NoticeAttachments.bindLink(link, supabase, url, message => {
+                        if (current()) error.textContent = ' · ' + message;
+                    }, name);
+                    row.append(link, error);
+                    return;
+                }
+                const name=getCleanAttachmentDisplayName(names[i])||getAttachmentDownloadNameFromReference(url)||'첨부파일 '+(i+1);
                 const pdf=isPdfReference(url,name);
                 if(pdf){
                     const fold=document.createElement('details'),label=document.createElement('summary'),host=document.createElement('div');
@@ -2577,7 +2591,7 @@
                     ?sanitizeHtml(raw):`<p>${escapeHtml(raw).replace(/\r?\n/g,'<br>')}</p>`;
                 setMinuteDetailState();detailContent.removeAttribute('aria-busy');
                 showDocumentActions(notice,'ANNOUNCEMENTS',targetId,request.version);
-                await renderAttachments(notice);
+                await renderAttachments(notice, true);
             }catch(error){documentReadFailed(request,error,missing);}
             finally{finishDocumentRead(request);}
         }

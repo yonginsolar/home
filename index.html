@@ -2,8 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.233
-Change: 2026-12-19 - 공지·푸터·헤더 개선, 화면 밖 배너 자동 전환 중지.
+Version: v1.0.234
+Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
 
@@ -41,7 +41,7 @@ Change: 2026-12-19 - 공지·푸터·헤더 개선, 화면 밖 배너 자동 전
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.233 | index.html');</script>
+<script>console.log('[Version] v1.0.234 | index.html');</script>
   <script>if(['yonginsolar.kr','www.yonginsolar.kr','localhost','127.0.0.1'].includes(location.hostname))document.documentElement.dataset.coopHomeMain='true';</script>
   <meta content="width=device-width, initial-scale=1.0" name="viewport">
   <title>용인모두의햇빛협동조합 | 시민이 만드는 태양광 협동조합</title>
@@ -6408,10 +6408,10 @@ function loadHomeNoticeAssets() {
             });
         };
         homeNoticeAssets = Promise.allSettled([
-            load('/shared/notice_attachments.js?v=1.0.0',
-                'sha384-qufMNGIkPv+F0178zTCPgHBx24P7R5gsfCL+a+Ml2+MgcKzifQA/xR/0Ea7BWKp2', () => !!window.NoticeAttachments),
-            load('/notice_modal.js?v=cf-c3567cd506fdbe62a18017ccdf6098bc',
-                'sha384-66NfgpZjXqoEjRatSgwAn9ldo/mWYDRfSChKjOwB6uY7oy0NVDUv5ufrMTpYXPyD', () => !!window.NoticeModal)
+            load('/shared/notice_attachments_v2.js?v=cf-0672ca5963c988adfa19e3ac8482633c',
+                'sha384-p0YkqwLCd+mUrwFSXMrDXqqIyf/Se8VgE3Eh9TGQxcMWjnGUomkFRUvXSHOnHT2D', () => !!window.NoticeAttachments),
+            load('/notice_modal.js?v=cf-dfaaa72cbdb09e8f28276f4770dae011',
+                'sha384-YY+SmEdjcU+otBrFHzV8oyONpnn8j5lQvNMsmLuWPhgLZPUkD74ZOn/ngs0lcxrz', () => !!window.NoticeModal)
         ]).then(results => {
             if (results.some(result => result.status === 'rejected')) throw Error('HOME_NOTICE_ASSET');
         }).finally(() => { homeNoticeAssets = null; });

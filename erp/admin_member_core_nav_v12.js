@@ -3825,9 +3825,7 @@ function safeParseArray(raw) {
 
 function deriveNoticeFileName(url) {
     if (!url) return '-';
-    let fileName = String(url).split('/').pop() || '';
-    try { fileName = decodeURIComponent(fileName); } catch (e) {}
-    return fileName.replace(/_/g, ' ');
+    return window.NoticeAttachments.fileName(url);
 }
 
 function normalizeAdminHttpUrl(value) {
@@ -3836,6 +3834,49 @@ function normalizeAdminHttpUrl(value) {
         if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
     } catch (_) {}
     return '';
+}
+
+// The OS can identify the same Hancom document as a ZIP, binary, or no type.
+// Check the document, then set the multipart part's MIME without rewriting bytes.
+async function prepareNoticeFile(file) {
+    if (file.size > 25 * 1024 * 1024) throw new Error('NOTICE_FILE_SIZE');
+    const ext = /\.([a-z0-9]{1,10})$/i.exec(file.name)?.[1].toLowerCase();
+    if (ext !== 'hwp' && ext !== 'hwpx') return file;
+    const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
+    const starts = bytes => bytes.every((b, i) => head[i] === b);
+    const decode = bytes => new TextDecoder('latin1').decode(bytes);
+    let valid = false;
+    if (ext === 'hwp') {
+        valid = /^HWP Document File V(?:2\.00|2\.10|3\.00)/.test(decode(head));
+        if (starts([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1])) {
+            // CFB FileHeader stream, including password-protected HWP 5.
+            const marker = 'HWP Document File';
+            const chunk = 256 * 1024;
+            for (let at = 512; at < file.size && !valid; at += chunk) {
+                valid = decode(await file.slice(at, at + chunk + marker.length).arrayBuffer()).includes(marker);
+            }
+        }
+    } else if (starts([0x50,0x4b,3,4])) {
+        // Check the ZIP directory without inflating the document. The mimetype
+        // entry need not be first or uncompressed in a repacked archive.
+        const tail = await file.slice(-65557).arrayBuffer(); // EOCD + maximum ZIP comment
+        const end = decode(tail).lastIndexOf('PK\x05\x06');
+        if (end >= 0 && end + 22 <= tail.byteLength) {
+            const view = new DataView(tail);
+            const offset = view.getUint32(end + 16, true);
+            const size = view.getUint32(end + 12, true);
+            if (offset + size <= file.size - tail.byteLength + end && size >= 46) {
+                const directory = decode(await file.slice(offset, offset + size).arrayBuffer());
+                valid = directory.startsWith('PK\x01\x02') &&
+                    (directory.includes('Contents/content.hpf') ||
+                    (directory.includes('mimetype') && decode(head).includes('application/hwp+zip')));
+            }
+        }
+    }
+    if (!valid) throw new Error('NOTICE_HANGUL_FORMAT');
+    return new File([file], file.name, {
+        type: ext === 'hwp' ? 'application/x-hwp' : 'application/hwp+zip', lastModified: file.lastModified
+    });
 }
 
 async function uploadNoticeFileToStorage(file) {
@@ -3876,7 +3917,7 @@ async function ensureNoticeAttachmentPrivacy(url, name) {
     if (error || !data) throw error || new Error('NOTICE_ATTACHMENT_UNAVAILABLE');
     const ext = path.split('.').pop();
     const uploadName = String(name || '').split('.').pop().toLowerCase() === ext.toLowerCase() ? name : `첨부파일.${ext}`;
-    return uploadNoticeFileToStorage(new File([data], uploadName, { type: data.type }));
+    return uploadNoticeFileToStorage(await prepareNoticeFile(new File([data], uploadName, { type: data.type })));
 }
 
 function renderNoticeFilePreview(urls, names) {
@@ -3903,7 +3944,9 @@ function renderNoticeFilePreview(urls, names) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = String(rawName || '-');
-        if (privateRef) window.NoticeAttachments.bindLink(link, _supabase, url, message => myAlert(message, 'warning'));
+        if (privateRef || window.NoticeAttachments.canDownload(_supabase, url)) {
+            window.NoticeAttachments.bindLink(link, _supabase, url, message => myAlert(message, 'warning'), rawName);
+        }
         item.appendChild(link);
         list.appendChild(item);
     });
@@ -4198,7 +4241,8 @@ async function saveNotice() {
         const files = Array.from(fileInput.files || []);
         const originalUrls = safeParseArray(document.getElementById('notice-file-original').value);
         const finalUrls = safeParseArray(document.getElementById('notice-file-urls').value);
-        const finalNames = safeParseArray(document.getElementById('notice-file-names').value);
+        const savedNames = safeParseArray(document.getElementById('notice-file-names').value);
+        const finalNames = finalUrls.map((url, idx) => savedNames[idx] || deriveNoticeFileName(url));
         const removeFlag = document.getElementById('notice-file-removed').value === '1';
         const updates = {
             p_id: document.getElementById('notice-id').value || null,
@@ -4222,10 +4266,14 @@ async function saveNotice() {
         phase = 'upload';
         updates.p_base=ctx.base;
         const migratedUrls = originalUrls.filter(url => g_noticeUploadedFiles.has(url));
+        const prepared = new Map();
+        for (const file of files) {
+            if (!g_noticeUploadedFiles.has(file)) prepared.set(file, await prepareNoticeFile(file));
+        }
         for (const file of files) {
             let url = g_noticeUploadedFiles.get(file);
             if (!url) {
-                url = await uploadNoticeFileToStorage(file);
+                url = await uploadNoticeFileToStorage(prepared.get(file));
                 if (!url) throw new Error('NOTICE_FILE_UPLOAD_FAILED');
                 g_noticeUploadedFiles.set(file, url);
             }
@@ -4248,9 +4296,6 @@ async function saveNotice() {
                 finalUrls[idx] = privateUrl;
             }
         }
-        finalUrls.forEach((url,idx) => {
-            if (!finalNames[idx]) finalNames[idx] = deriveNoticeFileName(url);
-        });
         setNoticeFileState(finalUrls, finalNames);
         fileInput.value = '';
         updates.p_file_url = finalUrls[0] || null;
@@ -4289,6 +4334,10 @@ async function saveNotice() {
         CoopSafeLog.error('Notice save result unavailable:', error);
         if (confirmed) {
             myAlert('공지는 저장되었습니다. 목록을 다시 열어 확인해주세요. 다시 저장할 필요는 없습니다.', 'warning');
+        } else if (error?.message === 'NOTICE_HANGUL_FORMAT') {
+            myAlert('한글 문서의 형식과 확장자(.hwp, .hwpx)를 확인해 주세요.', 'warning');
+        } else if (error?.message === 'NOTICE_FILE_SIZE') {
+            myAlert('첨부파일은 파일당 25MB까지 올릴 수 있습니다.', 'warning');
         } else if (phase === 'rpc') {
             if(contentEditorCurrent(ctx))myAlert('공지 저장을 확인하지 못했습니다. 입력 내용과 첨부파일은 남겨 두었습니다.', 'warning');
         } else myAlert('저장을 준비하지 못했습니다. 입력 내용과 기존 첨부파일은 유지됩니다. 잠시 후 다시 시도해주세요.', 'error');

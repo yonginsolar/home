@@ -67,7 +67,7 @@
         Object.freeze({src:new URL("../shared/coop_favicon_field.js?v=1.0.1",document.baseURI).href,integrity:"sha384-AOj0Mu1FmXPLQf8LZQowTXOCIsE4s6g3PYVKGvWdRqEwMMMB9ORa+sQ1+lUTiwZl",ready:()=>typeof root.CoopFaviconField?.mount==='function'}),
         Object.freeze({src:new URL("../shared/company_seal_upload.js?v=20261009-17",document.baseURI).href,integrity:"sha384-3/E/tRdpidaFjxEd0SRgmXkTpWV9ogIl+rZrhWlkDP3gzZsNhykcXCsSBXUq2Icl",ready:()=>typeof root.CoopCompanySealUpload?.upload==='function'}),
         Object.freeze({src:new URL("approval_rich_editor.js?v=20261009-8",document.baseURI).href,integrity:"sha384-Hw+53noFZEwJ7I0+9hJkfsPUWUamY6O+vTWY4ypC7ffM2Hi+gIYcnoHwV3EmxO+i",ready:()=>typeof root.ApprovalRichEditor?.loadTiptapModules==='function'}),
-        Object.freeze({src:new URL("../shared/notice_attachments.js?v=1.0.0",document.baseURI).href,integrity:"sha384-qufMNGIkPv+F0178zTCPgHBx24P7R5gsfCL+a+Ml2+MgcKzifQA/xR/0Ea7BWKp2",ready:()=>typeof root.NoticeAttachments?.parse==='function'})
+        Object.freeze({src:new URL("../shared/notice_attachments_v2.js?v=cf-0672ca5963c988adfa19e3ac8482633c",document.baseURI).href,integrity:"sha384-p0YkqwLCd+mUrwFSXMrDXqqIyf/Se8VgE3Eh9TGQxcMWjnGUomkFRUvXSHOnHT2D",ready:()=>typeof root.NoticeAttachments?.canDownload==='function'})
     ]);
     const certificateAssets = Object.freeze([
         Object.freeze({src:new URL("../shared/certificate_template_v1_4.js",document.baseURI).href,integrity:"sha384-DLwS+eif/ZQnZGWHRE/3nrMFdh95ueJFAFPKK0Jwmy4o6g9J0SAIfdiDoPtr4BE/",ready:()=>root.CoopCertificateTemplate?.version==='1.4.0'}),
