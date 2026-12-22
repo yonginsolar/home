@@ -7,10 +7,7 @@ const presets={
   "사업자등록증": "basic",
   "협동조합 설립(변경)신고확인증": "basic",
   "법인등기부등본": "basic",
-  "통장사본": "basic",
-  "납세증명서": "periodic",
-  "법인인감증명서": "basic",
-  "사용인감계": "basic"
+  "통장사본": "basic"
  },
  "증명·입찰": {
   "국세 납세증명서": "periodic",
@@ -18,21 +15,17 @@ const presets={
   "4대보험 완납증명서": "periodic",
   "중소기업확인서": "periodic",
   "경쟁입찰참가자격등록증": "certification",
-  "직접생산확인증명서": "certification",
-  "실적증명서": "other"
+  "직접생산확인증명서": "certification"
  },
  "인증·재무": {
   "사회적기업 인증서": "certification",
   "예비사회적기업 지정서": "certification",
   "표준재무제표증명": "other",
-  "부가가치세 과세표준증명": "other",
-  "결산보고서": "other",
-  "감사의견서": "other"
+  "부가가치세 과세표준증명": "other"
  },
  "발전소": {
   "발전사업허가증": "certification",
   "사용전검사확인증": "certification",
-  "사업개시 신고서": "certification",
   "사업개시 신고수리 공문": "certification",
   "전력수급계약서": "other",
   "임대차계약서": "other",
@@ -90,6 +83,12 @@ function open({root,db,coop,manager,valid,onDenied}){
  let plants=[],energy=false,plantFilter='';
  const plantLabel=d=>d.plant_name?(d.plant_id?d.plant_name:d.plant_name+' (등록 해제)'):'';
  const docTitle=d=>[plantLabel(d),d.title].filter(Boolean).join(' · ');
+ // Compare the old national tax label as an alias without rewriting saved titles.
+ const nationalTaxKey='국세납세증명서';
+ function titleKey(title){
+  const key=title.normalize('NFC').replace(/\s/g,'').replace(/[A-Z]/g,c=>c.toLowerCase());
+  return key==='납세증명서'?nationalTaxKey:key;
+ }
  const plantOptions=()=>Object.fromEntries(plants.map(t=>[t.id,t.name]));
  const inPlant=d=>!plantFilter||plantFilter===(d.plant_id||(d.plant_name?'retired':'common'));
  const selected=new Set();
@@ -430,8 +429,8 @@ function open({root,db,coop,manager,valid,onDenied}){
   }
   // Include every document in the current management list, even when a filter hides it.
   const titles=new Set();
-  const titleKey=(site,title)=>(site||'')+'|'+title.normalize('NFC').replace(/\s/g,'').replace(/[A-Z]/g,c=>c.toLowerCase());
-  const taken=title=>titles.has(titleKey(plant?.value,title));
+  const scopedKey=(site,title)=>(site||'')+'|'+titleKey(title);
+  const taken=title=>titles.has(scopedKey(plant?.value,title));
   let refreshQuick;
   if(!d){
    const quick=el('div','d-grid gap-2 corp-quick'),groups=el('div',row+' gap-1'),chips=el('div',row+' gap-1');
@@ -509,7 +508,7 @@ function open({root,db,coop,manager,valid,onDenied}){
    m.refreshTitles=()=>{
     titles.clear();
     for(const item of rows){
-     if(item.id!==d?.id&&(item.plant_id||!item.plant_name))titles.add(titleKey(item.plant_id,item.title));
+     if(item.id!==d?.id&&(item.plant_id||!item.plant_name))titles.add(scopedKey(item.plant_id,item.title));
     }
     refreshQuick?.();return checkTitle();
    };
@@ -592,9 +591,11 @@ function open({root,db,coop,manager,valid,onDenied}){
  }
  function paint(){
   selected.clear();
+  const nationalMatch=query&&nationalTaxKey.includes(titleKey(query));
   const filtered=visible=rows.filter(d=>inPlant(d)&&(!category||category===d.category)
    &&(!state||(state==='shared'?d.visibility_scope==='erp_shared':badge(d.versions[0].valid_until)[0]===state))
-   &&[d.title,d.issuer,d.document_no,d.plant_name].some(v=>v?.toLowerCase().includes(query)));
+   &&(!query||[d.title,d.issuer,d.document_no,d.plant_name].some(v=>v?.toLowerCase().includes(query))
+    ||(nationalMatch&&titleKey(d.title)===nationalTaxKey)));
   selection();
   body.replaceChildren(...filtered.map(d=>line(d,d.versions[0])));
   if(!filtered.length)body.textContent='조건에 맞는 서류가 없습니다.';
