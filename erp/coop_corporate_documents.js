@@ -28,6 +28,16 @@ function badge(until){
  const days=(Date.parse(until)-Date.parse(today()))/86400000;
  return days<0?['expired','만료됨','danger']:days<=30?['soon','만료 임박 (D-'+days+')','warning']:['valid','유효 (~'+until+')','success'];
 }
+function externalUrl(raw){
+ if(typeof raw!=='string'||raw.length>8192||!/^https:\/\/[^/]/i.test(raw)||/[\s\\\u0000-\u001f\u007f]/.test(raw))return null;
+ try{
+  const u=new URL(raw),host=u.hostname;
+  if(u.protocol!=='https:'||u.username||u.password||u.port||u.href.length>8192||host.length>253||
+     !/^[a-z0-9][a-z0-9.-]*[.][a-z][a-z0-9-]*$/.test(host)||
+     host.split('.').some(x=>!x||x.length>63||x.startsWith('-')||x.endsWith('-')))return null;
+  return u;
+ }catch{return null;}
+}
 function safe(name){
  return String(name).normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'_')
  .replace(/^[. ]+|[. ]+$/g,'').replace(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i,'_$1$2')||'서류';
@@ -56,6 +66,8 @@ function open({root,db,coop,manager,valid,onDenied}){
  active={dispose,current,root};
  const box=el('section','card p-3 gap-3 corporate-docs');
  const head=el('div',row+' justify-content-between'),tools=el('div','d-grid gap-2'),body=el('div'),msg=el('div','text-danger');
+ const cleanup=el('div',row);
+ cleanup.hidden=true;
  const heading=el(manager?'h3':'h6','fw-bold mb-0','조합 서류·확인증');
  const style=el('style','',`
  .corporate-docs,.corp-dialog {min-width:0;max-width:100%;overflow-wrap:anywhere}
@@ -82,6 +94,7 @@ function open({root,db,coop,manager,valid,onDenied}){
  #corporateRoot .corp-grid label {min-width:0}
  #corporateRoot .corp-grid .corp-label{font-weight:600;font-size:14px}
  #corporateRoot .corp-optional,#corporateRoot .corp-file-hint{font-size:13px;font-weight:400;color:var(--erp-muted,#52647a)}
+ #corporateRoot .corp-dialog [hidden]{display:none!important}
  #corporateRoot .corp-attach{grid-column:1/-1}
  #corporateRoot .corp-drop{display:grid;grid-template-columns:minmax(0,1fr);position:relative;gap:5px;justify-items:center;text-align:center;min-width:0;padding:12px;border:1.5px dashed #b5c6d9;border-radius:12px;background:#f8fafc;cursor:pointer}
  #corporateRoot .corp-drop-title{font-weight:600;color:var(--doc-accent);font-size:14px}
@@ -125,7 +138,7 @@ function open({root,db,coop,manager,valid,onDenied}){
  }
  `);
  msg.setAttribute('role','alert');msg.hidden=true;
- head.append(heading);box.append(style,head,tools,msg,body);root.replaceChildren(box);
+ head.append(heading);box.append(style,head,tools,cleanup,msg,body);root.replaceChildren(box);
  const error=(text,target=msg)=>{target.textContent=text;target.hidden=!text;};
  function modal(title){
   close();dialog=el('dialog','corp-dialog');dialog.setAttribute('aria-label',title);
@@ -167,20 +180,44 @@ function open({root,db,coop,manager,valid,onDenied}){
   busy=true;box.inert=true;error('');
   try{
    if(v){save(await fileOf('download',d,v),v.file_name);return;}
+   if(!docs.length||docs.length>65535||docs.reduce((sum,doc)=>sum+doc.versions[0].file_size,0)>0xff000000)throw Error('limit');
    const zip=await tool('CoopDocumentZip'),files=[],used=new Set();
-   let bytes=0;
    for(const doc of docs){
-    const item=doc.versions[0];bytes+=item.file_size;
-    if(bytes>0xff000000||docs.length>65535)throw Error('limit');
+    const item=doc.versions[0];
     const original=safe(item.file_name);let n=1,key=original;
     while(used.has(key.toLowerCase()))key=(++n)+'_'+original;
     used.add(key.toLowerCase());files.push([key,await fileOf('zip',doc,item)]);
    }
    save(await zip(files),name+'_법인서류_'+today()+'.zip');
-  }catch(e){if(current())error(e.message==='limit'?'서류를 나눠 선택해 주세요.':'서류를 받지 못했습니다. 목록과 권한을 확인해 주세요.');}
+  }catch(e){
+   if(current()&&e.message==='409')await refreshMissing();
+   else if(current())error(e.message==='limit'?'서류를 나눠 선택해 주세요.':'서류를 받지 못했습니다. 목록과 권한을 확인해 주세요.');}
   finally{box.inert=busy=false;}
  }
 
+ async function openLink(d,v){
+  if(busy||!current())return;
+  error('');
+  // Create the tab within the click, never expose the ERP window to the destination.
+  const tab=window.open('about:blank','_blank');
+  if(!tab||tab.closed)return error('팝업을 허용한 뒤 다시 열어 주세요.');
+  busy=true;box.inert=true;
+  const cancel=()=>{if(!tab.closed)tab.close();};
+  ctl.signal.addEventListener('abort',cancel,{once:true});
+  try{
+   tab.opener=null;
+   const data=await request('link',{id:d.id,version:v.id});
+   const url=externalUrl(data.url);
+   if(!url||url.hostname!==v.link_host)throw Error('link');
+   if(!current()||tab.closed)return cancel();
+   const a=tab.document.createElement('a');
+   a.referrerPolicy='no-referrer';a.rel='noreferrer';a.href=url.href;a.target='_self';a.click();
+  }catch(e){
+   cancel();
+   if(current()&&e.message==='409')await refreshMissing();
+   else if(current())error('외부 링크를 열지 못했습니다. 다시 시도해 주세요.');
+  }finally{ctl.signal.removeEventListener('abort',cancel);box.inert=busy=false;}
+ }
  async function show(d,v){
   const m=modal(d.title+' · 제'+v.version_no+'판');
   preview=new AbortController();
@@ -196,7 +233,15 @@ function open({root,db,coop,manager,valid,onDenied}){
     const img=el('img');img.alt=d.title;m.url=URL.createObjectURL(blob);urls.add(m.url);
     img.src=m.url;await img.decode();if(live()){paper.append(img);status.textContent='';}
    }
-  }catch{if(live())error('미리보기를 열지 못했습니다.',status);}
+  }catch(e){
+   if(live()&&e.message==='409')await refreshMissing();
+   else if(live())error('미리보기를 열지 못했습니다.',status);
+  }
+ }
+ async function refreshMissing(){
+  // A version disappeared or its visibility changed after the list was read.
+  close();selected.clear();
+  if(await load())error('서류가 변경되었거나 공유가 해제되어 목록을 갱신했습니다.');
  }
  async function change(action,p,file,status,m){
   if(busy||!current())return;
@@ -207,16 +252,28 @@ function open({root,db,coop,manager,valid,onDenied}){
    if(action==='create'){category=state=query='';}
    await load(true,data.message==='pending');
   }catch(e){
-   if(current())error(e.message==='409'?'서류가 변경됐거나 파일을 확인할 수 없습니다. 목록을 다시 확인해 주세요.':e.message==='400'?'파일 형식과 입력값을 확인해 주세요.':'저장 결과를 확인하지 못했습니다. 목록을 다시 확인해 주세요.',status);
+   if(current()&&action==='create'&&!['400','413'].includes(e.message)){
+    // The upload may have committed before the acknowledgement was lost.
+    if(await load()&&current()&&rows.some(d=>d.id===p.submission_id)){
+     category=state=query='';controls();paint();close();return;
+    }
+   }
+   if(current()&&action==='cleanup')error('파일을 정리하지 못했습니다. 다시 시도해 주세요.',status);
+   else if(current())error(e.message==='409'?'서류가 변경됐거나 파일을 확인할 수 없습니다. 목록을 다시 확인해 주세요.':e.message==='400'?'파일 형식과 입력값을 확인해 주세요.':'저장 결과를 확인하지 못했습니다. 목록을 다시 확인해 주세요.',status);
   }finally{m.inert=busy=false;}
  }
  function remove(docs,old=null,batch=false){
   const m=modal(old?'이전 판본 삭제':batch?'선택 서류 삭제':'서류 전체 삭제');
-  const list=el('ul'),status=el('div','text-danger');let count=0;
-  for(const d of docs){count+=old?1:d.versions.length;
+  const list=el('ul'),status=el('div','text-danger');let count=0,links=0;
+  for(const d of docs){
+   const versions=old?[old]:d.versions;
+   count+=versions.length;links+=versions.filter(v=>v.link_host).length;
    list.append(el('li','',d.title+(old?' · 제'+old.version_no+'판':' · 최신본 포함 '+d.versions.length+'건')));}
   const confirm=button('완전 삭제',()=>change(old?'old':batch?'expired':'remove',{items:docs.map(stamp),version:old?.id},null,status,m),'danger');
-  m.append(list,el('p','','총 '+count+'개 파일을 완전히 삭제할까요?'),status,confirm);m.showModal();
+  const summary=[count>links?'파일 '+(count-links)+'개':'',links?'링크 '+links+'개':''].filter(Boolean).join(' · ');
+  m.append(list,el('p','',links?summary+'를 완전히 삭제할까요?':'총 '+count+'개 파일을 완전히 삭제할까요?'));
+  if(links)m.append(el('p','','외부 원본은 유지됩니다.'));
+  m.append(status,confirm);m.showModal();
  }
  const fileHint='PDF, PNG, JPG, WEBP · 최대 20MB';
  function fileProblem(files){
@@ -245,7 +302,7 @@ function open({root,db,coop,manager,valid,onDenied}){
   }
   n.onchange=()=>update(fileProblem(n.files));
   const filesOnly=e=>Array.from(e.dataTransfer?.types||[]).includes('Files')||!!e.dataTransfer?.files?.length;
-  const accepts=e=>zone.contains(e.target)&&!busy&&dialog===m&&current();
+  const accepts=e=>zone.contains(e.target)&&!n.disabled&&!busy&&dialog===m&&current();
   // Some browsers cancel an external drag without a final dragleave.
   let dragTimer;
   function clearDrag(){clearTimeout(dragTimer);zone.classList.remove('is-dragover');}
@@ -270,11 +327,34 @@ function open({root,db,coop,manager,valid,onDenied}){
    n.dispatchEvent(new Event('change',{bubbles:true}));
   };
  }
+ function sourceField(grid,n,status){
+  const wrap=n.parentElement,area=el('div','corp-attach d-grid gap-1');
+  wrap.querySelector('.corp-label').hidden=true;
+  const modes=el('div',row),url=el('input','form-control'),hint=el('span','corp-file-hint','원본의 접근 권한은 외부 서비스에서 관리합니다.');
+  url.type='url';url.autocomplete='off';url.spellcheck=false;url.maxLength=8192;
+  url.placeholder='https://drive.google.com/…';url.setAttribute('aria-label','외부 링크');url.name='link_url';
+  url.oninput=()=>error('',status);
+  const fileMode=button('파일 첨부',()=>pick(false)),linkMode=button('외부 링크',()=>pick(true));
+  modes.append(fileMode,linkMode);area.append(modes,wrap,url,hint);grid.append(area);
+  attachFile(dialog,n,status);
+  function pick(link){
+   for(const [b,chosen] of [[fileMode,!link],[linkMode,link]]){
+    b.setAttribute('aria-pressed',String(chosen));
+    b.className='btn btn-sm btn-'+(chosen?'primary':'outline-secondary');
+   }
+   n.required=!link;n.disabled=wrap.hidden=link;
+   url.required=link;url.disabled=url.hidden=hint.hidden=!link;
+   error('',status);
+   if(link)url.focus();
+  }
+  pick(false);
+  return url;
+ }
  function edit(d,renew=false){
   const action=!d?'create':renew?'renew':'edit',old=renew?null:d?.versions[0];
   const m=modal(!d?'서류 등록':(renew?'갱신 · ':'수정 · ')+d.title),form=el('form','d-grid gap-3'),grid=el('div','corp-grid');
   m.classList.add('corp-edit');
-  const fields={};
+  const fields={},submissionId=d?null:crypto.randomUUID();
   function input(k,label,type='text',options){
    const optional=['issuer','document_no','issued_on','valid_until','memo','change_note'].includes(k);
    const wrap=el('label','d-grid gap-1'),caption=el('span','corp-label',label);
@@ -307,14 +387,23 @@ function open({root,db,coop,manager,valid,onDenied}){
   if(renew||!d)input('file','파일','file');
   const status=el('div','text-danger'),submit=el('button','btn btn-primary',renew?'갱신':'저장');
   status.setAttribute('role','alert');
-  if(fields.file)attachFile(m,fields.file,status);
+  const url=fields.file&&sourceField(grid,fields.file,status);
   submit.type='submit';form.append(status,submit);m.append(form);
   form.onsubmit=async e=>{
    e.preventDefault();if(busy)return;
-   const p=d?stamp(d):{};
+   const p=d?stamp(d):{submission_id:submissionId};
    for(const [k,n] of Object.entries(fields))if(k!=='file')p[k]=n.value.trim();
    if(!renew&&!p.title)return error('서류명을 입력해 주세요.',status);
    if(p.valid_until&&p.issued_on>p.valid_until)return error('만료일은 발급일 이후로 입력해 주세요.',status);
+   if(action==='edit'&&Object.entries(fields).every(([k])=>p[k]===String(old?.[k]??d[k]??'').trim())){
+    close();return;
+   }
+   if(url&&!url.disabled){
+    const target=externalUrl(url.value.trim());
+    if(!target){url.focus();return error('https://로 시작하는 외부 링크를 확인해 주세요.',status);}
+    p.link_url=target.href;
+    return change(action,p,null,status,m);
+   }
    const f=fields.file?.files[0];
    const problem=fields.file&&fileProblem(fields.file.files);
    if(problem)return error(problem,status);
@@ -336,7 +425,10 @@ function open({root,db,coop,manager,valid,onDenied}){
   }
   block.append(data);
   const links=el('div',row);
-  links.append(button('미리보기',()=>show(d,v),'outline-primary'),button('다운로드',()=>downloads(d,v),'primary'));
+  if(v.link_host){
+   data.append(el('div','text-body-secondary small',v.link_host));
+   links.append(button('원본 열기',()=>openLink(d,v),'primary'));
+  }else links.append(button('미리보기',()=>show(d,v),'outline-primary'),button('다운로드',()=>downloads(d,v),'primary'));
   if(manager){
    if(!old)links.append(button('수정',()=>edit(d)),button('갱신',()=>edit(d,true)));
    links.append(button(old?'이전 판본 삭제':'삭제',()=>remove([d],old?v:null),'outline-danger'));
@@ -354,12 +446,18 @@ function open({root,db,coop,manager,valid,onDenied}){
  const bulk=el('div',row);
  function selection(){
   const docs=rows.filter(d=>selected.has(d.id));
+  const addZip=(items,picked)=>{
+   const files=items.filter(d=>!d.versions[0].link_host),excluded=items.length-files.length;
+   const label=picked?'선택 ZIP 받기 ('+files.length+')':'최신본 전체 ZIP 받기';
+   if(files.length)bulk.append(button(label,()=>downloads(null,null,files),picked?'primary':'outline-primary'));
+   if(excluded)bulk.append(el('span','corp-file-hint',(picked?'선택':'전체')+' ZIP · 링크 '+excluded+'건 제외'));
+  };
   bulk.replaceChildren();
   if(docs.length){
-   bulk.append(button('선택 ZIP 받기 ('+docs.length+')',()=>downloads(null,null,docs),'primary'));
+   addZip(docs,true);
    if(manager&&state==='expired')bulk.append(button('선택 서류 삭제',()=>remove(docs,null,true),'outline-danger'));
   }
-  bulk.append(button('최신본 전체 ZIP 받기',()=>downloads(null,null,rows),'outline-primary'));
+  addZip(rows,false);
  }
  function paint(){
   selected.clear();selection();
@@ -390,6 +488,7 @@ function open({root,db,coop,manager,valid,onDenied}){
  const register=button('서류 등록',()=>edit(null),'primary');
  // Expose management controls only after the server confirms the current role.
  async function load(saved=false,pending=false){
+  cleanup.hidden=true;cleanup.replaceChildren();rows=[];selected.clear();
   tools.replaceChildren();body.textContent='서류를 불러오는 중…';error('');register.disabled=true;
   try{
    const r=await db.rpc('erp_corporate_list',{p_coop:coop}).abortSignal(ctl.signal);
@@ -403,9 +502,10 @@ function open({root,db,coop,manager,valid,onDenied}){
    if(rows.length){controls();paint();}
    else body.textContent=manager?'등록된 서류가 없습니다.':'현재 임원·직원과 공유된 조합 서류가 없습니다.';
    if(manager&&(r.data.pending||pending)){
-    error('저장소에서 정리할 파일이 남았습니다. ');
-    msg.append(button('파일 정리 다시 시도',()=>change('cleanup',{},null,msg,body)));
+    cleanup.hidden=false;
+    cleanup.append('저장소에서 정리할 파일이 남았습니다.',button('파일 정리 다시 시도',()=>change('cleanup',{},null,msg,box)));
    }
+   return true;
   }catch{
    if(current()){
     rows=[];tools.replaceChildren();body.textContent=saved?'처리 후 목록을 다시 불러오지 못했습니다. ':'서류 목록을 불러오지 못했습니다. ';

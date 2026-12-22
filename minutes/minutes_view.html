@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.103
-			    Change: 2026-12-22 - Update the cooperative filing certificate preset.
+			    Version: v1.0.104
+			    Change: 2026-12-22 - Support external document versions and refresh stale permissions.
 -->
 <html lang="ko">
 <head>
@@ -15,7 +15,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.103 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.104 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -2190,7 +2190,7 @@
             if(window.CoopCorporateDocuments)return Promise.resolve();
             return corporateScript??=new Promise((resolve,reject)=>{
                 const s=document.createElement('script');
-                [s.src,s.integrity]=["/erp/coop_corporate_documents.js?v=cf-a7b8116803731069e20190b1270e101f","sha384-9FYOLoCW3PRBcKMc981Ri6B3AdOjRPwzN8q9xeiSnAART8u9TDJnWVXttoUXu1+E"];
+                [s.src,s.integrity]=["/erp/coop_corporate_documents.js?v=cf-0b48a7806d239e65a6d24715cc68c94e","sha384-pOzAY7plL9t3fgt87wV73k4DASNV6WoH0cGJHcIlIBBSjKCl0eT1F5U8SI4F9IxU"];
                 s.crossOrigin='anonymous';
                 s.onerror=()=>{s.remove();corporateScript=null;reject(Error('DOCUMENT_MODULE'));};
                 s.onload=()=>window.CoopCorporateDocuments?resolve():s.onerror();
