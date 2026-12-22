@@ -300,10 +300,13 @@ function open({root,db,coop,manager,valid,onDenied}){
    }
    await load(true,data.message==='pending');
   }catch(e){
-   if(current()&&action==='create'&&!['400','413'].includes(e.message)){
+   if(current()&&((action==='create'&&!['400','413'].includes(e.message))||(action==='edit'&&e.message==='409'))){
     // The upload may have committed before the acknowledgement was lost.
-    if(await load()&&current()&&rows.some(d=>d.id===p.submission_id)){
-     category=state=query='';if(plantFilter)plantFilter=p.plant_id||'common';controls();paint();close();return;
+    if(await load()&&current()){
+     if(action==='create'&&rows.some(d=>d.id===p.submission_id)){
+      category=state=query='';if(plantFilter)plantFilter=p.plant_id||'common';controls();paint();close();return;
+     }
+     if(m.refreshTitles?.()){m.querySelector('[name="title"]')?.scrollIntoView({block:'center'});return;}
     }
    }
    if(current()&&action==='cleanup')error('파일을 정리하지 못했습니다. 다시 시도해 주세요.',status);
@@ -425,10 +428,16 @@ function open({root,db,coop,manager,valid,onDenied}){
    plant.value=d?(retired?'retired':d.plant_id||''):plants.some(t=>t.id===plantFilter)?plantFilter:'';
    plant.parentElement.style.gridColumn='1/-1';
   }
+  // Include every document in the current management list, even when a filter hides it.
+  const titles=new Set();
+  const titleKey=(site,title)=>(site||'')+'|'+title.normalize('NFC').replace(/\s/g,'').replace(/[A-Z]/g,c=>c.toLowerCase());
+  const taken=title=>titles.has(titleKey(plant?.value,title));
+  let refreshQuick;
   if(!d){
    const quick=el('div','d-grid gap-2 corp-quick'),groups=el('div',row+' gap-1'),chips=el('div',row+' gap-1');
    let commonGroup='기본',linked=Boolean(plant?.value),autoTitle='',autoKind='';
-   // Only offer templates for the chosen destination. Changing sites keeps the draft.
+   const available=group=>Object.entries(group==='기본'?{...presets[group],...coopPresets[coop]}:presets[group])
+    .filter(([title])=>!taken(title));
    function showGroup(group){
     if(!linked)commonGroup=group;
     for(const b of groups.children){
@@ -436,17 +445,21 @@ function open({root,db,coop,manager,valid,onDenied}){
      b.className='btn btn-sm btn-'+(on?'primary':'outline-secondary');
      b.setAttribute('aria-pressed',String(on));
     }
-    groups.hidden=linked;
     chips.replaceChildren();
-    const options=group==='기본'?{...presets[group],...coopPresets[coop]}:presets[group];
-    for(const [title,kind] of Object.entries(options))chips.append(button(title,()=>{
+    for(const [title,kind] of available(group))chips.append(button(title,()=>{
      fields.title.value=autoTitle=title;fields.category.value=autoKind=kind;
-     fields.title.focus();
+     checkTitle();fields.title.focus();
     }));
+    quick.hidden=!chips.childElementCount;
    }
-   for(const group of Object.keys(presets)){
-    if(group!=='발전소')groups.append(button(group,()=>showGroup(group)));
-   }
+   refreshQuick=()=>{
+    groups.replaceChildren();
+    const choices=linked?[]:Object.keys(presets).filter(k=>k!=='발전소'&&available(k).length);
+    for(const group of choices)groups.append(button(group,()=>showGroup(group)));
+    groups.hidden=choices.length<2;
+    if(!linked&&!choices.length){chips.replaceChildren();quick.hidden=true;return;}
+    showGroup(linked?'발전소':choices.includes(commonGroup)?commonGroup:choices[0]);
+   };
    if(plant){
     const target=el('div','corp-grid');
     target.append(plant.parentElement);form.append(target);
@@ -455,17 +468,19 @@ function open({root,db,coop,manager,valid,onDenied}){
      if(e.target===fields.category)autoKind='';
     });
     plant.onchange=()=>{
-     if(linked===Boolean(plant.value))return;
+     const switched=linked!==Boolean(plant.value);
      linked=Boolean(plant.value);
-     if(autoTitle&&fields.title.value===autoTitle){
-      fields.title.value='';
-      if(fields.category.value===autoKind)fields.category.selectedIndex=0;
+     if(switched||taken(autoTitle)){
+      if(autoTitle&&fields.title.value===autoTitle){
+       fields.title.value='';
+       if(fields.category.value===autoKind)fields.category.selectedIndex=0;
+      }
+      autoTitle=autoKind='';
      }
-     autoTitle=autoKind='';
-     showGroup(linked?'발전소':commonGroup);
+     refreshQuick();checkTitle();
     };
    }
-   showGroup(linked?'발전소':commonGroup);quick.append(groups,chips);form.append(quick);
+   quick.append(groups,chips);form.append(quick);
   }
   form.append(grid);
   if(!renew){
@@ -478,10 +493,33 @@ function open({root,db,coop,manager,valid,onDenied}){
   if(renew||!d)input('file','파일','file');
   const status=el('div','text-danger'),submit=el('button','btn btn-primary',renew?'갱신':'저장');
   status.setAttribute('role','alert');
+  const duplicate=el('div','text-danger small');
+  function checkTitle(){
+   const exists=!renew&&taken(fields.title.value);
+   duplicate.hidden=!exists;submit.disabled=exists;
+   if(!renew)fields.title.setAttribute('aria-invalid',String(exists));
+   return exists;
+  }
+  if(!renew){
+   duplicate.style.gridColumn='1/-1';duplicate.setAttribute('role','status');
+   duplicate.textContent=d?'같은 대상에 이미 등록된 서류명입니다.':'이미 등록된 서류입니다. 목록에서 수정하거나 갱신해 주세요.';
+   fields.title.parentElement.after(duplicate);
+   fields.title.oninput=checkTitle;
+   if(plant&&d)plant.onchange=checkTitle;
+   m.refreshTitles=()=>{
+    titles.clear();
+    for(const item of rows){
+     if(item.id!==d?.id&&(item.plant_id||!item.plant_name))titles.add(titleKey(item.plant_id,item.title));
+    }
+    refreshQuick?.();return checkTitle();
+   };
+   m.refreshTitles();
+  }
   const url=fields.file&&sourceField(grid,fields.file,status);
   submit.type='submit';form.append(status,submit);m.append(form);
   form.onsubmit=async e=>{
    e.preventDefault();if(busy)return;
+   if(checkTitle()){fields.title.focus();return;}
    const p=d?stamp(d):{submission_id:submissionId};
    for(const [k,n] of Object.entries(fields))if(k!=='file')p[k]=n.value.trim();
    if(p.plant_id==='retired')delete p.plant_id;
