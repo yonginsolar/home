@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: v1.3.14 | 2026-12-13 — 계약서 등록 및 열람 안정화. */
+/* Version: v1.3.15 | 2026-12-23 — 본인·인사 관리 권한 분리. */
 'use strict';
 
 const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -331,10 +331,6 @@ function normalizeError(error) {
   return key ? map[key] : raw;
 }
 
-function getRoleFallback(user) {
-  return ['admin', 'admin_all'].includes(String(user?.role || ''));
-}
-
 function readHrContract(action, values = {}) {
   return readContractQuery(signal => db.rpc('erp_hr_contract_read', {p_action:action,...values}).abortSignal(signal));
 }
@@ -351,17 +347,6 @@ async function readContractQuery(query, timeout = 15000) {
     if (error) throw error;
     return data;
   } finally { clearTimeout(timer); }
-}
-
-async function loadPermissions(user) {
-  try {
-    const runtime = await window.ErpRuntimeGuard.getEffectivePermissions(db);
-    const values = Array.isArray(runtime) ? runtime : [];
-    return new Set(values.map(String));
-  } catch (error) {
-    console.warn('[employment_contracts] permission fallback', error);
-    return new Set(Array.isArray(user?.permissions) ? user.permissions.map(String) : []);
-  }
 }
 
 function companyValue(...keys) {
@@ -2237,16 +2222,26 @@ async function boot() {
     });
     if (!gate.ok) return;
     state.user = gate.user;
-    state.permissions = await loadPermissions(state.user);
-    state.admin = state.permissions.has('hr.admin') || getRoleFallback(state.user);
-    const moduleKey = state.admin && !state.forceSelf ? 'hr' : 'mypage';
-    const runtime = await window.ErpRuntimeGuard.enforce(db, {
-      moduleKey,
-      moduleLabel: moduleKey === 'hr' ? '직원관리' : '마이페이지',
+    const guard = window.ErpRuntimeGuard;
+    const runtime = await guard.enforce(db, {
+      moduleKeysAny:state.forceSelf ? ['mypage'] : ['hr','mypage'],
+      moduleLabel:'근로계약서',
       alertFn: showAlert,
       redirectUrl: 'index.html'
     });
     if (!runtime.ok) return;
+    const allows = (r,key,permission) => !!r?.coop_id && r.coop_id === state.user.coop_id && r.is_active === true
+      && (!r.emp_id || r.emp_id === state.user.emp_id)
+      && Array.isArray(r.effective_permissions) && r.effective_permissions.includes(permission)
+      && guard.isModuleEnabled(r,key) && guard.isModuleAssigned(r,key);
+    state.admin = !state.forceSelf && allows(runtime.runtime,'hr','hr.admin');
+    const moduleKey = state.admin ? 'hr' : 'mypage';
+    const authorize = r => allows(r,moduleKey,state.admin ? 'hr.admin' : 'mypage.view');
+    if (!authorize(runtime.runtime)) {
+      document.getElementById('loadingScreen').textContent = '근로계약서 조회 권한을 확인해 주세요.';
+      return;
+    }
+    state.permissions = new Set(runtime.runtime.effective_permissions);
     await loadEmployees();
     renderEmployeeSelect();
     if (bindInitialContractEmployee()) return;
@@ -2268,7 +2263,7 @@ async function boot() {
     document.getElementById('appShell').classList.remove('hidden');
     await loadContracts();
     showContractTask();
-    window.ErpWorkspaceResume.register({modules:[moduleKey],busy:()=>state.busy,refresh:loadContracts});
+    window.ErpWorkspaceResume.register({modules:[moduleKey],authorize,busy:()=>state.busy,refresh:loadContracts});
   } catch (error) {
     const loading = document.getElementById('loadingScreen');
     if (!loading.classList.contains('hidden')) {

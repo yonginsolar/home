@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.23 | 개인 증명서·계약 -->
+<!-- Version: v1.1.24 | 개인 증명서·계약 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.23 | mypage.html');</script>
+<script>console.log('[Version] v1.1.24 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -805,10 +805,6 @@ const MYPAGE_CALENDAR_SOURCE_ITEM_CATALOG=Object.freeze([
 {key:'hire_anniversaries',label:'입사기념일',description:'매년 반복하는 일정으로 표시합니다.'},
 {key:'company_anniversary',label:'창립기념일',description:'매년 반복하는 일정으로 표시합니다.'}
 ]);
-function hasMypageRoleFallback(){
-const role=String(myInfo?.role||'').toLowerCase();
-return ['admin','admin_all','admin_home','admin_accounting','staff'].includes(role);
-}
 function isMypageWorkforceLiteProfile(){
 return mypageRuntimeProfile==='workforce_lite';
 }
@@ -846,7 +842,7 @@ function getMypageCalendarSourceCatalog(){
 return normalizeMypageCalendarSourceCatalog(companyInfo[MYPAGE_CALENDAR_SOURCE_CONFIG_KEY]);
 }
 function canManageMypageCalendarSettings(){
-return permissionSet.size>0?permissionSet.has('hr.admin'):isMypageAdminUser();
+return permissionSet.has('hr.admin');
 }
 function getMypageCalendarSourceItemInfo(key){
 return MYPAGE_CALENDAR_SOURCE_ITEM_CATALOG.find(item=>item.key===key)||null;
@@ -1967,7 +1963,7 @@ myInfo=mypageUserGate.user;
 const villageRead = Promise.resolve(_supabase.rpc('sun_village_workspace_context'));
 const permissionsRead = Promise.resolve(window.ErpRuntimeGuard.workspacePermissions(mypageUserGate)||loadPermissions(myInfo));
 void permissionsRead.catch(()=>{}); // A village redirect takes priority over a permissions error.
-const mypageViewAllowed = rights => rights.size > 0 ? rights.has('mypage.view') : hasMypageRoleFallback();
+const mypageViewAllowed = rights => rights.has('mypage.view');
 const isVillageOnly = reply => !reply.error && reply.data?.workspaces?.some(item => item?.is_current === true && item?.is_management_coop === false);
 const mypageRuntimeRead = window.ErpRuntimeGuard.beginRuntimeRead(_supabase,{
     moduleKey:'mypage',
@@ -1983,15 +1979,6 @@ if (isVillageOnly(villageWorkspace)) {
 }
 const loadedPermissions = await permissionsRead;
 if (!mypageRuntimeRead.current()) return;
-permissionSet = loadedPermissions;
-localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
-const hasMypageView = mypageViewAllowed(permissionSet);
-if (!hasMypageView) {
-    showAlert("접근 권한이 없습니다.");
-    setTimeout(() => { if(mypageRuntimeRead.current()) location.href = 'index.html'; }, 1200);
-    return;
-}
-syncMypageCalendarSettingsCardVisibility();
 const mypageRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
     runtimeRead:mypageRuntimeRead,
     moduleKey: 'mypage',
@@ -2000,6 +1987,17 @@ const mypageRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
     redirectUrl: 'index.html'
 });
 if (!mypageRuntimeGate.ok) return;
+if(!mypageRuntimeRead.current())return;
+const confirmedMypageRights = new Set(mypageRuntimeGate.runtime.effective_permissions || []);
+permissionSet = new Set([...loadedPermissions].filter(key=>confirmedMypageRights.has(key)));
+localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
+const hasMypageView = mypageViewAllowed(permissionSet);
+if (!hasMypageView) {
+    showAlert("접근 권한이 없습니다.");
+    setTimeout(() => { if(mypageRuntimeRead.current()) location.href = 'index.html'; }, 1200);
+    return;
+}
+syncMypageCalendarSettingsCardVisibility();
 mypageDataAuthorized=true;
 mypageRuntimeProfile=String(mypageRuntimeGate.runtime?.runtime_profile||'legacy_full');
 applyMypageRuntimeProfileUi();

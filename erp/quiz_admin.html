@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: v1.5.15 | Change: 2026-11-29 - 이전 화면의 늦은 저장 결과 분리. -->
+<!-- Version: v1.5.16 | 2026-12-22 · 퀴즈 관리 권한과 조합 확인 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -300,7 +300,7 @@
   (() => {
     'use strict';
 
-    const VERSION = '1.5.15';
+    const VERSION = '1.5.16';
     const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
     const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -398,8 +398,8 @@
       }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
       client.auth?.onAuthStateChange?.((_event,session)=>{
         if(quizActor && String(session?.user?.id||'')!==quizActor) {
-          invalidateQuizView(); quizActor=''; quizScope='signed-out';
-          setQuizListVerified(false); $('questionList').replaceChildren(); $('overallContent').classList.add('d-none');
+          setQuizScope('',null); state.hasSearched=false; $('mainPanel').classList.add('d-none');
+          $('bootPanel').textContent='로그인 상태를 확인해 주세요.'; $('bootPanel').classList.remove('d-none');
         }
       });
     }
@@ -632,13 +632,18 @@
         if (!userGate.ok) return;
         const runtimeGate = await window.ErpRuntimeGuard.enforce(client,{moduleKey:'site_admin',moduleLabel:'퀴즈 관리',alertFn:showAlert,redirectUrl:'index.html'});
         if (!runtimeGate.ok) return;
-        if((runtimeGate.runtime.sector||'energy')!=='energy'&&runtimeGate.runtime.modules?.quiz_admin!==true){location.replace('index.html');return;}
+        const allowed = r => !!r?.coop_id && r.coop_id===userGate.user?.coop_id && r.is_active===true
+          && r.runtime_profile!=='site_member' && r.modules?.site_admin!==false
+          && ((r.sector||'energy')==='energy'||r.modules?.quiz_admin===true)
+          && ['member.admin','site.admin'].some(k=>Array.isArray(r.effective_permissions)&&r.effective_permissions.includes(k)
+            && Array.isArray(r.base_effective_permissions)&&r.base_effective_permissions.includes(k));
+        if(!allowed(runtimeGate.runtime)){ $('bootPanel').textContent='퀴즈 관리 권한을 확인해 주세요.'; return; }
         setQuizScope(userGate.authUser?.id||userGate.user?.auth_user_id,runtimeGate.runtime);
         watchQuizLifecycle();
         $('bootPanel').classList.add('d-none');
         $('mainPanel').classList.remove('d-none');
         window.ErpWorkspaceResume.register({modules:['site_admin'],ownsReadRequests:true,busy:()=>state.saving||state.deleting,
-          authorize:runtime=>{setQuizScope(quizActor,runtime);return !!quizActor;},
+          authorize:runtime=>{if(!allowed(runtime))return false;setQuizScope(quizActor,runtime);return !!quizActor;},
           refresh:async()=>{if(state.hasSearched)await loadQuestions(state.page);else await loadOverallStats();}});
         await loadOverallStats();
       } catch (error) {

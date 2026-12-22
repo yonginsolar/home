@@ -402,7 +402,7 @@
     window.CoopDialog.cancelAll();
     transition += 1;
     for (const entry of new Set([...retained.values(), activeEntry])) removeEntry(entry);
-    retained.clear(); window.ErpWorkspace.detachDocument();
+    retained.clear(); window.ErpWorkspace.detachDocument(); window.ErpWorkspace.clear();
   }
   function park() {
     lockPrint();
@@ -445,7 +445,6 @@
     // No automatic reload loop if a protected read was refused.
     frame=document.createElement('iframe');frame.hidden=true;frame.inert=true;
     activeEntry={frame,route:'',fields:new Map()};
-    window.ErpWorkspace.clear();
     status.hidden=true;error.querySelector('p').textContent=message;error.hidden=false;
   }
   function setScopeSuspended(value){
@@ -1452,11 +1451,22 @@
       } catch (_) { return false; }
     };
     if (ticket !== transition || !isCurrent()) return null;
-    const access = (moduleKey==='documents'&&policy.fastRoute(entry.route,location.origin)==='documents'&&activeLease()) || await serverAccess();
-    if (ticket !== transition || !isCurrent() || !access || access.id !== userId || access.runtime.coop_id !== accessCoop
-      || !window.ErpRuntimeGuard.isModuleEnabled(access.runtime, moduleKey)
+    let access;
+    try {
+      access = (moduleKey==='documents'&&policy.fastRoute(entry.route,location.origin)==='documents'&&activeLease()) || await serverAccess();
+    } catch(error) {
+      if(ticket===transition && isCurrent() && ['ERP_LOGIN_REQUIRED','ERP_ACCESS_REVOKED'].includes(error?.message)){
+        killProtectedWorkspace('접근 권한이 변경되었습니다. 다시 확인해 주세요.'); return null;
+      }
+      throw error;
+    }
+    if (ticket !== transition || !isCurrent()) return null;
+    if (!access || access.id !== userId || access.runtime.coop_id !== accessCoop
+      || (access.key!==accessKey&&!window.ExpoRuntimeBridge)) {
+      killProtectedWorkspace('접근 권한이 변경되었습니다. 다시 확인해 주세요.');return null;
+    }
+    if (!window.ErpRuntimeGuard.isModuleEnabled(access.runtime, moduleKey)
       || !window.ErpRuntimeGuard.isModuleAssigned(access.runtime, moduleKey)) return null;
-    if(access.key!==accessKey&&!window.ExpoRuntimeBridge){killProtectedWorkspace('접근 권한이 변경되었습니다. 다시 확인해 주세요.');return null;}
     confirmGovernanceRail(entry.route,access,ticket);
     return {userId:access.id, coopId:access.runtime.coop_id, runtime:access.runtime, isCurrent,
       goBack:() => { if (isCurrent()) history.back(); }};
@@ -1640,6 +1650,9 @@
     try { await pending; }
     finally { if (startupPending === pending) { startupPending = null; retry.disabled = false; } }
   }
-  window.ErpWorkspaceShell = {start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261215.budget.1'};
+  function matchesTaskScope(child,doc,actor,coop) {
+    return !!actor && actor===userId && !!coop && coop===accessCoop && !!entryForDocument(child,doc);
+  }
+  window.ErpWorkspaceShell = {matchesTaskScope, start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
+    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261222.task.1'};
 })();

@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.229 | approval.html');</script>
+  <script>console.log('[Version] v1.2.230 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -2466,17 +2466,6 @@ const APPROVAL_DOC_RULE_OPTION_CATALOG = Object.freeze({
     require_receiver: { label: '수신 필수' },
     require_via: { label: '경유 필수' }
 });
-function hasApprovalRoleFallback(permissionKey) {
-    const role = String(myInfo?.role || '').toLowerCase();
-    const match = (roles) => roles.includes(role);
-    if (permissionKey === 'approval.view' || permissionKey === 'approval.submit') {
-        return match(['admin', 'admin_all', 'admin_home', 'admin_accounting', 'staff']);
-    }
-    if (permissionKey === 'approval.process' || permissionKey === 'approval.physical') {
-        return match(['admin', 'admin_all']);
-    }
-    return match(['admin', 'admin_all']);
-}
 const HISTORY_STATUS_GROUPS = Object.freeze({
     PENDING: ['진행중', '가승인', '증빙확인중', '실물결재대기'],
     DONE: ['완료', '실물결재완료'],
@@ -13041,43 +13030,41 @@ window.onload = async function() {
     if (!approvalUserGate.ok) return;
     myInfo = approvalUserGate.user;
     myAuthUserId = String(approvalUserGate.authUser?.id || '').trim();
-    applyChairmanApprovalTabLayout();
-    const cachedApprovalSummary = openingBoard?null:readApprovalSummaryCache();
-    if(!openingBoard)applyApprovalSummaryCacheToUi(cachedApprovalSummary);
-    const optimisticInitialTab = openingBoard?'draft':getApprovalEntryDefaultTab();
-    switchTab(optimisticInitialTab, { skipLoad: true, skipCacheWrite: true });
-    const bootInitialTabRevision = approvalEntryTabRevision;
-    approvalBootstrapReady = false;
-
     const permissionsPromise = Promise.resolve(window.ErpRuntimeGuard.workspacePermissions(approvalUserGate) || loadPermissions(myInfo));
     const runtimeGatePromise = window.ErpRuntimeGuard.enforce(_supabase, {
         moduleKey: 'approval',
         workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(approvalUserGate,{
             permissions:permissionsPromise,
-            accepts:(_runtime,rights)=>rights.size>0?rights.has('approval.view'):hasApprovalRoleFallback('approval.view')
+            accepts:(_runtime,rights)=>rights.has('approval.view')
         }),
         moduleLabel: '전자결재',
         alertFn: function(msg) { showAlert(msg); },
         redirectUrl: 'index.html'
     });
-    let firstSummary = null;
-    const bootstrapSummaryPromise = openingBoard?null:fetchApprovalBootstrapSummary(cachedApprovalSummary).then(result=>firstSummary=result);
-
     const [loadedPermissionSet, approvalRuntimeGate] = await Promise.all([
         permissionsPromise,
         runtimeGatePromise
     ]);
-    permissionSet = loadedPermissionSet;
+    if (!approvalRuntimeGate.ok) return;
+    const confirmedApprovalRights = new Set(approvalRuntimeGate.runtime.effective_permissions || []);
+    permissionSet = new Set([...loadedPermissionSet].filter(key=>confirmedApprovalRights.has(key)));
     localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
-    const hasApprovalView = permissionSet.size > 0
-        ? permissionSet.has('approval.view')
-        : hasApprovalRoleFallback('approval.view');
-    if (!hasApprovalView) {
+    if (!permissionSet.has('approval.view')) {
         showAlert("접근 권한이 없습니다.");
         setTimeout(() => location.href = 'index.html', 1200);
         return;
     }
-    if (!approvalRuntimeGate.ok) return;
+    document.getElementById('tab1').closest('.nav-item').hidden = !canPerform('approval.submit');
+    applyChairmanApprovalTabLayout();
+    const cachedApprovalSummary = openingBoard?null:readApprovalSummaryCache();
+    if(!openingBoard)applyApprovalSummaryCacheToUi(cachedApprovalSummary);
+    const optimisticInitialTab = openingBoard?'draft':getApprovalEntryDefaultTab();
+    switchTab(optimisticInitialTab==='draft'&&!canPerform('approval.submit')?'pending':optimisticInitialTab, { skipLoad: true, skipCacheWrite: true });
+    const bootInitialTabRevision = approvalEntryTabRevision;
+    approvalBootstrapReady = false;
+
+    let firstSummary = null;
+    const bootstrapSummaryPromise = openingBoard?null:fetchApprovalBootstrapSummary(cachedApprovalSummary).then(result=>firstSummary=result);
     if(openingBoard)boardApprovalRuntime=approvalRuntimeGate.runtime;
     approvalPermissionRequestBase = Array.isArray(approvalRuntimeGate.runtime?.base_effective_permissions)
         ? new Set(approvalRuntimeGate.runtime.base_effective_permissions) : permissionSet;
@@ -13333,7 +13320,7 @@ window.onload = async function() {
             ||runtime.is_active===false||!Array.isArray(runtime.effective_permissions)
             ||!guard.isModuleEnabled(runtime,'approval')||!guard.isModuleAssigned(runtime,'approval'))return false;
         const rights=new Set(runtime.effective_permissions);
-        return rights.size>0?rights.has('approval.view'):hasApprovalRoleFallback('approval.view');
+        return rights.has('approval.view');
     }}:{}), refresh:async function(context={}) {
         invalidateApprovalSalaryExpenseRead();
         invalidateApprovalWithholdingRead('조회가 중단됐습니다. 다시 확인을 눌러 주세요.');
@@ -13529,8 +13516,7 @@ async function loadPermissions(user) {
 
 function canPerform(permissionKey) {
     if (!permissionKey) return true;
-    if (permissionSet && permissionSet.size > 0) return permissionSet.has(permissionKey);
-    return hasApprovalRoleFallback(permissionKey);
+    return permissionSet.has(permissionKey);
 }
 
 function isChairmanApprovalUser() {
@@ -13779,6 +13765,7 @@ function syncTodoTabVisibility() {
 
 function getApprovalInitialTab(preferredTab = '') {
     const safePreferredTab = String(preferredTab || '').trim();
+    if (safePreferredTab==='draft'&&!canPerform('approval.submit')) return canProcessApprovals()?'todo':'pending';
     if(canOpenApprovalPhase2Tab(safePreferredTab))return safePreferredTab;
     if (safePreferredTab === 'todo' && canProcessApprovals()) {
         return 'todo';
@@ -16380,6 +16367,8 @@ function decorateTodoDelegation(doc) {
 } // End of decorateTodoDelegation
 
 function switchTab(tab, options = {}) {
+    if (tab==='draft' && approvalBootstrapReady && !canPerform('approval.submit'))
+        tab=canProcessApprovals()?'todo':'pending';
     if(['upcoming','confirm'].includes(tab)&&!canOpenApprovalPhase2Tab(tab))return;
     if(activeApprovalTab !== String(tab || 'draft').trim()){
         if (activeApprovalTab === 'history') resetHistorySearch();

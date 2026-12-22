@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  if(window.top===window.self&&window.ErpWorkspaceRoute?.route(location.href))return;
   const methods={bullet:'만기 일시상환',equal_pi:'원리금 균등분할상환',equal_p:'원금 균등분할상환'};
   const cycles={annual:'연 1회',semiannual:'반기',monthly:'매월',maturity:'만기 일시'};
   const states={active:'진행 중',extended:'만기 연장',repaid:'상환 완료',cancelled:'중도 해지'};
@@ -234,6 +235,7 @@
       }
       const result=await read('list_products');
       if(key!==epoch)return;
+      if(!result?.coop_id||!Array.isArray(result.items)||window.parent.ErpWorkspaceShell?.matchesTaskScope?.(window,document,auth.user.id,result.coop_id)===false){deny();return;}
       scope=result;products=result.items;owner=auth.user.id;
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(owner+':'+scope.coop_id));
       if(key!==epoch)return;

@@ -1951,6 +1951,11 @@
       taskUserId = data.user.id;
       const initialIdentity = identityRevision;
       const access = await rpc('access');
+      if (initialIdentity !== identityRevision) return;
+      if (access?.allowed !== true) {
+        $('accessStatus').textContent='이 업무에 접근할 권한이 없습니다.';
+        return;
+      }
       void window.ErpWorkspace?.connect(client);
       editable = access.editable === true;
       $('coopName').textContent=access.coop_name||'';

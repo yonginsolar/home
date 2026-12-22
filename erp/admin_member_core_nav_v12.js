@@ -26,6 +26,7 @@ const _supabaseEdge = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_K
 let permissionSet = new Set();
 let pendingAdminOtpEmail = '';
 let g_adminMemberRuntime = null;
+let canManageAssignedSettings = false;
 let memberOrgProfileRevision = null;
 let memberOrgSettingsOwner = '', memberOrgSettingsBaseline = null, memberOrgSettingsSaving = false;
 function memberOrgSettingsSnapshot() {
@@ -387,7 +388,7 @@ async function openMemberCertificateSettingsModal(focus) {
           ? 'initial_setup.html' : 'admin_employee.html?section=settings');
         return;
     }
-    if(memberOrgMediaLoading)return;
+    if(!canManageAssignedSettings || memberOrgMediaLoading)return;
     const mediaRuntime=g_adminMemberRuntime,mediaAuth=adminCertificateAuthId;
     const show=modal=>{
         if(focus&&(mediaRuntime!==g_adminMemberRuntime||mediaAuth!==adminCertificateAuthId||window.frameElement?.hidden))return;
@@ -490,7 +491,7 @@ async function openMemberCertificateSettingsModal(focus) {
 } // End of openMemberCertificateSettingsModal
 
 async function saveMemberCertificateSettings() {
-    if (!isAdminMemberSiteProfile() || memberOrgSettingsSaving) return;
+    if (!isAdminMemberSiteProfile() || !canManageAssignedSettings || memberOrgSettingsSaving) return;
     let coopId,auth;
     try{coopId=String(await getAdminMemberCoopId()||'').trim();auth=await _supabase.auth.getUser();}
     catch(_){return myAlert('계정 정보를 확인하지 못했습니다. 입력 내용은 유지됩니다. 다시 시도해 주세요.','warning');}
@@ -7848,28 +7849,19 @@ return !isAdminMemberSiteProfile()
 
 function hasAdminMemberScopePermission(scopeKey) {
 const safeScope = String(scopeKey || '').trim();
-let cachedRole = '';
-try {
-    const userStored = localStorage.getItem('erp_user');
-    if (userStored) cachedRole = String(JSON.parse(userStored)?.role || '').toLowerCase();
-} catch (_) { cachedRole = ''; }
-const cachedRoleIsAdmin = cachedRole === 'admin' || cachedRole === 'admin_all';
-if (
-    String(g_adminMemberRuntime?.runtime_profile || '') === 'site_member'
-    && ['member_admin', 'site_admin'].includes(safeScope)
-    && g_adminMemberRuntime?.module_access?.[safeScope] === true
-) return cachedRoleIsAdmin;
-if (!permissionSet || permissionSet.size === 0) return cachedRoleIsAdmin;
+if (!permissionSet?.size || !g_adminMemberRuntime || g_adminMemberRuntime.is_active === false) return false;
+if (isAdminMemberSiteProfile() && (!['member_admin','site_admin'].includes(safeScope)
+    || g_adminMemberRuntime.module_access?.[safeScope] !== true)) return false;
 if (safeScope === 'member_admin') return permissionSet.has('member.admin');
 if (safeScope === 'site_admin') return permissionSet.has('site.admin') || permissionSet.has('member.admin');
 if (safeScope === 'documents_admin') return permissionSet.has('documents.manage') || permissionSet.has('site.admin') || permissionSet.has('member.admin');
-return cachedRoleIsAdmin;
+return false;
 }
 
 function hasAdminMemberBadgePermission() {
 return isAdminMemberRuntimeModuleEnabled('site_admin')
     && (!isAdminMemberSiteProfile() || g_adminMemberRuntime?.module_access?.site_admin === true)
-    && (permissionSet?.size ? permissionSet.has('site.admin') : hasAdminMemberScopePermission('site_admin'));
+    && permissionSet.has('site.admin');
 }
 
 function canManageAdminMemberIndividualBadges() {
@@ -14630,7 +14622,8 @@ async function initializeAdminMember() {
         const rights = Array.isArray(runtime.base_effective_permissions) ? runtime.base_effective_permissions : runtime.effective_permissions;
         return Array.isArray(rights) && (rights.includes('member.admin') || ADMIN_MEMBER_PAGE_SCOPE === 'site_admin' && rights.includes('site.admin'));
     };
-    if (basicSettingsEntry && !canOpenBasicSettingsEntry(memberRuntimeGate.runtime)) {
+    canManageAssignedSettings = canOpenBasicSettingsEntry(accessRuntime);
+    if (basicSettingsEntry && !canManageAssignedSettings) {
         setAdminMemberBootMessage('조합 기본 설정을 열 권한이 없습니다.', true);
         return;
     }

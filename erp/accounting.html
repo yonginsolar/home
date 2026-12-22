@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.275 | 결산 증빙 검토 및 미입력 분리 -->
+<!-- Version: v1.0.276 | 결산 증빙 검토 및 미입력 분리 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.275 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.276 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
@@ -2608,14 +2608,6 @@ function buildClosingTaxEstimate(preTaxNetIncome, addBackFines = 0, taxCredit = 
     };
 }
 
-function hasAccountingRoleFallback(permissionKey) {
-    const role = String(myInfo?.role || '').toLowerCase();
-    if (permissionKey === 'accounting.view' || permissionKey === 'accounting.edit') {
-        return role === 'admin' || role === 'admin_all' || role === 'admin_accounting';
-    }
-    return role === 'admin' || role === 'admin_all';
-}
-
 function formatAccountingKstDate(value = new Date(), fallback = '') {
     const d = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(d.getTime())) return fallback;
@@ -2940,14 +2932,23 @@ window.onload = async function() {
     myInfo = accountingUserGate.user;
     accountingReportActorUid = String(accountingUserGate.authUser?.id || '');
     const permissionsRead = Promise.resolve(window.ErpRuntimeGuard.workspacePermissions(accountingUserGate) || loadPermissions(myInfo));
-    const accountingViewAllowed = rights => rights.size > 0 ? rights.has('accounting.view') : hasAccountingRoleFallback('accounting.view');
+    const accountingViewAllowed = rights => rights.has('accounting.view');
     const runtimeRead = window.ErpRuntimeGuard.beginRuntimeRead(_supabase,{
         moduleKey:'accounting',
         workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(accountingUserGate,{permissions:permissionsRead,accepts:(_runtime,rights)=>accountingViewAllowed(rights)})
     });
     const loadedPermissions = await permissionsRead;
     if (!runtimeRead.current()) return;
-    permissionSet = loadedPermissions;
+    const accountingRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
+        runtimeRead,
+        moduleKey: 'accounting',
+        moduleLabel: '회계관리',
+        alertFn: function(msg) { showAlert(msg); },
+        redirectUrl: 'index.html'
+    });
+    if (!accountingRuntimeGate.ok || !runtimeRead.current()) return;
+    const confirmed = new Set(accountingRuntimeGate.runtime.effective_permissions || []);
+    permissionSet = new Set([...loadedPermissions].filter(key=>confirmed.has(key)));
     localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
     const durunuriExceptionTool = document.getElementById('durunuriExceptionTool');
     if (durunuriExceptionTool) {
@@ -2959,14 +2960,6 @@ window.onload = async function() {
         setTimeout(() => { if(runtimeRead.current()) location.href = 'index.html'; }, 1200);
         return;
     }
-    const accountingRuntimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
-        runtimeRead,
-        moduleKey: 'accounting',
-        moduleLabel: '회계관리',
-        alertFn: function(msg) { showAlert(msg); },
-        redirectUrl: 'index.html'
-    });
-    if (!accountingRuntimeGate.ok) return;
     accountingInstructorEnabled=['education','approval'].some(k=>window.ErpRuntimeGuard.isModuleEnabled(accountingRuntimeGate.runtime,k));
     accountingSector=accountingRuntimeGate.runtime.sector||'energy';
     const pnlTitle=accBudgetConfig.projects()?'사업별 손익':'발전소별 손익';
@@ -3402,8 +3395,7 @@ async function loadPermissions(user) {
 
 function canPerform(permissionKey) {
     if (!permissionKey) return true;
-    if (permissionSet && permissionSet.size > 0) return permissionSet.has(permissionKey);
-    return hasAccountingRoleFallback(permissionKey);
+    return permissionSet.has(permissionKey);
 }
 function shouldUseMessageSummary(title, message, options = {}) {
     if (options?.layout === 'summary') return true;

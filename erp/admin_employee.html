@@ -15,7 +15,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.233 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.234 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -3165,11 +3165,6 @@ async function saveHrStructureSettingsOnly(scope = 'all') {
     }
 }
 
-function hasHrAdminRoleFallback() {
-    const role = String(myInfo?.role || '').toLowerCase();
-    return role === 'admin' || role === 'admin_all';
-}
-
 function isHrWorkforceLiteProfile() {
     return hrRuntimeProfile === 'workforce_lite';
 }
@@ -4137,7 +4132,7 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
         workspaceStartup:window.ErpRuntimeGuard.workspaceIdentity(hrUserGate,{
             permissions:permissionsRead,
             beforeReuse:async()=>await villageRead==='hr',
-            accepts:(_runtime,rights)=>rights.size>0?rights.has('hr.admin'):hasHrAdminRoleFallback()
+            accepts:(_runtime,rights)=>rights.has('hr.admin')
         })
     });
     const runtimeReadAnswer=read.run(()=>hrRuntimeRead.promise,{timeoutMs:8000}).catch(()=>null);
@@ -4152,14 +4147,6 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
     const permissions = await permissionAnswer;
     if (coopProfileAuthInvalidated) return;
     if(permissions.error)return showHrAccessReadFailure();
-    permissionSet = permissions.permissions;
-    localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
-    const hasHrAdmin = permissionSet.size > 0 ? permissionSet.has('hr.admin') : hasHrAdminRoleFallback();
-    if (!hasHrAdmin) {
-        showAlert("접근 권한이 없습니다.");
-        setTimeout(() => location.href = 'index.html', 1200);
-        return;
-    }
     const runtimeAnswer=await runtimeReadAnswer;
     if(coopProfileAuthInvalidated||!hrRuntimeRead.current())return;
     if(!runtimeAnswer)return showHrAccessReadFailure();
@@ -4173,6 +4160,15 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
     if (!hrRuntimeGate.ok || coopProfileAuthInvalidated) return;
     if (hrRuntimeGate.runtime?.coop_id !== String(myInfo?.coop_id || '')) {
         showAlert('현재 조합을 다시 확인한 뒤 직원 관리를 열어 주세요.');
+        return;
+    }
+    const confirmedHrRights = new Set(hrRuntimeGate.runtime.effective_permissions || []);
+    permissionSet = new Set([...permissions.permissions].filter(key=>confirmedHrRights.has(key)));
+    localStorage.setItem('erp_permissions', JSON.stringify(Array.from(permissionSet)));
+    const hasHrAdmin = permissionSet.has('hr.admin');
+    if (!hasHrAdmin) {
+        showAlert("접근 권한이 없습니다.");
+        setTimeout(() => location.href = 'index.html', 1200);
         return;
     }
     hrRuntimeProfile = String(hrRuntimeGate.runtime?.runtime_profile || 'legacy_full');

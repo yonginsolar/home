@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  if(window.top===window.self&&window.ErpWorkspaceRoute?.route(location.href))return;
   const $=id=>document.getElementById('pa-'+id);
   const ui=window.CoopcoPromoBlocks, guard=window.ErpRuntimeGuard, gate=$('gate');
   if(!ui||!guard||!window.supabase){gate.textContent='업무 화면을 불러오지 못했습니다.';return;}
@@ -76,7 +77,7 @@
       }
       const result=await rpc('admin_context');
       if(key!==epoch)return;
-      if(!result?.allowed){gate.textContent='이 업무에 접근할 권한이 없습니다.';return;}
+      if(result?.allowed!==true || window.parent.ErpWorkspaceShell?.matchesTaskScope?.(window,document,auth.user.id,result.current_coop)===false){gate.textContent='이 업무에 접근할 권한이 없습니다.';return;}
       const nextSlot=await recoverySlot(auth.user.id,result.current_coop);
       if(epoch!==key)return;
       owner=auth.user.id;ctx=result;slot=nextSlot;pending=getPending();
