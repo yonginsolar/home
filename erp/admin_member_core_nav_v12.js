@@ -1646,7 +1646,9 @@ async function loadMemberExportModalSettings() {
     if (!modal?.classList.contains('show') || window.frameElement?.hidden) return;
     if (memberExportPreparation && isCurrentMemberExportPreparation(memberExportPreparation)
         && memberExportPreparation.phase === 'loading') return memberExportPreparation.promise;
-    cancelMemberExportPreparation();
+    // On first open the form is already interactive before shown.bs.modal.
+    // Retire an earlier attempt on retry, not the PIN just typed in this opening.
+    if (memberExportPreparation) cancelMemberExportPreparation();
     const run = {runtime:g_adminMemberRuntime,authId:adminCertificateAuthId,controller:new AbortController(),phase:'loading',cancelled:false};
     memberExportPreparation = run;
     modal.dataset.memberExportPreparation = 'loading'; modal.setAttribute('aria-busy','true');
@@ -1753,6 +1755,7 @@ async function openExcelModal() {
     const modal = document.getElementById('excelModal');
     if (!modal || window.frameElement?.hidden) return;
     if (!modal.dataset.preparationBound) {
+        modal.addEventListener('show.bs.modal',cancelMemberExportPreparation);
         modal.addEventListener('hide.bs.modal',()=>{
             cancelMemberExportPreparation();
 
