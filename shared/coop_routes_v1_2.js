@@ -175,10 +175,29 @@
     }
   });
 
+  // Shared preconditions for optional reads. Server decisions still gate each link.
+  function menuScope(runtime) {
+    const effective=new Set(runtime?.effective_permissions||[]);
+    const base=new Set(runtime?.base_effective_permissions||effective);
+    const has=key=>effective.has(key)&&base.has(key);
+    const profile=runtime?.runtime_profile||'legacy_full';
+    const full=profile==='legacy_full', narrow=profile==='site_member';
+    const active=!!runtime?.coop_id&&runtime.is_active!==false;
+    const standard=active&&!narrow&&profile!=='workforce_lite';
+    const finance=standard&&runtime.modules?.accounting!==false&&(has('accounting.view')||has('accounting.edit'));
+    return {
+      has, full, narrow, promo:standard, promoBase:has('member.admin')||has('site.admin'),
+      funding:finance&&runtime.coop_legal_type==='social', festival:finance&&full,
+      village:active&&!narrow&&(runtime.sector||'energy')==='energy'
+    };
+  }
+
   global.CoopRoutes = Object.freeze({
     paths,
     mobile,
     instructorEntry,
+    menuScope,
+    basicSettingsAdmin:role=>['admin','admin_all'].includes(String(role||'').toLowerCase()),
     cleanTask,
     document: documentRoute,
     readDocument,

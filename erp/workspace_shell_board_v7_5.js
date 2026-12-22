@@ -944,7 +944,7 @@
               // authority check before the held frame becomes visible.
               accessKey=access.key;
               revokeGovernanceRail();
-              window.ErpWorkspace.clear();await window.ErpWorkspace.connect(client,access.runtime,access.id);
+              window.ErpWorkspace.clear();await window.ErpWorkspace.connect(client,access.runtime,access.id,access.employee?.role);
               if(ticket!==transition||!ready)return;
             } else {
               killProtectedWorkspace('접근 권한이 변경되었습니다. 다시 확인해 주세요.');return;
@@ -1600,7 +1600,7 @@
       if (!access) return home(target);
       const runtime=access.runtime; userId=access.id; accessKey=access.key;accessCoop=runtime.coop_id;verifiedRuntime=runtime;
       summaries.reset(userId,accessCoop);commitLease(access);
-      void window.ErpWorkspace.connect(client, runtime, access.id);
+      void window.ErpWorkspace.connect(client, runtime, access.id,access.employee?.role);
       ready = true;
       authSubscription?.unsubscribe();
       authSubscription=client.auth.onAuthStateChange((event,session) => {

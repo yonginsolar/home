@@ -15,6 +15,7 @@
     btnProposalBuilder: ['제안서', '학교 제안서', '범용 제안서'],
     btnOfficialsAdmin: ['임원', '위원회', '이사장', '선관위원', '사외이사', '임원 엑셀'], btnGovernanceHub: ['회의', '이사회', '총회', '의사록', '문서 꾸러미', '회의 꾸러미'],
     btnRegistryHub: ['이용 가이드', '설명서', '매뉴얼'], btnRegistryWork: ['등기', '공시', '변경 신고'], btnAudit: ['감사', '변경 이력'], btnPerm: ['권한', '접근 권한', '직급 권한'],
+    btnCoopcoPromo:['쿱코','소식·모집','소식 관리','모집 관리','CoopCo'], btnCoopFunding:['펀딩','시민펀딩','펀딩 관리','원금 상환'],
     btnVoteHub: ['선거', '투표'], btnFestivalReceipts: ['축제', '매출', '재고'],
     btnPowerMonitorAdmin: ['발전소', '발전량', '모니터링', '발전소 이력'], btnServiceContracts: ['이용계약', '청구서', '이용료'],
     btnDocuments: ['정관', '규약', '공개 문서'],
@@ -33,12 +34,16 @@
       if(label==='강사·출연자 관리')return roster;
       if(runtime?.modules?.education!==false&&(has('education.manage')||has('member.admin')))return [...tags,...roster];
     }
+    if(id==='btnAdmin'&&runtime?.initial_setup?.can_manage===true&&(!has('hr.admin')||runtime.modules?.hr===false))return ['초기 설정','초기 설정 권한'];
+    if(id==='btnCoopSettings'&&runtime?.initial_setup?.active&&runtime.initial_setup.areas?.basic===true&&!has('hr.admin')&&runtime.runtime_profile!=='site_member')return ['초기 설정','기본정보'];
+    if(id==='btnApproval'&&!has('approval.submit'))return ['결재'];
     if(id==='btnApproval'&&has('approval.submit')&&!window.ExpoRuntimeBridge)return [...tags,'행사 추가 휴가','행사 참여 직원 추가 휴가'];
     if(id==='btnCoopSettings'&&runtime?.runtime_profile!=='site_member'&&runtime?.modules?.hr!==false&&has('hr.admin'))
       return [...tags.filter(t=>t!=='초기설정'),'AI 연결','경영 지원 대시보드','경영 통계','통계','시스템·외부 연동'];
     if(id==='btnInitialSetup')return ['조합 초기 설정'];
     if(id==='btnDocuments'||id==='btnGovernanceHub'){
-      const terms=[...tags];
+      const meetings=runtime?.modules?.minutes!==false&&['minutes.manage','member.admin','site.admin'].some(has);
+      const terms=id==='btnGovernanceHub'&&!meetings?[]:[...tags];
       if(runtime?.modules?.documents!==false&&(has('member.admin')||has('mypage.view')
         ||(runtime?.runtime_profile==='site_member'&&runtime?.module_access?.member_admin===true)))
         terms.push('조합 서류·확인증','조합 서류','확인증');
@@ -47,6 +52,14 @@
       return terms;
     }
     return tags;
+  }
+  function addReaderEntries(entries,runtime,run){
+    if(!entries.some(e=>e.menuId==='btnGovernanceHub')||runtime?.runtime_profile==='site_member')return;
+    for(const [id,key] of [['btnDocuments','documents'],['btnSignature','signature']]){
+      if(runtime?.modules?.[key]===false||entries.some(e=>e.menuId===id))continue;
+      const item=window.CoopRoutes.mobile.get(id);
+      if(item)entries.push({key:'reader:'+id,menuId:id,label:item.label,aliases:menuAliases(id,item.label,runtime),run:()=>run(item.href)});
+    }
   }
   const bookletRoute=window.CoopRoutes?.meeting({hash:'#assembly-booklet'})||'/minutes/meeting_workspace#assembly-booklet';
   const canUseBooklet=runtime=>!!runtime?.coop_id&&runtime.is_active!==false&&runtime.modules?.minutes!==false
@@ -258,5 +271,5 @@
       close(false); bindKeys(child,false); child = newChild; bindKeys(child,true);
     }};
   }
-  window.ErpWorkspaceSearch = Object.freeze({mount,menuAliases,localAliases,visible,bookletRoute,bookletEntry,canUseBooklet});
+  window.ErpWorkspaceSearch = Object.freeze({mount,addReaderEntries,menuAliases,localAliases,visible,bookletRoute,bookletEntry,canUseBooklet});
 })();
