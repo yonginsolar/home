@@ -420,36 +420,52 @@ function open({root,db,coop,manager,valid,onDenied}){
   let plant;
   if(!renew&&energy&&(plants.length||d?.plant_name)){
    const retired=d?.plant_name&&!d.plant_id;
-   plant=input('plant_id','발전소','select',{'':'조합 공통',...plantOptions(),
+   plant=input('plant_id','등록 대상','select',{'':'조합 공통',...plantOptions(),
     ...(retired?{retired:plantLabel(d)}:{})});
    plant.value=d?(retired?'retired':d.plant_id||''):plants.some(t=>t.id===plantFilter)?plantFilter:'';
    plant.parentElement.style.gridColumn='1/-1';
   }
   if(!d){
    const quick=el('div','d-grid gap-2 corp-quick'),groups=el('div',row+' gap-1'),chips=el('div',row+' gap-1');
+   let commonGroup='기본',linked=Boolean(plant?.value),autoTitle='',autoKind='';
+   // Only offer templates for the chosen destination. Changing sites keeps the draft.
    function showGroup(group){
+    if(!linked)commonGroup=group;
     for(const b of groups.children){
      const on=b.textContent===group;
      b.className='btn btn-sm btn-'+(on?'primary':'outline-secondary');
      b.setAttribute('aria-pressed',String(on));
     }
+    groups.hidden=linked;
     chips.replaceChildren();
-    const byPlant=group==='발전소';
-    if(byPlant&&!plant){chips.append(el('span','corp-file-hint','발전소 관리에서 발전소를 먼저 등록해 주세요.'));return;}
     const options=group==='기본'?{...presets[group],...coopPresets[coop]}:presets[group];
     for(const [title,kind] of Object.entries(options))chips.append(button(title,()=>{
-     fields.title.value=title;fields.category.value=kind;
-     if(plant){
-      plant.required=byPlant;plant.options[0].text=byPlant?'발전소 선택':'조합 공통';
-      if(byPlant&&!plant.value&&plants.length===1)plant.value=plants[0].id;
-     }
-     (byPlant&&!plant.value?plant:fields.title).focus();
+     fields.title.value=autoTitle=title;fields.category.value=autoKind=kind;
+     fields.title.focus();
     }));
    }
    for(const group of Object.keys(presets)){
-    if(group!=='발전소'||energy)groups.append(button(group,()=>showGroup(group)));
+    if(group!=='발전소')groups.append(button(group,()=>showGroup(group)));
    }
-   showGroup(plant?.value?'발전소':'기본');quick.append(groups,chips);form.append(quick);
+   if(plant){
+    const target=el('div','corp-grid');
+    target.append(plant.parentElement);form.append(target);
+    form.addEventListener('input',e=>{
+     if(e.target===fields.title)autoTitle='';
+     if(e.target===fields.category)autoKind='';
+    });
+    plant.onchange=()=>{
+     if(linked===Boolean(plant.value))return;
+     linked=Boolean(plant.value);
+     if(autoTitle&&fields.title.value===autoTitle){
+      fields.title.value='';
+      if(fields.category.value===autoKind)fields.category.selectedIndex=0;
+     }
+     autoTitle=autoKind='';
+     showGroup(linked?'발전소':commonGroup);
+    };
+   }
+   showGroup(linked?'발전소':commonGroup);quick.append(groups,chips);form.append(quick);
   }
   form.append(grid);
   if(!renew){
