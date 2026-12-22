@@ -70,7 +70,7 @@ const ADMIN_MEMBER_PAGE_SCOPE = (() => {
   }
 })();
 const ADMIN_MEMBER_TABS = Object.freeze({
-    member_admin: ['members', 'corporate', 'referrals', 'badges', 'funds-manage', 'applications', 'deposit', 'notifications'],
+    member_admin: ['members', 'referrals', 'badges', 'funds-manage', 'applications', 'deposit', 'notifications'],
     site_admin: ['notices', 'site'],
     documents_admin: ['site']
 });
@@ -388,7 +388,6 @@ async function openMemberCertificateSettingsModal(focus) {
         return;
     }
     if(memberOrgMediaLoading)return;
-    document.getElementById('settingsCorporate').hidden=!canManageCorporateTab();
     const mediaRuntime=g_adminMemberRuntime,mediaAuth=adminCertificateAuthId;
     const show=modal=>{
         if(focus&&(mediaRuntime!==g_adminMemberRuntime||mediaAuth!==adminCertificateAuthId||window.frameElement?.hidden))return;
@@ -7942,66 +7941,9 @@ async function openHcrecReferralWorkspace() {
         if (hcrecReferralLoading === request) hcrecReferralLoading = null;
     }
 }
-let corporateScript,corporateTicket=0;
-function clearCorporateTab(){
- ++corporateTicket;
- window.CoopCorporateDocuments?.clear();
- document.getElementById('corporateRoot')?.replaceChildren();
-}
-async function showCorporateTab(){
- const root=document.getElementById('corporateRoot');
- const coop=g_adminMemberRuntime?.coop_id,actor=adminCertificateAuthId;
- const ready=()=>!!actor&&!!coop&&actor===adminCertificateAuthId&&coop===g_adminMemberRuntime?.coop_id&&!window.frameElement?.hidden
-  &&(canManageCorporateTab())&&document.getElementById('tab-corporate')?.classList.contains('active');
- if(!ready())return;
- const ticket=++corporateTicket;
- if(!window.CoopCorporateDocuments){
-  root.textContent='서류 보관함을 불러오는 중…';
-  try{
-   await (corporateScript??=new Promise((resolve,reject)=>{
-    const s=document.createElement('script');
-    [s.src,s.integrity]=["/erp/coop_corporate_documents.js?v=cf-44616faf8e9557d98c2a4062eb3d1d9c","sha384-nvTUf37kfErzvrd91BSvANAoHgugJc83TxDBFqwDTZ/mFlj8WK2KhFCm+lI3FSEw"];
-    s.crossOrigin='anonymous';s.onload=()=>window.CoopCorporateDocuments?resolve():reject();
-    s.onerror=()=>{s.remove();reject();};document.head.append(s);
-   }));
-  }catch{
-   corporateScript=null;
-   if(ticket===corporateTicket&&ready()){
-    const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline-primary';
-    retry.textContent='다시 시도';retry.onclick=showCorporateTab;
-    root.replaceChildren('서류 보관함을 열지 못했습니다. ',retry);
-   }
-   return;
-  }
- }
- if(ready()&&ticket===corporateTicket)window.CoopCorporateDocuments.open({root,db:_supabase,coop,manager:true,valid:ready});
-}
-window.addEventListener('pagehide',clearCorporateTab);
-if(window.frameElement)new MutationObserver(()=>{
- if(window.frameElement.hidden)clearCorporateTab();else void showCorporateTab();
-}).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
-function canManageCorporateTab(){
- const r=g_adminMemberRuntime;
- return !!r&&r.is_active!==false&&isAdminMemberRuntimeModuleEnabled('member_admin')
-  && (r.effective_permissions?.includes('member.admin')||
-   (isAdminMemberSiteProfile()&&r.module_access?.member_admin===true&&hasAdminMemberScopePermission('member_admin')));
-}
-function fromSettingsToCorporate(){
- if(!canManageCorporateTab()||memberOrgMediaLoading||memberOrgSettingsSaving)return;
- const modal=document.getElementById('memberCertificateSettingsModal');
- modal.addEventListener('hidden.bs.modal',()=>{
-  if(!canManageCorporateTab())return;
-  if(ADMIN_MEMBER_PAGE_SCOPE!=='member_admin'&&!document.body.classList.contains('member-basic-settings-only')){
-   ErpWorkspaceResume.navigate('admin_member.html?scope=member_admin&tab=corporate');return;
-  }
-  switchTab('corporate');
- },{once:true});
- bootstrap.Modal.getOrCreateInstance(modal).hide();
-}
 function canAccessAdminMemberTab(tabName) {
 const safeTab = String(tabName || '').trim();
 if (!safeTab) return true;
-if(safeTab==='corporate')return (ADMIN_MEMBER_PAGE_SCOPE==='member_admin'||document.body.classList.contains('member-basic-settings-only'))&&canManageCorporateTab();
 if (safeTab === 'referrals') return canManageHcrecReferralWorkspace();
 if (safeTab === 'badges' && (isBadgeManagementMobile() || !hasAdminMemberBadgePermission())) return false;
 const knownTabs = new Set(['dashboard', ...ADMIN_MEMBER_TABS.member_admin, ...ADMIN_MEMBER_TABS.site_admin]);
@@ -8262,7 +8204,6 @@ const dashboardEnabled = ADMIN_MEMBER_PAGE_SCOPE !== 'site_admin' && ADMIN_MEMBE
 ['nav-dashboard', dashboardEnabled],
 ['memberAdminCategory', memberAdminEnabled],
 ['nav-members', memberAdminEnabled],
-['nav-corporate', memberAdminEnabled&&canManageCorporateTab()],
 ['nav-badges', memberAdminEnabled && !isBadgeManagementMobile() && hasAdminMemberBadgePermission()],
 ['capital-import-button', memberAdminEnabled],
 ['member-workbook-button', memberAdminEnabled],
@@ -8591,7 +8532,6 @@ function switchTab(tabName, options = {}) {
         if(resetRoster)resetMemberRosterFilters('정상');
         return;
     }
-    if(tabName!=='corporate')clearCorporateTab();
     if (tabName!=='notices') ++memberNoticeIntent;
     cancelAdminSiteListReads(read => read.paneId === 'tab-notices' ? tabName !== 'notices' : tabName !== 'site');
     if (tabName!=='site') window.AdminMemberSite?.cancelPendingPhoto?.();
@@ -8646,7 +8586,6 @@ function switchTab(tabName, options = {}) {
         : document.getElementById('nav-' + tabName);
     if (navBtn) navBtn.classList.add('active');
 
-    if(tabName==='corporate')void showCorporateTab();
     // 4. 탭별 데이터 로드 로직 (분기 처리)
     if (tabName === 'dashboard') {
         loadDashboard();
@@ -11865,7 +11804,6 @@ function bindAdminCertificateContext(authId) {
             invalidateAdminCertificatePreparation();
             invalidateMemberRosterRead();
             adminCertificateAuthId = '';
-            clearCorporateTab();
             clearAdminSiteReadAccess();
             cancelAdminSiteListReads();
             g_plants = [];

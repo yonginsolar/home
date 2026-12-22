@@ -32,7 +32,7 @@ function safe(name){
 const stamp=d=>({id:d.id,updated_at:d.updated_at});
 let active;
 function clear(){active?.dispose();active=null;}
-function open({root,db,coop,manager,valid}){
+function open({root,db,coop,manager,valid,onDenied}){
  if(!valid())return;
  if(active?.current()&&active.root===root)return;
  clear();
@@ -53,7 +53,7 @@ function open({root,db,coop,manager,valid}){
  active={dispose,current,root};
  const box=el('section','card p-3 gap-3 corporate-docs');
  const head=el('div',row+' justify-content-between'),tools=el('div','d-grid gap-2'),body=el('div'),msg=el('div','text-danger');
- const heading=el(manager?'h3':'h6','fw-bold mb-0',manager?'조합 서류·확인증':'조합 공용 서류·확인증');
+ const heading=el(manager?'h3':'h6','fw-bold mb-0','조합 서류·확인증');
  const style=el('style','',`
  .corporate-docs,.corp-dialog {min-width:0;max-width:100%;overflow-wrap:anywhere}
  .corporate-docs .btn,.corp-dialog .btn {white-space:normal;min-height:40px;word-break:keep-all}
@@ -66,6 +66,43 @@ function open({root,db,coop,manager,valid}){
  .corporate-docs .corp-data{flex:1 1 185px;min-width:0}
  .corporate-docs .badge{white-space:normal}
  .corporate-docs [hidden]{display:none!important}
+ #corporateRoot {padding-top:16px;--bs-body-bg:var(--erp-surface,#fff);--bs-body-color:inherit;--bs-border-color:var(--erp-border,#d3deea);--doc-accent:#145d96;--doc-contrast:white;color:inherit}
+ html[data-theme=dark] #corporateRoot{--bs-body-bg:#182435;--bs-body-color:#eef5ff;--bs-border-color:#485b71;--doc-accent:#9dceff;--doc-contrast:#162737}
+ #corporateRoot .d-flex{display:flex;align-items:center;flex-wrap:wrap}
+ #corporateRoot .justify-content-between{justify-content:space-between}
+ #corporateRoot :is(.corporate-docs,.d-grid){display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+ #corporateRoot .gap-2{gap:8px}
+ #corporateRoot .gap-1{gap:5px;align-content:start}
+ #corporateRoot *,#corporateRoot *::before,#corporateRoot *::after{box-sizing:border-box}
+ #corporateRoot .corp-grid{align-items:start}
+ #corporateRoot .corp-grid :is(input:not([type=file]),select){height:44px}
+ #corporateRoot .corp-grid label {min-width:0}
+ #corporateRoot :is(h3,h5,h6){font-size:18px;margin:0}
+ #corporateRoot .mb-3{margin-bottom:16px}
+ #corporateRoot .border-top{border-top:1px solid var(--bs-border-color);padding:14px 0}
+ #corporateRoot .w-100{width:100%;padding-left:10px}
+ #corporateRoot .small{font-size:13px;margin-top:5px;opacity:.86}
+ #corporateRoot .badge{font-size:12px;display:inline-block;border-radius:6px;background:#71819824;margin-left:6px;padding:3px 6px}
+ #corporateRoot .text-bg-warning{background:#fff1c7;color:#805006}
+ #corporateRoot .text-bg-danger{background:#ffe6ea;color:#9b223c}
+ #corporateRoot .text-bg-success{background:#d8f6e8;color:#07573b}
+ #corporateRoot .text-danger{color:#c02945}
+ #corporateRoot :is(.btn,.form-control,.form-select){background:var(--bs-body-bg);font:inherit;font-size:14px;color:inherit;padding:9px 10px;border:1px solid var(--bs-border-color);border-radius:9px;max-width:100%;min-width:0;min-height:42px}
+ #corporateRoot .btn{font-weight:600;cursor:pointer}
+ #corporateRoot .btn-outline-primary{color:var(--doc-accent)}
+ #corporateRoot .btn:is(:hover,:focus-visible){border-color:var(--doc-accent)}
+ #corporateRoot .btn-primary{color:var(--doc-contrast);background:var(--doc-accent);border-color:var(--doc-accent)}
+ #corporateRoot .btn-danger{background:#aa1737;color:white}
+ #corporateRoot .btn-outline-danger{color:#aa1737}
+ html[data-theme=dark] #corporateRoot :is(.text-danger,.btn-outline-danger){color:#ffacb6}
+ #corporateRoot .btn:disabled{cursor:default;opacity:.6}
+ #corporateRoot .form-check-input{width:19px;height:19px;margin:0}
+ #corporateRoot .corp-dialog{color:var(--bs-body-color);line-height:1.55}
+ @media(max-width:600px){
+  #corporateRoot :is(.form-select,.form-control){font-size:16px}
+  #corporateRoot .border-top>.d-flex{width:100%;gap:6px}
+  #corporateRoot .border-top>.d-flex>.btn{flex:1 0 auto;padding:8px;font-size:13px}
+ }
  `);
  msg.setAttribute('role','alert');msg.hidden=true;
  head.append(heading);box.append(style,head,tools,msg,body);root.replaceChildren(box);
@@ -78,7 +115,7 @@ function open({root,db,coop,manager,valid}){
   root.append(dialog);return dialog;
  }
  function deny(){
-  clear();root.replaceChildren(el('div','alert alert-warning','현재 권한으로 서류를 열 수 없습니다.'));
+  clear();if(onDenied)return onDenied();root.replaceChildren(el('div','alert alert-warning','현재 권한으로 서류를 열 수 없습니다.'));
  }
 
  async function request(action,p,file,signal=ctl.signal){
@@ -273,17 +310,20 @@ function open({root,db,coop,manager,valid}){
   bar.append(find,bulk);tools.append(bar);
  }
  const register=button('서류 등록',()=>edit(null),'primary');
- if(manager){register.disabled=true;head.append(register);}
+ // Expose management controls only after the server confirms the current role.
  async function load(saved=false,pending=false){
   tools.replaceChildren();body.textContent='서류를 불러오는 중…';error('');register.disabled=true;
   try{
    const r=await db.rpc('erp_corporate_list',{p_coop:coop}).abortSignal(ctl.signal);
    if(!current())return;
-   if(r.status===401||r.status===403||(!r.error&&manager&&!r.data?.manage))return deny();
-   if(r.error||!Array.isArray(r.data?.rows))throw Error('list');
+   if(r.status===401||r.status===403||r.error?.code==='42501')return deny();
+   if(r.error||!Array.isArray(r.data?.rows)||typeof r.data.manage!=='boolean')throw Error('list');
+   if(manager!==undefined&&manager!==r.data.manage)return deny();
+   manager=r.data.manage;
+   if(manager&&!register.isConnected)head.append(register);
    rows=r.data.rows;name=r.data.name;register.disabled=false;
    if(rows.length){controls();paint();}
-   else body.textContent=manager?'등록된 서류가 없습니다.':'조회할 서류가 없습니다.';
+   else body.textContent=manager?'등록된 서류가 없습니다.':'현재 임원·직원과 공유된 조합 서류가 없습니다.';
    if(manager&&(r.data.pending||pending)){
     error('저장소에서 정리할 파일이 남았습니다. ');
     msg.append(button('파일 정리 다시 시도',()=>change('cleanup',{},null,msg,body)));

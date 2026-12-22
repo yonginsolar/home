@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.22 | 조합 공용 서류·확인증 -->
+<!-- Version: v1.1.23 | 개인 증명서·계약 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.22 | mypage.html');</script>
+<script>console.log('[Version] v1.1.23 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -410,7 +410,6 @@ body[data-erp-mobile-task="mypage"] #mypagePageShell #myTab .nav-link{
 <div class="card p-3 border mb-3"><div class="d-flex flex-wrap gap-2 justify-content-between align-items-center"><div><h6 class="fw-bold mb-1" id="certCardTitle">📄 재직증명서</h6><small class="text-muted" id="certCardSubtitle">은행/관공서 제출용</small></div><button class="btn btn-outline-primary" id="btnCert" onclick="openCertModal()">발급 신청</button></div></div>
 <div class="card p-3 border"><div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><div><h6 class="fw-bold mb-1">🤝 근로계약서</h6><small class="text-muted">계약 이력 확인과 전자 서명</small></div><button class="btn btn-outline-primary fw-bold" id="btnContract" onclick="viewContract()">계약서 관리</button></div></div>
 <section id="tabInsuranceStatus" class="mt-3 mypage-section-card"><div id="myInsuranceStatus"></div></section>
-<section id="corporateRoot" class="mt-3"></section>
 </div>
 <div class="tab-pane fade" id="tabNotice"><div class="list-group" id="noticeList"><div class="text-center p-3 text-muted">로딩 중...</div></div></div>
 </div>
@@ -699,7 +698,7 @@ if(pane==='tabSalary'){
  return;
 }
 mypageSectionLoads.clear();
-if(pane==='tabCert'){void showCorporateTab();await loadMypageInsuranceStatus();}
+if(pane==='tabCert')await loadMypageInsuranceStatus();
 else if(pane==='tabCalendar')await renderCalendar();
 else await loadMypageVisibleSections();
 }finally{mypageRefreshing=false;}
@@ -1946,45 +1945,6 @@ const shellEl=document.getElementById('mypagePageShell');
 if(loadingEl) loadingEl.classList.add('hidden');
 if(shellEl) shellEl.classList.remove('hidden');
 }
-let myAiAuthUser='';
-let corporateScript,corporateTicket=0;
-function clearCorporateTab(){
- ++corporateTicket;
- window.CoopCorporateDocuments?.clear();
- document.getElementById('corporateRoot')?.replaceChildren();
-}
-async function showCorporateTab(){
- const root=document.getElementById('corporateRoot');
- const coop=myInfo?.coop_id,actor=myAiAuthUser;
- const ready=()=>!!actor&&!!coop&&actor===myAiAuthUser&&coop===myInfo?.coop_id&&!window.frameElement?.hidden
-  &&(mypageDataAuthorized&&isMypageDataVisible())&&document.getElementById('tabCert')?.classList.contains('active');
- if(!ready())return;
- const ticket=++corporateTicket;
- if(!window.CoopCorporateDocuments){
-  root.textContent='서류 보관함을 불러오는 중…';
-  try{
-   await (corporateScript??=new Promise((resolve,reject)=>{
-    const s=document.createElement('script');
-    [s.src,s.integrity]=["/erp/coop_corporate_documents.js?v=cf-44616faf8e9557d98c2a4062eb3d1d9c","sha384-nvTUf37kfErzvrd91BSvANAoHgugJc83TxDBFqwDTZ/mFlj8WK2KhFCm+lI3FSEw"];
-    s.crossOrigin='anonymous';s.onload=()=>window.CoopCorporateDocuments?resolve():reject();
-    s.onerror=()=>{s.remove();reject();};document.head.append(s);
-   }));
-  }catch{
-   corporateScript=null;
-   if(ticket===corporateTicket&&ready()){
-    const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline-primary';
-    retry.textContent='다시 시도';retry.onclick=showCorporateTab;
-    root.replaceChildren('서류 보관함을 열지 못했습니다. ',retry);
-   }
-   return;
-  }
- }
- if(ready()&&ticket===corporateTicket)window.CoopCorporateDocuments.open({root,db:_supabase,coop,manager:false,valid:ready});
-}
-window.addEventListener('pagehide',clearCorporateTab);
-if(window.frameElement)new MutationObserver(()=>{
- if(window.frameElement.hidden)clearCorporateTab();else void showCorporateTab();
-}).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
 document.addEventListener('DOMContentLoaded',async function(){
 try{
 purposeModal=new bootstrap.Modal(document.getElementById('certPurposeModal'));
@@ -2082,7 +2042,7 @@ if (window.frameElement) new MutationObserver(records => {
     if (window.frameElement?.hidden || records.some(record => record.oldValue === null)) pauseAiTools();
     if (!window.frameElement?.hidden && myAiTab.classList.contains('active')) void showAiTools();
 }).observe(window.frameElement, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
-myAiAuthUser = mypageUserGate.authUser?.id || '';
+let myAiAuthUser = mypageUserGate.authUser?.id || '';
 _supabase.auth.onAuthStateChange((event, session) => {
     const next = session?.user?.id || '';
     if (event === 'SIGNED_OUT' || (next && myAiAuthUser && next !== myAiAuthUser)) {
@@ -2091,7 +2051,6 @@ _supabase.auth.onAuthStateChange((event, session) => {
         myAiRoot.aiInvalidate?.();
         mypageDataAuthorized=false;
         window.ERPStaffMail?.clear();
-        clearCorporateTab();
         document.getElementById("staffMailRoot").replaceChildren();
         mypageSectionLoads.clear();
         stopMypageLeaveDetailRead();
@@ -2117,8 +2076,8 @@ _supabase.auth.onAuthStateChange((event, session) => {
     }
     myAiAuthUser = next;
 });
-document.getElementById('tab-cert-btn').addEventListener('shown.bs.tab',function(){void showCorporateTab();void loadMypageInsuranceStatus();void prepareMypageCertificateTools().catch(()=>{});});
-document.getElementById('tab-cert-btn').addEventListener('hide.bs.tab',function(){clearCorporateTab();cancelMypageCertificateIntent();window.HrInsuranceStatus?.suspend(document.getElementById('myInsuranceStatus'));});
+document.getElementById('tab-cert-btn').addEventListener('shown.bs.tab',function(){void loadMypageInsuranceStatus();void prepareMypageCertificateTools().catch(()=>{});});
+document.getElementById('tab-cert-btn').addEventListener('hide.bs.tab',function(){cancelMypageCertificateIntent();window.HrInsuranceStatus?.suspend(document.getElementById('myInsuranceStatus'));});
 window.addEventListener('pagehide',cancelMypageCertificateIntent);
 if(window.frameElement)new MutationObserver(records=>{
     if(window.frameElement?.hidden||records.some(record=>record.oldValue===null))cancelMypageCertificateIntent();

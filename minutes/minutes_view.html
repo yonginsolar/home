@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.99
-			    Change: 2026-12-21 - Keep original names for downloadable notice documents.
+			    Version: v1.0.100
+			    Change: 2026-12-22 - ERP-only corporate documents in the document box.
 -->
 <html lang="ko">
 <head>
@@ -15,7 +15,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.99 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.100 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -542,6 +542,9 @@
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
 <link rel="stylesheet" href="/shared/member_flow_theme_v1.css?v=1" integrity="sha384-SaORZs99TNWrIp1O0eglHGApMT0fJb+uYBXPDbKUBQ6ivbnVa0BK8eIfmL8mVOvw" crossorigin="anonymous">
     <style media="screen">
+        [data-corporate-active] > :is(.gov-doc-description,.gov-doc-toolbar,.library-helper,.gov-box-list),
+        #corporateRoot[hidden]{display:none!important}
+        html[data-erp-document-box] body[data-member-flow="documents"] .gov-chip-row:has([data-kind="CORPORATE"]){flex-wrap:wrap;overflow:visible}
         html[data-erp-document-box] .site-theme-toggle { display:none!important; }
         html[data-erp-document-box] body[data-governance-page="box"]:not([data-governance-detail]) > .page-wrap:has(> #detail-panel.hidden) {
             display:block; max-width:980px; margin-inline:auto;
@@ -1468,7 +1471,8 @@
             publicDocumentAuthWatch=true;
             const owner=cachedSession?.user?.id||null;
             supabase.auth.onAuthStateChange((event,session)=>{
-                if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(event)||documentIdentityChanged||(session?.user?.id||null)===owner)return;
+                if(!['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','TOKEN_REFRESHED','USER_UPDATED'].includes(event)||documentIdentityChanged||(session?.user?.id||null)===owner)return;
+                clearCorporate(true);
                 documentIdentityChanged=true;documentBoxBootRequest?.abort();cancelBoxListRead();resetBoardPublicationChecks();
                 publishedDocsCache=[];libraryDocsCache=[];cachedCanReadBoardMaterials=false;clearDocumentReaders();
                 showList(false);
@@ -2152,8 +2156,78 @@
             });
         }
 
+        let corporateScript,corporateRevision=0,corporateBlocked=false,previousKind='ALL';
+        const corporateRole=runtime=>{
+            const rights=runtime?.effective_permissions;
+            if(runtime?.is_active!==true||!Array.isArray(rights))return '';
+            if(rights.includes('member.admin')||(runtime.runtime_profile==='site_member'&&runtime.module_access?.member_admin===true))return 'manage';
+            return rights.includes('mypage.view')?'shared':'';
+        };
+        function canOpenCorporate(){
+            const scope=erpBoxScope, access=cachedDocumentBoxAccess;
+            return !corporateBlocked&&!noticeOnlyMode&&!portalEmbed&&!standaloneBoardReader
+                &&documentParams.get('erpWorkspace')==='documents'&&documentBoxCurrent()
+                &&scope?.userId&&scope.userId===cachedSession?.user?.id
+                &&scope.coopId===scope.runtime?.coop_id&&scope.coopId===access?.coopId
+                &&access.runtimeBound&&access.isActive&&!access.serviceClosed&&access.documentsEnabled&&!!corporateRole(scope.runtime);
+        }
+        function clearCorporate(block=false){
+            ++corporateRevision;
+            window.CoopCorporateDocuments?.clear();
+            if(block)corporateBlocked=true;
+            if(!boxUi)return;
+            if(block)boxUi.tabs.querySelector('[data-kind="CORPORATE"]')?.remove();
+            if(!boxUi.corporate)return;
+            boxUi.corporate.replaceChildren();
+            boxUi.corporate.hidden=true;
+            boxUi.section.removeAttribute('data-corporate-active');
+            if(currentDocumentListTab==='CORPORATE'){
+                currentDocumentListTab=previousKind;
+                for(const b of boxUi.tabs.children)b.setAttribute('aria-pressed',String(b.dataset.kind===previousKind));
+            }
+        }
+        function loadCorporateScript(){
+            if(window.CoopCorporateDocuments)return Promise.resolve();
+            return corporateScript??=new Promise((resolve,reject)=>{
+                const s=document.createElement('script');
+                [s.src,s.integrity]=["/erp/coop_corporate_documents.js?v=cf-ab3c6a309faa2e14dfb7d9d1d0ea1cd4","sha384-JEnF3zBDViL4mPvH2oSkWlKunG9YSvJxhpgUG6J485mLp7emcqJuh/GQsASIF6sR"];
+                s.crossOrigin='anonymous';
+                s.onerror=()=>{s.remove();corporateScript=null;reject(Error('DOCUMENT_MODULE'));};
+                s.onload=()=>window.CoopCorporateDocuments?resolve():s.onerror();
+                document.head.append(s);
+            });
+        }
+        async function openCorporate(){
+            if(!canOpenCorporate())return;
+            const ui=ensureDocumentList(),root=ui.corporate;
+            if(!root||!root.hidden)return;
+            const revision=++corporateRevision;
+            const valid=()=>revision===corporateRevision&&currentDocumentListTab==='CORPORATE'&&canOpenCorporate();
+            if(currentDocumentListTab!=='CORPORATE')previousKind=currentDocumentListTab;
+            currentDocumentListTab='CORPORATE';
+            for(const b of ui.tabs.children)b.setAttribute('aria-pressed',String(b.dataset.kind==='CORPORATE'));
+            ui.section.dataset.corporateActive='';
+            root.hidden=false;
+            root.textContent='서류를 불러오는 중…';
+            try{
+                await loadCorporateScript();
+                if(!valid())return;
+                window.CoopCorporateDocuments.open({root,db:supabase,coop:erpBoxScope.coopId,valid,
+                    onDenied:()=>{if(valid()){clearCorporate(true);renderUnifiedDocumentList();}}});
+            }catch{
+                if(!valid())return;
+                root.textContent='서류 화면을 불러오지 못했습니다. ';
+                const retry=document.createElement('button');retry.type='button';retry.className='btn-back';
+                retry.textContent='다시 시도';
+                retry.onclick=()=>{if(valid()){root.hidden=true;void openCorporate();}};
+                root.append(retry);
+            }
+        }
+
         function setDocumentListTab(tabKey) {
             const safeKey = String(tabKey || '').toUpperCase();
+            if(safeKey==='CORPORATE'&&canOpenCorporate()){void openCorporate();return;}
+            if(currentDocumentListTab==='CORPORATE')clearCorporate();
             const exists = DOCUMENT_LIST_TABS.some((t) => t.key === safeKey);
             currentDocumentListTab = noticeOnlyMode ? 'ANNOUNCEMENTS' : exists ? safeKey : 'ALL';
             renderDocumentListItems();
@@ -2167,6 +2241,11 @@
             const tabs=document.createElement('div');tabs.className='gov-chip-row';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','문서 종류');
             const labels=noticeOnlyMode?{ANNOUNCEMENTS:'공지'}:
                 {ALL:'전체',MINUTES:'의사록',MATERIALS:'회의자료',RULES:'정관·규정',NOTICE:'공문',ANNOUNCEMENTS:'공지'};
+            let corporate;
+            if(canOpenCorporate()){
+                labels.CORPORATE='조합 서류·확인증';
+                corporate=document.createElement('div');corporate.id='corporateRoot';corporate.hidden=true;
+            }
             const intro=document.createElement('p');intro.className='gov-doc-intro';
             intro.textContent=noticeOnlyMode?'조합의 공지와 안내를 확인할 수 있습니다.':'공지, 의사록, 이사회·총회 자료와 정관·규정을 한 곳에서 확인할 수 있습니다.';
             const description=document.createElement('p');description.className='gov-doc-description';description.hidden=true;
@@ -2192,7 +2271,8 @@
             }
             if(!portalEmbed)section.append(title,intro);
             section.append(tabs,description,toolbar,status,list);listPanel.replaceChildren(section);
-            return boxUi={tabs,description,year,search,status,statusText,retry,list};
+            if(corporate)section.append(corporate);
+            return boxUi={section,corporate,tabs,description,year,search,status,statusText,retry,list};
         }
         const docYear=value=>{
             if(/^\d{4}-\d{2}-\d{2}$/.test(String(value||'')))return String(value).slice(0,4);
@@ -2217,12 +2297,14 @@
         function renderUnifiedDocumentList(){
             if(!documentBoxCurrent())return;
             const ui=ensureDocumentList(), currentRows=documentBoxRows();
+            const activeFilter=currentDocumentListTab==='CORPORATE'?previousKind:currentDocumentListTab;
             ui.description.textContent=({MINUTES:'공개된 회의 결과와 의결을 확인할 수 있습니다.',
                 MATERIALS:'이사회 회의자료와 총회 자료집입니다.',
                 RULES:'현행 정관과 규정, 공개된 이전 개정본을 확인할 수 있습니다.',
-                NOTICE:'발행된 조합 공문입니다.',ANNOUNCEMENTS:'조합에서 알리는 소식입니다.'})[currentDocumentListTab]||'';
+                NOTICE:'발행된 조합 공문입니다.',ANNOUNCEMENTS:'조합에서 알리는 소식입니다.'})[activeFilter]||'';
             ui.description.hidden=!ui.description.textContent||noticeOnlyMode;
-            const rows=currentDocumentListTab==='RULES'?documentBoxRows(true):currentRows, value=ui.year.value;
+
+            const rows=activeFilter==='RULES'?documentBoxRows(true):currentRows, value=ui.year.value;
             const years=[...new Set(rows.map(row=>docYear(row.date)).filter(Boolean))];
             if(boxLoadState && /^\d{4}$/.test(value) && !years.includes(value))years.push(value);
             years.sort().reverse();
@@ -2234,12 +2316,13 @@
             for(const button of ui.tabs.children){
                 const key=button.dataset.kind;
                 button.setAttribute('aria-pressed',String(key===currentDocumentListTab));
+                if(key==='CORPORATE')continue;
                 const count=key==='ALL'?currentRows.length:currentRows.filter(row=>row.kind===key).length;
                 const title=button.dataset.label;
                 button.textContent=boxLoadState?title:title+' '+count;
             }
             const words=ui.search.value.trim().normalize('NFC').toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean);
-            const filtered=rows.filter(row=>(currentDocumentListTab==='ALL'||row.kind===currentDocumentListTab)
+            const filtered=rows.filter(row=>(activeFilter==='ALL'||row.kind===activeFilter)
                 &&(!ui.year.value||docYear(row.date)===ui.year.value)
                 &&words.every(word=>[row.doc.title,row.doc.doc_no,row.label,row.doc.receiver,row.doc.category,row.doc.revision_summary]
                     .join(' ').normalize('NFC').toLocaleLowerCase('ko-KR').includes(word)));
@@ -3069,6 +3152,7 @@
             const initialDetail=requestedDocument&&(!noticeOnlyMode||requestedDocument.kind==='notice')
                 ?openTargetDocument(requestedDocument):null;
             if (!isCurrent()) return;
+            if(!requestedDocument&&requestedTab.toUpperCase()==='CORPORATE'&&canOpenCorporate())void openCorporate();
             const initialList=renderPublishedList(isCurrent,{preserveDetail:!!initialDetail});
             await initialList;
             if (!isCurrent()) return;
@@ -3079,6 +3163,7 @@
                     'isActive','runtimeBound','serviceClosed','documentsEnabled','siteAdminEnabled'];
                 let viewRevision=0;
                 document.addEventListener('erp:workspace-deactivated',()=>{
+                    clearCorporate();
                     viewRevision++;
                     cancelBoxListRead();
                     // A document's own publication can change independently of ERP privileges.
@@ -3086,9 +3171,14 @@
                     if(activeDocument||!detailPanel.classList.contains('hidden'))showList(false);
                 });
                 window.ErpWorkspaceTask={ready:true,
-                    authorizeAccess:({runtime,actorId}={})=>actorId===actor&&runtime?.coop_id===coop
-                        &&runtime.is_active!==false&&window.ErpRuntimeGuard.isModuleEnabled(runtime,'documents')
-                        &&window.ErpRuntimeGuard.isModuleAssigned(runtime,'documents'),
+                    authorizeAccess:({runtime,actorId}={})=>{
+                        const ok=actorId===actor&&runtime?.coop_id===coop&&runtime.is_active!==false
+                            &&window.ErpRuntimeGuard.isModuleEnabled(runtime,'documents')
+                            &&window.ErpRuntimeGuard.isModuleAssigned(runtime,'documents')
+                            &&corporateRole(runtime)===corporateRole(erpScope.runtime);
+                        if(!ok)clearCorporate(true);
+                        return ok;
+                    },
                     verifyRetainedAccess:async()=>{
                         const revision=viewRevision;
                         const proof=await window.ERPReadDeadline.run(async signal=>{
@@ -3097,7 +3187,7 @@
                             return MinutesService.getDocumentBoxAccess(actor,verified,{signal,readOnly:true,isCurrent:()=>revision===viewRevision});
                         });
                         if(!proof||proof.coopId!==coop||audience.some(key=>proof[key]!==cachedDocumentBoxAccess?.[key])
-                          ||!MinutesService.adoptDocumentBoxAccess(proof,actor))return false;
+                          ||!MinutesService.adoptDocumentBoxAccess(proof,actor)){clearCorporate(true);return false;}
                         cachedDocumentBoxAccess=proof;
                         return revision===viewRevision;
                     },
@@ -3144,6 +3234,7 @@
         }
 
         window.addEventListener('pagehide',()=>{
+            clearCorporate();
             documentPageLeaving=true;
             const opening=documentBoxBootRequest;documentBoxBootRequest=null;opening?.abort();
             cancelBoxListRead();
@@ -3183,6 +3274,7 @@
                 else if(boxLoadState==='loading')void renderPublishedList(documentBoxCurrent,{preserveDetail:true});
                 else refreshLoadedBoardPublications();
             }else{
+                clearCorporate();
                 if(!documentBoxBootReady){
                     const opening=documentBoxBootRequest;documentBoxBootRequest=null;opening?.abort();
                 }
