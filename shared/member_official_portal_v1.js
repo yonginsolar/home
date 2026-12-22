@@ -18,6 +18,7 @@
  function attach(options){
   const {positions,certificates,getContext,read,invoke,file,changed}=options;
   let context=null,seq=0,list=[],draft=null,form=null,busy=false,available=null,dialog=null,url='',docSeq=0,tab='';
+  let dividendRead=null,dividendFailed=false,formSeq=0,refreshNotice='';
   const current=(t=seq)=>!!context&&t===seq&&getContext()?.key===context.key;
   const parameters=()=>({p_coop:context.coop,p_member:context.member});
   const contextBody=()=>({coop:context.coop,member:context.member});
@@ -28,6 +29,7 @@
   function clear(){
    seq++;clearDoc();if(draft?.canvas)draft.canvas.getContext('2d').clearRect(0,0,draft.canvas.width,draft.canvas.height);
    context=null;list=[];draft=null;form=null;busy=false;available=null;tab='';
+   dividendRead=null;dividendFailed=false;formSeq++;refreshNotice='';
    positions.replaceChildren();certificates.replaceChildren();
   }
   function displayMessage(where,text){
@@ -45,7 +47,8 @@
    download.hidden=true;controls.append(download,button('닫기',close,'btn btn-sm btn-outline-secondary'));top.append(heading,controls);
    const status=displayMessage(dialog,'문서를 불러오고 있습니다.');dialog.prepend(top);document.body.append(dialog);dialog.showModal();
    dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
-   Promise.resolve().then(load).then(blob=>{
+   const active=()=>current(token)&&version===docSeq&&!!dialog;
+   Promise.resolve().then(()=>active()?load(active):null).then(blob=>{
     if(!current(token)||version!==docSeq||!dialog)return;
     if(!(blob instanceof Blob)||blob.type!=='application/pdf'||blob.size<6)throw Error('문서를 확인하지 못했습니다.');
     url=URL.createObjectURL(blob);download.href=url;download.download=title+'.pdf';download.hidden=false;
@@ -57,13 +60,32 @@
    const body={...contextBody(),official:r.id,kind:'appointment'};
    openDocument(label(r.role)+' 위촉장',()=>invoke(body));
   }
-  async function refresh(){
-   const token=seq,data=await read('member_list_my_official_positions',parameters());
-   if(!current(token)||!Array.isArray(data))return;
-   list=data;changed(data);if(tab==='official')paintPositions();if(tab==='cert')paintCertificates();
+  async function refreshAfter(success){
+   const token=seq;
+   clearDoc();formSeq++;
+   if(draft?.canvas)draft.canvas.width=draft.canvas.height=0;
+   draft=null;form=null;refreshNotice=success;
+   positions.replaceChildren();displayMessage(positions,success+' 내 직책을 확인하고 있습니다.');
+   try{
+    const data=await read('member_list_my_official_positions',parameters());
+    if(!current(token))return;
+    if(!Array.isArray(data))throw Error('OFFICIAL_LIST');
+    refreshNotice='';list=data;changed(data);
+   }catch(_){if(!current(token))return;}
+   if(tab==='official')paintPositions();
   }
   function paintPositions(){
    if(!current())return;
+   if(refreshNotice){
+    positions.replaceChildren();
+    displayMessage(positions,refreshNotice+' 내 직책을 불러오지 못했습니다.');
+    positions.append(button('다시 확인',async()=>{
+     if(busy||!current()||tab!=='official'||!refreshNotice)return;
+     const token=seq;busy=true;
+     try{await refreshAfter(refreshNotice);}finally{if(current(token))busy=false;}
+    }));
+    return;
+   }
    if(form){positions.replaceChildren(form);return;}
    positions.replaceChildren(node('h6','내 직책','fw-bold mb-3'));
    if(!list.length)return;
@@ -84,13 +106,16 @@
       const req=r.request;card.append(node('p','사임 접수 대기 · 희망일 '+req.date+(req.scope?' · '+scopeLabel(req.scope):''),'small mb-2 fw-bold'));
       actions.append(button('접수 사임서',()=>{
        const params={...parameters(),p_id:req.id};
-       openDocument('접수 사임서',async()=>file(await read('member_official_resignation_document',params)));
+       openDocument('접수 사임서',async active=>{
+        const path=await read('member_official_resignation_document',params);
+        if(active())return file(path);
+       });
       }),button('접수 철회',async e=>{
        if(busy||!current())return;
        const token=seq;
        if(!await root.CoopDialog.confirm('접수한 사임 신청을 철회할까요?',{confirmText:'접수 철회'})||!current(token))return;
        e.target.disabled=true;busy=true;
-       try{await read('member_withdraw_official_resignation',{...parameters(),p_request_id:req.id});if(current(token))await refresh();}
+       try{await read('member_withdraw_official_resignation',{...parameters(),p_request_id:req.id});if(current(token))await refreshAfter('접수를 철회했습니다.');}
        catch(_){if(current(token))displayMessage(card,'철회 결과를 확인하지 못했습니다. 내 직책에서 현재 상태를 확인해 주세요.');}
        finally{if(current(token)){busy=false;e.target.disabled=false;}}
       },'btn btn-sm btn-outline-danger'));
@@ -100,10 +125,31 @@
     positions.append(card);
    }
   }
+  async function checkDividend(){
+   if(!current()||tab!=='cert'||available!==null||dividendRead)return;
+   const token=seq,job={};dividendRead=job;dividendFailed=false;
+   paintCertificates();
+   try{
+    const result=await read('member_official_dividend_available',parameters());
+    if(typeof result!=='boolean')throw Error('INVALID_DIVIDEND_RESULT');
+    if(current(token))available=result;
+   }catch(_){if(current(token))dividendFailed=true;}
+   finally{
+    if(dividendRead===job){
+     dividendRead=null;
+     if(current(token)&&tab==='cert')paintCertificates();
+    }
+   }
+  }
   function paintCertificates(){
    if(!current())return;
    certificates.replaceChildren();
    const entries=list.filter(r=>r.status==='active'&&r.appointment);
+   if(dividendRead)displayMessage(certificates,'배당금 지급 내역을 확인하고 있습니다.');
+   else if(dividendFailed){
+    const note=displayMessage(certificates,'배당금 지급 내역을 확인하지 못했습니다. ');
+    note.append(button('다시 확인',checkDividend,'btn btn-sm btn-outline-secondary'));
+   }
    if(available===true)entries.unshift({dividend:true});
    for(const r of entries){
     const card=node('article',null,'border rounded-3 p-3 mb-2 text-start');
@@ -207,7 +253,7 @@
     try{
      const result=await invoke(request);if(!current(token))return;
      if(result?.id!==request.id)throw Error('접수 결과를 확인하지 못했습니다.');
-     draft=null;form=null;await refresh();
+     await refreshAfter('사임서를 접수했습니다.');
     }catch(err){if(current(token)){
      status.textContent=err.message||'접수 결과를 확인하지 못했습니다.';
      if(err.definite){request=null;for(const input of f.querySelectorAll('input,select,textarea'))input.disabled=false;submit.textContent='사임서 접수';}
@@ -218,26 +264,27 @@
   }
   async function start(r,btn){
    if(!current()||busy||tab!=='official')return;
-   const token=seq;btn.disabled=true;
+   const token=seq,choice=++formSeq;btn.disabled=true;
+   const active=()=>current(token)&&tab==='official'&&choice===formSeq&&btn.isConnected&&!busy;
    try{
     const p=await read('member_get_official_document_payload',{...parameters(),p_official:r.id,p_kind:'resign'});
-    if(current(token)&&tab==='official'&&p?.office===r.id){form=build(r,p);paintPositions();form.querySelector('button')?.focus();}
-   }catch(_){if(current(token)&&tab==='official')displayMessage(positions,'직책 상태를 다시 확인해 주세요.');}
+    if(!active())return;
+    if(p?.office!==r.id)throw Error('OFFICIAL_CHANGED');
+    form=build(r,p);paintPositions();form.querySelector('button')?.focus();
+   }catch(_){if(active())displayMessage(positions,'직책 상태를 다시 확인해 주세요.');}
    finally{btn.disabled=false;}
   }
   function activate(ctx,rows,type){
    if(context?.key!==ctx.key){clear();context=ctx;}
+   if(type!==tab){formSeq++;clearDoc();}
    tab=type;list=ctx.official===false?[]:Array.isArray(rows)?rows:list;
    if(type==='official'&&ctx.official!==false)paintPositions();
    if(type==='cert'){
-    paintCertificates();
-    const token=seq;
-    if(available===null)void read('member_official_dividend_available',parameters()).then(result=>{
-     if(current(token)){available=result===true;if(tab==='cert')paintCertificates();}
-    }).catch(()=>{});
+    if(available===null&&!dividendRead&&!dividendFailed)void checkDividend();
+    else paintCertificates();
    }
   }
-  function leave(){tab='';clearDoc();}
+  function leave(){tab='';formSeq++;clearDoc();}
   return Object.freeze({activate,clear,leave,busy:()=>busy});
  }
  root.MemberOfficialPortal=Object.freeze({attach,remaining});

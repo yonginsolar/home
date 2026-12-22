@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: 1.1.16 | Render insurance PDFs with the existing local page viewer. */
+/* Version: 1.1.17 | Invalidate stale output when the report changes. */
 'use strict';
 (() => {
  const db=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':window.CoopRouteGuard?.getErpRuntimeHost(location)||location.hostname}}});
@@ -194,9 +194,9 @@
   $('workspace').innerHTML=html;if(locked)$('workspace').querySelectorAll('[data-field],[data-cell],[data-add],[data-remove]').forEach(f=>f.disabled=true);
   if(window.ExpoRuntimeBridge){if($('rrn')){$('rrn').value='';$('rrn').disabled=true;}if($('testOutput')){$('testOutput').checked=true;$('testOutput').disabled=true;}}
   $('save').onclick=()=>void run(save);if($('pdf'))$('pdf').onclick=()=>void run(exportPdf);if($('submitted'))$('submitted').onclick=()=>setStatus('submitted');if($('completed'))$('completed').onclick=()=>setStatus('completed');
-  $('workspace').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const key=b.dataset.add;const rows=$(key+'Rows');if(rows.children.length>=(key==='periods'?12:4)){message('공식 서식에 들어가는 기간 수를 초과했습니다.',true);return;}rows.insertAdjacentHTML('beforeend',periodRow(key));bindRows();expoInsuranceKeep();});bindRows();state.baseline=snapshot();const restored=expoInsuranceRestore();renderList();message(restored?(expoInsurance.stale?'작성하던 내용을 읽기 전용으로 불러왔어요. 현재 저장값을 확인해 주세요.':expoInsurance.pending?'저장 결과를 아직 확인하지 못했어요. 같은 내용으로 저장 결과를 확인해 주세요.':'작성하던 내용을 불러왔어요.'):locked?'제출 이력을 불러왔습니다.':c.kind==='unpaid_confirmation'?'대표자와 제출할 서류를 확인해 주세요.':'작성할 값을 확인하고 초안을 저장해 주세요.');if(window.ExpoRuntimeBridge){expoInsurance.last=c.id;expoInsurancePersist();}
+  $('workspace').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const key=b.dataset.add;const rows=$(key+'Rows');if(rows.children.length>=(key==='periods'?12:4)){message('공식 서식에 들어가는 기간 수를 초과했습니다.',true);return;}rows.insertAdjacentHTML('beforeend',periodRow(key));bindRows();insuranceFormChanged();});bindRows();state.baseline=snapshot();const restored=expoInsuranceRestore();renderList();message(restored?(expoInsurance.stale?'작성하던 내용을 읽기 전용으로 불러왔어요. 현재 저장값을 확인해 주세요.':expoInsurance.pending?'저장 결과를 아직 확인하지 못했어요. 같은 내용으로 저장 결과를 확인해 주세요.':'작성하던 내용을 불러왔어요.'):locked?'제출 이력을 불러왔습니다.':c.kind==='unpaid_confirmation'?'대표자와 제출할 서류를 확인해 주세요.':'작성할 값을 확인하고 초안을 저장해 주세요.');if(window.ExpoRuntimeBridge){expoInsurance.last=c.id;expoInsurancePersist();}
  }
- function bindRows(){window.ERPNumberInput.refresh($('workspace'));$('workspace').querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{b.closest('tr').remove();totals();expoInsuranceKeep();});$('workspace').querySelectorAll('[data-cell],[data-field]').forEach(f=>f.oninput=totals);totals();}
+ function bindRows(){window.ERPNumberInput.refresh($('workspace'));$('workspace').querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{b.closest('tr').remove();totals();insuranceFormChanged();});$('workspace').querySelectorAll('[data-cell],[data-field]').forEach(f=>f.oninput=totals);totals();}
  function read(){const form={};$('workspace').querySelectorAll('[data-field]').forEach(f=>{if(f.dataset.field==='request_date')return;form[f.dataset.field]=f.type==='checkbox'?f.checked:(f.type==='number'||f.hasAttribute('data-number-group'))?Number(ERPNumberInput.raw(f.value)||0):f.value.trim();});for(const key of ['periods','wages']){if(!$(key+'Rows'))continue;form[key]=Array.from($(key+'Rows').children).map(tr=>Object.fromEntries(Array.from(tr.querySelectorAll('[data-cell]')).map(f=>[f.dataset.cell,(f.type==='number'||f.hasAttribute('data-number-group'))?Number(ERPNumberInput.raw(f.value)||0):f.value])));}return form;}
  function totals(){if(!$('totals'))return;const d=read(),sum=(arr,k)=>arr.reduce((n,r)=>n+Number(r[k]||0),0);const days=sum(d.wages,'days'),money=sum(d.wages,'basic')+sum(d.wages,'other')+Number(d.bonus||0)+Number(d.leave_pay||0);$('totals').textContent=`보수지급 기초일수 합계 ${sum(d.periods,'days')}일 · 임금 계산기간 ${days}일 · 반영 임금 ${money.toLocaleString('ko-KR')}원${days?' · 계산상 1일 평균 '+Math.round(money/days).toLocaleString('ko-KR')+'원':''}`;}
  async function save(){const p=state.current;if(window.ExpoRuntimeBridge){if(expoInsurance.stale||window.ExpoRuntimeBridge.status?.().stopped)throw new Error('STALE_DOCUMENT');const held=expoInsurance.drafts[p.case.id]?.fields,point=expoInsurance.pending&&Array.isArray(held)?JSON.stringify(held.map(f=>[f.id||f.field||f.cell,f.value])):snapshot();const args=expoInsurance.pending||{p_id:p.case.id,p_revision:p.case.revision,p_data:{form:read(),request_date:$('f_request_date')?.value||null}};expoInsurance.pending=args;expoInsuranceKeep();try{const r=await rpc('save',args);if(state.current!==p)return;if(r?.case?.id!==p.case.id)throw new Error('SAVE_RESULT_UNCONFIRMED');state.current=r;expoInsurance.pending=null;delete expoInsurance.drafts[p.case.id];state.baseline=point;if(snapshot()===point)window.ErpWorkspaceResume?.checkpoint($('workspace'));expoInsuranceKeep();syncCase(r.case);renderList();message(snapshot()!==point?'초안은 저장됐어요. 이후 수정한 내용은 미저장으로 남겼어요.':'초안을 저장했습니다. PDF 출력 전에 신고 내용을 확인해 주세요.');return;}catch(e){if(e?.code==='P0001'||/^PT4\d\d$/.test(e?.code||''))expoInsurance.pending=null;expoInsuranceKeep();throw e;}finally{expoInsuranceLock();}}const point=snapshot();const r=await rpc('save',{p_id:p.case.id,p_revision:p.case.revision,p_data:{form:read(),request_date:$('f_request_date')?.value||null}});if(state.current!==p)return;checkCaseResult(r,p.case,'draft');state.current=r;state.baseline=point;if(snapshot()===point)window.ErpWorkspaceResume?.checkpoint($('workspace'));syncCase(r.case);renderList();message(snapshot()===point?'초안을 저장했습니다. PDF 출력 전에 신고 내용을 확인해 주세요.':'초안은 저장됐어요. 이후 수정한 내용은 미저장으로 남겼어요.');}
@@ -320,7 +320,19 @@
  $('statusCalendar').onclick=()=>{$('statusCalendarPanel').classList.toggle('hidden');};$('calendarPrev').onclick=()=>moveCalendar(-1);$('calendarNext').onclick=()=>moveCalendar(1);$('statusDate').oninput=()=>{const month=$('statusDate').value.slice(0,7);if(calendarDates(month).length)renderCalendar(month);};
  window.addEventListener('beforeunload',e=>{expoInsuranceKeep();if(state.current&&snapshot()!==state.baseline){e.preventDefault();e.returnValue='';}});
  window.addEventListener('pagehide',expoInsuranceKeep);
- for(const event of ['input','change'])$('workspace').addEventListener(event,e=>{insuranceEditRevision++;if(!window.ExpoRuntimeBridge||!state.current||expoInsurance.restoring||['rrn','testOutput','confirmForm'].includes(e.target.id))return;if($('confirmForm'))$('confirmForm').checked=false;expoInsuranceKeep();});
+ function insuranceFormChanged(control){
+  insuranceEditRevision++;
+  if(!state.current||expoInsurance.restoring||control?.id==='confirmForm')return;
+  const outputOnly=control?.id==='rrn'||control?.id==='testOutput';
+  if(state.pdfUrl||previewTask){
+   discardInsuranceOutput();
+   message('출력 내용이 변경되었습니다. PDF를 다시 만들어 주세요.');
+  }
+  if(outputOnly)return;
+  if($('confirmForm'))$('confirmForm').checked=false;
+  if(window.ExpoRuntimeBridge)expoInsuranceKeep();
+ }
+ for(const event of ['input','change'])$('workspace').addEventListener(event,e=>insuranceFormChanged(e.target));
  $('insuranceListRetry').onclick=()=>void loadInsurancePageList();
  $('insuranceDocumentRetry').onclick=()=>void open(insuranceDocumentRetryId);
  $('prepare').onclick=async ()=>{

@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.321
-Change: 2026-12-19 - 로그인 푸터의 이용약관 링크 통일.
+Version: v1.0.322
+Change: 2026-12-22 - 직책 및 증명서 조회·재시도.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-19 - 로그인 푸터의 이용약관 링크 통일.
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.320 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.322 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2842,7 +2842,7 @@ cancelPortalFamilyList();
 loadMemberCapitalRules.cancel?.();
 if (typeof invalidateExtraCapitalDepositAccountRead === 'function') invalidateExtraCapitalDepositAccountRead();
 cancelPortalCoopOverview();
-retainPortalProfileEdit();retainPortalApplicationDraft();retainPortalPartnerDraft();portalOfficialUi?.leave();
+retainPortalProfileEdit();retainPortalApplicationDraft();retainPortalPartnerDraft();portalOfficialTab='';portalOfficialUi?.leave();
 const phoneRead=portalProfileEditor?.phoneRead;
 const ownsPhoneRead=phoneRead?.revision===portalProfileValidationRevision && phoneRead?.loadRevision===portalProfileLoadRevision;
 ++portalProfileValidationRevision;if(portalProfileEditor)portalProfileEditor.phoneRead=null;
@@ -3203,7 +3203,7 @@ certificateTemplate: ['/shared/certificate_template_v1_3.js','sha384-hbU+QQmJMPZ
 certificateGenerator: ['/cert_generator_print_v2.js','sha384-gkrKKIJ/NAACYBWbUOsLowl64dTt5QROXuexTr8XQm3Dn5zEPtquOh9q004B2GNU',()=>typeof generateContributionCert==='function'&&typeof prepareContributionCertCompanyProfile==='function'],
 certificatePreview: ['/shared/contribution_cert_preview_v1_3_2.js?v=cf-c09001f374a85b1e7db0f22831d77b65','sha384-iPRqrNzx632HhqPon+iHRyupRs0FZ3mpySX3t4RCZ7jxlApPpCaOq9YueXHpuVJm',()=>typeof window.ContributionCertPreview?.start==='function'],
 certificateRequest: ['/shared/erp_request_receipt_v1.js?v=cf-766776673f93edec9df1eb93ba021f78','sha384-u3qKgkf4XhKTzrobi0t24KGKGw4s/27aZxZuyYlTsZUoaqLirqPKrf6ziysdzuZM',()=>typeof window.CoopWriteReceipt?.certificate==='function'],
-officialPortal: ['/shared/member_official_portal_v1.js?v=20261203-dividend-corp-1','sha384-lG2WlwTKEIPOVvkG+sR90qcvW0nQmWXXT0xiRTRB5fsFlloeNqM7FxhmANt/BA3i',()=>typeof window.MemberOfficialPortal?.attach==='function']
+officialPortal: ['/shared/member_official_portal_v1.js?v=cf-9d64f220749f245c25bd5ce0a3b35661','sha384-t5LAYbWCcwJjeoVYLKjsGiqxgqh93BcTQm4U+wAdVPAADB2woGsi+88AxqyLu/XE',()=>typeof window.MemberOfficialPortal?.attach==='function']
 };
 const pending = new Map();
 function load(name) {
@@ -3234,7 +3234,21 @@ return {load,async certificate(){
   })()]);
 }};
 })();
-let portalOfficialUi=null,portalOfficialRows=[],portalOfficialOwner='',portalOfficialTab='';
+let portalOfficialUi=null,portalOfficialRows=[],portalOfficialOwner='',portalOfficialTab='',portalOfficialRead=null;
+function clearOfficialMenuError(){
+ document.getElementById('portalOfficialMenuError')?.remove();
+}
+function showOfficialMenuError(){
+ clearOfficialMenuError();
+ const anchor=document.getElementById('portalFundTab-official')||document.getElementById('menuBtnOfficial');
+ if(!anchor?.parentElement)return;
+ const note=document.createElement('div'),retry=document.createElement('button');
+ note.id='portalOfficialMenuError';note.className='small text-secondary my-2';note.setAttribute('role','status');
+ note.textContent='내 직책을 확인하지 못했습니다. ';
+ retry.type='button';retry.className='btn btn-sm btn-outline-secondary';retry.textContent='다시 확인';
+ retry.onclick=()=>void loadPortalOfficialMenu();
+ note.append(retry);anchor.parentElement.after(note);
+}
 function portalOfficialContext(){
 const actor=curAuth?.id,member=curMem?.id,coop=currentMemberCoopId;
 if(!actor||!member||!coop||!['개인','단체'].includes(curMem.member_type)
@@ -3243,23 +3257,37 @@ const official=curMem.member_type==='개인'&&String(member)===getRootMemberProf
 return {actor,member,coop,official,key:JSON.stringify([actor,member,coop,portalProfileLoadRevision])};
 }
 function resetPortalOfficial(){
+portalOfficialRead=null;clearOfficialMenuError();
 portalOfficialUi?.clear();portalOfficialRows=[];portalOfficialOwner='';portalOfficialTab='';
+document.getElementById('portalOfficialCertificates')?.replaceChildren();
 const button=document.getElementById('menuBtnOfficial');
 if(button){button.hidden=true;button.classList.add('hidden');}
 document.getElementById('tabOfficial')?.classList.add('hidden');
 }
 function updatePortalOfficialRows(rows,key){
 const c=portalOfficialContext();if(c?.key!==key||!c.official)return;
-portalOfficialOwner=key;portalOfficialRows=Array.isArray(rows)?rows:[];
+if(!Array.isArray(rows))return;
+clearOfficialMenuError();portalOfficialOwner=key;portalOfficialRows=rows;
 const button=document.getElementById('menuBtnOfficial');
 button.hidden=!portalOfficialRows.length;button.classList.toggle('hidden',button.hidden);
 window.MemberPortalPurposeController?.refresh();
 if(portalOfficialTab==='cert')portalOfficialUi?.activate(c,portalOfficialRows,'cert');
 }
 async function loadPortalOfficialMenu(){
-const c=portalOfficialContext();if(!c?.official)return;
-const result=await _supabase.rpc('member_list_my_official_positions',{p_coop:c.coop,p_member:c.member});
-if(!result.error)updatePortalOfficialRows(result.data,c.key);
+ const c=portalOfficialContext();if(!c?.official)return;
+ if(portalOfficialRead?.key===c.key)return portalOfficialRead.promise;
+ clearOfficialMenuError();
+ const job={key:c.key};portalOfficialRead=job;
+ const current=()=>portalOfficialRead===job&&portalOfficialContext()?.key===c.key;
+ job.promise=Promise.resolve().then(async()=>{
+  if(!current())return;
+  const result=await _supabase.rpc('member_list_my_official_positions',{p_coop:c.coop,p_member:c.member});
+  if(!current())return;
+  if(result.error||!Array.isArray(result.data))throw Error('OFFICIAL_LIST');
+  updatePortalOfficialRows(result.data,c.key);
+ }).catch(()=>{if(current())showOfficialMenuError();})
+   .finally(()=>{if(portalOfficialRead===job)portalOfficialRead=null;});
+ return job.promise;
 }
 async function showPortalOfficialTab(type){
 portalOfficialTab=type;
@@ -3287,8 +3315,9 @@ try{
  });
  portalOfficialUi.activate(c,portalOfficialOwner===c.key?portalOfficialRows:[],type);
 }catch(_){
- if(portalOfficialContext()?.key===c.key&&portalOfficialTab===type&&type==='official')
-  document.getElementById('tabOfficial').textContent='내 직책을 불러오지 못했습니다. 메뉴에서 다시 열어 주세요.';
+ if(portalOfficialContext()?.key!==c.key||portalOfficialTab!==type)return;
+ if(type==='official')document.getElementById('tabOfficial').textContent='내 직책을 불러오지 못했습니다. 메뉴에서 다시 열어 주세요.';
+ else document.getElementById('portalOfficialCertificates').textContent='증명서를 불러오지 못했습니다. 메뉴에서 다시 열어 주세요.';
 }
 }
 function setPortalCertificateAssetStatus(message='', retry=null) {
