@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.322
-Change: 2026-12-22 - 직책 및 증명서 조회·재시도.
+Version: v1.0.323
+Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
 -->
 <html lang="ko">
 <head>
@@ -37,7 +37,7 @@ Change: 2026-12-22 - 직책 및 증명서 조회·재시도.
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.322 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.323 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -5303,6 +5303,7 @@ const { data, error } = await _supabase.auth.linkIdentity({
 provider: AuthBrokerHelper.normalizeProvider("kakao"),
 options: {
 redirectTo: redirectUrl,
+skipBrowserRedirect: true,
 scopes: AuthBrokerHelper.socialScopes("kakao", "account_email phone_number profile_nickname")
 }
 });
@@ -5350,6 +5351,7 @@ const { data, error } = await _supabase.auth.linkIdentity({
 provider: AuthBrokerHelper.normalizeProvider("custom:naver"),
 options: {
 redirectTo: redirectUrl,
+skipBrowserRedirect: true,
 scopes: AuthBrokerHelper.socialScopes("custom:naver", "openid profile")
 }
 });

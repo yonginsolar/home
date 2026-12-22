@@ -1,22 +1,23 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.16
-Change: 2026-12-12 - Resolve employee review access at the linked minute.
+Version: v1.0.17
+Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenticated linking.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-    <script>console.log('[Version] v1.0.16 | sign_login.html');</script>
+    <script>console.log('[Version] v1.0.17 | sign_login.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명 로그인</title>
     <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
-<script src="/shared/checked_upload.js?v=20261004-1"></script>
-    <script src="../shared/route_guard.js?v=20260401-1"></script>
-    <script src="../shared/auth_email_helper.js?v=1.0.0"></script>
+<script src="/shared/checked_upload.js?v=20261004-1" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
+    <script src="../shared/route_guard.js?v=20260401-1" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
+    <script src="../shared/auth_broker_helper.js?v=20261006-2" integrity="sha384-/8JI2+nxbv1XO/GXhaXqI4G/yHgj0A11O4sjew3laiqzyhbMXWWmXT9M4UJWNTal" crossorigin="anonymous"></script>
+    <script src="../shared/auth_email_helper.js?v=1.0.0" integrity="sha384-O9axlfwyExY2yreZySIZ6dD2I0uVEYwbzfdrbdn8VwrRfxIBcMc8s01FfKrFUfks" crossorigin="anonymous"></script>
     <style>
         body {
             margin: 0;
@@ -180,7 +181,7 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
             color: #334155;
         }
     </style>
-    <script src="../shared/theme.js?v=20261026-focus-2"></script>
+    <script src="../shared/theme.js?v=20261026-focus-2" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
     <link href="../shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
@@ -252,7 +253,6 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
                 초대는 이메일 인증코드로 확인했고, 다음 접속부터는 카카오 계정을 연결해 더 간편하게 로그인할 수 있습니다.
             </p>
 
-            <div id="linkedStatusBox" class="success hidden"></div>
 
             <button id="btnLinkKakao" class="btn btn-kakao" type="button" onclick="startKakaoLinking()">
                 카카오 연동하고 계속
@@ -397,14 +397,36 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
             return '자동 연결을 완료하지 못했습니다. 관리자에게 서명자 연결 상태를 확인해 주세요.';
         }
 
-        function hasKakaoIdentity(user) {
-            return Boolean(user?.identities?.some((identity) => identity?.provider === 'kakao'));
-        }
+        const signBroker = window.AuthBrokerHelper;
+        const kakaoProvider = signBroker?.normalizeProvider('kakao');
+        let linkActor = '';
+        if (!kakaoProvider) document.getElementById('btnKakaoLogin').disabled = true;
 
         function shouldOfferKakaoLink(user) {
-            const params = new URLSearchParams(window.location.search);
-            if (params.get('linked') === '1') return false;
-            return !hasKakaoIdentity(user);
+            return kakaoProvider && user?.id && !user.identities?.some(
+                identity => signBroker.providerMatches(identity?.provider, 'kakao')
+            );
+        }
+
+        function kakaoRequest(linking) {
+            if (!kakaoProvider) throw new Error('KAKAO_PROVIDER_UNAVAILABLE');
+            const callback = getAuthCallbackUrl();
+            if (!signBroker.isProviderAllowedForCallback(kakaoProvider, callback.href)) {
+                throw new Error('KAKAO_CALLBACK_MISMATCH');
+            }
+            const landing = getLandingUrl();
+            landing.hash = '';
+            landing.searchParams.delete('linked');
+            callback.searchParams.set('next', landing.href);
+            localStorage.setItem('auth_destination', landing.href);
+            if (linking) callback.searchParams.set('linking', 'true');
+            const options = {
+                redirectTo: callback.href,
+                scopes: signBroker.socialScopes('kakao', 'account_email phone_number profile_nickname')
+            };
+            if (linking) options.skipBrowserRedirect = true;
+            else if (kakaoProvider === 'kakao') options.queryParams = { access_type: 'offline', prompt: 'login' };
+            return { provider: kakaoProvider, options };
         }
 
         async function handleLinkedSession() {
@@ -448,8 +470,13 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
                 ]);
                 const currentUser = sessionResult?.data?.session?.user || null;
 
+                if (!currentUser?.id) {
+                    showView('loginView');
+                    setGlobalError('로그인 세션을 확인하지 못했습니다. 다시 로그인해 주세요.');
+                    return;
+                }
                 if (!linkedMinuteDestination() && shouldOfferKakaoLink(currentUser)) {
-                    localStorage.setItem('sign_post_login_next', getNextTarget());
+                    linkActor = currentUser.id;
                     showView('linkReadyView');
                     return;
                 }
@@ -524,69 +551,39 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
 
         async function startKakaoLogin() {
             const btn = document.getElementById('btnKakaoLogin');
+            if (btn.disabled) return;
             btn.disabled = true;
             clearFeedback();
             try {
-                const callbackUrl = getAuthCallbackUrl();
-                callbackUrl.searchParams.set('next', getLandingUrl().href);
-                localStorage.setItem('auth_destination', getLandingUrl().href);
-                await _supabase.auth.signInWithOAuth({
-                    provider: 'kakao',
-                    options: {
-                        redirectTo: callbackUrl.href,
-                        scopes: 'account_email phone_number profile_nickname',
-                        queryParams: {
-                            access_type: 'offline',
-                            prompt: 'login'
-                        }
-                    }
-                });
-            } catch (error) {
+                const { data, error } = await _supabase.auth.signInWithOAuth(kakaoRequest(false));
+                if (error || !data?.url) throw new Error('KAKAO_LOGIN_FAILED');
+            } catch (_) {
                 btn.disabled = false;
-                setGlobalError('카카오 로그인 연결 실패: ' + error.message);
+                setGlobalError('카카오 로그인을 시작하지 못했습니다. 다시 시도해 주세요.');
             }
         }
 
         async function startKakaoLinking() {
             const linkBtn = document.getElementById('btnLinkKakao');
             const continueBtn = document.getElementById('btnContinueSign');
-            if (linkBtn) linkBtn.disabled = true;
-            if (continueBtn) continueBtn.disabled = true;
+            if (linkBtn.disabled) return;
+            linkBtn.disabled = continueBtn.disabled = true;
             setGlobalError('');
-
             try {
-                const { data } = await _supabase.auth.getSession();
-                const currentUid = data?.session?.user?.id;
-                if (!currentUid) {
+                const { data, error } = await _supabase.auth.getSession();
+                if (error || !linkActor || data?.session?.user?.id !== linkActor) {
+                    linkActor = '';
                     showView('loginView');
-                    setGlobalError('로그인 세션을 찾지 못했습니다. 다시 로그인해 주세요.');
+                    setGlobalError('로그인 세션을 확인하지 못했습니다. 다시 로그인해 주세요.');
                     return;
                 }
-
-                const callbackUrl = getAuthCallbackUrl();
-                callbackUrl.searchParams.set('linking', 'true');
-                callbackUrl.searchParams.set('current_uid', currentUid);
-
-                const landingUrl = getLandingUrl();
-                landingUrl.searchParams.set('linked', '1');
-                callbackUrl.searchParams.set('next', landingUrl.href);
-                localStorage.setItem('auth_destination', landingUrl.href);
-
-                const { data: oauthData, error } = await _supabase.auth.signInWithOAuth({
-                    provider: 'kakao',
-                    options: {
-                        redirectTo: callbackUrl.href,
-                        skipBrowserRedirect: true,
-                        scopes: 'account_email phone_number profile_nickname'
-                    }
-                });
-
-                if (error) throw error;
-                window.location.href = oauthData.url;
-            } catch (error) {
-                if (linkBtn) linkBtn.disabled = false;
-                if (continueBtn) continueBtn.disabled = false;
-                setGlobalError('카카오 연동 연결 실패: ' + error.message);
+                const { data: result, error: linkError } = await _supabase.auth.linkIdentity(kakaoRequest(true));
+                if (linkError || !result?.url) throw new Error('KAKAO_LINK_FAILED');
+                window.location.assign(result.url);
+            } catch (_) {
+                setGlobalError('카카오 계정을 연결하지 못했습니다. 다시 시도해 주세요.');
+            } finally {
+                linkBtn.disabled = continueBtn.disabled = false;
             }
         }
 
@@ -597,7 +594,7 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
                 ? dest.href : '';
         }
         function continueToSign() {
-            const nextTarget = linkedMinuteDestination() || localStorage.getItem('sign_post_login_next') || getNextTarget();
+            const nextTarget = getNextTarget();
             localStorage.removeItem('sign_post_login_next');
             window.location.replace(normalizeDest(nextTarget));
         }
@@ -611,11 +608,7 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
             pendingOtpEmail = '';
             const otpInput = document.getElementById('otpInput');
             if (otpInput) otpInput.value = '';
-            const linkedStatusBox = document.getElementById('linkedStatusBox');
-            if (linkedStatusBox) {
-                linkedStatusBox.classList.add('hidden');
-                linkedStatusBox.textContent = '';
-            }
+            linkActor = '';
             localStorage.removeItem('sign_post_login_next');
             showView('loginView');
         }
@@ -623,14 +616,6 @@ Change: 2026-12-12 - Resolve employee review access at the linked minute.
         async function init() {
             try {
                 setLoading('로그인 상태를 확인하고 있습니다...');
-                const params = new URLSearchParams(window.location.search);
-                if (params.get('linked') === '1') {
-                    const linkedStatusBox = document.getElementById('linkedStatusBox');
-                    if (linkedStatusBox) {
-                        linkedStatusBox.textContent = '카카오 연동이 완료되었습니다. 이제 전자서명 화면으로 이동할 수 있습니다.';
-                        linkedStatusBox.classList.remove('hidden');
-                    }
-                }
                 const sessionResult = await Promise.race([
                     _supabase.auth.getSession(),
                     new Promise((resolve) => setTimeout(() => resolve({

@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.9
-Change: Validate the cooperative provider and request only its approved social scopes.
+Version: v1.0.10
+Change: 2026-12-22 - Navigate to the selected provider once.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.9 | auth_broker_start.html');</script>
+  <script>console.log('[Version] v1.0.10 | auth_broker_start.html');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -145,6 +145,7 @@ Change: Validate the cooperative provider and request only its approved social s
           provider: provider,
           options: {
             redirectTo: buildCompleteUrl(state),
+            skipBrowserRedirect: true,
             scopes: scopes || undefined,
             queryParams: Object.keys(queryParams).length ? queryParams : undefined
           }
