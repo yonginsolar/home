@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.6
-Change: Validate the cooperative callback and expire stale authentication handoffs.
+Version: v1.0.7
+Change: 2026-12-22 - Recover a verified site without reusing authentication state.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
-  <script>console.log('[Version] v1.0.6 | auth_broker_complete.html');</script>
+  <script>console.log('[Version] v1.0.7 | auth_broker_complete.html');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -16,6 +16,22 @@ Change: Validate the cooperative callback and expire stale authentication handof
     body { background:#f8fafc; min-height:100vh; margin:0; display:flex; align-items:center; justify-content:center; padding:24px; font-family:"Pretendard Variable","Pretendard",-apple-system,sans-serif; }
     .broker-card { width:100%; max-width:520px; background:#fff; border-radius:20px; box-shadow:0 16px 48px rgba(15,23,42,.12); padding:32px 28px; }
     .broker-title { font-size:1.4rem; font-weight:800; margin-bottom:12px; color:#0f172a; }
+    #brokerSearch { position:fixed; inset:0; margin:auto; width:min(476px,calc(100% - 32px)); height:min(448px,calc(100dvh - 48px)); box-sizing:border-box; padding:24px; overflow:hidden; border:1px solid #dde6e1; background:white; border-radius:20px; box-shadow:0 16px 48px #0f172a1a; color:#16271e; text-align:left; }
+    #brokerSearch:not([hidden]) { display:flex; flex-direction:column; gap:14px; }
+    #brokerSearch label { font-size:1.2rem; font-weight:750; }
+    #coopQuery { flex:none; width:100%; box-sizing:border-box; border:1px solid #899e95; border-radius:10px; background:transparent; color:inherit; padding:13px; font:inherit; font-size:16px; }
+    #coopQuery::placeholder { color:#64736d; }
+    #brokerSearch :focus-visible { outline:2px solid #228455; outline-offset:-2px; }
+    #brokerResults { min-height:0; flex:1; overflow-y:auto; overscroll-behavior:contain; }
+    #brokerResults a, #brokerRetry:not([hidden]) { display:block; padding:14px 10px; border:0; border-bottom:1px solid #b9c9be; background:transparent; color:inherit; font:inherit; line-height:1.5; font-weight:650; text-decoration:none; word-break:keep-all; overflow-wrap:anywhere; cursor:pointer; }
+    #brokerResults a:hover, #brokerResults a:focus-visible, #brokerRetry:hover { background:#edf7f0; }
+    #brokerMessage { margin:0; font-size:.94rem; }
+    @media(max-width:560px) { #brokerSearch { inset:40px 0 auto; padding:20px; height:min(430px,calc(100dvh - 74px)); } }
+    @media(prefers-color-scheme:dark) {
+      #brokerSearch { background:#111c2c; border-color:#314556; color:#f4fffa; }
+      #coopQuery::placeholder { color:#a4b5bf; }
+      #brokerResults a:hover, #brokerResults a:focus-visible, #brokerRetry:hover { background:#234a39; }
+    }
     .broker-copy { color:#475569; line-height:1.7; margin-bottom:0; white-space:pre-wrap; }
   </style>
   <script src="shared/theme.js?v=20261026-focus-2" data-theme-toggle="off"></script>
@@ -26,6 +42,14 @@ Change: Validate the cooperative callback and expire stale authentication handof
     <div class="broker-title">인증을 마무리하고 있습니다</div>
     <p class="broker-copy" id="brokerCompleteStatus">원래 페이지로 돌아가는 중입니다...</p>
   </div>
+  <section id="brokerSearch" role="dialog" aria-modal="true" aria-labelledby="brokerLabel" hidden>
+    <label id="brokerLabel" for="coopQuery">조합명 검색</label>
+    <input id="coopQuery" type="search" autocomplete="off" maxlength="80" placeholder="조합명 일부 입력" aria-controls="brokerResults">
+    <p id="brokerMessage" role="status" hidden></p>
+    <button type="button" id="brokerRetry" hidden>다시 시도</button>
+    <nav id="brokerResults" aria-label="조합 검색 결과"></nav>
+  </section>
+
 
   <script>
   (function runAuthBrokerComplete() {
@@ -82,7 +106,110 @@ Change: Validate the cooperative callback and expire stale authentication handof
       return true;
     }
 
+    function openSiteSearch() {
+      var SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
+      var SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
+      const input = document.getElementById('coopQuery');
+      const results = document.getElementById('brokerResults');
+      const message = document.getElementById('brokerMessage');
+      const retry = document.getElementById('brokerRetry');
+      const fold = value => String(value || '').normalize('NFC').toLowerCase().replace(/\s+/g, '');
+      let entries, pending, failed = false;
+
+      function status(text) {
+        message.textContent = text;
+        message.hidden = !text;
+      }
+
+      async function load() {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5500);
+        try {
+          const response = await fetch(SUPABASE_URL + '/rest/v1/rpc/coopco_list_partner_coops', {
+            method: 'POST', headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+            credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+            signal: controller.signal, body: '{}'
+          });
+          if (!response.ok) throw new Error();
+          const rows = await response.json();
+          if (!Array.isArray(rows)) throw new Error();
+          const sites = new Map();
+          for (const row of rows) {
+            const name = String(row?.display_name || '').trim();
+            const origin = String(row?.portal_origin || '');
+            if (name && /^https:\/\/([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/.test(origin)
+                && !['https://auth.coopco.kr', 'https://coopco.kr', 'https://www.coopco.kr'].includes(origin)) {
+              sites.set(origin, {name, key: fold(name), url: origin + '/membermanage'});
+            }
+          }
+          if (rows.length && !sites.size) throw new Error();
+          entries = Array.from(sites.values());
+        } catch (_) {
+          failed = true;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      function filter() {
+        const term = fold(input.value);
+        results.replaceChildren();
+        results.scrollTop = 0;
+        retry.hidden = true;
+        if (!term) return status('');
+        if (failed) {
+          retry.hidden = false;
+          return status('조합 정보를 불러오지 못했습니다.');
+        }
+        if (!entries) {
+          status('조합을 찾고 있습니다.');
+          if (!pending) pending = load().then(() => { pending = null; filter(); });
+          return;
+        }
+        for (const item of entries) {
+          if (!item.key.includes(term)) continue;
+          const link = document.createElement('a');
+          link.href = item.url;
+          link.rel = 'noreferrer';
+          link.textContent = item.name;
+          results.appendChild(link);
+        }
+        status(results.childElementCount ? '' : '일치하는 조합이 없습니다.');
+      }
+
+      document.getElementById('brokerSearch').hidden = false;
+      input.addEventListener('input', filter);
+      retry.onclick = () => { failed = false; filter(); input.focus(); };
+      input.focus({preventScroll:true});
+    }
+
+    function recoverOriginalSite() {
+      var key = 'auth_broker_return_v1';
+      try {
+        var raw = window.sessionStorage.getItem(key);
+        window.sessionStorage.removeItem(key);
+        var record = raw && JSON.parse(raw);
+        if (record && typeof record.origin === 'string' && Number.isFinite(record.created_at)
+            && record.created_at <= Date.now() && Date.now() - record.created_at <= 30 * 60 * 1000
+            && ['/membermanage', '/signup', '/erp/'].includes(record.path)) {
+          var site = new URL(record.origin);
+          if (site.protocol === 'https:' && !site.port && site.origin === record.origin
+              && site.hostname !== 'auth.coopco.kr'
+              && window.AuthBrokerHelper.parseCallbackUrl(site.origin + '/auth_callback')) {
+            window.location.replace(site.origin + record.path);
+            return;
+          }
+        }
+      } catch (_) {}
+      document.querySelector('.broker-card').hidden = true;
+      openSiteSearch();
+    }
+
     function finish() {
+      if (window.location.hash === '#recover' && !window.location.search) {
+        recoverOriginalSite();
+        return;
+      }
       var state = getParams().get('state') || '';
       var payload = readStatePayload(state);
       var callbackUrl = payload && payload.callback ? payload.callback : '';

@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.10
-Change: 2026-12-22 - Navigate to the selected provider once.
+Version: v1.0.11
+Change: 2026-12-22 - Remember the validated cooperative for late returns.
 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.10 | auth_broker_start.html');</script>
+  <script>console.log('[Version] v1.0.11 | auth_broker_start.html');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -120,6 +120,25 @@ Change: 2026-12-22 - Navigate to the selected provider once.
       }
       scopes = window.AuthBrokerHelper.socialScopes(provider, scopes);
 
+      try {
+        // A completed state is single-use. A late provider return may no longer
+        // include it. Retain only the checked site and a public landing path.
+        var landing = /^(?:\/erp\/)/.test(callbackUrl.pathname) ? '/erp/' : '/membermanage';
+        var requested = callbackUrl.searchParams.get('next');
+        if (landing !== '/erp/' && requested) {
+          try {
+            var next = new URL(requested, callbackUrl.origin);
+            if (next.origin === callbackUrl.origin && /^\/signup(?:\.html)?$/.test(next.pathname)) landing = '/signup';
+          } catch (_) {}
+        }
+        window.sessionStorage.removeItem('auth_broker_return_v1');
+        if (callbackUrl.protocol === 'https:' && !callbackUrl.port && !callbackUrl.username && !callbackUrl.password) {
+          window.sessionStorage.setItem('auth_broker_return_v1', JSON.stringify({
+            origin: callbackUrl.origin, path: landing, created_at: Date.now()
+          }));
+        }
+      } catch (_) {}
+
       var state = createNonce();
       try {
         window.sessionStorage.setItem(STORAGE_PREFIX + state, JSON.stringify({
@@ -152,7 +171,7 @@ Change: 2026-12-22 - Navigate to the selected provider once.
         });
         if (result && result.error) throw result.error;
         if (result && result.data && result.data.url) {
-          window.location.assign(result.data.url);
+          window.location.replace(result.data.url);
           return;
         }
       } catch (error) {

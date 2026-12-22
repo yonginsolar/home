@@ -500,7 +500,8 @@ function secureResponse(request,response){
   headers.set('X-Coop-Security-Version',SECURITY_VERSION);
   const portal=COOPCO_HOSTS.has(url.hostname)||url.pathname===COOPCO_CONNECT;
   const privatePath=portal||noIndex(getProfile(url.hostname),url.hostname,url.pathname)||url.pathname.startsWith('/ai/');
-  headers.set('Referrer-Policy',privatePath?'no-referrer':'strict-origin-when-cross-origin');
+  const recoveryRedirect=response.status===303&&headers.get('Location')===OAUTH_RECOVERY_URL;
+  headers.set('Referrer-Policy',privatePath||recoveryRedirect?'no-referrer':'strict-origin-when-cross-origin');
   if(url.protocol==='https:')headers.set('Strict-Transport-Security','max-age=86400');
   // Keep automatic analytics scripts off the invitation form, including its .html alias.
   if(cleanPath(url.pathname).toLowerCase()===INSTRUCTOR_REGISTRATION){
@@ -691,8 +692,19 @@ function homeScripts(rewriter,url){
   return skipHomeEditor(url)?rewriter.on('script[data-home-editor]',new RemoveElement()):rewriter;
 }
 
+const OAUTH_RECOVERY_URL='https://auth.coopco.kr/auth_broker_complete#recover';
 async function routeRequest(request,env,ctx){
   const url=new URL(request.url),hostname=host(url.hostname),p=getProfile(hostname);
+  // An expired OAuth flow has lost its per-site redirect. Intercept only
+  // these Supabase errors at the default Site URL, before requesting home data.
+  if((hostname==='www.yonginsolar.kr'||hostname==='yonginsolar.kr')&&url.pathname==='/'&&
+      (request.method==='GET'||request.method==='HEAD')&&url.searchParams.has('error')&&
+      ['bad_oauth_state','flow_state_not_found','flow_state_expired','flow_state_already_used'].includes(url.searchParams.get('error_code'))){
+    return new Response(null,{status:303,headers:{
+      'Location':OAUTH_RECOVERY_URL,
+      'Cache-Control':'private, no-store','X-Robots-Tag':NOINDEX,'Referrer-Policy':'no-referrer'
+    }});
+  }
   if(url.pathname===COOPCO_CONNECT)return coopcoHandoffRoute(request,env,url);
   if(COOPCO_HOSTS.has(hostname))return coopcoRoute(request,env,url);
   if(url.pathname==='/shared/coopco_promo_blocks.js'&&['GET','HEAD'].includes(request.method)){
