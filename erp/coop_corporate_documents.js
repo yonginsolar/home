@@ -2,7 +2,43 @@
 (()=>{'use strict';
 const kinds={basic:'기본 법인 서류',certification:'인증·신고·면허',periodic:'정기·유효기간 서류',other:'기타'};
 const access={office_only:'사무국 전용',erp_shared:'임원·ERP 직원 공유'};
-const presets={'사업자등록증':'basic','협동조합 설립(변경)신고확인증':'basic','법인등기부등본':'basic','통장사본':'basic','납세증명서':'periodic'};
+const presets={
+ "기본": {
+  "사업자등록증": "basic",
+  "협동조합 설립(변경)신고확인증": "basic",
+  "법인등기부등본": "basic",
+  "통장사본": "basic",
+  "납세증명서": "periodic",
+  "법인인감증명서": "basic",
+  "사용인감계": "basic"
+ },
+ "증명·입찰": {
+  "국세 납세증명서": "periodic",
+  "지방세 납세증명서": "periodic",
+  "4대보험 완납증명서": "periodic",
+  "중소기업확인서": "periodic",
+  "경쟁입찰참가자격등록증": "certification",
+  "직접생산확인증명서": "certification",
+  "실적증명서": "other"
+ },
+ "인증·재무": {
+  "사회적기업 인증서": "certification",
+  "예비사회적기업 지정서": "certification",
+  "표준재무제표증명": "other",
+  "부가가치세 과세표준증명": "other",
+  "결산보고서": "other",
+  "감사의견서": "other"
+ },
+ "발전소": {
+  "발전사업허가증": "certification",
+  "사용전검사확인증": "certification",
+  "사업개시 신고서": "certification",
+  "사업개시 신고수리 공문": "certification",
+  "전력수급계약서": "other",
+  "임대차계약서": "other",
+  "보험증권": "periodic"
+ }
+};
 const coopPresets=Object.freeze({
  'a4e65bb0-aa8e-4cef-a895-cd7865a67fef':{'SW사업자 신고확인증(SWIT)':'certification'}
 });
@@ -51,6 +87,11 @@ function open({root,db,coop,manager,valid,onDenied}){
  clear();
  const ctl=new AbortController(), urls=new Set();
  let dialog,preview,rows=[],name='',category='',state='',query='',busy=false;
+ let plants=[],energy=false,plantFilter='';
+ const plantLabel=d=>d.plant_name?(d.plant_id?d.plant_name:d.plant_name+' (등록 해제)'):'';
+ const docTitle=d=>[plantLabel(d),d.title].filter(Boolean).join(' · ');
+ const plantOptions=()=>Object.fromEntries(plants.map(t=>[t.id,t.name]));
+ const inPlant=d=>!plantFilter||plantFilter===(d.plant_id||(d.plant_name?'retired':'common'));
  const selected=new Set();
  const current=()=>!ctl.signal.aborted&&root.isConnected&&valid();
  const release=url=>{if(url&&urls.delete(url))URL.revokeObjectURL(url);};
@@ -61,7 +102,7 @@ function open({root,db,coop,manager,valid,onDenied}){
   release(dialog.url);dialog.close();dialog.replaceChildren();dialog.remove();dialog=null;
  }
  function dispose(){
-  ctl.abort();close();urls.forEach(release);selected.clear();rows=[];root.replaceChildren();
+  ctl.abort();close();urls.forEach(release);selected.clear();rows=[];visible=[];plants=[];root.replaceChildren();
  }
  active={dispose,current,root};
  const box=el('section','card p-3 gap-3 corporate-docs');
@@ -104,6 +145,9 @@ function open({root,db,coop,manager,valid,onDenied}){
  html[data-theme=dark] #corporateRoot :is(.corp-optional,.corp-file-hint){color:#c0cfe0}
  html[data-theme=dark] #corporateRoot .corp-drop{background:#1f3046;border-color:#7088a1}
  html[data-theme=dark] #corporateRoot .corp-drop:is(:hover,:focus-within,.is-dragover){background:#263f5b;border-color:var(--doc-accent)}
+ #corporateRoot .corp-plant-filter{flex:0 1 205px;min-height:42px}
+ #corporateRoot .corp-quick .btn{min-height:36px;padding:6px 9px;font-size:14px}
+ @media(max-width:575px){#corporateRoot .corp-plant-filter{flex-basis:100%}#corporateRoot .corp-quick .btn{min-height:40px;padding:5px 7px;font-size:13px}}
  #corporateRoot .corp-edit>form{gap:12px}
  #corporateRoot .corp-edit .corp-grid{row-gap:10px}
  #corporateRoot .corp-edit textarea{height:44px;resize:vertical;min-height:44px}
@@ -219,7 +263,7 @@ function open({root,db,coop,manager,valid,onDenied}){
   }finally{ctl.signal.removeEventListener('abort',cancel);box.inert=busy=false;}
  }
  async function show(d,v){
-  const m=modal(d.title+' · 제'+v.version_no+'판');
+  const m=modal(docTitle(d)+' · 제'+v.version_no+'판');
   preview=new AbortController();
   const {signal}=preview,live=()=>current()&&dialog===m&&!signal.aborted;
   const status=el('div','','불러오는 중…'),paper=m.paper=el('div');m.append(status,paper);m.showModal();
@@ -249,13 +293,17 @@ function open({root,db,coop,manager,valid,onDenied}){
   try{
    const data=await request(action,p,file);
    close();selected.clear();
-   if(action==='create'){category=state=query='';}
+   if(action==='create')category=state=query='';
+   if(plantFilter&&Object.hasOwn(p,'plant_id')&&['create','edit'].includes(action)){
+    const next=p.plant_id||'common';
+    if(plantFilter!==next){plantFilter=next;category=state=query='';}
+   }
    await load(true,data.message==='pending');
   }catch(e){
    if(current()&&action==='create'&&!['400','413'].includes(e.message)){
     // The upload may have committed before the acknowledgement was lost.
     if(await load()&&current()&&rows.some(d=>d.id===p.submission_id)){
-     category=state=query='';controls();paint();close();return;
+     category=state=query='';if(plantFilter)plantFilter=p.plant_id||'common';controls();paint();close();return;
     }
    }
    if(current()&&action==='cleanup')error('파일을 정리하지 못했습니다. 다시 시도해 주세요.',status);
@@ -268,7 +316,7 @@ function open({root,db,coop,manager,valid,onDenied}){
   for(const d of docs){
    const versions=old?[old]:d.versions;
    count+=versions.length;links+=versions.filter(v=>v.link_host).length;
-   list.append(el('li','',d.title+(old?' · 제'+old.version_no+'판':' · 최신본 포함 '+d.versions.length+'건')));}
+   list.append(el('li','',docTitle(d)+(old?' · 제'+old.version_no+'판':' · 최신본 포함 '+d.versions.length+'건')));}
   const confirm=button('완전 삭제',()=>change(old?'old':batch?'expired':'remove',{items:docs.map(stamp),version:old?.id},null,status,m),'danger');
   const summary=[count>links?'파일 '+(count-links)+'개':'',links?'링크 '+links+'개':''].filter(Boolean).join(' · ');
   m.append(list,el('p','',links?summary+'를 완전히 삭제할까요?':'총 '+count+'개 파일을 완전히 삭제할까요?'));
@@ -352,7 +400,7 @@ function open({root,db,coop,manager,valid,onDenied}){
  }
  function edit(d,renew=false){
   const action=!d?'create':renew?'renew':'edit',old=renew?null:d?.versions[0];
-  const m=modal(!d?'서류 등록':(renew?'갱신 · ':'수정 · ')+d.title),form=el('form','d-grid gap-3'),grid=el('div','corp-grid');
+  const m=modal(!d?'서류 등록':(renew?'갱신 · ':'수정 · ')+docTitle(d)),form=el('form','d-grid gap-3'),grid=el('div','corp-grid');
   m.classList.add('corp-edit');
   const fields={},submissionId=d?null:crypto.randomUUID();
   function input(k,label,type='text',options){
@@ -363,18 +411,45 @@ function open({root,db,coop,manager,valid,onDenied}){
    const n=fields[k]=el(options?'select':type==='textarea'?'textarea':'input',options?'form-select':'form-control');n.name=k;
    if(options)for(const [key,label] of Object.entries(options))n.add(new Option(label,key));
    else if(type!=='textarea')n.type=type;
-   n.required=!optional;
+   n.required=!optional&&k!=='plant_id';
    if(type==='file')n.accept='.pdf,.png,.jpg,.jpeg,.webp';
    else{if(type==='text'||type==='textarea')n.maxLength=k==='title'?180:2048;
     n.value=(old?.[k]??d?.[k]??n.value);}
    wrap.append(n);grid.append(wrap);return n;
   }
+  let plant;
+  if(!renew&&energy&&(plants.length||d?.plant_name)){
+   const retired=d?.plant_name&&!d.plant_id;
+   plant=input('plant_id','발전소','select',{'':'조합 공통',...plantOptions(),
+    ...(retired?{retired:plantLabel(d)}:{})});
+   plant.value=d?(retired?'retired':d.plant_id||''):plants.some(t=>t.id===plantFilter)?plantFilter:'';
+   plant.parentElement.style.gridColumn='1/-1';
+  }
   if(!d){
-   const chips=el('div',row);
-   for(const [title,kind] of Object.entries({...presets,...coopPresets[coop]}))chips.append(button(title,()=>{
-    fields.title.value=title;fields.category.value=kind;fields.title.focus();
-   }));
-   form.append(chips);
+   const quick=el('div','d-grid gap-2 corp-quick'),groups=el('div',row+' gap-1'),chips=el('div',row+' gap-1');
+   function showGroup(group){
+    for(const b of groups.children){
+     const on=b.textContent===group;
+     b.className='btn btn-sm btn-'+(on?'primary':'outline-secondary');
+     b.setAttribute('aria-pressed',String(on));
+    }
+    chips.replaceChildren();
+    const byPlant=group==='발전소';
+    if(byPlant&&!plant){chips.append(el('span','corp-file-hint','발전소 관리에서 발전소를 먼저 등록해 주세요.'));return;}
+    const options=group==='기본'?{...presets[group],...coopPresets[coop]}:presets[group];
+    for(const [title,kind] of Object.entries(options))chips.append(button(title,()=>{
+     fields.title.value=title;fields.category.value=kind;
+     if(plant){
+      plant.required=byPlant;plant.options[0].text=byPlant?'발전소 선택':'조합 공통';
+      if(byPlant&&!plant.value&&plants.length===1)plant.value=plants[0].id;
+     }
+     (byPlant&&!plant.value?plant:fields.title).focus();
+    }));
+   }
+   for(const group of Object.keys(presets)){
+    if(group!=='발전소'||energy)groups.append(button(group,()=>showGroup(group)));
+   }
+   showGroup(plant?.value?'발전소':'기본');quick.append(groups,chips);form.append(quick);
   }
   form.append(grid);
   if(!renew){
@@ -393,9 +468,10 @@ function open({root,db,coop,manager,valid,onDenied}){
    e.preventDefault();if(busy)return;
    const p=d?stamp(d):{submission_id:submissionId};
    for(const [k,n] of Object.entries(fields))if(k!=='file')p[k]=n.value.trim();
+   if(p.plant_id==='retired')delete p.plant_id;
    if(!renew&&!p.title)return error('서류명을 입력해 주세요.',status);
    if(p.valid_until&&p.issued_on>p.valid_until)return error('만료일은 발급일 이후로 입력해 주세요.',status);
-   if(action==='edit'&&Object.entries(fields).every(([k])=>p[k]===String(old?.[k]??d[k]??'').trim())){
+   if(action==='edit'&&Object.keys(p).filter(k=>Object.hasOwn(fields,k)).every(k=>p[k]===String(old?.[k]??d[k]??'').trim())){
     close();return;
    }
    if(url&&!url.disabled){
@@ -415,12 +491,12 @@ function open({root,db,coop,manager,valid,onDenied}){
  function line(d,v,old=false){
   const block=el('div',row+' py-2 border-top');
   const data=el('div','corp-data'),[kind,title,cls]=badge(v.valid_until);
-  data.append(el('strong','me-2',old?'제'+v.version_no+'판':d.title),el('span','badge text-bg-'+cls,title));
+  data.append(el('strong','me-2',old?'제'+v.version_no+'판':docTitle(d)),el('span','badge text-bg-'+cls,title));
   const info=old?[v.issued_on,v.change_note]:[manager?access[d.visibility_scope]:'',d.issuer,d.document_no,v.issued_on,d.memo];
   data.append(el('div','text-body-secondary small',info.filter(Boolean).join(' · ')));
   if(!old){
    const pick=el('input','form-check-input m-0');pick.type='checkbox';pick.checked=selected.has(d.id);
-   pick.setAttribute('aria-label',d.title+' 선택');
+   pick.setAttribute('aria-label',docTitle(d)+' 선택');
    pick.onchange=()=>{pick.checked?selected.add(d.id):selected.delete(d.id);selection();};block.append(pick);
   }
   block.append(data);
@@ -444,26 +520,28 @@ function open({root,db,coop,manager,valid,onDenied}){
   return block;
  }
  const bulk=el('div',row);
+ let visible=[];
  function selection(){
   const docs=rows.filter(d=>selected.has(d.id));
   const addZip=(items,picked)=>{
    const files=items.filter(d=>!d.versions[0].link_host),excluded=items.length-files.length;
-   const label=picked?'선택 ZIP 받기 ('+files.length+')':'최신본 전체 ZIP 받기';
+   const label=picked?'선택 ZIP 받기 ('+files.length+')':plantFilter?'목록 ZIP 받기 ('+files.length+')':'최신본 전체 ZIP 받기';
    if(files.length)bulk.append(button(label,()=>downloads(null,null,files),picked?'primary':'outline-primary'));
-   if(excluded)bulk.append(el('span','corp-file-hint',(picked?'선택':'전체')+' ZIP · 링크 '+excluded+'건 제외'));
+   if(excluded)bulk.append(el('span','corp-file-hint',(picked?'선택':plantFilter?'목록':'전체')+' ZIP · 링크 '+excluded+'건 제외'));
   };
   bulk.replaceChildren();
   if(docs.length){
    addZip(docs,true);
    if(manager&&state==='expired')bulk.append(button('선택 서류 삭제',()=>remove(docs,null,true),'outline-danger'));
   }
-  addZip(rows,false);
+  addZip(plantFilter?visible:rows,false);
  }
  function paint(){
-  selected.clear();selection();
-  const filtered=rows.filter(d=>(!category||category===d.category)
+  selected.clear();
+  const filtered=visible=rows.filter(d=>inPlant(d)&&(!category||category===d.category)
    &&(!state||(state==='shared'?d.visibility_scope==='erp_shared':badge(d.versions[0].valid_until)[0]===state))
-   &&[d.title,d.issuer,d.document_no].some(v=>v?.toLowerCase().includes(query)));
+   &&[d.title,d.issuer,d.document_no,d.plant_name].some(v=>v?.toLowerCase().includes(query)));
+  selection();
   body.replaceChildren(...filtered.map(d=>line(d,d.versions[0])));
   if(!filtered.length)body.textContent='조건에 맞는 서류가 없습니다.';
  }
@@ -483,12 +561,22 @@ function open({root,db,coop,manager,valid,onDenied}){
   const find=el('input','form-control corp-data'),bar=el('div',row);
   find.type='search';find.value=query;find.placeholder='서류명·발급기관·문서번호';find.setAttribute('aria-label',find.placeholder);
   find.oninput=()=>{query=find.value.trim().toLowerCase();paint();};
+  if(energy&&(plants.length||rows.some(d=>d.plant_name))){
+   const pick=el('select','form-select corp-plant-filter');
+   pick.setAttribute('aria-label','발전소별 서류');
+   const options={'':'발전소 구분 없이 전체',common:'조합 공통',...plantOptions()};
+   if(rows.some(d=>d.plant_name&&!d.plant_id))options.retired='등록 해제된 발전소';
+   for(const [key,label] of Object.entries(options))pick.add(new Option(label,key));
+   if(!Object.hasOwn(options,plantFilter))plantFilter='';
+   pick.value=plantFilter;pick.onchange=()=>{plantFilter=pick.value;paint();};
+   bar.append(pick);
+  }else plantFilter='';
   bar.append(find,bulk);tools.append(bar);
  }
  const register=button('서류 등록',()=>edit(null),'primary');
  // Expose management controls only after the server confirms the current role.
  async function load(saved=false,pending=false){
-  cleanup.hidden=true;cleanup.replaceChildren();rows=[];selected.clear();
+  cleanup.hidden=true;cleanup.replaceChildren();rows=[];visible=[];plants=[];energy=false;selected.clear();
   tools.replaceChildren();body.textContent='서류를 불러오는 중…';error('');register.disabled=true;
   try{
    const r=await db.rpc('erp_corporate_list',{p_coop:coop}).abortSignal(ctl.signal);
@@ -499,6 +587,11 @@ function open({root,db,coop,manager,valid,onDenied}){
    manager=r.data.manage;
    if(manager&&!register.isConnected)head.append(register);
    rows=r.data.rows;name=r.data.name;register.disabled=false;
+   energy=r.data.energy===true;
+   if(energy){
+    plants=manager?r.data.plants:Array.from(new Map(rows.filter(d=>d.plant_id).map(d=>[d.plant_id,{id:d.plant_id,name:d.plant_name}])).values());
+   }
+   if(!rows.length)plantFilter='';
    if(rows.length){controls();paint();}
    else body.textContent=manager?'등록된 서류가 없습니다.':'현재 임원·직원과 공유된 조합 서류가 없습니다.';
    if(manager&&(r.data.pending||pending)){

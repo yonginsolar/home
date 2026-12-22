@@ -18,7 +18,7 @@
     return;
   }
   const client=window.supabase.createClient(origin,publicKey,{global:{headers:{'x-erp-host':host}},auth:{detectSessionInUrl:false}});
-  let owner='', coop='', token='', expiresAt=0, generation=0, expiryTimer, pendingAuth;
+  let owner='', coop='', sector='', token='', expiresAt=0, generation=0, expiryTimer, pendingAuth;
   let sessionController=new AbortController(), viewController=null;
   let current=null, authCandidate='', cards=[], pendingOpen=null;
   const chapters=new Map(), pictures=new Map(), catalogButtons=new Map();
@@ -26,7 +26,7 @@
   function clear(message='로그인 상태를 확인하는 중입니다.'){
     generation++;clearTimeout(expiryTimer);clearTimeout(pendingAuth);
     sessionController.abort();viewController?.abort();sessionController=new AbortController();viewController=null;
-    owner=coop=token=authCandidate='';expiresAt=0;current=null;cards=[];pendingOpen=null;
+    owner=coop=sector=token=authCandidate='';expiresAt=0;current=null;cards=[];pendingOpen=null;
     chapters.clear();
     for(const url of pictures.values())URL.revokeObjectURL(url);
     pictures.clear();body.replaceChildren();reader.hidden=layout.hidden=true;
@@ -53,7 +53,7 @@
       const latest=await window.ErpRuntimeGuard.getRuntime(client);
       if(ticket!==generation)return;
       if(!latest?.coop_id||latest.is_active===false)return clear('활성 조합에서 ERP 이용 가이드를 열 수 있습니다.');
-      if(data.session.user.id!==owner||latest.coop_id!==coop){
+      if(data.session.user.id!==owner||latest.coop_id!==coop||(latest.sector||'')!==sector){
         clear();void authorize();
       }else refreshToken(data.session);
     }catch(error){
@@ -76,7 +76,7 @@
       if(!runtime?.coop_id||runtime.is_active===false){clear('활성 조합에서 ERP 이용 가이드를 열 수 있습니다.');return;}
       if(!session?.access_token||!user.authUser?.id)return loginRequired();
       if(session.user.id!==user.authUser.id){clear();void authorize();return;}
-      owner=user.authUser.id;coop=runtime.coop_id;refreshToken(session);
+      owner=user.authUser.id;coop=runtime.coop_id;sector=runtime.sector||'';refreshToken(session);
       gate.hidden=true;layout.hidden=false;
     }catch(error){
       if(ticket===generation){if(window.ErpRuntimeGuard.isAuthError(error))loginRequired();else clear('가이드를 불러오지 못했습니다.');}
@@ -315,7 +315,7 @@
   const normalize=value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
   function renderSearch(){
     const term=normalize(search.value);
-    const hits=term?catalog.flatMap(item=>item.sections.filter(s=>[s.label,...s.terms,...(s.coopTerms?.[coop]??[])].some(value=>normalize(value).includes(term))).map(s=>[item,s])):[];
+    const hits=term?catalog.flatMap(item=>item.sections.filter(s=>[s.label,...s.terms,...(sector==='energy'?s.energyTerms??[]:[]),...(s.coopTerms?.[coop]??[])].some(value=>normalize(value).includes(term))).map(s=>[item,s])):[];
     matches.replaceChildren();matches.hidden=!term||!hits.length;
     $('guideMatchStatus').textContent=term?(hits.length?'검색 결과 '+hits.length+'개':'검색 결과가 없습니다.'):'';
     $('guideMatchStatus').classList.toggle('erg-sr',!term||hits.length>0);
