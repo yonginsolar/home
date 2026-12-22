@@ -80,6 +80,23 @@ function open({root,db,coop,manager,valid,onDenied}){
  #corporateRoot .corp-grid{align-items:start}
  #corporateRoot .corp-grid :is(input:not([type=file]),select){height:44px}
  #corporateRoot .corp-grid label {min-width:0}
+ #corporateRoot .corp-grid .corp-label{font-weight:600;font-size:14px}
+ #corporateRoot .corp-optional,#corporateRoot .corp-file-hint{font-size:13px;font-weight:400;color:var(--erp-muted,#52647a)}
+ #corporateRoot .corp-attach{grid-column:1/-1}
+ #corporateRoot .corp-drop{display:grid;grid-template-columns:minmax(0,1fr);position:relative;gap:5px;justify-items:center;text-align:center;min-width:0;padding:12px;border:1.5px dashed #b5c6d9;border-radius:12px;background:#f8fafc;cursor:pointer}
+ #corporateRoot .corp-drop-title{font-weight:600;color:var(--doc-accent);font-size:14px}
+ #corporateRoot .corp-drop input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+ #corporateRoot .corp-drop:is(:hover,:focus-within,.is-dragover){border-color:var(--doc-accent);background:#eef5ff}
+ #corporateRoot .corp-drop:is(:focus-within,.is-dragover){outline:2px solid var(--doc-accent);outline-offset:2px}
+ html[data-theme=dark] #corporateRoot :is(.corp-optional,.corp-file-hint){color:#c0cfe0}
+ html[data-theme=dark] #corporateRoot .corp-drop{background:#1f3046;border-color:#7088a1}
+ html[data-theme=dark] #corporateRoot .corp-drop:is(:hover,:focus-within,.is-dragover){background:#263f5b;border-color:var(--doc-accent)}
+ #corporateRoot .corp-edit>form{gap:12px}
+ #corporateRoot .corp-edit .corp-grid{row-gap:10px}
+ #corporateRoot .corp-edit textarea{height:44px;resize:vertical;min-height:44px}
+ #corporateRoot .corp-edit .mb-3{margin-bottom:12px}
+ #corporateRoot .corp-edit [role=alert]:empty{display:none}
+ @media(pointer:coarse){#corporateRoot .corp-drop-title{font-size:15px}}
  #corporateRoot :is(h3,h5,h6){font-size:18px;margin:0}
  #corporateRoot .mb-3{margin-bottom:16px}
  #corporateRoot .border-top{border-top:1px solid var(--bs-border-color);padding:14px 0}
@@ -201,13 +218,68 @@ function open({root,db,coop,manager,valid,onDenied}){
   const confirm=button('완전 삭제',()=>change(old?'old':batch?'expired':'remove',{items:docs.map(stamp),version:old?.id},null,status,m),'danger');
   m.append(list,el('p','','총 '+count+'개 파일을 완전히 삭제할까요?'),status,confirm);m.showModal();
  }
+ const fileHint='PDF, PNG, JPG, WEBP · 최대 20MB';
+ function fileProblem(files){
+  if(!files?.length)return '첨부할 파일을 선택해 주세요.';
+  if(files.length!==1)return '파일은 한 번에 1개만 첨부해 주세요.';
+  const f=files[0];
+  if(!f.size||f.size>20971520||!/[.](pdf|png|jpe?g|webp)$/i.test(f.name))
+   return '20MB 이하 PDF·PNG·JPG·WEBP 파일을 선택해 주세요.';
+  return '';
+ }
+ function attachFile(m,n,status){
+  const label=n.parentElement,zone=el('span','corp-drop'),title=el('span','corp-drop-title'),hint=el('span','corp-file-hint');
+  label.classList.add('corp-attach');
+  n.className='';n.setAttribute('aria-label','파일');n.setAttribute('aria-describedby','corpFileHint');
+  hint.id='corpFileHint';title.setAttribute('aria-live','polite');
+  const touch=matchMedia('(pointer:coarse)').matches;
+  function paint(){
+   const name=n.files?.[0]?.name;
+   title.textContent=name||(touch?'파일을 끌어놓거나 눌러서 선택하세요.':'파일을 끌어놓거나 클릭해 선택하세요.');
+   hint.textContent=name?(touch?'파일을 바꾸려면 누르거나 새 파일을 끌어놓으세요.':'파일을 바꾸려면 클릭하거나 새 파일을 끌어놓으세요.'):fileHint;
+  }
+  zone.append(title,hint,n);label.append(zone);paint();
+  function update(problem){
+   if(problem)n.value='';
+   paint();error(problem,status);
+  }
+  n.onchange=()=>update(fileProblem(n.files));
+  const filesOnly=e=>Array.from(e.dataTransfer?.types||[]).includes('Files')||!!e.dataTransfer?.files?.length;
+  const accepts=e=>zone.contains(e.target)&&!busy&&dialog===m&&current();
+  // Some browsers cancel an external drag without a final dragleave.
+  let dragTimer;
+  function clearDrag(){clearTimeout(dragTimer);zone.classList.remove('is-dragover');}
+  m.ondragenter=m.ondragover=e=>{
+   if(!filesOnly(e))return;
+   e.preventDefault();
+   const over=accepts(e);
+   clearTimeout(dragTimer);
+   zone.classList.toggle('is-dragover',over);
+   if(over)dragTimer=setTimeout(clearDrag,1200);
+   e.dataTransfer.dropEffect=over?'copy':'none';
+  };
+  zone.ondragleave=e=>{if(!zone.contains(e.relatedTarget))clearDrag();};
+  m.ondrop=e=>{
+   clearDrag();
+   if(!filesOnly(e))return;
+   e.preventDefault();
+   if(!accepts(e))return;
+   const files=e.dataTransfer.files,problem=fileProblem(files);
+   if(problem)return update(problem);
+   try{n.value='';n.files=files;}catch{return update('파일 선택 영역을 눌러 첨부해 주세요.');}
+   n.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+ }
  function edit(d,renew=false){
   const action=!d?'create':renew?'renew':'edit',old=renew?null:d?.versions[0];
   const m=modal(!d?'서류 등록':(renew?'갱신 · ':'수정 · ')+d.title),form=el('form','d-grid gap-3'),grid=el('div','corp-grid');
+  m.classList.add('corp-edit');
   const fields={};
   function input(k,label,type='text',options){
    const optional=['issuer','document_no','issued_on','valid_until','memo','change_note'].includes(k);
-   const wrap=el('label','d-grid gap-1',optional?label+' (선택사항)':label);
+   const wrap=el('label','d-grid gap-1'),caption=el('span','corp-label',label);
+   if(optional)caption.append(el('span','corp-optional',' (선택사항)'));
+   wrap.append(caption);
    const n=fields[k]=el(options?'select':type==='textarea'?'textarea':'input',options?'form-select':'form-control');n.name=k;
    if(options)for(const [key,label] of Object.entries(options))n.add(new Option(label,key));
    else if(type!=='textarea')n.type=type;
@@ -232,8 +304,10 @@ function open({root,db,coop,manager,valid,onDenied}){
   input('issued_on','발급일','date');input('valid_until','만료일','date');
   if(!renew){input('visibility_scope','공유 범위','select',access);input('memo','메모','textarea');}
   else input('change_note','갱신 사유');
-  if(renew||!d)input('file','파일 (PDF·PNG·JPG·WEBP, 최대 20MB)','file');
+  if(renew||!d)input('file','파일','file');
   const status=el('div','text-danger'),submit=el('button','btn btn-primary',renew?'갱신':'저장');
+  status.setAttribute('role','alert');
+  if(fields.file)attachFile(m,fields.file,status);
   submit.type='submit';form.append(status,submit);m.append(form);
   form.onsubmit=async e=>{
    e.preventDefault();if(busy)return;
@@ -242,8 +316,8 @@ function open({root,db,coop,manager,valid,onDenied}){
    if(!renew&&!p.title)return error('서류명을 입력해 주세요.',status);
    if(p.valid_until&&p.issued_on>p.valid_until)return error('만료일은 발급일 이후로 입력해 주세요.',status);
    const f=fields.file?.files[0];
-   if(fields.file&&(!f?.size||f.size>20971520||!/[.](pdf|png|jpe?g|webp)$/i.test(f.name)))
-    return error('20MB 이하 PDF·PNG·JPG·WEBP 파일을 선택해 주세요.',status);
+   const problem=fields.file&&fileProblem(fields.file.files);
+   if(problem)return error(problem,status);
    await change(action,p,f,status,m);
   };
   m.showModal();
