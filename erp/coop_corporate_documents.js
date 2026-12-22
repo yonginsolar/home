@@ -2,7 +2,7 @@
 (()=>{'use strict';
 const kinds={basic:'기본 법인 서류',certification:'인증·신고·면허',periodic:'정기·유효기간 서류',other:'기타'};
 const access={office_only:'사무국 전용',erp_shared:'임원·ERP 직원 공유'};
-const presets={'사업자등록증':'basic','협동조합 설립신고확인증':'basic','법인등기부등본':'basic','통장사본':'basic','납세증명서':'periodic'};
+const presets={'사업자등록증':'basic','협동조합 설립(변경)신고확인증':'basic','법인등기부등본':'basic','통장사본':'basic','납세증명서':'periodic'};
 const coopPresets=Object.freeze({
  'a4e65bb0-aa8e-4cef-a895-cd7865a67fef':{'SW사업자 신고확인증(SWIT)':'certification'}
 });
