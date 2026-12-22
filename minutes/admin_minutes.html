@@ -19,7 +19,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.123 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.124 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -760,9 +760,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             <div data-minute-admin-only style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px;">
                 <button type="button" class="btn btn-gray" onclick="refreshMinutesManageList()">새로고침</button>
                 <button type="button" class="btn btn-gray gov-legacy-tool" onclick="copySignatureLoginLink()">서명자 로그인 링크 복사</button>
-                <button type="button" class="btn btn-gray gov-legacy-tool" id="signature-preview-backfill-btn" onclick="backfillSignaturePreviews()">서명 열람본 점검</button>
             </div>
-            <div id="signature-preview-backfill-status" class="text-muted" style="display:none; margin:-4px 0 12px; line-height:1.6;"></div>
             <div data-minute-admin-only style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
                 <input data-erp-query-control type="text" id="minutes-search" class="form-control" placeholder="제목/문서번호/유형 검색">
                 <button type="button" id="minutes-search-btn" class="btn btn-gray" onclick="loadMinutes()">검색</button>
@@ -803,6 +801,11 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             <div class="list-scroll">
             <div id="list-area" role="status">접속 권한을 확인하는 중…</div>
             </div>
+            <details id="minutesAdminCheck" data-minute-admin-only hidden style="margin-top:16px">
+                <summary style="cursor:pointer;padding:10px 0">관리자 점검</summary>
+                <button type="button" class="btn btn-gray" id="signature-preview-backfill-btn" onclick="backfillSignaturePreviews()">서명 열람본 점검</button>
+            <div id="signature-preview-backfill-status" role="status" class="text-muted" style="display:none; margin:8px 0 12px; line-height:1.6;"></div>
+            </details>
         </div>
         </div>
         </div>
@@ -4454,11 +4457,16 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
         }
 
         window.backfillSignaturePreviews = async () => {
+            const owner=minutesListOwner,area=document.getElementById('minutesAdminCheck');
+            const current=()=>isAdminUser&&minutesListOwner===owner&&currentUserId===owner.userId&&!!owner.coopId
+                &&!boardRoute&&!area.hidden&&minutesListVisible();
+            if(!current()||!area.open||document.getElementById('signature-preview-backfill-btn').disabled)return;
             if (window.ExpoRuntimeBridge) return showToast('시연에서는 예시 확인만 기록해요.');
             const ok = await showConfirm('기존 전자서명 원본은 그대로 두고, 문서함 열람용 96×48픽셀 사본을 비공개 저장소에 생성할까요? 이미 만든 열람본은 건너뜁니다.');
             if (!ok) return;
 
             const button = document.getElementById('signature-preview-backfill-btn');
+            if(!current()||!area.open||button.disabled)return;
             const status = document.getElementById('signature-preview-backfill-status');
             if (button) button.disabled = true;
             if (status) {
@@ -4476,11 +4484,13 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                 const { data: rows, error } = await supabase
                     .from('doc_signatures')
                     .select('id,minute_id,official_id,signature_url,signed_at')
+                    .eq('coop_id',owner.coopId)
                     .order('signed_at', { ascending: true });
                 if (error) throw error;
 
                 const signatures = Array.isArray(rows) ? rows : [];
                 for (let index = 0; index < signatures.length; index += 1) {
+                    if(!current())return;
                     const row = signatures[index];
                     const previewPath = getSignaturePreviewPath(row.minute_id, row.official_id, row.id);
                     if (status) status.textContent = `서명 열람본 점검 중… ${index + 1}/${signatures.length}`;
@@ -4498,6 +4508,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                         const sourceUrl = await resolveSignatureUrl(row.signature_url);
                         if (!sourceUrl) throw new Error('서명 원본을 읽지 못했습니다.');
                         const previewBlob = await createSignaturePreviewBlob(sourceUrl);
+                        if(!current())return;
                         const { error: uploadError } = await supabase.storage
                             .from(SIGNATURE_PREVIEW_BUCKET)
                             .upload(previewPath, previewBlob, {
@@ -6129,7 +6140,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             const bar=window.CoopGovernanceTabs;
             if(!bar?.eligible('minutes')||boardRoute)return;
             const active=()=>currentUserId===actorId&&minutesListOwner.coopId===runtime.coop_id&&!window.frameElement?.hidden;
-            const caps=bar.mount({page:'minutes',runtime,client:supabase,active,onBackfill:()=>window.backfillSignaturePreviews?.()});
+            const caps=bar.mount({page:'minutes',runtime,client:supabase,active});
             if(!document.body.dataset.governancePage)return;
             document.getElementById('page-title').textContent='의사록·전자서명';
             document.getElementById('tab-btn-notices').textContent='공문 게시·출력';
@@ -6274,6 +6285,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                 location.href = getErpHomeUrl();
                 return;
             }
+            document.getElementById('minutesAdminCheck').hidden=!!boardRoute||!!window.ExpoRuntimeBridge;
             assemblyMaterialsAllowed = true;
 
             // List first. Writing tools/defaults are initialized only on explicit entry.

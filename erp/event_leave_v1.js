@@ -1,6 +1,6 @@
 (function (root) {
  'use strict';
- const version='1.0.0';
+ const version='1.0.1';
  const iso=value=>typeof value==='string'&&/^20\d\d-\d\d-\d\d$/.test(value);
  const sorted=values=>[...new Set((values||[]).filter(iso))].sort();
  const ymd=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
@@ -136,6 +136,8 @@
      title.hidden=!chosen||!!chosen.key;
      if(!title.hidden)title.value=chosen.title||'';
      dateList.replaceChildren();tableBox.replaceChildren();
+     close.hidden=mode!=='hr'||!chosen||!!chosen.origin;
+     save.hidden=abandon.hidden=mode!=='hr'||!chosen;
      if(!chosen){setLocked();return;}
      for(const d of chosen.dates) {
        const b=button(d+' ×',()=>{chosen.dates=chosen.dates.filter(v=>v!==d);
@@ -179,10 +181,7 @@
        for(const node of [flag,dom('span',r.name),choices,days,cell])tr.insertCell().append(node);
      }
      tableBox.append(table);
-     close.hidden=mode!=='hr'||!!chosen.origin;
-     save.hidden=mode!=='hr';
      save.textContent=chosen.origin==='hr'?'변경 저장':'선택 직원 추가 휴가 바로 부여';
-     abandon.hidden=mode!=='hr';
      setLocked();renderChanges();
    }
    function choose(row, oldRows=[], restoring=false) {

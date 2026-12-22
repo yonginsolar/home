@@ -240,7 +240,7 @@
     const slots = {
       adj: createOptionSlot('adj', '⚖️ 증액·감액', [adjEl]),
       rel: createOptionSlot('rel', '🔗 관련 품의서·원결재', [relEl]),
-      inv: createOptionSlot('inv', '📦 재고 입고 반영', [invEl]),
+      inv: createOptionSlot('inv', '📦 물품 매입·재고', [invEl]),
       budget: createOptionSlot('budget','예산 연결 (선택)',[$('abOption')]),
       proxy: createOptionSlot('proxy', '🔄 대리 상신', [proxyDetailsEl, proxyTargetEl]),
     };

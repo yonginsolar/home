@@ -14,7 +14,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.16 | participation.html');</script>
+  <script>console.log('[Version] v1.6.17 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -307,10 +307,15 @@
   <link rel="stylesheet" href="/erp/events_tools_v2.css?v=2.0.1" integrity="sha384-lfECU2eA95BC1u28LgU5KQ04EGbKC/tNi/UlESg4roUBX5ws1Ho8ncb+fcuRyhnI" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/mobile_tasks_v1_1.css?v=cf-b6c0717fda75c149d88aaca924964ddb" integrity="sha384-/FETWYJj9Zx/M6ZParGplZmmP8CxVgHu8RscNh+UwiKhPCPM0S9WqQLG/jQNE4YO" crossorigin="anonymous">
   <script defer src="/erp/mobile_tasks_v1_1.js?v=cf-3300e8f8a996bda454a187d343a45310" integrity="sha384-bcZCj2gy6AExCQP/1JPN7gQEnvXe8L06UOpBdyxgAJ0Yj8Azs/+kNTAJp2+WqyZV" crossorigin="anonymous"></script>
+<style>body[data-instructor-only] :is(#eventWork,#participationPageSubtitle,#instructorTabs){display:none!important}</style>
 </head>
 <body data-erp-readable="workspace" class="erp-unified participation-white-background erp-page-participation erp-ui-v2">
 <script>
   if (new URLSearchParams(location.search).get('view')!=='meeting') document.body.dataset.erpMobileTask='education';
+  if(new URLSearchParams(location.search).get('view')==='instructors'){
+    document.body.dataset.instructorOnly='true';
+    document.title='강사·출연자 관리';
+  }
 </script>
   <main class="page-shell">
     <div class="page-head">
@@ -4975,7 +4980,35 @@ async function showInstructorRegistry(options) {
       return request.promise;
     } // End of loadDashboard
 
+    async function initInstructorOnly(){
+      const host=document.getElementById('instructorWork');
+      document.getElementById('participationPageTitle').textContent='강사·출연자 관리';
+      const retry=()=>{
+        host.replaceChildren();
+        const button=document.createElement('button');
+        button.className='btn btn-outline-primary';button.type='button';
+        button.textContent='강사·출연자 관리 다시 열기';
+        button.onclick=()=>{button.disabled=true;void initInstructorOnly();};
+        host.hidden=false;host.append(button);
+      };
+      try{
+        showLoading(true);
+        const {data:{session}}=await _supabase.auth.getSession();
+        if(!session?.user){location.replace('index.html?next='+encodeURIComponent(location.href));return;}
+        const guard=await window.ErpRuntimeGuard.enforce(_supabase,{moduleKey:'approval',moduleLabel:'강사·출연자 관리',redirectUrl:'index.html'});
+        if(!guard.ok)return;
+        if(!(window.CoopRoutes||window.parent.CoopRoutes)?.instructorEntry?.(guard.runtime)){
+          showAlert('pageAlert','강사·출연자 관리 권한을 확인해 주세요.');host.hidden=true;return;
+        }
+        const owner=participationReadOwner={userId:session.user.id,coopId:guard.runtime.coop_id,revision:participationReadOwner.revision+1};
+        host.hidden=false;host.replaceChildren();
+        const current=()=>participationReadStillCurrent(owner)&&!host.hidden;
+        await showInstructorRegistry({host,current,mode:'manage',onClose:retry});
+        if(!current())retry();
+      }catch{retry();}finally{showLoading(false);}
+    }
     async function initParticipationPage() {
+      if(document.body.dataset.instructorOnly)return initInstructorOnly();
       const sharedForm = window.CoopEducationEventForm;
       if (!sharedForm) {
         document.getElementById('newEventBtn').disabled = true;

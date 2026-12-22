@@ -130,6 +130,16 @@
     } catch (_) { return ''; }
   }
 
+  // One menu slot: use the existing education tab when it is accessible.
+  const rosterEntry=Object.freeze({id:'btnEducationParticipants',label:'강사·출연자 관리',href:'/erp/participation?view=instructors'});
+  function instructorEntry(runtime) {
+    if(!runtime?.coop_id||runtime.is_active===false||runtime.runtime_profile==='site_member'||global.ExpoRuntimeBridge)return null;
+    const rights=new Set(runtime.effective_permissions||[]),base=new Set(runtime.base_effective_permissions||rights);
+    const has=k=>rights.has(k)&&base.has(k);
+    if(runtime.modules?.education!==false&&(has('education.manage')||has('member.admin')))return null;
+    return runtime.modules?.approval!==false && has('approval.view')
+      && ['approval.submit','accounting.edit','education.manage','member.admin'].some(has)?rosterEntry:null;
+  }
   const mobileEntries = Object.freeze([
     ["btnApproval","전자결재","/erp/approval"],
     ["btnSignature","전자서명","/minutes/minutes_sign?erpWorkspace=signature"],
@@ -155,6 +165,7 @@
       if(!entry||!candidate||!global.location?.origin)return null;
       const actual=cleanTask(candidate,new URL('/erp/',global.location.origin).href);
       if(actual===entry.href)return entry;
+      if(id===rosterEntry.id&&actual===rosterEntry.href)return rosterEntry;
       const desktop= id==='btnMemberAdmin' ? '/erp/admin_member?scope=member_admin&tab=dashboard' : '';
       return actual&&actual===desktop?entry:null;
     }
@@ -163,6 +174,7 @@
   global.CoopRoutes = Object.freeze({
     paths,
     mobile,
+    instructorEntry,
     cleanTask,
     document: documentRoute,
     readDocument,

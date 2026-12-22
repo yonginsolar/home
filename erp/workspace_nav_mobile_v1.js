@@ -151,7 +151,7 @@
       || isDocumentBox(pageUrl) || isSignatureBox(pageUrl)
       || (path === 'admin_member' && params.get('scope') === 'documents_admin')
       || (path === 'participation' && params.get('view') === 'meeting');
-    if (leaf === 'participation') return path === leaf && (params.get('view') || 'education') === 'education';
+    if (leaf === 'participation') return path === leaf && (params.get('view') || 'education') === (target.searchParams.get('view') || 'education');
     if (leaf === 'vote_hub') return path === leaf || /\/vote\/(?:admin|admin_setup|poll_admin|poll_setup|results)(?:\.html)?\/?$/.test(pageUrl.pathname);
     return path === leaf;
   }
@@ -220,6 +220,8 @@
       return item;
     });
     if (!narrow && runtime.initial_setup?.can_manage && !items.some(item=>item[0]==='btnAdmin')) items.push(['btnAdmin','직원 관리','admin_employee?section=initial_setup','',[],'♙']);
+    const roster=window.CoopRoutes?.instructorEntry?.(runtime);
+    if(roster&&!items.some(row=>row[0]===roster.id))items.push([roster.id,roster.label,roster.href,'approval',['approval.view'],'▣']);
     return items;
   }
 

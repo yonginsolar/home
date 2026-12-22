@@ -21,6 +21,7 @@
     '일반품의':['📝','업무 계획과 의사결정 요청'],
     '지출결의':['💳','구매·이체·지출 승인 요청'],
     '휴가':['🗓️','휴가 종류와 사용 기간 신청'],
+    '행사 추가 휴가':['📅','행사 참여 직원의 추가 휴가 상신'],
     '휴가취소':['↩','승인된 휴가 취소 요청'],
     '시간외근로':['⏱️','시간외·휴일 근로 신청'],
     '출장신청':['🚆','출장 일정과 목적 신청'],
@@ -74,7 +75,7 @@
       draft.toggleAttribute('data-ap2-idle',enhanced&&phase==='picker'&&!api.hasDraft());
       api.syncSave(!enhanced||phase==='form');
       picker.hidden=!enhanced||ready;typeBar.hidden=!ready;expensePicker.hidden=!enhanced||!isExpense||phase!=='expense';
-      typeName.textContent=selected(category)?.textContent.trim()||'';
+      typeName.textContent=category.value==='일반품의'&&api.eventLeaveActive?.()?'행사 추가 휴가':selected(category)?.textContent.trim()||'';
       refreshLabel(circular?'회람 발송':'상신하기');
       $('approvalDraftLineLabel').textContent=circular?'회람 대상자':'결재선';
       $('ap2RefLabel').textContent=circular?'확인 대상':'참조 (선택)';
@@ -95,6 +96,10 @@
         $('ap2Unlink').hidden=!rel.id;
       }
       const cats=[...category.options].filter(usable);
+      if(api.eventLeaveEligible?.() && cats.some(o=>o.value==='일반품의')){
+        const index=cats.findIndex(o=>o.value==='휴가');
+        cats.splice(index<0?cats.length:index+1,0,{value:'행사 추가 휴가',textContent:'행사 추가 휴가'});
+      }
       const subs=[...expense.options].filter(usable);
       const sig=JSON.stringify([cats.map(o=>[o.value,o.textContent]),subs.map(o=>[o.value,o.textContent])]);
       if(sig===composerSig)return;
@@ -128,11 +133,15 @@
     function reveal(){interacted=true;phase='form';renderComposer();}
     async function choose(value) {
       if(choosing||!editable()||!allowedMode()||phase!=='picker')return;
+      const extra=value==='행사 추가 휴가';
+      if(extra)value='일반품의';
+      const leaving=value==='일반품의'&&!extra&&api.eventLeaveSelected?.();
       const scope=owner(), ticket=++typeTicket;
       const original=category.value, valid=()=>ticket===typeTicket&&scope===owner()&&api.tab()==='draft'&&editable();
       choosing=true;
       try {
-        if(value!==original&&api.hasDraft()&&!await api.confirmChange())return;
+        if((value!==original||leaving)&&api.hasDraft()&&!await api.confirmChange())return;
+        if(extra&&!api.eventLeaveEligible?.())return;
         if(!valid()||![...category.options].some(o=>o.value===value&&usable(o)))return;
         if(!api.allowType(value)){api.notify('회람은 본인 명의로 발송해 주세요.');return;}
         // Existing native select handler owns the editor, checks, and per-form data.
@@ -140,6 +149,8 @@
         category.value=value;
         category.dispatchEvent(new Event('change',{bubbles:true}));
         if(category.value!==value){phase='picker';renderComposer();return;}
+        if(extra)api.openEventLeave();
+        else if(leaving)api.clearEventLeave();
         renderComposer();
         if(phase==='expense')expenseItems.querySelector('button')?.focus({preventScroll:true});
         else typeName.focus({preventScroll:true});

@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.228 | approval.html');</script>
+  <script>console.log('[Version] v1.2.229 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -990,9 +990,9 @@
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/approval_v2_1.css?v=cf-6e1f55668f15f9a111dbeb46be973def" integrity="sha384-mNSU9vJux756VufEY3Bi0ynpsGZlu0LHGV5sx0HJ2U9Ejvk5wLGOURwx5Jgh2TOu" crossorigin="anonymous">
-  <script src="/erp/approval_composer_ux_v2.js?v=cf-0d22e798ab1bcfc69c5a51f034bd1a76" integrity="sha384-KNyLmjQ4IMIL5wb1XBoQX9TIF2aGGJiApghYB5oARxT+GzhrcOhDhtD8Qt/qNqN4" crossorigin="anonymous" defer></script>
+  <script src="/erp/approval_composer_ux_v2.js?v=cf-eb0ddbdf54133ddac7cb2a1a79a37694" integrity="sha384-vTlxktqHM+d7V7giNNXu08C3DOxBDJ1y7pLqOZh8W/n0anw4G9n6dDzAh9j9EQx6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/approval_phase2_v1_1.css?v=cf-29104d81f59cdc7135c96bab7f3eed29" integrity="sha384-vplrY8vZI+lmF6MzU/yAeQSwPfm4LGTJT3BQo9SyI8JFHje/SFCQ27jLdZ1joNrj" crossorigin="anonymous">
-  <script src="/erp/approval_phase2_v1_1.js?v=cf-004179d0ebeb4c53cae6a7601bd027c1" integrity="sha384-hMuRp0UhZ4wcg/F4xaW5TM+waTr8d5KoJQkgg7nRWRKxx/HluxcxA1xfQ6XZcGY9" crossorigin="anonymous" defer></script>
+  <script src="/erp/approval_phase2_v1_1.js?v=cf-af3fd5638dddd9b48b84a83716767ff7" integrity="sha384-YyzGlQM+sXHnpBcP2z/UqjSYl4cbhG0kLiFA0DblUVGnIeOmCBSh/QcFMSMuLYXQ" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 <body data-erp-readable="workspace" class="erp-unified erp-hybrid-workspace erp-page-approval erp-ui-v2" data-erp-mobile-task="approval">
@@ -1072,7 +1072,6 @@
         <div class="actions">
           <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetApprovalComposerWithConfirm()">새 문서</button>
           <button type="button" class="btn btn-outline-primary btn-sm" id="btnSaveApprovalDraft" onclick="saveApprovalDraft()" disabled>임시저장</button>
-          <button type="button" class="btn btn-outline-primary btn-sm" id="approvalRosterOnly" hidden onclick="openApprovalRosterOnly()">강사·출연자 관리</button>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="btnApprovalSubmissionResult" onclick="checkOrdinaryApprovalSubmission()" hidden>상신 결과 확인</button>
           <button type="button" class="btn btn-outline-primary btn-sm" id="btnApprovalSubmissionRetry" onclick="retryOrdinaryApprovalSubmission(event)" hidden>이전 상신 다시 시도</button>
           <button type="button" class="btn btn-link btn-sm" id="btnApprovalSubmissionDismiss" onclick="dismissOrdinaryApprovalSubmission()" hidden>이전 요청 종료</button>
@@ -2107,10 +2106,10 @@ function loadEventLeaveAssets() {
         }));
     }
     eventLeaveAssets=Promise.allSettled([
-        asset('script','/erp/event_leave_v1.js?v=1.0.0','sha384-1EhLUEwfCnFbbBhbhvp6Ymc6q/PuIm6zOgjuoLqciCeRmivbzj3NY0xnkYtSinIE'),
+        asset('script','/erp/event_leave_v1.js?v=cf-65d1d23ff5aa874f9d02733c10846a82','sha384-QT/x2wuUjIgxzJ5uevgRiPsb4/whTH47KB+o8/z8JqmfM5VclfE+mfizox1tgpHF'),
         asset('link','/erp/event_leave_v1.css?v=1.0.0','sha384-UHFxJWSTjJIQOoO+pxrhQU15nEM8P2849PRSygAXmExv9fi0LqL1kda63Hm7aVSp')
     ]).then(values=>{
-        if(values.some(item=>item.status==='rejected')||window.ERPEventLeave?.version!=='1.0.0'){
+        if(values.some(item=>item.status==='rejected')||window.ERPEventLeave?.version!=='1.0.1'){
             values.forEach(item=>{if(item.status==='fulfilled')item.value.remove();});
             eventLeaveAssets=null;throw Error('EVENT_LEAVE_ASSET_FAILED');
         }
@@ -2119,15 +2118,21 @@ function loadEventLeaveAssets() {
     return eventLeaveAssets;
 }
 let approvalEventLeaveView=null,approvalEventLeaveDraft=null,approvalEventLeaveOwner='',approvalEventLeaveEpoch=0;
-function approvalEventLeaveAllowed() {
+function approvalEventLeaveEligible() {
     return approvalBootstrapReady&&canPerform('approval.submit')&&!window.ExpoRuntimeBridge&&!getMeetingApprovalRoute()
-        &&getCurrentDraftMainType()==='일반품의'&&!document.getElementById('chkProxy')?.checked;
+        &&!document.getElementById('chkProxy')?.checked;
+}
+function approvalEventLeaveAllowed() {
+    return approvalEventLeaveEligible()&&getCurrentDraftMainType()==='일반품의';
+}
+function approvalEventLeaveActive() {
+    return approvalEventLeaveAllowed()&&!!(approvalEventLeaveOwner||approvalEventLeaveDraft);
 }
 function syncApprovalEventLeave() {
     const group=document.getElementById('approvalEventLeaveGroup'),panel=document.getElementById('approvalEventLeavePanel');
     const owner=getApprovalActionOwner();
     if(approvalEventLeaveOwner&&approvalEventLeaveOwner!==owner)resetApprovalEventLeave();
-    group.hidden=!approvalEventLeaveAllowed();
+    group.hidden=!approvalEventLeaveActive();
     document.getElementById('approvalEventLeaveRemove').hidden=!approvalEventLeaveDraft;
     if(group.hidden&&!panel.hidden)pauseApprovalEventLeave();
 }
@@ -2146,14 +2151,21 @@ function setApprovalEventLeaveDraft(value,notify=false) {
 function resetApprovalEventLeave() {
     pauseApprovalEventLeave();approvalEventLeaveView?.hide(true);approvalEventLeaveView=null;
     approvalEventLeaveOwner='';setApprovalEventLeaveDraft(null);
+    document.getElementById('approvalEventLeaveGroup').hidden=true;
+}
+function clearApprovalEventLeave(){
+    const value=approvalEventLeaveDraft;
+    if(value?.related_doc_id&&String(value.related_doc_id)===document.getElementById('relDocId')?.value)setApprovalRelatedDocLabel(null,'');
+    resetApprovalEventLeave();
+    if(value)setApprovalEventLeaveDraft(null,true);
+    syncApprovalEventLeave();
 }
 async function removeApprovalEventLeave() {
     const value=approvalEventLeaveDraft,owner=getApprovalActionOwner(),epoch=approvalEventLeaveEpoch;
     if(!value||!await showConfirm('작성 중인 행사 휴가 내역을 제외할까요?',{title:'행사 추가 휴가'}))return;
     if(value!==approvalEventLeaveDraft||owner!==getApprovalActionOwner()||epoch!==approvalEventLeaveEpoch||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
-    if(value.related_doc_id&&String(value.related_doc_id)===document.getElementById('relDocId')?.value)setApprovalRelatedDocLabel(null,'');
-    resetApprovalEventLeave();setApprovalEventLeaveDraft(null,true);syncApprovalEventLeave();
-    document.getElementById('approvalEventLeaveOpen')?.focus();
+    clearApprovalEventLeave();approvalPhase2?.update();
+    document.getElementById('ap2ChangeType')?.focus();
 }
 async function toggleApprovalEventLeave(openOnly=false,initialKey=null) {
     if(!approvalEventLeaveAllowed()||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
@@ -2162,7 +2174,8 @@ async function toggleApprovalEventLeave(openOnly=false,initialKey=null) {
     const owner=getApprovalActionOwner(),epoch=++approvalEventLeaveEpoch;
     const current=()=>owner&&owner===getApprovalActionOwner()&&approvalEventLeaveAllowed()
         &&activeApprovalTab==='draft'&&!window.frameElement?.hidden&&!panel.hidden;
-    approvalEventLeaveOwner=owner;panel.hidden=false;
+    approvalEventLeaveOwner=owner;syncApprovalEventLeave();panel.hidden=false;
+    approvalPhase2?.update();
     document.getElementById('approvalEventLeaveOpen').setAttribute('aria-expanded','true');
     if(!approvalEventLeaveView)panel.textContent='행사 추가 휴가를 불러오는 중입니다.';
     try {
@@ -2186,6 +2199,7 @@ async function toggleApprovalEventLeave(openOnly=false,initialKey=null) {
 }
 async function getApprovalEventLeaveReview() {
     const value=approvalEventLeaveDraft;
+    if(!value&&approvalEventLeaveActive())throw Error('행사를 선택하거나 새 행사를 입력해 주세요.');
     if(!value||getCurrentDraftMainType()!=='일반품의')return null;
     if(!approvalEventLeaveAllowed())throw Error('행사 추가 휴가는 담당자 본인 명의의 일반품의에서만 상신할 수 있습니다.');
     if(value.related_doc_id&&toPositiveDocId(document.getElementById('relDocId')?.value)!==value.related_doc_id)
@@ -9312,13 +9326,19 @@ async function loadApprovalInventoryItems(force = false) {
     syncApprovalInventoryReadUi();return read.promise;
 }
 
+function paintApprovalInventoryOption(eligible) {
+    const wrap=document.getElementById('divInventoryPurchase');
+    const checked=document.getElementById('inventoryPurchaseEnabled')?.checked===true;
+    const visible=eligible&&(checked||(!window.ExpoRuntimeBridge&&canPerform('approval.submit')
+        &&approvalFormReadEntry('expense')?.state==='ready'&&approvalExpenseServerAccess.inventory===true));
+    wrap.classList.toggle('hidden',!visible);
+}
 function syncApprovalInventoryPurchaseVisibility(options = {}) {
-    const wrap = document.getElementById('divInventoryPurchase');
     const mainType = getCurrentDraftMainType();
     const expenseMode = String(document.getElementById('expenseSubType')?.value || '일반').trim();
     const isNewExpense = getApprovalExpenseAdjustmentMode() === 'new';
     const visible = mainType === '지출결의' && expenseMode === '일반' && isNewExpense;
-    if (wrap) wrap.classList.toggle('hidden', !visible);
+    paintApprovalInventoryOption(visible);
     if (!visible) {
         const enabled = document.getElementById('inventoryPurchaseEnabled');
         if (enabled) enabled.checked = false;
@@ -13148,9 +13168,6 @@ window.onload = async function() {
         void consumeApprovalPointsPayoutIntent();
     }).observe(window.frameElement,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
     approvalInstructorModules=Object.fromEntries(['approval','education','accounting'].map(k=>[k,window.ErpRuntimeGuard.isModuleEnabled(approvalRuntimeGate.runtime,k)]));
-    document.getElementById('approvalRosterOnly').hidden=!approvalInstructorModules.approval||!!window.ExpoRuntimeBridge||
-      !['approval.submit','accounting.edit','education.manage','member.admin'].some(k=>permissionSet.has(k))||
-      (approvalInstructorModules.accounting&&permissionSet.has('accounting.edit')&&permissionSet.has('approval.submit'));
     approvalRuntimeProfile = String(approvalRuntimeGate.runtime?.runtime_profile || 'legacy_full');
     approvalBootstrapReady = true;
     if(!openingBoard){
@@ -13377,6 +13394,9 @@ function mountApprovalPhase2(){
     const relatedAllowed=()=>approvalPhase2Enabled()&&['일반품의','출장신청','구매요청','증명서발급','근무변경','공문','지출결의','업무연락'].includes(getCurrentDraftMainType())
         &&!approvalPhase2ProtectedForm()&&!query.has('service_contract');
     return window.ApprovalPhase2?.mount({
+        eventLeaveEligible:approvalEventLeaveEligible,eventLeaveActive:approvalEventLeaveActive,
+        eventLeaveSelected:()=>!!(approvalEventLeaveOwner||approvalEventLeaveDraft),
+        openEventLeave:()=>void toggleApprovalEventLeave(true),clearEventLeave:clearApprovalEventLeave,
         context:()=>{const key=currentCoop();return key?{key,coop:getApprovalScopedCoopId()}:null;},
         tab:()=>activeApprovalTab,
         wizard:()=>approvalPhase2Enabled()&&!query.has('service_contract')&&canPerform('approval.submit'),
@@ -13971,6 +13991,7 @@ function applyApprovalExpenseFormReads() {
         handleExpensePaymentMethodChange();
     }
     syncApprovalExpenseSubTypeOptions();
+    paintApprovalInventoryOption(document.getElementById('expenseSubType').value==='일반'&&getApprovalExpenseAdjustmentMode()==='new');
     if(retirementMode() && access?.state==='ready' && !retirementIntent &&
         !retirementUI('Choices').hasChildNodes() && retirementUI('Retry').hidden)void loadRetirementChoices();
     const failed = access?.state === 'error' || cards?.state === 'error';
@@ -14077,10 +14098,6 @@ async function showInstructorRegistry(options) {
   registryLoad=null;
   if(options.current()){options.onClose?.();alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');}
  }
-}
-function openApprovalRosterOnly(){
-    const owner=myInfo;
-    showInstructorRegistry({mode:'manage',current:()=>myInfo===owner&&approvalInstructorAvailable()&&activeApprovalTab==='draft'&&!window.frameElement?.hidden});
 }
 function openRegisteredTaxPeople(){
     showInstructorRegistry({mode:'tax',current:()=>permissionSet.has('accounting.edit')&&approvalInstructorMode()==='강사비 원천세'&&!window.frameElement?.hidden});
@@ -15444,6 +15461,7 @@ function restoreApprovalProxyExpense(draft){
     if(document.getElementById('expenseSubType')?.value==='4대보험')syncApprovalInsuranceExpenseTotal();
     approvalInventoryWasEnabled=inventory?.checked===true;approvalInventoryFinalAmountManual=evidence?.inventoryManual===true;
     document.getElementById('inventoryPurchaseFields')?.classList.toggle('hidden',!approvalInventoryWasEnabled);
+    paintApprovalInventoryOption(effectiveSubtype==='일반'&&getApprovalExpenseAdjustmentMode()==='new');
     if(effectiveSubtype==='급여'&&evidence?.salary)salaryExpenseState={...evidence.salary,loaded:false};
     if(effectiveSubtype==='원천세'&&evidence?.withholding)withholdingExpenseState={...evidence.withholding,verified:false};
     if(getApprovalPayoutKind(effectiveSubtype)&&evidence?.payout?.kind){
@@ -15502,6 +15520,7 @@ function restoreApprovalProxyDraft(draft,files){
     setApprovalRelatedDocLabel(draft?.category===type?(f.related_doc_id||''):'',draft?.category===type?(f.related_doc_label||''):'');
     resetApprovalEventLeave();
     if(draft?.category===type&&type==='일반품의'&&f.event_leave)setApprovalEventLeaveDraft(f.event_leave);
+    syncApprovalEventLeave();
     setApprovalMeetingNoticeLink(type==='공문'?draft?.meetingLink:null);
     restoreApprovalAnnualMode(f);
     renderLinePreview();renderRefPreview();updateFileList();
@@ -19967,7 +19986,7 @@ async function handleDraftSubmit(e,recovery=null) {
     const submissionReview=captureApprovalSubmitSnapshot();
     submitAttempt.review=submissionReview;
     let eventLeaveReview=null;
-    if(mainType==='일반품의'&&approvalEventLeaveDraft){
+    if(mainType==='일반품의'&&(approvalEventLeaveDraft||approvalEventLeaveActive())){
         if(subType!=='일반품의')return showAlert('이 문서 종류에는 행사 추가 휴가를 연결할 수 없습니다.');
         try {
             eventLeaveReview=submitAttempt.preview?.doc?.event_leave_snapshot||await getApprovalEventLeaveReview();
