@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.323
+Version: v1.0.324
 Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
 -->
 <html lang="ko">
@@ -20,7 +20,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="help" data-export="CoopWorkflowHelp" src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous"></script>
   <script data-group="member-help" src="/shared/member_portal_help.js?v=cf-372a4c5ab6898c2bb6430bd3cbd6a996" integrity="sha384-FuN3MLgNUoIvA6WzQINIO+wU+M0KCF0tpzrSyFyBqt4tkp4NObxD7UF16urV5VYi" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-  <script data-group="methods" data-export="MemberLoginMethods" src="shared/member_login_methods_v2.js?v=cf-d8dccc38abeb940702369fd14c1ae17a" integrity="sha384-4qvUz3WEizoqc0zU55q+DVW3HMntY29OAjNyFJBM3LHY2LAQ2z0cH+umh4gOvIHC" crossorigin="anonymous"></script>
+  <script data-group="methods" data-export="MemberLoginMethods" src="/shared/member_login_methods_v2.js?v=cf-4141f37b0a141682a5da9c3cf6c9a68a" integrity="sha384-DWfVTf0cFpRMfOQXYAIiZr2DmrcQzKBT195YkVauZvqY+0uAqXXX+01RC0WiuFDq" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents.js?v=cf-76ea97035c86b6a679f5fd3f2a1fa73a" integrity="sha384-sQYYond3vWsrDYcWS+gSKEBgjfb7oY0fSARfxvWc98hhUPVlt5R0fUXHz80PCZGs" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous"></script>
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
@@ -37,7 +37,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.323 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.324 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -66,7 +66,7 @@ allowNaverApp: true,
 allowKakaoApp: true
 };
 </script>
-<script src="shared/browser_env_guard.js?v=20260421-3"></script>
+<script src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
 <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/portal_login_runtime_v1.js?v=cf-d3d994b30c8a06985456b87783c6bebf" integrity="sha384-2TRSFCoy44HXraPKbxMO9V7oUH6RXBjhPthpGsFfleA+O8zDIoWLQ4iV6gOaX4yG" crossorigin="anonymous"></script>
 
@@ -1748,6 +1748,7 @@ gtag('config', 'G-TR217L7JN9');
 <small class="text-muted" id="portalSocialHint"></small>
 </div>
 </div>
+<div id="portalExternalHelp" hidden></div>
 </div>
 </div>
 </div>
@@ -3099,20 +3100,24 @@ function portalProviderEnabled(kind) {
     return (kind==='kakao'||kind==='naver') && Array.isArray(keys) && keys.includes(kind)
         && (!currentMemberCoopId || currentMemberCoopId===portalPlatformContext.coop_id);
 }
+function canStartPortalProvider(kind) {
+    return portalProviderEnabled(kind) && window.BrowserEnvGuard?.blockedProvider?.() !== kind;
+}
 function renderPortalProviders() {
-    const kakao=portalProviderEnabled('kakao'),naver=portalProviderEnabled('naver');
+    const kakao=canStartPortalProvider('kakao'),naver=canStartPortalProvider('naver');
+    window.BrowserEnvGuard?.showLoginHelp?.(document.getElementById('portalExternalHelp'),portalProviderEnabled);
     const config=window.__AUTH_BROKER_CONFIG__.enabledProviders;
     config.kakao=kakao;
     config['custom:naver']=naver;
     document.querySelectorAll('[data-portal-provider]').forEach(button=>{
-        button.hidden=!portalProviderEnabled(button.dataset.portalProvider);
+        button.hidden=!canStartPortalProvider(button.dataset.portalProvider);
     });
     document.getElementById('portalSocialLogin').hidden=!kakao&&!naver;
     const label=document.getElementById('portalSocialHint');
     label.textContent=kakao||naver?'(기존에 '+(kakao&&naver?'카카오 또는 네이버':kakao?'카카오':'네이버')+'를 연동한 조합원만 가능합니다)':'';
 }
 function beginExistingMemberConnect(method){
-if(method!=='email'&&!portalProviderEnabled(method))return;
+if(method!=='email'&&!canStartPortalProvider(method))return;
 try{sessionStorage.setItem(EXISTING_MEMBER_CONNECT_INTENT,location.hostname);}catch(_){}
 if(method==='email'){document.getElementById('portalLoginEmailGuide').textContent='연결할 본인의 이메일을 입력해 주세요.';document.getElementById('emailInput').focus({preventScroll:true});return;}
 if(method==='kakao')return startKakaoLogin();
@@ -3125,7 +3130,7 @@ const PortalLoginToolRecovery=(()=>{
  function cancel(restore=false){++epoch;owner=null;if(!dialog?.open)return;const focus=document.activeElement,mayRestore=dialog.contains(focus)||focus===document.body;dialog.close();if(restore&&mayRestore&&trigger?.isConnected&&!trigger.disabled)trigger.focus({preventScroll:true});trigger=null;}
  async function ensure(){
   await loadPortalModules('methods');
-  if(window.MemberLoginMethods?.version!=='1.0.4')throw Error('LOGIN_TOOL_VERSION');
+  if(window.MemberLoginMethods?.version!=='1.0.6')throw Error('LOGIN_TOOL_VERSION');
  }
  function build(){if(dialog)return;
   dialog=document.createElement('dialog');dialog.className='portal-login-tool-recovery';dialog.setAttribute('aria-labelledby','portal-login-tool-title');
@@ -3155,7 +3160,7 @@ function openPortalLoginMethods(){
 if(!canManageActivePortalLoginMethods())return;
 if(!window.MemberLoginMethods)return PortalLoginToolRecovery.open();
 if(!portalLoginMethods)portalLoginMethods=MemberLoginMethods.create({client:_supabase,
- providerEnabled:portalProviderEnabled,
+ providerEnabled:portalProviderEnabled,canStart:canStartPortalProvider,
  getContext:()=>({actor:curAuth?.id,coopId:currentMemberCoopId,memberId:curMem?.id,allowed:canManageActivePortalLoginMethods()}),
  onLink:kind=>kind==='kakao'?startKakaoLinking():startNaverLinking(),
  onUpdated:(kind,user)=>{if(!canManageActivePortalLoginMethods()||user?.id!==curAuth?.id)return;curMem[kind==='kakao'?'kakao_id':'naver_id']=null;curAuth=user;syncSocialLinkButtons();}
@@ -5236,12 +5241,12 @@ document.getElementById('btnLoginMethods')?.classList.toggle('hidden',!canManage
 if(!canManageActivePortalLoginMethods())portalLoginMethods?.suspend();
 
 if (kakaoBtn) {
-if (canShowSocialLinks && portalProviderEnabled('kakao') && canLinkProfile && !isKakaoLinked) kakaoBtn.classList.remove('hidden');
+if (canShowSocialLinks && canStartPortalProvider('kakao') && canLinkProfile && !isKakaoLinked) kakaoBtn.classList.remove('hidden');
 else kakaoBtn.classList.add('hidden');
 }
 
 if (naverBtn) {
-if (canShowSocialLinks && portalProviderEnabled('naver') && canLinkProfile && !isNaverLinked) naverBtn.classList.remove('hidden');
+if (canShowSocialLinks && canStartPortalProvider('naver') && canLinkProfile && !isNaverLinked) naverBtn.classList.remove('hidden');
 else naverBtn.classList.add('hidden');
 }
 
@@ -5275,7 +5280,7 @@ return `${providerLabel} 연동 오류: ${msg}`;
 
 // [수정] 카카오톡 계정 연동 시작 (기존 세션에 OAuth identity를 정식 링크)
 async function startKakaoLinking() {
-if(!portalProviderEnabled('kakao'))return;
+if(!canStartPortalProvider('kakao'))return;
 if (!canLinkActivePortalProfile()) return showModal('본인 프로필에서 계정을 연결해 주세요.');
 showLoading(true, '카카오 연동을 시작합니다...');
 
@@ -5323,7 +5328,7 @@ showLoading(false);
 }
 
 async function startNaverLinking() {
-if(!portalProviderEnabled('naver'))return;
+if(!canStartPortalProvider('naver'))return;
 if (!canLinkActivePortalProfile()) return showModal('본인 프로필에서 계정을 연결해 주세요.');
 showLoading(true, '네이버 연동을 시작합니다...');
 
@@ -11628,7 +11633,7 @@ signOutSilently(_supabase).then(() => location.reload());
 
 
 async function startKakaoLogin() {
-if(!portalProviderEnabled('kakao'))return;
+if(!canStartPortalProvider('kakao'))return;
     try {
         const otpFlow = getLoginOtpFlow();
         if (otpFlow.isVerifying()) return;
@@ -11684,7 +11689,7 @@ if(!portalProviderEnabled('kakao'))return;
 } // End of startKakaoLogin
 
 async function startNaverLogin() {
-if(!portalProviderEnabled('naver'))return;
+if(!canStartPortalProvider('naver'))return;
     try {
         const otpFlow = getLoginOtpFlow();
         if (otpFlow.isVerifying()) return;

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.11
+Version: v1.0.12
 Change: 2026-12-22 - Remember the validated cooperative for late returns.
 -->
 <html lang="ko">
@@ -8,7 +8,7 @@ Change: 2026-12-22 - Remember the validated cooperative for late returns.
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.11 | auth_broker_start.html');</script>
+  <script>console.log('[Version] v1.0.12 | auth_broker_start.html');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -25,7 +25,7 @@ Change: 2026-12-22 - Remember the validated cooperative for late returns.
       allowKakaoAppProviders: ['kakao', 'custom:hcrec-kakao']
     };
   </script>
-  <script src="shared/browser_env_guard.js?v=20260421-3"></script>
+  <script src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
   <script src="shared/auth_broker_helper.js?v=20261006-2"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
@@ -99,11 +99,6 @@ Change: 2026-12-22 - Remember the validated cooperative for late returns.
     }
 
     async function start() {
-      if (window.BrowserEnvGuard && typeof window.BrowserEnvGuard.isBlocked === 'function' && window.BrowserEnvGuard.isBlocked()) {
-        setStatus('현재 브라우저 환경에서는 인증을 안전하게 진행하기 어렵습니다.\n외부 최신 브라우저에서 다시 열어 주세요.');
-        return;
-      }
-
       var params = getParams();
       var provider = params.get('provider') || '';
       var callback = params.get('callback') || '';
@@ -114,23 +109,33 @@ Change: 2026-12-22 - Remember the validated cooperative for late returns.
         ? window.AuthBrokerHelper.parseCallbackUrl(callback)
         : null;
 
-      if (!provider || mode !== 'login' || !callbackUrl || !window.AuthBrokerHelper.isProviderAllowedForCallback(provider, callbackUrl.href)) {
+      var valid = provider && mode === 'login' && callbackUrl && window.AuthBrokerHelper.isProviderAllowedForCallback(provider, callbackUrl.href);
+      // Only return to a validated site. Never open the broker or replay its parameters externally.
+      var landing = '/membermanage';
+      if (valid) {
+        if (/^\/erp\//.test(callbackUrl.pathname)) landing = '/erp/';
+        else {
+          try {
+            var next = new URL(callbackUrl.searchParams.get('next') || '/', callbackUrl.origin);
+            if (next.origin === callbackUrl.origin && /^\/signup(?:\.html)?$/.test(next.pathname)) landing = '/signup';
+          } catch (_) {}
+        }
+      }
+      if (!window.BrowserEnvGuard || window.BrowserEnvGuard.isBlocked()) {
+        if (valid && callbackUrl.protocol === 'https:' && !callbackUrl.port && !callbackUrl.username && !callbackUrl.password &&
+            callbackUrl.hostname !== 'auth.coopco.kr' && callbackUrl.hostname !== 'localhost' && callbackUrl.hostname !== '127.0.0.1') {
+          window.__BROWSER_ENV_GUARD_CONFIG__.externalEntry = callbackUrl.origin + landing;
+        }
+        setStatus('외부 브라우저에서 다시 열어 주세요.');
+        return;
+      }
+      if (!valid) {
         setStatus('중앙 인증 시작 정보를 확인하지 못했습니다.\n브라우저를 닫고 다시 시도해 주세요.');
         return;
       }
       scopes = window.AuthBrokerHelper.socialScopes(provider, scopes);
 
       try {
-        // A completed state is single-use. A late provider return may no longer
-        // include it. Retain only the checked site and a public landing path.
-        var landing = /^(?:\/erp\/)/.test(callbackUrl.pathname) ? '/erp/' : '/membermanage';
-        var requested = callbackUrl.searchParams.get('next');
-        if (landing !== '/erp/' && requested) {
-          try {
-            var next = new URL(requested, callbackUrl.origin);
-            if (next.origin === callbackUrl.origin && /^\/signup(?:\.html)?$/.test(next.pathname)) landing = '/signup';
-          } catch (_) {}
-        }
         window.sessionStorage.removeItem('auth_broker_return_v1');
         if (callbackUrl.protocol === 'https:' && !callbackUrl.port && !callbackUrl.username && !callbackUrl.password) {
           window.sessionStorage.setItem('auth_broker_return_v1', JSON.stringify({

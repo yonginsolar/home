@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.13 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.14 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -26,7 +26,7 @@
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.13 | index.html');</script>
+  <script>console.log('[Version] v1.1.14 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-3470107fb453c31b9f59e90e8c4cd14b" integrity="sha384-j8+PG23X5WmHbNmqj7K2qO4DkMgt3ar+0tssYpoa8PagdVFc73MlYSSNWwVAQ0XR" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-a2d0297dec97a2473c2644ef1e4f2ba3" integrity="sha384-+zDCL4ihk5Y/SSPpRJ940JBiNjaBc7oAklOjJJrhjb+lk9lSzvruqs4SGxt3G31q" crossorigin="anonymous" defer></script>
@@ -61,7 +61,7 @@
       recommendedBrowsers: 'Safari, Chrome, Edge 또는 웨일의 최신 버전'
     };
   </script>
-  <script src="/shared/browser_env_guard.js?v=cf-024ec0a508ff693447280a0767e7a17b" integrity="sha384-/fvBETtZFGEaqJIdjxQWNBFgdDc03Dipb+Em47jGGIuRJjoDQlATyguku1tCimxT" crossorigin="anonymous"></script>
+  <script src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
   <script fetchpriority="high" src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
   <script>
@@ -1253,7 +1253,7 @@ function waitForBootstrapModalHidden(modalEl, timeoutMs = 700) {
 
 
 async function launchNaverLogin() {
-    if (naverLoginInFlight) return;
+    if (naverLoginInFlight || window.BrowserEnvGuard?.isBlocked()) return;
     const otpFlow = getLoginOtpFlow();
     if (otpFlow.isVerifying()) return;
     otpFlow.invalidate();
@@ -1941,7 +1941,7 @@ function bindErpLandingAuth() {
     });
 }
 window.onload = function() {
-    if (erpEntryStarted) return;
+    if (erpEntryStarted || window.BrowserEnvGuard?.isBlocked()) return;
     erpEntryStarted = true;
     if (workspaceHandoffReceiverActive) {
         showErpEntryStatus('선택한 마을의 로그인 상태를 연결하고 있습니다...');
@@ -3782,7 +3782,7 @@ async function verifyEmailOtp() {
 } // End of verifyEmailOtp
 
 async function startKakaoLogin() {
-    if (kakaoLoginInFlight) return;
+    if (kakaoLoginInFlight || window.BrowserEnvGuard?.isBlocked()) return;
     const otpFlow = getLoginOtpFlow();
     if (otpFlow.isVerifying()) return;
     otpFlow.invalidate();
@@ -3860,7 +3860,7 @@ if (standaloneLoginEntry) {
 } else {
     document.addEventListener('DOMContentLoaded', initCommonModals, {once:true});
 }
-document.addEventListener('DOMContentLoaded', () => { void hydrateErpBranding(); });
+document.addEventListener('DOMContentLoaded', () => { if (!window.BrowserEnvGuard?.isBlocked()) void hydrateErpBranding(); });
 </script>
 
 <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous"></script>

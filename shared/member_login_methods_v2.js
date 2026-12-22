@@ -1,4 +1,4 @@
-/* v1.0.5 — Clarify unset email login without changing verification or link/unlink guards. */
+/* v1.0.6 — Clarify unset email login without changing verification or link/unlink guards. */
 (function(root){
  'use strict';
  function create(options){
@@ -21,6 +21,11 @@
     if(options.providerEnabled && !options.providerEnabled(kind))continue;
     const item=data?.methods?.find(m=>m.kind===kind),{section,body}=card(kind,kind==='kakao'?'카카오':'네이버'),text=doc.createElement('p');text.className='method-state';text.textContent=item?(item.linked?'연결됨':'연결되지 않음'):'확인 중';section.classList.toggle('is-connected',!!item?.linked);body.append(text);
     if(item?.linked&&item.shared_with_other_coops===true){const note=doc.createElement('p');note.className='method-shared-notice';note.textContent='같은 연결을 쓰는 다른 조합에서도 함께 해제돼요.';body.append(note);}
+    if(item && !item.linked && options.canStart && !options.canStart(kind)){
+     const help=doc.createElement('div');section.append(help);help.style.gridColumn='1 / -1';
+     root.BrowserEnvGuard?.showLoginHelp?.(help,k=>k===kind);
+     continue;
+    }
     const action=button(item?.linked?'연결 해제':'연결하기',()=>item?.linked?unlink(kind):link(kind));action.className='method-action'+(item?.linked?'':' method-primary');action.dataset.kind=kind;if(item?.linked){action.setAttribute('aria-controls','login-methods-auth');action.setAttribute('aria-expanded',String(state.unlinkKind===kind));}action.disabled=!state.readReady||!data||!!loading||opPending||!!op;section.append(action);
    }
    send.disabled=!state.user?.email||state.verifiedReadPending||!!loading||opPending||cooldown>Date.now();verify.disabled=!state.sent||!!loading||opPending;code.readOnly=!!loading||opPending;refresh.disabled=!!loading||opPending;
@@ -112,5 +117,5 @@
   }
   return Object.freeze({open,suspend:()=>hide(false)});
  }
- root.MemberLoginMethods=Object.freeze({version:'1.0.4',create});
+ root.MemberLoginMethods=Object.freeze({version:'1.0.6',create});
 })(window);

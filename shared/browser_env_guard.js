@@ -1,5 +1,6 @@
 /*
-Version: v1.0.4
+Version: v1.1.0
+Change: Offer available providers and clean external login addresses.
 Change: Allow configured KakaoTalk/Naver app WebView flows by provider while keeping other in-app browsers blocked.
 */
 (function attachBrowserEnvGuard(global) {
@@ -166,6 +167,90 @@ Change: Allow configured KakaoTalk/Naver app WebView flows by provider while kee
     return buildReasons().reasons.length > 0;
   }
 
+  // Only public entry paths can leave a webview. Never copy a callback, query or fragment.
+  function externalEntry() {
+    try {
+      var here = global.location;
+      var fromBroker = /^\/auth_broker_start(?:\.html)?$/.test(here.pathname);
+      var target = fromBroker ? getConfig().externalEntry : here.href;
+      if (!target) return '';
+      var url = new URL(target);
+      if (url.protocol !== 'https:' || url.username || url.password || url.port) return '';
+      if (!/^\/(?:(?:membermanage|signup|minutes\/sign_login)(?:\.html)?|erp(?:\/(?:index(?:\.html)?)?)?)$/.test(url.pathname)) return '';
+      return url.origin + url.pathname;
+    } catch (_) { return ''; }
+  }
+
+  function blockedProvider() {
+    if (isNaverAppBrowser(getUserAgent())) return 'kakao';
+    if (isKakaoAppBrowser(getUserAgent())) return 'naver';
+    return '';
+  }
+
+  function addExternalActions(container) {
+    var entry = externalEntry();
+    if (!entry) return;
+    var ua = getUserAgent();
+    var android = /Android/i.test(ua);
+    var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && global.navigator.maxTouchPoints > 1);
+    var group = document.createElement('div');
+    group.className = 'browser-exit-actions';
+    var status = document.createElement('div');
+    status.setAttribute('role', 'status');
+    var field;
+    if (android) {
+      var open = document.createElement('a');
+      open.textContent = '외부 브라우저로 열기';
+      open.rel = 'noreferrer noopener';
+      open.href = isKakaoAppBrowser(ua)
+        ? 'kakaotalk://web/openExternal?url=' + encodeURIComponent(entry)
+        : 'intent://' + entry.slice(8) + '#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
+      open.onclick = function () { status.textContent = '열리지 않으면 주소를 복사해 주세요.'; };
+      group.appendChild(open);
+    }
+    var copy = document.createElement('button');
+    copy.type = 'button';
+    copy.textContent = ios ? '현재 주소 복사' : '주소 복사';
+    function selectAddress() {
+      if (!field) {
+        field = document.createElement('input');
+        field.type = 'text';
+        field.readOnly = true;
+        field.setAttribute('aria-label', '외부 브라우저에서 열 주소');
+        field.value = entry;
+        group.appendChild(field);
+      }
+      status.textContent = '아래 주소를 복사해 주세요.';
+      field.focus();
+      field.select();
+      field.setSelectionRange(0, entry.length);
+    }
+    copy.onclick = function () {
+      try {
+        global.navigator.clipboard.writeText(entry).then(function () {
+          if (field) { group.removeChild(field); field = null; }
+          status.textContent = ios ? '주소를 복사했어요. Safari나 Chrome 주소창에 붙여넣어 열어 주세요.' : '주소를 복사했어요.';
+        }, selectAddress);
+      } catch (_) { selectAddress(); }
+    };
+    group.appendChild(copy);
+    group.appendChild(status);
+    container.appendChild(group);
+  }
+
+  function showLoginHelp(container, enabled) {
+    if (!container) return;
+    var kind = blockedProvider();
+    var show = kind && enabled(kind);
+    container.hidden = !show;
+    if (!show) { container.textContent = ''; return; }
+    if (container.childElementCount) return;
+    installStyles();
+    container.classList.add('browser-login-help');
+    container.textContent = (kind === 'kakao' ? '카카오' : '네이버') + '로 로그인하려면 외부 브라우저에서 열어 주세요.';
+    addExternalActions(container);
+  }
+
   function installStyles() {
     if (document.getElementById('browser-env-guard-style')) return;
     var style = document.createElement('style');
@@ -179,7 +264,14 @@ Change: Allow configured KakaoTalk/Naver app WebView flows by provider while kee
       '.browser-env-guard-list{margin:0 0 16px 18px;padding:0;color:#374151;}',
       '.browser-env-guard-list li{margin:0 0 8px 0;line-height:1.6;}',
       '.browser-env-guard-help{margin-top:16px;padding:14px 16px;border-radius:14px;background:#f8fafc;border:1px solid #e5e7eb;font-size:14px;line-height:1.7;color:#374151;}',
-      '.browser-env-guard-help strong{color:#111827;}'
+      '.browser-env-guard-help strong{color:#111827;}',
+      '.browser-env-guard-card{box-sizing:border-box;max-height:100%;overflow:auto;overscroll-behavior:contain}',
+      '.browser-login-help,.browser-exit-actions{font-size:14px;line-height:1.55;text-align:center;word-break:keep-all;overflow-wrap:anywhere;margin-top:10px;color:inherit}',
+      '.browser-login-help[hidden]{display:none!important}',
+      '.browser-exit-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}',
+      '.browser-exit-actions>a,.browser-exit-actions>button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:7px 10px;border:1px solid currentColor;border-radius:9px;font:inherit;font-weight:600;text-decoration:none;background:transparent;color:inherit;cursor:pointer}',
+      '.browser-exit-actions>div:empty{display:none}.browser-exit-actions>div,.browser-exit-actions>input{flex:1 0 100%;width:100%;min-width:0;box-sizing:border-box}',
+      '.browser-exit-actions>input{padding:8px;font-size:16px;border:1px solid currentColor;border-radius:8px;color:inherit;background:transparent}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -225,11 +317,8 @@ Change: Allow configured KakaoTalk/Naver app WebView flows by provider while kee
 
     var help = document.createElement('div');
     help.className = 'browser-env-guard-help';
-    help.innerHTML =
-      '<strong>권장 브라우저</strong><br>' +
-      recommended +
-      '<br><br>' +
-      '현재 페이지 주소를 복사해 외부 브라우저에서 직접 열어 진행해 주세요.';
+    help.textContent = '권장 브라우저: ' + recommended;
+    addExternalActions(help);
 
     var card = document.createElement('div');
     card.className = 'browser-env-guard-card';
@@ -240,6 +329,10 @@ Change: Allow configured KakaoTalk/Naver app WebView flows by provider while kee
     card.appendChild(help);
 
     overlay.appendChild(card);
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', title.textContent);
+    Array.prototype.forEach.call(document.body.children, function (node) { node.inert = true; });
     document.body.appendChild(overlay);
     document.body.style.overflow = 'hidden';
   }
@@ -254,6 +347,8 @@ Change: Allow configured KakaoTalk/Naver app WebView flows by provider while kee
   }
 
   global.BrowserEnvGuard = {
+    blockedProvider: blockedProvider,
+    showLoginHelp: showLoginHelp,
     buildReasons: buildReasons,
     isBlocked: shouldBlock,
     isInAppBrowser: function () { return isInAppBrowser(getUserAgent()); },
@@ -262,5 +357,5 @@ Change: Allow configured KakaoTalk/Naver app WebView flows by provider while kee
     init: init
   };
 
-  init();
+  if (!document.currentScript || !document.currentScript.hasAttribute('data-detect-only')) init();
 })(window);

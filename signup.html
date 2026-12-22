@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.105
+Version: v1.0.106
 Change: 2026-12-19 - 가입 시트가 열린 동안 테마 버튼 숨김.
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
@@ -17,7 +17,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="shared/member_identity_claim_v103.js?v=cf-76bf45f09971002266b2c29505522cbc" integrity="sha384-bwJZ0LZPPT7r1zQFQcZ0a0LOOrYb4HVi7Eg4eT312OtYFF4+mqzo1Pky/fdjzYc4" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.105">
+  <meta name="signup-screen-version" content="1.0.106">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -63,7 +63,7 @@ allowNaverApp: true,
 allowKakaoApp: true
 };
 </script>
-<script src="shared/browser_env_guard.js?v=20260421-3"></script>
+<script src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
 <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="shared/boot_guard.js?v=20260327-1"></script>
@@ -252,6 +252,7 @@ gtag('config', 'G-TR217L7JN9');
 </div>
 </div>
 
+<div id="signupExternalHelp" hidden></div>
 <div id="email-gate-input" class="mt-4" style="display:none; animation: fadeIn 0.5s;">
 <div class="input-group mb-2 email-gate-group">
 <input type="email" id="init-email" class="form-control" placeholder="이메일 주소 입력">
@@ -1147,6 +1148,13 @@ setDeferredSignupEmailStatus('', 'muted');
 updateSignupEmailLabel(document.querySelector('input[name="userType"]:checked')?.value !== '단체');
 }
 
+function signupProviderEnabled(kind) {
+const providers = signupTenant?.platform_features?.portal_login_providers;
+return signupSocialProvidersEnabled && !isDeferredSignupProfile() && Array.isArray(providers) && providers.includes(kind);
+}
+function canStartSignupProvider(kind) {
+return signupProviderEnabled(kind) && window.BrowserEnvGuard?.blockedProvider?.() !== kind;
+}
 function applySignupProfileOptions() {
 const deferred = isDeferredSignupProfile();
 const gate = document.getElementById('step-gate');
@@ -1160,14 +1168,15 @@ if (deferred) {
 if (kakaoOption) kakaoOption.remove();
 if (naverOption) naverOption.remove();
 } else {
-if (kakaoOption) kakaoOption.hidden = false;
-if (naverOption) naverOption.hidden = false;
+if (kakaoOption) kakaoOption.hidden = !canStartSignupProvider('kakao');
+if (naverOption) naverOption.hidden = !canStartSignupProvider('naver');
 }
+window.BrowserEnvGuard?.showLoginHelp?.(document.getElementById('signupExternalHelp'), signupProviderEnabled);
 if (privacyLink) privacyLink.hidden = deferred;
 if (gate && !deferred && !signupAuthBusy && !signupHasSession && !signupSocialStartInFlight && document.getElementById('step-form')?.style.display !== 'block') gate.style.display = '';
 if (window.__AUTH_BROKER_CONFIG__?.enabledProviders) {
-window.__AUTH_BROKER_CONFIG__.enabledProviders.kakao = !deferred;
-window.__AUTH_BROKER_CONFIG__.enabledProviders['custom:naver'] = !deferred;
+window.__AUTH_BROKER_CONFIG__.enabledProviders.kakao = canStartSignupProvider('kakao');
+window.__AUTH_BROKER_CONFIG__.enabledProviders['custom:naver'] = canStartSignupProvider('naver');
 }
 
 if (deferred) {
@@ -2759,6 +2768,7 @@ window.CoopSignupDraft?.initialize();
 // signup 페이지의 스크립트 부분 교체
 
 async function startKakaoSignup() {
+    if (!canStartSignupProvider('kakao')) return;
     if (signupAuthBusy || signupSocialStartInFlight || signupHasSession) return;
     window.CoopSignupFailure?.setProvider('kakao');
     signupSocialStartInFlight = true;
@@ -2831,6 +2841,7 @@ async function startKakaoSignup() {
 }
 
 async function startNaverSignup() {
+    if (!canStartSignupProvider('naver')) return;
     if (signupAuthBusy || signupSocialStartInFlight || signupHasSession) return;
     window.CoopSignupFailure?.setProvider('naver');
     signupSocialStartInFlight = true;

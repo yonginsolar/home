@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.17
+Version: v1.0.18
 Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenticated linking.
 -->
 <html lang="ko">
@@ -8,7 +8,7 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-    <script>console.log('[Version] v1.0.17 | sign_login.html');</script>
+    <script>console.log('[Version] v1.0.18 | sign_login.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -17,7 +17,8 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
 <script src="/shared/checked_upload.js?v=20261004-1" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
     <script src="../shared/route_guard.js?v=20260401-1" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
     <script src="../shared/auth_broker_helper.js?v=20261006-2" integrity="sha384-/8JI2+nxbv1XO/GXhaXqI4G/yHgj0A11O4sjew3laiqzyhbMXWWmXT9M4UJWNTal" crossorigin="anonymous"></script>
-    <script src="../shared/auth_email_helper.js?v=1.0.0" integrity="sha384-O9axlfwyExY2yreZySIZ6dD2I0uVEYwbzfdrbdn8VwrRfxIBcMc8s01FfKrFUfks" crossorigin="anonymous"></script>
+    <script data-detect-only src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
+    <template id="signEmailHelper"><script src="../shared/auth_email_helper.js?v=1.0.0" integrity="sha384-O9axlfwyExY2yreZySIZ6dD2I0uVEYwbzfdrbdn8VwrRfxIBcMc8s01FfKrFUfks" crossorigin="anonymous"></script></template>
     <style>
         body {
             margin: 0;
@@ -219,6 +220,7 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
                 카카오로 로그인
             </button>
 
+            <div id="signExternalHelp" hidden></div>
             <div id="statusBox" class="success hidden"></div>
 
             <div class="hint">
@@ -398,7 +400,10 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
         }
 
         const signBroker = window.AuthBrokerHelper;
-        const kakaoProvider = signBroker?.normalizeProvider('kakao');
+        const guard = window.BrowserEnvGuard;
+        const kakaoProvider = guard && guard.blockedProvider() !== 'kakao' && signBroker?.normalizeProvider('kakao');
+        document.getElementById('btnKakaoLogin').classList.toggle('hidden', !kakaoProvider);
+        guard?.showLoginHelp(document.getElementById('signExternalHelp'), kind => kind === 'kakao');
         let linkActor = '';
         if (!kakaoProvider) document.getElementById('btnKakaoLogin').disabled = true;
 
@@ -489,6 +494,21 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
             }
         }
 
+        // Only needed on the first email request; preserve the signed helper and its redirect policy.
+        function loadSignEmailHelper() {
+            if (window.CoopAuthEmail) return Promise.resolve();
+            return new Promise((resolve, reject) => {
+                const original = document.getElementById('signEmailHelper').content.querySelector('script');
+                const script = document.createElement('script');
+                script.integrity = original.integrity;
+                script.crossOrigin = original.crossOrigin;
+                script.onload = () => window.CoopAuthEmail ? resolve() : reject();
+                script.onerror = () => { script.remove(); reject(); };
+                script.src = original.getAttribute('src');
+                document.head.appendChild(script);
+            });
+        }
+
         async function sendMagicLink() {
             const email = String(document.getElementById('emailInput')?.value || '').trim();
             if (!email) {
@@ -497,15 +517,23 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
                 return;
             }
             const btn = document.getElementById('btnMagicLink');
+            if (btn.disabled) return;
             btn.disabled = true;
             clearFeedback();
-
-            const { error } = await _supabase.auth.signInWithOtp({
-                email,
-                options: window.CoopAuthEmail.withOtpOptions({ shouldCreateUser: true })
-            });
-
-            btn.disabled = false;
+            let error;
+            try {
+                await loadSignEmailHelper();
+                if (email !== document.getElementById('emailInput').value.trim()) return;
+                ({ error } = await _supabase.auth.signInWithOtp({
+                    email,
+                    options: window.CoopAuthEmail.withOtpOptions({ shouldCreateUser: true })
+                }));
+            } catch (_) {
+                setGlobalError('인증코드를 보내지 못했습니다. 다시 시도해 주세요.');
+                return;
+            } finally {
+                btn.disabled = false;
+            }
             if (error) {
                 setGlobalError('인증코드 전송 실패: ' + error.message);
                 return;
