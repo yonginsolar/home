@@ -140,6 +140,36 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         }
 
         // [핵심] 세션은 동일 출처에 저장되므로 URL로 토큰을 전달하지 않음
+        const mergeReturn = new URLSearchParams(location.search).get('social_merge') === '1';
+        let mergeInFlight = false;
+        async function finishPublicLogin(session) {
+            if (!mergeReturn) {
+                await syncPhone(session.user);
+                return redirectWithSession(session);
+            }
+            if (mergeInFlight) return;
+            mergeInFlight = true;
+            clearCallbackFallbackState();
+            try {
+                const ticket = sessionStorage.getItem('coop.merge.return');
+                sessionStorage.removeItem('coop.merge.return');
+                if (!ticket) throw Error();
+                document.getElementById('message').innerText = '기존 계정을 확인하고 있습니다.';
+                const {data,error} = await _supabase.functions.invoke('social-account-merge',{
+                    body:{action:'return',purpose:'social_merge',ticket}
+                });
+                if (error || data?.code !== 'LINKED' || !data.ok) throw Error();
+                document.getElementById('message').innerText = '계정을 연결했습니다.';
+                const dest = getDest();
+                localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
+                scheduleCallbackRedirect(dest,900);
+            } catch {
+                document.querySelector('.loader')?.setAttribute('hidden','');
+                document.getElementById('btnRetryCallback').hidden = true;
+                document.getElementById('callbackActions').classList.add('show');
+                document.getElementById('message').innerText = '계정 연결을 확인하지 못했습니다. 기존 로그인 방법을 확인해 주세요.';
+            }
+        }
         function redirectWithSession(session) {
             clearCallbackFallbackState();
             const dest = getDest();
@@ -403,7 +433,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
                             if (session) {
                                 settled = true;
                                 clearCallbackFallbackState();
-                                syncPhone(session.user).then(() => redirectWithSession(session));
+                                setTimeout(() => finishPublicLogin(session),0);
                             }
                         });
                         return;
@@ -454,8 +484,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
 
                 // [원래 로직] 일반 로그인 성공 처리
                 clearCallbackFallbackState();
-                await syncPhone(activeSession.user);
-                redirectWithSession(activeSession);
+                await finishPublicLogin(activeSession);
 
             } catch (err) {
                 clearCallbackFallbackState();

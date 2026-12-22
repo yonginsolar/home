@@ -10,7 +10,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
 <script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_footer_v1.js?v=cf-0bc06eda195a9962365fba56180e7dab" integrity="sha384-bYY/aQnUCPntIAC/iVl+5k1IAKAUjh4kSGjwJS+f8Ti183/PyMw28FRdMwBEqsya" crossorigin="anonymous"></script>
 <script defer src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
-<script defer src="/shared/portal_login_ready_v2.js?v=cf-9e14b1b6c2e183f379127d3aff2e9b05" integrity="sha384-Y+y9pm+ZVwZ14A4zB3gsbS1AkFQr2B62rnwQkldU0EWbK5bmmzCNbrlIJbcjFIDA" crossorigin="anonymous"></script>
+<script defer src="/shared/portal_login_ready_v3.js?v=cf-62d5767126025e3b5d69c2c517f15faa" integrity="sha384-EEI10ObNgJSXp3ibs46jw5uJ7PM4pvRmxZfyikMh9cA2dgGkIATQlz0ohM4dar6g" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
@@ -3170,6 +3170,8 @@ return portalLoginMethods.open();
 function openPortalIdentityClaim() {
 if(!window.MemberIdentityClaim)return showModal('연결 화면을 불러오지 못했어요. 잠시 후 다시 열어 주세요.');
 if(!portalIdentityClaim)portalIdentityClaim=MemberIdentityClaim.create({client:_supabase,
+canStart:canStartPortalProvider,login:kind=>kind==='kakao'?startKakaoLogin(true):startNaverLogin(true),
+resume:async provider=>{try{await _supabase.auth.signOut({scope:'local'})}catch{}return provider==='kakao'?startKakaoLogin():startNaverLogin()},
 getOwner:()=>curAuth?.id,getHost:()=>window.CoopRouteGuard?.getPublicRuntimeHost?.(window.location)||location.hostname,
 getCoop:()=>currentMemberCoopId,onContinue:async()=>{document.getElementById('manualMatchModal').style.display='none';closeSocialEmailVerificationModal();await handleLoginSuccess(curAuth);}});
 return portalIdentityClaim.open({name:document.getElementById('manualName').value,phone:document.getElementById('manualPhone').value});
@@ -11632,7 +11634,7 @@ signOutSilently(_supabase).then(() => location.reload());
 }
 
 
-async function startKakaoLogin() {
+async function startKakaoLogin(mergeReturn=false) {
 if(!canStartPortalProvider('kakao'))return;
     try {
         const otpFlow = getLoginOtpFlow();
@@ -11651,7 +11653,7 @@ if(!canStartPortalProvider('kakao'))return;
         try { localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
 
         // 2. 최종 Redirect URL 조립
-        const redirectUrl = buildAuthCallbackUrl({ next: nextTarget });
+        const redirectUrl = buildAuthCallbackUrl({ next: nextTarget, ...(mergeReturn===true?{social_merge:'1'}:{}) });
 
         const brokerUrl = window.AuthBrokerHelper && typeof window.AuthBrokerHelper.buildStartUrl === 'function'
             ? window.AuthBrokerHelper.buildStartUrl({
@@ -11688,7 +11690,7 @@ if(!canStartPortalProvider('kakao'))return;
     }
 } // End of startKakaoLogin
 
-async function startNaverLogin() {
+async function startNaverLogin(mergeReturn=false) {
 if(!canStartPortalProvider('naver'))return;
     try {
         const otpFlow = getLoginOtpFlow();
@@ -11702,7 +11704,7 @@ if(!canStartPortalProvider('naver'))return;
 
         const nextTarget = window.location.href;
         try { localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
-        const redirectUrl = buildAuthCallbackUrl({ next: nextTarget });
+        const redirectUrl = buildAuthCallbackUrl({ next: nextTarget, ...(mergeReturn===true?{social_merge:'1'}:{}) });
 
         const brokerUrl = window.AuthBrokerHelper && typeof window.AuthBrokerHelper.buildStartUrl === 'function'
             ? window.AuthBrokerHelper.buildStartUrl({

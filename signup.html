@@ -14,7 +14,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="shared/signup_draft_guard.js?v=1.0.1"></script>
 <script src="/shared/coop_signup_referral_v1.js?v=1" integrity="sha384-6fP3YPuNUuRmMo61xHikXmGy/pMsm5UjSyQVBCJaNqe3nK6//C8tG+TYS/8GDamV" crossorigin="anonymous" defer></script>
 <script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
-<script src="shared/member_identity_claim_v103.js?v=cf-76bf45f09971002266b2c29505522cbc" integrity="sha384-bwJZ0LZPPT7r1zQFQcZ0a0LOOrYb4HVi7Eg4eT312OtYFF4+mqzo1Pky/fdjzYc4" crossorigin="anonymous" defer></script>
+<script src="/shared/member_identity_claim_v104.js?v=cf-761684c4a21341499c866e3e75d4718f" integrity="sha384-h1B8zzGhhZr8QZKwGxM01f3zdBuOjeMdFjJ6dmK7YQtTTGHWCsYezDSAIbGEuED+" crossorigin="anonymous" defer></script>
 <script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
   <meta name="signup-screen-version" content="1.0.106">
@@ -2269,6 +2269,8 @@ let signupMemberClaim = null;
 function openSignupMemberClaim() {
 if(!window.MemberIdentityClaim)return openResultModal('연결 화면을 불러오지 못했어요. 잠시 후 다시 열어 주세요.',true);
 if(!signupMemberClaim)signupMemberClaim=MemberIdentityClaim.create({client:_supabase,
+canStart:canStartSignupProvider,login:kind=>kind==='kakao'?startKakaoSignup(true):startNaverSignup(true),
+resume:async provider=>{try{await _supabase.auth.signOut({scope:'local'})}catch{}return provider==='kakao'?startKakaoSignup():startNaverSignup()},
 getOwner:()=>signupIdentityKey==='contact-only'?'':signupIdentityKey,
 getHost:()=>window.CoopRouteGuard?.getPublicRuntimeHost?.(window.location)||location.hostname,
 getCoop:()=>signupTenant?.coop_id,onContinue:()=>{location.href='/membermanage';}});
@@ -2767,7 +2769,7 @@ window.CoopSignupDraft?.initialize();
 
 // signup 페이지의 스크립트 부분 교체
 
-async function startKakaoSignup() {
+async function startKakaoSignup(mergeReturn=false) {
     if (!canStartSignupProvider('kakao')) return;
     if (signupAuthBusy || signupSocialStartInFlight || signupHasSession) return;
     window.CoopSignupFailure?.setProvider('kakao');
@@ -2791,7 +2793,7 @@ async function startKakaoSignup() {
 
         // const nextTarget = '/'; // (추천) 가입 후 메인으로 이동
         const nextTarget = buildSignupReturnUrl('kakao');
-        const redirectUrl = buildSignupAuthCallbackUrl(nextTarget, { auth_return: 'kakao' });
+        const redirectUrl = buildSignupAuthCallbackUrl(nextTarget, { auth_return: 'kakao', ...(mergeReturn===true?{social_merge:'1'}:{}) });
 
         localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget);
 
@@ -2840,7 +2842,7 @@ async function startKakaoSignup() {
     }
 }
 
-async function startNaverSignup() {
+async function startNaverSignup(mergeReturn=false) {
     if (!canStartSignupProvider('naver')) return;
     if (signupAuthBusy || signupSocialStartInFlight || signupHasSession) return;
     window.CoopSignupFailure?.setProvider('naver');
@@ -2863,7 +2865,7 @@ async function startNaverSignup() {
         }
 
         const nextTarget = buildSignupReturnUrl('naver');
-        const redirectUrl = buildSignupAuthCallbackUrl(nextTarget, { auth_return: 'naver' });
+        const redirectUrl = buildSignupAuthCallbackUrl(nextTarget, { auth_return: 'naver', ...(mergeReturn===true?{social_merge:'1'}:{}) });
         localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget);
 
         const brokerUrl = window.AuthBrokerHelper && typeof window.AuthBrokerHelper.buildStartUrl === 'function'

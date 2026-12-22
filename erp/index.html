@@ -1353,13 +1353,38 @@ async function cleanupSocialLoginAndReturnToLogin(options = {}) {
     return cleanupResult;
 }
 
+let pendingOtp;
+ function loadAccountOtp(){
+   if(window.CoopSocialMerge)return Promise.resolve(window.CoopSocialMerge);
+   if(!pendingOtp)pendingOtp=new Promise((ok,fail)=>{
+     const s=window.document.createElement('script');s.src='/shared/social_account_merge.js?v=cf-6cf521be6a76b54a8719100ac8fccf56';
+     s.integrity='sha384-/S0KSah53TgKIq2OzkNybZrx7SXCS6PuNQQoOGw69YseATmWNDy48GNDCpGCvH/X';s.crossOrigin='anonymous';
+     s.onload=()=>window.CoopSocialMerge?ok(window.CoopSocialMerge):fail(Error('OTP'));
+     s.onerror=()=>{s.remove();fail(Error('OTP'))};window.document.head.append(s);
+   }).catch(e=>{pendingOtp=null;throw e});
+   return pendingOtp;
+ }
+let cancelEmployeeOtp;
 async function handleDirectSocialLoginPolicy(user) {
-    const providerLabel = getSocialProviderLabel(user);
-    await cleanupSocialLoginAndReturnToLogin({
-        user,
-        hideMatchModal: false,
-        noticeMessage: `접근 권한 없음\n이 ${providerLabel} 계정은 아직 ERP 계정에 연결되지 않았습니다.\n${buildExistingAccountLinkGuidance(providerLabel)}`
-    });
+    cancelEmployeeOtp?.();
+    const login=document.getElementById('loginForm'),box=document.createElement('div');
+    login.after(box);box.textContent='인증 방법을 확인하고 있습니다.';
+    showScreen('loginForm');login.classList.add('hidden');
+    let stop;
+    const clear=()=>{stop?.();box.remove();cancelEmployeeOtp=null};
+    cancelEmployeeOtp=clear;
+    const leave=async provider=>{
+        clear();await signOutSilently(_supabase);clearSupabaseAuthCache();
+        currentAuthUser=null;showScreen('loginForm');
+        if(provider==='naver')await startNaverLogin();
+        else if(provider==='kakao')await startKakaoLogin();
+    };
+    try{
+        const mod=await loadAccountOtp();
+        if(!box.isConnected||currentAuthUser?.id!==user.id)return clear();
+        stop=mod.open(box,{client:_supabase,purpose:'erp_link',owner:()=>currentAuthUser?.id,
+          cancel:()=>leave(),done:r=>leave(r.provider)});
+    }catch{await leave();showAlert('인증 화면을 열지 못했습니다. 다시 시도해 주세요.');}
     return true;
 }
 
@@ -1896,6 +1921,7 @@ function bindErpLandingAuth() {
         const landingWasLoading=!document.getElementById('loadingScreen')?.classList.contains('hidden');
         const replacedActor=Boolean(previousId&&nextId!==previousId);
         if (replacedActor || event === 'SIGNED_OUT') {
+            cancelEmployeeOtp?.();
             window.syncErpPatchArea?.(false);
             erpEntryInFlight = null;
             ++landingLoadSequence;
