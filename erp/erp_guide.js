@@ -315,7 +315,7 @@
   const normalize=value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
   function renderSearch(){
     const term=normalize(search.value);
-    const hits=term?catalog.flatMap(item=>item.sections.filter(s=>[s.label,...s.terms].some(value=>normalize(value).includes(term))).map(s=>[item,s])):[];
+    const hits=term?catalog.flatMap(item=>item.sections.filter(s=>[s.label,...s.terms,...(s.coopTerms?.[coop]??[])].some(value=>normalize(value).includes(term))).map(s=>[item,s])):[];
     matches.replaceChildren();matches.hidden=!term||!hits.length;
     $('guideMatchStatus').textContent=term?(hits.length?'검색 결과 '+hits.length+'개':'검색 결과가 없습니다.'):'';
     $('guideMatchStatus').classList.toggle('erg-sr',!term||hits.length>0);

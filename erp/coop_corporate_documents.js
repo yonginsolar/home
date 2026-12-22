@@ -2,7 +2,10 @@
 (()=>{'use strict';
 const kinds={basic:'기본 법인 서류',certification:'인증·신고·면허',periodic:'정기·유효기간 서류',other:'기타'};
 const access={office_only:'사무국 전용',erp_shared:'임원·ERP 직원 공유'};
-const presets={'사업자등록증':'basic','협동조합 설립신고확인증':'basic','법인등기부등본':'basic','통장사본':'basic','SW사업자 신고확인증(SWIT)':'certification','납세증명서':'periodic'};
+const presets={'사업자등록증':'basic','협동조합 설립신고확인증':'basic','법인등기부등본':'basic','통장사본':'basic','납세증명서':'periodic'};
+const coopPresets=Object.freeze({
+ 'a4e65bb0-aa8e-4cef-a895-cd7865a67fef':{'SW사업자 신고확인증(SWIT)':'certification'}
+});
 const helpers={CoopDocumentZip:["/erp/coop_document_zip.js?v=cf-77933d381cbdcf932952c070b75cd159","sha384-e+6B1PmweZyRv6ZuISnpDqFVm/4AV1138vRio+5B1TYmA7WyUOeTdo9zfTe3w6Lq"],CoopRegistryPreviewSheets:["/erp/registry_preview_sheets_v1.js?v=cf-764d4ef7190cddc42c17753c43a94993","sha384-4KfEQytWXa+IddP9OMmsVwE7tSRsOS4AhDh+/U9PuHpNPUzhhZha66HRsXpwh4sA"]};
 const jobs={};
 function tool(name){
@@ -203,11 +206,12 @@ function open({root,db,coop,manager,valid,onDenied}){
   const m=modal(!d?'서류 등록':(renew?'갱신 · ':'수정 · ')+d.title),form=el('form','d-grid gap-3'),grid=el('div','corp-grid');
   const fields={};
   function input(k,label,type='text',options){
-   const wrap=el('label','d-grid gap-1',label);
+   const optional=['issuer','document_no','issued_on','valid_until','memo','change_note'].includes(k);
+   const wrap=el('label','d-grid gap-1',optional?label+' (선택사항)':label);
    const n=fields[k]=el(options?'select':type==='textarea'?'textarea':'input',options?'form-select':'form-control');n.name=k;
    if(options)for(const [key,label] of Object.entries(options))n.add(new Option(label,key));
    else if(type!=='textarea')n.type=type;
-   if(['title','category','file'].includes(k))n.required=true;
+   n.required=!optional;
    if(type==='file')n.accept='.pdf,.png,.jpg,.jpeg,.webp';
    else{if(type==='text'||type==='textarea')n.maxLength=k==='title'?180:2048;
     n.value=(old?.[k]??d?.[k]??n.value);}
@@ -215,7 +219,7 @@ function open({root,db,coop,manager,valid,onDenied}){
   }
   if(!d){
    const chips=el('div',row);
-   for(const [title,kind] of Object.entries(presets))chips.append(button(title,()=>{
+   for(const [title,kind] of Object.entries({...presets,...coopPresets[coop]}))chips.append(button(title,()=>{
     fields.title.value=title;fields.category.value=kind;fields.title.focus();
    }));
    form.append(chips);
