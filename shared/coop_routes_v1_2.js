@@ -142,6 +142,8 @@
   }
   const mobileEntries = Object.freeze([
     ["btnApproval","전자결재","/erp/approval"],
+    ["btnCoopSettings","조합 기본 설정","/erp/admin_employee?section=settings"],
+    ["btnInitialSetup","초기 설정","/erp/initial_setup"],
     ["btnSignature","전자서명","/minutes/minutes_sign?erpWorkspace=signature"],
     ["btnDocuments","문서함","/minutes/minutes_view?erpWorkspace=documents"],
     ["btnMypage","마이페이지","/erp/mypage"],
@@ -165,6 +167,8 @@
       if(!entry||!candidate||!global.location?.origin)return null;
       const actual=cleanTask(candidate,new URL('/erp/',global.location.origin).href);
       if(actual===entry.href)return entry;
+      if(id==='btnCoopSettings'&&actual===mobileById.get('btnInitialSetup').href)
+        return {...entry,href:actual};
       if(id===rosterEntry.id&&actual===rosterEntry.href)return rosterEntry;
       const desktop= id==='btnMemberAdmin' ? '/erp/admin_member?scope=member_admin&tab=dashboard' : '';
       return actual&&actual===desktop?entry:null;

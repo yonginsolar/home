@@ -15,7 +15,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.232 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.233 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=1.0.4" integrity="sha384-6DpW6FTzogV3gdNlhWCLmrDwTAMZX5lO8YeyDWLLFTigts2OUzEFBi4zJz86NfR6" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -57,7 +57,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
 <script src="annual_settings.js?v=1.3.1"></script>
 <script src="coop_settings_view.js?v=1.0.5" integrity="sha384-YJ0I7EokeVh/wxnVI9xeXlGkSlTnffIiuA6ING2yj5yIh2ZJn6UfyZdIKKVj3GcS" crossorigin="anonymous"></script>
 <script src="initial_setup_access.js?v=1.1.8"></script>
-<script src="initial_setup_employee.js?v=1.0.1"></script>
+<script src="/erp/initial_setup_employee.js?v=cf-bc4555b717a59d0e5400f8de1327850d" integrity="sha384-/sHqXb1YGhzKYpdCTRn9azhzwIxq3kdJcQE8ayEMFnmWQB8F97sHvoZUq4gpGPAx" crossorigin="anonymous"></script>
 <script src="permission_help.js?v=1.1.0" integrity="sha384-yjyPPd59naYCk3fYI09YscfeIbmuLEdbNWsPdJKhtnq5lThPR3IkJz7OvUWp7YWS" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="permission_settings.css?v=2.0.0" integrity="sha384-1nMBNuavsOQUfDCEgo+LgQq89GjZxvapMO8zFGumo3PW/CHW+Qq8klr2prgLJP0v" crossorigin="anonymous">
   <style>
@@ -4223,7 +4223,7 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
     }
     if (window.ERPEmployeeSettingsView.isPage) await showCoopBasicFirst();
     else {
-        void window.ERPInitialSetupEmployee.attach(_supabase);
+        void window.ERPInitialSetupEmployee.attach(_supabase,hrRuntimeGate.runtime);
         const roster = loadList();
         void loadEmployeeCompanyEntry();
         setHrBootStateReady();

@@ -22,7 +22,32 @@
     btnVillageEnergy: ['발전 정산', '수익 배분'], btnSunVillageDemo: ['마을 관리'], btnPlatform: ['조합 추가', '조합 운영']
   });
   // Aliases describe a menu; they never add an action or replace an authenticated label.
-  const menuAliases = (id, label) => id === 'btnAdmin' && label === '마을 기본정보' ? ['마을', '기본정보'] : aliases[id] || [];
+  function menuAliases(id,label,runtime) {
+    const rights=new Set(runtime?.effective_permissions||[]);
+    const base=new Set(runtime?.base_effective_permissions||rights);
+    const has=key=>rights.has(key)&&base.has(key);
+    const tags=aliases[id]||[];
+    if(id==='btnAdmin'&&label==='마을 기본정보')return ['마을','기본정보'];
+    if(id==='btnEducationParticipants'){
+      const roster=['강사','출연자','강사·출연자 관리','강사 명부','강사 등록'];
+      if(label==='강사·출연자 관리')return roster;
+      if(runtime?.modules?.education!==false&&(has('education.manage')||has('member.admin')))return [...tags,...roster];
+    }
+    if(id==='btnApproval'&&has('approval.submit')&&!window.ExpoRuntimeBridge)return [...tags,'행사 추가 휴가','행사 참여 직원 추가 휴가'];
+    if(id==='btnCoopSettings'&&runtime?.runtime_profile!=='site_member'&&runtime?.modules?.hr!==false&&has('hr.admin'))
+      return [...tags.filter(t=>t!=='초기설정'),'AI 연결','경영 지원 대시보드','경영 통계','통계','시스템·외부 연동'];
+    if(id==='btnInitialSetup')return ['조합 초기 설정'];
+    if(id==='btnDocuments'||id==='btnGovernanceHub'){
+      const terms=[...tags];
+      if(runtime?.modules?.documents!==false&&(has('member.admin')||has('mypage.view')
+        ||(runtime?.runtime_profile==='site_member'&&runtime?.module_access?.member_admin===true)))
+        terms.push('조합 서류·확인증','조합 서류','확인증');
+      if(id==='btnGovernanceHub'&&runtime?.modules?.minutes!==false&&['minutes.manage','member.admin','site.admin'].some(has))
+        terms.push('서명 열람본 점검');
+      return terms;
+    }
+    return tags;
+  }
   const bookletRoute=window.CoopRoutes?.meeting({hash:'#assembly-booklet'})||'/minutes/meeting_workspace#assembly-booklet';
   const canUseBooklet=runtime=>!!runtime?.coop_id&&runtime.is_active!==false&&runtime.modules?.minutes!==false
     && ['minutes.manage','member.admin','site.admin'].some(key=>

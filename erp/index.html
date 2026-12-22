@@ -22,11 +22,11 @@
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
-  <script src="/shared/coop_routes_v1_2.js?v=cf-2ad160952edf1adcd82bf23c527caf15" integrity="sha384-8ffWWH+pC5cCrc98a1VLen8Ui2S1aUaJkJfrcWJgLEEoUmI2v9LjZA8WVtufj3gu" crossorigin="anonymous"></script>
+  <script src="/shared/coop_routes_v1_2.js?v=cf-16c23e04d2f7f7c889bffe20762efb35" integrity="sha384-LvI2nX4KNThHxqVPAW3nyNJLpE/RjuM7FrOJBpG7KiQSWFt3FC1YH5kRNIMeGExw" crossorigin="anonymous"></script>
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.14 | index.html');</script>
+  <script>console.log('[Version] v1.1.15 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-3470107fb453c31b9f59e90e8c4cd14b" integrity="sha384-j8+PG23X5WmHbNmqj7K2qO4DkMgt3ar+0tssYpoa8PagdVFc73MlYSSNWwVAQ0XR" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-a2d0297dec97a2473c2644ef1e4f2ba3" integrity="sha384-+zDCL4ihk5Y/SSPpRJ940JBiNjaBc7oAklOjJJrhjb+lk9lSzvruqs4SGxt3G31q" crossorigin="anonymous" defer></script>
@@ -210,8 +210,8 @@
   <link rel="stylesheet" href="/erp/erp_palette.css?v=cf-ff307877fc1424e0697d89ed3890428b" integrity="sha384-Q4SLjWvt6mfxBkeAZ7tJM0NA2HVAOsGJKBHupNsyjJ943mTY5sSRiDPFS8WQSY3j" crossorigin="anonymous" data-erp-palette-style>
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <script src="/erp/workspace_feature_tabs_v1_3.js?v=cf-9bac9e4ee2cca9c0eb86ff1e2647e214" integrity="sha384-WqkB31KqEaJelgOTNqwyOBTUsS5Q3lNSfA2S83LBxLwhWdFK7rWk5vV+AN7NwM8U" crossorigin="anonymous" defer></script>
-  <script src="/erp/workspace_nav_landing_mobile_v1.js?v=cf-b36a38584cafc44d6f8f2940e2c8a34e" defer integrity="sha384-gus4ZJo9Lw6CkiKGVZfhBRSBfsVbJORIbk9HDtWsEb/z1SUVA1NjN4GRqaIyAvKK" crossorigin="anonymous"></script>
-  <script src="/erp/workspace_search_mobile_v1.js?v=cf-9d4ec1d9550aacb5160c44e8acc593b9" integrity="sha384-TFfIa5Q/taX+r5TjKjoFAX0j/I4JgdWWZyCGGOVW9MeB34LTzdz2cTzaNqW07d2g" crossorigin="anonymous" defer></script>
+  <script src="/erp/workspace_nav_landing_mobile_v1.js?v=cf-65767bcba8977cdac173956e6dc14b06" defer integrity="sha384-w/3HS1BHlxS+u43HtDO5t48HmbJiyLTJ79NOdmhe0kJDut1VsDiwWejYa1dVXha3" crossorigin="anonymous"></script>
+  <script src="/erp/workspace_search_mobile_v1.js?v=cf-dd986328c72ddb45594d262290f5afef" integrity="sha384-bFJsi7Rl6ORAz8W+emn77hx6nfjLqj5JMclCJ38G2kmxhMOkovsMzFpSQpe6CCP4" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/entry_home_v1.css?v=cf-a39edad123b0a26e8b4d8306c4bc60b5" integrity="sha384-A7iccvkdkh8lpv03Z/yFE4ARVO0r9c9n2OZbWXxB5kRnUAZzM04u7yrHQYS9GKpQ" crossorigin="anonymous">
 
 
@@ -3218,6 +3218,7 @@ function applyMenuPermissions(user, runtime, menus) {
             const entry = document.getElementById(id);
             const getRoute = () => window.ErpWorkspace?.[routeName]?.(runtime);
             if (!entry || !getRoute()) continue;
+            entry.toggleAttribute('data-mobile-task',!!landingMobile?.forRoute(id,getRoute()));
             entry.classList.remove('hidden');
             entry.onclick = () => {
                 const currentRoute = getRoute();
@@ -3544,7 +3545,7 @@ function updateLandingFeatureSearch() {
                 .map(button => {
                     const label = (button.id!=='btnEducationParticipants'&&landingNarrowScreen.matches&&landingMobile?.get(button.id)?.label
                         || button.querySelector('strong')?.textContent || button.textContent).trim();
-                    return {key:button.id+':'+label, menuId:button.id, label, aliases:search.menuAliases(button.id,label), run:() => {
+                    return {key:button.id+':'+label, menuId:button.id, label, aliases:search.menuAliases(button.id,label,coopRuntime), run:() => {
                         if(available(button))button.click();
                     }};
                 });

@@ -1,17 +1,19 @@
-/* v1.0.1 — Refresh only delegation metadata on an authorized HR return. */
+/* v1.0.2 — Reuse the authorized HR runtime; fall back only for absent setup metadata. */
 (function(root){
  'use strict';
  async function status(client){const {data,error}=await client.rpc('erp_initial_setup_status');if(error)throw error;return data;}
  async function refresh(client,runtime){
   const box=document.getElementById('employeeInitialSetupAccess');
   if(!box)return;
-  try{const s=runtime?.initial_setup||await status(client);box.hidden=s.can_manage!==true;
+  try{
+   const setup=runtime?.initial_setup;
+   const s=typeof setup?.can_manage==='boolean'?setup:await status(client);
+   box.hidden=s.can_manage!==true;
    if(s.can_manage){const controller=root.ERPInitialSetupAccess.mount(client,box);if(box.querySelector('details').open&&!controller.busy())await controller.refresh();}
    else box.setupController?.invalidate();
-   const link=document.getElementById('employeeSetupWorkLink');if(link)link.hidden=s.active!==true;
   }catch(_){box.setupController?.invalidate();box.hidden=true;}
  }
- const attach=client=>refresh(client);
+ const attach=refresh;
  const busy=()=>document.getElementById('employeeInitialSetupAccess')?.setupController?.busy()===true;
  async function boot(client){
   if(new URLSearchParams(location.search).get('section')!=='initial_setup')return false;

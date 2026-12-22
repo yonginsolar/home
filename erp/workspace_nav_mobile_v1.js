@@ -540,7 +540,7 @@
     const menuLinks = [...list.querySelectorAll('.erp-workspace-link')].filter(canSearch);
     const entries = menuLinks.map(link => ({
       key:'menu:'+link.dataset.menuId+':'+link.href, menuId:link.dataset.menuId, label:link.title,
-      aliases:window.ErpWorkspaceSearch.menuAliases(link.dataset.menuId,link.title), run:() => link.click()
+      aliases:window.ErpWorkspaceSearch.menuAliases(link.dataset.menuId,link.title,setupMenuRuntime(state.runtime)), run:() => link.click()
     }));
     const search=window.ErpWorkspaceSearch;
     if(mobile)return {owner:generation,entries};
