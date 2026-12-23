@@ -10148,6 +10148,7 @@ async function updateExistingFundRecoveryHint(){
     }catch(_){/* Only render buttons after verifying the local intent scope. */}
 }
 function existingFundMessage(outcome){
+    if(outcome.error?.message==='CAPITAL_ACCOUNTING_UNDO_REQUIRED')return '회계에서 출자금 전표 연동을 먼저 취소한 뒤 삭제해 주세요.';
     if(outcome.state==='processing')return '이전 요청을 처리 중입니다. 잠시 뒤 결과를 확인해 주세요.';
     if(outcome.state==='not_received')return '이전 요청은 접수되지 않았습니다. 내용을 확인한 뒤 다시 처리할 수 있습니다.';
     if(outcome.error?.message==='MEMBER_FUND_NOT_FOUND')return '이 내역이 이미 변경되었거나 없어졌습니다. 최신 목록을 확인해 주세요.';
@@ -13458,6 +13459,8 @@ async function loadMemberFunds(uuid, textId, reset=false) {
 // [최종] 자금 내역 삭제 함수
 async function deleteFundData() {
     const state=memberFundState;
+    if(state?.type==='capital' && state.source?.status==='전표완료' && activeNewCapitalEditor(state))
+        return myAlert('회계에서 출자금 전표 연동을 먼저 취소한 뒤 삭제해 주세요.','warning');
     if(!activeNewCapitalEditor(state)||state.busy||state.uncertain||!ordinaryExistingFund(state)
         ||!state.existingReceipt||state.existingReceipt.read().entry||state.existingReceipt.read().blocked)return;
     const before=JSON.stringify(memberFundSnapshot());
@@ -13621,6 +13624,12 @@ function openCapitalNotificationPrompt(context, onComplete, registration = null)
 
 function getCapitalNotificationOutcomeMessage(result) {
     const outcome = String(result?.outcome || '').trim();
+    if (outcome === 'accepted' && result?.channel === 'telegram')
+        return {message:'텔레그램 알림 발송이 접수되었습니다.',type:'success'};
+    if (outcome === 'already_accepted')
+        return {message:'이미 발송 접수된 알림입니다.',type:'success'};
+    if (outcome === 'disabled')
+        return {message:'이 조합의 출자 알림이 꺼져 있습니다.',type:'warning'};
     const label = result?.notificationKind === 'membership_complete'
         ? '조합원 가입 완료 알림톡'
         : '출자금 반영 알림톡';
@@ -13670,17 +13679,18 @@ async function sendApprovedExtraCapitalNotification(capitalId) {
         if (data?.accepted === true) {
             return {
                 outcome: 'accepted',
-                message: '출자금 반영 알림톡 발송이 접수되었습니다.',
+                message: data.channel==='telegram'?'출자금 반영 텔레그램 알림 발송이 접수되었습니다.':'출자금 반영 알림톡 발송이 접수되었습니다.',
                 type: 'success'
             };
         }
 
         const skipped = String(data?.skipped || '').trim();
         const deliveryStatus = String(data?.delivery_status || '').trim();
-        if (skipped === 'already_attempted' && deliveryStatus === 'accepted') {
+        if (skipped === 'notification_disabled') return {outcome:'disabled',message:'',type:'success'};
+        if ((skipped === 'already_attempted' && deliveryStatus === 'accepted') || deliveryStatus==='already_attempted') {
             return {
-                outcome: 'accepted',
-                message: '출자금 반영 알림톡은 이미 발송 접수되었습니다.',
+                outcome: 'already_attempted',
+                message: deliveryStatus==='accepted'?'출자금 반영 알림은 이미 발송 접수되었습니다.':'이미 요청된 알림입니다. 출자금 내역에서 처리 상태를 확인해 주세요.',
                 type: 'success'
             };
         }
@@ -13771,15 +13781,20 @@ async function sendCapitalReflectionNotification() {
 
         if (data?.accepted === true) {
             setCapitalNotificationSending(false);
-            completeCapitalNotificationPrompt({ outcome: 'accepted' });
+            completeCapitalNotificationPrompt({ outcome: 'accepted',channel:data.channel });
             return;
         }
 
         const skipped = String(data?.skipped || '').trim();
         const deliveryStatus = String(data?.delivery_status || '').trim();
+        if (skipped==='notification_disabled' || deliveryStatus==='already_attempted') {
+            setCapitalNotificationSending(false);
+            completeCapitalNotificationPrompt({outcome:skipped==='notification_disabled'?'disabled':'processing'});
+            return;
+        }
         if (skipped === 'already_attempted' && ['accepted', 'processing', 'unknown'].includes(deliveryStatus)) {
             setCapitalNotificationSending(false);
-            completeCapitalNotificationPrompt({ outcome: deliveryStatus });
+            completeCapitalNotificationPrompt({ outcome: deliveryStatus==='accepted'?'already_accepted':deliveryStatus });
             return;
         }
         if (skipped === 'template_not_sendable') {
