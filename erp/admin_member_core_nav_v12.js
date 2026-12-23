@@ -493,6 +493,7 @@ async function openMemberCertificateSettingsModal(focus) {
 } // End of openMemberCertificateSettingsModal
 
 async function saveMemberCertificateSettings() {
+    if (!document.getElementById('member-certificate-share-unit').reportValidity()) return;
     if (!isAdminMemberSiteProfile() || !canManageAssignedSettings || memberOrgSettingsSaving) return;
     let coopId,auth;
     try{coopId=String(await getAdminMemberCoopId()||'').trim();auth=await _supabase.auth.getUser();}
@@ -7660,6 +7661,7 @@ async function saveBadge() {
     const visible = () => owner && owner===badgeConditionOwner() && revision===badgeConditionRevision && badgeControl('badgeModal').classList.contains('show');
     let intentKey, conditionPayload;
     if (conditional) {
+        if (!document.getElementById('bg-capital-min').reportValidity()) return;
         const min = paidCapitalBadgeAmount(badgeControl('bg-capital-min').value);
         if (!min || badgeConditionPreview?.revision!==revision || badgeConditionPreview.amount!==min || badgeConditionPreview.owner!==owner || !visible())
             return myAlert('납입 출자금 기준과 대상 인원을 먼저 확인해 주세요.','warning');
@@ -16364,6 +16366,7 @@ async function openWithdrawalDeemedDividendTaxFromApplication(withdrawalId) {
 }
 
 async function submitWithdrawalDeemedDividendTaxReview() {
+    if (document.querySelector('#withdrawalDeemedDividendIncomeTax:invalid,#withdrawalDeemedDividendLocalTax:invalid')?.reportValidity() === false) return;
     const refreshOwner = memberDetailOwner();
     const withdrawalId = Number(document.getElementById('withdrawalDeemedDividendTaxId')?.value || 0);
     const note = String(document.getElementById('withdrawalDeemedDividendTaxNote')?.value || '').trim();
@@ -17707,6 +17710,7 @@ async function submitDonationGrant() {
         || !modal?.classList.contains('show') || !document.getElementById('tab-don-single')?.classList.contains('active'))return;
     const memberId = document.getElementById('dn-member-id').value.trim();
     const memberName = document.getElementById('dn-member-name').value.trim();
+    if (!document.getElementById('dn-amount').reportValidity()) return;
     const amount = Number(ERPNumberInput.raw(document.getElementById('dn-amount').value));
     const donationDate = document.getElementById('dn-date').value;
     const method = normalizeDonationMethod(document.getElementById('dn-method').value);
@@ -18036,6 +18040,7 @@ function openDividendModal() {
 // 4. 이용고배당 지급 실행 (RPC)
 async function submitDividendGrant() {
     const textId = document.getElementById('dv-member-id').value.trim();
+    if (!document.getElementById('dv-amount').reportValidity()) return;
     const amount = Number(ERPNumberInput.raw(document.getElementById('dv-amount').value));
     const reason = document.getElementById('dv-reason').value.trim();
 

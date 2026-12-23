@@ -33,9 +33,9 @@
         integrity: 'sha384-2A+EdrQYYHA+4VzXhof4d1jDP8W/nXmpUIzUhfr46H+obTX7LTOzPTDQOCv/9JZo'
     });
     const memberBankImport=Object.freeze({src:new URL('member_bank_import.js?v=cf-6712bd9f98b94bfce8c49d52af239f23',document.baseURI).href,integrity:'sha384-vyICIuixncW6jWJwgz3fDAXxF9VI2HkEPPkOyCwkw8ZH6iu52S23d3+Ii9dIUNwJ'});
-    const badgeWorkbench=Object.freeze({src:new URL('admin_badge_workbench_v11.js?v=1.1.0',document.baseURI).href,integrity:'sha384-OW8NPuF/R4f5eOKW/7GRqYb6nSVhqPJnusuOs7et29uK3rz1HBlGzZaP3Ns1JQyB'});
-    const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v162.js?v=cf-e9fe813fec2be5980fbddba94207eddd',document.baseURI).href,integrity:'sha384-qdziJsni1lzngaqdVhfQ9FS+RBE0GtecwCrvBmoCLaT3L0BxeIPZWbBK1WnT+IR/'});
-    const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v131.js?v=cf-efb17079ff7953c973e124b7f20da366',document.baseURI).href,integrity:'sha384-wCxx/9m06J6jbb685E2FKdGpa6iH2V7vopMw00Z+NxjaTyD+rgEDhpF9HJQ/jfpY'});
+    const badgeWorkbench=Object.freeze({src:new URL('admin_badge_workbench_v12.js?v=cf-ec4d2e2c9661f63204e80c46eb82a9b9',document.baseURI).href,integrity:'sha384-WotNhshT1PnEoVhXs1XCs7SikBhyeLatlHz/4H7H+Jp/kfpOBhak9yv10NRq7UbC'});
+    const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v163.js?v=cf-c4296523fa677fb6bccbc7365b87429a',document.baseURI).href,integrity:'sha384-IjxlBk2AoMcxxp4ZzzpVM1YG1EiuHvaz5S08ffI8YBKezpWb6Wk3GFX0owFp89aK'});
+    const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v132.js?v=cf-fbc56c44225d26c05b4cfa3a2ebe70a7',document.baseURI).href,integrity:'sha384-PP52iHOoGqkdfNyvzTs0wHY+Rb5KsoWxShMm4qTeK2kE1QQ7MZFGlikBZZCpCPtC'});
     const badgeSuggestions=Object.freeze({src:new URL('admin_badge_suggestions_v100.js?v=1.0.0',document.baseURI).href,integrity:'sha384-D8Yb9XVh+9t1u8KSAbL+LLwrpV0O33GyP7m900fkHqxgMDQx/96eralOi3EQrXSI'});
     const referralDetail=Object.freeze({src:new URL('member_referral_detail_v11.js?v=1.1.0',document.baseURI).href,integrity:'sha384-0U/J9MyKkzkbkoDKzddMSkA7u1iNNvwtzebwefjHIb3Lik97fr6/jtiaYXogNvOw'});
     const hcrecReferral=Object.freeze({src:new URL('member_referral_workspace_platform_v1.js?v=1',document.baseURI).href,
@@ -123,7 +123,7 @@
       ],
       "capital": [
         "member_admission_policy.js",
-        "member_capital_settings.js"
+        "member_capital_settings_v2.js"
       ],
       "corporate": [
         "corporate_number_input.js"
@@ -161,7 +161,7 @@
         "child_direct_admin.js":{src:new URL("../shared/child_direct_admin_v112.js?v=cf-72a7adc42a7aa86647a1f54ba79af7fd",document.baseURI).href,integrity:"sha384-SFgrAqJbkJxoNHvw1+KTch9cg0VI0qHdkb2DDPU+r7/cxmqqXJQqeitefUoJycE1",loaded:true},
         "guardian-admin.js":{src:new URL("../shared/guardian-admin_v102.js?v=cf-5f6dd64799a4be4db20e33779f7d27e7",document.baseURI).href,integrity:"sha384-jFt8emIdMSIWhUGBSAPCvY8EIU4wrEY2GwbLV5qSDkHzezwkyKPBEFVtjpxiWpyU",loaded:true},
         "member_sms_export.js":{src:new URL("member_sms_export.js?v=1.0.0",document.baseURI).href,integrity:"sha384-kXLOfUcIafa20aVK9dsCB8wLGvkgaP05naD1tg/3qDtj+u3f/MHtlvgeOUmNChHQ",loaded:true},
-        "member_capital_settings.js":{src:new URL("member_capital_settings.js?v=cf-86f7233549e06dc77376c34f5440ac58",document.baseURI).href,integrity:"sha384-ShBwX3mN4iV5bPDLTWoofzzeUR5r+qy1I+mCVLCBIabkwjuogt+aZMYxQnv00MPp",loaded:true},
+        "member_capital_settings_v2.js":{src:new URL("member_capital_settings_v2.js?v=cf-1b8d0932cdc0411ee4a114de780c32b1",document.baseURI).href,integrity:"sha384-UGhVo9Ace7XE/7JZzOLy9VfMFEZeXYysRP8Bd6G4ZC5caQAO02GszlJFI4ovDxSp",loaded:true},
         "corporate_number_input.js":{src:new URL("/erp/corporate_number_input.js?v=20261114-registry-2",document.baseURI).href,integrity:"sha384-/UVCDxd+ZB9pae+tQdWiaX6joFu56Z8p58bQ3VP2yzzZHN6VUBgWIu2f+/itVwaQ",loaded:true},
         "member_export_pin.js":{src:new URL("member_export_pin.js?v=cf-2faeaf35e29884e69c5e6c77aadcd47d",document.baseURI).href,integrity:"sha384-NnIaYN2c6fJ4PF/adoepU+OzkkKqZ6xWovKqGKN60t+14dZlwV5g87RckhY9mLwe",loaded:true},
         "referral_admin_legacy_adapter_v1.js":{src:new URL("referral_admin_legacy_adapter_v1.js?v=1",document.baseURI).href,integrity:"sha384-V3Fb452YgwVg7ZlgVNvkOPfgSUs74zdJYJrVF2+kRuK14RFzQzCED7nJExCS+fVH",loaded:true},

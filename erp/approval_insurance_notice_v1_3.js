@@ -266,6 +266,7 @@
   }
   async function commit(){
    if(!opened||sourceView||!scope()||current?.key!==scope()||busy||previewing||confirming||!current.ack||!validValues())return;
+   if(review.querySelector('input[data-number-group]:invalid')?.reportValidity()===false)return;
    if(getFingerprint()!==baseline){current.ack=false;notice('결재 입력이 바뀌었습니다. 창을 닫고 현재 내용을 확인한 뒤 다시 열어 주세요.');sync();return;}
    const s=current,ticket=epoch,fp=baseline,page=s.attachmentPage,snapshot=JSON.stringify([s.values,s.month,page]),values={...s.values,insuranceBillingMonth:s.month};busy=true;activeTask='attachment';sync();notice('첨부할 한 쪽을 PDF로 준비하고 있습니다…');
    try{

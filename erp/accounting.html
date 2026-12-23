@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.276 | 결산 증빙 검토 및 미입력 분리 -->
+<!-- Version: v1.0.277 | 금액 입력 오류 시 저장 차단 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,14 +201,14 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.276 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.277 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo_v2.js?v=cf-05744b6c76d81753e8e29a77bf7420ce" integrity="sha384-WJuXMl6CUekJzlUl3lMjDa2g0ejgjq/QyMS/SEHU3y+3N5jU7PeAFydrFKPPGecM" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_withholding_payment_v1.js?v=cf-f095e66e7fac8171200584425bdc4719" integrity="sha384-J/bAez/DNsLghCE+7r4TYrV76Qby+AoFkoXnNlN+I4RA5TiW7P/RfwFKCpibfR73" crossorigin="anonymous"></script>
+  <script src="workflow_assets_withholding_payment_v1.js?v=cf-bbd5c00e294613c5d7735bca59081e16" integrity="sha384-zDPhfntGPwdezACYTiyW2fFx9eO9Caplu8wrOJU37NKyZloR4TFaQ7KyRRkhOUdR" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -5495,6 +5495,7 @@ function showDurunuriAllocationReview(message) {
 }
 
 function applyDurunuriTotalCalculator() {
+    if (document.querySelector('#durunuriTotalEmpSupport:invalid,#durunuriTotalBizSupport:invalid')?.reportValidity() === false) return;
     if (!currentDurunuriSupportList() || durunuriSavePending) return;
     const rows = Array.isArray(durunuriSupportRowsCache) ? durunuriSupportRowsCache : [];
     if (rows.length === 0) return showAlert('알림', '먼저 목록을 불러오세요.');
@@ -5514,6 +5515,7 @@ function applyDurunuriTotalCalculator() {
 }
 
 function applyDurunuriInvoiceCalculator() {
+    if (document.querySelector('#durunuriInvoicePensionSupport:invalid,#durunuriInvoiceUnemploymentSupport:invalid,#durunuriInvoiceStabilitySupport:invalid')?.reportValidity() === false) return;
     if (!currentDurunuriSupportList() || durunuriSavePending) return;
     const rows = Array.isArray(durunuriSupportRowsCache) ? durunuriSupportRowsCache : [];
     if (rows.length === 0) return showAlert('알림', '먼저 목록을 불러오세요.');
@@ -5760,6 +5762,7 @@ async function saveDurunuriSupportRows() {
     if (!canPerform('accounting.edit')) return showAlert('수정 권한이 없습니다.');
     if (durunuriSavePending) return;
     if(hasPendingApprovalFollowup())return checkDurunuriSaveResult();
+    if (document.querySelector('#durunuriSupportBody input[data-number-group]:invalid')?.reportValidity() === false) return;
     const list = currentDurunuriSupportList();
     if (!list || list.needsRefresh) return showAlert('알림', '선택한 귀속월의 목록을 다시 불러와 주세요.');
     if (durunuriAllocationNeedsReview) return showDurunuriAllocationReview('이전 입력은 그대로 두었습니다. 고지서 금액을 확인한 뒤 다시 계산하거나 목록을 다시 불러오세요.');
@@ -8367,6 +8370,7 @@ function saveAssetInventoryReview(approvalId,grossAmount) {
     if(!accountingReviewReady('asset',approvalId))return showAlert('목록 다시 확인','자산과 재고를 다시 확인한 뒤 진행해 주세요.');
     if(assetReviewBusy.has(String(approvalId)))return;
     const evidence = String(document.getElementById(`assetEvidence-${approvalId}`)?.value || '');
+    if (!document.getElementById(`assetVat-${approvalId}`)?.reportValidity()) return;
     const rawVat = String(ERPNumberInput.raw(document.getElementById(`assetVat-${approvalId}`)?.value || '')).trim();
     const vat = Number(rawVat);
     if (!evidence) return showAlert('증빙·공제 여부를 선택해 주세요.');
@@ -8968,6 +8972,7 @@ async function submitCardCashback() {
     if(!accountingReadScopeCurrent(scope)||accountingCardDrafts.get('cardCashbackModal')?.busy)return;
     const prior=cashbackResultState(scope.identity);
     if(prior.entry||prior.blocked)return checkCashbackSaveResult(scope);
+    if (!document.getElementById('cashbackAmount').reportValidity()) return;
     const fDate = String(document.getElementById('cashbackDate')?.value || '').trim();
     const amount = Math.round(Number(ERPNumberInput.raw(document.getElementById('cashbackAmount')?.value) || 0));
     const cardAlias = String(document.getElementById('cashbackCardSelect')?.value || '').trim();
@@ -9870,6 +9875,7 @@ async function submitPrepayDeduction() {
     const scope=accountingLedgerScope('prepay');
     if(!accountingReadScopeCurrent(scope))return;
     const field=id=>document.getElementById(id);
+    if (!field('prepaySupply').reportValidity() || (field('prepayVatToggle').checked && !field('prepayVat').reportValidity())) return;
     const net=Number(ERPNumberInput.raw(field('prepaySupply').value)||0);
     const vat=Number(ERPNumberInput.raw(field('prepayVat').value)||0);
     const tax=field('prepayVatToggle').checked,vendor=getSelectedPrepayVendor();
@@ -10148,6 +10154,7 @@ function submitAccountingVendorIntake(kind) {
     const vendor=prepay?getSelectedPrepayVendor():getSelectedReceivableVendor();
     const readAmount=id=>String(ERPNumberInput.raw(field(id).value)||'0');
     const tax=!prepay&&field('receivableVatToggle').checked;
+    if (!field(prepay?'prepayInAmount':'receivableSupply').reportValidity() || (tax && !field('receivableVat').reportValidity())) return;
     const args={vendor,date:field(group+'InDate').value,memo:field(group+'InDesc').value,project:field('projectSelect').value||'본사',
         amount:readAmount(prepay?'prepayInAmount':'receivableSupply')};
     if(!prepay)Object.assign(args,{tax,vat:tax?readAmount('receivableVat'):'0',account:getReceivableIncomeAccount(),
@@ -10179,6 +10186,7 @@ async function submitReceivableCollection() {
     const scope=accountingLedgerScope('receivable');
     if(!accountingReadScopeCurrent(scope))return;
     const field=id=>document.getElementById(id),vendor=getSelectedReceivableVendor();
+    if (!document.getElementById('receivableOutAmount').reportValidity()) return;
     const payload={vendor,date:field('receivableOutDate').value,
         amount:ERPNumberInput.raw(field('receivableOutAmount').value)||'0',memo:field('receivableOutDesc').value,
         project:field('projectSelect').value||'본사',expected:String(receivableCache.balances[vendor]?.balance??0)};
@@ -10356,6 +10364,7 @@ function readAccountingEntryForm() {
 
 async function handleFormSubmit(e) {
     e.preventDefault();
+    if (document.querySelector('#erpForm input[data-number-group]:invalid')?.reportValidity() === false) return;
     if(!canPerform('accounting.edit'))return showAlert('수정 권한이 없습니다.');
     const scope=accountingLedgerScope('entry');
     const current=()=>accountingReadScopeCurrent(scope);
@@ -11068,6 +11077,7 @@ function handleClosingLegalInputChange() {
 
 let closingConfirmationBusy=false;
 async function runClosingFromModal() {
+    if (document.querySelector('#closingModal input[data-number-group]:invalid')?.reportValidity() === false) return;
     if(closingConfirmationBusy)return;
     if(!canPerform('accounting.edit'))return showAlert('수정 권한이 없습니다.');
     if (!closingPreparedScope || !accountingReadScopeCurrent(closingPreparedScope) || accountingReadTasks.has('closing')) await refreshClosingContext();

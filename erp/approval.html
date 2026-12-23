@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.228 | 결재 이력 다운로드 개인정보 보호 -->
+<!-- Version: v1.2.231 | 금액 입력 오류 시 저장 차단 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.230 | approval.html');</script>
+  <script>console.log('[Version] v1.2.231 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -5104,12 +5104,20 @@ async function checkApprovalDraftSaveResult(scope) {
         }
     }
 }
+function reportApprovalDraftAmounts() {
+    const form=document.getElementById('draftForm');
+    const fields=Array.from(form.querySelectorAll('input[data-number-group]'))
+        .filter(field=>!field.closest('[hidden],.hidden,.d-none') && field.getClientRects().length);
+    return fields.every(field=>field.validity.valueMissing || field.reportValidity());
+}
+
 async function saveApprovalDraft() {
     if(approvalDraftSaving||approvalDraftResultReading||approvalDraftLoadIntent?.reading||approvalSubmitAttempt)return;
     const scope=approvalDraftScope();
     if(!scope||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
     if(getApprovalDraftPendingReceipt(scope))return checkApprovalDraftSaveResult(scope);
     if(!approvalDraftTypeChosen())return;
+    if(!reportApprovalDraftAmounts())return;
     if(getApprovalDraftAttachmentRemoval())return showAlert('첨부 처리 결과를 먼저 확인해 주세요. 현재 입력은 유지됩니다.');
     if(getCurrentDraftMainType()===CoopPermissionRequest.TYPE)return showAlert('권한 받을 사람·업무 권한을 선택하고 기존 결재선에서 결재자를 지정한 뒤 상신해 주세요.');
     if(!approvalProxyDraftMatches())return showAlert('기안 대상자를 다시 선택해 주세요.');
@@ -7742,7 +7750,7 @@ function loadApprovalInsuranceNoticeScript() {
     const ready = () => window.CoopInsuranceNotice?.version === '1.3.0';
     if (ready()) return Promise.resolve();
     if (!approvalInsuranceNoticeLoad) approvalInsuranceNoticeLoad = loadApprovalFeatureScript(
-        'approval_insurance_notice_v1_3.js', 'sha384-x5/6vg6+q38DmS9asr9tX4qpnPF6pnF6zOYa+3lNozwVZCWJlysIigvXbJIIFORk', ready
+        'approval_insurance_notice_v1_3.js?v=cf-b9151b803cf44ae18ea818dc4971a4f9', 'sha384-CnlJ2LBmXlgEJ7TBUwBUI6laewtnlWxunKKwjuVtJNrI2KEOfG71CLEh8AgxmGDT', ready
     ).finally(() => { approvalInsuranceNoticeLoad = null; });
     return approvalInsuranceNoticeLoad;
 }
@@ -17722,6 +17730,7 @@ async function openApprovalSubmitPreview() {
         initializeApprovalRelatedModals();
         if (approvalSubmitAttempt || window.frameElement?.hidden) return;
         if(approvalPhase2&&!approvalPhase2.shouldCompleteForm())return;
+        if(!reportApprovalDraftAmounts())return;
         if(promptOrdinaryExpenseTitle())return;
         if(!approvalDraftEntryReady()){void prepareApprovalDraftEntry();return showAlert('기안 설정을 확인하고 있습니다. 잠시 뒤 미리보기를 다시 눌러 주세요.');}
         if (!approvalProxyDraftMatches()) return showAlert('기안 대상자를 다시 선택해 주세요.');
@@ -19555,6 +19564,7 @@ async function handleDraftSubmit(e,recovery=null) {
     const pending=peekOrdinaryApprovalSubmission();
     if(recovery&&pending?.id!==recovery.id)return;
     if(!recovery&&pending)return checkOrdinaryApprovalSubmission();
+    if(!recovery&&!reportApprovalDraftAmounts())return;
     if(promptOrdinaryExpenseTitle())return;
     if(!approvalDraftEntryReady()){void prepareApprovalDraftEntry();return showAlert('기안 설정 확인 뒤 다시 눌러 주세요.');}
     if (!approvalProxyDraftMatches()) return showAlert('기안 대상자를 다시 선택해 주세요.');

@@ -95,7 +95,9 @@
  function proofs(publish){const out={};for(const g of Object.keys(groups)){const ref=snapshot.insurance_reference?.[g],values=groupValues(g);if(ref?.confirmed&&same(values,ref.values))continue;const checked=document.getElementById('annual-confirm-'+g).checked,note=document.getElementById('annual-proof-source-'+g).value;if(checked&&note.trim())out[g]={kind:'manual',values,source_note:note};else if(publish)throw Error('SETTINGS_INSURANCE_CONFIRMATION_REQUIRED');}return out;}
  async function save(kind){
   if(pending||reading||readFailed||!snapshot||owner()!==activeOwner||global.frameElement?.hidden)return;if(year<currentYear()&&!pastEdit)return status('과거 기준 수정 버튼을 먼저 눌러 주세요.',true);
-  const scope=kind==='tenant'?'tenant':'common';if(!editable(scope))return;const ctx=context(),op={};pending=op;lock();
+  const scope=kind==='tenant'?'tenant':'common';if(!editable(scope))return;
+  if(document.querySelector(`[data-annual-value][data-scope="${scope}"][data-number-group]:invalid`)?.reportValidity()===false)return;
+  const ctx=context(),op={};pending=op;lock();
   try{
    if(kind==='reference'){if(!await api.confirm('확정된 보험 요율과 적용 근거를 불러올까요?'))return;if(!isCurrent(ctx)||ctx.signature!==JSON.stringify(state()))return;for(const r of Object.values(snapshot.insurance_reference||{}))if(r.confirmed)for(const [k,v] of Object.entries(r.values))document.getElementById('annual-common-'+k).value=Number((v*100).toFixed(6));document.getElementById('annualSource').value=referenceNotes();for(const g of Object.keys(groups))document.getElementById('annual-confirm-'+g).checked=false;sync();status('확정 요율을 불러왔습니다. 확인 후 적용해 주세요.');return;}
    const values=collect(scope),source=document.getElementById('annualSource').value,confirmations=scope==='common'?proofs(kind==='common'):{};

@@ -1192,6 +1192,7 @@ function showContractInputErrors(error) {
 
 function validateContractEditorInputs(terms) {
   const workspace = document.getElementById('workspace');
+  if (workspace.querySelector('input[data-number-group]:invalid')?.reportValidity() === false) throw new Error('입력한 금액을 확인해 주세요.');
   workspace.querySelectorAll('[data-contract-error]').forEach(removeContractInputError);
   const fields = new Map();
   const addMissing = (field, message = '필수 항목입니다.') => {
