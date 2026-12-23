@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.326
+Version: v1.0.327
+Change: 2026-12-23 - 교육 QR의 가입 경로 확인, 포털 첫 진입 시 본인 프로필 중복 조회 제거.
 Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
 -->
 <html lang="ko">
@@ -37,7 +38,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.326 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.327 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -1630,7 +1631,7 @@ gtag('config', 'G-TR217L7JN9');
 <div id="educationQrChoiceGrid" class="education-qr-choice-grid hidden">
 <button type="button" class="btn btn-outline-success fw-bold" onclick="showEducationQrMode('quick')">조합원 간편 인증</button>
 <button type="button" class="btn btn-dark fw-bold" onclick="showEducationQrMode('login')">조합원 로그인 인증</button>
-<a class="btn btn-outline-primary fw-bold d-flex align-items-center justify-content-center" id="educationQrSignupLink" href="signup.html">조합원 가입</a>
+<a class="btn btn-outline-primary fw-bold d-flex align-items-center justify-content-center" id="educationQrSignupLink" aria-disabled="true">조합원 가입</a>
 <button type="button" class="btn btn-outline-secondary fw-bold" onclick="showEducationQrMode('guest')">교육만 기록</button>
 </div>
 
@@ -3091,7 +3092,7 @@ if(current()&&getRootMemberProfileId()&&state.member===getRootMemberProfileId())
 let portalIdentityClaim = null;
 let portalLoginMethods = null;
 const EXISTING_MEMBER_CONNECT_INTENT='member_existing_connect_intent_v1';
-let portalConnectIntent=false,portalSignupEntryPath='/signup';
+let portalConnectIntent=false,portalSignupEntryPath=null,retryPortalBranding=null;
 function existingMemberConnectRequested(){
  try{return portalConnectIntent||sessionStorage.getItem(EXISTING_MEMBER_CONNECT_INTENT)===location.hostname;}catch(_){return portalConnectIntent;}
 }
@@ -4540,13 +4541,35 @@ throw error;
 return result;
 } // End of callEducationIntegration
 
-function buildEducationQrSignupUrl() {
+function syncEducationSignupLink() {
+const link = document.getElementById('educationQrSignupLink');
+if (!link || educationQrContext?.status !== 'OPEN') return;
 const token = getPendingEducationQrToken();
-const url = new URL(portalSignupEntryPath, window.location.href);
-if (educationQrContext?.coop_code) url.searchParams.set('coop', educationQrContext.coop_code);
-if (token) url.searchParams.set('education_checkin', token);
-return url.toString();
-} // End of buildEducationQrSignupUrl
+const code = String(educationQrContext.coop_code || '').trim();
+const mismatch = portalPlatformContext && (!code || code !== portalPlatformContext.coop_code);
+link.removeAttribute('href');
+link.onclick = null;
+link.setAttribute('aria-disabled','true');
+link.classList.add('disabled');
+link.textContent = '조합원 가입';
+if (!token || mismatch) {
+link.textContent = '교육 조합의 QR을 확인해 주세요';
+return;
+}
+if (!portalSignupEntryPath && !retryPortalBranding) return;
+link.removeAttribute('aria-disabled');
+link.classList.remove('disabled');
+if (portalSignupEntryPath && code && code === portalPlatformContext?.coop_code) {
+const url = new URL(portalSignupEntryPath, location.origin);
+url.searchParams.set('coop', code);
+url.searchParams.set('education_checkin', token);
+link.href = url.href;
+} else if (retryPortalBranding) {
+link.textContent = '가입 설정 다시 확인';
+link.href = '#';
+link.onclick = e => { e.preventDefault(); retryPortalBranding?.(); };
+}
+}
 
 function showEducationQrMode(mode) {
 const quickForm = document.getElementById('educationQrQuickForm');
@@ -4628,8 +4651,7 @@ return;
 }
 
 if (choices) choices.classList.remove('hidden');
-const signupLink = document.getElementById('educationQrSignupLink');
-if (signupLink) signupLink.href = buildEducationQrSignupUrl();
+syncEducationSignupLink();
 showEducationQrMode('choices');
 } catch (error) {
 CoopSafeLog.error("education QR public context failed:", error?.message || error);
@@ -5877,7 +5899,7 @@ window.location.replace(destination);
 			syncSocialLinkButtons();
 
 		if (typeof loadManagedProfiles === 'function') {
-		const directory = loadManagedProfiles(rootMemberProfileId || user.id);
+		const directory = loadManagedProfiles(rootMemberProfileId || user.id, loaded);
 		if (handoff) await directory;
 		else void directory.catch(error => {
 		if (currentBoot()) CoopSafeLog.warn('Profile directory read failed:', error);
@@ -5935,7 +5957,7 @@ retryLoadRevision = portalProfileLoadRevision;
 ownsLoading = false; // The scoped dashboard read owns its loader; directory reads never own it.
 const loaded = await reading;
 if (currentRetry() && loaded?.ok && loaded.revision === portalProfileLoadRevision && loaded.actor === String(curAuth?.id || '')) {
-void loadManagedProfiles(getRootMemberProfileId() || user.id).catch(()=>{});
+void loadManagedProfiles(getRootMemberProfileId() || user.id, loaded).catch(()=>{});
 }
 return;
 }
@@ -7525,7 +7547,7 @@ if(error)throw error;
 const context=Array.isArray(data)?data[0]:data;
 if(!context?.coop_id || context.hostname !== getMembermanageBrandingHost())return null;
 if(!curAuth?.id){
- if(portalPlatformContext?.coop_id&&portalPlatformContext.coop_id!==context.coop_id){portalSignupEntryPath='/signup';resetPortalLinkState();}
+ if(portalPlatformContext?.coop_id&&portalPlatformContext.coop_id!==context.coop_id){portalSignupEntryPath=null;resetPortalLinkState();}
  portalPlatformContext=context;renderPortalProviders();
 }
 return context;
@@ -7535,9 +7557,17 @@ return portalPlatformRead;
 
 async function hydrateMembermanagePublicBranding(isCurrent=()=>true) {
 if (!_supabase) return currentMemberCoopName;
-const retry = () => { if(isCurrent()) window.CoopBusinessFooter?.unavailable(undefined, () => {
-if (isCurrent()) return hydrateMembermanagePublicBranding(isCurrent);
-}); };
+retryPortalBranding=null;
+syncEducationSignupLink();
+const retry = () => {
+if (!isCurrent()) return;
+const again = () => {
+if (isCurrent() && retryPortalBranding === again) return hydrateMembermanagePublicBranding(isCurrent);
+};
+retryPortalBranding=again;
+syncEducationSignupLink();
+window.CoopBusinessFooter?.unavailable(undefined, again);
+};
 try {
 const context = await readMemberPortalPlatform();
 if (!isCurrent()) return currentMemberCoopName;
@@ -7552,7 +7582,7 @@ retry();
 return currentMemberCoopName;
 }
 portalSignupEntryPath=footerSettings?.signup_entry_path==='join'?'/join':'/signup';
-if(getPendingEducationQrToken())document.getElementById('educationQrSignupLink').href=buildEducationQrSignupUrl();
+syncEducationSignupLink();
 applyMembermanageHomepagePalette(footerSettings, coopName);
 if (typeof window.applyFooterSiteProfile === 'function') {
 window.applyFooterSiteProfile({ ...(footerSettings || {}), coop_name: coopName });
@@ -13720,7 +13750,7 @@ async function confirmPortalAction(message) {
 
 // 1. 관리 가능한 프로필 목록 로드 및 UI 생성
 // [디버깅용] 관리 가능한 프로필 목록 로드 및 UI 생성
-async function loadManagedProfiles(managerProfileId) {
+async function loadManagedProfiles(managerProfileId, loaded = null) {
 const switcher = document.getElementById('profileSwitcher');
 const menu = document.getElementById('profileListMenu');
 const rootProfileId = String(managerProfileId || getRootMemberProfileId() || '');
@@ -13749,8 +13779,13 @@ setPortalProfileDirectoryStatus(retrying ? '프로필 목록 확인 중...' : ''
 request.promise = (async () => {
 try {
 const fields='id, name, member_type, join_category, rrn_display, birth_date';
+// Only the root profile just returned by this dashboard load can replace the duplicate read.
+const freshRoot = loaded?.ok && loaded.actor === actor && loaded.revision === profileRevision
+    && loaded.member === rootProfileId && rootContext === rootProfileId
+    && curMem?.id === rootProfileId && curMem.coop_id === coop
+    && fields.split(', ').every(field => Object.hasOwn(curMem,field));
 const [{data:me,error:errMe},{data:subProfiles,error:errSub}]=await ERPReadDeadline.run(signal=>Promise.all([
-    ERPReadDeadline.query(_supabase.from('coop_members').select(fields).eq('coop_id',coop).eq('id',rootProfileId).single(),signal),
+    freshRoot ? {data:curMem} : ERPReadDeadline.query(_supabase.from('coop_members').select(fields).eq('coop_id',coop).eq('id',rootProfileId).single(),signal),
     ERPReadDeadline.query(_supabase.from('coop_members').select(fields).eq('coop_id',coop).eq('manager_id',rootProfileId),signal)
 ]),{timeoutMs:10000});
 if (!currentDirectory()) return {ok:false,stale:true};

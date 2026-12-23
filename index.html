@@ -2,7 +2,8 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.235
+Version: v1.0.236
+Change: 2026-12-23 - 조합별 가입 경로 확인 후 가입 버튼 활성화.
 Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
 -->
 <html lang="ko" data-home-nav-state="loading" data-home-auth-state="loading">
@@ -41,7 +42,7 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
   <script>console.log('[Version] ui.20261013.1 | index.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
 
-<script>console.log('[Version] v1.0.235 | index.html');</script>
+<script>console.log('[Version] v1.0.236 | index.html');</script>
   <script>if(['yonginsolar.kr','www.yonginsolar.kr','localhost','127.0.0.1'].includes(location.hostname))document.documentElement.dataset.coopHomeMain='true';</script>
   <meta content="width=device-width, initial-scale=1.0" name="viewport">
   <title data-org-title="{name} | 시민이 만드는 태양광 협동조합">협동조합 | 시민이 만드는 태양광 협동조합</title>
@@ -334,6 +335,8 @@ html[data-coop-home-main="true"] #hero[data-home-hero-fallback]{--hero-backgroun
     #homeAuthStatus { border:0; background:transparent; color:#d3d8df; font-size:12px; max-width:100%; padding:.25rem; overflow-wrap:anywhere; }
     #homeAuthStatus[hidden], #homeNavRetry[hidden] { display:none!important; }
     #homeAuthLink[data-portal-redundant]:not(:focus) { display:none; }
+    /* Avoid opening the static signup fallback before tenant routing is ready. */
+    html:not([data-home-signup-ready]) [data-home-signup-entry]:is([href="/signup"],[href="/join"]) { visibility:hidden!important; }
     html:not([data-home-auth-state="ready"]) #home-auth-controls > :is(#homeSignupLink,.home-signup-closed) { display:none!important; }
     html[data-home-nav-state="loading"] #navbar ul,
     html[data-home-nav-state="failed"] #navbar ul { visibility:hidden; }
@@ -3128,8 +3131,11 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
         const context = await getPublicSiteContext();
         const coopName = normalizePublicCoopName(context?.coop_name);
         if (coopName) applyPublicBranding(coopName);
+        // Start only after a valid home read so manual recovery also checks the signup documents.
+        if (window.parent === window && context?.coop_id) {
+            window.CoopHomeSignupAvailability?.mount(window._client, { getContext: () => context });
+        }
     }
-    if(window.parent===window) window.CoopHomeSignupAvailability?.mount(window._client,{getContext:getPublicSiteContext});
 
     function setHighlightedHeading(element, title, highlight) {
         if (!element || !title) return;
@@ -3233,6 +3239,7 @@ window.switchHomeNewsTab = switchHomeNewsTab;
         if (!settings || typeof settings !== 'object') return;
         settings = routeHomeSignup(settings);
         g_public_home_settings = settings;
+        document.documentElement.setAttribute('data-home-signup-ready','');
         const hero = document.getElementById('hero');
         const heroTitle = document.getElementById('public-hero-title');
         const heroSubtitle = document.getElementById('public-hero-subtitle');

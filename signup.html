@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.108
+Version: v1.0.109
+Change: 2026-12-23 - ERP 미리보기에서 통계 스크립트 요청 제외.
 Change: 2026-12-19 - 가입 시트가 열린 동안 테마 버튼 숨김.
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
@@ -190,13 +191,17 @@ html:not([data-signup-admission="ready"]) [data-new-signup-choice] { display:non
 </style>
 
 <!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-TR217L7JN9"></script>
 <script>
-window.dataLayer = window.dataLayer || [];
-function gtag(){dataLayer.push(arguments);}
-gtag('js', new Date());
-
-if (window===window.top || location.hash!=='#erp-signup-preview') gtag('config', 'G-TR217L7JN9');
+if (window === window.top || location.hash !== '#erp-signup-preview') {
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function(){ window.dataLayer.push(arguments); };
+  window.gtag('js', new Date());
+  window.gtag('config', 'G-TR217L7JN9');
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-TR217L7JN9';
+  document.head.append(tag);
+}
 </script>
 <script src="shared/theme.js?v=20261026-focus-2"></script>
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
