@@ -1,6 +1,6 @@
 /*
-Version: v1.0.14
-Change: 2026-12-19 - 공개된 조합별 이용약관 페이지로 통일.
+Version: v1.0.15
+Change: 2026-12-23 - 공개 사업자정보와 약관 상태를 동일 설정으로 표시.
 */
 // footer.js
 if (typeof window !== 'undefined' && typeof window.showAlert !== 'function') {
@@ -53,45 +53,15 @@ if (typeof window !== 'undefined' && typeof window.showAlert !== 'function') {
   };
 }
 
-window.loadFooterSiteLegalStatus = async function loadFooterSiteLegalStatus() {
-  const policyLinks = document.getElementById('footer-policy-links');
-  const termsRow = document.getElementById('footer-terms-row');
-  const privacyRow = document.getElementById('footer-privacy-row');
-  const patchRow = document.getElementById('footer-patch-row');
-  const mainPolicy=['yonginsolar.kr','www.yonginsolar.kr','localhost','127.0.0.1'].includes(window.location.hostname)||window.location.protocol==='file:';
-  try {
-    const client = window._client || window._supabase;
-    let data;
-    if (client) {
-      const result = await client.rpc('get_public_site_legal_status');
-      if (result.error) throw result.error;
-      data = result.data;
-    } else {
-      // The public introduction has no login client. Only read the two publication flags.
-      const response = await fetch('https://ifdqlwxgqgsvnawmhlfc.supabase.co/rest/v1/rpc/get_public_site_legal_status', {
-        method: 'POST', credentials: 'omit', cache: 'no-store', body: '{}',
-        headers: { 'Content-Type': 'application/json', apikey: 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',
-          'x-public-host': window.CoopRouteGuard?.getPublicRuntimeHost?.(location) || location.hostname },
-        signal: AbortSignal.timeout(10000)
-      });
-      if (!response.ok) throw Error('PUBLIC_POLICY_STATUS');
-      data = await response.json();
-    }
-    const hasTerms = data?.terms === true;
-    const hasPrivacy = data?.privacy === true;
-    if (termsRow) termsRow.hidden = !mainPolicy&&!hasTerms;
-    if (privacyRow) privacyRow.hidden = !mainPolicy&&!hasPrivacy;
-    if (patchRow) patchRow.hidden = !mainPolicy;
-    if (policyLinks) policyLinks.hidden = !(mainPolicy||hasTerms||hasPrivacy);
-    window.__PUBLIC_LEGAL_DOCS_ENABLED__ = mainPolicy||hasTerms||hasPrivacy;
-  } catch (error) {
-    console.warn('[footer] tenant legal status lookup failed:', error);
-    if (termsRow) termsRow.hidden = !mainPolicy;
-    if (privacyRow) privacyRow.hidden = !mainPolicy;
-    if (patchRow) patchRow.hidden = !mainPolicy;
-    if (policyLinks) policyLinks.hidden = !mainPolicy;
-    window.__PUBLIC_LEGAL_DOCS_ENABLED__ = mainPolicy;
+window.loadFooterSiteLegalStatus = function loadFooterSiteLegalStatus(data) {
+  const terms = data?.terms_published === true, privacy = data?.privacy_published === true;
+  const patch = window.__PUBLIC_HOME_PATCH_NOTES_ENABLED__ === true;
+  for (const [id,visible] of [['footer-terms-row',terms],['footer-privacy-row',privacy],
+    ['footer-patch-row',patch],['footer-policy-links',terms||privacy||patch]]) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = !visible;
   }
+  window.__PUBLIC_LEGAL_DOCS_ENABLED__ = terms||privacy;
 };
 
 window.applyFooterCoopName = function applyFooterCoopName(value) {
@@ -101,59 +71,41 @@ window.applyFooterCoopName = function applyFooterCoopName(value) {
   const copyrightEl = document.getElementById('footer-copyright-name');
   if (nameEl) {
     nameEl.textContent = coopName;
-    nameEl.classList.toggle('footer-wrap-name', coopName !== '용인모두의햇빛협동조합');
+    nameEl.classList.add('footer-wrap-name');
   }
   if (copyrightEl) copyrightEl.textContent = coopName;
 };
 
 window.applyFooterSiteProfile = function applyFooterSiteProfile(settings) {
   const coopName = String(settings?.coop_name || window.__PUBLIC_SITE_COOP_NAME__ || '').trim();
-  const contactName = String(settings?.contact_name || '').trim();
-  const contactRole = String(settings?.contact_role || '').trim();
-  const phone = String(settings?.contact_phone || '').trim();
+  const phone = String(settings?.business_phone ?? settings?.contact_phone ?? '').trim();
   const email = String(settings?.contact_email || '').trim();
-  const address = String(settings?.contact_address || '').trim();
   const depositBank = String(settings?.member_capital_deposit_bank || '').trim();
   const depositAccount = String(settings?.member_capital_deposit_account || '').trim();
   const depositHolder = String(settings?.member_capital_deposit_holder || '').trim();
   const isSiteMemberProfile = String(settings?.runtime_profile || '') === 'site_member';
-  const isOtherCoop = !!coopName && coopName !== '용인모두의햇빛협동조합';
-  const useTenantLegalDocs = isSiteMemberProfile || isOtherCoop;
-  const policyLinks = document.getElementById('footer-policy-links');
-  window.__PUBLIC_LEGAL_DOCS_ENABLED__ = !useTenantLegalDocs;
-  window.__PUBLIC_HOME_PATCH_NOTES_ENABLED__ = !useTenantLegalDocs;
-  if (policyLinks) policyLinks.hidden = useTenantLegalDocs;
-  if (useTenantLegalDocs) document.getElementById('patchNoteModal')?.remove();
-  window.loadFooterSiteLegalStatus();
+  window.loadFooterSiteLegalStatus(settings);
   if (coopName) window.applyFooterCoopName(coopName);
-
-  const phoneSuffix = [contactRole, contactName].filter(Boolean).join(' ');
-  const phoneEl = document.getElementById('footer-contact-phone');
+  window.CoopBusinessFooter?.render(settings);
   const emailEl = document.getElementById('footer-contact-email');
-  const addressEl = document.getElementById('footer-contact-address');
+  if (emailEl) { emailEl.textContent=email; emailEl.parentElement.hidden=!email; }
+  for (const [id,value] of [['opsInfoName',coopName],['opsInfoPhone',phone],['opsInfoEmail',email]]) {
+    const el=document.getElementById(id);
+    if(el){el.textContent=value;el.hidden=!value;}
+  }
   const depositRow = document.getElementById('footer-deposit-row');
   const depositEl = document.getElementById('footer-deposit-account');
-  if (phoneEl && phone) phoneEl.textContent = phoneSuffix ? `${phone} (${phoneSuffix})` : phone;
-  if (emailEl && email) emailEl.textContent = email;
-  if (addressEl && address) addressEl.textContent = address;
-
   const hasDepositAccount = isSiteMemberProfile && !!(depositBank && depositAccount);
   if (depositEl && hasDepositAccount) {
     const holderSuffix = depositHolder ? ` (예금주: ${depositHolder})` : '';
     depositEl.textContent = `출자금 입금: ${depositBank} ${depositAccount}${holderSuffix}`;
   }
   if (depositRow) depositRow.hidden = !hasDepositAccount;
-
-  if (isSiteMemberProfile || isOtherCoop) {
-    const phoneRow = document.getElementById('footer-contact-phone-row');
-    const emailRow = document.getElementById('footer-contact-email-row');
-    const addressRow = document.getElementById('footer-contact-address-row');
-    const pending = document.getElementById('footer-contact-pending');
-    if (phoneRow) phoneRow.hidden = !phone;
-    if (emailRow) emailRow.hidden = !email;
-    if (addressRow) addressRow.hidden = !address;
-    if (pending) pending.hidden = !!(phone || email || address);
-  }
+  if (!hasDepositAccount && depositEl) depositEl.textContent = '';
+};
+window.loadStandaloneFooter = async function loadStandaloneFooter(){
+  try { window.applyFooterSiteProfile(await window.CoopBusinessFooter.load()); }
+  catch { window.CoopBusinessFooter?.unavailable(); }
 };
 
 document.addEventListener("DOMContentLoaded", function() {
@@ -174,7 +126,7 @@ document.addEventListener("DOMContentLoaded", function() {
         <div class="row">
           
           <div class="col-lg-3 col-md-6 footer-contact">
-            <h3 id="footer-coop-name">용인모두의햇빛협동조합</h3>
+            <h3 id="footer-coop-name"></h3>
             <p>
               햇빛은 누구에게나 공평합니다.<br>
               시민의 힘으로 만드는<br>
@@ -205,14 +157,11 @@ document.addEventListener("DOMContentLoaded", function() {
           </div>
 
 <div class="col-lg-4 col-md-6 footer-newsletter">
-            <h4>Contact Us</h4>
-            <p class="mb-3">궁금한 점이 있으신가요? 언제든 연락주세요.</p>
+            <h4>사업자 정보</h4>
             <div style="color:#ddd; font-size:14px; line-height:1.8;" id="footer-contact-details">
-              <div id="footer-contact-address-row"><i class="bi bi-geo-alt me-2 text-success"></i> <span id="footer-contact-address">경기 용인시 처인구 남사읍 상동로 28</span></div>
-              <div id="footer-contact-email-row"><i class="bi bi-envelope me-2 text-success"></i> <span id="footer-contact-email">yonginsolar@gmail.com</span></div>
-              <div id="footer-contact-phone-row"><i class="bi bi-phone me-2 text-success"></i> <span id="footer-contact-phone">010-2513-5736 (사무국)</span></div>
+              <div data-business-footer="full" hidden></div>
+              <div id="footer-contact-email-row" hidden><i class="bi bi-envelope me-2 text-success"></i> <span id="footer-contact-email"></span></div>
               <div id="footer-deposit-row" hidden><i class="bi bi-bank me-2 text-success"></i> <span id="footer-deposit-account"></span></div>
-              <div id="footer-contact-pending" hidden>공식 연락처를 준비하고 있습니다.</div>
             </div>
           </div>
 
@@ -223,7 +172,7 @@ document.addEventListener("DOMContentLoaded", function() {
     <div class="container d-md-flex py-4">
       <div class="me-md-auto text-center text-md-start">
         <div class="copyright">
-          &copy; Copyright <strong><span id="footer-copyright-name">용인모두의햇빛협동조합</span></strong>. All Rights Reserved
+          &copy; Copyright <strong><span id="footer-copyright-name"></span></strong>. All Rights Reserved
         </div>
         <div class="credits">
           Designed by <a href="https://bootstrapmade.com/">BootstrapMade</a>
@@ -242,15 +191,6 @@ document.addEventListener("DOMContentLoaded", function() {
     const footerElement = document.getElementById("footer");
     if (footerElement) {
         footerElement.innerHTML = footerHtml;
-        // Public page settings may arrive later. Never leave the main
-        // cooperative's hidden fallback contacts in another tenant's DOM.
-        const tenantName=String(window.__PUBLIC_SITE_COOP_NAME__||'').trim();
-        if(tenantName&&tenantName!=='용인모두의햇빛협동조합'){
-          for(const kind of ['address','email','phone']){
-            const node=document.getElementById('footer-contact-'+kind);if(node)node.textContent='';
-            const row=document.getElementById('footer-contact-'+kind+'-row');if(row)row.hidden=true;
-          }
-        }
         document.getElementById('footer-contact-details')?.setAttribute('data-nosnippet','');
         window.applyFooterCoopName(window.__PUBLIC_SITE_COOP_NAME__);
         window.syncPublicSectionLinks?.();
@@ -263,28 +203,8 @@ document.addEventListener("DOMContentLoaded", function() {
       || footerHost === '127.0.0.1'
       || footerHost === 'yonginsolar.kr'
       || footerHost === 'www.yonginsolar.kr';
-    window.__PUBLIC_LEGAL_DOCS_ENABLED__ = useMainCoopPolicy;
+    window.__PUBLIC_LEGAL_DOCS_ENABLED__ = false;
     window.__PUBLIC_HOME_PATCH_NOTES_ENABLED__ = useMainCoopPolicy;
-    const policyLinks = document.getElementById('footer-policy-links');
-    if (policyLinks) policyLinks.hidden = !useMainCoopPolicy;
-    if (!useMainCoopPolicy) {
-      ['footer-contact-address-row', 'footer-contact-email-row', 'footer-contact-phone-row'].forEach((id) => {
-        const row = document.getElementById(id);
-        if (row) row.hidden = true;
-      });
-      const pending = document.getElementById('footer-contact-pending');
-      if (pending) pending.hidden = false;
-      // Standalone pages have no profile callback; request status only when the footer is near.
-      if (footerElement?.hasAttribute('data-legal-on-view')) {
-        if ('IntersectionObserver' in window) {
-          const observer = new IntersectionObserver(entries => {
-            if (!entries.some(entry => entry.isIntersecting)) return;
-            observer.disconnect();
-            window.loadFooterSiteLegalStatus();
-          }, { rootMargin: '180px' });
-          observer.observe(footerElement);
-        } else window.loadFooterSiteLegalStatus();
-      }
-      document.getElementById('patchNoteModal')?.remove();
-    }
+    if (!useMainCoopPolicy) document.getElementById('patchNoteModal')?.remove();
+    if (footerElement?.hasAttribute('data-legal-on-view')) void window.loadStandaloneFooter();
 });

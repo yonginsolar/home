@@ -186,6 +186,8 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
     <link href="../shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=20261208-3" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
+<link rel="stylesheet" href="/shared/coop_business_footer_v1.css?v=cf-a81c9640f1723d7c0d1216ffcaa0f565" integrity="sha384-v1bJ8rNBBKePFzJuvvJ5jd17zMM5syh/UxBl2zPDwYNtdW077vXnrQgLFsVOxpZ5" crossorigin="anonymous">
+<script src="/shared/coop_business_footer_v1.js?v=cf-11920d6b39b8fd26900fcb9c8b5e8c9e" integrity="sha384-sTifGDjUhVLnakajMgy4tB01z0quxRdkhr3p7SNHvaD8D20qjHaFBGkzXOKdZjf2" crossorigin="anonymous"></script>
 </head>
 <body data-erp-readable="sign-login" class="erp-ui-v2">
     <div class="card">
@@ -275,7 +277,7 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
             이메일은 서명 대상자 확인과 일회용 인증코드 발송에 사용합니다. 카카오 계정 연결은 선택이며 연결하지 않아도 이메일 인증으로 서명할 수 있습니다.
             <a href="../privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a>
         </div>
-        <div class="footer-note">전자서명 전용 로그인</div>
+        <footer data-business-footer="compact" data-nosnippet hidden></footer>
     </div>
 
     <script>
@@ -342,6 +344,7 @@ Change: 2026-12-22 - Use the cooperative Kakao app for signer login and authenti
             document.getElementById('linkReadyView').classList.add('hidden');
             const target = document.getElementById(id);
             if (target) target.classList.remove('hidden');
+            if (id !== 'loadingView') void window.CoopBusinessFooter?.show();
         }
 
         function setGlobalError(text) {

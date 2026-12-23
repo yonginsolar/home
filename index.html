@@ -136,6 +136,8 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
                 }
                 const {context, settings, sections} = result.data || {};
                 if (!context?.coop_id || !settings || !Array.isArray(sections)
+                    || (settings.business_coop_id && (settings.business_coop_id !== context.coop_id ||
+                        context.hostname !== location.hostname || settings.coop_name !== context.coop_name))
                     || sections.some(row => row?.coop_id !== context.coop_id)) {
                     throw new Error('INVALID_HOME_SNAPSHOT');
                 }
@@ -2166,6 +2168,8 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
   <script src="/shared/home_enhancements.js?v=cf-94f19f4e0893b1cd1ddfd711e4b68fae" integrity="sha384-t6e/GMosc7S9d7nsnc36NYzP+U+MfLBzSugcsIRe4MCv47MRG71jmFZ2rXjrJkyb" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="/shared/coop_business_footer_v1.css?v=cf-a81c9640f1723d7c0d1216ffcaa0f565" integrity="sha384-v1bJ8rNBBKePFzJuvvJ5jd17zMM5syh/UxBl2zPDwYNtdW077vXnrQgLFsVOxpZ5" crossorigin="anonymous">
+<script src="/shared/coop_business_footer_v1.js?v=cf-11920d6b39b8fd26900fcb9c8b5e8c9e" integrity="sha384-sTifGDjUhVLnakajMgy4tB01z0quxRdkhr3p7SNHvaD8D20qjHaFBGkzXOKdZjf2" crossorigin="anonymous"></script>
 </head>
 
 <body>
@@ -2910,7 +2914,7 @@ html[data-theme="dark"][data-theme-page="index"] #about .content {
 
 
 
-  <script defer src="/footer.js?v=cf-7884a6013c088860f748d8bd6c9dc7d8" integrity="sha384-z0bP+9k56ApsBDD3OYtaN34bgxsMaDya89YTq6KWZoPVa+AxUBCjl09Xzd4MY94z" crossorigin="anonymous"></script>
+  <script defer src="/footer.js?v=cf-71c10502cfa54e44e46cf891b357ad2a" integrity="sha384-T7aChUIo1/sRVvTWEMuisilUhcrBmLsekJeEvKgYx1rAOKg1YTipyXT6tSELYpnL" crossorigin="anonymous"></script>
  <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous" defer></script>
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" integrity="sha384-wziAfh6b/qT+3LrqebF9WeK4+J5sehS6FA10J1t3a866kJ/fvU5UwofWnQyzLtwu" crossorigin="anonymous" async onload="window.initHomeAos?.()"></script>
 
@@ -3441,13 +3445,15 @@ window.switchHomeNewsTab = switchHomeNewsTab;
         try {
             const { data, error } = await takeFirstHomeRead(requestHomeSettings);
             if (error) throw error;
-            const scopeReady = !document.documentElement.hasAttribute('data-public-tenant-pending')
+            // The atomic home snapshot checks the host and ID before use. A legal name
+            // can change in ERP while the older title is still in the public page head.
+            const scopeReady = (directHomeEntry && !!data?.business_coop_id)
+                || !document.documentElement.hasAttribute('data-public-tenant-pending')
                 || (data?.coop_name && normalizePublicCoopName(data.coop_name) === normalizePublicCoopName(window.CoopTenantHead?.coopName));
             if (scopeReady && !isHomePreviewMode) window.CoopHeroBanner?.prepareFirst?.(data);
             await menuDesignReady;
             if (isHomePreviewMode && g_homePreviewDraftApplied) return true;
-            if (document.documentElement.hasAttribute('data-public-tenant-pending')
-                && normalizePublicCoopName(data?.coop_name) !== normalizePublicCoopName(window.CoopTenantHead?.coopName)) {
+            if (!scopeReady) {
                 throw new Error('PUBLIC_SITE_SETTINGS_SCOPE_MISMATCH');
             }
             applyPublicHomeSettings({ ...(data || {}), ...(g_homePreviewLayoutDraft || {}) });

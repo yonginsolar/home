@@ -342,8 +342,7 @@ async function start() {
   byId('org').textContent = context.coop_name;
   document.title = '조합원 가입신청서 · ' + context.coop_name;
   byId('headline').textContent = guide.headline?.trim() || context.coop_name + '과 함께해 주세요';
-  const phone = guide.contact_phone?.trim() || (await rpc('get_public_home_settings'))?.contact_phone;
-  byId('contact').textContent = [context.coop_name, phone && '문의 ' + phone].filter(Boolean).join(' · ');
+  window.CoopBusinessFooter?.render(guide);
   if (!guide.bank || !guide.holder || !guide.account?.replace(/[^0-9]/g, '')) throw Error('NOT_READY');
   await legal(context);
   if (discarded) return;

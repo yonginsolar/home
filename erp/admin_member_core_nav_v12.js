@@ -443,6 +443,7 @@ async function openMemberCertificateSettingsModal(focus) {
         if(mediaRuntime!==g_adminMemberRuntime||mediaAuth!==adminCertificateAuthId||window.frameElement?.hidden)return;
         await window.refreshMemberCapitalDisplays();
         document.getElementById('member-org-address').value = String(config.company_address || '');
+        document.getElementById('member-org-public-phone').value=String(config.public_contact_phone || '');
         document.getElementById('member-join-headline').value=String(config.join_page_headline || '');
         document.getElementById('member-org-contact').value = String(config.company_contact_phone || '');
         document.getElementById('member-org-email').value = String(config.company_contact_email || '');
@@ -532,7 +533,7 @@ async function saveMemberCertificateSettings() {
         const readProfile = id => String(document.getElementById(id)?.value || '').trim();
         const profileSaved = await _supabase.rpc('erp_coop_profile',{p_action:'save',p_expected_revision:memberOrgProfileRevision,p_data:{
           chairman_name:chairmanName,company_address:readProfile('member-org-address'),company_contact_name:readProfile('member-org-contact-name'),
-          join_page_headline:readProfile('member-join-headline'),company_contact_phone:readProfile('member-org-contact'),company_contact_email:readProfile('member-org-email'),
+          public_contact_phone:readProfile('member-org-public-phone'),join_page_headline:readProfile('member-join-headline'),company_contact_phone:readProfile('member-org-contact'),company_contact_email:readProfile('member-org-email'),
           bizNum:readProfile('member-org-business-number'),estDate:readProfile('member-org-est-date'),corporate_registration_number:readProfile('member-org-corporate-number').replace('-','')
         }});
         if (profileSaved.error) throw profileSaved.error;
