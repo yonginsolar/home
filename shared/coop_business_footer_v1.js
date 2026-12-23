@@ -1,4 +1,4 @@
-/* v1.0.0 — same-origin page, public business fields only. */
+/* v1.0.1 — same-origin page, public business fields only. */
 (() => {
   'use strict';
   const node = () => document.querySelector('[data-business-footer]');
@@ -26,7 +26,7 @@
     const digits = phone.replace(/[^0-9+]/g,'');
     const first = document.createElement('div'), second = document.createElement('div');
     row(first,'',name,'name');
-    row(first,'대표자',clean(settings.ceo_name),'ceo');
+    row(first,'이사장',clean(settings.ceo_name),'ceo');
     if (/^\d{10}$/.test(number)) row(first,'사업자등록번호',number.slice(0,3)+'-'+number.slice(3,5)+'-'+number.slice(5),'number');
     row(second,'사업장 주소',clean(settings.business_address) || clean(settings.contact_address),'address');
     row(second,'전화번호',phone,'phone',/^\+?\d{7,20}$/.test(digits) ? 'tel:'+digits : '');
