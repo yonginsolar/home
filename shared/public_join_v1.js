@@ -252,15 +252,17 @@ function updateMoneyHint(showEmptyError = false) {
   const rawStr = String(ERPNumberInput.raw(input.value) || '').trim();
   const amount = rawStr ? Number(rawStr) : 0;
   const { unit } = signupCapitalRules;
+  const maxAllowed = CoopMemberCapital.maximum(signupCapitalRules);
+  const maxSuffix = maxAllowed !== null ? ' · 최대 ' + won(maxAllowed) : '';
   const valid = !!rawStr && CoopMemberCapital.valid(amount, signupCapitalRules);
   const within = valid && CoopMemberCapital.withinLimit(amount, signupCapitalRules);
 
   if (!rawStr && !showEmptyError) {
-    hint.textContent = CoopMemberCapital.guidance(signupCapitalRules);
+    hint.textContent = CoopMemberCapital.guidance(signupCapitalRules) + (maxAllowed !== null ? ' (최대 ' + won(maxAllowed) + ')' : '');
     hint.classList.remove('is-error');
     input.classList.remove('is-invalid-field');
   } else if (!valid) {
-    hint.textContent = CoopMemberCapital.guidance(signupCapitalRules);
+    hint.textContent = CoopMemberCapital.guidance(signupCapitalRules) + (maxAllowed !== null ? ' (최대 ' + won(maxAllowed) + ')' : '');
     hint.classList.add('is-error');
     input.classList.add('is-invalid-field');
   } else if (!within) {
@@ -268,7 +270,7 @@ function updateMoneyHint(showEmptyError = false) {
     hint.classList.add('is-error');
     input.classList.add('is-invalid-field');
   } else {
-    hint.textContent = (amount / unit).toLocaleString('ko-KR') + '구좌 · ' + won(amount);
+    hint.textContent = (amount / unit).toLocaleString('ko-KR') + '구좌 · ' + won(amount) + maxSuffix;
     hint.classList.remove('is-error');
     input.classList.remove('is-invalid-field');
   }
