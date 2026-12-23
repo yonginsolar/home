@@ -347,6 +347,18 @@ async function start() {
   signupCapitalRules = rules;
   applyBrandLogo(branding);
   byId('org').textContent = context.coop_name;
+  const orgLink = byId('orgBrand');
+  if (orgLink) {
+    orgLink.setAttribute('aria-label', context.coop_name + ' 홈페이지로 이동');
+    orgLink.onclick = e => {
+      if (finished || discarded) return;
+      const dirty = ['userName', 'rrn1', 'rrn2', 'p2', 'p3', 'roadAddress', 'detailAddress', 'accountNo', 'recommender']
+        .some(id => String(byId(id)?.value || '').trim().length > 0);
+      if (dirty && !window.confirm('작성 중인 내용이 사라집니다. 홈페이지로 이동할까요?')) {
+        e.preventDefault();
+      }
+    };
+  }
   document.title = '조합원 가입신청서 · ' + context.coop_name;
   byId('headline').textContent = guide.headline?.trim() || context.coop_name + '과 함께해 주세요';
   window.CoopBusinessFooter?.render(guide);
