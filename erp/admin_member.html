@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.577
+Version: v1.0.578
+Change: 2026-12-23 - 입금액 검증, 승인 후 명부·기본정보 동기화.
 Change: 2026-12-23 - 승인대기 약정금액 구분 및 최초 입금액 입력.
 Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통합.
 -->
@@ -21,7 +22,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.577';
+window.ADMIN_MEMBER_VERSION = 'v1.0.578';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -75,7 +76,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.577';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-293d088411b89af0ac114bf0a32cd678" as="script" fetchpriority="high" integrity="sha384-YjYPka+k9Ot5xe0I+05e1ehcTr4qfmYGhQ8DxmZckpzNT3URa3GZrDZBMLg22Mnf" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-f359a434c2ed049bb1d0ac507d4e166c" as="script" fetchpriority="high" integrity="sha384-2RIt3chRkt/zqcgCkVZiRjW8CiY27R2hnDE+glL0I3jcEujMuR2K8U6DP8t/T1JT" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -830,7 +831,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.577';
                     <input type="text" class="form-control mb-2" id="withdrawalCapitalBaseline" readonly>
                     <label class="form-label small fw-bold" for="withdrawalDecisionAmount">총회 확정 반환액</label>
                     <div class="input-group mb-1">
-                        <input data-number-group type="number" class="form-control" id="withdrawalDecisionAmount" min="0" step="1" inputmode="numeric" oninput="updateWithdrawalDecisionAmountState()">
+                        <input data-number-group="won" type="number" class="form-control" id="withdrawalDecisionAmount" min="0" step="1" inputmode="numeric" oninput="updateWithdrawalDecisionAmountState()">
                         <button type="button" class="btn btn-outline-secondary" onclick="applyWithdrawalDecisionPreset('baseline')">기준액 적용</button>
                         <button type="button" class="btn btn-outline-secondary" onclick="applyWithdrawalDecisionPreset('none')">반환 없음</button>
                     </div>
@@ -975,7 +976,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.577';
                     </div>
                     <div class="col-6" id="proxy-amount-field">
                         <label class="form-label small fw-bold">금액</label>
-                        <input data-number-group type="text" id="proxy-amount" class="form-control" inputmode="numeric" aria-describedby="proxy-capital-guidance" disabled>
+                        <input data-number-group="won" type="text" id="proxy-amount" class="form-control" inputmode="numeric" aria-describedby="proxy-capital-guidance" disabled>
 
                     </div>
                 </div>
@@ -4923,7 +4924,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.577';
         </div>
         <div class="mb-0">
           <label class="form-label small fw-bold">직접 지정 금액(원)</label>
-          <input data-number-group type="number" id="issue-manual-amount" class="form-control form-control-sm" min="0" step="1" placeholder="예: 300000">
+          <input data-number-group="won" type="number" id="issue-manual-amount" class="form-control form-control-sm" min="0" step="1" placeholder="예: 300000">
         </div>
       </div>
       <div class="modal-footer">
@@ -5312,7 +5313,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.577';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-af21b4d3985a763c928ff6e04e22a051" integrity="sha384-AuH7bZnvhq3H7ZN99WwRtaYWgxW8usW4or3Rt+VtCFW0wuSOs7HMxMSjsoXKW9lj" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v12.js?v=cf-293d088411b89af0ac114bf0a32cd678" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-YjYPka+k9Ot5xe0I+05e1ehcTr4qfmYGhQ8DxmZckpzNT3URa3GZrDZBMLg22Mnf" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v12.js?v=cf-f359a434c2ed049bb1d0ac507d4e166c" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-2RIt3chRkt/zqcgCkVZiRjW8CiY27R2hnDE+glL0I3jcEujMuR2K8U6DP8t/T1JT" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

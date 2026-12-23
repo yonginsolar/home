@@ -12050,6 +12050,7 @@ async function submitIssueDoc({checkOnly=false}={}) {
 
     const docType = typeEl.value;
     const mode = modeEl.value;
+    if (!checkOnly && mode === 'manual' && !amountEl.reportValidity()) return;
     const cutoffDate = dateEl.value;
     const manualAmount = ERPNumberInput.raw(amountEl.value);
     const periodFrom = rangeFromEl.value;
@@ -13929,7 +13930,15 @@ function continueAfterCapitalNotification(result) {
 
 function applyActivatedMemberStatusToAdminUi(memberTextId,memberUid,nextJoinDate) {
     const statusEl = document.getElementById('md-status');
-    if (statusEl) statusEl.value = '정상';
+    const editor = memberDetailEditState;
+    if (statusEl && isCurrentMemberDetailEditor(editor)) {
+        // Advance only the committed field. Preserve any unrelated edits in this modal.
+        if (statusEl.value === new Map(editor.baseline).get('md-status')) statusEl.value = '정상';
+        editor.baseline = editor.baseline.map(([key,value]) => [key,key === 'md-status' ? '정상' : value]);
+        editor.server.status = '정상';
+        if (statusEl.value === '정상') window.ErpWorkspaceResume?.checkpoint(statusEl);
+        retainMemberDetailEdit();
+    } else if (statusEl) statusEl.value = '정상';
 
     if (g_current_member_row) g_current_member_row.status = '정상';
     if (Array.isArray(g_members)) {
@@ -13940,7 +13949,11 @@ function applyActivatedMemberStatusToAdminUi(memberTextId,memberUid,nextJoinDate
         });
     }
     applyConfirmedAdminMemberJoinDate(memberUid,memberTextId,nextJoinDate);
-    if(Array.isArray(g_members))renderMemberTable(g_members);
+    // Status changes affect filtering, paging and counts. Do not reuse a pre-approval read.
+    if (document.getElementById('tab-members')?.classList.contains('active')) {
+        invalidateMemberRosterRead();
+        void fetchMembers();
+    }
 } // End of applyActivatedMemberStatusToAdminUi
 
 function promptMemberActivationAfterCapitalSave(memberTextId, memberUid, capitalContext, registration = null) {
@@ -13998,7 +14011,7 @@ function promptMemberActivationAfterCapitalSave(memberTextId, memberUid, capital
                 showLoading(false);
             }
             if(!current())return;
-            loadDashboard();
+            void refreshMemberDashboardAfterSave();
 
             if (canNotify() && data?.notification_available === true && Number(data?.capital_id || 0) > 0) {
                 openCapitalNotificationPrompt(data, async function (result) {
@@ -14048,7 +14061,7 @@ function completeMemberFundSave(state,data,isNewCapital) {
     const hasCapitalNotificationPrompt=canSendCurrentCapitalNotification(data?.notification_event_type)&&isNewCapital&&!requiresActivation
         && Boolean(data?.capital_id)&&['capital_membership_complete','capital_reflection'].includes(data?.notification_event_type);
     if(!hasCapitalNotificationPrompt)void loadMemberFunds(memberUid,memberTextId,true);
-    void loadDashboard();
+    void refreshMemberDashboardAfterSave();
     runAfterFundEditorClosed(()=>{
         if(!isCurrentMemberFund(state)||window.frameElement?.hidden)return;
         if(hasCapitalNotificationPrompt) {
@@ -14142,6 +14155,7 @@ async function saveFundData() {
         if(state.rejoinControl?.kind!=='ordinary'&&state.rejoinControl?.kind!=='linked')return;
         if(state.rejoinControl.kind==='linked'){
             const reason=document.getElementById('rejoin-fund-reason').value.trim();
+            if (!document.getElementById('fund-amount').reportValidity()) return;
             const amount=Number(ERPNumberInput.raw(document.getElementById('fund-amount').value));
             const date=document.getElementById('fund-date').value;
             if(!Number.isSafeInteger(amount)||amount<=0||!date)return myAlert('입금일과 금액을 확인해 주세요.','warning');
@@ -14159,7 +14173,10 @@ async function saveFundData() {
     let idVal = document.getElementById('fund-edit-id').value;
     if (!idVal || idVal.trim() === '') idVal = null;
 
-    const amount = Number(ERPNumberInput.raw(document.getElementById('fund-amount').value));
+    // Rejected pastes keep the previous visible digits. Never submit that stale value.
+    const amountField = document.getElementById('fund-amount');
+    if (!amountField.reportValidity()) return;
+    const amount = Number(ERPNumberInput.raw(amountField.value));
     const date = document.getElementById('fund-date').value;
     const memo = document.getElementById('fund-note').value;
     // Preserve the existing accounting marker; editing a memo never removes posting state.
@@ -19770,7 +19787,9 @@ async function submitWithdrawalWorkflow() {
         payload = {date};
     } else if (!pending && action === 'decision') {
         const date = document.getElementById('withdrawalMeetingDate').value;
-        const amountRaw = ERPNumberInput.raw(document.getElementById('withdrawalDecisionAmount').value);
+        const decisionField = document.getElementById('withdrawalDecisionAmount');
+        if (!decisionField.reportValidity()) return;
+        const amountRaw = ERPNumberInput.raw(decisionField.value);
         const amount = Number(amountRaw);
         const baseline = getWithdrawalDecisionBaselineAmount();
         const calculationNote = document.getElementById('withdrawalDecisionCalculationNote').value.trim();
@@ -20222,7 +20241,9 @@ async function submitProxyData() {
     const mid = document.getElementById('proxy-member-id').value; // 텍스트 ID
     const nameStr = document.getElementById('proxy-member-name').value.split(' (')[0]; // 이름만 추출
     const type = document.getElementById('proxy-type').value;
-    const rawAmount = ERPNumberInput.raw(document.getElementById('proxy-amount').value);
+    const proxyAmount = document.getElementById('proxy-amount');
+    if (type !== 'withdraw' && !proxyAmount.reportValidity()) return;
+    const rawAmount = ERPNumberInput.raw(proxyAmount.value);
     const amount = type === 'withdraw' ? 0 : Number(rawAmount || 0);
     const reason = document.getElementById('proxy-reason').value;
 
