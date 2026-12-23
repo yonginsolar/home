@@ -11,7 +11,7 @@ let signupTenant, signupCapitalRules, signupLegalDocuments, signupPrivacyConsent
 let signupLegalRecovery = false, finished = false, busy = false, discarded = false;
 const signupIdentityScope = () => joinSession;
 const isCurrentSignupIdentity = scope => scope === joinSession && !finished && !discarded;
-const getSignupEducationQrToken = () => null;
+
 const isDeferredSignupProfile = () => true;
 
 function updateSignupEmailLabel() { byId('lbl-email').textContent = '이메일 (선택)'; }
@@ -181,6 +181,7 @@ function openResultModal(message) {
 }
 
 function positionForm() {
+  applySignupEducationQrContext();
   const form = byId('joinForm');
   const title = content => { const h = document.createElement('h2'); h.className = 'sec-title'; h.textContent = content; return h; };
   byId('signup-phone-field-row').after(byId('signup-email-field-row'));
@@ -194,7 +195,7 @@ function positionForm() {
   const terms = byId('agree1').closest('.signup-consent-row');
   terms.before(title('3. 약관 동의'));
   terms.insertAdjacentHTML('beforebegin', '<label class="agree-all"><input id="agreeAll" type="checkbox"> 필수 항목 모두 동의</label>');
-  const checks = [...form.querySelectorAll('.signup-consent-choice input')];
+  const checks = [...form.querySelectorAll('.signup-consent-choice input,#agreeEducationAge')];
   const sync = () => { byId('agreeAll').checked = checks.every(box => !box.required || box.checked); };
   byId('agreeAll').onchange = e => {
     const on = e.target.checked;
@@ -372,7 +373,14 @@ async function start() {
   byId('step-form').hidden = false;
 }
 
-function receipt(payload, guide) {
+function receipt(payload, guide, education) {
+  if(payload.p_education_qr_token){
+    const notice=byId('joinEducationReceipt');
+    notice.textContent=['GUEST_RECORDED','ALREADY_RECORDED'].includes(education?.status)
+      ? '교육 출석도 접수되었습니다. 조합원 승인 후 참여 이력으로 자동 연결됩니다.'
+      : '교육 출석은 접수되지 않았습니다. 교육 관리자에게 출석 여부를 확인해 주세요.';
+    notice.hidden=false;
+  }
   finished = true;
   const amount = payload.p_pledge_amount;
   byId('rName').textContent = payload.p_name + ' (' + payload.p_member_type + ')';
@@ -475,11 +483,11 @@ async function handleFormSubmit(event, form) {
     form.inert = false;
     if (data.member_id) {
       void callSignupAlert(data.member_id).catch(() => {});
-      receipt(p_signup, data.guide);
+      receipt(p_signup, data.guide, data.education);
       return;
     }
     if (data.error === 'PRIVACY_CONSENT_VERSION_INVALID') {
-      form.querySelectorAll('.signup-consent-choice input,#agreeAll').forEach(el => { el.checked = false; });
+      form.querySelectorAll('.signup-consent-choice input,#agreeEducationAge,#agreeAll').forEach(el => { el.checked = false; });
       signupLegalDocuments = null;
       try { await legal(signupTenant); } catch { byId('btnSubmit').textContent = '약관 다시 확인'; return openResultModal('최신 약관을 불러오지 못했습니다.'); }
       return openResultModal('약관이 변경됐습니다. 새 내용을 확인한 뒤 동의해 주세요.');
@@ -491,6 +499,7 @@ async function handleFormSubmit(event, form) {
       return bad('money', byId('moneyHint').textContent);
     }
     const errors = {
+      EDUCATION_CONSENT_REQUIRED:'교육 QR 가입·출석 동의를 확인해 주세요.',
       GUARDIAN_SIGNUP_REQUIRED: '만 19세 미만은 보호자 동의 절차가 필요합니다. 조합 사무국으로 문의해 주세요.',
       RATE_LIMITED: '신청 시도가 많습니다. 잠시 후 다시 시도해 주세요.',
       REFERRAL_SELECTION_CHANGED: '추천인을 다시 확인해 주세요.',

@@ -215,7 +215,7 @@
  const preview=new URLSearchParams(location.search).get('home_preview')==='1';
  let memberShortcut=false;
  const signupLink=value=>{try{const u=new URL(value,location.href);
-  return u.origin===location.origin&&!u.search&&!u.hash&&['/signup','/signup.html'].includes(u.pathname);
+  return u.origin===location.origin&&!u.search&&!u.hash&&['/signup','/signup.html','/join','/join.html'].includes(u.pathname);
  }catch(_){return false;}};
  const extraCapital='/membermanage#extra-capital';
  let memberMode='checking',buttonSpec=null,paintedButton=null;

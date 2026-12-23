@@ -245,7 +245,7 @@ oninput="clearFieldWarning(this)">
 const form=template.content.querySelector('form');
 if(slot.hasAttribute('data-direct')){
  form.autocomplete='off';
- form.querySelectorAll('.signup-form-intro,.signup-form-heading,#btnDeferredSignupOtp,#deferred-signup-otp-area,#deferred-signup-email-status,#signupDepositGuide,#educationQrSignupConsent,#guardianSignupFields,#signupApplicationNotice,#signup-privacy-policy-link').forEach(el=>el.remove());
+ form.querySelectorAll('.signup-form-intro,.signup-form-heading,#btnDeferredSignupOtp,#deferred-signup-otp-area,#deferred-signup-email-status,#signupDepositGuide,#guardianSignupFields,#signupApplicationNotice,#signup-privacy-policy-link').forEach(el=>el.remove());
  form.querySelectorAll('[onblur]').forEach(el=>el.removeAttribute('onblur'));
  const email=form.querySelector('#verifiedEmail');
  email.readOnly=false;email.classList.remove('bg-light');email.removeAttribute('oninput');
@@ -451,6 +451,25 @@ if (options.confirm===true&&valid&&context.type===currentTermType&&context.finge
 currentTermType = null; // 초기화
 }
 }
+
+function getSignupEducationQrToken() {
+try {
+const token = String(new URLSearchParams(window.location.search || '').get('education_checkin') || '').trim().toLowerCase();
+return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token) ? token : '';
+} catch (_) {
+return '';
+}
+} // End of getSignupEducationQrToken
+
+function applySignupEducationQrContext() {
+const token = getSignupEducationQrToken();
+const section = document.getElementById('educationQrSignupConsent');
+const age = document.getElementById('agreeEducationAge');
+const attendance = document.getElementById('agreeEducationAttendance');
+if (section) section.style.display = token ? '' : 'none';
+if (age) age.required = !!token;
+if (attendance) attendance.required = !!token;
+} // End of applySignupEducationQrContext
 
 function openTermSheet(type,opener) {
 if(['privacy','purpose'].includes(type)&&signupLegalRecovery)return openResultModal('신청서의 「약관 다시 확인」을 눌러 주세요.',true);

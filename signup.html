@@ -14,7 +14,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="shared/signup_draft_guard.js?v=1.0.1"></script>
 <script src="/shared/coop_signup_referral_v1.js?v=cf-6b91f23ca0c763ab1f8a0ad65f55b073" integrity="sha384-NpAiG9HJqjKsAbvPrfxZE4Fj1owZy0HqZcx+sPII2/VVy4PWf7PocVE7Ce9Uj4oW" defer crossorigin="anonymous"></script>
 <script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
-<script src="/shared/member_identity_claim_v104.js?v=cf-761684c4a21341499c866e3e75d4718f" integrity="sha384-h1B8zzGhhZr8QZKwGxM01f3zdBuOjeMdFjJ6dmK7YQtTTGHWCsYezDSAIbGEuED+" crossorigin="anonymous" defer></script>
+<script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
   <meta name="signup-screen-version" content="1.0.108">
@@ -289,7 +289,7 @@ gtag('config', 'G-TR217L7JN9');
 <footer data-business-footer="compact" data-nosnippet hidden></footer>
 </div>
 
-<script src="/shared/public_signup_form_v1.js?v=cf-7b4c4ed1e155ff0e5648d6c4bceab7dd" integrity="sha384-qg7in5HmxMo8mrp8zng3gM+9nOx30GQ/GKCIPodxIf2CBkbcS5lqJ37NYLsxtPXr" ></script>
+<script src="/shared/public_signup_form_v1.js?v=cf-4c41fad4fe57872ccdb74092c7bfbbee" integrity="sha384-2jnxCFATjc4F8ypQJ8YgdRVAf40UpDoJjZXdq0sFCLHuTzQoXvJm2A6BcH75lsIP" ></script>
 
 <div id="successModal" class="center-modal">
 <div class="modal-content">
@@ -743,25 +743,6 @@ const firstLabel = host.split('.').filter(Boolean)[0] || '';
 if (!firstLabel || firstLabel === 'www') return '';
 return firstLabel;
 }
-
-function getSignupEducationQrToken() {
-try {
-const token = String(new URLSearchParams(window.location.search || '').get('education_checkin') || '').trim().toLowerCase();
-return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token) ? token : '';
-} catch (_) {
-return '';
-}
-} // End of getSignupEducationQrToken
-
-function applySignupEducationQrContext() {
-const token = getSignupEducationQrToken();
-const section = document.getElementById('educationQrSignupConsent');
-const age = document.getElementById('agreeEducationAge');
-const attendance = document.getElementById('agreeEducationAttendance');
-if (section) section.style.display = token ? '' : 'none';
-if (age) age.required = !!token;
-if (attendance) attendance.required = !!token;
-} // End of applySignupEducationQrContext
 
 function isLocalSignupServerRuntime() {
 const host = String(window.location.hostname || '').trim().toLowerCase();

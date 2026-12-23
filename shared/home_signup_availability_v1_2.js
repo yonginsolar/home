@@ -1,13 +1,13 @@
-/* v1.2.0 — Unavailable public signup links display a passive readiness label. */
+/* v1.2.2 — Passive signup label; check on return or reconnect, never on an idle timer. */
 (function(root){
  'use strict';
  function mount(client,{getContext}={}){
   if(!client?.rpc||document.documentElement.hasAttribute('data-home-signup-watch'))return;
   document.documentElement.setAttribute('data-home-signup-watch','');
-  const substitutes=new Map();let pending=null,closed=false,coopCode='';
+  const substitutes=new Map();let pending=null,closed=false,unconfirmed=false,coopCode='';
   function target(a){
    if(!a?.hasAttribute('href')||a.hasAttribute('download')||a.hidden||a.style.display==='none'||a.getAttribute('aria-disabled')==='true')return null;
-   try{const url=new URL(a.href,location.href);return url.origin===location.origin&&/^\/signup(?:\.html)?\/?$/.test(url.pathname)?url:null;}catch(_){return null;}
+   try{const url=new URL(a.href,location.href);return url.origin===location.origin&&/^\/(?:signup|join)(?:\.html)?\/?$/.test(url.pathname)?url:null;}catch(_){return null;}
   }
   function paintLink(a){
     if(!closed||!a.isConnected||!target(a)){
@@ -40,11 +40,12 @@
    })();
    pending=Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('SIGNUP_READ_TIMEOUT'));},8000);})])
     .then(data=>{
-     if(typeof data?.ready!=='boolean'||closed===!data.ready)return;
+     unconfirmed=typeof data?.ready!=='boolean';
+     if(unconfirmed||closed===!data.ready)return;
      closed=!data.ready;
      for(const a of closed?document.querySelectorAll('a[href]'):[...substitutes.keys()])paintLink(a);
     })
-    .catch(()=>{}).finally(()=>{clearTimeout(timer);pending=null;});
+    .catch(()=>{unconfirmed=true;}).finally(()=>{clearTimeout(timer);pending=null;});
    return pending;
   }
   const observer=new MutationObserver(records=>{
@@ -63,8 +64,9 @@
   });
   observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['href','hidden','style','class','aria-disabled']});
   root.addEventListener('pageshow',event=>{if(event.persisted)void refresh();});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&closed)void refresh();});
-  root.setInterval(()=>{if(closed&&!document.hidden)void refresh();},15000);
+  function resume(){if(!document.hidden&&(closed||unconfirmed))void refresh();}
+  document.addEventListener('visibilitychange',resume);
+  root.addEventListener('online',resume);
   void refresh();
  }
  root.CoopHomeSignupAvailability=Object.freeze({mount});

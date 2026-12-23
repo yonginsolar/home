@@ -1656,6 +1656,9 @@ const template = ['community', 'simple', 'brand', 'editorial', 'campaign', 'sunl
 document.querySelectorAll('input[name="site-home-template"]').forEach((input) => {
 input.checked = input.value === template;
 });
+for(const input of document.querySelectorAll('input[name="site-home-signup-entry"]')){
+ input.checked=input.value===(settings?.signup_entry_path==='join'?'join':'signup');
+}
 const valueMap = {
 'site-home-layout-mode': CoopHomeDesign.normalizeLayout(settings?.home_layout_mode),
 'site-home-title-font': CoopHomeDesign.normalizeFont(settings?.home_title_font),
@@ -1787,6 +1790,7 @@ const readCta = (kind,label) => {
 return {
 ...CoopHeroSlides.payload(previewOnly),
 p_home_display_options: collectHomeEnhancements(CoopHeroVisual.payload(),comparisonPayload(readHomeComparisonDraft())),
+p_signup_entry_path: document.querySelector('input[name="site-home-signup-entry"]:checked')?.value || 'signup',
 p_home_layout_mode: read('site-home-layout-mode') || 'existing',
 p_home_title_font: read('site-home-title-font') || 'legacy',
 p_home_body_font: read('site-home-body-font') || 'legacy',
@@ -2081,6 +2085,7 @@ const editor = window.CoopHeroVisual?.editor();
 const isPhone = document.getElementById('site-home-preview-shell')?.classList.contains('is-mobile') === true;
 const settings = {
 ...g_homeSettingsRecord,
+signup_entry_path: payload.p_signup_entry_path,
 home_layout_mode: sectionPreviewLayout(payload),
 home_title_font: payload.p_home_title_font,
 home_body_font: payload.p_home_body_font,

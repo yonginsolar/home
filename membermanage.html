@@ -10,7 +10,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
 <script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_footer_v1.js?v=cf-459e3fe156c2baff645536443e12f55a" integrity="sha384-Lb+FuWwZiIFYSZkCsXHWXaw3dt9D6ZLwBe4zxEpFHYQtnH5YtjgpVZJ7VEe3uv4P" crossorigin="anonymous"></script>
 <script defer src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
-<script defer src="/shared/portal_login_ready_v3.js?v=cf-62d5767126025e3b5d69c2c517f15faa" integrity="sha384-EEI10ObNgJSXp3ibs46jw5uJ7PM4pvRmxZfyikMh9cA2dgGkIATQlz0ohM4dar6g" crossorigin="anonymous"></script>
+<script defer src="/shared/portal_login_ready_v3.js?v=cf-20bd902b62807d051263fc0a1de945cb" integrity="sha384-KdHu+xUFqqjFdYxb5dEfT3btosHHF/LVnkkKSs9MpfAvxkX/Rx8N7AwMLwaBstjg" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
 <meta name="erp-security-revision" content="20261004.2">
@@ -1620,6 +1620,7 @@ gtag('config', 'G-TR217L7JN9');
 <div id="loginSection" class="hidden">
 <div class="signup-wrapper">
 <h2 class="form-title">조합원 공간</h2>
+<p id="portalConnectBanner" class="small rounded-3 bg-success-subtle text-success-emphasis p-3" role="status" hidden>조합원 정보 연결을 시작합니다. 자주 쓰시는 카카오·네이버 또는 이메일로 로그인해 주세요.</p>
 
 <section id="educationQrEntryPanel" class="education-qr-panel hidden" aria-labelledby="educationQrEntryTitle">
 <div class="small text-success fw-bold mb-1">교육 QR 출석</div>
@@ -2685,9 +2686,9 @@ placeholder="010-0000-0000" maxlength="13"> </div>
 
 <div id="manualMatchModal" class="custom-modal-overlay">
 <div class="custom-modal-box" style="text-align: left;">
-<h5 class="fw-bold mb-3">📢 조합원 찾기</h5>
+<h5 class="fw-bold mb-3">조합원 정보 연결</h5>
 <p class="small text-muted mb-3">
-로그인한 소셜 정보로 가입 정보를 찾지 못했습니다.<br>
+
 기존에 등록한 <b>이름</b>과 <b>연락처</b>를 입력해주세요.
 </p>
 
@@ -2726,22 +2727,22 @@ placeholder="010-1234-5678" maxlength="13">
 <div class="d-grid gap-2">
 <button class="btn btn-success fw-bold" onclick="tryManualLink()">내 정보 찾기 & 연결</button>
 <button type="button" class="btn btn-outline-success" onclick="openPortalIdentityClaim()">기존 조합원 계정 연결</button>
-<button class="btn btn-light btn-sm text-secondary" onclick="manualMatchFail()">찾을 수 없나요? (문의하기)</button>
+<a href="/#contact" target="_blank" rel="noopener noreferrer" class="btn btn-light btn-sm text-secondary">사무국 문의하기</a>
+<button class="btn btn-link btn-sm" type="button" onclick="returnToEmailOtpLogin()">다른 계정으로 로그인</button>
 </div>
 </div>
 </div>
 
 <div id="socialEmailVerifyModal" class="custom-modal-overlay">
 <div class="custom-modal-box" style="text-align: left;">
-<h5 class="fw-bold mb-3"><i class="bi bi-envelope-check me-2"></i>가입 이메일 인증이 필요합니다</h5>
+<h5 class="fw-bold mb-3"><i class="bi bi-envelope-check me-2"></i>조합원 정보 연결</h5>
 <p class="small text-muted mb-4">
-카카오 또는 네이버 로그인은 완료되었지만, 연결된 조합원 정보를 찾지 못했습니다.<br>
-처음 이용하는 경우에는 가입 시 등록한 이메일로 먼저 인증해주세요.
+가입하신 조합원 정보를 연결하려면 이메일을 한 번 인증해 주세요.
 </p>
 <div class="d-grid gap-2">
 <button type="button" id="btnSocialEmailOtp" class="btn btn-success fw-bold" onclick="returnToEmailOtpLogin()">가입 이메일로 인증하기</button>
-<button type="button" class="btn btn-outline-success" onclick="openPortalIdentityClaim()">기존 조합원 계정 연결</button>
-<button type="button" class="btn btn-light btn-sm text-secondary" onclick="returnToEmailOtpLogin()">로그인 화면으로 돌아가기</button>
+<a href="/#contact" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success">사무국 문의하기</a>
+<button type="button" class="btn btn-light btn-sm text-secondary" onclick="returnToEmailOtpLogin()">다른 계정으로 로그인</button>
 </div>
 </div>
 </div>
@@ -3090,7 +3091,44 @@ if(current()&&getRootMemberProfileId()&&state.member===getRootMemberProfileId())
 let portalIdentityClaim = null;
 let portalLoginMethods = null;
 const EXISTING_MEMBER_CONNECT_INTENT='member_existing_connect_intent_v1';
-function existingMemberConnectRequested(){try{return sessionStorage.getItem(EXISTING_MEMBER_CONNECT_INTENT)===location.hostname;}catch(_){return false;}}
+let portalConnectIntent=false,portalSignupEntryPath='/signup';
+function existingMemberConnectRequested(){
+ try{return portalConnectIntent||sessionStorage.getItem(EXISTING_MEMBER_CONNECT_INTENT)===location.hostname;}catch(_){return portalConnectIntent;}
+}
+function markPortalConnect(){
+ portalConnectIntent=true;
+ try{sessionStorage.setItem(EXISTING_MEMBER_CONNECT_INTENT,location.hostname);}catch(_){}
+}
+function clearPortalConnect(){
+ portalConnectIntent=false;
+ try{sessionStorage.removeItem(EXISTING_MEMBER_CONNECT_INTENT);}catch(_){}
+ const banner=document.getElementById('portalConnectBanner');if(banner)banner.hidden=true;
+ portalIdentityClaim?.discard();
+}
+function resetPortalLinkState(){
+ clearPortalConnect();
+ clearManualMatchState();
+ if(document.getElementById('socialEmailVerifyModal')?.style.display==='flex')closeSocialEmailVerificationModal();
+}
+(function requestPortalConnection(){
+ const url=new URL(location.href);
+ if(url.searchParams.get('connect')==='1'){
+  markPortalConnect();
+  url.searchParams.delete('connect');
+  history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+ }
+ document.getElementById('portalConnectBanner').hidden=!existingMemberConnectRequested();
+})();
+function choosePortalConnection(user,message){
+ if(isDirectSocialPortalSession(user)&&!user.email_confirmed_at){
+   openSocialEmailVerificationModal();return;
+ }
+ if(message==='ambiguous_email'){
+  document.getElementById('manualMatchModal').style.display='flex';
+  void loadDuplicateEmailCandidates(user.email||'');return;
+ }
+ openPortalIdentityClaim();
+}
 function openExistingMemberConnect(){
 const panel=document.getElementById('existingMemberConnectPanel'),button=document.getElementById('btnExistingMemberConnect');
 panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));
@@ -3116,11 +3154,13 @@ function renderPortalProviders() {
     });
     document.getElementById('portalSocialLogin').hidden=!kakao&&!naver;
     const label=document.getElementById('portalSocialHint');
-    label.textContent=kakao||naver?'(기존에 '+(kakao&&naver?'카카오 또는 네이버':kakao?'카카오':'네이버')+'를 연동한 조합원만 가능합니다)':'';
+    const providers=[kakao?'카카오':'',naver?'네이버':''].filter(Boolean).join('·');
+    label.textContent=providers?'처음 방문한 조합원도 '+providers+'로 로그인 후 바로 연결할 수 있어요.':'';
+    document.getElementById('portalConnectBanner').textContent='조합원 정보 연결을 시작합니다. '+(providers?'자주 쓰시는 '+providers+' 또는 이메일':'이메일')+'로 로그인해 주세요.';
 }
 function beginExistingMemberConnect(method){
 if(method!=='email'&&!canStartPortalProvider(method))return;
-try{sessionStorage.setItem(EXISTING_MEMBER_CONNECT_INTENT,location.hostname);}catch(_){}
+markPortalConnect();
 if(method==='email'){document.getElementById('portalLoginEmailGuide').textContent='연결할 본인의 이메일을 입력해 주세요.';document.getElementById('emailInput').focus({preventScroll:true});return;}
 if(method==='kakao')return startKakaoLogin();
 if(method==='naver')return startNaverLogin();
@@ -3175,7 +3215,13 @@ if(!portalIdentityClaim)portalIdentityClaim=MemberIdentityClaim.create({client:_
 canStart:canStartPortalProvider,login:kind=>kind==='kakao'?startKakaoLogin(true):startNaverLogin(true),
 resume:async provider=>{try{await _supabase.auth.signOut({scope:'local'})}catch{}return provider==='kakao'?startKakaoLogin():startNaverLogin()},
 getOwner:()=>curAuth?.id,getHost:()=>window.CoopRouteGuard?.getPublicRuntimeHost?.(window.location)||location.hostname,
-getCoop:()=>currentMemberCoopId,onContinue:async()=>{document.getElementById('manualMatchModal').style.display='none';closeSocialEmailVerificationModal();await handleLoginSuccess(curAuth);}});
+getCoop:()=>currentMemberCoopId||portalPlatformContext?.coop_id,
+portal:{email:returnToEmailOtpLogin,logout:returnToEmailOtpLogin,cancel:()=>{
+ resetPortalLinkState();
+ if(curAuth?.id)document.getElementById('manualMatchModal').style.display='flex';
+}},
+onContinue:async()=>{resetPortalLinkState();if(curAuth?.id)await handleLoginSuccess(curAuth);}});
+document.getElementById('manualMatchModal').style.display='none';
 return portalIdentityClaim.open({name:document.getElementById('manualName').value,phone:document.getElementById('manualPhone').value});
 }
 let curAuth = null;
@@ -4317,6 +4363,7 @@ CoopSafeLog.error("Failed to clear Supabase auth cache:", e);
 }
 
 async function signOutSilently(client = _supabase) {
+resetPortalLinkState();
 portalPendingAccessActor = '';
 clearManualMatchState();
 window.ContributionCertPreview?.clear({restoreFocus:false});
@@ -4495,7 +4542,7 @@ return result;
 
 function buildEducationQrSignupUrl() {
 const token = getPendingEducationQrToken();
-const url = new URL('signup.html', window.location.href);
+const url = new URL(portalSignupEntryPath, window.location.href);
 if (educationQrContext?.coop_code) url.searchParams.set('coop', educationQrContext.coop_code);
 if (token) url.searchParams.set('education_checkin', token);
 return url.toString();
@@ -4987,6 +5034,7 @@ async function applyPortalSession(event, session) {
 if (event === 'SIGNED_OUT') session = null;
 portalRestoreRetry=false;
 const changingAccount = !!(curAuth?.id && curAuth.id !== session?.user?.id);
+if(changingAccount || event==='SIGNED_OUT')resetPortalLinkState();
 if (!session || changingAccount) {
 invalidatePortalBootIdentity();
 if (changingAccount && session) showOnly('loginSection');
@@ -5726,15 +5774,17 @@ window.location.replace(destination);
 		return;
 		}
 		}
+		let connectedAccess=null;
 		if(connectRequested){
 		const linked=await readPortalEntryRpc('get_my_member_access_context');
 		if(!currentBoot())return;
 		if(linked.error)throw linked.error;
-		if(!linked.data?.found){
-		if(isDirectSocialPortalSession(user)&&!user.email_confirmed_at)openSocialEmailVerificationModal();
-		else{document.getElementById('manualMatchModal').style.display='none';openPortalIdentityClaim();}
+		if(typeof linked.data?.found!=='boolean')throw Error('MEMBER_CONTEXT_UNAVAILABLE');
+        if(!linked.data.found){
+		choosePortalConnection(user);
 		return;
 		}
+		connectedAccess=linked.data;
 		}
 		// A confirmed claim is not a read. If the following read fails, repeat only that read.
 		const resumeAccess = !documentReturn && !connectRequested && portalPendingAccessActor === user.id;
@@ -5749,23 +5799,22 @@ window.location.replace(destination);
 			return;
 			}
 
-			if (!claimRes || !claimRes.success) {
-			if (isDirectSocialPortalSession(user)) {
-			openSocialEmailVerificationModal();
-			return;
-			}
-			document.getElementById('manualMatchModal').style.display = 'flex';
-			void loadDuplicateEmailCandidates(user.email || '');
+			if(typeof claimRes?.success!=='boolean')throw Error('MEMBER_CLAIM_UNAVAILABLE');
+            if (!claimRes.success) {
+            if(['not_authenticated','public_coop_missing','link_failed'].includes(claimRes.message))throw Error('MEMBER_CLAIM_UNAVAILABLE');
+            choosePortalConnection(user,claimRes.message);
 			return;
 			}
 
 			rootMemberProfileId = claimRes.profile_id || null;
-			try{sessionStorage.removeItem(EXISTING_MEMBER_CONNECT_INTENT);}catch(_){}
+			if(claimRes.message!=='already_linked_pass'||!rootMemberProfileId||!claimRes.coop_id||
+			   connectedAccess?.profile_id!==rootMemberProfileId||connectedAccess?.coop_id!==claimRes.coop_id) connectedAccess=null;
+			clearPortalConnect();
 			clearManualMatchState();
 			portalPendingAccessActor = user.id;
 		}
 
-		const { data: accessContext, error: accessContextError } = await readPortalEntryRpc('get_my_member_access_context');
+		const { data: accessContext, error: accessContextError } = connectedAccess ? {data:connectedAccess} : await readPortalEntryRpc('get_my_member_access_context');
 		if (!currentBoot()) return;
 		if (accessContextError) throw accessContextError;
 		if (typeof accessContext?.found !== 'boolean' || !accessContext.access_mode ||
@@ -6237,13 +6286,7 @@ if (!name) return showModal("이름을 입력해주세요.");
 await executeManualLink(name, contact);
 }
 
-// [수정] 수동 매칭 포기 (Alert 제거)
-async function manualMatchFail() {
-await signOutSilently(_supabase);
-document.getElementById('manualMatchModal').style.display = 'none';
-resetDuplicateEmailCandidates();
-showModal("가입 정보를 찾을 수 없습니다.\n사무국으로 문의해 주시기 바랍니다.");
-}
+
 
 // [수정] 대시보드 데이터 로드 (세션 스토리지 저장 기능 추가)
 let memberInformationPortal = null;
@@ -6575,6 +6618,7 @@ if (typeof clearMemberReferralPanels === 'function') clearMemberReferralPanels()
 window.PortalLoginToolRecovery?.cancel();
 portalIdentityClaim?.suspend();
 if (portalProfileSaving || portalApplicationWritePending || portalPartnerWritePending || window.PortalBoardEditor?.busy()) return false;
+if(options.profileSwitch||curMem&&String(curMem.id)!==String(uuid))resetPortalLinkState();
 if (options.profileSwitch || (curMem && String(curMem.id)!==String(uuid))) window.MemberTelegramConnection?.clear();
 syncPortalCoopcoBanner();
 resetMeetingQuickCards();
@@ -7480,7 +7524,10 @@ const {data,error}=await _supabase.rpc('get_public_platform_context').abortSigna
 if(error)throw error;
 const context=Array.isArray(data)?data[0]:data;
 if(!context?.coop_id || context.hostname !== getMembermanageBrandingHost())return null;
-if(!curAuth?.id){portalPlatformContext=context;renderPortalProviders();}
+if(!curAuth?.id){
+ if(portalPlatformContext?.coop_id&&portalPlatformContext.coop_id!==context.coop_id){portalSignupEntryPath='/signup';resetPortalLinkState();}
+ portalPlatformContext=context;renderPortalProviders();
+}
 return context;
 })().finally(()=>{clearTimeout(timer);portalPlatformRead=null;});
 return portalPlatformRead;
@@ -7504,6 +7551,8 @@ if (footerSettingsError || !window.CoopBusinessFooter?.matches(footerSettings,co
 retry();
 return currentMemberCoopName;
 }
+portalSignupEntryPath=footerSettings?.signup_entry_path==='join'?'/join':'/signup';
+if(getPendingEducationQrToken())document.getElementById('educationQrSignupLink').href=buildEducationQrSignupUrl();
 applyMembermanageHomepagePalette(footerSettings, coopName);
 if (typeof window.applyFooterSiteProfile === 'function') {
 window.applyFooterSiteProfile({ ...(footerSettings || {}), coop_name: coopName });

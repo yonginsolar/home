@@ -589,7 +589,7 @@ Change: Keep the cleaned logo as the only visible and accessible variant after b
 })(window);
 ;
 /* shared/home_signup_availability_v1_2.js */
-/* v1.2.1 — Passive signup label; check on return or reconnect, never on an idle timer. */
+/* v1.2.2 — Passive signup label; check on return or reconnect, never on an idle timer. */
 (function(root){
  'use strict';
  function mount(client,{getContext}={}){
@@ -598,7 +598,7 @@ Change: Keep the cleaned logo as the only visible and accessible variant after b
   const substitutes=new Map();let pending=null,closed=false,unconfirmed=false,coopCode='';
   function target(a){
    if(!a?.hasAttribute('href')||a.hasAttribute('download')||a.hidden||a.style.display==='none'||a.getAttribute('aria-disabled')==='true')return null;
-   try{const url=new URL(a.href,location.href);return url.origin===location.origin&&/^\/signup(?:\.html)?\/?$/.test(url.pathname)?url:null;}catch(_){return null;}
+   try{const url=new URL(a.href,location.href);return url.origin===location.origin&&/^\/(?:signup|join)(?:\.html)?\/?$/.test(url.pathname)?url:null;}catch(_){return null;}
   }
   function paintLink(a){
     if(!closed||!a.isConnected||!target(a)){

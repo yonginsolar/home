@@ -68,9 +68,30 @@
    primary.hidden=s.phase==='success'||['unknown','checking'].includes(s.phase);primary.disabled=['saving','preparing'].includes(s.phase);primary.setAttribute('aria-busy',String(['saving','preparing'].includes(s.phase)));
    recheck.hidden=!['unknown','checking','retry'].includes(s.phase);recheck.disabled=s.phase==='checking';recheck.textContent=s.phase==='checking'?'결과 확인 중…':'결과 다시 확인';
    continueButton.hidden=s.phase!=='success';
+   if(options.portal){
+    form.querySelector('.claim-links').hidden=s.phase==='success';
+    for(const b of form.querySelectorAll('.claim-links button'))b.disabled=locked;
+   }
   }
   function suspend(restore=false){if(!dialog?.open)return;if(opened?.phase==='authorizing')opened.resetAuth?.();saved();if(opened.phase==='preparing'){opened.preparation=null;opened.phase='edit';opened.message='';}++epoch;dialog.close();opened=null;
    const target=previous;previous=null;if(restore&&target?.isConnected&&!target.disabled&&[doc.body,dialog,null].includes(doc.activeElement))target.focus({preventScroll:true});
+  }
+  function discard(){
+   suspend(false);
+   for(const s of drafts.values()){
+    if(s.request){s.request.generation++;s.request.values={};s.request=null;}
+    s.base={};s.values={};s.result=null;
+   }
+   drafts.clear();
+   for(const field of Object.values(inputs))field.value='';
+   if(status)status.textContent='';
+   if(review)review.hidden=true;
+  }
+  function cancel(){
+   if(!options.portal)return suspend(true);
+   const complete=opened?.phase==='success';
+   discard();
+   if(complete)options.onContinue?.();else options.portal.cancel();
   }
   function startOtp(s,data){
     const view=epoch;const box=doc.createElement('div');
@@ -123,10 +144,11 @@
    }}finally{root.clearTimeout(timer);}
   }
   function setup(){if(dialog)return;
-   const style=doc.createElement('style');style.textContent='.member-identity-claim{box-sizing:border-box;width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid #94a3b8;border-radius:18px;padding:22px;background:#fff;color:#172033;overflow:auto;font:inherit;word-break:keep-all;overflow-wrap:anywhere}.member-identity-claim::backdrop{background:#0f172a80}.member-identity-claim *{box-sizing:border-box}.member-identity-claim header{display:flex;align-items:start;justify-content:space-between;gap:12px}.member-identity-claim h2{font-size:1.2em;line-height:1.5;margin:0}.member-identity-claim p{line-height:1.65}.member-identity-claim label{display:block;font-weight:600;margin-top:14px}.member-identity-claim input{display:block;width:100%;min-width:0;font:inherit;padding:11px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#172033}.member-identity-claim .claim-rrn{display:grid;grid-template-columns:minmax(0,6fr) auto minmax(0,7fr);gap:.4em;align-items:center}.member-identity-claim button{font:inherit;min-height:44px;padding:9px 13px;border:1px solid #64748b;border-radius:9px;background:#fff;color:#172033;cursor:pointer}.member-identity-claim button[data-primary]{background:#166534;color:#fff;border-color:#166534}.member-identity-claim footer{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}.member-identity-claim :focus-visible{outline:3px solid #2563eb;outline-offset:2px}.member-identity-claim [hidden]{display:none!important}.member-identity-claim input[readonly]{background:#f1f5f9}.member-identity-claim [role=alert]{color:#9f1239}';doc.head.append(style);
+   const style=doc.createElement('style');style.textContent='.member-identity-claim{box-sizing:border-box;width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid #94a3b8;border-radius:18px;padding:22px;background:#fff;color:#172033;overflow:auto;font:inherit;word-break:keep-all;overflow-wrap:anywhere}.member-identity-claim::backdrop{background:#0f172a80}.member-identity-claim *{box-sizing:border-box}.member-identity-claim header{display:flex;align-items:start;justify-content:space-between;gap:12px}.member-identity-claim h2{font-size:1.2em;line-height:1.5;margin:0}.member-identity-claim p{line-height:1.65}.member-identity-claim label{display:block;font-weight:600;margin-top:14px}.member-identity-claim input{display:block;width:100%;min-width:0;font:inherit;padding:11px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#172033}.member-identity-claim .claim-rrn{display:grid;grid-template-columns:minmax(0,6fr) auto minmax(0,7fr);gap:.4em;align-items:center}.member-identity-claim button{font:inherit;min-height:44px;padding:9px 13px;border:1px solid #64748b;border-radius:9px;background:#fff;color:#172033;cursor:pointer}.member-identity-claim button[data-primary]{background:#166534;color:#fff;border-color:#166534}.member-identity-claim footer{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}.member-identity-claim .claim-links{display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:0 12px;margin-top:12px;font-size:.86em;border-top:1px solid #e2e8f0}.member-identity-claim .claim-links :is(button,a){padding:10px 0;border:0;color:#375169;text-decoration:underline}.member-identity-claim :focus-visible{outline:3px solid #2563eb;outline-offset:2px}.member-identity-claim [hidden]{display:none!important}.member-identity-claim input[readonly]{background:#f1f5f9}.member-identity-claim [role=alert]{color:#9f1239}';doc.head.append(style);
    dialog=doc.createElement('dialog');dialog.className='member-identity-claim';dialog.setAttribute('aria-labelledby','member-identity-claim-title');dialog.setAttribute('aria-describedby','member-identity-claim-help');
-   const header=doc.createElement('header'),title=doc.createElement('h2'),close=doc.createElement('button');title.id='member-identity-claim-title';title.textContent='기존 조합원 계정 연결';close.type='button';close.textContent='×';close.setAttribute('aria-label','닫기');close.onclick=()=>suspend(true);header.append(title,close);dialog.append(header);
-   const help=doc.createElement('p');help.id='member-identity-claim-help';help.textContent='조합원 명부의 이름·주민등록번호·전화번호가 모두 일치하면 로그인 계정을 연결할 수 있어요.';dialog.append(help);
+   const header=doc.createElement('header'),title=doc.createElement('h2'),close=doc.createElement('button');title.id='member-identity-claim-title';title.textContent=options.portal?'처음 방문하셨네요! 조합원 정보 연결':'기존 조합원 계정 연결';close.type='button';close.textContent='×';close.setAttribute('aria-label','닫기');close.onclick=cancel;header.append(title,close);dialog.append(header);
+   const help=doc.createElement('p');help.id='member-identity-claim-help';help.textContent=options.portal?'가입하신 조합원 정보와 한 번만 연결하면 출자금·배당·증명서를 바로 확인하실 수 있어요.':'조합원 명부의 이름·주민등록번호·전화번호가 모두 일치하면 로그인 계정을 연결할 수 있어요.';dialog.append(help);
+   if(options.portal){const methods=doc.createElement('div');methods.dataset.identityMethods='';methods.hidden=true;dialog.append(methods);}
    form=doc.createElement('form');form.noValidate=true;form.autocomplete='off';
    const pair=doc.createElement('div');pair.className='claim-rrn';
    function edited(){const s=opened;if(!active(s)||busy(s)||s.phase==='success')return;saved();s.phase='edit';s.request=null;s.error=false;s.message='';paint();}
@@ -159,12 +181,21 @@
    });
    review=doc.createElement('p');review.hidden=true;review.textContent='명부 이메일과 로그인할 때 인증한 이메일이 다르면 인증한 이메일로 변경됩니다. 명부 이메일이 비어 있으면 계정만 연결합니다.';form.append(review);
    status=doc.createElement('p');status.setAttribute('aria-live','polite');form.append(status);
-   const actions=doc.createElement('footer');primary=doc.createElement('button');primary.type='submit';primary.dataset.primary='';recheck=doc.createElement('button');recheck.type='button';recheck.onclick=check;continueButton=doc.createElement('button');continueButton.type='button';continueButton.textContent='내 정보 보기';continueButton.onclick=()=>{const s=opened;if(!active(s)||s.phase!=='success')return;const result=s.result;suspend(false);options.onContinue?.(result);};actions.append(primary,recheck,continueButton);form.append(actions);dialog.append(form);doc.body.append(dialog);
+   const actions=doc.createElement('footer');primary=doc.createElement('button');primary.type='submit';primary.dataset.primary='';recheck=doc.createElement('button');recheck.type='button';recheck.onclick=check;continueButton=doc.createElement('button');continueButton.type='button';continueButton.textContent='내 정보 보기';continueButton.onclick=()=>{const s=opened;if(!active(s)||s.phase!=='success')return;const result=s.result;if(options.portal)discard();else suspend(false);options.onContinue?.(result);};actions.append(primary,recheck,continueButton);form.append(actions);if(options.portal){
+    const links=doc.createElement('div');links.className='claim-links';
+    const button=(text,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=text;
+      b.onclick=()=>{if(active(opened)&&!busy(opened)){discard();fn();}};links.append(b);};
+    button('가입 이메일로 인증하기',options.portal.email);
+    const office=doc.createElement('a');office.href='/#contact';office.target='_blank';office.rel='noopener noreferrer';office.textContent='사무국 문의하기';links.append(office);
+    button('다른 계정으로 로그인',options.portal.logout);
+    form.append(links);
+   }
+   dialog.append(form);doc.body.append(dialog);
    form.onsubmit=event=>{event.preventDefault();const s=opened;if(!active(s)||['saving','preparing','unknown','checking','success'].includes(s.phase))return;
     if(s.phase==='review'||s.phase==='retry'){send(s,s.phase==='retry');return;}
     saved();if(!s.values.name.trim()||!/^[0-9]{6}$/.test(s.values.rrn)||!/^[0-9]{7}$/.test(s.values.rrnTail)||!/^0[0-9]{8,10}$/.test(s.values.phone.replace(/[ ()+.-]/g,''))){s.error=true;s.message=messages.INVALID_INPUT;paint();return;}
     s.phase='review';s.error=false;s.message='';paint();primary.focus({preventScroll:true});};
-   dialog.addEventListener('cancel',e=>{e.preventDefault();suspend(true);});
+   dialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
    dialog.addEventListener('keydown',e=>{e.stopPropagation();if(e.key!=='Tab')return;const nodes=[...dialog.querySelectorAll('button,input')].filter(n=>!n.disabled&&!n.hidden&&n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(!first)return;if(e.shiftKey&&doc.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&doc.activeElement===last){e.preventDefault();first.focus();}});
   }
   function open(prefill={}){const k=key();if(!k)return false;setup();if(dialog.open&&opened?.key===k)return true;if(dialog.open)suspend(false);
@@ -172,10 +203,10 @@
    if(!existing){for(const n of Object.keys(s.values))s.values[n]=String(prefill[n]||'');const digits=s.values.rrn.replace(/[ -]/g,'');s.values.rrn=digits.slice(0,6);s.values.rrnTail=digits.slice(6);s.values.phone=root.ERPNumberInput.phone(s.values.phone);s.base={...s.values};}
    if(s.phase==='review')s.phase='edit';opened=s;++epoch;previous=doc.activeElement;for(const n of Object.keys(inputs))inputs[n].value=s.values[n];dialog.showModal();paint();(busy(s)?recheck:inputs.name).focus({preventScroll:true});return true;
   }
-  options.client.auth?.onAuthStateChange?.((event,session)=>{const actor=String(session?.user?.id||'');if(actor!==authActor){suspend(false);authActor=actor;}});
-  doc.addEventListener('visibilitychange',()=>{if(doc.hidden&&opened?.phase!=='authorizing')suspend(false);});root.addEventListener('pagehide',()=>suspend(false));
+  options.client.auth?.onAuthStateChange?.((event,session)=>{const actor=String(session?.user?.id||'');if(actor!==authActor){if(options.portal)discard();else suspend(false);authActor=actor;}});
+  doc.addEventListener('visibilitychange',()=>{if(!options.portal&&doc.hidden&&opened?.phase!=='authorizing')suspend(false);});root.addEventListener('pagehide',()=>options.portal?discard():suspend(false));
   root.addEventListener('beforeunload',e=>{const s=drafts.get(key());if(s&&(busy(s)||s.phase!=='success'&&Object.keys(s.values).some(n=>s.values[n]!==s.base[n]))){e.preventDefault();e.returnValue='';}});
-  return Object.freeze({open,suspend,busy:()=>busy(drafts.get(key()))});
+  return Object.freeze({open,suspend,discard,busy:()=>busy(drafts.get(key()))});
  }
  root.MemberIdentityClaim=Object.freeze({create,loadOtp});
 })(window);
