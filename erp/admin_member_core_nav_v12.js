@@ -1157,6 +1157,7 @@ function clearMemberRosterRows() {
     if (meta) meta.textContent = '';
 }
 const ADMIN_MEMBER_SELECT_COLUMNS = [
+    'pledge_amount',
     'id',
     'member_id',
     'name',
@@ -9189,6 +9190,63 @@ async function pendingAlerts() {
   }catch(_){}
   return new Set();
 }
+function pendingMemberPledge(member) {
+  if (member?.status !== '승인대기' || member.hasCapitalHistory || Number(member.total_capital) !== 0) return null;
+  const amount = Number(member.pledge_amount);
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+}
+
+function firstDepositPledge(state) {
+    if (!isCurrentMemberFund(state) || state.type !== 'capital' || state.id !== null
+        || state.busy || state.completed || state.uncertain || window.frameElement?.hidden
+        || !canAccessAdminMemberTab('members')) return null;
+    const history = globalHistoryData.capitalNotificationRead;
+    if (!history?.emptyLedger || !isCurrentMemberDetailRead(history.read)
+        || history.textId !== state.memberTextId || g_member_fund_status.ledger !== 'ready') return null;
+    return pendingMemberPledge(g_current_member_row);
+}
+
+function syncFundPledge(state, recovery) {
+    const button = document.getElementById('fund-use-pledge');
+    if (!button) return;
+    const amount = recovery?.blocked || recovery?.entry ? null : firstDepositPledge(state);
+    button.hidden = !amount;
+    button.textContent = amount ? '약정금액 ' + ERPNumberInput.format(String(amount)) + '원 ↙' : '';
+    button.onclick = !amount ? null : () => {
+        if (firstDepositPledge(state) !== amount) return;
+        const receipt = newCapitalRequestStore(state)?.read();
+        const field = document.getElementById('fund-amount');
+        if (receipt?.blocked || receipt?.entry || !field || field.disabled || field.readOnly) return;
+        field.value = String(amount);
+        field.dispatchEvent(new Event('input', {bubbles:true}));
+    };
+}
+
+function memberCapitalDisplay(m) {
+    const pledge = pendingMemberPledge(m);
+    const html = pledge
+      ? '<span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1">약정</span><span class="text-nowrap">' + ERPNumberInput.format(String(pledge)) + '원</span>'
+      : Number(m.total_capital || 0).toLocaleString('ko-KR') + '원';
+    return {pledge, html};
+}
+
+// Reuse the confirmed ledger even when the operator postpones activation.
+function syncPendingCapitalDisplay(uuid, textId, rows) {
+    const member = g_current_member_row;
+    if (member?.status !== '승인대기' || !textId || member.member_id !== textId
+        || String(g_current_member_id) !== String(uuid) || !Array.isArray(rows)) return;
+    const cached = findCachedAdminMember(uuid);
+    const values = {total_capital:calculateMemberFundTotal(rows), hasCapitalHistory:rows.length > 0};
+    Object.assign(member,values);
+    if (!cached || cached.member_id !== textId || cached.status !== '승인대기') return;
+    Object.assign(cached, values);
+    const cell = document.getElementById('memberListBody')?.rows[g_members.indexOf(cached)]?.querySelector('[data-capital-member]');
+    if (!cell || cell.dataset.capitalMember !== String(uuid)) return;
+    const display = memberCapitalDisplay(cached);
+    cell.classList.toggle('member-pledge', !!display.pledge);
+    cell.innerHTML = display.html;
+}
+
 function renderMemberTable(list) {
   const tbody = document.getElementById('memberListBody');
   if (!tbody) return;
@@ -9230,7 +9288,7 @@ function renderMemberTable(list) {
     const joinDate = joinRaw ? formatAdminMemberKstDate(joinRaw) : '-';
 
     const status = m.status || '-';
-    const totalCapital = Number(m.total_capital || 0).toLocaleString() + '원';
+    const {pledge,html:totalCapital} = memberCapitalDisplay(m);
 
     // 상태 뱃지 스타일
     const statusBadgeClass =
@@ -9263,7 +9321,7 @@ function renderMemberTable(list) {
           ${welcomeNotificationHtml}
           ${status === '승인대기' ? `<div data-admission-member="${escapeHtml(m.id || m.member_uid || '')}" hidden></div>` : ''}
         </td>
-        <td class="fw-bold">${totalCapital}</td>
+        <td class="fw-bold${pledge ? ' member-pledge' : ''}" data-capital-member="${escapeHtml(keyForDetail || '')}">${totalCapital}</td>
         <td>
            <button class="btn btn-sm btn-outline-primary">상세</button>
         </td>
@@ -9872,6 +9930,7 @@ function syncMemberFundDraftStatus() {
     if (remove) remove.disabled = !state || !state.id || state.busy || state.uncertain || !isCurrentMemberFund(state);
     syncRejoinCapitalEditorUi(state);
     syncExistingMemberFundUi(state);
+    syncFundPledge(state, recovery);
 }
 window.addEventListener('storage',event=>{
     if(event.key?.startsWith('coop.member.capital.result.v1:')&&isCurrentMemberFund())syncMemberFundDraftStatus();
@@ -13110,6 +13169,7 @@ function setMemberFundReadState(type, state, label = '') {
     const prefix = { ledger: 'capital', donation: 'donation', points: 'point', dividends: 'dividend' }[type];
     if (!prefix) return;
     g_member_fund_status[type] = state;
+    if (type === 'ledger' && memberFundState?.type === 'capital') syncMemberFundDraftStatus();
     const total = document.getElementById(`md-${prefix}-total`);
     const meta = document.getElementById(`md-${prefix}-meta`);
     if (state !== 'ready' && total) total.innerText = '—';
@@ -13418,6 +13478,7 @@ async function loadMemberFunds(uuid, textId, reset=false) {
     if (donationResult.error) CoopSafeLog.error("기부금 로드 실패:", donationResult.error);
     if (capitalNotificationResult.error) CoopSafeLog.error("출자금 알림 상태 로드 실패:", capitalNotificationResult.error);
     globalHistoryData.capitalNotificationRead = {
+        emptyLedger: hasTextId && !capitalResult.error && Array.isArray(capitalResult.data) && !capitalResult.data.length,
         read, uuid, textId: safeTextId, failed: !!capitalNotificationResult.error,
         alerts: sendPermission.error ? null : sendPermission.data, sendPermissionFailed: !!sendPermission.error,
         actor: String(adminCertificateAuthId || ''), coop: String(g_adminMemberRuntime?.coop_id || '')
@@ -13445,7 +13506,10 @@ async function loadMemberFunds(uuid, textId, reset=false) {
     if (capitalResult.error) {
         globalHistoryData.ledger = [];
         setMemberFundReadState('ledger', 'error', '출자금 조회 실패');
-    } else updateMemberFundSummary('capital', globalHistoryData.ledger);
+    } else {
+        if (hasTextId) syncPendingCapitalDisplay(uuid, safeTextId, capitalResult.data);
+        updateMemberFundSummary('capital', globalHistoryData.ledger);
+    }
     if (donationResult.error) {
         globalHistoryData.donations = [];
         setMemberFundReadState('donation', 'error', '자산수증이익 조회 실패');
