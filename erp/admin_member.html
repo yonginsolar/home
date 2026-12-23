@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.575
+Version: v1.0.576
 Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통합.
 -->
 <html lang="ko">
@@ -20,7 +20,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.575';
+window.ADMIN_MEMBER_VERSION = 'v1.0.576';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -258,6 +258,13 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.575';
     content:"";position:absolute;inset:12px auto 12px 3px;width:4px;border-radius:4px;
     background:var(--member-kpi-bar,var(--erp-ui-accent));pointer-events:none;
   }
+</style>
+<style>
+#signup-page-preview{position:fixed;inset:0;margin:auto;padding:0;border:1px solid var(--bs-border-color);border-radius:14px;background:var(--bs-body-bg);color:var(--bs-body-color);width:min(560px,96vw);height:min(820px,94dvh);max-width:96vw;max-height:94dvh;overflow:hidden}
+#signup-page-preview[open]{display:flex;flex-direction:column}
+#signup-page-preview::backdrop{background:rgba(15,23,42,.46)}
+#signup-page-preview iframe{border:none;width:100%;flex:1;min-height:0;background:var(--bs-body-bg)}
+#signup-page-preview [role="status"]{margin:auto;padding:1rem;text-align:center}
 </style>
 </head>
 
@@ -2316,14 +2323,20 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.575';
 <div class="home-settings-panel" id="site-home-basic-panel">
 <fieldset class="card border-0 shadow-sm p-3 mb-4" id="site-home-entry">
 <legend class="fs-6 fw-bold mb-2">조합원 가입 화면</legend>
-<label class="d-flex align-items-start gap-2 py-2">
+<div class="d-flex align-items-start gap-2 py-2">
+<label class="d-flex align-items-start gap-2 flex-fill mb-0">
 <input type="radio" class="form-check-input flex-shrink-0" name="site-home-signup-entry" value="signup" checked>
 <span><strong>계정 연동 가입 (/signup)</strong><small class="d-block text-muted">소셜·이메일 로그인과 본인확인·서명을 함께 진행하는 기본 가입 화면</small></span>
 </label>
-<label class="d-flex align-items-start gap-2 pt-2">
+<button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" data-signup-preview="signup" aria-label="계정 연동 가입 미리보기">미리보기</button>
+</div>
+<div class="d-flex align-items-start gap-2 pt-2">
+<label class="d-flex align-items-start gap-2 flex-fill mb-0">
 <input type="radio" class="form-check-input flex-shrink-0" name="site-home-signup-entry" value="join">
 <span><strong>간편 가입신청서 (/join)</strong><small class="d-block text-muted">로그인·소셜·서명 없이 모바일에서 바로 작성·접수하는 간편 신청서</small></span>
 </label>
+<button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" data-signup-preview="join" aria-label="간편 가입신청서 미리보기">미리보기</button>
+</div>
 </fieldset>
 <details class="card border-0 shadow-sm mb-4 site-editor-details" id="site-home-template-settings" open>
 <summary class="fw-bold p-3">🎨 홈페이지 구성 선택</summary>
@@ -5290,7 +5303,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.575';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-1536d72232f4a70887fc6a976de83bb8" integrity="sha384-BHdzn8TcH9h/eDEZimQ2rRgJMMc5TA3S47SKwV8dTEoKwy51pCMp4rcmbP9RQgLw" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-af21b4d3985a763c928ff6e04e22a051" integrity="sha384-AuH7bZnvhq3H7ZN99WwRtaYWgxW8usW4or3Rt+VtCFW0wuSOs7HMxMSjsoXKW9lj" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_core_nav_v12.js?v=cf-375f093adc9e94a9e5ac908f14cc77ff" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-ADUiIj7aEGjJVmCv1r7sBnFx3f4bxCsgQfr+cqCBskAfJNLWPG6vdCgs0vPdEKu9" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>

@@ -55,7 +55,7 @@
         Object.freeze({src: new URL('hero_slides_editor_conflicts_v2.js?v=cf-61fbee0e4730bdccbf5fe4f609540b4', document.baseURI).href, integrity: 'sha384-p30cuJ/gnhihGtgphPNJdbY4GgcW7vO2XuIDHIfsUloVOF4IKRxuETSud18ZAZ3d', ready: () => typeof root.CoopHeroSlides?.recoverDeck === 'function'}),
         Object.freeze({src: new URL('home_editor_tools.js?v=20261022-help-2', document.baseURI).href, integrity: 'sha384-GKeyhK4B1lBTcORPn8hDRKE46i7r6wPHl92XpZ3UVmRsq9aNjEzWuPOZ+BnZZH9D', ready: () => root.CoopHomeEditorTools?.version === '1.0.3'}),
         Object.freeze({src: new URL('hero_slides_visual.js?v=2.3.0', document.baseURI).href, integrity: 'sha384-kdrAacTDpQksE8o505Ita3wA16yx8OS876aDkytwejSlqxg6gqhJTHPyw18B4cQi', ready: () => root.CoopHeroVisual?.version === '2.3.0'}),
-        Object.freeze({src: new URL('site_admin_groups_v2.js?v=cf-7bd716f6e4846bccc364bb63153987bb', document.baseURI).href, integrity: 'sha384-XChAkMn3QJ0F8Niv6q60Nwe04E1iHPcsz2AinafbxJ/9oOvB6qTOujaLUj0vQmYW', ready: () => typeof root.ErpSiteAdminGroups?.mount === 'function'}),
+        Object.freeze({src: new URL('site_admin_groups_v2.js?v=cf-2a8fbf3d73e326f94c37139c9c67bd59', document.baseURI).href, integrity: 'sha384-+MEXvcf4VjgacHg5rGTaB6KAuaptNGBm8oM6RWDFtGpefXlca9NukOXPgLGwMCYe', ready: () => typeof root.ErpSiteAdminGroups?.mount === 'function'}),
         Object.freeze({src: new URL('site_editor_save_safety_v3.js?v=cf-236836dec5e62228b1aa3c8192075e45', document.baseURI).href, integrity:'sha384-IkuYXyIO0Ym5++Ge/I+bB04RGc6VxsscIQoSkS+q4BeEPsAjJRqedt4L6upVxKx6', ready:()=>root.CoopHomepageSaveSafety?.version==='1.2.0'})
     ]);
     const siteLegalAssets = Object.freeze([

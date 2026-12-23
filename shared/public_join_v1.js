@@ -371,6 +371,7 @@ async function start() {
   signupReferralController = CoopSignupReferral.bind(_supabase, () => ({ actor: joinSession, session: joinSession, coop: context.coop_id, context }), { direct: true });
   byId('loading').hidden = true;
   byId('step-form').hidden = false;
+  window.CoopSignupPreview?.finish(context.coop_id);
 }
 
 function receipt(payload, guide, education) {
@@ -522,6 +523,7 @@ addEventListener('pagehide', () => {
 });
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 start().catch(e => {
+  if (window.CoopSignupPreview) return window.CoopSignupPreview.finish(null);
   const area = byId('loading');
   if (!area) return;
   area.textContent = e.message === 'NOT_READY' ? '가입 신청 준비 중입니다. 조합 사무국에 문의해 주세요.' : '가입 안내를 불러오지 못했습니다. ';

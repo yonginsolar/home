@@ -17,7 +17,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.108">
+  <meta name="signup-screen-version" content="1.0.109">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -196,7 +196,7 @@ window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());
 
-gtag('config', 'G-TR217L7JN9');
+if (window===window.top || location.hash!=='#erp-signup-preview') gtag('config', 'G-TR217L7JN9');
 </script>
 <script src="shared/theme.js?v=20261026-focus-2"></script>
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
@@ -289,7 +289,7 @@ gtag('config', 'G-TR217L7JN9');
 <footer data-business-footer="compact" data-nosnippet hidden></footer>
 </div>
 
-<script src="/shared/public_signup_form_v1.js?v=cf-4c41fad4fe57872ccdb74092c7bfbbee" integrity="sha384-2jnxCFATjc4F8ypQJ8YgdRVAf40UpDoJjZXdq0sFCLHuTzQoXvJm2A6BcH75lsIP" ></script>
+<script src="/shared/public_signup_form_v1.js?v=cf-3d679cfde5c19cf7411b45bedadca08f" integrity="sha384-OFY8mf3hEQwMZWX7yxx9Kv0Eo6WfU+S47KBw/N9z9wq7NV3iB9dwf+5dF3km9LfR" ></script>
 
 <div id="successModal" class="center-modal">
 <div class="modal-content">
@@ -342,11 +342,11 @@ gtag('config', 'G-TR217L7JN9');
 // [1] 슈퍼베이스 설정
 const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
-const _supabase = window.CoopRouteGuard?.createSupabaseClient
+const _supabase = window.CoopSignupPreview ? null : window.CoopRouteGuard?.createSupabaseClient
 ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_KEY)
 : supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-window.CoopSignupFailure?.configure({url:SUPABASE_URL,key:SUPABASE_KEY,page:'signup',revision:document.querySelector('meta[name="signup-screen-version"]').content});
-window.CoopSignupFailure?.observeClient(_supabase);
+if(!window.CoopSignupPreview)window.CoopSignupFailure?.configure({url:SUPABASE_URL,key:SUPABASE_KEY,page:'signup',revision:document.querySelector('meta[name="signup-screen-version"]').content});
+if(_supabase)window.CoopSignupFailure?.observeClient(_supabase);
 // Resolve this dependency when reading, so a failed script can reach the retry UI.
 let signupPublicReadClient=null;
 const signupPublicReads={rpc(){
@@ -1662,6 +1662,7 @@ let signupIdentityKey = null, signupIdentityEpoch = 0;
 const signupIdentityDrafts = new Map();
 let signupReferralController=null, signupReferralSession='';
 function syncSignupReferral() {
+if(window.CoopSignupPreview)return;
 if(!signupReferralController&&window.CoopSignupReferral?.isPublic(signupTenant)){
  signupReferralController=CoopSignupReferral.bind(_supabase,()=>({actor:signupIdentityKey,session:signupReferralSession,coop:signupTenant?.coop_id,context:signupTenant}));
  signupReferralController?.onReceipt((data,coop)=>openResultModal(data.referral_status==='pending_review'&&coop===signupTenant?.coop_id&&CoopSignupReferral.mode(signupTenant)==='code'
@@ -1758,7 +1759,7 @@ openResultModal('가입 대상을 확인할 수 없습니다.', true);
 // End of queueSignupAuthSessionCheck
 
 // 1. 통합 상태 감지 리스너 (페이지 로드 시점 + 로그인 변동 시점 모두 커버)
-_supabase.auth.onAuthStateChange((event, session) => {
+if(!window.CoopSignupPreview)_supabase.auth.onAuthStateChange((event, session) => {
 const eventName = event || 'unknown';
 window.setTimeout(() => markSignupAuthInitialStateReady(`auth-state:${eventName}`), 0);
 if(event==='SIGNED_OUT'){
@@ -1772,7 +1773,7 @@ return;
 queueSignupAuthSessionCheck(session, `auth-state:${eventName}`);
 });
 
-window.setTimeout(() => markSignupAuthInitialStateReady('auth-state-fallback-timeout'), 2500);
+if(!window.CoopSignupPreview)window.setTimeout(() => markSignupAuthInitialStateReady('auth-state-fallback-timeout'), 2500);
 
 async function resumeSignupFromCurrentSession(reason = '') {
 if (signupSessionResumeInFlight) return signupSessionResumeInFlight;
@@ -1862,6 +1863,22 @@ signupSessionCheckInFlight=task;
 return task;
 }
 
+if(window.CoopSignupPreview){
+ // Match the guest's first screen, without reading a staff session or starting Auth.
+ window.addEventListener('load',async()=>{
+  try{
+   toggleType('개인');
+   const tenant=await ensureSignupTenant({entryOnly:true});
+   if(signupLegalRecovery)throw Error('PREVIEW_READ_FAILED');
+   if(signupLegalDocuments?.ready===true){
+    await ensureSignupEntryProfile();
+    if(isDeferredSignupProfile()&&!await openSignupFormWhenReady(null,signupIdentityScope()))throw Error('PREVIEW_FORM_FAILED');
+   }
+   setSignupAuthBusy(false);
+   window.CoopSignupPreview.finish(tenant.coop_id);
+  }catch(_){window.CoopSignupPreview.finish(null);}
+ },{once:true});
+}else{
 // 2. 윈도우 로드 시에도 현재 세션을 한 번 확인해 모바일 인앱 브라우저의 auth 이벤트 누락을 보정
 window.onload = async function() {
 if (signupApplicationSessionKey === null) toggleType('개인');
@@ -1910,6 +1927,7 @@ return;
 }
 resumeSignupFromCurrentSession('visibilitychange');
 });
+}
 
 function normalizeSignupProviderKey(value) {
 return String(value || '').trim().toLowerCase();

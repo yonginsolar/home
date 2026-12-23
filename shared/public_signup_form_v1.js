@@ -1,5 +1,26 @@
 // Shared by the authenticated signup and public direct application. Only static markup is parsed.
 (function mountSignup(){
+// Only the embedded read-only entry uses this channel. Never accept a route,
+// member, or form data from the embedding page.
+if(window !== window.top && location.hash==='#erp-signup-preview'){
+  document.body.inert=true;
+  for(const name of ['click','submit'])document.addEventListener(name,e=>{
+    e.preventDefault();e.stopImmediatePropagation();
+  },true);
+  let complete;
+  const result=new Promise(resolve=>{complete=resolve;});
+  window.CoopSignupPreview=Object.freeze({finish:coop=>complete(coop||null)});
+  const connect=e=>{
+    if(e.source!==window.parent||e.data!=='erp-signup-preview'||!e.ports[0])return;
+    window.removeEventListener('message',connect);
+    const port=e.ports[0];
+    result.then(coop=>{port.postMessage({coop});port.close();});
+  };
+  window.addEventListener('message',connect);
+  window.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&document.referrer)window.parent.postMessage('erp-signup-close',new URL(document.referrer).origin);
+  });
+}
 const slot=document.getElementById('signup-form-slot');
 const template=document.createElement('template');
 template.innerHTML=String.raw`<form id="joinForm" onsubmit="handleFormSubmit(event, this)" novalidate>

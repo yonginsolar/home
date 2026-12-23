@@ -8,12 +8,77 @@
     ['documents','규정·문서',[['legal','가입 안내·약관'],['docs','규정·정관 관리 ↗']]]
   ];
   let controller;
+  function bindSignupPreview(){
+    const entry=document.getElementById('site-home-entry');
+    if(!entry)return;
+    entry.addEventListener('click',event=>{
+      const trigger=event.target.closest('button[data-signup-preview]');
+      const kind=trigger?.dataset.signupPreview;
+      if(!['signup','join'].includes(kind)||document.getElementById('signup-page-preview'))return;
+      const owner=g_adminMemberRuntime,coop=owner?.coop_id;
+      const valid=()=>coop&&owner===g_adminMemberRuntime&&canAccessAdminMemberTab('site')&&entry.getClientRects().length;
+      if(!valid()||!getSiteEditorDraft('home').refresh().loaded)return;
+      const dialog=document.createElement('dialog');
+      dialog.id='signup-page-preview';
+      const title=trigger.getAttribute('aria-label');
+      dialog.setAttribute('aria-label',title);
+      const header=document.createElement('header');
+      header.className='d-flex align-items-center justify-content-between gap-2 p-2 ps-3 border-bottom';
+      const label=document.createElement('strong');label.textContent=title;
+      const close=document.createElement('button');close.type='button';close.className='btn btn-sm btn-outline-secondary px-3 py-2';
+      close.textContent='닫기';header.append(label,close);
+      const status=document.createElement('div');status.setAttribute('role','status');
+      status.textContent='미리보기를 불러오고 있습니다.';
+      const frame=document.createElement('iframe');frame.title=title;frame.hidden=true;
+      frame.referrerPolicy='origin';
+      const channel=new MessageChannel();
+      const events=new AbortController(),options={signal:events.signal};
+      let timer;
+      function dispose(){
+        observer.disconnect();events.abort();clearTimeout(timer);channel.port1.close();frame.remove();
+      }
+      function end(){
+        if(!dialog.isConnected)return;
+        dispose();dialog.close();dialog.remove();
+        if(valid())trigger.focus({preventScroll:true});
+      }
+      function failed(){
+        dispose();status.hidden=false;status.textContent='가입 화면을 불러오지 못했습니다.';
+      }
+      dialog.append(header,status);document.body.append(dialog);
+      dialog.addEventListener('cancel',e=>{e.preventDefault();end();});
+      close.onclick=end;dialog.showModal();
+      const observer=new MutationObserver(()=>{if(!valid())end();});
+      observer.observe(document.getElementById('tab-site'),{subtree:true,attributes:true,attributeFilter:['hidden','class']});
+      dialog.addEventListener('close',()=>{observer.disconnect();dispose();dialog.remove();},{once:true});
+      window.addEventListener('pagehide',end,{once:true,signal:events.signal});
+      try{
+        const url=new URL('/'+kind+'#erp-signup-preview',getHomePreviewUrl());
+        if(url.protocol!=='https:')return failed();
+        frame.addEventListener('load',()=>{
+          if(!valid())return end();
+          frame.contentWindow.postMessage('erp-signup-preview',url.origin,[channel.port2]);
+        },{once:true,signal:events.signal});
+        window.addEventListener('message',e=>{
+          if(e.source===frame.contentWindow&&e.origin===url.origin&&e.data==='erp-signup-close')end();
+        },options);
+        channel.port1.onmessage=e=>{
+          if(!valid())return end();
+          if(e.data?.coop!==coop)return failed();
+          clearTimeout(timer);channel.port1.close();status.hidden=true;frame.hidden=false;
+        };
+        timer=setTimeout(failed,15000);
+        frame.src=url.href;dialog.append(frame);
+      }catch(_){failed();}
+    });
+  }
   function mount(){
     if(controller)return controller;
     const pane=document.getElementById('tab-site'),tabs=document.getElementById('site-content-tabs');
     const original=document.getElementById('site-home-mode-tabs'), note=document.getElementById('site-documents-moved-note');
     const extras=document.getElementById('site-home-extra-picker');
     if(!pane||!tabs||!original||!note||!extras)return null;
+    bindSignupPreview();
     let selectedGroup='';
     const lastByGroup=new Map(), groupButtons=new Map(), tabButtons=new Map();
     const make=(tag)=>document.createElement(tag);
