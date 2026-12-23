@@ -179,6 +179,7 @@
   });}finally{pin='';if(Array.isArray(records))for(const row of records)row.decrypted_rrn='';records=null;$('securePin').value='';}
  }
  async function prepare(){
+  if ($('submissionMode').value==='proxy' && !ERPNumberInput.reportContacts('applicantPhone')) return;
   if(busy||!authorized)return;invalidatePreview();preview={url:'',bytes:null,signature:signature(),owner,coop};await output('preview');
  }
  async function saveBytes(bytes,filename){
@@ -247,6 +248,7 @@
  document.addEventListener('keydown',e=>{if(e.key==='Enter'&&pinEnterHeld){if(e.repeat){e.preventDefault();e.stopPropagation();}else pinEnterHeld=false;}},true);document.addEventListener('keyup',e=>{if(e.key==='Enter'){pinEnterHeld=false;pinCommitting=false;}});$('secureOutputForm').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault();});$('cancelSecureOutput').onclick=()=>pinFinish?.(null);$('secureOutputDialog').addEventListener('cancel',e=>{e.preventDefault();pinFinish?.(null);});$('secureOutputDialog').addEventListener('close',()=>{if(pinCloses){pinCloses--;return;}pinFinish?.(null);});
  $('secureOutputDialog').addEventListener('keydown',e=>{const dialog=$('secureOutputDialog');if(!dialog.open||!pinFinish||e.defaultPrevented||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||!dialog.contains(document.activeElement))return;if(e.key==='Escape'){e.preventDefault();pinFinish(null);return;}if(e.key!=='Tab')return;const nodes=[...dialog.querySelectorAll('input,button')].filter(n=>!n.disabled&&n.getClientRects().length);const target=e.shiftKey&&document.activeElement===nodes[0]?nodes.at(-1):!e.shiftKey&&document.activeElement===nodes.at(-1)?nodes[0]:null;if(target){e.preventDefault();target.focus();}});
  async function output(kind){
+  if ($('submissionMode').value==='proxy' && !ERPNumberInput.reportContacts('applicantPhone')) return;
   const previewRequest=kind==='preview';
   if(busy||!preview||!authorized)return;busy=true;$('preview').disabled=true;if(previewRequest)clearOutputs();$('printHint').hidden=true;text('reviewStatus','출력용 정보를 확인하고 있습니다.');const id=++task,p=preview,v=visit,controller=new AbortController();outputController=controller;let pin='',documentsPin='',documentPreparation=null,records=null,m=null,bundle=null,derivedBirth=false,bytes=null,url='',timer;
   const current=()=>authorized&&task===id&&visit===v&&preview===p&&p.owner===owner&&p.coop===coop&&p.signature===signature()&&!controller.signal.aborted&&visible();

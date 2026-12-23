@@ -33,7 +33,8 @@
   // and extension labels instead of dropping their characters or truncating them.
   const contactSelector = 'input[data-phone],input[data-rrn]';
   const partsSelector = 'input[data-number-parts]';
-  const allInputs = [selector, contactSelector].join(',');
+  const contactFields = contactSelector + ',' + partsSelector;
+  const allInputs = [selector, contactFields].join(',');
   function phone(value) {
     const text = String(value ?? '').trim();
     if (!/^[\d ()-]+$/.test(text)) return text;
@@ -60,13 +61,18 @@
   }
   const contacts = new WeakSet();
   function bind(el) {
-    if (!el.matches?.(contactSelector)) return init(el);
+    if (!el.matches?.(contactFields)) return init(el);
     if (contacts.has(el)) return;
     contacts.add(el);
+    if (el.matches(partsSelector)) {
+      Object.defineProperty(el,'value',{configurable:true, get(){return nativeValue.get.call(this);},
+        set(value){clearContactError(this);nativeValue.set.call(this,value);}});
+      return;
+    }
     if (!el.inputMode) el.inputMode = el.hasAttribute('data-rrn') ? 'numeric' : 'tel';
     // No history or copies of identifiers outside the input.
     Object.defineProperty(el, 'value', {configurable:true, get(){return nativeValue.get.call(this);},
-      set(value){setContact(this,value);}});
+      set(value){clearContactError(this);setContact(this,value);}});
     setContact(el,el.value);
   }
   function editContact(el) {
@@ -81,28 +87,84 @@
     };
     el.setSelectionRange(pos(start),pos(end));
   }
+  // Rejected edits must also stop RPC handlers which do not submit a form.
+  // Remember only the control, never a prior number or clipboard contents.
+  const rejectedContacts = new WeakSet();
+  function clearContactError(el) {
+    if (rejectedContacts.delete(el)) el.setCustomValidity('');
+  }
+  function rejectContact(el) {
+    const rrnField = el.hasAttribute('data-rrn') || el.dataset.numberParts?.split(' ').length === 2;
+    rejectedContacts.add(el);
+    el.setCustomValidity((rrnField ? '주민등록번호' : '전화번호') + ' 형식과 자릿수를 확인해 다시 입력해 주세요.');
+    el.reportValidity();
+  }
+  function reportContacts(...controls) {
+    for (const target of controls) {
+      const el = typeof target === 'string' ? document.getElementById(target) : target;
+      if (!rejectedContacts.has(el) || el.matches(':disabled') || el.readOnly) continue;
+      el.reportValidity();
+      return false;
+    }
+    return true;
+  }
   function partsOf(el) {
     const ids = el.dataset.numberParts;
     const parts = ids.split(' ').map(id => el.ownerDocument.getElementById(id));
-    return parts.includes(el) && parts.every(x=>x?.dataset.numberParts===ids &&
-      x.form===el.form && !x.disabled && !x.readOnly) ? parts : [];
+    return parts.includes(el) && new Set(parts).size === parts.length &&
+      parts.every(x => x?.dataset.numberParts === ids && x.form === el.form &&
+        !x.matches(':disabled') && !x.readOnly) ? parts : [];
   }
-  function pasteParts(event, el, text) {
+  function phoneParts(text) {
+    const m = /^(?:\((02|0[13-9]\d)\)|(02|0[13-9]\d))[ .-]?(\d{3,4})[ .-]?(\d{4})$/.exec(text);
+    if (!m || (m[1] || m[2]) === '010' && m[3].length !== 4) return null;
+    return [m[1] || m[2], m[3], m[4]];
+  }
+  const fits = (el, text) => el.maxLength < 0 || text.length <= el.maxLength;
+  const editedText = (el, text) => el.value.slice(0,el.selectionStart) + text + el.value.slice(el.selectionEnd);
+  function notifyEdit(el) {
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  function pasteParts(el, text) {
     const parts = partsOf(el);
-    if (!parts.length) return;
-    const d = text.replace(/[ ()-]/g,'');
-    let values;
-    if (parts.length === 2 && /^\d{6}[- ]?\d{7}$/.test(text)) values = [d.slice(0,6),d.slice(6)];
-    if (parts.length === 3 && /^(?:02\d{7,8}|0[13-9]\d{8,9})$/.test(d)) values = phone(d).split('-');
-    if (!values || values.length!==parts.length || values.some((v,i)=>v.length>parts[i].maxLength)) {
-      if (!/^\d+$/.test(text) || text.length>el.maxLength-(el.value.length-(el.selectionEnd-el.selectionStart))) event.preventDefault();
+    if (parts.length !== 2 && parts.length !== 3) return rejectContact(el);
+    const limited = parts.length === 2 && parts[1].maxLength === 1;
+    const whole = limited ? /^(\d{6})[- ]?(\d)$/.exec(text)?.slice(1) :
+      parts.length === 2 ? /^(\d{6})[- ]?(\d{7})$/.exec(text)?.slice(1) : phoneParts(text);
+    if (whole && whole.every((v,i) => fits(parts[i],v))) {
+      parts.forEach((field,i) => {field.value = whole[i];});
+      parts.forEach(notifyEdit);
+      const last = parts.at(-1);
+      last.focus();last.setSelectionRange(last.value.length,last.value.length);
       return;
     }
+    const next = editedText(el,text);
+    const allowed = parts.length === 2 ? [/^\d{6}$/, limited ? /^\d$/ : /^\d{7}$/] :
+      [/^(?:02|0[13-9]\d)$/, /^\d{3,4}$/, /^\d{4}$/];
+    if (!/^\d+$/.test(text) || !fits(el,next) || !allowed[parts.indexOf(el)].test(next) ||
+        (parts.length === 3 && parts[0].value === '010' && el === parts[1] && next.length !== 4)) {
+      return rejectContact(el);
+    }
+    el.setRangeText(text,el.selectionStart,el.selectionEnd,'end');
+    notifyEdit(el);
+  }
+  function pasteContact(event,el,data) {
+    if (!event.cancelable) return;
     event.preventDefault();
-    parts.forEach((field,i)=>{field.value=values[i];});
-    parts.forEach(field=>field.dispatchEvent(new Event('input',{bubbles:true})));
-    const last = parts[parts.length-1];
-    last.focus();last.setSelectionRange(last.value.length,last.value.length);
+    bind(el);
+    const text = typeof data === 'string' ? data.trim() : '';
+    if (!text || el.selectionStart == null) return rejectContact(el);
+    if (el.matches(partsSelector)) return pasteParts(el,text);
+    const inserted = el.hasAttribute('data-phone') ? text.replaceAll('.', '-') : text;
+    const next = editedText(el,inserted);
+    const formatted = contact(el)(next);
+    const valid = el.hasAttribute('data-rrn') ? /^\d{6}[ -]?\d{7}$/.test(next) :
+      phoneParts(next) || /^1[568]\d{2}[ .-]?\d{4}$/.test(next) ||
+      /^050\d[ -]?\d{4}[ -]?\d{4}$/.test(next) ||
+      (/^\+[1-9]\d*(?:[ -]\d+)*$/.test(next) && /^\d{7,15}$/.test(next.replace(/\D/g,'')));
+    if (!valid || !fits(el,formatted)) return rejectContact(el);
+    el.setRangeText(inserted,el.selectionStart,el.selectionEnd,'end');
+    notifyEdit(el);
   }
   function validate(el, state) {
     if (state.rejectedPaste) {
@@ -186,6 +248,7 @@
     el.reportValidity();
   }
   function inputChanged(el) {
+    clearContactError(el);
     if (el.matches?.(contactSelector)) return editContact(el);
     const state = init(el);
     if (state) {state.rejectedPaste=false;render(el,state);}
@@ -193,27 +256,18 @@
   document.addEventListener('focusin', event => bind(event.target), true);
   document.addEventListener('paste', event => {
     const el=event.target, data=event.clipboardData?.getData('text/plain');
-    if (el.disabled || el.readOnly || !data || event.defaultPrevented) return;
-    if (el.matches?.(partsSelector)) return pasteParts(event,el,data.trim());
-    if (el.matches?.(contactSelector)) {
-      const next=contact(el)(data);
-      if (el.maxLength>=0 && next.length > el.maxLength-(el.value.length-(el.selectionEnd-el.selectionStart))) {
-        const combined=el.value.slice(0,el.selectionStart)+data+el.value.slice(el.selectionEnd);
-        if (contact(el)(combined).length>el.maxLength) {event.preventDefault();return;}
-      }
-      if (data!==next || el.maxLength>=0) {
-        event.preventDefault();
-        el.setRangeText(data,el.selectionStart,el.selectionEnd,'end');
-        el.dispatchEvent(new Event('input',{bubbles:true}));
-      }
-      return;
-    }
+    if (el.matches?.(':disabled') || el.readOnly || event.defaultPrevented) return;
+    if (el.matches?.(contactFields)) return pasteContact(event,el,data);
+    if (!data) return;
     const state=init(el);
     if (state) pasteAmount(el,state,data,event);
   },true);
   document.addEventListener('beforeinput', event => {
     const el=event.target;
     if (el.disabled || el.readOnly || event.isComposing) return;
+    if (el.matches?.(contactFields) && /^insertFromPaste/.test(event.inputType) && !event.defaultPrevented && !el.matches(':disabled')) {
+      return pasteContact(event,el,event.dataTransfer?.getData('text/plain') || event.data);
+    }
     const isContact = el.matches?.(contactSelector);
     const state = isContact ? null : init(el);
     if (!isContact && (!state || state.replay)) return;
@@ -253,16 +307,24 @@
     el.dispatchEvent(new Event('input',{bubbles:true}));state.replay=false;
   }, true);
   document.addEventListener('submit', event => {
+    const controls = Array.from(event.target.elements || []).filter(el => rejectedContacts.has(el) && el.getClientRects().length);
+    if (!reportContacts(...controls)) {event.preventDefault();event.stopImmediatePropagation();return;}
     const inputs = event.target.querySelectorAll(selector);
     if (!inputs.length) return;
     refresh(event.target);
     inputs.forEach(el=>validate(el,states.get(el)));
+    if (event.target.noValidate && Array.from(event.target.elements).some(el=>rejectedContacts.has(el) && !el.getClientRects().length)) {
+      const first=Array.from(event.target.elements).find(el=>el.willValidate && !el.validity.valid && !(rejectedContacts.has(el) && !el.getClientRects().length));
+      if(first){event.preventDefault();event.stopImmediatePropagation();first.reportValidity();}
+      return;
+    }
     if (!event.target.checkValidity()) {event.preventDefault();event.stopImmediatePropagation();event.target.reportValidity();}
   }, true);
   document.addEventListener('reset', event => queueMicrotask(()=>{
+    if (!event.defaultPrevented) event.target.querySelectorAll(contactFields).forEach(clearContactError);
     event.target.querySelectorAll(selector).forEach(el=>{const state=init(el);el.value=el.value;state.undo.length=0;state.redo.length=0;});
   }), true);
-  global.ERPNumberInput = Object.freeze({raw, format, refresh, wonInKorean, phone, rrn});
+  global.ERPNumberInput = Object.freeze({raw, format, refresh, wonInKorean, phone, rrn, reportContacts});
   global.CoopSignupAmount = global.ERPNumberInput;
   const start=()=>{
     refresh();

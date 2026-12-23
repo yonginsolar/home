@@ -29,7 +29,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
-<script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous"></script>
+<script src="/shared/number_input.js?v=cf-d59128de986f025267989eb4386a75e0" integrity="sha384-i0AEA4JvJcB4+y6Qyoqf07danMrHCIHQU10x5KMGWpk/2j4j9gmzGN0znFvGE7FN" crossorigin="anonymous"></script>
   <script>
   window.__COOP_ROUTE_APP__ = 'erp';
   (function enforceErpPathPrefix() {
@@ -6827,6 +6827,7 @@ function ensureCoopProfileFields() {
     const footer=document.querySelector('#companySettingsFooter button');if(footer)footer.textContent='그 외 조합 설정 저장';
 }
 async function saveSettings() {
+    if (!ERPNumberInput.reportContacts('set_contactPhone', 'set_publicPhone')) return;
     if (window.ERPCoopSettingsGroups?.mailBusy?.()) return showAlert('조합원 업무 알림 설정을 확인 중입니다.');
     if (window.ERPCoopSettingsGroups?.mailDirty?.()) { window.ERPCoopSettingsGroups.focusMail(); return showAlert('수신 이메일을 먼저 저장해 주세요.'); }
     if (companySettingsSaveInFlight || coopProfileOperation) return;
@@ -8279,6 +8280,7 @@ async function saveBasicInfo() {
         || !currentEmpId || !employeeBasicBaseline) return;
     if (!canEmployeeBasicEdit() || !isEmployeeDetailTabVisible('tabInfo')) return showAlert('현재 권한으로 직원 기본정보를 수정할 수 없습니다.');
     if (!document.getElementById('editSalary').reportValidity()) return;
+    if (!ERPNumberInput.reportContacts('editPhone')) return;
     const empId = currentEmpId;
     const revision = employeeDetailRevision;
     const expected = { ...employeeBasicBaseline };
@@ -8392,6 +8394,7 @@ async function saveBasicInfo() {
 async function saveRRN() {
     if (saveRRN._inFlight || employeeBasicSaveInFlight || salarySaveInFlight || saveDurunuriEligibilityProfile._inFlight || !currentEmpId) return;
     const front = document.getElementById('rrnFront'), back = document.getElementById('rrnBack');
+    if (!ERPNumberInput.reportContacts('rrnFront', 'rrnBack')) return;
     const f = front.value, b = back.value;
     if ((f + b).length !== 13) return showAlert('13자리를 입력하세요.');
     const empId = currentEmpId, revision = employeeDetailRevision;

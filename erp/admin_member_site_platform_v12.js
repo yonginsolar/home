@@ -1847,6 +1847,7 @@ function resumeHomeBanner(baseline,mine,latest,edits,draft){
 }
 
 async function saveHomeSettings() {
+    if (!ERPNumberInput.reportContacts('site-home-contact-phone')) return;
   if(g_homeSettingsSaving||!canAccessAdminMemberTab('site'))return;
   const safety=siteEditorSafety(),draft=getSiteEditorDraft('home'),state=draft.refresh();
   const recovering=!!safety.status('home');

@@ -49,7 +49,7 @@
         Object.freeze({src: new URL('../shared/activity_photo_viewer.js?v=20261012-1', document.baseURI).href, integrity: 'sha384-EY00pwIUzEP8WOxijMpFaT9V7txklu4gJpDNrnluPaI/JDlyGj/YaR/75McSxkRX', ready: () => root.CoopActivityPhotoViewer?.version === '1.0.0'}),
         Object.freeze({src: new URL('../shared/about_design_layout_v4.js?v=cf-d9d1322edd2e1156dc0e1bab5e42e81', document.baseURI).href, integrity:'sha384-jAqKSePY7moGujVKU+1TRasYmrWbesZ5KJBX7Bori8GUKGVK4yHNM54WaTNRrR1u', ready:()=>root.CoopAboutDesign?.version==='4.0.0'}),
         Object.freeze({src: new URL('about_design_editor_v3.js', document.baseURI).href, integrity:'sha384-miYKx9PJqwDzjbUGGIc3GUcuGIiS973dtjbZWWocojiquPll5SGCQYtn7CwqNzDH', ready:()=>root.CoopAboutDesignEditor?.version==='3.0.0'}),
-        Object.freeze({src: new URL('admin_member_site_platform_v12.js?v=cf-46414b3c0c8379bba92c3eb9531a5d2f', document.baseURI).href, integrity: 'sha384-s4iZXUM5NF+oonaqX3xZn2KPnnSWVgAgCpMkxZs4Bk8SLjMmlS+L125JCOTnZrvE', ready: () => root.AdminMemberSite?.version === '20261217-photo-retention-1'}),
+        Object.freeze({src: new URL('admin_member_site_platform_v12.js?v=cf-9057ded2d400474ed455bb6ac451001c', document.baseURI).href, integrity: 'sha384-9zxcWyLGDnU/BGtqL+p8M4ydJtjpUWRIqiQuA6N4D8e3spb0ai7BhcDWKEfMTw1i', ready: () => root.AdminMemberSite?.version === '20261217-photo-retention-1'}),
         Object.freeze({src: new URL('site_inline_editor_sections_v4.js?v=cf-00baa39c8ef14dd046fbe051c04553f7', document.baseURI).href, integrity: 'sha384-HfLzilLNIZK1Zmq18qKnht6Y6+cJV+o3ce9FEUDMpgihcRSjlALY+IX7CLvQ15xS', ready: () => root.CoopSiteInlineHost?.version === '20261213-activity-scope-1'}),
         Object.freeze({src: new URL('home_visual_editor.js?v=20261109-photo-intent-1', document.baseURI).href, integrity: 'sha384-RLXZwSudg4gNJIRkbaG6XPQ9PDI8z89Dx4rk37P/l8wtsl0Fxgl5vKn2LfDY/Il1', ready: () => root.CoopHomeVisualEditor?.version === '20261109-photo-intent-1'}),
         Object.freeze({src: new URL('hero_slides_editor_conflicts_v2.js?v=cf-61fbee0e4730bdccbf5fe4f609540b4', document.baseURI).href, integrity: 'sha384-p30cuJ/gnhihGtgphPNJdbY4GgcW7vO2XuIDHIfsUloVOF4IKRxuETSud18ZAZ3d', ready: () => typeof root.CoopHeroSlides?.recoverDeck === 'function'}),
@@ -60,7 +60,7 @@
     ]);
     const siteLegalAssets = Object.freeze([
         Object.freeze({src: new URL('site_legal_samples.js?v=20261008-1', document.baseURI).href, integrity: 'sha384-8En93aFZlH8BEdzebQ4j4kJzZycfI/wI+t+wVTm3KyhVwDb/9SHzDV9cBcC3s2oq', ready: () => !!root.CoopSiteLegalSamples}),
-        Object.freeze({src: new URL('site_legal_editor_v2.js?v=cf-6091585d64a4b597c6c3b2712f4c33e0', document.baseURI).href, integrity: 'sha384-Rc4vw9zNGvXBcV+KlpyGJeJgA92G7doBfernVKpA857C1lD4v7PQxL1fv5aF0TOs', ready: () => typeof root.CoopSiteLegalEditor?.refreshPreview === 'function'})
+        Object.freeze({src: new URL('site_legal_editor_v3.js?v=cf-7e9e0a7d18892ca3f6f1110dd5d0d2c6', document.baseURI).href, integrity: 'sha384-emnCsXrepkmJ2D32Yp5U2Es/Z2FoHegr8ZDTfI0PDJxZNPy2dg9omedHKuWBhrRf', ready: () => typeof root.CoopSiteLegalEditor?.refreshPreview === 'function'})
     ]);
     const mediaAssets = Object.freeze([
         Object.freeze({src:new URL("../shared/coop_logo_upload.js?v=1.1.0",document.baseURI).href,integrity:"sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK",ready:()=>typeof root.CoopLogoUpload?.saveSelection==='function'}),
@@ -159,7 +159,7 @@
         "member_application_manage.js":{src:new URL("member_application_manage.js?v=1.3.0",document.baseURI).href,integrity:"sha384-MjjB+dTWh3JQzicidWRXFbUsU6zcn4VhOxSQsGeMp2piBsdxlOk42dOwkIHf2N29",loaded:true},
         "member_admission_admin.js":{src:new URL("member_admission_admin_v131.js?v=cf-5f1c006a312c15805553675e3759f6d5",document.baseURI).href,integrity:"sha384-JCMB1VE8kM/cQkdtFM7m7FspKmIcFppQQoChv77GIwITp1h3Gs8aF607YlsOoASU",loaded:true},
         "child_direct_admin.js":{src:new URL("../shared/child_direct_admin_v112.js?v=cf-72a7adc42a7aa86647a1f54ba79af7fd",document.baseURI).href,integrity:"sha384-SFgrAqJbkJxoNHvw1+KTch9cg0VI0qHdkb2DDPU+r7/cxmqqXJQqeitefUoJycE1",loaded:true},
-        "guardian-admin.js":{src:new URL("../shared/guardian-admin_v102.js?v=cf-5f6dd64799a4be4db20e33779f7d27e7",document.baseURI).href,integrity:"sha384-jFt8emIdMSIWhUGBSAPCvY8EIU4wrEY2GwbLV5qSDkHzezwkyKPBEFVtjpxiWpyU",loaded:true},
+        "guardian-admin.js":{src:new URL("../shared/guardian-admin_v103.js?v=cf-c7e811a775f49e53a3266e59b142c921",document.baseURI).href,integrity:"sha384-eehHNdkCwTUHGcUdazWytqwGzpfFEBxRfYeU5JWIFmHRkxYvNsla2ytbQyVvFlvz",loaded:true},
         "member_sms_export.js":{src:new URL("member_sms_export.js?v=1.0.0",document.baseURI).href,integrity:"sha384-kXLOfUcIafa20aVK9dsCB8wLGvkgaP05naD1tg/3qDtj+u3f/MHtlvgeOUmNChHQ",loaded:true},
         "member_capital_settings_v2.js":{src:new URL("member_capital_settings_v2.js?v=cf-1b8d0932cdc0411ee4a114de780c32b1",document.baseURI).href,integrity:"sha384-UGhVo9Ace7XE/7JZzOLy9VfMFEZeXYysRP8Bd6G4ZC5caQAO02GszlJFI4ovDxSp",loaded:true},
         "corporate_number_input.js":{src:new URL("/erp/corporate_number_input.js?v=20261114-registry-2",document.baseURI).href,integrity:"sha384-/UVCDxd+ZB9pae+tQdWiaX6joFu56Z8p58bQ3VP2yzzZHN6VUBgWIu2f+/itVwaQ",loaded:true},

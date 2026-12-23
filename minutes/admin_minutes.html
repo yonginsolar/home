@@ -4205,7 +4205,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                     assemblyMinute = assemblyMinuteApi.bindAssemblyMinute({
                         rpc:(name,args)=>supabase.rpc(name,args),current:valid,confirm:showConfirm,
                         ensureAmounts:()=>window.ERPNumberInput||
-                            assemblyAsset('/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e','sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW'),
+                            assemblyAsset('/shared/number_input.js?v=cf-d59128de986f025267989eb4386a75e0','sha384-i0AEA4JvJcB4+y6Qyoqf07danMrHCIHQU10x5KMGWpk/2j4j9gmzGN0znFvGE7FN'),
                         readSchedule:()=>Object.fromEntries(Object.entries(assemblyImportFields).map(([k,id])=>[k,document.getElementById(id).value.trim()])),
                         applySchedule:row=>{
                             for(const [key,id] of Object.entries(assemblyImportFields)){

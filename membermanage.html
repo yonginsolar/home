@@ -10,7 +10,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
 <meta charset="utf-8">
 <script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_footer_v1.js?v=cf-459e3fe156c2baff645536443e12f55a" integrity="sha384-Lb+FuWwZiIFYSZkCsXHWXaw3dt9D6ZLwBe4zxEpFHYQtnH5YtjgpVZJ7VEe3uv4P" crossorigin="anonymous"></script>
-<script defer src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
+<script defer src="/shared/number_input.js?v=cf-d59128de986f025267989eb4386a75e0" integrity="sha384-i0AEA4JvJcB4+y6Qyoqf07danMrHCIHQU10x5KMGWpk/2j4j9gmzGN0znFvGE7FN" crossorigin="anonymous" defer></script>
 <script defer src="/shared/portal_login_ready_v3.js?v=cf-20bd902b62807d051263fc0a1de945cb" integrity="sha384-KdHu+xUFqqjFdYxb5dEfT3btosHHF/LVnkkKSs9MpfAvxkX/Rx8N7AwMLwaBstjg" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
@@ -3211,6 +3211,7 @@ if(!portalLoginMethods)portalLoginMethods=MemberLoginMethods.create({client:_sup
 return portalLoginMethods.open();
 }
 function openPortalIdentityClaim() {
+if (document.getElementById('typePhone')?.checked && !ERPNumberInput.reportContacts('manualPhone')) return;
 if(!window.MemberIdentityClaim)return showModal('연결 화면을 불러오지 못했어요. 잠시 후 다시 열어 주세요.');
 if(!portalIdentityClaim)portalIdentityClaim=MemberIdentityClaim.create({client:_supabase,
 canStart:canStartPortalProvider,login:kind=>kind==='kakao'?startKakaoLogin(true):startNaverLogin(true),
@@ -4677,6 +4678,7 @@ const token = getPendingEducationQrToken();
 const humanitiesHandoff = getHumanitiesHandoffToken();
 const humanitiesQr = getHumanitiesQrToken();
 const name = String(document.getElementById('educationQrQuickName')?.value || '').trim();
+if (!ERPNumberInput.reportContacts('educationQrQuickPhone')) return;
 const phone = String(document.getElementById('educationQrQuickPhone')?.value || '').trim();
 const button = document.getElementById('educationQrQuickSubmit');
 if ((!token && !(humanitiesHandoff && humanitiesQr)) || !name || !phone) return setEducationQrInlineStatus('이름과 휴대전화번호 전체를 입력해주세요.', 'warning');
@@ -4832,6 +4834,7 @@ async function submitEducationQrGuestCheckIn(event) {
 event.preventDefault();
 const token = getPendingEducationQrToken();
 const name = String(document.getElementById('educationQrGuestName')?.value || '').trim();
+if (!ERPNumberInput.reportContacts('educationQrGuestPhone')) return;
 const phone = String(document.getElementById('educationQrGuestPhone')?.value || '').trim();
 const ageConfirmed = document.getElementById('educationQrGuestAge')?.checked === true;
 const privacyConsent = document.getElementById('educationQrGuestPrivacy')?.checked === true;
@@ -6296,6 +6299,7 @@ let contact = '';
 
 // [유효성 검사] alert 대신 showModal 사용
 if (isPhone) {
+if (!ERPNumberInput.reportContacts('manualPhone')) return;
 contact = document.getElementById('manualPhone').value.trim();
 if (normalizePhoneDigits(contact).length < 10) return showModal("전화번호를 올바르게 입력해주세요.\n(숫자만 입력하면 됩니다)");
 } else {
@@ -11030,6 +11034,7 @@ if (refresh && isCurrentPortalProfileEditor(state)) void reloadDashboard().catch
 async function saveProfile() {
 const editState = portalProfileEditor;
 if (portalProfileSaving || !isCurrentPortalProfileEditor(editState) || !editState.editing) return;
+if (!ERPNumberInput.reportContacts('editPhone')) return;
 let receipt;
 try { receipt=await memberProfileReceipt(editState); }
 catch (_) { if(isCurrentPortalProfileEditor(editState)&&editState.editing)showModal('저장 기능을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');return; }
@@ -12707,6 +12712,7 @@ btns[1].classList.add('active');
 
 // [수정] 1차 검증 및 동의서 모달 호출
 async function submitNewChild() {
+if (!ERPNumberInput.reportContacts('newFamRrn1', 'newFamRrn2')) return;
 const prepare = async request => {
 const draftOwner = familyRegistrationOwner, draftRevision = familyRegistrationRevision;
 if (!draftOwner || draftOwner !== getFamilyRegistrationOwner()) return;
@@ -14571,6 +14577,7 @@ overlay.classList.remove('modal-depth-back');
 
 // [신규] 이메일 찾기 실행
 async function tryFindEmail() {
+if (!ERPNumberInput.reportContacts('findEmailPhone')) return;
 const name = document.getElementById('findEmailName').value.trim();
 const phone = document.getElementById('findEmailPhone').value.trim();
 

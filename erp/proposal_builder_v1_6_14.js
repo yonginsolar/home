@@ -1313,6 +1313,9 @@
     // Never hand the older lightweight solar restore path a different document format.
     if (textValue('facilityType') === 'general') return;
     const draft = collectFields();
+    if (el.form.querySelector('input[data-phone]:invalid')) return;
+    for (const key of ['chairPhone','officePhone','visitDirectorPhone']) delete draft[key];
+    draft.visitCompanionsJson = JSON.stringify(readVisitCompanions(true).map(({kind,name}) => ({kind,name})));
     try {
       localStorage.setItem(state.draftKey, JSON.stringify({ ...draft, useSamplePhoto: state.useSamplePhoto, proposalIssuer: state.documentIssuer }));
     } catch (error) {
@@ -1755,6 +1758,7 @@
   }
 
   async function prepareOutput(assertCurrent = captureOutputGuard()) {
+    if (!ERPNumberInput.reportContacts(...el.form.querySelectorAll('input[data-phone]'))) throw new Error('전화번호를 확인해 주세요.');
     state.library?.assertRestored();
     if (state.copyRestoreMismatch) throw new Error('저장된 수정 문구를 모두 복원하지 못했습니다. 원본 보호를 위해 저장·출력을 중지했습니다.');
     await withTimeout(state.imageLoadPromise, 'PHOTO');

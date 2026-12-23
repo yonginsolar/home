@@ -3,7 +3,7 @@
 <!-- Version: v1.0.53 | 활성 직책 및 종료·사임 이력 구분 -->
 <html lang="ko">
 <head>
-<script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
+<script src="/shared/number_input.js?v=cf-d59128de986f025267989eb4386a75e0" integrity="sha384-i0AEA4JvJcB4+y6Qyoqf07danMrHCIHQU10x5KMGWpk/2j4j9gmzGN0znFvGE7FN" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
@@ -2515,6 +2515,7 @@
       const memberId = String(document.getElementById('manualOfficialMemberId')?.value || '').trim();
       const memberType = normalizeMemberType(document.getElementById('manualOfficialMemberType')?.value);
       const birthDate = String(document.getElementById('manualOfficialBirthDate')?.value || '').trim();
+      if (!ERPNumberInput.reportContacts('manualOfficialPhone')) return;
       const phone = String(document.getElementById('manualOfficialPhone')?.value || '').trim();
       const email = String(document.getElementById('manualOfficialEmail')?.value || '').trim();
       const address = String(document.getElementById('manualOfficialAddress')?.value || '').trim();

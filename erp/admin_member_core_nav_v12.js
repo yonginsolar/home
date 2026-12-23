@@ -493,6 +493,7 @@ async function openMemberCertificateSettingsModal(focus) {
 } // End of openMemberCertificateSettingsModal
 
 async function saveMemberCertificateSettings() {
+    if (!ERPNumberInput.reportContacts('member-org-contact', 'member-org-public-phone')) return;
     if (!document.getElementById('member-certificate-share-unit').reportValidity()) return;
     if (!isAdminMemberSiteProfile() || !canManageAssignedSettings || memberOrgSettingsSaving) return;
     let coopId,auth;
@@ -500,6 +501,7 @@ async function saveMemberCertificateSettings() {
     catch(_){return myAlert('계정 정보를 확인하지 못했습니다. 입력 내용은 유지됩니다. 다시 시도해 주세요.','warning');}
     if(auth.error||auth.data?.user?.id+'|'+coopId!==memberOrgSettingsOwner)return myAlert('현재 계정의 조합 설정을 다시 확인해 주세요. 입력 내용은 유지됩니다.','warning');
     if(memberOrgSettingsSaving)return;
+    if (!ERPNumberInput.reportContacts('member-org-contact', 'member-org-public-phone')) return;
     const chairmanName = String(document.getElementById('member-certificate-chairman-name')?.value || '').trim();
     const shareUnitRaw = String(ERPNumberInput.raw(document.getElementById('member-certificate-share-unit')?.value) || '').trim();
     const shareUnitAmount = shareUnitRaw ? Math.trunc(Number(shareUnitRaw)) : null;
@@ -1409,6 +1411,7 @@ new bootstrap.Modal(document.getElementById('memberEditModal')).show();
 
 // 회원 정보 저장 (RPC 호출)
 async function saveMember() {
+if (!ERPNumberInput.reportContacts('edit-phone')) return;
 const updates = {
 p_id: document.getElementById('edit-id').value,
 p_name: document.getElementById('edit-name').value,
@@ -2463,6 +2466,7 @@ const pending = state.pending ? {request:state.pending.request} : receipt.entry;
 if (pending) return registerOrCheckMember(state,store,pending);
 const memberType = getCreateMemberType();
 const isGroup = memberType === '단체';
+if (!ERPNumberInput.reportContacts(...(isGroup ? ['create-group-phone'] : ['create-personal-phone','create-personal-rrn']))) return;
 const name = isGroup
     ? (document.getElementById('create-group-name')?.value || '').trim()
     : (document.getElementById('create-personal-name')?.value || '').trim();
@@ -12381,6 +12385,7 @@ myAlert('주소 검색을 열지 못했습니다. 잠시 후 다시 시도해 �
 }
 
 async function saveMemberBasic() {
+    if (!ERPNumberInput.reportContacts('md-phone', 'md-rrn')) return;
     const editState = memberDetailEditState;
     const action = memberBasicAction();
     if (!action) return;
@@ -12391,6 +12396,7 @@ async function saveMemberBasic() {
         ? `조합원 상태를 ‘${statusText(previousStatus)}’에서 ‘${statusText(nextStatus)}’(으)로 변경하고 저장할까요?`
         : '수정한 정보를 저장할까요?';
     confirmMemberBasicAction(message, action, async () => {
+        if (!ERPNumberInput.reportContacts('md-phone', 'md-rrn')) return;
         if (!isCurrentMemberBasicAction(action)) return;
         memberDetailSaving = true;
         syncMemberBasicActions();
@@ -14592,6 +14598,7 @@ function openChildForm() {
 
 // [신규] 자녀 저장 실행
 async function saveChildMember() {
+    if (!ERPNumberInput.reportContacts('child-phone', 'child-rrn')) return;
     const state = memberChildState;
     if (memberChildSaving || !isCurrentMemberChild(state,true)) return;
     const parentId = state.parent;

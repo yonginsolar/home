@@ -208,6 +208,7 @@
    add.onchange=toggle;
    const save=primary('저장',async()=>{
     const digits=x=>ERPNumberInput.raw(x.value).replaceAll('-','');
+    if (!ERPNumberInput.reportContacts(phone, add.checked && caps.finance ? rrn : null)) return;
     const specialty_tags=tags.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
     const phoneNum=digits(phone);
     if(!name.value.trim()||phoneNum&&!/^0\d{8,10}$/.test(phoneNum)||!email.checkValidity())return warn('강사명과 연락처를 확인해 주세요.');
