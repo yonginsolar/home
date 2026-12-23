@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.324
+Version: v1.0.325
 Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
 -->
 <html lang="ko">
@@ -37,13 +37,13 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.324 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.325 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
 
-<script src="shared/tenant_head.js?v=20260916-1"></script>
+<script src="/shared/tenant_head.js?v=cf-338acf5cb12382a41f5e61a33011307c" integrity="sha384-3kSVskaQQE5B6fJJaiG3uAV1tFw2el6obIO57J+Cl52KgfrasU6YMiHJ96Lkrg5i" crossorigin="anonymous"></script>
 
 <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
 <link href="/erp/assets/vendor/bootstrap-5.3.2.3017df4a76db.css?v=cf-2364d4802e26f601f1b4573d78cda1c8" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous" rel="stylesheet">
@@ -1585,7 +1585,7 @@ gtag('config', 'G-TR217L7JN9');
 <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
 <link rel="stylesheet" href="shared/home_chrome.css?v=cf-a20c52e6fe5ca29fad3089accfdac6d3" integrity="sha384-n+fNndz4uEFiuAmxlqPz+RMfDjU10RqNIMJuAo50q/6p1QYZudXUFJA5SU+GpQjv" crossorigin="anonymous">
 <link rel="stylesheet" href="/shared/coop_business_footer_v1.css?v=cf-a81c9640f1723d7c0d1216ffcaa0f565" integrity="sha384-v1bJ8rNBBKePFzJuvvJ5jd17zMM5syh/UxBl2zPDwYNtdW077vXnrQgLFsVOxpZ5" crossorigin="anonymous">
-<script src="/shared/coop_business_footer_v1.js?v=cf-d5bcd66df36332791fa94ca0c53cdcb5" integrity="sha384-8OSrW1A18Wlds32vFkb+YTNSvtgMUGu+ouGQ6w6iC9Lt5SvFEXKyUyavOGewrYWJ" crossorigin="anonymous"></script>
+<script src="/shared/coop_business_footer_v1.js?v=cf-a858788d050c26c3e7de2af182361b4a" integrity="sha384-47hLRWo7yz+Fm1tamu5d1Di+RcUvUBWmcwX4tWR2rK7Xsl/NUelalQBFvzWzPagx" crossorigin="anonymous"></script>
 </head>
 
 <body>
@@ -4527,7 +4527,7 @@ const title = document.getElementById('educationQrEntryTitle');
 const meta = document.getElementById('educationQrEntryMeta');
 const choices = document.getElementById('educationQrChoiceGrid');
 if (title) title.textContent = '모두의 인문학 연동 교육';
-if (meta) meta.textContent = '용인모두의햇빛협동조합 조합원 정보를 확인하면 같은 교육의 출석이 한 번 기록됩니다.';
+if (meta) meta.textContent = (currentMemberCoopName || getMembermanageFallbackCoopName()) + ' 조합원 정보를 확인하면 같은 교육의 출석이 한 번 기록됩니다.';
 if (choices) choices.classList.add('hidden');
 document.getElementById('educationQrQuickAlternative')?.classList.add('hidden');
 showEducationQrMode('login');
@@ -7226,7 +7226,6 @@ const EXTRA_CAPITAL_ACCOUNT_KEYS = ['member_capital_deposit_bank', 'member_capit
 let extraCapitalDepositAccountState = { owner:'', coopId:null, data:null, promise:null, run:null, status:'idle' };
 let extraCapitalConfirmation = null;
 const MEMBERMANAGE_BRANDING_CACHE_PREFIX = 'membermanage_branding_name_v2';
-const DEFAULT_MEMBERMANAGE_COOP_NAME = '용인모두의햇빛협동조합';
 const PARTICIPATION_FILES_BUCKET = 'participation-files';
 
 function getMembermanageBrandingHost() {
@@ -7254,18 +7253,18 @@ function writeMembermanageBrandingCache(coopName, coopId = '') {
 const safeName = String(coopName || '').trim();
 if (!safeName) return;
 try {
-localStorage.setItem(getMembermanageBrandingCacheKey(), safeName);
 if (coopId) localStorage.setItem(getMembermanageBrandingCacheKey(coopId), safeName);
 } catch (_) {}
 }
 
 function getMembermanageFallbackCoopName() {
-const host = getMembermanageBrandingHost();
-const mainHosts = new Set(['yonginsolar.kr', 'www.yonginsolar.kr', 'erp.yonginsolar.kr']);
-return !host || mainHosts.has(host) ? DEFAULT_MEMBERMANAGE_COOP_NAME : '협동조합';
+const context = portalPlatformContext;
+if (context?.hostname === getMembermanageBrandingHost() &&
+    (!currentMemberCoopId || context.coop_id === currentMemberCoopId)) return context.coop_name || '협동조합';
+return '협동조합';
 }
 
-let currentMemberCoopName = readMembermanageBrandingCache();
+let currentMemberCoopName = '';
 
 function isMemberPortalAdmin(member) {
 return !!(member && member.role === 'admin');
@@ -7473,14 +7472,14 @@ document.body.dataset.memberHomePaletteReady = 'true';
 }
 
 function readMemberPortalPlatform() {
-if(portalPlatformContext?.coop_name)return Promise.resolve(portalPlatformContext);
+if(portalPlatformContext?.coop_name && portalPlatformContext.hostname === getMembermanageBrandingHost())return Promise.resolve(portalPlatformContext);
 if(portalPlatformRead)return portalPlatformRead;
 const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),4500);
 portalPlatformRead=(async()=>{
 const {data,error}=await _supabase.rpc('get_public_platform_context').abortSignal(controller.signal);
 if(error)throw error;
 const context=Array.isArray(data)?data[0]:data;
-if(!context?.coop_id)return null;
+if(!context?.coop_id || context.hostname !== getMembermanageBrandingHost())return null;
 if(!curAuth?.id){portalPlatformContext=context;renderPortalProviders();}
 return context;
 })().finally(()=>{clearTimeout(timer);portalPlatformRead=null;});
@@ -7489,23 +7488,29 @@ return portalPlatformRead;
 
 async function hydrateMembermanagePublicBranding(isCurrent=()=>true) {
 if (!_supabase) return currentMemberCoopName;
+const retry = () => { if(isCurrent()) window.CoopBusinessFooter?.unavailable(undefined, () => {
+if (isCurrent()) return hydrateMembermanagePublicBranding(isCurrent);
+}); };
 try {
 const context = await readMemberPortalPlatform();
 if (!isCurrent()) return currentMemberCoopName;
 const coopName = String(context?.coop_name || '').trim();
-if (!coopName) return currentMemberCoopName;
+if (!coopName || context.hostname !== getMembermanageBrandingHost()) { retry(); return currentMemberCoopName; }
 currentMemberCoopName = coopName;
-writeMembermanageBrandingCache(coopName, context?.coop_id || '');
 applyMembermanageBranding();
 const { data: footerSettings, error: footerSettingsError } = await readPortalEntryRpc('get_public_home_settings');
 if (!isCurrent()) return currentMemberCoopName;
-if (footerSettingsError) throw footerSettingsError;
+if (footerSettingsError || !window.CoopBusinessFooter?.matches(footerSettings,context)) {
+retry();
+return currentMemberCoopName;
+}
 applyMembermanageHomepagePalette(footerSettings, coopName);
 if (typeof window.applyFooterSiteProfile === 'function') {
 window.applyFooterSiteProfile({ ...(footerSettings || {}), coop_name: coopName });
 }
 return currentMemberCoopName;
 } catch (e) {
+retry();
 CoopSafeLog.warn("hydrateMembermanagePublicBranding failed:", e);
 return currentMemberCoopName;
 }
@@ -7607,6 +7612,9 @@ window.__PUBLIC_SITE_COOP_NAME__ = coopName;
 document.title = pageTitle;
 const headerCoopLink = document.getElementById('headerCoopLink');
 if (headerCoopLink) headerCoopLink.textContent = coopName || '협동조합';
+const qr = document.getElementById('educationQrEntryMeta');
+if (qr && document.getElementById('educationQrEntryTitle')?.textContent === '모두의 인문학 연동 교육')
+ qr.textContent = coopName + ' 조합원 정보를 확인하면 같은 교육의 출석이 한 번 기록됩니다.';
 if (typeof window.applyFooterCoopName === 'function') {
 window.applyFooterCoopName(coopName);
 }
@@ -14352,6 +14360,23 @@ age--;
 return age < 19; 
 }
 
+function showChildRegistrationReceipt(owner) {
+ const coopId = curMem?.coop_id || currentMemberCoopId;
+ const message = '가입 신청이 접수되었습니다.\n\n'+CoopApplicationNotice.text;
+ showModal(message);
+ const box = document.getElementById('customModalMsg');
+ const marker = box?.firstChild;
+ if (!marker || !coopId || !owner || owner !== getFamilyRegistrationOwner()) return;
+ const current = () => owner === getFamilyRegistrationOwner() && marker === box.firstChild &&
+   document.getElementById('customModalOverlay')?.style.display === 'flex';
+ const append = text => { if (current()) box.append(document.createTextNode('\n\n' + text)); };
+ void readPortalEntryRpc('get_public_capital_deposit_guide').then(({data,error})=>{
+   if (error || data?.coop_id !== coopId) throw Error('DEPOSIT_GUIDE_UNAVAILABLE');
+   const parts = [data.bank,data.account,data.holder].map(x=>String(x||'').trim());
+   if (parts.every(Boolean)) append(parts[0]+' '+parts[1]+' ('+parts[2]+')');
+ }).catch(()=>append('입금 계좌를 불러오지 못했습니다.'));
+}
+
 // [신규] 동의서 모달 열기 & 최종 가입 처리
 function openConsentModal(data, preparation = null) {
 if (window.PortalChildPreparation && !preparation) {
@@ -14365,7 +14390,7 @@ const directHost = String(window.CoopRouteGuard?.getPublicRuntimeHost?.() || win
 if (['www.yonginsolar.kr','yonginsolar.kr','localhost','127.0.0.1'].includes(directHost) && !isSiteMemberPortalProfile()) {
 return window.ChildDirectConsent.open({client:_supabase,data,owner:draftOwner,parentId:getActiveMemberProfileId(),getOwner:()=>getFamilyRegistrationOwner(),loadApplicationNotice:()=>CoopApplicationNotice.load(_supabase),applicationNotice:CoopApplicationNotice.text,isCurrent:()=>draftOwner===familyRegistrationOwner&&draftOwner===getFamilyRegistrationOwner()&&draftRevision===familyRegistrationRevision&&(!preparation||window.PortalChildPreparation.current(preparation)),onError:showModal,onSuccess:async()=>{
 resetFamilyRegistrationDraft();
-showModal('가입 신청이 접수되었습니다.\n\n'+CoopApplicationNotice.text+'\n\n신협 131-022-855516 (용인모두의햇빛협동조합)');
+showChildRegistrationReceipt(draftOwner);
 await loadDashboardData(getPreferredDashboardProfileId());
 if(typeof loadManagedProfiles==='function') await loadManagedProfiles(getRootMemberProfileId() || curAuth?.id);
 }});

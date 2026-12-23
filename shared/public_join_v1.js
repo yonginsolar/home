@@ -360,9 +360,21 @@ function receipt(payload, guide) {
   const amount = payload.p_pledge_amount;
   byId('rName').textContent = payload.p_name + ' (' + payload.p_member_type + ')';
   byId('rAmount').textContent = won(amount) + ' (' + Number(amount / signupCapitalRules.unit).toLocaleString('ko-KR') + '구좌)';
+  const valid = guide?.coop_id === signupTenant.coop_id && guide.bank && guide.holder && typeof guide.account==='string' && /\d/.test(guide.account);
+  if (!valid) {
+    byId('rBank').textContent = '입금 계좌를 확인할 수 없습니다. 조합 사무국에 문의해 주세요.';
+    byId('rNumber').textContent = '';
+    byId('copyAccount').hidden = byId('tossBtn').hidden = true;
+  } else {
+    setupDeposit(guide,amount);
+  }
+  byId('rPayAmount').textContent = won(amount);
+  finishReceipt();
+}
+
+function setupDeposit(guide,amount) {
   byId('rBank').textContent = guide.bank + ' · 예금주 ' + guide.holder;
   byId('rNumber').textContent = guide.account;
-  byId('rPayAmount').textContent = won(amount);
   byId('copyAccount').onclick = async () => {
     const digits = guide.account.replace(/\D/g, '');
     try { await navigator.clipboard.writeText(digits); byId('copyStatus').textContent = '계좌번호를 복사했습니다.'; }
@@ -380,6 +392,9 @@ function receipt(payload, guide) {
     const url = CoopCapitalToss.url(guide, amount);
     if (mobile.matches && url) location.assign(url);
   };
+}
+
+function finishReceipt() {
   byId('joinForm').reset();
   byId('step-form').replaceChildren();
   byId('step-form').hidden = true;

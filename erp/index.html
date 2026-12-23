@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.14 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.15 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -43,7 +43,7 @@
     document.addEventListener('load', markErpBrandLogo, true);
     document.addEventListener('error', markErpBrandLogo, true);
   </script>
-    <script src="/shared/tenant_head.js?v=cf-db33c4382bc23b781834b7498ff0b7cf" integrity="sha384-XLELeM6KDM3AVfQWGbwSSc77jKtpif0F52hkeXCtXsYlcKbveMscjBk6sPgtJNzt" crossorigin="anonymous"></script>
+    <script src="/shared/tenant_head.js?v=cf-338acf5cb12382a41f5e61a33011307c" integrity="sha384-3kSVskaQQE5B6fJJaiG3uAV1tFw2el6obIO57J+Cl52KgfrasU6YMiHJ96Lkrg5i" crossorigin="anonymous"></script>
   <link href="/erp/assets/vendor/bootstrap-5.3.0.7f1d37f0d90b.css?v=cf-8f8e6ee5193e8f32b5d7ee662bcb8dda" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
   <script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
   <script>
@@ -217,7 +217,7 @@
 
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="/shared/coop_business_footer_v1.css?v=cf-a81c9640f1723d7c0d1216ffcaa0f565" integrity="sha384-v1bJ8rNBBKePFzJuvvJ5jd17zMM5syh/UxBl2zPDwYNtdW077vXnrQgLFsVOxpZ5" crossorigin="anonymous">
-<script src="/shared/coop_business_footer_v1.js?v=cf-d5bcd66df36332791fa94ca0c53cdcb5" integrity="sha384-8OSrW1A18Wlds32vFkb+YTNSvtgMUGu+ouGQ6w6iC9Lt5SvFEXKyUyavOGewrYWJ" crossorigin="anonymous"></script>
+<script src="/shared/coop_business_footer_v1.js?v=cf-a858788d050c26c3e7de2af182361b4a" integrity="sha384-47hLRWo7yz+Fm1tamu5d1Di+RcUvUBWmcwX4tWR2rK7Xsl/NUelalQBFvzWzPagx" crossorigin="anonymous"></script>
 </head>
 <body class="erp-unified erp-menu-workspace erp-auth-screen erp-page-home erp-ui-v2" data-erp-mobile-task="menu">
 
@@ -540,20 +540,6 @@ const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
         fetch: window.CoopLoginRequestGuard.boundedFetch(window.ErpRuntimeGuard.workspaceFetch, SUPABASE_URL),
         headers: {
             'x-erp-host': ERP_RUNTIME_HOST
-        }
-    }
-});
-const _supabasePublicContext = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-    // Public branding never consumes or changes the ERP login session.
-    auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-        storageKey: 'erp-public-context'
-    },
-    global: {
-        headers: {
-            'x-public-host': ERP_RUNTIME_HOST
         }
     }
 });
@@ -1064,49 +1050,13 @@ async function switchWorkspace() {
     }
 } // End of switchWorkspace
 
-async function loadErpPublicContext() {
-    try {
-        const { data, error } = await _supabasePublicContext.rpc('get_public_site_context');
-        if (error) {
-            console.error('get_public_site_context failed:', error);
-            return null;
-        }
-        return Array.isArray(data) ? (data[0] || null) : (data || null);
-    } catch (err) {
-        console.error('get_public_site_context exception:', err);
-        return null;
+// The label and legal footer come from the same read, including manual retries.
+document.addEventListener('coop:public-profile', event => {
+    if (!document.body.classList.contains('erp-menu-screen') &&
+        !document.getElementById('loginForm').classList.contains('hidden')) {
+        applyErpBranding(event.detail.name);
     }
-} // End of loadErpPublicContext
-
-async function hydrateErpBranding() {
-    // Reuse the logo reader's host-scoped public result, never the name of a
-    // different runtime (local overrides) or a replacement for the signed-in workspace.
-    const menuReady = () => document.body.classList.contains('erp-menu-screen');
-    let name = '';
-    // tenant_head inserts this script asynchronously. Only the label waits,
-    // not the sign-in form or the session check.
-    const script = document.querySelector('script[data-coop-branding]');
-    if (ERP_RUNTIME_HOST === location.hostname && script && !window.CoopBranding?.load) {
-        await new Promise(resolve => {
-            const done = () => {
-                clearTimeout(timer);
-                script.removeEventListener('load', done);
-                script.removeEventListener('error', done);
-                resolve();
-            };
-            const timer = setTimeout(done, 1000);
-            script.addEventListener('load', done);
-            script.addEventListener('error', done);
-        });
-    }
-    if (menuReady()) return;
-    if (ERP_RUNTIME_HOST === location.hostname && window.CoopBranding?.load) {
-        try { name = normalizeErpBrandName((await window.CoopBranding.load())?.coop_name); }
-        catch (_) { /* fall back to the existing public context */ }
-    }
-    if (!name && !menuReady()) name = normalizeErpBrandName((await loadErpPublicContext())?.coop_name);
-    if (name && !menuReady()) applyErpBranding(name);
-} // End of hydrateErpBranding
+});
 
 function buildSocialCallbackUrl(extraParams = {}) {
     const callbackUrl = new URL(ERP_SOCIAL_AUTH_CALLBACK_URL);
@@ -3927,7 +3877,7 @@ if (standaloneLoginEntry) {
 } else {
     document.addEventListener('DOMContentLoaded', initCommonModals, {once:true});
 }
-document.addEventListener('DOMContentLoaded', () => { if (!window.BrowserEnvGuard?.isBlocked()) void hydrateErpBranding(); });
+
 </script>
 
 <script src="/shared/daily_patch_notes.js?v=cf-bec99e066600f7620a7b0feec2a0356a" integrity="sha384-M/werDU95RS3yyX4R8KvWSkengMa84XWJCZDXvvKGfYJdJ4jXKlMKXKvgi9lXPHf" crossorigin="anonymous"></script>

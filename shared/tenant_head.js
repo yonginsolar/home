@@ -1,5 +1,5 @@
 /*
-Version: v1.0.9
+Version: v1.0.10
 Change: Keep homepage brand names text-only while retaining ERP logos and favicons.
 */
 (function applyTenantHead(global) {
@@ -13,46 +13,13 @@ Change: Keep homepage brand names text-only while retaining ERP logos and favico
     'erp.yonginsun.kr'
   ]);
   const isCitizenTenant = citizenHosts.has(host);
-  const hwaseongHosts = new Set(['hcrec.kr', 'www.hcrec.kr', 'erp.hcrec.kr']);
-  const serverCoopName = String(document.querySelector('meta[name="coop-tenant-name"]')?.content || '').trim();
-  const activeCoopName = serverCoopName || (hwaseongHosts.has(host) ? '화성시민재생에너지발전협동조합' : (isCitizenTenant ? '용인시민햇빛발전협동조합' : ''));
+  const activeCoopName = String(document.querySelector('meta[name="coop-tenant-name"]')?.content || '').trim();
   if (activeCoopName) global.__PUBLIC_SITE_COOP_NAME__ = activeCoopName;
-  const oldName = '용인모두의햇빛협동조합';
-  const publicHome = ['/', '/index.html'].includes(global.location.pathname);
-  if (publicHome && activeCoopName && activeCoopName !== oldName) {
+  const publicHome = ['/', '/index', '/index.html'].includes(global.location.pathname);
+  if (publicHome && !document.documentElement.dataset.coopHomeMain) {
     document.documentElement.dataset.publicTenantPending = 'true';
   }
-  const coopName = '용인시민햇빛발전협동조합';
-
-  function replaceLegacyText(value) {
-    return String(value || '')
-      .replaceAll(oldName, coopName)
-      .replaceAll('https://www.yonginsolar.kr', global.location.origin)
-      .replaceAll('https://yonginsolar.kr', global.location.origin);
-  }
-
-  if (isCitizenTenant) {
-    global.__PUBLIC_SITE_COOP_NAME__ = coopName;
-    global.__CITIZEN_SUNLIGHT_TENANT__ = true;
-    document.title = replaceLegacyText(document.title);
-
-    const canonical = document.querySelector('link[rel="canonical"]');
-    if (canonical) canonical.href = `${global.location.origin}${global.location.pathname || '/'}`;
-
-    document.querySelectorAll('meta[content]').forEach((meta) => {
-      const key = String(meta.getAttribute('name') || meta.getAttribute('property') || '').toLowerCase();
-      if (key === 'og:image' || key === 'twitter:image') {
-        meta.setAttribute('content', 'https://yonginsun.kr/shared/sun_share.png?v=20260916-1');
-        return;
-      }
-      const content = meta.getAttribute('content');
-      if (content) meta.setAttribute('content', replaceLegacyText(content));
-    });
-
-    document.querySelectorAll('script[type="application/ld+json"]').forEach((script) => {
-      script.textContent = replaceLegacyText(script.textContent);
-    });
-  }
+  if (isCitizenTenant) global.__CITIZEN_SUNLIGHT_TENANT__ = true;
 
   const favicon = document.createElement('link');
   favicon.rel = 'icon';

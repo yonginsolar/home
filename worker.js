@@ -1,4 +1,4 @@
-const VERSION='20261013-2';
+const VERSION='20261223-1';
 const SUN_IMAGE='/shared/sun_share.png';
 const SUN_ICON='/shared/sun_favicon.svg?v=1.0.0';
 const NOINDEX='noindex, nofollow, noarchive, nosnippet';
@@ -406,7 +406,7 @@ function labelFor(p,pathname){
   if(p.id==='federation-public')return '';
   const value=cleanPath(pathname).toLowerCase();
   const labels={
-    '/signup':'조합원 가입','/join':'조합원 가입신청서','/membermanage':'조합원 관리','/privacy':'개인정보 처리방침','/terms':'이용약관',
+    '/coop_system':'협동조합 운영 시스템','/rules':'조합 규정집','/pay':'출자금 입금','/minutes/sign_login':'전자서명 로그인','/signup':'조합원 가입','/join':'조합원 가입신청서','/membermanage':'조합원 관리','/privacy':'개인정보 처리방침','/terms':'이용약관',
     '/guardian_consent':'법정대리인 동의','/auth_broker_start':'로그인','/auth_broker_complete':'로그인 완료'
   };
   if(labels[value])return labels[value];
@@ -433,9 +433,35 @@ function minuteShareCard(p,url){
   return {title:kind?ordinal+kind+' 의사록':'의사록 열람·서명',canonical:canonical.href};
 }
 
+const profilePages=new Set(['/','/signup','/join','/membermanage','/erp','/erp/index','/minutes/sign_login','/pay','/rules','/coop_system']);
+function pageProfile(p,url,branding) {
+  if(!profilePages.has(cleanPath(url.pathname)) || ['auth','unregistered','federation-public'].includes(p.id))return p;
+  const name=branding.coop_name?.trim()||'협동조합';
+  return {...p,name,appName:(p.appName||p.name).replaceAll(p.name,()=>name),description:(p.description||'').replaceAll(p.name,()=>name)};
+}
+// Keep the main site's SEO text, verification tags and schema. Substitute only
+// the marked organization fields, using the already scoped origin cache.
+function mainProfileHtml(rewriter,p,url,branding){
+  const {name}=pageProfile(p,url,branding);
+  return rewriter
+    .on('head',{element(e){e.prepend('<meta name="coop-tenant-name" content="'+esc(name)+'">',{html:true});}})
+    .on('title[data-org-title]',{element(e){e.setInnerContent(e.getAttribute('data-org-title').replace('{name}',()=>name));}})
+    .on('meta[data-org-title],link[data-org-title]',{element(e){
+      e.setAttribute(e.tagName==='link'?'title':'content',esc(e.getAttribute('data-org-title').replace('{name}',()=>name)));
+    }})
+    .on('#siteBrandName,#opsContactOrgName,[data-public-coop-name]',{element(e){e.setInnerContent(name);}})
+    .on('script[data-org-schema]',{element(e){
+      const origin=url.origin+'/';
+      const schema={'@context':'https://schema.org','@graph':[
+        {'@type':'Organization','@id':origin+'#organization',name,url:origin,logo:e.getAttribute('data-org-schema')},
+        {'@type':'WebSite','@id':origin+'#website',url:origin,name,inLanguage:'ko-KR',publisher:{'@id':origin+'#organization'}}
+      ]};
+      e.setInnerContent(JSON.stringify(schema).replaceAll('<','\\u003c'),{html:true});
+    }});
+}
 function headMetadata(p,url,branding={},card=null){
   const pathname=cleanPath(url.pathname),blocked=noIndex(p,url.hostname,url.pathname),label=labelFor(p,url.pathname);
-  if(pathname==='/join'&&branding.coop_name?.trim())p={...p,name:branding.coop_name.trim()};
+  p=pageProfile(p,url,branding);
   const title=card?card.title:label?`${label} | ${p.name}`:p.appName;
   const description=card?p.name+' · 의사록 열람 및 전자서명':label?`${p.name} ${label} 페이지입니다.`:p.description;
   const origin=p.origin||`${url.protocol}//${url.host}`;
@@ -462,7 +488,7 @@ function headMetadata(p,url,branding={},card=null){
       {'@type':'WebSite',name:p.name,url:origin+'/'},
       {'@type':'Organization',name:p.name,url:origin+'/',logo:image}
     ]
-  })+'</script>';
+  }).replaceAll('<','\\u003c')+'</script>';
   return result;
 }
 
@@ -857,7 +883,8 @@ async function routeRequest(request,env,ctx){
     const {response,brand}=await entryAndBrand(request,request,env,ctx,url);
     if(request.method!=='GET'||!(response.headers.get('content-type')||'').includes('text/html'))return response;
     const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
-    const banner=coopcoMemberBanner(request,response,env,url);
+    let banner=coopcoMemberBanner(request,response,env,url);
+    if(profilePages.has(cleanPath(url.pathname)))banner=mainProfileHtml(banner||new HTMLRewriter(),p,url,branding);
     if(!branding.icon_url){
       if(banner||skipHomeEditor(url)||needsClient(url)){
         const home=homeScripts(banner||new HTMLRewriter(),url).transform(response);
@@ -910,8 +937,8 @@ async function routeRequest(request,env,ctx){
       if(!/^\/shared\/tenant_head\.js\?v=cf-[a-f0-9]{32}$/.test(e.getAttribute('src')))
         e.setAttribute('src','/shared/tenant_head.js?v=20261013-1');
     }})
-    .on('#siteBrandName, #public-hero-title, #opsContactOrgName',{element(element){
-      if(!p.passThrough)element.setInnerContent(p.name);
+    .on('#siteBrandName, #public-hero-title, #opsContactOrgName, [data-public-coop-name]',{element(element){
+      if(!p.passThrough)element.setInnerContent(pageProfile(p,url,branding).name);
     }})
     .on('#public-contact-email-wrap, #public-contact-phone-wrap, #public-contact-address-wrap, #opsContactPhone, #opsContactEmail',{element(element){
       if(!p.passThrough)element.setAttribute('hidden','');
