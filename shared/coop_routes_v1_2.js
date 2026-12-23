@@ -1,4 +1,4 @@
-/* CoopRoutes v1.2.0 — address generation and the mobile menu allowlist, not access control. */
+/* CoopRoutes v1.2.1 — address generation and the mobile menu allowlist, not access control. */
 (function attachCoopRoutes(global) {
   'use strict';
 
@@ -148,6 +148,7 @@
     ["btnDocuments","문서함","/minutes/minutes_view?erpWorkspace=documents"],
     ["btnMypage","마이페이지","/erp/mypage"],
     ["btnMemberAdmin","조합원 관리","/erp/admin_member?scope=member_admin&tab=members"],
+    ["btnSiteAdmin","홈페이지 관리","/erp/admin_member?scope=site_admin&tab=site"],
     ["btnPowerMonitorAdmin","발전소 관리","/erp/coop_power_plants"],
     ["btnEducationParticipants","교육·행사 관리","/erp/participation?view=education"],
     ["btnFestivalReceipts","현금매출·재고·영수증","/erp/festival_receipts"],
