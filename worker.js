@@ -150,7 +150,8 @@ async function signupReferralSearch(request,env,url,hostname){
    return referralReply(403,{status:'unavailable'});
  const bearer=request.headers.get('Authorization')||'', secret=env.SIGNUP_REFERRAL_GATEWAY_KEY||'';
  const ip=request.headers.get('CF-Connecting-IP')||'';
- if(bearer.length>8192||!/^Bearer [\w.-]+$/.test(bearer))return referralReply(401,{status:'unavailable'});
+ const direct=url.pathname==='/api/join/referral-search',sid=request.headers.get('x-join-session');
+ if(direct?!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sid):bearer.length>8192||!/^Bearer [\w.-]+$/.test(bearer))return referralReply(401,{status:'unavailable'});
  if(!/^[a-f0-9]{64}$/.test(secret)||!/^[:.a-fA-F0-9]{3,45}$/.test(ip))
    return referralReply(503,{status:'unavailable'});
  try{
@@ -167,10 +168,10 @@ async function signupReferralSearch(request,env,url,hostname){
      return referralReply(400,{status:'unavailable'});
    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret+'|rate|'+ip));
    const rate=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
-   const upstream=await fetch(REFERRAL_SEARCH_API,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6500),
-     headers:{'Content-Type':'application/json',apikey:BRAND_KEY,Authorization:bearer,
+   const upstream=await fetch(direct?REFERRAL_SEARCH_API.replace('/signup_referral_search','/join_referral_search'):REFERRAL_SEARCH_API,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6500),
+     headers:{'Content-Type':'application/json',apikey:BRAND_KEY,...(direct?{}:{Authorization:bearer}),
        'x-public-host':hostname,'x-signup-referral-gateway':secret,'x-signup-referral-rate':rate},
-     body:JSON.stringify({p_name:name})});
+     body:JSON.stringify(direct?{p_name:name,p_session:sid}:{p_name:name})});
    if(!upstream.ok)return referralReply(upstream.status===401||upstream.status===403?403:503,{status:'unavailable'});
    const result=await upstream.json();
    if(result?.status==='found'&&Array.isArray(result.choices)&&result.choices.length>=1&&result.choices.length<=5&&
@@ -273,7 +274,7 @@ const VOTE_CLIENT_ENTRIES=new Set([
   '/vote/vote','/vote/vote_login'
 ]);
 const ERP_PREFIXED_LEGACY_PAGES=new Set([
-  '/membermanage','/member_audit','/signup',
+  '/membermanage','/member_audit','/signup','/join',
   '/minutes/admin_minutes','/minutes/assembly_proxy','/minutes/materials_admin',
   '/minutes/meeting_attendance','/minutes/meeting_workspace','/minutes/minutes_admin',
   '/minutes/minutes_sign','/minutes/minutes_view','/minutes/notices_admin','/minutes/sign_login',
@@ -405,7 +406,7 @@ function labelFor(p,pathname){
   if(p.id==='federation-public')return '';
   const value=cleanPath(pathname).toLowerCase();
   const labels={
-    '/signup':'조합원 가입','/membermanage':'조합원 관리','/privacy':'개인정보 처리방침','/terms':'이용약관',
+    '/signup':'조합원 가입','/join':'조합원 가입신청서','/membermanage':'조합원 관리','/privacy':'개인정보 처리방침','/terms':'이용약관',
     '/guardian_consent':'법정대리인 동의','/auth_broker_start':'로그인','/auth_broker_complete':'로그인 완료'
   };
   if(labels[value])return labels[value];
@@ -727,7 +728,7 @@ async function routeRequest(request,env,ctx){
     const target=new URL(request.url);target.hostname='hcrec.kr';target.protocol='https:';
     return Response.redirect(target.href,308);
   }
-  if(url.pathname==='/api/signup/referral-search')return signupReferralSearch(request,env,url,hostname);
+  if(url.pathname==='/api/signup/referral-search'||url.pathname==='/api/join/referral-search')return signupReferralSearch(request,env,url,hostname);
   if(hostname==='erp.hcrec.kr'&&['/','/index','/index.html'].includes(url.pathname)){
     const target=new URL(request.url);target.pathname='/erp/';target.protocol='https:';
     return Response.redirect(target.href,307);

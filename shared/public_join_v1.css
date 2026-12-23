@@ -1,0 +1,259 @@
+:root {
+      --brand: #146c43;
+      --brand-dark: #0e5132;
+      --brand-soft: #eaf6ef;
+      --toss: #0064FF;
+      --ink: #172033;
+      --muted: #64748b;
+      --line: #dbe3ec;
+      --bg: #f4f7f5;
+      --card: #ffffff;
+      --radius: 14px;
+    }
+
+    .promo-header {
+      background: linear-gradient(145deg, #0f5132 0%, #166534 55%, #1d7a4c 100%);
+      color: #fff;
+      padding: 22px 20px 24px;
+      position: relative;
+      overflow: hidden;
+    }
+    .promo-header::after {
+      content: "";
+      position: absolute;
+      width: 210px;
+      height: 210px;
+      right: -55px;
+      top: -55px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(251, 191, 36, 0.32), rgba(251, 191, 36, 0) 70%);
+      pointer-events: none;
+    }
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .org-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .org-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: #fff;
+      padding: 3px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .org-name { font-size: 13.5px; font-weight: 700; color: rgba(255, 255, 255, 0.96); }
+    .doc-pill {
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .hero-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+      line-height: 1.35;
+      letter-spacing: -0.02em;
+    }
+    .viewport.mobile .hero-title { font-size: 19.5px; }
+
+    /* 본문 */
+    .page-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .viewport.mobile .page-body { padding: 12px; }
+
+    .sheet-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .viewport.mobile .sheet-card { padding: 15px 13px; }
+
+    .sec-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--brand-dark);
+      margin: 20px 0 10px;
+      padding-left: 9px;
+      border-left: 3.5px solid var(--brand);
+    }
+    .sec-title:first-of-type { margin-top: 0; }
+
+    .preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+    .preset-btn {
+      padding: 7px 11px; border-radius: 999px; border: 1.5px solid #cbd5e1;
+      background: #fff; font-size: 13px; font-weight: 700; color: #334155; cursor: pointer;
+    }
+    .preset-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .capital-hint { font-size: 12.5px; color: var(--brand-dark); font-weight: 600; margin-top: 2px; }
+
+    .agree-all {
+      background: #f1f5f9; border-radius: 10px; padding: 11px 12px;
+      display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; margin-bottom: 8px; cursor: pointer;
+    }
+    .receipt-card { text-align: center; padding: 24px 16px; }
+    .receipt-icon {
+      width: 52px; height: 52px; border-radius: 50%; background: var(--brand-soft); color: var(--brand);
+      font-size: 24px; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 10px;
+    }
+    .receipt-summary {
+      text-align: left; background: #f8fafc; border: 1px solid var(--line);
+      border-radius: 11px; padding: 12px 14px; margin: 14px 0; font-size: 14px;
+    }
+    .receipt-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #e2e8f0; gap: 10px; }
+    .receipt-row:last-child { border-bottom: none; }
+    .receipt-row span:first-child { color: var(--muted); }
+    .receipt-row strong { text-align: right; }
+
+    .deposit-box {
+      background: #f8fafc; border: 1.5px solid var(--line); border-radius: 12px;
+      padding: 15px; text-align: left;
+    }
+    .deposit-box .acc-num { font-size: 20px; font-weight: 800; color: var(--ink); margin: 4px 0; }
+    .deposit-box .amt-line {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1; font-size: 14px;
+    }
+    .deposit-box .amt-line strong { font-size: 18px; color: #e65100; }
+
+    /* 토스 바로 입금 — 모바일 전용 */
+    .btn-toss {
+      display: none;
+      width: 100%;
+      margin-top: 12px;
+      padding: 14px;
+      border: none;
+      border-radius: 11px;
+      background: var(--toss);
+      color: #fff;
+      font-size: 15.5px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      box-shadow: 0 4px 12px rgba(0, 100, 255, 0.25);
+    }
+    .btn-toss:not([hidden]) { display: block; }
+
+    .btn-copy-acc {
+      width: 100%;
+      margin-top: 8px;
+      padding: 13px;
+      border-radius: 11px;
+      border: 1.5px solid #cbd5e1;
+      background: #fff;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 14.5px;
+      cursor: pointer;
+    }
+
+    .footer-contact { text-align: center; font-size: 12px; color: var(--muted); padding: 4px 14px 18px; }
+
+.signup-consent-row{display:flex;align-items:flex-start;gap:.5rem;margin-bottom:.5rem}
+.signup-consent-choice{display:flex;align-items:flex-start;gap:.5rem;flex:1;min-width:0}
+.signup-consent-choice .form-check-input{float:none;flex:none;margin:13px 0 0;width:1.125rem;height:1.125rem}
+.signup-consent-choice label{display:flex;align-items:center;min-width:0;min-height:44px;cursor:pointer;word-break:keep-all;overflow-wrap:break-word}
+.signup-term-open{flex:none;min-height:44px;padding:.5rem .65rem;border:1px solid var(--theme-border,#64748b);border-radius:.65rem;background:var(--theme-surface,#fff);color:var(--theme-text,#334155);font-size:15px;white-space:nowrap}
+.signup-term-open:focus-visible,#signupTermDialog :focus-visible{outline:3px solid #2563eb;outline-offset:3px}
+#sheet-terms .bottom-sheet{display:flex;flex-direction:column;padding:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 12px);max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));word-break:keep-all;overflow-wrap:break-word}
+#signupTermDialog .sheet-header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex:none;padding:12px 16px;border-bottom:1px solid var(--theme-border,#e2e8f0)}
+#signupTermClose{display:flex;align-items:center;justify-content:center;flex:none;width:max(44px,1.6rem);height:max(44px,1.6rem);padding:0;border:0;border-radius:.6rem;background:transparent;color:#475569;font-size:1.6rem;line-height:1}
+#signupTermClose span{display:block;line-height:1}
+#signupTermBody{min-height:0;overflow:visible;padding:16px;flex:none}
+#termContent{white-space:pre-wrap;font-size:15px;color:var(--theme-text,#334155);line-height:1.7}
+.signup-term-footer{flex:none;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--theme-border,#e2e8f0);background:var(--theme-surface,#fff)}
+#signupTermConfirm{min-height:44px;width:100%;border:0;border-radius:.65rem;padding:.65rem 1rem;background:#198754;color:white;font-weight:700}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Pretendard Variable",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+.viewport{margin:auto;max-width:720px}
+.org-name{line-height:1.35}
+[hidden]{display:none!important}
+#joinForm .form-control,#joinForm .form-select,#joinForm .btn{border-radius:10px;min-width:0;min-height:45px;font-size:16px}
+#joinForm .btn-group{gap:8px}
+#joinForm .btn-outline-success{font-weight:700}
+#joinForm .is-invalid-field{border-color:#b42318}
+#joinForm .form-label,#joinForm .fw-bold{font-size:14px}
+.text-danger-label,.msg-error,#feedback{color:#b42318}
+#feedback:empty,.msg-box:empty{display:none!important}
+#feedback{margin:12px 0 0;font-weight:600}
+#joinForm .row{--bs-gutter-y:14px}
+#signup-referral-entry:not([hidden]),#signup-referral-chips:not([hidden]){display:flex}
+#btnSubmit{background:var(--brand);font-weight:800;font-size:17px}
+#moneyHint{font-weight:700;color:var(--brand)}
+#money{font-size:18px;font-weight:700}
+#joinForm .p-3{background:white!important;padding:0 var(--bs-gutter-x,12px)!important}
+#joinForm .agree-all{margin-bottom:10px}
+input[type=checkbox]{accent-color:var(--brand)}
+.form-check-input:checked{background-color:var(--brand);border-color:var(--brand)}
+#joinForm .signup-term-open{white-space:nowrap}
+#joinForm .sec-title{margin-top:20px}
+#joinForm>.sec-title:first-child{margin-top:0}
+#receiptCard button{width:100%;border-radius:10px}
+@media(max-width:575px){.hero-title{font-size:19.5px}.page-body{padding:12px}.sheet-card{padding:14px}.org-name{font-size:13px}}
+@media(min-width:576px){.promo-header{padding:32px}.page-body{padding:20px}.sheet-card{padding:26px}}
+
+.bottom-sheet-overlay {
+  display: none; /* 평소엔 숨김 */
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.5);
+  z-index: 9990;
+  max-width: 500px; /* 모바일 컨테이너 폭에 맞춤 */
+  margin: 0 auto; /* 중앙 정렬 */
+}
+
+.bottom-sheet {
+  position: fixed;
+  bottom: -100%; /* 화면 아래에 숨겨둠 */
+  left: 0; right: 0;
+  max-width: 500px; /* 모바일 컨테이너 폭에 맞춤 */
+  margin: 0 auto; /* 중앙 정렬 */
+  background: #fff;
+  border-radius: 20px 20px 0 0;
+  padding: 20px;
+  z-index: 9999;
+  transition: bottom 0.3s ease-in-out;
+  box-shadow: 0 -5px 20px rgba(0,0,0,0.1);
+  max-height: 80vh; /* 화면의 80%까지만 */
+  overflow-y: auto;
+}
+
+.bottom-sheet.show {
+  bottom: 0; /* 위로 올라옴 */
+}
+
+
+.sheet-title { font-weight: bold; font-size: 18px; }
+
+/* 3. 은행 직접 입력창 (평소엔 숨김) */
+#bankDirectInput {
+  display: none;
+  margin-top: 10px;
+}
+
+
+.bottom-sheet-overlay{max-width:none}
+body.signup-sheet-open{overflow:hidden}
+#sheet-postcode .bottom-sheet{height:75dvh}
+#sheet-postcode .sheet-header{display:flex;justify-content:space-between;align-items:center}
+#signupTermBody{overflow:auto}
+#joinForm .sec-title{font-size:17px;font-weight:800}
+#joinForm .btn-secondary{background:var(--brand-soft);color:var(--brand);border:1px solid var(--brand-soft)}
+#joinForm .signup-consent-choice label{font-size:14px}
+#joinForm .form-label:not(#lbl-email):not(#signup-referral-label):after{content:" *";color:#b42318}
+
+.postcode-group{display:flex;gap:8px}
+.postcode-group button{flex:none}
+#joinForm .col-12.p-3{padding:0 8px!important}
+#joinForm #btnSubmit,#feedback{width:calc(100% - 16px)!important;margin-inline:8px}
+#joinForm .signup-consent-choice .form-check-input,.agree-all input{width:18px;height:18px;flex-shrink:0}
+#joinForm .form-label{display:block}

@@ -13,7 +13,7 @@
    }catch(_){return '';}
  }
  const inputName=value=>String(value||'').trim();
- function bind(client,getScope){
+ function bind(client,getScope,{direct=false}={}){
    const $=id=>document.getElementById(id);
    const box=$('signup-referral-search'),name=$('recommender'),search=$('signup-referral-check'),
      list=$('signup-referral-options'),status=$('signup-referral-status'),receipt=$('signup-referral-receipt');
@@ -31,6 +31,7 @@
    const legacySlot=x=>'hcrec-referral-receipt/1/'+x.actor;
    const slots=x=>mode(x.context)==='code'?[['name',modernSlot(x)],['legacy',legacySlot(x)]]:[['name',modernSlot(x)]];
    function read(x=current()){
+     if(direct)return null;
      if(!x)return null;
      for(const [kind,slot] of slots(x)){
        let id=memory.get(slot);
@@ -134,11 +135,16 @@
        controller.abort();reject(Error('search_timeout'));
      },9500);});
      try{
+       const headers={'Content-Type':'application/json'};
+       if(direct)headers['x-join-session']=x.session;
+       else {
        const {data,error}=await Promise.race([client.auth.getSession(),deadline]), session=data?.session;
        if(!owns())return false;
        if(error||session?.user?.id!==x.actor||sessionId(session)!==x.session)throw Error('session_changed');
-       const res=await Promise.race([root.fetch('/api/signup/referral-search',{method:'POST',cache:'no-store',credentials:'same-origin',
-         signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({name:term})}),deadline]);
+       headers.Authorization='Bearer '+session.access_token;
+       }
+       const res=await Promise.race([root.fetch(direct?'/api/join/referral-search':'/api/signup/referral-search',{method:'POST',cache:'no-store',credentials:'same-origin',
+         signal:controller.signal,headers,body:JSON.stringify({name:term})}),deadline]);
        if(!res.ok)throw Error('search_unavailable');
        const result=await Promise.race([res.json(),deadline]);
        if(!owns())return false;

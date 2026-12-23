@@ -443,6 +443,7 @@ async function openMemberCertificateSettingsModal(focus) {
         if(mediaRuntime!==g_adminMemberRuntime||mediaAuth!==adminCertificateAuthId||window.frameElement?.hidden)return;
         await window.refreshMemberCapitalDisplays();
         document.getElementById('member-org-address').value = String(config.company_address || '');
+        document.getElementById('member-join-headline').value=String(config.join_page_headline || '');
         document.getElementById('member-org-contact').value = String(config.company_contact_phone || '');
         document.getElementById('member-org-email').value = String(config.company_contact_email || '');
         document.getElementById('member-org-contact-name').value = String(config.company_contact_name || '');
@@ -531,7 +532,7 @@ async function saveMemberCertificateSettings() {
         const readProfile = id => String(document.getElementById(id)?.value || '').trim();
         const profileSaved = await _supabase.rpc('erp_coop_profile',{p_action:'save',p_expected_revision:memberOrgProfileRevision,p_data:{
           chairman_name:chairmanName,company_address:readProfile('member-org-address'),company_contact_name:readProfile('member-org-contact-name'),
-          company_contact_phone:readProfile('member-org-contact'),company_contact_email:readProfile('member-org-email'),
+          join_page_headline:readProfile('member-join-headline'),company_contact_phone:readProfile('member-org-contact'),company_contact_email:readProfile('member-org-email'),
           bizNum:readProfile('member-org-business-number'),estDate:readProfile('member-org-est-date'),corporate_registration_number:readProfile('member-org-corporate-number').replace('-','')
         }});
         if (profileSaved.error) throw profileSaved.error;
@@ -596,6 +597,25 @@ async function saveMemberCertificateSettings() {
         if (saveButton) saveButton.disabled = false;
     }
 } // End of saveMemberCertificateSettings
+
+async function copyPublicJoinLink(button) {
+ const runtime=g_adminMemberRuntime, actor=adminCertificateAuthId;
+ if(!runtime?.coop_id||!actor||button.disabled)return;
+ const active=()=>runtime===g_adminMemberRuntime&&actor===adminCertificateAuthId&&button.isConnected&&!window.frameElement?.hidden;
+ button.disabled=true;
+ try{
+   const {data:host,error}=await _supabase.rpc('member_join_host_v1',{p_coop:runtime.coop_id});
+   if(!active())return;
+   if(error)throw error;
+   if(!host)return myAlert('대표 홈페이지 주소가 등록되지 않았습니다.');
+   if(!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(host))throw Error('invalid host');
+   const link='https://'+host+'/join';
+   try{await navigator.clipboard.writeText(link)}
+   catch{if(active())window.prompt('가입신청서 링크 복사',link);return}
+   if(active())myAlert('가입신청서 링크를 복사했습니다.');
+ }catch{if(active())myAlert('가입신청서 주소를 확인하지 못했습니다. 다시 시도해 주세요.')}
+ finally{button.disabled=false}
+}
 
 function escapeHtml(value) {
     return String(value ?? '')
