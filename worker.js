@@ -435,6 +435,7 @@ function minuteShareCard(p,url){
 
 function headMetadata(p,url,branding={},card=null){
   const pathname=cleanPath(url.pathname),blocked=noIndex(p,url.hostname,url.pathname),label=labelFor(p,url.pathname);
+  if(pathname==='/join'&&branding.coop_name?.trim())p={...p,name:branding.coop_name.trim()};
   const title=card?card.title:label?`${label} | ${p.name}`:p.appName;
   const description=card?p.name+' · 의사록 열람 및 전자서명':label?`${p.name} ${label} 페이지입니다.`:p.description;
   const origin=p.origin||`${url.protocol}//${url.host}`;
@@ -852,7 +853,7 @@ async function routeRequest(request,env,ctx){
     }
   }
   const minuteCard=minuteShareCard(p,url);
-  if(p.passThrough&&!minuteCard){
+  if(p.passThrough&&!minuteCard&&cleanPath(url.pathname)!=='/join'){
     const {response,brand}=await entryAndBrand(request,request,env,ctx,url);
     if(request.method!=='GET'||!(response.headers.get('content-type')||'').includes('text/html'))return response;
     const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
