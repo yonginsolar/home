@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.325
+Version: v1.0.326
 Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
 -->
 <html lang="ko">
@@ -37,7 +37,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.325 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.326 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -11089,7 +11089,7 @@ await executePortalProfileWrite(editState,receipt,submitted,patch);
 function extraCapitalDepositAccountContext() {
 const actor = String(curAuth?.id || ''), coop = String(currentMemberCoopId || ''), member = String(curMem?.id || '');
 const purpose = window.MemberPortalPurposeController?.getSelected();
-if (!actor || !coop || !member || (purpose && purpose !== 'funds')) return '';
+if (!actor || !coop || !member || String(curMem?.coop_id || '')!==coop || (purpose && purpose !== 'funds')) return '';
 if (!purpose && document.getElementById('tabExtra')?.classList.contains('hidden')) return '';
 return JSON.stringify([actor,coop,member,portalProfileLoadRevision,portalDirectRevision,purpose || 'extra']);
 }
@@ -11128,7 +11128,7 @@ value.textContent = account ? extraCapitalAccountLabel(account) : extraCapitalAc
 copyButton.classList.toggle('hidden', !account);
 } // End of renderExtraCapitalDepositAccount
 
-async function loadExtraCapitalDepositAccount(retryFailed = false) {
+async function loadExtraCapitalDepositAccount(retryFailed = false, refresh = false) {
 const context = extraCapitalDepositAccountContext();
 if (!context) return null;
 const coopId = String(currentMemberCoopId), owner = JSON.stringify([String(curAuth.id),coopId]);
@@ -11139,7 +11139,7 @@ state = extraCapitalDepositAccountState = {owner,coopId,data:null,promise:null,r
 }
 if (state.run?.context === context) return state.promise;
 if (state.run) invalidateExtraCapitalDepositAccountRead();
-if (state.data && state.readyContext === context) { renderExtraCapitalDepositAccount(state.data,'ready');return state.data; }
+if (!refresh && state.data && state.readyContext === context) { renderExtraCapitalDepositAccount(state.data,'ready');return state.data; }
 if (!retryFailed && ['timeout','failed','denied','limited','missing'].includes(state.status)) {
 renderExtraCapitalDepositAccount(null,state.status);return null;
 }
@@ -11154,7 +11154,7 @@ try {
 if (!current()) return null;
 const query = _supabase
 .from('ref_company_info')
-.select('key,value')
+.select('coop_id,key,value')
 .eq('coop_id', coopId)
 .in('key', EXTRA_CAPITAL_ACCOUNT_KEYS);
 const result = await Promise.race([
@@ -11167,7 +11167,9 @@ cancelled
 if (!current() || !result) return null;
 const {data,error,status} = result;
 if (error) throw Object.assign(new Error('ACCOUNT_READ_FAILED'),{status:status || error.status,code:error.code});
-const info = (data || []).reduce((acc, row) => {
+if (!Array.isArray(data) || data.some(row=>row.coop_id!==coopId) || new Set(data.map(row=>row.key)).size!==data.length)
+throw new Error('ACCOUNT_SCOPE_MISMATCH');
+const info = data.reduce((acc, row) => {
 const key = String(row?.key || '').trim();
 if (key) acc[key] = String(row?.value || '').trim();
 return acc;
@@ -11177,7 +11179,7 @@ bank:info.member_capital_deposit_bank,
 accountNumber:info.member_capital_deposit_account,
 holder:info.member_capital_deposit_holder
 };
-if (!account.bank || !account.accountNumber || !account.holder) {
+if (!account.bank || !account.accountNumber || !account.holder || !/^[0-9 -]+$/.test(account.accountNumber) || !/\d/.test(account.accountNumber)) {
 state.data = null;state.status = 'missing';renderExtraCapitalDepositAccount(null,'missing');return null;
 }
 state.data = account;state.readyContext = context;state.status = 'ready';renderExtraCapitalDepositAccount(account,'ready');
@@ -11256,7 +11258,7 @@ const selection = extraCapitalConfirmation = {request,amount,context,account:nul
 const value = document.getElementById('extraCapitalConfirmAccountValue');
 document.getElementById('extraCapitalConfirmAccount').hidden = false;
 value.textContent = extraCapitalAccountStatus('loading');
-void loadExtraCapitalDepositAccount(true).then(account => {
+void loadExtraCapitalDepositAccount(true,true).then(account => {
 if (!extraCapitalConfirmationCurrent(selection)) return;
 selection.account = account;
 value.textContent = account ? extraCapitalAccountLabel(account) : extraCapitalAccountStatus(extraCapitalDepositAccountState.status);
@@ -14371,7 +14373,7 @@ function showChildRegistrationReceipt(owner) {
    document.getElementById('customModalOverlay')?.style.display === 'flex';
  const append = text => { if (current()) box.append(document.createTextNode('\n\n' + text)); };
  void readPortalEntryRpc('get_public_capital_deposit_guide').then(({data,error})=>{
-   if (error || data?.coop_id !== coopId) throw Error('DEPOSIT_GUIDE_UNAVAILABLE');
+   if (error || data?.coop_id !== coopId || data.business_host!==getMembermanageBrandingHost() || !/^[0-9 -]+$/.test(data.account||'') || !/\d/.test(data.account)) throw Error('DEPOSIT_GUIDE_UNAVAILABLE');
    const parts = [data.bank,data.account,data.holder].map(x=>String(x||'').trim());
    if (parts.every(Boolean)) append(parts[0]+' '+parts[1]+' ('+parts[2]+')');
  }).catch(()=>append('입금 계좌를 불러오지 못했습니다.'));

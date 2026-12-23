@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.107
+Version: v1.0.108
 Change: 2026-12-19 - 가입 시트가 열린 동안 테마 버튼 숨김.
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
 -->
@@ -15,9 +15,9 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="/shared/coop_signup_referral_v1.js?v=cf-6b91f23ca0c763ab1f8a0ad65f55b073" integrity="sha384-NpAiG9HJqjKsAbvPrfxZE4Fj1owZy0HqZcx+sPII2/VVy4PWf7PocVE7Ce9Uj4oW" defer crossorigin="anonymous"></script>
 <script src="/shared/number_input.js?v=cf-c41a12da1b6abbd9424d307ece0c7b7e" integrity="sha384-7qwXtmuTqiqRPtPpM8qI6udLYWhVcSvupNmBBasoPBnu+avy9rzTmKRivWw5NhhW" crossorigin="anonymous" defer></script>
 <script src="/shared/member_identity_claim_v104.js?v=cf-761684c4a21341499c866e3e75d4718f" integrity="sha384-h1B8zzGhhZr8QZKwGxM01f3zdBuOjeMdFjJ6dmK7YQtTTGHWCsYezDSAIbGEuED+" crossorigin="anonymous" defer></script>
-<script src="shared/capital_deposit_guide.js?v=1.0.0"></script>
+<script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.107">
+  <meta name="signup-screen-version" content="1.0.108">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -299,7 +299,7 @@ gtag('config', 'G-TR217L7JN9');
 <div id="successAccountBox" class="p-3 bg-light rounded-3 text-start small mb-3" style="display:none;">
 🏦 <b id="successDepositAccount"></b><br><span id="successDepositHolder"></span>
 </div>
-<div id="successKakaoBox" class="kakao-box" style="display:none;"><a id="successKakaoLink" href="https://invite.kakao.com/tc/cLtR3LGLQX" target="_blank" class="kakao-link-btn">📢 카카오톡 팀채팅방 참여하기</a></div>
+<div id="successKakaoBox" class="kakao-box" style="display:none;"><a id="successKakaoLink" target="_blank" class="kakao-link-btn">📢 카카오톡 팀채팅방 참여하기</a></div>
 <button class="btn btn-success w-100" onclick="location.href='index.html'">홈으로 이동</button>
 </div>
 </div>
@@ -648,7 +648,9 @@ async function loadSignupPublicDepositSettings(settings) {
  if(!settings)return;
  try {
   const {data:guide,error}=await signupPublicReads.rpc('get_public_capital_deposit_guide');
-  if(!error && guide?.coop_id && guide.coop_id===settings.business_coop_id && guide.coop_id===signupTenant?.coop_id){
+  if(!error && signupTenant && window.CoopCapitalDepositGuide?.matches(guide, signupTenant) &&
+     guide.coop_id===settings.business_coop_id && guide.bank?.trim() && guide.holder?.trim() &&
+     typeof guide.account==='string' && /^[0-9 -]+$/.test(guide.account) && /\d/.test(guide.account)){
    Object.assign(settings,{member_capital_deposit_bank:guide.bank,member_capital_deposit_account:guide.account,member_capital_deposit_holder:guide.holder});return;
   }
  } catch (_) {}
@@ -972,6 +974,23 @@ if (successHolder) successHolder.textContent = deposit.holder ? `(예금주: ${d
 return true;
 }
 
+// A form can stay open while the office changes its deposit account.
+async function refreshSignupReceiptAccount(){
+ const scope=signupTenant, settings=signupPublicSettings;
+ const box=document.getElementById('successAccountBox');
+ if(!box)return;
+ box.style.display='none';
+ for(const id of ['successDepositAccount','successDepositHolder']) document.getElementById(id).textContent='';
+ if(!scope?.coop_id || settings?.business_coop_id!==scope.coop_id)return;
+ const current={business_coop_id:scope.coop_id};
+ await loadSignupPublicDepositSettings(current);
+ if(scope!==signupTenant || settings!==signupPublicSettings)return;
+ Object.assign(settings,current);
+ const ready=applySignupPublicDepositAccount();
+ box.style.display='';
+ if(!ready)document.getElementById('successDepositAccount').textContent='입금 계좌를 확인할 수 없습니다. 조합 사무국에 문의해 주세요.';
+}
+
 function applySignupEntryBranding() {
 if (!signupTenant?.coop_name) return;
 
@@ -1013,6 +1032,7 @@ successModalCopy.innerHTML = hasPublicDepositAccount
 }
 if (successAccountBox) successAccountBox.style.display = hasPublicDepositAccount ? '' : 'none';
 if (successKakaoBox) successKakaoBox.style.display = 'none';
+if (successKakaoLink) successKakaoLink.removeAttribute('href');
 }
 
 applyTenantTerms();
@@ -2687,6 +2707,7 @@ btn.innerText = '가입 신청하기 ☀️';
     }
   }
 
+  void refreshSignupReceiptAccount();
   // 성공 시 모달 띄우기 (기존 유지 - 성공 모달)
   openResultModal(
     needsGuardian ? '✅ 가입 신청이 접수되었습니다.\n법정대리인에게 동의 요청 알림톡을 보내드립니다. 동의와 사무국 확인 후 가입 승인이 진행됩니다.'

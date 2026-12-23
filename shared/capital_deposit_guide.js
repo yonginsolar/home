@@ -1,7 +1,13 @@
-/* v1.0.0 — Public, registered-host-only deposit settings. No Auth or browser storage. */
+/* v1.0.1 — Public, registered-host-only deposit settings. No Auth or browser storage. */
 (function (root) {
   'use strict';
   let pending;
+  function matches(value, scope) {
+    const host = root.CoopRouteGuard?.getPublicRuntimeHost?.(root.location) || root.location.hostname;
+    return !!value?.coop_id && !!value.coop_name && value.business_host === host &&
+      (!value.business_coop_id || value.business_coop_id === value.coop_id) &&
+      (!scope || (scope.coop_id === value.coop_id && (!scope.hostname || host === scope.hostname)));
+  }
   async function read() {
     if (pending) return pending;
     const task = (async () => {
@@ -12,11 +18,11 @@
       });
       if (!response.ok) throw Error('DEPOSIT_GUIDE_READ_FAILED');
       const value = await response.json();
-      if (!value || typeof value !== 'object' || !value.coop_name) throw Error('DEPOSIT_GUIDE_UNAVAILABLE');
+      if (!matches(value)) throw Error('DEPOSIT_GUIDE_UNAVAILABLE');
       return value;
     })();
     pending = task;
     try { return await task; } finally { if (pending === task) pending = null; }
   }
-  root.CoopCapitalDepositGuide = Object.freeze({read});
+  root.CoopCapitalDepositGuide = Object.freeze({read,matches});
 })(window);

@@ -327,6 +327,12 @@ async function legal(tenant) {
   applyTenantTerms();
 }
 
+function matchesDepositGuide(guide, context) {
+  return !!context?.coop_id && context.hostname === location.hostname &&
+    guide?.coop_id === context.coop_id && guide.business_host === context.hostname &&
+    (!guide.business_coop_id || guide.business_coop_id === context.coop_id);
+}
+
 async function start() {
   const brandingReq = fetch('/coop-branding.json', { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
     .then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -336,8 +342,7 @@ async function start() {
     CoopMemberCapital.load(_supabase),
     brandingReq
   ]);
-  if (!context?.coop_code || !context.coop_id || !context.coop_name || context.coop_id !== guide?.coop_id ||
-      context.hostname !== location.hostname) throw Error('NOT_READY');
+  if (!context?.coop_code || !context.coop_name || !matchesDepositGuide(guide,context)) throw Error('NOT_READY');
   signupTenant = context;
   signupCapitalRules = rules;
   applyBrandLogo(branding);
@@ -360,7 +365,9 @@ function receipt(payload, guide) {
   const amount = payload.p_pledge_amount;
   byId('rName').textContent = payload.p_name + ' (' + payload.p_member_type + ')';
   byId('rAmount').textContent = won(amount) + ' (' + Number(amount / signupCapitalRules.unit).toLocaleString('ko-KR') + '구좌)';
-  const valid = guide?.coop_id === signupTenant.coop_id && guide.bank && guide.holder && typeof guide.account==='string' && /\d/.test(guide.account);
+  const valid = matchesDepositGuide(guide,signupTenant)
+    && guide.bank?.trim() && guide.holder?.trim() && typeof guide.account==='string'
+    && /^[0-9 -]+$/.test(guide.account) && /\d/.test(guide.account);
   if (!valid) {
     byId('rBank').textContent = '입금 계좌를 확인할 수 없습니다. 조합 사무국에 문의해 주세요.';
     byId('rNumber').textContent = '';
