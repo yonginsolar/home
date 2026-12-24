@@ -489,6 +489,7 @@
   function readableError(error) {
     const message = String(error?.message || error || '처리하지 못했습니다.');
     if (message === 'ERP_READ_TIMEOUT') return '조회 시간이 초과되었습니다. 다시 확인해 주세요.';
+    if(message==='FESTIVAL_REPLY_UNKNOWN')return '저장 결과를 확인하지 못했습니다. 같은 내용으로 다시 시도해 주세요.';
     if (message === 'FESTIVAL_RECORDS_CHANGED') return '조회 중 목록이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.';
     if (message.includes('EXCHANGE_INVALID_DATE')) return '교환 입고일은 불량 처리일부터 오늘까지 선택해 주세요.';
     if (message.includes('EXCHANGE_CHOOSE_ADJUSTMENT')) return '같은 날에 기록된 실사 증가를 선택해 주세요.';
@@ -527,6 +528,31 @@
     return '처리하지 못했습니다. 입력값과 로그인 상태를 확인하고 다시 시도해 주세요.';
   }
 
+  // Persist only an opaque lookup digest and UUID in this tab, never the form fields.
+  const unsettledWrites = new Map();
+  async function saveFestivalEntry(action, fields) {
+    const owner=identityRevision;
+    const slot='erp-fest-v1:'+await ERPWriteResult.hash([taskUserId,location.host,action,fields]);
+    if(owner!==identityRevision||!tabsReady||!editable)throw Error('EDIT_REQUIRED');
+    let key=unsettledWrites.get(slot);
+    try{key ||= sessionStorage.getItem(slot);}catch{}
+    if(!key)key=crypto.randomUUID();
+    unsettledWrites.set(slot,key);
+    try{sessionStorage.setItem(slot,key);}catch{}
+    const voucher=action==='settle';
+    const result=await ERPWriteResult.send(()=>client.rpc(voucher?'festival_voucher_sales_admin':'festival_receipts_admin',{
+      p_action:action,p_data:{...fields,request_key:key}
+    }));
+    const saved=result.state==='acknowledged'&&result.data?.saved===true&&(voucher ? result.data.replayed===true||Number(result.data.amount)===fields.amount : !!result.data.id);
+    if(saved||result.state==='rejected'){
+      unsettledWrites.delete(slot);
+      try{if(sessionStorage.getItem(slot)===key)sessionStorage.removeItem(slot);}catch{}
+    }
+    if(saved)return result.data;
+    if(result.state==='rejected')throw result.error;
+    throw Error('FESTIVAL_REPLY_UNKNOWN');
+  }
+
   async function rpc(action, data = {}) {
     const result = await client.rpc('festival_receipts_admin', { p_action: action, p_data: data });
     if (result.error) throw new Error(result.error.message);
@@ -557,11 +583,7 @@
     return result.data;
   }
 
-  async function voucherRpc(action, data = {}) {
-    const result = await client.rpc('festival_voucher_sales_admin', { p_action: action, p_data: data });
-    if (result.error) throw new Error(result.error.message);
-    return result.data;
-  }
+
 
   async function purchaseReceiptRpc(action, data = {}) {
     const result = await client.rpc('inventory_purchase_receipts_admin', { p_action: action, p_data: data });
@@ -1013,6 +1035,8 @@
   }
 
   function beginDeposit(cell, sale, remaining) {
+    const identity=identityRevision, scope=scopeRevision;
+    const current=()=>tabsReady&&identity===identityRevision&&scope===scopeRevision;
     cell.replaceChildren();
     const wrap = document.createElement('div');
     wrap.className = 'inline-action';
@@ -1021,7 +1045,7 @@
     dateInput.value = kstToday();
     dateInput.setAttribute('aria-label', '통장 입금일');
     const amountInput = document.createElement('input');
-    amountInput.type = 'number'; amountInput.dataset.numberGroup = '';
+    amountInput.type = 'number'; amountInput.dataset.numberGroup = 'won';
     amountInput.min = '1';
     amountInput.max = String(remaining);
     amountInput.step = '1';
@@ -1036,26 +1060,30 @@
     cancel.textContent = '취소';
     cancel.addEventListener('click', renderSales);
     save.addEventListener('click', async () => {
-      if (operationBusy) return;
-      const amount = Math.trunc(Number(ERPNumberInput.raw(amountInput.value || 0)));
-      if (!dateInput.value || amount <= 0 || amount > remaining) {
-        setOperationStatus(`통장 입금액은 1원부터 ${money(remaining)}까지 입력할 수 있습니다.`, true);
+      if (operationBusy||!current()||!wrap.isConnected) return;
+      if(!dateInput.reportValidity()||!amountInput.reportValidity())return;
+      const amount=Number(ERPNumberInput.raw(amountInput.value));
+      if(!dateInput.value||!Number.isSafeInteger(amount)||amount<=0||amount>remaining){
+        setOperationStatus(`통장 입금액은 1원부터 ${money(remaining)}까지 입력할 수 있습니다.`,true);
         return;
       }
-      operationBusy = true;
-      save.disabled = cancel.disabled = true;
+      operationBusy=true;
+      dateInput.disabled=amountInput.disabled=save.disabled=cancel.disabled=true;
+      let saved=false;
       try {
-        await rpc('deposit_cash', {
-          request_key: crypto.randomUUID(), sale_id: sale.id,
-          deposit_date: dateInput.value, amount
-        });
+        await saveFestivalEntry('deposit_cash',{sale_id:sale.id,deposit_date:dateInput.value,amount});
+        saved=true;
+        if(!current())return;
         checkpointFestivalArea(wrap);
+        cell.textContent='입금 기록을 저장했습니다.';
         setOperationStatus(`${money(amount)}을 시재금에서 보통예금으로 옮겨 기록했습니다.`);
-        await loadInventory();
-      } catch (error) {
-        setOperationStatus(readableError(error), true);
-      } finally {
-        operationBusy = false;
+        loadedPanels.delete('salesPanel');
+        if(activePanelId()==='salesPanel')await ensurePanel('salesPanel',true);
+      }catch(error){
+        if(current())setOperationStatus(saved?'입금 기록은 저장됐지만 매출 목록을 불러오지 못했습니다. 등록된 매출을 다시 열어 주세요.':readableError(error),true);
+      }finally{
+        operationBusy=false;
+        if(!saved&&current())dateInput.disabled=amountInput.disabled=save.disabled=cancel.disabled=false;
       }
     });
     wrap.append(dateInput, amountInput, save, cancel);
@@ -1336,6 +1364,8 @@
   }
 
   function beginVoucherSettlement(cell, item) {
+    const identity=identityRevision,scope=scopeRevision;
+    const current=()=>tabsReady&&identity===identityRevision&&scope===scopeRevision;
     cell.replaceChildren();
     const wrap = document.createElement('div');
     wrap.className = 'inline-action';
@@ -1348,7 +1378,7 @@
     const amountLabel = document.createElement('label');
     amountLabel.textContent = '입금액';
     const amountInput = document.createElement('input');
-    amountInput.type = 'number'; amountInput.dataset.numberGroup = '';
+    amountInput.type = 'number'; amountInput.dataset.numberGroup = 'won';
     amountInput.min = '1';
     amountInput.max = String(item.outstanding_amount);
     amountInput.step = '1';
@@ -1362,30 +1392,33 @@
     cancel.className = 'secondary';
     cancel.textContent = '취소';
     cancel.addEventListener('click', renderVouchers);
-    const requestKey = crypto.randomUUID();
     save.addEventListener('click', async () => {
-      if (operationBusy) return;
-      const amount = Math.trunc(Number(ERPNumberInput.raw(amountInput.value || 0)));
-      if (!dateInput.value || amount <= 0 || amount > Number(item.outstanding_amount)) {
+      if(operationBusy||!current()||!wrap.isConnected||!amountInput.reportValidity()||!dateInput.reportValidity())return;
+      const amount = Number(ERPNumberInput.raw(amountInput.value));
+      if (!dateInput.value || !Number.isSafeInteger(amount) || amount <= 0 || amount > Number(item.outstanding_amount)) {
         setOperationStatus('실제 입금일과 미정산액 이하의 입금액을 확인해 주세요.', true);
         return;
       }
+      const settlement_date=dateInput.value;
       if (!(await window.CoopDialog.confirm(`${item.voucher_organizer}에서 ${money(amount)}을 실제로 입금했나요?\n확인을 누르면 미수금에서 보통예금으로 옮겨 기록합니다.`))) return;
-      operationBusy = true;
-      save.disabled = cancel.disabled = true;
+      if(!current()||operationBusy||!wrap.isConnected||settlement_date!==dateInput.value||amount!==Number(ERPNumberInput.raw(amountInput.value)))return;
+      operationBusy=true;
+      dateInput.disabled=amountInput.disabled=save.disabled=cancel.disabled=true;
+      let saved=false;
       try {
-        await voucherRpc('settle', {
-          request_key: requestKey, sale_id: item.sale_id,
-          settlement_date: dateInput.value, amount
-        });
+        await saveFestivalEntry('settle',{sale_id:item.sale_id,settlement_date,amount});
+        saved=true;
+        if(!current())return;
         checkpointFestivalArea(wrap);
+        cell.textContent='정산 입금을 저장했습니다.';
         setOperationStatus(`${money(amount)} 정산 입금을 저장했습니다. 새 매출은 만들지 않았습니다.`);
-        await loadInventory();
-      } catch (error) {
-        setOperationStatus(readableError(error), true);
-        save.disabled = cancel.disabled = false;
-      } finally {
-        operationBusy = false;
+        loadedPanels.delete('voucherPanel');
+        await Promise.all([activePanelId()==='voucherPanel'&&ensurePanel('voucherPanel',true),workspaceTools?.reloadDashboard()]);
+      }catch(error){
+        if(current())setOperationStatus(saved?'정산은 저장됐지만 목록을 불러오지 못했습니다. 주관사 쿠폰 정산을 다시 열어 주세요.':readableError(error),true);
+      }finally{
+        operationBusy=false;
+        if(!saved&&current())dateInput.disabled=amountInput.disabled=save.disabled=cancel.disabled=false;
       }
     });
     wrap.append(dateLabel, amountLabel, save, cancel);
@@ -1404,15 +1437,15 @@
   }
 
   let inventoryReadVersion=0, queueRead=null;
-  async function loadInventoryBase(preserveEdits = false, queueOnly = false) {
+  async function loadInventoryBase(preserveEdits = false, queueOnly = false, stockOnly = false) {
     const identity = identityRevision,version=++inventoryReadVersion;
     const isCurrent = beginRead();
     const [nextInventory, nextExtraPayments, nextPurchases] = await Promise.all([
       rpc('bootstrap'),
-      queueOnly ? extraPaymentContext : extraPaymentRpc('list'),
-      purchaseReceiptRpc('list')
+      queueOnly || stockOnly ? extraPaymentContext : extraPaymentRpc('list'),
+      stockOnly ? purchaseReceiptContext : purchaseReceiptRpc('list')
     ]);
-    if (identity !== identityRevision || (preserveEdits && (!isCurrent() || hasInlineEditor()))) return;
+    if (version!==inventoryReadVersion || identity !== identityRevision || (preserveEdits && (!isCurrent() || hasInlineEditor()))) return;
     if(queueOnly){
       if(version!==inventoryReadVersion||document.hidden||window.frameElement?.hidden||
          $('festival-inventory-view').hidden||operationBusy||eventBusy||!tabsReady)return;
@@ -1654,24 +1687,27 @@
     event.preventDefault();
     if (operationBusy || !editable) return;
     operationBusy = true;
-    const button = event.submitter;
-    if (button) button.disabled = true;
+    const form=event.currentTarget,owner=identityRevision;
+    const controls=Array.from(form.elements).filter(node=>!node.disabled);
+    controls.forEach(node=>node.disabled=true);
+    let saved=false;
     try {
-      await rpc('register_movement', {
-        request_key: crypto.randomUUID(), movement_date: $('movementDate').value,
-        item_id: $('movementItem').value, movement_type: $('movementType').value,
-        quantity: intValue('movementQuantity'), note: $('movementNote').value.trim()
+      await saveFestivalEntry('register_movement',{
+        movement_date:$('movementDate').value,item_id:$('movementItem').value,
+        movement_type:$('movementType').value,quantity:intValue('movementQuantity'),note:$('movementNote').value.trim()
       });
+      saved=true;
+      if(owner!==identityRevision||!tabsReady)return;
       setOperationStatus('재고 변동을 저장했습니다.');
-      $('movementQuantity').value = '';
-      $('movementNote').value = '';
-      checkpointFestivalArea($('movementForm'));
-      await loadInventory();
-    } catch (error) {
-      setOperationStatus(readableError(error), true);
-    } finally {
-      operationBusy = false;
-      if (button) button.disabled = false;
+      $('movementQuantity').value='';
+      $('movementNote').value='';
+      checkpointFestivalArea(form);
+      await loadInventoryBase(false,false,true);
+    }catch(error){
+      if(owner===identityRevision&&tabsReady)setOperationStatus(saved?'재고 변동은 저장됐지만 목록을 불러오지 못했습니다. 재고를 다시 열어 주세요.':readableError(error),true);
+    }finally{
+      operationBusy=false;
+      if(owner===identityRevision&&tabsReady)controls.forEach(node=>node.disabled=false);
     }
   });
 
@@ -1954,6 +1990,7 @@
     if (event === 'SIGNED_OUT' || (session?.user?.id && taskUserId && session.user.id !== taskUserId)) {
       identityRevision++; scopeRevision++; tabsReady = false; resetPanelReads();
       areaDraftFields.clear();
+      unsettledWrites.clear();
       clearExchangeStatus();
       closeExchange(false);
       $('exchangeResultStatus').textContent = $('exchangeHistoryStatus').textContent = '';

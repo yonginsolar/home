@@ -20306,6 +20306,19 @@ function deferApprovalActionWork(current, work, onError) {
         .catch(()=>{onError?.();return null;});
 }
 
+function approvalStepMessages(doc,action,newStatus,nextUser) {
+    const docId=doc.id;
+    const link=`approval.html?doc=${docId}`, messages=[];
+    if (action === '반려') {
+        messages.push([doc.drafter_id,'결재 반려',`${doc.title} 문서가 반려되었습니다.`,link,{doc_id:docId}]);
+    } else if (newStatus === '완료') {
+        messages.push([doc.drafter_id,'결재 완료',`${doc.title} 문서가 최종 승인되었습니다.`,link,{doc_id:docId}]);
+    } else if (nextUser) {
+        messages.push([nextUser,'결재 요청',`${doc.title} 문서 ${isSunVillageReviewUser() ? '검토가 완료되어 ' : ''}결재 차례입니다.`,link,{doc_id:docId}]);
+    }
+    return messages;
+}
+
 function queueApprovalActionNotifications(current, messages) {
     if(!messages.length)return null;
     return deferApprovalActionWork(current,()=>Promise.all(messages.map(
@@ -20513,6 +20526,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     const sameActor=()=>!!owner&&owner===getApprovalActionOwner()&&!approvalFormReadInvalidated;
     const showActionAlert=message=>{if(!options.isUiCurrent || options.isUiCurrent())showAlert(message);};
     const changedStep=()=>{
+        if(sameActor()&&assignedApprovalRequests.delete(getAssignedApprovalRequestKey(docId)))syncPendingApprovalResults();
         const message='결재 상태나 내용이 바뀌었습니다. 목록에서 다시 확인해 주세요.';
         if(sameActor())refreshApprovalListsAfterSubmission();
         if(options.isUiCurrent?.()&&pendingApprovalAction?.docId===Number(docId)){
@@ -20568,14 +20582,14 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             assignedApprovalRequests.delete(pendingKey);
             syncPendingApprovalResults();
             if(sameActor())refreshApprovalListsAfterSubmission();
-            return {ok:true,keepActionMemo,notice:'이전 요청의 처리 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.'};
+            if((!options.isUiCurrent||options.isUiCurrent())&&Number(currentViewingDocId)===Number(docId))relViewModal?.hide();
+            // The original caller never reached its post-commit notification step.
+            const messages=approvalStepMessages(pending.expected,pending.action,receipt.data.status,receipt.data.current_approver);
+            return {ok:true,keepActionMemo,notice:'이전 요청의 처리 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.',
+                notificationTask:queueApprovalActionNotifications(sameActor,messages.filter(row=>row[0]))};
         }
-        if(isApprovalCancellationRequest(pending.expected)){
-            showActionAlert('이전 요청의 결과를 아직 확인하지 못했습니다. 다시 승인하지 않고 결과만 확인할 수 있어요.');
-            return {ok:false};
-        }
-        // No completed receipt: only the exact original action may be retried.
-        action=pending.action;reason=pending.reason;
+        // No receipt: verify the original snapshot before allowing another decision.
+        // Never silently substitute an earlier action or memo for the current one.
     }
     const delegateKey=delegatedNoticeKey(docId);
     let delegateRequest=delegatedNoticeRequests.get(delegateKey);
@@ -20606,9 +20620,9 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             if(owner!==getApprovalActionOwner())return {ok:true,keepActionMemo:true};
             const recipient=data.status==='진행중'?data.current_approver:doc.drafter_id;
             const messages=[];
-            if(recipient&&!data.replayed)messages.push([recipient,data.status==='완료'?'결재 완료':data.status==='반려'?'결재 반려':'결재 요청',
+            if(recipient)messages.push([recipient,data.status==='완료'?'결재 완료':data.status==='반려'?'결재 반려':'결재 요청',
                 `${doc.title} 문서를 확인해 주세요.`,`approval.html?doc=${doc.id}`,{doc_id:doc.id}]);
-            if(!data.replayed&&doc.current_approver)messages.push([doc.current_approver,'대결재 처리 알림',
+            if(doc.current_approver)messages.push([doc.current_approver,'대결재 처리 알림',
                 `${doc.title} 문서가 대결 처리되었습니다.`,`approval.html?doc=${doc.id}`,
                 {doc_id:doc.id,delegated_from:doc.current_approver,delegate_emp_id:myInfo?.emp_id}]);
             if((!options.isUiCurrent||options.isUiCurrent())&&Number(currentViewingDocId)===Number(doc.id))relViewModal?.hide();
@@ -20623,7 +20637,8 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             return {ok:false};
         }
     }
-    const { data: doc, error: docError } = await scopeApprovalTenant(_supabase.from('ref_approval').select('*')).eq('id', docId).single();
+    const {data:doc,error:docError}=await boundedApprovalAttachmentRead(signal=>
+        scopeApprovalTenant(_supabase.from('ref_approval').select('*')).eq('id',docId).single().abortSignal(signal));
     if (owner!==getApprovalActionOwner()) return {ok:false};
     if (docError || !doc) {
         if(docError?.code==='PGRST116')return changedStep();
@@ -20632,6 +20647,15 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     }
     const context = getApprovalDocProcessContext(doc);
     if(!context.canProcess||approvalStepChanged(pending?.expected||options.reviewed,doc))return changedStep();
+    if(pending){
+        if(keepActionMemo||isApprovalCancellationRequest(pending.expected)){
+            assignedApprovalRequests.delete(pendingKey);
+            syncPendingApprovalResults();
+            showActionAlert('이전 요청이 접수되지 않았습니다. 메모와 처리 내용을 확인한 후 다시 진행해 주세요.');
+            return {ok:false};
+        }
+        pending.uncertain=false;
+    }
     if (doc.doc_type === CoopPermissionRequest.TYPE) {
         if (String(doc.current_approver || '') !== String(myInfo?.emp_id || '') || !canPerform('approval.process')) {
             showActionAlert('이 요청은 현재 순서의 지정된 결재자만 처리할 수 있습니다.'); return { ok: false };
@@ -20726,7 +20750,8 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             syncPendingApprovalResults();
             if ((!options.isUiCurrent || options.isUiCurrent()) && Number(currentViewingDocId) === Number(docId)) relViewModal?.hide();
             if(sameActor())refreshApprovalListsAfterSubmission();
-            return { ok: true,keepActionMemo, notice: '이미 처리된 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.' };
+            return {ok:true,keepActionMemo,notice:'이미 처리된 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.',
+                notificationTask:queueApprovalActionNotifications(sameActor,approvalStepMessages(doc,action,newStatus,nextUser).filter(row=>row[0]))};
         }
     }
     if(finalCancellation){
@@ -20758,14 +20783,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         }));
     }
 
-    const link=`approval.html?doc=${docId}`, messages=[];
-    if (action === '반려') {
-        messages.push([doc.drafter_id,'결재 반려',`${doc.title} 문서가 반려되었습니다.`,link,{doc_id:docId}]);
-    } else if (newStatus === '완료') {
-        messages.push([doc.drafter_id,'결재 완료',`${doc.title} 문서가 최종 승인되었습니다.`,link,{doc_id:docId}]);
-    } else if (nextUser) {
-        messages.push([nextUser,'결재 요청',`${doc.title} 문서 ${isSunVillageReviewUser() ? '검토가 완료되어 ' : ''}결재 차례입니다.`,link,{doc_id:docId}]);
-    }
+    const link=`approval.html?doc=${docId}`, messages=approvalStepMessages(doc,action,newStatus,nextUser);
     if (delegatedFrom) {
         messages.push([
             delegatedFrom.delegator_emp_id,
