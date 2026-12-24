@@ -4127,7 +4127,7 @@ function retainPortalConnectDraft() {
 const owner = getFamilyRegistrationOwner();
 if(!owner || familyRegistrationOwner !== owner) return;
 const keyword = document.getElementById('searchConnectInput'), identity = document.getElementById('searchConnectIdentityInput');
-if(keyword && identity) portalConnectDrafts.set(owner,{keyword:keyword.value,identity:identity.value});
+if(keyword) portalConnectDrafts.set(owner,{keyword:keyword.value,identity:identity?.value || ''});
 }
 function clearPortalConnectDrafts() {
 portalConnectDrafts.clear();portalConnectDraftOwner = '';
@@ -12561,23 +12561,14 @@ const connArea = document.getElementById('famTabConnect');
 connArea.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-success mb-2"></div><br><small>연결 정보를 확인 중입니다...</small></div>';
 
 try {
-let isConnected = false;
-let targetInfo = null; // 연결된 상대방 정보 (이름, ID)
-const activeIsManagedProfile = isGroup || isMinorProfile;
-
-// [단체/미성년 프로필 입장] 이미 나를 관리하는 보호자/대표자가 있는가?
+const activeIsManagedProfile = isGroup || isMinorProfile || !!(curMem.manager_id || curMem.rep_uuid);
+let targetInfo = null;
 if (activeIsManagedProfile) {
-if (curMem.manager_id) {
-const { data: parent, error: parentError } = await scopeMemberTenant(_supabase.from('coop_members')
-.select('name'))
-.eq('id', curMem.manager_id)
-.single();
-if (parentError) throw parentError;
-
-isConnected = true;
-targetInfo = { name: parent ? parent.name : '알 수 없음', id: curMem.manager_id };
+const {data: links,error} = await _supabase.rpc('list_my_profile_links',{p_profile:getActiveMemberProfileId()});
+if(error || !Array.isArray(links)) throw error || new Error('LINK_READ_FAILED');
+targetInfo = links.find(row=>row.relation_kind==='manager');
 }
-}
+const isConnected = !!targetInfo;
 
 // 4. 상태에 따라 화면 그리기 (다음 함수 호출)
 if (draftRevision !== familyRegistrationRevision || draftOwner !== getFamilyRegistrationOwner() || overlay.style.display === 'none') return;
@@ -12605,7 +12596,7 @@ if (raw.includes('CONNECT_MANAGER_MUST_BE_ADULT_PERSON')) return '단체 계정�
 if (raw.includes('CONNECT_REQUESTER_NOT_ALLOWED')) return '현재 활성 프로필로 연결 신청을 할 수 없습니다.';
 if (raw.includes('CONNECT_TARGET_NOT_FOUND') || raw.includes('INVALID_CONNECT_TARGET')) return '연결 대상을 확인하지 못했습니다. 다시 검색해주세요.';
 if (raw.includes('권한이 없습니다')) return '이 연결을 해제할 권한이 없습니다.';
-return raw;
+return '처리 결과를 확인하지 못했습니다. 다시 확인해주세요.';
 }
 
 // [신규] 연결 탭 UI 렌더링 (검색창 vs 해제화면 분기)
@@ -12625,7 +12616,7 @@ container.innerHTML = `
                <h6 class="fw-bold mb-3">연결된 계정</h6>
                <p class="text-muted mb-4 small">${msg}</p>
                
-               <button class="btn btn-outline-danger btn-sm fw-bold px-4" onclick="disconnectRelation(decodeURIComponent('${safeTargetId}'), ${activeIsManagedProfile}, decodeURIComponent('${safeTargetNameArg}'))">
+               <button class="btn btn-outline-danger btn-sm fw-bold px-4" onclick="disconnectRelation(decodeURIComponent('${safeTargetId}'), ${activeIsManagedProfile}, decodeURIComponent('${safeTargetNameArg}'), decodeURIComponent('${encodeInlineArgument(targetInfo.updated_at || '')}'))">
                    <i class="bi bi-x-circle me-1"></i> 연결 해제
                </button>
            </div>
@@ -12648,11 +12639,11 @@ container.innerHTML = `
            </div>
 
            <div class="input-group mb-3">
-               <input type="text" id="searchConnectInput" class="form-control" placeholder="단체명/조합원번호 또는 미성년 자녀 이름">
+               <input type="text" id="searchConnectInput" class="form-control" placeholder="${activeIsManagedProfile?'성인 조합원 이름 또는 조합원번호':'단체명/조합원번호 또는 미성년 자녀 이름'}">
                <button class="btn btn-dark" onclick="searchTargetMember()">검색</button>
            </div>
-           <input type="text" id="searchConnectIdentityInput" class="form-control form-control-sm mb-2" placeholder="미성년 검색 시 생년월일 6자리 또는 주민번호 앞 7자리">
-           <div class="form-text x-small text-secondary mb-2">단체는 이름이나 조합원번호로 검색하고, 미성년 자녀는 보안을 위해 이름과 생년월일이 함께 맞아야 표시됩니다.</div>
+           ${activeIsManagedProfile?'':`<input type="text" id="searchConnectIdentityInput" class="form-control form-control-sm mb-2" placeholder="미성년 검색 시 생년월일 6자리 또는 주민번호 앞 7자리">
+           <div class="form-text x-small text-secondary mb-2">단체는 이름이나 조합원번호로 검색하고, 미성년 자녀는 보안을 위해 이름과 생년월일이 함께 맞아야 표시됩니다.</div>`}
 
            <div id="connectResultArea" class="border rounded p-2 bg-white" style="height: 150px; overflow-y: auto;">
                <p class="text-center text-muted small py-4">검색어를 입력하세요.</p>
@@ -12662,14 +12653,14 @@ container.innerHTML = `
 }
 
 // [신규] 연결 해제 로직 (개인/단체 공용)
-async function disconnectRelation(targetId, amIGroup, targetName = '') {
+async function disconnectRelation(targetId, amIGroup, targetName = '', expectedUpdatedAt) {
 const activeProfileId = getActiveMemberProfileId();
 const owner = getFamilyRegistrationOwner(), relationRevision = portalFamilyListRevision;
 const managedId = amIGroup ? activeProfileId : targetId;
 const managerId = amIGroup ? targetId : activeProfileId;
 const displayName = String(targetName || '').trim() || (amIGroup ? '관리자' : '선택한 계정');
 
-if (!managedId || !managerId) {
+if (!managedId || !managerId || expectedUpdatedAt === undefined) {
 showModal('연결 정보를 확인하지 못했습니다. 새로고침 후 다시 시도해주세요.');
 return;
 }
@@ -12691,7 +12682,8 @@ showLoading(true, '해제 처리 중...');
 try {
 const { error } = await _supabase.rpc('disconnect_managed_member', {
 managed_uuid: managedId,
-manager_uuid: managerId
+manager_uuid: managerId,
+p_expected_updated_at: expectedUpdatedAt || null
 });
 if (error) throw error;
 
@@ -12699,7 +12691,7 @@ signalManagedChange();
 if (owner !== getFamilyRegistrationOwner()) return;
 if (amIGroup && curMem) {
 curMem.manager_id = null;
-if (String(curMem.member_type || '').includes('단체')) curMem.rep_uuid = null;
+curMem.rep_uuid = null;
 }
 
 showLoading(false);
@@ -12723,6 +12715,10 @@ CoopSafeLog.warn("Managed profile refresh failed after disconnect:", refreshErro
 }
 } catch (error) {
 showLoading(false);
+if (owner === getFamilyRegistrationOwner() && String(error?.message).includes('MANAGED_MEMBER_LINK_MISMATCH')) {
+closeFamilyRegistrationModal();
+void loadFamilyList(activeProfileId);
+}
 if (owner === getFamilyRegistrationOwner()) showModal('해제 실패: ' + getManagedLinkErrorMessage(error));
 } finally {
 window.__memberAppLocks.disconnectRelation = false;
@@ -12845,13 +12841,13 @@ const myId = curMem ? curMem.id : null;
 const filteredList = list ? list.filter(m => m.id !== myId) : [];
 
 if(filteredList.length === 0) {
-area.innerHTML = '<p class="text-center text-muted small py-3">검색 결과가 없습니다.<br>미성년 자녀는 이름과 생년월일이 함께 맞아야 표시됩니다.</p>';
+area.innerHTML = !identityInput ? '<p class="text-center text-muted small py-3">검색 결과가 없습니다.</p>' : '<p class="text-center text-muted small py-3">검색 결과가 없습니다.<br>미성년 자녀는 이름과 생년월일이 함께 맞아야 표시됩니다.</p>';
 return;
 }
 
 let html = '<ul class="list-group list-group-flush small">';
 filteredList.forEach(m => {
-const typeBadge = m.member_type === '단체' ? '<span class="badge bg-info">단체</span>' : '<span class="badge bg-secondary">개인</span>';
+const typeBadge = isMemberGroupRecord(m) ? '<span class="badge bg-info">단체</span>' : '<span class="badge bg-secondary">개인</span>';
 // 이메일 마스킹 (선택 사항)
 const emailDisplay = escapeHtml(m.email || '이메일 없음');
 const safeTargetId = encodeInlineArgument(m.id || '');
@@ -12911,24 +12907,32 @@ target_uuid: targetUuid
 });
 
 if(error) throw error;
-if(owner !== getFamilyRegistrationOwner()) return;
+if(!current()) return;
+if (data?.incoming) {
+closeFamilyRegistrationModal();
+await checkIncomingConnects();
+if (owner === getFamilyRegistrationOwner()) getIncomingConnectPanel()?.scrollIntoView({block:'center'});
+return;
+}
 if (data?.duplicate) {
 showModal('이미 해당 대상에게 연결 신청이 접수되어 있습니다.');
 return;
 }
 
 // 1. 가족 모달 즉시 닫기
-document.getElementById('familyModalOverlay').style.display = 'none';
+closeFamilyRegistrationModal();
 
-// 2. 데이터 갱신 (비동기)
-await loadDashboardData(getPreferredDashboardProfileId());
-
-// 3. [UX] 신청서 영역으로 부드럽게 스크롤 이동
-const actionArea = document.getElementById('actionArea');
-actionArea.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-// 4. [UX] 신청서 상단에 성공 메시지 꽂기 (Alert 아님)
-showInlineFeedback(`✅ '${targetName}' 님에게 연결 신청을 보냈습니다.`);
+const receiptId=String(data?.application_id || '');
+if (/^[1-9][0-9]*$/.test(receiptId) && data.created_at && !portalRecentApplications.some(row=>String(row.id)===receiptId)) {
+portalExpandedHistory?.cancel?.();
+portalExpandedHistory=null;
+portalRecentApplications=[{id:receiptId,type:'connect',status:'pending',created_at:data.created_at,reason:targetName+' 계정 연결 신청'},...portalRecentApplications];
+const counts=globalHistoryMeta.counts || {};
+globalHistoryMeta={...globalHistoryMeta,counts:{...counts,applications:Number(counts.applications || 0)+1}};
+const history=globalHistoryData;
+renderTimeline(history.ledger || [],portalRecentApplications,history.donations || [],history.points || [],history.dividends || []);
+}
+showInlineFeedback(`'${targetName}' 님에게 연결 신청을 보냈습니다.`);
 } catch (error) {
 if(owner === getFamilyRegistrationOwner()) showModal('신청 실패: ' + getManagedLinkErrorMessage(error));
 } finally {
@@ -12938,9 +12942,8 @@ window.__memberAppLocks.requestConnect = false;
 });
 }
 
-// [신규] 인라인 피드백 메시지 (알럿 아님, 디자인된 박스)
 function showInlineFeedback(msg) {
-const area = document.getElementById('actionArea');
+const area = document.getElementById('memberFamilyAccountCard');
 
 // 기존에 떠있는 메시지가 있다면 제거 (중복 방지)
 const oldMsg = document.getElementById('tempFeedbackMsg');
@@ -12964,8 +12967,9 @@ div.style.cssText = `
    `;
 div.textContent = msg;
 
-// actionArea의 최상단(첫번째 자식)으로 삽입
+div.setAttribute('role','status');
 area.prepend(div);
+div.scrollIntoView({behavior:'smooth',block:'nearest'});
 
 // 4초 후 자동 삭제 (Fade out 효과가 필요하면 CSS 추가 필요하지만, 기능적으로는 제거가 확실함)
 setTimeout(() => {
@@ -12984,7 +12988,7 @@ return '<span class="badge bg-primary">보호자/관리자</span>';
 if (isMemberGroupRecord(row)) {
 return '<span class="badge bg-info">단체</span>';
 }
-if (String(row.join_category || '') === '가족' || isMemberMinorRecord(row)) {
+if (row.relation_kind === 'managed' || row.relation_kind === 'family' || String(row.join_category || '') === '가족' || isMemberMinorRecord(row)) {
 return '<span class="badge bg-warning text-dark">가족</span>';
 }
 return '<span class="badge bg-light text-dark border">연결</span>';
@@ -13026,64 +13030,9 @@ return result;
 };
 const work = Promise.resolve().then(async () => {
 if(!current()) return;
-const coopId = currentMemberCoopId || await getCurrentMemberCoopId();
-if(!current()) return;
-let activeMember = (curMem && String(curMem.id || '') === String(profileId)) ? curMem : null;
-if(!activeMember){
-const {data,error}=await readQuery(scopeMemberTenant(_supabase
-    .from('coop_members')
-    .select('id, name, preferred_name, preferred_name_position, member_id, member_type, join_category, manager_id, rep_uuid, rrn_display, birth_date, status, created_at'))
-    .eq('id', profileId)
-    .maybeSingle());
-if(error)throw error;
-activeMember=data;
-}
-if(!current()) return;
-
-if (!activeMember || !coopId) throw {code:'FAMILY_PROFILE_UNAVAILABLE'};
-
-const familyRootId = activeMember.manager_id || activeMember.rep_uuid || activeMember.id;
-const relationRows = [];
-
-if (familyRootId && String(familyRootId) !== String(activeMember.id)) {
-const { data: managerRow, error: managerError } = await readQuery(scopeMemberTenant(_supabase
-    .from('coop_members')
-    .select('id, name, preferred_name, preferred_name_position, member_id, member_type, join_category, manager_id, rep_uuid, rrn_display, birth_date, status'))
-    .eq('id', familyRootId)
-    .maybeSingle());
-if(!current()) return;
-if (managerError) throw managerError;
-if (managerRow) {
-relationRows.push({
-...managerRow,
-relation_kind: 'manager',
-managed_id: activeMember.id,
-manager_id_for_action: managerRow.id,
-can_disconnect: true
-});
-}
-}
-
-const { data: managedRows, error: managedError } = await readQuery(_supabase
-.from('coop_members')
-.select('id, name, preferred_name, preferred_name_position, member_id, member_type, join_category, manager_id, rep_uuid, rrn_display, birth_date, status, created_at')
-.eq('coop_id', coopId)
-.eq('manager_id', familyRootId)
-.order('created_at', { ascending: true }));
-if(!current()) return;
-if (managedError) throw managedError;
-
-(managedRows || []).forEach((row) => {
-if (!row || String(row.id || '') === String(activeMember.id || '')) return;
-const directLinkWithActive = String(row.manager_id || row.rep_uuid || '') === String(activeMember.id || '');
-relationRows.push({
-...row,
-relation_kind: directLinkWithActive ? 'managed' : 'family',
-managed_id: row.id,
-manager_id_for_action: row.manager_id || row.rep_uuid || familyRootId,
-can_disconnect: directLinkWithActive
-});
-});
+const {data:relationRows}=await readQuery(_supabase.rpc('list_my_profile_links',{p_profile:profileId}));
+if(!current())return;
+if(!Array.isArray(relationRows))throw new Error('FAMILY_LINKS_UNAVAILABLE');
 
 if(relationRows.length === 0) {
 return {html:'<p class="text-muted small text-center py-3">연결된 가족/단체 계정이 없습니다.</p>'};
@@ -13092,14 +13041,14 @@ return {html:'<p class="text-muted small text-center py-3">연결된 가족/단�
 let html = '<ul class="list-group list-group-flush">';
 relationRows.forEach((f) => {
 const safeName = escapeHtml(getMemberPreferredDisplayName(f) || f.name || '');
-const safeMemberId = escapeHtml(f.member_id || '승인 대기중');
+const safeMemberId = escapeHtml(f.member_id || (f.relation_kind==='manager'?'':'승인 대기중'));
 const isActiveManagedLink = f.relation_kind === 'manager';
 const actionTargetId = isActiveManagedLink ? f.manager_id_for_action : (f.managed_id || f.id);
 const safeMemberUuid = encodeInlineArgument(actionTargetId || '');
 const safeMemberNameArg = encodeInlineArgument(f.name || '');
 const relationBadge = getFamilyRelationBadgeHtml(f, profileId);
 const disconnectButton = f.can_disconnect
-? `<button class="btn btn-outline-danger btn-sm" type="button" onclick="disconnectRelation(decodeURIComponent('${safeMemberUuid}'), ${isActiveManagedLink}, decodeURIComponent('${safeMemberNameArg}'))">
+? `<button class="btn btn-outline-danger btn-sm" type="button" onclick="disconnectRelation(decodeURIComponent('${safeMemberUuid}'), ${isActiveManagedLink}, decodeURIComponent('${safeMemberNameArg}'), decodeURIComponent('${encodeInlineArgument(f.updated_at || '')}'))">
        연결 해제
    </button>`
 : '<span class="text-muted x-small">가족 연결</span>';
@@ -13797,18 +13746,27 @@ async function confirmPortalAction(message) {
 // 1. 관리 가능한 프로필 목록 로드 및 UI 생성
 // [디버깅용] 관리 가능한 프로필 목록 로드 및 UI 생성
 // Same-origin tabs receive only an invalidation, never member details.
-let profileSignal = null, managedChangePending = false;
+let profileSignal = null, managedChangePending = false, connectAnswerPending = false;
 try { profileSignal = new BroadcastChannel('portal-managed-change-v1'); } catch {}
-function signalManagedChange(){try { profileSignal?.postMessage('changed'); } catch {}}
+function signalManagedChange(linksChanged=true){try { profileSignal?.postMessage(linksChanged?'changed':'answered'); } catch {}}
 async function refreshManagedChange(){
- if (!managedChangePending || document.hidden) return;
- managedChangePending = false;
+ if ((!managedChangePending && !connectAnswerPending) || document.hidden) return;
+ const pendingOnly = !managedChangePending;
+ managedChangePending = connectAnswerPending = false;
  const root=getRootMemberProfileId(), target=curMem?.id, actor=curAuth?.id;
  if (!root || !target || !actor || document.getElementById('dashboardSection')?.classList.contains('hidden')) return;
+ if(target===root && !isSiteMemberPortalProfile()) void checkIncomingConnects();
+ if(pendingOnly)return;
  const result = target === root ? null : await loadDashboardData(target);
+ if(target===root && !isSiteMemberPortalProfile()) void loadFamilyList(root);
  if (actor===curAuth?.id && root===getRootMemberProfileId() && (target===root || result?.ok)) await loadManagedProfiles(root,result);
 }
 if(profileSignal)profileSignal.onmessage=event=>{
+ if(event.data==='answered' && getIncomingConnectPanel()){
+   connectAnswerPending=true;
+   void refreshManagedChange();
+   return;
+ }
  if(event.data!=='changed'||!curMem?.id)return;
  managedChangePending=true;
  invalidatePortalProfileDirectoryRead(true);
@@ -14087,7 +14045,7 @@ member: String(curMem?.id || ''), profileRevision: portalProfileLoadRevision, co
 phase: 'loading', ids: new Set(), confirming: false
 };
 portalIncomingConnectRequest = request;
-if (!container || !request.actor || !request.coop || !request.member || window.frameElement?.hidden) {
+if (!container || !request.actor || !request.coop || !request.member || request.member !== getRootMemberProfileId() || window.frameElement?.hidden) {
 getIncomingConnectPanel()?.remove();
 return;
 }
@@ -14166,7 +14124,7 @@ requestText.appendChild(document.createTextNode(' 님이'));
 requestText.appendChild(document.createElement('br'));
 const requestHelp = document.createElement('small');
 requestHelp.className = 'text-muted';
-requestHelp.textContent = '내 계정을 관리하길 원합니다.';
+requestHelp.textContent = req.requester_managed ? '본인 계정을 관리해 달라고 요청했습니다.' : '내 계정을 관리하길 원합니다.';
 requestText.appendChild(requestHelp);
 const requestActions = document.createElement('div');
 requestActions.className = 'connect-request-actions';
@@ -14266,15 +14224,17 @@ try {
 const { error } = await _supabase.rpc('answer_connect_request', {
 p_app_id: appId, p_decision: decision
 });
-if(!error && decision==='approve')signalManagedChange();
+if(!error) signalManagedChange(decision==='approve');
 if (!isCurrentIncomingConnectRequest(request)) return;
 if (error) throw error;
 await window.CoopDialog.alert(`${actionText}되었습니다.`);
 if (!isCurrentIncomingConnectRequest(request)) return;
-if (decision === 'approve') {
-await loadManagedProfiles(getRootMemberProfileId() || (curAuth ? curAuth.id : null));
+if(decision==='reject') await checkIncomingConnects();
+else {
+const loaded=await loadDashboardData(getPreferredDashboardProfileId());
+if(loaded?.ok && loaded.actor===curAuth?.id && request.coop===currentMemberCoopId && request.member===getRootMemberProfileId())
+    await loadManagedProfiles(request.member,loaded);
 }
-if (isCurrentIncomingConnectRequest(request)) await loadDashboardData(getPreferredDashboardProfileId());
 } catch (error) {
 if (isCurrentIncomingConnectRequest(request)) {
 request.phase = 'failed';
