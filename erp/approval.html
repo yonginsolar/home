@@ -13165,6 +13165,7 @@ window.onload = async function() {
     approvalInstructorModules=Object.fromEntries(['approval','education','accounting'].map(k=>[k,window.ErpRuntimeGuard.isModuleEnabled(approvalRuntimeGate.runtime,k)]));
     approvalRuntimeProfile = String(approvalRuntimeGate.runtime?.runtime_profile || 'legacy_full');
     approvalBootstrapReady = true;
+    syncPendingApprovalResults();
     if(!openingBoard){
         if(firstSummary)applyApprovalBootstrapRead(firstSummary);
         else {
@@ -13345,6 +13346,7 @@ window.onload = async function() {
         const gate = boundRuntime?{ok:true,runtime:boundRuntime}
             :await window.ErpRuntimeGuard.enforce(_supabase, {moduleKey:'approval',moduleLabel:'전자결재',redirectUrl:'index.html'});
         if (!gate.ok) throw new Error('ERP_TASK_ACCESS_DENIED');
+        syncPendingApprovalResults();
         if(!window.frameElement?.hidden&&document.getElementById('approvalNoticeRecovery')?.hidden
             &&readApprovalNoticeIntents().length)void refreshApprovalNoticeRecovery();
         if(openingBoard){boardApprovalRuntime=gate.runtime;await refreshBoardApprovalEntry();return;}
@@ -20445,6 +20447,109 @@ async function procDoc(docId, action, reviewed=getApprovalActionDocument(docId))
 
 const assignedApprovalRequests = new Map();
 const directApprovalCancellationResults = new Map();
+// Retain the server receipt only. A reopened tab has no reviewed snapshot,
+// so it may confirm a decision but must never replay the write from storage.
+const assignedReceiptPrefix='erp.approval.decision.v1:';
+const decisionDispatches=new Set();
+function storedDecision(docId) {
+    if(window.ExpoRuntimeBridge||!myAuthUserId||!getApprovalActionOwner()||approvalFormReadInvalidated||!canPerform('approval.process'))return null;
+    const slot=assignedReceiptPrefix+getAssignedApprovalRequestKey(docId);
+    const key=localStorage.getItem(slot);
+    return approvalDraftRequestIdPattern.test(key||'')?{slot,key,docId:Number(docId)}:null;
+}
+function reopenedDecisions() {
+    if(!approvalBootstrapReady||window.ExpoRuntimeBridge||!myAuthUserId||!canPerform('approval.process'))return [];
+    const prefix=assignedReceiptPrefix+getApprovalActionOwner()+'|',items=[];
+    try{
+        for(let i=0;i<localStorage.length;i++){
+            const slot=localStorage.key(i);
+            if(!slot?.startsWith(prefix))continue;
+            const id=toPositiveDocId(slot.slice(prefix.length));
+            if(!id||assignedApprovalRequests.has(getAssignedApprovalRequestKey(id)))continue;
+            const item=storedDecision(id);
+            if(item&&item.slot===slot&&!decisionDispatches.has(item.key))items.push(item);
+        }
+    }catch(_){}
+    return items;
+}
+function clearDecision(item) {
+    if(!item)return;
+    try{if(localStorage.getItem(item.slot)===item.key)localStorage.removeItem(item.slot);}catch(_){}
+}
+function finishDecision(item,current,messages) {
+    if(!item)return queueApprovalActionNotifications(current,messages);
+    if(!messages.length){clearDecision(item);syncPendingApprovalResults();return null;}
+    decisionDispatches.add(item.key);
+    syncPendingApprovalResults();
+    const dispatch=async()=>{
+        // Two tabs can confirm one receipt. Only the tab still holding it
+        // hands the event to the notification service.
+        if(!current()||localStorage.getItem(item.slot)!==item.key)return [];
+        const results=await queueApprovalActionNotifications(current,messages);
+        if(results&&current())clearDecision(item);
+        return results;
+    };
+    const task=navigator.locks?.request?navigator.locks.request(item.slot,dispatch):dispatch();
+    return task.catch(()=>null).finally(()=>{
+        decisionDispatches.delete(item.key);
+        syncPendingApprovalResults();
+    });
+}
+async function lookupDecision(docId,key) {
+    const reply=await boundedApprovalAttachmentRead(signal=>{
+        const q=_supabase.rpc('erp_assigned_approval_result',{p_document_id:Number(docId),p_request_key:key}).abortSignal(signal);
+        return typeof q.retry==='function'?q.retry(false):q;
+    });
+    const data=reply?.data;
+    if(reply?.error||data?.ok!==true||data.verified!==true||typeof data.found!=='boolean')throw Error('DECISION_UNCONFIRMED');
+    return data;
+}
+async function checkReopenedDecision(item) {
+    if(processApprovalDoc._busy)return;
+    const owner=getApprovalActionOwner(),btn=document.getElementById('btnPendingApprovalResults');
+    const current=()=>owner===getApprovalActionOwner()&&!approvalFormReadInvalidated&&canPerform('approval.process');
+    const active=()=>current()&&!window.frameElement?.hidden;
+    processApprovalDoc._busy=true;btn.disabled=true;
+    try{
+        const r=await lookupDecision(item.docId,item.key);
+        if(!current())return;
+        if(!r.found){
+            clearDecision(item);
+            if(active())showAlert('이전 결재 요청의 접수 기록이 없습니다. 목록에서 현재 상태를 확인해 주세요.');
+            refreshApprovalListsAfterSubmission();return;
+        }
+        if(!['진행중','완료','반려'].includes(r.status)||!r.processed_at)throw Error('INVALID_RESULT');
+        const {data:doc,error}=await boundedApprovalAttachmentRead(signal=>
+            scopeApprovalTenant(_supabase.from('ref_approval').select('id,coop_id,title,doc_type,drafter_id,status,current_approver,approval_line'))
+                .eq('id',item.docId).single().abortSignal(signal));
+        if(!current())return;
+        if(error?.code==='PGRST116'){
+            clearDecision(item);
+            if(active())showAlert('이전 결재 요청은 처리됐습니다. 현재 문서를 열 수 없어 알림 상태를 확인할 수 없습니다.');
+            refreshApprovalListsAfterSubmission();return;
+        }
+        if(error||Number(doc?.id)!==item.docId||doc.coop_id!==getApprovalScopedCoopId())throw Error('DECISION_DOCUMENT_UNKNOWN');
+        const action=r.status==='반려'?'반려':'승인';
+        const unchanged=doc.status===r.status&&(doc.current_approver||null)===(r.current_approver||null)
+            &&Array.isArray(doc.approval_line)&&doc.approval_line.some(row=>row?.emp_id===myInfo.emp_id&&row.status===action
+                &&Date.parse(row.processed_at)===Date.parse(r.processed_at));
+        if(unchanged&&r.status==='완료'&&isApprovalCancellationRequest(doc)
+            &&!await confirmApprovalCancellationReceipt(item.docId,'완료',r.processed_at))throw Error('CANCELLATION_UNCONFIRMED');
+        if(!current())return;
+        const messages=unchanged?approvalStepMessages(doc,action,r.status,r.current_approver).filter(row=>row[0]):[];
+        const task=finishDecision(item,current,messages);
+        refreshApprovalListsAfterSubmission();
+        if(active())showApprovalActionCompleted({notificationTask:task},'이전 요청의 '+action+' 처리를 확인했습니다.'+(unchanged?'':' 이후 문서 상태가 바뀌었습니다.'));
+        await task;
+    }catch(_){
+        if(active())showAlert('이전 결재 결과를 확인하지 못했습니다. 처리 결과를 다시 확인해 주세요.');
+    }finally{
+        processApprovalDoc._busy=false;btn.disabled=false;syncPendingApprovalResults();
+    }
+}
+window.addEventListener('storage',event=>{
+    if(event.key?.startsWith(assignedReceiptPrefix)&&approvalBootstrapReady)syncPendingApprovalResults();
+});
 function getPendingAssignedApprovalRequests() {
     const owner=getApprovalActionOwner();
     return !window.ExpoRuntimeBridge && owner ? [...assignedApprovalRequests].filter(([key])=>key.startsWith(owner+'|')).map(([,request])=>request) : [];
@@ -20452,7 +20557,7 @@ function getPendingAssignedApprovalRequests() {
 function syncPendingApprovalResults() {
     const btn=document.getElementById('btnPendingApprovalResults');
     if (!btn) return;
-    const pending=getPendingAssignedApprovalRequests().length+getOtherPendingApprovalResults().length;
+    const pending=getPendingAssignedApprovalRequests().length+getOtherPendingApprovalResults().length+reopenedDecisions().length;
     btn.hidden=pending===0;
     btn.textContent=`처리 결과 확인 · ${pending}건`;
 }
@@ -20465,8 +20570,11 @@ function getOtherPendingApprovalResults() {
     ];
 }
 function openPendingApprovalResult() {
+    if(processApprovalDoc._busy)return;
     const pending=getPendingAssignedApprovalRequests()[0];
     if (pending) { openApprovalActionModal(pending.expected.id,pending.action);return; }
+    const reopened=reopenedDecisions()[0];
+    if(reopened)return checkReopenedDecision(reopened);
     const op=getOtherPendingApprovalResults()[0];
     if(!op)return;
     if(op.kind==='direct')openApprovalActionModal(op.docId,'승인');
@@ -20487,7 +20595,15 @@ async function saveAssignedApprovalTransition(doc, action, reason) {
         throw new Error('이전 처리 결과를 확인한 뒤 다시 시도해 주세요.');
     }
     if (!request) {
-        request = { action, reason, expected: doc, key: crypto.randomUUID(), uncertain:false };
+        request = { slot:assignedReceiptPrefix+key, action, reason, expected: doc, key: crypto.randomUUID(), uncertain:false };
+        const claim=()=>{
+            if(key!==getAssignedApprovalRequestKey(doc.id)||approvalFormReadInvalidated||localStorage.getItem(request.slot))throw Error('DECISION_PENDING');
+            localStorage.setItem(request.slot,request.key);
+            if(localStorage.getItem(request.slot)!==request.key)throw Error('DECISION_PENDING');
+        };
+        if(navigator.locks?.request)await navigator.locks.request(request.slot,claim);
+        else claim();
+        if(key!==getAssignedApprovalRequestKey(doc.id)||approvalFormReadInvalidated)throw Error('DECISION_CONTEXT_CHANGED');
         assignedApprovalRequests.set(key, request);
         syncPendingApprovalResults();
     }
@@ -20500,15 +20616,13 @@ async function saveAssignedApprovalTransition(doc, action, reason) {
         return query;
     }); } catch (error) { request.uncertain=true;syncPendingApprovalResults();throw error; }
     if (result.error) {
-        if (!request.uncertain && ['22023','22P02','42501','PT409','23514','P0001'].includes(String(result.error.code || ''))) assignedApprovalRequests.delete(key);
+        if (!request.uncertain && ['22023','22P02','42501','PT409','23514','P0001'].includes(String(result.error.code || ''))) {clearDecision(request);assignedApprovalRequests.delete(key);}
         else request.uncertain=true;
         syncPendingApprovalResults();
         throw result.error;
     }
     if (result.data?.ok !== true || result.data?.verified !== true) { request.uncertain=true; throw new Error('처리 결과를 확인하지 못했습니다. 같은 내용으로 다시 확인해 주세요.'); }
-    if(result.data.status!=='완료'||!isLeaveCancelApprovalDoc(doc)&&!isApprovalBusinessTripCancelDocType(doc.doc_type))assignedApprovalRequests.delete(key);
-    syncPendingApprovalResults();
-    return result.data;
+    return {...result.data,decision:request};
 }
 // Only one action per document is in flight, including the preview and memo paths.
 async function processApprovalDoc(docId, action, reason = '', options = {}) {
@@ -20526,7 +20640,11 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     const sameActor=()=>!!owner&&owner===getApprovalActionOwner()&&!approvalFormReadInvalidated;
     const showActionAlert=message=>{if(!options.isUiCurrent || options.isUiCurrent())showAlert(message);};
     const changedStep=()=>{
-        if(sameActor()&&assignedApprovalRequests.delete(getAssignedApprovalRequestKey(docId)))syncPendingApprovalResults();
+        if(sameActor()){
+            const key=getAssignedApprovalRequestKey(docId);
+            clearDecision(assignedApprovalRequests.get(key));
+            if(assignedApprovalRequests.delete(key))syncPendingApprovalResults();
+        }
         const message='결재 상태나 내용이 바뀌었습니다. 목록에서 다시 확인해 주세요.';
         if(sameActor())refreshApprovalListsAfterSubmission();
         if(options.isUiCurrent?.()&&pendingApprovalAction?.docId===Number(docId)){
@@ -20565,14 +20683,15 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         return {ok:true,keepActionMemo:action!=='승인'||directPending.reason!==reason,notice:'취소가 반영된 것을 확인했습니다.'};
     }
     const pending=!window.ExpoRuntimeBridge ? assignedApprovalRequests.get(pendingKey) : null;
+    if(!pending&&storedDecision(docId)){
+        syncPendingApprovalResults();
+        showActionAlert('이전 결재 요청이 있습니다. 전자결재 상단의 ‘처리 결과 확인’에서 먼저 확인해 주세요.');
+        return {ok:false};
+    }
     const keepActionMemo=!!pending && (pending.action!==action || pending.reason!==reason);
     if (pending) {
-        const receipt=await boundedApprovalAttachmentRead(signal=>_supabase.rpc('erp_assigned_approval_result',
-            {p_document_id:Number(docId),p_request_key:pending.key}).abortSignal(signal));
-        if (owner!==getApprovalActionOwner()) return {ok:false};
-        if (receipt.error || receipt.data?.ok!==true || receipt.data?.verified!==true || typeof receipt.data.found!=='boolean') {
-            showActionAlert('이전 처리 결과를 확인하지 못했습니다. 다시 확인해 주세요.'); return {ok:false};
-        }
+        const receipt={data:await lookupDecision(docId,pending.key)};
+        if(!sameActor())return {ok:false};
         if (receipt.data.found) {
             if(receipt.data.status==='완료'&&isApprovalCancellationRequest(pending.expected)
                 &&!await confirmApprovalCancellationReceipt(docId,'완료',receipt.data.processed_at)){
@@ -20586,7 +20705,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             // The original caller never reached its post-commit notification step.
             const messages=approvalStepMessages(pending.expected,pending.action,receipt.data.status,receipt.data.current_approver);
             return {ok:true,keepActionMemo,notice:'이전 요청의 처리 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.',
-                notificationTask:queueApprovalActionNotifications(sameActor,messages.filter(row=>row[0]))};
+                notificationTask:finishDecision(pending,sameActor,messages.filter(row=>row[0]))};
         }
         // No receipt: verify the original snapshot before allowing another decision.
         // Never silently substitute an earlier action or memo for the current one.
@@ -20649,6 +20768,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     if(!context.canProcess||approvalStepChanged(pending?.expected||options.reviewed,doc))return changedStep();
     if(pending){
         if(keepActionMemo||isApprovalCancellationRequest(pending.expected)){
+            clearDecision(pending);
             assignedApprovalRequests.delete(pendingKey);
             syncPendingApprovalResults();
             showActionAlert('이전 요청이 접수되지 않았습니다. 메모와 처리 내용을 확인한 후 다시 진행해 주세요.');
@@ -20751,7 +20871,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             if ((!options.isUiCurrent || options.isUiCurrent()) && Number(currentViewingDocId) === Number(docId)) relViewModal?.hide();
             if(sameActor())refreshApprovalListsAfterSubmission();
             return {ok:true,keepActionMemo,notice:'이미 처리된 결과를 확인했습니다. 목록에서 현재 상태를 확인해 주세요.',
-                notificationTask:queueApprovalActionNotifications(sameActor,approvalStepMessages(doc,action,newStatus,nextUser).filter(row=>row[0]))};
+                notificationTask:finishDecision(assignedResult.decision,sameActor,approvalStepMessages(doc,action,newStatus,nextUser).filter(row=>row[0]))};
         }
     }
     if(finalCancellation){
@@ -20800,7 +20920,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     if(sameActor())refreshApprovalListsAfterSubmission();
     return {
         ok: true,
-        notificationTask:queueApprovalActionNotifications(sameActor,messages.filter(row=>row[0])),
+        notificationTask:finishDecision(assignedResult?.decision,sameActor,messages.filter(row=>row[0])),
         keepActionMemo,printNoticeDoc:newStatus==='완료'&&String(doc.doc_type||'').startsWith('공문')?doc:null,
         notice:[finalCancellation?'승인과 취소 반영을 확인했습니다.':'처리되었습니다.',attendanceSettlementNotice].filter(Boolean).join('\n')
     };

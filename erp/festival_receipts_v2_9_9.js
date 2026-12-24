@@ -121,7 +121,7 @@
     return false;
   }
   window.addEventListener('beforeunload', event => {
-    if (tabsReady && (newEventDraftChanged() || hasFestivalAreaDraft() || [...new Set([selectedEventId, ...saleDrafts.keys()])].some(id => saleDraftChanged(id)))) {
+    if (tabsReady && (operationBusy || newEventDraftChanged() || hasFestivalAreaDraft() || [...new Set([selectedEventId, ...saleDrafts.keys()])].some(id => saleDraftChanged(id)))) {
       event.preventDefault(); event.returnValue = '';
     }
   });
@@ -219,6 +219,7 @@
     return page;
   }
   async function operationsRpc(action, data = {}, {signal} = {}) {
+    if(action==='movement')return saveFestivalEntry(action,data);
     const request = client.rpc('festival_operations_admin', {p_action: action, p_data: data});
     const result = await (signal ? window.ERPReadDeadline.query(request,signal) : request);
     if (result.error) throw new Error(result.error.message);
@@ -489,6 +490,7 @@
   function readableError(error) {
     const message = String(error?.message || error || '처리하지 못했습니다.');
     if (message === 'ERP_READ_TIMEOUT') return '조회 시간이 초과되었습니다. 다시 확인해 주세요.';
+    if(message==='FESTIVAL_RECEIPT_BLOCKED')return '브라우저 저장 공간을 확인해 주세요. 중복 방지를 위해 전송을 멈췄습니다.'
     if(message==='FESTIVAL_REPLY_UNKNOWN')return '저장 결과를 확인하지 못했습니다. 같은 내용으로 다시 시도해 주세요.';
     if (message === 'FESTIVAL_RECORDS_CHANGED') return '조회 중 목록이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.';
     if (message.includes('EXCHANGE_INVALID_DATE')) return '교환 입고일은 불량 처리일부터 오늘까지 선택해 주세요.';
@@ -528,26 +530,44 @@
     return '처리하지 못했습니다. 입력값과 로그인 상태를 확인하고 다시 시도해 주세요.';
   }
 
-  // Persist only an opaque lookup digest and UUID in this tab, never the form fields.
-  const unsettledWrites = new Map();
+  // The origin, actor, action and tenant-owned event/item/sale ID scope the
+  // digest. Persist only an opaque UUID, never names, amounts or notes.
   async function saveFestivalEntry(action, fields) {
     const owner=identityRevision;
-    const slot='erp-fest-v1:'+await ERPWriteResult.hash([taskUserId,location.host,action,fields]);
-    if(owner!==identityRevision||!tabsReady||!editable)throw Error('EDIT_REQUIRED');
-    let key=unsettledWrites.get(slot);
-    try{key ||= sessionStorage.getItem(slot);}catch{}
-    if(!key)key=crypto.randomUUID();
-    unsettledWrites.set(slot,key);
-    try{sessionStorage.setItem(slot,key);}catch{}
-    const voucher=action==='settle';
-    const result=await ERPWriteResult.send(()=>client.rpc(voucher?'festival_voucher_sales_admin':'festival_receipts_admin',{
-      p_action:action,p_data:{...fields,request_key:key}
-    }));
-    const saved=result.state==='acknowledged'&&result.data?.saved===true&&(voucher ? result.data.replayed===true||Number(result.data.amount)===fields.amount : !!result.data.id);
-    if(saved||result.state==='rejected'){
-      unsettledWrites.delete(slot);
-      try{if(sessionStorage.getItem(slot)===key)sessionStorage.removeItem(slot);}catch{}
+    const income=['create','receive','link'].includes(action);
+    // A successful partial payment increments the plan version. Only the retry
+    // lookup ignores it; the server still receives the full optimistic check.
+    const identity=income?{...fields,version:undefined}:fields;
+    const slot='erp-fest-v1:'+await ERPWriteResult.hash([taskUserId,location.host,action,identity]);
+    const current=()=>owner===identityRevision&&tabsReady&&editable;
+    if(!current())throw Error('EDIT_REQUIRED');
+    const store=ERPWriteResult.store(slot,entry=>entry.v===1);
+    // Upgrade an unresolved request left by the previous same-tab version.
+    let legacy;
+    try{legacy=sessionStorage.getItem(slot);}catch{}
+    if(legacy){
+      const migrate=()=>{
+        if(current()&&!localStorage.getItem(slot)&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(legacy))
+          localStorage.setItem(slot,JSON.stringify({v:1,request:legacy}));
+        if(store.read().entry?.request!==legacy)throw Error('FESTIVAL_REPLY_UNKNOWN');
+        sessionStorage.removeItem(slot);
+      };
+      if(navigator.locks?.request)await navigator.locks.request(slot,migrate);
+      else migrate();
     }
+    // Another tab may have claimed the same input while acquiring the lock.
+    const receipt=store.read().entry||await store.claim({v:1},current)||store.read().entry;
+    if(!current())throw Error('EDIT_REQUIRED');
+    if(!receipt)throw Error('FESTIVAL_RECEIPT_BLOCKED');
+    const voucher=action==='settle', sale=action==='register_sale';
+    const p_data={...fields,request_key:receipt.request};
+    const endpoint=income?'festival_income_admin':action==='movement'?'festival_operations_admin':
+      voucher?'festival_voucher_sales_admin':sale?'festival_cash_sale_register_v2':'festival_receipts_admin';
+    const result=await ERPWriteResult.send(()=>client.rpc(endpoint,sale?{p_data}:{p_action:action,p_data}));
+    const saved=result.state==='acknowledged'&&result.data?.saved===true&&(
+      voucher ? result.data.replayed===true||Number(result.data.amount)===fields.amount :
+      action==='movement' ? typeof result.data.replayed==='boolean' : !!result.data.id);
+    if(saved||result.state==='rejected')store.clear(receipt);
     if(saved)return result.data;
     if(result.state==='rejected')throw result.error;
     throw Error('FESTIVAL_REPLY_UNKNOWN');
@@ -571,11 +591,6 @@
     return result.data;
   }
 
-  async function registerSaleRpc(data = {}) {
-    const result = await client.rpc('festival_cash_sale_register_v2', { p_data: data });
-    if (result.error) throw new Error(result.error.message);
-    return result.data;
-  }
 
   async function extraPaymentRpc(action, data = {}) {
     const result = await client.rpc('festival_extra_payment_refunds_admin', { p_action: action, p_data: data });
@@ -1071,12 +1086,12 @@
       dateInput.disabled=amountInput.disabled=save.disabled=cancel.disabled=true;
       let saved=false;
       try {
-        await saveFestivalEntry('deposit_cash',{sale_id:sale.id,deposit_date:dateInput.value,amount});
+        const result=await saveFestivalEntry('deposit_cash',{sale_id:sale.id,deposit_date:dateInput.value,amount});
         saved=true;
         if(!current())return;
         checkpointFestivalArea(wrap);
         cell.textContent='입금 기록을 저장했습니다.';
-        setOperationStatus(`${money(amount)}을 시재금에서 보통예금으로 옮겨 기록했습니다.`);
+        setOperationStatus(result.replayed ? '이전 입금 기록을 확인했습니다. 추가로 입금 처리하지 않았습니다.' : `${money(amount)}을 시재금에서 보통예금으로 옮겨 기록했습니다.`);
         loadedPanels.delete('salesPanel');
         if(activePanelId()==='salesPanel')await ensurePanel('salesPanel',true);
       }catch(error){
@@ -1406,12 +1421,12 @@
       dateInput.disabled=amountInput.disabled=save.disabled=cancel.disabled=true;
       let saved=false;
       try {
-        await saveFestivalEntry('settle',{sale_id:item.sale_id,settlement_date,amount});
+        const result=await saveFestivalEntry('settle',{sale_id:item.sale_id,settlement_date,amount});
         saved=true;
         if(!current())return;
         checkpointFestivalArea(wrap);
         cell.textContent='정산 입금을 저장했습니다.';
-        setOperationStatus(`${money(amount)} 정산 입금을 저장했습니다. 새 매출은 만들지 않았습니다.`);
+        setOperationStatus(result.replayed ? '이전 정산 기록을 확인했습니다. 추가로 입금 처리하지 않았습니다.' : `${money(amount)} 정산 입금을 저장했습니다. 새 매출은 만들지 않았습니다.`);
         loadedPanels.delete('voucherPanel');
         await Promise.all([activePanelId()==='voucherPanel'&&ensurePanel('voucherPanel',true),workspaceTools?.reloadDashboard()]);
       }catch(error){
@@ -1582,13 +1597,12 @@
         overpayment_amount: summary.overpayment, overpayment_name: overpaymentName,
         note: $('saleNote').value.trim()
       };
-      const fingerprint = JSON.stringify(data);
-      if (pendingSaleRequestKey?.fingerprint !== fingerprint) pendingSaleRequestKey = { fingerprint, key: crypto.randomUUID() };
+      pendingSaleRequestKey = true;
       const submitted = {
         identity: identityRevision, eventId: selectedEventId, receiptAmountEdited,
         values: Object.fromEntries(saleFields.map(id => [id, $(id).value]))
       };
-      await registerSaleRpc({ ...data, request_key: pendingSaleRequestKey.key });
+      const result = await saveFestivalEntry('register_sale',data);
       if (submitted.identity !== identityRevision || submitted.eventId !== selectedEventId) return;
       pendingSaleRequestKey = null;
       saleDraftBases.set(selectedEventId, submitted.values);
@@ -1615,7 +1629,8 @@
         window.ErpWorkspaceResume?.checkpoint?.(form);
       }
       syncSaleDraftStatus();
-      setOperationStatus(additionalEdits ? '저장했습니다. 저장 중 수정한 내용은 미저장 상태입니다.' : '저장했습니다.');
+      setOperationStatus((result.replayed ? '이전 매출 기록을 확인했습니다. 추가로 등록하지 않았습니다.' : '저장했습니다.')
+        + (additionalEdits ? ' 저장 중 수정한 내용은 미저장 상태입니다.' : ''));
       try { await loadInventory(); }
       catch (_) {
         if (submitted.identity === identityRevision && submitted.eventId === selectedEventId) {
@@ -1692,13 +1707,13 @@
     controls.forEach(node=>node.disabled=true);
     let saved=false;
     try {
-      await saveFestivalEntry('register_movement',{
+      const result=await saveFestivalEntry('register_movement',{
         movement_date:$('movementDate').value,item_id:$('movementItem').value,
         movement_type:$('movementType').value,quantity:intValue('movementQuantity'),note:$('movementNote').value.trim()
       });
       saved=true;
       if(owner!==identityRevision||!tabsReady)return;
-      setOperationStatus('재고 변동을 저장했습니다.');
+      setOperationStatus(result.replayed ? '이전 재고 변동을 확인했습니다. 추가로 기록하지 않았습니다.' : '재고 변동을 저장했습니다.');
       $('movementQuantity').value='';
       $('movementNote').value='';
       checkpointFestivalArea(form);
@@ -1990,7 +2005,6 @@
     if (event === 'SIGNED_OUT' || (session?.user?.id && taskUserId && session.user.id !== taskUserId)) {
       identityRevision++; scopeRevision++; tabsReady = false; resetPanelReads();
       areaDraftFields.clear();
-      unsettledWrites.clear();
       clearExchangeStatus();
       closeExchange(false);
       $('exchangeResultStatus').textContent = $('exchangeHistoryStatus').textContent = '';
@@ -2063,7 +2077,13 @@
         getSelectedEvent: () => eventById(selectedEventId),
         rpc: async (action, data, options) => {
           if (action === 'list') return recordsRpc('income', data, options);
-          const result = await client.rpc('festival_income_admin', { p_action: action, p_data: data });
+          const result = ['create','receive','link'].includes(action)
+            ? {data:await saveFestivalEntry(action,data)}
+            : await client.rpc('festival_income_admin', { p_action: action, p_data: data });
+          if (action==='journals') {
+            if(result.error)throw new Error(result.error.message);
+            return result.data;
+          }
           if (result.error) throw new Error(result.error.message);
           if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'festival');
           await workspaceTools.reloadDashboard();

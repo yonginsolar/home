@@ -267,7 +267,7 @@
       *[Symbol.iterator]() {for (const node of keys()) yield [node,values.get(node).original];}
     };
   }
-  function changed(entry = activeEntry) {
+  function changed(entry = activeEntry, unload = null) {
     if (!entry?.frame.contentWindow || !entry.route) return false;
     // A later error document cannot say whether its previous editor was dirty.
     if (entry.errorDocument) return !entry.initialFrameFailed || entry.openedDocument || !entry.frame.inert || entry.fields.size !== 0;
@@ -275,7 +275,12 @@
       const child = entry.frame.contentWindow;
       const event = new child.Event('beforeunload', {cancelable:true});
       child.dispatchEvent(event);
-      if (event.defaultPrevented) return true;
+      if (event.defaultPrevented) {
+        // A real navigation already runs the activated child's own guard.
+        // The shell still protects generic fields and frames without activation.
+        if (unload && child.navigator.userActivation?.hasBeenActive) unload.childGuard = true;
+        return true;
+      }
       // Whole-page opt-in replaces only generic DOM tracking, not a page's
       // independent native guards. Missing/failed contracts fall back safely.
       try {
@@ -1606,7 +1611,10 @@
     } finally { navigationPending=false; }
   });
   window.addEventListener('beforeunload', event => {
-    if (!leaving && ([activeEntry,...retained.values()].some(entry=>changed(entry)))) { event.preventDefault(); event.returnValue = ''; }
+    if (leaving) return;
+    const unload = {childGuard:false};
+    const dirty = [...new Set([activeEntry,...retained.values()])].some(entry=>changed(entry,unload));
+    if (dirty && !(event.isTrusted && unload.childGuard)) { event.preventDefault(); event.returnValue = ''; }
   });
   window.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {

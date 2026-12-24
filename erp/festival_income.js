@@ -77,7 +77,7 @@
       let registrationEventId = null, decideRegistrationOpen = false;
       const createDrafts = new Map();
       const eventSelects = new Set();
-      const requestKeys = new Map();
+
       root.className = 'card festival-income';
       const header = node('div', undefined, 'section-heading');
       const heading = node('div'); heading.append(node('h2', '🧾 재료비'),
@@ -122,13 +122,7 @@
         try { await fn(); } catch(e) { setStatus(readable(e),true); }
         finally { busy=false;syncBusy(); }
       }
-      function keyed(scope, data) {
-        const fingerprint=JSON.stringify(data);
-        const old=requestKeys.get(scope);
-        const entry=old?.fingerprint===fingerprint ? old : {fingerprint,key:crypto.randomUUID()};
-        requestKeys.set(scope,entry);
-        return {...data,request_key:entry.key};
-      }
+
       function fillEvents(select, preferred='') {
         const selected=preferred || select.value;
         select.replaceChildren();
@@ -157,9 +151,14 @@
           data.due_date=plan?.due_date || null;
           if(!plan)data.invoice_issued=invoice.checked;
           run(async()=>{
+            let replayed=false;
             if(plan) {data.id=plan.id;data.version=plan.version;await rpc('update',data);}
-            else {const key=`create:${data.event_id}`;await rpc('create',keyed(key,data));requestKeys.delete(key);createDrafts.delete(data.event_id);form.reset();if(event)fillEvents(event);createDetails.open=false;}
-            if(await reload())setStatus(plan?'예정 내역을 수정했습니다.':'받을 재료비를 등록했습니다. 실제 입금 후 입금 확인을 눌러 주세요.');
+            else {
+              const result=await rpc('create',data);replayed=result.replayed===true;
+              createDrafts.delete(data.event_id);form.reset();if(event)fillEvents(event);createDetails.open=false;
+              window.ErpWorkspaceResume?.checkpoint?.(form);
+            }
+            if(await reload())setStatus(plan?'예정 내역을 수정했습니다.':replayed?'이전 재료비 등록을 확인했습니다. 추가로 등록하지 않았습니다.':'받을 재료비를 등록했습니다. 실제 입금 후 입금 확인을 눌러 주세요.');
           });
         });
         return {form,event};
@@ -184,7 +183,11 @@
           try{
             if(!(await window.CoopDialog.confirm(`${plan.payer_name}에서 ${money(data.amount)}을 실제로 받으셨나요?\n입금 확인과 회계 전표를 함께 저장합니다. 이미 회계에 입력했다면 취소하고 ‘기존 전표 연결’을 이용해 주세요.`)))return;
             if(!isCurrent()||!root.contains(form)||!canUseRows()||getSelectedEvent&&getSelectedEvent()?.id!==eventId)return;
-            await run(async()=>{await rpc('receive',keyed(`receive:${plan.id}`,data));requestKeys.delete(`receive:${plan.id}`);if(!isCurrent())return;if(await reload()&&isCurrent())setStatus('입금 확인과 회계 전표 저장을 완료했습니다.');});
+            await run(async()=>{
+              const result=await rpc('receive',data);
+              if(isCurrent()&&await reload()&&isCurrent())setStatus(result.replayed
+                ?'이전 입금 기록을 확인했습니다. 전표를 추가로 만들지 않았습니다.':'입금 확인과 회계 전표 저장을 완료했습니다.');
+            });
           }finally{confirming=false;submit.disabled=busy||!editable;}
         });
         showEditor(card,'실제 입금 확인',form);
@@ -209,7 +212,10 @@
           try{
             if(!(await window.CoopDialog.confirm(`${j.received_date} · ${money(j.amount)}\n${j.description || ''}\n이 기존 전표에 연결할까요? 회계 금액을 다시 입력하지 않습니다.`)))return;
             if(!isCurrent()||!root.contains(form)||!canUseRows()||getSelectedEvent&&getSelectedEvent()?.id!==eventId)return;
-            await run(async()=>{await rpc('link',keyed(`link:${plan.id}`,{id:plan.id,version:plan.version,received_date:j.received_date,amount:Number(j.amount),journal_trans_id:j.journal_trans_id}));requestKeys.delete(`link:${plan.id}`);if(!isCurrent())return;if(await reload()&&isCurrent())setStatus('기존 전표에 연결했습니다. 새 회계 전표는 만들지 않았습니다.');});
+            await run(async()=>{
+              await rpc('link',{id:plan.id,version:plan.version,received_date:j.received_date,amount:Number(j.amount),journal_trans_id:j.journal_trans_id});
+              if(isCurrent()&&await reload()&&isCurrent())setStatus('기존 전표에 연결했습니다. 새 회계 전표는 만들지 않았습니다.');
+            });
           }finally{confirming=false;submit.disabled=busy||!editable;}
         });
         showEditor(card,'기존 회계 전표 연결',form);setStatus('연결할 기존 전표를 선택해 주세요.');
@@ -297,7 +303,7 @@
         return reload({preserveEdits:true});
       }
       const controller={reload:()=>reloadVisibleList(retryOffset),refresh:()=>reload({preserveEdits:true}),refreshEvents:()=>eventSelects.forEach(select=>fillEvents(select)),isBusy:()=>busy,selectEvent,
-        close:()=>{leave();clearRows();registrationEventId=null;createDrafts.clear();requestKeys.clear();createForm.form.reset();},ready:selectEvent()};
+        close:()=>{leave();clearRows();registrationEventId=null;createDrafts.clear();createForm.form.reset();},ready:selectEvent()};
       return controller;
     }
   };
