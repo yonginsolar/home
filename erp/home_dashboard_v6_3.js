@@ -20,6 +20,7 @@
   const approved = '/erp/approval?tab=todo';
   const approvalDraft = '/erp/approval?tab=draft';
   const members = '/erp/admin_member?scope=member_admin';
+  const memberDone='✓ 가입·업무 신청 대기 0';
   const meeting = '/erp/governance';
   const meetingHref = row => (uuid(row?.id) &&
     window.CoopRoutes?.meeting({id:row.id,type:row.meeting_type==='GENERAL_ASSEMBLY'?'assembly':'board',stage:'resume'})) || meeting;
@@ -65,6 +66,7 @@
         const item=el('span','',text);
         if(text.startsWith('✓ ')){
           item.className='hd-done';
+          if(text===memberDone)item.classList.add('hd-member-done');
           const check=el('span','hd-done-mark','✓');
           check.setAttribute('aria-hidden','true');
           item.replaceChildren(check,document.createTextNode(text.slice(1)));
@@ -179,6 +181,7 @@
         const node=item.run?el('button','hd-row hd-action'):link(null,item.href,interactive?'hd-row hd-action':'hd-row');
         if(item.run){node.type='button';node.onclick=()=>item.run(node);}
         node.dataset.task=item.key;
+        if(['signup','extra_capital','member'].includes(item.key))node.classList.add('hd-member-task');
         const actions=el('span','hd-task-actions');
         const actionLabel=el('span','hd-task-cta','확인');
         // The row is the only link/button; its visual affordance adds no tab stop.
@@ -193,7 +196,7 @@
       const contracts=['contract_target','contract_missing','contract_terms','contract_signatures'];
       todo.foot([
         completed.length&&'✓ '+month(today)+' '+completed.join('·')+' 완료',
-        tasksByKey.get('signup')===0&&tasksByKey.get('member')===0&&'✓ 가입·업무 신청 대기 0',
+        tasksByKey.get('signup')===0&&(tasksByKey.get('extra_capital')??0)===0&&tasksByKey.get('member')===0&&memberDone,
         meetings?.unsigned===0&&'✓ 의사록 미서명 0',
         contracts.every(k=>tasksByKey.get(k)===0)&&'✓ 계약 대기 0',
         tasksByKey.get('insurance')===0&&'✓ 입사·퇴사 서류 대기 0',

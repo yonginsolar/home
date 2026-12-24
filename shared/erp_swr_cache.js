@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const screens = new Set(['approval', 'home']);
-  const taskKeys = new Set(['approval','signup','member','insurance','receipts','inventory','material',
+  const taskKeys = new Set(['approval','signup','extra_capital','member','insurance','receipts','inventory','material',
     'tax','contract_target','contract_missing','contract_terms','contract_signatures','badge_reply','assembly_audit']);
   const approvalTabs = new Set(['draft','todo','pending','history','upcoming','review']);
   const count = n => Number.isSafeInteger(n) && n >= 0 && n <= 1e8 ? n : undefined;

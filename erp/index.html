@@ -27,9 +27,9 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[Version] v1.1.16 | index.html');</script>
-  <script src="/erp/work_overview_v133.js?v=cf-3470107fb453c31b9f59e90e8c4cd14b" integrity="sha384-j8+PG23X5WmHbNmqj7K2qO4DkMgt3ar+0tssYpoa8PagdVFc73MlYSSNWwVAQ0XR" crossorigin="anonymous"></script>
+  <script src="/erp/work_overview_v133.js?v=cf-d12f8a75ce3b98f0e42563330089b9be" integrity="sha384-07kXojVjN5eOQkWWopOLSdD7F+mkLo8tiyaNso3GZoqf8ncpoVusc3UJOeif4FlI" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
-  <script src="/erp/home_dashboard_v6_3.js?v=cf-a2d0297dec97a2473c2644ef1e4f2ba3" integrity="sha384-+zDCL4ihk5Y/SSPpRJ940JBiNjaBc7oAklOjJJrhjb+lk9lSzvruqs4SGxt3G31q" crossorigin="anonymous" defer></script>
+  <script src="/erp/home_dashboard_v6_3.js?v=cf-0cd9cb3d62cec82113c016a8f0d5d710" integrity="sha384-a1xWyg9q/7vz9TLacSwPgACazxr3KQBFKI0DnapuaJdiAMCGw39i5YV9JWLLgxka" crossorigin="anonymous" defer></script>
 
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -183,19 +183,22 @@
       #menuButtons .btn-menu > span { font-size: 15px; }
       #erpAllWorkToggle,#erpOpenAllWork { min-height:44px !important; }
       #erpHomeDashboard,#workOverview { display:none !important; }
-      #erpHomeDashboard:not([hidden]):has([data-task="minute-review"],.hd-meeting-pending) { display:block !important; }
+      #erpHomeDashboard:not([hidden]):has([data-task="minute-review"],.hd-member-task,.hd-member-done,.hd-status:not([hidden]) button:not([hidden]),.hd-meeting-pending) { display:block !important; }
       #erpHomeDashboard .hd-layout > :not(.hd-main,.hd-bottom),
-      #erpHomeDashboard .hd-main:not(:has([data-task="minute-review"])),
+      #erpHomeDashboard .hd-main:not(:has([data-task="minute-review"],.hd-member-task,.hd-member-done)),
       #erpHomeDashboard .hd-bottom:not(:has(.hd-meeting-pending)),
       #erpHomeDashboard .hd-bottom > :not([data-card="members"]),
       #erpHomeDashboard [data-card="members"] .hd-body,
       #erpHomeDashboard [data-card="members"] .hd-foot > :not(.hd-meeting-pending),
       #erpHomeDashboard .hd-main > :not([data-card="tasks"]),
-      #erpHomeDashboard [data-card="tasks"] > :not(.hd-body),
-      #erpHomeDashboard [data-card="tasks"] .hd-body > :not([data-task="minute-review"]) { display:none !important; }
+      #erpHomeDashboard [data-card="tasks"]:not(:has(.hd-member-task,.hd-member-done)) .hd-card-head,
+      #erpHomeDashboard [data-card="tasks"] .hd-foot:not(:has(.hd-member-done)),
+      #erpHomeDashboard [data-card="tasks"] .hd-foot > :not(.hd-member-done),
+      #erpHomeDashboard [data-card="tasks"] .hd-body:not(:has([data-task="minute-review"],.hd-member-task)),
+      #erpHomeDashboard [data-card="tasks"] .hd-body > :not([data-task="minute-review"],.hd-member-task) { display:none !important; }
       #erpHomeDashboard :is(.hd-main,.hd-bottom) { grid-template-columns:minmax(0,1fr); }
       #erpHomeDashboard .hd-meeting-pending { display:flex; align-items:center; min-height:44px; width:100%; }
-      #erpHomeDashboard [data-task="minute-review"] { min-height:44px; overflow-wrap:anywhere; }
+      #erpHomeDashboard :is([data-task="minute-review"],.hd-member-task) { min-height:44px; overflow-wrap:anywhere; }
       #erpMobileInbox:not([hidden]) { display:grid; gap:.5rem; padding:.65rem 0 1rem; grid-template-columns:repeat(2,minmax(0,1fr)); }
       #erpMobileInbox h2 { grid-column:1/-1; margin:0; font-size:17px; }
       #erpMobileInbox button { min-height:44px; white-space:normal; font-size:15px; }
@@ -2286,7 +2289,7 @@ function updateWorkOverviewAttention(items, state) {
     syncLandingMobileInbox();
     for (const [button, badge, keys, label] of [
         ['btnApproval', 'approvalTaskBadge', ['approval'], '내 결재 대기'],
-        ['btnMemberAdmin', 'memberAdminTaskBadge', ['signup', 'member'], '가입 승인·업무 신청 대기'],
+        ['btnMemberAdmin', 'memberAdminTaskBadge', values.has('extra_capital') ? ['signup', 'extra_capital', 'member'] : ['signup', 'member'], '가입 승인·업무 신청 대기'],
         ['btnFestivalReceipts', 'festivalTaskBadge', ['receipts', 'inventory', 'material'], '현금영수증·입고 검수·행사 재료비 대기'],
         ['btnAccounting', 'accountingTaskBadge', ['tax'], '신고·납부 확인 대기']
     ]) {

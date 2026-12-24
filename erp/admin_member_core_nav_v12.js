@@ -14813,7 +14813,8 @@ async function initializeAdminMember() {
         openCapitalReturnManagement('meeting');
     } else switchTab(initialTab, {
         manualMemberList: initialTab === 'members' && workEntry.get('sub') === 'signup-pending',
-        ...(initialTab==='applications'&&workEntry.get('sub')==='pending-all'?{initialType:'all',initialStatus:'pending'}:{})
+        ...(initialTab==='applications'&&workEntry.get('sub')==='pending-all'?{initialType:'all',initialStatus:'pending'}:
+            initialTab==='applications'&&ADMIN_MEMBER_PAGE_SCOPE==='member_admin'&&workEntry.get('sub')==='extra-pending'?{initialType:'extra',initialStatus:'pending'}:{})
     });
     if(workEntry.get('pin_reauth_return')==='1'&&ADMIN_MEMBER_PAGE_SCOPE==='member_admin'&&capitalImportContext().allowed)
         void resumeMemberExportPin();

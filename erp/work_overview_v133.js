@@ -1,4 +1,4 @@
-/* v1.4.1 — Open the guided audit stage from task lists. */
+/* v1.4.2 — Separate pending extra capital from other member requests. */
 (function (host) {
  'use strict';
  const links = Object.freeze({
@@ -6,7 +6,9 @@
   contract_target:['근로계약 대상 확인 필요',''],contract_missing:['계약 미등록',''],
   contract_terms:['근로조건 입력 필요',''],contract_signatures:['계약 서명 대기',''],
   badge_reply:['뱃지 제안에 새 답변',''],assembly_audit:['감사에게 결산보고서 제출',''],
-  approval:['내 결재 대기','approval?tab=todo'], signup:['신규 가입 승인 대기','admin_member?scope=member_admin&tab=members&sub=signup-pending'], member:['처리 대기 조합원 신청','admin_member?scope=member_admin&tab=applications&sub=pending-all'],
+  approval:['내 결재 대기','approval?tab=todo'], signup:['신규 가입 승인 대기','admin_member?scope=member_admin&tab=members&sub=signup-pending'],
+  extra_capital:['추가 출자(증좌) 신청 대기','admin_member?scope=member_admin&tab=applications&sub=extra-pending'],
+  member:['처리 대기 조합원 신청','admin_member?scope=member_admin&tab=applications&sub=pending-all'],
   insurance:['준비 중인 입사·퇴사 서류','hr_insurance?work=pending'], receipts:['현금영수증 발급 대기','festival_receipts'],
   inventory:['입고 검수 대기','festival_receipts?work=inventory'], material:['아직 받지 않은 행사 재료비','festival_receipts'],
   company:['조합 기본정보','admin_employee?section=settings'], capital:['출자 기준','admin_member?scope=member_admin&sub=capital'],
@@ -110,6 +112,9 @@
     const home=section==='summary'&&dashboard;
     const request=Promise.resolve().then(()=>{
      const q=home?options.client.rpc('erp_get_home_dashboard_snapshot'):options.client.rpc('erp_get_work_overview_assembly',{p_section:requested});
+     // Existing tabs reject unknown task keys. Advertise support on this request only.
+     const sdk=q.headers?.get?.('x-client-info');
+     if(sdk&&q.setHeader)q.setHeader('x-client-info',sdk+'; tasks=extra_capital');
      return q.abortSignal?q.abortSignal(controller.signal):q;
     });
     const response=await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('READ_TIMEOUT'));},dashboard?10000:15000);})]);
@@ -120,11 +125,18 @@
     return {data,ticket};
    }finally{clearTimeout(timer);controllers.delete(controller);}
   }
+  function canReadMemberTasks(){
+   const rt=options.runtime?.(),rights=options.context()?.permissions??rt?.effective_permissions;
+   return rt?.modules?.member_admin!==false&&!!rights&&new Set(rights).has('member.admin');
+  }
   function counts(data,ticket){
    if(ticket<lastTaskTicket)return false;
    const keys=new Set();let total=0;
+   const canReadMembers=canReadMemberTasks();
+   // A response that outlived its permission must not restore the old badge.
    for(const item of data.items){
-    if(!['approval','signup','member','insurance','receipts','inventory','material','tax','contract_target','contract_missing','contract_terms','contract_signatures','badge_reply','assembly_audit'].includes(item.key)||keys.has(item.key)||!Number.isSafeInteger(item.count)||item.count<0)throw Error('COUNT_UNAVAILABLE');
+    if(item.key==='extra_capital'&&!canReadMembers)throw Error('SCOPE_CHANGED');
+    if(!['approval','signup','extra_capital','member','insurance','receipts','inventory','material','tax','contract_target','contract_missing','contract_terms','contract_signatures','badge_reply','assembly_audit'].includes(item.key)||keys.has(item.key)||!Number.isSafeInteger(item.count)||item.count<0)throw Error('COUNT_UNAVAILABLE');
     keys.add(item.key);total+=item.count;
    }
    if(!Number.isSafeInteger(total))throw Error('COUNT_UNAVAILABLE');
@@ -167,7 +179,7 @@
    dashboard?.showState('loading');
    if(!taskCountsReady){
     const snapshot=dashboard&&cache?.workspaceSummary('home');
-    if(snapshot?.items?.length)options.onTasks?.(snapshot.items,'ready');
+    if(snapshot?.items?.length&&(canReadMemberTasks()||!snapshot.items.some(i=>['signup','extra_capital','member'].includes(i.key))))options.onTasks?.(snapshot.items,'ready');
     else options.onTasks?.(null,'loading');
     panel.badge.textContent='확인 중…';panel.badge.className='small text-muted ms-2';
    }
@@ -546,6 +558,7 @@
      if(!counts(data,ticket))return;
      const next={keys:data.items.map(item=>item.key)},rows=[];
      for(const item of data.items) {
+      if(item.key==='extra_capital'&&item.count===0)continue;
       const entry=links[item.key];if(!entry)throw new Error('UNKNOWN_ITEM');
       const row=el('div','d-flex align-items-center justify-content-between gap-3 border rounded p-2');
       const audit=item.key==='assembly_audit';
@@ -585,7 +598,10 @@
   host.addEventListener('focus',resume);host.addEventListener('pageshow',resume);
   document.addEventListener('visibilitychange',resume);
   sections.push(()=>{host.removeEventListener('focus',resume);host.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume);});
-  binding={refresh,invalidate:()=>{disposed=true;controllers.forEach((_,c)=>c.abort());closeDialog();dashboard?.clear();sections.forEach(fn=>fn());}};
+  binding={refresh,invalidate:()=>{
+   disposed=true;controllers.forEach((_,c)=>c.abort());closeDialog();dashboard?.clear();
+   options.onTasks?.(null,'loading');sections.forEach(fn=>fn());
+  }};
   // A single scoped count/status read; detailed targets and configuration remain lazy.
   Promise.resolve().then(()=>{if(!disposed)void refresh();});
  }
