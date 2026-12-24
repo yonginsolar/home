@@ -5197,7 +5197,14 @@ async function restorePortalSession(){
   if(!current())return;
   if(error)throw error;
   const session=data?.session;
-  if(session?.user?.id&&session.user.id===curAuth?.id)return;
+  if(session?.user?.id&&session.user.id===curAuth?.id){
+   if(curMem?.id){
+    clearPortalExpandedHistory();
+    portalPendingAccessActor=session.user.id;
+    await runPortalBoot(session.user);
+   }
+   return;
+  }
   await applyPortalSession('PAGE_RESTORED',session?.user?.id?session:null);
  }catch(error){
   if(!current())return;
@@ -6684,7 +6691,9 @@ resetPortalOfficial();
 portalCertificateAssetIntent=null;
 setPortalCertificateAssetStatus();
 const profileLoadActor = String(curAuth?.id || '');
+const profileLoadCoop = currentMemberCoopId;
 const currentProfileLoad = () => profileLoadRevision === portalProfileLoadRevision
+    && (!profileLoadCoop || profileLoadCoop === currentMemberCoopId)
     && profileLoadActor === String(curAuth?.id || '') && (options.currentBoot?.() ?? true);
 invalidatePortalProfileDirectoryRead();
 portalProfileReadFailure = null;
@@ -6700,9 +6709,9 @@ const [{ data: member, error: memErr }] = await Promise.all([ERPReadDeadline.que
 .from('coop_members')
 .select('*').eq('coop_id',profileCoopId)
 .eq('id', uuid)
-.single(),signal), loadPortalModules('capital','dashboard')]);
+.maybeSingle(),signal), loadPortalModules('capital','dashboard')]);
 signal.throwIfAborted();
-	if (memErr || !member || (member.coop_id && String(member.coop_id) !== String(profileCoopId))) {
+	if (memErr || !portalProfileSelectable(member) || String(member.id) !== String(uuid) || (member.coop_id && String(member.coop_id) !== String(profileCoopId))) {
 	if (memErr && (memErr.code === 'PGRST301' || memErr.status === 403)) {
 	const authError = new Error('로그인 세션이 만료되었습니다.');
 	authError.code = 'PORTAL_AUTH_EXPIRED';
@@ -6725,6 +6734,9 @@ ERPReadDeadline.query(_supabase.from('coop_officials').select('id, category, sta
 readCoopRuntimeModules(profileCoopId)
 ]);
 signal.throwIfAborted();
+if (dashboardError?.message === 'PORTAL_PROFILE_NOT_VISIBLE') {
+ throw Object.assign(new Error('PORTAL_PROFILE_NOT_VISIBLE'),{code:'PORTAL_PROFILE_NOT_FOUND'});
+}
 if(dashboardError)throw dashboardError;
 return {profileCoopId,member,coopName,dashboardData,officials,runtime};
 },{timeoutMs:10000,signal:loadController.signal});
@@ -6840,6 +6852,13 @@ authError.code = 'PORTAL_AUTH_EXPIRED';
 throw authError;
 }
 throw (e instanceof Error ? e : new Error(String(e)));
+}
+const root = getRootMemberProfileId();
+if (root && root !== String(uuid) && isRecoverableProfileLoadError(e)) {
+    clearStaleActiveProfile(uuid);
+    const restored = await loadDashboardData(root,{profileSwitch:true,releaseBootLoading:true});
+    if (restored?.ok) void loadManagedProfiles(root,restored);
+    return false;
 }
 if(e?.code==='PORTAL_AUTH_EXPIRED'){
     showModal('보안을 위해 다시 로그인해주세요.');
@@ -7183,6 +7202,10 @@ card.hidden = !rows.length;
 }
 
 function clearPortalExpandedHistory() {
+portalDashboardCardState = {state:'loading',owner:'',hasCapital:false,hasDividend:false};
+window.MemberPortalPurposeController?.syncCard?.();
+for(const id of ['assetSummaryRow','timelineList'])document.getElementById(id)?.replaceChildren();
+hidePortalHwaseongPoints();
 document.getElementById('historyModalOverlay').style.display='none';
 for(const id of ['historyModalList','historyModalTitle','historyModalSummary']){
  const node=document.getElementById(id);
@@ -12672,6 +12695,7 @@ manager_uuid: managerId
 });
 if (error) throw error;
 
+signalManagedChange();
 if (owner !== getFamilyRegistrationOwner()) return;
 if (amIGroup && curMem) {
 curMem.manager_id = null;
@@ -12690,9 +12714,9 @@ const refreshProfileId = (amIGroup && rootProfileId && rootProfileId !== managed
 : getPreferredDashboardProfileId();
 
 try {
-await loadDashboardData(refreshProfileId);
-if (typeof loadManagedProfiles === 'function') {
-await loadManagedProfiles(rootProfileId || (curAuth ? curAuth.id : null));
+const refreshed = await loadDashboardData(refreshProfileId);
+if (refreshed?.ok && typeof loadManagedProfiles === 'function') {
+await loadManagedProfiles(rootProfileId || (curAuth ? curAuth.id : null),refreshed);
 }
 } catch (refreshError) {
 CoopSafeLog.warn("Managed profile refresh failed after disconnect:", refreshError);
@@ -13772,6 +13796,30 @@ async function confirmPortalAction(message) {
 
 // 1. 관리 가능한 프로필 목록 로드 및 UI 생성
 // [디버깅용] 관리 가능한 프로필 목록 로드 및 UI 생성
+// Same-origin tabs receive only an invalidation, never member details.
+let profileSignal = null, managedChangePending = false;
+try { profileSignal = new BroadcastChannel('portal-managed-change-v1'); } catch {}
+function signalManagedChange(){try { profileSignal?.postMessage('changed'); } catch {}}
+async function refreshManagedChange(){
+ if (!managedChangePending || document.hidden) return;
+ managedChangePending = false;
+ const root=getRootMemberProfileId(), target=curMem?.id, actor=curAuth?.id;
+ if (!root || !target || !actor || document.getElementById('dashboardSection')?.classList.contains('hidden')) return;
+ const result = target === root ? null : await loadDashboardData(target);
+ if (actor===curAuth?.id && root===getRootMemberProfileId() && (target===root || result?.ok)) await loadManagedProfiles(root,result);
+}
+if(profileSignal)profileSignal.onmessage=event=>{
+ if(event.data!=='changed'||!curMem?.id)return;
+ managedChangePending=true;
+ invalidatePortalProfileDirectoryRead(true);
+ if(curMem.id!==getRootMemberProfileId())clearPortalExpandedHistory();
+ void refreshManagedChange();
+};
+document.addEventListener('visibilitychange',refreshManagedChange);
+function portalProfileSelectable(profile, pending = true) {
+ const status = String(profile?.status || '').trim().toLowerCase();
+ return !!profile?.id && (['정상','active','normal'].includes(status) || (pending && status === '승인대기'));
+}
 async function loadManagedProfiles(managerProfileId, loaded = null) {
 const switcher = document.getElementById('profileSwitcher');
 const menu = document.getElementById('profileListMenu');
@@ -13800,7 +13848,7 @@ menu.replaceChildren();
 setPortalProfileDirectoryStatus(retrying ? '프로필 목록 확인 중...' : '', true);
 request.promise = (async () => {
 try {
-const fields='id, name, member_type, join_category, rrn_display, birth_date';
+const fields='id, name, member_type, join_category, rrn_display, birth_date, status';
 // Only the root profile just returned by this dashboard load can replace the duplicate read.
 const freshRoot = loaded?.ok && loaded.actor === actor && loaded.revision === profileRevision
     && loaded.member === rootProfileId && rootContext === rootProfileId
@@ -13812,12 +13860,15 @@ const [{data:me,error:errMe},{data:subProfiles,error:errSub}]=await ERPReadDeadl
 ]),{timeoutMs:10000});
 if (!currentDirectory()) return {ok:false,stale:true};
 if (errMe) throw errMe;
-if (!me || String(me.id) !== rootProfileId) throw new Error('PROFILE_DIRECTORY_UNAVAILABLE');
+if (!portalProfileSelectable(me) || String(me.id) !== rootProfileId) throw new Error('PROFILE_DIRECTORY_UNAVAILABLE');
 if (errSub) throw errSub;
 if (!Array.isArray(subProfiles)) throw new Error('PROFILE_DIRECTORY_UNAVAILABLE');
 
-// 관리할 계정이 없으면 스위처 숨김 (여기에 걸리는지 확인 필요)
-if (subProfiles.length === 0) {
+const profiles = new Map([[rootProfileId,me]]);
+for (const p of subProfiles) {
+ if (portalProfileSelectable(p) && !profiles.has(String(p.id))) profiles.set(String(p.id),p);
+}
+if (profiles.size === 1) {
 switcher.classList.add('hidden');
 setPortalProfileDirectoryStatus('');
 return {ok:true};
@@ -13825,7 +13876,7 @@ return {ok:true};
 
 // (3) 리스트 만들기
 menu.innerHTML = '';
-const allProfiles = [me, ...subProfiles]; 
+const allProfiles = [...profiles.values()];
 
 allProfiles.forEach(p => {
 if(!p) return;
@@ -13884,7 +13935,7 @@ const currentSwitch = () => loaded?.ok === true && loaded.revision === portalPro
 if (!currentSwitch()) return;
 
 // 스위처 UI 다시 그리기 (Active 상태 변경을 위해)
-void loadManagedProfiles(getRootMemberProfileId() || (curAuth ? curAuth.id : null)).catch(()=>{});
+void loadManagedProfiles(getRootMemberProfileId() || (curAuth ? curAuth.id : null),loaded).catch(()=>{});
 showModal(`'${targetName}' 계정으로 전환되었습니다.\n이제 이 명의로 활동합니다.`);
 }
 // [추가] 삭제 함수
@@ -14215,6 +14266,7 @@ try {
 const { error } = await _supabase.rpc('answer_connect_request', {
 p_app_id: appId, p_decision: decision
 });
+if(!error && decision==='approve')signalManagedChange();
 if (!isCurrentIncomingConnectRequest(request)) return;
 if (error) throw error;
 await window.CoopDialog.alert(`${actionText}되었습니다.`);
@@ -14294,6 +14346,12 @@ if(formerMemberViewKey!==key){clearFormerMemberPortal();formerMemberViewKey=key;
 formerMemberViewRead?.abort();
 const controller=new AbortController();formerMemberViewRead=controller;
 const current=()=>isCurrent()&&formerMemberViewKey===key&&formerMemberViewRead===controller;
+++portalProfileLoadRevision;
+portalProfileLoadController?.abort();
+invalidatePortalProfileDirectoryRead(true);
+clearPortalExpandedHistory();
+clearStaleActiveProfile();
+renderPortalPendingApplications([]);
 showOnly('formerMemberSection');
 renderPortalApplicationWriteResult();
 const detail = document.getElementById('formerWorkflowDetail');
@@ -14386,7 +14444,7 @@ const destination = link.dataset.coopcoHref;
 const visible = !!(origin === location.origin && destination && member?.id && member === curMem &&
     curAuth?.id && member.auth_user_id === curAuth.id &&
     currentMemberCoopId && member.coop_id === currentMemberCoopId &&
-    (member.status === '정상' || member.status === 'active'));
+    portalProfileSelectable(member,false));
 if (visible) link.href = destination;
 else link.removeAttribute('href');
 banner.hidden = !visible;
