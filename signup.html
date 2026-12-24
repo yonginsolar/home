@@ -14,7 +14,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="shared/signup_public_reads_v103.js?v=1.0.3" integrity="sha384-C+W93v6wIta6HEOoIgq3SnEtB6EyupuqJIJlzPyHpES+8hfJOt9ZloNrgnZwEffm" crossorigin="anonymous"></script>
 <script src="shared/signup_draft_guard.js?v=1.0.1"></script>
 <script src="/shared/coop_signup_referral_v1.js?v=cf-6b91f23ca0c763ab1f8a0ad65f55b073" integrity="sha384-NpAiG9HJqjKsAbvPrfxZE4Fj1owZy0HqZcx+sPII2/VVy4PWf7PocVE7Ce9Uj4oW" defer crossorigin="anonymous"></script>
-<script src="/shared/number_input.js?v=cf-d59128de986f025267989eb4386a75e0" integrity="sha384-i0AEA4JvJcB4+y6Qyoqf07danMrHCIHQU10x5KMGWpk/2j4j9gmzGN0znFvGE7FN" crossorigin="anonymous" defer></script>
+<script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
@@ -294,7 +294,7 @@ if (window === window.top || location.hash !== '#erp-signup-preview') {
 <footer data-business-footer="compact" data-nosnippet hidden></footer>
 </div>
 
-<script src="/shared/public_signup_form_v1.js?v=cf-3d679cfde5c19cf7411b45bedadca08f" integrity="sha384-OFY8mf3hEQwMZWX7yxx9Kv0Eo6WfU+S47KBw/N9z9wq7NV3iB9dwf+5dF3km9LfR" ></script>
+<script src="/shared/public_signup_form_v1.js?v=cf-e21d595a64dc947f048949f2a390f1a2" integrity="sha384-i4lDNuzwuTPW9NGA+vln5IMkGjWpHWEvOiucYzV1hSV447K2e7AQpe4ZdEhLyoYt" ></script>
 
 <div id="successModal" class="center-modal">
 <div class="modal-content">
@@ -1283,6 +1283,7 @@ for(const id of ['alreadyMemberModal','failModal','successModal'])document.getEl
 
 
 async function validateBizNo() {
+if (['biz1','biz2','biz3'].some(id=>document.getElementById(id).validity.customError)) return;
 const task=beginSignupFieldCheck('biz',['biz1','biz2','biz3']);
 if(task.type!=='단체'||task.values.join('').length<10)return;
 const number=signupBusinessNumber(task.values);
@@ -2321,9 +2322,10 @@ let signupSubmissionEditRevision=0;
 for(const event of ['input','change'])document.getElementById('joinForm').addEventListener(event,()=>{++signupSubmissionEditRevision;});
 document.getElementById('joinForm').addEventListener('invalid',event=>{
  const id=event.target.id;
- const group=['rrn1','rrn2'].includes(id)?'rrn':['p1','p2','p3'].includes(id)?'phone':null;
- if (group && event.target.validity.customError) {
-  ++signupSubmissionEditRevision;invalidateSignupFieldChecks(group);resetMsg(group+'Msg');
+ const group=['rrn1','rrn2'].includes(id)?'rrn':['p1','p2','p3'].includes(id)?'phone':['biz1','biz2','biz3'].includes(id)?'biz':null;
+ if ((group || id==='accountNo') && event.target.validity.customError) {
+  ++signupSubmissionEditRevision;
+  if(group){invalidateSignupFieldChecks(group);resetMsg(group+'Msg');}
  }
 },true);
 function signupSubmissionFingerprint() {

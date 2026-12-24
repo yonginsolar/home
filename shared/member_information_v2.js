@@ -145,7 +145,7 @@
         const type = field === 'phone' ? 'tel' : 'text';
         const maximum = field === 'address' ? 500 : field === 'account_number' ? 30 : 100;
         return `<div class="mb-3"><label class="form-label fw-bold" for="member-information-${field}">${escape(labels[field])}</label>` +
-          `<input class="form-control" id="member-information-${field}" data-information-field="${field}" ${field === 'phone' ? 'data-phone' : ''} type="${type}" maxlength="${maximum}" ${digits ? 'inputmode="numeric"' : ''} autocomplete="off" required>` +
+          `<input class="form-control" id="member-information-${field}" data-information-field="${field}" ${field === 'phone' ? 'data-phone' : field === 'account_number' ? 'data-bank-account="8:30"' : field === 'business_number' ? 'data-business-number="digits"' : ''} type="${type}" maxlength="${maximum}" ${digits ? 'inputmode="numeric"' : ''} autocomplete="off" required>` +
           (field === 'account_number' ? '<div class="form-text">계좌번호를 숫자로 입력해 주세요.</div>' : '') + '</div>';
       }).join('');
       element('memberInformationFields').querySelectorAll('[data-information-field]').forEach(input => { input.value = state.values[input.dataset.informationField] || ''; });

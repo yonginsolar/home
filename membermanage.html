@@ -10,7 +10,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
 <meta charset="utf-8">
 <script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_footer_v1.js?v=cf-459e3fe156c2baff645536443e12f55a" integrity="sha384-Lb+FuWwZiIFYSZkCsXHWXaw3dt9D6ZLwBe4zxEpFHYQtnH5YtjgpVZJ7VEe3uv4P" crossorigin="anonymous"></script>
-<script defer src="/shared/number_input.js?v=cf-d59128de986f025267989eb4386a75e0" integrity="sha384-i0AEA4JvJcB4+y6Qyoqf07danMrHCIHQU10x5KMGWpk/2j4j9gmzGN0znFvGE7FN" crossorigin="anonymous" defer></script>
+<script defer src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
 <script defer src="/shared/portal_login_ready_v3.js?v=cf-20bd902b62807d051263fc0a1de945cb" integrity="sha384-KdHu+xUFqqjFdYxb5dEfT3btosHHF/LVnkkKSs9MpfAvxkX/Rx8N7AwMLwaBstjg" crossorigin="anonymous"></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script>console.log('[Version] ui.20261013.1 | membermanage.html');</script>
@@ -27,7 +27,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram.js?v=cf-193e2e682703230be3e54941eeb065c5" integrity="sha384-s+omZ1SQJsPFxcDp5tWFRLEyJWADIkdzfMChygnEDv+DTAV3SlrWCRzDxWL4TSQI" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information_v2.js?v=cf-0c8f788477652cc907a86d27f2e52a51" integrity="sha384-LiH2PDCouHQfWkSuLQc2ltegOFrihLzzawXgIY6R/W26d2IhaxqlMgkGe7Ax5Dnd" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information_v2.js?v=cf-3fc2b82ee8b0cad359abad2a8438f0b4" integrity="sha384-i7dUWWrkdAZ31nUyuT2f8KXsMCQjd+GK1h8nTn/oJnONiSE3NmJs6H1GupjnVOlJ" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopBankChoices" src="shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopApplicationNotice" src="shared/application_retention_notice.js?v=1.1.0" integrity="sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d" crossorigin="anonymous"></script>
   <script data-group="photos" data-export="CoopPublicImageIndex" src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
@@ -1963,7 +1963,7 @@ NO. <span id="infoMemberId">-</span>
 <label class="small text-muted">사업자(고유)번호</label>
 <div id="viewBizNoBox" class="fw-bold p-1 border-bottom" style="min-height: 30px;">-</div>
 
-<input type="text" id="editBizNo" class="readonly-text" style="display:none;" maxlength="12" placeholder="숫자만 입력 (10자리)" oninput="handleBizNoInput(this)">
+<input type="text" id="editBizNo" data-business-number class="readonly-text" style="display:none;" maxlength="12" placeholder="숫자만 입력 (10자리)" oninput="handleBizNoInput(this)">
 <small id="bizNoError" class="text-danger fw-bold x-small hidden" style="display:none;">
 <i class="bi bi-exclamation-circle"></i> 유효하지 않은 사업자(고유)번호입니다.
 </small>
@@ -2029,7 +2029,7 @@ NO. <span id="infoMemberId">-</span>
 <input type="text" id="editBankName" class="readonly-text" placeholder="은행명" readonly>
 </div>
 <div class="col-8">
-<input type="text" id="editAccountNo" class="readonly-text" placeholder="계좌번호" readonly oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+<input type="text" id="editAccountNo" data-bank-account="8:30" class="readonly-text" placeholder="계좌번호" readonly oninput="this.value = this.value.replace(/[^0-9]/g, '')">
 </div>
 <div class="col-12">
 <input type="text" id="editHolder" class="readonly-text" placeholder="예금주" readonly>
@@ -2566,7 +2566,7 @@ placeholder="010-0000-0000" maxlength="13"> </div>
 <input type="text" id="newFamBank" class="form-control form-control-sm" placeholder="은행명">
 </div>
 <div class="col-8">
-<input type="text" id="newFamAcc" class="form-control form-control-sm" placeholder="계좌번호 (-없이)">
+<input type="text" id="newFamAcc" data-bank-account="6:30" class="form-control form-control-sm" placeholder="계좌번호 (-없이)">
 </div>
 </div>
 <div class="form-text x-small text-secondary">미성년 자녀 본인 명의 계좌를 입력해주세요. 자녀 명의 계좌가 없으면 사무국에 문의해주세요.</div>
@@ -11034,7 +11034,7 @@ if (refresh && isCurrentPortalProfileEditor(state)) void reloadDashboard().catch
 async function saveProfile() {
 const editState = portalProfileEditor;
 if (portalProfileSaving || !isCurrentPortalProfileEditor(editState) || !editState.editing) return;
-if (!ERPNumberInput.reportContacts('editPhone')) return;
+if (!ERPNumberInput.reportContacts('editPhone', 'editAccountNo', curMem?.member_type === '단체' ? 'editBizNo' : null)) return;
 let receipt;
 try { receipt=await memberProfileReceipt(editState); }
 catch (_) { if(isCurrentPortalProfileEditor(editState)&&editState.editing)showModal('저장 기능을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');return; }
@@ -11157,6 +11157,7 @@ if (ownsValidationFeedback()) showLoading(false);
 if (!currentValidation()) return;
 showConfirmModal('정보를 수정하시겠습니까?', async function() {
 if (portalProfileSaving || !currentValidation()) return;
+if (!ERPNumberInput.reportContacts('editPhone', 'editAccountNo', isGroup ? 'editBizNo' : null)) return;
 if (JSON.stringify(portalProfileSnapshot()) !== JSON.stringify(submitted)) return showModal('입력 내용이 바뀌었습니다. 다시 저장해 주세요.');
 const patch=portalProfilePatch(submitted,editState.baseline,{
     phone,address:fullAddr,bank_name:bank,account_number:accNo,account_holder:holder,
@@ -12712,7 +12713,7 @@ btns[1].classList.add('active');
 
 // [수정] 1차 검증 및 동의서 모달 호출
 async function submitNewChild() {
-if (!ERPNumberInput.reportContacts('newFamRrn1', 'newFamRrn2')) return;
+if (!ERPNumberInput.reportContacts('newFamRrn1', 'newFamRrn2', 'newFamAcc')) return;
 const prepare = async request => {
 const draftOwner = familyRegistrationOwner, draftRevision = familyRegistrationRevision;
 if (!draftOwner || draftOwner !== getFamilyRegistrationOwner()) return;

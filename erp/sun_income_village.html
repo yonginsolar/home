@@ -3,6 +3,7 @@
 <!-- Version: v3.4.5 | Change: 2026-10-07 - Period-specific village fee confirmation. -->
 <html lang="ko">
 <head>
+<script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
@@ -74,7 +75,7 @@
       <div class="form-grid">
         <label class="field full"><span>마을조합 이름</span><input name="coop_name" required maxlength="120" placeholder="예: ○○리 햇빛협동조합"></label>
         <label class="field full"><span>주소</span><input name="address" maxlength="300" placeholder="마을 또는 사무소 주소"></label>
-        <label class="field"><span>사업자등록번호</span><input name="biz_num" maxlength="30" autocomplete="off" placeholder="있는 경우 입력"></label>
+        <label class="field"><span>사업자등록번호</span><input name="biz_num" data-business-number maxlength="30" autocomplete="off" placeholder="있는 경우 입력"></label>
         <label class="field"><span>발전소 설비용량(kW)</span><input name="plant_capacity_kw" type="number" min="0" step="0.001" inputmode="decimal" placeholder="있는 경우 입력"></label>
       </div>
       <p id="createError" class="error" hidden></p>

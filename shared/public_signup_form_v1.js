@@ -111,13 +111,13 @@ onblur="validateCorpNo()">
 <input type="hidden" id="finalCorpNo">
 
 <div id="box-biz" class="d-flex gap-2 align-items-center" style="display:none;">
-<input type="text" id="biz1" maxlength="3" class="form-control text-center" placeholder="3자리"
+<input type="text" id="biz1" data-business-parts="biz1 biz2 biz3" maxlength="3" class="form-control text-center" placeholder="3자리"
 oninput="onlyNum(this); autoMove(this,'biz2',3); resetSignupBizValidationState(); clearFieldWarning(this);">
 <span>-</span>
-<input type="text" id="biz2" maxlength="2" class="form-control text-center" placeholder="2자리"
+<input type="text" id="biz2" data-business-parts="biz1 biz2 biz3" maxlength="2" class="form-control text-center" placeholder="2자리"
 oninput="onlyNum(this); autoMove(this,'biz3',2); resetSignupBizValidationState(); clearFieldWarning(this);">
 <span>-</span>
-<input type="text" id="biz3" maxlength="5" class="form-control text-center" placeholder="5자리"
+<input type="text" id="biz3" data-business-parts="biz1 biz2 biz3" maxlength="5" class="form-control text-center" placeholder="5자리"
 oninput="onlyNum(this); resetSignupBizValidationState(); clearFieldWarning(this);"
 onblur="validateBizNo()">
 </div>
@@ -196,7 +196,7 @@ onblur="checkPhoneDuplicateServer()">
 </select>
 <input type="text" id="bankDirectInput" class="form-control mb-2" placeholder="은행명 입력" style="display:none;" oninput="clearFieldWarning(this)">
 
-<input type="text" id="accountNo" class="form-control mb-2" placeholder="계좌번호 (-없이 숫자만)" required
+<input type="text" id="accountNo" data-bank-account="6:30" class="form-control mb-2" placeholder="계좌번호 (-없이 숫자만)" required
 oninput="onlyNum(this); clearFieldWarning(this)">
 <input type="text" id="accountHolder" class="form-control" placeholder="예금주" required
 oninput="clearFieldWarning(this)">

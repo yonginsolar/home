@@ -30,10 +30,10 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
   });
   </script>
 <meta charset="utf-8">
-<script src="../shared/member_information_v2.js?v=cf-0c8f788477652cc907a86d27f2e52a51" integrity="sha384-LiH2PDCouHQfWkSuLQc2ltegOFrihLzzawXgIY6R/W26d2IhaxqlMgkGe7Ax5Dnd" crossorigin="anonymous"></script>
+<script src="../shared/member_information_v2.js?v=cf-3fc2b82ee8b0cad359abad2a8438f0b4" integrity="sha384-i7dUWWrkdAZ31nUyuT2f8KXsMCQjd+GK1h8nTn/oJnONiSE3NmJs6H1GupjnVOlJ" crossorigin="anonymous"></script>
 <script defer src="../shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
 <script src="../shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-<script src="/shared/number_input.js?v=cf-d59128de986f025267989eb4386a75e0" integrity="sha384-i0AEA4JvJcB4+y6Qyoqf07danMrHCIHQU10x5KMGWpk/2j4j9gmzGN0znFvGE7FN" crossorigin="anonymous"></script>
+<script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous"></script>
 <script src="member_information_admin.js?v=cf-e76c872e8a99cf4db220f4a52df3f60b" integrity="sha384-Wa2IAkriVloXQNzKXfMBSxFZXeuFoQ1N7HqYDhnVkITRKlNqYVZHaraipfTijOaP" crossorigin="anonymous"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -76,7 +76,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 <script src="/badges.js?v=20260331_01"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-9acfdd8b7ad802a074185406973a0bef" as="script" fetchpriority="high" integrity="sha384-rYVRoZKdpVkD86d/X1FvyGRhNEmx1qL45rBMTmu+KsehNHPdxbXBrG/rkUBQqsHW" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-73ff63e5e1a0dc008fbc992540d62053" as="script" fetchpriority="high" integrity="sha384-C0J3d2DDcpUz3TqlyyAciulC1biCLvmIsse+IUj3opvKcWPGPT13FLJC7mdKFEY+" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -1166,7 +1166,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 <div class="col-md-4"><label class="form-label small fw-bold" for="member-org-public-phone">홈페이지 공개 전화번호</label><input data-phone type="tel" class="form-control" id="member-org-public-phone" maxlength="40"></div>
 <div class="col-md-8"><label class="form-label small fw-bold" for="member-join-headline">가입신청서 상단 문구 (선택)</label><input class="form-control" maxlength="80" id="member-join-headline" placeholder="비워두면 조합명으로 표시"></div>
             <div class="col-md-7"><label class="form-label small fw-bold" for="member-org-email">이메일</label><input type="email" class="form-control" id="member-org-email" maxlength="160"></div>
-            <div class="col-md-5"><label class="form-label small fw-bold" for="member-org-business-number">사업자등록번호</label><input type="text" class="form-control" id="member-org-business-number" maxlength="30" inputmode="numeric"></div>
+            <div class="col-md-5"><label class="form-label small fw-bold" for="member-org-business-number">사업자등록번호</label><input type="text" class="form-control" id="member-org-business-number" data-business-number maxlength="30" inputmode="numeric"></div>
             <div class="col-12">
               <label class="form-label small fw-bold" for="member-org-logo-file">가로형 로고</label>
               <input type="file" class="form-control" id="member-org-logo-file" accept="image/png,image/jpeg,image/webp" onchange="previewMemberOrgLogo()">
@@ -1210,7 +1210,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
           <h6 class="fw-bold mb-3">🏦 출자금 입금 안내</h6>
           <div class="row g-3">
             <div class="col-md-3"><label class="form-label small fw-bold" for="member-org-deposit-bank">은행</label><input type="text" class="form-control" id="member-org-deposit-bank" maxlength="80"></div>
-            <div class="col-md-5"><label class="form-label small fw-bold" for="member-org-deposit-account">계좌번호</label><input type="text" class="form-control" id="member-org-deposit-account" maxlength="100" inputmode="numeric"></div>
+            <div class="col-md-5"><label class="form-label small fw-bold" for="member-org-deposit-account">계좌번호</label><input type="text" class="form-control" id="member-org-deposit-account" data-bank-account="6:100" data-keep-separators maxlength="100" inputmode="numeric"></div>
             <div class="col-md-4"><label class="form-label small fw-bold" for="member-org-deposit-holder">예금주</label><input type="text" class="form-control" id="member-org-deposit-holder" maxlength="80"></div>
           </div>
         </section>
@@ -3191,7 +3191,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 </div>
 <div class="row g-2">
 <div class="col-md-6 mb-3"><label class="form-label small">담당자 연락처</label><input data-phone type="text" id="create-group-phone" class="form-control" maxlength="13"></div>
-<div class="col-md-6 mb-3"><label class="form-label small">사업자번호</label><input type="text" id="create-group-biz-num" class="form-control" placeholder="000-00-00000" maxlength="12" oninput="autoHyphen(this)" aria-describedby="create-group-biz-num-withholding"><small id="create-group-biz-num-withholding" class="form-text" aria-live="polite"></small></div>
+<div class="col-md-6 mb-3"><label class="form-label small">사업자번호</label><input type="text" id="create-group-biz-num" data-business-number class="form-control" placeholder="000-00-00000" maxlength="12" oninput="autoHyphen(this)" aria-describedby="create-group-biz-num-withholding"><small id="create-group-biz-num-withholding" class="form-text" aria-live="polite"></small></div>
 </div>
 <div class="row g-2">
 <div class="col-md-6 mb-3"><label class="form-label small">법인번호(선택)</label><input type="text" id="create-group-corp-num" class="form-control" placeholder="000000-0000000" maxlength="14" oninput="autoHyphen(this)"></div>
@@ -4650,7 +4650,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
                     </div>
                     <div class="col-6">
                         <label for="md-biz-num" class="form-label small fw-bold text-muted">사업자(고유)번호</label>
-                        <input type="text" id="md-biz-num" class="form-control" placeholder="000-00-00000" maxlength="12" oninput="autoHyphen(this)" aria-describedby="md-biz-num-withholding" disabled>
+                        <input type="text" id="md-biz-num" data-business-number class="form-control" placeholder="000-00-00000" maxlength="12" oninput="autoHyphen(this)" aria-describedby="md-biz-num-withholding" disabled>
                         <small id="md-biz-num-withholding" class="form-text" aria-live="polite"></small>
                     </div>
                 </div>
@@ -4753,7 +4753,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
                     <label class="small text-muted" for="md-bank-account">계좌번호</label>
                     <small class="text-success ms-2" id="md-bank-entered" hidden></small>
                     <div class="input-group input-group-sm">
-                        <input type="text" id="md-bank-account" class="form-control" placeholder="숫자만 입력">
+                        <input type="text" id="md-bank-account" data-bank-account="8:30" class="form-control" placeholder="숫자만 입력">
                     </div>
                 </div>
                 <div class="col-md-2 text-end pt-3" id="member-detail-sns-status-column">
@@ -5313,7 +5313,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-34c5c28cd44bbc5347a59ece568238f5" integrity="sha384-/zPY61V8mVpptAuwTjg4WS7hArpBDEp/bje9MBS8ikuH37A4CNomkXj1qK4COwmZ" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v12.js?v=cf-9acfdd8b7ad802a074185406973a0bef" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-rYVRoZKdpVkD86d/X1FvyGRhNEmx1qL45rBMTmu+KsehNHPdxbXBrG/rkUBQqsHW" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v12.js?v=cf-73ff63e5e1a0dc008fbc992540d62053" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-C0J3d2DDcpUz3TqlyyAciulC1biCLvmIsse+IUj3opvKcWPGPT13FLJC7mdKFEY+" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

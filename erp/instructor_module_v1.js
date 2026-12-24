@@ -196,7 +196,7 @@
    const [agreed,agreement]=check('서면·대면 동의를 확인했습니다.');
    const bank=input('bank_name'),holder=input('account_holder'),account=input('account_number'),rrn=input('rrn','','password'),confirmed=input('consent_confirmed_on',today,'date');
    bank.dataset.informationField='bank_name';bank.maxLength=50;holder.maxLength=100;account.maxLength=30;confirmed.max=today;
-   account.inputMode=rrn.inputMode='numeric';rrn.dataset.rrn='';rrn.maxLength=14;rrn.autocomplete='new-password';
+   account.dataset.bankAccount='6:24';account.inputMode=rrn.inputMode='numeric';rrn.dataset.rrn='';rrn.maxLength=14;rrn.autocomplete='new-password';
    for(const el of [bank,holder,account,rrn,phone,email])el.dataset.private='';
    const payments=div('ih-box',div('ih-grid',label('은행',bank),label('예금주',holder),label('계좌번호',account),label('주민등록번호',rrn),label('동의 확인일',confirmed)),agreement);
    payments.hidden=true;
@@ -208,7 +208,7 @@
    add.onchange=toggle;
    const save=primary('저장',async()=>{
     const digits=x=>ERPNumberInput.raw(x.value).replaceAll('-','');
-    if (!ERPNumberInput.reportContacts(phone, add.checked && caps.finance ? rrn : null)) return;
+    if (!ERPNumberInput.reportContacts(phone, add.checked && caps.finance ? account : null, add.checked && caps.finance ? rrn : null)) return;
     const specialty_tags=tags.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
     const phoneNum=digits(phone);
     if(!name.value.trim()||phoneNum&&!/^0\d{8,10}$/.test(phoneNum)||!email.checkValidity())return warn('강사명과 연락처를 확인해 주세요.');

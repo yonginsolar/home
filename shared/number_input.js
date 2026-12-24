@@ -33,7 +33,9 @@
   // and extension labels instead of dropping their characters or truncating them.
   const contactSelector = 'input[data-phone],input[data-rrn]';
   const partsSelector = 'input[data-number-parts]';
-  const contactFields = contactSelector + ',' + partsSelector;
+  // Account limits belong to the individual workflow. Never apply amount or phone formatting.
+  const identifierSelector = 'input[data-bank-account],input[data-business-number],input[data-business-parts]';
+  const contactFields = [contactSelector, partsSelector, identifierSelector].join(',');
   const allInputs = [selector, contactFields].join(',');
   function phone(value) {
     const text = String(value ?? '').trim();
@@ -64,7 +66,7 @@
     if (!el.matches?.(contactFields)) return init(el);
     if (contacts.has(el)) return;
     contacts.add(el);
-    if (el.matches(partsSelector)) {
+    if (!el.matches(contactSelector)) {
       Object.defineProperty(el,'value',{configurable:true, get(){return nativeValue.get.call(this);},
         set(value){clearContactError(this);nativeValue.set.call(this,value);}});
       return;
@@ -96,7 +98,10 @@
   function rejectContact(el) {
     const rrnField = el.hasAttribute('data-rrn') || el.dataset.numberParts?.split(' ').length === 2;
     rejectedContacts.add(el);
-    el.setCustomValidity((rrnField ? '주민등록번호' : '전화번호') + ' 형식과 자릿수를 확인해 다시 입력해 주세요.');
+    const label = el.hasAttribute('data-bank-account') ? '계좌번호' :
+      el.matches('[data-business-number],[data-business-parts]') ? '사업자등록번호' :
+      rrnField ? '주민등록번호' : '전화번호';
+    el.setCustomValidity(label + ' 형식과 자릿수를 확인해 다시 입력해 주세요.');
     el.reportValidity();
   }
   function reportContacts(...controls) {
@@ -109,10 +114,10 @@
     return true;
   }
   function partsOf(el) {
-    const ids = el.dataset.numberParts;
+    const ids = el.dataset.businessParts || el.dataset.numberParts;
     const parts = ids.split(' ').map(id => el.ownerDocument.getElementById(id));
     return parts.includes(el) && new Set(parts).size === parts.length &&
-      parts.every(x => x?.dataset.numberParts === ids && x.form === el.form &&
+      parts.every(x => x?.dataset[el.dataset.businessParts ? 'businessParts' : 'numberParts'] === ids && x.form === el.form &&
         !x.matches(':disabled') && !x.readOnly) ? parts : [];
   }
   function phoneParts(text) {
@@ -148,12 +153,47 @@
     el.setRangeText(text,el.selectionStart,el.selectionEnd,'end');
     notifyEdit(el);
   }
+  const businessParts = value => /^(\d{3})(\d{2})(\d{5})$/.exec(value)?.slice(1) ||
+    /^(\d{3})([- ])(\d{2})\2(\d{5})$/.exec(value)?.filter((_,i) => i === 1 || i === 3 || i === 4);
+  function pasteIdentifier(el, text) {
+    // Check the whole replacement before touching any field (including maxlength).
+    if (el.hasAttribute('data-business-parts')) {
+      const fields = partsOf(el);
+      if (fields.length !== 3) return rejectContact(el);
+      const values = businessParts(text);
+      if (values) {
+        if (!values.every((v,i) => fits(fields[i],v))) return rejectContact(el);
+        fields.forEach((field,i) => {field.value = values[i];});
+        fields.forEach(notifyEdit);
+        const last = fields[2];
+        last.focus();last.setSelectionRange(last.value.length,last.value.length);
+        return;
+      }
+      const next = editedText(el,text);
+      if (!/^\d+$/.test(next) || next.length !== [3,2,5][fields.indexOf(el)] || !fits(el,next)) return rejectContact(el);
+    } else {
+      const next = editedText(el,text);
+      if (el.hasAttribute('data-bank-account')) {
+        const [min,max] = el.dataset.bankAccount.split(':').map(Number);
+        const count = next.replace(/[ -]/g,'').length;
+        if (!/^\d+(?:[- ]\d+)*$/.test(next) || !(min <= count && count <= max)) return rejectContact(el);
+        if (!el.hasAttribute('data-keep-separators')) text = text.replace(/[ -]/g,'');
+      } else {
+        if (!businessParts(next)) return rejectContact(el);
+        if (el.dataset.businessNumber === 'digits') text = text.replace(/[ -]/g,'');
+      }
+      if (!fits(el,editedText(el,text))) return rejectContact(el);
+    }
+    el.setRangeText(text,el.selectionStart,el.selectionEnd,'end');
+    notifyEdit(el);
+  }
   function pasteContact(event,el,data) {
     if (!event.cancelable) return;
     event.preventDefault();
     bind(el);
     const text = typeof data === 'string' ? data.trim() : '';
     if (!text || el.selectionStart == null) return rejectContact(el);
+    if (el.matches(identifierSelector)) return pasteIdentifier(el,text);
     if (el.matches(partsSelector)) return pasteParts(el,text);
     const inserted = el.hasAttribute('data-phone') ? text.replaceAll('.', '-') : text;
     const next = editedText(el,inserted);

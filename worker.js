@@ -829,6 +829,11 @@ async function routeRequest(request,env,ctx){
   if(['GET','HEAD'].includes(request.method)){
     const version=url.searchParams.get('v');
     const retainedEditor={
+      '/shared/number_input.js?cf-d59128de986f025267989eb4386a75e0':'/shared/number_input_20261224_legacy.js',
+      '/erp/instructor_module_v1.js?cf-7224fe866f2eb9a38ecf1a5bfeafe544':'/erp/instructor_module_v1_20261224_legacy.js',
+      '/erp/coop_certificate_setup.js?20261110-write-lock':'/erp/coop_certificate_setup_20261224_legacy.js',
+      '/shared/member_information_v2.js?cf-41cc9cf772283bee9c821a3ccd21c583':'/shared/member_information_v2_20261224_legacy.js',
+      '/shared/public_signup_form_v1.js?cf-3d679cfde5c19cf7411b45bedadca08f':'/shared/public_signup_form_v1_20261224_legacy.js',
       '/erp/instructor_module_v1.js?cf-4f3c93a7b3448d61dad2ca2291039428':'/erp/instructor_module_v1_20261223_legacy.js',
       '/erp/admin_member_site_platform_v12.js?cf-46414b3c0c8379bba92c3eb9531a5d2f':'/erp/admin_member_site_platform_v12_20261223_legacy.js',
       '/shared/number_input.js?1':'/shared/number_input_20261216_legacy.js',
