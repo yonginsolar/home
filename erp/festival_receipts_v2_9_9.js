@@ -1403,15 +1403,21 @@
     renderSales();
   }
 
-  async function loadInventoryBase(preserveEdits = false) {
-    const identity = identityRevision;
+  let inventoryReadVersion=0, queueRead=null;
+  async function loadInventoryBase(preserveEdits = false, queueOnly = false) {
+    const identity = identityRevision,version=++inventoryReadVersion;
     const isCurrent = beginRead();
     const [nextInventory, nextExtraPayments, nextPurchases] = await Promise.all([
       rpc('bootstrap'),
-      extraPaymentRpc('list'),
+      queueOnly ? extraPaymentContext : extraPaymentRpc('list'),
       purchaseReceiptRpc('list')
     ]);
     if (identity !== identityRevision || (preserveEdits && (!isCurrent() || hasInlineEditor()))) return;
+    if(queueOnly){
+      if(version!==inventoryReadVersion||document.hidden||window.frameElement?.hidden||
+         $('festival-inventory-view').hidden||operationBusy||eventBusy||!tabsReady)return;
+      if(!Array.isArray(nextInventory?.items)||!Array.isArray(nextPurchases?.items))throw Error('INVENTORY_UNAVAILABLE');
+    }
     inventory = nextInventory; extraPaymentContext = nextExtraPayments; purchaseReceiptContext = nextPurchases;
     const receivingIds = new Set((purchaseReceiptContext.items || []).filter((row) => row.received_quantity === 0).map((row) => row.id));
     inventory.movements = (inventory.movements || []).filter((row) => !receivingIds.has(row.id));
@@ -1782,16 +1788,23 @@
               id: item.id,
               ...(selectedSaleId ? { sale_id: selectedSaleId } : {})
             });
-            if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'festival');
-            applySaleAdjustment(result);
+            if(revision!==scopeRevision||!tabsReady)return;
+            if(result?.saved!==true)throw Error('FESTIVAL_RECORDS_CHANGED');
+            const already=wasIssued?result.already_pending===true:result.already_issued===true;
+            if(!already&&window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'festival');
+            if(!already)applySaleAdjustment(result);
             item.issued_at = wasIssued ? null : new Date().toISOString();
             renderReceipts();
-            $('adminStatus').textContent = wasIssued
-              ? '미처리 상태와 연결 매출의 현금영수증 구분을 함께 되돌렸습니다.'
+            $('adminStatus').textContent = already
+              ? (wasIssued?'이미 미처리 상태입니다.':'이미 발급 완료로 처리되었습니다.')
+              : wasIssued ? '미처리 상태와 연결 매출의 현금영수증 구분을 함께 되돌렸습니다.'
               : `발급 완료로 저장했습니다. 위 매출도 발급 ${Number(result?.receipt_issued_count || 0).toLocaleString('ko-KR')}건으로 바뀌었고 회계 증빙 메모도 함께 정리했습니다.`;
-            await loadInventory();
-            await loadEventContext(selectedEventId);
-            await ensurePanel('receiptsPanel');
+            // Only the receipt and its sale change; discard the old sale page.
+            loadedPanels.delete('salesPanel');
+            pendingPanels.get('salesPanel')?.controller.abort();
+            pendingPanels.delete('salesPanel');
+            $('salesPanel').removeAttribute('aria-busy');
+            if(activePanelId()==='receiptsPanel')await ensurePanel('receiptsPanel',true);
           } catch (error) {
             $('adminStatus').textContent = readableError(error);
             no.disabled = false;
@@ -1826,6 +1839,25 @@
     if ($('adminStatus').textContent === '접수된 신청이 없습니다.') $('adminStatus').textContent = '';
     return true;
   }
+
+  document.addEventListener('erp:workspace-queue-return',async()=>{
+    if(!tabsReady||!taskUserId||document.hidden||window.frameElement?.hidden||operationBusy||
+       eventBusy||receiptBusy||queueRead||incomeController?.isBusy()||workspaceTools?.isBusy()||
+       hasInlineEditor()||document.querySelector('dialog[open]'))return;
+    const current=beginRead();
+    try{
+      if(!$('festival-inventory-view').hidden){
+        if(hasFestivalAreaDraft()||saleDraftChanged()||workspaceTools?.hasUnsavedSettings())return;
+        queueRead=loadInventoryBase(true,true);
+      }else if(!$('festival-sales-view').hidden&&selectedEventId){
+        if(activePanelId()==='receiptsPanel')queueRead=reloadReceipts();
+        else if(!$('festivalIncomeRoot').hidden&&!$('festivalIncomeRoot').querySelector('[aria-busy="true"]'))
+          queueRead=incomeController.refresh();
+      }
+      await queueRead;
+    }catch(error){if(current())setOperationStatus(readableError(error),true);}
+    finally{queueRead=null;}
+  });
 
   async function reloadReceipts() {
     if (receiptBusy || eventBusy) return;

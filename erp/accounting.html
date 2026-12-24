@@ -3191,6 +3191,11 @@ async function showInstructorRegistry(options) {
   if(options.current()){options.onClose?.();alert('강사 화면을 열 수 없습니다. 다시 확인해 주세요.');}
  }
 }
+document.addEventListener('erp:workspace-queue-return',()=>{
+    if(accountingTaxController&&!document.hidden&&!window.frameElement?.hidden&&
+       document.getElementById('tabTaxes')?.classList.contains('active')&&!document.querySelector('dialog[open],.modal.show'))
+        void openAccountingTaxTasks();
+});
 async function openAccountingTaxTasks() {
     if (!accountingDataAuthorized || !myInfo?.coop_id || (!canPerform('accounting.view') && !canPerform('accounting.edit'))) return;
     if (accountingTaxController) return accountingTaxController.open();

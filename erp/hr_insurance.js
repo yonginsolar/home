@@ -398,6 +398,10 @@
   else if(insuranceFirstReadPending)void loadInsurancePageList();
  };
  document.addEventListener('visibilitychange',onVisibility);
+ document.addEventListener('erp:workspace-queue-return',()=>{
+  if(insuranceVisible()&&!state.busy&&!insuranceNavBusy&&!insuranceDocumentRead&&!$('statusDialog').open)
+   void refreshInsuranceList();
+ });
  if(window.frameElement)new MutationObserver(onVisibility)
   .observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
  $('app').classList.remove('hidden');message('직원과 서류를 선택해 주세요.');

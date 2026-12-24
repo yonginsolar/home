@@ -510,6 +510,7 @@
     if(recovered){
       window.ErpWorkspace.refreshMenuContext?.();
       if(activeEntry.route==='/erp/'&&!activeEntry.frame.hidden)notifyLifecycle(activeEntry,'erp:workspace-scope-confirmed');
+      else if(activeEntry.resumeQueue) resumeQueue(activeEntry);
     }
     return true;
   }
@@ -542,23 +543,55 @@
   }
   // The top window receives OS focus changes. Never leave a retained child's
   // closures attached to the shell after a frame is recycled.
+  // Other operators do not share this user's task channel. Ask only a
+  // visible queue to re-read on a real return, after the access check.
+  function resumeQueue(entry) {
+    if(!entry||entry.route==='/erp/'||entry!==activeEntry||!ready||leaving||document.hidden||
+       requested||entry.frame.hidden||entry.errorDocument||window.ExpoRuntimeBridge)return;
+    entry.resumeQueue=true;
+    if(!activeLease()||entry.resumeFrame)return;
+    const doc=entry.frame.contentDocument;
+    entry.resumeFrame=requestAnimationFrame(()=>{
+      entry.resumeFrame=null;
+      if(!entry.resumeQueue||!activeLease()||!ready||leaving||entry!==activeEntry||
+         requested||entry.frame.hidden||entry.frame.contentDocument!==doc)return;
+      // A child can receive visibilitychange after its parent.
+      if(doc?.hidden){
+        if(!waitingForQueue.has(doc)){
+          waitingForQueue.add(doc);
+          doc.addEventListener('visibilitychange',()=>{
+            waitingForQueue.delete(doc);
+            if(entry.resumeQueue&&entry.frame.contentDocument===doc)resumeQueue(entry);
+          },{once:true});
+        }
+        return;
+      }
+      entry.resumeQueue=false;
+      notifyLifecycle(entry,'erp:workspace-queue-return');
+    });
+  }
+  const waitingForQueue=new WeakSet();
   let unfocusedHome=null;
   window.addEventListener('blur',()=>{
     unfocusedHome=null;
-    if(!ready||leaving||document.hidden||document.hasFocus()||activeEntry?.route!=='/erp/'||activeEntry.frame.hidden)return;
+    if(!ready||leaving||document.hidden||document.hasFocus()||!activeEntry||activeEntry.frame.hidden)return;
     unfocusedHome=activeEntry;
-    notifyLifecycle(activeEntry,'erp:workspace-home-away');
+    if(activeEntry.route==='/erp/')notifyLifecycle(activeEntry,'erp:workspace-home-away');
   });
   window.addEventListener('focus',()=>{
     const entry=unfocusedHome;unfocusedHome=null;
     if(!entry||entry!==activeEntry||!ready||leaving||scopeSuspended||document.hidden||entry.frame.hidden)return;
+    if(entry.route!=='/erp/')resumeQueue(entry);
     if(!policy.fresh(accessLease,userId,accessCoop,sessionEpoch))recheckVisibleLease(true);
-    else notifyLifecycle(entry,'erp:workspace-home-return');
+    else if(entry.route==='/erp/')notifyLifecycle(entry,'erp:workspace-home-return');
   });
   document.addEventListener('visibilitychange',()=>{
     unfocusedHome=null;
-    if(document.hidden){clearPrefetch();}
-    else if(checkOnShow||(!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)))recheckVisibleLease(!scopeSuspended);
+    if(document.hidden){
+      clearPrefetch();
+      if(ready&&activeEntry&&activeEntry.route!=='/erp/'&&!activeEntry.frame.hidden)activeEntry.resumeQueue=true;
+    } else if(checkOnShow||(!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)))recheckVisibleLease(!scopeSuspended);
+    else if(activeEntry?.resumeQueue)resumeQueue(activeEntry);
   });
   window.addEventListener('pagehide',event=>{
     if(event.persisted&&ready&&!leaving&&!window.ExpoRuntimeBridge){
@@ -1017,6 +1050,7 @@
           attachDocument(frame.contentDocument,cached);
           frame.inert=false;
           if(cached.route==='/erp/')window.ErpWorkspace.refreshMenuContext?.(true);
+          cached.resumeQueue=false;
           notifyLifecycle(cached,'erp:workspace-activated');
           if (canRevealBeforeRead&&(cached.route==='/erp/'||!warm||cached.refreshAt==null||Date.now()-cached.refreshAt>5000)) {
             cached.refreshAt=Date.now();
@@ -1026,7 +1060,7 @@
               if(ticket===transition&&cause?.message==='ERP_TASK_ACCESS_DENIED')
                 killProtectedWorkspace('접근 권한을 다시 확인해 주세요.');
             });
-          }
+          } else if(canRevealBeforeRead&&!context.routeChanged)resumeQueue(cached);
         } catch (failure) {
           if (interrupted()) return;
           if (['ERP_TASK_ACCESS_DENIED','ERP_ACCESS_REVOKED','ERP_LOGIN_REQUIRED'].includes(failure?.message)) {
@@ -1164,6 +1198,7 @@
     if (next && (next === requested || (next === current && !requested))) {
       if(next==='/erp/'&&!feature&&!requested&&activeEntry.route===next&&!activeEntry.frame.hidden&&!activeEntry.errorDocument&&error.hidden)
         notifyLifecycle(activeEntry,'erp:workspace-home-request');
+      if(!feature&&!requested&&activeEntry.route===next&&error.hidden)resumeQueue(activeEntry);
       if(feature&&activeEntry.route===next){
         if(feature.startsWith('tab:')&&activeEntry.addressFeature!==feature) {
           const previousTab=activePrintState(activeEntry)&&window.ErpWorkspaceFeatureTabs?.activeTab(activeEntry.frame.contentDocument);

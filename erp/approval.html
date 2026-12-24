@@ -13359,6 +13359,13 @@ window.onload = async function() {
             await loadApprovalTabData(tab, {force:true,render:true,allowHidden:true});
         if(window.ErpBoardFlow?.parse(location.href))await refreshBoardApprovalEntry();
     }};
+    if(!openingBoard&&!window.ExpoRuntimeBridge)document.addEventListener('erp:workspace-queue-return',()=>{
+        const tab=activeApprovalTab;
+        if(!approvalBootstrapReady||!approvalFormReadOwner()||document.hidden||window.frameElement?.hidden||
+           processApprovalDoc._busy||document.querySelector('.modal.show,dialog[open]')||
+           !['todo','pending','history'].includes(tab))return;
+        void loadApprovalTabData(tab,{force:true,render:true});
+    });
     if(openingBoard)await refreshBoardApprovalEntry();
     window.ErpWorkspaceResume?.notifyReady?.();
     if(readApprovalNoticeIntents().length)void refreshApprovalNoticeRecovery();
@@ -16099,7 +16106,16 @@ async function openOfficialNoticePrint(docId) {
     finally{controller.abort();if(openingNoticePrint===op)openingNoticePrint=null;}
 }
 
+function approvalStepChanged(before,after){
+    if(!before||Number(before.id)!==Number(after.id))return false;
+    // Compare the step actually reviewed, not a row read anew after confirmation.
+    return ['status','current_approver','processed_at','approval_line','doc_type','drafter_id',
+        'title','content','amount','file_links','updated_at'].some(k=>
+        Object.hasOwn(before,k)&&JSON.stringify(before[k])!==JSON.stringify(after[k]));
+}
 function getApprovalDocProcessContext(doc) {
+    if(!HISTORY_STATUS_GROUPS.PENDING.includes(doc?.status))
+        return {canProcess:false,reason:'더 이상 결재 대기 상태가 아닙니다.',approvalLine:[],delegatedFrom:null,idx:-1};
     const approvalLine = Array.isArray(doc?.approval_line) ? doc.approval_line : [];
     const currentApproverEmpId = String(doc?.current_approver || '').trim();
     const actorEmpId = String(myInfo?.emp_id || '').trim();
@@ -16125,6 +16141,8 @@ function getApprovalDocProcessContext(doc) {
     if (idx === -1) {
         return { canProcess: false, reason: '현재 결재선이 아닙니다.', approvalLine, delegatedFrom, idx: -1 };
     }
+    if (['승인','반려'].includes(approvalLine[idx]?.status))
+        return {canProcess:false,reason:'이미 처리된 결재 순서입니다.',approvalLine,delegatedFrom,idx};
     if (idx > 0 && String(approvalLine[idx - 1]?.status || '') !== '승인') {
         return { canProcess: false, reason: '이전 결재자가 아직 처리하지 않았습니다.', approvalLine, delegatedFrom, idx };
     }
@@ -16185,7 +16203,7 @@ function resetApprovalActionModal() {
     }
 } // End of resetApprovalActionModal
 
-function openApprovalActionModal(docId, action) {
+function openApprovalActionModal(docId, action, reviewed=null) {
     if (!approvalActionModalInstance) return;
     const safeDocId = toPositiveDocId(docId);
     if (!safeDocId) return showAlert('처리할 문서를 찾을 수 없습니다.');
@@ -16194,11 +16212,11 @@ function openApprovalActionModal(docId, action) {
     const owner=getApprovalActionOwner();
     if (!owner) return;
     const safeAction=String(action || '').trim()==='반려'?'반려':'승인';
-    const doc=getApprovalActionDocument(safeDocId);
+    const doc=reviewed||getApprovalActionDocument(safeDocId);
     const approveLabel=getApprovalPositiveActionLabel(doc),rejectLabel=getApprovalRejectActionLabel(doc);
     pendingApprovalAction = {
         docId: safeDocId,
-        action:safeAction,approveLabel,rejectLabel,owner,revision:++approvalActionRevision,
+        reviewed:doc,action:safeAction,approveLabel,rejectLabel,owner,revision:++approvalActionRevision,
         memoKey:`${owner}|${safeDocId}|${safeAction}`,completed:false
     };
 
@@ -20313,6 +20331,7 @@ function showApprovalActionCompleted(result, notice, inPrintVisit=null) {
 }
 
 async function submitApprovalActionModal() {
+    if(pendingApprovalAction?.stale||processApprovalDoc._busy)return;
     if (!pendingApprovalAction) return;
     const intent=pendingApprovalAction;
     const inPrintVisit=captureApprovedNoticePrintVisit();
@@ -20324,12 +20343,13 @@ async function submitApprovalActionModal() {
     const reason = String(reasonEl?.value || '').trim();
     if (submitBtn) submitBtn.disabled = true;
     preserveApprovalActionMemo();
-    const result = await processApprovalDoc(intent.docId,intent.action,reason,{isUiCurrent:isCurrent});
+    const result = await processApprovalDoc(intent.docId,intent.action,reason,{isUiCurrent:isCurrent,reviewed:intent.reviewed});
     if (!isCurrent()) {
         if (result?.ok && !result.keepActionMemo && pendingApprovalAction?.memoKey!==intent.memoKey && String(approvalActionMemos.get(intent.memoKey) ?? '').trim()===reason) approvalActionMemos.delete(intent.memoKey);
         return;
     }
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn) submitBtn.disabled = !!result?.stale;
+    if(result?.stale)return;
     syncApprovalActionSubmitButton();
     if (!result?.ok) return;
 
@@ -20352,7 +20372,7 @@ async function submitApprovalActionModal() {
     showApprovalActionCompleted(result,finishNotice,inPrintVisit);
 } // End of submitApprovalActionModal
 
-async function procDoc(docId, action) {
+async function procDoc(docId, action, reviewed=getApprovalActionDocument(docId)) {
     const inPrintVisit=captureApprovedNoticePrintVisit();
     const safeDocId = toPositiveDocId(docId);
     const safeAction = String(action || '').trim() === '반려' ? '반려' : '승인';
@@ -20376,7 +20396,7 @@ async function procDoc(docId, action) {
     );
 
     if (!isPreviewFlow) {
-        openApprovalActionModal(safeDocId, safeAction);
+        openApprovalActionModal(safeDocId, safeAction,reviewed);
         return;
     }
     if (safeAction==='승인' && !delegatedNoticeReady(todoCache.find(row=>Number(row.id)===safeDocId))) return;
@@ -20403,7 +20423,7 @@ async function procDoc(docId, action) {
         return;
     }
 
-    const result = await processApprovalDoc(safeDocId,safeAction,'',{isUiCurrent:isCurrent});
+    const result = await processApprovalDoc(safeDocId,safeAction,'',{isUiCurrent:isCurrent,reviewed});
     if (result?.ok && isCurrent()) {
         const notice=String(result.notice || '처리되었습니다.');
         showApprovalActionCompleted(result,notice,inPrintVisit);
@@ -20483,7 +20503,7 @@ async function processApprovalDoc(docId, action, reason = '', options = {}) {
     const owner=getApprovalActionOwner();
     const isUiCurrent=options.isUiCurrent || (()=>owner===getApprovalActionOwner() && !window.frameElement?.hidden);
     processApprovalDoc._busy = true;
-    try { return await processApprovalDocOnce(docId,action,reason,{isUiCurrent}); }
+    try { return await processApprovalDocOnce(docId,action,reason,{isUiCurrent,reviewed:options.reviewed}); }
     catch (error) { if(isUiCurrent())showAlert('처리 결과를 확인하지 못했습니다. 목록을 다시 확인해 주세요.'); return { ok: false }; }
     finally { processApprovalDoc._busy = false; }
 }
@@ -20492,6 +20512,15 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     const owner=getApprovalActionOwner();
     const sameActor=()=>!!owner&&owner===getApprovalActionOwner()&&!approvalFormReadInvalidated;
     const showActionAlert=message=>{if(!options.isUiCurrent || options.isUiCurrent())showAlert(message);};
+    const changedStep=()=>{
+        const message='결재 상태나 내용이 바뀌었습니다. 목록에서 다시 확인해 주세요.';
+        if(sameActor())refreshApprovalListsAfterSubmission();
+        if(options.isUiCurrent?.()&&pendingApprovalAction?.docId===Number(docId)){
+            pendingApprovalAction.stale=true;
+            document.getElementById('approvalActionModalGuide').textContent=message;
+        }else showActionAlert(message);
+        return {ok:false,stale:true};
+    };
     if (!canProcessApprovals()) {
         showActionAlert("처리 권한이 없습니다.");
         return { ok: false };
@@ -20503,7 +20532,7 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         }
     }
 
-    const approvalFunctionToken = await getApprovalFunctionAccessToken(true);
+    const approvalFunctionToken = await getApprovalFunctionAccessToken(false,myAuthUserId);
     if (!approvalFunctionToken) {
         showActionAlert("로그인 세션이 만료되었습니다.\n새로고침 후 다시 로그인해 주세요.");
         return { ok: false };
@@ -20587,7 +20616,8 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
             return {ok:true,keepActionMemo:changed,notice:'대결 처리가 완료되었습니다.',printNoticeDoc:data.status==='완료'?doc:null,
                 notificationTask:queueApprovalActionNotifications(sameActor,messages)};
         }catch(error){
-            showActionAlert(error?.code==='42501'||error?.code==='PT409'||error?.message==='DELEGATED_APPROVAL_ACCESS_DENIED'
+            if(error?.code==='PT409'||error?.message==='DELEGATED_APPROVAL_ACCESS_DENIED')return changedStep();
+            showActionAlert(error?.code==='42501'
                 ?'위임, 결재 순서 또는 첨부가 바뀌었습니다. 문서를 다시 확인해 주세요.'
                 :'대결 결과를 확인하지 못했습니다. 같은 내용으로 다시 확인해 주세요.');
             return {ok:false};
@@ -20596,10 +20626,12 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
     const { data: doc, error: docError } = await scopeApprovalTenant(_supabase.from('ref_approval').select('*')).eq('id', docId).single();
     if (owner!==getApprovalActionOwner()) return {ok:false};
     if (docError || !doc) {
+        if(docError?.code==='PGRST116')return changedStep();
         showActionAlert("문서를 불러오지 못했습니다.");
         return { ok: false };
     }
     const context = getApprovalDocProcessContext(doc);
+    if(!context.canProcess||approvalStepChanged(pending?.expected||options.reviewed,doc))return changedStep();
     if (doc.doc_type === CoopPermissionRequest.TYPE) {
         if (String(doc.current_approver || '') !== String(myInfo?.emp_id || '') || !canPerform('approval.process')) {
             showActionAlert('이 요청은 현재 순서의 지정된 결재자만 처리할 수 있습니다.'); return { ok: false };
@@ -20611,11 +20643,10 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
                 refreshApprovalListsAfterSubmission();
             }
             return result;
-        } catch (error) { showActionAlert(error.message); return { ok: false }; }
-    }
-    if (!context.canProcess) {
-        showActionAlert(context.reason || "처리 권한이 없습니다.");
-        return { ok: false };
+        } catch (error) {
+            if(error?.code==='PT409')return changedStep();
+            showActionAlert(error.message); return { ok: false };
+        }
     }
 
     let line = context.approvalLine.map(item => ({ ...item }));
@@ -20675,9 +20706,11 @@ async function processApprovalDocOnce(docId, action, reason = '', options = {}) 
         }
     }
     if (approvalUpdateError) {
-        showActionAlert(approvalUpdateError.message==='APPROVAL_CANCEL_SOURCE_NOT_CONFIRMED'?'휴가·출장 원본을 취소할 수 없어 승인하지 않았습니다. 신청 상태를 다시 확인해 주세요.':meetingNoticeFailureMessage(approvalUpdateError, 'process') || (approvalUpdateError.code === 'PT409'
-            ? '문서 상태가 변경되었습니다. 목록을 다시 확인해 주세요.'
-            : '결재 처리 결과를 확인하지 못했습니다. 같은 내용으로 다시 확인해 주세요.'));
+        const specific=meetingNoticeFailureMessage(approvalUpdateError,'process');
+        if(approvalUpdateError.message!=='APPROVAL_CANCEL_SOURCE_NOT_CONFIRMED'&&!specific&&
+           (approvalUpdateError.code==='PT409'||approvalUpdateError.message==='ASSIGNED_APPROVER_REQUIRED'))return changedStep();
+        showActionAlert(approvalUpdateError.message==='APPROVAL_CANCEL_SOURCE_NOT_CONFIRMED'?'휴가·출장 원본을 취소할 수 없어 승인하지 않았습니다. 신청 상태를 다시 확인해 주세요.':specific||
+            '결재 처리 결과를 확인하지 못했습니다. 같은 내용으로 다시 확인해 주세요.');
         return { ok: false };
     }
     if (owner!==getApprovalActionOwner()) return {ok:true,keepActionMemo:true};
@@ -21518,9 +21551,9 @@ function renderApprovalTodo(target, list, state = 'ready') {
                 if (pending && context.canProcess && !doc._delegated_notice_rpc) actions.push(
                     {label:physical ? '전자 승인' : getApprovalPositiveActionLabel(doc),css:'btn-success',modal:'approvalActionModal',run:() => {
                         if(!canAct())return;
-                        void procDoc(id,'승인');
+                        void procDoc(id,'승인',doc);
                     }},
-                    {label:physical ? '전자 반려' : getApprovalRejectActionLabel(doc),css:'btn-outline-danger',modal:'approvalActionModal',run:() => { if(canAct()) void procDoc(id,'반려'); }}
+                    {label:physical ? '전자 반려' : getApprovalRejectActionLabel(doc),css:'btn-outline-danger',modal:'approvalActionModal',run:() => { if(canAct()) void procDoc(id,'반려',doc); }}
                 );
                 const hint = !pending ? '더 이상 결재 대기 상태가 아닙니다.'
                     : !context.canProcess ? context.reason

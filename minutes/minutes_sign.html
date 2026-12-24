@@ -1459,6 +1459,13 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
             if (directListPending) { directListPending=false; void loadSignList(); }
         }
         window.showList = showList;
+        document.addEventListener('erp:workspace-queue-return',()=>{
+            if(!myAuthId||!signListAccessCurrent()||document.hidden||window.frameElement?.hidden)return;
+            if(document.getElementById('list-panel').style.display==='none'||pendingDetailVersion!=null){
+                directListPending=true;return;
+            }
+            if(signListState!=='loading')void loadSignList();
+        });
 
         function clearSubmittedAuditPacket() {
             const panel=document.getElementById('auditPacketPanel');

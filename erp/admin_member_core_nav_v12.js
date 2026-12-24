@@ -14060,6 +14060,7 @@ function promptMemberActivationAfterCapitalSave(memberTextId, memberUid, capital
         if (data?.success === true && data?.current_status === '정상') {
             if (registration) {
                 void fetchMembers();
+                if(data.activated===false)return myAlert('이미 정상 조합원으로 전환되었습니다.');
                 if (canNotify() && data.notification_available === true && Number(data.capital_id) === capitalId) {
                     openCapitalNotificationPrompt(data,continueAfterCapitalNotification,registration);
                 } else myAlert('조합원 상태가 정상(정조합원)으로 변경되었습니다.');
@@ -14076,6 +14077,7 @@ function promptMemberActivationAfterCapitalSave(memberTextId, memberUid, capital
             if(!current())return;
             void refreshMemberDashboardAfterSave();
 
+            if(data.activated===false)return myAlert('이미 정상 조합원으로 전환되었습니다.');
             if (canNotify() && data?.notification_available === true && Number(data?.capital_id || 0) > 0) {
                 openCapitalNotificationPrompt(data, async function (result) {
                     showLoading(true);
@@ -14910,6 +14912,15 @@ async function initializeAdminMember() {
                 return ['dashboard',...ADMIN_MEMBER_TABS.member_admin].includes(tab) && canAccessAdminMemberTab(tab) ? tab : null;
             } catch (_) { return null; }
         };
+        document.addEventListener('erp:workspace-queue-return',()=>{
+            if(document.hidden||window.frameElement?.hidden||!memberDetailOwner()||applicationApprovalBusy
+                ||document.querySelector('dialog[open],.modal.show'))return;
+            const tab=document.querySelector('.main-content > .tab-pane.active')?.id?.slice(4);
+            if(!tab||!canAccessAdminMemberTab(tab))return;
+            if(tab==='applications')void fetchApplications();
+            else if(tab==='members'&&g_member_fetch_revision>0)void fetchMembers();
+            else if(tab==='dashboard')void loadDashboard();
+        });
         window.ErpWorkspaceTask = {ready:true,
         canNavigateMemberRoute:value=>memberRouteTab(value)!==null,
         navigateMemberRoute:function(value){
@@ -18521,6 +18532,7 @@ async function runApplicationApproval(owner, facts, payload={}) {
                 : result.error ? (result.error.hint || result.error.message || '처리를 완료하지 못했습니다.')
                 : '처리 요청이 접수되지 않았습니다. 신청 내용을 확인한 뒤 다시 처리해 주세요.';
             if (stale || data.application_status!==pendingStatus) {
+                result.stale=stale||!!data.application_status;
                 notifyMemberTasksChanged(owner);
                 void refreshApplicationsAfterConfirmedChange(owner);
             }
@@ -19877,6 +19889,7 @@ async function submitWithdrawalWorkflow() {
     const facts=reductionReview?{application:applicationId,decision:'reduction_decision'}:
         {application: action==='effect'?applicationId:withdrawalId,decision:'withdraw_'+action};
     const pending=applicationApprovalRecovery(owner).read().entry;
+    let obsolete=false;
     let payload = {};
 
     if (!pending && action === 'effect') {
@@ -19920,12 +19933,13 @@ async function submitWithdrawalWorkflow() {
             bootstrap.Modal.getOrCreateInstance(modal).hide();
             myAlert(result.message,'success');
         } else {
+            obsolete=result.stale===true&&result.entry?.application===facts.application&&result.entry?.decision===facts.decision;
             feedback.textContent=result.message;
             feedback.classList.remove('d-none');
         }
     } finally {
         if(current()){
-            submitButton.disabled=false;
+            submitButton.disabled=obsolete;
             submitButton.textContent=applicationApprovalRecovery(owner).read().entry?'처리 결과 확인'
                 :action==='effect'?'탈퇴 효력 확정':'반환액 확정';
         }
@@ -20062,7 +20076,7 @@ async function submitApplicationRejection() {
     const owner = proxyWithdrawalOwner();
     if (!owner || g_application_rejection_in_flight) return;
     const context = g_application_rejection_context;
-    if(!context)return;
+    if(!context||context.obsolete)return;
     const pending=applicationApprovalRecovery(owner).read().entry;
     const current=()=>owner===proxyWithdrawalOwner()&&context===g_application_rejection_context
         &&document.getElementById('applicationRejectionModal').classList.contains('show');
@@ -20095,9 +20109,13 @@ async function submitApplicationRejection() {
         if(result.state==='saved' && result.entry?.application===facts.application && result.entry?.decision===facts.decision){
             g_application_rejection_context = null;
             closeApplicationRejectionModalThen(()=>{if(owner===proxyWithdrawalOwner())myAlert(result.message,'success');});
+        }else if(result.stale&&result.entry?.application===facts.application&&result.entry?.decision===facts.decision){
+            context.obsolete=true;
+            setApplicationRejectionFeedback(result.message);
         }else setApplicationRejectionFeedback(result.error?getApplicationRejectionErrorMessage(result.error):result.message);
     } finally {
         if(context===g_application_rejection_context || !g_application_rejection_context)setApplicationRejectionBusy(false);
+        if(context.obsolete&&current())document.getElementById('applicationRejectionSubmitButton').disabled=true;
     }
 } // End of submitApplicationRejection
 
