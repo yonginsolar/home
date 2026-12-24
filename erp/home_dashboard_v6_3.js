@@ -105,11 +105,18 @@
     root.replaceChildren(state,layout);root.hidden=false;
     let ready=false, retryOwnsFocus=false;
     const taskFocus=()=>root.querySelector('[data-card="tasks"] h3');
-    function showState(mode) {
+    function showState(mode,kind) {
       if(mode==='changed'&&ready){
         // Keep unrelated cards and their layout usable while the scoped snapshot is in flight.
         root.setAttribute('aria-busy','true');
-        const pending='.hd-member-task,.hd-member-done,[data-card="tasks"] .hd-empty,[data-card="members-kpi"],[data-card="members"]';
+        const targets={
+          member:'.hd-member-task,.hd-member-done,[data-card="members-kpi"],[data-card="members"]',
+          approval:'[data-task="approval"],[data-card="approval-kpi"],[data-card="quick-approval"]',
+          signature:'[data-task="unsigned"],[data-task="minute-review"],[data-card="meeting-kpi"]',
+          insurance:'[data-task="insurance"]',tax:'[data-task="tax"]',
+          festival:'[data-task="receipts"],[data-task="inventory"],[data-task="material"]'
+        };
+        const pending=targets[kind]+',[data-card="tasks"] .hd-empty,[data-card="tasks"] .hd-foot';
         for(const node of layout.querySelectorAll(pending)){
           node.style.visibility='hidden';
           node.inert=true;

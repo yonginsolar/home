@@ -1,5 +1,6 @@
 /*
-Version: v1.0.69
+Version: v1.0.70
+Change: 2026-12-24 - Resolve the active signing profile once per visit.
 Change: 2026-12-08 - Abortable tenant-scoped notice and library detail reads.
 */
 import { supabase } from '../shared/supabase-client.js';
@@ -28,8 +29,19 @@ function minuteReadQuery(query, signal) {
     return signal ? query.abortSignal(signal) : query;
 }
 
+// Documents and officials requested by the same read share its cancellation boundary.
+const visibleCoopReads = new WeakMap();
 async function getVisibleCoopId({ signal } = {}) {
     if (cachedVisibleCoopId !== undefined) return cachedVisibleCoopId;
+    if (!signal) return readVisibleCoopId();
+    if (visibleCoopReads.has(signal)) return visibleCoopReads.get(signal);
+    const pending = readVisibleCoopId(signal);
+    visibleCoopReads.set(signal, pending);
+    try { return await pending; }
+    finally { visibleCoopReads.delete(signal); }
+}
+
+async function readVisibleCoopId(signal) {
     const { data, error } = await minuteReadQuery(supabase.rpc('get_visible_coop_id'), signal);
     if (error) {
         // Bounded administrator reads must remain retryable, not cache a failed scope.
@@ -192,6 +204,10 @@ async function isAdmin(uid, email) {
     const session = await getSession();
     const resolvedUid = uid || session?.user?.id || null;
     const member = await resolveMember(resolvedUid, session);
+    return checkMemberAdmin(resolvedUid, member);
+}
+
+async function checkMemberAdmin(resolvedUid, member) {
     const { data: adminRow } = await supabase
         .from('coop_admins')
         .select('id')
@@ -338,14 +354,29 @@ function pickPrimaryOfficial(officials) {
 async function getMyOfficial(session) {
     if (!session?.user) return { member: null, official: null, officials: [] };
     const member = await resolveMember(session.user.id, session);
+    return officialForMember(session, member, true);
+}
+
+// Reuse only this visit's lookup. The active profile can be a family or group
+// account, so keep the personal fallback separate from the admin decision.
+async function getSignerContext(session) {
+    if (!session?.user?.id) throw new Error('SIGNER_SESSION_REQUIRED');
+    const profile = getActiveProfileId();
+    const member = await resolveMember(session.user.id, session);
+    const admin = await checkMemberAdmin(session.user.id, member);
+    const signer = await officialForMember(session, member, !!profile && !!member);
+    return { ...signer, admin };
+}
+
+async function officialForMember(session, member, checkPersonal) {
     const officials = await getOfficialsByMemberId(member?.member_id);
     const official = pickPrimaryOfficial(officials);
     if (member && official) return { member, official, officials };
 
     // 전자서명은 임원 본인 기준으로 동작해야 하므로,
     // 활성 프로필이 단체/가족 계정이면 auth에 묶인 개인 계정으로 한 번 더 찾는다.
-    const authMember = await resolveMember(session.user.id, session, { includeActiveProfile: false });
-    const authOfficials = await getOfficialsByMemberId(authMember?.member_id);
+    const authMember = checkPersonal ? await resolveMember(session.user.id, session, { includeActiveProfile: false }) : member;
+    const authOfficials = checkPersonal ? await getOfficialsByMemberId(authMember?.member_id) : officials;
     const authOfficial = pickPrimaryOfficial(authOfficials);
     if (!authOfficial && !official) {
         const { data: external, error: externalError } = await supabase.rpc('external_director_claim');
@@ -935,6 +966,7 @@ export const MinutesService = {
     getDocumentBoxAccess,
     adoptDocumentBoxAccess,
     getMyOfficial,
+    getSignerContext,
     getOfficials,
     getCompanyInfo,
     async getOfficialSealUrl() {

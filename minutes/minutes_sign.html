@@ -478,8 +478,9 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
+    <link rel="modulepreload" href="./MinutesService.js?v=cf-5b76e6d76fe8d9fb9b13256e506ec475" integrity="sha384-Gt7cnsSnynZC1+klx66PNbYuJ0RfoJ8l2MYR5grYlWQvn2XylsbVpbeyxXNaLEQN" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=1.0.69';
+        import { MinutesService } from './MinutesService.js?v=cf-5b76e6d76fe8d9fb9b13256e506ec475';
         import { SIGNATURE_PREVIEW_BUCKET, createSignaturePreviewBlob, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
         import { buildSignatureDisplay } from './signature_display.js?v=1.0.1';
         import { createSignatureChoice, signatureSnapshot } from '/minutes/signature_choice_mobile_v1.js?v=cf-a708a7962db5f82fe7ff4c2627caf7ca';
@@ -646,6 +647,16 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
         const memberPortal=(p_action,p_id=null,p_fields={})=>supabase.rpc('meeting_member_portal',{p_action,p_id,p_fields});
         const memberSigningId=context=>`member-${context.memberPerson}`;
 
+        function notifySignedTask(auth,coop) {
+            if (!auth || !coop || auth!==myAuthId || window.ExpoRuntimeBridge) return;
+            if (window.frameElement && window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'signature')) return;
+            // Signing can also run outside the workspace in a separate tab.
+            try {
+                const channel=new BroadcastChannel('erp.work.tasks:'+JSON.stringify([auth,coop]));
+                channel.postMessage('signature');
+                channel.close();
+            } catch (_) {}
+        }
         const signatureChoice = createSignatureChoice({
             isCurrent: context => myAuthId === context.authId && currentMinuteId === context.minuteId
                 && (context.memberPerson ? currentMinuteDoc?.member_person===context.memberPerson :
@@ -701,6 +712,7 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
             }),
             onComplete: async context => {
                 if (myAuthId !== context.authId) return;
+                notifySignedTask(context.authId,context.coopId);
                 const current=()=>myAuthId===context.authId && currentMinuteId===context.minuteId
                     && detailRequestVersion===context.version;
                 if (current()) {
@@ -1519,9 +1531,8 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
                 return false;
             }
             myAuthId = session.user.id;
-            isAdminUser = await MinutesService.isAdmin(session.user.id, session.user.email);
-
-            const { member, official, officials } = await MinutesService.getMyOfficial(session);
+            const { member, official, officials, admin } = await MinutesService.getSignerContext(session);
+            isAdminUser = admin;
             if (member) myName = member.name;
             myOfficialRows = Array.isArray(officials) ? officials : [];
             myOfficialIds = normalizeOfficialIds(myOfficialRows.map(row => row.id));
@@ -2154,6 +2165,7 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
                 }
                 showToast('서명 실패: ' + error.message);
             } else {
+                notifySignedTask(myAuthId,currentMinuteDoc?.coop_id);
                 await notifySignatureCompletionIfNeeded(window.ExpoRuntimeBridge ? signingMinuteId : currentMinuteId);
                 if (!expoCurrent()) return;
                 showToast(window.ExpoRuntimeBridge ? '예시 확인을 기록했습니다.' : '정상적으로 서명되었습니다.');
@@ -2375,6 +2387,7 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
                     return;
                 }
                 if (view.authId === myAuthId) {
+                    notifySignedTask(view.authId,view.coopId);
                     directListPending=true;
                     try {
                         await removeSignaturePreviewFile(view.minuteId, officialId, mySig.id);

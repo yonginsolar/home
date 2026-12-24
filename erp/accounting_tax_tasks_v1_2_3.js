@@ -121,6 +121,7 @@
      const r=await Promise.race([client.rpc('accounting_tax_tasks',{p_action:'reminder',p_coop_id:ctx().coopId,p_data:attempt.data,p_request_key:attempt.key}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('WRITE_RESULT_UNKNOWN')),20000);})]);
      if(r.error)throw r.error;if(r.data?.outcome!=='saved')throw Error('UNCONFIRMED');
      if(who!==owner)return;d.attempt=null;d.notice='반영했습니다.';
+     if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'tax');
      const held=drafts.get(k);if(held&&!held.attempt)held.expected=r.data.revision;
      if(valid()&&visible()){const refreshed=await load();if(!refreshed)d.notice='반영했습니다. 목록을 다시 확인해 주세요.';}
     }catch(error){if(who!==owner)return;if(['PT409','42501','22023'].includes(error.code)){d.attempt=null;d.notice=error.code==='PT409'?'내용이 바뀌었습니다. 다시 확인해 주세요.':'현재 권한과 상태를 다시 확인해 주세요.';}else d.notice='결과를 확인하지 못했습니다. 같은 요청 다시 확인을 눌러 주세요.';}
@@ -261,6 +262,7 @@
    try{const r=await Promise.race([client.rpc('accounting_tax_tasks',{p_action:attempt.action,p_coop_id:ctx().coopId,p_data:attempt.data,p_request_key:attempt.key}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('WRITE_RESULT_UNKNOWN')),20000);})]);
     if(r.error)throw r.error;if(r.data?.outcome!=='saved')throw Error('UNCONFIRMED');
     if(owner!==who)return;d.expected=r.data.revision;d.baseline=fingerprint(d);d.dirty=false;d.attempt=null;d.saving=false;d.notice='저장했습니다.';
+    if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'tax');
     if(active===a&&editorSeq===epoch&&valid()&&visible())root.ErpWorkspaceResume?.checkpoint(modal);syncEditor();renderAux();
     if(valid()&&visible()){const refreshed=await load();if(owner===who&&valid()&&visible()&&!refreshed)d.notice='저장했습니다. 목록은 다시 불러와 주세요.';}
     if(owner===who&&valid()){renderAux();syncEditor();if(active===a&&editorSeq===epoch&&visible())await dialog('alert',d.notice);}

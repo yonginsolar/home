@@ -27,9 +27,9 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[Version] v1.1.16 | index.html');</script>
-  <script src="/erp/work_overview_v133.js?v=cf-d7719d72a231ceb07c27826b5b9e19ed" integrity="sha384-tLEYaq74hMDkFWZxPDSS4DuigsfW8ayoLbTBUIDy2IKMT3wmzSHXkDQ0FS8odM6X" crossorigin="anonymous"></script>
+  <script src="/erp/work_overview_v133.js?v=cf-0077a41976df6e369b3dd43c34cc0ecf" integrity="sha384-9td5NbEQXAwvR9F9TM6ZvgAQnWtUiXaPikMJCBytOjcFGPGamiQNAsDUn9L31vja" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
-  <script src="/erp/home_dashboard_v6_3.js?v=cf-29e0075235381c4419386d3a7170a2f9" integrity="sha384-pYc46zf7eApHRTRJYcf2AE3judbY1uo2REWpzEw2sieTLiqgocUL4XSk/vKkestk" crossorigin="anonymous" defer></script>
+  <script src="/erp/home_dashboard_v6_3.js?v=cf-6a2dde75e5553096ea5b1a4d07f21df3" integrity="sha384-fB00qeJk0M9LfrwquWSOCG/Thma1joTZrykk4miC74fEbrVhJlHk2rmM2V1GbVAB" crossorigin="anonymous" defer></script>
 
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1815,7 +1815,7 @@ function createLandingMenuReads(actor,coop,ownerIsCurrent) {
         if(active)resume();
     }};
 }
-document.addEventListener('erp:workspace-deactivated',()=>{landingMenuReads?.suspend();pauseLandingSignatureWork();});
+document.addEventListener('erp:workspace-deactivated',()=>{landingMenuReads?.suspend();pauseLandingSignatureWork(true);});
 document.addEventListener('erp:workspace-activated',()=>{landingMenuReads?.resume(true);syncLandingReaderEntries({refresh:true});});
 document.addEventListener('erp:workspace-scope-confirmed',()=>{landingMenuReads?.recover();syncLandingReaderEntries();});
 document.addEventListener('visibilitychange',()=>{
@@ -2475,9 +2475,10 @@ function syncLandingMobileInbox() {
     root.hidden=!canApprove&&!canSign;
 }
 
-function pauseLandingSignatureWork(){
+function pauseLandingSignatureWork(preserveReady=false){
     const layout=landingReaderLayout;
     if(!layout)return;
+    if(preserveReady&&layout.signaturePhase==='ready')return;
     layout.signatureRead?.abort();layout.signatureRead=null;
     layout.signaturePhase='idle';layout.pending=null;
 }
@@ -2493,7 +2494,7 @@ function paintLandingReaderEntries(layout){
 function syncLandingReaderEntries({refresh=false}={}) {
     const layout=landingReaderLayout;
     if(!layout?.current())return syncLandingMobileInbox();
-    if(refresh&&!layout.signatureRead){layout.signaturePhase='idle';layout.pending=null;}
+    if(refresh&&!layout.signatureRead&&!(layout.signaturePhase==='ready'&&performance.now()-layout.checkedAt<5000)){layout.signaturePhase='idle';layout.pending=null;}
     paintLandingReaderEntries(layout);
     const active=()=>layout.current()&&!document.hidden&&!window.frameElement?.hidden
         &&(!window.ErpRuntimeGuard.inManagedWorkspace()||!!landingMenuLease(layout.actor,layout.coopId));
@@ -2503,6 +2504,7 @@ function syncLandingReaderEntries({refresh=false}={}) {
     void hasLandingSignatureWork(layout.coopId,layout.actor,current,request.signal).catch(()=>null).then(pending=>{
         if(!current())return;
         layout.pending=pending;layout.signaturePhase=pending===null?'unknown':'ready';
+        if(pending!==null)layout.checkedAt=performance.now();
         paintLandingReaderEntries(layout);
     }).finally(()=>{
         if(layout.signatureRead===request){layout.signatureRead=null;if(layout.signaturePhase==='reading')layout.signaturePhase='idle';}
@@ -3559,6 +3561,7 @@ function showScreen(id) {
         clearLandingFavorites();
     }
     if(id==='menuArea' && !retiredGraceAccess) window.ErpWorkOverview?.mount({
+        onSignatureChange:()=>{pauseLandingSignatureWork();syncLandingReaderEntries();},
         client:_supabase,context:()=>verifiedWorkOverviewOwner?.employee===myInfo&&verifiedWorkOverviewOwner?.auth===currentAuthUser?.id
           ?{coop_id:myInfo.coop_id,actor:String(myInfo.id||myInfo.emp_id||myInfo.auth_user_id||''),auth:currentAuthUser.id,permissions:permissionSet}:null,
         runtime:()=>coopRuntime,onTasks:updateWorkOverviewAttention,dashboard:document.getElementById('erpHomeDashboard')

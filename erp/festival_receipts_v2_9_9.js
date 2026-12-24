@@ -751,6 +751,7 @@
         const fingerprint=JSON.stringify(data);
         if(inspectionRequest?.fingerprint!==fingerprint)inspectionRequest={fingerprint,key:crypto.randomUUID()};
         const result = await purchaseReceiptRpc('confirm', {...data,request_key:inspectionRequest.key});
+        if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'festival');
         checkpointFestivalArea(form);
         setOperationStatus(`${purchase.item_name} 이번 ${result.quantity}${purchase.unit} 입고 · 누적 ${result.total_received}${purchase.unit}${result.remaining_quantity ? ` · 남은 입고 대기 ${result.remaining_quantity}${purchase.unit}` : ' · 검수 완료'}`);
         await loadInventory();
@@ -1781,6 +1782,7 @@
               id: item.id,
               ...(selectedSaleId ? { sale_id: selectedSaleId } : {})
             });
+            if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'festival');
             applySaleAdjustment(result);
             item.issued_at = wasIssued ? null : new Date().toISOString();
             renderReceipts();
@@ -1994,6 +1996,7 @@
           if (action === 'list') return recordsRpc('income', data, options);
           const result = await client.rpc('festival_income_admin', { p_action: action, p_data: data });
           if (result.error) throw new Error(result.error.message);
+          if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'festival');
           await workspaceTools.reloadDashboard();
           return result.data;
         }

@@ -310,6 +310,7 @@
   const p=await rpc('status',{p_id:target.id,p_revision:current.case.revision,p_data:{status:target.status,date}});
   if(owner!==insuranceOwner||current!==state.current)return;
   checkCaseResult(p,current.case,target.status);
+  if(current.case.status==='draft'&&window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'insurance');
   $('statusFilter').value='all';render(p);window.ErpWorkspaceResume?.checkpoint($('statusForm'));
   $('statusDialog').close();statusTarget=null;message(target.status==='submitted'?'기관 제출을 기록했습니다.':'처리 완료를 기록했습니다.');}catch(e){if(state.current?.case.id===target.id)statusTarget={...target,revision:state.current.case.revision};$('statusError').textContent=errorText(e);throw e;}});}finally{button.disabled=false;}}
  function validStatusDate(date,status,submitted){if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;const parsed=new Date(date+'T00:00:00Z');return !Number.isNaN(parsed.valueOf())&&parsed.toISOString().slice(0,10)===date&&date<=today()&&!(status==='completed'&&submitted&&date<submitted);}
@@ -350,6 +351,7 @@
     const p=await rpc('prepare',{p_emp_id:employee,p_kind:kind});
     if(owner!==insuranceOwner||state.current!==opened)return;
     if(!p?.case?.id||p.case.emp_id!==employee||p.employee?.emp_id!==employee)throw new Error('DOCUMENT_NOT_FOUND');
+    if(p.case.status==='draft'&&window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'insurance');
     render(p);
    });
   }finally{insuranceNavBusy=false;}

@@ -25,7 +25,7 @@
         aiMemberDetails: {src:local('ai_member_details_settings.js?v=1.0.0'),integrity:'sha384-ricDiFfEvns5x0CJ9RTxl3k1W3zgLFETEfJV2if+iSKFYLs4aTZLFd8u9YoG6ziU',ready:()=>typeof root.ErpAiMemberDetailsSettings?.open==='function'},
         mypageAi: {src:local('ai_connection.js?v=1.3.3'),integrity:'sha384-wfWlSZjPbLjleXTW7NLvAe0z1mGOLRyfJ0KOq4ImhEFlvXSdyJJxhd76ReDhc+1y',ready:()=>typeof root.ErpAiConnections?.mount==='function'},
         financialStatements: {src:local('financial_statements_v1_1_7.js?v=cf-0a2fa4e1bdafc0075467b2820e09b6b8'),integrity:'sha384-RhqL+eM7+VQhOhN7HpRyyz8TF9FC4HEkXegBfejEXGnCnik6YjJygLsotICz9sx0',ready:()=>root.FinancialStatements?.version==='1.1.6'},
-        accountingTax: {src:local('accounting_tax_tasks_v1_2_3.js?v=cf-c701a31f428e373370b86b2276917741'),integrity:'sha384-gK4lX9D6uqe28akzy6qeRvwBDfm+M/XXxhocXHVNFor7OHLSabL44LpcXvKOmBmd',ready:()=>root.AccountingTaxTasks?.version==='1.2.3'},
+        accountingTax: {src:local('accounting_tax_tasks_v1_2_3.js?v=cf-3fff54fc091c65b9e113d21f848fa138'),integrity:'sha384-eYYoQrAFemrlNxcVheM9mUt6I3ARZJ5hlL6T+TF81T+mw32h09ZM/DokEZHZoMFb',ready:()=>root.AccountingTaxTasks?.version==='1.2.3'},
         taxInvoiceDraft: {src:local('accounting_tax_invoice_draft_v5.js?v=cf-bd66b3ce5f7ea95ac08015a436fe5913'),integrity:'sha384-g8QNhBGk3LxMb7FIrYZftPuwbnLRgqWbIVBmZWOYrhY0+WQjfjk/ASSYoRwd+DsG',ready:()=>root.CoopTaxInvoiceDraft?.version==='1.1.2'},
         taxInvoiceDraftStyle: {src:local('accounting_tax_invoice_draft_v1.css'),integrity:'sha384-4GevRZtE87tWrbqbYsXMWvx7BtvI93za96VTFcTOjYfYMHMjSbUaQBBdAys3QgHB',style:true},
         // The existing provider serves a rolling script, just as in member management.

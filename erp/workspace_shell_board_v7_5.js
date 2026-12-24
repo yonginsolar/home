@@ -623,6 +623,19 @@
        || scopeSuspended || !Array.isArray(order))return false;
     return window.ErpWorkspace.syncOrder(order,coop)&&notifyHomeMenuOrder(coop,order);
   }
+  // Scope the hint to the signed-in workspace, not a document, person, or amount.
+  function notifyTaskChange(child,doc,kind) {
+    if(!userId||!accessCoop||!entryForDocument(child,doc)||scopeSuspended||
+       !['approval','signature','insurance','festival','tax'].includes(kind))return false;
+    summaries.invalidate();
+    const name='erp.work.tasks:'+JSON.stringify([userId,accessCoop]);
+    try{
+      const bus=new BroadcastChannel(name);
+      bus.postMessage(kind);
+      bus.close();
+    }catch(_){window.dispatchEvent(new CustomEvent(name,{detail:kind}));}
+    return true;
+  }
   function permitsSummary(child,doc,screen) {
     const entry=entryForDocument(child,doc,true);
     return !!entry && !!activeLease()&&policy.fastRoute(entry.route,location.origin)===screen;
@@ -1654,5 +1667,5 @@
     return !!actor && actor===userId && !!coop && coop===accessCoop && !!entryForDocument(child,doc);
   }
   window.ErpWorkspaceShell = {matchesTaskScope, start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261222.task.1'};
+    notifyTaskChange, readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261222.task.1'};
 })();
