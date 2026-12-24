@@ -5822,26 +5822,27 @@ async function saveDurunuriSupportRows() {
     }
 }
 
-function sumAccountSideAmount(rows, accountName, side) {
-    return (rows || []).reduce((sum, row) => {
-        if (String(row.Account || '') !== String(accountName || '')) return sum;
-        const value = Number(row[side] || 0);
-        return sum + (Number.isFinite(value) ? value : 0);
-    }, 0);
+// SAL 원전표와 정정 취소·재기표의 순액만 다음 정정의 기준으로 사용한다.
+function salaryAccrualBalance(rows, month) {
+    const prefix = 'SAL-' + month;
+    const balance = {pay:0, ded:0, net:0, coExpense:0, coLiability:0};
+    for (const row of rows || []) {
+        const id = String(row.Trans_ID || '');
+        if (id !== prefix && !id.startsWith(prefix + '-')) continue;
+        const account = String(row.Account || '').replace(/\s+/g, '');
+        const change = Number(row.Debit || 0) - Number(row.Credit || 0);
+        if (SALARY_EXPENSE_ACCOUNT_ALIASES.includes(account)) balance.pay += change;
+        else if (SALARY_INSURANCE_EXPENSE_ACCOUNT_ALIASES.includes(account)) balance.coExpense += change;
+        else if (account === '예수금') balance.ded -= change;
+        else if (account === '미지급금') balance.net -= change;
+        else if (account === '미지급비용') balance.coLiability -= change;
+    }
+    return balance;
 }
 
-function sumAccountSideAmountByNames(rows, accountNames, side) {
-    const names = Array.isArray(accountNames)
-        ? Array.from(new Set(accountNames.map((name) => String(name || '').replace(/\s+/g, '')).filter(Boolean)))
-        : [];
-    if (names.length === 0) return 0;
-
-    return (rows || []).reduce((sum, row) => {
-        const rowAccount = String(row?.Account || '').replace(/\s+/g, '');
-        if (!names.includes(rowAccount)) return sum;
-        const value = Number(row?.[side] || 0);
-        return sum + (Number.isFinite(value) ? value : 0);
-    }, 0);
+function salaryAccrualBalanced(b) {
+    return Object.values(b).every(n => Number.isSafeInteger(n) && n >= 0)
+        && b.pay === b.ded + b.net && b.coExpense === b.coLiability;
 }
 
 function appendSalaryAccrualEntries(entries, payload) {
@@ -6321,10 +6322,10 @@ async function buildAccountingWithholdingTaxState(doc,lookups) {
         .from('ref_approval').select('id,status,salary_ledger_snapshot,created_at')
         .eq('coop_id',coopId).eq('doc_type','지출결의(급여)')
         .in('status',['완료','실물결재완료'])
-        .or(`salary_ledger_snapshot->>year_month.eq.${salaryMonth},salary_ledger_snapshot->state->>yearMonth.eq.${salaryMonth}`)
+        .or(`salary_ledger_snapshot->>year_month.eq.${salaryMonth},salary_ledger_snapshot->state->>yearMonth.eq.${salaryMonth},salary_ledger_snapshot->state->>year_month.eq.${salaryMonth}`)
         .order('created_at',{ascending:false}).limit(2));
     const sourceDoc = salaryDocs.find((row) => {
-        const sourceMonth = normalizeAccountingYm(row?.salary_ledger_snapshot?.year_month || row?.salary_ledger_snapshot?.state?.yearMonth);
+        const sourceMonth = normalizeAccountingYm(row?.salary_ledger_snapshot?.year_month || row?.salary_ledger_snapshot?.state?.yearMonth || row?.salary_ledger_snapshot?.state?.year_month);
         return sourceMonth === salaryMonth && Array.isArray(row?.salary_ledger_snapshot?.state?.rows);
     });
     let taxRows = Array.isArray(sourceDoc?.salary_ledger_snapshot?.state?.rows)
@@ -6557,13 +6558,10 @@ async function buildSalaryAccrualPlanForApproval(doc, writer, options = {}) {
 
     const salaryJournalRows=review.rows;
 
-    const current = {
-        pay: sumAccountSideAmountByNames(salaryJournalRows || [], SALARY_EXPENSE_ACCOUNT_ALIASES, 'Debit'),
-        ded: sumAccountSideAmount(salaryJournalRows || [], '예수금', 'Credit'),
-        net: sumAccountSideAmount(salaryJournalRows || [], '미지급금', 'Credit'),
-        coExpense: sumAccountSideAmountByNames(salaryJournalRows || [], SALARY_INSURANCE_EXPENSE_ACCOUNT_ALIASES, 'Debit'),
-        coLiability: sumAccountSideAmount(salaryJournalRows || [], '미지급비용', 'Credit')
-    };
+    const current = salaryAccrualBalance(salaryJournalRows, salaryMonth);
+    if (!salaryAccrualBalanced(current)) {
+        return {data:null, error:new Error(salaryMonth + ' 급여 전표의 잔액이 맞지 않습니다. 정정·취소 내역을 확인해 주세요.')};
+    }
     const hasCurrentEntries = (salaryJournalRows || []).length > 0;
     const hasLegacyFinalOnly = !hasCurrentEntries && salaries.some((row) => row.is_accounted === true);
     if (hasLegacyFinalOnly) {
@@ -11370,13 +11368,10 @@ function confirmSync(type) {
                 .like('Trans_ID', `SAL-${ym}%`);
             if (salError) return showAlert("오류", "기존 전표 확인 실패: " + salError.message);
 
-            const current = {
-                pay: sumAccountSideAmountByNames(salRows || [], SALARY_EXPENSE_ACCOUNT_ALIASES, 'Debit'),
-                ded: sumAccountSideAmount(salRows || [], '예수금', 'Credit'),
-                net: sumAccountSideAmount(salRows || [], '미지급금', 'Credit'),
-                coExpense: sumAccountSideAmountByNames(salRows || [], SALARY_INSURANCE_EXPENSE_ACCOUNT_ALIASES, 'Debit'),
-                coLiability: sumAccountSideAmount(salRows || [], '미지급비용', 'Credit')
-            };
+            const current = salaryAccrualBalance(salRows, ym);
+            if (!salaryAccrualBalanced(current)) {
+                return showAlert('급여 전표 확인', ym + ' 급여 전표의 잔액이 맞지 않습니다. 정정·취소 내역을 확인해 주세요.');
+            }
             const hasCurrentEntries = (salRows || []).length > 0;
             const hasLegacyFinalOnly = !hasCurrentEntries && salaries.some((row) => row.is_accounted === true);
 

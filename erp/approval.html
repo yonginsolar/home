@@ -8796,7 +8796,7 @@ async function loadApprovalWithholdingExpense(options = {}) {
             .select('id,doc_no,doc_type,status,title,amount,created_at,processed_at,salary_ledger_snapshot'))
             .eq('doc_type', '지출결의(급여)')
             .in('status', ['완료', '실물결재완료'])
-            .or(`salary_ledger_snapshot->>year_month.eq.${period.salary_month},salary_ledger_snapshot->state->>yearMonth.eq.${period.salary_month}`)
+            .or(`salary_ledger_snapshot->>year_month.eq.${period.salary_month},salary_ledger_snapshot->state->>yearMonth.eq.${period.salary_month},salary_ledger_snapshot->state->>year_month.eq.${period.salary_month}`)
             .order('created_at', { ascending: false })
             .limit(60)):Promise.resolve({data:[]}),
         mayReadInstructor?readApprovalInstructorTaxSource(period.payment_month,runQuery):Promise.resolve(null)
@@ -8804,7 +8804,7 @@ async function loadApprovalWithholdingExpense(options = {}) {
         if (!current()) throw new Error('STALE_WITHHOLDING_READ');
         if (salaryDocError) throw salaryDocError;
         const sourceDoc = (Array.isArray(salaryDocs) ? salaryDocs : []).find((doc) => {
-            const sourceMonth = String(doc?.salary_ledger_snapshot?.year_month || doc?.salary_ledger_snapshot?.state?.yearMonth || '').trim();
+            const sourceMonth = String(doc?.salary_ledger_snapshot?.year_month || doc?.salary_ledger_snapshot?.state?.yearMonth || doc?.salary_ledger_snapshot?.state?.year_month || '').trim();
             return sourceMonth === period.salary_month && getApprovalWithholdingRowsFromSalaryDoc(doc).length > 0;
         });
         if (!sourceDoc&&!mayReadInstructor) {
@@ -9859,7 +9859,7 @@ async function mountBudgetReview(host,doc,current){
     !['대기','진행','진행중','가승인','증빙확인중','실물결재대기'].includes(doc.status))return;
  const s=doc.expense_snapshot;
  if(!s?.budget_item_id&&!s?.retirement_rev&&!['지출결의(급여)','지출결의(퇴직급여)','지출결의(강사비)','강사비 지급결의'].includes(doc.doc_type))return;
- const owner=approvalFormReadOwner(),ym=doc.salary_ledger_snapshot?.year_month||doc.salary_ledger_snapshot?.state?.yearMonth;
+ const owner=approvalFormReadOwner(),ym=doc.salary_ledger_snapshot?.year_month||doc.salary_ledger_snapshot?.state?.yearMonth||doc.salary_ledger_snapshot?.state?.year_month;
  if(!owner||doc.coop_id!==myInfo.coop_id)return;
  const y=Number(String(ym||formatApprovalKstDateISO(doc.created_at,'')).slice(0,4));
  if(!y)return;
