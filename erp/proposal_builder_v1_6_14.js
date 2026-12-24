@@ -5,7 +5,7 @@
 
   const VERSION = '1.6.14';
   const REQUEST_TIMEOUT_MS = 12000;
-  const TEMPLATE_URL = 'proposal_template_parking.html?v=1.2.4';
+  const TEMPLATE_URL = 'proposal_template_parking?v=1.2.4';
   const DRAFT_KEY = 'yonginsolar.erp.proposal-builder.v1';
   const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
@@ -55,7 +55,7 @@
   state.photoName = '';
   state.library = null;
   state.loadedCopyEdits = [];
-  state.draftKey = DRAFT_KEY;
+  state.draftKey = '';
 
   const el = {
     bootPanel: document.getElementById('bootPanel'),
@@ -1311,13 +1311,14 @@
   function saveDraft() {
     // The account-scoped library already saves applied general drafts, including photos.
     // Never hand the older lightweight solar restore path a different document format.
-    if (textValue('facilityType') === 'general') return;
+    if (!state.draftKey || textValue('facilityType') === 'general') return;
     const draft = collectFields();
     if (el.form.querySelector('input[data-phone]:invalid')) return;
     for (const key of ['chairPhone','officePhone','visitDirectorPhone']) delete draft[key];
-    draft.visitCompanionsJson = JSON.stringify(readVisitCompanions(true).map(({kind,name}) => ({kind,name})));
+    delete draft.visitCompanionsJson;
+    delete draft.visitDirector;
     try {
-      localStorage.setItem(state.draftKey, JSON.stringify({ ...draft, useSamplePhoto: state.useSamplePhoto, proposalIssuer: state.documentIssuer }));
+      localStorage.setItem(state.draftKey, JSON.stringify({ ...draft, useSamplePhoto: state.useSamplePhoto }));
     } catch (error) {
       console.warn(`[proposal-builder ${VERSION}] draft save skipped`, error);
     }
@@ -1603,10 +1604,11 @@
 
   function restoreDraft() {
     try {
-      const legacy = /^(www\.)?yonginsolar\.kr$/.test(location.hostname) ? localStorage.getItem(DRAFT_KEY) : null;
-      const draft = JSON.parse(localStorage.getItem(state.draftKey) || legacy || 'null');
+      // A legacy record scoped only by host/coop cannot establish its author's identity.
+      if (!state.draftKey) return;
+      const draft = JSON.parse(localStorage.getItem(state.draftKey) || 'null');
       if (!draft || typeof draft !== 'object') return;
-      state.documentIssuer = window.ProposalTenant.restored(draft.proposalIssuer,state.coopId,state.issuer);
+      state.documentIssuer = state.issuer;
       state.useSamplePhoto = draft.useSamplePhoto ?? (draft.facilityName === '남사읍행정복지센터');
       setFields(draft);
       return true;
@@ -2009,7 +2011,7 @@
     state.photoName = '';
     state.loadedCopyEdits = [];
     state.copyRestoreMismatch = false;
-    localStorage.removeItem(state.draftKey);
+    if (state.draftKey) localStorage.removeItem(state.draftKey);
     state.siteImageDataUrl = '';
     state.photoAspectRatio = 0;
     state.imageSequence += 1;
@@ -2217,7 +2219,8 @@
         }), 'TEMPLATE');
       } finally { controller.abort(); }
       if (!state.templateHtml.includes('class="slide')) throw new Error('TEMPLATE_INVALID');
-      state.draftKey = `${DRAFT_KEY}.${userGate.user.coop_id}`;
+      const author = userGate.authUser?.id || userGate.user.emp_id;
+      state.draftKey = author && state.coopId ? `${DRAFT_KEY}.${state.coopId}.${author}` : '';
       const hadDraft = restoreDraft();
       renderVisitCompanionEditor();
       syncExistingInstallationUi();
@@ -2227,10 +2230,12 @@
       el.bootSpinner.hidden = true;
       el.bootActions.hidden = true;
       el.bootPanel.hidden = true;
+      // Keep the form inactive through both preview setup and the library's restore.
+      el.form.inert = true;
       el.appShell.classList.add('ready');
       (await renderPreview());
       state.library = window.ProposalLibrary.init({ client, coopId: userGate.user.coop_id,
-        userId: userGate.authUser?.id || userGate.user.emp_id,
+        userId: author,
         snapshot: captureSnapshot, restore: restoreSnapshot, newSite: startSite,
         hasRestoreMismatch: () => state.copyRestoreMismatch,
         getFacilityType: () => textValue('facilityType'), setFacilityType: setFacilityTypeFromPicker,

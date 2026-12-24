@@ -1463,7 +1463,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             w.dirty=true;w.edit++;clearTimeout(w.timer);
             bmReflectAttendance();bmObservers();
             if(!w.failed&&!w.saving)bmEl('bmStatus').textContent='';
-            if(!w.failed)w.timer=setTimeout(()=>bmSave(w),3000);
+            if(!w.failed)w.timer=setTimeout(()=>{w.timer=null;void bmSave(w);},3000);
         }
         async function bmRequest(w,read,payload){
             const {data,error}=await boundedMinutesRead(signal=>{
@@ -1476,9 +1476,10 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
         async function bmSave(w,clear=false){
             if(!bmCurrent(w)||!w.ready)return;
             if(w.saving){if(!clear)w.queued=true;return;}
+            const confirmedEdit=w.edit;
             if(clear&&!await showConfirm('임시저장을 비우고 회의 기본값으로 되돌릴까요?'))return;
-            if(!bmCurrent(w)||w.saving||!w.ready)return;
-            clearTimeout(w.timer);
+            if(!bmCurrent(w)||w.saving||!w.ready||confirmedEdit!==w.edit)return;
+            clearTimeout(w.timer);w.timer=null;
             const turn=w.edit,status=bmEl('bmStatus');
             w.queued=false;w.saving=true;w.clearing=clear;w.failed=false;
             status.textContent='저장 중...';bmEl('bmClear').disabled=bmEl('bmSave').disabled=true;
@@ -1486,7 +1487,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             try{
                 const draft=clear?null:bmSnapshot();
                 let result;
-                try{result=await bmRequest(w,false,clear?null:{...draft,_expected:w.stamp});}
+                try{result=await bmRequest(w,false,{...(clear?{_clear:true}:draft),_expected:w.stamp});}
                 catch(error){
                     if(!bmCurrent(w)||['42501','22023','PT409'].includes(error?.code))throw error;
                     // A lost reply does not imply the server rejected this write.
@@ -1556,8 +1557,27 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                 bmEl('bmSave').onclick=()=>bmSave(boardWriter);
                 bmEl('bmClear').onclick=()=>bmSave(boardWriter,true);
                 bmApply(w,data.draft?.data);delete data.draft;
+                // Flush only an edit that is still waiting for the existing debounce.
+                document.addEventListener('visibilitychange',()=>{
+                    if(!document.hidden||!bmCurrent(w)||!w.timer||!w.dirty||w.failed)return;
+                    clearTimeout(w.timer);w.timer=null;
+                    void bmSave(w);
+                },{signal:w.events.signal});
+                const typed=new WeakMap();
                 for(const event of ['input','change'])bmEl('minutes-new-editor').addEventListener(event,e=>{
-                    if(e.target.id!=='in-files')bmDirty();
+                    const field=e.target;
+                    if(field.id==='in-files')return;
+                    // A delayed blur/change for the same input must not dirty a saved
+                    // revision or move the action bar between pointer down and up.
+                    if(field.matches('textarea,input:not([type=checkbox]):not([type=radio])')){
+                        if(event==='input')typed.set(field,field.value);
+                        else{
+                            const same=typed.has(field)&&typed.get(field)===field.value;
+                            typed.delete(field);
+                            if(same)return;
+                        }
+                    }
+                    bmDirty();
                 },{signal:w.events.signal});
                 delete document.body.dataset.bmLoading;panel.hidden=true;panel.replaceChildren();
             }catch(error){

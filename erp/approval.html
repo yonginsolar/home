@@ -4148,6 +4148,55 @@ const approvalDraftSavedUploads = new WeakMap();
 const approvalDraftRequestIdPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 let approvalDraftLocalReceipt=null,approvalDraftResultReading=false,approvalDraftResultController=null;
 function approvalDraftRequestKey(scope) {return 'erp.approval.draft-save.v1:'+scope.actor;}
+// Web Storage can lag a process exit. Commit only opaque request metadata before
+// dispatch. No form fields, file refs or display names go into this journal.
+function approvalReceiptJournal(key,write,removeId){
+    return new Promise(resolve=>{
+        let db,tx,done=false,result;
+        const finish=value=>{
+            if(done)return;
+            done=true;clearTimeout(timer);db?.close();resolve(value);
+        };
+        const timer=setTimeout(()=>{try{tx?.abort();}catch(_){}finish();},1800);
+        try{
+            const open=indexedDB.open('erp-approval-recovery-v1',1);
+            open.onupgradeneeded=()=>open.result.createObjectStore('requests');
+            open.onblocked=open.onerror=()=>finish();
+            open.onsuccess=()=>{
+                db=open.result;
+                if(done){db.close();return;}
+                try{
+                    const mode=write||removeId?'readwrite':'readonly';
+                    tx=db.transaction('requests',mode,mode==='readwrite'?{durability:'strict'}:undefined);
+                    tx.onabort=tx.onerror=()=>finish();
+                    tx.oncomplete=()=>finish(result);
+                    const table=tx.objectStore('requests');
+                    if(write){table.put(write,key);return;}
+                    const get=table.get(key);
+                    get.onsuccess=()=>{
+                        if(removeId){if(get.result?.id===removeId)table.delete(key);}
+                        else result=get.result;
+                    };
+                }catch(_){finish();}
+            };
+        }catch(_){finish();}
+    });
+}
+async function resumeApprovalReceipts(){
+    const scope=approvalDraftScope();
+    if(!scope||window.ExpoRuntimeBridge)return;
+    const restore=async key=>{
+        try{
+            if(localStorage.getItem(key))return;
+            const row=await approvalReceiptJournal(key);
+            if(!row||scope.actor!==approvalDraftScope()?.actor||!approvalDraftRequestIdPattern.test(row.id)
+                ||localStorage.getItem(key))return;
+            localStorage.setItem(key,JSON.stringify(row));
+        }catch(_){/* storage availability is checked again before any write */}
+    };
+    await Promise.all([restore(approvalDraftRequestKey(scope)),restore(ordinaryApprovalSubmissionKey())]);
+    if(scope.actor===approvalDraftScope()?.actor)syncApprovalSubmitControls();
+}
 function getApprovalDraftStoredReceipt(scope) {
     if(!scope)return null;
     try{
@@ -4178,6 +4227,7 @@ function leaveApprovalDraftReads(){
 }
 function sameApprovalDraftReceipt(a,b) {return !!a&&!!b&&a.id===b.id&&a.phase===b.phase&&a.draftId===b.draftId;}
 function clearApprovalDraftReceipt(scope,receipt) {
+    void approvalReceiptJournal(approvalDraftRequestKey(scope),null,receipt.id);
     if(sameApprovalDraftReceipt(getApprovalDraftStoredReceipt(scope),receipt))localStorage.removeItem(approvalDraftRequestKey(scope));
     if(sameApprovalDraftReceipt(approvalDraftLocalReceipt?.receipt,receipt))approvalDraftLocalReceipt=null;
 }
@@ -4193,6 +4243,11 @@ async function sendApprovalDraftStep(local,work) {
     // Store only the receipt key and stage; never store the draft body, title, or File in browser storage.
     localStorage.setItem(approvalDraftRequestKey(scope),JSON.stringify(receipt));
     approvalDraftLocalReceipt=local;
+    await approvalReceiptJournal(approvalDraftRequestKey(scope),receipt);
+    if(!approvalDraftSaveCurrent(local.context)||!sameApprovalDraftReceipt(getApprovalDraftStoredReceipt(scope),receipt)){
+        clearApprovalDraftReceipt(scope,receipt);
+        throw Error('임시저장 대상이 바뀌었습니다. 입력을 확인해 주세요.');
+    }
     let timer;
     // Give the UI a deadline without aborting the original write or treating silence as failure.
     const transport=Promise.resolve().then(work).catch(error=>{
@@ -5027,16 +5082,21 @@ async function readApprovalDraftSaveReceipt(scope,receipt,signal) {
     if(receipt.phase==='upload'){
         const path=buildApprovalDraftStoragePath(receipt.draftId,receipt.id);
         const {data,error}=await window.ERPReadDeadline.run(()=>_supabase.storage.from('attachments').exists(path),{signal});
-        if(data!==true){if(error&&data!==false)throw error;return null;}
+        if(data!==true){
+            if(error&&Number(error.statusCode||error.status)!==404)throw error;
+            if(data!==false&&!error)throw Error('APPROVAL_DRAFT_UPLOAD_UNCONFIRMED');
+            return null;
+        }
         return true;
     }
-    let query=approvalDraftQuery(scope)
-        .eq('form_payload->erp_draft_save_request->>id',receipt.id)
-        .eq('form_payload->erp_draft_save_request->>phase',receipt.phase);
-    if(receipt.draftId)query=query.eq('id',receipt.draftId);
-    const {data,error}=await window.ERPReadDeadline.run(s=>window.ERPReadDeadline.query(query.maybeSingle(),s),{signal});
+    const {data:resolution,error}=await window.ERPReadDeadline.run(s=>{
+        const q=_supabase.rpc('erp_resolve_my_draft_save',{p_request:receipt.id,p_coop:scope.coop,p_actor:scope.auth});
+        return window.ERPReadDeadline.query(q,s);
+    },{signal});
     if(error)throw error;
-    if(!data)return null;
+    if(resolution?.state==='closed')return null;
+    const data=resolution?.draft;
+    if(resolution?.state!=='saved'||!data)throw Error('APPROVAL_DRAFT_RESULT_MISMATCH');
     const mark=data.form_payload?.erp_draft_save_request;
     if(!approvalDraftRowInScope(data,scope)||!toPositiveDocId(data.id)||mark?.id!==receipt.id||mark?.phase!==receipt.phase
         ||(receipt.draftId&&toPositiveDocId(data.id)!==receipt.draftId))throw Error('APPROVAL_DRAFT_RESULT_MISMATCH');
@@ -5067,7 +5127,11 @@ async function checkApprovalDraftSaveResult(scope) {
                     showAlert(getApprovalDraftErrorMessage(owned.rejected,'임시저장되지 않았습니다. 작성 내용과 첨부는 유지했습니다.'));
                     return;
                 }
-                showAlert('아직 같은 요청의 저장 결과를 확인하지 못했습니다. 다시 보내지 않았습니다. 잠시 후 저장 결과 확인을 눌러 주세요.');
+                clearApprovalDraftReceipt(scope,receipt);
+                approvalDraftSaveUncertain=false;approvalDraftLastSaveFailed=!!owned;
+                showAlert(receipt.phase==='upload'
+                    ?'첨부가 연결되지 않았습니다. 파일을 확인한 뒤 다시 임시저장해 주세요.'
+                    :'이 요청으로 저장된 초안이 없습니다. 임시저장함과 현재 입력을 확인한 뒤 다시 저장해 주세요.');
                 return;
             }
             let restored=false;
@@ -5115,6 +5179,7 @@ async function saveApprovalDraft() {
     if(approvalDraftSaving||approvalDraftResultReading||approvalDraftLoadIntent?.reading||approvalSubmitAttempt)return;
     const scope=approvalDraftScope();
     if(!scope||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
+    if(approvalDraftEntry?.recovering)return;
     if(getApprovalDraftPendingReceipt(scope))return checkApprovalDraftSaveResult(scope);
     if(!approvalDraftTypeChosen())return;
     if(!reportApprovalDraftAmounts())return;
@@ -13489,7 +13554,12 @@ function prepareApprovalDraftEntry(){
     if(!approvalDraftEntry||approvalDraftEntry.owner!==owner){
         const entry={owner,ready:false,applied:false,promise:null};
         approvalDraftEntry=entry;
-        entry.promise=Promise.all([approvalEntryCompany,ensureApprovalEntryEmployees(),approvalEntryWorkflow]).then(()=>{
+        entry.recovering=true;
+        const recovered=resumeApprovalReceipts().finally(()=>{
+            entry.recovering=false;
+            if(entry===approvalDraftEntry)syncApprovalDraftSaveControl();
+        });
+        entry.promise=Promise.all([approvalEntryCompany,ensureApprovalEntryEmployees(),approvalEntryWorkflow,recovered]).then(()=>{
             if(owner!==approvalFormReadOwner())return false;
             entry.ready=true;
             return true;
@@ -18023,7 +18093,7 @@ function syncApprovalDraftSaveControl(complete) {
     if(!save)return;
     const hasReceipt=!!getApprovalDraftPendingReceipt();
     save.textContent=approvalDraftSaving?'저장 중…':approvalDraftResultReading?'확인 중…':hasReceipt?'저장 결과 확인':'임시저장';
-    save.disabled=(!hasReceipt&&!approvalDraftTypeChosen(complete))||!canPerform('approval.submit')||approvalDraftSaving
+    save.disabled=(!hasReceipt&&!approvalDraftTypeChosen(complete))||!canPerform('approval.submit')||approvalDraftEntry?.recovering||approvalDraftSaving
         ||approvalDraftResultReading||approvalFormReadInvalidated||!!approvalSubmitAttempt||!!approvalDraftLoadIntent?.reading;
 }
 function syncApprovalSubmitControls() {
@@ -19105,6 +19175,7 @@ function peekOrdinaryApprovalSubmission() {
 }
 function clearOrdinaryApprovalSubmission(key,id) {
     try{if(readOrdinaryApprovalSubmission(key)?.id===id)localStorage.removeItem(key);}catch(_){/* Keeping the marker is safe. */}
+    void approvalReceiptJournal(key,null,id);
     ordinarySubmissionInMemory.delete(id);
 }
 const ordinarySubmissionInMemory=new Map();
@@ -19293,6 +19364,12 @@ async function prepareOrdinaryApprovalDigest(payload,descriptors) {
     }
     return digest(new TextEncoder().encode(JSON.stringify([payload,attachments])));
 }
+function forgetSubmittedDraft(version) {
+    const scope=approvalDraftScope(),id=toPositiveDocId(version?.id);
+    if(!scope||!id||isKnownApprovalDraftDeletion(scope,id))return;
+    noteApprovalDraftDeletion(scope,id);
+    broadcastApprovalDraftVersion(scope,id,null);
+}
 async function checkOrdinaryApprovalSubmission() {
     if(ordinaryApprovalResultBusy||approvalSubmitAttempt||!canPerform('approval.submit'))return;
     const key=ordinaryApprovalSubmissionKey(),owner=approvalSubmitOwner();
@@ -19313,6 +19390,7 @@ async function checkOrdinaryApprovalSubmission() {
         if(!ordinaryApprovalConfirmed(receipt))return showAlert(receipt.state==='ready'
             ?'아직 상신을 확인하지 못했습니다. 이전 상신 다시 시도를 눌러 주세요.'
             :'아직 상신을 확인하지 못했습니다. 새로고침했다면 원래 초안을 열고 같은 파일을 다시 선택한 뒤 이전 상신 다시 시도를 눌러 주세요.');
+        forgetSubmittedDraft(request.draft);
         refreshApprovalListsAfterSubmission();
         void dispatchOrdinaryApprovalNotification(receipt);
         if(approvalDraftSaving||approvalDraftLoadIntent?.reading)return showAlert('상신이 확인되었습니다. 초안 작업이 끝난 뒤 새 기안을 시작할 수 있습니다.');
@@ -19404,6 +19482,7 @@ async function retryOrdinaryApprovalSubmission(event) {
         if(!current())return;
         if(!ordinaryApprovalConfirmed(state))return showAlert('아직 상신을 확인하지 못했습니다. 상신 결과를 다시 확인해 주세요.');
         if(!current())return;
+        forgetSubmittedDraft(request.draft);
         const snapshot=captureApprovalSubmitSnapshot();
         refreshApprovalListsAfterSubmission();
         const completed=showConfirm(`상신했습니다${state.doc_no?' · '+state.doc_no:''}. 지금 입력은 그대로 둡니다.`,
@@ -19455,6 +19534,11 @@ async function insertApprovalWithDocNoRetry(basePayload, isCurrent, {fingerprint
             if(recovery?(previous?.id!==request.id||request.fingerprint!==fingerprint):!!previous)
                 throw Error('이전 상신 내용을 먼저 확인해 주세요.');
             localStorage.setItem(key,JSON.stringify(request));
+            await approvalReceiptJournal(key,request);
+            if(!current()||readOrdinaryApprovalSubmission(key)?.id!==request.id){
+                if(!recovery)clearOrdinaryApprovalSubmission(key,request.id);
+                throw Error('상신 정보가 바뀌었습니다. 다시 확인해 주세요.');
+            }
             ordinarySubmissionInMemory.set(request.id,basePayload);
             try{
                 let state=await ordinaryApprovalState(request,'stage',{p_fingerprint:fingerprint,p_payload:basePayload});
@@ -20226,6 +20310,7 @@ async function handleDraftSubmit(e,recovery=null) {
     })();
     const notificationResult = notify.catch(()=>null);
     const originalInputStillCurrent=isApprovalSubmitSnapshotCurrent(submissionReview);
+    if(docId&&submissionReceipt&&submittedDraftId)forgetSubmittedDraft(submissionReview.draftVersion);
     if(!originalInputStillCurrent){
         btn.innerText='상신하기';
         if(submitAttempt.owner===approvalSubmitOwner() && !window.frameElement?.hidden){
@@ -20245,9 +20330,8 @@ async function handleDraftSubmit(e,recovery=null) {
         if(circular)showAlert('회람을 발송했습니다.');
         else showApprovalSubmitCompleted(submitAttempt.actor,firstApproverName,submissionNotificationKind,notificationResult);
     }
-    // A committed document is complete independently of its old draft.
-    // Delete only the submitted revision; a concurrent edit wins on the server.
-    if(docId&&submittedDraftId&&submissionReview.draftVersion?.updatedAt) {
+    // Only the simulated bridge lacks the atomic server-side commit.
+    if(!submissionReceipt&&docId&&submittedDraftId&&submissionReview.draftVersion?.updatedAt) {
         void deleteApprovalDraft(submittedDraftId,{skipConfirm:true,silent:true,
             expectedUpdatedAt:submissionReview.draftVersion.updatedAt,
             isUiCurrent:()=>submitAttempt.actor===approvalSubmitActor()})
@@ -20583,8 +20667,9 @@ function openPendingApprovalResult() {
 window.addEventListener('beforeunload', event=>{
     if (window.ExpoRuntimeBridge) return;
     const owner=getApprovalActionOwner();
-    if (owner && (getPendingAssignedApprovalRequests().length || getOtherPendingApprovalResults().length || processApprovalDoc._busy
-        || [...approvalActionMemos].some(([key,value])=>key.startsWith(owner+'|') && value.trim()))) {
+    const composing=!!myInfo&&canPerform('approval.submit')&&['dirty','saving','error'].includes(getApprovalWorkspaceComposerState());
+    if (composing || (owner && (getPendingAssignedApprovalRequests().length || getOtherPendingApprovalResults().length || processApprovalDoc._busy
+        || [...approvalActionMemos].some(([key,value])=>key.startsWith(owner+'|') && value.trim())))) {
         event.preventDefault();event.returnValue='';
     }
 });
