@@ -12422,7 +12422,7 @@ function deleteTxByButton(buttonEl) {
     if (!window.CoopAccountingHistory.isCurrent()) return showAlert('전표를 다시 조회한 뒤 진행해 주세요.');
     if(!canPerform('accounting.edit'))return showAlert('수정 권한이 없습니다.');
     const transId = buttonEl.getAttribute('data-trans-id') || '';
-    if(transId)getAccountingManualDeleteUI()?.begin(transId,buttonEl);
+    if(transId&&!isProtectedPayoutTransId(transId))getAccountingManualDeleteUI()?.begin(transId,buttonEl);
 }
 
 function withholdingHistoryDateLabel(transId, rows) {
@@ -12568,7 +12568,8 @@ function buildDoubleEntryHistory(rows) {
             date: String(representative.History_Display_Date ?? representative.Date ?? ''),
             withholdingDates: withholdingHistoryDateLabel(group.transId, group.rows),
             withdrawalLinked: isWithdrawalJournal(group.transId)||group.relatedTransIds.some(isWithdrawalJournal),
-            deleteLocked: group.rows.some(row => row.History_Delete_Locked === true) || /^(CLOSE-|OPEN-|SAL-)/.test(group.transId)||isWithdrawalJournal(group.transId),
+            payoutLinked: isProtectedPayoutTransId(group.transId)||group.relatedTransIds.some(isProtectedPayoutTransId),
+            deleteLocked: group.rows.some(row => row.History_Delete_Locked === true) || /^(CLOSE-|OPEN-|SAL-)/.test(group.transId),
             description: cleanHistoryDescription(representative.Description || ''),
             rawDescription: accountingHistoryToPlainText(representative.Description || ''),
             execution:group.rows.find(row=>row.Trans_ID===group.transId&&row.expense_execution)?.expense_execution||null,
@@ -12668,14 +12669,14 @@ function renderHistoryDouble(rows, completePage = false) {
         } else if (item.classificationStatus === 'reclass-only') {
             classificationBadge = '<span class="badge text-bg-secondary">재분류 전표</span>';
         }
-        const deleteButton = canPerform('accounting.edit') && !item.deleteLocked && !item.withdrawalLinked && item.actualTransactionCount === 1 && item.transId
+        const deleteButton = canPerform('accounting.edit') && !item.deleteLocked && !item.payoutLinked && item.actualTransactionCount === 1 && item.transId
             ? `<button type="button" class="btn btn-sm btn-outline-danger" data-history-process data-trans-id="${safeTransId}" onclick="deleteTxByButton(this)">전표 삭제</button>`
             : '';
         const transMeta = shortJournalReference(safeRelatedTransIds || safeTransId);
         const dateTransIds = [...new Set([item.transId, ...item.relatedTransIds].filter(Boolean))];
         // The common typo editor changes every row to one date; keep these
         // paired bank postings intact. The existing whole-group relink remains available when deletable.
-        const editButton = canPerform('accounting.edit') && item.transId && !item.withholdingDates && !item.withdrawalLinked
+        const editButton = canPerform('accounting.edit') && item.transId && !item.withholdingDates && !item.payoutLinked
             ? `<button class="btn btn-sm btn-outline-primary" data-history-process data-trans-ids="${escapeHtml(JSON.stringify(dateTransIds))}" ${item.execution?'data-execution-locked="true"':''} onclick="editJournalDateByButton(this)">${item.execution?'날짜 수정':'수정'}</button>` : '';
         const withholdingCorrection = item.withholdingDates && deleteButton
             ? '<div class="small mt-1 history-plain-description">납부일 정정은 이 전표를 삭제한 뒤 다시 연동해 주세요.</div>' : '';
@@ -12763,6 +12764,7 @@ async function editJournalDateByButton(button) {
     let transIds;
     try { transIds = JSON.parse(button.dataset.transIds); } catch (_) { return showAlert('전표를 다시 불러와 주세요.'); }
     if (!Array.isArray(transIds) || !transIds.length) return showAlert('전표를 다시 불러와 주세요.');
+    if (transIds.some(isProtectedPayoutTransId)) return;
     if (!window.CoopJournalTypo) return showAlert('수정 창을 불러오지 못했어요. 다시 시도해 주세요.');
     const owner = myInfo;
     const guard = window.CoopAccountingHistory.guard();
