@@ -46,7 +46,15 @@
   const owner=key();
   let dialog=null,dialogReturnFocus=null,disposed=false,summaryPending=null,readSequence=0,lastTaskTicket=0,lastSetupTicket=0,contractListGeneration=0,contractListController=null;
   let taskCountsReady=false,refreshAttemptAt=null,changeRevision=0,queuedChange=false;
-  let tasksChanged=false;
+  let tasksChanged=false,tabAway=document.hidden,taskScope=null;
+  const visible=()=>!document.hidden&&!window.frameElement?.hidden;
+  const canResume=()=>visible()&&options.canResume?.()!==false;
+  const checkScope=()=>{if(visible())options.checkScope?.();};
+  function pauseRead(){
+   if(!summaryPending||tasksChanged)return;
+   // A read started before departure cannot satisfy the next visit.
+   ++changeRevision;tasksChanged=true;
+  }
   const current=()=>!disposed&&key()===owner&&!!owner&&container.isConnected&&!container.closest('.hidden');
   const taskActions=Object.fromEntries(Object.entries(links).map(([k,[label,href]])=>[k,{
    label,href,run: href&&!['receipts','material'].includes(k)?null:()=>openDashboardTask(k)
@@ -122,6 +130,7 @@
     if(!current())throw Error('SCOPE_CHANGED');
     if(response.error)throw Object.assign(Error('READ_FAILED'),{code:response.error.code,status:response.status??response.error.status});
     const data=response.data;
+    if(data?.coop_id&&data.coop_id!==options.context().coop_id)checkScope();
     if(data?.coop_id!==options.context().coop_id||data?.section!==requested||!Array.isArray(data.items))throw Error('SCOPE_CHANGED');
     return {data,ticket};
    }finally{clearTimeout(timer);controllers.delete(controller);}
@@ -141,6 +150,11 @@
     keys.add(item.key);total+=item.count;
    }
    if(!Number.isSafeInteger(total))throw Error('COUNT_UNAVAILABLE');
+   // These sections are present even with zero work. Changes of counts,
+   // individual contracts or legacy extra-capital support are not role changes.
+   const nextScope=['approval','signup','member','insurance','receipts','inventory','material'].filter(k=>keys.has(k)).join('/');
+   if(taskScope!==null&&nextScope!==taskScope)checkScope();
+   taskScope=nextScope;
    lastTaskTicket=ticket;const panel=panels.get('tasks'),badge=panel.badge;
    // A task kind disappearing from the server response can be a permission
    // change. Do not keep rendering that unverified list, even on network error.
@@ -175,6 +189,7 @@
    if(summaryPending){if(reason==='change'||tasksChanged)queuedChange=true;return summaryPending;}
    const skipHint=tasksChanged;
    tasksChanged=false;
+   if(visible())tabAway=false;
    refreshAttemptAt=Date.now();
    const panel=panels.get('tasks'),revision=changeRevision;
    const cache=host.ErpRuntimeGuard, summaryTicket=dashboard?cache?.beginWorkspaceSummary('home'):null;
@@ -211,7 +226,7 @@
     }
    }}})().finally(()=>{
     summaryPending=null;panel.syncRetry();
-    if(queuedChange){queuedChange=false;if(current()&&(!tasksChanged||(!document.hidden&&!window.frameElement?.hidden)))void refresh();}
+    if(queuedChange){queuedChange=false;if(current()&&canResume())void refresh();}
    });
    panel.syncRetry();
    return summaryPending;
@@ -219,7 +234,14 @@
   function closeDialog(restoreFocus=false){
    contractListGeneration++;contractListController?.abort();contractListController=null;
    const closing=dialog,returnFocus=dialogReturnFocus;dialog=null;dialogReturnFocus=null;
-   if(closing){closing.remove();if(restoreFocus)returnFocus?.();}
+   if(closing){
+    closing.remove();if(restoreFocus)returnFocus?.();
+    // Keep an open task dialog intact across a return. Follow up when it
+    // closes unless its own save or another dialog already took over.
+    if(tabAway||tasksChanged)queueMicrotask(()=>{
+     if(!dialog&&!summaryPending&&(tabAway||tasksChanged)&&canResume()&&current())void refresh();
+    });
+   }
   }
   function openDashboardTask(task){
    if(!ensureScope())return;
@@ -442,8 +464,9 @@
      return;
     }
     // A returning tab's summary already owns the extra checks. Don't start both.
-    if(dashboard&&!dialog&&!window.frameElement?.hidden&&
-       (summaryPending||refreshAttemptAt===null||Date.now()-refreshAttemptAt>=RESUME_TTL_MS))return;
+    if(!visible())return;
+    if(dashboard&&!dialog&&
+       (tabAway||summaryPending||refreshAttemptAt===null||Date.now()-refreshAttemptAt>=RESUME_TTL_MS))return;
     // Restart interrupted reads if expanded; collapsed extra checks keep their existing gate.
     if(current()&&summaryPhase==='ready'&&baseSummary)updateSummary(baseSummary,true);
    }
@@ -595,7 +618,7 @@
   }
   // The signal is only a hint. Read counts from the current operator's scoped snapshot.
   const resumeTasks=()=>{
-   if(tasksChanged&&!document.hidden&&!window.frameElement?.hidden&&ensureScope())void refresh();
+   if(tasksChanged&&!dialog&&canResume()&&ensureScope())void refresh();
   };
   const scope=options.context();
   if(owner&&scope?.auth){
@@ -625,15 +648,37 @@
    document.addEventListener('erp:workspace-activated',resumeTasks);
    sections.push(()=>document.removeEventListener('erp:workspace-activated',resumeTasks));
   }
-  const resume=(event)=>{
+  // A peer on another device does not share our BroadcastChannel. Re-read
+  // on a real return, not on focus moving between the shell and child frames.
+  const away=()=>{tabAway=true;pauseRead();};
+  const resume=event=>{
+   if(event.type==='pageshow'&&!event.persisted)return;
+   if(document.hidden){away();return;}
+   if(!canResume()||!ensureScope()||dialog)return;
    if(tasksChanged){resumeTasks();return;}
-   if(document.hidden||window.frameElement?.hidden||!ensureScope()||dialog||summaryPending)return;
-   if(event?.type==='pageshow'&&!event.persisted)return;
-   if(event?.persisted||refreshAttemptAt===null||Date.now()-refreshAttemptAt>=RESUME_TTL_MS)void refresh();
+   if(summaryPending)return;
+   if(event.type==='erp:workspace-home-request'||(event.type==='erp:workspace-home-return'&&tabAway))
+    options.onSignatureRefresh?.();
+   if(tabAway||event.persisted||event.type==='erp:workspace-home-request'||
+      (event.type==='focus'&&(refreshAttemptAt===null||Date.now()-refreshAttemptAt>=RESUME_TTL_MS)))void refresh();
   };
-  host.addEventListener('focus',resume);host.addEventListener('pageshow',resume);
-  document.addEventListener('visibilitychange',resume);
-  sections.push(()=>{host.removeEventListener('focus',resume);host.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume);});
+  const on=(target,type,fn)=>{
+   target.addEventListener(type,fn);
+   sections.push(()=>target.removeEventListener(type,fn));
+  };
+  if(host.frameElement){
+   on(document,'erp:workspace-home-away',away);
+   on(document,'erp:workspace-home-return',resume);
+  }else{
+   on(host,'blur',away);
+   on(host,'focus',resume);
+  }
+  on(host,'pageshow',resume);
+  on(document,'visibilitychange',resume);
+  on(document,'erp:workspace-deactivated',pauseRead);
+  on(document,'erp:workspace-disposed',()=>host.ErpWorkOverview.clear());
+  on(document,'erp:workspace-home-request',resume);
+  on(document,'erp:workspace-scope-confirmed',resume);
   binding={refresh,invalidate:()=>{
    disposed=true;controllers.forEach((_,c)=>c.abort());closeDialog();dashboard?.clear();
    options.onTasks?.(null,'loading');sections.forEach(fn=>fn());

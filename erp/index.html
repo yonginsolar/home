@@ -27,7 +27,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script>console.log('[Version] v1.1.16 | index.html');</script>
-  <script src="/erp/work_overview_v133.js?v=cf-0077a41976df6e369b3dd43c34cc0ecf" integrity="sha384-9td5NbEQXAwvR9F9TM6ZvgAQnWtUiXaPikMJCBytOjcFGPGamiQNAsDUn9L31vja" crossorigin="anonymous"></script>
+  <script src="/erp/work_overview_v133.js?v=cf-87d1a982bc6fe3b6a053bc4df677ccbd" integrity="sha384-iSLQRJlxE1IfCGaIBjNcnRP3rwHx3uqbA6GuuyCCphPiLUB57ynhC/0w6gXudbJ9" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-6a2dde75e5553096ea5b1a4d07f21df3" integrity="sha384-fB00qeJk0M9LfrwquWSOCG/Thma1joTZrykk4miC74fEbrVhJlHk2rmM2V1GbVAB" crossorigin="anonymous" defer></script>
 
@@ -1820,7 +1820,7 @@ document.addEventListener('erp:workspace-activated',()=>{landingMenuReads?.resum
 document.addEventListener('erp:workspace-scope-confirmed',()=>{landingMenuReads?.recover();syncLandingReaderEntries();});
 document.addEventListener('visibilitychange',()=>{
     if(document.hidden){landingMenuReads?.suspend();pauseLandingSignatureWork();}
-    else if(!window.ErpRuntimeGuard.inManagedWorkspace()||landingMenuLease(currentAuthUser?.id,myInfo?.coop_id)){
+    else if(!window.frameElement?.hidden&&(!window.ErpRuntimeGuard.inManagedWorkspace()||landingMenuLease(currentAuthUser?.id,myInfo?.coop_id))){
         landingMenuReads?.resume(true);
         syncLandingReaderEntries({refresh:true});
     }
@@ -3562,6 +3562,9 @@ function showScreen(id) {
     }
     if(id==='menuArea' && !retiredGraceAccess) window.ErpWorkOverview?.mount({
         onSignatureChange:()=>{pauseLandingSignatureWork();syncLandingReaderEntries();},
+        onSignatureRefresh:()=>syncLandingReaderEntries({refresh:true}),
+        canResume:()=>!window.ErpRuntimeGuard.inManagedWorkspace()||!!landingMenuLease(currentAuthUser?.id,myInfo?.coop_id),
+        checkScope:()=>window.parent.ErpWorkspaceShell?.checkHomeScope?.(window,document),
         client:_supabase,context:()=>verifiedWorkOverviewOwner?.employee===myInfo&&verifiedWorkOverviewOwner?.auth===currentAuthUser?.id
           ?{coop_id:myInfo.coop_id,actor:String(myInfo.id||myInfo.emp_id||myInfo.auth_user_id||''),auth:currentAuthUser.id,permissions:permissionSet}:null,
         runtime:()=>coopRuntime,onTasks:updateWorkOverviewAttention,dashboard:document.getElementById('erpHomeDashboard')

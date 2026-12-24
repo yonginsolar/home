@@ -381,6 +381,8 @@
   }
   function removeEntry(entry) {
     if (!entry) return;
+    if(entry===unfocusedHome)unfocusedHome=null;
+    if(entry.route==='/erp/'&&entry.frame.isConnected)notifyLifecycle(entry,'erp:workspace-disposed');
     try { window.CoopDialog.cancelAll(entry.frame.contentWindow); } catch (_) {}
     if (retained.get(entry.route) === entry) retained.delete(entry.route);
     clearTimeout(entry.featureWait);
@@ -538,7 +540,23 @@
     }).finally(()=>{if(refreshLeaseTask===job)refreshLeaseTask=null;});
     refreshLeaseTask=job;return job;
   }
+  // The top window receives OS focus changes. Never leave a retained child's
+  // closures attached to the shell after a frame is recycled.
+  let unfocusedHome=null;
+  window.addEventListener('blur',()=>{
+    unfocusedHome=null;
+    if(!ready||leaving||document.hidden||document.hasFocus()||activeEntry?.route!=='/erp/'||activeEntry.frame.hidden)return;
+    unfocusedHome=activeEntry;
+    notifyLifecycle(activeEntry,'erp:workspace-home-away');
+  });
+  window.addEventListener('focus',()=>{
+    const entry=unfocusedHome;unfocusedHome=null;
+    if(!entry||entry!==activeEntry||!ready||leaving||scopeSuspended||document.hidden||entry.frame.hidden)return;
+    if(!policy.fresh(accessLease,userId,accessCoop,sessionEpoch))recheckVisibleLease(true);
+    else notifyLifecycle(entry,'erp:workspace-home-return');
+  });
   document.addEventListener('visibilitychange',()=>{
+    unfocusedHome=null;
     if(document.hidden){clearPrefetch();}
     else if(checkOnShow||(!scopeSuspended&&!policy.fresh(accessLease,userId,accessCoop,sessionEpoch)))recheckVisibleLease(!scopeSuspended);
   });
@@ -622,6 +640,15 @@
     if(entryForDocument(child,doc)?.route!=='/erp/'||actor!==userId||coop!==accessCoop
        || scopeSuspended || !Array.isArray(order))return false;
     return window.ErpWorkspace.syncOrder(order,coop)&&notifyHomeMenuOrder(coop,order);
+  }
+  // A different tenant or changed task entitlements are evidence to recheck
+  // the existing workspace lease, not a permission decision by the child.
+  function checkHomeScope(child,doc) {
+    if(!ready||leaving||scopeSuspended||window.ExpoRuntimeBridge||
+       entryForDocument(child,doc,true)?.route!=='/erp/')return;
+    summaries.invalidate();
+    if(document.hidden){checkOnShow=true;return;}
+    return refreshLease(true);
   }
   // Scope the hint to the signed-in workspace, not a document, person, or amount.
   function notifyTaskChange(child,doc,kind) {
@@ -991,7 +1018,7 @@
           frame.inert=false;
           if(cached.route==='/erp/')window.ErpWorkspace.refreshMenuContext?.(true);
           notifyLifecycle(cached,'erp:workspace-activated');
-          if (canRevealBeforeRead&&(!warm||cached.refreshAt==null||Date.now()-cached.refreshAt>5000)) {
+          if (canRevealBeforeRead&&(cached.route==='/erp/'||!warm||cached.refreshAt==null||Date.now()-cached.refreshAt>5000)) {
             cached.refreshAt=Date.now();
             void Promise.resolve().then(()=>{
               if(ticket===transition && activeEntry===cached && !cached.frame.hidden) return adapter.refresh(context);
@@ -1118,7 +1145,7 @@
     if (!next && !isHome) return false;
     if (!ready || leaving || scopeSuspended) return true;
     // Do not revalidate a no-op click. Never skip a feature command or a real transition.
-    if(!requested && !menuIntent && next && !feature && next===current && activeEntry.route===next
+    if(!requested && !menuIntent && next && next!=='/erp/' && !feature && next===current && activeEntry.route===next
         && !activeEntry.errorDocument && !activeEntry.frame.hidden && error.hidden) return true;
     // Retained tasks already revalidate inside load(). For cold tasks and same-page
     // menu commands check on demand, before changing history or detaching a draft.
@@ -1135,6 +1162,8 @@
   }
   function navigateChecked(next,feature,isHome,target,replaceEntry,verified=null) {
     if (next && (next === requested || (next === current && !requested))) {
+      if(next==='/erp/'&&!feature&&!requested&&activeEntry.route===next&&!activeEntry.frame.hidden&&!activeEntry.errorDocument&&error.hidden)
+        notifyLifecycle(activeEntry,'erp:workspace-home-request');
       if(feature&&activeEntry.route===next){
         if(feature.startsWith('tab:')&&activeEntry.addressFeature!==feature) {
           const previousTab=activePrintState(activeEntry)&&window.ErpWorkspaceFeatureTabs?.activeTab(activeEntry.frame.contentDocument);
@@ -1667,5 +1696,5 @@
     return !!actor && actor===userId && !!coop && coop===accessCoop && !!entryForDocument(child,doc);
   }
   window.ErpWorkspaceShell = {matchesTaskScope, start, navigate, checkpoint, bindContractEmployee, notifyTaskReady, authorizeDocumentBox, authorizeSignatureBox, registerGovernanceChild, hasGovernanceRail, registerInitialWorkspaceDocument, hasInitialWorkspaceAccess, takeInitialWorkspaceAccess, takeInitialHrAccess, takeMeetingGate, recheckMeetingStage,
-    notifyTaskChange, readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261222.task.1'};
+    notifyTaskChange, checkHomeScope, readWorkspaceContext, readHomeMenuLease, notifyHomeMenuOrder, syncHomeMenuOrder, workspaceSummary, beginWorkspaceSummary, writeWorkspaceSummary, bindWorkspaceTransport, finishWorkspaceTransport, beginScopeExit, finishScopeExit, version:'20261222.task.1'};
 })();
