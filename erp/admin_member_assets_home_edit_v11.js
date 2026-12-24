@@ -19,20 +19,20 @@
         integrity: 'sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk'
     });
     const capitalImport = Object.freeze({
-        src: new URL('capital_excel_import.js?v=cf-126175e5167e13dbab460465260cf859', document.baseURI).href,
-        integrity: 'sha384-QXRT+aZS6j72EushHgBXwAl0Gjv6qOJ+G1P1oSP5JmIRr8sXz4r0npCIS3L5KQQp'
+        src: new URL('capital_excel_import_v111.js?v=cf-08a696eae81061272191bfe53f8a732c', document.baseURI).href,
+        integrity: 'sha384-lg8zTBAYfrLFPaMwOT0JxJfsOapUnIKWkeEoIv44a7kT8ov6IGZ+zLyArtakBpws'
     });
     const capitalMatching=Object.freeze({src:new URL('capital_member_matching.js?v=1.0.0',document.baseURI).href,
         integrity:'sha384-hjV/oKOplGPUOFoX+gRmEwXPfWjB7d/5xua0PqlDAv1wuzu5KLpvNS02M2IsN7nO'});
     const memberWorkbook = Object.freeze({
-        src: new URL('member_capital_workbook_v1510.js?v=cf-285ef325973d0416d7f10485a041ce5c', document.baseURI).href,
-        integrity: 'sha384-eCrgdBWHMCjBCH8RS5Yo+9ZLnG0VR20aPdzafMsQKEehrwB5CE0sRlPbtRVr7E4H'
+        src: new URL('member_capital_workbook_v1512.js?v=cf-cc07c20447e6da803b28addacddaf7fb', document.baseURI).href,
+        integrity: 'sha384-fG6Y5b4IbcNkgbMSnoFG3k1p0/5tXmpkCCYUncVsYTDcWYRzQL8PZj0AOFgsX7SS'
     });
     const memberExcelEntry = Object.freeze({
         src: new URL('member_excel_entry.js?v=cf-dc4006fe245190722a8fa96b830853f5', document.baseURI).href,
         integrity: 'sha384-2A+EdrQYYHA+4VzXhof4d1jDP8W/nXmpUIzUhfr46H+obTX7LTOzPTDQOCv/9JZo'
     });
-    const memberBankImport=Object.freeze({src:new URL('member_bank_import.js?v=cf-6712bd9f98b94bfce8c49d52af239f23',document.baseURI).href,integrity:'sha384-vyICIuixncW6jWJwgz3fDAXxF9VI2HkEPPkOyCwkw8ZH6iu52S23d3+Ii9dIUNwJ'});
+    const memberBankImport=Object.freeze({src:new URL('member_bank_import_v123.js?v=cf-acddc0e2d512cfe39ba9b13b97ebbfba',document.baseURI).href,integrity:'sha384-W0XQnZJ5jTnn0l+djGv4dM3qNmO43UlPq7n96O1QZyM+Hd/UDN4X8z++MiSXyOSL'});
     const badgeWorkbench=Object.freeze({src:new URL('admin_badge_workbench_v12.js?v=cf-ec4d2e2c9661f63204e80c46eb82a9b9',document.baseURI).href,integrity:'sha384-WotNhshT1PnEoVhXs1XCs7SikBhyeLatlHz/4H7H+Jp/kfpOBhak9yv10NRq7UbC'});
     const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v163.js?v=cf-c4296523fa677fb6bccbc7365b87429a',document.baseURI).href,integrity:'sha384-IjxlBk2AoMcxxp4ZzzpVM1YG1EiuHvaz5S08ffI8YBKezpWb6Wk3GFX0owFp89aK'});
     const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v132.js?v=cf-fbc56c44225d26c05b4cfa3a2ebe70a7',document.baseURI).href,integrity:'sha384-PP52iHOoGqkdfNyvzTs0wHY+Rb5KsoWxShMm4qTeK2kE1QQ7MZFGlikBZZCpCPtC'});
@@ -216,25 +216,25 @@
     function ensureWriteReceipt() { return ensureAsset('WORK_RESULT',writeReceiptAsset,writeReceiptAsset.ready); }
     function ensureAddress() { return ensureAsset('ADDRESS',address,()=>typeof root.daum?.Postcode==='function'); }
     function ensureMemberImportExamples() {
-        const asset={src:new URL('member_import_examples.js?v=1.0.0',document.baseURI).href,
-            integrity:'sha384-Fo5c6szS/hj/3q0yFvXCvqLbKyCXPOv7by7vZizzF7T1qMx8Ek+U2IKzJnmWV+r8'};
-        return ensureAsset('MEMBER_IMPORT_EXAMPLES',asset,()=>root.MemberImportExamples?.version==='1.0.0');
+        const asset={src:new URL('member_import_rows_v110.js?v=cf-4af55f4baffe9cdf6555a7fe6b0d1116',document.baseURI).href,
+            integrity:'sha384-1A4bdSAngYGVCnHgWFNFw268knXEJTcLNS8rDzKa29Jj88uRFo/u8MTOhJyW9gQb'};
+        return ensureAsset('MEMBER_IMPORT_EXAMPLES',asset,()=>root.MemberImportExamples?.version==='1.1.0');
     }
     async function ensureCapitalImport() {
         await Promise.all([ensureMemberImportExamples(),ensureAsset('CAPITAL_MATCHING',capitalMatching,()=>root.CapitalMemberMatching?.version==='1.0.0')]);
-        await ensureAsset('CAPITAL_IMPORT', capitalImport, () => root.CapitalExcelImport?.version === '1.1.0');
+        await ensureAsset('CAPITAL_IMPORT', capitalImport, () => root.CapitalExcelImport?.version === '1.1.1');
         return root.CapitalExcelImport;
     }
     async function ensureMemberWorkbook() {
         await ensureCapitalImport();
-        await ensureAsset('MEMBER_WORKBOOK', memberWorkbook, () => root.MemberCapitalWorkbook?.version === '1.5.11');
+        await ensureAsset('MEMBER_WORKBOOK', memberWorkbook, () => root.MemberCapitalWorkbook?.version === '1.5.12');
         return root.MemberCapitalWorkbook;
     }
     async function ensureMemberExcelEntry() {
         await ensureAsset('MEMBER_EXCEL_ENTRY', memberExcelEntry, () => root.MemberExcelEntry?.version === '1.2.2');
         return root.MemberExcelEntry;
     }
-    async function ensureMemberBankImport(){await Promise.all([ensureMemberImportExamples(),ensureAsset('MEMBER_BANK_IMPORT',memberBankImport,()=>root.MemberBankImport?.version==='1.2.2')]);return root.MemberBankImport;}
+    async function ensureMemberBankImport(){await Promise.all([ensureMemberImportExamples(),ensureAsset('MEMBER_BANK_IMPORT',memberBankImport,()=>root.MemberBankImport?.version==='1.2.3')]);return root.MemberBankImport;}
     async function ensureBadgeWorkbench(){await ensureAsset('BADGE_WORKBENCH',badgeWorkbench,()=>root.AdminBadgeWorkbench?.version==='1.1.0');return root.AdminBadgeWorkbench;}
     async function ensureBadgeRuleEditor(){await ensureAsset('BADGE_RULE_EDITOR',badgeRuleEditor,()=>root.AdminBadgeRuleEditor?.version==='1.6.1');return root.AdminBadgeRuleEditor;}
     async function ensureBadgeSuggestions(){await ensureAsset('BADGE_SUGGESTIONS',badgeSuggestions,()=>root.AdminBadgeSuggestions?.version==='1.0.0');return root.AdminBadgeSuggestions;}

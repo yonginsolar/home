@@ -2676,12 +2676,7 @@ return null;
 }
 
 function normalizeMemberImportPhone(value) {
-const digits = String(value ?? '').replace(/\D/g, '');
-if (!digits) return '';
-const fixed = digits.length === 10 && !digits.startsWith('0') ? `0${digits}` : digits;
-if (fixed.length === 11) return `${fixed.slice(0,3)}-${fixed.slice(3,7)}-${fixed.slice(7)}`;
-if (fixed.length === 10) return `${fixed.slice(0,3)}-${fixed.slice(3,6)}-${fixed.slice(6)}`;
-return fixed;
+return window.ERPNumberInput.phone(String(value ?? '').replace(/\D/g, ''));
 }
 
 function normalizeMemberImportRow(row, index) {
@@ -2705,7 +2700,7 @@ const isGroup = memberType === '단체';
 const rrnRaw = pick('주민등록번호', '주민번호', 'rrn');
 const businessRaw = pick('사업자번호', '사업자등록번호', '고유번호', '사업자·고유번호', 'business_number');
 const corpRaw = pick('법인번호', '법인등록번호', 'corp_number');
-const phoneRaw = String(pick('연락처', '전화번호', 'phone')).trim();
+const phoneRaw = String(pick('연락처', '전화번호', '휴대전화', '휴대전화번호', '휴대폰', 'phone')).trim();
 const referrerRaw = pick('추천인 조합원번호');
 const referrerNumber = typeof referrerRaw === 'string' ? referrerRaw.trim() : '';
 const name = isGroup
@@ -3004,6 +2999,7 @@ function protectedOfficeFile(data) {
     return !!(XLSX.CFB.find(tree,'/EncryptionInfo')||XLSX.CFB.find(tree,'/EncryptedPackage'));
 }
 async function readMemberOffice(data,opts,modal,current) {
+    opts={...opts,raw:true,cellNF:true};
     const bytes=new Uint8Array(data instanceof ArrayBuffer?data:data.buffer,data.byteOffset||0,data.byteLength);
     if(!protectedOfficeFile(bytes)) return {book:XLSX.read(data,opts),protectedFile:false};
     const job=memberFileJob(modal,current);
@@ -3121,9 +3117,9 @@ const rows = failedRows.map((row) => ({
   단체명: row.source_row?.['단체명'] ?? '',
   주민등록번호: [row.source_row?.['주민등록번호'],row.source_row?.['주민번호'],row.source_row?.rrn,row.rrn].find(v=>String(v??'').trim()) ?? '',
   이메일: row.source_row?.['이메일'] ?? row.email ?? '',
-  연락처: row.source_row?.['연락처'] ?? row.phone ?? '',
-  사업자번호: row.source_row?.['사업자번호'] ?? row.business_number ?? '',
-  법인번호: row.source_row?.['법인번호'] ?? row.corp_number ?? '',
+  연락처: row.phone ?? '',
+  사업자번호: window.MemberImportCells.labels.business.map(k=>row.source_row?.[k]).find(v=>String(v??'').trim()) ?? row.business_number ?? '',
+  법인번호: window.MemberImportCells.labels.corp.map(k=>row.source_row?.[k]).find(v=>String(v??'').trim()) ?? row.corp_number ?? '',
   상태: row.source_row?.['상태'] ?? row.status ?? '',
   주소: row.source_row?.['주소'] ?? row.address ?? '',
   조합원번호: row.source_row?.['조합원번호'] ?? row.member_id ?? '',
@@ -3138,8 +3134,8 @@ const rows = failedRows.map((row) => ({
   ...(canManageHcrecReferralWorkspace() ? {'추천인 조합원번호':row.source_row?.['추천인 조합원번호'] ?? ''} : {}),
   오류사유: [...row.errors, ...(row.server_error ? [row.server_error] : [])].join(', ')
 }));
-
 const ws = XLSX.utils.json_to_sheet(rows);
+for (const [key,cell] of Object.entries(ws)) if (!key.startsWith('!') && cell.t==='s') cell.z='@';
 const wb = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wb, ws, '실패행');
 await downloadMemberReview(wb,'조합원_등록_실패행.xlsx',memberFileHasIdentity(rows),
@@ -3184,7 +3180,7 @@ reader.onload = async function(e) {
   if(!workbook)workbook=(await readMemberOffice(data,{type:'array'},input.closest('.modal'),current)).book;
   if(!current())return;
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const json = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+  const json = window.MemberImportCells.rows(sheet,XLSX,'memberOnly');
 
   if (!json.length) {
     return failed('데이터가 없는 엑셀입니다. 다른 파일을 선택해 주세요.');
@@ -3217,7 +3213,7 @@ reader.onload = async function(e) {
   }
   await recheckMemberImportRows(state, revision);
   } catch (e) {
-    failed(e.message==='파일 열기를 취소했습니다.'?e.message:'엑셀 파일을 읽지 못했습니다. 파일을 확인한 뒤 다시 시도해 주세요.');
+    failed(e.code==='IMPORT_IDENTIFIER'||e.message==='파일 열기를 취소했습니다.'?e.message:'엑셀 파일을 읽지 못했습니다. 파일을 확인한 뒤 다시 시도해 주세요.');
   }
 };
 reader.onerror = () => failed('파일을 읽지 못했습니다. 다시 시도해 주세요.');
