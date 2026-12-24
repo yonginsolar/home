@@ -3879,8 +3879,10 @@ function rememberApprovalDraftStatusState(payload = collectApprovalDraftFormPayl
 function syncApprovalDraftStatusText() {
     const statusEl = document.getElementById('approvalDraftStatusText');
     if (!statusEl) return;
+    const closed=approvalDraftClosedMessage();
+    if(closed){statusEl.dataset.state='error';statusEl.textContent=closed;return;}
     if (approvalDraftSaving) {
-        statusEl.dataset.state = 'saving'; statusEl.textContent = '임시저장 중…'; return;
+        statusEl.dataset.state = 'saving'; statusEl.textContent = approvalQueuedAction?.action==='submit'?'임시저장 후 상신 대기 중…':'임시저장 중…'; return;
     }
     if(approvalDraftResultReading){
         statusEl.dataset.state='saving';statusEl.textContent='저장 결과 확인 중…';return;
@@ -3909,7 +3911,7 @@ function syncApprovalDraftStatusText() {
 
 function getApprovalDraftErrorMessage(error, fallback = '임시저장 처리 중 오류가 발생했습니다.') {
     const rawMessage = String(error?.message || error || '').trim();
-    if(rawMessage==='APPROVAL_DRAFT_DELETED')return approvalDraftDeletedMessage();
+    if(rawMessage==='APPROVAL_DRAFT_DELETED')return approvalDraftClosedMessage()||approvalDraftDeletedMessage();
     if(isApprovalDraftVersionConflict(error))return approvalDraftConflictMessage();
     if(rawMessage==='APPROVAL_DRAFT_VERSION_UNAVAILABLE')return '초안의 최신 상태를 확인하지 못했습니다. 입력과 첨부는 유지했습니다. 다시 확인해 주세요.';
     if (rawMessage.includes('APPROVAL_DRAFT_LIMIT_REACHED')) {
@@ -3957,20 +3959,24 @@ async function requireApprovalDraftVersion(version,signal) {
     if(result.error)throw Error('APPROVAL_DRAFT_VERSION_UNAVAILABLE');
     if(approvalDraftScope()?.actor!==scope.actor)throw Error('APPROVAL_DRAFT_VERSION_UNAVAILABLE');
     if(result.data==null){
-        noteApprovalDraftDeletion(scope,version.id);
+        closeApprovalDraftVersion(scope,version.id,'missing');
         throw Error('APPROVAL_DRAFT_DELETED');
     }
     if(!approvalDraftRowInScope(result.data,scope)||Number(result.data.id)!==version.id||result.data.updated_at!==version.updatedAt)
         throw Error('APPROVAL_DRAFT_VERSION_CHANGED');
 }
 const approvalDraftVersionChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('erp.approval.draft.version.v1'):null;
-function broadcastApprovalDraftVersion(scope,id,updatedAt) {
-    if(scope?.actor&&id)approvalDraftVersionChannel?.postMessage({actor:scope.actor,id,updatedAt});
+function broadcastApprovalDraftVersion(scope,id,updatedAt,reason='removed') {
+    if(scope?.actor&&id)approvalDraftVersionChannel?.postMessage({actor:scope.actor,id,updatedAt,reason});
 }
 approvalDraftVersionChannel?.addEventListener('message',({data})=>{
     const scope=approvalDraftScope(),id=toPositiveDocId(data?.id);
     if(!scope||!id||data.actor!==scope.actor)return;
-    if(data.updatedAt===null){noteApprovalDraftDeletion(scope,id);return;}
+    if(data.updatedAt===null){
+        if(data.reason==='removed')noteApprovalDraftDeletion(scope,id);
+        else closeApprovalDraftVersion(scope,id,data.reason);
+        return;
+    }
     const preview=approvalSubmitPreviewState,version=preview?.snapshot?.draftVersion;
     if(version&&data?.actor===approvalSubmitActor()&&data.id===version.id&&data.updatedAt!==version.updatedAt){
         preview.versionChanged=true;
@@ -4987,7 +4993,7 @@ async function loadApprovalDraftFromServer(draftId) {
         renderLinePreview();
         updateFileList();
         rememberApprovalDraftStatusState();
-        if(isKnownApprovalDraftDeletion(scope,safeDraftId))detachDeletedApprovalDraft(safeDraftId);
+        if(isKnownApprovalDraftDeletion(scope,safeDraftId)&&!approvalDraftClosedMessage(safeDraftId))detachDeletedApprovalDraft(safeDraftId);
         syncApprovalDraftStatusText();
         approvalPhase2?.reveal();
         switchTab('draft');
@@ -5175,6 +5181,40 @@ async function checkApprovalDraftSaveResult(scope) {
 // An in-flight first save may allocate the draft id: bind to the composer,
 // actor and proxy, then read the current version only when the job runs.
 let approvalAutoJob=null,approvalAutoError='',approvalAutoSavedVersion='',approvalAutoPreviewBusy=0;
+// Wait for this editor's write, never for a different tab's receipt.
+// An explicit click may continue only with the exact content the user reviewed.
+let approvalDraftWriteBarrier=null,approvalQueuedAction=null;
+async function afterApprovalDraftWrite(action){
+    const write=approvalDraftWriteBarrier;
+    if(!write||approvalQueuedAction||approvalSubmitAttempt||approvalDraftClosedMessage())return;
+    const intent=approvalQueuedAction={action,owner:approvalAutoOwner(),revision:approvalComposerInputRevision,
+        tab:approvalEntryTabRevision,payload:JSON.stringify(collectApprovalDraftFormPayload()),
+        files:getApprovalOrderedAttachmentDescriptors().map(item=>item.file||item.item?.rawRef)};
+    syncApprovalDraftStatusText();syncApprovalSubmitControls();
+    try{
+        const saved=await write;
+        if(!saved||intent!==approvalQueuedAction||intent.owner!==approvalAutoOwner()
+            ||intent.tab!==approvalEntryTabRevision||activeApprovalTab!=='draft'||window.frameElement?.hidden||document.hidden
+            ||!canPerform('approval.submit')||approvalFormReadInvalidated||approvalDraftClosedMessage()
+            ||getApprovalDraftPendingReceipt()||approvalDraftLoadIntent?.reading||peekOrdinaryApprovalSubmission())return;
+        const now=getApprovalOrderedAttachmentDescriptors();
+        if(intent.revision!==approvalComposerInputRevision||intent.payload!==JSON.stringify(collectApprovalDraftFormPayload())
+            ||now.length!==intent.files.length||now.some((item,i)=>{
+                const prior=intent.files[i];
+                if(item.kind==='local')return prior!==item.file;
+                return prior!==item.item.rawRef&&approvalDraftSavedUploads.get(prior)?.item.rawRef!==item.item.rawRef;
+            })){
+            showAlert('저장 중 작성 내용이 바뀌었습니다. 내용을 확인한 뒤 다시 눌러 주세요.');return;
+        }
+        approvalQueuedAction=null;syncApprovalSubmitControls();
+        if(action==='preview')return openApprovalSubmitPreview();
+        const button=document.getElementById('btnSubmit');
+        if(button?.form&&!button.disabled)button.form.requestSubmit(button);
+    }finally{
+        if(intent===approvalQueuedAction){approvalQueuedAction=null;syncApprovalDraftStatusText();syncApprovalSubmitControls();}
+        resumeApprovalAutoSave();
+    }
+}
 function cancelApprovalAutoSave(){
     clearTimeout(approvalAutoJob?.timer);
     approvalAutoJob=null;
@@ -5184,7 +5224,7 @@ function approvalAutoOwner(){
     return actor&&JSON.stringify([actor,approvalDraftComposerEpoch,approvalProxyDraftIdentity().key,getCurrentDraftMainType()]);
 }
 function queueApprovalAutoSave(event){
-    if(window.ExpoRuntimeBridge||activeApprovalTab!=='draft'||window.frameElement?.hidden
+    if(approvalDraftClosedMessage()||window.ExpoRuntimeBridge||activeApprovalTab!=='draft'||window.frameElement?.hidden
         ||approvalFormReadInvalidated||approvalDraftDetachedEpoch===approvalDraftComposerEpoch
         ||!canPerform('approval.submit')||getCurrentDraftMainType()===CoopPermissionRequest.TYPE)return;
     const field=event?.target;
@@ -5213,10 +5253,11 @@ function flushApprovalAutoSave(job=approvalAutoJob){
     job.timer=null;
     if(job.owner!==approvalAutoOwner()||approvalFormReadInvalidated||!canPerform('approval.submit')
         ||approvalDraftDetachedEpoch===approvalDraftComposerEpoch||approvalDraftLastSaveFailed
-        ||approvalDraftSaveUncertain||peekOrdinaryApprovalSubmission()||approvalSubmitAttempt){
+        ||approvalDraftSaveUncertain||approvalDraftClosedMessage()){
         cancelApprovalAutoSave();return;
     }
-    if(approvalDraftSaving||approvalAutoPreviewBusy||approvalSubmitPreviewState||approvalDraftLoadIntent?.reading
+    if(approvalDraftSaving||approvalQueuedAction||approvalSubmitAttempt||peekOrdinaryApprovalSubmission()||getApprovalDraftPendingReceipt()
+        ||approvalAutoPreviewBusy||approvalSubmitPreviewState||approvalDraftLoadIntent?.reading
         ||approvalDraftEntry?.recovering||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
     cancelApprovalAutoSave();
     if(!approvalDraftTypeChosen()||!approvalProxyDraftMatches()||getApprovalDraftPendingReceipt()
@@ -5243,7 +5284,7 @@ function reportApprovalDraftAmounts(silent=false) {
 }
 
 async function saveApprovalDraft({automatic=false}={}) {
-    if(approvalDraftSaving||approvalDraftResultReading||approvalDraftLoadIntent?.reading||approvalSubmitAttempt)return;
+    if(approvalDraftClosedMessage()||approvalQueuedAction||approvalDraftSaving||approvalDraftResultReading||approvalDraftLoadIntent?.reading||approvalSubmitAttempt)return;
     const scope=approvalDraftScope();
     if(!scope||activeApprovalTab!=='draft'||window.frameElement?.hidden)return;
     if(approvalDraftEntry?.recovering)return;
@@ -5270,6 +5311,8 @@ async function saveApprovalDraft({automatic=false}={}) {
         return;
     }
     const originalPayload=collectApprovalDraftFormPayload();
+    let finishWrite,committed=false;
+    approvalDraftWriteBarrier=new Promise(resolve=>{finishWrite=resolve;});
     approvalDraftSaving=true;approvalDraftWriteConfirmed=false;approvalDraftLastSaveFailed=false;approvalDraftSaveUncertain=false;
     syncApprovalDraftStatusText();syncApprovalSubmitControls();
     try{
@@ -5300,9 +5343,10 @@ async function saveApprovalDraft({automatic=false}={}) {
             if(!approvalDraftSaveVisible(context))return;
             await writeApprovalDraftSnapshot(context,payload,ordered,attachments,'save');
             if(!approvalDraftSaveVisible(context))return;
+            committed=true;
             approvalAutoSavedVersion=automatic?currentApprovalDraftUpdatedAt:'';
             void refreshApprovalDraftManager(undefined,{replace:true});
-            if(!automatic)showAlert(`임시저장되었습니다.\n제목: ${getApprovalDraftSummaryTitle(payload)}`);
+            if(!automatic&&!approvalQueuedAction)showAlert(`임시저장되었습니다.\n제목: ${getApprovalDraftSummaryTitle(payload)}`);
         });
     }catch(error){
         if(!approvalDraftSaveVisible(context))return;
@@ -5324,6 +5368,8 @@ async function saveApprovalDraft({automatic=false}={}) {
             }else showAlert(getApprovalDraftErrorMessage(error, '임시저장에 실패했습니다.'));
         }
     }finally{
+        approvalDraftWriteBarrier=null;
+        finishWrite(committed);
         approvalDraftSaving=false;approvalDraftWriteConfirmed=false;
         syncApprovalSubmitControls();syncApprovalDraftStatusText();resumeApprovalAutoSave();
     }
@@ -5332,20 +5378,42 @@ async function saveApprovalDraft({automatic=false}={}) {
 const approvalDraftDeletes=new Set();
 let approvalDraftDeletedActor=null,approvalDraftDetachedEpoch=-1;
 const approvalDraftDeletedIds=new Set();
+// A submitted (or unexpectedly missing) server row is not a new document.
+// Keep its id and expected revision on the editor, including parked editors.
+const approvalClosedDrafts=new Map();
+function approvalDraftClosedMessage(id=currentApprovalDraftId){
+    if(!id||approvalDraftDeletedActor!==approvalSubmitActor())return '';
+    return approvalClosedDrafts.get(Number(id))||'';
+}
+function closeApprovalDraftVersion(scope,id,reason){
+    if(scope?.actor!==approvalDraftScope()?.actor||!id)return;
+    noteApprovalDraftDeletion(scope,id,{preserveComposer:true});
+    approvalClosedDrafts.set(id,reason==='submitted'
+        ?'이미 상신된 초안입니다. 새로 작성하려면 새 문서를 눌러 주세요.'
+        :'저장본이 없거나 이미 상신되었습니다. 결재함을 확인해 주세요.');
+    if(approvalSubmitPreviewState?.snapshot?.draftVersion?.id===id)approvalSubmitPreviewState.versionChanged='closed';
+    if(Number(currentApprovalDraftId)===id){
+        cancelApprovalAutoSave();
+        syncApprovalDraftStatusText();syncApprovalSubmitControls();
+    }
+}
 function isKnownApprovalDraftDeletion(scope,id){
     return approvalDraftDeletedActor===scope.actor&&approvalDraftDeletedIds.has(id);
 }
 function noteApprovalDraftDeletion(scope,id,{preserveComposer=false}={}){
     if(approvalDraftScope()?.actor!==scope.actor)return;
-    if(approvalDraftDeletedActor!==scope.actor){approvalDraftDeletedIds.clear();approvalDraftDeletedActor=scope.actor;}
+    if(approvalDraftDeletedActor!==scope.actor){approvalClosedDrafts.clear();approvalDraftDeletedIds.clear();approvalDraftDeletedActor=scope.actor;}
     approvalDraftDeletedIds.add(id);
-    if(approvalDraftDeletedIds.size>64)approvalDraftDeletedIds.delete(approvalDraftDeletedIds.values().next().value);
+    if(approvalDraftDeletedIds.size>64){
+        const oldest=approvalDraftDeletedIds.values().next().value;
+        approvalDraftDeletedIds.delete(oldest);approvalClosedDrafts.delete(oldest);
+    }
     approvalDraftCache=approvalDraftCache.filter(row=>toPositiveDocId(row.id)!==id);
     const preview=approvalSubmitPreviewState;
     if(!preserveComposer&&preview?.snapshot?.draftVersion?.id===id){
         preview.versionChanged='deleted';syncApprovalSubmitControls();
     }
-    detachDeletedApprovalDraft(id,{preserveComposer});
+    if(!preserveComposer&&!approvalDraftClosedMessage(id))detachDeletedApprovalDraft(id);
 }
 function detachDeletedApprovalDraft(id,{preserveComposer=false}={}) {
     const parked=[...approvalAudienceDrafts.values(),...approvalProxyDrafts.values()];
@@ -13250,7 +13318,7 @@ window.onload = async function() {
         leaveApprovalDraftReads();
         approvalDraftLocalReceipt=null;
         cancelApprovalAutoSave();approvalAutoError='';approvalAutoSavedVersion='';
-        approvalDraftDeletedActor=null;approvalDraftDeletedIds.clear();approvalDraftDetachedEpoch=-1;
+        approvalClosedDrafts.clear();approvalQueuedAction=null;approvalDraftDeletedActor=null;approvalDraftDeletedIds.clear();approvalDraftDetachedEpoch=-1;
         approvalAudienceDrafts.clear();
         approvalPhase2?.leave({all:true});
         approvalPhase2?.update();
@@ -17918,7 +17986,8 @@ async function appendApprovalRelatedDocSection(container, doc, isCurrent = () =>
 } // End of appendApprovalRelatedDocSection
 
 async function openApprovalSubmitPreview() {
-    if(approvalDraftSaving)return;
+    if(approvalDraftClosedMessage()||approvalQueuedAction)return;
+    if(approvalDraftSaving)return afterApprovalDraftWrite('preview');
     approvalAutoPreviewBusy++;
     let previewState,requestSnapshot;
     try {
@@ -18197,7 +18266,7 @@ function syncApprovalDraftSaveControl(complete) {
     if(!save)return;
     const hasReceipt=!!getApprovalDraftPendingReceipt();
     save.textContent=approvalDraftSaving?'저장 중…':approvalDraftResultReading?'확인 중…':hasReceipt?'저장 결과 확인':'임시저장';
-    save.disabled=(!hasReceipt&&!approvalDraftTypeChosen(complete))||!canPerform('approval.submit')||approvalDraftEntry?.recovering||approvalDraftSaving
+    save.disabled=!!approvalDraftClosedMessage()||!!approvalQueuedAction||(!hasReceipt&&!approvalDraftTypeChosen(complete))||!canPerform('approval.submit')||approvalDraftEntry?.recovering||approvalDraftSaving
         ||approvalDraftResultReading||approvalFormReadInvalidated||!!approvalSubmitAttempt||!!approvalDraftLoadIntent?.reading;
 }
 function syncApprovalSubmitControls() {
@@ -18209,8 +18278,8 @@ function syncApprovalSubmitControls() {
     const boardBlock=approvalMeetingSubmitMode(route)==='blocked'
         ?correctMeeting&&document.body.dataset.boardApproval==='waiting'?'저장된 안건을 먼저 확인해 주세요.':'현재 회의의 소집 공문을 불러온 뒤 상신할 수 있어요.'
         :'';
-    const leaveBlock=getApprovalAnnualSubmitBlock() || getApprovalFormReadSubmitBlock() || (getApprovalDraftAttachmentRemoval()?'첨부 처리 결과를 먼저 확인해 주세요.':'')
-        ||(getApprovalDraftPendingReceipt()?'임시저장 결과를 먼저 확인해 주세요.':'');
+    const leaveBlock=approvalDraftClosedMessage() || getApprovalAnnualSubmitBlock() || getApprovalFormReadSubmitBlock() || (getApprovalDraftAttachmentRemoval()?'첨부 처리 결과를 먼저 확인해 주세요.':'')
+        ||(!approvalDraftSaving&&getApprovalDraftPendingReceipt()?'임시저장 결과를 먼저 확인해 주세요.':'');
     const submitBlock=boardBlock||leaveBlock;
     const pending=!!peekOrdinaryApprovalSubmission();
     for(const id of ['btnApprovalSubmissionResult','btnApprovalSubmissionRetry','btnApprovalSubmissionDismiss']){
@@ -18219,12 +18288,12 @@ function syncApprovalSubmitControls() {
     }
     const button=document.getElementById('btnSubmit');
     if(button){
-        button.disabled=approvalDraftSaving || !!approvalSubmitAttempt || pending || !canPerform('approval.submit') || !!submitBlock;
+        button.disabled=!!approvalQueuedAction || !!approvalSubmitAttempt || pending || !canPerform('approval.submit') || !!submitBlock;
         if(submitBlock)button.title=submitBlock;else button.removeAttribute('title');
     }
     for(const id of ['btnSubmitPreview','ap2TopPreview']){
         const openPreview=document.getElementById(id);
-        if(openPreview){openPreview.disabled=approvalDraftSaving || !!leaveBlock;if(leaveBlock)openPreview.title=leaveBlock;else openPreview.removeAttribute('title');}
+        if(openPreview){openPreview.disabled=!!approvalQueuedAction || !!leaveBlock;if(leaveBlock)openPreview.title=leaveBlock;else openPreview.removeAttribute('title');}
     }
     const previewButton=document.getElementById('btnSubmitFromPreview');
     if(!previewButton)return;
@@ -18232,16 +18301,16 @@ function syncApprovalSubmitControls() {
     const current=!!preview && isApprovalSubmitSnapshotCurrent(preview.snapshot);
     const printButton=document.getElementById('btnPrintSubmitPreview');
     if(printButton)printButton.disabled=!!approvalSubmitAttempt||!preview?.ready||!current||!!preview?.versionChanged||!!preview?.attachmentError;
-    previewButton.disabled=!!approvalSubmitAttempt || pending || !preview?.ready || !current || !!submitBlock
+    previewButton.disabled=approvalDraftSaving||!!approvalQueuedAction||!!approvalSubmitAttempt || pending || !preview?.ready || !current || !!submitBlock
         || !!preview?.versionChanged || !!preview?.attachmentError;
     previewButton.textContent=approvalSubmitAttempt?(approvalSubmitAttempt.progressLabel||'상신 준비 중…')
         :getCurrentDraftMainType()==='업무연락'?'회람 발송':'상신하기';
     if(preview){
         if(!current) preview.disposeAttachments?.();
         const hint=document.getElementById('relViewActionHint');
-        if(hint)hint.textContent=preview.versionChanged==='deleted'?approvalDraftDeletedMessage()
+        if(hint)hint.textContent=approvalDraftClosedMessage()||(preview.versionChanged==='deleted'? approvalDraftDeletedMessage()
             :preview.versionChanged?approvalDraftConflictMessage():!current?'작성 내용이 바뀌었습니다. 미리보기를 다시 열어 주세요.'
-            : submitBlock||preview.attachmentError||(!preview.ready?'첨부파일 미리보기를 준비하고 있습니다.':'');
+            : submitBlock||preview.attachmentError||(!preview.ready?'첨부파일 미리보기를 준비하고 있습니다.':''));
     }
 }
 function renderApprovalSubmitPreviewActions(preview) {
@@ -18343,6 +18412,7 @@ function bindApprovalSubmitPreviewControls() {
             cancelApprovalMonthlyDuplicateRead();
             renderApprovalMonthlyDuplicate(null);
             invalidateApprovalMeetingNoticeRequest();
+            approvalQueuedAction=null;
             leaveApprovalSubmitPreview();
         }
         syncApprovalSubmitControls();
@@ -19284,6 +19354,7 @@ function clearOrdinaryApprovalSubmission(key,id) {
     try{if(readOrdinaryApprovalSubmission(key)?.id===id)localStorage.removeItem(key);}catch(_){/* Keeping the marker is safe. */}
     void approvalReceiptJournal(key,null,id);
     ordinarySubmissionInMemory.delete(id);
+    resumeApprovalAutoSave();
 }
 const ordinarySubmissionInMemory=new Map();
 function ordinaryApprovalConfirmed(row) {
@@ -19473,9 +19544,9 @@ async function prepareOrdinaryApprovalDigest(payload,descriptors) {
 }
 function forgetSubmittedDraft(version) {
     const scope=approvalDraftScope(),id=toPositiveDocId(version?.id);
-    if(!scope||!id||isKnownApprovalDraftDeletion(scope,id))return;
-    noteApprovalDraftDeletion(scope,id);
-    broadcastApprovalDraftVersion(scope,id,null);
+    if(!scope||!id)return;
+    closeApprovalDraftVersion(scope,id,'submitted');
+    broadcastApprovalDraftVersion(scope,id,null,'submitted');
 }
 async function checkOrdinaryApprovalSubmission() {
     if(ordinaryApprovalResultBusy||approvalSubmitAttempt||!canPerform('approval.submit'))return;
@@ -19512,7 +19583,11 @@ async function checkOrdinaryApprovalSubmission() {
     finally{ordinaryApprovalResultBusy=false;syncApprovalSubmitControls();}
 }
 window.addEventListener('storage',event=>{
-    if(event.key===ordinaryApprovalSubmissionKey())syncApprovalSubmitControls();
+    const scope=approvalDraftScope();
+    if(event.key===ordinaryApprovalSubmissionKey()||scope&&event.key===approvalDraftRequestKey(scope)){
+        syncApprovalSubmitControls();syncApprovalDraftStatusText();
+        if(!event.newValue)resumeApprovalAutoSave();
+    }
 });
 
 function knownOrdinaryApprovalRejection(error){
@@ -19781,7 +19856,8 @@ async function handleDraftSubmit(e,recovery=null) {
     if(promptOrdinaryExpenseTitle())return;
     if(!approvalDraftEntryReady()){void prepareApprovalDraftEntry();return showAlert('기안 설정 확인 뒤 다시 눌러 주세요.');}
     if (!approvalProxyDraftMatches()) return showAlert('기안 대상자를 다시 선택해 주세요.');
-    if(approvalSubmitAttempt)return;
+    if(approvalSubmitAttempt||approvalQueuedAction||approvalDraftClosedMessage())return;
+    if(approvalDraftSaving&&!recovery)return afterApprovalDraftWrite('submit');
     if(approvalDraftSaving||approvalDraftLoadIntent?.reading)return showAlert('초안 저장이나 불러오기가 끝난 뒤 상신해 주세요.');
     if(getApprovalDraftPendingReceipt())return showAlert('임시저장 결과를 확인한 뒤 상신해 주세요.');
     const leaveBlock=getApprovalAnnualSubmitBlock() || getApprovalFormReadSubmitBlock();
@@ -20450,7 +20526,7 @@ async function handleDraftSubmit(e,recovery=null) {
             approvalSubmitAttempt=null;
             const submitButton=document.getElementById('btnSubmit');
             if(submitButton?.textContent==='처리 중...')submitButton.textContent=getCurrentDraftMainType()==='업무연락'?'회람 발송':'상신하기';
-            syncApprovalSubmitControls();restoreApprovalSubmitConfirmFocus(submitAttempt);
+            syncApprovalSubmitControls();restoreApprovalSubmitConfirmFocus(submitAttempt);resumeApprovalAutoSave();
         }
     }
 }
