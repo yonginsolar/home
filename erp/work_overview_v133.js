@@ -46,6 +46,7 @@
   const owner=key();
   let dialog=null,dialogReturnFocus=null,disposed=false,summaryPending=null,readSequence=0,lastTaskTicket=0,lastSetupTicket=0,contractListGeneration=0,contractListController=null;
   let taskCountsReady=false,refreshAttemptAt=null,changeRevision=0,queuedChange=false;
+  let memberChanged=false;
   const current=()=>!disposed&&key()===owner&&!!owner&&container.isConnected&&!container.closest('.hidden');
   const taskActions=Object.fromEntries(Object.entries(links).map(([k,[label,href]])=>[k,{
    label,href,run: href&&!['receipts','material'].includes(k)?null:()=>openDashboardTask(k)
@@ -171,14 +172,16 @@
   function refresh(reason){
    if(!ensureScope())return null;
    if(reason==='change')changeRevision++;
-   if(summaryPending){if(reason==='change')queuedChange=true;return summaryPending;}
+   if(summaryPending){if(reason==='change'||memberChanged)queuedChange=true;return summaryPending;}
+   const skipHint=memberChanged;
+   memberChanged=false;
    refreshAttemptAt=Date.now();
    const panel=panels.get('tasks'),revision=changeRevision;
    const cache=host.ErpRuntimeGuard, summaryTicket=dashboard?cache?.beginWorkspaceSummary('home'):null;
    panel.markStale();closeDialog(true);
    dashboard?.showState('loading');
    if(!taskCountsReady){
-    const snapshot=dashboard&&cache?.workspaceSummary('home');
+    const snapshot=!skipHint&&dashboard&&cache?.workspaceSummary('home');
     if(snapshot?.items?.length&&(canReadMemberTasks()||!snapshot.items.some(i=>['signup','extra_capital','member'].includes(i.key))))options.onTasks?.(snapshot.items,'ready');
     else options.onTasks?.(null,'loading');
     panel.badge.textContent='확인 중…';panel.badge.className='small text-muted ms-2';
@@ -208,7 +211,7 @@
     }
    }}})().finally(()=>{
     summaryPending=null;panel.syncRetry();
-    if(queuedChange){queuedChange=false;if(current())void refresh();}
+    if(queuedChange){queuedChange=false;if(current()&&(!memberChanged||(!document.hidden&&!window.frameElement?.hidden)))void refresh();}
    });
    panel.syncRetry();
    return summaryPending;
@@ -590,7 +593,33 @@
    retry.onclick=()=>{if(!retry.disabled)void refresh();};
    sections.push(()=>{root.open=false;clearRows();status.textContent='';});
   }
+  // Only an invalidation crosses tabs. Counts always come from the scoped snapshot.
+  const resumeMember=()=>{
+   if(memberChanged&&!document.hidden&&!window.frameElement?.hidden&&ensureScope())void refresh();
+  };
+  const scope=options.context();
+  if(owner&&scope?.auth&&canReadMemberTasks()){
+   const name='erp.member.tasks:'+JSON.stringify([scope.auth,scope.coop_id]);
+   const mark=()=>{
+    if(!current()||memberChanged)return;
+    changeRevision++;memberChanged=true;taskCountsReady=false;
+    panels.get('tasks').clearRows();options.onTasks?.(null,'loading');
+    dashboard?.showState('changed');
+    resumeMember();
+   };
+   try {
+    const channel=new BroadcastChannel(name);
+    channel.onmessage=mark;
+    sections.push(()=>channel.close());
+   }catch(_){
+    host.parent.addEventListener(name,mark);
+    sections.push(()=>host.parent.removeEventListener(name,mark));
+   }
+   document.addEventListener('erp:workspace-activated',resumeMember);
+   sections.push(()=>document.removeEventListener('erp:workspace-activated',resumeMember));
+  }
   const resume=(event)=>{
+   if(memberChanged){resumeMember();return;}
    if(document.hidden||window.frameElement?.hidden||!ensureScope()||dialog||summaryPending)return;
    if(event?.type==='pageshow'&&!event.persisted)return;
    if(event?.persisted||refreshAttemptAt===null||Date.now()-refreshAttemptAt>=RESUME_TTL_MS)void refresh();

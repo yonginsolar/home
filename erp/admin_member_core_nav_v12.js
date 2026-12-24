@@ -106,6 +106,7 @@ async function getAdminMemberCoopId() {
         CoopSafeLog.warn("getAdminMemberCoopId failed:", e);
         return null;
     }
+
 }
 
 function scopeAdminTenant(query) {
@@ -2416,6 +2417,7 @@ async function registerOrCheckMember(state, store, existing, values) {
             return;
         }
         store.clear(entry);
+        notifyMemberTasksChanged(state.owner);
         const own = state.pending?.request === entry.request;
         const unchanged = own && state.pending.submitted === memberCreateSnapshot();
         state.pending = null;
@@ -8790,6 +8792,7 @@ function fetchMemberReturnSummary() {
 async function loadDashboard() {
     const owner = memberDetailOwner();
     if (!owner || !canAccessAdminMemberTab('dashboard') || !isAdminMemberRuntimeModuleEnabled('member_admin')
+        || !document.getElementById('tab-dashboard')?.classList.contains('active')
         || document.getElementById('main-system')?.classList.contains('hidden')) return;
     if (window.frameElement?.hidden) {
         adminDashboardResume = {owner,revision:adminDashboardRevision};
@@ -9638,12 +9641,61 @@ function requestApplicationListRefresh(sequence) {
     }
     return fetchApplications();
 }
+// Notify only this operator's other views of this coop. Never send records or counts.
+let memberTaskEvents = null;
+function watchMemberTasks(owner) {
+    if (!owner || memberTaskEvents?.owner===owner) return;
+    memberTaskEvents?.close();
+    const name='erp.member.tasks:'+owner;
+    let channel, pending=false;
+    function resume() {
+        if (!pending || document.hidden || window.frameElement?.hidden || owner!==memberDetailOwner()) return;
+        pending=false;
+        if (document.getElementById('tab-dashboard')?.classList.contains('active')) void loadDashboard();
+        else if (document.getElementById('tab-applications')?.classList.contains('active')) void fetchApplications();
+    }
+    function changed(event) {
+        if (event.detail===window || owner!==memberDetailOwner()) return;
+        pending=true;
+        invalidateAdminDashboardRead();
+        invalidateApplicationListRead();
+        invalidateMemberReturnSummaryRead();
+        clearMemberPendingSummary();
+        clearMemberReturnSummary();
+        resume();
+    }
+    try {
+        channel=new BroadcastChannel(name);
+        channel.onmessage=changed;
+    } catch (_) { window.parent.addEventListener(name,changed); }
+    document.addEventListener('visibilitychange',resume);
+    document.addEventListener('erp:workspace-activated',resume);
+    memberTaskEvents={owner, send(){
+        if (channel) channel.postMessage('changed');
+        else window.parent.dispatchEvent(new CustomEvent(name,{detail:window}));
+    }, close(){
+        channel?.close();
+        if (!channel) window.parent.removeEventListener(name,changed);
+        document.removeEventListener('visibilitychange',resume);
+        document.removeEventListener('erp:workspace-activated',resume);
+        memberTaskEvents=null;
+    }};
+}
+function notifyMemberTasksChanged(owner) {
+    if (!owner || owner!==memberDetailOwner()) return;
+    // A closed tab or unavailable channel must not interrupt the local save flow.
+    try {
+        watchMemberTasks(owner);
+        memberTaskEvents.send();
+    } catch (_) {}
+}
 function refreshApplicationsAfterConfirmedChange(owner) {
     if (!owner || owner !== memberDetailOwner() || !canAccessAdminMemberTab('applications')
         || document.getElementById('main-system')?.classList.contains('hidden')) return Promise.resolve();
     invalidateApplicationListRead();
     invalidateMemberReturnSummaryRead();
     invalidateAdminDashboardRead();
+    clearMemberPendingSummary();
     const pane = document.getElementById('tab-applications');
     if (pane?.classList.contains('active') || pane?.style.display === 'block') {
         return requestApplicationListRefresh(memberFundRefreshSequence);
@@ -10054,7 +10106,9 @@ async function refreshRejoinCapitalMember(owner,member,memberTextId) {
     const live=()=>memberDetailOwner()===owner&&String(g_current_member_id||'')===member&&g_member_detail_revision===revision
         && !window.frameElement?.hidden;
     if(!live())return;
-    void loadMemberFunds(member,memberTextId,true);void loadDashboard();
+    void loadMemberFunds(member,memberTextId,true);
+    notifyMemberTasksChanged(owner);
+    void refreshMemberDashboardAfterSave();
     try {
         const [,coop]=JSON.parse(owner);
         const r=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(_supabase.from('coop_members')
@@ -10222,7 +10276,9 @@ function finishExistingMemberFund(state,outcome){
     if(outcome.data.operation==='save')return completeMemberFundSave(state,outcome.data,false);
     state.completed=true;memberFundDrafts.delete(state.key);
     memberFundFields().forEach(node=>window.ErpWorkspaceResume?.checkpoint(node));
-    void loadMemberFunds(state.member,state.memberTextId,true);void loadDashboard();
+    void loadMemberFunds(state.member,state.memberTextId,true);
+    if(state.type==='capital')notifyMemberTasksChanged(state.owner);
+    void refreshMemberDashboardAfterSave();
     runAfterFundEditorClosed(()=>{if(isCurrentMemberFund(state)&&!window.frameElement?.hidden)myAlert('삭제했습니다.');});
 }
 async function processExistingMemberFund(state,operation,values){
@@ -11881,6 +11937,7 @@ function bindAdminCertificateContext(authId) {
             cancelMemberExportPreparation();
             invalidateAdminCertificatePreparation();
             invalidateMemberRosterRead();
+            memberTaskEvents?.close();
             adminCertificateAuthId = '';
             clearAdminSiteReadAccess();
             cancelAdminSiteListReads();
@@ -12513,6 +12570,7 @@ async function saveMemberBasic() {
             }
             if (savedJoinDetails?.outcome !== 'saved' || !savedJoinDetails.member) throw new Error('저장 결과를 확인하지 못했습니다. 작성한 내용은 유지됩니다. 최신 목록에서 반영 여부를 확인해 주세요.');
             basicSaved = true;
+            if(Object.hasOwn(patch.p_changes,'status'))notifyMemberTasksChanged(editState.owner);
             acceptMemberBasicSave(editState, submitted, updates, false, savedJoinDetails);
             void refreshMemberDashboardAfterSave();
 
@@ -13989,6 +14047,7 @@ function promptMemberActivationAfterCapitalSave(memberTextId, memberUid, capital
                 {p_member_text_id:safeMemberTextId,p_capital_id:capitalId}).retry(false).abortSignal(signal)));
         } catch (e) {error=e;}
         finally {showLoading(false);}
+        if(!error&&data?.success===true&&data.current_status==='정상')notifyMemberTasksChanged(owner);
         if(!current())return;
 
         if (error) {
@@ -14065,6 +14124,7 @@ function completeMemberFundSave(state,data,isNewCapital) {
     const hasCapitalNotificationPrompt=canSendCurrentCapitalNotification(data?.notification_event_type)&&isNewCapital&&!requiresActivation
         && Boolean(data?.capital_id)&&['capital_membership_complete','capital_reflection'].includes(data?.notification_event_type);
     if(!hasCapitalNotificationPrompt)void loadMemberFunds(memberUid,memberTextId,true);
+    if(type==='capital')notifyMemberTasksChanged(state.owner);
     void refreshMemberDashboardAfterSave();
     runAfterFundEditorClosed(()=>{
         if(!isCurrentMemberFund(state)||window.frameElement?.hidden)return;
@@ -14835,6 +14895,7 @@ async function initializeAdminMember() {
     }
 
     if (ADMIN_MEMBER_PAGE_SCOPE === 'member_admin') {
+        watchMemberTasks(memberDetailOwner());
         const memberRouteTab = value => {
             try {
                 const target=new URL(value,location.href),here=new URL(location.href);
@@ -18402,10 +18463,13 @@ async function runApplicationApproval(owner, facts, payload={}) {
     applicationApprovalFeedback=null;
     const current=()=>owner===proxyWithdrawalOwner();
     const recovery=applicationApprovalRecovery(owner);
-    const rpc=(operation,entry)=>_supabase.rpc('erp_member_application_write',{
-        p_operation:operation,p_coop:JSON.parse(owner)[1],p_application:entry.application,
-        p_decision:entry.decision,p_request:entry.request,p_payload:operation==='commit'?payload:{}
-    });
+    const rpc=(operation,entry)=>{
+        call.dispatched=true;
+        return _supabase.rpc('erp_member_application_write',{
+            p_operation:operation,p_coop:JSON.parse(owner)[1],p_application:entry.application,
+            p_decision:entry.decision,p_request:entry.request,p_payload:operation==='commit'?payload:{}
+        });
+    };
     const confirm=()=>recovery.confirm(current,entry=>rpc('result',entry));
     renderApplicationApprovalResult(owner);
     try {
@@ -18419,7 +18483,16 @@ async function runApplicationApproval(owner, facts, payload={}) {
                 if (error && result.state==='not_received') result.error=error;
             }
         }
-        if (!current()) return;
+        if (!current()) {
+            // Navigation can cancel the view before an already dispatched write returns.
+            // Re-read counts, leaving the existing result receipt and notification path intact.
+            if (call.dispatched && owner===memberDetailOwner()) {
+                notifyMemberTasksChanged(owner);
+                if (document.getElementById('tab-dashboard')?.classList.contains('active')) void refreshMemberDashboardAfterSave();
+                else void refreshApplicationsAfterConfirmedChange(owner);
+            }
+            return;
+        }
         const data=result.data;
         let message;
         if (result.state==='saved') {
@@ -18427,8 +18500,9 @@ async function runApplicationApproval(owner, facts, payload={}) {
             if (data.decision==='approve' && data.application_type==='extra' && data.deposit_date)
                 message='추가출자를 승인했습니다. 입금일: '+data.deposit_date;
             applicationApprovalFeedback={owner,message};
+            notifyMemberTasksChanged(owner);
             void refreshApplicationsAfterConfirmedChange(owner);
-            void loadDashboard();
+
             if (!isAdminMemberSiteProfile() && data.decision==='approve' && data.application_type==='extra' && data.ref_member_id) {
                 Promise.resolve(sendApprovedExtraCapitalNotification(data.ref_member_id)).then(notice=>{
                     if (current() && notice?.message && applicationApprovalFeedback?.owner===owner
@@ -18446,7 +18520,10 @@ async function runApplicationApproval(owner, facts, payload={}) {
                 ? '이 신청은 이미 처리되었습니다. 새 목록을 확인해 주세요.'
                 : result.error ? (result.error.hint || result.error.message || '처리를 완료하지 못했습니다.')
                 : '처리 요청이 접수되지 않았습니다. 신청 내용을 확인한 뒤 다시 처리해 주세요.';
-            if (stale || data.application_status!==pendingStatus) void refreshApplicationsAfterConfirmedChange(owner);
+            if (stale || data.application_status!==pendingStatus) {
+                notifyMemberTasksChanged(owner);
+                void refreshApplicationsAfterConfirmedChange(owner);
+            }
         } else if (result.state==='processing') message='서버에서 처리 중입니다. 요청을 다시 보내지 말고 처리 결과를 확인해 주세요.';
         else if (result.state==='none' || result.state==='not_sent') message='요청을 보내지 않았습니다. 신청 내용을 다시 확인해 주세요.';
         else message='처리 결과를 확인하지 못했습니다. 요청을 다시 보내지 말고 처리 결과를 확인해 주세요.';
@@ -18519,6 +18596,22 @@ function rebuildApplicationList(request) {
     updateAppBadges();
 }
 
+function readApplicationExitRows(request) {
+    if (g_app_type_filter === 'extra' || !isCurrentApplicationListRead(request) || request.exitState !== 'idle') return;
+    request.exitState = 'loading';
+    const options = {signal:request.controller.signal};
+    return window.ERPReadDeadline.run(readApplicationWithdrawals,options).then(result=>{
+        if (!isCurrentApplicationListRead(request)) return;
+        request.exits = result.rows;
+        request.workflows = result.workflows;
+        request.exitState = 'ready';
+    },()=>{
+        if (isCurrentApplicationListRead(request)) request.exitState = 'error';
+    }).then(()=>{
+        if (isCurrentApplicationListRead(request) && request.phase==='ready') rebuildApplicationList(request);
+    });
+}
+
 function readApplicationListHistory(request) {
     if (!isCurrentApplicationListRead(request) || request.historyState !== 'idle') return Promise.resolve();
     request.historyState = 'loading';
@@ -18546,10 +18639,14 @@ function fetchApplications({retry=false}={}) {
     const tbody = document.getElementById('appListBody');
     if (!tbody || !owner || !canAccessAdminMemberTab('applications') || window.frameElement?.hidden
         || !(pane?.classList.contains('active') || pane?.style.display === 'block')) return Promise.resolve();
-    if (!retry && applicationListRequest?.pending && isCurrentApplicationListRead(applicationListRequest)) return applicationListRequest.promise;
+    if (!retry && applicationListRequest?.pending && isCurrentApplicationListRead(applicationListRequest)) {
+        void readApplicationExitRows(applicationListRequest);
+        if (g_app_filter==='all') void readApplicationListHistory(applicationListRequest);
+        return applicationListRequest.promise;
+    }
     applicationListRequest?.controller.abort();
     const request = {owner,revision:++applicationListRevision,controller:new AbortController(),phase:'loading',
-        rows:[],historyState:'idle',exitState:'loading',pending:true,promise:null};
+        rows:[],historyState:'idle',exitState:'idle',pending:true,promise:null};
     applicationListRequest = request;
     if (owner !== applicationBadgeOwner) clearMemberPendingSummary();
     g_apps = [];
@@ -18572,16 +18669,7 @@ function fetchApplications({retry=false}={}) {
         clearMemberPendingSummary();
         renderAppList();
     });
-    const exits = window.ERPReadDeadline.run(readApplicationWithdrawals,options).then(result=>{
-        if (!isCurrentApplicationListRead(request)) return;
-        request.exits = result.rows;
-        request.workflows = result.workflows;
-        request.exitState = 'ready';
-    },()=>{
-        if (isCurrentApplicationListRead(request)) request.exitState = 'error';
-    }).then(()=>{
-        if (isCurrentApplicationListRead(request) && request.phase==='ready') rebuildApplicationList(request);
-    });
+    const exits = readApplicationExitRows(request);
     request.promise = Promise.all([pending,exits,g_app_filter==='all'?readApplicationListHistory(request):null])
         .finally(()=>{request.pending=false;});
     return request.promise;
@@ -19091,6 +19179,7 @@ function filterAppList(mode) {
 
 function filterAppType(mode) {
     applyApplicationFilters({type:mode});
+    void readApplicationExitRows(applicationListRequest);
     renderAppList();
 } // End of filterAppType
 
@@ -19502,7 +19591,7 @@ async function submitWithdrawalPaymentRecord(application,withdrawal) {
             if(complete){
                 bootstrap.Modal.getOrCreateInstance(withdrawalWorkflowModalElement).hide();
                 void refreshApplicationsAfterConfirmedChange(owner);
-                void loadDashboard();
+
                 myAlert(complete.message||'처리되었습니다.','success');
             }
         }else renderWithdrawalPaymentResult();
@@ -19556,7 +19645,7 @@ async function loadWithdrawalConfirmationBasis(resultOnly=false,confirmedMessage
                     if(!store.clear(pending))return;
                     if(status.state==='saved'){
                         bootstrap.Modal.getOrCreateInstance(modal).hide();
-                        void refreshApplicationsAfterConfirmedChange(owner);void loadDashboard();
+                        void refreshApplicationsAfterConfirmedChange(owner);
                         myAlert('지급일 정정과 연결 전표 반영을 확인했습니다.','success');
                         return;
                     }
@@ -19623,7 +19712,7 @@ async function submitWithdrawalDateCorrection() {
             if(outcome.state==='acknowledged'&&outcome.data?.state==='saved'&&outcome.data.request_id===entry.request_id&&store.clear(entry)){
                 if(current()){
                     bootstrap.Modal.getOrCreateInstance(modal).hide();
-                    void refreshApplicationsAfterConfirmedChange(owner);void loadDashboard();
+                    void refreshApplicationsAfterConfirmedChange(owner);
                     myAlert('지급일을 정정했습니다.','success');
                 }
                 return;
@@ -20321,6 +20410,7 @@ async function submitProxyData() {
       } else {
         myAlert(type==='extra'?'접수되었습니다. 입금 확인 후 승인해 주세요.':'접수되었습니다.');
         bootstrap.Modal.getInstance(document.getElementById('proxyModal')).hide();
+        notifyMemberTasksChanged(refreshOwner);
         void refreshApplicationsAfterConfirmedChange(refreshOwner);
       }
     } catch (_) {

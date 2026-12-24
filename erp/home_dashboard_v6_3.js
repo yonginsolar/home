@@ -106,6 +106,16 @@
     let ready=false, retryOwnsFocus=false;
     const taskFocus=()=>root.querySelector('[data-card="tasks"] h3');
     function showState(mode) {
+      if(mode==='changed'&&ready){
+        // Keep unrelated cards and their layout usable while the scoped snapshot is in flight.
+        root.setAttribute('aria-busy','true');
+        const pending='.hd-member-task,.hd-member-done,[data-card="tasks"] .hd-empty,[data-card="members-kpi"],[data-card="members"]';
+        for(const node of layout.querySelectorAll(pending)){
+          node.style.visibility='hidden';
+          node.inert=true;
+        }
+        return;
+      }
       if(mode==='loading')retryOwnsFocus=document.activeElement===retryButton;
       if (mode !== 'loading') {
         // On an access or read error don't show old counts as confirmed.
