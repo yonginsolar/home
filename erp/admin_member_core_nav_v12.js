@@ -17559,7 +17559,7 @@ async function downloadDividendTaxLedgerXlsx() {
     const ledgerSheetRows = [
         ['귀속연도', '실제 지급일', '지급예정일', '조합원번호', '성명', '식별번호 확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '지급상태', '회차', ...DIVIDEND_TAX_OUTPUT_HEADINGS],
         ...taxRows.map((row) => [
-            row.tax_year || '',
+            row.tax_year || '확인 필요',
             formatDividendExportDateValue(row.payment_base_date, ''),
             formatDividendExportDateValue(row.payment_due_date, ''),
             row.member_no || '',
@@ -17578,10 +17578,10 @@ async function downloadDividendTaxLedgerXlsx() {
     ];
 
     const summarySheetRows = [
-        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '원천세합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토', ...DIVIDEND_TAX_SUMMARY_HEADINGS],
+        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '소득세·지방소득세 합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토', ...DIVIDEND_TAX_SUMMARY_HEADINGS],
         ...summaryRows.map((row) => [
             row.payment_month || '',
-            row.tax_year || '',
+            row.tax_year || '확인 필요',
             row.recipient_count || 0,
             Math.trunc(normalizeDividendExportNumber(row.gross_total)),
             Math.trunc(normalizeDividendExportNumber(row.income_tax_total)),
@@ -17653,7 +17653,7 @@ async function downloadDividendHometaxPaymentStatementCsv() {
         ['귀속연도', '실제 지급일', '소득구분', '조합원번호', '성명', '식별번호확인', '세전배당', '소득세', '지방소득세', '세후지급액', '출자금배당', '이용실적배당', '비고', ...DIVIDEND_TAX_OUTPUT_HEADINGS.slice(0,3),
             '소득자구분(거주자/내국법인)', '사업자(고유)번호', '법인등록번호', '홈택스 과세구분 참고(일반/W)', '원천징수 여부'],
         ...taxRows.map((row) => [
-            row.tax_year || '',
+            row.tax_year || '확인 필요',
             formatDividendExportDateValue(row.payment_base_date, ''),
             '배당소득',
             row.member_no || '',
@@ -17691,10 +17691,10 @@ async function downloadDividendWithholdingSummaryCsv() {
     }
 
     const csvRows = [
-        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '원천세합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토', '비고', ...DIVIDEND_TAX_SUMMARY_HEADINGS],
+        ['지급월', '귀속연도', '대상자수', '세전배당합계', '소득세합계', '지방소득세합계', '소득세·지방소득세 합계', '세후지급합계', '원천세 납부기한 검토', '지급명세서 제출기한 검토', '비고', ...DIVIDEND_TAX_SUMMARY_HEADINGS],
         ...summaryRows.map((row) => [
             row.payment_month || '',
-            row.tax_year || '',
+            row.tax_year || '확인 필요',
             row.recipient_count || 0,
             Math.trunc(normalizeDividendExportNumber(row.gross_total)),
             Math.trunc(normalizeDividendExportNumber(row.income_tax_total)),

@@ -917,24 +917,22 @@
         const panel = el('dividendExportReportingSummary');
         if (!panel) return;
         panel.replaceChildren();
-        if (!rows.length) { panel.textContent = '이 회차에 신고 검토 대상이 없습니다.'; return; }
-        const format = n => n == null || !Number.isFinite(Number(n)) ? '확인 필요' : Number(n).toLocaleString('ko-KR');
-        const definitions = [
-            ['원천세 신고 · 다음 달 10일','withholding_due_date','withholding_recipient_count','withholding_gross_total','원천징수 대상'],
-            ['지급명세서 · 다음 해 2월 말','payment_statement_due_date','exempt_corp_recipient_count','exempt_corp_gross_total','원천징수 제외 내국법인 전액지급']
-        ];
-        for (const [title, due, count, total, label] of definitions) {
-            const group = document.createElement('div'), heading = document.createElement('strong');
-            heading.textContent = title; group.append(heading);
-            for (const row of rows) {
-                if (row[count] == null || row[total] == null) {
-                    const line = document.createElement('div'); line.textContent = '집계 확인 필요'; group.append(line); break;
-                }
-                const line = document.createElement('div');
-                const period = due === 'withholding_due_date' ? row.payment_month : row.payment_month + ' 지급분';
-                line.textContent = [period, label + ' ' + format(row[count]) + '명 / ' + format(row[total]) + '원', row[due] || ''].filter(Boolean).join(' · ');
-                group.append(line);
-            }
+        if (!rows.length) { panel.textContent = '실제 지급 집계에 포함된 내역이 없습니다.'; return; }
+        const format = (n,unit='원') => n == null || !Number.isFinite(Number(n)) ? '확인 필요' : Number(n).toLocaleString('ko-KR') + unit;
+        for (const row of rows) {
+            const group = document.createElement('div');
+            const line = (tag, text) => {
+                const node = document.createElement(tag);
+                node.textContent = text;
+                group.append(node);
+            };
+            const year = row.tax_year ? row.tax_year+'년' : '확인 필요';
+            line('strong', row.payment_month+' 지급 · 귀속 '+year);
+            line('div', '소득세 '+format(row.income_tax_total)+' · 지방소득세 '+format(row.local_income_tax_total));
+            line('div', '원천징수 대상 '+format(row.withholding_recipient_count,'명')+' / '+format(row.withholding_gross_total)+' · '+(row.withholding_due_date || '기한 확인 필요'));
+            line('div', '지급명세서 전체 '+format(row.recipient_count,'명')+' / '+format(row.gross_total)+' · '+(row.payment_statement_due_date || '기한 확인 필요'));
+            if (Number(row.exempt_corp_recipient_count)>0)
+                line('div', '이 중 원천징수 제외 내국법인 '+format(row.exempt_corp_recipient_count,'명')+' / '+format(row.exempt_corp_gross_total));
             panel.append(group);
         }
     }
@@ -1000,6 +998,25 @@
         g_dividend_export_state.initialized = true;
         await Promise.all([fetchDividendExportBatches(),withdrawal ? fetchWithdrawalDeemedDividendReviews(false) : null]);
     };
+    // Payment confirmation can finish between two requests, including between keyset pages.
+    function assertPaymentTotals(tax,summary) {
+        const months = new Map();
+        const fields = ['gross_amount','income_tax_amount','local_income_tax_amount','net_amount'];
+        const totals = ['gross_total','income_tax_total','local_income_tax_total','net_total'];
+        for (const item of tax) {
+            const key = item.payment_month;
+            if (!months.has(key)) months.set(key,{count:0,sums:[0,0,0,0]});
+            const month = months.get(key);
+            month.count++;
+            fields.forEach((name,i) => { month.sums[i] += Number(item[name]); });
+        }
+        if (months.size !== summary.length || summary.some(row => {
+            const month = months.get(row.payment_month);
+            months.delete(row.payment_month);
+            return !month || month.count !== Number(row.recipient_count) ||
+                totals.some((name,i) => row[name]==null || month.sums[i] !== Number(row[name]));
+        })) throw new Error('배당 지급 내역과 월별 집계가 달라졌습니다.');
+    }
     loadDividendExportRows = function(force = false, sources = 'all') {
         const c = context('export'); if (!c.batch || !current(c)) return Promise.resolve(null);
         const debit = el('dividendExportDebitMemo')?.value || '배당금', credit = el('dividendExportCreditMemo')?.value || '배당금';
@@ -1014,7 +1031,9 @@
                 needTax ? dividendKeyset(()=>_supabase.rpc('get_dividend_tax_ledger_rows',{p_batch_id:c.batch}),'item_id',valid) : [],
                 needSummary ? _supabase.rpc('get_dividend_withholding_summary',{p_batch_id:c.batch}) : {data:[]}]);
             if (!valid()) return null;
-            return {bankRows:bank.sort(compareDividendMemberRows),taxRows:tax.sort(compareDividendMemberRows),withholdingSummaryRows:unwrap(summary),batch};
+            const months=unwrap(summary);
+            if (needTax && needSummary) assertPaymentTotals(tax,months);
+            return {bankRows:bank.sort(compareDividendMemberRows),taxRows:tax.sort(compareDividendMemberRows),withholdingSummaryRows:months,batch};
         }, data => {
             exportCache = {fingerprint,data};
             if (needSummary) renderReportingSummary(data.withholdingSummaryRows);
