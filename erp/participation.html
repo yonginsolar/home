@@ -672,6 +672,7 @@
               <div class="form-text mt-2" id="manualAttendeeHelp">교육을 먼저 저장하면 비조합원 참석자를 추가할 수 있습니다. 이름과 비고는 교육일로부터 최대 6개월 뒤 삭제되며, QR 개인정보 동의 기록과는 별도로 관리됩니다.</div>
             </div>
             <input type="search" id="educationMobileAttendeeFilter" class="form-control erp-mobile-only mb-2" aria-label="참석자 이름 검색" placeholder="참석자 이름 검색" data-erp-query-control>
+            <div id="educationCompletion" class="small mb-2" hidden></div>
             <div class="attendee-list" id="attendeeList"></div>
           </div>
           <div class="form-section d-none" id="educationRosterFiles"><div id="currentRosterFiles"></div></div>
@@ -881,7 +882,7 @@
 
   <div id="educationFlowPrintSheet"></div>
   <script src="/shared/education_event_form_v1.js" integrity="sha384-X9b9pAI1Nd8n7UkjAFZEjslKdfyei5mw0G6EquGotvT8X2OAnJze4Lv/v1UAn3Um" crossorigin="anonymous" defer></script>
-  <script src="/erp/education_flow_controls_v6.js?v=cf-036c6065a4530d8dd23f0d3866e58ac9" integrity="sha384-40HFfRzADm+1rkhUHUzROyZ+y3eNtDZuTJ9x2EOPzdjr0WzgBeuJ/kd5aSjZLou1" crossorigin="anonymous" defer></script>
+  <script src="/erp/education_flow_controls_v7.js?v=cf-52abc96a7ffc4265b76e158db810f682" integrity="sha384-kTnuO4OHqqBcJaYSSOkIXKVkvIBzcabaLaDOMHl4/bhHzvWS10qqgcOZPr+ljWj2" crossorigin="anonymous" defer></script>
   <script src="/erp/workflow_assets_print_v4.js" integrity="sha384-BTXIW3vA3w0C0fYVv0ieFexaJTMR+PfA97OFkFwjejtZdpISj/ddDzT4cZWEF3eB" crossorigin="anonymous" defer></script>
   <script>
     const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -3255,6 +3256,7 @@ async function showInstructorRegistry(options) {
         form.attendanceBase.push(prior.get(id));
         if(draftRows.has(id))form.attendees.push(draftRows.get(id));
       }
+      form.completions=PARTICIPATION_COMMITTEE?null:data.completions||null;
       form.guestAttendees=Array.isArray(data.guest_attendees)?data.guest_attendees:[];
       form.manualAttendees=Array.isArray(data.manual_attendees)?data.manual_attendees:[];
     }
@@ -3601,6 +3603,9 @@ async function showInstructorRegistry(options) {
       document.getElementById('attendanceSummary').textContent = type === 'EDUCATION'
         ? `참석 ${(rows.length + guestRows.length + manualRows.length).toLocaleString()}명${guestRows.length + manualRows.length > 0 ? ` · 비조합원 ${(guestRows.length + manualRows.length).toLocaleString()}명` : ''}`
         : `대상 ${targets.length}명 · 참석 ${attended}명${additionalAttended > 0 ? ` · 배석 ${additionalAttended}명` : ''}`;
+      const bar=document.getElementById('educationCompletion');
+      bar.replaceChildren();bar.hidden=true;
+      document.getElementById('educationMobileAttendeeFilter').oninput=null;
       if (rows.length === 0 && guestRows.length === 0 && manualRows.length === 0) {
         const educationEmptyMessage = educationAttendanceEmptyText(humanitiesLinkState.link?.status === 'ACTIVE');
         list.innerHTML = `<div class="text-center text-muted py-4" ${type === 'EDUCATION' ? 'data-education-empty-state' : ''}>${type === 'EDUCATION' ? educationEmptyMessage : '의사록을 선택하거나 참석자·배석자를 검색해 추가하세요.'}</div>`;
@@ -3692,6 +3697,17 @@ async function showInstructorRegistry(options) {
           </div>`;
       }).join('');
       list.innerHTML = memberHtml + guestHtml + manualHtml;
+      if(isEducationAttendance()&&!PARTICIPATION_COMMITTEE){
+        const form=formState,owner=eventDraftOwner();
+        const isCurrent=()=>formState===form&&!!owner&&owner===eventDraftOwner()&&!window.frameElement?.hidden
+          &&document.getElementById('eventModal').classList.contains('show')&&!form.saving;
+        window.EducationFlowControls.renderCompletion({
+          form,list,bar,canEdit:!!form.completions,isCurrent,
+          hasEdits:()=>educationAttendanceChanges(form).length>0,
+          rpc:educationFlowRpc,confirm:m=>window.CoopDialog.confirm(m),
+          refresh:reload=>reload?refreshAttendanceOnly(form,form.eventId,isCurrent):renderAttendees()
+        });
+      }
       list.querySelectorAll('[data-attendee-index]').forEach(function(rowEl) {
         const index = Number(rowEl.dataset.attendeeIndex);
         rowEl.querySelector('[data-attendance-status]')?.addEventListener('change', function(event) {
@@ -3711,7 +3727,12 @@ async function showInstructorRegistry(options) {
         rowEl.querySelector('[data-actual-attendee]')?.addEventListener('input', function(event) {
           formState.attendees[index].actual_attendee_name = event.target.value;
         });
-        rowEl.querySelector('[data-remove-attendee]')?.addEventListener('click', function() {
+        rowEl.querySelector('[data-remove-attendee]')?.addEventListener('click', async function() {
+          const form=formState,row=form.attendees[index];
+          if (type==='EDUCATION' && form.completions?.['member:'+row.id]?.day) {
+            if (!await window.CoopDialog.confirm('출석에서 제외하면 수료 내역도 삭제됩니다. 제외할까요?')) return;
+            if (form!==formState||form.attendees[index]!==row||!rowEl.isConnected) return;
+          }
           formState.attendees.splice(index, 1);
           renderAttendees();
         });
@@ -3818,7 +3839,7 @@ async function showInstructorRegistry(options) {
 
     async function deleteManualEducationAttendee(manualAttendeeId) {
       if(!isEducationAttendance()||PARTICIPATION_COMMITTEE)return;
-      if (!manualAttendeeId || !(await window.CoopDialog.confirm('이 수기 교육 참석 기록을 명단에서 제외할까요?'))) return;
+      if (!manualAttendeeId || !(await window.CoopDialog.confirm(formState.completions?.['manual:'+manualAttendeeId]?.day ? '출석에서 제외하면 수료 내역도 삭제됩니다. 제외할까요?' : '이 수기 교육 참석 기록을 명단에서 제외할까요?'))) return;
       const eventId = formState.eventId;
       showLoading(true, '수기 참석 기록을 제외하는 중...');
       try {
@@ -3873,7 +3894,7 @@ async function showInstructorRegistry(options) {
 
     async function deleteGuestCheckIn(guestId) {
       if(!isEducationAttendance()||PARTICIPATION_COMMITTEE)return;
-      if (!guestId || !(await window.CoopDialog.confirm('이 비조합원 교육 출석 기록을 제외할까요?'))) return;
+      if (!guestId || !(await window.CoopDialog.confirm(formState.completions?.['guest:'+guestId]?.day ? '출석에서 제외하면 수료 내역도 삭제됩니다. 제외할까요?' : '이 비조합원 교육 출석 기록을 제외할까요?'))) return;
       const eventId = formState.eventId;
       showLoading(true, '비조합원 출석 기록을 제외하는 중...');
       try {
@@ -5025,6 +5046,7 @@ async function showInstructorRegistry(options) {
         inAttendance:()=>isEducationAttendance(),
         getStage:()=>formState.educationStage||'',
         rpc:educationFlowRpc,origin:PARTICIPATION_PUBLIC_ORIGIN,
+        canCancel:()=>!PARTICIPATION_COMMITTEE&&!!formState.completions&&isEducationAttendance(),
         getRecord:()=>formState.externalEducation===true||humanitiesLinkState.link?.status==='ACTIVE'?null:formState.flowInfo||null,
         stillCurrent:r=>r===formState.flowInfo&&!!eventDraftOwner()&&!window.frameElement?.hidden&&!formState.saving
           && document.getElementById('eventModal').classList.contains('show'),
