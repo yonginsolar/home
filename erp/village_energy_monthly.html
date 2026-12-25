@@ -122,11 +122,12 @@
     }
     function entryDirty(draft=currentEntryDraft) {return !!draft&&!sameEntry(draft.value,draft.baseline);}
     function syncEntryControls() {
-      const dirty=entryDirty();
+      const dirty=entryDirty()||!!currentEntryDraft?.conflict;
       $('entryDraftStatus').textContent=dirty?'작성 중':'';
       $('discardEntryDraft').classList.toggle('d-none',!dirty);
       $('discardEntryDraft').disabled=saving;
-      $('saveButton').disabled=saving||!canEdit||!plants.length||!dirty;
+      $('saveButton').disabled=saving||!canEdit||!plants.length||!dirty||!!currentEntryDraft?.conflict;
+      if(currentEntryDraft?.conflict)$('entryDraftStatus').textContent='초안 버리기로 최신 기록 확인';
       $('newButton').classList.toggle('d-none',!currentId);
     }
     function entryValues(row) {
@@ -142,7 +143,7 @@
         const values=entryValues(row);
         entryFields.forEach(field=>{if(field==='settlementConfirmed')$(field).checked=values[field];else $(field).value=values[field];});
         const snapshot=entrySnapshot();
-        draft={id,key,owner:entryOwner(),value:snapshot,baseline:{...snapshot}};
+        draft={id,key,owner:entryOwner(),stamp:row?.updated_at,value:snapshot,baseline:{...snapshot}};
         entryDrafts.set(key,draft);
       }else entryFields.forEach(field=>{if(field==='settlementConfirmed')$(field).checked=draft.value[field];else $(field).value=draft.value[field];});
       currentEntryDraft=draft;currentId=draft.id;
@@ -160,7 +161,7 @@
       const draft=request.draft;
       if(currentEntryDraft===draft&&sameRecordContext(request.context))retainEntryDraft();
       if(entryDrafts.get(draft.key)===draft)entryDrafts.delete(draft.key);
-      draft.id=id;draft.key=JSON.stringify([draft.owner,id]);draft.baseline={...request.snapshot};
+      draft.id=id;draft.stamp=request.row.updated_at;draft.key=JSON.stringify([draft.owner,id]);draft.baseline={...request.snapshot};
       entryDrafts.set(draft.key,draft);
       if(sameRecordContext(request.context)) {
         if(recordsLoaded) {
@@ -282,7 +283,7 @@
       const promise=Promise.resolve().then(async()=>{
         try {
           if(!current())return {stale:true};
-          let query=db.from('sun_village_energy_monthly').select('id,plant_id,month_start,generation_kwh,smp_amount,rec_amount,other_amount,settlement_confirmed,note').eq('coop_id',context.coopId);
+          let query=db.from('sun_village_energy_monthly').select('id,plant_id,month_start,generation_kwh,smp_amount,rec_amount,other_amount,settlement_confirmed,note,updated_at').eq('coop_id',context.coopId);
           if(filter)query=query.eq('plant_id',filter);
           query=query.order('month_start',{ascending:false}).order('plant_id').limit(100);
           if(query.abortSignal)query=query.abortSignal(controller.signal);
@@ -347,19 +348,31 @@
       }catch(error){message(`발전·정산 자료를 불러오지 못했습니다: ${error?.message||'다시 시도해 주세요.'}`,'danger');}
     }
     $('entryForm').addEventListener('submit',async event=>{
-      event.preventDefault();if(saving||!canEdit||!coopId||!currentEntryDraft)return;
+      event.preventDefault();if(saving||!canEdit||!coopId||!currentEntryDraft||currentEntryDraft.conflict)return;
       retainEntryDraft();if(!entryDirty())return;
       const request={context:recordContext(),draft:currentEntryDraft,id:currentId,snapshot:entrySnapshot(),editorEpoch};
       saving=true;syncEntryControls();
       try{
         const month=$('monthStart').value;if(!/^\d{4}-\d{2}$/.test(month))throw new Error('기준월을 확인해 주세요.');
         const plantId=$('plantId').value;if(!plants.some(p=>p.id===plantId))throw new Error('현재 조합의 발전소를 선택해 주세요.');
-        const row={coop_id:coopId,plant_id:plantId,month_start:`${month}-01`,generation_kwh:emptyToNumber('generationKwh',true),smp_amount:emptyToNumber('smpAmount'),rec_amount:emptyToNumber('recAmount'),other_amount:emptyToNumber('otherAmount'),generation_source:'manual',settlement_source:'manual',settlement_confirmed:$('settlementConfirmed').checked,note:$('note').value.trim()};
+        const row={coop_id:coopId,plant_id:plantId,month_start:`${month}-01`,generation_kwh:emptyToNumber('generationKwh',true),smp_amount:emptyToNumber('smpAmount'),rec_amount:emptyToNumber('recAmount'),other_amount:emptyToNumber('otherAmount'),settlement_confirmed:$('settlementConfirmed').checked,note:$('note').value.trim()};
         if([row.generation_kwh,row.smp_amount,row.rec_amount,row.other_amount].every(value=>value==null))throw new Error('발전량 또는 정산액을 하나 이상 입력해 주세요.');
         if(row.note.length>2000)throw new Error('메모는 2,000자 이내로 입력해 주세요.');
+        // 메모나 확인 여부만 바꾼 경우 기존 계측·가져오기 출처를 보존한다.
+        const changed=field=>request.snapshot[field]!==request.draft.baseline[field];
+        if(!request.id||changed('generationKwh'))row.generation_source='manual';
+        if(!request.id||['smpAmount','recAmount','otherAmount'].some(changed))row.settlement_source='manual';
         request.row={...row};
-        const result=request.id?await db.from('sun_village_energy_monthly').update(row).eq('id',request.id).eq('coop_id',request.context.coopId).select('id'):await db.from('sun_village_energy_monthly').insert(row).select('id');
-        if(result.error)throw result.error;if(!result.data?.[0]?.id)throw new Error('저장된 기록이 없습니다. 권한과 현재 조합을 확인해 주세요.');
+        if(request.id&&!request.draft.stamp)throw new Error('목록을 새로고침하고 기록을 다시 열어 주세요.');
+        const result=request.id?await db.from('sun_village_energy_monthly').update(row).eq('id',request.id).eq('coop_id',request.context.coopId).eq('updated_at',request.draft.stamp).select('id,updated_at'):await db.from('sun_village_energy_monthly').insert(row).select('id,updated_at');
+        if(result.error)throw result.error;
+        if(!sameRecordContext(request.context))return;
+        if(request.id&&result.data?.length===0){
+          request.draft.conflict=true;
+          throw new Error('기록이 변경됐거나 수정 권한이 없습니다. 작성 내용은 유지됩니다. 초안 버리기로 최신 기록을 확인하세요.');
+        }
+        if(!result.data?.[0]?.id)throw new Error('저장된 기록이 없습니다. 권한과 현재 조합을 확인해 주세요.');
+        request.row.updated_at=result.data[0].updated_at;
         settleEntrySaved(request,result.data[0].id);
         if(!sameRecordContext(request.context))return;
         invalidateRecordReads();
@@ -373,10 +386,17 @@
     $('entryForm').addEventListener('input',()=>{++entryInputRevision;retainEntryDraft();syncEntryControls();});
     $('entryForm').addEventListener('change',()=>{++entryInputRevision;retainEntryDraft();syncEntryControls();});
     $('discardEntryDraft').addEventListener('click',async()=>{
-      if(saving||!entryDirty())return;
+      if(saving||(!entryDirty()&&!currentEntryDraft?.conflict))return;
       const draft=currentEntryDraft,epoch=editorEpoch,revision=entryInputRevision,context=recordContext(),snapshot=entrySnapshot();
-      if(!await window.CoopDialog.confirm('이 초안을 버릴까요?'))return;
+      if(!await window.CoopDialog.confirm(draft.conflict?'이 초안을 버리고 최신 기록을 불러올까요?':'이 초안을 버릴까요?'))return;
       if(saving||!sameRecordContext(context)||currentEntryDraft!==draft||editorEpoch!==epoch||entryInputRevision!==revision||!sameEntry(snapshot,entrySnapshot()))return;
+      if(draft.conflict){
+        const outcome=await loadRecords({force:true}).catch(()=>null);
+        if(saving||!sameRecordContext(context)||currentEntryDraft!==draft||editorEpoch!==epoch||entryInputRevision!==revision||!sameEntry(snapshot,entrySnapshot()))return;
+        const latest=outcome?.ok&&records.find(row=>row.id===draft.id);
+        if(!latest){message('최신 기록을 확인하지 못해 초안을 유지했습니다. 목록과 조회 권한을 확인해 주세요.','warning');return;}
+        entryDrafts.delete(draft.key);mountEntryDraft(latest);message('최신 기록을 불러왔습니다.','info');return;
+      }
       draft.value={...draft.baseline};
       entryFields.forEach(field=>{if(field==='settlementConfirmed')$(field).checked=draft.value[field];else $(field).value=draft.value[field];});
       window.ErpWorkspaceResume?.checkpoint?.($('entryForm'));

@@ -99,6 +99,7 @@
     const store=owner=>root.ERPWriteResult.store(key(owner),entry=>Number.isSafeInteger(entry.started));
     const version=/^[0-9a-f]{64}$/;
     const protectedMessage={
+      balance:'원전표를 삭제하면 잔액이 음수가 됩니다. 해당 거래처의 차감·회수 전표를 먼저 확인해 주세요.',
       workflow:'보호된 전표입니다. 원래 처리한 화면에서 확인해 주세요.',
       closed:'결산이 마감된 전표는 삭제할 수 없습니다.',
       withdrawal:'출자금 반환과 연결된 전표입니다. 조합원 관리에서 지급일을 정정해 주세요.',

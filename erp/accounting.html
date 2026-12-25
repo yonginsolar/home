@@ -859,7 +859,7 @@
             <select class="form-select" id="receivableVendorSelect" onchange="onReceivableVendorChange()"></select>
             <input type="text" class="form-control mt-2 hidden" id="receivableVendorInput" placeholder="거래처명 직접 입력" oninput="onReceivableVendorChange()">
             <div class="small text-muted mt-1" id="receivableBalanceText">잔액 조회 중...</div>
-            <div class="small text-muted" id="receivableVatInfo">선택 거래처 세액: 0원</div>
+            <div class="small text-muted" id="receivableVatInfo"></div>
             <div class="small text-muted">팁: 미수금 발생 시 적요에 `[미수금-거래처]` 태그를 자동 저장합니다.</div>
           </div>
 
@@ -9700,8 +9700,8 @@ function shouldIncludePrepayCacheRow(row) {
 }
 
 function buildPrepayCache(data) {
-    const balances = {};
-    const costMap = {};
+    const balances = Object.create(null);
+    const costMap = Object.create(null);
     if (!Array.isArray(data)) data = [];
 
     data.forEach(r => {
@@ -9909,12 +9909,14 @@ function extractReceivableVendor(desc) {
 }
 
 function buildReceivableCache(data) {
-    const balances = {};
-    const incomeMap = {};
-    const transVendor = {};
+    const balances = Object.create(null);
+    const incomeMap = Object.create(null);
+    const transVendor = Object.create(null);
     let totalBalance = 0;
     let totalVat = 0;
-    const rows = Array.isArray(data) ? data : [];
+    // 전용 입금·정산 전표는 일반 회수 대상에서만 제외한다 (DB 잔액 검사와 동일).
+    const dedicated = /^((SERVICE|FEST-SALE|FEST-VOUCHER)-[0-9a-f]{32}|MONEY-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+    const rows = Array.isArray(data) ? data.filter(r => !dedicated.test(r.Trans_ID)) : [];
 
     rows.forEach(r => {
         const db = Number(r.Debit || 0);
@@ -9930,7 +9932,7 @@ function buildReceivableCache(data) {
             balances[vendor].debit += db;
             balances[vendor].credit += cr;
             totalBalance += (db - cr);
-            if (transId) transVendor[transId] = vendor;
+            if (transId) transVendor[transId] = transId in transVendor && transVendor[transId] !== vendor ? null : vendor;
         }
 
         if (typeCompact === '매출' || typeCompact === '영업외수익') {
@@ -9953,15 +9955,9 @@ function buildReceivableCache(data) {
         const transId = String(r.Trans_ID || '').trim();
 
         if (accountCompact === '부가세예수금' || accountCompact === '매출세액') {
-            const taggedVendor = normalizeVendorName(extractTagValue(desc, '미수금-'));
-            const transMatchedVendor = normalizeVendorName(transVendor[transId] || '');
-            const fallbackVendor = normalizeVendorName(extractReceivableVendor(desc));
-            const vendor = taggedVendor || transMatchedVendor || fallbackVendor;
-
-            if (vendor) {
-                if (!balances[vendor]) balances[vendor] = { debit: 0, credit: 0, balance: 0, vat: 0 };
-                balances[vendor].vat += (cr - db);
-            }
+            const vendor = extractTagValue(desc, '미수금-') || transVendor[transId];
+            if (!vendor || !balances[vendor]) return;
+            balances[vendor].vat += (cr - db);
             totalVat += (cr - db);
         }
     });
@@ -10000,7 +9996,7 @@ function renderReceivableVendorSelect({preserveDraft=false}={}) {
             const row = receivableCache.balances[v] || { balance: 0, vat: 0 };
             const bal = row.balance || 0;
             const vat = row.vat || 0;
-            const label = `${v} (청구 ${bal.toLocaleString()}원 / 세액 ${vat.toLocaleString()}원)`;
+            const label = `${v} (잔액 ${bal.toLocaleString()}원 / 누적 세액 ${vat.toLocaleString()}원)`;
             sel.add(new Option(label, v));
         });
     }
@@ -10078,15 +10074,10 @@ function onReceivableVendorChange({ preserveAccount = false } = {}) {
         : (vendor ? (receivableCache.balances[vendor] || { balance: 0, vat: 0 }) : { balance: 0, vat: 0 });
     const bal = row.balance || 0;
     const vat = row.vat || 0;
-    const supply = bal - vat;
     balanceEl.innerText = (vendor || isAll)
-        ? `현재 청구잔액: ${bal.toLocaleString()}원 (공급가 ${supply.toLocaleString()}원 / 세액 ${vat.toLocaleString()}원)`
+        ? `현재 청구잔액: ${bal.toLocaleString()}원`
         : '거래처를 선택하세요.';
-    if (vatInfoEl) {
-        vatInfoEl.innerText = (vendor || isAll)
-            ? `선택 거래처 세액: ${vat.toLocaleString()}원`
-            : '선택 거래처 세액: 0원';
-    }
+    if (vatInfoEl) vatInfoEl.innerText = (vendor || isAll) ? `누적 청구 세액: ${vat.toLocaleString()}원` : '';
 
     const mapped = vendor ? receivableCache.incomeMap[vendor] : null;
     if (!preserveAccount && mapped && !isAll) {
@@ -14009,7 +14000,7 @@ function fetchLiabilitySum() {
  </div>
 </div>
 <script src="accounting_money_module.js?v=cf-37fd4591b6d34288318bf860ea9eac59" integrity="sha384-OdGJ5vZZXxxvVlcrHQa0fzpNFI71p9QocuG3TswH97LGMtDfsEWQ6+/mkWQXZDF2" crossorigin="anonymous"></script>
-<script src="/erp/accounting_history_v1_1.js?v=cf-9cd54487ca2ec7744a26631ab9a35e18" integrity="sha384-IpTnmCd5U72ot4rb7qEAUR2Ac81Mmh/dA5LKwG7fHSPtf//nw1elRQILXwxWaq6+" crossorigin="anonymous"></script>
+<script src="/erp/accounting_history_v1_1.js?v=cf-9b9bbf83c7b9d8a1d00717f30dc888c1" integrity="sha384-p/o9aGos6Y9//+SZv7MiTBFkiRqccjRcXHUAWqRzdUUevxV8e51LUx9hben/3+We" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
 </body>
 </html>
