@@ -200,6 +200,8 @@ font-size: 15px;
 .education-qr-inline-status.success { color: #166534; background: #dcfce7; }
 .education-qr-inline-status.warning { color: #92400e; background: #fef3c7; }
 .education-qr-inline-status.danger { color: #991b1b; background: #fee2e2; }
+#educationPendingConsent { max-height:calc(100dvh - 32px); overflow-y:auto; background:var(--bs-body-bg,#fff); color:var(--bs-body-color,#222); }
+#educationPendingConsent::backdrop { background:rgba(0,0,0,.48); }
 #educationGuestPrivacyModal { z-index: 1950; }
 #educationGuestPrivacyModal .custom-modal-box {
 max-width: 520px;
@@ -3532,6 +3534,7 @@ portalProfileDrafts.clear();
 portalProfileSubmitted.clear();
 portalProfileEditor = null;
 portalProfileDraftOwner = '';
+dismissEducationConsent();
 ++portalProfileLoadRevision;
 resetPortalHall();
 portalCertificateAssetIntent=null;
@@ -4661,7 +4664,7 @@ setEducationQrInlineStatus(`출석 접수 전입니다. ${formatMemberKstDateTim
 return;
 }
 if (result.status === 'CLOSED') {
-setEducationQrInlineStatus(`출석 접수가 종료되었습니다. 종료: ${formatMemberKstDateTime(result.ends_at)}`, 'warning');
+setEducationQrInlineStatus(`출석 접수가 종료되었습니다. 출석 마감: ${formatMemberKstDateTime(result.closes_at || result.ends_at)}`, 'warning');
 return;
 }
 
@@ -4682,7 +4685,7 @@ const status = String(result?.status || 'INVALID');
 if (status === 'ALREADY_ATTENDED' || status === 'ALREADY_RECORDED') return `“${title}” 교육에 이미 참석 등록되어 있습니다.`;
 if (status === 'CHECKED_IN' || status === 'GUEST_RECORDED') return `“${title}” ${successLabel}`;
 if (status === 'NOT_OPEN') return `출석 접수 전입니다. ${formatMemberKstDateTime(result?.opens_at)}부터 접수할 수 있습니다.`;
-if (status === 'CLOSED') return `출석 접수가 종료되었습니다. 종료: ${formatMemberKstDateTime(result?.ends_at)}`;
+if (status === 'CLOSED') return `출석 접수가 종료되었습니다. 출석 마감: ${formatMemberKstDateTime(result.closes_at || result.ends_at)}`;
 return '';
 } // End of educationQrResultMessage
 
@@ -5152,6 +5155,7 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 }
 
 function invalidatePortalBootIdentity() {
+dismissEducationConsent();
 clearGuardianDeadlines();
 syncPortalCoopcoBanner();
 if (curAuth?.id || curMem?.id || portalBootRun) {
@@ -6719,6 +6723,7 @@ window.PortalChildDrafts?.retain();
 retainPortalConnectDraft();++portalConnectSearchRevision;cancelPortalFamilyList(true);
 portalConnectPending = null;
 ++portalApplicationGeneration;++portalApplicationRequest;
+dismissEducationConsent();
 const profileLoadRevision = ++portalProfileLoadRevision;
 portalProfileLoadController?.abort();
 const loadController=new AbortController();
@@ -10203,6 +10208,71 @@ window.history.replaceState({}, document.title, url.toString());
 } catch (_) {}
 } // End of clearPendingEducationQrToken
 
+let pendingEducationConsent = null;
+function dismissEducationConsent() {
+  pendingEducationConsent?.close();
+  pendingEducationConsent?.remove();
+  pendingEducationConsent = null;
+}
+function requestEducationConsent(title,memberUuid,token,isCurrent) {
+  dismissEducationConsent();
+  const dialog = document.createElement('dialog');
+  dialog.id='educationPendingConsent';
+  dialog.className='custom-modal-box border-0 text-start';
+  dialog.setAttribute('aria-labelledby','educationPendingTitle');
+  dialog.innerHTML=`<form>
+    <h4 class="h5 fw-bold mb-2" id="educationPendingTitle"></h4>
+    <p class="small">가입 승인 후 조합원 참여 이력에 반영됩니다.</p>
+    <div data-confirm></div>
+    <details class="small mb-3"><summary>개인정보 수집·이용 자세히 보기</summary></details>
+    <div class="small text-danger mb-2" role="alert"></div>
+    <div class="d-flex gap-2"><button type="button" class="btn btn-light border flex-fill">취소</button>
+    <button type="submit" class="btn btn-success flex-fill">출석 접수</button></div></form>`;
+  const form=dialog.querySelector('form'),error=form.querySelector('[role=alert]');
+  form.querySelector('h4').textContent=title+' 출석';
+  for (const id of ['educationQrGuestAge','educationQrGuestPrivacy']) {
+    const group=document.getElementById(id).closest('.form-check').cloneNode(true);
+    group.querySelector('button')?.remove();
+    const field=group.querySelector('input');
+    field.id=id+'Pending';field.checked=false;
+    group.querySelector('label').htmlFor=field.id;
+    form.querySelector('[data-confirm]').append(group);
+  }
+  form.querySelector('details').append(document.querySelector('#educationGuestPrivacyModal dl').cloneNode(true));
+  let busy=false;
+  const owns=()=>dialog===pendingEducationConsent&&isCurrent()&&getPendingEducationQrToken()===token;
+  const cancel=e=>{
+    e.preventDefault();
+    if(busy)return;
+    if(owns())clearPendingEducationQrToken();
+    dismissEducationConsent();
+  };
+  dialog.oncancel=cancel;form.querySelector('[type=button]').onclick=cancel;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy||!owns()||!form.reportValidity())return;
+    busy=true;error.textContent='';
+    const controls=[...form.querySelectorAll('button,input')];
+    controls.forEach(x=>x.disabled=true);
+    try {
+      const {data,error:problem}=await _supabase.rpc('participation_member_education_consent_v1',{
+        p_qr_token:token,p_member_uuid:memberUuid,p_age_confirmed:form.querySelector('#educationQrGuestAgePending').checked,
+        p_privacy_consent:form.querySelector('#educationQrGuestPrivacyPending').checked,p_consent_version:EDUCATION_GUEST_CONSENT_VERSION
+      });
+      if(!owns())return;
+      if(problem||!data)throw problem||new Error();
+      const message=educationQrResultMessage(data,'출석이 접수되었습니다. 가입 승인 후 참여 이력에 반영됩니다.');
+      if(!message&&data.status!=='INVALID')throw new Error();
+      clearPendingEducationQrToken();
+      dismissEducationConsent();
+      showModal(message||'유효하지 않거나 새로 발급된 QR로 교체된 링크입니다.');
+    }catch(_){
+      if(owns())error.textContent='출석 접수 결과를 확인하지 못했습니다. 다시 시도해 주세요.';
+    }finally{busy=false;controls.forEach(x=>x.disabled=false)}
+  };
+  pendingEducationConsent=dialog;
+  document.body.append(dialog);dialog.showModal();
+}
 async function handlePendingEducationQrCheckIn(memberUuid, isCurrent = () => true) {
 if (pendingEducationQrCheckIn || !isCurrent()) return;
 const rawToken = (() => {
@@ -10228,6 +10298,15 @@ if (!isCurrent()) return;
 if (error) throw error;
 const result = data || {};
 const status = String(result.status || 'INVALID');
+if (status === 'CONSENT_REQUIRED') {
+requestEducationConsent(String(result.title||'교육'),memberUuid,token,isCurrent);
+return;
+}
+if (status === 'ALREADY_RECORDED') {
+clearPendingEducationQrToken();
+showModal(educationQrResultMessage(result,''));
+return;
+}
 if (status === 'CHECKED_IN' || status === 'ALREADY_ATTENDED') {
 clearPendingEducationQrToken();
 await loadParticipationCardSummary(memberUuid);
@@ -10248,7 +10327,7 @@ return;
 }
 if (status === 'CLOSED') {
 clearPendingEducationQrToken();
-showModal(`“${String(result.title || '교육')}” 출석 시간이 종료되었습니다.\n종료: ${formatMemberKstDateTime(result.ends_at)}`);
+showModal(`“${String(result.title || '교육')}” 출석 시간이 종료되었습니다.\n출석 마감: ${formatMemberKstDateTime(result.closes_at || result.ends_at)}`);
 return;
 }
 clearPendingEducationQrToken();
