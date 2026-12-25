@@ -3321,7 +3321,9 @@ function portalOfficialContext(){
 const actor=curAuth?.id,member=curMem?.id,coop=currentMemberCoopId;
 if(!actor||!member||!coop||!['개인','단체'].includes(curMem.member_type)
  || !['정상','active'].includes(curMem.status))return null;
-const official=curMem.member_type==='개인'&&String(member)===getRootMemberProfileId()&&!curMem.manager_id;
+const isOwnPerson=curMem.member_type==='개인'&&String(member)===getRootMemberProfileId();
+const end=isOwnPerson&&curMem.manager_id ? guardianEndsAt(curMem) : 0;
+const official=isOwnPerson&&(!curMem.manager_id || (curMem.auth_user_id===actor&&end>0&&end<=Date.now()));
 return {actor,member,coop,official,key:JSON.stringify([actor,member,coop,portalProfileLoadRevision])};
 }
 function resetPortalOfficial(){
@@ -11033,6 +11035,34 @@ function finishPortalProfileWrite(attempt) {
     showLoading(false);
 }
 
+// Only for a freshly acknowledged personal contact patch. A recheck, a changed
+// account/bank revision or an unavailable row takes the normal full refresh path.
+async function refreshSavedPersonalContact(state, current) {
+    const before=curMem;
+    if(before?.id!==getRootMemberProfileId() || before.member_type!=='개인')return false;
+    const identity=['id','coop_id','member_id','auth_user_id','manager_id','member_type','status','portal_bank_revision'];
+    let result;
+    try {
+        result=await ERPReadDeadline.run(signal=>ERPReadDeadline.query(_supabase.from('coop_members')
+            .select([...identity,'phone','address'].join(','))
+            .eq('coop_id',before.coop_id).eq('id',state.member).maybeSingle(),signal),{timeoutMs:5000});
+    } catch { return false; }
+    const row=result?.data;
+    if(!current() || before!==curMem || result?.error || !row || !portalProfileSelectable(row)
+        || !Object.hasOwn(row,'phone') || !Object.hasOwn(row,'address')
+        || identity.some(key=>(before[key]??null)!==(row[key]??null)))return false;
+    before.phone=row.phone;
+    before.address=row.address;
+    setText('viewPhoneBox',row.phone);
+    setText('viewAddressBox',row.address);
+    setVal('editPhone',row.phone);
+    setVal('editAddrMain',row.address);
+    setVal('editAddrDetail','');
+    state.baseline=portalProfileSnapshot();
+    if(portalDeferredViews?.profile)void refreshMemberInformation(before);
+    return true;
+}
+
 async function executePortalProfileWrite(state, receipt, submitted=null, values=null) {
 const checkOnly=submitted===null;
 if (portalProfileSaving || !isCurrentPortalProfileEditor(state) || !state.editing) return;
@@ -11089,7 +11119,10 @@ try {
             portalProfileDrafts.delete(state.key);
             state.editing=false;
             setPortalProfileEditMode(false);
-            refresh=true;
+            const contactOnly=!checkOnly && outcome.request && outcome.request===outcome.entry.request
+                && values && Object.keys(values).every(key=>key==='phone'||key==='address');
+            refresh=!contactOnly || !await refreshSavedPersonalContact(state,current);
+            if(!current())return;
             showModal('수정되었습니다.');
         } else {
             // Rebase only the current editor's changed inputs onto a fresh read.
