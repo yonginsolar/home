@@ -3213,6 +3213,14 @@ if(!portalLoginMethods)portalLoginMethods=MemberLoginMethods.create({client:_sup
 });
 return portalLoginMethods.open();
 }
+function continueLinkedMember() {
+ resetPortalLinkState();
+ if(!curAuth?.id)return;
+ // The claim has committed. Resolve permissions once and enter the owner's profile.
+ try{sessionStorage.removeItem('lastActiveProfile');}catch(_){}
+ portalPendingAccessActor=curAuth.id;
+ return handleLoginSuccess(curAuth);
+}
 function openPortalIdentityClaim() {
 if (document.getElementById('typePhone')?.checked && !ERPNumberInput.reportContacts('manualPhone')) return;
 if(!window.MemberIdentityClaim)return showModal('연결 화면을 불러오지 못했어요. 잠시 후 다시 열어 주세요.');
@@ -3225,7 +3233,7 @@ portal:{email:returnToEmailOtpLogin,logout:returnToEmailOtpLogin,cancel:()=>{
  resetPortalLinkState();
  if(curAuth?.id)document.getElementById('manualMatchModal').style.display='flex';
 }},
-onContinue:async()=>{resetPortalLinkState();if(curAuth?.id)await handleLoginSuccess(curAuth);}});
+onContinue:continueLinkedMember});
 document.getElementById('manualMatchModal').style.display='none';
 return portalIdentityClaim.open({name:document.getElementById('manualName').value,phone:document.getElementById('manualPhone').value});
 }
@@ -6142,6 +6150,14 @@ return String(value || '').replace(/[^0-9]/g, '');
 async function handleManualLinkFailure(contact, isPhone, result) {
 const normalizedContact = String(contact || '').trim();
 const serverMessage = String(result?.message || '').trim();
+if (serverMessage === 'identity_required') {
+ openPortalIdentityClaim();
+ return;
+}
+if (serverMessage === 'already_claimed') {
+ showModal('이미 연결된 로그인 계정이 있습니다. 기존 계정으로 로그인해 주세요.');
+ return;
+}
 
 if (!isPhone && normalizedContact) {
 if (!await loadDuplicateEmailCandidates(normalizedContact)) return;
@@ -6269,35 +6285,34 @@ await executeManualLink(pickedName, pickedEmail);
 manualMatchConfirmation = document.getElementById('btnModalYes').onclick;
 }
 
+let manualLinkPending = null;
 async function executeManualLink(name, contact) {
 const actor = curAuth?.id, generation = portalBootGeneration;
 const current = () => actor && curAuth?.id === actor && generation === portalBootGeneration;
-if (!current()) return;
+if (!current() || manualLinkPending?.generation === generation) return;
+const task = {generation};
+manualLinkPending = task;
 resetDuplicateEmailCandidates();
 showLoading(true, '조합원 명부 검색 중...');
-
-const { data, error } = await _supabase.rpc('manual_claim_member', {
-p_name: name,
-p_contact: contact
-});
-
+let result;
+try {
+ result = await _supabase.rpc('manual_claim_member', {p_name: name, p_contact: contact});
+} catch {
+ result = {error:true};
+} finally {
+ if (manualLinkPending === task) manualLinkPending = null;
+ if (current()) showLoading(false);
+}
 if (!current()) return;
-showLoading(false);
-
-if (error) {
-showModal("오류 발생: " + error.message);
-	} else if (data.success) {
-	clearManualMatchState();
-	showModal("🎉 반갑습니다! 정보를 찾았습니다.\n계정이 성공적으로 연결되었습니다.");
-	document.getElementById('headerLogoutBtn').classList.remove('hidden');
-	rootMemberProfileId = data.profile_id || rootMemberProfileId;
-	await ensureLoginBadgesGranted();
-	if (!current()) return;
-	await loadDashboardData(data.profile_id || getPreferredDashboardProfileId());
-	if (current() && typeof loadManagedProfiles === 'function') {
-	await loadManagedProfiles(getRootMemberProfileId() || data.profile_id || (curAuth ? curAuth.id : null));
-	}
-	} else {
+const { data, error } = result;
+if (error || typeof data?.success !== 'boolean') {
+ showModal('조합원 정보를 확인하지 못했습니다. 다시 시도해 주세요.');
+} else if (data.success) {
+ await continueLinkedMember();
+ if (curAuth?.id === actor && portalBootReadyUserId === actor) {
+  showModal("🎉 반갑습니다! 정보를 찾았습니다.\n계정이 성공적으로 연결되었습니다.");
+ }
+} else {
 	await handleManualLinkFailure(contact, document.getElementById('typePhone').checked, data);
 	}
 	}
