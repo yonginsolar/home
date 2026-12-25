@@ -33,6 +33,20 @@ function syncButtons(){if(!active)return;const busy=!!active.pending,allowed=edi
 function safeMessage(error){return error?.message==='RETENTION_LEGAL_BASIS_REQUIRED'?'관리기간 외에 적용되는 법정 보존 기준을 확인해 주세요.':error?.code==='PT409'?'문서 또는 검토 내용이 변경되었습니다. 다시 확인해 주세요.':error?.code==='42501'?'현재 문서 관리 권한을 다시 확인해 주세요.':'처리 결과를 확인하지 못했습니다. 다시 확인해 주세요.';}
 function current(context){return context.owner===owner&&context.epoch===epoch&&(context.access===undefined||context.access===accessRevision)&&(!context.kind||canManage(context.kind))&&!document.hidden&&(context.allowHidden||!window.frameElement?.hidden);}
 function modalCurrent(draft,context){return current(context)&&editorAccess(draft)&&active===draft&&context.dialog===dialogEpoch&&$('retentionModal').classList.contains('show');}
+function denied(error,context){
+ if(!['42501','401','403','PT401','PT403'].includes(String(error?.code||error?.status)))return false;
+ if(context.owner!==owner||context.epoch!==epoch||context.access!==accessRevision)return true;
+ const kind=context.kind||$('retentionKind').value;
+ capture();modal.hide();stop();
+ for(const [id,draft] of drafts)if(draft.kind===kind)drafts.delete(id);
+ active=null;closing=null;sourceReads.clear();
+ accessReady=false;accessKinds.clear();accessFailure=error;accessRevision++;
+ $('retentionKind').disabled=true;
+ for(const id of ['retentionRuleFields','retentionDocumentTitle','retentionReviewHint','retentionAutomaticHint','retentionReviewStatus'])$(id).replaceChildren();
+ $('retentionHold').value='';$('retentionSearch').value='';
+ resetList();status('문서 관리 권한을 확인하지 못했습니다. 다시 확인해 주세요.');
+ return true;
+}
 function stop(){epoch++;clearSource();if(pending){resumeRead=pending.reset;pending.controller.abort();pending.release?.({cancelled:true});pending=null;} $('retentionMore').disabled=false;}
 async function read(name,args,context){const controller=context.controller||new AbortController();let timer;try{
  const result=await Promise.race([client.rpc(name,args).abortSignal(controller.signal),new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('READ_TIMEOUT'));controller.abort();},15000);})]);
@@ -72,11 +86,7 @@ function load(reset=true,allowHidden=false){if(!owner)return boot();if(pending)r
  }catch(error){
   if(current(context)){
    context.controller.abort();
-   if(['42501','401','403','PT401','PT403'].includes(String(error?.code||error?.status))){
-    resetList();capture();modal.hide();clearSource();accessReady=false;accessKinds.clear();accessFailure=error;
-    $('retentionKind').disabled=true;renderDrafts();syncButtons();
-    status('문서 관리 권한을 확인하지 못했습니다. 다시 확인해 주세요.');
-   }else{
+   if(!denied(error,context)){
     listFailed=true;status('목록을 불러오지 못했습니다. 다시 확인해 주세요.');
    }
   }
@@ -106,7 +116,7 @@ async function viewSource(){const draft=active;if(!editorAccess(draft)||!$('rete
  const hasBody=window.CoopRetentionPreview.render($('retentionSourceFrame'),doc.body,parseFloat(getComputedStyle(document.documentElement).fontSize));$('retentionSourceFrame').hidden=!hasBody;
  $('retentionSourceFrame').setAttribute('aria-label',(doc.title||'문서')+' 본문');
  $('retentionSourceStatus').textContent=hasBody?doc.document_type+' · '+doc.document_status:'등록된 본문이 없습니다. 원래 문서에서 첨부를 확인해 주세요.';
- }catch(error){if(modalCurrent(draft,context)&&generation===sourceEpoch)$('retentionSourceStatus').textContent=safeMessage(error);}finally{if(active===draft&&draft.owner===owner&&context.dialog===dialogEpoch&&generation===sourceEpoch){sourceBusy=false;syncButtons();}}}
+ }catch(error){if(denied(error,context))return;if(modalCurrent(draft,context)&&generation===sourceEpoch)$('retentionSourceStatus').textContent=safeMessage(error);}finally{if(active===draft&&draft.owner===owner&&context.dialog===dialogEpoch&&generation===sourceEpoch){sourceBusy=false;syncButtons();}}}
 function sync(){syncButtons();capture();}
 async function retryAccess(draft){const button=$('retentionLatest'),context={owner,epoch,dialog:dialogEpoch},hadFocus=document.activeElement===button;let interrupted=false;
  const watch=event=>{if(event.type==='blur'||(event.type==='keydown'&&['Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','Home','End'].includes(event.key))||(event.type==='pointerdown'&&!button.contains(event.target))||(event.type==='focusin'&&event.target!==document.body&&event.target!==$('retentionModal')&&!button.contains(event.target)))interrupted=true;};
@@ -131,26 +141,31 @@ async function latest(){const draft=active;if(!draft||draft.pending||draft.owner
  reviewHeading(row);
  rows=rows.map(item=>item.document_id===row.document_id?row:item);render();
  $('retentionReviewStatus').textContent=completed(draft)?'최신 문서를 확인했습니다. 작성한 보존 기준을 확인한 뒤 저장해 주세요.':'현재는 결재 완료 문서가 아닙니다. 작성한 내용은 유지됩니다.';
- }catch(error){if(modalCurrent(draft,context)){draft.needsRecheck=true;$('retentionReviewStatus').textContent=safeMessage(error);}}finally{draft.pending=false;if(active===draft&&draft.owner===owner){syncButtons();renderDrafts();}}}
+ }catch(error){if(denied(error,context))return;if(modalCurrent(draft,context)){draft.needsRecheck=true;$('retentionReviewStatus').textContent=safeMessage(error);}}finally{draft.pending=false;if(active===draft&&draft.owner===owner){syncButtons();renderDrafts();}}}
 async function result(){const draft=active;if(!draft?.unknown||!editorAccess(draft)||draft.pending||!$('retentionModal').classList.contains('show')||document.hidden||window.frameElement?.hidden)return;draft.pending=true;sync();const context={owner,epoch,access:accessRevision,dialog:dialogEpoch};try{
  const row=await read('erp_retention_get',{p_kind:draft.kind,p_document_id:draft.row.document_id},{});
  if(!modalCurrent(draft,context))return;
  if(row&&row.document_id===draft.row.document_id&&row.source_confirmed&&row.source_token===draft.unknown.token&&row.revision===Number(draft.unknown.expected||0)+1&&snapshot(row)===snapshot(draft.unknown.value)){
- draft.row=row;draft.baseline=snapshot(row);draft.unknown=null;rows=rows.map(r=>r.document_id===row.document_id?row:r);render();$('retentionReviewStatus').textContent=snapshot(form())===draft.baseline?'저장했습니다.':'저장했습니다. 추가 입력은 아직 저장되지 않았습니다.';
+ draft.row=R.automatic(draft.kind,row,draft.row.basis_context);
+ draft.baseline=snapshot(row);draft.unknown=null;
+ rows=rows.map(r=>r.document_id===row.document_id?draft.row:r);
+ reviewHeading(draft.row);render();$('retentionReviewStatus').textContent=snapshot(form())===draft.baseline?'저장했습니다.':'저장했습니다. 추가 입력은 아직 저장되지 않았습니다.';
  }else if(row&&row.document_id===draft.row.document_id&&row.revision===(draft.unknown.expected??null)&&row.source_token===draft.unknown.token){draft.unknown=null;$('retentionReviewStatus').textContent='저장되지 않은 것을 확인했습니다. 내용을 확인한 뒤 저장해 주세요.';}
  else if(row?.document_id===draft.row.document_id&&row.source_token&&(row.source_token!==draft.unknown.token||Number(row.revision)>Number(draft.unknown.expected))){
    draft.needsRecheck=true;draft.unknown=null;
    $('retentionReviewStatus').textContent='저장 결과가 현재 문서와 다릅니다. 최신 문서를 확인해 주세요.';
  }else $('retentionReviewStatus').textContent='저장 결과를 확인하지 못했습니다. 저장 결과 확인을 눌러 주세요.';
- }catch(error){if(modalCurrent(draft,context))$('retentionReviewStatus').textContent=safeMessage(error);}finally{draft.pending=false;if(active===draft&&draft.owner===owner){syncButtons();renderDrafts();}}}
+ }catch(error){if(denied(error,context))return;if(modalCurrent(draft,context))$('retentionReviewStatus').textContent=safeMessage(error);}finally{draft.pending=false;if(active===draft&&draft.owner===owner){syncButtons();renderDrafts();}}}
 async function save(event){event.preventDefault();const draft=active;if(!draft||!editorAccess(draft)||draft.pending||draft.unknown||draft.needsRecheck||!completed(draft)||!$('retentionModal').classList.contains('show')||document.hidden||window.frameElement?.hidden)return;capture();const value=form();if(!value.rules.length||value.rules.some(rule=>!R.policies[rule.policy]||(rule.policy!=='permanent'&&!R.date(rule.basis_date)))){$('retentionReviewStatus').textContent='보존 기준과 기산일을 확인해 주세요.';return;}
  const verdict=R.evaluate({...draft.row,source_confirmed:true},value);if(value.review_decision==='propose_disposal'&&verdict.state!=='expired'){$('retentionReviewStatus').textContent='기한·문서 처리 상태와 별도 보존 사유를 확인해 주세요.';return;}
  draft.pending=true;draft.unknown={value:JSON.parse(JSON.stringify(value)),expected:draft.row.revision??null,token:draft.row.source_token};sync();const context={owner,epoch,access:accessRevision,kind:draft.kind,dialog:dialogEpoch};let timer,outcome=null;
  try{const result=await Promise.race([client.rpc('erp_retention_review',{p_kind:draft.kind,p_document_id:draft.row.document_id,p_source_token:draft.row.source_token,p_revision:draft.row.revision??null,p_rules:value.rules,p_hold_reason:value.hold_reason,p_decision:value.review_decision}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('RESULT_UNKNOWN')),15000);})]);
  if(result.error){if(result.error.code==='PT409')draft.needsRecheck=true;if(result.error.code==='PT409'||result.error.code==='22023'||result.error.code==='42501')draft.unknown=null;throw result.error;}
- if(!result.data?.ok)throw Error('RESULT_UNKNOWN');draft.row={...draft.row,...value,...result.data,source_confirmed:true};draft.baseline=snapshot(value);draft.unknown=null;outcome=true;
+ if(!result.data?.ok)throw Error('RESULT_UNKNOWN');draft.row=R.automatic(draft.kind,{...draft.row,...value,...result.data,source_confirmed:true},draft.row.basis_context);
+ if(modalCurrent(draft,context))reviewHeading(draft.row);
+ draft.baseline=snapshot(value);draft.unknown=null;outcome=true;
  if(current(context)){rows=rows.map(row=>row.document_id===draft.row.document_id?draft.row:row);render();if(modalCurrent(draft,context))$('retentionReviewStatus').textContent=snapshot(form())===draft.baseline?'저장했습니다.':'저장했습니다. 추가 입력은 아직 저장되지 않았습니다.';}
- }catch(error){outcome=error;if(modalCurrent(draft,context))$('retentionReviewStatus').textContent=draft.unknown?'저장 결과를 확인하지 못했습니다. 저장 결과 확인을 눌러 주세요.':safeMessage(error);}
+ }catch(error){if(denied(error,context))return;outcome=error;if(modalCurrent(draft,context))$('retentionReviewStatus').textContent=draft.unknown?'저장 결과를 확인하지 못했습니다. 저장 결과 확인을 눌러 주세요.':safeMessage(error);}
  finally{clearTimeout(timer);draft.pending=false;if(draft.owner===owner&&active===draft){syncButtons();renderDrafts();if(!modalCurrent(draft,context)&&modalCurrent(draft,{owner,epoch,access:accessRevision,dialog:dialogEpoch})){capture();if(context.epoch===epoch&&context.dialog===dialogEpoch)$('retentionReviewStatus').textContent=draft.unknown?'저장 결과 확인이 필요합니다.':outcome===true?snapshot(form())===draft.baseline?'저장했습니다.':'저장했습니다. 추가 입력은 아직 저장되지 않았습니다.':safeMessage(outcome);}}}
 }
 $('retentionFilters').addEventListener('submit',event=>{event.preventDefault();if(!owner||!canManage($('retentionKind').value)||$('retentionKind').disabled)void boot();else if(!pending){stop();void load(true);}});

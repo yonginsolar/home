@@ -32,9 +32,14 @@ function automatic(kind,row,context,template){
  const management=year>=1900&&year<2200?`${year+1}-05-01`:null;
  const tax=defaultCodes(kind,row.document_type).includes('tax_management5');
  const legalFloor=tax&&Array.isArray(row.rules)?row.rules.filter(r=>['tax5','tax7','important10'].includes(r.policy)).map(r=>addYears(r.basis_date,policies[r.policy].years)).sort().at(-1)||'':'';
- if(row.rules||row.revision!=null)return {...row,basis_context:matching?context:null,management_floor:tax&&management?management:null,legal_floor_end:legalFloor};
- if(!context||context.source_token!==row.source_token)return {...row,automatic_rules:[],automatic_reason:'문서 기준일 다시 확인 필요'};
- if(template?.conflict)return {...row,automatic_rules:[],automatic_reason:'같은 종류의 보존 기준이 달라 확인이 필요합니다.'};
+ if(row.rules||row.revision!=null){
+  // A confirmed review supersedes the suggestion, including when recovering a lost response.
+  const {automatic_rules,automatic_current,automatic_reason,...saved}=row;
+  return {...saved,basis_context:matching?context:null,management_floor:tax?management:null,
+   management_unverified:tax&&!management,legal_floor_end:legalFloor};
+ }
+ if(!matching)return {...row,management_unverified:tax,automatic_rules:[],automatic_reason:'문서 기준일 다시 확인 필요'};
+ if(template?.conflict)return {...row,basis_context:context,management_floor:tax?management:null,management_unverified:tax&&!management,automatic_rules:[],automatic_reason:'같은 종류의 보존 기준이 달라 확인이 필요합니다.'};
  const suggested=template?.policies||defaultCodes(kind,row.document_type),codes=Array.isArray(suggested)?suggested:[],known=codes.every(code=>policies[code]);
  const dates=(Array.isArray(context.leave_dates)?context.leave_dates:[]).filter(v=>date(v)).sort();
  const leaveEnd=dates.at(-1),approved=date(context.approved_on)?context.approved_on:null,resolved=date(context.resolved_on)?context.resolved_on:null;
@@ -43,7 +48,7 @@ function automatic(kind,row,context,template){
  const rules=known?codes.map(policy=>({policy,basis_date:policy==='tax_management5'?management:
   ['important10','general3'].includes(policy)?(kind==='approval'?(approved||resolved):kind==='minutes'&&date(context.published_on)?context.published_on:null):
   policy==='employment3'&&date(context.employment_ended_on)?context.employment_ended_on:policy==='leave3'?leaveBase:null})):[];
- return {...row,automatic_rules:rules,automatic_current:true,automatic_reason:(template?'같은 종류에 지정한 기준':'문서 종류별 기본 기준')+(tax?' · '+(context.tax_year_source==='document'?'문서연도 제안 · 귀속연도 확인':'귀속연도 기준'):'') ,basis_context:context,management_floor:tax?management:null};
+ return {...row,automatic_rules:rules,automatic_current:true,automatic_reason:(template?'같은 종류에 지정한 기준':'문서 종류별 기본 기준')+(tax?' · '+(context.tax_year_source==='document'?'문서연도 제안 · 귀속연도 확인':'귀속연도 기준'):'') ,basis_context:context,management_floor:tax?management:null,management_unverified:tax&&!management};
 }
 function evaluate(row,review=row,asOf=today()){
  const rules=review.rules||(review===row?row.automatic_rules:null)||[];let until='',permanent=false;
@@ -55,6 +60,7 @@ function evaluate(row,review=row,asOf=today()){
  if(!row.source_confirmed&&!row.automatic_current)return {state:'changed',label:'문서 변경 · 재검토 필요',until};
  if(permanent||String(review.hold_reason||'').trim()||review.review_decision==='keep')return {state:'hold',label:'보존 중',until:permanent?'':until};
  if(!finalStates.has(row.document_status))return {state:'progress',label:'문서 처리 중',until};
+ if(row.management_unverified)return {state:'unknown',label:'귀속연도 확인 필요',until:''};
  if(until&&date(asOf)&&asOf>until){if((row.management_floor||rules.some(r=>r.policy==='tax_management5'))&&![...rules,...(row.rules||[])].some(r=>['tax5','tax7'].includes(r.policy)&&date(r.basis_date)))return {state:'unknown',label:'법정 보존 기준 확인 필요',until};return {state:'expired',label:review.review_decision==='propose_disposal'?'파기 검토 기록됨':'기한 경과 · 파기 검토',until};}
  return {state:'retained',label:'보존기간 내',until};
 }
