@@ -244,6 +244,9 @@ opacity: 0.6;
 }
 /* 최상위 모달 */
 #customModalOverlay { z-index: 2000 !important; }
+#customModalOverlay .custom-modal-box:has([data-child-consent]),
+#familyModalOverlay .custom-modal-box { max-height:calc(100dvh - 24px); overflow-y:auto; }
+#customModalMsg:has([data-child-consent]) { white-space:normal !important; }
 
 /* [게시판] 스크롤바 & 높이 제한 */
 #boardList {
@@ -2509,7 +2512,7 @@ placeholder="010-0000-0000" maxlength="13"> </div>
 </li>
 </ul>
 
-<div id="famTabNew">
+<div id="famTabNew" class="px-1">
 <div class="alert alert-light border small mb-3">
 <i class="bi bi-info-circle-fill me-1"></i>
 만 19세 미만 미성년 자녀만 등록 가능합니다.<br>
@@ -5139,6 +5142,7 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 }
 
 function invalidatePortalBootIdentity() {
+clearGuardianDeadlines();
 syncPortalCoopcoBanner();
 if (curAuth?.id || curMem?.id || portalBootRun) {
  window.CoopDialog?.cancelAll?.(window);
@@ -6750,7 +6754,12 @@ if (familyRegistrationOwner && familyRegistrationOwner !== getFamilyRegistration
 if (window.PortalChildDrafts) window.PortalChildDrafts.suspend();
 else resetFamilyRegistrationDraft();
 }
-curMem = member; 
+curMem = member;
+if (getRootMemberProfileId() && member.id!==getRootMemberProfileId() && !isMemberGroupRecord(member)) {
+ guardianDeadlines.set(member.id,guardianEndsAt(member));
+ checkGuardianDeadlines();
+ if(!currentProfileLoad())return;
+}
 currentMemberCoopId = profileCoopId;
 sessionStorage.setItem('lastActiveProfile', uuid);
 initializePortalApplicationDraft(member);
@@ -7451,42 +7460,72 @@ return member?.preferred_name_position === 'after'
 : `${preferredName} ${name}`.trim();
 } // End of getMemberPreferredDisplayName
 
+// Calendar dates only: the access boundary is midnight in Korea, regardless of the device zone.
 function getMemberBirthDateFromRecord(member) {
-const directBirth = String(member?.birth_date || '').trim();
-if (/^\d{4}-\d{2}-\d{2}$/.test(directBirth)) {
-const date = new Date(`${directBirth}T00:00:00+09:00`);
-return Number.isNaN(date.getTime()) ? null : date;
+ let day=String(member?.birth_date||'').trim();
+ if (!day) {
+  const d=String(member?.rrn_display||'').replace(/[^0-9]/g,'');
+  if (d.length<7) return null;
+  const century='1256'.includes(d[6])?'19':'3478'.includes(d[6])?'20':'18';
+  day=century+d.slice(0,2)+'-'+d.slice(2,4)+'-'+d.slice(4,6);
+ }
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return null;
+ const date=new Date(day+'T00:00:00Z');
+ return Number.isFinite(date.getTime()) && date.toISOString().startsWith(day) ? date : null;
+}
+function guardianEndsAt(member) {
+ const birth=getMemberBirthDateFromRecord(member);
+ if(!birth || birth.getTime()>Date.now()+9*3600000)return 0;
+ return Date.UTC(birth.getUTCFullYear()+19,birth.getUTCMonth(),birth.getUTCDate())-9*3600000;
+}
+function isMemberMinorRecord(member) {
+ return guardianEndsAt(member)>Date.now();
 }
 
-const digits = String(member?.rrn_display || '').replace(/[^0-9]/g, '');
-if (digits.length < 7) return null;
-
-const rrn1 = digits.slice(0, 6);
-const genderCode = digits.slice(6, 7);
-const yy = Number(rrn1.slice(0, 2));
-const mm = Number(rrn1.slice(2, 4));
-const dd = Number(rrn1.slice(4, 6));
-let century = null;
-if (['1', '2', '5', '6'].includes(genderCode)) century = 1900;
-else if (['3', '4', '7', '8'].includes(genderCode)) century = 2000;
-else if (['9', '0'].includes(genderCode)) century = 1800;
-if (!century) return null;
-
-const date = new Date(century + yy, mm - 1, dd);
-if (date.getFullYear() !== century + yy || date.getMonth() !== mm - 1 || date.getDate() !== dd) return null;
-return date;
-} // End of getMemberBirthDateFromRecord
-
-function isMemberMinorRecord(member) {
-const birthDate = getMemberBirthDateFromRecord(member);
-if (!birthDate) return false;
-
-const today = new Date();
-let age = today.getFullYear() - birthDate.getFullYear();
-const monthDiff = today.getMonth() - birthDate.getMonth();
-if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) age--;
-return age < 19;
-} // End of isMemberMinorRecord
+// Only managed minors need a deadline. No network call on idle, timeout or resume.
+let guardianDeadlineTimer=0;
+const guardianDeadlines=new Map();
+function clearGuardianDeadlines(){
+ clearTimeout(guardianDeadlineTimer);
+ guardianDeadlines.clear();
+}
+function checkGuardianDeadlines(){
+ clearTimeout(guardianDeadlineTimer);
+ let next=Infinity;
+ const now=Date.now();
+ for(const [id,end] of guardianDeadlines){
+  if(end>now){next=Math.min(next,end);continue;}
+  guardianDeadlines.delete(id);
+  if(id===getRootMemberProfileId())continue;
+  if(id===curMem?.id){
+   portalProfileLoadController?.abort();
+   window.ContributionCertPreview?.clear({restoreFocus:false});
+   invalidatePortalModifyEditor();
+   cancelPortalFamilyList(true);
+   clearPortalProfileEdits();
+   invalidatePortalBootIdentity();
+   showPortalRetryState('성인이 된 자녀의 관리 권한이 종료되었습니다. 본인 계정으로 다시 열어 주세요.');
+   return;
+  }
+  for(const el of document.querySelectorAll('[data-managed-subject]')){
+   if(el.dataset.managedSubject===id)el.remove();
+  }
+  if((document.getElementById('profileListMenu')?.childElementCount||0)<2)
+   document.getElementById('profileSwitcher')?.classList.add('hidden');
+ }
+ if(next!==Infinity)guardianDeadlineTimer=setTimeout(checkGuardianDeadlines,Math.min(2147483647,next-now));
+}
+function trackGuardianDeadlines(profiles){
+ clearGuardianDeadlines();
+ const root=getRootMemberProfileId();
+ for(const profile of [...profiles,curMem]){
+  if(!root||!profile?.id||profile.id===root||isMemberGroupRecord(profile))continue;
+  guardianDeadlines.set(profile.id,guardianEndsAt(profile));
+ }
+ checkGuardianDeadlines();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && guardianDeadlines.size)checkGuardianDeadlines();});
+window.addEventListener('pageshow',()=>{if(guardianDeadlines.size)checkGuardianDeadlines();});
 
 function getProfileSwitcherLabel(member) {
 if (!member) return '나(개인)';
@@ -12343,7 +12382,7 @@ tasks.delete(r.owner);keepNonce(r,true);render();
 if(same)resetFamilyRegistrationDraft();
 showModal(same?'🎉 가입 신청이 접수되었습니다. 출자금 입금과 관리자 확인 후 승인됩니다.':'이전 가입 신청이 접수되었습니다. 현재 작성한 신청은 아직 제출하지 않았습니다.');
 document.getElementById('btnModalYes').textContent='확인';
-if(same){Promise.resolve(loadDashboardData(getPreferredDashboardProfileId())).catch(()=>CoopSafeLog.error('자녀 목록 재조회 실패',{code:'CHILD_LIST_REFRESH_FAILED'}));if(typeof loadManagedProfiles==='function')Promise.resolve(loadManagedProfiles(getRootMemberProfileId()||curAuth?.id)).catch(()=>CoopSafeLog.error('프로필 목록 재조회 실패',{code:'CHILD_PROFILE_REFRESH_FAILED'}));}
+if(same)void refreshRegisteredChild(r.owner);
 }
 async function write(r){
 if(r.writePending)return r.waiter;if(!r.params)return;const view=captureView(),params=r.params,consents=r.consents;
@@ -12351,7 +12390,7 @@ r.writeRevision=(r.writeRevision||0)+1;
 r.phase='saving';r.writePending=true;render();let timer;
 const operation=Promise.resolve().then(()=>r.owner===owner()&&r.params===params?_supabase.rpc('create_full_child_member',{...params,p_request_id:r.id,p_consents:consents}):{error:{code:'CHILD_REQUEST_CONTEXT_CHANGED',message:'CHILD_REQUEST_CONTEXT_CHANGED'},status:409}).then(response=>{
  r.writePending=false;
- if(response?.error){if(r.phase!=='registered'){r.everUnknown=r.everUnknown||unknown(response.error,response.status);r.phase=r.everUnknown?'unknown':'failed';if(r.phase==='failed')keepNonce(r,true);r.message=CoopMemberCapital.errorMessage(response.error)||('가입 신청을 처리하지 못했습니다. '+response.error.message);}}
+ if(response?.error){if(r.phase!=='registered'){r.everUnknown=r.everUnknown||unknown(response.error,response.status);r.phase=r.everUnknown?'unknown':'failed';if(r.phase==='failed')keepNonce(r,true);r.message=CoopMemberCapital.errorMessage(response.error)||childRegistrationMessage(response.error);}}
  else if(typeof response?.data==='string'&&/^\d{4}-\d{4}-\d{4}$/.test(response.data)){r.phase='registered';r.number=response.data;r.bodyMatches=true;}
  else if(r.phase!=='registered'){r.phase='unknown';r.everUnknown=true;}
  if(current(r)){render();if(canNotice(view)){if(r.phase==='registered')accept(r);else if(r.phase==='failed')showModal(r.message);}}
@@ -12509,7 +12548,7 @@ if (!getFamilyRegistrationOwner() || familyRegistrationOwner !== getFamilyRegist
 invalidate();
 const values = snapshot(), fields = new Map(JSON.parse(values));
 const request = {owner:familyRegistrationOwner,coop:String(currentMemberCoopId || curMem?.coop_id || ''),modalRevision:familyRegistrationRevision,revision,values,pending:true,stage:'rules',promise:null,
-    data:Object.freeze({name:fields.get('newFamName'),rrn1:fields.get('newFamRrn1'),rrn2:fields.get('newFamRrn2'),
+    data:Object.freeze({name:fields.get('newFamName').trim(),rrn1:fields.get('newFamRrn1'),rrn2:fields.get('newFamRrn2'),
         email:fields.get('newFamEmail').trim().toLowerCase(),capital:portalContributionAmount(document.getElementById('newFamCapital')),
         relationship:fields.get('newFamRelSelect') === '직접입력' ? fields.get('newFamRelInput').trim() : fields.get('newFamRelSelect'),
         bank:fields.get('newFamBank'),acc:fields.get('newFamAcc')})};
@@ -12543,7 +12582,8 @@ window.PortalLegacyChildRequests?.render();
 const tabNewBtn = document.querySelectorAll('#famModalTabs .nav-item')[0]; // 자녀 탭
 const isGroup = isMemberGroupRecord(curMem);
 const isMinorProfile = isMemberMinorRecord(curMem);
-const canRegisterChild = !isGroup && !isMinorProfile;
+const canRegisterChild = !isGroup && !isMinorProfile && guardianEndsAt(curMem)>0
+ && getRootMemberProfileId()===curMem.id && ['정상','active','normal'].includes(curMem.status);
 
 if (!canRegisterChild) {
 tabNewBtn.style.display = 'none';
@@ -12561,7 +12601,7 @@ const connArea = document.getElementById('famTabConnect');
 connArea.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-success mb-2"></div><br><small>연결 정보를 확인 중입니다...</small></div>';
 
 try {
-const activeIsManagedProfile = isGroup || isMinorProfile || !!(curMem.manager_id || curMem.rep_uuid);
+const activeIsManagedProfile = isGroup || isMinorProfile;
 let targetInfo = null;
 if (activeIsManagedProfile) {
 const {data: links,error} = await _supabase.rpc('list_my_profile_links',{p_profile:getActiveMemberProfileId()});
@@ -12753,7 +12793,7 @@ const prepare = async request => {
 const draftOwner = familyRegistrationOwner, draftRevision = familyRegistrationRevision;
 if (!draftOwner || draftOwner !== getFamilyRegistrationOwner()) return;
 const data = request?.data || {
-name:document.getElementById('newFamName').value,rrn1:document.getElementById('newFamRrn1').value,
+name:document.getElementById('newFamName').value.trim(),rrn1:document.getElementById('newFamRrn1').value,
 rrn2:document.getElementById('newFamRrn2').value,capital:portalContributionAmount(document.getElementById('newFamCapital')),
 email:document.getElementById('newFamEmail').value.trim().toLowerCase(),
 relationship:document.getElementById('newFamRelSelect').value === '직접입력'
@@ -13054,7 +13094,7 @@ const disconnectButton = f.can_disconnect
 : '<span class="text-muted x-small">가족 연결</span>';
 
 html += `
-               <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+               <li data-managed-subject="${escapeHtml(f.id || '')}" class="list-group-item d-flex justify-content-between align-items-center gap-2">
                    <div class="flex-grow-1">
                        <span class="fw-bold">${safeName}</span>
                        <small class="text-muted ms-2">${safeMemberId}</small>
@@ -13776,6 +13816,9 @@ if(profileSignal)profileSignal.onmessage=event=>{
 document.addEventListener('visibilitychange',refreshManagedChange);
 function portalProfileSelectable(profile, pending = true) {
  const status = String(profile?.status || '').trim().toLowerCase();
+ const root=getRootMemberProfileId();
+ if (root && profile?.id!==root && !isMemberGroupRecord(profile) &&
+     (!['개인','individual'].includes(profile?.member_type) || !isMemberMinorRecord(profile))) return false;
  return !!profile?.id && (['정상','active','normal'].includes(status) || (pending && status === '승인대기'));
 }
 async function loadManagedProfiles(managerProfileId, loaded = null) {
@@ -13826,6 +13869,8 @@ const profiles = new Map([[rootProfileId,me]]);
 for (const p of subProfiles) {
  if (portalProfileSelectable(p) && !profiles.has(String(p.id))) profiles.set(String(p.id),p);
 }
+trackGuardianDeadlines(profiles.values());
+if (!currentDirectory()) return {ok:false,stale:true};
 if (profiles.size === 1) {
 switcher.classList.add('hidden');
 setPortalProfileDirectoryStatus('');
@@ -13848,7 +13893,7 @@ const safeProfileNameArg = escapeJsString(p.name || '');
 const safeProfileNameText = escapeHtml(p.name || '');
 
 menu.innerHTML += `
-           <li>
+           <li data-managed-subject="${escapeHtml(p.id)}">
                <button class="dropdown-item d-flex justify-content-between align-items-center ${activeClass}" onclick="switchProfile('${safeProfileId}', '${safeProfileNameArg}')">
                    <span>${safeProfileNameText} ${isMe ? '(나)' : ''}</span>
                    ${badge}
@@ -14458,32 +14503,28 @@ input.value = ''; // 값 초기화
 }
 }
 
-// [신규] 미성년자 판별 로직 (만 19세 미만 = true)
 function isMinor(rrn1, rrn2Char) {
-if(!rrn1 || !rrn2Char) return false;
-
-const yy = parseInt(rrn1.substring(0, 2));
-const mm = parseInt(rrn1.substring(2, 4)) - 1; // 월(0~11)
-const dd = parseInt(rrn1.substring(4, 6));
-const gender = parseInt(rrn2Char.substring(0, 1));
-
-let fullYear;
-// 1900년대: 1, 2, 5, 6 / 2000년대: 3, 4, 7, 8
-if ([1, 2, 5, 6].includes(gender)) fullYear = 1900 + yy;
-else if ([3, 4, 7, 8].includes(gender)) fullYear = 2000 + yy;
-else return false; // 성별코드 오류 시 false 처리
-
-const birthDate = new Date(fullYear, mm, dd);
-const today = new Date();
-
-// 만 나이 계산
-let age = today.getFullYear() - birthDate.getFullYear();
-const m = today.getMonth() - birthDate.getMonth();
-if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
-age--;
+ return isMemberMinorRecord({rrn_display:rrn1+'-'+String(rrn2Char||'').slice(0,1)});
 }
 
-return age < 19; 
+function childRegistrationMessage(error){
+ switch(error?.message){
+ case 'CHILD_ALREADY_REGISTERED':return '이미 등록된 자녀입니다. 가족 목록을 확인해 주세요.';
+ case 'CHILD_AGE_INVALID':return '미성년 자녀의 생년월일을 확인해 주세요.';
+ case 'CHILD_GUARDIAN_REQUIRED':return '성인 정조합원 본인 계정에서 신청해 주세요.';
+ default:return '가입 신청을 처리하지 못했습니다. 다시 확인해 주세요.';
+ }
+}
+async function refreshRegisteredChild(owner){
+ signalManagedChange();
+ if(owner!==getFamilyRegistrationOwner())return;
+ try{
+  const root=getRootMemberProfileId();
+  if(!root || root!==curMem?.id)return;
+  cancelPortalFamilyList(true);
+  invalidatePortalProfileDirectoryRead(true);
+  await Promise.all([loadManagedProfiles(root),loadFamilyList(root)]);
+ }catch{CoopSafeLog.error('자녀 목록 재조회 실패',{code:'CHILD_LIST_REFRESH_FAILED'});}
 }
 
 function showChildRegistrationReceipt(owner) {
@@ -14517,8 +14558,7 @@ if (['www.yonginsolar.kr','yonginsolar.kr','localhost','127.0.0.1'].includes(dir
 return window.ChildDirectConsent.open({client:_supabase,data,owner:draftOwner,parentId:getActiveMemberProfileId(),getOwner:()=>getFamilyRegistrationOwner(),loadApplicationNotice:()=>CoopApplicationNotice.load(_supabase),applicationNotice:CoopApplicationNotice.text,isCurrent:()=>draftOwner===familyRegistrationOwner&&draftOwner===getFamilyRegistrationOwner()&&draftRevision===familyRegistrationRevision&&(!preparation||window.PortalChildPreparation.current(preparation)),onError:showModal,onSuccess:async()=>{
 resetFamilyRegistrationDraft();
 showChildRegistrationReceipt(draftOwner);
-await loadDashboardData(getPreferredDashboardProfileId());
-if(typeof loadManagedProfiles==='function') await loadManagedProfiles(getRootMemberProfileId() || curAuth?.id);
+await refreshRegisteredChild(draftOwner);
 }});
 }
 tempChildData = data; // 데이터 임시 저장
@@ -14551,7 +14591,7 @@ const content = `
            <label class="form-check-label small fw-bold text-primary" for="consentCheck2">
                (필수) 주민등록등본 및 신분증 사본 등 증빙 서류는 추후 사무국의 요청이 있을 시 별도로 제출하겠습니다.
            </label>
-       </div>
+       </div><div class="text-danger small" role="alert" id="childConsentError"></div>
    `;
 
 // 기존 모달 재활용
@@ -14579,7 +14619,12 @@ if (!tempChildData || !familyRegistrationOwner || familyRegistrationOwner !== ge
 const preparation = window.PortalChildPreparation?.forData(tempChildData);
 if (window.PortalChildPreparation && !preparation) return;
 const chk1 = document.getElementById('consentCheck1'), chk2 = document.getElementById('consentCheck2');
-if (!chk1?.checked || !chk2?.checked) return showModal('모든 필수 항목에 동의 체크해 주세요.');
+if (!chk1?.checked || !chk2?.checked) {
+ const error=document.getElementById('childConsentError');
+ if(error)error.textContent='모든 필수 항목에 동의 체크해 주세요.';
+ (!chk1?.checked?chk1:chk2)?.focus();
+ return;
+}
 if(window.PortalLegacyChildRequests.reviewPrevious())return;
 const params = {
 p_manager_id:getActiveMemberProfileId(),p_name:tempChildData.name,
@@ -14587,7 +14632,9 @@ p_rrn_display:tempChildData.rrn1+'-'+String(tempChildData.rrn2||'').charAt(0)+'*
 p_email:tempChildData.email||'',p_phone:null,p_address:curMem.address,p_initial_capital:tempChildData.capital,
 p_bank_name:tempChildData.bank,p_account_number:tempChildData.acc,p_account_holder:tempChildData.name
 };
-document.getElementById('customModalOverlay').style.display='none';
+const overlay=document.getElementById('customModalOverlay');
+if(overlay.contains(document.activeElement))document.activeElement.blur();
+overlay.style.display='none';
 return window.PortalLegacyChildRequests.submit(params,{privacy:true,membership:true});
 }
 
