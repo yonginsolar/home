@@ -1164,10 +1164,11 @@
       <div class="modal-body">
         <div class="mb-2">
           <label class="small text-muted">결산 연도</label>
-          <input data-erp-query-control type="number" class="form-control" id="closingYearInput" min="1900" max="2100">
+          <input data-erp-query-control type="number" class="form-control" id="closingYearInput" min="2023" max="2100">
         </div>
-        <div class="small text-muted mb-2" id="closingReadonlyInfo"></div>
         <p class="small text-muted" id="closingReadStatus" role="status"></p>
+        <div id="closingYearDetails" class="invisible">
+        <div class="small text-muted mb-2" id="closingReadonlyInfo"></div>
         <div class="mb-2">
           <label class="small text-muted">법인세 차감전 당기순이익</label>
           <input type="text" class="form-control bg-light" id="closingPretaxIncome" readonly data-erp-query-control>
@@ -1244,6 +1245,7 @@
             <label class="small text-muted">임의적립금</label>
             <input data-number-group type="number" class="form-control" id="closingVoluntaryInput" min="0" step="1">
           </div>
+        </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -2405,7 +2407,9 @@ function getClosingRelatedRows(rows, targetYear) {
 
 function getClosingContextBaseRows(rows, targetYear) {
     const relatedKey = `CLOSE-${targetYear}`;
-    return (rows || []).filter((row) => String(row?.Trans_ID || '').trim() !== relatedKey);
+    // Reopen the booked adjustment, not a new valuation. Tax is applied separately.
+    return (rows || []).filter((row) => String(row?.Trans_ID || '').trim() !== relatedKey
+        || String(row?.Description || '').trim().startsWith('[재고평가]'));
 }
 
 function buildExistingClosingSummary(rows, targetYear) {
@@ -2911,7 +2915,7 @@ window.onload = async function() {
     document.getElementById("btnClosingCalc").onclick = async function() { await refreshClosingContext(); };
     document.getElementById("btnClosingRun").onclick = async function() { await runClosingFromModal(); };
     document.getElementById("closingYearInput").addEventListener("change", refreshClosingContext);
-    document.getElementById("closingYearInput").addEventListener("input",()=>{closingActionRevision++;closingPreparedScope=null;document.getElementById('btnClosingRun').disabled=true;cancelAccountingRead('closing');});
+    document.getElementById("closingYearInput").addEventListener("input",()=>{document.getElementById('closingYearDetails').classList.add('invisible');document.getElementById('closingReadStatus').textContent='재계산을 눌러 결산 자료를 확인해 주세요.';closingActionRevision++;closingPreparedScope=null;document.getElementById('btnClosingRun').disabled=true;cancelAccountingRead('closing');});
     document.getElementById("closingLegalInput").addEventListener("input", handleClosingLegalInputChange);
     document.getElementById('closingReserveRate').addEventListener('input',event=>{if(closingActiveYear&&closingFormOwner===accountingReadIdentity()&&accountingDataAuthorized&&canPerform('accounting.edit')&&!event.target.disabled)closingYearExplicitInputs.set(closingActiveYear,{...(closingYearExplicitInputs.get(closingActiveYear)||{}),closingReserveRate:String(ERPNumberInput.raw(event.target.value))});syncClosingFormState(false,{preserveManualTax:true});});
     document.getElementById("closingTaxCreditInput").addEventListener("input", () => syncClosingFormState(false, { preserveManualTax: true }));
@@ -10693,6 +10697,7 @@ async function openClosingModal() {
     }
     const modal=document.getElementById('closingModal'),revision=closingActionRevision,owner=myInfo;
     const shown=new Promise(resolve=>modal.addEventListener('shown.bs.modal',resolve,{once:true}));
+    document.getElementById('closingYearDetails').classList.add('invisible');
     closingModal.show();
     if(!modal.classList.contains('show'))await shown;
     if(revision!==closingActionRevision||owner!==myInfo||!modal.classList.contains('show'))return;
@@ -11024,7 +11029,7 @@ function rememberClosingDraft() {
 }
 function refreshClosingContext() {
     const yearVal = Number(document.getElementById("closingYearInput").value);
-    if (!Number.isInteger(yearVal)||yearVal<1900||yearVal>2100) {closingPreparedScope=null;cancelAccountingRead('closing');document.getElementById('btnClosingRun').disabled=true;document.getElementById('closingReadStatus').textContent='결산 연도를 확인해 주세요.';return Promise.resolve(false);}
+    if (!Number.isInteger(yearVal)||yearVal<2023||yearVal>2100) {document.getElementById('closingYearDetails').classList.add('invisible');closingPreparedScope=null;cancelAccountingRead('closing');document.getElementById('btnClosingRun').disabled=true;document.getElementById('closingReadStatus').textContent=yearVal>0&&yearVal<2023?'2023년 이전 결산은 자동 세율 계산을 지원하지 않습니다.':'결산 연도를 확인해 주세요.';return Promise.resolve(false);}
     const pane=document.querySelector('.tab-content.no-print>.tab-pane.active')?.id;
     const scope=accountingReadScope(pane,{modal:'closingModal',valid:()=>Number(document.getElementById('closingYearInput').value)===yearVal});
     if(!accountingReadScopeCurrent(scope))return Promise.resolve(false);
@@ -11053,6 +11058,7 @@ function refreshClosingContext() {
         for(const [id,value] of Object.entries(preserve))if(closingContext.netIncome>0||!['closingLegalInput','closingVoluntaryInput'].includes(id))document.getElementById(id).value=value;
         handleClosingLegalInputChange();
     }
+    document.getElementById('closingYearDetails').classList.remove('invisible');
     status.textContent='';rememberClosingDraft();
     },message=>{closingPreparedScope=null;button.disabled=true;status.textContent=message.replace('다시 확인','재계산');},{
         start:()=>{closingPendingDraft={identity:scope.identity,year:yearVal,before,saved,savedManualTax,taxRevision};closingLegalManual=Object.hasOwn(closingYearExplicitInputs.get(yearVal)||{},'closingLegalInput');closingPreparedScope=null;button.disabled=true;status.textContent=yearVal+'년 결산 자료를 불러오는 중입니다.';calc.setAttribute('aria-busy','true');},
@@ -11095,7 +11101,7 @@ async function runClosingFromModal() {
         return showAlert('재고 원가 확인', `원가가 확인되지 않은 재고 ${Number(ctx.inventoryValuation.unpriced_quantity).toLocaleString()}개가 남아 있어 결산을 진행할 수 없습니다.`);
     }
     if (Number(ctx.inventoryValuation.pending_approval_count || 0) > 0) {
-        return showAlert('재고 매입 연동 필요', `재고 입고 결재 ${Number(ctx.inventoryValuation.pending_approval_count).toLocaleString()}건을 회계관리의 전자결재 연동에 먼저 반영해 주세요.`);
+        return showAlert('재고 매입 연동 필요', `재고 입고 결재 ${Number(ctx.inventoryValuation.pending_approval_count).toLocaleString()}건의 전표 날짜와 행사재료비 순액을 확인해 주세요. 전표가 없으면 전자결재에서 연동해 주세요.`);
     }
     const taxExpense = getClosingTaxExpenseValue();
     const taxCredit = getClosingTaxCreditValue();
