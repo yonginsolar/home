@@ -475,7 +475,7 @@
       if(!owner||state.saving)return;
       const snapshot=readQuestionDraft();
       if(questionDraftContent(snapshot)===owner.baseline)questionDrafts.delete(owner.key);
-      else questionDrafts.set(owner.key,{scope:owner.scope,baseline:owner.baseline,snapshot});
+      else questionDrafts.set(owner.key,{...owner,snapshot});
     }
     function renderQuestionDraft(render,context) {
       rememberQuestionDraft();
@@ -483,7 +483,8 @@
       if(!editorOpening&&!$('questionModal').classList.contains('show'))return;
       const key=JSON.stringify([context.scope,$('questionId').value]);
       const baseline=questionDraftContent(readQuestionDraft()),draft=questionDrafts.get(key);
-      questionDraftOwner={scope:context.scope,key,baseline};
+      const version=$('questionId').value?Number($('questionId').dataset.version):null;
+      questionDraftOwner={scope:context.scope,key,baseline,version,request:crypto.randomUUID()};
       if(!draft||draft.scope!==context.scope)return;
       if(questionDraftContent(draft.snapshot)===baseline){questionDrafts.delete(key);return;}
       for(const [id,value] of Object.entries(draft.snapshot.values))$(id).value=value;
@@ -492,7 +493,25 @@
         const node=range.id?$(range.id):$('optionEditor').querySelector(`[data-option-index="${range.option}"] .option-label-input`);
         if(typeof node?.selectionStart==='number')node.setSelectionRange(range.start,range.end,range.direction);
       }
-      questionDraftOwner.baseline=draft.baseline;
+      questionDraftOwner={...draft};
+      if(draft.version!==version||draft.stale) showStaleDraft();
+    }
+    function showStaleDraft() {
+      const owner=questionDraftOwner;
+      owner.stale=true;
+      showFormError('다른 곳에서 수정하거나 삭제했습니다. 작성한 내용을 복사한 뒤 최신 문제를 확인하세요.');
+      const exit=document.createElement('button');
+      exit.type='button';exit.className='btn btn-sm btn-outline-danger ms-2';
+      exit.textContent='초안 버리고 목록 갱신';
+      exit.onclick=()=>{
+        if(state.saving||questionDraftOwner!==owner)return;
+        questionDrafts.delete(owner.key);
+        questionDraftOwner=null;
+        window.ErpWorkspaceResume?.checkpoint?.($('questionForm'));
+        questionModal.hide();
+        if(state.hasSearched)void loadQuestions(state.page);
+      };
+      $('formError').append(exit);
     }
     function waitQuestionEditorClose(opener) {
       return new Promise(resolve=>{
@@ -879,6 +898,7 @@
       if(!q || state.saving) return;
       $('questionForm').reset();
       $('questionId').value=q.id;
+      $('questionId').dataset.version=String(q.revision_no);
       $('questionModalTitle').textContent=`문제 수정${q.source_number?` · #${q.source_number}`:''}`;
       $('sourceNumber').value=q.source_number??'';
       $('categoryInput').value=q.category||'';
@@ -988,12 +1008,16 @@
       let payload;
       try { payload=collectFormPayload(); } catch(error) { showFormError(error.message); return; }
       const context=quizContext(),view=editorView,draftOwner=questionDraftOwner;
+      if(!draftOwner||draftOwner.scope!==context.scope)return;
+      if(draftOwner.stale){showStaleDraft();return;}
       rememberQuestionDraft();
       const draft=draftOwner&&questionDrafts.get(draftOwner.key);
       const ownsEditor=()=>quizCurrent(context)&&(!view||editorCurrent(view));
       setQuestionSaveBusy(true);
       try {
-        const {error}=await client.rpc('quiz_admin_save_question',payload);
+        const {p_question_id,...fields}=payload;
+        const {data,error}=await client.rpc('quiz_admin_write_v2',{p_action:'save',p_question_id,
+          p_expected:draftOwner.version,p_request:draftOwner.request,p_fields:fields});
         if(error)throw error;
         if(draft&&questionDrafts.get(draftOwner.key)===draft)questionDrafts.delete(draftOwner.key);
         if(questionDraftOwner===draftOwner)questionDraftOwner=null;
@@ -1004,14 +1028,14 @@
         allowSavedQuestionClose=false;
         if(state.hasSearched)await loadQuestions(state.page);
         if(!quizCurrent(context))return;
-        showAlert(payload.p_question_id?'문제를 수정했습니다. 과거 답변 통계는 수정 전 문제 내용과 함께 그대로 보존됩니다.':'새 문제를 추가했습니다.','저장 완료 ☀️');
-      } catch(error) { if(ownsEditor()){console.error(`[quiz-admin ${VERSION}] save failed`,error); showFormError(errorMessage(error,'문제를 저장하지 못했습니다.'));} }
+        showAlert(data?.replayed?'이미 저장된 요청입니다. 현재 문제는 목록에서 확인하세요.':payload.p_question_id?'문제를 수정했습니다. 과거 답변 통계는 수정 전 문제 내용과 함께 그대로 보존됩니다.':'새 문제를 추가했습니다.','저장 완료 ☀️');
+      } catch(error) { if(ownsEditor()){if(error.message?.includes('QUIZ_EDIT_STALE')){showStaleDraft();return;} showFormError(errorMessage(error,'문제를 저장하지 못했습니다.'));} }
       finally { allowSavedQuestionClose=false; setQuestionSaveBusy(false); }
     }
 
     async function openDeleteQuestion(q) {
       if(!q)return;
-      const owner={...quizContext(),intent:++deleteIntent,id:q.id}; deleteOwner=owner;
+      const owner={...quizContext(),intent:++deleteIntent,id:q.id,version:Number(q.revision_no),request:crypto.randomUUID()}; deleteOwner=owner;
       if(deleteClosing)await new Promise(resolve=>$('deleteModal').addEventListener('hidden.bs.modal',resolve,{once:true}));
       if(deleteOwner!==owner||!quizCurrent(owner))return;
       state.deleteId=owner.id; $('deleteQuestionText').textContent=q.prompt||''; $('deleteError').textContent='';
@@ -1027,7 +1051,7 @@
       if(state.deleting||!state.deleteId||!owner||!quizCurrent(owner)||owner.id!==state.deleteId)return;
       state.deleting=true; renderDeleteBusy();
       try {
-        const {data,error}=await client.rpc('quiz_admin_archive_question',{p_question_id:owner.id});
+        const {data,error}=await client.rpc('quiz_admin_write_v2',{p_action:'archive',p_question_id:owner.id,p_expected:owner.version,p_request:owner.request,p_fields:{}});
         if(error)throw error;
         if(deleteOwner!==owner||!quizCurrent(owner))return;
         window.ErpWorkspaceResume?.checkpoint?.($('deleteModal'));
@@ -1037,9 +1061,14 @@
         if(!quizCurrent(owner)||deleteIntent!==noticeIntent)return;
         if(state.hasSearched)await loadQuestions(state.page);
         if(quizCurrent(owner)&&deleteIntent===noticeIntent&&!document.querySelector('.modal.show')&&!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))
-          showAlert(`문제를 삭제 상태로 옮겼습니다. 기존 답변 ${Number(data?.preserved_answer_count||0).toLocaleString('ko-KR')}건은 통계를 위해 보존했습니다.`,'삭제 완료');
+          showAlert(data?.replayed?'앞서 요청한 삭제가 이미 처리됐습니다.':`문제를 삭제 상태로 옮겼습니다. 기존 답변 ${Number(data?.preserved_answer_count||0).toLocaleString('ko-KR')}건은 통계를 위해 보존했습니다.`,'삭제 완료');
       } catch(error) {
-        console.error(`[quiz-admin ${VERSION}] delete failed`,error);
+        if(error.message?.includes('QUIZ_EDIT_STALE')&&deleteOwner===owner&&quizCurrent(owner)){
+          $('deleteError').textContent='문제가 변경되어 삭제하지 않았습니다. 닫고 최신 목록을 확인하세요.';
+          deleteOwner=null;
+          if(state.hasSearched)void loadQuestions(state.page);
+          return;
+        }
         if(deleteOwner===owner&&quizCurrent(owner))$('deleteError').textContent=errorMessage(error,'문제를 삭제하지 못했습니다.');
       } finally { state.deleting=false; renderDeleteBusy(); }
     }

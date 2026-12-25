@@ -1,4 +1,4 @@
-/* v1.3.0 — 휴가·출장 표시와 일반 일정의 한국 시각을 전사 일정·구독에서 공유한다. */
+/* v1.4.0 — 휴가·출장 표시와 일반 일정의 한국 시각을 전사 일정·구독에서 공유한다. */
 (function (root) {
     'use strict';
     const pending=Object.freeze(['진행중','가승인','증빙확인중','실물결재대기']);
@@ -247,7 +247,39 @@
         return found;
     }
     const manualIcsZone=Object.freeze(['BEGIN:VTIMEZONE','TZID:Asia/Seoul','BEGIN:STANDARD','DTSTART:19881009T030000','TZOFFSETFROM:+1000','TZOFFSETTO:+0900','END:STANDARD','END:VTIMEZONE']);
-    function manualIcsTiming(row){
+    function manualOverlaps(record,from,to){
+        if(!record||!date(from)||!date(to)||from>to)return [];
+        const span=record.last?(dayStamp(record.last)-dayStamp(record.first))/86400000:0;
+        const earliest=shiftDay(from,-span)||record.first;
+        const fromYear=Math.max(Number(record.first.slice(0,4)),Number(earliest.slice(0,4)));
+        return manualOccurrenceDates(record,fromYear,Number(to.slice(0,4)))
+            .filter(first=>first>=earliest&&first<=to)
+            .map(first=>manualOccurrence(record,first)).filter(Boolean);
+    }
+    function singleHoliday(row,record){
+        return row.type==='holiday'&&record&&(!record.last||record.last===record.first);
+    }
+    function employeeYearlyRule(employee,today){
+        const end=date(employee.resign_date);
+        if(end&&end<today)return '';
+        return end?'FREQ=YEARLY;UNTIL='+end.replaceAll('-',''):'FREQ=YEARLY';
+    }
+    function manualIcsTiming(row,officialDates){
+        const timing=manualBaseTiming(row);
+        if(!timing||!officialDates?.size)return timing;
+        const rec=manualRecord(row);
+        if(!singleHoliday(row,rec))return timing;
+        if(!['monthly','yearly'].includes(rec.recurrence))return officialDates.has(rec.first)?null:timing;
+        const pos=rec.recurrence==='monthly'?8:5;
+        const dates=[...officialDates].filter(d=>d>=rec.first&&d.slice(pos)===rec.first.slice(pos)).sort();
+        if(dates.length){
+            const suffix=timing.zone?';TZID=Asia/Seoul':';VALUE=DATE';
+            const time=timing.zone?'T'+fullClock(rec.startTime).replaceAll(':',''):'';
+            timing.lines.push('EXDATE'+suffix+':'+dates.map(d=>d.replaceAll('-','')+time).join(','));
+        }
+        return timing;
+    }
+    function manualBaseTiming(row){
         const record=manualRecord(row),event=manualOccurrence(record,record?.first);
         if(!event)return null;
         const rrule=record.recurrence==='yearly'?'FREQ=YEARLY':record.recurrence==='monthly'?`FREQ=MONTHLY;BYMONTHDAY=${Number(record.first.slice(8,10))}`:'';
@@ -265,5 +297,5 @@
         return out;
     }
     root.CoopLeaveCalendar=Object.freeze({statuses,project,eventsForDoc,load,projectBusinessTrips,loadBusinessTrips,fold,workSettingKeys,
-        manualRecord,manualInput,manualOccurrence,manualOccurrenceDates,manualIcsTiming,manualIcsZone,version:'1.3.0'});
+        manualRecord,manualInput,manualOccurrence,manualOccurrenceDates,manualOverlaps,singleHoliday,employeeYearlyRule,manualIcsTiming,manualIcsZone,version:'1.4.0'});
 })(globalThis);

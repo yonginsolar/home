@@ -3896,6 +3896,7 @@ const employeeFeatureAssets = (() => {
         PayrollTaxTable:'payroll_tax_table.js?v=20260508-1',
         PayrollDurunuriModule:'payroll_durunuri_ledger_v1.js?v=cf-dacc80a9585f3fe38bc6009bf084ff12',
         SalaryLedgerModule:'salary_ledger_module.js?v=1.0.12',
+        CoopLeaveCalendar:'/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d',
         ContractPayroll:'contract_payroll_v3.js',
         PayrollImportGuard:'payroll_import_guard_v2.js',
         ErpWorkflowAssets:'workflow_assets_print_v1.js',
@@ -3934,6 +3935,7 @@ const employeeFeatureAssets = (() => {
             const path = modules[name];
             script.src = new URL(path.startsWith('/') ? path : '/erp/' + path,location.origin).href;
             const integrityHashes = {
+                CoopLeaveCalendar:'sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM',
                 EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
                 EmployeeCertificatePrint:'sha384-VV4AjJyvLbje4Pv0UAHHQMdmETxg0UA6R7O7+VH5zg8yjVBadZJXvIKaSRXcJFMF',
                 PayrollDurunuriModule:'sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb',
@@ -9368,45 +9370,29 @@ function countAdminEmployeeWeekdaysInRange(startDate, endDate) {
     return count;
 }
 
-function buildAdminEmployeeCalendarOccurrenceRange(entry, monthRange) {
-    const baseStart = parseAdminEmployeeIsoDate(entry?.start_date);
-    const baseEnd = parseAdminEmployeeIsoDate(entry?.end_date || entry?.start_date);
-    if (!baseStart) return null;
-    const durationDays = Math.max(0, Math.round(((baseEnd || baseStart).getTime() - baseStart.getTime()) / 86400000));
-    const recurrence = String(entry?.recurrence || '').trim();
-
-    let occurrenceStart = baseStart;
-    if (recurrence === 'yearly') {
-        occurrenceStart = new Date(monthRange.year, baseStart.getMonth(), baseStart.getDate());
-        if (occurrenceStart.getMonth() !== baseStart.getMonth()) return null;
-    } else if (recurrence === 'monthly') {
-        occurrenceStart = new Date(monthRange.year, monthRange.monthIndex, baseStart.getDate());
-        if (occurrenceStart.getMonth() !== monthRange.monthIndex) return null;
-    }
-
-    const occurrenceEnd = new Date(occurrenceStart.getFullYear(), occurrenceStart.getMonth(), occurrenceStart.getDate());
-    occurrenceEnd.setDate(occurrenceEnd.getDate() + durationDays);
-    return { start: occurrenceStart, end: occurrenceEnd };
-}
-
 function countAdminEmployeeHolidayWeekdays(entries, monthRange, employmentRange) {
-    const holidayDates = new Set();
-    const rows = Array.isArray(entries) ? entries : [];
-    rows.forEach((entry) => {
-        const occurrence = buildAdminEmployeeCalendarOccurrenceRange(entry, monthRange);
-        if (!occurrence) return;
-        const clamped = clampAdminEmployeeDateRange(occurrence.start, occurrence.end, employmentRange.start, employmentRange.end);
-        if (!clamped) return;
-        const cursor = new Date(clamped.start.getFullYear(), clamped.start.getMonth(), clamped.start.getDate());
-        while (cursor.getTime() <= clamped.end.getTime()) {
-            const day = cursor.getDay();
-            if (day !== 0 && day !== 6) {
-                holidayDates.add(formatAdminEmployeeIsoDateFromParts(cursor));
-            }
-            cursor.setDate(cursor.getDate() + 1);
+    const days = new Set();
+    const from = formatAdminEmployeeIsoDateFromParts(employmentRange.start);
+    const to = formatAdminEmployeeIsoDateFromParts(employmentRange.end);
+    function includeRange(first,last) {
+        const start = parseAdminEmployeeIsoDate(first < from ? from : first);
+        const end = parseAdminEmployeeIsoDate(last > to ? to : last);
+        if (!start || !end) return;
+        for (const d = start; d <= end; d.setDate(d.getDate() + 1)) {
+            if (d.getDay() !== 0 && d.getDay() !== 6) days.add(formatAdminEmployeeIsoDateFromParts(d));
         }
-    });
-    return holidayDates.size;
+    }
+    for (const entry of entries) {
+        if (!['monthly','yearly'].includes(entry.recurrence)) {
+            includeRange(entry.start_date,entry.end_date || entry.start_date);
+            continue;
+        }
+        const calendar = window.CoopLeaveCalendar;
+        for (const event of calendar.manualOverlaps(calendar.manualRecord(entry),from,to)) {
+            includeRange(event.first,event.lastDate || event.first);
+        }
+    }
+    return days.size;
 }
 
 function parseAdminEmployeeDotDate(value) {
@@ -9488,6 +9474,7 @@ async function buildAdminEmployeeSalaryWorkMetaDefaults(yearMonth, readContext =
             type: 'holiday'
         }));
     const holidayEntries = [...(holidayRes.data || []), ...officialHolidayEntries];
+    if (holidayEntries.some(row=>['monthly','yearly'].includes(row.recurrence))) await employeeFeatureAssets('CoopLeaveCalendar');
 
     const baseWeekdays = countAdminEmployeeWeekdaysInRange(activeRange.start, activeRange.end);
     const holidayDays = countAdminEmployeeHolidayWeekdays(holidayEntries, monthRange, activeRange);
