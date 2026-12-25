@@ -1396,7 +1396,22 @@
     } finally { state.statsLoading = false; button.disabled = false; }
   }
 
+  let presetNote = null;
+  function syncPresetNote(id) {
+    if (id === 'siteProposalNote' || id === 'facilityName' || id === 'facilityType') {
+      presetNote = null;
+      return;
+    }
+    if (presetNote === null || !['mandatoryKnown','mandatoryKw','noMandatory'].includes(id)) return;
+    const note = document.getElementById('siteProposalNote');
+    if (note.value !== presetNote) { presetNote = null; return; }
+    presetNote = window.ProposalPresets.capacityNote?.(collectFields()) ?? null;
+    if (presetNote !== null) note.value = presetNote;
+  }
+
   function setFields(fields) {
+    const original = window.ProposalPresets.capacityNote?.(fields);
+    presetNote = original && fields.siteProposalNote === original ? original : null;
     state.formPending = false;
     fields = {
       visitCompanionsJson: '', visitDirector: '', visitDirectorPhone: '', statsAsOf: '',
@@ -1533,7 +1548,8 @@
   }
 
   async function captureSnapshot() {
-    const doc = await prepareOutput();
+    // The library locks both editors during local and server saves.
+    const doc = await prepareOutput(captureOutputGuard({ librarySnapshot: true }));
     const copyEdits = [...doc.querySelectorAll('[data-copy-id]')]
       .map((node) => ({ index: Number(node.dataset.copyId), baseText: node.dataset.copyBase, text: node.innerText }))
       .filter(isSubstantiveCopyEdit);
@@ -1711,7 +1727,9 @@
       const doc = await prepareOutput(assertCurrent);
       const model = readModel();
       const datePart = model.proposalDate.replaceAll('-', '');
-      const name = model.facilityType === 'general' ? model.generalTitle : `${model.facilityName}_주차장_햇빛발전소_제안서`;
+      const name = model.facilityType === 'general' ? model.generalTitle
+        : model.facilityType === 'school' ? `${model.facilityName}_태양광_발전사업_제안서`
+        : `${model.facilityName}_주차장_햇빛발전소_제안서`;
       const filename = `${sanitizeFilename(`${datePart}_${name}_${model.proposalVersion}`)}.html`;
       const html = await buildDownloadHtml(doc);
       assertCurrent(doc);
@@ -1742,7 +1760,7 @@
     } while (pending !== state.previewReady);
   }
 
-  function captureOutputGuard() {
+  function captureOutputGuard({ librarySnapshot = false } = {}) {
     const epoch = state.documentEpoch, coop = state.coopId, imageSequence = state.imageSequence;
     // Only the automatic KST output stamp changes during prepareOutput.
     const editable = () => {
@@ -1752,14 +1770,15 @@
     const preview = state.previewReady, fields = editable();
     return (doc) => {
       if (epoch !== state.documentEpoch || coop !== state.coopId || imageSequence !== state.imageSequence
-          || preview !== state.previewReady || fields !== editable() || el.form.inert
+          || preview !== state.previewReady || fields !== editable() || el.form.inert !== librarySnapshot
+          || (librarySnapshot && !el.previewFrame.inert)
           || (doc && doc !== el.previewFrame.contentDocument) || document.hidden || window.frameElement?.hidden) {
         throw new Error('출력 준비 중 제안서가 바뀌었습니다. 현재 미리보기를 확인한 뒤 다시 출력해 주세요.');
       }
     };
   }
 
-  async function prepareOutput(assertCurrent = captureOutputGuard()) {
+  async function prepareOutput(assertCurrent) {
     if (!ERPNumberInput.reportContacts(...el.form.querySelectorAll('input[data-phone]'))) throw new Error('전화번호를 확인해 주세요.');
     state.library?.assertRestored();
     if (state.copyRestoreMismatch) throw new Error('저장된 수정 문구를 모두 복원하지 못했습니다. 원본 보호를 위해 저장·출력을 중지했습니다.');
@@ -2065,6 +2084,7 @@
         syncExistingInstallationUi({ restoreValue: status === 'installed' });
       }
       if (event.target.id === 'facilityType' || event.target.id === 'schoolPublicProgramStatus') syncSchoolPlanningUi();
+      syncPresetNote(event.target.id);
       if (event.target === el.existingKw) normalizeExistingZero();
       if (['memberTotal','shareCapitalManwon','individualMembers','organizationMembers'].includes(event.target.id)) document.getElementById('statsAsOf').value = '';
       if ([el.hasExistingInstallation, document.getElementById('existingInstallationKnown'), document.getElementById('mandatoryKnown'), document.getElementById('noMandatory')].includes(event.target)) syncExistingInstallationUi({ restoreValue: true });

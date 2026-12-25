@@ -33,7 +33,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="photos" data-export="CoopPublicImageIndex" src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
   <script data-group="photos" data-export="CoopParticipationImages" src="/shared/participation_image_display.js?v=20261012-2" integrity="sha384-BAhSAOuwT81zoUXrZQVqiEgLHCl625ndKclSPUIO9cKHaf9spvIsk1RgPz9Gb04S" crossorigin="anonymous"></script>
   <script data-group="confirmation" data-export="MemberConfirmation" src="shared/member_confirmation.js?v=20261101-preparation-1" integrity="sha384-nJXE/bM/+Wzg3jFb0o9Y9fu2+Zu72iBYh2AdNuARSCUD0VvQVpT4OSzEUMVKXK3D" crossorigin="anonymous"></script>
-  <script data-group="badges" data-export="Badges" src="badges.js?v=20260828-1" integrity="sha384-1rg/g0XlnPPTcwq3o0BggC/YYuhRJSlXa7lfmKtsX/8VdcKNQYHDhcgTa+/bt1kz" crossorigin="anonymous"></script>
+  <script data-group="badges" data-export="Badges" src="badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
   <script data-group="capital" data-export="CoopMemberCapital" src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
@@ -3080,19 +3080,51 @@ if(!state.profile){state.profile=true;void refreshMemberInformation(curMem);}
 if(!portalFamilyListView || portalFamilyListView.owner!==state.owner)void loadFamilyList(state.member);
 else syncPortalFamilyListUi();
 }
-if(key!=='activity'||state.activity)return;
-state.activity=true;void loadQuizPilotEntry();void loadBoard('free',null,20);
-try {
-await loadPortalModules('badges');
-if(!current())return;
-if(state.member===getRootMemberProfileId())await loginBadgeGrantRun?.promise;
-if(!current())return;
-await ensureProfileBadgesGranted(state.member);if(!current())return;
-const stage=document.createElement('div');stage.id='portalBadgeStage-'+state.revision;stage.hidden=true;stage.setAttribute('aria-hidden','true');state.badgeStage=stage;document.body.append(stage);
-try { await Badges.render(stage.id,state.member,_supabase);if(current())document.getElementById('badgeContainer').replaceChildren(...stage.childNodes); }
-finally { stage.remove();if(state.badgeStage===stage)state.badgeStage=null; }
-if(current()&&getRootMemberProfileId()&&state.member===getRootMemberProfileId())Badges.checkAnniversary(curMem,_supabase);
-} catch(error) { if(current()){state.activity=false;CoopSafeLog.warn('활동 화면 준비 실패:',error?.code||'unavailable');} }
+if(key!=='activity')return;
+if(!state.activity){state.activity=true;void loadQuizPilotEntry();void loadBoard('free',null,20);}
+if(!state.badgeReady&&!state.badgeStage)await loadPortalBadges(state);
+}
+function resetPortalBadges() {
+  window.Badges?.clearCatalog?.();
+  document.getElementById('ptBadgePreview')?.replaceChildren();
+  portalDeferredViews?.badgeStage?.remove();
+  portalDeferredViews=null;
+  document.getElementById('badgeContainer')?.replaceChildren();
+  resetBadgeDetail();
+}
+function resetBadgeDetail() {
+  const hint=document.createElement('span');
+  hint.className='text-muted';
+  hint.textContent='뱃지를 눌러 상세 정보를 확인하세요.';
+  document.getElementById('selectedBadgeInfo')?.replaceChildren(hint);
+}
+async function loadPortalBadges(state) {
+  const current=()=>state===portalDeferredViews&&state.owner===getFamilyRegistrationOwner()
+    &&state.revision===portalProfileLoadRevision&&state.badgeStage===stage;
+  state.badgeStage?.remove();
+  const stage=document.createElement('div');
+  stage.id='portalBadgeStage-'+state.revision;
+  stage.hidden=true;stage.setAttribute('aria-hidden','true');
+  state.badgeStage=stage;state.badgeReady=false;
+  document.body.append(stage);
+  const target=document.getElementById('badgeContainer');
+  resetBadgeDetail();
+  target.textContent='배지를 불러오는 중입니다.';
+  try {
+    await loadPortalModules('badges');
+    if(!current())return;
+    if(state.member===getRootMemberProfileId())await loginBadgeGrantRun?.promise;
+    if(!current())return;
+    await ensureProfileBadgesGranted(state.member);
+    if(!current())return;
+    await Badges.render(stage.id,state.member,_supabase);
+    if(current()){target.replaceChildren(...stage.childNodes);state.badgeReady=true;}
+  } catch(error) {
+    if(current())target.textContent='배지를 불러오지 못했습니다. 활동·내역을 다시 열어 주세요.';
+  } finally {
+    stage.remove();
+    if(state.badgeStage===stage)state.badgeStage=null;
+  }
 }
 let portalIdentityClaim = null;
 let portalLoginMethods = null;
@@ -5169,7 +5201,7 @@ if (curAuth?.id || curMem?.id || portalBootRun) {
  renderPortalPendingApplications([]);
  ++portalDirectRevision;
  portalDocumentRoles=[];
- portalDeferredViews?.badgeStage?.remove();portalDeferredViews=null;
+ resetPortalBadges();
  document.getElementById('profileListMenu')?.replaceChildren();
  document.getElementById('headerLogoutBtn')?.classList.add('hidden');
  try { sessionStorage.removeItem('lastActiveProfile');sessionStorage.removeItem('activeMemberType'); } catch {}
@@ -6704,9 +6736,8 @@ renderPortalPendingApplications([]);
 resetPortalCoopOverview();
 portalDashboardCardState = { state: 'loading', owner: '', hasCapital: false, hasDividend: false };
 window.MemberPortalPurposeController?.suspend();++portalDirectRevision;
-portalDeferredViews?.badgeStage?.remove();portalDeferredViews=null;
+resetPortalBadges();
 resetPortalHall();
-document.getElementById('badgeContainer')?.replaceChildren();
 document.getElementById('birthdayBanner')?.style.removeProperty('display');
 if (typeof invalidateIncomingConnects === 'function') invalidateIncomingConnects();
 closeParticipationHistory(false);
@@ -10312,7 +10343,7 @@ clearPendingEducationQrToken();
 await loadParticipationCardSummary(memberUuid);
 if (!isCurrent()) return;
 // An unopened activity tab will read its badge collection on first entry.
-if (typeof Badges !== 'undefined') await Badges.render('badgeContainer', memberUuid, _supabase);
+if (portalDeferredViews?.activity && portalDeferredViews.member === String(memberUuid)) await loadPortalBadges(portalDeferredViews);
 if (!isCurrent()) return;
 const title = String(result.title || '교육');
 showModal(status === 'ALREADY_ATTENDED'
@@ -14879,7 +14910,7 @@ try {
 box.innerHTML = '<span class="text-muted">뱃지 불러오는 중...</span>';
 await loadPortalModules('badges');
 if (!owned() || !isCurrent()) return;
-const allBadges = await Badges.getAll(_supabase);
+const allBadges = await Badges.getAll(_supabase, {scope:state.owner, coopId:currentMemberCoopId, strict:true});
 if (!owned() || !isCurrent()) return;
 let pills = '';
 codes.forEach(code => {

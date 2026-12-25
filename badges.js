@@ -1,4 +1,4 @@
-/* Version: v1.2.0
+/* Version: v1.2.1
 Change: 2026-08-28 - Show the highest earned tier, the next challenge, and birthday badges only on birthdays.
 */
 /**
@@ -43,6 +43,7 @@ const Badges = {
                 const dt = new Date(y, m - 1, d);
                 return isNaN(dt.getTime()) ? null : dt;
             }
+            if (value == null || value === "") return null;
             const dt = new Date(value);
             return isNaN(dt.getTime()) ? null : dt;
         },
@@ -107,98 +108,37 @@ const Badges = {
                 return `${manWon.toLocaleString("ko-KR", { maximumFractionDigits: digits })}만원`;
             }
             return `${numberValue.toLocaleString("ko-KR")}${unit || ""}`;
-        },
-
-        displayTrack: (badge) => {
-            if (badge?.code === "newbie" || badge?.progress_track === "anniversary") return "membership_time";
-            const track = String(badge?.progress_track || "").trim();
-            return ["education", "quiz", "capital", "extra_capital"].includes(track) ? track : "";
-        },
-
-        displayTier: (badge) => badge?.code === "newbie" ? 0 : Number(badge?.progress_tier || 0),
-
-        kstMonthDay: (value) => {
-            const date = Badges._utils.parseDate(value);
-            if (!date) return "";
-            const parts = new Intl.DateTimeFormat("en-US", {
-                timeZone: "Asia/Seoul",
-                month: "2-digit",
-                day: "2-digit"
-            }).formatToParts(date);
-            const month = parts.find(part => part.type === "month")?.value || "";
-            const day = parts.find(part => part.type === "day")?.value || "";
-            return month && day ? `${month}-${day}` : "";
-        },
-
-        selectVisibleFallback: (badges) => {
-            const rows = Array.isArray(badges) ? badges : [];
-            const highestEarnedTier = new Map();
-            rows.forEach((badge) => {
-                const track = Badges._utils.displayTrack(badge);
-                if (!track || !badge?.is_earned) return;
-                const tier = Badges._utils.displayTier(badge);
-                const previous = highestEarnedTier.get(track);
-                if (previous === undefined || tier > previous) highestEarnedTier.set(track, tier);
-            });
-
-            const nextUnearnedTier = new Map();
-            rows.forEach((badge) => {
-                const track = Badges._utils.displayTrack(badge);
-                if (!track || badge?.is_earned || badge?.locked_visibility !== "next") return;
-                const tier = Badges._utils.displayTier(badge);
-                const highest = highestEarnedTier.get(track) ?? -1;
-                if (tier <= highest) return;
-                const previous = nextUnearnedTier.get(track);
-                if (previous === undefined || tier < previous) nextUnearnedTier.set(track, tier);
-            });
-
-            const todayMonthDay = Badges._utils.kstMonthDay(new Date());
-            return rows.filter((badge) => {
-                if (badge?.code === "BIRTHDAY") {
-                    return badge?.is_earned
-                        && todayMonthDay
-                        && Badges._utils.kstMonthDay(badge?.granted_at) === todayMonthDay;
-                }
-
-                const track = Badges._utils.displayTrack(badge);
-                if (track) {
-                    const tier = Badges._utils.displayTier(badge);
-                    if (badge?.is_earned) return tier === highestEarnedTier.get(track);
-                    return badge?.locked_visibility === "next" && tier === nextUnearnedTier.get(track);
-                }
-
-                if (badge?.is_earned) return true;
-                if (badge?.locked_visibility === "always") return true;
-                return false;
-            });
         }
     },
 
     // ============================================================
     // 1. 전체 뱃지 데이터 가져오기 (캐싱 적용: 2분)
     // ============================================================
-    async getAll(supabase) {
-        const CACHE_TTL_MS = 2 * 60 * 1000; 
+    clearCatalog() { this._allBadgesCache = null; },
+    async getAll(supabase, { scope = "", coopId = "", strict = false } = {}) {
         const now = Date.now();
-
-        // 캐시 유효하면 재사용
-        if (this._allBadgesCache && this._allBadgesCache.data && (now - this._allBadgesCache.at < CACHE_TTL_MS)) {
-            return this._allBadgesCache.data;
+        const cache = this._allBadgesCache;
+        // Unscoped ERP callers already hold a catalogue for the current member editor.
+        if (scope && cache?.scope === scope && cache.coopId === coopId && now - cache.at < 120000) {
+            return strict ? cache.pending : cache.pending.catch(() => []);
         }
-
-        const { data, error } = await supabase
-            .from("site_badges")
-            .select("*")
-            .eq("is_active", true)
-            .order("display_order", { ascending: true });
-
-        if (error) {
-            console.error("뱃지 로딩 실패:", error);
+        const entry = { scope, coopId, at: now };
+        entry.pending = (async () => {
+            let query = supabase.from("site_badges").select("*").eq("is_active", true);
+            if (coopId) query = query.eq("coop_id", coopId);
+            if (strict && typeof query.retry === "function") query.retry(false);
+            const { data, error } = await query.order("display_order", { ascending: true });
+            if (error || !Array.isArray(data)) throw new Error("BADGE_CATALOG_UNAVAILABLE");
+            return data;
+        })();
+        if (scope) this._allBadgesCache = entry;
+        try {
+            return await entry.pending;
+        } catch (error) {
+            if (this._allBadgesCache === entry) this._allBadgesCache = null;
+            if (strict) throw error;
             return [];
         }
-
-        this._allBadgesCache = { data: data || [], at: now };
-        return data || [];
     },
 
     // ============================================================
@@ -210,29 +150,11 @@ const Badges = {
 
         container.innerHTML = '<div class="text-muted small text-center w-100 py-3"><span class="spinner-border spinner-border-sm me-1"></span>배지를 정리하는 중...</div>';
 
-        let collection = [];
-        const { data: collectionData, error: collectionError } = await supabase.rpc("get_member_badge_collection", {
+        // The collection RPC also synchronizes progress and enforces profile visibility.
+        const { data: collection, error } = await supabase.rpc("get_member_badge_collection", {
             p_member_uid: memberUid
         });
-
-        if (!collectionError && Array.isArray(collectionData)) {
-            collection = collectionData;
-        } else {
-            console.warn("단계형 뱃지 로딩 실패, 호환 조회로 전환:", collectionError);
-            const allBadges = await this.getAll(supabase);
-            const { data: myBadges, error: myBadgeError } = await supabase
-                .from("coop_member_badges")
-                .select("badge_id, granted_at")
-                .eq("member_uid", memberUid);
-            if (myBadgeError) console.warn("내 뱃지 호환 조회 실패:", myBadgeError);
-            const myBadgeMap = new Map((myBadges || []).map((badge) => [badge.badge_id, badge.granted_at]));
-            collection = this._utils.selectVisibleFallback(allBadges.map((badge) => ({
-                ...badge,
-                is_earned: myBadgeMap.has(badge.id),
-                granted_at: myBadgeMap.get(badge.id) || null,
-                progress_value: null
-            })));
-        }
+        if (error || !Array.isArray(collection)) throw new Error("BADGE_COLLECTION_UNAVAILABLE");
 
         if (!collection.length) {
             container.innerHTML = '<div class="text-muted small text-center w-100 py-3">아직 표시할 배지가 없습니다.</div>';
@@ -322,7 +244,7 @@ const Badges = {
                 <div class="fs-1 mb-1">${safeIcon}</div>
                 <h6 class="fw-bold text-dark">${safeName}</h6>
                 <div class="badge-detail-group mb-2">${safeGroup}</div>
-                <div class="text-success small fw-bold mb-2">🎉 ${safeDate} 획득</div>
+                <div class="text-success small fw-bold mb-2">🎉 ${safeDate ? safeDate + " " : ""}획득</div>
                 <div class="text-secondary small">${safeDesc}</div>
             `;
         } else {
@@ -392,49 +314,6 @@ const Badges = {
               </div>`;
         });
         container.innerHTML = html;
-    },
-
-    // ============================================================
-    // 5. 가입 N주년 자동 체크
-    // ============================================================
-    async checkAnniversary(member, supabase) {
-        if (!member || !member.join_date) return;
-
-        const joinDate = this._utils.parseDate(member.join_date);
-        if (!joinDate) return;
-
-        const today = new Date();
-        const yearsDiff = today.getFullYear() - joinDate.getFullYear();
-        
-        // 월/일이 지났는지 확인
-        const isPastDate = today.getMonth() > joinDate.getMonth() || 
-                           (today.getMonth() === joinDate.getMonth() && today.getDate() >= joinDate.getDate());
-
-        if (yearsDiff > 0 && isPastDate) {
-            const badgeCode = `YEAR_${yearsDiff}`;
-            
-            // 대상 ID 방어적 확보
-            const targetUid = member.id || member.member_uid || member.uid;
-            if (!targetUid) {
-                console.error("Anniversary badge error: member UID not found");
-                return;
-            }
-
-            const { data: granted, error } = await supabase.rpc("check_and_grant_anniversary_badge", {
-                target_uid: targetUid,
-                years_joined: yearsDiff,
-                badge_code_param: badgeCode,
-            });
-
-            if (error) {
-                console.error("Anniversary badge RPC failed:", error);
-                return;
-            }
-
-            if (granted && typeof showModal === 'function') {
-                showModal(`🎉 축하합니다! 가입 ${yearsDiff}주년 기념 뱃지를 획득하셨습니다!`);
-            }
-        }
     }
 };
 

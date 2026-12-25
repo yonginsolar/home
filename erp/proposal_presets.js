@@ -1,4 +1,4 @@
-/* Version: v1.6.0 | School benefits and candidate stands; Hyeonam is a public school. */
+/* Version: v1.6.1 | School benefits and candidate stands; Hyeonam is a public school. */
 (() => {
   'use strict';
   const common = {
@@ -33,7 +33,21 @@
   ].map((item) => Object.freeze({ id: item.id, name: item.name, fields: Object.freeze({
     ...common, ...item, facilityName: item.name, mandatoryKnown: Boolean(item.mandatoryKw)
   }) }));
+  // Only an untouched preset follows the capacity control. Custom text stays literal.
+  function capacityNote(fields) {
+    const item = items.find(({ fields: f }) => f.mandatoryKw && f.facilityName === fields.facilityName);
+    if (!item || fields.facilityType !== 'public') return null;
+    const { mandatoryKw, siteProposalNote } = item.fields;
+    const amount = fields.noMandatory || !fields.mandatoryKnown ? '' : String(fields.mandatoryKw || '').trim();
+    if (amount && Number.isFinite(Number(amount)) && Number(amount) >= 0) {
+      return siteProposalNote.replaceAll(mandatoryKw + 'kW', Number(amount) + 'kW');
+    }
+    return item.id === 'yubang2'
+      ? '제1공영주차장도 함께 조사해 설계·시공·유지관리를 연계하는 방안을 제안합니다. 제1공영주차장의 용량은 별도로 확인합니다.'
+      : siteProposalNote.slice(siteProposalNote.indexOf('. ') + 2);
+  }
   const api = Object.freeze({
+    capacityNote,
     items: Object.freeze(items),
     blank: (facilityType = 'public') => facilityType === 'school' ? ({ ...common, ...schoolDefaults }) : ({ ...common })
   });
