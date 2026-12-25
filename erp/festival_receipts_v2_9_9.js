@@ -1191,6 +1191,8 @@
   }
 
   function beginExtraPaymentRefund(cell, sale) {
+    const identity = identityRevision, scope = scopeRevision;
+    const current = () => tabsReady && identity === identityRevision && scope === scopeRevision;
     const amount = Number(sale.overpayment_amount || 0);
     const supply = Math.round(amount / 1.1);
     const vat = amount - supply;
@@ -1236,8 +1238,9 @@
         return;
       }
       if (!(await window.CoopDialog.confirm(`${sale.overpayment_name || '입금자'}에게 ${money(amount)}을 실제로 반환하셨나요?\n확인을 누르면 매출·부가세 반환 전표가 저장됩니다.`))) return;
+      if (operationBusy || !current() || !wrap.isConnected) return;
       operationBusy = true;
-      save.disabled = cancel.disabled = true;
+      dateInput.disabled = accountSelect.disabled = save.disabled = cancel.disabled = true;
       try {
         const result = await extraPaymentRpc('confirm_refund', {
           request_key: crypto.randomUUID(),
@@ -1245,12 +1248,28 @@
           refund_date: dateInput.value,
           refund_account: accountSelect.value
         });
-        setOperationStatus(`${money(result.amount)} 반환을 확인했습니다. 매출 ${money(result.supply_amount)}과 부가세 ${money(result.vat_amount)}을 줄이는 회계전표를 저장했고 재고는 그대로 유지했습니다.`);
-        await loadInventory();
+        if (!current()) return;
+        if (!result?.saved || result.sale_id !== sale.id || result.status !== 'refunded'
+            || !result.refund_date || !result.refund_account || !(Number(result.amount)>0)) {
+          throw new Error('반환 결과를 확인할 수 없습니다. 매출 내역을 확인해 주세요.');
+        }
+        const {refund_date, refund_account} = result;
+        const detail = refund_date + ' · ' + refund_account;
+        const changed = refund_date !== dateInput.value || refund_account !== accountSelect.value;
+        extraPaymentContext.items = [result, ...(extraPaymentContext.items || []).filter(x=>x.sale_id!==sale.id)];
+        sale.overpayment_status = 'refunded';
+        if (wrap.isConnected) {
+          cell.textContent = sale.overpayment_name + '\n' + money(result.amount) + ' · 반환 완료\n' + detail;
+          cell.classList.add('success-text');
+        }
+        setOperationStatus(result.replayed
+          ? '이미 반환 처리된 건입니다. ' + detail + ' · ' + money(result.amount)
+          : money(result.amount) + ' 반환 전표를 저장했습니다. ' + detail, changed);
+        await workspaceTools?.reloadDashboard();
       } catch (error) {
-        setOperationStatus(readableError(error), true);
-        renderSales();
+        if (current()) setOperationStatus(readableError(error), true);
       } finally {
+        if (current()) dateInput.disabled = accountSelect.disabled = save.disabled = cancel.disabled = false;
         operationBusy = false;
       }
     });

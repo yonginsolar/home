@@ -12566,6 +12566,7 @@ function buildDoubleEntryHistory(rows) {
             withholdingDates: withholdingHistoryDateLabel(group.transId, group.rows),
             withdrawalLinked: isWithdrawalJournal(group.transId)||group.relatedTransIds.some(isWithdrawalJournal),
             payoutLinked: isProtectedPayoutTransId(group.transId)||group.relatedTransIds.some(isProtectedPayoutTransId),
+            sourceLocked: group.rows.some(row => row.History_Source_Locked === true),
             deleteLocked: group.rows.some(row => row.History_Delete_Locked === true) || /^(CLOSE-|OPEN-|SAL-)/.test(group.transId),
             description: cleanHistoryDescription(representative.Description || ''),
             rawDescription: accountingHistoryToPlainText(representative.Description || ''),
@@ -12673,7 +12674,7 @@ function renderHistoryDouble(rows, completePage = false) {
         const dateTransIds = [...new Set([item.transId, ...item.relatedTransIds].filter(Boolean))];
         // The common typo editor changes every row to one date; keep these
         // paired bank postings intact. The existing whole-group relink remains available when deletable.
-        const editButton = canPerform('accounting.edit') && item.transId && !item.withholdingDates && !item.payoutLinked
+        const editButton = canPerform('accounting.edit') && item.transId && !item.sourceLocked && !item.withholdingDates && !item.payoutLinked
             ? `<button class="btn btn-sm btn-outline-primary" data-history-process data-trans-ids="${escapeHtml(JSON.stringify(dateTransIds))}" ${item.execution?'data-execution-locked="true"':''} onclick="editJournalDateByButton(this)">${item.execution?'날짜 수정':'수정'}</button>` : '';
         const withholdingCorrection = item.withholdingDates && deleteButton
             ? '<div class="small mt-1 history-plain-description">납부일 정정은 이 전표를 삭제한 뒤 다시 연동해 주세요.</div>' : '';
