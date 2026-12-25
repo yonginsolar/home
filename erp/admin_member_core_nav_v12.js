@@ -15475,11 +15475,16 @@ function normalizeDividendBatchRate(id) {
 } // End of normalizeDividendBatchRate
 
 function calculateDividendCapitalPoolFromRate(capitalAnnualRateBasisTotal, capitalRatePercent) {
-    const basisTotal = normalizeDividendExportNumber(capitalAnnualRateBasisTotal);
+    const basisTotal = normalizeDividendExportNumber(capitalAnnualRateBasisTotal?.annualRateBasisTotal ?? capitalAnnualRateBasisTotal);
     const rate = normalizeDividendExportNumber(capitalRatePercent);
     if (basisTotal <= 0 || rate <= 0) return 0;
     // The server provides the annual-rate basis for the cooperative's saved method.
-    return Math.trunc(basisTotal * (rate / 100));
+    const units = capitalAnnualRateBasisTotal?.rateUnits;
+    // Same integer units as the server: LCM(12, 365, 366), percent to 4 places.
+    if (typeof units === 'string' && /^\d+$/.test(units) && rate <= 10) {
+        return Number(BigInt(units) * BigInt(Math.round(rate * 10000)) / 267180000000n);
+    }
+    return Math.trunc(basisTotal * rate / 100);
 } // End of calculateDividendCapitalPoolFromRate
 
 async function fetchDividendCapitalBasisSummary(capitalStart, capitalEnd, {coop = '',signal} = {}) {
@@ -15537,7 +15542,7 @@ async function refreshDividendCapitalPoolPreview() {
         const capitalBasis = await fetchDividendCapitalBasisSummary(capitalStart,capitalEnd,
             {coop:g_adminMemberRuntime.coop_id,signal:read.controller.signal});
         if (!current()) return;
-        const capitalPool = calculateDividendCapitalPoolFromRate(capitalBasis.annualRateBasisTotal, rate);
+        const capitalPool = calculateDividendCapitalPoolFromRate(capitalBasis, rate);
         previewEl.innerText = formatDividendExportMoney(capitalPool);
         basisEl.innerText = `${dividendMethodLabel(capitalBasis.method)} · 연 요율 적용 기준액 ${formatDividendExportMoney(capitalBasis.annualRateBasisTotal)} × 연 ${rate}% · 대상 ${Number(capitalBasis.memberCount).toLocaleString('ko-KR')}명`;
     } catch (error) {
@@ -16003,7 +16008,7 @@ async function createDividendBatch() {
     } catch (error) {
         return myAlert('출자금 기준 금액 조회 실패: ' + error.message, 'error');
     }
-    const capitalPool = calculateDividendCapitalPoolFromRate(capitalBasis.annualRateBasisTotal, capitalRate);
+    const capitalPool = calculateDividendCapitalPoolFromRate(capitalBasis, capitalRate);
 
     const coopId = await getAdminMemberCoopId();
     const payload = {
