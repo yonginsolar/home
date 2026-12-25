@@ -1768,7 +1768,7 @@ gtag('config', 'G-TR217L7JN9');
 <h4 class="fw-bold mb-1"><i class="bi bi-clipboard-check me-2"></i>탈퇴·출자금 환급 현황</h4>
 <p class="small text-muted mb-0">조합원 전용 기능은 종료되며, 환급 처리 상황과 재가입 신청만 확인할 수 있습니다.</p>
 </div>
-<span class="badge rounded-pill bg-secondary" id="formerMemberStatusBadge">탈퇴</span>
+<span class="badge rounded-pill bg-secondary" id="formerMemberStatusBadge"></span>
 </div>
 
 <div class="row g-3 mb-3">
@@ -5212,7 +5212,11 @@ async function restorePortalSession(){
   if(error)throw error;
   const session=data?.session;
   if(session?.user?.id&&session.user.id===curAuth?.id){
-   if(curMem?.id){
+   if(curMem?.id || ['former','expelled'].includes(memberAccessContext?.access_mode)){
+    if(formerMemberViewKey){
+     formerMemberViewRead?.abort();formerMemberViewRead=null;
+     resetFormerSummary();
+    }
     clearPortalExpandedHistory();
     portalPendingAccessActor=session.user.id;
     await runPortalBoot(session.user);
@@ -5870,6 +5874,16 @@ window.location.replace(destination);
 		}
 		portalPendingAccessActor = '';
 		if (resumeAccess) rootMemberProfileId = accessContext.profile_id || null;
+		if (formerMemberViewKey && !['former','expelled'].includes(accessContext.access_mode)) clearFormerMemberPortal();
+		if (resumeAccess && !accessContext.found) {
+			clearPortalProfileEdits();
+			clearStaleActiveProfile();
+			memberAccessContext = null;
+			portalBootReadyUserId = '';
+			showOnly('loginSection');
+			choosePortalConnection(user);
+			return;
+		}
 		memberAccessContext = accessContext;
 		const platform=accessContext?.platform_context;
 		portalPlatformContext=platform?.coop_id&&platform.coop_id===accessContext?.coop_id
@@ -5878,6 +5892,7 @@ window.location.replace(destination);
 		renderPortalProviders();
 
 		if (['former', 'expelled'].includes(String(memberAccessContext?.access_mode || ''))) {
+		if (curMem?.id) clearPortalProfileEdits();
 		await loadPortalModules('capital');
 		if (!currentBoot()) return;
 		document.getElementById('headerLogoutBtn').classList.remove('hidden');
@@ -10727,6 +10742,7 @@ list.innerHTML = items.map(i => i.html).join('');
 }
 
 function portalApplicationWriteScope() {
+if(memberAccessContext?.access_mode==='expelled')return null;
 if(memberAccessContext?.access_mode==='former'){
     const {profile_id:member,coop_id:coop}=memberAccessContext;
     if(!curAuth?.id||!coop||!member||member!==getRootMemberProfileId())return null;
@@ -14382,20 +14398,28 @@ cancelled: '절차 취소'
 return labels[String(status || '')] || '처리 기록 확인 중';
 }
 
-let formerMemberViewKey='',formerMemberViewRead=null;
-function clearFormerMemberPortal(){
-    formerMemberViewKey='';formerMemberViewRead?.abort();formerMemberViewRead=null;
-    for(const id of ['formerMemberIdentity','formerEffectiveDate','formerCapitalBalance','formerWorkflowStatus','formerWorkflowDetail'])
+let formerMemberViewKey='',formerMemberViewRead=null,formerRejoinReady=null;
+function resetFormerSummary(){
+    formerRejoinReady=null;
+    document.getElementById('formerRejoinPanel')?.classList.add('hidden');
+    for(const id of ['formerMemberStatusBadge','formerMemberIdentity','formerEffectiveDate','formerCapitalBalance','formerWorkflowStatus','formerWorkflowDetail'])
         document.getElementById(id)?.replaceChildren();
+}
+function clearFormerRejoinDraft(){
     for(const id of ['formerRejoinAmount','formerRejoinReason']){
         const input=document.getElementById(id);if(input)input.value='';
     }
-    document.getElementById('formerRejoinPanel')?.classList.add('hidden');
+}
+function clearFormerMemberPortal(){
+    formerMemberViewKey='';formerMemberViewRead?.abort();formerMemberViewRead=null;
+    resetFormerSummary();
+    clearFormerRejoinDraft();
 }
 async function renderFormerMemberPortal(isCurrent = () => true) {
 if(!isCurrent())return;
 const key=JSON.stringify([curAuth?.id,memberAccessContext?.coop_id,memberAccessContext?.profile_id]);
 if(formerMemberViewKey!==key){clearFormerMemberPortal();formerMemberViewKey=key;}
+else resetFormerSummary();
 formerMemberViewRead?.abort();
 const controller=new AbortController();formerMemberViewRead=controller;
 const current=()=>isCurrent()&&formerMemberViewKey===key&&formerMemberViewRead===controller;
@@ -14409,11 +14433,14 @@ showOnly('formerMemberSection');
 renderPortalApplicationWriteResult();
 const detail = document.getElementById('formerWorkflowDetail');
 if(detail&&!detail.textContent)detail.textContent='처리 정보를 불러오는 중입니다.';
-let data;
+let data,status;
 try{
     const response=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(_supabase.rpc('get_my_former_member_summary'),signal),{signal:controller.signal});
     if(response.error)throw response.error;
     data=response.data;
+    status=String(data?.member_status||'').trim().toLowerCase();
+    if(!data?.profile_id||data.profile_id!==memberAccessContext?.profile_id||data.coop_id!==memberAccessContext?.coop_id||
+        !['탈퇴','withdrawn','제명','expelled'].includes(status))throw new Error('FORMER_CONTEXT_CHANGED');
 }catch(_){
     if(!current()||!detail)return;
     const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline-secondary ms-2';
@@ -14432,13 +14459,14 @@ const statusBadge = document.getElementById('formerMemberStatusBadge');
 
 if (identity) identity.textContent = `${data?.member_name || '-'} · ${data?.member_id || '-'}`;
 if (effectiveDate) effectiveDate.textContent = formatMemberKstDate(data?.effective_date);
-if (capital) capital.textContent = `${Number(data?.capital_balance_at_exit || 0).toLocaleString()}원`;
+if (capital) capital.textContent = data.capital_balance_at_exit==null?'-':`${Number(data.capital_balance_at_exit).toLocaleString()}원`;
 if (workflow) {
 workflow.textContent = data?.settlement_without_payment
 ? '반환 없음 · 지분 정산 완료'
 : formatFormerWorkflowStatus(data?.workflow_status);
 }
-if (statusBadge) statusBadge.textContent = data?.member_status || '탈퇴';
+const withdrawn=status==='탈퇴'||status==='withdrawn';
+if (statusBadge) statusBadge.textContent = withdrawn?'탈퇴':'제명';
 
 const lines = [];
 if (data?.claim_available_on) lines.push(`환급 청구 가능일: ${formatMemberKstDate(data.claim_available_on)}`);
@@ -14458,14 +14486,18 @@ if (data?.decision_calculation_note) lines.push(`산정 근거: ${data.decision_
 if (data?.settlement_without_payment) lines.push('총회 확정액이 0원이므로 은행 송금 없이 정산 완료');
 else if (data?.payment_date) lines.push(`환급 지급일: ${formatMemberKstDate(data.payment_date)}`);
 if (detail) detail.textContent = lines.length > 0 ? lines.join(' · ') : '탈퇴 효력 처리 후 총회 의결과 환급 지급 상황이 이곳에 표시됩니다.';
-if (rejoinPanel) rejoinPanel.classList.toggle('hidden', !data?.can_request_rejoin);
+if(withdrawn && memberAccessContext?.access_mode==='former' && data.workflow_status==='refunded' && data.can_request_rejoin===true){
+    formerRejoinReady=controller;
+    rejoinPanel?.classList.remove('hidden');
+}else clearFormerRejoinDraft();
 renderPortalApplicationWriteResult();
 }
 
 async function submitFormerMemberRejoin() {
 const scope=portalApplicationWriteScope();
-const current=()=>portalApplicationWriteScope()?.former&&portalApplicationWriteScope()?.key===scope?.key;
-if(!scope?.former||portalApplicationWritePending)return;
+const ready=formerRejoinReady;
+const current=()=>ready&&ready===formerRejoinReady&&portalApplicationWriteScope()?.former&&portalApplicationWriteScope()?.key===scope?.key;
+if(!current()||portalApplicationWritePending)return;
 const pending=portalApplicationWriteRecovery(scope).read();
 if(pending.entry)return checkPortalApplicationWrite();
 if(pending.blocked)return renderPortalApplicationWriteResult();
