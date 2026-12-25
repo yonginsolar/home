@@ -15588,6 +15588,8 @@ function renderDividendBatchSelectedPanel(batch) {
         ? `${batch.fiscal_year}년 · ${formatDividendExportDateValue(batch.period_start)} ~ ${formatDividendExportDateValue(batch.period_end)} · ${batch.capital_calculation_method ? dividendMethodLabel(batch.capital_calculation_method) + (batch.capital_share_unit_snapshot ? ' (1좌 ' + formatDividendExportMoney(batch.capital_share_unit_snapshot) + ')' : '') : '기존 회차 산출 기준'}`
         : '회차를 선택하면 총회 승인과 확정을 진행할 수 있습니다.';
     document.getElementById('dividendBatchSelectedStatus').innerText = batch?.status || '-';
+    document.getElementById('dividendBatchApproveButton').disabled = !['CALCULATED','REVIEW_READY','GENERAL_MEETING_APPROVED'].includes(batch?.status);
+    document.getElementById('dividendBatchFinalizeButton').disabled = !['GENERAL_MEETING_APPROVED','FINALIZED','PAYMENT_READY'].includes(batch?.status);
 
     const meetingDateEl = document.getElementById('dividendBatchMeetingDate');
     const paymentDueDateEl = document.getElementById('dividendBatchPaymentDueDate');
@@ -16113,12 +16115,32 @@ async function runDividendUsageCalculation(batchId) {
     });
 } // End of runDividendUsageCalculation
 
+async function handleDividendBasisChange(error, context, batch) {
+    const workflow = window.DividendWorkflow;
+    if (!workflow.current(context)) return true;
+    if (error.details !== 'DIVIDEND_APPROVED_BASIS_CHANGED') return false;
+    const same = () => getDividendManageSelectedBatch()?.updated_at === batch.updated_at;
+    if (!await workflow.confirmOnce('출자금 계산 기준이 달라져 확정할 수 없습니다. 이 회차를 ‘수정 필요’로 되돌릴까요?\n기존 승인 이력은 보존됩니다.', context, same)) return true;
+    showLoading(true);
+    try {
+        const result = await _supabase.rpc('return_dividend_for_recalculation', {
+            p_batch_id: batch.id, p_expected_updated_at: batch.updated_at
+        });
+        if (!workflow.current(context)) return true;
+        if (result.error) { myAlert(result.error.message, 'error'); return true; }
+        await fetchDividendManageBatches(false);
+        if (workflow.current(context)) myAlert('수정 필요로 되돌렸습니다. 출자계산 후 총회 승인 근거를 다시 확인해 주세요.');
+    } finally { showLoading(false); }
+    return true;
+}
+
 async function approveSelectedDividendBatch() {
     const workflow = window.DividendWorkflow;
     const context = workflow?.context('manage');
     if (!workflow?.current(context)) return;
     const batchId = requireDividendManageBatchId();
-    if (!batchId) return;
+    const batch = getDividendManageSelectedBatch();
+    if (!batchId || !batch?.updated_at) return;
 
     const minutesDocId = getDividendBatchFormValue('dividendBatchMinutesDocId');
     const meetingDate = getDividendBatchFormValue('dividendBatchMeetingDate');
@@ -16130,12 +16152,13 @@ async function approveSelectedDividendBatch() {
     if (!agenda) return myAlert('안건명을 입력해주세요.', 'warning');
 
     const submitted = {dividendBatchMinutesDocId:minutesDocId,dividendBatchMeetingDate:meetingDate,dividendBatchAgenda:agenda,dividendBatchResolutionResult:resolutionResult};
-    if (!await workflow.confirmOnce('선택한 배당 회차에 총회 승인 근거를 반영할까요?',context,() => Object.entries(submitted).every(([id,value]) => getDividendBatchFormValue(id) === value))) return;
+    if (!await workflow.confirmOnce('선택한 배당 회차에 총회 승인 근거를 반영할까요?',context,() => getDividendManageSelectedBatch()?.updated_at === batch.updated_at && Object.entries(submitted).every(([id,value]) => getDividendBatchFormValue(id) === value))) return;
     {
         const saveAttempt=workflow.saveStarted(context,batchId);
         if(!saveAttempt)return;
         showLoading(true);
-        const { error } = await _supabase.rpc('approve_dividend_batch_by_general_meeting', {
+        const { error } = await _supabase.rpc('review_dividend_batch_version', {
+            p_expected_updated_at: batch.updated_at, p_action: 'APPROVE',
             p_batch_id: batchId,
             p_minutes_doc_id: minutesDocId,
             p_general_meeting_date: meetingDate,
@@ -16146,7 +16169,10 @@ async function approveSelectedDividendBatch() {
 
         if (!error) workflow.saved(batchId,submitted,saveAttempt);
         if (!workflow.current(context)) return;
-        if (error) return myAlert('총회 승인 반영 실패: ' + error.message, 'error');
+        if (error) {
+            if (!await handleDividendBasisChange(error, context, batch)) myAlert('총회 승인 반영 실패: ' + error.message, 'error');
+            return;
+        }
         myAlert('총회 승인 근거가 반영되었습니다.');
         fetchDividendManageBatches(false);
     }
@@ -16157,35 +16183,37 @@ async function finalizeSelectedDividendBatch() {
     const context = workflow?.context('manage');
     if (!workflow?.current(context)) return;
     const batchId = requireDividendManageBatchId();
-    if (!batchId) return;
+    const batch = getDividendManageSelectedBatch();
+    if (!batchId || !batch?.updated_at) return;
 
     const paymentDueDate = getDividendBatchFormValue('dividendBatchPaymentDueDate');
     if (!paymentDueDate) return myAlert('지급예정일을 입력해주세요.', 'warning');
 
-    if (!await workflow.confirmOnce('선택한 배당 회차를 조합원 공개 상태로 확정할까요?',context,() => getDividendBatchFormValue('dividendBatchPaymentDueDate') === paymentDueDate)) return;
+    if (!await workflow.confirmOnce('선택한 배당 회차를 조합원 공개 상태로 확정할까요?',context,() => getDividendManageSelectedBatch()?.updated_at === batch.updated_at && getDividendBatchFormValue('dividendBatchPaymentDueDate') === paymentDueDate)) return;
     {
         const saveAttempt=workflow.saveStarted(context,batchId);
         if(!saveAttempt)return;
         showLoading(true);
-        const { data, error } = await _supabase.rpc('finalize_dividend_batch_with_payment_policy', {
+        const { data, error } = await _supabase.rpc('review_dividend_batch_version', {
+            p_expected_updated_at: batch.updated_at, p_action: 'FINALIZE',
             p_batch_id: batchId,
-            p_payment_due_date: paymentDueDate,
-            p_account_change_deadline: null
+            p_payment_due_date: paymentDueDate
         });
         if (error) {
             showLoading(false);
-            if (workflow.current(context)) myAlert('배당 확정 실패: ' + error.message, 'error');
+            if (!await handleDividendBasisChange(error, context, batch)) myAlert('배당 확정 실패: ' + error.message, 'error');
             return;
         }
         const heldCount = Number(data?.held_item_count || 0);
         workflow.saved(batchId,{dividendBatchPaymentDueDate:paymentDueDate},saveAttempt);
         const deadline = data?.account_change_deadline ? formatAdminMemberKstDateTime(data.account_change_deadline) : '지급예정일 전날 23:59';
-        const notificationResult = await dispatchDividendKakaoNotifications(batchId, 'dividend_finalized', false);
+        const notificationResult = Number(data?.notification_queued_count) > 0 && workflow.current(context)
+            ? await dispatchDividendKakaoNotifications(batchId, 'dividend_finalized', false) : null;
         showLoading(false);
         if (!workflow.current(context)) return;
         await fetchDividendManageBatches(false);
-        const notificationText = formatDividendNotificationDispatchResult(notificationResult);
-        const alertType = getDividendNotificationDispatchAlertType(notificationResult);
+        const notificationText = notificationResult ? formatDividendNotificationDispatchResult(notificationResult) : '';
+        const alertType = notificationResult ? getDividendNotificationDispatchAlertType(notificationResult) : 'success';
         myAlert(`배당 회차가 확정되었습니다.\n계좌 등록·변경 마감: ${deadline}${heldCount > 0 ? `\n계좌 미등록 지급보류: ${heldCount.toLocaleString('ko-KR')}명` : ''}\n${notificationText}`, alertType);
     }
 } // End of finalizeSelectedDividendBatch

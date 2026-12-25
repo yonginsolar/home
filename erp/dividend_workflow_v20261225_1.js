@@ -695,6 +695,8 @@
         const o = owner(), b = String(batch?.id || ''), id = key(o,b);
         const focus = document.activeElement, range = focus && typeof focus.selectionStart === 'number' ? [focus.selectionStart,focus.selectionEnd,focus.selectionDirection] : null;
         const previous = drafts.get(id);
+        // Rendering may synchronously checkpoint temporary empty field values.
+        displayed = null;
         originalPanel(batch);
         renderProgress('manage',batch);
         renderSettingsEdit(batch);
