@@ -13426,7 +13426,7 @@ async function prepareAccountingClosingReport(source, selection) {
 
     let asset={}, liab={}, equity={}, rev={}, exp={}, otherRev={};
     let tAsset=0, tLiab=0, tEquity=0, tRev=0, tExp=0, tOtherRev=0;
-    let capital = 0;
+    let capital = 0, openingRetained = 0;
     const taxAdjust = buildTaxAdjustmentSummary(reportPeriodData, { sparse: true });
     let surplus = { legal: 0, voluntary: 0, dividend: 0 };
     if (closingData) closingData.forEach(r => {
@@ -13442,6 +13442,7 @@ async function prepareAccountingClosingReport(source, selection) {
             equity[account] = (equity[account] || 0) + valCr;
             tEquity += valCr;
             if(account === '출자금') capital += valCr;
+            if(account === '이월이익잉여금' && r.Date < startDate) openingRetained += valCr;
         }
     });
 
@@ -13483,7 +13484,7 @@ async function prepareAccountingClosingReport(source, selection) {
     const totalLiabEquity = tLiab + tEquity + balanceSheetNetIncome;
     const taxBase = netIncome + taxAdjust.fines;
     const taxEstimate = buildClosingTaxEstimate(netIncome, taxAdjust.fines, 0, 0, 0, selYear);
-    const totalSurplus = netIncome;
+    const totalSurplus = openingRetained + netIncome;
     const totalAppropriation = surplus.legal + surplus.voluntary;
     const carriedForward = totalSurplus - totalAppropriation;
     const vatReceivable = asset['부가세대급금'] || 0;
@@ -13623,7 +13624,7 @@ async function prepareAccountingClosingReport(source, selection) {
         <table class="rpt-tbl mt-2">
             <tr><th class="bg-light">과목</th><th class="bg-light">금액</th></tr>
             <tr><td class="fw-bold">I. 처분전 이익잉여금</td><td class="rpt-amt fw-bold">${totalSurplus.toLocaleString()}</td></tr>
-            <tr><td class="rpt-indent">1. 전기이월 이익잉여금</td><td class="rpt-amt">0</td></tr>
+            <tr><td class="rpt-indent">1. 전기이월 이익잉여금</td><td class="rpt-amt">${openingRetained.toLocaleString()}</td></tr>
             <tr><td class="rpt-indent">2. 당기순이익</td><td class="rpt-amt">${netIncome.toLocaleString()}</td></tr>
 
             <tr><td class="fw-bold">II. 이익잉여금 처분액</td><td class="rpt-amt fw-bold">${totalAppropriation.toLocaleString()}</td></tr>

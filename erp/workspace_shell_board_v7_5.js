@@ -647,7 +647,8 @@
     // and document still have their own scoped server reads, never cached here.
     const screen=policy.fastRoute(entry.route,location.origin);
     if(!screen && (window.ExpoRuntimeBridge || window.ErpBoardFlow?.parse(entry.route)?.stage!=='approval'
-       || !access.employee || access.employee.is_active===false || access.employee.resign_date))return null;
+       || !access.employee || access.employee.is_active===false || (access.employee.resign_date
+          && access.employee.resign_date<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()))))return null;
     try { if(child.performance.getEntriesByType('navigation')[0]?.type==='reload')return null; }catch(_){return null;}
     const employee=screen==='mypage'||!access.employee ? null:access.employee;
     return structuredClone({runtime:access.runtime,employee,revision:sessionEpoch,actorId:userId,coopId:accessCoop});

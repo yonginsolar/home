@@ -2345,6 +2345,7 @@ let historySearchRequestSeq = 0;
 let historySearchActive = false;
 let historyResultKeyword = '', historyRecentPhase = 'idle', historySearchFailed = false;
 let delegationOutgoing = null;
+let delegationTargetIds = null;
 let delegationIncoming = [];
 let delegationIncomingMap = new Map();
 let delegatedApproverEmpIds = [];
@@ -12622,7 +12623,8 @@ function populateDelegationTargets() {
     const prev = select.value;
     select.innerHTML = '<option value="">선택하세요</option>';
     (Array.isArray(allUsers) ? allUsers : [])
-        .filter((u) => String(u?.emp_id || '') && String(u.emp_id) !== String(myInfo?.emp_id || ''))
+        .filter((u) => String(u?.emp_id || '') && String(u.emp_id) !== String(myInfo?.emp_id || '')
+            && (!delegationTargetIds || delegationTargetIds.has(String(u.emp_id))))
         .forEach((u) => {
             const option = document.createElement('option');
             option.value = u.emp_id;
@@ -12830,6 +12832,7 @@ async function readApprovalDelegationContext() {
         loaded=true;
         delegationInboxRetry='';
         const payload=data;
+        delegationTargetIds = Array.isArray(payload.delegate_candidates) ? new Set(payload.delegate_candidates.map(String)) : null;
         delegationOutgoing = payload?.outgoing || null;
         delegationIncoming = Array.isArray(payload?.incoming) ? payload.incoming : [];
         delegationIncomingMap = new Map(
@@ -13308,7 +13311,7 @@ window.onload = async function() {
         approvalFormReadInvalidated = true;
         delegationOpened=null;delegationReview=null;delegationLoadId++;
         delegationFlight=null;delegationInboxRetry='';
-        delegationIncoming=[];delegationOutgoing=null;delegationIncomingMap.clear();delegatedApproverEmpIds=[];
+        delegationIncoming=[];delegationOutgoing=null;delegationTargetIds=null;delegationIncomingMap.clear();delegatedApproverEmpIds=[];
         todoCache=[];pendingSubmissionCache=[];approvalBootstrapSummary=null;
         const banner=document.getElementById('delegateBanner');
         banner?.replaceChildren();banner?.classList.add('hidden');

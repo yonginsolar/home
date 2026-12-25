@@ -1587,6 +1587,10 @@ function updateLoginGuardHint(text) {
     hintEl.style.display = 'block';
 }
 
+function erpEmploymentEnded(employee) {
+    const date = String(employee?.resign_date || '').trim();
+    return !!date && date < new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+}
 function isWithinRetiredAccessWindow(resignDate) {
     const raw = String(resignDate || '').trim();
     if (!raw) return false;
@@ -1599,7 +1603,7 @@ function isWithinRetiredAccessWindow(resignDate) {
 }
 
 function isRetiredGraceUser(user) {
-    return !!String(user?.resign_date || '').trim() && isWithinRetiredAccessWindow(user?.resign_date);
+    return erpEmploymentEnded(user) && isWithinRetiredAccessWindow(user?.resign_date);
 }
 
 function applyMagicLinkCooldown() {
@@ -1972,7 +1976,7 @@ async function loadVerifiedUserInfo(user, current) {
     }
     const sharedEmployee=window.ErpRuntimeGuard.workspaceContext(authUserId)?.employee;
     let boot=null;
-    if (sharedEmployee?.coop_id && sharedEmployee.is_active!==false && !sharedEmployee.resign_date) {
+    if (sharedEmployee?.coop_id && sharedEmployee.is_active!==false && !erpEmploymentEnded(sharedEmployee)) {
         const response=await readErpEntry(signal => erpEntryRpc('erp_get_home_boot_context',undefined,signal));
         if (!current()) return;
         if (response.error) {
@@ -2059,7 +2063,7 @@ async function loadVerifiedUserInfo(user, current) {
         showScreen('loginForm');
         return;
     }
-    if (data && String(data.resign_date || '').trim()) {
+    if (erpEmploymentEnded(data)) {
         if (!isWithinRetiredAccessWindow(data.resign_date)) {
             console.error("접근 권한 없음: 퇴사 후 보관 기간이 지난 계정입니다.");
             showAlert("접근 권한 없음\n퇴사 후 증명서 열람 가능 기간이 지났습니다.\n관리자에게 확인해 주세요.");

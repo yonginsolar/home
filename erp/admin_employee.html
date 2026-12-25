@@ -559,7 +559,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
   <div id="salaryAlertBox" class="mb-3 d-none"></div>
 
   <div class="alert alert-info d-flex justify-content-between align-items-center py-2 mb-3">
-    <span class="small">📢 연봉 기준 <strong>자동 계산</strong> (귀속월 기준)</span>
+    <span class="small" id="salaryCalculationMode">귀속월 급여</span>
     <span class="badge bg-secondary" id="salaryStatusBadge">조회 중...</span>
   </div>
 
@@ -567,7 +567,7 @@ Change: 2026-12-15 - 퇴직급여 제도·산정·지출결의 연결.
     <div class="row g-2 align-items-end">
       <div class="col-12">
         <label class="small fw-bold text-primary" for="payTotalFixed">💰 월 고정 지급액 (상여 별도)</label>
-        <input data-number-group type="number" id="payTotalFixed" class="form-control fw-bold fs-5 bg-white" oninput="recalcSalaryComponents()">
+        <input data-number-group="won" type="number" id="payTotalFixed" class="form-control fw-bold fs-5 bg-white" oninput="recalcSalaryComponents()">
         <div class="form-text x-small">이 금액을 기준으로 기본급과 수당을 나눕니다.</div>
       </div>
     </div>
@@ -1177,6 +1177,7 @@ const formatAdminEmployeeKstDate = (value, fallback = '') => {
     if (Number.isNaN(d.getTime())) return fallback;
     return new Intl.DateTimeFormat('sv-SE', { timeZone: KST_TZ_ADMIN_EMP, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 };
+const employeeWorkEnded = (date, now = new Date()) => !!date && date < formatAdminEmployeeKstDate(now);
 const formatAdminEmployeeKstMonth = (value = new Date()) => {
     const d = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(d.getTime())) return '';
@@ -3084,7 +3085,7 @@ async function renderOrgChart() {
             return;
         }
     }
-    employees = employees.filter(emp => !emp?.resign_date);
+    employees = employees.filter(emp => !employeeWorkEnded(emp?.resign_date));
     const nodes = buildOrgChartNodes();
     if (nodes.length === 0 && employees.length === 0) {
         bodyEl.innerHTML = '<div class="text-center text-muted py-4">표시할 부서 또는 직원이 없습니다.</div>';
@@ -3366,7 +3367,7 @@ function buildWorkforceLiteApprovalSettingsMarkup() {
 function buildApprovalLineEmployeeOptionsHtml(selectedEmpId = '') {
     const selected = String(selectedEmpId || '').trim();
     const activeEmployees = (Array.isArray(employeeCache) ? employeeCache : [])
-        .filter((item) => !item?.resign_date)
+        .filter((item) => !employeeWorkEnded(item?.resign_date))
         .slice()
         .sort((a, b) => {
             const aLevel = Number(a?.auth_level);
@@ -5689,7 +5690,7 @@ function applyEmployeeRosterFilter() {
     document.getElementById('employeeRosterCount').textContent = `직원 ${visible.toLocaleString('ko-KR')}명 · 전체 ${rows.length.toLocaleString('ko-KR')}명`;
 }
 function updateEmployeeRosterRowStatus(row, resignDate, now = new Date()) {
-    const resigned = !!resignDate;
+    const resigned = employeeWorkEnded(resignDate, now);
     const threshold = new Date(now);
     threshold.setFullYear(threshold.getFullYear() - 3);
     const expired = resigned && new Date(resignDate) <= threshold;
@@ -8588,7 +8589,7 @@ function runEmployeeDocumentOperation(handler, kind, context, task) {
 
 async function reqDeletePermanent() {
     const context = captureEmployeeDocumentContext({track:true});
-    if (!context.isCurrent() || isEmployeeDetailSaving() || !context.resignDate) {context.release(); return;}
+    if (!context.isCurrent() || isEmployeeDetailSaving() || !employeeWorkEnded(context.resignDate)) {context.release(); return;}
     const prior = reqDeletePermanent.operations?.get(context.owner + '|' + context.empId);
     if (prior && prior.state !== 'rejected') {context.release(); return showAlert(employeeDocumentOperationMessage(prior));}
     if (hasUnsavedEmployeeDetail()) {context.release(); return showAlert('작성 중인 내용을 저장하거나 버린 뒤 삭제해 주세요.');}
@@ -8677,13 +8678,14 @@ document.getElementById('detailModal').addEventListener('hidden.bs.modal',resetR
 function renderEmployeeResignationActions() {
     const employment = document.getElementById('employeeDetailEmploymentStatus');
     if (employment) {
-        employment.className = currentEmpResignDate ? 'badge bg-secondary' : 'badge bg-success';
-        employment.textContent = currentEmpResignDate ? '퇴사' : '재직';
+        const ended = employeeWorkEnded(currentEmpResignDate);
+        employment.className = ended ? 'badge bg-secondary' : 'badge bg-success';
+        employment.textContent = ended ? '퇴사' : '재직';
     }
     const area = document.getElementById('btnResignArea');
     if (!area) return;
     area.innerHTML = currentEmpResignDate
-        ? '<button class="btn btn-sm btn-warning" onclick="cancelResign()">↩️ 퇴사 취소</button><button class="btn btn-sm btn-danger ms-2" onclick="reqDeletePermanent()">🗑️ 삭제</button>'
+        ? '<button class="btn btn-sm btn-warning" onclick="cancelResign()">↩️ 퇴사 취소</button>' + (employeeWorkEnded(currentEmpResignDate) ? '<button class="btn btn-sm btn-danger ms-2" onclick="reqDeletePermanent()">🗑️ 삭제</button>' : '')
         : '<button class="btn btn-sm btn-outline-danger" onclick="doResign()">⛔ 퇴사 처리</button>';
 }
 function captureEmployeeResignationContext() {
@@ -8721,6 +8723,8 @@ async function saveEmployeeResignation(context,date) {
             || data.resign_date !== date) throw new Error('EMPLOYEE_RESIGNATION_NOT_CONFIRMED');
         resetRetirement();
         currentEmpResignDate = date;
+        hrPermissionTargetIsCurrent = employeeCache.some(row => String(row.emp_id) === context.empId && row.is_active !== false) && !employeeWorkEnded(date);
+        updateEmployeePermissionTarget();
         employeeCache.filter(row => String(row.emp_id) === context.empId).forEach(row => {row.resign_date = date;});
         document.querySelectorAll('[data-employee-row]').forEach(row => {
             if (row.dataset.employeeRow !== context.empId) return;
@@ -8965,7 +8969,12 @@ async function loadSalaryData({readContext} = {}) {
         if(!isCurrent()||!draftUntouched())return false;
         contractBasis=basis;
         contractDefaults=ContractPayroll.defaults(basis);
-        previousMeal=!saved&&!contractDefaults.linked?getAdminEmployeePreviousMonthMeal(prior,month):{found:false,amount:0};
+        if (!saved && (basis?.manual_after_resignation ||
+            (currentEmpResignDate && currentEmpResignDate < getAdminEmployeeMonthDateRange(month)?.endIso))) {
+            contractDefaults = {...contractDefaults, manualResignation:true, manual:true, units:null,
+                total:'', meal:0, position:0, other:0, car:0, child:0};
+        }
+        previousMeal=!saved&&!contractDefaults.manualResignation&&!contractDefaults.linked?getAdminEmployeePreviousMonthMeal(prior,month):{found:false,amount:0};
         recentWorkDescription=getAdminEmployeeRecentWorkDescription(prior);
         supportMap=support;
         adjustedSalary=saved&&supportModule?supportModule.adjustSalaryRow({...saved,year_month:month},supportMap):saved;
@@ -8995,6 +9004,7 @@ async function loadSalaryData({readContext} = {}) {
             </div>`;
         alertBox.classList.remove("d-none");
     }
+    document.getElementById('salaryCalculationMode').textContent = saved ? '확정 급여' : contractDefaults.manualResignation ? '퇴사 정산·소급 지급' : contractDefaults.linked ? '근로계약 기준' : '연봉 기준 자동 계산 (귀속월 기준)';
     currentPayrollContractContext = {basis:contractBasis,defaults:contractDefaults,saved:!!saved,savedRow:saved,empId:String(empId),month,owner};
     ContractPayroll.render(document.getElementById('salaryContractBasis'),contractBasis,!!saved);
     document.getElementById('salaryContractReviewBox').hidden = !!saved || !contractDefaults.linked;
@@ -9047,7 +9057,7 @@ async function loadSalaryData({readContext} = {}) {
         currentSalaryDataForPrint = adjustedSalary;
     } else {
         // [데이터 없음] -> 신규 등록 모드
-        const monthlyTotal = contractDefaults.linked ? (contractDefaults.total ?? '') : Math.floor(currentAnnualSalary / 12);
+        const monthlyTotal = contractDefaults.manualResignation ? '' : contractDefaults.linked ? (contractDefaults.total ?? '') : Math.floor(currentAnnualSalary / 12);
         document.getElementById("payTotalFixed").value = monthlyTotal;
         document.getElementById("payMeal").value = contractDefaults.linked ? (contractDefaults.meal || 0) : previousMeal.found ? previousMeal.amount : 0;
         document.getElementById('payPosition').value = contractDefaults.position || 0;
@@ -9064,7 +9074,15 @@ async function loadSalaryData({readContext} = {}) {
             existing: false
         });
 
-        badge.innerText = "미저장 (자동계산)";
+        badge.innerText = contractDefaults.manualResignation ? '미저장 (직접 입력)' : "미저장 (자동계산)";
+        if (contractDefaults.manualResignation) {
+            const box = document.getElementById('salaryContractBasis');
+            if (!contractDefaults.linked) box.replaceChildren();
+            const note = document.createElement('div');
+            note.className = 'fw-bold';
+            note.textContent = '퇴사 정산·소급 지급액을 확인해 직접 입력해 주세요.';
+            box.prepend(note);
+        }
         badge.className = "badge bg-secondary";
         workDescriptionInput.value = contractDefaults.terms?.duties || recentWorkDescription;
         const directWorkTime = !workMetaDefaultsAvailable || (contractDefaults.linked && (!contractDefaults.dailyHours || Number(contractDefaults.terms?.work_days_per_week) !== 5));
@@ -9119,7 +9137,7 @@ async function deleteSalary() {
     // 안전장치: 모달로 확인
     showConfirm(
         "🗑️ 급여 내역 삭제",
-        `<strong>${month}</strong>월 급여 데이터를 정말 삭제하시겠습니까?<br><span class="text-danger small">삭제 후에는 자동 계산 상태로 돌아갑니다.</span>`,
+        `<strong>${month}</strong>월 급여 데이터를 정말 삭제하시겠습니까?<br><span class="text-danger small">삭제 후에는 미저장 상태로 돌아갑니다.</span>`,
         async function() {
             if (isEmployeeDetailSaving() || String(selectedEmpId)!==String(currentEmpId) || revision!==employeeDetailRevision
                 || owner!==getHrSettingsOwner() || context!==currentPayrollContractContext || !canUseEmployeeSalaryMonth(month))
@@ -9238,6 +9256,9 @@ function salaryMoneyInputSignature() {
 }
 
 function salaryPaymentInputs() {
+    if (currentPayrollContractContext?.defaults.manualResignation && !document.getElementById('payTotalFixed').value.trim()) {
+        throw new Error('퇴사 정산·소급 지급액을 입력해 주세요.');
+    }
     const read = id => Number(ERPNumberInput.raw(document.getElementById(id).value));
     const fixed = read('payTotalFixed'), bonus = read('payBonus');
     const values = {pay_meal:read('payMeal'),pay_car:read('payCar'),pay_child:read('payChild'),pay_position:read('payPosition'),pay_service:read('payOtherFixed'),pay_overtime:read('payOvertime')};
@@ -9724,6 +9745,7 @@ async function persistSalary() {
     const isSavedTargetCurrent = () => savedEmpId === currentEmpId && savedRevision === employeeDetailRevision
         && savedOwner === getHrSettingsOwner() && contractContext === currentPayrollContractContext && canUseEmployeeSalaryMonth(month);
     if (!contractContext || contractContext.owner !== savedOwner || contractContext.empId !== String(savedEmpId) || contractContext.month !== month) return showAlert('급여와 계약 기준을 다시 조회해 주세요.');
+    // salaryPaymentInputs checks manual entry before confirmation and before sending.
     if (!contractContext.saved && contractContext.defaults.linked && !document.getElementById('salaryContractReviewed').checked) return showAlert('계약 조건과 이번 달 지급액·근로시간을 확인해 주세요.');
     if (!contractContext.saved && contractContext.defaults.linked && ['workDays','workHours','payTotalFixed'].some(id=>document.getElementById(id).value==='')) return showAlert('지급액과 근로일수·근로시간을 입력해 주세요.');
 
@@ -10043,7 +10065,7 @@ function getBulkLeaveDepartmentLabel(departmentKey) {
 function getBulkLeaveEligibleEmployees() {
     const source = Array.isArray(employeeCache) ? employeeCache : [];
     return source
-        .filter((employee) => employee && String(employee.emp_id || '').trim() && !employee.resign_date)
+        .filter((employee) => employee && String(employee.emp_id || '').trim() && !employeeWorkEnded(employee.resign_date))
         .slice()
         .sort(compareEmployeesByDisplayNo);
 } // End of getBulkLeaveEligibleEmployees
@@ -10585,7 +10607,8 @@ async function reqIssueCert() {
     const hireDate = document.getElementById('viewHireDate').innerText;
     const address = document.getElementById('viewAddress').innerText;
     const companyProfile = {...buildAdminEmployeeCompanyPrintProfile()};
-    const certType = context.resignDate ? '경력증명서' : '재직증명서';
+    const employmentEnd = employeeWorkEnded(context.resignDate) ? context.resignDate : null;
+    const certType = employmentEnd ? '경력증명서' : '재직증명서';
     const protectedPreview = certType === '재직증명서';
     const prior = reqIssueCert.operations?.get(context.owner + '|' + context.empId);
     const preview = protectedPreview && (!prior || prior.state === 'rejected') ? window.EmployeeCertificatePrint?.open() : null;
@@ -10634,17 +10657,17 @@ async function reqIssueCert() {
         if (!current()) return true;
         let tenure = '-';
         if (hireDate && hireDate !== '-') {
-            const diff = (context.resignDate ? new Date(context.resignDate) : new Date()) - new Date(hireDate);
+            const diff = (employmentEnd ? new Date(employmentEnd) : new Date()) - new Date(hireDate);
             const years = Math.floor(diff / (1000*60*60*24*365));
             const months = Math.floor((diff % (1000*60*60*24*365)) / (1000*60*60*24*30));
-            tenure = `${hireDate}~${context.resignDate || '현재'} (${years}년 ${months}개월)`;
+            tenure = `${hireDate}~${employmentEnd || '현재'} (${years}년 ${months}개월)`;
         }
         entry.state = 'done';
         const printed = window.EmployeeCertificatePrint.print(PrintService,{
             docNum:newCert.cert_num,name:context.empName,birth:birthDate || '미등록',
             dept:employee.department || '',pos:employee.position || '',address,tenure,purpose,
             today:new Date().toLocaleDateString('ko-KR',{timeZone:KST_TZ_ADMIN_EMP,year:'numeric',month:'long',day:'numeric'}),
-            certTitle:certType,employmentStatement:context.resignDate ? '위와 같이 근무하였음을 증명합니다.' : '위와 같이 재직하고 있음을 증명합니다.',
+            certTitle:certType,employmentStatement:employmentEnd ? '위와 같이 근무하였음을 증명합니다.' : '위와 같이 재직하고 있음을 증명합니다.',
             chairman:companyProfile.chairmanName,compName:companyProfile.companyName,bizNum:companyProfile.bizNum,compAddr:companyProfile.address,
             contact:companyProfile.contact,logo:companyProfile.logoUrl,seal:protectedPreview ? '' : companyProfile.sealUrl,siteUrl:''
         },preview);
@@ -10768,7 +10791,7 @@ function findSalaryApprovalLineEntryByPosition(approvalLine, keyword) {
 function buildSalaryLedgerApprovalBoxEntries(approvalDoc, companyProfile) {
     if (!approvalDoc || !isCompletedSalaryApprovalStatus(approvalDoc.status)) return [];
     const approvalLine = Array.isArray(approvalDoc.approval_line) ? approvalDoc.approval_line : [];
-    const secretaryEmp = (Array.isArray(employeeCache) ? employeeCache : []).find((emp) => String(emp?.position || '').includes('사무국장') && !emp?.resign_date) || null;
+    const secretaryEmp = (Array.isArray(employeeCache) ? employeeCache : []).find((emp) => String(emp?.position || '').includes('사무국장') && !employeeWorkEnded(emp?.resign_date)) || null;
     const secretaryLine = findSalaryApprovalLineEntryByPosition(approvalLine, '사무국장');
     const chairmanLine = findSalaryApprovalLineEntryByPosition(approvalLine, '이사장');
     const drafterName = String(approvalDoc.drafter_name || myInfo?.emp_name || '').trim();

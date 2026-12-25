@@ -532,7 +532,7 @@ function parseMypageAmount(value){
 const amount=Number(String(value??0).replace(/,/g,''));
 return Number.isFinite(amount)?amount:0;
 } // End of parseMypageAmount
-function isMypageRetiredEmployee(){return !!String(myInfo?.resign_date||'').trim()}
+function isMypageRetiredEmployee(){return !!myInfo?.resign_date && myInfo.resign_date < formatMypageKstDate(new Date())}
 function getMypageCertificateMeta(){
 const retired=isMypageRetiredEmployee();
 return retired
@@ -2206,7 +2206,7 @@ function renderMypageIdentity(){
     document.getElementById("dspRank").innerText = myInfo.position || '—';
     document.getElementById("dspDept").innerText = myInfo.department || '—';
     document.getElementById("dspJoin").innerText = myInfo.hire_date || '-';
-    renderMypageJoinDays(myInfo.hire_date,myInfo.resign_date);
+    renderMypageJoinDays(myInfo.hire_date,isMypageRetiredEmployee()?myInfo.resign_date:null);
 }
 function renderMypageProfileFields(){
     document.getElementById("myName").value = myInfo.emp_name || '';
