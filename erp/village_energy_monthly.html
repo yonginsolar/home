@@ -131,8 +131,8 @@
       $('newButton').classList.toggle('d-none',!currentId);
     }
     function entryValues(row) {
-      const today=new Date();
-      return {plantId:row?.plant_id||plants[0]?.id||'',monthStart:row?.month_start?.slice(0,7)||`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}`,
+      const month=row?.month_start?.slice(0,7)||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(new Date());
+      return {plantId:row?.plant_id||plants[0]?.id||'',monthStart:month,
         generationKwh:row?.generation_kwh??'',smpAmount:row?.smp_amount??'',recAmount:row?.rec_amount??'',otherAmount:row?.other_amount??'',note:row?.note||'',settlementConfirmed:!!row?.settlement_confirmed};
     }
     function mountEntryDraft(row=null) {

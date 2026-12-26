@@ -916,6 +916,10 @@
     function setLoadingState(buttonId, isLoading, label) {
         const button = document.getElementById(buttonId);
         if (!button) return;
+        if (button.closest('#coopManageModal') && selectedCoop?.saving) {
+          if(isLoading)selectedCoop.saving.add(buttonId);
+          else selectedCoop.saving.delete(buttonId);
+        }
         if (!button.dataset.originalLabel) button.dataset.originalLabel = button.textContent;
         button.disabled = isLoading;
         button.textContent = isLoading ? (label || '처리 중...') : button.dataset.originalLabel;
@@ -1451,11 +1455,17 @@
       const matches=([input,value])=>input.isConnected&&platformEditValue(input)===value;
       return {current,unchanged:()=>current()&&fields.every(matches),checkpoint(){
         if(!current())return;
-        for(const pair of fields)if(matches(pair)){
-          const [input]=pair;
-          window.ErpWorkspaceResume?.checkpoint?.(input);
-          if(input.type==='checkbox') input.defaultChecked=input.checked;
-          if(input.tagName==='SELECT') for(const option of input.options)option.defaultSelected=option.selected;
+        for(const pair of fields){
+          const [input,sent]=pair;
+          if(!input.isConnected)continue;
+          // The saved baseline is the value sent, not a subsequent edit.
+          if(matches(pair))window.ErpWorkspaceResume?.checkpoint?.(input);
+          const live=platformEditValue(input);
+          if(input.type==='checkbox'){input.defaultChecked=sent;input.checked=live;}
+          if(input.tagName==='SELECT'){
+            for(const option of input.options)option.defaultSelected=option.value===sent;
+            input.value=live;
+          }
         }
       }};
     }
@@ -1630,7 +1640,9 @@
 
     function openManageModal(coopId) {
       const row = coopRows.find((item) => String(item.coop_id) === String(coopId));
+      for(const id of selectedCoop?.saving||[])setLoadingState(id,false);
       selectedCoop = {
+        saving: new Set(),
         coop_id: coopId,
         coop_name: row?.coop_name || '-',
         is_active: row?.is_active === true,
@@ -1647,8 +1659,10 @@
       document.getElementById('manageDomainPreview').textContent = '-';
       document.getElementById('manageDomainTableWrap').innerHTML = '<div class="empty-box">도메인 정보를 불러오는 중입니다.</div>';
       document.getElementById('manageModuleGrid').innerHTML = '<div class="empty-box">모듈 정보를 불러오는 중입니다.</div>';
-      document.getElementById('manageAdminSelect').innerHTML = '<option>불러오는 중...</option>';
+      document.getElementById('manageAdminSelect').innerHTML = '<option value="">불러오는 중...</option>';
       document.getElementById('manageAdminRoster').innerHTML = '<div class="empty-box">관리자 목록을 불러오는 중입니다.</div>';
+      selectedCoopDomainRoutes = [];
+      syncManageSaveButtons();
       document.getElementById('manageNotificationRoster').innerHTML = '<div class="empty-box">알림 담당자 설정을 불러오는 중입니다.</div>';
       selectedCoopModuleAdminOptions = [];
       selectedCoopNotificationSettings = { categories: [], employees: [] };
@@ -1684,42 +1698,67 @@
       return `<span class="badge-soft ${cls}">${escapeHtml(getProfileLabel(value))}</span>`;
     }
 
+    function syncManageSaveButtons(){
+      document.getElementById('btnSavePrimaryAdmin').disabled=!document.getElementById('manageAdminSelect').value;
+      document.getElementById('btnSaveModules').disabled=!document.querySelector('#manageModuleGrid .module-toggle');
+      // Partial refreshes can recreate buttons while a different save is pending.
+      for(const id of selectedCoop?.saving||[])setLoadingState(id,true,'저장 중...');
+    }
     async function loadManageModalData(showNotice, sections=['modules','admin','domains','roster','notifications']) {
-      if (!selectedCoop || !selectedCoop.coop_id) return;
+      if (!selectedCoop?.coop_id) return false;
       const owner=selectedCoop, revision=platformReadRevision;
       const current=()=>owner===selectedCoop&&revision===platformReadRevision;
-      if (showNotice) setManageStatus('설정 정보를 새로 불러왔습니다.', 'alert-secondary');
-      try {
-        const names={modules:'platform_list_coop_modules',admin:'platform_list_coop_admin_candidates',domains:'platform_list_coop_domain_routes',
-          roster:'platform_list_coop_module_admin_options',notifications:'platform_list_coop_notification_assignments'};
-        const results=await Promise.all(sections.map(async key=>{
+      const names={modules:'platform_list_coop_modules',admin:'platform_list_coop_admin_candidates',domains:'platform_list_coop_domain_routes',
+        roster:'platform_list_coop_module_admin_options',notifications:'platform_list_coop_notification_assignments'};
+      const ticket={}, latest=owner.readTickets??={};
+      const results=await Promise.all(sections.map(async key=>{
+        latest[key]=ticket;
+        try{
           const {data,error}=await _supabase.rpc(names[key],{p_coop_id:owner.coop_id});
-          if(error)throw error;
-          return [key,data];
-        }));
-        if(!current())return;
-        const rows=data=>Array.isArray(data)?data:[];
-        for(const [key,data] of results){
-          if(key==='admin')renderAdminCandidates(rows(data));
-          if(key==='domains')renderDomainRoutes(rows(data));
-          if(key==='modules'){
-            renderPlatformInputs('manageModuleGrid',()=>renderModuleGrid(rows(data)));
-            renderModuleBillingSummary();
+          const valid=key==='notifications'?Array.isArray(data?.employees)&&Array.isArray(data?.categories):Array.isArray(data);
+          return [key,!error&&valid?data:null];
+        }catch{return [key,null];}
+      }));
+      if(!current())return false;
+      const fresh=results.filter(([key])=>latest[key]===ticket);
+      const failed=[];
+      const labels={modules:'모듈',admin:'직원',domains:'도메인',roster:'관리자 권한',notifications:'알림 담당자'};
+      const areas={modules:'manageModuleGrid',admin:'manageAdminSelect',domains:'manageDomainTableWrap',roster:'manageAdminRoster',notifications:'manageNotificationRoster'};
+      // Render the saved assignments, not a previous response or the unsaved checkboxes.
+      const roster=fresh.find(([key])=>key==='roster');
+      if(roster)selectedCoopModuleAdminOptions=roster[1];
+      for(const [key,data] of fresh){
+        if(data===null){
+          failed.push(labels[key]);
+          const area=document.getElementById(areas[key]);
+          if(key==='admin'){
+            if(!area.value)area.innerHTML='<option value="">직원 조회 실패</option>';
+          }else if(!area.querySelector('input,button')){
+            area.innerHTML='<div class="empty-box">조회하지 못했습니다.</div>';
           }
-          if(key==='roster'){
-            selectedCoopModuleAdminOptions=rows(data);
-            renderPlatformInputs('manageAdminRoster',renderAdminRoster);
-          }
-          if(key==='notifications'){
-            selectedCoopNotificationSettings=data&&typeof data==='object'?data:{categories:[],employees:[]};
-            renderPlatformInputs('manageNotificationRoster',renderNotificationRoster);
-          }
+          continue;
         }
-      } catch (err) {
-        if(!current())return;
-        console.error('loadManageModalData failed:', err);
-        setManageStatus(`조합 설정 조회 실패: ${err.message}`, 'alert-danger');
+        if(key==='admin')renderAdminCandidates(data);
+        if(key==='domains')renderDomainRoutes(data);
+        if(key==='modules'){
+          renderPlatformInputs('manageModuleGrid',()=>renderModuleGrid(data));
+          renderModuleBillingSummary();
+        }
+        if(key==='roster')renderPlatformInputs('manageAdminRoster',renderAdminRoster);
+        if(key==='notifications'){
+          selectedCoopNotificationSettings=data;
+          renderPlatformInputs('manageNotificationRoster',renderNotificationRoster);
+        }
       }
+      if(roster&&!fresh.some(([key,data])=>key==='modules'&&data)){
+        for(const panel of document.querySelectorAll('#manageModuleGrid [data-admin-panel]')){
+          panel.outerHTML=renderModuleAdminControl(panel.dataset.adminPanel);
+        }
+      }
+      syncManageSaveButtons();
+      if(failed.length)setManageStatus(failed.join(', ')+' 조회 실패. 새로고침해 주세요.','alert-danger');
+      else if(showNotice&&fresh.length===sections.length)setManageStatus('설정 정보를 새로 불러왔습니다.','alert-secondary');
+      return !failed.length&&fresh.length===sections.length;
     }
 
     function syncManageDomainPreview() {
@@ -1832,10 +1871,11 @@
         setManageStatus(`도메인 매핑을 저장했습니다: ${data.hostname}`, 'alert-success');
         await loadManageModalData(false,['domains']);
       } catch (err) {
+        if(!edit.current())return;
         console.error('saveCoopDomainRoute failed:', err);
         setManageStatus(`도메인 매핑 저장 실패: ${err.message}`, 'alert-danger');
       } finally {
-        setLoadingState('btnSaveDomainRoute', false, '저장 중...');
+        if(edit.current())setLoadingState('btnSaveDomainRoute', false, '저장 중...');
       }
     } // End of saveCoopDomainRoute
 
@@ -1856,6 +1896,7 @@
         setManageStatus(`기본 도메인을 ${route.hostname}로 변경했습니다.`, 'alert-success');
         await loadManageModalData(false,['domains']);
       } catch (err) {
+        if(owner!==selectedCoop||revision!==platformReadRevision)return;
         console.error('promoteCoopDomainRoute failed:', err);
         setManageStatus(`기본 도메인 변경 실패: ${err.message}`, 'alert-danger');
       }
@@ -1878,6 +1919,7 @@
         setManageStatus(`도메인 상태를 ${nextActive === true ? '활성' : '비활성'}으로 저장했습니다.`, 'alert-success');
         await loadManageModalData(false,['domains']);
       } catch (err) {
+        if(owner!==selectedCoop||revision!==platformReadRevision)return;
         console.error('toggleCoopDomainRouteActive failed:', err);
         setManageStatus(`도메인 상태 저장 실패: ${err.message}`, 'alert-danger');
       }
@@ -1899,6 +1941,7 @@
         setManageStatus(`도메인 매핑을 삭제했습니다: ${route.hostname}`, 'alert-success');
         await loadManageModalData(false,['domains']);
       } catch (err) {
+        if(!edit.current())return;
         console.error('deleteCoopDomainRoute failed:', err);
         setManageStatus(`도메인 삭제 실패: ${err.message}`, 'alert-danger');
       }
@@ -1951,7 +1994,7 @@
       if (String(selectedCoop?.runtime_profile || '') !== 'site_member') return '';
       if (!['member_admin', 'site_admin'].includes(moduleKey)) return '';
 
-      const assignedAdmins = selectedCoopModuleAdminOptions.filter((row) => (
+      const assignedAdmins = (selectedCoopModuleAdminOptions||[]).filter((row) => (
         Array.isArray(row?.assigned_modules) && row.assigned_modules.includes(moduleKey)
       ));
       const label = moduleKey === 'member_admin' ? '조합원 관리 권한' : '홈페이지 관리 권한';
@@ -1961,9 +2004,9 @@
       });
 
       return `
-        <div class="module-admin-panel">
+        <div class="module-admin-panel" data-admin-panel="${escapeHtml(moduleKey)}">
           <div class="muted-label">${escapeHtml(label)}을 가진 관리자</div>
-          <div class="fw-bold mt-1">${escapeHtml(names.join(', ') || '지정된 관리자 없음')}</div>
+          <div class="fw-bold mt-1">${escapeHtml(selectedCoopModuleAdminOptions ? names.join(', ') || '지정된 관리자 없음' : '관리자 조회 실패')}</div>
           <div class="form-hint mt-2">여러 명을 지정할 수 있습니다. 위 관리자 관리 목록에서 사람별 권한을 변경합니다.</div>
         </div>
       `;
@@ -1993,16 +2036,17 @@
         return;
       }
 
-      wrap.innerHTML = employees.map((employee, employeeIndex) => {
+      wrap.innerHTML = employees.map(employee => {
         const empId = String(employee?.emp_id || '').trim();
         const assigned = new Set(Array.isArray(employee?.assigned_notifications) ? employee.assigned_notifications : []);
         const linked = employee?.telegram_linked === true;
         const roleLabel = employee?.role === 'admin_all'
           ? '대표 관리자'
           : (employee?.role === 'admin' ? '관리자' : '직원');
-        const controls = categories.map((category, categoryIndex) => {
+        const controls = categories.map(category => {
           const key = String(category?.notification_key || '').trim();
-          const inputId = `platformNotification-${employeeIndex}-${categoryIndex}`;
+          // Keep drafts and labels tied to the employee and task, even after reordering.
+          const inputId = `platformNotification-${encodeURIComponent(empId)}:${encodeURIComponent(key)}`;
           return `
             <div class="form-check mb-2">
               <input class="form-check-input" type="checkbox" id="${inputId}" data-platform-notification-key="${escapeHtml(key)}" ${assigned.has(key) ? 'checked' : ''}>
@@ -2025,14 +2069,14 @@
             <div class="flex-grow-1 w-100">
               ${controls}
               <div class="d-flex justify-content-end mt-2">
-                <button class="btn btn-outline-primary btn-sm" type="button" id="btnSaveNotification-${employeeIndex}" onclick="savePlatformEmployeeNotifications('${escapeJsString(empId)}', ${employeeIndex})">알림 담당 저장</button>
+                <button class="btn btn-outline-primary btn-sm" type="button" id="btnSaveNotification-${escapeHtml(empId)}" onclick="savePlatformEmployeeNotifications('${escapeJsString(empId)}')">알림 담당 저장</button>
               </div>
             </div>
           </div>`;
       }).join('');
     }
 
-    async function savePlatformEmployeeNotifications(empId, employeeIndex) {
+    async function savePlatformEmployeeNotifications(empId) {
       if (!selectedCoop?.coop_id) return;
       const safeEmpId = String(empId || '').trim();
       const container = document.querySelector(`[data-platform-notification-employee="${CSS.escape(safeEmpId)}"]`);
@@ -2042,7 +2086,7 @@
         const key = String(input.dataset.platformNotificationKey || '').trim();
         if (key) assignments[key] = input.checked === true;
       });
-      const buttonId = `btnSaveNotification-${employeeIndex}`;
+      const buttonId = `btnSaveNotification-${safeEmpId}`;
       const edit=capturePlatformEdit(`[data-platform-notification-employee="${CSS.escape(safeEmpId)}"] [data-platform-notification-key]`);
       setManageStatus('', '');
       setLoadingState(buttonId, true, '저장 중...');
@@ -2055,17 +2099,17 @@
         if (error) throw error;
         if(!edit.current())return;
         edit.checkpoint();
-        await loadManageModalData(false,['notifications']);
-        if(!edit.current())return;
+        if(!await loadManageModalData(false,['notifications'])||!edit.current())return;
         const deliveryNote = data?.telegram_linked
           ? 'Telegram 연결 상태도 확인했습니다.'
           : '담당자는 저장했지만 Telegram 연결 전에는 수신하지 못합니다.';
         setManageStatus(`${data?.emp_name || '직원'}의 알림 담당 설정을 저장했습니다. ${deliveryNote}`, data?.telegram_linked ? 'alert-success' : 'alert-warning');
       } catch (error) {
+        if(!edit.current())return;
         console.error('savePlatformEmployeeNotifications failed:', error);
         setManageStatus(`알림 담당 저장 실패: ${String(error?.message || error || '저장하지 못했습니다.')}`, 'alert-danger');
       } finally {
-        setLoadingState(buttonId, false, '저장 중...');
+        if(edit.current())setLoadingState(buttonId, false, '저장 중...');
       }
     }
 
@@ -2213,19 +2257,21 @@
         if(edit.unchanged())resetNewAdminForm();
         else edit.checkpoint();
         await loadManageModalData(false,['admin','roster','notifications']);
-        await loadCoopList();
+        if(edit.current())await loadCoopList();
         setManageStatus(`${data.emp_name || name} 관리자를 등록했습니다. ${linkedMessage}${moduleMessage}`, 'alert-success');
       } catch (error) {
+        if(!edit.current())return;
         console.error('createCoopAdmin failed:', error);
         setManageStatus(`관리자 등록 실패: ${getCreateCoopAdminErrorMessage(error)}`, 'alert-danger');
       } finally {
         createCoopAdmin._inFlight = false;
-        setLoadingState('btnCreateCoopAdmin', false, '등록 중...');
+        if(edit.current())setLoadingState('btnCreateCoopAdmin', false, '등록 중...');
       }
     }
 
     function renderAdminCandidates(list) {
       const select = document.getElementById('manageAdminSelect');
+      const draft=select.selectedOptions[0]?.defaultSelected===false?select.value:'';
       if (!Array.isArray(list) || list.length === 0) {
         select.innerHTML = '<option value="">직원 없음</option>';
         return;
@@ -2241,6 +2287,7 @@
         const selected = row.emp_id === preferredEmpId ? 'selected' : '';
         return `<option value="${escapeHtml(row.emp_id)}" ${selected}>${escapeHtml(row.emp_name || row.email || '이름 미등록')} / ${escapeHtml(roleLabel)} / ${escapeHtml(activeLabel)}</option>`;
       }).join('');
+      if(draft&&list.some(row=>row.emp_id===draft))select.value=draft;
     }
 
     function applyStandardPreset() {
@@ -2284,10 +2331,11 @@
         setManageStatus(`조합 상태를 ${selectedCoop.is_active ? '활성' : '중지'}으로 저장했습니다.`, 'alert-success');
         await loadCoopList();
       } catch (err) {
+        if(!edit.current())return;
         console.error('saveCoopActive failed:', err);
         setManageStatus(`조합 상태 저장 실패: ${err.message}`, 'alert-danger');
       } finally {
-        setLoadingState('btnSaveCoopActive', false, '저장 중...');
+        if(edit.current())setLoadingState('btnSaveCoopActive', false, '저장 중...');
       }
     }
 
@@ -2296,8 +2344,12 @@
       document.getElementById('manageStakeholders').checked=row?.use_stakeholder_types===true;
       sector.value=row?.sector||'';legal.value=row?.coop_legal_type||'';
       document.getElementById('saveClass').disabled=!(sector.value&&legal.value);
-      document.getElementById('classificationBadge').textContent=sector.value&&legal.value?
-        sector.selectedOptions[0].text+' · '+legal.selectedOptions[0].text:'분류 조회 실패';
+      showSavedClassification(row);
+    }
+    function showSavedClassification(row){
+      const label=(id,value)=>Array.from(document.getElementById(id).options).find(o=>o.value===value)?.text;
+      const sector=label('manageSector',row?.sector),legal=label('manageLegal',row?.coop_legal_type);
+      document.getElementById('classificationBadge').textContent=sector&&legal?sector+' · '+legal:'분류 조회 실패';
     }
     async function saveClassification(btn){
       const edit=capturePlatformEdit('#manageSector,#manageLegal,#manageStakeholders');
@@ -2310,8 +2362,10 @@
         });
         if(error||!data)throw Error();
         if(!edit.current())return;
-        reflectClassification(data);edit.checkpoint();
-        setManageStatus('분류를 저장했습니다.','alert-success');
+        const changed=!edit.unchanged();
+        if(changed)showSavedClassification(data);else reflectClassification(data);
+        edit.checkpoint();
+        setManageStatus(changed?'분류를 저장했습니다. 추가 변경은 아직 저장되지 않았습니다.':'분류를 저장했습니다.',changed?'alert-warning':'alert-success');
         await loadCoopList();
       }catch{if(edit.current())setManageStatus('분류를 확인하지 못했습니다.','alert-danger');}
       finally{if(edit.current())btn.disabled=false;}
@@ -2337,18 +2391,19 @@
         selectedCoop.runtime_profile = data.runtime_profile;
         syncNewAdminModuleOptions();
         setManageStatus(`초기 메뉴 구성을 ${getProfileDisplayLabel(data.runtime_profile)}로 저장했습니다. 모든 기능 제공과 연간 운영요금은 그대로입니다.`, 'alert-success');
-        await loadManageModalData(false);
-        await loadCoopList();
+        await loadManageModalData(false,['modules','roster']);
+        if(edit.current())await loadCoopList();
       } catch (err) {
+        if(!edit.current())return;
         console.error('saveCoopProfile failed:', err);
         setManageStatus(`초기 메뉴 구성 저장 실패: ${err.message}`, 'alert-danger');
       } finally {
-        setLoadingState('btnSaveCoopProfile', false, '저장 중...');
+        if(edit.current())setLoadingState('btnSaveCoopProfile', false, '저장 중...');
       }
     }
 
     async function saveCoopModules() {
-      if (!selectedCoop || !selectedCoop.coop_id) return;
+      if (!selectedCoop?.coop_id || !document.querySelector('#manageModuleGrid .module-toggle')) return;
       const edit=capturePlatformEdit('#manageModuleGrid .module-toggle');
       setManageStatus('', '');
       setLoadingState('btnSaveModules', true, '저장 중...');
@@ -2376,10 +2431,14 @@
         edit.checkpoint();
         setManageStatus(`모듈 설정을 저장했습니다. (${data.updated_count || 0}건)`, 'alert-success');
       } catch (err) {
+        if(!edit.current())return;
         console.error('saveCoopModules failed:', err);
         setManageStatus(`모듈 저장 실패: ${err.message}`, 'alert-danger');
       } finally {
-        setLoadingState('btnSaveModules', false, '저장 중...');
+        if(edit.current()){
+          setLoadingState('btnSaveModules', false, '저장 중...');
+          syncManageSaveButtons();
+        }
       }
     }
 
@@ -2408,10 +2467,10 @@
           : [];
         const moduleLabel = modules.length ? modules.join(', ') : '별도 업무 없음';
         const loginLabel = data?.is_login_linked ? '' : ' 첫 OTP 로그인 후 실제 접근이 열립니다.';
-        await loadManageModalData(false,['roster']);
-        if(!edit.current())return;
+        if(!await loadManageModalData(false,['roster'])||!edit.current())return;
         setManageStatus(`${data?.emp_name || data?.email || '관리자'}의 업무 권한을 저장했습니다: ${moduleLabel}.${loginLabel}`, 'alert-success');
       } catch (error) {
+        if(!edit.current())return;
         console.error('saveAdminModuleAccess failed:', error);
         const rawMessage = String(error?.message || error || '');
         const friendlyMessage = rawMessage.includes('MODULE_ADMIN_AT_LEAST_ONE_REQUIRED:member_admin')
@@ -2420,9 +2479,8 @@
             ? '홈페이지 관리 권한을 가진 관리자가 최소 한 명은 있어야 합니다. 다른 관리자에게 먼저 권한을 주세요.'
             : rawMessage;
         setManageStatus(`관리자 권한 저장 실패: ${friendlyMessage}`, 'alert-danger');
-        await loadManageModalData(false);
       } finally {
-        setLoadingState(buttonId, false, '저장 중...');
+        if(edit.current())setLoadingState(buttonId, false, '저장 중...');
       }
     }
 
@@ -2445,13 +2503,17 @@
         if(!edit.current())return;
         edit.checkpoint();
         setManageStatus(`대표 관리자를 ${data.emp_name || data.email}로 변경했습니다.`, 'alert-success');
-        await loadManageModalData(false,['admin','roster']);
-        await loadCoopList();
+        await loadManageModalData(false,['admin','roster','notifications']);
+        if(edit.current())await loadCoopList();
       } catch (err) {
+        if(!edit.current())return;
         console.error('savePrimaryAdmin failed:', err);
         setManageStatus(`대표 관리자 저장 실패: ${err.message}`, 'alert-danger');
       } finally {
-        setLoadingState('btnSavePrimaryAdmin', false, '저장 중...');
+        if(edit.current()){
+          setLoadingState('btnSavePrimaryAdmin', false, '저장 중...');
+          syncManageSaveButtons();
+        }
       }
     }
 
