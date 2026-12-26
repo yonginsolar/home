@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.108
-			    Change: 2026-12-22 - Support external document versions and refresh stale permissions.
+			    Version: v1.0.109
+			    Change: Share one preview per signer within a document read; distinguish unavailable status.
 -->
 <html lang="ko">
 <head>
@@ -15,7 +15,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.108 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.109 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -586,10 +586,9 @@
 
     <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
     <script src="../shared/notice_attachments_v2.js?v=cf-0672ca5963c988adfa19e3ac8482633c" integrity="sha384-p0YkqwLCd+mUrwFSXMrDXqqIyf/Se8VgE3Eh9TGQxcMWjnGUomkFRUvXSHOnHT2D" crossorigin="anonymous"></script>
-    <link rel="modulepreload" href="./MinutesService_v1069_workspace.js?v=20261209-1" integrity="sha384-bxMzdQIVELfhMiiy76NyPyGfdi3V578jO+bMMPKA0lhTSk3Evd8JRi3r8DOh7GJd" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService_v1069_workspace.js?v=cf-e79f0e6e435cd7052778b4aef408467c" integrity="sha384-nCCRbpqJw/2HjV3574yUbVIwdXbdJJovIaJ3EpczZJPOb6qxjcOJgH9qCVtWNxbe" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService_v1069_workspace.js?v=20261209-1';
-        import { SIGNATURE_PREVIEW_BUCKET, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
+        import { MinutesService } from './MinutesService_v1069_workspace.js?v=cf-e79f0e6e435cd7052778b4aef408467c';
         import { supabase } from '../shared/supabase-client.js';
 
         const KST_TZ_MINUTES_VIEW = 'Asia/Seoul';
@@ -709,7 +708,7 @@
             resetBoardPublicationChecks();
             void readBoardMemberVisibility(ids);
         }
-        function preloadBoardReader(path,integrity,signal){
+        function preloadDocumentModule(path,integrity,signal){
             const link=document.createElement('link');link.rel='modulepreload';link.href=path;
             link.integrity=integrity;link.crossOrigin='anonymous';
             return new Promise((resolve,reject)=>{
@@ -730,7 +729,7 @@
                 if(boardReaderAttempt)url.searchParams.set('retry',String(boardReaderAttempt));
                 boardReaderAttempt++;
                 const request={loaded:false};boardReaderRequest=request;
-                request.promise=window.ERPReadDeadline.run(signal=>preloadBoardReader(url.href,
+                request.promise=window.ERPReadDeadline.run(signal=>preloadDocumentModule(url.href,
                     'sha384-HKL3u6y3aFKL6rENig2ui52WBNtxrUMvKt+X8nYUsIpuBPe1Qf89v6iFddfX8wBm',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
                     .then(module=>{request.loaded=true;return module;})
                     .catch(error=>{if(boardReaderRequest===request)boardReaderRequest=null;throw error;});
@@ -1218,7 +1217,7 @@
             return { bucket: match[2], path: String(match[3] || '').split('?')[0] };
         }
 
-        async function resolveSignaturePreviewUrl(doc, signature) {
+        async function resolveSignaturePreviewUrl(doc, signature, {getSignaturePreviewPath, SIGNATURE_PREVIEW_BUCKET}) {
             const previewPath = getSignaturePreviewPath(doc?.id, signature?.official_id, signature?.id);
             if (!previewPath) return '';
             const { data, error } = await MinutesService.createSignedUrl(SIGNATURE_PREVIEW_BUCKET, previewPath, 900);
@@ -1248,145 +1247,37 @@
             return [];
         }
 
-        function isMinuteSignatureFullyCompleted(doc, officials, signatures) {
-            const required = getRequiredSignerIds(doc, officials);
-            if (!required.length) return false;
-            const signedSet = new Set((Array.isArray(signatures) ? signatures : []).map(row => String(row.official_id)));
-            return required.every((id) => signedSet.has(String(id)));
+        let signatureModuleTask;
+        function signatureModules() {
+            if (!signatureModuleTask) {
+                signatureModuleTask = window.ERPReadDeadline.run(deadline => Promise.all([
+                    preloadDocumentModule('./signature_display.js?v=cf-6d9e1c58b4d3816588a99c08c14521bb', 'sha384-sewY00iDSOhsRKdoxT5DwO16KphxBJk+Sma59FqEWvZfBmMpPDFGwYIgjFqm4Dae', deadline),
+                    preloadDocumentModule('./signature_preview.js?v=1.0.0', 'sha384-02JqFfI7iHHwzrwrYVbSHr7oZkcEoxagYb3WMBcdqy4YuBLTgppK6tXvPXBRABqS', deadline)
+                ])).catch(error => {
+                    signatureModuleTask = null;
+                    throw error;
+                });
+            }
+            return signatureModuleTask;
         }
 
-        function buildCompactOfficialName(value) {
-            return String(value || '').replace(/\s+/g, '').trim();
-        }
-
-        function escapeRegExp(value) {
-            return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        }
-
-        function appendMinuteSignaturePreviewToOfficialName(rootNode, official, previewUrl) {
-            if (!rootNode || !official?.name) return false;
-            const compactName = buildCompactOfficialName(official.name);
-            if (!compactName) return false;
-
-            const matcher = new RegExp(compactName.split('').map(ch => escapeRegExp(ch)).join('\\s*'), 'g');
-            const walker = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT);
-            const candidates = [];
-            let currentNode = walker.nextNode();
-            while (currentNode) {
-                const rawText = String(currentNode.nodeValue || '');
-                if (buildCompactOfficialName(rawText).includes(compactName)) {
-                    candidates.push(currentNode);
-                }
-                currentNode = walker.nextNode();
-            }
-            if (!candidates.length) return false;
-
-            const targetNode = candidates[candidates.length - 1];
-            const rawText = String(targetNode.nodeValue || '');
-            let match = null;
-            for (const found of rawText.matchAll(matcher)) {
-                match = found;
-            }
-            if (!match || typeof match.index !== 'number') return false;
-
-            const before = rawText.slice(0, match.index);
-            const matched = rawText.slice(match.index, match.index + match[0].length);
-            const after = rawText.slice(match.index + match[0].length);
-            const fragment = document.createDocumentFragment();
-
-            if (before) fragment.appendChild(document.createTextNode(before));
-            fragment.appendChild(document.createTextNode(matched));
-
-            if (previewUrl) {
-                const shell = document.createElement('span');
-                shell.className = 'signature-preview-shell inline-signature-shell';
-                shell.setAttribute('aria-label', `${official.name} 전자서명 열람본`);
-                const image = document.createElement('img');
-                image.className = 'inline-signature-img';
-                image.src = previewUrl;
-                image.alt = `${official.name} 전자서명 열람본`;
-                image.draggable = false;
-                shell.appendChild(image);
-                fragment.appendChild(shell);
-            } else {
-                const status = document.createElement('span');
-                status.className = 'inline-signature-status';
-                status.textContent = '전자서명 완료';
-                status.setAttribute('aria-label', `${official.name} 전자서명 완료`);
-                fragment.appendChild(status);
-            }
-
-            if (after) fragment.appendChild(document.createTextNode(after));
-            targetNode.parentNode?.replaceChild(fragment, targetNode);
-            return true;
-        }
-
-        async function injectInlineSignaturePreviews(contentHtml, doc, officials, signatures) {
-            if (!doc || !doc.requires_sign || doc.doc_type === 'NOTICE') {
-                return { html: String(contentHtml || ''), injected: false };
-            }
-            const html = String(contentHtml || '');
-            if (!html) return { html, injected: false };
-
-            const requiredIds = getRequiredSignerIds(doc, officials);
-            if (!requiredIds.length) return { html, injected: false };
-
-            const sigRows = Array.isArray(signatures) ? signatures : [];
-            const sigMap = new Map(sigRows.map(row => [String(row.official_id), row]));
-            const parser = new DOMParser();
-            const parsed = parser.parseFromString(html, 'text/html');
-            let injectedCount = 0;
-
-            for (const id of requiredIds) {
-                const official = (Array.isArray(officials) ? officials : []).find(o => String(o.id) === String(id));
-                if (!official) continue;
-                const signature = sigMap.get(String(id));
-                if (!signature) continue;
-                const previewUrl = await resolveSignaturePreviewUrl(doc, signature);
-                if (appendMinuteSignaturePreviewToOfficialName(parsed.body, official, previewUrl)) {
-                    injectedCount += 1;
-                }
-            }
-
-            return {
-                html: parsed.body.innerHTML,
-                injected: injectedCount > 0
-            };
-        }
-
-        async function renderSignatures(doc, officials, signatures) {
-            const renderVersion = detailRequestVersion;
+        async function renderSignatures(doc, officials, signatures, requestVersion, signal) {
             const panel = document.getElementById('signatures-panel');
             const list = document.getElementById('signatures-list');
-            if (!panel || !list) return;
-
-            if (!doc || doc.doc_type === 'NOTICE' || !doc.requires_sign) {
-                panel.style.display = 'none';
-                list.innerHTML = '';
-                return;
-            }
-
-            const allOfficials = Array.isArray(officials) ? officials : [];
-            const required = getRequiredSignerIds(doc, allOfficials);
-
-            if (required.length === 0) {
-                panel.style.display = 'none';
-                list.innerHTML = '';
-                return;
-            }
-
-            const sigList = Array.isArray(signatures) ? signatures : [];
-            const sigMap = new Map(sigList.map(s => [String(s.official_id), s]));
-
-            const cards = await Promise.all(required.map(async (id) => {
-                const off = allOfficials.find(o => String(o.id) === String(id));
+            const required = getRequiredSignerIds(doc, officials);
+            if (!required.length) return;
+            const [{buildSignatureDisplay}, preview] = await signatureModules();
+            if (!detailCurrent(requestVersion) || signal?.aborted) return;
+            const display = await buildSignatureDisplay(detailContent.innerHTML, required, officials, signatures,
+                sig => window.ERPReadDeadline.run(() => resolveSignaturePreviewUrl(doc, sig, preview), {signal}));
+            if (!detailCurrent(requestVersion) || signal?.aborted) return;
+            if (display.injected) detailContent.innerHTML = display.html;
+            const cards = display.rows.map(({official:off, signature:sig, previewUrl}) => {
                 const name = escapeHtml(off?.name || off?.coop_members?.name || '임원');
                 const role = escapeHtml(off?.role || off?.position || off?.category || '');
-                const sig = sigMap.get(String(id));
                 const isSigned = !!sig;
-                const previewUrl = isSigned ? await resolveSignaturePreviewUrl(doc, sig) : '';
                 const previewHtml = previewUrl
-                    ? `<span class="signature-preview-shell"><img class="signatures-img" src="${previewUrl}" alt="${name} 전자서명 열람본" draggable="false"></span>`
+                    ? `<span class="signature-preview-shell"><img class="signatures-img" src="${escapeHtml(previewUrl)}" alt="${name} 전자서명 열람본" draggable="false"></span>`
                     : (isSigned ? '<span class="inline-signature-status" style="margin-left:0;">전자서명 완료</span>' : '');
                 const statusText = isSigned
                     ? `전자서명 완료 · ${escapeHtml(formatMinutesViewKstDateTime(sig.signed_at))}`
@@ -1400,9 +1291,7 @@
                         </div>
                     </div>
                 `;
-            }));
-
-            if (renderVersion !== detailRequestVersion) return;
+            });
             panel.style.display = 'block';
             list.innerHTML = cards.join('');
         }
@@ -2846,7 +2735,7 @@
                 }
                 renderMinuteDetail(doc,noticePresentation,targetId,requestVersion);
                 if(!doc.board_member_copy){
-                    await renderMinuteSideContent(doc,targetId,requestVersion);
+                    await renderMinuteSideContent(doc,targetId,requestVersion,request.controller.signal);
                     await renderBoardPrivacyLabels(doc,requestVersion,request.controller.signal);
                 }
             }catch(error){
@@ -2880,15 +2769,16 @@
             showDocumentActions(doc,doc.doc_type==='NOTICE'?'NOTICE':doc.doc_type==='ASSEMBLY_MATERIAL'?'MATERIALS':'MINUTES',targetId,requestVersion,noticePresentation);
         }
 
-        async function renderMinuteSideContent(doc,targetId,requestVersion){
+        async function renderMinuteSideContent(doc,targetId,requestVersion,signal){
             const signaturesTask = (async () => {
-                if(doc.doc_type==='NOTICE')return;
+                if(doc.doc_type==='NOTICE'||!doc.requires_sign)return;
                 if(doc.doc_type==='GENERAL_ASSEMBLY'&&doc.requires_sign&&!doc.signer_ids?.length){
-                    const {data,error}=await supabase.rpc('meeting_member_portal',{
+                    const {data,error}=await window.ERPReadDeadline.run(deadline=>supabase.rpc('meeting_member_portal',{
                         p_action:'published_signers',p_id:targetId,p_fields:{}
-                    });
+                    }).abortSignal(deadline),{signal});
                     if(!detailCurrent(requestVersion))return;
-                    if(!error&&Array.isArray(data)&&data.length>0){
+                    if(error || (data!=null && !Array.isArray(data)))throw Error('SIGNER_READ_FAILED');
+                    if(data?.length){
                         const panel=document.getElementById('signatures-panel'),list=document.getElementById('signatures-list');
                         list.replaceChildren(...data.map(row=>{
                             const card=document.createElement('div'),name=document.createElement('div'),stamp=document.createElement('div');
@@ -2900,28 +2790,20 @@
                         panel.style.display='';return;
                     }
                 }
-                const [{ data: signatures }, officials] = await Promise.all([
-                    MinutesService.listSignatureStatusesByMinuteId(targetId),
-                    MinutesService.getOfficials()
-                ]);
+                const [result, officials] = await window.ERPReadDeadline.run(deadline => Promise.all([
+                    MinutesService.listSignatureStatusesByMinuteId(targetId, {signal:deadline}),
+                    MinutesService.getOfficials({strict:true, signal:deadline, documentSignerIds:doc.signer_ids})
+                ]), {signal});
                 if (!detailCurrent(requestVersion)) return;
-                if (doc.content) {
-                    const sanitizedContent = sanitizeHtml(doc.content || '');
-                    const inlineResult = await injectInlineSignaturePreviews(sanitizedContent, doc, officials || [], signatures || []);
-                    if (!detailCurrent(requestVersion)) return;
-                    detailContent.innerHTML = inlineResult.html || '<div style="color:#94a3b8;">내용이 없습니다.</div>';
-                    await renderSignatures(doc, officials || [], signatures || []);
-                } else {
-                    await renderSignatures(doc, officials || [], signatures || []);
-                }
-            })();
-
-            const attachmentsTask = renderAttachments(doc);
-            const settled = await Promise.allSettled([signaturesTask, attachmentsTask]);
-            if(!detailCurrent(requestVersion))return;
-            settled.forEach((result) => {
-                if (result.status === 'rejected') console.warn('document detail side content failed:', result.reason);
+                if (result.error || !Array.isArray(result.data)) throw Error('SIGNATURE_READ_FAILED');
+                await renderSignatures(doc, officials, result.data, requestVersion, signal);
+            })().catch(() => {
+                if (!detailCurrent(requestVersion) || signal?.aborted) return;
+                document.getElementById('signatures-panel').style.display='block';
+                document.getElementById('signatures-list').textContent='전자서명 현황을 불러오지 못했습니다. 문서를 다시 열어 주세요.';
             });
+
+            await Promise.allSettled([signaturesTask, renderAttachments(doc)]);
         }
 
         async function readDocumentBoxList(isCurrent,{preserveDetail=false,refreshBoardPublications=false,retainUntilReady=false}={}){

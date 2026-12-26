@@ -1,6 +1,6 @@
 /*
-Version: v1.0.69
-Change: 2026-12-08 - Abortable tenant-scoped notice and library detail reads.
+Version: v1.0.70
+Change: Read the assigned document roster, including former terms, within the current tenant.
 */
 import { supabase } from '../shared/supabase-client.js';
 
@@ -365,27 +365,28 @@ async function getMyOfficial(session) {
     };
 }
 
-async function getOfficials({ strict = false, signal, signatureOwnerAuthId } = {}) {
+async function getOfficials({ strict = false, signal, signatureOwnerAuthId, documentSignerIds } = {}) {
     const coopId = await getVisibleCoopId({ signal });
-    let data = null;
-    let error = null;
+    const ids = Array.isArray(documentSignerIds) && documentSignerIds.length
+        ? [...new Set(documentSignerIds.map(String))] : null;
+    const fields = ids ? 'id,member_id,name,role,category,status' : '*';
+    const query = scopeByCoop(supabase.from('coop_officials').select(fields), coopId);
+    const { data, error } = await minuteReadQuery(ids ? query.in('id',ids) : query, signal);
+    if (error || !Array.isArray(data)) {
+        if (strict) throw error || Error('DOCUMENT_OFFICIALS_UNAVAILABLE');
+        return [];
+    }
 
-    ({ data, error } = await minuteReadQuery(scopeByCoop(supabase
-        .from('coop_officials')
-        .select('*'), coopId), signal));
-
-    if (error && strict) throw error;
-    if (error || !data) return [];
-
-    const filtered = data.filter(o => !('status' in o) || o.status === 'active');
-    const memberIds = filtered.map(o => o.member_id).filter(Boolean);
+    // A published document references terms by ID. Only unassigned legacy lists use today's roster.
+    const filtered = ids ? data : data.filter(o => !('status' in o) || o.status === 'active');
+    const memberIds = [...new Set(filtered.filter(o => !ids || !o.name?.trim()).map(o => o.member_id).filter(Boolean))];
     const memberMap = {};
     if (memberIds.length > 0) {
         const { data: members, error: memberError } = await minuteReadQuery(scopeByCoop(supabase
             .from('coop_members')
             .select(signatureOwnerAuthId?'member_id,name,member_type,auth_user_id':'member_id,name,member_type')
             .in('member_id', memberIds), coopId), signal);
-        if (memberError && strict) throw memberError;
+        if (strict && (memberError || !Array.isArray(members))) throw memberError || Error('DOCUMENT_MEMBERS_UNAVAILABLE');
         if (Array.isArray(members)) {
             members.forEach(m => { memberMap[m.member_id] = m; });
         }
@@ -395,7 +396,7 @@ async function getOfficials({ strict = false, signal, signatureOwnerAuthId } = {
         ...(signatureOwnerAuthId && memberMap[o.member_id]?.auth_user_id===signatureOwnerAuthId ? {is_current_signature_owner:true} : {}),
         role: o.role || o.position || o.category || '',
         position: o.position || o.role || o.category || '',
-        name: memberMap[o.member_id]?.name || o.name || '',
+        name: (ids && o.name?.trim()) || memberMap[o.member_id]?.name || o.name || '',
         member_type: memberMap[o.member_id]?.member_type || o.official_member_type || ''
     }));
 }
@@ -805,12 +806,12 @@ async function listSignaturesByMinuteId(minuteId) {
     return { data, error };
 }
 
-async function listSignatureStatusesByMinuteId(minuteId) {
-    const coopId = await getVisibleCoopId();
-    const { data, error } = await scopeByCoop(supabase
+async function listSignatureStatusesByMinuteId(minuteId, {signal} = {}) {
+    const coopId = await getVisibleCoopId({signal});
+    const { data, error } = await minuteReadQuery(scopeByCoop(supabase
         .from('doc_signatures')
         .select('id, official_id, signed_at')
-        .eq('minute_id', minuteId), coopId);
+        .eq('minute_id', minuteId), coopId),signal);
     return { data, error };
 }
 

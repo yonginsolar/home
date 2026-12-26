@@ -59,8 +59,15 @@ export async function buildSignatureDisplay(contentHtml, signerIds, officials, s
         }
         return { official: officialMap.get(id), signature, previewUrl };
     }));
+    const names = new Map();
+    const key = row => String(row.official?.name || row.official?.coop_members?.name || '').replace(/\s+/g, '');
+    for (const row of rows) names.set(key(row), (names.get(key(row)) || 0) + 1);
+    // Names in the text do not distinguish two people. Keep both in the ID-based roster.
+    let injected = false;
     for (const row of rows) {
-        if (row.signature && row.official) appendPreview(parsed.body, row.official, row.previewUrl);
+        if (row.signature && row.official && names.get(key(row)) === 1) {
+            if (appendPreview(parsed.body, row.official, row.previewUrl)) injected = true;
+        }
     }
-    return { html: parsed.body.innerHTML, rows };
+    return { html: parsed.body.innerHTML, rows, injected };
 }

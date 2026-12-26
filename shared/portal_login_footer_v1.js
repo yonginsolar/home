@@ -1205,8 +1205,8 @@ document.addEventListener("DOMContentLoaded", function() {
 ;
 /* shared/modal_layering_helper.js */
 /*
-Version: v1.0.0
-Change: 2026-03-26 - Normalize Bootstrap/custom modal stacking across shared pages.
+Version: v1.0.1
+Change: Avoid feeding unchanged body classes back into the layer observer.
 */
 (function initModalLayeringHelper() {
     const BOOTSTRAP_BASE_Z_INDEX = 1050;
@@ -1267,7 +1267,9 @@ Change: 2026-03-26 - Normalize Bootstrap/custom modal stacking across shared pag
             backdropEl.style.zIndex = String(BOOTSTRAP_BASE_Z_INDEX + (index * Z_INDEX_STEP));
         });
 
-        if (openModals.length > 0) document.body.classList.add('modal-open');
+        if (openModals.length > 0 && !document.body.classList.contains('modal-open')) {
+            document.body.classList.add('modal-open');
+        }
     } // End of syncBootstrapModalLayers
 
     function syncCustomOverlayLayers() {

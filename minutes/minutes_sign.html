@@ -479,10 +479,11 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
 
     <script src="/erp/erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
     <link rel="modulepreload" href="./MinutesService.js?v=cf-5b76e6d76fe8d9fb9b13256e506ec475" integrity="sha384-Gt7cnsSnynZC1+klx66PNbYuJ0RfoJ8l2MYR5grYlWQvn2XylsbVpbeyxXNaLEQN" crossorigin="anonymous">
+    <link rel="modulepreload" href="./signature_display.js?v=cf-6d9e1c58b4d3816588a99c08c14521bb" integrity="sha384-sewY00iDSOhsRKdoxT5DwO16KphxBJk+Sma59FqEWvZfBmMpPDFGwYIgjFqm4Dae" crossorigin="anonymous">
     <script type="module">
         import { MinutesService } from './MinutesService.js?v=cf-5b76e6d76fe8d9fb9b13256e506ec475';
         import { SIGNATURE_PREVIEW_BUCKET, createSignaturePreviewBlob, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
-        import { buildSignatureDisplay } from './signature_display.js?v=1.0.1';
+        import { buildSignatureDisplay } from './signature_display.js?v=cf-6d9e1c58b4d3816588a99c08c14521bb';
         import { createSignatureChoice, signatureSnapshot } from '/minutes/signature_choice_mobile_v1.js?v=cf-a708a7962db5f82fe7ff4c2627caf7ca';
         import { supabase } from '../shared/supabase-client.js';
 
@@ -2464,6 +2465,6 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
 
         init();
     </script>
-<script src="../shared/modal_layering_helper.js?v=20260326-1"></script>
+<script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 </body>
 </html>
