@@ -4,7 +4,7 @@
  'use strict';
  let client,owner='',generation=0,tab='summary',ctx,events=[],detailRevision=0;
  const drafts=new Map(),reads=new Map(),busy=new Set();
- const listDrafts=new Map();let listPending=null,listObserver=null,frameObserver=null;
+ const listDrafts=new Map();let listPending=null,listObserver=null,frameObserver=null,bindings=null,mainPending=null;
  let connection=null,connectionKnown=false,connectionEditable=false,connectionError='',connectionReading=false,connectionBusy=false,connectionSequence=0,connectionOperation=0;
  const $=id=>document.getElementById(id);
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,13 +13,29 @@
  const stateLabel={linked:'연결됨',pending:'연결 안됨 · 연결 대기',unlinked:'연결 안됨',inactive:'연결 안됨 · 비활성',
   accepted:'발송 접수',delivered:'수신 완료',sent:'발송 접수',failed:'실패',unknown:'결과 확인 필요',
   sending:'처리 중',processing:'처리 중',queued:'대기',skipped:'발송 안 함',deferred:'보류',legacy_unconfirmed:'기존 기록 · 결과 미확인'};
- const errorText=e=>/PT409|SETTINGS_CHANGED/.test(String(e?.message||''))?'다른 담당자가 설정을 변경했습니다. 새로 확인한 뒤 다시 저장해 주세요.':
+ const denied=e=>[401,403].includes(Number(e?.status))||/42501|PGRST30[123]|PT401|PT403|DENIED|REQUIRED/.test([e?.code,e?.message].join(' '));
+ const errorText=e=>denied(e)?'로그인·권한을 확인해 주세요.':
+  /DATE_RANGE_INVALID/.test(e?.message)?'조회 기간을 확인해 주세요.':
+  /PT409|SETTINGS_CHANGED/.test(String(e?.message||''))?'다른 담당자가 설정을 변경했습니다. 새로 확인한 뒤 다시 저장해 주세요.':
   /REQUIRED|DENIED|NOT_FOUND/.test(String(e?.message||''))?'권한 또는 조회 대상을 확인해 주세요.':'불러오지 못했습니다. 다시 시도해 주세요.';
  function capture(key){const read=(reads.get(key)||0)+1;reads.set(key,read);const gen=generation;return()=>gen===generation&&reads.get(key)===read;}
- async function rpc(action,data={}){const r=await client.rpc('member_notification_admin',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
+ async function rpc(action,data={}){
+  const r=await client.rpc('member_notification_admin',{p_action:action,p_data:data});
+  if(r.error)throw Object.assign(Error(r.error.message),{code:r.error.code,status:r.status||r.error.status});
+  const result=r.data;
+  if(!result?.coop_id||!owner.endsWith(':'+result.coop_id))throw Error('REGISTERED_HOST_REQUIRED');
+  if((['history','detail'].includes(action)&&!Array.isArray(result.history))||
+     (['connections','detail'].includes(action)&&!Array.isArray(result.rows))||
+     (['settings','save'].includes(action)&&!Array.isArray(result.events))||
+     (action==='summary'&&(!result.results||!['linked','pending','unlinked'].every(k=>Number.isInteger(result.telegram?.[k])))))
+    throw Error('INVALID_RESULT');
+  return result;
+ }
  function range(){
   const start=$('notification-start')?.value,end=$('notification-end')?.value;
-  return {...(start?{start:start+'T00:00:00+09:00'}:{}),...(end?{end:end+'T23:59:59.999+09:00'}:{})};
+  // All notification_history sources use [lo, hi), including sub-millisecond records.
+  const next=end&&new Date(Date.parse(end+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+  return {...(start?{start:start+'T00:00:00+09:00'}:{}),...(next?{end:next+'T00:00:00+09:00'}:{})};
  }
  function mount(){
   const root=$('tab-notifications');if(!root||root.dataset.mounted)return;root.dataset.mounted='1';
@@ -30,7 +46,9 @@
   const today=new Date(),end=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(today);
   today.setDate(today.getDate()-30);
   $('notification-start').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(today);$('notification-end').value=end;
-  root.addEventListener('click',async e=>{
+  bindings=new AbortController();
+  const on=(name,handler)=>root.addEventListener(name,handler,{signal:bindings.signal});
+  on('click',async e=>{
    const t=e.target.closest('[data-notification-tab]');if(t){tab=t.dataset.notificationTab;await refresh();return;}
    if(e.target.closest('[data-notification-refresh]')){await refresh();return;}
    const message=e.target.closest('[data-notification-message]');if(message){await preview(message.dataset.notificationMessage);return;}
@@ -41,26 +59,32 @@
    const next=e.target.closest('[data-notification-offset]');if(next){await loadList(Number(next.dataset.notificationOffset));return;}
    const member=e.target.closest('[data-notification-member]');if(member&&typeof window.openMemberDetail==='function')window.openMemberDetail(member.dataset.notificationMember);
   });
-  root.addEventListener('change',e=>{
+  on('change',e=>{
    const toggle=e.target.closest('[data-notification-setting]');if(!toggle)return;
    const key=toggle.dataset.notificationSetting,event=events.find(x=>x.event_key===key);if(!event)return;
    if(toggle.checked===event.requested_enabled)drafts.delete(key);else drafts.set(key,{value:toggle.checked,revision:event.revision});
-   const save=root.querySelector('[data-notification-save="'+key+'"]');if(save)save.disabled=!drafts.has(key);
+   const save=root.querySelector('[data-notification-save="'+key+'"]');if(save)save.disabled=!drafts.has(key)||busy.size>0||!ctx?.can_edit;
    const usage=root.querySelector('[data-notification-usage="'+key+'"]');if(usage)usage.textContent=drafts.has(key)?'미저장':event.requested_enabled?'사용':'사용 안 함';
   });
-  for(const name of ['input','change'])root.addEventListener(name,recordListEdit);
-  listObserver?.disconnect();listObserver=new MutationObserver(records=>{if(records.length)invalidateList();});listObserver.observe(root,{attributes:true,attributeFilter:['class','style']});
+  for(const name of ['input','change'])on(name,recordListEdit);
+  listObserver?.disconnect();listObserver=new MutationObserver(records=>{if(records.length&&!listVisible())suspendList();});listObserver.observe(root,{attributes:true,attributeFilter:['class','style']});
  }
  async function refresh(){
   mount();if(!client)return;
+  const period=tab==='summary'?range():{},key=JSON.stringify([tab,period]);
+  if(mainPending?.key===key)return mainPending.promise;
+  mainPending=null;
+  if(listPending&&listPending.mode!==tab)invalidateList();
   const current=capture('main');
   document.querySelectorAll('[data-notification-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.notificationTab===tab);b.setAttribute('aria-selected',String(b.dataset.notificationTab===tab));});
   $('notification-period').classList.toggle('d-none',!['summary','history'].includes(tab));$('notification-status').textContent='조회 중…';
   // Keep a settings editor and its drafts while revalidating the server context.
-  if(!['settings','connections','history'].includes(tab)){$('notification-content').replaceChildren();delete $('notification-content').dataset.listMode;}
+  if(tab==='summary'||(tab==='settings'&&!$('notification-provider-panel'))){$('notification-content').replaceChildren();delete $('notification-content').dataset.listMode;}
   try{
    if(tab==='connections'||tab==='history'){await loadList(0);return;}
-   const result=await rpc(tab,range());if(!current())return;ctx=result;
+   if(tab==='settings'&&busy.size){renderSettings();$('notification-status').textContent='저장 중…';return;}
+   const promise=rpc(tab,period);mainPending={key,promise:promise.catch(()=>{})};
+   const result=await promise;if(!current())return;ctx=result;
    if(tab==='settings'){events=result.events||[];renderSettings();void loadConnection();}
    else {
     const t=result.telegram||{},r=result.results||{};
@@ -69,19 +93,21 @@
    $('notification-status').textContent='';
   }catch(e){if(current()){
    $('notification-status').textContent=errorText(e);
-   if(tab==='settings'&&events.length){ctx={...ctx,can_edit:false};renderSettings();}
+   if(denied(e)){$('notification-content').replaceChildren();ctx=null;events=[];}
+   else if(tab==='settings'&&events.length){ctx={...ctx,can_edit:false};renderSettings();}
    else if(!drafts.size)$('notification-content').replaceChildren();
-  }}
+  }}finally{if(current())mainPending=null;}
  }
  function renderSettings(){
+  if(tab!=='settings'||!ctx)return;
   delete $('notification-content').dataset.listMode;
   $('notification-content').innerHTML='<div class="notification-channel border rounded p-3 mb-3"><strong>발송 원칙</strong><span class="ms-3 text-secondary">문자 대체발송: 꺼짐</span><p class="mt-2 mb-0 notification-routing">텔레그램 연결 시 먼저 발송합니다. 일시적인 실패는 한 번 재시도하며, 연결되지 않은 경우에만 아래 설정에 따라 카톡을 발송합니다. 접수 여부가 불확실하면 중복 발송을 막기 위해 재전송을 멈추고 결과를 확인합니다. 지원되는 조합의 법정대리인 동의 요청·접수는 카톡 전용입니다. 검수·연동 대기 알림은 아직 발송하지 않습니다.</p></div>'+
    '<section id="notification-provider-panel" class="notification-provider-panel mb-3" aria-label="발송업체 연동"></section>'+
    '<div class="table-responsive"><table class="table align-middle"><thead><tr><th>알림</th><th>카톡 사용</th><th>알림별 준비 상태</th><th>사용 여부</th><th>문구</th><th>저장</th></tr></thead><tbody>'+events.map(e=>{
-   const draft=drafts.get(e.event_key),telegramOnly=e.adapter==='telegram_only',value=telegramOnly?false:draft?draft.value:e.requested_enabled,locked=!ctx.can_edit||!e.ready;
+   const draft=drafts.get(e.event_key),telegramOnly=e.adapter==='telegram_only',value=telegramOnly?false:draft?draft.value:e.requested_enabled,locked=!ctx.can_edit||!e.ready||busy.has(e.event_key);
     return '<tr><td>'+esc(e.label)+'</td><td>'+(telegramOnly?'—':'<label class="form-check form-switch"><input type="checkbox" class="form-check-input" data-erp-query-control data-notification-setting="'+esc(e.event_key)+'" aria-label="'+esc(e.label)+' 카톡 사용" '+(value?'checked ':'')+(locked?'disabled':'')+'></label>')+'</td>'+
      '<td data-notification-ready="'+esc(e.event_key)+'">'+esc(readyText(e))+'</td><td data-notification-usage="'+esc(e.event_key)+'">'+(telegramOnly?'—':draft?'미저장':e.requested_enabled?'사용':'사용 안 함')+'</td><td><button type="button" class="btn btn-outline-secondary btn-sm" data-notification-message="'+esc(e.event_key)+'">문구 보기</button></td>'+
-     '<td>'+(telegramOnly?'—':'<button type="button" class="btn btn-primary btn-sm" data-notification-save="'+esc(e.event_key)+'" '+(!draft||!ctx.can_edit||busy.has(e.event_key)?'disabled':'')+'>저장</button>')+'</td></tr>';
+     '<td>'+(telegramOnly?'—':'<button type="button" class="btn btn-primary btn-sm" data-notification-save="'+esc(e.event_key)+'" '+(!draft||!ctx.can_edit||busy.size?'disabled':'')+'>저장</button>')+'</td></tr>';
    }).join('')+'</tbody></table></div>';renderConnection();
  }
  function readyText(e){
@@ -104,7 +130,7 @@
   document.querySelectorAll('[data-notification-ready]').forEach(n=>{const e=events.find(e=>e.event_key===n.dataset.notificationReady);if(e)n.textContent=readyText(e);});
  }
  async function loadConnection(){
-  if(!client||connectionBusy)return;
+  if(!client||connectionBusy||connectionReading)return;
   const seq=++connectionSequence,gen=generation;connectionReading=true;connectionError='';renderConnection();
   try{const result=await client.rpc('notification_connection_admin',{p_action:'status',p_data:{}});if(seq!==connectionSequence||gen!==generation)return;if(result.error||!result.data?.connection)throw Error('CONNECTION_READ_FAILED');connection=result.data.connection;connectionEditable=result.data.can_edit===true;connectionKnown=true;}
   catch{if(seq===connectionSequence&&gen===generation){connectionKnown=false;connectionEditable=false;connectionError='연동 상태를 불러오지 못했습니다. 상단 새로 확인으로 다시 조회해 주세요.';}}
@@ -126,21 +152,31 @@
   finally{if(gen===generation&&op===connectionOperation){connectionBusy=false;renderConnection();if(tab==='settings'&&document.activeElement===document.body&&(!window.frameElement||!window.frameElement.hidden))$('notification-provider-panel')?.querySelector(manual?'[data-notification-provider-manual]':'[data-notification-provider-check]')?.focus({preventScroll:true});}}
  }
  async function saveSetting(key){
-  const draft=drafts.get(key);if(!draft||busy.has(key))return;const gen=generation;busy.add(key);renderSettings();
+  const draft=drafts.get(key);if(tab!=='settings'||!ctx?.can_edit||!draft||busy.size)return;
+  capture('main');mainPending=null;
+  const gen=generation;busy.add(key);renderSettings();
   const savedEvent=events.find(e=>e.event_key===key);
+  try{
   if(savedEvent&&draft.revision!==savedEvent.revision){
-   if(!(await window.CoopDialog.confirm('다른 담당자가 변경한 현재 설정에 이 변경을 적용할까요?'))){busy.delete(key);renderSettings();return;}
+   if(!(await window.CoopDialog.confirm('다른 담당자가 변경한 현재 설정에 이 변경을 적용할까요?'))||gen!==generation||tab!=='settings')return;
    draft.revision=savedEvent.revision;
   }
-  try{
+   $('notification-status').textContent='저장 중…';
    const result=await rpc('save',{event_key:key,enabled:draft.value,revision:draft.revision});if(gen!==generation)return;
    if(drafts.get(key)===draft)drafts.delete(key);ctx=result;events=result.events||[];
-   $('notification-status').textContent='저장되었습니다.';
+   if(tab==='settings')$('notification-status').textContent='저장되었습니다.';
   }catch(e){
    if(gen===generation){
-    $('notification-status').textContent=errorText(e);
-    if(/PT409|SETTINGS_CHANGED/.test(String(e?.code||'')+' '+String(e?.message||''))){
-     try{const current=await rpc('settings');if(gen===generation){ctx=current;events=current.events||[];}}catch{}
+    if(tab==='settings')$('notification-status').textContent=errorText(e);
+    if(denied(e)){ctx=null;events=[];if(tab==='settings')$('notification-content').replaceChildren();}
+    if(tab==='settings'&&/PT409|SETTINGS_CHANGED/.test(String(e?.code||'')+' '+String(e?.message||''))){
+     try{const current=await rpc('settings');if(gen===generation){ctx=current;events=current.events;}}
+     catch(readError){
+      if(gen!==generation)return;
+      if(tab==='settings')$('notification-status').textContent=errorText(readError);
+      if(denied(readError)){ctx=null;events=[];if(tab==='settings')$('notification-content').replaceChildren();}
+      else if(ctx)ctx={...ctx,can_edit:false};
+     }
     }
    }
   }
@@ -149,6 +185,11 @@
  function listValues(mode){const content=$('notification-content');if(content?.dataset.listMode!==mode)return listDrafts.get(mode)||{search:'',channel:'',status:'',connectionState:''};return{search:$('notification-search')?.value||'',channel:$('notification-channel-filter')?.value||'',status:$('notification-result-filter')?.value||'',connectionState:$('notification-connection-filter')?.value||''};}
  function lockList(){document.querySelectorAll('#notification-list-results button').forEach(b=>b.disabled=true);}
  function invalidateList(){capture('list');listPending=null;$('notification-list-results')?.removeAttribute('aria-busy');lockList();}
+ function suspendList(){
+  if(!listPending)return;
+  invalidateList();
+  if($('notification-status'))$('notification-status').textContent='조회가 중단되었습니다. 다시 확인해 주세요.';
+ }
  function recordListEdit(e){if(!['connections','history'].includes(tab)||!['notification-search','notification-channel-filter','notification-result-filter','notification-connection-filter','notification-start','notification-end'].includes(e.target.id))return;listDrafts.set(tab,listValues(tab));invalidateList();$('notification-status').textContent='검색 조건을 바꿨습니다. 검색을 눌러 다시 확인해 주세요.';}
  const listVisible=()=>!document.hidden&&!window.frameElement?.hidden&&(!$('tab-notifications')?.closest('.main-content')||$('tab-notifications').classList.contains('active'));
  function listForm(mode){
@@ -163,20 +204,20 @@
  }
  async function loadList(offset){
   const mode=tab;if(!client||!['history','connections'].includes(mode)||!listVisible())return;
-  if((listObserver?.takeRecords().length||0)+(frameObserver?.takeRecords().length||0))invalidateList();
-  listForm(mode);const values=listValues(mode),{search,channel,status,connectionState}=values,period=range(),fingerprint=JSON.stringify([mode,offset,values,period]);listDrafts.set(mode,values);
+  if((listObserver?.takeRecords().length||0)+(frameObserver?.takeRecords().length||0))suspendList();
+  listForm(mode);const values=listValues(mode),{search,channel,status,connectionState}=values,period=mode==='history'?range():{},fingerprint=JSON.stringify([mode,offset,values,period]);listDrafts.set(mode,values);
   if(listPending?.fingerprint===fingerprint&&listPending.current())return listPending.promise;
-  const captured=capture('list'),results=$('notification-list-results'),op={fingerprint};
-  const current=op.current=()=>listPending===op&&captured()&&tab===mode&&listVisible()&&results===$('notification-list-results')&&fingerprint===JSON.stringify([mode,offset,listValues(mode),range()]);
+  const captured=capture('list'),results=$('notification-list-results'),op={fingerprint,mode};
+  const current=op.current=()=>listPending===op&&captured()&&tab===mode&&listVisible()&&results===$('notification-list-results')&&fingerprint===JSON.stringify([mode,offset,listValues(mode),mode==='history'?range():{}]);
   listPending=op;lockList();results.setAttribute('aria-busy','true');$('notification-status').textContent='조회 중…';
   let timer;op.promise=(async()=>{try{
-   const result=await Promise.race([rpc(mode,{...period,offset,search,channel,status,...(mode==='connections'?{connection_state:connectionState}:{})}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('LIST_TIMEOUT')),15000);})]);if(!current())return;ctx=result;
+   const result=await Promise.race([rpc(mode,{...period,offset,search,channel,status,...(mode==='connections'?{connection_state:connectionState}:{})}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('LIST_TIMEOUT')),15000);})]);if(!current())return;
    const all=mode==='history'?(result.history||[]):(result.rows||[]),more=all.length>25,rows=all.slice(0,25);
    results.innerHTML=(rows.length?'<div class="table-responsive"><table class="table align-middle"><thead><tr>'+ (mode==='connections'?'<th>조합원</th><th>연결 상태</th><th>연결일</th>':'<th>시간</th><th>대상자</th><th>알림</th><th>채널</th><th>결과</th>')+'</tr></thead><tbody>'+rows.map(r=>mode==='connections'?'<tr><td><button type="button" class="btn btn-link p-0" data-notification-member="'+esc(r.member_uid)+'">'+esc(r.name)+'</button><span class="small text-secondary ms-2">'+esc(r.member_number)+'</span></td><td>'+esc(stateLabel[r.state]||'확인 필요')+'</td><td>'+esc(date(r.linked_at))+'</td></tr>':
      '<tr><td>'+esc(date(r.at))+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.event)+'</td><td>'+(r.channel==='telegram'?'텔레그램':'카톡')+'</td><td>'+esc(stateLabel[r.status]||'확인 필요')+(r.error_code?'<div class="small text-secondary">'+esc(r.error_code)+'</div>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="border rounded p-4 text-secondary">조회된 내역이 없습니다.</div>')+
     '<div class="d-flex justify-content-end gap-2 mt-2"><button type="button" class="btn btn-outline-secondary btn-sm" data-notification-offset="'+Math.max(0,offset-25)+'" '+(!offset?'disabled':'')+'>이전</button><button type="button" class="btn btn-outline-secondary btn-sm" data-notification-offset="'+(offset+25)+'" '+(!more?'disabled':'')+'>다음</button></div>';
    $('notification-status').textContent='';
-  }catch(e){if(current()){if(/42501|PT401|PT403|DENIED|REQUIRED/.test(String(e?.code||'')+' '+String(e?.message||'')))results.replaceChildren();lockList();$('notification-status').textContent=(e?.message==='LIST_TIMEOUT'?'조회가 지연되고 있습니다.':errorText(e))+' 입력을 유지했습니다. 검색 또는 새로 확인으로 다시 조회해 주세요.';}}
+  }catch(e){if(current()){if(denied(e))results.replaceChildren();lockList();$('notification-status').textContent=(e?.message==='LIST_TIMEOUT'?'조회가 지연되고 있습니다.':errorText(e))+' 입력을 유지했습니다. 검색 또는 새로 확인으로 다시 조회해 주세요.';}}
   finally{clearTimeout(timer);if(listPending===op){listPending=null;results.removeAttribute('aria-busy');}}})();return op.promise;
  }
  async function preview(key){
@@ -215,6 +256,7 @@
  }
  function clearDetail(){++detailRevision;const box=$('md-notification-status');if(box){box.replaceChildren();box.hidden=true;}}
  function clear(){
+  bindings?.abort();bindings=null;mainPending=null;tab='summary';
   ++generation;++detailRevision;reads.clear();drafts.clear();busy.clear();listDrafts.clear();listPending=null;listObserver?.disconnect();listObserver=null;ctx=null;events=[];owner='';client=null;
   ++connectionSequence;++connectionOperation;connection=null;connectionKnown=false;connectionEditable=false;connectionError='';connectionReading=false;connectionBusy=false;
   const root=$('tab-notifications');if(root){root.replaceChildren();delete root.dataset.mounted;}
@@ -224,7 +266,7 @@
   const key=String(userId||'')+':'+String(runtime?.coop_id||'');if(key!==owner){clear();owner=key;}client=api;
  }
  window.addEventListener('beforeunload',e=>{if(drafts.size||busy.size){e.preventDefault();e.returnValue='';}});
- window.addEventListener('pagehide',invalidateList);document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidateList();});
- if(window.frameElement){frameObserver=new MutationObserver(records=>{if(records.length)invalidateList();});frameObserver.observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});}
+ window.addEventListener('pagehide',suspendList);document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendList();});
+ if(window.frameElement){frameObserver=new MutationObserver(records=>{if(records.length&&!listVisible())suspendList();});frameObserver.observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});}
  window.MemberNotificationAdmin={configure,open:refresh,refresh,select:async value=>{if(!['summary','connections','history','settings'].includes(value))return;tab=value;await refresh();},detail,clearDetail,clear,hasUnsaved:()=>drafts.size>0||busy.size>0};
 })();

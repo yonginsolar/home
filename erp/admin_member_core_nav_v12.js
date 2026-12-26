@@ -10641,6 +10641,12 @@ function initializeMemberConsultEdit(owner, member) {
     if (button) button.disabled = memberConsultPending.has(key);
 }
 
+function memberConsultAccessDenied(error, status) {
+    return [401,403].includes(Number(status)) || [401,403].includes(Number(error?.status))
+        || ['42501','PT401','PT403','PGRST301','PGRST302','PGRST303'].includes(error?.code)
+        || /권한이 없습니다|Not authenticated|MEMBER_ADMIN_REQUIRED|AUTH_REQUIRED/i.test(error?.message || '');
+}
+
 function syncMemberConsultReadUi() {
     const view = memberConsultReadView;
     const status = document.getElementById('md-consult-status');
@@ -10651,6 +10657,8 @@ function syncMemberConsultReadUi() {
         retry.setAttribute('aria-disabled', String(view?.status === 'loading'));
     }
     document.getElementById('md-consult-list')?.setAttribute('aria-busy', String(view?.status === 'loading'));
+    const submit = document.getElementById('member-consult-submit');
+    if (submit) submit.disabled = !!view?.denied || view?.status === 'unavailable' || memberConsultPending.has(memberConsultState?.key);
 }
 
 function cancelMemberConsultRead(reset = false) {
@@ -12647,7 +12655,8 @@ async function loadConsultLogs(uuid, refresh = false) { // uuid는 유지(호출
   if (!isCurrentMemberDetailRead(read)) return;
   if (memberConsultReadView?.owner !== owner || memberConsultReadView.member !== member
       || memberConsultReadView.textId !== textId) listEl.replaceChildren();
-  const view = {owner,member,textId,status:'loading',message:'상담 이력을 불러오는 중입니다.'};
+  const denied = memberConsultReadView?.member === member && memberConsultReadView?.denied;
+  const view = {owner,member,textId,denied,status:'loading',message:'상담 이력을 불러오는 중입니다.'};
   memberConsultReadView = view;
 
   if (!textId || textId === '-' || textId === 'ID없음') {
@@ -12679,16 +12688,22 @@ async function loadConsultLogs(uuid, refresh = false) { // uuid는 유지(호출
   if (error) {
     view.status = 'failed';
     const code = String(error.code || ''), status = Number(error.status || result.status);
+    if (memberConsultAccessDenied(error, result.status)) {
+      view.denied = true;
+      listEl.replaceChildren();
+    }
     view.message = code === 'CONSULT_READ_TIMEOUT' ? '조회가 오래 걸리고 있습니다. 다시 확인해 주세요.'
       : status === 429 || code === '429' ? '조회 요청이 많습니다. 잠시 후 다시 확인해 주세요.'
-      : [401,403].includes(status) || ['42501','PGRST301'].includes(code) ? '상담 이력 조회 권한을 확인하지 못했습니다. 로그인·권한을 확인한 뒤 다시 확인해 주세요.'
+      : view.denied ? '상담 이력 조회 권한을 확인하지 못했습니다. 로그인·권한을 확인한 뒤 다시 확인해 주세요.'
       : '상담 이력을 불러오지 못했습니다. 다시 확인해 주세요.';
     return;
   }
+  if (!Array.isArray(data)) throw new Error('CONSULT_READ_INVALID');
+  view.denied = false;
   view.status = 'ready';view.message = '';
   listEl.innerHTML = '';
 
-  if (!data || data.length === 0) {
+  if (data.length === 0) {
     listEl.innerHTML = '<div class="text-center text-muted py-3 small">상담 이력이 없습니다.</div>';
     return;
   }
@@ -12734,6 +12749,7 @@ async function loadConsultLogs(uuid, refresh = false) { // uuid는 유지(호출
 async function addConsultLog() {
 const state = memberConsultState;
 if (!state || state.owner !== memberDetailOwner() || state.member !== String(g_current_member_id || '')
+    || memberConsultReadView?.denied || memberConsultReadView?.status === 'unavailable'
     || memberConsultPending.has(state.key) || window.frameElement?.hidden) return;
 const inputEl = document.getElementById('md-consult-input');
 const content = inputEl.value;
@@ -12751,12 +12767,12 @@ const button = document.getElementById('member-consult-submit');
 if (button) button.disabled = true;
 showLoading(true);
 try {
-const { error } = await _supabase.rpc('add_consultation', {
+const { error, status } = await _supabase.rpc('add_consultation', {
 p_member_id: textId,
 p_author_email: userEmail,
 p_content: content
 });
-if (error) throw error;
+if (error) throw Object.assign(Error(error.message), {code:error.code, status:status || error.status});
 if (state.owner !== memberDetailOwner()) return;
 if (memberConsultState?.key === state.key) {
     if (inputEl.value === content) {
@@ -12770,12 +12786,18 @@ if (memberConsultState?.key === state.key) {
 }
 } catch (error) {
     if (state.owner === memberDetailOwner() && memberConsultState?.key === state.key) {
+        if (memberConsultAccessDenied(error)) {
+            cancelMemberConsultRead(true);
+            memberConsultReadView = {...state, textId, denied:true, status:'failed',
+                message:'등록하지 못했습니다. 로그인·권한을 확인한 뒤 다시 확인해 주세요.'};
+            return;
+        }
         CoopSafeLog.error('[erp/admin_member] operation failed', error);
         myAlert('등록 실패: ' + error.message, 'error');
     }
 } finally {
     memberConsultPending.delete(state.key);
-    if (memberConsultState?.key === state.key && state.owner === memberDetailOwner() && button) button.disabled = false;
+    if (memberConsultState?.key === state.key && state.owner === memberDetailOwner()) syncMemberConsultReadUi();
     showLoading(false);
 }
 }
