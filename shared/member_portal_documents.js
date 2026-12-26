@@ -84,7 +84,20 @@
   }
   function close(restore=true){if(!reader?.open)return;const owned=reader.contains(doc.activeElement),resume=listAfterReader;listAfterReader=false;reader.close();frame?.remove();frame=null;const target=returnTo;returnTo=null;if(restore&&target?.isConnected&&(owned||[doc.body,reader,null].includes(doc.activeElement)))target.focus({preventScroll:true});if(restore&&resume&&o.isActive())activate(true,'ANNOUNCEMENTS');}
   function open(row,trigger){if(!reader){reader=el('dialog',null,'portal-document-reader');reader.setAttribute('aria-label','문서 본문');const head=el('div',null,'portal-dialog-heading'),heading=el('h3','문서 본문'),button=el('button','닫기','btn btn-outline-secondary');button.type='button';button.onclick=()=>close();head.append(heading,button);reader.append(head);doc.body.append(reader);reader.addEventListener('cancel',e=>{e.preventDefault();close();});reader.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const first=reader.querySelector('button');if(e.shiftKey&&doc.activeElement===first){e.preventDefault();frame?.focus();}});}
-   close(false);returnTo=trigger;frame=el('iframe');frame.title=row.title;frame.src=row.href;const ownFrame=frame;frame.onload=()=>{if(frame!==ownFrame||!reader.open)return;try{ownFrame.contentWindow.addEventListener('keydown',e=>{if(frame===ownFrame&&reader.open&&e.key==='Escape'&&!e.defaultPrevented&&!ownFrame.contentDocument.querySelector('dialog[open]')){e.preventDefault();close();}});}catch(_){/* First-party reader retains its own access/error UI. */}};reader.append(frame);reader.showModal();reader.querySelector('button').focus({preventScroll:true});
+   close(false);returnTo=trigger;frame=el('iframe');frame.title=row.title;frame.src=row.href;const ownFrame=frame;const owner=key;
+   ownFrame.addEventListener('portal-notice-read',event=>{
+    if(frame!==ownFrame||!reader.open||!active||!o.isActive()||owner!==key||owner!==stamp(context()))return;
+    const result=event.detail;
+    if(!result?.id||typeof result.available!=='boolean')return;
+    const href=root.CoopRoutes.document({kind:'notice',id:result.id,mode:'embed',tab:'ANNOUNCEMENTS'});
+    if(!href)return;
+    const update=items=>result.available
+     ?items.map(item=>item.href===href?{...item,title:String(result.title||'제목 없는 문서')}:item)
+     :items.filter(item=>item.href!==href);
+    if(flight)(flight.changes||=new Map()).set(href,update);
+    rows=update(rows);paint();
+   });
+   frame.onload=()=>{if(frame!==ownFrame||!reader.open)return;try{ownFrame.contentWindow.addEventListener('keydown',e=>{if(frame===ownFrame&&reader.open&&e.key==='Escape'&&!e.defaultPrevented&&!ownFrame.contentDocument.querySelector('dialog[open]')){e.preventDefault();close();}});}catch(_){/* First-party reader retains its own access/error UI. */}};reader.append(frame);reader.showModal();reader.querySelector('button').focus({preventScroll:true});
   }
   function invalidate(){++generation;flight?.controller.abort();flight=null;ready=false;boardPending=false;retry.setAttribute('aria-busy','false');retry.setAttribute('aria-disabled','false');close(false);}
   async function load(){const c=context(),s=stamp(c);if(!active||!s||!o.isActive()||flight)return;if(key!==s){rows=[];key=s;search.value='';filter.value='전체';}ready=false;paint();notice.textContent='문서 목록을 불러오고 있어요…';retry.setAttribute('aria-busy','true');retry.setAttribute('aria-disabled','true');const g=++generation,controller=new AbortController(),request={controller};flight=request;let timer;
@@ -95,7 +108,7 @@
     };
     const data=await Promise.race([read(o.getClient(),c,controller.signal,initial),new Promise((_,reject)=>{timer=root.setTimeout(()=>{controller.abort();reject(Error('DOCUMENT_READ_TIMEOUT'));},15000);})]);
     if(!current(s,g))return;
-    rows=data.items;more=data.more;ready=true;boardPending=false;notice.textContent=data.boardCopiesUnavailable?
+    rows=data.items;for(const apply of request.changes?.values()||[])rows=apply(rows);more=data.more;ready=true;boardPending=false;notice.textContent=data.boardCopiesUnavailable?
      '일부 이사회 자료를 불러오지 못했어요. 다시 확인해 주세요.':more?'분류별 최근 50건입니다. 이전 문서·개정 이력에서 더 확인할 수 있어요.':'';
     paint();
    }
@@ -104,7 +117,7 @@
   }
   retry.onclick=()=>load();search.oninput=filter.onchange=()=>paint();
   function suspend(){active=false;invalidate();rows=[];key='';list.replaceChildren();notice.textContent='';}
-  function activate(value,tab){if(!value){active=false;invalidate();return;}const c=stamp(context());if(!c){suspend();return;}active=true;if(c!==key||!ready)void load();if(tab==='ANNOUNCEMENTS'){filter.value='공지';paint();}}
+  function activate(value,tab){if(!value){active=false;invalidate();rows=[];list.replaceChildren();return;}const c=stamp(context());if(!c){suspend();return;}active=true;if(c!==key||!ready)void load();if(tab==='ANNOUNCEMENTS'){filter.value='공지';paint();}}
   function openNotice(id){const href=root.CoopRoutes.document({kind:'notice',id,mode:'embed',tab:'ANNOUNCEMENTS'});if(!href||!o.isActive()||!context())return false;open({title:'공지',href},retry);listAfterReader=true;return true;}
   return Object.freeze({activate,openNotice,suspend,close});
  }

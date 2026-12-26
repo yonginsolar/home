@@ -193,7 +193,7 @@
         return request;
     }
     function ensureManagedActions() {
-        return ensureAsset('MANAGED_DELETE',{src:new URL('site_managed_actions_v2.js?v=cf-06a22685669c53666486d97b274e6866',document.baseURI).href,integrity:'sha384-qukFzj/DPAKUjd0HVHVJ7+ITdCyTvzetG/mDdO1C9TYMEqM/iQqm+0Y9z1RS1gVL'},()=>root.HomepageManagedActions?.version==='1.0.1');
+        return ensureAsset('MANAGED_DELETE',{src:new URL('site_managed_actions_v3.js?v=cf-6d8ee35e1551d07b3281591557b70077',document.baseURI).href,integrity:'sha384-lcJ8atdv2Kvh+FBPLNYB9iOK0y0/cz/PHI4PLVXL+pQNIgDoro7lG9p+GDnIJ1w2'},()=>root.HomepageManagedActions?.version==='1.0.2');
     }
     async function ensureProtectedXlsx(){
         await ensureAsset('PROTECTED_XLSX',{src:new URL('../shared/xlsx_password_protect.js?v=cf-75572aecc66acec28160eb6a9dadf2df',document.baseURI).href,

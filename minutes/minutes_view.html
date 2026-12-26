@@ -2543,6 +2543,29 @@
             finally{finishDocumentRead(request);}
         }
 
+        function reflectNoticeRead(target,notice) {
+            const id=String(target);
+            window.frameElement?.dispatchEvent(new CustomEvent('portal-notice-read',
+                {detail:{id,available:!!notice,title:notice?.title}}));
+            if(!documentBoxEnabled)return;
+            const meta=notice&&{title:notice.title,is_members_only:notice.is_members_only,
+                visibility:notice.is_members_only?'MEMBERS':'PUBLIC',file_url:notice.file_url,file_urls:notice.file_urls};
+            const reconcile=docs=>{
+                const row=docs.find(d=>d.doc_type==='ANNOUNCEMENT'&&String(d.notice_id)===id);
+                if(!row)return docs;
+                if(!meta)return docs.filter(d=>d!==row);
+                if(row.title===meta.title&&row.visibility===meta.visibility&&
+                    getAttachmentReferences(row).length===getAttachmentReferences(meta).length)return docs;
+                return docs.map(d=>d===row?{...row,...meta}:d);
+            };
+            // A slow minutes/library response can repaint the notice list after the detail.
+            if(boxListRead)(boxListRead.noticeChanges||=new Map()).set(id,reconcile);
+            const next=reconcile(publishedDocsCache);
+            if(next===publishedDocsCache)return;
+            publishedDocsCache=next;
+            renderUnifiedDocumentList();
+            documentListReturnFocus=Array.from(boxUi?.list?.children||[]).find(b=>b.dataset.messageId==='ANNOUNCEMENTS:'+id);
+        }
         async function openPublishedNoticeById(targetId) {
             if(!targetId||!documentReaderCurrent())return;
             const missing='공지를 찾을 수 없거나 열람 권한이 없습니다.';
@@ -2553,8 +2576,10 @@
                 if(!detailCurrent(request.version))return;
                 if(error&&!isDetailPermissionError(error,status))throw error;
                 if(error||!notice||(documentBoxEnabled&&notice.is_members_only&&!canReadMembersOnlyDocuments())){
+                    reflectNoticeRead(targetId,null);
                     setUnavailableDocument(missing);return;
                 }
+                reflectNoticeRead(targetId,notice);
                 detailContent.dataset.documentType='ANNOUNCEMENT';
                 detailTitle.textContent=`공지 · ${notice.title||''}`;
                 detailMeta.textContent=`작성일: ${formatMinutesViewKstDate(notice.created_at)} · ${notice.is_members_only?'조합원 공개':'홈페이지에도 공개'}`;
@@ -2821,6 +2846,7 @@
             const paint=(finish=false)=>{
                 if(retainUntilReady&&!finish)return;
                 publishedDocsCache=[...minutes,...boardCopies,...notices];
+                for(const apply of request.noticeChanges?.values()||[])publishedDocsCache=apply(publishedDocsCache);
                 libraryDocsCache=library;
                 renderUnifiedDocumentList();
             };

@@ -23,8 +23,10 @@ const COOPCO_SDK_PIN=COOPCO_SDK+'?v=2.112.2';
 const COOPCO_BOOT_ASSETS=new Set([
   '/shared/coopco_promo_blocks_v2.css?v=cf-6d0a0ebad343c05feabe5e5de343f607',
   '/shared/coopco_promo_blocks_v5.js?v=cf-9163646595e37a3f07ed159036e7c792',
+  '/coopco/coopco_promo_v10.js?v=cf-d2e4bac496fa5ffbd8f6c9f102280a52',
   '/coopco/coopco_promo_v9.js?v=cf-a5ee220787bac823fc6af729269e1d25',
   '/coopco/coopco_app_v41.js?v=cf-d51ed246b2c266217ad276c2c55f4dc1',
+  '/coopco/coopco_app_v43.js?v=cf-4ec2cb27b4c98c76d82b21ac6521c5a5',
   '/coopco/coopco_app_v42.js?v=cf-3cc2fb46099c92b984462d43b209479b',
   '/coopco/coopco_app_v40.js?v=cf-99e64e2497bfe3a737359ce964ce0fde',
   '/coopco/coopco_app_v39.js?v=cf-0dd7ad1f6b2bebd90a3fc9f9713b54cd',
@@ -104,8 +106,10 @@ const coopcoBootAsset=request=>{
 const COOPCO_ASSETS=new Set([
   '/shared/coopco_promo_blocks_v2.css',
   '/shared/coopco_promo_blocks_v5.js',
+  '/coopco/coopco_promo_v10.js',
   '/coopco/coopco_promo_v9.js',
   '/coopco/coopco_app_v41.js',
+  '/coopco/coopco_app_v43.js',
   '/coopco/coopco_app_v42.js',
   '/coopco/coopco_app_v40.js',
   '/coopco/coopco_app_v39.js',

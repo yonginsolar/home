@@ -412,6 +412,10 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
             modalEl.setAttribute('inert', '');
         });
         modalEl.addEventListener('hidden.bs.modal', () => {
+            if (modalEl.id === 'noticeDetailModal') {
+                for (const id of ['notice-read-content','notice-read-title','notice-read-cat','notice-read-date'])
+                    document.getElementById(id)?.replaceChildren();
+            }
             if (pending?.switching || activeDialog) return;
             selectedResult = null;
             const target = returnFocus;
@@ -633,7 +637,8 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
         if (!client) throw Error('NOTICE_CLIENT_MISSING');
         const coopId = await getVisibleNoticeScopeCoopId();
         if (signal.aborted) return [];
-        let query = client.from('coop_notices').select('*').eq('coop_id', coopId);
+        const fields = isPublicNoticeContext() ? 'id,title,content,category,created_at' : '*';
+        let query = client.from('coop_notices').select(fields).eq('coop_id', coopId);
         if (isPublicNoticeContext()) {
             query = query.eq('status', 'published').eq('is_members_only', false);
         }
@@ -862,16 +867,19 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
 
     async function renderList(task) {
         ensureModals();
-        if (activeDialog?.element.id === 'noticeDetailModal' && selectedResult?.isConnected) {
-            return switchDialog(task,'noticeDetailModal','noticeSearchModal');
-        }
-        selectedResult = null;
-        await fetchNotices(task.signal);
-        if (task.signal.aborted) return;
+        const back = activeDialog?.element.id === 'noticeDetailModal' && selectedResult?.isConnected;
         const input = document.getElementById('modal-search-input');
-        if (input) input.value = '';
+        const list = document.getElementById('modal-notice-list');
+        const previous = back ? selectedResult.dataset.noticeId : null;
+        const top = back ? list.parentElement.scrollTop : 0;
+        await fetchNotices(task.signal, isPublicNoticeContext());
+        if (task.signal.aborted) return;
+        if (isPublicNoticeContext()) window.renderMainNotices?.(cache.slice(0, 5));
+        if (input && !back) input.value = '';
         filterInModal();
-        document.getElementById('modal-notice-list').parentElement.scrollTop = 0;
+        selectedResult = back ? Array.from(list.querySelectorAll('[data-notice-id]'))
+            .find(b => b.dataset.noticeId === previous) || input : null;
+        list.parentElement.scrollTop = top;
 
         await switchDialog(task,'noticeDetailModal','noticeSearchModal');
     }
@@ -927,9 +935,34 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
 
     async function renderDetail(id,task) {
         ensureModals();
-        let n = cache.find(item => String(item.id) === String(id));
-        if (!n) n = await fetchNoticeById(id,task.signal);
+        const n = await fetchNoticeById(id,task.signal);
         if (task.signal.aborted) return;
+        if (isPublicNoticeContext()) {
+            const match = row => String(row.id) === String(id);
+            const old = cache.find(match);
+            if (old && (!n || ['title','content','category','created_at'].some(k => old[k] !== n[k]))) {
+                const fromSearch = task.trigger?.closest?.('#modal-notice-list');
+                cache = n ? cache.map(row => match(row) ? n : row) : cache.filter(row => !match(row));
+                filterInModal();
+                if (fromSearch) task.trigger = Array.from(fromSearch.querySelectorAll('[data-notice-id]'))
+                    .find(b => b.dataset.noticeId === String(id)) || document.getElementById('modal-search-input');
+            }
+            const main = Array.from(document.querySelectorAll('#recent-notices-list [data-notice-id]'))
+                .find(b => b.dataset.noticeId === String(id));
+            if (main && !n) {
+                main.closest('li')?.remove();
+                if (!document.querySelector('#recent-notices-list [data-notice-id]')) window.renderMainNotices?.([]);
+            }
+            else if (main && n) {
+                const title = main.querySelector('.text-truncate'), badge = main.querySelector('.badge');
+                if (title) title.textContent = n.title || '';
+                if (badge) {
+                    badge.textContent = n.category === '공문' ? '공지' : (n.category || '');
+                    badge.classList.toggle('bg-primary', badge.textContent === '공지');
+                    badge.classList.toggle('bg-secondary', badge.textContent !== '공지');
+                }
+            }
+        }
         if (!n) {
             showNoticeAlert('해당 공지사항의 데이터를 찾을 수 없습니다.');
             return;
@@ -1016,7 +1049,7 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
             normalizeNoticeDetailContent(contentEl, { preserveFixedLayout });
         }
 
-        selectedResult = task.trigger?.closest?.('#modal-notice-list [data-notice-id]') || null;
+        selectedResult = task.trigger?.closest?.('#modal-notice-list [data-notice-id],#modal-search-input') || null;
         await switchDialog(task,'noticeSearchModal','noticeDetailModal');
     }
 
