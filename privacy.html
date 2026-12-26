@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.9
+Version: v1.0.10
+Change: 2026-12-26 - ERP 공개본 확인 후 일치하는 판본에만 표 서식 적용.
 Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
 -->
 <html lang="ko">
@@ -8,7 +9,7 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.9 | privacy.html'); document.documentElement.classList.add('privacy-tenant-pending');</script>
+  <script>console.log('[Version] v1.0.10 | privacy.html'); document.documentElement.classList.add('privacy-tenant-pending');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="개인정보 처리방침입니다.">
@@ -19,7 +20,7 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
   <script src="/shared/theme.js?v=20261026-focus-2" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
   <link href="/shared/theme.css?v=20261026-mobile-ui-1" integrity="sha384-m9m6fm/ZqHv/7FVQEn/Q7u+MwBBMh2OcED9BDKc/YXWpKCGuHP+VLYB/EPd2p21T" crossorigin="anonymous" rel="stylesheet">
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script src="/shared/public_legal_reader_v1.js?v=cf-dd0c59048cf07e671652afd2f6dcc2ae" integrity="sha384-SuAs3ocLr7IVNgk6nlotV5isBguwMd8WHK4jW3kAFQZKuqcbLxsQkikfJCh/H/c/" crossorigin="anonymous"></script>
+  <script src="/shared/public_legal_reader_v1.js?v=cf-226e85887c12ecdb0781948c9230aa01" integrity="sha384-Uz1jFLNheO66QMOtaDlh8GAY8j8e7zrQXJyU6jbztRbzfm2BcGI0n64x5sWhqAbK" crossorigin="anonymous"></script>
   <script src="/shared/route_guard.js?v=20260421-1" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; }
@@ -128,6 +129,21 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
         body.className = 'tenant-policy-text';
         body.textContent = content;
         section.appendChild(body);
+        if (primary) {
+          const history=document.createElement('div');
+          history.className='history';
+          const heading=document.createElement('strong');
+          heading.textContent='이전 방침';
+          history.append(heading);
+          for(const date of ['2026-09-14','2026-08-24','2025-12-08']){
+            const link=document.createElement('a');
+            link.href='/privacy/'+date+'.html';
+            link.textContent=date.replaceAll('-','.')+' 시행본 보기';
+            if(history.childElementCount>1)history.append(' · ');
+            history.append(link);
+          }
+          section.append(history);
+        }
         main.append(topbar, hero, section);
         reveal();
       };
@@ -141,22 +157,29 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
         main.replaceChildren(message,retry);
         reveal();
       };
-      if ((mainHosts.has(location.hostname) && mainHosts.has(runtimeHost)) || location.protocol==='file:') {
+      const primary = mainHosts.has(location.hostname) && mainHosts.has(runtimeHost);
+      const loadLayout = () => new Promise(resolve => {
         const script=document.createElement('script');
         script.src='/shared/primary_privacy_20261219.js?v=cf-4ac60d2a15f2eaaf74a3cbd4bd79fccb';
         script.integrity='sha384-oCe2QcowqyOSFfdCpp6ywjJsUehBCDxYEz7xFZFjriRM18tUSPIx2YtOovKIHz1E';
         script.crossOrigin='anonymous';
-        script.onload=()=>main.firstElementChild ? reveal() : fail();
-        script.onerror=fail;
+        script.onload=()=>resolve(!!main.querySelector('h1'));
+        script.onerror=()=>resolve(false);
         document.head.append(script);
-        return;
-      }
+      });
+      if (location.protocol==='file:') return (await loadLayout()) ? reveal() : fail();
       if (!window.CoopLegalReader?.mount) return fail();
-      window.CoopLegalReader.mount('privacy', main, reveal, (policy, settings) => {
+      window.CoopLegalReader.mount('privacy', main, reveal, async (policy, settings) => {
         const coopName=String(policy?.coop_name || settings?.coop_name || '').trim();
         if (expected && coopName && expected !== coopName) throw Error('PUBLIC_DOCUMENT_SCOPE');
-        if (policy?.content) return showPublished(policy, coopName);
-        showPending(coopName || expected);
+        if (!policy) return showPending(coopName || expected);
+        // This layout represents one published revision, not all documents with that date.
+        if (primary && policy.effective_date==='2026-12-19' && window.crypto?.subtle) {
+          const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(policy.content));
+          const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+          if (hex==='c285388449de401e777f8b0421aafd61f65110caf06bb6ce20514d707c74ab14' && await loadLayout()) return;
+        }
+        showPublished(policy, coopName);
       });
     })();
   </script>

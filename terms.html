@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.2
+Version: v1.0.3
+Change: 2026-12-26 - 약관 조회 실패와 미공개 문서 구분.
 Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
 -->
 <html lang="ko">
@@ -8,7 +9,7 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.2 | terms.html'); document.documentElement.classList.add('legal-tenant-pending');</script>
+  <script>console.log('[Version] v1.0.3 | terms.html'); document.documentElement.classList.add('legal-tenant-pending');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="협동조합 홈페이지 서비스 이용약관입니다.">
@@ -16,11 +17,11 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
   <title>서비스 이용약관</title>
   <link rel="icon" type="image/png" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/favicon.png">
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
-  <script src="shared/theme.js?v=20261026-focus-2"></script>
-  <link href="shared/theme.css?v=20261026-mobile-ui-1" rel="stylesheet">
+  <script src="/shared/theme.js?v=20261026-focus-2" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
+  <link href="/shared/theme.css?v=20261026-mobile-ui-1" integrity="sha384-m9m6fm/ZqHv/7FVQEn/Q7u+MwBBMh2OcED9BDKc/YXWpKCGuHP+VLYB/EPd2p21T" crossorigin="anonymous" rel="stylesheet">
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script src="/shared/public_legal_reader_v1.js?v=cf-dd0c59048cf07e671652afd2f6dcc2ae" integrity="sha384-SuAs3ocLr7IVNgk6nlotV5isBguwMd8WHK4jW3kAFQZKuqcbLxsQkikfJCh/H/c/" crossorigin="anonymous"></script>
-  <script src="shared/route_guard.js?v=20260421-1"></script>
+  <script src="/shared/public_legal_reader_v1.js?v=cf-226e85887c12ecdb0781948c9230aa01" integrity="sha384-Uz1jFLNheO66QMOtaDlh8GAY8j8e7zrQXJyU6jbztRbzfm2BcGI0n64x5sWhqAbK" crossorigin="anonymous"></script>
+  <script src="/shared/route_guard.js?v=20260421-1" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--theme-bg); color: var(--theme-text); font-family: Pretendard, "Apple SD Gothic Neo", sans-serif; line-height: 1.75; }
@@ -69,8 +70,16 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
         reveal();
       };
 
-      window.CoopLegalReader.mount('terms', main, reveal, data => {
-        const coopName = String(data?.coop_name || '협동조합').trim() || '협동조합';
+      if (!window.CoopLegalReader?.mount) {
+        const message=document.createElement('p'),retry=document.createElement('button');
+        message.setAttribute('role','status');
+        message.textContent='문서를 불러오지 못했습니다.';
+        retry.type='button';retry.textContent='다시 조회';retry.onclick=()=>location.reload();
+        main.replaceChildren(message,retry);
+        return reveal();
+      }
+      window.CoopLegalReader.mount('terms', main, reveal, (data, settings) => {
+        const coopName = String(data?.coop_name || settings?.coop_name || '협동조합').trim() || '협동조합';
         const content = String(data?.content || '').trim();
         if (!content) return showPending(coopName);
 

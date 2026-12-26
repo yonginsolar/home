@@ -33,15 +33,21 @@
       try {
         const [doc, settings] = await root.ERPReadDeadline.run(async signal => {
           const doc = await read('get_public_site_legal_document', {p_document_type:type}, signal);
-          if (doc != null && (typeof doc !== 'object' || !('content' in doc))) throw Error('INVALID_DOCUMENT');
-          if (type !== 'privacy' || (doc?.content && doc.coop_name)) return [doc];
+          const expected = document.querySelector('meta[name="coop-tenant-name"]')?.content?.trim();
+          if (doc !== null) {
+            if (doc?.document_type !== type || typeof doc.content !== 'string' || !doc.content.trim()
+                || typeof doc.coop_name !== 'string' || !doc.coop_name.trim()
+                || (expected && expected !== doc.coop_name.trim())) throw Error('INVALID_DOCUMENT');
+            return [doc];
+          }
+          if (expected || type !== 'privacy') return [null, {coop_name:expected}];
           if (signal.aborted) throw Error('READ_CANCELLED');
           const data = await read('get_public_home_settings', {}, signal);
           const settings = Array.isArray(data) ? data[0] : data;
           if (!settings?.coop_name && !settings?.runtime_profile) throw Error('PUBLIC_SETTINGS_UNAVAILABLE');
           return [doc, settings];
         });
-        render(doc, settings);
+        await render(doc, settings);
         status.remove();
         main.hidden = false;
       } catch (_) {

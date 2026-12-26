@@ -60,7 +60,7 @@
     ]);
     const siteLegalAssets = Object.freeze([
         Object.freeze({src: new URL('site_legal_samples.js?v=20261008-1', document.baseURI).href, integrity: 'sha384-8En93aFZlH8BEdzebQ4j4kJzZycfI/wI+t+wVTm3KyhVwDb/9SHzDV9cBcC3s2oq', ready: () => !!root.CoopSiteLegalSamples}),
-        Object.freeze({src: new URL('site_legal_editor_v3.js?v=cf-7e9e0a7d18892ca3f6f1110dd5d0d2c6', document.baseURI).href, integrity: 'sha384-emnCsXrepkmJ2D32Yp5U2Es/Z2FoHegr8ZDTfI0PDJxZNPy2dg9omedHKuWBhrRf', ready: () => typeof root.CoopSiteLegalEditor?.refreshPreview === 'function'})
+        Object.freeze({src: new URL('site_legal_editor_v3.js?v=cf-b287009a2442058dbfe716e9eede6fd4', document.baseURI).href, integrity: 'sha384-uGjQfdKq2ol1991ZgIodHpnBurN1baG+6fCBBgcpD9nF9VmrcAS301GGVAYO6f3N', ready: () => typeof root.CoopSiteLegalEditor?.refreshPreview === 'function'})
     ]);
     const mediaAssets = Object.freeze([
         Object.freeze({src:new URL("../shared/coop_logo_upload.js?v=1.1.0",document.baseURI).href,integrity:"sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK",ready:()=>typeof root.CoopLogoUpload?.saveSelection==='function'}),

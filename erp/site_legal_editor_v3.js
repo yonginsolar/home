@@ -1,4 +1,4 @@
-/* v1.1.16 - Checkpoint only the confirmed legal document, before restoring later edits. */
+/* v1.1.17 - Keep incomplete reads out of drafts and verify the public revision. */
 (function () {
   'use strict';
   const labels = {signup_purpose:'조합 설립목적',signup_privacy:'가입 개인정보 수집·이용 동의',terms:'서비스 이용약관',privacy:'개인정보 처리방침'};
@@ -70,6 +70,15 @@
   }
   function rawForm(kind){const active=document.activeElement;return {content:el(kind,'content').value,date:el(kind,'effective-date').value,contacts:kind==='privacy'?Object.fromEntries(Object.keys(contacts).map(k=>[k,el(kind,k).value])):null,caret:active?.closest?.('#site-legal-'+kind+'-card')&&typeof active.selectionStart==='number'?{node:active,start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection}:null};}
   function restoreForm(kind,raw){el(kind,'content').value=raw.content;el(kind,'effective-date').value=raw.date;if(raw.contacts)for(const key of Object.keys(contacts))el(kind,key).value=raw.contacts[key];updateStatus(kind);if(raw.caret?.node===document.activeElement)raw.caret.node.setSelectionRange(raw.caret.start,raw.caret.end,raw.caret.direction);}
+  function validDocument(doc){
+    return typeof doc?.content==='string' && Number.isSafeInteger(doc.revision) && doc.revision>=0
+      && typeof doc.is_published==='boolean' && (!doc.is_published ||
+        (typeof doc.published_content==='string' && doc.published_content.trim().length>0));
+  }
+  function publicationMatches(doc, ticket){
+    return doc.is_published && !doc.has_unpublished_changes &&
+      doc.published_effective_date===ticket.date && doc.published_content===ticket.rendered;
+  }
   async function checkSaveResult(ticket){
     if(!canCheckResult(ticket))return false;
     if(ticket.resultRead)return ticket.resultRead.promise;
@@ -82,12 +91,12 @@
         const result=await Promise.race([_supabase.rpc('get_my_site_legal_documents').abortSignal(read.controller.signal),stopped]);
         if(!current()||result?.cancelled)return false;
         const doc=result?.data?.[ticket.kind];
-        if(result?.error||!doc||typeof doc.content!=='string'||!Number.isSafeInteger(doc.revision)||doc.revision<ticket.expectedRevision||typeof doc.is_published!=='boolean')throw Error('LEGAL_RESULT_INVALID');
+        if(result?.error||!validDocument(doc)||doc.revision<ticket.expectedRevision)throw Error('LEGAL_RESULT_INVALID');
         if(doc.revision===ticket.expectedRevision){ticket.recoveryMessage='아직 저장 결과를 확인하지 못했습니다. 잠시 후 저장 결과 확인을 다시 눌러 주세요.';return false;}
         // The server serializes this document and checks the expected revision.
         // An advanced revision fences the original request; never replay it.
         const raw=rawForm(ticket.kind);setForm(ticket.kind,doc,ticket);
-        const matches=ticket.action==='unpublish'?!doc.is_published:JSON.stringify(values(ticket.kind))===ticket.signature&&(ticket.action!=='publish'||doc.is_published);
+        const matches=ticket.action==='unpublish'?!doc.is_published:JSON.stringify(values(ticket.kind))===ticket.signature&&(ticket.action!=='publish'||publicationMatches(doc,ticket));
         restoreForm(ticket.kind,raw);
         ticket.state.resultNotice=matches?(ticket.action==='unpublish'?'현재 등록이 해제되어 있습니다.':'현재 저장된 내용이 요청한 내용과 일치합니다.'):'저장된 내용이 달라졌습니다. 현재 적용 중인 내용과 작성 내용을 확인해 주세요.';
         updateStatus(ticket.kind);releaseSave(ticket);return true;
@@ -280,7 +289,8 @@
         if(!currentRead(read)||result?.cancelled)return false;
         if(read.signature!==readSignature()){readMessage='작성 내용이 바뀌어 조회 결과를 반영하지 않았습니다. 다시 불러오기를 눌러 주세요.';return false;}
         const [docsResult,ctxResult]=result;
-        if(docsResult.error||ctxResult.error||!ctxResult.data?.coop_name)throw Error('LEGAL_READ_FAILED');
+        if(docsResult.error||ctxResult.error||!ctxResult.data?.coop_name||
+          !Object.keys(labels).every(kind=>validDocument(docsResult.data?.[kind])))throw Error('LEGAL_READ_FAILED');
         context=ctxResult.data;el('privacy','processor').value=context.coop_name;const data=docsResult.data;
         for(const kind of Object.keys(labels))setForm(kind,data?.[kind]);loaded=true;readMessage='';return true;
       } catch(error) {
@@ -328,6 +338,7 @@
     if(publish && (!input.effective_date || rendered.trim().length<(kind==='signup_purpose'?20:100) || /\{\{[^}]+\}\}/.test(rendered)))return myAlert('시행일과 내용을 입력하고, {{ }}로 표시된 샘플 항목을 실제 내용으로 바꿔 주세요.','warning');
     if(!beginAction())return;
     const ticket={scope:readScope(),authority:saveAuthority(),kind,state:s,signature:JSON.stringify(input),expectedRevision:s.doc.revision||0,action,opener,focusGeneration,sent:false,departed:false,cancelConfirmation:null,delayed:false,unresolved:false,timer:0,resultRead:null,recoveryMessage:''};
+    if(publish){ticket.rendered=rendered;ticket.date=input.effective_date;}
     saveTicket=ticket;
     s.busy=true;
     try {
@@ -338,7 +349,10 @@
       const request=action==='unpublish' ? _supabase.rpc('unpublish_site_legal_document',{p_document_type:kind,p_expected_revision:s.doc.revision||0}) : _supabase.rpc('save_site_legal_document_v2',{p_document_type:kind,p_content:input.content,p_effective_date:input.effective_date||null,p_publish:publish,p_expected_revision:s.doc.revision||0,p_contact_details:input.contact_details||null});
       const {data,error,status}=await request;if(error){if(status===0)ticket.unresolved=true;throw error;}
       if(saveTicket!==ticket||!saveOwnerCurrent(ticket))return;
-      if(!data||typeof data.content!=='string'||!Number.isSafeInteger(data.revision)||data.revision<=ticket.expectedRevision){ticket.unresolved=true;throw Error('LEGAL_RESULT_UNCONFIRMED');}
+      if(!validDocument(data)||data.revision<=ticket.expectedRevision||
+        (publish&&!publicationMatches(data,ticket))||(action==='unpublish'&&data.is_published)){
+        ticket.unresolved=true;throw Error('LEGAL_RESULT_UNCONFIRMED');
+      }
       // A late response must not erase a newer draft, even if an adapter changed
       // the original fields while the request was pending. The revision remains
       // the server-confirmed one; preserved edits still need an explicit save.
