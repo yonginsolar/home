@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.232 | 근로조건 변경 전후 휴가 신청 일수와 차감 시간 구분 -->
+<!-- Version: v1.2.233 | 승인된 휴가 취소 대상 원문서 단위 확인 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.232 | approval.html');</script>
+  <script>console.log('[Version] v1.2.233 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -1050,6 +1050,10 @@
       <section id="ap2TypePicker" class="ap2-box" aria-labelledby="ap2TypeLabel" hidden>
         <h2 id="ap2TypeLabel" class="h6">문서 종류</h2>
         <div id="ap2TypeChoices" class="ap2-choices"></div>
+        <div id="leaveCancelLookupError" role="status" class="small text-danger mt-2" hidden>
+          휴가 취소 대상을 확인하지 못했습니다.
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="calculateLeave()">다시 확인</button>
+        </div>
         <button id="ap2ResumeType" type="button" class="btn btn-sm btn-outline-secondary mt-2" hidden>작성 화면으로 돌아가기</button>
       </section>
       <div id="ap2Selected" class="ap2-selected" hidden>
@@ -3005,7 +3009,7 @@ function buildApprovalLeaveCancelTargetLabel(doc, options = {}) {
     if (!doc) return '선택된 관련 문서가 없습니다.';
     const includeStatus = options?.includeStatus !== false;
     const typeLabel = formatApprovalDocTypeLabel(doc || doc?.doc_type || '휴가') || '휴가';
-    const periodText = (window.LeaveLedger && typeof window.LeaveLedger.formatLeavePeriodText === 'function')
+    const periodText = getApprovalLeaveSnapshotMeta(doc)?.items?.length ? '' : (window.LeaveLedger && typeof window.LeaveLedger.formatLeavePeriodText === 'function')
         ? window.LeaveLedger.formatLeavePeriodText(doc)
         : extractLeavePeriodLabel(doc);
     const amountText = buildApprovalLeaveCancelAmountText(doc);
@@ -3021,7 +3025,7 @@ function buildApprovalLeaveCancelTitle(targetDoc) {
     if (!targetDoc) return '휴가 취소 신청';
     const rawTypeLabel = formatApprovalDocTypeLabel(targetDoc || targetDoc?.doc_type || '휴가') || '휴가';
     const shortTypeLabel = rawTypeLabel.startsWith('휴가(') ? rawTypeLabel.replace(/^휴가\(/, '').replace(/\)$/, '') : rawTypeLabel;
-    const periodText = (window.LeaveLedger && typeof window.LeaveLedger.formatLeavePeriodText === 'function')
+    const periodText = getApprovalLeaveSnapshotMeta(targetDoc)?.items?.length ? buildLeaveAmountLabel(targetDoc) : (window.LeaveLedger && typeof window.LeaveLedger.formatLeavePeriodText === 'function')
         ? window.LeaveLedger.formatLeavePeriodText(targetDoc)
         : extractLeavePeriodLabel(targetDoc);
     return periodText ? `${shortTypeLabel} 취소 신청 (${periodText})` : `${shortTypeLabel} 취소 신청`;
@@ -3058,34 +3062,67 @@ async function fetchApprovalActiveLeaveCancelRequestIds(targetEmpId, relatedDocI
         .in('status', APPROVAL_LEAVE_CANCEL_ACTIVE_STATUSES)
         .like('doc_type', '취소휴가(%')
         .in('related_doc_id', safeRelatedIds);
-    if (error || !Array.isArray(data)) return new Set();
+    if (error || !Array.isArray(data)) return null;
 
     return new Set(data.map((row) => String(row?.related_doc_id || '').trim()).filter(Boolean));
 } // End of fetchApprovalActiveLeaveCancelRequestIds
 
+function approvalLeaveCancelStart(doc,today) {
+    const ledger=window.LeaveLedger;
+    if(!ledger || ledger.getLeaveSnapshotMeta(doc)?.settlement_state==='pending_schedule')return '';
+    const start=ledger.getLeaveStartIso(doc);
+    if(!start||start<today)return '';
+    return ledger.getLeaveSnapshotItems(doc).every(item=>
+        ledger.getLeaveStartIso({leave_snapshot:{items:[item]}})>=today) ? start : '';
+}
+
 async function refreshApprovalLeaveCancelCandidates(options = {}) {
     const targetEmpId = getApprovalCurrentTargetEmpId();
-    const summaryReservedDocs = Array.isArray(leaveSnapshotState?.summary?.reservedDocs) ? leaveSnapshotState.summary.reservedDocs : [];
-    const candidateBase = sortApprovalLeaveCancelCandidates(summaryReservedDocs.filter((doc) => isApprovalLeaveReservedStatus(doc?.status)));
-    const activeCancelTargetIds = await fetchApprovalActiveLeaveCancelRequestIds(targetEmpId, candidateBase.map((doc) => doc?.id));
+    // 잔액 표는 날짜별이지만 취소 결재와 복원은 원문서 전체가 단위다.
+    const today=window.LeaveLedger.getTodayKstIso();
+    const ids=new Set((leaveSnapshotState?.summary?.reservedDocs||[]).map(doc=>String(doc.id)));
+    const originals=[];
+    if(parseApprovalBoolean(approvalCompanyInfo.approval_doc_leave_cancel_enabled,true)){
+        for(const doc of leaveSnapshotState?.docs||[]){
+            if(!ids.delete(String(doc.id))||!isApprovalLeaveReservedStatus(doc.status))continue;
+            const start=approvalLeaveCancelStart(doc,today);
+            if(start)originals.push({...doc,_leave_start_iso:start});
+        }
+    }
+    const candidateBase=sortApprovalLeaveCancelCandidates(originals);
+    const active=await fetchApprovalActiveLeaveCancelRequestIds(targetEmpId,candidateBase.map(doc=>doc.id)).catch(()=>null);
     if(options.isCurrent&&!options.isCurrent())return;
-    approvalLeaveCancelCandidates = candidateBase.filter((doc) => !activeCancelTargetIds.has(String(doc?.id || '').trim()));
+    setApprovalLeaveCancelCandidates(active ? candidateBase.filter(doc=>!active.has(String(doc.id))) : [],!active);
+}
+
+function setApprovalLeaveCancelCandidates(list,failed=false) {
+    document.getElementById('leaveCancelLookupError').hidden=!failed;
+    approvalLeaveCancelCandidates=list;
 
     const previousCategory = getCurrentDraftMainType();
     renderApprovalCategoryOptions();
     const currentCategory = getCurrentDraftMainType();
-    if (currentCategory === '휴가취소' || previousCategory === '휴가취소') {
+    if (currentCategory === '휴가취소' && previousCategory === currentCategory) {
+        syncApprovalRelatedDocUi(currentCategory);
+        syncApprovalTitleInput(currentCategory);
+        syncApprovalSubmitControls();
+    } else if (currentCategory === '휴가취소' || previousCategory === '휴가취소') {
         handleCategoryChange();
     }
-} // End of refreshApprovalLeaveCancelCandidates
+} // End of setApprovalLeaveCancelCandidates
 
 function handleApprovalRelatedDocSelectChange() {
     const category = getCurrentDraftMainType();
     const selectedValue = String(document.getElementById('relDocSelect')?.value || '').trim();
     if (isApprovalLeaveCancelCategory(category)) {
         const selectedDoc = approvalLeaveCancelCandidates.find((doc) => String(doc?.id || '') === selectedValue) || null;
+        if (selectedDoc) {
+            delete document.getElementById('relDocSelect').dataset.reselectLeave;
+            document.getElementById('relDocHelp').textContent='현재 유효한 승인 휴가 중 취소할 문서를 선택하세요.';
+        }
         setApprovalRelatedDocLabel(selectedDoc?.id || '', selectedDoc ? buildApprovalLeaveCancelTargetLabel(selectedDoc) : '');
         syncApprovalTitleInput('휴가취소');
+        syncApprovalSubmitControls();
         return;
     }
     if (isApprovalBusinessTripCancelCategory(category)) {
@@ -3107,6 +3144,7 @@ function syncApprovalRelatedDocUi(type) {
     const selectEl = document.getElementById('relDocSelect');
     const helpEl = document.getElementById('relDocHelp');
     if (!labelEl || !searchBtn || !selectWrapEl || !selectEl || !helpEl) return;
+    if (!isApprovalLeaveCancelCategory(safeType)) delete selectEl.dataset.reselectLeave;
 
     if (safeType === '지출결의') {
         const adjustmentMode = getApprovalExpenseAdjustmentMode();
@@ -3133,9 +3171,13 @@ function syncApprovalRelatedDocUi(type) {
         searchBtn.classList.add('hidden');
         const selectedId = String(document.getElementById('relDocId')?.value || '').trim();
         const matched = approvalLeaveCancelCandidates.find((doc) => String(doc?.id || '') === selectedId) || null;
-        const selectedDoc = matched || approvalLeaveCancelCandidates[0] || null;
+        if (selectedId && !matched) selectEl.dataset.reselectLeave='1';
+        if (matched) delete selectEl.dataset.reselectLeave;
+        const reselect=!!selectEl.dataset.reselectLeave;
+        const selectedDoc = matched || (!reselect && approvalLeaveCancelCandidates[0]) || null;
 
         selectEl.innerHTML = '';
+        if (reselect) selectEl.appendChild(new Option('취소 대상 휴가 선택','',true,true)).disabled=true;
         approvalLeaveCancelCandidates.forEach((doc) => {
             const option = document.createElement('option');
             option.value = String(doc.id || '');
@@ -3143,7 +3185,7 @@ function syncApprovalRelatedDocUi(type) {
             selectEl.appendChild(option);
         });
 
-        if (approvalLeaveCancelCandidates.length > 1) {
+        if (approvalLeaveCancelCandidates.length > 1 || (reselect && approvalLeaveCancelCandidates.length)) {
             selectWrapEl.classList.remove('hidden');
             if (selectedDoc) selectEl.value = String(selectedDoc.id || '');
         } else {
@@ -3158,7 +3200,10 @@ function syncApprovalRelatedDocUi(type) {
             helpEl.classList.remove('hidden');
         } else {
             setApprovalRelatedDocLabel('', '');
-            helpEl.textContent = '현재 취소할 수 있는 승인 휴가가 없습니다.';
+            helpEl.textContent = !document.getElementById('leaveCancelLookupError').hidden
+                ? '휴가 취소 대상을 확인하지 못했습니다. 문서 종류에서 다시 확인해 주세요.'
+                : approvalLeaveCancelCandidates.length ? '기존 휴가는 취소할 수 없습니다. 대상을 다시 선택하세요.'
+                : '현재 취소할 수 있는 승인 휴가가 없습니다.';
             helpEl.classList.remove('hidden');
         }
         return;
@@ -3225,7 +3270,7 @@ async function hasActiveApprovalLeaveCancelRequestForTarget(targetEmpId, related
         .eq('related_doc_id', safeRelatedDocId)
         .in('status', APPROVAL_LEAVE_CANCEL_ACTIVE_STATUSES)
         .like('doc_type', '취소휴가(%');
-    if (error || !Array.isArray(data)) return false;
+    if (error || !Array.isArray(data)) return null;
     return data.some((row) => String(row?.id || '').trim() !== excludedId);
 } // End of hasActiveApprovalLeaveCancelRequestForTarget
 
@@ -3243,7 +3288,8 @@ async function loadApprovalLeaveCancelTargetDoc(targetDocId, targetEmpId, option
         .eq('coop_id', scopedCoopId)
         .eq('id', safeTargetDocId)
         .maybeSingle();
-    if (error || !data) {
+    if (error) return {ok:false,message:'취소 대상 휴가를 조회하지 못했습니다. 다시 시도해 주세요.',targetDoc:null};
+    if (!data) {
         return { ok: false, message: '취소 대상 휴가 문서를 찾을 수 없습니다.', targetDoc: null };
     }
     if (!isLeaveApprovalDoc(data)) {
@@ -3260,9 +3306,8 @@ async function loadApprovalLeaveCancelTargetDoc(targetDocId, targetEmpId, option
         return { ok: false, message: '이미 취소되었거나 더 이상 취소할 수 없는 휴가입니다.', targetDoc: null };
     }
 
-    const startIso = typeof leaveLedger.getLeaveStartIso === 'function' ? leaveLedger.getLeaveStartIso(data) : '';
     const todayIso = typeof leaveLedger.getTodayKstIso === 'function' ? leaveLedger.getTodayKstIso() : formatApprovalKstDateISO(new Date(), '');
-    if (!startIso || startIso < todayIso) {
+    if (!approvalLeaveCancelStart(data,todayIso)) {
         return { ok: false, message: '당일 이후에 효력이 남아 있는 휴가만 취소할 수 있습니다.', targetDoc: null };
     }
 
@@ -3271,7 +3316,10 @@ async function loadApprovalLeaveCancelTargetDoc(targetDocId, targetEmpId, option
             safeTargetEmpId || String(data.drafter_id || '').trim(),
             safeTargetDocId,
             options.excludeDocId || ''
-        );
+        ).catch(()=>null);
+        if (hasOtherCancel===null) {
+            return {ok:false,message:'진행 중인 휴가 취소 결재를 확인하지 못했습니다. 다시 시도해 주세요.',targetDoc:null};
+        }
         if (hasOtherCancel) {
             return { ok: false, message: '이미 이 휴가를 대상으로 진행 중인 취소 결재가 있습니다.', targetDoc: null };
         }
@@ -7131,6 +7179,13 @@ function renderApprovalCategoryOptions() {
         categoryEl.appendChild(group); enabledValues.push(CoopPermissionRequest.TYPE);
     }
 
+    if (previousValue==='휴가취소' && !enabledValues.includes(previousValue) && approvalLastCategory===previousValue) {
+        // 작성 중인 취소 양식을 다른 종류로 바꾸거나 다른 휴가를 자동 지정하지 않는다.
+        const unavailable=new Option('휴가 취소 신청',previousValue,true,true);
+        unavailable.disabled=true;
+        categoryEl.appendChild(unavailable);
+        return;
+    }
     if (enabledValues.length === 0) {
         const option = document.createElement('option');
         option.value = '';
@@ -15869,6 +15924,11 @@ async function calculateLeave({snapshotOnly=false,force=false}={}) {
     pending?.controller.abort();
     const lookupRevision = (calculateLeave.revision || 0) + 1;
     calculateLeave.revision = lookupRevision;
+    const previous=calculateLeave.readState;
+    if(previous?.key!==ownerKey || previous?.actor!==actor){
+        document.getElementById('leaveCancelLookupError').hidden=true;
+        if(approvalLeaveCancelCandidates.length)setApprovalLeaveCancelCandidates([]);
+    }
     const isCurrent = () => calculateLeave.revision === lookupRevision && actor===myAuthUserId && ownerKey===getApprovalLeaveClockOwnerKey();
     if (!targetId) {
         calculateLeave.request=null;calculateLeave.readState=null;
@@ -15938,12 +15998,15 @@ async function calculateLeave({snapshotOnly=false,force=false}={}) {
             return '';
         }finally{
             clearTimeout(timer);
-            if(calculateLeave.request===request)calculateLeave.request=null;
         }
     })();
     request.done=(async()=>{
         const source=await request.read;
-        if(!source||!isCurrent())return;
+        if(!isCurrent())return;
+        if(!source){
+            setApprovalLeaveCancelCandidates([],parseApprovalBoolean(approvalCompanyInfo.approval_doc_leave_cancel_enabled,true));
+            return;
+        }
         if(source==='ledger')await refreshApprovalLeaveCancelCandidates({isCurrent});
         if(!isCurrent())return;
         await refreshApprovalBusinessTripCancelCandidates({isCurrent});
@@ -15952,7 +16015,8 @@ async function calculateLeave({snapshotOnly=false,force=false}={}) {
         renderApprovalCategoryOptions();
         const currentCategory=getCurrentDraftMainType();
         if([previousCategory,currentCategory].some(type=>type==='휴가취소'||type==='출장취소'))handleCategoryChange();
-    })().catch(error=>{if(isCurrent())CoopSafeLog.warn('Leave cancellation list load failed:',error);});
+    })().catch(error=>{if(isCurrent())CoopSafeLog.warn('Leave cancellation list load failed:',error);})
+        .finally(()=>{if(calculateLeave.request===request)calculateLeave.request=null;});
     return snapshotOnly?request.read:request.done;
 }
 
@@ -18298,7 +18362,9 @@ function syncApprovalSubmitControls() {
         :'';
     const leaveBlock=approvalDraftClosedMessage() || getApprovalAnnualSubmitBlock() || getApprovalFormReadSubmitBlock() || (getApprovalDraftAttachmentRemoval()?'첨부 처리 결과를 먼저 확인해 주세요.':'')
         ||(!approvalDraftSaving&&getApprovalDraftPendingReceipt()?'임시저장 결과를 먼저 확인해 주세요.':'');
-    const submitBlock=boardBlock||leaveBlock;
+    const cancelBlock=getCurrentDraftMainType()==='휴가취소' && !getApprovalLeaveCancelSelectedDoc()
+        ? document.getElementById('relDocHelp').textContent || '취소 대상 휴가를 먼저 선택하세요.' : '';
+    const submitBlock=boardBlock||leaveBlock||cancelBlock;
     const pending=!!peekOrdinaryApprovalSubmission();
     for(const id of ['btnApprovalSubmissionResult','btnApprovalSubmissionRetry','btnApprovalSubmissionDismiss']){
         const control=document.getElementById(id);
