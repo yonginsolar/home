@@ -10632,22 +10632,16 @@ function applyDefaultApprovalLineTemplate(force = false) {
 }
 
 function getPreviousKstMonth() {
-    const now = new Date();
-    const firstDayThisMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0));
-    firstDayThisMonth.setUTCMonth(firstDayThisMonth.getUTCMonth() - 1);
-    return formatApprovalKstMonth(firstDayThisMonth);
+    return addApprovalMonths(formatApprovalKstMonth(), -1);
 }
 
 function getKstMonthRangeIso(ym) {
     const safeYm = String(ym || '').trim();
     if (!/^\d{4}-\d{2}$/.test(safeYm)) return null;
-    const [yearStr, monthStr] = safeYm.split('-');
-    const year = Number(yearStr);
-    const month = Number(monthStr);
-    if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return null;
-    const start = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
-    const end = new Date(Date.UTC(year, month, 1, 0, 0, 0));
-    return { startIso: start.toISOString(), endIso: end.toISOString() };
+    const next = addApprovalMonths(safeYm, 1);
+    if (!next) return null;
+    const midnight = month => new Date(month + '-01T00:00:00+09:00').toISOString();
+    return { startIso: midnight(safeYm), endIso: midnight(next) };
 }
 
 function getCurrentDraftMainType() {
@@ -18684,7 +18678,7 @@ function getApprovalAdvanceLeaveSummary(leaveType) {
     }
 
     const requestedYear = Number(match[1]);
-    const currentYear = new Date().getFullYear();
+    const currentYear = Number(formatApprovalKstMonth().slice(0, 4));
     if (requestedYear !== currentYear + 1) {
         return { enabled: false, blocked: false, mode: 'outside_next_year', availableDays: 0, requestedYear: requestedYear, message: '' };
     }

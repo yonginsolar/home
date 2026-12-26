@@ -2578,7 +2578,7 @@ function buildClosingPrepaidTaxSummary(rows) {
     };
 }
 
-function buildClosingTaxEstimate(preTaxNetIncome, addBackFines = 0, taxCredit = 0, prepaidNationalTax = 0, prepaidLocalTax = 0, targetYear = new Date().getFullYear()) {
+function buildClosingTaxEstimate(preTaxNetIncome, addBackFines = 0, taxCredit = 0, prepaidNationalTax = 0, prepaidLocalTax = 0, targetYear = currentAccountingKstYear()) {
     const taxableBase = Math.max(0, Math.round(Number(preTaxNetIncome || 0) + Number(addBackFines || 0)));
     const rateSet = getGeneralCorporateTaxRateSet(targetYear);
     const nationalGross = getProgressiveTaxFromBrackets(taxableBase, rateSet.national);
@@ -2610,6 +2610,10 @@ function buildClosingTaxEstimate(preTaxNetIncome, addBackFines = 0, taxCredit = 
         expectedLocalPayable,
         expectedPayable
     };
+}
+
+function currentAccountingKstYear() {
+    return Number(formatAccountingKstDate().slice(0, 4));
 }
 
 function formatAccountingKstDate(value = new Date(), fallback = '') {
@@ -3047,7 +3051,7 @@ window.onload = async function() {
 
     // 보고서 연도 옵션 생성
     const yearSel = document.getElementById("reportYearSelect");
-    const currentYear = new Date().getFullYear();
+    const currentYear = Number(todayKst.slice(0, 4));
     for (let y = currentYear; y >= currentYear - 2; y--) {
         const opt = document.createElement("option");
         opt.value = y; opt.text = y + "년"; yearSel.add(opt);
@@ -3504,8 +3508,8 @@ function formatVatSummaryHeadline(netAmount) {
 function getCurrentQuarterVatPeriod(todayKst) {
     const year = Number(String(todayKst || '').slice(0, 4));
     const month = Number(String(todayKst || '').slice(5, 7));
-    const safeYear = Number.isFinite(year) ? year : new Date().getFullYear();
-    const safeMonth = Number.isFinite(month) && month >= 1 && month <= 12 ? month : (new Date().getMonth() + 1);
+    const safeYear = Number.isInteger(year) && year > 0 ? year : currentAccountingKstYear();
+    const safeMonth = Number.isFinite(month) && month >= 1 && month <= 12 ? month : Number(formatAccountingKstMonth().slice(5));
     const quarter = Math.ceil(safeMonth / 3);
     const startMonth = ((quarter - 1) * 3) + 1;
     const startDate = `${String(safeYear).padStart(4, '0')}-${String(startMonth).padStart(2, '0')}-01`;
@@ -3521,8 +3525,8 @@ function getCurrentQuarterVatPeriod(todayKst) {
 function getCurrentHalfYearVatPeriod(todayKst) {
     const year = Number(String(todayKst || '').slice(0, 4));
     const month = Number(String(todayKst || '').slice(5, 7));
-    const safeYear = Number.isFinite(year) ? year : new Date().getFullYear();
-    const safeMonth = Number.isFinite(month) && month >= 1 && month <= 12 ? month : (new Date().getMonth() + 1);
+    const safeYear = Number.isInteger(year) && year > 0 ? year : currentAccountingKstYear();
+    const safeMonth = Number.isFinite(month) && month >= 1 && month <= 12 ? month : Number(formatAccountingKstMonth().slice(5));
     const isFirstHalf = safeMonth <= 6;
     return {
         mode: 'half_year',
@@ -7889,7 +7893,7 @@ async function rollbackApprovalSyncWrites(transIds, durunuriAuditIds, salaryRest
 } // End of rollbackApprovalSyncWrites
 
 function confirmAccountingDepreciation() {
-    const visit=accountingCardPickerVisit,year=Number(formatAccountingKstDate().slice(0,4));
+    const visit=accountingCardPickerVisit,year=currentAccountingKstYear();
     const scope=accountingReadScope('tabClosing',{valid:()=>visit===accountingCardPickerVisit&&canPerform('accounting.edit')});
     if(legacyAutoSyncPending.has(scope.identity)||!accountingReadScopeCurrent(scope))return;
     return runAccountingRead('depreciation-plan',String(year),scope,async read=>{
@@ -7916,14 +7920,14 @@ function getDateGuardMessage(dateStr) {
     if (!dateStr) return "";
     const target = new Date(dateStr);
     if (Number.isNaN(target.getTime())) return "";
-    const today = new Date();
+    const today = new Date(formatAccountingKstDate());
     const dayMs = 24 * 60 * 60 * 1000;
     const diffDays = Math.round((target - today) / dayMs);
     const absDays = Math.abs(diffDays);
-    const yearDiff = Math.abs(target.getFullYear() - today.getFullYear());
+    const yearDiff = Math.abs(target.getUTCFullYear() - today.getUTCFullYear());
 
     const reasons = [];
-    if (yearDiff >= 2) reasons.push(`연도가 현재(${today.getFullYear()}년)와 크게 다릅니다.`);
+    if (yearDiff >= 2) reasons.push(`연도가 현재(${today.getUTCFullYear()}년)와 크게 다릅니다.`);
     if (absDays > 120) reasons.push(`현재 기준 약 ${absDays}일 ${diffDays < 0 ? '이전' : '이후'} 날짜입니다.`);
 
     if (reasons.length === 0) return "";
@@ -9022,7 +9026,7 @@ async function submitCardCashback() {
 function getDashboardYear() {
     const selected = Number(document.getElementById("reportYearSelect")?.value);
     if (Number.isFinite(selected) && selected > 1900) return selected;
-    return new Date().getFullYear();
+    return currentAccountingKstYear();
 }
 
 function buildAccountingDashboardVatSummary(period, vatInValue, vatOutValue) {
@@ -9061,7 +9065,7 @@ function paintOperatingRate(value,year){
     const card=document.getElementById('accBudgetCard');
     const shown=value&&value.count!==0&&['confirmed','actual','pending'].every(k=>Number.isFinite(value[k]));
     card.hidden=!shown;
-    document.getElementById('accRateLabel').textContent=(year===Number(formatAccountingKstDate().slice(0,4))?'올해':year+'년')+' 운영 지출 예산 집행률';
+    document.getElementById('accRateLabel').textContent=(year===currentAccountingKstYear()?'올해':year+'년')+' 운영 지출 예산 집행률';
     const rate=document.getElementById('accRate'),detail=document.getElementById('accRateDetail');
     rate.textContent=detail.textContent='';
     if(!shown)return;
@@ -9122,7 +9126,7 @@ function paintAccountingTotals(s,year){
     const node=document.getElementById('valNetIncome');
     node.textContent=(net>0?'+':'')+net.toLocaleString('ko-KR')+'원';
     node.dataset.sign=net<0?'loss':net>0?'gain':'even';
-    document.getElementById('accNetLabel').textContent=(year===Number(formatAccountingKstDate().slice(0,4))?'올해':year+'년')+' 누적 당기순손익';
+    document.getElementById('accNetLabel').textContent=(year===currentAccountingKstYear()?'올해':year+'년')+' 누적 당기순손익';
     paintOperatingRate(s.operating_expense,year);
     paintAccountingImports(s);
 }
@@ -10664,7 +10668,7 @@ async function runAssetCorrection2025() {
 function openYearModal(title, desc, defaultYear, cb) {
     document.getElementById("yearModalTitle").innerText = title || "연도 입력";
     document.getElementById("yearModalDesc").innerText = desc || "연도를 입력하세요.";
-    document.getElementById("yearModalInput").value = defaultYear || new Date().getFullYear();
+    document.getElementById("yearModalInput").value = defaultYear || currentAccountingKstYear();
     yearModalCallback = cb;
     yearModal.show();
 }
@@ -10674,7 +10678,7 @@ async function openClosingModal() {
     closingActionRevision++;
     if(closingFormOwner!==accountingReadIdentity()){
     closingFormOwner=accountingReadIdentity();closingYearDrafts.clear();closingYearManualTaxes.clear();closingYearExplicitInputs.clear();closingLegalManual=false;closingActiveYear=null;closingFormBaseline=null;closingBaselineYear=null;closingPendingDraft=null;
-    const defaultYear = new Date().getFullYear() - 1;
+    const defaultYear = currentAccountingKstYear() - 1;
     document.getElementById("closingYearInput").value = defaultYear;
     document.getElementById("closingLegalInput").type = "text";
     document.getElementById("closingLegalInput").value = "";
@@ -12099,7 +12103,7 @@ function confirmSync(type) {
 
     // (9) 연말결산 취소 (되돌리기) - 연도 입력 모달
     else if (type === 'undo_closing') {
-        const defaultYear = new Date().getFullYear() - 1;
+        const defaultYear = currentAccountingKstYear() - 1;
         const owner = myInfo;
         const current = () => myInfo === owner && owner?.coop_id && accountingDataAuthorized && canPerform('accounting.edit')
             && !window.frameElement?.hidden && document.visibilityState !== 'hidden';
@@ -12290,7 +12294,7 @@ async function openBankCompare(button) {
     try {
         await loadAccountingFeature('bank');
         if (!current() || accountingBankOpening !== intent) return;
-        window.CoopBankCompare.open({client:_supabase,context:()=>myInfo&&accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit'))&&({coop_id:myInfo.coop_id,actor:String(myInfo.emp_id||myInfo.id||''),auth_user_id:myInfo.auth_user_id,year:Number(yearField.value)||new Date().getFullYear()}),
+        window.CoopBankCompare.open({client:_supabase,context:()=>myInfo&&accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit'))&&({coop_id:myInfo.coop_id,actor:String(myInfo.emp_id||myInfo.id||''),auth_user_id:myInfo.auth_user_id,year:Number(yearField.value)||currentAccountingKstYear()}),
             canEdit:()=>accountingDataAuthorized&&canPerform('accounting.edit'),edit:async transId=>window.CoopPaymentDates.edit(_supabase,[transId],async()=>{await refreshDashboard();await loadHistory();})});
     } catch (_) {
         if (current()) showAlert('통장 파일 대조', '통장 파일 대조를 불러오지 못했습니다. 버튼을 다시 눌러 주세요.');
@@ -13334,7 +13338,8 @@ function getAccountingReportSaveUI() {
 
 async function printReport() {
     const year = Number(document.getElementById('reportYearSelect').value);
-    const end = year === new Date().getFullYear() ? formatAccountingKstDate(new Date()) : `${year}-12-31`;
+    const todayKst = formatAccountingKstDate();
+    const end = year === Number(todayKst.slice(0, 4)) ? todayKst : `${year}-12-31`;
     const coop = String(myInfo?.coop_id || '').trim();
     const revision = closingActionRevision, visit = accountingFeatureVisit;
     const scope = accountingReadScope('', { valid: () => visit === accountingFeatureVisit && closingActionRevision === revision && Number(document.getElementById('reportYearSelect').value) === year });

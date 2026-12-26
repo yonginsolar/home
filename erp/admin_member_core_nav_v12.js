@@ -8655,13 +8655,9 @@ function switchTab(tabName, options = {}) {
         const endEl = document.getElementById('don-date-end');
 
         if (startEl && !startEl.value) {
-            const today = new Date();
-            const yyyy = today.getFullYear();
-            const mm = String(today.getMonth() + 1).padStart(2, '0');
-            const dd = String(today.getDate()).padStart(2, '0');
-
-            startEl.value = `${yyyy}-01-01`; // 1월 1일
-            endEl.value = `${yyyy}-${mm}-${dd}`; // 오늘
+            const today = getTodayIsoDate();
+            startEl.value = today.slice(0,4)+'-01-01';
+            endEl.value = today;
 
         }
         openMemberFundsTab(options.initialFundsTab);
@@ -9541,10 +9537,9 @@ window.addEventListener('pagehide', invalidateMemberReturnSummaryRead);
 function invalidateDonationListRead(event) {
     const dateEvent = ['don-date-start','don-date-end'].includes(event?.target?.id);
     if (dateEvent && donationListRequest?.pending && isCurrentDonationListRead(donationListRequest)) return;
-    const pending = donationListRequest?.pending;
     donationListRevision++;
     donationListRequest = null;
-    if (dateEvent && pending) {
+    if (dateEvent) {
         const body = document.getElementById('donationGlobalBody');
         if (body) body.innerHTML = '<tr><td colspan="6" class="py-5 text-muted">조회 조건을 확인하고 조회를 눌러 주세요.</td></tr>';
         const total = document.getElementById('don-total-sum');
@@ -11848,63 +11843,79 @@ async function openAdminMemberConfirmation() {
     }});
 }
 
-async function calcIssueAmountByCriteria(docType, mode, cutoffDate, manualAmount, memberRow, periodFrom, periodTo) {
+async function readIssueBasis(docType, mode, cutoffDate, manualAmount, memberRow, periodFrom, periodTo, current) {
     if (mode === 'manual') {
         const amount = Number(manualAmount || 0);
         if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error('직접 지정 금액을 1원 이상 입력해주세요.');
         }
-        return amount;
+        return {amount,details:[]};
     }
 
     if (!cutoffDate) throw new Error('기준일을 선택해주세요.');
     const memberId = memberRow.member_id || '';
-    const memberUid = memberRow.id || memberRow.member_uid || memberRow.uid || g_current_member_id;
 
     if (docType === 'donation') {
-        if (!periodFrom || !periodTo) throw new Error('기부금 조회 기간(시작일/종료일)을 입력해주세요.');
-        if (periodFrom > periodTo) throw new Error('조회 시작일은 종료일보다 늦을 수 없습니다.');
-        let q = _supabase.from('coop_donations').select('amount');
-        if (memberId && memberId !== 'ID없음' && memberId !== '-') q = q.eq('member_id', memberId);
-        else q = q.eq('member_uid', memberUid);
-        q = q.gte('donation_date', periodFrom).lte('donation_date', periodTo);
-
-        const { data, error } = await q;
-        if (error) throw error;
-        return (data || []).reduce((acc, row) => acc + Number(row.amount || 0), 0);
+        const details = await readDonationRows(periodFrom,periodTo,memberRow,current);
+        return {amount:sumFundRows(details),details};
     }
 
     if (!memberId || memberId === 'ID없음' || memberId === '-') {
         throw new Error('출자증명서 발급에는 조합원 번호(member_id)가 필요합니다.');
     }
 
-    const capitalRequest = isAdminMemberSiteProfile()
-        ? _supabase.rpc('admin_list_member_capital_secure', { p_member_text_id: memberId })
-        : _supabase
-            .from('ref_members')
-            .select('amount, deposit_date')
-            .eq('member_id', memberId)
-            .lte('deposit_date', cutoffDate);
-    const { data, error } = await capitalRequest;
-    if (error) throw error;
-    return (data || [])
-        .filter((row) => !isAdminMemberSiteProfile() || !row.deposit_date || row.deposit_date <= cutoffDate)
-        .reduce((acc, row) => acc + Number(row.amount || 0), 0);
+    if (isAdminMemberSiteProfile()) {
+        const {data,error}=await _supabase.rpc('admin_list_member_capital_secure',{p_member_text_id:memberId});
+        if(error)throw error;
+        return {amount:sumFundRows(data.filter(row=>!row.deposit_date||row.deposit_date<=cutoffDate)),details:[]};
+    }
+    const rows=await readAdminFundRows(()=>scopeAdminTenant(_supabase.from('ref_members')
+        .select('id,amount',{count:'exact'})).eq('member_id',memberId).lte('deposit_date',cutoffDate).order('id'),current);
+    return {amount:sumFundRows(rows),details:[]};
 }
 
-async function fetchDonationRowsForReceipt(memberRow, periodFrom, periodTo) {
-    const memberId = memberRow.member_id || '';
-    const memberUid = memberRow.id || memberRow.member_uid || memberRow.uid || g_current_member_id;
-    let q = _supabase
-        .from('coop_donations')
-        .select('donation_date, amount')
-        .order('donation_date', { ascending: true });
-    if (memberId && memberId !== 'ID없음' && memberId !== '-') q = q.eq('member_id', memberId);
-    else q = q.eq('member_uid', memberUid);
-    q = q.gte('donation_date', periodFrom).lte('donation_date', periodTo);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data || [];
+function sumFundRows(rows){
+    return rows.reduce((total,row)=>{
+        if(row.amount==null||String(row.amount).trim()===''||!Number.isFinite(Number(row.amount)))
+            throw new Error('금액을 확인할 수 없는 내역이 있습니다.');
+        return total+Number(row.amount);
+    },0);
+}
+
+async function readAdminFundRows(query,current){
+    const rows=[],seen=new Set();
+    let expected;
+    do{
+        if(!current())throw new Error('조회 조건이 변경되었습니다.');
+        const {data,error,count}=await query().range(rows.length,rows.length+999);
+        if(error)throw error;
+        if(!Array.isArray(data)||!Number.isSafeInteger(count))throw new Error('전체 내역을 확인하지 못했습니다.');
+        expected??=count;
+        if(count!==expected||rows.length+data.length>expected||(!data.length&&rows.length<expected))
+            throw new Error('조회 중 내역이 바뀌었습니다. 다시 조회해 주세요.');
+        for(const row of data){
+            if(row.id==null||seen.has(row.id))throw new Error('내역을 다시 확인해 주세요.');
+            seen.add(row.id);rows.push(row);
+        }
+    }while(rows.length<expected);
+    return rows;
+}
+
+function readDonationRows(from,to,member,current){
+    if(!from||!to||from>to)throw new Error('기부금 조회 기간을 확인해 주세요.');
+    return readAdminFundRows(()=>{
+        const fields=member?'id,donation_date,amount':'id,member_id,donation_date,amount,type,note';
+        let q=scopeAdminTenant(_supabase.from('coop_donations').select(fields,{count:'exact'}))
+            .gte('donation_date',from).lte('donation_date',to);
+        if(member){
+            const no=member.member_id;
+            if(no&&no!=='ID없음'&&no!=='-')q=q.eq('member_id',no);
+            else q=q.eq('member_uid',member.id||member.member_uid||member.uid||g_current_member_id);
+            return q.order('donation_date').order('id');
+        }
+        return q.order('donation_date',{ascending:false}).order('created_at',{ascending:false,nullsFirst:false})
+            .order('id',{ascending:false});
+    },current);
 }
 
 async function fetchChairmanName() {
@@ -11917,11 +11928,8 @@ async function fetchChairmanName() {
     return data.value;
 }
 
-function buildDonationReceiptNumber(memberRow) {
-    const now = new Date();
-    const y = String(now.getFullYear()).slice(-2);
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
+function buildDonationReceiptNumber(memberRow,issueDate=getTodayIsoDate()) {
+    const [y,m,d] = issueDate.slice(2).split('-');
     const keyRaw = (memberRow.member_id || memberRow.id || '').toString().replace(/[^0-9]/g, '');
     const key = (keyRaw.slice(-4) || '0000').padStart(4, '0');
     return `DON-${y}${m}${d}-${key}`;
@@ -12215,16 +12223,18 @@ async function submitIssueDoc({checkOnly=false}={}) {
         if (docType === 'donation' && typeof window.jspdf?.jsPDF !== 'function') {
             throw new Error('PDF 라이브러리(jsPDF) 로드에 실패했습니다. 네트워크/차단 설정을 확인해주세요.');
         }
-        const calculateAmount = () => calcIssueAmountByCriteria(
+        const calculateAmount = () => readIssueBasis(
             docType,
             mode,
             cutoffDate,
             manualAmount,
             memberData,
             periodFrom,
-            periodTo
+            periodTo,
+            () => preview.isCurrent() && current()
         );
-        const amount = outcome ? Number(outcome.data.amount) : await preview.read(calculateAmount);
+        const {amount,details:detailRows} = outcome
+            ? {amount:Number(outcome.data.amount),details:[]} : await preview.read(calculateAmount);
         if (!preview.isCurrent()) return;
         if (!amount || amount <= 0) {
             throw new Error(docType === 'donation'
@@ -12232,7 +12242,9 @@ async function submitIssueDoc({checkOnly=false}={}) {
                 : '기준 조건에 해당하는 출자금이 없어 발급할 수 없습니다.');
         }
 
-        const chairmanName = await preview.read(fetchChairmanName);
+        // Donation printing already reads the scoped issuer profile including chairman_name.
+        const chairmanName = docType==='donation'&&!isAdminMemberSiteProfile()
+            ? '이사장' : await preview.read(fetchChairmanName);
         if (isAdminMemberSiteProfile() && (!chairmanName || chairmanName === '이사장')) {
             throw new Error('출자증서 발급 전에 출자증서 설정에서 이사장 성명을 등록해주세요.');
         }
@@ -12241,10 +12253,8 @@ async function submitIssueDoc({checkOnly=false}={}) {
             if (typeof generateDonationReceipt !== 'function') {
                 throw new Error('cert_generator.js 최신본이 로드되지 않았습니다. 배포/캐시를 확인해주세요.');
             }
-            const receiptNo = buildDonationReceiptNumber(memberData);
-            const detailRows = mode === 'cutoff'
-                ? await preview.read(()=>fetchDonationRowsForReceipt(memberData, periodFrom, periodTo))
-                : [];
+            const issueDate = getTodayIsoDate();
+            const receiptNo = buildDonationReceiptNumber(memberData,issueDate);
             await preview.read(authorize);
             const result = await preview.read(()=>generateDonationReceipt(
                 memberData,
@@ -12260,7 +12270,7 @@ async function submitIssueDoc({checkOnly=false}={}) {
                 receiptNo,
                 chairmanName,
                 _supabase,
-                {output:'preview'}
+                {output:'preview',issueDate}
             ));
             if(!preview.isCurrent())return;
             await preview.read(authorize);
@@ -15225,67 +15235,42 @@ function fetchGlobalDonations() {
     request.promise = (async () => {
     try {
 
-    // 1. 기부금 내역 조회
-    const { data: donations, error } = await scopeAdminTenant(_supabase
-        .from('coop_donations')
-        .select('*'))
-        .gte('donation_date', startDate)
-        .lte('donation_date', endDate)
-        .order('donation_date', { ascending: false })
-        .order('created_at', { ascending: false, nullsFirst: false })
-        .order('id', { ascending: false });
-    if (!isCurrentDonationListRead(request)) return;
-
-    if (error) {
-        CoopSafeLog.error("[erp/admin_member] operation failed", error);
-        tbody.innerHTML = `<tr><td colspan="6" class="text-danger py-4">데이터 로드 실패: ${escapeHtml(error.message)}</td></tr>`;
+    const current=()=>isCurrentDonationListRead(request);
+    if(!current())return;
+    if(!startDate||!endDate||startDate>endDate){
+        tbody.innerHTML='<tr><td colspan="6" class="text-danger py-4">조회 기간을 확인해 주세요.</td></tr>';
         return;
     }
-
-    if (!donations || donations.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-muted py-5">해당 기간의 자산수증(기부) 내역이 없습니다.</td></tr>';
+    const donations=await readDonationRows(startDate,endDate,null,current);
+    if(!current())return;
+    if(!donations.length){
+        tbody.innerHTML='<tr><td colspan="6" class="text-muted py-5">해당 기간의 자산수증(기부) 내역이 없습니다.</td></tr>';
         document.getElementById('don-total-sum').innerText = '0';
         return;
     }
-
-    // 2. ★ [핵심 수정] UUID가 아닌 member_id(조합원번호)로 회원 정보 조회
-    // 기부금 데이터에서 member_id만 추출 (중복 제거)
-    const memberIds = [...new Set(donations.map(d => d.member_id).filter(Boolean))];
-    let memberMap = {}; // { "2024-001": "홍길동" }
-
-    if (memberIds.length > 0) {
-        const { data: members, error: memberError } = await scopeAdminTenant(_supabase
-            .from('coop_members')
-            .select('member_id, name')) // 이름과 ID만 필요
-            .in('member_id', memberIds);
-        if (!isCurrentDonationListRead(request)) return;
-
-        if (!memberError && members) {
-            members.forEach(m => {
-                memberMap[m.member_id] = m.name;
-            });
-        }
+    const totalSum=sumFundRows(donations);
+    const memberIds=[...new Set(donations.map(d=>d.member_id).filter(Boolean))];
+    const memberMap=new Map();
+    for(let i=0;i<memberIds.length;i+=200){
+        const ids=memberIds.slice(i,i+200);
+        const {data:members,error}=await scopeAdminTenant(_supabase.from('coop_members')
+            .select('member_id,name')).in('member_id',ids);
+        if(!current())return;
+        if(error||!Array.isArray(members)){
+            ids.forEach(id=>memberMap.set(id,'이름 조회 실패'));
+        }else members.forEach(m=>memberMap.set(m.member_id,m.name));
     }
-
-    // 3. 데이터 병합 및 렌더링
-    let totalSum = 0;
-    tbody.innerHTML = '';
-
-    donations.forEach(d => {
-        totalSum += Number(d.amount);
-
+    tbody.innerHTML = donations.map(d=>{
         // 결제수단 뱃지
         let methodBadge = '<span class="badge bg-light text-dark border">기타</span>';
         if(d.type === 'transfer') methodBadge = '<span class="badge bg-info bg-opacity-10 text-dark">계좌</span>';
         else if(d.type === 'card') methodBadge = '<span class="badge bg-warning bg-opacity-10 text-dark">카드</span>';
         else if(d.type === 'cash') methodBadge = '<span class="badge bg-success bg-opacity-10 text-dark">현금</span>';
 
-        // ★ 수정됨: member_id로 맵에서 이름 찾기
-        // 맵에 없으면(탈퇴/삭제 등) 그냥 '미확인' 대신 빈 문자열 처리하거나 원본 표시
-        const name = memberMap[d.member_id] || '미확인';
+        const name = memberMap.get(d.member_id) || '미확인';
         const noteParts = getDonationNoteParts(d.note);
 
-        tbody.innerHTML += `
+        return `
             <tr>
                 <td>${escapeHtml(d.donation_date || '')}</td>
                 <td class="text-start ps-4">
@@ -15298,10 +15283,8 @@ function fetchGlobalDonations() {
                 <td class="text-start text-muted small">${escapeHtml(noteParts.memo || '-')}</td>
             </tr>
         `;
-    });
-
-    // 총액 업데이트
-    document.getElementById('don-total-sum').innerText = totalSum.toLocaleString();
+    }).join('');
+    document.getElementById('don-total-sum').innerText = totalSum.toLocaleString('ko-KR');
     } catch (error) {
         if (!isCurrentDonationListRead(request)) return;
         CoopSafeLog.error('[erp/admin_member] donation list failed', error);
@@ -15586,7 +15569,7 @@ async function refreshDividendCapitalPoolPreview() {
 } // End of refreshDividendCapitalPoolPreview
 
 function resetDividendBatchCreateForm() {
-    const year = new Date().getFullYear();
+    const year = Number(getCurrentYearText());
     const start = `${year}-01-01`;
     const end = `${year}-12-31`;
     const defaults = {

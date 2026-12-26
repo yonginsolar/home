@@ -7349,18 +7349,25 @@ if (canViewMemberDividends()) {
 const history = {
 ledger:list('ledger'), donations:reduced ? [] : list('donations'), points:reduced ? [] : list('points'), dividends
 };
-// Commit only after every requested list has passed validation.
-globalHistoryData = history;
-if (result.data.assets) {
-  globalAssetSummary = {...globalAssetSummary,...result.data.assets};
-  const fields={ledger:'total_capital',donation:'total_donation',point:'current_points',dividend:'total_dividend_gross',dividend_net:'total_dividend_net'};
-  for(const node of document.querySelectorAll('#assetSummaryRow [data-asset-amount]')){
-    const type=node.dataset.assetAmount,amount=readDividendAmount(globalAssetSummary[fields[type]]);
-    if(amount!==null)node.textContent=amount.toLocaleString('ko-KR')+(type==='point'?'P':'원');
-  }
+const assets={};
+for(const key of ['total_capital','total_donation','current_points','total_dividend_gross','total_dividend_tax','total_dividend_net']){
+  const value=readDividendAmount(result.data.assets?.[key]);
+  if(value===null)throw new Error('PORTAL_HISTORY_UNAVAILABLE');
+  assets[key]=value;
 }
+// Use a single snapshot for cards, open requests and the application limits.
+globalHistoryData = history;
+globalAssetSummary = assets;
 portalRecentApplications = applications;
 globalHistoryMeta = {limit:MEMBER_DASHBOARD_HISTORY_LIMIT,counts};
+curMem.total_capital=assets.total_capital;
+portalDashboardCardState={owner:getFamilyRegistrationOwner(),state:'ready',hasCapital:true,hasDividend:true};
+renderPortalPendingApplications(applications);
+renderPortalAssetCards(assets,history,reduced);
+refreshPortalCapitalLimit();
+if(portalCapitalRules&&!document.getElementById('tabReduction')?.classList.contains('hidden')){
+  applyPortalReductionLimit(portalCapitalRules);
+}
 return globalHistoryData;
 } catch (error) {
 if (portalExpandedHistory === run) portalExpandedHistory = null;
@@ -8739,6 +8746,29 @@ globalHistoryMeta = historyMeta || { limit: MEMBER_DASHBOARD_HISTORY_LIMIT, coun
 portalRecentApplications = apps;
 renderPortalPendingApplications(apps);
 
+renderPortalAssetCards(globalAssetSummary,globalHistoryData,siteMemberProfile);
+
+// [신규] 퀵 링크 카드 렌더링 (선거/태양광/회의록)
+renderQuickLinks(member, officialIds);
+
+// ----------------------------------------------------
+// [3] 타임라인 렌더링 (통합)
+// ----------------------------------------------------
+renderTimeline(ledger, apps, visibleDonations, visiblePoints, visibleDividends);
+initializePortalProfileEdit(member);
+portalDocumentRoles = Array.isArray(myRoles) ? myRoles.slice() : [];
+if (portalDashboardCardState.owner !== getFamilyRegistrationOwner()) {
+portalDashboardCardState = {
+  owner: getFamilyRegistrationOwner(),
+  state: 'ready',
+  hasCapital: Boolean(assets && assets.total_capital !== null && assets.total_capital !== undefined && Number.isFinite(Number(assets.total_capital))),
+  hasDividend: Boolean(assets && assets.total_dividend_net !== null && assets.total_dividend_net !== undefined && Number.isFinite(Number(assets.total_dividend_net)))
+};
+}
+window.MemberPortalPurposeController?.refresh();
+}
+
+function renderPortalAssetCards(assets,{donations:visibleDonations,points:visiblePoints,dividends:visibleDividends},siteMemberProfile){
 const assetRow = document.getElementById('assetSummaryRow');
 assetRow.innerHTML = ''; // 초기화
 
@@ -8788,25 +8818,6 @@ div.innerHTML = `
            </div>`;
 assetRow.appendChild(div);
 });
-
-// [신규] 퀵 링크 카드 렌더링 (선거/태양광/회의록)
-renderQuickLinks(member, officialIds);
-
-// ----------------------------------------------------
-// [3] 타임라인 렌더링 (통합)
-// ----------------------------------------------------
-renderTimeline(ledger, apps, visibleDonations, visiblePoints, visibleDividends);
-initializePortalProfileEdit(member);
-portalDocumentRoles = Array.isArray(myRoles) ? myRoles.slice() : [];
-if (portalDashboardCardState.owner !== getFamilyRegistrationOwner()) {
-portalDashboardCardState = {
-  owner: getFamilyRegistrationOwner(),
-  state: 'ready',
-  hasCapital: Boolean(assets && assets.total_capital !== null && assets.total_capital !== undefined && Number.isFinite(Number(assets.total_capital))),
-  hasDividend: Boolean(assets && assets.total_dividend_net !== null && assets.total_dividend_net !== undefined && Number.isFinite(Number(assets.total_dividend_net)))
-};
-}
-window.MemberPortalPurposeController?.refresh();
 }
 
 // [신규] 전자서명 요청 존재 여부 확인 (임원용)
