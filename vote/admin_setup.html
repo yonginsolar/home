@@ -19,9 +19,9 @@ Change: 2026-12-13 - 선거 목록 조회 실패와 빈 목록 구분.
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>선거 관리 대시보드</title>
-    <meta name="election-term-version" content="1.1.0">
-    <link rel="modulepreload" href="/vote/election_term.js?v=1.1.0" integrity="sha384-jO+llWE0vA0SmVki/uznt+LVFTYVYgDRHfP3nSN1GkYUnlgE39tn58cAsw58jLNt" crossorigin="anonymous">
-    <link rel="modulepreload" href="/vote/election_term_planner.js?v=1.0.2" integrity="sha384-5ntbPvSwWChjLB0UPSeXH60paWFAK8CikRLl4+0DYbBm1yYNM33GmpFI1WVx3ogq" crossorigin="anonymous">
+    <meta name="election-term-version" content="1.1.1">
+    <link rel="modulepreload" href="/vote/election_term.js?v=cf-d56092b59740aa96c715a842dab7754d" integrity="sha384-nJO+irMXzu0/Cy6G5KZGHKpdbHggqzk/NebGGojMRUHSLh59QmwsPVfqvqk1Hd5d" crossorigin="anonymous">
+    <link rel="modulepreload" href="/vote/election_term_planner.js?v=cf-4ac7e5a7261f9f3ac2a2892ccd95a133" integrity="sha384-4XYRwWbEAhZ1Q2n/u1zU8x43Znjgq5E+qm7Eac8VTDRWzzpUPbwWo65/xV6O8Gbq" crossorigin="anonymous">
     <script>console.log('[Version] v1.0.27 | admin_setup.html');</script>
 
 <style>
@@ -440,8 +440,8 @@ function escapeJsString(value) {
     import { AdminService, electionRead } from './AdminService.js?v=20261213-views';
     import { supabase } from './ElectionService.js?v=20261213-clock';
     /* election-term:start */
-    import { readElectionTerm, showElectionTermHelp, createElectionTermEditor, sameElectionTermPlan } from './election_term.js?v=1.1.0';
-    import { createTermPlanning } from './election_term_planner.js?v=1.0.2';
+    import { readElectionTerm, showElectionTermHelp, createElectionTermEditor, sameElectionTermPlan } from './election_term.js?v=cf-d56092b59740aa96c715a842dab7754d';
+    import { createTermPlanning } from './election_term_planner.js?v=cf-4ac7e5a7261f9f3ac2a2892ccd95a133';
     import { planVoterAssignments, moveVoterAssignment, insertVoterAssignments } from './voter_assignment.js?v=20261124-1';
     window.showElectionTermHelp = showElectionTermHelp;
     /* election-term:end */

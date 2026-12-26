@@ -1,4 +1,4 @@
-/* Candidate session 1.0.0. Memory-only drafts and request ownership, never authorization. */
+/* Candidate session 1.0.1. Memory-only drafts and request ownership, never authorization. */
 export function createCandidateSession({context,selection,form,onInvalidate=()=>{},onFiles=()=>{}}){
  const records=new Map(),files=[...form.querySelectorAll('input[type=file]')],templates=new Map(files.map(n=>[n.id,n.cloneNode(true)]));
  const views=['rep-member-info','rep-member-search','rep-non-member-input','representative-section','current-photo-area','current-proof-area'];
@@ -40,12 +40,15 @@ export function createCandidateSession({context,selection,form,onInvalidate=()=>
  function begin(election){leave();invalidate();const c=owner();if(!c||!election)return null;request={...c,election,revision};return request;}
  function current(token){const c=owner();return !!token&&request===token&&revision===token.revision&&visible()&&c&&JSON.stringify(c)===JSON.stringify({auth:token.auth,coop:token.coop,profile:token.profile,hint:token.hint})&&selection.value===token.election;}
  function validEditor(token,requireVisible=true){const c=owner();return !!token&&editor?.context===token&&(!requireVisible||visible())&&c&&c.auth===token.auth&&c.coop===token.coop&&c.profile===token.profile&&c.hint===token.hint&&selection.value===token.election;}
- function open(token,render){
+ function open(token,render,application=null){
   if(!current(token))return false;
   capture();editor=null;restore(empty,true);document.getElementById('candidate-id').value='';
   render();const fresh=snapshot(),k=key(token),old=records.get(k);
-  editor=old&&dirty(old)?old:{context:token,base:fresh,values:fresh};editor.context=token;records.set(k,editor);
-  if(old&&dirty(old))restore(old.values);
+  const previous=old&&dirty(old);
+  // A restored draft must still compare against the version it really started from.
+  editor={context:token,base:fresh,values:previous?old.values:fresh,application:previous?old.application:application,latest:application};
+  records.set(k,editor);
+  if(previous)restore(old.values);
   capture();return true;
  }
  for(const type of ['input','change'])form.addEventListener(type,capture);
@@ -54,7 +57,7 @@ export function createCandidateSession({context,selection,form,onInvalidate=()=>
   editorContext:()=>editor?.context||null,validEditor,
   checkpoint(){capture();return editor?{record:editor,values:editor.values}:null;},
   committed(point){if(point){point.record.base=point.values;paint();}},
-  discard(token){if(!validEditor(token))return false;restore(editor.base);capture();return true;},
+  discard(token){if(!validEditor(token))return false;editor.application=editor.latest;restore(editor.base);capture();return true;},
   forget(){records.clear();editor=null;invalidate();restore(empty,true);form.reset();form.style.display='none';paint();}
  };
 }

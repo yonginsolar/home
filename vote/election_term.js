@@ -1,4 +1,4 @@
-/* Election term v1.1.0. Dates and explicit plan only; never modify officials/votes. */
+/* Election term v1.1.1. Dates and explicit plan only; never modify officials/votes. */
 export function isElectionTermDate(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const [y,m,d] = value.split('-').map(Number);
@@ -58,7 +58,7 @@ export function createElectionTermEditor({client, scope, authorize, context, onS
     });
     window.addEventListener('beforeunload',event=>{if(Array.from(drafts.values()).some(s=>dirty(s)||s.pending)){event.preventDefault();event.returnValue='';}});
     async function load(reset = false) {
-        const s = active, seq = ++sequence;
+        const s = active, seq = ++sequence, requested = s.values;
         readController?.abort();
         const controller = new AbortController();readController=controller;
         const timer=setTimeout(()=>controller.abort(),15000);
@@ -69,7 +69,11 @@ export function createElectionTermEditor({client, scope, authorize, context, onS
             if(!visible()||controller.signal.aborted)throw new Error('READ_INTERRUPTED');
             if(result.error||!result.data)throw new Error('READ_FAILED');
             const fresh=termOf(result.data);
-            if(reset||!dirty(s)){s.base=fresh;s.values={...fresh};start.value=fresh.term_start_date||'';end.value=fresh.term_end_date||'';planner?.bind({...s.row,...fresh});}
+            if((reset && same(requested,s.values))||!dirty(s)){
+                s.base=fresh;s.values={...fresh};start.value=fresh.term_start_date||'';end.value=fresh.term_end_date||'';
+                planner?.bind({...s.row,...fresh});
+            }
+            if(s.values.term_plan?.office)void planner?.refresh();
             s.latest=fresh;s.loaded=true;
             if(!same(s.base,fresh)&&dirty(s))s.error='다른 담당자가 임기를 변경했습니다. 다시 조회해 최신 값을 확인해 주세요.';
         } catch (_) {if(seq===sequence&&active===s)s.error='임기를 불러오지 못했습니다. 다시 조회해 주세요.';}

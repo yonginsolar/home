@@ -11,10 +11,10 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>후보자 등록 신청</title>
-    <meta name="election-term-version" content="1.1.0">
-    <meta name="candidate-session-version" content="1.0.0">
-    <link rel="modulepreload" href="/vote/candidate_session.js?v=1.0.0" integrity="sha384-7fBW6I9955mikX38MUyw3wW27Etl2HIlynIXtoIOufwxuxtmRUSs4a3fxGhKDWxs" crossorigin="anonymous">
-    <link rel="modulepreload" href="/vote/election_term.js?v=1.1.0" integrity="sha384-jO+llWE0vA0SmVki/uznt+LVFTYVYgDRHfP3nSN1GkYUnlgE39tn58cAsw58jLNt" crossorigin="anonymous">
+    <meta name="election-term-version" content="1.1.1">
+    <meta name="candidate-session-version" content="1.0.1">
+    <link rel="modulepreload" href="/vote/candidate_session.js?v=cf-e9dbf5f5f5df76846a0826164913bb8a" integrity="sha384-s2xKtwMBGjbCoGdygeiP9WbQ93owNb+yBP4MJbJpLGVtgik6ROvKELOefPJSBclL" crossorigin="anonymous">
+    <link rel="modulepreload" href="/vote/election_term.js?v=cf-d56092b59740aa96c715a842dab7754d" integrity="sha384-nJO+irMXzu0/Cy6G5KZGHKpdbHggqzk/NebGGojMRUHSLh59QmwsPVfqvqk1Hd5d" crossorigin="anonymous">
     <link rel="modulepreload" href="./ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645" integrity="sha384-iTnErrkzZRXP7HwRvZ8g4s1ApLdeLPzkf4rAzH84IktPcUjabHciaoBUTIjOkwLj" crossorigin="anonymous">
     <script>console.log('[Version] v1.0.25 | candidate_apply.html');</script>
     <script src="../telegram_bot.js"></script>
@@ -654,9 +654,9 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             } catch (e) {}
             return '';
         }
-    import { ElectionService, supabase, resolveCurrentMemberProfileId } from './ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645';
+    import { ElectionService, supabase } from './ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645';
     /* election-term:start */
-    import { formatElectionTerm } from './election_term.js?v=1.1.0';
+    import { formatElectionTerm } from './election_term.js?v=cf-d56092b59740aa96c715a842dab7754d';
     /* election-term:end */
 
     const service = new ElectionService();
@@ -680,7 +680,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
     let memberAdminConnected = true;
     /* candidate-session:start */
     let candidateAuthUserId = null,representativeSearchSequence=0;
-    import { createCandidateSession } from './candidate_session.js?v=1.0.0';
+    import { createCandidateSession } from './candidate_session.js?v=cf-e9dbf5f5f5df76846a0826164913bb8a';
     const candidateSelect = document.getElementById('election-select');
     const candidateForm = document.getElementById('apply-form');
     const candidateOwner = () => {let hint='';try{hint=window.sessionStorage?.getItem('lastActiveProfile')||'';}catch(_){}return {auth:candidateAuthUserId,coop:currentCoopId,profile:currentUser?.id,hint};};
@@ -904,17 +904,11 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             const targetElectionId = params.get('id'); // URL에서 ID 확인
 
             // 2. 로그인 확인
-            let initializedProfile = null;
-            try {
-                initializedProfile = await service.initialize();
-            } catch (initProfileError) {
-                console.warn('candidate_apply initialize profile fallback:', initProfileError);
-            }
             const { data: { user: authUser } } = await supabase.auth.getUser();
             /* candidate-session:start */
             candidateAuthUserId=authUser?.id||null;
             /* candidate-session:end */
-            currentUser = initializedProfile || authUser;
+            currentUser = authUser;
             
             if (!currentUser || !currentUser.id) { // currentUser.id 체크 추가
                 showModal('알림', '로그인이 필요합니다.\n선거 포털에서 다시 접속해주세요.', () => {
@@ -942,13 +936,13 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             }
 
             // [신규] membermanage에서 활성 프로필 (개인/단체) ID를 가져옴
-            const targetMemberId = await resolveCurrentMemberProfileId(authUser?.id || currentUser?.id, currentCoopId) || currentUser.id;
-
-            // 3. 사용자 정보 보강 (선택된 활성 프로필로 조회)
-            const { data: memberInfo } = await scopeByTenant(
+            // Same applicant as the server write guard, independent of a previous family view.
+            const {data:targetMemberId,error:identityError}=await supabase.rpc('get_my_member_profile_id');
+            if(identityError)throw identityError;
+            const { data: memberInfo, error: memberError } = targetMemberId ? await scopeByTenant(
                 supabase.from('coop_members').select('*')
-            ).eq('id', targetMemberId).maybeSingle();
-            
+            ).eq('id', targetMemberId).maybeSingle() : {data:null};
+            if (memberError) throw memberError;
             if (!memberInfo) {
                 showModal('안내', '가입 정보를 확인하지 못했습니다.\n조합 사무국에 문의해 주세요.', () => {
                     window.location.href = '../membermanage.html';
@@ -961,12 +955,13 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             }
 
             // 4. 선거 목록 로드
-            const { data: elections } = await scopeByTenant(
+            const { data: elections, error: electionsError } = await scopeByTenant(
                 supabase.rpc('list_timed_elections').select('*')
             )
                 .eq('status', 'NOMINATION')
                 .order('created_at', { ascending: false });
 
+            if (electionsError || !Array.isArray(elections)) throw new Error('ELECTION_READ_FAILED');
             document.getElementById('loading-msg').style.display = 'none';
             
             if (!elections || elections.length === 0) {
@@ -1005,7 +1000,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             }
 
         } catch (e) { 
-            console.error(e); 
+            document.getElementById('loading-msg').textContent = '후보 신청 정보를 불러오지 못했습니다.';
             showModal('안내', '후보 신청 화면을 준비하지 못했습니다. 잠시 후 다시 열어 주세요.');
         }
     }
@@ -1037,12 +1032,13 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
 
         try {
             // 1. 선거인 명부 체크
-            let { data: voterRows } = await scopeByTenant(
+            let { data: voterRows, error: voterError } = await scopeByTenant(
                 supabase.from('election_voters').select('district_id')
             ).eq('election_id', electionId).eq('member_uuid', currentUser.id);
             /* candidate-session:start */
             if(!candidateSession.current(request))return;
             /* candidate-session:end */
+            if (voterError) throw new Error('선거인 명부를 불러오지 못했습니다. 다시 조회해 주세요.');
             if ((!voterRows || !voterRows.length) && manualCandidateMode) {
                 const manualEmail = String(currentUser.email || '').trim();
                 const manualPhone = String(currentUser.phone || currentUser.contact || '').trim();
@@ -1069,26 +1065,28 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
 
             // 2. 지역구 체크
             const districtIds = voterRows.map(r => r.district_id);
-            const { data: districtData } = await scopeByTenant(
+            const { data: districtData, error: districtError } = await scopeByTenant(
                 supabase.from('districts').select('*')
             ).in('id', districtIds).eq('is_common', false).limit(1).maybeSingle();
             /* candidate-session:start */
             if(!candidateSession.current(request))return;
             /* candidate-session:end */
 
+            if (districtError) throw new Error('선거구를 불러오지 못했습니다. 다시 조회해 주세요.');
             if (!districtData) throw new Error('출마 가능한 지역 선거구가 확인되지 않습니다.\n(비례대표 투표권만 있거나 선거구 데이터 오류)');
             if (districtData.vote_type === 'BINARY') throw new Error('선택하신 지역구는 찬반 투표 대상이므로\n후보자 등록 대상이 아닙니다.');
 
             selectedDistrict = districtData;
 
             // 3. 기존 신청 내역 체크
-            const { data: existingApp } = await scopeByTenant(
+            const { data: existingApp, error: applicationError } = await scopeByTenant(
                 supabase.from('candidates').select('*')
             ).eq('election_id', electionId).eq('member_uuid', currentUser.id).maybeSingle();
             /* candidate-session:start */
             if(!candidateSession.current(request))return;
             /* candidate-session:end */
 
+            if (applicationError) throw new Error('신청 내역을 불러오지 못했습니다. 다시 조회해 주세요.');
             // 성공 시 선택 섹션 숨김 (자연스러운 전환)
             document.getElementById('selection-section').style.display = 'none';
 
@@ -1097,7 +1095,8 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
                 document.getElementById('completed-view').style.display = 'block';
             } else {
                 /* candidate-session:start */
-                candidateSession.open(request,()=>openForm(!!existingApp, existingApp,request.election));
+                const application=existingApp ? {id:existingApp.id,status:existingApp.status,revision:existingApp.application_revision} : null;
+                candidateSession.open(request,()=>openForm(!!existingApp, existingApp,request.election),application);
                 /* candidate-session:end */
             }
         } catch (e) {
@@ -1143,11 +1142,11 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
         document.getElementById('user-address').value = currentUser.address || '';
 
         // 단체 조합원 체크 및 대표자 섹션 표시
-        const isOrganization = currentUser.member_type === '단체';
+        const isOrganization = isOrganizationMemberType(currentUser.member_type);
         const repSection = document.getElementById('representative-section');
-        if (isOrganization && repSection) {
-            repSection.style.display = 'block';
-        }
+        if (repSection) repSection.style.display = isOrganization ? 'block' : 'none';
+        document.getElementById('status-message-area').replaceChildren();
+        document.getElementById('btn-pre-check').innerText = '신청서 제출';
 
         // 수정 모드 데이터 채우기
         if (isEdit && data) {
@@ -1254,8 +1253,25 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
 
     // --- [6-3] 조합원 검색 버튼 이벤트 ---
     const searchBtn = document.getElementById('btn-search-member');
+    const repNumber = document.getElementById('rep-member-id');
+    function clearRepresentative(){
+        representativeSearchSequence++;
+        searchBtn.disabled=false;
+        searchBtn.innerText='🔍 검색';
+        document.getElementById('rep-found-member-id').value='';
+        document.getElementById('rep-found-name').textContent='';
+        document.getElementById('rep-found-birth').textContent='';
+        document.getElementById('rep-member-info').style.display='none';
+        candidateSession.capture();
+    }
+    repNumber.addEventListener('input',clearRepresentative);
+    function missingRepresentative(){
+        return isOrganizationMemberType(currentUser?.member_type) && document.getElementById('rep-member').checked &&
+            (!repNumber.value.trim() || repNumber.value.trim()!==document.getElementById('rep-found-member-id').value);
+    }
     if (searchBtn) {
         searchBtn.addEventListener('click', async () => {
+            clearRepresentative();
             const memberId = document.getElementById('rep-member-id').value.trim();
             if (!memberId) {
                 showModal('알림', '조합원 번호를 입력해주세요.');
@@ -1297,7 +1313,6 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
                 /* candidate-session:start */
                 if(searchSequence!==representativeSearchSequence||!candidateSession.validEditor(searchOwner))return;
                 /* candidate-session:end */
-                console.error(err);
                 showModal('검색 실패', err.message);
                 document.getElementById('rep-member-info').style.display = 'none';
             } finally {
@@ -1320,6 +1335,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
         /* candidate-session:end */
         const form = document.getElementById('apply-form');
         if (!form.reportValidity()) return; 
+        if (missingRepresentative()) return showModal('알림','대표자 조합원을 검색하여 선택해주세요.');
         if (manualCandidateMode) {
             syncCurrentUserFromManualForm();
             if (!currentUser.name || !currentUser.birth_date || !currentUser.contact) {
@@ -1359,6 +1375,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             showModal('알림', '이미 제출 처리 중입니다. 잠시만 기다려주세요.');
             return;
         }
+        if (missingRepresentative()) return showModal('알림','대표자 조합원을 검색하여 선택해주세요.');
         candidateSubmitInFlight = true;
         /* candidate-session:start */
         const editorOwner=candidateSession.editorContext(),draftPoint=candidateSession.checkpoint();
@@ -1366,11 +1383,16 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
         candidateSelect.disabled=true;document.getElementById('candidate-form-close').disabled=true;document.getElementById('candidate-draft-discard').disabled=true;
         /* candidate-session:end */
         btn.disabled = true; 
+        const originalLabel = btn.innerText;
+        candidateForm.inert = true;
         btn.innerText = '제출 중...';
 
         try {
             const userId = currentUser.id;
-            const candId = document.getElementById('candidate-id').value; // 수정 모드일 때 ID
+            const {application,latest}=draftPoint.record;
+            const changedMessage='신청 내역이 변경되었습니다. 신청 내역을 다시 조회하고 기존 초안을 확인해 주세요.';
+            if (application!==latest && JSON.stringify(application)!==JSON.stringify(latest)) throw new Error(changedMessage);
+            if (application && (!Number.isSafeInteger(application.revision)||application.status==='APPROVED')) throw new Error(changedMessage);
             const photoFile = document.getElementById('cand-photo').files[0];
             const proofFile = document.getElementById('cand-proof').files[0];
             if (manualCandidateMode) {
@@ -1418,7 +1440,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
 
             // 4. 대표자 정보 수집 (단체인 경우)
             const repSection = document.getElementById('representative-section');
-            let representativeData = {};
+            let representativeData = {representative_member_id:null,representative_phone:null};
             
             if (repSection && repSection.style.display !== 'none') {
                 const repType = document.querySelector('input[name="rep-type"]:checked').value;
@@ -1426,7 +1448,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
 
                 if (repType === 'member') {
                     const repMemberId = document.getElementById('rep-found-member-id').value;
-                    if (!repMemberId) throw new Error('대표자 조합원을 검색하여 선택해주세요.');
+                    if (!repMemberId || missingRepresentative()) throw new Error('대표자 조합원을 검색하여 선택해주세요.');
                     
                     representativeData.representative_member_id = repMemberId;
                     representativeData.representative_name = document.getElementById('rep-found-name').innerText;
@@ -1476,38 +1498,17 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             const candidateInsertObj = { ...baseCandidateObj, created_at: new Date().toISOString() };
             const candidateUpdateObj = { ...baseCandidateObj };
 
-            // 5. Insert 또는 Update 실행 (삽입 직전 최종 중복 확인 포함)
-            let targetCandidateId = candId;
-            if (!targetCandidateId) {
-                const { data: existingAppFinal, error: existingAppFinalErr } = await scopeByTenant(
-                    supabase.from('candidates').select('id')
-                )
-                    .eq('election_id', baseCandidateObj.election_id)
-                    .eq('member_uuid', userId)
-                    .order('created_at', { ascending: false })
-                    .limit(1)
-                    .maybeSingle();
-                if (existingAppFinalErr && String(existingAppFinalErr.code || '') !== 'PGRST116') {
-                    throw existingAppFinalErr;
-                }
-                if (existingAppFinal?.id) {
-                    targetCandidateId = existingAppFinal.id;
-                }
-            }
-
-            let result;
-            /* candidate-session:start */
             if(!candidateSession.validEditor(editorOwner,false))throw new Error('신청 대상을 다시 확인해주세요.');
-            /* candidate-session:end */
-            if (targetCandidateId) {
-                result = await scopeByTenant(
-                    supabase.from('candidates').update(withTenantPayload(candidateUpdateObj))
-                ).eq('id', targetCandidateId);
-            } else {
-                result = await supabase.from('candidates').insert(withTenantPayload(candidateInsertObj));
-            }
-
-            if (result.error) throw result.error;
+            const request = application
+                ? scopeByTenant(supabase.from('candidates').update(withTenantPayload(candidateUpdateObj)))
+                    .eq('id',application.id).eq('election_id',editorOwner.election)
+                    .eq('member_uuid',userId).eq('status',application.status)
+                    .eq('application_revision',application.revision)
+                : supabase.from('candidates').insert(withTenantPayload(candidateInsertObj));
+            const result=await request.select('id').maybeSingle();
+            if (result.error?.code==='23505') throw new Error(changedMessage);
+            if (result.error) throw new Error('신청 결과를 확인하지 못했습니다. 신청 내역을 다시 조회해 주세요.');
+            if (!result.data?.id) throw new Error(changedMessage);
             /* candidate-session:start */
             candidateSession.committed(draftPoint);
             if(!candidateSession.validEditor(editorOwner,false))return;
@@ -1525,11 +1526,11 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             /* candidate-session:start */
             if(!candidateSession.validEditor(editorOwner,false))return;
             /* candidate-session:end */
-            console.error(err);
             showModal('제출 실패', err.message);
             btn.disabled = false; 
-            btn.innerText = '신청서 제출';
+            btn.innerText = originalLabel;
         } finally {
+            candidateForm.inert = false;
             candidateSubmitInFlight = false;
             /* candidate-session:start */
             if(!candidateSession.validEditor(editorOwner,false)){btn.disabled=false;btn.innerText='신청서 제출';}

@@ -1,4 +1,4 @@
-/* Election term planner 1.0.1. Explicit proposals only; no ballots, officials or notifications. */
+/* Election term planner 1.0.3. Explicit proposals only; no ballots, officials or notifications. */
 const offices={executive:'임원',delegate:'대의원',election_comm:'선거관리위원'};
 const days=(y,m)=>[31,(y%4===0&&(y%100!==0||y%400===0))?29:28,31,30,31,30,31,31,30,31,30,31][m-1];
 const pad=(v,n=2)=>String(v).padStart(n,'0');
@@ -35,7 +35,7 @@ export function createTermPlanning({client,context,authorize}){
  async function readContext(force=false){
   const coop=context();if(!coop)throw Error('현재 조합을 확인해 주세요.');
   if(!force&&cached?.coop_id===coop)return cached;
-  if(!force&&inflight?.coop===coop)return inflight.promise;
+  if(inflight?.coop===coop&&!readController.signal.aborted)return inflight.promise;
   readController?.abort();const controller=new AbortController(),version=++readVersion;readController=controller;
   const timer=setTimeout(()=>controller.abort(),15000);
   const promise=(async()=>{try{
@@ -81,11 +81,11 @@ export function createTermPlanning({client,context,authorize}){
  function paintPolicy(){const s=policyActive;save.disabled=!s?.loaded||s.pending||equal(s.values,s.base);retry.disabled=!!s?.pending;office.disabled=!!s?.pending;status.textContent=s?.pending?'저장 중입니다…':s?.error||(!s?.loaded?'기준을 불러오는 중입니다…':!equal(s.values,s.base)?'작성 중 · 아직 저장하지 않았습니다.':s.revision?'저장된 기준입니다.':'정관에 맞는 임기 기준을 등록해 주세요.');}
  function applyPolicyValues(v){office.value=v.office;period.value=v.period;unit.value=v.unit;ref.value=v.ref;effective.value=v.effective;}
  async function loadPolicy(reset=false){
-  const s=policyActive,seq=++policySeq;s.loaded=false;s.error='';paintPolicy();
+  const s=policyActive,seq=++policySeq,requested=s.values;s.loaded=false;s.error='';paintPolicy();
   try{const data=await readContext(true);if(policyActive!==s||seq!==policySeq||!dialog.open||context()!==s.coop)return;
    const latest=data.policies.filter(p=>p.office===s.values.office).sort((a,b)=>b.revision-a.revision)[0];
    const months=latest?.months,values={office:s.values.office,period:months?String(months%12===0?months/12:months):'',unit:months&&months%12!==0?'1':'12',ref:latest?.reference||'',effective:latest?.effective_date||today()};
-   if(reset||equal(s.values,s.base)){s.base=values;s.values={...values};s.revision=latest?.revision||0;applyPolicyValues(values);}
+   if((reset&&equal(s.values,requested))||equal(s.values,s.base)){s.base=values;s.values={...values};s.revision=latest?.revision||0;applyPolicyValues(values);}
    else if(s.revision!==(latest?.revision||0))s.error='저장된 기준이 변경되었습니다. 다시 조회해 주세요.';
    s.loaded=true;
   }catch(e){if(policyActive===s&&seq===policySeq)s.error=e.message;}finally{if(policyActive===s&&seq===policySeq)paintPolicy();}
@@ -133,10 +133,23 @@ export function createTermPlanning({client,context,authorize}){
    kind.parentElement.hidden=!category.value;source.parentElement.hidden=!category.value;amount.parentElement.hidden=!category.value||kind.value!=='regular';units.parentElement.hidden=amount.parentElement.hidden;apply.hidden=amount.parentElement.hidden;calc.hidden=amount.parentElement.hidden;propose.hidden=!category.value;
   }
   function populate(data){sources=data.sources;const selected=source.value;source.replaceChildren();const empty=document.createElement('option');empty.value='';empty.textContent=kind.value==='regular'?'첫 임기 · 이전 선거 선택 안 함':'연결할 정기선거 선택';source.append(empty);for(const s of sources.filter(s=>s.id!==currentRow?.id&&s.term_plan?.office===category.value)){const o=document.createElement('option');o.value=s.id;o.textContent=`${s.title} (${s.term_start_date} ~ ${s.term_end_date})`;source.append(o);}if(selected&&!sources.some(s=>s.id===selected)){const o=document.createElement('option');o.value=selected;o.textContent='기존 연결 · 최신 조회 필요';source.append(o);}source.value=selected;paint();}
-  async function refresh(){const seq=++sequence,coop=context();note.textContent='기준을 불러오는 중입니다…';try{const data=await readContext(true);if(seq!==sequence||context()!==coop)return;loaded=true;populate(data);note.textContent='정관 기간을 불러오거나 직접 입력해 주세요.';}catch(e){if(seq===sequence){loaded=false;note.textContent=e.message;}}}
+  // Changing a date cancels a proposed value, not the list of possible source elections.
+  let sourceVersion=0;
+  async function refresh(){
+   const version=++sourceVersion,coop=context(),seq=sequence;
+   if(!category.value){note.textContent='임기 기준을 선택하거나 날짜를 직접 입력할 수 있어요.';return;}
+   const loading='기준을 불러오는 중입니다…';
+   note.textContent=loading;
+   try{
+    const data=await readContext(true);
+    if(version!==sourceVersion||context()!==coop)return;
+    loaded=true;populate(data);
+    if(seq===sequence||note.textContent===loading)note.textContent='정관 기간을 불러오거나 직접 입력해 주세요.';
+   }catch(e){if(version===sourceVersion&&context()===coop){loaded=false;note.textContent=e.message;}}
+  }
   function invalidateAction(){sequence++;pendingAction=null;paint();}
   async function action(fn){const seq=++sequence,coop=context(),snapshot=JSON.stringify({plan:raw(),start:start.value,end:end.value}),ticket={};pendingAction=ticket;paint();note.textContent='기준을 확인하는 중입니다…';try{const data=await readContext(true);if(seq!==sequence||context()!==coop||!visible()||locked||snapshot!==JSON.stringify({plan:raw(),start:start.value,end:end.value}))return;loaded=true;populate(data);await fn(data);onChange();}catch(e){if(seq===sequence)note.textContent=e.message;}finally{if(pendingAction===ticket){pendingAction=null;paint();}}}
-  for(const n of [category,kind])n.addEventListener('change',()=>{invalidateAction();source.value='';sourceSnapshot=null;policyRevision=null;mode='manual';paint();onChange();void refresh();});
+  for(const n of [category,kind])n.addEventListener('change',()=>{invalidateAction();source.value='';sourceSnapshot=null;populate({sources:[]});policyRevision=null;mode='manual';paint();onChange();void refresh();});
   source.addEventListener('change',()=>{invalidateAction();sourceSnapshot=null;paint();onChange();});
   for(const n of [amount,units])n.addEventListener('input',()=>{invalidateAction();policyRevision=null;if(!locked&&category.value&&kind.value==='regular'){mode='calculated';try{recalculate();note.textContent='계산한 종료일을 확인해 주세요.';}catch(e){note.textContent=e.message;}}onChange();});
   start.addEventListener('input',()=>{invalidateAction();if(category.value&&kind.value==='regular'&&mode==='calculated'){try{recalculate();}catch(e){note.textContent=e.message;}}onChange();});
@@ -145,8 +158,8 @@ export function createTermPlanning({client,context,authorize}){
    raw,read(){const p=raw();if(!p)return null;if(p.kind!=='regular'&&!p.source_id)throw Error('연결할 정기선거를 선택해 주세요.');if(p.source_id&&!sourceSnapshot)throw Error('이전 임기 연결을 눌러 제안된 임기를 확인해 주세요.');
     if(sourceSnapshot){if(p.kind==='regular'&&start.value<=sourceSnapshot.end)throw Error('다음 임기는 이전 임기가 끝난 뒤에 시작해야 합니다.');if(p.kind==='runoff'&&(start.value!==sourceSnapshot.start||end.value!==sourceSnapshot.end))throw Error('결선·재투표는 원선거와 같은 임기를 사용합니다.');if(p.kind==='by_election'&&(start.value<sourceSnapshot.start||start.value>sourceSnapshot.end||end.value!==sourceSnapshot.end))throw Error('보궐은 전임자의 남은 임기를 사용합니다.');}
     if(p.mode==='calculated'&&p.kind==='regular'&&end.value!==calculateTermEnd(start.value,months()))throw Error('종료일을 다시 계산해 주세요.');return p;},
-   bind(value,{isLocked=false}={}){invalidateAction();currentRow=value||null;locked=isLocked;const p=value?.term_plan;category.value=p?.office||'';kind.value=p?.kind||'regular';mode=p?.mode||'manual';policyRevision=p?.policy_revision||null;sourceSnapshot=p?.source_id?{id:p.source_id,start:p.source_start,end:p.source_end}:null;amount.value=p?.months?String(p.months%12===0?p.months/12:p.months):'';units.value=p?.months&&p.months%12!==0?'1':'12';source.replaceChildren();const o=document.createElement('option');o.value=p?.source_id||'';o.textContent=p?.source_id?'저장된 연결 선거':'첫 임기 · 이전 선거 선택 안 함';source.append(o);source.value=p?.source_id||'';base=raw();note.textContent=p?'저장된 임기입니다.':'임기 기준을 선택하거나 날짜를 직접 입력할 수 있어요.';paint();},
-   dirty:()=>!equal(raw(),base),saved(){base=raw();},close(){invalidateAction();},refresh,
+   bind(value,{isLocked=false}={}){invalidateAction();sourceVersion++;currentRow=value||null;locked=isLocked;const p=value?.term_plan;category.value=p?.office||'';kind.value=p?.kind||'regular';mode=p?.mode||'manual';policyRevision=p?.policy_revision||null;sourceSnapshot=p?.source_id?{id:p.source_id,start:p.source_start,end:p.source_end}:null;amount.value=p?.months?String(p.months%12===0?p.months/12:p.months):'';units.value=p?.months&&p.months%12!==0?'1':'12';source.replaceChildren();const o=document.createElement('option');o.value=p?.source_id||'';o.textContent=p?.source_id?'저장된 연결 선거':'첫 임기 · 이전 선거 선택 안 함';source.append(o);source.value=p?.source_id||'';base=raw();note.textContent=p?'저장된 임기입니다.':'임기 기준을 선택하거나 날짜를 직접 입력할 수 있어요.';paint();},
+   dirty:()=>!equal(raw(),base),saved(){base=raw();},close(){sourceVersion++;invalidateAction();},refresh,
    setBusy(value){locked=value;paint();},
   };
  }
