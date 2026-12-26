@@ -30,12 +30,24 @@
   const btn=(label,fn)=>{const b=make('button',label);b.type='button';b.onclick=fn;return b;};
   const opt=(value,text)=>{const o=make('option',text);o.value=value;return o;};
   const won=x=>Number(x).toLocaleString('ko-KR')+'원';
-  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+  const kstDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'});
+  const today=()=>kstDay.format(new Date());
   const guard=window.ErpRuntimeGuard, numeric=window.ERPNumberInput;
   if(!guard||!numeric||!window.supabase){$('gate').textContent='업무 화면을 불러오지 못했습니다.';return;}
   const api=window.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',
     {global:{headers:{'x-erp-host':location.hostname}},auth:{detectSessionInUrl:false}});
   const add=$('add'),upload=$('import-form'),dialog=$('dialog'),entry=$('dialog-form');
+  function refreshDateLimits(){
+    const day=today();
+    for(const field of [add.elements.start,entry.elements.payment_date]){
+      if(field&&field.max!==day)field.max=day;
+    }
+  }
+  for(const event of ['focusin','input'])document.addEventListener(event,e=>{
+    if(e.target.type==='date')refreshDateLimits();
+  },true);
+  window.addEventListener('focus',refreshDateLimits);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDateLimits();});
   let epoch=0,owner=null,scope=null,products=[],items=[],busy=false,modal=null,searchNo=0,searchTimer=null,members=[],prepared=null,importTurn=0,ledgerRead=null,memberRead=null;
   const checkpoint=root=>window.ErpWorkspaceResume?.checkpoint?.(root);
   function hasUnsavedDraft(){

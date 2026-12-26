@@ -132,7 +132,8 @@
   for(const b of document.querySelectorAll('[data-pa-tab]'))b.addEventListener('click',()=>{
     if(!allowed()||busy||pending)return;
     const next=b.dataset.paTab;
-    if(next==='write'&&!draft)return void openEditor(posts.find(p=>p.id===selected));
+    if(next==='write'&&tab!=='write'&&(!draft||!inFilter(draft)||(draft.id&&selected&&draft.id!==selected)))
+      return void openEditor(selectedPost());
     switchTab(next);
   });
   for(const b of document.querySelectorAll('[data-preview],[data-device]'))b.addEventListener('click',()=>{
@@ -143,7 +144,7 @@
     previewMember=b.dataset.fundingPreview==='member';renderPreview();
   });
   function previewPost(){
-    const p=tab==='write'?draft:posts.find(p=>p.id===selected);
+    const p=tab==='write'?draft:selectedPost();
     if(!p)return null;
     return {...p,is_approved_member:previewMember,display_name:ctx?.coops?.find(c=>c.id===p.coop_id)?.name||p.display_name};
   }
@@ -168,7 +169,6 @@
       if(!Array.isArray(list))throw new Error('LIST');
       if(key!==epoch||id!==serial)return;
       posts=list;ready=true;
-      if(!posts.some(p=>p.id===selected))selected=posts[0]?.id;
       renderList();renderPreview();message();return true;
     }catch{if(key===epoch&&id===serial){
       ready=false;posts=[];$('filter').replaceChildren();$('kpis').replaceChildren();renderPreview();
@@ -196,7 +196,9 @@
       },'pa-danger'));
     return out;
   }
-  function renderCounts(){
+  const inFilter=p=>filter==='all'||(p.coop_id??'shared')===filter;
+  const selectedPost=()=>posts.find(p=>p.id===selected&&inFilter(p));
+  function renderCounts(posts){
     const sums=key=>posts.reduce((acc,p)=>acc+(Number(p[key])||0),0);
     const kpis=[['게시 중',posts.filter(p=>p.status_label==='게시 중').length+'건'],['조합원 소식',posts.filter(p=>p.category==='조합원 소식').length+'건'],
       ['누적 조회 · 클릭',number.format(sums('view_count'))+'회 · '+number.format(sums('click_count'))+'클릭',
@@ -207,13 +209,17 @@
     }));
   }
   function renderList(){
-    renderCounts();
+    const list=posts.filter(inFilter);
+    if(!list.some(p=>p.id===selected))selected=list[0]?.id??null;
+    renderCounts(list);
     const controls=$('filter');controls.className='pa-options';controls.replaceChildren();
     if(ctx.platform)for(const [key,name] of [['all','전체'],['shared','공동 캠페인'],...ctx.coops.map(c=>[c.id,c.name])]){
-      const b=button(name,()=>{filter=key;renderList();});
+      const b=button(name,()=>{
+        if(!allowed()||busy||pending||tab!=='list'||filter===key)return;
+        filter=key;renderList();renderPreview();
+      });
       b.setAttribute('aria-pressed',String(filter===key));controls.append(b);
     }
-    const list=posts.filter(p=>filter==='all'||(p.coop_id??'shared')===filter);
     $('posts').replaceChildren(...list.map(p=>{
       const a=node('article',null,'pa-row');
       const choose=button(p.title,()=>{selected=p.id;renderPreview();});
@@ -224,12 +230,14 @@
     if(!list.length)$('posts').append(node('p','등록된 게시글이 없습니다.'));
   }
   function empty(){
-    const coop=ctx.coops.find(c=>c.id===ctx.current_coop)?.id??ctx.coops[0]?.id??null;
+    const coop=ctx.platform&&filter!=='all'?(filter==='shared'?null:filter):
+      ctx.coops.find(c=>c.id===ctx.current_coop)?.id??ctx.coops[0]?.id??null;
     return {coop_id:coop,category:coop?'조합원 소식':'공동 캠페인',title:'',summary:'',starts_at:kst(),ends_at:null,
       body_blocks:[],cta_preset:'none',is_published:false,apply_enabled:false,apply_has_fee:false,apply_capacity:0};
   }
   async function openEditor(p){
-    if(!allowed()||busy||!await safeDiscard()||(p&&!posts.includes(p)))return;
+    const scope=filter;
+    if(!allowed()||busy||!await safeDiscard()||scope!==filter||(p&&(!posts.includes(p)||!inFilter(p))))return;
     draft=p?structuredClone(p):empty();dirty=false;imported=false;
     selected=p?.id??null;
     paintForm();checkpoint($('editor'));preview='detail';switchTab('write');
@@ -576,6 +584,7 @@
         if(epoch!==key)return;
       }
       if(job.mode==='editor'&&draft===job.editor){
+        if(ctx.platform&&state==='saved'&&!inFilter(job.value))filter=job.value.coop_id??'shared';
         selected=answer.id;dirty=false;draft=null;imported=false;switchTab('list');checkpoint($('editor'));
       }else if(draft?.id===answer.id&&(state==='deleted'||!dirty)){
         draft=null;dirty=false;imported=false;photos.clear();checkpoint($('editor'));
@@ -591,7 +600,7 @@
       message(status+' 게시글 목록을 다시 불러와 주세요.',true);return;
     }
     if(changed){
-      const latest=posts.find(p=>p.id===job.value?.id||sameSource(p,job.value));
+      const latest=posts.find(p=>inFilter(p)&&(p.id===job.value?.id||sameSource(p,job.value)));
       message(status+(draft&&dirty?' 작성 중인 내용은 남겨 두었습니다.':'')+
         (latest?' 최신 글을 확인해 주세요.':' 목록을 다시 확인해 주세요.'),true);
       if(latest){
@@ -858,7 +867,7 @@
   async function readApplications(){
     const key=epoch,turn=++appEpoch,id=selected,out=$('apps');
     apps=[];$('export').hidden=true;
-    const post=posts.find(p=>p.id===id);
+    const post=selectedPost();
     $('app-title').textContent=post?.title||'신청자 명부';
     if(!ready||!hasRoster(post)){
       out.replaceChildren(node('p',!ready?'게시글 목록을 먼저 확인해 주세요.':'게시글 목록에서 신청을 받는 글을 선택해 주세요.'));
@@ -920,7 +929,11 @@
       await Promise.all([loadApplications(),script('/erp/export_privacy_v1.js?v=cf-346e766ef893e9b59e07ae59ceaedc7a','sha384-8ytRYUZSOpUxwbOMPVdCzWT9ewOkocvBbeboHI87NQmS3Tp9MBAo8KtruO+xmUHI'),script('/shared/vendor/xlsx-0.20.3.full.min.js?v=0.20.3','sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT')]);
       if(key!==epoch||turn!==appEpoch||tab!=='applications'||selected!==id||!apps.length)return;
       const x=window.XLSX,book=x.utils.book_new(),sheet=x.utils.aoa_to_sheet([columns,...apps.map(a=>{
-        const values=rowValues(a).map(v=>window.ErpExportPrivacy.clean(v));values[5]=a.created_at?new Date(a.created_at):null;return values;
+        const values=rowValues(a).map(v=>window.ErpExportPrivacy.clean(v));
+        // Excel dates have no time zone. Store the same Korean wall time shown in the roster.
+        const instant=Date.parse(a.created_at);
+        values[5]=Number.isFinite(instant)?{t:'n',v:25569+(instant+9*3600000)/86400000,z:'yyyy-mm-dd hh:mm'}:null;
+        return values;
       })],{cellDates:true,dateNF:'yyyy-mm-dd hh:mm'});
       sheet['!cols']=[14,24,18,28,17,27,10].map(wch=>({wch}));
       x.utils.book_append_sheet(book,sheet,'신청자 명부');x.writeFile(book,'신청자 명부.xlsx');
