@@ -34,7 +34,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 <script defer src="../shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
 <script src="../shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous"></script>
-<script src="member_information_admin.js?v=cf-e76c872e8a99cf4db220f4a52df3f60b" integrity="sha384-Wa2IAkriVloXQNzKXfMBSxFZXeuFoQ1N7HqYDhnVkITRKlNqYVZHaraipfTijOaP" crossorigin="anonymous"></script>
+<script src="member_information_admin.js?v=cf-47977fa9b4d1e5a49857e9139d7723a2" integrity="sha384-ScW/0hnwKgE4fcgR5Obn2vyQ/qM88a1OfGaVURknajERtUnxIbKc4o/JdpZaoydI" crossorigin="anonymous"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
 <title>조합원 관리</title>
@@ -76,7 +76,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 <script src="/badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-b88de1edbfc72a56c6f38b63e732671f" as="script" fetchpriority="high" integrity="sha384-kL53BClMnzxzzS5++VBuPZ9MkLGYhEGVa8hY2gLsZLJ5uosVDBh0/DT7D9FmeAgm" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-0f6499fe581e834afe07918c24b6fb5a" as="script" fetchpriority="high" integrity="sha384-GuRQeSOqsyAoo0ipkZdF6Uk3jTvHkvLFyjQqfegXE5KREhQUejl6XxKfepJwlHZe" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -600,7 +600,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
     <section id="member-information-list-panel" class="card border-0 shadow-sm p-4 mb-4" hidden aria-labelledby="member-information-list-title" style="word-break:keep-all;overflow-wrap:break-word;">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h5 id="member-information-list-title" class="fw-bold mb-0">정보 보완 명단</h5>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('member-information-list-panel').hidden=true">접기</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-collapse-information>접기</button>
         </div>
         <form class="row g-2 mb-3" onsubmit="event.preventDefault();loadMemberInformationList(true)">
             <div class="col-md-4"><label class="visually-hidden" for="member-information-filter">보완 항목</label>
@@ -5311,9 +5311,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-eaf555be577b8bc7333ef1cbf49e7031" integrity="sha384-nX+2HKHD0jj7I2IYtff7x7R1YZqTvCPE0COu3fPLqwIiV2PBQzpjX/u9dj8DSf4Z" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-78ffdcbb92d3b795e99c3506b11fe0ac" integrity="sha384-NYmtTi/TezDCVOgUfkL6CkJXt1PRQKfK9UyO3WlmIre3w97b9WKP3zQMm07+6beI" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v12.js?v=cf-b88de1edbfc72a56c6f38b63e732671f" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-kL53BClMnzxzzS5++VBuPZ9MkLGYhEGVa8hY2gLsZLJ5uosVDBh0/DT7D9FmeAgm" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v12.js?v=cf-0f6499fe581e834afe07918c24b6fb5a" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-GuRQeSOqsyAoo0ipkZdF6Uk3jTvHkvLFyjQqfegXE5KREhQUejl6XxKfepJwlHZe" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

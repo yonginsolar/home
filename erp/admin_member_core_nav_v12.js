@@ -8197,13 +8197,15 @@ if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canManageHcrecRefe
 }
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !badgeWorkbenchOwner()) leaveBadgeWorkbench();
 if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canAccessAdminMemberTab('members')) invalidateMemberRosterRead();
-if (oldInformationScope !== g_adminMemberRuntime?.coop_id) {
+if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canAccessAdminMemberTab('members') || !canAccessAdminMemberTab('dashboard')) {
     invalidateMemberInformationList(true);
+    window.MemberDemographics?.pauseOtherList(true);
+}
+if (oldInformationScope !== g_adminMemberRuntime?.coop_id) {
     cancelDividendSetupReads();
     cancelWithdrawalDeemedDividendRead();
     window.DividendWorkflow?.invalidate(true);
 }
-if (oldInformationScope !== g_adminMemberRuntime?.coop_id || !canAccessAdminMemberTab('members')) window.MemberDemographics?.pauseOtherList(true);
 const isSiteMemberProfile = isAdminMemberSiteProfile();
 const pointsTab=document.getElementById('hwaseong-points-tab-item');
 if(pointsTab){
@@ -12595,7 +12597,7 @@ async function saveMemberBasic() {
 
             showLoading(false);
             resultMessage = '저장되었습니다.';
-            void loadMemberInformationSummary();
+            // The dashboard snapshot requested after the basic write already includes this summary.
             if (!document.getElementById('member-information-list-panel').hidden) void loadMemberInformationList(true);
 
             if (document.getElementById('tab-members')?.classList.contains('active')) {

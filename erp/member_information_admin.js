@@ -19,13 +19,24 @@ function memberInformationListControls() {
   const more = document.getElementById('member-information-more');
   if (more) more.disabled = locked;
 }
+function clearMemberInformationRows() {
+  memberInformationRows = []; memberInformationCursor = null; memberInformationListQuery = '';
+  memberInformationRetryReset = true;
+  document.getElementById('member-information-list-body')?.replaceChildren();
+  const more = document.getElementById('member-information-more');
+  if (more) more.hidden = true;
+}
 function invalidateMemberInformationList(clear = false) {
   ++memberInformationListRequest;
   memberInformationListRead?.controller.abort(); memberInformationListRead = null;
   memberInformationListReady = false; memberInformationListControls();
   if (clear === true) {
-    memberInformationRows = []; memberInformationCursor = null; memberInformationListQuery = '';
-    document.getElementById('member-information-list-body')?.replaceChildren();
+    ++memberInformationSummaryRequest;
+    clearMemberInformationRows();
+    const search = document.getElementById('member-information-search');
+    if (search) search.value = '';
+    const status = document.getElementById('member-information-list-status');
+    if (status) status.textContent = '';
   }
   const retry = document.getElementById('member-information-retry');
   if (retry) { retry.hidden = false; retry.disabled = false; }
@@ -76,13 +87,17 @@ async function showMemberInformationList() {
 }
 
 async function loadMemberInformationList(reset = true) {
-  if (typeof canAccessAdminMemberTab === 'function' && !canAccessAdminMemberTab('dashboard')) {
-    invalidateMemberInformationList(); return;
+  if (typeof canAccessAdminMemberTab === 'function' && (!canAccessAdminMemberTab('dashboard') || !canAccessAdminMemberTab('members'))) {
+    invalidateMemberInformationList(true); return;
   }
+  const visible = () => !window.frameElement?.hidden && !document.getElementById('member-information-list-panel')?.hidden
+    && document.getElementById('tab-dashboard')?.classList.contains('active');
+  if (!visible()) return;
   const field = document.getElementById('member-information-filter').value || null;
   const search = document.getElementById('member-information-search').value.trim() || null;
   const query = JSON.stringify([field, search]), scope = memberInformationListScope();
-  if (!reset && query !== memberInformationListQuery) reset = true;
+  if (query !== memberInformationListQuery) { clearMemberInformationRows(); reset = true; }
+  if (!reset && !memberInformationCursor) return;
   if (memberInformationListRead?.query === query && memberInformationListRead.reset === reset && memberInformationListRead.scope === scope) return memberInformationListRead.promise;
   memberInformationListRead?.controller.abort();
   const sequence = ++memberInformationListRequest;
@@ -95,7 +110,7 @@ async function loadMemberInformationList(reset = true) {
   document.getElementById('member-information-list-status').textContent = '명단을 확인하고 있습니다…';
   const current = () => sequence === memberInformationListRequest && scope === memberInformationListScope()
     && (typeof canAccessAdminMemberTab !== 'function' || canAccessAdminMemberTab('dashboard'))
-    && !window.frameElement?.hidden && document.getElementById('tab-dashboard')?.classList.contains('active')
+    && visible()
     && query === JSON.stringify([document.getElementById('member-information-filter').value || null, document.getElementById('member-information-search').value.trim() || null]);
   read.promise = (async () => {
   let timer;
@@ -105,13 +120,20 @@ async function loadMemberInformationList(reset = true) {
     });
     if (typeof operation.abortSignal === 'function') operation = operation.abortSignal(read.controller.signal);
     const timeout = new Promise((_, reject) => { timer = setTimeout(() => { read.controller.abort(); reject(new Error('INFORMATION_LIST_TIMEOUT')); }, 12000); });
-    const { data, error } = await Promise.race([operation, timeout]);
-    if (error) throw error;
-    if (!data || !Array.isArray(data.items)) throw new Error('INFORMATION_LIST_INVALID');
+    const { data, error, status } = await Promise.race([operation, timeout]);
+    if (error) {
+      const moved = !reset && error.message === 'INVALID_INFORMATION_CURSOR';
+      throw Object.assign(new Error(moved ? 'INFORMATION_LIST_CHANGED' : 'INFORMATION_LIST_FAILED'), { code: error.code, status: error.status || status });
+    }
+    if (!Array.isArray(data?.items) || typeof data.has_more !== 'boolean'
+        || (data.has_more && (!data.after_id || data.items.at(-1)?.id !== data.after_id))) throw new Error('INFORMATION_LIST_INVALID');
     if (!current()) return;
     const nextRows = reset ? [] : memberInformationRows.slice();
     const seen = new Set(nextRows.map(row => row.id));
-    for (const row of data.items) if (!seen.has(row.id)) { nextRows.push(row); seen.add(row.id); }
+    for (const row of data.items) {
+      if (!row?.id || seen.has(row.id)) throw new Error('INFORMATION_LIST_CHANGED');
+      nextRows.push(row); seen.add(row.id);
+    }
     memberInformationRows = nextRows; memberInformationListQuery = query; memberInformationListReady = true;
     memberInformationCursor = data.after_id || null;
     more.hidden = !data.has_more;
@@ -130,7 +152,7 @@ async function loadMemberInformationList(reset = true) {
       memberInformationOpeningDetail = true;
       body.querySelectorAll('[data-information-member]').forEach(item => { item.disabled = true; });
       try {
-        await openMemberDetail(button.dataset.informationMember);
+        await openMemberDetail(button.dataset.informationMember, current);
         if (current() && memberInformationListReady && g_current_member_row?.id === button.dataset.informationMember) toggleEditMode(true);
       }
       finally {
@@ -138,9 +160,17 @@ async function loadMemberInformationList(reset = true) {
         memberInformationListControls();
       }
     }));
-  } catch (_) {
+  } catch (error) {
     if (!current()) return;
-    document.getElementById('member-information-list-status').textContent = memberInformationRows.length
+    const denied = error.code === '42501' || [401,403].includes(Number(error.status));
+    const changed = error.message === 'INFORMATION_LIST_CHANGED';
+    if (denied || changed) {
+      clearMemberInformationRows();
+      if (denied) document.getElementById('member-information-search').value = '';
+    }
+    document.getElementById('member-information-list-status').textContent = denied
+      ? '현재 권한으로 명단을 조회할 수 없습니다.' : changed
+      ? '조회 중 명단이 변경되었습니다. 다시 확인을 눌러 처음부터 조회해 주세요.' : memberInformationRows.length
       ? '명단을 새로 불러오지 못했습니다. 이전 명단을 표시하고 있습니다. 다시 확인해 주세요.'
       : '명단을 불러오지 못했습니다. 다시 확인해 주세요.';
     if (retry) { retry.hidden = false; retry.disabled = false; }
@@ -158,6 +188,10 @@ async function loadMemberInformationList(reset = true) {
 function retryMemberInformationList() { return loadMemberInformationList(memberInformationRetryReset); }
 window.addEventListener('pagehide', invalidateMemberInformationList);
 document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('member-information-list-panel')?.querySelector('[data-collapse-information]')?.addEventListener('click', () => {
+    invalidateMemberInformationList();
+    document.getElementById('member-information-list-panel').hidden = true;
+  });
   document.getElementById('member-information-search')?.addEventListener('input', () => {
     invalidateMemberInformationList(); memberInformationRetryReset = true;
     document.getElementById('member-information-list-status').textContent = '검색 조건이 바뀌었습니다. 검색해서 명단을 확인해 주세요.';

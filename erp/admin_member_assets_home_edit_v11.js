@@ -165,7 +165,7 @@
         "corporate_number_input.js":{src:new URL("/erp/corporate_number_input.js?v=20261114-registry-2",document.baseURI).href,integrity:"sha384-/UVCDxd+ZB9pae+tQdWiaX6joFu56Z8p58bQ3VP2yzzZHN6VUBgWIu2f+/itVwaQ",loaded:true},
         "member_export_pin.js":{src:new URL("member_export_pin.js?v=cf-2faeaf35e29884e69c5e6c77aadcd47d",document.baseURI).href,integrity:"sha384-NnIaYN2c6fJ4PF/adoepU+OzkkKqZ6xWovKqGKN60t+14dZlwV5g87RckhY9mLwe",loaded:true},
         "referral_admin_legacy_adapter_v1.js":{src:new URL("referral_admin_legacy_adapter_v1.js?v=1",document.baseURI).href,integrity:"sha384-V3Fb452YgwVg7ZlgVNvkOPfgSUs74zdJYJrVF2+kRuK14RFzQzCED7nJExCS+fVH",loaded:true},
-        "member_demographics.js":{src:new URL("member_demographics.js?v=20261208-snapshot-1",document.baseURI).href,integrity:"sha384-yi62aRaF82ZYp3/gTRp2cQo/UxCiq4ljI/lAujGP+nyvTGuiYTuUOk/E3M8uGdTJ",loaded:true}
+        "member_demographics.js":{src:new URL("member_demographics.js?v=cf-c226749533d982fe5bf1d4449c65fad4",document.baseURI).href,integrity:"sha384-byXDGvrDIUGs+XT0hxaJAipckp+mrpl/ZsGSAELCcU4ZdEMuIDD6nSek+/97/nO2",loaded:true}
     });
     function ready() { return root.XLSX?.version === '0.20.3' && typeof root.XLSX?.read === 'function' && typeof root.XLSX?.writeFile === 'function'; }
     function ensureAsset(key, asset, isReady) {

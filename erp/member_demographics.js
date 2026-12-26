@@ -148,13 +148,19 @@
     job.promise=(async()=>{let timer;try{
       let op=otherOptions.client.rpc('get_member_region_other_members',{p_scope:selection.scope,p_after_id:after,p_limit:30});
       if(typeof op.abortSignal==='function')op=op.abortSignal(job.controller.signal);
-      const {data,error}=await Promise.race([op,new Promise((_,reject)=>{timer=setTimeout(()=>{job.controller.abort();reject(Error('REGION_READ_TIMEOUT'));},15000);})]);
-      if(!current())return;if(error)throw error;
+      const {data,error,status}=await Promise.race([op,new Promise((_,reject)=>{timer=setTimeout(()=>{job.controller.abort();reject(Error('REGION_READ_TIMEOUT'));},15000);})]);
+      if(!current())return;
+      if(error)throw Object.assign(new Error('REGION_READ_FAILED'),{code:error.code,status:error.status||status});
       if(data?.coop_id!==c.coop||data.scope!==selection.scope||data.region!==selection.label||!Array.isArray(data.items)||!Number.isSafeInteger(data.total)||data.total<0)throw Error('REGION_READ_INVALID');
       if(!reset&&otherTotal!==data.total)throw Error('REGION_LIST_CHANGED');
       const seen=new Set(reset?[]:otherRows.map(r=>r.id)),next=reset?[]:otherRows.slice();
-      for(const row of data.items){if(!/^[0-9a-f-]{36}$/i.test(String(row.id)))throw Error('REGION_READ_INVALID');if(!seen.has(row.id)){next.push(row);seen.add(row.id);}}
-      if(next.length>data.total)throw Error('REGION_LIST_CHANGED');
+      for(const row of data.items){
+        if(!/^[0-9a-f-]{36}$/i.test(String(row.id)))throw Error('REGION_READ_INVALID');
+        if(seen.has(row.id))throw Error('REGION_LIST_CHANGED');
+        next.push(row);seen.add(row.id);
+      }
+      if(next.length>data.total || data.has_more!==(next.length<data.total) ||
+         (data.has_more&&(!data.next_after_id||data.next_after_id!==data.items.at(-1)?.id)))throw Error('REGION_LIST_CHANGED');
       otherRows=next;otherCursor=data.next_after_id;otherReady=true;otherTotal=data.total;
       const box=node('member-other-members-rows');box.replaceChildren();
       for(const [index,row] of otherRows.entries()){const item=document.createElement('li');item.className='border rounded-3 p-3 mb-2';item.dataset.memberOrdinal=String(index+1);
@@ -174,8 +180,12 @@
       node('member-other-members-more').hidden=!data.has_more;
       if(focus)focus.target=box.children[previousCount]?.querySelector('button')||node('member-other-members-status');
     }catch(error){if(!current())return;
-      if(error.code==='42501'){otherRows=[];otherCursor=null;node('member-other-members-rows').replaceChildren();}
-      node('member-other-members-status').textContent=error.message==='REGION_LIST_CHANGED'?'조회 중 명단 인원이 변경되었습니다. 다시 확인을 눌러 처음부터 조회해 주세요.':error.code==='42501'?'현재 권한으로 명단을 조회할 수 없습니다.':otherRows.length?'명단을 불러오지 못해 이전 목록을 표시하고 있습니다. 다시 확인해 주세요.':'명단을 불러오지 못했습니다. 다시 확인해 주세요.';
+      const denied=error.code==='42501'||[401,403].includes(Number(error.status));
+      if(denied||error.message==='REGION_LIST_CHANGED'){
+        otherRows=[];otherCursor=null;otherTotal=null;
+        node('member-other-members-rows').replaceChildren();more.hidden=true;
+      }
+      node('member-other-members-status').textContent=error.message==='REGION_LIST_CHANGED'?'조회 중 명단 인원이 변경되었습니다. 다시 확인을 눌러 처음부터 조회해 주세요.':denied?'현재 권한으로 명단을 조회할 수 없습니다.':otherRows.length?'명단을 불러오지 못해 이전 목록을 표시하고 있습니다. 다시 확인해 주세요.':'명단을 불러오지 못했습니다. 다시 확인해 주세요.';
       if(focus)focus.target=node('member-other-members-retry');
     }finally{clearTimeout(timer);if(otherRead===job){otherRead=null;otherControls();if(focus)global.requestAnimationFrame(()=>{
       if(otherMoreFocus!==focus||!current()||panel.hasAttribute('inert')||document.querySelector('dialog[open]'))return;
