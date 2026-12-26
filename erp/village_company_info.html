@@ -74,7 +74,7 @@
           <div class="col-md-6"><label for="member_export_share_unit_amount" class="form-label">출자 1좌 금액</label><div class="input-group"><input data-number-group id="member_export_share_unit_amount" type="number" class="form-control" readonly><span class="input-group-text">원</span></div><button type="button" class="btn btn-link btn-sm px-0" onclick="openMemberCapitalSettings()">출자 기준 설정</button></div>
           <div class="col-md-6"><label class="form-label">현재 출자좌수</label><div id="shareSummary" class="form-control bg-light" role="status">조회 중</div><div class="form-text">납입이 확인된 조합원의 출자금으로 계산합니다.</div></div>
           <div class="col-md-4"><label for="member_capital_deposit_bank" class="form-label">출자금 납입 은행</label><input id="member_capital_deposit_bank" class="form-control" maxlength="80"></div>
-          <div class="col-md-4"><label for="member_capital_deposit_account" class="form-label">출자금 납입 계좌</label><input id="member_capital_deposit_account" data-bank-account="6:100" data-keep-separators class="form-control" maxlength="100"></div>
+          <div class="col-md-4"><label for="member_capital_deposit_account" class="form-label">출자금 납입 계좌</label><input id="member_capital_deposit_account" data-bank-account="6:30" data-keep-separators class="form-control" maxlength="100"></div>
           <div class="col-md-4"><label for="member_capital_deposit_holder" class="form-label">예금주</label><input id="member_capital_deposit_holder" class="form-control" maxlength="80"></div>
         </div>
         <div class="section-rule"></div>
@@ -398,6 +398,12 @@
       try {
         const values = Object.fromEntries(keys.map(key => [key, document.getElementById(key).value.trim()]));
         if (!values.company_name) throw new Error('조합명을 입력해 주세요.');
+        const payment = deposit(values);
+        if (!matches(payment, depositBaseline) && Object.values(payment).some(Boolean) &&
+            (!payment.bank || !payment.holder || !/^\d{6,30}$/.test(payment.account.replace(/[ -]/g,'')) ||
+             Object.values(payment).some(value => /[<>]/.test(value)))) {
+          throw new Error('납입 은행·계좌번호(숫자 6~30자리)·예금주를 확인해 주세요.');
+        }
         const changes = profileKeys.filter(key => (!invoiceProfileKeys.includes(key) || invoiceProfileReady)
           && values[key] !== profileBaseline[key]);
         if (changes.length) {
@@ -408,7 +414,6 @@
           rememberProfile(profile);
           confirmed = true;
         }
-        const payment = deposit(values);
         if (!matches(payment, depositBaseline)) {
           await saveDeposit(payment);
           confirmed = true;

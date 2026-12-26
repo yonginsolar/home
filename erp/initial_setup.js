@@ -206,7 +206,7 @@
   client=root.supabase.createClient('https://ifdqlwxgqgsvnawmhlfc.supabase.co','sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h',{global:{headers:{'x-erp-host':root.CoopRouteGuard?.getErpRuntimeHost(location)||location.hostname}}});
   const gate=await root.ErpRuntimeGuard.requireUser(client,{alertFn:tell,redirectUrl:'index.html'});if(!gate.ok)return;identity=gate.authUser?.id||'';runtime=await root.ErpRuntimeGuard.getRuntime(client);
   client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==identity)){generation++;ownerLost=true;accessKnown=false;accessIssue='로그인 상태가 바뀌었습니다. 입력은 유지되며 저장하지 않습니다.';certificateSetup?.invalidate();availability();}});
-  certificateSetup=root.CoopCertificateSetup?.mount($('certificateSetupContainer'),{client,coopId:()=>runtime.coop_id,authorize:async()=>await refreshAccess()&&status.active===true&&status.areas?.basic===true,seal:true});
+  certificateSetup=root.CoopCertificateSetup?.mount($('certificateSetupContainer'),{client,coopId:()=>runtime.coop_id,canRead:()=>authorized('basic'),authorize:async()=>await refreshAccess()&&status.active===true&&status.areas?.basic===true,seal:true});
   for(const formKey of Object.keys(forms))$(forms[formKey]).addEventListener('submit',event=>{event.preventDefault();void save(formKey);});
   for(const button of document.querySelectorAll('[data-area]'))button.addEventListener('click',()=>{
    if(busy||ownerLost)return;

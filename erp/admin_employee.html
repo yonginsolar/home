@@ -3905,7 +3905,7 @@ const employeeFeatureAssets = (() => {
         CoopLogoUpload:'/shared/coop_logo_upload.js?v=1.1.0',
         CoopFaviconField:'/shared/coop_favicon_field.js?v=1.0.1',
         CoopLogoSettings:'coop_logo_settings.js?v=1.1.4',
-        CoopCertificateSetup:'coop_certificate_setup.js?v=cf-9f4029961cbd1f16306f89946c9b32ff',
+        CoopCertificateSetup:'coop_certificate_setup.js?v=cf-9bc5d2cf988ba313296534d80a5ba248',
         CoopMemberCapital:'/shared/member_capital.js?v=20261008-3',
         openMemberCapitalSettings:'member_capital_settings_v2.js?v=cf-1b8d0932cdc0411ee4a114de780c32b1',
         MemberAdmissionPolicy:'member_admission_policy.js?v=1.1.2',
@@ -3948,7 +3948,7 @@ const employeeFeatureAssets = (() => {
                 CoopLogoUpload:'sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK',
                 CoopFaviconField:'sha384-AOj0Mu1FmXPLQf8LZQowTXOCIsE4s6g3PYVKGvWdRqEwMMMB9ORa+sQ1+lUTiwZl',
                 CoopLogoSettings:'sha384-uXRlmE088lk9e3VlGoDV7HWRdos0efhRj5k9Bfi8cpIpHZDi0wONQ7FaxOLNBHxv',
-                CoopCertificateSetup:'sha384-qOf4t340lUMOE2kUg2F+Qase3b5sAvTySrK656y4BxCNT982qsHb+kD3x4aCiOZ1',
+                CoopCertificateSetup:'sha384-DZvv9XbCdHk8dabFvRDjSAOJ3BwHtu0knuvdD8lY1Zr3uUS4Qm8F3j+lOeKcOGHA',
                 CoopMemberCapital:'sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9',
                 openMemberCapitalSettings:'sha384-UGhVo9Ace7XE/7JZzOLy9VfMFEZeXYysRP8Bd6G4ZC5caQAO02GszlJFI4ovDxSp',
                 MemberAdmissionPolicy:'sha384-T2nyvP5ezWKPFNSXSqqwQIZBYJJK5LNstIw1K1d3d6rdtIhwbptVhbfqD2HwxIXA',
@@ -6507,7 +6507,7 @@ function ensureCoopDepositSettings() {
     const panel=document.createElement('section');panel.id='coopDepositSetup';panel.className='coop-setting-panel p-3';
     document.getElementById('companyCapitalHeading').closest('section').before(panel);
     const owner=getHrSettingsOwner();
-    window.CoopCertificateSetup.mount(panel,{client:_supabase,coopId:()=>myInfo?.coop_id,
+    window.CoopCertificateSetup.mount(panel,{client:_supabase,canRead:()=>isHrSettingsContextCurrent(owner)&&!coopProfileAuthInvalidated,coopId:()=>myInfo?.coop_id,
         authorize:async()=>{
             if (!isHrSettingsContextCurrent(owner)) return false;
             const auth=await _supabase.auth.getUser();
