@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* Version: v1.3.15 | 2026-12-23 — 본인·인사 관리 권한 분리. */
+/* Version: v1.3.17 | 2026-12-26 — 변경합의서 사유 분리 및 근무 시각별 입력 동기화. */
 'use strict';
 
 const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
@@ -682,6 +682,14 @@ function prepareTermsForEditor(source, options = {}) {
   return terms;
 }
 
+// A previous amendment is a source of terms, not the reason for this amendment.
+function termsFromAmendmentParent(parent) {
+  const terms = prepareTermsForEditor(parent.terms, { fromExisting: true });
+  terms.change_reason = '';
+  terms.changes = [];
+  return terms;
+}
+
 function openNew(kind) {
   if (state.busy || !state.contractsLoaded || !state.admin || state.forceSelf || !state.employee) return;
   requestContractTransition(() => createNewContract(kind));
@@ -701,7 +709,7 @@ async function createNewContract(kind) {
     if (parent) parent = await readContractDetail(parent.id, owner);
     if (!owner.isCurrent()) return;
     if (parent && (parent.status !== 'completed' || parent.source_type !== 'editor')) throw new Error('기준 계약서 상태가 변경되었습니다. 이력을 다시 확인해 주세요.');
-  const terms = parent ? prepareTermsForEditor(parent.terms, { fromExisting: true }) : defaultTerms();
+  const terms = parent ? termsFromAmendmentParent(parent) : defaultTerms();
   state.editing = {
     id: null,
     emp_id: state.employee.emp_id,
@@ -866,7 +874,7 @@ function renderFullContractEditor(terms) {
       <div class="row g-3">
         <div class="col-12"><label class="form-label required" for="workTimeBasis">근무 형태</label><select class="form-select" id="workTimeBasis"><option value="full_time" ${terms.work_time_basis === 'full_time' ? 'selected' : ''}>전일제</option><option value="part_time" ${terms.work_time_basis === 'part_time' ? 'selected' : ''}>시간제</option></select></div>
         <div class="col-md-4"><label class="form-label required" for="workScheduleType">근무 시각</label><select class="form-select" id="workScheduleType"><option value="fixed" ${terms.work_schedule_type !== 'flexible' ? 'selected' : ''}>정해진 시각</option><option value="flexible" ${terms.work_schedule_type === 'flexible' ? 'selected' : ''}>협의·유연근무</option></select></div>
-        <div class="col-md-8"><label class="form-label" for="workScheduleTerms">근무·휴게시간 합의 내용</label><input class="form-control" id="workScheduleTerms" maxlength="1500" value="${escapeHtml(terms.work_schedule_terms)}" placeholder="유연근무일 때 시작·종료와 휴게시간을 정하는 방법"></div>
+        <div class="col-md-8"><label class="form-label required" for="workScheduleTerms">근무·휴게시간 합의 내용</label><input class="form-control" id="workScheduleTerms" maxlength="1500" value="${escapeHtml(terms.work_schedule_terms)}" placeholder="유연근무일 때 시작·종료와 휴게시간을 정하는 방법"></div>
         <div class="col-md-3"><label class="form-label required" for="workStart">시작 시간</label><input type="time" class="form-control" id="workStart" value="${escapeHtml(terms.work_start_time)}"></div>
         <div class="col-md-3"><label class="form-label required" for="workEnd">종료 시간</label><input type="time" class="form-control" id="workEnd" value="${escapeHtml(terms.work_end_time)}"></div>
         <div class="col-md-3"><label class="form-label required" for="breakStart">휴게 시작</label><input type="time" class="form-control" id="breakStart" value="${escapeHtml(terms.break_start_time)}"></div>
@@ -996,6 +1004,16 @@ function collectCustomTerms() {
   return state.customTerms.filter((item) => item.title || item.content);
 }
 
+// The workspace survives preview and editor replacement. Keep one listener per event.
+function syncContractPaidRest() {
+  const wrap=document.getElementById('minimumWageWeeklyPaidRestWrap');
+  if(!wrap)return;
+  const weekly=numberValue('weeklyWorkHours');
+  const standard=weekly===40&&numberValue('dailyWorkHours')===8&&numberValue('workDaysPerWeek')===5;
+  wrap.classList.toggle('hidden',weekly<15||standard||!(usesWageSum(inputValue('wageBasis'))||
+    monthlyWageFields.some(({id})=>id!=='monthlyBasicPay'&&numberValue(id)>0)||(isChecked('bonusEnabled')&&numberValue('monthlyBonus')>0)));
+}
+
 function bindEditorEvents() {
   const workspace = document.getElementById('workspace');
   for (const event of ['input','change']) workspace.addEventListener(event,clearContractInputError);
@@ -1041,23 +1059,24 @@ function bindEditorEvents() {
   document.getElementById('workTimeBasis')?.addEventListener('change', (event) => {
     document.querySelector('[data-condition="workTimeBasis:part_time"]')?.classList.toggle('hidden', event.target.value !== 'part_time');
   });
-  const syncClock = () => { const flexible = inputValue('workScheduleType') === 'flexible'; ['workStart', 'workEnd', 'breakStart', 'breakEnd'].forEach(id => { const input = document.getElementById(id); if (input) input.closest('[class*="col-"]').classList.toggle('hidden', flexible); }); };
+  const syncClock = () => {
+    const flexible = inputValue('workScheduleType') === 'flexible';
+    for (const id of ['workStart', 'workEnd', 'breakStart', 'breakEnd', 'workScheduleTerms']) {
+      const input = document.getElementById(id);
+      const inactive = id === 'workScheduleTerms' ? !flexible : flexible;
+      input.closest('[class*="col-"]').classList.toggle('hidden', inactive);
+      input.disabled = inactive;
+      if (inactive) removeContractInputError(input);
+    }
+  };
   document.getElementById('workScheduleType')?.addEventListener('change', syncClock);
   syncClock();
   document.getElementById('parentContract')?.addEventListener('change', (event) => loadAmendmentParent(event.target.value));
   document.querySelectorAll('.wage-part, #monthlyBonus').forEach((input) => input.addEventListener('input', updateMonthlyWageTotal));
   document.getElementById('wageBasis')?.addEventListener('change', updateMonthlyWageTotal);
-  const syncPaidRest = () => {
-    const wrap=document.getElementById('minimumWageWeeklyPaidRestWrap');
-    if(!wrap)return;
-    const weekly=numberValue('weeklyWorkHours');
-    const standard=weekly===40&&numberValue('dailyWorkHours')===8&&numberValue('workDaysPerWeek')===5;
-    wrap.classList.toggle('hidden',weekly<15||standard||!(usesWageSum(inputValue('wageBasis'))||
-      monthlyWageFields.some(({id})=>id!=='monthlyBasicPay'&&numberValue(id)>0)||(isChecked('bonusEnabled')&&numberValue('monthlyBonus')>0)));
-  };
-  workspace.addEventListener('input',syncPaidRest);
-  workspace.addEventListener('change',syncPaidRest);
-  syncPaidRest();
+  workspace.addEventListener('input',syncContractPaidRest);
+  workspace.addEventListener('change',syncContractPaidRest);
+  syncContractPaidRest();
   updateMonthlyWageTotal();
   document.getElementById('previewDraftButton')?.addEventListener('click', previewDraft);
   document.getElementById('saveDraftButton')?.addEventListener('click', (event) => saveDraft(false, event.currentTarget));
@@ -1114,7 +1133,7 @@ function loadAmendmentParent(id) {
     state.editing.title = title;
     state.editing.effective_date = date;
     state.editing.parent_contract_id = parent.id;
-    state.editing.terms = prepareTermsForEditor(current.terms, { fromExisting: true });
+    state.editing.terms = termsFromAmendmentParent(current);
     state.amendmentBaseTerms = cloneJson(state.editing.terms);
     state.customTerms = cloneJson(state.editing.terms.custom_terms || []);
     renderEditor(true);
@@ -1405,7 +1424,7 @@ function collectFullTerms(seed) {
   if (terms.daily_work_hours <= 0 || terms.daily_work_hours > 24 || Math.abs(terms.daily_work_hours*30-Math.round(terms.daily_work_hours*30))>1e-7) throw contractInputError('dailyWorkHours','1일 근로시간은 0시간보다 크고 24시간 이하인 2분 단위로 입력해 주세요.');
   if (terms.weekly_work_hours <= 0 || terms.weekly_work_hours > 168) throw contractInputError('weeklyWorkHours','1주 근로시간은 0시간보다 크고 168시간 이하여야 합니다.');
   terms.work_schedule_type = inputValue('workScheduleType') || 'fixed';
-  terms.work_schedule_terms = inputValue('workScheduleTerms');
+  terms.work_schedule_terms = terms.work_schedule_type === 'flexible' ? inputValue('workScheduleTerms') : '';
   if (terms.work_schedule_type === 'flexible') {
     requireField(terms.work_schedule_terms, '근무·휴게시간 합의 내용');
     terms.work_start_time = terms.work_end_time = terms.break_start_time = terms.break_end_time = '';
