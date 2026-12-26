@@ -140,7 +140,7 @@
    receiptText.textContent=text;
    receiptCheck.hidden=!op||op.phase==='sending';
    receiptCheck.disabled=op?.phase==='checking';
-   if(op&&owns(editing))message.textContent=text;
+   if(op&&owns(editing))message.textContent=op.d===editing?text:'다른 위원회 저장 결과를 먼저 확인하고 있습니다.';
    updateButtons();
   }
   function suspendReceipt(){
@@ -168,7 +168,7 @@
      d.revision=result.revision;d.baseline=shape(op.values);
      if(d.slot==='new'){drafts.delete(d.owner+'|new');d.slot=d.id;drafts.set(d.owner+'|'+d.id,d);}
     }
-    entry.notice='저장했습니다.';entry.type='success';
+    entry.notice=op.values?.title?'‘'+op.values.title+'’ 위원회를 저장했습니다.':'이전 위원회를 저장했습니다.';entry.type='success';
    }else if(outcome==='conflict'){
     if(d)d.conflict=true;
     entry.notice='다른 담당자가 먼저 수정했습니다. 초안을 유지했습니다. 최신 내용 확인을 눌러 비교해 주세요.';entry.type='warning';
@@ -177,8 +177,17 @@
      '저장되지 않은 것을 확인했습니다. 입력 내용을 확인한 뒤 저장해 주세요.';
     entry.type=op.saveDenied?'warning':'info';
    }
-   if(owns(editing))message.textContent=outcome==='saved'&&d===editing&&dirty(d)?
-    '저장했습니다. 저장 중 추가한 내용은 아직 저장되지 않았습니다.':entry.notice;
+   // A receipt may resolve after the editor has switched to a different record.
+   if(owns(editing)){
+    if(d&&editing===d){
+     if(outcome==='saved'){
+      stopHistoryRead();historyBox.hidden=true;historyBox.replaceChildren();
+      message.textContent=dirty(d)?'저장했습니다. 저장 중 추가한 내용은 아직 저장되지 않았습니다.':'저장했습니다.';
+     }else message.textContent=entry.notice;
+    }else if(message.textContent==='다른 위원회 저장 결과를 먼저 확인하고 있습니다.'){
+     message.textContent=dirty(editing)?'현재 위원회의 변경 내용은 아직 저장되지 않았습니다.':'';
+    }
+   }
    paintReceipt();
    if(outcome==='saved'){
     cancelList();void refresh();
@@ -313,7 +322,7 @@
     historyBox.replaceChildren();
     if(!data.rows.length)historyBox.textContent='이전 변경이 없습니다.';
     for(const v of data.rows){
-     const summary=node('summary',`${v.revision}번째 저장 · ${new Date(v.changed_at).toLocaleString('ko-KR')}`);
+     const summary=node('summary',`${v.revision}번째 저장 · ${new Date(v.changed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}`);
      const detail=node('p',`${v.snapshot.title} · ${v.snapshot.state==='ended'?'활동 종료':'활동 중'} · ${(v.snapshot.roster||[]).map(m=>`${m.name} (${roles[m.role]||'위원'})`).join(', ')} · ${v.snapshot.purpose||''}`);
      const block=node('details');block.append(summary,detail);historyBox.append(block);
     }
