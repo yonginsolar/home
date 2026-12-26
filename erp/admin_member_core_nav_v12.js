@@ -4951,7 +4951,7 @@ function renderMemberHistoryContent(type) {
         title = '이용실적 보상 적립/차감 내역';
         html += '<tr class="table-warning"><th>날짜</th><th>내용</th><th class="text-end">변동</th></tr></thead><tbody>';
         const data = globalHistoryData.points || [];
-        total = data.reduce((a,c)=>a+Number(c.change_amount),0);
+        total = globalHistoryData.pointBalance;
 
         if(data.length === 0) html += '<tr><td colspan="3" class="member-history-empty text-center py-3">내역 없음</td></tr>';
         else {
@@ -4966,19 +4966,19 @@ function renderMemberHistoryContent(type) {
                 </tr>`;
             });
         }
-        summaryEl.innerText = `현재 잔액: ${Number(total).toLocaleString()}원`;
+        summaryEl.innerText = `현재 잔액: ${total.toLocaleString('ko-KR')}원` + (globalHistoryData.pointCount > data.length ? ` · 전체 ${globalHistoryData.pointCount.toLocaleString('ko-KR')}건 중 최근 ${data.length}건 표시` : '');
 
     } else if(type === 'dividend') {
         title = '확정 배당금 내역';
         html += '<tr class="table-primary"><th>연도</th><th>회차</th><th>지급기준일</th><th>상태</th><th class="text-end">세전</th><th class="text-end">세후</th></tr></thead><tbody>';
         const data = globalHistoryData.dividends || [];
-        total = data.reduce((a,c)=>a+Number(c.net_amount || c.total_amount || 0),0);
+        total = data.reduce((sum, item) => item.payment_status === 'CANCELED' ? sum : sum + Number(item.net_amount), 0);
 
         if(data.length === 0) html += '<tr><td colspan="6" class="member-history-empty text-center py-3">내역 없음</td></tr>';
         else {
             data.forEach(item => {
                 html += `<tr>
-                    <td data-label="연도">${item.fiscal_year}년</td>
+                    <td data-label="연도">${escapeHtml(String(item.fiscal_year))}년</td>
                     <td data-label="회차" class="text-start">${escapeHtml(item.title || '-')}</td>
                     <td data-label="지급기준일">${formatAdminMemberKstDate(item.paid_at || item.payment_due_date || item.payment_base_date)}</td>
                     <td data-label="상태">${getDividendExportStatusBadge(item.payment_status || item.status || '-')}</td>
@@ -4987,7 +4987,7 @@ function renderMemberHistoryContent(type) {
                 </tr>`;
             });
         }
-        summaryEl.innerText = `세후 합계: ${Number(total).toLocaleString()}원`;
+        summaryEl.innerText = `세후 합계: ${total.toLocaleString('ko-KR')}원` + (data.some(row => row.payment_status === 'CANCELED') ? ' · 취소 제외' : '');
     }
 
     html += '</tbody></table></div>';
@@ -5040,6 +5040,7 @@ function openFundEditorFromHistory(type, rowDataStr) {
 } // End of openFundEditorFromHistory
 
 function openHistoryModal(type) {
+    if (type === 'dividend' && !canUseAdminMemberDividends()) return;
     const statusKey = { point: 'points', dividend: 'dividends' }[type] || String(type || '');
     const status = g_member_fund_status[statusKey];
     if (status && status !== 'ready') {
@@ -11195,7 +11196,7 @@ async function resolveMemberAccountManagerLabel(member) {
     }
 }
 
-function fetchAdminMemberCapitalRows(memberTextId) {
+function fetchAdminMemberCapitalRows(memberTextId, current) {
     const safeMemberTextId = String(memberTextId || '').trim();
     if (!safeMemberTextId || ['ID없음', '-'].includes(safeMemberTextId)) {
         return Promise.resolve({ data: [], error: null });
@@ -11207,11 +11208,10 @@ function fetchAdminMemberCapitalRows(memberTextId) {
         });
     }
 
-    return _supabase
-        .from('ref_members')
-        .select('*')
+    return readAdminFundRows(() => scopeAdminTenant(_supabase.from('ref_members').select('*', {count:'exact'}))
         .eq('member_id', safeMemberTextId)
-        .order('deposit_date', { ascending: false });
+        .order('deposit_date', {ascending:false}).order('id', {ascending:false}), current)
+        .then(data => ({data, error:null}));
 } // End of fetchAdminMemberCapitalRows
 
 async function fetchAdminMemberDetailRow(id) {
@@ -11887,7 +11887,7 @@ async function readAdminFundRows(query,current){
     let expected;
     do{
         if(!current())throw new Error('조회 조건이 변경되었습니다.');
-        const {data,error,count}=await query().range(rows.length,rows.length+999);
+        const {data,error,count}=await runAdminMemberRead(() => query().range(rows.length,rows.length+999));
         if(error)throw error;
         if(!Array.isArray(data)||!Number.isSafeInteger(count))throw new Error('전체 내역을 확인하지 못했습니다.');
         expected??=count;
@@ -13287,15 +13287,19 @@ function setMemberFundReadState(type, state, label = '') {
         button.className = 'btn btn-sm btn-outline-secondary ms-2';
         button.textContent = '다시 조회';
         button.dataset.memberFundRetry = type;
-        button.onclick = retryMemberFunds;
+        button.onclick = () => retryMemberFunds(type);
         actions.append(button);
     }
 }
 
-function retryMemberFunds() {
+function retryMemberFunds(type) {
     const member = g_current_member_row;
     if (!member || String(member.id || member.member_uid || member.uid || '') !== String(g_current_member_id || '')) return;
-    return loadMemberFunds(g_current_member_id, member.member_id, true);
+    if (!memberDetailOwner() || g_member_fund_status[type] !== 'error') return;
+    if (type === 'ledger') return loadMemberCapital(g_current_member_id, member.member_id);
+    if (type === 'donation') return loadMemberDonations(g_current_member_id, member.member_id);
+    if (type === 'points' || type === 'dividends')
+        return loadMemberRewardAndDividendSummary(g_current_member_id, member.member_id, type);
 }
 
 function resetMemberFundsSummaryCards() {
@@ -13313,123 +13317,93 @@ function isFinalizedDividendBatchStatus(status) {
     return ['FINALIZED', 'PAYMENT_READY', 'PARTIALLY_PAID', 'PAID'].includes(String(status || ''));
 } // End of isFinalizedDividendBatchStatus
 
-async function loadMemberRewardAndDividendSummary(uuid, textId) {
-    const read = beginMemberDetailRead('rewards', uuid);
-    if (!isCurrentMemberDetailRead(read)) return;
-    try {
-    const pointTotalEl = document.getElementById('md-point-total');
-    const pointMetaEl = document.getElementById('md-point-meta');
-    const dividendTotalEl = document.getElementById('md-dividend-total');
-    const dividendMetaEl = document.getElementById('md-dividend-meta');
-
-    if (pointMetaEl) pointMetaEl.innerText = '조회 중...';
-    if (dividendMetaEl) dividendMetaEl.innerText = '조회 중...';
-
-    if (textId && textId !== 'ID없음' && textId !== '-') {
-        const { data: points, error: pointError } = await runAdminMemberRead(() =>
-            _supabase.rpc('erp_get_member_usage_points', { p_member_text_id: textId })
-        ).catch(error => ({ data: null, error }));
-        if (!isCurrentMemberDetailRead(read)) return;
-
-        if (pointError || !Array.isArray(points)) {
-            CoopSafeLog.warn("조합원 이용실적 보상 원장 로드 실패:", { code: pointError?.code || 'USAGE_POINTS_READ_FAILED' });
-            globalHistoryData.points = [];
-            setMemberFundReadState('points', 'error', '이용실적 조회 실패');
-        } else {
-            setMemberFundReadState('points', 'ready');
-            const pointRows=points;
-            globalHistoryData.points=pointRows.slice(0,500);
-            const pointTotal = globalHistoryData.points.reduce((sum, row) => sum + normalizeDividendExportNumber(row.change_amount), 0);
-            if (pointTotalEl) pointTotalEl.innerText = `${Math.trunc(pointTotal).toLocaleString('ko-KR')} 원`;
-            if (pointMetaEl) pointMetaEl.innerText = pointRows.length>500
-                ? '500건 초과 · 최근 500건 합계'
-                : `${globalHistoryData.points.length.toLocaleString('ko-KR')}건 기준`;
-        }
-    } else if (pointMetaEl) {
-        setMemberFundReadState('points', 'ready');
-        if (pointTotalEl) pointTotalEl.innerText = '0 원';
-        pointMetaEl.innerText = '조합원 번호 없음';
-    }
-
-    if (uuid) {
-        const { data: dividendItems, error: dividendError } = await scopeAdminTenant(_supabase
-            .from('coop_dividend_batch_items')
-            .select('id,batch_id,capital_dividend_gross,usage_dividend_gross,gross_amount,income_tax_amount,local_income_tax_amount,net_amount,payment_status,payment_due_date,paid_at,created_at'))
-            .eq('member_uuid', uuid)
-            .order('created_at', { ascending: false })
-            .limit(200);
-        if (!isCurrentMemberDetailRead(read)) return;
-
-        if (dividendError) {
-            CoopSafeLog.warn("조합원 확정 배당 내역 로드 실패:", dividendError);
-            globalHistoryData.dividends = [];
-            setMemberFundReadState('dividends', 'error', '배당금 조회 실패');
-            return;
-        }
-
-        const items = Array.isArray(dividendItems) ? dividendItems : [];
-        const batchIds = [...new Set(items.map((item) => item.batch_id).filter(Boolean))];
-        const batchMap = new Map();
-
-        if (batchIds.length > 0) {
-            const { data: batches, error: batchError } = await scopeAdminTenant(_supabase
-                .from('coop_dividend_batches')
-                .select('id,fiscal_year,title,status,payment_due_date,period_start,period_end'))
-                .in('id', batchIds);
-            if (!isCurrentMemberDetailRead(read)) return;
-
-            if (batchError) {
-                CoopSafeLog.warn("조합원 배당 회차 메타 로드 실패:", batchError);
-                globalHistoryData.dividends = [];
-                setMemberFundReadState('dividends', 'error', '배당금 조회 실패');
-                return;
-            } else {
-                (batches || []).forEach((batch) => batchMap.set(String(batch.id), batch));
+async function loadMemberRewardAndDividendSummary(uuid, textId, only) {
+    const owner = memberDetailOwner();
+    if (!owner || isAdminMemberSiteProfile()) return;
+    const memberNo = String(textId || '').trim();
+    async function load(type, fetchSummary) {
+        if (only && only !== type) return;
+        const read = beginMemberDetailRead(type, uuid);
+        const current = () => owner === memberDetailOwner() && isCurrentMemberDetailRead(read);
+        if (!current()) return;
+        setMemberFundReadState(type, 'loading');
+        try {
+            const result = await fetchSummary(current);
+            if (!current()) return;
+            globalHistoryData[type] = result.rows;
+            if (type === 'points') {
+                globalHistoryData.pointBalance = result.total;
+                globalHistoryData.pointCount = result.count;
             }
+            setMemberFundReadState(type, 'ready', result.label);
+            const field = type === 'points' ? 'md-point-total' : 'md-dividend-total';
+            document.getElementById(field).innerText = result.total.toLocaleString('ko-KR') + ' 원';
+        } catch {
+            if (!current()) return;
+            globalHistoryData[type] = [];
+            setMemberFundReadState(type, 'error', type === 'points' ? '이용실적 조회 실패' : '배당금 조회 실패');
         }
+    }
+    await Promise.all([
+        load('points', current => readMemberUsageHistory(memberNo, current)),
+        canUseAdminMemberDividends() && load('dividends', current => readMemberDividendHistory(uuid, current))
+    ]);
+}
 
-        globalHistoryData.dividends = items
-            .map((item) => {
-                const batch = batchMap.get(String(item.batch_id)) || {};
-                return {
-                    ...item,
-                    fiscal_year: batch.fiscal_year || '-',
-                    title: batch.title || '-',
-                    status: batch.status || item.payment_status,
-                    payment_due_date: item.payment_due_date || batch.payment_due_date,
-                    payment_base_date: item.paid_at || item.payment_due_date || batch.payment_due_date,
-                    total_amount: item.gross_amount
-                };
-            })
-            .filter((item) => isFinalizedDividendBatchStatus(item.status));
+async function readMemberUsageHistory(memberNo, current) {
+    if (!memberNo || memberNo === 'ID없음' || memberNo === '-') {
+        return {rows:[], total:0, count:0, label:'조합원 번호 없음'};
+    }
+    const request = args => runAdminMemberRead(() => _supabase.rpc('erp_get_member_usage_points',
+        {p_member_text_id:memberNo, ...args}));
+    const {data, error} = await request({});
+    if (error || !Array.isArray(data) || !current()) throw new Error('POINTS_UNAVAILABLE');
+    const rows = data.slice(0, 500);
+    const valid = value => value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
+    if (!rows.every(row => valid(row.change_amount))) throw new Error('POINTS_AMOUNT');
+    if (data.length <= 500) {
+        return {rows, total:rows.reduce((sum, row) => sum + Number(row.change_amount), 0),
+            count:rows.length, label:rows.length.toLocaleString('ko-KR') + '건 기준'};
+    }
+    // The 501st record only signals truncation; the balance covers the whole ledger.
+    const summary = await request({p_summary_only:true});
+    const count = Number(summary.data?.count);
+    if (summary.error || !Number.isSafeInteger(count) || count < data.length || !valid(summary.data?.balance))
+        throw new Error('POINTS_SUMMARY_UNAVAILABLE');
+    return {rows, total:Number(summary.data.balance), count,
+        label:'전체 ' + count.toLocaleString('ko-KR') + '건 · 최근 500건 표시'};
+}
 
-        const unpaidRows = globalHistoryData.dividends.filter((item) => {
-            return normalizeDividendExportNumber(item.net_amount) > 0
-                && !['PAID', 'CANCELED'].includes(String(item.payment_status || ''));
-        });
-        const unpaidTotal = unpaidRows.reduce((sum, item) => sum + normalizeDividendExportNumber(item.net_amount), 0);
-
-        setMemberFundReadState('dividends', 'ready');
-        if (dividendTotalEl) dividendTotalEl.innerText = `${Math.trunc(unpaidTotal).toLocaleString('ko-KR')} 원`;
-        if (dividendMetaEl) {
-            dividendMetaEl.innerText = globalHistoryData.dividends.length > 0
-                ? `확정 ${globalHistoryData.dividends.length.toLocaleString('ko-KR')}건 · 미지급 ${unpaidRows.length.toLocaleString('ko-KR')}건`
-                : '확정 배당 내역 없음';
+async function readMemberDividendHistory(uuid, current) {
+    // Read the batch and item together, including the tenant on both sides.
+    const rows = await readAdminFundRows(() => scopeAdminTenant(_supabase.from('coop_dividend_batch_items')
+        .select('id,batch_id,gross_amount,net_amount,payment_status,payment_due_date,paid_at,' +
+            'batch:coop_dividend_batches!coop_dividend_batch_items_batch_id_fkey(id,coop_id,fiscal_year,title,status,payment_due_date)',
+            {count:'exact'}))
+        .eq('member_uuid', uuid).eq('batch.coop_id', g_adminMemberRuntime.coop_id)
+        .order('created_at', {ascending:false}).order('id', {ascending:false}), current);
+    const confirmed = [];
+    let unpaid = 0, total = 0;
+    for (const item of rows) {
+        const batch = item.batch;
+        if (!batch?.status || batch.id !== item.batch_id || batch.coop_id !== g_adminMemberRuntime.coop_id)
+            throw new Error('DIVIDEND_BATCH_UNAVAILABLE');
+        if (!isFinalizedDividendBatchStatus(batch.status)) continue;
+        const net = Number(item.net_amount);
+        if (!item.payment_status || [item.net_amount, item.gross_amount].some(value =>
+            value == null || String(value).trim() === '' || !Number.isFinite(Number(value))))
+            throw new Error('DIVIDEND_AMOUNT_UNAVAILABLE');
+        confirmed.push({...item, fiscal_year:batch.fiscal_year, title:batch.title, status:batch.status,
+            payment_due_date:item.payment_due_date || batch.payment_due_date, total_amount:item.gross_amount});
+        if (net > 0 && !['PAID', 'CANCELED'].includes(item.payment_status)) {
+            unpaid++;
+            total += net;
         }
-    } else if (dividendMetaEl) {
-        setMemberFundReadState('dividends', 'error', '조합원 정보 확인 필요');
     }
-    } catch (error) {
-        if (!isCurrentMemberDetailRead(read)) return;
-        CoopSafeLog.error('[loadMemberRewardAndDividendSummary] load failed', error);
-        ['points', 'dividends'].forEach(type => {
-            if (g_member_fund_status[type] === 'loading') {
-                globalHistoryData[type] = [];
-                setMemberFundReadState(type, 'error');
-            }
-        });
-    }
-} // End of loadMemberRewardAndDividendSummary
+    return {rows:confirmed, total, label:confirmed.length
+        ? '확정 ' + confirmed.length.toLocaleString('ko-KR') + '건 · 미지급 ' + unpaid.toLocaleString('ko-KR') + '건'
+        : '확정 배당 내역 없음'};
+}
 
 function calculateMemberFundTotal(rows) {
     return (Array.isArray(rows) ? rows : []).reduce((total, row) => {
@@ -13527,23 +13501,54 @@ async function retryMemberCapitalNotificationStatus(button) {
 }
 
 async function loadMemberFunds(uuid, textId, reset=false) {
+    if (String(uuid || '') !== String(g_current_member_id || '') || !memberDetailOwner()) return;
+    if (reset) resetMemberFundsSummaryCards();
+    await Promise.all([
+        loadMemberCapital(uuid, textId),
+        !isAdminMemberSiteProfile() && loadMemberDonations(uuid, textId),
+        !isAdminMemberSiteProfile() && loadMemberRewardAndDividendSummary(uuid, textId)
+    ]);
+}
+
+async function loadMemberDonations(uuid, textId) {
+    const read = beginMemberDetailRead('donation', uuid);
+    const owner = memberDetailOwner();
+    const current = () => owner && isCurrentMemberDetailRead(read) && owner === memberDetailOwner() && !isAdminMemberSiteProfile();
+    if (!current()) return;
+    setMemberFundReadState('donation', 'loading');
+    const number = String(textId || '').trim();
+    const byNumber = number && !['ID없음', '-'].includes(number);
+    try {
+        const rows = await readAdminFundRows(() => scopeAdminTenant(_supabase.from('coop_donations').select('*', {count:'exact'}))
+            .eq(byNumber ? 'member_id' : 'member_uid', byNumber ? number : uuid)
+            .order('donation_date', {ascending:false})
+            .order('created_at', {ascending:false, nullsFirst:false})
+            .order('id', {ascending:false}), current);
+        if (!current()) return;
+        globalHistoryData.donations = rows;
+        updateMemberFundSummary('donation', rows);
+    } catch {
+        if (!current()) return;
+        globalHistoryData.donations = [];
+        setMemberFundReadState('donation', 'error', '자산수증이익 조회 실패');
+    }
+}
+
+async function loadMemberCapital(uuid, textId) {
     void updateRejoinCapitalRecoveryHint();
     void updateExistingFundRecoveryHint();
     const read = beginMemberDetailRead('funds', uuid);
     const actor = String(adminCertificateAuthId || ''), coop = String(g_adminMemberRuntime?.coop_id || '');
     if (!isCurrentMemberDetailRead(read)) return;
-    if (reset) resetMemberFundsSummaryCards();
-    else {
-        ['ledger', 'donation', 'points', 'dividends'].forEach(type => setMemberFundReadState(type, 'loading'));
-    }
-    g_member_detail_requests.rewards = (g_member_detail_requests.rewards || 0) + 1;
+    setMemberFundReadState('ledger', 'loading');
+    const current = () => isCurrentMemberDetailRead(read) && actor === String(adminCertificateAuthId || '')
+        && coop === String(g_adminMemberRuntime?.coop_id || '') && canAccessAdminMemberTab('members');
 
     const safeTextId = String(textId || '').trim();
     const hasTextId = !!safeTextId && !['ID없음', '-'].includes(safeTextId);
-    const safeUuid = String(uuid || '').trim();
 
     const readFailure = error => ({ data: null, error });
-    const capitalPromise = Promise.resolve().then(() => fetchAdminMemberCapitalRows(safeTextId)).catch(readFailure);
+    const capitalPromise = Promise.resolve().then(() => fetchAdminMemberCapitalRows(safeTextId, current)).catch(readFailure);
 
     const capitalNotificationPromise = hasTextId && !isAdminMemberSiteProfile()
         ? Promise.resolve().then(() => _supabase.rpc('admin_list_member_capital_notification_status', {
@@ -13551,35 +13556,13 @@ async function loadMemberFunds(uuid, textId, reset=false) {
         })).catch(readFailure)
         : Promise.resolve({ data: [], error: null });
 
-    let donationQuery = null;
-    if (!isAdminMemberSiteProfile() && hasTextId) {
-        donationQuery = scopeAdminTenant(_supabase
-            .from('coop_donations')
-            .select('*'))
-            .eq('member_id', safeTextId)
-            .order('donation_date', { ascending: false })
-            .order('created_at', { ascending: false, nullsFirst: false })
-            .order('id', { ascending: false });
-    } else if (!isAdminMemberSiteProfile() && safeUuid) {
-        donationQuery = scopeAdminTenant(_supabase
-            .from('coop_donations')
-            .select('*'))
-            .eq('member_uid', safeUuid)
-            .order('donation_date', { ascending: false })
-            .order('created_at', { ascending: false, nullsFirst: false })
-            .order('id', { ascending: false });
-    }
-    const donationPromise = Promise.resolve(donationQuery || { data: [], error: null }).catch(readFailure);
-
-    const [capitalResult, donationResult, capitalNotificationResult, sendPermission] = await Promise.all([
+    const [capitalResult, capitalNotificationResult, sendPermission] = await Promise.all([
         capitalPromise,
-        donationPromise,
         capitalNotificationPromise,
         hasTextId && !isAdminMemberSiteProfile() ? readCapitalNotificationSendPermission() : Promise.resolve({data:false,error:null})
     ]);
-    if (!isCurrentMemberDetailRead(read) || actor !== String(adminCertificateAuthId || '') || coop !== String(g_adminMemberRuntime?.coop_id || '')) return;
+    if (!current()) return;
     if (capitalResult.error) CoopSafeLog.error("출자금 로드 실패:", capitalResult.error);
-    if (donationResult.error) CoopSafeLog.error("기부금 로드 실패:", donationResult.error);
     if (capitalNotificationResult.error) CoopSafeLog.error("출자금 알림 상태 로드 실패:", capitalNotificationResult.error);
     globalHistoryData.capitalNotificationRead = {
         emptyLedger: hasTextId && !capitalResult.error && Array.isArray(capitalResult.data) && !capitalResult.data.length,
@@ -13606,7 +13589,6 @@ async function loadMemberFunds(uuid, textId, reset=false) {
             capital_notification_attempt_count: notification.attempt_count
         };
     });
-    globalHistoryData.donations = Array.isArray(donationResult.data) ? donationResult.data : [];
     if (capitalResult.error) {
         globalHistoryData.ledger = [];
         setMemberFundReadState('ledger', 'error', '출자금 조회 실패');
@@ -13614,15 +13596,10 @@ async function loadMemberFunds(uuid, textId, reset=false) {
         if (hasTextId) syncPendingCapitalDisplay(uuid, safeTextId, capitalResult.data);
         updateMemberFundSummary('capital', globalHistoryData.ledger);
     }
-    if (donationResult.error) {
-        globalHistoryData.donations = [];
-        setMemberFundReadState('donation', 'error', '자산수증이익 조회 실패');
-    } else if (!isAdminMemberSiteProfile()) updateMemberFundSummary('donation', globalHistoryData.donations);
+
 
     if (activeMemberHistoryType === 'ledger' && document.getElementById('memberHistoryModal')?.classList.contains('show')) renderMemberHistoryContent('ledger');
-
-    if (!isAdminMemberSiteProfile()) await loadMemberRewardAndDividendSummary(uuid, textId);
-} // End of loadMemberFunds
+} // End of loadMemberCapital
 
 // [최종] 자금 내역 삭제 함수
 async function deleteFundData() {

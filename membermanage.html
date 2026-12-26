@@ -4297,11 +4297,14 @@ return label + (rate > 0 ? ` (${(rate * 100).toFixed(1)}%)` : '');
 function getDividendDateValue(item = {}) {
 return item.paid_at || item.payment_due_date || item.finalized_at || item.member_visible_at || item.approved_at || item.created_at || null;
 }
+function portalHistorySortTime(value) {
+if (!value) return 0;
+// A date-only entry starts at midnight in Korea, not midnight UTC.
+const time = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00+09:00' : value).getTime();
+return Number.isFinite(time) ? time : 0;
+}
 function getDividendSortTime(item = {}) {
-const raw = getDividendDateValue(item);
-if (!raw) return 0;
-const d = new Date(raw);
-return Number.isNaN(d.getTime()) ? 0 : d.getTime();
+return portalHistorySortTime(item.sort_at || getDividendDateValue(item));
 }
 function getDividendDisplayDate(item = {}, fallback = '-') {
 return formatMemberKstDate(getDividendDateValue(item), fallback);
@@ -10707,7 +10710,7 @@ const timelineTitle = isApprovedExtraCapitalDeposit
     : change.amount < 0 ? '출자금 차감' : change.amount > 0 ? '출자금 입금' : '출자금 변동';
 
 items.push({
-ts: d.deposit_date ? new Date(d.deposit_date).getTime() : 0,
+ts: portalHistorySortTime(d.deposit_date),
 dateStr: formatMemberKstDate(d.deposit_date),
 html: `
                <div class="${timelineItemClass}">
@@ -10790,7 +10793,7 @@ html: `
 // ---------------------------------------------------------
 donations.forEach(d => {
 items.push({
-ts: d.donation_date ? new Date(d.donation_date).getTime() : 0,
+ts: portalHistorySortTime(d.donation_date),
 dateStr: d.donation_date,
 html: `
                <div class="timeline-item" style="border-left-color: #E91E63;">
