@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.15 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.17 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -26,7 +26,7 @@
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.16 | index.html');</script>
+  <script>console.log('[Version] v1.1.17 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-87d1a982bc6fe3b6a053bc4df677ccbd" integrity="sha384-iSLQRJlxE1IfCGaIBjNcnRP3rwHx3uqbA6GuuyCCphPiLUB57ynhC/0w6gXudbJ9" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-6a2dde75e5553096ea5b1a4d07f21df3" integrity="sha384-fB00qeJk0M9LfrwquWSOCG/Thma1joTZrykk4miC74fEbrVhJlHk2rmM2V1GbVAB" crossorigin="anonymous" defer></script>
@@ -609,7 +609,7 @@ let employeeMatchCandidates = [];
 let employeeMatchActiveUser = null;
 let employeeMatchClaimInFlight = false;
 let menuOrderCache = [];
-let menuOrderLoadedFromServer = false;
+let menuOrderLoadedFromServer = false, menuOrderReadFailed = false;
 let menuOrderRevision = 0;
 let landingLoadSequence = 0;
 let cancelLandingOrderPaint;
@@ -617,7 +617,7 @@ let menuOrderSaving = false;
 let menuOrderPending = false,menuOrderOperation=null,menuOrderRecoveryAsset,menuOrderRetry=null;
 let menuOrderCanCustomize = false;
 let landingMenuReads = null;
-const landingFavorites = { key: null, ids: new Set(), confirmed: new Set(), saves: new Map(), tiles: new Map(), divider: null, pending: new Map(), navigation: null };
+const landingFavorites = { key: null, ids: new Set(), confirmed: new Set(), failed: new Set(), saves: new Map(), tiles: new Map(), divider: null, pending: new Map(), navigation: null };
 let workspaceSwitchContext = null;
 let workspaceSwitchInFlight = false;
 const landingDependenciesReady = new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
@@ -2345,6 +2345,11 @@ function bindLandingFavorites(saved) {
 
 function setLandingFavoriteStatus(message, error = false, navigation = false) {
     const status = document.getElementById('menuFavoriteStatus');
+    if (!navigation && landingFavorites.failed.size) {
+        const names = [...landingFavorites.failed].map(getMenuButtonLabel);
+        message = names.join(', ') + ' 즐겨찾기 저장을 확인하지 못했어요. 별을 눌러 다시 시도해 주세요.';
+        error = true;
+    }
     if (!status) return;
     status.classList.toggle('visually-hidden', !error && !navigation);
     status.classList.toggle('text-danger', error);
@@ -2356,6 +2361,7 @@ function clearLandingFavorites({keepExpanded=false}={}) {
     landingFavorites.key = null;
     landingFavorites.ids.clear();
     landingFavorites.confirmed.clear();
+    landingFavorites.failed.clear();
     landingFavorites.saves.clear();
     landingFavorites.pending.clear();
     landingFavorites.navigation = null;
@@ -2534,6 +2540,13 @@ function syncLandingMenuHeadings() {
         });
     }
     syncLandingFavoritesEmpty();
+    // Late permission results can change which two rows an arrow would swap.
+    const list = document.getElementById('menuOrderList');
+    if (menuOrderIsOpen() && !menuOrderSaving && !list.matches(':hover') && !list.contains(document.activeElement)) {
+        const visible = getOrderedVisibleMenuIds();
+        const shown = list.querySelectorAll('button[data-dir="1"]');
+        if (visible.length !== shown.length || visible.some((id, i) => id !== shown[i].dataset.id)) renderMenuOrderList();
+    }
 }
 landingNarrowScreen.addEventListener('change', () => {
     syncLandingReaderEntries();
@@ -2594,6 +2607,8 @@ async function saveLandingFavorite(id, job) {
             }
             // Serialize the final intent for this menu; requests for other menus are independent.
             if (revision !== job.revision && (!saved || job.favorite !== favorite)) continue;
+            if (saved) landingFavorites.failed.delete(id);
+            else landingFavorites.failed.add(id);
             const navigation = landingFavorites.navigation;
             if (navigation) {
                 if (saved) navigation.unconfirmed.delete(id);
@@ -2605,7 +2620,7 @@ async function saveLandingFavorite(id, job) {
                 if (landingFavorites.confirmed.has(id)) landingFavorites.ids.add(id);
                 else landingFavorites.ids.delete(id);
                 paintLandingFavoriteMove(landingFavorites.tiles.get(id).tile);
-                if (!navigation) setLandingFavoriteStatus('즐겨찾기 저장을 확인하지 못했어요. 별을 눌러 다시 시도해 주세요.', true);
+                if (!navigation) setLandingFavoriteStatus('');
             }
             return;
         }
@@ -2790,14 +2805,16 @@ function loadLandingMenuOrderRecovery(){
     return menuOrderRecoveryAsset;
 }
 async function runLandingMenuOrder(order,{onlyIfMissing=false,inspect=false,confirmOnly=false}={}){
-    if(!menuOrderCanCustomize||menuOrderSaving)return {ok:false,changed:false};
+    if(!menuOrderCanCustomize||menuOrderSaving||(!inspect&&!confirmOnly&&!menuOrderLoadedFromServer))
+        return {ok:false,changed:false};
     const user=myInfo, actor=currentAuthUser?.id, sequence=landingLoadSequence;
-    const op={};
+    const op={inspect};
     const current=()=>actor&&currentAuthUser?.id===actor&&myInfo===user&&sequence===landingLoadSequence
         &&menuOrderOperation===op&&menuOrderCanCustomize&&!window.frameElement?.hidden;
     menuOrderOperation=op;
     menuOrderSaving = true;
-    if(!inspect)setMenuOrderStatus(confirmOnly?'저장 결과를 확인하고 있습니다…':'조합 공용 순서를 저장하고 있습니다…','primary');
+    const reread = confirmOnly && !menuOrderLoadedFromServer && !menuOrderPending;
+    if(!inspect)setMenuOrderStatus(reread?'조합 공용 순서를 확인하고 있습니다…':confirmOnly?'저장 결과를 확인하고 있습니다…':'조합 공용 순서를 저장하고 있습니다…','primary');
     renderMenuOrderList();
     try {
         const api=await loadLandingMenuOrderRecovery(),key=await api.scope(actor,user?.coop_id);
@@ -2815,7 +2832,13 @@ async function runLandingMenuOrder(order,{onlyIfMissing=false,inspect=false,conf
             ?await api.confirm(key,{client:_supabase,coopId:user.coop_id,current})
             :await api.save(key,{order:normalizeMenuOrder(order),client:_supabase,coopId:user.coop_id,current,onlyIfMissing});
         if(!current())return {ok:false,changed:false};
-        menuOrderPending=!!api.read(key).record||result.state==='pending';
+        const receipt=api.read(key);
+        if(reread && !receipt.record && !receipt.blocked && result.state==='pending'){
+            menuOrderReadFailed=true;
+            setMenuOrderStatus('조합 공용 순서를 불러오지 못했습니다. 다시 확인해 주세요.','warning');
+            return {ok:false,changed:false};
+        }
+        menuOrderPending=!!receipt.record||receipt.blocked===true||result.state==='pending';
         if(menuOrderPending){
             setMenuOrderStatus('저장 여부를 확인하지 못했습니다. 다시 저장하지 않고 결과만 확인할 수 있습니다.','warning');
             return {ok:false,changed:false};
@@ -2843,7 +2866,8 @@ async function runLandingMenuOrder(order,{onlyIfMissing=false,inspect=false,conf
         }
         const changed = result.changed !== false;
         setMenuOrderStatus(
-            result.state==='latest'?'저장 뒤 공용 순서가 바뀌어 최신 순서를 표시합니다.'
+            reread && result.state==='latest'?'조합 공용 순서를 확인했습니다.'
+            :result.state==='latest'?'저장 뒤 공용 순서가 바뀌어 최신 순서를 표시합니다.'
             :result.state==='confirmed'?'공용 순서에 반영된 것을 확인했습니다.'
             :changed
                 ? '저장되었습니다. 다른 컴퓨터에서도 같은 순서가 표시됩니다.'
@@ -2864,6 +2888,8 @@ async function runLandingMenuOrder(order,{onlyIfMissing=false,inspect=false,conf
 }
 function saveSharedMenuOrder(order,options){return runLandingMenuOrder(order,options);}
 function checkLandingMenuOrderResult(){
+    if(!menuOrderLoadedFromServer && !menuOrderPending)
+        return menuOrderReadFailed && runLandingMenuOrder(null,{confirmOnly:true});
     const retry=menuOrderRetry;
     if(!menuOrderPending&&retry?.actor===currentAuthUser?.id&&retry?.coopId===myInfo?.coop_id)
         return saveSharedMenuOrder(retry.order);
@@ -2875,23 +2901,33 @@ function applyConfirmedLandingMenuOrder(order,current) {
     ++menuOrderRevision;
     cacheMenuOrder(order);
     menuOrderLoadedFromServer=true;
+    menuOrderReadFailed=false;
     paintVerifiedMenuOrder(current);
 }
 function loadSharedMenuOrder(menus,current) {
+    // A local fallback can lay out this home, but must never seed a shared write.
+    menuOrderLoadedFromServer=false;
+    menuOrderReadFailed=false;
+    const canShowRead = () => !menuOrderPending && (!menuOrderSaving || menuOrderOperation?.inspect);
+    if(canShowRead())setMenuOrderStatus('조합 공용 순서를 확인하고 있습니다…');
     cacheMenuOrder(readLegacyMenuOrder());
     ++menuOrderRevision;
     menus.add('order',get=>get('erp_get_menu_order'),({data,error})=>{
-        if(error){
+        if(error || (data!==null&&!Array.isArray(data))){
             menuOrderLoadedFromServer=false;
-            if(!menuOrderPending&&!menuOrderSaving)setMenuOrderStatus('공용 순서를 불러오지 못해 이 컴퓨터에 남아 있던 순서를 표시합니다.', 'warning');
+            menuOrderReadFailed=true;
+            if(canShowRead())setMenuOrderStatus('조합 공용 순서를 불러오지 못했습니다. 다시 확인해 주세요.', 'warning');
+            if(menuOrderIsOpen())renderMenuOrderList();
             return;
         }
         const saved = Array.isArray(data);
         const changed = !isSameMenuOrder(readMenuOrder(), saved ? data : getDefaultMenuOrder());
         cacheMenuOrder(saved ? data : getDefaultMenuOrder());
         menuOrderLoadedFromServer = true;
-        if(!menuOrderPending&&!menuOrderSaving)setMenuOrderStatus(saved ? '조합 공용 순서를 불러왔습니다.' : '아직 저장된 공용 순서가 없어 기본 순서를 사용합니다.', saved ? 'success' : 'muted');
+        menuOrderReadFailed = false;
+        if(canShowRead())setMenuOrderStatus(saved ? '조합 공용 순서를 불러왔습니다.' : '아직 저장된 공용 순서가 없어 기본 순서를 사용합니다.', saved ? 'success' : 'muted');
         if(changed)paintVerifiedMenuOrder(current);
+        else if(menuOrderIsOpen())renderMenuOrderList();
     },()=>menuOrderRevision);
 }
 
@@ -3009,12 +3045,20 @@ function getMenuButtonLabel(id) {
     return button?.querySelector('strong')?.textContent?.trim() || button?.textContent?.trim() || id;
 }
 
+function menuOrderIsOpen() {
+    return document.getElementById('menuOrderModal')?.style.display === 'block';
+}
+
+function getOrderedVisibleMenuIds(order = readMenuOrder()) {
+    const visible = new Set(getVisibleMenuButtonIds());
+    return order.filter(id => visible.has(id));
+}
+
 function renderMenuOrderList() {
     const listEl = document.getElementById('menuOrderList');
     if (!listEl) return;
-    const visibleIds = getVisibleMenuButtonIds();
-    const orderedVisibleIds = readMenuOrder().filter(id => visibleIds.includes(id));
-    const blocked=menuOrderSaving||menuOrderPending;
+    const orderedVisibleIds = getOrderedVisibleMenuIds();
+    const blocked=menuOrderSaving||menuOrderPending||!menuOrderLoadedFromServer;
     listEl.innerHTML = '';
     orderedVisibleIds.forEach((id, index) => {
         const row = document.createElement('div');
@@ -3029,27 +3073,33 @@ function renderMenuOrderList() {
         listEl.appendChild(row);
     });
     listEl.querySelectorAll('button[data-id]').forEach(btn => {
-        btn.addEventListener('click', () => { void moveMenuOrderItem(btn.dataset.id, Number(btn.dataset.dir || '0')); });
+        btn.addEventListener('click', () => {
+            const direction = Number(btn.dataset.dir);
+            const target = orderedVisibleIds[orderedVisibleIds.indexOf(btn.dataset.id) + direction];
+            void moveMenuOrderItem(btn.dataset.id, direction, target);
+        });
     });
     const resetButton = document.getElementById('btnResetMenuOrder');
     if (resetButton) resetButton.disabled = blocked;
     const check=document.getElementById('btnConfirmMenuOrderResult');
     if(check){
         const mayRetry=menuOrderRetry?.actor===currentAuthUser?.id&&menuOrderRetry?.coopId===myInfo?.coop_id&&!!menuOrderRetry;
-        check.hidden=!menuOrderPending&&!mayRetry;check.disabled=menuOrderSaving;
-        check.textContent=menuOrderPending?'저장 결과 다시 확인':'이 순서 다시 저장';
+        check.hidden=!menuOrderPending&&!(menuOrderLoadedFromServer?mayRetry:menuOrderReadFailed);
+        check.disabled=menuOrderSaving;
+        check.textContent=menuOrderPending?'저장 결과 다시 확인':!menuOrderLoadedFromServer?'공용 순서 다시 확인':'이 순서 다시 저장';
     }
 }
 
-async function moveMenuOrderItem(id, direction) {
+async function moveMenuOrderItem(id, direction, target) {
     const order = readMenuOrder();
-    const visibleIds = order.filter(menuId => {
-        const el = document.getElementById(menuId);
-        return el && !el.classList.contains('hidden');
-    });
+    const visibleIds = getOrderedVisibleMenuIds(order);
     const fromVisibleIndex = visibleIds.indexOf(id);
     const toVisibleIndex = fromVisibleIndex + direction;
-    if (fromVisibleIndex < 0 || toVisibleIndex < 0 || toVisibleIndex >= visibleIds.length) return;
+    if (fromVisibleIndex < 0 || !target || visibleIds[toVisibleIndex] !== target) {
+        renderMenuOrderList();
+        setMenuOrderStatus('메뉴 목록이 바뀌었습니다. 순서를 다시 확인해 주세요.', 'warning');
+        return;
+    }
     const fromIndex = order.indexOf(visibleIds[fromVisibleIndex]);
     const toIndex = order.indexOf(visibleIds[toVisibleIndex]);
     if (fromIndex < 0 || toIndex < 0) return;
@@ -3639,7 +3689,10 @@ function initCommonModals() {
     const alertEl = document.getElementById('alertModal');
     const confirmEl = document.getElementById('confirmModal');
     const employeeMatchEl = document.getElementById('employeeMatchModal');
-    if (menuOrderEl) menuOrderModalInstance = new bootstrap.Modal(menuOrderEl);
+    if (menuOrderEl) {
+        menuOrderModalInstance = new bootstrap.Modal(menuOrderEl);
+        menuOrderEl.addEventListener('shown.bs.modal', renderMenuOrderList);
+    }
     if (alertEl) alertModalInstance = new bootstrap.Modal(alertEl);
     if (confirmEl) confirmModalInstance = new bootstrap.Modal(confirmEl);
     if (employeeMatchEl) employeeMatchModalInstance = new bootstrap.Modal(employeeMatchEl);
