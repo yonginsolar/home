@@ -193,9 +193,11 @@
           monitorExpected:op.conflict&&previous?previous.monitorExpected:op.monitorExpected});
       }
     }
-    function close(){
+    function close(refresh=true){
+      const changed=selected?.refreshOnClose;
       holdDraft();rememberOps();history?.pause();opsIntent++;historyIntent++;
       selected=null;ticket++;if(editor.open)editor.close();restoreFile(null);el('coopPlantHistory').hidden=true;
+      if(changed&&refresh)void load();
     }
     function paintSummary(row,summary=row?.summary){
       if(!row)return;
@@ -290,6 +292,7 @@
         global.ErpWorkspaceResume?.checkpoint(box);rootStatus('');
       }catch(e){
         if(op.actor===actor&&op.scope===scope&&op.revision===revision&&visible()){
+          if(dropRevokedAccess(e))return;
           rootStatus(hasPlantReceipt('plant_visibility')?'공개 설정의 저장 결과를 먼저 확인해 주세요.':
             e.code==='PT409'?'공개 설정이 바뀌었습니다. 목록을 갱신해 주세요.':'공개 설정을 저장하지 못했습니다.');
           el('plantReload').hidden=false;
@@ -381,11 +384,11 @@
         else if(pending)retry.textContent='저장 결과 확인';
         else retry.textContent='다시 확인';
         if(detailTab!=='public')activateDetailTab(detailTab);
-      }catch(error){if(active(op)){notice.textContent=error?.code==='42501'?'이 발전소를 볼 권한이 없습니다.':'정보를 확인하지 못했습니다.';
+      }catch(error){if(active(op)&&!dropRevokedAccess(error)){notice.textContent=error?.code==='42501'?'이 발전소를 볼 권한이 없습니다.':'정보를 확인하지 못했습니다.';
         retry.hidden=false;retry.textContent='다시 확인';}}
     }
     async function submit(event) {
-      event.preventDefault();const op=selected;
+      event.preventDefault();let op=selected;
       if(!active(op)||!op.row||op.conflict||save.disabled)return;
       const key=draftKey(op.id),initial=readFields(),chosenFile=file(),request={sent:{...initial},initial,chosenFile,unknown:false};
       if(writes.has(key)||hasPlantReceipt('plant_public',op.id))return;
@@ -415,22 +418,41 @@
         if(ok||denied||r?.cancelled||r?.uploadFailed||r?.notSent||r?.notReceived||r?.blocked)writes.delete(key);
         else {request.unknown=true;request.entry=r?.entry||request.entry;}
         if(denied||r?.notSent||r?.notReceived||r?.blocked||r?.cancelled)void cleanup();
+        if(denied&&dropRevokedAccess(r.error))return;
+        // A reopened editor may have newer unsaved fields. Bind this receipt only
+        // to the same record and revision; never close the second dialog.
+        const reopened=!active(op)&&active(selected)&&selected.id===op.id&&selected.row
+          &&(selected.row.revision===op.row.revision||ok&&selected.row.revision===r.data.revision);
+        if(reopened)op=selected;
         if(!active(op)){
           const d=drafts.get(key);
           if(ok&&d&&snapshot(d.input)===snapshot(initial)&&d.file===chosenFile)drafts.delete(key);
           else if(ok&&d)drafts.set(key,{input:d.input,file:d.file,base:sent,revision:r.data.revision,
             monitorExpected:{id:sent.monitor_id,visible:sent.monitor_public}});
-          if(!r?.recovering&&(ok||denied)&&selected?.id===op.id&&active(selected)&&snapshot(readFields())===selected.baseline)void open(op.id);
+          if(ok&&!editor.open&&sameOwner())void load();
+          if(!r?.recovering&&selected?.id===op.id&&active(selected)&&selected.row){
+            holdDraft(selected);
+            if(detailTab==='public')void open(op.id);
+            else {retry.hidden=false;retry.textContent='다시 확인';notice.textContent='최신 기본정보를 다시 확인해 주세요.';}
+          }
           return;
         }
         if(ok){
           const unchanged=sameInput(),before=op.base.image_url;
-          op.row.revision=r.data.revision;op.base=sent;op.baseline=snapshot(sent);
+          op.conflict=false;op.row.revision=r.data.revision;op.base=sent;op.baseline=snapshot(sent);
           op.monitorExpected={id:sent.monitor_id,visible:sent.monitor_public};
           if(file()===chosenFile&&input('image_url').value===(initial.image_url||'')){
             input('image_url').value=sent.image_url||'';restoreFile(null);
           }
-          if(unchanged){setFields(sent);global.ErpWorkspaceResume?.checkpoint(form);close();void load();}
+          op.refreshOnClose=true;
+          if(unchanged){
+            setFields(sent);checkpoint(form);drafts.delete(key);retry.hidden=true;
+            if(detailTab==='public'&&!reopened)close();
+            else {
+              Object.assign(op.row,sent);paintSummary(op.row);
+              save.disabled=false;notice.textContent='기본정보를 저장했습니다.';
+            }
+          }
           else {holdDraft(op);save.disabled=false;notice.textContent='먼저 입력한 내용은 저장됐습니다. 그 뒤에 바꾼 내용은 아직 저장되지 않았습니다.';}
           if(r.data.changed)void global.CoopDisplayImages.askRemoval(client,{
             before,after:sent.image_url,coop:ownerScope,dashboard:scope?.dashboard_id,current:sameOwner
@@ -493,14 +515,16 @@
     }
     function rememberOps(){
       const op=selected;
-      if(detailTab!=='ops'||!op?.ops||!editor.open)return;
+      if(detailTab!=='ops'||!op?.ops||!editor.open||opsFields.disabled)return;
       const value=opsValues(),key=draftKey(op.id,op.owner),prior=opsDrafts.get(key);
       if(opsShape(value)===opsShape(op.ops.base))opsDrafts.delete(key);
       else opsDrafts.set(key,{value,base:op.ops.conflict&&prior?prior.base:op.ops.base,revision:op.ops.conflict&&prior?prior.revision:op.ops.revision});
     }
     async function loadOps(op,{force=false,rebase=false}={}){
-      if(!active(op)||detailTab!=='ops'||!op.row||(!force&&op.ops))return;
+      if(!active(op)||detailTab!=='ops'||!op.row||(!force&&op.ops)||op.readingOps===opsIntent)return;
       const seq=++opsIntent,key=draftKey(op.id,op.owner),same=()=>active(op)&&detailTab==='ops'&&opsIntent===seq;
+      // Only a fully loaded form may update the draft. Cleared controls aren't user edits.
+      op.readingOps=seq;op.ops=null;
       opsFields.disabled=true;opsSave.disabled=true;opsRetry.hidden=true;opsRetry.disabled=false;setOps(null);
       opsStatus.textContent='운영 정보를 불러오고 있습니다.';
       try{
@@ -525,18 +549,21 @@
           :write?'운영 정보를 저장하고 있습니다.':rebase?'최신 운영 정보에 내 수정 항목만 다시 넣었습니다.':draft?'작성 중이던 내용을 불러왔습니다.':'';
         acceptSummary(summary);
       }catch(e){
-        if(same()){opsRetry.hidden=false;opsRetry.textContent='다시 확인';opsStatus.textContent=e.code==='42501'?'운영 정보를 볼 권한이 없습니다.':'운영 정보를 불러오지 못했습니다.';}
-      }
+        if(same()&&!dropRevokedAccess(e)){opsRetry.hidden=false;opsRetry.textContent='다시 확인';opsStatus.textContent=e.code==='42501'?'운영 정보를 볼 권한이 없습니다.':'운영 정보를 불러오지 못했습니다.';}
+      }finally{if(op.readingOps===seq)op.readingOps=null;}
     }
     async function submitOps(event){
       event.preventDefault();
-      const op=selected;if(!active(op)||detailTab!=='ops'||!op.ops||op.ops.conflict||opsFields.disabled)return;
+      let op=selected;if(!active(op)||detailTab!=='ops'||!op.ops||op.ops.conflict||opsFields.disabled||opsSave.disabled)return;
       const key=draftKey(op.id,op.owner),sent=opsValues();if(opsWrites.has(key)||hasPlantReceipt('plant_ops',op.id))return;
       const write={sent,unknown:false};opsWrites.set(key,write);opsSave.disabled=true;opsRetry.hidden=true;rememberOps();
       opsStatus.textContent='운영 정보를 저장하고 있습니다.';
       function finish(r){
         if(opsWrites.get(key)!==write)return;
         const ok=r?.data?.id===op.id&&Object.hasOwn(r.data,'ops_revision'),denied=r?.rejected;
+        if(denied&&dropRevokedAccess(r.error))return;
+        if(!active(op)&&active(selected)&&selected.id===op.id&&selected.ops&&
+           (selected.ops.revision===op.ops.revision||ok&&selected.ops.revision===r.data.ops_revision))op=selected;
         if(ok||denied||r?.notReceived||r?.notSent||r?.cancelled||r?.blocked)opsWrites.delete(key);
         else {write.unknown=true;write.entry=r?.entry||write.entry;}
         if(ok){
@@ -544,10 +571,12 @@
           if(cached&&opsShape(cached.value)===opsShape(sent))opsDrafts.delete(key);
           else if(cached)opsDrafts.set(key,{...cached,base:sent,revision:r.data.ops_revision});
         }
-        if(!active(op)||detailTab!=='ops'){
-          if(ok&&active(op)){op.ops=null;acceptSummary(r.data.summary);}
-          else if(!r?.recovering&&(ok||denied)&&selected?.id===op.id&&active(selected)&&detailTab==='ops')
-            void loadOps(selected,{force:true});
+        // A different tab in this same dialog still owns the submitted form.
+        if(!active(op)){
+          if(!r?.recovering&&selected?.id===op.id&&active(selected)){
+            selected.ops=null;
+            if(detailTab==='ops')void loadOps(selected,{force:true});
+          }
           return;
         }
         if(ok){
@@ -579,14 +608,20 @@
       if(isOps)rememberOps();else holdDraft(op);
       button.disabled=true;message.textContent='저장 결과를 확인하고 있습니다.';
       const result=await checkPlant(kind,op.id,current,write?.entry);
-      if(!current())return;
+      if(!active(op))return;
       button.disabled=false;
+      if(!current()||result.cancelled){
+        message.textContent='저장 결과를 다시 확인해 주세요.';
+        return;
+      }
       if(result.processing||result.busy){message.textContent='서버에서 앞선 저장을 처리 중입니다. 잠시 후 결과를 다시 확인해 주세요.';return;}
       if(result.denied){invalidateScope();rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');return;}
       if(result.unknown){message.textContent='저장 결과를 확인하지 못했습니다. 다시 확인해 주세요.';return;}
+      if(isOps)rememberOps();else holdDraft(op);
       if(result.entry&&write?.entry?.request===result.entry.request){
         write.finish({...result,recovering:true});
         if(!current())return;
+        if(result.notReceived&&!(isOps?opsSave:save).disabled)return;
       }
       if(isOps){
         await loadOps(op,{force:true});
@@ -642,12 +677,21 @@
       }
     }
     function pause(){
-      clearStats();close();revision++;listRequest=null;importView?.pause();
+      clearStats();close(false);revision++;listRequest=null;importView?.pause();
+    }
+    function dropRevokedAccess(error){
+      if(error?.message!=='COOP_POWER_PLANT_DENIED'&&!['PGRST301','PGRST302','PGRST303','PT401','PT403'].includes(error?.code))return false;
+      invalidateScope();rootStatus('현재 조합의 발전소 관리 권한이 없습니다.');
+      return true;
     }
     function invalidateScope(){
       pause();verified=false;scope=null;drafts.clear();writes.clear();opsDrafts.clear();opsWrites.clear();history?.clear();
       targetPending=false;
       el('plantAuthorized').hidden=true;el('coopPlantCards').replaceChildren();el('coopMonitorCards').replaceChildren();setOps(null);
+      form.reset();fields.disabled=true;save.disabled=true;opsFields.disabled=true;opsSave.disabled=true;
+      input('monitor_id').replaceChildren();input('image_url').value='';showPhoto();
+      el('coopPlantSummary').replaceChildren();el('coopPlantFormHeading').textContent='발전소 상세 · 관리';
+      el('coopMonitorPublicLink').removeAttribute('href');el('coopMonitorPublicLink').hidden=true;
     }
     setupOps();
     opsForm.addEventListener('input',rememberOps);opsForm.addEventListener('change',rememberOps);opsForm.addEventListener('submit',submitOps);

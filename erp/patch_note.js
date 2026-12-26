@@ -287,10 +287,10 @@ async function readErpNotes(controller, versionOnly = false) {
 async function loadCurrentVersion() {
     if (!patchAreaActive || patchVersionRead) return;
     const controller = patchVersionRead = new AbortController();
-    const data = await readErpNotes(controller, true).catch(() => null);
+    const data = await readErpNotes(controller, true).catch(() => undefined);
     if (patchVersionRead !== controller) return;
     patchVersionRead = null;
-    document.getElementById('currentVersion').textContent = data?.version || '—';
+    document.getElementById('currentVersion').textContent = data === undefined ? '조회 실패' : data?.version || '—';
 }
 
 async function openPatchModal() {
