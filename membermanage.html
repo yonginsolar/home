@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.327
+Version: v1.0.328
+Change: 2026-12-26 - 선거·투표 조회 실패와 빈 목록, 일시 장애와 로그인 만료 구분.
 Change: 2026-12-23 - 교육 QR의 가입 경로 확인, 포털 첫 진입 시 본인 프로필 중복 조회 제거.
 Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
 -->
@@ -38,7 +39,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.327 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.328 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -7981,17 +7982,8 @@ return normalized[0];
 
 async function listMemberPreferencePolls(memberUuid) {
 if (!memberUuid) return [];
-try {
 const { data, error } = await _supabase.rpc('preference_list_portal_polls', { p_member_uuid: memberUuid });
-if (error) {
-CoopSafeLog.warn("listMemberPreferencePolls failed:", error);
-return [];
-}
-return Array.isArray(data) ? data : [];
-} catch (e) {
-CoopSafeLog.warn("listMemberPreferencePolls failed:", e);
-return [];
-}
+return !error && Array.isArray(data) ? data : null;
 }
 
 function hasPendingPreferencePollTasks(rows = []) {
@@ -8350,7 +8342,7 @@ return;
 setQuickCardVisible(voteCard, false);
 setQuickCardTodoState(voteCard, voteBadge, false);
 const targetStatuses = ['NOMINATION', 'READY', 'OPEN', 'PAUSED', 'CLOSED', 'PUBLISHED', 'ENDED'];
-const [electionRes, preferencePolls] = await Promise.all([
+const [electionResult, pollResult] = await Promise.allSettled([
 scopeMemberTenant(_supabase
 .rpc('list_timed_elections', {}, !isPrivileged && memberUuid ? {count:'exact'} : {})
 .select('id, title, status, candidacy_start_at, candidacy_end_at, vote_start_at, vote_end_at, actual_closed_at, start_at, end_at, created_at'))
@@ -8359,10 +8351,10 @@ listMemberPreferencePolls(memberUuid)
 ]);
 if (!currentProfileLoad()) return;
 
-const elections = electionRes?.error || !Array.isArray(electionRes?.data) ? [] : electionRes.data;
-if (electionRes?.error) {
-CoopSafeLog.warn("checkElectionVisibility election load failed:", electionRes.error);
-}
+const electionRes = electionResult.value, preferencePolls = pollResult.value;
+const electionFailed = !!electionRes?.error || !Array.isArray(electionRes?.data)
+    || (electionRes.count != null && electionRes.count !== electionRes.data.length);
+const elections = electionFailed ? [] : electionRes.data;
 
 const now = new Date();
 // Share only the complete, tenant-scoped response for this profile render.
@@ -8382,6 +8374,24 @@ const visiblePreferencePolls = (Array.isArray(preferencePolls) ? preferencePolls
 const phase = String(row?.phase || '').toUpperCase();
 return ['OPEN', 'READY', 'CLOSED', 'SETTLED'].includes(phase);
 });
+
+if (electionFailed || !Array.isArray(preferencePolls)) {
+// Keep access to both lists, never invent a count or a task from a failed read.
+const pending = !isPrivileged && (hasPendingPreferencePollTasks(visiblePreferencePolls)
+    || (visibleElections.some(row => row.status === 'OPEN') && await hasPendingVoteTasks(memberUuid, openRows)));
+if (!currentProfileLoad()) return;
+const missing = electionFailed ? (!Array.isArray(preferencePolls) ? '선거·선호도 투표' : '선거') : '선호도 투표';
+setVoteQuickCardContent({
+  stageText: '조회 실패',
+  descText: missing + ' 목록을 불러오지 못했습니다.',
+  metaLines: [...visibleElections, ...visiblePreferencePolls].slice(0, 1).map(row => row.title),
+  buttonLabel: '포털 열기',
+  actionUrl: portalUrl
+});
+setQuickCardVisible(voteCard, true);
+setQuickCardTodoState(voteCard, voteBadge, !!pending);
+return;
+}
 
 if (visibleElections.length === 0 && visiblePreferencePolls.length === 0) {
 setQuickCardVisible(voteCard, false);
@@ -15378,6 +15388,7 @@ showConfirmModal('신청 내용을 수정하시겠습니까?',()=>void runPortal
 
 // [수정된 버전] 선거 시스템 이동 함수
 // [수정] 선거 시스템 이동 함수 (서버 검증 추가)
+let pendingVoteEntry = null;
 async function goToVoteSystem() {
 if (!isCoopRuntimeModuleEnabled('vote')) {
 showModal("현재 조합에서 선거/투표 모듈 사용이 중지되었습니다.");
@@ -15391,24 +15402,31 @@ showModal("시스템 로딩 중입니다. 잠시 후 다시 시도해주세요."
 return;
 }
 
-// [핵심 변경] getSession() 대신 getUser()를 사용하여 서버 유효성 검증
-// getSession: 브라우저 캐시만 확인함 (빠르지만 폐기된 토큰 모름)
-// getUser: 서버에 직접 물어봄 (확실함)
-const { data, error } = await client.auth.getUser();
-
-// 에러가 있거나 user 정보가 없으면 -> 이미 로그아웃된 상태임
-if (error || !data || !data.user) {
+const revision = portalProfileLoadRevision, actor = curAuth?.id, member = curMem?.id;
+const owner = portalApplicationOwner(), target = quickVoteActionUrl || 'vote/vote_login.html';
+if (pendingVoteEntry?.revision === revision) return;
+const entry = pendingVoteEntry = {revision};
+const current = () => pendingVoteEntry === entry && portalProfileLoadRevision === revision
+    && owner === portalApplicationOwner() && actor === curAuth?.id && member === curMem?.id
+    && target === (quickVoteActionUrl || 'vote/vote_login.html') && isCoopRuntimeModuleEnabled('vote');
+const failed = () => showModal('로그인 상태를 확인하지 못했습니다. 다시 시도해 주세요.');
+try {
+let result;
+try { result = await client.auth.getUser(); }
+catch { if (current()) failed(); return; }
+if (!current()) return;
+const { data, error } = result || {};
+if (error?.name === 'AuthSessionMissingError' || [401,403].includes(error?.status)) {
 showModal("보안을 위해 다시 로그인이 필요합니다.");
-
-// 로컬에 남은 껍데기 세션도 깔끔하게 지워줌
 await signOutSilently(client);
 location.reload();
 return;
 }
-
-// 3. 유효하다면 같은 도메인의 대상 페이지로 이동 (세션 공유)
-const targetUrl = quickVoteActionUrl || 'vote/vote_login.html';
-window.location.href = targetUrl;
+if (error || !actor || data?.user?.id !== actor) { failed(); return; }
+window.location.href = target;
+} finally {
+if (pendingVoteEntry === entry) pendingVoteEntry = null;
+}
 }
 
 function goToMinutesSign() {

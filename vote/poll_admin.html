@@ -163,7 +163,7 @@ Change: 2026-10-11 - Restore held poll drafts and guard stale selection response
 </div>
 
 <script type="module">
-    import { PreferencePollService, derivePreferencePollPhase, supabase } from './PreferencePollService.js?v=cf-3eb000709f7b0495c3c51f7ad99132f9';
+    import { PreferencePollService, derivePreferencePollPhase, supabase } from './PreferencePollService.js?v=cf-f0d2617833d79b9b63261d2e5885e2a9';
 
     const service = new PreferencePollService();
     const pollListEl = document.getElementById('pollList');
@@ -358,7 +358,7 @@ Change: 2026-10-11 - Restore held poll drafts and guard stale selection response
             setPollActionsDisabled(true);
             try {
                 if (!samePollAccess(await service.initializeAdminContext(), owner) || !isCurrent()) throw new Error('ERP_TASK_ACCESS_DENIED');
-                await service.publishPoll(poll.id);
+                await service.publishPoll(poll.id, poll.updated_at);
                 if (!isCurrent()) return;
                 await refresh();
                 selectedPollId = poll.id;
@@ -459,9 +459,9 @@ Change: 2026-10-11 - Restore held poll drafts and guard stale selection response
         return request.promise;
     }
 
-    async function refresh() {
+    async function refresh(initialOwner) {
         const revision = ++pollListRevision;
-        const owner = await service.initializeAdminContext();
+        const owner = initialOwner || await service.initializeAdminContext();
         if (!owner?.canAdmin) throw new Error('ERP_TASK_ACCESS_DENIED');
         const rows = await service.listAdminPolls();
         const access = await service.initializeAdminContext();
@@ -485,7 +485,7 @@ Change: 2026-10-11 - Restore held poll drafts and guard stale selection response
             return;
         }
         void window.ErpWorkspace?.connect(supabase);
-        await refresh();
+        await refresh(adminContext);
         if (pollRows.length > 0) selectedPollId = selectedPollId || String(pollRows[0].id || '');
         renderPollList();
         await renderSelectedPoll();

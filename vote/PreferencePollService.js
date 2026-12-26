@@ -1,5 +1,7 @@
 /*
-Version: v1.0.5
+Version: v1.0.6
+Change: 2026-12-26 - Save and publish versioned drafts in one tenant-scoped request.
+Change: 2026-12-26 - Reject incomplete preference lists so the portal can offer retry.
 Change: 2026-12-13 - Share the ballot client and preserve the guest login branch.
 */
 import { supabase, resolveCurrentMemberProfileId } from './ElectionService.js?v=20261213-clock';
@@ -47,10 +49,7 @@ async function getRuntimeCoopId() {
     return cachedRuntimeCoopId;
 }
 
-function withTenantPayload(payload, coopId) {
-    if (!coopId || Object.prototype.hasOwnProperty.call(payload, 'coop_id')) return payload;
-    return { ...payload, coop_id: coopId };
-}
+
 
 function scopeByTenant(query, coopId) {
     const safeCoopId = String(coopId || '').trim();
@@ -139,7 +138,8 @@ export class PreferencePollService {
             p_member_uuid: memberUuid || this.currentMemberProfileId || null
         });
         if (error) throw error;
-        return Array.isArray(data) ? data : [];
+        if (!Array.isArray(data)) throw new Error('POLL_LIST_UNAVAILABLE');
+        return data;
     }
 
     async getPortalPoll(pollId, memberUuid = null) {
@@ -169,7 +169,8 @@ export class PreferencePollService {
             this.currentCoopId
         ).order('created_at', { ascending: false });
         if (error) throw error;
-        return Array.isArray(data) ? data : [];
+        if (!Array.isArray(data)) throw new Error('선호도 투표 목록을 확인하지 못했습니다.');
+        return data;
     }
 
     async getAdminPoll(pollId, { includeRewardPolicy = true } = {}) {
@@ -188,10 +189,11 @@ export class PreferencePollService {
         ]);
         if (pollRes.error) throw pollRes.error;
         if (optionRes.error) throw optionRes.error;
+        if (!Array.isArray(optionRes.data)) throw new Error('투표 옵션을 확인하지 못했습니다.');
         if (rewardRes.error && rewardRes.error.code !== 'PGRST116') throw rewardRes.error;
         return {
             poll: pollRes.data || null,
-            options: Array.isArray(optionRes.data) ? optionRes.data : [],
+            options: optionRes.data,
             rewardPolicy: rewardRes.data || null
         };
     }
@@ -217,107 +219,38 @@ export class PreferencePollService {
         if (!startAt || !endAt) throw new Error('투표 기간을 입력해주세요.');
         if (new Date(startAt).getTime() >= new Date(endAt).getTime()) throw new Error('종료 시각은 시작 시각보다 뒤여야 합니다.');
 
+        if (options.length !== payload.options?.length) throw new Error('빈 옵션을 입력하거나 삭제해주세요.');
         const currentId = String(payload.id || '').trim();
-        let nextPollId = currentId;
-        let currentPoll = null;
-        if (currentId) {
-            const { data, error } = await scopeByTenant(
-                supabase.from('preference_polls').select('*'),
-                this.currentCoopId
-            ).eq('id', currentId).maybeSingle();
-            if (error) throw error;
-            currentPoll = data || null;
-            if (!currentPoll) throw new Error('수정할 투표를 찾을 수 없습니다.');
-
-            if (!['DRAFT', 'READY'].includes(String(currentPoll.status || '').toUpperCase())) {
-                throw new Error('작성중 또는 공개 준비 상태의 투표만 수정할 수 있습니다.');
-            }
-
-            const { count, error: ballotCountError } = await scopeByTenant(
-                supabase.from('preference_poll_ballots').select('*', { count: 'exact', head: true }),
-                this.currentCoopId
-            ).eq('poll_id', currentId);
-            if (ballotCountError) throw ballotCountError;
-            if ((count || 0) > 0) {
-                throw new Error('이미 제출된 투표가 있어 설정을 수정할 수 없습니다.');
-            }
-        }
-
-        const basePayload = withTenantPayload({
-            title,
-            description,
-            start_at: startAt,
-            end_at: endAt,
-            min_choices: minChoices,
-            max_choices: maxChoices,
-            allow_revote: payload.allowRevote !== false,
-            result_visibility: 'ADMIN_ONLY',
-            option_order_mode: payload.optionOrderMode === 'FIXED' ? 'FIXED' : 'RANDOM_PER_MEMBER',
-            target_scope: 'ALL_ACTIVE_MEMBERS',
-            status: currentPoll ? 'DRAFT' : 'DRAFT',
-            actual_closed_at: null,
-            closed_by: null
-        }, this.currentCoopId);
-
-        if (!currentId) {
-            const { data, error } = await supabase
-                .from('preference_polls')
-                .insert(withTenantPayload(basePayload, this.currentCoopId))
-                .select()
-                .single();
-            if (error) throw error;
-            nextPollId = data.id;
-        } else {
-            const { error } = await scopeByTenant(
-                supabase.from('preference_polls').update(basePayload),
-                this.currentCoopId
-            ).eq('id', currentId);
-            if (error) throw error;
-        }
-
-        const existingIds = new Set();
-        if (currentId) {
-            const { data, error } = await scopeByTenant(
-                supabase.from('preference_poll_options').select('id'),
-                this.currentCoopId
-            ).eq('poll_id', currentId);
-            if (error) throw error;
-            (data || []).forEach((row) => existingIds.add(String(row.id)));
-        }
-
-        const keepIds = new Set();
-        const upserts = options.map((option) => {
-            const safeId = option.id && existingIds.has(String(option.id)) ? String(option.id) : null;
-            if (safeId) keepIds.add(safeId);
-            const nextPayload = withTenantPayload({
-                poll_id: nextPollId,
-                label: option.label,
-                sort_order: option.sort_order,
-                is_active: option.is_active
-            }, this.currentCoopId);
-            if (safeId) nextPayload.id = safeId;
-            return nextPayload;
+        if (!currentId && !this.newPollId) this.newPollId = crypto.randomUUID();
+        const result = await this.commitDraft('save', currentId || this.newPollId, payload.expectedUpdatedAt, {
+            title, description, start_at:startAt, end_at:endAt,
+            min_choices:minChoices, max_choices:maxChoices,
+            allow_revote:payload.allowRevote !== false,
+            option_order_mode:payload.optionOrderMode === 'FIXED' ? 'FIXED' : 'RANDOM_PER_MEMBER',
+            options:options.map(({id,label})=>({id,label}))
         });
+        if (!Array.isArray(result.options) || result.options.length !== options.length) throw new Error('저장 결과를 확인하지 못했습니다.');
+        this.lastSavedDraft = result;
+        return result.poll.id;
+    }
 
-        if (upserts.length > 0) {
-            const { error } = await supabase
-                .from('preference_poll_options')
-                .upsert(upserts, { onConflict: 'id' });
-            if (error) throw error;
+    async commitDraft(action, id, expected, payload = null) {
+        const actor = this.currentUser?.id, coop = this.currentCoopId;
+        if (!actor || !coop || !id || (!expected && (action !== 'save' || id !== this.newPollId))) {
+            throw new Error('투표 정보를 다시 불러와 주세요.');
         }
-
-        if (existingIds.size > 0) {
-            const removeIds = [...existingIds].filter((id) => !keepIds.has(id));
-            if (removeIds.length > 0) {
-                const { error } = await scopeByTenant(
-                    supabase.from('preference_poll_options').delete(),
-                    this.currentCoopId
-                ).in('id', removeIds);
-                if (error) throw error;
-            }
+        const {data,error} = await supabase.rpc('preference_commit_draft_v1', {
+            p_coop_id:coop, p_actor:actor, p_poll_id:id, p_expected_at:expected || null, p_action:action, p_data:payload
+        });
+        if (error) {
+            if (error.message === 'POLL_SETTINGS_LOCKED') throw new Error('이미 제출된 투표가 있어 설정을 수정할 수 없습니다.');
+            if (error.code === 'PT409') throw new Error('투표가 변경됐습니다. 최신 내용을 다시 확인해 주세요.');
+            if (error.code === '42501') throw new Error('현재 조합과 투표 관리 권한을 확인해 주세요.');
+            throw new Error(error.hint || '처리 결과를 확인하지 못했습니다. 다시 확인해 주세요.');
         }
-
-        return nextPollId;
+        if (data?.ok !== true || data.poll?.id !== id || data.poll?.coop_id !== coop || !data.poll.updated_at
+            || this.currentUser?.id !== actor || this.currentCoopId !== coop) throw new Error('처리 결과를 확인하지 못했습니다.');
+        return data;
     }
 
     async saveExpoPoll(payload = {}) {
@@ -350,7 +283,8 @@ export class PreferencePollService {
         return data.poll_id;
     }
 
-    async publishPoll(pollId) {
+    async publishPoll(pollId, expectedUpdatedAt) {
+        if (!globalThis.ExpoRuntimeBridge) return this.commitDraft('publish', pollId, expectedUpdatedAt);
         const { data, error } = await supabase.rpc('preference_publish_poll', { p_poll_id: pollId });
         if (error) throw error;
         return data || null;

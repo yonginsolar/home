@@ -335,7 +335,7 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
 </div>
 
 <script type="module">
-    import { PreferencePollService, derivePreferencePollPhase, supabase } from './PreferencePollService.js?v=cf-3eb000709f7b0495c3c51f7ad99132f9';
+    import { PreferencePollService, derivePreferencePollPhase, supabase } from './PreferencePollService.js?v=cf-f0d2617833d79b9b63261d2e5885e2a9';
 
     const service = new PreferencePollService();
     const urlParams = new URLSearchParams(window.location.search || '');
@@ -353,6 +353,7 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
 
     let optionState = [];
     let loadedPoll = null;
+    let savedForm = null, committingDraft = false;
     let expoSavedForm = null, expoPollBusy = false, expoControlRestore = null, expoPublishUnknown = false;
     const expoEditorKey = 'expo-preference-editor-v1:' + (currentPollId || 'new');
     const expoPollVisible = () => !document.hidden && !window.frameElement?.hidden;
@@ -563,8 +564,8 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
             endAt: inputValueToKstIso(document.getElementById('pollEndAt').value),
             minChoices: Number(minChoicesEl.value) || 1,
             maxChoices: Number(maxChoicesEl.value) || 1,
-            allowRevote: true,
-            optionOrderMode: 'RANDOM_PER_MEMBER',
+            allowRevote: loadedPoll?.allow_revote !== false,
+            optionOrderMode: loadedPoll?.option_order_mode === 'FIXED' ? 'FIXED' : 'RANDOM_PER_MEMBER',
             options: optionState.map((option) => ({ id: option.id || null, label: option.label || '' }))
         };
     }
@@ -580,10 +581,10 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
         statusBoxEl.classList.remove('hidden');
     }
 
-    async function loadPoll() {
+    async function loadPoll(initialOwner) {
         if (!currentPollId) return;
         const inputSnapshot = JSON.stringify(readFormPayload());
-        const owner = await service.initializeAdminContext();
+        const owner = initialOwner || await service.initializeAdminContext();
         if (!owner?.canAdmin) throw new Error('ERP_TASK_ACCESS_DENIED');
         const { poll, options } = await service.getAdminPoll(currentPollId, { includeRewardPolicy: false });
         const access = await service.initializeAdminContext();
@@ -593,7 +594,12 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
             showAlert('투표 없음', '선택한 선호도 투표를 찾지 못했습니다.');
             return;
         }
+        applySavedDraft(poll,options);
+    }
+
+    function applySavedDraft(poll,options) {
         loadedPoll = poll;
+        currentPollId = poll.id;
         document.getElementById('pollTitle').value = poll.title || '';
         document.getElementById('pollDescription').value = poll.description || '';
         document.getElementById('pollStartAt').value = kstIsoToInputValue(poll.start_at);
@@ -607,7 +613,8 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
         maxChoicesEl.value = String(Math.max(1, Number(poll.max_choices) || 1));
         syncChoiceSelectors(true);
         setStatusBox(poll);
-        if (globalThis.ExpoRuntimeBridge) expoSavedForm = JSON.stringify(readFormPayload());
+        savedForm = JSON.stringify(readFormPayload());
+        if (globalThis.ExpoRuntimeBridge) expoSavedForm = savedForm;
     }
 
     async function saveExpoDraft() {
@@ -642,27 +649,38 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
 
     async function saveDraft() {
         if (globalThis.ExpoRuntimeBridge) return saveExpoDraft();
+        if (committingDraft) return;
+        if (currentPollId && !loadedPoll) return showAlert('저장 전 확인','투표 내용을 다시 불러와 주세요.');
         const btn = document.getElementById('btnSaveDraft');
         const previousLabel = btn.textContent;
+        committingDraft = true;
+        holdExpoPollControls();
         btn.disabled = true;
         btn.textContent = '저장 중...';
         try {
-            const pollId = await service.savePoll(readFormPayload());
-            showAlert('저장 완료', '선호도 투표 초안을 저장했습니다.');
-            if (!currentPollId && pollId) {
-                window.location.replace(`poll_setup.html?id=${encodeURIComponent(pollId)}`);
-                return;
+            const id = await service.savePoll({...readFormPayload(),expectedUpdatedAt:loadedPoll?.updated_at});
+            const saved = service.lastSavedDraft;
+            if (window.frameElement?.hidden) return;
+            const initial = !currentPollId;
+            applySavedDraft(saved.poll,saved.options);
+            if (initial) {
+                const target = new URL(location.href);
+                target.searchParams.set('id',id);
+                history.replaceState(history.state,'',target.href);
             }
-            await loadPoll();
+            showAlert('저장 완료', '선호도 투표 초안을 저장했습니다.');
         } catch (error) {
-            showAlert('저장 실패', error.message || '초안 저장에 실패했습니다.');
+            if (!window.frameElement?.hidden) showAlert('저장 실패', error.message || '초안 저장에 실패했습니다.');
         } finally {
+            committingDraft = false;
+            expoControlRestore?.();
             btn.disabled = false;
             btn.textContent = previousLabel;
         }
     }
 
     async function publishPoll() {
+        if (committingDraft) return;
         if (globalThis.ExpoRuntimeBridge && expoPublishUnknown) {
             if (expoPollBusy) return;
             const btn = document.getElementById('btnPublish');
@@ -697,9 +715,15 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
             showAlert('공개 전 확인', '먼저 초안을 저장한 뒤 공개해주세요.');
             return;
         }
+        const unchanged = () => !committingDraft && !!loadedPoll && currentPollId === pollId
+            && savedForm === JSON.stringify(readFormPayload());
+        if (!globalThis.ExpoRuntimeBridge && !unchanged()) {
+            showAlert('공개 전 확인','작성 중인 내용을 먼저 저장해주세요.'); return;
+        }
         const ok = await showConfirm('대상자 확정 후 공개', '현재 조합의 정상 조합원 전체를 대상으로 스냅샷을 확정하고 공개합니다. 계속할까요?');
         if (!ok) return;
         if (globalThis.ExpoRuntimeBridge && (!expoPollVisible() || expoPollBusy || expoPoint !== JSON.stringify(readFormPayload()))) return;
+        if (!globalThis.ExpoRuntimeBridge && (!unchanged() || !expoPollVisible())) return;
 
         const btn = document.getElementById('btnPublish');
         const previousLabel = btn.textContent;
@@ -709,19 +733,36 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
             expoPollBusy = true; holdExpoPollControls(); document.getElementById('btnSaveDraft').disabled = true;
             expoPublishUnknown = true; preserveExpoPollEditor();
         }
+        if (!globalThis.ExpoRuntimeBridge) {
+            committingDraft = true;
+            holdExpoPollControls();
+            document.getElementById('btnSaveDraft').disabled = true;
+        }
         let expoPublishCommitted = false;
         try {
-            const result = await service.publishPoll(pollId);
+            const result = await service.publishPoll(pollId,loadedPoll?.updated_at);
+            if (!globalThis.ExpoRuntimeBridge) {
+                if (window.frameElement?.hidden) return;
+                loadedPoll = result.poll;
+                setStatusBox(loadedPoll);
+            }
             expoPublishCommitted = !!globalThis.ExpoRuntimeBridge && result?.ok === true;
             if (!globalThis.ExpoRuntimeBridge || expoPollVisible()) showAlert('공개 완료', `대상자 ${result?.voter_count || 0}명을 기준으로 투표를 공개했습니다.`);
-            await loadPoll();
-            if (globalThis.ExpoRuntimeBridge) expoPublishUnknown = false;
+            if (globalThis.ExpoRuntimeBridge) {
+                await loadPoll();
+                expoPublishUnknown = false;
+            }
         } catch (error) {
             if (globalThis.ExpoRuntimeBridge) expoPublishUnknown = expoPublishCommitted || !['22023','22P02','42501','PT409','PT403','P0001'].includes(String(error.code || ''));
             if (!globalThis.ExpoRuntimeBridge || expoPollVisible()) showAlert(expoPublishUnknown ? '공개 결과 확인' : '공개 실패',
                 expoPublishCommitted ? '공개했어요. 화면을 갱신하지 못해 공개 결과 확인이 필요해요.'
                     : expoPublishUnknown ? '처리 결과를 확인하지 못했어요. 공개 결과 확인을 눌러 상태를 확인해주세요.' : error.message || '투표 공개에 실패했습니다.');
         } finally {
+            if (!globalThis.ExpoRuntimeBridge) {
+                committingDraft = false;
+                expoControlRestore?.();
+                document.getElementById('btnSaveDraft').disabled = false;
+            }
             btn.disabled = false;
             btn.textContent = previousLabel;
             if (globalThis.ExpoRuntimeBridge) {
@@ -768,7 +809,7 @@ Change: 2026-10-21 - Protect expo poll drafts and confirm atomic save results wi
         document.getElementById('btnPortalPreview').addEventListener('click', () => {
             location.href = 'index.html?portal=1';
         });
-        await loadPoll();
+        await loadPoll(adminContext);
         restoreExpoPollEditor();
         if (globalThis.ExpoRuntimeBridge) {
             document.addEventListener('input',preserveExpoPollEditor);
