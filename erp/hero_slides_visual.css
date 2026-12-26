@@ -1,7 +1,11 @@
 .mobile-banner-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;padding:12px;background:#fff;border:1px solid #dbe3e9;border-radius:10px;word-break:keep-all;color:#263849}
 .mobile-banner-tools select,.mobile-banner-tools button{border:1px solid #c8d4cf;border-radius:8px;padding:7px 10px;background:#fff;color:#263849;font:inherit}
 .mobile-banner-tools label{display:flex;align-items:center;gap:6px;margin:0}.mobile-banner-tools [hidden]{display:none!important}
-.mobile-banner-photos{display:flex;gap:8px;flex:1 0 100%;justify-content:center;overflow:auto;padding:3px}
+.mobile-banner-photos{display:flex;gap:8px;flex:1 0 100%;min-width:0;justify-content:center;flex-wrap:wrap;box-sizing:border-box;padding:3px}
+@media(max-width:600px){
+ .mobile-banner-photos button{flex:1 1 58px;min-width:0;max-width:82px;flex-direction:column}
+ .mobile-banner-photos button img{max-width:100%}
+}
 .mobile-banner-photos button{display:flex;align-items:center;gap:6px;padding:5px}.mobile-banner-photos img{width:58px;height:40px;object-fit:cover;border-radius:4px}
 .mobile-banner-photos [aria-pressed=true]{outline:3px solid #166c50}.mobile-banner-tools button:disabled{opacity:.5}
 .mobile-banner-more summary{cursor:pointer}.mobile-banner-more[open]{padding:8px;border:1px solid #dbe3e9;border-radius:8px}.mobile-banner-more[open] button{margin:6px 4px 0 0}

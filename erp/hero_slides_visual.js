@@ -45,16 +45,28 @@
  function action(kind){if(!allowed())return false;const row=current();if(kind==='photo'){root.CoopSiteInlineHost?.bannerPhoto(row?.id);return true;}if(kind==='links'){root.CoopSiteInlineHost?.bannerLinks(row?.id);return true;}return false;}
  function editor(){const s=root.CoopHeroSlides.view(),row=current();return {editable:allowed(),slideId:row?.id||'',slideIndex:row?s.items.findIndex(x=>x.id===row.id):0,display:row?row.presentation:options(),heroVisible:document.getElementById('site-home-hero-content-visible')?.checked!==false};}
  async function toggle(id,value){const n=document.getElementById(id);if(!allowed()||!n||n.disabled)return;if(id==='site-home-slide-mode'&&!(await flush()))return;if(!allowed()||n.disabled)return;n.type==='checkbox'?n.checked=value:n.value=value;n.dispatchEvent(new Event('change',{bubbles:true}));}
- function refresh(){if(!mounted)return;root.CoopHeroSlides.syncImages?.();const s=root.CoopHeroSlides.view();current();strip.querySelectorAll('button,select,input').forEach(n=>n.disabled=!allowed());
-  const add=strip.querySelector('[data-mobile-add]');add.hidden=!s.enabled;add.disabled=!allowed()||s.items.length>=4;
+ function refresh(){if(!mounted)return;root.CoopHeroSlides.syncImages?.();const s=root.CoopHeroSlides.view(),row=current(),index=row?s.items.findIndex(x=>x.id===row.id):-1;
+  strip.querySelectorAll('button,select,input').forEach(n=>{
+   const action=n.dataset.bannerAction;
+   n.disabled=!s.editable||!!action&&(index<0||action==='up'&&index===0||action==='down'&&index===s.items.length-1);
+  });
+  const more=strip.querySelector('.mobile-banner-more');
+  more.hidden=!row||!s.editable;
+  if(more.hidden)more.open=false;
+  const add=strip.querySelector('[data-mobile-add]');add.hidden=!s.enabled;add.disabled=!s.editable||s.items.length>=4;
   strip.querySelector('[data-mobile-mode]').value=s.enabled?'slides':'single';
   const play=strip.querySelector('[data-mobile-play]');play.closest('label').hidden=!s.enabled;play.checked=document.getElementById('site-home-slide-autoplay')?.checked!==false;
   const off=strip.querySelector('[data-mobile-image-only]');off.checked=document.getElementById('site-home-hero-content-visible')?.checked===false;
   for(const [id,n]of thumbs)if(!s.items.some(x=>x.id===id)){n.remove();thumbs.delete(id);}
   const gallery=strip.querySelector('.mobile-banner-photos');gallery.hidden=!s.enabled;
   for(const [i,item]of s.items.entries()){let b=thumbs.get(item.id);if(!b){b=document.createElement('button');b.type='button';b.draggable=true;b.dataset.mobilePhoto=item.id;b.append(document.createElement('img'),document.createElement('span'));b.onclick=()=>select(item.id);
-   b.ondragstart=e=>{if(!allowed()){e.preventDefault();return;}dragId=item.id;e.dataTransfer?.setData('text/plain','banner-photo');};b.ondragover=e=>{if(dragId&&allowed())e.preventDefault();};b.ondrop=e=>{e.preventDefault();if(dragId&&allowed())root.CoopHeroSlides.move(dragId,item.id);dragId='';};b.ondragend=()=>dragId='';thumbs.set(item.id,b);}
-   b.disabled=!allowed();b.setAttribute('aria-pressed',String(item.id===selected));b.setAttribute('aria-label','사진 '+(i+1)+' 선택');b.querySelector('span').textContent='사진 '+(i+1);const im=b.querySelector('img');im.alt='';if(item.thumb){if(im.getAttribute('src')!==item.thumb)im.src=item.thumb;im.hidden=false;}else{im.removeAttribute('src');im.hidden=true;}gallery.append(b);
+   b.ondragstart=e=>{if(!allowed()){e.preventDefault();return;}dragId=item.id;e.dataTransfer?.setData('text/plain','banner-photo');};b.ondragover=e=>{if(dragId&&allowed())e.preventDefault();};b.ondrop=async e=>{
+    e.preventDefault();
+    const from=dragId,before=selected;dragId='';
+    if(!from||from===item.id||!allowed()||!(await flush())||selected!==before)return;
+    if(root.CoopHeroSlides.view().enabled)root.CoopHeroSlides.move(from,item.id);
+   };b.ondragend=()=>dragId='';thumbs.set(item.id,b);}
+   b.disabled=!allowed();b.setAttribute('aria-pressed',String(item.id===selected));b.setAttribute('aria-label','사진 '+(i+1)+' 선택');b.querySelector('span').textContent='사진 '+(i+1);const im=b.querySelector('img');im.alt='';if(item.thumb){if(im.getAttribute('src')!==item.thumb)im.src=item.thumb;im.hidden=false;}else{im.removeAttribute('src');im.hidden=true;}if(gallery.children[i]!==b)gallery.insertBefore(b,gallery.children[i]||null);
   }
   const signature=JSON.stringify([s.enabled,s.editable,selected,s.items.map(x=>[x.id,x.value,x.presentation,x.image]),source.value,off.checked]);if(last!==signature){last=signature;root.queueHomePreviewUpdate?.();}
  }
@@ -66,8 +78,8 @@
   const gallery=document.createElement('div');gallery.className='mobile-banner-photos';strip.append(gallery);
   const add=document.createElement('button');add.type='button';add.dataset.mobileAdd='';add.textContent='＋ 사진 추가';add.onclick=async()=>{if(!allowed()||!(await flush()))return;document.querySelector('[data-slide-add]')?.click();selected=root.CoopHeroSlides.view().items.at(-1)?.id||selected;refresh();};strip.append(add);
   const actions=document.createElement('details');actions.className='mobile-banner-more';const summary=document.createElement('summary');summary.textContent='사진 순서·삭제';actions.append(summary);
-  for(const [kind,text]of[['up','앞으로'],['down','뒤로'],['remove','선택 사진 삭제']]){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=async()=>{const row=current();if(!row||!allowed())return;if(!(await flush())||current()?.id!==row.id)return;root.CoopHeroSlides.action(row.id,kind);};actions.append(b);}strip.append(actions);
+  for(const [kind,text]of[['up','앞으로'],['down','뒤로'],['remove','선택 사진 삭제']]){const b=document.createElement('button');b.type='button';b.dataset.bannerAction=kind;b.textContent=text;b.onclick=async()=>{const row=current();if(!row||!allowed())return;if(!(await flush())||current()?.id!==row.id)return;root.CoopHeroSlides.action(row.id,kind);};actions.append(b);}strip.append(actions);
   stage.after(strip);mounted=true;document.getElementById('site-home-slide-config')?.addEventListener('coop-banner-change',refresh);for(const type of['input','change'])form.addEventListener(type,e=>{if(e.target!==source)refresh();});refresh();
  }
- root.CoopHeroVisual=Object.freeze({mount,set,payload,fields,edit,config,action,editor,select,refresh,version:'2.3.0'});
+ root.CoopHeroVisual=Object.freeze({mount,set,payload,fields,edit,config,action,editor,select,refresh,version:'2.3.1'});
 })(window);
