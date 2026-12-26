@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.6
+Version: v1.2.7
+Change: 2026-12-26 - 감사 기록 더보기 경계 유지 및 인증 만료 시 목록 초기화.
 Change: 2026-12-15 - 작업 유형과 업무 영역을 서버에서 함께 분류.
 Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
 -->
@@ -17,7 +18,7 @@ Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.2.6 | audit_logs.html');</script>
+  <script>console.log('[Version] v1.2.7 | audit_logs.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -230,6 +231,7 @@ let permissionSet = new Set();
 let currentPage = 0;
 let pageSize = 50;
 let auditNextOffset = 0;
+let auditNextRow = null;
 let cachedLogs = [];
 let auditReadOwner = { userId:null, coopId:null, permissions:'', revision:0 };
 let auditReadSequence = 0;
@@ -323,8 +325,14 @@ function updateAuditFilterSummary() {
   summary.hidden = false;
 }
 
-function clearAuditFilterSummary() {
+function clearAuditResults() {
+  cachedLogs = [];
+  currentPage = 0;
+  document.getElementById('logBody').replaceChildren();
   auditAppliedFilter = '';
+  auditNextRow = null;
+  auditNextOffset = 0;
+  auditHasMore = false;
   updateAuditFilterSummary();
 }
 
@@ -339,9 +347,16 @@ function auditReadCurrent(owner, sequence, filterKey, allowHidden = false) {
     && filterKey === JSON.stringify(auditFilterValues()) && !document.hidden && (allowHidden || !window.frameElement?.hidden);
 }
 
+function auditAccessDenied(error) {
+  return ['401','403','42501','PGRST301','PGRST302','PGRST303','PT401','PT403','session_not_found','refresh_token_not_found','bad_jwt']
+    .some(code => code === String(error?.status) || code === String(error?.code))
+    || error?.name === 'AuthSessionMissingError';
+}
+
 async function auditReadAuthorized(owner, request) {
   const work = Promise.all([_supabase.auth.getUser(), _supabase.rpc('get_my_erp_runtime')]);
   const [auth, result] = await (request ? auditReadResult(work, request) : work);
+  if (auditAccessDenied(auth.error) || auditAccessDenied(result.error) || result.status === 401 || result.status === 403) return false;
   if (auth.error || result.error) throw auth.error || result.error;
   const runtime = result.data;
   return auth.data?.user?.id === owner.userId && runtime?.coop_id === owner.coopId
@@ -418,11 +433,7 @@ async function bootAudit(epoch, context) {
       auditBootSequence++;
       interruptAuditRead();auditReadRefreshNeeded = false;auditBootReady = false;
       auditBootPending = null;
-      cachedLogs = [];
-      clearAuditFilterSummary();
-      currentPage = 0;
-      document.getElementById('logBody').innerHTML = '';
-      document.getElementById('btnMore').classList.add('hidden');
+      clearAuditResults();
       auditReadState('로그인 상태가 바뀌었습니다. 다시 확인해 주세요.', true);
     }
   });auditAuthBound = true;}
@@ -505,7 +516,7 @@ function resetFilters() {
 
 function loadLogs(reset, options = {}) {
   const allowHidden = options.allowHidden === true;
-  if (!auditReadOwner.userId) return Promise.resolve();
+  if (!auditBootReady || !auditReadOwner.userId) return Promise.resolve();
   auditAwaitingSearch = false;
   if (document.hidden || (!allowHidden && window.frameElement?.hidden)) {
     auditReadRefreshNeeded = true;auditRetryReset = !!reset;
@@ -539,7 +550,8 @@ function loadLogs(reset, options = {}) {
 }
 
 async function readAuditChunk(params, request) {
-  const {data,error}=await auditReadResult(_supabase.rpc('erp_get_audit_logs_filtered_v2', params),request);
+  const {data,error,status}=await auditReadResult(_supabase.rpc('erp_get_audit_logs_filtered_v2', params),request);
+  if (status === 401 || status === 403) throw Object.assign(new Error('AUDIT_ACCESS_DENIED'), {status});
   if(error) throw error;
   if(!Array.isArray(data)) throw Error('AUDIT_LIST_UNAVAILABLE');
   return data;
@@ -569,23 +581,36 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
     p_kind: kind, p_area: area, p_hide_system: hideSystem,
     p_limit: pageSize+1
   };
+  // Keep the DB timestamp (including microseconds); new logs belong to the next search.
+  if (!reset && cachedLogs[0]?.created_at) params.p_end = cachedLogs[0].created_at;
   const rows=await readAuditChunk(params,request);
   const list=rows.slice(0,pageSize);
   const hasMore=rows.length>pageSize, cursor=offset+list.length;
   if (!isCurrent()) return;
   if (!await auditReadAuthorized(owner, request)) {
     if (isCurrent()) {
-      cachedLogs = [];
-      clearAuditFilterSummary();
-      document.getElementById('logBody').innerHTML = '';
-      currentPage = 0;
-      document.getElementById('btnMore').classList.add('hidden');
+      clearAuditResults();
       auditBootReady = false;
+      auditReadRefreshNeeded = false;
+      auditAwaitingSearch = true;
       auditReadState('현재 조합과 조회 권한을 다시 확인해 주세요.', true);
     }
     return;
   }
   if (!isCurrent()) return;
+  // A late commit/backfill can still move the offset. Compare the extra row
+  // already returned by the previous read; never collapse lookalike records.
+  if (!reset && (!auditNextRow || !list.length ||
+      ['source','created_at','actor','action','summary','entity_type','entity_id','ip_address']
+        .some(field => auditNextRow[field] !== list[0][field]))) {
+    auditReadRefreshNeeded = false;
+    auditAwaitingSearch = true;
+    auditRetryReset = true;
+    clearAuditResults();
+    auditReadState('기록이 변경되었습니다. 처음부터 다시 조회해 주세요.', true);
+    return;
+  }
+  auditNextRow = rows[pageSize] || null;
   cachedLogs = reset ? list : cachedLogs.concat(list);
   auditAppliedFilter = filterKey;
   updateAuditFilterSummary();
@@ -598,14 +623,12 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
   } catch (error) {
     if (!isCurrent()) return;
     auditReadRefreshNeeded = false;auditAwaitingSearch = true;
-    if (error?.code === '42501') {
+    const denied = auditAccessDenied(error);
+    if (denied) {
       auditBootReady = false;
-      cachedLogs = [];
-      clearAuditFilterSummary();
-      document.getElementById('logBody').innerHTML = '';
-      document.getElementById('btnMore').classList.add('hidden');
+      clearAuditResults();
     }
-    auditReadState(error?.code === '42501' ? '현재 조합과 조회 권한을 다시 확인해 주세요.' :
+    auditReadState(denied ? '현재 조합과 조회 권한을 다시 확인해 주세요.' :
       error?.code === 'AUDIT_READ_TIMEOUT' ? '조회가 지연되고 있습니다. 다시 확인해 주세요.' :
       '목록을 불러오지 못했습니다. 다시 확인해 주세요.', true);
   }

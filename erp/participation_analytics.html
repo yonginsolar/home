@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.13 | 2026-12-22 · 배정된 조합원 관리 권한 확인 -->
+<!-- Version: v1.0.14 | 2026-12-26 · 집계 기간·참여 요약 표시 보정 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.13 | participation_analytics.html');</script>
+  <script>console.log('[Version] v1.0.14 | participation_analytics.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -78,7 +78,7 @@
     .month-row { display:grid; grid-template-columns:72px minmax(0,1fr) 82px; align-items:center; gap:10px; }
     .month-label { font-size:max(var(--erp-reading-min,0px),.78rem); font-weight:800; }
     .bar-track { height:12px; background:#e2e8f0; border-radius:999px; overflow:hidden; }
-    .bar-fill { height:100%; min-width:2px; border-radius:inherit; background:linear-gradient(90deg,#2563eb,#38bdf8); }
+    .bar-fill { height:100%; border-radius:inherit; background:linear-gradient(90deg,#2563eb,#38bdf8); }
     .month-count { text-align:right; color:#475569; font-size:max(var(--erp-reading-min,0px),.76rem); font-weight:800; }
     .activity-table-wrap { overflow:auto; border:1px solid #e2e8f0; border-radius:14px; }
     .activity-table { width:100%; min-width:1000px; border-collapse:collapse; }
@@ -452,7 +452,9 @@
     }
 
     function renderResponseList(targetId, status) {
-      const rows = state.activities.filter(row => row.response_status === status).sort((a,b) => b.response_metric - a.response_metric).slice(0,4);
+      const direction = status === 'LOW' ? 1 : -1;
+      const rows = state.activities.filter(row => row.response_status === status)
+        .sort((a,b) => direction * (a.response_metric - b.response_metric)).slice(0,4);
       document.getElementById(targetId).innerHTML = rows.length ? rows.map(row => {
         const metric = row.source_type === 'EDUCATION' ? `실제 참가 ${number(row.actual_participant_count)}명` : `참여율 ${percent(row.participation_rate)}`;
         return `<div class="response-item"><strong>${escapeHtml(row.title)}</strong><span>${escapeHtml(TYPE_LABELS[row.source_type])} · ${escapeHtml(metric)}</span></div>`;
@@ -464,7 +466,7 @@
       (state.data?.monthly || []).forEach(row => sums.set(row.month, (sums.get(row.month) || 0) + Number(row.engagement_count || 0)));
       const rows = Array.from(sums.entries()).sort((a,b) => a[0].localeCompare(b[0]));
       const max = Math.max(1,...rows.map(row => row[1]));
-      document.getElementById('monthlyList').innerHTML = rows.length ? rows.map(([month,count]) => `<div class="month-row"><div class="month-label">${escapeHtml(month)}</div><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,100*count/max).toFixed(1)}%"></div></div><div class="month-count">${number(count)}건</div></div>`).join('') : '<div class="empty">선택한 기간의 월별 참여 기록이 없습니다.</div>';
+      document.getElementById('monthlyList').innerHTML = rows.length ? rows.map(([month,count]) => `<div class="month-row"><div class="month-label">${escapeHtml(month)}</div><div class="bar-track"><div class="bar-fill" style="width:${count ? Math.max(2,100*count/max).toFixed(1) : 0}%"></div></div><div class="month-count">${number(count)}건</div></div>`).join('') : '<div class="empty">선택한 기간의 월별 참여 기록이 없습니다.</div>';
     }
 
     function renderDefinitions() {
@@ -538,14 +540,15 @@
       if (document.hidden || (!allowHidden && window.frameElement?.hidden)) { showLoading(false); return Promise.resolve(); }
       if (!analyticsReadOwner.userId) return Promise.resolve();
       analyticsPeriodChanged();
-      const from = document.getElementById('dateFrom').value;
-      const to = document.getElementById('dateTo').value;
-      if (!from || !to || from > to) {
-        analyticsReadSequence++;
-        analyticsReadPending?.controller?.abort();
-        analyticsReadPending = null;
-        showLoading(false);
-        showError('조회 시작일과 종료일을 올바르게 확인해 주세요.');
+      const start = document.getElementById('dateFrom');
+      const end = document.getElementById('dateTo');
+      const from = start.value, to = end.value;
+      // Same date difference as participation_admin_get_analytics_base; date controls use UTC days.
+      const days = (end.valueAsNumber - start.valueAsNumber) / 86400000;
+      if (!Number.isFinite(days) || days < 0 || days > 1827) {
+        pauseAnalyticsRead();
+        analyticsResumePeriod = '';
+        showError(days > 1827 ? '조회 기간을 5년 이내로 줄여 주세요.' : '조회 시작일과 종료일을 올바르게 확인해 주세요.');
         return Promise.resolve();
       }
       analyticsResumePeriod = analyticsPeriodKey();
