@@ -19,7 +19,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
 <!-- Inert until the corresponding portal view needs these verified, local resources. -->
 <template id="portalMemberModules">
   <script data-group="help" data-export="CoopWorkflowHelp" src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous"></script>
-  <script data-group="member-help" src="/shared/member_portal_help.js?v=cf-372a4c5ab6898c2bb6430bd3cbd6a996" integrity="sha384-FuN3MLgNUoIvA6WzQINIO+wU+M0KCF0tpzrSyFyBqt4tkp4NObxD7UF16urV5VYi" crossorigin="anonymous"></script>
+  <script data-group="member-help" src="/shared/member_portal_help.js?v=cf-70d306c26c5519c975839d5e73429458" integrity="sha384-tBeWoVMLV/zGVROz2nw2YwXmZ4CllgeXqazz897+MQ1BRVd6OXlF9J+A6NLECEtS" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script data-group="methods" data-export="MemberLoginMethods" src="/shared/member_login_methods_v2.js?v=cf-4141f37b0a141682a5da9c3cf6c9a68a" integrity="sha384-DWfVTf0cFpRMfOQXYAIiZr2DmrcQzKBT195YkVauZvqY+0uAqXXX+01RC0WiuFDq" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents.js?v=cf-76ea97035c86b6a679f5fd3f2a1fa73a" integrity="sha384-sQYYond3vWsrDYcWS+gSKEBgjfb7oY0fSARfxvWc98hhUPVlt5R0fUXHz80PCZGs" crossorigin="anonymous"></script>
@@ -2853,10 +2853,7 @@ loadMemberCapitalRules.cancel?.();
 if (typeof invalidateExtraCapitalDepositAccountRead === 'function') invalidateExtraCapitalDepositAccountRead();
 cancelPortalCoopOverview();
 retainPortalProfileEdit();retainPortalApplicationDraft();retainPortalPartnerDraft();portalOfficialTab='';portalOfficialUi?.leave();
-const phoneRead=portalProfileEditor?.phoneRead;
-const ownsPhoneRead=phoneRead?.revision===portalProfileValidationRevision && phoneRead?.loadRevision===portalProfileLoadRevision;
-++portalProfileValidationRevision;if(portalProfileEditor)portalProfileEditor.phoneRead=null;
-if(ownsPhoneRead)showLoading(false);
+++portalProfileValidationRevision;
 ++portalApplicationRequest;++portalPartnerRequestRevision;
 window.PortalLoginToolRecovery?.cancel();portalIdentityClaim?.suspend();portalLoginMethods?.suspend();
 invalidatePortalAddressSearch();invalidatePortalModifyEditor();
@@ -11305,14 +11302,9 @@ if (portalProfileSaving || !isCurrentPortalProfileEditor(editState) || !editStat
 const previousRequest=receipt.read();
 if (previousRequest.entry || portalProfileSubmitted.has(editState.key)) return executePortalProfileWrite(editState,receipt);
 if (previousRequest.blocked) return showModal('이 창에서 저장 결과를 안전하게 확인할 수 없습니다. 브라우저 저장 설정을 확인해 주세요.');
-const targetUuid = curMem.id; 
 const submitted = portalProfileSnapshot();
 if (!portalProfileChanged(submitted, editState.baseline)) {
-const phoneRead = editState.phoneRead;
-const ownsPhoneRead = phoneRead?.revision === portalProfileValidationRevision && phoneRead?.loadRevision === portalProfileLoadRevision;
 ++portalProfileValidationRevision;
-editState.phoneRead = null;
-if (ownsPhoneRead) showLoading(false);
 retainPortalProfileEdit();
 return showModal('변경한 내용이 없습니다.');
 }
@@ -11375,47 +11367,7 @@ return showModal('유효하지 않은 법인등록번호입니다.');
 
 if (changedProfileInputs.has('editPhone')&&(phone || !isGroup) && !isValidPortalProfilePhone(phone)) return showModal('전화번호를 올바르게 입력해주세요.');
 
-// [중복 검사 로직 수정 시작]
-if (phone && changedProfileInputs.has('editPhone')) {
-const phoneRead = {revision:validationRevision,loadRevision:validationLoadRevision};
-editState.phoneRead = phoneRead;
-showLoading(true, '중복 검사 중...');
-try {
-// manager_id도 함께 조회해서 가족 관계 확인
-const { data: existing, error: checkErr } = await ERPReadDeadline.run(signal=>ERPReadDeadline.query(_supabase
-.from('coop_members')
-.select('id, manager_id')
-.eq('coop_id', JSON.parse(editState.owner)[1])
-.eq('phone', phone)
-.neq('id', targetUuid)
-.maybeSingle(),signal));
-
-if (!currentValidation()) return;
-if (JSON.stringify(portalProfileSnapshot()) !== JSON.stringify(submitted)) return showModal('입력 내용이 바뀌었습니다. 다시 저장해 주세요.');
-if (checkErr) throw checkErr;
-
-if (existing) {
-// [가족 예외 처리]
-// 1. 중복된 사람이 내 자녀인가? (그 사람의 매니저가 나)
-const isMyChild = (existing.manager_id === targetUuid);
-// 2. 중복된 사람이 내 부모인가? (나의 매니저가 그 사람)
-const isMyParent = (curMem.manager_id && curMem.manager_id === existing.id);
-
-// 가족이 아니면 중복 에러 발생
-if (!isMyChild && !isMyParent) {
-return showModal('이미 등록된 전화번호입니다.');
-}
-// 가족이면 통과 (아무 일도 안 하고 진행)
-}
-} catch (e) {
-if (!currentValidation()) return;
-return showModal('전화번호 중복 여부를 확인하지 못했습니다. 다시 시도해 주세요.');
-} finally {
-if (editState.phoneRead === phoneRead) editState.phoneRead = null;
-if (ownsValidationFeedback()) showLoading(false);
-}
-}
-// [중복 검사 로직 수정 끝]
+// Check shared numbers inside the scoped save, without a phone in the URL.
 
 if (!currentValidation()) return;
 showConfirmModal('정보를 수정하시겠습니까?', async function() {
@@ -12251,12 +12203,7 @@ if (isEdit) {
     setPortalProfileEditMode(true);
     syncPortalProfileWriteButton(state);
 } else {
-const phoneRead = state.phoneRead;
-const ownsPhoneRead = phoneRead?.revision === portalProfileValidationRevision
-    && phoneRead?.loadRevision === portalProfileLoadRevision;
-++portalProfileValidationRevision;
-state.phoneRead = null;
-if (ownsPhoneRead) showLoading(false);
+    ++portalProfileValidationRevision;
     invalidatePortalAddressSearch();
     applyPortalProfileSnapshot(state.baseline);
     portalProfileDrafts.delete(state.key);

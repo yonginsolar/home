@@ -1954,6 +1954,7 @@ try{
 purposeModal=new bootstrap.Modal(document.getElementById('certPurposeModal'));
 leaveDetailModal=new bootstrap.Modal(document.getElementById('leaveDetailModal'));
 noticeDetailModal=new bootstrap.Modal(document.getElementById('noticeDetailModal'));
+document.getElementById('noticeDetailModal').addEventListener('hidden.bs.modal',clearMypageNoticeDetail);
 alertModal=new bootstrap.Modal(document.getElementById('alertModal'));
 eventModal=new bootstrap.Modal(document.getElementById('eventModal'));
 document.getElementById('eventModal').addEventListener('hide.bs.modal',()=>{mypageEventDialog=null;});
@@ -2017,6 +2018,7 @@ document.getElementById('salaryMonth').addEventListener('input',()=>{
     resetMypageSalaryDetail('선택한 월의 명세서를 조회해 주세요.');
 });
 document.getElementById('tab-salary-btn').addEventListener('hide.bs.tab',invalidateMypageSalaryReads);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)maskMypageSalaryTotal();});
 for(const id of ['salaryTotalRetry','btnMypageSalaryQuery'])document.getElementById(id)?.addEventListener('keydown',event=>{
     if(event.repeat&&!event.isComposing&&['Enter',' '].includes(event.key))event.preventDefault();
 });
@@ -2292,7 +2294,8 @@ function clearMypagePrivateEditor(){
     for(const id of [...Object.keys(mypageInfoKeys),'myName','noticeComposeTitle','noticeComposeContent']){
         const field=document.getElementById(id);if(field)field.value='';
     }
-    for(const id of ['emergencyListBody','noticeList','noticeModalContent','noticeModalTitle','noticeModalWriter'])document.getElementById(id)?.replaceChildren();
+    for(const id of ['emergencyListBody','noticeList'])document.getElementById(id)?.replaceChildren();
+    clearMypageNoticeDetail();
     noticeRead?.abort();noticeRead=null;noticeWrite=null;noticeComposeVersion++;
     noticesData=[];mypageInfoStatus();
     document.getElementById('tabInfo').classList.add('hidden');
@@ -3290,6 +3293,11 @@ const view=mypageEventDialog;
 if(!view?.record||!view.canEdit||view.conflicted||!isMypageEventDialogCurrent(view)||pendingMypageCalendarWrite())return;
 openConfirmModal('정말 삭제하시겠습니까?\n(반복 일정은 전체 삭제됩니다)',()=>writeMypageCalendarEvent(view,null));
 }
+function maskMypageSalaryTotal(){
+    if(document.getElementById('salaryTotalToggle')?.getAttribute('aria-pressed')==='true'){
+        toggleMypageSalaryTotalReveal();
+    }
+}
 function toggleMypageSalaryTotalReveal(){
 const valueEls=Array.from(document.querySelectorAll('#salaryTotalCard .salary-total-value'));
 const toggleBtn=document.getElementById('salaryTotalToggle');
@@ -3389,6 +3397,9 @@ return false;
 } // End of loadMypageSalaryTotal
 function resetMypageSalaryDetail(message){
 currentSalaryData=null;
+for(const id of ['sl_ym_display','tbl_pay_body','tbl_ded_body','v_gross','v_ded','v_net']){
+    document.getElementById(id).replaceChildren();
+}
 document.getElementById('salaryResult').classList.add('hidden');
 document.getElementById('btnPrintSalary').classList.add('hidden');
 document.getElementById('mypageSalaryStatus').textContent=message;
@@ -3407,6 +3418,7 @@ if(previous&&document.getElementById('mypageSalaryStatus')?.textContent==='급�
 }
 }
 function invalidateMypageSalaryReads(){
+maskMypageSalaryTotal();
 const total=mypageSectionLoads.get('salary');
 if(total?.pending){mypageSectionLoads.delete('salary');total.cancel?.();}
 invalidateMypageSalaryRead();
@@ -3635,7 +3647,28 @@ async function loadNotices(isCurrent=()=>true){
   noticesData=data;
   return true;
 }
-function viewNotice(i){const n=noticesData[i];if(!n||!mypageEditorOwner())return;document.getElementById("noticeModalTitle").innerText=n.title;document.getElementById("noticeModalDate").innerText=formatMypageKstDate(n.created_at);document.getElementById("noticeModalWriter").innerText=n.writer||"관리자";document.getElementById("noticeModalContent").innerText=n.content;const l=document.getElementById("noticeFileLink"),a=document.getElementById("noticeFileArea");if(n.file_url){a.classList.remove("hidden");l.href=n.file_url}else a.classList.add("hidden");noticeDetailModal.show()}
+function clearMypageNoticeDetail(){
+    for(const id of ['noticeModalTitle','noticeModalDate','noticeModalWriter','noticeModalContent'])
+        document.getElementById(id).replaceChildren();
+    document.getElementById('noticeFileLink').removeAttribute('href');
+    document.getElementById('noticeFileArea').classList.add('hidden');
+}
+function viewNotice(i){
+    const n=noticesData[i];
+    if(!n||!mypageEditorOwner())return;
+    clearMypageNoticeDetail();
+    document.getElementById('noticeModalTitle').innerText=n.title;
+    document.getElementById('noticeModalDate').innerText=formatMypageKstDate(n.created_at);
+    document.getElementById('noticeModalWriter').innerText=n.writer||'관리자';
+    document.getElementById('noticeModalContent').innerText=n.content;
+    if(n.file_url){
+        const link=document.getElementById('noticeFileLink');
+        link.href=n.file_url;
+        link.rel='noopener noreferrer';
+        document.getElementById('noticeFileArea').classList.remove('hidden');
+    }
+    noticeDetailModal.show();
+}
 // [추가] 범용 확인 모달 열기 함수
 function openConfirmModal(msg, callback) {
     document.getElementById("confirmMessage").innerText = msg;
