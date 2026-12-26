@@ -495,6 +495,13 @@ async function openMemberCertificateSettingsModal(focus) {
 
 async function saveMemberCertificateSettings() {
     if (!ERPNumberInput.reportContacts('member-org-contact', 'member-org-public-phone', 'member-org-business-number', 'member-org-deposit-account')) return;
+    const accountInput = document.getElementById('member-org-deposit-account');
+    const depositAccount = accountInput.value.trim();
+    if (depositAccount && (!/^\d+(?:[- ]\d+)*$/.test(depositAccount) ||
+        !/^\d{6,30}$/.test(depositAccount.replace(/[ -]/g, '')))) {
+        accountInput.focus();
+        return myAlert('계좌번호는 숫자 6~30자리로 입력해 주세요.', 'warning');
+    }
     if (!document.getElementById('member-certificate-share-unit').reportValidity()) return;
     if (!isAdminMemberSiteProfile() || !canManageAssignedSettings || memberOrgSettingsSaving) return;
     let coopId,auth;
@@ -570,7 +577,7 @@ async function saveMemberCertificateSettings() {
             p_business_number: read('member-org-business-number'),
             p_logo_horizontal_url: logoUrl,
             p_deposit_bank: read('member-org-deposit-bank'),
-            p_deposit_account: read('member-org-deposit-account'),
+            p_deposit_account: depositAccount,
             p_deposit_holder: read('member-org-deposit-holder')
         });
         if (saveError) throw saveError;

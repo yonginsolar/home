@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.579
+Version: v1.0.580
+Change: 2026-12-26 - 기본 설정 저장 전에 출자금 납입 계좌 확인.
 Change: 2026-12-23 - 입금액 검증, 승인 후 명부·기본정보 동기화.
 Change: 2026-12-23 - 승인대기 약정금액 구분 및 최초 입금액 입력.
 Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통합.
@@ -22,7 +23,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.579';
+window.ADMIN_MEMBER_VERSION = 'v1.0.580';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -76,7 +77,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 <script src="/badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-a28321dc3d9d3d891ef2755cebc7a42c" as="script" fetchpriority="high" integrity="sha384-3XUo98U4ohYu8pePqk71QP/sgeDN9mE25Y4E3HDXWWFGpqVEICW2ibsR35d7XnDj" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v12.js?v=cf-34150619756edf5a387084d47b0e4806" as="script" fetchpriority="high" integrity="sha384-iiwySXYcgbYD3QnPNvvf+I9Iw4rcza1KLiiKplwArYUPT3p/6MgZ/rn9nToq0ne5" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -1210,7 +1211,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
           <h6 class="fw-bold mb-3">🏦 출자금 입금 안내</h6>
           <div class="row g-3">
             <div class="col-md-3"><label class="form-label small fw-bold" for="member-org-deposit-bank">은행</label><input type="text" class="form-control" id="member-org-deposit-bank" maxlength="80"></div>
-            <div class="col-md-5"><label class="form-label small fw-bold" for="member-org-deposit-account">계좌번호</label><input type="text" class="form-control" id="member-org-deposit-account" data-bank-account="6:100" data-keep-separators maxlength="100" inputmode="numeric"></div>
+            <div class="col-md-5"><label class="form-label small fw-bold" for="member-org-deposit-account">계좌번호</label><input type="text" class="form-control" id="member-org-deposit-account" data-bank-account="6:30" data-keep-separators maxlength="100" inputmode="numeric"></div>
             <div class="col-md-4"><label class="form-label small fw-bold" for="member-org-deposit-holder">예금주</label><input type="text" class="form-control" id="member-org-deposit-holder" maxlength="80"></div>
           </div>
         </section>
@@ -5313,7 +5314,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.579';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_assets_home_edit_v11.js?v=cf-e7736a863f00dfc87095e771367902a7" integrity="sha384-CPMYlU+0IoRyOYVdY0ehT/bWuZ2l3OOnJqyuCUA2t/i9xVTX2tfueL1+slJEibxF" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v12.js?v=cf-a28321dc3d9d3d891ef2755cebc7a42c" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-3XUo98U4ohYu8pePqk71QP/sgeDN9mE25Y4E3HDXWWFGpqVEICW2ibsR35d7XnDj" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v12.js?v=cf-34150619756edf5a387084d47b0e4806" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-iiwySXYcgbYD3QnPNvvf+I9Iw4rcza1KLiiKplwArYUPT3p/6MgZ/rn9nToq0ne5" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.7
+Version: v1.2.8
+Change: 2026-12-26 - 시각·출처·원본 번호로 감사 기록 이어보기.
 Change: 2026-12-26 - 감사 기록 더보기 경계 유지 및 인증 만료 시 목록 초기화.
 Change: 2026-12-15 - 작업 유형과 업무 영역을 서버에서 함께 분류.
 Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
@@ -18,7 +19,7 @@ Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.2.7 | audit_logs.html');</script>
+  <script>console.log('[Version] v1.2.8 | audit_logs.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -230,7 +231,6 @@ let myInfo = null;
 let permissionSet = new Set();
 let currentPage = 0;
 let pageSize = 50;
-let auditNextOffset = 0;
 let auditNextRow = null;
 let cachedLogs = [];
 let auditReadOwner = { userId:null, coopId:null, permissions:'', revision:0 };
@@ -331,7 +331,6 @@ function clearAuditResults() {
   document.getElementById('logBody').replaceChildren();
   auditAppliedFilter = '';
   auditNextRow = null;
-  auditNextOffset = 0;
   auditHasMore = false;
   updateAuditFilterSummary();
 }
@@ -524,8 +523,9 @@ function loadLogs(reset, options = {}) {
   }
   const filterKey = JSON.stringify(auditFilterValues());
   reset = Boolean(reset || filterKey !== auditAppliedFilter);
-  const offset = reset ? 0 : auditNextOffset;
-  const key = JSON.stringify([auditReadOwner.revision, filterKey, offset, allowHidden]);
+  if (!reset && !auditHasMore) return Promise.resolve();
+  const last = reset ? null : cachedLogs.at(-1);
+  const key = JSON.stringify([auditReadOwner.revision, filterKey, last?.source, last?.log_id, allowHidden]);
   if (auditReadPending?.key === key) return auditReadPending.promise;
   interruptAuditRead();
   const sequence = ++auditReadSequence;
@@ -533,7 +533,7 @@ function loadLogs(reset, options = {}) {
   const context = {controller:new AbortController(),started:Date.now()};
   auditRetryReset = reset;auditReadRefreshNeeded = true;
   auditReadState('목록을 확인하고 있습니다…');
-  const request = Promise.resolve().then(() => loadAuditPage(reset, offset, owner, sequence, filterKey, allowHidden, context));
+  const request = Promise.resolve().then(() => loadAuditPage(reset, last, owner, sequence, filterKey, allowHidden, context));
   auditReadPending = {key, promise:request, controller:context.controller, allowHidden};
   request.finally(() => {
     if (auditReadPending?.promise === request) {
@@ -550,14 +550,18 @@ function loadLogs(reset, options = {}) {
 }
 
 async function readAuditChunk(params, request) {
-  const {data,error,status}=await auditReadResult(_supabase.rpc('erp_get_audit_logs_filtered_v2', params),request);
+  const {data,error,status}=await auditReadResult(_supabase.rpc('erp_get_audit_logs_filtered_v3', params),request);
   if (status === 401 || status === 403) throw Object.assign(new Error('AUDIT_ACCESS_DENIED'), {status});
   if(error) throw error;
-  if(!Array.isArray(data)) throw Error('AUDIT_LIST_UNAVAILABLE');
+  if (!Array.isArray(data) || data.length > params.p_limit || data.some(row =>
+      !['ERP','ADMIN'].includes(row?.source) || typeof row.log_id !== 'string' || !/^-?\d+$/.test(row.log_id)
+      || !(typeof row.created_at === 'string' && row.created_at || row.source === 'ADMIN' && row.created_at === null))) {
+    throw Error('AUDIT_LIST_UNAVAILABLE');
+  }
   return data;
 }
 
-async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHidden, request) {
+async function loadAuditPage(reset, last, owner, sequence, filterKey, allowHidden, request) {
   const isCurrent = () => auditReadCurrent(owner, sequence, filterKey, allowHidden);
   document.getElementById('btnMore').disabled = true;
   document.getElementById('logBody').setAttribute('aria-busy','true');
@@ -577,15 +581,16 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
     p_action: safeAction || null,
     p_actor: safeActor || null,
     p_source: source || 'all',
-    p_offset: offset,
+    // Preserve server microseconds and bigint precision, even for equal timestamps.
+    p_after_at: last?.created_at ?? null,
+    p_after_source: last?.source ?? null,
+    p_after_id: last?.log_id ?? null,
     p_kind: kind, p_area: area, p_hide_system: hideSystem,
     p_limit: pageSize+1
   };
-  // Keep the DB timestamp (including microseconds); new logs belong to the next search.
-  if (!reset && cachedLogs[0]?.created_at) params.p_end = cachedLogs[0].created_at;
   const rows=await readAuditChunk(params,request);
   const list=rows.slice(0,pageSize);
-  const hasMore=rows.length>pageSize, cursor=offset+list.length;
+  const hasMore=rows.length>pageSize;
   if (!isCurrent()) return;
   if (!await auditReadAuthorized(owner, request)) {
     if (isCurrent()) {
@@ -598,10 +603,9 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
     return;
   }
   if (!isCurrent()) return;
-  // A late commit/backfill can still move the offset. Compare the extra row
-  // already returned by the previous read; never collapse lookalike records.
+  // A deleted or replaced lookahead must not be confused with a lookalike.
   if (!reset && (!auditNextRow || !list.length ||
-      ['source','created_at','actor','action','summary','entity_type','entity_id','ip_address']
+      ['source','log_id','created_at','actor','action','summary','entity_type','entity_id','ip_address']
         .some(field => auditNextRow[field] !== list[0][field]))) {
     auditReadRefreshNeeded = false;
     auditAwaitingSearch = true;
@@ -616,7 +620,6 @@ async function loadAuditPage(reset, offset, owner, sequence, filterKey, allowHid
   updateAuditFilterSummary();
   renderLogs(list, reset);
   currentPage = reset ? 1 : currentPage+1;
-  auditNextOffset = cursor;
   auditReadRefreshNeeded = false;
   auditHasMore = hasMore;
   auditReadState(`${cachedLogs.length}건 표시`);
