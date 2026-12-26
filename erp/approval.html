@@ -14127,7 +14127,7 @@ async function ensureHistoryListLoaded(options = {}) {
     if (!getApprovalListContext(options)()) return null;
     const shouldRender = options?.render !== false;
     const force = options?.force === true;
-    if (!force && historyRecentPhase === 'ready' && hasFreshApprovalData('history')) {
+    if (!force && historyRecentPhase === 'ready' && !partialHistoryLists.has(historyCache) && hasFreshApprovalData('history')) {
         if (shouldRender && getHistorySearchKeyword() && !historyViewReady()) {
             filterHistory(true);
         } else if (shouldRender) {
@@ -16350,13 +16350,13 @@ function mountDelegatedNoticeAttachments(host,doc,current,urls,onChange) {
         });
     });
 }
-async function listApprovedNotices(options={},viewSignal) {
+async function listApprovedNotices(options={},viewSignal,missing=[]) {
     if(window.ExpoRuntimeBridge||!canPerform('approval.view'))return [];
     try{
         const {data,error}=await boundedApprovalAttachmentRead(signal=>_supabase.rpc('erp_list_my_approved_notices',options)
             .abortSignal(viewSignal?AbortSignal.any([signal,viewSignal]):signal));
-        return !error&&Array.isArray(data)?data:[];
-    }catch(_){return [];}
+        return !error&&Array.isArray(data)?data:missing;
+    }catch(_){return missing;}
 }
 async function readApprovedNotice(id,viewSignal) {
     const {data,error}=await boundedApprovalAttachmentRead(signal=>_supabase.rpc('erp_get_approved_notice_print_payload',{p_doc_id:id})
@@ -22315,6 +22315,8 @@ async function loadPendingSubmissionList(options = {}){
     }
 }
 
+// Keep the warning with its exact result set, including when switching back from search.
+const partialHistoryLists = new WeakSet();
 async function fetchHistoryArchiveDocs(options = {}) {
     const coopId = String(myInfo?.coop_id || '').trim();
     const safeEmpId = normalizeApprovalEmpId(myInfo?.emp_id);
@@ -22323,7 +22325,7 @@ async function fetchHistoryArchiveDocs(options = {}) {
     const keyword = String(options?.keyword || '').trim();
     const signal=options.signal;
     const read=query=>window.ERPReadDeadline.query(query,signal);
-    const sealedNotices=listApprovedNotices({p_since:recentSinceIso||null,p_keyword:keyword||null},signal);
+    const sealedNotices=listApprovedNotices({p_since:recentSinceIso||null,p_keyword:keyword||null},signal,null);
 
     let draftDocs = [];
     let coopDocs = [];
@@ -22368,14 +22370,17 @@ async function fetchHistoryArchiveDocs(options = {}) {
             });
     }
 
-    for(const row of await sealedNotices){
+    const notices=await sealedNotices;
+    for(const row of notices||[]){
         if(!toPositiveDocId(row.id))continue;
         const key=String(row.id), existing=rawMap.get(key);
         rawMap.set(key,existing?{...existing,approved_notice_printable:true}:{...row,_approvedNoticeSnapshotOnly:true});
     }
     if(signal?.aborted)throw new Error('APPROVAL_HISTORY_CANCELLED');
     const normalizedList = await normalizeHistoryDocsWithCancelReason(Array.from(rawMap.values()));
-    return normalizedList.filter((doc) => !isSubmittedApprovalPending(doc));
+    const rows=normalizedList.filter((doc) => !isSubmittedApprovalPending(doc));
+    if(notices===null)partialHistoryLists.add(rows);
+    return rows;
 }
 
 async function runHistorySearch(keyword, options = {}) {
@@ -22556,10 +22561,21 @@ function renderFilteredHistoryList() {
             ? setHistoryListLoading('결재 이력을 불러오지 못했습니다. 결재 이력 탭을 다시 눌러 주세요.',true)
             : setHistoryListLoading();
     }
-    document.getElementById('historyCsv')?.removeAttribute('disabled');
-    const filtered = applyHistoryFilters(getActiveHistoryBaseList());
-    renderDocs(listEl, filtered, false);
+    const base = getActiveHistoryBaseList();
+    const partial = partialHistoryLists.has(base);
+    document.getElementById('historyCsv')?.toggleAttribute('disabled',partial);
+    const filtered = applyHistoryFilters(base);
+    if (partial && !filtered.length) listEl.replaceChildren();
+    else renderDocs(listEl, filtered, false);
     renderHistoryFilterMeta();
+    if (partial) {
+        const retry = historySearchActive ? '검색 버튼으로 다시 시도해 주세요.' : '결재 이력 탭을 다시 눌러 주세요.';
+        document.getElementById('historyResultCount').textContent = '승인 공문을 불러오지 못했습니다. '+retry;
+        for(const name of ['All','Pending','Done','Rejected','Canceled']){
+            const badge=document.getElementById('historyCount'+name);
+            if(badge)badge.textContent='—';
+        }
+    }
 }
 
 function setHistoryStatusFilter(nextFilter) {
@@ -22595,7 +22611,7 @@ function filterHistory(forceImmediate = false) {
 }
 
 async function exportHistoryCsv() {
-    if (!historyViewReady()) return;
+    if (!historyViewReady() || partialHistoryLists.has(getActiveHistoryBaseList())) return;
     if (exportHistoryCsv.loading || document.hidden || window.frameElement?.hidden) return;
     const source = getActiveHistoryBaseList();
     if (!window.ErpExportPrivacy) {

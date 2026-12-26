@@ -434,7 +434,7 @@ body[data-erp-mobile-task="mypage"] #mypagePageShell #myTab .nav-link{
 </div>
 <div class="modal fade" id="noticeDetailModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title fw-bold" id="noticeModalTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="text-muted small mb-3"><span id="noticeModalDate"></span> | <span id="noticeModalWriter"></span></div><div id="noticeModalContent" style="white-space: pre-wrap;"></div><div id="noticeFileArea" class="mt-3 pt-2 border-top hidden"><a href="#" id="noticeFileLink" target="_blank">첨부파일 다운로드</a></div></div></div></div></div>
 <div class="modal fade" id="alertModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-body text-center fw-bold py-4" id="alertBody" style="white-space: pre-wrap;"></div><div class="modal-footer justify-content-center p-1 border-0"><button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">확인</button></div></div></div></div>
-<div class="modal fade" id="eventModal" tabindex="-1" aria-labelledby="mypageEventTitle"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold" id="mypageEventTitle">📅 일정 관리</h6><button type="button" class="btn-close" aria-label="닫기" data-bs-dismiss="modal"></button></div><div class="modal-body">
+<div class="modal" id="eventModal" tabindex="-1" aria-labelledby="mypageEventTitle"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold" id="mypageEventTitle">📅 일정 관리</h6><button type="button" class="btn-close" aria-label="닫기" data-bs-dismiss="modal"></button></div><div class="modal-body">
 
   <input type="hidden" id="evtId">
 <div class="mb-2"><label class="small text-muted mb-1">일정명</label><input type="text" id="evtTitle" class="form-control" placeholder="일정 제목"></div>
@@ -2726,7 +2726,7 @@ evts.push({id:`manual-${x.id}-${date}`,title:x.title,start:event.start,end:event
 extendedProps:{origin:x,manualOccurrence:event}});
 }
 });
-if(shouldIncludeMypageCalendarSource(scope,'company_anniversary')&&companyInfo.estDate){const tY=new Date().getFullYear();for(let y=tY-50;y<=tY+50;y++){evts.push({title:"🎉 창립기념일",start:`${y}-${companyInfo.estDate.slice(5,10)}`,color:'#ff4081',allDay:true,extendedProps:{origin:{title:"🎉 창립기념일",start_date:`${y}-${companyInfo.estDate.slice(5,10)}`,type:'event',visibility:'company',cal_memo:`우리 회사의 창립기념일입니다.\n설립일: ${companyInfo.estDate}`}}})}}
+if(shouldIncludeMypageCalendarSource(scope,'company_anniversary')&&companyInfo.estDate){const tY=bY;for(let y=tY-50;y<=tY+50;y++){evts.push({title:"🎉 창립기념일",start:`${y}-${companyInfo.estDate.slice(5,10)}`,color:'#ff4081',allDay:true,extendedProps:{origin:{title:"🎉 창립기념일",start_date:`${y}-${companyInfo.estDate.slice(5,10)}`,type:'event',visibility:'company',cal_memo:`우리 회사의 창립기념일입니다.\n설립일: ${companyInfo.estDate}`}}})}}
 return evts;
 }
 function escapeMypageIcsText(value){
@@ -3044,7 +3044,7 @@ if(mypageCalendarInstance) mypageCalendarInstance.batchRendering(()=>{
 mypageCalendarInstance.getEventSources().forEach(source=>source.remove());
 mypageCalendarInstance.addEventSource(evts);
 });
-else mypageCalendarInstance=new FullCalendar.Calendar(el,{initialView:matchMedia('(max-width: 991.98px)').matches?'listMonth':'dayGridMonth',locale:'ko',height:600,headerToolbar:{left:'prev,next today',center:'title',right:'dayGridMonth,listMonth'},buttonText:{month:'월간',list:'일정 목록'},buttonHints:{prev:'이전 달',next:'다음 달',today:'이번 달'},viewHint:'$0 보기',navLinkHint:'$0로 이동',closeHint:'닫기',timeHint:'시간',eventHint:'일정',moreLinkHint:'일정 $0개 더 보기',dayMaxEvents:true,
+else mypageCalendarInstance=new FullCalendar.Calendar(el,{now:()=>formatMypageKstDate(new Date()),initialView:matchMedia('(max-width: 991.98px)').matches?'listMonth':'dayGridMonth',locale:'ko',height:600,headerToolbar:{left:'prev,next today',center:'title',right:'dayGridMonth,listMonth'},buttonText:{month:'월간',list:'일정 목록'},buttonHints:{prev:'이전 달',next:'다음 달',today:'이번 달'},viewHint:'$0 보기',navLinkHint:'$0로 이동',closeHint:'닫기',timeHint:'시간',eventHint:'일정',moreLinkHint:'일정 $0개 더 보기',dayMaxEvents:true,
 displayEventEnd:true,eventTimeFormat:{hour:'2-digit',minute:'2-digit',hour12:false},events:evts,selectable:true,dateClick:function(i){openEventModal(null,i.dateStr)},eventClick:function(i){const props=i.event.extendedProps;if(props.origin){openEventModal(props.origin,null,props.manualOccurrence)}}});
 mypageCalendarOwner=ownerKey;
 mypageCalendarInstance.render();

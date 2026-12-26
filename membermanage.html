@@ -3078,6 +3078,7 @@ if(!portalFamilyListView || portalFamilyListView.owner!==state.owner)void loadFa
 else syncPortalFamilyListUi();
 }
 if(key!=='activity')return;
+window.PortalBoardEditor?.ready();
 if(!state.activity){state.activity=true;void loadQuizPilotEntry();void loadBoard('free',null,20);}
 if(!state.badgeReady&&!state.badgeStage)await loadPortalBadges(state);
 }
@@ -13513,9 +13514,9 @@ if (!restoreFocus || !previous || previous.owner !== owner() || previous.categor
 const target = previous.trigger?.isConnected ? previous.trigger : card(previous.id) || document.getElementById('btnWritePost');
 target?.focus({preventScroll:true});
 }
-function current(request) {
+function current(request,background=false) {
 if (active !== request) return false;
-if (request.owner !== owner() || request.category !== currentBoardCat || modal()?.style.display !== 'flex' || otherDialog()) { close(false); return false; }
+if (request.owner !== owner() || request.category !== currentBoardCat || modal()?.style.display !== 'flex' || (!background && otherDialog())) { close(false); return false; }
 return true;
 }
 function begin(id, category, trigger) {
@@ -13548,7 +13549,7 @@ document.getElementById('boardViewRetry').hidden = false;
 retry() { if (active && current(active) && !active.pending) return viewPost(active.id,active.category,active.trigger); }
 };
 document.addEventListener('click', event => {
-if (!active || modal()?.contains(event.target) || event.target.closest?.('#boardList [data-board-post-id]')) return;
+if (!active || event.target.closest?.('#customModalOverlay') || modal()?.contains(event.target) || event.target.closest?.('#boardList [data-board-post-id]')) return;
 if (event.target.closest?.('button,a,input,select,textarea,[role="button"]')) close(false);
 },true);
 document.addEventListener('keydown', event => {
@@ -13707,7 +13708,7 @@ const title = document.getElementById('writeTitle').value;
 const content = document.getElementById('writeContent').value;
 const fileUrl = document.getElementById('writeFile').value; // 임시 파일 URL 입력
 
-if(!title || !content) return showModal('제목과 내용을 입력해주세요.');
+if(!title.trim() || !content.trim()) return showModal('제목과 내용을 입력해주세요.');
 
 showConfirmModal('게시글을 등록하시겠습니까?', async () => {
 if (!window.PortalBoardEditor.current(request)) return;
@@ -13726,42 +13727,16 @@ if (!coopId) {
 throw new Error('조합 정보를 확인하지 못했습니다. 다시 로그인 후 시도해주세요.');
 }
 
-const { data: recentPost, error: recentPostErr } = await scopeMemberTenant(_supabase
-.from('coop_boards')
-.select('id, created_at'))
-.eq('category', request.category)
-.eq('author_name', request.authorName)
-.eq('title', title)
-.eq('content', content)
-.order('created_at', { ascending: false })
-.limit(1)
-.maybeSingle();
-if (!window.PortalBoardEditor.current(request)) return;
-
-if (recentPostErr && String(recentPostErr.code || '') !== 'PGRST116') {
-throw recentPostErr;
+const {data:result,error}=await _supabase.rpc('member_submit_free_post_v1',{
+    p_coop:coopId,p_profile:request.member,p_title:title,p_content:content,
+    p_file:fileUrl||null,p_consent:request.promoConsent
+});
+if(!window.PortalBoardEditor.current(request,false))return;
+if(error||!['duplicate','saved'].includes(result))throw new Error('게시글 등록 결과를 확인하지 못했습니다. 목록을 확인해 주세요.');
+if(result==='duplicate'){
+    showModal('동일한 게시글이 이미 등록되어 있습니다.\n목록을 새로고침해 확인해주세요.');
+    return;
 }
-if (recentPost?.id) {
-const createdAtTs = recentPost.created_at ? new Date(recentPost.created_at).getTime() : NaN;
-if (Number.isFinite(createdAtTs) && (Date.now() - createdAtTs) < 10 * 60 * 1000) {
-showModal('동일한 게시글이 이미 등록되어 있습니다.\n목록을 새로고침해 확인해주세요.');
-return;
-}
-}
-
-// 파일 배열 처리
-const files = fileUrl ? [fileUrl] : [];
-
-const { error } = await _supabase.from('coop_boards').insert(withMemberTenantPayload({
-category: request.category, // 현재 보고 있는 탭의 카테고리 (free, executive 등)
-title: title,
-content: content,
-files: files,
-author_name: request.authorName, // 작성자 이름 기록
-...(request.promoConsent ? {promo_share_consent:true} : {})
-}));
-
-if(error) throw error;
 
 if (!window.PortalBoardEditor.finish(request)) return;
 showModal('등록되었습니다.');
@@ -13855,7 +13830,7 @@ fileArea.appendChild(link);
 
 // 4. 버튼 권한 (작성자 확인)
 const writerId = post.author_id; 
-const isMine = !!(writerId && writerId === getActiveMemberProfileId());
+const isMine = !!(writerId && writerId === curAuth?.id);
 
 // 현재 보고 있는 글 ID 전역 저장 (신고/삭제용)
 window.currentPostId = id; 
@@ -13867,17 +13842,15 @@ let html = `<button type="button" class="btn btn-dark btn-sm" onclick="closeBoar
 
 // 공지사항 아니고 내 글이면 수정/삭제 노출
 if(category !== 'notice' && isMine) {
-const safePostId = escapeJsString(post.id || '');
-html = `
-               <button class="btn btn-danger btn-sm me-1" onclick="deletePost('${safePostId}')">삭제</button>
-               ${html}
-           `;
+html = '<button type="button" class="btn btn-danger btn-sm me-1" data-board-delete>삭제</button>'+html;
 }
 btnGroup.innerHTML = html;
-if(category==='free'&&writerId===curAuth?.id){
+const remove = btnGroup.querySelector('[data-board-delete]');
+remove?.addEventListener('click',()=>deletePost(request,remove));
+if(category==='free'&&isMine){
   const activeDetail=window.PortalBoardDetail;
   void canOfferBoardPromoConsent(currentMemberCoopId,curMem?.id,category).then(allowed=>{
-    if(!allowed||!activeDetail.current(request))return;
+    if(!allowed||!activeDetail.current(request,true))return;
     const consentButton=document.createElement('button');
     consentButton.className='btn btn-outline-secondary btn-sm me-1';
     let shared=post.promo_share_consent===true;
@@ -14084,15 +14057,27 @@ void loadManagedProfiles(getRootMemberProfileId() || (curAuth ? curAuth.id : nul
 showModal(`'${targetName}' 계정으로 전환되었습니다.\n이제 이 명의로 활동합니다.`);
 }
 // [추가] 삭제 함수
-async function deletePost(id) {
+function deletePost(request,button) {
+const actor=curAuth?.id, detail=window.PortalBoardDetail;
+if(!actor||button.disabled||!detail.current(request))return;
 showConfirmModal('정말 삭제하시겠습니까?', async () => {
-const { error } = await scopeMemberTenant(_supabase.from('coop_boards').delete()).eq('id', id);
-if(error) showModal('글을 삭제하지 못했습니다. 목록에서 현재 상태를 확인해 주세요.');
-else {
-showModal('삭제되었습니다.');
-document.getElementById('boardViewModal').style.display = 'none';
-loadBoard(currentBoardCat); // 목록 갱신
-}
+    if(button.disabled||!button.isConnected||!detail.current(request)||actor!==curAuth?.id)return;
+    button.disabled=true;
+    try {
+        const {data,error}=await ERPReadDeadline.run(signal=>ERPReadDeadline.query(
+            scopeMemberTenant(_supabase.from('coop_boards').delete())
+                .eq('id',request.id).eq('author_id',actor).select('id'),signal));
+        if(request.owner!==getPortalBoardOwner()||!detail.current(request))return;
+        if(error||!Array.isArray(data)||data.length!==1||String(data[0].id)!==request.id)throw new Error('BOARD_DELETE_UNCONFIRMED');
+        detail.close(false);
+        void loadBoard(currentBoardCat);
+        showModal('삭제되었습니다.');
+    } catch {
+        if(request.owner!==getPortalBoardOwner()||!detail.current(request))return;
+        detail.close(false);
+        void loadBoard(currentBoardCat);
+        showModal('글을 삭제하지 못했습니다. 목록에서 현재 상태를 확인해 주세요.');
+    } finally { button.disabled=false; }
 });
 }
 function isCurrentIncomingConnectRequest(request) {
