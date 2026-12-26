@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.233 | 승인된 휴가 취소 대상 원문서 단위 확인 -->
+<!-- Version: v1.2.234 | 첫 자동저장 후 원천세 합계·최근 결재선·지난 양식 유지 및 본문 요약 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.233 | approval.html');</script>
+  <script>console.log('[Version] v1.2.234 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -5111,7 +5111,17 @@ function adoptApprovalDraftSave(local,row) {
         throw Error('APPROVAL_DRAFT_SAVE_FAILED');
     const context=local.context;
     if(!approvalDraftSaveCurrent(context))return false;
+    // The first save assigns an ID to the same draft. Carry only reads that still belong to it.
+    const owner = context.draftId ? null : approvalSubmitOwner();
     currentApprovalDraftId=context.draftId=id;
+    if (owner) {
+        const savedOwner = approvalSubmitOwner();
+        for (const read of [approvalTemplateRead?.context, approvalTemplateReadyContext, recentApprovalLineRead,
+                            approvalWithholdingRead?.context, withholdingExpenseState?.context]) {
+            if (read?.owner === owner && read.epoch === context.epoch) read.owner = savedOwner;
+        }
+        if (recentApprovalLineStatusOwner === owner) recentApprovalLineStatusOwner = savedOwner;
+    }
     currentApprovalDraftUpdatedAt=row.updated_at||row.created_at||'';
     context.updatedAt=currentApprovalDraftUpdatedAt;
     const savedItems=row.attachment_links.map(normalizeApprovalDraftAttachmentItem).filter(Boolean);
@@ -12223,6 +12233,31 @@ function bindApprovalLegacyDialogs() {
         .observe(window.frameElement, {attributes:true,attributeFilter:['hidden']});
 }
 
+function approvalTemplateParts(doc) {
+    const content = String(doc?.content || '');
+    return String(doc?.doc_type || '').startsWith('공문')
+        ? splitNoticeApprovalContent(content) : { publicBody:content, approvalMemo:'' };
+}
+
+function approvalTemplateSummary(doc) {
+    let text = approvalTemplateParts(doc).publicBody;
+    if (hasHtmlTag(text)) {
+        // Inert only: never mount the source nodes or fetch their embedded media.
+        const template = document.createElement('template');
+        template.innerHTML = text;
+        const fragment = template.content;
+        fragment.querySelectorAll('head,title,script,style,noscript,iframe,object,svg,math,template,[hidden]').forEach(node=>node.remove());
+        fragment.querySelectorAll('br,hr,p,div,h1,h2,h3,h4,h5,h6,li,td,th,tr,section,blockquote,pre').forEach(node=>{
+            node.before(' ');
+            node.after(' ');
+        });
+        text = fragment.textContent;
+    }
+    const chars = Array.from(text.replace(/\s+/g,' ').trim().slice(0,242));
+    if (!chars.length) return '(본문 없음)';
+    return chars.length > 120 ? chars.slice(0,120).join('') + '...' : chars.join('');
+}
+
 function renderApprovalTemplateList() {
     const listEl = document.getElementById('approvalTemplateList');
     const applyBtn = document.getElementById('btnApplyApprovalTemplate');
@@ -12239,17 +12274,13 @@ function renderApprovalTemplateList() {
     }
     applyBtn.disabled = false;
 
+    let deselect;
     approvalTemplateCandidates.forEach((doc) => {
         const idKey = String(doc?.id || '');
         const isSelected = idKey === String(approvalTemplateSelectedId);
         const item = document.createElement('button');
         item.type = 'button';
-        item.className = `list-group-item list-group-item-action${isSelected ? ' active' : ''}`;
-        item.addEventListener('click', () => {
-            if (!isApprovalTemplateContextCurrent(approvalTemplateReadyContext) || approvalTemplateRead) return;
-            approvalTemplateSelectedId = idKey;
-            renderApprovalTemplateList();
-        });
+        item.className = 'list-group-item list-group-item-action';
 
         const head = document.createElement('div');
         head.className = 'd-flex justify-content-between align-items-start';
@@ -12259,13 +12290,25 @@ function renderApprovalTemplateList() {
         titleEl.textContent = String(doc?.title || '제목 없음');
 
         const metaEl = document.createElement('small');
-        metaEl.className = isSelected ? 'text-white-50' : 'text-muted';
         metaEl.textContent = `${formatApprovalDocTypeLabel(doc || doc?.doc_type || '-')} · ${formatApprovalKstDateISO(doc?.created_at, '-')}`;
 
         const snippetEl = document.createElement('div');
-        snippetEl.className = `small mt-1${isSelected ? ' text-white-50' : ' text-muted'}`;
-        const raw = String(doc?.content || '').replace(/\s+/g, ' ').trim();
-        snippetEl.textContent = raw ? `${raw.slice(0, 120)}${raw.length > 120 ? '...' : ''}` : '(본문 없음)';
+        snippetEl.textContent = approvalTemplateSummary(doc);
+        const highlight = active => {
+            item.classList.toggle('active', active);
+            item.setAttribute('aria-pressed', String(active));
+            metaEl.className = active ? 'text-white-50' : 'text-muted';
+            snippetEl.className = 'small mt-1 ' + metaEl.className;
+            if (active) deselect = () => highlight(false);
+        };
+        highlight(isSelected);
+        item.addEventListener('click', () => {
+            if (!isApprovalTemplateContextCurrent(approvalTemplateReadyContext) || approvalTemplateRead
+                || approvalTemplateSelectedId === idKey) return;
+            deselect?.();
+            approvalTemplateSelectedId = idKey;
+            highlight(true);
+        });
 
         head.appendChild(titleEl);
         head.appendChild(metaEl);
@@ -12367,9 +12410,7 @@ async function applySelectedApprovalTemplate() {
         if(!isApprovalTemplateContextCurrent(context)||revision!==approvalComposerInputRevision
             ||String(selected.id)!==String(approvalTemplateSelectedId)||!approvalExpenseItemsEligible())return;
     }
-    const sourceIsNotice = sourceDocType.startsWith('공문');
-    const sourceContent = String(selected?.content || '');
-    const sourceNoticeParts = sourceIsNotice ? splitNoticeApprovalContent(sourceContent) : { publicBody: sourceContent, approvalMemo: '' };
+    const sourceNoticeParts = approvalTemplateParts(selected);
 
     if (currentCategory === '공문') {
         setApprovalEditorContent(sourceNoticeParts.publicBody || '');
@@ -19128,12 +19169,13 @@ function confirmSelection() {
     modalInstance.hide();
 }
 
-function canLoadRecentApprovalLine() {
+// Saving blocks a new click, but does not invalidate an already requested line.
+function canUseRecentApprovalLine() {
     const type = getCurrentDraftMainType();
     return !!type && !!myInfo?.emp_id && !!approvalWorkflowContext && !!approvalDraftEntryReady()
         && activeApprovalTab === 'draft' && !window.frameElement?.hidden && canPerform('approval.submit')
         && isApprovalDocEnabledForCurrentProfile(type) && type !== CoopPermissionRequest.TYPE && type!=='업무연락'
-        && !approvalProxyDraftIdentity().proxy && !approvalDraftSaving && !approvalDraftLoadIntent?.reading
+        && !approvalProxyDraftIdentity().proxy && !approvalDraftLoadIntent?.reading
         && !approvalSubmitAttempt && !jeongyeolLineLocked && !isSunVillageApproval()
         && !(isMainCoopMoneyChairRequired() && isApprovalMoneyRelatedType(type))
         && !(type === '휴가' && isSecretaryGeneralUserInfo(getApprovalLineTargetEmpInfo()));
@@ -19142,7 +19184,7 @@ function syncRecentApprovalLine() {
     const button = document.getElementById('btnRecentApprovalLine');
     if (!button) return;
     const owner = approvalSubmitOwner();
-    const allowed = canLoadRecentApprovalLine();
+    const allowed = canUseRecentApprovalLine();
     if (recentApprovalLineRead && (recentApprovalLineRead.owner !== owner || !allowed)) {
         recentApprovalLineRead.controller.abort();
         recentApprovalLineRead = null;
@@ -19151,10 +19193,10 @@ function syncRecentApprovalLine() {
         document.getElementById('recentApprovalLineStatus').textContent = '';
         recentApprovalLineStatusOwner = '';
     }
-    button.disabled = !allowed || !!recentApprovalLineRead;
+    button.disabled = !allowed || approvalDraftSaving || !!recentApprovalLineRead;
 }
 async function loadRecentApprovalLine() {
-    if (recentApprovalLineRead || !canLoadRecentApprovalLine()) return;
+    if (recentApprovalLineRead || approvalDraftSaving || !canUseRecentApprovalLine()) return;
     const type = getCurrentDraftMainType();
     const selection = approvalWorkspaceLineSnapshot;
     const op = {owner:approvalSubmitOwner(), revision:approvalComposerInputRevision, selection:selection(),
@@ -19164,7 +19206,7 @@ async function loadRecentApprovalLine() {
     const setStatus = message => { recentApprovalLineStatusOwner = op.owner; status.textContent = message; };
     const current = () => recentApprovalLineRead === op && op.owner === approvalSubmitOwner()
         && op.epoch === approvalDraftComposerEpoch && op.revision === approvalComposerInputRevision
-        && op.selection === selection() && canLoadRecentApprovalLine();
+        && op.selection === selection() && canUseRecentApprovalLine();
     syncRecentApprovalLine();
     setStatus('최근 결재선을 불러오고 있습니다.');
     try {
