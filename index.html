@@ -6417,8 +6417,8 @@ function loadHomeNoticeAssets() {
         homeNoticeAssets = Promise.allSettled([
             load('/shared/notice_attachments_v2.js?v=cf-0672ca5963c988adfa19e3ac8482633c',
                 'sha384-p0YkqwLCd+mUrwFSXMrDXqqIyf/Se8VgE3Eh9TGQxcMWjnGUomkFRUvXSHOnHT2D', () => !!window.NoticeAttachments),
-            load('/notice_modal.js?v=cf-dfaaa72cbdb09e8f28276f4770dae011',
-                'sha384-YY+SmEdjcU+otBrFHzV8oyONpnn8j5lQvNMsmLuWPhgLZPUkD74ZOn/ngs0lcxrz', () => !!window.NoticeModal)
+            load('/notice_modal.js?v=cf-c939add97467daf5e0dee129f56f5195',
+                'sha384-JYXCIRmJ6W5OUvhR7pdMP+ibGCa1vZA7zzKK4E502ZzzcIK4RxlmCPCeqUqi1J7W', () => !!window.NoticeModal)
         ]).then(results => {
             if (results.some(result => result.status === 'rejected')) throw Error('HOME_NOTICE_ASSET');
         }).finally(() => { homeNoticeAssets = null; });

@@ -12,10 +12,12 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
     let cache = [];
     let companyInfoCache = null;
     let sealUrlCache = null;
+    let sealExpiresAt = 0;
     let visibleNoticeCoopIdPromise = null;
     let pending = null;
     let activeDialog = null;
     let returnFocus = null;
+    let selectedResult = null;
     function cancelRead() {
         const old = pending;
         pending = null;
@@ -200,12 +202,12 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
         return doc.body.innerHTML;
     }
 
+    const hasNoticeHtml = value => /<\s*\/?\s*[a-zA-Z][^>]*>/.test(value);
     function normalizeNoticeBodyContent(rawValue) {
         const raw = String(rawValue || '');
         const trimmed = raw.trim();
         if (!trimmed) return '';
-        const hasHtmlTag = /<\s*\/?\s*[a-zA-Z][^>]*>/.test(trimmed);
-        if (hasHtmlTag) return trimmed;
+        if (hasNoticeHtml(trimmed)) return trimmed;
         return escapeHtml(trimmed).replace(/\n/g, '<br>');
     }
 
@@ -254,48 +256,42 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
         }).format(d);
     }
 
-    async function loadCompanyInfo() {
+    async function loadCompanyInfo(signal) {
         if (companyInfoCache) return companyInfoCache;
         const client = getClient();
-        if (!client) return {};
+        if (!client) throw Error('NOTICE_CLIENT_MISSING');
         const coopId = await getVisibleNoticeScopeCoopId();
-        const { data } = await client
+        const keys = ['company_name','orgName','chairman_name','ceoName','seal_url'];
+        if (!isPublicNoticeContext()) keys.push('election_seal_url');
+        const query = client
             .from('ref_company_info')
             .select('key,value')
-            .eq('coop_id', coopId);
+            .eq('coop_id', coopId)
+            .in('key', keys);
+        const { data, error } = await (signal ? query.abortSignal(signal) : query);
+        if (signal?.aborted || error || !Array.isArray(data)) throw Error('NOTICE_COMPANY_FAILED');
         const info = {};
-        if (Array.isArray(data)) {
-            data.forEach(row => {
-                if (row?.key) info[row.key] = row.value;
-            });
+        for (const row of data) {
+            if (keys.includes(row?.key)) info[row.key] = String(row.value ?? '').trim();
         }
         companyInfoCache = info;
         return info;
     }
 
-    async function loadSealUrl() {
-        if (sealUrlCache !== null) return sealUrlCache || '';
+    async function loadSealUrl(companyInfo) {
+        const sealPath = companyInfo.seal_url;
+        if (!sealPath || /^https:\/\//i.test(sealPath)) return sealPath || '';
+        if (sealUrlCache && Date.now() < sealExpiresAt) return sealUrlCache;
         const client = getClient();
-        if (!client || !client.storage) {
-            sealUrlCache = '';
-            return '';
-        }
+        if (!client?.storage) return '';
         try {
-            const companyInfo = await loadCompanyInfo();
-            const sealPath = String(companyInfo?.seal_url || '').trim();
-            if (!sealPath) {
-                sealUrlCache = '';
-                return '';
-            }
-            if (/^https:\/\//i.test(sealPath)) {
-                sealUrlCache = sealPath;
-                return sealUrlCache;
-            }
-            const { data } = await client.storage.from('attachments').createSignedUrl(sealPath, 3600);
-            sealUrlCache = data?.signedUrl || '';
+            const issued = Date.now();
+            const { data, error } = await client.storage.from('attachments').createSignedUrl(sealPath, 3600);
+            if (error || !data?.signedUrl) return '';
+            sealUrlCache = data.signedUrl;
+            sealExpiresAt = issued + 55 * 60 * 1000;
             return sealUrlCache;
         } catch (e) {
-            sealUrlCache = '';
             return '';
         }
     }
@@ -398,6 +394,10 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
         modalEl.addEventListener('shown.bs.modal', () => {
             modalEl.dataset.noticeShown = '1';
             if (dismissWhenShown) requestClose();
+            else if (modalEl.contains(selectedResult)) {
+                selectedResult.focus({ preventScroll:true });
+                selectedResult = null;
+            }
             else if (!modalEl.contains(document.activeElement)) modalEl.focus({preventScroll:true});
         });
 
@@ -413,6 +413,7 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
         });
         modalEl.addEventListener('hidden.bs.modal', () => {
             if (pending?.switching || activeDialog) return;
+            selectedResult = null;
             const target = returnFocus;
             returnFocus = null;
             if (target?.isConnected && !target.closest('[inert],[hidden]') && !document.querySelector('.modal.show, dialog[open]')) {
@@ -716,17 +717,37 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
         modalList.innerHTML = html;
     }
 
+    const noticeText = new WeakMap();
+    const searchText = value => String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+    function searchableBody(n) {
+        if (noticeText.has(n)) return noticeText.get(n);
+        let text = n.content || '';
+        if (n.category !== '공문' && hasNoticeHtml(text)) {
+            // Inert markup: searching should not request inline images or embedded pages.
+            const template = document.createElement('template');
+            template.innerHTML = text;
+            const fragment = template.content;
+            fragment.querySelectorAll('script,style,iframe,object,embed,link,meta').forEach(el => el.remove());
+            fragment.querySelectorAll('br,hr,p,div,li,blockquote,h1,h2,h3,h4,h5,h6,td,th,tr').forEach(el => {
+                el.before(' ');
+                el.after(' ');
+            });
+            text = fragment.textContent;
+        }
+        const result = searchText(text);
+        noticeText.set(n, result);
+        return result;
+    }
+
     function filterInModal() {
         const input = document.getElementById('modal-search-input');
         if (!input) return;
-        const keyword = input.value.toLowerCase().trim();
+        const keyword = searchText(input.value);
         const clear = document.getElementById('notice-search-clear');
         if (clear) clear.hidden = !input.value;
-        const filtered = cache.filter(n => {
-            const t = n.title ? n.title.toLowerCase() : '';
-            const c = n.content ? n.content.toLowerCase() : '';
-            return t.includes(keyword) || c.includes(keyword);
-        });
+        const filtered = keyword ? cache.filter(n =>
+            searchText(n.title).includes(keyword) || searchableBody(n).includes(keyword)
+        ) : cache;
         renderModalList(filtered);
     }
 
@@ -841,11 +862,16 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
 
     async function renderList(task) {
         ensureModals();
+        if (activeDialog?.element.id === 'noticeDetailModal' && selectedResult?.isConnected) {
+            return switchDialog(task,'noticeDetailModal','noticeSearchModal');
+        }
+        selectedResult = null;
         await fetchNotices(task.signal);
         if (task.signal.aborted) return;
         const input = document.getElementById('modal-search-input');
         if (input) input.value = '';
         filterInModal();
+        document.getElementById('modal-notice-list').parentElement.scrollTop = 0;
 
         await switchDialog(task,'noticeDetailModal','noticeSearchModal');
     }
@@ -860,7 +886,7 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
         const safeBody = escapeHtml(body).replace(/\n/g, '<br>');
         const dateLabel = formatKoreanDate(n.created_at);
 
-        const orgNameRaw = companyInfo?.orgName || companyInfo?.company_name || '협동조합';
+        const orgNameRaw = companyInfo?.company_name || companyInfo?.orgName || '협동조합';
         const chairmanRaw = companyInfo?.chairman_name || companyInfo?.ceoName || '';
         const orgName = escapeHtml(orgNameRaw);
         const chairman = chairmanRaw ? escapeHtml(chairmanRaw) : '';
@@ -928,9 +954,9 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
             contentHtml = refreshElectionSealInSnapshotHtml(contentHtml, electionSealUrl);
             contentHtml = flattenSnapshotDocumentHtml(contentHtml);
         } else if (n.category === '공문') {
-            const info = await loadCompanyInfo();
+            const info = await loadCompanyInfo(task.signal);
             if (task.signal.aborted) return;
-            const sealUrl = await loadSealUrl();
+            const sealUrl = await loadSealUrl(info);
             contentHtml = buildNoticeTemplateHtml(n, info, sealUrl);
         } else {
             contentHtml = getRenderedNoticeBodyHtml(n.content || '');
@@ -990,6 +1016,7 @@ Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
             normalizeNoticeDetailContent(contentEl, { preserveFixedLayout });
         }
 
+        selectedResult = task.trigger?.closest?.('#modal-notice-list [data-notice-id]') || null;
         await switchDialog(task,'noticeSearchModal','noticeDetailModal');
     }
 
