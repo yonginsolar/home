@@ -32,7 +32,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="dashboard" data-export="CoopApplicationNotice" src="shared/application_retention_notice.js?v=1.1.0" integrity="sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d" crossorigin="anonymous"></script>
   <script data-group="photos" data-export="CoopPublicImageIndex" src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
   <script data-group="photos" data-export="CoopParticipationImages" src="/shared/participation_image_display.js?v=20261012-2" integrity="sha384-BAhSAOuwT81zoUXrZQVqiEgLHCl625ndKclSPUIO9cKHaf9spvIsk1RgPz9Gb04S" crossorigin="anonymous"></script>
-  <script data-group="confirmation" data-export="MemberConfirmation" src="shared/member_confirmation.js?v=20261101-preparation-1" integrity="sha384-nJXE/bM/+Wzg3jFb0o9Y9fu2+Zu72iBYh2AdNuARSCUD0VvQVpT4OSzEUMVKXK3D" crossorigin="anonymous"></script>
+  <script data-group="confirmation" data-export="MemberConfirmation" src="shared/member_confirmation.js?v=cf-3f0f00f6ede08349a8d53d4f30d98ee7" integrity="sha384-ccg0oYkjjR4jwChUw0VeQ+8tUg7rnRIazRTMeWqdjf8u/ICEIISmXRvg4Sgusgma" crossorigin="anonymous"></script>
   <script data-group="badges" data-export="Badges" src="badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
   <script data-group="capital" data-export="CoopMemberCapital" src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
@@ -3330,10 +3330,11 @@ document.head.append(script);
 pending.set(name,task);
 return task;
 }
-return {load,async certificate(){
-  await Promise.all([load('certificateRequest'),(async()=>{
-    for(const name of ['certificateTemplate','certificateGenerator','certificatePreview']) await load(name);
-  })()]);
+async function certificateView(){
+  for(const name of ['certificateTemplate','certificateGenerator','certificatePreview']) await load(name);
+}
+return {load,certificateView,async certificate(){
+  await Promise.all([load('certificateRequest'),certificateView()]);
 }};
 })();
 let portalOfficialUi=null,portalOfficialRows=[],portalOfficialOwner='',portalOfficialTab='',portalOfficialRead=null;
@@ -11837,11 +11838,20 @@ const revision=portalDirectRevision;
 const target=curMem.id,authId=curAuth.id,memberId=curMem.member_id;
 const coopId=currentMemberCoopId || await getCurrentMemberCoopId();
 const current=()=>curMem?.id===target && curAuth?.id===authId && currentMemberCoopId===coopId;
-const active=()=>current()&&revision===portalDirectRevision&&!document.hidden;
-if(!active())return;
-try { await loadPortalModules('confirmation'); }
-catch { if(active())showModal('확인서 준비 기능을 불러오지 못했습니다. 다시 시도해 주세요.');return; }
-if(!active())return;
+const trigger=document.getElementById('memberConfirmationCertificateView');
+const active=()=>current()&&revision===portalDirectRevision&&!document.hidden&&!!trigger?.getClientRects().length;
+if(!active()||portalCertificateAssetIntent?.current())return;
+const intent={current:active};
+portalCertificateAssetIntent=intent;
+try {
+  await Promise.all([loadPortalModules('confirmation'),portalFeatureAssets.certificateView()]);
+  if(portalCertificateAssetIntent!==intent||!active())return;
+}catch {
+  if(portalCertificateAssetIntent===intent&&active())showModal('확인서 준비 기능을 불러오지 못했습니다. 다시 시도해 주세요.');
+  return;
+}finally{
+  if(portalCertificateAssetIntent===intent)portalCertificateAssetIntent=null;
+}
 await window.MemberConfirmation.open({client:_supabase,memberId,coopId,isCurrent:current,notify:showModal});
 }
 async function downloadCert(triggerElement = null, {checkOnly=false} = {}) {

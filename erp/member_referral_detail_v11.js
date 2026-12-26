@@ -50,20 +50,32 @@
      if(!live(x))return;
      const wait=getWaiting(x), editing=!!x.edit;
      form.hidden=!editing;
-     pressed.hidden=editing||!x.data||!!wait;
+     pressed.hidden=editing||!x.data||!!wait||!!x.stale;
      recover.hidden=!wait;recover.disabled=!!wait?.running||!!x.check;
      confirm.disabled=!editing||!x.edit.length&&!x.data?.multiple||!!wait||!!x.stale||
        x.edit.map(p=>p.id).sort().join()===x.data?.incoming.map(p=>p.id).sort().join();
-     keyword.disabled=!!wait;cancel.disabled=!!wait?.running;
-     get('find').disabled=!!wait||!!x.search||!keyword.value.trim();
+     keyword.disabled=!!wait||!!x.stale;cancel.disabled=!!wait?.running;
+     get('find').disabled=!!wait||!!x.stale||!!x.search||!keyword.value.trim();
+     next.disabled=!!wait||!!x.read;
      history.hidden=!x.data;
-     for(const child of [...results.children,...chosen.children])child.disabled=!!wait;
+     for(const child of [...results.children,...chosen.children])child.disabled=!!wait||!!x.stale;
    }
    const fill=(target,value,append=false)=>{
      if(!append)target.replaceChildren();
      if(!value.length&&!append)target.append(node('li','연결된 조합원이 없어요.','text-body-secondary'));
      for(const p of value)target.append(node('li',pair(p)+(p.approved===false?' · 승인 전':'')));
    };
+   function invalidate(x){
+     // An older page or an open history must not repaint the pre-save snapshot.
+     for(const key of ['read','history','search']){x[key]?.abort();x[key]=null;}
+     x.data=null;x.page=0;x.ids.clear();x.retryPage=false;x.stale=true;
+     next.hidden=true;history.hidden=true;historyList.hidden=true;readAgain.hidden=true;
+     history.setAttribute('aria-expanded','false');
+     for(const e of [get('incoming'),get('outgoing'),get('summary'),get('raw'),results,historyList])e.replaceChildren();
+   }
+   function reloadSaved(x){
+     invalidate(x);x.saved=true;endEdit(x);void load(x);
+   }
    function clear(){
      for(const c of [active?.read,active?.search,active?.history,active?.check])c?.abort();
      active=null;form.hidden=true;section.hidden=true;pressed.hidden=true;
@@ -82,7 +94,7 @@
      section.hidden=false;controls(x);void load(x);
    }
    async function load(x,append=false){
-     if(!live(x)||x.read)return;
+     if(!live(x)||x.read||(append&&(!x.data||getWaiting(x))))return;
      const work=x.read=new AbortController();const page=append?x.page+1:0;
      say('추천인 정보를 불러오고 있어요.');readAgain.hidden=true;next.disabled=true;
      try{
@@ -91,7 +103,7 @@
        if(!Number.isInteger(v.revision)||!Array.isArray(v.incoming)||!Array.isArray(v.outgoing)||
          !Number.isInteger(v.approved_count)||!Number.isInteger(v.outgoing_total))throw Error('invalid_read');
        if(!append){
-         x.data=v;x.stale=false;x.ids.clear();
+         x.data=v;x.stale=false;x.saved=false;x.ids.clear();
          fill(get('incoming'),v.incoming);
          get('raw').textContent=v.raw_name&&!v.incoming.length?'기존 입력: '+v.raw_name:'';
          const points=score(v.score_units);
@@ -103,7 +115,8 @@
        say('');
      }catch(e){if(live(x)&&x.read===work){
        if(denied(e)){clear();return;}
-       say('추천인 정보를 불러오지 못했어요.');readAgain.hidden=false;
+       x.retryPage=append;
+       say(x.saved?'추천인은 저장됐지만 최신 정보를 불러오지 못했어요.':'추천인 정보를 불러오지 못했어요.');readAgain.hidden=false;
      }}finally{if(x.read===work){x.read=null;if(live(x)){next.disabled=false;controls(x);}}}
    }
    function renderChosen(x){
@@ -129,11 +142,11 @@
    };
    cancel.onclick=()=>{const x=active;if(live(x)&&!getWaiting(x)?.running){endEdit(x,true);say('');}};
    keyword.oninput=()=>{
-     const x=active;if(!live(x))return;x.search?.abort();x.search=null;results.replaceChildren();controls(x);
+     const x=active;if(!live(x))return;x.search?.abort();x.search=null;results.replaceChildren();if(!getWaiting(x)&&!x.read&&!x.stale)say('');controls(x);
    };
    form.onsubmit=e=>{
      e.preventDefault();const x=active,term=keyword.value.trim();
-     if(!live(x)||!x.edit||!term||x.search||getWaiting(x))return;
+     if(!live(x)||!x.edit||!term||x.search||x.stale||getWaiting(x))return;
      const work=x.search=new AbortController();results.replaceChildren();say('검색하고 있어요.');controls(x);
      void rpc('search',x,{p_keyword:term},work).then(v=>{
        if(!live(x)||x.search!==work||keyword.value.trim()!==term)return;
@@ -159,18 +172,18 @@
        if(!['saved','unchanged'].includes(data.status))throw Error('unknown_save');
        setWaiting(x,null);
        if(data.status==='saved')onChanged?.(x.owner);
-       if(live(x)){endEdit(x,true);void load(x);}
+       if(live(active)&&slot(active)===slot(x))reloadSaved(active);
      }catch(e){
        const known=denied(e)||['PT409','22023'].includes(e?.code);
        setWaiting(x,known?null:{request});
        if(!live(x))return;
        if(denied(e)){clear();return;}
-       if(e?.code==='PT409'){x.stale=true;readAgain.hidden=false;say('다른 곳에서 연결이 바뀌었어요. 다시 확인해 주세요.');}
+       if(e?.code==='PT409'){invalidate(x);readAgain.hidden=false;say('다른 곳에서 연결이 바뀌었어요. 다시 확인해 주세요.');}
        else if(e?.code==='22023')say('선택한 조합원의 상태를 확인하고 다시 검색해 주세요.');
        else say('저장 결과를 확인해 주세요.');
      }finally{
        if(live(x))controls(x);
-       else if(active&&live(active)&&slot(active)===slot(x)){active.stale=true;readAgain.hidden=false;controls(active);}
+       else if(live(active)&&slot(active)===slot(x))controls(active);
      }
    };
    recover.onclick=async()=>{
@@ -180,13 +193,13 @@
      try{
        const v=await rpc('receipt',x,{p_request:p.request},work);
        if(!live(x)||x.check!==work)return;
-       if(v.status==='saved'){setWaiting(x,null);onChanged?.(x.owner);endEdit(x,true);void load(x);}
+       if(v.status==='saved'){setWaiting(x,null);onChanged?.(x.owner);reloadSaved(x);}
        else if(v.status==='not_found'){setWaiting(x,null);say('저장되지 않았어요. 선택을 확인해 주세요.');}
        else say('처리 중이에요. 잠시 뒤 다시 확인해 주세요.');
      }catch(e){if(live(x)){if(denied(e))clear();else say('결과를 확인하지 못했어요. 다시 확인해 주세요.');}}
      finally{if(x.check===work){x.check=null;controls(x);}}
    };
-   readAgain.onclick=()=>{const x=active;if(live(x)){if(x.stale)endEdit(x,false);void load(x);}};
+   readAgain.onclick=()=>{const x=active;if(live(x)){if(x.stale)endEdit(x,false);void load(x,x.retryPage);}};
    next.onclick=()=>{if(live(active))void load(active,true);};
    history.onclick=async()=>{
      const x=active;if(!live(x)||x.history)return;

@@ -1,4 +1,4 @@
-/* v1.3.0 — Recoverable preparation, canonical issuer/unknown-result receipt unchanged. */
+/* v1.3.1 — Drop the open certificate when output authorization is lost. */
 (function (root) {
   'use strict';
   let busy = false;
@@ -71,8 +71,17 @@
       preview=root.ContributionCertPreview.start({title:'조합원 확인서',isCurrent,onClose:()=>{
         if(run.phase==='preparation' && activeRun===run){activeRun=null;busy=false;}
       },authorize:async()=>{
-        const latest=await check();
-        if(issued && latest.revision!==issued.revision)throw new Error('MEMBERSHIP_CONTEXT_CHANGED');
+        try {
+          const latest=await check();
+          if(!issued || latest.revision!==issued.revision)throw new Error('MEMBERSHIP_CONTEXT_CHANGED');
+        }catch(error){
+          // The preview owns its rendered document, print frame and download data.
+          // Its close() is scoped to this instance even if another record was opened.
+          const show=preview.isCurrent();
+          preview.close();
+          if(show && isCurrent())notify?.(message(error));
+          throw error;
+        }
       }});
       run.preview=preview;
       let context=await preview.read(check);

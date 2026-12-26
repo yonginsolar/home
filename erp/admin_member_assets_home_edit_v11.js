@@ -37,7 +37,7 @@
     const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v163.js?v=cf-c4296523fa677fb6bccbc7365b87429a',document.baseURI).href,integrity:'sha384-IjxlBk2AoMcxxp4ZzzpVM1YG1EiuHvaz5S08ffI8YBKezpWb6Wk3GFX0owFp89aK'});
     const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v132.js?v=cf-fbc56c44225d26c05b4cfa3a2ebe70a7',document.baseURI).href,integrity:'sha384-PP52iHOoGqkdfNyvzTs0wHY+Rb5KsoWxShMm4qTeK2kE1QQ7MZFGlikBZZCpCPtC'});
     const badgeSuggestions=Object.freeze({src:new URL('admin_badge_suggestions_v100.js?v=1.0.0',document.baseURI).href,integrity:'sha384-D8Yb9XVh+9t1u8KSAbL+LLwrpV0O33GyP7m900fkHqxgMDQx/96eralOi3EQrXSI'});
-    const referralDetail=Object.freeze({src:new URL('member_referral_detail_v11.js?v=1.1.0',document.baseURI).href,integrity:'sha384-0U/J9MyKkzkbkoDKzddMSkA7u1iNNvwtzebwefjHIb3Lik97fr6/jtiaYXogNvOw'});
+    const referralDetail=Object.freeze({src:new URL('member_referral_detail_v11.js?v=cf-5fad39b837997b6c8eb21bd8bda9021d',document.baseURI).href,integrity:'sha384-O67PydDeMa6GART/Xx+T1tTyTXZkuYzQj+/nLLqJx0i+3jIN/n285Od3+XmjFMij'});
     const hcrecReferral=Object.freeze({src:new URL('member_referral_workspace_platform_v1.js?v=1',document.baseURI).href,
         integrity:'sha384-BhetA2I69sfd7iPb+osQo6k2X7FfBZaAlDq8b0bGxjQtKijJ8BnjXlW+axyprx1H'});
     const siteAssets = Object.freeze([
@@ -73,7 +73,7 @@
         Object.freeze({src:new URL("../shared/certificate_template_v1_4.js",document.baseURI).href,integrity:"sha384-DLwS+eif/ZQnZGWHRE/3nrMFdh95ueJFAFPKK0Jwmy4o6g9J0SAIfdiDoPtr4BE/",ready:()=>root.CoopCertificateTemplate?.version==='1.4.0'}),
         Object.freeze({src:new URL("../cert_generator_print_v2.js",document.baseURI).href,integrity:"sha384-gkrKKIJ/NAACYBWbUOsLowl64dTt5QROXuexTr8XQm3Dn5zEPtquOh9q004B2GNU",ready:()=>typeof root.generateContributionCert==='function'}),
         Object.freeze({src:new URL("../shared/contribution_cert_preview_v1_4_1.js?v=cf-d11e4e444943b10af7c7e99f69c51950",document.baseURI).href,integrity:"sha384-kXzxYLcaMCgMIkcATcWb1MRQ0vE6QGi71+bLX4u/7FBd8HzEOh3slO38uQXMmryg",ready:()=>typeof root.ContributionCertPreview?.start==='function'}),
-        Object.freeze({src:new URL("../shared/member_confirmation.js?v=20261101-preparation-1",document.baseURI).href,integrity:"sha384-nJXE/bM/+Wzg3jFb0o9Y9fu2+Zu72iBYh2AdNuARSCUD0VvQVpT4OSzEUMVKXK3D",ready:()=>typeof root.MemberConfirmation?.open==='function'})
+        Object.freeze({src:new URL("../shared/member_confirmation.js?v=cf-3f0f00f6ede08349a8d53d4f30d98ee7",document.baseURI).href,integrity:"sha384-ccg0oYkjjR4jwChUw0VeQ+8tUg7rnRIazRTMeWqdjf8u/ICEIISmXRvg4Sgusgma",ready:()=>typeof root.MemberConfirmation?.open==='function'})
     ]);
     const address = Object.freeze({src:'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'});
     const writeReceiptAsset = Object.freeze({src:new URL("../shared/erp_request_receipt_v1.js?v=cf-766776673f93edec9df1eb93ba021f78",document.baseURI).href,
