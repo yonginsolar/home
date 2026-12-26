@@ -1586,8 +1586,8 @@ function prepareStaffMail(){
  if(staffAsset)return staffAsset;
  staffAsset=new Promise(resolve=>{
   const s=document.createElement('script');
-  s.src='/erp/mypage_staff_mail_v1.js?v=cf-d04793d47bb9ea5709b2e424369d9e57';
-  s.integrity='sha384-ys8Br7xonXxB26XOp8kcAca7pgW1CxdeTX7xtJL4InLSqK4I1qybHjRq+eCvUkCi';s.crossOrigin='anonymous';
+  s.src='/erp/mypage_staff_mail_v1.js?v=cf-0a6a485e2b6ac045c68b25b3c5769762';
+  s.integrity='sha384-RWc+kPz3I/8OWmBaNOOO1+Ox6bFHcnqTyOKYD/Sou24qOVEIt01P3yW7XmmMXoPo';s.crossOrigin='anonymous';
   s.onload=()=>resolve(!!window.ERPStaffMail);
   s.onerror=()=>{s.remove();staffAsset=null;resolve(false);};
   document.head.appendChild(s);
@@ -1618,7 +1618,7 @@ function mountMyMail(initial,ready,isCurrent){
      retry.onclick=()=>{retry.disabled=true;mountMyMail(initial,prepareStaffMail(),isCurrent);};
      document.getElementById('staffMailRoot').replaceChildren(retry);return;
    }
-   window.ERPStaffMail.mount({owner,coop,emp,same,visible:myTelegramCurrent,send,
+   window.ERPStaffMail.mount({owner,coop,emp,actor:myInfo.auth_user_id,same,visible:myTelegramCurrent,send,
       read:()=>rpc('erp_employee_mail_self',{p_coop:coop}),
       save:args=>rpc('erp_employee_mail_save',args)},initial);
  });
@@ -1640,16 +1640,24 @@ document.getElementById('telegramConnectMeta').textContent='';
 document.getElementById('btnTelegramConnect').disabled=true;
 for(const id of ['btnTelegramTest','btnTelegramDisconnect','btnTelegramCopyLink','btnTelegramCopyStart'])document.getElementById(id).classList.add('hidden');
 const ready=prepareStaffMail();
+const mailStamp=window.ERPStaffMail?.snapshot();
+const mailCurrent=()=>isCurrent()&&(!mailStamp||mailStamp());
 try{
-const {data,error}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_my_notification_channels',{p_coop:myInfo.coop_id}).abortSignal(signal));
+const {data,error,status}=await mypageBoundedRequest(signal=>_supabase.rpc('erp_my_notification_channels',{p_coop:myInfo.coop_id}).abortSignal(signal));
+if(status===401||status===403||error?.code==='42501'){
+ if(!isCurrent())return false;
+ window.ERPStaffMail?.clear();
+ document.getElementById('staffMailRoot').replaceChildren();
+ throw Error('TELEGRAM_STATUS_UNAVAILABLE');
+}
 if(error||typeof data?.linked!=='boolean')throw Error('TELEGRAM_STATUS_UNAVAILABLE');
 if(!isCurrent())return false;
 renderMypageTelegramLinkStatus(data||{});
-mountMyMail(data.personal,ready,isCurrent);
+mountMyMail(data.personal,ready,mailCurrent);
 return true;
 }catch(error){
 if(!isCurrent())return false;
-mountMyMail(null,ready,isCurrent);
+mountMyMail(null,ready,mailCurrent);
 document.getElementById('telegramConnectStatusBadge').textContent='확인 실패';
 refresh.textContent='다시 불러오기';
 document.getElementById('telegramConnectHelpText').replaceChildren('연결 상태를 불러오지 못했습니다. ',refresh);
@@ -2213,7 +2221,6 @@ function renderMypageProfileFields(){
     document.getElementById("myMemberId").value = myInfo.member_id || ""; // [추가]
     document.getElementById("myPhone").value = myInfo.phone || "";
     document.getElementById("myEmail").value = myInfo.email || "";
-    window.ERPStaffMail?.profile(myInfo.email||"");
     document.getElementById("myAddress").value = myInfo.address || "";
     document.getElementById("myBank").value = myInfo.bank_name || "";
     document.getElementById("myAccount").value = myInfo.account_number || "";
@@ -2314,12 +2321,16 @@ async function readMyBasicFields(controller){
     if(reply.error||reply.data?.emp_id!==myInfo.emp_id||reply.data?.coop_id!==myInfo.coop_id)throw Error('PROFILE_UNAVAILABLE');
     return reply.data;
 }
-function profileFieldSame(x,y){return String(x??'')===String(y??'');}
-const contactKey=row=>JSON.stringify([row.contact_name,row.relation,row.phone??'']);
+function profileFieldSame(x,y,key){
+    if(key==='phone')return ERPNumberInput.phone(x)===ERPNumberInput.phone(y);
+    return String(x??'')===String(y??'');
+}
+const contactKey=row=>JSON.stringify([row.contact_name,row.relation,ERPNumberInput.phone(row.phone)]);
 const contactId=row=>String(row.id);
 function mypageEditorControls(){
     const frozen=mypageInfoBusy||!!mypageInfoCheck;
-    for(const id of [...Object.keys(mypageInfoKeys),'btnAddEm','btnAddrSearch','btnCancelInfo']){
+    document.getElementById('btnCancelInfo').disabled=mypageInfoBusy;
+    for(const id of [...Object.keys(mypageInfoKeys),'btnAddEm','btnAddrSearch']){
         document.getElementById(id).disabled=frozen;
     }
     for(const node of document.querySelectorAll('#emergencyListBody button,#emergencyListBody input'))node.disabled=frozen;
@@ -2332,7 +2343,12 @@ function finishProfileEditing(){
     for(const id of [...Object.keys(mypageInfoKeys),'emergencyListBody'])window.ErpWorkspaceResume?.checkpoint(document.getElementById(id));
 }
 function toggleEditMode(edit,committed=false){
-    if(!mypageEditorOwner()||mypageInfoBusy||mypageInfoCheck||mypageProfileRestoring)return;
+    if(!mypageEditorOwner()||mypageInfoBusy||mypageProfileRestoring)return;
+    if(mypageInfoCheck){
+        if(edit||committed)return;
+        // Leave an uncertain write by reloading both sources, never by replaying it.
+        mypageInfoCheck=null;
+    }
     if(edit&&(document.getElementById('btnEditInfo').disabled||isMypageProfileEditing()))return;
     ++mypageInfoVersion;mypageInfoStatus();
     for(const id of Object.keys(mypageInfoKeys)){
@@ -2361,16 +2377,17 @@ function profileChanges(){
     const fields={};
     for(const [id,key] of Object.entries(mypageInfoKeys)){
         const value=document.getElementById(id).value;
-        if(!profileFieldSame(value,myInfo[key]))fields[key]=key==='member_id'&&!value?null:value;
+        if(!profileFieldSame(value,myInfo[key],key))fields[key]=key==='member_id'&&!value?null:value;
     }
     const kept=new Set(tempEmergencyList.filter(r=>r.id!=null).map(contactId));
     return {fields,add:tempEmergencyList.filter(r=>r.id==null),remove:mypageContactBase.filter(r=>!kept.has(contactId(r)))};
 }
 function acceptProfileStep(step,rows){
     if(step.type==='fields'){
-        if(rows.length!==1||!Object.keys(step.fields).every(k=>profileFieldSame(step.fields[k],rows[0][k])))return false;
+        if(rows.length!==1||!Object.keys(step.fields).every(k=>profileFieldSame(step.fields[k],rows[0][k],k)))return false;
         Object.assign(myInfo,rows[0]);
         renderMypageProfileFields();
+        window.ERPStaffMail?.profile(myInfo.email||"");
         window.ErpRuntimeGuard.rememberEmployee(myInfo);
     }else if(step.type==='add'){
         const unused=rows.filter(r=>r.id!=null&&!step.before.has(contactId(r)));
@@ -2435,12 +2452,12 @@ async function persistMyInfo(owner,version){
                 if(compare.has('bank_name')||compare.has('account_number')){
                     compare.add('bank_name');compare.add('account_number');
                 }
-                if([...compare].some(k=>!profileFieldSame(employee[k],myInfo[k])&&
-                    !(k in fields&&profileFieldSame(employee[k],fields[k])))){
+                if([...compare].some(k=>!profileFieldSame(employee[k],myInfo[k],k)&&
+                    !(k in fields&&profileFieldSame(employee[k],fields[k],k)))){
                     mypageInfoStatus('수정한 항목의 저장값이 변경됐습니다. 입력은 남겨 두었습니다. 취소 후 최신값을 확인해 주세요.');
                     return;
                 }
-                for(const key of keys)if(profileFieldSame(employee[key],fields[key])){
+                for(const key of keys)if(profileFieldSame(employee[key],fields[key],key)){
                     myInfo[key]=employee[key];delete fields[key];
                 }
                 if(Object.keys(fields).length)steps.push({type:'fields',fields});
@@ -2486,7 +2503,7 @@ async function persistMyInfo(owner,version){
     }finally{
         if(current()){
             mypageInfoBusy=false;
-            if(mypageInfoCheck)mypageInfoStatus('저장 여부가 확인되지 않았습니다. 저장 결과 확인을 눌러 주세요.');
+            if(mypageInfoCheck)mypageInfoStatus('저장 결과를 확인하거나 취소하고 최신 정보를 다시 불러오세요.');
             mypageEditorControls();
             if(saved){
                 toggleEditMode(false,true);
@@ -2527,7 +2544,7 @@ async function loadEmergencyList(isCurrent=()=>true){
     try{
         const [contacts,employee]=await Promise.all([readMyContacts(controller),mypageProfileRestoring?readMyBasicFields():null]);
         if(!active())return false;
-        if(employee){Object.assign(myInfo,employee);renderMypageProfileFields();}
+        if(employee){Object.assign(myInfo,employee);renderMypageProfileFields();window.ERPStaffMail?.profile(myInfo.email||"");}
         mypageProfileRestoring=false;
         mypageContactBase=contacts;tempEmergencyList=contacts.slice();
         renderEmergencyTable();button.disabled=false;

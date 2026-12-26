@@ -1,8 +1,9 @@
 // Loaded only with the existing "내 정보 · 알림 설정" tab.
 (function(root){
  'use strict';
- let view;
+ let view,version=0;
  function clear(){
+   version++;
    view?.drop();
    view=null;
  }
@@ -10,7 +11,7 @@
    const host=document.getElementById('staffMailRoot');
    if(!host||!ctx.same())return;
    if(view?.owner===ctx.owner){
-     if(initial)view.update(initial);
+     view.update(initial);
      return;
    }
    clear();
@@ -61,13 +62,17 @@
      btn.textContent=reload?'다시 불러오기':custom&&dirty()?challenge?'인증하고 저장':'인증번호 받기':'저장';
      btn.disabled=busy||(!reload&&(!dirty()||(profile&&!data?.profile)));
    }
+   function markUnavailable(msg){
+     get('Saved').textContent='';get('Badge').textContent='확인 실패';get('Badge').className='badge bg-secondary';
+     status(msg||'수신 설정을 불러오지 못했습니다.',true);
+   }
    function fail(msg){
      data=null;reload=true;reset();email.value='';
-     get('Saved').textContent='';get('Badge').textContent='확인 실패';get('Badge').className='badge bg-secondary';
-     status(msg||'수신 설정을 불러오지 못했습니다.',true);paint();
+     markUnavailable(msg);paint();
    }
+   const owned=v=>v&&v.emp===ctx.emp&&v.coop===ctx.coop&&(!ctx.actor||v.owner===ctx.actor);
    function show(value){
-     if(!value||value.emp!==ctx.emp||value.coop!==ctx.coop||!['profile','custom','off'].includes(value.mode)
+     if(!owned(value)||!['profile','custom','off'].includes(value.mode)
         ||typeof value.profile!=='string'||typeof value.custom!=='string')return fail();
      data=value;reload=false;reset();mode.value=data.mode;email.value=data.custom;
      const dest=data.mode==='custom'?data.custom:data.mode==='profile'?data.profile:'';
@@ -86,7 +91,7 @@
      if(!asking&&!reload&&challenge&&!/^\d{6}$/.test(code.value)){
        status('인증번호 6자리를 입력해 주세요.',true);code.focus();return;
      }
-     busy=true;paint();status(reload?'불러오는 중입니다.':asking?'인증번호를 보내는 중입니다.':'저장 중입니다.');
+     version++;busy=true;paint();status(reload?'불러오는 중입니다.':asking?'인증번호를 보내는 중입니다.':'저장 중입니다.');
      try{
        if(reload){const v=await ctx.read();if(same())show(v);return;}
        if(asking){
@@ -114,7 +119,7 @@
        if(reload||e?.code==='42501'||e?.status===403||e?.status===401)fail();
        else status(asking?'메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.':'저장 결과를 확인하지 못했습니다. 다시 저장해 주세요.',true);
      }finally{
-       busy=false;
+       busy=false;if(same())version++;
        if(same()){paint();if(challenge&&!reload&&ctx.visible())code.focus();}
      }
    }
@@ -122,9 +127,16 @@
    btn.onclick=()=>run();again.onclick=()=>run(true);
    email.onkeydown=code.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();btn.click();}};
    view={owner:ctx.owner,drop(){dead=true;data=null;challenge=null;email.value=code.value='';node.remove();},
-     update(v){if(!busy&&!dirty())show(v);},
-     profile(v){if(!busy&&data&&typeof v==='string'){data.profile=v;if(!dirty())show(data);else paint();}}};
+     update(v){
+       if(busy)return;
+       if(!dirty()||(v&&!owned(v)))return show(v);
+       if(!v)markUnavailable();
+     },
+     profile(v){if(!busy&&data&&typeof v==='string'&&data.profile!==v){version++;data.profile=v;if(!dirty())show(data);else paint();}}};
    show(initial);
  }
- root.ERPStaffMail=Object.freeze({mount,clear,profile(v){view?.profile(v);}});
+ root.ERPStaffMail=Object.freeze({mount,clear,profile(v){view?.profile(v);},
+   // A Telegram refresh shares the read, not the lifetime of a mail operation.
+   snapshot(){const start=version;return ()=>version===start;}
+ });
 })(window);
