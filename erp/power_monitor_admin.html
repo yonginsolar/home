@@ -139,6 +139,7 @@
     .vendor-contact-memo { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; border: 1px solid var(--solar-line); border-radius: 12px; padding: 12px; margin-top: 12px; }
     .hidden { display: none !important; }
     .saving-shield { pointer-events: none; opacity: .64; }
+    .monitor-awaiting-refresh > :not(.hero-card):not(#statusArea) { display: none !important; }
     .mobile-plant-list { display: none; }
     @media (max-width: 767px) {
       .page-shell { width: min(100% - 20px, 1440px); margin-top: 10px; }
@@ -512,6 +513,9 @@
     let plantPhotoPreviewObjectUrl = '';
     let vendorContacts = [];
     let vendorContactsError = '';
+    let vendorRead = null;
+    let vendorEdit = null;
+    let savedScopeToReload = '';
     let vendorContactModal = null;
     let editingVendorContactId = null;
     let editingVendorDashboardId = null;
@@ -567,6 +571,26 @@
       const [auth, result] = await Promise.all([_supabase.auth.getUser(), _supabase.rpc('platform_get_context')]);
       if (auth.error || result.error) throw auth.error || result.error;
       return auth.data?.user?.id === owner.userId && result.data?.is_platform_admin === true;
+    }
+
+    function invalidateMonitorOwner() {
+      cancelPlantEditorRead();
+      monitorReadOwner = {userId:null, revision:monitorReadOwner.revision + 1};
+      monitorReadSequence++;
+      clearTimeout(autoRefreshTimer);
+      monitorData=null; vendorContacts=[]; vendorEdit=null; vendorRead=null;
+      plantImport?.pause();
+      document.querySelector('.page-shell').hidden=true;
+      document.getElementById('vendorContactsContent').replaceChildren();
+      document.getElementById('vendorContactForm').reset();
+      plantInfoModal?.hide();vendorContactModal?.hide();
+    }
+
+    function reloadSavedScope(scope, message) {
+      savedScopeToReload = scope;
+      clearTimeout(autoRefreshTimer);
+      document.querySelector('.page-shell').classList.add('monitor-awaiting-refresh');
+      setStatus(message, 'alert-warning');
     }
 
     function escapeHtml(value) {
@@ -661,7 +685,7 @@
         return `<option value="${escapeHtml(scope.key)}">${escapeHtml(scope.label + suffix)}</option>`;
       }).join('');
       select.value = monitorData?.selected_scope_key || currentScopeKey;
-      if (!select.value && scopes[0]) select.value = scopes[0].key;
+      // Never label one dashboard with another scope after a failed switch.
     }
 
     function hasMonitorReading(plant, field) {
@@ -727,29 +751,21 @@
     async function readVendorContacts(dashboardId) {
       if (!dashboardId) return { rows:[], message:'' };
       try {
-        const { data, error } = await _supabase
+        const query = _supabase
           .from('power_monitor_vendor_contacts')
           .select('id,dashboard_id,provider_key,company_name,contact_name,job_title,phone,handover_memo,updated_at')
           .eq('dashboard_id', dashboardId)
           .is('deleted_at', null)
           .order('provider_key')
           .order('contact_name');
-        if (error) throw error;
-        return { rows:Array.isArray(data) ? data : [], message:'' };
+        const { data, error } = await (typeof query.retry==='function'?query.retry(false):query);
+        if (error || !Array.isArray(data) || data.some(row=>String(row.dashboard_id)!==String(dashboardId))) {
+          throw error || new Error('CONTACT_READ_FAILED');
+        }
+        return {rows:data, message:''};
       } catch (_) {
         return { rows:[], message:'담당자 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.' };
       }
-    }
-
-    async function loadVendorContacts(dashboardId) {
-      const owner = { ...monitorReadOwner };
-      const result = await readVendorContacts(dashboardId);
-      if (String(monitorData?.dashboard?.id || '') !== String(dashboardId)
-        || owner.revision !== monitorReadOwner.revision || window.frameElement?.hidden) return;
-      if (!await monitorReadAuthorized(owner) || owner.revision !== monitorReadOwner.revision
-        || String(monitorData?.dashboard?.id || '') !== String(dashboardId) || window.frameElement?.hidden) return;
-      vendorContacts = result.rows;
-      vendorContactsError = result.message;
     }
 
     function renderVendorContacts() {
@@ -757,7 +773,7 @@
       const panel = document.getElementById('monitorVendorSettings');
       const content = document.getElementById('vendorContactsContent');
       panel.classList.toggle('hidden', !dashboard);
-      if (!dashboard) return;
+      if (!dashboard) { content.replaceChildren(); return; }
       if (vendorContactsError) {
         content.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(vendorContactsError)}</div>`;
         return;
@@ -794,11 +810,12 @@
 
     function openVendorContactEditor(contactId = null) {
       const dashboardId = String(monitorData?.dashboard?.id || '');
-      if (!dashboardId) return;
+      if (!dashboardId || isSavingVendorContact || vendorRead || savedScopeToReload) return;
       const contact = contactId ? vendorContacts.find((item) => String(item.id) === String(contactId)) : null;
       if (contactId && !contact) return;
       editingVendorContactId = contact?.id || null;
       editingVendorDashboardId = dashboardId;
+      vendorEdit = {owner:monitorReadOwner, id:contact?.id || crypto.randomUUID(), revision:contact?.updated_at};
       document.getElementById('vendorContactModalTitle').textContent = contact ? '업체 담당자 수정' : '업체 담당자 추가';
       document.getElementById('vendorProvider').value = contact?.provider_key || 'nrems';
       document.getElementById('vendorCompany').value = contact?.company_name || '';
@@ -814,7 +831,8 @@
       event.preventDefault();
       if (isSavingVendorContact) return;
       const dashboardId = editingVendorDashboardId;
-      if (!dashboardId || String(monitorData?.dashboard?.id || '') !== dashboardId) {
+      const edit=vendorEdit;
+      if (!dashboardId || edit?.owner!==monitorReadOwner || savedScopeToReload || String(monitorData?.dashboard?.id || '') !== dashboardId) {
         setVendorContactStatus('관리 대상이 변경되었습니다. 화면을 다시 불러와주세요.', 'alert-warning');
         return;
       }
@@ -837,25 +855,39 @@
       button.disabled = true;
       setVendorContactStatus('담당자 정보를 저장하고 있습니다.', 'alert-info');
       const payload = { provider_key: providerKey, company_name: companyName, contact_name: contactName, job_title: jobTitle, phone, handover_memo: handoverMemo };
+      const form=document.getElementById('vendorContactForm');
+      const updating=!!editingVendorContactId;
+      form.inert=true;
       let didSave = false;
       try {
-        const query = editingVendorContactId
-          ? _supabase.from('power_monitor_vendor_contacts').update(payload).eq('id', editingVendorContactId).eq('dashboard_id', dashboardId).is('deleted_at', null)
-          : _supabase.from('power_monitor_vendor_contacts').insert({ ...payload, dashboard_id: dashboardId });
-        const { data, error } = await query.select('id').single();
-        if (error || !data?.id) throw new Error('CONTACT_SAVE_FAILED');
+        if(updating && !edit.revision)throw new Error('CONTACT_REVISION_REQUIRED');
+        const table = _supabase.from('power_monitor_vendor_contacts');
+        const query = updating
+          ? table.update(payload).eq('id',edit.id).eq('dashboard_id',dashboardId).eq('updated_at',edit.revision).is('deleted_at',null)
+          : table.insert({ ...payload, dashboard_id:dashboardId, id:edit.id });
+        const {data,error}=await query.select('id');
+        if(edit.owner!==monitorReadOwner)return;
+        if(error?.code==='42501'){invalidateMonitorOwner();return;}
+        if((!updating && error?.code==='23505') || (updating && !error && data?.length===0)){
+          setVendorContactStatus(updating?'담당자가 변경되거나 삭제됐습니다. 창을 닫고 새로고침해 주세요.':'이미 접수된 저장 요청입니다. 창을 닫고 새로고침해 주세요.', 'alert-warning');
+          return;
+        }
+        if(error || data?.length!==1 || data[0]?.id!==edit.id)throw new Error('CONTACT_SAVE_FAILED');
         didSave = true;
+        form.inert=false;
         vendorContactModal.hide();
-        await loadVendorContacts(dashboardId);
-        renderVendorContacts();
-        setStatus(vendorContactsError
+        const refreshed=await loadVisibleContacts();
+        if(edit.owner!==monitorReadOwner)return;
+        setStatus(!refreshed
           ? '담당자는 저장했지만 목록을 다시 불러오지 못했습니다. 새로고침해 확인해주세요.'
           : isDirty ? '담당자를 저장했습니다. 모니터 연결 설정의 미저장 변경사항도 확인해주세요.' : '업체 담당자 정보를 저장했습니다.',
-        vendorContactsError ? 'alert-warning' : 'alert-success');
+        !refreshed ? 'alert-warning' : 'alert-success');
       } catch (_) {
+        if(edit.owner!==monitorReadOwner)return;
         if (didSave) setStatus('담당자는 저장했지만 목록을 확인하지 못했습니다. 새로고침해 확인해주세요.', 'alert-warning');
-        else setVendorContactStatus('저장하지 못했습니다. 입력값과 관리자 권한을 확인한 뒤 다시 시도해주세요.', 'alert-danger');
+        else setVendorContactStatus('저장 결과를 확인하지 못했습니다. 입력값과 권한을 확인한 뒤 다시 시도해 주세요.', 'alert-danger');
       } finally {
+        form.inert=false;
         isSavingVendorContact = false;
         button.disabled = false;
       }
@@ -864,23 +896,36 @@
     async function deleteVendorContact(contactId) {
       const dashboardId = String(monitorData?.dashboard?.id || '');
       const contact = vendorContacts.find((item) => String(item.id) === String(contactId));
-      if (!dashboardId || !contact || isSavingVendorContact) return;
+      const owner=monitorReadOwner, dashboard=monitorData?.dashboard;
+      if (!dashboardId || !contact || isSavingVendorContact || savedScopeToReload || vendorRead) return;
       if (!(await window.CoopDialog.confirm(`${contact.company_name} · ${contact.contact_name} 담당자와 인수인계 메모를 목록에서 삭제할까요?`))) return;
+      if(owner!==monitorReadOwner || dashboard!==monitorData?.dashboard || isSavingVendorContact || !vendorContacts.includes(contact) || window.frameElement?.hidden)return;
       isSavingVendorContact = true;
       let didUpdate = false;
       try {
-        const { error } = await _supabase.from('power_monitor_vendor_contacts')
+        if(!contact.updated_at)throw new Error('CONTACT_REVISION_REQUIRED');
+        const {data,error} = await _supabase.from('power_monitor_vendor_contacts')
           .update({ deleted_at: new Date().toISOString() })
           .eq('id', contactId)
           .eq('dashboard_id', dashboardId)
-          .is('deleted_at', null);
-        if (error) throw error;
+          .eq('updated_at',contact.updated_at)
+          .is('deleted_at', null).select('id');
+        if(owner!==monitorReadOwner)return;
+        if(error?.code==='42501'){invalidateMonitorOwner();return;}
+        if(error || !Array.isArray(data))throw error || new Error('CONTACT_DELETE_FAILED');
+        if(data.length===0){
+          await loadVisibleContacts();
+          if(owner===monitorReadOwner)setStatus('담당자가 변경되거나 삭제되어 이전 정보로 삭제하지 않았습니다. 목록을 확인해 주세요.','alert-warning');
+          return;
+        }
+        if(data.length!==1 || data[0].id!==contact.id)throw new Error('CONTACT_DELETE_FAILED');
         didUpdate = true;
-        await loadVendorContacts(dashboardId);
-        if (vendorContactsError || vendorContacts.some((item) => String(item.id) === String(contactId))) throw new Error('CONTACT_DELETE_UNCONFIRMED');
-        renderVendorContacts();
+        const refreshed=await loadVisibleContacts();
+        if(owner!==monitorReadOwner)return;
+        if (!refreshed || vendorContacts.some((item) => String(item.id) === String(contactId))) throw new Error('CONTACT_DELETE_UNCONFIRMED');
         setStatus(isDirty ? '담당자를 삭제했습니다. 모니터 연결 설정의 미저장 변경사항도 확인해주세요.' : '업체 담당자를 삭제했습니다.', 'alert-success');
       } catch (_) {
+        if(owner!==monitorReadOwner)return;
         setStatus(didUpdate ? '삭제 요청은 처리됐지만 결과를 확인하지 못했습니다. 새로고침해 확인해주세요.' : '담당자를 삭제하지 못했습니다. 잠시 후 다시 시도해주세요.', didUpdate ? 'alert-warning' : 'alert-danger');
       } finally {
         isSavingVendorContact = false;
@@ -1432,8 +1477,10 @@
         plantBaseline=null;
         document.getElementById('plantInfoModal').addEventListener('hidden.bs.modal', () => {
           if(sameOwner())askPhoto();
-          if (owner===monitorReadOwner && scope===currentScopeKey && view===plantView) void loadData(scope).then(() => {
-            if (owner===monitorReadOwner && scope===currentScopeKey && view===plantView) setStatus(data?.created
+          if (owner===monitorReadOwner && scope===currentScopeKey && view===plantView) void loadData(scope).then(refreshed => {
+            if (owner!==monitorReadOwner || scope!==currentScopeKey || view!==plantView)return;
+            if(!refreshed)return reloadSavedScope(scope,'기본정보는 저장됐지만 최신 목록을 불러오지 못했습니다. 새로고침해 주세요.');
+            setStatus(data?.created
               ? '발전소 기본정보를 등록했습니다.' : '발전소 기본정보를 수정했습니다.', 'alert-success');
           });
         }, {once:true});
@@ -1508,16 +1555,23 @@
         if (!isCurrent()) return;
         if (error) throw error;
         const next = data || {};
+        if (!Array.isArray(next.scopes) || (scopeKey && next.selected_scope_key !== scopeKey)) {
+          throw new Error('관리 대상을 확인할 수 없습니다. 새로고침해 주세요.');
+        }
         if (!silent && Array.isArray(next.scopes) && window.CoopPlatformExpoVisibility) {
           const scopes = await window.CoopPlatformExpoVisibility.visible(next.scopes, true);
           if (!isCurrent()) return;
           next.scopes = scopes;
         }
+        if (!silent && (next.scopes.length || next.dashboard || next.selected_scope_key)
+          && !next.scopes.some(scope => scope.key === next.selected_scope_key)) {
+          throw new Error('관리 대상을 확인할 수 없습니다. 새로고침해 주세요.');
+        }
         const contacts = silent || plantView!=='monitor' ? {rows:[],message:''} : await readVendorContacts(String(next.dashboard?.id || ''));
         if (!isCurrent()) return;
         if (!await monitorReadAuthorized(owner)) {
           if (isCurrent()) {
-            document.querySelector('.page-shell').hidden = true;
+            invalidateMonitorOwner();
           }
           return;
         }
@@ -1527,17 +1581,22 @@
             || String(next.selected_scope_key || scopeKey) !== String(currentScopeKey)) return;
           renderMonitorValues(next);
         } else {
+          vendorRead=null;
+          document.getElementById('addVendorContactButton').disabled=false;
           monitorData = next;
           currentScopeKey = next.selected_scope_key || scopeKey;
           vendorContacts = contacts.rows;
           vendorContactsError = contacts.message;
           renderAll();
+          savedScopeToReload='';
+          document.querySelector('.page-shell').classList.remove('monitor-awaiting-refresh');
           setStatus('');
         }
         scheduleMonitorRead(Number(next.dashboard?.refresh_seconds));
+        return true;
       } catch (error) {
         if (!isCurrent()) return;
-        if (error?.code === '42501') document.querySelector('.page-shell').hidden = true;
+        if (error?.code === '42501') {invalidateMonitorOwner();return;}
         setStatus(`불러오지 못했습니다: ${errorMessage(error)}`, 'alert-danger');
       }
     }
@@ -1570,7 +1629,7 @@
 
     async function saveSettings() {
       const model = monitorData, dashboard = model?.dashboard, owner = monitorReadOwner;
-      if (!dashboard || isLoading || visibilityPending) return;
+      if (!dashboard || isLoading || visibilityPending || isSavingVendorContact || savedScopeToReload) return;
       const sent = readSettingsDraft();
       settingsSavePending = isDirty;
       isLoading = true;
@@ -1598,8 +1657,12 @@
         checkpointSettings();
         isLoading = false;
         document.body.classList.remove('saving-shield');
-        await loadData(data?.scope_key || currentScopeKey);
-        if (owner === monitorReadOwner && !isDirty) setStatus('발전소 모니터링 설정을 저장했습니다.', 'alert-success');
+        const targetScope=data?.scope_key || currentScopeKey;
+        const refreshed=await loadData(targetScope);
+        if(owner!==monitorReadOwner || isDirty)return;
+        if(!refreshed)reloadSavedScope(targetScope,'설정은 저장됐지만 최신 정보를 불러오지 못했습니다. 새로고침해 주세요.');
+        else if(vendorContactsError)setStatus('설정은 저장됐지만 담당자 목록을 불러오지 못했습니다. 새로고침해 주세요.','alert-warning');
+        else setStatus('발전소 모니터링 설정을 저장했습니다.', 'alert-success');
       } catch (error) {
         if (owner !== monitorReadOwner) return;
         console.error('[power-monitor-admin] save failed', error);
@@ -1629,13 +1692,48 @@
         b.setAttribute('aria-pressed',String(on));b.classList.toggle('btn-success',on);b.classList.toggle('btn-outline-success',!on);});
       if(plantView==='plants')plantImport?.sync();else plantImport?.pause();
     }
-    async function loadVisibleContacts(){
+    function loadVisibleContacts(){
       const dashboard=monitorData?.dashboard, owner=monitorReadOwner;
-      if(!dashboard)return;
-      const contacts=await readVendorContacts(dashboard.id);
-      if(plantView!=='monitor'||dashboard!==monitorData?.dashboard||owner!==monitorReadOwner||!await monitorReadAuthorized(owner))return;
-      if(plantView!=='monitor'||dashboard!==monitorData?.dashboard||owner!==monitorReadOwner||window.frameElement?.hidden)return;
-      vendorContacts=contacts.rows;vendorContactsError=contacts.message;renderVendorContacts();
+      if(!dashboard || plantView!=='monitor' || savedScopeToReload)return;
+      if(vendorRead?.dashboard===dashboard)return vendorRead.promise;
+      const ticket=vendorRead={dashboard};
+      const current=()=>vendorRead===ticket && dashboard===monitorData?.dashboard && owner===monitorReadOwner;
+      const visible=()=>current() && plantView==='monitor' && !window.frameElement?.hidden;
+      const add=document.getElementById('addVendorContactButton');
+      const content=document.getElementById('vendorContactsContent');
+      vendorContacts=[]; vendorContactsError='';
+      add.disabled=true;
+      content.textContent='담당자 정보를 불러오는 중입니다.';
+      ticket.promise=(async()=>{
+        try {
+          const result=await readVendorContacts(dashboard.id);
+          if(!visible())return;
+          if(result.message){
+            vendorContactsError=result.message;
+            return false;
+          }
+          if(!await monitorReadAuthorized(owner)){
+            if(current())invalidateMonitorOwner();
+            return;
+          }
+          if(!visible())return;
+          vendorContacts=result.rows;
+          vendorContactsError=result.message;
+        } catch(error) {
+          if(!current())return;
+          if(error?.code==='42501'){invalidateMonitorOwner();return;}
+          vendorContactsError='담당자 정보를 확인하지 못했습니다. 새로고침해 주세요.';
+        } finally {
+          if(current()){
+            vendorRead=null;
+            add.disabled=false;
+            if(plantView!=='monitor'||window.frameElement?.hidden)vendorContactsError='담당자 정보를 다시 확인해 주세요.';
+            renderVendorContacts();
+          }
+        }
+        return !vendorContactsError && dashboard===monitorData?.dashboard && owner===monitorReadOwner;
+      })();
+      return ticket.promise;
     }
     async function initPage() {
       try {
@@ -1661,14 +1759,7 @@
         monitorReadOwner = { userId:userData.user.id, revision:monitorReadOwner.revision + 1 };
         _supabase.auth.onAuthStateChange((event, session) => {
           if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id !== monitorReadOwner.userId)) {
-            cancelPlantEditorRead();
-            monitorReadOwner = { userId:null, revision:monitorReadOwner.revision + 1 };
-            monitorReadSequence++;
-            clearTimeout(autoRefreshTimer);
-            monitorData = null; vendorContacts = [];
-            plantImport?.pause();
-            plantInfoModal?.hide();vendorContactModal?.hide();
-            document.querySelector('.page-shell').hidden = true;
+            invalidateMonitorOwner();
           }
         });
         await loadData('');
@@ -1707,19 +1798,25 @@
       plantImport = window.PowerMonitorImport?.create({client:_supabase,tenant:false,dialog:document.getElementById('plantImportDialog'),
         button:document.getElementById('openPlantImport'),getContext:plantImportContext,
         refresh:async (result,op)=>{
-          await loadData(currentScopeKey);
-          if(plantImportContext().accessible && plantImportContext().key===op.key)
+          const refreshed=await loadData(currentScopeKey);
+          if(plantImportContext().accessible && plantImportContext().key===op.key){
+            if(!refreshed)return reloadSavedScope(currentScopeKey,'처리 후 최신 목록을 불러오지 못했습니다. 새로고침해 주세요.');
             setStatus(result.created || result.linked ? `새 발전소 ${result.created}곳 등록 · 기존 발전소 ${result.linked}곳 연결`
               : '이미 연결된 발전소는 그대로 두었습니다.','alert-success');
+          }
         }});
       applyPlantView();
       const plantInfoModalElement = document.getElementById('plantInfoModal');
       plantInfoModal = bootstrap.Modal.getOrCreateInstance(plantInfoModalElement);
       const vendorContactModalElement = document.getElementById('vendorContactModal');
+      vendorContactModalElement.addEventListener('hide.bs.modal',event=>{
+        if(isSavingVendorContact && vendorEdit && document.getElementById('vendorContactForm').inert)event.preventDefault();
+      });
       vendorContactModal = bootstrap.Modal.getOrCreateInstance(vendorContactModalElement);
       document.getElementById('addVendorContactButton').addEventListener('click', () => openVendorContactEditor());
       document.getElementById('vendorContactForm').addEventListener('submit', saveVendorContact);
       vendorContactModalElement.addEventListener('hidden.bs.modal', () => {
+        vendorEdit = null;
         editingVendorContactId = null;
         editingVendorDashboardId = null;
         const form=document.getElementById('vendorContactForm');
@@ -1765,18 +1862,20 @@
       });
       plantInfoModalElement.addEventListener('hide.bs.modal',cancelPlantEditorRead);
       document.getElementById('scopeSelect').addEventListener('change', async (event) => {
-        if(visibilityPending){event.target.value=currentScopeKey;return;}
+        const requestedScope = event.target.value;
+        event.target.value = currentScopeKey;
+        if(visibilityPending || isSavingVendorContact || (isLoading && !monitorReadPending) || requestedScope === currentScopeKey)return;
         pausePlantReads();
         if (isDirty && !(await window.CoopDialog.confirm('저장하지 않은 변경사항이 있습니다. 다른 조합으로 이동할까요?'))) {
           event.target.value = currentScopeKey;
           plantImport?.sync();
           return;
         }
-        loadData(event.target.value);
+        await loadData(requestedScope);
       });
       document.getElementById('reloadButton').addEventListener('click', async () => {
         if (isDirty && !(await window.CoopDialog.confirm('저장하지 않은 변경사항을 취소하고 새로 불러올까요?'))) return;
-        loadData(currentScopeKey);
+        loadData(savedScopeToReload || currentScopeKey);
       });
       document.getElementById('saveButton').addEventListener('click', saveSettings);
       document.getElementById('coopLinkSelect').addEventListener('change', () => {
