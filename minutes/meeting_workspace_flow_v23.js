@@ -1,6 +1,7 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.23.2
+Version: v1.23.3
+Change: 기본정보와 안건의 미저장 여부를 불러오거나 저장한 값과 비교.
 Change: 회의일 기준 이사와 의장 후보 반영.
 */
 import { supabase } from '../shared/supabase-client.js';
@@ -877,7 +878,7 @@ function loadMeetingSection(step,section){
       scenarioKind:state.current?.meeting_type,signal:request.controller.signal});
     if(!current())return;
     if(error||!data)throw error||Error('회의 항목 조회 실패');
-    if(includeAgendas){state.agendas=agendaTypes(data.agendas,state.current.assembly_booklet_data);agendasLoaded=true;renderAgendaList();}
+    if(includeAgendas){state.agendas=agendaTypes(data.agendas,state.current.assembly_booklet_data);agendasLoaded=true;renderAgendaList();checkpointAgendas();}
     if(section!=='agenda')acceptDocumentSections(data,section);
     switchStep(step);
   }).catch(error=>{
@@ -1599,12 +1600,41 @@ function hasUnsavedPacketChanges({ includeAnnex = true } = {}) {
     || (!!state.current && MeetingPackageService.documentEdits.hasPending(pdfActionOwner()));
 }
 
-function markFormDirty(target) {
-  if (target?.closest('[data-panel="info"]')) state.infoDirty = true;
-  if (target?.closest('[data-panel="agendas"]')) state.agendaDirty = true;
+// Auto-preview rewrites state.current and state.agendas. Compare against the
+// last hydrated/saved forms instead, never against those working copies.
+let savedInfo = null, savedAgendaRows = null, savedBooklet = null;
+function infoKey() {
+  const info = collectPackageDraftPayload({includeBooklet:false});
+  // An empty title is a real edit, even though preview uses a fallback.
+  info.title = $('meetingTitle').value.trim();
+  return JSON.stringify(info);
+}
+function bookletKey() {
+  if ($('meetingType').value!=='GENERAL_ASSEMBLY'||$('assemblyKind').value==='EXTRAORDINARY') return '';
+  const data=collectAssemblyBookletData();
+  // Only include editable content, not server-generated confirmation flags.
+  return JSON.stringify([assemblyBaseOrder(),data.business_report_intro,data.business_report_highlights,
+    data.business_report_comparison&&Object.entries(data.business_report_comparison).sort(([a],[b])=>a.localeCompare(b)),
+    data.business_plan_goal,data.business_plan_details,
+    data.income_budget,data.expense_budget,data.borrowing_limit,data.borrowing_rule,
+    data.borrowing_purpose,data.other_agenda_text,
+    [...$('assemblyBookletPanel').querySelectorAll('.budget-amount,#borrowingLimit')].some(el=>!el.validity.valid)]);
+}
+function checkpointAgendas() {
+  savedAgendaRows = JSON.stringify(collectAgendasFromDom());
+  savedBooklet = bookletKey();
+  state.agendaDirty = false;
+}
+function markFormDirty(section) {
+  const target = section?.target;
+  if (section==='info'||target?.closest('[data-panel="info"]')) state.infoDirty = infoKey()!==savedInfo;
+  if (section==='agendas'||target?.closest('[data-panel="agendas"]')) {
+    state.agendaDirty = savedAgendaRows!==JSON.stringify(collectAgendasFromDom()) || savedBooklet!==bookletKey();
+  }
 }
 
 function resetPacketDirty() {
+  savedInfo = savedAgendaRows = savedBooklet = null;
   state.infoDirty = false;
   state.agendaDirty = false;
   state.documentDirty = false;
@@ -2308,6 +2338,7 @@ function createAssemblyInbox() {
         r.data.rows=r.data.rows.filter(x=>!values.ids.includes(x.queue));
         r.data.imported.push(...data.agendas);
         renderAgendaList();
+        checkpointAgendas();
         syncSavedMeetingProgress({agendaReady:true});
         if(documentsSection)refreshAutoDrafts({render:false});
       }else{
@@ -4176,7 +4207,7 @@ function generatedDocumentRows() {
   return rows.filter(row=>documentInStage(row.type));
 }
 
-function collectPackageDraftPayload() {
+function collectPackageDraftPayload({includeBooklet=true}={}) {
   const existingBookletData = state.current?.assembly_booklet_data || {};
   const regularAssembly = $('meetingType').value === 'GENERAL_ASSEMBLY' && $('assemblyKind').value !== 'EXTRAORDINARY';
   return {
@@ -4199,7 +4230,7 @@ function collectPackageDraftPayload() {
     closing_message: $('closingMessage').value.trim() || null,
     document_notes: $('documentNotes').value.trim() || null,
     private_notes: $('privateNotes').value.trim() || null,
-    assembly_booklet_data: regularAssembly ? collectAssemblyBookletData() : existingBookletData
+    assembly_booklet_data: includeBooklet ? (regularAssembly ? collectAssemblyBookletData() : existingBookletData) : undefined
   };
 }
 
@@ -4308,9 +4339,7 @@ function refreshAutoDrafts({ force = false, render = true } = {}) {
 }
 
 function scheduleAutoDraftRefresh(section = 'info') {
-  if (typeof section === 'object') markFormDirty(section.target);
-  else if (section === 'agendas') state.agendaDirty = true;
-  else state.infoDirty = true;
+  markFormDirty(section);
   window.clearTimeout(state.autoDraftTimer);
   const packageId = state.current?.id;
   state.autoDraftTimer = window.setTimeout(() => {
@@ -4338,10 +4367,17 @@ async function saveInfo({ quiet = false } = {}) {
   if (!state.current) return false;
   const owner=pdfActionOwner();
   const payload = collectPackagePayload();
+  const submittedInfo = infoKey();
+  // Until the write is acknowledged even reverting to the earlier value
+  // may differ from what the server committed.
+  savedInfo = null;
+  state.infoDirty = true;
   const { data, error } = await MeetingPackageService.updatePackage(owner.packageId, payload);
   if (error) throw error;
+  if (!data || data.id!==owner.packageId) throw Error('기본정보 저장 결과를 확인해 주세요.');
   if(!pdfActionStillCurrent(owner))return false;
-  const infoChanged=JSON.stringify(collectPackageDraftPayload())!==JSON.stringify(payload);
+  savedInfo = submittedInfo;
+  const infoChanged = infoKey()!==savedInfo;
   state.current = data;
   state.infoDirty = infoChanged;
   if(!infoChanged)window.ErpWorkspaceResume?.checkpoint(document.querySelector('[data-panel="info"]'));
@@ -4540,31 +4576,52 @@ async function saveAgendas({ quiet = false } = {}) {
     ||(a.confidential_reason_code==='기타'&&!a.confidential_reason_detail)));
   if(invalid>=0)throw Error(`제${invalid+1}호 안건의 비공개 사유를 입력해 주세요.`);
   if (agendas.some(row => !row.title)) throw new Error('모든 안건의 제목을 입력하세요.');
-  const { data, error } = await MeetingPackageService.saveAgendas(state.current.id, agendas);
+  const owner=pdfActionOwner(), submittedRows=JSON.stringify(agendas);
+  savedAgendaRows=null;
+  state.agendaDirty=true;
+  const { data, error } = await MeetingPackageService.saveAgendas(owner.packageId, agendas);
+  if(!pdfActionStillCurrent(owner))return false;
   if(error?.message==='BOARD_SOURCE_CHANGED')throw Error('전차 의사록이 바뀌었습니다. 전차 의사록을 다시 불러와 주세요.');
   if(error?.message==='BOARD_SOURCE_DUPLICATE')throw Error('전차 의사록 보고가 중복되었습니다. 안건을 확인해 주세요.');
   if (error) throw error;
+  if (!Array.isArray(data) || data.length!==agendas.length) throw Error('안건 저장 결과를 확인해 주세요.');
   if(assemblyInbox.removed(data||[])){
     assemblyInbox.read(state.current,true);
     documentsSection='';
     state.pdfAttachments=[];
   }
-  state.agendas = (data || []).map((a,i)=>({...a,assembly_decision_type:agendas[i]?.assembly_decision_type||''}));
+  const savedRows = data.map((a,i)=>({...a,assembly_decision_type:agendas[i]?.assembly_decision_type||''}));
+  const submittedBooklet = bookletKey();
   if (state.current.meeting_type === 'GENERAL_ASSEMBLY') {
     const bookletData = state.current.assembly_kind === 'EXTRAORDINARY' ? {...state.current.assembly_booklet_data} : collectAssemblyBookletData();
-    bookletData.assembly_agenda_types=Object.fromEntries(state.agendas.filter(a=>a.id&&a.agenda_kind==='DECISION'&&Object.hasOwn(assemblyDecisionTypes,a.assembly_decision_type)).map(a=>[a.id,a.assembly_decision_type]));
+    bookletData.assembly_agenda_types=Object.fromEntries(savedRows.filter(a=>a.id&&a.agenda_kind==='DECISION'&&Object.hasOwn(assemblyDecisionTypes,a.assembly_decision_type)).map(a=>[a.id,a.assembly_decision_type]));
     bookletData.assembly_agendas_confirmed=state.current.assembly_kind!=='EXTRAORDINARY'&&buildAssemblyAgendaPlan({
-      row:{...state.current,assembly_booklet_data:bookletData},agendas:state.agendas,sourceContext:state.sourceContext,
+      row:{...state.current,assembly_booklet_data:bookletData},agendas:savedRows,sourceContext:state.sourceContext,
       coopName:state.runtime?.coop_name,officials:state.officials
     }).length>0;
     const update = await MeetingPackageService.updatePackage(state.current.id, { assembly_booklet_data: bookletData });
+    if(!pdfActionStillCurrent(owner))return false;
     if (update.error) throw update.error;
+    if (!update.data || update.data.id!==owner.packageId) throw Error('자료집 저장 결과를 확인해 주세요.');
     state.current = update.data;
   }
+  const currentRows=collectAgendasFromDom();
+  if (submittedRows!==JSON.stringify(currentRows) || submittedBooklet!==bookletKey()) {
+    // Do not render over a later edit or advance to the next step.
+    if(currentRows.length===savedRows.length&&currentRows.every((row,i)=>row.id===agendas[i].id)) {
+      const withSavedId=(row,i)=>({id:savedRows[i].id,...row});
+      state.agendas=currentRows.map(withSavedId);
+      savedAgendaRows=JSON.stringify(agendas.map(withSavedId));
+      savedBooklet=submittedBooklet;
+    }
+    state.agendaDirty=true;
+    throw Error('저장 중에 입력이 바뀌었습니다. 안건을 확인하고 다시 저장해 주세요.');
+  }
+  state.agendas=savedRows;
   renderAgendaList();
   if (state.agendaLock?.board_plan_review) refreshSavedBoardPlan();
   if (!quiet) showToast(state.current.meeting_type === 'GENERAL_ASSEMBLY' && state.current.assembly_kind !== 'EXTRAORDINARY' ? '안건과 자료집 입력을 저장했습니다.' : '안건을 저장했습니다.');
-  state.agendaDirty = false;
+  checkpointAgendas();
   window.ErpWorkspaceResume?.checkpoint(document.querySelector('[data-panel="agendas"]'));
   syncSavedMeetingProgress({agendaReady:state.agendas.some(a=>!!a.title?.trim())||state.current.assembly_booklet_data?.assembly_agendas_confirmed===true});
   return true;
@@ -4751,7 +4808,7 @@ async function applyBoardScenarioReport(){
   if(basis(latest.data.agendas)!==basis(state.agendas)){
     if(!state.agendaDirty){
       state.agendas=agendaTypes(latest.data.agendas,state.current.assembly_booklet_data);
-      renderAgendaList();renderBoardAgendaState();
+      renderAgendaList();checkpointAgendas();renderBoardAgendaState();
     }
     showToast('안건이 변경되었습니다. 최신 안건을 확인한 뒤 다시 반영해 주세요.');
     return;
@@ -4835,6 +4892,7 @@ async function applyBoardAgendaChanges() {
     throw Error('회의자료가 다른 곳에서 변경되었습니다. 편집을 눌러 최신 자료와 초안을 확인해 주세요.');
   state.agendas=agendaTypes(resultSource.data.agendas,state.current.assembly_booklet_data);
   renderAgendaList();
+  checkpointAgendas();
   const draft=state.documents.get(type);
   const existing=draft?.live_preview && !state.pendingDocuments.has(type) && saved ? saved : draft;
   const generated=generatedDocumentRows().find(row=>row.type===type);
@@ -5674,6 +5732,8 @@ async function openPackage(id, { internal = false, section = 'full' } = {}) {
     renderEditorHeader();
     fillInfoForm();
     renderAgendaList();
+    savedInfo = infoKey();
+    checkpointAgendas();
     if(documentsSection&&!['prepare','agenda','materials','scenario'].includes(guidedStage())){
       refreshAutoDrafts({render:false});
       renderActiveDocument();

@@ -334,6 +334,36 @@ function matchesDepositGuide(guide, context) {
     (!guide.business_coop_id || guide.business_coop_id === context.coop_id);
 }
 
+// Only keep the rendered defaults. Read current values at navigation time,
+// including programmatic presets, address lookup and referral chips.
+function guardJoinDraft() {
+  const controls = () => document.querySelectorAll('#joinForm input,#joinForm select,#joinForm textarea');
+  const value = el => /^(checkbox|radio)$/.test(el.type) ? el.checked : el.value;
+  const defaults = new WeakMap(Array.from(controls(), el => [el, value(el)]));
+  const initial = el => defaults.get(el) ?? (/^(checkbox|radio)$/.test(el.type) ? el.defaultChecked : el.defaultValue || '');
+  const changed = () => !finished && !discarded && (busy ||
+    !!signupReferralController?.selectionKey?.() ||
+    Array.from(controls()).some(el => value(el) !== initial(el)));
+
+  let leavingHome = false;
+  byId('orgBrand')?.addEventListener('click', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !changed()) return;
+    if (!window.confirm('작성 중인 내용이 사라집니다. 홈페이지로 이동할까요?')) {
+      event.preventDefault();
+      return;
+    }
+    leavingHome = true;
+    // Re-arm if another handler cancels navigation.
+    setTimeout(() => { leavingHome = false; }, 1000);
+  });
+  addEventListener('beforeunload', event => {
+    if (leavingHome) { leavingHome = false; return; }
+    if (!changed()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+}
+
 async function start() {
   const brandingReq = fetch('/coop-branding.json', { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
     .then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -351,14 +381,6 @@ async function start() {
   const orgLink = byId('orgBrand');
   if (orgLink) {
     orgLink.setAttribute('aria-label', context.coop_name + ' 홈페이지로 이동');
-    orgLink.onclick = e => {
-      if (finished || discarded) return;
-      const dirty = ['userName', 'rrn1', 'rrn2', 'p2', 'p3', 'roadAddress', 'detailAddress', 'accountNo', 'recommender']
-        .some(id => String(byId(id)?.value || '').trim().length > 0);
-      if (dirty && !window.confirm('작성 중인 내용이 사라집니다. 홈페이지로 이동할까요?')) {
-        e.preventDefault();
-      }
-    };
   }
   document.title = '조합원 가입신청서 · ' + context.coop_name;
   byId('headline').textContent = guide.headline?.trim() || context.coop_name + '과 함께해 주세요';
@@ -369,6 +391,7 @@ async function start() {
   positionForm();
   renderPresets();
   signupReferralController = CoopSignupReferral.bind(_supabase, () => ({ actor: joinSession, session: joinSession, coop: context.coop_id, context }), { direct: true });
+  if (!window.CoopSignupPreview) guardJoinDraft();
   byId('loading').hidden = true;
   byId('step-form').hidden = false;
   window.CoopSignupPreview?.finish(context.coop_id);

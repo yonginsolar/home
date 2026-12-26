@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.109
+Version: v1.0.110
+Change: 2026-12-26 - 현재 조합의 본인 연결 기준으로 기존 회원 확인.
 Change: 2026-12-23 - ERP 미리보기에서 통계 스크립트 요청 제외.
 Change: 2026-12-19 - 가입 시트가 열린 동안 테마 버튼 숨김.
 Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준과 전화번호·주민등록번호 하이픈 적용.
@@ -18,7 +19,7 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.109">
+  <meta name="signup-screen-version" content="1.0.110">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta charset="utf-8">
@@ -349,7 +350,7 @@ const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
 const _supabase = window.CoopSignupPreview ? null : window.CoopRouteGuard?.createSupabaseClient
 ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_KEY)
-: supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+: supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {global:{headers:{'x-public-host':location.hostname}}});
 if(!window.CoopSignupPreview)window.CoopSignupFailure?.configure({url:SUPABASE_URL,key:SUPABASE_KEY,page:'signup',revision:document.querySelector('meta[name="signup-screen-version"]').content});
 if(_supabase)window.CoopSignupFailure?.observeClient(_supabase);
 // Resolve this dependency when reading, so a failed script can reach the retry UI.
@@ -1583,9 +1584,10 @@ if (error) throw error;
 const session = data?.session || (await _supabase.auth.getSession()).data?.session || null;
 if(!isCurrentSignupEmailWork(task))return;
 task.completed=true;
-if (!session || !completeDeferredSignupEmailVerification(session)) {
+if (!session?.user?.id || normalizeSignupEmail(session.user.email)!==email) {
 throw new Error('인증된 이메일과 입력한 이메일이 일치하지 않습니다.');
 }
+await checkExistingMember(session);
 } catch (error) {
 if(!isCurrentSignupEmailWork(task))return;
 CoopSafeLog.warn("[signup] deferred OTP verification failed:", error);
@@ -1747,8 +1749,7 @@ await ensureSignupTenant({contextOnly:true});
 if(!isCurrentSignupIdentity(scope))return;
 void recoverSignupAlert(signupIdentityScope());
 if (reason) console.debug('[signup] auth session check queued:', reason);
-if (deferredSignupFormInitialized) {
-completeDeferredSignupEmailVerification(session);
+if (deferredSignupFormInitialized && !requiresInlineSignupEmailVerification()) {
 setSignupAuthBusy(false);
 return;
 }
@@ -1808,10 +1809,11 @@ if (!data?.session) {
 signupHasSession = true;
 void recoverSignupAlert(scope);
 if (reason) console.debug('[signup] resuming from current session:', reason);
-if (deferredSignupFormInitialized) {
-const verified=completeDeferredSignupEmailVerification(data.session);
+if (deferredSignupFormInitialized && (!requiresInlineSignupEmailVerification() ||
+    (deferredSignupEmailVerified && !signupAuthRetryPending &&
+     deferredSignupVerifiedEmail===normalizeSignupEmail(data.session.user?.email)))) {
 setSignupAuthBusy(false);
-return verified || isDeferredSignupProfile();
+return true;
 }
 return (await checkExistingMember(data.session)) !== false;
 } catch (error) {
@@ -2924,34 +2926,27 @@ document.getElementById('finalCorpNo').value = "";
 }
 async function findSignupMemberByAuthUser(session, scope = signupIdentityScope()) {
 const authUserId = String(session?.user?.id || '').trim();
-if (!authUserId) return null;
-
-try {
-let query = _supabase
-.from('coop_members')
-.select('id, coop_id, name, status')
-.eq('id', authUserId)
-.limit(1);
-
-if (signupTenant?.coop_id) {
-query = query.eq('coop_id', signupTenant.coop_id);
-}
-
-const { data, error } = await query.maybeSingle();
-if (error) {
-throw error;
-}
-return data || null;
-} catch (error) {
-if(!isCurrentSignupIdentity(scope))throw error;
-CoopSafeLog.warn("linked signup member lookup failed:", error);
-window.CoopSignupFailure?.report('member_lookup',error);
-throw error;
-}
+const tenant = signupTenant;
+if (!authUserId || authUserId!==scope.key || !tenant?.coop_id ||
+    (tenant.hostname && tenant.hostname!==getSignupPublicRuntimeHost())) throw Error('SIGNUP_CONTEXT_MISMATCH');
+// The server resolves the current host and checks auth_user_id before legacy IDs.
+const { data, error } = await _supabase.rpc('get_my_member_profile_id');
+if (error) throw error;
+if (signupTenant!==tenant || (data!==null && (typeof data!=='string'||!data.trim()))) throw Error('SIGNUP_PROFILE_UNAVAILABLE');
+return data;
 }
 
 function redirectLinkedSignupMember() {
 setSignupAuthBusy(true, '인증을 마쳤어요. 내 정보로 이동하고 있어요.');
+// A real inline draft can trigger the browser's leave warning. If the user
+// stays, keep submission blocked but provide a way to try the portal again.
+if (window.CoopSignupDraft?.changed()) {
+  const scope=signupIdentityScope();
+  window.addEventListener('beforeunload', event=>{
+    if (event.defaultPrevented && isCurrentSignupIdentity(scope))
+      showSignupAuthRetry('이미 연결된 조합원입니다. 내 정보로 이동하려면 다시 확인해 주세요.');
+  }, {once:true});
+}
 const params = new URLSearchParams(window.location.search || '');
 const provider = params.get('auth_return') || 'social';
 window.location.replace(buildSignupMemberManageUrl({
@@ -2965,7 +2960,8 @@ let signupMemberCheckInFlight=null;
 async function runExistingMemberCheck(session) {
 if(signupIdentityKey!==null&&signupIdentityKey!=='contact-only'&&signupIdentityKey!==String(session?.user?.id||'contact-only'))return false;
 const scope=adoptSignupIdentity(session);
-if(signupMemberCheckInFlight?.epoch===scope.epoch)return signupMemberCheckInFlight.task;
+if(signupMemberCheckInFlight?.epoch===scope.epoch && signupMemberCheckInFlight.key===scope.key &&
+   (!signupMemberCheckInFlight.coop || signupMemberCheckInFlight.coop===scope.coop))return signupMemberCheckInFlight.task;
 const task=(async()=>{
 try {
 await ensureSignupTenant({contextOnly:true});
@@ -2975,6 +2971,13 @@ if(!isCurrentSignupIdentity(scope))return false;
 if (linkedMember) {
 redirectLinkedSignupMember();
 return true;
+}
+
+// The inline form already checked the email before sending an OTP. Keep its draft.
+if (deferredSignupFormInitialized && requiresInlineSignupEmailVerification()) {
+const verified=completeDeferredSignupEmailVerification(session);
+setSignupAuthBusy(false);
+return verified;
 }
 
 const email = String(session?.user?.email || '').trim();
@@ -3033,7 +3036,7 @@ return false;
 if(signupMemberCheckInFlight?.task===task)signupMemberCheckInFlight=null;
 }
 })();
-signupMemberCheckInFlight={epoch:scope.epoch,task};
+signupMemberCheckInFlight={...scope,task};
 return task;
 }
 
