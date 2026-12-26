@@ -11,7 +11,7 @@
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <!-- Version: v2.11.3 | 재료비 편집 보존과 매출 기간 조회 -->
+<!-- Version: v2.11.4 | 행사별 판매가·쿠폰과 현금영수증 입력 보존 -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
@@ -135,18 +135,18 @@
       <form id="saleForm" class="form-grid">
         <div class="sale-field"><div class="sale-field-heading"><label for="saleItem">판매 물품</label></div><select id="saleItem" required></select></div>
         <div class="sale-field"><div class="sale-field-heading"><label for="saleQuantity">판매 수량</label></div><input data-number-group type="number" min="1" step="1" inputmode="numeric" id="saleQuantity" required></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="saleUnitPrice">개당 판매가</label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="saleUnitPrice" required></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="saleDiscount">할인액</label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="saleDiscount" value="0" required></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="saleUnitPrice">개당 판매가</label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="saleUnitPrice" required></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="saleDiscount">할인액</label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="saleDiscount" value="0" required></div>
         <div class="sale-field"><div class="sale-field-heading"><label for="voucherCount">주관사 쿠폰 사용 건수</label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="voucherCount" value="0" required></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="voucherUnitValue">쿠폰 개당 정산액</label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="voucherUnitValue" value="3000" required></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="voucherUnitValue">쿠폰 개당 정산액</label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="voucherUnitValue" value="3000" required></div>
         <div class="sale-field wide"><div class="sale-field-heading"><label for="voucherOrganizer">쿠폰 정산처</label></div><input id="voucherOrganizer" maxlength="120" placeholder="쿠폰을 사용한 경우 주관사·정산기관 이름"></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="saleBank">계좌로 받은 금액</label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="saleBank" value="0" required></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="saleCash">현장에서 받은 현금 <span class="small muted">(자동)</span></label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="saleCash" value="0" readonly></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="saleBank">계좌로 받은 금액</label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="saleBank" value="0" required></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="saleCash">현장에서 받은 현금 <span class="small muted">(자동)</span></label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="saleCash" value="0" readonly></div>
         <div class="sale-field"><div class="sale-field-heading"><label for="receiptIssuedCount">현금영수증 발급 건수</label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="receiptIssuedCount" value="0" required></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="receiptIssuedAmount">현금영수증 발급 금액 <span class="small muted">(직접 결제액 기준 · 필요 시 수정)</span></label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="receiptIssuedAmount" value="0" required></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="receiptIssuedAmount">현금영수증 발급 금액 <span class="small muted">(직접 결제액 기준 · 필요 시 수정)</span></label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="receiptIssuedAmount" value="0" required></div>
         <div class="sale-field"><div class="sale-field-heading"><label for="receiptNoneCount">현금영수증 신청 없음 건수 <span class="small muted">(자동)</span></label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="receiptNoneCount" value="0" readonly></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="receiptNoneAmount">현금영수증 신청 없음 금액 <span class="small muted">(자동)</span></label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="receiptNoneAmount" value="0" readonly></div>
-        <div class="sale-field"><div class="sale-field-heading"><label for="overpaymentAmount">추가로 들어온 금액</label></div><input data-number-group type="number" min="0" step="1" inputmode="numeric" id="overpaymentAmount" value="0" required></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="receiptNoneAmount">현금영수증 신청 없음 금액 <span class="small muted">(자동)</span></label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="receiptNoneAmount" value="0" readonly></div>
+        <div class="sale-field"><div class="sale-field-heading"><label for="overpaymentAmount">추가로 들어온 금액</label></div><input data-number-group="won" type="number" min="0" step="1" inputmode="numeric" id="overpaymentAmount" value="0" required></div>
         <div class="sale-field"><div class="sale-field-heading"><label for="overpaymentName">추가 입금자명</label></div><input id="overpaymentName" maxlength="60" placeholder="추가 입금이 있을 때만 입력"></div>
         <div class="sale-field wide"><div class="sale-field-heading"><label for="saleNote">메모</label></div><input id="saleNote" maxlength="500" placeholder="선택 사항"></div>
         <div id="saleSummary" class="calculation wide" aria-live="polite"></div>
@@ -284,6 +284,6 @@
 </dialog>
 <script src="festival_income.js?v=cf-14d51ac47b11855bc8b01593639327ab" integrity="sha384-TRO+cRRa/QDtCaiuoEi8hFJgVlE7U7GBc7yFJsnvasHOOjZZnw7lk9nUqvzbj7yt" crossorigin="anonymous" defer></script>
 <script src="festival_workspace_tools.js?v=cf-ba7443505c839c56045dc17b3741f48a" integrity="sha384-4PFa/Vvlw9/XMDpdqLOKcnrKC4KDhJA0aad0vDL1ksiRxAnfyEJld/FzlV6o+TSU" crossorigin="anonymous" defer></script>
-<script src="festival_receipts_v2_9_9.js?v=cf-c1220508667fd7a67703cd6a9b421937" integrity="sha384-Uh0vQp4jnU1L39JgA/UgWUpf7bD4sfxY2P/UxVlSUK+Tm+qR7BtO8gbHDM3YLncr" crossorigin="anonymous" defer></script>
+<script src="festival_receipts_v2_9_9.js?v=cf-fc859be11175fb1726d339abad64a325" integrity="sha384-5OPNj2ecRNiwZO2lxMcsoMmOlbM/kMOzm+murk2I/5ucrZVgV3HqRedOAH3W/l2T" crossorigin="anonymous" defer></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
-/* v2.11.2 — Scope event reads and validate receipt pages before exporting. */
+/* v2.11.4 — Keep event pricing, receipt allocations and scoped record pages consistent. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -163,19 +163,20 @@
   function hasInlineEditor() {
     return Boolean(exchangeWork || document.querySelector('.inline-action,.income-editor'));
   }
+  function invalidatePanel(id) {
+    pendingPanels.get(id)?.controller.abort();
+    pendingPanels.delete(id);
+    loadedPanels.delete(id);
+    $(id).setAttribute('aria-busy','false');
+  }
   function resetPanelReads() {
-    for (const [id, run] of pendingPanels) {
-      run.controller.abort();
-      $(id).setAttribute('aria-busy','false');
-    }
-    pendingPanels.clear();
-    loadedPanels.clear();
+    for (const id of Object.keys(panelKind)) invalidatePanel(id);
   }
 
   function ensurePanel(panelId, force = false, page) {
     const kind = panelKind[panelId];
     if (!selectedEventId || !kind) return Promise.resolve();
-    const currentPage = kind === 'sales' ? salesOffset : kind === 'vouchers' ? vouchersOffset : offset;
+    const currentPage = panelOffset(kind);
     page ??= currentPage;
     const prior = pendingPanels.get(panelId);
     if (prior?.page === page) return prior.promise;
@@ -183,12 +184,11 @@
     prior?.controller.abort();
     const controller = new AbortController(), revision = scopeRevision;
     const run = {page, controller}, panel = $(panelId);
-    const loader = kind === 'sales' ? loadSales : kind === 'vouchers' ? loadVouchers : loadReceipts;
     const status = panel.querySelector('[role="status"]');
     if (status && status.dataset.panelError === status.textContent) status.textContent = '';
     if (status) delete status.dataset.panelError;
     panel.setAttribute('aria-busy', 'true');
-    run.promise = loader(revision, page, controller.signal).then(applied => {
+    run.promise = loadRecordPanel(panelId, page, controller.signal).then(applied => {
       if (applied && pendingPanels.get(panelId) === run) loadedPanels.add(panelId);
     }).catch(error => {
       if (controller.signal.aborted || revision !== scopeRevision) return;
@@ -226,6 +226,12 @@
     return result.data;
   }
 
+  function reportPanelError(panelId, error) {
+    const target = $(panelId).querySelector('[role="status"]');
+    target.textContent = readableError(error);
+    target.dataset.panelError = target.textContent;
+  }
+
   function showTab(panelId, focus = false) {
     tabButtons.forEach((button) => {
       const active = button.dataset.panel === panelId;
@@ -238,9 +244,7 @@
       const revision = scopeRevision;
       void ensurePanel(panelId).catch(error => {
         if (revision !== scopeRevision || activePanelId() !== panelId) return;
-        const target = $(panelId).querySelector('[role="status"]');
-        target.textContent = readableError(error);
-        target.dataset.panelError = target.textContent;
+        reportPanelError(panelId, error);
       });
     }
   }
@@ -287,10 +291,18 @@
       else tabButtons.forEach(tab=>{$(tab.dataset.panel).hidden=true;});
     }
     else if(activeTab&&!activeTab.disabled)showTab(activeTab.dataset.panel);
-    if (!canSell && $('tab-sale').getAttribute('aria-selected') === 'true') showTab('salesPanel');
+    if (!canSell && !noCash && $('tab-sale').getAttribute('aria-selected') === 'true') showTab('salesPanel');
     $('eventSelectionStatus').textContent = !selectedEventId ? '축제를 선택하면 재료비와 매출·정산 내역을 확인할 수 있습니다.'
       : selectedEventId === unassigned ? '행사 정보가 없는 기존 내역입니다. 다른 축제에 자동으로 연결하지 않습니다.'
       : !canSell ? '종료한 행사의 기록을 조회합니다. 새 매출 등록은 할 수 없습니다.' : '';
+  }
+
+  function saleDefaults(id) {
+    const guide = eventById(id)?.guide_settings;
+    return {
+      saleUnitPrice: guide?.unit_price ?? $('saleUnitPrice').defaultValue,
+      voucherUnitValue: guide?.coupon_value || $('voucherUnitValue').defaultValue
+    };
   }
 
   async function selectEvent(id, afterSettingsSave = false, confirmedEvent = null) {
@@ -319,12 +331,11 @@
     if (draft) saleFields.forEach((field) => { $(field).value = draft.values[field]; });
     else {
       fillItemSelect($('saleItem'), (inventory.items || []).filter((item) => item.is_active));
-      const guide=eventById(id)?.guide_settings;
-      if(guide){$('saleUnitPrice').value=String(guide.unit_price);$('voucherUnitValue').value=String(guide.coupon_value||3000);}
+      for (const [field,value] of Object.entries(saleDefaults(id))) $(field).value = String(value);
     }
     if (draft && !$('saleQuantity').value) {
       const guide = eventById(id)?.guide_settings, base = saleDraftBases.get(id);
-      if (guide) for (const [field, value] of [['saleUnitPrice', guide.unit_price], ['voucherUnitValue', guide.coupon_value || 3000]]) {
+      if (guide) for (const [field, value] of Object.entries(saleDefaults(id))) {
         const edited = saleEditedFields.get(id)?.has(field) && (!base || saleValue(field, draft.values[field]) !== saleValue(field, base[field]));
         if (!edited) {
           $(field).value = String(value);
@@ -337,8 +348,12 @@
     syncCashReceived(); syncSaleReceiptAllocation(); syncEventHeading();
     if (id && !saleDraftBases.has(id)) saleDraftBases.set(id, saleValues());
     syncSaleDraftStatus();
-    if (!previousCanSell && eventById(id)?.is_active) showTab('salePanel');
-    renderSales(); renderVouchers(); renderReceipts();
+    if (!previousCanSell && eventById(id)?.is_active && !eventById(id).no_cash_sales) showTab('salePanel');
+    // An unread or failed panel is not an empty result.
+    for (const rows of ['salesRows', 'voucherRows', 'receiptRows']) $(rows).replaceChildren();
+    for (const field of ['salesStatus', 'vouchersStatus']) $(field).textContent = '';
+    for (const button of ['salesPrevious','salesNext','vouchersPrevious','vouchersNext','previous','next']) $(button).hidden = true;
+    $('countTitle').textContent = '현금영수증 신청 내역';
     // Material fees own their read state and must not lock the festival picker.
     void incomeController?.selectEvent();
     if (!id) { $('eventWorkspace').setAttribute('aria-busy', 'false'); return; }
@@ -348,9 +363,17 @@
     try {
       const panels = eventById(id)?.no_cash_sales
         ? ['salesPanel','voucherPanel','receiptsPanel'] : [activePanelId()];
-      await Promise.all([...panels.map(panel => ensurePanel(panel)),workspaceTools?.selectEvent()]);
-      if (revision === scopeRevision) syncEventHeading();
-      if (revision === scopeRevision) await ensurePanel(activePanelId());
+      const outcomes = await Promise.allSettled([...panels.map(panel => ensurePanel(panel)), workspaceTools?.selectEvent()]);
+      if (revision !== scopeRevision) return;
+      syncEventHeading();
+      for (const [index, result] of outcomes.entries()) {
+        if (result.status !== 'rejected') continue;
+        const panel = panels[index];
+        if (!panelKind[panel] || eventById(id)?.no_cash_sales) throw result.reason;
+        reportPanelError(panel, result.reason);
+      }
+      const active = activePanelId();
+      if (!panels.includes(active)) await ensurePanel(active);
     } catch (error) {
       if (revision === scopeRevision) $('eventSelectionStatus').textContent = readableError(error);
     } finally {
@@ -721,12 +744,18 @@
     fillItemSelect($('movementItem'), active);
   }
 
+  const inspectionKey = purchase => JSON.stringify([
+    purchase.id, purchase.received_quantity, purchase.remaining_quantity, purchase.expected_quantity, purchase.approved_at
+  ]);
   function beginPurchaseInspection(card, purchase) {
     if (operationBusy) return;
+    const identity = identityRevision;
+    const current = () => tabsReady && editable && identity === identityRevision;
     const oldForm = card.querySelector('form');
     if (oldForm) { oldForm.querySelector('input')?.focus(); return; }
     const form = document.createElement('form');
     form.className = 'inline-action';
+    form.dataset.inspection = inspectionKey(purchase);
     const fields = [
       ['수령일', 'date', 'received_date', kstToday()],
       ['이번 입고 수량', 'number', 'quantity', ''],
@@ -771,7 +800,7 @@
     form.append(save, cancel);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (operationBusy) return;
+      if (operationBusy || !current() || !form.isConnected) return;
       const quantity = Number(ERPNumberInput.raw(inputs.quantity.value));
       const note = inputs.note.value.trim();
       const remaining=Number(purchase.remaining_quantity ?? purchase.expected_quantity);
@@ -782,20 +811,30 @@
         setOperationStatus('불량·누락 등 수량 차이의 이유를 검수 메모에 적어 주세요.', true); return;
       }
       if (!(await window.CoopDialog.confirm(`${purchase.item_name}\n결재 수량: ${purchase.expected_quantity}${purchase.unit}\n이번 입고: ${quantity}${purchase.unit}\n${partial.checked ? `남은 입고 대기: ${remaining-quantity}${purchase.unit}` : '최종 검수: 남은 입고 대기를 종료합니다.'}\n수령일: ${inputs.received_date.value}\n${note ? `검수 메모: ${note}\n` : ''}저장할까요?`))) return;
-      operationBusy = true; save.disabled = cancel.disabled = true;
+      if (operationBusy || !current() || !form.isConnected) return;
+      operationBusy = true;
+      const controls = [...form.elements];
+      controls.forEach(node => node.disabled = true);
+      let saved = false;
       try {
         const data={id:purchase.id,quantity,received_date:inputs.received_date.value,note,partial:partial.checked,expected_received:Number(purchase.received_quantity||0)};
         const fingerprint=JSON.stringify(data);
         if(inspectionRequest?.fingerprint!==fingerprint)inspectionRequest={fingerprint,key:crypto.randomUUID()};
         const result = await purchaseReceiptRpc('confirm', {...data,request_key:inspectionRequest.key});
+        if (!current()) return;
+        if (result?.saved !== true) throw new Error('FESTIVAL_RECORDS_CHANGED');
+        saved = true;
         if(window.frameElement)window.parent.ErpWorkspaceShell?.notifyTaskChange?.(window,document,'festival');
         checkpointFestivalArea(form);
+        form.parentElement.querySelector('button').disabled = true;
+        form.remove();
         setOperationStatus(`${purchase.item_name} 이번 ${result.quantity}${purchase.unit} 입고 · 누적 ${result.total_received}${purchase.unit}${result.remaining_quantity ? ` · 남은 입고 대기 ${result.remaining_quantity}${purchase.unit}` : ' · 검수 완료'}`);
-        await loadInventory();
+        await loadInventoryBase({purchasesOnly:true});
       } catch (error) {
-        setOperationStatus(readableError(error), true);
+        if (current()) setOperationStatus(saved ? '입고는 저장됐지만 재고를 불러오지 못했습니다. 새로고침으로 확인해 주세요.' : readableError(error), true);
       } finally {
-        operationBusy = false; save.disabled = cancel.disabled = false;
+        operationBusy = false;
+        if (!saved && current()) controls.forEach(node => node.disabled = false);
       }
     });
     card.append(form); inputs.quantity.focus();
@@ -803,6 +842,7 @@
 
   function renderPurchaseReceipts() {
     const wrap = $('purchaseReceiptRows');
+    const drafts = new Map([...wrap.querySelectorAll('form[data-inspection]')].map(form => [form.dataset.inspection, form]));
     wrap.replaceChildren();
     const purchases = purchaseReceiptContext.items || [];
     if (!purchases.length) {
@@ -819,6 +859,8 @@
         const button = document.createElement('button'); button.type = 'button';
         button.textContent = '입고 검수'; button.addEventListener('click', () => beginPurchaseInspection(card, purchase));
         card.append(button);
+        const draft = drafts.get(inspectionKey(purchase));
+        if (draft) card.append(draft);
       } else if (purchase.receipt_note) {
         const note = document.createElement('p'); note.className = 'small';
         note.textContent = purchase.receipt_note; card.append(note);
@@ -942,7 +984,7 @@
       renderMovements();
       $('exchangeResultStatus').textContent = msg;
       $('movementHistory').querySelector('summary').focus({preventScroll:true});
-      await loadInventoryBase();
+      await loadInventoryBase({stockOnly:true});
     } catch (error) {
       if (exchangeCurrent(work)) $('exchangeResultStatus').textContent = readableError(error);
       else if (saved && work.identity === identityRevision)
@@ -1107,6 +1149,8 @@
   }
 
   function beginReceiptAllocationEdit(cell, sale) {
+    const identity = identityRevision, scope = scopeRevision;
+    const current = () => editable && tabsReady && identity === identityRevision && scope === scopeRevision;
     cell.replaceChildren();
     const wrap = document.createElement('div');
     wrap.className = 'inline-action';
@@ -1114,7 +1158,7 @@
     label.className = 'small';
     label.textContent = '현금영수증 발급 건수';
     const countInput = document.createElement('input');
-    countInput.type = 'number'; countInput.dataset.numberGroup = '';
+    countInput.type = 'number'; countInput.dataset.numberGroup = ''; countInput.required = true;
     countInput.min = '0';
     countInput.max = String(Number(sale.quantity || 0));
     countInput.step = '1';
@@ -1124,7 +1168,7 @@
     amountLabel.className = 'small';
     amountLabel.textContent = '현금영수증 발급 금액';
     const amountInput = document.createElement('input');
-    amountInput.type = 'number'; amountInput.dataset.numberGroup = '';
+    amountInput.type = 'number'; amountInput.dataset.numberGroup = 'won'; amountInput.required = true;
     amountInput.min = '0';
     amountInput.max = String(receiptBaseForSale(sale));
     amountInput.step = '1';
@@ -1158,29 +1202,32 @@
     cancel.textContent = '취소';
     cancel.addEventListener('click', renderSales);
     save.addEventListener('click', async () => {
-      if (operationBusy) return;
-      const issuedCount = Math.trunc(Number(ERPNumberInput.raw(countInput.value || 0)));
-      const issuedAmount = Math.trunc(Number(ERPNumberInput.raw(amountInput.value || 0)));
-      if (issuedCount < 0 || issuedCount > Number(sale.quantity || 0)) {
+      if (operationBusy || !current() || !wrap.isConnected) return;
+      if (!countInput.reportValidity() || !amountInput.reportValidity()) return;
+      const issuedCount = Number(ERPNumberInput.raw(countInput.value));
+      const issuedAmount = Number(ERPNumberInput.raw(amountInput.value));
+      if (!Number.isSafeInteger(issuedCount) || issuedCount < 0 || issuedCount > Number(sale.quantity)) {
         setOperationStatus('현금영수증 발급 건수를 판매 수량 안에서 입력해 주세요.', true);
         return;
       }
-      if (issuedAmount < 0 || issuedAmount > receiptBaseForSale(sale)) {
+      if (!Number.isSafeInteger(issuedAmount) || !validReceiptAmount(issuedCount, issuedAmount, Number(sale.quantity), receiptBaseForSale(sale))) {
         setOperationStatus('현금영수증 발급 금액을 참가자 직접 결제액 안에서 입력해 주세요.', true);
         return;
       }
       operationBusy = true;
-      save.disabled = cancel.disabled = true;
+      countInput.disabled = amountInput.disabled = save.disabled = cancel.disabled = true;
       try {
         const result = await adjustRpc('update_sale_receipts', { sale_id: sale.id, issued_count: issuedCount, issued_amount: issuedAmount });
+        if (!current()) return;
+        if (result?.saved !== true || result.sale_id !== sale.id) throw new Error('FESTIVAL_RECORDS_CHANGED');
+        checkpointFestivalArea(wrap);
         applySaleAdjustment(result);
         setOperationStatus('현금영수증 구분과 회계전표 증빙 메모를 함께 수정했습니다.');
-        await loadInventory();
       } catch (error) {
-        setOperationStatus(readableError(error), true);
-        renderSales();
+        if (current()) setOperationStatus(readableError(error), true);
       } finally {
         operationBusy = false;
+        if (current() && wrap.isConnected) countInput.disabled = amountInput.disabled = save.disabled = cancel.disabled = false;
       }
     });
     label.append(countInput);
@@ -1471,58 +1518,70 @@
   }
 
   let inventoryReadVersion=0, queueRead=null;
-  async function loadInventoryBase(preserveEdits = false, queueOnly = false, stockOnly = false) {
+  async function loadInventoryBase({preserveEdits = false, queueOnly = false, stockOnly = false, purchasesOnly = queueOnly} = {}) {
     const identity = identityRevision,version=++inventoryReadVersion;
     const isCurrent = beginRead();
     const [nextInventory, nextExtraPayments, nextPurchases] = await Promise.all([
       rpc('bootstrap'),
-      queueOnly || stockOnly ? extraPaymentContext : extraPaymentRpc('list'),
+      purchasesOnly || stockOnly ? extraPaymentContext : extraPaymentRpc('list'),
       stockOnly ? purchaseReceiptContext : purchaseReceiptRpc('list')
     ]);
     if (version!==inventoryReadVersion || identity !== identityRevision || (preserveEdits && (!isCurrent() || hasInlineEditor()))) return;
-    if(queueOnly){
-      if(version!==inventoryReadVersion||document.hidden||window.frameElement?.hidden||
-         $('festival-inventory-view').hidden||operationBusy||eventBusy||!tabsReady)return;
-      if(!Array.isArray(nextInventory?.items)||!Array.isArray(nextPurchases?.items))throw Error('INVENTORY_UNAVAILABLE');
-    }
+    if (queueOnly && (document.hidden || window.frameElement?.hidden ||
+         $('festival-inventory-view').hidden || operationBusy || eventBusy || !tabsReady)) return;
+    if (!Array.isArray(nextInventory?.items) || !Array.isArray(nextPurchases?.items)) throw Error('INVENTORY_UNAVAILABLE');
     inventory = nextInventory; extraPaymentContext = nextExtraPayments; purchaseReceiptContext = nextPurchases;
     const receivingIds = new Set((purchaseReceiptContext.items || []).filter((row) => row.received_quantity === 0).map((row) => row.id));
     inventory.movements = (inventory.movements || []).filter((row) => !receivingIds.has(row.id));
     renderInventory();
-    renderPurchaseReceipts();
+    if (!stockOnly) renderPurchaseReceipts();
     if ($('movementHistory').open) void loadExchangeLinks();
     else { clearExchangeStatus(); renderMovements(); }
     workspaceTools?.refreshItems();
   }
 
-  async function loadInventory() {
-    resetPanelReads();
-    await loadInventoryBase();
-    if (selectedEventId) await Promise.all([
-      ensurePanel('salesPanel'),
-      (activePanelId()==='voucherPanel'||eventById(selectedEventId)?.no_cash_sales) && ensurePanel('voucherPanel'),
-      workspaceTools?.reloadInventory()
+  async function refreshAfterSale(hasVoucher) {
+    invalidatePanel('salesPanel');
+    if (hasVoucher) invalidatePanel('voucherPanel');
+    const panel = activePanelId();
+    await Promise.all([
+      loadInventoryBase({stockOnly:true}),
+      (panel === 'salesPanel' || (hasVoucher && panel === 'voucherPanel')) && ensurePanel(panel),
+      workspaceTools?.reloadInventory(), workspaceTools?.reloadDashboard()
     ]);
-    await workspaceTools?.reloadDashboard();
   }
 
-  async function loadSales(revision = scopeRevision, page = salesOffset, signal) {
-    if (!selectedEventId) return;
-    const start = salesOffset, isCurrent = beginRead('salesPanel');
-    const result = await recordsRpc('sales', { ...scopeData(), offset: page }, {signal});
-    if (signal?.aborted || revision !== scopeRevision || !isCurrent() || salesOffset !== start) return false;
-    salesOffset = page;
-    selectedSales = result.items || []; salesTotal = Number(result.total || 0); renderSales();
+  const panelOffset = kind => kind === 'sales' ? salesOffset : kind === 'vouchers' ? vouchersOffset : offset;
+
+  async function loadRecordPanel(panelId, page, signal) {
+    const kind = panelKind[panelId], start = panelOffset(kind), sameScope = beginRead(panelId);
+    const current = () => !signal.aborted && sameScope() && panelOffset(kind) === start;
+    const request = () => recordsRpc(kind, { ...scopeData(), offset:page }, {signal});
+    let result = await request();
+    if (!current()) return false;
+    // Rows can disappear between clicks. At most one read of the last remaining page.
+    if (page > 0 && page >= result.total && !result.items.length) {
+      page = result.total ? Math.floor((result.total - 1) / 100) * 100 : 0;
+      if (result.total) result = await request();
+      if (!current()) return false;
+    }
+    if (result.items.length !== Math.min(100, result.total - page)) throw new Error('FESTIVAL_RECORDS_CHANGED');
+    if (kind === 'sales') {
+      salesOffset = page; selectedSales = result.items; salesTotal = result.total;
+      renderSales();
+    } else if (kind === 'vouchers') {
+      vouchersOffset = page; voucherContext = result; vouchersTotal = result.total;
+      renderVouchers();
+    } else {
+      offset = page; receipts = result.items; receiptTotal = result.total;
+      renderReceipts();
+      if ($('adminStatus').textContent === '접수된 신청이 없습니다.') $('adminStatus').textContent = '';
+    }
     return true;
   }
-  async function loadVouchers(revision = scopeRevision, page = vouchersOffset, signal) {
-    if (!selectedEventId) return;
-    const start = vouchersOffset, isCurrent = beginRead('voucherPanel');
-    const result = await recordsRpc('vouchers', { ...scopeData(), offset: page }, {signal});
-    if (signal?.aborted || revision !== scopeRevision || !isCurrent() || vouchersOffset !== start) return false;
-    vouchersOffset = page;
-    voucherContext = result; vouchersTotal = Number(result.total || 0); renderVouchers();
-    return true;
+
+  function validReceiptAmount(count, amount, quantity, base) {
+    return amount >= 0 && amount <= base && (count !== 0 || amount === 0) && (count !== quantity || amount === base);
   }
 
   function updateSaleSummary() {
@@ -1544,7 +1603,9 @@
     const voucherOk = voucherCount <= quantity && voucherAmount <= gross
       && (voucherCount === 0 || ($('voucherOrganizer').value.trim() && voucherUnitValue > 0));
     const receivedOk = discountOk && voucherOk && bank + cash + voucherAmount === gross + overpayment;
-    const receiptOk = issued + none === receiptBase;
+    const issuedCount = intValue('receiptIssuedCount');
+    const receiptOk = issuedCount <= quantity && issued + none === receiptBase
+      && validReceiptAmount(issuedCount, issued, quantity, receiptBase);
     $('saleSummary').textContent = `정가 ${money(listAmount)} · 할인 ${money(discount)} · 매출 ${money(gross)}\n참가자 계좌 ${money(bank)} · 현장 현금 ${money(cash)}${voucherAmount ? ` · 주관사 쿠폰 미정산 ${money(voucherAmount)}` : ''}${overpayment ? ` · 추가 입금 ${money(overpayment)}` : ''}\n현금영수증 구분 ${money(issued + none)} (직접 결제액) · ${receivedOk && receiptOk ? '합계가 맞습니다.' : '합계를 확인해 주세요.'}`;
     $('saleSummary').classList.toggle('invalid', !(receivedOk && receiptOk));
     return { quantity, unitPrice, listAmount, discount, gross, bank, cash, voucherCount, voucherUnitValue, voucherAmount, overpayment, issued, none, valid: receivedOk && receiptOk };
@@ -1564,18 +1625,14 @@
     const quantity = intValue('saleQuantity');
     const listAmount = quantity * intValue('saleUnitPrice');
     const gross = Math.max(0, listAmount - intValue('saleDiscount') - intValue('voucherCount') * intValue('voucherUnitValue'));
-    const issuedInput = $('receiptIssuedCount');
-    const enteredIssuedCount = intValue('receiptIssuedCount');
-    const issuedCount = Math.min(quantity, enteredIssuedCount);
-    issuedInput.max = String(quantity);
-    if (enteredIssuedCount !== issuedCount) issuedInput.value = String(issuedCount);
+    // Temporary blank/partial prices and quantities must not overwrite a manual allocation.
+    const issuedCount = intValue('receiptIssuedCount');
+    $('receiptIssuedCount').max = String(quantity);
     $('receiptIssuedAmount').max = String(gross);
     if (forceAmount || !receiptAmountEdited) {
-      $('receiptIssuedAmount').value = String(quantity > 0 ? Math.round(gross * issuedCount / quantity) : 0);
-    } else if (intValue('receiptIssuedAmount') > gross) {
-      $('receiptIssuedAmount').value = String(gross);
+      $('receiptIssuedAmount').value = String(quantity > 0 ? Math.round(gross * Math.min(issuedCount, quantity) / quantity) : 0);
     }
-    $('receiptNoneCount').value = String(quantity - issuedCount);
+    $('receiptNoneCount').value = String(Math.max(0, quantity - issuedCount));
     $('receiptNoneAmount').value = String(Math.max(0, gross - intValue('receiptIssuedAmount')));
     return updateSaleSummary();
   }
@@ -1640,7 +1697,7 @@
         form.reset();
         saleDrafts.delete(selectedEventId);
         ['saleDiscount','saleBank','saleCash','voucherCount','receiptIssuedCount','receiptIssuedAmount','receiptNoneCount','receiptNoneAmount','overpaymentAmount'].forEach((id) => { $(id).value = '0'; });
-        $('voucherUnitValue').value = '3000';
+        for (const [field,value] of Object.entries(saleDefaults(selectedEventId))) $(field).value = String(value);
         receiptAmountEdited = false;
         syncSaleReceiptAllocation();
         saleDraftBases.set(selectedEventId, saleValues());
@@ -1650,7 +1707,7 @@
       syncSaleDraftStatus();
       setOperationStatus((result.replayed ? '이전 매출 기록을 확인했습니다. 추가로 등록하지 않았습니다.' : '저장했습니다.')
         + (additionalEdits ? ' 저장 중 수정한 내용은 미저장 상태입니다.' : ''));
-      try { await loadInventory(); }
+      try { await refreshAfterSale(data.voucher_count > 0); }
       catch (_) {
         if (submitted.identity === identityRevision && submitted.eventId === selectedEventId) {
           setOperationStatus('저장은 완료됐지만 목록을 불러오지 못했습니다. ‘새로고침’으로 다시 확인해 주세요.'
@@ -1708,7 +1765,7 @@
       setOperationStatus('물품을 등록했습니다. 다음 지출결의부터 입고 물품으로 선택할 수 있습니다.');
       $('newItemName').value = '';
       checkpointFestivalArea($('itemForm'));
-      await loadInventory();
+      await loadInventoryBase({stockOnly:true});
     } catch (error) {
       setOperationStatus(readableError(error), true);
     } finally {
@@ -1736,7 +1793,7 @@
       $('movementQuantity').value='';
       $('movementNote').value='';
       checkpointFestivalArea(form);
-      await loadInventoryBase(false,false,true);
+      await loadInventoryBase({stockOnly:true});
     }catch(error){
       if(owner===identityRevision&&tabsReady)setOperationStatus(saved?'재고 변동은 저장됐지만 목록을 불러오지 못했습니다. 재고를 다시 열어 주세요.':readableError(error),true);
     }finally{
@@ -1841,7 +1898,7 @@
         no.addEventListener('click', () => { confirmBox.remove(); button.hidden = false; button.focus(); });
         if (!item.issued_at && candidates.length === 0) yes.disabled = true;
         yes.addEventListener('click', async () => {
-          if (receiptBusy) return;
+          if (receiptBusy || eventBusy || operationBusy || revision !== scopeRevision || !tabsReady || !editable || !yes.isConnected) return;
           const selectedSaleId = item.issued_at
             ? null
             : (candidates.length === 1 ? candidates[0].id : String(saleSelect?.value || '').trim());
@@ -1869,13 +1926,21 @@
               ? (wasIssued?'이미 미처리 상태입니다.':'이미 발급 완료로 처리되었습니다.')
               : wasIssued ? '미처리 상태와 연결 매출의 현금영수증 구분을 함께 되돌렸습니다.'
               : `발급 완료로 저장했습니다. 위 매출도 발급 ${Number(result?.receipt_issued_count || 0).toLocaleString('ko-KR')}건으로 바뀌었고 회계 증빙 메모도 함께 정리했습니다.`;
-            // Only the receipt and its sale change; discard the old sale page.
-            loadedPanels.delete('salesPanel');
-            pendingPanels.get('salesPanel')?.controller.abort();
-            pendingPanels.delete('salesPanel');
-            $('salesPanel').removeAttribute('aria-busy');
-            if(activePanelId()==='receiptsPanel')await ensurePanel('receiptsPanel',true);
+            // The other operator may have finished first. Those replies carry no updated sale totals.
+            invalidatePanel('salesPanel');
+            invalidatePanel('receiptsPanel');
+            const visible = activePanelId();
+            if (visible === 'receiptsPanel' || visible === 'salesPanel') {
+              try { await ensurePanel(visible); }
+              catch (_) {
+                if (revision === scopeRevision) {
+                  const status = visible === 'receiptsPanel' ? $('adminStatus') : $('salesStatus');
+                  status.textContent += ' 목록을 불러오지 못했습니다. 해당 탭에서 다시 확인해 주세요.';
+                }
+              }
+            }
           } catch (error) {
+            if (revision !== scopeRevision || !tabsReady) return;
             $('adminStatus').textContent = readableError(error);
             no.disabled = false;
             yes.disabled = !item.issued_at && candidates.length === 0;
@@ -1897,19 +1962,6 @@
     $('next').hidden = offset + receipts.length >= receiptTotal;
   }
 
-  async function loadReceipts(revision = scopeRevision, page = offset, signal) {
-    if (!selectedEventId) return;
-    const start = offset, isCurrent = beginRead('receiptsPanel');
-    const result = await recordsRpc('receipts', { ...scopeData(), offset:page }, {signal});
-    if (signal?.aborted || revision !== scopeRevision || !isCurrent() || offset !== start) return false;
-    offset = page;
-    receipts = result.items;
-    receiptTotal = result.total;
-    renderReceipts();
-    if ($('adminStatus').textContent === '접수된 신청이 없습니다.') $('adminStatus').textContent = '';
-    return true;
-  }
-
   document.addEventListener('erp:workspace-queue-return',async()=>{
     if(!tabsReady||!taskUserId||document.hidden||window.frameElement?.hidden||operationBusy||
        eventBusy||receiptBusy||queueRead||incomeController?.isBusy()||workspaceTools?.isBusy()||
@@ -1918,7 +1970,7 @@
     try{
       if(!$('festival-inventory-view').hidden){
         if(hasFestivalAreaDraft()||saleDraftChanged()||workspaceTools?.hasUnsavedSettings())return;
-        queueRead=loadInventoryBase(true,true);
+        queueRead=loadInventoryBase({preserveEdits:true, queueOnly:true});
       }else if(!$('festival-sales-view').hidden&&selectedEventId){
         if(activePanelId()==='receiptsPanel')queueRead=reloadReceipts();
         else if(!$('festivalIncomeRoot').hidden&&!$('festivalIncomeRoot').querySelector('[aria-busy="true"]'))
@@ -1948,7 +2000,11 @@
     if (operationBusy) return;
     operationBusy = true;
     $('refresh').disabled = true;
-    try { await loadInventory(); setOperationStatus('최신 매출과 재고를 불러왔습니다.'); }
+    try {
+      resetPanelReads();
+      await Promise.all([loadInventoryBase(), workspaceTools?.reloadInventory(), workspaceTools?.reloadDashboard(), ensurePanel(activePanelId())]);
+      setOperationStatus('최신 매출과 재고를 불러왔습니다.');
+    }
     catch (error) { setOperationStatus(readableError(error), true); }
     finally { operationBusy = false; $('refresh').disabled = false; }
   });
@@ -2086,7 +2142,10 @@
         beginRead,getOwner:()=>tabsReady?taskUserId+':'+identityRevision:'',
         isBusy:()=>operationBusy||eventBusy||receiptBusy||incomeController?.isBusy(),
         onChanged:async id=>{await loadEventContext(id);await selectEvent(id,true);await workspaceTools.reloadDashboard();},
-        onStockChanged:()=>{checkpointFestivalArea($('eventUseForm'));return loadInventory();},
+        onStockChanged:()=>{
+          checkpointFestivalArea($('eventUseForm'));
+          return Promise.all([loadInventoryBase({stockOnly:true}), workspaceTools.reloadInventory(), workspaceTools.reloadDashboard()]);
+        },
         readable:readableError,status:setOperationStatus,today:kstToday});
       incomeController = window.FestivalIncome.init({
         root: $('festivalIncomeRoot'),
@@ -2125,7 +2184,7 @@
         refresh:async()=>{
           resetPanelReads();
           await Promise.all([
-            loadInventoryBase(true), incomeController.refresh(), workspaceTools.reloadInventory(false,{strict:true}),
+            loadInventoryBase({preserveEdits:true}), incomeController.refresh(), workspaceTools.reloadInventory(false,{strict:true}),
             workspaceTools.reloadDashboard({strict:true}), ensurePanel(activePanelId(),true),
             ...(eventById(selectedEventId)?.no_cash_sales ? ['salesPanel','voucherPanel','receiptsPanel'].map(panel=>ensurePanel(panel,true)) : [])
           ]);
