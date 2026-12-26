@@ -12322,8 +12322,8 @@ async function openAccountingLoanRegister(){
                 };
                 const timer=setTimeout(()=>finish(false),10000);
                 tag.onload=()=>finish(window.CoopAccountingLoans?.version==='1.0.0');tag.onerror=()=>finish(false);
-                tag.src=new URL('accounting_loan_register_v2.js?v=cf-447f62dad011a4ee14bee06b75a1bb14',document.baseURI).href;
-                tag.integrity='sha384-ghG/eRo2jIE9o2saX5D0GHvNP+i4i7yG36ynf0sxaZ2Gpooa6wS8wjvlrlY2cVIu';
+                tag.src=new URL('accounting_loan_register_v2.js?v=13d696499d7d3481b516',document.baseURI).href;
+                tag.integrity='sha384-+1Sex8Wno2S81fFNkJ/Tvoia/gIXEaxdLg710+fGA/rYKA7PY/pB0xbvX/pTB51B';
                 tag.crossOrigin='anonymous';document.head.appendChild(tag);
             }).finally(()=>accountingLoanAsset=null);
         }
@@ -12365,8 +12365,8 @@ async function openAccountingRentalPilot(trigger) {
                 const timer = setTimeout(() => end(false),10000);
                 script.onload = () => end(!!window.CoopRentalPilot);
                 script.onerror = () => end(false);
-                script.src = new URL('accounting_rental_pilot_v2.js',document.baseURI).href;
-                script.integrity = 'sha384-2ZGmzsSZCHkidgtSLzkMWeRt+vrucqFXRBSH5WgMSeWlHYO1cP2DplzOhrsjlgPD';
+                script.src = new URL('accounting_rental_pilot_v2.js?v=2bd81814dc9d94320eb9',document.baseURI).href;
+                script.integrity = 'sha384-/RoGOZgvizRDECwPfUlSBcMx1q/fTXldtX5Bpxf1Hydaw7rfcPN9t3TQcSNRrFyl';
                 script.crossOrigin = 'anonymous';
                 document.head.append(script);
             }).finally(() => {accountingRentalLoading=null;});

@@ -17,7 +17,7 @@
         const node=el('input','form-control');
         node.id='rentalPilot-'+name; node.type=type; cap.htmlFor=node.id;
         Object.assign(node,opts);
-        if (['rent','deposit','paid'].includes(name)) node.setAttribute('data-number-group','');
+        if (['rent','deposit','paid'].includes(name)) node.setAttribute('data-number-group','won');
         col.append(cap,node); parent.append(col); return node;
     };
     let active = null;
@@ -75,7 +75,8 @@
             const controls=el('div','d-flex gap-2 mt-3');
             const save=el('button','btn btn-primary','저장');save.type='submit';
             const cancel=button('취소','btn btn-outline-secondary');controls.append(save,cancel);form.append(controls);
-            cancel.onclick=()=>{if(!state.busy){clearForm();status.textContent='';reload.focus();}};
+            const previousStatus=status.textContent;
+            cancel.onclick=()=>{if(!state.busy){clearForm();status.textContent=previousStatus;reload.focus();}};
             workspace.replaceChildren(form);workspace.hidden=false;rows.hidden=true;
             status.textContent='';
             state.form={form,locked:false,pending:null};
@@ -113,12 +114,18 @@
                 item.append(links);rows.append(item);
             }
         }
+        function resetResults(){
+            rows.replaceChildren();state.displayMonth='';state.hasMore=false;
+            syncView();
+        }
         async function read(notice='') {
             if(!alive()||state.busy||state.form)return;
             const selected=month.value, contracts=state.mode==='contracts';
+            resetResults();
             if(!contracts&&!/^20\d\d-(0[1-9]|1[0-2])$/.test(selected)){status.textContent='청구월을 선택해 주세요.';return;}
             const gen=++state.generation;
-            rows.replaceChildren();add.hidden=true;busy(true);syncView();status.textContent=contracts?'계약을 불러오는 중입니다.':'청구 내역을 불러오는 중입니다.';
+            state.canEdit=false;add.hidden=true;
+            busy(true);status.textContent=contracts?'계약을 불러오는 중입니다.':'청구 내역을 불러오는 중입니다.';
             try{
                 let result;
                 if (contracts) {
@@ -136,7 +143,7 @@
             finally{if(alive()){busy(false);syncView();}}
         }
         function createContract(){
-            if(!alive()||state.busy||!state.canEdit)return;
+            if(!alive()||state.busy||state.form||!state.canEdit)return;
             const {form,grid}=mountForm('임대 계약 등록');
             const tenant=input(grid,'tenant','임차인','text',{required:true,maxLength:160});
             const start=input(grid,'starts','계약 시작일','date',{required:true}),end=input(grid,'ends','계약 종료일','date',{required:true});
@@ -177,7 +184,7 @@
             tenant.focus();
         }
         function confirmReceipt(row){
-            if(!alive()||state.busy||!state.canEdit||month.value!==state.displayMonth)return;
+            if(!alive()||state.busy||state.form||!state.canEdit||month.value!==state.displayMonth)return;
             const selected=state.displayMonth;
             const {form,grid}=mountForm('임대료 입금 확인');
             form.insertBefore(el('p','small',row.tenant_label+' · '+selected+' · '+money(row.rent_amount)),grid);
@@ -185,7 +192,7 @@
             const paidAmount=input(grid,'paid','실제 입금액 (원)','number',{required:true,min:1,step:1,max:999999999999});
             form.querySelector('button[type="submit"]').textContent='입금 확인 저장';
             form.addEventListener('submit',async event=>{
-                event.preventDefault();if(!alive()||state.busy)return;
+                event.preventDefault();if(!alive()||state.busy||state.form?.form!==form)return;
                 if(Number(amount(paidAmount))!==Number(row.rent_amount)){status.textContent='월세와 입금액이 다른 건은 여기서 확정하지 않습니다.';return;}
                 busy(true);
                 try{
@@ -199,7 +206,7 @@
             });
             date.focus();
         }
-        month.onchange=()=>{rows.replaceChildren();status.textContent='조회 버튼을 눌러 주세요.';};
+        month.onchange=()=>{resetResults();status.textContent=month.value?'조회 버튼을 눌러 주세요.':'청구월을 선택해 주세요.';};
         function switchView(mode){if(!alive()||state.busy||state.form||mode===state.mode)return;state.mode=mode;state.offset=0;state.hasMore=false;void read();}
         schedule.onclick=()=>switchView('schedule');saved.onclick=()=>switchView('contracts');
         prev.onclick=()=>{if(!state.busy&&state.offset>0){state.offset-=50;void read();}};
