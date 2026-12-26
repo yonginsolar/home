@@ -127,6 +127,7 @@
    p('review-note').textContent='대상을 확인하고 있어요.';controls();
    timer=root.setTimeout(async()=>{
     const valid=()=>live(current)&&index===seq;
+    if(!valid())return;
     try{
      const r=await call('preview',{...args(current,f),p_request:request});
      if(!valid())return;
@@ -207,7 +208,7 @@
    renderSteps();renderRules();
   }
   function stash(){
-   if(!ctx?.base||!draft||ctx.importing)return;
+   if(!ctx?.base||!draft||ctx.importing||(ctx.id&&!ctx.base.id))return;
    drafts.set(ctx.key,{revision:ctx.base.revision,copy:clone(draft)});
   }
   function hydrate(b){
@@ -223,23 +224,30 @@
   async function load(c){
    if(!live(c))return;
    if(!c.id){busy=false;needsReload=false;hydrate(blank());return;}
+   const read=c.read=Symbol();
    busy=true;needsReload=false;controls();
    try{
     const b=await call('open',{p_group:c.id});
-    if(!live(c))return;
-    if(!b?.id||!Array.isArray(b.steps))throw Error('BADGE_SERIES_GROUP_CHANGED');
-    busy=false;hydrate(b);
-   }catch(e){if(live(c)){busy=false;needsReload=true;retry.hidden=false;message(errText(e));controls();}}
+    if(!live(c)||read!==c.read)return;
+    if(b?.id!==c.id||!Array.isArray(b.steps))throw Error('BADGE_SERIES_GROUP_CHANGED');
+    busy=false;hydrate(b);c.read=null;
+    if(c.saveError){message(c.saveError);c.saveError='';}
+   }catch(e){if(live(c)&&read===c.read){busy=false;needsReload=true;retry.hidden=false;message(errText(e));controls();}}
   }
-  async function finish(c,original,receipt){
-   if(!(receipt?.id||receipt?.removed))return false;
+  function matchingEditor(original){
+   return ctx&&!ctx.importing&&ctx.key===original&&live(ctx);
+  }
+  function finish(c,original,request,receipt){
+   // The mutation and a later result check can both return the same receipt.
+   if(pending.get(original)!==request)return true;
+   if(!receipt?.removed&&(!receipt?.id||!Array.isArray(receipt.steps)))return false;
    pending.delete(original);drafts.delete(original);
-   if(live(c)){
-    busy=false;needsReload=false;
-    if(receipt.removed){close(true);return void Promise.resolve(onAdded(c.owner)).catch(()=>{})||true;}
-    hydrate(receipt);message('');
-    void Promise.resolve(onAdded(c.owner)).catch(()=>{});
+   if(matchingEditor(original)){
+    ctx.read=null;busy=false;needsReload=false;retry.hidden=true;
+    if(receipt.removed){draft=null;close(true);}
+    else{hydrate(receipt);message('');}
    }
+   if(owner()===c.owner)void Promise.resolve(onAdded(c.owner)).catch(()=>{});
    return true;
   }
   async function mutate(action){
@@ -259,12 +267,18 @@
    stash();clearReview();pending.set(original,request);busy=true;controls();message('저장 중…');
    try{
     const response=await call(action,{...args(c,['save','activate'].includes(action)?f:null),p_request:request,...(proof?{p_review:proof}:{})});
-    if(await finish(c,original,response))return;
+    if(finish(c,original,request,response))return;
     throw Error('unknown');
    }catch(e){
     const definite=['PT409','PT404','22023','23505','42501','40001','40P01','55P03'].includes(e?.code);
+    if(pending.get(original)!==request)return;
     if(definite)pending.delete(original);
-    if(!live(c))return;
+    if(!matchingEditor(original))return;
+    if(!live(c)&&(ctx.read||needsReload)){
+     if(definite)ctx.saveError=errText(e);
+     return;
+    }
+    if(!live(c)&&busy&&!definite)return;
     busy=false;message(definite?errText(e):'저장 결과를 먼저 확인해 주세요.');retry.hidden=!definite;controls();
    }
   }
@@ -272,10 +286,10 @@
    const c=ctx,original=c?.key,request=pending.get(original);
    if(!live(c)||busy||!request)return;
    busy=true;controls();
-   try{if(await finish(c,original,await call('request',{p_request:request})))return;
-    if(live(c))message('아직 저장 결과를 확인하지 못했어요. 다시 확인해 주세요.');
-   }catch{if(live(c))message('아직 저장 결과를 확인하지 못했어요. 다시 확인해 주세요.');}
-   finally{if(live(c)){busy=false;controls();}}
+   try{if(finish(c,original,request,await call('request',{p_request:request})))return;
+    if(live(c)&&pending.get(original)===request)message('아직 저장 결과를 확인하지 못했어요. 다시 확인해 주세요.');
+   }catch{if(live(c)&&pending.get(original)===request)message('아직 저장 결과를 확인하지 못했어요. 다시 확인해 주세요.');}
+   finally{if(live(c)&&pending.get(original)===request){busy=false;controls();}}
   }
   function close(restore=false){
    const c=ctx;stash();clearReview();ctx=null;draft=null;

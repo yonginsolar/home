@@ -3888,6 +3888,7 @@ function showHrAccessReadFailure() {
 // Load feature code, not user data; in-flight loads are shared and failures can be retried.
 const employeeFeatureAssets = (() => {
     const modules = {
+        ErpAiConnections:'ai_connection_v134.js?v=cf-7b891d77c847449a20fb90031becaead',
         EmployeeRetirement:'employee_retirement_v1.js?v=cf-426a625ccf09a8052ea9ac9a053ca636',
         PrintService:'print_service_v2.js',
         EmployeeCertificatePrint:'employee_certificate_print_v3.js?v=3.0.0',
@@ -3935,6 +3936,7 @@ const employeeFeatureAssets = (() => {
             const path = modules[name];
             script.src = new URL(path.startsWith('/') ? path : '/erp/' + path,location.origin).href;
             const integrityHashes = {
+                ErpAiConnections:'sha384-z2XfNZ8c4xJ6B0BoQ/P3VIjOhzh46cbce61MjExwA7j3WK0ClgRwAYnGUKRSLfIz',
                 CoopLeaveCalendar:'sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM',
                 EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
                 EmployeeCertificatePrint:'sha384-VV4AjJyvLbje4Pv0UAHHQMdmETxg0UA6R7O7+VH5zg8yjVBadZJXvIKaSRXcJFMF',
@@ -4210,7 +4212,7 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
             const canOpen = () => epoch === openEpoch && current();
             aiButton.setAttribute('aria-busy', 'true');
             try {
-                await import('./ai_connection.js?v=1.3.2');
+                await employeeFeatureAssets('ErpAiConnections');
                 if (!canOpen()) return;
                 closeEmployeeAiConnections = window.ErpAiConnections.openAdmin(_supabase, {
                     coopId: String(myInfo.coop_id), actor: hrAuthorizedUserId, current, opener: aiButton

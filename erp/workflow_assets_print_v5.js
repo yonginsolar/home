@@ -21,7 +21,7 @@
         expoEmployeeCertificate: {src:local('expo_employee_certificate.js?v=20261022-1'),integrity:'sha384-UG6VUY2x7hY7XhAT26fBsNqkbe3VMvaXf3YRfvE0BRSSrs4ZNIibnAL5rG/4XjoX',ready:()=>typeof root.ExpoEmployeeCertificate?.prepare==='function'},
         mypageInsurance: {src:local('hr_insurance_status.js?v=1.0.1'),integrity:'sha384-XKzKplCd2A5/vUMMvshHOV9fYiZXP+yh62pBeql/jHOxIePyQMKgfkM4RrmMmKwz',ready:()=>typeof root.HrInsuranceStatus?.mount==='function'},
         aiMemberDetails: {src:local('ai_member_details_settings.js?v=1.0.0'),integrity:'sha384-ricDiFfEvns5x0CJ9RTxl3k1W3zgLFETEfJV2if+iSKFYLs4aTZLFd8u9YoG6ziU',ready:()=>typeof root.ErpAiMemberDetailsSettings?.open==='function'},
-        mypageAi: {src:local('ai_connection.js?v=1.3.3'),integrity:'sha384-wfWlSZjPbLjleXTW7NLvAe0z1mGOLRyfJ0KOq4ImhEFlvXSdyJJxhd76ReDhc+1y',ready:()=>typeof root.ErpAiConnections?.mount==='function'},
+        mypageAi: {src:local('ai_connection_v134.js?v=cf-7b891d77c847449a20fb90031becaead'),integrity:'sha384-z2XfNZ8c4xJ6B0BoQ/P3VIjOhzh46cbce61MjExwA7j3WK0ClgRwAYnGUKRSLfIz',ready:()=>typeof root.ErpAiConnections?.mount==='function'},
         financialStatements: {src:local('financial_statements.js?v=20261022-help-1'),integrity:'sha384-197uk3V7iE6wQHZ3ym5FaJlxM+YFII3EvoqIWWJ4nmSpSe+ZwGrMvoKi4/p1frPq',ready:()=>root.FinancialStatements?.version==='1.1.5'},
         accountingTax: {src:local('accounting_tax_tasks_v1_2_1.js'),integrity:'sha384-DXDn0tpbEVnbON6KY6pqacJPNpejJSPYV4T/4E64SO9gFZfOPm8/mGOSODz8ug9d',ready:()=>root.AccountingTaxTasks?.version==='1.2.1'},
         // The existing provider serves a rolling script, just as in member management.

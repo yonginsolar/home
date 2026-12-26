@@ -35,7 +35,7 @@
     const memberBankImport=Object.freeze({src:new URL('member_bank_import_v123.js?v=cf-acddc0e2d512cfe39ba9b13b97ebbfba',document.baseURI).href,integrity:'sha384-W0XQnZJ5jTnn0l+djGv4dM3qNmO43UlPq7n96O1QZyM+Hd/UDN4X8z++MiSXyOSL'});
     const badgeWorkbench=Object.freeze({src:new URL('admin_badge_workbench_v12.js?v=cf-ec4d2e2c9661f63204e80c46eb82a9b9',document.baseURI).href,integrity:'sha384-WotNhshT1PnEoVhXs1XCs7SikBhyeLatlHz/4H7H+Jp/kfpOBhak9yv10NRq7UbC'});
     const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v163.js?v=cf-c4296523fa677fb6bccbc7365b87429a',document.baseURI).href,integrity:'sha384-IjxlBk2AoMcxxp4ZzzpVM1YG1EiuHvaz5S08ffI8YBKezpWb6Wk3GFX0owFp89aK'});
-    const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v132.js?v=cf-fbc56c44225d26c05b4cfa3a2ebe70a7',document.baseURI).href,integrity:'sha384-PP52iHOoGqkdfNyvzTs0wHY+Rb5KsoWxShMm4qTeK2kE1QQ7MZFGlikBZZCpCPtC'});
+    const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v132.js?v=cf-2545d40be97aa4978046b8a5bb2e71d9',document.baseURI).href,integrity:'sha384-rqCnsZ1B1w1NsDVR5tGyKTl76yLNXJfAFAPLKX9ETN4ullA4hByeZGvlucN+Ilev'});
     const badgeSuggestions=Object.freeze({src:new URL('admin_badge_suggestions_v100.js?v=1.0.0',document.baseURI).href,integrity:'sha384-D8Yb9XVh+9t1u8KSAbL+LLwrpV0O33GyP7m900fkHqxgMDQx/96eralOi3EQrXSI'});
     const referralDetail=Object.freeze({src:new URL('member_referral_detail_v11.js?v=cf-5fad39b837997b6c8eb21bd8bda9021d',document.baseURI).href,integrity:'sha384-O67PydDeMa6GART/Xx+T1tTyTXZkuYzQj+/nLLqJx0i+3jIN/n285Od3+XmjFMij'});
     const hcrecReferral=Object.freeze({src:new URL('member_referral_workspace_platform_v1.js?v=1',document.baseURI).href,
