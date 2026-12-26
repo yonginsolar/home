@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.231 | 금액 입력 오류 시 저장 차단 -->
+<!-- Version: v1.2.232 | 근로조건 변경 전후 휴가 신청 일수와 차감 시간 구분 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.231 | approval.html');</script>
+  <script>console.log('[Version] v1.2.232 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -50,7 +50,7 @@
   <script src="approval_service_contract.js?v=cf-13b780b6f13f497c302219367eeafb15" integrity="sha384-4wTxyR/UD3OYC4soaMAcIeClrV4xCKWLTlcTtMSxNhA6lHSz0rHT76L+jn33IwI9" crossorigin="anonymous"></script>
   <script src="payroll_durunuri_ledger_v1.js?v=cf-dacc80a9585f3fe38bc6009bf084ff12" integrity="sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
-  <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4"></script>
+  <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4" integrity="sha384-I7hbKfX/6AzsCm540kZqWNVOx5lCRP8h6tgZ8trgLTjIhbzVatYXJCrzOqrT6pQS" crossorigin="anonymous"></script>
   <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=cf-75f7560beb997b316aecd18467eb2d62" integrity="sha384-GarqMhEgE8EcdxCifzF9vhsqcvA3glI1mjjXa+M2UxMGqmVM/bmmbA45mGxqI+r5" crossorigin="anonymous"></script>
   <script src="approval_leave_document.js?v=cf-63a6ddf6bc2dc8b1c12d51e3f276a9f3" integrity="sha384-ZfvgQvTsdlAIC8yY/mD9maNAbWScBUwJFjjFyHqAZK+k0hjI/oFaboxf36ie+Fs9" crossorigin="anonymous"></script>
   <script src="leave_ledger.js?v=cf-63bd956a2c214c35b778c6c068f2445d" integrity="sha384-3ntGcEpCFgGlIvVIdVa1KXoOdHSketSyLCywGGDdUgWBt45OWj93wtdF5cljacyA" crossorigin="anonymous"></script>
@@ -6316,6 +6316,21 @@ function formatApprovalWorkDays(value) {
     return CoopLeaveTime.formatDays(value, getApprovalWorkBasis().day_minutes);
 }
 
+// Stored units are eight-hour equivalents, not the number of days requested.
+// Documents must use their own snapshot, never the reader's current schedule.
+function formatApprovalDatedDuration(items, total, referenceMinutes) {
+    if (!items?.length || !items.some(item => Number(item.basis_day_minutes) > 0 &&
+        Number(item.basis_day_minutes) !== referenceMinutes)) return '';
+    const minutes = Math.round(Number(total) * 480);
+    if (!Number.isSafeInteger(minutes) || minutes <= 0 ||
+        items.reduce((sum,item) => sum + Number(item.deducted_minutes), 0) !== minutes) return '';
+    const time = CoopLeaveTime.formatMinutes(minutes);
+    if (items.some(item => item.slot === 'hour')) return time;
+    if (!items.every(item => ['full','am','pm'].includes(item.slot))) return '';
+    const days = items.reduce((sum,item) => sum + (item.slot === 'full' ? 1 : 0.5), 0);
+    return `${days}일 · 차감 ${time}`;
+}
+
 function isApprovalMixedLeaveDetailMode() {
     return String(document.getElementById('mixedLeaveDetailMode')?.value || '').trim() === '1';
 }
@@ -6991,7 +7006,8 @@ function formatApprovalMixedLeaveItemsLabel(items, totalDays = null) {
     if(normalized.some(item=>item.settlement_pending===true))
         return `${firstLabel}${normalized.length>1?` 외 ${normalized.length-1}건`:''} · 정산대기`;
     if (normalized.length === 1) return firstLabel;
-    const duration=window.CoopApprovalLeaveDocument?.duration(Math.round(total*480))||formatApprovalWorkDays(total);
+    const duration=formatApprovalDatedDuration(normalized,total,480) ||
+        window.CoopApprovalLeaveDocument?.duration(Math.round(total*480))||formatApprovalWorkDays(total);
     return `${firstLabel} 외 ${normalized.length - 1}건 총 ${duration}`;
 }
 
@@ -18781,7 +18797,10 @@ function calcLeaveDays() {
         document.getElementById("leaveDaysBadge").innerText = summary.settlementPending
             ? (summary.pendingNetMinutes?`순시간 ${CoopLeaveTime.formatMinutes(summary.pendingNetMinutes)} · 정산대기`:'정산대기')
             : isApprovalAnnualConfig(leaveConfig)&&getApprovalAnnualMode()==='clock'
-            ? window.CoopApprovalAnnualLeave.formatDeduction(Math.round(summary.totalDays*480)) : formatApprovalWorkDays(summary.totalDays);
+            ? formatApprovalDatedDuration(summary.items,summary.totalDays,480) ||
+                window.CoopApprovalAnnualLeave.formatDeduction(Math.round(summary.totalDays*480))
+            : formatApprovalDatedDuration(summary.items,summary.totalDays,Number(getApprovalWorkBasis().day_minutes)) ||
+                formatApprovalWorkDays(summary.totalDays);
         if(isApprovalAnnualConfig(leaveConfig)){
             const label=document.getElementById('approvalLeaveTotalLabel');
             if(label)label.textContent=summary.settlementPending?'신청 상태:':getApprovalAnnualMode()==='clock'?'차감 시간:':'신청 일수:';
