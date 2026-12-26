@@ -4081,9 +4081,15 @@ portalPartnerState = state;portalPartnerDrafts.set(key,state);state.file = state
 document.getElementById('ptBadgePreview').textContent = '';
 applyPortalPartnerSnapshot(state.current);renderPortalPartnerState(state);
 }
+function unchangedPartnerRequest(state,snapshot) {
+if (!state.awaiting || snapshot.file) return false;
+const baseline = new Map(state.baseline.values);
+return snapshot.values.every(([key,value]) => value.trim() === (baseline.get(key) ?? '').trim());
+}
 function renderPortalPartnerState(state) {
 if (!currentPortalPartnerState(state)) return;
-const current = portalPartnerSnapshot(),dirty = !samePortalPartnerSnapshot(current,state.baseline);
+const current = portalPartnerSnapshot(),unchanged = unchangedPartnerRequest(state,current);
+const dirty = !unchanged && !samePortalPartnerSnapshot(current,state.baseline);
 const status = document.getElementById('ptStatusMsg');
 status.textContent = state.pending ? '불러오는 중...' : state.readError ? (state.readTimedOut ? '조회가 오래 걸리고 있어요. 작성 내용은 유지됩니다. 다시 확인해 주세요.' : '정보를 불러오지 못했습니다. 다시 확인해 주세요.') : (dirty ? '작성 중' : state.status || '');
 const retry = document.getElementById('ptRetry');
@@ -4101,7 +4107,7 @@ photoStatus.textContent = !photo?.offered ? '' : photo.pending
     : '사진 준비가 끝났어요. 신청은 아직 제출하지 않았어요. 내용을 확인한 뒤 신청/수정 하기를 눌러 주세요.';
 photoRetry.setAttribute('aria-busy',String(!!photo?.checking));photoRetry.setAttribute('aria-disabled',String(!!photo?.checking || portalPartnerWritePending || !canUsePortalPartner()));
 photoRetry.textContent = photo?.checking ? '사진 전송 확인 중…' : '사진 전송 다시 확인';
-document.getElementById('partnerSubmitButton').disabled = !!state.pending || !state.loaded || portalPartnerWritePending || !!photo?.pending || !canUsePortalPartner();
+document.getElementById('partnerSubmitButton').disabled = !!state.pending || !state.loaded || unchanged || portalPartnerWritePending || !!photo?.pending || !canUsePortalPartner();
 document.getElementById('ptSelectedFile').textContent = current.file ? '선택한 사진: '+current.file.name : '';
 const fileError = document.getElementById('ptLogoFileError');
 fileError.textContent = state.fileError || '';fileError.hidden = !state.fileError;
@@ -4119,7 +4125,9 @@ preview.classList.toggle('hidden',!src);
 }
 function capturePortalPartnerRequest() {
 if (!currentPortalPartnerState() || !canUsePortalPartner() || !portalPartnerState.loaded || portalPartnerState.pending || portalPartnerWritePending || currentPortalPartnerPhoto()?.pending) return null;
-return {state:portalPartnerState,revision:++portalPartnerRequestRevision,snapshot:portalPartnerSnapshot(),
+const snapshot = portalPartnerSnapshot();
+if (unchangedPartnerRequest(portalPartnerState,snapshot)) return null;
+return {state:portalPartnerState,revision:++portalPartnerRequestRevision,snapshot,
     memberId:portalPartnerState.memberId,member:portalPartnerState.member,coop:String(currentMemberCoopId),
     feedbackRevision:portalPartnerState.feedbackRevision || 0,fileChoiceRevision:portalPartnerState.fileChoiceRevision || 0};
 }
@@ -14925,13 +14933,23 @@ const {data,error} = response;
 if (!current()) return;
 if(error) throw error;
 if (data?.member_id && String(data.member_id) !== state.memberId) throw new Error('PARTNER_SCOPE_MISMATCH');
-const snapshot = portalPartnerSnapshot(),changed = !samePortalPartnerSnapshot(snapshot,state.baseline);
-const baseline = {values:[['ptName',data?.name || ''],['ptDesc',data?.description || ''],['ptLink',data?.link_url || ''],['ptLogoUrl',data?.logo_url || '']],file:null};
+const snapshot = portalPartnerSnapshot(),previous = new Map(state.baseline.values);
+const pending = data?.pending_changes;
+const requested = pending && typeof pending === 'object' && !Array.isArray(pending)
+    && ['name','description','link_url','logo_url'].some(k => Object.hasOwn(pending,k));
+const value = key => String((requested && Object.hasOwn(pending,key) ? pending[key] : data?.[key]) ?? '');
+const baseline = {values:[['ptName',value('name')],['ptDesc',value('description')],['ptLink',value('link_url')],['ptLogoUrl',value('logo_url')]],file:null};
+// Fill untouched fields from the submitted version without disturbing typing or the selected file.
+const latest = new Map(baseline.values);
+for(const [id,text] of snapshot.values) {
+    if(text === previous.get(id) && text !== latest.get(id))document.getElementById(id).value = latest.get(id);
+}
 state.baseline = baseline;state.loaded = true;state.readError = false;
+state.awaiting = !!requested || (data?.status === 'pending' && !!data.requested_at);
 state.status = data?.member_eligible === false ? '정조합원 상태가 아니어서 홈페이지에 노출되지 않습니다.'
+    : requested ? '수정 승인 대기 중 (수정 가능)'
     : data?.status === 'pending' ? '최초 공개 승인 대기 중 (수정 가능)' : data?.status === 'active' ? '승인됨 (수정 시 재심사)' : '';
-state.current = changed ? snapshot : baseline;state.file = state.current.file;
-if(!changed) applyPortalPartnerSnapshot(state.current);
+state.current = portalPartnerSnapshot();state.file = state.current.file;
 void renderPartnerBadgePreview(data?.badges || [],current,owned);
 } catch(error) {
 if(current()) { state.readError = true;state.retryOffered = true;state.readTimedOut = error?.code === 'PARTNER_READ_TIMEOUT';CoopSafeLog.warn('파트너 정보 조회 실패',error?.code || 'PARTNER_READ_FAILED'); }
@@ -15090,7 +15108,7 @@ CoopSafeLog.warn("[partner-alert] admin telegram skipped:", error?.message || er
 if (currentPortalPartnerState(request.state)) {
 const state = request.state,current = portalPartnerSnapshot();
 const submitted = {values:[['ptName',name],['ptDesc',desc],['ptLink',link],['ptLogoUrl',logoUrl]],file:null};
-state.baseline = submitted;state.loaded = true;state.status = '공개 승인 대기 중';
+state.baseline = submitted;state.loaded = true;state.awaiting = true;state.status = '공개 승인 대기 중 (수정 가능)';
 // Clear only the warning that preceded this request, not a newer photo choice.
 if ((state.fileChoiceRevision || 0) === request.fileChoiceRevision) state.fileError = '';
 if(samePortalPartnerSnapshot(current,request.snapshot)) {

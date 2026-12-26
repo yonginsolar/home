@@ -7456,15 +7456,14 @@ function openPlantDetail(id, trigger = document.activeElement) {
        if(!container) return;
 
        // A missing or slow badge definition must not block the directory.
-       const { data: partners, error } = await readPublicHome(signal => readPublicHomeScoped(_client
-           .from('site_partners')
-           .select('*')
-           .eq('status', 'active')
-           .eq('member_eligible', true)
-           .order('display_order', { ascending: true }), signal), attempt);
+       const { data: partners, error } = await readPublicHome(async signal => {
+           const coopId = await getVisibleSiteCoopId();
+           if (!coopId || signal.aborted) throw Error('PUBLIC_COOP_CONTEXT_UNAVAILABLE');
+           return _client.rpc('get_public_site_partners_v1', {p_coop_id:coopId}).abortSignal(signal);
+       }, attempt);
 
-       if (error) return false;
-       if (!partners || partners.length === 0) {
+       if (error || !Array.isArray(partners)) return false;
+       if (!partners.length) {
            g_partners_list = [];
            container.innerHTML = '<div class="col-12 text-center py-5 text-muted">등록된 협력 단체가 없습니다.</div>';
            return;
