@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.16 | 행사 삭제 결과와 첨부 범위 확인 -->
+<!-- Version: v1.6.18 | 익명 피드백 미리보기 및 신청 명단 갱신 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -14,7 +14,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.17 | participation.html');</script>
+  <script>console.log('[Version] v1.6.18 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -808,6 +808,7 @@
           <details class="form-section" id="educationFeedbackPanel" hidden>
             <summary class="form-section-title mb-2">3. 익명 피드백 QR</summary><div data-controls></div>
           </details>
+          </section>
           <dialog id="educationSurveyDialog" aria-labelledby="educationSurveyTitle" data-survey-src="/shared/education_survey_form_v2.js" data-survey-integrity="sha384-0U9Oabc1m2aQ9Ky+mdG/lMA5S2ZZfL2QoBSogPYeQvvmaOEp3GwQKyR6I1pBK6B3">
             <div class="p-3">
               <h2 class="h5 fw-bold" id="educationSurveyTitle">익명 피드백 만들기</h2>
@@ -816,7 +817,6 @@
             </div>
             <div class="d-flex flex-wrap justify-content-end gap-2 p-3" data-survey-actions></div>
           </dialog>
-          </section>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-danger me-auto d-none" id="deleteEventBtn">행사 삭제</button>
@@ -882,7 +882,7 @@
 
   <div id="educationFlowPrintSheet"></div>
   <script src="/shared/education_event_form_v1.js" integrity="sha384-X9b9pAI1Nd8n7UkjAFZEjslKdfyei5mw0G6EquGotvT8X2OAnJze4Lv/v1UAn3Um" crossorigin="anonymous" defer></script>
-  <script src="/erp/education_flow_controls_v7.js?v=cf-52abc96a7ffc4265b76e158db810f682" integrity="sha384-kTnuO4OHqqBcJaYSSOkIXKVkvIBzcabaLaDOMHl4/bhHzvWS10qqgcOZPr+ljWj2" crossorigin="anonymous" defer></script>
+  <script src="/erp/education_flow_controls_v7.js?v=cf-87a1c27f51effdf87d96c915e29738c2" integrity="sha384-fFKIAJtbzKhYV3LhI68eFXuNcWZLn9IbSfX1SjhzwEgBGWpdpk4CZRipKmVI510f" crossorigin="anonymous" defer></script>
   <script src="/erp/workflow_assets_print_v4.js" integrity="sha384-BTXIW3vA3w0C0fYVv0ieFexaJTMR+PfA97OFkFwjejtZdpISj/ddDzT4cZWEF3eB" crossorigin="anonymous" defer></script>
   <script>
     const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';

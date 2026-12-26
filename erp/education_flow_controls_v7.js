@@ -135,9 +135,6 @@
       function displayPreview(){
         dialogTitle.textContent='익명 피드백 미리보기';
         dialogStatus.textContent='';
-        if(!data.rows.length&&p.offset>0&&data.total<=p.offset){
-          p.offset=Math.max(0,Math.floor((data.total-1)/50)*50);return readList(p);
-        }
         const caption=create('p',r.title,'fw-bold');
         const questions=create('div');
         if(draft.length)form.render(questions,draft);
@@ -315,8 +312,21 @@
       if(!current(r,v))return;
       p.list.textContent='목록을 불러오는 중입니다.';
       try{
-        const data=await ask(descriptions[p.purpose].action,r,{offset:p.offset});
+        const page=async offset=>{
+          const data=await ask(descriptions[p.purpose].action,r,{offset});
+          if(!Array.isArray(data.rows)||!Number.isSafeInteger(data.total)||data.total<0)throw new Error();
+          return data;
+        };
+        let offset=p.offset,data=await page(offset);
         if(!current(r,v)||seq!==p.listTick)return;
+        // A cancellation can remove the last page. Keep this in the same read, without replaying the write.
+        if(offset>0&&!data.rows.length&&data.total<=offset){
+          offset=data.total?Math.floor((data.total-1)/50)*50:0;
+          if(data.total)data=await page(offset);
+          if(!current(r,v)||seq!==p.listTick)return;
+        }
+        if(data.rows.length!==Math.min(51,data.total-offset))throw new Error();
+        p.offset=offset;
         const renderer=p.purpose==='feedback'&&data.rows.some(value=>Array.isArray(value.questions))?await surveyForm():null;
         if(!current(r,v)||seq!==p.listTick)return;
         const caption=create('p',`${descriptions[p.purpose].list} · ${data.total}건`,'fw-bold mb-2');

@@ -23,7 +23,7 @@
   let version=0, working=false, completed=false, open=false, receipt=null, revision=null, collect=null;
   const valid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const application=purpose==='application';
-  if(!application)retry.remove();
+
   if ((!application && purpose!=='feedback') || !valid.test(token||'')) {
     status.textContent='사용할 수 없는 QR입니다.';
     return;
@@ -110,8 +110,8 @@
       }
     }catch(_){
       if(requestVersion!==version||completed)return;
-      hide();retry.hidden=!application;
-      status.textContent=application?'QR을 확인하지 못했습니다. 다시 시도해 주세요.':'QR을 확인하지 못했습니다. 인터넷 연결을 확인한 뒤 화면을 다시 열어 주세요.';
+      open=false;hide();retry.hidden=false;
+      status.textContent='QR을 확인하지 못했습니다. 다시 시도해 주세요.';
     }
   }
   async function submit(action,fields) {
@@ -189,6 +189,10 @@
   feedback.onsubmit=event=>{
     event.preventDefault();
     if(feedback.hidden)return;
+    if(revision){
+      const blank=[...questionArea.querySelectorAll('textarea[required]')].find(field=>!field.value.trim());
+      if(blank){blank.value='';blank.reportValidity();return;}
+    }
     const answers=collect?.();
     if(revision&&!Object.keys(answers||{}).length){status.textContent='답변을 하나 이상 입력해 주세요.';return;}
     if(!receipt)receipt=crypto.randomUUID();
