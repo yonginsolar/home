@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.351
+Version: v1.0.352
+Change: 2026-12-27 - 모두의 인문학 동의 상태를 로그인별로 분리하고 계정 연동 결과 확인 후 이동.
 Change: 2026-12-27 - 협력 단체 접수 결과 미확인 시 재조회 및 중복 제출 방지.
 Change: 2026-12-27 - 교육 QR 출석 마감 시각 정합성 및 출석 방식 간 중복 접수 방지.
 Change: 2026-12-27 - 전자서명 요청 확인 중 조회 장애와 실제 서명 대상 없음을 구분.
@@ -60,7 +61,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.351 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.352 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -3593,6 +3594,7 @@ for(const [key,ids] of Object.entries(controls))
 return patch;
 }
 function clearPortalProfileEdits() {
+if (humanitiesAccountLinkView) clearHumanitiesAccountLink();
 syncPortalCoopcoBanner();
 if (portalProfileWriteAttempt) finishPortalProfileWrite(portalProfileWriteAttempt);
 portalProfileLoadController?.abort();
@@ -4567,7 +4569,7 @@ let educationQrContext = null;
 let educationGuestPrivacyReturnFocus = null;
 let educationGuestPrivacyPreviousBodyOverflow = '';
 let pendingHumanitiesCourseCheckIn = false;
-let pendingHumanitiesAccountLink = false;
+let humanitiesAccountLinkView = null;
 
 function setEducationQrInlineStatus(message, type = 'info') {
 const status = document.getElementById('educationQrInlineStatus');
@@ -4635,7 +4637,7 @@ body:JSON.stringify(payload)
 });
 const result = await response.json().catch(() => ({}));
 if (!response.ok || result?.ok === false) {
-const error = new Error(String(result?.error || '교육 출석 연동에 실패했습니다.'));
+const error = new Error(String(result?.error || (payload.action === 'complete_account_link' ? '계정 연동을 완료하지 못했습니다.' : '교육 출석 연동에 실패했습니다.')));
 error.code = String(result?.code || 'INTEGRATION_FAILED');
 error.fallback = result?.fallback === true;
 throw error;
@@ -4880,9 +4882,9 @@ if (button) button.disabled = false;
 }
 } // End of submitEducationQrQuickCheckIn
 
-async function currentCoopAccessToken() {
+async function currentCoopAccessToken(expectedActor) {
 const { data, error } = await _supabase.auth.getSession();
-if (error || !data?.session?.access_token) throw new Error('조합원 로그인이 필요합니다.');
+if (error || !data?.session?.access_token || (expectedActor && data.session.user?.id !== expectedActor)) throw new Error('조합원 로그인이 필요합니다.');
 return data.session.access_token;
 } // End of currentCoopAccessToken
 
@@ -4925,47 +4927,75 @@ if (isCurrent()) showLoading(false);
 }
 } // End of handlePendingHumanitiesCourseCheckIn
 
-function openHumanitiesAccountLinkModal() {
-const token = getHumanitiesAccountLinkToken();
+function clearHumanitiesAccountLink() {
+const previous = humanitiesAccountLinkView;
+humanitiesAccountLinkView = null;
+previous?.controller?.abort();
 const modal = document.getElementById('humanitiesAccountLinkModal');
-if (!token || !modal || !curAuth || !curMem) return;
+modal.style.display = 'none';
+modal.setAttribute('aria-hidden','true');
+modal.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = false; input.disabled = false; });
 document.getElementById('humanitiesAccountLinkStatus').textContent = '';
+document.getElementById('humanitiesAccountLinkSubmit').disabled = false;
+}
+
+function currentHumanitiesAccountLink(view) {
+return !!view && view === humanitiesAccountLinkView && view.owner === portalApplicationOwner()
+    && view.member === curMem?.id && view.startToken === getHumanitiesAccountLinkToken();
+}
+
+function handlePendingHumanitiesAccountLink() {
+if (currentHumanitiesAccountLink(humanitiesAccountLinkView)) return;
+const startToken = getHumanitiesAccountLinkToken(), owner = portalApplicationOwner();
+if (humanitiesAccountLinkView || startToken) clearHumanitiesAccountLink();
+if (!startToken || !owner || !curMem?.id) return;
+humanitiesAccountLinkView = {startToken, owner, member:curMem.id};
+const modal = document.getElementById('humanitiesAccountLinkModal');
 modal.style.display = 'flex';
 modal.setAttribute('aria-hidden', 'false');
-} // End of openHumanitiesAccountLinkModal
-
-async function handlePendingHumanitiesAccountLink() {
-if (pendingHumanitiesAccountLink || !getHumanitiesAccountLinkToken() || !curAuth || !curMem) return;
-pendingHumanitiesAccountLink = true;
-try { openHumanitiesAccountLinkModal(); }
-finally { pendingHumanitiesAccountLink = false; }
 } // End of handlePendingHumanitiesAccountLink
 
 async function completeHumanitiesAccountLink() {
-const startToken = getHumanitiesAccountLinkToken();
+const view = humanitiesAccountLinkView;
+if (!currentHumanitiesAccountLink(view) || view.controller) return;
 const button = document.getElementById('humanitiesAccountLinkSubmit');
 const status = document.getElementById('humanitiesAccountLinkStatus');
-if (!startToken || !button || button.disabled) return;
+const choices = document.querySelectorAll('#humanitiesAccountLinkModal input[type="checkbox"]');
+const payload = {
+action:'complete_account_link', start_token:view.startToken,
+consent_birth_year:document.getElementById('humanitiesLinkBirthYear').checked,
+consent_gender:document.getElementById('humanitiesLinkGender').checked,
+consent_residence:document.getElementById('humanitiesLinkResidence').checked
+};
+const controller = view.controller = new AbortController();
+const current = () => currentHumanitiesAccountLink(view) && controller === view.controller;
 button.disabled = true;
-if (status) status.textContent = '조합원 계정을 확인하는 중입니다.';
+choices.forEach(input => { input.disabled = true; });
+status.textContent = '조합원 계정을 확인하는 중입니다.';
 try {
-const accessToken = await currentCoopAccessToken();
-const result = await callEducationIntegration(HUMANITIES_INTEGRATION_URL, COOP_PUBLISHABLE_KEY, {
-action:'complete_account_link',
-start_token:startToken,
-consent_birth_year:document.getElementById('humanitiesLinkBirthYear')?.checked === true,
-consent_gender:document.getElementById('humanitiesLinkGender')?.checked === true,
-consent_residence:document.getElementById('humanitiesLinkResidence')?.checked === true
-}, accessToken);
+const result = await ERPReadDeadline.run(async signal => {
+const accessToken = await currentCoopAccessToken(curAuth.id);
+if (!current() || signal.aborted) return;
+return callEducationIntegration(HUMANITIES_INTEGRATION_URL, COOP_PUBLISHABLE_KEY, payload, accessToken, signal);
+}, {signal:controller.signal,timeoutMs:15000});
+if (!current()) return;
+if (result?.ok !== true || typeof result.receipt_token !== 'string' || !/^[0-9a-f]{64}$/.test(result.receipt_token))
+    throw new Error('계정 연동 결과를 확인하지 못했습니다. 다시 시도해 주세요.');
 window.location.replace(humanitiesAccountLinkReturnUrl({ coop_link_receipt:result.receipt_token }));
+clearHumanitiesAccountLink();
 } catch (error) {
-CoopSafeLog.error("humanities account link failed:", error?.message || error);
-if (status) status.textContent = error?.message || '계정 연동을 완료하지 못했습니다.';
+if (!current()) return;
+view.controller = null;
+status.textContent = error?.code === 'ERP_READ_TIMEOUT' ? '응답이 늦어지고 있습니다. 다시 시도해 주세요.'
+    : error?.message || '계정 연동을 완료하지 못했습니다.';
 button.disabled = false;
+choices.forEach(input => { input.disabled = false; });
 }
 } // End of completeHumanitiesAccountLink
 
 function cancelHumanitiesAccountLink() {
+if (!humanitiesAccountLinkView) return;
+clearHumanitiesAccountLink();
 window.location.replace(humanitiesAccountLinkReturnUrl({ coop_link_cancelled:'1' }));
 } // End of cancelHumanitiesAccountLink
 
@@ -5284,6 +5314,7 @@ return ['education_checkin','humanities_handoff','humanities_qr','humanities_acc
 }
 
 function invalidatePortalBootIdentity() {
+if (humanitiesAccountLinkView) clearHumanitiesAccountLink();
 dismissEducationConsent();
 clearGuardianDeadlines();
 syncPortalCoopcoBanner();
@@ -5882,6 +5913,7 @@ window.location.replace(destination);
 			}
 
 			function clearStaleActiveProfile(profileId) {
+			if (humanitiesAccountLinkView) clearHumanitiesAccountLink();
 			const staleId = normalizePortalProfileId(profileId);
 			const storedId = normalizePortalProfileId(sessionStorage.getItem('lastActiveProfile'));
 			if (!staleId || storedId === staleId) {
@@ -6927,6 +6959,7 @@ if (getRootMemberProfileId() && member.id!==getRootMemberProfileId() && !isMembe
  if(!currentProfileLoad())return;
 }
 currentMemberCoopId = profileCoopId;
+if (humanitiesAccountLinkView && !currentHumanitiesAccountLink(humanitiesAccountLinkView)) clearHumanitiesAccountLink();
 sessionStorage.setItem('lastActiveProfile', uuid);
 initializePortalApplicationDraft(member);
 initializePortalPartnerDraft(member);
