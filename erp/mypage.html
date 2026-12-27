@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.26 | 근무·휴가 기준일 갱신 및 주소 검색 결과 보호 -->
+<!-- Version: v1.1.27 | 월별 명세서 재조회와 누적 급여 합계 동기화 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.26 | mypage.html');</script>
+<script>console.log('[Version] v1.1.27 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -3369,9 +3369,40 @@ const support=rows.length?await readMypageSalarySupport(rows.map(row=>row.year_m
 if(!isCurrent())return null;
 const adjustedRows=support===null?rows:rows.map(row=>window.PayrollDurunuriModule.adjustSalaryRow(row,support.get(row.year_month)||{}));
 const last=rows.at(-1)?.year_month;
-return {rows,adjustedRows,initial:support===null?null:new Map([[last,support.get(last)]])};
+return {rows,adjustedRows,support,initial:support===null?null:new Map([[last,support.get(last)]])};
+}
+function mypageSalaryAmounts(row){
+ return ['pay_total','ded_total','net_pay'].map(key=>Math.round(parseMypageAmount(row[key])));
+}
+function renderMypageSalaryTotals(months){
+ const keys=[...months.keys()].sort(),sum=[0,0,0];
+ let count=0;
+ for(const entries of months.values()){
+   count+=entries.length;
+   for(const values of entries)values.forEach((value,i)=>sum[i]+=value);
+ }
+ ['salaryTotalGross','salaryTotalDed','salaryTotalNet'].forEach((id,i)=>{
+   document.getElementById(id).textContent=sum[i].toLocaleString('ko-KR');
+ });
+ const range=keys[0]&&keys.at(-1)?keys[0]+' ~ '+keys.at(-1)+' ':'';
+ document.getElementById('salaryTotalMeta').textContent=count
+   ?range+'급여명세서 '+count+'건 합계':'아직 저장된 급여명세서가 없습니다.';
+ if(!count)maskMypageSalaryTotal();
+ document.getElementById('salaryTotalToggle').disabled=!count;
+}
+function reconcileMypageSalaryMonth(ym,row){
+ const section=mypageSectionLoads.get('salary');
+ if(section?.owner!==getMypageDataOwner()||!section.months)return;
+ // A manual read can finish before the older summary. Keep a deletion marker
+ // until that summary arrives; a failed read never reaches this function.
+ if(row)section.months.set(ym,[mypageSalaryAmounts(row)]);
+ else if(!section.loaded)section.months.set(ym,[]);
+ else section.months.delete(ym);
+ if(section.loaded)renderMypageSalaryTotals(section.months);
 }
 async function loadMypageSalaryTotal(isCurrent=()=>true,registerCancel=()=>{}){
+const section=mypageSectionLoads.get('salary'),months=new Map();
+if(section)section.months=months;
 const grossEl=document.getElementById('salaryTotalGross');
 const dedEl=document.getElementById('salaryTotalDed');
 const netEl=document.getElementById('salaryTotalNet');
@@ -3403,26 +3434,26 @@ const {rows,adjustedRows}=result;
 if(document.activeElement===retryBtn)metaEl.focus({preventScroll:true});
 retryBtn?.classList.add('hidden');
 mypageSalaryLatest=mypageSalaryMonthChosen?null:{owner:getMypageDataOwner(),month:String(rows.at(-1)?.year_month||''),initial:result.initial};
-if(rows.length===0){
-metaEl.textContent='아직 저장된 급여명세서가 없습니다.';
-valueEls.forEach(valueEl=>{valueEl.textContent='0';});
-return true;
+// Preserve the row count of the full read; only a newer successful monthly
+// lookup can replace all entries for its month.
+const confirmed=new Set(months.keys());
+for(const row of adjustedRows){
+ const ym=row.year_month;
+ if(confirmed.has(ym))continue;
+ if(!months.has(ym))months.set(ym,[]);
+ months.get(ym).push(mypageSalaryAmounts(row));
 }
-const totals=adjustedRows.reduce(function(acc,row){
-acc.gross+=Math.round(parseMypageAmount(row?.pay_total));
-acc.ded+=Math.round(parseMypageAmount(row?.ded_total));
-acc.net+=Math.round(parseMypageAmount(row?.net_pay));
-return acc;
-},{gross:0,ded:0,net:0});
-grossEl.textContent=totals.gross.toLocaleString('ko-KR');
-dedEl.textContent=totals.ded.toLocaleString('ko-KR');
-netEl.textContent=totals.net.toLocaleString('ko-KR');
-const firstYm=String(rows[0]?.year_month||'').trim();
-const lastYm=String(rows[rows.length-1]?.year_month||'').trim();
-metaEl.textContent=(firstYm&&lastYm)
-?`${firstYm} ~ ${lastYm} 급여명세서 ${rows.length}건 합계`
-:`급여명세서 ${rows.length}건 합계`;
-if(toggleBtn) toggleBtn.disabled=false;
+for(const [ym,entries] of months)if(!entries.length)months.delete(ym);
+renderMypageSalaryTotals(months);
+// A summary retry may discover a correction while an older statement is open.
+// Only replace that statement when the confirmed amounts differ.
+if(currentSalaryData&&mypageSalaryMonthChosen&&!mypageSalaryRequest){
+ const month=currentSalaryData.year_month,entries=months.get(month);
+ if(!entries)resetMypageSalaryDetail('선택한 월에 급여명세서가 없습니다.');
+ else if(entries.length!==1||mypageSalaryAmounts(currentSalaryData).some((v,i)=>v!==entries[0][i])){
+   void searchSalary({automatic:true,initial:result.support});
+ }
+}
 return true;
 }catch(error){
 if(!isCurrent())return false;
@@ -3501,6 +3532,7 @@ if(error)throw error;
 return data?getAdjustedSalaryRowForMypage({...data,year_month:ym},ym,signal,options.automatic?options.initial:undefined):null;
 });
 if(!current())return false;
+reconcileMypageSalaryMonth(ym,adjusted);
 if(adjusted){renderMypageSalaryDetail(adjusted,ym);void window.ErpWorkflowAssets.load('printService').catch(()=>{});}
 else resetMypageSalaryDetail('선택한 월에 급여명세서가 없습니다.');
 return true;
@@ -3550,8 +3582,9 @@ async function printSalaryPopup() {
     printSalaryPopup.pending=true;
     try{
         popup.document.body.textContent='인쇄 미리보기를 준비하고 있습니다…';
-        await Promise.all(['printService','salarySlipPrintV3'].map(key=>window.ErpWorkflowAssets.load(key)));
+        const [companyReady]=await Promise.all([ensureMypageSection('company'), ...['printService','salarySlipPrintV3'].map(key=>window.ErpWorkflowAssets.load(key))]);
         if(popup.closed||!current()){popup.close();return;}
+        if(!companyReady)throw new Error('회사 설정을 불러오지 못했습니다. 다시 시도해 주세요.');
         const payment=await window.SalarySlipPrintV3.readPayment(_supabase,data,coopId);
         if(popup.closed||!current()){popup.close();return;}
         renderMypageSalaryPrint(data,popup,payment);

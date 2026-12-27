@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.347
+Version: v1.0.348
+Change: 2026-12-27 - 전자서명 요청 확인 중 조회 장애와 실제 서명 대상 없음을 구분.
 Change: 2026-12-27 - 자산 상세의 세전·세후 기준과 첫 표시 위치 정리, 추가 조회 시 최근 내역과 잔액 동기화.
 Change: 2026-12-27 - 명부 생년월일과 한국 날짜로 생일 표시, 프로필 전환 시 다른 유형의 표시값 정리.
 Change: 2026-12-27 - 선거별 현재 회차 기준으로 참여 상태·투표율·배지 표시, 선거구·참여 기록 조회 실패 구분.
@@ -57,7 +58,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.347 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.348 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -6863,7 +6864,7 @@ signal.throwIfAborted();
 	throw profileError;
 	}
 
-const [coopName, {data:dashboardData,error:dashboardError}, {data:officials}, runtime] = await Promise.all([
+const [coopName, {data:dashboardData,error:dashboardError}, officialRead, runtime] = await Promise.all([
 loadMembermanageBranding(profileCoopId,()=>currentProfileLoad()&&!signal.aborted),
 ERPReadDeadline.query(_supabase.rpc('get_member_portal_dashboard_data', {
     p_member_uuid:uuid,p_history_limit:MEMBER_DASHBOARD_SUMMARY_LIMIT
@@ -6877,6 +6878,7 @@ if (dashboardError?.message === 'PORTAL_PROFILE_NOT_VISIBLE') {
  throw Object.assign(new Error('PORTAL_PROFILE_NOT_VISIBLE'),{code:'PORTAL_PROFILE_NOT_FOUND'});
 }
 if(dashboardError)throw dashboardError;
+const officials = !officialRead.error && Array.isArray(officialRead.data) ? officialRead.data : null;
 return {profileCoopId,member,coopName,dashboardData,officials,runtime};
 },{timeoutMs:10000,signal:loadController.signal});
 if(!currentProfileLoad())return;
@@ -6942,7 +6944,7 @@ refreshPortalCapitalLimit();
 
 // 결과 예시: ['election_comm', 'auditor'] 등
 const myRoles = officials ? officials.map(r => r.category) : [];
-const officialIds = officials ? officials.map(r => r.id).filter(Boolean) : [];
+const officialIds = officials ? officials.map(r => r.id).filter(Boolean) : null;
 
 // 5. 렌더링 호출
 portalDeferredViews={owner:getFamilyRegistrationOwner(),member:String(uuid),revision:profileLoadRevision,profile:false,activity:false,badgeStage:null};
@@ -8906,14 +8908,15 @@ assetRow.appendChild(div);
 }
 
 // [신규] 전자서명 요청 존재 여부 확인 (임원용)
-async function hasPendingMinuteSigns(officialIds, assignedIds, current) {
+async function hasPendingMinuteSigns(officialIds, assignedIds, current, signal) {
     try {
-        const myIds = new Set((officialIds || []).map(String).filter(id => /^\d+$/.test(id)));
+        if (!officialIds) return null;
+        const myIds = new Set(officialIds.map(String).filter(id => /^\d+$/.test(id)));
         const actor = curAuth?.id;
         if (!myIds.size || !/^[0-9a-f-]{36}$/i.test(actor || '') || !current()) return false;
-        const { data, error } = await _supabase.rpc('member_has_official_signature_work', {
+        const { data, error } = await ERPReadDeadline.query(_supabase.rpc('member_has_official_signature_work', {
             p_coop_id: currentMemberCoopId, p_assigned: [...assignedIds]
-        });
+        }), signal);
         if (error || typeof data !== 'boolean') throw error || Error('SIGNATURE_CHECK_UNAVAILABLE');
         return current() && data;
     } catch (e) {
@@ -8931,19 +8934,26 @@ async function readMeetingQuickTask(action, id = null, fields = {}) {
 }
 
 async function hasPendingMeetingSign(officialIds, current) {
-    const rows = await readMeetingQuickTask('sign_list');
-    if (!current()) return false;
-    if (!Array.isArray(rows)) return null;
-    const assignedIds = new Set(rows.map(row => row.id));
-    for (const row of rows) {
-        if (!current()) return false;
-        if (row.requires_sign !== true || row.status !== 'OPEN' || row.member_signed !== false) continue;
-        // Prepare only checks eligibility/revision; it writes no signature. The
-        // list also includes assignments whose proxy blocks signing.
-        const eligible = await readMeetingQuickTask('sign_prepare', row.id);
-        if (current() && eligible?.person === curMem?.id && eligible.revision) return true;
-    }
-    return hasPendingMinuteSigns(officialIds, assignedIds, current);
+    return ERPReadDeadline.run(async signal => {
+        const read = (action, id = null) => ERPReadDeadline.query(_supabase.rpc('meeting_member_portal',
+            {p_action:action,p_id:id,p_fields:{}}), signal);
+        const {data:rows,error} = await read('sign_list');
+        if (!current() || signal.aborted || error || !Array.isArray(rows)) return null;
+        const assignedIds = new Set(rows.map(row => row.id));
+        let unavailable = false;
+        for (const row of rows) {
+            if (!current() || signal.aborted) return null;
+            if (row.requires_sign !== true || row.status !== 'OPEN' || row.member_signed !== false) continue;
+            // A live proxy or a completed assignment is not a failed read.
+            const {data:eligible,error:reason} = await read('sign_prepare', row.id);
+            if (reason?.message === 'SIGNATURE_NOT_OPEN') continue;
+            if (!reason && current() && eligible?.person === curMem?.id && eligible.revision) return true;
+            unavailable = true;
+        }
+        if (!current() || signal.aborted) return null;
+        const official = await hasPendingMinuteSigns(officialIds, assignedIds, current, signal);
+        return official === false && unavailable ? null : official;
+    }).catch(() => null);
 }
 
 async function hasCurrentAssemblyProxy(current) {
