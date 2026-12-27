@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.112
+Version: v1.0.113
+Change: 2026-12-27 - 심사 테스트 전용 가상 조합원 확인 및 신규 가입 자동 입력.
 Change: 2026-12-27 - 용인 심사 테스트 서버 조회 및 응답 항목 확인.
 Change: 2026-12-27 - 용인 가입 심사 전용 경로에 포트원 통합인증 테스트 추가.
 Change: 2026-12-26 - 현재 조합의 본인 연결 기준으로 기존 회원 확인.
@@ -36,6 +37,7 @@ function signupRequestUuid() {
       identityVerificationId: query.get('identityVerificationId'),
       code: query.get('code'),
       message: query.get('message'),
+      trial: query.getAll('trial').length === 1 ? query.get('trial') : null,
     };
     history.replaceState(history.state, '', '/signup?portone_test=1');
   }
@@ -75,7 +77,7 @@ function signupRequestUuid() {
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.112">
+  <meta name="signup-screen-version" content="1.0.113">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -279,11 +281,19 @@ if (!document.documentElement.dataset.portoneReview && (window === window.top ||
 <section id="portone-identity-test-panel" class="border rounded-4 p-3 mb-4" aria-labelledby="portone-review-title" hidden>
   <h2 id="portone-review-title" class="fs-5 fw-bold">본인인증 테스트 모드 (심사 확인용)</h2>
   <p>KG이니시스 통합인증 테스트 연동 확인 화면입니다. 일반 조합원 가입은 아래 기존 경로를 이용해 주세요.</p>
+  <label for="review-case" class="form-label fw-bold small">테스트 유형</label>
+  <select id="review-case" class="form-select mb-3" disabled autocomplete="off">
+    <option value="">본인인증만 확인</option>
+    <option value="member">기존 조합원 확인 · 가상 명부</option>
+    <option value="new">신규 가입 자동 입력 · 가상 명부</option>
+  </select>
   <button type="button" class="btn btn-success w-100 fw-bold" disabled>본인인증 테스트 시작</button>
+  <div id="review-outcome" aria-live="polite" class="mt-2" hidden></div>
+  <button id="review-reset" type="button" class="btn btn-outline-secondary mt-2 w-100" hidden>최초 인증 다시 시험하기</button>
   <div role="alert" class="small text-center"></div>
   <div role="status" aria-live="polite"></div>
   <a class="d-block text-center mt-3" href="/signup">일반 조합원 가입으로 돌아가기</a>
-  <template><script src="/shared/portone_identity_test.js?v=cf-b66f448aeea857661acfe6573937da7c" integrity="sha384-sxywj2xJERnIRQBf3D+EeQDphSxECKpJBBMlox85XdISZatx+up7QmHdqRBMa/OI" crossorigin="anonymous"></script></template>
+  <template><script src="/shared/portone_identity_test.js?v=cf-decbf37bb7cbc21c381ccda9e2bdba5a" integrity="sha384-iFUJOaAZfkCC0Sx47gbJ/O7Uo/lCAXBUPSg3AvQiOkx+O4HOER81Hf9j4mUTsmay" crossorigin="anonymous"></script></template>
 </section>
 <script>if (document.documentElement.dataset.portoneReview) document.dispatchEvent(new Event('portone-panel-ready'));</script>
 <div id="signupAuthStatus" role="status" aria-live="polite" aria-busy="true">

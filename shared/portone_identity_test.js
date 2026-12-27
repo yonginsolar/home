@@ -9,6 +9,98 @@
   const sdkUrl = 'https://cdn.portone.io/v2/browser-sdk.js';
   const label = button.textContent;
   let pending = null;
+  const scenario = panel.querySelector('#review-case');
+  const outcome = panel.querySelector('#review-outcome');
+  const reset = panel.querySelector('#review-reset');
+  let memberUntil = 0;
+  let expiry;
+  function clearTrial() {
+    clearTimeout(expiry);
+    outcome.replaceChildren();
+    outcome.hidden = reset.hidden = true;
+    button.hidden = false;
+  }
+  function showTrial(message) {
+    outcome.hidden=false;
+    const heading=document.createElement('strong');
+    heading.className='d-block text-success mb-1';
+    heading.textContent=message;
+    outcome.replaceChildren(heading);
+  }
+  function showMember(first=false) {
+    button.hidden=true;
+    reset.hidden=false;
+    showTrial(first?'기존 조합원 · 최초 본인인증 완료':'기존 조합원 · 본인인증 완료');
+    outcome.append('같은 브라우저에서 최초 인증 후 15분간 재방문을 시험할 수 있습니다.');
+    clearTimeout(expiry);
+    expiry=setTimeout(()=>{ memberUntil=0; clearTrial(); status.textContent=''; }, Math.max(0,memberUntil-Date.now()));
+  }
+  function choose() {
+    clearTrial();
+    status.textContent='';
+    retry.hidden=true;
+    retry.onclick=null;
+    if(scenario.value==='member' && memberUntil>Date.now()) showMember();
+  }
+  scenario.onchange=choose;
+  // The live application and its draft are separate. Preview fields have no
+  // form owner, submit action, identity-number suffix or duplicate checks.
+  function prefill({name,birthDate,gender,phoneNumber}) {
+    showTrial('신규 가입 · 가상 정보 자동 입력');
+    const form=document.getElementById('joinForm');
+    if (!form) return showTrial('가입 양식을 준비하지 못했습니다. 다시 시도해 주세요.');
+    // Reuse the signup input layout, without binding the real form's validation,
+    // inline handlers, IDs or applicant values to this preview.
+    function field(title,ids,values) {
+      const group=document.createElement('fieldset');
+      group.className='mt-2';
+      const legend=document.createElement('legend');
+      legend.className='float-none small fw-bold mb-1';
+      legend.textContent=title;
+      group.append(legend);
+      const row=document.createElement('div');
+      row.className='d-flex gap-2 align-items-center';
+      const parts=ids.map(id=>'trial-'+id);
+      ids.forEach((id,i)=>{
+        const original=form.querySelector('#'+id);
+        const input=document.createElement('input');
+        input.id=parts[i];
+        input.type=original.type;
+        input.className=original.className;
+        input.readOnly=true;
+        input.autocomplete='off';
+        input.setAttribute('aria-label',title+(ids.length>1?' '+(i+1):''));
+        if (original.maxLength>0) input.maxLength=original.maxLength;
+        if (ids.length>1) input.dataset.numberParts=parts.join(' ');
+        input.value=values[i];
+        if(id==='rrn2') input.placeholder='뒷자리 제외';
+        if(i) row.append('–');
+        row.append(input);
+      });
+      group.append(row);
+      outcome.append(group);
+    }
+    field('이름 (실명)',['userName'],[name]);
+    const summary=document.createElement('div');
+    summary.className='form-text';
+    summary.textContent='생년월일 '+birthDate+' · '+(gender==='FEMALE'?'여성':'남성');
+    outcome.append(summary);
+    field('주민등록번호 앞자리',['rrn1','rrn2'],[birthDate.slice(2).replaceAll('-',''),'']);
+    field('연락처',['p1','p2','p3'],ERPNumberInput.phone(phoneNumber).split('-'));
+  }
+  reset.onclick=async()=>{
+    if(pending) return;
+    const attempt=pending={};
+    scenario.disabled=reset.disabled=true;
+    try {
+      const result=await server('trial-reset');
+      if(pending!==attempt) return;
+      if(result.status==='reset'){memberUntil=0;choose();}
+      else status.textContent='초기화하지 못했습니다. 다시 시도해 주세요.';
+    } finally {
+      if(pending===attempt) {pending=null;scenario.disabled=reset.disabled=false;}
+    }
+  };
 
   function showResult(result, expectedId, failed = false) {
     const { identityVerificationId: id, code, message } = result || {};
@@ -41,6 +133,7 @@
   async function server(action, id) {
     const headers = {'Content-Type':'application/json','X-Review-Action':action};
     if (id) headers['X-Review-Id'] = id;
+    if (action==='check' && scenario.value) headers['X-Review-Trial']=scenario.value;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 13000);
     try {
@@ -57,6 +150,8 @@
 
   async function verify(id) {
     if (pending || !id) return;
+    clearTrial();
+    scenario.disabled=true;
     const attempt = pending = {};
     button.disabled = true;
     retry.hidden = true;
@@ -66,6 +161,16 @@
       const result = await server('check',id);
       if (pending !== attempt) return;
       if (result.status === 'verified' && Array.isArray(result.fields)) {
+        if (scenario.value) {
+          if (scenario.value==='member' && ['first','existing'].includes(result.trial)) {
+            memberUntil=Date.now()+result.remaining;
+            showMember(result.trial==='first');
+          } else if(scenario.value==='new' && result.trial==='new' && result.form) {
+            memberUntil=result.remaining>0 ? Date.now()+result.remaining : 0;
+            prefill(result.form);
+          }
+          else showTrial(result.trial==='incomplete'?'인증 항목이 부족해 확인을 보류했습니다.':'가상 명부를 확인하지 못했습니다.');
+        }
         const provided = [], absent = [];
         for (const [key,label] of Object.entries(labels)) {
           (result.fields.includes(key) ? provided : absent).push(label);
@@ -88,13 +193,16 @@
       if (pending === attempt) {
         pending = null;
         button.disabled = !button.onclick;
+        scenario.disabled=false;
       }
     }
   }
 
   let prepared;
   async function start() {
-    if (pending || button.disabled) return;
+    if (pending || button.disabled || button.hidden) return;
+    clearTrial();
+    scenario.disabled=true;
     const attempt = pending = {};
     button.disabled = true;
     retry.hidden = true;
@@ -115,7 +223,8 @@
         storeId: 'store-b4eb7716-a4a2-48b9-8ce5-0bed681d0ec8',
         channelKey: 'channel-key-74eff4de-7a34-4c42-9766-3ebc8955ff8d',
         identityVerificationId,
-        redirectUrl: location.origin + '/signup?portone_test=1&portone_return=1',
+        redirectUrl: location.origin + '/signup?portone_test=1&portone_return=1' +
+          (scenario.value?'&trial='+scenario.value:''),
       });
       if (pending !== attempt) return;
       if (result?.identityVerificationId === identityVerificationId && !result.code) {
@@ -129,6 +238,7 @@
       if (pending === attempt) {
         pending = null;
         button.disabled = false;
+        scenario.disabled=false;
       }
     }
   }
@@ -150,12 +260,20 @@
       } else {
         if (!response) {
           const ticket = await server('prepare');
-          if (ticket.status === 'prepared') prepared = {...ticket, time:Date.now()};
+          if (ticket.status === 'prepared') {
+            prepared = {...ticket, time:Date.now()};
+            if(ticket.remaining>0){
+              memberUntil=Date.now()+ticket.remaining;
+              scenario.value='member';
+              showMember();
+            }
+          }
         }
         loading.textContent = '';
       }
       button.onclick = ok ? start : prepare;
       button.disabled = !!pending;
+      scenario.disabled=!!pending || !ok;
     }
     loading.textContent = '본인인증창 준비 중…';
     script.src = sdkUrl;
@@ -168,6 +286,7 @@
   const loading = panel.querySelector('[role="alert"]');
   const response = document.currentScript.reviewResponse;
   delete document.currentScript.reviewResponse;
+  scenario.value=['member','new'].includes(response?.trial)?response.trial:'';
   if (response?.identityVerificationId && !response.code) {
     if (/^idv-yongin-test-[0-9a-f-]{36}$/.test(response.identityVerificationId)) {
       void verify(response.identityVerificationId);
@@ -176,7 +295,12 @@
     }
   } else if (response) showResult(response);
   window.addEventListener('pageshow', event => {
-    if (event.persisted && pending) {
+    if (event.persisted) {
+      memberUntil=0;
+      scenario.value='';
+      choose();
+      reset.disabled=false;
+      scenario.disabled=!button.onclick;
       pending = null;
       button.disabled = !button.onclick;
       status.textContent = '';

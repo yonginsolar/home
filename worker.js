@@ -172,7 +172,19 @@ async function portoneReview(request,url) {
   const validReceipt = value => typeof value==='string' && /^\d{13}\.[0-9a-f]{64}$/.test(value);
   const name = value => '__Secure-review-'+value.slice(-12)+'=';
   const cookie = (value,receipt) => name(value)+receipt+'; Path='+PORTONE_REVIEW+'; HttpOnly; Secure; SameSite=Strict; Max-Age='+(receipt?900:0);
+  // A successful rehearsal can be resumed in this browser for 15 minutes.
+  // Never send a real identifier or a signup payload into the simulator.
+  const trialName='__Secure-review-trial=';
+  const trialCookie=proof=>trialName+proof+'; Path='+PORTONE_REVIEW+'; HttpOnly; Secure; SameSite=Strict; Max-Age='+(proof?900:0);
+  if(action==='trial-reset'&&!id) return reply({status:'reset'},trialCookie(''));
+  const proof=(request.headers.get('Cookie')||'').split(/;\s*/).find(s=>s.startsWith(trialName))?.slice(trialName.length);
   const body = {action};
+  if(validReceipt(proof)) body.trialProof=proof;
+  const scenario=request.headers.get('X-Review-Trial');
+  if(scenario!==null) {
+    if(action!=='check'||!['member','new'].includes(scenario))return invalid();
+    body.scenario=scenario;
+  }
   if (action==='check') {
     if (!validId(id)) return invalid();
     const receipt = (request.headers.get('Cookie')||'').split(/;\s*/).find(s=>s.startsWith(name(id)))?.slice(name(id).length);
@@ -188,13 +200,30 @@ async function portoneReview(request,url) {
     const data=await res.json();
     if (action==='prepare') {
       if (data.status!=='prepared'||!validId(data.id)||!validReceipt(data.receipt)) return unavailable();
-      return reply({status:'prepared',id:data.id},cookie(data.id,data.receipt));
+      const resumed=Number.isInteger(data.remaining)&&data.remaining>0&&data.remaining<=900000;
+      return reply({status:'prepared',id:data.id,...(resumed?{remaining:data.remaining}:{})},cookie(data.id,data.receipt));
     }
     if (data.status==='pending') return reply({status:'pending'});
     if (data.status==='failed') return reply({status:'failed'},cookie(id,''));
     if (data.status!=='verified'||!Array.isArray(data.fields)) return unavailable();
     const fields=['name','phoneNumber','birthDate','gender','isForeigner','ci','di','operator','id','email'].filter(k=>data.fields.includes(k));
-    return reply({status:'verified',fields},cookie(id,''));
+    const result={status:'verified',fields};
+    if(scenario) {
+      if(scenario==='member' && data.trial==='first' && validReceipt(data.trialProof)){
+        const res=reply({...result,trial:'first',remaining:900000},cookie(id,''));
+        res.headers.append('Set-Cookie',trialCookie(data.trialProof));
+        return res;
+      }
+      if(scenario==='member' && data.trial==='existing' && Number.isInteger(data.remaining) && data.remaining>0 && data.remaining<=900000)
+        Object.assign(result,{trial:'existing',remaining:data.remaining});
+      else if(scenario==='new' && data.trial==='new' && data.form?.name==='가상신규' &&
+        data.form.birthDate==='2000-01-01' && data.form.phoneNumber==='01000000002' && data.form.gender==='FEMALE'){
+        const {name,birthDate,phoneNumber,gender}=data.form;
+        Object.assign(result,{trial:'new',form:{name,birthDate,phoneNumber,gender}});
+        if(Number.isInteger(data.remaining)&&data.remaining>0&&data.remaining<=900000) result.remaining=data.remaining;
+      } else result.trial=data.trial==='incomplete'?'incomplete':'review';
+    }
+    return reply(result,cookie(id,''));
   } catch { return unavailable(); }
 }
 async function signupReferralSearch(request,env,url,hostname){
