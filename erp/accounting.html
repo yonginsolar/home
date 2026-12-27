@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.282 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.283 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -1259,7 +1259,8 @@
 
 <div class="modal fade" id="selectModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header p-3 bg-light"><h6 class="m-0 fw-bold">계정과목 검색</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-0"><div class="p-2 border-bottom bg-white sticky-top"><input data-erp-query-control type="text" class="form-control" id="accountSearchInput" placeholder="검색어 입력..." oninput="filterAccounts()"><div class="d-flex align-items-center gap-2 mt-2"><span id="accountMasterReadStatus" class="small text-muted" role="status"></span><button type="button" class="btn btn-sm btn-outline-primary text-nowrap" id="pickerAddAccount" hidden onclick="openSyncAccountAdd(true)">계정과목 추가</button><button type="button" id="accountMasterRetry" class="btn btn-sm btn-outline-secondary" onclick="loadMasterData()">다시 확인</button></div></div><div id="accountList" style="height: 350px; overflow-y: auto;"></div></div></div></div></div>
 
-<div class="modal fade" id="approvalSplitReclassModal" tabindex="-1">
+<!-- Install the focus trap before a returned split field can receive input. -->
+<div class="modal" id="approvalSplitReclassModal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
     <div class="modal-content">
       <div class="modal-header bg-light">
@@ -5410,7 +5411,17 @@ async function submitApprovalSplitReclass() {
         return showAlert("오류", `분할 금액 합계(${splitTotal.toLocaleString()}원)가 원금액(${sourceAmount.toLocaleString()}원)과 일치해야 합니다.`);
     }
 
-    const accept=()=>{if(valid())approvalSplitReclassModal.hide();};
+    // A confirmed split supersedes the single-account choice for this source.
+    // Retain edits made after submission, including while verifying a lost reply.
+    const sourceRow=document.getElementById('approvalReclassAccount-'+item.domKey)?.closest('[data-accounting-key]');
+    const sourceSnapshot=sourceRow&&accountingEditSnapshot(sourceRow);
+    const accept=()=>{
+        if(sourceRow?.isConnected&&accountingReadScopeCurrent(scope)&&accountingReviewReady('queue',item.domKey)
+            &&approvalUnclassifiedIndex.get(item.domKey)===item){
+            acceptAccountingEditRow('queue',item.domKey,sourceSnapshot);
+        }
+        if(valid())approvalSplitReclassModal.hide();
+    };
     await sendApprovalReclass(scope,item,normalizedRows,true,valid,accept);
 }
 

@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.348
+Version: v1.0.349
+Change: 2026-12-27 - 교육 QR 출석 마감 시각 정합성 및 출석 방식 간 중복 접수 방지.
 Change: 2026-12-27 - 전자서명 요청 확인 중 조회 장애와 실제 서명 대상 없음을 구분.
 Change: 2026-12-27 - 자산 상세의 세전·세후 기준과 첫 표시 위치 정리, 추가 조회 시 최근 내역과 잔액 동기화.
 Change: 2026-12-27 - 명부 생년월일과 한국 날짜로 생일 표시, 프로필 전환 시 다른 유형의 표시값 정리.
@@ -58,7 +59,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.348 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.349 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -4755,7 +4756,7 @@ setEducationQrInlineStatus(`출석 접수 전입니다. ${formatMemberKstDateTim
 return;
 }
 if (result.status === 'CLOSED') {
-setEducationQrInlineStatus(`출석 접수가 종료되었습니다. 출석 마감: ${formatMemberKstDateTime(result.closes_at || result.ends_at)}`, 'warning');
+setEducationQrInlineStatus(educationQrResultMessage(result), 'warning');
 return;
 }
 
@@ -4770,18 +4771,47 @@ loginArea.classList.remove('hidden');
 }
 } // End of initializeEducationQrEntry
 
+function educationQrDeadline(result) {
+// Legacy responses carry the event end, not the end of the QR attendance window.
+if (result.closes_at) return formatMemberKstDateTime(result.closes_at);
+const end = Date.parse(result.ends_at);
+return Number.isFinite(end) ? formatMemberKstDateTime(new Date(end + 60 * 60_000)) : '-';
+}
+
 function educationQrResultMessage(result, successLabel) {
 const title = String(result?.title || educationQrContext?.title || '교육');
 const status = String(result?.status || 'INVALID');
 if (status === 'ALREADY_ATTENDED' || status === 'ALREADY_RECORDED') return `“${title}” 교육에 이미 참석 등록되어 있습니다.`;
 if (status === 'CHECKED_IN' || status === 'GUEST_RECORDED') return `“${title}” ${successLabel}`;
 if (status === 'NOT_OPEN') return `출석 접수 전입니다. ${formatMemberKstDateTime(result?.opens_at)}부터 접수할 수 있습니다.`;
-if (status === 'CLOSED') return `출석 접수가 종료되었습니다. 출석 마감: ${formatMemberKstDateTime(result.closes_at || result.ends_at)}`;
+if (status === 'CLOSED') return `출석 접수가 종료되었습니다. 출석 마감: ${educationQrDeadline(result)}`;
 return '';
 } // End of educationQrResultMessage
 
+// Both public forms and the signed-in flow consume the same QR.
+function setPublicEducationQrBusy(busy) {
+pendingEducationQrCheckIn = busy;
+for (const id of ['educationQrChoiceGrid','educationQrQuickForm','educationQrGuestForm']) {
+const region = document.getElementById(id);
+region.inert = busy;
+region.setAttribute('aria-busy', String(busy));
+}
+}
+
+function finishPublicEducationQr(message) {
+clearPendingEducationQrToken();
+document.getElementById('educationQrChoiceGrid').classList.add('hidden');
+for (const id of ['educationQrQuickForm','educationQrGuestForm']) {
+const form = document.getElementById(id);
+form.classList.add('hidden');
+form.reset();
+}
+setEducationQrInlineStatus(message, 'success');
+}
+
 async function submitEducationQrQuickCheckIn(event) {
 event.preventDefault();
+if (pendingEducationQrCheckIn) return;
 const token = getPendingEducationQrToken();
 const humanitiesHandoff = getHumanitiesHandoffToken();
 const humanitiesQr = getHumanitiesQrToken();
@@ -4791,6 +4821,7 @@ const phone = String(document.getElementById('educationQrQuickPhone')?.value || 
 const button = document.getElementById('educationQrQuickSubmit');
 if ((!token && !(humanitiesHandoff && humanitiesQr)) || !name || !phone) return setEducationQrInlineStatus('이름과 휴대전화번호 전체를 입력해주세요.', 'warning');
 if (button?.disabled) return;
+setPublicEducationQrBusy(true);
 if (button) button.disabled = true;
 clearEducationQrInlineStatus();
 try {
@@ -4821,10 +4852,7 @@ if (error) throw error;
 const result = data || {};
 const message = educationQrResultMessage(result, '교육 참석이 등록되었습니다.');
 if (result.ok && message) {
-clearPendingEducationQrToken();
-document.getElementById('educationQrChoiceGrid')?.classList.add('hidden');
-document.getElementById('educationQrQuickForm')?.classList.add('hidden');
-setEducationQrInlineStatus(message, 'success');
+finishPublicEducationQr(message);
 return;
 }
 if (result.status === 'AUTH_FAILED') {
@@ -4845,6 +4873,7 @@ CoopSafeLog.error("education QR quick check-in failed:", error?.message || error
 setEducationQrInlineStatus(error?.code === 'INTEGRATION_RESULT_UNCONFIRMED'
     ? error.message : '출석을 등록하지 못했습니다. 잠시 후 다시 시도해주세요.', 'danger');
 } finally {
+setPublicEducationQrBusy(false);
 if (button) button.disabled = false;
 }
 } // End of submitEducationQrQuickCheckIn
@@ -4940,6 +4969,7 @@ window.location.replace(humanitiesAccountLinkReturnUrl({ coop_link_cancelled:'1'
 
 async function submitEducationQrGuestCheckIn(event) {
 event.preventDefault();
+if (pendingEducationQrCheckIn) return;
 const token = getPendingEducationQrToken();
 const name = String(document.getElementById('educationQrGuestName')?.value || '').trim();
 if (!ERPNumberInput.reportContacts('educationQrGuestPhone')) return;
@@ -4951,6 +4981,7 @@ if (!token || !name || !phone) return setEducationQrInlineStatus('이름과 휴�
 if (!ageConfirmed) return setEducationQrInlineStatus('만 14세 이상 확인이 필요합니다.', 'warning');
 if (!privacyConsent) return setEducationQrInlineStatus('개인정보 수집·이용 동의가 필요합니다.', 'warning');
 if (button?.disabled) return;
+setPublicEducationQrBusy(true);
 if (button) button.disabled = true;
 clearEducationQrInlineStatus();
 try {
@@ -4966,12 +4997,7 @@ if (error) throw error;
 const result = data || {};
 const message = educationQrResultMessage(result, '교육 출석이 비조합원으로 기록되었습니다.');
 if (result.ok && message) {
-clearPendingEducationQrToken();
-document.getElementById('educationQrChoiceGrid')?.classList.add('hidden');
-document.getElementById('educationQrGuestForm')?.classList.add('hidden');
-document.getElementById('educationQrGuestName').value = '';
-document.getElementById('educationQrGuestPhone').value = '';
-setEducationQrInlineStatus(`${message}\n전화번호는 30일, 이름과 참석 기록은 6개월 이내 보관됩니다.`, 'success');
+finishPublicEducationQr(`${message}\n전화번호는 30일, 이름과 참석 기록은 6개월 이내 보관됩니다.`);
 return;
 }
 if (result.status === 'MEMBER_AUTH_REQUIRED') {
@@ -4984,6 +5010,7 @@ setEducationQrInlineStatus(message || '출석을 기록하지 못했습니다. Q
 CoopSafeLog.error("education QR guest check-in failed:", error?.message || error);
 setEducationQrInlineStatus('출석을 기록하지 못했습니다. 잠시 후 다시 시도해주세요.', 'danger');
 } finally {
+setPublicEducationQrBusy(false);
 if (button) button.disabled = false;
 }
 } // End of submitEducationQrGuestCheckIn
@@ -10486,7 +10513,7 @@ return;
 }
 if (status === 'CLOSED') {
 clearPendingEducationQrToken();
-showModal(`“${String(result.title || '교육')}” 출석 시간이 종료되었습니다.\n출석 마감: ${formatMemberKstDateTime(result.closes_at || result.ends_at)}`);
+showModal(`“${String(result.title || '교육')}” 출석 시간이 종료되었습니다.\n출석 마감: ${educationQrDeadline(result)}`);
 return;
 }
 clearPendingEducationQrToken();
