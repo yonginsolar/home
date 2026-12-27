@@ -300,7 +300,7 @@
   (() => {
     'use strict';
 
-    const VERSION = '1.5.16';
+    const VERSION = '1.5.17';
     const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
     const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -957,7 +957,16 @@
       const nextCorrect=correctIndex<0||correctIndex===index?'':normalized[remainingCorrectIndex].key;
       renderOptionEditor(normalized,nextCorrect);
     }
-    function handleTypeChange() { const type=$('typeInput').value; renderOptionEditor(type==='OX'?[{key:'O',label:'O'},{key:'X',label:'X'}]:[{key:'A',label:''},{key:'B',label:''},{key:'C',label:''},{key:'D',label:''}],type==='OX'?'O':''); }
+    function handleTypeChange() {
+      const type=$('typeInput').value, owner=questionDraftOwner;
+      if(!owner)return;
+      // The select already points at the new type; the rows still belong to the previous one.
+      const {options,correct}=readQuestionDraft();
+      const previous=type==='OX'?'MULTIPLE_CHOICE':'OX';
+      owner.choicesByType={...owner.choicesByType,[previous]:{options,correct}};
+      const saved=owner.choicesByType[type];
+      renderOptionEditor(saved?.options||[],saved?.correct??(type==='OX'?'O':''));
+    }
 
     function collectFormPayload() {
       const options=readOptions();
@@ -1053,7 +1062,15 @@
       try {
         const {data,error}=await client.rpc('quiz_admin_write_v2',{p_action:'archive',p_question_id:owner.id,p_expected:owner.version,p_request:owner.request,p_fields:{}});
         if(error)throw error;
-        if(deleteOwner!==owner||!quizCurrent(owner))return;
+        if(!quizCurrent(owner))return;
+        if(deleteOwner!==owner) {
+          // A dismissed confirmation no longer owns the dialog, but the list still needs the committed change.
+          if(state.hasSearched) {
+            cancelQuizRead('list');
+            await loadQuestions(state.retryPage);
+          }
+          return;
+        }
         window.ErpWorkspaceResume?.checkpoint?.($('deleteModal'));
         deleteModal.hide(); state.deleteId=''; deleteOwner=null;
         const noticeIntent=deleteIntent;
