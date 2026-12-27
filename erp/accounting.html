@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.284 | 예산·손익 조회 실패와 빈 목록 구분 -->
+<!-- Version: v1.0.285 | 연말결산 재계산 시 잘못된 붙여넣기 보호 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.284 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.285 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -1193,7 +1193,7 @@
         <div class="row g-2 mb-2">
           <div class="col-6">
             <label class="small text-muted">세액공제/감면</label>
-            <input data-number-group type="number" class="form-control" id="closingTaxCreditInput" min="0" step="1" value="0">
+            <input data-number-group="won" type="number" class="form-control" id="closingTaxCreditInput" min="0" step="1" value="0">
           </div>
           <div class="col-6">
             <label class="small text-muted">추정 법인지방소득세</label>
@@ -1202,17 +1202,17 @@
         </div>
         <div class="mb-2">
           <label class="small text-muted">법인세비용</label>
-          <input data-number-group type="number" class="form-control" id="closingTaxExpenseInput" min="0" step="1" value="0">
+          <input data-number-group="won" type="number" class="form-control" id="closingTaxExpenseInput" min="0" step="1" value="0">
           <div class="small text-muted mt-1" id="closingTaxExpenseHint">자동 추천값이 입력되며 수정할 수 있습니다. 결산 실행 시 (차)법인세비용 / (대)미지급금 인식 후 손익마감에 함께 반영합니다.</div>
         </div>
         <div class="row g-2 mb-2">
           <div class="col-6">
             <label class="small text-muted">기납부 법인세(국세)</label>
-            <input data-number-group type="number" class="form-control" id="closingPrepaidNationalTaxInput" min="0" step="1" value="0">
+            <input data-number-group="won" type="number" class="form-control" id="closingPrepaidNationalTaxInput" min="0" step="1" value="0">
           </div>
           <div class="col-6">
             <label class="small text-muted">기납부 법인지방소득세</label>
-            <input data-number-group type="number" class="form-control" id="closingPrepaidLocalTaxInput" min="0" step="1" value="0">
+            <input data-number-group="won" type="number" class="form-control" id="closingPrepaidLocalTaxInput" min="0" step="1" value="0">
           </div>
         </div>
         <div class="small text-muted mb-2" id="closingPrepaidTaxLedgerHint">은행 이자 원천징수 원장을 불러오는 중입니다.</div>
@@ -1237,13 +1237,13 @@
         <div class="row g-2">
           <div class="col-6">
             <label class="small text-muted">법정적립금</label>
-            <input data-number-group type="number" class="form-control" id="closingLegalInput" min="0" step="1">
+            <input data-number-group="won" type="number" class="form-control" id="closingLegalInput" min="0" step="1">
             <div class="small text-muted mt-1" id="closingLegalHint"></div>
             <div class="small text-danger mt-1 hidden" id="closingLegalWarn">법정적립금이 적용 최소액보다 작습니다.</div>
           </div>
           <div class="col-6">
             <label class="small text-muted">임의적립금</label>
-            <input data-number-group type="number" class="form-control" id="closingVoluntaryInput" min="0" step="1">
+            <input data-number-group="won" type="number" class="form-control" id="closingVoluntaryInput" min="0" step="1">
           </div>
         </div>
         </div>
@@ -1688,6 +1688,7 @@ let closingPreparedScope = null, closingFormBaseline = null, closingBaselineYear
 const closingYearDrafts = new Map();
 const closingYearManualTaxes = new Map();
 const closingYearExplicitInputs = new Map();
+const closingRejectedPastes = new Map();
 const CLOSING_EXPLICIT_INPUT_IDS = Object.freeze(['closingLegalInput','closingVoluntaryInput','closingReserveRate','closingTaxCreditInput','closingPrepaidNationalTaxInput','closingPrepaidLocalTaxInput']);
 let closingLegalManual = false;
 let closingTaxEditRevision = 0;
@@ -1906,7 +1907,7 @@ function invalidateAccountingDiscard(kind) {
 function hasUnsavedClosingDraft() {
     if(!closingFormOwner || closingFormOwner!==accountingReadIdentity())return false;
     rememberClosingDraft();
-    return closingYearDrafts.size>0;
+    return closingYearDrafts.size>0 || closingRejectedPastes.size>0;
 }
 function accountingReadScope(pane, options = {}) {
     return {owner:myInfo,identity:accountingReadIdentity(),pane:document.getElementById(pane || ''),allowHidden:options.allowHidden===true,
@@ -2056,6 +2057,19 @@ function openCapitalLinkReview(button) {
 function bindAccountingReadLifecycle() {
     document.getElementById('accTab').addEventListener('hide.bs.tab', invalidateAccountingFeatureVisit);
     window.addEventListener('pagehide', invalidateAccountingFeatureVisit);
+    const closingPane=document.getElementById('closingModal');
+    // The shared handler may preventDefault even for a successful paste (trimmed
+    // whitespace). Its nested input event distinguishes that from a rejection.
+    let pendingPaste=false;
+    for(const name of ['paste','beforeinput']){
+        window.addEventListener(name,event=>{
+            pendingPaste=(name==='paste'||event.inputType==='insertFromPaste') && closingPane.contains(event.target);
+        },true);
+    }
+    for(const name of ['paste','beforeinput','input','compositionend'])closingPane.addEventListener(name,event=>{
+        if(pendingPaste || name==='input' || name==='compositionend')rememberClosingPasteValidity(event);
+        pendingPaste=false;
+    },true);
     for(const id of CLOSING_EXPLICIT_INPUT_IDS)document.getElementById(id).addEventListener('input',()=>{
         const input=document.getElementById(id);
         if(!closingActiveYear||closingFormOwner!==accountingReadIdentity()||!accountingDataAuthorized||!canPerform('accounting.edit')||input.disabled||input.readOnly)return;
@@ -10736,7 +10750,7 @@ async function openClosingModal() {
     if(!accountingReadScopeCurrent(accountingReadScope(null))||!canPerform('accounting.edit'))return showAlert('결산 권한을 확인해 주세요.');
     closingActionRevision++;
     if(closingFormOwner!==accountingReadIdentity()){
-    closingFormOwner=accountingReadIdentity();closingYearDrafts.clear();closingYearManualTaxes.clear();closingYearExplicitInputs.clear();closingLegalManual=false;closingActiveYear=null;closingFormBaseline=null;closingBaselineYear=null;closingPendingDraft=null;
+    closingFormOwner=accountingReadIdentity();closingYearDrafts.clear();closingYearManualTaxes.clear();closingYearExplicitInputs.clear();closingRejectedPastes.clear();closingLegalManual=false;closingActiveYear=null;closingFormBaseline=null;closingBaselineYear=null;closingPendingDraft=null;
     const defaultYear = currentAccountingKstYear() - 1;
     document.getElementById("closingYearInput").value = defaultYear;
     document.getElementById("closingLegalInput").type = "text";
@@ -11087,7 +11101,7 @@ function refreshClosingContext() {
     const pane=document.querySelector('.tab-content.no-print>.tab-pane.active')?.id;
     const scope=accountingReadScope(pane,{modal:'closingModal',valid:()=>Number(document.getElementById('closingYearInput').value)===yearVal});
     if(!accountingReadScopeCurrent(scope))return Promise.resolve(false);
-    if(closingFormOwner!==scope.identity){closingFormOwner=scope.identity;closingYearDrafts.clear();closingYearManualTaxes.clear();closingYearExplicitInputs.clear();closingLegalManual=false;closingActiveYear=null;closingFormBaseline=null;closingBaselineYear=null;closingPendingDraft=null;}
+    if(closingFormOwner!==scope.identity){closingFormOwner=scope.identity;closingYearDrafts.clear();closingYearManualTaxes.clear();closingYearExplicitInputs.clear();closingRejectedPastes.clear();closingLegalManual=false;closingActiveYear=null;closingFormBaseline=null;closingBaselineYear=null;closingPendingDraft=null;}
     rememberClosingDraft();const before=closingInputSnapshot(),saved={...(closingYearDrafts.get(yearVal)||{})},savedManualTax=closingYearManualTaxes.get(yearVal),taxRevision=closingTaxEditRevision;closingActiveYear=yearVal;
     if(savedManualTax!==undefined)saved.closingTaxExpenseInput=savedManualTax;
     const status=document.getElementById('closingReadStatus'),button=document.getElementById('btnClosingRun'),calc=document.getElementById('btnClosingCalc');
@@ -11121,6 +11135,24 @@ function refreshClosingContext() {
     });
 }
 
+// The shared amount control clears its rejected-paste state on assignment.
+// A recalculation or year switch is not a correction by the operator.
+function rememberClosingPasteValidity(event) {
+    const input=event.target;
+    if(!closingActiveYear || closingFormOwner!==accountingReadIdentity() || !input.matches('input[data-number-group]') || input.disabled || input.readOnly || event.isComposing)return;
+    const errors=closingRejectedPastes.get(closingActiveYear);
+    if(event.type==='input' || event.type==='compositionend'){
+        if(errors?.delete(input.id) && !errors.size)closingRejectedPastes.delete(closingActiveYear);
+    }else if(event.defaultPrevented && input.validity.customError){
+        closingRejectedPastes.set(closingActiveYear,(errors||new Map()).set(input.id,input.validationMessage));
+    }
+}
+function restoreClosingPasteValidity() {
+    for(const [id,message] of closingRejectedPastes.get(closingActiveYear)||[]){
+        const input=document.getElementById(id);
+        if(!input.disabled && !input.readOnly)input.setCustomValidity(message);
+    }
+}
 function handleClosingLegalInputChange() {
     const warn = document.getElementById("closingLegalWarn");
     if (!closingContext) { warn.classList.add("hidden"); return; }
@@ -11130,6 +11162,8 @@ function handleClosingLegalInputChange() {
       document.getElementById('closingLegalInput').max=limit;vol.max=limit;
       if(window.CoopRules.policy(closingContext.formalName).dividends===false){vol.value=Math.max(0,limit-current);vol.readOnly=true;}else vol.readOnly=false;
     }
+    // Apply after the shared control has revalidated changed min/max bounds.
+    if(closingRejectedPastes.has(closingActiveYear))queueMicrotask(restoreClosingPasteValidity);
     if (closingContext.netIncome <= 0 || closingContext.thresholdMet || closingContext.minLegal <= 0) {
         warn.classList.add("hidden");
         return;
@@ -11140,11 +11174,12 @@ function handleClosingLegalInputChange() {
 
 let closingConfirmationBusy=false;
 async function runClosingFromModal() {
-    if (document.querySelector('#closingModal input[data-number-group]:invalid')?.reportValidity() === false) return;
     if(closingConfirmationBusy)return;
     if(!canPerform('accounting.edit'))return showAlert('수정 권한이 없습니다.');
     if (!closingPreparedScope || !accountingReadScopeCurrent(closingPreparedScope) || accountingReadTasks.has('closing')) await refreshClosingContext();
     if (!closingPreparedScope || !accountingReadScopeCurrent(closingPreparedScope) || accountingReadTasks.has('closing') || Number(closingContext?.year)!==Number(document.getElementById('closingYearInput').value)) return;
+    restoreClosingPasteValidity();
+    if (document.querySelector('#closingModal input[data-number-group]:invalid')?.reportValidity() === false) return;
 
     const ctx = closingContext;
     if(ctx.reserveError)return showAlert('적립 기준 확인',ctx.reserveError);
@@ -11285,6 +11320,7 @@ async function executeClosing(ctx, legal, vol, taxExpense, isCurrent=()=>true) {
                 closingYearDrafts.delete(closingActiveYear);
                 closingYearExplicitInputs.delete(closingActiveYear);
                 closingYearManualTaxes.delete(closingActiveYear);
+                closingRejectedPastes.delete(closingActiveYear);
                 closingTaxExpenseManual=false;
                 window.ErpWorkspaceResume?.checkpoint(document.getElementById('closingModal'));
             }

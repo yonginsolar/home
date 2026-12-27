@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.582
+Version: v1.0.583
+Change: 2026-12-27 - 외부 소식 동기화 결과 구분 및 중복 요청 방지.
 Change: 2026-12-27 - 납입기한 재확인 시 유예·입금 확인 상태 유지 및 약속일 확인.
 Change: 2026-12-27 - 연혁 동시 수정 반영 완료 후 최신 본문으로 다시 열기.
 Change: 2026-12-26 - 기본 설정 저장 전에 출자금 납입 계좌 확인.
@@ -25,7 +26,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.582';
+window.ADMIN_MEMBER_VERSION = 'v1.0.583';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -2855,7 +2856,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.582';
 <div class="small text-muted">
 홈페이지 <strong>광역 소식/전국 소식</strong> 탭은 RSS를 동기화해 제목, 요약, 썸네일, 원문 링크를 표시합니다. 본문 전체는 원문 사이트로 연결됩니다.
 </div>
-<button class="btn btn-sm btn-outline-primary" onclick="syncExternalNewsAdmin()">
+<button class="btn btn-sm btn-outline-primary" id="external-news-sync" onclick="syncExternalNewsAdmin()">
 <i class="bi bi-arrow-repeat me-1"></i>RSS 지금 동기화
 </button>
 </div>
@@ -5331,7 +5332,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.582';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_assets_home_edit_v16.js?v=cf-7f9afad4fba74dac878bf24fc4fb30b3" integrity="sha384-WVTdOtgGMZCcmEuAj0Y1US0AvI+bwOkqt48Ec84y/M1LtyViJhgoB6mlb9D3xFpN" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_assets_home_edit_v17.js?v=cf-7d0ccaa0b33eb346448ae137aa5b34cb" integrity="sha384-U7T7p5eTQTnKLBHsr2gTfNiAddwz+EtA4uH9+1qhj+khXPQYcKh/hfjsTG0n/nf+" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_core_nav_v13.js?v=cf-453bdf9ab0b13473c469d93722551ef9" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-/UJ6+SeGegd1EvLly0WWopMa1mOTkZb6tWep1LPOWzszj4jUjGYhD+U4O/gJ650D" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
