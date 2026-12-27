@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.70
-Change: 2026-12-13 - 후보 기호 입력 보존과 선거 조회 재시도.
+Version: v1.0.71
+Change: 2026-12-27 - 선거인·후보자 검색 결과와 선택 대상을 현재 검색어에 맞춰 관리.
 -->
 <html lang="ko" data-election-ui="admin" data-election-role="admin">
 <head>
@@ -21,7 +21,7 @@ Change: 2026-12-13 - 후보 기호 입력 보존과 선거 조회 재시도.
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>통합 선거 관리 시스템</title>
     <link rel="modulepreload" href="./ElectionService_v1_0_22.js?v=cf-20f0f81832378f8b055ae14573901645" integrity="sha384-iTnErrkzZRXP7HwRvZ8g4s1ApLdeLPzkf4rAzH84IktPcUjabHciaoBUTIjOkwLj" crossorigin="anonymous">
-    <script>console.log('[Version] v1.0.70 | admin.html');</script>
+    <script>console.log('[Version] v1.0.71 | admin.html');</script>
     <style>
         /* [수정] 박스 사이징 전역 적용 (검색창이 튀어나가는 문제 해결) */
 *, *::before, *::after {
@@ -782,6 +782,7 @@ function safeUrl(value) {
     let candidateDetailReady = false, candidateDetailBaseline = '';
     const candidateDetailDrafts = new Map(), newCandidateDrafts = new Map(), candidateDetailSaves = new Set(), newCandidateSaves = new Set();
     let newCandidateOwner = '', newCandidateBaseline = '', newCandidateEpoch = 0;
+    let candidateNameAutofilled = false;
     const candidateDetailFields = ['cand-edit-name','cand-edit-birth','cand-edit-contact','cand-edit-address','cand-edit-career','cand-edit-manifesto','cand-edit-representative'];
     const newCandidateFields = ['selected-cand-uuid','selected-cand-member-id','selected-cand-phone','selected-cand-address','selected-cand-birth','selected-cand-member-type','selected-cand-identity-code','selected-cand-identity-kind','new-cand-district','new-cand-name','new-cand-representative-name','new-cand-career','new-cand-manifesto'];
     function candidateDraftKey(id) {
@@ -825,7 +826,8 @@ function safeUrl(value) {
         setCandidateDetailFieldsEditable(false);syncCandidateDetailDraftUi();
     }
     function newCandidateSnapshot() {
-        return {values:candidateFieldValues(newCandidateFields),files:['new-cand-photo','new-cand-proof'].map(id=>document.getElementById(id))};
+        return {values:candidateFieldValues(newCandidateFields),candidateNameAutofilled,
+            files:['new-cand-photo','new-cand-proof'].map(id=>document.getElementById(id))};
     }
     function newCandidateFingerprint(snapshot=newCandidateSnapshot()) {
         return JSON.stringify([snapshot.values,snapshot.files.map(node=>Array.from(node.files||[]).map(f=>[f.name,f.size,f.type,f.lastModified]))]);
@@ -851,12 +853,15 @@ function safeUrl(value) {
         newCandidateDrafts.delete(owner);newCandidateOwner='';openAddCandidateModal();
     }
     function suspendCandidateEditors() {
+        clearCandidateLookup();
         rememberCandidateDetailDraft();rememberNewCandidateDraft();candidateDetailEpoch++;newCandidateEpoch++;
         candidateDetailReady=false;candidateDetailContext=null;
         closeModalOverlay(document.getElementById('candidate-detail-modal'));
         closeModalOverlay(document.getElementById('add-candidate-modal'));
     }
     function clearCandidateDrafts() {
+        clearCandidateLookup();
+        clearVoterLookup();
         candidateDetailEpoch++;newCandidateEpoch++;candidateDetailReady=false;candidateDetailContext=null;newCandidateOwner='';
         candidateDetailDrafts.clear();newCandidateDrafts.clear();detachNewCandidateFiles();
         clearElectionViews();
@@ -906,7 +911,7 @@ function safeUrl(value) {
     let voterStatsRevision = 0;
     let voterDetailRevision = 0;
     let addVoterViewVersion = 0;
-    let addVoterSearchVersion = 0;
+    let voterLookup = null;
     let addVoterAssignmentPending = false;
     const voterDetailPending = new Map();
     function voterScreenVisible() {
@@ -2020,8 +2025,6 @@ function safeUrl(value) {
                 throw new Error("회원 정보를 찾을 수 없습니다.");
             }
 
-            console.log(`🔎 사용자 식별: ${member.name} (ID: ${member.member_id})`);
-
             let isAuthorized = false;
             let authType = '';
 
@@ -2598,6 +2601,7 @@ async function openVoterGroup(dName, list, electionId, coopId) {
 }
     window.closeAddVoterModal = () => {
         addVoterViewVersion++;
+        clearVoterLookup();
         closeModalOverlay(document.getElementById('add-voter-modal'));
     };
 
@@ -3032,7 +3036,15 @@ async function updateVoterDistrict() {
         return { inserted: totalInserted };
     };
 
+    const voterDistrict = document.getElementById('add-voter-district-select');
+    let voterAutoDistrict = '';
+    voterDistrict.addEventListener('change', () => { voterAutoDistrict = ''; });
+    function clearVoterAutoDistrict() {
+        if (voterAutoDistrict && voterDistrict.value === voterAutoDistrict) voterDistrict.value = '';
+        voterAutoDistrict = '';
+    }
     const resetSelectedVoterCandidate = () => {
+        clearVoterAutoDistrict();
         const noEl = document.getElementById('selected-voter-member-no');
         const nameEl = document.getElementById('selected-voter-member-name');
         const uuidEl = document.getElementById('selected-voter-member-uuid');
@@ -3044,22 +3056,26 @@ async function updateVoterDistrict() {
         if (viewEl) viewEl.innerHTML = '선택된 유권자: <strong>없음</strong>';
     };
 
+    function clearVoterLookup() {
+        voterLookup = null;
+        document.getElementById('search-result-area').replaceChildren();
+        resetSelectedVoterCandidate();
+    }
+    document.getElementById('search-member-input').addEventListener('input', clearVoterLookup);
+
     window.selectVoterForAdd = (memberNo, memberName, memberUuid, currentDistrictId = '', currentDistrictName = '') => {
         const noEl = document.getElementById('selected-voter-member-no');
         const nameEl = document.getElementById('selected-voter-member-name');
         const uuidEl = document.getElementById('selected-voter-member-uuid');
         const viewEl = document.getElementById('selected-voter-display');
-        const districtSelect = document.getElementById('add-voter-district-select');
+        clearVoterAutoDistrict();
 
         if (noEl) noEl.value = memberNo || '';
         if (nameEl) nameEl.value = memberName || '';
         if (uuidEl) uuidEl.value = memberUuid || '';
-        if (districtSelect) {
-            if (currentDistrictId && Array.from(districtSelect.options).some((option) => String(option.value) === String(currentDistrictId))) {
-                districtSelect.value = currentDistrictId;
-            } else if (!districtSelect.value) {
-                districtSelect.value = '';
-            }
+        if (currentDistrictId && Array.from(voterDistrict.options).some(option => option.value === String(currentDistrictId))) {
+            voterDistrict.value = currentDistrictId;
+            voterAutoDistrict = voterDistrict.value;
         }
         if (viewEl) {
             const safeName = escapeHtml(memberName || '');
@@ -3300,25 +3316,27 @@ window.searchMembers = async () => {
         const input = document.getElementById('search-member-input');
         const keyword = input.value.trim();
         const resultArea = document.getElementById('search-result-area');
-        const request = ++addVoterSearchVersion;
+        if (voterLookup?.()) return;
         const view = addVoterViewVersion, authId = candidateAuthUserId, electionId = currentElectionId, coopId = currentCoopId;
-        const current = () => request === addVoterSearchVersion && view === addVoterViewVersion && !!authId &&
+        const current = () => voterLookup === current && view === addVoterViewVersion && !!authId &&
             authId === candidateAuthUserId && electionId === currentElectionId && coopId === currentCoopId &&
-            voterScreenVisible() && input.value.trim() === keyword;
-        if (!current()) return;
+            voterScreenVisible() && input.value.trim() === keyword &&
+            document.getElementById('add-voter-modal').style.display === 'flex';
 
         if (keyword.length < 2) {
             showAlert("검색어를 2글자 이상 입력해주세요.");
             return;
         }
 
-        resultArea.innerHTML = '검색 중...';
+        voterLookup = current;
 
         try {
+            if (!current()) return;
+            resultArea.textContent = '검색 중...';
             // [핵심 수정] select에 'id' (UUID)를 반드시 포함
             const safeKeyword = sanitizeOrKeyword(keyword);
             if (!safeKeyword) {
-                showAlert("검색어를 다시 입력해주세요.");
+                resultArea.textContent = '검색어를 다시 입력해주세요.';
                 return;
             }
             const members = await service.getElectionMembers(electionId, { keyword });
@@ -3398,8 +3416,12 @@ window.searchMembers = async () => {
 
         } catch (e) {
             if (!current()) return;
-            console.error(e);
-            resultArea.innerHTML = `<p style="color:red;">오류: ${escapeHtml(e.message)}</p>`;
+            resultArea.textContent = '유권자를 조회하지 못했습니다. 다시 검색해 주세요.';
+        } finally {
+            if (voterLookup === current) {
+                if (!current()) resultArea.replaceChildren();
+                voterLookup = null;
+            }
         }
     };
 
@@ -4740,6 +4762,7 @@ window.finalizeNomination = async () => {
         }
     };
     window.closeAddCandidateModal = () => {
+        clearCandidateLookup();
         rememberNewCandidateDraft();newCandidateEpoch++;
         closeModalOverlay(document.getElementById('add-candidate-modal'));
     };
@@ -4781,17 +4804,14 @@ window.toggleAdminRepresentativeField = (memberType) => {
     if (!shouldShow) repInput.value = '';
 };
 
-// [수정] 후보 등록 모달 열기 및 초기화 (단일화 버전)
-window.openAddCandidateModal = () => {
-    rememberNewCandidateDraft();const owner=candidateDraftKey('NEW');if(!owner)return;
-    detachNewCandidateFiles();newCandidateEpoch++;
-    // 1. 입력 필드 초기화
-    document.getElementById('cand-search-input').value = '';
+let candidateLookup = null;
+function clearCandidateLookup() {
+    candidateLookup = null;
     const resDiv = document.getElementById('cand-search-result');
-    resDiv.innerHTML = '';
+    resDiv.replaceChildren();
     resDiv.style.display = 'none';
-    
-    // 2. 숨겨진 필드 초기화 (member_id 포함)
+}
+function clearCandidateIdentity() {
     const hiddenFields = [
         'selected-cand-uuid', 
         'selected-cand-member-id', // member_no에서 수정된 ID
@@ -4807,21 +4827,35 @@ window.openAddCandidateModal = () => {
         if(el) el.value = '';
     });
 
-    // 3. 디스플레이 초기화
+    if (candidateNameAutofilled) document.getElementById('new-cand-name').value = '';
+    candidateNameAutofilled = false;
     const disp = document.getElementById('selected-cand-display');
     if(disp) {
         disp.innerText = '';
         disp.style.display = 'none';
     }
+}
+document.getElementById('new-cand-name').addEventListener('input', () => { candidateNameAutofilled = false; });
+document.getElementById('cand-search-input').addEventListener('input', () => {
+    clearCandidateLookup();
+    clearCandidateIdentity();
+});
+
+window.openAddCandidateModal = () => {
+    rememberNewCandidateDraft();const owner=candidateDraftKey('NEW');if(!owner)return;
+    detachNewCandidateFiles();newCandidateEpoch++;
+    document.getElementById('cand-search-input').value = '';
+    clearCandidateLookup();
+    clearCandidateIdentity();
     
-    // 4. 입력창 및 텍스트 영역 초기화
+    // 입력창 및 텍스트 영역 초기화
     ['new-cand-name', 'new-cand-representative-name', 'new-cand-career', 'new-cand-manifesto', 'new-cand-photo', 'new-cand-proof'].forEach(id => {
         const el = document.getElementById(id);
         if(el) el.value = '';
     });
     window.toggleAdminRepresentativeField('');
 
-    // 5. 선거구 선택박스 동적 생성
+    // 선거구 선택박스 동적 생성
     const distSelect = document.getElementById('new-cand-district');
     if (distSelect) {
         distSelect.innerHTML = '<option value="">-- 선거구를 선택하세요 --</option>';
@@ -4839,6 +4873,7 @@ window.openAddCandidateModal = () => {
     newCandidateOwner=owner;newCandidateBaseline=newCandidateFingerprint();
     const draft=newCandidateDrafts.get(owner);
     if(draft){
+        candidateNameAutofilled = draft.candidateNameAutofilled;
         restoreCandidateFields(newCandidateFields,draft.values);
         draft.files.forEach((node,i)=>document.getElementById(['new-cand-photo','new-cand-proof'][i]).replaceWith(node));
         const memberType=document.getElementById('selected-cand-member-type').value;
@@ -4852,15 +4887,26 @@ window.openAddCandidateModal = () => {
 window.searchCandidateMember = async () => {
     const keyword = document.getElementById('cand-search-input').value.trim();
     const resDiv = document.getElementById('cand-search-result');
-    const owner=newCandidateOwner,epoch=newCandidateEpoch;
-    const current=()=>owner===candidateDraftKey('NEW')&&owner===newCandidateOwner&&epoch===newCandidateEpoch&&!window.frameElement?.hidden&&document.getElementById('add-candidate-modal').style.display!=='none'&&document.getElementById('cand-search-input').value.trim()===keyword;
+    if (candidateLookup?.()) return;
+    // Changing the district or editing a manifesto does not change the lookup.
+    const owner = newCandidateOwner;
+    const current = () => candidateLookup === current && owner && owner === candidateDraftKey('NEW')
+        && owner === newCandidateOwner && !window.frameElement?.hidden
+        && document.getElementById('add-candidate-modal').style.display !== 'none'
+        && document.getElementById('cand-search-input').value.trim() === keyword;
     
     if(keyword.length < 2) { showAlert('2글자 이상 입력하세요.'); return; }
 
-    resDiv.innerHTML = '검색 중...';
+    candidateLookup = current;
+    resDiv.textContent = '검색 중...';
     resDiv.style.display = 'block';
 
     try {
+        if (!current()) return;
+        if (!sanitizeOrKeyword(keyword)) {
+            resDiv.textContent = '검색어를 다시 입력하세요.';
+            return;
+        }
         // 1. 현재 선거에 이미 등록된 후보자들의 UUID 목록을 먼저 가져옵니다.
         const { data: existingCands, error: candError } = await scopeByTenant(
             supabase.from('candidates').select('member_uuid')
@@ -4872,11 +4918,6 @@ window.searchCandidateMember = async () => {
         const registeredUuids = existingCands.map(c => c.member_uuid);
 
         // 2. 조합원 검색 (이름 또는 전화번호)
-        const safeKeyword = sanitizeOrKeyword(keyword);
-        if (!safeKeyword) {
-            resDiv.innerHTML = '<div style="padding:10px; color:#999;">검색어를 다시 입력하세요.</div>';
-            return;
-        }
         const members = await service.getElectionMembers(currentElectionId, { keyword });
         if(!current())return;
 
@@ -4927,8 +4968,12 @@ window.searchCandidateMember = async () => {
 
     } catch(e) {
         if(!current())return;
-        console.error("검색 중 오류:", e);
         resDiv.innerHTML = '<div style="padding:10px; color:red;">검색 오류 발생</div>';
+    } finally {
+        if (candidateLookup === current) {
+            if (!current()) clearCandidateLookup();
+            candidateLookup = null;
+        }
     }
 }; // End of searchCandidateMember
 
@@ -4960,12 +5005,14 @@ window.selectCandidateMember = (uuid, name, phone, address, birthRaw, memberId, 
     
     // 이름 자동 입력
     document.getElementById('new-cand-name').value = name;
+    candidateNameAutofilled = true;
     window.toggleAdminRepresentativeField(memberType);
     
     // 검색 결과창 숨김
-    document.getElementById('cand-search-result').style.display = 'none';
+    const byKeyboard = activationEvent?.detail===0&&activationEvent.currentTarget===document.activeElement;
+    clearCandidateLookup();
     newCandidateEpoch++;rememberNewCandidateDraft();
-    if(activationEvent?.detail===0&&activationEvent.currentTarget===document.activeElement)document.getElementById('new-cand-district').focus();
+    if(byKeyboard)document.getElementById('new-cand-district').focus();
 }; // End of selectCandidateMember
 
 // [수정] 등록 직전 최종 중복 검증 로직 추가 (v1.0.3)

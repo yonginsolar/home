@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.280 | 미수 계정·세무 기한·반환 잔액 동기화 -->
+<!-- Version: v1.0.281 | 카드 변경 충돌 보호·계정과목 추가 검사 통일 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.280 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.281 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -8425,7 +8425,8 @@ async function loadCards() {
     const { data, error } = result;
     if (error) throw error;
     if (myInfo !== owner || sequence !== accountingCardsReadSequence || !accountingDataAuthorized) return false;
-    cardData = Array.isArray(data) ? data : [];
+    if (!Array.isArray(data)) throw new Error('INVALID_CARD_RESULT');
+    cardData = data;
     accountingCardsLoadedFor=accountingReadIdentity();
     const sel = document.getElementById("cardSelect");
     if (sel) {
@@ -8523,6 +8524,7 @@ function syncCardManagePaymentDayUi() {
 
 function getCardManageOriginalSnapshot() {
     return {
+        raw: accountingCardDrafts.get('cardManageModal')?.original,
         id: normalizeCardManageText(document.getElementById('cardManageOriginalId')?.value),
         alias: normalizeCardManageText(document.getElementById('cardManageOriginalAlias')?.value),
         company: normalizeCardManageText(document.getElementById('cardManageOriginalCompany')?.value),
@@ -8577,7 +8579,7 @@ function bindAccountingCardDraft(id) {
     const capture = () => {
         const snapshot = accountingCardSnapshot(modal), dirty = snapshot !== store.baseline;
         if (id === 'cardManageModal' && store.activeKey !== null) {
-            if (dirty || store.uncertain) store.entries.set(store.activeKey,{snapshot,baseline:store.baseline,uncertain:store.uncertain});
+            if (dirty || store.uncertain) store.entries.set(store.activeKey,{snapshot,baseline:store.baseline,uncertain:store.uncertain,original:store.original});
             else store.entries.delete(store.activeKey);
         }
         const badge = modal.querySelector('[data-card-dirty]'); if (badge) badge.hidden = !dirty;
@@ -8601,7 +8603,7 @@ function restoreAccountingCardEntry(store,key) {
     for (const [id,value] of JSON.parse(draft.snapshot)) {
         const el = store.modal.querySelector('#'+id); if (el) el.value = value;
     }
-    store.baseline = draft.baseline; store.uncertain = draft.uncertain;
+    store.baseline = draft.baseline; store.uncertain = draft.uncertain; store.original = draft.original;
     syncCardManagePaymentDayUi();
     document.getElementById('cardManageFormTitle').textContent = key ? '카드 수정' : '카드 등록';
     document.getElementById('cardManageSaveBtn').textContent = key ? '수정 저장' : '저장';
@@ -8640,6 +8642,7 @@ function resetCardManageForm(afterSave = false) {
         store.baseline = accountingCardSnapshot(store.modal); store.uncertain = false;
     }
     if (restoreAccountingCardEntry(store,'')) return;
+    store.original = null;
     const fields = ['cardManageOriginalId', 'cardManageOriginalAlias', 'cardManageOriginalCompany', 'cardManageOriginalType', 'cardManageOriginalPaymentDay', 'cardManageAlias', 'cardManageCompany', 'cardManagePaymentDay'];
     fields.forEach((id) => {
         const el = document.getElementById(id);
@@ -8728,16 +8731,27 @@ async function openCardManageModal() {
     try {
         if(!await ensureAccountingCards({fresh:true})||visit!==accountingCardPickerVisit||!accountingReadScopeCurrent(scope)||!canPerform('accounting.edit'))return;
         const selectedCard = (cardData || []).find(card => accountingCardDraftKey(card) === store.activeKey);
-        if (selectedCard) startEditCard(selectedCard);
+        if (selectedCard && !store.entries.has(store.activeKey)) startEditCard(selectedCard);
         renderCardManageList(); cardManageModal.show();
     } catch (_) { if (visit===accountingCardPickerVisit&&accountingReadScopeCurrent(scope)) showAlert('조회 실패','카드 목록을 불러오지 못했습니다. 다시 열어 주세요.'); }
     finally {store.reading = false;}
 } // End of openCardManageModal
 
-function startEditCard(card) {
+function cardMutationSnapshot(card) {
+    // Compare the values actually read, including nulls and legacy blank fields.
+    return Object.fromEntries(['card_id','card_alias','card_company','card_type','payment_day'].map(k=>[k,card[k]??null]));
+}
+
+async function startEditCard(card) {
     const store = prepareAccountingCardDraft('cardManageModal'); if (!store || store.busy) return;
     if (!card) return;
-    if (restoreAccountingCardEntry(store,accountingCardDraftKey(card))) return;
+    const key=accountingCardDraftKey(card), original=cardMutationSnapshot(card);
+    if (restoreAccountingCardEntry(store,key)) {
+        if (JSON.stringify(store.original)===JSON.stringify(original)) return;
+        if (!await window.CoopDialog.confirm('다른 곳에서 카드 정보가 변경됐습니다. 작성 중인 수정을 버리고 최신 정보로 열까요?',{title:'카드 수정'})) return;
+        if (store.activeKey!==key || store.busy || store.owner!==accountingCardOwner() || !canPerform('accounting.edit') || !cardData.includes(card)) return;
+    }
+    store.original=original;
     const cardId = normalizeCardManageText(card.card_id);
     const alias = normalizeCardManageText(card.card_alias);
     const company = normalizeCardManageText(card.card_company);
@@ -8763,19 +8777,10 @@ function startEditCard(card) {
 } // End of startEditCard
 
 function buildCardManageScopedMutation(query, original) {
-    const base = query.eq('coop_id', String(myInfo?.coop_id || '').trim());
-    if (original?.id) return base.eq('card_id', original.id);
-
-    let scoped = base.eq('card_alias', normalizeCardManageText(original?.alias));
-    const originalCompany = normalizeCardManageText(original?.company);
-    if (originalCompany) scoped = scoped.eq('card_company', originalCompany);
-    else scoped = scoped.is('card_company', null);
-    const originalType = normalizeCardManageTypeValue(original?.type);
-    if (originalType) scoped = scoped.eq('card_type', originalType);
-
-    const originalPaymentDay = normalizeCardManagePaymentDayValue(original?.paymentDay);
-    if (originalPaymentDay === null) scoped = scoped.is('payment_day', null);
-    else scoped = scoped.eq('payment_day', originalPaymentDay);
+    let scoped = query.eq('coop_id', String(myInfo?.coop_id || '').trim());
+    for (const [key,value] of Object.entries(original.raw)) {
+        scoped = value===null ? scoped.is(key,null) : scoped.eq(key,value);
+    }
     return scoped;
 } // End of buildCardManageScopedMutation
 
@@ -8809,7 +8814,7 @@ async function submitCardManage() {
     const context = beginAccountingCardSave('cardManageModal'); if (!context) return;
     let answered = false, confirmed = false;
     try {
-        if (original.id || original.alias) {
+        if (original.raw) {
             const payload = {
                 card_alias: alias,
                 card_company: company || null,
@@ -8821,7 +8826,7 @@ async function submitCardManage() {
             answered = true;
             if (error) throw error;
             if (!Array.isArray(data) || data.length === 0) {
-                throw new Error('수정할 카드 정보를 찾지 못했습니다.');
+                throw new Error('카드 정보가 변경되었거나 삭제되었습니다. 카드관리를 다시 열고 최신 정보를 확인하세요.');
             }
         } else {
         const payload = {
@@ -8838,12 +8843,12 @@ async function submitCardManage() {
         }
         confirmed = true;
         if (!isAccountingCardSaveCurrent(context)) return;
+        accountingCardsLoadedFor='';
         if (accountingCardSnapshot(context.store.modal) === context.snapshot) resetCardManageForm(true);
         else context.store.baseline = context.snapshot;
         context.controls.forEach(([el]) => {el.disabled = true;});
-        await loadCards();
+        if (!await loadCards()) return;
         if (!isAccountingCardSaveCurrent(context)) return;
-        renderCardManageList();
         showAlert('완료', '저장했습니다.');
     } catch (error) {
         if (!answered) context.store.uncertain = true;
@@ -8858,31 +8863,35 @@ function requestDeleteCard(card) {
     if (accountingCardDrafts.get('cardManageModal')?.busy) return;
     if (!card) return;
     const alias = normalizeCardManageText(card.card_alias) || '(별칭 없음)';
+    const owner=myInfo, original={raw:cardMutationSnapshot(card)};
+    const current=()=>owner===myInfo && accountingDataAuthorized && canPerform('accounting.edit');
     const runConfirm = () => {
         showConfirm('카드 삭제', `${alias} 카드를 삭제할까요?\n기존 전표/결재에 저장된 카드명은 자동으로 바뀌지 않습니다.`, async () => {
+            if(!current())return;
+            let deleted=false;
             try {
-                const original = {
-                    id: normalizeCardManageText(card.card_id),
-                    alias: normalizeCardManageText(card.card_alias),
-                    company: normalizeCardManageText(card.card_company),
-                    paymentDay: normalizeCardManagePaymentDayValue(card.payment_day)
-                };
                 const { data, error } = await buildCardManageScopedMutation(_supabase.from('ref_cards').delete(), original).select('*');
+                if(!current())return;
                 if (error) throw error;
                 if (!Array.isArray(data) || data.length === 0) {
-                    throw new Error('삭제할 카드 정보를 찾지 못했습니다.');
+                    throw new Error('카드 정보가 변경되었거나 삭제되었습니다. 카드관리를 다시 열고 최신 정보를 확인하세요.');
                 }
-                await loadCards();
+                deleted=true;
+                accountingCardsLoadedFor='';
+                cardData=cardData.filter(row=>accountingCardDraftKey(row)!==accountingCardDraftKey(card));
                 renderCardManageList();
                 const store = accountingCardDrafts.get('cardManageModal'), key = accountingCardDraftKey(card);
                 if (store?.owner === accountingCardOwner() && canPerform('accounting.edit')) {
                     if (store.activeKey === key) resetCardManageForm(true);
                     else store.entries.delete(key);
                 }
+                if(!await loadCards()||!current())return;
                 cardManageModal.show();
                 showAlert('완료', `${alias} 카드를 삭제했습니다.`);
             } catch (error) {
+                if(!current())return;
                 cardManageModal.show();
+                if(deleted)return showAlert('삭제 완료','카드를 삭제했습니다. 목록을 다시 불러와 주세요.');
                 showAlert('오류', `카드 삭제 실패: ${error?.message || error}`);
             }
         }, { returnModalId: 'cardManageModal' });
@@ -12929,7 +12938,7 @@ function toggleManualCat() {
 }
 
 function accountingAddPayload(modal) {
-    const value=id=>addContext?.sync?document.getElementById(id).value.trim():document.getElementById(id).value;
+    const value=id=>document.getElementById(id).value.trim();
     const manual=document.getElementById('chkManualCat').checked;
     const attributes=[...modal.querySelectorAll('.check-attr:checked')].map(e=>e.value);
     return {Type:value('addTypeSelect'),Standard:value(manual?'manualCatInput':'addCategorySelect'),
@@ -12938,8 +12947,8 @@ function accountingAddPayload(modal) {
 }
 // The list belongs to the open tab. Check just this key on an explicit add,
 // and serialize concurrent submissions from the same browser when supported.
-async function addCheckedSyncAccount(ctx,payload,scope,current,sameInput) {
-    const active=()=>current()&&syncAccountTargetCurrent(ctx)&&accountingAddCategoryReady();
+async function addCheckedAccount(purpose,payload,scope,current,sameInput) {
+    const active=()=>current()&&accountingAddCategoryReady();
     const run=async()=>{
         if(!active())return;
         const tenant=scope.owner.coop_id;
@@ -12959,12 +12968,12 @@ async function addCheckedSyncAccount(ctx,payload,scope,current,sameInput) {
             if(rows.length===1&&!findApprovalReclassMasterRow(payload.Item,[payload.Type]))mData=[...mData,rows[0]];
             return setAccountingAddSaveStatus('이미 등록된 계정과목입니다. 목록에서 선택하세요.');
         }
-        return saveSyncAccount(ctx,payload,scope,current,sameInput);
+        return saveCheckedAccount(purpose,payload,scope,current,sameInput);
     };
     return navigator.locks?.request ? navigator.locks.request('erp:accounting:add-account',run) : run();
 }
-async function saveSyncAccount(ctx,payload,scope,current,sameInput) {
-    if (!syncAccountTargetCurrent(ctx)) return;
+async function saveCheckedAccount(purpose,payload,scope,current,sameInput) {
+    if (!current()) return;
     const tenant=scope.owner.coop_id;
     const matches=row=>row?.coop_id===tenant && row.Type===payload.Type && row.Item===payload.Item &&
         row.Standard===payload.Standard && row.Usage===payload.Usage &&
@@ -12986,11 +12995,11 @@ async function saveSyncAccount(ctx,payload,scope,current,sameInput) {
     } catch {
         // Check the master once on an ambiguous response. Never replay the insert.
     } finally {clearTimeout(timeout);}
-    if(!current()||!syncAccountTargetCurrent(ctx))return;
+    if(!current())return;
     if(!saved || !accountingAddCategoryReady()){
         setAccountingAddSaveStatus('저장 결과를 확인하고 있습니다.');
         const ok=await loadMasterData({refresh:true});
-        if(!current()||!syncAccountTargetCurrent(ctx))return;
+        if(!current())return;
         const found=ok?mData.filter(matches):[];
         if(found.length!==1){
             setAccountingAddSaveStatus('저장 결과를 확인하지 못했습니다. 계정과목 목록에서 먼저 확인하세요.');
@@ -13004,8 +13013,19 @@ async function saveSyncAccount(ctx,payload,scope,current,sameInput) {
         setAccountingAddSaveStatus('이전 입력을 저장했습니다. 그 뒤에 수정한 내용은 아직 저장하지 않았습니다.');
         return;
     }
-    addContext.saved=saved;
+    if(purpose?.sync){
+        purpose.saved=saved;
+        addModal.hide();
+        return;
+    }
+    addContext=null;
+    document.getElementById('addNewItemName').value='';
     addModal.hide();
+    showAlert('성공','추가되었습니다.');
+    loadPrepayExpenseAccounts();
+    loadReceivableIncomeAccounts();
+    if(purpose==='prepayExpense')setPrepayExpenseAccount(payload.Item);
+    else if(purpose==='receivableIncome')setReceivableIncomeAccount(payload.Item);
 }
 
 async function confAdd() {
@@ -13014,15 +13034,13 @@ async function confAdd() {
     const modal=document.getElementById('addModal');
     if(!accountingAddCategoryReady()||!modal.classList.contains('show'))return;
     const payload=accountingAddPayload(modal);
+    if(!payload.Item||!payload.Standard)return setAccountingAddSaveStatus('중분류와 새 항목명을 입력하세요.');
     if(addContext?.sync){
-        const item=payload.Item.trim(),category=payload.Standard.trim();
-        if(!item||!category)return setAccountingAddSaveStatus('중분류와 새 항목명을 입력하세요.');
-        if(addContext.sync.item&&(!APPROVAL_RECLASS_TARGET_TYPES.includes(payload.Type)||item==='미분류비용'
+        if(addContext.sync.item&&(!APPROVAL_RECLASS_TARGET_TYPES.includes(payload.Type)||payload.Item==='미분류비용'
             ||!['전체',addContext.sync.projectOverride==='본사'?'본사':'발전소'].includes(payload.Usage)))
             return setAccountingAddSaveStatus('이 내역에 사용할 비용 또는 자산 계정과 사용처를 선택하세요.');
-        if(findApprovalReclassMasterRow(item,[payload.Type]))return setAccountingAddSaveStatus('이미 등록된 계정과목입니다. 목록에서 선택하세요.');
     }
-    if(!payload.Item||!payload.Standard)return showAlert('알림','내용을 입력하세요');
+    if(findApprovalReclassMasterRow(payload.Item,[payload.Type]))return setAccountingAddSaveStatus('이미 등록된 계정과목입니다. 목록에서 선택하세요.');
     const scope=accountingAddCategoryScope,visit=accountingAddVisit,purpose=addContext;
     const frame=window.frameElement;let left=false;
     const sawLeave=records=>records.some(record=>record.oldValue===null);
@@ -13030,29 +13048,14 @@ async function confAdd() {
     observer?.observe(frame,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
     const current=()=>!left&&!(observer&&sawLeave(observer.takeRecords()))&&accountingAddVisit===visit
         &&accountingAddCategoryScope===scope&&accountingReadScopeCurrent(scope)&&canPerform('accounting.edit')
+        &&addContext===purpose&&(!purpose?.sync||syncAccountTargetCurrent(purpose.sync))
         &&modal.isConnected&&modal.classList.contains('show');
     const sameInput=()=>JSON.stringify(accountingAddPayload(modal))===JSON.stringify(payload);
     accountingAddWrite={scope};
     setAccountingAddSaveStatus('');
     syncAccountingAddSaveButton();
     try {
-        if(purpose?.sync)return await addCheckedSyncAccount(purpose.sync,payload,scope,current,sameInput);
-        const request=_supabase.from('ac_master').insert(payload);
-        const {error}=await (typeof request.retry==='function'?request.retry(false):request);
-        if(error)throw error;
-        if(!current())return;
-        if(!sameInput()){
-            setAccountingAddSaveStatus('이전 입력을 저장했습니다. 그 뒤에 수정한 내용은 아직 저장하지 않았습니다.');
-            return;
-        }
-        addContext=null;
-        addModal.hide();
-        showAlert('성공','추가되었습니다.');
-        void loadMasterData({refresh:true});
-        loadPrepayExpenseAccounts();
-        loadReceivableIncomeAccounts();
-        if(purpose==='prepayExpense')setPrepayExpenseAccount(payload.Item);
-        else if(purpose==='receivableIncome')setReceivableIncomeAccount(payload.Item);
+        return await addCheckedAccount(purpose,payload,scope,current,sameInput);
     }catch(error){
         if(current()){
             const message=error?.message?'저장 실패: '+error.message:'저장 결과를 확인하지 못했습니다.';

@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.342
+Version: v1.0.343
+Change: 2026-12-27 - 이메일 찾기 중복 조회 방지 및 빈 결과와 조회 장애 구분.
 Change: 2026-12-27 - 단체·미성년 조합원의 관리자 검색 복구 및 연결 대상 조회 실패 구분.
 Change: 2026-12-27 - 게시글 상세 확인 시 삭제·수정된 목록 동기화, 명예의 전당 중복 조회 및 긴 이름 표시 정리.
 Change: 2026-12-27 - 문서함 전체 목록을 불러온 뒤 확인한 게시 시각까지 알림 갱신.
@@ -52,7 +53,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.342 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.343 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2486,7 +2487,7 @@ NO. <span id="infoMemberId">-</span>
 placeholder="010-0000-0000" maxlength="13"> </div>
 
 <div class="d-grid gap-2">
-<button class="btn btn-success fw-bold" onclick="tryFindEmail()">이메일 확인</button>
+<button id="findEmailSubmit" class="btn btn-success fw-bold" onclick="tryFindEmail()">이메일 확인</button>
 <button class="btn btn-light btn-sm" onclick="closeFindEmailModal()">닫기</button>
 </div>
 </div>
@@ -5163,6 +5164,7 @@ let portalRestorePending=null, portalRestoreRetry=false;
 async function applyPortalSession(event, session) {
 if(window.CoopSessionOwner?.current(event,session)===false)return;
 if (event === 'SIGNED_OUT') session = null;
+if (session?.user?.id && document.getElementById('findEmailModalOverlay')?.style.display === 'flex') closeFindEmailModal();
 portalRestoreRetry=false;
 const changingAccount = !!(curAuth?.id && curAuth.id !== session?.user?.id);
 if(changingAccount || event==='SIGNED_OUT'){
@@ -14906,7 +14908,9 @@ return window.PortalLegacyChildRequests.submit(params,{privacy:true,membership:t
 
 
 // [신규] 이메일 찾기 모달 열기
+let findEmailRead = null;
 function openFindEmailModal() {
+if (findEmailRead) return;
 // 입력창 초기화
 document.getElementById('findEmailName').value = '';
 document.getElementById('findEmailPhone').value = '';
@@ -14918,12 +14922,25 @@ overlay.style.display = 'flex';
 function closeFindEmailModal() {
 const overlay = document.getElementById('findEmailModalOverlay');
 if (!overlay) return;
+if (findEmailRead) {
+    findEmailRead.abort();
+    finishFindEmailRead();
+}
+document.getElementById('findEmailName').value = '';
+document.getElementById('findEmailPhone').value = '';
 overlay.style.display = 'none';
 overlay.classList.remove('modal-depth-back');
 } // End of closeFindEmailModal
+function finishFindEmailRead() {
+findEmailRead = null;
+document.getElementById('findEmailSubmit').disabled = false;
+document.getElementById('findEmailName').readOnly = document.getElementById('findEmailPhone').readOnly = false;
+showLoading(false);
+}
 
 // [신규] 이메일 찾기 실행
 async function tryFindEmail() {
+if (findEmailRead || document.getElementById('findEmailModalOverlay').style.display !== 'flex') return;
 if (!ERPNumberInput.reportContacts('findEmailPhone')) return;
 const name = document.getElementById('findEmailName').value.trim();
 const phone = document.getElementById('findEmailPhone').value.trim();
@@ -14933,35 +14950,24 @@ if (!name || normalizePhoneDigits(phone).length < 10) {
 return showModal('이름과 휴대폰 번호를 정확히 입력해주세요.');
 }
 
+const request = findEmailRead = new AbortController();
+document.getElementById('findEmailSubmit').disabled = true;
+document.getElementById('findEmailName').readOnly = document.getElementById('findEmailPhone').readOnly = true;
 showLoading(true, '정보 확인 중...');
-
+let result;
 try {
-// 2. RPC 호출 (보안 함수)
-const { data, error } = await _supabase.rpc('find_member_email', {
-p_name: name,
-p_phone: phone
-});
-
-showLoading(false);
-
-if (error) {
-throw error;
-}
-
-// 3. 결과 처리
-if (data && data.success) {
-// 찾음
-closeFindEmailModal();
-showModal(`회원님의 이메일 주소 힌트입니다.\n\n📧 ${data.masked_email}\n\n위 주소로 다시 로그인해주세요.`);
+    const {data,error} = await readPortalEntryRpc('find_member_email', {p_name:name,p_phone:phone}, request.signal);
+    if (!error) result = data;
+} catch { /* Show the same retry message for transport and response errors. */ }
+if (findEmailRead !== request) return;
+finishFindEmailRead();
+if (result?.success === true && typeof result.masked_email === 'string' && result.masked_email.includes('*')) {
+    closeFindEmailModal();
+    showModal(`회원님의 이메일 주소 힌트입니다.\n\n📧 ${result.masked_email}\n\n위 주소로 다시 로그인해주세요.`);
+} else if (result?.success === false) {
+    showModal('일치하는 가입 정보를 찾을 수 없습니다.\n이름이나 전화번호를 확인해주세요.');
 } else {
-// 못 찾음 (보안상 모호하게 메시지 처리)
-showModal('일치하는 가입 정보를 찾을 수 없습니다.\n이름이나 전화번호를 확인해주세요.');
-}
-
-} catch (e) {
-showLoading(false);
-CoopSafeLog.error("[membermanage] operation failed", e);
-showModal('오류가 발생했습니다: ' + e.message);
+    showModal('가입 정보를 확인하지 못했습니다. 다시 시도해 주세요.');
 }
 }
 // ==========================================
