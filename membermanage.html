@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.331
+Version: v1.0.332
+Change: 2026-12-27 - 교육 참여 이력 연동 자료 조회 실패 시 선택 재조회.
 Change: 2026-12-27 - 정보 보완 조회 재시도·저장 후 갱신 및 신청 금액 수정 기준 통일.
 Change: Invalidate the previous tab owner and clear login fields on session exit.
 Change: 2026-12-26 - 선거·투표 조회 실패와 빈 목록, 일시 장애와 로그인 만료 구분.
@@ -41,7 +42,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.331 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.332 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2624,6 +2625,10 @@ placeholder="010-0000-0000" maxlength="13"> </div>
 <button type="button" class="participation-history-tab active" id="participationEducationTab" role="tab" aria-selected="true" aria-controls="participationHistoryList" tabindex="0" onclick="switchParticipationHistoryTab('EDUCATION')" onkeydown="handleParticipationHistoryTabKeydown(event)">교육</button>
 <button type="button" class="participation-history-tab" id="participationMeetingTab" role="tab" aria-selected="false" aria-controls="participationHistoryList" tabindex="-1" onclick="switchParticipationHistoryTab('MEETING')" onkeydown="handleParticipationHistoryTabKeydown(event)">회의</button>
 </div>
+<div id="participationResourcesFailure" class="small text-secondary mb-2" role="status" hidden>
+모두의 인문학 자료를 불러오지 못했습니다.
+<button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="participationResourcesRetry">다시 조회</button>
+</div>
 <div class="participation-history-list" id="participationHistoryList" role="tabpanel" aria-labelledby="participationEducationTab" tabindex="0">
 <div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>불러오는 중...</div>
 </div>
@@ -4579,9 +4584,9 @@ Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, Strin
 return url.toString();
 } // End of humanitiesAccountLinkReturnUrl
 
-async function callEducationIntegration(url, apiKey, payload, accessToken = '') {
+async function callEducationIntegration(url, apiKey, payload, accessToken = '', signal) {
 const response = await fetch(url, {
-method:'POST',
+method:'POST', signal,
 headers:{ apikey:apiKey, Authorization:`Bearer ${accessToken || apiKey}`, 'Content-Type':'application/json' },
 body:JSON.stringify(payload)
 });
@@ -9117,6 +9122,7 @@ participationHistoryPages = createEmptyParticipationHistoryPages();
 participationHistoryData = { events:[] };
 participationHumanitiesPayload = null;
 participationHumanitiesRequest = null;
+document.getElementById('participationResourcesFailure').hidden = true;
 stopParticipationThumbnails();
 } // End of resetParticipationHistoryState
 
@@ -9214,27 +9220,16 @@ return request;
 } // End of getParticipationSignedUrl
 
 async function loadMemberLinkedHumanitiesResources(memberUuid, signal) {
-const empty = { resourcesByEvent:{}, warningsByEvent:{} };
 const coop = currentMemberCoopId;
-if (!memberUuid || !coop) return empty;
-try {
 const accessToken = await currentCoopAccessToken();
-if (signal?.aborted || currentMemberCoopId !== coop || String(curMem?.id) !== String(memberUuid)) return empty;
+if (signal.aborted || !coop || currentMemberCoopId !== coop || String(curMem?.id) !== String(memberUuid)) throw new Error('HISTORY_CONTEXT_CHANGED');
 const result = await callEducationIntegration(HUMANITIES_INTEGRATION_URL, COOP_PUBLISHABLE_KEY, {
 action:'member_linked_resources', member_uuid:memberUuid
-}, accessToken);
-return {
-resourcesByEvent: result?.resources_by_event && typeof result.resources_by_event === 'object'
-? result.resources_by_event
-: {},
-warningsByEvent: result?.warnings_by_event && typeof result.warnings_by_event === 'object'
-? result.warnings_by_event
-: {}
-};
-} catch (error) {
-CoopSafeLog.warn("linked Humanities resources unavailable:", error?.code || error?.message || error);
-return empty;
-}
+}, accessToken, signal);
+const isMap = value => value && typeof value === 'object' && !Array.isArray(value);
+if (result?.ok !== true || !isMap(result.resources_by_event) || !isMap(result.warnings_by_event))
+    throw new Error('HISTORY_RESOURCES_UNAVAILABLE');
+return {resourcesByEvent:result.resources_by_event, warningsByEvent:result.warnings_by_event};
 } // End of loadMemberLinkedHumanitiesResources
 
 function mergeMemberLinkedHumanitiesResources(history, linkedPayload) {
@@ -9336,28 +9331,46 @@ syncParticipationHistoryInfiniteScroll();
 }
 });
 
+function syncParticipationResourcesFailure() {
+const notice = document.getElementById('participationResourcesFailure');
+const retry = document.getElementById('participationResourcesRetry');
+notice.hidden = participationHistoryActiveTab !== 'EDUCATION' || !participationHistoryPages.EDUCATION.resourcesFailed;
+retry.setAttribute('aria-disabled', String(!!participationHumanitiesRequest));
+retry.textContent = participationHumanitiesRequest ? '조회 중…' : '다시 조회';
+}
+document.getElementById('participationResourcesRetry').onclick = () => {
+if (participationHistoryActiveTab === 'EDUCATION' && participationHistoryPages.EDUCATION.resourcesFailed)
+    void ensureParticipationHumanitiesResources(participationHistoryMemberUuid);
+};
+
 async function ensureParticipationHumanitiesResources(memberUuid) {
 if (!memberUuid || memberUuid !== participationHistoryMemberUuid || participationHumanitiesPayload) return participationHumanitiesPayload;
 if (participationHumanitiesRequest) return participationHumanitiesRequest;
 const sessionVersion = participationHistorySessionVersion;
-participationHumanitiesRequest = loadMemberLinkedHumanitiesResources(memberUuid, participationReads?.signal)
+const educationState = participationHistoryPages.EDUCATION;
+participationHumanitiesRequest = ERPReadDeadline.run(signal => loadMemberLinkedHumanitiesResources(memberUuid, signal), {signal:participationReads.signal})
 .then(function(payload) {
 if (sessionVersion !== participationHistorySessionVersion || String(participationHistoryMemberUuid) !== String(memberUuid)) return null;
-participationHumanitiesPayload = payload || { resourcesByEvent:{}, warningsByEvent:{} };
-const educationState = participationHistoryPages.EDUCATION;
+participationHumanitiesPayload = payload;
+educationState.resourcesFailed = false;
 educationState.events = mergeMemberLinkedHumanitiesResources({ events:educationState.events }, participationHumanitiesPayload).events;
 if (participationHistoryActiveTab === 'EDUCATION' && educationState.loaded) {
 renderParticipationHistory();
+if (document.activeElement === document.getElementById('participationResourcesRetry'))
+    document.getElementById('participationHistoryList').focus({preventScroll:true});
 }
 return participationHumanitiesPayload;
 })
-.catch(function(error) {
-CoopSafeLog.warn("ensureParticipationHumanitiesResources failed:", error?.message || error);
+.catch(function() {
+if (sessionVersion === participationHistorySessionVersion) educationState.resourcesFailed = true;
 return null;
 })
 .finally(function() {
-if (sessionVersion === participationHistorySessionVersion) participationHumanitiesRequest = null;
+if (sessionVersion !== participationHistorySessionVersion) return;
+participationHumanitiesRequest = null;
+syncParticipationResourcesFailure();
 });
+syncParticipationResourcesFailure();
 return participationHumanitiesRequest;
 } // End of ensureParticipationHumanitiesResources
 
@@ -9429,7 +9442,7 @@ if (participationHistoryActiveTab === safeType) {
 participationHistoryData = { events:state.events };
 await renderParticipationHistory({ append:append && appendStartIndex > 0, startIndex:appendStartIndex });
 }
-if (sessionVersion === participationHistorySessionVersion && safeType === 'EDUCATION' && !participationHumanitiesPayload
+if (sessionVersion === participationHistorySessionVersion && safeType === 'EDUCATION' && !participationHumanitiesPayload && !state.resourcesFailed
     && incomingEvents.some(event => event?.has_linked_resources === true)) {
 void ensureParticipationHumanitiesResources(memberUuid);
 }
@@ -9456,6 +9469,7 @@ return state.request;
 } // End of loadParticipationHistoryPage
 
 function syncParticipationHistoryTabs() {
+syncParticipationResourcesFailure();
 const educationTab = document.getElementById('participationEducationTab');
 const meetingTab = document.getElementById('participationMeetingTab');
 const educationActive = participationHistoryActiveTab === 'EDUCATION';

@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <!--
-Version: v1.7.3
-Change: Load Kakao Maps services through its asynchronous loader to avoid parser-blocking document.write warnings.
+Version: v1.7.4
+Change: Keep suggestion coordinates with the last selected address.
 -->
 <html lang="ko">
 <head>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.7.3 | map.html | kakao-sdk-async-loader-20260814');</script>
+  <script>console.log('[Version] v1.7.4 | map.html | suggestion-location');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>경기 태양광 부지 분석 (Full Version)</title>
@@ -915,27 +915,30 @@ function editSuggestion(id, evt) {
     document.getElementById('regReason').value = targetItem.reason;
     document.getElementById('regNote').value = targetItem.note || '';
 
-    // 버튼 텍스트 변경 등 UI 처리
-    const submitBtn = document.querySelector('.btn-submit');
-    submitBtn.innerText = "수정 완료";
-    
-    // 모달 열기
     openModal();
 }
 
-// ----------------------------------------------------------------------------------
-// [수정] 모달 열기 (초기화 로직 포함)
-// ----------------------------------------------------------------------------------
+let suggestionView = null;
+function syncSuggestionControls() {
+    const saving = !!suggestionView?.saving;
+    const locating = !!suggestionView?.lookup;
+    const button = document.querySelector('.btn-submit');
+    button.disabled = saving || locating;
+    button.innerText = saving ? '저장 중…' : locating ? '위치 확인 중…'
+        : document.getElementById('editTargetId').value ? '수정 완료' : '등록하기';
+    for (const id of ['regAddress','regReason','regNote']) document.getElementById(id).disabled = saving;
+}
 function openModal() {
+    clearTimeout(suggestionView?.lookup?.timer);
+    suggestionView = { saving:false, lookup:null };
+    syncSuggestionControls();
     document.getElementById('modalOverlay').style.display = 'flex';
-    // editTargetId 값이 비어있으면 "신규 등록" 상태로 간주
-    if(!document.getElementById('editTargetId').value) {
-         document.querySelector('.btn-submit').innerText = "등록하기";
-    }
 }
 
 // [수정] 모달 닫기 (데이터 초기화)
 function closeModal() {
+    clearTimeout(suggestionView?.lookup?.timer);
+    suggestionView = null;
     document.getElementById('modalOverlay').style.display = 'none';
     // 값 초기화
     document.getElementById('editTargetId').value = ''; 
@@ -944,13 +947,15 @@ function closeModal() {
     document.getElementById('regLng').value = '';
     document.getElementById('regReason').value = '';
     document.getElementById('regNote').value = '';
-    document.querySelector('.btn-submit').innerText = "등록하기";
+    syncSuggestionControls();
 }
 
 // ----------------------------------------------------------------------------------
 // [수정] 등록 및 수정 통합 함수
 // ----------------------------------------------------------------------------------
 async function submitSuggestion() {
+    const view = suggestionView;
+    if (!view || view.saving || view.lookup) return;
     const editId = document.getElementById('editTargetId').value; // 값이 있으면 수정 모드
     
     const addr = document.getElementById('regAddress').value;
@@ -968,8 +973,11 @@ async function submitSuggestion() {
         return;
     }
 
+    view.saving = true;
+    syncSuggestionControls();
     try {
         const { data: { user } } = await sb.auth.getUser();
+        if (view !== suggestionView) return;
         if (!user) {
             showSystemModal("로그인이 필요합니다.", "error");
             return;
@@ -1002,17 +1010,21 @@ async function submitSuggestion() {
 
         if (error) throw error;
 
-        showSystemModal(editId ? "수정되었습니다!" : "등록되었습니다!", "success");
-        closeModal();
+        if (view === suggestionView) {
+            showSystemModal(editId ? "수정되었습니다!" : "등록되었습니다!", "success");
+            closeModal();
+        }
         fetchAndRenderSuggestions();
-
     } catch (e) {
-        console.error(e);
+        if (view !== suggestionView) return;
         if (e.code === '23505' || e.status === 409) {
             showSystemModal("이미 등록된 주소입니다.", "error");
         } else {
             showSystemModal("오류가 발생했습니다.", "error");
         }
+    } finally {
+        view.saving = false;
+        if (view === suggestionView) syncSuggestionControls();
     }
 }
 
@@ -1123,9 +1135,9 @@ function showSystemModal(msg, type = 'success') {
 // [수정] 주소 검색 레이어 및 통합 로직
 // ----------------------------------------------------------------------------------
 var element_layer = document.getElementById('layer');
-
+let postcodeVisit = 0;
 function closeDaumPostcode() {
-    // iframe을 넣은 element를 안 보이게 한다.
+    postcodeVisit++;
     element_layer.style.display = 'none';
 }
 
@@ -1133,39 +1145,52 @@ function closeDaumPostcode() {
  * 주소 검색 실행 함수
  * @param {string} type - 'main' (메인검색창) 또는 'modal' (등록모달창) 구분
  */
+function lookupSuggestion(view, address) {
+    clearTimeout(view.lookup?.timer);
+    const lookup = view.lookup = {};
+    const lat = document.getElementById('regLat'), lng = document.getElementById('regLng');
+    lat.value = lng.value = '';
+    document.getElementById('regAddress').value = address;
+    syncSuggestionControls();
+    const finish = (result, status) => {
+        if (view !== suggestionView || view.lookup !== lookup) return;
+        clearTimeout(lookup.timer);
+        view.lookup = null;
+        const y = result?.[0]?.y, x = result?.[0]?.x;
+        if (result && status === window.kakao?.maps?.services?.Status?.OK &&
+            String(y ?? '').trim() && String(x ?? '').trim() &&
+            Math.abs(Number(y)) <= 90 && Math.abs(Number(x)) <= 180) {
+            lat.value = y;
+            lng.value = x;
+        } else {
+            showSystemModal('위치를 확인하지 못했습니다. 주소를 다시 검색해 주세요.', 'error');
+        }
+        syncSuggestionControls();
+    };
+    if (!kakaoGeocoder || !address) return finish();
+    lookup.timer = setTimeout(finish, 10000);
+    try { kakaoGeocoder.addressSearch(address, finish); }
+    catch (_) { finish(); }
+}
+
 function execDaumPostcode(type) {
+    const visit = ++postcodeVisit, view = suggestionView;
     new daum.Postcode({
         oncomplete: function(data) {
-            var addr = data.roadAddress || data.jibunAddress; // 주소 변수
-
-            // 1. 타입에 따라 입력 필드 분기 처리
+            if (visit !== postcodeVisit) return;
+            const addr = data.roadAddress || data.jibunAddress;
+            closeDaumPostcode();
+            if (type === 'modal') {
+                if (view && view === suggestionView && !view.saving) lookupSuggestion(view, addr);
+                return;
+            }
             if (type === 'main') {
                 document.getElementById('mainSearchInput').value = addr;
-            } else if (type === 'modal') {
-                document.getElementById('regAddress').value = addr;
-            }
-
-            // 2. 카카오 Geocoder로 좌표 변환 및 지도 이동
-            if (kakaoGeocoder) {
-                kakaoGeocoder.addressSearch(addr, function(result, status) {
-                    if (status === kakao.maps.services.Status.OK) {
-                        var lat = result[0].y;
-                        var lng = result[0].x;
-
-                        if (type === 'main') {
-                            // 메인 검색이면 지도를 해당 위치로 이동
-                            map.flyTo([lat, lng], 17);
-                        } else if (type === 'modal') {
-                            // 등록 모달이면 hidden 값에 좌표 저장
-                            document.getElementById('regLat').value = lat;
-                            document.getElementById('regLng').value = lng;
-                        }
-                    }
+                kakaoGeocoder?.addressSearch(addr, (result, status) => {
+                    if (postcodeVisit === visit + 1 && result?.[0] && status === kakao.maps.services.Status.OK)
+                        map.flyTo([result[0].y, result[0].x], 17);
                 });
             }
-
-            // 3. 검색 완료 후 레이어 닫기
-            element_layer.style.display = 'none';
         },
         width: '100%',
         height: '100%',

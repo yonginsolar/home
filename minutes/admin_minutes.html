@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.125
-Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확인.
+Version: v1.2.126
+Change: 총회 자료 재조회 중 연결 변경 보존과 첨부파일 새 탭 열기.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.124 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.126 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -5259,7 +5259,16 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                                 return safeUrl(data?.signedUrl);
                             }, new AbortController(), ASSEMBLY_MATERIAL_DEADLINE)
                             : safeUrl(ref.url);
-                        if (!currentAssemblyMaterialPreview(view) || tab.closed) { if (!tab.closed) tab.close(); return; }
+                        // Bringing the blank attachment tab forward hides the workspace. Only
+                        // that transition may finish this request after the preview was cleared.
+                        const handedOff = document.hidden && !window.frameElement?.hidden
+                            && view.backgroundRevision === assemblyMaterialRevision
+                            && !assemblyMaterialPreview && view.owner === assemblyMaterialOwner()
+                            && document.getElementById('tab-materials')?.classList.contains('active');
+                        if (tab.closed || (!currentAssemblyMaterialPreview(view) && !handedOff)) {
+                            if (!tab.closed) tab.close();
+                            return;
+                        }
                         if (!url) throw Error('attachment unavailable');
                         tab.location.replace(url);
                     } catch (_) {
@@ -6812,11 +6821,13 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                 event.preventDefault();
                 void loadAssemblyMaterials();
             });
-            const suspend = () => {
+            const suspend = (tabHidden = false) => {
                 pauseAssemblyMaterialUpload();
                 if (document.getElementById('tab-materials')?.classList.contains('active')) {
                     assemblyMaterialNeedsResume = true;
+                    const preview = tabHidden === true && !window.frameElement?.hidden ? assemblyMaterialPreview : null;
                     invalidateAssemblyMaterials('총회 자료를 다시 조회해 주세요.', true);
+                    if (preview) preview.backgroundRevision = assemblyMaterialRevision;
                 }
             };
             const resume = () => {
@@ -6829,7 +6840,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
                     }
                 }
             };
-            document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); else resume(); });
+            document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(true); else resume(); });
             window.addEventListener('pagehide', suspend);
             window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
             const frame = window.frameElement;
@@ -6991,6 +7002,11 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             assemblyVisibilityWrites.delete(key);
             try { sessionStorage.removeItem(key); } catch (_) {}
         }
+        function assemblyLinkWaiting(row, packageSelect) {
+            // A restored draft may change or clear the link while choices are still unavailable.
+            return assemblyMaterialPackages === null && packageSelect &&
+                (packageSelect.value || null) !== (row.assembly_material_package_id || null);
+        }
         function updateAssemblyVisibilityControls(row, owner, message = '') {
             const select = document.getElementById('material-visibility-row-' + row.id);
             const controls = select?.closest('[data-assembly-visibility-controls]');
@@ -7002,7 +7018,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             const packageSelect = document.getElementById('material-package-row-'+row.id);
             if (packageSelect) packageSelect.disabled = !!attempt || assemblyMaterialPackages === null;
             const button = controls.querySelector('button');
-            button.disabled = (attempt?.phase === 'saving') || reading;
+            button.disabled = (attempt?.phase === 'saving') || reading || (!attempt && assemblyLinkWaiting(row,packageSelect));
             button.textContent = attempt?.phase === 'saving' ? '저장 중…'
                 : reading ? '확인 중…' : attempt ? '결과 다시 확인' : '저장';
             const status = controls.querySelector('[role="status"]');
@@ -7263,6 +7279,7 @@ Change: 이사회 회의일 기준 명부, 출석 과반수와 미서명자 확�
             if (!assemblyVisibilityValues.has(visibility) && !(visibility === 'PUBLIC' && previous.visibility === 'PUBLIC'))
                 return showToast('배포 범위를 다시 선택하세요.');
             const packageSelect = document.getElementById('material-package-row-'+id);
+            if (assemblyLinkWaiting(row,packageSelect)) return;
             const packageId = packageSelect && !packageSelect.disabled ? packageSelect.value || null : previous.packageId;
             if (packageId !== null && !minuteUploadUuid.test(packageId)) return showToast('연결할 총회를 다시 선택하세요.');
             const wanted = {visibility,packageId};
