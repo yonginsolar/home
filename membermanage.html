@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.334
+Version: v1.0.335
+Change: 2026-12-27 - 포인트 신청 중 추가로 입력한 증빙 보존 및 내역 조회 실패 시 재조회.
 Change: 2026-12-27 - 텔레그램 연결 링크의 만료 시각 확인 및 정리.
 Change: 2026-12-27 - 한국 날짜 변경 후 지난 회의와 남은 날짜 표시 갱신.
 Change: 2026-12-27 - 교육 참여 이력 연동 자료 조회 실패 시 선택 재조회.
@@ -44,7 +45,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.334 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.335 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -6632,17 +6633,17 @@ function hidePortalHwaseongPoints(){
  const section=document.getElementById('portal-hwaseong-points');if(section)section.hidden=true;
 }
 function loadPortalHwaseongPointsAsset(){
- if(window.HwaseongActivityPoints?.version==='9.0.2')return Promise.resolve(window.HwaseongActivityPoints);
+ if(window.HwaseongActivityPoints?.version==='10.0.0')return Promise.resolve(window.HwaseongActivityPoints);
  if(portalHwaseongPointsAsset)return portalHwaseongPointsAsset;
  portalHwaseongPointsAsset=new Promise((resolve,reject)=>{
    const script=document.createElement('script');
    const finish=()=>{
      window.clearTimeout(timer);script.onload=script.onerror=null;
-     if(window.HwaseongActivityPoints?.version==='9.0.2')resolve(window.HwaseongActivityPoints);
+     if(window.HwaseongActivityPoints?.version==='10.0.0')resolve(window.HwaseongActivityPoints);
      else {script.remove();reject(Error('POINTS_LOAD_FAILED'));}
    };
    const timer=window.setTimeout(finish,15000);
-   script.src='/shared/activity_points_v9.js?v=20261205-fund-reads-1';script.integrity='sha384-L3nme6s4c1e7PyhKlBDvvFDFZFRaDtBztJAuOoYz1RSMN4jxQpE1uEKk9/P8Wsv9';
+   script.src='/shared/activity_points_v10.js?v=20261227-2b72317a';script.integrity='sha384-B0eH5eyC7ZiKOY/lck23N+v7ENX9rAHl4n98IjN8IDw4DKtXpWNQcWLJ2u9g85Ty';
    script.crossOrigin='anonymous';script.onload=finish;script.onerror=finish;document.head.append(script);
  }).catch(e=>{portalHwaseongPointsAsset=null;throw e;});
  return portalHwaseongPointsAsset;
