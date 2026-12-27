@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.237 | 원결재 검색과 출장 취소 요청 재확인 -->
+<!-- Version: v1.2.238 | 기안 대상자별 공문·구매·출장·시간외근로 입력 분리 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.237 | approval.html');</script>
+  <script>console.log('[Version] v1.2.238 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -2063,7 +2063,7 @@
 
 <div class="modal fade" id="userModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header bg-light"><h6 class="modal-title fw-bold" id="modalTitle">직원 선택</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-0"><div class="list-group list-group-flush" id="userSelectList"></div></div><div class="modal-footer justify-content-between"><span class="small text-muted ms-2"><span id="selCount">0</span>명 선택됨</span><button type="button" class="btn btn-primary" onclick="confirmSelection()">선택 완료</button></div></div></div></div>
 <div class="modal fade" id="alertModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-body text-center py-4" id="alertBody" style="white-space: pre-wrap;"></div><div class="modal-footer justify-content-center p-1 border-0"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">확인</button></div></div></div></div>
-<div class="modal fade" id="confirmModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-header py-2"><h6 class="modal-title fw-bold" id="confirmTitle">확인</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body text-center py-4" id="confirmBody" style="white-space: pre-wrap;"></div><div class="modal-footer justify-content-center p-1 border-0"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button><button type="button" class="btn btn-danger btn-sm" id="confirmOkBtn">확인</button></div></div></div></div>
+<div class="modal" id="confirmModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-header py-2"><h6 class="modal-title fw-bold" id="confirmTitle">확인</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body text-center py-4" id="confirmBody" style="white-space: pre-wrap;"></div><div class="modal-footer justify-content-center p-1 border-0"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button><button type="button" class="btn btn-danger btn-sm" id="confirmOkBtn">확인</button></div></div></div></div>
 <div class="modal fade" id="promptModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content"><div class="modal-header py-2"><h6 class="modal-title fw-bold" id="promptTitle">입력</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body py-3"><div class="small text-muted mb-2" id="promptBody" style="white-space: pre-wrap;"></div><input type="text" id="promptInput" class="form-control" placeholder=""></div><div class="modal-footer justify-content-center p-1 border-0"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button><button type="button" class="btn btn-primary btn-sm" id="promptOkBtn">확인</button></div></div></div></div>
 <div class="modal fade" id="approvalActionModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-light"><h6 class="modal-title fw-bold" id="approvalActionModalTitle">결재 처리</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="small text-muted mb-2" id="approvalActionModalGuide">결재 메모를 남길 수 있습니다.</div><textarea id="approvalActionReason" class="form-control" rows="5" placeholder="처리 메모를 입력하세요."></textarea></div><div class="modal-footer p-2 border-0"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">취소</button><button type="button" class="btn btn-primary btn-sm" id="btnApprovalActionSubmit" onclick="submitApprovalActionModal()">처리</button></div></div></div></div>
 <div class="modal fade" id="relSearchModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content"><div class="modal-header"><h6 class="modal-title fw-bold" id="relSearchModalTitle">관련 품의서 검색</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="input-group mb-3"><input data-erp-query-control type="text" class="form-control" id="relKeyword" placeholder="제목, 내용 또는 작성자" onkeyup="if(event.key==='Enter') runRelSearch()"><button type="button" class="btn btn-outline-secondary" onclick="runRelSearch()">검색</button></div><div class="list-group" id="relResultList" style="max-height:400px; overflow-y:auto;"></div></div></div></div></div>
@@ -12471,7 +12471,7 @@ async function applySelectedApprovalTemplate() {
         const memoEl = document.getElementById('noticeApprovalMemo');
         if (memoEl) {
             const memo = String(sourceNoticeParts.approvalMemo || '').trim();
-            memoEl.value = memo || '아래 내용으로 공문 발송 결재를 요청드립니다.';
+            memoEl.value = memo || approvalNoticeDefaultMemo;
         }
     } else {
         setApprovalEditorContent(sourceNoticeParts.publicBody || '');
@@ -15739,11 +15739,9 @@ function beginApprovalAudienceDraftChange(select){
         !!prior.fields.related_doc_id||approvalLookupManualInputs.size>0||prior.openInsurance);
     prior.subject=formValue(oldType==='공문'?'noticeSubject':'proposalSubject');
     prior.amount=formValue('appAmount');
-    prior.breakMinutes=formValue('overtimeBreakMinutes');
     prior.editorMode=approvalEditorMode;
     prior.insuranceEpoch=approvalInsuranceNoticeEpoch;
     prior.lineAutomatic=approvalLineTemplateAutoApplied;
-    prior.manualEdits=[...approvalLookupManualInputs];
     if(prior.id||prior.workspaceDirty||prior.files.length||prior.saved.length||prior.openInsurance)
         approvalAudienceDrafts.set(key(previous),prior);
     approvalAudienceDrafts.delete(key(next));
@@ -15777,24 +15775,6 @@ function restoreApprovalAudienceDraft(change,type){
     if(parked?.category===type){
         const f=parked.fields;
         document.getElementById('appAmount').value=parked.amount;
-        if(type==='공문'){
-            document.getElementById('noticeReceiver').value=f.notice_receiver;
-            document.getElementById('noticeVia').value=f.notice_via;
-            document.getElementById('noticeUsage').value=f.notice_usage;
-            document.getElementById('noticeApprovalMemo').value=f.notice_approval_memo;
-        }
-        if(type==='출장신청'||type==='출장취소'){
-            document.getElementById('businessTripStartDate').value=f.business_trip_start_date;
-            document.getElementById('businessTripEndDate').value=f.business_trip_end_date;
-            document.getElementById('businessTripSlotAm').checked=f.business_trip_slot_am;
-            document.getElementById('businessTripSlotPm').checked=f.business_trip_slot_pm;
-            document.getElementById('businessTripLocation').value=f.business_trip_location;
-        }
-        if(isApprovalOvertimeType(type)){
-            for(const [id,value] of Object.entries({overtimeWorkDate:f.overtime_work_date,overtimeDayType:f.overtime_day_type,
-                overtimeCompMode:f.overtime_comp_mode,overtimeStartTime:f.overtime_start_time,overtimeEndTime:f.overtime_end_time,
-                overtimeBreakMinutes:parked.breakMinutes}))document.getElementById(id).value=value;
-        }
         const subject=document.getElementById(type==='공문'?'noticeSubject':'proposalSubject');
         if(type==='업무연락'){
             finalRefs=parked.refs;
@@ -15817,8 +15797,6 @@ function restoreApprovalAudienceDraft(change,type){
         syncApprovalRelatedDocUi(type);
         syncApprovalLookupScope();
         for(const id of parked.manualEdits)approvalLookupManualInputs.add(id);
-        if(isApprovalOvertimeType(type))recalcApprovalOvertimeSummary();
-        if(type==='출장신청'||type==='출장취소')syncApprovalBusinessTripSummary();
         approvalPhase2?.reveal();
     }
     if(type==='업무연락')finalApprovers=[];
@@ -15833,7 +15811,9 @@ function setApprovalProxyDraftControls(identity){
 function captureApprovalProxyDraft(){
     const payload=collectApprovalDraftFormPayload();
     const categoryBodies=new Map(approvalCategoryBodyDrafts),notice=payload.category==='공문';
-    categoryBodies.set(payload.category,{body:payload.body,title:{value:notice?payload.fields.notice_subject:payload.fields.proposal_subject,
+    categoryBodies.set(payload.category,{body:payload.body,meetingLink:payload.fields.notice_meeting_link,
+        purchaseAmount:payload.category==='구매요청'?payload.fields.amount:undefined,
+        title:{value:notice?payload.fields.notice_subject:payload.fields.proposal_subject,
         auto:notice?payload.fields.notice_subject_auto:payload.fields.proposal_subject_auto}});
     const expenseEvidence=payload.category==='지출결의'?{
         salary:salaryExpenseState?{...salaryExpenseState}:null,
@@ -15843,7 +15823,9 @@ function captureApprovalProxyDraft(){
         inventoryManual:approvalInventoryFinalAmountManual
     }:null;
     return {category:payload.category,body:payload.body,fields:payload.fields,categoryBodies,expenseEvidence,
-        workspaceDirty:['dirty','saving','error'].includes(getApprovalWorkspaceComposerState({includeParked:false})),
+        manualEdits:[...approvalLookupManualInputs],
+        workspaceDirty:['dirty','saving','error'].includes(getApprovalWorkspaceComposerState({includeParked:false}))
+            ||(approvalLookupManualInputs.size>0&&!isApprovalWorkspaceComposerSaved()),
         workspaceLineBaseline:approvalWorkspaceLineBaseline,
         meetingLink:notice&&approvalMeetingNoticeLink?{...approvalMeetingNoticeLink}:null,
         approvers:finalApprovers.map(x=>({...x})),refs:finalRefs.map(x=>({...x})),
@@ -15909,6 +15891,39 @@ function restoreApprovalProxyExpense(draft){
     else restoreApprovalExpenseItems(null);
     abRestore(own?f.budget_item_id:null);
 }
+const approvalNoticeDefaultMemo='아래 내용으로 공문 발송 결재를 요청드립니다.';
+function restoreApprovalOwnerFields(draft,type){
+    // Hidden controls also participate in autosave. Restore both visible and
+    // inactive fields from the incoming owner's snapshot only.
+    const f=draft?.fields||{},same=draft?.category===type;
+    const trip=type==='출장신청',overtime=isApprovalOvertimeType(type);
+    const prior=approvalCategoryBodyDrafts.get(type);
+    const newTrip=trip&&!same&&!prior;
+    const today=trip||overtime?formatApprovalKstDateISO(new Date()):'';
+    const fields={
+        noticeSubject:f.notice_subject,noticeReceiver:f.notice_receiver,noticeVia:f.notice_via,
+        noticeUsage:OfficialNotice.normalize(f.notice_usage),
+        noticeApprovalMemo:f.notice_approval_memo??(type==='공문'?approvalNoticeDefaultMemo:''),
+        businessTripLocation:f.business_trip_location,
+        businessTripStartDate:newTrip?today:f.business_trip_start_date,
+        businessTripEndDate:newTrip?today:f.business_trip_end_date,
+        overtimeWorkDate:f.overtime_work_date||(!same&&overtime?today:''),
+        overtimeDayType:f.overtime_day_type||'workday',
+        overtimeCompMode:f.overtime_comp_mode||(approvalOvertimePolicy||APPROVAL_DEFAULT_OVERTIME_POLICY).default_mode,
+        overtimeStartTime:f.overtime_start_time||(!same&&overtime?'18:00':''),
+        overtimeEndTime:f.overtime_end_time||(!same&&overtime?'21:00':'')
+    };
+    if(type!=='지출결의')fields.appAmount=same?(draft.amount??f.amount):prior?.purchaseAmount;
+    if(type==='공문')fields.proposalSubject=f.proposal_subject;
+    for(const [id,v] of Object.entries(fields))document.getElementById(id).value=v??'';
+    document.getElementById('noticeSubject').dataset.autoGenerated=f.notice_subject_auto?'1':'0';
+    if(type==='공문')document.getElementById('proposalSubject').dataset.autoGenerated=f.proposal_subject_auto?'1':'0';
+    document.getElementById('businessTripSlotAm').checked=newTrip||!!f.business_trip_slot_am;
+    document.getElementById('businessTripSlotPm').checked=newTrip||!!f.business_trip_slot_pm;
+    if(trip||type==='출장취소')syncApprovalBusinessTripSummary();
+    invalidateApprovalMeetingNoticeRequest();
+    syncApprovalMeetingImportType(type,true);
+}
 function restoreApprovalProxyDraft(draft,files){
     approvalWorkspaceLineBaseline=draft?.workspaceLineBaseline??null;
     const f=draft?.fields||{},type=getCurrentDraftMainType();
@@ -15927,6 +15942,7 @@ function restoreApprovalProxyDraft(draft,files){
     approvalCategoryBodyDrafts.clear();
     for(const [name,entry] of draft?.categoryBodies||[])approvalCategoryBodyDrafts.set(name,entry);
     const entry=approvalCategoryBodyDrafts.get(type);
+    restoreApprovalOwnerFields(draft,type);
     if(type==='지출결의')restoreApprovalProxyExpense(draft);
     setApprovalEditorContent(draft?.category===type?draft.body:typeof entry==='string'?entry:entry?.body||'');
     const subject=document.getElementById(type==='공문'?'noticeSubject':'proposalSubject');
@@ -15947,7 +15963,8 @@ function restoreApprovalProxyDraft(draft,files){
     resetApprovalEventLeave();
     if(draft?.category===type&&type==='일반품의'&&f.event_leave)setApprovalEventLeaveDraft(f.event_leave);
     syncApprovalEventLeave();
-    setApprovalMeetingNoticeLink(type==='공문'?draft?.meetingLink:null);
+    setApprovalMeetingNoticeLink(type==='공문'?(draft?.meetingLink||entry?.meetingLink):null);
+    if(isApprovalOvertimeType(type))recalcApprovalOvertimeSummary();
     restoreApprovalAnnualMode(f);
     renderLinePreview();renderRefPreview();updateFileList();
     if(type==='휴가')handleCategoryChange();
@@ -15955,7 +15972,7 @@ function restoreApprovalProxyDraft(draft,files){
     syncApprovalDraftStatusText();syncApprovalSubmitControls();
 }
 function hasParkedApprovalProxyDrafts(){
-    return [...approvalProxyDrafts.values()].some(d=>d.id||d.files.length||d.saved.length||d.body.trim()||d.fields.event_leave
+    return [...approvalProxyDrafts.values()].some(d=>d.workspaceDirty||d.id||d.files.length||d.saved.length||d.body.trim()||d.fields.event_leave
         ||d.fields.leave_start||d.fields.leave_range_start||d.fields.half_date||d.fields.single_leave_date
         ||d.fields.leave_items?.length||d.fields.leave_simple_clock?.start_date
         ||d.fields.leave_simple_clock?.work_correction||d.fields.leave_simple_clock?.work_editor);
@@ -15982,6 +15999,8 @@ function switchApprovalProxyDraft(){
     clearOrdinaryExpenseInputs();
     leaveApprovalSubmitPreview();
     restoreApprovalProxyDraft(parked,files);
+    syncApprovalLookupScope();
+    for(const id of parked?.manualEdits||[])approvalLookupManualInputs.add(id);
     return true;
 }
 function handleApprovalProxyTargetChange(){
@@ -17205,11 +17224,13 @@ function prepareApprovalCategoryBodyChange(previousType, nextType) {
         const titleInput = document.getElementById(previousType === '공문' ? 'noticeSubject' : 'proposalSubject');
         approvalCategoryBodyDrafts.set(previousType, {
             body: getApprovalEditorContent(previousType),
+            purchaseAmount: previousType==='구매요청'?document.getElementById('appAmount').value:undefined,
             title: titleInput ? { value: titleInput.value, auto: titleInput.dataset.autoGenerated === '1' } : null,
             ...(previousType === '공문' && approvalMeetingNoticeLink ? { meetingLink: {...approvalMeetingNoticeLink} } : {})
         });
     }
     const entry = approvalCategoryBodyDrafts.get(nextType);
+    if(previousType==='구매요청')document.getElementById('appAmount').value='';
     // The formal notice's link belongs to its own parked body, not the active proposal.
     setApprovalMeetingNoticeLink(nextType === '공문' ? entry?.meetingLink : null);
     const saved = { hasDraft: approvalCategoryBodyDrafts.has(nextType), body: typeof entry === 'string' ? entry : entry?.body || '', title: entry?.title || null };
@@ -17391,17 +17412,18 @@ function handleCategoryChange() {
         const endDateEl = document.getElementById('businessTripEndDate');
         const slotAmEl = document.getElementById('businessTripSlotAm');
         const slotPmEl = document.getElementById('businessTripSlotPm');
-        if (typeChanged || !String(startDateEl?.value || '').trim()) {
+        const newTrip = typeChanged && !categoryBodyDraft?.hasDraft;
+        if (newTrip || !String(startDateEl?.value || '').trim()) {
             if (startDateEl) startDateEl.value = formatApprovalKstDateISO(new Date());
         }
-        if (typeChanged || !String(endDateEl?.value || '').trim()) {
+        if (newTrip || !String(endDateEl?.value || '').trim()) {
             if (endDateEl) endDateEl.value = formatApprovalKstDateISO(new Date());
         }
-        if (typeChanged || (!slotAmEl?.checked && !slotPmEl?.checked)) {
+        if (newTrip || (!slotAmEl?.checked && !slotPmEl?.checked)) {
             if (slotAmEl) slotAmEl.checked = true;
             if (slotPmEl) slotPmEl.checked = true;
         }
-        if (typeChanged && document.getElementById('businessTripLocation')) {
+        if (newTrip && document.getElementById('businessTripLocation')) {
             document.getElementById('businessTripLocation').value = '';
         }
         if (!String(getApprovalEditorContent() || '').trim() || isApprovalAutoGeneratedTemplateContent(String(getApprovalEditorContent() || '').trim())) {
@@ -17439,7 +17461,7 @@ function handleCategoryChange() {
             setApprovalEditorContent("");
         }
         if (noticeApprovalMemoInput && !String(noticeApprovalMemoInput.value || '').trim()) {
-            noticeApprovalMemoInput.value = "아래 내용으로 공문 발송 결재를 요청드립니다.";
+            noticeApprovalMemoInput.value = approvalNoticeDefaultMemo;
         }
     }
     else if (type === CoopPermissionRequest.TYPE) {
@@ -17512,6 +17534,7 @@ function handleCategoryChange() {
     syncApprovalExpenseDateUi();
     CoopPermissionRequest.setCategory(type);
     refreshApprovalExpenseForm();
+    if(typeChanged&&type==='구매요청')amountInput.value=approvalCategoryBodyDrafts.get(type)?.purchaseAmount??'';
     refreshApprovalPermissionForm();
     syncApprovalSubmitControls();
     syncApprovalEventLeave();
