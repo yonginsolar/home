@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.17 | ERP 홈 통합 대시보드 -->
+<!-- Version: v1.1.18 | ERP 홈 통합 대시보드 -->
 <html>
 <head>
   <meta charset="UTF-8">
@@ -26,7 +26,7 @@
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.1.17 | index.html');</script>
+  <script>console.log('[Version] v1.1.18 | index.html');</script>
   <script src="/erp/work_overview_v133.js?v=cf-87d1a982bc6fe3b6a053bc4df677ccbd" integrity="sha384-iSLQRJlxE1IfCGaIBjNcnRP3rwHx3uqbA6GuuyCCphPiLUB57ynhC/0w6gXudbJ9" crossorigin="anonymous"></script>
   <meta name="erp-home-polish-revision" content="1.1.1">
   <script src="/erp/home_dashboard_v6_3.js?v=cf-6a2dde75e5553096ea5b1a4d07f21df3" integrity="sha384-fB00qeJk0M9LfrwquWSOCG/Thma1joTZrykk4miC74fEbrVhJlHk2rmM2V1GbVAB" crossorigin="anonymous" defer></script>
@@ -62,6 +62,7 @@
     };
   </script>
   <script src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
+<script src="/shared/session_owner_v1.js?v=cf-7a6dec04fd00ad720669d26bf900fc9f" integrity="sha384-KvdC85AC4kQUKw6JrpJnqPxfSiK4W3mvCZsKH+D7q93vMrIQTjfKQr84hKVq3xcz" crossorigin="anonymous"></script>
   <script fetchpriority="high" src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=cf-e7a0020ad625d4f6c57b0164ad1ef20d" integrity="sha384-tJ3YiLPOSOzoJuLHE/aQaoCNgseXZ1x2XPEhGXlGiLZZ6zdDRWRrM6hbsho/gUcv" crossorigin="anonymous"></script>
   <script>
@@ -1873,15 +1874,48 @@ function startErpEntry(resumeNext = false) {
     return erpEntryInFlight = pending;
 }
 
+function clearLandingOwner() {
+    retiredGraceAccess = false;
+    for (const id of ['emailInput','otpInput']) document.getElementById(id).value='';
+    myInfo = platformContext = coopRuntime = workspaceSwitchContext = null;
+    permissionSet = new Set();
+    confirmCallback = employeeMatchActiveUser = null;
+    employeeMatchCandidates = [];
+    menuOrderCache = [];
+    menuOrderCanCustomize = menuOrderLoadedFromServer = menuOrderReadFailed = false;
+    ++menuOrderRevision;
+    cancelLandingOrderPaint?.();
+    for (const id of ['menuOrderList','menuOrderStatus','employeeMatchHint','employeeMatchList','alertBody','confirmBody'])
+        document.getElementById(id)?.replaceChildren();
+    for (const el of document.querySelectorAll('.modal.show,.modal[aria-modal="true"]')) {
+        const modal = window.bootstrap?.Modal.getInstance(el);
+        if (!modal) continue;
+        // Bootstrap ignores hide while animating the opening transition.
+        el.addEventListener('shown.bs.modal', finish, {once:true});
+        el.addEventListener('hidden.bs.modal', () => el.removeEventListener('shown.bs.modal', finish), {once:true});
+        function finish() { modal.hide(); }
+        modal.hide();
+    }
+    window.CoopDialog?.cancelAll?.(window);
+    window.ErpWorkspace?.clear();
+}
 function bindErpLandingAuth() {
     if (erpLandingAuthBound) return;
     erpLandingAuthBound = true;
-    _supabase.auth.onAuthStateChange(async (event, session) => {
+    _supabase.auth.onAuthStateChange(applyLandingAuth);
+    window.CoopSessionOwner?.watch(()=>currentAuthUser?.id, replaced=>{
+        void applyLandingAuth(replaced?'TAB_SWITCH':'TAB_EXIT', null);
+        if (replaced) setTimeout(()=>{ if(!verifiedWorkOverviewOwner && !erpEntryInFlight) void startErpEntry(); },0);
+    });
+}
+async function applyLandingAuth(event, session) {
+        if (window.CoopSessionOwner?.current(event,session)===false) return;
         const previousId=currentAuthUser?.id,nextId=session?.user?.id;
         const landingWasVisible=!document.getElementById('menuArea')?.classList.contains('hidden');
         const landingWasLoading=!document.getElementById('loadingScreen')?.classList.contains('hidden');
         const replacedActor=Boolean(previousId&&nextId!==previousId);
         if (replacedActor || event === 'SIGNED_OUT') {
+            if (previousId) clearLandingOwner();
             cancelEmployeeOtp?.();
             window.syncErpPatchArea?.(false);
             erpEntryInFlight = null;
@@ -1924,8 +1958,8 @@ function bindErpLandingAuth() {
             (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') &&
             hasSupabaseAuthCache();
         if (shouldRecover) await recoverFromExpiredSession();
+        else if (event === 'TAB_SWITCH') showErpEntryStatus('접속 정보를 확인 중입니다...');
         else if (!suppressSessionExpiredHandling && replacedActor) showScreen('loginForm');
-    });
 }
 window.onload = function() {
     if (erpEntryStarted || window.BrowserEnvGuard?.isBlocked()) return;
@@ -2056,6 +2090,7 @@ async function loadVerifiedUserInfo(user, current) {
     }
 
     retiredGraceAccess = false;
+    if (data?.auth_user_id && data.auth_user_id !== authUserId) throw new Error('ERP_EMPLOYEE_SCOPE_UNVERIFIED');
     if (data && data.is_active === false) {
         console.error("접근 권한 없음: 비활성 처리된 직원 계정입니다.");
         showAlert("접근 권한 없음\n현재 ERP 사용이 가능한 직원 계정이 아닙니다.\n관리자에게 직원 상태를 확인해 주세요.");

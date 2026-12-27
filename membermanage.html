@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.329
+Version: v1.0.330
+Change: Invalidate the previous tab owner and clear login fields on session exit.
 Change: 2026-12-26 - 선거·투표 조회 실패와 빈 목록, 일시 장애와 로그인 만료 구분.
 Change: 2026-12-23 - 교육 QR의 가입 경로 확인, 포털 첫 진입 시 본인 프로필 중복 조회 제거.
 Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
@@ -39,7 +40,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.329 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.330 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -69,6 +70,7 @@ allowKakaoApp: true
 };
 </script>
 <script src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
+<script src="/shared/session_owner_v1.js?v=cf-7a6dec04fd00ad720669d26bf900fc9f" integrity="sha384-KvdC85AC4kQUKw6JrpJnqPxfSiK4W3mvCZsKH+D7q93vMrIQTjfKQr84hKVq3xcz" crossorigin="anonymous"></script>
 <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/portal_login_runtime_v1.js?v=cf-d3d994b30c8a06985456b87783c6bebf" integrity="sha384-2TRSFCoy44HXraPKbxMO9V7oUH6RXBjhPthpGsFfleA+O8zDIoWLQ4iV6gOaX4yG" crossorigin="anonymous"></script>
 
@@ -5112,14 +5114,22 @@ await initializeEducationQrEntry();
 
 // 3. 인증 상태 변경 감지
 _supabase.auth.onAuthStateChange(applyPortalSession);
+window.CoopSessionOwner?.watch(()=>curAuth?.id, replaced=>{
+ void applyPortalSession('TAB_EXIT',null);
+ if(replaced)setTimeout(()=>{if(!curAuth)void restorePortalSession();},0);
+});
 });
 
 let portalRestorePending=null, portalRestoreRetry=false;
 async function applyPortalSession(event, session) {
+if(window.CoopSessionOwner?.current(event,session)===false)return;
 if (event === 'SIGNED_OUT') session = null;
 portalRestoreRetry=false;
 const changingAccount = !!(curAuth?.id && curAuth.id !== session?.user?.id);
-if(changingAccount || event==='SIGNED_OUT')resetPortalLinkState();
+if(changingAccount || event==='SIGNED_OUT'){
+ resetPortalLinkState();
+ if(changingAccount)for(const id of ['emailInput','otpInput']) document.getElementById(id).value='';
+}
 if (!session || changingAccount) {
 invalidatePortalBootIdentity();
 if (changingAccount && session) showOnly('loginSection');
