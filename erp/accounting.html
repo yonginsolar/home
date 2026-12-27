@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.285 | 연말결산 재계산 시 잘못된 붙여넣기 보호 -->
+<!-- Version: v1.0.286 | 선급금·미수금 합계 갱신 및 부가세 입력 보호 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.285 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.286 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -776,7 +776,7 @@
                   </div>
                   <div class="col-6">
                     <label class="small text-muted">입력 금액</label>
-                    <input data-number-group type="number" class="form-control" id="prepayInAmount" min="0">
+                    <input data-number-group="won" type="number" class="form-control" id="prepayInAmount" min="0">
                   </div>
                 </div>
                 <div class="row g-2 mb-2">
@@ -813,11 +813,11 @@
                 <div class="row g-2 mb-2">
                   <div class="col-6">
                     <label class="small text-muted">공급가액</label>
-                    <input data-number-group type="number" class="form-control" id="prepaySupply" min="0" oninput="onPrepaySupplyChange()">
+                    <input data-number-group="won" type="number" class="form-control" id="prepaySupply" min="0" oninput="onPrepaySupplyChange()">
                   </div>
                   <div class="col-6">
                     <label class="small text-muted">부가세</label>
-                    <input data-number-group type="number" class="form-control" id="prepayVat" min="0" oninput="onPrepayVatChange()">
+                    <input data-number-group="won" type="number" class="form-control" id="prepayVat" min="0" oninput="onPrepayVatChange()">
                   </div>
                 </div>
 
@@ -892,11 +892,11 @@
                 <div class="row g-2 mb-2">
                   <div class="col-6">
                     <label class="small text-muted">공급가(미수금)</label>
-                    <input data-number-group type="number" class="form-control" id="receivableSupply" min="0" oninput="onReceivableSupplyChange()">
+                    <input data-number-group="won" type="number" class="form-control" id="receivableSupply" min="0" oninput="onReceivableSupplyChange()">
                   </div>
                   <div class="col-6">
                     <label class="small text-muted">세액(부가세예수금)</label>
-                    <input data-number-group type="number" class="form-control" id="receivableVat" min="0" oninput="onReceivableVatChange()">
+                    <input data-number-group="won" type="number" class="form-control" id="receivableVat" min="0" oninput="onReceivableVatChange()">
                   </div>
                 </div>
 
@@ -948,7 +948,7 @@
                   </div>
                   <div class="col-6">
                     <label class="small text-muted">회수 금액</label>
-                    <input data-number-group type="number" class="form-control" id="receivableOutAmount" min="0">
+                    <input data-number-group="won" type="number" class="form-control" id="receivableOutAmount" min="0">
                   </div>
                 </div>
 
@@ -2057,6 +2057,10 @@ function openCapitalLinkReview(button) {
 function bindAccountingReadLifecycle() {
     document.getElementById('accTab').addEventListener('hide.bs.tab', invalidateAccountingFeatureVisit);
     window.addEventListener('pagehide', invalidateAccountingFeatureVisit);
+    document.getElementById('tabPrepay').addEventListener('invalid',event=>{
+        const group=/^(prepay|receivable)(?:Supply|Vat)$/.exec(event.target.id)?.[1];
+        if(group)document.getElementById(group+'Total').textContent='—';
+    },true);
     const closingPane=document.getElementById('closingModal');
     // The shared handler may preventDefault even for a successful paste (trimmed
     // whitespace). Its nested input event distinguishes that from a rejection.
@@ -9843,10 +9847,9 @@ function renderPrepayVendorSelect({preserveDraft=false}={}) {
     onPrepayVendorChange({ preserveAccount: preserveDraft || Boolean(current) });
 }
 
-async function refreshPrepayTab() {
-    await refreshDashboard();
-    renderPrepayVendorSelect({preserveDraft:true});
-    renderReceivableVendorSelect({preserveDraft:true});
+function refreshPrepayTab() {
+    // A repeated read can share the active refresh. Writes still queue a fresh read.
+    return accountingDashboardRefreshPromise || refreshDashboard();
 }
 
 function loadPrepayExpenseAccounts() {
@@ -9922,26 +9925,26 @@ function togglePrepayVat() {
 }
 
 function calcPrepayTotals() {
-    const supplyEl = document.getElementById("prepaySupply");
-    const vatEl = document.getElementById("prepayVat");
-    const totalEl = document.getElementById("prepayTotal");
-    const useVat = document.getElementById("prepayVatToggle").checked;
+    calcVendorTotals('prepay', prepayVatManual);
+}
 
-    const supply = Number(ERPNumberInput.raw(supplyEl.value) || 0);
-    let vat = Number(ERPNumberInput.raw(vatEl.value) || 0);
-
+function calcVendorTotals(group, manual) {
+    const supplyEl = document.getElementById(group + 'Supply');
+    const vatEl = document.getElementById(group + 'Vat');
+    const totalEl = document.getElementById(group + 'Total');
+    const useVat = document.getElementById(group + 'VatToggle').checked;
     vatEl.disabled = !useVat;
-    if (useVat) {
-        if (!prepayVatManual) {
-            vat = Math.round(supply * 0.1);
-            vatEl.value = vat;
-        }
-    } else {
-        vat = 0;
-        vatEl.value = 0;
+    if (!useVat) vatEl.value = 0;
+    // Assigning .value clears a rejected paste. Only a correction or explicit
+    // VAT opt-out should do that, not a change of vendor or supply.
+    if (!supplyEl.validity.valid || (useVat && !vatEl.validity.valid)) {
+        totalEl.textContent = '—';
+        return;
     }
-    const total = supply + vat;
-    totalEl.innerText = total.toLocaleString();
+    const supply = Number(ERPNumberInput.raw(supplyEl.value) || 0);
+    if (useVat && !manual) vatEl.value = Math.round(supply * 0.1);
+    const vat = useVat ? Number(ERPNumberInput.raw(vatEl.value) || 0) : 0;
+    totalEl.textContent = (supply + vat).toLocaleString();
 }
 
 function getSelectedPrepayVendor() {
@@ -10180,27 +10183,7 @@ function toggleReceivableVat() {
 }
 
 function calcReceivableTotals() {
-    const supplyEl = document.getElementById('receivableSupply');
-    const vatEl = document.getElementById('receivableVat');
-    const totalEl = document.getElementById('receivableTotal');
-    const useVat = document.getElementById('receivableVatToggle').checked;
-
-    const supply = Number(ERPNumberInput.raw(supplyEl.value) || 0);
-    let vat = Number(ERPNumberInput.raw(vatEl.value) || 0);
-
-    vatEl.disabled = !useVat;
-    if (useVat) {
-        if (!receivableVatManual) {
-            vat = Math.round(supply * 0.1);
-            vatEl.value = vat;
-        }
-    } else {
-        vat = 0;
-        vatEl.value = 0;
-    }
-
-    const total = supply + vat;
-    totalEl.innerText = total.toLocaleString();
+    calcVendorTotals('receivable', receivableVatManual);
 }
 
 function getSelectedReceivableVendor() {
@@ -10306,7 +10289,8 @@ function captureAccountingBalanceWrite(paneId) {
         // The entire saved draft belongs together. A change of vendor, date
         // or memo is a new draft even when the amount was not changed.
         if(project&&(!project.isConnected||!accountingEntryFieldMatches(project,projectValue)))return false;
-        if([...submitted].some(([node,value])=>!node.isConnected||!accountingEntryFieldMatches(node,value)))return false;
+        if([...submitted].some(([node,value])=>!node.isConnected||node.matches('input[data-number-group]:invalid')||!accountingEntryFieldMatches(node,value)))return false;
+        if(clearIds.includes(shared+'Supply'))document.getElementById(shared+'Total').textContent='0';
         for(const [node,value] of submitted){
             if(clearIds.includes(node.id))node.value='';
             window.ErpWorkspaceResume?.checkpoint(node);

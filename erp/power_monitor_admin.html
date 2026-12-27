@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.4.10 | 발전소 사진 교체 확인 -->
+<!-- Version: v1.4.11 | 모니터 공개·연결 설정 유지 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.4.10 | 발전소 관리');</script>
+  <script>console.log('[버전] v1.4.11 | 발전소 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -225,7 +225,7 @@
     <section class="panel-card hidden" id="unlinkedNotice">
       <div class="unlinked-note rounded-3 p-3">
         <strong>현재 이 모니터는 ERP 조합과 아직 연결되지 않았습니다.</strong>
-        <div class="section-copy mt-1">화성 조합이 ERP에 등록되기 전에도 10개 발전소를 관리할 수 있습니다. 완공에 체크한 발전소만 공개 화면에 표시되며, 나중에 조합을 고르면 홈페이지 발전소 정보와 연결됩니다.</div>
+        <div class="section-copy mt-1">완공에 체크한 발전소만 공개 화면에 표시되며, 나중에 조합을 고르면 홈페이지 발전소 정보와 연결됩니다.</div>
       </div>
     </section>
 
@@ -1006,10 +1006,14 @@
       }).join('');
     }
 
-    function renderPlantContent() {
+    function renderPlantContent(heldMappings) {
       const content = document.getElementById('plantContent');
-      const monitorPlants = Array.isArray(monitorData?.monitor_plants) ? monitorData.monitor_plants : [];
       const dashboard = monitorData?.dashboard;
+      const pending = new Map((heldMappings || []).map(m=>[m.monitor_plant_id,m]));
+      const monitorPlants = (Array.isArray(monitorData?.monitor_plants)?monitorData.monitor_plants:[]).map(m=>{
+        const draft = !dashboard?.coop_id && pending.get(m.id);
+        return draft ? {...m, ...draft} : m;
+      });
       const coopId = dashboard
         ? (getSelectedCoopId() || '')
         : String(monitorData?.selected?.coop_id || '');
@@ -1085,8 +1089,16 @@
         </div>
         <div class="mobile-plant-list">${mobileCards}</div>`;
       content.querySelectorAll('[data-live-field][title]').forEach((node) => window.CoopEnergyUnitFormat?.highlightUnit?.(node));
-      content.querySelectorAll('.plant-mapping-select').forEach((select) => select.addEventListener('change', markDirty));
-      content.querySelectorAll('.plant-completion-checkbox').forEach((checkbox) => checkbox.addEventListener('change', markDirty));
+      // Both layouts are hidden when the operator saves on the settings tab.
+      for (const [selector,property] of [['.plant-mapping-select','value'],['.plant-completion-checkbox','checked']]) {
+        const controls=content.querySelectorAll(selector);
+        controls.forEach(node=>node.addEventListener('change',()=>{
+          for (const other of controls) {
+            if(other!==node && other.dataset.monitorId===node.dataset.monitorId)other[property]=node[property];
+          }
+          markDirty();
+        }));
+      }
       content.querySelectorAll('.plant-info-editor').forEach((button) => button.addEventListener('click', () => {
         openPlantInfoEditor(button.dataset.monitorId || null, button.dataset.siteId || null);
       }));
@@ -1097,8 +1109,8 @@
       renderSummary();
       renderDashboardSettings();
       renderVendorContacts();
-      renderPlantContent();
       isDirty = false;
+      renderPlantContent();
       applyPlantView();
       settingsBaseline = monitorData?.dashboard ? readSettingsDraft() : null;
       checkpointSettings();
@@ -1110,9 +1122,19 @@
       }
     }
 
+    function syncVisibilityLocks() {
+      const blocked=visibilityPending||isDirty;
+      document.getElementById('publicToggle').disabled=!monitorData?.dashboard||blocked;
+      const rows=getAvailableHomepagePlants(monitorData?.dashboard?.coop_id||'');
+      const operating=new Set(rows.filter(p=>CoopPlantWorkspace.statusOf(p.status)==='운영중').map(p=>String(p.id)));
+      document.querySelectorAll('#plantContent [data-plant-row] .plant-row-switch input').forEach(box=>{
+        box.disabled=blocked||(!box.checked&&!operating.has(box.closest('[data-plant-row]').dataset.plantRow));
+      });
+    }
+
     function syncSettingsDirty() {
       isDirty = !!settingsBaseline && JSON.stringify(readSettingsDraft()) !== JSON.stringify(settingsBaseline);
-      document.getElementById('publicToggle').disabled = !monitorData?.dashboard || visibilityPending || isDirty;
+      syncVisibilityLocks();
       plantImport?.sync();
       if (!isDirty && !isLoading) checkpointSettings();
     }
@@ -1148,24 +1170,29 @@
 
     async function setMonitorVisibility(m,box,label,siteId=null) {
       const data=monitorData, dashboard=data?.dashboard, owner=monitorReadOwner;
-      const expected=m?m.is_completed===true:dashboard?.is_public===true, next=box.checked;
-      if(!dashboard||visibilityPending||isDirty||isLoading){box.checked=expected;return;}
-      visibilityPending=true;box.disabled=true;monitorEditRevision++;
+      // The row object belongs to the last render, not the last successful toggle.
+      const selected=m&&data?.monitor_plants?.find(p=>p.id===m.id);
+      const expected=m?selected?.is_completed===true:dashboard?.is_public===true, next=box.checked;
+      if(!dashboard||(m&&!selected)||visibilityPending||isDirty||isLoading){box.checked=expected;return;}
+      visibilityPending=true;syncVisibilityLocks();monitorEditRevision++;
       let actual=expected;
       try{
         const result=await _supabase.rpc('platform_power_plant_visibility',{p_dashboard:dashboard.id,
           p_coop:dashboard.coop_id||null,p_plant:m?.id||null,p_visible:next,p_expected:expected,p_expected_site:siteId});
         if(result.error)throw result.error;
         if(data!==monitorData||owner!==monitorReadOwner)return;
-        actual=result.data.visible===true;
-        const selected=m&&data.monitor_plants.find(p=>p.id===m.id);
+        if(result.data?.visible!==next || !result.data.settings_revision){
+          setStatus('공개 설정의 저장 결과를 확인하지 못했습니다. 새로고침해 주세요.','alert-warning');
+          return;
+        }
+        actual=next;
         if(selected){
           selected.is_completed=actual;
           const saved=settingsBaseline?.p_mappings.find(mapping=>mapping.monitor_plant_id===selected.id);
           if(saved)saved.is_completed=actual;
         }
         if(!m)dashboard.is_public=actual;
-        data.settings_revision=result.data.settings_revision;
+        data.visibilityRevision=result.data.settings_revision;
         renderSummary();
         window.ErpWorkspaceResume?.checkpoint(box);
         setStatus('');
@@ -1174,8 +1201,9 @@
       }finally{
         visibilityPending=false;
         if(data===monitorData&&owner===monitorReadOwner){
-          if(box.isConnected){box.checked=actual;box.disabled=isDirty;label.textContent=actual?'공개':m?'숨김':'비공개';}
+          if(box.isConnected){box.checked=actual;label.textContent=actual?'공개':m?'숨김':'비공개';}
           else renderPlantContent();
+          syncVisibilityLocks();
         }
       }
     }
@@ -1627,6 +1655,13 @@
       };
     }
 
+    function monitorSettingsSnapshot(model) {
+      const d=model.dashboard;
+      const rows=model.monitor_plants.map(m=>[m.id,m.site_power_plant_id??null,m.is_completed]);
+      rows.sort(([a],[b])=>a.localeCompare(b));
+      return JSON.stringify([d.id,d.coop_id,d.is_public,d.refresh_seconds,d.public_url,rows]);
+    }
+
     async function saveSettings() {
       const model = monitorData, dashboard = model?.dashboard, owner = monitorReadOwner;
       if (!dashboard || isLoading || visibilityPending || isSavingVendorContact || savedScopeToReload) return;
@@ -1638,16 +1673,38 @@
       document.getElementById('saveButton').disabled = true;
       setStatus('모니터 연결 설정을 저장하고 있습니다.', 'alert-info');
       try {
+        // A single-switch reply carries the revision of the entire dashboard, including
+        // concurrent edits we haven't seen. Check it only before a subsequent bulk save.
+        let revision=model.settings_revision;
+        if(model.visibilityRevision){
+          const latest=await window.ERPReadDeadline.run(()=>_supabase.rpc('platform_get_power_monitor_admin_v3',{
+            p_scope_key: currentScopeKey
+          }),{timeoutMs:15000});
+          if(model!==monitorData||owner!==monitorReadOwner)return;
+          if(latest.error)throw latest.error;
+          const check=latest.data;
+          if(check?.selected_scope_key!==currentScopeKey || !check.dashboard || !Array.isArray(check.monitor_plants)
+            || check.settings_revision!==model.visibilityRevision || monitorSettingsSnapshot(check)!==monitorSettingsSnapshot(model)){
+            setStatus('다른 창에서 연결이나 공개 설정이 바뀌었습니다. 현재 입력은 남겨뒀습니다. 새로 불러온 뒤 필요한 변경만 다시 적용해 주세요.','alert-warning');
+            return;
+          }
+          revision=check.settings_revision;
+        }
         const { data, error } = await _supabase.rpc('platform_save_power_monitor_admin_v3', {
           p_dashboard_id: dashboard.id,
           p_is_public: dashboard.is_public===true,
           ...sent,
-          p_expected_revision: model.settings_revision
+          p_expected_revision: revision
         });
         settingsSavePending = false;
         if (model !== monitorData || owner !== monitorReadOwner) return;
         if (error) throw error;
-        model.settings_revision = data?.settings_revision ?? model.settings_revision;
+        if(data?.ok!==true || data.dashboard_id!==dashboard.id ||
+          data.scope_key!==(sent.p_coop_id?'coop:'+sent.p_coop_id:'dashboard:'+dashboard.id)){
+          setStatus('설정 저장 결과를 확인하지 못했습니다. 새로고침해 주세요.','alert-warning');
+          return;
+        }
+        model.settings_revision = data.settings_revision ?? model.settings_revision;
         settingsBaseline = sent;
         syncSettingsDirty();
         if (isDirty) {
@@ -1781,7 +1838,7 @@
       document.addEventListener('visibilitychange',()=>{if(document.hidden)pausePlantReads();else plantImport?.sync();});
       document.getElementById('plantManagementTabs').addEventListener('click',event=>{const button=event.target.closest('[data-plant-view]');if(!button||visibilityPending||plantView===button.dataset.plantView)return;cancelPlantEditorRead();plantView=button.dataset.plantView;applyPlantView();if(plantView==='monitor')void loadVisibleContacts();});
       const el=id=>document.getElementById(id);
-      plantFilter=CoopPlantWorkspace.bindFilter(el('plantFilters'),()=>{if(monitorData)renderPlantContent();});
+      plantFilter=CoopPlantWorkspace.bindFilter(el('plantFilters'),()=>{if(monitorData)renderPlantContent(readSettingsDraft().p_mappings);});
       plantEditorControls=CoopPlantWorkspace.bindEditor({
         status:el('plantEditorStatusSelect'),progress:el('plantEditorProgress'),stageHost:el('plantStageChoices'),
         fit:el('plantEditorFit'),focus:el('plantEditorFocus'),photoHost:el('plantPhotoOptions'),img:el('plantEditorPhotoPreview'),
@@ -1879,7 +1936,7 @@
       });
       document.getElementById('saveButton').addEventListener('click', saveSettings);
       document.getElementById('coopLinkSelect').addEventListener('change', () => {
-        renderPlantContent();
+        renderPlantContent(readSettingsDraft().p_mappings);
         markDirty();
       });
       document.getElementById('refreshSelect').addEventListener('change', markDirty);
