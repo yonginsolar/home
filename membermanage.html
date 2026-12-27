@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.358
+Version: v1.0.359
+Change: 2026-12-28 - 단체 간편 가입에서 단체 이메일 로그인과 개인 정보 연결 경로 분리.
 Change: 2026-12-28 - 비로그인 상태에서 이메일 인증코드를 받아도 기존 조합원 연결 요청 유지. 승인대기 중 배지 요청을 생략하고 지급 확인이 끝난 프로필만 기록.
 Change: 2026-12-27 - 참여 사진 원본 열기 실패 안내·대기 창 정리, 회의록 미리보기 응답 확인과 초점 복구.
 Change: 2026-12-27 - 출자·감자 신청과 수정 초안 복원 및 최종 확인 시 잘못된 붙여넣기 상태 유지.
@@ -65,7 +66,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.358 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.359 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -3184,8 +3185,10 @@ async function loadPortalBadges(state) {
 let portalIdentityClaim = null;
 let portalLoginMethods = null;
 const EXISTING_MEMBER_CONNECT_INTENT='member_existing_connect_intent_v1';
+let organizationEmailEntry = new URLSearchParams(location.search).get('connect')==='org';
 let portalConnectIntent=false,portalSignupEntryPath=null,retryPortalBranding=null;
 function existingMemberConnectRequested(){
+ if(organizationEmailEntry)return false;
  try{return portalConnectIntent||sessionStorage.getItem(EXISTING_MEMBER_CONNECT_INTENT)===location.hostname;}catch(_){return portalConnectIntent;}
 }
 function markPortalConnect(){
@@ -3206,6 +3209,11 @@ function resetPortalLinkState(){
 }
 (function requestPortalConnection(){
  const url=new URL(location.href);
+ if(organizationEmailEntry){
+  try{sessionStorage.removeItem(EXISTING_MEMBER_CONNECT_INTENT);}catch(_){}
+  document.getElementById('btnExistingMemberConnect').parentElement.hidden=true;
+  document.getElementById('portalLoginEmailGuide').textContent='가입 신청서에 적은 단체 이메일을 입력해 주세요.';
+ }
  if(url.searchParams.get('connect')==='1'){
   markPortalConnect();
   url.searchParams.delete('connect');
@@ -3214,6 +3222,14 @@ function resetPortalLinkState(){
  document.getElementById('portalConnectBanner').hidden=!existingMemberConnectRequested();
 })();
 function choosePortalConnection(user,message){
+ if(organizationEmailEntry){
+  curAuth=null;
+  loginOtpFlow?.invalidate();
+  showOnly('loginSection');
+  showLoading(false);
+  setLoginOtpStatus('단체 이메일을 확인해 주세요. 연결이 어려우면 조합 사무국에 문의해 주세요.');
+  return;
+ }
  if(isDirectSocialPortalSession(user)&&!user.email_confirmed_at){
    openSocialEmailVerificationModal();return;
  }
@@ -3231,7 +3247,7 @@ if(!panel.hidden)panel.querySelector('button').focus({preventScroll:true});
 // Both public branding and the signed-in portal snapshot already carry this setting.
 function portalProviderEnabled(kind) {
     const keys=portalPlatformContext?.platform_features?.portal_login_providers;
-    return (kind==='kakao'||kind==='naver') && Array.isArray(keys) && keys.includes(kind)
+    return !organizationEmailEntry && (kind==='kakao'||kind==='naver') && Array.isArray(keys) && keys.includes(kind)
         && (!currentMemberCoopId || currentMemberCoopId===portalPlatformContext.coop_id);
 }
 function canStartPortalProvider(kind) {
@@ -5272,6 +5288,18 @@ let portalRestorePending=null, portalRestoreRetry=false;
 async function applyPortalSession(event, session) {
 if(window.CoopSessionOwner?.current(event,session)===false)return;
 if (event === 'SIGNED_OUT') session = null;
+// The quick form is anonymous. An ambient session can belong to a different
+// member. Only this page's completed email verification starts its first claim.
+if (organizationEmailEntry && session?.user?.id && curAuth?.id!==session.user.id) {
+ if(!curAuth?.id){
+  showOnly('loginSection');
+  showLoading(false);
+  return;
+ }
+ // Another tab changed accounts during this claim. Reset the old boot,
+ // but require a fresh verification here before starting a different one.
+ session=null;
+}
 if (session?.user?.id && document.getElementById('findEmailModalOverlay')?.style.display === 'flex') closeFindEmailModal();
 portalRestoreRetry=false;
 const changingAccount = !!(curAuth?.id && curAuth.id !== session?.user?.id);
@@ -5741,7 +5769,7 @@ setLoginOtpStatus('이메일로 인증코드를 보내고 있습니다.');
 try {
 // A signed-out applicant has only a host-scoped connect intent. Signing out
 // again would discard it before OTP verification and start an ordinary claim.
-if (!existingMemberConnectRequested() || curAuth?.id || hasSupabaseAuthCache()) {
+if (!organizationEmailEntry && (!existingMemberConnectRequested() || curAuth?.id || hasSupabaseAuthCache())) {
     await signOutSilently(_supabase);
 }
 if (!flow.current(request)) return;
@@ -6135,13 +6163,22 @@ window.location.replace(destination);
 			const shortcut=window.CoopHcrecCapitalShortcut;
 			const intent=shortcut?.hasIntent();
 			const useRoot=intent&&memberAccessContext.access_mode==='current'&&shortcut.isPortalCoop(memberAccessContext.coop_id,portalPlatformContext);
-			const targetUuid = useRoot ? rootProfileUuid : lastProfileId || rootProfileUuid;
+			const targetUuid = useRoot || organizationEmailEntry ? rootProfileUuid : lastProfileId || rootProfileUuid;
 
 			const loaded = await loadDashboardDataWithProfileFallback(targetUuid, rootProfileUuid, {
 			currentBoot, releaseBootLoading: !handoff,
 			onRuntimeReady: handoff ? undefined : runtime => { if (currentBoot()) void startPortalLoginBadgeGrant(currentBoot,runtime); }
 			});
 			if (!currentBoot() || !loaded?.ok || loaded.revision !== portalProfileLoadRevision) return;
+			if(organizationEmailEntry){
+			 organizationEmailEntry=false;
+			 const url=new URL(location.href);
+			 url.searchParams.delete('connect');
+			 history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+			 document.getElementById('btnExistingMemberConnect').parentElement.hidden=false;
+			 document.getElementById('portalLoginEmailGuide').textContent='가입 시 등록한 이메일을 입력해주세요.';
+			 renderPortalProviders();
+			}
 			syncSocialLinkButtons();
 
 		if (typeof loadManagedProfiles === 'function') {
@@ -13370,14 +13407,23 @@ if (!activeProfileId) {
 throw new Error('현재 조합원 프로필을 확인하지 못했습니다. 다시 로그인 후 시도해주세요.');
 }
 
-const { data, error } = await _supabase.rpc('request_managed_profile_connect', {
+const outcome = await ERPWriteResult.send(() => _supabase.rpc('request_managed_profile_connect', {
 requester_uuid: activeProfileId,
 target_uuid: targetUuid
-});
+}), 15000);
 
-if(error) throw error;
 if(!current()) return;
-if (data?.incoming) {
+if(outcome.state==='rejected') throw outcome.error;
+const data=outcome.data;
+const receiptId=String(data?.application_id || '');
+const confirmed = outcome.state==='acknowledged' && data?.ok===true && /^[1-9][0-9]*$/.test(receiptId)
+    && (data.duplicate===true ? typeof data.incoming==='boolean'
+        : data.duplicate===false && !data.incoming && typeof data.created_at==='string' && Number.isFinite(Date.parse(data.created_at)));
+if (!confirmed) {
+showModal('연결 신청 결과를 확인하지 못했습니다. 같은 대상에게 다시 신청해 확인해 주세요.');
+return;
+}
+if (data.incoming) {
 closeFamilyRegistrationModal();
 await checkIncomingConnects();
 if (owner === getFamilyRegistrationOwner()) getIncomingConnectPanel()?.scrollIntoView({block:'center'});
@@ -13391,8 +13437,7 @@ return;
 // 1. 가족 모달 즉시 닫기
 closeFamilyRegistrationModal();
 
-const receiptId=String(data?.application_id || '');
-if (/^[1-9][0-9]*$/.test(receiptId) && data.created_at && !portalRecentApplications.some(row=>String(row.id)===receiptId)) {
+if (!portalRecentApplications.some(row=>String(row.id)===receiptId)) {
 portalExpandedHistory?.cancel?.();
 portalExpandedHistory=null;
 portalRecentApplications=[{id:receiptId,type:'connect',status:'pending',created_at:data.created_at,reason:targetName+' 계정 연결 신청'},...portalRecentApplications];
