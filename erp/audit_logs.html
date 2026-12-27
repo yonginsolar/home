@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.8
+Version: v1.2.9
+Change: 2026-12-27 - 작업 코드와 실행자 검색 문자 보존 및 검색 조건 요약 일치.
 Change: 2026-12-26 - 시각·출처·원본 번호로 감사 기록 이어보기.
 Change: 2026-12-26 - 감사 기록 더보기 경계 유지 및 인증 만료 시 목록 초기화.
 Change: 2026-12-15 - 작업 유형과 업무 영역을 서버에서 함께 분류.
@@ -19,7 +20,7 @@ Change: 2026-12-13 - 입력 중·실패한 검색과 중단된 조회 구분.
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.2.8 | audit_logs.html');</script>
+  <script>console.log('[Version] v1.2.9 | audit_logs.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -220,11 +221,8 @@ const formatAuditKstDateTime = (value, fallback = '') => {
   if (Number.isNaN(d.getTime())) return fallback;
   return new Intl.DateTimeFormat('sv-SE', { timeZone: KST_TZ_AUDIT, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d).replace(',', '');
 };
-const sanitizeOrKeyword = (value) => String(value ?? '')
-  .replace(/[,%()]/g, ' ')
-  .replace(/["'`]/g, ' ')
-  .replace(/\s+/g, ' ')
-  .trim();
+// The RPC takes plain text parameters and wraps them in ILIKE '%…%'.
+const auditSearchLiteral = value => value.trim().replace(/[\\%_]/g, '\\$&');
 
 let alertModal;
 let myInfo = null;
@@ -465,6 +463,7 @@ function auditFiltersChanged() {
   document.getElementById('auditActionFilter')?.classList.toggle('audit-detail-only', !document.getElementById('filterAction').value.trim());
   if (key === auditInputFilter) return;
   auditInputFilter = key;interruptAuditRead();auditReadRefreshNeeded = false;auditAwaitingSearch = true;auditRetryReset = true;
+  document.getElementById('auditFilterSummary').hidden = !auditResultsMatchFilter();
   auditReadState('조회 조건이 바뀌었습니다. 검색을 눌러 확인해 주세요.');
 }
 document.getElementById('auditSearchForm').addEventListener('input', auditFiltersChanged);
@@ -573,8 +572,8 @@ async function loadAuditPage(reset, last, owner, sequence, filterKey, allowHidde
     return;
   }
 
-  const safeAction = sanitizeOrKeyword(action);
-  const safeActor = sanitizeOrKeyword(actor);
+  const safeAction = auditSearchLiteral(action);
+  const safeActor = auditSearchLiteral(actor);
   const params = {
     p_start: start ? `${start}T00:00:00+09:00` : null,
     p_end: end ? `${end}T23:59:59.999999+09:00` : null,

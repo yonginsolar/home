@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.127
+Version: v1.2.128
+Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
 Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 및 다른 접수의 선택 유지.
 -->
 <html lang="ko">
@@ -19,7 +20,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.127 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.128 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -1902,6 +1903,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         let noticeUsageTab = 'INTERNAL';
         let noticeUsageTabTouched = false;
         let noticeListRequest = 0;
+        let noticeListRead = null, noticeListError = '';
+        const noticeDefaults = new Map();
         let noticeOutputView = null;
         let noticePrintWork = null;
         const noticeApplyPending = new Set();
@@ -2174,6 +2177,11 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             document.getElementById('saveNoticeEdit').disabled = !current || noticeEditSaving;
         }
         function clearNoticeEditDrafts() {
+            noticeListRequest++;
+            noticeListRead?.abort(); noticeListRead = null; noticeListError = '';
+            noticeItems = []; noticeDefaults.clear(); noticeAttachMap = {}; noticeChannelMap = {};
+            noticeUsageTab = 'INTERNAL'; noticeUsageTabTouched = false;
+            renderNoticeUsageList();
             noticeEditRequest++; noticeEditDrafts.clear(); editTargetId = null;
             noticeEditOwner = ''; noticeEditBaseline = ''; noticeEditReturnFocus = null;
             document.getElementById('editModal').classList.remove('show');
@@ -5621,11 +5629,11 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             };
         }
 
-        async function syncNoticeDocumentBoxChannel(approval, notice, shouldPublish, fileUrls) {
+        async function syncNoticeDocumentBoxChannel(approval, notice, shouldPublish, fileUrls, knownBox) {
             const docNo = getNoticeDocNo(approval, notice);
-            let existingMinute = null;
+            let existingMinute = knownBox;
 
-            if (docNo) {
+            if (docNo && knownBox === undefined) {
                 const { data, error } = await MinutesService.findMinuteByDocNoAndType(docNo, 'NOTICE');
                 if (error) return { data: null, error };
                 existingMinute = data || null;
@@ -5671,11 +5679,34 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             }
 
             const selectedAttachments=noticeAttachMap[key];
+            const owner=minutesListOwner;
+            const sameOwner=()=>owner===minutesListOwner && isAdminUser && owner.userId===currentUserId && owner.coopId;
+            let knownBox;
+            const saved=noticeDefaults.get(key);
+            if (!scoped && (!sameOwner() || !saved)) return;
+            if (!scoped && noticeListRead) { showToast('게시 상태를 확인 중입니다.'); return; }
+            let writeStarted=false;
             noticeApplyPending.add(key);
             try {
-            const current = await readNoticeDetails(id);
+            const current = await boundedMinutesRead(()=>readNoticeDetails(id));
+            if (!sameOwner() || !sameNoticeApprovalId(current.approval?.id,id)) return;
             approval = current.approval;
             notice = current.notice;
+            if (!scoped) {
+                // Check both channels before publishing either one. Reuse the
+                // document lookup that used to run after the first write.
+                const docNo=getNoticeDocNo(approval,notice);
+                const boxes=await boundedMinutesRead(signal=>readNoticeBoxes([docNo],owner,signal));
+                if (!sameOwner() || !noticeItems.includes(item) || window.frameElement?.hidden) return;
+                knownBox=boxes.get(docNo)||null;
+                const fresh=noticeChannelDefaults({notice,minuteNotice:knownBox});
+                if (getNoticeDocNo(item.approval,item.notice)!==docNo ||
+                    ['notice','document','attach'].some(field=>saved[field]!==fresh[field])) {
+                    await loadNotices();
+                    if(sameOwner())showToast('게시 상태가 바뀌었습니다. 다시 확인해 주세요.');
+                    return;
+                }
+            }
             if(documentOnly&&(boardContext!==flowOwner||boardRoute?.stage!=='notice'||window.frameElement?.hidden
                 ||String(approval?.id)!==String(id)||!window.ErpBoardFlow.approved(approval?.status)))return;
             const currentPurposeError = OfficialNotice.validateChannels(approval.notice_usage, noticeOn, documentOn);
@@ -5683,8 +5714,12 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             const includeAttach=scoped?(selectedAttachments??(Array.isArray(notice?.file_urls)&&notice.file_urls.length>0)):!!selectedAttachments;
             const fileUrls = resolveNoticeFileUrls(approval, notice, includeAttach);
             if(!documentOnly){
+                writeStarted=true;
                 const { error: noticeError } = await syncNoticePortalChannel(approval, notice, noticeOn, fileUrls);
+                if (!sameOwner()) return;
                 if (noticeError) {
+                    if (!scoped) await loadNotices();
+                    if (!sameOwner()) return;
                     showToast(noticeError.message==='MEETING_NOTICE_TOO_LATE'
                         ? '소집 공문은 회의일 7일 전까지 게시해 주세요.'
                         : noticeError.message || '공지 채널 반영 실패');
@@ -5692,8 +5727,16 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 }
             }
 
-            const { error: boxError } = await syncNoticeDocumentBoxChannel(approval, notice, documentOn, fileUrls);
+            writeStarted=true;
+            // A legacy document-box attachment is not a homepage attachment.
+            // Keep it in place when reapplying the existing document selection.
+            const boxFiles=includeAttach && !fileUrls && knownBox?.published_at
+                ? knownBox.file_urls : fileUrls;
+            const { error: boxError } = await syncNoticeDocumentBoxChannel(approval, notice, documentOn, boxFiles, knownBox);
+            if (!sameOwner()) return;
             if (boxError) {
+                if (!scoped) await loadNotices();
+                if (!sameOwner()) return;
                 showToast(boxError.message==='MEETING_NOTICE_TOO_LATE'
                     ? '소집 공문은 회의일 7일 전까지 게시해 주세요.'
                     : boxError.message || '문서함 채널 반영 실패');
@@ -5715,13 +5758,71 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     :'문서함 게시 상태를 다시 확인해 주세요.');
                 return;
             }
-            showToast(documentOnly?'소집 공문을 문서함에 게시했습니다.':'채널 설정이 반영되었습니다.');
+            // Keep any further edits made while this save was in flight.
+            noticeDefaults.set(key,{notice:noticeOn,document:documentOn,attach:!!selectedAttachments});
             if(boardRoute)await refreshBoardContext();
             await loadNotices();
+            if (!sameOwner() || noticeListError) return;
+            const actual=noticeDefaults.get(key);
+            showToast(actual && actual.notice===noticeOn && actual.document===documentOn
+                ? '채널 설정이 반영되었습니다.' : '게시 상태를 다시 확인해 주세요.');
             } catch (error) {
-                showToast('게시 설정을 확인하지 못했습니다. 목록을 다시 확인해 주세요.');
+                if (!sameOwner()) return;
+                if (!scoped && writeStarted) await loadNotices();
+                if (sameOwner()) showToast('게시 설정을 확인하지 못했습니다. 목록을 다시 확인해 주세요.');
             } finally { noticeApplyPending.delete(key); }
         };
+
+        // The general list and the final pre-write check need the same document
+        // metadata, including files when only the document box was published.
+        async function readNoticeBoxes(numbers, owner, signal) {
+            const documents = new Map();
+            const unique = [...new Set(numbers.filter(Boolean))];
+            for (let i=0; i<unique.length; i+=100) {
+                if (signal.aborted || owner !== minutesListOwner || !owner.coopId) throw Error('NOTICE_VISIT_CHANGED');
+                const {data,error} = await supabase.from('minutes')
+                    .select('id,doc_no,doc_type,published_at,status,file_urls')
+                    .eq('coop_id',owner.coopId).eq('doc_type','NOTICE')
+                    .in('doc_no',unique.slice(i,i+100))
+                    .order('created_at',{ascending:false}).order('id',{ascending:false}).abortSignal(signal);
+                if (error || !Array.isArray(data)) throw Error('NOTICE_BOX_READ');
+                for (const row of data) {
+                    const no = String(row.doc_no || '').trim();
+                    if (no && !documents.has(no)) documents.set(no,row);
+                }
+            }
+            return documents;
+        }
+
+        function noticeChannelDefaults(item) {
+            const {notice,minuteNotice:box} = item;
+            return {
+                notice:notice?.status==='published',
+                document:!!box?.published_at,
+                attach:!!(notice?.status==='published' && notice.file_urls?.length
+                    || box?.published_at && countMinuteAttachments(box.file_urls)
+                    || notice?.status!=='published' && !box?.published_at && notice?.file_urls?.length)
+            };
+        }
+        function syncNoticeSelections(items) {
+            const keys = new Set();
+            for (const item of items) {
+                const key = getNoticeApprovalKey(item.approval.id);
+                keys.add(key);
+                const old = noticeDefaults.get(key), fresh = noticeChannelDefaults(item);
+                const state = getOrInitNoticeChannels(key);
+                // Preserve only choices actually edited locally, not stale defaults.
+                for (const field of ['notice','document']) {
+                    if (!old || state[field]===old[field]) state[field]=fresh[field];
+                }
+                if (!old || noticeAttachMap[key]===old.attach) noticeAttachMap[key]=fresh.attach;
+                noticeDefaults.set(key,fresh);
+            }
+            for (const key of noticeDefaults.keys()) {
+                if (keys.has(key)) continue;
+                noticeDefaults.delete(key); delete noticeChannelMap[key]; delete noticeAttachMap[key];
+            }
+        }
 
         async function loadNotices() {
             const request = ++noticeListRequest;
@@ -5732,20 +5833,41 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             }
             const scoped=scopedMeetingNotice(),approvalId=boardRoute?boardContext.approvalId:null;
             if(scoped&&!approvalId){noticeItems=[];container.textContent='연결된 소집 공문이 없습니다.';return;}
-            const { data: approvals, error } = await MinutesService.listCompletedNoticeApprovals({ metadataOnly: true, approvalId });
-            if (request !== noticeListRequest) return;
-            if(scoped&&(!scopedMeetingNotice()||String(boardContext?.approvalId)!==String(approvalId)))return;
-            if(scoped)noticeItems=[];
-            if (error) {
-                if(scoped){
-                    container.textContent='소집 공문을 불러오지 못했습니다. ';
-                    const retry=document.createElement('button');retry.type='button';retry.className='btn btn-gray';
-                    retry.textContent='다시 확인';retry.onclick=()=>void loadNotices();container.append(retry);
-                }else container.innerHTML = '<div style="text-align:center; color:#999; padding:20px;">조회 오류</div>';
+            const owner = minutesListOwner;
+            const current = () => request===noticeListRequest && owner===minutesListOwner
+                && (!scoped || scopedMeetingNotice() && String(boardContext?.approvalId)===String(approvalId));
+            noticeListRead?.abort();
+            const controller = noticeListRead = new AbortController();
+            noticeListError='';
+            let approvals,noticeMap,minuteByDocNo;
+            try {
+                await boundedMinutesRead(async signal=>{
+                    const result=await MinutesService.listCompletedNoticeApprovals({metadataOnly:true,approvalId});
+                    if (!current() || signal.aborted) return;
+                    if (result.error || !Array.isArray(result.data) || result.data.some(row=>!row?.id)) throw Error('NOTICE_LIST_READ');
+                    approvals=result.data;
+                    if (scoped || !approvals.length) return;
+                    const ids=approvals.map(row=>row.id);
+                    const linked=await MinutesService.listNoticesByApprovalIds(ids,{metadataOnly:true});
+                    if (!current() || signal.aborted) return;
+                    if (linked.error || !Array.isArray(linked.data)) throw Error('NOTICE_CHANNEL_READ');
+                    noticeMap=new Map(linked.data.map(n=>[String(n.source_approval_id),n]));
+                    minuteByDocNo=await readNoticeBoxes(approvals.map(a=>getNoticeDocNo(a,noticeMap.get(String(a.id)))),owner,signal);
+                },controller);
+            } catch {
+                if (!current()) return;
+                noticeItems=[];
+                noticeListError=scoped?'소집 공문을 불러오지 못했습니다.':'게시 상태를 확인하지 못했습니다.';
+                renderNoticeUsageList();
                 return;
+            } finally {
+                if (noticeListRead===controller) noticeListRead=null;
             }
-            if (!approvals || approvals.length === 0) {
-                container.innerHTML = '<div style="text-align:center; color:#999; padding:20px;">결재 완료 공문이 없습니다.</div>';
+            if(!current())return;
+            if (!approvals.length) {
+                noticeItems=[];
+                if(!scoped)syncNoticeSelections([]);
+                renderNoticeUsageList();
                 return;
             }
             if(scoped){
@@ -5755,25 +5877,6 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 renderNoticeUsageList();
                 return;
             }
-
-            const approvalIds = approvals.map(a => a.id).filter(Boolean);
-            const { data: notices, error: noticesError } = await MinutesService.listNoticesByApprovalIds(approvalIds, { metadataOnly: true });
-            const noticeMap = new Map((notices || []).map(n => [String(n.source_approval_id), n]));
-            const docNos = approvals
-                .map(a => String(a.doc_no || '').trim())
-                .filter(Boolean);
-            const { data: minuteNotices, error: minuteError } = await MinutesService.listNoticeMinutesByDocNos(docNos);
-            if (request !== noticeListRequest) return;
-            if (noticesError || minuteError) {
-                container.textContent = '게시 상태를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.';
-                return;
-            }
-            const minuteByDocNo = new Map();
-            (minuteNotices || []).forEach((row) => {
-                const key = String(row.doc_no || '').trim();
-                if (!key || minuteByDocNo.has(key)) return;
-                minuteByDocNo.set(key, row);
-            });
 
             const sortedApprovals = (Array.isArray(approvals) ? approvals : []).slice().sort((a, b) => {
                 const getTime = (row) => {
@@ -5787,8 +5890,9 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             noticeItems = sortedApprovals.map(a => ({
                 approval: a,
                 notice: noticeMap.get(String(a.id)) || null,
-                minuteNotice: minuteByDocNo.get(String(a.doc_no || '').trim()) || null
+                minuteNotice: minuteByDocNo.get(getNoticeDocNo(a,noticeMap.get(String(a.id)))) || null
             }));
+            syncNoticeSelections(noticeItems);
             if(boardRoute&&noticeItems.length)noticeUsageTab=OfficialNotice.normalize(noticeItems[0].approval.notice_usage)||'LEGACY';
             if (!noticeUsageTabTouched && !noticeItems.some(item => OfficialNotice.matches(item.approval.notice_usage, 'INTERNAL'))
                 && noticeItems.some(item => OfficialNotice.matches(item.approval.notice_usage, 'LEGACY'))) noticeUsageTab = 'LEGACY';
@@ -5838,6 +5942,14 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             }
             const visibleItems = scoped?noticeItems:noticeItems.filter(item => OfficialNotice.matches(item.approval.notice_usage, noticeUsageTab));
             container.innerHTML = '';
+            if (noticeListError) {
+                container.textContent=noticeListError+' ';
+                const retry=document.createElement('button');
+                retry.type='button'; retry.className='btn btn-gray'; retry.textContent='다시 확인';
+                retry.onclick=()=>{if (!noticeListRead) void loadNotices();};
+                container.append(retry);
+                return;
+            }
             if (!visibleItems.length) container.textContent = '결재 완료 공문이 없습니다.';
             for (const item of visibleItems) {
                 const approval = item.approval || {};
@@ -5846,7 +5958,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 const meetingConvocation = !!boardRoute && boardRoute.stage === 'notice'
                     && String(approval.id) === String(boardContext?.approvalId)
                     && window.ErpBoardFlow.approved(boardContext?.approvalStatus);
-                const attachCount = (resolveNoticeFileUrls(approval, notice, true) || []).length;
+                const attachCount = (resolveNoticeFileUrls(approval, notice, true) || []).length
+                    || (!external && item.minuteNotice?.published_at ? countMinuteAttachments(item.minuteNotice.file_urls) : 0);
                 const existingAttach = Array.isArray(notice?.file_urls) && notice.file_urls.length > 0;
                 const hasAttach = attachCount > 0 || existingAttach;
                 const key = getNoticeApprovalKey(approval.id);
@@ -6100,7 +6213,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 renderAssemblyMaterialUpload('new');
                 if (!editorEntry||minutesListFirst()) loadMinutes();
             }
-            if (isNotices) loadNotices();
+            if (isNotices && (!noticeListRead || boardRoute)) loadNotices();
             if (isMaterials) { renderAssemblyMaterialUpload(); loadAssemblyMaterials(); }
             renderMinuteDeleteControls();
         }
@@ -6403,7 +6516,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     || await MinutesService.isAdmin(session.user.id,session.user.email);
                 if (minutesListOwner === owner && currentUserId === owner.userId) {
                     assemblyMaterialsAllowed = allowed;
-                    if (!allowed){bmDispose();suspendMinuteWork({forget:true});}
+                    if (!allowed){bmDispose();clearNoticeEditDrafts();suspendMinuteWork({forget:true});}
                     if (signerView && signerEditorView === signerView) {
                         if (!allowed || signerView.owner.coopId!==owner.coopId || signerView.owner.userId!==owner.userId) window.closeSignerEditor(false);
                         else {
