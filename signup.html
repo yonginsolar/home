@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.117
+Version: v1.0.118
+Change: 2026-12-28 - 접수번호 없는 응답과 중복 신청을 완료로 표시하지 않도록 정정.
 Change: 2026-12-27 - 본인인증 테스트와 일반 가입서 사이 이동 시 입력 보호.
 Change: 2026-12-27 - 일반 가입 복귀 주소와 심사 경로 분리, 연결된 회원의 포털 이동 중 중복 조회 방지.
 Change: 2026-12-27 - 심사 모드 탭 간 인증 갱신, 모바일 복귀 및 양식 지연 처리.
@@ -102,7 +103,7 @@ function clearSignupReviewParams(params) {
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.117">
+  <meta name="signup-screen-version" content="1.0.118">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -400,7 +401,7 @@ if (!document.documentElement.dataset.portoneReview && (window === window.top ||
 <footer data-business-footer="compact" data-nosnippet hidden></footer>
 </div>
 
-<script src="/shared/public_signup_form_v1.js?v=cf-e21d595a64dc947f048949f2a390f1a2" integrity="sha384-i4lDNuzwuTPW9NGA+vln5IMkGjWpHWEvOiucYzV1hSV447K2e7AQpe4ZdEhLyoYt" ></script>
+<script src="/shared/public_signup_form_v2.js?v=cf-b505244ab9b1e13117fa6dcc837bf817" integrity="sha384-GqdU49lHLOwwGJYUu8XUdZbojWRxV8fKV2+U4tfrOlWA3ulX8denW6xAPbIGz6M3" ></script>
 
 <div id="successModal" class="center-modal">
 <div class="modal-content">
@@ -626,7 +627,7 @@ return signupAuthInitialStateReady;
 let signupTenant = null;
 let signupPublicSettings = null;
 let signupPublicSettingsPromise = null;
-let signupLegalDocuments = null;
+let signupLegalDocuments = null, signupLegalTenant = null;
 let signupPrivacyConsentVersion = 'signup-privacy-2026.08.24';
 let signupLegalRecovery=null,signupLegalRetryTask=null;
 let signupEntryReadinessFlight=null;
@@ -715,12 +716,14 @@ return task.promise;
 }
 
 async function loadSignupLegalDocuments(scope,owns) {
-const {data,error,status}=await signupPublicReads.rpc('get_public_signup_documents',{p_coop_code:signupTenant.coop_code});
+const source=signupTenant;
+const {data,error,status}=await signupPublicReads.rpc('get_public_signup_documents',{p_coop_code:source.coop_code});
 if((scope&&!isCurrentSignupIdentity(scope))||(owns&&!owns()))return false;
 if(error)throw Object.assign(new Error('SIGNUP_LEGAL_READ_FAILED'),{status:status??error.status,code:error.code});
 if(typeof data?.ready!=='boolean')throw new Error('SIGNUP_LEGAL_READ_INVALID');
 const previousConsents=captureSignupConsentState();
 signupLegalDocuments=data;
+signupLegalTenant=source;
 signupPrivacyConsentVersion=data?.version||'';
 applyTenantTerms();
 reconcileSignupConsentState(previousConsents);
@@ -766,8 +769,7 @@ async function loadSignupPublicDepositSettings(settings) {
  try {
   const {data:guide,error}=await signupPublicReads.rpc('get_public_capital_deposit_guide');
   if(!error && signupTenant && window.CoopCapitalDepositGuide?.matches(guide, signupTenant) &&
-     guide.coop_id===settings.business_coop_id && guide.bank?.trim() && guide.holder?.trim() &&
-     typeof guide.account==='string' && /^[0-9 -]+$/.test(guide.account) && /\d/.test(guide.account)){
+     guide.coop_id===settings.business_coop_id && signupDepositReady(guide)){
    Object.assign(settings,{member_capital_deposit_bank:guide.bank,member_capital_deposit_account:guide.account,member_capital_deposit_holder:guide.holder});return;
   }
  } catch (_) {}
@@ -1450,7 +1452,10 @@ hint.dataset.result = 'warning';
 // [6] 초기화 및 매직링크
 async function showEmailInput() {
 const scope=signupIdentityScope();
-if(!await checkNewSignupReadiness()||!isCurrentSignupIdentity(scope))return;
+// Expanding the panel uses this page's ready documents. Sending the OTP still rechecks.
+const ready=signupTenant && signupLegalTenant===signupTenant && signupLegalDocuments?.ready===true
+  && !signupLegalRecovery && !signupEntryReadinessFlight && !signupLegalRetryTask;
+if((!ready && !await checkNewSignupReadiness())||!isCurrentSignupIdentity(scope))return;
 try{await ensureSignupEntryProfile();}catch(error){
  if(isCurrentSignupIdentity(scope))showSignupAuthRetry('가입 방법을 불러오지 못했습니다. 다시 확인해 주세요.');
  return;
@@ -1467,6 +1472,43 @@ await openSignupFormWhenReady(null,scope);
 }
 
 // [수정] 성공/실패 모달 제어 함수 (전역 사용을 위해 함수로 분리)
+function prepareSignupReceipt(guardian, educationQrToken, result) {
+  const copy=document.getElementById('successModalCopy');
+  if (copy && (guardian || educationQrToken)) {
+    const guardianNote=!guardian ? '' : result?.already_received
+      ? '이미 가입 신청이 접수되어 있습니다. 법정대리인 동의와 사무국 확인 후 가입 승인이 진행됩니다.'
+      : '법정대리인 연락처로 동의 요청을 보내드립니다. 법정대리인 동의, 사무국 확인과 출자금 납입 확인 후 가입이 승인됩니다.';
+    copy.replaceChildren();
+    const lines=(...messages)=>messages.forEach(message=>{
+      if (!message) return;
+      if (copy.childNodes.length) copy.append(document.createElement('br'));
+      copy.append(document.createTextNode(message));
+    });
+    if (educationQrToken) {
+      const status=signupAttendanceState(result?.education);
+      if (status==='recorded') lines('가입 신청과 해당 교육 출석이 함께 접수되었습니다.', '조합원 승인 후 참여 이력으로 자동 연결됩니다.');
+      else if (status==='unknown') lines('가입 신청은 접수됐지만 교육 출석 결과를 확인하지 못했습니다.', '교육 관리자에게 출석 여부를 확인해 주세요.');
+      else lines('가입 신청은 완료되었지만 교육 출석은 접수되지 않았습니다.', '교육 관리자에게 출석 여부를 확인해주세요.');
+      if (!guardian && signupTenant?.coop_code === DEFAULT_SIGNUP_COOP_CODE) {
+        copy.append(document.createElement('br'));
+        lines(CoopApplicationNotice.text);
+      }
+    }
+    lines(guardianNote);
+  }
+  document.getElementById('signupReferralReceiptNote')?.remove();
+  if (copy && result?.referral_status==='pending_review' && window.CoopSignupReferral?.mode(signupTenant)==='code') {
+    const note=document.createElement('span');
+    note.id='signupReferralReceiptNote';
+    note.className='d-block';
+    note.textContent=result.already_received
+      ? '추천인은 사무국 확인을 기다리고 있습니다.'
+      : '추천인은 사무국에서 확인한 뒤 연결합니다.';
+    copy.append(note);
+  }
+  void refreshSignupReceiptAccount();
+}
+
 function openResultModal(message, isError = false, outcome = 'error') {
 if (isError) {
 // 1. 에러 상황: 실패 전용 모달(failModal)을 띄움
@@ -1788,8 +1830,12 @@ function syncSignupReferral() {
 if(window.CoopSignupPreview)return;
 if(!signupReferralController&&window.CoopSignupReferral?.isPublic(signupTenant)){
  signupReferralController=CoopSignupReferral.bind(_supabase,()=>({actor:signupIdentityKey,session:signupReferralSession,coop:signupTenant?.coop_id,context:signupTenant}));
- signupReferralController?.onReceipt((data,coop)=>openResultModal(data.referral_status==='pending_review'&&coop===signupTenant?.coop_id&&CoopSignupReferral.mode(signupTenant)==='code'
-   ?'가입 신청이 이미 접수되었습니다. 추천인은 사무국 확인을 기다리고 있습니다.':'가입 신청이 이미 접수되었습니다.',false));
+ signupReferralController?.onReceipt((data,coop)=>{
+   if(coop!==signupTenant?.coop_id)return;
+   if(!confirmedSignupReceipt(data)){showUnknownSignupOutcome();return;}
+   prepareSignupReceipt(!document.getElementById('guardianSignupFields')?.hidden,getSignupEducationQrToken(),data);
+   openResultModal('',false);
+ });
 }
 signupReferralController?.sync();
 }
@@ -2519,7 +2565,12 @@ if(needsGuardian) {
  const receipt=await _supabase.rpc('guardian_signup_receipt',{p_submission_id:guardianSubmissionId});
  if(!isCurrentSignupSubmission(task))return;
  if(receipt.error) {openResultModal('기존 신청 여부를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.',true);return;}
- if(receipt.data?.member_id) {openResultModal('이미 가입 신청이 접수되어 있습니다. 법정대리인 동의와 사무국 확인 후 가입 승인이 진행됩니다.',false);return;}
+ if(receipt.data?.member_id) {
+  if(!confirmedSignupReceipt(receipt.data)){showUnknownSignupOutcome();return;}
+  prepareSignupReceipt(true,educationQrToken,{...receipt.data,already_received:true});
+  openResultModal('',false);
+  return;
+ }
  const guardianName=document.getElementById('signupGuardianName').value.trim();
  const guardianPhone=document.getElementById('signupGuardianPhone').value.replace(/\D/g,'');
  const ownPhone=['p1','p2','p3'].map(id=>document.getElementById(id).value).join('').replace(/\D/g,'');
@@ -2767,15 +2818,16 @@ const referralArgs=referral?.kind==='name'||referral?.kind==='joint'?{
  p_guardian_submission_id:guardianArgs?.p_submission_id??null
 }:referral?.kind==='legacy'?{p_signup:signupArguments,p_referral_proof:null,p_request_id:referral.id}:null;
 const { data: signupResult, error, status: signupSaveStatus } = await _supabase.rpc(referralRpc||(needsGuardian?'create_public_signup_member_v6':'create_public_signup_member_v5'), referralArgs||guardianArgs||signupArguments);
-if(referral?.route)signupReferralController.finished(referral,{unknown:isUnknownSignupSaveError(error,signupSaveStatus)&&!!error});
+const receiptMissing=!error&&!confirmedSignupReceipt(signupResult);
+if(referral?.route)signupReferralController.finished(referral,{unknown:receiptMissing||!!error&&isUnknownSignupSaveError(error,signupSaveStatus)});
 if(!isCurrentSignupSubmission(task,false))return;
+if(receiptMissing){showUnknownSignupOutcome();return;}
 if(referral?.kind==='joint'&&error?.message==='REFERRAL_SELECTION_CHANGED'){
 openResultModal('추천인을 확인하지 못했어요. 선택을 빼고 다시 검색하거나, 추천인 없이 신청할 수 있어요.',true);
 return;
 }
 const createdMemberUuid = signupResult?.member_id || null;
-const educationSignupResult = signupResult?.education || null;
-let finalInsertError = error;
+const finalInsertError = error;
 if(error?.message==='PRIVACY_CONSENT_VERSION_INVALID') {
 setSignupLegalRecovery();
 const recovered=await retrySignupLegalDocuments();
@@ -2791,17 +2843,10 @@ const code = String(error.code || '');
 const errText = `${error.message || ''} ${error.details || ''}`.toLowerCase();
 const isUniqueConflict = code === '23505' || errText.includes('duplicate key');
 
-if (isUniqueConflict && !needsGuardian && !referral?.route) {
-const { data: existingMember, error: existingErr } = await _supabase.rpc('check_duplicate_signup', {
-  check_field: 'email',
-  check_value: insertData.email,
-  p_coop_code: signupTenant.coop_code
-});
-if(!isCurrentSignupSubmission(task,false))return;
-
-if (!existingErr && existingMember === true) {
-finalInsertError = null;
-}
+// A matching email is not a receipt for this application.
+if (isUniqueConflict) {
+openResultModal('이미 가입했거나 접수된 정보입니다. 조합 사무국에 문의해 주세요.',true);
+return;
 }
 }
 
@@ -2832,28 +2877,10 @@ btn.innerText = '가입 신청하기 ☀️';
     window.CoopSignupDraft?.markSaved(submittedDraft);
   }
   if(!isCurrentSignupSubmission(task,false))return;
-  const successModalCopy = document.getElementById('successModalCopy');
-  if(needsGuardian && successModalCopy) successModalCopy.textContent='법정대리인 연락처로 동의 요청을 보내드립니다. 법정대리인 동의, 사무국 확인과 출자금 납입 확인 후 가입이 승인됩니다.';
-  if (educationQrToken && successModalCopy && !needsGuardian) {
-    const educationRecorded = ['GUEST_RECORDED', 'ALREADY_RECORDED'].includes(String(educationSignupResult?.status || ''));
-    successModalCopy.innerHTML = educationRecorded
-      ? '가입 신청과 해당 교육 출석이 함께 접수되었습니다.<br>조합원 승인 후 참여 이력으로 자동 연결됩니다.'
-      : '가입 신청은 완료되었지만 교육 출석은 접수되지 않았습니다.<br>교육 관리자에게 출석 여부를 확인해주세요.';
-    if (signupTenant?.coop_code === DEFAULT_SIGNUP_COOP_CODE) {
-      successModalCopy.append(document.createElement('br'), document.createElement('br'), document.createTextNode(CoopApplicationNotice.text));
-    }
-  }
-
-  void refreshSignupReceiptAccount();
-  // 성공 시 모달 띄우기 (기존 유지 - 성공 모달)
-  openResultModal(
-    needsGuardian ? '✅ 가입 신청이 접수되었습니다.\n법정대리인에게 동의 요청 알림톡을 보내드립니다. 동의와 사무국 확인 후 가입 승인이 진행됩니다.'
-    : signupResult?.referral_status==='pending_review'&&window.CoopSignupReferral?.mode(signupTenant)==='code'?'✅ 가입 신청이 접수되었습니다.\n추천인은 사무국에서 확인한 뒤 연결합니다.'
-    : "✅ 가입 신청이 완료되었습니다.\n담당자가 확인 후 안내드리겠습니다.",
-    false
-  );
+  prepareSignupReceipt(needsGuardian,educationQrToken,signupResult);
+  openResultModal('',false);
   // Server-confirmed receipt is independent of either notification channel.
-  if (!referral?.route || !signupResult?.already_received) {
+  if (!signupResult?.already_received) {
     void notifySignupRequestAdmins(createdMemberUuid).catch(() => {
       CoopSafeLog.warn('[member-request-alert] 가입 접수 후 관리자 알림을 확인하지 못했습니다.');
     });

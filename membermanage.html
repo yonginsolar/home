@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.357
+Version: v1.0.358
+Change: 2026-12-28 - 비로그인 상태에서 이메일 인증코드를 받아도 기존 조합원 연결 요청 유지. 승인대기 중 배지 요청을 생략하고 지급 확인이 끝난 프로필만 기록.
 Change: 2026-12-27 - 참여 사진 원본 열기 실패 안내·대기 창 정리, 회의록 미리보기 응답 확인과 초점 복구.
 Change: 2026-12-27 - 출자·감자 신청과 수정 초안 복원 및 최종 확인 시 잘못된 붙여넣기 상태 유지.
 Change: 2026-12-27 - 내 직책·증명서 목록 조회 지연과 불완전한 응답에서 재시도.
@@ -64,7 +65,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.357 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.358 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -93,7 +94,7 @@ allowNaverApp: true,
 allowKakaoApp: true
 };
 </script>
-<script src="/shared/browser_env_guard.js?v=cf-311d431cb1540a3ba4e60c9b58b93ba8" integrity="sha384-MbB2tngIt792teFY0h/eITs1pDRr7CEmzJ6rhrYQ0/Amk2KJXEDK53Rfn/RZCzKa" crossorigin="anonymous"></script>
+<script src="/shared/browser_env_guard_v2.js?v=cf-3510d2bd889ed1728840babd5e2bcf23" integrity="sha384-DLyx8G5yaBNpK3WHc7J1RDD5GueHGdHjboJxO3yh6vJLYAMd6wP3BZ0e6Zf3AdKH" crossorigin="anonymous"></script>
 <script src="/shared/session_owner_v1.js?v=cf-7a6dec04fd00ad720669d26bf900fc9f" integrity="sha384-KvdC85AC4kQUKw6JrpJnqPxfSiK4W3mvCZsKH+D7q93vMrIQTjfKQr84hKVq3xcz" crossorigin="anonymous"></script>
 <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/portal_login_runtime_v1.js?v=cf-d3d994b30c8a06985456b87783c6bebf" integrity="sha384-2TRSFCoy44HXraPKbxMO9V7oUH6RXBjhPthpGsFfleA+O8zDIoWLQ4iV6gOaX4yG" crossorigin="anonymous"></script>
@@ -3196,6 +3197,7 @@ function clearPortalConnect(){
  try{sessionStorage.removeItem(EXISTING_MEMBER_CONNECT_INTENT);}catch(_){}
  const banner=document.getElementById('portalConnectBanner');if(banner)banner.hidden=true;
  portalIdentityClaim?.discard();
+ updatePortalLoginHelp();
 }
 function resetPortalLinkState(){
  clearPortalConnect();
@@ -3235,9 +3237,12 @@ function portalProviderEnabled(kind) {
 function canStartPortalProvider(kind) {
     return portalProviderEnabled(kind) && window.BrowserEnvGuard?.blockedProvider?.() !== kind;
 }
+function updatePortalLoginHelp() {
+    window.BrowserEnvGuard?.showLoginHelp?.(document.getElementById('portalExternalHelp'),portalProviderEnabled,existingMemberConnectRequested());
+}
 function renderPortalProviders() {
     const kakao=canStartPortalProvider('kakao'),naver=canStartPortalProvider('naver');
-    window.BrowserEnvGuard?.showLoginHelp?.(document.getElementById('portalExternalHelp'),portalProviderEnabled);
+    updatePortalLoginHelp();
     const config=window.__AUTH_BROKER_CONFIG__.enabledProviders;
     config.kakao=kakao;
     config['custom:naver']=naver;
@@ -3253,6 +3258,7 @@ function renderPortalProviders() {
 function beginExistingMemberConnect(method){
 if(method!=='email'&&!canStartPortalProvider(method))return;
 markPortalConnect();
+updatePortalLoginHelp();
 if(method==='email'){document.getElementById('portalLoginEmailGuide').textContent='연결할 본인의 이메일을 입력해 주세요.';document.getElementById('emailInput').focus({preventScroll:true});return;}
 if(method==='kakao')return startKakaoLogin();
 if(method==='naver')return startNaverLogin();
@@ -5733,8 +5739,11 @@ const request = flow.begin('send');
 if (!request) return;
 setLoginOtpStatus('이메일로 인증코드를 보내고 있습니다.');
 try {
-// Preserve the original sign-out preparation, but run it only once per request.
-await signOutSilently(_supabase);
+// A signed-out applicant has only a host-scoped connect intent. Signing out
+// again would discard it before OTP verification and start an ordinary claim.
+if (!existingMemberConnectRequested() || curAuth?.id || hasSupabaseAuthCache()) {
+    await signOutSilently(_supabase);
+}
 if (!flow.current(request)) return;
 loginOtpCooldownUntil = Date.now() + 60000;
 const { error } = await _supabase.auth.signInWithOtp({
@@ -5861,8 +5870,9 @@ window.location.replace(destination);
 		async function ensureLoginBadgesGranted(currentBoot, runtime, signal) {
 		  try {
 		    const actor = String(curAuth?.id || '');
-		    if (!_supabase || !actor || !currentBoot()) return;
-		    const key = `login_badges_granted:${actor}`;
+		    const access=memberAccessContext;
+		    if (!_supabase || !actor || !currentBoot() || access?.access_mode!=='current' || !access.coop_id || !access.profile_id) return;
+		    const key = `login_badges_granted:v2:${actor}:${access.coop_id}:${access.profile_id}`;
 	    if (sessionStorage.getItem(key) === '1') return;
 		    const scope = runtime === undefined ? await readCoopRuntimeModules() : runtime;
 		    if (!currentBoot() || String(curAuth?.id || '') !== actor || !scope || scope.runtime_profile === 'site_member') return;
@@ -5875,10 +5885,7 @@ window.location.replace(destination);
 	      return;
 	    }
 
-	    // 프로필 연결 전이면 지급하지 않고(=추후 재시도 가능) 그냥 통과
-	    if (data && data.ok === false && data.reason === 'NOT_LINKED') {
-	      return;
-	    }
+	    if (access !== memberAccessContext || data?.ok !== true || data.member_uid !== access.profile_id) return;
 
 	    sessionStorage.setItem(key, '1');
 	  } catch (e) {
@@ -5903,11 +5910,11 @@ window.location.replace(destination);
 		    const actor = curAuth.id, coop = currentMemberCoopId, revision = portalProfileLoadRevision;
 		    const current = () => curAuth?.id === actor && currentMemberCoopId === coop
 		      && portalProfileLoadRevision === revision && String(curMem?.id) === String(profileUid);
-		    if (!current() || profileUid === getRootMemberProfileId()) return;
+		    if (!current() || profileUid === getRootMemberProfileId() || curMem.status==='승인대기') return;
 		    const runtime = coopRuntimeProfile || (await readCoopRuntimeModules())?.runtime_profile;
 		    if (!current() || !runtime || runtime === 'site_member') return;
 
-		    const key = `profile_badges_granted:${actor}:${profileUid}`;
+		    const key = `profile_badges_granted:v2:${actor}:${coop}:${profileUid}`;
 		    if (sessionStorage.getItem(key) === '1') return;
 
 		    const { data, error } = await _supabase.rpc('grant_login_badges_for_profile', {
@@ -5919,10 +5926,7 @@ window.location.replace(destination);
 		      return;
 		    }
 
-		    // 프로필 연결 전이면(=추후 재시도 가능) 그냥 통과
-		    if (data && data.ok === false) {
-		      return;
-		    }
+		    if (data?.ok !== true || data.member_uid !== profileUid) return;
 
 		    sessionStorage.setItem(key, '1');
 		  } catch (e) {
