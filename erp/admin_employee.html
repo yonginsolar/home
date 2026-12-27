@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.238
+Version: v1.0.239
+Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
 Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에서 활성 부서 누락 방지.
 -->
@@ -16,7 +17,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.238 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.239 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -3929,7 +3930,7 @@ const employeeFeatureAssets = (() => {
         ErpAiConnections:'ai_connection_v134.js?v=cf-7b891d77c847449a20fb90031becaead',
         EmployeeRetirement:'employee_retirement_v1.js?v=cf-426a625ccf09a8052ea9ac9a053ca636',
         PrintService:'print_service_v2.js',
-        EmployeeCertificatePrint:'employee_certificate_print_v3.js?v=3.0.0',
+        EmployeeCertificatePrint:'employee_certificate_print_v4.js?v=cf-86ac68d438457999aa30ca508c5203cf',
         SalarySlipPrintV3:'salary_slip_print_v3.js',
         ExpoEmployeeCertificate:'expo_employee_certificate.js?v=20261022-1',
         PayrollTaxTable:'payroll_tax_table.js?v=20260508-1',
@@ -3953,7 +3954,7 @@ const employeeFeatureAssets = (() => {
     };
     const pending = new Map();
     const ready = name => name === 'PrintService' ? typeof PrintService === 'object'
-        : name === 'EmployeeCertificatePrint' ? window.EmployeeCertificatePrint?.version === '3.0.0'
+        : name === 'EmployeeCertificatePrint' ? window.EmployeeCertificatePrint?.version==='4.0.0'
         : name === 'PayrollDurunuriModule' ? window.PayrollDurunuriModule?.ALLOCATION_VERSION === 3
             && typeof window.PayrollDurunuriModule?.readSalarySupportMap === 'function'
         : name === 'ContractPayroll' ? window.ContractPayroll?.version === '3.0.0' : !!window[name];
@@ -3977,7 +3978,7 @@ const employeeFeatureAssets = (() => {
                 ErpAiConnections:'sha384-z2XfNZ8c4xJ6B0BoQ/P3VIjOhzh46cbce61MjExwA7j3WK0ClgRwAYnGUKRSLfIz',
                 CoopLeaveCalendar:'sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM',
                 EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
-                EmployeeCertificatePrint:'sha384-VV4AjJyvLbje4Pv0UAHHQMdmETxg0UA6R7O7+VH5zg8yjVBadZJXvIKaSRXcJFMF',
+                EmployeeCertificatePrint:'sha384-8SBoKNXd0EqAzy5s1m2SYIM8vu95/I9fmyAuNn6y3LbuTcGCd403b2vrU0tU4Fwg',
                 PayrollDurunuriModule:'sha384-+PHsUIwNmJvtzHNz+hBSR+BXgDYUXy7mMrstm9q4JQQgMr5T2q81XY8gTrQdlGGb',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
@@ -10667,35 +10668,28 @@ async function reqIssueCert() {
     const companyProfile = {...buildAdminEmployeeCompanyPrintProfile()};
     const employmentEnd = employeeWorkEnded(context.resignDate) ? context.resignDate : null;
     const certType = employmentEnd ? '경력증명서' : '재직증명서';
-    const protectedPreview = certType === '재직증명서';
     const prior = reqIssueCert.operations?.get(context.owner + '|' + context.empId);
-    const preview = protectedPreview && (!prior || prior.state === 'rejected') ? window.EmployeeCertificatePrint?.open() : null;
-    if (protectedPreview && !preview && (!prior || prior.state === 'rejected')) {
+    const preview = (!prior || prior.state === 'rejected') ? window.EmployeeCertificatePrint?.open({career:!!employmentEnd}) : null;
+    if (!preview && (!prior || prior.state === 'rejected')) {
         context.release();
         return showAlert('인쇄 미리보기 창을 열지 못했습니다. 팝업을 허용한 뒤 다시 시도해 주세요.');
     }
     return runEmployeeDocumentOperation(reqIssueCert,'certificate',context,async entry => {
-        const current = () => entry.active && context.isCurrent() && (!protectedPreview || preview?.isOpen());
+        const current = () => entry.active && context.isCurrent() && preview?.isOpen();
         await verifyEmployeeDocumentAccess(context);
         if (!current()) return false;
         ensureAdminEmployeeCompanyPrintProfile(companyProfile,certType);
-        if (protectedPreview) {
-            try {
-                await preview.loadSeal({client:_supabase,storageBase:SUPABASE_URL,coopId:context.coopId,
-                    previouslyRegistered:companyProfile.sealRegistered,isCurrent:current});
-            } catch (error) {
-                if (current()) {
-                    preview.discard();
-                    showAlert(error.message);
-                }
-                return false;
+        try {
+            await preview.loadSeal({client:_supabase,storageBase:SUPABASE_URL,coopId:context.coopId,
+                previouslyRegistered:companyProfile.sealRegistered,isCurrent:current});
+        } catch (error) {
+            if (current()) {
+                preview.discard();
+                showAlert(error.message);
             }
-            if (!current()) return false;
-        } else {
-            companyProfile.sealUrl = await readCompanySealUrl();
-            if (!current()) return false;
-            context.hideCertificateDialog();
+            return false;
         }
+        if (!current()) return false;
         const {data:birthDate,error:birthError} = await _supabase.rpc('get_emp_birthdate',{p_emp_id:context.empId});
         if (!current()) return false;
         if (birthError) throw birthError;
@@ -10709,32 +10703,22 @@ async function reqIssueCert() {
         const newCert = checkEmployeeDocumentWriteResult(entry,await _supabase.rpc('issue_certificate',{
             p_emp_id:context.empId,p_emp_name:context.empName,p_purpose:purpose,p_type:certType
         }));
-        if (!newCert?.cert_num || String(newCert.emp_id) !== context.empId
-            || (newCert.coop_id != null && String(newCert.coop_id) !== context.coopId)) throw new Error('CERTIFICATE_NOT_CONFIRMED');
-        // A confirmed late issuance stays completed, but cannot print over a newer view.
+        if (!window.EmployeeCertificatePrint.matchesIssue(newCert,context.empId,context.coopId,certType,purpose)) throw new Error('CERTIFICATE_NOT_CONFIRMED');
         if (!current()) return true;
-        let tenure = '-';
-        if (hireDate && hireDate !== '-') {
-            const diff = (employmentEnd ? new Date(employmentEnd) : new Date()) - new Date(hireDate);
-            const years = Math.floor(diff / (1000*60*60*24*365));
-            const months = Math.floor((diff % (1000*60*60*24*365)) / (1000*60*60*24*30));
-            tenure = `${hireDate}~${employmentEnd || '현재'} (${years}년 ${months}개월)`;
-        }
+        const {today,tenure} = window.EmployeeCertificatePrint.issueDates(hireDate,employmentEnd,newCert.issued_at);
         entry.state = 'done';
         const printed = window.EmployeeCertificatePrint.print(PrintService,{
             docNum:newCert.cert_num,name:context.empName,birth:birthDate || '미등록',
             dept:employee.department || '',pos:employee.position || '',address,tenure,purpose,
-            today:new Date().toLocaleDateString('ko-KR',{timeZone:KST_TZ_ADMIN_EMP,year:'numeric',month:'long',day:'numeric'}),
+            today,
             certTitle:certType,employmentStatement:employmentEnd ? '위와 같이 근무하였음을 증명합니다.' : '위와 같이 재직하고 있음을 증명합니다.',
             chairman:companyProfile.chairmanName,compName:companyProfile.companyName,bizNum:companyProfile.bizNum,compAddr:companyProfile.address,
-            contact:companyProfile.contact,logo:companyProfile.logoUrl,seal:protectedPreview ? '' : companyProfile.sealUrl,siteUrl:''
+            contact:companyProfile.contact,logo:companyProfile.logoUrl,seal:'',siteUrl:''
         },preview);
-        if (protectedPreview) {
-            if (!printed) {
-                preview.discard();
-                showAlert('발급은 완료되었지만 인쇄 미리보기를 표시하지 못했습니다.');
-            } else context.hideCertificateDialog();
-        }
+        if (!printed) {
+            preview.discard();
+            showAlert('발급은 완료되었지만 인쇄 미리보기를 표시하지 못했습니다.');
+        } else context.hideCertificateDialog();
         return true;
     }).finally(() => preview?.discard());
 }
@@ -10755,8 +10739,10 @@ async function printSalaryAdmin() {
     popup=window.open('','','width=900,height=1100');
     if(!popup)return showAlert('인쇄 창을 열 수 없습니다. 팝업을 허용한 뒤 다시 시도해 주세요.');
     popup.document.body.textContent='인쇄 미리보기를 준비하고 있습니다…';
-    await employeeFeatureAssets('PrintService','SalarySlipPrintV3');
-    if (popup.closed || !stillCurrent()) return;
+    const sealContext=companySealContext();
+    const canPrint=()=>!popup.closed && stillCurrent() && companySealContextCurrent(sealContext);
+    await employeeFeatureAssets('PrintService','SalarySlipPrintV3',...(sealContext.storagePath ? ['EmployeeCertificatePrint'] : []));
+    if (!canPrint()) return;
     const dedAdvanceLabel = getSalaryDedAdvanceLabelForAdmin(d);
     const payrollTaxAdjustmentTotal = getPayrollTaxAdjustmentTotalForAdmin(d);
     const [y, m] = d.year_month.split('-');
@@ -10766,14 +10752,11 @@ async function printSalaryAdmin() {
         const [yy, mm] = ymStr.split('-').map(Number);
         let startDay = 1;
         let lastDay = new Date(yy, mm, 0).getDate();
-        if(currentEmpHireDate) {
-            const hDate = new Date(currentEmpHireDate);
-            if(hDate.getFullYear() === yy && (hDate.getMonth()+1) === mm) startDay = hDate.getDate();
-        }
-        if(currentEmpResignDate) {
-            const rDate = new Date(currentEmpResignDate);
-            if(rDate.getFullYear() === yy && (rDate.getMonth()+1) === mm) lastDay = rDate.getDate();
-        }
+        // HR dates are date-only values; the browser timezone must not shift them.
+        const monthDay = value => typeof value === 'string' && value.startsWith(ymStr+'-')
+            ? Number(value.slice(8,10)) : 0;
+        startDay = monthDay(currentEmpHireDate) || startDay;
+        lastDay = monthDay(currentEmpResignDate) || lastDay;
         return `${yy}년 ${mm}월<br>(${yy}.${String(mm).padStart(2,'0')}.${String(startDay).padStart(2,'0')} ~ ${yy}.${String(mm).padStart(2,'0')}.${lastDay})`;
     };
 
@@ -10782,11 +10765,17 @@ async function printSalaryAdmin() {
     // 회사 정보 안전하게 참조
     const companyProfile = buildAdminEmployeeCompanyPrintProfile();
     ensureAdminEmployeeCompanyPrintProfile(companyProfile, '급여명세서 출력');
-    const [payment,seal,{data:employeeOrg}]=await Promise.all([
-        window.SalarySlipPrintV3.readPayment(_supabase,d,printContext.coopId),readCompanySealUrl(),
-        scopeEmployeeTenant(_supabase.from('ref_employees').select('department, position')).eq('emp_id',printContext.empId).single()
+    const [payment,seal,{data:employeeOrg,error:orgError}]=await Promise.all([
+        window.SalarySlipPrintV3.readPayment(_supabase,d,printContext.coopId),
+        sealContext.storagePath ? window.EmployeeCertificatePrint.salarySeal({
+            client:_supabase,storageBase:SUPABASE_URL,coopId:printContext.coopId,path:sealContext.storagePath,
+            current:canPrint,bounded:read=>window.ERPReadDeadline.run(read,{timeoutMs:10000})
+        }) : '',
+        window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(
+            scopeEmployeeTenant(_supabase.from('ref_employees').select('department, position')).eq('emp_id',printContext.empId).single(), signal))
     ]);
-    if (popup.closed || !stillCurrent()) return;
+    if (!canPrint()) return;
+    if (orgError || !employeeOrg) throw Error('직원 정보를 불러오지 못했습니다. 다시 시도해 주세요.');
 
     // 데이터 패키징
     const salaryData = {

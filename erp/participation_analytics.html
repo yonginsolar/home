@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.15 | 2026-12-27 · 참여 활동 상세 이동을 실제 사용 가능한 업무로 한정 -->
+<!-- Version: v1.0.16 | 2026-12-27 · 퀴즈 실제 활동과 현재 정조합원 비율 구분 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.15 | participation_analytics.html');</script>
+  <script>console.log('[Version] v1.0.16 | participation_analytics.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -509,7 +509,12 @@
 
     function basisCell(row) {
       if (row.source_type === 'EDUCATION') return `실제 참가 ${number(row.actual_participant_count)}명`;
-      if (row.source_type === 'QUIZ') return `현재 정조합원 ${number(row.eligible_count)}명`;
+      if (row.source_type === 'QUIZ') {
+        const basis = `현재 정조합원 ${number(row.eligible_count)}명`;
+        const joined = numericRate(row.rate_numerator);
+        return joined !== null && joined !== numericRate(row.actual_participant_count)
+          ? `${basis} 중 ${number(joined)}명` : basis;
+      }
       if (row.source_type === 'ELECTION' || row.source_type === 'PREFERENCE_POLL') return `유권자 ${number(row.eligible_count)}명`;
       return `대상자 ${number(row.eligible_count)}명`;
     }

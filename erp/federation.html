@@ -1,14 +1,18 @@
 <!doctype html>
-<!-- Federation v0.2.0: explicitly published read-only aggregates. -->
+<!-- Federation v0.2.1: explicitly published read-only aggregates. -->
 <html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
 <title>연합회 현황판</title>
-<link rel="stylesheet" href="federation_preview.css?v=0.2.0">
+<link rel="stylesheet" href="federation_preview.css?v=0.2.0" integrity="sha384-DRJb1UOgnL4w3OwrjoF+WohriB4Htta9q5+suCxgGLLVl+CLqMxcdiJsnTW+KwMI" crossorigin="anonymous">
+<script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js?v=cf-a90ee5bc1eac40e5b2526befd4c35c07" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous" defer></script>
+<script type="importmap">{"imports":{"https://esm.sh/@supabase/supabase-js@2.112.2":"/erp/workspace_sdk_bridge.js?v=cf-13c431612ca15483cc664967a7651c42"}}</script>
+<link rel="modulepreload" href="/erp/workspace_sdk_bridge.js?v=cf-13c431612ca15483cc664967a7651c42" integrity="sha384-O9tEfv8C75clGbk/QT9GDIvMi7tZhqIkTkg2/VEzPGgSeUVoFlLMLCd6GinEsK1I" crossorigin="anonymous">
+<link rel="modulepreload" href="/shared/federation-public-client.js?v=cf-ff3969ff0cffea83312f0dd7872e446b" integrity="sha384-Utssppt2Kgj851GvcMN42MlWJ3m35DtFqQzKp5nSTMdfEtoYGtWO7GRdk8lzl+0E" crossorigin="anonymous">
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
 <script>window.__COOP_ROUTE_APP__='erp';</script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
-<script src="federation_preview.js?v=cf-bc9e5cbc452f2f2edffe638b0b20d487" integrity="sha384-j1v6Uu/yd1fzAk5AYosC1j+K+Eytnw+UfO4F1xwO2lsYv6G2o8euEAtj3zTpdROr" crossorigin="anonymous" defer></script>
+<script src="federation_preview_v0_2_1.js?v=cf-278c2e95f5c8b6de3a944b73d6413d75" integrity="sha384-u4tfzoq22Ut7Yf/5iqOLl8aYNNpbKMhlf3adbDXu3/l4bUFLY+gyB5bOxc3Q0NBS" crossorigin="anonymous" defer></script>
 <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="/erp/erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
 <link rel="stylesheet" href="/erp/system_admin_v2.css?v=2.0.0" integrity="sha384-2NX1NKx371fw7xQcAUkbsG9gGtw3EEourwmO3B2e/bcjNTNlmwa5CqONqI46/g22" crossorigin="anonymous">
@@ -32,7 +36,7 @@
  <section id="fedSupport" role="tabpanel" aria-labelledby="fedTabSupport" hidden><div class="section-heading"><h2>공동사업·지원</h2><span class="tag">기획 초안</span></div><div class="coop-cards"><article class="surface"><p class="eyebrow">함께 추진하기</p><h3>공동사업</h3><p>공동구매·보험·교육 사업별로 안내, 참여 조합, 신청기한, 조합별 담당자와 진행 상태를 묶습니다.</p><p class="muted">연합회 공고 → 조합 참여 신청 → 확인·진행 → 결과 공유</p></article><article class="surface"><p class="eyebrow">필요한 곳을 연결하기</p><h3>지원 요청</h3><p>회계·조합원 관리·발전소 운영 등 조합의 요청을 접수하고 담당자, 답변, 처리 상태를 확인합니다.</p><p class="muted">접수 → 담당 배정 → 확인 중 → 해결·종료</p></article><article class="surface"><p class="eyebrow">다시 제출하지 않도록</p><h3>연간 보고</h3><p>확정 기준일의 회원·출자 통계와 연간 발전량을 보고용으로 묶고, 자료가 없는 항목은 확인 대상으로 남깁니다.</p><p class="muted">현황 자동 집계 → 누락 확인 → 보고용 확정본</p></article></div></section>
 </main>
 <script type="module">
-const start=async()=>{let timer;try{const {supabase}=await Promise.race([import('/shared/federation-public-client.js?v=1.0.0'),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('TOOL_TIMEOUT')),15000);})]);if(window.FederationPreview?.version!=='0.2.0')throw Error('TOOL_UNAVAILABLE');window.federationPreview=FederationPreview.create({client:supabase});void federationPreview.refresh();}catch{document.querySelector('#federationStatus').textContent='화면 도구를 준비하지 못했습니다. 화면 다시 열기를 눌러 주세요.';const retry=document.querySelector('#federationRetry');retry.textContent='화면 다시 열기';retry.onclick=()=>location.reload();}finally{clearTimeout(timer);}};
+const start=async()=>{let timer;try{const {supabase}=await Promise.race([import('/shared/federation-public-client.js?v=cf-ff3969ff0cffea83312f0dd7872e446b'),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('TOOL_TIMEOUT')),15000);})]);if(window.FederationPreview?.version!=='0.2.1')throw Error('TOOL_UNAVAILABLE');window.federationPreview=FederationPreview.create({client:supabase});void federationPreview.refresh();}catch{document.querySelector('#federationStatus').textContent='화면 도구를 준비하지 못했습니다. 화면 다시 열기를 눌러 주세요.';const retry=document.querySelector('#federationRetry');retry.textContent='화면 다시 열기';retry.onclick=()=>location.reload();}finally{clearTimeout(timer);}};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 </script>
 </body></html>

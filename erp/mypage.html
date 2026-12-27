@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.27 | 월별 명세서 재조회와 누적 급여 합계 동기화 -->
+<!-- Version: v1.1.28 | 증명서 발급일·근무기간 통일, 회사 설정과 직인 출력 분리 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.27 | mypage.html');</script>
+<script>console.log('[Version] v1.1.28 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -778,8 +778,6 @@ const MYPAGE_LEAVE_SELECT_COLUMNS_WITH_SNAPSHOT='id,created_at,doc_type,title,co
 const MYPAGE_SALARY_TOTAL_SELECT_COLUMNS='emp_id,year_month,pay_total,net_pay,ded_total,ded_pension,ded_health,ded_care,ded_employ,ded_income,ded_local,ded_advance,ded_capital,payroll_tax_adjustment_income,payroll_tax_adjustment_local,co_total';
 const MYPAGE_SCHEMA_FEATURE_CACHE_VERSION=2;
 const MYPAGE_SCHEMA_FEATURE_CACHE_TTL_MS=24*60*60*1000;
-const MYPAGE_COMPANY_INFO_CACHE_VERSION=1;
-const MYPAGE_COMPANY_INFO_CACHE_TTL_MS=10*60*1000;
 const MYPAGE_DEFAULT_LEAVE_TYPE_CATALOG=Object.freeze([
 {id:'annual',label:'연차',enabled:true,deductible:true,duration_mode:'date_range',aliases:['연차']},
 {id:'half_day',label:'반차',enabled:true,deductible:true,duration_mode:'half_day',aliases:['반차']},
@@ -1313,42 +1311,6 @@ return request;
 function applyMypageSchemaFeatureState(features={}){
 mypageLeaveSnapshotSupported=!!features.leave_snapshot;
 }
-function getMypageCompanyInfoCacheKey(coopId){
-const safeCoopId=String(coopId||'').trim();
-if(!safeCoopId) return '';
-return `erp_mypage_company_info:${safeCoopId}`;
-}
-function readMypageCompanyInfoCache(coopId,options={}){
-const allowStale=options?.allowStale===true;
-try{
-const cacheKey=getMypageCompanyInfoCacheKey(coopId);
-if(!cacheKey) return null;
-const raw=localStorage.getItem(cacheKey);
-if(!raw) return null;
-const parsed=JSON.parse(raw);
-if(!parsed||Number(parsed.version||0)!==MYPAGE_COMPANY_INFO_CACHE_VERSION||!parsed.data||typeof parsed.data!=='object') return null;
-const savedAtMs=new Date(parsed.saved_at||'').getTime();
-if(!allowStale){
-if(!Number.isFinite(savedAtMs)) return null;
-if((Date.now()-savedAtMs)>MYPAGE_COMPANY_INFO_CACHE_TTL_MS) return null;
-}
-return {...parsed.data};
-}catch(_){
-return null;
-}
-}
-function writeMypageCompanyInfoCache(coopId,infoMap={}){
-try{
-const cacheKey=getMypageCompanyInfoCacheKey(coopId);
-if(!cacheKey) return;
-localStorage.setItem(cacheKey,JSON.stringify({
-version:MYPAGE_COMPANY_INFO_CACHE_VERSION,
-saved_at:new Date().toISOString(),
-data:{...(infoMap||{})}
-}));
-}catch(_){
-}
-}
 function trimMypageCompanyValue(value){
 return String(value==null?'':value).trim();
 }
@@ -1417,17 +1379,8 @@ if(nextInfo.logo_horizontal_url&&!String(nextInfo.logo_horizontal_url).startsWit
 const {data:d}=_supabase.storage.from('assets').getPublicUrl(nextInfo.logo_horizontal_url);
 if(d?.publicUrl) nextInfo.logo_horizontal_url=d.publicUrl;
 }
-if(nextInfo.seal_url){
-const rawSealPath=String(nextInfo.seal_url||'').trim();
-const sealPath=rawSealPath.startsWith('http')?rawSealPath.split('/').pop():rawSealPath;
-if(sealPath){
-const {data:d}=await _supabase.storage.from('attachments').createSignedUrl(sealPath,3600);
-if(d?.signedUrl) nextInfo.seal_url=d.signedUrl;
-}
-}
 if(!isCurrent())return null;
 applyMypageCompanyInfoState(nextInfo);
-writeMypageCompanyInfoCache(coopId,nextInfo);
 return nextInfo;
 }catch(error){
 CoopSafeLog.warn("mypage company info refresh failed:", error?.message||error);
@@ -1506,10 +1459,13 @@ const hoursEl=document.getElementById('mypageOvertimeHours');
 const allowanceEl=document.getElementById('mypageOvertimeAllowance');
 const compLeaveEl=document.getElementById('mypageOvertimeCompLeave');
 const helpEl=document.getElementById('mypageOvertimeSummaryHelp');
-if(hoursEl) hoursEl.textContent=`${Number(summary?.hours||0)}시간`;
-if(allowanceEl) allowanceEl.textContent=`${Number(summary?.allowance||0)}시간`;
-if(compLeaveEl) compLeaveEl.textContent=`${Number(summary?.compLeaveDays||0)}시간`;
-if(helpEl) helpEl.textContent=summary?.count>0?`승인 완료 문서 ${summary.count}건을 기준으로 집계했습니다.`:'이번 달 승인 완료된 시간외 근로 문서가 없습니다.';
+const missing=summary.invalid>0&&!summary.count;
+if(hoursEl) hoursEl.textContent=missing?'—':`${Number(summary?.hours||0)}시간`;
+if(allowanceEl) allowanceEl.textContent=missing?'—':`${Number(summary?.allowance||0)}시간`;
+if(compLeaveEl) compLeaveEl.textContent=missing?'—':`${Number(summary?.compHours||0)}시간`;
+if(helpEl) helpEl.textContent=summary.invalid>0
+    ?(summary.count?`승인 완료 문서 ${summary.count}건 합계입니다. `:'')+`근무시간 확인이 필요한 문서 ${summary.invalid}건은 제외했습니다.`
+    :summary?.count>0?`승인 완료 문서 ${summary.count}건을 기준으로 집계했습니다.`:'이번 달 승인 완료된 시간외 근로 문서가 없습니다.';
 }
 
 function renderExpoMypageTelegram(){
@@ -2202,7 +2158,6 @@ return readMypageCompanyInfo(current,signal);
 async function readMypageCompanyInfo(isCurrent,signal){
 const schemaFeaturePromise=loadMypageSchemaFeatures();
 const coopId=String(myInfo?.coop_id||'').trim();
-const cachedCompanyInfo=readMypageCompanyInfoCache(coopId);
 if(!isCurrent())return false;
 if(!coopId){
 const features=await schemaFeaturePromise;
@@ -2211,8 +2166,7 @@ applyMypageCompanyInfoState({});
 applyMypageSchemaFeatureState(features);
 return true;
 }
-if(cachedCompanyInfo) applyMypageCompanyInfoState(cachedCompanyInfo);
-else applyMypageCompanyInfoState({});
+applyMypageCompanyInfoState({});
 const features=await schemaFeaturePromise;
 if(!isCurrent())return false;
 applyMypageSchemaFeatureState(features);
@@ -2233,6 +2187,8 @@ return { ...payload, coop_id: coopId };
 }
 
 function renderMypageIdentity(){
+    // Retire only this tenant's legacy cache. It included temporary seal URLs.
+    if(myInfo?.coop_id)try{localStorage.removeItem('erp_mypage_company_info:'+myInfo.coop_id);}catch{}
     applyMypageCertificateUi();
     document.getElementById("dspName").innerText = myInfo.emp_name || '—';
     document.getElementById("dspRank").innerText = myInfo.position || '—';
@@ -2275,23 +2231,16 @@ document.getElementById('mypageOvertimeSummaryMonth').textContent=currentMonth;
 for(const id of ['mypageOvertimeHours','mypageOvertimeAllowance','mypageOvertimeCompLeave'])document.getElementById(id).textContent='—';
 document.getElementById('mypageOvertimeSummaryHelp').textContent='불러오는 중...';
 const coopId=String(myInfo?.coop_id||'').trim();
-let query=_supabase.from('ref_approval').select('id, doc_type, created_at, status, attendance_snapshot').eq('drafter_id', myInfo.emp_id).in('status', ['완료','실물결재완료']).in('doc_type', ['시간외근로','야근','휴일근로']);
-if(coopId) query=query.eq('coop_id', coopId);
-const { data, error } = await mypageBoundedRequest(signal=>query.abortSignal(signal));
-if(error||!Array.isArray(data)) throw error||new Error('OVERTIME_UNAVAILABLE');
+const empId=String(myInfo?.emp_id||'').trim();
+if(!coopId||!empId)throw Error('OVERTIME_UNAVAILABLE');
+const {data,error}=await mypageBoundedRequest(signal=>
+    _supabase.rpc('erp_self_overtime_month_summary',{p_coop_id:coopId,p_emp_id:empId}).abortSignal(signal)
+);
 if(!isCurrent())return false;
-const summary=(data||[]).reduce((acc, doc) => {
-const snapshot = typeof doc?.attendance_snapshot === 'string' ? (() => { try { return JSON.parse(doc.attendance_snapshot); } catch (_) { return null; } })() : doc?.attendance_snapshot;
-if(!snapshot || typeof snapshot !== 'object') return acc;
-const yearMonth=/^\d{4}-\d{2}/.test(String(snapshot.work_date||'')) ? String(snapshot.work_date).slice(0,7) : formatMypageKstMonth(doc.created_at || new Date());
-if(yearMonth !== currentMonth) return acc;
-acc.count += 1;
-acc.hours = Math.round((acc.hours + Math.max(0, Number(snapshot.total_hours||0))) * 100) / 100;
-if(String(snapshot.compensation_mode||'') === 'comp_leave') acc.compLeaveDays = Math.round((acc.compLeaveDays + Math.max(0, Number(snapshot.total_hours||0))) * 100) / 100;
-else acc.allowance = Math.round((acc.allowance + Math.max(0, Number(snapshot.total_hours||0))) * 100) / 100;
-return acc;
-},{ count:0, hours:0, allowance:0, compLeaveDays:0 });
-renderMypageOvertimeSummary(summary);
+if(error||!data||data.month!==currentMonth||
+    ![data.count,data.invalid].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    ![data.allowance,data.compHours].every(n=>Number.isFinite(n)&&n>=0))throw Error('OVERTIME_UNAVAILABLE');
+renderMypageOvertimeSummary({...data,hours:Math.round((data.allowance+data.compHours)*100)/100});
 return true;
 }catch(error){
 if(!isCurrent())return false;
@@ -3585,14 +3534,25 @@ async function printSalaryPopup() {
         const [companyReady]=await Promise.all([ensureMypageSection('company'), ...['printService','salarySlipPrintV3'].map(key=>window.ErpWorkflowAssets.load(key))]);
         if(popup.closed||!current()){popup.close();return;}
         if(!companyReady)throw new Error('회사 설정을 불러오지 못했습니다. 다시 시도해 주세요.');
-        const payment=await window.SalarySlipPrintV3.readPayment(_supabase,data,coopId);
+        const [payment,seal]=await Promise.all([
+            window.SalarySlipPrintV3.readPayment(_supabase,data,coopId),
+            readMypageSalarySeal(coopId,current)
+        ]);
         if(popup.closed||!current()){popup.close();return;}
-        renderMypageSalaryPrint(data,popup,payment);
+        renderMypageSalaryPrint(data,popup,payment,seal);
     }catch(error){popup?.close();if(current())showAlert(error?.message?.startsWith('ERP_ASSET_')?'인쇄 도구를 불러오지 못했습니다. 다시 시도해 주세요.':error?.message||'인쇄 화면을 열지 못했습니다.');}
     finally{printSalaryPopup.pending=false;}
 }
 
-function renderMypageSalaryPrint(d, popup, payment) {
+async function readMypageSalarySeal(coopId,current) {
+    const path=String(companyInfo?.seal_url||'').trim();
+    if(!path)return '';
+    await loadMypageCertificatePrint();
+    return window.EmployeeCertificatePrint.salarySeal({
+        client:_supabase,storageBase:SUPABASE_URL,coopId,path,current,bounded:mypageBoundedRequest
+    });
+}
+function renderMypageSalaryPrint(d, popup, payment, seal) {
     // 숫자 쉼표 포맷팅 헬퍼
     const fmt = (n) => Number(n || 0).toLocaleString();
     const dedAdvanceLabel = getSalaryDedAdvanceLabel(d);
@@ -3628,7 +3588,7 @@ function renderMypageSalaryPrint(d, popup, payment) {
         
         // 회사 정보
         logo: companyProfile.logoUrl,
-        seal: companyProfile.sealUrl,
+        seal,
         chairman: companyProfile.chairmanName,
         compName: companyProfile.companyName
     };
@@ -3654,7 +3614,7 @@ let mypageCertIntent=0;
 function cancelMypageCertificateIntent(){++mypageCertIntent;document.getElementById('btnCert')?.removeAttribute('aria-busy');}
 let mypageCertAssetFlight;
 function loadMypageCertificatePrint() {
-    if (window.EmployeeCertificatePrint?.version === '3.0.0') return Promise.resolve();
+    if (window.EmployeeCertificatePrint?.version==='4.0.0') return Promise.resolve();
     if (mypageCertAssetFlight) return mypageCertAssetFlight;
     mypageCertAssetFlight = new Promise((resolve,reject)=>{
         const script=document.createElement('script');
@@ -3664,10 +3624,10 @@ function loadMypageCertificatePrint() {
             else {script.remove();reject(Error('CERTIFICATE_PRINT_ASSET_UNAVAILABLE'));}
         };
         const timer=setTimeout(()=>finish(false),15000);
-        script.src='/erp/employee_certificate_print_v3.js?v=3.0.0';
-        script.integrity='sha384-VV4AjJyvLbje4Pv0UAHHQMdmETxg0UA6R7O7+VH5zg8yjVBadZJXvIKaSRXcJFMF';
+        script.src='/erp/employee_certificate_print_v4.js?v=cf-86ac68d438457999aa30ca508c5203cf';
+        script.integrity='sha384-8SBoKNXd0EqAzy5s1m2SYIM8vu95/I9fmyAuNn6y3LbuTcGCd403b2vrU0tU4Fwg';
         script.crossOrigin='anonymous';
-        script.onload=()=>finish(window.EmployeeCertificatePrint?.version==='3.0.0');
+        script.onload=()=>finish(window.EmployeeCertificatePrint?.version==='4.0.0');
         script.onerror=()=>finish(false);
         document.head.appendChild(script);
     }).finally(()=>{mypageCertAssetFlight=null;});
@@ -3683,7 +3643,7 @@ async function openCertModal(){
  const current=()=>request===mypageCertIntent&&owner===getMypageDataOwner()&&mypageDataAuthorized&&!window.frameElement?.hidden
   &&isMypageDataVisible()&&document.getElementById('tabCert').classList.contains('active');
  if(!current())return;
- if(typeof PrintService!=='undefined'&&(window.ExpoRuntimeBridge ? window.ExpoEmployeeCertificate : window.EmployeeCertificatePrint?.version==='3.0.0')){purposeModal.show();return;}
+ if(typeof PrintService!=='undefined'&&(window.ExpoRuntimeBridge ? window.ExpoEmployeeCertificate : window.EmployeeCertificatePrint?.version==='4.0.0')){purposeModal.show();return;}
  button.setAttribute('aria-busy','true');
  try{await prepareMypageCertificateTools();if(current())purposeModal.show();}
  catch(_){if(current())showAlert('증명서 도구를 불러오지 못했습니다. 다시 시도해 주세요.');}
@@ -3771,7 +3731,7 @@ async function runMypageEmploymentCertificate(certMeta) {
             ? '발급 결과를 확인하지 못했습니다. 중복 발급을 막기 위해 다시 요청하지 않았습니다.'
             : '발급을 준비 중입니다. 잠시 기다려 주세요.');
     }
-    const preview = window.EmployeeCertificatePrint?.open();
+    const preview = window.EmployeeCertificatePrint?.open({career:certMeta.type==='경력증명서'});
     if (!preview) return showAlert('인쇄 미리보기 창을 열지 못했습니다. 팝업을 허용한 뒤 다시 시도해 주세요.');
 
     const entry = {dispatched:false,unknown:false};
@@ -3816,11 +3776,10 @@ async function runMypageEmploymentCertificate(certMeta) {
             throw Error('증명서를 발급하지 못했습니다. 권한과 입력 내용을 확인해 주세요.');
         }
         const newCert = result?.data;
-        if (!newCert?.cert_num || String(newCert.emp_id) !== String(account.emp_id)
-            || (newCert.coop_id != null && String(newCert.coop_id) !== String(account.coop_id))) throw Error();
+        if (!window.EmployeeCertificatePrint.matchesIssue(newCert,account.emp_id,account.coop_id,certMeta.type,purpose)) throw Error();
         entry.dispatched = false;
         if (!isCurrent()) return;
-        const printed = window.EmployeeCertificatePrint.print(PrintService,makeMypageCertificateData(account,certMeta,profile,purpose,birthDate,newCert.cert_num,''),preview);
+        const printed = window.EmployeeCertificatePrint.print(PrintService,makeMypageCertificateData(account,certMeta,profile,purpose,birthDate,newCert),preview);
         if (!printed) throw Error('발급은 완료되었지만 인쇄 미리보기를 표시하지 못했습니다.');
         purposeModal.hide();
     } catch (error) {
@@ -3840,20 +3799,12 @@ async function runMypageEmploymentCertificate(certMeta) {
     }
 }
 
-function makeMypageCertificateData(account, certMeta, profile, purpose, birthDate, certNum, seal) {
-    const today = new Date();
-    let tenure = '-';
-    if (account.hire_date) {
-        const diff = (account.resign_date ? new Date(account.resign_date) : today) - new Date(account.hire_date);
-        const years = Math.floor(diff / (1000 * 60 * 60 * 24 * 365));
-        const months = Math.floor((diff % (1000 * 60 * 60 * 24 * 365)) / (1000 * 60 * 60 * 24 * 30));
-        tenure = `${account.hire_date} ~ ${account.resign_date || '현재'} (${years}년 ${months}개월)`;
-    }
-    return {docNum:certNum,logo:profile.logoUrl,name:account.emp_name,birth:birthDate || '미등록',
-        dept:account.department || '-',pos:account.position || '-',address:account.address || '-',tenure,purpose,
-        today:`${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`,
+function makeMypageCertificateData(account, certMeta, profile, purpose, birthDate, issued) {
+    const dates = window.EmployeeCertificatePrint.issueDates(account.hire_date,certMeta.type==='경력증명서'?account.resign_date:null,issued.issued_at);
+    return {docNum:issued.cert_num,logo:profile.logoUrl,name:account.emp_name,birth:birthDate || '미등록',
+        dept:account.department || '-',pos:account.position || '-',address:account.address || '-',...dates,purpose,
         certTitle:certMeta.type,employmentStatement:certMeta.statement,chairman:profile.chairmanName,
-        compName:profile.companyName,bizNum:profile.bizNum,compAddr:profile.address,contact:profile.contact,seal,siteUrl:''};
+        compName:profile.companyName,bizNum:profile.bizNum,compAddr:profile.address,contact:profile.contact,seal:'',siteUrl:''};
 }
 
 async function runCertIssue() {
@@ -3865,78 +3816,7 @@ async function runCertIssue() {
             isCurrent:()=>myInfo?.emp_id===empId&&readPurpose()===purpose&&document.getElementById('certPurposeModal').classList.contains('show'),
             profile:buildMypageCompanyPrintProfile,printer:values=>PrintService.printCert(values),onReady:()=>purposeModal.hide(),alert:showAlert});
     }
-    if (getMypageCertificateMeta().type === '재직증명서') return runMypageEmploymentCertificate(getMypageCertificateMeta());
-    if(!await ensureMypageSection('company')){showAlert('회사 설정을 불러오지 못했습니다. 다시 시도해 주세요.');return;}
-    const preparedProfile=buildMypageCompanyPrintProfile();
-    try{ensureMypageCompanyPrintProfile(preparedProfile,getMypageCertificateMeta().type);}catch(error){showAlert(error.message);return;}
-    // 1. 용도 확인
-    const s = document.getElementById("certPurposeSelect").value;
-    const e = document.getElementById("certPurposeEtc").value;
-    const purpose = (s === '기타') ? e : s;
-    if (!purpose) { showAlert("용도를 입력해주세요."); return; }
-    purposeModal.hide();
-
-    // 2. 생년월일 조회
-    const { data: birthDate } = await _supabase.rpc('get_emp_birthdate', { p_emp_id: myInfo.emp_id });
-    const birthStr = birthDate || "미등록";
-
-    // 3. 재직 기간 텍스트 생성
-    const certMeta = getMypageCertificateMeta();
-    const today = new Date();
-    const dateStr = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
-    let tenureStr = "-";
-    if (myInfo.hire_date) {
-        const join = new Date(myInfo.hire_date);
-        const endBase = myInfo.resign_date ? new Date(myInfo.resign_date) : today;
-        const diff = endBase - join;
-        const y = Math.floor(diff / (1000 * 60 * 60 * 24 * 365));
-        const m = Math.floor((diff % (1000 * 60 * 60 * 24 * 365)) / (1000 * 60 * 60 * 24 * 30));
-        const endLabel = myInfo.resign_date || '현재';
-        tenureStr = `${myInfo.hire_date} ~ ${endLabel} (${y}년 ${m}개월)`;
-    }
-
-    // [핵심 변경] 클라이언트 계산 로직 삭제 -> DB RPC 함수 호출
-    // DB가 알아서 번호 따고, 저장까지 하고, 결과를 리턴해줍니다.
-    const { data: newCert, error } = await _supabase.rpc('issue_certificate', {
-        p_emp_id: myInfo.emp_id,
-        p_emp_name: myInfo.emp_name,
-        p_purpose: purpose,
-        p_type: certMeta.type
-    });
-
-    if (error) {
-        CoopSafeLog.error("[erp/mypage] operation failed", error);
-        return showAlert("발급 중 오류 발생: " + error.message);
-    }
-
-    const companyProfile = buildMypageCompanyPrintProfile();
-    ensureMypageCompanyPrintProfile(companyProfile, certMeta.type);
-
-    // 4. 인쇄 데이터 준비 (DB에서 받은 cert_num 사용)
-    const certData = {
-        docNum: newCert.cert_num, // DB가 생성한 안전한 번호
-        logo: companyProfile.logoUrl,
-        name: myInfo.emp_name,
-        birth: birthStr,
-        dept: myInfo.department || "-",
-        pos: myInfo.position || "-",
-        address: myInfo.address || "-",
-        tenure: tenureStr,
-        purpose: purpose,
-        today: dateStr,
-        certTitle: certMeta.type,
-        employmentStatement: certMeta.statement,
-        chairman: companyProfile.chairmanName,
-        compName: companyProfile.companyName,
-        bizNum: companyProfile.bizNum,
-        compAddr: companyProfile.address,
-        contact: companyProfile.contact,
-        seal: companyProfile.sealUrl,
-        siteUrl: ''
-    };
-
-    // 모듈 호출
-    window.EmployeeCertificatePrint.print(PrintService,certData);
+    return runMypageEmploymentCertificate(getMypageCertificateMeta());
 }
   // [공통] 입력 시 자동 하이픈 추가 (2025-24-0002 형식)
 function autoHyphenMemberId(target) {
