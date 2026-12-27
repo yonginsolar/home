@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.330
+Version: v1.0.331
+Change: 2026-12-27 - 정보 보완 조회 재시도·저장 후 갱신 및 신청 금액 수정 기준 통일.
 Change: Invalidate the previous tab owner and clear login fields on session exit.
 Change: 2026-12-26 - 선거·투표 조회 실패와 빈 목록, 일시 장애와 로그인 만료 구분.
 Change: 2026-12-23 - 교육 QR의 가입 경로 확인, 포털 첫 진입 시 본인 프로필 중복 조회 제거.
@@ -29,7 +30,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram.js?v=cf-193e2e682703230be3e54941eeb065c5" integrity="sha384-s+omZ1SQJsPFxcDp5tWFRLEyJWADIkdzfMChygnEDv+DTAV3SlrWCRzDxWL4TSQI" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information_v2.js?v=cf-3fc2b82ee8b0cad359abad2a8438f0b4" integrity="sha384-i7dUWWrkdAZ31nUyuT2f8KXsMCQjd+GK1h8nTn/oJnONiSE3NmJs6H1GupjnVOlJ" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information_v3.js?v=cf-310086251ae21e8e3dbb3ddf91e2ed93" integrity="sha384-t4v3UYMvf3iduEwsAmdu6l2ju+OyEuZMpknV+Wp9jxaIe7spIcxTgNA68a/GTxRG" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopBankChoices" src="shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopApplicationNotice" src="shared/application_retention_notice.js?v=1.1.0" integrity="sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d" crossorigin="anonymous"></script>
   <script data-group="photos" data-export="CoopPublicImageIndex" src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
@@ -40,7 +41,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.330 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.331 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -15382,15 +15383,25 @@ const saved=portalModifyRecovery(state).read();
 if(saved.blocked)return renderPortalModifyWrite(state);
 if(saved.entry)return runPortalModifyWrite(state,current);
 const type = state.type;
-const newAmount = portalContributionAmount(document.getElementById('modAmount'));
+const input = document.getElementById('modAmount');
+if (!input.reportValidity()) return;
+const newAmount = portalContributionAmount(input);
 if(!Number.isSafeInteger(newAmount) || newAmount <= 0) return showModal('금액을 올바르게 입력해주세요.');
-if (type === 'extra' || type === 'rejoin') {
+if (type === 'extra' || type === 'rejoin' || type === 'reduction') {
 let rules;
 try { rules = await window.ERPReadDeadline.run(()=>loadMemberCapitalRules()); }
 catch (_) { if(current()) showModal('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.'); return; }
 if (!current()) return;
-const existing = Math.max(Number(curMem?.total_capital || 0),0);
-if (!CoopMemberCapital.withinLimit(newAmount,rules,existing)) return showModal(CoopMemberCapital.limitWarning(rules,existing,true));
+if (!CoopMemberCapital.valid(newAmount, rules, type === 'rejoin'))
+    return showModal(type === 'rejoin' ? CoopMemberCapital.guidance(rules) : `${rules.unit.toLocaleString()}원 단위로 입력해주세요.`);
+const totalCap = Number(curMem.total_capital || 0);
+if (type === 'reduction') {
+    if (totalCap - newAmount < rules.minimum) return showModal(`잔액 ${rules.minimum.toLocaleString()}원 이상 유지해야 합니다.
+(현재: ${totalCap.toLocaleString()}원)`);
+} else {
+    const existing = Math.max(totalCap,0);
+    if (!CoopMemberCapital.withinLimit(newAmount,rules,existing)) return showModal(CoopMemberCapital.limitWarning(rules,existing,true));
+}
 }
 
 showConfirmModal('신청 내용을 수정하시겠습니까?',()=>void runPortalModifyWrite(state,current,newAmount));
