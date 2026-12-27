@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.14 | 2026-12-26 · 집계 기간·참여 요약 표시 보정 -->
+<!-- Version: v1.0.15 | 2026-12-27 · 참여 활동 상세 이동을 실제 사용 가능한 업무로 한정 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.14 | participation_analytics.html');</script>
+  <script>console.log('[Version] v1.0.15 | participation_analytics.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -244,7 +244,7 @@
       global:{ headers:{ 'x-erp-host':ERP_RUNTIME_HOST } }
     });
 
-    const state = { data:null, activities:[] };
+    const state = { data:null, activities:[], detailAccess:null };
     let analyticsReadOwner = { userId:null, coopId:null, permissions:'', revision:0 };
     let analyticsReadSequence = 0;
     let analyticsReadPending = null;
@@ -275,7 +275,7 @@
     }
 
     function clearAnalyticsResults() {
-      state.data = null; state.activities = [];
+      state.data = null; state.activities = []; state.detailAccess = null;
       analyticsResumePeriod = '';
       analyticsDisplayedPeriod = '';
       document.querySelectorAll('[data-analytics-results]').forEach(el => el.classList.add('d-none'));
@@ -297,16 +297,26 @@
         && !document.hidden && (allowHidden || !window.frameElement?.hidden);
     }
 
-    async function analyticsReadAuthorized(owner) {
+    async function analyticsReadAccess(owner) {
       const [auth, result] = await Promise.all([_supabase.auth.getUser(), _supabase.rpc('get_my_erp_runtime')]);
       if (analyticsAccessDenied(auth.error) || analyticsAccessDenied(result.error)) return false;
       if (auth.error || result.error) throw auth.error || result.error;
       const runtime = result.data;
-      return auth.data?.user?.id === owner.userId && runtime?.coop_id === owner.coopId
+      const authorized = auth.data?.user?.id === owner.userId && runtime?.coop_id === owner.coopId
         && runtime.is_active !== false && Array.isArray(runtime.effective_permissions)
         && JSON.stringify(runtime.effective_permissions.slice().sort()) === owner.permissions
         && window.ErpRuntimeGuard.isModuleEnabled(runtime,'member_admin')
         && window.ErpRuntimeGuard.isModuleAssigned(runtime,'member_admin');
+      if (!authorized) return false;
+      // Reuse this read's confirmed scope. Access to aggregate statistics does not open other modules.
+      const enabled = key => window.ErpRuntimeGuard.isAnyModuleAssigned(runtime,[key]);
+      return {
+        EDUCATION:enabled('education'), MEETING:enabled('minutes'), VOTE:enabled('vote'),
+        QUIZ:enabled('site_admin') && runtime.runtime_profile !== 'site_member'
+          && ((runtime.sector || 'energy') === 'energy' || runtime.modules?.quiz_admin === true)
+          && ['member.admin','site.admin'].some(key => runtime.effective_permissions.includes(key)
+            && Array.isArray(runtime.base_effective_permissions) && runtime.base_effective_permissions.includes(key))
+      };
     }
     const TYPE_LABELS = { BOARD:'이사회', DELEGATE_ASSEMBLY:'대의원 총회', EDUCATION:'교육', QUIZ:'햇빛 퀴즈', ELECTION:'선거', PREFERENCE_POLL:'선호도 투표' };
     const GROUP_LABELS = { MEETING:'이사회·총회', EDUCATION:'교육', QUIZ:'햇빛 퀴즈', VOTE:'선거·투표' };
@@ -391,6 +401,7 @@
       return { HIGH:'response-high', LOW:'response-low', NORMAL:'response-normal', UNOPPOSED:'response-unopposed', INSUFFICIENT:'response-insufficient' }[status] || 'response-insufficient';
     }
     function activityDetailUrl(row) {
+      if (!state.detailAccess?.[row.group]) return '';
       if (row.source_type === 'EDUCATION') {
         const id = String(row.source_key || '');
         return 'participation?view=education' + (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ? `&event=${encodeURIComponent(id)}` : '');
@@ -510,7 +521,9 @@
         const guests = Number(row.nonmember_count || 0);
         const additions = Number(row.additional_member_count || 0);
         const extra = [additions ? `추가 참석 ${number(additions)}명` : '', guests ? `비조합원 ${number(guests)}명` : ''].filter(Boolean).join(' · ');
-        return `<tr><td>${escapeHtml(localDate(row.activity_at))}</td><td><span class="type-chip ${typeClass(row.source_type)}">${escapeHtml(TYPE_LABELS[row.source_type] || row.source_type)}</span></td><td><div class="activity-title">${escapeHtml(row.title)}</div>${row.location ? `<span class="activity-sub">${escapeHtml(row.location)}</span>` : ''}</td><td>${escapeHtml(basisCell(row))}</td><td><strong>${number(row.actual_participant_count)}명</strong>${extra ? `<span class="activity-sub">${escapeHtml(extra)}</span>` : ''}</td><td>${rateCell(row)}</td><td><span class="response-chip ${responseClass(row.response_status)}">${escapeHtml(responseLabel(row.response_status))}</span></td><td><a class="btn btn-outline-secondary btn-sm" href="${activityDetailUrl(row)}">열기</a></td></tr>`;
+        const href = activityDetailUrl(row);
+        const detail = href ? `<a class="btn btn-outline-secondary btn-sm" href="${escapeHtml(href)}">열기</a>` : '-';
+        return `<tr><td>${escapeHtml(localDate(row.activity_at))}</td><td><span class="type-chip ${typeClass(row.source_type)}">${escapeHtml(TYPE_LABELS[row.source_type] || row.source_type)}</span></td><td><div class="activity-title">${escapeHtml(row.title)}</div>${row.location ? `<span class="activity-sub">${escapeHtml(row.location)}</span>` : ''}</td><td>${escapeHtml(basisCell(row))}</td><td><strong>${number(row.actual_participant_count)}명</strong>${extra ? `<span class="activity-sub">${escapeHtml(extra)}</span>` : ''}</td><td>${rateCell(row)}</td><td><span class="response-chip ${responseClass(row.response_status)}">${escapeHtml(responseLabel(row.response_status))}</span></td><td>${detail}</td></tr>`;
       }).join('') : '<tr><td colspan="8"><div class="empty">조건에 맞는 활동이 없습니다.</div></td></tr>';
     }
 
@@ -582,15 +595,15 @@
             if (!isCurrent() || controller.signal.aborted) return null;
             if (error) throw error;
             if (!completeAnalytics(data)) throw new Error('ANALYTICS_DATA_UNAVAILABLE');
-            const authorized = await analyticsReadAuthorized(owner);
-            return {data, authorized};
+            const detailAccess = await analyticsReadAccess(owner);
+            return {data, detailAccess};
           })(),
           new Promise((_, reject) => {
             timer = setTimeout(() => { controller.abort(); reject(new Error('ANALYTICS_READ_TIMEOUT')); }, 15000);
           })
         ]);
         if (!isCurrent() || !result || controller.signal.aborted) return;
-        if (!result.authorized) {
+        if (!result.detailAccess) {
           if (isCurrent()) {
             clearAnalyticsResults();
             showError('현재 조합과 조회 권한을 다시 확인해 주세요.');
@@ -600,6 +613,7 @@
         if (!isCurrent()) return;
         const data = result.data;
         state.data = data;
+        state.detailAccess = result.detailAccess;
         state.activities = classifyResponses(data.activities);
         renderAll();
         analyticsDisplayedPeriod = `${from}/${to}`;

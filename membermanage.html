@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.333
+Version: v1.0.334
+Change: 2026-12-27 - 텔레그램 연결 링크의 만료 시각 확인 및 정리.
 Change: 2026-12-27 - 한국 날짜 변경 후 지난 회의와 남은 날짜 표시 갱신.
 Change: 2026-12-27 - 교육 참여 이력 연동 자료 조회 실패 시 선택 재조회.
 Change: 2026-12-27 - 정보 보완 조회 재시도·저장 후 갱신 및 신청 금액 수정 기준 통일.
@@ -31,7 +32,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous"></script>
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v1.js?v=cf-4841a23948cc3c901a001d59f13f4b55" integrity="sha384-7eVV8FBpmprXSrtt0naCdvxMSyFvwuGSb27O+D8/DBteTDt+sJI5ewWymxICGXzv" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram.js?v=cf-193e2e682703230be3e54941eeb065c5" integrity="sha384-s+omZ1SQJsPFxcDp5tWFRLEyJWADIkdzfMChygnEDv+DTAV3SlrWCRzDxWL4TSQI" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram_v2.js?v=cf-147fc15ebcb07be1f70f8c3ca69eb8a1" integrity="sha384-ra1wMomFFjEi44S8YyRrOqQRbkzS6Mcs1tKFJ5pH8hHUjYX0raxLM1/8bQt2ZAZc" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberInformation" src="shared/member_information_v3.js?v=cf-310086251ae21e8e3dbb3ddf91e2ed93" integrity="sha384-t4v3UYMvf3iduEwsAmdu6l2ju+OyEuZMpknV+Wp9jxaIe7spIcxTgNA68a/GTxRG" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopBankChoices" src="shared/bank_choices.js?v=cf-c9dab709b06e1131083783dcfe6af8b2" integrity="sha384-B9g+D7DN+aZO3NF4KB5zKW1JN+HAGdq918Q1vg3cSBcX/Xfz7HXRR3kN5Uk4XZM0" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopApplicationNotice" src="shared/application_retention_notice.js?v=1.1.0" integrity="sha384-qK1mspndjTAm/ZJzexYSMqvuyOklr4CLeu/0d3m7xI+ytcgStSMpcJlE3PTNkp3d" crossorigin="anonymous"></script>
@@ -43,7 +44,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.333 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.334 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
