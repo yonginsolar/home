@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.238 | 기안 대상자별 공문·구매·출장·시간외근로 입력 분리 -->
+<!-- Version: v1.2.239 | 자동저장 중 결재선·회람 대상자 편집 및 관련문서 연결 유지 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.238 | approval.html');</script>
+  <script>console.log('[Version] v1.2.239 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -996,7 +996,7 @@
   <link rel="stylesheet" href="/erp/approval_v2_1.css?v=cf-6e1f55668f15f9a111dbeb46be973def" integrity="sha384-mNSU9vJux756VufEY3Bi0ynpsGZlu0LHGV5sx0HJ2U9Ejvk5wLGOURwx5Jgh2TOu" crossorigin="anonymous">
   <script src="/erp/approval_composer_ux_v3.js?v=cf-d0d23e010022146b5a3c0152549b7d2c" integrity="sha384-sy4+7tHDnY9Ejap2D+jatNFsdQOvJSxr2X9lyxZyeSk9iD3VsfbFpfuGQWxFvLAV" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/approval_phase2_v1_1.css?v=cf-29104d81f59cdc7135c96bab7f3eed29" integrity="sha384-vplrY8vZI+lmF6MzU/yAeQSwPfm4LGTJT3BQo9SyI8JFHje/SFCQ27jLdZ1joNrj" crossorigin="anonymous">
-  <script src="/erp/approval_phase2_v1_1.js?v=cf-af3fd5638dddd9b48b84a83716767ff7" integrity="sha384-YyzGlQM+sXHnpBcP2z/UqjSYl4cbhG0kLiFA0DblUVGnIeOmCBSh/QcFMSMuLYXQ" crossorigin="anonymous" defer></script>
+  <script src="/erp/approval_phase2_v1_2.js?v=cf-1f323ed41bc2bdf5853d4bc39c26e910" integrity="sha384-IIO+740yKp4HYxV//UfY4H6LiQJKh3k4aeQ1i92H/RVUboQnp5pb8qbA2RH5Ms2a" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
 </head>
 <body data-erp-readable="workspace" class="erp-unified erp-hybrid-workspace erp-page-approval erp-ui-v2" data-erp-mobile-task="approval">
@@ -13789,8 +13789,10 @@ function mountApprovalPhase2(){
         wizard:()=>approvalPhase2Enabled()&&!query.has('service_contract')&&canPerform('approval.submit'),
         secondaryEnabled:()=>!!currentCoop(),
         canUpcoming:()=>canPerform('approval.process'),
-        canWrite:()=>!!currentCoop()&&activeApprovalTab==='draft'&&canPerform('approval.submit')&&!approvalSubmitAttempt
-            &&!approvalDraftSaving&&!approvalDraftResultReading&&!approvalDraftLoadIntent?.reading&&!document.getElementById('appCategory')?.disabled,
+        // Edits to this draft queue the next snapshot. Switching forms still waits for the write.
+        canWrite:(fieldEdit=false)=>!!currentCoop()&&activeApprovalTab==='draft'&&canPerform('approval.submit')&&!approvalSubmitAttempt
+            &&(!approvalDraftSaving||fieldEdit)&&!approvalQueuedAction&&!approvalDraftResultReading
+            &&!approvalDraftLoadIntent?.reading&&!document.getElementById('appCategory')?.disabled,
         hasDraft:()=>approvalLookupHasEdits()||['dirty','saved','saving','error'].includes(getApprovalWorkspaceComposerState())
             ||!!document.getElementById('relDocId')?.value,
         allowType:type=>type!=='업무연락'||!document.getElementById('chkProxy')?.checked,
@@ -13808,7 +13810,8 @@ function mountApprovalPhase2(){
             const edit=!circular&&!isSunVillageApproval()&&!jeongyeolLineLocked&&type!==CoopPermissionRequest.TYPE;
             const drafter=String(getCurrentDraftDrafterEmpId()||myInfo?.emp_id||'');
             const people=(allUsers||[]).filter(u=>String(u?.emp_id||'')&&String(u.emp_id)!==drafter&&String(u.emp_id)!==String(myInfo?.emp_id||''));
-            const identity=JSON.stringify([type,approvalSubmitOwner(),approvalDraftComposerEpoch]);
+            // A first autosave assigns a row ID without replacing the active form.
+            const identity=approvalComposerOwner(approvalDraftComposerEpoch);
             const key=JSON.stringify([identity,edit,approvalPhase2ProtectedForm(),approvalWorkspaceLineSnapshot()]);
             return {circular,edit,identity,key,people,agree:edit,
                 approve:u=>edit&&u.auth_level!=null&&Number(u.auth_level)<Number(myInfo?.auth_level ?? 99)};

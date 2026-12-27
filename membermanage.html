@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.350
+Version: v1.0.351
+Change: 2026-12-27 - 협력 단체 접수 결과 미확인 시 재조회 및 중복 제출 방지.
 Change: 2026-12-27 - 교육 QR 출석 마감 시각 정합성 및 출석 방식 간 중복 접수 방지.
 Change: 2026-12-27 - 전자서명 요청 확인 중 조회 장애와 실제 서명 대상 없음을 구분.
 Change: 2026-12-27 - 자산 상세의 세전·세후 기준과 첫 표시 위치 정리, 추가 조회 시 최근 내역과 잔액 동기화.
@@ -59,7 +60,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.350 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.351 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -4142,8 +4143,9 @@ const current = portalPartnerSnapshot(),unchanged = unchangedPartnerRequest(stat
 const dirty = !unchanged && !samePortalPartnerSnapshot(current,state.baseline);
 const status = document.getElementById('ptStatusMsg');
 status.textContent = state.pending ? '불러오는 중...' : state.readError ? (state.readTimedOut ? '조회가 오래 걸리고 있어요. 작성 내용은 유지됩니다. 다시 확인해 주세요.' : '정보를 불러오지 못했습니다. 다시 확인해 주세요.') : (dirty ? '작성 중' : state.status || '');
+if(state.checkWrite && !state.pending && !state.readError) status.textContent = '접수 결과를 확인하지 못했습니다. 다시 확인해 주세요.';
 const retry = document.getElementById('ptRetry');
-retry.classList.toggle('hidden',!state.readError && !state.retryOffered);
+retry.classList.toggle('hidden',!state.readError && !state.retryOffered && !state.checkWrite);
 retry.textContent = state.pending ? '확인 중…' : '다시 확인';
 retry.setAttribute('aria-disabled',String(!!state.pending || portalPartnerWritePending || !canUsePortalPartner()));
 retry.setAttribute('aria-busy',String(!!state.pending));
@@ -4157,7 +4159,7 @@ photoStatus.textContent = !photo?.offered ? '' : photo.pending
     : '사진 준비가 끝났어요. 신청은 아직 제출하지 않았어요. 내용을 확인한 뒤 신청/수정 하기를 눌러 주세요.';
 photoRetry.setAttribute('aria-busy',String(!!photo?.checking));photoRetry.setAttribute('aria-disabled',String(!!photo?.checking || portalPartnerWritePending || !canUsePortalPartner()));
 photoRetry.textContent = photo?.checking ? '사진 전송 확인 중…' : '사진 전송 다시 확인';
-document.getElementById('partnerSubmitButton').disabled = !!state.pending || !state.loaded || unchanged || portalPartnerWritePending || !!photo?.pending || !canUsePortalPartner();
+document.getElementById('partnerSubmitButton').disabled = !!state.pending || !!state.checkWrite || !state.loaded || unchanged || portalPartnerWritePending || !!photo?.pending || !canUsePortalPartner();
 document.getElementById('ptSelectedFile').textContent = current.file ? '선택한 사진: '+current.file.name : '';
 const fileError = document.getElementById('ptLogoFileError');
 fileError.textContent = state.fileError || '';fileError.hidden = !state.fileError;
@@ -4174,7 +4176,7 @@ else if (logo.getAttribute('src') !== src) logo.src = src;
 preview.classList.toggle('hidden',!src);
 }
 function capturePortalPartnerRequest() {
-if (!currentPortalPartnerState() || !canUsePortalPartner() || !portalPartnerState.loaded || portalPartnerState.pending || portalPartnerWritePending || currentPortalPartnerPhoto()?.pending) return null;
+if (!currentPortalPartnerState() || !canUsePortalPartner() || !portalPartnerState.loaded || portalPartnerState.pending || portalPartnerState.checkWrite || portalPartnerWritePending || currentPortalPartnerPhoto()?.pending) return null;
 const snapshot = portalPartnerSnapshot();
 if (unchangedPartnerRequest(portalPartnerState,snapshot)) return null;
 return {state:portalPartnerState,revision:++portalPartnerRequestRevision,snapshot,
@@ -15122,6 +15124,8 @@ async function loadPartnerInfo(memberId) {
 const state = portalPartnerState;
 if (!currentPortalPartnerState(state) || !canUsePortalPartner() || String(memberId || '') !== state.memberId || portalPartnerWritePending) return;
 if (state.pending) return state.pending;
+// An earlier read can return after a newer write acknowledgement.
+const writePendingAtRead = state.checkWrite?.pending;
 const revision = ++portalPartnerReadRevision;
 const owned = () => currentPortalPartnerState(state) && revision === portalPartnerReadRevision;
 let cancelled = false, timer, cancelWait;
@@ -15157,6 +15161,18 @@ for(const [id,text] of snapshot.values) {
 }
 state.baseline = baseline;state.loaded = true;state.readError = false;
 state.awaiting = !!requested || (data?.status === 'pending' && !!data.requested_at);
+const check = state.checkWrite;
+if (check && state.awaiting && samePortalPartnerSnapshot(check.submitted,baseline)) {
+    // The server already has this submission. Retire only its exact file.
+    if (snapshot.file && snapshot.file === check.file) {
+        state.file = null;restorePortalPartnerFileInput(null);
+        state.photoTasks?.delete(check.file);
+        document.getElementById('ptLogoUrl').value = value('logo_url');
+    }
+    state.checkWrite = null;
+} else if (check && !writePendingAtRead && !check.pending) {
+    state.checkWrite = null;
+}
 state.status = data?.member_eligible === false ? '정조합원 상태가 아니어서 홈페이지에 노출되지 않습니다.'
     : requested ? '수정 승인 대기 중 (수정 가능)'
     : data?.status === 'pending' ? '최초 공개 승인 대기 중 (수정 가능)' : data?.status === 'active' ? '승인됨 (수정 시 재심사)' : '';
@@ -15302,35 +15318,58 @@ if (!currentPortalPartnerRequest(request)) return;
 // p_target_member_id에 현재 보고 있는 프로필(curMem.member_id) 전달
 failureStage = 'rpc_call';
 attempted = true;
-const { data: result, error: rpcError } = await _supabase.rpc('request_partner_change', {
+const submitted = {values:[['ptName',name],['ptDesc',desc],['ptLink',link],['ptLogoUrl',logoUrl]],file:null};
+const check = {submitted,file:request.snapshot.file,pending:true};
+// Let the original request settle once. Release the page sooner than the
+// transport deadline without authorizing a second write on a stale read.
+const response = ERPWriteResult.send(() => _supabase.rpc('request_partner_change', {
 p_target_member_id: request.memberId,
 p_name: name,
 p_description: desc,
 p_link_url: link,
 p_logo_url: logoUrl
+}),60000).then(outcome=>{
+    check.pending = false;
+    if(outcome.state === 'acknowledged' && outcome.data?.success === true && request.state.owner === portalApplicationOwner())
+        void notifyPartnerRequestAdmins(request.memberId);
+    return outcome;
 });
-
-if(rpcError) throw rpcError;
-
-if(result.success) {
-notifyPartnerRequestAdmins(request.memberId).catch((error) => {
-CoopSafeLog.warn("[partner-alert] admin telegram skipped:", error?.message || error);
-});
-if (currentPortalPartnerState(request.state)) {
-const state = request.state,current = portalPartnerSnapshot();
-const submitted = {values:[['ptName',name],['ptDesc',desc],['ptLink',link],['ptLogoUrl',logoUrl]],file:null};
+let timer,outcome;
+try { outcome = await Promise.race([response,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),15000);})]); }
+finally { clearTimeout(timer); }
+const state = request.state;
+if (!currentPortalPartnerState(state)) return;
+const accepted = () => {
+const current = portalPartnerSnapshot();
 state.baseline = submitted;state.loaded = true;state.awaiting = true;state.status = '공개 승인 대기 중 (수정 가능)';
 // Clear only the warning that preceded this request, not a newer photo choice.
 if ((state.fileChoiceRevision || 0) === request.fileChoiceRevision) state.fileError = '';
 if(samePortalPartnerSnapshot(current,request.snapshot)) {
 state.current = submitted;state.file = null;applyPortalPartnerSnapshot(submitted);
 state.photoTasks?.delete(request.snapshot.file);
+} else if (check.file && current.file === check.file) {
+    // Text can change while the original acknowledgement is delayed.
+    state.file=null;restorePortalPartnerFileInput(null);
+    state.photoTasks?.delete(check.file);
+    document.getElementById('ptLogoUrl').value=logoUrl;
 }
-retainPortalPartnerDraft();showModal(result.message);
+retainPortalPartnerDraft();
+};
+if (outcome?.state==='rejected' || outcome?.state==='not_sent') throw outcome.error || new Error('신청을 제출하지 못했습니다.');
+const result = outcome?.data;
+if (outcome?.state!=='acknowledged' || typeof result?.success!=='boolean') {
+    state.checkWrite=check;
+    if (!outcome) void response.then(async late=>{
+        if(late.state!=='acknowledged'||late.data?.success!==true) return;
+        if(state.pending) await state.pending;
+        if(!currentPortalPartnerState(state)||state.checkWrite!==check) return;
+        state.checkWrite=null;state.readError=false;
+        accepted();renderPortalPartnerState(state);
+    });
+    return;
 }
-} else {
-if(currentPortalPartnerState(request.state)) showModal('오류: ' + result.message);
-}
+if (result.success) { accepted();showModal(result.message); }
+else showModal('오류: ' + result.message);
 
 } catch (e) {
 CoopSafeLog.error("[membermanage] operation failed", e);
