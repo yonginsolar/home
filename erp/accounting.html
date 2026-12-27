@@ -1561,7 +1561,7 @@ function toggleLabor(target) {
         <button class="btn btn-secondary" data-bs-dismiss="modal">닫기</button>
         <button class="btn btn-outline-success" data-accounting-report-output onclick="downloadClosingCsv()">⬇ CSV</button>
         <button class="btn btn-outline-primary" data-accounting-report-output onclick="printAllReports()">🖨️ 전체 인쇄</button>
-        <button class="btn btn-primary" onclick="realPrint()">🖨️ 인쇄</button>
+        <button class="btn btn-primary" data-accounting-report-output onclick="realPrint()">🖨️ 인쇄</button>
       </div>
     </div>
   </div>
@@ -13785,7 +13785,6 @@ body{padding:0;font-family:'Malgun Gothic',serif;font-size:11pt;line-height:1.55
 function printAllReports() {
     if (!lastReportParts) return showAlert("알림", "먼저 결산 보고서를 생성하세요.");
     const { headerHtml, bsHtml, plHtml, surplusHtml, taxHtml } = lastReportParts;
-    const w = window.open();
     const fullHtml = `
         <div class="rpt-title">재무제표 및 조정명세서</div>
         ${headerHtml}
@@ -13800,18 +13799,24 @@ function printAllReports() {
         <div class="rpt-title">이익잉여금처분계산서</div>
         ${surplusHtml}
     `;
-    w.document.write(`<html><head><title>결산보고서</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"><style>${CLOSING_REPORT_PRINT_CSS}</style></head><body>${fullHtml}</body></html>`);
-    w.document.close();
-    setTimeout(() => { w.focus(); w.print(); w.close(); }, 500);
+    printClosingReportWindow(fullHtml);
 }
 
 function realPrint() {
+    if (!lastReportParts) return showAlert("알림", "먼저 결산 보고서를 생성하세요.");
     const printable = document.getElementById('reportContent').cloneNode(true);
-    printable.querySelectorAll('.tax-proof-details').forEach(node => node.remove());
+    // Keep the selected statement even if the print window's stylesheet is delayed.
+    printable.querySelectorAll('.tax-proof-details, #rptTab, .tab-pane:not(.active)').forEach(node => node.remove());
+    printable.querySelector('.tab-pane.active')?.classList.remove('fade');
+    printClosingReportWindow(printable.innerHTML);
+}
+
+function printClosingReportWindow(html) {
     const w = window.open();
-    w.document.write(`<html><head><title>결산보고서</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"><style>${CLOSING_REPORT_PRINT_CSS}</style></head><body>${printable.innerHTML}</body></html>`);
+    if (!w || w.closed) return showAlert("인쇄 창을 열 수 없습니다. 팝업을 허용한 뒤 다시 시도해 주세요.");
+    w.document.write(`<html><head><title>결산보고서</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"><style>${CLOSING_REPORT_PRINT_CSS}</style></head><body>${html}</body></html>`);
     w.document.close();
-    setTimeout(() => { w.focus(); w.print(); w.close(); }, 500);
+    setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 500);
 }
 
 function renderInsurancePendingSummary(prepaid, payable) {
