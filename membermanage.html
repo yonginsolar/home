@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.344
+Version: v1.0.345
+Change: 2026-12-27 - 선거별 현재 회차 기준으로 참여 상태·투표율·배지 표시, 선거구·참여 기록 조회 실패 구분.
 Change: 2026-12-27 - 감자 한도 재조회 중 입력 보존 및 재시도 상태 갱신, 탈퇴 사유와 재가입 약정금 제출 전 확인.
 Change: 2026-12-27 - 이메일 찾기 중복 조회 방지 및 빈 결과와 조회 장애 구분.
 Change: 2026-12-27 - 단체·미성년 조합원의 관리자 검색 복구 및 연결 대상 조회 실패 구분.
@@ -54,7 +55,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.343 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.345 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -8043,17 +8044,22 @@ return phase === 'OPEN' && !row?.is_submitted;
 });
 }
 
-async function fetchElectionTurnoutStats(electionId) {
+function portalElectionRound(election) {
+const round = Number(election?.current_round ?? 1);
+return Number.isInteger(round) && round > 0 ? round : null;
+}
+
+async function fetchElectionTurnoutStats(electionId, round) {
 if (!electionId) return null;
 try {
 const [totalRes, votedRes] = await Promise.all([
 scopeMemberTenant(_supabase.from('election_voters').select('*', { count: 'exact', head: true })).eq('election_id', electionId),
-scopeMemberTenant(_supabase.from('vote_logs').select('*', { count: 'exact', head: true })).eq('election_id', electionId)
+scopeMemberTenant(_supabase.from('vote_logs').select('*', { count: 'exact', head: true })).eq('election_id', electionId).eq('round', round)
 ]);
 if (totalRes.error || votedRes.error) return null;
-const total = Number(totalRes.count || 0);
-const voted = Number(votedRes.count || 0);
-const percent = total > 0 ? ((voted / total) * 100).toFixed(1) : '0.0';
+const total = totalRes.count, voted = votedRes.count;
+if (!Number.isInteger(total) || !Number.isInteger(voted) || total < 1 || voted < 0 || voted > total) return null;
+const percent = ((voted / total) * 100).toFixed(1);
 return { total, voted, percent };
 } catch (e) {
 return null;
@@ -8122,7 +8128,9 @@ scopeMemberTenant(_supabase
 .in('district_id', uniqueDistrictIds)
 ]);
 
-if (distRes.error || candRes.error) return null;
+if (distRes.error || candRes.error || !Array.isArray(distRes.data) || !Array.isArray(candRes.data)) return null;
+const found = new Set(distRes.data.map(row => row.id));
+if (!uniqueDistrictIds.every(id => found.has(id))) return null;
 
 const candidateCountMap = new Map();
 (candRes.data || []).forEach((row) => {
@@ -8155,8 +8163,8 @@ return null;
 }
 }
 
-async function getMyVoteProgress(memberUuid, electionId) {
-if (!memberUuid || !electionId) return null;
+async function getMyVoteProgress(memberUuid, electionId, round) {
+if (!memberUuid || !electionId || !round) return null;
 try {
 const { data: assigned, error: assErr } = await scopeMemberTenant(_supabase
 .from('election_voters')
@@ -8164,13 +8172,12 @@ const { data: assigned, error: assErr } = await scopeMemberTenant(_supabase
 .eq('member_uuid', memberUuid)
 .eq('election_id', electionId);
 
-if (assErr || !assigned || assigned.length === 0) return { eligible: false, assigned: 0, voted: 0, pending: 0 };
+if (assErr || !Array.isArray(assigned) || assigned.some(row => !row?.district_id)) return null;
+if (assigned.length === 0) return { eligible: false, assigned: 0, voted: 0, pending: 0 };
 
 const districtIds = Array.from(new Set(
 assigned.map(row => row.district_id).filter(Boolean)
 ));
-if (districtIds.length === 0) return { eligible: false, assigned: 0, voted: 0, pending: 0 };
-
 const districtSummary = await getElectionDistrictActionSummary(electionId, districtIds);
 if (!districtSummary) return null;
 
@@ -8193,9 +8200,10 @@ const { data: votedRows, error: votedErr } = await scopeMemberTenant(_supabase
 .select('district_id'))
 .eq('member_uuid', memberUuid)
 .eq('election_id', electionId)
+.eq('round', round)
 .in('district_id', actionableDistrictIds);
 
-if (votedErr) return null;
+if (votedErr || !Array.isArray(votedRows)) return null;
 
 const votedSet = new Set((votedRows || []).map(row => row.district_id).filter(Boolean));
 const assignedCount = actionableDistrictIds.length;
@@ -8395,7 +8403,7 @@ const targetStatuses = ['NOMINATION', 'READY', 'OPEN', 'PAUSED', 'CLOSED', 'PUBL
 const [electionResult, pollResult] = await Promise.allSettled([
 scopeMemberTenant(_supabase
 .rpc('list_timed_elections', {}, !isPrivileged && memberUuid ? {count:'exact'} : {})
-.select('id, title, status, candidacy_start_at, candidacy_end_at, vote_start_at, vote_end_at, actual_closed_at, start_at, end_at, created_at'))
+.select('id, title, status, current_round, candidacy_start_at, candidacy_end_at, vote_start_at, vote_end_at, actual_closed_at, start_at, end_at, created_at'))
 .in('status', targetStatuses),
 listMemberPreferencePolls(memberUuid)
 ]);
@@ -8457,12 +8465,25 @@ buttonType: 'primary'
 return;
 }
 
+const showProgressFailure = (url, pendingPoll = false, electionTitle = '') => {
+setVoteQuickCardContent({
+  electionTitle,
+  stageText: '조회 실패',
+  descText: '내 선거 참여 현황을 불러오지 못했습니다.',
+  buttonLabel: url === portalUrl ? '포털 열기' : '투표 현황 보기',
+  actionUrl: url
+});
+setQuickCardVisible(voteCard, true);
+setQuickCardTodoState(voteCard, voteBadge, pendingPoll);
+};
+
 if (visibleElections.length > 0 && visiblePreferencePolls.length > 0) {
 const primaryElection = pickPrimaryElection(visibleElections);
 const primaryPoll = pickPrimaryPreferencePoll(visiblePreferencePolls);
 const hasPendingVote = (!isPrivileged && memberUuid) ? await hasPendingVoteTasks(memberUuid, openRows) : false;
 if (!currentProfileLoad()) return;
 const hasPendingPoll = !isPrivileged && hasPendingPreferencePollTasks(visiblePreferencePolls);
+if (hasPendingVote === null) return showProgressFailure(portalUrl, hasPendingPoll);
 const metaLines = [`선거 ${visibleElections.length}건`, `선호도 투표 ${visiblePreferencePolls.length}건`];
 if (primaryElection?.title) metaLines.push(`대표 선거: ${primaryElection.title}`);
 if (primaryPoll?.title) metaLines.push(`대표 투표: ${primaryPoll.title}`);
@@ -8571,13 +8592,16 @@ const voteActionUrl = isMultiElection ? listUrl : singleElectionUrl;
 // For one open election the badge and the card use exactly the same
 // assignment, district and vote-log data. Keep multi-election checks separate.
 const singleOpen = !isMultiElection && phase === 'OPEN';
-const myProgress = singleOpen ? await getMyVoteProgress(memberUuid, electionId) : null;
+const round = portalElectionRound(targetElection);
+const myProgress = singleOpen ? await getMyVoteProgress(memberUuid, electionId, round) : null;
 if (!currentProfileLoad()) return;
+if (singleOpen && !myProgress) return showProgressFailure(voteActionUrl, false, targetElection.title);
 if (!isPrivileged && memberUuid) {
 const hasPendingVote = singleOpen && openRows?.length === 1 && openRows[0].id === electionId
     ? !!(myProgress?.eligible && myProgress.pending > 0)
     : await hasPendingVoteTasks(memberUuid, openRows);
 if (!currentProfileLoad()) return;
+if (hasPendingVote === null) return showProgressFailure(portalUrl);
 setQuickCardTodoState(voteCard, voteBadge, hasPendingVote);
 } else {
 setQuickCardTodoState(voteCard, voteBadge, false);
@@ -8599,8 +8623,8 @@ setVoteQuickCardContent({
 return;
 }
 
-const turnout = singleOpen && (!myProgress || myProgress.actionableAssigned > 0)
-    ? await fetchElectionTurnoutStats(electionId) : null;
+const turnout = singleOpen && myProgress.actionableAssigned > 0
+    ? await fetchElectionTurnoutStats(electionId, round) : null;
 if (!currentProfileLoad()) return;
 setQuickCardVisible(voteCard, true);
 const metaLines = [];
@@ -8639,13 +8663,12 @@ return;
 }
 
 if (phase === 'OPEN') {
-const progressKnown = !!myProgress;
-const hasActionable = progressKnown ? (myProgress.actionableAssigned > 0) : true;
-const hasPending = progressKnown ? !!(myProgress.eligible && myProgress.pending > 0) : true;
+const hasActionable = myProgress.actionableAssigned > 0;
+const hasPending = myProgress.eligible && myProgress.pending > 0;
 if (hasActionable && turnout) metaLines.push(`투표율 ${turnout.percent}% (${turnout.voted}/${turnout.total}명)`);
-if (progressKnown && myProgress.eligible) {
+if (myProgress.eligible) {
 metaLines.push(`내 상태: ${hasPending ? '미투표' : '투표 완료'} (${myProgress.voted}/${myProgress.assigned})`);
-} else if (progressKnown && !hasActionable) {
+} else if (!hasActionable) {
 if (myProgress.uncontestedCount > 0 || myProgress.noCandidateCount > 0) {
 metaLines.push(`내 선거구: 무투표 ${myProgress.uncontestedCount || 0}개 / 후보 미등록 ${myProgress.noCandidateCount || 0}개`);
 } else {
@@ -8658,7 +8681,7 @@ else metaLines.push(`투표 마감: ${formatMemberKstDateTime(voteEnd)}`);
 }
 const openDesc = hasActionable
 ? '투표가 진행 중입니다.'
-: '내 선거구는 무투표/후보미등록으로 별도 투표가 필요하지 않습니다.';
+: myProgress.totalAssigned ? '내 선거구는 무투표/후보미등록으로 별도 투표가 필요하지 않습니다.' : '배정된 선거구가 없습니다.';
 setVoteQuickCardContent({
   electionTitle: targetElection.title || '',
   stageText: buildPhaseBadgeText(phase),
@@ -9028,13 +9051,14 @@ async function hasPendingVoteTasks(memberUuid, openRows = null) {
 
         const { data: openElections, error: openErr } = openRows !== null ? { data: openRows } : await scopeMemberTenant(_supabase
             .rpc('list_timed_elections')
-            .select('id'))
+            .select('id, current_round'))
             .eq('status', 'OPEN');
 
-        if (openErr || !openElections || openElections.length === 0) return false;
-
-        const openElectionIds = openElections.map(row => row.id).filter(Boolean);
-        if (openElectionIds.length === 0) return false;
+        if (openErr || !Array.isArray(openElections)) return null;
+        if (openElections.length === 0) return false;
+        const rounds = new Map(openElections.map(row => [row.id, portalElectionRound(row)]));
+        if (openElections.some(row => !row.id || !rounds.get(row.id))) return null;
+        const openElectionIds = Array.from(rounds.keys());
 
         const { data: assigned, error: assErr } = await scopeMemberTenant(_supabase
             .from('election_voters')
@@ -9042,7 +9066,8 @@ async function hasPendingVoteTasks(memberUuid, openRows = null) {
             .eq('member_uuid', memberUuid)
             .in('election_id', openElectionIds);
 
-        if (assErr || !assigned || assigned.length === 0) return false;
+        if (assErr || !Array.isArray(assigned) || assigned.some(row => !row?.district_id || !rounds.has(row.election_id))) return null;
+        if (assigned.length === 0) return false;
 
         const assignedMap = new Map();
         assigned.forEach((row) => {
@@ -9055,17 +9080,18 @@ async function hasPendingVoteTasks(memberUuid, openRows = null) {
         if (assignedMap.size === 0) return false;
 
         const pendingKeys = new Set();
+        let incomplete = false;
         for (const [electionId, districtSet] of assignedMap.entries()) {
             const districtIds = Array.from(districtSet);
             const districtSummary = await getElectionDistrictActionSummary(electionId, districtIds);
-            if (!districtSummary) continue;
+            if (!districtSummary) { incomplete = true; continue; }
             districtIds.forEach((districtId) => {
                 if (districtSummary.actionableSet.has(districtId)) {
                     pendingKeys.add(`${electionId}::${districtId}`);
                 }
             });
         }
-        if (pendingKeys.size === 0) return false;
+        if (pendingKeys.size === 0) return incomplete ? null : false;
 
         const actionableDistrictIds = Array.from(new Set(
             Array.from(pendingKeys).map((key) => key.split('::')[1]).filter(Boolean)
@@ -9074,21 +9100,22 @@ async function hasPendingVoteTasks(memberUuid, openRows = null) {
 
         const { data: voted, error: votedErr } = await scopeMemberTenant(_supabase
             .from('vote_logs')
-            .select('election_id, district_id'))
+            .select('election_id, district_id, round'))
             .eq('member_uuid', memberUuid)
             .in('election_id', openElectionIds)
+            .in('round', Array.from(new Set(rounds.values())))
             .in('district_id', actionableDistrictIds);
 
-        if (votedErr) return false;
+        if (votedErr || !Array.isArray(voted)) return null;
 
-        (voted || []).forEach(row => {
-            if (!row.election_id || !row.district_id) return;
+        voted.forEach(row => {
+            if (Number(row.round) !== rounds.get(row.election_id)) return;
             pendingKeys.delete(`${row.election_id}::${row.district_id}`);
         });
 
-        return pendingKeys.size > 0;
+        return pendingKeys.size > 0 ? true : incomplete ? null : false;
     } catch (e) {
-        return false;
+        return null;
     }
 }
 

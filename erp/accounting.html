@@ -1760,7 +1760,14 @@ let accBudgetAsset, accountingSector='energy';
 const accBudgetConfig={
  projects:()=>accountingSector!=='energy',
  editProjects:()=>canPerform('accounting.edit'),
- resetProjects(){ if(accountingEntryInputs)accountingEntryInputs.projectsReady=false; },
+ resetProjects(){
+   if(!accountingEntryInputs)return;
+   // Invalidate a pending read too. Don't leave obsolete project names available for a draft.
+   accountingEntryInputs={...accountingEntryInputs,projectsReady:false,pending:null};
+   const sel=document.getElementById('projectSelect'), previous=sel.selectedOptions[0]?.dataset.project;
+   sel.replaceChildren(new Option('본사','본사'));
+   if(previous)holdAccountingProject(sel,previous);
+ },
  id:()=>accountingDataAuthorized && (canPerform('accounting.view')||canPerform('accounting.edit')) ? accountingReadIdentity() : '',
  year:()=>getDashboardYear(),
  async read(name,args,write=false){
@@ -1844,7 +1851,7 @@ let accountingBusinessQuery='';
 function alignAccountingTabs(tab){
     if(!tab)return;
     const extra=accountMore.contains(tab);
-    document.getElementById('accMoreLabel').textContent=extra?tab.querySelector('span').textContent:'보조 · 결산 업무';
+    document.getElementById('accMoreLabel').textContent=extra?(tab.querySelector('span')?.textContent||tab.getAttribute('aria-label')||tab.textContent):'보조 · 결산 업무';
     accountMore.classList.toggle('has-selection',extra);
     if(accountMore.open&&accountMore.contains(document.activeElement))accountMore.querySelector('summary').focus({preventScroll:true});
     accountMore.open=false;
@@ -2975,7 +2982,9 @@ window.onload = async function() {
     accountingSector=accountingRuntimeGate.runtime.sector||'energy';
     const pnlTitle=accBudgetConfig.projects()?'사업별 손익':'발전소별 손익';
     const pnlTab=document.querySelector('[data-bs-target="#tabPlantPnl"]');
-    pnlTab.textContent=pnlTitle;
+    pnlTab.querySelector('span').textContent=pnlTitle;
+    document.getElementById('accountingGroup-statements').textContent=accBudgetConfig.projects()?'결산 · 사업 · 재무':'결산 · 발전소 · 재무';
+    document.querySelector('[aria-labelledby="assetPlantHeading"]').hidden=accBudgetConfig.projects();
     pnlTab.setAttribute('aria-label',pnlTitle);
     document.getElementById('tabPlantPnl').setAttribute('aria-label',pnlTitle);
     accountingFormalName = String(accountingRuntimeGate.runtime.coop_name || '');
@@ -3191,7 +3200,7 @@ let registryLoad;
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_module_v1.js?v=cf-d7a261f8e57073292cf9838e6e6ac498';js.integrity='sha384-QBtqrkoLhQE9lxmP4eDqIEbZGBqIGdRoxLRwK1bGP/y/RZbUu9HUQ/zPKdQlj+i/';js.crossOrigin='anonymous';
+   js.src='instructor_module_v2.js?v=cf-50829861bbd0acb9e801274944550dc9';js.integrity='sha384-QJN6+gNFdn5zPz95d7cJT3+vFEZug7pX3A6vFIhTx35bBI0K/UDLMAy6i90ByHNH';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
@@ -8138,7 +8147,19 @@ function buildCounterOptionsHtml() {
 
 // 2. 데이터 로드 함수들
 
-// 현재 조합에 등록된 발전소만 회계 구분으로 표시합니다.
+function holdAccountingProject(sel,id){
+    const placeholder=new Option('사업 다시 선택','');
+    placeholder.dataset.project=id;
+    placeholder.disabled=true;
+    sel.prepend(placeholder);
+    placeholder.selected=true;
+}
+function accountingProjectSelected(){
+    if(document.getElementById('projectSelect').value)return true;
+    showAlert('회계 구분','수입·지출 입력에서 프로젝트를 다시 선택하세요.');
+    return false;
+}
+// Preserve a draft's project by ID, never by a matching name from a different record.
 async function loadProjects(coopId) {
     const sel = document.getElementById("projectSelect");
     if (!sel) return;
@@ -8155,7 +8176,8 @@ async function loadProjects(coopId) {
     const retry=document.getElementById('projectReadRetry');
     retry.textContent=generic?'사업 목록 다시 조회':'발전소 다시 조회';
     retry.hidden=true;
-    const current=()=>!!owner&&owner===accountingReadIdentity()&&accountingDataAuthorized;
+    const entry=accountingEntryInputs;
+    const current=()=>entry===accountingEntryInputs&&!!owner&&owner===accountingReadIdentity()&&accountingDataAuthorized;
     const { data, error } = await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.initialRead(()=>generic?
         _supabase.rpc('erp_projects_list',{p_active_only:true}):_supabase
         .from('site_power_plants')
@@ -8165,13 +8187,14 @@ async function loadProjects(coopId) {
         .order('name', { ascending: true }),signal,current)).catch(error=>({error}));
     if(!current())return false;
 
-    if (error) {
+    if (error||!Array.isArray(data)) {
         retry.hidden=false;
         retry.onclick=()=>{if(current())void ensureAccountingEntryInputs(normalizedCoopId);};
         return false;
     }
 
     const previousValue=String(sel.value||'').trim();
+    const previousProject=generic&&sel.selectedOptions[0]?.dataset.project;
     const options=[new Option('본사','본사')];
     const registeredNames = new Set(['본사']);
     (Array.isArray(data) ? data : []).forEach((plant) => {
@@ -8182,6 +8205,12 @@ async function loadProjects(coopId) {
     });
 
     sel.replaceChildren(...options);
+    if(previousProject){
+        const selected=options.find(o=>o.dataset.project===previousProject);
+        if(selected)selected.selected=true;
+        else holdAccountingProject(sel,previousProject);
+        return true;
+    }
     const canRestorePrevious = registeredNames.has(previousValue);
     sel.value = canRestorePrevious ? previousValue : "본사";
     return true;
@@ -9011,7 +9040,8 @@ async function submitCardCashback() {
     if (normalizeCardManageTypeValue(selectedCard?.card_type) !== 'check_card') return showAlert('오류', '체크카드만 캐시백으로 등록할 수 있습니다.');
     if (!incomeAccount.item || !incomeAccount.type) return showAlert('오류', '수익 계정을 확인하세요.');
 
-    const project = document.getElementById('projectSelect')?.value || '본사';
+    if(!accountingProjectSelected())return;
+    const project = document.getElementById('projectSelect').value;
 
     const context = beginAccountingCardSave('cardCashbackModal'); if (!context) return;
     let message='';
@@ -10163,6 +10193,7 @@ function submitReceivableInput() {
 function submitAccountingVendorIntake(kind) {
     const scope=accountingLedgerScope(kind);
     if(!accountingReadScopeCurrent(scope))return;
+    if(!accountingProjectSelected())return;
     const prepay=kind==='prepay_in',group=prepay?'prepay':'receivable',pane=group+'InPane';
     const field=id=>document.getElementById(id),node=field(pane);
     const draftNodes=[...accountingEntryFields(node),field(group+'VendorSelect'),field(group+'VendorInput'),field('projectSelect')].filter(Boolean);
@@ -10210,6 +10241,7 @@ async function submitReceivableCollection() {
     return submitAccountingVendorSettlement('receivable',scope,payload);
 }
 function submitAccountingVendorSettlement(kind,scope,payload) {
+    if(!accountingProjectSelected())return;
     const prepay=kind==='prepay',pane=prepay?'prepayOutPane':'receivableOutPane';
     const completed=captureAccountingBalanceWrite(pane);
     const field=id=>document.getElementById(id),snapshot=()=>{
@@ -10354,6 +10386,7 @@ function buildAccountingInterestEntry(ctx) {
 }
 
 function readAccountingEntryForm() {
+    if(!accountingProjectSelected())return null;
     const item = document.getElementById("hiddenItem").value;
     if(!item) return showAlert("오류", "계정과목을 선택하세요.");
 
@@ -11574,9 +11607,9 @@ function confirmSync(type) {
             if(!current())return;
             if(expenseCandidates.length&&!accountingEntryInputs?.projectsReady){
                 await ensureAccountingEntryInputs(paymentScope.owner.coop_id);if(!current())return;
-                if(!accountingEntryInputs?.projectsReady)return notify("회계 구분","발전소 목록을 확인하지 못했습니다. 다시 확인하세요.");
+                if(!accountingEntryInputs?.projectsReady)return notify("회계 구분",accBudgetConfig.projects()?"사업 목록을 확인하지 못했습니다. 다시 확인하세요.":"발전소 목록을 확인하지 못했습니다. 다시 확인하세요.");
             }
-            const projects=Array.from(document.getElementById('projectSelect').options,o=>({name:o.value,site:o.dataset.site||null}));
+            const projects=Array.from(document.getElementById('projectSelect').options).filter(o=>!o.disabled&&o.value).map(o=>({name:o.value,site:o.dataset.site||null}));
             const expensePayments = await window.CoopPaymentDates.collect(expenseCandidates, today, {projects,cards:cardData,owner:paymentScope.identity,
                 hint:showAccBudget,
                 executionEnabled:!window.ExpoRuntimeBridge});
@@ -13875,6 +13908,7 @@ function refreshInsurancePendingSummary() {
 async function runInsurancePendingSettlement() {
     const scope=accountingLedgerScope('insurance');
     if(!accountingReadScopeCurrent(scope))return;
+    if(!accountingProjectSelected())return;
     const field=id=>document.getElementById(id)?.value||'';
     const date=field('dateField'),project=field('projectSelect')||'본사';
     return withAccountingLedgerActions('insurance',scope,ui=>ui.start('insurance',scope,null,null,async()=>{
