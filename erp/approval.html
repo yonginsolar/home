@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.235 | 첫 임시저장 뒤 지출 항목 수정·재조회 유지 -->
+<!-- Version: v1.2.236 | 결재 이력 업무연락·회람 필터와 상태 표시 일치 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.235 | approval.html');</script>
+  <script>console.log('[Version] v1.2.236 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -2477,7 +2477,7 @@ const APPROVAL_DOC_RULE_OPTION_CATALOG = Object.freeze({
 });
 const HISTORY_STATUS_GROUPS = Object.freeze({
     PENDING: ['진행중', '가승인', '증빙확인중', '실물결재대기'],
-    DONE: ['완료', '실물결재완료'],
+    DONE: ['완료', '실물결재완료', '회람'],
     REJECTED: ['반려'],
     CANCELED: ['결재취소']
 });
@@ -22550,7 +22550,6 @@ async function loadHistoryList(options = {}) {
 function mapHistoryStatusGroup(status) {
     const safeStatus = String(status || '').trim();
     if (!safeStatus) return 'PENDING';
-    if (safeStatus==='회람') return 'DONE';
     if (HISTORY_STATUS_GROUPS.PENDING.includes(safeStatus)) return 'PENDING';
     if (HISTORY_STATUS_GROUPS.DONE.includes(safeStatus)) return 'DONE';
     if (HISTORY_STATUS_GROUPS.REJECTED.includes(safeStatus)) return 'REJECTED';
@@ -22693,11 +22692,10 @@ function onHistoryAdvancedFilterChange() {
     const docTypeEl = document.getElementById('historyDocTypeFilter');
     const periodEl = document.getElementById('historyPeriodFilter');
     const processEl = document.getElementById('historyProcessFilter');
-    const allowedDocType = ['ALL', 'GENERAL_PROPOSAL', 'BUSINESS_TRIP', 'EXPENSE', 'LEAVE', 'ATTENDANCE', 'NOTICE'];
     const allowedPeriod = ['ALL', 'D7', 'D30', 'THIS_MONTH', 'THIS_YEAR'];
     const allowedProcess = ['ALL', 'ELECTRONIC', 'PHYSICAL'];
 
-    historyDocTypeFilter = allowedDocType.includes(String(docTypeEl?.value || '')) ? String(docTypeEl.value) : 'ALL';
+    historyDocTypeFilter = docTypeEl?.value || 'ALL';
     historyPeriodFilter = allowedPeriod.includes(String(periodEl?.value || '')) ? String(periodEl.value) : 'ALL';
     historyProcessFilter = allowedProcess.includes(String(processEl?.value || '')) ? String(processEl.value) : 'ALL';
     renderFilteredHistoryList();
