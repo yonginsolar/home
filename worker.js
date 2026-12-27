@@ -166,6 +166,7 @@ const COOPCO_ASSETS=new Set([
   '/coopco/coopco_app_v29.js','/coopco/coopco_app_v30.js','/shared/number_input.js',
   '/coopco/icon-192.png','/coopco/icon-512.png','/coopco/sw.js',
   COOPCO_SDK,
+  '/coopco/external_upload_v2.js',
   '/coopco/external_upload.js','/coopco/external_upload.css','/coopco/external_workbook.js',
   '/coopco/external_member.js','/shared/vendor/xlsx-0.20.3.full.min.js','/erp/number_input.js',
 ]);

@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.279 | 재무제표 분석 포함·제외 결과 유지 -->
+<!-- Version: v1.0.280 | 미수 계정·세무 기한·반환 잔액 동기화 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,14 +201,14 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.279 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.280 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo_v2.js?v=cf-05744b6c76d81753e8e29a77bf7420ce" integrity="sha384-WJuXMl6CUekJzlUl3lMjDa2g0ejgjq/QyMS/SEHU3y+3N5jU7PeAFydrFKPPGecM" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_withholding_payment_v2.js?v=cf-5969604f433e5c82a444b2ffce8c43ff" integrity="sha384-20FT3b8FVSimT8od6O6Ns9WtrFl4sQo/JB2wMuLbFOg/592eQNLiA7whfj+rS3at" crossorigin="anonymous"></script>
+  <script src="workflow_assets_withholding_payment_v3.js?v=cf-67baf616975863716e5225d203c92f44" integrity="sha384-7woB7S7Qcvx9y4CwIlz59gC6hfBYWiItDztV6qSO5Iy4lj39h7pm7Cr3GRclR/gd" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -9950,7 +9950,7 @@ function buildReceivableCache(data) {
             const incomeTag = extractTagValue(desc, '수익-');
             if (vendorTag && incomeTag) {
                 incomeMap[normalizeVendorName(vendorTag)] = {
-                    account: normalizeVendorName(incomeTag.replace(/\s+/g, '')),
+                    account: normalizeVendorName(incomeTag),
                     type: typeCompact
                 };
             }
@@ -14016,7 +14016,7 @@ function fetchLiabilitySum() {
   </div>
  </div>
 </div>
-<script src="accounting_money_module.js?v=cf-37fd4591b6d34288318bf860ea9eac59" integrity="sha384-OdGJ5vZZXxxvVlcrHQa0fzpNFI71p9QocuG3TswH97LGMtDfsEWQ6+/mkWQXZDF2" crossorigin="anonymous"></script>
+<script src="accounting_money_module_v1_1_4.js?v=cf-24265887357601e1fbcbaa687c830921" integrity="sha384-jA3t3DsYbdq2Lj2i/yePV00FIBnuJw9vxWR2fRuqO0M0MPAU7sqSQKeeDZ5W80PS" crossorigin="anonymous"></script>
 <script src="/erp/accounting_history_v1_1.js?v=cf-9b9bbf83c7b9d8a1d00717f30dc888c1" integrity="sha384-p/o9aGos6Y9//+SZv7MiTBFkiRqccjRcXHUAWqRzdUUevxV8e51LUx9hben/3+We" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 </body>

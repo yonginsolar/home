@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.340
+Version: v1.0.341
+Change: 2026-12-27 - 게시글 상세 확인 시 삭제·수정된 목록 동기화, 명예의 전당 중복 조회 및 긴 이름 표시 정리.
 Change: 2026-12-27 - 문서함 전체 목록을 불러온 뒤 확인한 게시 시각까지 알림 갱신.
 Change: 2026-12-27 - 배지의 진행액·달성 표시와 미집계 구분 및 조회 실패 재시도.
 Change: 2026-12-27 - 추천 코드 교체·만료 시 이전 코드 표시와 복사 정리.
@@ -50,7 +51,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.340 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.341 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -1341,7 +1342,8 @@ margin-top: 12px;
 }
 .hof-row {
 display: grid;
-grid-template-columns: 56px 1fr auto;
+grid-template-columns: 56px minmax(0, 1fr) auto;
+overflow-wrap: anywhere;
 align-items: center;
 gap: 10px;
 padding: 10px 12px;
@@ -7291,7 +7293,7 @@ hallOfFameState.controller = null;
 function switchHallOfFameTab(view) {
 if (!hallOfFameState.pilotAllowed) return;
 const nextView = view === HOF_VIEW.GAME ? HOF_VIEW.GAME : HOF_VIEW.QUIZ;
-if (nextView === hallOfFameState.view && hallOfFameState.isLoading) return;
+if (nextView === hallOfFameState.view) return;
 void loadHallOfFame(nextView);
 }
 
@@ -13447,6 +13449,32 @@ throw new Error('BOARD_CURSOR_INVALID');
 return { createdAt, id };
 }
 
+function portalBoardPreview(post) {
+return String(post.content || '').replace(/<[^>]*>?/gm, '');
+}
+
+// Keep the page cursor and any pending load-more or retry control intact.
+function syncPortalBoardPost(request, post) {
+const state = portalBoardListState;
+if (request.owner !== state.owner || request.category !== state.category || request.owner !== getPortalBoardOwner()) return;
+const index = state.rows.findIndex(row => String(row.id) === request.id);
+if (index < 0) return;
+const card = [...document.querySelectorAll('#boardList [data-board-post-id]')].find(el => el.dataset.boardPostId === request.id);
+if (post) {
+    state.rows[index] = post;
+    if (card) {
+        card.querySelector('.fw-bold').textContent = post.title || '';
+        card.querySelector('.text-secondary').textContent = portalBoardPreview(post);
+    }
+    return;
+}
+state.rows.splice(index, 1);
+if (!card) return;
+request.trigger = card.nextElementSibling?.closest('[data-board-post-id]') || card.previousElementSibling || document.querySelector('#boardListStatus button');
+card.remove();
+if (!state.rows.length && !state.hasMore) renderPortalBoardPosts([], false);
+}
+
 function renderPortalBoardPosts(posts, hasMore, continuing = false) {
 const listArea = document.getElementById('boardList');
 const previousMore = listArea.querySelector('button[onclick="loadMoreBoard()"],button[data-board-more-retry]');
@@ -13460,9 +13488,7 @@ let html = '';
 posts.forEach(p => {
 const date = formatMemberKstDate(p.created_at);
     // HTML 태그 제거 + 이스케이프 (보안)
-    const rawContent = p.content || '';
-    const strippedContent = rawContent.replace(/<[^>]*>?/gm, '');
-    const safeContent = escapeHtml(strippedContent);
+    const safeContent = escapeHtml(portalBoardPreview(p));
     const safeTitle = escapeHtml(p.title || '');
     const safeCategory = escapeJsString(currentBoardCat || '');
 
@@ -13532,7 +13558,8 @@ else query = query.or(`created_at.lt."${cursor.createdAt}",and(created_at.eq."${
 const { data, error } = await query.range(0, 20).abortSignal(request.controller.signal);
 if (!current()) return;
 if (error) throw error;
-const page = Array.isArray(data) ? data : [];
+if (!Array.isArray(data)) throw new Error('BOARD_LIST_INVALID');
+const page = data;
 const pageRows = page.slice(0, 20);
 const nextCursor = pageRows.length ? getPortalBoardCursor(pageRows[pageRows.length - 1]) : cursor;
 const rows = more ? state.rows.slice() : [];
@@ -13857,9 +13884,16 @@ const tableName = (category === 'notice') ? 'coop_notices' : 'coop_boards';
 
 // 1. 조회
 const basePostQuery = _supabase.from(tableName).select('*');
-const { data: post, error } = await scopeMemberTenant(basePostQuery).eq('id', request.id).abortSignal(request.controller.signal).single();
+const { data, error } = await scopeMemberTenant(basePostQuery).eq('id', request.id).abortSignal(request.controller.signal);
 if (!window.PortalBoardDetail.current(request)) return false;
-if(error || !post) throw error || new Error('BOARD_POST_NOT_FOUND');
+if (error || !Array.isArray(data) || data.length > 1 || (data.length && String(data[0]?.id) !== request.id)) throw error || new Error('BOARD_POST_INVALID');
+const post = data[0];
+syncPortalBoardPost(request, post);
+if (!post) {
+    setText('viewTitle', '더 이상 볼 수 없는 글입니다.');
+    window.PortalBoardDetail.loaded(request);
+    return false;
+}
 
 // 2. 바인딩 (안전하게 ID 확인)
 setText('viewTitle', post.title);
