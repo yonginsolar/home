@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.48
-Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로 갱신.
+Version: v1.2.49
+Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제목을 목록에도 반영.
 -->
 <html lang="ko">
 <head>
@@ -31,7 +31,7 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>전자서명</title>
-    <script>console.log('[Version] v1.2.48 | minutes_sign.html');</script>
+    <script>console.log('[Version] v1.2.49 | minutes_sign.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
@@ -1585,6 +1585,31 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
             return signListUi={toolbar,status,retry,rows};
         }
 
+        function signListRow(minute,isSigned){
+            return {minute,signProgress:getDocumentSignProgress(minute,isSigned),modeLabel:minute.status==='OPEN'?'서명모드':'열람모드'};
+        }
+        function compareSignListRows(a,b){
+            const rank={pending:0,completed:1,readonly:2};
+            return rank[a.signProgress.className]-rank[b.signProgress.className]
+                || (Date.parse(b.minute.created_at)||0)-(Date.parse(a.minute.created_at)||0);
+        }
+        function syncMemberSignRow(id,doc){
+            const index=signListRows.findIndex(row=>row.minute.id===id);
+            if(index<0||!myAssignedMemberDocuments.has(id))return;
+            if(doc===null){
+                myAssignedMemberDocuments.delete(id);
+                signListRows.splice(index,1);
+            }else{
+                if(!doc?.member_person||doc.id!==id||doc.coop_id!==signListRows[index].minute.coop_id)return;
+                // Keep only the list projection, never the body or private attachments.
+                const {title,status,doc_type,requires_sign,created_at,coop_id,published_at,member_signed}=doc;
+                const minute={id,title,status,doc_type,requires_sign,created_at,coop_id,published_at,member_signed};
+                myAssignedMemberDocuments.set(id,minute);
+                signListRows[index]=signListRow(minute,member_signed===true);
+                signListRows.sort(compareSignListRows);
+            }
+            if(signListUi)renderSignList();
+        }
         function renderSignList(){
             const ui=ensureSignList();
             const allReady=signListState==='ready';
@@ -1679,12 +1704,8 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
                     const isSigned=myAssignedMemberDocuments.has(minute.id)
                         ? minute.member_signed===true
                         : myOfficialIds.length>0&&myOfficialIds.some(id=>signedMap.has(String(minute.id)+':'+String(id)));
-                    return {minute,signProgress:getDocumentSignProgress(minute,isSigned),modeLabel:minute.status==='OPEN'?'서명모드':'열람모드'};
-                }).sort((a,b)=>{
-                    const rank={pending:0,completed:1,readonly:2};
-                    return rank[a.signProgress.className]-rank[b.signProgress.className]
-                        || (Date.parse(b.minute.created_at)||0)-(Date.parse(a.minute.created_at)||0);
-                });
+                    return signListRow(minute,isSigned);
+                }).sort(compareSignListRows);
                 const failures=[legacy,member].filter(part=>part.status==='rejected');
                 signListState=failures.some(part=>part.reason?.code==='ERP_READ_TIMEOUT')?'delayed':failures.length?'error':'ready';
                 renderSignList();
@@ -1777,10 +1798,12 @@ Change: 서명 취소와 정정 뒤 목록·본문을 현재 서명 내역으로
             clearMinuteAttachments();
             clearSubmittedAuditPacket();
             try {
-                const { data: doc, error } = linkedDoc ? {data:linkedDoc} : myAssignedMemberDocuments.has(id)?
+                const readMember=!linkedDoc&&myAssignedMemberDocuments.has(id);
+                const { data: doc, error } = linkedDoc ? {data:linkedDoc} : readMember?
                     await memberPortal('sign_read',id):await MinutesService.getMinuteById(id);
                 if (!current()) return;
                 if (error) throw error;
+                if (readMember) syncMemberSignRow(id,doc);
                 if (!doc || String(doc.id) !== String(id)) {
                     showToast('문서를 찾을 수 없습니다.');
                     return;

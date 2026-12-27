@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.25 | 전사 일정 기념일·저장 중 입력 보호 -->
+<!-- Version: v1.1.26 | 근무·휴가 기준일 갱신 및 주소 검색 결과 보호 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.25 | mypage.html');</script>
+<script>console.log('[Version] v1.1.26 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -623,8 +623,15 @@ const loader=loaders[key];
 if(!loader) return Promise.resolve(false);
 const owner=getMypageDataOwner();
 const previous=mypageSectionLoads.get(key);
-if(previous?.owner===owner){if(previous.pending)return previous.pending;if(previous.loaded)return Promise.resolve(true);}
-const state={owner,loaded:false,pending:null};
+// Recheck date-dependent cards only on entry, using the same Seoul day as the ledger.
+const period=key==='overtime'?formatMypageKstMonth()
+    :key==='leave'||key==='contractHours'?formatMypageKstDate(new Date()):'';
+if(previous?.owner===owner&&previous.period===period){
+    if(previous.pending)return previous.pending;
+    if(previous.loaded)return Promise.resolve(true);
+}
+if(previous?.pending)previous.cancel?.();
+const state={owner,period,loaded:false,pending:null};
 const isCurrent=()=>mypageDataAuthorized&&owner===getMypageDataOwner()&&mypageSectionLoads.get(key)===state&&isMypageDataVisible()&&(key!=='contractHours'||!window.frameElement?.hidden)&&(key!=='salary'||isMypageSalaryTabCurrent());
 mypageSectionLoads.set(key,state);
 state.pending=Promise.resolve().then(()=>isCurrent()?(key==='contractHours'||key==='salary'?loader(isCurrent,cancel=>{state.cancel=cancel;}):loader(isCurrent)):false).then(result=>{
@@ -2151,18 +2158,33 @@ window.viewContract=function(){
 ErpWorkspaceResume.navigate('employment_contracts.html?self=1');
 }
 
-let mypagePostcodePending;
+let mypagePostcodePending,mypagePostcodeRequest=0;
+function discardMypagePostcode(){mypagePostcodeRequest++;}
+document.getElementById('tab-info-btn').addEventListener('hide.bs.tab',discardMypagePostcode);
+document.getElementById('myAddress').addEventListener('input',discardMypagePostcode);
+window.addEventListener('pagehide',discardMypagePostcode);
 async function openAddressSearch(){
-const version=mypageInfoVersion;
-const active=()=>version===mypageInfoVersion&&isMypageProfileEditing()&&!mypageInfoBusy&&!mypageInfoCheck&&isMypageDataVisible()&&document.getElementById('tabInfo').classList.contains('active');
+const owner=mypageEditorOwner(),version=mypageInfoVersion,request=++mypagePostcodeRequest;
+const input=document.getElementById('myAddress'),original=input.value;
+const active=()=>request===mypagePostcodeRequest&&!!owner&&owner===mypageEditorOwner()
+    &&version===mypageInfoVersion&&isMypageProfileEditing()&&!mypageInfoBusy&&!mypageInfoCheck
+    &&isMypageDataVisible()&&!window.frameElement?.hidden&&document.getElementById('tabInfo').classList.contains('active')
+    &&!input.readOnly&&!input.disabled&&input.value===original;
+if(!active())return;
 try{
 if(!window.daum?.Postcode){
 if(!mypagePostcodePending)mypagePostcodePending=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';script.onload=()=>window.daum?.Postcode?resolve():reject(new Error('POSTCODE_UNAVAILABLE'));script.onerror=()=>{script.remove();reject(new Error('POSTCODE_UNAVAILABLE'));};document.head.append(script);}).catch(error=>{mypagePostcodePending=null;throw error;});
 await mypagePostcodePending;
 }
-if(!isMypageDataVisible()||document.getElementById('btnSaveInfo').classList.contains('hidden'))return;
-new daum.Postcode({oncomplete:function(d){let a=d.userSelectedType==='R'?d.roadAddress:d.jibunAddress;if(d.buildingName)a+=' ('+d.buildingName+')';document.getElementById('myAddress').value=a;}}).open();
-}catch{if(isMypageDataVisible())showAlert('주소 검색을 불러오지 못했습니다. 다시 시도해 주세요.');}
+if(!active())return;
+new daum.Postcode({oncomplete(d){
+    if(!active())return;
+    const address=String((d.userSelectedType==='R'?d.roadAddress:d.jibunAddress)||'').trim();
+    if(!address)return;
+    input.value=address+(d.buildingName?' ('+d.buildingName+')':'');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+}}).open();
+}catch{if(active())showAlert('주소 검색을 불러오지 못했습니다. 다시 시도해 주세요.');}
 }
 async function loadPermissions(user) {
     const result = new Set();

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.16
-Change: 2026-12-13 - Freeze the confirmed ballot and recheck round participation on missing receipts.
+Version: v1.0.17
+Change: 2026-12-27 - Recheck the voting window on district changes and confirmation.
 -->
 <html lang="ko" data-election-ui="vote" data-election-role="member">
 <head>
@@ -10,7 +10,7 @@ Change: 2026-12-13 - Freeze the confirmed ballot and recheck round participation
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>조합원 투표소</title>
-    <script>console.log('[Version] v1.0.16 | vote.html');</script>
+    <script>console.log('[Version] v1.0.17 | vote.html');</script>
     <link rel="stylesheet" href="style.css">
    <style>
 /* =========================================
@@ -629,11 +629,18 @@ function safeUrl(value, options = {}) {
         ballotArea.appendChild(listDiv);
     }
 
+    function checkVotingWindow(election) {
+        if (isBallotOpen(election)) return true;
+        currentBallot = null;
+        selectedValue = null;
+        pendingBallots = [];
+        freezeBallot(false);
+        renderVoteEntryUnavailable('선택한 선거는 지금 투표할 수 없습니다.');
+        return false;
+    }
+
 async function loadElection(election) {
-        if (!isBallotOpen(election)) {
-            renderVoteEntryUnavailable('선택한 선거는 지금 투표할 수 없습니다.');
-            return;
-        }
+        if (!checkVotingWindow(election)) return;
         currentElection = election;
         document.title = String(election?.title || '조합원 투표소').trim() || '조합원 투표소';
         titleElem.innerText = election.title;
@@ -688,6 +695,7 @@ async function loadNextBallot() {
             return;
         }
 
+        if (!checkVotingWindow(currentElection)) return;
         currentBallot = pendingBallots[0];
         selectedValue = null;
 
@@ -744,6 +752,7 @@ async function loadNextBallot() {
             }
 
             const candidatePhotoMap = await withinDeadline(buildCandidatePhotoUrlMap(info.candidates || [])).catch(() => new Map());
+            if (!checkVotingWindow(currentElection)) return;
 
             info.candidates.forEach(cand => {
                 const card = document.createElement(info.isUncontested ? 'div' : 'button');
@@ -835,7 +844,7 @@ async function loadNextBallot() {
 
     // 제출 직후의 조회·다음 용지 표시 실패를 투표 실패로 처리하지 않는다.
     async function sendBallot(payload) {
-        if (sending) return;
+        if (sending || !checkVotingWindow(currentElection)) return;
         sending = true;
         voteBtn.innerText = '투표 처리 중…';
         try {
@@ -862,6 +871,7 @@ async function loadNextBallot() {
 
     voteBtn.addEventListener('click', () => {
         if (!currentBallot || !selectedValue || sending || ballotArea.inert || voteBtn.disabled) return;
+        if (!checkVotingWindow(currentElection)) return;
         const candidate = currentBallot.district.vote_type === 'CANDIDATE';
         const payload = {
             electionId: currentElection.id,

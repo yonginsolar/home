@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.281 | 카드 변경 충돌 보호·계정과목 추가 검사 통일 -->
+<!-- Version: v1.0.282 | 통장 금액 열 인식·전표 정정 반영·영수증 링크 정리 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,13 +201,13 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.281 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.282 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
-  <script src="accounting_journal_typo_v2.js?v=cf-05744b6c76d81753e8e29a77bf7420ce" integrity="sha384-WJuXMl6CUekJzlUl3lMjDa2g0ejgjq/QyMS/SEHU3y+3N5jU7PeAFydrFKPPGecM" crossorigin="anonymous" defer></script>
+  <script src="accounting_journal_typo_v3.js?v=cf-15310872e412a88e537891a9b1aa60f3" integrity="sha384-ltpv7ZRcKDetTWUUJ2KQHWeXl8FqpqOLKc/vSg58squHk009X+XmrdhQyBBGMztz" crossorigin="anonymous" defer></script>
   <script src="workflow_assets_withholding_payment_v3.js?v=cf-67baf616975863716e5225d203c92f44" integrity="sha384-7woB7S7Qcvx9y4CwIlz59gC6hfBYWiItDztV6qSO5Iy4lj39h7pm7Cr3GRclR/gd" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
@@ -12176,7 +12176,7 @@ function loadHistory(options = {}) {
 
 // As with the filing guide, share only requests for code, never users or business data.
 const accountingFeatureScripts = Object.freeze({
-    bank: ['accounting_bank_compare_v1_2.js?v=cf-e7efdbff58e3fb66cff47415bab3e906', 'sha384-q2Xl697XjjELF9rKc0c/D2NfhhucvLAzuz5QWOOa+P+3kkvlBsrVx/FmHNTQPE4r', () => typeof window.CoopBankCompare?.open === 'function'],
+    bank: ['accounting_bank_compare_v1_3.js?v=cf-f029310694137cdfce088b90546f569b', 'sha384-pjDMke/5DOqHZVq3vU+rMSskoDPpZoGhfiae2BgWWGsZfG0mn15R4Oaxrwy3fSrl', () => typeof window.CoopBankCompare?.open === 'function'],
     ledger: ['/erp/accounting_ledger_actions_v1_3.js?v=cf-d66d49684b84583f5f979e694f1613d6', 'sha384-vJvWssLixrQRjhFlvly1jnGVFFokQ3woawc++g7j3Zje03uQmEKTM+sJWJzimvg7', () => typeof window.CoopLedgerActions?.create==='function'],
     report: ['accounting_report_save.js?v=cf-b1ce7e714defd6a039e556d253798bff', 'sha384-FkWnGvFIdpaFB4Hw/2QIfpGIzUfcKhOEE7Bswtd6WU2f4A69JCbdgCK2ln+rRp2P', () => window.AccountingReportSave?.version === '1.0.0']
 });
@@ -14020,7 +14020,7 @@ function fetchLiabilitySum() {
  </div>
 </div>
 <script src="accounting_money_module_v1_1_4.js?v=cf-24265887357601e1fbcbaa687c830921" integrity="sha384-jA3t3DsYbdq2Lj2i/yePV00FIBnuJw9vxWR2fRuqO0M0MPAU7sqSQKeeDZ5W80PS" crossorigin="anonymous"></script>
-<script src="/erp/accounting_history_v1_1.js?v=cf-9b9bbf83c7b9d8a1d00717f30dc888c1" integrity="sha384-p/o9aGos6Y9//+SZv7MiTBFkiRqccjRcXHUAWqRzdUUevxV8e51LUx9hben/3+We" crossorigin="anonymous"></script>
+<script src="/erp/accounting_history_v1_2.js?v=cf-4e823a4d91cdd75537f62f977fc35ff1" integrity="sha384-neDjda14W2g6bnr7qL+iknKMmvm0Us+N4NOFeIDAobjD8aciPHblzQ4DGoMNZCx2" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 </body>
 </html>
