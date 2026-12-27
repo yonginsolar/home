@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.237
+Version: v1.0.238
+Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
 Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에서 활성 부서 누락 방지.
 -->
 <html>
@@ -15,7 +16,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.237 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.238 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -779,7 +780,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
           </section>
           <section id="tabNotificationAccess" class="tab-pane employee-detail-section" role="tabpanel" aria-labelledby="employeeNotificationAccessTab">
             <div class="alert alert-info small mb-3">
-              <strong>조합별 Telegram 알림 담당</strong><br>
+              <strong>조합별 알림 담당</strong><br>
               업무 화면을 사용할 권한과 알림을 받는 담당자는 서로 다르게 정할 수 있습니다. 여러 직원을 같은 알림 담당자로 지정할 수 있으며, 결재·서명처럼 특정 사람에게 직접 가는 알림은 여기서 바꾸지 않습니다.
             </div>
             <div id="employeeNotificationTelegramStatus" class="alert alert-warning small d-none"></div>
@@ -7627,6 +7628,25 @@ function resetEmployeeNotificationUi(message = '알림 담당 설정을 불러�
     if (saveBtn) saveBtn.disabled = true;
 } // End of resetEmployeeNotificationUi
 
+function validNotificationAssignments(data, empId, changes) {
+    if (data?.employee?.emp_id !== empId || typeof data.employee.is_active !== 'boolean'
+        || typeof data.employee.telegram_linked !== 'boolean' || !Array.isArray(data.categories)) return false;
+    const states = new Map();
+    for (const row of data.categories) {
+        const key = row?.notification_key;
+        if (typeof key !== 'string' || !key.trim() || states.has(key) || typeof row.is_assigned !== 'boolean') return false;
+        states.set(key, row.is_assigned);
+    }
+    return !changes || (employeeNotificationSnapshot.categories.every(row => states.has(row.notification_key))
+        && Object.entries(changes).every(([key, value]) => states.get(key) === value));
+}
+
+function syncNotificationSaveButton() {
+    const save = document.getElementById('employeeNotificationSaveBtn');
+    save.disabled = employeeNotificationSaveInFlight || !employeeNotificationSnapshot?.employee?.is_active
+        || !hasUnsavedEmployeeDetailTab('tabNotificationAccess');
+}
+
 function renderEmployeeNotificationAssignments(payload) {
     const status = document.getElementById('employeeNotificationStatus');
     const list = document.getElementById('employeeNotificationList');
@@ -7641,10 +7661,10 @@ function renderEmployeeNotificationAssignments(payload) {
         telegramStatus.classList.remove('d-none', 'alert-warning', 'alert-success');
         if (employee.telegram_linked === true) {
             telegramStatus.classList.add('alert-success');
-            telegramStatus.textContent = 'Telegram 연결됨 · 선택한 알림은 이 직원의 개인 Telegram으로 전달됩니다.';
+            telegramStatus.textContent = 'Telegram 연결됨';
         } else {
             telegramStatus.classList.add('alert-warning');
-            telegramStatus.textContent = 'Telegram 연결 필요 · 담당자로 저장할 수는 있지만, 직원이 Telegram 연결을 완료하기 전에는 실제 알림이 전달되지 않습니다.';
+            telegramStatus.textContent = 'Telegram으로 받으려면 직원 본인이 마이페이지에서 연결해 주세요.';
         }
     }
     if (!list) return;
@@ -7667,7 +7687,14 @@ function renderEmployeeNotificationAssignments(payload) {
             </div>
           </div>`;
     }).join('') || '<div class="text-center text-muted py-4">설정할 관리자성 알림이 없습니다.</div>';
-    if (saveBtn) saveBtn.disabled = categories.length === 0 || employee?.is_active === false;
+    for (const input of list.querySelectorAll('[data-employee-notification-key]')) {
+        input.disabled = !employee.is_active;
+        input.addEventListener('change', () => {
+            setEmployeeAccessResult('employeeNotificationSaveNotice');
+            syncNotificationSaveButton();
+        });
+    }
+    if (saveBtn) saveBtn.disabled = true;
     checkpointEmployeeDetailDraft(document.getElementById('tabNotificationAccess'));
 } // End of renderEmployeeNotificationAssignments
 
@@ -7682,7 +7709,8 @@ async function loadEmployeeNotificationAssignments({readContext = null} = {}) {
         const { data, error } = await (readContext && typeof query.abortSignal === 'function' ? query.abortSignal(readContext.signal) : query);
         if (!isCurrent()) return;
         if (error) throw error;
-        renderEmployeeNotificationAssignments(data || {});
+        if (!validNotificationAssignments(data, empId)) return false;
+        renderEmployeeNotificationAssignments(data);
         return true;
     } catch (error) {
         if (!isCurrent()) return;
@@ -7702,11 +7730,15 @@ async function saveEmployeeNotificationAssignments() {
         || !employeeNotificationSnapshot.categories?.length) return;
     const empId = String(currentEmpId || '').trim();
     if (!empId) return showAlert('직원 정보를 먼저 선택해 주세요.');
-    const assignments = {};
-    document.querySelectorAll('[data-employee-notification-key]').forEach((input) => {
-        const key = String(input.dataset.employeeNotificationKey || '').trim();
-        if (key) assignments[key] = input.checked === true;
+    // The RPC applies only keys present in this patch. Do not undo a colleague's
+    // assignment in another category by submitting the entire old snapshot.
+    const assignments = Object.create(null);
+    document.querySelectorAll('#employeeNotificationList [data-employee-notification-key]').forEach(input => {
+        if (employeeDetailDraftBaseline.has(input) && employeeDetailDraftBaseline.get(input) !== input.checked) {
+            assignments[input.dataset.employeeNotificationKey] = input.checked;
+        }
     });
+    if (!Object.keys(assignments).length) return;
 
     const saveBtn = document.getElementById('employeeNotificationSaveBtn');
     const { isCurrent } = beginEmployeeDetailRead('notifications');
@@ -7726,11 +7758,12 @@ async function saveEmployeeNotificationAssignments() {
         });
         if (error) throw error;
         if (!isCurrent()) return;
-        renderEmployeeNotificationAssignments(data || {});
-        const linked = data?.employee?.telegram_linked === true;
-        setEmployeeAccessResult(resultId,window.ExpoRuntimeBridge ? '시연용 알림 담당 설정을 저장했어요.' : linked
-            ? 'Telegram 알림 담당 설정을 저장했습니다.'
-            : '알림 담당 설정을 저장했습니다. 이 직원이 Telegram 연결을 완료해야 실제 알림을 받을 수 있습니다.');
+        if (!validNotificationAssignments(data, empId, assignments)) {
+            setEmployeeAccessResult(resultId,'저장 결과를 확인하지 못했습니다. 입력을 유지했으니 다시 확인해 주세요.',true);
+            return;
+        }
+        renderEmployeeNotificationAssignments(data);
+        setEmployeeAccessResult(resultId,window.ExpoRuntimeBridge ? '시연용 알림 담당 설정을 저장했어요.' : '알림 담당 설정을 저장했습니다.');
     } catch (error) {
         if (!isCurrent()) return;
         console.error('employee notification assignments save failed:', error);
@@ -7740,8 +7773,7 @@ async function saveEmployeeNotificationAssignments() {
         syncEmployeeLeaveApplyState();
         controls.forEach(({element, disabled}) => {if (element.isConnected) element.disabled = disabled;});
         if (saveBtn && isCurrent()) {
-            saveBtn.disabled = !employeeNotificationSnapshot || employeeNotificationSnapshot.employee?.is_active === false
-                || !employeeNotificationSnapshot.categories?.length;
+            syncNotificationSaveButton();
             saveBtn.textContent = '알림 담당 저장';
         }
         void resumeEmployeeDetailTabReads();
