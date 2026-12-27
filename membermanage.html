@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.332
+Version: v1.0.333
+Change: 2026-12-27 - 한국 날짜 변경 후 지난 회의와 남은 날짜 표시 갱신.
 Change: 2026-12-27 - 교육 참여 이력 연동 자료 조회 실패 시 선택 재조회.
 Change: 2026-12-27 - 정보 보완 조회 재시도·저장 후 갱신 및 신청 금액 수정 기준 통일.
 Change: Invalidate the previous tab owner and clear login fields on session exit.
@@ -39,10 +40,10 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="confirmation" data-export="MemberConfirmation" src="shared/member_confirmation.js?v=cf-3f0f00f6ede08349a8d53d4f30d98ee7" integrity="sha384-ccg0oYkjjR4jwChUw0VeQ+8tUg7rnRIazRTMeWqdjf8u/ICEIISmXRvg4Sgusgma" crossorigin="anonymous"></script>
   <script data-group="badges" data-export="Badges" src="badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
   <script data-group="capital" data-export="CoopMemberCapital" src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-  <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
+  <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.332 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.333 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2978,9 +2979,25 @@ let portalCoopOverview=null, portalPlantWidget=null;
 function syncPortalPlantVisibility() {
 if (!portalPlantWidget) return;
 if (document.hidden || window.frameElement?.hidden) { portalPlantWidget.suspend(); return; }
+syncPortalScheduleDay();
 if (!document.querySelector('#portalPlantRows .member-widget-retry')) void portalPlantWidget.resume();
 }
 document.addEventListener('visibilitychange',syncPortalPlantVisibility);
+window.addEventListener('focus',syncPortalScheduleDay);
+function syncPortalScheduleDay(){
+const state=portalCoopOverview;
+if(!state?.data||document.hidden||window.frameElement?.hidden||
+   state.owner!==portalHistoryOwner()||window.MemberPortalPurposeController?.getSelected()!=='summary')return;
+const day=formatMemberKstDate(new Date());
+if(state.day!==day)renderPortalSchedule(state.data,day);
+}
+function renderPortalSchedule(data,day=formatMemberKstDate(new Date())){
+const widgets=window.CoopMemberPortalWidgets, schedule=widgets.currentSchedule(data.schedule,day);
+widgets.renderSchedule(document.getElementById('portalScheduleRows'),schedule);
+document.getElementById('portalScheduleCard').hidden=!schedule.length;
+document.getElementById('portalCoopOverview').hidden=!schedule.length&&!data.plants?.count;
+portalCoopOverview.day=day;
+}
 window.addEventListener('pagehide',()=>portalPlantWidget?.suspend());
 window.addEventListener('pageshow',event=>{if(event.persisted)syncPortalPlantVisibility();});
 if(window.frameElement)new MutationObserver(syncPortalPlantVisibility)
@@ -3037,7 +3054,6 @@ if(state.run===run)state.run=null;
 }
 function renderPortalCoopOverview(data,owner) {
 const find=id=>document.getElementById(id), widgets=window.CoopMemberPortalWidgets;
-const schedule=Array.isArray(data.schedule)?data.schedule:[];
 window.MemberPortalPurposeController?.syncCard?.();
 portalPlantWidget??=widgets.createPlantCard(find('portalPlantCard'),{
   prefix:'portalPlant',
@@ -3050,10 +3066,8 @@ portalPlantWidget??=widgets.createPlantCard(find('portalPlantCard'),{
     return data.plants?.rows;
   }
 });
-find('portalCoopOverview').hidden=!schedule.length&&!data.plants?.count;
 portalPlantWidget.update(data.plants,owner);
-widgets.renderSchedule(find('portalScheduleRows'),schedule);
-find('portalScheduleCard').hidden=!schedule.length;
+renderPortalSchedule(data);
 find('portalOverviewRetry').hidden=true;
 }
 function openHcrecCapitalShortcut(currentProfileLoad){

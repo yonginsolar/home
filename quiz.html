@@ -785,15 +785,23 @@
       }
     }
 
+    function updateAnswerProgress() {
+      // 이어 풀기 응답에는 이전 문항의 정오가 없으므로, 전부 확인된 경우에만 합계를 표시한다.
+      const answered = state.questions.filter((item) => item.answered === true);
+      const results = answered.map((item) => state.feedbackByItem.get(item.item_id)?.is_correct);
+      const known = results.every((value) => typeof value === 'boolean');
+      $('correctSoFar').textContent = known
+        ? `답변 ${answered.length} · 정답 ${results.filter(Boolean).length}`
+        : `답변 ${answered.length}`;
+    }
+
     function renderQuestion() {
       const question = state.questions[state.index];
       if (!question) return;
       const totalQuestions = 5;
-      const answeredCount = state.questions.filter((item) => item.answered === true).length;
-      const correctCount = Array.from(state.feedbackByItem.values()).filter((item) => item.is_correct === true).length;
       $('progressLabel').textContent = `${state.index + 1} / ${totalQuestions}`;
       $('progressFill').style.width = `${((state.index + 1) / totalQuestions) * 100}%`;
-      $('correctSoFar').textContent = `답변 ${answeredCount} · 정답 ${correctCount}`;
+      updateAnswerProgress();
       $('categoryTag').textContent = question.category || '햇빛 상식';
       $('reviewTag').classList.toggle('hidden', question.is_review !== true);
       $('challengeTag').classList.toggle('hidden', question.is_challenge !== true);
@@ -875,9 +883,6 @@
         question.selected_option_key = optionKey;
         state.feedbackByItem.set(question.item_id, data);
         showFeedback(question, data);
-        const answeredCount = state.questions.filter((item) => item.answered === true).length;
-        const correctCount = Array.from(state.feedbackByItem.values()).filter((item) => item.is_correct === true).length;
-        $('correctSoFar').textContent = `답변 ${answeredCount} · 정답 ${correctCount}`;
       } catch (error) {
         console.error(`[quiz ${VERSION}] answer failed`, error);
         setOptionsDisabled(false);
@@ -888,6 +893,7 @@
     }
 
     function showFeedback(question, feedback) {
+      updateAnswerProgress();
       setOptionsDisabled(true);
       $('optionsList').querySelectorAll('.option').forEach((button) => {
         const key = button.dataset.optionKey;

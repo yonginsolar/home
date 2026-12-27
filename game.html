@@ -637,9 +637,24 @@ class SolarCleanerV2 {
     } // End of initSupabase
 
     resize() {
-        this.canvas.width = this.container.clientWidth;
-        this.canvas.height = this.container.clientHeight;
-        if (this.isPlaying) this.renderDirt();
+        const width = this.container.clientWidth;
+        const height = this.container.clientHeight;
+        if (!width || !height || (width === this.canvas.width && height === this.canvas.height)) return;
+
+        // 캔버스 크기를 바꾸면 닦은 부분도 지워지므로 현재 패널의 투명도를 보존한다.
+        let panel;
+        if (this.isPlaying) {
+            panel = document.createElement('canvas');
+            panel.width = this.canvas.width;
+            panel.height = this.canvas.height;
+            panel.getContext('2d').drawImage(this.canvas, 0, 0);
+        }
+        this.canvas.width = width;
+        this.canvas.height = height;
+        if (panel) {
+            this.ctx.imageSmoothingEnabled = false;
+            this.ctx.drawImage(panel, 0, 0, width, height);
+        }
     } // End of resize
 
     initEvents() {
