@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.343
+Version: v1.0.344
+Change: 2026-12-27 - 감자 한도 재조회 중 입력 보존 및 재시도 상태 갱신, 탈퇴 사유와 재가입 약정금 제출 전 확인.
 Change: 2026-12-27 - 이메일 찾기 중복 조회 방지 및 빈 결과와 조회 장애 구분.
 Change: 2026-12-27 - 단체·미성년 조합원의 관리자 검색 복구 및 연결 대상 조회 실패 구분.
 Change: 2026-12-27 - 게시글 상세 확인 시 삭제·수정된 목록 동기화, 명예의 전당 중복 조회 및 긴 이름 표시 정리.
@@ -2184,7 +2185,7 @@ NO. <span id="infoMemberId">-</span>
 </div>
 <div class="mb-3">
 <label class="form-label small" for="exAmount">약정 금액</label>
-<input type="text" inputmode="numeric" data-number-group id="exAmount" class="form-control" placeholder="금액 입력" oninput="refreshPortalCapitalLimit(true)" aria-describedby="extraCapitalKorean extraCapitalLimitHint">
+<input type="text" inputmode="numeric" data-number-group="won" id="exAmount" class="form-control" placeholder="금액 입력" oninput="refreshPortalCapitalLimit(true)" aria-describedby="extraCapitalKorean extraCapitalLimitHint">
 <output id="extraCapitalKorean" class="portal-capital-korean d-block" for="exAmount" aria-live="polite"></output>
 <div id="extraCapitalLimitHint" class="form-text small" aria-live="polite"></div>
 </div>
@@ -2200,7 +2201,7 @@ NO. <span id="infoMemberId">-</span>
 </div>
 <div class="mb-3">
 <label class="form-label small" for="redAmount">감자 금액</label>
-<input type="text" inputmode="numeric" data-number-group id="redAmount" class="form-control" placeholder="금액 입력" aria-describedby="reductionCapitalKorean redLimitDisplay">
+<input type="text" inputmode="numeric" data-number-group="won" id="redAmount" class="form-control" placeholder="금액 입력" aria-describedby="reductionCapitalKorean redLimitDisplay">
 <output id="reductionCapitalKorean" class="portal-capital-korean d-block" for="redAmount" aria-live="polite"></output>
 <span id="redLimitDisplay" class="limit-text"></span>
 </div>
@@ -7887,8 +7888,6 @@ CoopMemberCapital.applyInput(document.getElementById('newFamCapital'), rules);
 CoopMemberCapital.applyInput(document.getElementById('formerRejoinAmount'), rules);
 CoopMemberCapital.applyInput(document.getElementById('exAmount'), rules, false);
 CoopMemberCapital.applyInput(document.getElementById('redAmount'), rules, false);
-const rejoin = document.getElementById('formerRejoinAmount');
-if (rejoin && !rejoin.value) rejoin.value = rejoin.min;
 return rules;
 } finally {
 clearTimeout(timer);
@@ -11176,11 +11175,16 @@ let amount = 0, reason = '';
 const totalCap = Number(request.member.total_capital || 0);
 let rules;
 if (type === 'extra' || type === 'reduction') {
+const field = document.getElementById(type === 'extra' ? 'exAmount' : 'redAmount');
+if (!field.reportValidity()) return;
+const proposed = portalContributionAmount(field);
+if (!Number.isSafeInteger(proposed) || proposed <= 0) return showModal('금액을 올바르게 입력해주세요.');
 try { rules = await loadMemberCapitalRules(); }
 catch (_) { if(currentPortalApplicationRequest(request)) showModal('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.'); return; }
 }
 if (!currentPortalApplicationRequest(request)) return;
 
+if(type === 'reduction') applyPortalReductionLimit(rules);
 if(type === 'extra') {
 const input = document.getElementById('exAmount');
 if (!input.reportValidity()) return;
@@ -11198,7 +11202,7 @@ if(totalCap - amount < rules.minimum) return showModal(`잔액 ${rules.minimum.t
 if(!document.getElementById('checkRedAgree').checked) return showModal('안내 사항에 동의해주세요.');
 } 
 else if(type === 'withdraw') {
-reason = document.getElementById('wdReason').value;
+reason = document.getElementById('wdReason').value.trim();
 if(!reason) return showModal('사유를 입력해주세요.');
 if(!document.getElementById('checkWdAgree').checked) return showModal('동의 항목에 체크해주세요.');
 }
@@ -11825,6 +11829,15 @@ else if(portalPartnerState.badgeRetry) retryPortalPartnerBadges();
 if(type === 'reduction') {
 let rules;
 const directRetry=document.getElementById('portalDirectRedRetry');
+// A limit from the previous read must not truncate a new draft during refresh or after failure.
+portalCapitalRules = null;
+const reductionInput = document.getElementById('redAmount');
+reductionInput.oninput = null;
+reductionInput.removeAttribute('min');
+reductionInput.removeAttribute('step');
+reductionInput.disabled = false;
+reductionInput.placeholder = '금액 입력';
+document.getElementById('capitalReductionHint').textContent = '';
 const currentReduction = () => applicationState === portalApplicationState && applicationGeneration === portalApplicationGeneration
     && (!applicationState || currentPortalApplicationState(applicationState)) && directRevision === portalDirectRevision
     && reductionRevision === toggleTab.reductionRevision && !document.getElementById('tabReduction')?.classList.contains('hidden');
@@ -11862,6 +11875,9 @@ const total = Number(curMem.total_capital || 0);
 const limit = Math.floor((total - rules.minimum) / rules.unit) * rules.unit;
 const display = document.getElementById('redLimitDisplay');
 const input = document.getElementById('redAmount');
+const retry = document.getElementById('portalDirectRedRetry');
+const retryFocused = retry && document.activeElement === retry;
+if (retry) retry.hidden = true;
 
 if(limit <= 0) {
 display.innerText = "현재 감자 신청 불가 (잔액 부족)";
@@ -11881,6 +11897,7 @@ showModal(`최대 ${limit.toLocaleString()}원까지만 가능합니다.`); // a
 }
 };
 }
+if (retryFocused) (input.disabled ? document.getElementById('portalFundTab-reduction') : input)?.focus({preventScroll:true});
 }
 
 // One issuance is shared by preview, printing and saving; no automatic dashboard reload.
@@ -14692,8 +14709,9 @@ if(pending.blocked)return renderPortalApplicationWriteResult();
 const input=document.getElementById('formerRejoinAmount'),note=document.getElementById('formerRejoinReason');
 if (!input || !input.reportValidity()) return;
 const amount = portalContributionAmount(input);
+if(!Number.isSafeInteger(amount) || amount <= 0) return showModal('금액을 올바르게 입력해주세요.');
 const reason = String(note?.value || '').trim();
-const sameInput=()=>current()&&Object.is(portalContributionAmount(input),amount)&&String(note?.value||'').trim()===reason;
+const sameInput=()=>current()&&input.validity.valid&&Object.is(portalContributionAmount(input),amount)&&String(note?.value||'').trim()===reason;
 let rules;
 try { rules = await loadMemberCapitalRules(); }
 catch (_) {if(current())showModal('출자 기준을 불러오지 못했습니다. 다시 시도해주세요.');return;}
@@ -14702,6 +14720,7 @@ if (!CoopMemberCapital.valid(amount, rules)) {
 showModal(CoopMemberCapital.guidance(rules));
 return;
 }
+if (!CoopMemberCapital.withinLimit(amount,rules)) return showModal(CoopMemberCapital.limitWarning(rules));
 
 showConfirmModal('재가입을 신청하시겠습니까? 이전 조합원 기간과 새 가입 기간은 별도로 기록됩니다.',()=>{
     if(sameInput())void runPortalApplicationWrite(scope,{action:'rejoin',target:null},{amount:String(amount),reason:reason||null});

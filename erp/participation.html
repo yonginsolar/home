@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.18 | 익명 피드백 미리보기 및 신청 명단 갱신 -->
+<!-- Version: v1.6.19 | 교육 초안 복구 시 원본 수정 기준 유지 및 양식·교안 선택 상태 동기화 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -14,7 +14,7 @@
 <meta name="erp-security-revision" content="20261004.2">
 
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script>console.log('[Version] v1.6.18 | participation.html');</script>
+  <script>console.log('[Version] v1.6.19 | participation.html');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1209,6 +1209,7 @@ async function showInstructorRegistry(options) {
       for(const [id,value]of Object.entries(draft.values)){const n=document.getElementById(id);if(n.type==='checkbox')n.checked=value;else n.value=value;}
       setEventTypeUi(document.getElementById('eventType').value);
       for(const [id,value]of Object.entries(draft.values)){const n=document.getElementById(id);if(n.type==='checkbox')n.checked=value;else n.value=value;}
+      document.getElementById('eventEndsAt').min=document.getElementById('eventStartsAt').value;
       for(const id of eventDraftFileFields){if(prepared[id])document.getElementById(id).files=prepared[id];else document.getElementById(id).value='';}
       for(const range of draft.ranges||[]){const n=document.getElementById(range.id);try{n.setSelectionRange(range.start,range.end,range.direction);}catch(_){}}
       activeEventDraft=draft;renderNewPhotoPreviews();renderAttendees();
@@ -2896,7 +2897,7 @@ async function showInstructorRegistry(options) {
     }
     function educationSavedFlowInfo(event) {
       if(event.event_type!=='EDUCATION')return null;
-      return {id:event.id,title:event.title,instructor:event.instructor,startsAt:event.starts_at,endsAt:event.ends_at,revision:event.updated_at,
+      return {id:event.id,title:event.title,instructor:event.instructor,startsAt:event.starts_at,endsAt:event.ends_at,
         location:educationPlace(event.location,event.education_address_detail),
         schedule:[formatKstDateTime(event.starts_at,''),formatKstDateTime(event.ends_at,'')].filter(Boolean).join(' ~ ')};
     }
@@ -3151,7 +3152,10 @@ async function showInstructorRegistry(options) {
         }else{activeEventDraft=null;resetEventForm();bindEventDraft(key);}
         if(PARTICIPATION_EDUCATION_VIEW)renderEducationTemplatePanel();
         educationFlowControls?.reset();
+        // Discarding a new draft reuses the open modal; shown.bs.modal won't run again.
+        const alreadyOpen=document.getElementById('eventModal').classList.contains('show');
         eventModalInstance.show();
+        if(alreadyOpen)mountInstructor();
       } catch (error) {
         if(!current())return;
         showAlert('pageAlert',error?.code==='ERP_READ_TIMEOUT'
@@ -3166,7 +3170,7 @@ async function showInstructorRegistry(options) {
     } // End of openNewEvent
 
     function renderEducationTemplatePanel() {
-      const select=document.getElementById('educationTemplateSource'), choice=select.value;
+      const select=document.getElementById('educationTemplateSource'), choice=activeEventDraft?.copiedTemplate;
       const rows=(dashboardData.events||[]).filter(row=>row.event_type==='EDUCATION'&&Date.parse(row.ends_at)<=Date.now());
       select.replaceChildren(new Option(rows.length?'지난 교육을 선택하세요':'복사할 지난 교육이 없습니다',''),
         ...rows.map(row=>new Option((row.title||'교육')+' · '+formatKstDateTime(row.starts_at),row.id)));
@@ -3183,6 +3187,7 @@ async function showInstructorRegistry(options) {
       if(!eventId||!eventDraftOwner()||formState.saving||formState.eventId||isEducationAttendance())return;
       const fields=['eventTitle','eventLocation','educationContent','eventInstructor','educationAddressDetail','educationInstructorProfile'].map(id=>document.getElementById(id));
       const snapshot=fields.map(field=>field.value), form=formState, draft=activeEventDraft, open=eventOpenRevision;
+      const teacherId=form.teacher?.id||null, handouts=[...(form.pendingHandouts?.keys()||[])];
       const owner={...participationReadOwner};
       const revision=++educationTemplateRevision;
       const current=()=>revision===educationTemplateRevision&&open===eventOpenRevision&&form===formState&&draft===activeEventDraft
@@ -3196,19 +3201,24 @@ async function showInstructorRegistry(options) {
         if(!current()||select.value!==eventId)return;
         if(error||!e||String(e.id)!==eventId||e.coop_id!==owner.coopId||e.event_type!=='EDUCATION'||!(Date.parse(e.ends_at)<=Date.now()))throw new Error();
         const copied=[e.title,e.location,e.education_content,e.instructor,e.education_address_detail,e.education_instructor_profile].map(value=>value||'');
-        if(snapshot.some((value,i)=>value.trim()&&value!==copied[i])){
+        const changingTeacher=teacherId!==(e.instructor_id||null);
+        if((teacherId&&changingTeacher)||snapshot.some((value,i)=>value.trim()&&value!==copied[i])){
           if(!(await window.CoopDialog.confirm('지금 입력한 교육 기본정보를 선택한 양식으로 바꿀까요?'))){
             if(current()&&select.value===eventId){status.textContent='';select.value='';}return;
           }
         }
         if(!current()||select.value!==eventId)return;
-        if(form.saving||humanitiesImportState.selectedCourseId||fields.some((field,i)=>field.value!==snapshot[i])){
+        if(form.saving||humanitiesImportState.selectedCourseId||fields.some((field,i)=>field.value!==snapshot[i])
+          ||teacherId!==(form.teacher?.id||null)||handouts.length!==(form.pendingHandouts?.size||0)
+          ||handouts.some(id=>!form.pendingHandouts.has(id))){
           status.textContent='입력 중인 내용을 유지했습니다. 양식을 다시 불러와 주세요.';
           button.classList.remove('d-none');return;
         }
         fields.forEach((field,i)=>{field.value=copied[i];});
         form.teacher=e.instructor_id?{id:e.instructor_id,name:e.instructor}:null;
-        form.pendingHandouts=new Map();mountInstructor();
+        if(changingTeacher)form.pendingHandouts=new Map();
+        mountInstructor();
+        if(draft)draft.copiedTemplate=eventId;
         closeEducationPostcode();
         rememberEventDraft();
         status.textContent='양식을 불러왔습니다.';
@@ -3342,6 +3352,7 @@ async function showInstructorRegistry(options) {
               draft.linkState={...draft.linkState,link:null,course:null,sourceWarning:'',loaded:false};
           }
           draft.form.educationStage=guidedStage;
+          // Refresh the saved details for other stages, not the draft's write precondition.
           draft.form.flowInfo=educationSavedFlowInfo(event);
           if(attendance)refreshDraftAttendance(draft.form,data);
           restoreEventDraft(draft,prepared);
@@ -3373,6 +3384,7 @@ async function showInstructorRegistry(options) {
           currentFiles:Array.isArray(mediaData?.files) ? mediaData.files : (data.files || []),
           qrToken:event.qr_token || null,
           flowInfo:educationSavedFlowInfo(event),
+          editRevision:event.updated_at,
           externalEducation:event.external_education,
           saving:false
         };
@@ -4720,15 +4732,15 @@ async function showInstructorRegistry(options) {
           }
         } else if (values.type==='EDUCATION') {
           const {data,error}=await (PARTICIPATION_COMMITTEE?educationCommitteeRpc:educationAdminEditorRpc)('save',formState.eventId,{
-            request:formState.requestKey,expected:formState.flowInfo?.revision||null,
+            request:formState.requestKey,expected:formState.editRevision||null,
             title:values.title,starts_at:localInputToIso(values.startsAt),ends_at:localInputToIso(values.endsAt),
             location:values.location,instructor:values.instructor,education_content:values.educationContent,
             ...(!PARTICIPATION_COMMITTEE?{instructor_id:formState.teacher?.id||null,handout_ids:[...(formState.pendingHandouts?.keys()||[])]}:{}),
             options:values.educationOptions
           });
-          if(error)throw new Error(error.code==='40001'?'다른 곳에서 수정한 교육입니다. 최신 내용을 확인해 주세요.':error.message);
+          if(error)throw new Error(error.code==='40001'?'다른 곳에서 수정한 교육입니다. 작성한 내용을 복사한 뒤 초안을 버리고 최신 내용을 확인해 주세요.':error.message);
           eventId=data?.event_id||null;
-          if(savingForm.flowInfo&&data?.updated_at)savingForm.flowInfo.revision=data.updated_at;
+          if(data?.updated_at)savingForm.editRevision=data.updated_at;
         } else {
           const payload = {
             p_event_id:formState.eventId,
@@ -4874,7 +4886,7 @@ async function showInstructorRegistry(options) {
       showLoading(true, '행사를 삭제하는 중...');
       try {
         const { data, error } = await (PARTICIPATION_COMMITTEE
-          ?educationCommitteeRpc('remove',targetForm.eventId,{expected:targetForm.flowInfo?.revision})
+          ?educationCommitteeRpc('remove',targetForm.eventId,{expected:targetForm.editRevision})
           :_supabase.rpc('participation_admin_delete_event', { p_event_id:targetForm.eventId }));
         if (error) throw error;
         if(PARTICIPATION_COMMITTEE) {
