@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.339
+Version: v1.0.340
+Change: 2026-12-27 - 문서함 전체 목록을 불러온 뒤 확인한 게시 시각까지 알림 갱신.
 Change: 2026-12-27 - 배지의 진행액·달성 표시와 미집계 구분 및 조회 실패 재시도.
 Change: 2026-12-27 - 추천 코드 교체·만료 시 이전 코드 표시와 복사 정리.
 Change: 2026-12-27 - 사임서 접수 결과를 다시 확인할 때 처음 접수한 서명과 입력 내용 유지.
@@ -33,7 +34,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="member-help" src="/shared/member_portal_help.js?v=cf-70d306c26c5519c975839d5e73429458" integrity="sha384-tBeWoVMLV/zGVROz2nw2YwXmZ4CllgeXqazz897+MQ1BRVd6OXlF9J+A6NLECEtS" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script data-group="methods" data-export="MemberLoginMethods" src="/shared/member_login_methods_v2.js?v=cf-4141f37b0a141682a5da9c3cf6c9a68a" integrity="sha384-DWfVTf0cFpRMfOQXYAIiZr2DmrcQzKBT195YkVauZvqY+0uAqXXX+01RC0WiuFDq" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents.js?v=cf-7c471de6ff778d0285b51de2d23f5492" integrity="sha384-QMEx6iOO64t4GlvOrTGNecxlM+lhlGP0+WCNjVU9VWrSqKzvv68TcAsjLbM9fI10" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents_v2.js?v=cf-b260a97a9379389fd69f11189e99d8bb" integrity="sha384-JhYCM/io2T8FwIFF1pjKhp0D1slXhoWsUwSSWVtmho/6BH/lwvBis+ZZrvO7ThEY" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous"></script>
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v2.js?v=cf-58f57c6a000258610b83a1166240adc8" integrity="sha384-RLKaCji9zTUy/wkEzD7CIyityg/j38JhwVOH3BwHpUuyDZm9mgYAffIOnLupwFeH" crossorigin="anonymous"></script>
@@ -49,7 +50,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.339 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.340 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2946,6 +2947,7 @@ return {
 },
 documents: {
 getClient: () => _supabase,
+onListed: confirmListedDocuments,
 getContext: () => getFamilyRegistrationOwner() ? {owner:getFamilyRegistrationOwner(),actor:String(curAuth.id),coop:String(currentMemberCoopId),profile:String(curMem.id),role:curMem.role,officials:portalDocumentRoles,documents:isCoopRuntimeModuleEnabled('documents'),notices:isCoopRuntimeModuleEnabled('site_admin')} : null,
 formatDate: value => formatMemberKstDate(value),
 openFull: () => openDocumentBox('ALL', null, { full: true })
@@ -8963,65 +8965,57 @@ function setQuickCardTodoState(cardEl, badgeEl, isOn) {
     if (badgeEl) badgeEl.classList.toggle('hidden', !on);
 }
 
-async function hasUnreadDocumentBox(memberUuid) {
-    try {
-        if (!memberUuid) return false;
-
-        const [minuteResult, noticeResult] = await Promise.all([!isCoopRuntimeModuleEnabled('documents') ? Promise.resolve({data:[]}) : scopeMemberTenant(_supabase
-            .from('minutes')
-            .select('published_at'))
-            .not('published_at', 'is', null)
-            .order('published_at', { ascending: false })
-            .limit(1), scopeMemberTenant(_supabase.from('coop_notices')
-                .select('created_at,updated_at')).eq('status', 'published')
-                .is('source_approval_id', null).order('updated_at', { ascending: false }).limit(1)]);
-        const dates = [minuteResult.data?.[0]?.published_at,
-            noticeResult.data?.[0]?.updated_at || noticeResult.data?.[0]?.created_at]
-            .map(value => Date.parse(value)).filter(Number.isFinite);
-        const latestTs = dates.length ? Math.max(...dates) : NaN;
-        if (!Number.isFinite(latestTs)) return false;
-
-        let seenAt = null;
-        if (curMem && String(curMem.id) === String(memberUuid)) {
-            seenAt = curMem.document_box_last_seen_at || null;
-        }
-        if (!seenAt) {
-            const { data: profile } = await scopeMemberTenant(_supabase
-                .from('coop_members')
-                .select('document_box_last_seen_at'))
-                .eq('id', memberUuid)
-                .maybeSingle();
-            seenAt = profile?.document_box_last_seen_at || null;
-        }
-
-        const seenTs = seenAt ? Date.parse(seenAt) : NaN;
-        return !Number.isFinite(seenTs) || latestTs > seenTs;
-    } catch (e) {
-        return false;
-    }
+// Compare the publication timestamps received from Postgres (including sub-millisecond precision).
+function documentBoxTime(value) {
+    const t = Date.parse(value);
+    return Number.isFinite(t) ? t * 1000 + Number((String(value).match(/\.(\d+)/)?.[1] || '').padEnd(6,'0').slice(3,6)) : 0;
 }
 
-async function markDocumentBoxSeen(memberUuid = null) {
-    const targetId = memberUuid
-        || getPreferredDashboardProfileId()
-        || null;
-    if (!targetId) return false;
+let portalDocumentLatest = 0;
+async function readDocumentBoxLatest() {
+    const [minutes, notices] = await Promise.all([
+        !isCoopRuntimeModuleEnabled('documents') ? {data:[]} : scopeMemberTenant(_supabase.from('minutes')
+            .select('published_at')).not('published_at','is',null).order('published_at',{ascending:false}).limit(1),
+        scopeMemberTenant(_supabase.from('coop_notices').select('created_at,updated_at'))
+            .eq('status','published').is('source_approval_id',null).order('updated_at',{ascending:false}).limit(1)
+    ]);
+    return Math.max(documentBoxTime(minutes.data?.[0]?.published_at),
+        documentBoxTime(notices.data?.[0]?.updated_at || notices.data?.[0]?.created_at));
+}
 
-    const markAt = new Date().toISOString();
-
-    const { error: updErr } = await scopeMemberTenant(_supabase
-        .from('coop_members')
-        .update({ document_box_last_seen_at: markAt }))
-        .eq('id', targetId);
-
-    if (updErr) {
-        CoopSafeLog.warn("document_box_last_seen_at update failed:", updErr);
-        return false;
-    }
-    if (curMem && String(curMem.id) === String(targetId)) {
-        curMem.document_box_last_seen_at = markAt;
-    }
-    return true;
+const documentBoxReceipts = new WeakMap();
+async function confirmListedDocuments(context, rows) {
+    const member = curMem, revision = portalProfileLoadRevision;
+    const current = () => member === curMem && revision === portalProfileLoadRevision &&
+        context.owner === getFamilyRegistrationOwner() && context.coop === currentMemberCoopId;
+    let stamp;
+    for (const row of rows) if (documentBoxTime(row.published) > documentBoxTime(stamp)) stamp = row.published;
+    const at = documentBoxTime(stamp);
+    if (!at || !current() || at <= documentBoxTime(member.document_box_last_seen_at)) return true;
+    const pending = documentBoxReceipts.get(member);
+    if (pending && pending.at >= at) return pending.request;
+    const request = (async () => {
+        // Never advance past the last visible publication or move a newer marker backwards.
+        const result = await scopeMemberTenant(_supabase.from('coop_members')
+            .update({document_box_last_seen_at:stamp})).eq('id',context.profile)
+            .or('document_box_last_seen_at.is.null,document_box_last_seen_at.lt."' + stamp + '"')
+            .select('id,document_box_last_seen_at');
+        if (!current()) return true;
+        // An empty update can mean a newer receipt from another tab or a lost response.
+        const { data, error } = !result.error && result.data?.length === 0
+            ? await scopeMemberTenant(_supabase.from('coop_members').select('id,document_box_last_seen_at')).eq('id',context.profile)
+            : result;
+        if (!current()) return true;
+        const saved = data?.[0]?.document_box_last_seen_at;
+        if (error || data?.length !== 1 || data[0]?.id !== context.profile || documentBoxTime(saved) < at) return false;
+        if (documentBoxTime(saved) > documentBoxTime(member.document_box_last_seen_at)) member.document_box_last_seen_at = saved;
+        setQuickCardTodoState(document.getElementById('quickMinutesViewCard'), document.getElementById('docTodoBadge'),
+            portalDocumentLatest > documentBoxTime(member.document_box_last_seen_at));
+        return true;
+    })();
+    documentBoxReceipts.set(member,{at,request});
+    try { return await request; }
+    finally { if(documentBoxReceipts.get(member)?.request === request) documentBoxReceipts.delete(member); }
 }
 
 async function hasPendingVoteTasks(memberUuid, openRows = null) {
@@ -10536,11 +10530,13 @@ buttonClassName: 'quick-btn btn btn-outline-secondary'
 
 // Document box visibility is independent of the two actionable shortcuts.
 setQuickCardVisible(minutesViewCard, documentBoxEntryEnabled || (!isSiteMemberPortalProfile() && isAdmin));
-if (minutesViewCard && docBadge) {
-    hasUnreadDocumentBox(member?.id || curMem?.id).then(hasUnread => {
+portalDocumentLatest = 0;
+if (documentBoxEntryEnabled && minutesViewCard && docBadge && member?.id) {
+    readDocumentBoxLatest().then(latest => {
         if (!current()) return;
-        setQuickCardTodoState(minutesViewCard, docBadge, documentBoxEntryEnabled && hasUnread);
-    });
+        portalDocumentLatest = latest;
+        setQuickCardTodoState(minutesViewCard, docBadge, latest > documentBoxTime(curMem.document_box_last_seen_at));
+    }).catch(() => {});
 }
 // Both destinations act as the signed-in member, not a selected family profile.
 const ownProfile = () => current() && !!actor && !!coop && getRootMemberProfileId() === member.id;
@@ -15531,11 +15527,8 @@ const href = noticeId == null
   ? CoopRoutes.document({mode: 'direct', tab: selectedTab})
   : CoopRoutes.document({kind: 'notice', id: noticeId, mode: 'direct'});
 if (!href) return;
-if (noticeId != null) { window.location.href = href; return; }
-const actor = curAuth?.id, coop = currentMemberCoopId, revision = portalProfileLoadRevision;
-const targetId = getPreferredDashboardProfileId();
-await markDocumentBoxSeen(targetId);
-if (actor === curAuth?.id && coop === currentMemberCoopId && revision === portalProfileLoadRevision) window.location.href = href;
+// The full reader confirms its own successful load, including demo and managed profiles.
+window.location.href = href;
 }
 </script>
 </body>

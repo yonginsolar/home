@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.126
-Change: 총회 자료 재조회 중 연결 변경 보존과 첨부파일 새 탭 열기.
+Version: v1.2.127
+Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 및 다른 접수의 선택 유지.
 -->
 <html lang="ko">
 <head>
@@ -19,7 +19,7 @@ Change: 총회 자료 재조회 중 연결 변경 보존과 첨부파일 새 탭
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.126 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.127 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -1061,6 +1061,7 @@ Change: 총회 자료 재조회 중 연결 변경 보존과 첨부파일 새 탭
             panel.hidden=false;
             if(attendanceView?.id===row.id&&attendanceView.stage===stage&&attendanceView.owner===minutesListOwner.coopId)return;
             const view={id:row.id,stage,owner:minutesListOwner.coopId,busy:false};attendanceView=view;
+            review.disabled=false;receipts.inert=false;
             const kst=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
             prepare.hidden=!permitted||!guidedAssembly()||row.date<kst;
             family.hidden=!proxies;
@@ -1098,16 +1099,22 @@ Change: 총회 자료 재조회 중 연결 변경 보존과 첨부파일 새 탭
             };
             prepare.onclick=()=>void run('roster_prepare');open.onclick=()=>void run('attendance_open');close.onclick=()=>void run('attendance_close');
             review.onclick=async()=>{
-                if(!receipts.hidden){receipts.hidden=true;return;}
+                if(!active()||receipts.inert)return;
+                if(!receipts.hidden){receipts.hidden=true;receipts.replaceChildren();return;}
                 review.disabled=true;
+                if(text.textContent==='비로그인 접수 내역을 불러오지 못했습니다.')say('');
                 try{
-                    const module=await import('./meeting_attendance_review_v1.js');
+                    await loadToolScript('/minutes/meeting_attendance_review_v2.js?v=cf-412dbbb3026cc04f194c1fc813e5dc1d','sha384-QK60dNhV7+elrrETt3CB6n/rifwNSqaxgCRJcO1iIpo+/aOziGLIgD1OsEcTpAB5',8000);
                     if(!active())return;
                     receipts.hidden=false;
-                    await module.renderGuestReceipts({root:receipts,current:()=>active()&&!receipts.hidden,
+                    await window.CoopMeetingAttendanceReview.renderGuestReceipts({root:receipts,current:()=>active()&&!receipts.hidden,
                         confirm:showConfirm,rpc});
-                }catch(_){if(active())say('비로그인 접수 내역을 불러오지 못했습니다.');}
-                finally{if(active())review.disabled=false;}
+                }catch(_){if(active()){
+                    receipts.hidden=true;
+                    receipts.replaceChildren();
+                    say('비로그인 접수 내역을 불러오지 못했습니다.');
+                }}
+                finally{if(attendanceView===view)review.disabled=false;}
             };
             family.onclick=async()=>{
                 if(!active()||family.hidden)return;

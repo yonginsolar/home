@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.277 | 금액 입력 오류 시 저장 차단 -->
+<!-- Version: v1.0.278 | 재고 매입 확인의 동시 저장과 새로고침 구분 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,10 +201,10 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.277 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.278 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
-  <script src="/erp/accounting_recovery_safety_v1.js?v=cf-43baec06b7feda7dca4159200c8d45d3" integrity="sha384-/Rzggv9SXwsKpiL+XhZIMicB84b8Y/HIzexSz+XOLXvz/hc1bq4qMunfYsZ0aPl2" crossorigin="anonymous"></script>
+  <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo_v2.js?v=cf-05744b6c76d81753e8e29a77bf7420ce" integrity="sha384-WJuXMl6CUekJzlUl3lMjDa2g0ejgjq/QyMS/SEHU3y+3N5jU7PeAFydrFKPPGecM" crossorigin="anonymous" defer></script>
@@ -1979,7 +1979,8 @@ function syncAccountingReviewControls() {
     for(const [id,phase,busy] of [['assetPurchaseReviewRows',assetReadPhase,assetReviewBusy],['approvalUnclassifiedList',approvalQueuePhase,approvalReclassBusy]]){
         document.getElementById(id)?.querySelectorAll('[data-accounting-key]').forEach(row=>{
             const edit=canPerform('accounting.edit') && row.dataset.accountingOwner===accountingReadIdentity() && row.dataset.accountingStale!=='1';
-            const pending=id==='approvalUnclassifiedList'?approvalReclassLocked(row.dataset.accountingKey,pendingBatch):busy.has(row.dataset.accountingKey);
+            const pending=id==='approvalUnclassifiedList'?approvalReclassLocked(row.dataset.accountingKey,pendingBatch)
+                :busy.has(row.dataset.accountingKey)||assetReviewUI?.awaitingRefresh(row.dataset.accountingKey);
             row.querySelectorAll('input,select,button').forEach(n=>{
                 if(n.closest('[data-accounting-retained]')){n.disabled=accountingReadTasks.has(id==='assetPurchaseReviewRows'?'asset':'queue');return;}
                 n.disabled=!edit || ((n.dataset.accountingProcess==='1')&&(phase!=='loaded'||pending));
@@ -2014,8 +2015,10 @@ function getAccountingAssetReviewUI() {
     if(!window.AccountingAssetReview)return null;
     assetReviewUI=window.AccountingAssetReview.create({
         owner:accountingReadIdentity,snapshot:accountingEditSnapshot,
-        scope:()=>{const revision=accountingReviewRevisions.get('asset')||0,visit=accountingFeatureVisit;
-            return accountingReadScope('tabAssets',{valid:()=>visit===accountingFeatureVisit&&revision===(accountingReviewRevisions.get('asset')||0)});},current:accountingReadScopeCurrent,
+        // Another row's refresh invalidates discard prompts, not an already-sent save.
+        // The review module still checks the row, source and draft before each send.
+        scope:()=>{const visit=accountingFeatureVisit;
+            return accountingReadScope('tabAssets',{valid:()=>visit===accountingFeatureVisit});},current:accountingReadScopeCurrent,
         editable:()=>accountingDataAuthorized&&canPerform('accounting.edit'),ready:id=>accountingReviewReady('asset',id),
         locked:id=>assetReviewBusy.has(id),lock:id=>assetReviewBusy.add(id),unlock:id=>assetReviewBusy.delete(id),
         sync:syncAccountingReviewControls,client:()=>_supabase,confirm:showConfirm,alert:showAlert,
@@ -8272,7 +8275,7 @@ function renderAssetPurchaseReviews(reviews) {
             vatLabel.textContent = '공제할 매입세액';
             const vat = document.createElement('input');
             vat.type = 'number';
-            vat.setAttribute('data-number-group', '');
+            vat.setAttribute('data-number-group', 'won');
             vat.min = '0';
             vat.step = '1';
             vat.inputMode = 'numeric';
@@ -8362,13 +8365,16 @@ function renderAssetOverview(data) {
 }
 
 function loadAssetOverview(options = {}) {
-    if(options===true)options={refresh:true};
+    // Repeated clicks join an active read. After a write, refresh:true forces a fresh snapshot.
+    if(options===true)options={};
     const scope=accountingReadScope('tabAssets',options);
     const status = document.getElementById('assetOverviewStatus');
     return runAccountingRead('asset',scope.identity,scope,async read=>{
         const { data,error } = await _supabase.rpc('accounting_asset_overview').abortSignal(read.controller.signal);
         if (error) throw error;
-        if(!data||typeof data!=='object')throw Error('INVALID_ASSET_RESULT');return data;
+        if(!Array.isArray(data?.purchase_reviews)||!Number.isSafeInteger(data.book_total)||
+            !data.inventory||typeof data.inventory!=='object'||Array.isArray(data.inventory))throw Error('INVALID_ASSET_RESULT');
+        return data;
     },data=>{assetReviewUI?.reconcile(data.purchase_reviews);renderAssetOverview(data);assetOverviewPayload=data;assetReadPhase='loaded';status.textContent=`${data.as_of || '오늘'} 기준 · 재고는 연말 결산 전까지 장부 자산과 별도로 표시합니다.`;syncAccountingReviewControls();
     },message=>{assetReadPhase='error';status.textContent=message;syncAccountingReviewControls();},{...options,
         start:()=>{invalidateAccountingDiscard('asset');if(accountingReviewOwners.get('asset')&&accountingReviewOwners.get('asset')!==scope.identity)document.getElementById('assetPurchaseReviewRows').replaceChildren();accountingReviewOwners.set('asset',scope.identity);assetOverviewLoading=true;assetReadPhase='loading';status.textContent='자산과 재고를 불러오는 중입니다.';syncAccountingReviewControls();},
@@ -8379,7 +8385,7 @@ function loadAssetOverview(options = {}) {
 function saveAssetInventoryReview(approvalId,grossAmount) {
     if (!canPerform('accounting.edit')) return showAlert('수정 권한이 없습니다.');
     if(!accountingReviewReady('asset',approvalId))return showAlert('목록 다시 확인','자산과 재고를 다시 확인한 뒤 진행해 주세요.');
-    if(assetReviewBusy.has(String(approvalId)))return;
+    if(assetReviewBusy.has(String(approvalId))||assetReviewUI?.awaitingRefresh(String(approvalId)))return;
     const evidence = String(document.getElementById(`assetEvidence-${approvalId}`)?.value || '');
     if (!document.getElementById(`assetVat-${approvalId}`)?.reportValidity()) return;
     const rawVat = String(ERPNumberInput.raw(document.getElementById(`assetVat-${approvalId}`)?.value || '')).trim();
