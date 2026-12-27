@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.113
+Version: v1.0.114
+Change: 2026-12-27 - 심사 모드 탭 간 인증 갱신, 모바일 복귀 및 양식 지연 처리.
 Change: 2026-12-27 - 심사 테스트 전용 가상 조합원 확인 및 신규 가입 자동 입력.
 Change: 2026-12-27 - 용인 심사 테스트 서버 조회 및 응답 항목 확인.
 Change: 2026-12-27 - 용인 가입 심사 전용 경로에 포트원 통합인증 테스트 추가.
@@ -77,7 +78,7 @@ function signupRequestUuid() {
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.113">
+  <meta name="signup-screen-version" content="1.0.114">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -293,7 +294,7 @@ if (!document.documentElement.dataset.portoneReview && (window === window.top ||
   <div role="alert" class="small text-center"></div>
   <div role="status" aria-live="polite"></div>
   <a class="d-block text-center mt-3" href="/signup">일반 조합원 가입으로 돌아가기</a>
-  <template><script src="/shared/portone_identity_test.js?v=cf-decbf37bb7cbc21c381ccda9e2bdba5a" integrity="sha384-iFUJOaAZfkCC0Sx47gbJ/O7Uo/lCAXBUPSg3AvQiOkx+O4HOER81Hf9j4mUTsmay" crossorigin="anonymous"></script></template>
+  <template><script src="/shared/portone_identity_test.js?v=cf-b03ec7bec5756eabcfe3234ea148b6bc" integrity="sha384-lAkZhCRq0xGGhAMTQEqy0mj35UV6u4tjwAajv7+LERHr6Yzo29QysD5PNonKO7xG" crossorigin="anonymous"></script></template>
 </section>
 <script>if (document.documentElement.dataset.portoneReview) document.dispatchEvent(new Event('portone-panel-ready'));</script>
 <div id="signupAuthStatus" role="status" aria-live="polite" aria-busy="true">

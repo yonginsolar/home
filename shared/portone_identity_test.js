@@ -12,9 +12,28 @@
   const scenario = panel.querySelector('#review-case');
   const outcome = panel.querySelector('#review-outcome');
   const reset = panel.querySelector('#review-reset');
-  let memberUntil = 0;
+  // null means the trial cookie has not been checked in this document;
+  // in particular a mobile cancellation has no verification response.
+  let memberUntil = null;
+  let resumeOnShow = false;
+  let revision = 0;
+  let channel;
+  function connect() {
+    try {
+      channel = new BroadcastChannel('portone-review-v1');
+      channel.onmessage = ({data}) => {
+        if(data!=='reset' && data!=='changed') return;
+        revision++;
+        memberUntil = data==='reset' ? 0 : null;
+        if (!pending && scenario.value==='member' && !scenario.disabled) choose();
+      };
+    } catch { channel = null; }
+  }
+  connect();
+  window.addEventListener('pagehide',()=>{channel?.close();channel=null;});
   let expiry;
   function clearTrial() {
+    resumeOnShow=false;
     clearTimeout(expiry);
     outcome.replaceChildren();
     outcome.hidden = reset.hidden = true;
@@ -36,12 +55,53 @@
     expiry=setTimeout(()=>{ memberUntil=0; clearTrial(); status.textContent=''; }, Math.max(0,memberUntil-Date.now()));
   }
   function choose() {
+    if (!pending) button.disabled=!button.onclick;
     clearTrial();
     status.textContent='';
     retry.hidden=true;
     retry.onclick=null;
-    if(scenario.value==='member' && memberUntil>Date.now()) showMember();
+    if(scenario.value!=='member') return;
+    if(memberUntil>Date.now()) showMember();
+    else if (memberUntil===null) void syncMember();
   }
+  // One explicit check on entry after an unverified return. Reuse the
+  // issued ticket for the next click, never poll a hidden or idle tab.
+  async function syncMember() {
+    if (pending || scenario.value!=='member' || memberUntil!==null) return;
+    button.hidden=button.disabled=true;
+    status.textContent='기존 인증 상태 확인 중…';
+    resumeOnShow=document.hidden;
+    if (resumeOnShow) return;
+    const attempt=pending={}, seen=revision;
+    scenario.disabled=true;
+    try {
+      const ticket=await server('prepare');
+      if (pending!==attempt) return;
+      if (seen!==revision) return;
+      if (ticket.status!=='prepared') {
+        status.textContent='기존 인증 상태를 확인하지 못했습니다.';
+        retry.onclick=()=>{ retry.hidden=true; status.textContent=''; void syncMember(); };
+        retry.hidden=false;
+        button.hidden=true;
+        return;
+      }
+      status.textContent='';
+      prepared={...ticket,time:Date.now()};
+      button.hidden=false;
+      memberUntil=ticket.remaining>0 ? Date.now()+ticket.remaining : 0;
+      if (memberUntil) showMember();
+    } finally {
+      if (pending===attempt) {
+        pending=null;
+        scenario.disabled=false;
+        button.disabled=!button.onclick;
+        if(seen!==revision) choose();
+      }
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden && resumeOnShow) void syncMember();
+  });
   scenario.onchange=choose;
   // The live application and its draft are separate. Preview fields have no
   // form owner, submit action, identity-number suffix or duplicate checks.
@@ -95,7 +155,11 @@
     try {
       const result=await server('trial-reset');
       if(pending!==attempt) return;
-      if(result.status==='reset'){memberUntil=0;choose();}
+      if(result.status==='reset'){
+        memberUntil=0;
+        channel?.postMessage('reset');
+        choose();
+      }
       else status.textContent='초기화하지 못했습니다. 다시 시도해 주세요.';
     } finally {
       if(pending===attempt) {pending=null;scenario.disabled=reset.disabled=false;}
@@ -158,15 +222,22 @@
     const line = '\nidentityVerificationId: ' + id;
     status.textContent = '테스트 응답 완료 · 서버 확인 중…' + line;
     try {
+      const seen=revision;
       const result = await server('check',id);
+      if (result.trial==='new' && !document.getElementById('joinForm') && document.readyState==='loading') {
+        await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
+      }
       if (pending !== attempt) return;
       if (result.status === 'verified' && Array.isArray(result.fields)) {
         if (scenario.value) {
           if (scenario.value==='member' && ['first','existing'].includes(result.trial)) {
-            memberUntil=Date.now()+result.remaining;
-            showMember(result.trial==='first');
+            if(result.trial==='first') channel?.postMessage('changed');
+            if(seen===revision || result.trial==='first') {
+              memberUntil=Date.now()+result.remaining;
+              showMember(result.trial==='first');
+            }
           } else if(scenario.value==='new' && result.trial==='new' && result.form) {
-            memberUntil=result.remaining>0 ? Date.now()+result.remaining : 0;
+            if(seen===revision) memberUntil=result.remaining>0 ? Date.now()+result.remaining : 0;
             prefill(result.form);
           }
           else showTrial(result.trial==='incomplete'?'인증 항목이 부족해 확인을 보류했습니다.':'가상 명부를 확인하지 못했습니다.');
@@ -217,6 +288,13 @@
         status.textContent = '테스트 요청을 준비하지 못했습니다. 다시 시도해 주세요.';
         return;
       }
+      if (scenario.value==='member' && !current && ticket.remaining>0) {
+        memberUntil=Date.now()+ticket.remaining;
+        prepared={...ticket,time:Date.now()};
+        status.textContent='';
+        showMember();
+        return;
+      }
       const identityVerificationId = ticket.id;
       status.textContent = '본인인증 테스트 진행 중…';
       const result = await window.PortOne.requestIdentityVerification({
@@ -259,10 +337,12 @@
         loading.textContent = '본인인증창을 불러오지 못했습니다.';
       } else {
         if (!response) {
+          const seen=revision;
           const ticket = await server('prepare');
           if (ticket.status === 'prepared') {
             prepared = {...ticket, time:Date.now()};
-            if(ticket.remaining>0){
+            if (seen===revision) memberUntil=0;
+            if(seen===revision && ticket.remaining>0){
               memberUntil=Date.now()+ticket.remaining;
               scenario.value='member';
               showMember();
@@ -296,14 +376,14 @@
   } else if (response) showResult(response);
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
-      memberUntil=0;
-      scenario.value='';
-      choose();
+      revision++;
+      if(!channel) connect();
+      pending=null;
+      memberUntil=null;
+      prepared=null;
       reset.disabled=false;
       scenario.disabled=!button.onclick;
-      pending = null;
-      button.disabled = !button.onclick;
-      status.textContent = '';
+      choose();
     }
   });
   prepare();
