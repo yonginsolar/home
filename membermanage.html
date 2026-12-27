@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.349
+Version: v1.0.350
 Change: 2026-12-27 - 교육 QR 출석 마감 시각 정합성 및 출석 방식 간 중복 접수 방지.
 Change: 2026-12-27 - 전자서명 요청 확인 중 조회 장애와 실제 서명 대상 없음을 구분.
 Change: 2026-12-27 - 자산 상세의 세전·세후 기준과 첫 표시 위치 정리, 추가 조회 시 최근 내역과 잔액 동기화.
@@ -59,7 +59,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.349 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.350 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -12756,7 +12756,12 @@ window.PortalChildDrafts = (() => {
 const ids = ['newFamName','newFamRrn1','newFamRrn2','newFamEmail','newFamRelSelect','newFamRelInput','newFamCapital','newFamBank','newFamAcc'];
 const drafts = new Map();
 let scope = '', active = null;
-const snapshot = () => ids.map(id => [id,document.getElementById(id).value]);
+const snapshot = () => ids.map(id => {
+const field = document.getElementById(id);
+// A rejected paste can leave the previous number visible. Restoring that
+// number without its error would silently turn it into a valid new draft.
+return [id,id === 'newFamCapital' && field.validity.customError ? '' : field.value];
+});
 const currentScope = () => {
 const actor = String(curAuth?.id || ''), coop = String(currentMemberCoopId || curMem?.coop_id || '');
 return actor && coop && (!curMem?.coop_id || String(curMem.coop_id) === coop) ? JSON.stringify([actor,coop]) : '';
@@ -12837,6 +12842,7 @@ document.getElementById('btnModalNo').onclick = null;
 function current(request) {
 return !!request && active === request && request.revision === revision
     && request.owner === getFamilyRegistrationOwner() && request.owner === familyRegistrationOwner
+    && document.getElementById('newFamCapital').validity.valid
     && request.coop === String(currentMemberCoopId || curMem?.coop_id || '')
     && (!curMem?.coop_id || String(curMem.coop_id) === request.coop)
     && request.modalRevision === familyRegistrationRevision && request.values === snapshot()
@@ -13094,6 +13100,7 @@ btns[1].classList.add('active');
 // [수정] 1차 검증 및 동의서 모달 호출
 async function submitNewChild() {
 if (!ERPNumberInput.reportContacts('newFamRrn1', 'newFamRrn2', 'newFamAcc')) return;
+if (!document.getElementById('newFamCapital').reportValidity()) return;
 const prepare = async request => {
 const draftOwner = familyRegistrationOwner, draftRevision = familyRegistrationRevision;
 if (!draftOwner || draftOwner !== getFamilyRegistrationOwner()) return;
@@ -14412,6 +14419,8 @@ actor: String(curAuth?.id || ''), coop: String(currentMemberCoopId || ''),
 member: String(curMem?.id || ''), profileRevision: portalProfileLoadRevision, container,
 phase: 'loading', ids: new Set(), confirming: false
 };
+if (previous?.unconfirmedApproval && isCurrentIncomingConnectRequest(previous))
+    request.unconfirmedApproval = previous.unconfirmedApproval;
 portalIncomingConnectRequest = request;
 if (!container || !request.actor || !request.coop || !request.member || request.member !== getRootMemberProfileId() || window.frameElement?.hidden) {
 getIncomingConnectPanel()?.remove();
@@ -14474,6 +14483,14 @@ if (error) throw error;
 if (!Array.isArray(requests) || requests.some(req => !Number.isSafeInteger(Number(req?.app_id)) || Number(req.app_id) <= 0)) throw new Error('INCOMING_CONNECT_READ_INVALID');
 request.phase = 'ready';
 request.ids = new Set(requests.map(req => Number(req.app_id)));
+if (request.unconfirmedApproval && !request.ids.has(request.unconfirmedApproval)) {
+    // The reply was lost and the request is no longer pending. Refresh
+    // actual links without assuming it was accepted or sending it again.
+    request.unconfirmedApproval = null;
+    signalManagedChange();
+    void loadFamilyList(request.member);
+    void loadManagedProfiles(request.member);
+}
 if (requests.length === 0) { alertDiv?.remove(); return; }
 connectPanel(true);
 alertDiv.querySelectorAll('.connect-request-row').forEach(row => row.remove());
@@ -14589,12 +14606,15 @@ portalIncomingConnectAnswer = answer;
 request.phase = 'processing';
 syncIncomingConnectStatus(request, `${actionText}하는 중입니다.`);
 try {
-const { error } = await _supabase.rpc('answer_connect_request', {
+const outcome = await ERPWriteResult.send(() => _supabase.rpc('answer_connect_request', {
 p_app_id: appId, p_decision: decision
-});
-if(!error) signalManagedChange(decision==='approve');
+}), 15000);
+if(outcome.state === 'acknowledged') signalManagedChange(decision==='approve');
 if (!isCurrentIncomingConnectRequest(request)) return;
-if (error) throw error;
+if (outcome.state !== 'acknowledged') {
+    if (decision === 'approve' && outcome.state === 'unknown') request.unconfirmedApproval = appId;
+    throw outcome.error || new Error('INCOMING_CONNECT_ANSWER_UNCONFIRMED');
+}
 await window.CoopDialog.alert(`${actionText}되었습니다.`);
 if (!isCurrentIncomingConnectRequest(request)) return;
 if(decision==='reject') await checkIncomingConnects();

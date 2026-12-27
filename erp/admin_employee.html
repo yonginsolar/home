@@ -1,8 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.236
-Change: 2026-12-27 - 사용 해제된 기존 부서 보존 및 빈 직급 행 제외.
+Version: v1.0.237
+Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에서 활성 부서 누락 방지.
 -->
 <html>
 <head>
@@ -15,7 +15,7 @@ Change: 2026-12-27 - 사용 해제된 기존 부서 보존 및 빈 직급 행 �
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.236 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.237 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -2738,18 +2738,47 @@ function collectHrPositionCatalogFromUi() {
     return sanitizeHrPositionCatalog(readHrPositionDraftRows());
 }
 
-function renderHrDepartmentCatalogRows() {
+function hrDepartmentAncestors(parents,id) {
+    const path=new Set();
+    while (id && !path.has(id)) {
+        path.add(id);
+        id=parents.get(id);
+    }
+    return path;
+}
+function renderHrDepartmentCatalogRows(catalog=hrDepartmentCatalog) {
     const listEl = document.getElementById('hrDepartmentCatalogList');
     if (!listEl) return;
     listEl.innerHTML = '';
-    if (!Array.isArray(hrDepartmentCatalog) || hrDepartmentCatalog.length === 0) {
+    if (!Array.isArray(catalog) || catalog.length === 0) {
         listEl.innerHTML = '<div class="small text-muted border rounded p-3 text-center">등록된 부서가 없습니다. 아래 버튼으로 추가하세요.</div>';
         return;
     }
-    const parentOptions = ['<option value="">최상위 부서</option>']
-        .concat(hrDepartmentCatalog.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`))
-        .join('');
-    hrDepartmentCatalog.forEach((item, index) => {
+    // Keep draft names and links in this editor until the save succeeds.
+    const syncParents=rows=>{
+        const parents=new Map(rows.map(item=>[item.id,item.parent_id]));
+        const choices=rows.map(item=>({
+            ...item,path:hrDepartmentAncestors(parents,item.id)
+        }));
+        listEl.querySelectorAll('.dept-parent').forEach((select,index)=>{
+            const own=rows[index];
+            const options=[new Option('최상위 부서','')];
+            for (const choice of choices) {
+                const label=choice.name.trim();
+                if (!label)continue;
+                const option=new Option(label,choice.id);
+                option.disabled=choice.path.has(own.id);
+                options.push(option);
+            }
+            select.replaceChildren(...options);
+            select.value=own.parent_id;
+            if(select.selectedIndex<0)select.selectedIndex=0;
+        });
+    };
+    listEl.onchange=event=>{
+        if(event.target.matches('.dept-name,.dept-parent'))syncParents(readHrDepartmentDraftRows());
+    };
+    catalog.forEach((item, index) => {
         const row = document.createElement('div');
         row.className = 'dept-row';
         row.innerHTML = `
@@ -2762,7 +2791,7 @@ function renderHrDepartmentCatalogRows() {
             </div>
             <div class="col-md-4">
               <label class="d-block w-100"><span class="small text-muted fw-bold mb-1 d-block">상위 부서</span>
-              <select class="form-select form-select-sm dept-parent">${parentOptions}</select>
+              <select class="form-select form-select-sm dept-parent"></select>
               </label>
             </div>
             <div class="col-md-2">
@@ -2776,20 +2805,18 @@ function renderHrDepartmentCatalogRows() {
           </div>
         `;
         listEl.appendChild(row);
-        row.querySelector('.dept-parent').value = String(item.parent_id || '');
     });
+    syncParents(catalog);
 }
 
 function addHrDepartmentRow() {
-    hrDepartmentCatalog = readHrDepartmentDraftRows();
-    hrDepartmentCatalog.push({ id: '', name: '', parent_id: '', enabled: true });
-    renderHrDepartmentCatalogRows();
+    const rows=readHrDepartmentDraftRows();
+    rows.push({id:'dept_'+crypto.randomUUID().replaceAll('-',''),name:'',parent_id:'',enabled:true});
+    renderHrDepartmentCatalogRows(rows);
 }
 
 function removeHrDepartmentRow(index) {
-    hrDepartmentCatalog = readHrDepartmentDraftRows();
-    hrDepartmentCatalog = hrDepartmentCatalog.filter((_, currentIndex) => currentIndex !== Number(index));
-    renderHrDepartmentCatalogRows();
+    renderHrDepartmentCatalogRows(readHrDepartmentDraftRows().filter((_,i)=>i!==Number(index)));
 }
 
 function readHrDepartmentDraftRows() {
@@ -3053,10 +3080,15 @@ function populateDetailPositionOptions(selectedValue = '') {
     if (selectedValue) selectEl.value = String(selectedValue || '').trim();
 }
 
-function buildOrgChartNodes() {
+function buildOrgChartNodes(employees) {
     const enabledCatalog = hrDepartmentCatalog.filter(item => item.enabled !== false);
-    if (enabledCatalog.length > 0) return enabledCatalog;
-    const uniqueNames = Array.from(new Set(employeeCache.map(item => String(item?.department || '').trim()).filter(Boolean)));
+    if (enabledCatalog.length > 0) {
+        // Unavailable parents and legacy loops must not hide an active branch.
+        const parents=new Map(enabledCatalog.map(item=>[item.id,item.parent_id]));
+        return enabledCatalog.map(item=>!parents.has(item.parent_id)||hrDepartmentAncestors(parents,item.parent_id).has(item.id)
+            ? {...item,parent_id:''} : item);
+    }
+    const uniqueNames = Array.from(new Set(employees.map(item => String(item?.department || '').trim()).filter(Boolean)));
     return uniqueNames.map((name) => ({ id: normalizeHrDepartmentId(name) || name, name, parent_id: '', enabled: true }));
 }
 
@@ -3091,7 +3123,7 @@ async function renderOrgChart() {
         }
     }
     employees = employees.filter(emp => !employeeWorkEnded(emp?.resign_date));
-    const nodes = buildOrgChartNodes();
+    const nodes = buildOrgChartNodes(employees);
     if (nodes.length === 0 && employees.length === 0) {
         bodyEl.innerHTML = '<div class="text-center text-muted py-4">표시할 부서 또는 직원이 없습니다.</div>';
         return;
