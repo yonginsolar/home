@@ -182,7 +182,7 @@ async function portoneReview(request,url) {
   try {
     const res=await fetch('https://ifdqlwxgqgsvnawmhlfc.supabase.co/functions/v1/yongin-portone-test',{
       method:'POST',headers:{'Content-Type':'application/json','Origin':url.origin},
-      body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)
+      body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(10000)
     });
     if (!res.ok) return res.status===403 ? invalid() : unavailable();
     const data=await res.json();
