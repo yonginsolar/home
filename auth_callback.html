@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.24
+Version: v1.0.25
+Change: Return cancelled logins to the initiating page before session recovery.
 Change: Include safe operation/reason details in signup callback diagnostics.
 -->
 <html lang="ko">
@@ -10,7 +11,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
 
 <script src="shared/safe_diagnostics.js?v=20261003-2"></script>
 <script src="shared/signup_failure_reporter.js?v=1.1.0"></script>
-  <script>console.log('[Version] v1.0.24 | auth_callback.html');</script>
+  <script>console.log('[Version] v1.0.25 | auth_callback.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -45,7 +46,8 @@ Change: Include safe operation/reason details in signup callback diagnostics.
     <script>
         const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
         const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
-        const _supabase = window.CoopRouteGuard?.createSupabaseClient
+        const callbackError = new URLSearchParams(location.search).get('error') || getHashParams().get('error');
+        const _supabase = callbackError ? null : window.CoopRouteGuard?.createSupabaseClient
             ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
             : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
         const PUBLIC_AUTH_DEST_KEY = 'public_auth_destination';
@@ -68,8 +70,11 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         function pickPublicDestCandidate() {
             const params = new URLSearchParams(window.location.search);
             const queryNext = String(params.get('next') || '').trim();
-            const publicStored = String(localStorage.getItem(PUBLIC_AUTH_DEST_KEY) || '').trim();
-            const legacyStored = String(localStorage.getItem(LEGACY_AUTH_DEST_KEY) || '').trim();
+            let publicStored = '', legacyStored = '';
+            try {
+                publicStored = String(localStorage.getItem(PUBLIC_AUTH_DEST_KEY) || '').trim();
+                legacyStored = String(localStorage.getItem(LEGACY_AUTH_DEST_KEY) || '').trim();
+            } catch (_) { /* The validated callback destination works without storage. */ }
             const isBlockedLocalErpDest = (candidate) => (
                 isLocalPublicCallbackRuntime()
                 && candidate
@@ -96,9 +101,23 @@ Change: Include safe operation/reason details in signup callback diagnostics.
 
         try {
             const signupDiagnosticDest = new URL(getDest(),window.location.href);
-            window.CoopSignupFailure?.configure({url:SUPABASE_URL,key:SUPABASE_PUBLISHABLE_KEY,page:'auth_callback',revision:'1.0.24',enabled:/^\/signup(?:\.html)?$/.test(signupDiagnosticDest.pathname)});
+            window.CoopSignupFailure?.configure({url:SUPABASE_URL,key:SUPABASE_PUBLISHABLE_KEY,page:'auth_callback',revision:'1.0.25',enabled:/^\/signup(?:\.html)?$/.test(signupDiagnosticDest.pathname)});
             window.CoopSignupFailure?.setProvider(new URLSearchParams(window.location.search).get('auth_return'));
         } catch (_) { /* Diagnostic setup never changes authentication. */ }
+
+        function returnToEntry() {
+            clearCallbackFallbackState();
+            const dest = new URL(getDest(), location.href);
+            try {
+                if (localStorage.getItem(PUBLIC_AUTH_DEST_KEY) === dest.href) localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
+                if (mergeReturn) sessionStorage.removeItem('coop.merge.return');
+            } catch (_) {}
+            if (/^\/(signup|membermanage)(?:\.html)?$/.test(dest.pathname)) {
+                // A cancellation has no new session to resume or merge.
+                for (const key of ['auth_return','social_merge','portone_test','portone_return','trial','identityVerificationId','identityVerificationTxId']) dest.searchParams.delete(key);
+            }
+            location.replace(dest.href);
+        }
 
         function isErpDestination(rawDest) {
             return CoopRouteGuard.isErpDestination(rawDest, { fallback: '/' });
@@ -494,6 +513,12 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         });
 
         async function processAuth() {
+            if (callbackError) {
+                if (/^(access_denied|(?:user_)?cancel(?:l)?ed)$/i.test(callbackError)) return returnToEntry();
+                showCallbackRetryState('로그인을 완료하지 못했습니다. 원래 화면에서 다시 시도해 주세요.');
+                document.getElementById('btnRetryCallback').hidden = true;
+                return;
+            }
             return runCallbackBoot();
         }
 
@@ -502,6 +527,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         });
         document.getElementById('btnGoDest').addEventListener('click', () => {
             clearCallbackFallbackState();
+            if (callbackError) return returnToEntry();
             window.location.replace(getDest());
         });
 

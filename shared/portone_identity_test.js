@@ -269,9 +269,23 @@
     }
   }
 
+  // The mobile SDK can replace the entire document. Never send the real
+  // application through its redirect or copy draft fields to another tab.
+  function protectDraft() {
+    if (panel.hidden) return true;
+    if (!window.CoopSignupDraft?.changed()) return false;
+    const link = document.createElement('a');
+    link.href = '/signup?portone_test=1';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = '본인인증 테스트 새 탭에서 열기';
+    status.replaceChildren('작성 중인 가입 정보는 이 탭에 남습니다. ', link);
+    return true;
+  }
+
   let prepared;
   async function start() {
-    if (pending || button.disabled || button.hidden) return;
+    if (pending || button.disabled || button.hidden || protectDraft()) return;
     clearTrial();
     scenario.disabled=true;
     const attempt = pending = {};
@@ -295,6 +309,7 @@
         showMember();
         return;
       }
+      if (protectDraft()) return;
       const identityVerificationId = ticket.id;
       status.textContent = '본인인증 테스트 진행 중…';
       const result = await window.PortOne.requestIdentityVerification({

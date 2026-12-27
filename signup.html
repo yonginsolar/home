@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.115
+Version: v1.0.116
+Change: 2026-12-27 - 본인인증 테스트와 일반 가입서 사이 이동 시 입력 보호.
 Change: 2026-12-27 - 일반 가입 복귀 주소와 심사 경로 분리, 연결된 회원의 포털 이동 중 중복 조회 방지.
 Change: 2026-12-27 - 심사 모드 탭 간 인증 갱신, 모바일 복귀 및 양식 지연 처리.
 Change: 2026-12-27 - 심사 테스트 전용 가상 조합원 확인 및 신규 가입 자동 입력.
@@ -59,6 +60,16 @@ function clearSignupReviewParams(params) {
   document.addEventListener('portone-panel-ready', () => {
     const panel = document.getElementById('portone-identity-test-panel');
     panel.hidden = false;
+    panel.querySelector('a[href="/signup"]').addEventListener('click', event => {
+      if (!window.CoopSignupDraft?.changed()) return;
+      event.preventDefault();
+      const entry = new URL(location.href);
+      clearSignupReviewParams(entry.searchParams);
+      history.replaceState(history.state, '', entry.href);
+      panel.hidden = true;
+      delete document.documentElement.dataset.portoneReview;
+      document.getElementById('step-form')?.scrollIntoView({block:'start'});
+    });
     const button = panel.querySelector('button');
     const loading = panel.querySelector('[role="alert"]');
     function loadTest() {
@@ -91,7 +102,7 @@ function clearSignupReviewParams(params) {
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.115">
+  <meta name="signup-screen-version" content="1.0.116">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -307,7 +318,7 @@ if (!document.documentElement.dataset.portoneReview && (window === window.top ||
   <div role="alert" class="small text-center"></div>
   <div role="status" aria-live="polite"></div>
   <a class="d-block text-center mt-3" href="/signup">일반 조합원 가입으로 돌아가기</a>
-  <template><script src="/shared/portone_identity_test.js?v=cf-b03ec7bec5756eabcfe3234ea148b6bc" integrity="sha384-lAkZhCRq0xGGhAMTQEqy0mj35UV6u4tjwAajv7+LERHr6Yzo29QysD5PNonKO7xG" crossorigin="anonymous"></script></template>
+  <template><script src="/shared/portone_identity_test.js?v=cf-98fa4e28d759f24e622bb551921d548d" integrity="sha384-3kUvhceKkCrlKHh1864OOVmGt2ydK23I3yfxDJgtGEWRRX/l/X7MQzYgFE9ecZwy" crossorigin="anonymous"></script></template>
 </section>
 <script>if (document.documentElement.dataset.portoneReview) document.dispatchEvent(new Event('portone-panel-ready'));</script>
 <div id="signupAuthStatus" role="status" aria-live="polite" aria-busy="true">
