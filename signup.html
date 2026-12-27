@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.110
+Version: v1.0.111
+Change: 2026-12-27 - 용인 가입 심사 전용 경로에 포트원 통합인증 테스트 추가.
 Change: 2026-12-26 - 현재 조합의 본인 연결 기준으로 기존 회원 확인.
 Change: 2026-12-23 - ERP 미리보기에서 통계 스크립트 요청 제외.
 Change: 2026-12-19 - 가입 시트가 열린 동안 테마 버튼 숨김.
@@ -8,6 +9,60 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 -->
 <html lang="ko" data-signup-admission="checking">
 <head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin">
+<script>
+function signupRequestUuid() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(bytes, (byte, i) =>
+    ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0')
+  ).join('');
+}
+
+(() => {
+  if (location.protocol !== 'https:' || location.pathname !== '/signup' ||
+      !['www.yonginsolar.kr', 'yonginsolar.kr'].includes(location.hostname)) return;
+  const query = new URLSearchParams(location.search);
+  if (query.getAll('portone_test').length !== 1 || query.get('portone_test') !== '1') return;
+
+  // 로그인 SDK가 인증창의 code를 OAuth 콜백으로 읽기 전에 분리한다.
+  let response = null;
+  if (query.get('portone_return') === '1') {
+    response = {
+      identityVerificationId: query.get('identityVerificationId'),
+      code: query.get('code'),
+      message: query.get('message'),
+    };
+    history.replaceState(history.state, '', '/signup?portone_test=1');
+  }
+  document.documentElement.dataset.portoneReview = '1';
+  document.addEventListener('portone-panel-ready', () => {
+    const panel = document.getElementById('portone-identity-test-panel');
+    panel.hidden = false;
+    const button = panel.querySelector('button');
+    const loading = panel.querySelector('[role="alert"]');
+    function loadTest() {
+      button.disabled = true;
+      button.onclick = null;
+      loading.textContent = '본인인증 테스트 준비 중…';
+      const script = panel.querySelector('template').content.firstElementChild.cloneNode(true);
+      script.reviewResponse = response;
+      script.onload = () => { response = null; };
+      script.onerror = () => {
+        script.remove();
+        loading.textContent = '테스트를 불러오지 못했습니다. 다시 시도해 주세요.';
+        button.onclick = loadTest;
+        button.disabled = false;
+      };
+      document.head.append(script);
+    }
+    loadTest();
+  }, {once: true});
+})();
+</script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="shared/safe_diagnostics.js?v=20261003-2"></script>
@@ -19,10 +74,9 @@ Change: 2026-12-17 - 기존 조합원 본인 확인 시 이메일 반영 기준�
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.110">
+  <meta name="signup-screen-version" content="1.0.111">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
-<meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
 <title data-org-title="조합원 가입 | {name}">조합원 가입 | 협동조합</title>
 <link rel="canonical" href="https://www.yonginsolar.kr/signup">
@@ -188,12 +242,17 @@ html[data-signup-auth="checking"] #step-gate { display: none !important; }
 html:not([data-signup-admission="ready"]) [data-new-signup-choice] { display:none !important; }
 #signup-entry-readiness { overflow-wrap:anywhere; }
 #signupAuthStatus { padding: 3rem 1rem; text-align: center; }
+#portone-identity-test-panel { word-break:keep-all; overflow-wrap:anywhere; }
+#portone-identity-test-panel[hidden] { display:none !important; }
+#portone-identity-test-panel button { min-height:44px; }
+#portone-identity-test-panel [role="status"] { white-space:pre-wrap; word-break:normal; }
+#portone-identity-test-panel [role]:not(:empty) { margin-top:.75rem; }
 
 </style>
 
 <!-- Google tag (gtag.js) -->
 <script>
-if (window === window.top || location.hash !== '#erp-signup-preview') {
+if (!document.documentElement.dataset.portoneReview && (window === window.top || location.hash !== '#erp-signup-preview')) {
   window.dataLayer = window.dataLayer || [];
   window.gtag = function(){ window.dataLayer.push(arguments); };
   window.gtag('js', new Date());
@@ -216,6 +275,16 @@ if (window === window.top || location.hash !== '#erp-signup-preview') {
 
 <div class="mobile-view-container">
 <div class="signup-content">
+<section id="portone-identity-test-panel" class="border rounded-4 p-3 mb-4" aria-labelledby="portone-review-title" hidden>
+  <h2 id="portone-review-title" class="fs-5 fw-bold">본인인증 테스트 모드 (심사 확인용)</h2>
+  <p>KG이니시스 통합인증 테스트 연동 확인 화면입니다. 일반 조합원 가입은 아래 기존 경로를 이용해 주세요.</p>
+  <button type="button" class="btn btn-success w-100 fw-bold" disabled>본인인증 테스트 시작</button>
+  <div role="alert" class="small text-center"></div>
+  <div role="status" aria-live="polite"></div>
+  <a class="d-block text-center mt-3" href="/signup">일반 조합원 가입으로 돌아가기</a>
+  <template><script src="/shared/portone_identity_test.js?v=cf-2e696b6407efa4d274afe911176b5173" integrity="sha384-f3NC43vShSm5tufFlC6KpdWhYytfavP71XAGNJsUS6TsICcI44wxG2agHCqgqHwZ" crossorigin="anonymous"></script></template>
+</section>
+<script>if (document.documentElement.dataset.portoneReview) document.dispatchEvent(new Event('portone-panel-ready'));</script>
 <div id="signupAuthStatus" role="status" aria-live="polite" aria-busy="true">
 <p id="signupAuthMessage">인증 상태를 확인하고 있어요.</p>
 <button id="retrySignupAuth" type="button" class="btn btn-outline-secondary" onclick="retrySignupAuthCheck()" hidden>다시 확인</button>
@@ -378,7 +447,7 @@ document.getElementById('signupCapitalLabel').textContent = `출자금 약정 ($
 updateMoneyHint();
 return rules;
 }
-let guardianSubmissionId = crypto.randomUUID();
+let guardianSubmissionId = signupRequestUuid();
 try { guardianSubmissionId=sessionStorage.getItem('guardian-signup-request-v1')||guardianSubmissionId;sessionStorage.setItem('guardian-signup-request-v1',guardianSubmissionId); } catch(_) {}
 const signupValidationErrors = new Set();
 
