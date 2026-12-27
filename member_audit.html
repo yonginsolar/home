@@ -27,7 +27,7 @@
     .tabs button[aria-selected="true"] { background:var(--soft); border-color:var(--accent); font-weight:700; }
     .tabs .audit-report-link { display:inline-flex; justify-content:center; align-items:center; text-align:center; }
     :is(button,a,summary):focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
-    .record { padding:22px; margin:16px 0; border:1px solid var(--line); border-radius:12px; background:var(--bg); }
+    .record { padding:22px; margin:16px 0; border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow-wrap:anywhere; }
     .record-title { font-size:1.16rem; font-weight:800; margin-bottom:6px; }
     .record-meta { color:var(--muted); font-size:1rem; }
     .record-line { margin-top:8px; }
@@ -40,11 +40,10 @@
     .summary-card { padding:16px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
     .summary-card span { display:block; color:var(--muted); font-size:1rem; }
     .summary-card strong { display:block; margin-top:3px; font-size:1.2rem; font-variant-numeric:tabular-nums; overflow-wrap:break-word; }
-    .attachment-list { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:10px; }
-    .attachment-list a, .attachment-list span { display:block; padding:10px 12px; border:1px solid var(--line); border-radius:8px; overflow-wrap:break-word; }
-    .attachment-list a:not([href]) { color:var(--muted); cursor:wait; }
+    .attachment-list { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+    .attachment-list button { display:block; width:100%; text-align:left; white-space:normal; overflow-wrap:anywhere; }
     #readRetry, .attachment-list button { padding:10px 14px; font:inherit; cursor:pointer; color:var(--accent); background:var(--panel); border:1px solid var(--line); border-radius:8px; }
-    .attachment-list a[aria-busy]::after { content:' · 확인 중'; }
+    .attachment-list button[aria-busy]::after { content:' · 확인 중'; }
     .pager { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:20px; }
     .pager button:disabled { opacity:.45; cursor:not-allowed; }
     @media (max-width:650px) { main{padding:18px 12px 60px} .panel{padding:16px} .record{padding:16px} .tabs button{flex:1 1 40%} .summary-grid{grid-template-columns:1fr} }
@@ -95,11 +94,15 @@
     if (!text(content)) return;
     const details=document.createElement('details');
     const summary=document.createElement('summary'); summary.textContent=label; details.append(summary);
-    const iframe=document.createElement('iframe');
-    iframe.className='document-frame'; iframe.title=label; iframe.setAttribute('sandbox',''); iframe.referrerPolicy='no-referrer';
-    const body=/<[a-z][\s\S]*>/i.test(content) ? content : `<pre>${escapeHtml(content)}</pre>`;
-    iframe.srcdoc=`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'"><style>body{font:18px/1.7 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;word-break:keep-all;color:#182334;padding:22px;margin:0}h1,h2,.rpt-title{font-size:26px!important;line-height:1.4!important}h3,h4,h5,h6,.rpt-sec{font-size:21px!important;line-height:1.5!important;margin-top:22px!important}p,li,div,span,small,td,th{font-size:18px!important;line-height:1.65!important}table{border-collapse:collapse;min-width:580px;max-width:100%;margin:12px 0 24px}th,td{border:1px solid #9aaabd;padding:11px 13px!important;color:#182334!important;background:#fff}th,.bg-light{background:#eaf1f8!important}.rpt-amt{text-align:right;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}body{overflow-x:auto}@media(prefers-color-scheme:dark){body{background:#1b2735;color:#edf3f9}th,td{color:#edf3f9!important;background:#1b2735!important;border-color:#526477}th,.bg-light{background:#24384f!important}a{color:#a6d2ff}}</style></head><body>${body}</body></html>`;
-    details.append(iframe); parent.append(details);
+    parent.append(details);
+    details.addEventListener('toggle',()=>{
+      if (!details.open || !details.isConnected || details.querySelector('iframe')) return;
+      const iframe=document.createElement('iframe');
+      iframe.className='document-frame'; iframe.title=label; iframe.setAttribute('sandbox',''); iframe.referrerPolicy='no-referrer';
+      const body=/<[a-z][\s\S]*>/i.test(content) ? content : `<pre>${escapeHtml(content)}</pre>`;
+      iframe.srcdoc=`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'"><style>body{font:18px/1.7 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;word-break:keep-all;color:#182334;padding:22px;margin:0}h1,h2,.rpt-title{font-size:26px!important;line-height:1.4!important}h3,h4,h5,h6,.rpt-sec{font-size:21px!important;line-height:1.5!important;margin-top:22px!important}p,li,div,span,small,td,th{font-size:18px!important;line-height:1.65!important}table{border-collapse:collapse;min-width:580px;max-width:100%;margin:12px 0 24px}th,td{border:1px solid #9aaabd;padding:11px 13px!important;color:#182334!important;background:#fff}th,.bg-light{background:#eaf1f8!important}.rpt-amt{text-align:right;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}body{overflow-x:auto}@media(prefers-color-scheme:dark){body{background:#1b2735;color:#edf3f9}th,td{color:#edf3f9!important;background:#1b2735!important;border-color:#526477}th,.bg-light{background:#24384f!important}a{color:#a6d2ff}}</style></head><body>${body}</body></html>`;
+      details.append(iframe);
+    });
   }
 
   function attachmentRef(raw) {
@@ -124,49 +127,67 @@
     return { path, name:displayName || path.split('/').pop().replace(/^[0-9a-f-]{36}_/i,'') || '첨부파일' };
   }
 
+  const openingFiles=new Set();
+  function closePendingFile(popup) {
+    try { if (!popup.closed && popup.location.href==='about:blank') popup.close(); } catch (_) {}
+    openingFiles.delete(popup);
+  }
+
+  async function openAttachment(button, path) {
+    if (!button.isConnected || button.disabled) return;
+    const popup=window.open('about:blank','_blank');
+    const feedback=button.nextElementSibling;
+    feedback.textContent='';
+    if (!popup) { feedback.textContent='새 탭을 허용한 뒤 다시 눌러 주세요.'; return; }
+    popup.opener=null;
+    openingFiles.add(popup);
+    const ticket=epoch;
+    button.disabled=true;
+    button.setAttribute('aria-busy','true');
+    try {
+      // Sign only the requested object, never a list of links that can expire while reading.
+      const data=await bounded(supabase.storage.from('attachments').createSignedUrl(path,600));
+      if (ticket!==epoch || !button.isConnected || popup.closed || popup.location.href!=='about:blank') return;
+      if (!data?.signedUrl) throw new Error('NO_LINK');
+      popup.location.replace(data.signedUrl);
+      openingFiles.delete(popup);
+    } catch (_) {
+      if (ticket===epoch && button.isConnected) feedback.textContent='첨부파일 조회 실패 · 파일을 다시 눌러 주세요.';
+    } finally {
+      if (openingFiles.has(popup)) closePendingFile(popup);
+      button.disabled=false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+
   function addAttachments(parent, item) {
-    const refs=[...(Array.isArray(item.file_links) ? item.file_links : [])];
-    if (text(item.signed_doc_url)) refs.unshift(item.signed_doc_url);
-    const attachments=refs.map(attachmentRef).filter(Boolean);
-    if (!attachments.length) {
-      line(parent,'record-meta','첨부파일 없음');
+    const signed=attachmentRef(item.signed_doc_url);
+    const files=new Map();
+    if (signed) files.set(signed.path,signed);
+    let unavailable=Boolean(text(item.signed_doc_url) && !signed);
+    for (const raw of Array.isArray(item.file_links) ? item.file_links : []) {
+      const file=attachmentRef(raw);
+      if (!file) { if (text(raw)) unavailable=true; continue; }
+      if (!files.has(file.path)) files.set(file.path,file);
+    }
+    if (unavailable) line(parent,'record-meta','확인할 수 없는 첨부파일이 있습니다.');
+    if (!files.size) {
+      if (!unavailable) line(parent,'record-meta','첨부파일 없음');
       return;
     }
     const details=document.createElement('details');
-    const summary=document.createElement('summary'); summary.textContent=`첨부파일 ${attachments.length}건 보기`; details.append(summary);
+    const summary=document.createElement('summary'); summary.textContent=`첨부파일 ${files.size}건 보기`; details.append(summary);
     const list=document.createElement('ul'); list.className='attachment-list'; details.append(list);
-    attachments.forEach((file,index) => {
+    for (const file of files.values()) {
       const li=document.createElement('li');
-      const link=document.createElement('a');
-      link.textContent=`${index===0 && text(item.signed_doc_url) ? '서명문서 · ' : ''}${file.name}`;
-      link.dataset.path=file.path;
-      link.target='_blank'; link.rel='noopener noreferrer';
-      li.append(link); list.append(li);
-    });
-    async function prepare(link) {
-      if (!link.isConnected || link.hasAttribute('aria-busy') || Number(link.dataset.validUntil || 0)>Date.now()) return;
-      const ticket=epoch;
-      const row=link.parentElement;
-      row.querySelector('button')?.remove();
-      link.removeAttribute('href');
-      link.setAttribute('aria-busy','true');
-      try {
-        const data=await bounded(supabase.storage.from('attachments').createSignedUrl(link.dataset.path,600));
-        if (ticket!==epoch || !link.isConnected) return;
-        if (!data?.signedUrl) throw new Error('NO_LINK');
-        link.href=data.signedUrl;
-        link.dataset.validUntil=String(Date.now()+480000);
-      } catch (_) {
-        if (ticket!==epoch || !link.isConnected) return;
-        const retry=document.createElement('button');
-        retry.type='button'; retry.textContent='첨부파일 조회 실패 · 다시 시도';
-        retry.onclick=()=>void prepare(link);
-        row.append(retry);
-      } finally { link.removeAttribute('aria-busy'); }
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=`${file===signed ? '서명문서 · ' : ''}${file.name}`;
+      button.addEventListener('click',()=>void openAttachment(button,file.path));
+      const feedback=document.createElement('div');
+      feedback.setAttribute('role','status');
+      li.append(button,feedback); list.append(li);
     }
-    details.addEventListener('toggle', () => {
-      if (details.open) list.querySelectorAll('a').forEach(link=>void prepare(link));
-    });
     parent.append(details);
   }
 
@@ -228,6 +249,7 @@
   let epoch=0, activeRead=null, owner='';
   function stopReads() {
     epoch++;
+    openingFiles.forEach(closePendingFile);
     activeRead?.abort();
     activeRead=null;
     state.loading=false;
