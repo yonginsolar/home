@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.335
+Version: v1.0.336
+Change: 2026-12-27 - 교육 참여 이력의 강의자료를 원래 파일명으로 개별 다운로드.
 Change: 2026-12-27 - 포인트 신청 중 추가로 입력한 증빙 보존 및 내역 조회 실패 시 재조회.
 Change: 2026-12-27 - 텔레그램 연결 링크의 만료 시각 확인 및 정리.
 Change: 2026-12-27 - 한국 날짜 변경 후 지난 회의와 남은 날짜 표시 갱신.
@@ -45,7 +46,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.335 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.336 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -9118,12 +9119,17 @@ MEETING: createParticipationHistoryPageState()
 } // End of createEmptyParticipationHistoryPages
 
 let participationReads = null;
-let participationAttachment = null;
+const participationAttachments = new Map();
+
+function stopParticipationAttachments() {
+for (const controller of participationAttachments.values()) controller.abort();
+participationAttachments.clear();
+}
 
 function resetParticipationHistoryState(memberUuid) {
 participationReads?.abort();
 participationReads = memberUuid ? new AbortController() : null;
-participationAttachment = null;
+stopParticipationAttachments();
 closeParticipationDocument(false);
 closeParticipationImageLightbox();
 participationSignedUrlCache.clear();
@@ -9502,7 +9508,7 @@ list?.setAttribute('aria-labelledby', educationActive ? 'participationEducationT
 async function switchParticipationHistoryTab(tab) {
 if (tab !== participationHistoryActiveTab) {
 stopParticipationThumbnails();
-participationAttachment = null;
+stopParticipationAttachments();
 closeParticipationDocument(false);
 closeParticipationImageLightbox();
 }
@@ -9588,7 +9594,7 @@ const sourceLabel = file.source === 'HUMANITIES' ? '<span class="badge text-bg-l
 if (externalUrl) {
 return `<button type="button" class="btn btn-sm btn-outline-primary" data-participation-external-url="${escapeHtml(externalUrl)}"><i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>${escapeHtml(resourceLabel)} · ${escapeHtml(file.original_name)}${sourceLabel}</button>`;
 }
-return `<button type="button" class="btn btn-sm btn-outline-primary" data-participation-file="${escapeHtml(file.storage_path)}"><i class="bi bi-download me-1" aria-hidden="true"></i>${escapeHtml(resourceLabel)} · ${escapeHtml(file.original_name)}</button>`;
+return `<button type="button" class="btn btn-sm btn-outline-primary" data-participation-filename="${escapeHtml(file.original_name || '')}" data-participation-file="${escapeHtml(file.storage_path)}"><i class="bi bi-download me-1" aria-hidden="true"></i>${escapeHtml(resourceLabel)} · ${escapeHtml(file.original_name)}</button>`;
 }).join('')}</div>`
 : '';
 const eventTypeLabel = participationEventTypeLabel(event.event_type);
@@ -9639,7 +9645,7 @@ if (append) list.insertAdjacentHTML('beforeend', historyCardsHtml);
 else list.innerHTML = historyCardsHtml;
 list.querySelectorAll('[data-participation-file]').forEach(function(button) {
 button.onclick = function() {
-openParticipationAttachment(button.dataset.participationFile);
+openParticipationAttachment(button);
 };
 });
 list.querySelectorAll('[data-participation-external-url]').forEach(function(button) {
@@ -9952,17 +9958,28 @@ if (restoreFocus && participationHistoryReturnFocus?.isConnected) participationH
 participationHistoryReturnFocus = null;
 } // End of closeParticipationHistory
 
-async function openParticipationAttachment(storagePath) {
-const safePath = String(storagePath || '').trim();
-if (!safePath || !participationReads || participationAttachment?.path === safePath) return;
-const action = participationAttachment = {path:safePath};
+async function openParticipationAttachment(button) {
+const safePath = String(button.dataset.participationFile || '').trim();
+if (!safePath || !participationReads || participationAttachments.has(safePath)) return;
+const controller = new AbortController();
+participationAttachments.set(safePath,controller);
+button.setAttribute('aria-busy','true');
 try {
-const signedUrl = await getParticipationSignedUrl(safePath);
-if (participationAttachment === action) window.open(signedUrl, '_blank', 'noopener,noreferrer');
+const {data,error} = await ERPReadDeadline.run(signal =>
+    _supabase.storage.from(PARTICIPATION_FILES_BUCKET).download(safePath,undefined,{signal,cache:'no-store'}),
+    {signal:controller.signal,timeoutMs:120000});
+if (controller.signal.aborted) return;
+if (error || !data?.size) throw error || new Error('EMPTY_MATERIAL');
+const a=document.createElement('a');
+a.download=(button.dataset.participationFilename || safePath.split('/').pop()).replace(/[/\\\x00-\x1f\x7f]/g,'_');
+const url=URL.createObjectURL(data);
+try { a.href=url; document.body.append(a); a.click(); }
+finally { a.remove(); setTimeout(()=>URL.revokeObjectURL(url),30000); }
 } catch {
-if (participationAttachment === action) showModal('첨부파일을 열지 못했습니다. 다시 시도해 주세요.');
+if (!controller.signal.aborted) showModal('강의자료를 다운로드하지 못했습니다. 다시 시도해 주세요.');
 } finally {
-if (participationAttachment === action) participationAttachment = null;
+if (participationAttachments.get(safePath)===controller) participationAttachments.delete(safePath);
+button.removeAttribute('aria-busy');
 }
 } // End of openParticipationAttachment
 

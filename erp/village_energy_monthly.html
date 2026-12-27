@@ -139,6 +139,16 @@
       retainEntryDraft();++editorEpoch;
       const id=row?.id||'',key=entryKey(id);
       let draft=entryDrafts.get(key);
+      // Keep the record's plant in its draft even if the separate plant lookup failed.
+      // loadPlants replaces this placeholder and reselects only a returned plant.
+      if(!plantsLoaded){
+        const plantId=draft&&entryDirty(draft)?draft.value.plantId:row?.plant_id;
+        $('plantId').replaceChildren();
+        if(plantId){
+          const pending=new Option('등록 발전소',plantId,false,true);
+          pending.disabled=true;$('plantId').appendChild(pending);
+        }
+      }
       if(!draft||!entryDirty(draft)) {
         const values=entryValues(row);
         entryFields.forEach(field=>{if(field==='settlementConfirmed')$(field).checked=values[field];else $(field).value=values[field];});
