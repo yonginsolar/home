@@ -153,6 +153,50 @@ const referralReply=(status,body)=>new Response(JSON.stringify(body),{status,hea
  'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
  'X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer'
 }});
+// The review cookie belongs to this host, endpoint and attempt. The browser
+// receives the test ID, never the signed receipt or PortOne customer values.
+const PORTONE_REVIEW = '/api/signup/portone-test';
+async function portoneReview(request,url) {
+  const reply = (body, cookie, status=200) => {
+    const res = referralReply(status,body);
+    if (cookie) res.headers.set('Set-Cookie',cookie);
+    return res;
+  };
+  const invalid = () => reply({status:'invalid'},null,403);
+  const unavailable = () => reply({status:'unavailable'},null,503);
+  if (url.origin!=='https://www.yonginsolar.kr' || url.search || request.method!=='POST' ||
+      request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json') return invalid();
+  const action = request.headers.get('X-Review-Action');
+  const id = request.headers.get('X-Review-Id');
+  const validId = value => typeof value==='string' && /^idv-yongin-test-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/.test(value);
+  const validReceipt = value => typeof value==='string' && /^\d{13}\.[0-9a-f]{64}$/.test(value);
+  const name = value => '__Secure-review-'+value.slice(-12)+'=';
+  const cookie = (value,receipt) => name(value)+receipt+'; Path='+PORTONE_REVIEW+'; HttpOnly; Secure; SameSite=Strict; Max-Age='+(receipt?900:0);
+  const body = {action};
+  if (action==='check') {
+    if (!validId(id)) return invalid();
+    const receipt = (request.headers.get('Cookie')||'').split(/;\s*/).find(s=>s.startsWith(name(id)))?.slice(name(id).length);
+    if (!validReceipt(receipt)) return invalid();
+    Object.assign(body,{id,receipt});
+  } else if (action!=='prepare'||id) return invalid();
+  try {
+    const res=await fetch('https://ifdqlwxgqgsvnawmhlfc.supabase.co/functions/v1/yongin-portone-test',{
+      method:'POST',headers:{'Content-Type':'application/json','Origin':url.origin},
+      body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)
+    });
+    if (!res.ok) return res.status===403 ? invalid() : unavailable();
+    const data=await res.json();
+    if (action==='prepare') {
+      if (data.status!=='prepared'||!validId(data.id)||!validReceipt(data.receipt)) return unavailable();
+      return reply({status:'prepared',id:data.id},cookie(data.id,data.receipt));
+    }
+    if (data.status==='pending') return reply({status:'pending'});
+    if (data.status==='failed') return reply({status:'failed'},cookie(id,''));
+    if (data.status!=='verified'||!Array.isArray(data.fields)) return unavailable();
+    const fields=['name','phoneNumber','birthDate','gender','isForeigner','ci','di','operator','id','email'].filter(k=>data.fields.includes(k));
+    return reply({status:'verified',fields},cookie(id,''));
+  } catch { return unavailable(); }
+}
 async function signupReferralSearch(request,env,url,hostname){
  // The upstream RPC requires the existing trusted gateway and resolves this
  // exact request host to an active, feature-enabled cooperative.
@@ -768,6 +812,7 @@ async function routeRequest(request,env,ctx){
     const target=new URL(request.url);target.hostname='hcrec.kr';target.protocol='https:';
     return Response.redirect(target.href,308);
   }
+  if(url.pathname===PORTONE_REVIEW)return portoneReview(request,url);
   if(url.pathname==='/api/signup/referral-search'||url.pathname==='/api/join/referral-search')return signupReferralSearch(request,env,url,hostname);
   if(hostname==='erp.hcrec.kr'&&['/','/index','/index.html'].includes(url.pathname)){
     const target=new URL(request.url);target.pathname='/erp/';target.protocol='https:';
