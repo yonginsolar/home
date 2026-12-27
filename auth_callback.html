@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.25
+Version: v1.0.26
 Change: Return cancelled logins to the initiating page before session recovery.
 Change: Include safe operation/reason details in signup callback diagnostics.
 -->
@@ -11,7 +11,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
 
 <script src="shared/safe_diagnostics.js?v=20261003-2"></script>
 <script src="shared/signup_failure_reporter.js?v=1.1.0"></script>
-  <script>console.log('[Version] v1.0.25 | auth_callback.html');</script>
+  <script>console.log('[Version] v1.0.26 | auth_callback.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -47,11 +47,12 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         const SUPABASE_URL = 'https://ifdqlwxgqgsvnawmhlfc.supabase.co';
         const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_lkVhLJDe8WmOPzsWOMkKdg_pjVwVS-h';
         const callbackError = new URLSearchParams(location.search).get('error') || getHashParams().get('error');
+        // Only the explicit exchange below may consume this response, once.
+        const callbackOptions = { auth: { detectSessionInUrl: false } };
         const _supabase = callbackError ? null : window.CoopRouteGuard?.createSupabaseClient
-            ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
-            : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+            ? window.CoopRouteGuard.createSupabaseClient(supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, callbackOptions)
+            : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, callbackOptions);
         const PUBLIC_AUTH_DEST_KEY = 'public_auth_destination';
-        const LEGACY_AUTH_DEST_KEY = 'auth_destination';
         const PUBLIC_MEMBERMANAGE_URL = window.CoopRouteGuard?.buildSiblingPageUrl
             ? window.CoopRouteGuard.buildSiblingPageUrl('membermanage.html')
             : new URL('membermanage.html', window.location.href).href;
@@ -70,10 +71,9 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         function pickPublicDestCandidate() {
             const params = new URLSearchParams(window.location.search);
             const queryNext = String(params.get('next') || '').trim();
-            let publicStored = '', legacyStored = '';
+            let publicStored = '';
             try {
-                publicStored = String(localStorage.getItem(PUBLIC_AUTH_DEST_KEY) || '').trim();
-                legacyStored = String(localStorage.getItem(LEGACY_AUTH_DEST_KEY) || '').trim();
+                publicStored = String(sessionStorage.getItem(PUBLIC_AUTH_DEST_KEY) || '').trim();
             } catch (_) { /* The validated callback destination works without storage. */ }
             const isBlockedLocalErpDest = (candidate) => (
                 isLocalPublicCallbackRuntime()
@@ -84,14 +84,11 @@ Change: Include safe operation/reason details in signup callback diagnostics.
             if (queryNext && !isBlockedLocalErpDest(queryNext)) return queryNext;
             if (publicStored && !isBlockedLocalErpDest(publicStored)) return publicStored;
 
-            if (legacyStored) {
-                if (isBlockedLocalErpDest(legacyStored)) {
-                    return '';
-                }
-                return legacyStored;
-            }
-
             return '';
+        }
+
+        function forgetDestination() {
+            try { sessionStorage.removeItem(PUBLIC_AUTH_DEST_KEY); } catch (_) {}
         }
 
         function getDest() {
@@ -101,7 +98,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
 
         try {
             const signupDiagnosticDest = new URL(getDest(),window.location.href);
-            window.CoopSignupFailure?.configure({url:SUPABASE_URL,key:SUPABASE_PUBLISHABLE_KEY,page:'auth_callback',revision:'1.0.25',enabled:/^\/signup(?:\.html)?$/.test(signupDiagnosticDest.pathname)});
+            window.CoopSignupFailure?.configure({url:SUPABASE_URL,key:SUPABASE_PUBLISHABLE_KEY,page:'auth_callback',revision:'1.0.26',enabled:/^\/signup(?:\.html)?$/.test(signupDiagnosticDest.pathname)});
             window.CoopSignupFailure?.setProvider(new URLSearchParams(window.location.search).get('auth_return'));
         } catch (_) { /* Diagnostic setup never changes authentication. */ }
 
@@ -109,7 +106,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
             clearCallbackFallbackState();
             const dest = new URL(getDest(), location.href);
             try {
-                if (localStorage.getItem(PUBLIC_AUTH_DEST_KEY) === dest.href) localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
+                forgetDestination();
                 if (mergeReturn) sessionStorage.removeItem('coop.merge.return');
             } catch (_) {}
             if (/^\/(signup|membermanage)(?:\.html)?$/.test(dest.pathname)) {
@@ -123,16 +120,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
             return CoopRouteGuard.isErpDestination(rawDest, { fallback: '/' });
         }
 
-        let authStateFallbackSubscription = null;
-        let authStateFallbackTimer = null;
         let callbackRedirectTimer = null;
-
-        function clearAuthStateFallbackSubscription() {
-            try {
-                authStateFallbackSubscription?.data?.subscription?.unsubscribe?.();
-            } catch (_) {}
-            authStateFallbackSubscription = null;
-        }
 
         function clearCallbackRedirectTimer() {
             if (callbackRedirectTimer) {
@@ -150,12 +138,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         }
 
         function clearCallbackFallbackState() {
-            if (authStateFallbackTimer) {
-                clearTimeout(authStateFallbackTimer);
-                authStateFallbackTimer = null;
-            }
             clearCallbackRedirectTimer();
-            clearAuthStateFallbackSubscription();
         }
 
         // [핵심] 세션은 동일 출처에 저장되므로 URL로 토큰을 전달하지 않음
@@ -180,7 +163,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
                 if (error || data?.code !== 'LINKED' || !data.ok) throw Error();
                 document.getElementById('message').innerText = '계정을 연결했습니다.';
                 const dest = getDest();
-                localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
+                forgetDestination();
                 scheduleCallbackRedirect(dest,900);
             } catch {
                 document.querySelector('.loader')?.setAttribute('hidden','');
@@ -192,7 +175,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         function redirectWithSession(session) {
             clearCallbackFallbackState();
             const dest = getDest();
-            localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
+            forgetDestination();
 
             if (!session) {
                 // 세션이 없으면 그냥 이동 (실패 상황)
@@ -246,6 +229,8 @@ Change: Include safe operation/reason details in signup callback diagnostics.
             try {
                 const sanitizedUrl = new URL(window.location.href);
                 [
+                    'code',
+                    'state',
                     'at',
                     'rt',
                     'access_token',
@@ -422,43 +407,14 @@ Change: Include safe operation/reason details in signup callback diagnostics.
                             window.history?.replaceState?.({}, document.title, `${sanitizedUrl.pathname}${sanitizedUrl.search}${sanitizedUrl.hash}`);
                         } catch (_) {}
                     }
-                }
-
-                if (!activeSession) {
+                } else if (['at','rt','access_token','refresh_token'].some(k => params.has(k))) {
                     activeSession = await trySetSessionFromQuery();
-                }
-
-                if (!activeSession) {
+                } else {
                     activeSession = await trySetSessionFromHash();
                 }
 
-                // 1. 세션 획득 시도 (2.5초 타임아웃)
-                if (!activeSession) {
-                    const { data, error } = await Promise.race([
-                        _supabase.auth.getSession(),
-                        new Promise(r => setTimeout(() => r({ error: 'timeout' }), 2500))
-                    ]);
-
-                    if (error || !data.session) {
-                        // getSession 실패 시, 혹시 URL에 hash(#)가 남아있다면 그걸 믿어본다
-                        // (Supabase는 URL 해시로 토큰을 줍니다)
-                        let settled = false;
-                        authStateFallbackTimer = setTimeout(() => {
-                            if (!settled) {
-                                showCallbackRetryState('인증 처리가 지연되고 있습니다. 다시 시도하거나 원래 화면으로 이동해 주세요.');
-                            }
-                        }, 3500);
-                        authStateFallbackSubscription = _supabase.auth.onAuthStateChange((evt, session) => {
-                            if (session) {
-                                settled = true;
-                                clearCallbackFallbackState();
-                                setTimeout(() => finishPublicLogin(session),0);
-                            }
-                        });
-                        return;
-                    }
-                    activeSession = data.session;
-                }
+                // Existing sessions and later sign-ins from sibling tabs are not this response.
+                if (!activeSession) return showInvalidReturn();
 
                 // 성공 시
                 const isLinking = params.get('linking') === 'true';
@@ -467,7 +423,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
                     const providerMeta = getLinkingProviderMeta();
                     document.getElementById('message').innerText = `${providerMeta.label} 계정 연결 처리 중...`;
                     const redirectTarget = getDest();
-                    localStorage.removeItem(PUBLIC_AUTH_DEST_KEY);
+                    forgetDestination();
                     await syncPhone(activeSession.user);
 
                     const authError = getHashAuthError();
@@ -512,12 +468,19 @@ Change: Include safe operation/reason details in signup callback diagnostics.
             }
         });
 
+        let invalidReturn = false;
+        function showInvalidReturn() {
+            invalidReturn = true;
+            clearQuerySessionTokensFromUrl();
+            clearAuthHashFromUrl();
+            showCallbackRetryState('로그인을 완료하지 못했습니다. 원래 화면에서 다시 시도해 주세요.');
+            document.getElementById('btnRetryCallback').hidden = true;
+        }
+
         async function processAuth() {
             if (callbackError) {
                 if (/^(access_denied|(?:user_)?cancel(?:l)?ed)$/i.test(callbackError)) return returnToEntry();
-                showCallbackRetryState('로그인을 완료하지 못했습니다. 원래 화면에서 다시 시도해 주세요.');
-                document.getElementById('btnRetryCallback').hidden = true;
-                return;
+                return showInvalidReturn();
             }
             return runCallbackBoot();
         }
@@ -527,7 +490,7 @@ Change: Include safe operation/reason details in signup callback diagnostics.
         });
         document.getElementById('btnGoDest').addEventListener('click', () => {
             clearCallbackFallbackState();
-            if (callbackError) return returnToEntry();
+            if (callbackError || invalidReturn) return returnToEntry();
             window.location.replace(getDest());
         });
 

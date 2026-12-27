@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.12
+Version: v1.0.13
+Change: Retire superseded attempts in this tab before starting a new one.
 Change: 2026-12-22 - Remember the validated cooperative for late returns.
 -->
 <html lang="ko">
@@ -8,7 +9,7 @@ Change: 2026-12-22 - Remember the validated cooperative for late returns.
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.12 | auth_broker_start.html');</script>
+  <script>console.log('[Version] v1.0.13 | auth_broker_start.html');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -135,18 +136,21 @@ Change: 2026-12-22 - Remember the validated cooperative for late returns.
       }
       scopes = window.AuthBrokerHelper.socialScopes(provider, scopes);
 
-      try {
-        window.sessionStorage.removeItem('auth_broker_return_v1');
-        if (callbackUrl.protocol === 'https:' && !callbackUrl.port && !callbackUrl.username && !callbackUrl.password) {
-          window.sessionStorage.setItem('auth_broker_return_v1', JSON.stringify({
-            origin: callbackUrl.origin, path: landing, created_at: Date.now()
-          }));
-        }
-      } catch (_) {}
-
       var state = createNonce();
       try {
-        window.sessionStorage.setItem(STORAGE_PREFIX + state, JSON.stringify({
+        // Navigation back and retry must not leave a second usable callback in this tab.
+        var storage = window.sessionStorage;
+        for (var i = storage.length - 1; i >= 0; --i) {
+          var key = storage.key(i);
+          if (key && key.indexOf(STORAGE_PREFIX) === 0) storage.removeItem(key);
+        }
+        storage.removeItem('auth_broker_return_v1');
+        if (callbackUrl.protocol === 'https:' && !callbackUrl.port && !callbackUrl.username && !callbackUrl.password) {
+          storage.setItem('auth_broker_return_v1', JSON.stringify({
+            origin: callbackUrl.origin, path: landing, created_at: Date.now(), state: state
+          }));
+        }
+        storage.setItem(STORAGE_PREFIX + state, JSON.stringify({
           callback: callbackUrl.href,
           provider: provider,
           created_at: Date.now()

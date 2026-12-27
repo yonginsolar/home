@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.116
+Version: v1.0.117
 Change: 2026-12-27 - 본인인증 테스트와 일반 가입서 사이 이동 시 입력 보호.
 Change: 2026-12-27 - 일반 가입 복귀 주소와 심사 경로 분리, 연결된 회원의 포털 이동 중 중복 조회 방지.
 Change: 2026-12-27 - 심사 모드 탭 간 인증 갱신, 모바일 복귀 및 양식 지연 처리.
@@ -102,7 +102,7 @@ function clearSignupReviewParams(params) {
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.116">
+  <meta name="signup-screen-version" content="1.0.117">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -1385,6 +1385,9 @@ signupLegalRetryTask=null;
 if(signupLegalRecovery)renderSignupLegalStatus();
 pendingSignupOtpEmail='';
 document.getElementById('signup-otp-area').style.display='none';
+document.getElementById('signup-otp-input').value='';
+const inlineCode=document.getElementById('deferred-signup-otp-input');
+if(inlineCode)inlineCode.value='';
 document.getElementById('mail-status').textContent='';
 document.body.classList.remove('signup-sheet-open');
 for(const id of ['sheet-terms','sheet-postcode']){
@@ -1524,6 +1527,7 @@ btn.disabled=false; btn.innerText="코드 발송";
 }
 else {
 pendingSignupOtpEmail = String(email || '').trim().toLowerCase();
+document.getElementById('signup-otp-input').value='';
 document.getElementById('mail-status').innerHTML = "메일이 발송되었습니다! 인증코드를 입력해주세요 📨";
 document.getElementById('signup-otp-area').style.display = 'block';
 btn.innerText = "발송완료";
@@ -1666,7 +1670,7 @@ deferredSignupVerifiedEmail = '';
 document.getElementById('deferred-signup-otp-area')?.removeAttribute('hidden');
 setDeferredSignupEmailStatus('이메일로 보낸 인증코드를 입력해 주세요.', 'muted');
 const otpInput = document.getElementById('deferred-signup-otp-input');
-if (otpInput) otpInput.focus();
+if (otpInput) { otpInput.value=''; otpInput.focus(); }
 button.textContent = '코드 다시 받기';
 } catch (error) {
 if(!isCurrentSignupEmailWork(task))return;
@@ -1693,8 +1697,7 @@ try {
 const { data, error } = await _supabase.auth.verifyOtp({ email, token, type: 'email' });
 if(!isCurrentSignupEmailWork(task))return;
 if (error) throw error;
-const session = data?.session || (await _supabase.auth.getSession()).data?.session || null;
-if(!isCurrentSignupEmailWork(task))return;
+const session = data?.session;
 task.completed=true;
 if (!session?.user?.id || normalizeSignupEmail(session.user.email)!==email) {
 throw new Error('인증된 이메일과 입력한 이메일이 일치하지 않습니다.');
@@ -1733,15 +1736,15 @@ window.CoopSignupFailure?.report('email_verify',error,'email');
 openResultModal(error.message, true);
 return;
 }
-const session = data?.session || (await _supabase.auth.getSession()).data?.session || null;
-if(!isCurrentSignupEmailWork(task))return;
-if (!session) {
+const session = data?.session;
+if (!session?.user?.id || normalizeSignupEmail(session.user.email)!==email) {
 openResultModal('인증은 완료되었지만 로그인 세션을 확인하지 못했습니다. 다시 시도해 주세요.', true);
 return;
 }
 await ensureSignupTenant({contextOnly:true});
 if(!isCurrentSignupEmailWork(task))return;
-checkExistingMember(session);
+task.completed=true;
+await checkExistingMember(session);
 } catch (error) {
 if(!isCurrentSignupEmailWork(task))return;
 window.CoopSignupFailure?.report('email_verify',error,'email');
@@ -1807,14 +1810,11 @@ signupPortalTransfer=null;
 signupMemberClaim?.suspend();
 document.getElementById('signupMemberClaimEntry').hidden=!session?.user?.id;
 const first=signupIdentityKey===null;
-// A verified inline-email return continues the guest's own form, not another
-// signed-in person's form. All other identities have separate memory drafts.
-const transfer=signupIdentityKey==='contact-only' && requiresInlineSignupEmailVerification()
- && normalizeSignupEmail(document.getElementById('verifiedEmail').value)!==''
- && normalizeSignupEmail(document.getElementById('verifiedEmail').value)===normalizeSignupEmail(session?.user?.email);
-const ownEmailVerification=signupEmailWork?.kind==='verify'&&isCurrentSignupEmailWork(signupEmailWork)
- && signupEmailWork.email===normalizeSignupEmail(session?.user?.email)
- && (transfer||signupEmailWork.mode==='gate'&&signupIdentityKey==='contact-only');
+// A shared login event is not a verification of this tab's guest application.
+const ownEmailVerification=signupEmailWork?.kind==='verify'&&signupEmailWork.completed
+ && isCurrentSignupEmailWork(signupEmailWork)&&signupIdentityKey==='contact-only'
+ && signupEmailWork.email===normalizeSignupEmail(session?.user?.email);
+const transfer=ownEmailVerification && signupEmailWork.mode==='inline';
 cancelPreviousSignupSubmission();
 clearSignupTransientUi();
 if(!ownEmailVerification)invalidateSignupEmailWork();
@@ -1851,8 +1851,13 @@ setSignupAuthBusy(true);
 return signupIdentityScope();
 }
 
+// The SDK can publish SIGNED_IN before verifyOtp resolves. Wait for this tab's result.
+function awaitingSignupOtpResult(session) {
+return signupEmailWork?.kind==='verify'&&!signupEmailWork.completed&&isCurrentSignupEmailWork(signupEmailWork)
+ && session?.user?.id && signupEmailWork.email===normalizeSignupEmail(session.user.email);
+}
 function queueSignupAuthSessionCheck(session, reason = '') {
-if (!session) return;
+if (!session||awaitingSignupOtpResult(session)) return;
 const scope=adoptSignupIdentity(session);
 if(isSignupPortalTransfer(scope))return;
 signupHasSession = true;
@@ -1914,6 +1919,7 @@ if(signupLegalDocuments?.ready===true&&isDeferredSignupProfile()&&!signupHasSess
 const { data, error } = await _supabase.auth.getSession();
 if(!isCurrentSignupIdentity(scope))return false;
 if (error) throw error;
+if(awaitingSignupOtpResult(data?.session))return true;
 scope=adoptSignupIdentity(data?.session);
 if(isSignupPortalTransfer(scope))return true;
 if (!data?.session) {
@@ -2317,7 +2323,7 @@ async function startKakaoSignup(mergeReturn=false) {
         const nextTarget = buildSignupReturnUrl('kakao');
         const redirectUrl = buildSignupAuthCallbackUrl(nextTarget, { auth_return: 'kakao', ...(mergeReturn===true?{social_merge:'1'}:{}) });
 
-        localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget);
+        try { sessionStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
 
         const brokerUrl = window.AuthBrokerHelper && typeof window.AuthBrokerHelper.buildStartUrl === 'function'
             ? window.AuthBrokerHelper.buildStartUrl({
@@ -2388,7 +2394,7 @@ async function startNaverSignup(mergeReturn=false) {
 
         const nextTarget = buildSignupReturnUrl('naver');
         const redirectUrl = buildSignupAuthCallbackUrl(nextTarget, { auth_return: 'naver', ...(mergeReturn===true?{social_merge:'1'}:{}) });
-        localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget);
+        try { sessionStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
 
         const brokerUrl = window.AuthBrokerHelper && typeof window.AuthBrokerHelper.buildStartUrl === 'function'
             ? window.AuthBrokerHelper.buildStartUrl({

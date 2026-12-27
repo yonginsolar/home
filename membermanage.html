@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.328
+Version: v1.0.329
 Change: 2026-12-26 - 선거·투표 조회 실패와 빈 목록, 일시 장애와 로그인 만료 구분.
 Change: 2026-12-23 - 교육 QR의 가입 경로 확인, 포털 첫 진입 시 본인 프로필 중복 조회 제거.
 Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지.
@@ -39,7 +39,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v4.js?v=cf-21664667d885f7032a55e432125a5baf" crossorigin="anonymous" integrity="sha384-Jxz327OX7lWDgjLHqbUyi2wOdDm8+XVQh9Uk9RcUApkAERxDpgOKtzY2Gj5obJl6"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.328 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.329 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -5451,7 +5451,7 @@ return showModal('현재 인증 버전에서는 카카오 계정 연동을 지�
 
 try {
 const nextTarget = window.location.href;
-localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget);
+try { sessionStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
 const redirectUrl = buildAuthCallbackUrl({ linking: 'true', next: nextTarget });
 
 const { data, error } = await _supabase.auth.linkIdentity({
@@ -5499,7 +5499,7 @@ return showModal('현재 인증 버전에서는 네이버 계정 연동을 지�
 
 try {
 const nextTarget = window.location.href;
-localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget);
+try { sessionStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
 const redirectUrl = buildAuthCallbackUrl({ linking: 'true', provider: 'naver', next: nextTarget });
 
 const { data, error } = await _supabase.auth.linkIdentity({
@@ -5545,7 +5545,7 @@ pendingLoginOtpEmail = '';
 document.getElementById('sentMsgBox').classList.add('hidden');
 document.getElementById('targetEmail').textContent = '';
 setLoginOtpStatus('');
-if (reason === 'email' || reason === 'send') document.getElementById('otpInput').value = '';
+document.getElementById('otpInput').value = '';
 },
 onStateChange:syncLoginOtpControls
 });
@@ -5644,10 +5644,10 @@ if(flow.captureFailure(request,error))return;
 showModal(translateAuthError(error.message));
 return;
 }
-const session = data?.session || (await _supabase.auth.getSession()).data?.session || null;
+const session = data?.session;
 verifiedUser = session?.user || verifiedUser;
 if (!flow.current(request,verifiedUser)) return;
-if (!session?.user) {
+if (!session?.user?.id || String(session.user.email || '').trim().toLowerCase() !== email) {
 showModal('인증은 완료되었지만 로그인 세션을 확인하지 못했습니다. 다시 시도해 주세요.');
 return;
 }
@@ -5697,7 +5697,7 @@ return dest.pathname + dest.search + dest.hash === CoopRoutes.document({...ref, 
 }
 
 function resumePortalLogin(destination) {
-try { localStorage.removeItem(PUBLIC_AUTH_DEST_KEY); } catch (_) { /* The verified URL is sufficient. */ }
+try { sessionStorage.removeItem(PUBLIC_AUTH_DEST_KEY); } catch (_) { /* The verified URL is sufficient. */ }
 window.history.replaceState({}, document.title, window.location.pathname);
 window.location.replace(destination);
 }
@@ -11992,8 +11992,8 @@ if(!canStartPortalProvider('kakao'))return;
         // 1. 돌아올 목적지 설정 (현재 보고 있는 페이지의 전체 URL)
         const nextTarget = window.location.href;
 
-        // [백업용] 로컬 스토리지 저장 (하위 호환성 유지)
-        try { localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
+        // 이 탭의 복귀 경로만 보관
+        try { sessionStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
 
         // 2. 최종 Redirect URL 조립
         const redirectUrl = buildAuthCallbackUrl({ next: nextTarget, ...(mergeReturn===true?{social_merge:'1'}:{}) });
@@ -12046,7 +12046,7 @@ if(!canStartPortalProvider('naver'))return;
         }
 
         const nextTarget = window.location.href;
-        try { localStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
+        try { sessionStorage.setItem(PUBLIC_AUTH_DEST_KEY, nextTarget); } catch (_) {}
         const redirectUrl = buildAuthCallbackUrl({ next: nextTarget, ...(mergeReturn===true?{social_merge:'1'}:{}) });
 
         const brokerUrl = window.AuthBrokerHelper && typeof window.AuthBrokerHelper.buildStartUrl === 'function'
