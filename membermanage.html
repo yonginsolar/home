@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.341
+Version: v1.0.342
+Change: 2026-12-27 - 단체·미성년 조합원의 관리자 검색 복구 및 연결 대상 조회 실패 구분.
 Change: 2026-12-27 - 게시글 상세 확인 시 삭제·수정된 목록 동기화, 명예의 전당 중복 조회 및 긴 이름 표시 정리.
 Change: 2026-12-27 - 문서함 전체 목록을 불러온 뒤 확인한 게시 시각까지 알림 갱신.
 Change: 2026-12-27 - 배지의 진행액·달성 표시와 미집계 구분 및 조회 실패 재시도.
@@ -51,7 +52,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.341 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.342 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -12835,7 +12836,7 @@ try {
 const activeIsManagedProfile = isGroup || isMinorProfile;
 let targetInfo = null;
 if (activeIsManagedProfile) {
-const {data: links,error} = await _supabase.rpc('list_my_profile_links',{p_profile:getActiveMemberProfileId()});
+const {data: links,error} = await readPortalEntryRpc('list_my_profile_links',{p_profile:getActiveMemberProfileId()});
 if(error || !Array.isArray(links)) throw error || new Error('LINK_READ_FAILED');
 targetInfo = links.find(row=>row.relation_kind==='manager');
 }
@@ -13082,7 +13083,8 @@ const currentSearch = () => portalConnectPending === request && request.revision
     && owner === getFamilyRegistrationOwner() && modalRevision === familyRegistrationRevision
     && document.getElementById('familyModalOverlay').style.display !== 'none'
     && keyword === document.getElementById('searchConnectInput')?.value.trim()
-    && identityHint === document.getElementById('searchConnectIdentityInput')?.value.trim();
+    && area === document.getElementById('connectResultArea')
+    && identityHint === (document.getElementById('searchConnectIdentityInput')?.value.trim() ?? '');
 portalConnectPending = request;retainPortalConnectDraft();
 
 area.innerHTML = '<p class="text-center text-muted small py-3">검색 중...</p>';
@@ -13091,7 +13093,7 @@ request.promise = Promise.resolve().then(async () => {
 try {
 if(!currentSearch()) return;
 // 1. RPC 호출 (체이닝 없이 단독 실행)
-const { data: list, error } = await _supabase.rpc('search_profiles_for_connect', {
+const { data: list, error } = await readPortalEntryRpc('search_profiles_for_connect', {
 keyword: keyword,
 requester_uuid: activeProfileId,
 identity_hint: identityHint
@@ -13109,7 +13111,8 @@ area.innerHTML = '';
 // 2. 나 자신 제외 필터링 (JS에서 처리)
 // (curMem이 로드된 상태여야 함)
 const myId = curMem ? curMem.id : null;
-const filteredList = list ? list.filter(m => m.id !== myId) : [];
+if (!Array.isArray(list) || list.some(m => !m?.id)) throw new Error('CONNECT_SEARCH_INVALID');
+const filteredList = list.filter(m => m.id !== myId);
 
 if(filteredList.length === 0) {
 area.innerHTML = !identityInput ? '<p class="text-center text-muted small py-3">검색 결과가 없습니다.</p>' : '<p class="text-center text-muted small py-3">검색 결과가 없습니다.<br>미성년 자녀는 이름과 생년월일이 함께 맞아야 표시됩니다.</p>';

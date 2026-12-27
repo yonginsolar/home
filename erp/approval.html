@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.236 | 결재 이력 업무연락·회람 필터와 상태 표시 일치 -->
+<!-- Version: v1.2.237 | 원결재 검색과 출장 취소 요청 재확인 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.236 | approval.html');</script>
+  <script>console.log('[Version] v1.2.237 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -994,7 +994,7 @@
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/approval_v2_1.css?v=cf-6e1f55668f15f9a111dbeb46be973def" integrity="sha384-mNSU9vJux756VufEY3Bi0ynpsGZlu0LHGV5sx0HJ2U9Ejvk5wLGOURwx5Jgh2TOu" crossorigin="anonymous">
-  <script src="/erp/approval_composer_ux_v2.js?v=cf-eb0ddbdf54133ddac7cb2a1a79a37694" integrity="sha384-vTlxktqHM+d7V7giNNXu08C3DOxBDJ1y7pLqOZh8W/n0anw4G9n6dDzAh9j9EQx6" crossorigin="anonymous" defer></script>
+  <script src="/erp/approval_composer_ux_v3.js?v=cf-d0d23e010022146b5a3c0152549b7d2c" integrity="sha384-sy4+7tHDnY9Ejap2D+jatNFsdQOvJSxr2X9lyxZyeSk9iD3VsfbFpfuGQWxFvLAV" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/erp/approval_phase2_v1_1.css?v=cf-29104d81f59cdc7135c96bab7f3eed29" integrity="sha384-vplrY8vZI+lmF6MzU/yAeQSwPfm4LGTJT3BQo9SyI8JFHje/SFCQ27jLdZ1joNrj" crossorigin="anonymous">
   <script src="/erp/approval_phase2_v1_1.js?v=cf-af3fd5638dddd9b48b84a83716767ff7" integrity="sha384-YyzGlQM+sXHnpBcP2z/UqjSYl4cbhG0kLiFA0DblUVGnIeOmCBSh/QcFMSMuLYXQ" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=cf-3697614038cae3f9776fd239b8620ec7" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
@@ -1169,6 +1169,10 @@
               </div>
             </div>
             <div class="small text-muted mb-3" id="businessTripModeHelp">출장 기간, 구분, 장소를 입력하면 승인 완료 후 전사 일정에 자동 표시됩니다.</div>
+            <div class="small text-danger mb-2" id="businessTripCancelLookupError" role="status" hidden>
+              출장 취소 대상을 확인하지 못했습니다.
+              <button type="button" class="btn btn-sm btn-outline-secondary" onclick="refreshApprovalBusinessTripCancelCandidates()">다시 확인</button>
+            </div>
             <div class="row g-2" id="businessTripApplyFields">
               <div class="col-md-6">
                 <label class="small text-muted fw-bold">출장 시작일</label>
@@ -2833,10 +2837,10 @@ async function fetchApprovalExpenseAdjustmentRows(originalDocIds, options = {}) 
     return Array.isArray(data) ? data : [];
 } // End of fetchApprovalExpenseAdjustmentRows
 
-async function annotateApprovalExpenseAdjustmentBalances(list) {
+async function annotateApprovalExpenseAdjustmentBalances(list, signal) {
     const docs = Array.isArray(list) ? list : [];
     if (docs.length === 0) return [];
-    const adjustmentRows = await fetchApprovalExpenseAdjustmentRows(docs.map((doc) => doc?.id));
+    const adjustmentRows = await fetchApprovalExpenseAdjustmentRows(docs.map((doc) => doc?.id), {signal});
     const rowsByOriginal = new Map();
     adjustmentRows.forEach((row) => {
         const key = String(row?.related_doc_id || '').trim();
@@ -3547,14 +3551,14 @@ function sortApprovalBusinessTripCancelCandidates(list) {
     });
 } // End of sortApprovalBusinessTripCancelCandidates
 
-async function fetchApprovalActiveBusinessTripCancelRequestIds(targetEmpId, relatedDocIds = []) {
+async function fetchApprovalActiveBusinessTripCancelRequestIds(targetEmpId, relatedDocIds = [], signal) {
     const safeTargetId = String(targetEmpId || '').trim();
     const safeRelatedIds = Array.isArray(relatedDocIds)
         ? relatedDocIds.map((item) => String(item || '').trim()).filter(Boolean)
         : [];
     if (!safeTargetId || safeRelatedIds.length === 0) return new Set();
 
-    const { data, error } = await _supabase
+    const request = _supabase
         .from('ref_approval')
         .select('id, related_doc_id, status, drafter_id, doc_type')
         .eq('coop_id', getApprovalScopedCoopId())
@@ -3562,7 +3566,8 @@ async function fetchApprovalActiveBusinessTripCancelRequestIds(targetEmpId, rela
         .in('status', APPROVAL_BUSINESS_TRIP_CANCEL_ACTIVE_STATUSES)
         .eq('doc_type', buildApprovalBusinessTripCancelDocType())
         .in('related_doc_id', safeRelatedIds);
-    if (error || !Array.isArray(data)) return new Set();
+    const {data,error}=await window.ERPReadDeadline.query(request,signal);
+    if (error || !Array.isArray(data)) throw Error('TRIP_CANCEL_REQUESTS');
 
     return new Set(data.map((row) => String(row?.related_doc_id || '').trim()).filter(Boolean));
 } // End of fetchApprovalActiveBusinessTripCancelRequestIds
@@ -3585,7 +3590,7 @@ async function fetchApprovalBusinessTripCancelRequestTargetIds(relatedDocIds = [
     const {data,error}=await window.ERPReadDeadline.query(request,signal);
     if (error || !Array.isArray(data)) {
         CoopSafeLog.warn("business trip cancel request state load failed:", error);
-        return new Set();
+        return null;
     }
 
     return new Set(data.map((row) => String(row?.related_doc_id || '').trim()).filter(Boolean));
@@ -3605,7 +3610,7 @@ async function annotateApprovalBusinessTripCancelRequestState(list, signal) {
         if (!safeDocId || !isBusinessTripApprovalDoc(doc)) return doc;
         return {
             ...doc,
-            _business_trip_cancel_request_exists: blockedTargetIds.has(safeDocId)
+            _business_trip_cancel_request_exists: blockedTargetIds?.has(safeDocId) ?? null
         };
     });
 } // End of annotateApprovalBusinessTripCancelRequestState
@@ -3613,8 +3618,18 @@ async function annotateApprovalBusinessTripCancelRequestState(list, signal) {
 async function refreshApprovalBusinessTripCancelCandidates(options = {}) {
     if(options.isCurrent&&!options.isCurrent())return;
     const targetEmpId = getApprovalCurrentTargetEmpId();
+    const owner = approvalFormReadOwner();
+    const lookup = document.getElementById('businessTripCancelLookupError');
+    const retry = lookup.querySelector('button');
+    const ticket = Symbol();
+    refreshApprovalBusinessTripCancelCandidates.latest = ticket;
+    const current = () => ticket === refreshApprovalBusinessTripCancelCandidates.latest
+        && targetEmpId === getApprovalCurrentTargetEmpId() && owner === approvalFormReadOwner()
+        && (!options.isCurrent || options.isCurrent());
     const previousCategory = getCurrentDraftMainType();
     if (!targetEmpId) {
+        lookup.hidden = true;
+        retry.disabled = false;
         approvalBusinessTripCancelCandidates = [];
         renderApprovalCategoryOptions();
         const currentCategory = getCurrentDraftMainType();
@@ -3625,26 +3640,25 @@ async function refreshApprovalBusinessTripCancelCandidates(options = {}) {
         return;
     }
 
-    const { data, error } = await _supabase
-        .from('ref_approval')
-        .select(APPROVAL_BUSINESS_TRIP_CANCEL_SELECT_COLUMNS)
-        .eq('coop_id', getApprovalScopedCoopId())
-        .eq('drafter_id', targetEmpId)
-        .eq('doc_type', '출장신청')
-        .in('status', APPROVAL_BUSINESS_TRIP_CANCELABLE_STATUSES)
-        .order('created_at', { ascending: false });
-    if(options.isCurrent&&!options.isCurrent())return;
-    if (error || !Array.isArray(data)) {
-        CoopSafeLog.warn("business trip cancel candidates load failed:", error);
-        approvalBusinessTripCancelCandidates = [];
-    } else {
-        const candidateBase = sortApprovalBusinessTripCancelCandidates(
-            data.filter((doc) => isApprovalBusinessTripInCancelWindow(doc))
-        );
-        const activeCancelTargetIds = await fetchApprovalActiveBusinessTripCancelRequestIds(targetEmpId, candidateBase.map((doc) => doc?.id));
-        if(options.isCurrent&&!options.isCurrent())return;
-        approvalBusinessTripCancelCandidates = candidateBase.filter((doc) => !activeCancelTargetIds.has(String(doc?.id || '').trim()));
-    }
+    retry.disabled = true;
+    const candidates = await window.ERPReadDeadline.run(async signal => {
+        const query = _supabase.from('ref_approval')
+            .select(APPROVAL_BUSINESS_TRIP_CANCEL_SELECT_COLUMNS)
+            .eq('coop_id', getApprovalScopedCoopId())
+            .eq('drafter_id', targetEmpId)
+            .eq('doc_type', '출장신청')
+            .in('status', APPROVAL_BUSINESS_TRIP_CANCELABLE_STATUSES)
+            .order('created_at', { ascending: false });
+        const {data,error}=await window.ERPReadDeadline.query(query,signal);
+        if(!current() || error || !Array.isArray(data))return null;
+        const base=sortApprovalBusinessTripCancelCandidates(data.filter(doc=>isApprovalBusinessTripInCancelWindow(doc)));
+        const active=await fetchApprovalActiveBusinessTripCancelRequestIds(targetEmpId,base.map(doc=>doc.id),signal);
+        return base.filter(doc=>!active.has(String(doc.id)));
+    }).catch(()=>null);
+    if (ticket === refreshApprovalBusinessTripCancelCandidates.latest) retry.disabled = false;
+    if (!current()) return;
+    lookup.hidden = candidates !== null;
+    approvalBusinessTripCancelCandidates = candidates || [];
 
     renderApprovalCategoryOptions();
     const currentCategory = getCurrentDraftMainType();
@@ -3668,7 +3682,7 @@ async function hasActiveApprovalBusinessTripCancelRequestForTarget(targetEmpId, 
         .eq('related_doc_id', safeRelatedDocId)
         .in('status', APPROVAL_BUSINESS_TRIP_CANCEL_ACTIVE_STATUSES)
         .eq('doc_type', buildApprovalBusinessTripCancelDocType());
-    if (error || !Array.isArray(data)) return false;
+    if (error || !Array.isArray(data)) return null;
     return data.some((row) => String(row?.id || '').trim() !== excludedId);
 } // End of hasActiveApprovalBusinessTripCancelRequestForTarget
 
@@ -3685,7 +3699,8 @@ async function loadApprovalBusinessTripCancelTargetDoc(targetDocId, targetEmpId,
         .eq('coop_id', getApprovalScopedCoopId())
         .eq('id', safeTargetDocId)
         .maybeSingle();
-    if (error || !data) {
+    if (error) return {ok:false,message:'취소 대상 출장 문서를 조회하지 못했습니다. 다시 시도해 주세요.',targetDoc:null};
+    if (!data) {
         return { ok: false, message: '취소 대상 출장 문서를 찾을 수 없습니다.', targetDoc: null };
     }
     if (!isBusinessTripApprovalDoc(data)) {
@@ -3701,12 +3716,18 @@ async function loadApprovalBusinessTripCancelTargetDoc(targetDocId, targetEmpId,
         return { ok: false, message: getApprovalBusinessTripCancelWindowMessage(), targetDoc: null };
     }
 
+    if (options.fromHistory && !canStartBusinessTripCancelFromDoc(data)) {
+        return {ok:false,message:'이 출장신청서는 현재 계정으로 취소 상신할 수 없습니다.',targetDoc:null};
+    }
     if (options.checkExistingCancel !== false) {
         const hasOtherCancel = await hasActiveApprovalBusinessTripCancelRequestForTarget(
             safeTargetEmpId || String(data.drafter_id || '').trim(),
             safeTargetDocId,
             options.excludeDocId || ''
-        );
+        ).catch(()=>null);
+        if (hasOtherCancel === null) {
+            return { ok:false, message:'출장 취소 요청 여부를 확인하지 못했습니다. 다시 시도해 주세요.', targetDoc:null };
+        }
         if (hasOtherCancel) {
             return { ok: false, message: '이미 이 출장을 대상으로 진행 중인 취소 결재가 있습니다.', targetDoc: null };
         }
@@ -16016,6 +16037,8 @@ async function calculateLeave({snapshotOnly=false,force=false}={}) {
     const previous=calculateLeave.readState;
     if(previous?.key!==ownerKey || previous?.actor!==actor){
         document.getElementById('leaveCancelLookupError').hidden=true;
+        document.getElementById('businessTripCancelLookupError').hidden=true;
+        approvalBusinessTripCancelCandidates=[];
         if(approvalLeaveCancelCandidates.length)setApprovalLeaveCancelCandidates([]);
     }
     const isCurrent = () => calculateLeave.revision === lookupRevision && actor===myAuthUserId && ownerKey===getApprovalLeaveClockOwnerKey();
@@ -16094,6 +16117,7 @@ async function calculateLeave({snapshotOnly=false,force=false}={}) {
         if(!isCurrent())return;
         if(!source){
             setApprovalLeaveCancelCandidates([],parseApprovalBoolean(approvalCompanyInfo.approval_doc_leave_cancel_enabled,true));
+            await refreshApprovalBusinessTripCancelCandidates({isCurrent});
             return;
         }
         if(source==='ledger')await refreshApprovalLeaveCancelCandidates({isCurrent});
@@ -16682,7 +16706,7 @@ function syncRelViewActionArea(doc) {
         actions.push(`<button type="button" class="btn btn-outline-secondary btn-sm" onclick="printApprovalArchiveDoc(${Number(doc.id)})">🖨️ 문서 출력</button>`);
     }
     if (canStartBusinessTripCancelFromDoc(doc)) {
-        actions.push(`<button type="button" class="btn btn-outline-warning btn-sm" onclick="startBusinessTripCancelFromDoc(${Number(doc.id)})">↩️ 출장취소</button>`);
+        actions.push(`<button type="button" class="btn btn-outline-warning btn-sm" onclick="startBusinessTripCancelFromDoc(${Number(doc.id)})">${doc._business_trip_cancel_request_exists===null?'출장취소 여부 다시 확인':'↩️ 출장취소'}</button>`);
     }
     if (canStartApprovalExpenseAdjustmentFromDoc(doc)) {
         actions.push(`<button type="button" class="btn btn-outline-primary btn-sm" onclick="startApprovalExpenseAdjustmentFromDoc(${Number(doc.id)}, 'increase')">＋ 증액결의</button>`);
@@ -21724,69 +21748,73 @@ async function startBusinessTripCancelFromDoc(docId) {
     const safeDocId = toPositiveDocId(docId);
     if (!safeDocId) return showAlert('출장신청 문서를 찾을 수 없습니다.');
 
-    const { data: targetDoc, error } = await _supabase
-        .from('ref_approval')
-        .select(APPROVAL_BUSINESS_TRIP_CANCEL_SELECT_COLUMNS)
-        .eq('coop_id', getApprovalScopedCoopId())
-        .eq('id', safeDocId)
-        .maybeSingle();
-    if (error || !targetDoc) return showAlert('출장신청 문서를 찾을 수 없습니다.');
-    if (isBusinessTripApprovalDoc(targetDoc) && APPROVAL_BUSINESS_TRIP_CANCELABLE_STATUSES.includes(String(targetDoc.status || '').trim()) && !isApprovalBusinessTripInCancelWindow(targetDoc)) {
-        return showAlert(getApprovalBusinessTripCancelWindowMessage());
-    }
-    if (!canStartBusinessTripCancelFromDoc(targetDoc)) {
-        return showAlert('이 출장신청서는 현재 계정으로 취소 상신할 수 없습니다.');
-    }
+    // Validate the same current row that will populate the cancellation form.
+    const owner=approvalFormReadOwner(), revision=approvalDraftComposerEpoch;
+    const loading=startBusinessTripCancelFromDoc.loading;
+    if(loading?.owner===owner && loading.id===safeDocId && loading.revision===revision)return;
+    const task={owner,id:safeDocId,revision};
+    startBusinessTripCancelFromDoc.loading=task;
+    const current=()=>startBusinessTripCancelFromDoc.loading===task && owner===approvalFormReadOwner()
+        && revision===approvalDraftComposerEpoch && !approvalFormReadInvalidated;
+    try {
+        const targetResult = await loadApprovalBusinessTripCancelTargetDoc(safeDocId, null, {
+            fromHistory:true, checkExistingCancel:true
+        }).catch(()=>null);
+        if(!current())return;
+        const targetDoc=targetResult?.targetDoc;
+        if(!targetResult?.ok || !targetDoc) {
+            return showAlert(targetResult?.message || '취소 대상 출장을 확인하지 못했습니다.');
+        }
 
-    const targetResult = await loadApprovalBusinessTripCancelTargetDoc(targetDoc.id, targetDoc.drafter_id, {
-        checkExistingCancel: true
-    });
-    if (!targetResult.ok || !targetResult.targetDoc) {
-        return showAlert(targetResult.message || '취소 대상 출장을 확인하지 못했습니다.');
+        if (hasMeaningfulApprovalDraftContentForReplacement()) {
+            const ok = await showConfirm('현재 작성 중인 내용이 있습니다.\n출장 취소 신청서로 바꾸시겠습니까?', {
+                title: '출장 취소 신청',
+                okText: '바꾸기',
+                okClass: 'btn-primary'
+            });
+            if (!ok) return;
+        }
+
+        const relViewModalEl = document.getElementById('relViewModal');
+        if (relViewModal && relViewModalEl?.classList.contains('show')) {
+            relViewModal.hide();
+            await waitForModalHidden(relViewModalEl);
+        }
+
+        if(!current() || !canStartBusinessTripCancelFromDoc(targetDoc))return;
+        resetApprovalComposerForm({ skipAutoRefresh: true });
+        const isSelfDraft = normalizeApprovalEmpId(targetDoc.drafter_id) === normalizeApprovalEmpId(myInfo?.emp_id);
+        const proxyCheckEl = document.getElementById('chkProxy');
+        const proxyTargetEl = document.getElementById('proxyTargetSelect');
+        if (!isSelfDraft) {
+            if (proxyCheckEl && !proxyCheckEl.checked) proxyCheckEl.checked = true;
+            toggleProxyMode({ skipAutoRefresh: true });
+            if (proxyTargetEl) proxyTargetEl.value = String(targetDoc.drafter_id || '').trim();
+        } else if (proxyCheckEl?.checked) {
+            proxyCheckEl.checked = false;
+            toggleProxyMode({ skipAutoRefresh: true });
+        }
+
+        approvalProxyDraftActive=approvalProxyDraftIdentity();
+        const prepared=approvalDraftComposerEpoch;
+        await calculateLeave();
+        if(startBusinessTripCancelFromDoc.loading!==task || prepared!==approvalDraftComposerEpoch
+            || owner!==approvalFormReadOwner() || approvalFormReadInvalidated
+            || normalizeApprovalEmpId(getApprovalCurrentTargetEmpId())!==normalizeApprovalEmpId(targetDoc.drafter_id))return;
+
+        const categoryEl = document.getElementById('appCategory');
+        if (categoryEl) categoryEl.value = '출장신청';
+        setApprovalBusinessTripRequestMode('cancel', { silent: true });
+        handleCategoryChange();
+        setApprovalRelatedDocLabel(targetDoc.id, buildApprovalBusinessTripCancelTargetLabel(targetDoc));
+        syncApprovalRelatedDocUi('출장취소');
+        syncApprovalTitleInput('출장취소', { force: true });
+        approvalPhase2?.reveal();
+        switchTab('draft');
+        showAlert('출장 취소 신청서가 작성 화면에 준비되었습니다. 결재선을 확인한 뒤 상신하세요.');
+    } finally {
+        if(startBusinessTripCancelFromDoc.loading===task)startBusinessTripCancelFromDoc.loading=null;
     }
-
-    if (hasMeaningfulApprovalDraftContentForReplacement()) {
-        const ok = await showConfirm('현재 작성 중인 내용이 있습니다.\n출장 취소 신청서로 바꾸시겠습니까?', {
-            title: '출장 취소 신청',
-            okText: '바꾸기',
-            okClass: 'btn-primary'
-        });
-        if (!ok) return;
-    }
-
-    const relViewModalEl = document.getElementById('relViewModal');
-    if (relViewModal && relViewModalEl?.classList.contains('show')) {
-        relViewModal.hide();
-        await waitForModalHidden(relViewModalEl);
-    }
-
-    resetApprovalComposerForm({ skipAutoRefresh: true });
-    const isSelfDraft = normalizeApprovalEmpId(targetDoc.drafter_id) === normalizeApprovalEmpId(myInfo?.emp_id);
-    const proxyCheckEl = document.getElementById('chkProxy');
-    const proxyTargetEl = document.getElementById('proxyTargetSelect');
-    if (!isSelfDraft) {
-        if (proxyCheckEl && !proxyCheckEl.checked) proxyCheckEl.checked = true;
-        toggleProxyMode({ skipAutoRefresh: true });
-        if (proxyTargetEl) proxyTargetEl.value = String(targetDoc.drafter_id || '').trim();
-    } else if (proxyCheckEl?.checked) {
-        proxyCheckEl.checked = false;
-        toggleProxyMode({ skipAutoRefresh: true });
-    }
-
-    approvalProxyDraftActive=approvalProxyDraftIdentity();
-    await calculateLeave();
-    await refreshApprovalBusinessTripCancelCandidates({ forceHandleCategoryChange: false });
-
-    const categoryEl = document.getElementById('appCategory');
-    if (categoryEl) categoryEl.value = '출장신청';
-    setApprovalBusinessTripRequestMode('cancel', { silent: true });
-    handleCategoryChange();
-    setApprovalRelatedDocLabel(targetDoc.id, buildApprovalBusinessTripCancelTargetLabel(targetDoc));
-    syncApprovalRelatedDocUi('출장취소');
-    syncApprovalTitleInput('출장취소', { force: true });
-    approvalPhase2?.reveal();
-    switchTab('draft');
-    showAlert('출장 취소 신청서가 작성 화면에 준비되었습니다. 결재선을 확인한 뒤 상신하세요.');
 } // End of startBusinessTripCancelFromDoc
 
 function preserveApprovalEvidenceDraft() {
@@ -22891,7 +22919,7 @@ function renderDocs(target, list, isTodo) {
                 }
             }
             if (canStartBusinessTripCancelFromDoc(doc)) {
-                actions.push(`<button type="button" class="btn btn-sm btn-outline-warning me-1" onclick="startBusinessTripCancelFromDoc(${Number(doc.id)})">↩️ 출장취소</button>`);
+                actions.push(`<button type="button" class="btn btn-sm btn-outline-warning me-1" onclick="startBusinessTripCancelFromDoc(${Number(doc.id)})">${doc._business_trip_cancel_request_exists===null?'출장취소 여부 다시 확인':'↩️ 출장취소'}</button>`);
             }
             if (canStartApprovalExpenseAdjustmentFromDoc(doc)) {
                 actions.push(`<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="startApprovalExpenseAdjustmentFromDoc(${Number(doc.id)}, 'increase')">＋ 증액</button>`);
@@ -23613,6 +23641,14 @@ document.getElementById('signedDocInput').addEventListener('cancel',()=>{
 let relSearchModal, relViewModal;
 let currentViewingDocId = null;
 let relSearchRequestSequence = 0;
+let relSearchFlight = null;
+function invalidateRelatedSearch() {
+    approvalRelatedSelectionSequence++;
+    relSearchRequestSequence++;
+    relSearchFlight?.controller.abort();
+    relSearchFlight = null;
+    document.getElementById('relResultList')?.replaceChildren();
+}
 const APPROVAL_REL_SEARCH_RECENT_LIMIT = 5;
 const APPROVAL_REL_SEARCH_QUERY_LIMIT = 20;
 
@@ -23627,7 +23663,8 @@ function initializeApprovalRelatedModals() {
     relViewModal = bootstrap.Modal.getOrCreateInstance(relViewModalEl);
     if(relSearchModalEl.dataset.relatedSelectionBound!=='1'){
         relSearchModalEl.dataset.relatedSelectionBound='1';
-        relSearchModalEl.addEventListener('hide.bs.modal',()=>{approvalRelatedSelectionSequence++;relSearchRequestSequence++;});
+        relSearchModalEl.addEventListener('hide.bs.modal',invalidateRelatedSearch);
+        document.getElementById('relKeyword').addEventListener('input',invalidateRelatedSearch);
     }
     if (relViewModalEl.dataset.relatedModalBound !== '1') {
         relViewModalEl.dataset.relatedModalBound = '1';
@@ -23680,13 +23717,30 @@ async function openRelSearch() {
 
 // 2. 검색 실행 (완료/실물결재완료된 '일반품의' & 같은 부서)
 async function runRelSearch(options = {}) {
+    const term = document.getElementById('relKeyword').value.trim();
+    if (relSearchFlight?.term === term && isApprovalExpenseLookupContextCurrent(relSearchFlight.context)) return;
+    invalidateRelatedSearch();
+    const flight = {term, context:captureApprovalExpenseLookupContext(), controller:new AbortController()};
+    relSearchFlight = flight;
+    try {
+        await window.ERPReadDeadline.run(signal=>readApprovalRelatedMatches(options, signal), {signal:flight.controller.signal});
+    } catch (_) {
+        if (relSearchFlight === flight && isApprovalExpenseLookupContextCurrent(flight.context))
+            document.getElementById('relResultList').textContent='문서를 불러오지 못했습니다. 다시 검색해 주세요.';
+    } finally {
+        if (relSearchFlight === flight) relSearchFlight = null;
+    }
+}
+
+async function readApprovalRelatedMatches(options, signal) {
     const key = document.getElementById("relKeyword").value.trim();
     const loweredKey = key.toLowerCase();
     const listEl = document.getElementById("relResultList");
     const recentOnly = options?.recentOnly === true && !key;
     const requestSequence = ++relSearchRequestSequence;
     const context=captureApprovalExpenseLookupContext(),modal=document.getElementById('relSearchModal');
-    const currentSearch=()=>requestSequence===relSearchRequestSequence && isApprovalExpenseLookupContextCurrent(context)
+    const currentSearch=()=>!signal.aborted && key===document.getElementById('relKeyword').value.trim()
+        && requestSequence===relSearchRequestSequence && isApprovalExpenseLookupContextCurrent(context)
         && modal===document.getElementById('relSearchModal') && (modal?.classList.contains('show') || relSearchModal?._isShown);
     if(!currentSearch())return;
     listEl.innerHTML = '<div class="p-3 text-center">검색 중...</div>';
@@ -23710,13 +23764,9 @@ async function runRelSearch(options = {}) {
         if (safeKey) query = query.or(`title.ilike.%${safeKey}%,content.ilike.%${safeKey}%,drafter_name.ilike.%${safeKey}%`);
     }
 
-    const { data, error } = await query;
+    const { data, error } = await window.ERPReadDeadline.query(query,signal);
     if (!currentSearch()) return;
-    if (error) {
-        listEl.innerHTML = "";
-        listEl.textContent = '오류: ' + error.message;
-        return;
-    }
+    if (error || !Array.isArray(data)) throw Error('APPROVAL_RELATED_SEARCH');
 
     // 부서 필터링 (클라이언트 사이드)
     // allUsers 배열을 활용해 작성자의 부서를 확인
@@ -23734,7 +23784,7 @@ async function runRelSearch(options = {}) {
 
     if (isAdjustment && filtered.length > 0) {
         try {
-            filtered = await annotateApprovalExpenseAdjustmentBalances(filtered);
+            filtered = await annotateApprovalExpenseAdjustmentBalances(filtered, signal);
             if (!currentSearch()) return;
         } catch (balanceError) {
             if(!currentSearch())return;

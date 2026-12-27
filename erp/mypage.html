@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.24 | 개인 증명서·계약 -->
+<!-- Version: v1.1.25 | 전사 일정 기념일·저장 중 입력 보호 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.24 | mypage.html');</script>
+<script>console.log('[Version] v1.1.25 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -2684,7 +2684,8 @@ return Array.from({length:toYear-fromYear+1},(_,i)=>String(fromYear+i).padStart(
 function buildMypageCalendarDisplayEvents(source,scope='erp'){
 let evts=[];
 const bY=Number(formatMypageKstDate(new Date()).slice(0,4));
-const yrs=[bY-2,bY-1,bY,bY+1,bY+2];
+const annualDates=(first,span)=>window.CoopLeaveCalendar.manualOccurrenceDates(
+  window.CoopLeaveCalendar.manualRecord({start_date:first,recurrence:'yearly'}),bY-span,bY+span);
 const officialHolidayDates=new Set();
 const officialHolidayRows=Array.isArray(source.officialHolidayRows)?source.officialHolidayRows:[];
 officialHolidayRows.forEach(row=>{
@@ -2704,7 +2705,14 @@ for(const date of getMypageBirthdayDates(p.birth_date,bY-2,bY+2)){
 if(p.resign_date&&date>p.resign_date)continue;
 evts.push({title:`${p.emp_name}${dn} 🎂`,start:date,color:'#ffc107',textColor:'#000',allDay:true,extendedProps:{staffBirthdayEmpId:p.emp_id,origin:{title:`${p.emp_name} 생일 🎂`,start_date:date,type:'birthday',visibility:'company',cal_memo:`${p.emp_name}님의 생일입니다.\n부서: ${p.department||'-'}`}}});
 }}
-if(shouldIncludeMypageCalendarSource(scope,'hire_anniversaries')&&p.hire_date){const hY=parseInt(p.hire_date.substring(0,4));yrs.forEach(y=>{const diff=y-hY;if(diff>0&&(!p.resign_date||y+'-'+p.hire_date.slice(5,10)<=p.resign_date))evts.push({title:`${p.emp_name}${dn} 입사 ${diff}주년 🎉`,start:`${y}-${p.hire_date.slice(5,10)}`,color:'#0dcaf0',textColor:'#000',allDay:true,extendedProps:{origin:{title:`${p.emp_name} 입사 ${diff}주년 🎉`,start_date:`${y}-${p.hire_date.slice(5,10)}`,type:'event',visibility:'company',cal_memo:`${p.emp_name}님의 입사 ${diff}주년입니다.\n사번: ${displayEmpNo}\n입사일: ${p.hire_date}`}}})})}
+if(shouldIncludeMypageCalendarSource(scope,'hire_anniversaries')&&p.hire_date){
+  for(const date of annualDates(p.hire_date,2)){
+    const diff=Number(date.slice(0,4))-Number(p.hire_date.slice(0,4));
+    if(diff<1||(p.resign_date&&date>p.resign_date))continue;
+    evts.push({title:`${p.emp_name}${dn} 입사 ${diff}주년 🎉`,start:date,color:'#0dcaf0',textColor:'#000',allDay:true,
+      extendedProps:{origin:{title:`${p.emp_name} 입사 ${diff}주년 🎉`,start_date:date,type:'event',visibility:'company',cal_memo:`${p.emp_name}님의 입사 ${diff}주년입니다.\n사번: ${displayEmpNo}\n입사일: ${p.hire_date}`}}});
+  }
+}
 });
 source.calendarRows.forEach(x=>{
 if(!source.coopId||x.coop_id!==source.coopId||x.coop_id!==myInfo.coop_id)return;
@@ -2726,7 +2734,12 @@ evts.push({id:`manual-${x.id}-${date}`,title:x.title,start:event.start,end:event
 extendedProps:{origin:x,manualOccurrence:event}});
 }
 });
-if(shouldIncludeMypageCalendarSource(scope,'company_anniversary')&&companyInfo.estDate){const tY=bY;for(let y=tY-50;y<=tY+50;y++){evts.push({title:"🎉 창립기념일",start:`${y}-${companyInfo.estDate.slice(5,10)}`,color:'#ff4081',allDay:true,extendedProps:{origin:{title:"🎉 창립기념일",start_date:`${y}-${companyInfo.estDate.slice(5,10)}`,type:'event',visibility:'company',cal_memo:`우리 회사의 창립기념일입니다.\n설립일: ${companyInfo.estDate}`}}})}}
+if(shouldIncludeMypageCalendarSource(scope,'company_anniversary')&&companyInfo.estDate){
+  for(const date of annualDates(companyInfo.estDate,50)){
+    evts.push({title:"🎉 창립기념일",start:date,color:'#ff4081',allDay:true,
+      extendedProps:{origin:{title:"🎉 창립기념일",start_date:date,type:'event',visibility:'company',cal_memo:`우리 회사의 창립기념일입니다.\n설립일: ${companyInfo.estDate}`}}});
+  }
+}
 return evts;
 }
 function escapeMypageIcsText(value){
@@ -3223,6 +3236,7 @@ document.getElementById('evtRangeError').textContent='최신 일정을 다시 �
 const s=document.getElementById('btnSaveEvent'),b=document.getElementById('btnDelEvent');
 const operation={id:crypto.randomUUID(),owner:view.owner,phase:'saving',view,action:!view.record?'insert':payload?'update':'delete'};
 mypageEventWrite=operation;s.disabled=true;b.disabled=true;
+eventModal._element.querySelectorAll('input, select, textarea').forEach(el=>{el.disabled=true});
 try{sessionStorage.setItem(mypageCalendarWriteKey(view.owner),operation.id);}catch(_){}
 syncMypageCalendarWriteNotice();
 try{
@@ -3282,6 +3296,7 @@ const message=conflict?'일정이 바뀌었거나 현재 수정할 수 없습니
 paintMypageCalendarWrite(operation.owner,message);
 if(dialogCurrent){
 view.conflicted=conflict;
+eventModal._element.querySelectorAll('input, select, textarea').forEach(el=>{el.disabled=conflict});
 document.getElementById('evtRangeError').textContent=message;
 document.getElementById('btnSaveEvent').disabled=conflict;
 document.getElementById('btnDelEvent').disabled=conflict;
