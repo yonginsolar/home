@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.338
+Version: v1.0.339
+Change: 2026-12-27 - 배지의 진행액·달성 표시와 미집계 구분 및 조회 실패 재시도.
 Change: 2026-12-27 - 추천 코드 교체·만료 시 이전 코드 표시와 복사 정리.
 Change: 2026-12-27 - 사임서 접수 결과를 다시 확인할 때 처음 접수한 서명과 입력 내용 유지.
 Change: 2026-12-27 - 교육 참여 이력의 강의자료를 원래 파일명으로 개별 다운로드.
@@ -43,12 +44,12 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="photos" data-export="CoopPublicImageIndex" src="/shared/public_image_index.js?v=20261012-1" integrity="sha384-tlClrHDXNwTJxxPbg0fHoRmV3qxa5QZOpmN1C1YoTuQvWpsKwx9RBwmMg409etFA" crossorigin="anonymous"></script>
   <script data-group="photos" data-export="CoopParticipationImages" src="/shared/participation_image_display.js?v=20261012-2" integrity="sha384-BAhSAOuwT81zoUXrZQVqiEgLHCl625ndKclSPUIO9cKHaf9spvIsk1RgPz9Gb04S" crossorigin="anonymous"></script>
   <script data-group="confirmation" data-export="MemberConfirmation" src="shared/member_confirmation.js?v=cf-3f0f00f6ede08349a8d53d4f30d98ee7" integrity="sha384-ccg0oYkjjR4jwChUw0VeQ+8tUg7rnRIazRTMeWqdjf8u/ICEIISmXRvg4Sgusgma" crossorigin="anonymous"></script>
-  <script data-group="badges" data-export="Badges" src="badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
+  <script data-group="badges" data-export="Badges" src="badges_v1_2_2.js?v=cf-9851ee7b3766620191264f3041ad959f" integrity="sha384-H1AlT3UG2rz2Kq/GohaYI4I1mZ5tlb2ADy+dsdVkxHXgkSjdvfvv5eZA84e0NtPi" crossorigin="anonymous"></script>
   <script data-group="capital" data-export="CoopMemberCapital" src="shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.338 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.339 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -1492,6 +1493,7 @@ line-height: 1.25;
 margin-top: 8px;
 color: #475569;
 word-break: keep-all;
+overflow-wrap: anywhere;
 }
 .badge-progress-track {
 height: 5px;
@@ -3146,7 +3148,14 @@ async function loadPortalBadges(state) {
     await Badges.render(stage.id,state.member,_supabase);
     if(current()){target.replaceChildren(...stage.childNodes);state.badgeReady=true;}
   } catch(error) {
-    if(current())target.textContent='배지를 불러오지 못했습니다. 활동·내역을 다시 열어 주세요.';
+    if(current()){
+      const note=document.createElement('div');
+      note.className='small text-muted w-100 text-center py-3';
+      target.replaceChildren(note);
+      showHallRetry(note,'배지를 불러오지 못했습니다.',()=>{
+        if(note.isConnected&&state===portalDeferredViews&&!state.badgeStage)void loadPortalBadges(state);
+      });
+    }
   } finally {
     stage.remove();
     if(state.badgeStage===stage)state.badgeStage=null;
