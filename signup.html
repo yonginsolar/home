@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.114
+Version: v1.0.115
+Change: 2026-12-27 - 일반 가입 복귀 주소와 심사 경로 분리, 연결된 회원의 포털 이동 중 중복 조회 방지.
 Change: 2026-12-27 - 심사 모드 탭 간 인증 갱신, 모바일 복귀 및 양식 지연 처리.
 Change: 2026-12-27 - 심사 테스트 전용 가상 조합원 확인 및 신규 가입 자동 입력.
 Change: 2026-12-27 - 용인 심사 테스트 서버 조회 및 응답 항목 확인.
@@ -25,6 +26,13 @@ function signupRequestUuid() {
   ).join('');
 }
 
+function clearSignupReviewParams(params) {
+  if (!params.has('portone_test')) return;
+  for (const key of ['portone_test', 'portone_return', 'trial', 'identityVerificationId', 'identityVerificationTxId']) {
+    params.delete(key);
+  }
+}
+
 (() => {
   if (location.protocol !== 'https:' || location.pathname !== '/signup' ||
       !['www.yonginsolar.kr', 'yonginsolar.kr'].includes(location.hostname)) return;
@@ -41,6 +49,11 @@ function signupRequestUuid() {
       trial: query.getAll('trial').length === 1 ? query.get('trial') : null,
     };
     history.replaceState(history.state, '', '/signup?portone_test=1');
+  } else if (query.has('auth_return')) {
+    // 이전 버전에서 시작한 일반 가입도 복귀 시 심사 모듈을 다시 열지 않는다.
+    clearSignupReviewParams(query);
+    history.replaceState(history.state, '', location.pathname + '?' + query + location.hash);
+    return;
   }
   document.documentElement.dataset.portoneReview = '1';
   document.addEventListener('portone-panel-ready', () => {
@@ -78,7 +91,7 @@ function signupRequestUuid() {
 <script src="/shared/member_identity_claim_v104.js?v=cf-6f46a7d1ee77101df3fa4f69b8c85f49" integrity="sha384-DSR2dWaJxxWy4VjAci59lNPiQ1eQXmSnQHpEqWtkR+X0MKZFcbtuKcM/9ofNCOXF" crossorigin="anonymous" defer></script>
 <script src="/shared/capital_deposit_guide.js?v=cf-9bc05c8e13afbea224ae5906c0949af6" integrity="sha384-weh7/ZOkEnBTgmT6nChbgOKpYR0wusEdjGVwK4BcZy7TwRmIS2u3U0v2cyjJK8QA" crossorigin="anonymous"></script>
 <script src="shared/application_retention_notice.js?v=1.1.1"></script>
-  <meta name="signup-screen-version" content="1.0.114">
+  <meta name="signup-screen-version" content="1.0.115">
   <script>console.log('[Version] v'+document.querySelector('meta[name="signup-screen-version"]').content+' | signup.html');</script>
   <script src="shared/minor-signup.js?v=20260914-1"></script>
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -480,6 +493,11 @@ const PUBLIC_AUTH_DEST_KEY = 'public_auth_destination';
 let signupAuthInitialStateReady = false;
 let signupAuthBusy = true, signupSocialStartInFlight = false, signupHasSession = false, signupAuthRetryPending = false;
 let signupApplicationSessionKey = null;
+let signupPortalTransfer = null;
+function isSignupPortalTransfer(scope) {
+return signupPortalTransfer !== null && signupPortalTransfer.key === scope.key &&
+       signupPortalTransfer.epoch === scope.epoch && signupPortalTransfer.coop === scope.coop;
+}
 function setSignupAuthBusy(busy, message = '인증 상태를 확인하고 있어요.') {
 signupAuthBusy = busy;
 signupAuthRetryPending = false;
@@ -502,6 +520,7 @@ document.getElementById('retrySignupAuth').disabled = false;
 window.refreshGuardianFields?.();
 }
 async function retrySignupAuthCheck() {
+signupPortalTransfer=null;
 const scope=signupIdentityScope();
 setSignupAuthBusy(true);
 document.getElementById('retrySignupAuth').disabled = true;
@@ -892,6 +911,7 @@ return url.toString();
 
 function buildSignupReturnUrl(provider = '') {
 const target = new URL(window.location.href);
+clearSignupReviewParams(target.searchParams);
 target.searchParams.set('auth_return', provider || 'social');
 target.hash = '';
 return target.href;
@@ -1772,6 +1792,7 @@ if(signupIdentityKey!==null&&next!==signupIdentityKey){
 }
 signupReferralSession=window.CoopSignupReferral?.sessionId(session)||'';
 if(next===signupIdentityKey){syncSignupReferral();return signupIdentityScope();}
+signupPortalTransfer=null;
 signupMemberClaim?.suspend();
 document.getElementById('signupMemberClaimEntry').hidden=!session?.user?.id;
 const first=signupIdentityKey===null;
@@ -1822,6 +1843,7 @@ return signupIdentityScope();
 function queueSignupAuthSessionCheck(session, reason = '') {
 if (!session) return;
 const scope=adoptSignupIdentity(session);
+if(isSignupPortalTransfer(scope))return;
 signupHasSession = true;
 setSignupAuthBusy(true, '인증을 마쳤어요. 가입 정보를 확인하고 있어요.');
 window.setTimeout(async () => {
@@ -1882,6 +1904,7 @@ const { data, error } = await _supabase.auth.getSession();
 if(!isCurrentSignupIdentity(scope))return false;
 if (error) throw error;
 scope=adoptSignupIdentity(data?.session);
+if(isSignupPortalTransfer(scope))return true;
 if (!data?.session) {
  if(signupLegalDocuments?.ready===true&&(isDeferredSignupProfile()||signupIdentityDrafts.has('contact-only')))return openSignupFormWhenReady(null,scope);
  if(!signupSocialStartInFlight)setSignupAuthBusy(false);
@@ -1985,6 +2008,7 @@ await checkCurrentSignupSessionOnLoad({ reason: 'load', showFailure: true });
 };
 
 window.addEventListener('pageshow', (event) => {
+if(event.persisted)signupPortalTransfer=null;
 if(event.persisted&&signupLegalDocuments?.ready===false)void retrySignupEntryReadiness();
 if (event.persisted && signupSocialStartInFlight && !isSignupSocialReturnUrl()) {
 signupSocialStartInFlight = false;
@@ -3041,6 +3065,7 @@ let signupMemberCheckInFlight=null;
 async function runExistingMemberCheck(session) {
 if(signupIdentityKey!==null&&signupIdentityKey!=='contact-only'&&signupIdentityKey!==String(session?.user?.id||'contact-only'))return false;
 const scope=adoptSignupIdentity(session);
+if(isSignupPortalTransfer(scope))return true;
 if(signupMemberCheckInFlight?.epoch===scope.epoch && signupMemberCheckInFlight.key===scope.key &&
    (!signupMemberCheckInFlight.coop || signupMemberCheckInFlight.coop===scope.coop))return signupMemberCheckInFlight.task;
 const task=(async()=>{
@@ -3050,7 +3075,9 @@ if(!isCurrentSignupIdentity(scope))return false;
 const linkedMember = await findSignupMemberByAuthUser(session,scope);
 if(!isCurrentSignupIdentity(scope))return false;
 if (linkedMember) {
+// INITIAL_SESSION과 load/pageshow가 겹쳐도 포털 전환은 한 번만 시작한다.
 redirectLinkedSignupMember();
+signupPortalTransfer=signupIdentityScope();
 return true;
 }
 
