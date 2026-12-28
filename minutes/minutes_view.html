@@ -2079,7 +2079,7 @@
             if(window.CoopCorporateDocuments)return Promise.resolve();
             return corporateScript??=new Promise((resolve,reject)=>{
                 const s=document.createElement('script');
-                [s.src,s.integrity]=["/erp/coop_corporate_documents_v2.js?v=cf-8ab930acc039c2cdab90715238e886c0","sha384-WpLV1dNcehHVb3XJ+2w8kKqZoHshjd7MZArEpuizDoGnrX1Q7LeFlYivm4My5O/u"];
+                [s.src,s.integrity]=["/erp/coop_corporate_documents_v3.js?v=cf-c826a07d6a45e92e97775420aed75235","sha384-AOyy4pRfNqfNBibLy+xy3si5WgFcCri9ILC1nBBd+jxvZP3oo/PkLAe3wkDwpXZg"];
                 s.crossOrigin='anonymous';
                 s.onerror=()=>{s.remove();corporateScript=null;reject(Error('DOCUMENT_MODULE'));};
                 s.onload=()=>window.CoopCorporateDocuments?resolve():s.onerror();
