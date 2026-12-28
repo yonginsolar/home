@@ -2979,12 +2979,16 @@ openFull: () => openDocumentBox('ALL', null, { full: true })
 },
 onEnter: (key,settings) => { void preparePortalDirectSections(key,settings); }
 });
+document.getElementById('portalActivityAccordion')?.addEventListener('toggle',event=>{
+  if(event.currentTarget.open && portalDeferredViews)void loadPortalActivityHistory(portalDeferredViews);
+});
 }
 async function preparePortalDirectSections(key,settings={}) {
 const owner=getFamilyRegistrationOwner(),revision=++portalDirectRevision;
 const current=()=>owner&&owner===getFamilyRegistrationOwner()&&revision===portalDirectRevision&&window.MemberPortalPurposeController?.getSelected()===key;
 void loadPortalPurposeExtras(key);
-if (key === 'activity' && portalDeferredViews) void loadPortalActivityHistory(portalDeferredViews);
+if (key === 'activity' && portalDeferredViews && document.getElementById('portalActivityAccordion')?.open)
+  void loadPortalActivityHistory(portalDeferredViews);
 if (typeof syncMemberReferralPanels === 'function') syncMemberReferralPanels(key);
 if(key==='funds') {
 if(portalOfficialContext()?.key!==portalOfficialOwner)void loadPortalOfficialMenu().catch(()=>{});
@@ -3128,7 +3132,11 @@ if(currentProfileLoad()&&heading?.isConnected&&!heading.closest('.portal-direct-
 async function loadPortalPurposeExtras(key) {
 const state=portalDeferredViews;
 const current=()=>state&&state===portalDeferredViews&&state.owner===getFamilyRegistrationOwner()&&state.revision===portalProfileLoadRevision;
-if(!current()||isSiteMemberPortalProfile())return;
+if(!current())return;
+if(key==='activity'&&state.startCards){
+  const start=state.startCards;state.startCards=null;start();
+}
+if(isSiteMemberPortalProfile())return;
 if(key==='profile') {
 if(!state.profile){state.profile=true;void refreshMemberInformation(curMem);}
 if(!portalFamilyListView || portalFamilyListView.owner!==state.owner)void loadFamilyList(state.member);
@@ -5936,7 +5944,7 @@ window.location.replace(destination);
 		    if (!_supabase || !actor || !currentBoot() || access?.access_mode!=='current' || !access.coop_id || !access.profile_id) return;
 		    const key = `login_badges_granted:v2:${actor}:${access.coop_id}:${access.profile_id}`;
 	    if (sessionStorage.getItem(key) === '1') return;
-		    const scope = runtime === undefined ? await readCoopRuntimeModules() : runtime;
+		    const scope = typeof runtime === 'function' ? await runtime() : runtime;
 		    if (!currentBoot() || String(curAuth?.id || '') !== actor || !scope || scope.runtime_profile === 'site_member') return;
 
 	    const request = _supabase.rpc('grant_login_badges');
@@ -6177,8 +6185,20 @@ window.location.replace(destination);
 		// The access context already resolved this member inside the server's active tenant.
 		if (accessContext?.found === true && accessContext.coop_id) currentMemberCoopId = accessContext.coop_id;
 
+		// QR handoff grants the login badge before opening the dashboard. Share only
+		// this boot's verified tenant display settings, never rights or a session.
+		let handoffScope = null;
 		if (returnUrl || handoff) {
-		await startPortalLoginBadgeGrant(currentBoot);
+		await startPortalLoginBadgeGrant(currentBoot, async () => {
+		    const scope = await readCoopRuntimeModules(accessContext.coop_id);
+		    if (currentBoot() && !returnUrl && scope?.coop_id === accessContext.coop_id
+		        && scope.runtime_profile && scope.modules && !Array.isArray(scope.modules)
+		        && typeof scope.modules === 'object') {
+		        const {coop_id,coop_name,runtime_profile,modules} = scope;
+		        handoffScope = {value:{coop_id,coop_name,runtime_profile,modules},at:performance.now()};
+		    }
+		    return scope;
+		});
 		if (!currentBoot()) return;
 		}
 		if (returnUrl) {
@@ -6201,6 +6221,12 @@ window.location.replace(destination);
 
 			const loaded = await loadDashboardDataWithProfileFallback(targetUuid, rootProfileUuid, {
 			currentBoot, releaseBootLoading: !handoff,
+			takeHandoffScope: handoffScope && targetUuid === rootProfileUuid ? coopId => {
+			    const saved = handoffScope;
+			    handoffScope = null;
+			    return saved && saved.value.coop_id === coopId && performance.now() - saved.at <= 8000
+			        && currentBoot() && memberAccessContext === accessContext ? saved.value : null;
+			} : undefined,
 			onRuntimeReady: handoff ? undefined : runtime => { if (currentBoot()) void startPortalLoginBadgeGrant(currentBoot,runtime); }
 			});
 			if (!currentBoot() || !loaded?.ok || loaded.revision !== portalProfileLoadRevision) return;
@@ -7049,7 +7075,7 @@ ERPReadDeadline.query(_supabase.rpc('get_member_portal_dashboard_data', {
 }),signal),
 ERPReadDeadline.query(_supabase.from('coop_officials').select('id, category, status')
     .eq('coop_id',profileCoopId).eq('member_id',member.member_id).eq('status','active'),signal),
-readCoopRuntimeModules(profileCoopId)
+options.takeHandoffScope?.(profileCoopId) ?? readCoopRuntimeModules(profileCoopId)
 ]);
 signal.throwIfAborted();
 if (dashboardError?.message === 'PORTAL_PROFILE_NOT_VISIBLE') {
@@ -7131,7 +7157,7 @@ const myRoles = officials ? officials.map(r => r.category) : [];
 const officialIds = officials ? officials.map(r => r.id).filter(Boolean) : null;
 
 // 5. 렌더링 호출
-portalDeferredViews={owner:getFamilyRegistrationOwner(),member:String(uuid),revision:profileLoadRevision,profile:false,activity:false,badgeStage:null};
+portalDeferredViews={owner:getFamilyRegistrationOwner(),member:String(uuid),revision:profileLoadRevision,profile:false,activity:false,badgeStage:null,currentProfileLoad};
 portalDashboardCardState={owner:getFamilyRegistrationOwner(),state:'ready',hasCapital:hasConfirmedCapital,hasDividend:hasConfirmedDividend};
 renderDashboard(curMem, apps, ledger, donations, points, dividends, assets, myRoles, officialIds, historyMeta);
 const restoredApplicationTab = ['extra','reduction','withdraw','cert'].find(type => !document.getElementById('tab'+type[0].toUpperCase()+type.slice(1))?.classList.contains('hidden'));
@@ -7150,7 +7176,7 @@ if(!window.MemberPortalPurposeController?.isDirect){void loadPortalPurposeExtras
 	syncPortalCoopcoBanner(member,dashboardData?.coopco_portal_origin);
 	if (options.releaseBootLoading) showLoading(false);
 	if(!window.MemberPortalPurposeController?.isDirect)void loadPortalOfficialMenu().catch(()=>{});
-	void syncMemberEducationPilot(currentProfileLoad);
+
 	if (!window.MemberPortalPurposeController?.isDirect || window.MemberPortalPurposeController.getSelected() === 'profile') syncHcrecReferralProfile();
 	document.getElementById('portal-hwaseong-points').hidden=!portalHwaseongPointsIdentity();
 	document.getElementById('portal-hwaseong-points-toggle').textContent=portalActivityPointsProgram()==='yongin'?'내 포인트':'내 포인트·신청';
@@ -10694,9 +10720,9 @@ return;
 }
 if (status === 'CHECKED_IN' || status === 'ALREADY_ATTENDED') {
 clearPendingEducationQrToken();
-await loadParticipationCardSummary(memberUuid);
+// An unopened activity tab will read both summaries on its first visit.
+if (!portalDeferredViews?.startCards) await loadParticipationCardSummary(memberUuid);
 if (!isCurrent()) return;
-// An unopened activity tab will read its badge collection on first entry.
 if (portalDeferredViews?.activity && portalDeferredViews.member === String(memberUuid)) await loadPortalBadges(portalDeferredViews);
 if (!isCurrent()) return;
 const title = String(result.title || '교육');
@@ -10760,12 +10786,11 @@ resetMeetingQuickCards();
 setQuickCardTodoState(minutesViewCard, docBadge, false);
 setQuickCardVisible(participationCard, !isSiteMemberPortalProfile());
 setQuickCardVisible(auditCard, false);
-void loadAuditPortalEntry(member, auditCard, setQuickCardVisible);
 if (!isSiteMemberPortalProfile()) {
 const desc = document.getElementById('quickParticipationDesc'), meta = document.getElementById('quickParticipationMeta');
 if (desc) desc.textContent = '회의·교육 참석 기록 확인';
 if (meta) { meta.textContent = '';meta.classList.add('hidden'); }
-void loadParticipationCardSummary(member.id);
+
 }
 
 setQuickCardButtonState(minutesSignCard, {
@@ -10809,10 +10834,20 @@ if (ownProfile()) {
         setQuickCardVisible(minutesSignCard, hasPending!==false);
         setQuickCardTodoState(minutesSignCard, signBadge, hasPending===true);
     });
-    if (minutesEnabled && proxyCard) void hasCurrentAssemblyProxy(ownProfile).then(hasPending => {
+}
+// Only vote, signature and document badges also appear on Summary.
+const state=portalDeferredViews;
+const startCards=()=>{
+    if(!current() || state!==portalDeferredViews)return;
+    void loadAuditPortalEntry(member, auditCard, setQuickCardVisible);
+    if(!isSiteMemberPortalProfile())void loadParticipationCardSummary(member.id);
+    void syncMemberEducationPilot(state?.currentProfileLoad || current);
+    if (ownProfile() && minutesEnabled && proxyCard) void hasCurrentAssemblyProxy(ownProfile).then(hasPending => {
         if (ownProfile() && isCoopRuntimeModuleEnabled('minutes')) setQuickCardVisible(proxyCard, hasPending);
     });
-}
+};
+if(state && window.MemberPortalPurposeController?.isDirect)state.startCards=startCards;
+else startCards();
 
 // 선거 노출은 기존 로직에서 제어 (카드 DOM만 여기서 초기화)
 setQuickCardVisible(voteCard, false);
