@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.587
+Version: v1.0.588
+Change: 2026-12-28 - 승인대기 명부 입금 확인으로 첫 납입과 정회원 전환을 함께 처리.
 Change: 2026-12-28 - 명부 잔액 즉시 반영, 첫 납입 대조, 번호 검색·제명 필터·입금 매칭 보완.
 Change: 2026-12-28 - 이름 검색에서 가입 대기자 확인, 최초 납입과 추가 출자 구분.
 Change: 2026-12-27 - 알림 관리 기간별 조회·설정 저장 결과 확인.
@@ -29,7 +30,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.587';
+window.ADMIN_MEMBER_VERSION = 'v1.0.588';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -83,13 +84,27 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.587';
 <script src="/badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v16.js?v=cf-03491b7b9e5a64c7af958b01d41cd13e" as="script" fetchpriority="high" integrity="sha384-tqPhss7YyMIYN15zbOYwOKTGjrzQRJpvBmjDamQnbctxP93UNxqbtmh4jY1QkRv4" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v17.js?v=cf-5ffbff1ce5374cf1d110197a2220e293" as="script" fetchpriority="high" integrity="sha384-BJ2gS2dXjeFW1veHal/4J5BV/zK6eJGbO4U6G7TZHyvz3D2nnqf3EymJYqBbRl83" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
 </style>
 <link rel="stylesheet" href="admin_member.css?v=20261121-referral-nav-1">
 <style>
+    #pending-receipt { width:min(436px,calc(100% - 24px)); max-height:calc(100dvh - 28px); margin:auto; word-break:keep-all; overflow-wrap:anywhere; }
+    #pending-receipt::backdrop { background:rgba(13,25,43,.48); }
+    #pending-receipt .receipt-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    #pending-receipt label { font-size:14px; min-width:0; font-weight:500; }
+    #pending-receipt label:last-child { grid-column:1/-1; }
+    #pending-receipt input { margin-top:5px; width:100%; min-width:0; font-size:16px; }
+    #pending-receipt input:read-only { background:var(--bs-tertiary-bg); }
+    #pending-receipt input,#pending-receipt button { min-height:44px; }
+    #pending-receipt [data-dismiss-receipt] { flex:1 1 0; }
+    #pending-receipt [aria-label="닫기"] { flex:0 0 44px; }
+    #pending-receipt [data-confirm] { flex:2 1 0; }
+    #pending-receipt [data-error]:not(:empty) { margin-top:.65rem; }
+    #memberListBody [data-receipt] { white-space:nowrap; }
+    @media(max-width:440px){ #pending-receipt .receipt-fields { grid-template-columns:minmax(0,1fr); } }
     .activity-photo-preview-button{padding:0;border:0;background:transparent;cursor:zoom-in}
     .activity-photo-preview-button:focus-visible{outline:3px solid #186841;outline-offset:3px}
   body.member-basic-settings-only #main-system > .sidebar,
@@ -1142,6 +1157,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.587';
         <span id="member-list-read-message">조합원 명부를 불러오는 중입니다.</span>
         <button id="member-list-read-retry" data-erp-query-control type="button" class="btn btn-sm btn-outline-secondary ms-2" onclick="retryMemberRosterRead()" hidden>다시 확인</button>
     </div>
+    <div class="small text-success fw-semibold" id="receipt-result" role="status"></div>
     <div class="table-responsive erp-member-table-wrap">
         <table class="table table-hover align-middle mb-0 text-center">
             <thead class="table-light">
@@ -4964,6 +4980,33 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.587';
   </div>
 </div>
 
+<template id="pending-receipt-template">
+  <dialog id="pending-receipt" aria-labelledby="pending-receipt-title" aria-describedby="pending-receipt-tip" class="rounded-4 border shadow p-0 bg-body text-body">
+    <div class="d-flex align-items-center justify-content-between border-bottom ps-3 pe-2 py-2">
+      <h2 id="pending-receipt-title" class="h5 fw-bold mb-0">출자금 입금 확인</h2>
+      <button type="button" class="btn text-body fs-4 py-0" data-dismiss-receipt autofocus aria-label="닫기">×</button>
+    </div>
+    <div class="p-3">
+      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+        <strong data-person></strong><span data-tag></span>
+      </div>
+      <div data-fields hidden>
+        <div class="receipt-fields">
+          <label>실제 입금일<input class="form-control" type="date" required></label>
+          <label>입금자명<input class="form-control" type="text" maxlength="40" autocomplete="off" required></label>
+          <label>실제 입금액 (원)<input class="form-control" type="text" inputmode="numeric" data-number-group="won" min="1" autocomplete="off" required></label>
+        </div>
+        <div id="pending-receipt-tip" class="small text-body-secondary mt-3">입금확인 시 정회원으로 전환됩니다.</div>
+      </div>
+      <div data-status role="status" class="small text-body-secondary">입금 내역 확인 중…</div>
+      <div data-error role="alert" class="small text-danger"></div>
+      <div class="d-flex gap-2 mt-3">
+        <button type="button" data-dismiss-receipt class="btn btn-outline-secondary">취소</button>
+        <button type="button" data-confirm class="btn btn-primary" disabled>입금확인</button>
+      </div>
+    </div>
+  </dialog>
+</template>
 <div class="modal fade" id="fundEditorModal" tabindex="-1" data-bs-backdrop="static">
   <div class="modal-dialog modal-sm modal-dialog-centered">
     <div class="modal-content shadow-lg">
@@ -5342,7 +5385,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.587';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_assets_home_edit_v18.js?v=cf-ee2c246180a00a0a16a10282804edd8b" integrity="sha384-zYfKoedPgIvgcbyAQj7iJM7+dvytEpbcHo2bQinXQc+OaMN58xcj3D+9xeIaKRga" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v16.js?v=cf-03491b7b9e5a64c7af958b01d41cd13e" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-tqPhss7YyMIYN15zbOYwOKTGjrzQRJpvBmjDamQnbctxP93UNxqbtmh4jY1QkRv4" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v17.js?v=cf-5ffbff1ce5374cf1d110197a2220e293" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-BJ2gS2dXjeFW1veHal/4J5BV/zK6eJGbO4U6G7TZHyvz3D2nnqf3EymJYqBbRl83" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
