@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.586
+Version: v1.0.587
 Change: 2026-12-28 - 명부 잔액 즉시 반영, 첫 납입 대조, 번호 검색·제명 필터·입금 매칭 보완.
 Change: 2026-12-28 - 이름 검색에서 가입 대기자 확인, 최초 납입과 추가 출자 구분.
 Change: 2026-12-27 - 알림 관리 기간별 조회·설정 저장 결과 확인.
@@ -29,7 +29,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.586';
+window.ADMIN_MEMBER_VERSION = 'v1.0.587';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -83,7 +83,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.586';
 <script src="/badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v15.js?v=cf-cc88b515a122fa27099e461764b3424a" as="script" fetchpriority="high" integrity="sha384-a5aCPYBkIg1fJlOzCWAg9I4rtddP6en0HAiCOVT9J5xf/K5QyuVk+BYJGQYl3Hwt" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v16.js?v=cf-03491b7b9e5a64c7af958b01d41cd13e" as="script" fetchpriority="high" integrity="sha384-tqPhss7YyMIYN15zbOYwOKTGjrzQRJpvBmjDamQnbctxP93UNxqbtmh4jY1QkRv4" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -790,7 +790,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.586';
         </div>
         <div id="applicationSupplementStatus" class="py-2 mb-2" hidden>
             <span role="status"></span>
-            <button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="void fetchApplications({retry:true})" hidden>다시 조회</button>
+            <button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="retryApplicationSupplement()" hidden>다시 조회</button>
         </div>
         <div id="app-governance-notice" class="alert alert-warning border-warning d-none mb-3">
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
@@ -822,6 +822,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.586';
                         <tr><td colspan="7" class="py-5 text-muted">로딩 중...</td></tr>
                     </tbody>
                 </table>
+            </div>
+            <div class="text-center mt-2" id="applicationHistoryPages" hidden>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="applicationHistoryMore">더 불러오기</button>
             </div>
         </div>
 </div>
@@ -2105,7 +2108,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.586';
             </div>
             <div class="modal-body">
                 <div class="input-group input-group-sm mb-3">
-                    <input data-erp-query-control type="text" id="ms-keyword" class="form-control" placeholder="이름 입력" onkeyup="if(event.key=='Enter') searchMemberForModal()">
+                    <input data-erp-query-control type="text" id="ms-keyword" class="form-control" placeholder="이름 또는 조합원 번호" onkeyup="if(event.key=='Enter') searchMemberForModal()">
                     <button class="btn btn-dark" onclick="searchMemberForModal()">검색</button>
                 </div>
                 <div class="list-group list-group-flush border rounded" id="ms-result-list" style="max-height: 250px; overflow-y: auto;">
@@ -5339,7 +5342,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.586';
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_assets_home_edit_v18.js?v=cf-ee2c246180a00a0a16a10282804edd8b" integrity="sha384-zYfKoedPgIvgcbyAQj7iJM7+dvytEpbcHo2bQinXQc+OaMN58xcj3D+9xeIaKRga" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v15.js?v=cf-cc88b515a122fa27099e461764b3424a" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-a5aCPYBkIg1fJlOzCWAg9I4rtddP6en0HAiCOVT9J5xf/K5QyuVk+BYJGQYl3Hwt" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v16.js?v=cf-03491b7b9e5a64c7af958b01d41cd13e" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-tqPhss7YyMIYN15zbOYwOKTGjrzQRJpvBmjDamQnbctxP93UNxqbtmh4jY1QkRv4" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">
