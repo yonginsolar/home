@@ -49,7 +49,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
 <!-- Inert until the corresponding portal view needs these verified, local resources. -->
 <template id="portalMemberModules">
   <script data-group="help" data-export="CoopWorkflowHelp" src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous"></script>
-  <script data-group="member-help" src="/shared/member_portal_help.js?v=cf-70d306c26c5519c975839d5e73429458" integrity="sha384-tBeWoVMLV/zGVROz2nw2YwXmZ4CllgeXqazz897+MQ1BRVd6OXlF9J+A6NLECEtS" crossorigin="anonymous"></script>
+  <script data-group="member-help" data-export="MemberPortalHelp" src="/shared/member_portal_help_v2.js?v=cf-e3ad1eedcc469abb30622e97ce37ea08" integrity="sha384-CvRdWrukQTcS1EQIzqENa1cAKGWYkhk+rOOkl12zb3ntaDcVSwExU9z6XFJaBpzN" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script data-group="methods" data-export="MemberLoginMethods" src="/shared/member_login_methods_v2.js?v=cf-4141f37b0a141682a5da9c3cf6c9a68a" integrity="sha384-DWfVTf0cFpRMfOQXYAIiZr2DmrcQzKBT195YkVauZvqY+0uAqXXX+01RC0WiuFDq" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents_v2.js?v=cf-b260a97a9379389fd69f11189e99d8bb" integrity="sha384-JhYCM/io2T8FwIFF1pjKhp0D1slXhoWsUwSSWVtmho/6BH/lwvBis+ZZrvO7ThEY" crossorigin="anonymous"></script>
@@ -3412,12 +3412,14 @@ document.head.append(script);
 pending.set(name,task);
 return task;
 }
-async function certificateView(){
-  for(const name of ['certificateTemplate','certificateGenerator','certificatePreview']) await load(name);
-}
-return {load,certificateView,async certificate(){
-  await Promise.all([load('certificateRequest'),certificateView()]);
-}};
+const viewTools=['certificateTemplate','certificateGenerator','certificatePreview'];
+const issueTools=[...viewTools,'certificateRequest'];
+return {load,
+  certificateView:()=>Promise.all(viewTools.map(load)),
+  pdfOutput:()=>Promise.all([ensureCertPdfReady(),getCertPretendardFontBase64()]),
+  certificateReady:()=>issueTools.every(name=>assets[name][2]()),
+  certificate:()=>Promise.all(issueTools.map(load))
+};
 })();
 let portalOfficialUi=null,portalOfficialRows=[],portalOfficialOwner='',portalOfficialTab='',portalOfficialRead=null;
 function clearOfficialMenuError(){
@@ -7016,11 +7018,16 @@ const profileCoopId = currentMemberCoopId || await getCurrentMemberCoopId();
 signal.throwIfAborted();
 if(!currentProfileLoad())throw new DOMException('이전 프로필 조회','AbortError');
 
-const [{ data: member, error: memErr }] = await Promise.all([ERPReadDeadline.query(_supabase
+// Fetch UI definitions alongside the authorized read chain, not between its two queries.
+let assetsFailed=false;
+const ui=loadPortalModules('capital','dashboard').catch(error=>{assetsFailed=true;throw error;});
+async function readProfile(){
+const { data: member, error: memErr } = await ERPReadDeadline.query(_supabase
 .from('coop_members')
 .select('*').eq('coop_id',profileCoopId)
 .eq('id', uuid)
-.maybeSingle(),signal), loadPortalModules('capital','dashboard')]);
+.maybeSingle(),signal);
+if(assetsFailed || !currentProfileLoad())throw new DOMException('이전 프로필 조회','AbortError');
 signal.throwIfAborted();
 	if (memErr || !portalProfileSelectable(member) || String(member.id) !== String(uuid) || (member.coop_id && String(member.coop_id) !== String(profileCoopId))) {
 	if (memErr && (memErr.code === 'PGRST301' || memErr.status === 403)) {
@@ -7051,11 +7058,16 @@ if (dashboardError?.message === 'PORTAL_PROFILE_NOT_VISIBLE') {
 if(dashboardError)throw dashboardError;
 const officials = !officialRead.error && Array.isArray(officialRead.data) ? officialRead.data : null;
 return {profileCoopId,member,coopName,dashboardData,officials,runtime};
+}
+const [profile]=await Promise.all([readProfile(),ui]);
+signal.throwIfAborted();
+if(!portalProfileSelectable(profile.member))throw Object.assign(new Error('PORTAL_PROFILE_NOT_VISIBLE'),{code:'PORTAL_PROFILE_NOT_FOUND'});
+return profile;
 },{timeoutMs:10000,signal:loadController.signal});
 if(!currentProfileLoad())return;
 
 initializeMemberPurposeLayout();
-void loadPortalModules('help').then(()=>loadPortalModules('member-help'))
+void loadPortalModules('help','member-help').then(()=>window.MemberPortalHelp.start())
     .catch(()=>CoopSafeLog.warn('조합원 화면 도움말을 불러오지 못했습니다.'));
 member.account_number = MemberInformation.bankAccountDisplay(member);
 if (familyRegistrationOwner && familyRegistrationOwner !== getFamilyRegistrationOwner(member)) {
@@ -12173,7 +12185,7 @@ try {
 }finally{
   if(portalCertificateAssetIntent===intent)portalCertificateAssetIntent=null;
 }
-await window.MemberConfirmation.open({client:_supabase,memberId,coopId,isCurrent:current,notify:showModal});
+await window.MemberConfirmation.open({client:_supabase,memberId,coopId,isCurrent:current,notify:showModal,prepare:portalFeatureAssets.pdfOutput});
 }
 async function downloadCert(triggerElement = null, {checkOnly=false} = {}) {
 if (!curMem || !curAuth) return;
@@ -12185,7 +12197,7 @@ const target = curMem.id, actor = curAuth.id, coopAtStart = currentMemberCoopId;
 const openerWasVisible=!!openerFocus?.getClientRects().length;
 const sameAssetContext = () => revision === portalProfileLoadRevision && curMem?.id === target && curAuth?.id === actor
   && currentMemberCoopId === coopAtStart && (!openerWasVisible||!!openerFocus.getClientRects().length);
-if (!window.ContributionCertPreview || !window.CoopWriteReceipt) {
+if (!portalFeatureAssets.certificateReady()) {
 if(portalCertificateAssetIntent?.current())return;
 const intent={current:sameAssetContext};
 portalCertificateAssetIntent=intent;
@@ -12285,7 +12297,7 @@ const certificateMember={...member,join_date:cert.member_join_date};
 const element = buildContributionCertificatePreview(certificateMember, finalTotal, cert.cert_number, companyProfile, issueDate);
 await preview.presentHtml({element,createPdf:async()=>{
 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
-await ensureCertPdfReady();
+await portalFeatureAssets.pdfOutput();
 if (!preview.isCurrent()) throw new Error('CERTIFICATE_CONTEXT_CHANGED');
 return generateContributionCert(certificateMember, finalTotal, cert.cert_number, '', _supabase, {
 coopId,requireSeal:true,companyProfile,output:'preview',issueDate

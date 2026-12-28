@@ -3264,8 +3264,8 @@ async function openFinancialStatements(options = {}) {
     const panel=document.getElementById('financialStatementsPanel'),identity=String(myInfo.auth_user_id||myInfo.id||myInfo.emp_id||''),coopId=myInfo.coop_id;
     panel.textContent='재무제표 도구를 불러오는 중입니다…';
     financialStatementsLoading=(async()=>{try{
-        await window.ErpWorkflowAssets.load('financialEngine');
-        await window.ErpWorkflowAssets.load('financialStatements');
+        // The view binds the engine only in create(), once both definitions are ready.
+        await Promise.all(['financialEngine','financialStatements'].map(key=>window.ErpWorkflowAssets.load(key)));
         if (!accountingDataAuthorized || myInfo?.coop_id!==coopId || String(myInfo.auth_user_id||myInfo.id||myInfo.emp_id||'')!==identity) return;
         financialStatementsController=window.FinancialStatements.create({element:panel,client:_supabase,loadPdf:()=>import('./financial_statement_pdf.mjs?v=1.0.0'),getContext:()=>({
             owner:myInfo?.coop_id?JSON.stringify([String(myInfo.auth_user_id||myInfo.id||myInfo.emp_id||''),myInfo.coop_id]):'',coopId:myInfo?.coop_id,
