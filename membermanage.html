@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.359
+Version: v1.0.360
+Change: 2026-12-28 - 가입 승인 대기 중에는 최초 납입 계좌만 안내.
 Change: 2026-12-28 - 단체 간편 가입에서 단체 이메일 로그인과 개인 정보 연결 경로 분리.
 Change: 2026-12-28 - 비로그인 상태에서 이메일 인증코드를 받아도 기존 조합원 연결 요청 유지. 승인대기 중 배지 요청을 생략하고 지급 확인이 끝난 프로필만 기록.
 Change: 2026-12-27 - 참여 사진 원본 열기 실패 안내·대기 창 정리, 회의록 미리보기 응답 확인과 초점 복구.
@@ -51,7 +52,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script data-group="methods" data-export="MemberLoginMethods" src="/shared/member_login_methods_v2.js?v=cf-4141f37b0a141682a5da9c3cf6c9a68a" integrity="sha384-DWfVTf0cFpRMfOQXYAIiZr2DmrcQzKBT195YkVauZvqY+0uAqXXX+01RC0WiuFDq" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents_v2.js?v=cf-b260a97a9379389fd69f11189e99d8bb" integrity="sha384-JhYCM/io2T8FwIFF1pjKhp0D1slXhoWsUwSSWVtmho/6BH/lwvBis+ZZrvO7ThEY" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v3.js?v=cf-01d5bff79eab83574c0e6c9368e5fcf9" integrity="sha384-DGtFWGfRhToeQ3KHwt4V3oIJ5tX6tv9eblEy1paTEK6cMOw1oAPTAHaFdfd9XxW/" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v4.js?v=cf-d15a4d56c490d51a701e3aafeec787fd" integrity="sha384-y/V+U5XmOpYvDv8IAYJ+jvQQTNihtY3LFTtzIF4nSVFFHwpChu5SPo3AAAP1Rf2u" crossorigin="anonymous"></script>
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v2.js?v=cf-58f57c6a000258610b83a1166240adc8" integrity="sha384-RLKaCji9zTUy/wkEzD7CIyityg/j38JhwVOH3BwHpUuyDZm9mgYAffIOnLupwFeH" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram_v2.js?v=cf-147fc15ebcb07be1f70f8c3ca69eb8a1" integrity="sha384-ra1wMomFFjEi44S8YyRrOqQRbkzS6Mcs1tKFJ5pH8hHUjYX0raxLM1/8bQt2ZAZc" crossorigin="anonymous"></script>
@@ -2168,7 +2169,7 @@ NO. <span id="infoMemberId">-</span>
 <h5 class="fw-bold mb-3 border-bottom pb-2">신청·증명서</h5>
 
 <div class="d-grid gap-2">
-<button class="menu-btn" onclick="toggleTab('extra', this)"><span><i class="bi bi-plus-circle me-2"></i>추가 출자</span><i class="bi bi-chevron-right"></i></button>
+<button class="menu-btn" onclick="toggleTab('extra', this)"><span><i class="bi bi-plus-circle me-2"></i><span id="portalContributionLabel">추가 출자</span></span><i class="bi bi-chevron-right"></i></button>
 <button class="menu-btn" onclick="toggleTab('reduction', this)"><span><i class="bi bi-dash-circle me-2"></i>출자금 줄이기(감자)</span><i class="bi bi-chevron-right"></i></button>
 <button class="menu-btn" onclick="toggleTab('withdraw', this)"><span><i class="bi bi-box-arrow-left me-2"></i>탈퇴 신청</span><i class="bi bi-chevron-right"></i></button>
 <button class="menu-btn hidden" id="menuBtnPartner" onclick="toggleTab('partner', this)"><span><i class="bi bi-shop-window me-2"></i>홈페이지 노출 신청</span><i class="bi bi-chevron-right"></i></button>
@@ -2188,7 +2189,7 @@ NO. <span id="infoMemberId">-</span>
 <h6 id="portalExtraCapitalHeading" class="fw-bold mb-3" tabindex="-1">추가 출자 신청</h6>
 <div class="extra-capital-account-card" id="extraCapitalAccountCard" aria-live="polite">
 <div class="extra-capital-account-main">
-<div class="extra-capital-account-label"><i class="bi bi-bank me-1"></i>추가 출자금 입금 계좌</div>
+<div class="extra-capital-account-label"><i class="bi bi-bank me-1"></i><span id="portalContributionAccountLabel">추가 출자금 입금 계좌</span></div>
 <div class="extra-capital-account-value" id="extraCapitalAccountValue">계좌 정보를 불러오는 중...</div>
 </div>
 <div class="extra-capital-account-actions">
@@ -2197,6 +2198,7 @@ NO. <span id="infoMemberId">-</span>
 </button>
 </div>
 </div>
+<div id="portalExtraApplication">
 <div class="mb-3">
 <label class="form-label small" for="exAmount">약정 금액</label>
 <input type="text" inputmode="numeric" data-number-group="won" id="exAmount" class="form-control" placeholder="금액 입력" oninput="refreshPortalCapitalLimit(true)" aria-describedby="extraCapitalKorean extraCapitalLimitHint">
@@ -2204,6 +2206,7 @@ NO. <span id="infoMemberId">-</span>
 <div id="extraCapitalLimitHint" class="form-text small" aria-live="polite"></div>
 </div>
 <button class="btn btn-success w-100 fw-bold" onclick="submitApplication('extra')">신청하기</button>
+</div>
 </div>
 
 <div id="tabReduction" class="hidden">
@@ -2903,6 +2906,7 @@ return true;
 },
 canSwitchFund: () => !(portalApplicationWritePending || window.__memberAppLocks?.submitApplication || window.__memberAppLocks?.modifyApplication || portalOfficialUi?.busy()),
 isExtraApplicationReady: () => currentPortalApplicationState(),
+isInitialContribution: () => needsInitialContribution(curMem),
 openApplication: type => toggleTab(type,null,{direct:true}),
 renderHistory: (type,title,summary,list) => renderMemberHistory(type,title,summary,list),
 canViewDividends: () => canViewMemberDividends(),
@@ -3452,7 +3456,10 @@ if(!Array.isArray(rows))return;
 clearOfficialMenuError();portalOfficialOwner=key;portalOfficialRows=rows;
 const button=document.getElementById('menuBtnOfficial');
 button.hidden=!portalOfficialRows.length;button.classList.toggle('hidden',button.hidden);
-window.MemberPortalPurposeController?.refresh();
+const portal=window.MemberPortalPurposeController;
+// Do not restart an open contribution form when only the officer menu changed.
+if(portal?.isDirect && portal.getSelected()==='funds' && portalOfficialTab==='extra') portal.syncFundOptions();
+else portal?.refresh();
 if(portalOfficialTab==='cert')portalOfficialUi?.activate(c,portalOfficialRows,'cert');
 }
 async function readPortalOfficeList(name,args,signal){
@@ -3959,7 +3966,15 @@ portalApplicationFields().forEach(n => { if(n.type === 'checkbox') n.checked = f
 renderPortalModifyDrafts();
 renderPortalApplicationWriteResult();
 }
+function needsInitialContribution(member) {
+return String(member?.status || '').trim() === '승인대기';
+}
 function initializePortalApplicationDraft(member) {
+const first = needsInitialContribution(member);
+document.getElementById('portalExtraApplication').hidden = first;
+document.getElementById('portalContributionLabel').textContent = first ? '최초 납입' : '추가 출자';
+document.getElementById('portalExtraCapitalHeading').textContent = first ? '최초 출자금 납입 안내' : '추가 출자 신청';
+document.getElementById('portalContributionAccountLabel').textContent = first ? '최초 출자금 입금 계좌' : '추가 출자금 입금 계좌';
 const owner = portalApplicationOwner(member);
 if (portalApplicationState && portalApplicationState.owner !== owner) clearPortalApplicationDrafts();
 const key = JSON.stringify([owner,String(member?.id || '')]);
@@ -7452,6 +7467,9 @@ let globalHistoryData = {};
 let portalRecentApplications = [], portalExpandedHistory = null;
 const portalHistoryViews = new WeakMap();
 
+function canEditContributionRequest(type) {
+return type !== 'withdraw' && !(type === 'extra' && needsInitialContribution(curMem));
+}
 function renderPortalPendingApplications(applications) {
 const card = document.getElementById('portalPendingApplications'), list = document.getElementById('portalPendingApplicationsRows');
 if (!card || !list) return;
@@ -7468,7 +7486,7 @@ meta.textContent = ['대기 중',Number.isFinite(amount) && amount > 0 ? amount.
 text.append(meta);
 const actions = document.createElement('div');actions.className = 'd-flex flex-wrap gap-2';
 const current = () => revision === portalProfileLoadRevision && currentPortalApplicationState(owner);
-for (const action of app.type === 'withdraw' ? ['취소'] : ['수정','취소']) {
+for (const action of canEditContributionRequest(app.type) ? ['수정','취소'] : ['취소']) {
 const btn = document.createElement('button');
 btn.type = 'button';btn.textContent = action;
 btn.className = 'btn btn-sm ' + (action === '수정' ? 'btn-outline-success' : 'btn-outline-secondary');
@@ -11047,8 +11065,7 @@ statusBadge = '<span class="badge bg-warning text-dark">검토중</span>';
 // (2) 버튼 생성 로직
 // 계정연결(connect)은 로직이 다르므로 제외
 if (app.type !== 'connect') {
-// 탈퇴(withdraw)는 수정 불가, 나머지는 가능
-const canModify = (app.type !== 'withdraw'); 
+const canModify = canEditContributionRequest(app.type);
 
 // 버튼 HTML 조립
 const safeAppType = escapeJsString(app.type || '');
@@ -11371,6 +11388,7 @@ CoopSafeLog.warn("[extra-capital-kakao] applicant notice skipped:", error?.messa
 } // End of notifyExtraCapitalApplicantKakao
 
 async function submitApplication(type) {
+if (type === 'extra' && needsInitialContribution(curMem)) return;
 const scope=portalApplicationWriteScope();
 if(!scope)return;
 const pending=portalApplicationWriteRecovery(scope).read();
@@ -12019,6 +12037,7 @@ void showPortalOfficialTab(type);
 
 if(type === 'extra') {
 loadExtraCapitalDepositAccount(true);
+if (needsInitialContribution(curMem)) return;
 refreshPortalCapitalLimit();
 if (!portalCapitalRules) void loadMemberCapitalRules().then(()=>{
 const input = document.getElementById('exAmount');
@@ -15642,6 +15661,7 @@ return checkDigit === parseInt(raw.charAt(12));
 
 // [신규] 수정 모달 열기
 function openModifyModal(appId, type, currentAmount) {
+if (!canEditContributionRequest(type)) return;
 if (portalApplicationWritePending || window.__memberAppLocks?.modifyApplication || !currentPortalApplicationState()) return;
 const modal = document.getElementById('modifyAppModal');
 retainPortalModifyDraft();
