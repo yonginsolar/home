@@ -999,15 +999,19 @@
     let educationTemplateRevision = 0, participationCoopName = '';
     let participationListReady = false, participationListRequest = null;
     let educationInstructorAllowed=false;
-    let registryLoad;
+    let registryLoad, serviceTaxLoad;
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_module_v2.js?v=cf-50829861bbd0acb9e801274944550dc9';js.integrity='sha384-QJN6+gNFdn5zPz95d7cJT3+vFEZug7pX3A6vFIhTx35bBI0K/UDLMAy6i90ByHNH';js.crossOrigin='anonymous';
+   js.src='instructor_module_v3.js?v=cf-5fa4c429d8266e5c8b0309aaa0319ecf';js.integrity='sha384-XuDlPJeGI3oKmNmPnPl0kOaa1AUBa34959/TSjlMfd6nGnHASfIPN9WfmUpNiUd+';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
-  await registryLoad;
+  if(!window.ServiceIncomeTax&&!serviceTaxLoad)serviceTaxLoad=new Promise((resolve,reject)=>{
+   const tax=document.createElement('script');tax.src='/shared/service_income_tax_v1.js?v=cf-070c6aa4d9e876d223fa8395d5b8b6e4';
+   tax.integrity='sha384-TJAnblyjbPQnrr/HxbTDX9hvuR3ZHMMkh37Yc21P6AXyDV+74wlqonkKu+81qLR8';tax.crossOrigin='anonymous'; tax.onload=resolve;tax.onerror=reject;document.head.append(tax);
+  }).finally(()=>{serviceTaxLoad=null;});
+  await Promise.all([registryLoad,serviceTaxLoad]);
   if(options.current())window.InstructorRegistry[options.mode==='picker'?'mountEventPicker':'open']({...options,client:_supabase});
  }catch{
   registryLoad=null;

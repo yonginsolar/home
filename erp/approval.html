@@ -14485,11 +14485,11 @@ let registryLoad;
 async function showInstructorRegistry(options) {
  if (!registryLoad) registryLoad=new Promise((resolve,reject)=>{
    const js=document.createElement('script');
-   js.src='instructor_module_v2.js?v=cf-50829861bbd0acb9e801274944550dc9';js.integrity='sha384-QJN6+gNFdn5zPz95d7cJT3+vFEZug7pX3A6vFIhTx35bBI0K/UDLMAy6i90ByHNH';js.crossOrigin='anonymous';
+   js.src='instructor_module_v3.js?v=cf-5fa4c429d8266e5c8b0309aaa0319ecf';js.integrity='sha384-XuDlPJeGI3oKmNmPnPl0kOaa1AUBa34959/TSjlMfd6nGnHASfIPN9WfmUpNiUd+';js.crossOrigin='anonymous';
    js.onload=resolve;js.onerror=reject;document.head.append(js);
  });
  try{
-  await registryLoad;
+  await Promise.all([registryLoad,loadApprovalInstructorCalculator()]);
   if(options.current())window.InstructorRegistry[options.mode==='picker'?'mountEventPicker':'open']({...options,client:_supabase});
  }catch{
   registryLoad=null;
@@ -14586,10 +14586,10 @@ function loadApprovalFeatureScript(name, integrity, ready) {
     });
 }
 function loadApprovalInstructorCalculator() {
-    if(window.ApprovalInstructorFee) return Promise.resolve();
+    if(window.ServiceIncomeTax) return Promise.resolve();
     if(!approvalInstructorCalculatorRead)approvalInstructorCalculatorRead=loadApprovalFeatureScript(
-        'approval_instructor_preview_v2.js','sha384-1S4B6jLqoMdt4OuRCbQosoKomCMiJgcUEKeSC3iSSihsO9Xcyc1KElJvK8b+ly5N',
-        ()=>!!window.ApprovalInstructorFee).finally(()=>{approvalInstructorCalculatorRead=null;});
+        '/shared/service_income_tax_v1.js?v=cf-070c6aa4d9e876d223fa8395d5b8b6e4','sha384-TJAnblyjbPQnrr/HxbTDX9hvuR3ZHMMkh37Yc21P6AXyDV+74wlqonkKu+81qLR8',
+        ()=>!!window.ServiceIncomeTax).finally(()=>{approvalInstructorCalculatorRead=null;});
     return approvalInstructorCalculatorRead;
 }
 async function readApprovalInstructorEducation(current) {
@@ -14696,7 +14696,7 @@ async function openApprovalInstructorBatch() {
     if(s.widget)return;
     host.textContent='강사비 입력을 준비하고 있습니다…';
     if(!window.ApprovalInstructorBatch&&!approvalInstructorBatchRead)approvalInstructorBatchRead=loadApprovalFeatureScript(
-        'approval_instructor_batch_v4.js?v=cf-0e83cddc0007c4a100417366182e81de','sha384-s2sNB1LcWpYCMRq9vPt205EWEK1QDaEbSqOPIN75SviD5jJbYp7fi6iv03M8xXk1',()=>!!window.ApprovalInstructorBatch)
+        'approval_instructor_batch_v5.js?v=cf-3c4768dffe940ee2a88cb2bca56b2a1c','sha384-R4lWUuEvQKhp+XJPSynC6U7hAY59z3ZzfEo7yespkav7/Uni6XAERusp5gq3uZe/',()=>!!window.ApprovalInstructorBatch)
         .finally(()=>{approvalInstructorBatchRead=null;});
     try{
         await Promise.all([loadApprovalInstructorCalculator(),approvalInstructorBatchRead]);
@@ -14704,7 +14704,7 @@ async function openApprovalInstructorBatch() {
         const current=()=>s===approvalInstructorWork&&s.key===approvalInstructorWorkKey()&&approvalInstructorMode()==='강사비'
             && activeApprovalTab==='draft'&&!window.frameElement?.hidden&&!s.upload&&!approvalSubmitAttempt;
         if(!s.batchId)s.batchId=crypto.randomUUID();
-        s.widget=window.ApprovalInstructorBatch.mount(host,{current,calculate:window.ApprovalInstructorFee.calculate,raw:ERPNumberInput.raw,
+        s.widget=window.ApprovalInstructorBatch.mount(host,{current,calculate:window.ServiceIncomeTax.calculate,raw:ERPNumberInput.raw,
             pickTeacher:onSelect=>showInstructorRegistry({current,mode:'fee',onSelect}),
             manageTeachers:()=>showInstructorRegistry({current,mode:'manage'}),
             loadEducation:approvalInstructorModules.education&&['member.admin','education.manage'].some(k=>permissionSet.has(k))?()=>readApprovalInstructorEducation(current):null,onChange(){
@@ -14728,7 +14728,7 @@ function setApprovalInstructorAmount(updateLine=false) {
     if(!mode||!s||!amount||s.key!==approvalInstructorWorkKey())return;
     let value=null;
     if(mode==='강사비' && s.widget) {
-        try {value=window.ApprovalInstructorBatch.collect(s.widget.snapshot(),{calculate:window.ApprovalInstructorFee.calculate,
+        try {value=window.ApprovalInstructorBatch.collect(s.widget.snapshot(),{calculate:window.ServiceIncomeTax.calculate,
             raw:ERPNumberInput.raw,requireEvidence:false}).totals.net;} catch(_){}
     } else if(mode==='강사비 원천세'&&s.tax) value=Number(s.tax.national)+Number(s.tax.local);
     const before=String(ERPNumberInput.raw(amount.value)||'');
@@ -14803,7 +14803,7 @@ async function prepareApprovalInstructorEvidence(requireReady) {
     const current=()=>s===approvalInstructorWork&&s.key===approvalInstructorWorkKey()&&approvalInstructorMode()==='강사비'
         && activeApprovalTab==='draft'&&!window.frameElement?.hidden&&shape===JSON.stringify(s.widget.snapshot());
     if(requireReady) {
-        window.ApprovalInstructorBatch.collect(draft,{calculate:window.ApprovalInstructorFee.calculate,raw:ERPNumberInput.raw,requireEvidence:false});
+        window.ApprovalInstructorBatch.collect(draft,{calculate:window.ServiceIncomeTax.calculate,raw:ERPNumberInput.raw,requireEvidence:false});
         if(draft.payees.some(p=>!p.instructor_id&&['identity','bank'].some(kind=>!p[kind]&&!files.has(p.id+':'+kind))))
             throw Error('강사마다 신분증과 계좌사본을 추가해 주세요.');
     }
@@ -14849,7 +14849,7 @@ function buildApprovalInstructorExpense(mode) {
         throw Error('본인 명의의 강사비 결재 정보를 다시 확인해 주세요.');
     if(mode==='강사비') {
         if(!s.widget||s.widget.files().size||!s.batchId)throw Error('상신 미리보기에서 강사별 증빙을 먼저 확인해 주세요.');
-        const payload=window.ApprovalInstructorBatch.collect(s.widget.snapshot(),{calculate:window.ApprovalInstructorFee.calculate,raw:ERPNumberInput.raw});
+        const payload=window.ApprovalInstructorBatch.collect(s.widget.snapshot(),{calculate:window.ServiceIncomeTax.calculate,raw:ERPNumberInput.raw});
         return {type:'강사비 지급결의',amount:payload.totals.net,label:'강사비 지급결의 · '+payload.cases.length+'건',
           snapshot:{expense_sub_type:mode,payment_method:'bank',instructor_batch:{batch_id:s.batchId,payload}},
           text:window.ApprovalInstructorBatch.approvalText(payload)};
@@ -24422,9 +24422,19 @@ async function mountApprovalInstructorDetail(host,doc,current) {
     host.append(panel);
     const canBook=()=>current()&&approvalInstructorAvailable()&&permissionSet instanceof Set
         && approvalInstructorModules.accounting && permissionSet.has('accounting.edit')&&['완료','실물결재완료'].includes(doc.status);
+    const effective=(item,day)=>{
+        const tax=window.ServiceIncomeTax.calculate(item.gross,item.income_class??item.rate,day);
+        if(!tax)throw Error('지급일과 소득 구분을 확인해 주세요.');
+        return tax;
+    };
+    const paidText=(rows,day)=>{
+        const parts=rows.map(item=>effective(item,day));
+        return day+' · '+rows.length+'건 지급 확인됨 · 실지급 '+formatMoney(parts.reduce((s,c)=>s+c.net,0))+'원 · 원천징수 '+formatMoney(parts.reduce((s,c)=>s+c.national+c.local,0))+'원';
+    };
     const read=async()=>{
         const [a,b]=await Promise.all([_supabase.rpc('erp_instructor_evidence_for_doc',{p_document_id:doc.id}),
-           canBook()?_supabase.rpc('erp_instructor_review_status',{p_document_id:doc.id}):{data:[]}]);
+           canBook()?_supabase.rpc('erp_instructor_review_status',{p_document_id:doc.id}):{data:[]},
+           canBook()?loadApprovalInstructorCalculator():null]);
         if(!current())return;
         if(a.error||b.error||!Array.isArray(a.data)||!Array.isArray(b.data)||b.data.some(p=>
             !Array.isArray(p?.case_ids)||!p.case_ids.length||typeof p.verified!=='boolean'||
@@ -24433,7 +24443,7 @@ async function mountApprovalInstructorDetail(host,doc,current) {
     };
     function renderRecheck(row,person,allCases,source) {
         const matched=allCases.filter(x=>source.case_ids.includes(x.id));
-        const amount=matched.reduce((n,x)=>n+Number(x.net),0);
+        const amount=matched.reduce((n,x)=>n+effective(x,source.paid_on).net,0);
         const box=el('div','','mt-2 border rounded-2 p-2');
         const summary=source.paid_on+' · '+matched.map(x=>x.title).join(', ')+' · 실지급 '+formatMoney(amount)+'원';
         box.append(el('strong','정정 확인 필요','text-danger'),el('div',summary,'small'));
@@ -24469,8 +24479,8 @@ async function mountApprovalInstructorDetail(host,doc,current) {
                     return;
                 }
                 const date=r.data.paid_on;
-                box.replaceWith(el('p',date+' · '+matched.length+'건 지급 확인됨','small mb-0 mt-2'));
-                status.textContent=person.name+' 지급을 재확인했습니다.'+(matched.some(c=>Number(c.national)>0||Number(c.local)>0)?
+                box.replaceWith(el('p',paidText(matched,date),'small mb-0 mt-2'));
+                status.textContent=person.name+' 지급을 재확인했습니다.'+(matched.some(c=>effective(c,date).national>0)?
                     ' 지출결의 → 원천세 (신고·납부)에서 '+date.slice(0,7)+' 지급분을 불러오세요.':'');
             }catch{if(canBook()&&box.isConnected)error.textContent='같은 전표로 다시 확인해 주세요.';}
             finally{save.disabled=input.disabled=false;}
@@ -24484,7 +24494,7 @@ async function mountApprovalInstructorDetail(host,doc,current) {
             if(!files.length&&!canBook())continue;
             const row=el('div','','border-top pt-2 pb-2');
             const payeeTotal=batch.cases.filter(c=>c.payee_id===p.id).reduce((sum,c)=>sum+Number(c.net),0);
-            row.append(el('div',p.name+' · 실지급 '+formatMoney(payeeTotal)+'원','fw-semibold mb-1'));
+            row.append(el('div',p.name+' · 결재액 '+formatMoney(payeeTotal)+'원','fw-semibold mb-1'));
             if(p.instructor_id&&canBook()){
                 const detail=el('button','지급 계좌 확인','btn btn-sm btn-outline-secondary me-2');
                 detail.type='button';
@@ -24515,7 +24525,7 @@ async function mountApprovalInstructorDetail(host,doc,current) {
                 const paid=data.paid.filter(r=>r.payee_id===p.id);
                 const allCases=batch.cases.filter(c=>c.payee_id===p.id);
                 for(const source of paid) {
-                    if(source.verified)row.append(el('p',source.paid_on+' · '+source.case_ids.length+'건 지급 확인됨','small mb-0 mt-2'));
+                    if(source.verified)row.append(el('p',paidText(allCases.filter(x=>source.case_ids.includes(x.id)),source.paid_on),'small mb-0 mt-2'));
                     else renderRecheck(row,p,allCases,source);
                 }
                 const unpaid=allCases.filter(c=>!paid.some(source=>source.case_ids?.includes(c.id)));
@@ -24526,7 +24536,8 @@ async function mountApprovalInstructorDetail(host,doc,current) {
                         const chooser=el('label','','d-flex align-items-center gap-2 small');
                         const check=el('input','','form-check-input m-0');check.type='checkbox';
                         check.checked=unpaid.length===1;
-                        chooser.append(check,document.createTextNode(c.title+' · '+formatMoney(c.net)+'원'));
+                        const day=window.ServiceIncomeTax.today(), estimate=effective(c,day);
+                        chooser.append(check,document.createTextNode(c.title+' · '+day+' 지급 시 '+formatMoney(estimate.net)+'원 ('+(estimate.exempt?'원천세 없음':estimate.rate+'%')+')'));
                         caseFields.append(chooser);selects.push({check,id:c.id});
                     }
                     row.append(caseFields);
@@ -24548,7 +24559,7 @@ async function mountApprovalInstructorDetail(host,doc,current) {
                             if(!current())return;
                             if(answer.error||!answer.data?.proof_id){
                                 const hint=String(answer.error?.message||'');
-                                if(hint.includes('INSTRUCTOR_PAYMENT_NOT_VERIFIED'))throw Error('같은 조합의 보통예금 이체 전표와 승인된 실지급액이 일치하는지 확인해 주세요.');
+                                if(hint.includes('INSTRUCTOR_PAYMENT_NOT_VERIFIED'))throw Error('지급 전표일 기준 실지급액과 보통예금 출금액을 확인해 주세요.');
                                 if(answer.error?.code==='23505')throw Error('이미 연결된 지급 전표입니다.');
                                 throw Error('지급 확인 결과를 확인하지 못했습니다. 같은 전표로 다시 확인해 주세요.');
                             }
@@ -24557,13 +24568,13 @@ async function mountApprovalInstructorDetail(host,doc,current) {
                             if(!/^\d{4}-\d{2}-\d{2}$/.test(paidOn))throw Error('지급일을 확인하지 못했습니다. 문서를 다시 열어 주세요.');
                             // The RPC already validated these cases and the voucher under lock.
                             const chosen=new Set(cases);
-                            row.insertBefore(el('p',paidOn+' · '+cases.length+'건 지급 확인됨','small mb-0 mt-2'),caseFields);
+                            row.insertBefore(el('p',paidText(allCases.filter(x=>chosen.has(x.id)),paidOn),'small mb-0 mt-2'),caseFields);
                             for(const item of selects)if(chosen.has(item.id))item.check.parentElement.remove();
                             selects.splice(0,selects.length,...selects.filter(item=>!chosen.has(item.id)));
                             tx.value='';
                             if(!selects.length){caseFields.remove();label.remove();record.remove();}
                             else if(selects.length===1)selects[0].check.checked=true;
-                            const taxed=allCases.some(c=>chosen.has(c.id)&&(Number(c.national)>0||Number(c.local)>0));
+                            const taxed=allCases.some(c=>chosen.has(c.id)&&effective(c,paidOn).national>0);
                             status.textContent=p.name+' 지급을 확인했습니다.'+(taxed?' 지출결의 → 원천세 (신고·납부)에서 '+paidOn.slice(0,7)+' 지급분을 불러오세요.':'');
                         }catch(e){if(current())status.textContent=e.message;}
                         finally{record.disabled=false;tx.disabled=false;caseFields.disabled=false;}
