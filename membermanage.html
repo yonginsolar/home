@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.360
+Version: v1.0.361
+Change: 2026-12-28 - 최초 납입 반영 후 승인 대기 상태 표시.
 Change: 2026-12-28 - 가입 승인 대기 중에는 최초 납입 계좌만 안내.
 Change: 2026-12-28 - 단체 간편 가입에서 단체 이메일 로그인과 개인 정보 연결 경로 분리.
 Change: 2026-12-28 - 비로그인 상태에서 이메일 인증코드를 받아도 기존 조합원 연결 요청 유지. 승인대기 중 배지 요청을 생략하고 지급 확인이 끝난 프로필만 기록.
@@ -52,7 +53,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="dashboard" data-export="CoopRules" src="shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script data-group="methods" data-export="MemberLoginMethods" src="/shared/member_login_methods_v2.js?v=cf-4141f37b0a141682a5da9c3cf6c9a68a" integrity="sha384-DWfVTf0cFpRMfOQXYAIiZr2DmrcQzKBT195YkVauZvqY+0uAqXXX+01RC0WiuFDq" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberPortalDocuments" src="shared/member_portal_documents_v2.js?v=cf-b260a97a9379389fd69f11189e99d8bb" integrity="sha384-JhYCM/io2T8FwIFF1pjKhp0D1slXhoWsUwSSWVtmho/6BH/lwvBis+ZZrvO7ThEY" crossorigin="anonymous"></script>
-  <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v4.js?v=cf-d15a4d56c490d51a701e3aafeec787fd" integrity="sha384-y/V+U5XmOpYvDv8IAYJ+jvQQTNihtY3LFTtzIF4nSVFFHwpChu5SPo3AAAP1Rf2u" crossorigin="anonymous"></script>
+  <script data-group="dashboard" data-export="MemberPortalLayout" src="shared/member_portal_layout_v5.js?v=cf-345c37213feb4e80aaecc33f954c0962" integrity="sha384-V+Ej9hcwEU2xNdlNqh699cRBQOHrMnFUU1bzZFnKsYiI85Dz6KlB1sn6MgJ3LyOl" crossorigin="anonymous"></script>
   <script data-group="shortcut" data-export="CoopHcrecCapitalShortcut" src="/shared/coop_capital_shortcut_v1.js?v=cf-c009ae932b4afb036f4d9f7603fda474" integrity="sha384-NrNotHYohgx37k7R0yztXs9x7T7xqA7r15OW5URW7VrLXbntjPlrc6qG2Ai+WoQl" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="CoopHcrecMemberReferral" src="/shared/coop_member_referral_v2.js?v=cf-58f57c6a000258610b83a1166240adc8" integrity="sha384-RLKaCji9zTUy/wkEzD7CIyityg/j38JhwVOH3BwHpUuyDZm9mgYAffIOnLupwFeH" crossorigin="anonymous"></script>
   <script data-group="dashboard" data-export="MemberTelegramConnection" src="shared/member_telegram_v2.js?v=cf-147fc15ebcb07be1f70f8c3ca69eb8a1" integrity="sha384-ra1wMomFFjEi44S8YyRrOqQRbkzS6Mcs1tKFJ5pH8hHUjYX0raxLM1/8bQt2ZAZc" crossorigin="anonymous"></script>
@@ -2907,6 +2908,7 @@ return true;
 canSwitchFund: () => !(portalApplicationWritePending || window.__memberAppLocks?.submitApplication || window.__memberAppLocks?.modifyApplication || portalOfficialUi?.busy()),
 isExtraApplicationReady: () => currentPortalApplicationState(),
 isInitialContribution: () => needsInitialContribution(curMem),
+initialContributionStatus: () => curMem?.initialContributionStatus,
 openApplication: type => toggleTab(type,null,{direct:true}),
 renderHistory: (type,title,summary,list) => renderMemberHistory(type,title,summary,list),
 canViewDividends: () => canViewMemberDividends(),
@@ -3969,11 +3971,26 @@ renderPortalApplicationWriteResult();
 function needsInitialContribution(member) {
 return String(member?.status || '').trim() === '승인대기';
 }
-function initializePortalApplicationDraft(member) {
+function syncPortalInitialCapital(member, assets) {
+const first = needsInitialContribution(member);
+const paid = assets?.initial_capital_paid;
+const label = !first || paid === false ? '' : paid === true ? '승인 대기' : '납입 확인';
+member.initialContributionStatus = label;
+const accountCard = document.getElementById('extraCapitalAccountCard');
+accountCard.classList.toggle('hidden', !!label);
+if (label) {
+    invalidateExtraCapitalDepositAccountRead();
+    renderExtraCapitalDepositAccount(null,'idle');
+}
+document.getElementById('portalContributionLabel').textContent = label || (first ? '최초 납입' : '추가 출자');
+document.getElementById('portalExtraCapitalHeading').textContent = label
+    ? paid ? '첫 출자금이 반영되었습니다. 가입 승인 대기 중입니다.' : '최초 납입 여부를 확인하지 못했습니다.'
+    : first ? '최초 출자금 납입 안내' : '추가 출자 신청';
+}
+function initializePortalApplicationDraft(member, assets) {
 const first = needsInitialContribution(member);
 document.getElementById('portalExtraApplication').hidden = first;
-document.getElementById('portalContributionLabel').textContent = first ? '최초 납입' : '추가 출자';
-document.getElementById('portalExtraCapitalHeading').textContent = first ? '최초 출자금 납입 안내' : '추가 출자 신청';
+syncPortalInitialCapital(member,assets);
 document.getElementById('portalContributionAccountLabel').textContent = first ? '최초 출자금 입금 계좌' : '추가 출자금 입금 계좌';
 const owner = portalApplicationOwner(member);
 if (portalApplicationState && portalApplicationState.owner !== owner) clearPortalApplicationDrafts();
@@ -7054,7 +7071,7 @@ if (getRootMemberProfileId() && member.id!==getRootMemberProfileId() && !isMembe
 currentMemberCoopId = profileCoopId;
 if (humanitiesAccountLinkView && !currentHumanitiesAccountLink(humanitiesAccountLinkView)) clearHumanitiesAccountLink();
 sessionStorage.setItem('lastActiveProfile', uuid);
-initializePortalApplicationDraft(member);
+initializePortalApplicationDraft(member,dashboardData?.assets);
 initializePortalPartnerDraft(member);
 window.PortalBoardEditor?.ready();
 
@@ -7581,6 +7598,7 @@ globalAssetSummary = assets;
 portalRecentApplications = applications;
 globalHistoryMeta = {limit:MEMBER_DASHBOARD_HISTORY_LIMIT,counts};
 curMem.total_capital=assets.total_capital;
+syncPortalInitialCapital(curMem, result.data.assets);
 portalDashboardCardState={owner:getFamilyRegistrationOwner(),state:'ready',hasCapital:true,hasDividend:true};
 renderPortalPendingApplications(applications);
 renderPortalAssetCards(assets,history,reduced);
@@ -11711,6 +11729,7 @@ await executePortalProfileWrite(editState,receipt,submitted,patch);
 }
 
 function extraCapitalDepositAccountContext() {
+if (needsInitialContribution(curMem) && curMem.initialContributionStatus) return '';
 const actor = String(curAuth?.id || ''), coop = String(currentMemberCoopId || ''), member = String(curMem?.id || '');
 const purpose = window.MemberPortalPurposeController?.getSelected();
 if (!actor || !coop || !member || String(curMem?.coop_id || '')!==coop || (purpose && purpose !== 'funds')) return '';
@@ -12036,6 +12055,7 @@ refreshPortalCapitalKorean();
 void showPortalOfficialTab(type);
 
 if(type === 'extra') {
+if (needsInitialContribution(curMem) && curMem.initialContributionStatus) return;
 loadExtraCapitalDepositAccount(true);
 if (needsInitialContribution(curMem)) return;
 refreshPortalCapitalLimit();
