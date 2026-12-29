@@ -1,5 +1,5 @@
 /*
-Version: v1.7.18
+Version: v1.7.19
 Change: Align assembly scripts with the booklet's decision types and quorum.
 */
 
@@ -666,6 +666,17 @@ export function buildAssemblyAgendaPlan({ row, agendas, coopName, officials, sou
 function assemblyOrder(row, plan, sourceContext) {
   const agendaItems = (plan || []).map((agenda) => `<li><strong>제${agenda.number}호</strong> ${safe(agenda.title)}</li>`).join('');
   const items = assemblyMinutePlan(plan || [], row.assembly_booklet_data);
+  const closingItem=items.find(item=>item.id==='closing-report');
+  const closing=sourceContext?.closing;
+  if(closingItem && closing && closing.net_income!=null && closing.carried_forward!=null) {
+    const fields=['total_assets','total_liabilities','total_equity','total_revenue','total_expenses',
+      'total_other_revenue','net_income','legal_reserve','voluntary_reserve','total_appropriation','carried_forward'];
+    const basis={fiscal_year:Number(sourceContext.fiscal_year||closing.fiscal_year),is_closed:closing.is_closed===true};
+    for (const field of fields) {
+      if (closing[field]!=null && Number.isFinite(Number(closing[field]))) basis[field]=Number(closing[field]);
+    }
+    if (Number.isInteger(basis.fiscal_year)) closingItem.closing_basis_v1=basis;
+  }
   const resolution=items.find(item=>item.id==='surplus-appropriation');
   if(resolution && Array.isArray(sourceContext?.dividend_batches)) {
     // Keep only amounts already printed on the bill, never member-level rows.
