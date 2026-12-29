@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.286 | 선급금·미수금 합계 갱신 및 부가세 입력 보호 -->
+<!-- Version: v1.0.287 | 4대보험 자동이체 예정일 기준 연동 대기 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.286 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.287 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -1667,6 +1667,7 @@ let vatSummaryMode = 'half_year';
 let accountingDashboardRefreshPromise = null;
 let accountingDashboardRefreshQueued = false;
 let accountingImportCounts = null;
+let accountingImportDay = '';
 let accountingDashboardRead = null, accountingDashboardDisplayedKey = '';
 let accountingDataAuthorized = false;
 let accountingFormalName = '';
@@ -3126,7 +3127,7 @@ window.onload = async function() {
             void loadHistory();
         } else if(pane==='#tabSync'){
             void ensureAccountingMaster();
-            void loadApprovalUnclassifiedQueue();
+            void enterAccountingImports();
         }
     };
     document.getElementById('accTab').addEventListener('shown.bs.tab',event=>{
@@ -3148,7 +3149,7 @@ window.onload = async function() {
         else if (pane === 'tabTaxes') await openAccountingTaxTasks();
         else if (pane === 'tabMoney') await AccountingMoney.refresh();
         else if (pane === 'tabAssets') await loadAssetOverview();
-        else if (pane === 'tabSync') await loadApprovalUnclassifiedQueue();
+        else if (pane === 'tabSync') await enterAccountingImports();
         else if (pane === 'tabForm' || !pane) {
             await Promise.all([ensureAccountingEntryInputs(accountingRuntimeGate.runtime.coop_id),refreshDashboard()]);
         }
@@ -9179,6 +9180,15 @@ function paintAccountingImports(summary,loading=false){
     retry.onclick=()=>void refreshAccountingImports();
     status.append('연동 대기 건수를 확인하지 못했습니다. ',retry);
 }
+// A held workspace can cross the scheduled debit date. Reuse the current
+// dashboard request and check the day only on entry, never on a timer.
+async function enterAccountingImports(){
+    const queue=loadApprovalUnclassifiedQueue();
+    if(accountingImportCounts && accountingImportDay && accountingImportDay!==formatAccountingKstDate()
+        && canPerform('accounting.edit')){
+        await Promise.all([queue,accountingDashboardRefreshPromise || refreshDashboard()]);
+    }else await queue;
+}
 async function refreshAccountingImports(){
     const retry=document.getElementById('approvalQueueRetry');
     if(retry.disabled||!accountingReadScopeCurrent(accountingReadScope('tabSync')))return;
@@ -9265,6 +9275,7 @@ async function refreshAccountingDashboardOnce() {
     };
 
     // UI 반영
+    accountingImportDay=todayKst;
     paintAccountingTotals(summary,selectedYear);
     document.getElementById("valRev").innerText = Number(summary.revenue || 0).toLocaleString() + '원';
     if (otherRevenueEl) {
