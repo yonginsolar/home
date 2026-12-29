@@ -1,4 +1,4 @@
-/* Annual insurance/common settings v1.4.0. Explicit employer totals override shared defaults. */
+/* Annual insurance/common settings v1.4.1. Explicit employer totals override shared defaults. */
 (function(global){
  'use strict';
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -33,7 +33,7 @@
   document.getElementById('annualYearTabs').innerHTML=[currentYear()-1,currentYear(),currentYear()+1].map(y=>`<button type="button" data-annual-nav data-year="${y}" class="btn ${y===year?'btn-primary':'btn-outline-secondary'} flex-fill">${y}년 · ${y===currentYear()?'올해':y<currentYear()?'지난해':'내년'}</button>`).join('');
   const now=currentYear(), starts=snapshot?.published_starts;
   const needs=y=>Array.isArray(starts)&&Math.abs(year-y)<=1&&!starts.includes(y);
-  const due=needs(now)?now:(Number(today().slice(5,7))>=11&&needs(now+1)?now+1:null);
+  const due=!editable('common')?null:needs(now)?now:(Number(today().slice(5,7))>=11&&needs(now+1)?now+1:null);
   if(due){
    const btn=document.querySelector('#annualYearTabs [data-year="'+due+'"]');
    if(btn)btn.textContent=due+'년 · 미등록';

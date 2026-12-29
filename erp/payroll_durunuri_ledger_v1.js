@@ -125,7 +125,7 @@
       .eq('entity_type', 'durunuri_support')
       .like('entity_id', likePattern);
     query = query.eq('coop_id', String(coopId || '').trim() || '00000000-0000-0000-0000-000000000000');
-    query = query.order('created_at', { ascending: false });
+    query = query.order('created_at', { ascending: false }).order('id', { ascending: false });
     var response = await supportRead(query, options, 'support-map:'+ym);
 
     if (response.error) throw response.error;
@@ -141,7 +141,7 @@
       .eq('coop_id', String(coopId || '').trim() || '00000000-0000-0000-0000-000000000000')
       .eq('action', ACTION_KEY)
       .eq('entity_type', 'durunuri_support')
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).order('id', { ascending: false })
       .limit(5000);
     var response = await supportRead(query, options, 'support-history');
     if (response.error) throw response.error;
