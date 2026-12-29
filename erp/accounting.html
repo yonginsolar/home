@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.289 | 출자금·기부금 정정 및 재연동 대기 -->
+<!-- Version: v1.0.290 | 정정·취소 전표의 장부·결산 반영 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.289 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.290 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -2518,13 +2518,41 @@ function isTaxProofExcluded(account, description) {
         && /(?:^|[\s[(·,])원천징수\s*신고\s*(?:완료|필)(?:$|[\s\]),.·])/.test(description);
 }
 
+// Proof candidates use the surviving debit, unlike signed P&L totals below.
+// Only explicit reversals of the same approval/account may offset a debit;
+// APR-RCLS is a classification transfer, not a payment cancellation.
+function approvalProofDebits(rows) {
+    const byApproval = new Map(), amounts = new Map();
+    for (const row of rows || []) {
+        const match = /^APR-([1-9]\d*)(?:-(REV|POST)-.+)?$/.exec(String(row?.Trans_ID || ''));
+        if (!match || normalizeAccountingReportType(row.Type, normalizeAccountingReportAccountName(row)) !== '비용') continue;
+        const key = match[1] + ':' + String(row.Account || '').trim();
+        const delta = Number(row.Debit || 0) - Number(row.Credit || 0);
+        if (!byApproval.has(key)) byApproval.set(key, { original: [], repost: [], reversed: 0 });
+        const item = byApproval.get(key);
+        if (match[2] === 'REV') item.reversed += Math.max(0, -delta);
+        else if (delta > 0) (match[2] ? item.repost : item.original).push(row);
+    }
+    for (const item of byApproval.values()) {
+        if (!item.reversed) continue;
+        for (const row of [...item.original, ...item.repost]) {
+            const applied = Math.min(item.reversed, Number(row.Debit));
+            amounts.set(row, Number(row.Debit) - applied);
+            item.reversed -= applied;
+            if (!item.reversed) break;
+        }
+    }
+    return amounts;
+}
+
 function buildTaxAdjustmentSummary(rows, { sparse = false, collectProof = true } = {}) {
     const summary = { fines: 0, noProof: 0, donations: 0, entertain: 0,
         reviewRows: [], missingRows: [], missingAmount: 0, excludedCount: 0, excludedAmount: 0 };
 
+    const proofDebits = collectProof ? approvalProofDebits(rows) : null;
     (rows || []).forEach((row) => {
-        const debit = Number(row?.Debit || 0);
-        const netExpense = debit - Number(row?.Credit || 0);
+        const debit = proofDebits?.get(row) ?? Number(row?.Debit || 0);
+        const netExpense = Number(row?.Debit || 0) - Number(row?.Credit || 0);
         if (!Number.isFinite(netExpense) || !netExpense) return;
 
         const account = normalizeAccountingReportAccountName(row);
@@ -12607,14 +12635,17 @@ function buildDoubleEntryHistory(rows) {
     Array.from(grouped.entries()).forEach(([key, group]) => {
         if (consumedKeys.has(key)) return;
         const reclassSourceId = parseApprovalReclassSourceIdFromTransId(group.transId);
-        const originalKeyForReclass = reclassSourceId ? `T:APR-${reclassSourceId}` : '';
+        // A corrected voucher may now point at a repost, or have no debit
+        // left. Only combine the pair chosen by the paginated ledger.
+        const anchor = group.rows[0]?.History_Reclass_Anchor;
+        const originalKeyForReclass = reclassSourceId ? 'T:' + (anchor ?? 'APR-' + reclassSourceId) : '';
         if (reclassSourceId && grouped.has(originalKeyForReclass)) {
             // 원전표 차례에서 두 전표를 한 번만 통합한다.
             return;
         }
 
         const sourceId = parseApprovalSourceIdFromTransId(group.transId);
-        const isExactApprovalSource = Boolean(sourceId) && group.transId === `APR-${sourceId}`;
+        const isExactApprovalSource = Boolean(sourceId) && group.transId === (anchor ?? `APR-${sourceId}`);
         const reclassKey = isExactApprovalSource ? `T:APR-RCLS-${sourceId}` : '';
         const reclassGroup = reclassKey ? grouped.get(reclassKey) : null;
         if (reclassGroup) {
@@ -12648,8 +12679,9 @@ function buildDoubleEntryHistory(rows) {
         const primaryRows = Array.isArray(group.primaryRows) && group.primaryRows.length > 0
             ? group.primaryRows
             : group.rows;
-        const cashRow = primaryRows.find((row) => isCashLikeAccount(row?.Account));
-        const representative = cashRow || primaryRows[0] || group.rows[0] || {};
+        const displayedRows = group.rows.filter(row => row.History_In_Range !== false);
+        const cashRow = primaryRows.find(row => row.History_In_Range !== false && isCashLikeAccount(row?.Account));
+        const representative = cashRow || displayedRows[0] || primaryRows[0] || {};
         const debits = [];
         const credits = [];
         let debitTotal = 0;
@@ -12658,8 +12690,7 @@ function buildDoubleEntryHistory(rows) {
         if (group.usesNetPresentation) {
             const netByAccount = new Map();
             // Keep both IDs for correction and deletion protection; show only this period's entries.
-            group.rows.forEach((row) => {
-                if (row.History_In_Range === false) return;
+            displayedRows.forEach((row) => {
                 const type = String(row?.Type || '').trim();
                 const account = String(row?.Account || '계정 없음').trim() || '계정 없음';
                 const accountKey = `${type}||${account}`;
@@ -12677,7 +12708,7 @@ function buildDoubleEntryHistory(rows) {
                 }
             });
         } else {
-            group.rows.forEach((row) => {
+            displayedRows.forEach((row) => {
                 const debit = Number(row?.Debit || 0);
                 const credit = Number(row?.Credit || 0);
                 const base = {
@@ -12702,7 +12733,7 @@ function buildDoubleEntryHistory(rows) {
         }
         const hasUnclassifiedBalance = [...debits, ...credits]
             .some((entry) => entry.account === '미분류비용' && Number(entry.amount || 0) > 0);
-        if (!classificationStatus && sourceId && group.transId === `APR-${sourceId}` && hasUnclassifiedBalance) {
+        if (!classificationStatus && sourceId && group.transId === (primaryRows[0]?.History_Reclass_Anchor ?? `APR-${sourceId}`) && hasUnclassifiedBalance) {
             classificationStatus = 'pending';
         }
 
@@ -12724,7 +12755,8 @@ function buildDoubleEntryHistory(rows) {
             credits,
             debitTotal,
             creditTotal,
-            rowCount: group.rows.length,
+            rowCount: displayedRows.length,
+            partialPeriod: displayedRows.length !== group.rows.length,
             interestEstimate: /^BANK-INTEREST-/.test(group.transId)&&group.rows.some(row=>row.Account==='이자수익'&&String(row.Description||'').startsWith('[은행이자] '+interestEstimateTag)),
             actualTransactionCount: Number(group.actualTransactionCount || 1),
             relatedTransIds: Array.isArray(group.relatedTransIds) ? group.relatedTransIds : [],
@@ -12758,7 +12790,8 @@ function renderHistoryDouble(rows, completePage = false) {
     }
 
     items.forEach((item) => {
-        const safeDate = escapeHtml(item.withholdingDates || item.date || '-');
+        const safeDate = escapeHtml(item.withholdingDates && item.partialPeriod
+            ? item.withholdingDates + ' · 조회 기간분만 합산' : item.withholdingDates || item.date || '-');
         const readable = window.CoopAccountingHistory.describe(item);
         const safeDesc = escapeHtml(item.rawDescription || item.description || '일반 전표');
         const safeTitle = escapeHtml(readable.title || item.rawDescription || item.description || '일반 전표');
