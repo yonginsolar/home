@@ -30,6 +30,9 @@
     chapters.clear();
     for(const url of pictures.values())URL.revokeObjectURL(url);
     pictures.clear();body.replaceChildren();reader.hidden=layout.hidden=true;
+    for(const button of catalogButtons.values())button.removeAttribute('aria-current');
+    titleBar.textContent=titleBar.title='';
+    body.setAttribute('aria-busy','false');
     matches.replaceChildren();matches.hidden=true;search.value='';$('guideMatchStatus').textContent='';
     gate.textContent=message;gate.hidden=false;
   }
@@ -338,12 +341,21 @@
       const exact=([,section])=>Number(section.terms.includes(rate[1]+'%'));
       hits.sort((a,b)=>exact(b)-exact(a));
     }
+    // A chapter name is a search destination, not a keyword on every step.
+    if(term){
+      for(const item of catalog){
+        const title=normalize(item.title);
+        if(title===term)hits.unshift([item,null]);
+        else if(term.length>1&&title.includes(term)&&!hits.some(([found])=>found===item))
+          hits.push([item,null]);
+      }
+    }
     matches.replaceChildren();matches.hidden=!term||!hits.length;
     $('guideMatchStatus').textContent=term?(hits.length?'검색 결과 '+hits.length+'개':'검색 결과가 없습니다.'):'';
     $('guideMatchStatus').classList.toggle('erg-sr',!term||hits.length>0);
     for(const [item,result] of hits){
-      const row=el('li'),button=el('button',item.order+'장 · '+result.label);button.type='button';
-      button.onclick=()=>void open(item.id,result.id);row.append(button);matches.append(row);
+      const row=el('li'),button=el('button',item.order+'장 · '+(result?.label||item.title));button.type='button';
+      button.onclick=()=>void open(item.id,result?.id||'',!result);row.append(button);matches.append(row);
     }
   }
   search.addEventListener('input',renderSearch);

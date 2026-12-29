@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.363
+Version: v1.0.364
+Change: 2026-12-30 - 자유게시판 소개 동의·철회 및 확인창 초점, 긴 글과 비교 기호 표시 복구.
 Change: 2026-12-30 - 로그인 방법 관리 재진입 후 인증코드 받기 버튼 복원 및 해제 확인 시 이전 입력란 정리.
 Change: 2026-12-30 - 문서함 한글 제목 검색 시 조합형·분해형 일치, 일부 조회 실패와 빈 결과 구분.
 Change: 2026-12-28 - 최초 납입 반영 후 승인 대기 상태 표시.
@@ -70,7 +71,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.363 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.364 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -305,8 +306,8 @@ display: flex; flex-direction: column;
 height: min(76vh, 640px); max-height: calc(100dvh - 32px);
 overflow: auto;
 }
-#boardViewModal #viewContent { flex: 1; min-height: 0; overflow: auto; }
-#boardViewModal #viewFiles { flex: none; max-height: 20vh; overflow: auto; }
+#boardViewModal .board-reading-area { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+#boardViewModal #viewFiles a { max-width: calc(100% - .25rem); overflow-wrap: anywhere; }
 
 /* [대시보드] 카드 스타일 (style.css에 없는 전용 디자인) */
 .dashboard-card {
@@ -2708,6 +2709,7 @@ placeholder="010-0000-0000" maxlength="13"> </div>
 <div id="boardViewModal" class="custom-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="viewTitle" aria-hidden="true">
 <div class="custom-modal-box" style="width: 90%; max-width: 600px; text-align: left;">
 
+<div class="board-reading-area" tabindex="0" role="region" aria-labelledby="viewTitle">
 <div class="post-view-header">
 <h5 id="viewTitle" class="fw-bold m-0 text-break" tabindex="-1">게시글</h5>
 <div class="post-view-meta mt-2">
@@ -2722,6 +2724,7 @@ placeholder="010-0000-0000" maxlength="13"> </div>
 </div>
 
 <div id="viewFiles" class="mb-3 border-top pt-3"></div>
+</div>
 
 <div class="d-flex gap-2 justify-content-end border-top pt-3">
 <button type="button" id="boardViewRetry" class="btn btn-outline-secondary btn-sm" onclick="retryBoardPost()" hidden>다시 불러오기</button>
@@ -13781,7 +13784,8 @@ return { createdAt, id };
 }
 
 function portalBoardPreview(post) {
-return String(post.content || '').replace(/<[^>]*>?/gm, '');
+// Board submissions are plain text; escape it at the HTML boundary.
+return String(post.content || '');
 }
 
 // Keep the page cursor and any pending load-more or retry control intact.
@@ -13818,7 +13822,6 @@ return;
 let html = '';
 posts.forEach(p => {
 const date = formatMemberKstDate(p.created_at);
-    // HTML 태그 제거 + 이스케이프 (보안)
     const safeContent = escapeHtml(portalBoardPreview(p));
     const safeTitle = escapeHtml(p.title || '');
     const safeCategory = escapeJsString(currentBoardCat || '');
@@ -13976,6 +13979,7 @@ document.getElementById('boardViewStatus').textContent = '불러오는 중…';
 document.getElementById('boardViewStatus').hidden = false;
 document.getElementById('viewBtnGroup').innerHTML = '<button type="button" class="btn btn-dark btn-sm" onclick="closeBoardPost()">닫기</button>';
 modal().style.display = 'flex'; modal().setAttribute('aria-hidden','false'); modal().setAttribute('aria-busy','true');
+modal().querySelector('.board-reading-area').scrollTop = 0;
 document.getElementById('viewTitle').focus({preventScroll:true});
 return request;
 }
@@ -13993,7 +13997,7 @@ document.getElementById('boardViewRetry').hidden = false;
 retry() { if (active && current(active) && !active.pending) return viewPost(active.id,active.category,active.trigger); }
 };
 document.addEventListener('click', event => {
-if (!active || event.target.closest?.('#customModalOverlay') || modal()?.contains(event.target) || event.target.closest?.('#boardList [data-board-post-id]')) return;
+if (!active || event.target.closest?.('#customModalOverlay, dialog[data-coop-dialog]') || modal()?.contains(event.target) || event.target.closest?.('#boardList [data-board-post-id]')) return;
 if (event.target.closest?.('button,a,input,select,textarea,[role="button"]')) close(false);
 },true);
 document.addEventListener('keydown', event => {
@@ -14154,7 +14158,7 @@ const fileUrl = document.getElementById('writeFile').value; // 임시 파일 URL
 
 if(!title.trim() || !content.trim()) return showModal('제목과 내용을 입력해주세요.');
 
-showConfirmModal('게시글을 등록하시겠습니까?', async () => {
+if (window.CoopDialog?.hasPending() || !await confirmPortalAction('게시글을 등록하시겠습니까?')) return;
 if (!window.PortalBoardEditor.current(request)) return;
 if (window.__memberAppLocks.submitPost) {
 showModal('이미 게시글 등록 처리 중입니다. 잠시만 기다려주세요.');
@@ -14192,7 +14196,6 @@ showLoading(false);
 window.__memberAppLocks.submitPost = false;
 window.PortalBoardEditor.setBusy(false);
 }
-});
 }
 
 // [글보기] 상세 조회 (테이블 분기 처리 포함)
@@ -14308,17 +14311,18 @@ if(category==='free'&&isMine){
     const label=()=>{consentButton.textContent=shared?'통합 소식 소개 동의 철회':'통합 소식 소개 동의';};
     label();
     consentButton.addEventListener('click',async()=>{
-      if(consentButton.disabled||!activeDetail.current(request))return;
-      consentButton.disabled=true;
+      if(consentButton.getAttribute('aria-busy')==='true'||window.CoopDialog?.hasPending()||!activeDetail.current(request))return;
       const allow=!shared;
       try{
         const accepted=await confirmPortalAction(shared?'이 글의 통합 소식 소개 동의를 철회할까요?':'이 글을 coopco.kr 통합 소식·모집에 소개하는 데 동의할까요?');
         if(!accepted||!consentButton.isConnected||!activeDetail.current(request))return;
+        consentButton.setAttribute('aria-busy','true');
+        consentButton.setAttribute('aria-disabled','true');
         const {data,error}=await _supabase.rpc('coopco_promo_board_set_consent',{p_post_id:request.id,p_allow:allow});
-        if(error)throw error;
+        if(error||data!==allow)throw error||new Error('BOARD_CONSENT_UNCONFIRMED');
         if(activeDetail.current(request)){shared=data===true;label();}
       }catch{if(activeDetail.current(request))showModal('공유 동의를 바꾸지 못했습니다. 다시 시도해 주세요.');}
-      finally{if(consentButton.isConnected)consentButton.disabled=false;}
+      finally{consentButton.removeAttribute('aria-busy');consentButton.removeAttribute('aria-disabled');}
     });
     btnGroup.prepend(consentButton);
   });
@@ -14508,10 +14512,10 @@ void loadManagedProfiles(getRootMemberProfileId() || (curAuth ? curAuth.id : nul
 showModal(`'${targetName}' 계정으로 전환되었습니다.\n이제 이 명의로 활동합니다.`);
 }
 // [추가] 삭제 함수
-function deletePost(request,button) {
-const actor=curAuth?.id, detail=window.PortalBoardDetail;
-if(!actor||button.disabled||!detail.current(request))return;
-showConfirmModal('정말 삭제하시겠습니까?', async () => {
+async function deletePost(request,button) {
+    const actor=curAuth?.id, detail=window.PortalBoardDetail;
+    if(!actor||button.disabled||!detail.current(request))return;
+    if(window.CoopDialog?.hasPending() || !await confirmPortalAction('정말 삭제하시겠습니까?'))return;
     if(button.disabled||!button.isConnected||!detail.current(request)||actor!==curAuth?.id)return;
     button.disabled=true;
     try {
@@ -14529,7 +14533,6 @@ showConfirmModal('정말 삭제하시겠습니까?', async () => {
         void loadBoard(currentBoardCat);
         showModal('글을 삭제하지 못했습니다. 목록에서 현재 상태를 확인해 주세요.');
     } finally { button.disabled=false; }
-});
 }
 function isCurrentIncomingConnectRequest(request) {
 return !!request && portalIncomingConnectRequest === request &&
