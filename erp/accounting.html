@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.291 | 연말결산 취소·재마감과 차기이월 -->
+<!-- Version: v1.0.293 | 지급 당시 공제 기준 예수금 분류 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.292 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.293 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -13298,128 +13298,65 @@ function toAmount(value) {
     return Number.isFinite(num) ? Math.round(num) : 0;
 }
 
-function allocateNamedAmounts(totalAmount, namedWeights) {
-    const target = toAmount(totalAmount);
-    const targetAbs = Math.abs(target);
-    const entries = Object.entries(namedWeights || {})
-        .map(([name, value]) => ({ name, weight: Math.abs(toAmount(value)) }))
-        .filter((entry) => entry.weight > 0);
-
-    if (!(targetAbs > 0) || entries.length === 0) return {};
-
-    const totalWeight = entries.reduce((sum, entry) => sum + entry.weight, 0);
-    if (!(totalWeight > 0)) return {};
-
-    const sign = target < 0 ? -1 : 1;
-    let allocated = 0;
-
-    entries.forEach((entry) => {
-        const rawShare = (targetAbs * entry.weight) / totalWeight;
-        entry.base = Math.floor(rawShare);
-        entry.frac = rawShare - entry.base;
-        allocated += entry.base;
-    });
-
-    let remainder = targetAbs - allocated;
-    entries.sort((a, b) => {
-        if (b.frac !== a.frac) return b.frac - a.frac;
-        return b.weight - a.weight;
-    });
-
-    for (let i = 0; i < entries.length && remainder > 0; i += 1, remainder -= 1) {
-        entries[i].base += 1;
-    }
-
-    const result = {};
-    entries.forEach((entry) => {
-        if (!entry.base) return;
-        result[entry.name] = sign * entry.base;
-    });
-    return result;
-}
-
+// Use the deductions on the paid document, once per original salary journal.
+// Subsequent edits of the live payroll register must not rewrite history.
 function buildSalaryDeductionMonthMap(rows) {
     const map = new Map();
-    (rows || []).forEach((row) => {
-        const ym = String(row.year_month || '').trim();
-        if (!/^\d{4}-\d{2}$/.test(ym)) return;
-
-        const insurance = toAmount(row.ded_pension) + toAmount(row.ded_health) + toAmount(row.ded_care) + toAmount(row.ded_employ);
-        const tax = toAmount(row.ded_income) + toAmount(row.ded_local);
-        const baseOther = toAmount(row.ded_advance) + toAmount(row.ded_capital);
-        const total = toAmount(row.ded_total);
-        const remainder = total - insurance - tax - baseOther;
-        const other = baseOther + (remainder > 0 ? remainder : 0);
-
-        const acc = map.get(ym) || { insurance: 0, tax: 0, other: 0, total: 0 };
-        acc.insurance += insurance;
-        acc.tax += tax;
-        acc.other += other;
-        acc.total += total;
-        map.set(ym, acc);
-    });
+    for (const item of rows || []) {
+        const id = item?.trans_id;
+        const direct = item?.direct === true && /^TR-/.test(id);
+        if (!direct && (!/^SAL-\d{4}-(0[1-9]|1[0-2])$/.test(id) || id !== 'SAL-' + item.year_month)) continue;
+        const { insurance, tax, other, total } = item;
+        const pending = direct ? item.pending : 0;
+        const ok = [insurance, tax, other, pending, total].every(Number.isSafeInteger)
+            && pending >= 0 && insurance + tax + other + pending === total;
+        map.set(id, ok && !map.has(id) ? item : null);
+    }
     return map;
 }
 
-function classifyYesuDelta(row, salaryMonthMap) {
-    const debit = toAmount(row.Debit);
-    const credit = toAmount(row.Credit);
-    const delta = credit - debit;
-    if (!delta) return {};
-
+function classifyYesuDelta(row) {
     const desc = String(row.Description || '').trim();
-    const salaryYmMatch = desc.match(/(\d{4}-\d{2})월분/);
-    if (salaryYmMatch) {
-        const monthInfo = salaryMonthMap.get(salaryYmMatch[1]);
-        if (monthInfo && monthInfo.total > 0) {
-            return allocateNamedAmounts(delta, {
-                '4대보험예수금': monthInfo.insurance,
-                '제세예수금': monthInfo.tax,
-                '기타예수금': monthInfo.other
-            });
-        }
-    }
-
-    if (desc.includes('원천징수') || desc.includes('원천세')) return { '제세예수금': delta };
-    if (
-        desc.includes('4대보험') ||
-        desc.includes('직원분 상환') ||
-        desc.includes(DURUNURI_EMPLOYEE_SOURCE_TAG) ||
-        desc.includes(DURUNURI_EMPLOYEE_SALARY_TAG)
-    ) {
-        return { '4대보험예수금': delta };
-    }
-    return { '기타예수금': delta };
+    const tax = /원천징수|원천세|소득세|지방세|제세예수금/.test(desc);
+    const insurance = /4대보험|직원분 상환|두루누리|국민연금|건강보험|고용보험|장기요양/.test(desc);
+    if (tax && insurance) return '미분류예수금';
+    if (tax) return '제세예수금';
+    if (insurance) return '4대보험예수금';
+    if (/직원공제분|급여 공제/.test(desc)) return '미분류예수금';
+    return '기타예수금';
 }
 
 function buildYesuBreakdownMap(closingRows, salaryMonthMap) {
-    const result = {};
-    let totalYesu = 0;
-
-    (closingRows || []).forEach((row) => {
-        const accountCompact = String(row.Account || '').replace(/\s+/g, '');
-        if (accountCompact !== '예수금') return;
-
+    const result = {}, salary = new Map();
+    const add = (label, amount) => {
+        if (amount) result[label] = (result[label] || 0) + amount;
+    };
+    for (const row of closingRows || []) {
+        if (String(row.Account || '').replace(/\s+/g, '') !== '예수금') continue;
         const delta = toAmount(row.Credit) - toAmount(row.Debit);
-        if (!delta) return;
-
-        totalYesu += delta;
-        const classified = classifyYesuDelta(row, salaryMonthMap);
-        Object.entries(classified).forEach(([name, amount]) => {
-            if (!amount) return;
-            result[name] = (result[name] || 0) + amount;
-        });
-    });
-
-    const allocated = Object.values(result).reduce((sum, amount) => sum + toAmount(amount), 0);
-    const remainder = totalYesu - allocated;
-    if (remainder) result['기타예수금'] = (result['기타예수금'] || 0) + remainder;
+        const id = String(row.Trans_ID || '').split(/-(?:REV|POST)-/, 1)[0];
+        if (/^SAL-\d{4}-\d{2}$/.test(id) || salaryMonthMap.has(id)) {
+            salary.set(id, (salary.get(id) || 0) + delta);
+        } else {
+            add(classifyYesuDelta(row), delta);
+        }
+    }
+    for (const [id, delta] of salary) {
+        const paid = salaryMonthMap.get(id);
+        if (!paid || paid.total !== delta) {
+            add('미분류예수금', delta);
+            continue;
+        }
+        add('4대보험예수금', paid.insurance);
+        add('제세예수금', paid.tax);
+        add('기타예수금', paid.other);
+        if (paid.direct) add('미분류예수금', paid.pending);
+    }
     return result;
 }
 
 function resolveClosingBaseAccountName(name) {
-    if (name === '4대보험예수금' || name === '제세예수금' || name === '기타예수금') return '예수금';
-    return name;
+    return ['4대보험예수금', '제세예수금', '기타예수금', '미분류예수금'].includes(name) ? '예수금' : name;
 }
 
 function buildClosingCsvRows(payload) {
@@ -13719,6 +13656,7 @@ async function prepareAccountingClosingReport(source, selection) {
     if (!codeMap['4대보험예수금']) codeMap['4대보험예수금'] = codeMap['4대보험예수'] || codeMap['예수금'] || '254';
     if (!codeMap['제세예수금']) codeMap['제세예수금'] = codeMap['예수금'] || '254';
     if (!codeMap['기타예수금']) codeMap['기타예수금'] = codeMap['예수금'] || '254';
+    if (!codeMap['미분류예수금']) codeMap['미분류예수금'] = codeMap['예수금'] || '254';
 
     const toStandard = (m) => (m.Standard || m.standard || "");
     const toCode = (m) => String(m.Code || m.code || "").trim();
@@ -13762,8 +13700,8 @@ async function prepareAccountingClosingReport(source, selection) {
     const revList = buildOrdered('매출', rev);
     const expList = buildOrdered('비용', exp);
     const otherRevList = buildOrdered('영업외수익', otherRev);
-    const yesuNoteHtml = (liab['4대보험예수금'] || liab['제세예수금'] || liab['기타예수금'])
-        ? `<div class="small text-muted mt-2">* 예수금은 4대보험/제세/기타 항목으로 분리 표시했습니다.</div>`
+    const yesuNoteHtml = liab['미분류예수금']
+        ? '<div class="small text-muted mt-2">* 미분류예수금은 지급 당시 공제 내역과 전표를 확인해 주세요.</div>'
         : '';
 
     const e = escapeHtml;
@@ -13901,6 +13839,7 @@ async function prepareAccountingClosingReport(source, selection) {
         schema_version: 1,
         source: 'accounting_closing_report',
         source_revision: source.proof.version,
+        deduction_basis: 'paid-v1',
         range_text: rangeText,
         summary: {
             fiscal_year: selYear,
