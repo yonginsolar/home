@@ -16999,6 +16999,11 @@ function getDividendExportStatusBadge(status) {
     return `<span class="badge bg-light text-dark border">${safeStatus}</span>`;
 } // End of getDividendExportStatusBadge
 
+function dividendPaymentBatchBadge(batch) {
+    const unpaid = batch?.status === 'PARTIALLY_PAID' && batch.paid_count != null && Number(batch.paid_count) === 0;
+    return getDividendExportStatusBadge(unpaid ? 'FAILED' : batch?.status);
+}
+
 function renderDividendExportSelectedBatch(batch) {
     renderDividendPaymentResult();
     document.getElementById('dividendExportSelectedTitle').innerText = batch?.title || '선택된 회차 없음';
@@ -17046,11 +17051,23 @@ function renderDividendPaymentRunState() {
         return;
     }
 
-    statusEl.innerHTML = getDividendExportStatusBadge(run.status);
-    statusEl.className = '';
-    metaEl.innerText = `파일 생성 ${formatAdminMemberKstDateTime(run.exported_at)} · 이체대상 ${Number(run.item_count || 0).toLocaleString('ko-KR')}명 · 보류 ${Number(run.held_count || 0).toLocaleString('ko-KR')}명 · ${formatDividendExportMoney(run.total_net_amount)}`;
-
     const items = Array.isArray(g_dividend_export_state.paymentRunItems) ? g_dividend_export_state.paymentRunItems : [];
+    const paid = items.filter(item => item.status === 'PAID');
+    const settled = run.status === 'CONFIRMED_PAID' || run.status === 'PARTIALLY_FAILED';
+    const displayStatus = run.status === 'EXPORTED' ? 'FILE_EXPORTED' : run.status === 'CONFIRMED_PAID' ? 'PAID'
+        : run.status === 'PARTIALLY_FAILED' ? (Number(run.paid_count) > 0 ? 'PARTIALLY_PAID' : 'FAILED') : run.status;
+    statusEl.innerHTML = getDividendExportStatusBadge(displayStatus);
+    statusEl.className = '';
+    const info = [`파일 생성 ${formatAdminMemberKstDateTime(run.exported_at)}`];
+    if (run.status !== 'CANCELED') {
+        info.push(`이체대상 ${Number(run.item_count).toLocaleString('ko-KR')}명 · 파일 합계 ${formatDividendExportMoney(run.total_net_amount)}`);
+        if (Number(run.held_count)) info.push(`보류 ${Number(run.held_count).toLocaleString('ko-KR')}명`);
+        if (settled && paid.length === Number(run.paid_count)) {
+            info.push(`실지급 ${paid.length.toLocaleString('ko-KR')}명 · ${formatDividendExportMoney(paid.reduce((v, row) => v + Number(row.transfer_amount), 0))}`);
+            if (Number(run.failed_count)) info.push(`실패 ${Number(run.failed_count).toLocaleString('ko-KR')}명`);
+        }
+    }
+    metaEl.innerText = info.join(' · ');
     const resultPending=hasPendingDividendPaymentResult();
     bodyEl.innerHTML = items.length ? items.map((item) => {
         const canMarkFailed = run.status === 'EXPORTED' && item.status === 'READY' && !resultPending;
@@ -17159,7 +17176,7 @@ function renderDividendExportBatches() {
                     <div class="fw-bold">${escapeHtml(batch.title || '-')}</div>
                     <small class="text-muted">${escapeHtml(formatDividendExportDateValue(batch.period_start))} ~ ${escapeHtml(formatDividendExportDateValue(batch.period_end))}</small>
                 </td>
-                <td>${getDividendExportStatusBadge(batch.status)}</td>
+                <td>${dividendPaymentBatchBadge(batch)}</td>
                 <td class="text-end fw-bold">${escapeHtml(formatDividendExportMoney(batch.net_total))}</td>
                 <td>${bankBadge}</td>
                 <td>
@@ -17403,6 +17420,12 @@ async function readDividendPaymentRecord(context,entry,signal,current) {
     return entry.count===paid+failed&&entry.held===held&&entry.failed===failed&&await hashDividendPaymentItems(rows)===entry.proof
         ?'confirmed':'different';
 }
+// A pending pre-payment summary must never satisfy the refresh after a write.
+function renewDividendPaymentView(workflow) {
+    workflow.invalidate();
+    renderDividendPaymentResult();
+    return fetchDividendExportBatches(false);
+}
 async function checkDividendPaymentResult() {
     const workflow=window.DividendWorkflow,context=workflow?.context('export');
     const current=()=>workflow?.current(context);
@@ -17419,7 +17442,9 @@ async function checkDividendPaymentResult() {
         if(result!=='pending'&&store.clear(entry)){
             message=result==='confirmed'?'은행 지급 결과가 저장된 것을 확인했습니다.':
                 result==='cancelled'?'지급파일이 이미 취소된 것을 확인했습니다.':'이미 다른 지급 결과가 저장돼 있습니다. 최신 지급 내역을 확인해 주세요.';
-            void fetchDividendPaymentState();
+            void renewDividendPaymentView(workflow);
+            myAlert(message,result==='different'?'warning':'success');
+            message='';
         }else message='아직 지급 결과를 확인하지 못했습니다. 다시 반영하지 않고 결과만 확인합니다.';
     }catch(error){
         message=error?.code==='ERP_READ_TIMEOUT'?'지급 결과 조회가 지연되었습니다. 다시 확인해 주세요.':'지급 결과를 조회하지 못했습니다. 다시 확인해 주세요.';
@@ -17641,7 +17666,7 @@ async function cancelSelectedDividendPaymentRun() {
         }),data=>data.status==='CANCELED');
     if(outcome&&workflow.current(context)) {
         g_dividend_export_state.selectedPaymentRunId = '';
-        void fetchDividendExportBatches(false);
+        void renewDividendPaymentView(workflow);
         myAlert('지급파일을 취소했습니다. 계좌 마감 기준으로 다시 생성할 수 있습니다.');
     }
 } // End of cancelSelectedDividendPaymentRun
@@ -17664,8 +17689,9 @@ async function writeDividendPaymentResult(context,facts,selectionCurrent,build,a
         const outcome=await window.ERPWriteResult.send(build);
         if(outcome.state==='rejected'||outcome.state==='not_sent'){
             if(store.clear(entry)&&visible()){
-                void fetchDividendPaymentState();
-                message=outcome.error?getDividendExportRpcErrorMessage(outcome.error):'현재 화면에서 지급 처리를 시작하지 못했습니다.';
+                const reason=outcome.error?getDividendExportRpcErrorMessage(outcome.error):'현재 화면에서 지급 처리를 시작하지 못했습니다.';
+                if(outcome.state==='rejected')void renewDividendPaymentView(workflow);
+                myAlert(reason,'warning');
             }
             return null;
         }
@@ -17704,7 +17730,8 @@ async function confirmSelectedDividendPaymentRun() {
     }
     const failedAmount = eligible.reduce((sum,item) => sum + (failureSet.has(String(item.run_item_id)) ? Number(item.transfer_amount) : 0), 0);
     const paidAmount = eligible.reduce((sum,item) => sum + (!failureSet.has(String(item.run_item_id)) ? Number(item.transfer_amount) : 0), 0);
-    if (!Number.isSafeInteger(paidAmount) || !Number.isSafeInteger(failedAmount) || paidAmount < 0 || failedAmount < 0) {
+    if (eligible.some(item => !Number.isSafeInteger(Number(item.transfer_amount)) || Number(item.transfer_amount) <= 0)
+        || !Number.isSafeInteger(paidAmount + failedAmount) || paidAmount + failedAmount !== Number(run.total_net_amount)) {
         myAlert('지급 금액을 확인하지 못했습니다. 지급 현황을 다시 확인해 주세요.', 'warning'); return;
     }
     const successCount = eligible.length - failureSet.size;
@@ -17742,12 +17769,15 @@ async function confirmSelectedDividendPaymentRun() {
     if(!data||!workflow.current(context))return;
     // Only the positively acknowledged, newly committed result may use the
     // existing notification path. Recovery itself is always read-only.
-    const refresh=fetchDividendExportBatches(false);
-    const notificationResult=await dispatchDividendKakaoNotifications(context.batch,'dividend_paid',false);
+    const refresh=renewDividendPaymentView(workflow);
+    const updated=workflow.context('export',context.batch);
+    const dispatch = Number(data.paid_count) > 0 && Number(data.notification_queued_count) > 0 && workflow.current(updated);
+    const notificationResult=dispatch ? await dispatchDividendKakaoNotifications(context.batch,'dividend_paid',false) : null;
     await refresh;
-    if (!workflow.current(context)) return;
-    const notificationText=formatDividendNotificationDispatchResult(notificationResult);
-    myAlert(`지급 결과를 반영했습니다.\n지급완료 ${Number(data.paid_count).toLocaleString('ko-KR')}명 · 실패 ${Number(data.failed_count).toLocaleString('ko-KR')}명 · 보류 ${Number(data.held_count).toLocaleString('ko-KR')}명\n${notificationText}`,getDividendNotificationDispatchAlertType(notificationResult));
+    if (!workflow.current(updated)) return;
+    const notificationText=dispatch ? '\n'+formatDividendNotificationDispatchResult(notificationResult) : '';
+    const alertType=dispatch ? getDividendNotificationDispatchAlertType(notificationResult) : (Number(data.failed_count)>0?'warning':'success');
+    myAlert(`지급 결과를 반영했습니다.\n지급완료 ${Number(data.paid_count).toLocaleString('ko-KR')}명 · 실패 ${Number(data.failed_count).toLocaleString('ko-KR')}명 · 보류 ${Number(data.held_count).toLocaleString('ko-KR')}명${notificationText}`,alertType);
 } // End of confirmSelectedDividendPaymentRun
 
 const DIVIDEND_NOTIFICATION_CLAIM_LIMIT = 50;
