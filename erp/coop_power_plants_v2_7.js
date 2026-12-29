@@ -268,6 +268,7 @@
       root.querySelectorAll('[data-plant-tab]').forEach(b=>{const on=b.dataset.plantTab===next;
         b.setAttribute('aria-pressed',String(on));b.classList.toggle('btn-success',on);b.classList.toggle('btn-outline-success',!on);});
       importView?.sync();
+      if(next==='monitor'&&verified&&scope)renderMonitors();
       if(next==='stats')void openStats();
     }
     const signals=p=>{
@@ -298,6 +299,7 @@
         if(!r.data)throw r.error||Error('PLANT_VISIBILITY_UNCONFIRMED');
         if(op.actor!==actor||op.scope!==scope||op.revision!==revision||!visible())return;
         m.completed=r.data.visible===true;
+        if(tab==='monitor')renderMonitors();
         global.ErpWorkspaceResume?.checkpoint(box);rootStatus('');
       }catch(e){
         if(op.actor===actor&&op.scope===scope&&op.revision===revision&&visible()){
@@ -315,19 +317,21 @@
         }else if(op.actor===actor&&verified&&visible())void load();
       }
     }
-    function showRows(id,rows,monitor){
-      const box=el(id);box.replaceChildren();
+    function renderMonitors(){
+      const box=el('coopMonitorCards'),rows=scope.monitor;
+      const plants=new Map(scope.plants.map(p=>[String(p.id),p]));
+      box.replaceChildren();
       if(!rows.length)box.textContent='표시할 발전소가 없습니다.';
       for(const row of rows){
+        const plant=row.site_id==null?null:plants.get(String(row.site_id));
         const card=root.createElement('article'),heading=root.createElement('h3'),description=root.createElement('p');
         card.className='border rounded-3 p-3';heading.className='h6';heading.textContent=row.name||'이름 없음';
         description.className='small mb-2';
-        description.textContent=[monitor?(row.completed?'운영 중':'공사 중'):normalized(row.status),
-          row.capacity==null?null:`${row.capacity}kW`,monitor?(row.linked?'기본정보 연결됨':'연결 전'):row.location,
-          !monitor&&row.progress!=null?`공정률 ${row.progress}%`:null].filter(Boolean).join(' · ');
+        // completed is the monitor's visibility switch, not the site's construction stage.
+        description.textContent=[plant?plantUI.statusLabel(plantUI.statusOf(plant.status)):null,
+          row.completed===true?'모니터 공개':'모니터 숨김',
+          row.capacity==null?null:`${row.capacity}kW`,row.linked?'기본정보 연결됨':'연결 전'].filter(Boolean).join(' · ');
         card.append(heading,description);
-        if(!monitor){const b=root.createElement('button');b.type='button';b.className='btn btn-sm btn-outline-primary';b.textContent='기본정보 수정';
-          b.addEventListener('click',()=>{if(verified && visible()&&!editor.open)void open(row.id);});card.append(b);}
         box.append(card);
       }
     }
@@ -347,7 +351,7 @@
         if(!r||r.error||!Array.isArray(r.data?.plants)||!Array.isArray(r.data?.monitor))throw new Error();
         if(r.data.coop_id!==authorizedCoop){invalidateScope();rootStatus('현재 조합을 다시 확인해 주세요.');return false;}
         scope=r.data;verified=true;
-        renderPlants();showRows('coopMonitorCards',scope.monitor,true);
+        renderPlants();if(tab==='monitor')renderMonitors();
         const link=el('coopMonitorPublicLink'),publicInfo=scope.dashboard_public;
         const dashboardUrl=publicInfo?.visible===true?plantUI.source(publicInfo.url):'';
         el('coopMonitorPublic').textContent=!scope.dashboard_id?'모니터 미연결':publicInfo?.visible?'공개 중':'비공개';

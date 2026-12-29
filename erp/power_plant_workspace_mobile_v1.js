@@ -142,5 +142,5 @@
       &&/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)
       &&(!file.type||/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type));
   }
-  root.CoopPlantWorkspace=Object.freeze({bindEditor,renderList,refreshMetrics,bindFilter,validPhoto,source,metric,fmt,statusOf});
+  root.CoopPlantWorkspace=Object.freeze({bindEditor,renderList,refreshMetrics,bindFilter,validPhoto,source,metric,fmt,statusOf,statusLabel});
 })(window);

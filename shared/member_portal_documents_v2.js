@@ -1,4 +1,4 @@
-/* v1.0.5 — Acknowledge only a complete displayed list, using its publication timestamps. */
+/* v1.0.6 — Match composed and decomposed titles; only a complete read can confirm an empty list. */
 (function(root){
  'use strict';
  const limit=50;
@@ -54,6 +54,9 @@
  function create(o){
   const doc=root.document,host=o.container,el=(tag,text,cls)=>{const n=doc.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};host.classList.add('portal-documents-surface');
   let active=false,key='',generation=0,flight=null,rows=[],ready=false,more=false,boardPending=false,reader=null,frame=null,returnTo=null,listAfterReader=false;
+  // Partial lists remain usable, but cannot establish absence or acknowledge all documents.
+  let complete=false;
+  const searchKey=value=>value.normalize('NFC').toLocaleLowerCase('ko-KR');
   const context=()=>o.getContext?.(),stamp=c=>c?JSON.stringify(c):'',current=(s,g)=>active&&g===generation&&s===stamp(context())&&o.isActive();
   const header=el('div',null,'portal-purpose-heading'),title=el('h3','문서함'),retry=el('button','다시 확인','btn btn-sm btn-outline-secondary');retry.type='button';header.append(title,retry);
   const controls=el('div',null,'portal-document-controls'),searchLabel=el('label','문서 제목 검색'),search=el('input');search.type='search';search.placeholder='불러온 문서에서 검색';search.dataset.erpQueryControl='';search.id='portalDocumentSearch';searchLabel.htmlFor=search.id;
@@ -62,7 +65,8 @@
   function paint(){
    const existing=new Map([...list.children].filter(node=>node.dataset.docHref).map(node=>[node.dataset.docHref,node]));
    const shown=new Set();let position=list.firstElementChild;
-   for(const row of rows.filter(r=>(filter.value==='전체'||r.kind===filter.value)&&r.title.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()))){
+   const query=searchKey(search.value.trim());
+   for(const row of rows.filter(r=>(filter.value==='전체'||r.kind===filter.value)&&(!query||searchKey(r.title).includes(query)))){
     let button=existing.get(row.href);
     if(!button){
      button=el('button',null,'portal-document-row');button.type='button';button.dataset.docHref=row.href;
@@ -79,8 +83,8 @@
     else list.insertBefore(button,position);
    }
    for(const node of [...list.children])if(!shown.has(node))node.remove();
-   if(!shown.size)list.append(el('p',boardPending?'이사회 자료를 확인하는 중입니다.':
-    rows.length?'검색 조건에 맞는 문서가 없습니다.':ready?'열람 가능한 문서가 없습니다.':'목록을 확인해 주세요.','text-muted mb-0'));
+   if(!shown.size&&ready&&(boardPending||complete))list.append(el('p',boardPending?'이사회 자료를 확인하는 중입니다.':
+    rows.length?'검색 조건에 맞는 문서가 없습니다.':'열람 가능한 문서가 없습니다.','text-muted mb-0'));
    footer.disabled=!ready;
   }
   function close(restore=true){if(!reader?.open)return;const owned=reader.contains(doc.activeElement),resume=listAfterReader;listAfterReader=false;reader.close();frame?.remove();frame=null;const target=returnTo;returnTo=null;if(restore&&target?.isConnected&&(owned||[doc.body,reader,null].includes(doc.activeElement)))target.focus({preventScroll:true});if(restore&&resume&&o.isActive())activate(true,'ANNOUNCEMENTS');else if(restore)acknowledgeAll();}
@@ -110,8 +114,8 @@
    if(reader?.open||filter.value!=='전체'||search.value.trim())return;
    const confirm=acknowledge;acknowledge=null;confirm();
   }
-  function invalidate(){doc.removeEventListener('visibilitychange',acknowledgeAll);acknowledge=null;++generation;flight?.controller.abort();flight=null;ready=false;boardPending=false;retry.setAttribute('aria-busy','false');retry.setAttribute('aria-disabled','false');close(false);}
-  async function load(){const c=context(),s=stamp(c);if(!active||!s||!o.isActive()||flight)return;acknowledge=null;if(key!==s){rows=[];key=s;search.value='';filter.value='전체';}ready=false;paint();notice.textContent='문서 목록을 불러오고 있어요…';retry.setAttribute('aria-busy','true');retry.setAttribute('aria-disabled','true');const g=++generation,controller=new AbortController(),request={controller};flight=request;let timer;
+  function invalidate(){doc.removeEventListener('visibilitychange',acknowledgeAll);acknowledge=null;++generation;flight?.controller.abort();flight=null;ready=false;complete=false;boardPending=false;retry.setAttribute('aria-busy','false');retry.setAttribute('aria-disabled','false');close(false);}
+  async function load(){const c=context(),s=stamp(c);if(!active||!s||!o.isActive()||flight)return;acknowledge=null;if(key!==s){rows=[];key=s;search.value='';filter.value='전체';}ready=false;complete=false;paint();notice.textContent='문서 목록을 불러오고 있어요…';retry.setAttribute('aria-busy','true');retry.setAttribute('aria-disabled','true');const g=++generation,controller=new AbortController(),request={controller};flight=request;let timer;
    try{
     const initial=data=>{
      if(!current(s,g))return;
@@ -119,10 +123,11 @@
     };
     const data=await Promise.race([read(o.getClient(),c,controller.signal,initial),new Promise((_,reject)=>{timer=root.setTimeout(()=>{controller.abort();reject(Error('DOCUMENT_READ_TIMEOUT'));},15000);})]);
     if(!current(s,g))return;
+    complete=!data.boardCopiesUnavailable&&!data.roleUnavailable;
     rows=data.items;for(const apply of request.changes?.values()||[])rows=apply(rows);more=data.more;ready=true;boardPending=false;notice.textContent=data.boardCopiesUnavailable?
      '일부 이사회 자료를 불러오지 못했어요. 다시 확인해 주세요.':data.roleUnavailable?'문서 열람 범위를 확인하지 못했어요. 다시 확인해 주세요.':more?'분류별 최근 50건입니다. 이전 문서·개정 이력에서 더 확인할 수 있어요.':'';
     paint();
-    if(!data.boardCopiesUnavailable&&!data.roleUnavailable&&o.onListed){
+    if(complete&&o.onListed){
      acknowledge=()=>{
       if(!current(s,g))return;
       const failure=()=>{if(current(s,g))notice.textContent='문서함 확인을 기록하지 못했어요. 다시 확인해 주세요.';};
@@ -140,5 +145,5 @@
   function openNotice(id){const href=root.CoopRoutes.document({kind:'notice',id,mode:'embed',tab:'ANNOUNCEMENTS'});if(!href||!o.isActive()||!context())return false;open({title:'공지',href},retry);listAfterReader=true;return true;}
   return Object.freeze({activate,openNotice,suspend,close});
  }
- root.MemberPortalDocuments=Object.freeze({version:'1.0.5',read,create});
+ root.MemberPortalDocuments=Object.freeze({version:'1.0.6',read,create});
 })(window);
