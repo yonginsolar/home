@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.290 | 정정·취소 전표의 장부·결산 반영 -->
+<!-- Version: v1.0.291 | 연말결산 취소·재마감과 차기이월 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.290 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.291 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -10871,6 +10871,10 @@ async function buildClosingContext(targetYear, options = {}) {
 
     const baseJournals = getClosingContextBaseRows(journals || [], targetYear);
     const closingSummary = buildExistingClosingSummary(journals || [], targetYear);
+    const orderMessage = Number.isInteger(source.prior_year)
+        ? `${source.prior_year}년 손익이 남아 있습니다. 해당 연도부터 결산해 주세요.`
+        : !closingSummary.isClosed && source.closed_through > targetYear
+            ? `${source.closed_through}년부터 최근 결산을 먼저 취소해 주세요.` : '';
     const inventoryValuation=source.inventory;
     if(!inventoryValuation||!['cost','quantity','unpriced_quantity','pending_approval_count'].every(k=>
         inventoryValuation[k]!=null&&Number.isSafeInteger(Number(inventoryValuation[k]))&&Number(inventoryValuation[k])>=0))
@@ -10907,7 +10911,7 @@ async function buildClosingContext(targetYear, options = {}) {
     const thresholdMet = legalBalance >= (capitalTotal * 3);
 
     return {
-        ledgerProof:source.proof,
+        ledgerProof:source.proof, orderMessage,
         capitalPending:source.capital_pending,
         donationPending:source.donation_pending,
         year: targetYear,
@@ -11144,6 +11148,7 @@ function syncClosingFormState(resetReserveValues = false, options = {}) {
     warn.classList.add("hidden");
     handleClosingLegalInputChange();
     if(!closingContext.isClosed&&closingContext.reserveError)runBtn.disabled=true;
+    if(closingContext.orderMessage)runBtn.disabled=true;
     if(!closingPreparedScope || !accountingReadScopeCurrent(closingPreparedScope) || accountingReadTasks.has('closing') || !canPerform('accounting.edit'))runBtn.disabled=true;
 }
 
@@ -11202,10 +11207,10 @@ function refreshClosingContext() {
         handleClosingLegalInputChange();
     }
     document.getElementById('closingYearDetails').classList.remove('invisible');
-    status.textContent='';rememberClosingDraft();
+    status.textContent=ctx.orderMessage;rememberClosingDraft();
     },message=>{closingPreparedScope=null;button.disabled=true;status.textContent=message.replace('다시 확인','재계산');},{
         start:()=>{closingPendingDraft={identity:scope.identity,year:yearVal,before,saved,savedManualTax,taxRevision};closingLegalManual=Object.hasOwn(closingYearExplicitInputs.get(yearVal)||{},'closingLegalInput');closingPreparedScope=null;button.disabled=true;status.textContent=yearVal+'년 결산 자료를 불러오는 중입니다.';calc.setAttribute('aria-busy','true');},
-        finish:()=>{rememberClosingDraft();if(closingBaselineYear===yearVal)closingPendingDraft=null;calc.setAttribute('aria-busy','false');button.disabled=!closingPreparedScope||!accountingReadScopeCurrent(closingPreparedScope)||!!closingContext?.isClosed||!!closingContext?.reserveError||!canPerform('accounting.edit');},
+        finish:()=>{rememberClosingDraft();if(closingBaselineYear===yearVal)closingPendingDraft=null;calc.setAttribute('aria-busy','false');button.disabled=!closingPreparedScope||!accountingReadScopeCurrent(closingPreparedScope)||!!closingContext?.isClosed||!!closingContext?.reserveError||!!closingContext?.orderMessage||!canPerform('accounting.edit');},
         cancel:()=>{rememberClosingDraft();if(closingBaselineYear===yearVal)closingPendingDraft=null;closingPreparedScope=null;button.disabled=true;calc.setAttribute('aria-busy','false');status.textContent='재계산을 눌러 결산 자료를 확인해 주세요.';}
     });
 }
@@ -11257,6 +11262,7 @@ async function runClosingFromModal() {
     if (document.querySelector('#closingModal input[data-number-group]:invalid')?.reportValidity() === false) return;
 
     const ctx = closingContext;
+    if(ctx.orderMessage)return showAlert('결산 순서 확인',ctx.orderMessage);
     if(ctx.reserveError)return showAlert('적립 기준 확인',ctx.reserveError);
     const actionRevision=closingActionRevision,signature=JSON.stringify(closingInputSnapshot()),scope={...closingPreparedScope,modal:null};
     const current=()=>actionRevision===closingActionRevision&&accountingReadScopeCurrent(scope)&&canPerform('accounting.edit')&&signature===JSON.stringify(closingInputSnapshot());
@@ -12284,6 +12290,8 @@ function confirmSync(type) {
             const preview = await _supabase.rpc('accounting_journal_workflow_delete', { p_action: 'closing_inspect', p_coop: owner.coop_id, p_year: year });
             if (!current()) return;
             if (preview.error || !Number.isInteger(preview.data?.row_count)) return showAlert('오류', '마감 내역을 확인하지 못했습니다. 다시 시도해 주세요.');
+            if (preview.data.row_count && preview.data.latest_closed_year > year)
+                return showAlert('결산 취소 순서', `${preview.data.latest_closed_year}년부터 최근 결산을 먼저 취소해 주세요.`);
             if (!preview.data.row_count) return showAlert('알림', `${targetYear}년도 결산 내역이 없습니다.`);
             showConfirm("결산 취소", `⚠️ ${targetYear}년도 결산 내역을 삭제하시겠습니까?\n마감 분개가 모두 삭제되고 손익이 초기화됩니다.`, async () => {
                 if (!current()) return;
@@ -12292,7 +12300,9 @@ function confirmSync(type) {
                 });
                 if (!current()) return;
 
-                if (String(error?.message || '').includes('ACCOUNTING_JOURNAL_DELETE_CHANGED')) {
+                if (String(error?.message || '').includes('ACCOUNTING_CLOSING_NEWER_YEAR')) {
+                    showAlert('결산 취소 순서','이후 연도 결산이 있습니다. 최근 결산부터 취소해 주세요.');
+                } else if (String(error?.message || '').includes('ACCOUNTING_JOURNAL_DELETE_CHANGED')) {
                     showAlert("다시 확인", "마감 내역이 바뀌었습니다. 결산 취소를 다시 열어 확인해 주세요.");
                 } else if (error || !Number.isInteger(data?.deleted)) {
                     showAlert("오류", "결산 취소 결과를 확인하지 못했습니다. 해당 연도의 결산 상태를 다시 확인해 주세요.");
@@ -13588,12 +13598,12 @@ async function prepareAccountingClosingReport(source, selection) {
     const memberCount = memberCountRaw || 0;
     const salaryMonthMap = buildSalaryDeductionMonthMap(salaryData || []);
     const reportPeriodData = getClosingReportPeriodRows(periodData || [], selYear);
-    const hasClosingCarryforward = (periodData || []).some((row) => isClosingCarryforwardRow(row, selYear));
+    const hasClosingCarryforward = getClosingRelatedRows(periodData, selYear).length > 0;
     const rangeText = `${startDate} ~ ${endDate} (${hasClosingCarryforward ? '확정' : '가결산'})`;
 
     let asset={}, liab={}, equity={}, rev={}, exp={}, otherRev={};
     let tAsset=0, tLiab=0, tEquity=0, tRev=0, tExp=0, tOtherRev=0;
-    let capital = 0, openingRetained = 0;
+    let capital = 0, openingRetained = 0, priorIncome = 0;
     const taxAdjust = buildTaxAdjustmentSummary(reportPeriodData, { sparse: true });
     let surplus = { legal: 0, voluntary: 0, dividend: 0 };
     if (closingData) closingData.forEach(r => {
@@ -13610,6 +13620,10 @@ async function prepareAccountingClosingReport(source, selection) {
             tEquity += valCr;
             if(account === '출자금') capital += valCr;
             if(account === '이월이익잉여금' && r.Date < startDate) openingRetained += valCr;
+        } else if (r.Date < startDate && account && ['비용','매출','영업외수익'].includes(type)) {
+            // A complete prior close nets these accounts to zero. Until then
+            // present the residual separately, never as current-year profit.
+            priorIncome += valCr;
         }
     });
 
@@ -13635,7 +13649,7 @@ async function prepareAccountingClosingReport(source, selection) {
     tOtherRev = incomeSummary.tOtherRev;
 
     if (reportPeriodData) reportPeriodData.forEach(r => {
-        const cr = Number(r.Credit || 0);
+        const cr = Number(r.Credit || 0) - Number(r.Debit || 0);
         const account = normalizeAccountingReportAccountName(r);
         const type = normalizeAccountingReportType(r.Type, account);
 
@@ -13648,12 +13662,16 @@ async function prepareAccountingClosingReport(source, selection) {
     const operatingIncome = tRev - tExp;
     const netIncome = operatingIncome + tOtherRev;
     const balanceSheetNetIncome = hasClosingCarryforward ? 0 : netIncome;
-    const totalLiabEquity = tLiab + tEquity + balanceSheetNetIncome;
+    if (priorIncome) equity['전기 미마감손익'] = (equity['전기 미마감손익'] || 0) + priorIncome;
+    if (balanceSheetNetIncome) equity['당기순이익'] = (equity['당기순이익'] || 0) + balanceSheetNetIncome;
+    tEquity += priorIncome + balanceSheetNetIncome;
+    const totalLiabEquity = tLiab + tEquity;
     const taxBase = netIncome + taxAdjust.fines;
     const taxEstimate = buildClosingTaxEstimate(netIncome, taxAdjust.fines, 0, 0, 0, selYear);
-    const totalSurplus = openingRetained + netIncome;
-    const totalAppropriation = surplus.legal + surplus.voluntary;
-    const carriedForward = totalSurplus - totalAppropriation;
+    const totalSurplus = openingRetained + priorIncome + netIncome;
+    const carriedForward = (equity['이월이익잉여금'] || 0) + priorIncome + balanceSheetNetIncome;
+    const totalAppropriation = totalSurplus - carriedForward;
+    const otherDisposition = totalAppropriation - surplus.legal - surplus.voluntary;
     const vatReceivable = asset['부가세대급금'] || 0;
     const vatPayable = liab['부가세예수금'] || 0;
     const vatNet = vatPayable - vatReceivable;
@@ -13759,14 +13777,10 @@ async function prepareAccountingClosingReport(source, selection) {
     }).join('');
 
     const headerHtml = (window.ExpoRuntimeBridge ? '<div data-expo-document style="border:2px solid #315a42;padding:8px;margin:8px 0;text-align:center;font-weight:bold">DEMO · 박람회 체험용 재무자료</div>' : '') + `<table class="rpt-header-tbl"><tr><th>회사명</th><td>${e(info.orgName||'')}</td><th>사업자번호</th><td>${e(info.bizNum||'')}</td></tr><tr><th>회계기간</th><td>${e(rangeText)}</td><th>대표자</th><td>${e(info.ceoName||'')}</td></tr><tr><th>출자금</th><td>${capital.toLocaleString()}원</td><th>조합원수</th><td>${memberCount}명</td></tr></table>`;
-    const bsNetIncomeHtml = hasClosingCarryforward
-        ? ''
-        : `<div class="d-flex justify-content-between text-primary"><span>(당기순이익)</span><span>${netIncome.toLocaleString()}</span></div>`;
-
     const bsHtml = `
         <div class="rpt-sec">1. 재무상태표 (Balance Sheet)</div>
         <div style="text-align:right; font-size:11pt;">(단위: 원)</div>
-        <table class="rpt-tbl"><colgroup><col width="25%"><col width="25%"><col width="25%"><col width="25%"></colgroup><tr><th colspan="2">자 산</th><th colspan="2">부채 및 자본</th></tr><tr style="vertical-align:top;"><td colspan="2"><div style="font-weight:bold; margin-bottom:5px;">[유동자산]</div>${renderLines(assetList, asset)}<div class="d-flex justify-content-between border-top mt-2 pt-2 fw-bold bg-light"><span>자산총계</span><span>${tAsset.toLocaleString()}</span></div></td><td colspan="2"><div style="font-weight:bold; margin-bottom:5px;">[부채]</div>${renderLines(liabList, liab)}${yesuNoteHtml}<div class="fw-bold mt-3 mb-1 text-end border-top">부채총계: ${tLiab.toLocaleString()}</div><div style="font-weight:bold; margin-top:10px; margin-bottom:5px;">[자본]</div>${renderLines(equityList, equity)}${bsNetIncomeHtml}<div class="d-flex justify-content-between border-top mt-2 pt-2 fw-bold bg-light"><span>부채/자본 총계</span><span>${totalLiabEquity.toLocaleString()}</span></div></td></tr></table>
+        <table class="rpt-tbl"><colgroup><col width="25%"><col width="25%"><col width="25%"><col width="25%"></colgroup><tr><th colspan="2">자 산</th><th colspan="2">부채 및 자본</th></tr><tr style="vertical-align:top;"><td colspan="2"><div style="font-weight:bold; margin-bottom:5px;">[유동자산]</div>${renderLines(assetList, asset)}<div class="d-flex justify-content-between border-top mt-2 pt-2 fw-bold bg-light"><span>자산총계</span><span>${tAsset.toLocaleString()}</span></div></td><td colspan="2"><div style="font-weight:bold; margin-bottom:5px;">[부채]</div>${renderLines(liabList, liab)}${yesuNoteHtml}<div class="fw-bold mt-3 mb-1 text-end border-top">부채총계: ${tLiab.toLocaleString()}</div><div style="font-weight:bold; margin-top:10px; margin-bottom:5px;">[자본]</div>${renderLines(equityList, equity)}<div class="d-flex justify-content-between border-top mt-2 pt-2 fw-bold bg-light"><span>부채/자본 총계</span><span>${totalLiabEquity.toLocaleString()}</span></div></td></tr></table>
     `;
 
     const plHtml = `
@@ -13792,17 +13806,18 @@ async function prepareAccountingClosingReport(source, selection) {
             <tr><th class="bg-light">과목</th><th class="bg-light">금액</th></tr>
             <tr><td class="fw-bold">I. 처분전 이익잉여금</td><td class="rpt-amt fw-bold">${totalSurplus.toLocaleString()}</td></tr>
             <tr><td class="rpt-indent">1. 전기이월 이익잉여금</td><td class="rpt-amt">${openingRetained.toLocaleString()}</td></tr>
+            ${priorIncome ? `<tr><td class="rpt-indent">전기 미마감손익</td><td class="rpt-amt">${priorIncome.toLocaleString()}</td></tr>` : ''}
             <tr><td class="rpt-indent">2. 당기순이익</td><td class="rpt-amt">${netIncome.toLocaleString()}</td></tr>
 
             <tr><td class="fw-bold">II. 이익잉여금 처분액</td><td class="rpt-amt fw-bold">${totalAppropriation.toLocaleString()}</td></tr>
             <tr><td class="rpt-indent">1. 법정적립금 (10% 이상)</td><td class="rpt-amt">${surplus.legal.toLocaleString()}</td></tr>
             <tr><td class="rpt-indent">2. 임의적립금 (사업준비금 등)</td><td class="rpt-amt">${surplus.voluntary.toLocaleString()}</td></tr>
+            ${otherDisposition ? `<tr><td class="rpt-indent">기타 처분·조정(차감 기준)</td><td class="rpt-amt">${otherDisposition.toLocaleString()}</td></tr>` : ''}
 
             <tr><td class="fw-bold bg-light">III. 차기이월 이익잉여금</td><td class="rpt-amt fw-bold text-primary" style="font-size:1.1em;">${carriedForward.toLocaleString()}</td></tr>
         </table>
         <div class="alert alert-info small p-2 mt-2">
-            * 위 처분액은 '연말결산' 기능을 통해 입력한 금액이 반영됩니다. <br>
-            * 미처분 상태라면 처분액이 0으로 표시됩니다.
+            ${priorIncome ? '전기 미마감손익은 가결산에만 반영됩니다. 이전 연도 결산 후 보고서를 다시 생성해 주세요.' : '차기이월액은 이월이익잉여금 전표와 미마감 손익을 합산한 금액입니다.'}
         </div>
     `;
 
