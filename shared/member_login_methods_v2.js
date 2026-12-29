@@ -1,4 +1,4 @@
-/* v1.0.6 — Clarify unset email login without changing verification or link/unlink guards. */
+/* v1.0.7 — Refresh resend availability on re-entry and retire obsolete unlink forms. */
 (function(root){
  'use strict';
  function create(options){
@@ -10,7 +10,17 @@
   function bounded(promise){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=root.setTimeout(()=>reject(Error('READ_TIMEOUT')),15000);})]).finally(()=>root.clearTimeout(timer));}
   function message(value){if(opened&&state?.key===key()){status.textContent=value;status.hidden=!value;}}
   function button(text,fn){const n=doc.createElement('button');n.type='button';n.textContent=text;n.onclick=fn;return n;}
-  function hide(restore=true){if(!dialog?.open)return;opened=false;++view;loading=null;dialog.close();code.value='';state.unlinkKind=null;const target=returnTo;returnTo=null;
+  let resendTimer=null;
+  function syncSendButton(){
+   root.clearTimeout(resendTimer);resendTimer=null;
+   const remaining=cooldown-Date.now();
+   send.disabled=!state.user?.email||state.verifiedReadPending||!!loading||opPending||remaining>0;
+   if(state.unlinkKind&&remaining>0&&!loading&&!opPending){
+    const s=state,t=view;
+    resendTimer=root.setTimeout(()=>{if(active(s,t)&&s.unlinkKind)syncSendButton();},remaining+10);
+   }
+  }
+  function hide(restore=true){if(!dialog?.open)return;opened=false;++view;loading=null;root.clearTimeout(resendTimer);resendTimer=null;dialog.close();code.value='';state.unlinkKind=null;const target=returnTo;returnTo=null;
    if(restore&&target?.isConnected&&!target.disabled&&[doc.body,dialog,null].includes(doc.activeElement))target.focus({preventScroll:true});
   }
   function paint(){if(!opened||state?.key!==key())return;const focusKind=list.contains(doc.activeElement)?doc.activeElement.dataset.kind:null;list.replaceChildren();const data=state.data;
@@ -28,7 +38,10 @@
     }
     const action=button(item?.linked?'연결 해제':'연결하기',()=>item?.linked?unlink(kind):link(kind));action.className='method-action'+(item?.linked?'':' method-primary');action.dataset.kind=kind;if(item?.linked){action.setAttribute('aria-controls','login-methods-auth');action.setAttribute('aria-expanded',String(state.unlinkKind===kind));}action.disabled=!state.readReady||!data||!!loading||opPending||!!op;section.append(action);
    }
-   send.disabled=!state.user?.email||state.verifiedReadPending||!!loading||opPending||cooldown>Date.now();verify.disabled=!state.sent||!!loading||opPending;code.readOnly=!!loading||opPending;refresh.disabled=!!loading||opPending;
+   if(state.readReady&&state.unlinkKind&&data?.methods?.some(m=>m.kind===state.unlinkKind&&m.linked===false)){
+    state.unlinkKind=null;state.sent=false;code.value='';
+   }
+   syncSendButton();verify.disabled=!state.sent||!!loading||opPending;code.readOnly=!!loading||opPending;refresh.disabled=!!loading||opPending;
    refresh.textContent=op?'연결 상태 다시 확인':'다시 확인';
    authSection.hidden=!state.unlinkKind;authTitle.textContent=(state.unlinkKind==='naver'?'네이버':'카카오')+' 연결 해제';continueUnlink.disabled=!state.readReady||!!loading||opPending||!data?.email_ready||!data?.recent_otp;cancelUnlink.disabled=opPending;
    if(focusKind&&doc.activeElement===doc.body){const next=list.querySelector('[data-kind="'+focusKind+'"]');if(next&&!next.disabled)next.focus({preventScroll:true});}
@@ -68,7 +81,7 @@
     const result=await bounded(options.client.auth.signInWithOtp({email:s.user.email,options:root.CoopAuthEmail.withOtpOptions({shouldCreateUser:false})}));
     if(!active(s,t))return;if(result.error)throw result.error;s.sent=true;cooldown=Date.now()+60000;message('메일로 받은 인증코드를 입력해 주세요.');if([send,code,doc.body].includes(doc.activeElement))code.focus({preventScroll:true});
    }catch{if(active(s,t))message('인증코드 발송 결과를 확인하지 못했어요. 메일함을 확인한 뒤 다시 시도해 주세요.');}
-   finally{if(loading===flight)loading=null;if(active(s,t))paint();root.setTimeout(()=>{if(active(s,t))paint();},Math.max(0,cooldown-Date.now())+10);}
+   finally{if(loading===flight)loading=null;if(active(s,t))paint();}
   }
   async function verifyCode(){const s=state,t=view;if(!active(s,t)||!s.unlinkKind||loading||opPending||!s.sent)return;
    const token=code.value.trim();if(!/^[0-9]{6,10}$/.test(token)){message('메일로 받은 인증코드를 입력해 주세요.');return;}
@@ -117,5 +130,5 @@
   }
   return Object.freeze({open,suspend:()=>hide(false)});
  }
- root.MemberLoginMethods=Object.freeze({version:'1.0.6',create});
+ root.MemberLoginMethods=Object.freeze({version:'1.0.7',create});
 })(window);

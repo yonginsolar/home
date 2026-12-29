@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.14 -->
+<!-- Version: v1.0.15 -->
 <html lang="ko" data-election-ui="hub" data-election-role="admin">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -105,6 +105,10 @@
         <span>공개, 종료, 참여 현황과 종료 후 관리자 결과를 확인합니다.</span>
       </button>
 
+      <div id="voteHubError" class="alert alert-light border mt-3 d-none mb-0" role="status">
+        <span id="voteHubMessage"></span>
+        <button id="voteHubRetry" class="btn btn-sm btn-outline-primary ms-1" type="button">다시 확인</button>
+      </div>
       <div id="emptyState" class="alert alert-light border mt-3 d-none mb-0">
         현재 사용할 수 있는 선거 관련 기능이 없습니다.
       </div>
@@ -128,34 +132,14 @@
       return modules[moduleKey] !== false;
     }
 
-    async function loadRuntime() {
-      const { data, error } = await _supabase.rpc('get_my_erp_runtime');
-      if (error) throw error;
-      return data || null;
-    }
-
-    async function isElectionAdmin() {
-      const { data, error } = await _supabase.rpc('is_election_admin');
-      if (error) {
-        console.error('vote_hub is_election_admin failed:', error);
-        return false;
-      }
-      return data === true;
-    }
-
-    async function hasElectionRecords(coopId) {
-      const safeCoopId = String(coopId || '').trim();
-      if (!safeCoopId) return false;
-      const { data, error } = await _supabase
-        .rpc('list_timed_elections')
-        .select('id')
-        .eq('coop_id', safeCoopId)
-        .limit(1);
-      if (error) {
-        console.error('vote_hub election presence check failed:', error);
-        return false;
-      }
-      return Array.isArray(data) && data.length > 0;
+    async function readHub(query, valid) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const { data, error } = await query.abortSignal(controller.signal);
+        if (error || !valid(data)) throw Error('VOTE_HUB_READ_FAILED');
+        return data;
+      } finally { clearTimeout(timer); }
     }
 
     function isLocalVoteHubHost() {
@@ -199,7 +183,7 @@
         redirectUrl: 'index.html'
       });
       if (!userGate.ok) return;
-      const user = userGate.user;
+      const user = userGate.authUser;
 
       const runtimeGate = await window.ErpRuntimeGuard.enforce(_supabase, {
         moduleLabel: '선거/투표 관리',
@@ -213,24 +197,73 @@
         return;
       }
 
-      const canOperateElection = runtime?.runtime_profile !== 'site_member' && await isElectionAdmin();
-      const hasElection = canOperateElection && await hasElectionRecords(runtime?.coop_id);
-      const visibleCards = ['cardVotePortal', 'cardCandidateApply'];
-      if (canOperateElection) {
-        visibleCards.unshift('cardVoteCreate', 'cardVoteSetup', 'cardPrefPollCreate', 'cardPrefPollAdmin');
-        if (hasElection) visibleCards.splice(2, 0, 'cardVoteAdmin');
+      const show = (id, visible) => document.getElementById(id).classList.toggle('d-none', !visible);
+      const retry = document.getElementById('voteHubRetry');
+      const management = ['cardVoteCreate', 'cardVoteSetup', 'cardPrefPollCreate', 'cardPrefPollAdmin'];
+      let revision = 0, access = null;
+      const readAccess = scope => scope.runtime_profile === 'site_member' ? false :
+        readHub(_supabase.rpc('is_election_admin'), value => typeof value === 'boolean');
+      function render(allowed, exists, message = '') {
+        management.forEach(id => show(id, allowed));
+        show('cardVoteAdmin', allowed && exists);
+        document.getElementById('voteHubMessage').textContent = message;
+        show('voteHubError', !!message);
       }
-
-      visibleCards.forEach((id) => document.getElementById(id)?.classList.remove('d-none'));
-      window.ErpWorkspaceResume.register({modules:['vote'],authorize:async()=>{
-        const allowed=runtime?.runtime_profile!=='site_member'&&await isElectionAdmin();
-        return allowed===canOperateElection;
-      },refresh:async()=>{if(!canOperateElection)return;
-        const exists=await hasElectionRecords(runtime.coop_id);
-        document.getElementById('cardVoteAdmin')?.classList.toggle('d-none',!canOperateElection||!exists);}});
-      if (visibleCards.length === 0) {
-        document.getElementById('emptyState')?.classList.remove('d-none');
+      function clearScope() {
+        ++revision;
+        access = null;
+        render(false, false);
+        show('cardVotePortal', false);
+        show('cardCandidateApply', false);
+        show('emptyState', true);
       }
+      async function refresh(manual = false) {
+        const turn = ++revision;
+        retry.disabled = true;
+        let allowed = access;
+        try {
+          if (manual) {
+            allowed = null;
+            const [auth, current] = await Promise.all([
+              _supabase.auth.getUser(),
+              readHub(_supabase.rpc('get_my_erp_runtime'), r => !!r?.coop_id)
+            ]);
+            if (turn !== revision) return;
+            if (auth.error) throw auth.error;
+            if (!user?.id || auth.data?.user?.id !== user.id || current.coop_id !== runtime.coop_id ||
+                current.is_active === false || !isModuleEnabled(current, 'vote')) {
+              clearScope();
+              return;
+            }
+            allowed = await readAccess(current);
+          } else if (allowed === null) {
+            allowed = await readAccess(runtime);
+          }
+          if (turn !== revision) return;
+          access = allowed;
+          const rows = allowed ? await readHub(_supabase.rpc('list_timed_elections').select('id')
+            .eq('coop_id', runtime.coop_id).limit(1), Array.isArray) : [];
+          if (turn === revision) render(allowed, rows.length > 0);
+        } catch {
+          if (turn === revision) render(allowed, false, allowed ?
+            '진행·개표할 선거를 확인하지 못했습니다.' : '선거 관리 권한을 확인하지 못했습니다.');
+        } finally {
+          if (turn === revision) retry.disabled = false;
+        }
+      }
+      show('cardVotePortal', true);
+      show('cardCandidateApply', true);
+      retry.onclick = () => { if (!retry.disabled) void refresh(true); };
+      await refresh();
+      window.ErpWorkspaceResume.register({modules:['vote'], authorize:async current => {
+        if (current.coop_id !== runtime.coop_id) { clearScope(); return false; }
+        const turn = ++revision;
+        const allowed = await readAccess(current);
+        if (turn !== revision) return false;
+        if (access !== null && allowed !== access) { clearScope(); return false; }
+        access = allowed;
+        return true;
+      }, refresh:() => refresh()});
     }
 
     init();
