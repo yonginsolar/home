@@ -1,6 +1,6 @@
 /* UI modal revision: 20261013.1 — preserve business versions, authority and drafts. */
 /*
-Version: v1.23.3
+Version: v1.23.4
 Change: 기본정보와 안건의 미저장 여부를 불러오거나 저장한 값과 비교.
 Change: 회의일 기준 이사와 의장 후보 반영.
 */
@@ -10,7 +10,7 @@ import { MeetingPackageService, meetingPdfAccessDenied } from './MeetingPackageS
 import { createMeetingNotHeld } from './meeting_not_held_v3.js';
 import { listMeetingAnnexes, appendMeetingTextAnnexes, orderMeetingAnnexes, setMeetingAnnexLink, moveMeetingAnnex, syncBoardPdfMarkers } from './meeting_annex_import.js?v=1.1.3';
 import { AGENDA_LOCK_REASON, BOARD_AGENDA_LOCK_REASON, protectMaterialAgendas, clearMaterialAgendaUi, guardMaterialAgendaInput } from './meeting_agenda_lock.js?v=1.2.0';
-import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, boardAnnexBodyHtml, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=cf-1d89cd63fa2408fdb828bde965c5997c';
+import { buildAssemblyAgendaPlan, buildAssemblyMaterials, buildAuditReportDraft, boardAnnexBodyHtml, buildBoardTextAnnex, buildPreMeetingDocuments, getAssemblyChapterEditLock, presentAssemblyBooklet, usesChapterEditor } from './meeting_templates_v1_11.js?v=cf-251f53ee144f2529ab9ff6563f535410';
 import { approvedBusinessPlan, businessComparison } from './meeting_business_report_v1.js';
 import { assemblyBaseOptions, assemblyDecisionTypes, assemblyMinutePlan, encodeAssemblyMinutePlan, currentBaseOrder, agendaSkeleton, assemblyVoteRequirement } from './assembly_agenda_controls_v1.js';
 import { hasBoardScenarioBody, chooseBoardScenario, unifiedScenarioTitle, scenarioBodyForDisplay, scenarioBodyForPrint, boardScenarioPrintNotes, scenarioNotesPrintHtml, boardScenarioNotesPrintCss, markScenarioSpeakers, scenarioSpeakerCss } from './board_scenario_shared.js?v=cf-e494ddb2c8cc865c91030e29193ae6d6';
@@ -4936,9 +4936,22 @@ async function applyBoardAgendaChanges() {
   await boardPublicationSaved('최신 안건을 회의자료에 반영했습니다.',owner);
 }
 
+async function refreshAssemblyForGeneration(owner, current, previous) {
+  if (!current() || state.current.meeting_type !== 'GENERAL_ASSEMBLY' ||
+      state.current.assembly_kind === 'EXTRAORDINARY' || state.sourceContext !== previous) return;
+  // saveInfo already reloads these sources. Otherwise use one fresh read when
+  // generating the document; never write the previous preview on a failed read.
+  const {data,error}=await boundedMeetingRead(()=>getAssemblyContext(owner.packageId));
+  if(!current())return;
+  if(error || !data || !data.closing || !Array.isArray(data.dividend_batches))
+    throw Error('결산·배당 자료를 불러오지 못했습니다. 다시 시도해 주세요.');
+  state.sourceContext=data;
+  renderAssemblySourceStatus();
+}
+
 async function generateAllDocuments() {
   if (!state.current) return;
-  const type=state.activeDocument,owner=pdfActionOwner();
+  const type=state.activeDocument,owner=pdfActionOwner(),previousSource=state.sourceContext;
   const current=()=>pdfActionStillCurrent(owner)&&state.activeDocument===type;
   if(MeetingPackageService.documentEdits.hasPending(pdfActionOwner()))throw new Error('먼저 전체 저장 버튼으로 이전 저장 결과를 확인해 주세요.');
   if (['FINAL','CANCELLED'].includes(state.current.status)) throw new Error('종료된 회의의 준비문서는 다시 만들 수 없습니다.');
@@ -4955,6 +4968,8 @@ async function generateAllDocuments() {
   if(state.infoDirty)await saveInfo({ quiet: true });
   if(!current())return;
   if(state.agendaDirty)await saveAgendas({ quiet: true });
+  if(!current())return;
+  if (type==='MATERIALS'||isScenarioDocument(type)) await refreshAssemblyForGeneration(owner,current,previousSource);
   if(!current())return;
   const generatedAt = new Date().toISOString();
   const rows = generatedDocumentRows().filter(row=>row.type===type).map(row=> {
@@ -5047,6 +5062,7 @@ async function saveWholeMeetingDraft({ quiet = false } = {}) {
 }
 
 async function openNoticeFromAgendas() {
+  const previousSource=state.sourceContext;
   const route=guidedRoute(),owner=pdfActionOwner(),flow=window.ErpBoardFlow;
   if(!['BOARD','GENERAL_ASSEMBLY'].includes(route?.kind)||route.stage!=='agenda'||route.id!==owner.packageId)return;
   const current=()=>pdfActionStillCurrent(owner)&&guidedRoute()?.href===route.href;
@@ -5070,6 +5086,8 @@ async function openNoticeFromAgendas() {
     if(!state.agendas.some(a=>!!a.title?.trim()))throw Error('공문에 넣을 안건을 먼저 저장해 주세요.');
     openGuidedStage(route.id,'approval',route.kind);return;
   }
+  await refreshAssemblyForGeneration(owner,current,previousSource);
+  if(!current())return;
   const content=buildAssemblyMaterials({row:state.current,agendas:state.agendas,coopName:state.runtime.coop_name,
     company:state.company,officials:state.officials,sourceContext:state.sourceContext});
   const titles=html=>{const t=document.createElement('template');t.innerHTML=html;

@@ -1,5 +1,5 @@
 /*
-Version: v1.7.17
+Version: v1.7.18
 Change: Align assembly scripts with the booklet's decision types and quorum.
 */
 
@@ -375,6 +375,11 @@ export function buildAuditReportDraft({ row, coopName, officials, sourceContext 
   </article>`;
 }
 
+function otherDisposition(summary) {
+  if (summary?.total_appropriation == null) return 0;
+  return Number(summary.total_appropriation) - Number(summary.legal_reserve || 0) - Number(summary.voluntary_reserve || 0);
+}
+
 export function closingReportChapters(sourceContext) {
   const report = sourceContext?.closing_report;
   const fiscalYear = Number(sourceContext?.fiscal_year || new Date().getFullYear() - 1);
@@ -405,6 +410,7 @@ export function closingReportChapters(sourceContext) {
     { name: '처분 전 이익잉여금', amount: surplusBefore },
     { name: '법정적립금', amount: summary.legal_reserve },
     { name: '임의적립금', amount: summary.voluntary_reserve },
+    { name: '기타 처분·조정(차감 기준)', amount: otherDisposition(summary) },
     { name: '차기이월 이익잉여금', amount: summary.carried_forward }
   ];
   return [
@@ -466,6 +472,7 @@ function closingBill(row, sourceContext) {
     ? [
         `법정적립금 ${money(closing.legal_reserve)}`,
         Number(closing.voluntary_reserve || 0) ? `임의적립금 ${money(closing.voluntary_reserve)}` : '',
+        otherDisposition(closing) ? `기타 처분·조정(차감 기준) ${money(otherDisposition(closing))}` : '',
         `차기이월 이익잉여금 ${money(closing.carried_forward)}`
       ].filter(Boolean).join(', ')
     : '결산자료가 연결되면 적립금과 차기이월액을 표시합니다.';
@@ -656,9 +663,17 @@ export function buildAssemblyAgendaPlan({ row, agendas, coopName, officials, sou
   return ordered.flatMap(key=>by.get(key)||[]).map((item,index)=>({...item,number:index+1}));
 }
 
-function assemblyOrder(row, plan) {
+function assemblyOrder(row, plan, sourceContext) {
   const agendaItems = (plan || []).map((agenda) => `<li><strong>제${agenda.number}호</strong> ${safe(agenda.title)}</li>`).join('');
-  const manifest = encodeAssemblyMinutePlan(assemblyMinutePlan(plan || [], row.assembly_booklet_data));
+  const items = assemblyMinutePlan(plan || [], row.assembly_booklet_data);
+  const resolution=items.find(item=>item.id==='surplus-appropriation');
+  if(resolution && Array.isArray(sourceContext?.dividend_batches)) {
+    // Keep only amounts already printed on the bill, never member-level rows.
+    resolution.dividend_basis_v1=sourceContext.dividend_batches.map(b=>[
+      b.id,Number(b.capital_dividend_pool||0),Number(b.usage_dividend_pool||0),Number(b.total_gross_amount)
+    ]);
+  }
+  const manifest = encodeAssemblyMinutePlan(items);
   return `<h1 data-assembly-plan="${manifest}">${safe(row.title)} 순서</h1>
     <p class="chapter-subtitle">${dateText(row.meeting_date)} · ${timeText(row)} · ${safe(row.location || '장소 미정')}</p>
     <h2>[제1부] 개회식</h2>
@@ -693,7 +708,7 @@ export function buildAssemblyMaterials({ row, agendas, coopName, company, offici
     chapter('front-blank-1', '표지 뒤 여백 1', '<div class="assembly-book-blank" aria-label="표지 뒤 여백 1"></div>', 'book-blank front-blank'),
     chapter('front-blank-2', '표지 뒤 여백 2', '<div class="assembly-book-blank" aria-label="표지 뒤 여백 2"></div>', 'book-blank front-blank'),
     chapter('front-blank-3', '표지 뒤 여백 3', '<div class="assembly-book-blank" aria-label="표지 뒤 여백 3"></div>', 'book-blank front-blank'),
-    chapter('order', '총회 순서', assemblyOrder(row, plan), 'order'),
+    chapter('order', '총회 순서', assemblyOrder(row, plan, sourceContext), 'order'),
     ...plan.flatMap((item,index) => [
       chapter(Array.isArray(item.sourceAgenda?.assembly_board_annexes)?`board-appendix-${item.sourceAgenda.id}`:`bill-${item.number}-${item.key}`, `제${item.number}호 의안 ${item.title}`, assemblyBill(item, assemblyVoteRequirement(rules[index].type,{delegates})), 'bill'),
       ...(item.attachments || [])
