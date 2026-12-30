@@ -15,7 +15,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
   <script>console.log('[Version] ui.20261013.1 | admin_minutes.html');</script>
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=20261203-dirty-guard-1" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
-  <script src="/shared/meeting_flow_v12.js?v=cf-9ac4d09d992a4d291510d999bc7ba574" integrity="sha384-8X/ERcPSZ194mvuT7vXO3vNwJbiE13ATcGIB4O1DIEK3LtiUv09nfSFjd3hV1Hjk" crossorigin="anonymous"></script>
+  <script src="/shared/meeting_flow_v13.js?v=cf-0061beb96ceb48335643b5a722d63519" integrity="sha384-FFsNxkPrjLIAB7kOeyf7V0QLptiW55THQ3WMlXG/LMJj0Fe8aMdXpoSr4wu6X6Nt" crossorigin="anonymous"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -1172,13 +1172,14 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             if(stage==='meeting'&&!row.minuteId){
                 choices.hidden=false;
                 const held=document.getElementById('guidedMeetingHeld'),notHeld=document.getElementById('guidedMeetingNotHeld');
-                held.disabled=notHeld.disabled=!flow.canRecord(row);
+                held.disabled=!flow.canWriteMinutes(row);
+                notHeld.hidden=notHeld.disabled=!flow.canRecord(row);
                 held.textContent='진행함 · 의사록 작성';notHeld.textContent='무산 기록';
                 held.onclick=()=>guidedAssembly()?open('minutes',true):bmEnter();notHeld.onclick=()=>open('outcome');
-                boardText(flowName()+' 결과를 선택하세요.');
+                boardText(notHeld.hidden?'의사록을 작성할 수 있어요.':flowName()+' 결과를 선택하세요.');
                 return;
             }
-            if(stage==='minutes'&&!row.minuteId&&(!flow.canRecord(row)||(!guidedAssembly()&&!boardRoute.record))){
+            if(stage==='minutes'&&!row.minuteId&&(!flow.canWriteMinutes(row)||(!guidedAssembly()&&!boardRoute.record))){
                 action.hidden=false;action.textContent='회의 결과 선택';action.onclick=()=>open('meeting');
                 wait('‘진행함’을 선택하면 의사록을 작성할 수 있어요.');return;
             }
@@ -1216,7 +1217,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 }
                 return;
             }
-            if(boardRoute.stage!=='minutes'||!row||(!guidedAssembly()&&!boardRoute.record)||!window.ErpBoardFlow.canRecord(row))return;
+            if(boardRoute.stage!=='minutes'||!row||(!guidedAssembly()&&!boardRoute.record)||!window.ErpBoardFlow.canWriteMinutes(row))return;
             if(guidedAssembly()&&!row.materialsReady)return;
             if(!guidedAssembly())return bmOpen(row);
             await switchMinutesSubTab('editor');
@@ -6529,7 +6530,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             },refreshWhenDirty:()=>minutesListVisible(true)||assemblyMaterialsVisible(true),ownsReadRequests:true,refresh:async()=>{
                 if(boardRoute)await refreshBoardContext();
                 if(boardWriter){
-                    if(!window.ErpBoardFlow.canRecord(boardContext))bmDispose();
+                    if(!window.ErpBoardFlow.canWriteMinutes(boardContext))bmDispose();
                     else if(!boardWriter.ready)return bmOpen(boardContext);
                     else return;
                 }
@@ -7465,7 +7466,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         async function prepareNewMinuteUpload(job, current) {
             const route = boardRoute;
             if (route && (!boardContext || boardContext.id !== route.id || boardContext.coopId !== job.coop
-                || (route.kind === 'BOARD' && !route.record) || !window.ErpBoardFlow.canRecord(boardContext))) {
+                || (route.kind === 'BOARD' && !route.record) || !window.ErpBoardFlow.canWriteMinutes(boardContext))) {
                 return {error:'현재 회의와 승인 공문을 다시 확인해 주세요.'};
             }
             const prepared = await boundedMinutesRead(() => collectMinuteDraft(), new AbortController(), ASSEMBLY_MATERIAL_DEADLINE);
@@ -7852,7 +7853,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     fresh = await boundedMinutesRead(signal => window.ErpBoardFlow.read(supabase,job.coop,{...meeting,stage:'minutes'},signal),
                         new AbortController(), ASSEMBLY_MATERIAL_DEADLINE);
                     if (!current()) return;
-                    if (!window.ErpBoardFlow.canRecord(fresh)) {
+                    if (!window.ErpBoardFlow.canWriteMinutes(fresh)) {
                         if (fresh.minuteId) { verify = true; return; }
                         job.message = '현재 회의의 게시·진행 상태를 다시 확인해 주세요. 입력은 유지됩니다.';
                         return;
