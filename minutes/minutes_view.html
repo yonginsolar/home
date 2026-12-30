@@ -725,12 +725,12 @@
         function boardReader(consumerSignal){
             consumerSignal?.throwIfAborted();
             if(!boardReaderRequest){
-                const url=new URL('./board_material_reader_print_v1.js?v=cf-274d5ba4f8d112d9f7591f3914f6162e',document.baseURI);
+                const url=new URL('./board_material_reader_print_v2.js?v=cf-a929e3392354b5ee2866643e9d71b28f',document.baseURI);
                 if(boardReaderAttempt)url.searchParams.set('retry',String(boardReaderAttempt));
                 boardReaderAttempt++;
                 const request={loaded:false};boardReaderRequest=request;
                 request.promise=window.ERPReadDeadline.run(signal=>preloadDocumentModule(url.href,
-                    'sha384-HKL3u6y3aFKL6rENig2ui52WBNtxrUMvKt+X8nYUsIpuBPe1Qf89v6iFddfX8wBm',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
+                    'sha384-+fF8hgWcZqXn8DfT6YPfu19yndyZJvjJxUczdyxe9iK1KlopsbrTXwgxLLZXt+ly',signal),{timeoutMs:DOCUMENT_PDF_DEADLINE_MS})
                     .then(module=>{request.loaded=true;return module;})
                     .catch(error=>{if(boardReaderRequest===request)boardReaderRequest=null;throw error;});
             }
