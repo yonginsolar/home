@@ -481,7 +481,10 @@ const minuteMetadata='id,title,created_at,status,doc_type,requires_sign,publishe
 async function listMinutesAdmin(options = {}) {
     const coopId = await getVisibleCoopId({ signal:options.signal });
     if (options.metadataOnly) {
-        const columns=minuteMetadata;
+        // The management list needs only the linked board ID, not the package body.
+        const columns=options.boardLinks && options.docType==='MINUTES'
+            ? minuteMetadata+',linked_meeting:meeting_packages!meeting_packages_published_minute_id_fkey(id,coop_id,meeting_type,status)'
+            : minuteMetadata;
         const rows=[];
         // Metadata pages preserve complete counts without downloading every document body.
         for(let offset=0;;offset+=500){

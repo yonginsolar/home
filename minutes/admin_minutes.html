@@ -48,6 +48,29 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         .bm-tools:empty{display:none}
         .bm-tools,.bm-buttons,.bm-tools .btn,#boardAgendaResults,#boardAgendaResults :is(select,textarea,.btn),#bmLoad{font-size:15px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
         .bm-tools .btn,.bm-buttons .btn,#boardAgendaResults .btn{min-height:40px;white-space:normal;max-width:100%}
+        #boardPrivacyDialog{padding:0;width:min(40rem,calc(100vw - 28px));border:1px solid var(--erp-ui-border);background:var(--erp-ui-surface,#fff);color:var(--erp-ui-ink,#172338);border-radius:16px;max-height:88dvh;box-sizing:border-box;overflow:auto}
+        #boardPrivacyDialog[open]{display:flex;flex-direction:column}
+        #boardPrivacyDialog::backdrop{background:#101a3070}
+        #boardPrivacyDialog [hidden]{display:none!important}
+        #boardPrivacyDialog :is(header,footer,.privacy-item>label){display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+        #boardPrivacyDialog :is(header,footer){padding:12px 16px;justify-content:space-between}
+        #boardPrivacyDialog h2{font-size:1.08rem;margin:0}
+        #boardPrivacyDialog footer{justify-content:flex-end;border-top:1px solid var(--erp-ui-border)}
+        #boardPrivacyDialog .btn{width:auto;flex:0 0 auto;min-height:42px;margin:0}
+        #boardPrivacyDialog .privacy-body{overflow:auto;padding:0 16px 16px;overscroll-behavior:contain;overflow-wrap:anywhere}
+        #boardPrivacyDialog .privacy-note{font-size:.9rem;color:var(--erp-ui-ink-soft);line-height:1.6;margin:4px 0 14px}
+        #boardPrivacyDialog .privacy-error:not(:empty){padding:10px 16px;color:var(--erp-ui-danger,#a43828)}
+        #boardPrivacyDialog .privacy-item{padding:12px 0;border-top:1px solid var(--erp-ui-border)}
+        #boardPrivacyDialog .privacy-item>label{min-height:44px;cursor:pointer;font-size:.94rem;margin:0}
+        #boardPrivacyDialog .privacy-item>label span:first-child{flex:1;min-width:0}
+        #boardPrivacyDialog small{display:block;color:var(--erp-ui-ink-soft);margin:0 0 4px}
+        #boardPrivacyDialog input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--erp-ui-accent)}
+        #boardPrivacyDialog .privacy-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:10px;margin-top:10px}
+        #boardPrivacyDialog .privacy-fields label{display:grid;gap:4px;min-width:0;font-size:.88rem}
+        #boardPrivacyDialog .privacy-fields :is(input,select){width:100%;min-width:0;box-sizing:border-box;padding:10px;background:var(--erp-ui-surface,#fff);color:inherit;border:1px solid var(--erp-ui-border-strong);border-radius:8px;font-size:16px}
+        #boardPrivacyDialog .privacy-preview{line-height:1.65}
+        #boardPrivacyDialog .privacy-preview :is(h1,h2){font-size:1.07rem;margin:12px 0}
+        #boardPrivacyDialog .privacy-preview p{margin:5px 0 12px}
         .bm-agenda{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,22%);align-items:center;gap:9px;padding:14px;border-radius:12px;border:1px solid var(--erp-ui-border);margin-top:10px}
         .bm-name{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
         .bm-ref,.bm-agenda textarea{grid-column:1/-1;min-width:0}
@@ -999,9 +1022,9 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
-    <link rel="modulepreload" href="./MinutesService.js?v=cf-5b76e6d76fe8d9fb9b13256e506ec475" integrity="sha384-Gt7cnsSnynZC1+klx66PNbYuJ0RfoJ8l2MYR5grYlWQvn2XylsbVpbeyxXNaLEQN" crossorigin="anonymous">
+    <link rel="modulepreload" href="./MinutesService.js?v=cf-65656c4201b4a1df61a34d474dcf39f9" integrity="sha384-2AAwGZtFZJ1b84oEWixAjDAb43cPeQF3/W1pCzLXM1FbsYroDJGhaSDm1Zjk931z" crossorigin="anonymous">
     <script type="module">
-        import { MinutesService } from './MinutesService.js?v=cf-5b76e6d76fe8d9fb9b13256e506ec475';
+        import { MinutesService } from './MinutesService.js?v=cf-65656c4201b4a1df61a34d474dcf39f9';
         import { supabase } from '../shared/supabase-client.js';
 
         const toolScripts=new Map();
@@ -1028,6 +1051,28 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             toolScripts.set(src,promise);return promise;
         }
         const loadPrintTools=()=>loadToolScript('/minutes/print_templates_v1_3.js?v=1.3.0','sha384-WrmbNHXHBy6W50urdAzFSOXSxD7MDKFv3ZOZjaDz0gO0axw3oNI4qEep504pqoam',8000);
+        function boardPrivacyPackage(m){
+            if(!minutesListOwner.manageBoard||window.ExpoRuntimeBridge||m?.doc_type!=='MINUTES'||m.meeting_outcome==='NOT_HELD')return null;
+            if(boardRoute)return boardRoute.kind==='BOARD'&&['meeting','minutes','publish'].includes(boardRoute.stage)
+                &&boardContext?.coopId===minutesListOwner.coopId&&boardContext.id===boardRoute.id&&boardContext.minuteId===m.id
+                ?boardRoute.id:null;
+            const linked=m.linked_meeting;
+            const p=Array.isArray(linked)?(linked.length===1?linked[0]:null):linked;
+            return p?.meeting_type==='BOARD'&&p.coop_id===minutesListOwner.coopId&&['READY','FINAL'].includes(p.status)?p.id:null;
+        }
+        async function openBoardPrivacy(m,opener){
+            const owner=minutesListOwner,route=boardRoute,pid=boardPrivacyPackage(m);
+            const current=()=>pid&&opener.isConnected&&isAdminUser&&owner===minutesListOwner&&owner.userId===currentUserId
+                &&route===boardRoute&&boardPrivacyPackage(m)===pid&&!window.frameElement?.hidden;
+            if(!current()||opener.disabled)return;
+            opener.disabled=true;
+            try{
+                await loadToolScript('/minutes/board_minute_visibility_v1.js?v=1','sha384-j7e+DhkVmhzruKQZuK14v0ZqEGndZ/en0g1Mat8AmtuFHreZyjzjwq9sRNrxG6My',8000);
+                if(current())window.BoardMinuteVisibility.open({current,opener,notify:showToast,sanitize:html=>sanitizeHtml(html,true),
+                    request:(args,signal)=>supabase.rpc('board_minute_visibility',{p_package_id:pid,p_minute_id:m.id,...args}).abortSignal(signal)});
+            }catch{if(current())showToast('공개 설정을 열지 못했습니다. 다시 시도해 주세요.');}
+            finally{opener.disabled=false;}
+        }
         const loadEditorGuide=()=>loadToolScript('/erp/chatgpt_edit_guide.js?v=1.0.0','sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX');
 
         let boardRoute=window.ErpBoardFlow?.parse(location.href);
@@ -6536,7 +6581,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             if (!runtimeCheck.ok) return;
 
             currentUserId = session.user.id;
-            minutesListOwner = { userId:session.user.id, coopId:runtimeCheck.runtime.coop_id, revision:minutesListOwner.revision + 1 };
+            minutesListOwner = { userId:session.user.id, coopId:runtimeCheck.runtime.coop_id, manageBoard:runtimeCheck.runtime.effective_permissions?.includes('minutes.manage')===true, revision:minutesListOwner.revision + 1 };
             assemblyFollowupPermission = runtimeCheck.runtime.effective_permissions?.includes('member.admin') === true;
 
             // 관리자 여부 확인 (ERP 관리자 권한 우선, 기존 coop_admins/co-op admin fallback 유지)
@@ -6623,7 +6668,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     invalidateMinuteOutput();
                     resetAssemblyMinute();
                 }
-                const owner = minutesListOwner = { userId:currentUserId, coopId:runtime.coop_id, revision:minutesListOwner.revision + 1 };
+                const owner = minutesListOwner = { userId:currentUserId, coopId:runtime.coop_id, manageBoard:runtime.effective_permissions?.includes('minutes.manage')===true, revision:minutesListOwner.revision + 1 };
                 assemblyFollowupPermission = runtime.effective_permissions?.includes('member.admin') === true;
                 const allowed = runtime.effective_permissions.some(key=>['minutes.manage','member.admin','site.admin'].includes(key))
                     || await MinutesService.isAdmin(session.user.id,session.user.email);
@@ -6741,7 +6786,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 if(!visibleCoop||visibleCoop!==request.owner.coopId)throw Error('현재 조합의 의사록을 열어 주세요.');
             }
             const [{ data: minutes, error: listError }, officials, boardSignatures] = await Promise.all([
-                boardRoute?boardList():MinutesService.listMinutesAdmin({metadataOnly:true,docType:'MINUTES',signal:request.signal}),
+                boardRoute?boardList():MinutesService.listMinutesAdmin({metadataOnly:true,docType:'MINUTES',boardLinks:request.owner.manageBoard&&!window.ExpoRuntimeBridge,signal:request.signal}),
                 Array.isArray(boardContext?.signerRoster)&&linkedBoardMinute ? Promise.resolve(boardContext.signerRoster) :
                 publishState?Promise.resolve([]):boardRoute?.kind==='BOARD'&&!boardContext?.minuteId
                   &&['meeting','minutes'].includes(boardRoute.stage)?Promise.resolve(allOfficials):MinutesService.getOfficials({strict:true,signal:request.signal,
@@ -6941,6 +6986,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                             ${reviewableMinute(m) && (!boardRoute || ['signature','minutes','meeting','publish'].includes(boardRoute.stage))
                                 ? '<button type="button" data-minute-link class="btn btn-outline">열람·서명 링크 복사</button>' : ''}
                             ${editing&&canEditCopy ? `<button onclick="openMinuteEdit('${m.id}', true, this)" class="btn btn-gray">문구 수정</button>` : ''}
+                            ${boardPrivacyPackage(m) ? '<button type="button" data-minute-privacy class="btn btn-outline">안건별 공개 설정</button>':''}
                             ${signing&&!memberMinute&&m.requires_sign && signedCount === 0 ? `<button data-board-sign onclick="openSignerEditor('${m.id}')" class="btn btn-blue">서명자 수정</button>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' ? `<button data-minute-attachment-upload="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentUpload)" class="btn btn-gray">첨부 업로드</button><button data-minute-attachment-choose="${escapeHtml(m.id)}" onclick="openAttachPicker(this.dataset.minuteAttachmentChoose,true)" class="btn btn-gray" hidden>다른 파일 선택</button><span data-minute-append-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
                             ${editing&&!memberMinute&&m.meeting_outcome !== 'NOT_HELD' && (attachmentCount > 0 || minuteClearReceipt(minuteClearKey(request.owner.userId,request.owner.coopId,m.id))) ? `<button data-minute-attachment-clear="${escapeHtml(m.id)}" onclick="clearAttachments(this.dataset.minuteAttachmentClear)" class="btn btn-gray">첨부 초기화</button><span data-minute-attachment-note role="status" hidden style="flex-basis:100%;color:#475569;font-size:.85rem;"></span>` : ''}
@@ -6958,6 +7004,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     </div>
                 `;
                 container.insertAdjacentHTML('beforeend', html);
+                const privacyButton=container.lastElementChild.querySelector('[data-minute-privacy]');
+                if(privacyButton)privacyButton.onclick=()=>openBoardPrivacy(m,privacyButton);
                 const copyLink = container.lastElementChild.querySelector('[data-minute-link]');
                 if (copyLink) copyLink.onclick = () => copyMinuteLink(m.id);
                 if (copyLink && reviewTarget === m.id) {
