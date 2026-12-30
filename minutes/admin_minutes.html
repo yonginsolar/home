@@ -51,6 +51,13 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         .bm-agenda{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,22%);align-items:center;gap:9px;padding:14px;border-radius:12px;border:1px solid var(--erp-ui-border);margin-top:10px}
         .bm-name{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
         .bm-ref,.bm-agenda textarea{grid-column:1/-1;min-width:0}
+        .bm-extra .bm-name{min-width:0}
+        .bm-extra .bm-name input{flex:1 1 12rem;min-width:0}
+        .bm-extra .bm-remove{justify-self:end;grid-column:1/-1}
+        @media(min-width:601px){
+          .bm-extra textarea{grid-column:1}
+          .bm-extra .bm-remove{grid-column:2}
+        }
         .bm-ref{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--erp-ui-ink-soft)}
         .bm-tag,.bm-private{padding:3px 9px;border-radius:8px;background:var(--erp-ui-accent-soft);color:var(--erp-ui-accent-deep);font-weight:700}
         .bm-private{background:var(--erp-ui-warn-soft);color:var(--erp-ui-warn)}
@@ -1338,9 +1345,55 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             }
             bmObservers();
         }
+        // Minutes-only items never become convened agenda IDs or sources for follow-up resolutions.
+        const bmOtherOffset=w=>w.data.agendas.filter(a=>a.agenda_kind==='OTHER').length;
+        const bmOtherLabel=(w,i)=>'기타 제'+(bmOtherOffset(w)+i+1)+'호';
+        function bmAgendaFields(card,a,extra=false){
+            const select=bmBlock(card,'select','','form-control');
+            select.dataset.kind=a.agenda_kind;select.dataset.key=a.id;
+            select.setAttribute('aria-label',a.title+' 결과');
+            for(const v of ['결과 선택',...boardResultChoices])select.append(new Option(v,v));
+            select.value=boardResults.get(a.id)||'결과 선택';
+            select.onchange=()=>extra?bmChangeExtra(()=>boardResults.set(a.id,select.value)):bmSetResult(a.id,select.value);
+            const ref=a.summary||a.decision_draft;
+            if(ref)bmBlock(card,'div',ref,'bm-ref').title=ref;
+            const memo=bmBlock(card,'textarea','','form-control board-agenda-discussion');
+            memo.rows=2;memo.maxLength=12000;memo.placeholder='토론·결과 메모';
+            memo.setAttribute('aria-label',a.title+' 토론·결과 메모');
+            memo.value=boardAgendaDiscussions.get(a.id)||'';
+            memo.oninput=()=>extra?bmChangeExtra(()=>boardAgendaDiscussions.set(a.id,memo.value)):boardAgendaDiscussions.set(a.id,memo.value);
+        }
+        function bmAddExtraCard(w,group,a){
+            const card=bmBlock(group,'section','','bm-agenda bm-extra');
+            const name=bmBlock(card,'div','','bm-name');
+            bmBlock(name,'span',bmOtherLabel(w,w.extras.indexOf(a)),'bm-tag');
+            const title=bmBlock(name,'input','','form-control');
+            title.placeholder='기타 안건 제목';title.value=a.title;
+            title.setAttribute('aria-label','기타 안건 제목');
+            title.oninput=()=>bmChangeExtra(()=>{a.title=title.value;});
+            bmAgendaFields(card,{id:a.id,title:'기타 안건',agenda_kind:'OTHER'},true);
+            const remove=bmButton('삭제',async()=>{
+                if(!bmCurrent(w)||w.clearing)return;
+                const turn=w.edit;
+                if((a.title.trim()||boardAgendaDiscussions.get(a.id)?.trim()||boardResultChoices.includes(boardResults.get(a.id)))
+                    &&!await showConfirm('이 기타 안건을 의사록에서 삭제할까요?'))return;
+                const at=w.extras.indexOf(a);
+                if(!bmCurrent(w)||!card.isConnected||at<0||w.clearing||w.edit!==turn)return;
+                bmChangeExtra(()=>{
+                    w.extras.splice(at,1);boardResults.delete(a.id);boardAgendaDiscussions.delete(a.id);
+                });
+                card.remove();
+                Array.from(group.children).forEach((el,i)=>el.querySelector('.bm-tag').textContent=bmOtherLabel(w,i));
+                (group.children[at]?.querySelector('input')||group.nextElementSibling.querySelector('button')).focus();
+                bmDirty();
+            });
+            remove.classList.add('bm-remove');card.append(remove);
+            return title;
+        }
         function renderBoardAgendaResults(row){
             const host=bmEl('boardAgendaResults'),agendas=row.agendas;
-            host.hidden=!agendas.length;host.replaceChildren();
+            const w=boardWriter;
+            host.hidden=false;host.replaceChildren();
             const bar=bmBlock(host,'div','','bm-buttons');
             bmBlock(bar,'strong','안건별 결과');
             for(const [kind,label] of [['DECISION','의결안건 전체 가결'],['REPORT','보고안건 전체 보고']]){
@@ -1356,20 +1409,19 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 bmBlock(name,'span',bmKinds[a.agenda_kind]||'기타','bm-tag');
                 bmBlock(name,'strong',a.title);
                 if(a.is_confidential)bmBlock(name,'span','비공개','bm-private');
-                const select=bmBlock(card,'select','','form-control');
-                select.dataset.kind=a.agenda_kind;select.dataset.key=a.id;
-                select.setAttribute('aria-label',a.title+' 결과');
-                for(const v of ['결과 선택',...boardResultChoices])select.append(new Option(v,v));
-                select.value=boardResults.get(a.id)||'결과 선택';
-                select.onchange=()=>bmSetResult(a.id,select.value);
-                const ref=a.summary||a.decision_draft;
-                if(ref)bmBlock(card,'div',ref,'bm-ref').title=ref;
-                const memo=bmBlock(card,'textarea','','form-control board-agenda-discussion');
-                memo.rows=2;memo.maxLength=12000;memo.placeholder='토론·결과 메모';
-                memo.setAttribute('aria-label',a.title+' 토론·결과 메모');
-                memo.value=boardAgendaDiscussions.get(a.id)||'';
-                memo.oninput=()=>boardAgendaDiscussions.set(a.id,memo.value);
+                bmAgendaFields(card,a);
             }
+            const group=bmBlock(host,'div','','bm-extras');
+            for(const a of w.extras)bmAddExtraCard(w,group,a);
+            const actions=bmBlock(host,'div','','bm-buttons');
+            actions.append(bmButton('＋ 기타 안건 추가',()=>{
+                if(!bmCurrent(w)||!w.ready||w.clearing)return;
+                const blank=w.extras.findIndex(a=>!a.title.trim());
+                if(blank!==-1){group.children[blank].querySelector('input').focus();return;}
+                const a={id:'extra:'+crypto.randomUUID(),title:''};
+                w.extras.push(a);boardResults.set(a.id,'결과 선택');boardAgendaDiscussions.set(a.id,'');
+                bmAddExtraCard(w,group,a).focus();
+            }));
             bmBlock(host,'p','저장·미리보기 시 위 안건별 결과 요약이 회의 본문 끝에 함께 반영됩니다.');
             host.append(bmButton('안건 결과로 본문 초안 채우기',()=>bmGenerate(false)));
         }
@@ -1393,11 +1445,40 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             const replacement=bmSentences[value]?'<p>'+bmSentences[value]+'</p>':'';
             setMinuteEditorContent(body.slice(0,end-old.length-7)+replacement+body.slice(end));
         }
+        function bmExtraBody(w){
+            const offset=bmOtherOffset(w),lines=[];
+            for(const [i,a] of w.extras.entries()){
+                if(!a.title.trim())continue;
+                if(!lines.length&&!offset)lines.push('<h4>기타안건</h4>');
+                lines.push('<h5>제'+(offset+i+1)+'호 '+escapeHtml(a.title.trim())+'</h5>');
+                const note=boardAgendaDiscussions.get(a.id)?.trim(),sentence=bmSentences[boardResults.get(a.id)];
+                if(note)lines.push('<p>'+escapeHtml(note).replace(/\r?\n/g,'<br>')+'</p>');
+                if(sentence)lines.push('<p>'+sentence+'</p>');
+            }
+            return lines.length?getMinuteRenderedHtml(lines.join('')):'';
+        }
+        function bmChangeExtra(change){
+            const w=boardWriter;
+            if(!bmCurrent(w)||!w.ready||w.clearing)return;
+            if(!w.generated){change();return;}
+            const body=getMinuteEditorContent(),closing='<h4>폐회 선언</h4>';
+            const old=bmExtraBody(w)+closing,at=body.lastIndexOf(old);
+            change();
+            // Replace only the exact, unedited auto-generated portion; preserve manual minutes.
+            if(at<0){w.generated=false;return;}
+            const next=body.slice(0,at)+bmExtraBody(w)+body.slice(at+old.length-closing.length);
+            if(next!==body)setMinuteEditorContent(next);
+        }
         async function bmGenerate(onlyEmpty){
             const w=boardWriter;
             if(!bmCurrent(w)||!w.ready)return false;
+            const missing=w.extras.findIndex(a=>!a.title.trim()&&(boardAgendaDiscussions.get(a.id)?.trim()||boardResultChoices.includes(boardResults.get(a.id))));
+            if(missing!==-1){
+                bmEl('boardAgendaResults').querySelectorAll('.bm-extra input')[missing]?.focus();
+                showToast('기타 안건 제목을 입력하세요.');return false;
+            }
             const hasBody=!!getMinuteRenderedHtml(getMinuteEditorContent());
-            if(onlyEmpty&&(hasBody||![...boardResults.values()].some(v=>boardResultChoices.includes(v))))return true;
+            if(onlyEmpty&&(hasBody||(!w.extras.some(a=>a.title.trim())&&![...boardResults.values()].some(v=>boardResultChoices.includes(v)))))return true;
             if((hasBody||onlyEmpty)&&!await showConfirm(hasBody?'기존 회의 내용을 안건 결과로 만든 초안으로 바꿀까요?':'안건 결과로 본문 초안을 채우고 계속할까요?'))return false;
             if(!bmCurrent(w))return false;
             const value=k=>bmControl(k).value.trim(),out=[];
@@ -1418,9 +1499,10 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     const sentence=bmSentences[boardResults.get(a.id)];if(sentence)line(sentence);
                 });
             }
+            out.push(bmExtraBody(w));
             line('폐회 선언','h4');
             line((value('end_time')?value('end_time')+' ':'')+'의장이 폐회를 선언함.');
-            setMinuteEditorContent(out.join(''));bmDirty();return true;
+            setMinuteEditorContent(out.join(''));w.generated=true;bmDirty();return true;
         }
         function bmSnapshot(){
             const group_attendees={};
@@ -1430,6 +1512,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             }
             return {...Object.fromEntries(Object.keys(bmFields).map(k=>[k,bmControl(k).value])),
                 signer_ids:getSelectedSignerIds(),group_attendees,agenda_results:Object.fromEntries(boardResults),
+                extra_agendas:boardWriter.extras.map(({id,title})=>({id,title})),extra_generated:boardWriter.generated,
                 agenda_discussions:Object.fromEntries(boardAgendaDiscussions),body_html:getMinuteRenderedHtml(getMinuteEditorContent())};
         }
         function bmSaved(w){
@@ -1449,7 +1532,13 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             for(const k of Object.keys(bmFields))bmControl(k).value=d?.[k]??base[k]??'';
             syncBoardMinuteScheduleConstraints();
             boardResults.clear();boardAgendaDiscussions.clear();
-            for(const a of w.data.agendas){
+            w.generated=d?.extra_generated===true;w.extras=[];
+            const seen=new Set();
+            for(const item of Array.isArray(d?.extra_agendas)?d.extra_agendas:[]){
+                if(!item||!/^extra:[a-f0-9-]{36}$/.test(item.id)||typeof item.title!=='string'||seen.has(item.id))continue;
+                seen.add(item.id);w.extras.push({id:item.id,title:item.title});
+            }
+            for(const a of [...w.data.agendas,...w.extras]){
                 const v=d?.agenda_results?.[a.id]??bmDefault[a.agenda_kind];
                 boardResults.set(a.id,boardResultChoices.includes(v)?v:'결과 선택');
                 boardAgendaDiscussions.set(a.id,String(d?.agenda_discussions?.[a.id]??''));
@@ -1639,9 +1728,14 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             if(!boardRoute||guidedAssembly()||!Array.isArray(boardContext?.agendas))return '';
             const results=boardContext.agendas.filter(agenda=>boardResultChoices.includes(boardResults.get(agenda.id))
                 ||boardAgendaDiscussions.get(agenda.id)?.trim());
+            if(bmCurrent(boardWriter)){
+                boardWriter.extras.forEach((a,i)=>{
+                    if(a.title.trim())results.push({id:a.id,extra:true,title:bmOtherLabel(boardWriter,i)+' · '+a.title.trim()});
+                });
+            }
             return results.length?'<h4>안건별 결과</h4><ul>'+results.map(agenda=>{
                 const result=boardResults.get(agenda.id),discussion=boardAgendaDiscussions.get(agenda.id)?.trim();
-                return '<li data-board-result-agenda-id="'+escapeHtml(agenda.id)+'">'+escapeHtml(agenda.title)
+                return (agenda.extra?'<li>':'<li data-board-result-agenda-id="'+escapeHtml(agenda.id)+'">')+escapeHtml(agenda.title)
                     +(boardResultChoices.includes(result)?' — <span data-board-result-value="true">'+escapeHtml(result)+'</span>':'')
                     +(discussion?'<div data-board-discussion="true">'+escapeHtml(discussion).replace(/\r?\n/g,'<br>')+'</div>':'')+'</li>';
             }).join('')+'</ul>':'';
