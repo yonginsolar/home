@@ -1361,7 +1361,10 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             memo.rows=2;memo.maxLength=12000;memo.placeholder='토론·결과 메모';
             memo.setAttribute('aria-label',a.title+' 토론·결과 메모');
             memo.value=boardAgendaDiscussions.get(a.id)||'';
-            memo.oninput=()=>extra?bmChangeExtra(()=>boardAgendaDiscussions.set(a.id,memo.value)):boardAgendaDiscussions.set(a.id,memo.value);
+            memo.oninput=()=>{
+                const change=()=>boardAgendaDiscussions.set(a.id,memo.value);
+                if(extra)bmChangeExtra(change);else bmChangeAgenda(a.id,change);
+            };
         }
         function bmAddExtraCard(w,group,a){
             const card=bmBlock(group,'section','','bm-agenda bm-extra');
@@ -1427,23 +1430,38 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         }
         const bmSentences={'가결':'심의 결과 가결함.','부결':'심의 결과 부결함.',
             '보류':'추가 검토를 위해 차기 이사회로 보류함.','논의':'관련 사항을 논의함.','보고':'보고를 청취하고 접수함.'};
+        function bmAgendaBody(a,i){
+            const para=text=>text?'<p>'+escapeHtml(text).replace(/\r?\n/g,'<br>')+'</p>':'';
+            const ref=(a.agenda_kind==='DECISION'?a.decision_draft:null)||a.summary||a.proposal_text;
+            return getMinuteRenderedHtml('<h5>제'+(i+1)+'호 '+escapeHtml(a.title).replace(/\r?\n/g,'<br>')+'</h5>'
+                +para(ref)+para(boardAgendaDiscussions.get(a.id)?.trim())+para(bmSentences[boardResults.get(a.id)]));
+        }
         function bmSetResult(key,value){
-            const old=bmSentences[boardResults.get(key)];
-            boardResults.set(key,value);
-            if(!old||old===bmSentences[value]||!bmCurrent(boardWriter))return;
-            const body=getMinuteEditorContent();
-            if(!body.includes('개회 및 성원 보고')||!body.includes('<p>'+old+'</p>'))return;
-            const agenda=boardWriter.data.agendas.find(a=>a.id===key);
-            if(!agenda)return;
-            const group=boardWriter.data.agendas.filter(a=>a.agenda_kind===agenda.agenda_kind);
-            const start='<h4>'+bmKinds[agenda.agenda_kind]+'안건</h4>';
-            const heading='<h5>제'+(group.indexOf(agenda)+1)+'호 '+escapeHtml(agenda.title)+'</h5>';
-            const section=body.indexOf(start),from=body.indexOf(heading,section);
-            if(section<0||from<0)return;
-            const end=body.indexOf('<h',from+heading.length);
-            if(end<0||!body.slice(from,end).endsWith('<p>'+old+'</p>'))return;
-            const replacement=bmSentences[value]?'<p>'+bmSentences[value]+'</p>':'';
-            setMinuteEditorContent(body.slice(0,end-old.length-7)+replacement+body.slice(end));
+            bmChangeAgenda(key,()=>boardResults.set(key,value),true);
+        }
+        function bmChangeAgenda(key,change,result=false){
+            const w=boardWriter,a=w?.data?.agendas.find(x=>x.id===key);
+            if(!a||!bmCurrent(w)||!w.ready||w.clearing||(!result&&!w.generated)){change();return;}
+            const body=getMinuteEditorContent(),kind=a.agenda_kind;
+            if(!body.includes('<h4>개회 및 성원 보고</h4>')){change();return;}
+            const group=w.data.agendas.filter(x=>x.agenda_kind===kind),i=group.indexOf(a);
+            // Compare the same serialized fragment used by the generator, not the source escaping.
+            const old=bmAgendaBody(a,i),heading=old.slice(0,old.indexOf('</h5>')+5);
+            const section=body.indexOf('<h4>'+bmKinds[kind]+'안건</h4>');
+            const from=body.indexOf(heading,section),end=body.indexOf('<h',from+heading.length);
+            const sentence=bmSentences[boardResults.get(key)];
+            change();
+            if(section<0||from<0||end<0||body.slice(section+4,from).includes('<h4>'))return;
+            const live=body.slice(from,end);
+            if(live===old&&w.generated){
+                const next=bmAgendaBody(a,i);
+                if(live!==next)setMinuteEditorContent(body.slice(0,from)+next+body.slice(end));
+            }else if(result&&sentence&&live.endsWith('<p>'+sentence+'</p>')){
+                // Older drafts and manually edited notes: change only the exact result sentence.
+                const next=bmSentences[boardResults.get(key)];
+                if(sentence!==next)setMinuteEditorContent(body.slice(0,end-sentence.length-7)
+                    +(next?'<p>'+next+'</p>':'')+body.slice(end));
+            }
         }
         function bmExtraBody(w){
             const offset=bmOtherOffset(w),lines=[];
@@ -1491,13 +1509,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 const rows=w.data.agendas.filter(a=>a.agenda_kind===kind);
                 if(!rows.length)continue;
                 line(label+'안건','h4');
-                rows.forEach((a,i)=>{
-                    line('제'+(i+1)+'호 '+a.title,'h5');
-                    const ref=(kind==='DECISION'?a.decision_draft:null)||a.summary||a.proposal_text;
-                    if(ref)line(ref);
-                    const note=boardAgendaDiscussions.get(a.id)?.trim();if(note)line(note);
-                    const sentence=bmSentences[boardResults.get(a.id)];if(sentence)line(sentence);
-                });
+                rows.forEach((a,i)=>out.push(bmAgendaBody(a,i)));
             }
             out.push(bmExtraBody(w));
             line('폐회 선언','h4');
@@ -2415,6 +2427,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 }
                 const title = document.getElementById('minute-edit-title');
                 const content = document.getElementById('minute-edit-content');
+                view.boardBefore = row.doc_type === 'MINUTES' ? {title:row.title,content:row.content} : null;
                 view.assemblyBefore = row.doc_type === 'GENERAL_ASSEMBLY'
                     ? {title:row.title,content:row.content} : null;
                 title.value = row.title || '';
@@ -2470,7 +2483,9 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             const snapshot = minuteEditSnapshot();
             const title = snapshot[0].trim();
             const rawContent = snapshot[1];
-            const content = normalizeMinuteContent(rawContent);
+            // Preserve an unchanged original exactly, including its result links and line endings.
+            const content = view.boardBefore && rawContent === view.baseline[1]
+                ? view.boardBefore.content : normalizeMinuteContent(rawContent);
             if (!title || !String(content || '').trim()) return showToast(!title ? '제목을 입력하세요.' : '내용을 입력하세요.');
 
             minuteEditSaving.add(view.key);
@@ -2478,13 +2493,14 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             rememberMinuteEdit(view);
             const controller = view.controller = new AbortController();
             try {
-                if (view.assemblyBefore) {
+                if (view.assemblyBefore || view.boardBefore) {
+                    const field = view.boardBefore ? 'boardBefore' : 'assemblyBefore';
                     const {data:ok,error:failure} = await boundedMinutesRead(signal =>
-                        supabase.rpc('erp_correct_assembly_minute',{
-                            p_id:view.id,p_before:view.assemblyBefore,p_title:title,p_content:content
+                        supabase.rpc(view.boardBefore ? 'erp_correct_board_minute' : 'erp_correct_assembly_minute',{
+                            p_id:view.id,p_before:view[field],p_title:title,p_content:content
                         }).abortSignal(signal),controller,MINUTE_WORK_DEADLINE);
-                    if (failure || ok !== true) throw failure || Error('assembly correction unavailable');
-                    view.assemblyBefore = {title,content};
+                    if (failure || ok !== true) throw failure || Error('minute correction unavailable');
+                    view[field] = {title,content};
                 } else {
                     const {data,error} = await boundedMinutesRead(
                         signal => MinutesService.listSignaturesForMinutes([view.id],{signal}),controller,MINUTE_WORK_DEADLINE);
@@ -2511,7 +2527,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 void loadMinutes();
             } catch (error) {
                 if (!currentMinuteEdit(view)) return;
-                if (view.assemblyBefore && error?.message === 'ASSEMBLY_DOCUMENT_CHANGED') {
+                if ((view.assemblyBefore && error?.message === 'ASSEMBLY_DOCUMENT_CHANGED')
+                    || (view.boardBefore && error?.message === 'BOARD_DOCUMENT_CHANGED')) {
                     view.stale = true;
                     setMinuteEditStatus('다른 곳에서 의사록이 변경되거나 삭제되었습니다. 초안을 복사한 뒤 최신 문서를 다시 열어 주세요.');
                 } else if (error?.message === 'ASSEMBLY_MEMBER_DOCUMENT_FROZEN' || error?.message === 'SIGNED_DOCUMENT_CONTENT_LOCKED') {
@@ -3167,7 +3184,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             const source = getMinuteEditHtmlEditor();
             const visual = getMinuteEditVisualEditor();
             if (!source || !visual) return;
-            visual.innerHTML = getMinuteRenderedHtml(source.value);
+            visual.innerHTML = minuteEditView?.boardBefore
+                ? sanitizeHtml(normalizeMinuteContent(source.value),true) : getMinuteRenderedHtml(source.value);
             if (minuteEditView?.assemblyBefore) {
                 for (const result of visual.querySelectorAll('div.assembly-recorded-results')) result.contentEditable = 'false';
             }
